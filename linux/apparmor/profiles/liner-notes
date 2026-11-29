@@ -1,7 +1,7 @@
 abi <abi/3.0>,
 include <tunables/global>
 
-profile liner-notes flags=(attach_disconnected.path="/.liner-notes-disconnected") {
+profile liner-notes flags=(attach_disconnected.path=/.liner-notes-disconnected) {
   include <abstractions/base>
   /usr/sbin/liner-notes mr,
   /usr/share/liner-notes/{menus,help}/** r,

@@ -104,7 +104,7 @@ class Policy(unittest.TestCase):
         self.assertIn('/var/lib/fixture/usr/libexec/liner-notes/doors/example mrPx -> isolated-liner-notes-door-launcher//&isolated-liner-notes-door,', text)
         self.assertNotIn('-> liner-notes', text)
         self.assertIn('/var/lib/fixture/usr/share/liner-notes/scripts/ r,', text)
-        self.assertIn('flags=(attach_disconnected.path="/.liner-notes-disconnected")', text)
+        self.assertIn('flags=(attach_disconnected.path=/.liner-notes-disconnected)', text)
         self.assertIn('/.liner-notes-disconnected/dev/pts/ptmx rw,', text)
         self.assertIn('/var/lib/fixture/run/liner-notes-door-isolation/control.sock rw,', text)
         self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
