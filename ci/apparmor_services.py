@@ -28,6 +28,7 @@ STACKED_ROLES = {
     'liner-notes-transfer': 'liner-notes',
     'liner-notes-door': 'liner-notes-door-launcher',
 }
+STACK_TARGET = re.compile(r'-> (liner-notes[a-z-]*)//&(liner-notes[a-z-]*)')
 DOOR = r"""
 #define _DEFAULT_SOURCE
 #include <fcntl.h>
@@ -86,9 +87,12 @@ def unused_slot_ids():
 
 def policy_text(paths, names, root, venv):
     """Keep the shipped allowlists. Relocate paths into the private staging tree."""
-    policy = aa.assemble([p.read_text() for p in paths], names, root, root/'fixture-unused')
-    policy = policy.replace('-> &liner-notes-transfer,',
-                            '-> &' + names['liner-notes-transfer'] + ',')
+    def fixture_stack(match):
+        parent, child = match.groups()
+        return '-> '+names[parent]+'//&'+names[child]
+
+    policy = aa.assemble([STACK_TARGET.sub(fixture_stack, p.read_text())
+                          for p in paths], names, root, root/'fixture-unused')
     policy = re.sub(r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
                     r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
                     lambda m: m[1]+root.as_posix()+m[2],
@@ -101,12 +105,10 @@ def policy_text(paths, names, root, venv):
                         f'{root}/usr/libexec/liner-notes/doors/example r,',
                         f'{root}/var/lib/liner-notes-door-slots/example/ r,'),
         'liner-notes-link': (f'{root}/usr/bin/ r,',
-                             f'{root}/source/scripts/ r,',
-                             f'{root}/source/scripts/{{link_*.py,bbs_transport.py,posix_locks.py}} r,',
                              f'{venv}/lib/python3.*/site-packages/{{,**}} mr,'),
         'liner-notes-door-launcher': tuple(
-            re.sub(r'^(owner )?/', lambda m: (m[1] or '')+root.as_posix()+'/', line.strip())
-            .replace('&liner-notes-door,', '&'+names['liner-notes-door']+',')
+            STACK_TARGET.sub(fixture_stack,
+                             re.sub(r'^(owner )?/', lambda m: (m[1] or '')+root.as_posix()+'/', line.strip()))
             for line in door_rules if line.startswith('  ')),
     }
     for key, rules in additions.items():
@@ -234,8 +236,11 @@ class Services:
         command('systemd-run', '--quiet', '--service-type=exec', '--unit='+unit,
                 *(f'--property={p}' for p in options),
                 '--setenv=PYTHONPATH='+ str(self.venv/'lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'),
+                '--setenv=LINER_DOOR_DIAGNOSTICS=1',
                 '--', executable, *arguments)
         pid = int(command('systemctl', 'show', unit, '-p', 'MainPID', '--value'))
+        if pid <= 0:
+            raise RuntimeError(f'{unit} exited before its profile could be checked')
         self.check_label(pid, role)
         return unit
 
@@ -338,27 +343,37 @@ def exercise_door(fixture, port, slot):
     from test_telnet import Client
 
     c = Client(port)
+    operation = 'login'
     try:
         c.until()
         time.sleep(1.1)
         c.cmd('LOGIN alice', b'> ')
         c.cmd('selinux-only-fixture-password')
-        c.cmd('GAME', b'0:main] > ')
+        operation = 'open game menu'
+        assert b'Fixture Door' in c.cmd('GAME', b'0:main] > ')
+        operation = 'start game'
         text = c.cmd('1', b'KEY> ')
         match = re.search(rb'DOOR (\d+) (\d+)', text)
         assert match and int(match[2]) == fixture.door, text
         pid = int(match[1])
         fixture.check_label(pid, 'liner-notes-door')
+        operation = 'resize'
         c.send(bytes([255,250,31,0,100,0,30,255,240]))
-        c.send(b's')
-        assert b'SIZE 100 30' in c.until(b'KEY> ')
+        for _ in range(20):
+            c.send(b's')
+            if b'SIZE 100 30' in c.until(b'KEY> '):
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError('Door did not receive the resized terminal')
+        operation = 'save and return'
         c.send(b'w')
         assert b'SAVED' in c.until(b'KEY> ')
         c.send(b'q')
         assert b'Back to BBS' in c.until(b'0:main] > ')
         gone(pid)
         assert (slot/'save.txt').read_bytes() == b'fixture'
-        c.cmd('GAME', b'0:main] > ')
+        operation = 'reopen game'
         text = c.cmd('1', b'KEY> ')
         match = re.search(rb'DOOR (\d+) (\d+)', text)
         assert match and int(match[2]) == fixture.door, text
@@ -366,6 +381,8 @@ def exercise_door(fixture, port, slot):
         fixture.check_label(pid, 'liner-notes-door')
         c.close()
         gone(pid)
+    except TimeoutError as error:
+        raise AssertionError(f'Door timed out during {operation}: {c.buf[-400:]!r}') from error
     finally:
         c.close()
 
@@ -376,6 +393,7 @@ def acceptance(fixture, binary, receiver, sender):
     for item in (ROOT/'scripts').glob('*.py'):
         shutil.copyfile(item, scripts/item.name)
         (scripts/item.name).chmod(0o644)
+    shutil.copyfile(ROOT/'webui/bbs_transport.py', scripts/'bbs_transport.py')
     executable = copy(binary, root/'usr/sbin/liner-notes')
     core = fixture.layout('var/lib/liner-notes', 0o700, fixture.bbs)
     listener = ['--bind', '127.0.0.1', '--telnet', '--menu', '--lang', 'en']
@@ -417,7 +435,8 @@ def acceptance(fixture, binary, receiver, sender):
         'ssh': lambda: ssh_probe(ssh_port, key, client),
         'transfer': lambda: transfer_probe(fixture, port, marker, (lrz,lsz),
                                            observe=lambda pid: fixture.check_label(pid,'liner-notes-transfer')),
-        'link': lambda: asyncio.run(link_probe(fixture, port, password_name='bbs-password')),
+        'link': lambda: asyncio.run(link_probe(fixture, port, password_name='bbs-password',
+                                               script_directory=scripts)),
     })
     for name, exercise in fixtures.items():
         try:
@@ -456,7 +475,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     with (aa.BASE/'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fixture = Services(Path(tempfile.mkdtemp(prefix='ln-aa-services-',dir=aa.BASE)), Path(sys.prefix))
+        fixture = Services(Path(tempfile.mkdtemp(prefix='svc-', dir=aa.BASE)), Path(sys.prefix))
         try:
             fixture.compiled_policy()
             fixture.setup_accounts()

@@ -22,7 +22,7 @@ profile causes the exec step to fail.
 Door games need per-game transitions and exclusive store directories. The
 stock profiles omit game execution transitions. The supplied rule example is
 for a separate-UID isolated Door. Configure the named transition with
-`-> &game-profile` and grant the slot owner access to that game's save path
+`-> liner-notes-door-launcher//&game-profile` and grant the slot owner access to that game's save path
 in both profiles. Unmapped games fail at exec. Transfer helpers likewise stack
 their dedicated profile onto the BBS profile. Both profiles must permit an
 operation, and systemd's `NoNewPrivileges=yes` remains enabled. The launcher
