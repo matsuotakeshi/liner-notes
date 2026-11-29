@@ -44,7 +44,7 @@ int door_core_add(DoorCatalog *catalog,const char *source,DoorPathCheck check,vo
         game.slots=(unsigned)slots;
     }
     if(game.route==DOOR_ROUTE_AREAPC88) {
-        if(game.id!=DOOR_AREAPC88_ID || game.drop || game.slots!=2 ||
+        if(game.id!=DOOR_AREAPC88_ID || game.drop || (game.slots!=2 && game.slots!=4) ||
            strcmp(parts[3],"-") || strcmp(parts[4],"-"))return invalid(catalog);
     } else if(parts[3][0]!='/' || parts[4][0]!='/')return invalid(catalog);
     for(const unsigned char *q=(const unsigned char *)parts[5];*q;q++)

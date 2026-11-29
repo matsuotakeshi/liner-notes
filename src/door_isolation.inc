@@ -21,7 +21,7 @@ static Door *isolated_start(const DoorSpec *g,unsigned level,uint32_t user,const
     DoorServiceRequest request={
         .door=g->id,.level=level,.columns=columns,.rows=rows,.user=user,
         .epoch=epoch,.session=bbs_session,.name=name,.area=g->route==DOOR_ROUTE_AREAPC88,
-        .seconds=g->seconds,.minimum_level=g->level
+        .seconds=g->seconds,.minimum_level=g->level,.slots=g->slots
     };
     int fd;
     int master=door_service_start(request.area?area_socket:isolation_socket,&request,&fd);
