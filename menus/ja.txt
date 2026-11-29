@@ -4,7 +4,7 @@ Liner notes — RTBBS 主メニュー
   B 掲示板         F ファイル保管庫    P プロフィール
   L 接続履歴       U 会員一覧          S システム案内
  [交流・メール]
-  M メール         C チャット          T 個別トーク
+  M メール         C CHAT チャット     T 個別トーク
   G Gather伝言板   W 接続者一覧        D SYSOP呼出
   \ 接続者メモ     # 自分の状態        SYSOPMAIL 題名
   LINECONF 一行会議

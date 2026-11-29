@@ -1,10 +1,10 @@
-Liner notes — RTBBS Main Menu
+Liner notes — RTBBS-style menu
 ------------------------------------------------------------
  [Read and search]
   B Select board    F File vault     P Profiles
   L User log        U Member list    S System information
  [Communication and mail]
-  M Mail            C Chat           T Private talk
+  M Mail            C CHAT           T Private talk
   G Gather          W Online         D Call SYSOP
   \ Memo            # Account        SYSOPMAIL title
   LINECONF Line conference
