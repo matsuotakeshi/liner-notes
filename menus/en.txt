@@ -19,5 +19,3 @@ Liner notes — RTBBS Main Menu
   O / Q Disconnect  MENU Main screen
 [ADMIN_MENU]
   First visit: A register / B boards / number / E post.
-  Named commands also work: CHAT / MAIL / VAULT / GATHER / ONLINE
-  Lowercase accepted. /CANCEL cancels an input prompt.

@@ -19,5 +19,3 @@ Liner notes — RTBBS 主メニュー
   O / Q 接続終了   MENU 主画面へ
 [ADMIN_MENU]
   初めて：A 登録 → B 掲示板 → 番号 → E 投稿
-  機能名でも入力可：CHAT / MAIL / VAULT / GATHER / ONLINE
-  小文字も可。入力中 /CANCEL で中止。

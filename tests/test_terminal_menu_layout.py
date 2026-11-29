@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import struct
+import subprocess
 import tempfile
 import time
 import unicodedata
@@ -45,11 +46,13 @@ def run(binary, menu_dir, output=None, *, baseline=False):
         for width, height in RESIZES:
             with tempfile.TemporaryDirectory(prefix="ln-terminal-menu-") as scratch:
                 root = Path(scratch)
+                vault = root / "vault"
+                subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
                 options = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
 
                 def start(**kwargs):
                     return Server(str(binary), root / "notes", members=root / "members",
-                                  language=language, menu_dir=menu_dir, options=options, **kwargs)
+                                  language=language, menu_dir=menu_dir, vault=vault, options=options, **kwargs)
 
                 def record(name, payload, title=None):
                     screen = payload.decode("utf-8")
@@ -58,6 +61,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         assert marker, (name, screen)
                         screen = marker + after
                         assert PASSWORD not in before
+                    screen = "\r\n".join(line for line in screen.split("\r\n")
+                                           if not any(message in line for message in (
+                                               "UI preference saved.", "UIの希望設定を保存しました。")))
                     assert PASSWORD not in screen
                     widths = [cell_count(line) for line in screen.splitlines()]
                     if title and not baseline:
@@ -82,8 +88,7 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     record("rtbbs", client.cmd("MENU", first))
                     saved = ("UI preference saved." if language == "en" else "UIの希望設定を保存しました。").encode()
                     for profile, prompt in tuple(PROFILES.items())[1:]:
-                        client.cmd(f"UI {profile}", saved)
-                        payload = client.until(prompt)
+                        payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
                         titles = TITLES.get(profile)
                         record(profile, payload, titles[index] if titles and not baseline else None)
                         if profile == "mmm":

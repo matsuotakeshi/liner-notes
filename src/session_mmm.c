@@ -629,6 +629,7 @@ static void boardlabel_command(Session *s,char *arg) {
 static void open_mail(Session *s) {
     MmmUi *m=mmm_state(s);
     m->screen=MAIL_SCREEN;m->service_next=0;
+    mmm_menu(s,1);
     mmm_mail_list(s,MAIL_LIST_INBOX,0);
 }
 

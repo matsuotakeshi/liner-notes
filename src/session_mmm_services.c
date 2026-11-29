@@ -564,6 +564,8 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
             session_impl_queue_text(s,text);
         }
+        if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())
+            mmm_menu(s,1);
     } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         const VaultEntry *file=&page->data.file_detail.entry;
         if(add) {
