@@ -92,6 +92,8 @@ def apply_host(release, authorization, target, adapter):
             state['backup_id'] = backup['id']
             state['backup_sha256'] = backup['sha256']
             state['backup_storage'] = storage
+            if 'archive' in backup:
+                state['backup_archive'] = backup['archive']
             state['result'] = 'backed-up'
             adapter.save_state(identity, state)
             adapter.install(release)

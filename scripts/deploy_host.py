@@ -279,10 +279,13 @@ class Host:
             result[key] = fields[1:]
         return result
 
+    def require_new_backup(self, identity):
+        for ext in ('.tar', '.tar.gz'):
+            require(not os.path.lexists(self.root / (identity + ext)), 'Backup archive already exists')
+
     def preflight(self, release):
         identity = transaction_id(release)
-        archive = self.root / (identity + '.tar')
-        require(not archive.exists() and not archive.is_symlink(), 'Backup archive already exists')
+        self.require_new_backup(identity)
         incoming = Path(self.profile['incoming_directory']) / identity
         self.stage = self.root / (identity + '-packages')
         self.before = self.inventory()
@@ -397,14 +400,16 @@ class Host:
             command(service_command(self.platform, service, 'start'))
 
     def backup(self, identity):
-        archive = self.root / (identity + '.tar')
-        require(not archive.exists() and not archive.is_symlink(), 'Backup archive already exists')
+        self.require_new_backup(identity)
+        compressed = self.backup_storage == 'local'
+        archive = self.storage.artifacts(identity, '.tar.gz' if compressed else '.tar')
         roots = self.backup_roots()
         archive_limit = self.storage.budget(self.storage.archive_budget(roots), self.package_bytes, staged=True)
         # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
         # copied: services and workers have been stopped first.
         tar = '/usr/bin/tar'
-        command([tar, '--acls', '--xattrs', '-cpf', str(archive), '-C', '/', *[p.lstrip('/') for p in roots]],
+        create = '-czpf' if compressed else '-cpf'
+        command([tar, '--acls', '--xattrs', create, str(archive), '-C', '/', *[p.lstrip('/') for p in roots]],
                 file_size_limit=archive_limit)
         checksum = digest_file(archive)
         restored = self.root / (identity + '-restore')
@@ -433,7 +438,7 @@ class Host:
         if self.backup_storage == 'local':
             verify_local_archive(archive, checksum)
             return {'id': backup_id, 'sha256': checksum, 'restored': True,
-                    'storage': 'local', 'local_verified': True}
+                    'storage': 'local', 'local_verified': True, 'archive': archive.name}
         sink = self.profile['backup_sink']
         require(re.fullmatch(r'[a-zA-Z0-9.-]+', sink['host']) and sink['host'] not in PLATFORMS,
                 'Backup destination must be a separate non-production host')

@@ -292,8 +292,10 @@ class Deployment(unittest.TestCase):
              patch('deploy_host.machine_identity', side_effect=AssertionError('network backup selected')):
             result = host.backup(identity)
             restore.assert_called_once()
-            archive = host.root / (identity + '.tar')
+            self.assertEqual(result['archive'], identity + '.tar.gz')
+            archive = host.root / result['archive']
             original = archive.read_bytes()
+            self.assertTrue(original.startswith(bytes.fromhex('1f8b')))
             self.assertTrue(result['local_verified'])
             self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
             with self.assertRaises(ValueError):
@@ -619,8 +621,9 @@ class Deployment(unittest.TestCase):
         records = {}
         for number in range(1, 5):
             identity = f'{number}-' + 'a' * 40
-            (self.base / (identity + '.tar')).write_bytes(b'x' * 6)
-            (self.base / (identity + '.tar')).chmod(0o600)
+            filename = identity + ('.tar.gz' if number == 3 else '.tar')
+            (self.base / filename).write_bytes(b'x' * 6)
+            (self.base / filename).chmod(0o600)
             work = self.base / (identity + '-restore')
             work.mkdir(mode=0o700)
             (work / 'copied-data').write_bytes(b'scratch')
@@ -628,15 +631,15 @@ class Deployment(unittest.TestCase):
                 'target': target, 'source_sha': 'a' * 40, 'backup_storage': 'local',
                 'result': 'healthy' if number <= 3 else 'planned-restore-required',
                 'backup_id': target + '-' + identity, 'backup_sha256': 'b' * 64,
-                'finished_at': f'2026-01-0{number}T00:00:00+00:00',
+                'backup_archive': filename, 'finished_at': f'2026-01-0{number}T00:00:00+00:00',
             }
         storage.reconcile(records)
         self.assertEqual([p.name for p in self.base.glob('*-restore')], ['4-' + 'a' * 40 + '-restore'])
         with self.assertRaises(StorageError):
             storage.prune(records, incoming=15)
-        self.assertEqual(len(list(self.base.glob('*.tar'))), 4)
+        self.assertEqual(len(list(self.base.glob('*.tar*'))), 4)
         storage.prune(records, incoming=8)
-        self.assertEqual(sorted(p.name[0] for p in self.base.glob('*.tar')), ['3', '4'])
+        self.assertEqual(sorted(p.name[0] for p in self.base.glob('*.tar*')), ['3', '4'])
 
     @unittest.skipUnless(os.name == 'posix', 'Private evidence permissions')
     def test_success_log_rotation_keeps_verified_compressed_evidence(self):

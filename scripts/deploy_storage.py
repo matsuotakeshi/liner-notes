@@ -62,6 +62,12 @@ class DeploymentStorage:
         require(IDENTITY.fullmatch(identity), 'Invalid storage transaction identity')
         return self.root / (identity + suffix)
 
+    def archive_path(self, identity, state):
+        path = self.artifacts(identity, '.tar')
+        filename = state.get('backup_archive', path.name)
+        require(filename in (path.name, path.name + '.gz'), 'Unexpected deployment archive filename')
+        return self.root / filename
+
     def regular_archive(self, path):
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
@@ -95,7 +101,7 @@ class DeploymentStorage:
                 continue
             self.remove_scratch(identity, '-packages')
             self.remove_scratch(identity, '-restore')
-            archive = self.artifacts(identity, '.tar')
+            archive = self.archive_path(identity, state)
             if state['backup_storage'] == 'off-host' and os.path.lexists(archive):
                 self.regular_archive(archive)
                 archive.unlink()
@@ -155,16 +161,20 @@ class DeploymentStorage:
 
     def archives(self):
         """Include failed/orphaned backups and operator archives in the quota."""
+        def is_archive(path):
+            return any(path.name.endswith(ext) and IDENTITY.fullmatch(path.name[:-len(ext)])
+                       for ext in ('.tar', '.tar.gz'))
+
         def walk(directory):
             for path in directory.iterdir():
                 info = path.lstat()
                 if stat.S_ISDIR(info.st_mode) and not path.name.endswith(('-restore', '-packages')):
                     yield from walk(path)
-                elif path.suffix == '.tar' and IDENTITY.fullmatch(path.stem):
+                elif is_archive(path):
                     yield path, self.regular_archive(path)
 
-        for path in self.root.glob('*.tar'):
-            if IDENTITY.fullmatch(path.stem):
+        for path in self.root.iterdir():
+            if is_archive(path):
                 yield path, self.regular_archive(path)
         history = self.root / 'archived'
         if os.path.lexists(history):
@@ -180,7 +190,7 @@ class DeploymentStorage:
         managed = []
         for identity, state in records.items():
             if self.verified(identity, state) and state['backup_storage'] == 'local':
-                path = self.artifacts(identity, '.tar')
+                path = self.archive_path(identity, state)
                 if path in archives:
                     when = datetime.datetime.fromisoformat(state['finished_at'])
                     require(when.tzinfo is not None, 'Backup audit timestamp has no timezone')
