@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -240,15 +241,42 @@ def transport(target, release_envelope, authorization_envelope, folder, key):
     # Staging is unprivileged; the root helper ignores all unlisted files and
     # copies verified packages into a private root-owned transaction directory.
     staging = '/var/tmp/liner-notes-deploy/' + identity
-    subprocess.run(['ssh', '-T', *options, host, 'umask 077; mkdir -p ' + staging], check=True, stdout=subprocess.DEVNULL)
-    for item in release['platforms'][PLATFORMS[target]].values():
-        subprocess.run(['scp', *options, str(folder / item['filename']), host + ':' + staging + '/'], check=True, stdout=subprocess.DEVNULL)
+    packages = release['platforms'][PLATFORMS[target]]
+    staging_parent = '/var/tmp/liner-notes-deploy'
+    upload_kib = (sum(item['size'] for item in packages.values()) + 1023) // 1024
+    setup = (f'free=$(df -Pk {staging_parent} | awk \'END {{print $4}}\') && '
+             f'test "$free" -ge {upload_kib} && test ! -L {staging} && umask 077 && mkdir -p {staging}')
+    ssh = ['ssh', '-T', *options, host]
+    filenames = ' '.join(shlex.quote(staging + '/' + item['filename']) for item in packages.values())
+    cleanup = (f'test ! -L {staging} && '
+               f'{{ test ! -d {staging} || {{ rm -f {filenames} && rmdir {staging}; }}; }}')
+
+    def cleanup_upload():
+        try:
+            return subprocess.run([*ssh, cleanup], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    subprocess.run([*ssh, setup], check=True, stdout=subprocess.DEVNULL)
+    try:
+        for item in packages.values():
+            subprocess.run(['scp', *options, str(folder / item['filename']), host + ':' + staging + '/'],
+                           check=True, stdout=subprocess.DEVNULL)
+    except Exception:
+        cleanup_upload()
+        raise
     result = subprocess.run(['ssh', '-T', *options, host, 'sudo -n /usr/local/libexec/liner-notes-deploy-host'],
                             input=canonical({'release': release_envelope, 'authorization': authorization_envelope}),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=7200)
     report = json.loads(result.stdout)
     require(report.get('target') == target and report.get('source_sha') == release['source_sha'], 'Host returned no matching deployment audit')
     require(result.returncode == 0 or report.get('result') != 'healthy', 'Host reported inconsistent success')
+    # A matching terminal report proves the helper no longer needs the upload.
+    # If transport is interrupted or ambiguous, leave the files for recovery.
+    if report.get('result') in ('healthy', 'preflight-failed', 'planned-restore-required', 'health-recheck-failed'):
+        if not cleanup_upload():
+            report['incoming_cleanup'] = 'cleanup-pending'
     return report
 
 
