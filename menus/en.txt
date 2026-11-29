@@ -1,5 +1,5 @@
 Liner notes — RTBBS-style menu
-------------------------------------------------------------
+=======================================
  [Read and search]
   B Select board    F File vault     P Profiles
   L User log        U Member list    S System information
@@ -18,4 +18,5 @@ Liner notes — RTBBS-style menu
   H HELP            ? Redisplay      V Version
   O / Q Disconnect  MENU Main screen
 [ADMIN_MENU]
+------------------------------------------------------------
   First visit: A register / B boards / number / E post.
