@@ -83,3 +83,7 @@ liner_notes_login_text_dir="/usr/local/share/liner-notes"
 # Optional for a NEW instance only. Existing schema-1 databases are not converted.
 # liner_notes_database="/var/db/liner-notes/liner.sqlite"
 # liner_notes_database_mode="structured"
+
+# Optional FreeBSD AREA-PC88 Lobby route. Keep the global isolation socket unset.
+# liner_notes_areapc88_enable="YES"
+# liner_notes_areapc88_isolation_socket="/var/run/liner-notes-area/control.sock"

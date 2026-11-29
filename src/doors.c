@@ -18,6 +18,7 @@
 #include <errno.h>
 #ifndef _WIN32
 #include <unistd.h>
+#include <strings.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
@@ -96,6 +97,7 @@ static int door_limit(int resource,rlim_t soft,rlim_t hard) {
 }
 static int door_paths_valid(void *context,const DoorSpec *game) {
     struct stat st;(void)context;
+    if(game->route==DOOR_ROUTE_AREAPC88)return 1; /* Only the supervisor sees executable paths. */
     return !stat(game->exe,&st) && S_ISREG(st.st_mode) && !access(game->exe,X_OK)
         && !stat(game->dir,&st) && S_ISDIR(st.st_mode);
 }
@@ -115,7 +117,11 @@ Door *door_start(unsigned id,unsigned level,uint32_t user,const char *name,unsig
     if(!g || level<g->level) {
         door_launch_diagnostic("catalog-permission",0);*error=g?DOOR_REQUEST_DENIED:DOOR_REQUEST_UNKNOWN;return NULL;
     }
-    if(isolation_enabled()) {
+    if(g->route==DOOR_ROUTE_AREAPC88 && (!area_enabled() || !strcasecmp(name,"guest"))) {
+        *error=DOOR_REQUEST_DENIED;
+        return NULL;
+    }
+    if(g->route==DOOR_ROUTE_AREAPC88 || isolation_enabled()) {
         Door *door=isolated_start(g,level,user,name,columns,rows,now,session,epoch);
         if(!door && errno==EBUSY)*error=DOOR_REQUEST_FULL;
         return door;
@@ -193,6 +199,7 @@ void door_stop(Door *d) {
 }
 #else
 int doors_isolation_config(const char *p) { (void)p;return 0; }
+int doors_areapc88_config(const char *p) { (void)p;return 0; }
 int doors_config(const char *p) { return !p; }
 void doors_list(unsigned l,char *s,size_t n) { (void)l;snprintf(s,n,"GAMES\r\nEND GAMES\r\n"); }
 void doors_listing(unsigned level,DoorListing *listing) { (void)level;listing->count=0; }

@@ -15,7 +15,7 @@
 #include "door_handoff.inc"
 
 typedef struct {
-    unsigned door, level, columns, rows;
+    unsigned door, level, columns, rows, area, seconds, minimum_level;
     uint32_t user, epoch;
     unsigned long session;
     const char *name;
@@ -85,10 +85,13 @@ static int door_service_start(const char *path,const DoorServiceRequest *request
     size_t namesize=strlen(request->name);
     for(size_t i=0;i<namesize;i++)snprintf(hexname+2*i,3,"%02x",(unsigned char)request->name[i]);
     hexname[2*namesize]=0;
+    char route[100]="";
+    if(request->area)snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u",
+                              request->seconds,request->minimum_level);
     char data[512];
-    int size=snprintf(data,sizeof(data),"{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u}\n",
+    int size=snprintf(data,sizeof(data),"{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u%s}\n",
                       request->door,request->user,request->level,request->columns,request->rows,
-                      hexname,session,request->epoch);
+                      hexname,session,request->epoch,route);
     if(size<0 || size>=(int)sizeof(data))return door_service_failed(fd,"isolation-encode",0);
     size_t sent=0;
     while(sent<(size_t)size) {

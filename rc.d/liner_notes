@@ -51,6 +51,8 @@ fi
 : ${liner_notes_logfile:=${liner_notes_log_dir}/daemon.log}
 : ${liner_notes_doors:=}
 : ${liner_notes_door_isolation_socket:=}
+: ${liner_notes_areapc88_enable:=NO}
+: ${liner_notes_areapc88_isolation_socket:=/var/run/liner-notes-area/control.sock}
 : ${liner_notes_admins:=}
 : ${liner_notes_catalog:=}
 : ${liner_notes_vault_dir:=}
@@ -94,6 +96,21 @@ liner_notes_ready()
 
 liner_notes_validate_isolation()
 {
+    if checkyesno liner_notes_areapc88_enable; then
+        if [ -n "$liner_notes_door_isolation_socket" ]; then
+            echo "AREA-PC88 dedicated routing and global Door isolation are mutually exclusive." >&2
+            return 1
+        fi
+        case "$liner_notes_areapc88_isolation_socket" in
+            /*) ;;
+            *) echo "liner_notes_areapc88_isolation_socket must be an absolute path." >&2; return 1 ;;
+        esac
+        _ln_socket_bytes=$(printf '%s' "$liner_notes_areapc88_isolation_socket" | /usr/bin/wc -c) || return 1
+        [ "$_ln_socket_bytes" -le 99 ] || {
+            echo "liner_notes_areapc88_isolation_socket must be at most 99 bytes." >&2
+            return 1
+        }
+    fi
     [ -n "$liner_notes_door_isolation_socket" ] || return 0
     case "$liner_notes_door_isolation_socket" in
         /*) ;;
@@ -199,6 +216,9 @@ liner_notes_start()
     [ -z "$liner_notes_doors" ] || set -- "$@" --doors "$liner_notes_doors"
     [ -z "$liner_notes_door_isolation_socket" ] ||
         set -- "$@" --door-isolation-socket "$liner_notes_door_isolation_socket"
+    if checkyesno liner_notes_areapc88_enable; then
+        set -- "$@" --areapc88-isolation-socket "$liner_notes_areapc88_isolation_socket"
+    fi
     [ -z "$liner_notes_help_dir" ] || set -- "$@" --help-dir "$liner_notes_help_dir"
     set -- "$@" --userlog-keep "$liner_notes_userlog_keep" --time-warning "$liner_notes_time_warning" --time-grace "$liner_notes_time_grace" \
         --level-seconds "0:$liner_notes_level0_seconds" --level-seconds "1:$liner_notes_level1_seconds" \

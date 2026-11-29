@@ -18,13 +18,21 @@ int door_core_add(DoorCatalog *catalog,const char *source,DoorPathCheck check,vo
         else if(bar) { *bar=0;options=bar+1; }
     }
     if(i!=6)return invalid(catalog);
+    if(options) {
+        char *route=strchr(options,'|');
+        if(route) {
+            *route++=0;
+            if(strcmp(route,"route=areapc88"))return invalid(catalog);
+            game.route=DOOR_ROUTE_AREAPC88;
+        }
+    }
     unsigned *numbers[]={&game.id,&game.level,&game.seconds};
     for(i=0;i<3;i++) {
         char *end;unsigned long value=strtoul(parts[i],&end,10);
         if(!*parts[i] || *end || *parts[i]<'0' || *parts[i]>'9' || value>86400)break;
         *numbers[i]=(unsigned)value;
     }
-    if(i!=3 || !game.id || game.level>5 || !game.seconds || parts[3][0]!='/' || parts[4][0]!='/'
+    if(i!=3 || !game.id || game.level>5 || !game.seconds
         || strlen(parts[3])>=sizeof(game.exe) || strlen(parts[4])>=sizeof(game.dir)
         || !*parts[5] || strlen(parts[5])>=sizeof(game.title))return invalid(catalog);
     if(options) {
@@ -35,6 +43,10 @@ int door_core_add(DoorCatalog *catalog,const char *source,DoorPathCheck check,vo
         if(!value || *value<'1' || *value>'9' || *end || slots<1 || slots>32)return invalid(catalog);
         game.slots=(unsigned)slots;
     }
+    if(game.route==DOOR_ROUTE_AREAPC88) {
+        if(game.id!=DOOR_AREAPC88_ID || game.drop || game.slots!=2 ||
+           strcmp(parts[3],"-") || strcmp(parts[4],"-"))return invalid(catalog);
+    } else if(parts[3][0]!='/' || parts[4][0]!='/')return invalid(catalog);
     for(const unsigned char *q=(const unsigned char *)parts[5];*q;q++)
         if(*q<32 || *q==127)return invalid(catalog);
     for(i=0;i<catalog->count;i++)if(catalog->games[i].id==game.id)return invalid(catalog);

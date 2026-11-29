@@ -63,3 +63,7 @@ liner_notes_ssh_host_key=""
 liner_notes_ssh_member_keys=""
 liner_notes_ssh_attempts="6"
 liner_notes_ssh_timeout="60"
+
+# Optional FreeBSD AREA-PC88 Lobby route. Keep the global isolation socket unset.
+# liner_notes_areapc88_enable="YES"
+# liner_notes_areapc88_isolation_socket="/var/run/liner-notes-area/control.sock"

@@ -51,7 +51,7 @@ def send(sock,value):sock.sendall(json.dumps(value,separators=(',',':')).encode(
 
 def config_read(path):
     config=json.loads(secure_path(path,0).read_text(encoding='utf8'))
-    if set(config)-{'pools','max_active'}!={'bbs_uid','socket','socket_gid','broker_config','state_dir','slots'}:raise Rejected('policy fields')
+    if set(config)-{'pools','max_active','route'}!={'bbs_uid','socket','socket_gid','broker_config','state_dir','slots'}:raise Rejected('policy fields')
     policy=broker_configuration(config['broker_config'])
     bbs=positive(config['bbs_uid']);broker=policy['broker_uid'];positive(config['socket_gid'])
     if bbs!=policy['bbs_uid']:raise Rejected('BBS identity mismatch')
@@ -110,7 +110,25 @@ def config_read(path):
 
     if used!=set(policy['door_uids']):raise Rejected('Broker slot identities differ')
     if used&set(policy['consumers']):raise Rejected('consumer/slot identity collision')
+    if 'route' in config:
+        validate_area_policy(config, policy)
     return config
+
+def validate_area_policy(config, policy):
+    slots = config['slots']
+    if config['route'] != 'areapc88' or not sys.platform.startswith('freebsd'):
+        raise Rejected('unsupported dedicated route')
+    if len(slots) != 2 or config.get('max_active', 2) != 2:
+        raise Rejected('AREA-PC88 requires two execution slots')
+    if any(slot['door'] != 26 or slot['drop'] or not slot['auth'] for slot in slots):
+        raise Rejected('AREA-PC88 requires authenticated Door 26 without drop files')
+    if any(slots[0][key] != slots[1][key] for key in ('exe', 'level', 'seconds')):
+        raise Rejected('AREA-PC88 launch policy differs between slots')
+    if {slot['node'] for slot in slots} != {1, 2} and not all(slot.get('_nodes') == 2 for slot in slots):
+        raise Rejected('AREA-PC88 requires logical nodes 1 and 2')
+    consumers = policy['consumers']
+    if len(consumers) != 1 or any(set(doors) != {26} for doors in consumers.values()):
+        raise Rejected('AREA-PC88 requires one dedicated Broker consumer for Door 26')
 
 def broker_open(config,request,slot):
     endpoint=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);endpoint.settimeout(3)
@@ -128,13 +146,21 @@ def broker_open(config,request,slot):
         endpoint.settimeout(None);return endpoint,token
     except BaseException:endpoint.close();raise
 
-def request_check(request):
-    if not isinstance(request,dict) or set(request)!={'door','user','level','columns','rows','namehex','session','generation'}:raise Rejected('request fields')
+def request_check(request, area_slot=None):
+    fields = {'door','user','level','columns','rows','namehex','session','generation'}
+    if area_slot is not None:
+        fields.update(('route', 'seconds', 'minimum_level'))
+    if not isinstance(request,dict) or set(request)!=fields:raise Rejected('request fields')
     positive(request['door'],86400);positive(request['user'],999999);auth_generation(request['generation']);identity(request['session'])
     if type(request['level']) is not int or not 0<=request['level']<=5:raise Rejected('level')
     if type(request['columns']) is not int or not 20<=request['columns']<=240 or type(request['rows']) is not int or not 5<=request['rows']<=100:raise Rejected('dimensions')
     name=bytes.fromhex(request['namehex']).decode('utf8')
     if not name or len(name.encode())>32 or any(ord(c)<32 or ord(c)==127 for c in name):raise Rejected('name')
+    if area_slot is not None:
+        if (request['route'] != 'areapc88' or request['door'] != 26 or name.casefold() == 'guest'
+                or type(request['seconds']) is not int or request['seconds'] != area_slot['seconds']
+                or type(request['minimum_level']) is not int or request['minimum_level'] != area_slot['level']):
+            raise Rejected('AREA-PC88 request does not match dedicated policy')
     return name
 
 def state_file(path, flags):
@@ -300,7 +326,9 @@ def supervise(config,connection,parent_watch=None):
     slot=None;lock=None;issuer=None;master=None;slave=None;ticket_read=None;pid=None;run=None;scope=None;phase="request"
     timing=LaunchTiming();timing.mark(phase)
     try:
-        connection.settimeout(3);request=read_line(connection);name=request_check(request)
+        connection.settimeout(3);request=read_line(connection)
+        area_slot = config['slots'][0] if config.get('route') == 'areapc88' else None
+        name=request_check(request,area_slot)
         phase=timing.mark('slot')
         slot,lock=slot_acquire(config,request['door'],request['level'],timing=timing)
         # This supervisor is trusted, single-threaded, and owns one unique slot UID.
