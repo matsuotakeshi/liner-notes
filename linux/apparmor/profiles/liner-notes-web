@@ -7,6 +7,7 @@ profile liner-notes-web {
   /usr/sbin/liner-notes-web r,
   /usr/share/liner-notes/web/{,**} r,
   /etc/liner-notes/web/{web.toml,messages/**,templates/**} r,
+  /etc/mime.types r,
   /var/lib/liner-notes-web/{,**} rwk,
   /run/liner-notes-link/control.sock rw,
   network inet stream,

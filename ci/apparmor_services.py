@@ -11,6 +11,7 @@ import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -249,7 +250,7 @@ class Services:
         print(f'PASS {role}: {label}, NoNewPrivs=1', flush=True)
 
     def start(self, name, executable, arguments, directory, _domain, *,
-              role='liner-notes-link', uid=None, internet=True, supplementary_group=None):
+              role='liner-notes-link', uid=None, internet=True, remain=False):
         unit = self.tag+'-'+name+'.service'
         self.units.append(unit)
         account = self.link if uid is None else uid
@@ -263,8 +264,8 @@ class Services:
             options += ['RestrictAddressFamilies=AF_UNIX']
         if account:
             options += ['User='+self.users[account], 'DynamicUser=yes']
-        if supplementary_group:
-            options += ['SupplementaryGroups='+self.users[supplementary_group]]
+        if remain:
+            options += ['RemainAfterExit=yes']
         if role == 'liner-notes-door-launcher':
             options += ['KillMode=process', 'SendSIGKILL=no', 'TimeoutStopSec=20',
                         'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER']
@@ -359,7 +360,7 @@ def door_setup(fixture):
     consumer = fixture.game if fixture.area else fixture.consumer
     broker_conf = fixture.file('etc/liner-notes/door-broker.json', json.dumps(dict(
         bbs='aa-fixture', bbs_uid=fixture.bbs, broker_uid=fixture.broker,
-        socket=str(broker_dir/'broker.sock'), socket_gid=fixture.game if fixture.area else fixture.broker,
+        socket=str(broker_dir/'broker.sock'), socket_gid=fixture.broker,
         door_uids=[fixture.door], consumers={str(consumer):[1]})))
     launch_conf = fixture.file('etc/liner-notes/door-isolation.json', json.dumps(dict(
         bbs_uid=fixture.bbs, socket=str(endpoint), socket_gid=fixture.bbs,
@@ -373,15 +374,22 @@ def door_setup(fixture):
         entry = fixture.file('usr/libexec/liner-notes/'+executable,
                              f'#!/bin/sh\nexec /usr/bin/python3 -E -s -B "{root}/usr/share/liner-notes/scripts/{script}" "$@"\n',0o755)
         fixture.start(executable, entry, ['--config', str(config)], root, '',
-                      role=role, uid=uid, internet=False,
-                      supplementary_group=fixture.game if fixture.area and uid == fixture.broker else None)
-    for path in (endpoint, broker_dir/'broker.sock'):
+                      role=role, uid=uid, internet=False)
+    broker_socket = broker_dir/'broker.sock'
+    for path in (endpoint, broker_socket):
         for _ in range(50):
             if path.is_socket():
                 break
             time.sleep(.1)
         else:
             raise RuntimeError('Fixture Door service did not publish its socket')
+    if fixture.area:
+        info = broker_socket.lstat()
+        if not stat.S_ISSOCK(info.st_mode) or info.st_uid != fixture.broker or stat.S_IMODE(info.st_mode) != 0o660:
+            raise RuntimeError('Unexpected fixture Broker socket')
+        # Keep mode 0660 and assign its group before the consumer starts.
+        # systemd cannot resolve another transient service's DynamicUser group.
+        os.chown(broker_socket, -1, fixture.game, follow_symlinks=False)
     return endpoint, catalog, slot
 
 
@@ -460,7 +468,7 @@ def acceptance(fixture, binary, receiver, sender):
     transfer = fixture.file('usr/bin/liner-notes-zmodem', '#!/bin/sh\n'
         f'export LINER_NOTES_RESUME_RECEIPT="{receipt}"\n'
         f'printf "%s" "$$" > "{marker}"\n'
-        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 15 -- "$@"\n',0o755)
+        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 3 -- "$@"\n',0o755)
     allow = fixture.file('etc/liner-notes/link-accounts.conf', '1 3\n')
     args = [*listener,'--ssh-bind','127.0.0.1','--ssh-port',str(ssh_port),'--ssh-host-key',str(key),
             '--ssh-member-keys',str(members),'--link-accounts',str(allow),'--vault-dir',str(vault),
@@ -474,7 +482,8 @@ def acceptance(fixture, binary, receiver, sender):
             (lambda: area_probe(fixture, port, copy)) if fixture.area else
             (lambda: exercise_door(fixture, port, slot)))
     except Exception as error:
-        fixture.results.append({'service':'door','success':False,'error':str(error)})
+        fixture.results.append({'service':'area-broker' if fixture.area else 'door',
+                                'success':False,'error':str(error)})
     def start_db(name, arguments):
         unit = fixture.start(name, executable, arguments, core, '', role='liner-notes', uid=fixture.bbs)
         fixture.ready(port)
