@@ -14,6 +14,7 @@ PLATFORMS = {
         "liner-notes-web": r"liner-notes-web_[0-9][A-Za-z0-9.+~:-]*_all\.deb",
         "liner-notes-link": r"liner-notes-link_[0-9][A-Za-z0-9.+~:-]*_all\.deb",
     },
+    "debian13-apparmor": {"liner-notes-apparmor": r"liner-notes-apparmor_[0-9][A-Za-z0-9.+~:-]*_all\.deb"},
     "rocky10": {
         "liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*\.x86_64\.rpm",
         "liner-notes-web": r"liner-notes-web-[0-9][A-Za-z0-9.+~:-]*\.x86_64\.rpm",

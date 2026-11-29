@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from release_manifest import verify
 
 PLATFORMS = ("freebsd15", "rocky10", "debian13")
+APPARMOR_PLATFORM = "debian13-apparmor"
 SOLARIS_PLATFORM = "solaris11.4-amd64"
 SOLARIS_ARCHIVE = "liner-notes-solaris11.4-amd64.p5p"
 HEX_SHA = re.compile(r"[0-9a-f]{40}\Z")
@@ -73,7 +74,7 @@ def verify_solaris(folder, source_sha, version):
             "packages": {"liner-notes": {"filename": SOLARIS_ARCHIVE, "sha256": digest}}}
 
 
-def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False):
+def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False, require_apparmor=False):
     if not HEX_SHA.fullmatch(source_sha):
         raise ValueError("A complete lowercase source SHA is required")
     base = Path(root).resolve(strict=True)
@@ -117,6 +118,19 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
         }
     elif require_selinux:
         raise ValueError("Required SELinux candidate component was not generated")
+    apparmor = base / APPARMOR_PLATFORM
+    if require_apparmor or apparmor.exists() or apparmor.is_symlink():
+        if apparmor.is_symlink() or not apparmor.is_dir():
+            raise ValueError("Missing or unsafe AppArmor candidate component")
+        version = summary["platforms"]["debian13"]["version"]
+        metadata = verify(SimpleNamespace(
+            manifest=str(apparmor / "RELEASE-MANIFEST.json"), source_sha=source_sha,
+            platform=APPARMOR_PLATFORM, version=version))
+        check_sha256sums(apparmor, metadata)
+        check_build_info(apparmor, source_sha)
+        summary["components"][APPARMOR_PLATFORM] = {
+            "source_sha": source_sha, "version": version, "packages": metadata["packages"],
+        }
     solaris = base / SOLARIS_PLATFORM
     if require_solaris or solaris.exists() or solaris.is_symlink():
         summary["components"][SOLARIS_PLATFORM] = verify_solaris(solaris, source_sha, summary["version"])
@@ -132,10 +146,12 @@ def main():
                    help="Reject a release set without its exact-SHA optional policy RPM")
     p.add_argument("--require-solaris", action="store_true",
                    help="Require an accepted, exact-version Solaris IPS archive")
+    p.add_argument("--require-apparmor", action="store_true",
+                   help="Require the optional AppArmor DEB matching the Debian candidate")
     args = p.parse_args()
     try:
         result = verify_set(args.root, args.source_sha, args.require_selinux,
-                            require_solaris=args.require_solaris)
+                            require_solaris=args.require_solaris, require_apparmor=args.require_apparmor)
         if args.output:
             dest = Path(args.output)
             if dest.is_symlink() or dest.exists():

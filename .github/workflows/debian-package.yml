@@ -78,6 +78,11 @@ jobs:
               done
               (
                 cd /out/apparmor
+                test "$(dpkg-deb -f "liner-notes-apparmor_${version}_all.deb" Package)" = liner-notes-apparmor
+                test "$(dpkg-deb -f "liner-notes-apparmor_${version}_all.deb" Version)" = "$version"
+                python3 /build/liner-notes/scripts/release_manifest.py create \
+                  --platform debian13-apparmor --version "$version" --source-sha "$SOURCE_SHA" \
+                  --directory /out/apparmor --package "liner-notes-apparmor=liner-notes-apparmor_${version}_all.deb"
                 sha256sum ./*.deb > SHA256SUMS
                 sha256sum -c SHA256SUMS
                 printf "source_sha=%s\nversion=%s\nbase=debian:trixie\n" "$SOURCE_SHA" "$version" > BUILD-INFO.txt

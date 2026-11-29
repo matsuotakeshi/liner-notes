@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_manifest import create
-from verify_release_set import SOLARIS_ARCHIVE, SOLARIS_PLATFORM, verify_set
+from verify_release_set import APPARMOR_PLATFORM, SOLARIS_ARCHIVE, SOLARIS_PLATFORM, verify_set
 import release_manifest
 
 SHA = "a" * 40
@@ -53,6 +53,40 @@ def fixture(root, platform, source_sha=SHA):
 
 
 class ReleaseSetTests(unittest.TestCase):
+    def test_apparmor_must_match_debian_version_source_and_checksums(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for platform in SPECS:
+                fixture(root, platform)
+            self.assertNotIn(APPARMOR_PLATFORM, verify_set(root, SHA)["components"])
+            with self.assertRaisesRegex(ValueError, "Missing or unsafe AppArmor"):
+                verify_set(root, SHA, require_apparmor=True)
+            folder = root / APPARMOR_PLATFORM
+            folder.mkdir()
+            name = "liner-notes-apparmor_0.74-1_all.deb"
+            package = folder / name
+            package.write_bytes(b"optional deb")
+            checksum = hashlib.sha256(package.read_bytes()).hexdigest()
+            (folder / "BUILD-INFO.txt").write_text(f"source_sha={SHA}\n", encoding="ascii")
+            (folder / "SHA256SUMS").write_text(f"{checksum}  ./{name}\n", encoding="ascii")
+            args = SimpleNamespace(platform=APPARMOR_PLATFORM, version="0.74-1", source_sha=SHA,
+                                   directory=str(folder), package=["liner-notes-apparmor=" + name])
+            create(args)
+            component = verify_set(root, SHA, require_apparmor=True)["components"][APPARMOR_PLATFORM]
+            self.assertEqual(component["version"], "0.74-1")
+            self.assertEqual(component["packages"]["liner-notes-apparmor"]["sha256"], checksum)
+            manifest = folder / "RELEASE-MANIFEST.json"
+            record = json.loads(manifest.read_text(encoding="utf-8"))
+            for field, value in (("version", "0.75-1"), ("source_sha", "b" * 40)):
+                modified = {**record, field: value}
+                manifest.write_text(json.dumps(modified), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    verify_set(root, SHA, require_apparmor=True)
+            manifest.write_text(json.dumps(record), encoding="utf-8")
+            package.write_bytes(b"different")
+            with self.assertRaises(ValueError):
+                verify_set(root, SHA, require_apparmor=True)
+
     def test_solaris_optional_and_required_receipt(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
