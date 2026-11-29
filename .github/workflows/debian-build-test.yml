@@ -1,11 +1,16 @@
-name: Debian Build and Test
+name: Debian / Ubuntu Build and Test
 
 # Manual/reusable entry point shares the same worker and host exclusion.
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Linux verification host
+        type: choice
+        options: [debian13, debian12, ubuntu]
+        default: debian13
       telnet_start_timeout_seconds:
-        description: Seconds to wait for the first Telnet prompt (10-120)
+        description: Debian only. Seconds to wait for the first Telnet prompt (10-120)
         type: number
         default: 30
   workflow_call:
@@ -16,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test:
-    name: Debian Native Tests
+    name: Native Tests / ${{ inputs.target || 'debian13' }}
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 60
@@ -26,11 +31,12 @@ jobs:
           persist-credentials: false
       - name: Run native suites through existing CI SSH accounts
         env:
+          TARGET: ${{ inputs.target || 'debian13' }}
           TELNET_START_TIMEOUT: ${{ inputs.telnet_start_timeout_seconds }}
         run: |
           set -eu
-          set -- --target debian --output "$RUNNER_TEMP/native-results"
-          if [ -n "$TELNET_START_TIMEOUT" ]; then
+          set -- --target "$TARGET" --output "$RUNNER_TEMP/native-results"
+          if [ "$TARGET" != ubuntu ] && [ -n "$TELNET_START_TIMEOUT" ]; then
             set -- "$@" --telnet-start-timeout "$TELNET_START_TIMEOUT"
           fi
           python3 ci/native_ci.py "$@"
@@ -38,7 +44,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: native-ci-debian-results
+          name: native-ci-${{ inputs.target || 'debian13' }}-results
           path: |
             ${{ runner.temp }}/native-results/*.log
             ${{ runner.temp }}/native-results/results.json

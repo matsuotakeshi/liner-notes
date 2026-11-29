@@ -17,6 +17,7 @@ import time
 
 RESULT = "LINER_NATIVE_RESULT "
 DEFAULT_SUITE_TIMEOUT = 3300
+DEBIAN_VERSIONS = {"debian": "13", "debian12": "12", "debian13": "13"}
 
 
 def suite_timeout(target, suite):
@@ -26,11 +27,11 @@ def suite_timeout(target, suite):
 def effective_telnet_start_timeout(target, suite, seconds):
     if seconds is not None:
         return seconds
-    return 30 if (target, suite) == ("debian", "core") else 10
+    return 30 if target in DEBIAN_VERSIONS and suite == "core" else 10
 
 
 def validate_telnet_start_timeout(target, suite, seconds):
-    if seconds is not None and ((target, suite) != ("debian", "core") or not 10 <= seconds <= 120):
+    if seconds is not None and (target not in DEBIAN_VERSIONS or suite != "core" or not 10 <= seconds <= 120):
         raise ValueError("Telnet startup override requires Debian core and 10 to 120 seconds")
 
 
@@ -87,8 +88,12 @@ def verify_os(target):
             raise ValueError("Expected FreeBSD")
     else:
         values = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
-        if platform.system() != "Linux" or values.get("ID", "").strip('"') != target:
+        version = DEBIAN_VERSIONS.get(target)
+        expected_id = "debian" if version else target
+        if platform.system() != "Linux" or values.get("ID", "").strip('"') != expected_id:
             raise ValueError("Unexpected Linux distribution")
+        if version and values.get("VERSION_ID", "").strip('"') != version:
+            raise ValueError("Expected Debian " + version)
 
 
 def stop_group(process):
@@ -216,7 +221,7 @@ def main():
     bootstrap.add_argument("digest")
     bootstrap.add_argument("sha")
     run = sub.add_parser("worker")
-    run.add_argument("target", choices=["freebsd", "rocky", "debian", "solaris"])
+    run.add_argument("target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris"])
     run.add_argument("sha")
     run.add_argument("--suite", choices=("core", "ssh", "package"), default="core")
     run.add_argument("--timeout", type=int)

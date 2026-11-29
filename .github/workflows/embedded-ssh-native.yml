@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Installed libssh required; Solaris is explicit, never part of all
+        description: Installed libssh required. Additional compatibility hosts are selected explicitly.
         type: choice
-        options: [all, freebsd, rocky, debian, solaris]
+        options: [all, freebsd, rocky, debian13, debian12, ubuntu, solaris]
         default: all
 permissions:
   contents: read
