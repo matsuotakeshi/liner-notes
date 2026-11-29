@@ -1,5 +1,5 @@
 from pathlib import Path
-import sys,tempfile,json,re,hashlib
+import sys,tempfile,json,re,hashlib,unicodedata
 sys.path.insert(0,str(Path('tests').resolve()))
 from test_board import Server
 from test_runtime import Client as Raw
@@ -21,10 +21,13 @@ def write_screen(lang,profile,data):
  draw.text((16,10),f'Liner Notes v0.76.2 / {profile} / {lang} / 80x24',font=mono,fill='#93b7a3')
  draw.line((16,39,964,39),fill='#39564e',width=1)
  for y,line in enumerate(screen.display):
-  for x,ch in enumerate(line):
-   if not ch or ch==' ' or ch=='\x00':continue
-   f=font if ord(ch)>127 else mono
-   draw.text((16+x*11.8,48+y*22.5),ch,font=f,fill='#c2e7c1',stroke_width=0)
+  x=0
+  for ch in line:
+   width=2 if unicodedata.east_asian_width(ch) in ('W','F') else 1
+   if ch and ch!=' ' and ch!='\x00':
+    f=font if ord(ch)>127 else mono
+    draw.text((16+x*11.8,48+y*22.5),ch,font=f,fill='#c2e7c1',stroke_width=0)
+   x+=width
  name=profile+'-'+lang
  image.save(out/(name+'.png'))
  (out/(name+'.txt')).write_text('\n'.join(screen.display)+'\n',encoding='utf-8')
