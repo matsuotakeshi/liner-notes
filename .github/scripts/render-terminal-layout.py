@@ -44,6 +44,8 @@ def render(folder, item):
 
 for revision in ("before", "after"):
     folder = Path(sys.argv[1]) / revision
+    if not folder.is_dir():
+        continue
     for item in json.loads((folder / "screens.json").read_text(encoding="utf-8")):
         render(folder, item)
 

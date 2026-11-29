@@ -16,9 +16,17 @@ jobs:
       - name: Set up isolated runtime build
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev
+          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev fonts-noto-cjk python3-venv
           mkdir menu-evidence
           git rev-parse HEAD > menu-evidence/VALIDATION-COMMIT.txt
+      - name: Capture final runtime after narrow RTBBS review
+        run: |
+          set -eu
+          make -j2 runtime vaultctl CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
+          python3 tests/test_terminal_menu_layout.py ./runtime --output menu-evidence/after
+          python3 -m venv "$RUNNER_TEMP/terminal-render"
+          "$RUNNER_TEMP/terminal-render/bin/pip" install 'pyte==0.8.2' 'Pillow==11.3.0'
+          "$RUNNER_TEMP/terminal-render/bin/python" .github/scripts/render-terminal-layout.py menu-evidence
       - name: Check menu behavior and existing protocols
         run: |
           set -o pipefail
