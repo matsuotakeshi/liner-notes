@@ -65,7 +65,7 @@ def command(*args, timeout=45):
     return result.stdout
 
 
-def accounts():
+def unused_slot_ids():
     import grp
     import pwd
     from door_isolation import processes
@@ -75,7 +75,7 @@ def accounts():
     for uid in range(62000, 63000):
         if uid not in reserved and not processes(uid):
             ids.append(uid)
-            if len(ids) == 5:
+            if len(ids) == 2:
                 return ids
     raise RuntimeError('No unused test-only numeric identities')
 
@@ -111,12 +111,34 @@ class Services:
         self.path.chmod(0o711)
         self.tag = 'ln-aa-services-' + secrets.token_hex(5)
         self.names = {name: self.tag+'-'+name for name in aa.CASES}
-        self.bbs, self.link, self.broker, self.door, self.consumer = accounts()
-        self.account = SimpleNamespace(pw_uid=self.link, pw_gid=self.link)
+        self.users = {}
         self.units, self.results = [], []
         self.active = False
         self.policy = path/'policy'
         self.start_time = int(time.time())
+
+    def setup_accounts(self):
+        import pwd
+
+        # Keep a separate dynamic identity assigned for the lifetime of the
+        # fixture. Its application unit uses the same name without writing
+        # passwd/group. The Door slot must have no process before launch.
+        for role in ('bbs', 'link', 'broker'):
+            unit = f'{self.tag}-uid-{role}.service'
+            user = 'aa-' + self.tag.rsplit('-', 1)[1] + '-' + role
+            self.units.append(unit)
+            command('systemd-run', '--quiet', '--service-type=exec', '--unit='+unit,
+                    '--property=User='+user, '--property=DynamicUser=yes',
+                    '--property=RuntimeMaxSec=600', '--', '/usr/bin/sleep', '600')
+            account = pwd.getpwnam(user)
+            if not (61184 <= account.pw_uid <= 65519 and account.pw_gid == account.pw_uid):
+                raise RuntimeError('Unexpected UID/GID assigned by systemd')
+            self.users[account.pw_uid] = user
+            setattr(self, role, account.pw_uid)
+        if len(self.users) != 3:
+            raise RuntimeError('Fixture service accounts overlap')
+        self.account = SimpleNamespace(pw_uid=self.link, pw_gid=self.link)
+        self.door, self.consumer = unused_slot_ids()
 
     def layout(self, relative, mode=0o755, owner=0):
         path = self.path/relative
@@ -179,15 +201,16 @@ class Services:
         self.units.append(unit)
         account = self.link if uid is None else uid
         options = [
-            f'User={account}', f'Group={account}', f'WorkingDirectory={directory}',
+            f'WorkingDirectory={directory}',
             'NoNewPrivileges=yes', 'ProtectHome=yes', 'ProtectSystem=strict',
             'PrivateTmp=yes', f'ReadWritePaths={self.path}', 'RuntimeMaxSec=600',
             'AssertSecurity=apparmor', f'AppArmorProfile={self.names[role]}',
         ]
         if not internet:
             options += ['RestrictAddressFamilies=AF_UNIX']
+        if account:
+            options += ['User='+self.users[account], 'DynamicUser=yes']
         if role == 'liner-notes-door-launcher':
-            options = [p for p in options if not p.startswith('User=')]
             options += ['KillMode=process', 'SendSIGKILL=no', 'TimeoutStopSec=20',
                         'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER']
         command('systemd-run', '--quiet', '--service-type=exec', '--unit='+unit,
@@ -413,6 +436,7 @@ def main():
         fixture = Services(Path(tempfile.mkdtemp(prefix='ln-aa-services-',dir=aa.BASE)), Path(sys.prefix))
         try:
             fixture.compiled_policy()
+            fixture.setup_accounts()
             acceptance(fixture, ROOT/'runtime', args.receiver, args.sender)
         finally:
             try:

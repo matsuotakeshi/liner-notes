@@ -97,7 +97,7 @@ absolute paths to the fixture transfer tools.
 /absolute/fixture/venv/bin/python -B ci/apparmor_services.py "$SOURCE_SHA" "$LRZ" "$LSZ"
 ```
 
-It uses separate test identities without adding OS accounts. It binds only
+It uses systemd dynamic users and an unused numeric Door slot without adding OS accounts. It binds only
 loopback and creates root-controlled policy names, transient units, synthetic
 BBS data and TLS/SSH keys. It retargets the shipped path policy into the test
 tree, adds exact fixture paths for one Door and the private Python dependency
