@@ -16,6 +16,35 @@ if os.name=='posix':
 
 @unittest.skipUnless(os.name=='posix','Unix isolation supervisor')
 class Admission(unittest.TestCase):
+    def test_dedicated_route_requires_matching_authentication_policy(self):
+        slot = dict(door=26, node=1, auth=True, drop=False, exe='/fixed', level=0, seconds=30)
+        config = dict(route='areapc88', slots=[slot, dict(slot, node=2)])
+        policy = {'consumers': {1006: [26]}}
+        with patch.object(isolation.sys, 'platform', 'freebsd15'):
+            isolation.validate_area_policy(config, policy)
+            for change in ({'auth': False}, {'drop': True}, {'door': 21},
+                           {'exe': '/other'}, {'seconds': 31}, {'node': 3}):
+                with self.subTest(change=change), self.assertRaises(isolation.Rejected):
+                    second = dict(slot, node=2)
+                    second.update(change)
+                    isolation.validate_area_policy(dict(config, slots=[slot, second]), policy)
+            with self.assertRaises(isolation.Rejected):
+                isolation.validate_area_policy(config, {'consumers': {1006: [21, 26]}})
+
+        generic = dict(door=26, user=1, level=0, columns=80, rows=24, namehex='616c696365',
+                       session='fixture', generation=1)
+        routed = dict(generic, route='areapc88', seconds=30, minimum_level=0)
+        self.assertEqual(isolation.request_check(generic), 'alice')
+        self.assertEqual(isolation.request_check(routed, slot), 'alice')
+        with self.assertRaises(isolation.Rejected):
+            isolation.request_check(routed)
+        with self.assertRaises(isolation.Rejected):
+            isolation.request_check(generic, slot)
+        for change in ({'route': 'other'}, {'door': 21}, {'namehex': b'Guest'.hex()},
+                       {'seconds': 31}, {'minimum_level': True}):
+            with self.subTest(change=change), self.assertRaises(isolation.Rejected):
+                isolation.request_check(dict(routed, **change), slot)
+
     def test_trickled_input_does_not_extend_deadline(self):
         sock=Mock();sock.recv.return_value=b' '
         with patch.object(isolation.time,'monotonic',side_effect=[0,0,1,2,3]):

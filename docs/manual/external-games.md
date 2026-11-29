@@ -79,6 +79,8 @@ StarRoute Tradersは[専用連携手順](starroute-integration.md)を参照し�
 
 ## 汎用ドロップファイルと同時起動枠
 
+次期版のFreeBSD向けAREA-PC88ロビー追加は、[専用経路の導入手順](#areapc88-lobby)を参照してください。
+
 既存の6項目の設定は変更不要です。必要なゲームだけ7項目目を追加します。
 
 ```text
@@ -99,6 +101,170 @@ StarRoute Tradersは[専用連携手順](starroute-integration.md)を参照し�
 固定IDはハンドル変更や日本語名の切り詰めで別人になることを避けるためです。複数BBSで会員番号が重なる共有世界の本人識別までは提供しません。その場合はStarRouteのようにBBS識別子も扱う専用連携を利用してください。
 
 通常終了・強制復帰・タイムアウト・回線切断時はSIGHUPで端末切断を知らせ、最大250msの猶予後に残るプロセス群をSIGKILLします。BBSのイベントループは待機で停止しません。主プロセスの回収とプロセス群の消滅を確認してからドロップファイル削除・枠解放を行います。子孫が別セッションへ離脱するdaemon型ゲームは対象外です。runtime自体のSIGKILL・OS停止では自動清掃を保証しません。子へ継承したロックはそのFDが閉じられるまで残ります。異常停止後の不要なrunディレクトリは関連プロセスの停止を確認して管理者が整理します。ゲームが追加ファイルを作った場合は再帰削除せず残します。
+
+<a id="areapc88-lobby"></a>
+
+## FreeBSDでAREA-PC88ロビー版を追加する
+
+専用経路を含む版のFreeBSD pkgが必要です。0.76.2の公開版は8項目形式に対応していません。
+ロビーは既存のGAME一覧の26番に表示されます。単独版21番と既存の設定行はそのまま使えます。
+専用経路は既定で無効です。停止中や設定不一致なら26番の起動がエラーになり、ゲーム一覧で操作を続けられます。
+有効にする局では全Door隔離の `liner_notes_door_isolation_socket` を空にします。従来DoorはBBSと同じUIDで動く信頼済みプログラムです。
+従来Doorが侵害されると、BBSが読み書きできる会員情報や記事、BBSを送信元とする認証要求にも影響が及びます。
+
+### 事前確認とバックアップ
+
+以下は既存の専用サービスを流用する例です。作業前に配置先とUID/GIDを確認します。
+例ではBBSのUID/GIDは64964、ゲームサーバーは1006、Brokerは65002、実行枠は65004と65005です。
+実ゲーム検証は隔離環境のテスト世界で行い、本番の世界は通常の運用バックアップを取得してから変更します。
+
+```sh
+service liner_notes status
+service areapc88d status
+id liner_notes
+id areapc88
+stat -f '%Su %Sp %N' /var/db/areapc88 /var/db/areapc88/world.sqlite
+for n in 65002 65004 65005; do
+    pw usershow -u "$n"
+    pw groupshow -g "$n"
+done
+backup=$(mktemp -d /root/liner-area.XXXXXXXX)
+cp -p /etc/rc.conf "$backup/"
+cp -p /usr/local/etc/liner-notes/doors.conf "$backup/"
+cp -p /usr/local/etc/rc.d/areapc88d "$backup/"
+sqlite3 /var/db/areapc88/world.sqlite ".backup '$backup/world.sqlite'"
+sqlite3 "$backup/world.sqlite" 'PRAGMA quick_check;'
+```
+
+空きUID/GIDを確認してから以下を実行します。既存のサービス設定やアカウントと重複する場合は、名前や番号を確定してから設定例全体を揃えてください。
+
+```sh
+pw groupadd ln_area_broker -g 65002
+pw groupadd ln_area_one -g 65004
+pw groupadd ln_area_two -g 65005
+pw useradd ln_area_broker -u 65002 -g ln_area_broker -G "$(id -gn areapc88)" -d /nonexistent -s /usr/sbin/nologin
+pw useradd ln_area_one -u 65004 -g ln_area_one -d /nonexistent -s /usr/sbin/nologin
+pw useradd ln_area_two -u 65005 -g ln_area_two -d /nonexistent -s /usr/sbin/nologin
+install -d -o root -g wheel -m 0755 /var/db/liner-notes-area
+install -d -o root -g wheel -m 0700 /var/db/liner-notes-area/state
+install -d -o ln_area_one -g ln_area_one -m 0700 /var/db/liner-notes-area/one
+install -d -o ln_area_two -g ln_area_two -m 0700 /var/db/liner-notes-area/two
+install -d -o root -g wheel -m 0755 /usr/local/etc/liner-notes/area
+```
+
+### 固定起動ポリシー
+
+設定先のディレクトリ・ファイルとロビー実行ファイルはroot管理とし、グループやその他の利用者に書き込みを許可しません。
+`/usr/local/etc/liner-notes/area/run-lobby` を以下の内容で作成し、`chmod 0755 /usr/local/etc/liner-notes/area/run-lobby` を実行します。
+ゲームサーバーが再起動後も同じUnixソケットを利用することを確認してください。
+ロビーに渡る認証情報は継承FDに格納されます。設定、起動引数、ログにチケットを書き出さないでください。
+
+```sh
+#!/bin/sh
+exec /usr/local/bin/areapc88lobby --door-env --broker-door \
+    --socket /var/run/areapc88/area.sock --broker-server-uid 1006
+```
+
+`/usr/local/etc/liner-notes/area/broker.json` を作成します。`bbs` には既存の世界に記録された識別子を指定します。
+設定ファイルはroot所有の `0644` とし、既存の識別子を変更・再登録しないでください。
+
+```json
+{
+  "bbs": "example-bbs",
+  "bbs_uid": 64964,
+  "broker_uid": 65002,
+  "socket": "/var/run/liner-notes-area-broker/broker.sock",
+  "socket_gid": 1006,
+  "door_uids": [65004, 65005],
+  "consumers": {"1006": [26]}
+}
+```
+
+`/usr/local/etc/liner-notes/area/isolation.json` をroot所有の `0600` で作成します。
+実行枠の `level` と `seconds` はカタログ側と揃えます。
+
+```json
+{
+  "route": "areapc88",
+  "bbs_uid": 64964,
+  "socket": "/var/run/liner-notes-area/control.sock",
+  "socket_gid": 64964,
+  "broker_config": "/usr/local/etc/liner-notes/area/broker.json",
+  "state_dir": "/var/db/liner-notes-area/state",
+  "slots": [
+    {"door": 26, "node": 1, "uid": 65004, "gid": 65004, "exe": "/usr/local/etc/liner-notes/area/run-lobby", "cwd": "/var/db/liner-notes-area/one", "level": 0, "seconds": 3600, "drop": false, "auth": true},
+    {"door": 26, "node": 2, "uid": 65005, "gid": 65005, "exe": "/usr/local/etc/liner-notes/area/run-lobby", "cwd": "/var/db/liner-notes-area/two", "level": 0, "seconds": 3600, "drop": false, "auth": true}
+  ]
+}
+```
+
+### rc.confとカタログ
+
+メンテナンス時間内に設定を反映します。既存の `areapc88d` のrc.d設定でゲームサーバーを `areapc88` として実行し、
+既存のDBとソケットを使う起動引数へ、次のBroker設定を組み込みます。
+ローカルrc.dが採用している変数名を確認し、起動引数の重複を避けてください。
+
+```sh
+--broker-socket /var/run/liner-notes-area-broker/broker.sock \
+    --broker-uid 65002 --broker-bbs example-bbs \
+    --broker-door 26 --broker-slot-uids 65004,65005
+```
+
+`areapc88d` の既存の起動前処理で `/var/run/areapc88` の再生成を確認します。必要なら下記を既存の起動前処理に組み込みます。
+ロビーにはIPCディレクトリの通過権限だけを与えます。世界のディレクトリの `0700` とDBの `0600` は維持します。
+
+```sh
+area_rundir=/var/run/areapc88
+if [ ! -e "$area_rundir" ] && [ ! -L "$area_rundir" ]; then
+    install -d -o areapc88 -g "$(id -gn areapc88)" -m 0711 "$area_rundir" || return 1
+fi
+[ ! -L "$area_rundir" ] && [ -d "$area_rundir" ] &&
+    [ "$(stat -f '%u:%Lp' "$area_rundir")" = '1006:711' ] || return 1
+```
+
+Liner Notesは有効化時にBrokerとIsolationの既定ソケットディレクトリを起動時に作ります。
+設定を `/etc/rc.conf` に保存して再起動時にも反映します。
+
+```sh
+sysrc liner_notes_door_broker_enable=YES
+sysrc liner_notes_door_broker_run_user=ln_area_broker
+sysrc liner_notes_door_broker_config=/usr/local/etc/liner-notes/area/broker.json
+sysrc liner_notes_door_isolation_enable=YES
+sysrc liner_notes_door_isolation_config=/usr/local/etc/liner-notes/area/isolation.json
+sysrc liner_notes_door_isolation_socket=''
+sysrc liner_notes_areapc88_enable=YES
+sysrc liner_notes_areapc88_isolation_socket=/var/run/liner-notes-area/control.sock
+```
+
+26番が未使用であることを確認して `doors.conf` の末尾に次の行を追加します。
+実行ファイルと作業ディレクトリの `-` は専用ポリシーを使う予約値です。
+
+```text
+26|0|3600|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88
+```
+
+### 確認・停止・切り戻し
+
+Broker、Isolation、ゲームサーバー、BBSの順で起動・確認します。起動順を自動化する場合は、管理者が管理するゲームサーバーのrc.dに `REQUIRE: liner_notes_door_broker` と `BEFORE: liner_notes` を追加し、`rcorder` で順序を確認します。新しい設定は各サービスが停止した状態で反映してください。
+
+```sh
+service liner_notes_door_broker start && service liner_notes_door_broker status
+service liner_notes_door_isolation start && service liner_notes_door_isolation status
+service areapc88d start && service areapc88d status
+service liner_notes start && service liner_notes status
+```
+
+隔離環境で再起動後も状態を確認します。端末から既存の21番を起動・終了し、26番では認証済みのテスト会員2人で同時に接続します。
+TelnetとSSHでGAMEへの復帰、端末サイズ変更、3人目の拒否、既存テストパイロットの再接続、サービス停止後の21番の動作を確認します。
+26番で失敗した場合は、サービスの `status`、`/var/log/liner_notes_door_broker.log`、
+`/var/log/liner_notes_door_isolation.log`、ゲームサーバーのログを確認します。
+残留ソケットやBUSYの枠は、所有するサービスと対象UIDのプロセスが停止したことを確認してから復旧します。
+
+26番だけ停止する場合は `service liner_notes_door_isolation stop` を実行できます。
+次回起動でも停止する場合は `sysrc liner_notes_areapc88_enable=NO liner_notes_door_isolation_enable=NO liner_notes_door_broker_enable=NO` とします。
+旧版へ戻す場合は、BBS、ゲームサーバー、Isolation、Brokerの順に停止し、26番の新形式の行を除去します。
+バックアップしたrc設定とDoorカタログを差分確認のうえ復元してから、旧版の従来手順で起動します。
+切り戻しで世界のDBを初期化・上書きしたり、既存Doorの保存データを復元したりする必要はありません。
 
 ## The Clansネイティブ版の導入
 

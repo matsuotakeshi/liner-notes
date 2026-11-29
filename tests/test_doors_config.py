@@ -42,6 +42,17 @@ def run(binary):
             assert b'No games are available' in a.cmd('GAMES',b'0:main] > ')
             assert b'MAIN' in a.cmd('0')
         finally:a.close();s.close()
+        config.write_text('26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88\n')
+        s=Server(binary,p/'notes',members=p/'members',menu=True,telnet=True,language='en',
+                 options=['--doors',str(config)])
+        a=Client(s.port)
+        try:
+            a.until();a.send(b'LOGIN alice\r\nconfig-password\r\n')
+            assert b'Logged in' in a.until()
+            assert b'AREA-PC88 - Multiplayer Lobby' in a.cmd('GAMES',b'0:main] > ')
+            assert b'Game unavailable' in a.cmd('26',b'0:main] > ')
+            assert b'MAIN' in a.cmd('0')
+        finally:a.close();s.close()
     print('PASS Door config validation, failed exec cleanup/retry, slots without dropfiles and empty menu')
 
 if __name__=='__main__':run(sys.argv[1])

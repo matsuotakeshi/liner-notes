@@ -171,6 +171,17 @@ class DoctorTests(unittest.TestCase):
             self.write('/etc/liner-notes/doors.conf',text)
             self.assertEqual(self.instance('--check-doors','--doors-config','/etc/liner-notes/doors.conf').run()['exit_code'],2)
 
+    def test_doors_dedicated_route_does_not_treat_policy_placeholders_as_paths(self):
+        config = '/etc/liner-notes/doors.conf'
+        lobby = '26|0|3600|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88\n'
+        self.write(config, lobby)
+        report = self.instance('--check-doors', '--doors-config', config).run()
+        self.assertEqual(report['exit_code'], 1)
+        for row in (lobby.replace('route=areapc88', 'route=unknown'), lobby+'0'+lobby):
+            self.write(config, row)
+            report = self.instance('--check-doors', '--doors-config', config).run()
+            self.assertEqual(report['exit_code'], 2)
+
     @unittest.skipUnless(os.name=='posix', 'Native helper ownership/modes')
     def test_solaris_door_helper_readonly_trust_and_fallback(self):
         self.solaris_door_helper_scenario()
