@@ -189,6 +189,25 @@ def unpack_package(content, artifact, sha, destination):
         return package
 
 
+def published_freebsd_candidate(tag, controller, token):
+    require(isinstance(tag, str) and re.fullmatch(r'v[0-9]+(?:\.[0-9]+){1,3}', tag),
+            'Expected a stable FreeBSD release tag')
+    released = fetch(f'repos/{REPO}/releases/tags/{tag}', token)
+    require(released.get('tag_name') == tag and released.get('draft') is False
+            and released.get('prerelease') is False, 'Published stable release required')
+    source = fetch(f'repos/{REPO}/commits/{tag}', token).get('sha', '')
+    require(re.fullmatch(r'[0-9a-f]{40}', source), 'Release source is invalid')
+    comparison = fetch(f'repos/{REPO}/compare/{source}...{controller}', token)
+    require(comparison.get('status') in ('ahead', 'identical')
+            and comparison.get('merge_base_commit', {}).get('sha') == source,
+            'Release source is not an ancestor of reviewed main')
+    candidates = [a for a in released['assets'] if a.get('name') == f'liner-notes-{tag[1:]}.pkg']
+    require(len(candidates) == 1 and isinstance(candidates[0].get('digest'), str)
+            and re.fullmatch(r'sha256:[0-9a-f]{64}', candidates[0]['digest']),
+            'Published FreeBSD package digest required')
+    return source, candidates[0]
+
+
 def main():
     global DIAGNOSTIC, PHASE, JAIL_FAILURE
     parser = argparse.ArgumentParser(description=__doc__)
@@ -214,9 +233,13 @@ def main():
     spec.loader.exec_module(source_api)
     require(source_api.current_main() == args.sha, 'Only current reviewed main is permitted')
     request = json.loads(sys.stdin.buffer.read(16385))
-    require(set(request) == {'token'} and isinstance(request['token'], str)
+    require(set(request) in ({'token'}, {'token', 'release_tag'}) and isinstance(request['token'], str)
             and 20 <= len(request['token']) <= 4096 and '\n' not in request['token'], 'Read-only Actions token required')
     token = request['token']
+    release_tag = request.get('release_tag')
+    source_sha, published_package = args.sha, None
+    if release_tag is not None:
+        source_sha, published_package = published_freebsd_candidate(release_tag, args.sha, token)
     trusted(TEMPLATE, True)
     require(not TEMPLATE.stat().st_mode & 0o077, 'Template must be root-private mode 0700')
     trusted(TEMPLATE / 'root', True)
@@ -247,10 +270,12 @@ def main():
         source.mkdir(mode=0o755)
         packages.mkdir(mode=0o755)
         PHASE = 'source'
-        archive = source_api.get('https://codeload.github.com/' + REPO + '/tar.gz/' + args.sha, 128 * 1024 ** 2)
-        source_api.extract(archive, source, args.sha)
+        archive = source_api.get('https://codeload.github.com/' + REPO + '/tar.gz/' + source_sha, 128 * 1024 ** 2)
+        source_api.extract(archive, source, source_sha)
         PHASE = 'artifact'
-        run = select_package_run(fetch(f'repos/{REPO}/actions/workflows/freebsd-package.yml/runs?head_sha={args.sha}&per_page=100', token), args.sha)
+        run = select_package_run(
+            fetch(f'repos/{REPO}/actions/workflows/freebsd-package.yml/runs?head_sha={source_sha}&per_page=100', token),
+            source_sha)
         jobs = fetch(f'repos/{REPO}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100', token)
         require(jobs.get('total_count', 0) <= 100 and any(j.get('conclusion') == 'success' and any(
             s.get('name') == 'Build and inspect pkg on FreeBSD CI host' and s.get('conclusion') == 'success'
@@ -258,10 +283,15 @@ def main():
         listing = fetch(f'repos/{REPO}/actions/runs/{run["id"]}/artifacts?per_page=100', token)
         candidates = [a for a in listing.get('artifacts', []) if a.get('name') == 'liner-notes-freebsd15-packages'
                       and a.get('expired') is False and a.get('workflow_run', {}).get('id') == run['id']
-                      and a.get('workflow_run', {}).get('head_sha') == args.sha]
+                      and a.get('workflow_run', {}).get('head_sha') == source_sha]
         require(len(candidates) == 1, 'Same-SHA package artifact required')
         artifact = candidates[0]
-        package = unpack_package(fetch(f'repos/{REPO}/actions/artifacts/{artifact["id"]}/zip', token, 1024 ** 3, True), artifact, args.sha, packages)
+        package = unpack_package(fetch(f'repos/{REPO}/actions/artifacts/{artifact["id"]}/zip', token, 1024 ** 3, True),
+                                 artifact, source_sha, packages)
+        if published_package is not None:
+            require(package['filename'] == published_package['name'] and package['size'] == published_package['size']
+                    and 'sha256:' + package['sha256'] == published_package['digest'],
+                    'Published pkg differs from the exact-source CI candidate')
         del request, token
         PHASE = 'clone'
         root = work / 'jail'
@@ -291,7 +321,7 @@ def main():
             PHASE = 'jail-execute'
             try:
                 output = command('/usr/sbin/jexec', jail, '/usr/local/bin/python3.12', '-I',
-                                 '/ci/source/ci/freebsd_upgrade_jail.py', args.sha, timeout=1500)
+                                 '/ci/source/ci/freebsd_upgrade_jail.py', source_sha, timeout=1500)
             except Exception:
                 try:
                     failure_path = root / 'ci/failure.json'
@@ -302,7 +332,10 @@ def main():
                 raise
             (work / 'acceptance.log').write_text(output)
             report = json.loads((root / 'ci/result.json').read_text())
-            require(report.get('source_sha') == args.sha, 'Jail receipt source mismatch')
+            require(report.get('source_sha') == source_sha, 'Jail receipt source mismatch')
+            if release_tag is not None:
+                require(report.get('candidate_version') == release_tag[1:], 'Jail receipt release version differs')
+                report.update(controller_sha=args.sha, release_tag=release_tag)
             report.update(package_artifact_id=artifact['id'], package_workflow_run_id=run['id'],
                           candidate_package_sha256=package['sha256'], source_archive_sha256=hashlib.sha256(archive).hexdigest())
         finally:

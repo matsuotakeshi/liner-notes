@@ -1,0 +1,8 @@
+# Fixed transport addresses. Keep the signed target and known_hosts name.
+Host rocky.ysni.org
+    HostName 153.126.198.102
+    HostKeyAlias rocky.ysni.org
+
+Host debian.ysni.org
+    HostName 133.242.150.119
+    HostKeyAlias debian.ysni.org

@@ -162,6 +162,17 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
     commit = api(f'repos/{REPO}/commits/{release["tag"]}')
     require(commit['sha'] == sha, 'Release tag points to another commit')
     evidence, artifacts = {}, {}
+    historical_upgrade = None
+    if scope in ('all', 'freebsd'):
+        workflow = GATES['freebsd_upgrade'][0]
+        controller_sha = os.environ['GITHUB_SHA']
+        document = api(f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={controller_sha}&per_page=100')
+        matches = [r for r in document['workflow_runs']
+                   if r.get('display_title') == f'FreeBSD isolated upgrade ({release["tag"]})'
+                   and r.get('event') == 'workflow_dispatch']
+        if matches:
+            historical_upgrade = latest_full_run({'workflow_runs': matches}, controller_sha,
+                                                 'workflow_dispatch', 'freebsd_upgrade')
     for label, (workflow, event, step, artifact_name) in GATES.items():
         if label == 'connectivity':
             if not connectivity:
@@ -174,7 +185,10 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         runs = api(f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={gate_sha}&per_page=100')
         if label == 'connectivity':
             runs = connectivity_runs(runs, scope)
-        run_id = latest_full_run(runs, gate_sha, event, label)
+        if label == 'freebsd_upgrade' and historical_upgrade is not None:
+            gate_sha, run_id = os.environ['GITHUB_SHA'], historical_upgrade
+        else:
+            run_id = latest_full_run(runs, gate_sha, event, label)
         jobs = api(f'repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100')
         successful_execution(jobs, step, 2 if label == 'linux' else 1)
         if label == 'connectivity':
@@ -187,7 +201,7 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         evidence[label] = run_id
         if artifact_name:
             document = api(f'repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100')
-            artifacts[label] = select_artifact(document, artifact_name, run_id, sha)
+            artifacts[label] = select_artifact(document, artifact_name, run_id, gate_sha)
             if label == 'selinux' and 'liner-notes-selinux' in release['platforms']['rocky10']:
                 artifacts['selinux_policy'] = select_artifact(document, 'liner-notes-selinux-policy', run_id, sha)
             if label == 'release_set':
@@ -219,6 +233,9 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         full.get(field) is True for field in ('full_service_update_verified', 'backup_restore_verified',
                                               'config_data_retained', 'unrelated_services_untouched',
                                               'old_package_restoration_verified')))
+    if historical_upgrade is not None:
+        evidence['freebsd_service_upgrade_verified'] &= (
+            full.get('controller_sha') == os.environ['GITHUB_SHA'] and full.get('release_tag') == release['tag'])
     evidence['freebsd_previous_version'] = full.get('previous_version')
     # New controller code needs its own executed safety tests, even when the
     # package is an older release. No build is dispatched from this controller.
@@ -234,7 +251,8 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
 def transport(target, release_envelope, authorization_envelope, folder, key):
     release = release_envelope['document']
     identity = transaction_id(release)
-    options = ['-i', str(key), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'PasswordAuthentication=no',
+    options = ['-F', str(ROOT / '.github/ssh/production_config'),
+               '-i', str(key), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'PasswordAuthentication=no',
                '-o', 'KbdInteractiveAuthentication=no', '-o', 'StrictHostKeyChecking=yes',
                '-o', 'UserKnownHostsFile=' + str(ROOT / '.github/ssh/production_known_hosts')]
     host = 'ln-deploy@' + target

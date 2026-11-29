@@ -82,7 +82,7 @@ jobs:
               exit 1
             fi
             echo "::group::$label read-only SSH check"
-            ssh -T \
+            ssh -F "$GITHUB_WORKSPACE/.github/ssh/production_config" -T \
               -i "$key_file" \
               -o IdentitiesOnly=yes \
               -o BatchMode=yes \
