@@ -22,6 +22,12 @@ class Admission(unittest.TestCase):
         policy = {'consumers': {1006: [26]}}
         with patch.object(isolation.sys, 'platform', 'freebsd15'):
             isolation.validate_area_policy(config, policy)
+            four = [dict(slot, node=node) for node in range(1, 5)]
+            isolation.validate_area_policy(dict(config, slots=four), policy)
+            with self.assertRaises(isolation.Rejected):
+                isolation.validate_area_policy(dict(config, slots=four, max_active=2), policy)
+            with self.assertRaises(isolation.Rejected):
+                isolation.validate_area_policy(dict(config, slots=four[:3]), policy)
             for change in ({'auth': False}, {'drop': True}, {'door': 21},
                            {'exe': '/other'}, {'seconds': 31}, {'node': 3}):
                 with self.subTest(change=change), self.assertRaises(isolation.Rejected):
@@ -36,6 +42,11 @@ class Admission(unittest.TestCase):
         routed = dict(generic, route='areapc88', seconds=30, minimum_level=0)
         self.assertEqual(isolation.request_check(generic), 'alice')
         self.assertEqual(isolation.request_check(routed, slot), 'alice')
+        self.assertEqual(isolation.request_check(dict(routed, slots=4), slot, 4), 'alice')
+        with self.assertRaises(isolation.Rejected):
+            isolation.request_check(routed, slot, 4)
+        with self.assertRaises(isolation.Rejected):
+            isolation.request_check(dict(routed, slots=4), slot)
         with self.assertRaises(isolation.Rejected):
             isolation.request_check(routed)
         with self.assertRaises(isolation.Rejected):

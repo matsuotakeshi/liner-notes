@@ -885,7 +885,8 @@ class Doctor:
                 if not title or len(title.encode())>160 or any(ord(c)<32 or ord(c)==127 for c in title):
                     raise ValueError('door title')
                 if len(parts)==8:
-                    if int(ident)!=26 or (exe,directory,*parts[6:])!=('-','-','none:2','route=areapc88'):
+                    if (int(ident)!=26 or (exe,directory)!=('-','-') or parts[6] not in ('none:2','none:4')
+                            or parts[7]!='route=areapc88'):
                         raise ValueError('AREA-PC88 route')
                     self.add('doors','limited','warning',file,
                              detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately')

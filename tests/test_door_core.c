@@ -37,6 +37,7 @@ static void configuration(void) {
         "21|0|30|-|-|Lobby|none:2|route=areapc88",
         "26|0|30|/game|/work|Lobby|none:2|route=areapc88",
         "26|0|30|-|-|Lobby|none:1|route=areapc88",
+        "26|0|30|-|-|Lobby|none:3|route=areapc88",
         "26|0|30|-|-|Lobby|dorinfo1:2|route=areapc88",
         "9|0|30|/game|/work|Duplicate ID"
     };
@@ -100,6 +101,9 @@ static void dedicated_route(void) {
     assert(listing.count==2 && listing.games[0].id==21 && listing.games[1].id==26);
     assert(!add("026|0|30|/game|/work|Duplicate route ID"));
     assert(!catalog.count);
+    assert(add("26|0|30|-|-|Lobby|none:4|route=areapc88"));
+    assert(door_core_find(&catalog,26)->slots==4);
+    door_core_clear(&catalog);
 }
 static void loading(void) {
     FILE *file=tmpfile();assert(file);

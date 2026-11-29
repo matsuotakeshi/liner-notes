@@ -15,7 +15,7 @@
 #include "door_handoff.inc"
 
 typedef struct {
-    unsigned door, level, columns, rows, area, seconds, minimum_level;
+    unsigned door, level, columns, rows, area, seconds, minimum_level, slots;
     uint32_t user, epoch;
     unsigned long session;
     const char *name;
@@ -86,8 +86,9 @@ static int door_service_start(const char *path,const DoorServiceRequest *request
     for(size_t i=0;i<namesize;i++)snprintf(hexname+2*i,3,"%02x",(unsigned char)request->name[i]);
     hexname[2*namesize]=0;
     char route[100]="";
-    if(request->area)snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u",
-                              request->seconds,request->minimum_level);
+    /* Keep the two-slot request compatible with the original supervisor. */
+    if(request->area)snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u%s",
+                              request->seconds,request->minimum_level,request->slots==4?",\"slots\":4":"");
     char data[512];
     int size=snprintf(data,sizeof(data),"{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u%s}\n",
                       request->door,request->user,request->level,request->columns,request->rows,

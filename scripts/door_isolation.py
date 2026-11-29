@@ -118,14 +118,15 @@ def validate_area_policy(config, policy):
     slots = config['slots']
     if config['route'] != 'areapc88' or not sys.platform.startswith('freebsd'):
         raise Rejected('unsupported dedicated route')
-    if len(slots) != 2 or config.get('max_active', 2) != 2:
-        raise Rejected('AREA-PC88 requires two execution slots')
+    capacity = len(slots)
+    if capacity not in (2, 4) or config.get('max_active', capacity) != capacity:
+        raise Rejected('AREA-PC88 requires two or four execution slots')
     if any(slot['door'] != 26 or slot['drop'] or not slot['auth'] for slot in slots):
         raise Rejected('AREA-PC88 requires authenticated Door 26 without drop files')
-    if any(slots[0][key] != slots[1][key] for key in ('exe', 'level', 'seconds')):
+    if any(slot[key] != slots[0][key] for slot in slots[1:] for key in ('exe', 'level', 'seconds')):
         raise Rejected('AREA-PC88 launch policy differs between slots')
-    if {slot['node'] for slot in slots} != {1, 2} and not all(slot.get('_nodes') == 2 for slot in slots):
-        raise Rejected('AREA-PC88 requires logical nodes 1 and 2')
+    if {slot['node'] for slot in slots} != set(range(1, capacity + 1)) and not all(slot.get('_nodes') == capacity for slot in slots):
+        raise Rejected('AREA-PC88 logical nodes must match execution capacity')
     consumers = policy['consumers']
     if len(consumers) != 1 or any(set(doors) != {26} for doors in consumers.values()):
         raise Rejected('AREA-PC88 requires one dedicated Broker consumer for Door 26')
@@ -146,10 +147,12 @@ def broker_open(config,request,slot):
         endpoint.settimeout(None);return endpoint,token
     except BaseException:endpoint.close();raise
 
-def request_check(request, area_slot=None):
+def request_check(request, area_slot=None, capacity=2):
     fields = {'door','user','level','columns','rows','namehex','session','generation'}
     if area_slot is not None:
         fields.update(('route', 'seconds', 'minimum_level'))
+        if capacity == 4:
+            fields.add('slots')
     if not isinstance(request,dict) or set(request)!=fields:raise Rejected('request fields')
     positive(request['door'],86400);positive(request['user'],999999);auth_generation(request['generation']);identity(request['session'])
     if type(request['level']) is not int or not 0<=request['level']<=5:raise Rejected('level')
@@ -158,6 +161,7 @@ def request_check(request, area_slot=None):
     if not name or len(name.encode())>32 or any(ord(c)<32 or ord(c)==127 for c in name):raise Rejected('name')
     if area_slot is not None:
         if (request['route'] != 'areapc88' or request['door'] != 26 or name.casefold() == 'guest'
+                or type(request.get('slots', 2)) is not int or request.get('slots', 2) != capacity
                 or type(request['seconds']) is not int or request['seconds'] != area_slot['seconds']
                 or type(request['minimum_level']) is not int or request['minimum_level'] != area_slot['level']):
             raise Rejected('AREA-PC88 request does not match dedicated policy')
@@ -328,7 +332,7 @@ def supervise(config,connection,parent_watch=None):
     try:
         connection.settimeout(3);request=read_line(connection)
         area_slot = config['slots'][0] if config.get('route') == 'areapc88' else None
-        name=request_check(request,area_slot)
+        name=request_check(request,area_slot,len(config['slots']) if area_slot is not None else 2)
         phase=timing.mark('slot')
         slot,lock=slot_acquire(config,request['door'],request['level'],timing=timing)
         # This supervisor is trusted, single-threaded, and owns one unique slot UID.
