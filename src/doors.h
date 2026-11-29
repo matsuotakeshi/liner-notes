@@ -6,6 +6,7 @@
 typedef struct Door Door;
 /* Opt-in isolation is mandatory for every Door once configured. Linux candidate. */
 int doors_isolation_config(const char *);
+int doors_areapc88_config(const char *);
 int doors_config(const char *);
 void doors_list(unsigned,char *,size_t);
 void doors_listing(unsigned,DoorListing *);

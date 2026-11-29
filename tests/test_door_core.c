@@ -33,6 +33,11 @@ static void configuration(void) {
         "1|0|30|/game|/work|Title|none:0", "1|0|30|/game|/work|Title|dorinfo1:33",
         "1|0|30|/game|/work|Title|dorinfo1:01", "1|0|30|/game|/work|Title|none:1|extra",
         "1|0|30|/game|/work|Title|none:1junk", "1|0|30|/game|/work|Title|none:-1",
+        "26|0|30|-|-|Lobby|none:2|route=unknown",
+        "21|0|30|-|-|Lobby|none:2|route=areapc88",
+        "26|0|30|/game|/work|Lobby|none:2|route=areapc88",
+        "26|0|30|-|-|Lobby|none:1|route=areapc88",
+        "26|0|30|-|-|Lobby|dorinfo1:2|route=areapc88",
         "9|0|30|/game|/work|Duplicate ID"
     };
     for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++)invalid(bad[i]);
@@ -84,6 +89,18 @@ static void selection(void) {
     assert(door_protocol_list(&listing,output,sizeof(output)));
     assert(!strcmp(output,"GAMES\r\nEND GAMES\r\n"));
 }
+static void dedicated_route(void) {
+    const char *lobby="26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88";
+    assert(add("21|0|30|/game|/work|Standalone"));
+    assert(add(lobby));
+    assert(door_core_find(&catalog,21)->route==DOOR_ROUTE_LEGACY);
+    const DoorSpec *game=door_core_find(&catalog,26);
+    assert(game && game->route==DOOR_ROUTE_AREAPC88 && game->slots==2 && !game->drop);
+    DoorListing listing;door_core_list(&catalog,0,&listing);
+    assert(listing.count==2 && listing.games[0].id==21 && listing.games[1].id==26);
+    assert(!add("026|0|30|/game|/work|Duplicate route ID"));
+    assert(!catalog.count);
+}
 static void loading(void) {
     FILE *file=tmpfile();assert(file);
     fputs("# comment\r\n\r\n1|0|30|/game|/work|First\r\n2|5|60|/game|/work|Last",file);
@@ -100,7 +117,7 @@ static void loading(void) {
     assert(!door_config_read(&catalog,NULL,paths,&checks));assert(!catalog.count);
 }
 int main(void) {
-    configuration();selection();loading();
+    configuration();selection();dedicated_route();loading();
     puts("PASS Door core: config validation, fail-closed load, filtered snapshots, launch admission, bounded protocol");
     return 0;
 }

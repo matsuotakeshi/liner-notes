@@ -10,9 +10,15 @@ BBS,BROKER,GAME,SLOT1,SLOT2=64501,64502,64503,64504,64505
 from door_rc_process import RcProcess
 
 
-def freebsd_fixture_accounts():
+def freebsd_fixture_accounts(*, reuse=False):
     # No host accounts are provisioned: run() has verified the CI jail identity.
     import grp,pwd
+    if reuse:
+        account = pwd.getpwnam('ln_broker_ci')
+        assert account.pw_uid == account.pw_gid == BROKER
+        assert grp.getgrgid(GAME).gr_name == 'ln_games_ci'
+        assert account.pw_name in grp.getgrgid(GAME).gr_mem
+        return
     for gid in (BROKER,GAME):
         try:grp.getgrgid(gid)
         except KeyError:pass
@@ -55,7 +61,7 @@ def slot_released(state,uid,processes):
             return os.fstat(lock.fileno()).st_size==0
     except FileNotFoundError:return True
 
-def game_server(path,broker,scripts,drop_identity=True):
+def game_server(path,broker,scripts,drop_identity=True,*,door_id=1):
     if drop_identity:identity(GAME)()
     assert os.geteuid()==GAME
     os.umask(0o077);sys.path.insert(0,str(scripts))
@@ -79,7 +85,7 @@ def game_server(path,broker,scripts,drop_identity=True):
                     answer={'active':active,'players':list(db.execute('SELECT member,credits FROM players ORDER BY member'))}
                 elif uid not in (SLOT1,SLOT2):answer={'denied':True}
                 elif 'ticket' in data:
-                    lease=DoorAuthorization(str(broker),bbs='fixture',door=1,ticket=data['ticket'],broker_uid=BROKER)
+                    lease=DoorAuthorization(str(broker),bbs='fixture',door=door_id,ticket=data['ticket'],broker_uid=BROKER)
                     answer=lease.authorize();leases[uid]=lease
                 else:
                     lease=leases.get(uid)
@@ -94,7 +100,9 @@ def query(path,value):
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
         c.settimeout(3);c.connect(str(path));c.sendall(json.dumps(value).encode()+b'\n');return json.loads(c.makefile('rb').readline(4096))
 
-def run(binary,backend=None):
+def run(binary,backend=None,*,dedicated=False):
+    door_id = 26 if dedicated else 1
+    assert not dedicated or (sys.platform.startswith("freebsd") and backend is None)
     assert os.geteuid()==0,'isolated root fixture required'
     if sys.platform.startswith('freebsd'):
         assert subprocess.check_output(['/sbin/sysctl','-n','security.jail.jailed']).strip()==b'1','disposable jail required'
@@ -105,7 +113,7 @@ def run(binary,backend=None):
     from door_isolation import processes
     from door_processes import Scope
     for uid in (BBS,BROKER,GAME,SLOT1,SLOT2):assert not processes(uid),'fixture UID already active'
-    if sys.platform.startswith('freebsd'):freebsd_fixture_accounts()
+    if sys.platform.startswith('freebsd'):freebsd_fixture_accounts(reuse=dedicated)
     # Reap only this test's descendants if a deliberately killed worker leaves
     # orphans. FreeBSD signalling stays within the kernel-owned reaper subtree.
     fixture_scope=Scope(SLOT1)
@@ -123,7 +131,7 @@ def run(binary,backend=None):
         state=p/'state';state.mkdir(mode=0o711);state.chmod(0o711)
         game_dir=p/'server';game_dir.mkdir(mode=0o711);game_dir.chmod(0o711);os.chown(game_dir,GAME,GAME)
         endpoint=broker_dir/'broker.sock';game_socket=game_dir/'game.sock'
-        broker_conf=p/'broker.json';broker_conf.write_text(json.dumps(dict(bbs='fixture',bbs_uid=BBS,broker_uid=BROKER,socket=str(endpoint),socket_gid=GAME,door_uids=[SLOT1,SLOT2],consumers={str(GAME):[1]})))
+        broker_conf=p/'broker.json';broker_conf.write_text(json.dumps(dict(bbs='fixture',bbs_uid=BBS,broker_uid=BROKER,socket=str(endpoint),socket_gid=GAME,door_uids=[SLOT1,SLOT2],consumers={str(GAME):[door_id]})))
         broker_conf.chmod(0o644)
         wrapper=p/'game';wrapper.write_text('#!'+sys.executable+'\n'+r"""
 import json,os,socket,sys,tty,signal,time
@@ -134,7 +142,9 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as c:
     c.connect(GAME_SOCKET);c.sendall(json.dumps({'ticket':token}).encode()+b'\n');claims=json.loads(c.makefile('rb').readline(4096))
 assert claims['member']==int(os.environ['LINER_USER_ID'])
 assert 'ticket' not in str(os.environ).lower()
-assert Path(os.environ['LINER_DOOR_DROP_DIR'],'DORINFO1.DEF').is_file()
+drop_dir=os.environ['LINER_DOOR_DROP_DIR']
+if os.environ['LINER_DOOR_ID']=='26':assert not drop_dir
+else:assert Path(drop_dir,'DORINFO1.DEF').is_file()
 try:Path(PRIVATE_PATH).read_bytes()
 except PermissionError:pass
 else:raise AssertionError('Door read private BBS data')
@@ -160,11 +170,21 @@ while True:
         slots=[]
         for node,uid in enumerate((SLOT1,SLOT2),1):
             cwd=p/('slot'+str(node));cwd.mkdir();os.chown(cwd,uid,uid)
-            slots.append(dict(door=1,node=node,uid=uid,gid=uid,exe=str(wrapper),cwd=str(cwd),level=0,seconds=30,drop=True,auth=True))
+            slots.append(dict(door=door_id,node=node,uid=uid,gid=uid,exe=str(wrapper),cwd=str(cwd),level=0,seconds=30,drop=not dedicated,auth=True))
         isolation_dir=p/'isolation';isolation_dir.mkdir(mode=0o755);isolation_dir.chmod(0o755)
         isolation=isolation_dir/'isolation.sock';launch_conf=p/'isolation.json'
-        launch_conf.write_text(json.dumps(dict(bbs_uid=BBS,socket=str(isolation),socket_gid=BBS,broker_config=str(broker_conf),state_dir=str(state),slots=slots)))
-        doors=p/'doors.conf';doors.write_text(f'1|0|30|{wrapper}|{p}|Authenticated fixture|dorinfo1:2\n')
+        config = dict(bbs_uid=BBS,socket=str(isolation),socket_gid=BBS,broker_config=str(broker_conf),state_dir=str(state),slots=slots)
+        doors=p/'doors.conf'
+        if dedicated:
+            config['route']='areapc88'
+            legacy = p/'legacy'
+            legacy.write_text('#!/bin/sh\nprintf "LEGACY UID %s\\n" "$(id -u)"\n')
+            legacy.chmod(0o755)
+            doors.write_text(f'21|0|30|{legacy}|{p}|Legacy fixture\n'
+                             '26|0|30|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88\n')
+        else:
+            doors.write_text(f'1|0|30|{wrapper}|{p}|Authenticated fixture|dorinfo1:2\n')
+        launch_conf.write_text(json.dumps(config))
         doors.chmod(0o644)
         commands=[([sys.executable,str(scripts/'door_broker.py'),'--config',str(broker_conf)],identity(BROKER,[GAME])),([sys.executable,str(scripts/'door_isolation.py'),'--config',str(launch_conf)],None)]
         launch_conf.chmod(0o600)
@@ -197,20 +217,37 @@ while True:
             if isinstance(services[1], RcProcess):
                 services[1].restart()
                 ready(isolation,services[1])
-            game=backend.start_game(game_socket,endpoint,scripts) if backend else multiprocessing.Process(target=game_server,args=(game_socket,endpoint,scripts))
+            game=backend.start_game(game_socket,endpoint,scripts) if backend else multiprocessing.Process(target=game_server,args=(game_socket,endpoint,scripts),kwargs={'door_id':door_id})
             if not backend:game.start()
             for _ in range(100):
                 if game_socket.exists():break
                 time.sleep(.03)
             assert game_socket.exists()
-            bbs=(backend.server if backend else Server)(str(runtime),data/'notes',preexec_fn=identity(BBS),members=data/'members',menu=True,telnet=True,language='en',options=['--doors',str(doors),'--door-isolation-socket',str(isolation)])
+            bbs=(backend.server if backend else Server)(str(runtime),data/'notes',preexec_fn=identity(BBS),members=data/'members',menu=True,telnet=True,language='en',options=['--doors',str(doors),'--areapc88-isolation-socket' if dedicated else '--door-isolation-socket',str(isolation)])
             for name,member,uid in [('alice',1,SLOT1),('bob',2,SLOT2)]:
                 c=Client(bbs.port);clients.append(c);c.until();c.send(('REGISTER '+name+'\r\nfixture-password\r\n').encode());assert b'Logged in' in c.until()
                 c.cmd('GAME',b'0:main] > ')
-                try:out=c.cmd('1',b'KEY> ')
+                try:out=c.cmd(str(door_id),b'KEY> ')
                 except (TimeoutError,AssertionError) as error:raise AssertionError(('isolated Door launch',c.buf[-2000:])) from error
                 assert f'AUTH {member} UID {uid}'.encode() in out,out
             assert query(game_socket,{})['active']==2
+            if dedicated:
+                c=Client(bbs.port);clients.append(c);c.until()
+                c.send(b'REGISTER carol\r\nfixture-password\r\n')
+                assert b'Logged in' in c.until()
+                listing=c.cmd('GAME',b'0:main] > ')
+                assert b'Legacy fixture' in listing and b'AREA-PC88 - Multiplayer Lobby' in listing
+                assert f'LEGACY UID {BBS}'.encode() in c.cmd('21',b'0:main] > ')
+                assert b'Game unavailable' in c.cmd('26',b'0:main] > ')
+                assert query(game_socket,{})['active']==2
+                services[1].terminate();services[1].wait(timeout=10)
+                for current in clients[:2]:
+                    current.until(b'0:main] > ')
+                wait_for(released,'dedicated slot remained occupied after shutdown')
+                assert b'Game unavailable' in c.cmd('26',b'0:main] > ')
+                assert f'LEGACY UID {BBS}'.encode() in c.cmd('21',b'0:main] > ')
+                print('PASS dedicated FreeBSD route: mixed catalog, separate UIDs, capacity and outage')
+                return
             # An authenticated BBS UID must not extend a request deadline by
             # trickling bytes. Existing two Doors/leases remain live throughout.
             slow_request=r'''
@@ -255,7 +292,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
             wait_for(released,'normal Door exit did not release reservations')
             # Game server restart preserves data, but cannot keep cached authority.
             game.terminate();game.join(5);assert not game.is_alive();game_socket.unlink()
-            game=backend.start_game(game_socket,endpoint,scripts) if backend else multiprocessing.Process(target=game_server,args=(game_socket,endpoint,scripts))
+            game=backend.start_game(game_socket,endpoint,scripts) if backend else multiprocessing.Process(target=game_server,args=(game_socket,endpoint,scripts),kwargs={'door_id':door_id})
             if not backend:game.start()
             for _ in range(100):
                 if game_socket.exists():break
@@ -387,4 +424,5 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
             assert not cleanup_errors,cleanup_errors
     print('PASS isolated Door: identity/ACL, PTY, persistence, graceful stop, policy deadline, repeated supervisor SIGKILL, worker SIGKILL revocation and durable refusal')
 
-if __name__=='__main__':run(str(Path(sys.argv[1]).resolve()))
+if __name__=='__main__':
+    run(str(Path(sys.argv[1]).resolve()), dedicated=sys.argv[2:]==['--dedicated'])

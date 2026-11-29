@@ -23,11 +23,12 @@ class DoorRcTests(unittest.TestCase):
         self.conf = self.directory/'rc.conf'
         self.conf.touch()
 
-    def start(self, path, value):
+    def start(self, path, value, area='NO', area_socket=''):
         # No service manager or processes outside the fixture are used. Preserve
         # the actual socket preflight and launch argument construction.
         text = (ROOT/path).read_text()
-        text = text.replace('. /etc/rc.subr', 'check_pidfile() { return 1; }')
+        text = text.replace('. /etc/rc.subr', '''check_pidfile() { return 1; }
+checkyesno() { [ "$liner_notes_areapc88_enable" = YES ]; }''')
         text = text.replace('exec /usr/sbin/daemon ', 'exec '+shlex.quote(str(self.daemon))+' ')
         text = text.replace('run_rc_command "$1"', '''
 liner_notes_validate() { liner_notes_validate_isolation; }
@@ -37,7 +38,8 @@ liner_notes_start
         capture = self.directory/'args'
         capture.unlink(missing_ok=True)
         env = dict(os.environ, LINER_NOTES_RC_CONF=str(self.conf), CAPTURE=str(capture),
-                   liner_notes_home=str(self.directory), liner_notes_door_isolation_socket=value)
+                   liner_notes_home=str(self.directory), liner_notes_door_isolation_socket=value,
+                   liner_notes_areapc88_enable=area, liner_notes_areapc88_isolation_socket=area_socket)
         result = subprocess.run(['/bin/sh', '-s'], input=text, env=env,
                                 capture_output=True, text=True, timeout=5)
         return result, capture.read_text().splitlines() if capture.exists() else []
@@ -48,6 +50,20 @@ liner_notes_start
                 result, argv = self.start(script, '')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('--door-isolation-socket', argv)
+                self.assertNotIn('--areapc88-isolation-socket', argv)
+
+    def test_dedicated_socket_does_not_need_a_live_service(self):
+        endpoint = str(self.directory/'inactive service.sock')
+        for script in SCRIPTS:
+            with self.subTest(script=script):
+                result, argv = self.start(script, '', 'YES', endpoint)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(argv[argv.index('--areapc88-isolation-socket')+1], endpoint)
+                self.assertNotIn('--door-isolation-socket', argv)
+                result, argv = self.start(script, endpoint, 'YES', endpoint)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('mutually exclusive', result.stderr)
+                self.assertFalse(argv)
 
     def test_configured_socket_is_a_single_argument(self):
         endpoint = self.directory/'control socket.sock'

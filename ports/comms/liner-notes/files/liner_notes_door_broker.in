@@ -8,6 +8,7 @@
 name="liner_notes_door_broker"
 rcvar="liner_notes_door_broker_enable"
 load_rc_config "$name"
+: ${liner_notes_areapc88_enable:=NO}
 : ${liner_notes_door_broker_enable:=NO}
 : ${liner_notes_door_broker_config:=%%PREFIX%%/etc/liner-notes/door-broker.json}
 : ${liner_notes_door_broker_pidfile:=/var/run/liner_notes_door_broker.pid}
@@ -80,6 +81,17 @@ door_start()
     expected_uid=$(/usr/bin/id -u "$run_user") || { echo "$name account is missing." >&2; return 1; }
     [ "$expected_uid" -gt 0 ] ||
         { echo "$name requires a non-root Broker account." >&2; return 1; }
+    if checkyesno liner_notes_areapc88_enable; then
+        runtime_dir="/var/run/liner-notes-area-broker"
+        if [ ! -e "$runtime_dir" ] && [ ! -L "$runtime_dir" ]; then
+            /usr/bin/install -d -o "$run_user" -g wheel -m 0755 "$runtime_dir" || return 1
+        fi
+        if [ ! -d "$runtime_dir" ] || [ -L "$runtime_dir" ] ||
+            [ "$(/usr/bin/stat -f '%u:%g:%Lp' "$runtime_dir")" != "$expected_uid:0:755" ]; then
+            echo "$name: unsafe AREA-PC88 runtime directory; inspect $runtime_dir." >&2
+            return 1
+        fi
+    fi
     "$command" -E -s -B "$script" --config "$config" --check-config || return 1
     umask 077
     /usr/sbin/daemon -f -p "$pidfile" -o "$logfile" -u "$run_user" \

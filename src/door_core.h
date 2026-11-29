@@ -5,9 +5,12 @@
 
 #define DOOR_CATALOG_LIMIT 32
 #define DOOR_CONFIG_LINE_SIZE 4096
+typedef enum { DOOR_ROUTE_LEGACY, DOOR_ROUTE_AREAPC88 } DoorRoute;
+#define DOOR_AREAPC88_ID 26u
 /* Administrator-owned launch specification. Never send paths to a UI client. */
 typedef struct {
     unsigned id,level,seconds,slots,drop;
+    DoorRoute route;
     char exe[1024],dir[1024],title[161];
 } DoorSpec;
 typedef struct { DoorSpec games[DOOR_CATALOG_LIMIT];unsigned count; } DoorCatalog;

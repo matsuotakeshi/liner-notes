@@ -293,6 +293,7 @@ def main():
         command([sys.executable, '-I', link_check], user=account, timeout=300)
         # Trusted main only, within this existing disposable VNET jail.
         command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary], timeout=180)
+        command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary, '--dedicated'], timeout=90)
         # Planned recovery, not automatic rollback: restore the stopped DB copy
         # together with the old package, never run an old binary on an unknown
         # new DB schema. No pkg-delete/pkg-add pair is used.

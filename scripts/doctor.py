@@ -71,7 +71,7 @@ FIX = {
  'default': ('統合マニュアルの該当設定・所有者・依存関係を確認し、修正後に再診断してください。', 'Review the corresponding manual settings, ownership and dependencies, then rerun the check.'),
 }
 FLAGS = {'--menu', '--telnet', '--rtbbs-member-policy', '--userlog-public'}
-VALUES = set('ui-policy ui-default ui-allow ssh-port ssh-bind ssh-host-key ssh-member-keys ssh-attempts ssh-timeout database database-structured limits timezone sysinfo goodbye doors door-isolation-socket link-accounts zmodem-helper vault-dir menu-dir help-dir admins lang bind banner disable registration id-mode id-prefix id-digits id-first login-text-dir registration-form max-articles max-mail max-user-posts gather-count user-log chat-log userlog-keep idle-seconds level-seconds time-warning time-grace'.split())
+VALUES = set('ui-policy ui-default ui-allow ssh-port ssh-bind ssh-host-key ssh-member-keys ssh-attempts ssh-timeout database database-structured limits timezone sysinfo goodbye doors door-isolation-socket areapc88-isolation-socket link-accounts zmodem-helper vault-dir menu-dir help-dir admins lang bind banner disable registration id-mode id-prefix id-digits id-first login-text-dir registration-form max-articles max-mail max-user-posts gather-count user-log chat-log userlog-keep idle-seconds level-seconds time-warning time-grace'.split())
 
 
 class InspectionChanged(ValueError):
@@ -876,13 +876,21 @@ class Doctor:
                 if not line or line.startswith('#'):
                     continue
                 parts = line.split('|')
-                if len(parts) not in (6,7) or len(line.encode())>=4095 or len(ids)>=32:
+                if len(parts) not in (6,7,8) or len(line.encode())>=4095 or len(ids)>=32:
                     raise ValueError('door syntax')
                 ident,level,seconds,exe,directory,title = parts[:6]
-                if not all(x.isdigit() for x in (ident,level,seconds)) or not 1<=int(ident)<=86400 or not 0<=int(level)<=5 or not 1<=int(seconds)<=86400 or ident in ids:
+                if not all(x.isdigit() for x in (ident,level,seconds)) or not 1<=int(ident)<=86400 or not 0<=int(level)<=5 or not 1<=int(seconds)<=86400 or int(ident) in ids:
                     raise ValueError('door numbers')
-                ids.add(ident)
-                if not PurePosixPath(exe).is_absolute() or not PurePosixPath(directory).is_absolute() or len(exe.encode())>1023 or len(directory.encode())>1023 or not title or len(title.encode())>160 or any(ord(c)<32 or ord(c)==127 for c in title):
+                ids.add(int(ident))
+                if not title or len(title.encode())>160 or any(ord(c)<32 or ord(c)==127 for c in title):
+                    raise ValueError('door title')
+                if len(parts)==8:
+                    if int(ident)!=26 or (exe,directory,*parts[6:])!=('-','-','none:2','route=areapc88'):
+                        raise ValueError('AREA-PC88 route')
+                    self.add('doors','limited','warning',file,
+                             detail='Door 26 uses the dedicated FreeBSD service; check Broker and Isolation readiness separately')
+                    continue
+                if not PurePosixPath(exe).is_absolute() or not PurePosixPath(directory).is_absolute() or len(exe.encode())>1023 or len(directory.encode())>1023:
                     raise ValueError('door fields')
                 drop, slots = 'none', 0
                 if len(parts)==7:
