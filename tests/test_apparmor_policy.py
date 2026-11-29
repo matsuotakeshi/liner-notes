@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Source checks for the optional Debian AppArmor policy package."""
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import importlib.util
 import re
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -88,6 +89,19 @@ class Policy(unittest.TestCase):
         self.assertEqual(probe.call_count, 2)
         self.assertEqual(journal.call_count, 5)
         self.assertEqual([call.args for call in sleep.call_args_list].count((6,)), 2)
+
+    def test_service_policy_retargets_package_paths_and_game_transition(self):
+        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+            from ci.apparmor_services import policy_text
+        paths = sorted((POLICY/'profiles').iterdir())
+        names = {path.name: 'isolated-' + path.name for path in paths}
+        root = PurePosixPath('/var/lib/fixture')
+        text = policy_text(paths, names, root, root/'venv')
+        self.assertIn('/var/lib/fixture/usr/sbin/liner-notes mr,', text)
+        self.assertIn('/var/lib/fixture/usr/bin/liner-notes-zmodem Px -> isolated-liner-notes-transfer,', text)
+        self.assertIn('/var/lib/fixture/usr/libexec/liner-notes/doors/example rPx -> isolated-liner-notes-door,', text)
+        self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
+        self.assertNotRegex(text, r'(?m)^  /usr/(?:sbin|bin|libexec|share)/liner-notes')
 
     def test_opt_in_inactive_package_layout(self):
         self.assertFalse(list((ROOT / 'debian').glob('liner-notes-apparmor.*inst')))
