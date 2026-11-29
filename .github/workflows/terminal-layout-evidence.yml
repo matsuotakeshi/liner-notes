@@ -25,7 +25,7 @@ jobs:
           base=a1711238d4f36199dde450d85edb55d24be12fc0
           git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
           mkdir menu-evidence
-          printf 'baseline=%s\ncandidate=%s\nfixture=%s\n' "$base" "$(git rev-parse HEAD^)" "$(git rev-parse HEAD)" > menu-evidence/BUILD-INFO.txt
+          printf 'baseline=%s\ncandidate=%s\nfixture=%s\n' "$base" "c4fffc30bb594336b39bb935f3e9718a1fd0435a" "$(git rev-parse HEAD)" > menu-evidence/BUILD-INFO.txt
           make -C "$RUNNER_TEMP/baseline" -j2 runtime vaultctl CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
           make -j2 runtime vaultctl CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
           python3 tests/test_terminal_menu_layout.py "$RUNNER_TEMP/baseline/runtime" --menu-dir "$RUNNER_TEMP/baseline/menus" --output menu-evidence/before --baseline
