@@ -23,6 +23,7 @@ from deploy_policy import (PACKAGES, PLATFORMS, SERVICES, HEX64, canonical, dige
                            package_commands, public_key_identity, require, service_command,
                            transaction_id, validate_authorization, validate_release, verify)
 from deploy_transaction import apply_host, atomic_json
+from deploy_storage import DeploymentStorage
 
 CONFIG = Path('/etc/liner-notes-deploy/host.json')
 REQUIRED_ROOTS = {'data', 'config', 'attachments', 'vault', 'spool', 'link', 'web', 'doors', 'binaries', 'old-packages'}
@@ -114,12 +115,22 @@ def trusted(path):
     return path
 
 
-def command(argv, *, accepted=(0,), input=None, with_status=False, package_install=False):
+def command(argv, *, accepted=(0,), input=None, with_status=False, package_install=False, file_size_limit=None):
+    options = {}
+    if file_size_limit is not None:
+        import resource
+
+        def limit_output():
+            _, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+            soft = file_size_limit if hard == resource.RLIM_INFINITY else min(file_size_limit, hard)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+        options['preexec_fn'] = limit_output
     try:
         result = subprocess.run(argv, input=input, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/usr/local/sbin',
                                      'LC_ALL': 'C', 'HOME': '/root'}, timeout=1800, check=False,
-                                umask=0o022 if package_install else -1)
+                                umask=0o022 if package_install else -1, **options)
     except subprocess.TimeoutExpired as error:
         result = subprocess.CompletedProcess(argv, -1, error.stdout or b'', (error.stderr or b'') + b'\nRestricted command timed out')
     except OSError:
@@ -161,6 +172,7 @@ class Host:
         require(profile['services'] == [s for s in SERVICES[self.platform] if s in profile['services']], 'Services must follow core/web/link order without duplicates')
         validate_backup_inventory(profile, self.platform)
         self.backup_storage = backup_storage(profile)
+        self.storage = DeploymentStorage(self.root, profile)
         # Root-maintained probes are declarative local TCP/SQLite checks, not shell hooks.
         require({'login', 'article', 'mail'} <= set(profile['probes']), 'Login/article/mail health probes are mandatory')
         for feature, service in zip(('web', 'link'), SERVICES[self.platform][1:]):
@@ -226,6 +238,28 @@ class Host:
     def save_state(self, identity, state):
         atomic_json(self.root / (identity + '.json'), state)
 
+    def storage_records(self):
+        return {path.stem: json.loads(trusted(path).read_text()) for path in self.root.glob('*.json')}
+
+    def finish_storage(self, identity, state):
+        if state['result'] == 'preflight-failed' and getattr(self, 'stage_created', False):
+            self.storage.remove_scratch(identity, '-packages')
+        elif state['result'] == 'planned-restore-required':
+            state['storage_cleanup'] = 'recovery-files-retained'
+        elif state['result'] == 'healthy':
+            records = self.storage_records()
+            self.storage.reconcile(records)
+            self.storage.prune(records)
+
+    def backup_roots(self):
+        roots = sorted({Path(p) for group in self.profile['backup_roots'].values() for p in group})
+        require(roots and all(p.is_absolute() and p != Path('/') and p.exists() for p in roots), 'Invalid backup root')
+        require(not any(self.root.is_relative_to(p.resolve()) for p in roots),
+                'Backup inventory includes the deployment archive itself')
+        # Tar traverses real directories, but does not walk through symlink entries.
+        return [str(p) for p in roots if p.parent.resolve() != p.parent
+                or not any(parent in roots for parent in p.parents)]
+
     def inventory(self):
         if self.platform == 'freebsd15':
             lines = command(['/usr/local/sbin/pkg', 'query', '%n\t%v\t%o']).splitlines()
@@ -250,7 +284,6 @@ class Host:
         require(not archive.exists() and not archive.is_symlink(), 'Backup archive already exists')
         incoming = Path(self.profile['incoming_directory']) / identity
         self.stage = self.root / (identity + '-packages')
-        self.stage.mkdir(mode=0o700)
         self.before = self.inventory()
         require(set(self.before).intersection(PACKAGES) <= set(release['platforms'][self.platform]),
                 'Release omits an installed BBS component; refuse before stopping services')
@@ -259,6 +292,15 @@ class Host:
                     'Installed FreeBSD package differs from the tested upgrade starting version')
         self.packages = {n: p for n, p in release['platforms'][self.platform].items() if n in self.before}
         require('liner-notes' in self.packages, 'An installed BBS is required; CD does not initialize a host')
+        self.package_bytes = 4 * sum(item['size'] for item in self.packages.values())
+        records = self.storage_records()
+        self.storage.reconcile(records)
+        estimated = self.storage.archive_budget(self.backup_roots())
+        self.storage.prune(records, incoming=estimated)
+        self.storage.budget(estimated, self.package_bytes)
+        self.stage.mkdir(mode=0o700)
+        self.stage_created = True
+        installed_bytes = 0
         for name, item in self.packages.items():
             src = incoming / item['filename']
             fd = os.open(src, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -276,18 +318,25 @@ class Host:
             path = self.stage / item['filename']
             require(path.stat().st_size == item['size'] and digest_file(path) == item['sha256'], 'Package integrity mismatch')
             if self.platform == 'freebsd15':
-                actual = command(['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o'])
-                require(actual == name + '\t' + item['version'] + '\tcomms/liner-notes', 'FreeBSD package identity/Origin mismatch')
+                actual = command(['/usr/local/sbin/pkg', 'query', '-F', str(path), '%n\t%v\t%o\t%sb']).split('\t')
+                require(len(actual) == 4 and actual[:3] == [name, item['version'], 'comms/liner-notes'],
+                        'FreeBSD package identity/Origin mismatch')
+                installed_bytes += int(actual[3])
                 require(self.before[name][1] == 'comms/liner-notes', 'Installed FreeBSD Origin differs')
             elif self.platform == 'rocky10':
                 actual = command(['/usr/bin/rpm', '-qp', '--qf',
-                                  '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}', str(path)]).split('\t')
-                require(len(actual) == 3 and actual[0] == name
-                        and package_identity_matches(self.platform, name, actual[1:], item),
+                                  '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\t%{SIZE}', str(path)]).split('\t')
+                require(len(actual) == 4 and actual[0] == name
+                        and package_identity_matches(self.platform, name, actual[1:3], item),
                         'RPM metadata differs from signed manifest')
+                installed_bytes += int(actual[3])
             else:
                 actual = command(['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version'])
                 require(actual == 'Package: ' + name + '\nVersion: ' + item['version'], 'DEB metadata differs from signed manifest')
+                installed_bytes += 1024 * int(command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size']))
+        require(installed_bytes > 0, 'No installed package size metadata')
+        self.package_bytes += installed_bytes
+        self.storage.budget(estimated, self.package_bytes, staged=True)
         # A root-owned manifest pins archives for every currently installed BBS
         # package. Copies supplied by the deploy account cannot satisfy escrow.
         escrow = json.loads(trusted(self.profile['old_package_manifest']).read_text())
@@ -317,6 +366,7 @@ class Host:
             command(['/usr/bin/rpm', '-U', '--test', *files])
         else:
             preflight_debian_upgrade(self.stage, self.packages)
+        self.storage.budget(self.storage.archive_budget(self.backup_roots()), self.package_bytes, staged=True)
         return {n: self.before[n][0] for n in self.packages}
 
     def stop(self):
@@ -348,13 +398,13 @@ class Host:
     def backup(self, identity):
         archive = self.root / (identity + '.tar')
         require(not archive.exists() and not archive.is_symlink(), 'Backup archive already exists')
-        roots = sorted({str(Path(p)) for group in self.profile['backup_roots'].values() for p in group})
-        require(roots and all(Path(p).is_absolute() and p != '/' and Path(p).exists() for p in roots), 'Invalid backup root')
-        require(not any(self.root.is_relative_to(Path(p)) for p in roots), 'Backup inventory includes the deployment archive itself')
+        roots = self.backup_roots()
+        archive_limit = self.storage.budget(self.storage.archive_budget(roots), self.package_bytes, staged=True)
         # GNU tar and bsdtar preserve ACLs and extended attributes. No live DB is
         # copied: services and workers have been stopped first.
         tar = '/usr/bin/tar'
-        command([tar, '--acls', '--xattrs', '-cpf', str(archive), '-C', '/', *[p.lstrip('/') for p in roots]])
+        command([tar, '--acls', '--xattrs', '-cpf', str(archive), '-C', '/', *[p.lstrip('/') for p in roots]],
+                file_size_limit=archive_limit)
         checksum = digest_file(archive)
         restored = self.root / (identity + '-restore')
         restored.mkdir(mode=0o700)

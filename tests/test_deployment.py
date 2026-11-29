@@ -25,7 +25,8 @@ import deploy_policy as policy
 from deploy_transaction import apply_host, atomic_json, rollout
 from deploy_backup_store import receive
 from deploy_restore import health_probes
-from deploy_release import successful_execution, latest_full_run, trusted_release_ancestor, fresh_connectivity, main as controller_main, record_target
+from deploy_storage import DeploymentStorage, StorageError, require_space
+from deploy_release import successful_execution, latest_full_run, trusted_release_ancestor, fresh_connectivity, main as controller_main, record_target, transport
 from deploy_host import (Host, backup_storage, command as host_command, package_identity_matches,
                          preflight_debian_upgrade, validate_backup_inventory,
                          validate_link_processes, verify_local_archive)
@@ -75,6 +76,9 @@ class Fixture:
 
     def save_state(self, identity, state):
         atomic_json(self.path / 'state.json', state)
+
+    def finish_storage(self, identity, state):
+        pass
 
     def preflight(self, doc):
         self.operation('preflight')
@@ -581,10 +585,77 @@ class Deployment(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / self.doc['platforms']['rocky10']['liner-notes']['filename']).write_bytes(b'x')
         host.profile = {'incoming_directory': str(incoming)}
+        host.storage = MagicMock()
+        host.backup_roots = lambda: []
         host.inventory = lambda: {'liner-notes': ['0.74.1-1', 'x86_64']}
         with patch('deploy_host.command', side_effect=AssertionError('package command ran before hash verification')):
             with self.assertRaisesRegex(ValueError, 'integrity mismatch'):
                 host.preflight(self.doc)
+
+    def test_storage_error_is_reported_and_services_are_not_stopped(self):
+        target = policy.TARGETS[0]
+        host = Fixture(self.base / 'storage-error', target)
+        with patch.object(host, 'preflight', side_effect=StorageError('private capacity detail')):
+            with self.assertRaises(StorageError):
+                apply_host(self.doc, self.auth, target, host)
+        state = host.load_state('')
+        self.assertEqual((state['result'], state['reason']), ('preflight-failed', 'storage-budget-exceeded'))
+        self.assertNotIn('private capacity detail', json.dumps(state))
+
+    def test_disk_budget_adds_simultaneous_writes_on_shared_filesystem(self):
+        with patch('deploy_storage.shutil.disk_usage', return_value=SimpleNamespace(free=200)):
+            require_space([(self.base, 80), (self.base, 90)], 30)
+            with self.assertRaises(StorageError):
+                require_space([(self.base, 80), (self.base, 90)], 31)
+
+    @unittest.skipUnless(os.name == 'posix', 'Private modes and POSIX work-directory cleanup')
+    def test_generations_preserve_fallback_and_failed_artifacts(self):
+        target = policy.TARGETS[0]
+        storage = DeploymentStorage(self.base, {'target': target, 'backup_retention': {
+            'keep_generations': 2, 'max_bytes': 24}})
+        records = {}
+        for number in range(1, 5):
+            identity = f'{number}-' + 'a' * 40
+            (self.base / (identity + '.tar')).write_bytes(b'x' * 6)
+            (self.base / (identity + '.tar')).chmod(0o600)
+            work = self.base / (identity + '-restore')
+            work.mkdir(mode=0o700)
+            (work / 'copied-data').write_bytes(b'scratch')
+            records[identity] = {
+                'target': target, 'source_sha': 'a' * 40, 'backup_storage': 'local',
+                'result': 'healthy' if number <= 3 else 'planned-restore-required',
+                'backup_id': target + '-' + identity, 'backup_sha256': 'b' * 64,
+                'finished_at': f'2026-01-0{number}T00:00:00+00:00',
+            }
+        storage.reconcile(records)
+        self.assertEqual([p.name for p in self.base.glob('*-restore')], ['4-' + 'a' * 40 + '-restore'])
+        with self.assertRaises(StorageError):
+            storage.prune(records, incoming=15)
+        self.assertEqual(len(list(self.base.glob('*.tar'))), 4)
+        storage.prune(records, incoming=8)
+        self.assertEqual(sorted(p.name[0] for p in self.base.glob('*.tar')), ['3', '4'])
+
+    def test_controller_cleans_only_manifest_listed_uploads_after_terminal_report(self):
+        target = policy.TARGETS[0]
+        terminal = {'target': target, 'source_sha': self.doc['source_sha'], 'result': 'planned-restore-required'}
+        calls = []
+
+        def remote(argv, **kwargs):
+            calls.append(argv)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(terminal).encode())
+
+        with patch('deploy_release.subprocess.run', side_effect=remote):
+            self.assertEqual(transport(target, {'document': self.doc}, {}, self.base, self.base/'key'), terminal)
+        self.assertIn('df -Pk', calls[0][-1])
+        self.assertIn('rm -f', calls[-1][-1])
+        self.assertIn('rmdir', calls[-1][-1])
+        self.assertNotIn('rm -rf', calls[-1][-1])
+        calls.clear()
+        with patch('deploy_release.subprocess.run', side_effect=remote):
+            terminal.clear()
+            with self.assertRaises(ValueError):
+                transport(target, {'document': self.doc}, {}, self.base, self.base/'key')
+        self.assertNotIn('rm -f', calls[-1][-1])
 
     def test_offhost_sink_rejects_corruption_and_accepts_exact_retry(self):
         root = self.base / 'sink'

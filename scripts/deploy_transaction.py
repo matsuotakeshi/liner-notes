@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from deploy_policy import canonical, deployment_targets, require, transaction_id, validate_authorization
+from deploy_storage import StorageError
 
 
 def atomic_json(path, document):
@@ -28,6 +29,14 @@ def atomic_json(path, document):
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+def finish_storage(adapter, identity, state):
+    try:
+        adapter.finish_storage(identity, state)
+    except Exception:
+        # Housekeeping must not turn a healthy running deployment into a rollback.
+        state['storage_cleanup'] = 'cleanup-pending'
 
 
 def apply_host(release, authorization, target, adapter):
@@ -53,6 +62,7 @@ def apply_host(release, authorization, target, adapter):
                                 finished_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
                 adapter.save_state(identity, repeated)
                 raise
+            finish_storage(adapter, identity, repeated)
             return repeated
         state = dict(schema=1, release=release['tag'], source_sha=release['source_sha'],
                      target=target, manifest_sha256=fingerprint,
@@ -90,11 +100,11 @@ def apply_host(release, authorization, target, adapter):
             adapter.start()
             state['after'] = adapter.health(release)
             state['result'] = 'healthy'
-        except Exception:
+        except Exception as error:
             # Exception details can contain credentials/paths from packages.
             # Preserve private host logs; export only the closed reason code.
             state['result'] = 'planned-restore-required' if stopped else 'preflight-failed'
-            state['reason'] = 'host-operation-failed'
+            state['reason'] = 'storage-budget-exceeded' if isinstance(error, StorageError) else 'host-operation-failed'
             state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
             if stopped:
                 try:
@@ -102,9 +112,13 @@ def apply_host(release, authorization, target, adapter):
                 except Exception:
                     state['reason'] = 'host-operation-and-stop-failed'
             adapter.save_state(identity, state)
+            finish_storage(adapter, identity, state)
+            if 'storage_cleanup' in state:
+                adapter.save_state(identity, state)
             raise
         state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         adapter.save_state(identity, state)
+        finish_storage(adapter, identity, state)
         return state
 
 
