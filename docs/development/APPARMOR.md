@@ -39,6 +39,10 @@ verification and descriptor count/type checks still govern the handoff.
 The runtime-owned file transfer keeps the engine's temporary journal in its
 configured spool. Both the BBS and transfer profile permit the published
 upload module that the transfer helper loads by path.
+The BBS publishes uploads through a hard-link rule limited to owned staging and
+final files in the standard vault. For a relocated vault, add the equivalent
+pair to the BBS profile's local rules. The transfer helper uses the BBS RPC
+for publication.
 
 References: [Debian profile syntax](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html),
 [Debian administration](https://wiki.debian.org/AppArmor/HowToUse),
