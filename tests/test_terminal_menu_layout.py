@@ -115,4 +115,3 @@ if __name__ == "__main__":
     if args.output:
         args.output.mkdir(parents=True, exist_ok=False)
     run(args.binary, args.menu_dir, args.output, baseline=args.baseline)
-

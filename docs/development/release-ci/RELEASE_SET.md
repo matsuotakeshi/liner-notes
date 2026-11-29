@@ -43,9 +43,3 @@ Before turning on CD, test real package upgrades and rollbacks, database
 and BBS link protocol compatibility, and confirm the live hosts' OS and
 current installations read-only. The FreeBSD production host may not
 have Apache, SofChat or its OS restarted.
-
-## AppArmor DEB と Solaris IPS
-
-Debian 13の任意AppArmor DEBを配布する候補は、Release Set Verificationに `require_apparmor: true` を指定する。検証は `debian13-apparmor/` のマニフェスト、SHA-256、ビルド元SHA、Debian本体と同じパッケージ版を照合する。Enforce受入試験は別の証跡として保存する。
-
-Solarisを含める候補は、同じmain SHAで Solaris IPS Package CI を完了させ、`require_solaris: true` を指定する。検証記録に本体の版、ソースSHA、IPSアーカイブのSHA-256、受入試験の結果が揃っていることを確認する。
