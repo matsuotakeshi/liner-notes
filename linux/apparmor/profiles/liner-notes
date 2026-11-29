@@ -17,7 +17,7 @@ profile liner-notes flags=(attach_disconnected.path=/.liner-notes-disconnected) 
   /dev/pts/ptmx rw,
   /dev/pts/[0-9]* rw,
   # Door isolation hands off a PTY master from a different mount namespace.
-  /.liner-notes-disconnected/dev/pts/ptmx rw,
+  /.liner-notes-disconnected/dev/{ptmx,pts/ptmx} rw,
   network inet stream,
   network inet6 stream,
   network unix stream,
@@ -33,7 +33,7 @@ profile liner-notes flags=(attach_disconnected.path=/.liner-notes-disconnected) 
   /usr/pyvenv.cfg r,
   /usr/bin/pyvenv.cfg r,
   /usr/share/liner-notes/scripts/ r,
-  /usr/share/liner-notes/scripts/{zmodem*,vault_zmodem.py,transfer*.py,bbs_transport.py,posix_locks.py,legacy_transfer.py} r,
+  /usr/share/liner-notes/scripts/{zmodem*,vault_zmodem.py,vault-upload.py,transfer*.py,bbs_transport.py,posix_locks.py,legacy_transfer.py} r,
   signal (send,receive) peer=liner-notes,
   signal (send,receive) peer=liner-notes-transfer,
   signal (receive) peer=unconfined,

@@ -85,7 +85,7 @@ def receive_personal(connection, args, protocol):
             filename='personal.txt' if size is not None else None,
             expected_size=size, x_variant=protocol,
             file_limit=PERSONAL_MAX if size is None else size+1023,
-            lease_fd=lease_fd)
+            lease_fd=lease_fd, scratch_directory=args.spool_root)
         path = engine.receive(directory, 0, 1, authorize)
         data = personal_text(path)
     authorize()
@@ -133,7 +133,11 @@ def main():
             category,filename,expected_size,description=parts;safe_name(filename);expected_size=int(expected_size)
             if expected_size>MAX_BYTES:raise TransferFailure('File too large')
             args.text=category+'|'+description if args.action=='receive-in' else description
-        if protocol in ('z','x','y','s','k'):engine=ZmodemProcess(args.receiver,args.sender,args.timeout,process_group=False,protocol='x' if protocol in ('s','k') else protocol,filename=filename,expected_size=expected_size,x_variant=protocol)
+        if protocol in ('z','x','y','s','k'):
+            engine = ZmodemProcess(
+                args.receiver, args.sender, args.timeout, process_group=False,
+                protocol='x' if protocol in ('s','k') else protocol, filename=filename,
+                expected_size=expected_size, x_variant=protocol, scratch_directory=args.spool_root)
         else:engine=LegacyEngine(protocol,args.timeout,filename,expected_size,args.receiver,args.sender)
         if protocol!='z':c.transfer_protocol=protocol
         if args.action in ('receive','receive-in','receive-mail','receive-mail-many','receive-mail-many-resume','receive-many','receive-resume','receive-many-resume','receive-mail-resume'):
