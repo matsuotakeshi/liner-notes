@@ -138,6 +138,9 @@ static void menu_layout(void) {
         }
     }
     assert(terminal_text_width("\033[1m漢字\033[0mｶﾅか\xe3\x82\x99")==8);
+    output=(Captured){0};session_dimensions(&s,20,24);
+    session_menu_wrap(&s,"LOGIN / LOGOUT / ACCOUNT\r\n");
+    assert(!strcmp(output.text,"LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
     session_dispose(&s);
 }
 

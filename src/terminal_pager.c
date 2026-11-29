@@ -35,6 +35,19 @@ unsigned terminal_text_width(const char *text) {
     }
     return width;
 }
+size_t terminal_wrap_prefix(const char *text,size_t length,unsigned width) {
+    size_t offset=0,word_end=0;
+    unsigned used=0;
+    while(offset<length) {
+        if(text[offset]==' ' && offset && text[offset-1]!=' ')word_end=offset;
+        size_t bytes;
+        unsigned cells=cell_width((const unsigned char *)text+offset,&bytes);
+        if(used+cells>width)break;
+        used+=cells;
+        offset+=bytes;
+    }
+    return offset==length || !word_end?offset:word_end;
+}
 int terminal_pager_render(const char *text,size_t *offset,unsigned columns,unsigned rows,char *out,size_t capacity) {
     if(capacity<5) { if(capacity)*out=0;return -1; }
     TerminalDimensions size=terminal_dimensions(columns,rows);

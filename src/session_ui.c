@@ -179,7 +179,24 @@ static void menu_line(Session *s,const char *line,TerminalDimensions size) {
 }
 
 void session_menu_wrap(Session *s,const char *text) {
-    menu_line(s,text,menu_dimensions(s));
+    TerminalDimensions size=menu_dimensions(s);
+    char *row=malloc(strlen(text)+3);
+    if(!row) { menu_line(s,text,size);return; }
+    while(*text) {
+        size_t remaining=strcspn(text,"\r\n");
+        if(!remaining)session_impl_queue_text(s,"\r\n");
+        while(remaining) {
+            size_t count=terminal_wrap_prefix(text,remaining,size.columns-1);
+            memcpy(row,text,count);memcpy(row+count,"\r\n",3);
+            session_impl_queue_text(s,row);
+            text+=count;
+            remaining-=count;
+            while(remaining && *text==' ') { text++;remaining--; }
+        }
+        if(*text=='\r')text++;
+        if(*text=='\n')text++;
+    }
+    free(row);
 }
 
 void session_menu_heading(Session *s,const char *en,const char *ja) {
