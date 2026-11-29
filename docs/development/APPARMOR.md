@@ -82,3 +82,34 @@ package lifecycle results, and the Enforce labels. SSH, transfers and Door
 remain development candidates until these workloads and refusal cases pass.
 Ubuntu and Debian 12 are unverified. The site team receives only the canonical
 manual after a formally approved release.
+
+
+## Isolated Debian service acceptance
+
+The service fixture runs from a root-owned checkout of exact reviewed
+`main` on the designated Debian 13 VM. Build the runtime with libssh and
+`vaultctl`, build the checksum-pinned lrzsz with `scripts/build-lrzsz.py`,
+and create a private venv with the requirements in `webui/` and `tests/ssh-requirements.txt`.
+Then run the following from the reviewed checkout, using its full SHA and the
+absolute paths to the fixture transfer tools.
+
+```sh
+/absolute/fixture/venv/bin/python -B ci/apparmor_services.py "$SOURCE_SHA" "$LRZ" "$LSZ"
+```
+
+It uses separate test identities without adding OS accounts. It binds only
+loopback and creates root-controlled policy names, transient units, synthetic
+BBS data and TLS/SSH keys. It retargets the shipped path policy into the test
+tree, adds exact fixture paths for one Door and the private Python dependency
+directory, and verifies the current label of BBS, link, transfer, broker,
+launcher and game processes. It checks SSH password and key authentication,
+Telnet ZMODEM upload/download byte equality, a separate-UID Door with PTY
+resize and save/exit/disconnect, and bidirectional signed link synchronization
+with mutual TLS. This Door fixture does not issue a Broker ticket. Transfer
+resume and production game integration are separate checks.
+
+Existing services, policy names and system packages are untouched. The helper
+stops only its own units and checks for remaining confined processes before
+removing the temporary profiles. Failure logs are filtered to the fixture
+profile names. The private worktree and failed fixture may be retained for
+diagnosis. This acceptance does not publish or deploy anything.

@@ -313,7 +313,7 @@ telnet = true
     fixture.results.append({'web': 'HTTP login/article and original-data MAC denial'})
 
 
-async def link_probe(fixture, core_port):
+async def link_probe(fixture, core_port, *, password_name='password'):
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
     from webui.bridge import Bridge
     import link_transport
@@ -327,7 +327,7 @@ async def link_probe(fixture, core_port):
     peer = fixture.directory('peer', 'liner_notes_ro_t')
     peer_id = link_transport.generate(peer / 'identity', 'Synthetic peer')
     certificate = fixture.text('peer.crt', (peer/'identity/identity.crt').read_text(), 'liner_notes_ro_t')
-    password = own / 'password'
+    password = own / password_name
     password.write_text('selinux-only-fixture-password\n')
     password.chmod(0o600)
     os.chown(password, fixture.account.pw_uid, fixture.account.pw_gid)

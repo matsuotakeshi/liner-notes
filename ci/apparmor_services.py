@@ -1,0 +1,429 @@
+#!/usr/bin/python3
+"""Debian 13 isolated service acceptance for an exact, reviewed main checkout."""
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT/'tests'), str(ROOT/'scripts')]
+from ci import apparmor_root as aa
+from ci.selinux_native import bbs_probe, core_arguments, link_probe, transfer_probe
+from ci.selinux_ssh import probe as ssh_probe
+
+PROFILES = ROOT/'linux/apparmor'
+DOOR = r"""
+#define _DEFAULT_SOURCE
+#include <fcntl.h>
+#include <stdio.h>
+#include <termios.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+
+int main(void) {
+    struct termios settings;
+    if (tcgetattr(0, &settings)) return 1;
+    cfmakeraw(&settings);
+    if (tcsetattr(0, TCSANOW, &settings)) return 2;
+    printf("DOOR %ld %ld\r\nKEY> ", (long)getpid(), (long)getuid());
+    fflush(stdout);
+    for (;;) {
+        char key;
+        if (read(0, &key, 1) != 1 || key == 'q') return 0;
+        if (key == 's') {
+            struct winsize size = {0};
+            if (ioctl(0, TIOCGWINSZ, &size)) return 3;
+            printf("SIZE %u %u\r\nKEY> ", size.ws_col, size.ws_row);
+        } else if (key == 'w') {
+            int fd = open("save.txt", O_WRONLY | O_CREAT | O_TRUNC, 0600);
+            if (fd < 0 || write(fd, "fixture", 7) != 7 || close(fd)) return 4;
+            printf("SAVED\r\nKEY> ");
+        }
+        fflush(stdout);
+    }
+}
+"""
+
+
+def command(*args, timeout=45):
+    result = subprocess.run([str(arg) for arg in args], capture_output=True,
+                            text=True, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f'{args[0]} failed ({result.returncode}): {result.stderr[-2500:]}')
+    return result.stdout
+
+
+def accounts():
+    import grp
+    import pwd
+    from door_isolation import processes
+
+    reserved = {p.pw_uid for p in pwd.getpwall()} | {g.gr_gid for g in grp.getgrall()}
+    ids = []
+    for uid in range(62000, 63000):
+        if uid not in reserved and not processes(uid):
+            ids.append(uid)
+            if len(ids) == 5:
+                return ids
+    raise RuntimeError('No unused test-only numeric identities')
+
+
+def policy_text(paths, names, root, venv):
+    """Keep the shipped allowlists. Relocate paths into the private staging tree."""
+    policy = aa.assemble([p.read_text() for p in paths], names, root, root/'fixture-unused')
+    policy = re.sub(r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
+                    r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
+                    lambda m: m[1]+root.as_posix()+m[2],
+                    policy)
+    # The link comparison uses the same fixture dependency wheel set in both
+    # implementations. No persistent Python profile is installed or modified.
+    additions = {
+        'liner-notes': (f'{root}/run/liner-notes-door-isolation/control.sock rw,',
+                        f'{root}/usr/libexec/liner-notes/doors/example r,',
+                        f'{root}/var/lib/liner-notes-door-slots/example/ r,'),
+        'liner-notes-link': (f'{root}/source/scripts/{{link_*.py,bbs_transport.py,posix_locks.py}} r,',
+                             f'{venv}/lib/python3.*/site-packages/{{,**}} mr,'),
+        'liner-notes-door-launcher': (
+            f'{root}/usr/libexec/liner-notes/doors/example rPx -> {names["liner-notes-door"]},',
+            f'{root}/var/lib/liner-notes-door-slots/example/ r,'),
+    }
+    for key, rules in additions.items():
+        opening = f'profile {names[key]} {{\n'
+        policy = policy.replace(opening, opening + ''.join(f'  {rule}\n' for rule in rules))
+    return policy
+
+
+class Services:
+    def __init__(self, path, venv):
+        self.path, self.venv = path, venv
+        self.path.chmod(0o711)
+        self.tag = 'ln-aa-services-' + secrets.token_hex(5)
+        self.names = {name: self.tag+'-'+name for name in aa.CASES}
+        self.bbs, self.link, self.broker, self.door, self.consumer = accounts()
+        self.account = SimpleNamespace(pw_uid=self.link, pw_gid=self.link)
+        self.units, self.results = [], []
+        self.active = False
+        self.policy = path/'policy'
+        self.start_time = int(time.time())
+
+    def layout(self, relative, mode=0o755, owner=0):
+        path = self.path/relative
+        path.mkdir(parents=True, exist_ok=True)
+        path.chmod(mode)
+        os.chown(path, owner, owner)
+        return path
+
+    def file(self, relative, content, mode=0o644, owner=0):
+        path = self.path/relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding='utf8')
+        path.chmod(mode)
+        os.chown(path, owner, owner)
+        return path
+
+    def directory(self, name, _kind):
+        if name == 'link':
+            return self.layout('var/lib/liner-notes-link', 0o700, self.link)
+        if name == 'peer':
+            return self.layout('peer', 0o700)
+        raise ValueError('Unexpected shared fixture directory')
+
+    def text(self, name, text, _kind, executable=False):
+        paths = {'peer.crt':'etc/liner-notes/link-peers/peer.crt',
+                 'link.toml':'etc/liner-notes/link.toml', 'link-entry':'usr/bin/liner-notes-link'}
+        return self.file(paths[name], text, 0o755 if executable else 0o644)
+
+    def label(self, *_args):
+        # Shared link fixture calls this hook for SELinux. AppArmor paths are
+        # assigned by the layout and verified by the confined process label.
+        return None
+
+    def port(self, _kind=''):
+        with socket.socket() as stream:
+            stream.bind(('127.0.0.1', 0))
+            return stream.getsockname()[1]
+
+    def compiled_policy(self):
+        abstractions = self.layout('abstractions')
+        shutil.copyfile(PROFILES/'abstractions/liner-notes-python',
+                        abstractions/'liner-notes-python')
+        self.policy.write_text(policy_text(sorted((PROFILES/'profiles').iterdir()),
+                                           self.names, self.path, self.venv))
+        self.parser = ('/usr/sbin/apparmor_parser', '-K', '-I', self.path, '-I', '/etc/apparmor.d')
+        command(*self.parser, '-Q', self.policy)
+        if any(name in (aa.SECURITY/'profiles').read_text() for name in self.names.values()):
+            raise RuntimeError('A fixture profile name is already in use')
+        self.active = True
+        command(*self.parser, '-a', self.policy)
+
+    def check_label(self, pid, role):
+        label = Path(f'/proc/{pid}/attr/apparmor/current').read_text().strip('\0\n')
+        if label != self.names[role]+' (enforce)':
+            raise AssertionError(f'{role} expected Enforce, found {label!r}')
+
+    def start(self, name, executable, arguments, directory, _domain, *,
+              role='liner-notes-link', uid=None, internet=True):
+        unit = self.tag+'-'+name+'.service'
+        self.units.append(unit)
+        account = self.link if uid is None else uid
+        options = [
+            f'User={account}', f'Group={account}', f'WorkingDirectory={directory}',
+            'NoNewPrivileges=yes', 'ProtectHome=yes', 'ProtectSystem=strict',
+            'PrivateTmp=yes', f'ReadWritePaths={self.path}', 'RuntimeMaxSec=600',
+            'AssertSecurity=apparmor', f'AppArmorProfile={self.names[role]}',
+        ]
+        if not internet:
+            options += ['RestrictAddressFamilies=AF_UNIX']
+        if role == 'liner-notes-door-launcher':
+            options = [p for p in options if not p.startswith('User=')]
+            options += ['KillMode=process', 'SendSIGKILL=no', 'TimeoutStopSec=20',
+                        'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER']
+        command('systemd-run', '--quiet', '--service-type=exec', '--unit='+unit,
+                *(f'--property={p}' for p in options),
+                '--setenv=PYTHONPATH='+ str(self.venv/'lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'),
+                '--', executable, *arguments)
+        pid = int(command('systemctl', 'show', unit, '-p', 'MainPID', '--value'))
+        self.check_label(pid, role)
+        return unit
+
+    def stop(self, unit):
+        command('systemctl', 'stop', unit)
+
+    def ready(self, port):
+        for _ in range(50):
+            try:
+                with socket.create_connection(('127.0.0.1', port), timeout=.2):
+                    return
+            except OSError:
+                time.sleep(.1)
+        raise RuntimeError('Fixture listener never became ready')
+
+    def close(self):
+        for unit in reversed(self.units):
+            subprocess.run(['systemctl', 'stop', unit], capture_output=True, timeout=30)
+            subprocess.run(['systemctl', 'reset-failed', unit], capture_output=True, timeout=10)
+        aa.ensure_no_processes(set(self.names.values()))
+        if self.active and any(name in (aa.SECURITY/'profiles').read_text() for name in self.names.values()):
+            command(*self.parser, '-R', self.policy)
+
+    def diagnostics(self):
+        lines = command('journalctl', '-k', f'--since=@{self.start_time}', '-o', 'cat',
+                        '--no-pager').splitlines()
+        for line in lines:
+            if f'profile="{self.tag}-' in line and 'apparmor="DENIED"' in line:
+                print(line, flush=True)
+        for unit in self.units:
+            print(command('journalctl', '--no-pager', '-u', unit, '-n', '12'), flush=True)
+
+
+def copy(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    target.chmod(0o755)
+    return target
+
+
+def key_setup(fixture):
+    key = fixture.path/'etc/liner-notes/ssh_host_ed25519_key'
+    client = fixture.path/'client-key'
+    key.parent.mkdir(parents=True, exist_ok=True)
+    for path in (key, client):
+        command('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', path)
+    os.chown(key, fixture.bbs, fixture.bbs)
+    import base64
+    value = hashlib.sha256(base64.b64decode((fixture.path/'client-key.pub').read_text().split()[1])).hexdigest()
+    members = fixture.file('etc/liner-notes/ssh-member-keys.conf', '1 '+value+'\n')
+    return key, client, members
+
+
+def door_setup(fixture):
+    root = fixture.path
+    slot = fixture.layout('var/lib/liner-notes-door-slots/example', 0o700, fixture.door)
+    state = fixture.layout('var/lib/liner-notes-door-isolation', 0o711)
+    socket_dir = fixture.layout('run/liner-notes-door-isolation')
+    broker_dir = fixture.layout('run/liner-notes-door-broker', 0o755, fixture.broker)
+    endpoint = socket_dir/'control.sock'
+    exe = root/'usr/libexec/liner-notes/doors/example'
+    exe.parent.mkdir(parents=True)
+    source = fixture.file('door-probe.c', DOOR)
+    command('clang', '-Wall', '-Wextra', '-Werror', source, '-o', exe)
+    # chdir/stat by the BBS must succeed without access to the slot's contents.
+    slot.chmod(0o711)
+    broker_conf = fixture.file('etc/liner-notes/door-broker.json', json.dumps(dict(
+        bbs='aa-fixture', bbs_uid=fixture.bbs, broker_uid=fixture.broker,
+        socket=str(broker_dir/'broker.sock'), socket_gid=fixture.consumer,
+        door_uids=[fixture.door], consumers={str(fixture.consumer):[1]})))
+    launch_conf = fixture.file('etc/liner-notes/door-isolation.json', json.dumps(dict(
+        bbs_uid=fixture.bbs, socket=str(endpoint), socket_gid=fixture.bbs,
+        broker_config=str(broker_conf), state_dir=str(state), slots=[
+            dict(door=1, node=1, uid=fixture.door, gid=fixture.door, exe=str(exe),
+                 cwd=str(slot), level=0, seconds=30, drop=False, auth=False)])), 0o600)
+    catalog = fixture.file('etc/liner-notes/doors.conf', f'1|0|30|{exe}|{slot}|Fixture Door\n')
+    for executable, script, config, role, uid in (
+        ('door-broker','door_broker.py',broker_conf,'liner-notes-door-broker',fixture.broker),
+        ('door-isolation','door_isolation.py',launch_conf,'liner-notes-door-launcher',0)):
+        entry = fixture.file('usr/libexec/liner-notes/'+executable,
+                             f'#!/bin/sh\nexec /usr/bin/python3 -E -s -B "{root}/usr/share/liner-notes/scripts/{script}" "$@"\n',0o755)
+        fixture.start(executable, entry, ['--config', str(config)], root, '',
+                      role=role, uid=uid, internet=False)
+    for path in (endpoint, broker_dir/'broker.sock'):
+        for _ in range(50):
+            if path.is_socket():
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('Fixture Door service did not publish its socket')
+    return endpoint, catalog, slot
+
+
+def exercise_door(fixture, port, slot):
+    from test_door_resize import gone
+    from test_telnet import Client
+
+    c = Client(port)
+    try:
+        c.until()
+        time.sleep(1.1)
+        c.cmd('LOGIN alice', b'> ')
+        c.cmd('selinux-only-fixture-password')
+        c.cmd('GAME', b'0:main] > ')
+        text = c.cmd('1', b'KEY> ')
+        match = re.search(rb'DOOR (\d+) (\d+)', text)
+        assert match and int(match[2]) == fixture.door, text
+        pid = int(match[1])
+        fixture.check_label(pid, 'liner-notes-door')
+        c.send(bytes([255,250,31,0,100,0,30,255,240]))
+        c.send(b's')
+        assert b'SIZE 100 30' in c.until(b'KEY> ')
+        c.send(b'w')
+        assert b'SAVED' in c.until(b'KEY> ')
+        c.send(b'q')
+        assert b'Back to BBS' in c.until(b'0:main] > ')
+        gone(pid)
+        assert (slot/'save.txt').read_bytes() == b'fixture'
+        text = c.cmd('1', b'KEY> ')
+        match = re.search(rb'DOOR (\d+) (\d+)', text)
+        assert match and int(match[2]) == fixture.door, text
+        pid = int(match[1])
+        fixture.check_label(pid, 'liner-notes-door')
+        c.close()
+        gone(pid)
+    finally:
+        c.close()
+
+
+def acceptance(fixture, binary, receiver, sender):
+    root = fixture.path
+    scripts = fixture.layout('usr/share/liner-notes/scripts')
+    for item in (ROOT/'scripts').glob('*.py'):
+        shutil.copyfile(item, scripts/item.name)
+        (scripts/item.name).chmod(0o644)
+    executable = copy(binary, root/'usr/sbin/liner-notes')
+    core = fixture.layout('var/lib/liner-notes', 0o700, fixture.bbs)
+    listener = ['--bind', '127.0.0.1', '--telnet', '--menu', '--lang', 'en']
+    key, client, members = key_setup(fixture)
+    ssh_port, port = fixture.port(), fixture.port()
+    vault = core/'vault'
+    command(ROOT/'vaultctl', 'init', vault)
+    for entry in [vault,*vault.rglob('*')]:
+        os.chown(entry, fixture.bbs, fixture.bbs)
+    spool = fixture.layout('var/lib/liner-notes/spool', 0o700, fixture.bbs)
+    marker = spool/'mac-probe'
+    lrz = copy(receiver, root/'usr/bin/lrz')
+    lsz = copy(sender, root/'usr/bin/lsz')
+    transfer = fixture.file('usr/bin/liner-notes-zmodem', '#!/bin/sh\n'
+        f'printf "%s\\n" "$$" > "{marker}"\n'
+        f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 15 -- "$@"\n',0o755)
+    allow = fixture.file('etc/liner-notes/link-accounts.conf', '1 3\n')
+    args = [*listener,'--ssh-bind','127.0.0.1','--ssh-port',str(ssh_port),'--ssh-host-key',str(key),
+            '--ssh-member-keys',str(members),'--link-accounts',str(allow),'--vault-dir',str(vault),
+            '--zmodem-helper',str(transfer),'--database-structured',str(core/'liner.sqlite'),
+            str(port),str(core/'notes.dat'),str(core/'members.dat')]
+    fixtures = {}
+    try:
+        endpoint,catalog,slot = door_setup(fixture)
+        args = ['--doors',str(catalog),'--door-isolation-socket',str(endpoint),*args]
+        fixtures['door'] = lambda: exercise_door(fixture, port, slot)
+    except Exception as error:
+        fixture.results.append({'service':'door','success':False,'error':str(error)})
+    def start_db(name, arguments):
+        unit = fixture.start(name, executable, arguments, core, '', role='liner-notes', uid=fixture.bbs)
+        fixture.ready(port)
+        return unit
+    unit = start_db('bootstrap', core_arguments(args, bootstrap=True))
+    asyncio.run(bbs_probe(port, True))
+    fixture.stop(unit)
+    start_db('bbs', args)
+    asyncio.run(bbs_probe(port, False))
+    fixtures.update({
+        'ssh': lambda: ssh_probe(ssh_port, key, client),
+        'transfer': lambda: transfer_probe(fixture, port, marker, (lrz,lsz),
+                                           observe=lambda pid: fixture.check_label(pid,'liner-notes-transfer')),
+        'link': lambda: asyncio.run(link_probe(fixture, port, password_name='bbs-password')),
+    })
+    for name, exercise in fixtures.items():
+        try:
+            exercise()
+        except Exception as error:
+            fixture.results.append({'service':name,'success':False,'error':repr(error)})
+        else:
+            fixture.results.append({'service':name,'success':True})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('sha')
+    parser.add_argument('receiver', type=Path)
+    parser.add_argument('sender', type=Path)
+    args = parser.parse_args()
+    release = Path('/etc/os-release').read_text()
+    if (os.geteuid() or not re.fullmatch('[0-9a-f]{40}', args.sha)
+        or '10.0.0.59' not in command('hostname','-I').split()
+        or not re.search(r'^ID=debian$', release, re.M)
+        or not re.search(r'^VERSION_ID="?13"?$', release, re.M)
+        or Path('/sys/module/apparmor/parameters/enabled').read_text().strip() != 'Y'
+        or args.sha != aa.head()):
+        raise ValueError('The designated Enforce Debian host and reviewed current main are required')
+    for path in (ROOT, *ROOT.parents):
+        info = path.lstat()
+        if info.st_uid != 0 or info.st_mode & 0o022 or path.is_symlink():
+            raise ValueError('Use a root-owned reviewed checkout')
+    if not (ROOT/'runtime').is_file() or not (ROOT/'vaultctl').is_file():
+        raise ValueError('Build runtime with libssh and vaultctl from the reviewed source')
+    os.umask(0o022)
+    import fcntl
+    aa.trusted_base()
+    def stop(signum, _frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, stop)
+    with (aa.BASE/'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fixture = Services(Path(tempfile.mkdtemp(prefix='ln-aa-services-',dir=aa.BASE)), Path(sys.prefix))
+        try:
+            fixture.compiled_policy()
+            acceptance(fixture, ROOT/'runtime', args.receiver, args.sender)
+        finally:
+            try:
+                fixture.diagnostics()
+            finally:
+                fixture.close()
+        print(json.dumps({'source_sha':args.sha,'fixture':str(fixture.path),'services':fixture.results}),flush=True)
+        if {v['service'] for v in fixture.results if v.get('success')} != {'ssh','transfer','door','link'}:
+            raise SystemExit(1)
+        shutil.rmtree(fixture.path)
+
+
+if __name__ == '__main__':
+    main()

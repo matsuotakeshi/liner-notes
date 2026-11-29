@@ -92,7 +92,7 @@
   "linux/selinux/liner-notes-selinux.spec": "cdfaea163ff581db90b3f8cf68478f4bd3a097216ee2e74e892e21ae92fb793e",
   "linux/selinux/selinux_labels.py": "d8c3a3664c5781bfe5fa9174fe8369e5c0adba89630d794db9eb8f62af7b521d",
   "ci/selinux_root.py": "8150d379508604d01312ac73c27a112c97e89ea36b2561b19fc3d941e1c227b4",
-  "ci/selinux_native.py": "bdfdaf868962704fdf55bb7f048c1ece59a943b1962f2e47552bc8de6d6cfd7e",
+  "ci/selinux_native.py": "0b82202c38bbaf115fecf134474c2ecc3f89b8b439bb3e1de7bc23dfe3233db4",
   "ci/solaris_ci.py": "3795d657fe0d9aa9060a1f7d23e09ae184ba9ef158d445ed78f1884322783c2e",
   "scripts/install-solaris.py": "2369f175461bfe2101380209212a236ba57aa7ebdad9267a25f95c98c57c17f5",
   "scripts/link_maintenance.py": "ee76d893e80f536f65bcf869348d7a083eafc3f0d5280dcd35de431dbfc16c30",
