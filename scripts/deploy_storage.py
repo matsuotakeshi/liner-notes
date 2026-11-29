@@ -1,5 +1,7 @@
 """Disk budgets and retention for a root-private deployment state directory."""
 import datetime
+import gzip
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -97,6 +99,52 @@ class DeploymentStorage:
             if state['backup_storage'] == 'off-host' and os.path.lexists(archive):
                 self.regular_archive(archive)
                 archive.unlink()
+
+    def compress_evidence(self):
+        """Rotate the private command log once all host operations have completed."""
+        log = self.root / 'commands.log'
+        if not os.path.lexists(log):
+            return
+        original = log.lstat()
+        require(stat.S_ISREG(original.st_mode) and original.st_uid == os.geteuid()
+                and original.st_nlink == 1 and not original.st_mode & 0o077,
+                'Unsafe deployment command log')
+        if not original.st_size:
+            return
+
+        history = self.root / 'archived'
+        history.mkdir(mode=0o700, exist_ok=True)
+        info = history.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+                'Unsafe deployment archive history')
+        with tempfile.NamedTemporaryFile(prefix='.commands-', dir=history) as pending:
+            with log.open('rb') as source, gzip.GzipFile(filename='', mode='wb', fileobj=pending, mtime=0) as output:
+                shutil.copyfileobj(source, output)
+            pending.flush()
+            os.fsync(pending.fileno())
+            with log.open('rb') as source:
+                checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+            dest = history / f'commands-{checksum}.jsonl.gz'
+            saved = dest if os.path.lexists(dest) else Path(pending.name)
+            info = saved.lstat()
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+                    'Unsafe compressed deployment evidence')
+            with gzip.open(saved, 'rb') as compressed:
+                require(hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
+                        'Compressed deployment evidence did not verify')
+            if saved != dest:
+                os.link(pending.name, dest)
+            fd = os.open(history, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+        def fingerprint(info):
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+        require(fingerprint(log.lstat()) == fingerprint(original), 'Deployment log changed during rotation')
+        log.unlink()
 
     def verified(self, identity, state):
         return (IDENTITY.fullmatch(identity) and state.get('target') == self.target

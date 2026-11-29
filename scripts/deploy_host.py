@@ -250,6 +250,7 @@ class Host:
             records = self.storage_records()
             self.storage.reconcile(records)
             self.storage.prune(records)
+            self.storage.compress_evidence()
 
     def backup_roots(self):
         roots = sorted({Path(p) for group in self.profile['backup_roots'].values() for p in group})

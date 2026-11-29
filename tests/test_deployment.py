@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import datetime
+import gzip
 import hashlib
 import io
 import json
@@ -636,6 +637,20 @@ class Deployment(unittest.TestCase):
         self.assertEqual(len(list(self.base.glob('*.tar'))), 4)
         storage.prune(records, incoming=8)
         self.assertEqual(sorted(p.name[0] for p in self.base.glob('*.tar')), ['3', '4'])
+
+    @unittest.skipUnless(os.name == 'posix', 'Private evidence permissions')
+    def test_success_log_rotation_keeps_verified_compressed_evidence(self):
+        storage = DeploymentStorage(self.base, {'target': policy.TARGETS[0]})
+        log = self.base / 'commands.log'
+        evidence = b'retained command result\n' * 200
+        for _ in range(2):
+            log.write_bytes(evidence)
+            log.chmod(0o600)
+            storage.compress_evidence()
+            self.assertFalse(log.exists())
+            archived, = (self.base / 'archived').glob('commands-*.jsonl.gz')
+            self.assertEqual(archived.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(gzip.decompress(archived.read_bytes()), evidence)
 
     def test_controller_cleans_only_manifest_listed_uploads_after_terminal_report(self):
         target = policy.TARGETS[0]
