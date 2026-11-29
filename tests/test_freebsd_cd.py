@@ -236,7 +236,7 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertEqual(report['results'][0]['result'], 'transport-or-admission-failed')
         self.assertNotIn('SECRET', json.dumps(report))
 
-    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None):
+    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -249,11 +249,13 @@ class FreeBSDDelivery(unittest.TestCase):
                 workflow = path.split('/actions/workflows/')[1].split('/')[0]
                 label, gate = next((k, v) for k, v in controller.GATES.items() if v[0] == workflow)
                 sha = path.split('head_sha=')[1].split('&')[0]
+                replay = historical and label == 'freebsd_upgrade' and sha == self.env['GITHUB_SHA']
                 run_id = len(runs) + 1
                 runs[run_id] = (label, gate, sha)
                 return {'workflow_runs': [{'id': run_id, 'head_sha': sha, 'head_branch': 'main',
-                    'display_title': 'Production SSH connectivity (freebsd)' if label == 'connectivity' else '',
-                    'event': gate[1], 'run_number': run_id, 'run_attempt': 1, 'status': 'completed',
+                    'display_title': ('FreeBSD isolated upgrade (v0.75)' if replay else
+                                     'Production SSH connectivity (freebsd)' if label == 'connectivity' else ''),
+                    'event': 'workflow_dispatch' if replay else gate[1], 'run_number': run_id, 'run_attempt': 1, 'status': 'completed',
                     'conclusion': 'failure' if label == bad_gate else 'success'}]}
             run_id = int(path.split('/actions/runs/')[1].split('/')[0])
             label, gate, sha = runs[run_id]
@@ -283,10 +285,14 @@ class FreeBSDDelivery(unittest.TestCase):
                 return {'source_sha': sha, 'version': '0.75', 'platforms': {p: {'version': '0.75', 'packages': {
                     n: {k: i[k] for k in ('filename', 'sha256')} for n, i in packages.items()}} for p, packages in self.doc['platforms'].items()}}
             if label == 'freebsd_upgrade':
-                return dict(source_sha=sha, candidate_version='0.75', previous_version='0.74.1',
+                receipt = dict(source_sha=sha, candidate_version='0.75', previous_version='0.74.1',
                     candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes']['sha256'],
                     revision_only_fixture=False, full_service_update_verified=True, backup_restore_verified=True,
                     config_data_retained=True, unrelated_services_untouched=True, old_package_restoration_verified=True)
+                if historical and runs[artifact['id']][2] == self.env['GITHUB_SHA']:
+                    receipt.update(previous_version='0.74.9', release_tag='v0.75',
+                                   controller_sha='0' * 40 if foreign_receipt else self.env['GITHUB_SHA'])
+                return receipt
             platform = {'freebsd': 'freebsd15', 'rocky': 'rocky10', 'debian': 'debian13'}[label]
             return dict(source_sha=sha, platform=platform, version='0.75', packages={
                 n: {k: v for k, v in i.items() if k != 'version'} for n, i in self.doc['platforms'][platform].items()})
@@ -302,6 +308,13 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('connectivity', evidence)
         self.assertFalse(any('production-ssh-smoke' in p for p in paths))
         self.assertEqual(len(evidence), len(controller.GATES) + 2)
+
+    def test_published_upgrade_receipt_binds_reviewed_controller(self):
+        (evidence, _), _ = self.evidence_fixture(connectivity=False, historical=True)
+        self.assertTrue(evidence['freebsd_service_upgrade_verified'])
+        self.assertEqual(evidence['freebsd_previous_version'], '0.74.9')
+        (evidence, _), _ = self.evidence_fixture(connectivity=False, historical=True, foreign_receipt=True)
+        self.assertFalse(evidence['freebsd_service_upgrade_verified'])
 
     def test_real_evidence_apply_requires_freebsd_connectivity(self):
         (evidence, _), paths = self.evidence_fixture(connectivity=True)

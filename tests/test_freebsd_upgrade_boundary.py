@@ -14,11 +14,26 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'ci'))
 from freebsd_upgrade_root import (select_package_run, unpack_package, validate_jail_paths,
-                                  public_failure, make_jail_root_searchable, write_door_fixture)
+                                  public_failure, make_jail_root_searchable, write_door_fixture, published_freebsd_candidate)
 import install_freebsd_upgrade_helper as installer
 
 
 class Boundary(unittest.TestCase):
+    def test_published_historical_candidate_requires_stable_reviewed_ancestry(self):
+        source, main = 'a' * 40, 'b' * 40
+        asset = dict(name='liner-notes-0.76.2.pkg', size=1, digest='sha256:' + 'e' * 64)
+        stable = dict(tag_name='v0.76.2', draft=False, prerelease=False, assets=[asset])
+        compare = dict(status='ahead', merge_base_commit={'sha': source})
+        with patch('freebsd_upgrade_root.fetch', side_effect=[stable, {'sha': source}, compare]):
+            self.assertEqual(published_freebsd_candidate('v0.76.2', main, 'read-only'), (source, asset))
+        with patch('freebsd_upgrade_root.fetch', side_effect=[stable, {'sha': source}, dict(compare, status='diverged')]):
+            with self.assertRaisesRegex(ValueError, 'ancestor'):
+                published_freebsd_candidate('v0.76.2', main, 'read-only')
+        invalid = dict(stable, assets=[dict(asset, digest=None)])
+        with patch('freebsd_upgrade_root.fetch', side_effect=[invalid, {'sha': source}, compare]):
+            with self.assertRaisesRegex(ValueError, 'package digest'):
+                published_freebsd_candidate('v0.76.2', main, 'read-only')
+
     @unittest.skipUnless(os.name == 'posix', 'UNIX access modes run on hosted Linux')
     def test_new_public_fixture_modes_ignore_private_umask_without_exposing_data(self):
         previous = os.umask(0o077)

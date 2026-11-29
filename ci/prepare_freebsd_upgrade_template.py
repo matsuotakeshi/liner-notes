@@ -39,6 +39,10 @@ OFFICIAL_BASELINES = {
         'e50d36039d52645f23598655e75a49172ddf80ea',
         'eb04999e398f520f8a55d78a751c5362c3d46e079679bdd82bfc115a427c859a',
     ),
+    '0.76': (
+        '66b157e7b76a9e0be23fd870de63adc5afbddc58',
+        '2e483a0823a21262054ec8439ad77aa706523e082c55369eba79d2d6d199a4ac',
+    ),
 }
 
 

@@ -9,6 +9,7 @@
 0.75のソースにある更新機構を説明します。
 `production-staged-update.yml` は既定で `plan` を実行し、本番へSSH接続しません。
 本番へのhelper・鍵・sudo設定の設置、および実際の更新は、それぞれ明示的な承認後に行います。
+Rocky・DebianのSSHは管理対象名でホスト鍵を照合し、接続にはリポジトリに記録した各局の固定IPを使います。
 本番機を検証先には使いません。
 FreeBSDの候補pkg生成とnative試験は、既存検証機内の共通ロックで直列化します。
 他OSの検証は並列のままです。CIの接続断・取消・時間切れでは検証プロセスを回収し、
@@ -186,6 +187,9 @@ login/article/mail・論理backup/restore・旧package回復の試験も用意�
 VNET jailへ複製し、maintainer script・会員/データ所有権、実rc起動、記事/メール、Web、link、
 Door、バックアップからの復元と旧package回復を検査する候補実装です。宿主のサービスや
 packageを更新しません。テンプレート・固定sudo entryの初期準備とネイティブ実行は別途必要です。
+本局の起点と既存証跡が異なる場合は、CI専用機のテンプレートを本局の版に合わせ、最新mainの
+`FreeBSD isolated upgrade acceptance` に正式リリースタグを渡して再試験できます。
+公開pkgのハッシュとタグのCI成果物が一致した場合のみ、現行mainと対象タグに紐付く証跡を採用します。
 実jailの前にhosted CIで同じエントリポイントをPythonの`-I`付きで読み込みます。
 このimport検査は依存モジュールの解決だけを確認し、実際のサービス更新試験の代わりにはしません。
 同一バージョンの開発候補はrevisionだけを上げて更新経路を試験できますが、その証跡だけでは

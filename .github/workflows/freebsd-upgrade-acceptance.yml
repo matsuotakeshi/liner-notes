@@ -1,10 +1,16 @@
 name: FreeBSD isolated upgrade acceptance
+run-name: ${{ inputs.release_tag && format('FreeBSD isolated upgrade ({0})', inputs.release_tag) || 'FreeBSD isolated upgrade acceptance' }}
 on:
   workflow_run:
     workflows: [FreeBSD 15 Package CI]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional published stable release to test with the current template'
+        required: false
+        type: string
 permissions:
   contents: read
   actions: read
@@ -23,15 +29,22 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       execute: ${{ steps.scope.outputs.execute }}
+      source_sha: ${{ steps.scope.outputs.source_sha }}
     steps:
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+(\.[0-9]+){1,3}$ ]]
+            SOURCE_SHA=$(gh api "repos/matsuotakeshi/liner-notes/commits/$RELEASE_TAG" --jq '.sha')
+          fi
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           run_id=$(gh api "repos/matsuotakeshi/liner-notes/actions/workflows/freebsd-package.yml/runs?head_sha=$SOURCE_SHA&per_page=100" \
             --jq '[.workflow_runs[] | select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch"))] | sort_by(.run_number,.run_attempt) | last | .id')
           [[ "$run_id" =~ ^[0-9]+$ ]]
@@ -51,11 +64,15 @@ jobs:
       - name: Verify full package upgrade in a disposable VNET jail
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          CONTROLLER_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          SOURCE_SHA: ${{ needs.admission.outputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD)" = "$CONTROLLER_SHA"
+          [[ "$CONTROLLER_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           for pair in 'ci/freebsd_upgrade_root.py:/usr/local/libexec/liner-notes-freebsd-upgrade-ci' 'ci/selinux_root.py:/usr/local/libexec/liner-notes-ci/selinux_root.py'; do
             expected=$(sha256sum "${pair%%:*}" | cut -d' ' -f1)
             actual=$(ssh -i /home/ci/.ssh/id_ed25519_freebsd_ci \
@@ -64,13 +81,13 @@ jobs:
               "sha256 -q '${pair#*:}'")
             test "$actual" = "$expected"
           done
-          # The root helper independently fetches reviewed main source and the
-          # exact-SHA package Artifact. No checkout path is passed through sudo.
-          python3 -c 'import json,os; print(json.dumps({"token":os.environ["GH_TOKEN"]}))' |
+          # The root helper verifies a requested release against the reviewed
+          # main ancestry and the exact published and CI pkg hashes.
+          python3 -c 'import json,os; tag=os.getenv("RELEASE_TAG"); print(json.dumps(dict(token=os.environ["GH_TOKEN"], **({"release_tag":tag} if tag else {}))))' |
             ssh -i /home/ci/.ssh/id_ed25519_freebsd_ci \
               -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no \
               -o StrictHostKeyChecking=yes -o ConnectTimeout=10 takeshi@10.0.0.50 \
-              "sudo -n /usr/local/libexec/liner-notes-freebsd-upgrade-ci '$SOURCE_SHA'" \
+              "sudo -n /usr/local/libexec/liner-notes-freebsd-upgrade-ci '$CONTROLLER_SHA'" \
               > FREEBSD-SERVICE-UPGRADE.json
           python3 -c 'import json,os; d=json.load(open("FREEBSD-SERVICE-UPGRADE.json")); assert d["source_sha"]==os.environ["SOURCE_SHA"] and d["full_service_update_verified"] is True'
       - uses: actions/upload-artifact@v4
