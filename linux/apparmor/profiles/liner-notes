@@ -1,7 +1,7 @@
 abi <abi/3.0>,
 include <tunables/global>
 
-profile liner-notes {
+profile liner-notes flags=(attach_disconnected.path="/.liner-notes-disconnected") {
   include <abstractions/base>
   /usr/sbin/liner-notes mr,
   /usr/share/liner-notes/{menus,help}/** r,
@@ -16,6 +16,8 @@ profile liner-notes {
   /dev/ptmx rw,
   /dev/pts/ptmx rw,
   /dev/pts/[0-9]* rw,
+  # Door isolation hands off a PTY master from a different mount namespace.
+  /.liner-notes-disconnected/dev/pts/ptmx rw,
   network inet stream,
   network inet6 stream,
   network unix stream,

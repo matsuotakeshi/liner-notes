@@ -32,6 +32,11 @@ network/address-family and Unix-socket mediation depend on the kernel
 features. Per-port and per-peer restrictions remain the responsibility of
 systemd, firewall, DAC and application authentication.
 
+The BBS mediates disconnected paths under a dedicated AppArmor prefix for
+the Door PTY descriptor received across systemd mount namespaces. The PTY
+master is the sole allow rule under that prefix. The existing root-peer
+verification and descriptor count/type checks still govern the handoff.
+
 References: [Debian profile syntax](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html),
 [Debian administration](https://wiki.debian.org/AppArmor/HowToUse),
 [systemd service properties](https://manpages.debian.org/trixie/systemd/systemd.exec.5.en.html),
