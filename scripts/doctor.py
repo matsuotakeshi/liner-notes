@@ -504,7 +504,7 @@ class Doctor:
             self.check_web()
 
     def check_limits(self,value):
-        maxima=dict(members=999999,boards=1024,input_bytes=4096,body_bytes=262144,file_bytes=1073741824,batch_files=16,batch_bytes=17179869184,connections=128,transfers=24)
+        maxima=dict(members=999999,boards=1024,input_bytes=4096,body_bytes=262144,file_bytes=1073741824,batch_files=16,batch_bytes=17179869184,connections=320,transfers=24)
         try:
             seen=set()
             for line in self.read(value).decode('ascii').splitlines():
@@ -885,7 +885,8 @@ class Doctor:
                 if not title or len(title.encode())>160 or any(ord(c)<32 or ord(c)==127 for c in title):
                     raise ValueError('door title')
                 if len(parts)==8:
-                    if (int(ident)!=26 or (exe,directory)!=('-','-') or parts[6] not in ('none:2','none:4')
+                    slots=re.fullmatch(r'none:([1-9][0-9]{0,2})',parts[6])
+                    if (int(ident)!=26 or (exe,directory)!=('-','-') or not slots or int(slots[1])>256
                             or parts[7]!='route=areapc88'):
                         raise ValueError('AREA-PC88 route')
                     self.add('doors','limited','warning',file,

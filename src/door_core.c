@@ -1,4 +1,5 @@
 #include "door_core.h"
+#include "app_limits.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,11 +41,12 @@ int door_core_add(DoorCatalog *catalog,const char *source,DoorPathCheck check,vo
         if(!strncmp(options,"dorinfo1:",9)) { game.drop=1;value=options+9; }
         else if(!strncmp(options,"none:",5))value=options+5;
         char *end=NULL;unsigned long slots=value?strtoul(value,&end,10):0;
-        if(!value || *value<'1' || *value>'9' || *end || slots<1 || slots>32)return invalid(catalog);
+        unsigned maximum=game.route==DOOR_ROUTE_AREAPC88?AREA_DOOR_SLOTS_MAX:32;
+        if(!value || *value<'1' || *value>'9' || *end || slots<1 || slots>maximum)return invalid(catalog);
         game.slots=(unsigned)slots;
     }
     if(game.route==DOOR_ROUTE_AREAPC88) {
-        if(game.id!=DOOR_AREAPC88_ID || game.drop || (game.slots!=2 && game.slots!=4) ||
+        if(game.id!=DOOR_AREAPC88_ID || game.drop || !game.slots ||
            strcmp(parts[3],"-") || strcmp(parts[4],"-"))return invalid(catalog);
     } else if(parts[3][0]!='/' || parts[4][0]!='/')return invalid(catalog);
     for(const unsigned char *q=(const unsigned char *)parts[5];*q;q++)

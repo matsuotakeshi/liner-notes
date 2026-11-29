@@ -243,9 +243,11 @@ sysrc liner_notes_areapc88_isolation_socket=/var/run/liner-notes-area/control.so
 26|0|3600|-|-|AREA-PC88 - Multiplayer Lobby|none:2|route=areapc88
 ```
 
-4人で共同出撃する局は `none:4` を指定します。ロビー専用UID/GIDを2組追加し、既存分と合わせて4つのUIDをBrokerの `door_uids` とゲームサーバーの `--broker-slot-uids` に設定します。Isolationには対応するノード1〜4を登録し、各実行枠に専用の作業ディレクトリを用意します。`max_active` を指定する場合は4に揃えます。変更後に26番へ4人が同時接続でき、5人目が拒否されることを確認します。
+専用Doorは1〜256の運用枠を指定できます。4人の共同出撃には `none:4`、8人が別々の2ルームを利用する場合は `none:8` が設定例です。1ルームは最大4人で、64ルーム全体の接続上限は256人です。
 
-従来の2枠の設定も利用できます。2枠用のランチャーは4枠の起動要求を受け付けないため、BBS設定とサービス設定は同じ作業で切り替えてください。
+ロビー専用UID/GIDと作業ディレクトリを用意し、各UIDをIsolation、Brokerの `door_uids`、ゲームサーバーの `--broker-slot-uids` に揃えます。Isolationの固定ノードは1から実行枠数まで連番で登録します。カタログの `none:N` は、Isolationに `max_active` があればその値と、なければ登録した枠の総数と揃えます。上限を下げる場合、既存UIDを残して `max_active` と `none:N` を同じ値に変更できます。
+
+既存の2枠・4枠の構成はそのまま利用できます。32枠を超える構成では、ゲームサーバーも256 UIDに対応した版が必要です。BBS全体の `connections` にはゲーム外の利用者も含めて必要な枠を設定します。[BBSの接続上限](limits.md#実行時上限)
 
 ### 確認・停止・切り戻し
 

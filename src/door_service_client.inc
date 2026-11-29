@@ -87,8 +87,12 @@ static int door_service_start(const char *path,const DoorServiceRequest *request
     hexname[2*namesize]=0;
     char route[100]="";
     /* Keep the two-slot request compatible with the original supervisor. */
-    if(request->area)snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u%s",
-                              request->seconds,request->minimum_level,request->slots==4?",\"slots\":4":"");
+    if(request->area && request->slots==2)
+        snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u",
+                 request->seconds,request->minimum_level);
+    else if(request->area)
+        snprintf(route,sizeof(route),",\"route\":\"areapc88\",\"seconds\":%u,\"minimum_level\":%u,\"slots\":%u",
+                 request->seconds,request->minimum_level,request->slots);
     char data[512];
     int size=snprintf(data,sizeof(data),"{\"door\":%u,\"user\":%u,\"level\":%u,\"columns\":%u,\"rows\":%u,\"namehex\":\"%s\",\"session\":\"%s\",\"generation\":%u%s}\n",
                       request->door,request->user,request->level,request->columns,request->rows,

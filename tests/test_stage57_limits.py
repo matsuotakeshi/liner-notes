@@ -39,6 +39,21 @@ def run(binary,ctl):
    excess=socket.create_connection(('127.0.0.1',s.port));excess.settimeout(2);assert excess.recv(1)==b'';excess.close()
    for c in clients:c.close()
   finally:a.close();b.close();s.close()
+  limits=p/'connections.conf'
+  limits.write_text('connections=129\n')
+  s=Server(binary,p/'configured-board',options=['--limits',str(limits)])
+  clients=[]
+  try:
+   for _ in range(129):clients.append(Client(s.port))
+   clients[-1].send(b'WHO\n');clients[-1].expect(b'WHO 129')
+   with socket.create_connection(('127.0.0.1',s.port),timeout=2) as excess:
+    assert excess.recv(1)==b''
+  finally:
+   for c in clients:c.close()
+   s.close()
+  limits.write_text('connections=321\n')
+  rejected=subprocess.run([binary,'--limits',str(limits),'0'],capture_output=True,timeout=5)
+  assert rejected.returncode==2 and b'limits: invalid configuration' in rejected.stderr
   # New maximum file ID survives loading, reads, delete and reload without reuse.
   subprocess.run([ctl,'init',str(vault)],check=True,capture_output=True);source=p/'tiny';source.write_bytes(b'x')
   subprocess.run([ctl,'import',str(vault),str(source),'x',''],check=True,capture_output=True)

@@ -13,6 +13,9 @@ from door_processes import Scope, processes, supported, no_new_privileges
 
 class Rejected(ValueError):pass
 
+AREA_SLOT_MAX = 256
+GENERIC_SLOT_MAX = 128
+
 
 def failure_event(event,phase,error):
     # Fixed call-site labels, exception class and numeric errno only. Never log
@@ -61,22 +64,23 @@ def config_read(path):
     pools = config.get('pools', [])
     if not isinstance(config['slots'], list) or not isinstance(pools, list):
         raise Rejected('slot lists')
+    maximum = AREA_SLOT_MAX if config.get('route') == 'areapc88' else GENERIC_SLOT_MAX
     fixed_doors = {positive(slot['door'], 86400) for slot in config['slots']}
     pooled_doors = set()
     fixed_slots = len(config['slots'])
-    if fixed_slots > 128 or len(pools) > 128:
+    if fixed_slots > maximum or len(pools) > maximum:
         raise Rejected('slot count')
     for pool in pools:
         if set(pool) != {'door','nodes','exe','cwd','level','seconds','drop','auth','accounts'}:
             raise Rejected('pool fields')
         door = positive(pool['door'], 86400)
-        nodes = positive(pool['nodes'], 128)
+        nodes = positive(pool['nodes'], maximum)
         accounts = pool['accounts']
         if door in fixed_doors or door in pooled_doors:
             raise Rejected('mixed or duplicate game policy')
         if not isinstance(accounts, list) or not 1 <= len(accounts) <= nodes:
             raise Rejected('pool accounts exceed logical nodes or are missing')
-        if len(config['slots']) + len(accounts) > 128:
+        if len(config['slots']) + len(accounts) > maximum:
             raise Rejected('slot count')
         pooled_doors.add(door)
         launch = {key: pool[key] for key in ('door','exe','cwd','level','seconds','drop','auth')}
@@ -90,12 +94,12 @@ def config_read(path):
     config['_pool_admission'] = bool(pools) or 'max_active' in config
 
     used=set();pairs=set()
-    if not 1 <= len(config['slots']) <= 128:raise Rejected('slot count')
+    if not 1 <= len(config['slots']) <= maximum:raise Rejected('slot count')
     for index, slot in enumerate(config['slots']):
         pooled = index >= fixed_slots
         if set(slot)-({'_nodes'} if pooled else set())!={'door','node','uid','gid','exe','cwd','level','seconds','drop','auth'}:raise Rejected('slot fields')
         positive(slot['door'],86400)
-        if not pooled:positive(slot['node'],128)
+        if not pooled:positive(slot['node'],maximum)
         uid=positive(slot['uid']);positive(slot['gid']);positive(slot['seconds'],86400)
         if type(slot['level']) is not int or not 0<=slot['level']<=5 or type(slot['drop']) is not bool or type(slot['auth']) is not bool:raise Rejected('slot values')
         if slot['gid']!=uid:raise Rejected('dedicated slot GID must match UID')
@@ -119,8 +123,8 @@ def validate_area_policy(config, policy):
     if config['route'] != 'areapc88' or not sys.platform.startswith('freebsd'):
         raise Rejected('unsupported dedicated route')
     capacity = len(slots)
-    if capacity not in (2, 4) or config.get('max_active', capacity) != capacity:
-        raise Rejected('AREA-PC88 requires two or four execution slots')
+    if not 1 <= capacity <= AREA_SLOT_MAX or not 1 <= config.get('max_active', capacity) <= capacity:
+        raise Rejected('AREA-PC88 requires 1 to 256 execution slots with a valid active cap')
     if any(slot['door'] != 26 or slot['drop'] or not slot['auth'] for slot in slots):
         raise Rejected('AREA-PC88 requires authenticated Door 26 without drop files')
     if any(slot[key] != slots[0][key] for slot in slots[1:] for key in ('exe', 'level', 'seconds')):
@@ -151,7 +155,7 @@ def request_check(request, area_slot=None, capacity=2):
     fields = {'door','user','level','columns','rows','namehex','session','generation'}
     if area_slot is not None:
         fields.update(('route', 'seconds', 'minimum_level'))
-        if capacity == 4:
+        if capacity != 2:
             fields.add('slots')
     if not isinstance(request,dict) or set(request)!=fields:raise Rejected('request fields')
     positive(request['door'],86400);positive(request['user'],999999);auth_generation(request['generation']);identity(request['session'])
@@ -332,7 +336,8 @@ def supervise(config,connection,parent_watch=None):
     try:
         connection.settimeout(3);request=read_line(connection)
         area_slot = config['slots'][0] if config.get('route') == 'areapc88' else None
-        name=request_check(request,area_slot,len(config['slots']) if area_slot is not None else 2)
+        capacity = config.get('max_active', len(config['slots'])) if area_slot is not None else 2
+        name=request_check(request,area_slot,capacity)
         phase=timing.mark('slot')
         slot,lock=slot_acquire(config,request['door'],request['level'],timing=timing)
         # This supervisor is trusted, single-threaded, and owns one unique slot UID.
