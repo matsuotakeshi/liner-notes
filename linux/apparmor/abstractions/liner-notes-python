@@ -1,6 +1,7 @@
 # Python is inherited only inside a selected Liner Notes profile.
   /usr/bin/{dash,sh} rix,
   /usr/bin/python3{,.[0-9]*} rix,
+  /usr/bin/ r,
   /usr/lib/python3/ r,
   /usr/lib/python3/** mr,
   /usr/lib/python3.[0-9]*/ r,

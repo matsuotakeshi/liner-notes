@@ -5,6 +5,7 @@ profile liner-notes-link {
   include <abstractions/base>
   include <abstractions/liner-notes-python>
   /usr/bin/liner-notes-link r,
+  /usr/share/liner-notes/scripts/ r,
   /usr/share/liner-notes/scripts/{link_*.py,bbs_transport.py,posix_locks.py} r,
   /etc/liner-notes/link.toml r,
   /etc/liner-notes/link-peers/{,**} r,

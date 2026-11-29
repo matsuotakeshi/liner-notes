@@ -5,6 +5,7 @@ profile liner-notes-door-launcher {
   include <abstractions/base>
   include <abstractions/liner-notes-python>
   /usr/libexec/liner-notes/door-isolation r,
+  /usr/share/liner-notes/scripts/ r,
   /usr/share/liner-notes/scripts/{door_isolation.py,door_broker.py,door_broker_core.py,door_processes.py} r,
   /etc/liner-notes/door-{broker,isolation}.json r,
   /run/liner-notes-door-broker/broker.sock rw,
