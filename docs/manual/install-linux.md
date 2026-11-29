@@ -33,10 +33,10 @@ Web用`python3-aiohttp`は検証機ではEPELから、`python3-cryptography`はb
 RPMスクリプトでpipや外部ネットワークからライブラリを取得することはありません。
 
 ```sh
-dnf install ./liner-notes-0.76.1-*.x86_64.rpm
+dnf install ./liner-notes-0.76.2-*.x86_64.rpm
 # 必要な場合のみ追加する（debuginfo/debugsourceは通常不要）。
-dnf install ./liner-notes-web-0.76.1-*.x86_64.rpm
-dnf install ./liner-notes-link-0.76.1-*.x86_64.rpm
+dnf install ./liner-notes-web-0.76.2-*.x86_64.rpm
+dnf install ./liner-notes-link-0.76.2-*.x86_64.rpm
 
 systemctl start liner-notes
 systemctl status liner-notes
@@ -114,7 +114,7 @@ GitHub ActionsのRelease Set Verificationは、同じmainコミットで成功�
 
 ```sh
 sudo dnf install clang gcc make openssl-devel sqlite-devel python3.11 git tar gzip telnet
-git clone --branch v0.76.1 https://github.com/matsuotakeshi/liner-notes.git
+git clone --branch v0.76.2 https://github.com/matsuotakeshi/liner-notes.git
 cd liner-notes
 make CC=clang PYTHON=python3.11
 ```
@@ -237,7 +237,7 @@ Debian 13のパッケージCIでは、導入済みdoctorモジュールに対し
 
 ## 任意のAppArmor DEB
 
-開発中の `liner-notes-apparmor` は、同じ版の本体DEBと別途導入します。
+任意導入の `liner-notes-apparmor` は、同じ版の本体DEBと別途導入します。
 Debian 13 amd64の標準DEB配置を対象とします。Debian 12・Ubuntuに同じDEBを導入する手順は未検証です。
 
 ```sh
