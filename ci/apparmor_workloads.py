@@ -35,7 +35,8 @@ def resume_probe(fixture, port, spool, marker, sender):
         c.cmd(PASSWORD)
         c.cmd('ZUPLOAD interrupted fixture', b'1 GiB.\r\n')
         cut_sender(c, str(sender), source, 'resume.bin')
-        assert b'Transfer timed out' in c.until()
+        interrupted = c.until()
+        assert b'Transfer timed out' in interrupted, interrupted[-400:]
         partial, = spool.glob('pending-*/data/resume.bin')
         prefix = partial.read_bytes()
         assert 0 < len(prefix) < len(RESUME_PAYLOAD) and RESUME_PAYLOAD.startswith(prefix)
@@ -207,7 +208,7 @@ def maintenance_probe(fixture, source, core, copy):
                          '    subprocess.run([sys.executable, "-B", *arguments], check=True)\n'
                          f'Path({str(done)!r}).write_text("verified\\n")\n', 0o755)
     unit = fixture.start('backup-restore', entry, [], core, '', role='liner-notes-admin',
-                         uid=fixture.bbs, internet=False)
+                         uid=fixture.bbs, internet=False, remain=True)
     try:
         from test_door_broker_linux import wait_for
         wait_for(done.is_file, 'Confined backup/restore did not finish', seconds=45)

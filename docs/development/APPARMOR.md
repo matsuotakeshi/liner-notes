@@ -128,7 +128,9 @@ Telnet ZMODEM upload/download byte equality and actual interruption/resume, Web
 posting read through the Core, and logical backup, verification, restore and
 readback. The AREA option uses compiled reviewed AREA-PC88 binaries and a
 new world with the fixture BBS binding. It exercises actual Broker tickets
-and verifies separate member writes to the game database. Without that option
+and verifies separate member writes to the game database. The fixture assigns
+the ephemeral Broker socket to the consumer's group before starting the game
+server. The shipped service account configuration is unchanged. Without that option
 the Door check uses the existing PTY and save/exit fixture. Link sync still
 exercises signed bidirectional replication with mutual TLS.
 Debian 12 and Ubuntu acceptance is deferred.
