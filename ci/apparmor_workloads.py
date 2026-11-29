@@ -185,6 +185,9 @@ def maintenance_probe(fixture, source, core, copy):
     copy(source/'dbconvert', tools/'liner-notes-dbconvert')
     archive, restored, done = backups/'fixture.tar.gz', core/'restored', backups/'result'
     scripts = root/'usr/share/liner-notes/scripts'
+    fixture.file('etc/liner-notes/liner-notes.env',
+                 'LINER_NOTES_OPTIONS="--database-structured /var/lib/liner-notes/liner.sqlite '
+                 '2323 notes.dat members.dat"\n')
     commands = [
         (str(scripts/'doctor.py'), '--root', str(root), '--os', 'Linux',
          '--data-dir', '/var/lib/liner-notes', '--database', '/var/lib/liner-notes/liner.sqlite',

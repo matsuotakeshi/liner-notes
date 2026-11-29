@@ -12,6 +12,10 @@ profile liner-notes-admin {
   /var/lib/liner-notes/{,**} rwk,
   /var/log/liner-notes/{,**} r,
   /var/backups/liner-notes/{,**} rwk,
+  # The offline tools publish verified results atomically without overwrites.
+  owner link subset /var/backups/liner-notes/{,**/}*.tar.gz -> /var/backups/liner-notes/{,**/}.liner-backup-*,
+  owner link subset /var/lib/liner-notes/{,**/}*.sqlite -> /var/lib/liner-notes/{,**/}.db-import-*/candidate.sqlite,
+  owner link subset /var/lib/liner-notes/{,**/}.db-import-*/candidate.sqlite -> /var/lib/liner-notes/{,**/}.db-import-*/.structured-*/candidate.sqlite,
   /tmp/liner-doctor-*/{,**} rwk,
   deny network inet,
   deny network inet6,

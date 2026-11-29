@@ -43,6 +43,9 @@ The BBS publishes uploads through a hard-link rule limited to owned staging and
 final files in the standard vault. For a relocated vault, add the equivalent
 pair to the BBS profile's local rules. The transfer helper uses the BBS RPC
 for publication.
+The offline admin profile permits atomic publication of verified `.tar.gz`
+archives under its backup directory and SQLite restore results under its data
+directory. Specify additional locations in the administrator's local policy.
 
 References: [Debian profile syntax](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html),
 [Debian administration](https://wiki.debian.org/AppArmor/HowToUse),
