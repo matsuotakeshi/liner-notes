@@ -52,14 +52,40 @@ void vs_menu(Session *s,int requested) {
     }
     switch(m->screen) {
     case MAIN_SCREEN:
-        session_ui_menu_hint(s);
+        session_menu_heading(s,"VS | Main","VS | 主メニュー");
+        mmm_say(s,u->related?"[News: related order]\r\n":"[News: number order]\r\n",
+            u->related?"[ニュース：関連連続]\r\n":"[ニュース：番号連続]\r\n");
+        SESSION_MENU_ITEMS(s,3,{"N","Read news","ニュース逐次読み"},{"NA","Read continuously","ニュース一気読み"},
+            {"NF","New files","新着ファイル"},{"P","News pointer","巡回ポインタ"});
+        mmm_say(s,"\r\n[Boards and communication]\r\n","\r\n[掲示板・通信]\r\n");
+        SESSION_MENU_ITEMS(s,3,{"B","Message boards","掲示板"},{"F","File boards","ファイル"},
+            {"M","Mailbox","メール"},{"D","Direct write","ダイレクト書き込み"},{"C","Chat","チャット"});
+        SESSION_MENU_ITEMS(s,3,{"U","Settings","設定"},{"H","Help","案内"},{"O","Disconnect","切断"});
         mmm_extensions_hint(s);
-        mmm_say(s,"N news / NA continuous / NF files / P pointer / B boards / F files / M mail / D direct / C chat / U settings / H help / O off\r\n",
-                  "N ニュース / NA 一気読み / NF 新着ファイル / P ポインタ / B 掲示板 / F ファイル / M メール / D ダイレクト / C チャット / U 設定 / H 案内 / O 終了\r\n");break;
-    case NOTES_SCREEN: session_impl_queue_text(s,"#ID/name / . up / + list / * descendants / A ID ON|OFF / Q\r\n");break;
-    case BOARD_SCREEN: session_impl_queue_text(s,"R [ID] / L [ID|DATE|BY|TITLE|BASE] / W / N / NA / P / # / A ON|OFF / . / Q\r\n");break;
-    case OPEN_SCREEN: session_impl_queue_text(s,"Enter / B / +/- / ID / S related / R reply / P profile / K delete / J unavailable / Q\r\n");break;
-    case NEW_SCREEN: session_impl_queue_text(s,"Enter read / A continuous / S skip board / T base / B previous / Q stop\r\n");break;
+        session_ui_menu_hint(s);
+        break;
+    case NOTES_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"#ID/name","Select board","ボード選択"},{".","Up","上位"},{"+","List","一覧"},
+            {"*","Descendants","配下"},{"A ID ON|OFF","News subscription","巡回設定"},{"Q","Main menu","主メニュー"});
+        break;
+    case BOARD_SCREEN:
+        SESSION_MENU_ITEMS(s,2,{"R [ID]","Read","読む"},{"W","Write","書く"},{"N","News","新着"},
+            {"NA","Read continuously","一気読み"},{"P","Pointer","ポインタ"},{"#","Board information","ボード情報"},
+            {"A ON|OFF","News subscription","巡回設定"},{".","Up","上位"},{"Q","Main menu","主メニュー"});
+        SESSION_MENU_ITEMS(s,1,{"L [ID|DATE|BY|TITLE|BASE]","List or find","一覧・検索"});
+        break;
+    case OPEN_SCREEN:
+        session_menu_heading(s,u->read_related?"Related articles":"Read articles",u->read_related?"関連記事":"記事読書");
+        SESSION_MENU_ITEMS(s,3,{"Enter","Next","次の記事"},{"B","Previous","前の記事"},{"R","Reply","返信"},
+            {"P","Profile","投稿者プロフィール"},{"K","Delete","削除"},{"J","Unavailable","未対応"},{"Q","Back","戻る"});
+        if(u->read_related)SESSION_MENU_ITEMS(s,2,{"T","First related article","関連記事の先頭"});
+        else SESSION_MENU_ITEMS(s,2,{"+/-","Set direction","順序切替"},{"ID","Select article","記事番号で選択"},
+            {"S","Related articles","関連記事"});
+        break;
+    case NEW_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"Enter","Read","読む"},{"A","Read continuously","一気読み"},{"S","Skip board","次のボード"},
+            {"T","Base article","ベース記事"},{"B","Previous","前の記事"},{"Q","Stop","中断"});
+        break;
     case MAIL_SCREEN: mmm_extensions_hint(s);session_impl_queue_text(s,"R [ID] / W USER / L / K / B attachments / Q\r\n");break;
     case FILER_SCREEN: mmm_extensions_hint(s);session_impl_queue_text(s,"F finder / B batch / L / R ID / XD YD GD ZD MD / XU YU GU ZU MU / Q\r\n");break;
     case CHAT_SCREEN: session_impl_queue_text(s,"/T telegram / /W online / /M memo / /S call / // exit\r\n");break;

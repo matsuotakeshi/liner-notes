@@ -63,19 +63,28 @@ void wani_menu(Session *s,int requested) {
     }
     switch(u->common.screen) {
     case MAIN_SCREEN:
-        session_ui_menu_hint(s);
+        session_menu_heading(s,"WANI-BBS | /","WANI-BBS | /");
+        SESSION_MENU_ITEMS(s,2,{"board (b)","Boards","掲示板"},{"pool (p)","Files","保管庫"},
+            {"system (s)","Settings","設定"},{"game (g)","Games","ゲーム"});
+        mmm_say(s,"\r\n[Directory and messages]\r\n","\r\n[移動・メッセージ]\r\n");
+        SESSION_MENU_ITEMS(s,3,{"l","List","一覧"},{"cd PATH","Change directory","移動"},{"read","Read board","記事を読む"},
+            {"open","Open board","ボードを開く"},{"topic","Short notices","伝言板"},{"mail","Mailbox","郵便受け"});
+        SESSION_MENU_ITEMS(s,2,{"?","Help","案内"},{"off","Disconnect","切断"});
         mmm_extensions_hint(s);
-        mmm_say(s,"board (b)  pool (p)  system (s)  game (g)\r\nl / cd PATH / read / open / topic / mail / off / ?\r\n",
-                  "board (b) 掲示板 / pool (p) 保管庫 / system (s) 設定 / game (g) ゲーム\r\nl / cd パス / read / open / topic / mail / off / ?\r\n");break;
+        session_ui_menu_hint(s);
+        break;
     case NOTES_SCREEN:
-        mmm_say(s,"Number or name: select  l: list  more: next  q: up\r\n","番号・名前 選択 / l 一覧 / more 続き / q 上位\r\n");break;
+        SESSION_MENU_ITEMS(s,2,{"Number/name","Select board","番号・名前で選択"},{"l","List","一覧"},{"more","Next page","続き"},{"q","Up","上位"});
+        break;
     case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
         if(u->mode==WANI_VIEW_FLAT) {
-            mmm_say(s,"Flat board: l / r [ID] / w / f TEXT / S personal / Q advance / Z interrupt\r\n",
-                      "通常掲示板: l 一覧 / r [番号] / w 投稿・返信 / f 検索 / S 一時保存 / Q 更新 / Z 中断\r\n");
+            session_menu_heading(s,"Flat board","通常掲示板");
+            SESSION_MENU_ITEMS(s,2,{"l","List","一覧"},{"r [ID]","Read","記事を読む"},{"w","Post or reply","投稿・返信"},
+                {"f TEXT","Find","検索"},{"S","Save to personal file","一時保存"},{"Q","Advance","更新"},{"Z","Interrupt","中断"});
         } else {
-            mmm_say(s,"Multi-notes: l index / number cover / . pages / w / S subscribe / U unsubscribe\r\n",
-                      "マルチノーツ: l 索引 / 番号 表紙 / . ページ一覧 / w / S 購読 / U 解除\r\n");
+            session_menu_heading(s,"Multi-notes","マルチノーツ");
+            SESSION_MENU_ITEMS(s,2,{"l","Index","索引"},{"Number","Read cover","番号で表紙を読む"},{".","Pages","ページ一覧"},
+                {"w","Write","投稿"},{"S","Subscribe","購読"},{"U","Unsubscribe","購読解除"});
         }
         break;
     case FILER_SCREEN: mmm_extensions_hint(s);mmm_say(s,"l list / r ID / w description / x ID / f pattern / cd PATH / q\r\n",

@@ -56,23 +56,27 @@ void big_model_menu(Session *s,int requested) {
     if(ui->quiet && !requested)return;
     switch(ui->shared.screen) {
     case MAIN_SCREEN:
-        session_ui_menu_hint(s);
+        session_menu_heading(s,"BIG-Model | Main","BIG-Model | 主メニュー");
+        SESSION_MENU_ITEMS(s,3,{"B","SIGs and boards","掲示板・SIG"},{"N","New articles","新着記事"},
+            {"O","New headlines","新着見出し"},{"P","Files","保管庫"},{"X","All SIGs","全SIG探索"});
+        SESSION_MENU_ITEMS(s,2,{"N resume","Resume exploration","探索を再開"});
+        mmm_say(s,"\r\n[Communication]\r\n","\r\n[通信]\r\n");
+        SESSION_MENU_ITEMS(s,3,{"C","Chat","チャット"},{"M","Mail","メール"},{"T","Telegram","電報"},
+            {"W","Who is online","接続一覧"});
+        mmm_say(s,"\r\n[Settings and help]\r\n","\r\n[設定・案内]\r\n");
+        SESSION_MENU_ITEMS(s,3,{"U","Settings","端末設定"},{"H","Help","案内"},{"E","Exit","終了"},
+            {"+","Extensions","拡張メニュー"},{"TOPIC","Short notices","短文伝言板"});
         mmm_extensions_hint(s);
-        mmm_say(s,"BIG-Model | B SIGs  C Chat  E Exit  H Help  M Mail\r\n"
-                  "N New articles (N resume)  O New headlines  P Files  T Telegram  U Settings  W Who  X All SIGs\r\n"
-                  "+ Liner Notes extensions / TOPIC short notices\r\n",
-                  "BIG-Model | B 掲示板・SIG  C チャット  E 終了  H 案内  M メール\r\n"
-                  "N 新着記事 (N resume 再開)  O 新着見出し  P 保管庫  T 電報  U 端末設定  W 接続一覧  X 全SIG探索\r\n"
-                  "+ Liner Notes拡張 / TOPIC 短文伝言板\r\n");
+        session_ui_menu_hint(s);
         break;
     case NOTES_SCREEN:
         mmm_say(s,"Number: select  L: more  0: up  /: main\r\n","番号 選択  L 続き  0 上位  / 主メニュー\r\n");
         break;
     case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
-        mmm_say(s,"R [NUM]: read/list  W: write  A: reply  L: list/more  S TERM: find\r\n"
-                  "N: new/next  P: previous  G: parent  B: children  !: telegram  0: back  /: main\r\n",
-                  "R [番号] 読む・一覧  W 書く  A 返信  L 一覧・続き  S 語句 検索\r\n"
-                  "N 新着・次  P 前  G 親  B 配下  ! 電報  0 戻る  / 主メニュー\r\n");
+        SESSION_MENU_ITEMS(s,3,{"R [NUM]","Read/list","読む・一覧"},{"W","Write","書く"},{"A","Reply","返信"},
+            {"L","List/more","一覧・続き"},{"S TERM","Find","検索"},{"N","New/next","新着・次"},
+            {"P","Previous","前"},{"G","Parent","親"},{"B","Children","配下"},{"!","Telegram","電報"},
+            {"0","Back","戻る"},{"/","Main menu","主メニュー"});
         break;
     case NEW_SCREEN:
         mmm_say(s,"NUM or R NUM: read  Enter: next row  L: more  Q: suspend  0: back\r\n",
