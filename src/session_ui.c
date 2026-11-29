@@ -1,6 +1,7 @@
 #include "session.h"
 #include "session_io.h"
 #include "zmodem_host.h"
+#include "terminal_pager.h"
 #include <string.h>
 #include <stdlib.h>
 #include <limits.h>
@@ -153,17 +154,75 @@ static int choice_is_available(const Session *s,const char *name) {
     return status==SESSION_UI_SELECTED || status==SESSION_UI_UNCHANGED;
 }
 
-void session_ui_menu_hint(Session *s) {
+int session_ui_menu_choice_available(const Session *s) {
     const SessionUiConfig *c=&s->ui_binding.config;
-    if(c->policy==SESSION_UI_FIXED)return;
+    if(c->policy==SESSION_UI_FIXED)return 0;
     for(unsigned i=0;i<c->count;i++) {
-        const char *name=c->adapters[i]->name;
-        if(c->adapters[i]!=s->ui_binding.active && choice_is_available(s,name)) {
-            session_impl_queue_text(s,session_ui_snapshot(s).language==LANGUAGE_JA?
-                "UI 端末UI選択（Liner Notes拡張）\r\n":"UI Terminal UI selection (Liner Notes extension)\r\n");
-            return;
+        const SessionUiAdapter *adapter=c->adapters[i];
+        if(adapter!=s->ui_binding.active && choice_is_available(s,adapter->name))return 1;
+    }
+    return 0;
+}
+
+static TerminalDimensions menu_dimensions(const Session *s) {
+    TerminalDimensions size=terminal_dimensions(s->connection.columns,s->connection.rows);
+    if(size.columns>100)size.columns=100;
+    return size;
+}
+
+static void menu_line(Session *s,const char *line,TerminalDimensions size) {
+    char page[1024];
+    size_t offset=0;
+    while(terminal_pager_render(line,&offset,size.columns,size.rows,page,sizeof(page))>0)
+        session_impl_queue_text(s,page);
+    session_impl_queue_text(s,page);
+}
+
+void session_menu_heading(Session *s,const char *en,const char *ja) {
+    TerminalDimensions size=menu_dimensions(s);
+    char separator[103];
+    unsigned length=size.columns-1;
+    memset(separator,'-',length);
+    memcpy(separator+length,"\r\n",3);
+    menu_line(s,session_ui_snapshot(s).language==LANGUAGE_JA?ja:en,size);
+    session_impl_queue_text(s,"\r\n");
+    session_impl_queue_text(s,separator);
+}
+
+void session_menu_items(Session *s,unsigned max_columns,const SessionMenuItem *items,size_t count) {
+    TerminalDimensions size=menu_dimensions(s);
+    const int japanese=session_ui_snapshot(s).language==LANGUAGE_JA;
+    unsigned key_width=0,label_width=0;
+    for(size_t i=0;i<count;i++) {
+        unsigned key=terminal_text_width(items[i].key);
+        unsigned label=terminal_text_width(japanese?items[i].ja:items[i].en);
+        if(key>key_width)key_width=key;
+        if(label>label_width)label_width=label;
+    }
+    const unsigned stride=key_width+2+label_width+3;
+    unsigned columns=(size.columns-1+3)/stride;
+    if(!columns)columns=1;
+    if(columns>max_columns)columns=max_columns;
+    for(size_t i=0;i<count;i++) {
+        const char *label=japanese?items[i].ja:items[i].en;
+        const unsigned width=terminal_text_width(items[i].key);
+        char entry[512];
+        snprintf(entry,sizeof(entry),"%s%*s%s",items[i].key,(int)(key_width-width+2),"",label);
+        menu_line(s,entry,size);
+        if((i+1)%columns==0 || i+1==count)session_impl_queue_text(s,"\r\n");
+        else {
+            char gap[103];
+            unsigned fill=label_width-terminal_text_width(label)+3;
+            memset(gap,' ',fill);gap[fill]=0;
+            session_impl_queue_text(s,gap);
         }
     }
+}
+
+void session_ui_menu_hint(Session *s) {
+    if(session_ui_menu_choice_available(s))
+        session_impl_queue_text(s,session_ui_snapshot(s).language==LANGUAGE_JA?
+            "UI 端末UI選択（Liner Notes拡張）\r\n":"UI Terminal UI selection (Liner Notes extension)\r\n");
 }
 
 void session_ui_list_choices(Session *s,int interactive) {

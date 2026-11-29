@@ -6,4 +6,15 @@
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *,unsigned char,const void *,size_t);
 void session_impl_queue_text(Session *,const char *);
+/* Localized, tabular labels for the interactive terminal. Keys are UI-owned. */
+typedef struct {
+    const char *key,*en,*ja;
+} SessionMenuItem;
+void session_menu_heading(Session *,const char *en,const char *ja);
+void session_menu_items(Session *,unsigned columns,const SessionMenuItem *,size_t count);
+int session_ui_menu_choice_available(const Session *);
+#define SESSION_MENU_ITEMS(s,columns,...) do { \
+    const SessionMenuItem items[]={__VA_ARGS__}; \
+    session_menu_items((s),(columns),items,sizeof(items)/sizeof(items[0])); \
+} while(0)
 #endif

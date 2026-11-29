@@ -3,6 +3,7 @@
 #include <stddef.h>
 typedef struct { unsigned columns,rows; } TerminalDimensions;
 TerminalDimensions terminal_dimensions(unsigned,unsigned);
+unsigned terminal_text_width(const char *);
 /* Source is an already authorized, formatted, NUL-terminated response.
  * offset is in [0,strlen(source)] and belongs to this source. No overlapping buffers.
  * Returns -1 for capacity <5 (no cursor change), 0 complete, 1 more.
