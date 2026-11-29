@@ -116,12 +116,12 @@ int main(void) {
 #include <stdint.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include "door_core.h"
 #include "door_diagnostics.h"
-typedef struct { unsigned id,seconds; } DoorSpec;
 typedef struct { int fd,remote,lock; uint64_t until; } Door;
 #include "door_isolation.inc"
 int main(int argc,char **argv) {
-    DoorSpec spec={1,30}; Door done={0,-1,0,0};
+    DoorSpec spec={.id=1,.seconds=30}; Door done={0,-1,0,0};
     (void)isolated_done(&done);
     if(argc!=2 || !doors_isolation_config(argv[1]) || !isolation_enabled())return 2;
     return isolated_start(&spec,0,123,"private-member",80,24,0,1,1)?3:0;
