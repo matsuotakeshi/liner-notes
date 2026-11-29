@@ -24,10 +24,13 @@ class Admission(unittest.TestCase):
             isolation.validate_area_policy(config, policy)
             four = [dict(slot, node=node) for node in range(1, 5)]
             isolation.validate_area_policy(dict(config, slots=four), policy)
+            isolation.validate_area_policy(dict(config, slots=four, max_active=2), policy)
+            full = [dict(slot, node=node) for node in range(1, 257)]
+            isolation.validate_area_policy(dict(config, slots=full), policy)
             with self.assertRaises(isolation.Rejected):
-                isolation.validate_area_policy(dict(config, slots=four, max_active=2), policy)
+                isolation.validate_area_policy(dict(config, slots=full+[dict(slot, node=257)]), policy)
             with self.assertRaises(isolation.Rejected):
-                isolation.validate_area_policy(dict(config, slots=four[:3]), policy)
+                isolation.validate_area_policy(dict(config, slots=four, max_active=5), policy)
             for change in ({'auth': False}, {'drop': True}, {'door': 21},
                            {'exe': '/other'}, {'seconds': 31}, {'node': 3}):
                 with self.subTest(change=change), self.assertRaises(isolation.Rejected):
@@ -43,10 +46,13 @@ class Admission(unittest.TestCase):
         self.assertEqual(isolation.request_check(generic), 'alice')
         self.assertEqual(isolation.request_check(routed, slot), 'alice')
         self.assertEqual(isolation.request_check(dict(routed, slots=4), slot, 4), 'alice')
+        self.assertEqual(isolation.request_check(dict(routed, slots=256), slot, 256), 'alice')
         with self.assertRaises(isolation.Rejected):
             isolation.request_check(routed, slot, 4)
         with self.assertRaises(isolation.Rejected):
             isolation.request_check(dict(routed, slots=4), slot)
+        with self.assertRaises(isolation.Rejected):
+            isolation.request_check(dict(routed, slots=256), slot, 128)
         with self.assertRaises(isolation.Rejected):
             isolation.request_check(routed)
         with self.assertRaises(isolation.Rejected):

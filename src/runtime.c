@@ -82,7 +82,7 @@ static int listener_error(socket_t listener, const char *operation,
     return 1;
 }
 
-#define SLOTS CONNECTION_MAX
+#define SLOTS slot_capacity
 #define CAP (INPUT_LINE_MAX+4096)
 #define OUT_CAP (CONTENT_DISPLAY*2)
 #include <stddef.h>
@@ -99,7 +99,8 @@ typedef struct {
     uint32_t zuser,zepoch;
     Door *door;ZHost *zhost;int zgeneration,zresult,zrecovery;unsigned zid;uint64_t zsize,zend,zquiet,zstarted;
 } Connection;
-static Connection connections[SLOTS];
+static int slot_capacity;
+static Connection *connections;
 static unsigned long next_id=1;
 static const char *zhelper;static unsigned service_port;static int next_zgeneration=1;
 static uint32_t account_epochs[MEMBER_MAX+1];
@@ -229,7 +230,7 @@ static void service_result(BoardResult *r) {
         return;
     }
     if(r->service_action=='L') {
-        ConnectionSummary rows[SLOTS];size_t count=0;
+        ConnectionSummary rows[CONNECTION_MAX];size_t count=0;
         for(int i=0;i<SLOTS;i++) {
             Connection *c=&connections[i];if(c->fd==INVALID)continue;
             ConnectionState state=connection_state(c);ConnectionSummary *row=&rows[count++];
@@ -536,6 +537,9 @@ int main(int argc,char **argv) {
     if(!members_id_format(id_prefix,id_digits) || !members_first_id(id_first)) { fprintf(stderr,"invalid ID format\n");return 2; }
     if(database_path) { if(!(structured_database?storage_init_structured(database_path):storage_init(database_path))) { fprintf(stderr,"database: cannot open/lock/validate\n");return 2; }atexit(storage_shutdown); }
     if(limits_path && !ln_limits_load(limits_path)) { fprintf(stderr,"limits: invalid configuration\n");return 2; }
+    slot_capacity=(int)ln_limit_default("CONNECTIONS",CONNECTION_MAX,CONNECTION_DEFAULT);
+    connections=calloc((size_t)slot_capacity,sizeof(*connections));
+    if(!connections) { fprintf(stderr,"cannot allocate connection slots\n");return 1; }
     if(strcmp(timezone,"UTC")) {
         char zonefile[512];if(!*timezone || *timezone=='/' || strstr(timezone,"..") || strspn(timezone,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-")!=strlen(timezone) || snprintf(zonefile,sizeof(zonefile),"/usr/share/zoneinfo/%s",timezone)>=(int)sizeof(zonefile))return 2;
         FILE *zf=fopen(zonefile,"rb");if(!zf) { fprintf(stderr,"timezone: unknown IANA zone\n");return 2; }char magic[4];int valid=fread(magic,1,4,zf)==4 && !memcmp(magic,"TZif",4);fclose(zf);if(!valid)return 2;
@@ -579,7 +583,7 @@ int main(int argc,char **argv) {
     if(nonblock(listener))return listener_error(listener,"nonblock",bind_address,requested_port);
     if(bind(listener,(struct sockaddr *)&addr,sizeof(addr)))
         return listener_error(listener,"bind",bind_address,requested_port);
-    if(listen(listener,CONNECTION_MAX))return listener_error(listener,"listen",bind_address,requested_port);
+    if(listen(listener,SLOTS))return listener_error(listener,"listen",bind_address,requested_port);
 #ifdef _WIN32
     int addrlen=sizeof(addr);
 #else
@@ -678,7 +682,7 @@ int main(int argc,char **argv) {
             }
         }
         doors_reap();
-        pollfd_t fds[SLOTS+3]; int map[SLOTS+3]; unsigned count=1;
+        pollfd_t fds[CONNECTION_MAX+3]; int map[CONNECTION_MAX+3]; unsigned count=1;
         memset(fds,0,sizeof(fds));
         fds[0].fd=listener; fds[0].events=POLLIN;
         if(ssh_server) { fds[count].fd=ln_ssh_listener(ssh_server);fds[count].events=POLLIN;map[count++]=-2; }
@@ -773,7 +777,7 @@ int main(int argc,char **argv) {
             if(fd!=INVALID) {
                 int slot=-1;
                 for(int i=0;i<SLOTS;i++) if(connections[i].fd==INVALID) { slot=i; break; }
-                if(slot<0 || online(NULL)>=ln_limit("CONNECTIONS",CONNECTION_MAX) || shutdown_state.drain || next_id>CONTENT_ID_MAX || nonblock(fd)) close_socket(fd);
+                if(slot<0 || shutdown_state.drain || next_id>CONTENT_ID_MAX || nonblock(fd)) close_socket(fd);
                 else {
                     /* Interactive commands and connector receipts must not wait
                      * for a delayed ACK on a preceding short response. */
@@ -797,6 +801,7 @@ int main(int argc,char **argv) {
         } /* both listeners */
     }
     for(int i=0;i<SLOTS;i++) drop(&connections[i]);
+    free(connections);
     #ifndef _WIN32
     for(int i=0;i<25 && (zhost_pending() || doors_pending());i++) { zhost_reap(now_ms());doors_reap();struct timespec pause={0,100000000};nanosleep(&pause,NULL); }
 #endif
