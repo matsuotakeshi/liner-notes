@@ -81,56 +81,109 @@ void mmm_menu(Session *s,int requested) {
     switch(mmm_view(s)->screen) {
     case KTBBS_ENTER_SCREEN: case KTBBS_EXT_SCREEN: case BIG_MODEL_EXT_SCREEN: break;
     case MAIN_SCREEN:
-        session_ui_menu_hint(s);
-        mmm_extensions_hint(s);
-        mmm_say(s,"TOPIC short notices (TOPIC -W text)\r\n","TOPIC 短文伝言板（TOPIC -W 本文）\r\n");
         if(is_mash(s)) {
-            mmm_say(s,"MASH | 1 Mail   2 Bulletin boards   3 Setup   4 Profiles   5 Library\r\n"
-                      "6 Online commands   7 Exit   8 My profile   9 Manual   10 Board map\r\n"
-                      "12 News   13 New articles   14 Line conference   ? Help\r\n",
-                      "MASH | 1 メール   2 掲示板   3 通信環境   4 プロフィール   5 ライブラリ\r\n"
-                      "6 オンライン操作   7 終了   8 自分の情報   9 マニュアル   10 掲示板マップ\r\n"
-                      "12 ニュース   13 記事の新着   14 一行会議   ? ヘルプ\r\n");
-            break;
+            session_menu_heading(s,"MASH | Main","MASH | 主メニュー");
+            SESSION_MENU_ITEMS(s,3,{"1","Mail","メール"},{"2","Bulletin boards","掲示板"},
+                {"3","Setup","通信環境"},{"4","Profiles","プロフィール"},{"5","Library","ライブラリ"},
+                {"6","Online commands","オンライン操作"},{"7","Exit","終了"},{"8","My profile","自分の情報"},
+                {"9","Manual","マニュアル"},{"10","Board map","掲示板マップ"},
+                {"12","News","ニュース"},{"13","New articles","新着記事"},{"14","Line conference","一行会議"});
+        } else {
+            session_menu_heading(s,"MMM Main Menu","MMM 主メニュー");
+            SESSION_MENU_ITEMS(s,3,{"1","Mail","メール"},{"2","Notes","ノート"},{"3","Filer","保管庫"},
+                {"4","Chat","チャット"},{"5","Settings","設定"},{"6","Games","ゲーム"},{"7","Exit","終了"});
+            mmm_say(s,"\r\n[New activity]\r\n","\r\n[新着・交流]\r\n");
+            SESSION_MENU_ITEMS(s,2,{"new","Recent notes","新着巡回"},{"talk","Line conference","一行会議"});
         }
-        mmm_say(s,"1 Mail   2 Notes   3 Filer   4 Chat   5 Settings   6 Games   7 Exit\r\nnew: recent notes   talk: line conference   ? Help\r\n",
-              "1 メール   2 ノート   3 保管庫   4 チャット   5 設定   6 ゲーム   7 終了\r\nnew: 新着巡回   talk: 一行会議   ? ヘルプ\r\n");break;
+        mmm_say(s,"\r\n[Help and extensions]\r\n","\r\n[ヘルプ・拡張]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"?","Help","ヘルプ"},{"TOPIC","Short notices","短文伝言板"});
+        mmm_extensions_hint(s);
+        session_ui_menu_hint(s);
+        break;
     case MASH_OTHERS_SCREEN:
-        mmm_say(s,"1 Connections   2 Chat   3 Line conference   4 Games (Liner Notes)\r\n"
-                  "! CONNECTION TEXT / $ [TEXT] / cmdlst / .\r\n",
-                  "1 接続一覧   2 チャット   3 一行会議   4 ゲーム（Liner Notes拡張）\r\n"
-                  "! 接続番号 本文 / $ [本文] / cmdlst / .\r\n");break;
-    case NOTES_SCREEN: mmm_say(s,"Number: select   L: more   .: up   /: main\r\n",
-                             "番号で選択   L: 続き   .: 上へ   /: メイン\r\n");break;
-    case BOARD_SCREEN: mmm_say(s,"1 Open   2 Post   3 Sub-boards   .: back\r\ndraft / retitle NOTE TITLE / withdraw NOTE confirm\r\n",
-                             "1 読む   2 投稿   3 子ボード   .: 戻る\r\ndraft 下書き / retitle 番号 題名 / withdraw 番号 confirm\r\n");break;
-    case INDEX_SCREEN: mmm_say(s,"Number: open   Space/BS: page   f/F: find/continue   w: post   q: close\r\n",
-                             "番号で開く   空白/BS: ページ   f/F: 検索/続行   w: 投稿   q: 閉じる\r\n");break;
+        session_menu_heading(s,"MASH | Online commands","MASH | オンライン操作");
+        SESSION_MENU_ITEMS(s,3,{"1","Connections","接続一覧"},{"2","Chat","チャット"},
+            {"3","Line conference","一行会議"},{"4","Games (Liner Notes)","ゲーム（Liner Notes拡張）"});
+        SESSION_MENU_ITEMS(s,2,{"! ID TEXT","Telegram","電報"},{"$ [TEXT]","Call SYSOP","SYSOP呼び出し"},
+            {"cmdlst","Command list","コマンド一覧"},{".","Back","戻る"});
+        break;
+    case NOTES_SCREEN:
+        SESSION_MENU_ITEMS(s,2,{"Number","Select board","番号でボード選択"},{"L","More","続き"},
+            {".","Up","上へ"},{"/","Main menu","主メニュー"});
+        break;
+    case BOARD_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"1","Open","読む"},{"2","Post","投稿"},{"3","Sub-boards","子ボード"},
+            {"draft","Draft","下書き"},{".","Back","戻る"});
+        SESSION_MENU_ITEMS(s,1,{"retitle NOTE TITLE","Rename article","記事の題名変更"},
+            {"withdraw NOTE confirm","Withdraw article","記事を取り下げる"});
+        break;
+    case INDEX_SCREEN:
+        SESSION_MENU_ITEMS(s,2,{"Number","Open article","番号で記事を開く"},{"Space/BS","Page","ページ移動"},
+            {"f/F","Find/continue","検索／続行"},{"w","Post","投稿"},{"q","Close","閉じる"});
+        break;
     case OPEN_SCREEN:
-        if(is_mash(s))mmm_say(s,"p: parent article (Liner Notes extension)\r\n",
-                              "p: 親記事へ移動（Liner Notes拡張）\r\n");
-        mmm_say(s,"Space/BS: response  +/-: base note  =/*: first/last  l/L: unread  f/F: find  s: save to personal file  w: reply  i: index  q: close\r\n",
-                            "空白/BS: レス  +/-: ベース  =/*: 先頭/末尾  l/L: 未読  f/F: 検索  s: 個人ファイルに保存  w: 返信  i: 索引  q: 閉じる\r\n");break;
+        SESSION_MENU_ITEMS(s,2,{"Space/BS","Next/previous response","次／前のレス"},
+            {"+/-","Next/previous base note","次／前のベース"},{"=/*","First/last","先頭／末尾"},
+            {"l/L","Unread","未読"},{"f/F","Find/continue","検索／続行"},
+            {"s","Save to personal file","個人ファイルに保存"},{"w","Reply","返信"},
+            {"i","Index","索引"},{"q","Close","閉じる"});
+        if(is_mash(s))SESSION_MENU_ITEMS(s,1,{"p","Parent article (extension)","親記事へ移動（拡張）"});
+        break;
     case MAIL_SCREEN:
+        session_menu_heading(s,"Mail","メール");
+        mmm_say(s,"[Read and find]\r\n","[閲覧・検索]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"inbox","Inbox","受信一覧"},{"sent","Sent","送信済み"},{"unread","Unread","未読"},
+            {"read ID","Read message","本文"},{"more","More","続き"},{"find TEXT","Find in body","本文検索"},
+            {"news YYYY-MM-DD","New mail","日付以降の新着"},{"notify [on|off]","Notifications","受信通知"});
+        mmm_say(s,"\r\n[Write and organize]\r\n","\r\n[送信・整理]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"send USER","New message","新規送信"},{"reply ID","Reply","返信"},
+            {"resume","Resume draft","下書き再開"},{"delete ID confirm","Delete mail","削除"},
+            {"killmail ID confirm","Withdraw sent mail","送信済みメールの取消"});
+        mmm_say(s,"\r\n[Attachments]\r\n","\r\n[添付ファイル]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"files","Attachments","添付一覧"},{"get ID","Download","取得"},
+            {"getall MAIL","Download all","一括取得"},{"upload","Upload","添付登録"},
+            {"uploadbatch","Upload batch","一括登録"},{"resumebatch","Resume batch","一括受信再開"},
+            {"protocol [name]","Transfer protocol","転送方式"},{".","Back","戻る"});
         mmm_extensions_hint(s);
-        mmm_say(s,"inbox / sent / unread / more / read ID / send USER / reply ID / delete ID confirm\r\nfind TEXT / news YYYY-MM-DD / notify [on|off] / killmail ID confirm / protocol [name]\r\nfiles / resume / get ID / getall MAIL / upload / uploadbatch / resumebatch   .: back\r\n",
-              "inbox 受信 / sent 送信済み / unread 未読 / more 続き / read 番号 / send 宛先 / reply 番号 / delete 番号 confirm\r\nfind 本文検索 / news YYYY-MM-DD 新着 / notify [on|off] 通知 / killmail 番号 confirm / protocol [方式]\r\nfiles 添付一覧 / resume 下書き再開 / get 番号 / getall メール番号 / upload / uploadbatch / resumebatch   .: 戻る\r\n");break;
+        break;
     case FILER_SCREEN:
+        session_menu_heading(s,"File library","ファイル保管庫");
+        mmm_say(s,"[Browse]\r\n","[閲覧・検索]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"list","List","一覧"},{"more","More","続き"},{"cd PATH","Open directory","移動"},
+            {"find PATTERN","Find files","検索"},{"info ID","File details","詳細"},{"text ID","View text","本文"},
+            {"unlock","Unlock file board","保管庫のロック解除"});
+        mmm_say(s,"\r\n[Transfer]\r\n","\r\n[転送]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"get ID","Download","取得"},{"put [description]","Upload","登録"},
+            {"resume","Resume transfer","転送再開"},{"add ID","Add to batch","一括転送に追加"},
+            {"batch","Start batch","一括転送"},{"clear","Clear batch","対象を消去"},
+            {"protocol [name]","Transfer protocol","転送方式"},{".","Back","戻る"});
         mmm_extensions_hint(s);
-        mmm_say(s,"list / more / cd PATH / find PATTERN / info ID / text ID / unlock / get ID\r\nput [description] / resume / add ID / batch / clear / protocol [name]   .: back\r\n",
-              "list 一覧 / more 続き / cd パス / find 検索語 / info 番号 / text 番号 / unlock / get 番号\r\nput [説明] / resume / add 番号 / batch / clear / protocol [方式]   .: 戻る\r\n");break;
+        break;
     case CHAT_SCREEN:
-        mmm_say(s,"Type a line to chat. /who lists users, /wire ID TEXT sends privately, /leave returns.\r\n",
-              "1行で発言。/who 接続者、/wire 番号 本文 で個別送信、/leave で戻ります。\r\n");break;
+        session_menu_heading(s,"Chat","チャット");
+        mmm_say(s,"Enter text to chat.\r\n","本文を入力して発言。\r\n");
+        SESSION_MENU_ITEMS(s,2,{"/who","Connections","接続一覧"},{"/wire ID TEXT","Private message","個別送信"},
+            {"/leave","Back","戻る"});
+        break;
     case TERM_SCREEN:
-        mmm_say(s,"lang ja|en / size COLUMNS ROWS / save / load / profile [USER] / set FIELD VALUE   .: back\r\nfind TEXT / findfield FIELD TEXT / ingroup GROUP / privacy FIELD private|members|monthday\r\n",
-              "lang ja|en 言語 / size 列 行 / save 保存 / load 読込 / profile [会員] / set 項目 値   .: 戻る\r\nfind 検索 / findfield 項目 語句 / ingroup グループ / privacy 項目 private|members|monthday\r\n");break;
-    case GAMES_SCREEN: mmm_say(s,"Select a game number. Enter refreshes, . returns.\r\n",
-                             "番号で起動。Enterで再表示、. で戻る。\r\n");break;
+        session_menu_heading(s,"Personal settings","個人設定");
+        SESSION_MENU_ITEMS(s,2,{"lang ja|en","Language","言語"},{"size COLUMNS ROWS","Terminal size","端末の列数・行数"},
+            {"save","Save","保存"},{"load","Load","読み込み"});
+        mmm_say(s,"\r\n[Profiles]\r\n","\r\n[プロフィール]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"profile [USER]","Profile","会員情報"},{"set FIELD VALUE","Update field","項目の更新"},
+            {"find TEXT","Search","検索"},{"findfield FIELD TEXT","Search by field","項目で検索"},
+            {"ingroup GROUP","Search by group","グループで検索"});
+        SESSION_MENU_ITEMS(s,1,{"privacy FIELD private|members|monthday","Set visibility","公開範囲の設定"},
+            {".","Back","戻る"});
+        break;
+    case GAMES_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"Number","Start game","番号で起動"},{"Enter","Refresh list","再表示"},{".","Back","戻る"});
+        break;
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
-    case NEW_SCREEN: mmm_say(s,"Number: read   more: next page   .: back\r\n",
-                           "番号で読む   more: 次のページ   .: 戻る\r\n");break;
+    case NEW_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"Number","Read","番号で読む"},{"more","Next page","次のページ"},{".","Back","戻る"});
+        break;
     }
 }
 
@@ -825,20 +878,21 @@ static int common_extensions(Session *s,char *line) {
     arg+=strspn(arg," ");
     for(char *p=command;*p;p++)if(*p>='A' && *p<='Z')*p=(char)(*p-'A'+'a');
     if(!*command) {
-        if(m->screen==MAIL_SCREEN)
-            mmm_say(s,"LN FILES [ID] / UPLOAD / RESUME / GET ID / GETALL ID\r\n",
-                      "LN FILES [番号] 添付 / UPLOAD 受信 / RESUME 下書き / GET 番号 / GETALL 番号\r\n");
-        else if(m->screen==FILER_SCREEN)
-            mmm_say(s,"LN FIND pattern / ADD ID / BATCH / RESUME\r\n",
-                      "LN FIND 条件 / ADD 番号 / BATCH 一括 / RESUME 転送再開\r\n");
-        else {
-            mmm_say(s,"Liner Notes extensions: LN SIGNATURE [-e|-a|-n] / PROFILE [ID] / TALK / GAMES\r\n",
-                      "Liner Notes拡張: LN SIGNATURE [-e|-a|-n] 署名 / PROFILE [会員ID] / TALK 一行会議 / GAMES\r\n");
+        session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
+        if(m->screen==MAIL_SCREEN) {
+            SESSION_MENU_ITEMS(s,2,{"LN FILES [ID]","Attachments","添付一覧"},{"LN UPLOAD","Upload","受信"},
+                {"LN RESUME","Resume draft","下書き再開"},{"LN GET ID","Download","取得"},{"LN GETALL ID","Download all","一括取得"});
+        } else if(m->screen==FILER_SCREEN) {
+            SESSION_MENU_ITEMS(s,2,{"LN FIND pattern","Find files","検索"},{"LN ADD ID","Add to batch","一括対象に追加"},
+                {"LN BATCH","Start batch","一括転送"},{"LN RESUME","Resume transfer","転送再開"});
+        } else {
+            SESSION_MENU_ITEMS(s,2,{"LN SIGNATURE","Signature","署名"},{"LN PROFILE [ID]","Profile","会員情報"},
+                {"LN TALK","Line conference","一行会議"},{"LN GAMES","Games","ゲーム"});
             if(board_feature_enabled("chat"))
-                mmm_say(s,"LN ONLINE / CALL reason / TELEGRAM ON|OFF\r\n",
-                          "LN ONLINE 接続者 / CALL 理由 / TELEGRAM ON|OFF 受信設定\r\n");
+                SESSION_MENU_ITEMS(s,2,{"LN ONLINE","Connections","接続一覧"},{"LN CALL reason","Call SYSOP","SYSOP呼び出し"},
+                    {"LN TELEGRAM ON|OFF","Receive telegrams","電報の受信設定"});
             if(s->core.admin || s->core.sigop)
-                mmm_say(s,"LN MANAGE\r\n","LN MANAGE 管理\r\n");
+                SESSION_MENU_ITEMS(s,1,{"LN MANAGE","Administration","管理"});
         }
     } else if(m->screen==MAIL_SCREEN) {
         if(strcmp(command,"files") && strcmp(command,"upload") && strcmp(command,"resume") &&

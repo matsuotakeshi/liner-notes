@@ -5,11 +5,15 @@
 #include <string.h>
 
 void mmm_conference_menu(Session *s) {
-    if(mmm_view(s)->conference_room)
-        mmm_say(s,"Enter text to post. /r: history  /n: unread  /a: mark read  /l: rooms  /q: exit\r\n",
-                  "本文を入力して発言。/r 履歴  /n 未読  /a 既読にする  /l 部屋一覧  /q 終了\r\n");
-    else mmm_say(s,"Number or e: enter  r: rooms  n: unread scan  a: mark read  q: exit\r\n",
-                   "番号・e 入室  r 部屋一覧  n 未読巡回  a 既読にする  q 終了\r\n");
+    session_menu_heading(s,"Line conference","一行会議");
+    if(mmm_view(s)->conference_room) {
+        mmm_say(s,"Enter text to post.\r\n","本文を入力して発言。\r\n");
+        SESSION_MENU_ITEMS(s,2,{"/r","History","履歴"},{"/n","Unread","未読"},{"/a","Mark read","既読にする"},
+            {"/l","Rooms","部屋一覧"},{"/q","Exit","終了"});
+    } else {
+        SESSION_MENU_ITEMS(s,2,{"Number or e","Enter room","番号・e で入室"},{"r","Rooms","部屋一覧"},
+            {"n","Unread scan","未読巡回"},{"a","Mark read","既読にする"},{"q","Exit","終了"});
+    }
 }
 
 static int submit(Session *s,ConferenceAction action,uint32_t room,uint32_t cursor,const char *text) {
