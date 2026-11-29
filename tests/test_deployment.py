@@ -278,9 +278,11 @@ class Deployment(unittest.TestCase):
             db.execute('CREATE TABLE articles (body TEXT)')
             db.execute("INSERT INTO articles VALUES ('retained article')")
             db.commit()
-        host.profile = {'backup_roots': {'data': [str(data)]},
+        host.profile = {'target': host.target, 'backup_roots': {'data': [str(data)]},
                         'database_checks': [{'path': str(data), 'query': 'SELECT body FROM articles'}],
-                        'restore_application': {}}
+                        'restore_application': {'data_root': str(data.parent)}}
+        host.storage = DeploymentStorage(host.root, host.profile)
+        host.package_bytes = 0
         identity = policy.transaction_id(self.doc)
         previous_umask = os.umask(0o077)
         self.addCleanup(os.umask, previous_umask)
