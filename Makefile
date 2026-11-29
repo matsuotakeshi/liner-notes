@@ -715,6 +715,11 @@ test-mmm-ui: runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime
 check: test-mmm-ui
 
+.PHONY: test-terminal-menu-layout
+test-terminal-menu-layout: runtime vaultctl
+	$(PYTHON) tests/test_terminal_menu_layout.py ./runtime
+check: test-terminal-menu-layout
+
 .PHONY: test-mmm-services
 test-mmm-services: runtime vaultctl
 	$(PYTHON) tests/test_mmm_services.py ./runtime ./vaultctl

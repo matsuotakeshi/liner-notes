@@ -102,7 +102,7 @@ def run(binary):
         mash.cmd("post #1", b"Title> ")
         post(mash, b"MASH base", b"MASH original", NOTES)
         mash.cmd("/", MAIN)
-        assert b"3 Filer" in select_notes_ui(peer, "mmm")
+        assert re.search(rb"3 +Filer", select_notes_ui(peer, "mmm"))
         assert b"MASH original" in peer.cmd("open -b2 #1", OPEN)
         key(peer, b"w", b"Title> ")
         post(peer, b"MMM reply", b"MMM cross reply", OPEN)
