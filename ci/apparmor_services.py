@@ -93,6 +93,9 @@ def policy_text(paths, names, root, venv):
 
     policy = aa.assemble([STACK_TARGET.sub(fixture_stack, p.read_text())
                           for p in paths], names, root, root/'fixture-unused')
+    policy = re.sub(r'(?m)^  owner link subset [^\n]+',
+                    lambda m: m[0].replace('/var/lib/liner-notes/', root.as_posix()+'/var/lib/liner-notes/'),
+                    policy)
     policy = re.sub(r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
                     r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
                     lambda m: m[1]+root.as_posix()+m[2],

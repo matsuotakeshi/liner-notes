@@ -10,6 +10,8 @@ profile liner-notes flags=(attach_disconnected.path=/.liner-notes-disconnected) 
   /etc/liner-notes/ssh_host_ed25519_key r,
   /etc/liner-notes/ssh-host-keys/{,**} r,
   /var/lib/liner-notes/{,**} rwk,
+  # Vault publication creates the final name without replacing an existing file.
+  owner link subset /var/lib/liner-notes/vault/[0-9]*.bin -> /var/lib/liner-notes/vault/[0-9]*.part,
   /var/log/liner-notes/{,**} rwk,
   /run/liner-notes/{,**} rwk,
 
