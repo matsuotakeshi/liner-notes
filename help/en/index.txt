@@ -17,3 +17,7 @@ HELP TALK      Private talk
 HELP ADMIN     Administrator commands
 HELP shows this index; ? shows the current menu; MENU opens the main screen.
 Shortcuts apply at the menu prompt, not inside input fields or the body.
+UI             List permitted terminal interfaces
+UI number/id   Select an interface
+UI RESET       Restore the station default
+UI CANCEL      Cancel selection
