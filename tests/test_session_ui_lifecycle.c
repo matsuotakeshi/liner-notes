@@ -1,6 +1,8 @@
 /* Real Session/registry/Core, fake worker queue and tiny non-RTBBS UI state.
  * No Session internals or RTBBS state headers are linked into this unit test. */
 #include "session.h"
+#include "session_io.h"
+#include "terminal_pager.h"
 #include "zmodem_host.h"
 #include <assert.h>
 #include <stdio.h>
@@ -105,6 +107,41 @@ static int capture(void *context,const char *text,size_t size) {
     if(size>=sizeof(output->text)-output->length)return 0;
     memcpy(output->text+output->length,text,size);
     output->length+=size;output->text[output->length]=0;return 1;
+}
+
+static void menu_layout(void) {
+    Captured output={0};
+    SessionIO io={.context=&output,.write=capture};
+    Session s;
+    SessionUiConfig config=session_ui_default();
+    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
+    static const unsigned widths[]={40,60,80,100,120};
+    static const SessionMenuItem items[]={
+        {"inbox","Inbox","受信一覧"},{"read ID","Read message","本文を読む"},
+        {"notify","Mail notifications","メール受信通知"},{".","Back","戻る"}
+    };
+    for(size_t lang=0;lang<2;lang++) {
+        state(&s)->view.language=lang?LANGUAGE_JA:LANGUAGE_EN;
+        for(size_t i=0;i<sizeof(widths)/sizeof(widths[0]);i++) {
+            unsigned cols=widths[i];
+            output=(Captured){0};session_dimensions(&s,cols,24);
+            session_menu_heading(&s,"Mail","メール");
+            session_menu_items(&s,2,items,sizeof(items)/sizeof(items[0]));
+            assert(strstr(output.text,lang?"本文を読む":"Read message"));
+            unsigned lines=0;
+            for(char *p=output.text;*p;) {
+                char *end=strstr(p,"\r\n");assert(end);
+                *end=0;assert(terminal_text_width(p)<cols);lines++;
+                p=end+2;
+            }
+            assert(lines==(cols==40?6u:4u));
+        }
+    }
+    assert(terminal_text_width("\033[1m漢字\033[0mｶﾅか\xe3\x82\x99")==8);
+    output=(Captured){0};session_dimensions(&s,20,24);
+    session_menu_wrap(&s,"LOGIN / LOGOUT / ACCOUNT\r\n");
+    assert(!strcmp(output.text,"LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
+    session_dispose(&s);
 }
 
 static void registration_limits(SessionIO io) {
@@ -264,5 +301,6 @@ int main(void) {
         session_dispose(&s);
     }
     registration_limits(io);
+    menu_layout();
     free(q);free(r);puts("PASS: opaque UI ownership, independent routing, identity invalidation, teardown and typed Core operations");return 0;
 }

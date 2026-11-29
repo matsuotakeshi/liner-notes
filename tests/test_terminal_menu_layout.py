@@ -1,0 +1,117 @@
+"""Capture real terminal menus with matching Telnet dimensions and synthetic data."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tempfile
+import time
+import unicodedata
+
+from test_board import Server
+from test_members import PASSWORD, auth
+from test_runtime import Client as Raw
+from test_telnet import Client
+
+PROFILES = {
+    "rtbbs": b"] > ", "mmm": b"MAIN>> ", "mash": b"MAIN>> ", "ktbbs": b"MAIN> ",
+    "big-model": b"BIG> ", "wani-bbs": b"/> ", "net-cock": b"Menu> ", "vs": b"VS> ",
+}
+RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
+TITLES = {
+    "mmm": ("MMM Main Menu", "MMM 主メニュー"),
+    "mash": ("MASH | Main", "MASH | 主メニュー"),
+    "big-model": ("BIG-Model | Main", "BIG-Model | 主メニュー"),
+    "wani-bbs": ("WANI-BBS | /", "WANI-BBS | /"),
+    "net-cock": ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
+    "vs": ("VS | Main", "VS | 主メニュー"),
+}
+SGR = re.compile(r"\x1b\[[0-9:;]*m")
+
+
+def cell_count(text):
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+               for ch in SGR.sub("", text) if not unicodedata.combining(ch))
+
+
+def resize(client, width, height):
+    client.send(b"\xff\xfa\x1f" + struct.pack(">HH", width, height) + b"\xff\xf0")
+
+
+def run(binary, menu_dir, output=None, *, baseline=False):
+    records = []
+    for language, index in (("en", 0), ("ja", 1)):
+        for width, height in RESIZES:
+            with tempfile.TemporaryDirectory(prefix="ln-terminal-menu-") as scratch:
+                root = Path(scratch)
+                vault = root / "vault"
+                subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
+                options = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
+
+                def start(**kwargs):
+                    return Server(str(binary), root / "notes", members=root / "members",
+                                  language=language, menu_dir=menu_dir, vault=vault, options=options, **kwargs)
+
+                def record(name, payload, title=None):
+                    screen = payload.decode("utf-8")
+                    if title:
+                        before, marker, after = screen.partition(title)
+                        assert marker, (name, screen)
+                        screen = marker + after
+                        assert PASSWORD not in before
+                    screen = "\r\n".join(line for line in screen.split("\r\n")
+                                           if not any(message in line for message in (
+                                               "UI preference saved.", "UIの希望設定を保存しました。")))
+                    assert PASSWORD not in screen
+                    widths = [cell_count(line) for line in screen.splitlines()]
+                    if not baseline and (title or name in ("rtbbs", "ktbbs")):
+                        assert max(widths) <= width, (name, width, screen)
+                        if width == 80 and name != "rtbbs":
+                            assert len(widths) <= height, (name, screen)
+                    if output:
+                        stem = f"{name}-{language}-{width}x{height}"
+                        (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
+                        records.append({"name": name, "language": language, "columns": width, "rows": height,
+                                        "max_width": max(widths), "lines": len(widths)})
+
+                with closing(start()) as server, closing(Raw(server.port)) as raw:
+                    auth(raw, "visitor", True)
+                time.sleep(1.05)
+                with closing(start(menu=True, telnet=True)) as server, closing(Client(server.port)) as client:
+                    first = PROFILES["rtbbs"]
+                    client.until(first)
+                    resize(client, width, height)
+                    client.cmd("LOGIN visitor", b"> ")
+                    client.cmd(PASSWORD, first)
+                    record("rtbbs", client.cmd("MENU", first))
+                    saved = ("UI preference saved." if language == "en" else "UIの希望設定を保存しました。").encode()
+                    for profile, prompt in tuple(PROFILES.items())[1:]:
+                        payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
+                        titles = TITLES.get(profile)
+                        record(profile, payload, titles[index] if titles and not baseline else None)
+                        if profile == "mmm":
+                            for command, screen, sub_prompt in (
+                                ("1", "mail", b"MAIL>> "), ("3", "filer", b"FILER>> "), ("5", "settings", b"TERM>> ")
+                            ):
+                                record(f"mmm-{screen}", client.cmd(command, sub_prompt))
+                                client.cmd(".", prompt)
+                            record("mmm-extensions", client.cmd("LN", prompt))
+                            record("mmm-selector", client.cmd("UI", prompt))
+                            client.cmd("UI CANCEL", prompt)
+    if output:
+        (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+    print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=lambda value: Path(value).resolve())
+    parser.add_argument("--menu-dir", type=lambda value: Path(value).resolve(), default=Path("menus").resolve())
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--baseline", action="store_true")
+    args = parser.parse_args()
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=False)
+    run(args.binary, args.menu_dir, args.output, baseline=args.baseline)

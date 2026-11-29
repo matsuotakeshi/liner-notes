@@ -1,5 +1,6 @@
 BOARD 掲示板
- I 案内 / L 記事一覧 / N 新着日付 / T 最新から連続読み
- E 新規投稿 / R 選択記事へ返信 / F 投稿者抽出
- 番号: 読む / B ボード一覧 / 0 主メニュー / ? 再表示
- SEARCH 語句 / TREE / UNREAD / NEW / SEEN / NEXTBOARD
+ 閲覧   I 案内         L 記事一覧        番号で開く
+ 移動   N 日付で新着   T 最新から読む    B ボード一覧
+ 操作   E 新規投稿     R 選択記事に返信  F 投稿者抽出
+ 検索   SEARCH 語句 / TREE / UNREAD / NEW / SEEN / NEXTBOARD
+ 案内   0 主メニュー   ? 再表示

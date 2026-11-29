@@ -367,11 +367,17 @@ void mmm_off(Session *s,int skip) {
 
 void mmm_manage_menu(Session *s) {
     if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
-    mmm_say(s,"info [BOARD] / audit [CURSOR] / hide NOTE / restore NOTE / inspect NOTE / group USER GROUP / ungroup USER GROUP\r\n",
-              "info ボード情報 / audit 操作履歴 / hide 非表示 / restore 解除 / inspect 確認 / group・ungroup 会員 グループ\r\n");
-    if(s->core.admin)mmm_say(s,
-        "members [CURSOR] / member USER / applications [CURSOR] / approve USER / suspend USER / reinstate USER / boardset FIELDS\r\n",
-        "members 会員一覧 / member 会員詳細 / applications 申請 / approve 承認 / suspend 停止 / reinstate 解除 / boardset ボード設定\r\n");
+    session_menu_heading(s,"Board management","ボード管理");
+    SESSION_MENU_ITEMS(s,2,{"info [BOARD]","Board information","ボード情報"},{"audit [CURSOR]","Audit log","操作履歴"},
+        {"hide NOTE","Hide article","記事を非表示"},{"restore NOTE","Restore article","非表示を解除"},
+        {"inspect NOTE","Inspect article","記事を確認"},{"group USER GROUP","Add membership","グループへ追加"},
+        {"ungroup USER GROUP","Remove membership","グループから解除"});
+    if(s->core.admin) {
+        mmm_say(s,"\r\n[SYSOP]\r\n","\r\n[局の管理]\r\n");
+        SESSION_MENU_ITEMS(s,2,{"members [CURSOR]","List members","会員一覧"},{"member USER","Member details","会員詳細"},
+            {"applications [CURSOR]","Applications","入会申請"},{"approve USER","Approve","承認"},
+            {"suspend USER","Suspend","停止"},{"reinstate USER","Reinstate","停止を解除"},{"boardset FIELDS","Board settings","ボード設定"});
+    }
 }
 
 int mmm_ui_manage_command(Session *s,const char *name,char *arg) {
@@ -558,6 +564,8 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
             session_impl_queue_text(s,text);
         }
+        if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())
+            mmm_menu(s,1);
     } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         const VaultEntry *file=&page->data.file_detail.entry;
         if(add) {

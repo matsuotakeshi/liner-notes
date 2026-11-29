@@ -76,7 +76,8 @@ def run(binary, vaultctl, dbconvert):
         with ExitStack() as stack:
             server = stack.enter_context(closing(start()))
             alice, bob = (login(stack, server, user) for user in ("alice", "bob"))
-            assert b"1. BREAD" in alice.cmd("2", MENU)
+            board_options = alice.cmd("2", MENU)
+            assert re.search(rb"(?m)^1\. +BREAD\b", board_options), board_options
             assert b"1/A  #1  Free" in alice.cmd("1", b"Board> ")
             assert b"Lab" in alice.cmd("A", b"Board> ")
             alice.cmd("0", b"Board> ")

@@ -98,10 +98,22 @@ void net_cock_menu(Session *s,int requested) {
     case MAIN_SCREEN: break;
     case NOTES_SCREEN: mmm_say(s,"Number / A-O / more / 0 up\r\n","番号 / A〜O / more 続き / 0 上位\r\n");return;
     case OPEN_SCREEN: case INDEX_SCREEN:
-        mmm_say(s,"R read / A,L titles / N,B,T,E move / P,F reply / U,I parent,return / W write / D delete / Q exit\r\n",
-                  "R 本文 / A,L 題名 / N,B,T,E 移動 / P,F 返信 / U,I 返信元・復帰 / W 投稿 / D 削除 / Q 終了\r\n");return;
-    case MAIL_SCREEN: mmm_extensions_hint(s);session_impl_queue_text(s,"R [ID] / N / B / T / E / A / P / F / D / Q\r\n");return;
-    case FILER_SCREEN: mmm_extensions_hint(s);session_impl_queue_text(s,"A/L / R [ID] / X/Y/Z [ID] / S [ID] / W / Q\r\n");return;
+        session_menu_heading(s,"NET-COCK | Read board","NET-COCK | ボード読書");
+        SESSION_MENU_ITEMS(s,3,{"R / Enter","Read body","本文"},{"A / L","Titles","題名一覧"},{"N / B","Next / previous","次／前"},
+            {"T / E","First / last","先頭／末尾"},{"P","Reply to current","現在の記事に返信"},
+            {"F","Reply to last read","最後に読んだ記事に返信"},{"U / I","Parent / return","返信元／復帰"},
+            {"W","Write","新規投稿"},{"D","Delete","削除"},{"Q","Exit","終了"});
+        return;
+    case MAIL_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"R [ID]","Read","読む"},{"N / B","Next / previous","次／前"},
+            {"T / E","First / last","先頭／末尾"},{"A","List","一覧"},{"P / F","Reply","返信"},
+            {"D","Delete","削除"},{"Q","Back","戻る"});
+        mmm_extensions_hint(s);return;
+    case FILER_SCREEN:
+        SESSION_MENU_ITEMS(s,3,{"A / L","List files","ファイル一覧"},{"R [ID]","Details","詳細"},
+            {"X/Y/Z [ID]","Download","取得"},{"S [ID]","Add to batch","一括対象に追加"},
+            {"W","Upload","登録"},{"Q","Back","戻る"});
+        mmm_extensions_hint(s);return;
     case CHAT_SCREEN: session_impl_queue_text(s,".L / .P LINE TEXT / .C TEXT / .T TEXT / .B TEXT / .Q\r\n");return;
     case GAMES_SCREEN: mmm_say(s,"Number: start / 0: exit\r\n","番号 起動 / 0 戻る\r\n");return;
     case MANAGE_SCREEN: mmm_manage_menu(s);return;
@@ -109,24 +121,55 @@ void net_cock_menu(Session *s,int requested) {
     default:return;
     }
     if(u->mode) {
-        if(requested) { session_ui_menu_hint(s);mmm_extensions_hint(s); }
-        if(requested)session_impl_queue_text(s,"BREAD / BWRITE / BSET / RALL / RNALL / PMOVE / MREAD / MWRITE / PDS / CHAT / MODE / EXCOM / OFF\r\n");
+        if(requested) {
+            session_menu_heading(s,"NET-COCK | Command mode","NET-COCK | コマンド方式");
+            SESSION_MENU_ITEMS(s,3,{"BREAD","Read board","ボードを読む"},{"BWRITE","Write article","ボードに書く"},
+                {"BSET","News subscriptions","巡回設定"},{"RALL","Read news","新着巡回"},{"RNALL","Read continuously","新着一括"},
+                {"PMOVE","News pointer","巡回ポインタ"},{"MREAD","Read mail","メールを読む"},{"MWRITE","Write mail","メールを書く"},
+                {"PDS","File board","プログラムボード"},{"CHAT","Chat","チャット"},{"MODE","Settings","設定"},
+                {"EXCOM","Extensions","拡張"},{"OFF","Disconnect","切断"});
+            mmm_extensions_hint(s);
+            session_ui_menu_hint(s);
+        }
         return;
     }
     switch(u->menu) {
     case NC_MAIN_MENU:
-        session_ui_menu_hint(s);
+        session_menu_heading(s,"NET-COCK | Menu mode","NET-COCK | メニュー方式");
+        SESSION_MENU_ITEMS(s,3,{"1.","Member","会員"},{"2.","Boards","掲示板"},{"3.","Mail","メール"});
+        if(s->core.admin)
+            SESSION_MENU_ITEMS(s,3,{"4.","Mode","設定"},{"5.","Board settings","ボード管理"},{"6.","Chat","チャット"},
+                {"7.","Join","入会"},{"8.","Report","状態"},{"9.","Off","切断"});
+        else
+            SESSION_MENU_ITEMS(s,3,{"4.","Chat","チャット"},{"5.","Join","入会"},{"6.","Off","切断"});
         mmm_extensions_hint(s);
-        if(s->core.admin)mmm_say(s,"1. Member  2. Boards  3. Mail  4. Mode  5. Board settings  6. Chat  7. Join  8. Report  9. Off\r\n",
-            "1. 会員  2. 掲示板  3. メール  4. 設定  5. ボード管理  6. チャット  7. 入会  8. 状態  9. 切断\r\n");
-        else mmm_say(s,"1. Member  2. Boards  3. Mail  4. Chat  5. Join  6. Off\r\n",
-            "1. 会員  2. 掲示板  3. メール  4. チャット  5. 入会  6. 切断\r\n");
+        session_ui_menu_hint(s);
         break;
-    case NC_USER_MENU: session_impl_queue_text(s,"1. UREAD  2. UWRITE  3. IDLIST  4. USTAT  5. MODE  6. PASS  0. Back\r\n");break;
-    case NC_BOARD_MENU: session_impl_queue_text(s,"1. BREAD  2. BWRITE  3. BATCH  4. BSET  5. RALL  6. RNALL  7. PMOVE  8. EXCOM  0. Back\r\n");break;
-    case NC_MAIL_MENU: session_impl_queue_text(s,"1. MREAD  2. MWRITE  3. MCHECK  4. MBSET  0. Back\r\n");break;
-    case NC_CHAT_MENU: session_impl_queue_text(s,"1. CHAT  2. LLIST  3. TSET  4. CSET  5. ACCESS  0. Back\r\n");break;
-    case NC_REGISTER_MENU: session_impl_queue_text(s,"1. JOIN  2. NEWMEM  0. Back\r\n");break;
+    case NC_USER_MENU:
+        session_menu_heading(s,"Member","会員");
+        SESSION_MENU_ITEMS(s,3,{"1.","UREAD","UREAD 会員情報"},{"2.","UWRITE","UWRITE 情報変更"},{"3.","IDLIST","IDLIST 会員一覧"},
+            {"4.","USTAT","USTAT 利用状況"},{"5.","MODE","MODE 設定"},{"6.","PASS","PASS パスワード"},{"0.","Back","戻る"});
+        break;
+    case NC_BOARD_MENU:
+        session_menu_heading(s,"Boards","掲示板");
+        SESSION_MENU_ITEMS(s,3,{"1.","BREAD","BREAD 読む"},{"2.","BWRITE","BWRITE 書く"},{"3.","BATCH","BATCH 一括転送"},
+            {"4.","BSET","BSET 巡回設定"},{"5.","RALL","RALL 新着巡回"},{"6.","RNALL","RNALL 新着一括"},
+            {"7.","PMOVE","PMOVE ポインタ"},{"8.","EXCOM","EXCOM 拡張"},{"0.","Back","戻る"});
+        break;
+    case NC_MAIL_MENU:
+        session_menu_heading(s,"Mail","メール");
+        SESSION_MENU_ITEMS(s,3,{"1.","MREAD","MREAD 受信"},{"2.","MWRITE","MWRITE 送信"},
+            {"3.","MCHECK","MCHECK 送信状況"},{"4.","MBSET","MBSET 受信設定"},{"0.","Back","戻る"});
+        break;
+    case NC_CHAT_MENU:
+        session_menu_heading(s,"Chat","チャット");
+        SESSION_MENU_ITEMS(s,3,{"1.","CHAT","CHAT 入室"},{"2.","LLIST","LLIST 接続一覧"},{"3.","TSET","TSET 電報設定"},
+            {"4.","CSET","CSET チャット設定"},{"5.","ACCESS","ACCESS 利用状況"},{"0.","Back","戻る"});
+        break;
+    case NC_REGISTER_MENU:
+        session_menu_heading(s,"Registration","入会");
+        SESSION_MENU_ITEMS(s,3,{"1.","JOIN","JOIN 入会"},{"2.","NEWMEM","NEWMEM 新規会員"},{"0.","Back","戻る"});
+        break;
     }
 }
 

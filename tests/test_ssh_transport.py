@@ -244,7 +244,7 @@ for line in sys.stdin:
             assert b'SSH PTY test' in mmm.cmd('quit', b'GAMES>> ')
             mmm.cmd('.', b'MAIN>> ')
             switched = mmm.cmd('ui mash', b'UI preference saved.')
-            assert b'MASH | 1 Mail' in switched, switched[-1500:]
+            assert b'MASH | Main' in switched, switched[-1500:]
             mmm.until(b'MAIN>> ')
             restored.close()
             selected = connect('bob')

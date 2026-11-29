@@ -103,7 +103,7 @@ BBS・ゲームクライアントからBrokerへの直接接続、ゲームか�
 
 ## 任意のDebian AppArmorポリシー
 
-開発中の `liner-notes-apparmor` はDebian 13 amd64の標準DEB配置が対象です。
+任意導入の `liner-notes-apparmor` はDebian 13 amd64の標準DEB配置が対象です。
 Debian 12・Ubuntu・ソースインストール版の動作は未検証です。
 
 SELinuxは主にラベル、AppArmorは主にファイルのパスとプロセスのプロファイルで制約します。

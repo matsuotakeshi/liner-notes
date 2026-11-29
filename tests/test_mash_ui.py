@@ -55,7 +55,8 @@ def run(binary):
             assert b"Login required" in client.cmd("bbs", GATE)
             assert b"unavailable" in client.cmd("ui mmm", GATE)
             client.cmd("login " + name, PASSWORD)
-            assert b"MASH | 1 Mail" in client.cmd(SECRET, MAIN)
+            main = client.cmd(SECRET, MAIN)
+            assert b"MASH | Main" in main and b"1   Mail" in main
             return client, connection
 
         mash, _ = connect("alice")
@@ -101,7 +102,7 @@ def run(binary):
         mash.cmd("post #1", b"Title> ")
         post(mash, b"MASH base", b"MASH original", NOTES)
         mash.cmd("/", MAIN)
-        assert b"3 Filer" in select_notes_ui(peer, "mmm")
+        assert re.search(rb"\b3 +Filer\b", select_notes_ui(peer, "mmm"))
         assert b"MASH original" in peer.cmd("open -b2 #1", OPEN)
         key(peer, b"w", b"Title> ")
         post(peer, b"MMM reply", b"MMM cross reply", OPEN)
