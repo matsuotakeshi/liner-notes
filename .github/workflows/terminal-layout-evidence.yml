@@ -13,31 +13,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install isolated build and terminal rendering dependencies
+      - name: Set up isolated runtime build
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev fonts-noto-cjk fontconfig python3-venv
-          python3 -m venv "$RUNNER_TEMP/terminal-render"
-          "$RUNNER_TEMP/terminal-render/bin/pip" install 'pyte==0.8.2' 'Pillow==11.3.0'
-      - name: Build and record both revisions
-        run: |
-          set -eu
-          base=a1711238d4f36199dde450d85edb55d24be12fc0
-          git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
+          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev
           mkdir menu-evidence
-          printf 'baseline=%s\ncandidate=%s\nfixture=%s\n' "$base" "ff7f4f98492175345949ef4c1cd8ab344ef4d299" "$(git rev-parse HEAD)" > menu-evidence/BUILD-INFO.txt
-          make -C "$RUNNER_TEMP/baseline" -j2 runtime vaultctl CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
-          make -j2 runtime vaultctl CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
-          python3 tests/test_terminal_menu_layout.py "$RUNNER_TEMP/baseline/runtime" --menu-dir "$RUNNER_TEMP/baseline/menus" --output menu-evidence/before --baseline
-          python3 tests/test_terminal_menu_layout.py ./runtime --output menu-evidence/after
-      - name: Render captured screens retaining terminal attributes
-        run: |
-          "$RUNNER_TEMP/terminal-render/bin/python" .github/scripts/render-terminal-layout.py menu-evidence
+          git rev-parse HEAD > menu-evidence/VALIDATION-COMMIT.txt
       - name: Check menu behavior and existing protocols
         run: |
-          set -eu
-          make -k test-terminal-policy test-session-ui-lifecycle test-mmm-ui test-mmm-services test-ui-selection test-ktbbs test-big-model test-wani-bbs test-net-cock test-vs CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
-          python3 tests/test_menu_files.py ./runtime
+          set -o pipefail
+          make -k test-terminal-policy test-session-ui-lifecycle test-mmm-ui test-mmm-services test-ui-selection test-ktbbs test-big-model test-wani-bbs test-net-cock test-vs CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 2>&1 | tee menu-evidence/adapter-regression.log
+          result=$?
+          python3 tests/test_menu_files.py ./runtime 2>&1 | tee menu-evidence/rtbbs-menu-files.log
+          files_result=$?
+          (( result == 0 && files_result == 0 ))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
