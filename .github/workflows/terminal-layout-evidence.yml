@@ -1,0 +1,47 @@
+name: Terminal menu visual acceptance v0.76.2
+on:
+  push:
+    branches: [validation/terminal-menu-v0762]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install isolated build and terminal rendering dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev fonts-noto-cjk fontconfig python3-venv
+          python3 -m venv "$RUNNER_TEMP/terminal-render"
+          "$RUNNER_TEMP/terminal-render/bin/pip" install 'pyte==0.8.2' 'Pillow==11.3.0'
+      - name: Build and record both revisions
+        run: |
+          set -eu
+          base=a1711238d4f36199dde450d85edb55d24be12fc0
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
+          mkdir menu-evidence
+          printf 'baseline=%s\ncandidate=%s\nfixture=%s\n' "$base" "$(git rev-parse HEAD^)" "$(git rev-parse HEAD)" > menu-evidence/BUILD-INFO.txt
+          make -C "$RUNNER_TEMP/baseline" -j2 runtime CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
+          make -j2 runtime CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
+          python3 tests/test_terminal_menu_layout.py "$RUNNER_TEMP/baseline/runtime" --menu-dir "$RUNNER_TEMP/baseline/menus" --output menu-evidence/before --baseline
+          python3 tests/test_terminal_menu_layout.py ./runtime --output menu-evidence/after
+      - name: Render captured screens retaining terminal attributes
+        run: |
+          "$RUNNER_TEMP/terminal-render/bin/python" .github/scripts/render-terminal-layout.py menu-evidence
+      - name: Check menu behavior and existing protocols
+        run: |
+          set -eu
+          make test-terminal-policy test-session-ui-lifecycle test-mmm-ui test-ui-selection CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
+          python3 tests/test_menu_files.py ./runtime
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-menu-visual-acceptance-v0762
+          path: menu-evidence/
+          if-no-files-found: error
+
