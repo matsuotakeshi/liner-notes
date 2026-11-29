@@ -55,7 +55,8 @@ def run(binary):
             assert b"Login required" in client.cmd("bbs", GATE)
             assert b"unavailable" in client.cmd("ui mmm", GATE)
             client.cmd("login " + name, PASSWORD)
-            assert b"MASH | 1 Mail" in client.cmd(SECRET, MAIN)
+            main = client.cmd(SECRET, MAIN)
+            assert b"MASH | Main" in main and b"1   Mail" in main
             return client, connection
 
         mash, _ = connect("alice")

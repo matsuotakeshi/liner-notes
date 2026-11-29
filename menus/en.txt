@@ -1,4 +1,4 @@
-RTBBS Main Menu
+Liner notes — RTBBS Main Menu
 ------------------------------------------------------------
  [Read and search]
   B Select board    F File vault     P Profiles

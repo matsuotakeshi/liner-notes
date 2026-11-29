@@ -190,6 +190,7 @@ void session_menu_heading(Session *s,const char *en,const char *ja) {
 }
 
 void session_menu_items(Session *s,unsigned max_columns,const SessionMenuItem *items,size_t count) {
+    if(!max_columns || !count)return;
     TerminalDimensions size=menu_dimensions(s);
     const int japanese=session_ui_snapshot(s).language==LANGUAGE_JA;
     unsigned key_width=0,label_width=0;
@@ -221,8 +222,8 @@ void session_menu_items(Session *s,unsigned max_columns,const SessionMenuItem *i
 
 void session_ui_menu_hint(Session *s) {
     if(session_ui_menu_choice_available(s))
-        session_impl_queue_text(s,session_ui_snapshot(s).language==LANGUAGE_JA?
-            "UI 端末UI選択（Liner Notes拡張）\r\n":"UI Terminal UI selection (Liner Notes extension)\r\n");
+        menu_line(s,session_ui_snapshot(s).language==LANGUAGE_JA?
+            "UI 端末UI選択\r\n":"UI Terminal UI selection\r\n",menu_dimensions(s));
 }
 
 void session_ui_list_choices(Session *s,int interactive) {
@@ -244,9 +245,10 @@ void session_ui_list_choices(Session *s,int interactive) {
         }
         session_impl_queue_text(s,line);
     }
-    if(number)session_impl_queue_text(s,session_ui_snapshot(s).language==LANGUAGE_JA?
-        "UI 番号 / UI 識別子 / UI RESET 既定に戻す / UI CANCEL 中止\r\n":
-        "UI number / UI name / UI RESET restore default / UI CANCEL cancel\r\n");
+    if(number) {
+        SESSION_MENU_ITEMS(s,2,{"UI <number/id>","Select UI","番号または識別子で選択"});
+        SESSION_MENU_ITEMS(s,2,{"UI RESET","Restore default","既定に戻す"},{"UI CANCEL","Cancel","中止"});
+    }
 }
 
 const char *session_ui_choice_name(const Session *s,const char *name) {
