@@ -1,0 +1,37 @@
+name: Capture isolated v0.76.2 screens
+on:
+  push:
+    branches: ['ci/site-capture-v0762-20261129']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact release source
+        run: |
+          test "$(git rev-parse v0.76.2^{commit})" = d84082e3abf796a93a694eba99d80faddec92f16
+          test -z "$(git diff --name-only v0.76.2 HEAD -- . ':(exclude).github/')"
+      - name: Install capture dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang libsqlite3-dev libssl-dev fonts-noto-cjk python3-venv
+          python3 -m venv "$RUNNER_TEMP/capture-venv"
+          "$RUNNER_TEMP/capture-venv/bin/pip" install 'pyte==0.8.2' 'Pillow==11.3.0'
+      - name: Build runtime
+        run: make -j2 runtime CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3
+      - name: Capture menu screens
+        run: '"$RUNNER_TEMP/capture-venv/bin/python" .github/scripts/site-capture.py'
+      - name: Capture article screens
+        run: '"$RUNNER_TEMP/capture-venv/bin/python" .github/scripts/site-article-capture.py'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: liner-v0762-isolated-terminal-captures
+          path: capture-output/
+          if-no-files-found: error
+          retention-days: 7
