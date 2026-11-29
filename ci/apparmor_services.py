@@ -112,8 +112,8 @@ def policy_text(paths, names, root, venv):
             for line in door_rules if line.startswith('  ')),
     }
     for key, rules in additions.items():
-        opening = f'profile {names[key]} {{\n'
-        policy = policy.replace(opening, opening + ''.join(f'  {rule}\n' for rule in rules))
+        opening = rf'(?m)^profile {names[key]}[^\n]*\{{\n'
+        policy = re.sub(opening, lambda m: m[0]+''.join(f'  {rule}\n' for rule in rules), policy)
     return policy
 
 
@@ -233,10 +233,12 @@ class Services:
         if role == 'liner-notes-door-launcher':
             options += ['KillMode=process', 'SendSIGKILL=no', 'TimeoutStopSec=20',
                         'CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER']
+        environment = ['--setenv=LINER_DOOR_DIAGNOSTICS=1']
+        if role == 'liner-notes-link':
+            packages = self.venv/'lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+            environment.append('--setenv=PYTHONPATH='+str(packages))
         command('systemd-run', '--quiet', '--service-type=exec', '--unit='+unit,
-                *(f'--property={p}' for p in options),
-                '--setenv=PYTHONPATH='+ str(self.venv/'lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'),
-                '--setenv=LINER_DOOR_DIAGNOSTICS=1',
+                *(f'--property={p}' for p in options), *environment,
                 '--', executable, *arguments)
         pid = int(command('systemctl', 'show', unit, '-p', 'MainPID', '--value'))
         if pid <= 0:
@@ -408,7 +410,7 @@ def acceptance(fixture, binary, receiver, sender):
     lrz = copy(receiver, root/'usr/bin/lrz')
     lsz = copy(sender, root/'usr/bin/lsz')
     transfer = fixture.file('usr/bin/liner-notes-zmodem', '#!/bin/sh\n'
-        f'printf "%s\\n" "$$" > "{marker}"\n'
+        f'printf "%s" "$$" > "{marker}"\n'
         f'exec /usr/bin/python3 -B "{scripts}/zmodem_host.py" --receiver "{lrz}" --sender "{lsz}" --spool-root "{spool}" --timeout 15 -- "$@"\n',0o755)
     allow = fixture.file('etc/liner-notes/link-accounts.conf', '1 3\n')
     args = [*listener,'--ssh-bind','127.0.0.1','--ssh-port',str(ssh_port),'--ssh-host-key',str(key),

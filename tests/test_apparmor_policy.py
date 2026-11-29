@@ -14,6 +14,7 @@ PROFILES = {
     'liner-notes-transfer', 'liner-notes-door-broker',
     'liner-notes-door-launcher', 'liner-notes-door',
 }
+PROFILE_HEADER = r'^profile ([a-z-]+)(?: flags=\([^\n]+\))? \{$'
 UNITS = {
     'liner-notes', 'liner-notes-web', 'liner-notes-link',
     'liner-notes-door-broker', 'liner-notes-door-isolation',
@@ -33,7 +34,7 @@ class Policy(unittest.TestCase):
         for path in profiles:
             with self.subTest(path=path.name):
                 text = path.read_text()
-                self.assertEqual(re.findall(r'^profile (.+) \{$', text, re.M), [path.name])
+                self.assertEqual(re.findall(PROFILE_HEADER, text, re.M), [path.name])
                 self.assertIn(f'include if exists <local/{path.name}>', text)
                 rules = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
                 self.assertNotRegex(rules, r'(?i)\bu[xX]\b|\b[pPcC][iI][xX]\b')
@@ -63,7 +64,7 @@ class Policy(unittest.TestCase):
         sources = [(POLICY/'profiles'/name).read_text() for name in sorted(PROFILES)]
         result = helper.assemble(sources, names, Path('/tmp/ln-aa-ci-dummy'), '/tmp/probe')
         self.assertEqual(result.count('abi <abi/3.0>,'), 1)
-        self.assertEqual(set(re.findall(r'^profile (.+) \{$', result, re.M)), set(names.values()))
+        self.assertEqual(set(re.findall(PROFILE_HEADER, result, re.M)), set(names.values()))
         self.assertIn('/tmp/ln-aa-ci-dummy/var/lib/liner-notes/', result)
         self.assertIn('-> liner-notes//&liner-notes-transfer,', result)  # Fixed probe does not exec.
         self.assertNotIn('include if exists <local/', result)
@@ -103,6 +104,9 @@ class Policy(unittest.TestCase):
         self.assertIn('/var/lib/fixture/usr/libexec/liner-notes/doors/example mrPx -> isolated-liner-notes-door-launcher//&isolated-liner-notes-door,', text)
         self.assertNotIn('-> liner-notes', text)
         self.assertIn('/var/lib/fixture/usr/share/liner-notes/scripts/ r,', text)
+        self.assertIn('flags=(attach_disconnected.path=/.liner-notes-disconnected)', text)
+        self.assertIn('/.liner-notes-disconnected/dev/pts/ptmx rw,', text)
+        self.assertIn('/var/lib/fixture/run/liner-notes-door-isolation/control.sock rw,', text)
         self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
         self.assertNotRegex(text, r'(?m)^  /usr/(?:sbin|bin|libexec|share)/liner-notes')
 
