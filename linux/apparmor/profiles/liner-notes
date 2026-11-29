@@ -20,9 +20,9 @@ profile liner-notes {
   network inet6 stream,
   network unix stream,
   # Direct execution of these interpreters also enters the transfer profile.
-  /usr/bin/liner-notes-zmodem rPx -> &liner-notes-transfer,
-  /usr/bin/{dash,sh,python3,python3.[0-9]*} rPx -> &liner-notes-transfer,
-  /usr/{,local/}bin/{lrz,lsz,rz,sz,rx,sx,rb,sb} rPx -> &liner-notes-transfer,
+  /usr/bin/liner-notes-zmodem rPx -> liner-notes//&liner-notes-transfer,
+  /usr/bin/{dash,sh,python3,python3.[0-9]*} rPx -> liner-notes//&liner-notes-transfer,
+  /usr/{,local/}bin/{lrz,lsz,rz,sz,rx,sx,rb,sb} rPx -> liner-notes//&liner-notes-transfer,
   /usr/bin/ r,
   /usr/lib/python3/ r,
   /usr/lib/python3/** mr,

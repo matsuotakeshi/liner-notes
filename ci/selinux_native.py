@@ -313,7 +313,7 @@ telnet = true
     fixture.results.append({'web': 'HTTP login/article and original-data MAC denial'})
 
 
-async def link_probe(fixture, core_port, *, password_name='password'):
+async def link_probe(fixture, core_port, *, password_name='password', script_directory=None):
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
     from webui.bridge import Bridge
     import link_transport
@@ -376,9 +376,11 @@ boards = ["{board}"]
 host = "127.0.0.1"
 port = {peer_port}
 ''', 'liner_notes_link_etc_t')
-        scripts = fixture.path / 'source/scripts'
-        copy_public_code(ROOT/'scripts', scripts)
-        fixture.label(scripts, 'liner_notes_ro_t', True)
+        scripts = script_directory
+        if scripts is None:
+            scripts = fixture.path / 'source/scripts'
+            copy_public_code(ROOT/'scripts', scripts)
+            fixture.label(scripts, 'liner_notes_ro_t', True)
         entry = fixture.text('link-entry', '#!/usr/bin/python3 -B\nimport sys,runpy\n'
             f'sys.path.insert(0,{str(scripts)!r})\n'
             f'runpy.run_path({str(scripts/"link_service.py")!r},run_name="__main__")\n',
