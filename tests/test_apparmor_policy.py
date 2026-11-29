@@ -105,7 +105,7 @@ class Policy(unittest.TestCase):
         self.assertNotIn('-> liner-notes', text)
         self.assertIn('/var/lib/fixture/usr/share/liner-notes/scripts/ r,', text)
         self.assertIn('flags=(attach_disconnected.path=/.liner-notes-disconnected)', text)
-        self.assertIn('/.liner-notes-disconnected/dev/pts/ptmx rw,', text)
+        self.assertIn('/.liner-notes-disconnected/dev/{ptmx,pts/ptmx} rw,', text)
         self.assertIn('/var/lib/fixture/run/liner-notes-door-isolation/control.sock rw,', text)
         self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
         self.assertNotRegex(text, r'(?m)^  /usr/(?:sbin|bin|libexec|share)/liner-notes')
