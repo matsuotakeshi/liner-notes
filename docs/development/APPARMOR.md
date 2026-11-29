@@ -43,6 +43,9 @@ The BBS publishes uploads through a hard-link rule limited to owned staging and
 final files in the standard vault. For a relocated vault, add the equivalent
 pair to the BBS profile's local rules. The transfer helper uses the BBS RPC
 for publication.
+The offline admin profile permits atomic publication of verified `.tar.gz`
+archives under its backup directory and SQLite restore results under its data
+directory. Specify additional locations in the administrator's local policy.
 
 References: [Debian profile syntax](https://manpages.debian.org/trixie/apparmor/apparmor.d.5.en.html),
 [Debian administration](https://wiki.debian.org/AppArmor/HowToUse),
@@ -103,14 +106,15 @@ manual after a formally approved release.
 ## Isolated Debian service acceptance
 
 The service fixture runs from a root-owned checkout of exact reviewed
-`main` on the designated Debian 13 VM. Build the runtime with libssh and
-`vaultctl`, build the checksum-pinned lrzsz with `scripts/build-lrzsz.py`,
+`main` on the designated Debian 13 VM. Build the runtime with libssh,
+`vaultctl` and `dbconvert`, build the checksum-pinned lrzsz with `scripts/build-lrzsz.py`,
 and create a private venv with the requirements in `webui/` and `tests/ssh-requirements.txt`.
 Then run the following from the reviewed checkout, using its full SHA and the
 absolute paths to the fixture transfer tools.
 
 ```sh
-/absolute/fixture/venv/bin/python -B ci/apparmor_services.py "$SOURCE_SHA" "$LRZ" "$LSZ"
+/absolute/fixture/venv/bin/python -B ci/apparmor_services.py "$SOURCE_SHA" "$LRZ" "$LSZ" \
+  --area-bin-dir /absolute/fixture/reviewed-area/c11
 ```
 
 It uses systemd dynamic users and an unused numeric Door slot without adding OS accounts. It binds only
@@ -120,10 +124,14 @@ tree, adds exact fixture paths for one Door and the private Python dependency
 directory, and verifies the current Enforce label and kernel `NoNewPrivs` bit
 of BBS, link, transfer, broker, launcher and game processes. Transfer and game
 must have both expected profiles. It checks SSH password and key authentication,
-Telnet ZMODEM upload/download byte equality, a separate-UID Door with PTY
-resize and save/exit/disconnect, and bidirectional signed link synchronization
-with mutual TLS. This Door fixture does not issue a Broker ticket. Transfer
-resume and production game integration are separate checks.
+Telnet ZMODEM upload/download byte equality and actual interruption/resume, Web
+posting read through the Core, and logical backup, verification, restore and
+readback. The AREA option uses compiled reviewed AREA-PC88 binaries and a
+new world with the fixture BBS binding. It exercises actual Broker tickets
+and verifies separate member writes to the game database. Without that option
+the Door check uses the existing PTY and save/exit fixture. Link sync still
+exercises signed bidirectional replication with mutual TLS.
+Debian 12 and Ubuntu acceptance is deferred.
 
 Existing services, policy names and system packages are untouched. The helper
 stops only its own units and checks for remaining confined processes before
