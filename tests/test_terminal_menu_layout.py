@@ -66,9 +66,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                                                "UI preference saved.", "UIの希望設定を保存しました。")))
                     assert PASSWORD not in screen
                     widths = [cell_count(line) for line in screen.splitlines()]
-                    if title and not baseline:
+                    if not baseline and (title or name in ("rtbbs", "ktbbs")):
                         assert max(widths) <= width, (name, width, screen)
-                        if width == 80:
+                        if width == 80 and name != "rtbbs":
                             assert len(widths) <= height, (name, screen)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"

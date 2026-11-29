@@ -100,7 +100,16 @@ void ktbbs_menu(Session *s,int requested) {
         if(!view(s)->expert || requested) {
             session_ui_menu_hint(s);
             mmm_extensions_hint(s);
-            mmm_say(s,"KTBBS | R Read  E Enter  N News  M Mail  F Files  C Chat\r\n"
+            if(s->connection.columns>=20 && s->connection.columns<75) {
+                session_menu_heading(s,"KTBBS | Main","KTBBS | 主メニュー");
+                SESSION_MENU_ITEMS(s,3,{"R","Read","読書"},{"E","Enter","書込"},{"N","News","新着"},
+                    {"M","Mail","メール"},{"F","Files","保管庫"},{"C","Chat","チャット"},
+                    {"I","Install","端末設定"},{"O","Profile","プロフィール"},{"U","Users","会員"},
+                    {"W","Who","接続一覧"},{"K","Withdraw","取消"},{"X","Expert","案内切替"},
+                    {"G","Goodbye","終了"},{"A","Apply","入会"},{"H","Help","ヘルプ"},
+                    {"L","History","履歴"},{"Y","System","局情報"},{"#","Status","状態"},
+                    {"!","Liner Notes","Liner Notes拡張"});
+            } else mmm_say(s,"KTBBS | R Read  E Enter  N News  M Mail  F Files  C Chat\r\n"
                       "I Install  O Profile  U Users  W Who  K Withdraw  X Expert  G Goodbye\r\n"
                       "A Apply  H Help  L History  Y System  # Status  ! Liner Notes\r\n",
                       "KTBBS | R 読書  E 書込  N 新着  M メール  F 保管庫  C チャット\r\n"

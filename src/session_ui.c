@@ -178,6 +178,10 @@ static void menu_line(Session *s,const char *line,TerminalDimensions size) {
     session_impl_queue_text(s,page);
 }
 
+void session_menu_wrap(Session *s,const char *text) {
+    menu_line(s,text,menu_dimensions(s));
+}
+
 void session_menu_heading(Session *s,const char *en,const char *ja) {
     TerminalDimensions size=menu_dimensions(s);
     char separator[103];

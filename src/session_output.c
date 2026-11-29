@@ -53,10 +53,17 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
         unsigned part=rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?1:0):rtbbs(s)->presentation.classic_area==CM_SETTINGS?2:rtbbs(s)->presentation.classic_area==CM_PROFILE?3:rtbbs(s)->presentation.ui.admin?4:5;
         static const MessageId fallback[]={MSG_CLASSIC_BOARD_MENU,MSG_CLASSIC_READER_MENU,MSG_CLASSIC_SETTINGS_MENU,MSG_CLASSIC_PROFILE_MENU,MSG_CLASSIC_ADMIN_MENU,MSG_CLASSIC_SIGOP_MENU};
         const char *text=menu_section_text(rtbbs(s)->presentation.ui.language,part);
-        session_impl_queue_text(s,text?text:ui_text(&rtbbs(s)->presentation.ui,fallback[part]));return;
+        text=text?text:ui_text(&rtbbs(s)->presentation.ui,fallback[part]);
+        if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
+           s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
+        return;
     }
     if(explicit_request || !rtbbs(s)->presentation.menu_mode || (rtbbs(s)->presentation.menu_mode==1 && !rtbbs(s)->presentation.menu_shown)) {
-        session_impl_queue_text(s,ui_menu(&rtbbs(s)->presentation.ui));
+        const char *text=ui_menu(&rtbbs(s)->presentation.ui);
+        if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
+           s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
         session_ui_menu_hint(s);
         if(s->core.user)session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
             "TOPIC 短文伝言板（TOPIC -W 本文）\r\n":"TOPIC Short notices (TOPIC -W text)\r\n");
