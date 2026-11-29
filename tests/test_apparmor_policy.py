@@ -38,11 +38,11 @@ class Policy(unittest.TestCase):
                 rules = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
                 self.assertNotRegex(rules, r'(?i)\bu[xX]\b|\b[pPcC][iI][xX]\b')
                 self.assertNotRegex(rules, r'(?m)^\s*/(?:\*\*|opt/\*\*|var/lib/\*\*|etc/liner-notes/\*\*)\s')
-                for target in re.findall(r'-> ([a-z-]+),', rules):
+                for target in re.findall(r'-> &?([a-z-]+),', rules):
                     self.assertIn(target, PROFILES)
-        self.assertIn('Px -> liner-notes-transfer,', (POLICY/'profiles/liner-notes').read_text())
-        self.assertNotIn('-> liner-notes-door,', (POLICY/'profiles/liner-notes-door-launcher').read_text())
-        self.assertIn('Px -> liner-notes-door,', (POLICY/'examples/door-launcher.local').read_text())
+        self.assertIn('rPx -> &liner-notes-transfer,', (POLICY/'profiles/liner-notes').read_text())
+        self.assertNotIn('-> &liner-notes-door,', (POLICY/'profiles/liner-notes-door-launcher').read_text())
+        self.assertIn('mrPx -> &liner-notes-door,', (POLICY/'examples/door-launcher.local').read_text())
 
     def test_separate_private_paths(self):
         for role in ('web', 'link', 'door', 'transfer', 'door-broker', 'door-launcher'):
@@ -64,7 +64,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(result.count('abi <abi/3.0>,'), 1)
         self.assertEqual(set(re.findall(r'^profile (.+) \{$', result, re.M)), set(names.values()))
         self.assertIn('/tmp/ln-aa-ci-dummy/var/lib/liner-notes/', result)
-        self.assertIn('-> ln-aa-ci-dummy-liner-notes-transfer,', result)
+        self.assertIn('-> &liner-notes-transfer,', result)  # The fixed probe does not execute transitions.
         self.assertNotIn('include if exists <local/', result)
         self.assertNotRegex(result, r'(?m)^  (?:audit deny )?/(?:etc|var/lib|var/log|run)/liner-notes')
 
@@ -98,8 +98,10 @@ class Policy(unittest.TestCase):
         root = PurePosixPath('/var/lib/fixture')
         text = policy_text(paths, names, root, root/'venv')
         self.assertIn('/var/lib/fixture/usr/sbin/liner-notes mr,', text)
-        self.assertIn('/var/lib/fixture/usr/bin/liner-notes-zmodem Px -> isolated-liner-notes-transfer,', text)
-        self.assertIn('/var/lib/fixture/usr/libexec/liner-notes/doors/example rPx -> isolated-liner-notes-door,', text)
+        self.assertIn('/var/lib/fixture/usr/bin/liner-notes-zmodem rPx -> &isolated-liner-notes-transfer,', text)
+        self.assertIn('/var/lib/fixture/usr/libexec/liner-notes/doors/example mrPx -> &isolated-liner-notes-door,', text)
+        self.assertNotIn('-> &liner-notes-', text)
+        self.assertIn('/var/lib/fixture/source/scripts/ r,', text)
         self.assertIn('/var/lib/fixture/var/lib/liner-notes/{,**} rwk,', text)
         self.assertNotRegex(text, r'(?m)^  /usr/(?:sbin|bin|libexec|share)/liner-notes')
 

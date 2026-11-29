@@ -24,6 +24,10 @@ from ci.selinux_native import bbs_probe, core_arguments, link_probe, transfer_pr
 from ci.selinux_ssh import probe as ssh_probe
 
 PROFILES = ROOT/'linux/apparmor'
+STACKED_ROLES = {
+    'liner-notes-transfer': 'liner-notes',
+    'liner-notes-door': 'liner-notes-door-launcher',
+}
 DOOR = r"""
 #define _DEFAULT_SOURCE
 #include <fcntl.h>
@@ -83,21 +87,27 @@ def unused_slot_ids():
 def policy_text(paths, names, root, venv):
     """Keep the shipped allowlists. Relocate paths into the private staging tree."""
     policy = aa.assemble([p.read_text() for p in paths], names, root, root/'fixture-unused')
+    policy = policy.replace('-> &liner-notes-transfer,',
+                            '-> &' + names['liner-notes-transfer'] + ',')
     policy = re.sub(r'(?m)^(  (?:audit deny )?)(/usr/(?:share/liner-notes|'
                     r'libexec/liner-notes|sbin/liner-notes|bin/liner-notes|\{,local/\}bin/\{lrz)[^ ]*)',
                     lambda m: m[1]+root.as_posix()+m[2],
                     policy)
     # The link comparison uses the same fixture dependency wheel set in both
     # implementations. No persistent Python profile is installed or modified.
+    door_rules = (PROFILES/'examples/door-launcher.local').read_text().splitlines()
     additions = {
         'liner-notes': (f'{root}/run/liner-notes-door-isolation/control.sock rw,',
                         f'{root}/usr/libexec/liner-notes/doors/example r,',
                         f'{root}/var/lib/liner-notes-door-slots/example/ r,'),
-        'liner-notes-link': (f'{root}/source/scripts/{{link_*.py,bbs_transport.py,posix_locks.py}} r,',
+        'liner-notes-link': (f'{root}/usr/bin/ r,',
+                             f'{root}/source/scripts/ r,',
+                             f'{root}/source/scripts/{{link_*.py,bbs_transport.py,posix_locks.py}} r,',
                              f'{venv}/lib/python3.*/site-packages/{{,**}} mr,'),
-        'liner-notes-door-launcher': (
-            f'{root}/usr/libexec/liner-notes/doors/example rPx -> {names["liner-notes-door"]},',
-            f'{root}/var/lib/liner-notes-door-slots/example/ r,'),
+        'liner-notes-door-launcher': tuple(
+            re.sub(r'^(owner )?/', lambda m: (m[1] or '')+root.as_posix()+'/', line.strip())
+            .replace('&liner-notes-door,', '&'+names['liner-notes-door']+',')
+            for line in door_rules if line.startswith('  ')),
     }
     for key, rules in additions.items():
         opening = f'profile {names[key]} {{\n'
@@ -192,8 +202,16 @@ class Services:
 
     def check_label(self, pid, role):
         label = Path(f'/proc/{pid}/attr/apparmor/current').read_text().strip('\0\n')
-        if label != self.names[role]+' (enforce)':
-            raise AssertionError(f'{role} expected Enforce, found {label!r}')
+        actual, _, mode = label.partition(' ')
+        expected = {self.names[role]}
+        if role in STACKED_ROLES:
+            expected.add(self.names[STACKED_ROLES[role]])
+        if mode != '(enforce)' or set(actual.split('//&')) != expected:
+            raise AssertionError(f'{role} expected Enforce on {expected}, found {label!r}')
+        status = Path(f'/proc/{pid}/status').read_text()
+        if not re.search(r'^NoNewPrivs:\s+1$', status, re.M):
+            raise AssertionError(f'{role} is missing NoNewPrivileges')
+        print(f'PASS {role}: {label}, NoNewPrivs=1', flush=True)
 
     def start(self, name, executable, arguments, directory, _domain, *,
               role='liner-notes-link', uid=None, internet=True):
@@ -237,7 +255,11 @@ class Services:
         for unit in reversed(self.units):
             subprocess.run(['systemctl', 'stop', unit], capture_output=True, timeout=30)
             subprocess.run(['systemctl', 'reset-failed', unit], capture_output=True, timeout=10)
-        aa.ensure_no_processes(set(self.names.values()))
+        labels = set(self.names.values())
+        for child, parent in STACKED_ROLES.items():
+            labels.update({self.names[child]+'//&'+self.names[parent],
+                           self.names[parent]+'//&'+self.names[child]})
+        aa.ensure_no_processes(labels)
         if self.active and any(name in (aa.SECURITY/'profiles').read_text() for name in self.names.values()):
             command(*self.parser, '-R', self.policy)
 
@@ -286,7 +308,7 @@ def door_setup(fixture):
     slot.chmod(0o711)
     broker_conf = fixture.file('etc/liner-notes/door-broker.json', json.dumps(dict(
         bbs='aa-fixture', bbs_uid=fixture.bbs, broker_uid=fixture.broker,
-        socket=str(broker_dir/'broker.sock'), socket_gid=fixture.consumer,
+        socket=str(broker_dir/'broker.sock'), socket_gid=fixture.broker,
         door_uids=[fixture.door], consumers={str(fixture.consumer):[1]})))
     launch_conf = fixture.file('etc/liner-notes/door-isolation.json', json.dumps(dict(
         bbs_uid=fixture.bbs, socket=str(endpoint), socket_gid=fixture.bbs,
@@ -336,6 +358,7 @@ def exercise_door(fixture, port, slot):
         assert b'Back to BBS' in c.until(b'0:main] > ')
         gone(pid)
         assert (slot/'save.txt').read_bytes() == b'fixture'
+        c.cmd('GAME', b'0:main] > ')
         text = c.cmd('1', b'KEY> ')
         match = re.search(rb'DOOR (\d+) (\d+)', text)
         assert match and int(match[2]) == fixture.door, text

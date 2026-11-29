@@ -1,6 +1,7 @@
 # 変更履歴
 
 - Debian 13向け任意AppArmor DEBと、サービスごとの有効化例を開発候補に追加。
+- AppArmorの転送・Door起動で `NoNewPrivileges` を維持してプロファイルを重ねる。リンクとDoorのPython読み込みに必要なパスを許可する。
 
 ## 0.76.1
 

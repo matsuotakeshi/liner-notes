@@ -21,7 +21,11 @@ profile causes the exec step to fail.
 
 Door games need per-game transitions and exclusive store directories. The
 stock profiles omit game execution transitions. The supplied rule example is
-for a separate-UID isolated Door. Unmapped games fail at exec. The launcher
+for a separate-UID isolated Door. Configure the named transition with
+`-> &game-profile` and grant the slot owner access to that game's save path
+in both profiles. Unmapped games fail at exec. Transfer helpers likewise stack
+their dedicated profile onto the BBS profile. Both profiles must permit an
+operation, and systemd's `NoNewPrivileges=yes` remains enabled. The launcher
 drop-in restricts real AF_INET/AF_INET6 socket creation independently of AppArmor
 and retains Unix sockets needed by Broker and game-server IPC. AppArmor
 network/address-family and Unix-socket mediation depend on the kernel
@@ -101,8 +105,9 @@ It uses systemd dynamic users and an unused numeric Door slot without adding OS 
 loopback and creates root-controlled policy names, transient units, synthetic
 BBS data and TLS/SSH keys. It retargets the shipped path policy into the test
 tree, adds exact fixture paths for one Door and the private Python dependency
-directory, and verifies the current label of BBS, link, transfer, broker,
-launcher and game processes. It checks SSH password and key authentication,
+directory, and verifies the current Enforce label and kernel `NoNewPrivs` bit
+of BBS, link, transfer, broker, launcher and game processes. Transfer and game
+must have both expected profiles. It checks SSH password and key authentication,
 Telnet ZMODEM upload/download byte equality, a separate-UID Door with PTY
 resize and save/exit/disconnect, and bidirectional signed link synchronization
 with mutual TLS. This Door fixture does not issue a Broker ticket. Transfer
