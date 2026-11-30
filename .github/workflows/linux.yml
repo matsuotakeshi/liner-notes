@@ -74,6 +74,10 @@ jobs:
           make -j2 -C "$RUNNER_TEMP/terminal-base" runtime vaultctl
           python3 tests/test_terminal_menu_layout.py "$RUNNER_TEMP/terminal-base/runtime" \
             --menu-dir "$RUNNER_TEMP/terminal-base/menus" --baseline --output build/terminal-menus/before
+          for screen in build/terminal-menus/*.raw; do
+            case "${screen##*/}" in mmm*) continue ;; esac
+            cmp "$screen" "build/terminal-menus/before/${screen##*/}"
+          done
           git rev-parse HEAD > build/terminal-menus/candidate-sha.txt
           printf '%s\n' "$baseline" > build/terminal-menus/baseline-sha.txt
       - uses: actions/upload-artifact@v4

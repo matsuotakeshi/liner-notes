@@ -38,8 +38,8 @@ KTBBS_HEADINGS = {
     "ktbbs-files": ("Browse", "一覧・検索"),
     "ktbbs-chat": ("Members", "会員"),
 }
-MMM_FRAMED = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings",
-              "mmm-editor", "mmm-extensions", "mmm-selector"}
+MMM_PRIMARY = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings", "mmm-editor"}
+MMM_FRAMED = MMM_PRIMARY | {"mmm-extensions", "mmm-selector"}
 SGR = re.compile(r"\x1b\[[0-9:;]*m")
 
 
@@ -111,6 +111,8 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             assert all(f"[{i}]" in cells[i-5] and f"({cmd})" in cells[i-5]
                                        for i, cmd in enumerate(("term", "games", "off"), 5))
                         assert max(widths) <= width, (name, width, screen)
+                        if width in (40, 80) and name in MMM_PRIMARY:
+                            assert len(widths) <= height, (name, width, screen)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"
                         (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
@@ -132,7 +134,7 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                     for profile, prompt in tuple(PROFILES.items())[1:]:
                         payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
                         titles = TITLES.get(profile)
-                        record(profile, payload, titles[index] if titles and not baseline else None)
+                        record(profile, payload, titles[index] if titles and (not baseline or profile != "mmm") else None)
                         if profile == "mmm":
                             for command, screen, sub_prompt in (
                                 ("1", "mail", b"MAIL>> "), ("2", "notes", b"NOTES>> "),
@@ -153,17 +155,17 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         if profile == "ktbbs":
                             client.cmd("R 1", b"READ> ")
                             record("ktbbs-read", client.cmd("?", b"READ> "),
-                                   TITLES["ktbbs-read"][index] if not baseline else None)
+                                   TITLES["ktbbs-read"][index])
                             client.cmd("0", prompt)
                             client.cmd("F", b"File board (" if language == "en" else "保管庫 (".encode())
                             client.until(b"> ")
                             client.cmd("", b"FILE> ")
                             record("ktbbs-files", client.cmd("?", b"FILE> "),
-                                   TITLES["ktbbs-files"][index] if not baseline else None)
+                                   TITLES["ktbbs-files"][index])
                             client.cmd("0", prompt)
                             client.cmd("C", b"CHAT> ")
                             record("ktbbs-chat", client.cmd("?", b"CHAT> "),
-                                   TITLES["ktbbs-chat"][index] if not baseline else None)
+                                   TITLES["ktbbs-chat"][index])
                             client.cmd("//", prompt)
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")

@@ -148,6 +148,24 @@ static void mmm_notes_panel(Session *s,int board) {
 }
 
 static void mmm_mail_panel(Session *s) {
+    static const MmmMenuRow compact[]={
+        ROW("inbox / sent","Mail lists","受信／送信一覧"),
+        ROW("unread / more","Unread / more","未読／続き"),
+        ROW("read ID","Read mail","本文"),
+        ROW("send USER","Compose","新規送信"),
+        ROW("reply ID","Reply","返信"),
+        ROW("find / news","Text / date","検索／日付"),
+        ROW("resume / save","Draft / file","下書き／個人保存"),
+        ROW("delete / killmail","Delete / withdraw","削除／送信取消"),
+        ROW("notify","Notifications","受信通知"),
+        ROW("files","Attachments","添付一覧"),
+        ROW("get / getall","Download","添付取得"),
+        ROW("upload / uploadbatch","Upload","添付登録"),
+        ROW("resumebatch","Resume batch","受信再開"),
+        ROW("protocol","Protocol","転送方式"),
+        ROW("LN","Extensions","拡張機能"),
+        ROW(".   /","Up / main","上へ／主へ")
+    };
     static const MmmMenuRow rows[]={
         PAIR("inbox","Inbox","受信一覧","send USER","Compose","新規送信"),
         PAIR("sent","Sent","送信一覧","reply ID","Reply","返信"),
@@ -163,10 +181,26 @@ static void mmm_mail_panel(Session *s) {
         PAIR("protocol [name]","Protocol","転送方式","LN","Extensions","拡張機能"),
         PAIR(".","Up","上へ","/","Main","主メニュー")
     };
-    PANEL(s,"MMM / Mail","MMM / メール",rows);
+    if(terminal_dimensions(s->connection.columns,s->connection.rows).columns<60)
+        PANEL(s,"MMM / Mail","MMM / メール",compact);
+    else PANEL(s,"MMM / Mail","MMM / メール",rows);
 }
 
 static void mmm_file_panel(Session *s) {
+    static const MmmMenuRow compact[]={
+        ROW("list / more","Files / more","一覧／続き"),
+        ROW("dirs / cd","Browse folders","ディレクトリ"),
+        ROW("find PATTERN","Search","検索"),
+        ROW("info ID / text ID","Details / text","詳細／本文"),
+        ROW("get ID","Download","取得"),
+        ROW("put / putbatch","Upload","登録／一括登録"),
+        ROW("resume","Resume","転送再開"),
+        ROW("add / batch / clear","Batch selection","一括転送"),
+        ROW("protocol","Protocol","転送方式"),
+        ROW("unlock","Unlock","ロック解除"),
+        ROW("LN","Extensions","拡張機能"),
+        ROW(".   /","Up / main","上へ／主へ")
+    };
     static const MmmMenuRow rows[]={
         PAIR("list","Files","ファイル一覧","get ID","Download","取得"),
         PAIR("dirs","Directories","ディレクトリ","put [text]","Upload","登録"),
@@ -179,7 +213,9 @@ static void mmm_file_panel(Session *s) {
         PAIR("clear","Clear batch","対象を消去","LN","Extensions","拡張機能"),
         PAIR("more","Next page","次ページ",".","Up","上へ")
     };
-    PANEL(s,"MMM / File library","MMM / ファイル保管庫",rows);
+    if(terminal_dimensions(s->connection.columns,s->connection.rows).columns<60)
+        PANEL(s,"MMM / File library","MMM / ファイル保管庫",compact);
+    else PANEL(s,"MMM / File library","MMM / ファイル保管庫",rows);
 }
 
 static void mmm_settings_panel(Session *s) {
