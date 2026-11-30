@@ -9,6 +9,7 @@ profile liner-notes-door-launcher {
   /usr/share/liner-notes/scripts/{door_isolation.py,door_broker.py,door_broker_core.py,door_processes.py} r,
   /etc/liner-notes/door-{broker,isolation}.json r,
   /etc/liner-notes/doors.conf r,
+  /etc/{group,nsswitch.conf,passwd} r,
   /run/liner-notes-door-broker/broker.sock rw,
   /run/liner-notes-door-isolation/{,control.sock} rw,
   /var/lib/liner-notes-door-isolation/{,**} rwk,

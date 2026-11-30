@@ -73,4 +73,6 @@ jobs:
           sudo groupadd --system --gid "$fixture_id" liner_door
           sudo useradd --system --uid "$fixture_id" --gid liner_door --home-dir /nonexistent --shell /usr/sbin/nologin liner_door
           sudo systemd-run --wait --pipe --collect --unit=liner-shared-door-ci --property=Delegate=yes \
+            --property=NoNewPrivileges=yes --property=ReadOnlyPaths=/sys/fs/cgroup \
+            --property=ReadWritePaths=/sys/fs/cgroup/system.slice/liner-shared-door-ci.service \
             --setenv=LINER_DOOR_DISPOSABLE_TEST=1 /usr/bin/python3 "$PWD/tests/test_shared_door_native.py"

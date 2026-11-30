@@ -97,7 +97,7 @@ def fixture(base):
     payload.write_text(f"#!{sys.executable}\n" + r"""
 import os, pathlib, time
 node=os.environ["LINER_DOOR_NODE"]
-assert os.getuid()==EXPECTED_UID and os.getgid()==EXPECTED_GID and not os.getgroups()
+assert os.getuid()==EXPECTED_UID and os.getgid()==EXPECTED_GID and not (set(os.getgroups()) - {EXPECTED_GID})
 assert "LINER_AUTH_FD" not in os.environ
 assert os.environ["LINER_USER_ID"]=="1001"
 for number in range(3,20):
@@ -168,7 +168,10 @@ def run():
     global DOOR
     assert os.geteuid() == 0 and os.environ.get("LINER_DOOR_DISPOSABLE_TEST") == "1"
     DOOR=pwd.getpwnam("liner_door")
-    with tempfile.TemporaryDirectory(prefix="ln-door-ci-",dir="/run" if sys.platform.startswith("linux") else "/var/run") as work:
+    # /run may be mounted noexec. Keep the executable in the candidate
+    # system's durable fixture area, without changing its mount options.
+    staging="/var/lib" if sys.platform.startswith("linux") else "/var/db"
+    with tempfile.TemporaryDirectory(prefix="ln-door-ci-",dir=staging) as work:
         base=Path(work)
         config,endpoint=fixture(base)
         # Fixture-only details are safe to report; production preflight
