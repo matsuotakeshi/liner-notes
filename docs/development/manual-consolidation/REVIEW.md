@@ -44,3 +44,7 @@
 生成・リンク・旧URL・原本保存・検索ロジック・ZIP・ローカルHTTP配信を検査します。数値と結果は併置したvalidation JSONに記録します。ブラウザーの目視検査はツールのURL判定失敗で中断しており、完了と扱いません。設置先のHTTPS・Apache・キャッシュ・実URLは手動アップロード後に確認します。
 
 今回、BBSの実行プログラム・設定サンプル・DB構造は変更していないため、アプリ全機能の実機回帰試験を再実行したとは報告しません。既存の検証記録と今回の文書検査を混同しません。
+
+## Debian・Ubuntu検証先の追加
+
+接続とLinux導入の章を `CI_CD.md`、`ci/native_ci.py`、`ci/native_remote.py`、`ci/native_ssh.py`、`.github/workflows/embedded-ssh-native.yml` と照合しました。Debian 13を定常CIに維持し、Debian 12とUbuntuを手動のソースビルド・内蔵SSH受入試験で選択できることを記載しました。Debian 13用DEBの他OSへの適用は未検証です。

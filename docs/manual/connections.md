@@ -122,3 +122,5 @@ FreeBSD portsでは `SSH` オプションで有効にします。同梱のFreeBS
 FreeBSD・SolarisではOS向けに準備したPython依存ライブラリを試験専用環境から参照し、
 CI自身はOSパッケージを追加・更新しません。試験用ライブラリの不足だけで接続試験を
 省略したり、SSH対応済みと判定したりしません。
+
+開発用の `Embedded SSH Native Acceptance` では、Debian 12とUbuntuを個別に選択できます。既定の `all` はFreeBSD・Rocky Linux・Debian 13を検証します。
