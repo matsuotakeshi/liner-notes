@@ -155,3 +155,5 @@ schema 5では、旧schema 1～4からの変換も新しいコピーだけを対
 `sudo aa-exec -p liner-notes-admin -- /usr/bin/liner-notes-doctor --lang en` です。
 専用バックアップ先を使う場合も、管理者が保護した権限を維持して作業コピーから検査します。
 復元したプロファイルは構文を検査し、対応するサービスがEnforceで起動することを確認します。
+
+一般Doorを専用UIDへ移行する前には、ゲームごとの保存領域と `doors.conf`、隔離JSON、OSアカウントとACLの情報をバックアップします。復元はゲームを止め、ファイル内容と所有者を検証してから行います。隔離状態領域の予約記録は実行中のプロセスと対応するため、別環境や再起動後に使用中の記録としてコピーしません。[Door移行の手順](external-games.md#shared-door-isolation)

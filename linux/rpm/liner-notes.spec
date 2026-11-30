@@ -6,7 +6,7 @@
 %endif
 
 Name:           liner-notes
-Version:        0.76.2
+Version:        0.76.3
 Release:        1%{?dist}
 Summary:        Liner notes multi-user bulletin board system
 License:        GPL-3.0-only
@@ -126,6 +126,9 @@ if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || :
 %endif
 
 %changelog
+* Mon Nov 30 2026 Liner Notes contributors - 0.76.3-1
+- Add opt-in shared UID and launch-scoped general Door isolation.
+
 * Sun Nov 29 2026 Liner Notes contributors - 0.76.2-1
 - Prepare terminal menu readability improvements.
 

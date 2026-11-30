@@ -509,5 +509,7 @@ bin/liner-notes-serial
 %%DATADIR%%/scripts/door_isolation.py
 @sample(root,wheel,0755) %%DATADIR%%/door-services/freebsd/liner_notes_door_broker etc/rc.d/liner_notes_door_broker
 @sample(root,wheel,0755) %%DATADIR%%/door-services/freebsd/liner_notes_door_isolation etc/rc.d/liner_notes_door_isolation
+@sample(root,wheel,0755) %%DATADIR%%/door-services/freebsd/liner_notes_door_area etc/rc.d/liner_notes_door_area
+%%ETCDIR%%/door-isolation-shared.json.sample
 %%DATADIR%%/scripts/door_auth_client.py
 %%DATADIR%%/scripts/door_processes.py

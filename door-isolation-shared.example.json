@@ -1,0 +1,8 @@
+{
+  "route": "shared",
+  "bbs_uid": 64964,
+  "socket_gid": 64964,
+  "catalog": "/etc/liner-notes/doors.conf",
+  "socket": "/run/liner-notes-door-isolation/control.sock",
+  "state_dir": "/var/lib/liner-notes-door-isolation"
+}

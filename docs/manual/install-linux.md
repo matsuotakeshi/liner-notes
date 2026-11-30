@@ -33,10 +33,10 @@ Web用`python3-aiohttp`は検証機ではEPELから、`python3-cryptography`はb
 RPMスクリプトでpipや外部ネットワークからライブラリを取得することはありません。
 
 ```sh
-dnf install ./liner-notes-0.76.2-*.x86_64.rpm
+dnf install ./liner-notes-0.76.3-*.x86_64.rpm
 # 必要な場合のみ追加する（debuginfo/debugsourceは通常不要）。
-dnf install ./liner-notes-web-0.76.2-*.x86_64.rpm
-dnf install ./liner-notes-link-0.76.2-*.x86_64.rpm
+dnf install ./liner-notes-web-0.76.3-*.x86_64.rpm
+dnf install ./liner-notes-link-0.76.3-*.x86_64.rpm
 
 systemctl start liner-notes
 systemctl status liner-notes
@@ -66,7 +66,7 @@ SELinuxを無効にして解決する手順は採用しません。なお本体�
 
 0.75の `liner-notes-selinux` は本体とは別に導入する任意RPMです。本体の版と
 ポリシーの版は独立しています。0.75と同じソースから生成・検証した任意RPMは
-`liner-notes-selinux-0.3.0-1.el10.noarch.rpm` です。40桁のソースSHAが本体と一致することを確認します。
+`liner-notes-selinux-0.3.1-1.el10.noarch.rpm` です。40桁のソースSHAが本体と一致することを確認します。
 0.75の標準配布セットへの追加ではなく、[Rocky SELinux policyの成果物](https://github.com/matsuotakeshi/liner-notes/actions/runs/45773929619/artifacts/15095585628)として提供します。
 専用ドメインの動作検証とラベルの扱いは[SELinuxの運用](security.md)を参照してください。
 
@@ -114,7 +114,7 @@ GitHub ActionsのRelease Set Verificationは、同じmainコミットで成功�
 
 ```sh
 sudo dnf install clang gcc make openssl-devel sqlite-devel python3.11 git tar gzip telnet
-git clone --branch v0.76.2 https://github.com/matsuotakeshi/liner-notes.git
+git clone --branch v0.76.3 https://github.com/matsuotakeshi/liner-notes.git
 cd liner-notes
 make CC=clang PYTHON=python3.11
 ```
@@ -273,3 +273,5 @@ Web・リンク・Doorでは対応するプロファイルとテンプレート�
 特権Door起動サービスとBrokerのベースunitは、既存の隔離導入手順に従って管理者が設置します。
 [RockyのSELinuxとDebianのAppArmor](security.md)、
 [停止・解除](operations.md)も参照してください。
+
+一般Doorを専用UIDで運用する場合は、[一般Doorの共通UID隔離](external-games.md#shared-door-isolation)を参照してください。Linuxではcgroup v2を委譲した付属systemdサービスと、導入済みのSELinux・AppArmorの設定を使います。

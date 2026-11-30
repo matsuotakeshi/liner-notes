@@ -7,9 +7,11 @@ is installed setuid. Solaris remains disabled pending contract-based process iso
 """
 import argparse,array,contextlib,errno,fcntl,json,os,pty,resource,secrets,select,signal,socket,stat,struct,sys,time
 from pathlib import Path
+import grp
+import pwd
 from door_broker import peer_uid,secure_path,check_ready,configuration as broker_configuration
 from door_broker_core import identity,positive,auth_generation
-from door_processes import Scope, processes, supported, no_new_privileges
+from door_processes import CgroupScope, Scope, delegated_cgroup, processes, supported, no_new_privileges
 
 class Rejected(ValueError):pass
 
@@ -52,8 +54,91 @@ def read_line(sock,timeout=3):
 
 def send(sock,value):sock.sendall(json.dumps(value,separators=(',',':')).encode()+b'\n')
 
+def shared_identity(bbs):
+    account = pwd.getpwnam('liner_door')
+    uid = positive(account.pw_uid)
+    gid = positive(account.pw_gid)
+    group=grp.getgrgid(gid)
+    if (group.gr_name!='liner_door' or set(group.gr_mem)-{account.pw_name}
+            or uid == bbs or account.pw_shell.rsplit('/',1)[-1] not in ('nologin','false')
+            or set(os.getgrouplist(account.pw_name,gid)) != {gid}):
+        raise Rejected('unsafe shared Door identity')
+    for entry in pwd.getpwall():
+        if entry.pw_name != account.pw_name and (entry.pw_uid == uid or entry.pw_gid == gid):
+            raise Rejected('shared Door account must have a dedicated UID and primary GID')
+    return uid,gid
+
+
+def shared_catalog(path, uid, gid):
+    slots=[];seen=set()
+    with secure_path(path,0).open('rb') as source:
+        while raw := source.readline(4097):
+            if len(raw.removesuffix(b'\n')) > 4095 or b'\0' in raw:
+                raise Rejected('catalog line too long or contains NUL')
+            line=raw.rstrip(b'\n').removesuffix(b'\r')
+            if not line or line.startswith(b'#'):
+                continue
+            fields=line.decode('utf8').split('|')
+            if not 6 <= len(fields) <= 8 or len(seen) == 32:
+                raise Rejected('catalog fields or count')
+            door,level,seconds,exe,cwd,title=fields[:6]
+            if any(not term.isascii() or not term.isdecimal() for term in (door,level,seconds)):
+                raise Rejected('catalog number')
+            door,level,seconds=map(int,(door,level,seconds))
+            if (not 1<=door<=86400 or not 0<=level<=5 or not 1<=seconds<=86400
+                    or door in seen or not title or len(title.encode())>=161
+                    or max(len(exe.encode()),len(cwd.encode()))>=1024
+                    or any(ord(char)<32 or ord(char)==127 for char in title)):
+                raise Rejected('catalog value')
+            seen.add(door)
+            drop=False;nodes=32
+            if len(fields)>6:
+                kind,separator,count=fields[6].partition(':')
+                if (not separator or kind not in ('none','dorinfo1') or not count.isascii()
+                        or not count.isdecimal() or count.startswith('0')):
+                    raise Rejected('catalog slot options')
+                nodes=int(count);drop=kind=='dorinfo1'
+            if len(fields)==8:
+                if (fields[7]!='route=areapc88' or door!=26 or drop
+                        or (exe,cwd)!=('-','-') or not 1<=nodes<=AREA_SLOT_MAX):
+                    raise Rejected('catalog dedicated route')
+                continue
+            if any('..' in Path(field).parts for field in (exe,cwd)):
+                raise Rejected('relative catalog path component')
+            if not 1<=nodes<=32 or not os.access(secure_path(exe,0),os.X_OK):
+                raise Rejected('catalog executable or slot limit')
+            if secure_path(cwd,uid,True).stat().st_uid!=uid:
+                raise Rejected('game directory must belong to liner_door')
+            slots.extend(dict(door=door,level=level,seconds=seconds,exe=exe,cwd=cwd,
+                              drop=drop,node=node,uid=uid,gid=gid,auth=False,
+                              _export_node=node if len(fields)>6 else 0)
+                         for node in range(1,nodes+1))
+    if not slots:
+        raise Rejected('shared Door catalog is empty')
+    return slots
+
+
+def shared_config(config):
+    if set(config)!={'route','bbs_uid','socket','socket_gid','state_dir','catalog'}:
+        raise Rejected('shared Door policy fields')
+    uid,gid=shared_identity(positive(config['bbs_uid']))
+    if positive(config['socket_gid'])==gid:
+        raise Rejected('shared Door must not belong to the socket group')
+    secure_path(Path(config['socket']).parent,0,True)
+    secure_path(config['state_dir'],0,True)
+    endpoint=Path(config['socket'])
+    if not endpoint.is_absolute() or '..' in endpoint.parts or len(os.fsencode(endpoint))>99:
+        raise Rejected('shared Door socket path')
+    config['slots']=shared_catalog(config['catalog'],uid,gid)
+    return config
+
+
 def config_read(path):
     config=json.loads(secure_path(path,0).read_text(encoding='utf8'))
+    if not isinstance(config,dict):
+        raise Rejected('policy must be an object')
+    if config.get('route')=='shared':
+        return shared_config(config)
     if set(config)-{'pools','max_active','route'}!={'bbs_uid','socket','socket_gid','broker_config','state_dir','slots'}:raise Rejected('policy fields')
     policy=broker_configuration(config['broker_config'])
     bbs=positive(config['bbs_uid']);broker=policy['broker_uid'];positive(config['socket_gid'])
@@ -112,6 +197,14 @@ def config_read(path):
         if not os.access(slot['exe'],os.X_OK):raise Rejected('slot path')
         verify_uid_binding(config, slot)
 
+    try:
+        shared = pwd.getpwnam('liner_door')
+    except KeyError:
+        pass
+    else:
+        if (shared.pw_uid in used|set(policy['consumers'])|{bbs,broker}
+                or shared.pw_gid in {config['socket_gid'],policy['socket_gid']}):
+            raise Rejected('dedicated Door and shared Door identities overlap')
     if used!=set(policy['door_uids']):raise Rejected('Broker slot identities differ')
     if used&set(policy['consumers']):raise Rejected('consumer/slot identity collision')
     if 'route' in config:
@@ -291,7 +384,43 @@ def acquire_slot(config, door, level, timing, occupied):
     raise Rejected('no isolated slot')
 
 
+def shared_slot_acquire(config,door,level):
+    directory=Path(config['state_dir'])
+    for slot in config['slots']:
+        if slot['door']!=door or level<slot['level']:
+            continue
+        marker=directory/f"shared-{door}-{slot['node']}"
+        fd=state_file(marker,os.O_CREAT|os.O_RDWR)
+        try:
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            if os.fstat(fd).st_size:
+                continue
+            launch=secrets.token_hex(16)
+            record=(launch+'\
+').encode('ascii')
+            if os.write(fd,record)!=len(record):
+                raise Rejected('incomplete shared Door reservation')
+            os.fsync(fd)
+            parent=os.open(directory,os.O_RDONLY|os.O_DIRECTORY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+            selected=fd
+            fd=None
+            return dict(slot,_launch=launch),selected
+        finally:
+            if fd is not None:
+                os.close(fd)
+    raise Rejected('no shared Door slot')
+
+
 def slot_acquire(config,door,level,*,timing=None):
+    if config.get('route')=='shared':
+        return shared_slot_acquire(config,door,level)
     timing = timing if timing is not None else LaunchTiming()
     if not config.get('_pool_admission'):
         return acquire_slot(config, door, level, timing, ())
@@ -331,7 +460,7 @@ class LaunchTiming:
 
 
 def supervise(config,connection,parent_watch=None):
-    slot=None;lock=None;issuer=None;master=None;slave=None;ticket_read=None;pid=None;run=None;scope=None;phase="request"
+    slot=None;lock=None;issuer=None;master=None;slave=None;ticket_read=None;pid=None;run=None;scope=None;gate_read=None;gate_write=None;phase="request"
     timing=LaunchTiming();timing.mark(phase)
     try:
         connection.settimeout(3);request=read_line(connection)
@@ -340,8 +469,12 @@ def supervise(config,connection,parent_watch=None):
         name=request_check(request,area_slot,capacity)
         phase=timing.mark('slot')
         slot,lock=slot_acquire(config,request['door'],request['level'],timing=timing)
-        # This supervisor is trusted, single-threaded, and owns one unique slot UID.
-        phase=timing.mark('scope');scope=Scope(slot['uid'])
+        phase=timing.mark('scope')
+        if '_launch' in slot and sys.platform.startswith('linux'):
+            scope=CgroupScope(config['_cgroup'],slot['_launch'])
+            gate_read,gate_write=os.pipe()
+        else:
+            scope=Scope(slot['uid'])
         token=None
         phase=timing.mark('broker')
         if slot['auth']:issuer,token=broker_open(config,request,slot)
@@ -360,7 +493,7 @@ def supervise(config,connection,parent_watch=None):
         master,slave=pty.openpty();fcntl.ioctl(slave,termios_TIOCSWINSZ(),struct.pack('HHHH',request['rows'],request['columns'],0,0))
         env={'PATH':'/usr/local/bin:/usr/bin:/bin','TERM':'xterm','LANG':'C.UTF-8','HOME':str(run) if '_nodes' in slot else slot['cwd'],
              'LINER_USER_ID':str(request['user']),'LINER_USER':name,'LINER_DOOR_ID':str(slot['door']),
-             'LINER_DOOR_NODE':str(slot['node']),'LINER_DOOR_DROP_DIR':str(run) if slot['drop'] else '',
+             'LINER_DOOR_NODE':str(slot.get('_export_node',slot['node'])),'LINER_DOOR_DROP_DIR':str(run) if slot['drop'] else '',
              'COLUMNS':str(request['columns']),'LINES':str(request['rows'])}
         if '_nodes' in slot:env['TMPDIR']=str(run)
         if token:env['LINER_AUTH_FD']='3' # descriptor number only, never the credential
@@ -368,6 +501,10 @@ def supervise(config,connection,parent_watch=None):
         pid=os.fork()
         if pid==0:
             try:
+                if gate_read is not None:
+                    os.close(gate_write)
+                    if os.read(gate_read,1)!=b'1':os._exit(126)
+                    os.close(gate_read)
                 os.setsid();signal.signal(signal.SIGTERM,signal.SIG_DFL);signal.signal(signal.SIGINT,signal.SIG_DFL);import termios
                 fcntl.ioctl(slave,termios.TIOCSCTTY,0)
                 for fd in (0,1,2):os.dup2(slave,fd)
@@ -380,6 +517,11 @@ def supervise(config,connection,parent_watch=None):
                 resource.setrlimit(resource.RLIMIT_CORE,(0,0));resource.setrlimit(resource.RLIMIT_NOFILE,(64,64));resource.setrlimit(resource.RLIMIT_CPU,(slot['seconds'],slot['seconds']+1))
                 os.chdir(slot['cwd']);os.execve(slot['exe'],[slot['exe']],env)
             except BaseException:os._exit(126)
+        if gate_read is not None:
+            os.close(gate_read);gate_read=None
+            scope.attach(pid)
+            os.write(gate_write,b'1')
+            os.close(gate_write);gate_write=None
         os.close(slave);slave=None
         if ticket_read is not None:os.close(ticket_read);ticket_read=None
         phase=timing.mark('handoff')
@@ -405,7 +547,7 @@ def supervise(config,connection,parent_watch=None):
         try:
             if issuer:issuer.close() # invalidate even consumed leases before cleanup
             cleanup_phase='descriptors'
-            for fd in (master,slave,ticket_read):
+            for fd in (master,slave,ticket_read,gate_read,gate_write):
                 if fd is not None:os.close(fd)
             cleanup_phase='scope-stop'
             if scope:scope.stop()
@@ -501,6 +643,8 @@ def main():
         config=config_read(args.config);endpoint=Path(config['socket'])
         if args.check_ready:check_ready(endpoint,0);return
         if args.check_config:return
+        if config.get('route')=='shared' and sys.platform.startswith('linux'):
+            config['_cgroup']=delegated_cgroup()
     except (ValueError,OSError,KeyError,TypeError):parser.exit(1,'Isolation policy or service rejected.\n')
     if endpoint.exists() or endpoint.is_symlink():parser.exit(1,'Socket exists; verify the old supervisor is stopped.\n')
     try:

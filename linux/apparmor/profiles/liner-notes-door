@@ -6,8 +6,10 @@ profile liner-notes-door {
   # Template for one isolated game. Clone with a unique name for each game.
   /usr/libexec/liner-notes/doors/example mr,
   /var/lib/liner-notes-door-slots/example/{,**} rwk,
+  owner /var/lib/liner-notes-doors/{,**} rwk,
   /var/lib/liner-notes-door-isolation/run-*/ r,
   /var/lib/liner-notes-door-isolation/run-*/DORINFO1.DEF r,
+  owner /var/lib/liner-notes-door-isolation/run-*/** rwk,
   /dev/pts/[0-9]* rw,
   deny network inet,
   deny network inet6,

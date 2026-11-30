@@ -82,6 +82,7 @@ def install(destdir,prefix,python,unitdir='/usr/local/lib/systemd/system'):
             name=page['id']+'.md';put(docdir+'/manual/'+name,(manual/name).read_bytes())
         put(docdir+'/manual/LICENSE',(ROOT/'LICENSE').read_bytes())
         put(docdir+'/index.md',index.encode('utf8'))
+    put(config+'/door-isolation-shared.json',(ROOT/'door-isolation-shared.example.json').read_bytes(),sample=True)
     put(config+'/link.toml',(ROOT/'link.example.toml').read_bytes(),sample=True)
     put(config+'/link-accounts.conf',(ROOT/'link-accounts.example.conf').read_bytes(),sample=True)
     put(share+'/LICENSE',(ROOT/'LICENSE').read_bytes())

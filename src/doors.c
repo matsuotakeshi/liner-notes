@@ -97,7 +97,7 @@ static int door_limit(int resource,rlim_t soft,rlim_t hard) {
 }
 static int door_paths_valid(void *context,const DoorSpec *game) {
     struct stat st;(void)context;
-    if(game->route==DOOR_ROUTE_AREAPC88)return 1; /* Only the supervisor sees executable paths. */
+    if(game->route==DOOR_ROUTE_AREAPC88 || isolation_enabled())return 1; /* The launcher validates private game paths. */
     return !stat(game->exe,&st) && S_ISREG(st.st_mode) && !access(game->exe,X_OK)
         && !stat(game->dir,&st) && S_ISDIR(st.st_mode);
 }

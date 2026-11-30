@@ -31,6 +31,7 @@
 /usr/libexec/liner-notes/door-broker -- gen_context(system_u:object_r:liner_notes_broker_exec_t,s0)
 /usr/libexec/liner-notes/door-isolation -- gen_context(system_u:object_r:liner_notes_isolation_exec_t,s0)
 /etc/liner-notes/door-broker\.json -- gen_context(system_u:object_r:liner_notes_broker_etc_t,s0)
+/etc/liner-notes/doors\.conf -- gen_context(system_u:object_r:liner_notes_door_catalog_t,s0)
 /etc/liner-notes/door-isolation\.json -- gen_context(system_u:object_r:liner_notes_isolation_etc_t,s0)
 /run/liner-notes-door-broker(/.*)? gen_context(system_u:object_r:liner_notes_broker_run_t,s0)
 /run/liner-notes-door-isolation(/.*)? gen_context(system_u:object_r:liner_notes_isolation_run_t,s0)
