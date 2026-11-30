@@ -106,6 +106,11 @@ def no_new_privileges():
         raise OSError('Privilege isolation unsupported on this OS')
 
 
+def linux_subreaper():
+    if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
+        raise OSError('subreaper unavailable')
+
+
 class Scope:
     """Created in a single-use supervisor child before it forks any Door."""
     def __init__(self, uid):
@@ -114,8 +119,7 @@ class Scope:
         if self.freebsd:
             procctl(2)  # PROC_REAP_ACQUIRE
         elif sys.platform.startswith('linux'):
-            if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
-                raise OSError('subreaper unavailable')
+            linux_subreaper()
         else:
             raise OSError('Process isolation unsupported on this OS')
 
@@ -156,5 +160,55 @@ class Scope:
             self.reap()
             if not self.active():
                 self.reap()
+                return
+            time.sleep(.05)
+
+
+def delegated_cgroup():
+    """Locate the system service's delegated cgroup v2 subtree."""
+    rows = Path('/proc/self/cgroup').read_text().splitlines()
+    unified = [row.removeprefix('0::') for row in rows if row.startswith('0::')]
+    if len(unified) != 1:
+        raise OSError('cgroup v2 is required for shared Door isolation')
+    relative = Path(unified[0])
+    if not relative.is_absolute() or relative == Path('/') or '..' in relative.parts:
+        raise OSError('a dedicated system service cgroup is required')
+    root = Path('/sys/fs/cgroup').joinpath(*relative.parts[1:])
+    if root.stat().st_uid != 0 or root.stat().st_mode & 0o022:
+        raise OSError('unsafe Door cgroup ownership')
+    if not all((root / name).is_file() for name in ('cgroup.procs','cgroup.events','cgroup.kill')):
+        raise OSError('cgroup v2 launch and kill controls are required')
+    return root
+
+
+class CgroupScope:
+    """Only descendants assigned to this launch's root-owned cgroup are killed."""
+    def __init__(self, root, launch):
+        linux_subreaper()
+        self.path = root / ('liner-door-' + launch)
+        self.path.mkdir(mode=0o700)
+        try:
+            if not (self.path / 'cgroup.kill').is_file():
+                raise OSError('launch cgroup cannot kill its descendants')
+        except BaseException:
+            self.path.rmdir()
+            raise
+
+    def attach(self, pid):
+        (self.path / 'cgroup.procs').write_text(str(pid), encoding='ascii')
+
+    def stop(self):
+        (self.path / 'cgroup.kill').write_text('1', encoding='ascii')
+        while True:
+            events = dict(row.split() for row in (self.path / 'cgroup.events').read_text().splitlines())
+            if events['populated'] == '0':
+                # cgroup.events excludes zombies. Reap the original child
+                # and any orphaned descendants before releasing the slot.
+                while True:
+                    try:
+                        os.waitpid(-1, 0)
+                    except ChildProcessError:
+                        break
+                self.path.rmdir()
                 return
             time.sleep(.05)

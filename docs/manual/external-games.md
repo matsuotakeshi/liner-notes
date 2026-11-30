@@ -33,34 +33,45 @@
 
 TelnetのNAWS通知によるサイズ変更は、Door実行中もPTYへ反映します。
 
-## FreeBSDのDoor隔離設定
+<a id="shared-door-isolation"></a>
 
-v0.76.1では、rc.confの
-`liner_notes_door_isolation_socket="/var/run/liner-notes-door-isolation/control.sock"`
-で本体の `--door-isolation-socket` を指定できます。既定は空欄で、従来の起動方式を使用します。
-有効にすると登録済みの全Doorが隔離の対象になります。チケットを使わないDoorにも
-専用の実行UIDと実行枠が必要です。実行枠未設定のゲームに対して、従来の起動方式へ自動で戻ることはありません。
+## 一般Doorの共通UID隔離
 
-v0.76.1のpkgは `liner_notes_door_broker` と `liner_notes_door_isolation` を既定で無効の
-rc.dサービスとして配置します。専用アカウント、ポリシー、ディレクトリ、各ゲームの保存先は
-設置者が事前に確認します。運用前に隔離環境で、すべての登録ゲームが必要な権限だけで動作することを検証してください。
-v0.76では付属サンプルを管理者が別途設置する方式です。
+FreeBSD、Rocky Linux、Debianでは、一般Doorを共通の専用OSアカウント `liner_door` で実行できます。Broker、チケット、ゲーム別のOSアカウントは不要です。ゲームは引き続きGAMEメニューの同じ番号で起動します。FreeBSDは起動ごとのreaper、Linuxはsystemdが委譲したcgroup v2で別セッション化した子孫を含めて回収します。Solarisでは従来の通常Doorを使います。
 
-隔離環境ではBroker、Isolation、BBSの順に起動し、停止は逆順です。手動起動では必要な各サービスを
-明示的に操作します。初回確認では `service liner_notes_door_broker onestart`、
-`service liner_notes_door_isolation onestart` を順に実行し、それぞれ `onestatus` を確認します。
-その後、隔離ソケットを指定したBBSを起動します。通常運用の `start`、`stop`、`restart`、
-`status` は各rc.dサービス名で実行できます。
+同じUIDで動く一般Door同士は保存データ、一時ファイル、他方の同一UIDプロセスにアクセスできる場合があります。BBSやリンク、Web、Brokerの設定・DB・鍵は共有領域の外に置き、BBS用グループに `liner_door` を加えないでください。LinuxのSELinux・AppArmorとsystemdの保護も維持します。
 
-起動や停止に失敗したら、既定では `/var/log/liner_notes_door_broker.log` と
-`/var/log/liner_notes_door_isolation.log` を確認します。残留ソケットやBUSY記録がある場合は、
-所有プロセス、対象UIDの子孫、実行枠の記録を照合し、設置者が復旧方針を決めるまで再利用しません。
+### 導入・移行
 
-開発中のゲーム別UIDプールでは、同じゲームの中だけで専用UIDを再利用します。
-ゲーム内のノード数と、実際に同時起動できるUID数は別々に設定します。
-全体上限の `max_active` は任意です。省略すると別途の全体上限は設けず、
-利用可能な実行枠で制限します。空き枠がない場合は起動を拒否します。
-ノード番号に結びつく保存データがあるゲームでは、移行を検証するまで固定枠を使用します。
+1. 一般Doorを停止し、`doors.conf`、各ゲームのデータ、サービス設定を所有者・ACLも含めてバックアップします。
+2. `liner_door` のUID/GIDとグループ所属を確認します。未作成の場合だけ、FreeBSDでは `pw groupadd liner_door` と `pw useradd liner_door -g liner_door -d /nonexistent -s /usr/sbin/nologin`、Linuxでは `groupadd --system liner_door` と `useradd --system -g liner_door -d /nonexistent -s /usr/sbin/nologin liner_door` を実行します。数値を固定しません。
+3. ゲームの作業ディレクトリを `liner_door` 所有にします。既存配置も使えます。保存先を列挙して必要なファイルだけ所有権を移し、既存のセーブ、ランキング、世界DBは保持します。実行ファイル、ラッパーとその親はroot管理にします。
+4. BBSと共通の `doors.conf` とその親をroot管理にします。BBSの読み取り権と `liner_door` の変更不可を確認します。通常の6項目ではゲームへの論理ノード通知は0のままで、隔離の内部上限は32です。明示した `none:N`、`dorinfo1:N` の上限とノード番号はそのまま適用します。
+5. 配布された `door-isolation-shared.json.sample` を参考に、root所有・0600の `door-isolation.json` を作ります。次の例はFreeBSDです。UID/GIDは実機の `id -u liner_notes` と `id -g liner_notes` に合わせます。
+
+```json
+{
+  "route": "shared",
+  "bbs_uid": 64964,
+  "socket_gid": 64964,
+  "catalog": "/usr/local/etc/liner-notes/doors.conf",
+  "socket": "/var/run/liner-notes-door-isolation/control.sock",
+  "state_dir": "/var/db/liner-notes-door-isolation"
+}
+```
+
+FreeBSDでは `install -d -o root -g wheel -m 0711 /var/db/liner-notes-door-isolation` で状態ディレクトリを作ります。サービスが既定のソケット用ディレクトリを起動時に作成します。先に `service liner_notes_door_isolation onestart` と `onestatus` で確認し、次の設定を反映します。
+
+```sh
+sysrc liner_notes_door_isolation_enable=YES
+sysrc liner_notes_door_isolation_socket=/var/run/liner-notes-door-isolation/control.sock
+```
+
+Linuxは配布サンプルの `/run` と `/var/lib` を使い、設定を `/etc/liner-notes/door-isolation.json` に置きます。付属の `door-services/liner-notes-door-isolation.service` を `/etc/systemd/system/` に設置し、`systemctl daemon-reload`、`systemctl start liner-notes-door-isolation`、`systemctl status liner-notes-door-isolation` の順に確認します。BBSの既存追加引数に `--door-isolation-socket /run/liner-notes-door-isolation/control.sock` を加えます。独自のゲーム保存先は、必要なディレクトリをサービスの `ReadWritePaths=` とローカルMAC設定に個別追加します。
+
+配布ランチャーの `--config FILE --check-config` でポリシー、カタログと実行アカウントを検査でき、起動後は `--check-ready` でソケットのpeerを確認できます。最初のBBS再起動後に、セーブ・再開、合流中の2ゲームで一方だけを終了、テスト用のBBS原本へのアクセス拒否を試します。確認後にLinuxでは `systemctl enable liner-notes-door-isolation` を実行します。切り戻す場合はBBSを止め、隔離サービスが全ゲームを回収したことを確認してから、保存した設定と必要なゲームファイルの所有者・ACLを戻します。
+
+ゲームが実行中に監督プロセスを失った場合や枠の状態を確認できない場合、状態領域の `shared-ゲーム番号-ノード` に残る予約を再利用しません。状態の特定にはFreeBSDのサービスログ、Linuxの `journalctl -u liner-notes-door-isolation`、予約の起動識別子を使います。別ゲームを止めず、該当起動の子孫が終了済みと特定できてから復旧します。ゲームがドロップファイルのディレクトリに追加ファイルを残した場合は、自動で再帰削除せず、対象を確認して設置者が片付けます。
 
 BBSと同じ幅20〜240列・高さ5〜100行を使い、範囲外（0を含む）は各方向を
 80列／24行へ戻します。NAWS未通知の場合は現在の会員設定・既定サイズを保持します。
@@ -79,7 +90,7 @@ StarRoute Tradersは[専用連携手順](starroute-integration.md)を参照し�
 
 ## 汎用ドロップファイルと同時起動枠
 
-次期版のFreeBSD向けAREA-PC88ロビー追加は、[専用経路の導入手順](#areapc88-lobby)を参照してください。
+FreeBSD向けAREA-PC88ロビー追加は、[専用経路の導入手順](#areapc88-lobby)を参照してください。
 
 既存の6項目の設定は変更不要です。必要なゲームだけ7項目目を追加します。
 
@@ -109,7 +120,7 @@ StarRoute Tradersは[専用連携手順](starroute-integration.md)を参照し�
 専用経路を含む版のFreeBSD pkgが必要です。0.76.2の公開版は8項目形式に対応していません。
 ロビーは既存のGAME一覧の26番に表示されます。単独版21番と既存の設定行はそのまま使えます。
 専用経路は既定で無効です。停止中や設定不一致なら26番の起動がエラーになり、ゲーム一覧で操作を続けられます。
-有効にする局では全Door隔離の `liner_notes_door_isolation_socket` を空にします。従来DoorはBBSと同じUIDで動く信頼済みプログラムです。
+一般Doorの共通UID隔離と併用できます。それぞれ異なるソケット・状態ディレクトリ・OSアカウントを使用します。
 従来Doorが侵害されると、BBSが読み書きできる会員情報や記事、BBSを送信元とする認証要求にも影響が及びます。
 
 ### 事前確認とバックアップ
@@ -223,15 +234,14 @@ fi
 ```
 
 Liner Notesは有効化時にBrokerとIsolationの既定ソケットディレクトリを起動時に作ります。
-設定を `/etc/rc.conf` に保存して再起動時にも反映します。
+設定を `/etc/rc.conf` に保存して再起動時にも反映します。従来のサービスでロビーを起動していた場合は、先に停止し、専用の `liner_notes_door_area` へ設定を移します。一般Doorと併用する場合は状態ディレクトリを分けます。
 
 ```sh
 sysrc liner_notes_door_broker_enable=YES
 sysrc liner_notes_door_broker_run_user=ln_area_broker
 sysrc liner_notes_door_broker_config=/usr/local/etc/liner-notes/area/broker.json
-sysrc liner_notes_door_isolation_enable=YES
-sysrc liner_notes_door_isolation_config=/usr/local/etc/liner-notes/area/isolation.json
-sysrc liner_notes_door_isolation_socket=''
+sysrc liner_notes_door_area_enable=YES
+sysrc liner_notes_door_area_config=/usr/local/etc/liner-notes/area/isolation.json
 sysrc liner_notes_areapc88_enable=YES
 sysrc liner_notes_areapc88_isolation_socket=/var/run/liner-notes-area/control.sock
 ```
@@ -255,7 +265,7 @@ Broker、Isolation、ゲームサーバー、BBSの順で起動・確認しま�
 
 ```sh
 service liner_notes_door_broker start && service liner_notes_door_broker status
-service liner_notes_door_isolation start && service liner_notes_door_isolation status
+service liner_notes_door_area start && service liner_notes_door_area status
 service areapc88d start && service areapc88d status
 service liner_notes start && service liner_notes status
 ```
@@ -263,11 +273,11 @@ service liner_notes start && service liner_notes status
 隔離環境で再起動後も状態を確認します。端末から既存の21番を起動・終了し、26番では認証済みのテスト会員2人で同時に接続します。
 TelnetとSSHでGAMEへの復帰、端末サイズ変更、3人目の拒否、既存テストパイロットの再接続、サービス停止後の21番の動作を確認します。
 26番で失敗した場合は、サービスの `status`、`/var/log/liner_notes_door_broker.log`、
-`/var/log/liner_notes_door_isolation.log`、ゲームサーバーのログを確認します。
+`/var/log/liner_notes_door_area.log`、ゲームサーバーのログを確認します。
 残留ソケットやBUSYの枠は、所有するサービスと対象UIDのプロセスが停止したことを確認してから復旧します。
 
-26番だけ停止する場合は `service liner_notes_door_isolation stop` を実行できます。
-次回起動でも停止する場合は `sysrc liner_notes_areapc88_enable=NO liner_notes_door_isolation_enable=NO liner_notes_door_broker_enable=NO` とします。
+26番だけ停止する場合は `service liner_notes_door_area stop` を実行できます。
+次回起動でも停止する場合は `sysrc liner_notes_areapc88_enable=NO liner_notes_door_area_enable=NO liner_notes_door_broker_enable=NO` とします。
 旧版へ戻す場合は、BBS、ゲームサーバー、Isolation、Brokerの順に停止し、26番の新形式の行を除去します。
 バックアップしたrc設定とDoorカタログを差分確認のうえ復元してから、旧版の従来手順で起動します。
 切り戻しで世界のDBを初期化・上書きしたり、既存Doorの保存データを復元したりする必要はありません。

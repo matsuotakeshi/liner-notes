@@ -97,8 +97,8 @@ liner_notes_ready()
 liner_notes_validate_isolation()
 {
     if checkyesno liner_notes_areapc88_enable; then
-        if [ -n "$liner_notes_door_isolation_socket" ]; then
-            echo "AREA-PC88 dedicated routing and global Door isolation are mutually exclusive." >&2
+        if [ "$liner_notes_door_isolation_socket" = "$liner_notes_areapc88_isolation_socket" ]; then
+            echo "AREA-PC88 and general Door isolation require distinct sockets." >&2
             return 1
         fi
         case "$liner_notes_areapc88_isolation_socket" in

@@ -133,3 +133,7 @@ Doorは別UIDの隔離経路を使い、管理者がゲームごとに実行フ�
 Door起動用の有効化例ではsystemdでもソケットファミリーをAF_UNIXに限定します。
 接続先・ソケット利用者は、運用上のファイアウォール、Unix権限とアプリケーション側の確認を併用します。
 導入は[Linuxの導入](install-linux.md)、独自配置は[設定](configuration.md)を参照してください。
+
+## 一般DoorとBBS本体の権限分離
+
+`liner_door` の専用UID/GIDでBBSの会員・記事・メール・鍵から一般Doorを分離できます。同一UIDの一般Door間では保存データやプロセスの機密性を保証しません。SELinux・AppArmorとsystemdの保護は引き続き適用します。[一般Doorの導入と移行](external-games.md#shared-door-isolation)

@@ -50,3 +50,29 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: docker run --rm -v "$PWD:/source:ro" "$IMAGE" bash /source/ci/linux.sh
+
+  shared-door:
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Require a successful scope decision
+        env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          BUILD: ${{ needs.changes.outputs.build }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$BUILD" in true|false) ;; *) exit 1 ;; esac
+      - uses: actions/checkout@v4
+        if: ${{ needs.changes.outputs.build == 'true' }}
+      - name: Shared UID Door isolation on delegated Linux cgroup v2
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        run: |
+          fixture_id=$(python3 tests/test_shared_door_native.py --allocate-fixture-id)
+          sudo groupadd --system --gid "$fixture_id" liner_door
+          sudo useradd --system --uid "$fixture_id" --gid liner_door --home-dir /nonexistent --shell /usr/sbin/nologin liner_door
+          sudo systemd-run --wait --pipe --collect --unit=liner-shared-door-ci --property=Delegate=yes \
+            --property=NoNewPrivileges=yes --property=ReadOnlyPaths=/sys/fs/cgroup \
+            --property=ReadWritePaths=/sys/fs/cgroup/system.slice/liner-shared-door-ci.service \
+            --setenv=LINER_DOOR_DISPOSABLE_TEST=1 /usr/bin/python3 "$PWD/tests/test_shared_door_native.py"

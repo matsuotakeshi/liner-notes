@@ -1,6 +1,6 @@
 %{!?policy_release:%global policy_release 1}
 Name:           liner-notes-selinux
-Version:        0.3.0
+Version:        0.3.1
 Release:        %{policy_release}%{?dist}
 Summary:        Confined SELinux domains for Liner Notes
 License:        GPL-3.0-only
@@ -70,5 +70,8 @@ fi
 %{_sbindir}/liner-notes-selinux
 
 %changelog
+* Mon Nov 30 2026 Liner Notes contributors - 0.3.1-1
+- Permit delegated cgroup v2 operations in the isolated Door launcher domain.
+
 * Mon Nov 09 2026 Liner Notes contributors - 0.1.0-1
 - Explicitly installed separated domains, preserving local mapping and services.

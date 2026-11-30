@@ -1,5 +1,5 @@
 PORTNAME=	liner-notes
-DISTVERSION=	0.76.2
+DISTVERSION=	0.76.3
 CATEGORIES=	comms
 MASTER_SITES=	https://github.com/matsuotakeshi/liner-notes/releases/download/v${DISTVERSION}/
 DISTNAME=	liner-notes-${DISTVERSION}
@@ -78,6 +78,10 @@ do-install:
 .for service in liner_notes_door_broker liner_notes_door_isolation
 	${INSTALL_SCRIPT} ${WRKDIR}/${service} ${STAGEDIR}${DATADIR}/door-services/freebsd/${service}
 .endfor
+	${SED} -e 's/liner_notes_door_isolation/liner_notes_door_area/g' \
+		-e 's@/door-isolation.json@/area/isolation.json@g' \
+		${WRKDIR}/liner_notes_door_isolation > ${WRKDIR}/liner_notes_door_area
+	${INSTALL_SCRIPT} ${WRKDIR}/liner_notes_door_area ${STAGEDIR}${DATADIR}/door-services/freebsd/liner_notes_door_area
 	${INSTALL_DATA} ${WRKSRC}/webui/bbs_transport.py ${STAGEDIR}${DATADIR}/scripts/bbs_transport.py
 	${INSTALL_DATA} ${WRKSRC}/ports/test-resume.py ${STAGEDIR}${DATADIR}/scripts/check-resume.py
 	${INSTALL_SCRIPT} ${WRKSRC}/scripts/liner-notes-ssh ${STAGEDIR}${PREFIX}/bin/liner-notes-ssh
@@ -86,6 +90,9 @@ do-install:
 .endfor
 	${MKDIR} ${STAGEDIR}${ETCDIR} ${STAGEDIR}${DATADIR}/menus ${STAGEDIR}${DATADIR}/help/ja ${STAGEDIR}${DATADIR}/help/en
 	${INSTALL_DATA} ${WRKDIR}/doors.conf ${STAGEDIR}${ETCDIR}/doors.conf.sample
+	${SED} -e 's@/etc/liner-notes@${ETCDIR}@g' -e 's@/var/lib/@/var/db/@g' \
+		-e 's@"/run/@"/var/run/@g' ${WRKSRC}/door-isolation-shared.example.json \
+		> ${STAGEDIR}${ETCDIR}/door-isolation-shared.json.sample
 	${INSTALL_SCRIPT} ${WRKSRC}/scripts/door_guess.py ${STAGEDIR}${DATADIR}/scripts/door_guess.py
 	${INSTALL_SCRIPT} ${WRKSRC}/scripts/door_clans.sh ${STAGEDIR}${DATADIR}/scripts/door_clans.sh
 	${INSTALL_DATA} ${WRKSRC}/limits.example.conf ${STAGEDIR}${ETCDIR}/limits.conf.sample

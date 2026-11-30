@@ -118,3 +118,5 @@ Unix所有者・モード、systemdの `ReadWritePaths` などでもアクセス
 証跡と設定を照合し、正規操作に必要な実パスだけをローカル追加設定へ反映して
 構文検査、再読込、再試験を行います。制約の全体無効化やログに出た全操作の許可は避けます。
 起動に失敗したときは、対応するプロファイルがカーネルにロードされていることも確認します。
+
+一般Doorで起動拒否が出たときは、rootで隔離ランチャーの `--check-config` と `--check-ready` を実行します。Linuxでは委譲されたcgroup v2、SELinux・AppArmor拒否ログ、FreeBSDではrc.dの状態とreaperのエラーを調べます。枠の状態が不明なときは、その起動の子孫が終了したことを確認してから該当する予約だけを復旧します。[Doorの復旧](external-games.md#shared-door-isolation)
