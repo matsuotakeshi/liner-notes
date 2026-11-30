@@ -6,14 +6,14 @@ static char isolation_socket[100],area_socket[100];
 static int area_enabled(void) { return *area_socket!=0; }
 int doors_areapc88_config(const char *path) {
 #ifdef __FreeBSD__
-    if(!path || path[0]!='/' || strlen(path)>=sizeof(area_socket) || *isolation_socket)return 0;
+    if(!path || path[0]!='/' || strlen(path)>=sizeof(area_socket) || !strcmp(path,isolation_socket))return 0;
     strcpy(area_socket,path);return 1;
 #else
     (void)path;return 0;
 #endif
 }
 int doors_isolation_config(const char *path) {
-    if(!path || path[0]!='/' || strlen(path)>=sizeof(isolation_socket) || area_enabled())return 0;
+    if(!path || path[0]!='/' || strlen(path)>=sizeof(isolation_socket) || !strcmp(path,area_socket))return 0;
     strcpy(isolation_socket,path);return 1;
 }
 static int isolation_enabled(void) { return *isolation_socket!=0; }
