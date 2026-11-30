@@ -27,6 +27,16 @@ TITLES = {
     "wani-bbs": ("WANI-BBS | /", "WANI-BBS | /"),
     "net-cock": ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
     "vs": ("VS | Main", "VS | 主メニュー"),
+    "ktbbs": ("KTBBS | Main", "KTBBS | 主メニュー"),
+    "ktbbs-read": ("KTBBS | Read", "KTBBS | 読書"),
+    "ktbbs-files": ("KTBBS | Files", "KTBBS | ファイル"),
+    "ktbbs-chat": ("KTBBS | Chat", "KTBBS | チャット"),
+}
+KTBBS_HEADINGS = {
+    "ktbbs": ("Messages", "記事・メール"),
+    "ktbbs-read": ("Browse", "読む・探す"),
+    "ktbbs-files": ("Browse", "一覧・検索"),
+    "ktbbs-chat": ("Members", "会員"),
 }
 SGR = re.compile(r"\x1b\[[0-9:;]*m")
 
@@ -57,24 +67,38 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                 def record(name, payload, title=None):
                     screen = payload.decode("utf-8")
                     if title:
-                        before, marker, after = screen.partition(title)
-                        assert marker, (name, screen)
-                        screen = marker + after
-                        assert PASSWORD not in before
+                        title_at = screen.find(title)
+                        assert title_at >= 0, (name, screen)
+                        start = screen.rfind("\n", 0, title_at) + 1
+                        assert PASSWORD not in screen[:start]
+                        screen = screen[start:]
                     screen = "\r\n".join(line for line in screen.split("\r\n")
                                            if not any(message in line for message in (
                                                "UI preference saved.", "UIの希望設定を保存しました。")))
                     assert PASSWORD not in screen
                     widths = [cell_count(line) for line in screen.splitlines()]
-                    if not baseline and (title or name in ("rtbbs", "ktbbs")):
+                    separators = []
+                    if not baseline and (title or name == "rtbbs"):
                         assert max(widths) <= width, (name, width, screen)
                         if width == 80 and name != "rtbbs":
                             assert len(widths) <= height, (name, screen)
+                    if not baseline and name in KTBBS_HEADINGS:
+                        lines = screen.splitlines()
+                        assert lines[0].strip() == title, (name, width, screen)
+                        assert lines[1].startswith(KTBBS_HEADINGS[name][index]), screen
+                        assert "\x1b" not in screen, (name, screen)
+                        separators = [[cell_count(line[:i]) + 1 for i, char in enumerate(line) if char == "|"]
+                                      for line in lines[2:] if " | " in line]
+                        if width >= 80:
+                            assert separators and all(row == [26, 53] for row in separators), (name, screen)
+                        if width == 40:
+                            assert all(len(row) < 2 for row in separators), (name, screen)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"
                         (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
                         records.append({"name": name, "language": language, "columns": width, "rows": height,
-                                        "max_width": max(widths), "lines": len(widths)})
+                                        "max_width": max(widths), "lines": len(widths),
+                                        "section_dividers": separators})
 
                 with closing(start()) as server, closing(Raw(server.port)) as raw:
                     auth(raw, "visitor", True)
@@ -100,6 +124,21 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             record("mmm-extensions", client.cmd("LN", prompt))
                             record("mmm-selector", client.cmd("UI", prompt))
                             client.cmd("UI CANCEL", prompt)
+                        if profile == "ktbbs":
+                            client.cmd("R 1", b"READ> ")
+                            record("ktbbs-read", client.cmd("?", b"READ> "),
+                                   TITLES["ktbbs-read"][index] if not baseline else None)
+                            client.cmd("0", prompt)
+                            client.cmd("F", b"File board (" if language == "en" else "保管庫 (".encode())
+                            client.until(b"> ")
+                            client.cmd("", b"FILE> ")
+                            record("ktbbs-files", client.cmd("?", b"FILE> "),
+                                   TITLES["ktbbs-files"][index] if not baseline else None)
+                            client.cmd("0", prompt)
+                            client.cmd("C", b"CHAT> ")
+                            record("ktbbs-chat", client.cmd("?", b"CHAT> "),
+                                   TITLES["ktbbs-chat"][index] if not baseline else None)
+                            client.cmd("//", prompt)
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
     print("PASS terminal menu capture: 8 profiles, 2 languages and 5 sizes")
