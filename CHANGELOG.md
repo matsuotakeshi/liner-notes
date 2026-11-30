@@ -2,6 +2,8 @@
 
 ## 0.76.3
 
+- 検証CIにDebian 12とUbuntuの手動検証を追加し、Debian 13は既存の自動検証で使用する。
+
 - 一般DoorをBrokerなしで共通の `liner_door` UID/GIDへ隔離する任意設定を追加。FreeBSDはreaper、Linuxは起動ごとのcgroup v2で子孫を回収し、FreeBSDではAREA-PC88の専用認証経路と併用できる。
 
 - AREA-PC88専用Doorの運用枠を1〜256で設定可能にし、BBS全体の同時接続は既定128のまま最大320まで設定できるようにした。

@@ -221,6 +221,8 @@ sudo /opt/liner-notes-link-python/bin/pip install -r link-requirements.txt
 
 Debian 13（trixie）amd64用に、本体・Web・リンクの3パッケージを生成できます。配置はRPMと同じ `/usr`、`/etc/liner-notes`、`/var/lib/liner-notes` です。Webには `python3-aiohttp >= 3.11`、リンクには `python3-cryptography >= 43` が必要です。Debian 12やUbuntuへの同一DEBの流用は検証していません。
 
+開発用の `Debian / Ubuntu Build and Test` では、Debian 13・Debian 12・Ubuntuを個別に選び、ソースからのビルドと回帰試験を実行できます。定常CIの対象はDebian 13です。
+
 使い捨てのDebian 13環境で次を実行します。
 
 ```sh

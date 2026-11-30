@@ -16,17 +16,20 @@ import sys
 import threading
 import time
 
-from native_remote import RESULT, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
+from native_remote import DEBIAN_VERSIONS, RESULT, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
 from solaris_package import ARCHIVE as SOLARIS_ARCHIVE, RECEIPT as SOLARIS_RECEIPT
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "freebsd": ("takeshi@10.0.0.50", "/home/ci/.ssh/id_ed25519_freebsd_ci"),
     "rocky": ("ci-test@10.0.0.51", "/home/ci/.ssh/id_ed25519_rocky_ci"),
-    "debian": ("ci-test@10.0.0.59", "/home/ci/.ssh/id_ed25519_debian_ci"),
+    "debian12": ("ci-test@10.0.0.61", "/home/ci/.ssh/id_ed25519_debian12_ci"),
+    "debian13": ("ci-test@10.0.0.59", "/home/ci/.ssh/id_ed25519_debian_ci"),
+    "ubuntu": ("ci-test@10.0.0.53", "/home/ci/.ssh/id_ed25519_ubuntu_ci"),
     "solaris": ("ci-test@10.0.0.52", "/home/ci/.ssh/id_ed25519_solaris_ci"),
 }
-DEFAULT_TARGETS = ("freebsd", "rocky", "debian")
+DEFAULT_TARGETS = ("freebsd", "rocky", "debian13")
+TARGETS["debian"] = TARGETS["debian13"]
 
 
 def timestamp():
@@ -171,7 +174,7 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             worker_args = [python, "ci/native_remote.py", "worker", target, sha, "--suite", suite]
             if telnet_start_timeout is not None:
                 worker_args += ["--telnet-start-timeout", str(telnet_start_timeout)]
-            if (target, suite) == ("debian", "core"):
+            if target in DEBIAN_VERSIONS and suite == "core":
                 result["telnet_start_timeout_seconds"] = effective_telnet_start_timeout(target, suite, telnet_start_timeout)
             command = "cd " + shlex.quote(directory + "/source") + " && exec " + shlex.join(worker_args)
             result["tests_started_at"] = timestamp()
