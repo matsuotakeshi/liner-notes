@@ -234,10 +234,88 @@ void session_menu_items(Session *s,unsigned max_columns,const SessionMenuItem *i
         if((i+1)%columns==0 || i+1==count)session_impl_queue_text(s,"\r\n");
         else {
             char gap[103];
-            unsigned fill=label_width-terminal_text_width(label)+3;
-            memset(gap,' ',fill);gap[fill]=0;
+            unsigned fill=label_width-terminal_text_width(label);
+            memset(gap,' ',fill);memcpy(gap+fill," | ",4);
             session_impl_queue_text(s,gap);
         }
+    }
+}
+
+static void menu_repeat(Session *s,char ch,unsigned count) {
+    char fill[103];
+    memset(fill,ch,count);
+    fill[count]=0;
+    session_impl_queue_text(s,fill);
+}
+
+static unsigned group_width(const SessionMenuGroup *group,int japanese,unsigned *key) {
+    unsigned label=0;
+    *key=0;
+    for(size_t i=0;i<group->count;i++) {
+        const SessionMenuItem *item=&group->items[i];
+        unsigned k=terminal_text_width(item->key), l=terminal_text_width(japanese?item->ja:item->en);
+        if(k>*key)*key=k;
+        if(l>label)label=l;
+    }
+    unsigned heading=terminal_text_width(japanese?group->ja:group->en)+2;
+    unsigned entry=*key+2+label;
+    return entry>heading?entry:heading;
+}
+
+void session_menu_groups(Session *s,const char *en,const char *ja,const SessionMenuGroup *groups,size_t count) {
+    const int japanese=session_ui_snapshot(s).language==LANGUAGE_JA;
+    TerminalDimensions size=menu_dimensions(s);
+    const unsigned usable=size.columns>79?78:size.columns-1;
+    const char *title=japanese?ja:en;
+    unsigned title_width=terminal_text_width(title);
+    if(title_width<usable)menu_repeat(s,' ',usable-title_width);
+    session_menu_wrap(s,title);
+
+    for(size_t first=0;first<count;) {
+        size_t columns=count-first<3?count-first:3;
+        unsigned keys[3], width;
+        for(;;columns--) {
+            width=(usable-3*(columns-1))/columns;
+            size_t i=0;
+            while(i<columns && group_width(&groups[first+i],japanese,&keys[i])<=width)i++;
+            if(i==columns || columns==1)break;
+        }
+        size_t rows=0;
+        for(size_t i=0;i<columns;i++) {
+            const SessionMenuGroup *group=&groups[first+i];
+            const char *heading=japanese?group->ja:group->en;
+            unsigned cells=terminal_text_width(heading);
+            if(cells>=width)session_menu_wrap(s,heading);
+            else {
+                session_impl_queue_text(s,heading);
+                menu_repeat(s,' ',1);
+                menu_repeat(s,'-',width-cells-1);
+                session_impl_queue_text(s,i+1<columns?"   ":"\r\n");
+            }
+            if(group->count>rows)rows=group->count;
+        }
+        for(size_t row=0;row<rows;row++) {
+            for(size_t i=0;i<columns;i++) {
+                const SessionMenuGroup *group=&groups[first+i];
+                unsigned cells=0;
+                if(row<group->count) {
+                    const SessionMenuItem *item=&group->items[row];
+                    const char *label=japanese?item->ja:item->en;
+                    char entry[256];
+                    snprintf(entry,sizeof(entry),"%s%*s%s",item->key,
+                             (int)(keys[i]+2-terminal_text_width(item->key)),"",label);
+                    cells=terminal_text_width(entry);
+                    if(cells>width) { session_menu_wrap(s,entry);continue; }
+                    session_impl_queue_text(s,entry);
+                }
+                if(i+1<columns) {
+                    menu_repeat(s,' ',width-cells);
+                    session_impl_queue_text(s," | ");
+                } else session_impl_queue_text(s,"\r\n");
+            }
+        }
+        first+=columns;
+        if(first<count)session_impl_queue_text(s,"\r\n");
     }
 }
 

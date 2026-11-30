@@ -82,7 +82,7 @@ def run(binary, vaultctl, dbconvert):
             assert b"unavailable" in client.cmd("UI rtbbs", ID)
             client.cmd(name, b"Password> ")
             response = client.cmd(PASSWORD, MAIN)
-            assert b"KTBBS | R Read" in response and PASSWORD.encode() not in response, response
+            assert b"KTBBS | Main" in response and b"R  Read" in response and PASSWORD.encode() not in response, response
             return client
 
         alice, bob = login("alice"), login("bob")

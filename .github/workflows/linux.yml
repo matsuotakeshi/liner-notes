@@ -51,6 +51,25 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: docker run --rm -v "$PWD:/source:ro" "$IMAGE" bash /source/ci/linux.sh
 
+  terminal-menu:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and capture interactive terminal menus
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
+          make -j2 runtime vaultctl
+          python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terminal-menu-captures
+          path: build/terminal-menus/
+          if-no-files-found: error
+
   shared-door:
     needs: changes
     if: ${{ !cancelled() }}
