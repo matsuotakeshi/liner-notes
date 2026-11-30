@@ -62,8 +62,16 @@ liner_notes_start
                 self.assertNotIn('--door-isolation-socket', argv)
                 result, argv = self.start(script, endpoint, 'YES', endpoint)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('mutually exclusive', result.stderr)
+                self.assertIn('distinct sockets', result.stderr)
                 self.assertFalse(argv)
+                with socket.socket(socket.AF_UNIX) as listener:
+                    general = str(self.directory/'general.sock')
+                    listener.bind(general)
+                    result, argv = self.start(script, general, 'YES', endpoint)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(argv[argv.index('--door-isolation-socket')+1], general)
+                    self.assertEqual(argv[argv.index('--areapc88-isolation-socket')+1], endpoint)
+                Path(general).unlink()
 
     def test_configured_socket_is_a_single_argument(self):
         endpoint = self.directory/'control socket.sock'

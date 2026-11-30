@@ -861,6 +861,32 @@ class Doctor:
         self.add('doors','permission' if unsafe else 'missing','error',self.program,
                  detail='Solaris Door lock helper: executable sibling or ../libexec/liner-notes-door-lock')
 
+    def door_policy_user(self, catalog):
+        endpoint=self.core.get('door-isolation-socket')
+        if not endpoint and not self.args.door_isolation_config:
+            return self.user
+        policy=self.args.door_isolation_config or self.config_dir+'/door-isolation.json'
+        try:
+            config=json.loads(self.read(policy,65536).decode('utf8'))
+            if config.get('route')!='shared':
+                self.add('doors','limited','warning',policy,detail='dedicated policy requires launcher preflight')
+                return self.user
+            service=self.account(self.user)
+            shared=self.account('liner_door')
+            area=self.core.get('areapc88-isolation-socket')
+            if (not service or not shared or shared[0] in (0,service[0]) or len(shared[1])!=1
+                    or config.get('bbs_uid')!=service[0] or config.get('socket_gid') in shared[1]
+                    or config.get('catalog')!=catalog or config.get('socket')!=endpoint or endpoint==area):
+                self.add('doors','permission','error',policy,detail='shared identity, catalog or socket mismatch')
+            else:
+                self.add('doors','ok',location=policy,detail='shared UID; Broker-free; confirm peer and process backend with launcher')
+            self.item('doors',policy,user='root',private=True)
+            self.item('doors',config['state_dir'],user='root',directory=True,writable=True)
+            return 'liner_door'
+        except (OSError,KeyError,TypeError,ValueError,AttributeError):
+            self.add('doors','limited','warning',policy,detail='run launcher configuration check as root')
+            return self.user
+
     def check_doors(self):
         file = self.core.get('doors')
         if not file:
@@ -869,6 +895,7 @@ class Doctor:
             return
         if self.system=='SunOS':
             self.check_door_lock_helper()
+        door_user=self.door_policy_user(file)
         try:
             lines = self.read(file).decode('utf-8').splitlines()
             ids = set()
@@ -900,8 +927,8 @@ class Doctor:
                     if not match or not 1<=int(match[2])<=32:
                         raise ValueError('slots')
                     drop,slots = match[1],int(match[2])
-                executable_ok=self.item('doors',exe,executable=True)
-                self.item('doors',directory,directory=True,writable=True)
+                executable_ok=self.item('doors',exe,user=door_user,executable=True)
+                self.item('doors',directory,user=door_user,directory=True,writable=True)
                 if self.user=='root':
                     self.add('doors','permission','error',file,detail='runtime refuses Door execution as root')
                 try:
@@ -910,10 +937,10 @@ class Doctor:
                         first = stream.readline(4096)
                     if first.startswith(b'#!'):
                         interpreter = first[2:].decode().strip().split()[0]
-                        self.item('doors',interpreter,executable=True)
+                        self.item('doors',interpreter,user=door_user,executable=True)
                     if PurePosixPath(exe).name=='door_clans.sh':
                         for name in ('clans','clans.cfg'):
-                            self.item('doors',str(PurePosixPath(directory)/name),executable=name=='clans')
+                            self.item('doors',str(PurePosixPath(directory)/name),user=door_user,executable=name=='clans')
                         if drop!='dorinfo1' or not slots:
                             self.add('doors','syntax','error',file,detail='Clans wrapper requires dorinfo1 and a slot')
                     self.add('doors','limited','warning',location=exe,detail=f'drop={drop}; slots={slots}; external game/runtime dependencies require operator review; not executed')
@@ -1059,7 +1086,7 @@ def parser():
     p.add_argument('--lang',choices=('ja','en'),default='ja')
     p.add_argument('--root',default='/',help='Inspect a staged filesystem; disables host process/package queries')
     p.add_argument('--os',choices=('Linux','FreeBSD','SunOS'),help='Layout of the inspected filesystem')
-    for name in ('prefix','config-dir','config','program','data-dir','database','service-user','link-config','web-config','doors-config'):
+    for name in ('prefix','config-dir','config','program','data-dir','database','service-user','link-config','web-config','doors-config','door-isolation-config'):
         p.add_argument('--'+name)
     p.add_argument('--enable',choices=('web','links','doors','transfers'),action='append',help='Diagnose an enabled optional service without starting it')
     p.add_argument('--no-rc-conf',action='store_true',help='Do not read FreeBSD rc.conf overrides')

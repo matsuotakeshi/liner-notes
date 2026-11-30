@@ -329,6 +329,10 @@ allow liner_notes_isolation_t liner_notes_isolation_exec_t:file execute_no_trans
 type liner_notes_isolation_etc_t;
 files_config_file(liner_notes_isolation_etc_t)
 read_files_pattern(liner_notes_isolation_t, liner_notes_isolation_etc_t, liner_notes_isolation_etc_t)
+# The same root-managed catalog is read by the BBS and the launcher.
+type liner_notes_door_catalog_t;
+files_config_file(liner_notes_door_catalog_t)
+read_files_pattern({ liner_notes_t liner_notes_isolation_t }, liner_notes_etc_t, liner_notes_door_catalog_t)
 type liner_notes_isolation_run_t;
 files_pid_file(liner_notes_isolation_run_t)
 manage_dirs_pattern(liner_notes_isolation_t, liner_notes_isolation_run_t, liner_notes_isolation_run_t)
@@ -375,6 +379,12 @@ allow liner_notes_isolation_t liner_notes_devpts_t:chr_file rw_chr_file_perms;
 domtrans_pattern(liner_notes_isolation_t, liner_notes_door_exec_t, liner_notes_door_t)
 allow liner_notes_isolation_t liner_notes_door_t:process2 nnp_transition;
 allow liner_notes_isolation_t liner_notes_door_t:process { signal sigkill sigstop signull };
+# The service mount namespace leaves only its delegated subtree writable.
+gen_require(`
+    type cgroup_t;
+')
+allow liner_notes_isolation_t cgroup_t:dir { getattr search open read write add_name remove_name create rmdir };
+allow liner_notes_isolation_t cgroup_t:file { getattr open read write };
 allow liner_notes_door_t liner_notes_isolation_t:fd use;
 allow liner_notes_door_t liner_notes_isolation_t:fifo_file read_fifo_file_perms;
 allow liner_notes_t liner_notes_isolation_t:fd use;

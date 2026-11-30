@@ -23,6 +23,7 @@ on:
       - "*.md"
       - "scripts/*.py"
       - "tests/test_freebsd_plist.py"
+      - "tests/test_shared_door_native.py"
   workflow_dispatch:
 
 permissions:
@@ -34,7 +35,7 @@ jobs:
   source-check:
     needs: changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,3 +64,15 @@ jobs:
           sudo apt-get install -y clang libsqlite3-dev libssl-dev
           make -j2 CC=clang PYTHON=python3 SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
           python3 tests/test_package_menu_flow.py ./runtime ./dbconvert
+
+      - name: FreeBSD reaper and shared UID concurrent launch fixture
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "14.4"
+          prepare: pkg install -y python312
+          run: |
+            set -eu
+            pw groupadd liner_door
+            pw useradd liner_door -g liner_door -d /nonexistent -s /usr/sbin/nologin
+            env LINER_DOOR_DISPOSABLE_TEST=1 python3.12 tests/test_shared_door_native.py

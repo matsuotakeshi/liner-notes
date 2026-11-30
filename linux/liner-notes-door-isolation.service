@@ -1,6 +1,5 @@
 [Unit]
 Description=Liner Notes isolated Door launcher (opt-in candidate)
-Requires=liner-notes-door-broker.service
 After=liner-notes-door-broker.service
 Before=liner-notes.service
 
@@ -20,6 +19,9 @@ ExecStart=@PREFIX@/libexec/liner-notes/door-isolation --config /etc/liner-notes/
 Restart=no
 # Workers revoke their leases and reap descendants when the parent pipe closes.
 # Do not kill them part-way through cleanup or delete the persistent slot files.
+Delegate=yes
+ReadOnlyPaths=/sys/fs/cgroup
+ReadWritePaths=/sys/fs/cgroup/system.slice/%n
 KillMode=process
 SendSIGKILL=no
 TimeoutStopSec=infinity
@@ -29,7 +31,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-ReadWritePaths=/var/lib/liner-notes-door-slots
+ReadWritePaths=-/var/lib/liner-notes-door-slots -/var/lib/liner-notes-doors
 CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 StandardOutput=journal
