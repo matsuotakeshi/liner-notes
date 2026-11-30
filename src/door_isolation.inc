@@ -13,7 +13,7 @@ int doors_areapc88_config(const char *path) {
 #endif
 }
 int doors_isolation_config(const char *path) {
-    if(!path || path[0]!='/' || strlen(path)>=sizeof(isolation_socket) || !strcmp(path,area_socket))return 0;
+    if(!path || path[0]!='/' || strlen(path)>=sizeof(isolation_socket) || (area_enabled() && !strcmp(path,area_socket)))return 0;
     strcpy(isolation_socket,path);return 1;
 }
 static int isolation_enabled(void) { return *isolation_socket!=0; }

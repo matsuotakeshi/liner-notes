@@ -50,7 +50,8 @@ def request(endpoint, door):
                 namehex="74657374", session="test", generation=1)
     connection.sendall(json.dumps(data).encode() + b"\n")
     message, ancillary, _, _ = connection.recvmsg(16, socket.CMSG_SPACE(array.array("i").itemsize))
-    if message == b"ERR\n":
+    if message in (b"ERR\n",b"ERR\nDONE\n"):
+        assert not ancillary
         connection.close()
         return None, None
     assert message == b"OK\n" and len(ancillary) == 1, message
@@ -135,6 +136,7 @@ if os.fork()==0:
     time.sleep(120)
     os._exit(0)
 pathlib.Path("save-"+node).write_text("persistent")
+pathlib.Path("leader-"+node).write_text(str(os.getpid()))
 print("READY",flush=True)
 for line in __import__("sys").stdin:
     if line.strip()=="quit":
@@ -187,6 +189,13 @@ def run():
                 os.write(a,b"quit\n")
                 assert first.recv(16)==b"DONE\n"
                 until(lambda: not process_exists(ca))
+                assert process_exists(cb) and process_exists(cc)
+                for prefix in ("child","leader"):
+                    (base/"one"/f"{prefix}-1").unlink()
+                killed,_,ck=launch(1,"one",1)
+                os.kill(int((base/"one"/"leader-1").read_text()),signal.SIGKILL)
+                assert killed.recv(16)==b"DONE\n"
+                until(lambda: not process_exists(ck))
                 assert process_exists(cb) and process_exists(cc)
                 os.write(c,b"ping\n")
                 pty_expect(c,b"ALIVE")
