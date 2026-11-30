@@ -2,6 +2,8 @@
 
 設計の基準は [Issue #54](https://github.com/matsuotakeshi/liner-notes/issues/54) です。階層メニュー、区切り文字、読書とライン編集の操作は [mmm Revision 4.0 ユーザーマニュアル](https://webmid.kinet.ne.jp/mid/manual/wtsbbs/manual/MASHMAN/USER-utf8.txt) のコマンド、エディタ、ノートの各章を参照しました。MASHの操作は別プロファイルの調査対象です。
 
+画面構成と原典の対応は [MMMメニュー画面設計](MMM_MENU_DESIGN.md) を参照してください。
+
 ## 有効化
 
 会員データのパスを指定して起動します。既存の既定値は `FIXED` と `rtbbs` です。

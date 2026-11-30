@@ -21,7 +21,7 @@ PROFILES = {
 }
 RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
 TITLES = {
-    "mmm": ("MMM Main Menu", "MMM 主メニュー"),
+    "mmm": ("Liner Notes / MMM", "Liner Notes / MMM"),
     "mash": ("MASH | Main", "MASH | 主メニュー"),
     "big-model": ("BIG-Model | Main", "BIG-Model | 主メニュー"),
     "wani-bbs": ("WANI-BBS | /", "WANI-BBS | /"),
@@ -38,6 +38,8 @@ KTBBS_HEADINGS = {
     "ktbbs-files": ("Browse", "一覧・検索"),
     "ktbbs-chat": ("Members", "会員"),
 }
+MMM_FRAMED = {"mmm", "mmm-mail", "mmm-notes", "mmm-filer", "mmm-settings",
+              "mmm-editor", "mmm-extensions", "mmm-selector"}
 SGR = re.compile(r"\x1b\[[0-9:;]*m")
 
 
@@ -93,6 +95,22 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             assert separators and all(row == [26, 53] for row in separators), (name, screen)
                         if width == 40:
                             assert all(len(row) < 2 for row in separators), (name, screen)
+                    if not baseline and name in MMM_FRAMED:
+                        lines = screen.splitlines()
+                        borders = [i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)]
+                        assert len(borders) == 2 and "\x1b" not in screen, (name, screen)
+                        frame = min(width - 1, 76)
+                        top, bottom = borders
+                        assert widths[top] == widths[bottom] == frame, (name, width, screen)
+                        assert all(line.startswith("| ") and line.endswith(" |") and cell_count(line) == frame
+                                   for line in lines[top + 1:bottom]), (name, width, screen)
+                        if name == "mmm" and width >= 80:
+                            cells = lines[top + 1:top + 5]
+                            assert all(f"[{i}]" in cells[i-1] and f"({cmd})" in cells[i-1]
+                                       for i, cmd in enumerate(("mail", "notes", "filer", "chat"), 1))
+                            assert all(f"[{i}]" in cells[i-5] and f"({cmd})" in cells[i-5]
+                                       for i, cmd in enumerate(("term", "games", "off"), 5))
+                        assert max(widths) <= width, (name, width, screen)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"
                         (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
@@ -117,10 +135,18 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         record(profile, payload, titles[index] if titles and not baseline else None)
                         if profile == "mmm":
                             for command, screen, sub_prompt in (
-                                ("1", "mail", b"MAIL>> "), ("3", "filer", b"FILER>> "), ("5", "settings", b"TERM>> ")
+                                ("1", "mail", b"MAIL>> "), ("2", "notes", b"NOTES>> "),
+                                ("3", "filer", b"FILER>> "), ("5", "settings", b"TERM>> ")
                             ):
                                 record(f"mmm-{screen}", client.cmd(command, sub_prompt))
                                 client.cmd(".", prompt)
+                            client.cmd("post #1", b"Title> ")
+                            client.cmd("Layout fixture", b"Text> ")
+                            client.cmd("Menu capture without posting.", b"Text> ")
+                            client.cmd(".", b"Editor>> ")
+                            record("mmm-editor", client.cmd("?", b"Editor>> "))
+                            client.cmd("q", b"NOTES>> ")
+                            client.cmd("/", prompt)
                             record("mmm-extensions", client.cmd("LN", prompt))
                             record("mmm-selector", client.cmd("UI", prompt))
                             client.cmd("UI CANCEL", prompt)
