@@ -123,7 +123,7 @@
   "tests/test_verify_release_set.py": "c803f91560f94b5981461ed8a453e3511201eb532c0424fcb748e5651aca281a",
   "ci/freebsd_fixture_libraries.py": "a70991ba8ba616012bd2e1e1d6ecfa2dc5133ce5814a8274adb4bc8513d38dcf",
   "ci/test-freebsd-package-upgrade.py": "0a2e17cca17ed7a357082f93db29dc5c83d1c6f63d445058a4bd1f52d2219ed7",
-  ".github/workflows/freebsd-package-lint.yml": "79e133fc2ea1c44253804cc838648bfdb728cb34345cf0ee6eb229197e7815ca",
+  ".github/workflows/freebsd-package-lint.yml": "0a56133589dfe659c1de61c531d089a2a6b3ee75bd66293eb81fda15152664c2",
   "src/door_lock.h": "6e9e85076288e0478e0b07ec107cac96995bb12909a9fb34ef53b45355b0873c",
   "src/door_lock_helper.c": "b23a3f65efa4e8ed2504734412cc2a6c7e2e7b7b36d8d10959e385ab060dd274",
   "tests/test_door_lock.py": "bfb0422dde40d0c4950426ac077bf655a08e3720d4d1be633daac6fcf0334f2a",

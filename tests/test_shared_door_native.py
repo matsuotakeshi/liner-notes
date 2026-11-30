@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import grp
 import select
 import signal
 import socket
@@ -16,7 +17,10 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 BBS = pwd.getpwnam("nobody")
-DOOR = pwd.getpwnam("liner_door")
+sys.path.insert(0,str(ROOT/"scripts"))
+from door_isolation import config_read
+
+DOOR = None
 
 
 def until(predicate, seconds=10):
@@ -161,10 +165,15 @@ for line in __import__("sys").stdin:
 
 
 def run():
+    global DOOR
     assert os.geteuid() == 0 and os.environ.get("LINER_DOOR_DISPOSABLE_TEST") == "1"
+    DOOR=pwd.getpwnam("liner_door")
     with tempfile.TemporaryDirectory(prefix="ln-door-ci-",dir="/run" if sys.platform.startswith("linux") else "/var/run") as work:
         base=Path(work)
         config,endpoint=fixture(base)
+        # Fixture-only details are safe to report; production preflight
+        # intentionally omits exception details and configuration contents.
+        assert len(config_read(config)["slots"])==4
         command=[sys.executable,str(ROOT/"scripts/door_isolation.py"),"--config",str(config)]
         subprocess.run(command+["--check-config"],check=True,timeout=10)
         launcher=subprocess.Popen(command)
@@ -221,4 +230,9 @@ def run():
 
 
 if __name__=="__main__":
-    run()
+    if sys.argv[1:]==["--allocate-fixture-id"]:
+        uids={entry.pw_uid for entry in pwd.getpwall()}
+        gids={entry.pw_gid for entry in pwd.getpwall()}|{entry.gr_gid for entry in grp.getgrall()}
+        print(next(number for number in range(29000,30000) if number not in uids|gids))
+    else:
+        run()

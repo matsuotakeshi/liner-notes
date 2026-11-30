@@ -73,6 +73,7 @@ jobs:
           prepare: pkg install -y python312
           run: |
             set -eu
-            pw groupadd liner_door
-            pw useradd liner_door -g liner_door -d /nonexistent -s /usr/sbin/nologin
+            fixture_id=$(python3.12 tests/test_shared_door_native.py --allocate-fixture-id)
+            pw groupadd liner_door -g "$fixture_id"
+            pw useradd liner_door -u "$fixture_id" -g liner_door -d /nonexistent -s /usr/sbin/nologin
             env LINER_DOOR_DISPOSABLE_TEST=1 python3.12 tests/test_shared_door_native.py

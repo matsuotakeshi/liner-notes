@@ -69,7 +69,8 @@ jobs:
       - name: Shared UID Door isolation on delegated Linux cgroup v2
         if: ${{ needs.changes.outputs.build == 'true' }}
         run: |
-          sudo groupadd --system liner_door
-          sudo useradd --system --gid liner_door --home-dir /nonexistent --shell /usr/sbin/nologin liner_door
+          fixture_id=$(python3 tests/test_shared_door_native.py --allocate-fixture-id)
+          sudo groupadd --system --gid "$fixture_id" liner_door
+          sudo useradd --system --uid "$fixture_id" --gid liner_door --home-dir /nonexistent --shell /usr/sbin/nologin liner_door
           sudo systemd-run --wait --pipe --collect --unit=liner-shared-door-ci --property=Delegate=yes \
             --setenv=LINER_DOOR_DISPOSABLE_TEST=1 /usr/bin/python3 "$PWD/tests/test_shared_door_native.py"
