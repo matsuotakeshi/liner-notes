@@ -211,12 +211,13 @@ void ktbbs_menu(Session *s,int requested) {
 void ktbbs_help(Session *s,const char *topic) {
     (void)topic;
     ktbbs_menu(s,1);
-    mmm_say(s,"KTBBS commands use the active menu. At ARTICLE, keys act immediately.\r\n"
-              "Write: title, Y, body, //, then S send, L review, C append, or 0 cancel.\r\n"
-              "Liner Notes additions: #ID jump, D parent, UI, games and line conference.\r\n",
+    session_menu_wrap(s,session_ui_snapshot(s).language==LANGUAGE_JA?
               "KTBBSは画面ごとにキーが変わります。ARTICLE ではキーがすぐに動作します。\r\n"
               "書込: 題名、Y、本文、//、S 送信・L 再読・C 追加・0 中止。\r\n"
-              "Liner Notes拡張: #ID 指定、D 親記事、UI、ゲーム、一行会議。\r\n");
+              "Liner Notes拡張: #ID 指定、D 親記事、UI、ゲーム、一行会議。\r\n":
+              "KTBBS commands use the active menu. At ARTICLE, keys act immediately.\r\n"
+              "Write: title, Y, body, //, then S send, L review, C append, or 0 cancel.\r\n"
+              "Liner Notes additions: #ID jump, D parent, UI, games and line conference.\r\n");
 }
 
 int ktbbs_editor_line(Session *s,char **text) {
