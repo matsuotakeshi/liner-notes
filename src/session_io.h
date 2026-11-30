@@ -19,6 +19,7 @@ void session_menu_wrap(Session *,const char *);
 void session_menu_heading(Session *,const char *en,const char *ja);
 void session_menu_items(Session *,unsigned columns,const SessionMenuItem *,size_t count);
 void session_menu_groups(Session *,const char *en,const char *ja,const SessionMenuGroup *,size_t count);
+void mmm_ui_choice_panel(Session *,const char *const *,unsigned);
 int session_ui_menu_choice_available(const Session *);
 #define SESSION_MENU_ITEMS(s,columns,...) do { \
     const SessionMenuItem items[]={__VA_ARGS__}; \

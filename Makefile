@@ -709,7 +709,7 @@ test-conference: runtime dbconvert
 check: test-conference-core test-conference
 
 .PHONY: test-mmm-ui
-runtime test-adapters: src/mmm_input.h
+runtime test-adapters: src/mmm_input.h src/session_mmm_menu.inc
 test-mmm-ui: runtime
 	$(PYTHON) tests/test_mmm_ui.py ./runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime

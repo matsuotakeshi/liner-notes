@@ -14,6 +14,7 @@
 #include "chat.h"
 #include "batch_protocol.h"
 #include "date_filter.h"
+#include "terminal_pager.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,8 @@ void mmm_say(Session *s,const char *en,const char *ja) {
 static int is_mash(const Session *s) {
     return s->ui_binding.active==session_ui_mash();
 }
+
+#include "session_mmm_menu.inc"
 
 void mmm_prompt(Session *s) {
     const MmmUi *m=mmm_view(s);
@@ -78,6 +81,7 @@ void mmm_menu(Session *s,int requested) {
     (void)requested;
     if(!s->core.user) { mmm_say(s,"Login required. login ID / register ID / ?\r\n",
                               "ログインが必要です。login ID / register ID / ?\r\n");return; }
+    if(mmm_original_profile(s) && mmm_framed_menu(s))return;
     switch(mmm_view(s)->screen) {
     case KTBBS_ENTER_SCREEN: case KTBBS_EXT_SCREEN: case BIG_MODEL_EXT_SCREEN: break;
     case MAIN_SCREEN:
@@ -88,12 +92,6 @@ void mmm_menu(Session *s,int requested) {
                 {"6","Online commands","オンライン操作"},{"7","Exit","終了"},{"8","My profile","自分の情報"},
                 {"9","Manual","マニュアル"},{"10","Board map","掲示板マップ"},
                 {"12","News","ニュース"},{"13","New articles","新着記事"},{"14","Line conference","一行会議"});
-        } else {
-            session_menu_heading(s,"MMM Main Menu","MMM 主メニュー");
-            SESSION_MENU_ITEMS(s,3,{"1","Mail","メール"},{"2","Notes","ノート"},{"3","Filer","保管庫"},
-                {"4","Chat","チャット"},{"5","Settings","設定"},{"6","Games","ゲーム"},{"7","Exit","終了"});
-            mmm_say(s,"\r\n[New activity]\r\n","\r\n[新着・交流]\r\n");
-            SESSION_MENU_ITEMS(s,2,{"new","Recent notes","新着巡回"},{"talk","Line conference","一行会議"});
         }
         mmm_say(s,"\r\n[Help and extensions]\r\n","\r\n[ヘルプ・拡張]\r\n");
         SESSION_MENU_ITEMS(s,2,{"?","Help","ヘルプ"},{"TOPIC","Short notices","短文伝言板"});
@@ -190,6 +188,11 @@ void mmm_menu(Session *s,int requested) {
 static void help(Session *s,const char *topic) {
     (void)topic;
     mmm_menu(s,1);
+    if(s->core.user && mmm_original_profile(s)) {
+        session_menu_wrap(s,mmm_local(s,"Number or command. / main, . up, COMMAND -? for syntax.",
+                                     "番号またはコマンド。/ 主メニュー、. 上へ、コマンド -? で書式。"));
+        return;
+    }
     if(s->core.user && is_mash(s) && mmm_view(s)->screen==MAIN_SCREEN)
         mmm_say(s,"manual: quick guide / cmdlst: commands / COMMAND -?: usage\r\n",
                   "manual: 操作案内 / cmdlst: コマンド一覧 / コマンド -?: 書式\r\n");
@@ -471,6 +474,7 @@ static void editorial(Session *s,char *text) {
         }
     }
 syntax:
+    if(mmm_original_profile(s)) { mmm_editor_panel(s);return; }
     mmm_say(s,"l/p [range], a/u, i[number], d[range], r[range] OLD NEW, s draft, w, q\r\n",
           "l/p [範囲]、a/u、i[行]、d[範囲]、r[範囲] 旧 新、s 下書き、w 保存、q 破棄\r\n");
 }
@@ -879,6 +883,7 @@ static int common_extensions(Session *s,char *line) {
     arg+=strspn(arg," ");
     for(char *p=command;*p;p++)if(*p>='A' && *p<='Z')*p=(char)(*p-'A'+'a');
     if(!*command) {
+        if(mmm_original_profile(s)) { mmm_extensions_panel(s);return 1; }
         session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
         if(m->screen==MAIL_SCREEN) {
             SESSION_MENU_ITEMS(s,2,{"LN FILES [ID]","Attachments","添付一覧"},{"LN UPLOAD","Upload","受信"},

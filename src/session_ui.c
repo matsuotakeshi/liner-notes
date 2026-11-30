@@ -332,11 +332,14 @@ void session_ui_list_choices(Session *s,int interactive) {
     snprintf(line,sizeof(line),"UI %s / %s / DEFAULT %s\r\n",session_ui_name(s),
              policies[c->policy],c->adapters[c->default_index]->name);
     session_impl_queue_text(s,line);
+    const int framed=interactive && s->ui_binding.active==session_ui_mmm();
+    const char *choices[SESSION_UI_MAX];
     unsigned number=0;
     for(unsigned i=0;i<c->count;i++) {
         const char *name=c->adapters[i]->name;
         if(interactive) {
             if(c->policy==SESSION_UI_FIXED || !choice_is_available(s,name))continue;
+            if(framed) { choices[number++]=name;continue; }
             snprintf(line,sizeof(line),"  %u. %s\r\n",++number,name);
         } else {
             if(!(c->allowed&(UINT32_C(1)<<i)) || (c->policy==SESSION_UI_FIXED && i!=c->default_index))continue;
@@ -344,7 +347,8 @@ void session_ui_list_choices(Session *s,int interactive) {
         }
         session_impl_queue_text(s,line);
     }
-    if(number) {
+    if(number && framed)mmm_ui_choice_panel(s,choices,number);
+    else if(number) {
         SESSION_MENU_ITEMS(s,2,{"UI <number/id>","Select UI","番号または識別子で選択"});
         SESSION_MENU_ITEMS(s,2,{"UI RESET","Restore default","既定に戻す"},{"UI CANCEL","Cancel","中止"});
     }
