@@ -1,5 +1,9 @@
 # 変更履歴
 
+## 0.76.3
+
+- 一般DoorをBrokerなしで共通の `liner_door` UID/GIDへ隔離する任意設定を追加。FreeBSDはreaper、Linuxは起動ごとのcgroup v2で子孫を回収し、FreeBSDではAREA-PC88の専用認証経路と併用できる。
+
 - AREA-PC88専用Doorの運用枠を1〜256で設定可能にし、BBS全体の同時接続は既定128のまま最大320まで設定できるようにした。
 
 - FreeBSDのAREA-PC88専用経路で、2枠に加えて4枠を設定できるようにした。
