@@ -1,4 +1,4 @@
-SESSION_SOURCES= src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
+SESSION_SOURCES= src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
 
 CC?=cc
 PYTHON?=python3
@@ -709,7 +709,7 @@ test-conference: runtime dbconvert
 check: test-conference-core test-conference
 
 .PHONY: test-mmm-ui
-runtime test-adapters: src/mmm_input.h src/session_mmm_menu.inc
+runtime test-adapters: src/mmm_input.h
 test-mmm-ui: runtime
 	$(PYTHON) tests/test_mmm_ui.py ./runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime

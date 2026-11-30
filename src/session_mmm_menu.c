@@ -1,3 +1,8 @@
+#include "session_mmm_internal.h"
+#include "terminal_pager.h"
+#include <stdio.h>
+#include <string.h>
+
 /* MMM-specific presentation. All actions and permissions remain with their
  * existing command handlers. The frame uses cells, never byte offsets. */
 typedef struct {
@@ -9,10 +14,6 @@ typedef struct {
 #define PAIR(key,en,ja,key2,en2,ja2) {{ITEM(key,en,ja), ITEM(key2,en2,ja2)}}
 #define GAP ROW(NULL,NULL,NULL)
 #define PANEL(s,en,ja,rows) mmm_panel(s,en,ja,rows,sizeof(rows)/sizeof((rows)[0]))
-
-static int mmm_original_profile(const Session *s) {
-    return s->ui_binding.active==session_ui_mmm();
-}
 
 static void mmm_padding(Session *s,unsigned width,char fill) {
     char text[80];
@@ -78,7 +79,11 @@ static void mmm_panel(Session *s,const char *en,const char *ja,const MmmMenuRow 
         } else {
             for(unsigned col=0;col<2;col++) {
                 for(size_t i=start;i<end;i++) {
-                    mmm_menu_entry(s,&rows[i].items[col],keys[col],entry[0],sizeof(entry[0]));
+                    const SessionMenuItem *item=&rows[i].items[col];
+                    if(!item->key)continue;
+                    mmm_menu_entry(s,item,keys[col],entry[0],sizeof(entry[0]));
+                    if(terminal_text_width(entry[0])>width)
+                        mmm_menu_entry(s,item,terminal_text_width(item->key),entry[0],sizeof(entry[0]));
                     const char *text=entry[0];
                     while(*text) {
                         size_t bytes=terminal_wrap_prefix(text,strlen(text),width);
@@ -235,7 +240,7 @@ static void mmm_settings_panel(Session *s) {
                                     "MODE は private、members、monthday。"));
 }
 
-static void mmm_editor_panel(Session *s) {
+void mmm_editor_panel(Session *s) {
     const MmmUi *m=mmm_view(s);
     MmmMenuRow rows[]={
         PAIR("l/p [range]","Show lines","行を表示","a/u","Add lines","追加入力"),
@@ -290,7 +295,7 @@ void mmm_manage_panel(Session *s) {
     mmm_panel(s,"MMM / Management","MMM / 管理",rows,s->core.admin?sizeof(rows)/sizeof(rows[0]):4);
 }
 
-static void mmm_extensions_panel(Session *s) {
+void mmm_extensions_panel(Session *s) {
     if(mmm_view(s)->screen==MAIL_SCREEN) {
         static const MmmMenuRow rows[]={
             PAIR("LN FILES [ID]","Attachments","添付一覧","LN UPLOAD","Upload","受信"),
@@ -333,7 +338,7 @@ void mmm_ui_choice_panel(Session *s,const char *const *names,unsigned count) {
     mmm_panel(s,"MMM / Terminal UI","MMM / 端末UI選択",rows,used);
 }
 
-static int mmm_framed_menu(Session *s) {
+int mmm_framed_menu(Session *s) {
     switch(mmm_view(s)->screen) {
     case MAIN_SCREEN: mmm_main_panel(s);return 1;
     case NOTES_SCREEN: mmm_notes_panel(s,0);return 1;

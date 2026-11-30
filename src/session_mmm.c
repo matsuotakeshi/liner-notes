@@ -14,7 +14,6 @@
 #include "chat.h"
 #include "batch_protocol.h"
 #include "date_filter.h"
-#include "terminal_pager.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +33,9 @@ static int is_mash(const Session *s) {
     return s->ui_binding.active==session_ui_mash();
 }
 
-#include "session_mmm_menu.inc"
+static int mmm_original_profile(const Session *s) {
+    return s->ui_binding.active==session_ui_mmm();
+}
 
 void mmm_prompt(Session *s) {
     const MmmUi *m=mmm_view(s);
@@ -544,7 +545,11 @@ void mmm_ui_subboards(Session *s,uint32_t parent) {
 
 void mmm_ui_choose_profile(Session *s,char *arg) {
     const SessionUiConfig *c=&s->ui_binding.config;
-    if(!*arg) { session_ui_list_choices(s,1);return; }
+    if(!*arg) {
+        if(mmm_original_profile(s))session_ui_list_choices_with(s,mmm_ui_choice_panel);
+        else session_ui_list_choices(s,1);
+        return;
+    }
     for(char *p=arg;*p;p++)if(*p>='A' && *p<='Z')*p=(char)(*p+'a'-'A');
     if(!strcmp(arg,"cancel"))return;
     int reset=!strcmp(arg,"reset");
