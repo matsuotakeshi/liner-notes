@@ -63,12 +63,11 @@ def run(binary, output, baseline):
             for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
                 with ExitStack() as stack:
                     bbs = stack.enter_context(closing(server(language)))
-                    for name in ("moderator", "writer"):
-                        actors = stack.enter_context(ExitStack())
-                        # The other authenticated session makes W and T deterministic.
+                    # Both accounts remain online throughout the pair of captures.
+                    peers = {name: login(stack, bbs, name, width, rows, language)
+                             for name in ("moderator", "writer")}
+                    for name, client in peers.items():
                         other = "writer" if name == "moderator" else "moderator"
-                        login(actors, bbs, other, width, rows, language)
-                        client = login(actors, bbs, name, width, rows, language)
 
                         def capture(scene, payload):
                             screen = payload.decode("utf-8")
@@ -125,7 +124,6 @@ def run(binary, output, baseline):
                         capture("expert-help", client.cmd("H", MAIN))
                         client.cmd("U", b"SETUP> ")
                         client.cmd("1", b"SETUP> ")
-                        actors.close()
 
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf8")
