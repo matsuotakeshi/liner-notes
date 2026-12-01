@@ -16,7 +16,7 @@ typedef struct {
     uint32_t scope,boards[MMM_SCAN_MAX],board_at,board_count,targets_next,position_board;
     uint64_t since,until;
     int related,read_related,descending,scan,automatic,await_start,page_backwards;
-    int restore_mode,quiet,manual_list,posting,next_display,edit_line,filtered_list,scan_cancelled;
+    int restore_mode,quiet,manual_list,posting,next_display,edit_line,filtered_list,scan_cancelled,mail_reading;
     char author[33];
     ChatEvent telegrams[4];
     unsigned telegram_count;
