@@ -959,6 +959,8 @@ static void line(Session *s,char *text,size_t size) {
         if(!ktbbs_active(s) || !ktbbs_editor_line(s,&text)) {
             MmmPrompt previous=m->input;
             editorial(s,text);
+            if(net_cock_active(s) && previous==INPUT_BODY && m->input==INPUT_EDITOR)
+                net_cock_write_menu(s);
             if(ktbbs_active(s) && previous==INPUT_TITLE && m->input==INPUT_BODY)m->input=INPUT_KTBBS_CONFIRM;
         }
         break;
