@@ -321,8 +321,22 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
         unsigned needed=big_model_number_width(page->rows[i].id);
         if(needed>digits)digits=needed;
     }
-    if(ui->list==BIG_MODEL_NEWS)mmm_say(s,"BIG-Model | New article exploration\r\n",
-                                          "BIG-Model | 新着記事探索\r\n");
+    if(ui->list==BIG_MODEL_NEWS) {
+        if(ui->unread)mmm_say(s,"BIG-Model | Unread exploration\r\n","BIG-Model | 未読探索\r\n");
+        else mmm_say(s,"BIG-Model | New headlines\r\n","BIG-Model | 新着見出し\r\n");
+        if(m->scan_custom && m->scan_count) {
+            char progress[90];
+            snprintf(progress,sizeof(progress),m->language==LANGUAGE_JA?
+                     "個人探索リスト %u / %u":"Exploration list %u / %u",
+                     m->scan_at+1,m->scan_count);
+            session_menu_wrap(s,progress);
+        } else if(!m->scan_custom && ui->scope==ARTICLE_ALL)
+            mmm_say(s,"All accessible SIGs\r\n","閲覧可能な全SIG\r\n");
+        else if(!m->scan_custom && ui->scope==ARTICLE_SUBTREE)
+            mmm_say(s,"Current SIG and its boards\r\n","現在のSIGと配下のボード\r\n");
+        else if(!m->scan_custom)
+            mmm_say(s,"Current board\r\n","現在のボード\r\n");
+    }
     article_columns(s,digits);
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *row=&page->rows[i];
