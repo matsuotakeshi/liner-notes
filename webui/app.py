@@ -164,9 +164,16 @@ def create_app(config):
 
     async def link_control(request):
         session=current(request,mutate=request.method=='POST')
-        if any(session.bridge.state.get(k) for k in ('editing','secret','chat','gather','input','confirmation','talk','door','binary')):raise BridgeError('Finish the current dialogue before managing links')
-        await session.bridge.command('PING')
-        if not session.bridge.state.get('admin'):raise web.HTTPForbidden(text='Administrator required')
+        def require_link_admin():
+            if current(request,mutate=request.method=='POST') is not session:
+                raise web.HTTPUnauthorized(text='Session changed')
+            state=session.bridge.state
+            if not session.member or state.get('user')!=session.member or not state.get('admin'):
+                raise web.HTTPForbidden(text='Administrator required')
+            if any(state.get(k) for k in ('editing','secret','chat','gather','input','confirmation','talk','door','binary')):
+                raise BridgeError('Finish the current dialogue before managing links')
+
+        require_link_admin()
         path=cfg.get('link_control_socket')
         if not path:raise web.HTTPNotFound(text='Link management is not configured')
         body=await object_body(request) if request.method=='POST' else {'action':'status'}
@@ -175,7 +182,13 @@ def create_app(config):
         async with asyncio.timeout(8):
             reader,writer=await asyncio.open_unix_connection(path,limit=1048576)
             try:
-                writer.write(json.dumps(body).encode()+b'\n');await writer.drain()
+                async with session.bridge.lock:
+                    require_link_admin()
+                    await session.bridge.exchange('PING')
+                    # No await between the renewed authority check and handoff.
+                    require_link_admin()
+                    writer.write(json.dumps(body).encode()+b'\n')
+                await writer.drain()
                 raw=await reader.readline()
                 if len(raw)>1048576:raise ValueError('Link status too large')
                 result=json.loads(raw)

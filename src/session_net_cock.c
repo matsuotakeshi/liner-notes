@@ -528,7 +528,6 @@ static void password(Session *s,char *line) {
         if(action==PASSWORD_CHANGE) {
             OperationRequest *q=mmm_request(s,'k');
             if(q) { strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);mmm_submit(s,q,JOB_NET_OPERATION); }
-            session_core_throttle(&s->core,s->core.now);
         } else if(action!=PASSWORD_CANCEL)invalid(s);
         u->input=NC_IDLE;
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
@@ -924,10 +923,10 @@ void net_cock_line(Session *s,char *line) {
     NetInput c=net_cock_split(line);
     if(!s->core.user) {
         if(!*c.word || !strcmp(c.word,"?"))net_cock_menu(s,1);
-        else if(same(c.word,"JOIN") || same(c.word,"REGISTER"))mmm_ui_auth_start(s,c.argument,'g');
-        else if(same(c.word,"LOGIN"))mmm_ui_auth_start(s,c.argument,'a');
+        else if(same(c.word,"JOIN") || same(c.word,"REGISTER"))mmm_ui_auth_start(s,c.argument,AUTH_REGISTER);
+        else if(same(c.word,"LOGIN"))mmm_ui_auth_start(s,c.argument,AUTH_LOGIN);
         else if(same(c.word,"UI"))mmm_ui_choose_profile(s,c.argument);
-        else if(!*c.argument)mmm_ui_auth_start(s,c.word,'a');
+        else if(!*c.argument)mmm_ui_auth_start(s,c.word,AUTH_LOGIN);
         else invalid(s);
         return;
     }

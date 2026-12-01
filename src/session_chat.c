@@ -30,15 +30,16 @@
 
 static void chat_prompt(Session *s);
 static void chat_error(Session *s,MessageId id,const char *raw);
-static void talk_start(Session *s,unsigned long target);
+static void talk_start(Session *s,unsigned long target,uint64_t generation);
 
 int session_impl_conversation_command(Session *s,char *line) {
     if(!strcmp(line,"TALK") || !strncmp(line,"TALK ",5) || !strcmp(line,"/REPLY") || !strcmp(line,"ONLINE")) {
         if(!board_feature_enabled("chat")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
         if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n");return 1; }
         BoardRequest q={0};q.op='&';q.action=!strcmp(line,"ONLINE")?'O':'V';
-        if(!strcmp(line,"/REPLY")) { if(!rtbbs(s)->conversation.reply_target) { chat_error(s,MSG_TALK_INVALID,"CHAT ERROR target\r\n");return 1; }q.chat_target=rtbbs(s)->conversation.reply_target; }
+        if(!strcmp(line,"/REPLY")) { if(!rtbbs(s)->conversation.reply_target) { chat_error(s,MSG_TALK_INVALID,"CHAT ERROR target\r\n");return 1; }q.chat_target=rtbbs(s)->conversation.reply_target;q.chat_generation=rtbbs(s)->conversation.reply_generation; }
         else if(!strncmp(line,"TALK ",5) && !session_impl_talk_number(line+5,&q.chat_target)) { session_impl_emit(s,"ERR command\r\n");return 1; }
+        else if(q.chat_target)q.chat_generation=chat_target_generation(s->core.id,q.chat_target);
         session_impl_submit(s,&q);rtbbs(s)->conversation.chat_pending=s->core.pending;return 1;
     }
     if(!strcmp(line,"MEMO") || !strncmp(line,"MEMO ",5) || !strcmp(line,"CALL") || !strncmp(line,"CALL ",5)) {
@@ -67,7 +68,7 @@ const char *session_impl_chat_delivery(Session *s,const OperationResult *r,uint6
     if(!rtbbs(s)->conversation.chatting) { *message=MSG_TALK_GONE;return "CHAT ERROR target\r\n"; }
     int status;
     if(r->chat_action=='D') {
-        status=chat_private(s->core.id,r->chat_target,r->text,now);
+        status=chat_private_scoped(s->core.id,r->chat_target,r->chat_generation,r->text,now);
         if(status>0 && rtbbs(s)->conversation.talk_once) {
             rtbbs(s)->conversation.talk_once=0;rtbbs(s)->conversation.talk_target=0;
             rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;
@@ -110,7 +111,7 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
         } else if(completion->chat_action=='V') {
             rtbbs(s)->conversation.chatting=1;rtbbs(s)->conversation.outside_talk=1;rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.talk_target=0;rtbbs(s)->conversation.talk_select=1;
             session_impl_page_clear(s);rtbbs(s)->reading.reader.active=0;
-            if(completion->chat_target)talk_start(s,completion->chat_target);else chat_prompt(s);
+            if(completion->chat_target)talk_start(s,completion->chat_target,completion->chat_generation);else chat_prompt(s);
         } else if(completion->chat_action=='O') { chat_online(s->core.id);
         } else if(completion->chat_action=='J') {
             rtbbs(s)->conversation.outside_talk=0;
@@ -130,7 +131,8 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
         } else if(rtbbs(s)->conversation.chatting && completion->chat_action=='E') {
             chat_error(s,MSG_TALK_MUTE_ERROR,"CHAT ERROR mute\r\n");
         } else if(rtbbs(s)->conversation.chatting && completion->chat_action=='T') {
-            if(chat_target(s->core.id,completion->chat_target)) {
+            if(completion->chat_generation && completion->chat_generation==chat_target_generation(s->core.id,completion->chat_target)) {
+                rtbbs(s)->conversation.talk_generation=completion->chat_generation;
                 rtbbs(s)->conversation.talk_target=completion->chat_target;rtbbs(s)->conversation.talk_lost=0;
                 char text[256];snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_OPEN):"CHAT TALK OPEN %lu\r\n",rtbbs(s)->conversation.talk_target);session_impl_queue_text(s,text);chat_prompt(s);
             } else { rtbbs(s)->conversation.talk_lost=1;chat_error(s,MSG_TALK_INVALID,"CHAT ERROR target\r\n"); }
@@ -163,7 +165,10 @@ int session_impl_chat_event(void *context,const ChatEvent *e) {
     if((e->kind=='J' || e->kind=='S') && (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk))return 1;
     if((e->kind=='L' || e->kind=='X') && (!rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.outside_talk) && e->connection!=rtbbs(s)->conversation.talk_target)return 1;
     char text[1400];
-    if(e->kind=='I')rtbbs(s)->conversation.reply_target=e->connection;
+    if(e->kind=='I') {
+        rtbbs(s)->conversation.reply_target=e->connection;
+        rtbbs(s)->conversation.reply_generation=chat_target_generation(s->core.id,e->connection);
+    }
     if((e->kind=='L' || e->kind=='X') && e->connection==rtbbs(s)->conversation.talk_target)rtbbs(s)->conversation.talk_lost=1;
     if(rtbbs(s)->presentation.ui.enabled) {
         MessageId id=e->kind=='J'?MSG_CHAT_JOIN:(e->kind=='L' || e->kind=='X')?MSG_CHAT_LEAVE:e->kind=='W'?MSG_CHAT_WHO:MSG_CHAT_SAY;
@@ -198,8 +203,8 @@ int session_impl_talk_number(const char *text,unsigned long *id) {
     *id=value;return 1;
 }
 
-static void talk_start(Session *s,unsigned long target) {
-    BoardRequest q={0};q.op='&';q.action='T';q.chat_target=target;
+static void talk_start(Session *s,unsigned long target,uint64_t generation) {
+    BoardRequest q={0};q.op='&';q.action='T';q.chat_target=target;q.chat_generation=generation;
     /* A failed selection must never turn subsequent private text into public text. */
     rtbbs(s)->conversation.talk_select=0;rtbbs(s)->conversation.talk_lost=1;session_impl_submit(s,&q);rtbbs(s)->conversation.chat_pending=s->core.pending;
     if(!s->core.pending)chat_prompt(s);
@@ -240,11 +245,11 @@ void session_impl_chat_input(Session *s,char *line) {
     if(!strcmp(line,"T") || !strcmp(line,"t") || !strcmp(line,"/TALK")) {
         rtbbs(s)->conversation.talk_once=!rtbbs(s)->conversation.outside_talk && *line!='/';rtbbs(s)->conversation.talk_select=1;chat_prompt(s);return;
     }
-    if(!strcmp(line,"/REPLY")) { talk_start(s,rtbbs(s)->conversation.reply_target);return; }
+    if(!strcmp(line,"/REPLY")) { talk_start(s,rtbbs(s)->conversation.reply_target,rtbbs(s)->conversation.reply_generation);return; }
     if(!strncmp(line,"T ",2) || !strncmp(line,"t ",2) || !strncmp(line,"/TALK ",6)) {
         unsigned long target;
         if(!session_impl_talk_number(line+(*line=='/'?6:2),&target)) { rtbbs(s)->conversation.talk_lost=1;chat_error(s,MSG_TALK_INVALID,"CHAT ERROR target\r\n");return; }
-        rtbbs(s)->conversation.talk_once=!rtbbs(s)->conversation.outside_talk && *line!='/';talk_start(s,target);return;
+        rtbbs(s)->conversation.talk_once=!rtbbs(s)->conversation.outside_talk && *line!='/';talk_start(s,target,chat_target_generation(s->core.id,target));return;
     }
     if(!strcmp(line,"//") || !strcmp(line,"/LEAVE") || !strcmp(line,"/QUIT")) {
         int quit=!strcmp(line,"/QUIT");rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.chatting=0;chat_leave(s->core.id);
@@ -265,14 +270,14 @@ void session_impl_chat_input(Session *s,char *line) {
     else {
         if(rtbbs(s)->conversation.talk_select) {
             unsigned long target;if(!session_impl_talk_number(line,&target)) { chat_error(s,MSG_TALK_INVALID,"CHAT ERROR target\r\n");return; }
-            talk_start(s,target);return;
+            talk_start(s,target,chat_target_generation(s->core.id,target));return;
         }
         if(rtbbs(s)->conversation.talk_lost || (rtbbs(s)->conversation.outside_talk && !rtbbs(s)->conversation.talk_target)) { chat_error(s,MSG_TALK_GONE,"CHAT ERROR target\r\n");return; }
         const char *text=!strncmp(line,"/SAY ",5)?line+5:line;
         if(text==line && *line=='/') { chat_error(s,MSG_CHAT_COMMAND,"CHAT ERROR command\r\n");return; }
         if(!chat_text_valid(text)) { chat_error(s,MSG_CHAT_INVALID,"CHAT ERROR text\r\n");return; }
         strcpy(q.body,text);
-        if(rtbbs(s)->conversation.talk_target) { q.action='D';q.chat_target=rtbbs(s)->conversation.talk_target; }
+        if(rtbbs(s)->conversation.talk_target) { q.action='D';q.chat_target=rtbbs(s)->conversation.talk_target;q.chat_generation=rtbbs(s)->conversation.talk_generation; }
     }
     session_impl_submit(s,&q);rtbbs(s)->conversation.chat_pending=s->core.pending;if(!s->core.pending)chat_prompt(s);
 }

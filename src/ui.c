@@ -17,23 +17,23 @@ static void add(Text *t,const char *format,...) {
     if(n<0 || (size_t)n>=t->size-t->used) { t->ok=0; return; }
     t->used+=(size_t)n;
 }
-const char *ui_menu(const Ui *u) {
+const char *ui_menu(const Ui *u,int admin,int sigop) {
     const char *external=menu_text(u->language);
     static char text[16384];
     const char *source=external?external:ui_text(u,MSG_MENU);size_t used=0;int admin_block=0,legacy=0,placed=0;
     for(const char *p=source;*p;) {
         const char *end=strchr(p,'\n');size_t n=end?(size_t)(end+1-p):strlen(p);
-        if(!strncmp(p,"[ADMIN_MENU]",12)) { if(!placed) { int n=snprintf(text+used,sizeof(text)-used,"%s%s",u->admin?ui_text(u,MSG_MENU_ADMIN):"",u->sigop?ui_text(u,MSG_MENU_SIGOP):"");if(n>0 && (size_t)n<sizeof(text)-used)used+=(size_t)n;placed=1; } }
+        if(!strncmp(p,"[ADMIN_MENU]",12)) { if(!placed) { int n=snprintf(text+used,sizeof(text)-used,"%s%s",admin?ui_text(u,MSG_MENU_ADMIN):"",sigop?ui_text(u,MSG_MENU_SIGOP):"");if(n>0 && (size_t)n<sizeof(text)-used)used+=(size_t)n;placed=1; } }
         else if(!strncmp(p,"[ADMIN]\r\n",9) || !strncmp(p,"[ADMIN]\n",8))admin_block=1;
         else if(!strncmp(p,"[/ADMIN]",8))admin_block=0;
         else {
             if(!strncmp(p," [管理者用]",strlen(" [管理者用]")) || !strncmp(p," [Administrators]",17))legacy=1;
             else if(legacy && !strncmp(p," [",2))legacy=0;
-            if(!legacy && (!admin_block || u->admin) && used+n<sizeof(text)) { memcpy(text+used,p,n);used+=n; }
+            if(!legacy && (!admin_block || admin) && used+n<sizeof(text)) { memcpy(text+used,p,n);used+=n; }
         }
         p+=n;
     }
-    if(!placed)snprintf(text+used,sizeof(text)-used,"%s%s",u->admin?ui_text(u,MSG_MENU_ADMIN):"",u->sigop?ui_text(u,MSG_MENU_SIGOP):"");
+    if(!placed)snprintf(text+used,sizeof(text)-used,"%s%s",admin?ui_text(u,MSG_MENU_ADMIN):"",sigop?ui_text(u,MSG_MENU_SIGOP):"");
     else text[used]=0;
     return text;
 }

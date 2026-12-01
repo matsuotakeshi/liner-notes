@@ -418,8 +418,10 @@ static void news(Session *s,const char *text) {
 
 static void telegram(Session *s,const char *argument) {
     KtbbsUi *k=kt(s);
-    if(*argument && !ktbbs_id(argument,&k->telegram_target)) { mmm_bad_service_command(s);return; }
-    k->question=*argument?KT_TELEGRAM_TEXT:KT_TELEGRAM_TO;
+    if(!*argument) { k->question=KT_TELEGRAM_TO;return; }
+    if(!ktbbs_id(argument,&k->telegram_target)) { mmm_bad_service_command(s);return; }
+    k->telegram_generation=chat_target_generation(s->core.id,k->telegram_target);
+    k->question=KT_TELEGRAM_TEXT;
 }
 
 static void file_mode(Session *s,int protocol,const char *argument) {
@@ -518,12 +520,12 @@ static int question_line(Session *s,char *line) {
         break;
     case KT_TELEGRAM_TO:
         if(!*line)k->question=KT_READY;
-        else if(ktbbs_id(line,&k->telegram_target))k->question=KT_TELEGRAM_TEXT;
+        else telegram(s,line);
         break;
     case KT_TELEGRAM_TEXT:
         k->question=KT_READY;
         if(!*line)break;
-        if(chat_text_valid(line))mmm_chat_request(s,'D',k->telegram_target,line);
+        if(chat_text_valid(line))mmm_chat_submit(s,'D',k->telegram_target,k->telegram_generation,line);
         else mmm_bad_service_command(s);
         break;
     case KT_DELETE_ID:
@@ -579,7 +581,7 @@ static int extension(Session *s,char *line,int area) {
         mmm_ui_choose_profile(s,argument);
     } else if((!strcmp(name,"login") || !strcmp(name,"register")) && !s->core.user) {
         if(!*argument && name[0]=='l')m->input=INPUT_LOGIN;
-        else mmm_ui_auth_start(s,argument,name[0]=='l'?'a':'g');
+        else mmm_ui_auth_start(s,argument,name[0]=='l'?AUTH_LOGIN:AUTH_REGISTER);
     } else if(!s->core.user)handled=0;
     else if(area==KTBBS_EXT_SCREEN) {
         if(!strcmp(name,"games") && !*argument)mmm_games(s,0);
@@ -650,7 +652,7 @@ void ktbbs_line(Session *s,char *line) {
         if(extension(s,line,MAIN_SCREEN))return;
         if(input.key=='?' || input.key=='H' || !*line)ktbbs_menu(s,1);
         else if(input.key=='G' && !*arg)mmm_off(s,1);
-        else mmm_ui_auth_start(s,line,'a');
+        else mmm_ui_auth_start(s,line,AUTH_LOGIN);
         return;
     }
     if(question_line(s,line))return;

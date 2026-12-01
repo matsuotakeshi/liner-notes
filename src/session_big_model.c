@@ -495,7 +495,6 @@ static void password_line(Session *s,char *line) {
                 strcpy(q->password,ui->old_password);strcpy(q->new_password,ui->new_password);
                 mmm_submit(s,q,JOB_BIG_MODEL_PASSWORD);
             }
-            session_core_throttle(&s->core,s->core.now);
         } else if(action!=PASSWORD_CANCEL)
             mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
         ui->input=BIG_MODEL_READY;
@@ -675,9 +674,9 @@ void big_model_line(Session *s,char *line) {
     }
     if(!s->core.user) {
         if(!*line || !strcmp(line,"?"))big_model_menu(s,1);
-        else if(!strncasecmp(line,"register ",9))mmm_ui_auth_start(s,line+9,'r');
-        else if(!strncasecmp(line,"login ",6))mmm_ui_auth_start(s,line+6,'a');
-        else mmm_ui_auth_start(s,line,'a');
+        else if(!strncasecmp(line,"register ",9))mmm_ui_auth_start(s,line+9,AUTH_REGISTER);
+        else if(!strncasecmp(line,"login ",6))mmm_ui_auth_start(s,line+6,AUTH_LOGIN);
+        else mmm_ui_auth_start(s,line,AUTH_LOGIN);
         return;
     }
     if(!strcmp(line,"?")) { big_model_help(s,"");return; }

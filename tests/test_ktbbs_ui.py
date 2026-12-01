@@ -86,6 +86,13 @@ def run(binary, vaultctl, dbconvert):
             return client
 
         alice, bob = login("alice"), login("bob")
+        online = alice.cmd("W", MAIN)
+        target = re.search(rb"(?m)^([0-9]+)  [^\r\n]+  bob\r?$", online)
+        assert target, online
+        alice.cmd("T", b"Connection # (0 back) > ")
+        alice.cmd(target[1].decode(), b"Telegram text > ")
+        alice.cmd("private greeting", MAIN)
+        assert b"private greeting" in bob.until(MAIN)
         alice.cmd("E", b"ENTER> ")
         alice.cmd("W", BOARD)
         alice.cmd("1", TITLE)

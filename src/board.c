@@ -1197,11 +1197,11 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
 
 static void execute(const BoardRequest *q,BoardResult *r) {
     memset(r,0,sizeof(*r));
-    r->structured=q->structured;
+    r->structured=q->structured;r->session=q->session;r->slot=q->slot;r->zcontrol=q->zcontrol;
     policy_context(q->board_grants);
-    if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { r->session=q->session;r->slot=q->slot;(r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
+    if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { (r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
     r->deferred=0;r->binary_enter=0;r->binary_size=0;
-    r->ui_profile[0]=0;r->session=q->session; r->slot=q->slot;r->zcontrol=q->zcontrol; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
+    r->ui_profile[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
     if(extras_broken() || profile_store_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR extras storage\r\n")); return; }
     if(members_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR member storage unavailable\r\n")); return; }
     if(((q->op=='m' || q->op==BOARD_MAIL_TRANSFER || (q->op=='@' && q->action==BOARD_BINARY_MAIL)) && !board_feature_enabled("mail")) || (q->op=='&' && !board_feature_enabled("chat")) || (strchr("@Y$^",q->op) && !(q->op=='@' && (q->action==BOARD_BINARY_MAIL || q->action==BOARD_BINARY_PERSONAL)) && !board_feature_enabled("vault"))) { (r->feedback.failed=1,strcpy(r->text,"ERR feature disabled\r\n"));return; }
@@ -1646,6 +1646,8 @@ static void *work(void *unused)
         body_read_failed=0;execute(&jobs[job].request,&jobs[job].result);
         if(body_read_failed) { BoardResult *r=&jobs[job].result;unsigned long session=r->session;int slot=r->slot;memset(r,0,sizeof(*r));r->session=session;r->slot=slot;r->board=jobs[job].request.board;(r->feedback.failed=1,strcpy(r->text,"ERR storage unavailable\r\n")); }
         BoardRequest *rq=&jobs[job].request;BoardResult *rs=&jobs[job].result;
+        rs->ssh_auth_request=rq->ssh_auth_request;
+        rs->zcontrol=rq->zcontrol;
         if(rs->service_action=='6') { rs->feedback.article_access='R';rs->feedback.article_access_id=rq->number; }
         if(rs->feedback.article_access_id && !access_record(rs->feedback.article_access,rs->feedback.article_access_id,rq->user)) {
             if(rs->feedback.article_access=='P') { rs->feedback.audit_failed=1;snprintf(rs->text,sizeof(rs->text),"POST SAVED LOG FAILED %u\r\n",rs->selected); }

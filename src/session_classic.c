@@ -255,12 +255,12 @@ int session_impl_classic_commands(Session *s,const char *line) {
     if(!strcmp(line,"H")) { session_impl_show_help(s,rtbbs(s)->presentation.classic_area==CM_BOARD?"READ":rtbbs(s)->presentation.classic_area==CM_SETTINGS?"SETTINGS":rtbbs(s)->presentation.classic_area==CM_PROFILE?"PROFILE":rtbbs(s)->presentation.classic_area==CM_ADMIN?"ADMIN":"");session_impl_prompt(s);return 1; }
     if(!strcmp(line,"O") || !strcmp(line,"Q")) { classic_run(s,"QUIT");return 1; }
     if(!strcmp(line,"$")) {
-        if(!rtbbs(s)->presentation.ui.admin && !(rtbbs(s)->presentation.classic_area==CM_BOARD && rtbbs(s)->presentation.ui.sigop)) { session_impl_emit(s,"ERR admin required\r\n");session_impl_prompt(s);return 1; }
+        if(!s->core.admin && !(rtbbs(s)->presentation.classic_area==CM_BOARD && s->core.sigop)) { session_impl_emit(s,"ERR admin required\r\n");session_impl_prompt(s);return 1; }
         rtbbs(s)->presentation.classic_area=CM_ADMIN;session_impl_show_menu(s,1);session_impl_prompt(s);return 1;
     }
     if(rtbbs(s)->presentation.classic_area==CM_ADMIN && strlen(line)==1 && *line>='1' && *line<='5') {
-        if(rtbbs(s)->presentation.ui.admin)session_impl_show_help(s,(const char *[]){"ADMINMEMBERS","ADMINBOARDS","ADMINFILES","ADMINCONNECTIONS","ADMINSTORAGE"}[*line-'1']);
-        else if(rtbbs(s)->presentation.ui.sigop)session_impl_show_help(s,"SIGOP");else session_impl_emit(s,"ERR admin required\r\n");
+        if(s->core.admin)session_impl_show_help(s,(const char *[]){"ADMINMEMBERS","ADMINBOARDS","ADMINFILES","ADMINCONNECTIONS","ADMINSTORAGE"}[*line-'1']);
+        else if(s->core.sigop)session_impl_show_help(s,"SIGOP");else session_impl_emit(s,"ERR admin required\r\n");
         session_impl_prompt(s);return 1;
     }
     if(rtbbs(s)->presentation.classic_area==CM_BOARD && rtbbs(s)->presentation.ui.view==UI_ARTICLE) {
@@ -276,7 +276,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         if(!strcmp(line,"G")) { classic_run(s,"GET");return 1; }
         if(!strcmp(line,"K")) { rtbbs(s)->presentation.classic_id=s->core.current;classic_ask(s,CI_WITHDRAW,MSG_CLASSIC_DELETE);return 1; }
         if(!strcmp(line,"E")) {
-            if(!rtbbs(s)->presentation.ui.admin && !rtbbs(s)->presentation.ui.sigop) { session_impl_emit(s,"ERR admin required\r\n");session_impl_prompt(s);return 1; }
+            if(!s->core.admin && !s->core.sigop) { session_impl_emit(s,"ERR admin required\r\n");session_impl_prompt(s);return 1; }
             rtbbs(s)->presentation.classic_id=s->core.current;classic_ask(s,CI_HEADER,MSG_CLASSIC_HEADER);return 1;
         }
     }
@@ -320,7 +320,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         switch(key) {
         case 'L':action="PROFILES";break;case 'P':classic_ask(s,CI_PROFILE,MSG_CLASSIC_PROFILE);return 1;
         case 'S':profile_fields(s,1);return 1;
-        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(rtbbs(s)->presentation.ui.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > "); }else profile_fields(s,0);return 1;
+        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(s->core.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > "); }else profile_fields(s,0);return 1;
         }
     }
     if(action)classic_run(s,action);

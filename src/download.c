@@ -19,8 +19,8 @@ static const char *download_error(DownloadOutcome r) {
     default:return "ERR vault syntax";
     }
 }
-int downloads_command_result(Vault *v,const Principal *p,const char *line,const char *protocol,char *out,size_t size,int *failed) {
-    *failed=0;
+int downloads_command_result(Vault *v,const Principal *p,const char *line,const char *protocol,char *out,size_t size,int *failed,uint32_t *downloaded_file) {
+    *failed=0;*downloaded_file=0;
     int block=!strncmp(line,"FILEFETCHBLOCK ",15);
     if(!block && strncmp(line,"FILEOPEN ",9) && strncmp(line,"FILEFETCH ",10) && strncmp(line,"FILEDONE ",9) && strncmp(line,"FILEABORT ",10))return 0;
     DownloadOutcome status=download_core_access(p);if(status!=DOWNLOAD_OK)goto fail;
@@ -43,6 +43,7 @@ int downloads_command_result(Vault *v,const Principal *p,const char *line,const 
         if(sscanf(line+9,"%32s %64s%n",token,hash,&n)!=2 || line[9+n])goto fail;
         DownloadDigest digest={0};digest.valid=parse_hash(hash,digest.bytes);
         DownloadCompleted completed;status=download_core_finish(v,p,token,&digest,&completed);if(status!=DOWNLOAD_OK)goto fail;
+        *downloaded_file=completed.file;
         snprintf(out,size,"DOWNLOADED %u\r\n",completed.file);return 1;
     }
     if(sscanf(line+10,"%32s%n",token,&n)!=1 || line[10+n])goto fail;
@@ -71,4 +72,4 @@ fail:snprintf(out,size,"%s\r\n",download_error(status));return 0;
 
 void downloads_report(Vault *v,const Principal *p,int history,uint32_t file,uint32_t cursor,char *out,size_t size) { uint32_t next;(void)downloads_report_page(v,p,history,file,cursor,out,size,&next); }
 
-int downloads_command(Vault *v,const Principal *p,const char *line,const char *protocol,char *out,size_t size) { int failed;return downloads_command_result(v,p,line,protocol,out,size,&failed); }
+int downloads_command(Vault *v,const Principal *p,const char *line,const char *protocol,char *out,size_t size) { int failed;uint32_t file;return downloads_command_result(v,p,line,protocol,out,size,&failed,&file); }

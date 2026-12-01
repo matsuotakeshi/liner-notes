@@ -69,5 +69,17 @@ int main(void) {
     view=session_core_result(r);assert(view.status==SESSION_RESULT_REVOKED && !view.content && !view.body && !view.effects && !view.page);
     assert(!session_core_complete(&s,r,4014));assert(session_core_submit(&s,q,port)==SESSION_OPERATION_INACTIVE);
     session_core_init(&s,101,4,1,1);assert(!session_core_complete(&s,r,4015));s.user=9;s.user_epoch=24;session_core_abort(&s);assert(!s.active && s.closing && s.user==9 && s.user_epoch==24);assert(session_core_submit(&s,q,port)==SESSION_OPERATION_INACTIVE);
+    session_core_init(&s,102,4,1,1);s.user=7;s.now=5000;
+    q->op='k';queue.accept=1;
+    assert(session_core_submit(&s,q,port)==SESSION_OPERATION_ACCEPTED);
+    memset(r,0,sizeof(*r));r->session=s.id;r->slot=s.slot;r->feedback.failed=1;
+    assert(!session_core_matches_ssh_auth(&s,r));
+    assert(session_core_complete(&s,r,5001));
+    assert(session_core_submit(&s,q,port)==SESSION_OPERATION_THROTTLED);
+    s.now=6000;assert(session_core_submit(&s,q,port)==SESSION_OPERATION_ACCEPTED);
+    session_core_init(&s,103,4,1,1);s.pending=1;
+    r->ssh_auth_request=1;assert(!session_core_matches_ssh_auth(&s,r));
+    r->session=s.id;assert(session_core_matches_ssh_auth(&s,r));
+    s.pending=0;assert(!session_core_matches_ssh_auth(&s,r));
     free(q);free(copy);free(r);puts("PASS: UI-free operations, actor/grant isolation, throttle, stale completion and identity transitions");return 0;
 }

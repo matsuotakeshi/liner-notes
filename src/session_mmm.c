@@ -499,15 +499,15 @@ static void send_password(Session *s,const char *text) {
     mmm_submit(s,q,op=='('?JOB_UNLOCK:JOB_AUTH);
 }
 
-void mmm_ui_auth_start(Session *s,const char *name,char op) {
+void mmm_ui_auth_start(Session *s,const char *name,AuthenticationMode mode) {
     MmmUi *m=mmm_state(s);
     if(!s->core.member_mode) { mmm_say(s,"The member service is disabled.\r\n","会員機能が無効です。\r\n");return; }
     if(!*name || strlen(name)>32 || strpbrk(name," \t")) {
         mmm_say(s,"Enter a valid account ID.\r\n","会員IDを入力してください。\r\n");return;
     }
     strcpy(m->login,name);
-    m->auth_op=op;
-    if(op=='g' && members_detailed_form())application_form_begin(&m->application);
+    m->auth_op=mode==AUTH_REGISTER?'g':'a';
+    if(mode==AUTH_REGISTER && members_detailed_form())application_form_begin(&m->application);
     else m->input=INPUT_PASSWORD;
 }
 
@@ -792,7 +792,7 @@ static void command(Session *s,char *text) {
     case MMM_LOGIN: case MMM_REGISTER:
         if(s->core.user) { mmm_say(s,"Log out first.\r\n","先にログアウトしてください。\r\n");break; }
         if(input.command==MMM_LOGIN && !*input.argument)m->input=INPUT_LOGIN;
-        else mmm_ui_auth_start(s,input.argument,input.command==MMM_REGISTER?'g':'a');
+        else mmm_ui_auth_start(s,input.argument,input.command==MMM_REGISTER?AUTH_REGISTER:AUTH_LOGIN);
         break;
     case MMM_OFF:
         if(!*input.argument || !strcmp(input.argument,"-n"))mmm_off(s,*input.argument!=0);
@@ -800,11 +800,7 @@ static void command(Session *s,char *text) {
         break;
     case MMM_LOGOUT:
         if(session_logout(s)) {
-            OPENSSL_cleanse(m->pfile,sizeof(m->pfile));
-            chat_disconnect(s->core.id);m->screen=MAIN_SCREEN;m->parent=0;m->depth=0;
-            m->sequence_read=0;m->login_at=0;m->service_next=0;
-            m->pager=m->editor=0;m->ui_aux=0;
-            m->file_path[0]=m->requested_path[0]=m->file_filter[0]=0;batch_reset(&m->files);
+            s->ui_binding.active->cleanup(s,0,0);
             mmm_menu(s,1);
         }
         break;
@@ -951,7 +947,7 @@ static void line(Session *s,char *text,size_t size) {
         }
         break;
     }
-    case INPUT_LOGIN: m->input=INPUT_NONE;mmm_ui_auth_start(s,text,'a');break;
+    case INPUT_LOGIN: m->input=INPUT_NONE;mmm_ui_auth_start(s,text,AUTH_LOGIN);break;
     case INPUT_TITLE: case INPUT_BODY: case INPUT_EDITOR: case INPUT_KTBBS_CONFIRM:
         if(wani_active(s) && wani_editor_line(s,&text))break;
         if(net_cock_active(s) && net_cock_editor(s,text))break;
@@ -1616,10 +1612,8 @@ static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int reco
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
     mmm_prompt(s);
 }
-static void transfer_receipt(Session *s,const char *text) {
-    uint32_t id;
-    if(s->connection.zmodem_receive==2 && batch_download_receipt(text,&id))batch_downloaded(&mmm_state(s)->files,id);
-    session_impl_queue_text(s,text);
+static void transfer_receipt(Session *s,uint32_t file) {
+    batch_downloaded(&mmm_state(s)->files,file);
 }
 void door_finish(Session *s) { if(mmm_view(s)->screen==GAMES_SCREEN)mmm_games(s,0);mmm_prompt(s); }
 void mmm_stream_pause(Session *s) {

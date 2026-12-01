@@ -144,9 +144,8 @@ int session_impl_transfer_result(Session *s,const BoardResult *completion,uint64
     return 0;
 }
 
-void session_rtbbs_transfer_receipt(Session *s,const char *text) {
-    uint32_t id;
-    if(s->connection.zmodem_receive==2 && batch_download_receipt(text,&id))batch_downloaded(&rtbbs(s)->files.batch,id);
+void session_rtbbs_transfer_receipt(Session *s,uint32_t file) {
+    batch_downloaded(&rtbbs(s)->files.batch,file);
 }
 
 void session_rtbbs_zmodem_finish(Session *s,int success,unsigned id,uint64_t size,int recovery) {
