@@ -1,3 +1,9 @@
+liner-notes (0.76.4-1) unstable; urgency=medium
+
+  * Rebuild bilingual VS-style menus and ship the terminal UI presentation updates.
+
+ -- Liner Notes contributors <34602508+matsuotakeshi@users.noreply.github.com>  Tue, 01 Dec 2026 12:00:00 +0900
+
 liner-notes (0.76.3-1) unstable; urgency=medium
 
   * Add opt-in shared UID and launch-scoped general Door isolation.
