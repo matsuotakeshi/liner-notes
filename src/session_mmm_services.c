@@ -488,20 +488,25 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
         if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
+        if(vs_active(s)) {
+            if(m->mail_mode==MAIL_LIST_SENT)session_menu_heading(s,"VS | Sent mail","VS | 送信一覧");
+            else session_menu_heading(s,"VS | Inbox","VS | 受信一覧");
+        }
         if(!mail->count)mmm_say(s,"No messages.\r\n","メールはありません。\r\n");
         for(unsigned i=0;i<mail->count;i++) {
             const MailSummary *item=&mail->rows[i];
             char text[192];
             snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            if(wani_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
     } else if(projection.content && projection.content->kind==2) {
         const OperationContent *item=projection.content;
         if(ktbbs_active(s))ktbbs_mail_read(s,item->id);
+        if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
         char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
                                 item->id,item->author,item->recipient_name,item->title);
-        if(wani_active(s))session_menu_wrap(s,text);
+        if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
         else session_impl_queue_text(s,text);
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
@@ -552,12 +557,13 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
     }
     if(page->kind==OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files=&page->data.files;
+        if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
         m->service_next=files->next;
         if(!files->count)mmm_say(s,"No matching files.\r\n","該当するファイルはありません。\r\n");
         for(size_t i=0;i<files->count;i++) {
             const VaultEntry *file=&files->rows[i];
             char text[200];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            if(wani_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
     } else if(page->kind==OPERATION_PAGE_FILE_CHILDREN) {
@@ -565,11 +571,12 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         strcpy(m->file_path,m->requested_path);
         m->service_next=children->next;
         char text[160];snprintf(text,sizeof(text),"[%s]\r\n",*m->file_path?m->file_path:"/");
-        session_impl_queue_text(s,text);
+        if(vs_active(s))session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
         if(ktbbs_active(s))ktbbs_file_children(s,children);
         else for(size_t i=0;i<children->count;i++) {
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
-            if(wani_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
         if(big_model_active(s))big_model_menu(s,0);
@@ -584,7 +591,10 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         } else {
             char text[540];snprintf(text,sizeof(text),"#%u %u  %s (%s)\r\n%s\r\n",
                                      file->id,file->size,file->name,file->publisher,file->description);
-            session_impl_queue_text(s,text);
+            if(vs_active(s)) {
+                session_menu_heading(s,"VS | File details","VS | ファイル情報");
+                session_menu_wrap(s,text);
+            } else session_impl_queue_text(s,text);
         }
     }
 }

@@ -1,5 +1,6 @@
 """Capture VS menus and article screens from real Telnet sessions."""
 import argparse
+import re
 from contextlib import closing
 from pathlib import Path
 import subprocess
@@ -47,6 +48,14 @@ def capture(binary, output, baseline):
                     client.cmd("LOGIN " + user, b"Password> ")
                     assert PASSWORD.encode() not in client.cmd(PASSWORD, MAIN)
 
+                def send_mail(client, user):
+                    client.cmd("M", b"Mail> ")
+                    client.cmd("W " + user, b"Title> ")
+                    client.cmd("Fixture letter with a long subject for narrow terminals", b"Text> ")
+                    client.cmd("Fixture mail body", b"Text> ")
+                    client.cmd("/POST", b"Mail> ")
+                    client.cmd("Q", MAIN)
+
                 with closing(Client(server.port)) as writer:
                     login(writer, "alice")
                     for command, body in (
@@ -58,9 +67,12 @@ def capture(binary, output, baseline):
                         writer.cmd(command, b"Text> ")
                         writer.cmd(body, b"Text> ")
                         writer.cmd("/POST", BOARD)
+                    writer.cmd("Q", MAIN)
+                    send_mail(writer, "bob")
                 time.sleep(1.05)
                 with closing(Client(server.port)) as observer:
                     login(observer, "observer")
+                    send_mail(observer, "alice")
                     for width in (40, 60, 80, 120):
                         for role, user in (("admin", "alice"), ("member", "bob")):
                             with closing(Client(server.port)) as client:
@@ -131,13 +143,19 @@ def capture(binary, output, baseline):
                                 save("direct", client.cmd("D", b"Direct> "))
                                 save("direct-help", client.cmd("H", b"Direct> "))
                                 client.cmd("Q", MAIN)
-                                client.cmd("M", b"Mail> ")
+                                inbox = client.cmd("M", b"Mail> ")
+                                save("mail-list", inbox)
+                                mail_id = re.search(rb"(?m)^#([0-9]+) ", inbox).group(1)
                                 save("mail", client.cmd("H", b"Mail> "))
+                                displayed = client.cmd(b"R " + mail_id, b"Mail> ")
+                                assert b"Fixture mail body" in displayed, displayed
+                                save("mail-body", displayed)
+                                save("mail-reader", client.cmd("H", b"Mail> "))
                                 client.cmd("Q", MAIN)
                                 client.cmd("F", b"Files> ")
                                 save("files", client.cmd("H", b"Files> "))
-                                save("file-list", client.cmd("L", b"Files> "), False)
-                                save("file-detail", client.cmd("R 1", b"Files> "), False)
+                                save("file-list", client.cmd("L", b"Files> "))
+                                save("file-detail", client.cmd("R 1", b"Files> "))
                                 save("finder", client.cmd("F", b"Finder> "))
                                 client.cmd("Q", b"Files> ")
                                 save("batch", client.cmd("B", b"Batch> "))

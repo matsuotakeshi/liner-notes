@@ -246,7 +246,9 @@ void vs_menu(Session *s,int requested) {
     case OPEN_SCREEN: read_menu(s);break;
     case NEW_SCREEN: news_menu(s);break;
     case MAIL_SCREEN:
-        VS_GROUPS(s,"VS | Mailbox","VS | メールボックス",VS_GROUP("Read and remove","読書・取り消し",inbox),
+        VS_GROUPS(s,u->mail_reading?"VS | Mail reader":"VS | Mailbox",
+            u->mail_reading?"VS | メール読書":"VS | メールボックス",
+            {"Reading","読書",inbox,u->mail_reading?2:1},
             VS_GROUP("Send","送信",compose),VS_GROUP("Lists","一覧",listings),
             VS_GROUP("Attachments (LN)","添付 (LN)",attachments),VS_GROUP("Commands","操作",back));
         mmm_extensions_hint(s);break;
@@ -990,7 +992,10 @@ void vs_line(Session *s,char *line) {
         for(unsigned i=0;i<10;i++)m->file_filter[i]=c.argument[i]=='/'?'-':c.argument[i];
         m->file_filter[10]=0;mmm_ui_file_page(s,0);
     } else if(key(c,"F")) { m->screen=FILER_SCREEN;u->vault_id=0;mmm_file_enter(s,c.argument); }
-    else if(key(c,"M")) { m->screen=MAIL_SCREEN;u->current=0;mmm_mail_list(s,MAIL_LIST_INBOX,0); }
+    else if(key(c,"M")) {
+        m->screen=MAIL_SCREEN;u->current=0;u->mail_reading=0;
+        mmm_mail_list(s,MAIL_LIST_INBOX,0);
+    }
     else if(key(c,"C") && (!*c.argument || !strcmp(c.argument,"1")))mmm_chat_request(s,'J',0,"");
     else if(key(c,"D")) { u->input=VS_DIRECT_MENU;vs_menu(s,1); }
     else if(key(c,"J") || key(c,"DJ"))jump(s);
@@ -1041,7 +1046,8 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
                 vs_menu(s,0);
             }
         } else {
-            char line[112];snprintf(line,sizeof(line),"News pointer: %llu\r\n",(unsigned long long)r->since);
+            char line[112];snprintf(line,sizeof(line),mmm_local(s,"News pointer: %llu\r\n","巡回ポインタ: %llu\r\n"),
+                (unsigned long long)r->since);
             session_impl_queue_text(s,line);
         }
     } else if(r->service_action==VS_COMMIT && u->scan)next_board(s);
@@ -1094,8 +1100,9 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
         break;
     case JOB_VS_MARK:if(u->automatic)u->next_display=1;break;
     case JOB_MAIL:
-        if(c && c->kind==2)u->current=c->id;
-        else if(r->mail_action=='D')u->current=0;
+        if(c && c->kind==2) { u->current=c->id;u->mail_reading=1; }
+        else if(r->mail_action=='D' || (p && p->kind==OPERATION_PAGE_MAIL))u->mail_reading=0;
+        if(r->mail_action=='D')u->current=0;
         break;
     case JOB_FILES: case JOB_FILE_ADD:
         if(p && p->kind==OPERATION_PAGE_FILE_DETAIL)u->vault_id=p->data.file_detail.entry.id;
