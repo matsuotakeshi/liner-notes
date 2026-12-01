@@ -34,24 +34,25 @@ def write_screen(lang,profile,data):
  return hashlib.sha256(data).hexdigest()
 manifest=[]
 for lang in ('en','ja'):
- with tempfile.TemporaryDirectory(prefix='liner-site-capture-') as tmp:
-  p=Path(tmp);b=p/'notes.dat';m=p/'members.dat'
-  server=Server(str(root/'runtime'),b,members=m)
-  try:
-   c=Raw(server.port)
-   try:auth(c,'visitor',True)
-   finally:c.close()
-  finally:server.close()
-  options=['--ui-policy','MEMBERS','--ui-allow',','.join(profiles)]
-  server=Server(str(root/'runtime'),b,members=m,language=lang,telnet=True,menu=True,options=options)
-  try:
-   c=Telnet(server.port)
+ for i,profile in enumerate(profiles):
+  with tempfile.TemporaryDirectory(prefix='liner-site-capture-') as tmp:
+   p=Path(tmp);b=p/'notes.dat';m=p/'members.dat'
+   server=Server(str(root/'runtime'),b,members=m)
    try:
-    c.until(prompts[0]);c.cmd('LOGIN visitor',b'> ');c.cmd('test-only-secret-8721',prompts[0])
-    first=c.cmd('MENU',prompts[0]);manifest.append({'ui':profiles[0],'lang':lang,'raw_sha256':write_screen(lang,profiles[0],first)})
-    for i in range(1,len(profiles)):
-     data=c.cmd('UI '+profiles[i],prompts[i]);manifest.append({'ui':profiles[i],'lang':lang,'raw_sha256':write_screen(lang,profiles[i],data)})
-   finally:c.close()
-  finally:server.close()
-(out/'manifest.json').write_text(json.dumps({'source_commit':'56646e06d6a6234b052bb8b7a7b15254268c693a','method':'fresh isolated runtime, Telnet login, UI switch; pyte 80x24 screen render','images':manifest},indent=2)+'\n',encoding='utf-8')
+    c=Raw(server.port)
+    try:auth(c,'visitor',True)
+    finally:c.close()
+   finally:server.close()
+   options=['--ui-policy','MEMBERS','--ui-allow',','.join(profiles)]
+   server=Server(str(root/'runtime'),b,members=m,language=lang,telnet=True,menu=True,options=options)
+   try:
+    c=Telnet(server.port)
+    try:
+     c.until(prompts[0]);c.cmd('LOGIN visitor',b'> ');c.cmd('test-only-secret-8721',prompts[0])
+     data=c.cmd('MENU',prompts[0]) if i==0 else c.cmd('UI '+profile,prompts[i])
+     assert len(data)>100,(profile,lang,data)
+     manifest.append({'ui':profile,'lang':lang,'raw_sha256':write_screen(lang,profile,data)})
+    finally:c.close()
+   finally:server.close()
+(out/'manifest.json').write_text(json.dumps({'source_commit':'56646e06d6a6234b052bb8b7a7b15254268c693a','method':'fresh isolated runtime and login for each profile; pyte 80x24 screen render','images':manifest},indent=2)+'\n',encoding='utf-8')
 print('Captured',len(manifest),'screens; no live service or account used.')
