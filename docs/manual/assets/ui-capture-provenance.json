@@ -1,20 +1,26 @@
 {
-  "product": "Liner Notes v0.76",
-  "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+  "product": "Liner Notes v0.76.4",
+  "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
   "environment": "isolated Linux CI, disposable test account",
   "method": "actual terminal output rendered as 80 x 24 cells",
-  "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46114618288",
+  "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46608436979",
   "images": {
-    "ui-big-model-en.png": "1677d0e3404170565625c70cf6e2743bdeb31c4197c14429431ba39fc31df89e",
-    "ui-big-model-ja.png": "55e27212a6bd944117547d66505c5f997a14a10bf7964e9db9ce9a92e91955f3",
-    "ui-ktbbs-en.png": "56c57cddecd4ccb6c57b89c8bd1d9d380a7ff1200f3e1a1071e87b6cc19c3dd4",
-    "ui-ktbbs-ja.png": "89c8a6fcff2ff5d8ee9325802b388202496ff4593e5a8642affc7df552ecf580",
-    "ui-mash-en.png": "568bdf13ddc91cbeac062f13590dd136f00a93c928c831a1763b5b196dd657ca",
-    "ui-mash-ja.png": "406569a53a9f757cd1f6b896e6b328b51f4e9556ab654b245acfefca041724bb",
-    "ui-rtbbs-en.png": "4a0d858e19d63fcb8b59ac1b3cfc8e62432639d83f327204743304af22f7bfb4",
-    "ui-rtbbs-ja.png": "d42d8ab8dea9ddf0c47d8a388c06eccf30b7118d44df1c9ac79e57abf9e91ef3",
-    "ui-wani-bbs-en.png": "40ce5f2ce39510826092eced1c7df397aae45eb1984facc3648814aa6f98a86c",
-    "ui-wani-bbs-ja.png": "6eaeed3934ee7af8d0beb73c22222e98f25f354186990a31e26c7a1404e6c12c"
+    "ui-rtbbs-en.png": "9f543232e30a511fd1dc7c530585e55bffdc085a15c9ea582f0a9f5598f766d5",
+    "ui-mmm-en.png": "1fdd7042ddb41d9866124f9f0d40a404e0784c071fc96a76943b8e633bdec381",
+    "ui-mash-en.png": "97656154b8259916fd28dde11bc2a94d081665c411a9664f3c9462d93603e7e2",
+    "ui-ktbbs-en.png": "a3574a05b5af6ab4a95287584923c75808fc338c786fc164182023c210092590",
+    "ui-big-model-en.png": "ab1ff8df998f947b4c54660883f82cef958f4f0a752a752b8401271a7d59935b",
+    "ui-wani-bbs-en.png": "332b134758c974666aab5e50e23f9fc008cb43df88f318ab3b2ce7fba52bac1b",
+    "ui-net-cock-en.png": "5d22b7644e6c2453a918918b94a2d2f448057c81fd854cfc676af2eac1a419bc",
+    "ui-vs-en.png": "7910b11d9bab754ae894c2392de4bee1ca354fda93523172556172aa1b9c2336",
+    "ui-rtbbs-ja.png": "7745db855734a0571d576d73d729fe4254aa5105e141d6cd9218b3bfa2447b45",
+    "ui-mmm-ja.png": "853882ca51556f03536ab40439f1de3c0322b422abf295fcb90874313fb00508",
+    "ui-mash-ja.png": "796feb00117cedd05b5bb32f089ae782ca1d41128ce989d286ed17ed814c741e",
+    "ui-ktbbs-ja.png": "ae1fcae25d59fcbb105a65b26c233dc0f98b6497cf0d9ff69f4352845dc184e8",
+    "ui-big-model-ja.png": "08926d727b974e461a888fde1301c38ab752350cd7e9b67bfc6fdf399c07337e",
+    "ui-wani-bbs-ja.png": "51cb3df15f42fab2b6e6d877ab9dccd31ff571d26d0e23ef23a262c06088a61a",
+    "ui-net-cock-ja.png": "66db31c286a51a716fe671f8e2ceebe4105cc8ede66c91d85a854c4e3508776f",
+    "ui-vs-ja.png": "e1f91392656944698fd1723047d78ad17a3cc617b19a7d575384c8bc11ca97e6"
   },
   "webui_capture": {
     "environment": "isolated FreeBSD fixture; disposable account and article",
@@ -29,33 +35,37 @@
     }
   },
   "article_capture": {
-    "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+    "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
     "environment": "isolated GitHub-hosted Linux, disposable account and articles",
     "method": "actual 80x24 terminal output rendered to image",
-    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46118937170",
+    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46608436979",
     "images": {
-      "ui-rtbbs-articles-ja.png": "fd8efb0ae654d0a2d6c551c9ffdd292542b4d9a8b604cf5d2f6eac18fa2a47d4",
-      "ui-rtbbs-articles-en.png": "1b3c96642e310c4ce5645440d5a1e33bb727454e651390d9367cc06cdd4ba02c",
-      "ui-mmm-articles-ja.png": "aa1a28f750a624a269ccf4b5d43c04d2fb08ab8e3f2b44e2b8b0d481a722107c",
-      "ui-mmm-articles-en.png": "6b96a215e2edb0eb32f834b456937cbf430f767241bc497181280711d63d1b0f",
-      "ui-mash-articles-ja.png": "dbc999327d90883ec98db7c5eced35a9b8b88466d8264c3da316db83d7a6327e",
-      "ui-mash-articles-en.png": "6e6a2959a25ab8b636e194d94337acd22cc6318b8569522f5c0fd83acc6cc790",
-      "ui-ktbbs-articles-ja.png": "6e9578ef7f55763256189b5e3e693679614269bf1351863aa3714e202192ccf3",
-      "ui-ktbbs-articles-en.png": "0e2145b222e66f59b68d72b0d4c83ba1bebad0b4d1a2f4f77cba5a41f0b15f96",
-      "ui-big-model-articles-ja.png": "90408623113f64839bb2e8a12204846c91da759375eaa22f51326488daa5df3f",
-      "ui-big-model-articles-en.png": "cda145ab1416e5a9bbd03250a42d735ca6b5afbf2b6f43b230ff73349d66b37d",
-      "ui-wani-bbs-articles-ja.png": "fb45a5ff344714cbf581d3d4ea2184d4a534165e68e704fb289fff5eb76381ed",
-      "ui-wani-bbs-articles-en.png": "55fa6d06b52a15321a2292d6509753530322786a44d40be91b1af72f16f5c6d6"
+      "ui-rtbbs-articles-en.png": "29cbe9ecae756a89e802a87213fe34d3149af701fef5332af08108525549cf78",
+      "ui-mmm-articles-en.png": "145addd74a6651206d5b75792de9bc20529a7df9230a818a768ed6fd173ab699",
+      "ui-mash-articles-en.png": "9d3443a38b7db1845f0dd5c4d0f838d1453e69adf5511f372b188120ab3e4b58",
+      "ui-ktbbs-articles-en.png": "7b2f07544d8800484f414f5f6f813a0d214f07563ef44dd982ca00bce80bd26c",
+      "ui-big-model-articles-en.png": "ce1ebf6c57bbeddefbe2bcae8c37b1898e2f4c3fe73ea6fa9a158e761472e4dd",
+      "ui-wani-bbs-articles-en.png": "f84f5834c55fa40f1180dede7f0c47c24dc1d65b5ef5de5795dcb91eb2bbff9e",
+      "ui-net-cock-articles-en.png": "738a33a665563dd8782a6047449593babd1822c156e193cdfb31659be7d5ac90",
+      "ui-vs-articles-en.png": "b068ec6600f4f72c27362dfb19d357ab69377eab8acf4d059f5fd936b87dccf5",
+      "ui-rtbbs-articles-ja.png": "27370ce95a2770f5bfa28691e0f9ef9e41a551edcfc7883e56122484049937fb",
+      "ui-mmm-articles-ja.png": "33f707d0e3d2265f660922fa35ab0e048430be1d17c02caf842f585eea098855",
+      "ui-mash-articles-ja.png": "43e597362dad581c7d5e7cd8b587c78fe31286953b1b59f457a27e810c9be0c6",
+      "ui-ktbbs-articles-ja.png": "08bfde501e3467392c3dbbdbb130087c851ce8441fec7a99eeb2f56c11952563",
+      "ui-big-model-articles-ja.png": "b4861a6f2cdf44cee5c2d763d513f816a5bc69bb3d29760b3fbe8638b4cc4ff0",
+      "ui-wani-bbs-articles-ja.png": "91e5c29b83ceed92c89baaa740ba7503763013c5c65afc4da8eac6f66da8a1e8",
+      "ui-net-cock-articles-ja.png": "405fe52d498bd5f26ea5431b30b63857a26834a21530897e8bd35cf2d08d34bb",
+      "ui-vs-articles-ja.png": "6b5b84cee808ae7d2b70c72c83d499fe93bd17d782c984e2e05dcce614f4d0bf"
     }
   },
   "tree_capture": {
-    "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+    "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
     "environment": "isolated GitHub-hosted Linux, disposable account and articles",
     "method": "actual 80x24 terminal output rendered to image",
-    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46119162296",
+    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46608436979",
     "images": {
-      "ui-rtbbs-tree-ja.png": "4cdee86662a01e6e85217b8254aa8f8ff9e4cc4c6c09798f43f6dc69be448ef0",
-      "ui-rtbbs-tree-en.png": "c6d49798c541af0792aca82ef1fa960042f9fb26a03800c126024e66b4b89797"
+      "ui-rtbbs-tree-en.png": "352ee4e491587c56ab99d00d423c6531954b52b08713bf23a5cd8c7137a051c3",
+      "ui-rtbbs-tree-ja.png": "d27d09bbf98312189665e725d952eca57f73a1b0d4c93de453ce8fc67e36f375"
     }
   },
   "mmm_menu_capture": {
