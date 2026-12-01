@@ -251,9 +251,12 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             if label == 'release_set':
                 verify_receipt(document, run_id, sha)
     native = artifact_json(artifacts['native'], 'results.json')
+    native_results = native.get('results', [])
+    native_targets = {'debian' if r.get('target') == 'debian13' else r.get('target') for r in native_results}
     require(native.get('ok') is True and native.get('source_sha') == sha and
-            {r.get('target') for r in native.get('results', [])} == {'freebsd', 'rocky', 'debian'} and
-            all(r.get('source_sha') == sha and r.get('status') == 'passed' for r in native['results']), 'Native OS execution evidence is incomplete')
+            len(native_results) == 3 and native_targets == {'freebsd', 'rocky', 'debian'} and
+            all(r.get('source_sha') == sha and r.get('status') == 'passed' for r in native_results),
+            'Native OS execution evidence is incomplete')
     solaris = artifact_json(artifacts['solaris'], 'results.json')
     require(solaris.get('ok') is True and solaris.get('source_sha') == sha and
             len(solaris.get('results', [])) == 1 and solaris['results'][0].get('target') == 'solaris' and

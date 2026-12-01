@@ -264,7 +264,8 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertEqual(report['results'][0]['result'], 'transport-or-admission-failed')
         self.assertNotIn('SECRET', json.dumps(report))
 
-    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False):
+    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False,
+                         native_debian_target="debian"):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -305,7 +306,7 @@ class FreeBSDDelivery(unittest.TestCase):
             label = runs[artifact['id']][0]
             sha = self.doc['source_sha']
             if label in ('native', 'solaris'):
-                targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', 'debian']
+                targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
                 return {'ok': True, 'source_sha': sha, 'results': [dict(target=t, source_sha=sha, status='passed') for t in targets]}
             if label == 'selinux':
                 return {'source_sha': sha, 'enforcing': True, 'acceptance': 'success'}
@@ -336,6 +337,12 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('connectivity', evidence)
         self.assertFalse(any('production-ssh-smoke' in p for p in paths))
         self.assertEqual(len(evidence), len(controller.GATES) + 2)
+
+    def test_native_receipt_accepts_current_debian13_name_only(self):
+        self.evidence_fixture(connectivity=False, native_debian_target='debian13')
+        for label in ('debian12', 'ubuntu'):
+            with self.assertRaisesRegex(ValueError, 'Native OS execution evidence is incomplete'):
+                self.evidence_fixture(connectivity=False, native_debian_target=label)
 
     def test_published_upgrade_receipt_binds_reviewed_controller(self):
         (evidence, _), _ = self.evidence_fixture(connectivity=False, historical=True)
