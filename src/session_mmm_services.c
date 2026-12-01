@@ -486,19 +486,23 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         const MailPage *mail=&page->data.mail;
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
+        if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
         if(!mail->count)mmm_say(s,"No messages.\r\n","メールはありません。\r\n");
         for(unsigned i=0;i<mail->count;i++) {
             const MailSummary *item=&mail->rows[i];
             char text[192];
             snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            session_impl_queue_text(s,text);
+            if(wani_active(s))session_menu_wrap(s,text);
+            else session_impl_queue_text(s,text);
         }
     } else if(projection.content && projection.content->kind==2) {
         const OperationContent *item=projection.content;
         if(ktbbs_active(s))ktbbs_mail_read(s,item->id);
         char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
                                 item->id,item->author,item->recipient_name,item->title);
-        session_impl_queue_text(s,text);session_impl_queue_text(s,projection.body);
+        if(wani_active(s))session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
+        session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
             snprintf(text,sizeof(text),"Attachment #%u\r\n",r->mail_attachments.ids[i]);session_impl_queue_text(s,text);
         }
@@ -552,7 +556,8 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         for(size_t i=0;i<files->count;i++) {
             const VaultEntry *file=&files->rows[i];
             char text[200];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            session_impl_queue_text(s,text);
+            if(wani_active(s))session_menu_wrap(s,text);
+            else session_impl_queue_text(s,text);
         }
     } else if(page->kind==OPERATION_PAGE_FILE_CHILDREN) {
         const VaultQueryChildren *children=&page->data.file_children;
@@ -563,7 +568,8 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         if(ktbbs_active(s))ktbbs_file_children(s,children);
         else for(size_t i=0;i<children->count;i++) {
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
-            session_impl_queue_text(s,text);
+            if(wani_active(s))session_menu_wrap(s,text);
+            else session_impl_queue_text(s,text);
         }
         if(big_model_active(s))big_model_menu(s,0);
         else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())

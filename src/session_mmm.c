@@ -1084,7 +1084,8 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
         m->rows[i]=row->id;
         if(big_model_active(s))continue;
         char text[128];snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
-        session_impl_queue_text(s,text);
+        if(wani_active(s))session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
     }
     if(big_model_active(s))big_model_boards(s,page);
     mmm_menu(s,1);

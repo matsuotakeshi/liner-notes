@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static WaniUi *wani(Session *s) { return s->ui_binding.state; }
 static const WaniUi *view(const Session *s) { return s->ui_binding.state; }
@@ -55,53 +56,155 @@ int wani_prompt(Session *s) {
     return 1;
 }
 
+static void wani_scan_help(Session *s) {
+    session_menu_heading(s,"WANI-BBS | Traversal","WANI-BBS | 巡回");
+    SESSION_MENU_ITEMS(s,2,{"read [BOARD]","Read articles","通常記事を巡回"},
+        {"read -f","Subscribed boards","購読ボードを巡回"},{"open [BOARD]","Open notes","ノートを巡回"},
+        {"open -f","Subscribed notes","購読ノートを巡回"},{"open -s","New notes","新着ノート"},
+        {"open -i","Note index","ノート索引"},{"open -x","New or index","新着または索引"});
+    SESSION_MENU_ITEMS(s,2,{"seqset","Sequence position","シーケンサを確認"},
+        {"fastread","Read alias","read の別名"},{"fast / cont","Read aliases","read の別名"});
+    mmm_say(s,"\r\nIn traversal\r\n","\r\n巡回中\r\n");
+    SESSION_MENU_ITEMS(s,2,{"Q","Next, keep update","更新を保って次へ"},{"q","Next, no update","更新せず次へ"},
+        {"z","Stop, keep update","更新を保って中断"},{"Z","Stop, no update","更新せず中断"});
+    session_menu_wrap(s,mmm_local(s,"From a note body, Q and q return to the note index.",
+                                    "ノート本文では Q と q は索引に戻ります。"));
+}
+
+static void wani_topic_help(Session *s) {
+    session_menu_heading(s,"WANI-BBS | TOPIC","WANI-BBS | 伝言板 TOPIC");
+    SESSION_MENU_ITEMS(s,2,{"topic","Unread notices","未読を読む"},{"topic all","History","履歴"},
+        {"topic $,1","Newest first","新しい順"},{"topic $","Latest and mark read","最新を表示して既読にする"},
+        {"topic ID,","History from ID","番号から読む"},{"topic -w","Write","投稿"},{"topic -d ID","Delete","削除"});
+    if(view(s)->topic_next)SESSION_MENU_ITEMS(s,2,{"topic more","Next page","続き"});
+}
+
+static void wani_board_menu(Session *s,const WaniUi *u) {
+    int body=u->view==WANI_ARTICLE;
+    int flat=u->mode==WANI_VIEW_FLAT;
+    int pages=u->view==WANI_PAGES;
+    if(flat)session_menu_heading(s,body?"Flat board | Article":"Flat board",body?"通常掲示板 | 本文":"通常掲示板");
+    else if(body && u->parent)session_menu_heading(s,"Multi-notes | Page","マルチノーツ | ページ本文");
+    else if(body)session_menu_heading(s,"Multi-notes | Cover","マルチノーツ | 表紙");
+    else if(pages)session_menu_heading(s,"Multi-notes | Pages","マルチノーツ | ページ一覧");
+    else session_menu_heading(s,"Multi-notes | Index","マルチノーツ | ノート索引");
+    if(*u->common.board_title)session_menu_wrap(s,u->common.board_title);
+
+    if(body) {
+        if(flat)SESSION_MENU_ITEMS(s,2,{"Enter","Next article","次の記事"},{"B","Previous article","前の記事"},
+            {".","Redisplay","再表示"},{"W","Reply","返信"},{"S","Save to personal file","一時ファイルへ保存"});
+        else if(!u->parent)SESSION_MENU_ITEMS(s,2,{".","List pages","ページ一覧"},{"Enter","Read first page","最初のページ"},
+            {"B","Note index","索引"},{"W","Add a page","ページ追加"},{"U","Unsubscribe","購読解除"});
+        else SESSION_MENU_ITEMS(s,2,{"Enter","Next page","次のページ"},{"B","Previous page","前のページ"},
+            {".","Redisplay","再表示"},{"W","Add a page","ページ追加"},{"U","Unsubscribe","購読解除"});
+        if(!flat)SESSION_MENU_ITEMS(s,2,{"S","Save to personal file","一時ファイルへ保存"});
+    } else if(flat) {
+        SESSION_MENU_ITEMS(s,2,{"l","Article list","記事一覧"},{"r [ID]","Read article","記事を読む"},
+            {"ID","Select article","記事番号で選択"},{"F TEXT","Find articles","記事検索"},{"post","Write article","新規投稿"});
+    } else {
+        if(pages)SESSION_MENU_ITEMS(s,2,{"l","List pages","ページ一覧"},{"Number","Read page","ページ番号で読む"},
+            {"i","Note index","ノート索引"});
+        else SESSION_MENU_ITEMS(s,2,{"l","Note index","ノート索引"},{"Number","Read cover","ノート番号で表紙を読む"},
+            {"post","New note","新規ノート"});
+        SESSION_MENU_ITEMS(s,2,{"S","Subscribe to board","ボード購読"},{"U","Unsubscribe","購読解除"});
+    }
+    if(u->common.next && !body)SESSION_MENU_ITEMS(s,2,{"more","More entries","一覧の続き"});
+    if(body && !flat)SESSION_MENU_ITEMS(s,2,{"Q / q","Note index","ノート索引"});
+    else if(u->traversal)SESSION_MENU_ITEMS(s,2,{"Q","Next, keep update","更新を保って次へ"},
+        {"q","Next, no update","更新せず次へ"});
+    else SESSION_MENU_ITEMS(s,2,{"q","Leave reading","読書を終了"});
+    if(u->traversal)SESSION_MENU_ITEMS(s,2,{"z","Stop, keep update","更新を保って中断"},
+        {"Z","Stop, no update","更新せず中断"});
+    SESSION_MENU_ITEMS(s,2,{"cd /","Root directory","ルートへ"});
+}
+
 void wani_menu(Session *s,int requested) {
     (void)requested;
     const WaniUi *u=view(s);
     if(!s->core.user) {
-        mmm_say(s,"WANI-BBS | LOGIN ID / REGISTER ID / ?\r\n","WANI-BBS | LOGIN 会員ID / REGISTER 入会 / ?\r\n");return;
+        mmm_say(s,"WANI-BBS\r\n","WANI-BBS\r\n");
+        SESSION_MENU_ITEMS(s,2,{"login ID","Sign in","会員ログイン"},{"register ID","Apply","入会申請"});
+        return;
     }
     switch(u->common.screen) {
     case MAIN_SCREEN:
         session_menu_heading(s,"WANI-BBS | /","WANI-BBS | /");
-        SESSION_MENU_ITEMS(s,2,{"board (b)","Boards","掲示板"},{"pool (p)","Files","保管庫"},
-            {"system (s)","Settings","設定"},{"game (g)","Games","ゲーム"});
-        mmm_say(s,"\r\n[Directory and messages]\r\n","\r\n[移動・メッセージ]\r\n");
-        SESSION_MENU_ITEMS(s,3,{"l","List","一覧"},{"cd PATH","Change directory","移動"},{"read","Read board","記事を読む"},
-            {"open","Open board","ボードを開く"},{"topic","Short notices","伝言板"},{"mail","Mailbox","郵便受け"});
-        SESSION_MENU_ITEMS(s,2,{"?","Help","案内"},{"off","Disconnect","切断"});
+        mmm_say(s,"Directory\r\n","ディレクトリ\r\n");
+        SESSION_MENU_ITEMS(s,2,{"l","List","一覧"},{"q","Up","上位"},
+            {"b / board","Boards","掲示板"},{"s / system","Settings","環境設定"},
+            {"p / pool","Programs","プログラム"},{"g / game","Games","ゲーム"},
+            {"cd PATH","Move","移動"},{"chat","Chat","チャット"});
+        mmm_say(s,"\r\nReading and messages\r\n","\r\n読書・メッセージ\r\n");
+        SESSION_MENU_ITEMS(s,2,{"read","Articles","通常記事巡回"},{"open","Notes","ノート巡回"},
+            {"mail","Mailbox","郵便受け"},{"topic","Short notices","伝言板"},{"who","Connections","接続者一覧"},
+            {"help open","Traversal help","巡回の案内"},{"?","Help","操作案内"},{"off","Disconnect","切断"});
         mmm_extensions_hint(s);
         session_ui_menu_hint(s);
         break;
     case NOTES_SCREEN:
-        SESSION_MENU_ITEMS(s,2,{"Number/name","Select board","番号・名前で選択"},{"l","List","一覧"},{"more","Next page","続き"},{"q","Up","上位"});
+        session_menu_heading(s,"WANI-BBS | /board","WANI-BBS | /board");
+        SESSION_MENU_ITEMS(s,2,{"Number/name","Select board","番号・名前で選択"},{"l","List","一覧"},
+            {"cd BOARD","Move to board","ボードへ移動"},{"q","Up","上位"});
+        if(u->common.next)SESSION_MENU_ITEMS(s,2,{"more","Next page","続き"});
         break;
     case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
-        if(u->mode==WANI_VIEW_FLAT) {
-            session_menu_heading(s,"Flat board","通常掲示板");
-            SESSION_MENU_ITEMS(s,2,{"l","List","一覧"},{"r [ID]","Read","記事を読む"},{"w","Post or reply","投稿・返信"},
-                {"f TEXT","Find","検索"},{"S","Save to personal file","一時保存"},{"Q","Advance","更新"},{"Z","Interrupt","中断"});
-        } else {
-            session_menu_heading(s,"Multi-notes","マルチノーツ");
-            SESSION_MENU_ITEMS(s,2,{"l","Index","索引"},{"Number","Read cover","番号で表紙を読む"},{".","Pages","ページ一覧"},
-                {"w","Write","投稿"},{"S","Subscribe","購読"},{"U","Unsubscribe","購読解除"});
-        }
+        wani_board_menu(s,u);
         break;
-    case FILER_SCREEN: mmm_extensions_hint(s);mmm_say(s,"l list / r ID / w description / x ID / f pattern / cd PATH / q\r\n",
-                                  "l 一覧 / r 番号 / w 説明 / x 番号 / f 検索 / cd パス / q\r\n");break;
-    case MAIL_SCREEN: mmm_extensions_hint(s);mmm_say(s,"l inbox / r [ID] read / m USER / R reply / D ID confirm / S personal / q\r\n",
-                                 "l 受信箱 / r [番号] / m 会員ID / R 返信 / D 番号 confirm / S 一時保存 / q\r\n");break;
-    case TERM_SCREEN: mmm_say(s,"mail / prof / regprof / passwd / layout / seqset / subscriptions / manage\r\n",
-                                 "mail 郵便受け / prof / regprof / passwd / layout / seqset / subscriptions / manage\r\n");break;
-    case CHAT_SCREEN: mmm_say(s,"Enter text / /who / /wire ID TEXT / /leave\r\n","本文 発言 / /who / /wire 番号 本文 / /leave\r\n");break;
-    case GAMES_SCREEN: mmm_say(s,"Number: start  l: list  q: up\r\n","番号 起動 / l 一覧 / q 上位\r\n");break;
+    case FILER_SCREEN:
+        session_menu_heading(s,"WANI-BBS | /pool","WANI-BBS | /pool");
+        if(*u->common.file_path)session_menu_wrap(s,u->common.file_path);
+        SESSION_MENU_ITEMS(s,2,{"l","List files","ファイル一覧"},{"r ID","File details","ファイル情報"},
+            {"w DESC","Upload","ファイル登録"},{"x ID","Download","ファイル取得"},{"f PATTERN","Find","検索"},
+            {"cd PATH","Move","移動"},{"q","Up","上位"});
+        mmm_say(s,"\r\nLiner Notes transfers\r\n","\r\nLiner Notesの転送拡張\r\n");
+        SESSION_MENU_ITEMS(s,2,{"protocol","Transfer protocol","転送方式"},{"resume","Resume","転送再開"},
+            {"add ID","Select download","一括取得に追加"},{"batch","Batch download","一括取得"},
+            {"putbatch","Batch upload","一括登録"});
+        mmm_extensions_hint(s);
+        break;
+    case MAIL_SCREEN:
+        session_menu_heading(s,"WANI-BBS | /system/mail","WANI-BBS | /system/mail");
+        SESSION_MENU_ITEMS(s,2,{"l","Inbox","受信一覧"},{"r [ID]","Read mail","受信メールを読む"},
+            {"m USER","New mail","新規メール"},{"R","Reply to current mail","表示中のメールに返信"},
+            {"S","Save to personal file","一時ファイルへ保存"},{"D ID confirm","Delete","削除"},{"q","Up","上位"});
+        mmm_say(s,"\r\nLiner Notes mail extensions\r\n","\r\nLiner Notesのメール拡張\r\n");
+        SESSION_MENU_ITEMS(s,2,{"files [ID]","Attachments","添付一覧"},{"upload","Attach a file","添付を送る"},
+            {"get ID","Get attachment","添付を取得"},{"getall ID","Get all attachments","添付を一括取得"},
+            {"resume","Resume mail draft","メール下書き再開"},{"resumebatch","Resume upload","一括添付再開"});
+        mmm_extensions_hint(s);
+        break;
+    case TERM_SCREEN:
+        session_menu_heading(s,"WANI-BBS | /system","WANI-BBS | /system");
+        SESSION_MENU_ITEMS(s,2,{"mail","Mailbox","郵便受け"},{"prof [ID]","Profile","プロフィール"},
+            {"regprof","Edit profile","プロフィール設定"},{"passwd","Change password","パスワード変更"});
+        SESSION_MENU_ITEMS(s,2,{"layout","Board layout","ボード表示形式"},{"seqset","Sequence position","シーケンサ"},
+            {"subscriptions","Subscribed boards","購読ボード"},{"help open","Traversal help","巡回の案内"});
+        SESSION_MENU_ITEMS(s,2,{"lang","Language","言語"},{"size","Terminal size","端末サイズ"},
+            {"type / edit","Personal file","一時ファイル"},{"q","Up","上位"});
+        if(s->core.admin || s->core.sigop)SESSION_MENU_ITEMS(s,2,{"manage","Management","管理"});
+        break;
+    case CHAT_SCREEN:
+        session_menu_heading(s,"WANI-BBS | /chat","WANI-BBS | /chat");
+        SESSION_MENU_ITEMS(s,2,{"Enter text","Speak","発言"},{"/who","Connections","接続者一覧"},
+            {"/wire ID TEXT","Private message","個別メッセージ"},{"/leave","Leave","戻る"});
+        break;
+    case GAMES_SCREEN:
+        session_menu_heading(s,"WANI-BBS | /game","WANI-BBS | /game");
+        SESSION_MENU_ITEMS(s,2,{"Number","Start Door","番号でDoor起動"},{"l","List","一覧"},{"q","Up","上位"});
+        break;
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
     default:break;
     }
 }
 
-void wani_help(Session *s,const char *topic) { (void)topic;wani_menu(s,1); }
+void wani_help(Session *s,const char *topic) {
+    if(s->core.user && wani_equal(topic,"topic"))wani_topic_help(s);
+    else if(s->core.user && (wani_equal(topic,"open") || wani_equal(topic,"read") || wani_equal(topic,"seqset")))
+        wani_scan_help(s);
+    else wani_menu(s,1);
+}
+
 
 static int request(Session *s,int action,uint32_t number,int scope,MmmJob job) {
     OperationRequest *q=mmm_request(s,BOARD_WANI);
@@ -236,6 +339,17 @@ static void finish_read(Session *s,int update,int interrupt) {
     } else if(previous==WANI_HOME_BOARD)mmm_ui_boards(s,0);
 }
 
+static void wani_metadata(Session *s,uint64_t timestamp,const char *author) {
+    char date[21]="--";
+    struct tm civil;
+    time_t value=(time_t)timestamp;
+    if(timestamp && value>=0 && (uint64_t)value==timestamp && localtime_r(&value,&civil))
+        strftime(date,sizeof(date),"%Y-%m-%d %H:%M",&civil);
+    char line[104];
+    snprintf(line,sizeof(line),"  %s  %s",date,author);
+    session_menu_wrap(s,line);
+}
+
 static void render_list(Session *s,const ArticlePage *page) {
     WaniUi *u=wani(s);
     MmmUi *m=&u->common;
@@ -253,7 +367,9 @@ static void render_list(Session *s,const ArticlePage *page) {
     u->row_count=0;m->next=page->next;m->screen=INDEX_SCREEN;
     if(u->view==WANI_PAGES) {
         char note[64];snprintf(note,sizeof(note),"Note #%u pages\r\n",u->root);session_impl_queue_text(s,note);
-    } else mmm_say(s,u->mode==WANI_VIEW_FLAT?"Flat articles\r\n":"Note index\r\n",
+    } else if(u->unread)mmm_say(s,u->mode==WANI_VIEW_FLAT?"Unread articles\r\n":"Unread notes\r\n",
+                               u->mode==WANI_VIEW_FLAT?"未読記事一覧\r\n":"未読ノート索引\r\n");
+    else mmm_say(s,u->mode==WANI_VIEW_FLAT?"Flat articles\r\n":"Note index\r\n",
                     u->mode==WANI_VIEW_FLAT?"記事一覧\r\n":"ノート索引\r\n");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *article=&page->rows[i];
@@ -262,13 +378,17 @@ static void render_list(Session *s,const ArticlePage *page) {
         char row[180];
         if(u->view==WANI_PAGES)snprintf(row,sizeof(row),"Page %u  #%u  %s\r\n",u->page_ordinal+i,article->id,article->title);
         else snprintf(row,sizeof(row),"%s #%u  %s\r\n",u->mode==WANI_VIEW_FLAT?"Article":"Note",article->id,article->title);
-        if(!u->read_first)session_impl_queue_text(s,row);
+        if(!u->read_first) {
+            session_menu_wrap(s,row);
+            wani_metadata(s,article->created,article->author);
+        }
     }
     if(!u->row_count) {
         if(u->view==WANI_PAGES && u->read_first) {
             u->unread=0;list_articles(s,WANI_INDEX,0,0,0);
         } else mmm_say(s,"No matching visible entries.\r\n","表示できる対象がありません。\r\n");
     } else if(u->read_first)open_article(s,u->row_ids[0],u->view==WANI_PAGES?u->root:0,u->view);
+    else if(m->next)mmm_say(s,"more  Next page\r\n","more  一覧の続き\r\n");
 }
 
 void wani_render_article(Session *s,const OperationContent *entry) {
@@ -282,8 +402,15 @@ void wani_render_article(Session *s,const OperationContent *entry) {
     else snprintf(u->reply_title,sizeof(u->reply_title),"Re: %.*s",(int)length,entry->title);
     char line[196];
     const char *kind=u->mode==WANI_VIEW_FLAT?"Article":entry->id==entry->root?"Cover":"Page";
-    snprintf(line,sizeof(line),"%s #%u  %s\r\n%s\r\n",kind,entry->id,entry->author,entry->title);
-    session_impl_queue_text(s,line);
+    const char *local=u->mode==WANI_VIEW_FLAT?"記事":entry->id==entry->root?"表紙":"ページ";
+    snprintf(line,sizeof(line),"%s #%u  %s",mmm_local(s,kind,local),entry->id,entry->title);
+    session_menu_wrap(s,line);
+    wani_metadata(s,entry->at,entry->author);
+    if(u->mode==WANI_VIEW_MNOTES && entry->id!=entry->root) {
+        snprintf(line,sizeof(line),"Note #%u",entry->root);
+        session_menu_wrap(s,line);
+    }
+    session_impl_queue_text(s,"\r\n");
 }
 
 int wani_store_personal(Session *s,const char *body,size_t size) {
@@ -317,7 +444,7 @@ void wani_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
             if((u->scan_kind==0)!=(u->mode==WANI_VIEW_FLAT)) { next_target(s);return; }
             u->unread=u->scan_kind!=2;
             list_articles(s,WANI_INDEX,0,0,0);
-        } else { session_impl_queue_text(s,m->board_title);session_impl_queue_text(s,"\r\n");wani_menu(s,1); }
+        } else { wani_menu(s,1); }
     } else if(job==JOB_WANI_PAGE && page && page->kind==OPERATION_PAGE_ARTICLES)render_list(s,&page->data.articles);
     else if(job==JOB_WANI_RESOLVE && r->service_number)board_id(s,r->service_number);
     else if(job==JOB_WANI_WINDOW) {
@@ -404,6 +531,19 @@ static int editor_command(Session *s,char *text) {
     if(wani(s)->editor_cancel) {
         wani(s)->editor_cancel=0;
         if(wani_equal(text,"y"))mmm_ui_editor(s,"q");
+        return 1;
+    }
+    if(!strcmp(text,"?")) {
+        session_menu_heading(s,"WANI-BBS | Editor","WANI-BBS | エディタ");
+        SESSION_MENU_ITEMS(s,2,{"L / P","List lines / plain","行番号付き・なしで表示"},
+            {"A / U","Append lines","行を追加"},{"I [N]","Insert at line","行を挿入"},
+            {"D[RANGE]","Delete lines","行を削除"},{"E[RANGE] OLD NEW","Replace","文字列を置換"},
+            {"N","Remove blank lines","空行を削除"},{"W","Save","保存"},{"Q","Discard with confirmation","確認して破棄"});
+        SESSION_MENU_ITEMS(s,2,{"R / Y","Insert / quote file","一時ファイル挿入・引用"},
+            {"S","Save to personal file","一時ファイルへ保存"},{"F","Personal file size","一時ファイル容量"},
+            {"K","Clear personal file","一時ファイルを消去"},{"X","Insert signature","署名を挿入"});
+        if(!m->pfile_editing && !m->signature_editing)
+            SESSION_MENU_ITEMS(s,2,{"s","Save draft","下書きを保存"});
         return 1;
     }
     if(wani_equal(text,"Q")) { wani(s)->editor_cancel=1;return 1; }
@@ -584,15 +724,18 @@ static void topic_result(Session *s,const ConferenceReply *reply) {
     default:break;
     }
     u->topic_mode=reply->action;u->topic_next=reply->next;
+    mmm_say(s,"WANI-BBS | TOPIC\r\n","WANI-BBS | 伝言板 TOPIC\r\n");
     if(!reply->count)mmm_say(s,"No topic entries.\r\n","ボードトピックはありません。\r\n");
     for(unsigned i=0;i<reply->count;i++) {
         const ConferenceLine *line=&reply->rows.lines[i];
-        char output[656];
-        snprintf(output,sizeof(output),"Topic #%u  %s  [%llu]\r\n%s\r\n",line->id,line->name,
-                 (unsigned long long)line->time,line->text);
-        session_impl_queue_text(s,output);
+        char header[40];
+        snprintf(header,sizeof(header),"Topic #%u",line->id);
+        session_menu_wrap(s,header);
+        wani_metadata(s,line->time,line->name);
+        session_menu_wrap(s,line->text);
         if(u->topic_latest)break;
     }
+    if(u->topic_next && !u->topic_latest)mmm_say(s,"topic more  Next page\r\n","topic more  続き\r\n");
     if(s->core.closing || !s->core.active) { u->topic_latest=0;return; }
     if(u->topic_latest) {
         u->topic_latest=0;u->topic_next=0;
@@ -624,8 +767,7 @@ static void topic_command(Session *s,char *arg) {
     else if(!*c.argument && strlen(c.word)>1 && strchr(c.word,',')==c.word+strlen(c.word)-1 &&
             wani_range(c.word,0,CONFERENCE_LAST_ID,&id,&(uint32_t){0}) && id<=CONFERENCE_LAST_ID)
         topic_request(s,TOPIC_HISTORY,id-1,NULL);
-    else mmm_say(s,"topic [-n|-w [TEXT]|-d [ID]|$|$,1|ID,|more]\r\n",
-                   "topic [-n 未読|-w [発言]|-d [番号]|$ 最新・既読|$,1 逆順|番号,|more 続き]\r\n");
+    else wani_topic_help(s);
 }
 
 static void layout(Session *s,char *arg) {
