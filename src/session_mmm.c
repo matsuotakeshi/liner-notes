@@ -1082,9 +1082,11 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
+        if(big_model_active(s))continue;
         char text[128];snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
         session_impl_queue_text(s,text);
     }
+    if(big_model_active(s))big_model_boards(s,page);
     mmm_menu(s,1);
 }
 
@@ -1158,10 +1160,7 @@ static void browse_result(Session *s,const ArticlePage *page) {
 static void render_article(Session *s,const OperationContent *c,const char *body) {
     char title[240];
     if(wani_active(s))wani_render_article(s,c);
-    else if(big_model_active(s)) {
-        session_impl_queue_text(s,"NUM    R.DATE   R.TIME    SENDER  CONTENTS\r\n");
-        big_model_header(s,c->id,c->at,c->author,c->title);
-    }
+    else if(big_model_active(s))big_model_header(s,c->id,c->at,c->author,c->title);
     else {
         snprintf(title,sizeof(title),"%s #%u / #%u  %s\r\n%s\r\n",
                  c->parent?"Response":"Base note",c->id,c->root,c->author,c->title);
@@ -1297,7 +1296,8 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             else if(m->action==OPEN_INDEX)index_page(s,0);
             else if(m->action==OPEN_BASE)mmm_ui_browse(s,BROWSE_EXACT,0,m->target,0,0);
             else {
-                session_impl_queue_text(s,m->board_title);session_impl_queue_text(s,"\r\n");
+                if(big_model_active(s))session_menu_wrap(s,m->board_title);
+                else { session_impl_queue_text(s,m->board_title);session_impl_queue_text(s,"\r\n"); }
                 mmm_menu(s,1);
             }
         }

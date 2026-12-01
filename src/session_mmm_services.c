@@ -565,7 +565,8 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
             session_impl_queue_text(s,text);
         }
-        if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())
+        if(big_model_active(s))big_model_menu(s,0);
+        else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())
             mmm_menu(s,1);
     } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         const VaultEntry *file=&page->data.file_detail.entry;
@@ -617,7 +618,10 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         ok=chat_join_config(s->core.id,s->core.user,r->chat_login,r->chat_name,session_chat_event,s,&r->chat_preferences);
         if(ok)mmm_menu(s,1);else { m->chatting=0;m->screen=MAIN_SCREEN; }
         break;
-    case 'O': chat_online(s->core.id);ok=1;break;
+    case 'O':
+        if(big_model_active(s))
+            mmm_say(s,"BIG-Model | Connections\r\n","BIG-Model | 接続者一覧\r\n");
+        chat_online(s->core.id);ok=1;break;
     case 'S': ok=chat_say(s->core.id,r->text,now);break;
     case 'D':
         ok=r->chat_generation?chat_private_scoped(s->core.id,r->chat_target,r->chat_generation,r->text,now):
