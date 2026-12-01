@@ -92,7 +92,7 @@ static void wani_board_menu(Session *s,const WaniUi *u) {
 
     if(body) {
         if(flat)SESSION_MENU_ITEMS(s,2,{"Enter","Next article","次の記事"},{"B","Previous article","前の記事"},
-            {".","Redisplay","再表示"},{"W","Reply","返信"},{"S","Save to personal file","一時ファイルへ保存"});
+            {".","Redisplay","再表示"},{"W","Reply","返信"},{"S","Save to personal file","一時ファイルへ保存"},{"F TEXT","Find articles","記事検索"});
         else if(!u->parent)SESSION_MENU_ITEMS(s,2,{".","List pages","ページ一覧"},{"Enter","Read first page","最初のページ"},
             {"B","Note index","索引"},{"W","Add a page","ページ追加"},{"U","Unsubscribe","購読解除"});
         else SESSION_MENU_ITEMS(s,2,{"Enter","Next page","次のページ"},{"B","Previous page","前のページ"},
@@ -366,7 +366,9 @@ static void render_list(Session *s,const ArticlePage *page) {
     }
     u->row_count=0;m->next=page->next;m->screen=INDEX_SCREEN;
     if(u->view==WANI_PAGES) {
-        char note[64];snprintf(note,sizeof(note),"Note #%u pages\r\n",u->root);session_impl_queue_text(s,note);
+        char note[64];
+        snprintf(note,sizeof(note),mmm_local(s,"Note #%u | Pages","ノート #%u | ページ一覧"),u->root);
+        session_menu_wrap(s,note);
     } else if(u->unread)mmm_say(s,u->mode==WANI_VIEW_FLAT?"Unread articles\r\n":"Unread notes\r\n",
                                u->mode==WANI_VIEW_FLAT?"未読記事一覧\r\n":"未読ノート索引\r\n");
     else mmm_say(s,u->mode==WANI_VIEW_FLAT?"Flat articles\r\n":"Note index\r\n",
@@ -376,8 +378,13 @@ static void render_list(Session *s,const ArticlePage *page) {
         if(u->range_active && (u->descending?article->id<u->range_end:article->id>u->range_end)) { m->next=0;break; }
         u->row_ids[u->row_count++]=article->id;
         char row[180];
-        if(u->view==WANI_PAGES)snprintf(row,sizeof(row),"Page %u  #%u  %s\r\n",u->page_ordinal+i,article->id,article->title);
-        else snprintf(row,sizeof(row),"%s #%u  %s\r\n",u->mode==WANI_VIEW_FLAT?"Article":"Note",article->id,article->title);
+        if(u->view==WANI_PAGES)
+            snprintf(row,sizeof(row),mmm_local(s,"Page %u  #%u  %s","ページ %u  #%u  %s"),
+                     u->page_ordinal+i,article->id,article->title);
+        else {
+            const char *kind=u->mode==WANI_VIEW_FLAT?mmm_local(s,"Article","記事"):mmm_local(s,"Note","ノート");
+            snprintf(row,sizeof(row),"%s #%u  %s",kind,article->id,article->title);
+        }
         if(!u->read_first) {
             session_menu_wrap(s,row);
             wani_metadata(s,article->created,article->author);
@@ -535,7 +542,7 @@ static int editor_command(Session *s,char *text) {
     }
     if(!strcmp(text,"?")) {
         session_menu_heading(s,"WANI-BBS | Editor","WANI-BBS | エディタ");
-        SESSION_MENU_ITEMS(s,2,{"L / P","List lines / plain","行番号付き・なしで表示"},
+        SESSION_MENU_ITEMS(s,2,{"L / P","List lines / plain","番号付き／なしで表示"},
             {"A / U","Append lines","行を追加"},{"I [N]","Insert at line","行を挿入"},
             {"D[RANGE]","Delete lines","行を削除"},{"E[RANGE] OLD NEW","Replace","文字列を置換"},
             {"N","Remove blank lines","空行を削除"},{"W","Save","保存"},{"Q","Discard with confirmation","確認して破棄"});
@@ -694,6 +701,8 @@ static void board_key(Session *s,const char *word,char *arg) {
         if(body && !wani_equal(word,"post"))parent=u->mode==WANI_VIEW_MNOTES?u->root:u->article;
         u->returning=parent!=0;
         if(u->returning) {
+            if(u->mode==WANI_VIEW_MNOTES)
+                mmm_say(s,"Multi-notes | Add a page\r\n","マルチノーツ | ページ追加\r\n");
             char msg[134];snprintf(msg,sizeof(msg),"Suggested title: %s (Enter accepts)\r\n",u->reply_title);
             session_impl_queue_text(s,msg);
         }
