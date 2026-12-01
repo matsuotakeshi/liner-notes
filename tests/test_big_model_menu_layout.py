@@ -40,8 +40,9 @@ def run(binary, output, baseline):
             return Server(str(binary), root / "notes", members=root / "members", catalog=catalog,
                           admins=admins if admins.exists() else None, vault=vault,
                           language=language, menu=interactive, telnet=interactive,
-                          options=["--ui-default", "big-model", "--ui-policy", "MEMBERS",
-                                   "--ui-allow", "big-model,mmm"])
+                          options=["--ui-default", "big-model" if interactive else "rtbbs",
+                                   "--ui-policy", "MEMBERS",
+                                   "--ui-allow", "rtbbs,big-model,mmm"])
 
         with closing(server(interactive=False)) as raw_server:
             for name in ("moderator", "writer"):
