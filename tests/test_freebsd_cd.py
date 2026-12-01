@@ -180,6 +180,34 @@ class FreeBSDDelivery(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.run_controller('apply', scope=scope)
 
+    def test_policy_provenance_pins_release_source_instead_of_new_rebuild(self):
+        sha = self.doc['source_sha']
+        receipt = f'rocky10-selinux {sha} https://github.com/{controller.REPO}/actions/runs/7\n'.encode()
+        source = dict(id=7, head_sha=sha, head_branch='main', event='workflow_dispatch',
+                      run_number=7, run_attempt=2, status='completed', conclusion='success')
+        rebuild = dict(source, id=8, run_number=8)
+        with patch.object(controller, 'artifact_blob', return_value=receipt):
+            self.assertEqual(controller.policy_source_run({}, sha, {'workflow_runs': [source, rebuild]}, 'push'), 7)
+            with self.assertRaises(ValueError):
+                controller.policy_source_run({}, sha, {'workflow_runs': [rebuild]}, 'push')
+        for content in (receipt * 2, receipt.replace(sha.encode(), b'0' * 40),
+                        receipt.replace(b'github.com', b'example.com')):
+            with patch.object(controller, 'artifact_blob', return_value=content), self.assertRaises(ValueError):
+                controller.policy_source_run({}, sha, {'workflow_runs': [source, rebuild]}, 'push')
+
+    def test_selinux_attempt_diagnostic_does_not_satisfy_native_receipt(self):
+        sha = self.doc['source_sha']
+        name = 'selinux-native-acceptance'
+        run = {'id': 7, 'head_sha': sha}
+        artifacts = {'total_count': 2, 'artifacts': [
+            dict(id=i, name=name, expired=False, workflow_run=run) for i in (1, 2)]}
+        passing = {'source_sha': sha, 'enforcing': True, 'acceptance': 'success'}
+        with patch.object(controller, 'artifact_json', side_effect=[None, passing]):
+            controller.selinux_receipt(artifacts, name, run['id'], sha)
+        for receipts in ([None, None], [passing, passing], [None, dict(passing, source_sha='0' * 40)]):
+            with patch.object(controller, 'artifact_json', side_effect=receipts), self.assertRaises(ValueError):
+                controller.selinux_receipt(artifacts, name, run['id'], sha)
+
     def test_connectivity_all_scope_cannot_substitute_and_new_failure_blocks_one_scope(self):
         def run(run_id, scope, conclusion):
             return dict(id=run_id, run_number=run_id, run_attempt=1, head_sha=self.env['GITHUB_SHA'],
@@ -236,7 +264,8 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertEqual(report['results'][0]['result'], 'transport-or-admission-failed')
         self.assertNotIn('SECRET', json.dumps(report))
 
-    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False):
+    def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False,
+                         native_debian_target="debian"):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -277,7 +306,7 @@ class FreeBSDDelivery(unittest.TestCase):
             label = runs[artifact['id']][0]
             sha = self.doc['source_sha']
             if label in ('native', 'solaris'):
-                targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', 'debian']
+                targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
                 return {'ok': True, 'source_sha': sha, 'results': [dict(target=t, source_sha=sha, status='passed') for t in targets]}
             if label == 'selinux':
                 return {'source_sha': sha, 'enforcing': True, 'acceptance': 'success'}
@@ -308,6 +337,12 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('connectivity', evidence)
         self.assertFalse(any('production-ssh-smoke' in p for p in paths))
         self.assertEqual(len(evidence), len(controller.GATES) + 2)
+
+    def test_native_receipt_accepts_current_debian13_name_only(self):
+        self.evidence_fixture(connectivity=False, native_debian_target='debian13')
+        for label in ('debian12', 'ubuntu'):
+            with self.assertRaisesRegex(ValueError, 'Native OS execution evidence is incomplete'):
+                self.evidence_fixture(connectivity=False, native_debian_target=label)
 
     def test_published_upgrade_receipt_binds_reviewed_controller(self):
         (evidence, _), _ = self.evidence_fixture(connectivity=False, historical=True)
