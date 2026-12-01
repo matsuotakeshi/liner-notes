@@ -13,8 +13,6 @@
     "ui-mash-ja.png": "406569a53a9f757cd1f6b896e6b328b51f4e9556ab654b245acfefca041724bb",
     "ui-rtbbs-en.png": "4a0d858e19d63fcb8b59ac1b3cfc8e62432639d83f327204743304af22f7bfb4",
     "ui-rtbbs-ja.png": "d42d8ab8dea9ddf0c47d8a388c06eccf30b7118d44df1c9ac79e57abf9e91ef3",
-    "ui-vs-en.png": "770cde6f27e8c0571e263c1ab104f36e6f8175ba511aa6b0a63dff5eac452125",
-    "ui-vs-ja.png": "9ced9cdd9f6302a271db7c91917d1296e6833d2794f14de095661b8a4b518519",
     "ui-wani-bbs-en.png": "40ce5f2ce39510826092eced1c7df397aae45eb1984facc3648814aa6f98a86c",
     "ui-wani-bbs-ja.png": "6eaeed3934ee7af8d0beb73c22222e98f25f354186990a31e26c7a1404e6c12c"
   },
@@ -47,9 +45,7 @@
       "ui-big-model-articles-ja.png": "90408623113f64839bb2e8a12204846c91da759375eaa22f51326488daa5df3f",
       "ui-big-model-articles-en.png": "cda145ab1416e5a9bbd03250a42d735ca6b5afbf2b6f43b230ff73349d66b37d",
       "ui-wani-bbs-articles-ja.png": "fb45a5ff344714cbf581d3d4ea2184d4a534165e68e704fb289fff5eb76381ed",
-      "ui-wani-bbs-articles-en.png": "55fa6d06b52a15321a2292d6509753530322786a44d40be91b1af72f16f5c6d6",
-      "ui-vs-articles-ja.png": "7ad6cbb87f739bda1f30120446ba2ea756a00ea54cc4b869c7694f9167ffd024",
-      "ui-vs-articles-en.png": "543609c5a2b378269d3526e71399bdc52128fc89802b9714a080b479efb49bcd"
+      "ui-wani-bbs-articles-en.png": "55fa6d06b52a15321a2292d6509753530322786a44d40be91b1af72f16f5c6d6"
     }
   },
   "tree_capture": {
@@ -83,6 +79,18 @@
       "ui-net-cock-articles-en.png": "4aa3a6b8d67d7e7809e761498e75cfb4793d8a0bf92e1d9f2a1e09565044ab9b",
       "ui-net-cock-ja.png": "ef9822e96d9b1982cb8235fdfa86114e46f75268ab8beae8ed280fdd4565cc04",
       "ui-net-cock-articles-ja.png": "9fb33c4904c03df6ce52275db810e036546bd8f995b405262684f33cdd7194d3"
+    }
+  },
+  "vs_menu_capture": {
+    "source_commit": "93a220bf15cefabad6c12244a4d9f88e23fd1378",
+    "baseline_commit": "d33b89ef04eace8188f4fba8f33f1024bc602d7b",
+    "environment": "isolated Alpine Linux VM, synthetic accounts, messages, mail and catalog",
+    "method": "matched real Telnet input/output; 80 × 24 UTF-8 cells rendered from capture",
+    "images": {
+      "ui-vs-ja.png": "b5e185d20bbf66bfa62efb01214b2436bffa01413962576fada373b068229cd9",
+      "ui-vs-articles-ja.png": "3fdc9b75a9759a6adbc5833c851f48070e499936aea3a6bb17fb6154512d3735",
+      "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
+      "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
     }
   }
 }
