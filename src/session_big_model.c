@@ -57,24 +57,13 @@ static void big_model_rule(Session *s,unsigned width) {
     session_impl_queue_text(s,rule);
 }
 
-/* The Perl example reads down each column. At 80 columns the three
- * four-item groups fit the sample's 74-cell frame. */
-static void big_model_main_frame(Session *s) {
-    static const SessionMenuItem items[]={
-        {"B","SIGs and boards","掲示板・SIG"},{"C","Chat","チャット"},
-        {"E","Exit","終了"},{"H","Help","ヘルプ"},
-        {"M","Mailbox","メールボックス"},{"N","New articles","新着記事探索"},
-        {"O","New headlines","新着見出し"},{"P","Program library","ファイル保管庫"},
-        {"T","Telegram","電報"},{"U","Terminal settings","端末環境設定"},
-        {"W","Connections","接続者一覧"},{"X","Explore all SIGs","全SIG探索"}
-    };
-    const unsigned count=sizeof(items)/sizeof(items[0]);
+static void big_model_frame(Session *s,const SessionMenuItem *items,unsigned count) {
     const int japanese=mmm_state(s)->language==LANGUAGE_JA;
     const unsigned available=big_model_width(s);
     const unsigned frame=available<74?available:74;
     unsigned widest=0;
     for(unsigned i=0;i<count;i++) {
-        const unsigned cells=4+terminal_text_width(japanese?items[i].ja:items[i].en);
+        const unsigned cells=3+strlen(items[i].key)+terminal_text_width(japanese?items[i].ja:items[i].en);
         if(cells>widest)widest=cells;
     }
 
@@ -88,13 +77,19 @@ static void big_model_main_frame(Session *s) {
         unsigned used=2;
         memcpy(out,"| ",2);out+=2;
         for(unsigned column=0;column<columns;column++) {
-            const SessionMenuItem *item=&items[column*rows+row];
-            const char *label=japanese?item->ja:item->en;
-            const unsigned limit=(column+1<columns?stride-2:frame-2-used)-4;
-            size_t bytes=terminal_wrap_prefix(label,strlen(label),limit);
-            out+=snprintf(out,sizeof(line)-(size_t)(out-line),"[%s] %.*s",item->key,(int)bytes,label);
-            unsigned cell=4+terminal_text_width(out-bytes);
-            unsigned pad=column+1<columns?stride-cell:frame-1-used-cell;
+            const unsigned index=column*rows+row;
+            const unsigned space=column+1<columns?stride:frame-1-used;
+            unsigned cell=0;
+            if(index<count) {
+                const SessionMenuItem *item=&items[index];
+                const char *label=japanese?item->ja:item->en;
+                const unsigned key=3+strlen(item->key);
+                const unsigned limit=space-(column+1<columns?2:1)-key;
+                size_t bytes=terminal_wrap_prefix(label,strlen(label),limit);
+                out+=sprintf(out,"[%s] %.*s",item->key,(int)bytes,label);
+                cell=key+terminal_text_width(out-bytes);
+            }
+            unsigned pad=space-cell;
             memset(out,' ',pad);out+=pad;
             used+=cell+pad;
         }
@@ -102,6 +97,20 @@ static void big_model_main_frame(Session *s) {
         session_impl_queue_text(s,line);
     }
     big_model_rule(s,frame);
+}
+
+/* The Perl example reads down each column. At 80 columns the three
+ * four-item groups fit the sample's 74-cell frame. */
+static void big_model_main_frame(Session *s) {
+    static const SessionMenuItem items[]={
+        {"B","SIGs and boards","掲示板・SIG"},{"C","Chat","チャット"},
+        {"E","Exit","終了"},{"H","Help","ヘルプ"},
+        {"M","Mailbox","メールボックス"},{"N","New articles","新着記事探索"},
+        {"O","New headlines","新着見出し"},{"P","Program library","ファイル保管庫"},
+        {"T","Telegram","電報"},{"U","Terminal settings","端末環境設定"},
+        {"W","Connections","接続者一覧"},{"X","Explore all SIGs","全SIG探索"}
+    };
+    big_model_frame(s,items,sizeof(items)/sizeof(items[0]));
 }
 
 void big_model_menu(Session *s,int requested) {
@@ -150,7 +159,8 @@ void big_model_menu(Session *s,int requested) {
         mmm_say(s,"\r\nLiner Notes extensions\r\n","\r\nLiner Notes拡張\r\n");
         SESSION_MENU_ITEMS(s,2,{"FIND","Find mail","メール検索"},{"FILES","Attachments","添付一覧"},
             {"UPLOAD","Attach a file","ファイル添付"},{"GET / GETALL","Get attachments","添付取得"},
-            {"RESUME","Resume transfer","転送再開"});
+            {"RESUME","Resume mail draft","メール下書き再開"},
+            {"RESUMEBATCH","Resume batch upload","一括添付再開"});
         mmm_extensions_hint(s);
         break;
     case FILER_SCREEN:
@@ -166,16 +176,22 @@ void big_model_menu(Session *s,int requested) {
         mmm_say(s,"Enter text to chat.\r\n","本文を入力して発言。\r\n");
         SESSION_MENU_ITEMS(s,2,{"!","Telegram","電報"},{"/who","Online","接続一覧"},{"/leave","Back","戻る"});
         break;
-    case TERM_SCREEN:
-        session_menu_heading(s,"BIG-Model | Terminal settings","BIG-Model | 端末環境設定");
-        SESSION_MENU_ITEMS(s,2,{"1","Menu mode","メニュー表示量"},{"2","Password","パスワード"},
-            {"3","Profile","プロフィール"},{"4","Members","会員一覧"},{"5","Explore since date","探索日時仮設定"},
-            {"6 #NUM ... / RESET","Set exploration list","探索リスト登録・解除"},
-            {"7","Show exploration list","探索リスト"},{"8","Show defaults","既定の探索対象"},
-            {"9 ON/OFF","Receive telegrams","電報受信"},{"10 PROTOCOL","Transfer protocol","転送方式"});
+    case TERM_SCREEN: {
+        static const SessionMenuItem settings[]={
+            {"1","Menu mode","メニュー表示量"},{"2","Password","パスワード"},
+            {"3","Profile","プロフィール"},{"4","Members","会員一覧"},
+            {"5","Temporary date","探索日時仮設定"},{"6","Set scan list","探索対象登録"},
+            {"7","Show scan list","探索リスト"},{"8","Show defaults","既定の探索対象"},
+            {"9","Receive telegrams","電報受信"},{"10","Transfer protocol","転送方式"}
+        };
+        mmm_say(s,"BIG-Model | Terminal settings\r\n","BIG-Model | 端末環境設定\r\n");
+        big_model_frame(s,settings,sizeof(settings)/sizeof(settings[0]));
+        SESSION_MENU_ITEMS(s,2,{"6 #NUM ... / RESET","Set/reset list","探索対象登録・解除"},
+            {"9 ON / OFF","Telegram setting","電報設定"},{"10 PROTOCOL","Protocol setting","転送方式設定"});
         SESSION_MENU_ITEMS(s,2,{"LANG","Language","言語"},{"SIZE","Terminal size","端末サイズ"},
             {"SET","Preferences","個人設定"},{"SAVE / LOAD","Save / load","保存・読込"},{"0","Back","戻る"});
         break;
+    }
     case GAMES_SCREEN:
         SESSION_MENU_ITEMS(s,3,{"NUM","Play","番号で起動"},{"Enter","List","一覧"},{"0","Back","戻る"});
         break;
@@ -313,6 +329,8 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
         m->rows[i]=row->id;
         article_row(s,digits,row->id,row->created,row->author,row->title,0);
     }
+    if(ui->list==BIG_MODEL_NEWS)
+        mmm_say(s,"Q: suspend / N resume at BIG>\r\n","Q 中断 / BIG> で N resume\r\n");
     if(!page->count)mmm_say(s,"No visible articles on this page.\r\n","このページに表示できる記事はありません。\r\n");
     if(page->next || (ui->list==BIG_MODEL_NEWS && m->scan_custom && m->scan_at+1<m->scan_count))mmm_say(s,"L shows the next page.\r\n","L で次ページを表示します。\r\n");
 }
