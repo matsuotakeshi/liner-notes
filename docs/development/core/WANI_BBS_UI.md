@@ -26,3 +26,7 @@ TOPICは共通の会議で使う接続照合と文字検証および所有スレ
 ## 検証
 
 `make test-wani-bbs` はコマンド・範囲・ワイルドカードの単体試験と、Telnetでの表示形式・返信・ACL・個人ファイル・TOPIC・Door・再起動を検証する。`make test-conference-core` はTOPICの権限、既読、削除後のID、保存失敗を検証する。既存の会員設定、記事、Session UI、Canonical manualの回帰も適用する。
+
+## 表示設計
+
+[画面設計](WANI_BBS_MENU_DESIGN.md) に原典テンプレートとの対応、表示幅、操作別HELPおよび実Telnetでの比較結果を記録した。日英のメニューに共通の仮想パスを使う。

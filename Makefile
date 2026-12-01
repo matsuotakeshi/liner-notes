@@ -754,8 +754,9 @@ test-ktbbs-input: tests/test_ktbbs_input.c src/ktbbs_input.c src/ktbbs_input.h
 	./test-ktbbs-input
 
 .PHONY: test-wani-bbs test-wani-bbs-input
-test-wani-bbs: test-wani-bbs-input runtime liner-notes-door-lock
+test-wani-bbs: test-wani-bbs-input runtime liner-notes-door-lock vaultctl
 	$(PYTHON) tests/test_wani_bbs_ui.py ./runtime
+	$(PYTHON) tests/test_wani_menu_layout.py ./runtime
 
 test-wani-bbs-input: tests/test_wani_bbs_input.c src/wani_bbs_input.c src/wani_bbs_input.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_wani_bbs_input.c src/wani_bbs_input.c -o test-wani-bbs-input

@@ -2,6 +2,7 @@
 from contextlib import ExitStack, closing
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 
@@ -68,6 +69,11 @@ def run(binary):
             assert b"Workshop" in board_list and b"Library" in board_list and b"Private" not in board_list
             alice.cmd("1", BOARD)
             assert b"Multi-notes" in alice.cmd("?", BOARD)
+            assert b"Setting saved" in alice.cmd("S", BOARD)
+            assert b"#1  Workshop" in alice.cmd("subscriptions", BOARD)
+            assert b"Setting saved" in alice.cmd("U", BOARD)
+            assert b"Workshop" not in alice.cmd("subscriptions", BOARD)
+            assert b"Setting saved" in alice.cmd("S", BOARD)
             post(alice, "cover", "cover body", BOARD)
             post(alice, "other cover", "without pages", BOARD)
             assert b"cover body" in alice.cmd("1", READ)
@@ -103,6 +109,25 @@ def run(binary):
             assert b"without pages" in alice.cmd("B", READ)
             alice.cmd("b", b"/board> ")
             alice.cmd("cd /", MAIN)
+            alice.cmd("layout 1 mnotes", MAIN)
+            assert b"Sequencer:" in alice.cmd("seqset", MAIN)
+            assert b"Note #1" in alice.cmd("open -f -i", INDEX)
+            alice.cmd("Z", BOARD)
+            alice.cmd("cd /", MAIN)
+
+            alice.cmd("layout 1 flat", MAIN)
+            mailbox = b"/system/mail> "
+            alice.cmd("mail bob", b"Title> ")
+            alice.cmd("Mail fixture", b"Text> ")
+            alice.cmd("Private fixture text", b"Text> ")
+            alice.cmd(".", EDITOR)
+            assert b"Mail sent" in alice.cmd("W", mailbox)
+            assert b"Mail fixture" in bob.cmd("mail", mailbox)
+            assert b"Private fixture text" in bob.cmd("r 1", mailbox)
+            assert b"Personal file replaced" in bob.cmd("S", mailbox)
+            assert b"Private fixture text" in bob.cmd("type", mailbox)
+            bob.cmd("cd /", MAIN)
+            alice.cmd("cd /", MAIN)
             assert b"unavailable" in bob.cmd("layout 1 mnotes", MAIN)
             assert b"unavailable" in bob.cmd("b #2", MAIN)
             assert b"Topic posted" in bob.cmd("topic -w quiet message", MAIN)
@@ -128,5 +153,38 @@ def run(binary):
     print("PASS WANI-BBS directory, flat and multi-notes, MMM interoperability, Topic, Door and restart")
 
 
+def vault_roundtrip(binary):
+    binary = Path(binary).resolve()
+    with tempfile.TemporaryDirectory(prefix="ln-wani-vault-") as tmp:
+        root = Path(tmp)
+        vault, payload, helper = (root / name for name in ("vault", "fixture", "transfer-helper"))
+        data = b"Program fixture\n"
+        payload.write_bytes(data)
+        vaultctl = binary.with_name("vaultctl")
+        subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+        subprocess.run([vaultctl, "import", vault, payload, "WANI.TXT", "program description"],
+                       check=True, capture_output=True)
+        helper.write_text("#!/bin/sh\nprintf 'HELPER %s %s\\n' \"$1\" \"$2\"\nprintf 'DONE OK 1 "
+                          + str(len(data)) + "\\n' >&3\n")
+        helper.chmod(0o700)
+        with closing(Server(str(binary), root / "notes", members=root / "members")) as active:
+            with closing(Raw(active.port)) as raw:
+                auth(raw, "reader", True)
+        with closing(Server(str(binary), root / "notes", members=root / "members", vault=vault, zhelper=helper,
+                            telnet=True, menu=True, language="en", options=PROFILE)) as active:
+            with closing(Client(active.port)) as client:
+                client.until(b"Login> ")
+                client.cmd("login reader", b"Password> ")
+                client.cmd(PASSWORD, MAIN)
+                prompt = b"/pool> "
+                client.cmd("p", prompt)
+                assert b"WANI.TXT" in client.cmd("l", prompt)
+                assert b"program description" in client.cmd("r 1", prompt)
+                assert b"WANI.TXT" in client.cmd("f *.TXT", prompt)
+                assert b"HELPER send 1" in client.cmd("x 1", prompt)
+    print("PASS WANI-BBS program listing, search, details and transfer helper")
+
+
 if __name__ == "__main__":
     run(sys.argv[1])
+    vault_roundtrip(sys.argv[1])
