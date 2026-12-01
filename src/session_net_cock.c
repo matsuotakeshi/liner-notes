@@ -208,9 +208,12 @@ void net_cock_menu(Session *s,int requested) {
         return;
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
-        NET_ROWS(s,{"Number","Select board","ボードを選択"},{"A–O","Open group","グループを開く"},
-            {".","Show board list","ボード一覧"},{"more","Next page","次ページ"},
-            {"0","Parent / back","上位／戻る"});
+        NET_ROWS(s,{"Number","Select board","ボードを選択"});
+        if(!u->common.parent && u->common.row_count)
+            NET_ROWS(s,{"A-O","Open group","グループを開く"});
+        NET_ROWS(s,{".","Show board list","ボード一覧"});
+        if(u->common.next)NET_ROWS(s,{"more","Next page","次ページ"});
+        NET_ROWS(s,{"0","Parent / back","上位／戻る"});
         return;
     }
     switch(u->common.screen) {
