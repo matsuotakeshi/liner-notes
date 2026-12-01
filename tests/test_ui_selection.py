@@ -1,6 +1,7 @@
 """Public RTBBS UI selection, policy and restart persistence over real sockets."""
 from contextlib import closing
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -86,7 +87,10 @@ def run(binary):
                 for index, prompt in enumerate(prompts):
                     chooser = client.cmd("UI", prompt)
                     for number, name in enumerate(profiles, 1):
-                        assert f"  {number}. {name}\r\n".encode() in chooser, chooser
+                        if index==1:
+                            assert re.search(fr"(?m)^\| +{number}\. +{name} +\|\r?$".encode(), chooser), chooser
+                        else:
+                            assert f"  {number}. {name}\r\n".encode() in chooser, chooser
                     client.cmd("UI CANCEL", prompt)
                     if index:
                         assert b"LN SIGNATURE" in client.cmd("LN", prompt)

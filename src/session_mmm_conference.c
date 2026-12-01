@@ -5,6 +5,7 @@
 #include <string.h>
 
 void mmm_conference_menu(Session *s) {
+    if(s->ui_binding.active==session_ui_mmm()) { mmm_conference_panel(s);return; }
     session_menu_heading(s,"Line conference","一行会議");
     if(mmm_view(s)->conference_room) {
         mmm_say(s,"Enter text to post.\r\n","本文を入力して発言。\r\n");

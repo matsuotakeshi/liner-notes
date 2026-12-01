@@ -11,8 +11,6 @@
     "ui-ktbbs-ja.png": "89c8a6fcff2ff5d8ee9325802b388202496ff4593e5a8642affc7df552ecf580",
     "ui-mash-en.png": "568bdf13ddc91cbeac062f13590dd136f00a93c928c831a1763b5b196dd657ca",
     "ui-mash-ja.png": "406569a53a9f757cd1f6b896e6b328b51f4e9556ab654b245acfefca041724bb",
-    "ui-mmm-en.png": "07147d101dbdba9c83b5f888e045d20b49ef0a64cd2e10277308924cdf8b4e43",
-    "ui-mmm-ja.png": "d7806943203171b57701ea816b47564af27926a43c126274daa9afa2d55c5b52",
     "ui-net-cock-en.png": "db2d6269e047e459c218149f673972d94528661f57b013ddda5468bb83c544b8",
     "ui-net-cock-ja.png": "46247144e664de2c7e21592ce4b197400f9ccca5e360c642771b3a40dd4b4266",
     "ui-rtbbs-en.png": "4a0d858e19d63fcb8b59ac1b3cfc8e62432639d83f327204743304af22f7bfb4",
@@ -66,6 +64,17 @@
     "images": {
       "ui-rtbbs-tree-ja.png": "4cdee86662a01e6e85217b8254aa8f8ff9e4cc4c6c09798f43f6dc69be448ef0",
       "ui-rtbbs-tree-en.png": "c6d49798c541af0792aca82ef1fa960042f9fb26a03800c126024e66b4b89797"
+    }
+  },
+  "mmm_menu_capture": {
+    "source_commit": "fca86f74664821d5c018e79867b9d99f70c1916a",
+    "baseline_commit": "e09d48daf9430bd2a78adf4a2b2c6007541859db",
+    "environment": "GitHub-hosted Ubuntu, local Telnet runtime and disposable member",
+    "method": "captured UTF-8 Telnet output rendered on an 80 x 24 grid",
+    "artifact": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46467243456/artifacts/15402301475",
+    "images": {
+      "ui-mmm-en.png": "4e42632d88abfc513d71f480085fab2133e20794f01cac0a4ca0c88a17b5993e",
+      "ui-mmm-ja.png": "1b237f31ef004a05ee9c4ded2258bb774a3fc4ebbf6f7e62196272fc21e1ed7f"
     }
   }
 }

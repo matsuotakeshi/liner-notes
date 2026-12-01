@@ -367,6 +367,7 @@ void mmm_off(Session *s,int skip) {
 
 void mmm_manage_menu(Session *s) {
     if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
+    if(s->ui_binding.active==session_ui_mmm()) { mmm_manage_panel(s);return; }
     session_menu_heading(s,"Board management","ボード管理");
     SESSION_MENU_ITEMS(s,2,{"info [BOARD]","Board information","ボード情報"},{"audit [CURSOR]","Audit log","操作履歴"},
         {"hide NOTE","Hide article","記事を非表示"},{"restore NOTE","Restore article","非表示を解除"},

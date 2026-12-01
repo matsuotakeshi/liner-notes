@@ -325,18 +325,20 @@ void session_ui_menu_hint(Session *s) {
             "UI 端末UI選択\r\n":"UI Terminal UI selection\r\n",menu_dimensions(s));
 }
 
-void session_ui_list_choices(Session *s,int interactive) {
+static void list_ui_choices(Session *s,int interactive,void (*display)(Session *,const char *const *,unsigned)) {
     const SessionUiConfig *c=&s->ui_binding.config;
     static const char *const policies[]={"FIXED","MEMBERS","ALL"};
     char line[128];
     snprintf(line,sizeof(line),"UI %s / %s / DEFAULT %s\r\n",session_ui_name(s),
              policies[c->policy],c->adapters[c->default_index]->name);
     session_impl_queue_text(s,line);
+    const char *choices[SESSION_UI_MAX];
     unsigned number=0;
     for(unsigned i=0;i<c->count;i++) {
         const char *name=c->adapters[i]->name;
         if(interactive) {
             if(c->policy==SESSION_UI_FIXED || !choice_is_available(s,name))continue;
+            if(display) { choices[number++]=name;continue; }
             snprintf(line,sizeof(line),"  %u. %s\r\n",++number,name);
         } else {
             if(!(c->allowed&(UINT32_C(1)<<i)) || (c->policy==SESSION_UI_FIXED && i!=c->default_index))continue;
@@ -344,10 +346,17 @@ void session_ui_list_choices(Session *s,int interactive) {
         }
         session_impl_queue_text(s,line);
     }
-    if(number) {
+    if(number && display)display(s,choices,number);
+    else if(number) {
         SESSION_MENU_ITEMS(s,2,{"UI <number/id>","Select UI","番号または識別子で選択"});
         SESSION_MENU_ITEMS(s,2,{"UI RESET","Restore default","既定に戻す"},{"UI CANCEL","Cancel","中止"});
     }
+}
+
+void session_ui_list_choices(Session *s,int interactive) { list_ui_choices(s,interactive,NULL); }
+
+void session_ui_list_choices_with(Session *s,void (*display)(Session *,const char *const *,unsigned)) {
+    list_ui_choices(s,1,display);
 }
 
 const char *session_ui_choice_name(const Session *s,const char *name) {

@@ -58,12 +58,28 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build and capture interactive terminal menus
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
           make -j2 runtime vaultctl
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
+      - name: Capture matching screens on the branch base
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+        run: |
+          baseline=$(git merge-base HEAD origin/main)
+          git worktree add --detach "$RUNNER_TEMP/terminal-base" "$baseline"
+          make -j2 -C "$RUNNER_TEMP/terminal-base" runtime vaultctl
+          python3 tests/test_terminal_menu_layout.py "$RUNNER_TEMP/terminal-base/runtime" \
+            --menu-dir "$RUNNER_TEMP/terminal-base/menus" --baseline --output build/terminal-menus/before
+          for screen in build/terminal-menus/*.raw; do
+            case "${screen##*/}" in mmm*) continue ;; esac
+            cmp "$screen" "build/terminal-menus/before/${screen##*/}"
+          done
+          git rev-parse HEAD > build/terminal-menus/candidate-sha.txt
+          printf '%s\n' "$baseline" > build/terminal-menus/baseline-sha.txt
       - uses: actions/upload-artifact@v4
         with:
           name: terminal-menu-captures
