@@ -25,7 +25,7 @@
 | 画面 | 確認した箇所 | 表示上の根拠と限界 |
 |---|---|---|
 | ログイン | null-net-cock `src/session.c` のログイン経路、`docs/usage.md`「ログイン」「テンプレート」 | 接続情報と入力案内を分ける構成を参考にした。Liner Notesの時刻・会員レベルを表示する。利用時間やネットワーク会員番号の表現は局や実装に依存する。 |
-| 主メニュー・各番号メニュー | null-net-cock `src/session.c` の `show_main_menu`、`show_menu`、`command_loop` | 使用可能な分類を縦に並べる。下位行は番号・コマンド・説明の順で、0で戻る。管理者版の歴史的な9分類を参照し、Liner Notesで既に実装していた権限別割当を採用する。 |
+| 主メニュー・各番号メニュー | null-net-cock `src/session.c` の `menu_groups`、`group_items`、`show_menu`、`command_loop` | 使用可能な分類を縦に並べる。下位行は番号・コマンド・説明の順で、0で戻る。管理者版の歴史的な9分類を参照し、Liner Notesで既に実装していた権限別割当を採用する。 |
 | ボード一覧・グループ | [T.C.M.「ボードの読み書き」](https://tcm.jp/kusanone/tcm02.html) の BREAD と BWRITE、null-net-cock `src/cmd_board.c` | グループの文字とボード番号による選択、グループ内への移動を確認した。Liner Notesの番号・文字・安定IDを併記する書式は独自。 |
 | ヘッダー・題名一覧・読書 | null-net-cock `src/cmd_board.c` の `show_header` と読書ループ、`docs/usage.md`「ボードの読み書き」 | 本文の前に記事識別、日時・題名・投稿者、必要な場合は返信元を表示する。固定幅IDや当時の集計値の代わりに、取得済みの安定IDとサイズを使う。 |
 | 投稿確認 | [T.C.M.「ライト・サブコマンド」](https://tcm.jp/kusanone/tcm06.html)、null-net-cock `docs/usage.md` のエディタ節 | 本文入力後に単独の点で確認に進む。選択肢を1行ずつ表示する配置は独自。 |
