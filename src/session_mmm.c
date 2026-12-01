@@ -1080,13 +1080,22 @@ static void key(Session *s,unsigned char ch) {
 static void render_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=mmm_state(s);
     m->row_count=page->count;m->next=page->next;
+    if(vs_active(s)) {
+        char location[72];
+        if(m->parent)
+            snprintf(location,sizeof(location),mmm_local(s,"Tree #%u","ツリー #%u"),m->parent);
+        else
+            snprintf(location,sizeof(location),"%s",mmm_local(s,"Root tree","ルートツリー"));
+        session_menu_wrap(s,location);
+        mmm_say(s,"No.  Board ID  Name\r\n","選択番号  ボードID  名前\r\n");
+    }
     if(!page->count)mmm_say(s,"No boards here.\r\n","ここに表示できるボードはありません。\r\n");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
         if(big_model_active(s))continue;
         char text[128];snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
-        if(wani_active(s))session_menu_wrap(s,text);
+        if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
         else session_impl_queue_text(s,text);
     }
     if(big_model_active(s))big_model_boards(s,page);

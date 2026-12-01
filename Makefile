@@ -776,8 +776,9 @@ test-net-cock-input: tests/test_net_cock_input.c src/net_cock_input.c src/net_co
 check: test-net-cock
 
 .PHONY: test-vs test-vs-input
-test-vs: test-vs-input runtime
+test-vs: test-vs-input runtime vaultctl dbconvert
 	$(PYTHON) tests/test_vs_ui.py ./runtime
+	$(PYTHON) tests/test_vs_menu_layout.py ./runtime
 
 test-vs-input: tests/test_vs_input.c src/vs_input.c src/vs_input.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vs_input.c src/vs_input.c -o test-vs-input
