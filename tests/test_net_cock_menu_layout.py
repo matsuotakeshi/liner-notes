@@ -21,7 +21,8 @@ def capture(binary, destination, baseline):
             root = Path(tmp)
             notes, members, catalog, admins, vault = [root / n for n in
                 ("notes", "members", "catalog", "admins", "vault")]
-            catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n", encoding="ascii")
+            catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n"
+                               "3|1|g1|g1|Restricted fixture\n", encoding="ascii")
             data = ["--database-structured", str(root / "state.sqlite")]
             payload = root / "file"
             payload.write_bytes(b"Fixture payload\n")
@@ -35,7 +36,7 @@ def capture(binary, destination, baseline):
                            input="vault/index.dat\n", text=True, check=True, capture_output=True)
             with closing(Server(str(binary), notes, members=members, catalog=catalog,
                                 options=data)) as seed:
-                for user in ("alice", "bob"):
+                for user in ("alice", "bob", "observer"):
                     with closing(Raw(seed.port)) as raw:
                         auth(raw, user, True)
             admins.write_text("1\n", encoding="ascii")
@@ -43,7 +44,11 @@ def capture(binary, destination, baseline):
                      else "書込 (Y/N/T/E/C/Q)> ".encode())
             with closing(Server(str(binary), notes, members=members, catalog=catalog,
                                 admins=admins, vault=vault, telnet=True, menu=True,
-                                language=language, options=data + PROFILE)) as server:
+                                language=language, options=data + PROFILE)) as server, \
+                    closing(Client(server.port)) as observer:
+                observer.until(b"ID> ")
+                observer.cmd("LOGIN observer", b"Password> ")
+                observer.cmd(PASSWORD, MENU)
                 for width in (40, 60, 80, 120):
                     for role, user in (("admin", "alice"), ("member", "bob")):
                         with closing(Client(server.port)) as client:
@@ -68,7 +73,10 @@ def capture(binary, destination, baseline):
                             client.cmd("0", MENU)
                             save("boards", client.cmd("2", MENU))
                             save("groups", client.cmd("1", b"Board> "))
-                            save("nested", client.cmd("A", b"Board> "))
+                            nested = client.cmd("A", b"Board> ")
+                            save("nested", nested)
+                            if role == "member":
+                                assert b"Restricted fixture" not in nested
                             client.cmd("0", b"Board> ")
                             client.cmd("1", READ)
                             if role == "admin" and width == 40:
@@ -83,7 +91,10 @@ def capture(binary, destination, baseline):
                             client.cmd("W", b"Title> ")
                             client.cmd("Uncommitted article", b"Text> ")
                             client.cmd("Fixture body", b"Text> ")
-                            save("write", client.cmd(".", write))
+                            confirmation = client.cmd(".", write)
+                            save("write", confirmation)
+                            if not baseline:
+                                assert b"Y / Enter" in confirmation and b"Fixture body" not in confirmation
                             client.cmd("N", READ)
                             client.cmd("Q", MENU)
                             save("mail-menu", client.cmd("3", MENU))
@@ -99,11 +110,17 @@ def capture(binary, destination, baseline):
                             client.cmd("Q", MENU)
                             client.cmd("CHAT", b"Chat> ")
                             save("chat", client.cmd(".?", b"Chat> "))
-                            save("lines", client.cmd(".L", b"Chat> "))
+                            lines = client.cmd(".L", b"Chat> ")
+                            assert b"observer" in lines, lines
+                            save("lines", lines)
                             client.cmd(".Q", MENU)
                             save("extensions", client.cmd("EXCOM", MENU))
                             client.cmd("MODE COMMAND", b"> ")
-                            save("command", client.cmd("?", b"> "))
+                            commands = client.cmd("?", b"> ")
+                            save("command", commands)
+                            if not baseline:
+                                assert re.search(rb"(?m)^MODE +M ", commands), commands
+                                assert not re.search(rb"(?m)^MREAD +M ", commands), commands
                             client.cmd("M MENU", MENU)
                             print(language, width, role, flush=True)
 
