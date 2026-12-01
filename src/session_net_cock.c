@@ -17,6 +17,19 @@ static const NetCockUi *nc_view(const Session *s) { return s->ui_binding.state; 
 static int same(const char *a,const char *b) { return net_cock_equal(a,b); }
 static void invalid(Session *s) { mmm_bad_service_command(s); }
 
+static void net_rows(Session *s,const SessionMenuItem *items,size_t count) {
+    for(size_t i=0;i<count;i++) {
+        char row[192];
+        snprintf(row,sizeof(row),"%-11s %s",items[i].key,mmm_local(s,items[i].en,items[i].ja));
+        session_menu_wrap(s,row);
+    }
+}
+
+#define NET_ROWS(s,...) do { \
+    const SessionMenuItem rows[]={__VA_ARGS__}; \
+    net_rows(s,rows,sizeof(rows)/sizeof(rows[0])); \
+} while(0)
+
 static int operation(Session *s,NetCockOperation action,uint32_t id,int scope) {
     OperationRequest *q=mmm_request(s,BOARD_NET_COCK);
     if(!q)return 0;
@@ -45,9 +58,10 @@ void net_cock_login(Session *s,const OperationResult *r) {
     char before[32],now[32],detail[256];
     date_text(s->core.previous_login,before);date_text(u->common.login_at,now);
     snprintf(detail,sizeof(detail),mmm_local(s,
-        "Previous login: %s  Current login: %s\r\nLevel: %d\r\n",
-        "前回接続: %s  今回接続: %s\r\n会員レベル: %d\r\n"),before,now,r->member_level);
-    session_impl_queue_text(s,detail);
+        "Previous login: %s\r\nCurrent login:  %s\r\nLevel:          %d\r\n",
+        "前回接続:   %s\r\n今回接続:   %s\r\n会員レベル: %d\r\n"),before,now,r->member_level);
+    session_menu_heading(s,"NET-COCK | Session","NET-COCK | 接続情報");
+    session_menu_wrap(s,detail);
     if(r->mail_notice)mmm_say(s,"You have unread mail.\r\n","未読メールがあります。\r\n");
     u->restore_mode=1;
 }
@@ -87,90 +101,158 @@ int net_cock_prompt(Session *s) {
     session_impl_queue_text(s,prompt);return 1;
 }
 
+static const SessionMenuItem menu_labels[]={
+    [NC_UREAD]={"UREAD","Member information","会員情報"},
+    [NC_UWRITE]={"UWRITE","Edit member information","会員情報を変更"},
+    [NC_IDLIST]={"IDLIST","Member list","会員一覧"},
+    [NC_USTAT]={"USTAT","Usage","利用状況"},
+    [NC_MODE]={"MODE","Terminal settings","端末設定"},
+    [NC_PASS]={"PASS","Change password","パスワードを変更"},
+    [NC_BREAD]={"BREAD","Read board","ボードを読む"},
+    [NC_BWRITE]={"BWRITE","Write article","ボードに書く"},
+    [NC_BATCH]={"BATCH","Batch download","一括転送"},
+    [NC_BSET]={"BSET","Choose news boards","巡回対象を設定"},
+    [NC_RALL]={"RALL","Read new articles","新着を巡回"},
+    [NC_RNALL]={"RNALL","Read news continuously","新着を連続表示"},
+    [NC_PMOVE]={"PMOVE","Move news pointer","巡回ポインタを移動"},
+    [NC_EXCOM]={"EXCOM","Extensions","拡張機能"},
+    [NC_MREAD]={"MREAD","Inbox","受信箱"},
+    [NC_MWRITE]={"MWRITE","Write mail","メールを書く"},
+    [NC_MCHECK]={"MCHECK","Sent mail status","送信状況"},
+    [NC_MBSET]={"MBSET","Mail preferences","受信設定"},
+    [NC_CHAT]={"CHAT","Enter chat","チャットへ入室"},
+    [NC_LLIST]={"LLIST","Connection list","回線一覧"},
+    [NC_TSET]={"TSET","Telegram preferences","電報設定"},
+    [NC_CSET]={"CSET","Chat preferences","チャット設定"},
+    [NC_ACCESS]={"ACCESS","Usage report","利用状況"},
+    [NC_JOIN]={"JOIN","Register","入会"},
+    [NC_NEWMEM]={"NEWMEM","Recent members","新規会員"},
+    [NC_ADMIN]={"ADMIN","Board management","ボード管理"},
+    [NC_REPORT]={"REPORT","System status","稼働状況"},
+    [NC_OFF]={"OFF","Disconnect","切断"}
+};
+
+static void numbered_menu(Session *s,NetMenu menu) {
+    static const SessionMenuItem categories[]={
+        [NC_UREAD]={"","Member","会員"},
+        [NC_BREAD]={"","Boards","掲示板"},
+        [NC_MREAD]={"","Mail","メール"},
+        [NC_CHAT]={"","Chat","チャット"},
+        [NC_JOIN]={"","Registration","入会"}
+    };
+    for(unsigned number=1;;number++) {
+        NetCommand command=net_cock_menu_command(menu,number,1,s->core.admin);
+        if(command==NC_UNKNOWN)break;
+        const SessionMenuItem *item=&menu_labels[command];
+        char row[192];
+        if(menu==NC_MAIN_MENU) {
+            if(command<sizeof(categories)/sizeof(categories[0]) && categories[command].en)
+                item=&categories[command];
+            snprintf(row,sizeof(row),"%u.  %s",number,mmm_local(s,item->en,item->ja));
+        } else {
+            snprintf(row,sizeof(row),"%u.  %-8s %s",number,item->key,mmm_local(s,item->en,item->ja));
+        }
+        session_menu_wrap(s,row);
+    }
+    if(menu!=NC_MAIN_MENU)mmm_say(s,"0.  Back\r\n","0.  戻る\r\n");
+}
+
+static void command_help(Session *s) {
+    session_menu_heading(s,"NET-COCK | Command mode","NET-COCK | コマンド方式");
+    NET_ROWS(s,{"BREAD / B","Read board","ボードを読む"},
+        {"BWRITE / BW","Write article","ボードに書く"},{"BATCH / BA","Batch download","一括転送"},
+        {"BSET / BS","Choose news boards","巡回対象を設定"},{"RALL / RA","Read new articles","新着を巡回"},
+        {"RNALL / RN","Read news continuously","新着を連続表示"},{"PMOVE / P","Move news pointer","巡回ポインタを移動"},
+        {"MREAD","Inbox","受信箱"},{"MWRITE / MW","Write mail","メールを書く"},
+        {"PDS","File board","プログラムボード"},{"CHAT / C","Enter chat","チャットへ入室"},
+        {"MODE / M","Menu or command mode","操作方式を切替"},{"EXCOM / E","Extensions","拡張機能"},
+        {"OFF / O","Disconnect","切断"});
+    session_menu_wrap(s,mmm_local(s,"MODE MENU returns to numbered menus.","MODE MENU で番号メニューに戻ります。"));
+    mmm_extensions_hint(s);
+    session_ui_menu_hint(s);
+}
+
 void net_cock_menu(Session *s,int requested) {
     const NetCockUi *u=nc_view(s);
     if(!s->core.user) {
-        mmm_say(s,"NET-COCK style | ID / JOIN name / ?\r\n","NET-COCK風 | 会員ID / JOIN 会員ID / ?\r\n");
+        session_menu_heading(s,"NET-COCK | Sign in","NET-COCK | ログイン");
+        NET_ROWS(s,{"ID","Sign in","会員IDでログイン"},{"JOIN name","Register","入会"},
+            {"?","Show this help","操作案内"});
         return;
     }
-    if(u->in_batch) { session_impl_queue_text(s,"Y / O / D ID / L / C / N\r\n");return; }
+    if(u->in_batch) {
+        session_menu_heading(s,"Batch download","一括転送");
+        NET_ROWS(s,{"Y","Start transfer","転送開始"},{"O","Close after success","成功後に切断"},
+            {"D ID","Remove a file","ファイルを除外"},{"L","List selection","選択一覧"},
+            {"C","Clear selection","選択を消去"},{"N","Back","戻る"});
+        return;
+    }
+    if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
+        NET_ROWS(s,{"Number","Select board","ボードを選択"},{"A–O","Open group","グループを開く"},
+            {".","Show board list","ボード一覧"},{"more","Next page","次ページ"},
+            {"0","Parent / back","上位／戻る"});
+        return;
+    }
     switch(u->common.screen) {
     case MAIN_SCREEN: break;
-    case NOTES_SCREEN: mmm_say(s,"Number / A-O / more / 0 up\r\n","番号 / A〜O / more 続き / 0 上位\r\n");return;
     case OPEN_SCREEN: case INDEX_SCREEN:
         session_menu_heading(s,"NET-COCK | Read board","NET-COCK | ボード読書");
-        SESSION_MENU_ITEMS(s,3,{"R / Enter","Read body","本文"},{"A / L","Titles","題名一覧"},{"N / B","Next / previous","次／前"},
-            {"T / E","First / last","先頭／末尾"},{"P","Reply to current","現在の記事に返信"},
+        NET_ROWS(s,{"R / Enter","Read body; advance","本文を読んで次へ"},{"V","Read continuously","連続して読む"},
+            {"A","Titles with names","題名と投稿者名"},{"L","Title list","題名一覧"},{"more","More titles","題名一覧の続き"},
+            {"N / B","Next / previous","次／前"},{"T / E","First / last","先頭／末尾"},
+            {"Number","Select article","記事番号で選択"},{"P","Reply to current","現在の記事に返信"},
             {"F","Reply to last read","最後に読んだ記事に返信"},{"U / I","Parent / return","返信元／復帰"},
-            {"W","Write","新規投稿"},{"D","Delete","削除"},{"Q","Exit","終了"});
+            {"W","Write","新規投稿"},{"D","Request deletion","削除を確認"},{"Q","Exit","終了"});
         return;
     case MAIL_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"R [ID]","Read","読む"},{"N / B","Next / previous","次／前"},
-            {"T / E","First / last","先頭／末尾"},{"A","List","一覧"},{"P / F","Reply","返信"},
-            {"D","Delete","削除"},{"Q","Back","戻る"});
+        session_menu_heading(s,"NET-COCK | Mail board","NET-COCK | メールボード");
+        NET_ROWS(s,{"A / L","Inbox","受信箱"},{"R [ID]","Read","読む"},{"N / B","Next / previous","次／前"},
+            {"T / E","First / last","先頭／末尾"},{"P / F","Reply: current / last","現在／最後に読んだメールへ返信"},
+            {"W [user]","Write mail","メールを書く"},{"D","Request deletion","削除を確認"},{"Q","Back","戻る"});
         mmm_extensions_hint(s);return;
     case FILER_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"A / L","List files","ファイル一覧"},{"R [ID]","Details","詳細"},
-            {"X/Y/Z [ID]","Download","取得"},{"S [ID]","Add to batch","一括対象に追加"},
-            {"W","Upload","登録"},{"Q","Back","戻る"});
+        session_menu_heading(s,"NET-COCK | Program board","NET-COCK | プログラムボード");
+        NET_ROWS(s,{"A / L","List files","ファイル一覧"},{"R [ID]","File details","ファイル情報"},
+            {"X [ID]","XMODEM download","XMODEMで取得"},{"Y [ID]","YMODEM download","YMODEMで取得"},
+            {"Z [ID]","ZMODEM download","ZMODEMで取得"},{"S [ID]","Add to batch","一括対象に追加"},
+            {"BATCH","Batch download","一括転送"},{"W","Upload","登録"},{"Q","Back","戻る"});
         mmm_extensions_hint(s);return;
-    case CHAT_SCREEN: session_impl_queue_text(s,".L / .P LINE TEXT / .C TEXT / .T TEXT / .B TEXT / .Q\r\n");return;
+    case CHAT_SCREEN:
+        session_menu_heading(s,"NET-COCK | Chat","NET-COCK | チャット");
+        NET_ROWS(s,{".L","Connections","回線一覧"},{".P LINE","Private message (add text)","個別送信（本文を続ける）"},
+            {".C TEXT","Call SYSOP","SYSOP呼び出し"},{".T / .B","Send chat text","チャット発言"},
+            {".S / .O","Unmute / mute line","回線ミュートを解除／設定"},
+            {".?","Chat help","チャットの操作案内"},{".Q","Leave","退室"});
+        return;
     case GAMES_SCREEN: mmm_say(s,"Number: start / 0: exit\r\n","番号 起動 / 0 戻る\r\n");return;
     case MANAGE_SCREEN: mmm_manage_menu(s);return;
     case TALK_SCREEN: mmm_conference_menu(s);return;
     default:return;
     }
     if(u->mode) {
-        if(requested) {
-            session_menu_heading(s,"NET-COCK | Command mode","NET-COCK | コマンド方式");
-            SESSION_MENU_ITEMS(s,3,{"BREAD","Read board","ボードを読む"},{"BWRITE","Write article","ボードに書く"},
-                {"BSET","News subscriptions","巡回設定"},{"RALL","Read news","新着巡回"},{"RNALL","Read continuously","新着一括"},
-                {"PMOVE","News pointer","巡回ポインタ"},{"MREAD","Read mail","メールを読む"},{"MWRITE","Write mail","メールを書く"},
-                {"PDS","File board","プログラムボード"},{"CHAT","Chat","チャット"},{"MODE","Settings","設定"},
-                {"EXCOM","Extensions","拡張"},{"OFF","Disconnect","切断"});
-            mmm_extensions_hint(s);
-            session_ui_menu_hint(s);
-        }
+        if(requested)command_help(s);
         return;
     }
     switch(u->menu) {
-    case NC_MAIN_MENU:
-        session_menu_heading(s,"NET-COCK | Menu mode","NET-COCK | メニュー方式");
-        SESSION_MENU_ITEMS(s,3,{"1.","Member","会員"},{"2.","Boards","掲示板"},{"3.","Mail","メール"});
-        if(s->core.admin)
-            SESSION_MENU_ITEMS(s,3,{"4.","Mode","設定"},{"5.","Board settings","ボード管理"},{"6.","Chat","チャット"},
-                {"7.","Join","入会"},{"8.","Report","状態"},{"9.","Off","切断"});
-        else
-            SESSION_MENU_ITEMS(s,3,{"4.","Chat","チャット"},{"5.","Join","入会"},{"6.","Off","切断"});
+    case NC_MAIN_MENU: session_menu_heading(s,"NET-COCK | Menu mode","NET-COCK | メニュー方式");break;
+    case NC_USER_MENU: session_menu_heading(s,"Member","会員");break;
+    case NC_BOARD_MENU: session_menu_heading(s,"Boards","掲示板");break;
+    case NC_MAIL_MENU: session_menu_heading(s,"Mail","メール");break;
+    case NC_CHAT_MENU: session_menu_heading(s,"Chat","チャット");break;
+    case NC_REGISTER_MENU: session_menu_heading(s,"Registration","入会");break;
+    }
+    numbered_menu(s,u->menu);
+    if(u->menu==NC_MAIN_MENU) {
+        mmm_say(s,"MODE COMMAND  Command mode\r\n","MODE COMMAND  コマンド方式\r\n");
         mmm_extensions_hint(s);
         session_ui_menu_hint(s);
-        break;
-    case NC_USER_MENU:
-        session_menu_heading(s,"Member","会員");
-        SESSION_MENU_ITEMS(s,3,{"1.","UREAD","UREAD 会員情報"},{"2.","UWRITE","UWRITE 情報変更"},{"3.","IDLIST","IDLIST 会員一覧"},
-            {"4.","USTAT","USTAT 利用状況"},{"5.","MODE","MODE 設定"},{"6.","PASS","PASS パスワード"},{"0.","Back","戻る"});
-        break;
-    case NC_BOARD_MENU:
-        session_menu_heading(s,"Boards","掲示板");
-        SESSION_MENU_ITEMS(s,3,{"1.","BREAD","BREAD 読む"},{"2.","BWRITE","BWRITE 書く"},{"3.","BATCH","BATCH 一括転送"},
-            {"4.","BSET","BSET 巡回設定"},{"5.","RALL","RALL 新着巡回"},{"6.","RNALL","RNALL 新着一括"},
-            {"7.","PMOVE","PMOVE ポインタ"},{"8.","EXCOM","EXCOM 拡張"},{"0.","Back","戻る"});
-        break;
-    case NC_MAIL_MENU:
-        session_menu_heading(s,"Mail","メール");
-        SESSION_MENU_ITEMS(s,3,{"1.","MREAD","MREAD 受信"},{"2.","MWRITE","MWRITE 送信"},
-            {"3.","MCHECK","MCHECK 送信状況"},{"4.","MBSET","MBSET 受信設定"},{"0.","Back","戻る"});
-        break;
-    case NC_CHAT_MENU:
-        session_menu_heading(s,"Chat","チャット");
-        SESSION_MENU_ITEMS(s,3,{"1.","CHAT","CHAT 入室"},{"2.","LLIST","LLIST 接続一覧"},{"3.","TSET","TSET 電報設定"},
-            {"4.","CSET","CSET チャット設定"},{"5.","ACCESS","ACCESS 利用状況"},{"0.","Back","戻る"});
-        break;
-    case NC_REGISTER_MENU:
-        session_menu_heading(s,"Registration","入会");
-        SESSION_MENU_ITEMS(s,3,{"1.","JOIN","JOIN 入会"},{"2.","NEWMEM","NEWMEM 新規会員"},{"0.","Back","戻る"});
-        break;
     }
+}
+
+void net_cock_write_menu(Session *s) {
+    session_menu_heading(s,"NET-COCK | Confirm write","NET-COCK | 書き込み確認");
+    NET_ROWS(s,{"Y / Enter","Post","確定"},{"N","Discard","破棄"},{"T","Change title","題名を変更"},
+        {"E","Edit body","本文を編集"},{"C","Preview","内容を確認"},{"Q","Save draft","下書きに保存"});
 }
 
 void net_cock_help(Session *s,const char *topic) { (void)topic;net_cock_menu(s,1); }
@@ -241,6 +323,8 @@ void net_cock_board(Session *s) {
 void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=&nc(s)->common;
     m->row_count=page->count;m->next=page->next;
+    if(m->parent)session_menu_heading(s,"Boards in group","グループ内の掲示板");
+    else session_menu_heading(s,"Board groups","ボードグループ");
     if(!page->count)mmm_say(s,"No available boards.\r\n","選べる掲示板はありません。\r\n");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
@@ -248,19 +332,29 @@ void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
         char text[128];
         if(!m->parent)snprintf(text,sizeof(text),"%u/%c  #%u  %s\r\n",i+1,'A'+(int)i,row->id,row->title);
         else snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
-        session_impl_queue_text(s,text);
+        session_menu_wrap(s,text);
     }
     net_cock_menu(s,1);
 }
 
 static void read_header(Session *s,const OperationContent *c) {
     NetCockUi *u=nc(s);
-    char date[32],line[320],parent[40]="";
+    char date[32],line[384];
     date_text(c->at,date);
-    if(c->parent)snprintf(parent,sizeof(parent),"  Reply to #%u",c->parent);
-    snprintf(line,sizeof(line),"%s (#%u) %s %s\r\n  %zu bytes  %s%s\r\n",
-             u->common.board_title,c->id,date,c->title,c->size,c->author,parent);
-    session_impl_queue_text(s,line);
+    snprintf(line,sizeof(line),"#%u  %s",c->id,u->common.board_title);
+    session_menu_wrap(s,line);
+    snprintf(line,sizeof(line),mmm_local(s,"Date:    %s","日時: %s"),date);
+    session_menu_wrap(s,line);
+    snprintf(line,sizeof(line),mmm_local(s,"Subject: %s","題名: %s"),c->title);
+    session_menu_wrap(s,line);
+    snprintf(line,sizeof(line),mmm_local(s,"From:    %s","投稿: %s"),c->author);
+    session_menu_wrap(s,line);
+    if(c->parent) {
+        snprintf(line,sizeof(line),mmm_local(s,"Reply to #%u","返信元 #%u"),c->parent);
+        session_menu_wrap(s,line);
+    }
+    snprintf(line,sizeof(line),mmm_local(s,"Size:    %zu bytes","本文: %zu バイト"),c->size);
+    session_menu_wrap(s,line);
 }
 
 static void show_page(Session *s,const ArticlePage *page) {
@@ -276,13 +370,15 @@ static void show_page(Session *s,const ArticlePage *page) {
         header(s,page->rows[0].id);return;
     }
     u->list_cursor=page->next;
+    session_menu_heading(s,"Article titles","記事の題名一覧");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *a=&page->rows[i];char line[180],date[32];
         date_text(a->created,date);
         snprintf(line,sizeof(line),"#%u  %s  %s%s%s\r\n",a->id,date,a->title,
                  u->page==NC_LIST_NAMES?"  ":"",u->page==NC_LIST_NAMES?a->author:"");
-        session_impl_queue_text(s,line);
+        session_menu_wrap(s,line);
     }
+    if(u->list_cursor)mmm_say(s,"more  Next page\r\n","more  次ページ\r\n");
 }
 
 static void next_article(Session *s) {
@@ -374,7 +470,11 @@ int net_cock_editor(Session *s,char *text) {
     MmmUi *m=&u->common;
     if(m->input!=INPUT_EDITOR)return 0;
     if(u->input==NC_BODY_EDIT) {
-        if(same(text,"W") || same(text,"Q")) { u->input=NC_IDLE;return 1; }
+        if(same(text,"W") || same(text,"Q")) {
+            u->input=NC_IDLE;
+            net_cock_write_menu(s);
+            return 1;
+        }
         return 0;
     }
     if(!*text || same(text,"Y"))mmm_ui_editor(s,"w");
@@ -534,13 +634,14 @@ static void list_peers(Session *s) {
     ChatPresence presence;
     u->peer_count=0;
     if(!chat_presence(s->core.id,s->core.user,0,&presence))return;
+    session_menu_heading(s,"Connection list","回線一覧");
     for(unsigned i=0;i<presence.count;i++) {
         ChatPresenceRow *peer=&presence.rows[i];
         if(!*peer->login || peer->connection==s->core.id)continue;
         u->peers[u->peer_count++]=*peer;
         char text[192];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",peer->connection,peer->login,
-                               peer->name,peer->accepts_telegram?"":" (closed)");
-        session_impl_queue_text(s,text);
+                               peer->name,peer->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
+        session_menu_wrap(s,text);
     }
     if(!u->peer_count)mmm_say(s,"No other connections.\r\n","他の接続者はいません。\r\n");
 }
@@ -714,8 +815,12 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
     case NC_UDLIST: if(!mmm_ui_manage_command(s,"members",arg))invalid(s);break;
     case NC_REPORT: case NC_ACCESS: list_peers(s);break;
     case NC_EXCOM:
-        mmm_say(s,"Liner Notes extensions: FIND / DRAFT / TOPIC / TALK / PDS / GAMES / ADMIN / UI\r\n",
-                  "Liner Notes拡張: FIND / DRAFT / TOPIC / TALK / PDS / GAMES / ADMIN / UI\r\n");
+        session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
+        NET_ROWS(s,{"FIND","Article search","記事検索"},{"DRAFT","Drafts","下書き"},
+            {"TOPIC","Topic board","伝言板"},{"TALK","One-line conference","一行会議"},
+            {"PDS","File board","プログラムボード"},{"GAMES","Door games","Doorゲーム"});
+        if(s->core.admin)NET_ROWS(s,{"ADMIN","Management","管理"});
+        session_ui_menu_hint(s);
         break;
     case NC_HELP: net_cock_help(s,arg);break;
     default: mmm_say(s,"Command unavailable in this profile.\r\n","このプロファイルでは利用できない操作です。\r\n");break;

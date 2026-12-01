@@ -767,6 +767,7 @@ check: test-wani-bbs
 .PHONY: test-net-cock test-net-cock-input
 test-net-cock: test-net-cock-input runtime vaultctl dbconvert liner-notes-door-lock
 	$(PYTHON) tests/test_net_cock_ui.py ./runtime ./vaultctl ./dbconvert
+	$(PYTHON) tests/test_net_cock_menu_layout.py ./runtime
 
 test-net-cock-input: tests/test_net_cock_input.c src/net_cock_input.c src/net_cock_input.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_net_cock_input.c src/net_cock_input.c -o test-net-cock-input

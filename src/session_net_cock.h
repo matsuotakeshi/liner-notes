@@ -39,6 +39,7 @@ void net_cock_line(Session *,char *);
 int net_cock_secret(const Session *);
 int net_cock_ready(const Session *);
 int net_cock_editor(Session *,char *);
+void net_cock_write_menu(Session *);
 void net_cock_board(Session *);
 void net_cock_boards(Session *,const ArticleBoardsPage *);
 void net_cock_result(Session *,MmmJob,const OperationResult *,SessionResultView);
