@@ -8,7 +8,7 @@ typedef struct { int key; char *argument; } BigModelCommand;
 BigModelCommand big_model_command(char *line);
 int big_model_date(const char *value,uint64_t *since);
 int big_model_telegram_valid(const char *text);
-int big_model_format_header(char *out,size_t capacity,uint32_t id,uint64_t timestamp,
-                            const char *author,const char *title);
+void big_model_article_time(uint64_t timestamp,char date[9],char clock[9]);
+unsigned big_model_number_width(uint32_t id);
 
 #endif

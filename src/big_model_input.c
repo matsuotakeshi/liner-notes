@@ -29,9 +29,9 @@ int big_model_telegram_valid(const char *text) {
     return 1;
 }
 
-int big_model_format_header(char *out,size_t capacity,uint32_t id,uint64_t timestamp,
-                            const char *author,const char *title) {
-    char date[16]="--/--/--",clock[16]="--:--:--";
+void big_model_article_time(uint64_t timestamp,char date[9],char clock[9]) {
+    memcpy(date,"--/--/--",9);
+    memcpy(clock,"--:--:--",9);
     time_t when=(time_t)timestamp;
     struct tm civil;
     if(timestamp && when>=0 && (uint64_t)when==timestamp) {
@@ -41,10 +41,14 @@ int big_model_format_header(char *out,size_t capacity,uint32_t id,uint64_t times
         int valid=localtime_r(&when,&civil)!=NULL;
 #endif
         if(valid) {
-            strftime(date,sizeof(date),"%y-%m-%d",&civil);
-            strftime(clock,sizeof(clock),"%H:%M:%S",&civil);
+            strftime(date,9,"%y-%m-%d",&civil);
+            strftime(clock,9,"%H:%M:%S",&civil);
         }
     }
-    int length=snprintf(out,capacity,"%05u  %s %s  %s  %s\r\n",id,date,clock,author,title);
-    return length>=0 && (size_t)length<capacity;
+}
+
+unsigned big_model_number_width(uint32_t id) {
+    unsigned digits=1;
+    while(id>=10) { digits++;id/=10; }
+    return digits<5?5:digits;
 }

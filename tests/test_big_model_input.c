@@ -9,12 +9,11 @@ int main(void) {
     assert(parsed.key=='R' && !strcmp(parsed.argument,"100001"));
     assert(!big_model_command(long_command).key && !strcmp(big_model_command(long_command).argument,"ZMODEM"));
     assert(big_model_command(bare).key=='!' && !big_model_command(plain).key);
-    char header[180];
-    assert(big_model_format_header(header,sizeof(header),1,0,"alice","test"));
-    assert(!strcmp(header,"00001  --/--/-- --:--:--  alice  test\r\n"));
-    assert(big_model_format_header(header,sizeof(header),100001,0,"bob","reply"));
-    assert(!strncmp(header,"100001  ",8));
-    assert(!big_model_format_header(header,5,100001,0,"bob","reply"));
+    char date[9],clock[9];
+    big_model_article_time(0,date,clock);
+    assert(!strcmp(date,"--/--/--") && !strcmp(clock,"--:--:--"));
+    assert(big_model_number_width(1)==5 && big_model_number_width(99999)==5);
+    assert(big_model_number_width(100001)==6 && big_model_number_width(UINT32_MAX)==10);
     uint64_t old,full;
     assert(big_model_date("24-02-29",&old) && big_model_date("2024-02-29",&full) && old==full);
     assert(!big_model_date("2025-02-29",&full));
