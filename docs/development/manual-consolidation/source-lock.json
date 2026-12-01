@@ -100,7 +100,7 @@
   "scripts/posix_locks.py": "657d3bbe77a63e9ee0a2e586f2aa8528ba1401cbbc9f879a0302ab81b1fbcfca",
   "scripts/build-lrzsz.py": "3abff4444b43dd70b1d3b143e4ca8e8faae402db0806c9074bd51e5a198895f0",
   "ci/native_ci.py": "03cf81a9d15e59de3245c9c9bf19bfc82e4f2a48af37b168f628d901058b1752",
-  "ci/deploy_release.py": "4b8e5333986fbfbb8e673b02f0abf69bf7be2d5dc35d717a7e7ba8274987fb05",
+  "ci/deploy_release.py": "8fc687d95a2c16b33804a576320bb4824f0c508d67930d01637fe421a6604f98",
   "scripts/deploy_policy.py": "6f7815398c68fdc6dfcd6b98c38305b2649b2e194473f75d8fb2e29f60415596",
   "scripts/deploy_host.py": "ffb4d6d37434fd851f9608b994282529a64885f2f07463f34942156007ec2a16",
   "scripts/deploy_restore.py": "6f71921dd7161fde77185a464d5c40d93420ee6c3be920f7ab70a7799753d4a7",

@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -49,14 +50,19 @@ def api(path, binary=False):
     return result.stdout if binary else json.loads(result.stdout)
 
 
-def artifact_json(artifact, basename, optional=False):
+def artifact_blob(artifact, basename, optional=False):
     data = api(f'repos/{REPO}/actions/artifacts/{artifact["id"]}/zip', binary=True)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = [i for i in archive.infolist() if Path(i.filename).name == basename]
         if optional and not entries:
             return None
         require(len(entries) == 1 and entries[0].file_size <= 8 * 1024 * 1024, 'Missing/ambiguous artifact evidence')
-        return json.loads(archive.read(entries[0]))
+        return archive.read(entries[0])
+
+
+def artifact_json(artifact, basename, optional=False):
+    content = artifact_blob(artifact, basename, optional)
+    return json.loads(content) if content is not None else None
 
 
 def successful_execution(jobs, step, minimum=1):
@@ -115,12 +121,40 @@ def trusted_release_ancestor(release_sha, controller_sha):
                 'Release is not an ancestor of the reviewed main controller')
 
 
-def select_artifact(document, name, run_id, sha):
+def matching_artifacts(document, name, run_id, sha):
     require(document.get('total_count', 0) <= 100, 'Incomplete artifact evidence')
     matches = [a for a in document.get('artifacts', []) if a.get('name') == name and a.get('expired') is False
                and a.get('workflow_run', {}).get('head_sha') == sha and a.get('workflow_run', {}).get('id') == run_id]
-    require(len(matches) == 1, 'Required CI artifact is absent/expired')
+    return matches
+
+
+def select_artifact(document, name, run_id, sha):
+    matches = matching_artifacts(document, name, run_id, sha)
+    require(len(matches) == 1, 'Required CI artifact is absent, expired or ambiguous')
     return matches[0]
+
+
+def policy_source_run(artifact, sha, runs, event):
+    sources = artifact_blob(artifact, 'RELEASE-SOURCES.txt').decode('utf-8')
+    rows = [line.split() for line in sources.splitlines()
+            if line.split()[:1] == ['rocky10-selinux']]
+    require(len(rows) == 1 and len(rows[0]) == 3 and rows[0][1] == sha,
+            'Release set has no unambiguous exact-SHA SELinux source run')
+    match = re.fullmatch(r'https://github.com/' + REPO + r'/actions/runs/([1-9][0-9]*)', rows[0][2])
+    require(match is not None, 'Invalid SELinux policy source run URL')
+    run_id = int(match[1])
+    return latest_full_run({'workflow_runs': [r for r in runs['workflow_runs'] if r['id'] == run_id]},
+                           sha, event, 'selinux')
+
+
+def selinux_receipt(document, name, run_id, sha):
+    # Failed attempts can leave a diagnostic ZIP with the same name.
+    receipts = [artifact_json(a, 'SELINUX-ACCEPTANCE.json', optional=True)
+                for a in matching_artifacts(document, name, run_id, sha)]
+    receipts = [receipt for receipt in receipts if receipt is not None]
+    require(len(receipts) == 1 and receipts[0].get('source_sha') == sha and
+            receipts[0].get('enforcing') is True and receipts[0].get('acceptance') == 'success',
+            'Dedicated-domain Enforcing acceptance evidence is missing or ambiguous')
 
 
 def package_evidence(release, receipt, manifests, policy_manifest=None):
@@ -201,9 +235,19 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         evidence[label] = run_id
         if artifact_name:
             document = api(f'repos/{REPO}/actions/runs/{run_id}/artifacts?per_page=100')
-            artifacts[label] = select_artifact(document, artifact_name, run_id, gate_sha)
-            if label == 'selinux' and 'liner-notes-selinux' in release['platforms']['rocky10']:
-                artifacts['selinux_policy'] = select_artifact(document, 'liner-notes-selinux-policy', run_id, sha)
+            if label == 'selinux':
+                selinux_receipt(document, artifact_name, run_id, gate_sha)
+                if 'liner-notes-selinux' in release['platforms']['rocky10']:
+                    # Keep the latest native acceptance, but verify the RPM from
+                    # the exact CI run identified by the signed release's receipt.
+                    policy_run = policy_source_run(artifacts['release_set'], sha, runs, event)
+                    if policy_run != run_id:
+                        policy_jobs = api(f'repos/{REPO}/actions/runs/{policy_run}/jobs?filter=latest&per_page=100')
+                        successful_execution(policy_jobs, 'Compile the policy and its optional RPM in Rocky 10')
+                        document = api(f'repos/{REPO}/actions/runs/{policy_run}/artifacts?per_page=100')
+                    artifacts['selinux_policy'] = select_artifact(document, 'liner-notes-selinux-policy', policy_run, sha)
+            else:
+                artifacts[label] = select_artifact(document, artifact_name, run_id, gate_sha)
             if label == 'release_set':
                 verify_receipt(document, run_id, sha)
     native = artifact_json(artifacts['native'], 'results.json')
@@ -215,9 +259,6 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             len(solaris.get('results', [])) == 1 and solaris['results'][0].get('target') == 'solaris' and
             solaris['results'][0].get('source_sha') == sha and solaris['results'][0].get('status') == 'passed',
             'Solaris native execution evidence is incomplete')
-    selinux = artifact_json(artifacts['selinux'], 'SELINUX-ACCEPTANCE.json')
-    require(selinux.get('source_sha') == sha and selinux.get('enforcing') is True and
-            selinux.get('acceptance') == 'success', 'Dedicated-domain Enforcing acceptance evidence is missing')
     receipt = artifact_json(artifacts['release_set'], 'RELEASE-SET.json')
     manifests = {platform: artifact_json(artifacts[label], 'RELEASE-MANIFEST.json') for label, platform in
                  (('freebsd', 'freebsd15'), ('rocky', 'rocky10'), ('debian', 'debian13'))}
