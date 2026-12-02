@@ -83,7 +83,7 @@ static void message_menu(Session *s,int tree) {
     tree_tools[]={{"H","Help","操作案内"},{"A ID ON|OFF","Subscribe by ID","IDで巡回設定"}},
     navigation[]={{"ID / name","Choose board","番号／名前で選択"},{".","Parent tree","親階層へ"},
         {"*","All descendants","配下一覧"},{"+","Current level","現在の階層"},{"Q","Main menu","主メニュー"}},
-    back[]={{".","Message tree","ツリーへ"},{"Q","Main menu","主メニュー"}};
+    back[]={{"*","Child boards","子ボード"},{".","Message tree","ツリーへ"},{"Q","Main menu","主メニュー"}};
     if(tree)VS_GROUPS(s,"VS | Message tree","VS | メッセージツリー",
         {"Read news","ニュース",news,2},VS_GROUP("Pointer","ポインタ",pointer),
         VS_GROUP("Commands","操作",tree_tools),VS_GROUP("Board navigation","ボード移動",navigation));
@@ -962,6 +962,7 @@ void vs_line(Session *s,char *line) {
     if(m->screen==BOARD_SCREEN) {
         if(key(c,"Q"))home(s);
         else if(key(c,"."))mmm_ui_boards(s,0);
+        else if(key(c,"*") && !*c.argument)mmm_ui_subboards(s,s->core.board);
         else if(key(c,"R")) {
             u->selector_root=0;u->read_related=0;
             if(!*c.argument)u->input=VS_READ_START;

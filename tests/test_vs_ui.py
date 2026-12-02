@@ -35,7 +35,8 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix="ln-vs-") as tmp:
         root = Path(tmp)
         notes, members, catalog = (root / name for name in ("notes", "members", "catalog"))
-        catalog.write_text("1|0|all|member|Free\n2|0|g1|g1|Restricted\n", encoding="ascii")
+        catalog.write_text("1|0|all|member|Free\n2|0|g1|g1|Restricted\n"
+                           "3|1|all|member|Shared board\n4|1|g1|g1|Private child\n", encoding="ascii")
         db = ["--database-structured", str(root / "state.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for user in ("alice", "bob"):
@@ -56,6 +57,14 @@ def run(binary):
         with ExitStack() as stack:
             server = stack.enter_context(closing(start()))
             alice = login(stack, server, "alice")
+            tree = b"Tree> "
+            boards = alice.cmd("B", tree)
+            assert b"#1  Free" in boards and b"Shared board" not in boards, boards
+            assert b"Child boards" in alice.cmd("1", BOARD)
+            children = alice.cmd("*", tree)
+            assert b"#3  Shared board" in children and b"Private child" not in children, children
+            assert b"Shared board" in alice.cmd("1", BOARD)
+            alice.cmd("Q", MAIN)
             assert b"unavailable" in alice.cmd("D;W;#2;Forbidden;Y", MAIN).lower()
             post(alice, "D;W;#1;First;Y", 1, "First body")
             post(alice, "DW#1;Second;Y", 2, "Second body")

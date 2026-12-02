@@ -209,8 +209,10 @@ void net_cock_menu(Session *s,int requested) {
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
         NET_ROWS(s,{"Number","Select board","ボードを選択"});
-        if(!u->common.parent && u->common.row_count)
-            NET_ROWS(s,{"A-O","Open group","グループを開く"});
+        if(u->common.row_count) {
+            if(u->common.parent)NET_ROWS(s,{"GROUP N","Open child boards by row","行番号で子ボードを開く"});
+            else NET_ROWS(s,{"A-O","Open group","グループを開く"});
+        }
         NET_ROWS(s,{".","Show board list","ボード一覧"});
         if(u->common.next)NET_ROWS(s,{"more","Next page","次ページ"});
         NET_ROWS(s,{"0","Parent / back","上位／戻る"});
@@ -470,6 +472,8 @@ static void select_line(Session *s,NetInput c) {
         else home(s);
     } else if(!strcmp(c.word,"?") || !strcmp(c.word,".") || !*c.word)mmm_ui_boards(s,0);
     else if(same(c.word,"MORE") && m->next)mmm_ui_boards(s,m->next);
+    else if(same(c.word,"GROUP") && mmm_number(c.argument,&id) && id<=m->row_count)
+        mmm_ui_subboards(s,m->rows[id-1]);
     else if(c.word[0] && !c.word[1] && strchr("ABCDEFGHIJKLMNOabcdefghijklmno",c.word[0]) && !m->parent) {
         unsigned index=(unsigned)(c.word[0]>='a'?c.word[0]-'a':c.word[0]-'A');
         if(index<m->row_count)mmm_ui_subboards(s,m->rows[index]);

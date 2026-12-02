@@ -115,7 +115,7 @@ static void wani_board_menu(Session *s,const WaniUi *u) {
     else SESSION_MENU_ITEMS(s,2,{"q","Leave reading","読書を終了"});
     if(u->traversal)SESSION_MENU_ITEMS(s,2,{"z","Stop, keep update","更新を保って中断"},
         {"Z","Stop, no update","更新せず中断"});
-    SESSION_MENU_ITEMS(s,2,{"cd /","Root directory","ルートへ"});
+    SESSION_MENU_ITEMS(s,2,{"b","Child boards","子ボード"},{"cd /","Root directory","ルートへ"});
 }
 
 void wani_menu(Session *s,int requested) {

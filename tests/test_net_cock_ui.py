@@ -42,7 +42,8 @@ def run(binary, vaultctl, dbconvert):
     with tempfile.TemporaryDirectory(prefix="ln-net-cock-") as tmp:
         root = Path(tmp)
         notes, members, catalog, admins = (root / name for name in ("notes", "members", "catalog", "admins"))
-        catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted\n", encoding="utf8")
+        catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted\n"
+                           "4|2|all|member|Shared board\n5|2|g1|g1|Private child\n", encoding="utf8")
         db = ["--database-structured", str(root / "state.sqlite")]
         vault, payload = root / "vault", root / "payload"
         payload.write_bytes(b"File body\n")
@@ -79,7 +80,11 @@ def run(binary, vaultctl, dbconvert):
             board_options = alice.cmd("2", MENU)
             assert re.search(rb"(?m)^1\. +BREAD\b", board_options), board_options
             assert b"1/A  #1  Free" in alice.cmd("1", b"Board> ")
-            assert b"Lab" in alice.cmd("A", b"Board> ")
+            group = alice.cmd("A", b"Board> ")
+            assert b"#2  Lab" in group and b"GROUP N" in group, group
+            children = alice.cmd("GROUP 1", b"Board> ")
+            assert b"#4  Shared board" in children and b"Private child" not in children, children
+            assert b"#2  Lab" in alice.cmd("0", b"Board> ")
             alice.cmd("0", b"Board> ")
             alice.cmd("1", READ)
             assert b"Saved #1" in post(alice, "W", "One", "Body one")
