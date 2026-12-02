@@ -37,7 +37,8 @@ def run(binary):
         root = Path(tmp)
         notes, members = root / "notes", root / "members"
         catalog, admins = root / "catalog", root / "admins"
-        catalog.write_text("1|0|all|member|Workshop\n2|1|g1|g1|Private\n3|0|all|member|Library\n")
+        catalog.write_text("1|0|all|member|Workshop\n2|1|g1|g1|Private\n3|0|all|member|Library\n"
+                           "4|1|all|member|Shared board\n")
         db = ["--database-structured", str(root / "data.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for name in ("alice", "bob"):
@@ -67,7 +68,14 @@ def run(binary):
             alice, bob = (login(stack, server, name) for name in ("alice", "bob"))
             board_list = alice.cmd("b", b"/board> ")
             assert b"Workshop" in board_list and b"Library" in board_list and b"Private" not in board_list
-            alice.cmd("1", BOARD)
+            assert b"Shared board" not in board_list, board_list
+            parent = alice.cmd("1", BOARD)
+            assert re.search(rb"(?m)^\s*b\s+Child boards\b", parent), parent
+            children = alice.cmd("b", b"/board> ")
+            assert b"#4  Shared board" in children and b"Private" not in children, children
+            assert b"Shared board" in alice.cmd("1", b"/board/4> ")
+            alice.cmd("cd /", MAIN)
+            alice.cmd("b Workshop", BOARD)
             assert b"Multi-notes" in alice.cmd("?", BOARD)
             assert b"Setting saved" in alice.cmd("S", BOARD)
             assert b"#1  Workshop" in alice.cmd("subscriptions", BOARD)

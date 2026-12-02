@@ -75,6 +75,8 @@ async def exercise(bbs,tmp):
         assert report['rows'] and all(row[1]=='2' and row[2].isdigit() for row in report['rows']),r
         assert not any(x['id']=='admin.connections' for x in r['actions']),r
         info=await post(a,'query',{'kind':'boards'});assert info['state']['games']==[{'id':1,'title':'Web test game'}],info
+        visible=await post(b,'query',{'kind':'boards'})
+        assert [(int(row['id']),int(row['parent'])) for row in visible['data']['boards']]==[(1,0),(2,1)],visible
         invalid=await a.post(base+'query',json=[]);assert invalid.status==400
         for path in ('-','games','games/child','other'):
             r=await post(a,'input',{'line':f'FILEBOARDSET {path}|member|member'});assert 'FILEBOARD UPDATED' in r['text'],r
@@ -428,6 +430,7 @@ if __name__=='__main__':
         game=p/'door';game.write_text('#!/bin/sh\nprintf "WEB DOOR READY\\n"\nIFS= read -r answer\nprintf "WEB DOOR DONE\\n"\n');game.chmod(0o700)
         conf=p/'doors';conf.write_text(f'1|0|15|{game}|{p}|Web test game\n')
         admins=p/'admins';admins.write_text('1\n')
+        catalog=p/'boards';catalog.write_text('1|0|all|member|General\n2|1|all|member|Shared board\n3|1|u1|u1|Private child\n')
         bootstrap=Server(str(Path(sys.argv[1]).resolve()),p/'notes',members=p/'members',telnet=True)
         async def seed():
             bridge=await Bridge('127.0.0.1',bootstrap.port).open()
@@ -437,6 +440,6 @@ if __name__=='__main__':
             finally:await bridge.close()
         try:asyncio.run(seed())
         finally:bootstrap.close()
-        bbs=Server(str(Path(sys.argv[1]).resolve()),p/'notes',members=p/'members',admins=admins,menu=True,telnet=True,vault=p/'vault',language='en',options=['--doors',str(conf)])
+        bbs=Server(str(Path(sys.argv[1]).resolve()),p/'notes',members=p/'members',catalog=catalog,admins=admins,menu=True,telnet=True,vault=p/'vault',language='en',options=['--doors',str(conf)])
         try:asyncio.run(exercise(bbs,p))
         finally:bbs.close()
