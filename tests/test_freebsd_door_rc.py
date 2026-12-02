@@ -1,14 +1,81 @@
-"""Run both BBS rc templates with a fake daemon and a real test Unix socket."""
+"""Test rc configuration order and Door flags with isolated shell fixtures."""
 import os
 from pathlib import Path
 import shlex
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ('rc.d/liner_notes', 'ports/comms/liner-notes/files/liner_notes.in')
+
+
+@unittest.skipUnless(shutil.which('sh'), 'requires a POSIX shell')
+class RcConfigTests(unittest.TestCase):
+    def test_admin_configuration_wins_in_both_startup_paths(self):
+        with tempfile.TemporaryDirectory(prefix='ln-rc-config-') as tmp:
+            directory = Path(tmp)
+            (directory/'package.conf').write_text(
+                'liner_notes_enable=NO\nliner_notes_bind=127.0.0.1\n'
+                'liner_notes_port=2222\nliner_notes_language=en\n')
+            (directory/'rc.conf').write_text(
+                'liner_notes_enable=YES\nliner_notes_bind=0.0.0.0\nliner_notes_port=23\n')
+            (directory/'rc.conf.d').mkdir()
+            (directory/'isolated.conf').write_text('liner_notes_port=2023\n')
+            # FreeBSD's boot shell has already cached the global configuration.
+            # A manual service command uses a fresh shell without that cache.
+            if sys.platform.startswith('freebsd'):
+                # Keep the native loader and redirect its configuration reads.
+                # The fixture never loads the host's rc.conf or rc.conf.d.
+                rc_subr = '''
+. /etc/rc.subr
+load_rc_config_reader=dot
+source_rc_confs() { . ./rc.conf; }
+dot() {
+    case "$1" in
+        /etc/defaults/rc.conf) local_startup=. ;;
+        /etc/rc.conf) . ./rc.conf ;;
+        ./rc.conf.d/liner_notes) . "$1" ;;
+    esac
+}
+'''
+            else:
+                rc_subr = '''
+load_rc_config() {
+    if ! ${_rc_conf_loaded:-false}; then
+        . ./rc.conf
+        _rc_conf_loaded=true
+    fi
+    if [ -n "${1:-}" ]; then . "./rc.conf.d/$1"; fi
+}
+'''
+            (directory/'rc.subr').write_text(rc_subr + '''
+run_rc_command() {
+    printf '%s\\n' "$liner_notes_enable" "$liner_notes_bind" "$liner_notes_port" "$liner_notes_language"
+}
+''')
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith(('liner_notes_', 'LINER_NOTES_RC_CONF', '_rc_conf_loaded'))}
+            for script in SCRIPTS:
+                text = (ROOT/script).read_text().replace('. /etc/rc.subr', '. ./rc.subr')
+                for path in ('/usr/local/etc/liner-notes', '%%ETCDIR%%'):
+                    text = text.replace(path+'/liner_notes.conf', './package.conf')
+                for settings, port in (('', '23'), ('liner_notes_port=2323\n', '2323')):
+                    (directory/'rc.conf.d/liner_notes').write_text(settings)
+                    for prefix in ('', '. ./rc.subr; load_rc_config\n'):
+                        with self.subTest(script=script, preloaded=bool(prefix), port=port):
+                            result = subprocess.run(['sh', '-s'], input=prefix+text, cwd=directory,
+                                                    env=env, capture_output=True, text=True, timeout=5)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stdout.splitlines(), ['YES', '0.0.0.0', port, 'en'])
+                result = subprocess.run(['sh', '-s'], input=text, cwd=directory,
+                                        env=env | {'LINER_NOTES_RC_CONF': './isolated.conf'},
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), ['NO', '127.0.0.1', '2023', 'ja'])
 
 
 @unittest.skipUnless(os.name == 'posix', 'requires a POSIX rc shell and Unix socket')
