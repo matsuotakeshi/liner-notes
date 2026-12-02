@@ -136,10 +136,16 @@ void chat_core_who(ChatCore *core,unsigned long id) {
     for(int i=0;i<CONNECTION_MAX;i++)if(core->peers[i].used && core->peers[i].room) { ChatEvent event=core->peers[i].identity;event.kind='W';event.replay=1;p->notify(p->context,&event); }
     ChatEvent end={0};end.kind='E';p->notify(p->context,&end);
 }
-int chat_core_target(ChatCore *core,unsigned long from,unsigned long to) { return from!=to && find(core,from) && find(core,to); }
+uint64_t chat_core_target_generation(ChatCore *core,unsigned long from,unsigned long to) {
+    ChatPeer *peer=find(core,to);
+    return peer && from!=to && find(core,from)?peer->generation:0;
+}
+int chat_core_target(ChatCore *core,unsigned long from,unsigned long to) {
+    return chat_core_target_generation(core,from,to)!=0;
+}
 int chat_core_private_scoped(ChatCore *core,unsigned long from,unsigned long to,uint64_t generation,const char *text,uint64_t now) {
     ChatPeer *sender=find(core,from),*receiver=find(core,to);
-    if(!sender || !receiver || from==to || (generation && receiver->generation!=generation))return -2;
+    if(!sender || !receiver || from==to || receiver->generation!=generation)return -2;
     if(receiver->deny || muted(receiver,sender->identity.login))return -3;
     if(!chat_core_text_valid(text))return 0;
     if(sender->said && now-sender->last<500)return -1;
@@ -152,7 +158,7 @@ int chat_core_private_scoped(ChatCore *core,unsigned long from,unsigned long to,
 }
 
 int chat_core_private(ChatCore *core,unsigned long from,unsigned long to,const char *text,uint64_t now) {
-    return chat_core_private_scoped(core,from,to,0,text,now);
+    return chat_core_private_scoped(core,from,to,chat_core_target_generation(core,from,to),text,now);
 }
 
 int chat_core_restore_public(ChatCore *core,const ChatEvent *event) {

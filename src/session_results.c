@@ -37,7 +37,6 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         if(action!=PREF_EXIT_NONE) { session_rtbbs_command(s,action==PREF_EXIT_LOGOUT?"LOGOUT":"QUIT");session_impl_prompt(s);return; }
         session_impl_emit(s,completion->text);session_impl_prompt(s);return;
     }
-    if(completion->sigop>=0)rtbbs(s)->presentation.ui.sigop=completion->sigop;
     if(completion->service_action=='E') { rtbbs(s)->presentation.ui.input=completion->service_number==2?UI_REPLY:UI_POST;session_impl_prompt(s);return; }
     if(completion->mail_notify_user)session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
     if(completion->chat_user)chat_apply_preferences(completion->chat_user,&completion->chat_preferences);

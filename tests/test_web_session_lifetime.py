@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import ClientTimeout, WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
@@ -22,7 +22,7 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.bridge = Bridge('unused', 1)
         self.bridge.state = dict(user=0)
         cfg = {'web': {'origin':'http://example.test', 'secure_cookies':False,
-                       'spool':tmp.name}, 'bbs':{'host':'unused', 'port':1}}
+                       'spool':tmp.name, 'link_control_socket':str(Path(tmp.name)/'control.sock')}, 'bbs':{'host':'unused', 'port':1}}
         self.app = create_app(cfg)
         self.request_arrived = asyncio.Event()
         @web.middleware
@@ -55,6 +55,29 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 raise ConnectionError('fixture')
             return {'state':dict(self.bridge.state),'text':''}
         self.bridge.exchange = exchange
+
+    async def test_link_control_checks_current_member_at_handoff(self):
+        ident, session = next(iter(self.app['sessions'].items()))
+        session.member = 1
+        self.bridge.state.update(user=1, admin=1)
+        reader = Mock(readline=AsyncMock(return_value=b'{"ok":true}\n'))
+        writer = Mock(drain=AsyncMock(), wait_closed=AsyncMock())
+        with patch('webui.app.asyncio.open_unix_connection', AsyncMock(return_value=(reader, writer)), create=True):
+            self.bridge.exchange = AsyncMock()
+            reply = await self.client.get('/notes/api/link', headers=self.headers)
+            self.assertEqual(reply.status, 200)
+            writer.write.assert_called_once()
+            writer.reset_mock()
+
+            async def retire(command):
+                self.assertEqual(command, 'PING')
+                self.app['sessions'].pop(ident)
+            self.bridge.exchange = retire
+            reply = await self.client.post('/notes/api/link', headers=self.headers,
+                                           json={'action':'pause', 'peer':'a'*64})
+            self.assertEqual(reply.status, 401)
+            writer.write.assert_not_called()
+            writer.close.assert_called_once()
 
     async def test_dialogue_completion_replaces_cookie_and_ends_old_subscription(self):
         self.install_dialogue()

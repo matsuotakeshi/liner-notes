@@ -70,6 +70,18 @@ void session_ui_adapter_test(void) {
     assert(vs.default_index==7 && vs.allowed==255 && vs.adapters[7]==session_ui_vs());
     assert(!session_ui_configure(&vs,"FIXED","vs","rtbbs,mmm"));
     assert(session_ui_config_valid(&c));
+    SessionUiConfig profiles=c;
+    assert(session_ui_configure(&profiles,"ALL","mmm","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs"));
+    for(unsigned i=1;i<profiles.count;i++) {
+        profiles.default_index=i;
+        assert(session_init_ui(s,io,500,1,1,1,1,LANGUAGE_EN,&profiles));
+        size_t before=written;
+        s->connection.zmodem_receive=2;
+        session_transfer_receipt(s,0);session_transfer_receipt(s,17);
+        assert(written==before);
+        session_dispose(s);
+    }
+    written=0;
     SessionUiAdapter alt=*session_ui_rtbbs();alt.name="test-alt";alt.enter=enter;alt.leave=leave;
     alt.line=line;alt.keep_position=prepare;alt.result=result;alt.door_finish=door;alt.tick=tick;alt.uppercase=uppercase;
     c.adapters[1]=&alt;c.count=2;c.allowed=3;

@@ -35,7 +35,7 @@ void session_rtbbs_mail_arrived(Session *s,uint32_t recipient);
 void session_rtbbs_mail_notify(Session *s,uint32_t user,int deny,uint32_t revision);
 int session_rtbbs_disconnect_preferences(const Session *s,BoardRequest *out);
 uint64_t session_rtbbs_ui_signature(const Session *s);
-void session_rtbbs_transfer_receipt(Session *s,const char *text);
+void session_rtbbs_transfer_receipt(Session *s,uint32_t id);
 void session_rtbbs_zmodem_finish(Session *s,int success,unsigned id,uint64_t size,int recovery);
 void session_rtbbs_cleanup(Session *,int,int);
 void session_rtbbs_prepare_request(Session *,OperationRequest *);

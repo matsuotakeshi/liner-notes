@@ -50,7 +50,7 @@ void session_rtbbs_emit(Session *s,const char *text) {
 
 void session_rtbbs_menu(Session *s,int explicit_request) {
     if(rtbbs(s)->presentation.classic_area) {
-        unsigned part=rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?1:0):rtbbs(s)->presentation.classic_area==CM_SETTINGS?2:rtbbs(s)->presentation.classic_area==CM_PROFILE?3:rtbbs(s)->presentation.ui.admin?4:5;
+        unsigned part=rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?1:0):rtbbs(s)->presentation.classic_area==CM_SETTINGS?2:rtbbs(s)->presentation.classic_area==CM_PROFILE?3:s->core.admin?4:5;
         static const MessageId fallback[]={MSG_CLASSIC_BOARD_MENU,MSG_CLASSIC_READER_MENU,MSG_CLASSIC_SETTINGS_MENU,MSG_CLASSIC_PROFILE_MENU,MSG_CLASSIC_ADMIN_MENU,MSG_CLASSIC_SIGOP_MENU};
         const char *text=menu_section_text(rtbbs(s)->presentation.ui.language,part);
         text=text?text:ui_text(&rtbbs(s)->presentation.ui,fallback[part]);
@@ -60,7 +60,7 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
         return;
     }
     if(explicit_request || !rtbbs(s)->presentation.menu_mode || (rtbbs(s)->presentation.menu_mode==1 && !rtbbs(s)->presentation.menu_shown)) {
-        const char *text=ui_menu(&rtbbs(s)->presentation.ui);
+        const char *text=ui_menu(&rtbbs(s)->presentation.ui,s->core.admin,s->core.sigop);
         if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
            s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
         else session_impl_queue_text(s,text);
@@ -107,14 +107,14 @@ void session_rtbbs_help(Session *s,const char *topic) {
     for(size_t i=0;i<=n;i++) key[i]=topic[i]>='a' && topic[i]<='z'?topic[i]-32:topic[i];
     MessageId id=MSG_HELP_UNKNOWN;
     for(size_t i=0;i<sizeof(ids)/sizeof(ids[0]);i++) if(!strcmp(key,names[i])) { id=ids[i]; break; }
-    if((!strncmp(key,"ADMIN",5) && !rtbbs(s)->presentation.ui.admin) || (id==MSG_HELP_SIGOP && !rtbbs(s)->presentation.ui.admin && !rtbbs(s)->presentation.ui.sigop)) { session_impl_emit(s,"ERR admin required\r\n");if(!rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");return; }
+    if((!strncmp(key,"ADMIN",5) && !s->core.admin) || (id==MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) { session_impl_emit(s,"ERR admin required\r\n");if(!rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");return; }
     const char *external=help_text(rtbbs(s)->presentation.ui.language,key);const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
     char filtered[CONTENT_DISPLAY];
-    if(id==MSG_HELP_INDEX && !rtbbs(s)->presentation.ui.admin) {
+    if(id==MSG_HELP_INDEX && !s->core.admin) {
         snprintf(filtered,sizeof(filtered),"%s",text);char *entry=strstr(filtered,"HELP ADMIN");
         if(entry) { char *end=strstr(entry,"\r\n");if(end)memmove(entry,end+2,strlen(end+2)+1);else *entry=0; }text=filtered;
     }
-    if(id==MSG_HELP_INDEX && (rtbbs(s)->presentation.ui.admin || rtbbs(s)->presentation.ui.sigop)) {
+    if(id==MSG_HELP_INDEX && (s->core.admin || s->core.sigop)) {
         if(text!=filtered)snprintf(filtered,sizeof(filtered),"%s",text);
         size_t have=strlen(filtered);snprintf(filtered+have,sizeof(filtered)-have,"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_SIGOP_LINK));text=filtered;
     }

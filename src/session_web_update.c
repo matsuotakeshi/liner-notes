@@ -345,7 +345,7 @@ void session_impl_web_update(Session *s,char *payload) {
         if(conversation->talk_lost || (conversation->outside_talk && !conversation->talk_target)) {
             error="CHAT ERROR target\r\n";goto finish;
         }
-        q->op='&';q->chat_target=conversation->talk_target;q->action=q->chat_target?'D':'S';
+        q->op='&';q->chat_target=conversation->talk_target;q->chat_generation=conversation->talk_generation;q->action=q->chat_target?'D':'S';
     } else if(!strcmp(kind,"admin.disconnect") || !strcmp(kind,"admin.announce") ||
               !strcmp(kind,"admin.shutdown") || !strcmp(kind,"admin.shutdown_cancel") ||
               !strcmp(kind,"admin.shutdown_now")) {

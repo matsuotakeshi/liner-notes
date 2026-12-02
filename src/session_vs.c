@@ -908,11 +908,11 @@ void vs_line(Session *s,char *line) {
     }
     VsCommand c=vs_command(line);uint32_t id;
     if(!s->core.user) {
-        if(key(c,"LOGIN"))mmm_ui_auth_start(s,c.argument,'a');
-        else if(key(c,"REGISTER"))mmm_ui_auth_start(s,c.argument,'g');
+        if(key(c,"LOGIN"))mmm_ui_auth_start(s,c.argument,AUTH_LOGIN);
+        else if(key(c,"REGISTER"))mmm_ui_auth_start(s,c.argument,AUTH_REGISTER);
         else if(key(c,"UI"))mmm_ui_choose_profile(s,c.argument);
         else if(!*line || key(c,"?") || key(c,"H"))vs_help(s,"");
-        else if(mmm_ui_text_valid(line,32))mmm_ui_auth_start(s,line,'a');
+        else if(mmm_ui_text_valid(line,32))mmm_ui_auth_start(s,line,AUTH_LOGIN);
         else bad(s);
         return;
     }

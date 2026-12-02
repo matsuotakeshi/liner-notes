@@ -53,6 +53,7 @@ int session_impl_editor_input(Session *s,char *line) {
         if(q.action=='V') { rtbbs(s)->conversation.talk_once=strncmp(line,"/TALK",5)!=0;rtbbs(s)->conversation.talk_return_editor=rtbbs(s)->conversation.talk_once; }
         if(q.action=='V' && !board_feature_enabled("chat")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
         const char *arg=strchr(line,' ');if(q.action=='V' && arg && !session_impl_talk_number(arg+1,&q.chat_target)) { session_impl_emit(s,"ERR command\r\n");return 1; }
+        if(q.chat_target)q.chat_generation=chat_target_generation(s->core.id,q.chat_target);
         if(q.action=='M') { if(strlen(arg+1)>80 || !session_impl_safe_text(arg+1)) { session_impl_emit(s,"ERR command\r\n");return 1; }strcpy(q.body,arg+1); }
         if(q.action=='C')strcpy(q.body,"SYSOP");
         session_impl_submit(s,&q);rtbbs(s)->conversation.chat_pending=s->core.pending;return 1;

@@ -162,7 +162,7 @@ void session_impl_command(Session *s,char *line) {
     if(!strcmp(line,"MENU")) {
         rtbbs(s)->presentation.classic_area=CM_MAIN;
         Language language=rtbbs(s)->presentation.ui.language;
-        int admin=rtbbs(s)->presentation.ui.admin,sigop=rtbbs(s)->presentation.ui.sigop;memset(&rtbbs(s)->presentation.ui,0,sizeof(rtbbs(s)->presentation.ui));rtbbs(s)->presentation.ui.admin=admin;rtbbs(s)->presentation.ui.sigop=sigop; rtbbs(s)->presentation.ui.language=language; rtbbs(s)->presentation.ui.enabled=1;
+        memset(&rtbbs(s)->presentation.ui,0,sizeof(rtbbs(s)->presentation.ui)); rtbbs(s)->presentation.ui.language=language; rtbbs(s)->presentation.ui.enabled=1;
         session_impl_show_menu(s,1); session_impl_prompt(s); return;
     }
     if(!rtbbs(s)->presentation.ui.enabled) { if(!strcmp(line,"RAW")) session_impl_queue_text(s,"RAW\r\n"); else session_rtbbs_command(s,line); return; }
@@ -175,7 +175,7 @@ void session_impl_command(Session *s,char *line) {
         }
         session_impl_prompt(s); return;
     }
-    if(!strcmp(line,"RAW")) { Language language=rtbbs(s)->presentation.ui.language; int admin=rtbbs(s)->presentation.ui.admin,sigop=rtbbs(s)->presentation.ui.sigop;memset(&rtbbs(s)->presentation.ui,0,sizeof(rtbbs(s)->presentation.ui));rtbbs(s)->presentation.ui.admin=admin;rtbbs(s)->presentation.ui.sigop=sigop; rtbbs(s)->presentation.ui.language=language; session_impl_queue_text(s,"\r\nRAW\r\n"); return; }
+    if(!strcmp(line,"RAW")) { Language language=rtbbs(s)->presentation.ui.language; memset(&rtbbs(s)->presentation.ui,0,sizeof(rtbbs(s)->presentation.ui)); rtbbs(s)->presentation.ui.language=language; session_impl_queue_text(s,"\r\nRAW\r\n"); return; }
     if(!strcmp(line,"?")) {
         rtbbs(s)->presentation.ui.view=UI_HOME; rtbbs(s)->presentation.ui.next=0; session_impl_show_menu(s,1); session_impl_prompt(s); return;
     }

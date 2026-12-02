@@ -61,7 +61,7 @@ static const SessionUiAdapter adapter={
     .name="first",.state_size=sizeof(State),.snapshot=snapshot,.cleanup=cleanup,
     .connector_line=connector,.binary_byte=binary,.prepare_request=prepare,.preferences=prefs,.signature=signature,
     .scan_pause=simple,.scan_stop=simple,.board_refresh=simple,.access_refresh=simple,.chat_kick=simple,.chat_event=chat_event,
-    .announce=text,.notify=notify,.mail_arrived=arrived,.mail_notify=mail_notify,.transfer_receipt=text,.personal_receive=receive_personal,.transfer_finish=finish,
+    .announce=text,.notify=notify,.mail_arrived=arrived,.mail_notify=mail_notify,.transfer_receipt=arrived,.personal_receive=receive_personal,.transfer_finish=finish,
     .notice=notice,.enter=enter,.leave=simple,.can_leave=ready,.line=line,.keep_position=keep,.result=result,
     .emit=text,.prompt=simple,.menu=menu,.help=text,.uppercase=upper,.tick=tick,.door_finish=simple
 };
@@ -243,7 +243,7 @@ int main(void) {
     before=state(&s)->events;
     session_scan_pause(&s);session_scan_stop(&s);session_board_refresh(&s);session_access_refresh(&s);
     session_announce(&s,"hello");session_notify(&s,MSG_ADMIN_NOTICE,0,"hello");session_mail_arrived(&s,12);
-    session_mail_notify(&s,12,0,1);session_transfer_receipt(&s,"receipt");session_tick(&s,50);
+    session_mail_notify(&s,12,0,1);s.connection.zmodem_receive=2;session_transfer_receipt(&s,17);session_tick(&s,50);
     assert(session_line(&s,"hello",5,51));session_door_finish(&s);
     s.connection.zmodem=s.connection.zmodem_start=1;session_zmodem_finish(&s,1,4,8,0);
     assert(state(&s)->events==before+13 && first->events==old);

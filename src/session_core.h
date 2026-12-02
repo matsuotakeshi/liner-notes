@@ -39,6 +39,7 @@ SessionOperationStatus session_core_submit(SessionCore *,OperationRequest *,Sess
 /* Event-loop owner only. Init starts a fresh identity, not an authenticated user. */
 void session_core_init(SessionCore *,unsigned long id,int slot,int boards,int members);
 int session_core_matches(const SessionCore *,const OperationResult *);
+int session_core_matches_ssh_auth(const SessionCore *,const OperationResult *);
 /* Complete atomically validates routing and applies identity, grants, password
  * epoch and position. keep_position is for cancelling a queued read; it cannot
  * suppress revocation or identity changes. No presentation text is inspected. */
