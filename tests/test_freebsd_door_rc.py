@@ -5,12 +5,12 @@ import shlex
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ('rc.d/liner_notes', 'ports/comms/liner-notes/files/liner_notes.in')
+NATIVE_RC_SUBR = Path('/etc/rc.subr')
 
 
 @unittest.skipUnless(shutil.which('sh'), 'requires a POSIX shell')
@@ -27,21 +27,16 @@ class RcConfigTests(unittest.TestCase):
             (directory/'isolated.conf').write_text('liner_notes_port=2023\n')
             # FreeBSD's boot shell has already cached the global configuration.
             # A manual service command uses a fresh shell without that cache.
-            if sys.platform.startswith('freebsd'):
-                # Keep the native loader and redirect its configuration reads.
-                # The fixture never loads the host's rc.conf or rc.conf.d.
-                rc_subr = '''
-. /etc/rc.subr
-load_rc_config_reader=dot
-source_rc_confs() { . ./rc.conf; }
-dot() {
-    case "$1" in
-        /etc/defaults/rc.conf) local_startup=. ;;
-        /etc/rc.conf) . ./rc.conf ;;
-        ./rc.conf.d/liner_notes) . "$1" ;;
-    esac
-}
-'''
+            if NATIVE_RC_SUBR.is_file():
+                # Point the native loader at a private configuration tree.
+                # FreeBSD 14 and 15 use different methods to source the files.
+                rc_subr = NATIVE_RC_SUBR.read_text()
+                service_path_loop = 'for _d in /etc ${local_startup}; do'
+                self.assertIn(service_path_loop, rc_subr)
+                rc_subr = (rc_subr.replace(service_path_loop, 'for _d in .; do')
+                           .replace('/etc/defaults/rc.conf', './defaults.conf')
+                           .replace('/etc/rc.conf', './rc.conf'))
+                (directory/'defaults.conf').write_text('source_rc_confs() { . ./rc.conf; }\n')
             else:
                 rc_subr = '''
 load_rc_config() {
