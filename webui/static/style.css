@@ -38,6 +38,8 @@
 .breadcrumb-link:hover{text-decoration:underline}
 .breadcrumbs{min-width:0}.topbar{height:auto;min-height:73px;gap:16px;padding-top:12px;padding-bottom:12px}
 .top-actions{flex-shrink:0}.access-notice{margin-bottom:18px}
+.auth-error{padding:10px 12px;border:1px solid var(--orange);border-radius:7px;background:var(--orange-soft);overflow-wrap:anywhere}
+.auth-form input[aria-invalid=true]{border-color:var(--orange)}
 .attachment-picker{border:1px solid var(--line);border-radius:8px;padding:16px}
 .attachment-picker input[type=file]{margin:12px 0}.attachment-row{display:flex;align-items:center;gap:12px;justify-content:space-between;overflow-wrap:anywhere}
 .transfer-row{flex-wrap:wrap;align-items:center}.transfer-row>span:last-child{overflow-wrap:anywhere}

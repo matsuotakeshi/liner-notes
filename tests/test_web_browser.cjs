@@ -12,11 +12,26 @@ const out=path.resolve(process.argv[3]||'web-browser-results');fs.mkdirSync(out,
  const close=()=>page.locator('#dialog-close').click();
  try{
   await page.goto(url);await page.locator('.hero').waitFor();
-  assert(await page.locator('#login-button').isVisible());assert.equal(await page.locator('#navigation').getByRole('button',{name:/ゲーム/}).count(),0);
+  assert(await page.locator('#login-button').isVisible());assert(!await page.locator('#logout-button').isVisible());assert.equal(await page.locator('#navigation').getByRole('button',{name:/ゲーム/}).count(),0);
   await page.locator('#new-post').click();await page.locator('#dialog[open] .access-notice').waitFor();assert.equal(await page.locator('#dialog textarea').count(),0);await close();
   await nav('チャット・トーク 🔒');await page.locator('#dialog[open] .access-notice').waitFor();assert.equal(await page.locator('.chat-log').count(),0);await close();
-  await page.locator('#login-button').click();await page.locator('#dialog input[name=login]').fill('alice');await page.locator('#dialog input[name=password]').fill('browser-test-password');await page.locator('#dialog button[type=submit]').click();await page.locator('#dialog').waitFor({state:'hidden'});
+  await page.locator('#login-button').click();
+  const dialog=page.locator('#dialog');
+  await dialog.getByRole('button',{name:'会員登録',exact:true}).click();
+  await dialog.locator('[name=login]').fill('registration-test');
+  await dialog.locator('[name=password]').fill('short');
+  await dialog.getByRole('button',{name:'会員登録',exact:true}).click();
+  await dialog.getByRole('alert').waitFor();
+  assert.match(await dialog.getByRole('alert').textContent(),/8〜128バイト/);
+  assert.equal(await dialog.locator('[name=login]').inputValue(),'registration-test');
+  assert.equal(await dialog.locator('[name=password]').getAttribute('aria-invalid'),'true');
+  assert.equal(await dialog.locator('[name=password]').inputValue(),'');
+  assert.equal(await page.locator('#toasts .error').count(),0);
+  await dialog.getByRole('button',{name:'ログイン',exact:true}).click();
+  assert(!await dialog.getByRole('alert').isVisible());
+  await dialog.locator('[name=login]').fill('alice');await dialog.locator('[name=password]').fill('browser-test-password');await dialog.locator('button[type=submit]').click();await dialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.querySelector('#account-name').textContent==='alice');assert(!await page.locator('#login-button').isVisible());
+  assert(await page.getByRole('button',{name:'ログアウト',exact:true}).isVisible());
   await nav('掲示板');await page.locator('.board-picker').getByRole('button',{name:/General \/ Child board/}).click();await page.locator('#breadcrumb').getByRole('button',{name:'Child board',exact:true}).waitFor();
   await page.locator('#new-post').click();assert.equal(await page.locator('#dialog select[name=board]').inputValue(),'2');assert.equal(await page.locator('#dialog select[name=board] option').count(),2);
   await page.locator('#dialog input[name=title]').fill('Browser note '+suffix);await page.locator('#dialog textarea[name=body]').fill('A child board post.');await page.locator('#dialog button[type=submit]').click();await page.locator('#dialog').waitFor({state:'hidden'});
@@ -46,6 +61,13 @@ const out=path.resolve(process.argv[3]||'web-browser-results');fs.mkdirSync(out,
   await page.screenshot({path:path.join(out,'chat-desktop.png'),fullPage:true});
   page.once('dialog',d=>d.accept());await nav('端末');await page.locator('.xterm-screen').waitFor();await page.waitForTimeout(500);
   for(const size of [{width:1440,height:1000},{width:390,height:844}]){await page.setViewportSize(size);await page.waitForTimeout(500);const outer=await page.locator('.browser-terminal').boundingBox(),inner=await page.locator('.xterm-screen').boundingBox();assert(inner.y+inner.height<=outer.y+outer.height+1,JSON.stringify({outer,inner}));assert(inner.x+inner.width<=outer.x+outer.width+1,JSON.stringify({outer,inner}));await page.screenshot({path:path.join(out,'terminal-'+size.width+'.png'),fullPage:true});}
+  page.once('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'ログアウト',exact:true}).click();
+  await page.locator('.hero').waitFor();
+  assert(await page.locator('#login-button').isVisible());assert(!await page.locator('#logout-button').isVisible());
+  assert.equal(await page.locator('#account-name').textContent(),'ゲスト');
+  await page.reload();await page.locator('.hero').waitFor();
+  assert.equal(await page.locator('#account-name').textContent(),'ゲスト');
   assert.deepEqual(errors,[]);console.log('PASS browser: visible login, guest preflight, empty games hidden, board picker/breadcrumbs, all profile fields + persistence, named resume selection, inline mail upload/download, SYSOP return home, left chat/results placement, desktop/mobile terminal bounds');
  }catch(error){await page.screenshot({path:path.join(out,'browser-failure.png'),fullPage:true});console.error('URL',page.url(),'PAGE ERRORS',errors);throw error;}finally{await context.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

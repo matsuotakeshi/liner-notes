@@ -45,6 +45,23 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         return await self.client.post('/notes/api/auth', headers=self.headers,
                                       json={'login':'alice','password':'fixture-password'})
 
+    async def test_registration_validation_reports_the_field_without_contacting_the_bbs(self):
+        self.bridge.exchange = AsyncMock()
+        for login, password, code in (
+            ('Alice', 'fixture-password', 'invalid_login'),
+            ('alice', '短い', 'invalid_password'),
+            ('alice', 'a'*129, 'invalid_password'),
+            ('alice', 'cannot\nregister', 'invalid_password'),
+        ):
+            with self.subTest(code=code):
+                response = await self.client.post('/notes/api/auth', headers=self.headers,
+                                                  json={'login':login,'password':password,'register':True})
+                self.assertEqual(response.status, 409)
+                payload = await response.json()
+                self.assertEqual(payload['code'], code)
+                self.assertNotIn(password, payload['error'])
+        self.bridge.exchange.assert_not_awaited()
+
     def install_dialogue(self, game_error=False):
         async def exchange(command):
             if command == 'LOGIN alice':
