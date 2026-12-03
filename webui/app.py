@@ -258,8 +258,10 @@ def create_app(config):
         session=current(request,mutate=True);body=await object_body(request)
         if any(session.bridge.state.get(k) for k in ('user','editing','secret','chat','gather','input')):raise BridgeError('Finish the current dialogue or sign out before signing in')
         login=body.get('login','');password=body.get('password','')
-        if not isinstance(login,str) or not re.fullmatch(r'[a-z0-9_-]{1,32}',login):raise BridgeError('Invalid login name')
-        if not isinstance(password,str) or not 8<=len(password.encode())<=128 or any(ord(c)<32 or ord(c)==127 for c in password):raise BridgeError('Password must be 8–128 bytes without controls')
+        if not isinstance(login,str) or not re.fullmatch(r'[a-z0-9_-]{1,32}',login):
+            return web.json_response({'code':'invalid_login','error':'Invalid login name'},status=409)
+        if not isinstance(password,str) or not 8<=len(password.encode())<=128 or any(ord(c)<32 or ord(c)==127 for c in password):
+            return web.json_response({'code':'invalid_password','error':'Password must be 8–128 bytes without controls'},status=409)
         async with session.bridge.lock:
             result=await session.bridge.exchange(('REGISTER ' if body.get('register') else 'LOGIN ')+login)
             if session.bridge.state.get('secret'):
