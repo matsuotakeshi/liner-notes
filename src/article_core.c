@@ -192,6 +192,13 @@ ArticleOutcome article_draft_remove(const ArticleActor *actor,uint32_t expected,
     *revision=view.revision;return result;
 }
 
+static int visible_child(uint32_t board,uint32_t user) {
+    for(uint32_t id=1;id<=CATALOG_MAX;id++) {
+        if(catalog_exists(id) && catalog_parent(id)==board && catalog_visible(id,user))return 1;
+    }
+    return 0;
+}
+
 static ArticleOutcome enter_board(const ArticleActor *actor,uint32_t board,ArticleBoardEntry *out) {
     ArticleOutcome result=health();
     if(result!=ARTICLE_OK)return result;
@@ -207,6 +214,7 @@ static ArticleOutcome enter_board(const ArticleActor *actor,uint32_t board,Artic
     const char *title=catalog_title(board);
     if(!title || post_length(title,80)>80)return ARTICLE_STORAGE;
     out->id=board;out->menu=policy_menu(board)!=0;strcpy(out->title,title);
+    out->has_children=visible_child(board,user);
     return ARTICLE_OK;
 }
 
@@ -566,35 +574,52 @@ ArticleOutcome article_boards(const ArticleActor *actor,uint32_t start,int child
     return result;
 }
 
-static ArticleOutcome board_children(const ArticleActor *actor,uint32_t parent,uint32_t start,
-                                      ArticleBoardsPage *out) {
+static ArticleOutcome board_catalog(const ArticleActor *actor,ArticleBoardList mode,
+                                    uint32_t parent,uint32_t start,ArticleBoardsPage *out) {
     ArticleOutcome result=health();
     if(result!=ARTICLE_OK)return result;
     result=identity(actor,0);
     if(result!=ARTICLE_OK)return result;
-    if(parent && !catalog_read(parent,actor->user))return ARTICLE_BOARD_DENIED;
-    unsigned char visited[CATALOG_MAX+1]={0};
+    if(parent && (mode!=ARTICLE_BOARD_TREE || !catalog_read(parent,actor->user)))return ARTICLE_BOARD_DENIED;
+    if(start && (start>CATALOG_MAX || !catalog_exists(start)))return ARTICLE_BOARD_DENIED;
+    unsigned char visible[CATALOG_MAX+1]={0},children[CATALOG_MAX+1]={0},visited[CATALOG_MAX+1]={0};
+    for(uint32_t id=1;id<=CATALOG_MAX;id++)visible[id]=!!catalog_visible(id,actor->user);
+    if(mode==ARTICLE_BOARD_TREE) {
+        for(uint32_t id=1;id<=CATALOG_MAX;id++) {
+            if(!visible[id])continue;
+            uint32_t actual=catalog_parent(id);
+            if(actual>CATALOG_MAX)return ARTICLE_STORAGE;
+            if(visible[actual])children[actual]=1;
+        }
+    }
     for(uint32_t id=start?start:1;id;id=catalog_next(id)) {
         if(id>CATALOG_MAX || !catalog_exists(id) || visited[id])return ARTICLE_STORAGE;
         visited[id]=1;
-        if(catalog_parent(id)!=parent || !catalog_visible(id,actor->user))continue;
+        if(!visible[id])continue;
+        uint32_t actual=catalog_parent(id);
+        if(actual>CATALOG_MAX)return ARTICLE_STORAGE;
+        if(mode==ARTICLE_BOARD_TREE && (visible[actual]?actual:0)!=parent)continue;
         if(out->count==8) {
             out->next=id;
             break;
         }
-        result=board_summary(actor,id,0,0,&out->rows[out->count]);
+        ArticleBoardRow *row=&out->rows[out->count];
+        result=board_summary(actor,id,0,0,row);
         if(result!=ARTICLE_OK)return result;
+        row->has_children=children[id];
+        row->parent=mode==ARTICLE_BOARD_TREE?parent:0;
+        row->depth=row->parent!=0;
         out->count++;
     }
     return ARTICLE_OK;
 }
 
-ArticleOutcome article_board_children(const ArticleActor *actor,uint32_t parent,uint32_t start,
-                                      ArticleBoardsPage *out) {
+ArticleOutcome article_board_catalog(const ArticleActor *actor,ArticleBoardList mode,
+                                    uint32_t parent,uint32_t start,ArticleBoardsPage *out) {
     if(!out)return ARTICLE_INVALID_READ;
     memset(out,0,sizeof(*out));
     policy_context(actor?actor->board_grants:NULL);
-    ArticleOutcome result=board_children(actor,parent,start,out);
+    ArticleOutcome result=board_catalog(actor,mode,parent,start,out);
     policy_context(NULL);
     if(result!=ARTICLE_OK)memset(out,0,sizeof(*out));
     return result;

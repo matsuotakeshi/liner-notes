@@ -60,7 +60,7 @@ ArticleOutcome article_draft_remove(const ArticleActor *,uint32_t expected,uint3
  * on a challenge only id/password_board are returned. Otherwise title/menu
  * describe the authorized destination. Core never changes session selection,
  * grants or retry throttles; a later request must reauthorize independently. */
-typedef struct { uint32_t id,password_board; int menu; char title[81]; } ArticleBoardEntry;
+typedef struct { uint32_t id,password_board; int menu,has_children; char title[81]; } ArticleBoardEntry;
 ArticleOutcome article_enter_board(const ArticleActor *,uint32_t board,ArticleBoardEntry *out);
 /* INFO requires current read access, including all password grants. Caller owns
  * metadata and long-information storage (capacity includes NUL). Errors clear
@@ -253,14 +253,18 @@ ArticleOutcome article_browse_notes(const ArticleActor *,uint32_t board,uint32_t
  * Recheck identity/grants on every call; errors clear all output. */
 typedef struct {
     uint32_t id,parent,depth,unread;
-    int writable,unread_known;
+    int writable,unread_known,has_children;
     char title[81];
 } ArticleBoardRow;
 typedef struct { uint32_t next; unsigned count; ArticleBoardRow rows[8]; } ArticleBoardsPage;
 ArticleOutcome article_boards(const ArticleActor *,uint32_t start,int children_only,ArticleBoardsPage *out);
 ArticleOutcome article_next_board(const ArticleActor *,uint32_t current,ArticleBoardRow *out);
-ArticleOutcome article_board_children(const ArticleActor *,uint32_t parent,uint32_t start,
-                                      ArticleBoardsPage *out);
+/* Terminal discovery uses effective visibility, including public titles that
+ * require a separate board password. Tree roots also include boards visible
+ * to a delegated SIGOP whose real parent is private. */
+typedef enum { ARTICLE_BOARD_TREE, ARTICLE_BOARD_FLAT } ArticleBoardList;
+ArticleOutcome article_board_catalog(const ArticleActor *,ArticleBoardList,uint32_t parent,
+                                    uint32_t start,ArticleBoardsPage *out);
 ArticleOutcome article_board_named_folded(const ArticleActor *,const char *title,uint32_t *id);
 ArticleOutcome article_board_named(const ArticleActor *,const char *title,uint32_t *id);
 
