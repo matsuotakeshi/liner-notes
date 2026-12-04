@@ -24,10 +24,14 @@ jobs:
           git rev-parse HEAD
           ls -la
 
-      - name: Transfer source to FreeBSD
+      - name: Transfer and verify source on FreeBSD
         shell: bash
         run: |
           set -euo pipefail
+          if [[ ",${CI_VM_TARGETS:-}," == *,freebsd,* && "${CI_VM_LEASE_ACTIVE:-}" != freebsd ]]; then
+            export CI_VM_LEASE_ACTIVE=freebsd
+            exec /usr/local/bin/ci-vm-run --target freebsd -- /bin/bash "$0"
+          fi
 
           SSH=(
             ssh
@@ -45,8 +49,6 @@ jobs:
             "${SSH[@]}" takeshi@10.0.0.50 \
             'tar -xzf - -C "$HOME/ci/liner-notes"'
 
-      - name: Verify remote files
-        run: |
           ssh \
             -i /home/ci/.ssh/id_ed25519_freebsd_ci \
             -o BatchMode=yes \

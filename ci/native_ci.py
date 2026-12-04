@@ -17,6 +17,7 @@ import threading
 import time
 
 from native_remote import DEBIAN_VERSIONS, RESULT, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
+from vm_lease import run_target as run_with_vm
 from solaris_package import ARCHIVE as SOLARIS_ARCHIVE, RECEIPT as SOLARIS_RECEIPT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -243,7 +244,7 @@ def main():
     sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require_trusted_main(os.environ, sha, head, args.target)
-    if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py"], cwd=ROOT):
+    if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py", "ci/vm_lease.py"], cwd=ROOT):
         raise ValueError("Native supervisor differs from committed source")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -255,9 +256,9 @@ def main():
         signal.signal(signum, lambda signum, frame: cancelled.set())
     targets = list(DEFAULT_TARGETS) if args.target == "all" else [args.target]
     started = time.monotonic()
-    results = run_parallel(targets, lambda target: execute_target(
+    results = run_parallel(targets, lambda target: run_with_vm(target, cancelled, lambda: execute_target(
         target, archive, digest, sha, output, cancelled, args.suite,
-        telnet_start_timeout=args.telnet_start_timeout))
+        telnet_start_timeout=args.telnet_start_timeout)))
     ok = all_passed(results, targets, sha, args.suite) and not cancelled.is_set()
     report = {"suite": args.suite, "source_sha": sha, "archive_sha256": digest, "ok": ok,
               "targets": targets, "duration_seconds": round(time.monotonic() - started, 3), "results": results}

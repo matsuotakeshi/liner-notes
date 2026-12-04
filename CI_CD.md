@@ -150,3 +150,15 @@ Solaris is explicit-only here. See
 Missing libssh is a preparation failure; neither skipping nor OS auto-install is
 permitted. The new native result remains distinct from Hosted client tests and
 Rocky SELinux Enforcing acceptance.
+
+## Optional on-demand VM coordination
+
+The runner administrator may enable the shared VM coordinator by setting
+`CI_VM_TARGETS` to a comma-separated list of configured target names. The
+initial rollout supports `freebsd` only. Each native target obtains its own
+lease before remote setup and releases it after the target finishes; failure or
+cancellation holds the lease for recovery. The direct FreeBSD package, source,
+SSH and upgrade workflows also wrap their remote work with the shared client.
+If enabled but the coordinator is unavailable, the affected target fails closed.
+With the setting absent, the existing CI behavior is unchanged. Admission,
+host-key checks and the existing remote worker lock remain required.

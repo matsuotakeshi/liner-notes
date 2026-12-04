@@ -22,6 +22,10 @@ jobs:
 
       - name: Check FreeBSD
         run: |
+          if [[ ",${CI_VM_TARGETS:-}," == *,freebsd,* && "${CI_VM_LEASE_ACTIVE:-}" != freebsd ]]; then
+            export CI_VM_LEASE_ACTIVE=freebsd
+            exec /usr/local/bin/ci-vm-run --target freebsd -- /bin/bash "$0"
+          fi
           ssh \
             -i /home/ci/.ssh/id_ed25519_freebsd_ci \
             -o BatchMode=yes \

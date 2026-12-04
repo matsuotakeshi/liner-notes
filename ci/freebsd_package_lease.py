@@ -52,7 +52,7 @@ def runner(directory, sha, digest):
     from native_ci import require_trusted_main, ssh_options, run_setup, supervise, TARGETS
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     require_trusted_main(os.environ, sha, head)
-    names = ['ci/freebsd_package_lease.py', 'ci/native_ci.py', 'ci/native_remote.py', 'ci/build-freebsd-package.sh']
+    names = ['ci/freebsd_package_lease.py', 'ci/native_ci.py', 'ci/native_remote.py', 'ci/vm_lease.py', 'ci/build-freebsd-package.sh']
     if subprocess.check_output(['git', 'diff', 'HEAD', '--', *names], cwd=ROOT):
         raise ValueError('Package supervisor differs from the committed main source')
     if not re.fullmatch(r'/[A-Za-z0-9_./-]+/ci/freebsd-pkg-[A-Za-z0-9]+', directory) or '..' in directory.split('/'):
@@ -60,7 +60,7 @@ def runner(directory, sha, digest):
     if not re.fullmatch(r'[0-9a-f]{64}', digest):
         raise ValueError('Invalid archive digest')
     files = {Path(name).name: base64.b64encode((ROOT/name).read_bytes()).decode('ascii')
-             for name in names if name != 'ci/native_ci.py'}
+             for name in names if name not in ('ci/native_ci.py', 'ci/vm_lease.py')}
     payload = base64.b64encode(json.dumps(files).encode()).decode('ascii')
     loader = ('import base64,json,sys;from pathlib import Path;'
               'p=Path(sys.argv[1])/"supervisor";p.mkdir(mode=0o700);'
