@@ -6519,6 +6519,9 @@
     ],
     "help/ja/unread.txt": [
       "article-search"
+    ],
+    "help/ja/wwiv.txt": [
+      "ui-wwiv"
     ]
   },
   "publication": "Only docs/manual/manifest.json is published. Root compatibility documents and archive/evidence are excluded.",
@@ -6568,6 +6571,7 @@
     "help/en/read.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
     "help/en/settings.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
     "help/en/sigop.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
-    "help/en/unread.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters."
+    "help/en/unread.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
+    "help/en/wwiv.txt": "English equivalent of the WWIV terminal help; see ui-wwiv."
   }
 }
