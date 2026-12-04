@@ -77,7 +77,7 @@ for line in sys.stdin:
         options = ['--ssh-port', str(ssh_port), '--ssh-host-key', str(host),
                    '--ssh-member-keys', str(keys), '--ssh-timeout', '3',
                    '--ssh-attempts', '4', '--doors', str(doors),
-                   '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs,wwiv']
+                   '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs,wwiv,erika-k']
         vault = root/'vault'
         subprocess.run([str(Path(binary).with_name("vaultctl")), "init", str(vault)], check=True, capture_output=True)
         server = Server(binary, root/'notes', members=root/'members', admins=admins,
@@ -326,7 +326,19 @@ for line in sys.stdin:
             wwiv.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
             wwiv.until()
             wwiv.channel.get_transport().close()
-            print('PASS MMM, MASH, KTBBS, BIG-Model, NET-COCK, VS and WWIV over SSH: shared articles and UI selection')
+            erika = screen(connect('bob'))
+            erika.cmd('UI erika-k', b'UI preference saved.')
+            erika.until(b'MAIN> ')
+            erika.channel.resize_pty(width=60, height=24)
+            assert b'Boards / Forums' in erika.cmd('BM', b'BOARD> ')
+            assert b'SSH article body' in erika.cmd('BR 1', b'APPEND> ')
+            erika.cmd('/', b'MAIN> ')
+            assert b'Active connections' in erika.cmd('C', b'CALL> ')
+            erika.cmd('.', b'MAIN> ')
+            erika.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
+            erika.until()
+            erika.channel.get_transport().close()
+            print('PASS SSH shared articles and UI selection, including WWIV and Erika-K')
         finally:
             telnet.close()
             for t in transports: t.close()

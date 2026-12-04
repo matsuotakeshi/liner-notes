@@ -1,4 +1,4 @@
-"""Nine real Telnet board selectors over a common, isolated SQLite catalog."""
+"""Ten real Telnet board selectors over a common, isolated SQLite catalog."""
 import asyncio
 from contextlib import closing
 from pathlib import Path
@@ -24,6 +24,7 @@ TREES = {
     "net-cock": ("BREAD", b"Board> ", b"Read> ", "GROUP", "0", b"Child boards"),
     "vs": ("B", b"Tree> ", b"Message> ", "*", ".", b"Child boards"),
 }
+HIERARCHICAL = (*TREES, "erika-k")
 LOGIN = {
     "rtbbs": (b"] > ", b"] > ", b"> "),
     "ktbbs": (b"User ID > ", b"MAIN> ", b"Password> "),
@@ -34,6 +35,7 @@ LOGIN = {
     "net-cock": (b"ID> ", b"Menu> ", b"Password> "),
     "vs": (b"VS ID> ", b"VS> ", b"Password> "),
     "wwiv": (b"WWIV Login: ", b"[1][General]: ", b"Password> "),
+    "erika-k": (b"ID> ", b"MAIN> ", b"Password> "),
 }
 VISIBLE = [1, 2, 5, 9, 11, 4, 6, 7, 12, 14, 15, 16]
 PRIVATE = (b"Restricted child", b"Hidden parent", b"Restricted grandchild", b"Delegated child")
@@ -97,6 +99,31 @@ def tree(client, profile):
     shared = open_board(client, profile, prompt, siblings, 2)
     assert b"Shared board" in shared, shared
     for page in (root, child, grandchild, deep):
+        assert all(name not in page for name in PRIVATE), page
+
+
+def erika_tree(client, message):
+    numbered = lambda page: [int(n) for n in re.findall(rb"(?m)^\[[1-8]\].* \(#([0-9]+)\)", page)]
+    root = client.cmd("BM", b"BOARD> ")
+    assert numbered(root) == [1, 6, 12, 14, 15, 16], root
+    assert b"+ General" in root and all(name not in root for name in PRIVATE), root
+    client.cmd("1", b"BOARD> ")
+    children = client.cmd("SUB", b"(BJ\\1) BOARD> ")
+    assert numbered(children) == [2, 5, 4] and b"Shared board" in children, children
+    client.cmd("2", b"BOARD> ")
+    grandchildren = client.cmd("SUB", b"(BJ\\5) BOARD> ")
+    assert numbered(grandchildren) == [9] and b"Deep" in grandchildren, grandchildren
+    client.cmd("1", b"BOARD> ")
+    great_grandchildren = client.cmd("SUB", b"(BJ\\9) BOARD> ")
+    assert numbered(great_grandchildren) == [11], great_grandchildren
+    assert numbered(client.cmd("", b"(BJ\\5) BOARD> ")) == [9]
+    siblings = client.cmd("", b"(BJ\\1) BOARD> ")
+    assert numbered(siblings) == [2, 5, 4]
+    assert b"Shared board" in client.cmd("1", b"BOARD> ")
+    assert b"Shared fixture" in client.cmd("BX", b"INDEX> ")
+    body = client.cmd(f"BR {message}", b"APPEND> ")
+    assert b"Shared body" in body and b"Reply body" in body, body
+    for page in (root, children, grandchildren, great_grandchildren):
         assert all(name not in page for name in PRIVATE), page
 
 
@@ -180,7 +207,7 @@ def run(binary):
         admins.write_text("1\n", encoding="ascii")
         accounts.write_text("3 2\n", encoding="ascii")
         options = db + ["--link-accounts", str(accounts), "--ui-policy", "MEMBERS",
-                        "--ui-allow", ",".join((*FLAT, *TREES))]
+                        "--ui-allow", ",".join((*FLAT, *HIERARCHICAL))]
 
         def start(profile, language="en"):
             return Server(binary, notes, members=members, catalog=catalog, admins=admins,
@@ -206,7 +233,7 @@ def run(binary):
                 raw_command(client, "BOARD 2", b"BOARD 2 Shared board")
                 message = post(client, "Shared fixture", "Shared body")
                 post(client, "Shared reply", "Reply body", message)
-        for profile in (*FLAT, *TREES):
+        for profile in (*FLAT, *HIERARCHICAL):
             with closing(start(profile)) as server, closing(Client(server.port)) as client:
                 login(client, profile)
                 if profile == "wwiv":
@@ -219,6 +246,8 @@ def run(binary):
                     client.cmd("2", b"[2][Shared board]: ")
                     assert b"Shared fixture" in client.cmd("ST", b"Read: ")
                     assert b"Shared body" in client.cmd(str(message), b"Read: ")
+                elif profile == "erika-k":
+                    erika_tree(client, message)
                 elif profile in TREES:
                     tree(client, profile)
                 else:
@@ -246,7 +275,7 @@ def run(binary):
             assert "子ボード".encode() in parent, parent
         with closing(start("rtbbs")) as server:
             asyncio.run(web_connector(server, message))
-        print("PASS: nine Telnet selectors, RAW/Web connectors, delegated discovery and UI switching")
+        print("PASS: ten Telnet selectors, RAW/Web connectors, delegated discovery and UI switching")
 
 
 if __name__ == "__main__":

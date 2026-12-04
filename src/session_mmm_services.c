@@ -4,6 +4,7 @@
 #include "session_wani_bbs.h"
 #include "session_vs.h"
 #include "session_wwiv.h"
+#include "session_erika_k.h"
 #include "mmm_input.h"
 #include "vault_bridge.h"
 #include "profile_store.h"
@@ -495,6 +496,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
         if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
+        if(erika_active(s))session_menu_heading(s,"Electronic mail | Index","電子メール | 一覧");
         if(vs_active(s)) {
             if(m->mail_mode==MAIL_LIST_SENT)session_menu_heading(s,"VS | Sent mail","VS | 送信一覧");
             else session_menu_heading(s,"VS | Inbox","VS | 受信一覧");
@@ -504,7 +506,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
             const MailSummary *item=&mail->rows[i];
             char text[192];
             snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            if(wani_active(s) || vs_active(s) || wwiv_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
     } else if(projection.content && projection.content->kind==2) {
@@ -513,7 +515,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
         char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
                                 item->id,item->author,item->recipient_name,item->title);
-        if(wani_active(s) || vs_active(s) || wwiv_active(s))session_menu_wrap(s,text);
+        if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
         else session_impl_queue_text(s,text);
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
@@ -562,7 +564,15 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         if(r->feedback.page_found)m->service_next=r->feedback.page_next;
         session_impl_queue_text(s,r->text);return;
     }
-    if(page->kind==OPERATION_PAGE_FILES) {
+    if(page->kind==OPERATION_PAGE_FILE_TEXT) {
+        const OperationFileText *file=&page->data.file_text;
+        if(file->size<=sizeof(file->text)) {
+            char text[OPERATION_FILE_TEXT_BYTES+1];
+            memcpy(text,file->text,file->size);text[file->size]=0;
+            session_impl_queue_text(s,text);session_impl_queue_text(s,"\r\n");
+            m->service_next=file->next;
+        }
+    } else if(page->kind==OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files=&page->data.files;
         if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
         m->service_next=files->next;
@@ -570,7 +580,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         for(size_t i=0;i<files->count;i++) {
             const VaultEntry *file=&files->rows[i];
             char text[200];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
     } else if(page->kind==OPERATION_PAGE_FILE_CHILDREN) {
@@ -583,11 +593,11 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         if(ktbbs_active(s))ktbbs_file_children(s,children);
         else for(size_t i=0;i<children->count;i++) {
             snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
-            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
         if(big_model_active(s))big_model_menu(s,0);
-        else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash())
+        else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash() || erika_active(s))
             mmm_menu(s,1);
     } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         const VaultEntry *file=&page->data.file_detail.entry;
@@ -609,6 +619,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
 int mmm_chat_event(Session *s,const ChatEvent *e) {
     const MmmUi *m=mmm_view(s);
     int busy=session_secret(s) || m->input || m->application.step || s->core.pending;
+    if(erika_active(s) && e->kind=='I')return erika_chat_notice(s,e);
     if(vs_active(s)) {
         busy=busy || m->screen==NEW_SCREEN || !vs_ready(s) || s->connection.zmodem ||
              s->connection.zmodem_start || s->connection.door || s->connection.binary;
@@ -649,8 +660,14 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
     case 'S': ok=chat_say(s->core.id,r->text,now);break;
     case 'D':
         ok=chat_private_scoped(s->core.id,r->chat_target,r->chat_generation,r->text,now);
+        if(erika_active(s)) { erika_telegram_result(s,ok);return; }
         break;
     case 'p':
+        if(erika_active(s)) {
+            if(r->chat_preferences.deny)mmm_say(s,"Receiving telegrams: OFF.\r\n","電報受信: OFF\r\n");
+            else mmm_say(s,"Receiving telegrams: ON.\r\n","電報受信: ON\r\n");
+            return;
+        }
         if(s->ui_binding.active==session_ui_net_cock()) {
             mmm_say(s,"Receiver preferences saved.\r\n","受信設定を保存しました。\r\n");return;
         }

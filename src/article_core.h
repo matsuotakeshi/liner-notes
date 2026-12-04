@@ -163,6 +163,9 @@ ArticleOutcome article_search(const ArticleActor *,uint32_t board,uint32_t start
  * valid. No body reads, acknowledgement or check-time/session mutation. */
 ArticleOutcome article_vs_thread(const ArticleActor *,uint32_t board,uint32_t root,uint32_t cursor,
                                  int descending,uint64_t since,uint64_t until,ArticlePage *);
+/* A visible base and its visible descendants in article-ID order. */
+ArticleOutcome article_append_page(const ArticleActor *,uint32_t board,uint32_t root,uint32_t cursor,
+                                   ArticlePage *);
 ArticleOutcome article_browse_board(const ArticleActor *,uint32_t board,uint32_t start,int descending,ArticlePage *);
 
 typedef enum { ARTICLE_HERE, ARTICLE_ALL, ARTICLE_SUBTREE } ArticleScope;

@@ -51,9 +51,11 @@ def run_version(binary,version):
    reply=cmd(c,'WITHDRAW 1 CONFIRM');assert reply==b'WITHDRAW SAVED 1',reply
    admin('db-structure','--root',source,'--database',db,'--board','notes','--members','members',p/'locked',success=False)
   finally:c.close();s.close()
-  with closing(sqlite3.connect(db)) as original:
+  with closing(sqlite3.connect(db)) as original, original:
    saved=original.execute('SELECT user,profile FROM ui_preferences ORDER BY user').fetchall()
    assert saved==[(1,'rtbbs')],('source UI preference',version,saved)
+   original.execute('INSERT INTO erika_scanlist VALUES(1,1,1)')
+   original.execute('INSERT INTO wwiv_scanlist VALUES(1,1,1)')
   companion='liner.sqlite-operator-notes'
   (source/companion).write_bytes(b'operator notes\x00\xff')
   before=hashlib.sha256(db.read_bytes()).digest()
@@ -79,6 +81,8 @@ def run_version(binary,version):
     assert d.execute('SELECT sum(length(attributes)) FROM member_records').fetchone()==(0,)
     saved=d.execute('SELECT user,profile FROM ui_preferences ORDER BY user').fetchall()
     assert saved==[(1,'rtbbs')],('converted/restored UI preference',version,round,saved)
+    assert d.execute('SELECT user,position,board FROM erika_scanlist').fetchall()==[(1,1,1)]
+    assert d.execute('SELECT user,position,board FROM wwiv_scanlist').fetchall()==[(1,1,1)]
     from normalized_fields import validate_relations
     validate_relations(d)
     assert d.execute('SELECT file_id FROM mail_attachments ORDER BY ordinal').fetchall()==[(x[0],) for x in attached]

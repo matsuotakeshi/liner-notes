@@ -27,6 +27,8 @@ TABLES={
  'mmm_scanlist':'user INTEGER NOT NULL CHECK(user>0),position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 64),board INTEGER NOT NULL CHECK(board BETWEEN 1 AND 1024),PRIMARY KEY(user,position),UNIQUE(user,board)',
  'mmm_signatures':'user INTEGER PRIMARY KEY CHECK(user>0),body TEXT NOT NULL CHECK(length(CAST(body AS BLOB))<=2048),automatic INTEGER NOT NULL CHECK(automatic IN (0,1))',
  'big_model_scanlist':'user INTEGER NOT NULL CHECK(user>0),position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 64),board INTEGER NOT NULL CHECK(board BETWEEN 1 AND 1024),PRIMARY KEY(user,position),UNIQUE(user,board)',
+ 'wwiv_scanlist':'user INTEGER NOT NULL CHECK(user>0),position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 64),board INTEGER NOT NULL CHECK(board BETWEEN 1 AND 1024),PRIMARY KEY(user,position),UNIQUE(user,board)',
+ 'erika_scanlist':'user INTEGER NOT NULL CHECK(user>0),position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 64),board INTEGER NOT NULL CHECK(board BETWEEN 1 AND 1024),PRIMARY KEY(user,position),UNIQUE(user,board)',
  'mmm_scan_rules':'user INTEGER NOT NULL CHECK(user>0),position INTEGER NOT NULL CHECK(position BETWEEN 1 AND 64),board INTEGER NOT NULL CHECK(board BETWEEN 0 AND 1024),pattern TEXT NOT NULL CHECK(length(pattern)<=31),excluded INTEGER NOT NULL CHECK(excluded IN (0,1)),mode INTEGER NOT NULL CHECK(mode IN (0,1,2)),PRIMARY KEY(user,position)',
  'delegated':'board INTEGER,gid INTEGER,PRIMARY KEY(board,gid)',
  'group_moves':'board INTEGER PRIMARY KEY,actor INTEGER,source INTEGER,destination INTEGER,done INTEGER',

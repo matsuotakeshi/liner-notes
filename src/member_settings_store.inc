@@ -66,7 +66,7 @@ int member_settings_repository_ui_save(uint32_t user,const char *name) {
 }
 int member_settings_repository_check_get(uint32_t user,unsigned kind,const char *scope,uint64_t *stamp) {
     if(!stamp)return 0;
-    *stamp=0;if(!user || kind>MEMBER_CHECK_WWIV_FILES || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope))return 0;
+    *stamp=0;if(!user || kind>=MEMBER_CHECK_KIND_COUNT || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope))return 0;
     sqlite3_stmt *s=member_settings_statement(*scope?"SELECT stamp FROM news_scoped WHERE user=? AND kind=? AND scope=?":"SELECT stamp FROM news WHERE user=? AND kind=?");if(!s)return 0;
     int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK && sqlite3_bind_int(s,2,(int)kind)==SQLITE_OK;
     if(ok && *scope)ok=sqlite3_bind_text(s,3,scope,-1,SQLITE_TRANSIENT)==SQLITE_OK;
@@ -81,7 +81,7 @@ int member_settings_repository_check_get(uint32_t user,unsigned kind,const char 
     return ok;
 }
 int member_settings_repository_check_save(uint32_t user,unsigned kind,const char *scope,uint64_t stamp) {
-    if(!user || kind>MEMBER_CHECK_WWIV_FILES || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope) || stamp>INT64_MAX)return 0;
+    if(!user || kind>=MEMBER_CHECK_KIND_COUNT || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope) || stamp>INT64_MAX)return 0;
     sqlite3_stmt *s=member_settings_statement(*scope?"INSERT INTO news_scoped(user,kind,stamp,scope) VALUES(?,?,?,?) ON CONFLICT(user,kind,scope) DO UPDATE SET stamp=max(stamp,excluded.stamp)":"INSERT INTO news VALUES(?,?,?) ON CONFLICT(user,kind) DO UPDATE SET stamp=max(stamp,excluded.stamp)");if(!s)return 0;
     int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK && sqlite3_bind_int(s,2,(int)kind)==SQLITE_OK && sqlite3_bind_int64(s,3,(sqlite3_int64)stamp)==SQLITE_OK;
     if(ok && *scope)ok=sqlite3_bind_text(s,4,scope,-1,SQLITE_TRANSIENT)==SQLITE_OK;
@@ -90,7 +90,7 @@ int member_settings_repository_check_save(uint32_t user,unsigned kind,const char
     return ok;
 }
 int member_settings_repository_sequencer_set(uint32_t user,unsigned kind,uint64_t stamp) {
-    if(!user || (kind<MEMBER_CHECK_MMM || kind>MEMBER_CHECK_WWIV_FILES) || stamp>INT64_MAX)return 0;
+    if(!user || (kind<MEMBER_CHECK_MMM || kind>=MEMBER_CHECK_KIND_COUNT) || stamp>INT64_MAX)return 0;
     sqlite3_stmt *s=member_settings_statement(
         "INSERT INTO news(user,kind,stamp) VALUES(?,?,?) ON CONFLICT(user,kind) DO UPDATE SET stamp=excluded.stamp");
     if(!s)return 0;

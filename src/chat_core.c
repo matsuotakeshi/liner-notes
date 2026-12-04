@@ -113,6 +113,7 @@ int chat_core_presence(ChatCore *core,unsigned long id,uint32_t user,int room_on
         ChatPresenceRow *row=&out->rows[out->count++];
         row->connection=p->identity.connection;
         row->generation=p->generation;row->accepts_telegram=!p->deny && !muted(p,actor->identity.login);
+        row->in_chat=p->room;
         strcpy(row->login,p->identity.login);strcpy(row->name,p->identity.name);
         size_t length=strlen(p->identity.text);
         if(length>=sizeof(row->memo))length=0;

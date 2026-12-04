@@ -11,7 +11,7 @@ typedef struct { char kind; int replay; uint32_t user; unsigned long connection;
 typedef struct {
     unsigned long connection;
     uint64_t generation;
-    int accepts_telegram;
+    int accepts_telegram,in_chat;
     char login[33],name[81],memo[81];
 } ChatPresenceRow;
 typedef struct { unsigned count; ChatPresenceRow rows[CONNECTION_MAX]; } ChatPresence;

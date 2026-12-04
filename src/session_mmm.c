@@ -4,6 +4,8 @@
 #include "session_net_cock.h"
 #include "session_vs.h"
 #include "session_wwiv.h"
+#include "session_erika_k.h"
+#include "menu.h"
 #include "mmm_input.h"
 #include "editor_core.h"
 #include "zmodem_host.h"
@@ -56,6 +58,7 @@ void mmm_prompt(Session *s) {
     if(net_cock_active(s) && net_cock_prompt(s))return;
     if(vs_active(s) && vs_prompt(s))return;
     if(wwiv_active(s) && wwiv_prompt(s))return;
+    if(erika_active(s) && erika_prompt(s))return;
     static const char *const inputs[]={
         NULL,"ID> ","Password> ","Board password> ","Title> ","Text> ",
         "Editor>> ","Base note #> ","Response number> ","Title search> ","File board password> "
@@ -82,6 +85,7 @@ void mmm_menu(Session *s,int requested) {
     if(net_cock_active(s)) { net_cock_menu(s,requested);return; }
     if(vs_active(s)) { vs_menu(s,requested);return; }
     if(wwiv_active(s)) { wwiv_menu(s,requested);return; }
+    if(erika_active(s)) { erika_menu(s,requested);return; }
     (void)requested;
     if(!s->core.user) { mmm_say(s,"Login required. login ID / register ID / ?\r\n",
                               "ログインが必要です。login ID / register ID / ?\r\n");return; }
@@ -238,7 +242,7 @@ void mmm_ui_boards(Session *s,uint32_t cursor) {
     if(!q)return;
     MmmUi *m=mmm_state(s);
     q->action='B';q->number=m->parent;q->cursor=cursor;
-    q->scope=(ktbbs_active(s) || wwiv_active(s)) && !m->parent;
+    q->scope=(ktbbs_active(s) || wwiv_active(s) || (erika_active(s) && erika_view(s)->map)) && !m->parent;
     if(mmm_submit(s,q,JOB_BOARDS)) {
         m->screen=NOTES_SCREEN;
         m->row_count=m->next=0;m->listed_groups=0;
@@ -392,6 +396,7 @@ static void editorial(Session *s,char *text) {
     }
     if(!strcmp(text,"w")) {
         if(wwiv_active(s) && wwiv_sysop_editor_send(s))return;
+        if(erika_active(s) && erika_sysop_editor_send(s))return;
         if(m->signature_editing) {
             if(strlen(m->body)>MMM_SIGNATURE_MAX) {
                 mmm_say(s,"Signature exceeds 2048 bytes.\r\n","署名は2048バイト以内です。\r\n");return;
@@ -494,6 +499,7 @@ static void editorial(Session *s,char *text) {
     }
 syntax:
     if(mmm_original_profile(s)) { mmm_editor_panel(s);return; }
+    if(erika_active(s)) { erika_editor_help(s);return; }
     mmm_say(s,"l/p [range], a/u, i[number], d[range], r[range] OLD NEW, s draft, w, q\r\n",
           "l/p [範囲]、a/u、i[行]、d[範囲]、r[範囲] 旧 新、s 下書き、w 保存、q 破棄\r\n");
 }
@@ -883,7 +889,8 @@ static int extensions_available(const Session *s) {
         (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question==KT_READY) &&
         (!big_model_active(s) || big_model_ready(s)) &&
         (!wani_active(s) || wani_ready(s)) &&
-        (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) && (!wwiv_active(s) || wwiv_ready(s));
+        (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
+        (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
 }
 
 void mmm_extensions_hint(Session *s) {
@@ -954,6 +961,9 @@ static void line(Session *s,char *text,size_t size) {
     if(wwiv_active(s) && wwiv_secret(s)) {
         wwiv_password(s,text);mmm_prompt(s);return;
     }
+    if(erika_active(s) && erika_secret(s)) {
+        erika_password(s,text);mmm_prompt(s);return;
+    }
     switch(m->input) {
     case INPUT_PASSWORD: case INPUT_BOARD_PASSWORD: send_password(s,text);break;
     case INPUT_FILE_PASSWORD: {
@@ -1017,6 +1027,7 @@ static void line(Session *s,char *text,size_t size) {
         else if(net_cock_active(s))net_cock_line(s,text);
         else if(vs_active(s))vs_line(s,text);
         else if(wwiv_active(s))wwiv_line(s,text);
+        else if(erika_active(s))erika_line(s,text);
         else command(s,text);
         break;
     }
@@ -1275,6 +1286,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         if(net_cock_active(s))net_cock_login(s,r);
         else if(vs_active(s))vs_enter(s);
         else if(wwiv_active(s))wwiv_enter(s);
+        else if(erika_active(s))erika_enter(s,r);
         else { mmm_menu(s,1);mmm_prompt(s); }
         return;
     }
@@ -1283,6 +1295,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         if(vs_active(s))vs_result(s,job,r,projection);
         if(net_cock_active(s))net_cock_result(s,job,r,projection);
         if(wwiv_active(s))wwiv_result(s,job,r,projection);
+        if(erika_active(s)) {
+            erika_result(s,job,r,projection);
+            if(job==JOB_ERIKA_SCAN_INDEX && s->core.pending)return;
+        }
         if(job==JOB_STREAM_READ) { mmm_prompt(s);return; }
         if(job==JOB_STREAM_SEEN) { m->stream_seen=0;mmm_stream_pause(s); }
         if(job==JOB_NAMED || job==JOB_BOARD || job==JOB_UNLOCK ||
@@ -1308,6 +1324,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_BOARDS:
         if(page && page->kind==OPERATION_PAGE_BOARDS) {
             if(wwiv_active(s))wwiv_result(s,job,r,projection);
+            else if(erika_active(s))erika_boards(s,&page->data.boards);
             else if(net_cock_active(s))net_cock_boards(s,&page->data.boards);
             else render_boards(s,&page->data.boards);
         }
@@ -1330,6 +1347,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             if(net_cock_active(s)) { net_cock_board(s);break; }
             if(vs_active(s)) { vs_board(s);break; }
             if(wwiv_active(s)) { wwiv_board(s);break; }
+            if(erika_active(s)) { erika_board_ready(s);break; }
             if(m->action==OPEN_POST)mmm_ui_prepare_post(s,0);
             else if(m->action==OPEN_INDEX)index_page(s,0);
             else if(m->action==OPEN_BASE)mmm_ui_browse(s,BROWSE_EXACT,0,m->target,0,0);
@@ -1346,6 +1364,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_WWIV_NEXT: case JOB_WWIV_BODY: case JOB_WWIV_SEEN:
     case JOB_WWIV_SYSOP_MAIL: case JOB_WWIV_ACTIVITY:
         wwiv_result(s,job,r,projection);break;
+    case JOB_ERIKA_SETTINGS: case JOB_ERIKA_INDEX: case JOB_ERIKA_SCAN_BOARDS:
+    case JOB_ERIKA_SCAN_INDEX: case JOB_ERIKA_APPEND_PAGE: case JOB_ERIKA_BODY:
+    case JOB_ERIKA_SEEN: case JOB_ERIKA_ACTIVITY: case JOB_ERIKA_SYSOP_MAIL:
+        erika_result(s,job,r,projection);break;
     case JOB_VS_PAGE: case JOB_VS_BODY: case JOB_VS_MARK: case JOB_VS_SETTING: case JOB_VS_LOOKUP: case JOB_VS_TOPIC:
         vs_result(s,job,r,projection);break;
     case JOB_NET_PAGE: case JOB_NET_HEADER: case JOB_NET_BODY: case JOB_NET_SEEN:
@@ -1442,7 +1464,8 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         char text[48];snprintf(text,sizeof(text),"Saved #%u\r\n",s->core.current);
         session_impl_queue_text(s,text);mmm_clear_composition(m);m->input=INPUT_NONE;
         if(vs_active(s))vs_result(s,job,r,projection);
-        if(m->screen==INDEX_SCREEN && !ktbbs_active(s) && !big_model_active(s) && !wani_active(s))index_page(s,m->page_start);
+        if(m->screen==INDEX_SCREEN && !ktbbs_active(s) && !big_model_active(s) &&
+           !wani_active(s) && !erika_active(s))index_page(s,m->page_start);
         break;
     }
     case JOB_MAIL:
@@ -1545,9 +1568,11 @@ static SessionUiSnapshot snapshot(const Session *s) {
     return (SessionUiSnapshot){.language=m->language,.menu=1,
         .secret=m->input==INPUT_PASSWORD || m->input==INPUT_BOARD_PASSWORD || m->input==INPUT_FILE_PASSWORD ||
                  (big_model_active(s) && big_model_secret(s)) || (wani_active(s) && wani_secret(s)) ||
-                 (net_cock_active(s) && net_cock_secret(s)) || (wwiv_active(s) && wwiv_secret(s)),
+                 (net_cock_active(s) && net_cock_secret(s)) || (wwiv_active(s) && wwiv_secret(s)) ||
+                 (erika_active(s) && erika_secret(s)),
         .editing=(m->input>=INPUT_TITLE && m->input<=INPUT_EDITOR) || m->input==INPUT_KTBBS_CONFIRM,
-        .chatting=m->chatting,.chat_pending=m->job==JOB_CHAT,.automatic=vs_active(s) && vs_automatic(s)};
+        .chatting=m->chatting,.chat_pending=m->job==JOB_CHAT,
+        .automatic=(vs_active(s) && vs_automatic(s)) || (erika_active(s) && erika_automatic(s))};
 }
 
 static void enter(Session *s,int initial,int interactive,Language language) {
@@ -1561,9 +1586,14 @@ static void enter(Session *s,int initial,int interactive,Language language) {
     if(initial) {
         char greeting[64];snprintf(greeting,sizeof(greeting),"RTBBS-PROBE %lu\r\n",s->core.id);
         session_impl_queue_text(s,greeting);
+        if(erika_active(s)) {
+            session_impl_queue_text(s,banner_text());
+            session_impl_queue_text(s,login_text(0));
+        }
     }
     if(vs_active(s) && s->core.user)vs_enter(s);
     else if(wwiv_active(s) && s->core.user)wwiv_enter(s);
+    else if(erika_active(s) && s->core.user)erika_enter(s,NULL);
     else if(net_cock_active(s) && s->core.user)((NetCockUi *)m)->restore_mode=1;
     else { mmm_menu(s,1);mmm_prompt(s); }
 }
@@ -1573,7 +1603,8 @@ static int can_leave(const Session *s) {
     return m->screen==MAIN_SCREEN && m->input==INPUT_NONE && !m->application.step &&
            (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question==KT_READY) &&
            (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
-           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) && (!wwiv_active(s) || wwiv_ready(s));
+           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
+           (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
 }
 
 static void cleanup(Session *s,int reason,int notify_revocation) {
@@ -1587,12 +1618,16 @@ static void cleanup(Session *s,int reason,int notify_revocation) {
 }
 
 static void noop(Session *s) { (void)s; }
-static void scan_stop(Session *s) { if(vs_active(s))vs_scan_stop(s); }
+static void scan_stop(Session *s) {
+    if(vs_active(s))vs_scan_stop(s);
+    if(erika_active(s)) { erika_stop(s);mmm_prompt(s); }
+}
 static void refresh_board_list(Session *s) {
     MmmUi *m=mmm_state(s);
     if(ktbbs_active(s))ktbbs_clear_page(s);
     if(big_model_active(s))big_model_clear_page(s);
     if(wwiv_active(s))wwiv_refresh(s);
+    if(erika_active(s))erika_stop(s);
     if(wani_active(s))((WaniUi *)m)->row_count=0;
     if(m->screen==NOTES_SCREEN || m->screen==INDEX_SCREEN)m->row_count=m->next=0;
     if(m->screen==NEW_SCREEN)m->row_count=0;
@@ -1699,13 +1734,16 @@ static void tick(Session *s,uint64_t now) {
     if(net_cock_active(s) && !s->core.pending)net_cock_tick(s);
     if(vs_active(s) && !s->core.pending)vs_tick(s);
     if(wwiv_active(s))wwiv_tick(s);
+    if(erika_active(s))erika_tick(s);
     NotificationAudience audience=mail_audience(s);
     uint32_t arrivals=notification_mail_take(&mmm_state(s)->notifications,&audience);
     if(arrivals) { mmm_say(s,"\r\nNew mail has arrived.\r\n","\r\n新着メールがあります。\r\n");mmm_prompt(s); }
 }
 static int keep_position(Session *s,const OperationResult *r) {
     (void)r;const MmmUi *m=mmm_view(s);
-    return (wwiv_active(s) && wwiv_keep_board(s)) || (m->job==JOB_BOARD && open_new_only(m)) || m->job==JOB_STREAM_READ || m->job==JOB_NOTE_DRAFT || m->job==JOB_PFILE_APPEND;
+    return (wwiv_active(s) && wwiv_keep_board(s)) || (erika_active(s) && m->job==JOB_ERIKA_BODY) ||
+           (m->job==JOB_BOARD && open_new_only(m)) || m->job==JOB_STREAM_READ ||
+           m->job==JOB_NOTE_DRAFT || m->job==JOB_PFILE_APPEND;
 }
 static int uppercase(const Session *s,const char *line,size_t size) { (void)s;(void)line;(void)size;return 0; }
 
@@ -1799,6 +1837,11 @@ const SessionUiAdapter *session_ui_vs(void) {
 }
 const SessionUiAdapter *session_ui_wwiv(void) {
     static const SessionUiAdapter adapter=NOTES_ADAPTER("wwiv",sizeof(WwivUi),NULL,NULL,wwiv_help);
+    return &adapter;
+}
+
+const SessionUiAdapter *session_ui_erika_k(void) {
+    static const SessionUiAdapter adapter=NOTES_ADAPTER("erika-k",sizeof(ErikaUi),NULL,NULL,erika_help);
     return &adapter;
 }
 #undef NOTES_ADAPTER
