@@ -2,6 +2,7 @@
 """Run unchanged native suites concurrently through the existing CI SSH keys."""
 import argparse
 import base64
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 import hashlib
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -220,6 +222,23 @@ def run_parallel(targets, task):
     return sorted(results, key=lambda row: row["target"])
 
 
+@contextmanager
+def vm_scope(target):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(2400)
+        connection.connect("/run/ci-vm-platform/scope.sock")
+        connection.sendall(json.dumps({"target": target, "handoff": True}).encode() + b"\n")
+        with connection.makefile("rb") as stream:
+            if json.loads(stream.readline(256)) != {"ready": True}:
+                raise RuntimeError("VM admission failed")
+            try:
+                yield
+            finally:
+                connection.sendall(b'{"done":true}\n')
+                if json.loads(stream.readline(256)) != {"released": True}:
+                    raise RuntimeError("VM release failed")
+
+
 def all_passed(results, targets, sha, suite="core"):
     return (len(results) == len(targets) and {r.get("target") for r in results} == set(targets)
             and all(r.get("status") == "passed" and r.get("source_sha") == sha and r.get("suite", "core") == suite for r in results))
@@ -255,9 +274,23 @@ def main():
         signal.signal(signum, lambda signum, frame: cancelled.set())
     targets = list(DEFAULT_TARGETS) if args.target == "all" else [args.target]
     started = time.monotonic()
-    results = run_parallel(targets, lambda target: execute_target(
-        target, archive, digest, sha, output, cancelled, args.suite,
-        telnet_start_timeout=args.telnet_start_timeout))
+    def native(target):
+        return execute_target(target, archive, digest, sha, output, cancelled, args.suite,
+                              telnet_start_timeout=args.telnet_start_timeout)
+
+    if os.environ.get("CI_VM_SCOPES") == "1":
+        results = []
+        for target in targets:
+            if cancelled.is_set():
+                break
+            try:
+                with vm_scope("debian13" if target == "debian" else target):
+                    result = native(target)
+            except (OSError, ValueError, RuntimeError) as exc:
+                result = {"target": target, "status": "failed", "error": str(exc)}
+            results.append(result)
+    else:
+        results = run_parallel(targets, native)
     ok = all_passed(results, targets, sha, args.suite) and not cancelled.is_set()
     report = {"suite": args.suite, "source_sha": sha, "archive_sha256": digest, "ok": ok,
               "targets": targets, "duration_seconds": round(time.monotonic() - started, 3), "results": results}
@@ -268,7 +301,7 @@ def main():
             stream.write("## Native CI: " + sha + "\n\n| OS | Result | Seconds |\n| --- | --- | --- |\n")
             for row in results:
                 stream.write("| " + row["target"] + " | " + row["status"] + " | " + str(row.get("duration_seconds", "-")) + " |\n")
-            stream.write("\nParallel wall time: " + str(report["duration_seconds"]) + " seconds.\n")
+            stream.write("\nElapsed time: " + str(report["duration_seconds"]) + " seconds.\n")
     print(json.dumps(report), flush=True)
     return 0 if ok else 1
 

@@ -1,6 +1,6 @@
 name: Multi-OS Native CI
 
-# One existing runner coordinates three remote suites concurrently.
+# The runner releases each remote suite's VM before acquiring the next one.
 # Never dispatch private-LAN code from a PR or a non-main ref.
 on:
   push:
@@ -16,15 +16,17 @@ jobs:
     uses: ./.github/workflows/change-scope.yml
   native:
     needs: changes
-    name: Parallel FreeBSD / Rocky / Debian 13 regression
+    name: FreeBSD / Rocky / Debian 13 regression
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.changes.outputs.build == 'true' }}
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 60
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Run native suites through existing CI SSH accounts
+        env:
+          CI_VM_SCOPES: '1'
         run: python3 ci/native_ci.py --target all --output "$RUNNER_TEMP/native-results"
       - name: Retain OS logs and exact-commit results
         if: ${{ always() }}
