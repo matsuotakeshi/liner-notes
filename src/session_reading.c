@@ -65,6 +65,8 @@ int session_impl_article_command(Session *s,char *line) {
         BoardRequest q={0}; q.op=!strncmp(line,"BOARDS",6)?'b':'j'; q.number=1;
         const char *arg=q.op=='b'?(line[6]?line+7:NULL):line+6;
         if(arg) { const char *tail; if(!session_impl_number_arg(arg,&q.number,&tail)||*tail) { session_impl_emit(s,"ERR board number\r\n"); return 1; } }
+        if(q.op=='b' && rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector && !*s->connection.connector_token)
+            q.action='T';
         session_impl_submit(s,&q);
     } else if(!strcmp(line,"SEEN") || !strncmp(line,"SEEN ",5) || !strcmp(line,"UNSEEN") || !strncmp(line,"UNSEEN ",7) ||
               !strcmp(line,"UNREAD") || !strncmp(line,"UNREAD ",7) || !strcmp(line,"NEW") || !strncmp(line,"NEW ",4)) {

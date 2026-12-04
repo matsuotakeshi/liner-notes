@@ -110,12 +110,18 @@ void mmm_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,2,{"Number","Select board","番号でボード選択"},{"L","More","続き"},
             {".","Up","上へ"},{"/","Main menu","主メニュー"});
         break;
-    case BOARD_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"1","Open","読む"},{"2","Post","投稿"},{"3","Sub-boards","子ボード"},
-            {"draft","Draft","下書き"},{".","Back","戻る"});
+    case BOARD_SCREEN: {
+        const SessionMenuItem board_items[]={
+            {"1","Open","読む"},{"2","Post","投稿"},{"draft","Draft","下書き"},{".","Back","戻る"}
+        };
+        if(mmm_view(s)->board_has_children)
+            SESSION_MENU_ITEMS(s,3,board_items[0],board_items[1],{"3","Sub-boards","子ボード"},
+                board_items[2],board_items[3]);
+        else session_menu_items(s,3,board_items,sizeof(board_items)/sizeof(board_items[0]));
         SESSION_MENU_ITEMS(s,1,{"retitle NOTE TITLE","Rename article","記事の題名変更"},
             {"withdraw NOTE confirm","Withdraw article","記事を取り下げる"});
         break;
+    }
     case INDEX_SCREEN:
         SESSION_MENU_ITEMS(s,2,{"Number","Open article","番号で記事を開く"},{"Space/BS","Page","ページ移動"},
             {"f/F","Find/continue","検索／続行"},{"w","Post","投稿"},{"q","Close","閉じる"});
@@ -227,8 +233,13 @@ int mmm_submit(Session *s,OperationRequest *q,MmmJob job) {
 void mmm_ui_boards(Session *s,uint32_t cursor) {
     OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
     if(!q)return;
-    q->action='B';q->number=mmm_view(s)->parent;q->cursor=cursor;
-    if(mmm_submit(s,q,JOB_BOARDS))mmm_state(s)->screen=NOTES_SCREEN;
+    MmmUi *m=mmm_state(s);
+    q->action='B';q->number=m->parent;q->cursor=cursor;
+    q->scope=ktbbs_active(s) && !m->parent;
+    if(mmm_submit(s,q,JOB_BOARDS)) {
+        m->screen=NOTES_SCREEN;
+        m->row_count=m->next=0;m->listed_groups=0;
+    }
 }
 
 static void index_page(Session *s,uint32_t cursor) {
@@ -1090,9 +1101,11 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
         if(big_model_active(s))continue;
-        char text[128];snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
-        if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
+        const char *mark=row->has_children?" [+]":"";
+        char text[128];
+        if(ktbbs_active(s))snprintf(text,sizeof(text),"#%u  %s%s",row->id,row->title,mark);
+        else snprintf(text,sizeof(text),"%u  #%u  %s%s",i+1,row->id,row->title,mark);
+        session_menu_wrap(s,text);
     }
     if(big_model_active(s))big_model_boards(s,page);
     mmm_menu(s,1);
@@ -1287,6 +1300,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_NAMED: if(r->service_number)mmm_ui_board(s,r->service_number);break;
     case JOB_UNLOCK: mmm_ui_board(s,m->board_target);break;
     case JOB_BOARD:
+        m->board_has_children=r->board_has_children;
         if(r->service_action=='1') { m->lock=r->board_grant;m->input=INPUT_BOARD_PASSWORD; }
         else if(r->service_action=='7')mmm_ui_subboards(s,r->board);
         else if(open_new_only(m)) {

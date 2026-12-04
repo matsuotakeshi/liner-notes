@@ -84,12 +84,13 @@ static void message_menu(Session *s,int tree) {
     navigation[]={{"ID / name","Choose board","番号／名前で選択"},{".","Parent tree","親階層へ"},
         {"*","All descendants","配下一覧"},{"+","Current level","現在の階層"},{"Q","Main menu","主メニュー"}},
     back[]={{"*","Child boards","子ボード"},{".","Message tree","ツリーへ"},{"Q","Main menu","主メニュー"}};
+    unsigned first=mmm_view(s)->board_has_children?0:1;
     if(tree)VS_GROUPS(s,"VS | Message tree","VS | メッセージツリー",
         {"Read news","ニュース",news,2},VS_GROUP("Pointer","ポインタ",pointer),
         VS_GROUP("Commands","操作",tree_tools),VS_GROUP("Board navigation","ボード移動",navigation));
     else VS_GROUPS(s,"VS | Message board","VS | メッセージボード",
         VS_GROUP("News and writing","ニュース・投稿",news),VS_GROUP("Pointer","ポインタ",pointer),
-        VS_GROUP("Commands","操作",board_tools),VS_GROUP("Navigation","移動",back));
+        VS_GROUP("Commands","操作",board_tools),{"Navigation","移動",back+first,3-first});
 }
 
 static void read_menu(Session *s) {
