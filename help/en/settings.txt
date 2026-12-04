@@ -19,12 +19,14 @@ D in Settings displays actual language, editor, menu verbosity, paging, screen d
 Line numbering (editor M / /M) and PROTOCOL are included in PREFS SAVE/LOAD, login restoration and normal disconnect saving. Abrupt process failure or revoked credentials can prevent a save.
 UI lists the current terminal UI and permitted choices. Use UI number or UI name, UI CANCEL to keep the current UI, or UI RESET to restore the station default. Member choices are saved. Use the main menu after completing any edit, transfer or game. FIXED stations do not offer a switch.
 
+In board lists, RTBBS and KTBBS show every accessible board at the same level. In a hierarchy, [+] marks a board with accessible children; select it to find the child-board command. In MMM/MASH use 3, and . to go up. Shared boards follow the same visibility rules.
+
 UI shows available profiles. UI mash selects MASH when the station permits it. The default is RTBBS unless configured otherwise. In MASH, log in, use 9 for the guide, cmdlst for commands and COMMAND -? for syntax.
-UI ktbbs selects the KTBBS profile when the station allows it. At MAIN, ? displays the bilingual KTBBS guide. R opens board selection, E opens the posting menu, and ! opens Liner Notes extensions.
+UI ktbbs selects the KTBBS profile when the station allows it. At MAIN, ? displays the bilingual KTBBS guide. R then ? lists all accessible boards, including descendants. Choose the displayed board ID (with or without #); L continues. E opens posting and ! opens Liner Notes extensions.
 
 Use UI big-model when enabled. B opens SIGs, N/O/X explore new articles, T sends a telegram, ? shows help, and + opens Liner Notes extensions.
 
 Use UI wani-bbs when enabled. b opens boards or lists child boards when inside a board. p opens files, s opens settings, g opens games, topic opens the message board, and ? describes the current screen.
 
 Use UI vs when enabled. B opens boards, * lists child boards inside a board, N reads news, NA streams it, and U > B > N NUMBER or N RELATED changes its order. J and DJ are unavailable.
-Use UI net-cock when enabled. MODE MENU selects numbered menus and MODE COMMAND selects commands. BREAD opens boards, GROUP row lists child boards within a group, R reads the body, and EXCOM lists Liner Notes extensions.
+Use UI net-cock when enabled. MODE MENU selects numbered menus and MODE COMMAND selects commands. BREAD opens boards. [+] marks a board with accessible children. Use GROUP row within a group, or GROUP in the read screen, and 0 in a board list to go up. R reads the body and EXCOM lists Liner Notes extensions.

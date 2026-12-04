@@ -240,4 +240,3 @@ def run(binary):
 
 if __name__ == "__main__":
     run(str(Path(sys.argv[1]).resolve()))
-
