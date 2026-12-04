@@ -96,7 +96,7 @@ Linuxでは `/etc/liner-notes/liner-notes.env` の既存の `LINER_NOTES_OPTIONS
 ```sh
 liner_notes_ui_policy="MEMBERS"
 liner_notes_ui_default="rtbbs"
-liner_notes_ui_allow="rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"
+liner_notes_ui_allow="rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k"
 service liner_notes restart
 service liner_notes status
 ```
@@ -106,7 +106,7 @@ MMMを既定にする場合は `liner_notes_ui_default="mmm"` に変更します
 Linuxでは既存の環境ファイルにある完全なオプション文字列の**PORTの前**へ、次の部分を追加します。これは既存の行全体を置き換える例ではありません。
 
 ```text
---ui-policy MEMBERS --ui-default rtbbs --ui-allow rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv
+--ui-policy MEMBERS --ui-default rtbbs --ui-allow rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k
 ```
 
 LinuxでMMMを既定とするには `--ui-default mmm`、固定は `--ui-policy FIXED` とします。`FIXED` は切替を許可しません。

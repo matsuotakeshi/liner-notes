@@ -95,6 +95,7 @@ generation, links, search and offline parity remain required.
 | WANI-BBS | 階層。b／cd /board | 親で小文字 b、cd .. で上位 | [WANI-BBS資料](WANI_BBS_REFERENCE.md) の仮想ディレクトリ型操作。マルチノーツはボード内の別の表示方式 |
 | NET-COCK | 階層。BREAD | ルートで表示文字、グループ内で GROUP 行番号、読書画面で GROUP。一覧の 0 で上位 | [原典調査](NET_COCK_REFERENCE.md) のグループ選択。再帰的な下位グループは共通階層への対応 |
 | VS | 階層。B からメッセージツリー | 親の *、. で上位 | [VS原典調査](VS_REFERENCE.md) のメッセージツリーとボードの区別 |
+| 絵理香K版風 | 階層。1／BM でボード・フォーラム | 親の SUB で下位、BX で親の記事。MA は可視マップ | [絵理香K版資料](ERIKA_K_REFERENCE.md) の Ver1.93 のフォーラムと BJ を参照 |
 | WebUI | 全可視ボードをパス表記で表示 | 項目を直接選択 | 既存のWebコネクタからページを読み、取得済みの可視ボード名でパスを構成 |
 
 ### Coreとの境界

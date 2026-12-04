@@ -577,6 +577,17 @@
       ]
     },
     {
+      "id": "ui-erika-k",
+      "title": "絵理香K版風UIの使い方",
+      "chapter": 3,
+      "sources": [
+        "docs/development/core/ERIKA_K_REFERENCE.md",
+        "src/session_erika_k.c",
+        "src/session_erika_k_board.c",
+        "tests/test_erika_k_ui.py"
+      ]
+    },
+    {
       "id": "web-users",
       "title": "WebUIを使う",
       "chapter": 3,

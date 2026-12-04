@@ -6522,6 +6522,9 @@
     ],
     "help/ja/wwiv.txt": [
       "ui-wwiv"
+    ],
+    "help/ja/erika-k.txt": [
+      "ui-erika-k"
     ]
   },
   "publication": "Only docs/manual/manifest.json is published. Root compatibility documents and archive/evidence are excluded.",
@@ -6572,6 +6575,7 @@
     "help/en/settings.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
     "help/en/sigop.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
     "help/en/unread.txt": "English equivalent of Japanese runtime HELP; compared with current implementation; consolidated into Japanese canonical chapters.",
-    "help/en/wwiv.txt": "English equivalent of the WWIV terminal help; see ui-wwiv."
+    "help/en/wwiv.txt": "English equivalent of the WWIV terminal help; see ui-wwiv.",
+    "help/en/erika-k.txt": "English equivalent of the Erika-K terminal help; see ui-erika-k."
   }
 }
