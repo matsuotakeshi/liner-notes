@@ -43,10 +43,13 @@ class FixtureConfigTests(unittest.TestCase):
         for name in text_samples():
             self.assertEqual((assets / name).read_text(), name)
         self.assertFalse((assets / 'not-public.txt').exists())
-        edited = assets / 'help/ja/index.txt'
-        edited.write_text('operator help')
+        edited = [assets / name for name in ('help/ja/index.txt', 'help/ja/erika-k.txt', 'help/en/erika-k.txt')]
+        for path in edited:
+            self.assertTrue(path.is_file())
+            path.write_text('operator help')
         prepare_assets(self.root)
-        self.assertEqual(edited.read_text(), 'operator help')
+        for path in edited:
+            self.assertEqual(path.read_text(), 'operator help')
 
     def test_missing_help_sample_rejected_before_any_write(self):
         (self.root / 'usr/local/share/liner-notes/help/ja/index.txt.sample').unlink()
