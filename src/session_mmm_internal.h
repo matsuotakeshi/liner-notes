@@ -48,6 +48,7 @@ typedef struct {
     unsigned depth;
     uint32_t board_target, lock, target, next, page_start, rows[8];
     unsigned row_count;
+    int board_has_children,listed_groups;
     uint32_t note_parent;
     int topics;
     uint32_t root, article, reply_number, browse_root, number_seen, search_next;

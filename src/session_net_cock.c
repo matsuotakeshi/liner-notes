@@ -209,7 +209,7 @@ void net_cock_menu(Session *s,int requested) {
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
         NET_ROWS(s,{"Number","Select board","ボードを選択"});
-        if(u->common.row_count) {
+        if(u->common.listed_groups) {
             if(u->common.parent)NET_ROWS(s,{"GROUP N","Open child boards by row","行番号で子ボードを開く"});
             else NET_ROWS(s,{"A-O","Open group","グループを開く"});
         }
@@ -228,6 +228,7 @@ void net_cock_menu(Session *s,int requested) {
             {"Number","Select article","記事番号で選択"},{"P","Reply to current","現在の記事に返信"},
             {"F","Reply to last read","最後に読んだ記事に返信"},{"U","Go to reply source","返信元へ移動"},{"I","Return from reply source","移動前の記事へ戻る"},
             {"W","Write","新規投稿"},{"D","Request deletion","削除を確認"},{"Q","Exit","終了"});
+        if(u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
         return;
     case MAIL_SCREEN:
         session_menu_heading(s,"NET-COCK | Mail board","NET-COCK | メールボード");
@@ -347,12 +348,15 @@ void net_cock_board(Session *s) {
     u->selected=u->parent=u->last_read=u->list_cursor=0;u->history_count=0;
     u->common.screen=OPEN_SCREEN;
     if(u->write_board) { u->write_board=0;mmm_ui_prepare_post(s,0); }
-    else flat_page(s,0,0,u->scanning?NC_HEADER_BODY:NC_HEADERS);
+    else {
+        if(!u->scanning && u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
+        flat_page(s,0,0,u->scanning?NC_HEADER_BODY:NC_HEADERS);
+    }
 }
 
 void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=&nc(s)->common;
-    m->row_count=page->count;m->next=page->next;
+    m->row_count=page->count;m->next=page->next;m->listed_groups=0;
     if(m->parent)session_menu_heading(s,"Boards in group","グループ内の掲示板");
     else session_menu_heading(s,"Board groups","ボードグループ");
     if(!page->count)mmm_say(s,"No available boards.\r\n","選べる掲示板はありません。\r\n");
@@ -360,8 +364,11 @@ void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
         char text[128];
-        if(!m->parent)snprintf(text,sizeof(text),"%u/%c  #%u  %s\r\n",i+1,'A'+(int)i,row->id,row->title);
-        else snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
+        m->listed_groups|=row->has_children;
+        const char *mark=row->has_children?" [+]":"";
+        if(!m->parent && row->has_children)
+            snprintf(text,sizeof(text),"%u/%c  #%u  %s%s\r\n",i+1,'A'+(int)i,row->id,row->title,mark);
+        else snprintf(text,sizeof(text),"%u  #%u  %s%s\r\n",i+1,row->id,row->title,mark);
         session_menu_wrap(s,text);
     }
     net_cock_menu(s,1);
@@ -419,6 +426,11 @@ static void next_article(Session *s) {
 static void read_line(Session *s,NetInput c) {
     NetCockUi *u=nc(s);
     uint32_t id;
+    if(same(c.word,"GROUP") && !*c.argument) {
+        mmm_ui_subboards(s,s->core.board);
+        if(u->common.screen==NOTES_SCREEN)u->input=NC_BOARD_SELECT;
+        return;
+    }
     if(!*c.word || same(c.word,"R")) { body(s);return; }
     if(same(c.word,"V")) { u->continuous=1;body(s);return; }
     if(same(c.word,"Q") || !strcmp(c.word,"0")) { home(s);return; }

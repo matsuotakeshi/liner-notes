@@ -569,7 +569,8 @@ static void note_view(const BoardRequest *q,BoardResult *r) {
         if(result==ARTICLE_OK)OPERATION_PAGE(r,ARTICLES,articles,page);
     } else if(q->action=='B') {
         ArticleBoardsPage page;
-        result=article_board_children(&actor,q->number,q->cursor,&page);
+        result=article_board_catalog(&actor,q->scope?ARTICLE_BOARD_FLAT:ARTICLE_BOARD_TREE,
+                                     q->number,q->cursor,&page);
         if(result==ARTICLE_OK)OPERATION_PAGE(r,BOARDS,boards,page);
     } else if(q->action=='N') {
         uint32_t id;
@@ -1522,10 +1523,11 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         size_t pos=(size_t)snprintf(r->text,sizeof(r->text),"BOARDS\r\n");
         for(unsigned i=0;i<page.count;i++) {
             const ArticleBoardRow *row=&page.rows[i];
-            unsigned indent=row->depth>12?24:row->depth*2;char count[16];
+            unsigned depth=q->action=='T'?0:row->depth;
+            unsigned indent=depth>12?24:depth*2;char count[16];
             if(row->unread_known)snprintf(count,sizeof(count),"%u",row->unread);else strcpy(count,"-");
             pos+=(size_t)snprintf(r->text+pos,sizeof(r->text)-pos,"%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                (int)indent,"",row->id,row->parent,row->depth,row->writable?"yes":"no",count,row->title);
+                (int)indent,"",row->id,q->action=='T'?0:row->parent,depth,row->writable?"yes":"no",count,row->title);
         }
         (r->feedback.page_found=1,r->feedback.page_next=page.next,snprintf(r->text+pos,sizeof(r->text)-pos,"END NEXT %u\r\n",page.next));return;
     }
@@ -1535,7 +1537,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(result!=ARTICLE_OK) { post_result(result,r);return; }
         if(entry.password_board && q->action=='t')(r->feedback.failed=1,strcpy(r->text,"ERR try later\r\n"));
         else if(entry.password_board) { r->service_action='1';r->service_number=entry.id;r->board_grant=entry.password_board;strcpy(r->text,"BOARD PASSWORD\r\n"); }
-        else { r->board=entry.id;if(entry.menu)r->service_action='7';
+        else { r->board=entry.id;r->board_has_children=entry.has_children;if(entry.menu)r->service_action='7';
             if(q->structured)snprintf(r->service_text,sizeof(r->service_text),"%s",entry.title);
             snprintf(r->text,sizeof(r->text),"BOARD %u %.80s\r\n",entry.id,entry.title); }
         return;

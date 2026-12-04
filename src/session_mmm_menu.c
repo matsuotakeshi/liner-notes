@@ -139,7 +139,7 @@ static void mmm_notes_panel(Session *s,int board) {
         PAIR("scanlist","Scan list","巡回リスト","draft","Draft","下書き"),
         PAIR(".","Up","上へ","/","Main","主メニュー")
     };
-    static const MmmMenuRow selected[]={
+    MmmMenuRow selected[]={
         PAIR("[1]","Index","索引","[2]","Post","投稿"),
         PAIR("[3]","Sub-boards","子ボード","new","New notes","新着巡回"),
         PAIR("scanlist","Scan list","巡回リスト","draft","Draft","下書き"),
@@ -148,6 +148,7 @@ static void mmm_notes_panel(Session *s,int board) {
         PAIR("retitle ID TITLE","Rename","題名変更","withdraw ID confirm","Withdraw","取り下げ"),
         PAIR(".","Up","上へ","/","Main","主メニュー")
     };
+    if(!mmm_view(s)->board_has_children)selected[1].items[0]=(SessionMenuItem){0};
     if(board)PANEL(s,"MMM / Board","MMM / ボード",selected);
     else PANEL(s,"MMM / Notes","MMM / ノート",listing);
 }

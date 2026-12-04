@@ -116,14 +116,17 @@ static void ktbbs_board_layout(Session *s) {
     static const SessionMenuItem browse[]={
         {"R","Read","読書"},{"L","List titles","題名一覧"},{"S","Search","検索"}
     };
-    static const SessionMenuItem board[]={
+    SessionMenuItem board[]={
         {"#","Status","状態"},{"B","Sub-boards","子ボード"},{"0","Back","戻る"}
     };
+    const int has_children=mmm_view(s)->board_has_children;
+    if(!has_children)board[1]=board[2];
     static const SessionMenuItem article[]={
         {"I","Article number","番号指定"},{"#ID","Open article","記事を開く"}
     };
-    static const SessionMenuGroup groups[]={
-        GROUP("Browse","読む・探す",browse), GROUP("Board","掲示板",board),
+    const SessionMenuGroup groups[]={
+        GROUP("Browse","読む・探す",browse),
+        {"Board","掲示板",board,has_children?3:2},
         GROUP("Article number","記事番号",article)
     };
     session_menu_groups(s,"KTBBS | Read","KTBBS | 読書",groups,sizeof(groups)/sizeof(groups[0]));
@@ -182,7 +185,9 @@ void ktbbs_menu(Session *s,int requested) {
             ktbbs_main_layout(s);
         }
         break;
-    case NOTES_SCREEN: mmm_say(s,"Board number or name; ? list, L more, 0 back.\r\n","ボード番号・名前。? 一覧 L 続き 0 戻る。\r\n");break;
+    case NOTES_SCREEN:
+        mmm_say(s,"Board ID / name; ? list, L more, 0 back.\r\n",
+                  "ボードID／名前。? 一覧 L 続き 0 戻る。\r\n");break;
     case BOARD_SCREEN: ktbbs_board_layout(s);break;
     case INDEX_SCREEN: mmm_say(s,"Select displayed row, #ID opens an article, L more, 0 back.\r\n",
                                  "表示行の番号で選択。#ID は記事番号。L 続き 0 戻る。\r\n");break;
@@ -440,6 +445,9 @@ static int question_line(Session *s,char *line) {
     if(question==KT_READY)return 0;
     uint32_t id;
     if(!strcmp(line,"0") && question!=KT_TELEGRAM_TEXT && question!=KT_SEARCH_TEXT) {
+        if(question==KT_ARTICLE_BOARD && m->depth) {
+            m->parent=m->ancestors[--m->depth];mmm_ui_boards(s,0);return 1;
+        }
         k->question=KT_READY;
         if(question==KT_ARTICLE_BOARD || question==KT_FILE_BOARD)main_menu(s);
         return 1;

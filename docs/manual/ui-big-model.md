@@ -26,6 +26,8 @@ BIG-Model風UIはLiner Notesの独立実装です。実際に選択できるUI�
 
 旧来の自動ダウンロード、アンケート、ハムレット、BigMAP専用の動作は未対応です。端末入出力は既存のUTF-8を使います。
 
+`B` で最上位のSIGを表示します。`[+]` のあるボードで `B` を選ぶと直下の子ボードを一覧できます。`0` で上位へ戻り、`L` で続きのページへ進みます。局間の共有ボードも同じ経路で開けます。
+
 ## 関連する共通機能
 
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)
