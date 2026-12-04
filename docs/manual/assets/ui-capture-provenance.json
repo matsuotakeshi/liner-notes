@@ -1,20 +1,26 @@
 {
-  "product": "Liner Notes v0.76",
-  "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+  "product": "Liner Notes v0.76.4",
+  "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
   "environment": "isolated Linux CI, disposable test account",
   "method": "actual terminal output rendered as 80 x 24 cells",
-  "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46114618288",
+  "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46609377007",
   "images": {
-    "ui-big-model-en.png": "1677d0e3404170565625c70cf6e2743bdeb31c4197c14429431ba39fc31df89e",
-    "ui-big-model-ja.png": "55e27212a6bd944117547d66505c5f997a14a10bf7964e9db9ce9a92e91955f3",
-    "ui-ktbbs-en.png": "56c57cddecd4ccb6c57b89c8bd1d9d380a7ff1200f3e1a1071e87b6cc19c3dd4",
-    "ui-ktbbs-ja.png": "89c8a6fcff2ff5d8ee9325802b388202496ff4593e5a8642affc7df552ecf580",
-    "ui-mash-en.png": "568bdf13ddc91cbeac062f13590dd136f00a93c928c831a1763b5b196dd657ca",
-    "ui-mash-ja.png": "406569a53a9f757cd1f6b896e6b328b51f4e9556ab654b245acfefca041724bb",
-    "ui-rtbbs-en.png": "4a0d858e19d63fcb8b59ac1b3cfc8e62432639d83f327204743304af22f7bfb4",
-    "ui-rtbbs-ja.png": "d42d8ab8dea9ddf0c47d8a388c06eccf30b7118d44df1c9ac79e57abf9e91ef3",
-    "ui-wani-bbs-en.png": "40ce5f2ce39510826092eced1c7df397aae45eb1984facc3648814aa6f98a86c",
-    "ui-wani-bbs-ja.png": "6eaeed3934ee7af8d0beb73c22222e98f25f354186990a31e26c7a1404e6c12c"
+    "ui-rtbbs-en.png": "9f543232e30a511fd1dc7c530585e55bffdc085a15c9ea582f0a9f5598f766d5",
+    "ui-mmm-en.png": "1fdd7042ddb41d9866124f9f0d40a404e0784c071fc96a76943b8e633bdec381",
+    "ui-mash-en.png": "4cb9a6d0df0e2083892546497f795f315ab9eea12471e05c93d235e7a01d36c8",
+    "ui-ktbbs-en.png": "fd893aedd31ed857c09d69f72c411e8f9012a51ede11c05461196a84c0c98c82",
+    "ui-big-model-en.png": "968544be790659127608221cc17dfa054769dd2cf4e987973f4e68a8702db227",
+    "ui-wani-bbs-en.png": "99d1a7226832cb1c442c1c6918e82b40ac59d4c4d556aa9753f35546d078c009",
+    "ui-net-cock-en.png": "86a8f939f87039837b43dca1aa7096305d4c42ef3fdc4535a29e09a44ef800e7",
+    "ui-vs-en.png": "7910b11d9bab754ae894c2392de4bee1ca354fda93523172556172aa1b9c2336",
+    "ui-rtbbs-ja.png": "7745db855734a0571d576d73d729fe4254aa5105e141d6cd9218b3bfa2447b45",
+    "ui-mmm-ja.png": "853882ca51556f03536ab40439f1de3c0322b422abf295fcb90874313fb00508",
+    "ui-mash-ja.png": "273e9f6a8d1f569b21eca02121f407791e6d7d1327d62d92c0b4f23a1d5404b5",
+    "ui-ktbbs-ja.png": "77b9308548078df2155b4036ac7f3d85dc656dedc8f7cb2e27e33a80fab66ad3",
+    "ui-big-model-ja.png": "f904b1b6a3671a3cb1993b978f0ec0199dba48d1b908531aabc05db09d276af1",
+    "ui-wani-bbs-ja.png": "d98bbc871edeabf1c33d2d1a86273ae0dd9ffc8eb3e9322928ac50e0d3055de5",
+    "ui-net-cock-ja.png": "beb02c558aa76af4410a030e437b57bafb66e88ce34cb52a765fa2698109b9e3",
+    "ui-vs-ja.png": "e1f91392656944698fd1723047d78ad17a3cc617b19a7d575384c8bc11ca97e6"
   },
   "webui_capture": {
     "environment": "isolated FreeBSD fixture; disposable account and article",
@@ -29,68 +35,74 @@
     }
   },
   "article_capture": {
-    "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+    "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
     "environment": "isolated GitHub-hosted Linux, disposable account and articles",
     "method": "actual 80x24 terminal output rendered to image",
-    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46118937170",
+    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46609377007",
     "images": {
-      "ui-rtbbs-articles-ja.png": "fd8efb0ae654d0a2d6c551c9ffdd292542b4d9a8b604cf5d2f6eac18fa2a47d4",
-      "ui-rtbbs-articles-en.png": "1b3c96642e310c4ce5645440d5a1e33bb727454e651390d9367cc06cdd4ba02c",
-      "ui-mmm-articles-ja.png": "aa1a28f750a624a269ccf4b5d43c04d2fb08ab8e3f2b44e2b8b0d481a722107c",
-      "ui-mmm-articles-en.png": "6b96a215e2edb0eb32f834b456937cbf430f767241bc497181280711d63d1b0f",
-      "ui-mash-articles-ja.png": "dbc999327d90883ec98db7c5eced35a9b8b88466d8264c3da316db83d7a6327e",
-      "ui-mash-articles-en.png": "6e6a2959a25ab8b636e194d94337acd22cc6318b8569522f5c0fd83acc6cc790",
-      "ui-ktbbs-articles-ja.png": "6e9578ef7f55763256189b5e3e693679614269bf1351863aa3714e202192ccf3",
-      "ui-ktbbs-articles-en.png": "0e2145b222e66f59b68d72b0d4c83ba1bebad0b4d1a2f4f77cba5a41f0b15f96",
-      "ui-big-model-articles-ja.png": "90408623113f64839bb2e8a12204846c91da759375eaa22f51326488daa5df3f",
-      "ui-big-model-articles-en.png": "cda145ab1416e5a9bbd03250a42d735ca6b5afbf2b6f43b230ff73349d66b37d",
-      "ui-wani-bbs-articles-ja.png": "fb45a5ff344714cbf581d3d4ea2184d4a534165e68e704fb289fff5eb76381ed",
-      "ui-wani-bbs-articles-en.png": "55fa6d06b52a15321a2292d6509753530322786a44d40be91b1af72f16f5c6d6"
+      "ui-rtbbs-articles-en.png": "29cbe9ecae756a89e802a87213fe34d3149af701fef5332af08108525549cf78",
+      "ui-mmm-articles-en.png": "145addd74a6651206d5b75792de9bc20529a7df9230a818a768ed6fd173ab699",
+      "ui-mash-articles-en.png": "9d3443a38b7db1845f0dd5c4d0f838d1453e69adf5511f372b188120ab3e4b58",
+      "ui-ktbbs-articles-en.png": "7b2f07544d8800484f414f5f6f813a0d214f07563ef44dd982ca00bce80bd26c",
+      "ui-big-model-articles-en.png": "61cbc9f3d91ec7935577c85151fae4e9d27709fa47555700af411f0c480a98db",
+      "ui-wani-bbs-articles-en.png": "f6126778c6342871c3a73db3724435979b4d144415052cf60581904ce0d38fdd",
+      "ui-net-cock-articles-en.png": "20c7137e1b3802608d3aa9d117f49859b79d31230d421c745f0afbcd3352f28c",
+      "ui-vs-articles-en.png": "b068ec6600f4f72c27362dfb19d357ab69377eab8acf4d059f5fd936b87dccf5",
+      "ui-rtbbs-articles-ja.png": "27370ce95a2770f5bfa28691e0f9ef9e41a551edcfc7883e56122484049937fb",
+      "ui-mmm-articles-ja.png": "33f707d0e3d2265f660922fa35ab0e048430be1d17c02caf842f585eea098855",
+      "ui-mash-articles-ja.png": "43e597362dad581c7d5e7cd8b587c78fe31286953b1b59f457a27e810c9be0c6",
+      "ui-ktbbs-articles-ja.png": "08bfde501e3467392c3dbbdbb130087c851ce8441fec7a99eeb2f56c11952563",
+      "ui-big-model-articles-ja.png": "b21514d25ff23cc5cad591650c0e82679b2719af1573bbdbc10acddea7862181",
+      "ui-wani-bbs-articles-ja.png": "fae056e4c791c51fc0caa7e98f5a0b5098fba63933765f8ebb19f72d830be5e3",
+      "ui-net-cock-articles-ja.png": "cb92cdf7ea6580e01123fb53ea24ae1adfe03ed7973cef110127d68f59697698",
+      "ui-vs-articles-ja.png": "6b5b84cee808ae7d2b70c72c83d499fe93bd17d782c984e2e05dcce614f4d0bf"
     }
   },
   "tree_capture": {
-    "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+    "source_commit": "56646e06d6a6234b052bb8b7a7b15254268c693a",
     "environment": "isolated GitHub-hosted Linux, disposable account and articles",
     "method": "actual 80x24 terminal output rendered to image",
-    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46119162296",
+    "run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46609377007",
     "images": {
-      "ui-rtbbs-tree-ja.png": "4cdee86662a01e6e85217b8254aa8f8ff9e4cc4c6c09798f43f6dc69be448ef0",
-      "ui-rtbbs-tree-en.png": "c6d49798c541af0792aca82ef1fa960042f9fb26a03800c126024e66b4b89797"
+      "ui-rtbbs-tree-en.png": "352ee4e491587c56ab99d00d423c6531954b52b08713bf23a5cd8c7137a051c3",
+      "ui-rtbbs-tree-ja.png": "d27d09bbf98312189665e725d952eca57f73a1b0d4c93de453ce8fc67e36f375"
     }
   },
-  "mmm_menu_capture": {
-    "source_commit": "fca86f74664821d5c018e79867b9d99f70c1916a",
-    "baseline_commit": "e09d48daf9430bd2a78adf4a2b2c6007541859db",
-    "environment": "GitHub-hosted Ubuntu, local Telnet runtime and disposable member",
-    "method": "captured UTF-8 Telnet output rendered on an 80 x 24 grid",
-    "artifact": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46467243456/artifacts/15402301475",
-    "images": {
-      "ui-mmm-en.png": "4e42632d88abfc513d71f480085fab2133e20794f01cac0a4ca0c88a17b5993e",
-      "ui-mmm-ja.png": "1b237f31ef004a05ee9c4ded2258bb774a3fc4ebbf6f7e62196272fc21e1ed7f"
-    }
-  },
-  "net_cock_menu_capture": {
-    "source_commit": "990cfd66373be748141df7a02878bea92cd0fc1c",
-    "baseline_commit": "790ef460aa4d4236f77b15730c10f6c94f8920f6",
-    "environment": "isolated Alpine Linux VM, synthetic accounts and articles",
-    "method": "matched UTF-8 Telnet sessions, screenshots rendered from captured 80 x 24 output",
-    "images": {
-      "ui-net-cock-en.png": "18b4c6f20a31b5423da6a70ba0aa823a29f78c500e485772b10d0ef6f22bf914",
-      "ui-net-cock-articles-en.png": "4aa3a6b8d67d7e7809e761498e75cfb4793d8a0bf92e1d9f2a1e09565044ab9b",
-      "ui-net-cock-ja.png": "ef9822e96d9b1982cb8235fdfa86114e46f75268ab8beae8ed280fdd4565cc04",
-      "ui-net-cock-articles-ja.png": "9fb33c4904c03df6ce52275db810e036546bd8f995b405262684f33cdd7194d3"
-    }
-  },
-  "vs_menu_capture": {
-    "source_commit": "93a220bf15cefabad6c12244a4d9f88e23fd1378",
-    "baseline_commit": "d33b89ef04eace8188f4fba8f33f1024bc602d7b",
-    "environment": "isolated Alpine Linux VM, synthetic accounts, messages, mail and catalog",
-    "method": "matched real Telnet input/output; 80 × 24 UTF-8 cells rendered from capture",
-    "images": {
-      "ui-vs-ja.png": "b5e185d20bbf66bfa62efb01214b2436bffa01413962576fada373b068229cd9",
-      "ui-vs-articles-ja.png": "3fdc9b75a9759a6adbc5833c851f48070e499936aea3a6bb17fb6154512d3735",
-      "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
-      "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
+  "superseded_captures": {
+    "mmm_menu_capture": {
+      "source_commit": "fca86f74664821d5c018e79867b9d99f70c1916a",
+      "baseline_commit": "e09d48daf9430bd2a78adf4a2b2c6007541859db",
+      "environment": "GitHub-hosted Ubuntu, local Telnet runtime and disposable member",
+      "method": "captured UTF-8 Telnet output rendered on an 80 x 24 grid",
+      "artifact": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46467243456/artifacts/15402301475",
+      "images": {
+        "ui-mmm-en.png": "4e42632d88abfc513d71f480085fab2133e20794f01cac0a4ca0c88a17b5993e",
+        "ui-mmm-ja.png": "1b237f31ef004a05ee9c4ded2258bb774a3fc4ebbf6f7e62196272fc21e1ed7f"
+      }
+    },
+    "net_cock_menu_capture": {
+      "source_commit": "990cfd66373be748141df7a02878bea92cd0fc1c",
+      "baseline_commit": "790ef460aa4d4236f77b15730c10f6c94f8920f6",
+      "environment": "isolated Alpine Linux VM, synthetic accounts and articles",
+      "method": "matched UTF-8 Telnet sessions, screenshots rendered from captured 80 x 24 output",
+      "images": {
+        "ui-net-cock-en.png": "18b4c6f20a31b5423da6a70ba0aa823a29f78c500e485772b10d0ef6f22bf914",
+        "ui-net-cock-articles-en.png": "4aa3a6b8d67d7e7809e761498e75cfb4793d8a0bf92e1d9f2a1e09565044ab9b",
+        "ui-net-cock-ja.png": "ef9822e96d9b1982cb8235fdfa86114e46f75268ab8beae8ed280fdd4565cc04",
+        "ui-net-cock-articles-ja.png": "9fb33c4904c03df6ce52275db810e036546bd8f995b405262684f33cdd7194d3"
+      }
+    },
+    "vs_menu_capture": {
+      "source_commit": "93a220bf15cefabad6c12244a4d9f88e23fd1378",
+      "baseline_commit": "d33b89ef04eace8188f4fba8f33f1024bc602d7b",
+      "environment": "isolated Alpine Linux VM, synthetic accounts, messages, mail and catalog",
+      "method": "matched real Telnet input/output; 80 × 24 UTF-8 cells rendered from capture",
+      "images": {
+        "ui-vs-ja.png": "b5e185d20bbf66bfa62efb01214b2436bffa01413962576fada373b068229cd9",
+        "ui-vs-articles-ja.png": "3fdc9b75a9759a6adbc5833c851f48070e499936aea3a6bb17fb6154512d3735",
+        "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
+        "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
+      }
     }
   }
 }
