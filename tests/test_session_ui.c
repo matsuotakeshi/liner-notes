@@ -39,7 +39,7 @@ void session_ui_adapter_test(void) {
     Session *s=calloc(1,sizeof(*s));OperationResult *r=calloc(1,sizeof(*r));assert(s && r);
     size_t written=0;SessionIO io={&written,output,NULL,NULL};
     SessionUiConfig c=session_ui_default();
-    assert(c.policy==SESSION_UI_FIXED && c.count==8 && c.allowed==1 && !strcmp(c.adapters[0]->name,"rtbbs"));
+    assert(c.policy==SESSION_UI_FIXED && c.count==9 && c.allowed==1 && !strcmp(c.adapters[0]->name,"rtbbs"));
     assert(c.adapters[1]==session_ui_mmm());
     assert(c.adapters[2]==session_ui_mash() && c.adapters[2]!=c.adapters[1]);
     assert(c.adapters[3]==session_ui_ktbbs() && c.adapters[3]!=c.adapters[1]);
@@ -69,9 +69,12 @@ void session_ui_adapter_test(void) {
     assert(session_ui_configure(&vs,"ALL","vs","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs"));
     assert(vs.default_index==7 && vs.allowed==255 && vs.adapters[7]==session_ui_vs());
     assert(!session_ui_configure(&vs,"FIXED","vs","rtbbs,mmm"));
+    SessionUiConfig wwiv=c;
+    assert(session_ui_configure(&wwiv,"ALL","wwiv","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
+    assert(wwiv.default_index==8 && wwiv.allowed==511 && wwiv.adapters[8]==session_ui_wwiv());
     assert(session_ui_config_valid(&c));
     SessionUiConfig profiles=c;
-    assert(session_ui_configure(&profiles,"ALL","mmm","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs"));
+    assert(session_ui_configure(&profiles,"ALL","mmm","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     for(unsigned i=1;i<profiles.count;i++) {
         profiles.default_index=i;
         assert(session_init_ui(s,io,500,1,1,1,1,LANGUAGE_EN,&profiles));

@@ -29,10 +29,15 @@ static void mmm_names_and_order(void) {
     assert(mmm_notes_scanlist_load(1,boards,&count) && count==3 &&
            !memcmp(boards,preferred,sizeof(preferred)));
     assert(mmm_notes_scanlist_load(2,boards,&count) && !count);
-    assert(big_model_scanlist_replace(1,preferred,3));
-    assert(!big_model_scanlist_replace(1,duplicate,2));
-    assert(big_model_scanlist_load(1,boards,&count) && count==3 && !memcmp(boards,preferred,sizeof(preferred)));
-    assert(big_model_scanlist_load(2,boards,&count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,preferred,3));
+    assert(!flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,duplicate,2));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3 && !memcmp(boards,preferred,sizeof(preferred)));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,2,boards,&count) && !count);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV,1,preferred+1,1));
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && count==1 && boards[0]==preferred[1]);
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3);
+
     sql("PRAGMA query_only=ON");
     assert(!mmm_notes_scanlist_replace(1,NULL,0,NULL));
     assert(mmm_notes_scanlist_load(1,boards,&count) && count==3);
@@ -51,9 +56,9 @@ static void mmm_names_and_order(void) {
     assert(mmm_signature_store(1,&loaded));
     assert(mmm_signature_load(1,&loaded) && !*loaded.body);
     assert(mmm_notes_scanlist_load(1,boards,&count) && !count);
-    assert(big_model_scanlist_load(1,boards,&count) && count==3);
-    assert(big_model_scanlist_replace(1,NULL,0));
-    assert(big_model_scanlist_load(1,boards,&count) && !count);
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3);
+    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,NULL,0));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && !count);
     puts("PASS: unique MMM aliases, isolated MMM/BIG-Model scan order, atomic rollback and reset");
 }
 

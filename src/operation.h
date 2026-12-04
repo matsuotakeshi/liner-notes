@@ -31,6 +31,7 @@ typedef struct {
     uint32_t user_epoch;
     uint32_t board_grants[1025],vault_grants[1025];
     uint32_t board;
+    uint32_t role_board; /* With temporary traversal targets, report SIGOP for the selected board. */
     char username[33], password[129], new_password[129];
     char link_origin[65],link_article[65];
     char title[BOARD_TITLE+1], body[BOARD_BODY+1];

@@ -1,0 +1,69 @@
+# WWIV風UIの使い方
+
+`UI wwiv` でWWIV風UIに切り替えます。日本のWWIV稼働局の操作資料を参考にした端末UIです。開発版から利用できます。主画面では `[1][General]:` のように現在の掲示板を表示します。各コマンドはEnterで確定します。
+
+## 掲示板とファイルの操作
+
+掲示板・メールを扱うBBSと、ファイルを扱うPDSとでは、一部のキーの意味が変わります。
+
+| キー | BBS | PDS |
+| --- | --- | --- |
+| `*` | 閲覧できる掲示板の一覧 | 閲覧できるPDSディレクトリの一覧 |
+| 番号 | 掲示板を選択 | 一覧に表示されたディレクトリを選択 |
+| `S` | 読書開始位置または検索語の入力 | ファイル名検索 `S 名前` |
+| `N` | 設定したボードの新着巡回 | 新着ファイル |
+| `Q` | 現在の掲示板の新着巡回 | 選択していた掲示板へ戻る |
+| `T` | PDSへ移動 | |
+| `D` | 端末設定 | ダウンロード |
+| `X` | メニュー表示切替 | バッチ待ち行列 |
+| `L` | 本日の接続履歴 | ファイル一覧 |
+| `P` | 新規投稿 | 新着ファイルの基準日 |
+| `?` | 現在の操作案内 | 現在の操作案内 |
+
+## 掲示板の読み書き
+
+`*` の一覧には閲覧可能な子・孫ボードとBBS間共有ボードも含まれます。`MORE` で次ページを表示できます。掲示板番号を入力して移動し、`ST` で記事題名一覧を表示します。題名の `*` は未読、`+` は自分の投稿を示します。本文は記事番号で開きます。
+
+読書中のEnterで次の記事、`T` で題名一覧、`R` で再読、`Q` で終了です。`A` は投稿者へのメール、`REPLY` は掲示板で現在の記事に返信します。`P` は新規投稿です。主画面の `R 番号` は確認して自分の記事を取り消す操作です。
+
+`N` の既定巡回対象は閲覧できるボードです。`D` → `SCANSET SET 1,3` などで対象ボードを保存できます。`SCANSET RESET` は既定に戻します。全ボード巡回中は `B` で次の対象へ進みます。一覧だけを見た記事や、ページ送りの途中で中断した記事は未読のままです。
+
+## 端末画面の例
+
+80桁×24行のTelnet出力を画像にした例です。利用できるメニュー項目は局の設定と会員権限で変わります。
+
+![BBSの主画面（日本語）](../assets/ui-wwiv-bbs-ja.png)
+
+![PDSの主画面（日本語）](../assets/ui-wwiv-pds-ja.png)
+
+## エディタとメール
+
+題名を入力してから本文を書きます。`/EX` で編集操作へ、`/ES` で保存・送信、`/ABT` で破棄、`/HELP` で操作を表示します。`/LI` で一覧、`/ADD` で入力再開、`/CLR` で本文消去、`/RL 本文` と `/SU/旧/新/` で最終行を編集できます。`/DRAFT` で通常の投稿やメールの下書きを保存できます。エディタを抜けた後、記事は `DRAFT RESUME`、メールは `LN RESUME` で再開します。
+
+`M` は受信箱、`E 会員ID` はメール作成、`F` はSYSOPへのメール、`K` は送信一覧です。受信読書中の `I` は次の未読、`R` は再読、`A` は返信、`D` は表示中のメールの削除です。返信後も元メールが残ります。送信一覧の `K 番号` は未読の送信メールを確認付きで取り消します。添付はメール画面の `LN` を参照してください。
+
+## PDSとバッチ転送
+
+`B 番号` はファイル情報、`F 語` は説明文検索です。`P 2026-12-04` のように新着ファイルの基準日を設定します。転送対応の接続では `D 番号` で詳細と方式選択、`U 説明` でファイル登録を開始します。転送方式は表示されたものから選びます。`RESUME` はZMODEM登録再開です。
+
+`X` の待ち行列では `A 番号` で追加、`L` で対象と合計サイズ、`D 番号` で除外、`C` で消去します。`Y` で転送、`O` で全件の成功後に切断を選択できます。転送時は現在の権限で再検査します。中断した対象は完了扱いになりません。
+
+## 設定と拡張
+
+`D` または `Y` から `lang ja|en`、`size 80 24`、`PAGER ON|OFF`、`ANSI ON|OFF` を設定します。言語・サイズ・ページ停止は `save` で共通設定へ保存します。WWIVのメニュー表示、ANSI装飾、巡回対象、PDSの基準日は会員ごとに保存します。 `L` で表示される会員範囲は接続履歴の権限に従います。接続時間に上限がある場合は主画面に残り時間を表示します。
+
+`C` はSYSOP呼び出し、`CHAT` は共通チャットです。 `.` から登録済みのDoorを利用できます。 `LN`、`TALK`、`TOPIC`、`UI` も利用できます。投票、マクロ、同報メール、旧外部アプリケーション仕様、旧通信ソフトとの互換は対象外です。
+
+<div lang="en" markdown="1">
+
+## English quick guide
+
+`UI wwiv` selects the profile. In BBS mode, `*` lists boards, `ST` lists titles, `N` scans subscribed boards, and `Q` scans only the current board. In reading mode `Q` exits, `A` sends personal mail, and `REPLY` posts a board reply. Use `/ES` to send, `/EX` to enter the editor, and `/ABT` to cancel.
+
+`T` enters PDS and `Q` returns to the selected BBS board. In PDS, `L` lists files, `S name` searches filenames, `F text` searches descriptions, `D ID` downloads, and `X` opens the batch queue. The queue uses `A ID` to add a file, `Y` to transfer, and `O` to disconnect after successful completion. Enter `?` for the current menu.
+
+![BBS main menu in English](../assets/ui-wwiv-bbs-en.png)
+
+![PDS main menu in English](../assets/ui-wwiv-pds-en.png)
+
+</div>

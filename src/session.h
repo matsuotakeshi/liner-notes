@@ -19,6 +19,7 @@ typedef struct {
 typedef struct {
     SessionIO io;
     unsigned columns,rows;
+    uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;
     char upload_description[241];
     char upload_filename[101];

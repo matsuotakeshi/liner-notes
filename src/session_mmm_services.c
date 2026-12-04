@@ -3,6 +3,7 @@
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_vs.h"
+#include "session_wwiv.h"
 #include "mmm_input.h"
 #include "vault_bridge.h"
 #include "profile_store.h"
@@ -503,7 +504,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
             const MailSummary *item=&mail->rows[i];
             char text[192];
             snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
+            if(wani_active(s) || vs_active(s) || wwiv_active(s))session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
     } else if(projection.content && projection.content->kind==2) {
@@ -512,7 +513,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
         char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
                                 item->id,item->author,item->recipient_name,item->title);
-        if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
+        if(wani_active(s) || vs_active(s) || wwiv_active(s))session_menu_wrap(s,text);
         else session_impl_queue_text(s,text);
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {

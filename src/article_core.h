@@ -150,7 +150,7 @@ ArticleOutcome article_navigate(const ArticleActor *,uint32_t board,uint32_t cur
                                 ArticleDirection direction,ArticleSummary *out);
 typedef struct {
     uint32_t total,next;
-    unsigned count;
+    unsigned count, unread_mask;
     ArticleSummary rows[8];
 } ArticlePage;
 ArticleOutcome article_list(const ArticleActor *,uint32_t board,uint32_t start,ArticlePage *out);

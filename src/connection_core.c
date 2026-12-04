@@ -4,10 +4,13 @@
 
 uint64_t connection_elapsed(uint64_t now,uint64_t since) { return now>=since?now-since:0; }
 void connection_input(ConnectionClock *clock,uint64_t now) { clock->last_input=now;clock->idle_warned=0; }
-ConnectionDecision connection_time_check(const ConnectionPolicy *policy,ConnectionClock *clock,const ConnectionState *state,uint64_t now) {
-    if(state->admin || state->closing)return CONNECTION_NONE;
+uint32_t connection_session_limit(const ConnectionPolicy *policy,const ConnectionState *state) {
     unsigned level=state->user && state->level<6?state->level:0;
-    uint64_t limit=(uint64_t)policy->level_seconds[level]*1000,elapsed=connection_elapsed(now,clock->started);
+    return state->admin?0:policy->level_seconds[level];
+}
+ConnectionDecision connection_time_check(const ConnectionPolicy *policy,ConnectionClock *clock,const ConnectionState *state,uint64_t now) {
+    if(state->closing)return CONNECTION_NONE;
+    uint64_t limit=(uint64_t)connection_session_limit(policy,state)*1000,elapsed=connection_elapsed(now,clock->started);
     if(!limit)return CONNECTION_NONE;
     if(elapsed>=limit+(uint64_t)policy->grace_seconds*1000)return CONNECTION_DROP;
     if(state->door || state->zmodem || state->binary || state->secret)return CONNECTION_NONE;

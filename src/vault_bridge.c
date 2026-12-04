@@ -133,17 +133,21 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         char *read=strchr(copy,'|'),*write=read?strchr(read+1,'|'):NULL;
         if(read && write && !strchr(write+1,'|')) { *read++=0;*write++=0;r=vault_manage_policy(store,&p,!strcmp(copy,"-")?"":copy,read,write); }
         if(r==VAULT_OK) { f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
-    } else if(op==VAULT_CMD_LIST || op==VAULT_CMD_SEARCH || op==VAULT_CMD_IN || op==VAULT_CMD_NEWS) {
+    } else if(op==VAULT_CMD_LIST || op==VAULT_CMD_SEARCH || op==VAULT_CMD_IN || op==VAULT_CMD_NEWS ||
+              op==VAULT_CMD_SEARCH_NAME || op==VAULT_CMD_SEARCH_DESCRIPTION) {
+        int is_search=op==VAULT_CMD_SEARCH || op==VAULT_CMD_SEARCH_NAME || op==VAULT_CMD_SEARCH_DESCRIPTION;
         VaultQueryFiles page;VaultQuery request={.cursor=id};
         char category[49];const char *query=argument,*scope=NULL,*bar=strchr(argument,'|');
-        if(bar && (op==VAULT_CMD_SEARCH || op==VAULT_CMD_NEWS)) {
+        if(bar && (is_search || op==VAULT_CMD_NEWS)) {
             size_t n=(size_t)(bar-argument);if(n>48 || !n) { (f->failed=1,snprintf(out,size,"ERR vault syntax\r\n"));return; }
             memcpy(category,argument,n);category[n]=0;if(!strcmp(category,"-"))category[0]=0;
             request.check_scope=1;
             scope=category;query=bar+1;
         }
         request.scope=op==VAULT_CMD_IN?(!strcmp(argument,"-")?"":argument):scope;
-        request.pattern=op==VAULT_CMD_SEARCH?query:"";
+        request.pattern=is_search?query:"";
+        request.field=op==VAULT_CMD_SEARCH_NAME?VAULT_SEARCH_NAME:
+                      op==VAULT_CMD_SEARCH_DESCRIPTION?VAULT_SEARCH_DESCRIPTION:VAULT_SEARCH_ALL;
         if(op==VAULT_CMD_NEWS) {
             unsigned long long low,high;int consumed=0;request.news=1;
             if(sscanf(query,"@%llu:%llu%n",&low,&high,&consumed)==2 && !query[consumed]) {
@@ -152,7 +156,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         }
         r=vault_query_files(store,&p,&request,&page);
         if(r==VAULT_OK) {
-            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":op==VAULT_CMD_SEARCH?"FILESEARCH":"FILESIN",op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument));
+            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":is_search?"FILESEARCH":"FILESIN",op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument));
             for(size_t i=0;i<page.count;i++) { pos+=(size_t)snprintf(out+pos,size-pos,"FILEITEM %u %u %s\r\n",page.rows[i].id,page.rows[i].size,page.rows[i].name);
                 page.downloads[i]=downloads_count(page.rows[i].id);
                 pos+=(size_t)snprintf(out+pos,size-pos,"FILEDETAIL %u %s %llu %s\r\n",page.rows[i].id,page.rows[i].ascii?"ASCII":"BINARY",(unsigned long long)page.downloads[i],page.rows[i].description); }

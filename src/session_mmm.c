@@ -3,6 +3,7 @@
 #include "session_wani_bbs.h"
 #include "session_net_cock.h"
 #include "session_vs.h"
+#include "session_wwiv.h"
 #include "mmm_input.h"
 #include "editor_core.h"
 #include "zmodem_host.h"
@@ -54,6 +55,7 @@ void mmm_prompt(Session *s) {
     if(wani_active(s) && wani_prompt(s))return;
     if(net_cock_active(s) && net_cock_prompt(s))return;
     if(vs_active(s) && vs_prompt(s))return;
+    if(wwiv_active(s) && wwiv_prompt(s))return;
     static const char *const inputs[]={
         NULL,"ID> ","Password> ","Board password> ","Title> ","Text> ",
         "Editor>> ","Base note #> ","Response number> ","Title search> ","File board password> "
@@ -79,6 +81,7 @@ void mmm_menu(Session *s,int requested) {
     if(wani_active(s)) { wani_menu(s,requested);return; }
     if(net_cock_active(s)) { net_cock_menu(s,requested);return; }
     if(vs_active(s)) { vs_menu(s,requested);return; }
+    if(wwiv_active(s)) { wwiv_menu(s,requested);return; }
     (void)requested;
     if(!s->core.user) { mmm_say(s,"Login required. login ID / register ID / ?\r\n",
                               "ログインが必要です。login ID / register ID / ?\r\n");return; }
@@ -235,7 +238,7 @@ void mmm_ui_boards(Session *s,uint32_t cursor) {
     if(!q)return;
     MmmUi *m=mmm_state(s);
     q->action='B';q->number=m->parent;q->cursor=cursor;
-    q->scope=ktbbs_active(s) && !m->parent;
+    q->scope=(ktbbs_active(s) || wwiv_active(s)) && !m->parent;
     if(mmm_submit(s,q,JOB_BOARDS)) {
         m->screen=NOTES_SCREEN;
         m->row_count=m->next=0;m->listed_groups=0;
@@ -388,6 +391,7 @@ static void editorial(Session *s,char *text) {
         return;
     }
     if(!strcmp(text,"w")) {
+        if(wwiv_active(s) && wwiv_sysop_editor_send(s))return;
         if(m->signature_editing) {
             if(strlen(m->body)>MMM_SIGNATURE_MAX) {
                 mmm_say(s,"Signature exceeds 2048 bytes.\r\n","署名は2048バイト以内です。\r\n");return;
@@ -410,7 +414,10 @@ static void editorial(Session *s,char *text) {
         if(q) {
             q->number=m->mail_to?m->mail_to:m->post_parent;
             q->append_signature=(m->mail_to || m->post_parent)!=0;
-            if(!m->mail_to)q->board=m->note_board;
+            if(!m->mail_to) {
+                q->board=m->note_board;
+                if(wwiv_active(s))q->role_board=s->core.board;
+            }
             if(m->mail_to) {
                 q->action='S';q->cursor=m->mail_parent;q->mail_revision=m->mail_revision;
                 q->mail_attachments=m->attachments;
@@ -876,7 +883,7 @@ static int extensions_available(const Session *s) {
         (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question==KT_READY) &&
         (!big_model_active(s) || big_model_ready(s)) &&
         (!wani_active(s) || wani_ready(s)) &&
-        (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s));
+        (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) && (!wwiv_active(s) || wwiv_ready(s));
 }
 
 void mmm_extensions_hint(Session *s) {
@@ -944,6 +951,9 @@ static int common_extensions(Session *s,char *line) {
 static void line(Session *s,char *text,size_t size) {
     (void)size;
     MmmUi *m=mmm_state(s);
+    if(wwiv_active(s) && wwiv_secret(s)) {
+        wwiv_password(s,text);mmm_prompt(s);return;
+    }
     switch(m->input) {
     case INPUT_PASSWORD: case INPUT_BOARD_PASSWORD: send_password(s,text);break;
     case INPUT_FILE_PASSWORD: {
@@ -963,6 +973,7 @@ static void line(Session *s,char *text,size_t size) {
         if(wani_active(s) && wani_editor_line(s,&text))break;
         if(net_cock_active(s) && net_cock_editor(s,text))break;
         if(vs_active(s) && vs_editor(s,text))break;
+        if(wwiv_active(s) && wwiv_editor(s,text))break;
         if(!ktbbs_active(s) || !ktbbs_editor_line(s,&text)) {
             MmmPrompt previous=m->input;
             editorial(s,text);
@@ -1005,6 +1016,7 @@ static void line(Session *s,char *text,size_t size) {
         else if(wani_active(s))wani_line(s,text);
         else if(net_cock_active(s))net_cock_line(s,text);
         else if(vs_active(s))vs_line(s,text);
+        else if(wwiv_active(s))wwiv_line(s,text);
         else command(s,text);
         break;
     }
@@ -1262,6 +1274,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         m->screen=MAIN_SCREEN;
         if(net_cock_active(s))net_cock_login(s,r);
         else if(vs_active(s))vs_enter(s);
+        else if(wwiv_active(s))wwiv_enter(s);
         else { mmm_menu(s,1);mmm_prompt(s); }
         return;
     }
@@ -1269,6 +1282,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         if(job==JOB_TRANSFER)s->connection.zmodem_start=0;
         if(vs_active(s))vs_result(s,job,r,projection);
         if(net_cock_active(s))net_cock_result(s,job,r,projection);
+        if(wwiv_active(s))wwiv_result(s,job,r,projection);
         if(job==JOB_STREAM_READ) { mmm_prompt(s);return; }
         if(job==JOB_STREAM_SEEN) { m->stream_seen=0;mmm_stream_pause(s); }
         if(job==JOB_NAMED || job==JOB_BOARD || job==JOB_UNLOCK ||
@@ -1293,7 +1307,8 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_AUTH: mmm_say(s,"Registration request received.\r\n","登録申請を受け付けました。\r\n");break;
     case JOB_BOARDS:
         if(page && page->kind==OPERATION_PAGE_BOARDS) {
-            if(net_cock_active(s))net_cock_boards(s,&page->data.boards);
+            if(wwiv_active(s))wwiv_result(s,job,r,projection);
+            else if(net_cock_active(s))net_cock_boards(s,&page->data.boards);
             else render_boards(s,&page->data.boards);
         }
         break;
@@ -1302,7 +1317,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_BOARD:
         m->board_has_children=r->board_has_children;
         if(r->service_action=='1') { m->lock=r->board_grant;m->input=INPUT_BOARD_PASSWORD; }
-        else if(r->service_action=='7')mmm_ui_subboards(s,r->board);
+        else if(r->service_action=='7' && !wwiv_active(s))mmm_ui_subboards(s,r->board);
         else if(open_new_only(m)) {
             m->open_board=r->board;
             mmm_simple_operation(s,BOARD_NOTE_VIEW,'C',0,JOB_OPEN_WINDOW);
@@ -1314,6 +1329,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             if(wani_active(s) && wani_board_enter(s))break;
             if(net_cock_active(s)) { net_cock_board(s);break; }
             if(vs_active(s)) { vs_board(s);break; }
+            if(wwiv_active(s)) { wwiv_board(s);break; }
             if(m->action==OPEN_POST)mmm_ui_prepare_post(s,0);
             else if(m->action==OPEN_INDEX)index_page(s,0);
             else if(m->action==OPEN_BASE)mmm_ui_browse(s,BROWSE_EXACT,0,m->target,0,0);
@@ -1326,6 +1342,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         break;
     case JOB_INDEX: if(page && page->kind==OPERATION_PAGE_NOTES)render_index(s,&page->data.notes);break;
     case JOB_BROWSE: if(page && page->kind==OPERATION_PAGE_ARTICLES)browse_result(s,&page->data.articles);break;
+    case JOB_WWIV_SETTING: case JOB_WWIV_SCAN_BOARDS: case JOB_WWIV_TITLES:
+    case JOB_WWIV_NEXT: case JOB_WWIV_BODY: case JOB_WWIV_SEEN:
+    case JOB_WWIV_SYSOP_MAIL: case JOB_WWIV_ACTIVITY:
+        wwiv_result(s,job,r,projection);break;
     case JOB_VS_PAGE: case JOB_VS_BODY: case JOB_VS_MARK: case JOB_VS_SETTING: case JOB_VS_LOOKUP: case JOB_VS_TOPIC:
         vs_result(s,job,r,projection);break;
     case JOB_NET_PAGE: case JOB_NET_HEADER: case JOB_NET_BODY: case JOB_NET_SEEN:
@@ -1371,9 +1391,9 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         } else mmm_say(s,"Note is unavailable.\r\n","記事を表示できません。\r\n");
         break;
     case JOB_PREPARE: {
-        uint32_t parent=m->post_parent;
+        uint32_t parent=m->post_parent,board=wwiv_active(s)?m->note_board:s->core.board;
         mmm_clear_composition(m);
-        m->post_parent=parent;m->note_board=s->core.board;m->input=INPUT_TITLE;
+        m->post_parent=parent;m->note_board=board;m->input=INPUT_TITLE;
         if(vs_active(s))vs_result(s,job,r,projection);
         break;
     }
@@ -1427,13 +1447,15 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     }
     case JOB_MAIL:
         mmm_mail_result(s,r,projection);
+        if(wwiv_active(s))wwiv_result(s,job,r,projection);
         if(wani_active(s))wani_result(s,job,r,projection);
         if(net_cock_active(s))net_cock_result(s,job,r,projection);
         if(vs_active(s))vs_result(s,job,r,projection);
         break;
     case JOB_MAIL_BATCH: mmm_mail_batch_result(s,&r->feedback);break;
     case JOB_FILES: case JOB_FILE_ADD:
-        mmm_file_result(s,r,page,job==JOB_FILE_ADD);
+        if(wwiv_active(s))wwiv_pds_result(s,job,r,projection);
+        else mmm_file_result(s,r,page,job==JOB_FILE_ADD);
         if(net_cock_active(s))net_cock_result(s,job,r,projection);
         if(vs_active(s))vs_result(s,job,r,projection);
         break;
@@ -1523,7 +1545,7 @@ static SessionUiSnapshot snapshot(const Session *s) {
     return (SessionUiSnapshot){.language=m->language,.menu=1,
         .secret=m->input==INPUT_PASSWORD || m->input==INPUT_BOARD_PASSWORD || m->input==INPUT_FILE_PASSWORD ||
                  (big_model_active(s) && big_model_secret(s)) || (wani_active(s) && wani_secret(s)) ||
-                 (net_cock_active(s) && net_cock_secret(s)),
+                 (net_cock_active(s) && net_cock_secret(s)) || (wwiv_active(s) && wwiv_secret(s)),
         .editing=(m->input>=INPUT_TITLE && m->input<=INPUT_EDITOR) || m->input==INPUT_KTBBS_CONFIRM,
         .chatting=m->chatting,.chat_pending=m->job==JOB_CHAT,.automatic=vs_active(s) && vs_automatic(s)};
 }
@@ -1541,6 +1563,7 @@ static void enter(Session *s,int initial,int interactive,Language language) {
         session_impl_queue_text(s,greeting);
     }
     if(vs_active(s) && s->core.user)vs_enter(s);
+    else if(wwiv_active(s) && s->core.user)wwiv_enter(s);
     else if(net_cock_active(s) && s->core.user)((NetCockUi *)m)->restore_mode=1;
     else { mmm_menu(s,1);mmm_prompt(s); }
 }
@@ -1550,7 +1573,7 @@ static int can_leave(const Session *s) {
     return m->screen==MAIN_SCREEN && m->input==INPUT_NONE && !m->application.step &&
            (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question==KT_READY) &&
            (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
-           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s));
+           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) && (!wwiv_active(s) || wwiv_ready(s));
 }
 
 static void cleanup(Session *s,int reason,int notify_revocation) {
@@ -1569,6 +1592,7 @@ static void refresh_board_list(Session *s) {
     MmmUi *m=mmm_state(s);
     if(ktbbs_active(s))ktbbs_clear_page(s);
     if(big_model_active(s))big_model_clear_page(s);
+    if(wwiv_active(s))wwiv_refresh(s);
     if(wani_active(s))((WaniUi *)m)->row_count=0;
     if(m->screen==NOTES_SCREEN || m->screen==INDEX_SCREEN)m->row_count=m->next=0;
     if(m->screen==NEW_SCREEN)m->row_count=0;
@@ -1624,6 +1648,7 @@ static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int reco
     else snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_FAILED));
     session_impl_queue_text(s,text);
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
+    if(wwiv_active(s))wwiv_transfer_finished(s,ok);
     mmm_prompt(s);
 }
 static void transfer_receipt(Session *s,uint32_t file) {
@@ -1673,13 +1698,14 @@ static void tick(Session *s,uint64_t now) {
        (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context)))mmm_conference_tick(s);
     if(net_cock_active(s) && !s->core.pending)net_cock_tick(s);
     if(vs_active(s) && !s->core.pending)vs_tick(s);
+    if(wwiv_active(s))wwiv_tick(s);
     NotificationAudience audience=mail_audience(s);
     uint32_t arrivals=notification_mail_take(&mmm_state(s)->notifications,&audience);
     if(arrivals) { mmm_say(s,"\r\nNew mail has arrived.\r\n","\r\n新着メールがあります。\r\n");mmm_prompt(s); }
 }
 static int keep_position(Session *s,const OperationResult *r) {
     (void)r;const MmmUi *m=mmm_view(s);
-    return (m->job==JOB_BOARD && open_new_only(m)) || m->job==JOB_STREAM_READ || m->job==JOB_NOTE_DRAFT || m->job==JOB_PFILE_APPEND;
+    return (wwiv_active(s) && wwiv_keep_board(s)) || (m->job==JOB_BOARD && open_new_only(m)) || m->job==JOB_STREAM_READ || m->job==JOB_NOTE_DRAFT || m->job==JOB_PFILE_APPEND;
 }
 static int uppercase(const Session *s,const char *line,size_t size) { (void)s;(void)line;(void)size;return 0; }
 
@@ -1769,6 +1795,10 @@ const SessionUiAdapter *session_ui_net_cock(void) {
 }
 const SessionUiAdapter *session_ui_vs(void) {
     static const SessionUiAdapter adapter=NOTES_ADAPTER("vs",sizeof(VsUi),NULL,NULL,vs_help);
+    return &adapter;
+}
+const SessionUiAdapter *session_ui_wwiv(void) {
+    static const SessionUiAdapter adapter=NOTES_ADAPTER("wwiv",sizeof(WwivUi),NULL,NULL,wwiv_help);
     return &adapter;
 }
 #undef NOTES_ADAPTER

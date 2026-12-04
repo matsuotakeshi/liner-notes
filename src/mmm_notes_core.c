@@ -215,12 +215,12 @@ ArticleOutcome mmm_note_scanlist_save(const ArticleActor *actor,const MmmScanTar
     return mmm_notes_scanlist_replace(actor->user,boards,list->count,NULL)?ARTICLE_OK:ARTICLE_SETTINGS_STORAGE;
 }
 
-ArticleOutcome flat_scanlist(const ArticleActor *actor,MmmScanList *out) {
+ArticleOutcome flat_scanlist(const ArticleActor *actor,FlatScanProfile profile,MmmScanList *out) {
     memset(out,0,sizeof(*out));
     ArticleOutcome result=authorize(actor);
     if(result!=ARTICLE_OK)return result;
     uint32_t boards[MMM_SCAN_MAX];unsigned count;
-    if(!big_model_scanlist_load(actor->user,boards,&count))return ARTICLE_SETTINGS_STORAGE;
+    if(!flat_scanlist_load(profile,actor->user,boards,&count))return ARTICLE_SETTINGS_STORAGE;
     out->custom=count!=0;
     for(unsigned i=0;i<count;i++) {
         ArticleBoardEntry entry;
@@ -233,7 +233,7 @@ ArticleOutcome flat_scanlist(const ArticleActor *actor,MmmScanList *out) {
     return ARTICLE_OK;
 }
 
-ArticleOutcome flat_scanlist_save(const ArticleActor *actor,const MmmScanTargets *list) {
+ArticleOutcome flat_scanlist_save(const ArticleActor *actor,FlatScanProfile profile,const MmmScanTargets *list) {
     ArticleOutcome result=authorize(actor);
     if(result!=ARTICLE_OK)return result;
     if(!list || list->count>MMM_SCAN_MAX)return ARTICLE_INVALID_QUERY;
@@ -249,5 +249,5 @@ ArticleOutcome flat_scanlist_save(const ArticleActor *actor,const MmmScanTargets
         if(entry.menu || entry.password_board)return ARTICLE_BOARD_DENIED;
         boards[i]=target->board;
     }
-    return big_model_scanlist_replace(actor->user,boards,list->count)?ARTICLE_OK:ARTICLE_SETTINGS_STORAGE;
+    return flat_scanlist_replace(profile,actor->user,boards,list->count)?ARTICLE_OK:ARTICLE_SETTINGS_STORAGE;
 }

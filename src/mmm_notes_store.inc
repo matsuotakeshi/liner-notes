@@ -98,17 +98,22 @@ static int scanlist_load(uint32_t user,uint32_t out[MMM_SCAN_MAX],unsigned *coun
 int mmm_notes_scanlist_load(uint32_t user,uint32_t out[MMM_SCAN_MAX],unsigned *count) {
     return scanlist_load(user,out,count,"SELECT position,board FROM mmm_scanlist WHERE user=? ORDER BY position");
 }
-int big_model_scanlist_load(uint32_t user,uint32_t out[MMM_SCAN_MAX],unsigned *count) {
-    return scanlist_load(user,out,count,"SELECT position,board FROM big_model_scanlist WHERE user=? ORDER BY position");
+int flat_scanlist_load(FlatScanProfile profile,uint32_t user,uint32_t out[MMM_SCAN_MAX],unsigned *count) {
+    return scanlist_load(user,out,count,profile==FLAT_SCAN_WWIV?
+        "SELECT position,board FROM wwiv_scanlist WHERE user=? ORDER BY position":
+        "SELECT position,board FROM big_model_scanlist WHERE user=? ORDER BY position");
 }
-int big_model_scanlist_replace(uint32_t user,const uint32_t *boards,unsigned count) {
+int flat_scanlist_replace(FlatScanProfile profile,uint32_t user,const uint32_t *boards,unsigned count) {
     if(!user || count>MMM_SCAN_MAX || (!boards && count) || !member_settings_repository_ready() ||
-       sqlite3_exec(features_db,"SAVEPOINT big_model_scanlist_replace",NULL,NULL,NULL)!=SQLITE_OK)return 0;
-    sqlite3_stmt *s=member_settings_statement("DELETE FROM big_model_scanlist WHERE user=?");
+       sqlite3_exec(features_db,"SAVEPOINT flat_scanlist_replace",NULL,NULL,NULL)!=SQLITE_OK)return 0;
+    sqlite3_stmt *s=member_settings_statement(profile==FLAT_SCAN_WWIV?
+        "DELETE FROM wwiv_scanlist WHERE user=?":"DELETE FROM big_model_scanlist WHERE user=?");
     int ok=s && sqlite3_bind_int64(s,1,user)==SQLITE_OK && sqlite3_step(s)==SQLITE_DONE;
     if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
     if(ok && count) {
-        s=member_settings_statement("INSERT INTO big_model_scanlist(user,position,board) VALUES(?,?,?)");
+        s=member_settings_statement(profile==FLAT_SCAN_WWIV?
+            "INSERT INTO wwiv_scanlist(user,position,board) VALUES(?,?,?)":
+            "INSERT INTO big_model_scanlist(user,position,board) VALUES(?,?,?)");
         ok=s!=NULL;
         for(unsigned i=0;ok && i<count;i++) {
             ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK && sqlite3_bind_int(s,2,(int)i+1)==SQLITE_OK &&
@@ -117,8 +122,8 @@ int big_model_scanlist_replace(uint32_t user,const uint32_t *boards,unsigned cou
         }
         if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
     }
-    if(ok && sqlite3_exec(features_db,"RELEASE big_model_scanlist_replace",NULL,NULL,NULL)==SQLITE_OK)return 1;
-    sqlite3_exec(features_db,"ROLLBACK TO big_model_scanlist_replace;RELEASE big_model_scanlist_replace",NULL,NULL,NULL);
+    if(ok && sqlite3_exec(features_db,"RELEASE flat_scanlist_replace",NULL,NULL,NULL)==SQLITE_OK)return 1;
+    sqlite3_exec(features_db,"ROLLBACK TO flat_scanlist_replace;RELEASE flat_scanlist_replace",NULL,NULL,NULL);
     return 0;
 }
 

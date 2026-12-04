@@ -66,6 +66,10 @@ static const SessionUiAdapter adapter={
     .emit=text,.prompt=simple,.menu=menu,.help=text,.uppercase=upper,.tick=tick,.door_finish=simple
 };
 const SessionUiAdapter *session_ui_rtbbs(void) { return &adapter; }
+const SessionUiAdapter *session_ui_wwiv(void) {
+    static SessionUiAdapter ninth;
+    ninth=adapter;ninth.name="wwiv";return &ninth;
+}
 const SessionUiAdapter *session_ui_vs(void) {
     static SessionUiAdapter eighth;
     eighth=adapter;eighth.name="vs";return &eighth;
@@ -216,7 +220,9 @@ static void registration_limits(SessionIO io) {
 int main(void) {
     Session s;SessionIO io={NULL,write_bytes,NULL,NULL};
     SessionUiAdapter other=adapter;other.name="second";
-    SessionUiConfig config=session_ui_default();config.adapters[1]=&other;config.count=2;config.allowed=3;config.policy=SESSION_UI_ALL;
+    SessionUiConfig config=session_ui_default();
+    assert(config.count==9 && config.adapters[8]==session_ui_wwiv());
+    config.adapters[1]=&other;config.count=2;config.allowed=3;config.policy=SESSION_UI_ALL;
     SessionUiConfig parsed=config;
     assert(session_ui_configure(&parsed,"MEMBERS","second","first,second"));
     assert(parsed.policy==SESSION_UI_MEMBERS && parsed.default_index==1 && parsed.allowed==3);

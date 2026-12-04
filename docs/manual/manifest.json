@@ -566,6 +566,17 @@
       ]
     },
     {
+      "id": "ui-wwiv",
+      "title": "WWIV風UIの使い方",
+      "chapter": 3,
+      "sources": [
+        "docs/development/core/WWIV_REFERENCE.md",
+        "src/session_wwiv.c",
+        "src/session_wwiv_pds.c",
+        "tests/test_wwiv_ui.py"
+      ]
+    },
+    {
       "id": "web-users",
       "title": "WebUIを使う",
       "chapter": 3,

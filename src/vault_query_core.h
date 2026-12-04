@@ -12,6 +12,7 @@ typedef struct {
     const char *pattern;
     int check_scope,news,date_valid,has_until;
     uint64_t since,until;
+    VaultSearchField field;
 } VaultQuery;
 typedef struct { size_t count;uint32_t next;VaultEntry rows[8];uint64_t downloads[8]; } VaultQueryFiles;
 typedef struct { size_t count;uint64_t bytes;uint32_t ids[16]; } VaultQueryMatch;

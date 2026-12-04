@@ -1,4 +1,4 @@
-"""Eight real Telnet board selectors over a common, isolated SQLite catalog."""
+"""Nine real Telnet board selectors over a common, isolated SQLite catalog."""
 import asyncio
 from contextlib import closing
 from pathlib import Path
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.bridge import Bridge
 
 
-FLAT = ("rtbbs", "ktbbs")
+FLAT = ("rtbbs", "ktbbs", "wwiv")
 TREES = {
     "mmm": ("notes", b"NOTES>> ", b"NOTES>> ", "3", ".", b"Sub-boards"),
     "mash": ("map", b"NOTES>> ", b"NOTES>> ", "3", ".", b"Sub-boards"),
@@ -33,6 +33,7 @@ LOGIN = {
     "wani-bbs": (b"Login> ", b"/> ", b"Password> "),
     "net-cock": (b"ID> ", b"Menu> ", b"Password> "),
     "vs": (b"VS ID> ", b"VS> ", b"Password> "),
+    "wwiv": (b"WWIV Login: ", b"[1][General]: ", b"Password> "),
 }
 VISIBLE = [1, 2, 5, 9, 11, 4, 6, 7, 12, 14, 15, 16]
 PRIVATE = (b"Restricted child", b"Hidden parent", b"Restricted grandchild", b"Delegated child")
@@ -208,7 +209,17 @@ def run(binary):
         for profile in (*FLAT, *TREES):
             with closing(start(profile)) as server, closing(Client(server.port)) as client:
                 login(client, profile)
-                if profile in TREES:
+                if profile == "wwiv":
+                    main = LOGIN["wwiv"][1]
+                    first = client.cmd("*", main)
+                    second = client.cmd("MORE", main)
+                    assert [int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)] == VISIBLE
+                    assert all(name not in first + second for name in PRIVATE)
+                    assert (first + second).count(b"Common") == 2
+                    client.cmd("2", b"[2][Shared board]: ")
+                    assert b"Shared fixture" in client.cmd("ST", b"Read: ")
+                    assert b"Shared body" in client.cmd(str(message), b"Read: ")
+                elif profile in TREES:
                     tree(client, profile)
                 else:
                     with closing(raw_login(server, profile, "admin")) as admin:
@@ -235,7 +246,7 @@ def run(binary):
             assert "子ボード".encode() in parent, parent
         with closing(start("rtbbs")) as server:
             asyncio.run(web_connector(server, message))
-        print("PASS: eight Telnet selectors, RAW/Web connectors, delegated discovery and UI switching")
+        print("PASS: nine Telnet selectors, RAW/Web connectors, delegated discovery and UI switching")
 
 
 if __name__ == "__main__":

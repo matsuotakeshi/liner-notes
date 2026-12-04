@@ -55,7 +55,7 @@ def build_command(target):
     else:
         raise ValueError('Unknown target')
     # A fresh git archive is used; no stale binary built without SSH can pass.
-    return command + ['-j2', 'runtime', 'SSH_CFLAGS=-DLINER_SSH ' + cflags, 'SSH_LIBS=' + libs]
+    return command + ['-j2', 'runtime', 'vaultctl', 'SSH_CFLAGS=-DLINER_SSH ' + cflags, 'SSH_LIBS=' + libs]
 
 
 def install_test_dependencies(target, python):

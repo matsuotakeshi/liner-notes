@@ -77,9 +77,11 @@ for line in sys.stdin:
         options = ['--ssh-port', str(ssh_port), '--ssh-host-key', str(host),
                    '--ssh-member-keys', str(keys), '--ssh-timeout', '3',
                    '--ssh-attempts', '4', '--doors', str(doors),
-                   '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs']
+                   '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs,wwiv']
+        vault = root/'vault'
+        subprocess.run([str(Path(binary).with_name("vaultctl")), "init", str(vault)], check=True, capture_output=True)
         server = Server(binary, root/'notes', members=root/'members', admins=admins,
-                        telnet=True, menu=True, language='en', options=options)
+                        telnet=True, menu=True, language='en', vault=vault, options=options)
         transports = []
 
         def connect(name='alice', password=PASSWORD, public=None):
@@ -306,7 +308,25 @@ for line in sys.stdin:
             vs.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
             vs.until()
             vs.channel.get_transport().close()
-            print('PASS MMM, MASH, KTBBS, BIG-Model, NET-COCK and VS over SSH: shared articles and UI selection')
+            wwiv = screen(connect('bob'))
+            wwiv_main = b'[1][General]: '
+            wwiv.cmd('UI wwiv', b'UI preference saved.')
+            wwiv.until(wwiv_main)
+            assert b'SSH article' in wwiv.cmd('ST', b'Read: ')
+            assert b'SSH article body' in wwiv.cmd('1', b'Read: ')
+            wwiv.cmd('Q', wwiv_main)
+            assert b'PDS' in wwiv.cmd('T', b'(0)-(/): ')
+            wwiv.cmd('Q', wwiv_main)
+            wwiv.channel.resize_pty(width=60, height=24)
+            assert b'WWIV / Liner Notes  [BBS]' in wwiv.cmd('?', wwiv_main)
+            wwiv.cmd('.', b'GAMES>> ')
+            assert b'SSH_DOOR_USER=bob' in wwiv.cmd('1', b'DOOR> ')
+            wwiv.cmd('quit', b'GAMES>> ')
+            wwiv.cmd('Q', wwiv_main)
+            wwiv.cmd('UI rtbbs', b'UI PREF SAVED rtbbs')
+            wwiv.until()
+            wwiv.channel.get_transport().close()
+            print('PASS MMM, MASH, KTBBS, BIG-Model, NET-COCK, VS and WWIV over SSH: shared articles and UI selection')
         finally:
             telnet.close()
             for t in transports: t.close()
