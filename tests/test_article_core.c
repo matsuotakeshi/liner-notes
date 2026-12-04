@@ -663,6 +663,51 @@ static void discovery_tests(void) {
     assert(!mark_calls && !body_reads && !commits && !publications && !context);
     puts("PASS: catalog-order board discovery, private/locked unread counts, wrap, revoked grants and fail-closed traversal");
 }
+static void terminal_catalog_tests(void) {
+    ArticleBoardsPage page;
+    ArticleBoardEntry entry;
+    ArticleActor actor=discovery_reset();
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,0,0,&page)==ARTICLE_OK);
+    assert(page.count==7 && !page.next && page.rows[0].id==1 && !page.rows[0].has_children);
+    assert(page.rows[1].id==2 && page.rows[1].has_children);
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,2,0,&page)==ARTICLE_OK);
+    assert(page.count==2 && page.rows[0].id==4 && page.rows[0].has_children && page.rows[1].id==5);
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,4,0,&page)==ARTICLE_OK);
+    assert(page.count==1 && page.rows[0].id==6 && !page.rows[0].has_children);
+    assert(article_enter_board(&actor,4,&entry)==ARTICLE_OK && entry.has_children);
+
+    unsigned seen=seen_calls;
+    const uint32_t expected[]={1,2,4,5,6,7,8,9,10,11};
+    unsigned at=0;
+    uint32_t cursor=0;
+    do {
+        assert(article_board_catalog(&actor,ARTICLE_BOARD_FLAT,0,cursor,&page)==ARTICLE_OK);
+        for(unsigned i=0;i<page.count;i++) {
+            const ArticleBoardRow *row=&page.rows[i];
+            assert(at<sizeof(expected)/sizeof(expected[0]) && row->id==expected[at++]);
+            assert(!row->parent && !row->depth && !row->has_children);
+        }
+        cursor=page.next;
+    } while(cursor);
+    assert(at==sizeof(expected)/sizeof(expected[0]) && seen_calls==seen);
+
+    /* Simulate a delegated SIGOP with a visible child of a private parent. */
+    board_visible[4]=0;
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,0,0,&page)==ARTICLE_OK);
+    assert(page.rows[2].id==6 && !page.rows[2].parent && !page.rows[2].depth);
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,4,0,&page)==ARTICLE_BOARD_DENIED);
+    discovery_cleared(&page,sizeof(page));
+    board_visible[5]=0;
+    assert(article_enter_board(&actor,2,&entry)==ARTICLE_OK && !entry.has_children);
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_TREE,2,0,&page)==ARTICLE_OK && !page.count);
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_FLAT,0,12,&page)==ARTICLE_BOARD_DENIED);
+    discovery_cleared(&page,sizeof(page));
+    epoch++;
+    assert(article_board_catalog(&actor,ARTICLE_BOARD_FLAT,0,0,&page)==ARTICLE_REVOKED);
+    discovery_cleared(&page,sizeof(page));
+    puts("PASS: terminal board tree, visible child flags, delegated roots, flat pages and ACL rechecks");
+}
+
 static ArticleActor posting_reset(void) {
     ArticleActor actor=discovery_reset();
     memset(&posting_rules,0,sizeof(posting_rules));posting_rules.version=4;
@@ -1907,6 +1952,7 @@ int main(void) {
     find_scan_tests();
     navigation_tests();
     discovery_tests();
+    terminal_catalog_tests();
     posting_tests();
     draft_tests();
     entry_tests();

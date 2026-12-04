@@ -159,7 +159,7 @@ static int app_write(void *context,const char *data,size_t size) {
 }
 static int ssh_authenticate(void *context,const char *name,const char *proof,int key) {
     Connection *c=context;BoardRequest *q=calloc(1,sizeof(*q));if(!q)return 0;
-    q->op=key?BOARD_SSH_KEY:'a';snprintf(q->username,sizeof(q->username),"%s",name);
+    q->ssh_auth_request=1;q->op=key?BOARD_SSH_KEY:'a';snprintf(q->username,sizeof(q->username),"%s",name);
     snprintf(q->password,sizeof(q->password),"%s",proof);c->app.core.now=now_ms();
     int accepted=session_submit(&c->app,q)==SESSION_OPERATION_ACCEPTED;
     OPENSSL_cleanse(q,sizeof(*q));free(q);return accepted;
@@ -615,7 +615,8 @@ int main(int argc,char **argv) {
                 if(completion.slot>=0 && completion.slot<SLOTS) {
                     Connection *c=&connections[completion.slot];
                     if(c->fd!=INVALID && c->app.core.id==completion.session && c->zhost && c->zgeneration==completion.zcontrol) {
-                        session_transfer_receipt(&c->app,completion.text);
+                        if(!completion.revoked && !completion.feedback.failed)
+                            session_transfer_receipt(&c->app,completion.feedback.downloaded_file);
                         if(completion.revoked || !zhost_answer(c->zhost,completion.text))drop(c);
                     }
                 }
@@ -663,7 +664,9 @@ int main(int argc,char **argv) {
             }
             if(completion.slot>=0 && completion.slot<SLOTS) {
                 Connection *c=&connections[completion.slot];
-                if(c->ssh && ln_ssh_auth_pending(c->ssh) && c->app.core.id==completion.session) {
+                int ssh_reply=c->ssh && ln_ssh_auth_pending(c->ssh) &&
+                              session_core_matches_ssh_auth(&c->app.core,&completion);
+                if(ssh_reply) {
                     OPENSSL_cleanse(c->output,c->queued);c->queued=0;
                 }
                 if(c->app.core.id==completion.session && completion.auth>0 && completion.auth<=MEMBER_MAX && completion.user_epoch<account_epochs[completion.auth]) {
@@ -674,7 +677,7 @@ int main(int argc,char **argv) {
                         completion.previous_login=userlog_last_login((uint32_t)completion.auth);
                     session_result(&c->app,&completion,now_ms());
                 }
-                if(c->ssh && ln_ssh_auth_pending(c->ssh)) {
+                if(ssh_reply) {
                     int accepted=completion.auth>0 && c->app.core.user==(uint32_t)completion.auth && !c->app.core.closing;
                     fprintf(stderr,"SSH auth %s slot=%d\n",accepted?"accepted":"rejected",completion.slot);
                     if(!ln_ssh_auth_result(c->ssh,accepted))drop(c);

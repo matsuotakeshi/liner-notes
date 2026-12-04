@@ -24,6 +24,9 @@ else
     # Optional package configuration; /etc/rc.conf takes precedence.
     if [ -r "%%ETCDIR%%/liner_notes.conf" ]; then
         . "%%ETCDIR%%/liner_notes.conf"
+        # /etc/rc preloads rc.conf. Re-read it after the package defaults,
+        # as /etc/rc does when it reloads the global configuration.
+        _rc_conf_loaded=false
     fi
     load_rc_config "$name"
 fi

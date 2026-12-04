@@ -31,6 +31,17 @@ SHA = "a" * 40
 
 
 class PolicyTests(unittest.TestCase):
+    def test_scope_releases_guest_when_suite_raises(self):
+        with patch.object(native_ci, "socket") as sockets:
+            conn = sockets.socket.return_value.__enter__.return_value
+            stream = conn.makefile.return_value.__enter__.return_value
+            stream.readline.side_effect = [b'{"ready":true}\n', b'{"released":true}\n']
+            with self.assertRaisesRegex(ValueError, "suite failed"):
+                with native_ci.vm_scope("rocky"):
+                    raise ValueError("suite failed")
+            messages = [json.loads(call.args[0]) for call in conn.sendall.call_args_list]
+            self.assertEqual(messages, [{"target":"rocky", "handoff":True}, {"done":True}])
+
     def test_only_solaris_core_receives_the_longer_worker_budget(self):
         for target, suite, limit in (
             ("solaris", "core", 5400),

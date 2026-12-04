@@ -1,0 +1,34 @@
+name: CI guest compiler check
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Guest to check (all runs guests in sequence)
+        type: choice
+        options:
+          - all
+          - freebsd
+          - rocky
+          - solaris
+          - ubuntu
+          - debian13
+          - debian12
+          - netbsd
+          - freebsd14
+          - freebsd14-i386
+          - debian12-i386
+          - netbsd11-i386
+          - opensuse-i386
+        default: all
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 90
+    steps:
+      - name: Compile and run a C11 program
+        env:
+          TARGET: ${{ inputs.target }}
+        run: /usr/local/bin/ci-vm-check "$TARGET"

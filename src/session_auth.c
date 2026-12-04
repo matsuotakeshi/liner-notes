@@ -101,7 +101,7 @@ int session_impl_password_input(Session *s,char *line) {
 
 int session_impl_password_reset_command(Session *s,char *line) {
     if(!strncmp(line,"RESETPASS ",10)) {
-        if(!rtbbs(s)->presentation.ui.admin) { session_impl_emit(s,"ERR admin required\r\n");return 1; }
+        if(!s->core.admin) { session_impl_emit(s,"ERR admin required\r\n");return 1; }
         BoardRequest q={0};const char *tail;q.op='~';
         if(!session_impl_number_arg(line+10,&q.number,&tail) || *tail) { session_impl_emit(s,"ERR command\r\n");return 1; }
         if(s->core.now<s->core.auth_after) { session_impl_emit(s,"ERR try later\r\n");return 1; }
@@ -142,7 +142,7 @@ int session_impl_account_command(Session *s,char *line) {
         rtbbs(s)->presentation.preferences.exit_action=PREF_EXIT_NONE;session_impl_selection_reset(s);
         rtbbs(s)->presentation.classic_input=0;rtbbs(s)->presentation.classic_id=0;rtbbs(s)->presentation.classic_area=CM_MAIN;check_traversal_reset(&rtbbs(s)->reading.check);session_core_clear_vault_grants(&s->core);
         chat_disconnect(s->core.id);rtbbs(s)->mail_state.mail_mode=0;mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);
-        batch_reset(&rtbbs(s)->files.batch);rtbbs(s)->presentation.game_menu=0;rtbbs(s)->files.vault_mode=0;notification_mail_discard(&rtbbs(s)->conversation.notifications);rtbbs(s)->presentation.ui.admin=0;rtbbs(s)->presentation.ui.sigop=0;rtbbs(s)->auth.reset_target=0;  memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); rtbbs(s)->editor.draft_revision=0; session_impl_undo_clear(s); session_impl_emit(s,"LOGGED OUT\r\n");
+        batch_reset(&rtbbs(s)->files.batch);rtbbs(s)->presentation.game_menu=0;rtbbs(s)->files.vault_mode=0;notification_mail_discard(&rtbbs(s)->conversation.notifications);rtbbs(s)->auth.reset_target=0;  memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); rtbbs(s)->editor.draft_revision=0; session_impl_undo_clear(s); session_impl_emit(s,"LOGGED OUT\r\n");
     }
     else return 0;
     return 1;
@@ -178,9 +178,8 @@ int session_impl_password_prompt_result(Session *s,const BoardResult *completion
 int session_impl_account_flags_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(completion->service_action=='p') { rtbbs(s)->auth.reset_target=completion->service_number;rtbbs(s)->auth.password_mode='p'; }
-    if(completion->auth)rtbbs(s)->presentation.ui.admin=completion->auth>0 && completion->chat_admin;
     if(completion->auth>0)chat_admin(s->core.id,completion->chat_admin);
-    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled && rtbbs(s)->presentation.ui.admin)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_ADMIN));
+    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled && s->core.admin)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_ADMIN));
 
     return 0;
 }

@@ -119,11 +119,15 @@ int main(void) {
     reset();char output[100000],command[160],hash[65];
     assert(!downloads_command(vault,&alice,"UNRELATED","LINE",output,sizeof(output)));
     assert(downloads_command(vault,&alice,"FILEOPEN 1 trailing","LINE",output,sizeof(output)) && !strcmp(output,"ERR vault syntax\r\n"));
-    assert(downloads_command(vault,&alice,"FILEOPEN 1","LINE",output,sizeof(output)));
+    uint32_t notified=99;int failed;
+    assert(downloads_command_result(vault,&alice,"FILEOPEN 1","LINE",output,sizeof(output),&failed,&notified));
+    assert(!failed && !notified);
     char token[33];unsigned length;assert(sscanf(output,"DOWNLOAD %32s %u %64s",token,&length,hash)==3 && length==3);
     snprintf(command,sizeof(command),"FILEFETCHBLOCK %s 0",token);downloads_command(vault,&alice,command,"LINE",output,sizeof(output));assert(!strcmp(output,"DOWNLOADDATA 0 3 QUJD\r\n"));
     snprintf(command,sizeof(command),"FILEFETCH %s 3",token);downloads_command(vault,&alice,command,"LINE",output,sizeof(output));assert(!strcmp(output,"DOWNLOADDATA 3 0 -\r\n"));
-    snprintf(command,sizeof(command),"FILEDONE %s %s",token,hash);downloads_command(vault,&alice,command,"LINE",output,sizeof(output));assert(!strcmp(output,"DOWNLOADED 1\r\n"));
+    snprintf(command,sizeof(command),"FILEDONE %s %s",token,hash);
+    assert(downloads_command_result(vault,&alice,command,"LINE",output,sizeof(output),&failed,&notified));
+    assert(!failed && notified==1 && !strcmp(output,"DOWNLOADED 1\r\n"));
     downloads_command(vault,&alice,command,"LINE",output,sizeof(output));assert(!strcmp(output,"DOWNLOADED 1\r\n") && downloads_count(1)==1);
     downloads_report(vault,&admin,1,1,0,output,sizeof(output));assert(strstr(output,"FILEHISTORY\r\nDOWNLOADROW 1 1 member:1 ") && strstr(output," 3 LINE\r\nEND NEXT 0\r\n"));
     downloads_report(vault,&alice,0,1,0,output,sizeof(output));assert(!strcmp(output,"FILESTATS\r\nDOWNLOADCOUNT 1 1\r\nEND NEXT 0\r\n"));

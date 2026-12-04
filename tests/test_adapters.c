@@ -1,6 +1,7 @@
 /* No sockets: demonstrate the reusable session and terminal contracts. */
 #include "session.h"
 #include "session_internal.h"
+#include "session_mmm_internal.h"
 #include "terminal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -67,6 +68,17 @@ int main(int argc,char **argv) {
     puts("PASS: plain terminal adapter, UTF-8 erase, secret input, cleansing and raw maximum-length CRLF boundary");
 
     Session s; SessionIO io={&m,text,NULL,NULL}; reset(&m);
+    SessionUiConfig profiles=session_ui_default();
+    assert(session_ui_configure(&profiles,"ALL","mmm","rtbbs,mmm"));
+    assert(session_init_ui(&s,io,76,2,1,1,0,LANGUAGE_EN,&profiles));
+    s.core.user=1;s.core.admin=1;
+    assert(session_line(&s,"setsequencer reset",18,10) && mmm_view(&s)->sequence_override);
+    assert(session_line(&s,"logout",6,11) && !s.core.user && !mmm_view(&s)->sequence_override);
+    s.core.user=2;s.core.admin=1;
+    assert(session_ui_select(&s,"rtbbs")==SESSION_UI_SELECTED);
+    assert(session_line(&s,"RAW",3,12) && !rtbbs(&s)->presentation.ui.enabled);reset(&m);
+    assert(session_line(&s,"RESETPASS invalid",17,12) && strstr((char *)m.data,"ERR command"));
+    session_dispose(&s);reset(&m);
     session_init(&s,io,77,2,0,0,1,LANGUAGE_EN); assert(strstr((char *)m.data,"Liner notes"));
     reset(&m); assert(session_line(&s,"LANG ja",7,10)); assert(strstr((char *)m.data,"表示言語"));
     assert(session_line(&s,"WAIT 100",8,20)); assert(!session_ready(&s));
@@ -230,8 +242,8 @@ int main(int argc,char **argv) {
     reset(&m);session_init(&s,io,122,4,1,1,0,LANGUAGE_EN);reset(&m);
     assert(session_line(&s,"BATCH ADD 10",12,300));assert(!rtbbs(&s)->files.batch.count && strstr((char *)m.data,"ERR login required"));
     s.core.user=2;reset(&m);assert(session_line(&s,"BATCH ADD 10",12,301));assert(session_line(&s,"BATCH ADD 20",12,302));
-    assert(rtbbs(&s)->files.batch.count==2);s.connection.zmodem_receive=10;session_transfer_receipt(&s,"DOWNLOADED 10\r\n");assert(!rtbbs(&s)->files.batch.done[0]);
-    s.connection.zmodem_receive=2;session_transfer_receipt(&s,"DOWNLOADED 10\r\n");session_transfer_receipt(&s,"ERR failed\r\n");
+    assert(rtbbs(&s)->files.batch.count==2);s.connection.zmodem_receive=10;session_transfer_receipt(&s,10);assert(!rtbbs(&s)->files.batch.done[0]);
+    s.connection.zmodem_receive=2;session_transfer_receipt(&s,10);session_transfer_receipt(&s,0);
     assert(rtbbs(&s)->files.batch.done[0] && !rtbbs(&s)->files.batch.done[1]);session_zmodem_finish(&s,0,0,0,0);assert(rtbbs(&s)->files.batch.done[0] && !rtbbs(&s)->files.batch.done[1]);
     reset(&m);assert(session_line(&s,"BATCH LIST",10,303));
     assert(strstr((char *)m.data,"BATCH FILE 10 DONE") && strstr((char *)m.data,"BATCH FILE 20 PENDING"));

@@ -65,7 +65,7 @@ jobs:
           make -j2 CC=clang PYTHON=python3 SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
           python3 tests/test_package_menu_flow.py ./runtime ./dbconvert
 
-      - name: FreeBSD reaper and shared UID concurrent launch fixture
+      - name: FreeBSD rc configuration, reaper and shared UID fixtures
         if: ${{ needs.changes.outputs.build == 'true' }}
         uses: vmactions/freebsd-vm@v1
         with:
@@ -73,6 +73,7 @@ jobs:
           prepare: pkg install -y python312
           run: |
             set -eu
+            python3.12 tests/test_freebsd_door_rc.py
             fixture_id=$(python3.12 tests/test_shared_door_native.py --allocate-fixture-id)
             pw groupadd liner_door -g "$fixture_id"
             pw useradd liner_door -u "$fixture_id" -g liner_door -d /nonexistent -s /usr/sbin/nologin

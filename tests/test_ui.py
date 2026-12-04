@@ -39,7 +39,7 @@ def run(binary):
             a.cmd('REGISTER','> '); a.cmd('alice','> ')
             response=a.cmd(PASSWORD)
             assert 'ログインしました' in response and PASSWORD not in response
-            assert '談話室' in a.cmd('B')
+            boards=a.cmd('B'); assert all(title in boards for title in ('談話室','お知らせ','会員室')), boards
             assert '表示する項目はありません' in a.cmd('1')
             a.cmd('POST','> ')
             assert '取り消しました' in a.cmd('/CANCEL')
@@ -62,7 +62,8 @@ def run(binary):
             assert '表示する項目はありません' in a.cmd('UNREAD')
             a.cmd('B'); a.cmd('2'); a.cmd('POST','> ')
             assert '投稿できません' in a.cmd('拒否される題名')
-            g.cmd('B'); assert '選べません' in g.cmd('3')
+            boards=g.cmd('B'); assert 'お知らせ' in boards and '会員室' not in boards, boards
+            assert '選べません' in g.cmd('3')
             assert 'ボード 1' in g.cmd('?')
             a.cmd('B'); a.cmd('1')
             a.cmd('RAW','RAW\r\n')

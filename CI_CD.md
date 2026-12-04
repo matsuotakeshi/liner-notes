@@ -105,9 +105,9 @@ GitHub Releasesにはその実行の `.p5p`、`SOLARIS-PACKAGE.json` と、ア�
 
 運用ルールの変更もブランチ・PR・CIを通します。既存ルールと矛盾があれば、過去の検証記録を残しつつ現行規則を整理します。未実装の自動配備や未検証のOS対応を、利用可能・検証済みとは記載しません。
 
-## ネイティブCIの並列実行
+## ネイティブCIのオンデマンド実行
 
-`Multi-OS Native CI` は既存の10.0.0.54 Runnerの1ジョブから、FreeBSD・Rocky Linux・Debian 13へ同時にSSH試験を開始します。Debianには親機の `ci` ユーザーから専用鍵で接続し、確認済みのホスト鍵を照合します。OS別の従来のビルド引数と `make check` は維持し、1件でも失敗・欠落・中止すれば最終ゲートを失敗させます。
+`Multi-OS Native CI` はCI親機の共有サービスでFreeBSD 15、Rocky Linux、Debian 13の順にVMを確保し、SSH準備後に各OSのビルドと `make check` を実行します。各試験が終了するとVMを解放し、次のOSへ進みます。失敗・欠落・中止は最終ゲートに反映します。`CI guest compiler check` では8台から1台、または `all` を指定して、非rootでC11のコンパイルと実行を確認できます。
 
 Debian 12とUbuntuは、mainの `Debian / Ubuntu Build and Test` で `target` を指定して検証します。各VMのログと `results.json` は対象名付きのアーティファクトに保存します。
 

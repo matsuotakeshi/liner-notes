@@ -41,6 +41,7 @@ void chat_core_online(ChatCore *core,unsigned long id);
 int chat_core_presence(ChatCore *,unsigned long id,uint32_t user,int room_only,ChatPresence *);
 int chat_core_say(ChatCore *core,unsigned long id,const char *text,uint64_t now);
 void chat_core_who(ChatCore *core,unsigned long id);
+uint64_t chat_core_target_generation(ChatCore *,unsigned long from,unsigned long to);
 int chat_core_target(ChatCore *core,unsigned long from,unsigned long to);
 int chat_core_private_scoped(ChatCore *,unsigned long from,unsigned long to,uint64_t generation,const char *,uint64_t now);
 int chat_core_private(ChatCore *core,unsigned long from,unsigned long to,const char *text,uint64_t now);

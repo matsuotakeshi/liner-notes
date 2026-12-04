@@ -136,6 +136,8 @@ static void bound_telegram(void) {
     assert(chat_core_presence(&first,1,1,0,&peers) && peers.count==2);
     uint64_t old=peers.rows[1].generation;
     assert(old && peers.rows[1].accepts_telegram);
+    assert(chat_core_target_generation(&first,1,2)==old);
+    assert(chat_core_private_scoped(&first,1,2,0,"missing destination",1000)==-2);
     chat_core_disconnect(&first,2);
     assert(chat_core_register(&first,2,3,"carol","Carol",notify,&carol,&prefs));
     assert(chat_core_private_scoped(&first,1,2,old,"never deliver",1000)==-2);

@@ -115,7 +115,9 @@ static void wani_board_menu(Session *s,const WaniUi *u) {
     else SESSION_MENU_ITEMS(s,2,{"q","Leave reading","読書を終了"});
     if(u->traversal)SESSION_MENU_ITEMS(s,2,{"z","Stop, keep update","更新を保って中断"},
         {"Z","Stop, no update","更新せず中断"});
-    SESSION_MENU_ITEMS(s,2,{"cd /","Root directory","ルートへ"});
+    if(u->common.board_has_children)
+        SESSION_MENU_ITEMS(s,2,{"b","Child boards","子ボード"},{"cd /","Root directory","ルートへ"});
+    else SESSION_MENU_ITEMS(s,2,{"cd /","Root directory","ルートへ"});
 }
 
 void wani_menu(Session *s,int requested) {
@@ -504,7 +506,6 @@ static void password_input(Session *s,char *line) {
         if(action==PASSWORD_CHANGE) {
             OperationRequest *q=mmm_request(s,'k');
             if(q) { strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);mmm_submit(s,q,JOB_WANI_PASSWORD); }
-            session_core_throttle(&s->core,s->core.now);
         } else if(action!=PASSWORD_CANCEL)mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
         OPENSSL_cleanse(u->new_password,sizeof(u->new_password));
@@ -898,8 +899,8 @@ void wani_line(Session *s,char *line) {
     if(!s->core.user) {
         if(!*word || !strcmp(word,"?") || wani_equal(word,"help"))wani_menu(s,1);
         else if(wani_equal(word,"login") || wani_equal(word,"register"))
-            mmm_ui_auth_start(s,arg,wani_equal(word,"login")?'a':'g');
-        else if(!*arg)mmm_ui_auth_start(s,word,'a');
+            mmm_ui_auth_start(s,arg,wani_equal(word,"login")?AUTH_LOGIN:AUTH_REGISTER);
+        else if(!*arg)mmm_ui_auth_start(s,word,AUTH_LOGIN);
         else mmm_bad_service_command(s);
         return;
     }

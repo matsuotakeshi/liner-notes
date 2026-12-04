@@ -19,6 +19,7 @@ int chat_call(unsigned long,const char *,uint64_t);
 void chat_leave(unsigned long);
 int chat_say(unsigned long,const char *,uint64_t);
 void chat_who(unsigned long);
+uint64_t chat_target_generation(unsigned long from,unsigned long to);
 int chat_target(unsigned long,unsigned long);
 int chat_receive(unsigned long,int);
 int chat_mute(unsigned long,const char *,int);

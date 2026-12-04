@@ -103,6 +103,7 @@ typedef struct {
     int talk_lost;
     unsigned long talk_target;
     unsigned long reply_target;
+    uint64_t talk_generation,reply_generation;
 } SessionConversation;
 /* Private RTBBS interaction state. Core and transports do not include this header. */
 typedef struct {

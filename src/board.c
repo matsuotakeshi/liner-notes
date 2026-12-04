@@ -569,7 +569,8 @@ static void note_view(const BoardRequest *q,BoardResult *r) {
         if(result==ARTICLE_OK)OPERATION_PAGE(r,ARTICLES,articles,page);
     } else if(q->action=='B') {
         ArticleBoardsPage page;
-        result=article_board_children(&actor,q->number,q->cursor,&page);
+        result=article_board_catalog(&actor,q->scope?ARTICLE_BOARD_FLAT:ARTICLE_BOARD_TREE,
+                                     q->number,q->cursor,&page);
         if(result==ARTICLE_OK)OPERATION_PAGE(r,BOARDS,boards,page);
     } else if(q->action=='N') {
         uint32_t id;
@@ -1197,11 +1198,11 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
 
 static void execute(const BoardRequest *q,BoardResult *r) {
     memset(r,0,sizeof(*r));
-    r->structured=q->structured;
+    r->structured=q->structured;r->session=q->session;r->slot=q->slot;r->zcontrol=q->zcontrol;
     policy_context(q->board_grants);
-    if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { r->session=q->session;r->slot=q->slot;(r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
+    if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { (r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
     r->deferred=0;r->binary_enter=0;r->binary_size=0;
-    r->ui_profile[0]=0;r->session=q->session; r->slot=q->slot;r->zcontrol=q->zcontrol; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
+    r->ui_profile[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
     if(extras_broken() || profile_store_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR extras storage\r\n")); return; }
     if(members_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR member storage unavailable\r\n")); return; }
     if(((q->op=='m' || q->op==BOARD_MAIL_TRANSFER || (q->op=='@' && q->action==BOARD_BINARY_MAIL)) && !board_feature_enabled("mail")) || (q->op=='&' && !board_feature_enabled("chat")) || (strchr("@Y$^",q->op) && !(q->op=='@' && (q->action==BOARD_BINARY_MAIL || q->action==BOARD_BINARY_PERSONAL)) && !board_feature_enabled("vault"))) { (r->feedback.failed=1,strcpy(r->text,"ERR feature disabled\r\n"));return; }
@@ -1522,10 +1523,11 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         size_t pos=(size_t)snprintf(r->text,sizeof(r->text),"BOARDS\r\n");
         for(unsigned i=0;i<page.count;i++) {
             const ArticleBoardRow *row=&page.rows[i];
-            unsigned indent=row->depth>12?24:row->depth*2;char count[16];
+            unsigned depth=q->action=='T'?0:row->depth;
+            unsigned indent=depth>12?24:depth*2;char count[16];
             if(row->unread_known)snprintf(count,sizeof(count),"%u",row->unread);else strcpy(count,"-");
             pos+=(size_t)snprintf(r->text+pos,sizeof(r->text)-pos,"%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                (int)indent,"",row->id,row->parent,row->depth,row->writable?"yes":"no",count,row->title);
+                (int)indent,"",row->id,q->action=='T'?0:row->parent,depth,row->writable?"yes":"no",count,row->title);
         }
         (r->feedback.page_found=1,r->feedback.page_next=page.next,snprintf(r->text+pos,sizeof(r->text)-pos,"END NEXT %u\r\n",page.next));return;
     }
@@ -1535,7 +1537,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(result!=ARTICLE_OK) { post_result(result,r);return; }
         if(entry.password_board && q->action=='t')(r->feedback.failed=1,strcpy(r->text,"ERR try later\r\n"));
         else if(entry.password_board) { r->service_action='1';r->service_number=entry.id;r->board_grant=entry.password_board;strcpy(r->text,"BOARD PASSWORD\r\n"); }
-        else { r->board=entry.id;if(entry.menu)r->service_action='7';
+        else { r->board=entry.id;r->board_has_children=entry.has_children;if(entry.menu)r->service_action='7';
             if(q->structured)snprintf(r->service_text,sizeof(r->service_text),"%s",entry.title);
             snprintf(r->text,sizeof(r->text),"BOARD %u %.80s\r\n",entry.id,entry.title); }
         return;
@@ -1646,6 +1648,8 @@ static void *work(void *unused)
         body_read_failed=0;execute(&jobs[job].request,&jobs[job].result);
         if(body_read_failed) { BoardResult *r=&jobs[job].result;unsigned long session=r->session;int slot=r->slot;memset(r,0,sizeof(*r));r->session=session;r->slot=slot;r->board=jobs[job].request.board;(r->feedback.failed=1,strcpy(r->text,"ERR storage unavailable\r\n")); }
         BoardRequest *rq=&jobs[job].request;BoardResult *rs=&jobs[job].result;
+        rs->ssh_auth_request=rq->ssh_auth_request;
+        rs->zcontrol=rq->zcontrol;
         if(rs->service_action=='6') { rs->feedback.article_access='R';rs->feedback.article_access_id=rq->number; }
         if(rs->feedback.article_access_id && !access_record(rs->feedback.article_access,rs->feedback.article_access_id,rq->user)) {
             if(rs->feedback.article_access=='P') { rs->feedback.audit_failed=1;snprintf(rs->text,sizeof(rs->text),"POST SAVED LOG FAILED %u\r\n",rs->selected); }

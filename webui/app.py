@@ -164,9 +164,16 @@ def create_app(config):
 
     async def link_control(request):
         session=current(request,mutate=request.method=='POST')
-        if any(session.bridge.state.get(k) for k in ('editing','secret','chat','gather','input','confirmation','talk','door','binary')):raise BridgeError('Finish the current dialogue before managing links')
-        await session.bridge.command('PING')
-        if not session.bridge.state.get('admin'):raise web.HTTPForbidden(text='Administrator required')
+        def require_link_admin():
+            if current(request,mutate=request.method=='POST') is not session:
+                raise web.HTTPUnauthorized(text='Session changed')
+            state=session.bridge.state
+            if not session.member or state.get('user')!=session.member or not state.get('admin'):
+                raise web.HTTPForbidden(text='Administrator required')
+            if any(state.get(k) for k in ('editing','secret','chat','gather','input','confirmation','talk','door','binary')):
+                raise BridgeError('Finish the current dialogue before managing links')
+
+        require_link_admin()
         path=cfg.get('link_control_socket')
         if not path:raise web.HTTPNotFound(text='Link management is not configured')
         body=await object_body(request) if request.method=='POST' else {'action':'status'}
@@ -175,7 +182,13 @@ def create_app(config):
         async with asyncio.timeout(8):
             reader,writer=await asyncio.open_unix_connection(path,limit=1048576)
             try:
-                writer.write(json.dumps(body).encode()+b'\n');await writer.drain()
+                async with session.bridge.lock:
+                    require_link_admin()
+                    await session.bridge.exchange('PING')
+                    # No await between the renewed authority check and handoff.
+                    require_link_admin()
+                    writer.write(json.dumps(body).encode()+b'\n')
+                await writer.drain()
                 raw=await reader.readline()
                 if len(raw)>1048576:raise ValueError('Link status too large')
                 result=json.loads(raw)
@@ -245,8 +258,10 @@ def create_app(config):
         session=current(request,mutate=True);body=await object_body(request)
         if any(session.bridge.state.get(k) for k in ('user','editing','secret','chat','gather','input')):raise BridgeError('Finish the current dialogue or sign out before signing in')
         login=body.get('login','');password=body.get('password','')
-        if not isinstance(login,str) or not re.fullmatch(r'[a-z0-9_-]{1,32}',login):raise BridgeError('Invalid login name')
-        if not isinstance(password,str) or not 8<=len(password.encode())<=128 or any(ord(c)<32 or ord(c)==127 for c in password):raise BridgeError('Password must be 8–128 bytes without controls')
+        if not isinstance(login,str) or not re.fullmatch(r'[a-z0-9_-]{1,32}',login):
+            return web.json_response({'code':'invalid_login','error':'Invalid login name'},status=409)
+        if not isinstance(password,str) or not 8<=len(password.encode())<=128 or any(ord(c)<32 or ord(c)==127 for c in password):
+            return web.json_response({'code':'invalid_password','error':'Password must be 8–128 bytes without controls'},status=409)
         async with session.bridge.lock:
             result=await session.bridge.exchange(('REGISTER ' if body.get('register') else 'LOGIN ')+login)
             if session.bridge.state.get('secret'):

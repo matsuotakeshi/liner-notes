@@ -2,6 +2,7 @@
 #define LINER_SESSION_MMM_INTERNAL_H
 #include "session_io.h"
 #include "form_flow_core.h"
+#include "authentication_core.h"
 #include "batch_core.h"
 #include "notification_core.h"
 
@@ -47,6 +48,7 @@ typedef struct {
     unsigned depth;
     uint32_t board_target, lock, target, next, page_start, rows[8];
     unsigned row_count;
+    int board_has_children,listed_groups;
     uint32_t note_parent;
     int topics;
     uint32_t root, article, reply_number, browse_root, number_seen, search_next;
@@ -103,6 +105,7 @@ void mmm_mail_list(Session *s,MailListMode mode,uint32_t cursor);
 void mmm_file_enter(Session *s,const char *path);
 void mmm_profile(Session *s,const char *arg);
 void mmm_extensions_hint(Session *);
+void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
 void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
 void mmm_games(Session *s,uint32_t id);
 void mmm_new_page(Session *s,uint32_t cursor);
@@ -142,7 +145,7 @@ void mmm_ui_enter_board(Session *,const char *,MmmBoardAction);
 void mmm_ui_read_article(Session *,uint32_t);
 void mmm_ui_browse(Session *,MmmBrowse,uint32_t,uint32_t,int,int);
 void mmm_ui_prepare_post(Session *,uint32_t);
-void mmm_ui_auth_start(Session *,const char *,char);
+void mmm_ui_auth_start(Session *,const char *,AuthenticationMode);
 void mmm_ui_choose_profile(Session *,char *);
 void mmm_ui_note_draft_command(Session *,const char *);
 void mmm_ui_open_setup(Session *);
@@ -167,6 +170,7 @@ typedef struct {
     KtbbsQuestion question;
     MmmBoardAction board_action;
     uint32_t selected_title, mail_id, telegram_target, delete_id;
+    uint64_t telegram_generation;
     uint32_t mail_rows[8];
     unsigned news_at, mail_count, mail_at;
     int reverse, title_mode, find_author, find_active, reply_after_board;

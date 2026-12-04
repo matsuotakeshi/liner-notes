@@ -76,6 +76,10 @@ def run(binary, vaultctl, dbconvert):
 
         with ExitStack() as stack:
             server = stack.enter_context(closing(start()))
+            with closing(Client(server.port)) as applicant:
+                applicant.until(ID)
+                applicant.cmd("REGISTER newcomer", b"Password> ")
+                assert b"Logged in: newcomer" in applicant.cmd(PASSWORD, MAIN)
             alice, bob = (login(stack, server, name) for name in ("alice", "bob"))
             sig = alice.cmd("b", b"SIG> ")
             assert b"Lobby" in sig and b"Private SIG" not in sig

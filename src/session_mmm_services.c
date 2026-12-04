@@ -296,9 +296,15 @@ int mmm_ui_term_command(Session *s,char *name,char *arg) {
     return 1;
 }
 
-void mmm_chat_request(Session *s,int action,unsigned long target,const char *text) {
+void mmm_chat_submit(Session *s,int action,unsigned long target,uint64_t generation,const char *text) {
     OperationRequest *q=mmm_request(s,'&');
-    if(q) { q->action=action;q->chat_target=target;strcpy(q->body,text);mmm_submit(s,q,JOB_CHAT); }
+    if(!q)return;
+    q->action=action;q->chat_target=target;q->chat_generation=generation;
+    strcpy(q->body,text);mmm_submit(s,q,JOB_CHAT);
+}
+void mmm_chat_request(Session *s,int action,unsigned long target,const char *text) {
+    uint64_t generation=action=='D'?chat_target_generation(s->core.id,target):0;
+    mmm_chat_submit(s,action,target,generation,text);
 }
 
 static void chat_line(Session *s,char *text) {
@@ -641,8 +647,7 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         chat_online(s->core.id);ok=1;break;
     case 'S': ok=chat_say(s->core.id,r->text,now);break;
     case 'D':
-        ok=r->chat_generation?chat_private_scoped(s->core.id,r->chat_target,r->chat_generation,r->text,now):
-                              chat_private(s->core.id,r->chat_target,r->text,now);
+        ok=chat_private_scoped(s->core.id,r->chat_target,r->chat_generation,r->text,now);
         break;
     case 'p':
         if(s->ui_binding.active==session_ui_net_cock()) {

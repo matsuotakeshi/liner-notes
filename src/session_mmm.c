@@ -110,12 +110,18 @@ void mmm_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,2,{"Number","Select board","番号でボード選択"},{"L","More","続き"},
             {".","Up","上へ"},{"/","Main menu","主メニュー"});
         break;
-    case BOARD_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"1","Open","読む"},{"2","Post","投稿"},{"3","Sub-boards","子ボード"},
-            {"draft","Draft","下書き"},{".","Back","戻る"});
+    case BOARD_SCREEN: {
+        const SessionMenuItem board_items[]={
+            {"1","Open","読む"},{"2","Post","投稿"},{"draft","Draft","下書き"},{".","Back","戻る"}
+        };
+        if(mmm_view(s)->board_has_children)
+            SESSION_MENU_ITEMS(s,3,board_items[0],board_items[1],{"3","Sub-boards","子ボード"},
+                board_items[2],board_items[3]);
+        else session_menu_items(s,3,board_items,sizeof(board_items)/sizeof(board_items[0]));
         SESSION_MENU_ITEMS(s,1,{"retitle NOTE TITLE","Rename article","記事の題名変更"},
             {"withdraw NOTE confirm","Withdraw article","記事を取り下げる"});
         break;
+    }
     case INDEX_SCREEN:
         SESSION_MENU_ITEMS(s,2,{"Number","Open article","番号で記事を開く"},{"Space/BS","Page","ページ移動"},
             {"f/F","Find/continue","検索／続行"},{"w","Post","投稿"},{"q","Close","閉じる"});
@@ -227,8 +233,13 @@ int mmm_submit(Session *s,OperationRequest *q,MmmJob job) {
 void mmm_ui_boards(Session *s,uint32_t cursor) {
     OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
     if(!q)return;
-    q->action='B';q->number=mmm_view(s)->parent;q->cursor=cursor;
-    if(mmm_submit(s,q,JOB_BOARDS))mmm_state(s)->screen=NOTES_SCREEN;
+    MmmUi *m=mmm_state(s);
+    q->action='B';q->number=m->parent;q->cursor=cursor;
+    q->scope=ktbbs_active(s) && !m->parent;
+    if(mmm_submit(s,q,JOB_BOARDS)) {
+        m->screen=NOTES_SCREEN;
+        m->row_count=m->next=0;m->listed_groups=0;
+    }
 }
 
 static void index_page(Session *s,uint32_t cursor) {
@@ -499,15 +510,15 @@ static void send_password(Session *s,const char *text) {
     mmm_submit(s,q,op=='('?JOB_UNLOCK:JOB_AUTH);
 }
 
-void mmm_ui_auth_start(Session *s,const char *name,char op) {
+void mmm_ui_auth_start(Session *s,const char *name,AuthenticationMode mode) {
     MmmUi *m=mmm_state(s);
     if(!s->core.member_mode) { mmm_say(s,"The member service is disabled.\r\n","会員機能が無効です。\r\n");return; }
     if(!*name || strlen(name)>32 || strpbrk(name," \t")) {
         mmm_say(s,"Enter a valid account ID.\r\n","会員IDを入力してください。\r\n");return;
     }
     strcpy(m->login,name);
-    m->auth_op=op;
-    if(op=='g' && members_detailed_form())application_form_begin(&m->application);
+    m->auth_op=mode==AUTH_REGISTER?'g':'a';
+    if(mode==AUTH_REGISTER && members_detailed_form())application_form_begin(&m->application);
     else m->input=INPUT_PASSWORD;
 }
 
@@ -792,7 +803,7 @@ static void command(Session *s,char *text) {
     case MMM_LOGIN: case MMM_REGISTER:
         if(s->core.user) { mmm_say(s,"Log out first.\r\n","先にログアウトしてください。\r\n");break; }
         if(input.command==MMM_LOGIN && !*input.argument)m->input=INPUT_LOGIN;
-        else mmm_ui_auth_start(s,input.argument,input.command==MMM_REGISTER?'g':'a');
+        else mmm_ui_auth_start(s,input.argument,input.command==MMM_REGISTER?AUTH_REGISTER:AUTH_LOGIN);
         break;
     case MMM_OFF:
         if(!*input.argument || !strcmp(input.argument,"-n"))mmm_off(s,*input.argument!=0);
@@ -800,11 +811,7 @@ static void command(Session *s,char *text) {
         break;
     case MMM_LOGOUT:
         if(session_logout(s)) {
-            OPENSSL_cleanse(m->pfile,sizeof(m->pfile));
-            chat_disconnect(s->core.id);m->screen=MAIN_SCREEN;m->parent=0;m->depth=0;
-            m->sequence_read=0;m->login_at=0;m->service_next=0;
-            m->pager=m->editor=0;m->ui_aux=0;
-            m->file_path[0]=m->requested_path[0]=m->file_filter[0]=0;batch_reset(&m->files);
+            s->ui_binding.active->cleanup(s,0,0);
             mmm_menu(s,1);
         }
         break;
@@ -951,7 +958,7 @@ static void line(Session *s,char *text,size_t size) {
         }
         break;
     }
-    case INPUT_LOGIN: m->input=INPUT_NONE;mmm_ui_auth_start(s,text,'a');break;
+    case INPUT_LOGIN: m->input=INPUT_NONE;mmm_ui_auth_start(s,text,AUTH_LOGIN);break;
     case INPUT_TITLE: case INPUT_BODY: case INPUT_EDITOR: case INPUT_KTBBS_CONFIRM:
         if(wani_active(s) && wani_editor_line(s,&text))break;
         if(net_cock_active(s) && net_cock_editor(s,text))break;
@@ -1094,9 +1101,11 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
         if(big_model_active(s))continue;
-        char text[128];snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
-        if(wani_active(s) || vs_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
+        const char *mark=row->has_children?" [+]":"";
+        char text[128];
+        if(ktbbs_active(s))snprintf(text,sizeof(text),"#%u  %s%s",row->id,row->title,mark);
+        else snprintf(text,sizeof(text),"%u  #%u  %s%s",i+1,row->id,row->title,mark);
+        session_menu_wrap(s,text);
     }
     if(big_model_active(s))big_model_boards(s,page);
     mmm_menu(s,1);
@@ -1291,6 +1300,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_NAMED: if(r->service_number)mmm_ui_board(s,r->service_number);break;
     case JOB_UNLOCK: mmm_ui_board(s,m->board_target);break;
     case JOB_BOARD:
+        m->board_has_children=r->board_has_children;
         if(r->service_action=='1') { m->lock=r->board_grant;m->input=INPUT_BOARD_PASSWORD; }
         else if(r->service_action=='7')mmm_ui_subboards(s,r->board);
         else if(open_new_only(m)) {
@@ -1616,10 +1626,8 @@ static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int reco
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
     mmm_prompt(s);
 }
-static void transfer_receipt(Session *s,const char *text) {
-    uint32_t id;
-    if(s->connection.zmodem_receive==2 && batch_download_receipt(text,&id))batch_downloaded(&mmm_state(s)->files,id);
-    session_impl_queue_text(s,text);
+static void transfer_receipt(Session *s,uint32_t file) {
+    batch_downloaded(&mmm_state(s)->files,file);
 }
 void door_finish(Session *s) { if(mmm_view(s)->screen==GAMES_SCREEN)mmm_games(s,0);mmm_prompt(s); }
 void mmm_stream_pause(Session *s) {

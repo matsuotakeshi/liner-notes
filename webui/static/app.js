@@ -24,9 +24,9 @@ function formValues(form){return Object.fromEntries(new FormData(form));}
 function main(...children){$('#main').replaceChildren(...children.flat().filter(x=>x!==null&&x!==undefined));}
 function translate(){document.documentElement.lang=lang;document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));}
 function clearPrivateView(){notices.length=0;chatHistory.length=0;boards=[];notes=[];mail=[];files=[];currentArticle=null;currentMessage=null;selectedBoard=1;selectedTitle='';$('#notice-count').textContent='0';$('#notices').replaceChildren();$('#notice-drawer').hidden=true;}
-function setStatus(){const user=state.user;$('#account-name').textContent=user?state.username:t('guest');$('#avatar').textContent=user?state.username[0].toUpperCase():'G';$('#account-detail').textContent=connected?(user?(state.admin?'SYSOP':(state.sigop||state.vault_sigop)?'SIGOP':'MEMBER')+' · #'+user:t('online')):t('offline');$('#status').textContent=connected?t('online'):t('offline');$('#connection-dot').classList.toggle('online',connected);$('#login-button').hidden=!!user;$('#new-post').textContent=lang==='ja'?'投稿先を選ぶ':'Choose board & post';breadcrumbs();}
+function setStatus(){const user=state.user;$('#account-name').textContent=user?state.username:t('guest');$('#avatar').textContent=user?state.username[0].toUpperCase():'G';$('#account-detail').textContent=connected?(user?(state.admin?'SYSOP':(state.sigop||state.vault_sigop)?'SIGOP':'MEMBER')+' · #'+user:t('online')):t('offline');$('#status').textContent=connected?t('online'):t('offline');$('#connection-dot').classList.toggle('online',connected);$('#login-button').hidden=!!user;$('#logout-button').hidden=!user;$('#new-post').textContent=lang==='ja'?'投稿先を選ぶ':'Choose board & post';breadcrumbs();}
 function nav(){const root=$('#navigation');root.replaceChildren();for(const key of ['home','board','mail','files','chat','gather','conference','topic','people','settings','games','terminal','help','admin']){if(key==='conference'&&state.core_conference!==1)continue;if(key==='topic'&&state.core_topic!==1)continue;if(key==='games'&&!state.games?.length)continue;if(key==='admin'&&!state.admin&&!state.sigop&&!state.vault_sigop)continue;if(['mail','chat','files'].includes(key)&&state.features?.[key==='files'?'vault':key]===0)continue;root.append(button('',()=>navigate(key),'nav-item'+(view===key?' active':'')).appendChild(el('span',{},icons[key])).parentNode);const last=root.lastChild;last.append(el('span',{},t(key)+(!state.user&&['mail','files','chat','gather','conference','topic','settings'].includes(key)?' 🔒':'')));if(!state.user&&['mail','files','chat','gather','conference','topic','settings'].includes(key))last.title=lang==='ja'?'ログインが必要です':'Sign-in required';last.setAttribute('aria-current',view===key?'page':'false');}setStatus();}
-async function api(path, data, options={}) {
+async function api(path, data, {showError=true,...options}={}) {
     const requestedCsrf=csrf;
     busy++;
     try {
@@ -41,7 +41,7 @@ async function api(path, data, options={}) {
         });
         const type=r.headers.get('Content-Type')||'';
         const result=type.includes('json')?await r.json():{error:await r.text()};
-        if(!r.ok)throw new Error(result.error||r.statusText);
+        if(!r.ok)throw Object.assign(new Error(result.error||r.statusText),{code:result.code});
         if(requestedCsrf!==csrf)throw new Error(t('refresh'));
         if(state.user && result.state && !result.state.user) {
             clearPrivateView();
@@ -63,7 +63,7 @@ async function api(path, data, options={}) {
         }
         return result;
     } catch(error) {
-        toast(error.message,true);
+        if(showError)toast(error.message,true);
         throw error;
     } finally {
         busy--;
@@ -100,14 +100,86 @@ function dialogue(text=''){
  $('#main').prepend(el('section',{class:'dialogue'},el('h3',{},label),text?el('pre',{},text):null,form));
 }
 function authDialog(register=false){
- const form=template('auth');form.querySelector('[data-switch]').textContent=register?t('login'):t('register');form.querySelector('[data-switch]').onclick=()=>authDialog(!register);form.querySelector('[type=submit]').textContent=register?t('register'):t('login');
- form.onsubmit=async e=>{e.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;try{const r=await api('auth',{...formValues(form),register});form.elements.password.value='';$('#dialog').close();if(state.user){toast((lang==='ja'?'ようこそ、':'Welcome, ')+state.username);await loadBoards();await navigate(view,true);}else await handleResult(r);}finally{submit.disabled=false;}};showDialog(register?t('register'):t('login'),form);translate();
+ const form=template('auth');
+ const dialog=$('#dialog'), alert=form.querySelector('#auth-error');
+ const submit=form.querySelector('[type=submit]'), switchMode=form.querySelector('[data-switch]');
+ const {login,password}=form.elements;
+ const ownsDialog=()=>dialog.open&&form.isConnected;
+ const validation={
+  invalid_login:[login,'ログイン名は半角小文字・数字・_・- を使い、1〜32文字で入力してください。','Use 1–32 lowercase letters, digits, underscores or hyphens for the login name.'],
+  invalid_password:[password,'パスワードは8〜128バイトで入力してください。制御文字は使えません。','Use a password of 8–128 bytes without control characters.']
+ };
+ function showValidation(message,field){
+  if(!ownsDialog())return;
+  alert.hidden=false;
+  alert.textContent=message;
+  if(field){
+   field.setAttribute('aria-invalid','true');
+   field.setAttribute('aria-errormessage',alert.id);
+   field.focus();
+  }
+ }
+ password.autocomplete=register?'new-password':'current-password';
+ switchMode.textContent=register?t('login'):t('register');
+ switchMode.onclick=()=>authDialog(!register);
+ submit.textContent=register?t('register'):t('login');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(submit.disabled)return;
+  submit.disabled=switchMode.disabled=true;
+  alert.hidden=true;
+  alert.textContent='';
+  for(const field of [login,password]){
+   field.removeAttribute('aria-invalid');
+   field.removeAttribute('aria-errormessage');
+  }
+  const values=formValues(form);
+  password.value='';
+  let r;
+  try{r=await api('auth',{...values,register},{showError:false});}
+  catch(error){
+   const known=Object.hasOwn(validation,error.code)?validation[error.code]:null;
+   showValidation(known?known[lang==='ja'?1:2]:error.message,known?.[0]);
+   return;
+  }finally{submit.disabled=switchMode.disabled=false;}
+  const rejected=r.text?.match(/^ERR .+/m);
+  if(!state.user&&!state.input&&!state.secret&&rejected){
+   const message=rejected[0].trim();
+   showValidation(message==='ERR authentication'?
+    (lang==='ja'?'ログイン名とパスワードを確認してください。':'Check the login name and password.'):message);
+   return;
+  }
+  if(ownsDialog())dialog.close();
+  if(state.user){
+   toast((lang==='ja'?'ようこそ、':'Welcome, ')+state.username);
+   await loadBoards();
+   await navigate(view,true);
+  }else await handleResult(r);
+ };
+ showDialog(register?t('register'):t('login'),form);
+ translate();
 }
 
 async function connect(){try{let r;const res=await fetch('api/session');if(res.ok){r=await res.json();state=r.state;csrf=r.csrf;secretChallenge=r.secret_challenge||'';actions=r.actions;connected=true;}else r=await api('session',{});nav();listen();if(state.secret){view='home';main(heading('home'));dialogue();}else await navigate('home',true);}catch{connected=false;nav();main(heading('home'),empty(lang==='ja'?'BBSへ接続できません。サーバーが対応版か確認してください。':'Unable to connect. Check the BBS connector version.'),button(t('connection'),connect));}}
 function listen(){socket?.close();const url=new URL('api/events',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';const token=csrf;socket=new WebSocket(url,['liner-notes-v1','csrf.'+csrf]);socket.onmessage=e=>{if(csrf!==token)return;const event=JSON.parse(e.data);if(event.closed){connected=false;setStatus();toast(t('offline'));return;}if(event.text){notices.push({at:new Date(),text:event.text});if(notices.length>100)notices.shift();$('#notice-count').textContent=notices.length;if(view==='chat')appendChat(event.text);if(view==='terminal')$('#terminal-output')?.append(document.createTextNode(event.text));}};socket.onerror=()=>{ /* HTTP actions remain available; status is checked on next request. */ };}
 async function navigate(key,force=false){if(!state.user&&['mail','files','chat','gather','conference','topic','settings','games'].includes(key)){loginRequired(t(key));return;}if(!force&&(state.editing||state.secret||state.input||state.confirmation||state.gather)){toast(t('leave'),true);return;}if(!force&&state.chat&&key!=='chat'){if(!confirm(lang==='ja'?'チャットを退出して移動しますか？':'Leave chat and continue?'))return;await api('input',{line:'/LEAVE'});}if(view==='terminal')closeTerminal();view=key;document.body.classList.remove('menu-open');nav();main(heading(key),el('div',{class:'loading'},t('load')));try{if(key==='home')await home();else if(key==='board')await boardPage();else if(key==='mail')await mailPage();else if(key==='files')await filesPage();else if(key==='chat')chatPage();else if(key==='gather')await gatherPage();else if(key==='conference'||key==='topic')await conferencePage(key==='topic');else if(key==='terminal')terminalPage();else if(key==='games'){actionPage('games');$('#main').append(button(lang==='ja'?'ゲーム用端末を開く':'Open game terminal',()=>navigate('terminal'),'primary-button'));}else if(key==='help')helpPage();else if(key==='settings'){actionPage(key);await execute('settings.prefs');}else actionPage(key);}catch(error){main(heading(key),empty(error.message),button(t('refresh'),()=>navigate(key,true)));}setStatus();}
-function boardList(items,handler){return el('div',{class:'list'},items.length?items.map(b=>el('button',{class:'list-item'+(+b.id===selectedBoard?' active':''),onClick:()=>handler(b)},el('span',{class:'board-symbol'},'#'),el('span',{class:'item-copy'},el('strong',{},b.title),el('small',{},'#'+b.id+' · '+(b.write==='yes'?(lang==='ja'?'投稿できます':'Posting allowed'):(lang==='ja'?'閲覧':'Read only')))),+b.unread?el('span',{class:'badge'},b.unread):el('span',{class:'muted'},'›'))):empty());}
+function boardPath(board,byId){
+    const path=[],seen=new Set();
+    for(let b=board;b&&!seen.has(+b.id);b=byId.get(+b.parent)){
+        path.push(b);
+        seen.add(+b.id);
+    }
+    return path.reverse();
+}
+function boardList(items,handler){
+    const byId=new Map(boards.map(b=>[+b.id,b]));
+    return el('div',{class:'list'},items.length?items.map(b=>el('button',
+        {class:'list-item'+(+b.id===selectedBoard?' active':''),onClick:()=>handler(b)},
+        el('span',{class:'board-symbol'},'#'),
+        el('span',{class:'item-copy'},el('strong',{},boardPath(b,byId).map(node=>node.title).join(' / ')),
+            el('small',{},'#'+b.id+' · '+(b.write==='yes'?(lang==='ja'?'投稿できます':'Posting allowed'):(lang==='ja'?'閲覧':'Read only')))),
+        +b.unread?el('span',{class:'badge'},b.unread):el('span',{class:'muted'},'›'))):empty());
+}
 async function loadBoards(){let cursor=1,r;const collected=new Map(),seen=new Set();do{r=await api('query',{kind:'boards',cursor});for(const b of r.data.boards)collected.set(+b.id,b);seen.add(cursor);cursor=r.data.next;}while(cursor&&!seen.has(cursor)&&collected.size<1024);boards=[...collected.values()];return r;}
 
 async function home(){messages=await api('messages?lang='+lang);$('#site-name').textContent=messages.name;document.title=messages.name;await loadBoards();if(view!=='home')return;const hero=el('section',{class:'hero'},el('div',{class:'hero-copy'},el('div',{class:'eyebrow'},messages.name+' / COMMUNITY'),el('h2',{},messages.banner),el('p',{},messages.welcome),el('div',{class:'button-row'},button(t('browse')+' ↗',()=>navigate('board'),'primary-button'),!state.user?button(t('login'),()=>authDialog(),'text-button'):null)),el('div',{class:'note-art','aria-hidden':'true'},el('div',{class:'note-sheet'},el('i'),el('i'),el('i')),el('div',{class:'art-ring'},'↗')));
@@ -256,7 +328,25 @@ async function downloadSelection(){const selected=[...document.querySelectorAll(
 function terminalPage(){const holder=el('div',{class:'browser-terminal'});let escape=()=>{};const description=lang==='ja'?'別のBBS接続を開きます。端末内でログインしてください。ゲームはGAMESで一覧、DOOR 番号で開始します。画面を離れると端末接続を閉じます。':'This is a separate BBS connection. Sign in inside the terminal. Use GAMES and DOOR number. Leaving this page closes the terminal.';main(heading('terminal','',[button(lang==='ja'?'ゲームを中断 (Ctrl+])':'Interrupt game (Ctrl+])',()=>escape())]),el('p',{class:'compose-info'},description),holder);escape=openTerminal(holder,csrf);}
 function helpPage(){main(heading('help'),card(el('div',{class:'card-pad'},el('h2',{},messages.name||'Liner notes'),el('p',{},messages.system||''),el('p',{class:'muted'},lang==='ja'?'Webの操作は各画面のボタンから。BBSの詳しい機能説明は以下から参照できます。':'Use each page’s controls. Detailed BBS help is available below.'))),el('div',{class:'action-grid result'},...['READ','POST','MAIL','FILES','CHAT','GATHER','PROFILE','SETTINGS','EDITOR',...(state.admin?['ADMINMEMBERS','ADMINBOARDS','ADMINFILES','ADMINCONNECTIONS','ADMINSTORAGE']:state.sigop?['SIGOP']:[])].map(topic=>button(topic,()=>execute('help',{topic}),'card action-card'))));}
 $('.brand').onclick=e=>{e.preventDefault();navigate('home');};
-$('#account-button').onclick=async()=>{if(!connected)return connect();if(!state.user)return authDialog();if(confirm(t('logout')+'?')){await api('logout',{});closeTerminal();socket?.close();clearPrivateView();toast(messages.goodbye||t('logout'));state={};csrf='';connected=false;await connect();}};
+async function signOut(){
+ const button=$('#logout-button');
+ if(!state.user||button.disabled||!confirm(t('logout')+'?'))return;
+ button.disabled=true;
+ try{await api('logout',{});}
+ catch{return;}
+ finally{button.disabled=false;}
+ closeTerminal();
+ socket?.close();
+ clearPrivateView();
+ draftDirty=false;
+ state={};actions=[];csrf='';secretChallenge='';connected=false;view='home';
+ main(heading('home'));
+ nav();
+ toast(messages.goodbye||t('logout'));
+ await connect();
+}
+$('#logout-button').onclick=signOut;
+$('#account-button').onclick=()=>!connected?connect():state.user?signOut():authDialog();
 $('#login-button').onclick=()=>authDialog();$('#new-post').onclick=()=>composeDialog({selectBoard:true});$('#menu-toggle').onclick=()=>document.body.classList.toggle('menu-open');$('#help-footer').onclick=()=>navigate('help');$('#language').onclick=async()=>{lang=lang==='ja'?'en':'ja';localStorage.setItem('ln-web-language',lang);translate();messages=await api('messages?lang='+lang);await navigate(view,true);};$('#theme').onclick=()=>{const theme=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=theme;localStorage.setItem('ln-web-theme',theme);};$('#notification-button').onclick=()=>{$('#notice-drawer').hidden=false;$('#notices').replaceChildren(...notices.map(n=>el('div',{class:'notice-item'},el('small',{},n.at.toLocaleTimeString()),el('p',{},n.text))));};$('#close-notices').onclick=()=>$('#notice-drawer').hidden=true;window.addEventListener('beforeunload',e=>{if(draftDirty){e.preventDefault();e.returnValue='';}});document.documentElement.dataset.theme=localStorage.getItem('ln-web-theme')||'light';translate();connect();
 
 async function conferencePage(topic=false) {
@@ -380,7 +470,7 @@ function collectionResult(r,more=null){
 }
 function template(name){const root=$('#template-'+name);if(!root)throw new Error('Missing HTML template: '+name);return root.content.firstElementChild.cloneNode(true);}
 function loginRequired(feature,guestContinue=null){const box=el('div',{},el('p',{class:'access-notice'},lang==='ja'?feature+'を利用する前にログインしてください。':('Please sign in before using '+feature+'.')),el('div',{class:'button-row'},button(t('login'),()=>authDialog(),'primary-button'),button(t('register'),()=>authDialog(true))));if(guestContinue)box.append(button(lang==='ja'?'このボードへゲストとして投稿':'Continue as guest in this board',()=>{$('#dialog').close();guestContinue();},'text-button'));showDialog(t('login'),box);}
-function breadcrumbs(){const root=$('#breadcrumb');if(!root)return;root.replaceChildren();const add=(name,handler)=>{if(root.children.length)root.append(el('span',{class:'slash','aria-hidden':'true'},'/'));root.append(handler?button(name,handler,'breadcrumb-link'):el('span',{'aria-current':'page'},name));};add(t('home'),view==='home'?null:()=>navigate('home'));if(view!=='home')add(t(view),view==='board'?()=>{currentArticle=null;boardPage();}:null);if(view==='board'){const path=[],seen=new Set();let b=boards.find(x=>+x.id===selectedBoard);while(b&&!seen.has(+b.id)){path.unshift(b);seen.add(+b.id);b=boards.find(x=>+x.id===+b.parent);}for(const node of path)add(node.title,()=>openBoard(node));if(currentArticle)add(currentArticle.title,null);}}
+function breadcrumbs(){const root=$('#breadcrumb');if(!root)return;root.replaceChildren();const add=(name,handler)=>{if(root.children.length)root.append(el('span',{class:'slash','aria-hidden':'true'},'/'));root.append(handler?button(name,handler,'breadcrumb-link'):el('span',{'aria-current':'page'},name));};add(t('home'),view==='home'?null:()=>navigate('home'));if(view!=='home')add(t(view),view==='board'?()=>{currentArticle=null;boardPage();}:null);if(view==='board'){const byId=new Map(boards.map(b=>[+b.id,b]));for(const node of boardPath(byId.get(selectedBoard),byId))add(node.title,()=>openBoard(node));if(currentArticle)add(currentArticle.title,null);}}
 function renderAttachments(form){form.querySelector('[data-attachment-list]').replaceChildren(...form._attachments.map(a=>el('div',{class:'attachment-row'},el('span',{},a.name),button('×',()=>{form._attachments=form._attachments.filter(x=>x!==a);draftDirty=true;renderAttachments(form);},'text-button'))));}
 async function refreshResumes(area){const r=await api('resumes');const entries=r.uploads.filter(x=>x.kind==='public');const box=area.querySelector('[data-resumes]');box.replaceChildren();if(!entries.length)return;box.append(el('h3',{},lang==='ja'?'中断・未確認の登録を再開':'Resume interrupted or unconfirmed uploads'),el('p',{class:'compose-info'},lang==='ja'?'対象を選び、同じファイルをもう一度選択してください。保存済みの位置からBBS登録を再開します。':'Select a record and choose the same local file. The BBS resumes from its confirmed offset.'),...entries.map(row=>{const choice=button(row.name+' · #'+row.id+' · '+row.size.toLocaleString()+' bytes'+(row.active?(lang==='ja'?'（登録中）':' (in progress)'):''),()=>{area.querySelector('[name=resume]').value=row.id;area.querySelector('[name=category]').value=row.category||'-';area.querySelector('[name=description]').value=row.description;const hint=area.querySelector('[data-resume-selected]');hint.hidden=false;hint.textContent=(lang==='ja'?'再開対象: ':'Resuming: ')+row.name+' (#'+row.id+')';},'resume-choice');choice.disabled=!!row.active;return choice;}));}
 async function uploadOne(file,options,results){

@@ -1,10 +1,10 @@
-# ネイティブCI並列実行
+# ネイティブCIのオンデマンド実行
 
 現行運用方針は [CI_CD.md](../../../CI_CD.md)。利用者向け機能や本番配備の変更ではありません。
 
 ## 構成
 
-以前は3OSのActionsジョブを別々に定義していても、self-hosted Runnerが1枠のため、3台の試験を順に実行していました。現在は `Multi-OS Native CI` の1ジョブが `ci/native_ci.py --target all` を呼び、3つのSSH試験を並列実行します。
+`Multi-OS Native CI` は `CI_VM_SCOPES=1` で `ci/native_ci.py --target all` を呼びます。CI親機の共有サービスがゲストの起動、SSH確認、試験後の正常停止を担当します。1ジョブ内では各OSを順次使用し、別ジョブ間では共有の同時稼働上限とVMごとの排他制御が適用されます。
 
 | 対象 | 接続先 | 既存鍵 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ ActionsログにOS別の開始・完了を表示し、Job summaryへ結果と所
 
 `Native CI Source Checks` はGitHub-hosted Runnerで `tests/test_native_ci.py` を実行します。並列開始、1台失敗時の継続、結果の欠落/重複/SHA不一致、転送アーカイブの検証、main限定、プロセス終了、接続断、通知途絶、タイムアウトをLANアクセスなしで確認します。
 
-main統合後の実機CIで全3OSの成功と実行区間の重なりを確認します。合成試験の成功だけを実機並列動作の証明とは扱いません。ワークフロー実装や検証証跡の更新は、この開発文書とCHANGELOGへ反映します。
+main統合後の実機CIでは、3台で同じコミットの試験が成功し、各VMの解放後に次のVMの試験が開始することを確認します。
 ## 負荷時の認証・終了待機
 
 ネイティブworkerは試験用環境変数 `LINER_TEST_AUTH_TIMEOUT=30` と

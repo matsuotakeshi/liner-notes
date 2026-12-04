@@ -209,8 +209,10 @@ void net_cock_menu(Session *s,int requested) {
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
         NET_ROWS(s,{"Number","Select board","ボードを選択"});
-        if(!u->common.parent && u->common.row_count)
-            NET_ROWS(s,{"A-O","Open group","グループを開く"});
+        if(u->common.listed_groups) {
+            if(u->common.parent)NET_ROWS(s,{"GROUP N","Open child boards by row","行番号で子ボードを開く"});
+            else NET_ROWS(s,{"A-O","Open group","グループを開く"});
+        }
         NET_ROWS(s,{".","Show board list","ボード一覧"});
         if(u->common.next)NET_ROWS(s,{"more","Next page","次ページ"});
         NET_ROWS(s,{"0","Parent / back","上位／戻る"});
@@ -226,6 +228,7 @@ void net_cock_menu(Session *s,int requested) {
             {"Number","Select article","記事番号で選択"},{"P","Reply to current","現在の記事に返信"},
             {"F","Reply to last read","最後に読んだ記事に返信"},{"U","Go to reply source","返信元へ移動"},{"I","Return from reply source","移動前の記事へ戻る"},
             {"W","Write","新規投稿"},{"D","Request deletion","削除を確認"},{"Q","Exit","終了"});
+        if(u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
         return;
     case MAIL_SCREEN:
         session_menu_heading(s,"NET-COCK | Mail board","NET-COCK | メールボード");
@@ -345,12 +348,15 @@ void net_cock_board(Session *s) {
     u->selected=u->parent=u->last_read=u->list_cursor=0;u->history_count=0;
     u->common.screen=OPEN_SCREEN;
     if(u->write_board) { u->write_board=0;mmm_ui_prepare_post(s,0); }
-    else flat_page(s,0,0,u->scanning?NC_HEADER_BODY:NC_HEADERS);
+    else {
+        if(!u->scanning && u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
+        flat_page(s,0,0,u->scanning?NC_HEADER_BODY:NC_HEADERS);
+    }
 }
 
 void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=&nc(s)->common;
-    m->row_count=page->count;m->next=page->next;
+    m->row_count=page->count;m->next=page->next;m->listed_groups=0;
     if(m->parent)session_menu_heading(s,"Boards in group","グループ内の掲示板");
     else session_menu_heading(s,"Board groups","ボードグループ");
     if(!page->count)mmm_say(s,"No available boards.\r\n","選べる掲示板はありません。\r\n");
@@ -358,8 +364,11 @@ void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
         const ArticleBoardRow *row=&page->rows[i];
         m->rows[i]=row->id;
         char text[128];
-        if(!m->parent)snprintf(text,sizeof(text),"%u/%c  #%u  %s\r\n",i+1,'A'+(int)i,row->id,row->title);
-        else snprintf(text,sizeof(text),"%u  #%u  %s\r\n",i+1,row->id,row->title);
+        m->listed_groups|=row->has_children;
+        const char *mark=row->has_children?" [+]":"";
+        if(!m->parent && row->has_children)
+            snprintf(text,sizeof(text),"%u/%c  #%u  %s%s\r\n",i+1,'A'+(int)i,row->id,row->title,mark);
+        else snprintf(text,sizeof(text),"%u  #%u  %s%s\r\n",i+1,row->id,row->title,mark);
         session_menu_wrap(s,text);
     }
     net_cock_menu(s,1);
@@ -417,6 +426,11 @@ static void next_article(Session *s) {
 static void read_line(Session *s,NetInput c) {
     NetCockUi *u=nc(s);
     uint32_t id;
+    if(same(c.word,"GROUP") && !*c.argument) {
+        mmm_ui_subboards(s,s->core.board);
+        if(u->common.screen==NOTES_SCREEN)u->input=NC_BOARD_SELECT;
+        return;
+    }
     if(!*c.word || same(c.word,"R")) { body(s);return; }
     if(same(c.word,"V")) { u->continuous=1;body(s);return; }
     if(same(c.word,"Q") || !strcmp(c.word,"0")) { home(s);return; }
@@ -470,6 +484,8 @@ static void select_line(Session *s,NetInput c) {
         else home(s);
     } else if(!strcmp(c.word,"?") || !strcmp(c.word,".") || !*c.word)mmm_ui_boards(s,0);
     else if(same(c.word,"MORE") && m->next)mmm_ui_boards(s,m->next);
+    else if(same(c.word,"GROUP") && mmm_number(c.argument,&id) && id<=m->row_count)
+        mmm_ui_subboards(s,m->rows[id-1]);
     else if(c.word[0] && !c.word[1] && strchr("ABCDEFGHIJKLMNOabcdefghijklmno",c.word[0]) && !m->parent) {
         unsigned index=(unsigned)(c.word[0]>='a'?c.word[0]-'a':c.word[0]-'A');
         if(index<m->row_count)mmm_ui_subboards(s,m->rows[index]);
@@ -528,7 +544,6 @@ static void password(Session *s,char *line) {
         if(action==PASSWORD_CHANGE) {
             OperationRequest *q=mmm_request(s,'k');
             if(q) { strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);mmm_submit(s,q,JOB_NET_OPERATION); }
-            session_core_throttle(&s->core,s->core.now);
         } else if(action!=PASSWORD_CANCEL)invalid(s);
         u->input=NC_IDLE;
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
@@ -924,10 +939,10 @@ void net_cock_line(Session *s,char *line) {
     NetInput c=net_cock_split(line);
     if(!s->core.user) {
         if(!*c.word || !strcmp(c.word,"?"))net_cock_menu(s,1);
-        else if(same(c.word,"JOIN") || same(c.word,"REGISTER"))mmm_ui_auth_start(s,c.argument,'g');
-        else if(same(c.word,"LOGIN"))mmm_ui_auth_start(s,c.argument,'a');
+        else if(same(c.word,"JOIN") || same(c.word,"REGISTER"))mmm_ui_auth_start(s,c.argument,AUTH_REGISTER);
+        else if(same(c.word,"LOGIN"))mmm_ui_auth_start(s,c.argument,AUTH_LOGIN);
         else if(same(c.word,"UI"))mmm_ui_choose_profile(s,c.argument);
-        else if(!*c.argument)mmm_ui_auth_start(s,c.word,'a');
+        else if(!*c.argument)mmm_ui_auth_start(s,c.word,AUTH_LOGIN);
         else invalid(s);
         return;
     }

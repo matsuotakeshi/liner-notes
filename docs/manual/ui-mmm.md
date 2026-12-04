@@ -36,6 +36,8 @@ UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バ�
 
 `regsign -e` で署名を編集し、エディタの `w` で保存します。`regsign -t` は確認、`regsign -d confirm` は消去です。`regsign -a` で有効にすると記事の返信とメールの送信時に自動で付けます。`regsign -n` で停止できます。
 
+`notes` または主画面の `2` で最上位のボードを表示します。`[+]` のあるボードを番号で開き、メニューの `3` で直下の子ボードを選べます。`.` で上位へ戻り、`L` で一覧の続きに進みます。局間の共有ボードも同じ経路で開けます。
+
 ## 関連する共通機能
 
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)

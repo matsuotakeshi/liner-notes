@@ -203,7 +203,7 @@ void vault_bridge_transfer(IdentityProvider identity,uint32_t user,uint32_t epoc
     Principal p={0};
     if(!identity.resolve || !identity.resolve(identity.context,user,epoch,&p)) { response->feedback.failed=1;snprintf(out,size,"ERR login required\r\n");return; }
     const char *protocols[]={"LINE","ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};if(protocol>8)protocol=0;
-    if(downloads_command_result(store,&p,line,protocols[protocol],out,size,&response->feedback.failed))return;
+    if(downloads_command_result(store,&p,line,protocols[protocol],out,size,&response->feedback.failed,&response->feedback.downloaded_file))return;
     unsigned id=0;int consumed=0;
     if(sscanf(line,"FILEFINISH %u%n",&id,&consumed)==1 && !line[consumed]) {
         VaultResult logged=vault_upload_protocol(store,&p,id,protocols[protocol]);

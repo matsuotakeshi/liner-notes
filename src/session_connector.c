@@ -156,7 +156,7 @@ int session_impl_connector_line(Session *s,char *line,size_t size) {
         ConnectorState state={
             .connection=s->core.id,.user=s->core.user,.username=s->core.user?s->core.username:"",
             .input_limit=(unsigned)ln_limit("INPUT",INPUT_LINE_MAX),
-            .board=s->core.board,.article=s->core.current,.admin=!!rtbbs(s)->presentation.ui.admin,.sigop=!!rtbbs(s)->presentation.ui.sigop,.level=s->core.member_level,
+            .board=s->core.board,.article=s->core.current,.admin=!!s->core.admin,.sigop=!!s->core.sigop,.level=s->core.member_level,
             .editing=rtbbs(s)->editor.editing,.editor_kind=(unsigned char)rtbbs(s)->editor.draft.op,.secret=session_secret(s),.password_mode=rtbbs(s)->auth.password_mode,
             .mail=rtbbs(s)->mail_state.mail_mode,.mail_current=rtbbs(s)->mail_state.mail.current,.chat=rtbbs(s)->conversation.chatting,.talk=rtbbs(s)->conversation.outside_talk,
             .pager=!!rtbbs(s)->presentation.page[0],.gather=rtbbs(s)->conversation.gather.mode,

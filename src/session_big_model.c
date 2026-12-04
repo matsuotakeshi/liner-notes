@@ -144,8 +144,9 @@ void big_model_menu(Session *s,int requested) {
             SESSION_MENU_ITEMS(s,2,{"N","Unread here","この板の未読"},{"X","Unread in SIG","配下の未読"});
         }
         SESSION_MENU_ITEMS(s,3,{"R [NUM]","List or read","一覧・本文"},{"L","List / more","一覧・続き"},
-            {"W","Write","新規投稿"},{"S TERM","Find","検索"},{"B","Child boards","配下のボード"},
+            {"W","Write","新規投稿"},{"S TERM","Find","検索"},
             {"!","Telegram","電報"},{"0","Back","戻る"},{"/","Main menu","主メニュー"});
+        if(ui->shared.board_has_children)SESSION_MENU_ITEMS(s,3,{"B","Child boards","配下のボード"});
         break;
     case NEW_SCREEN:
         SESSION_MENU_ITEMS(s,3,{"NUM / R NUM","Read","本文"},{"Enter","Read next","次の記事"},
@@ -286,9 +287,10 @@ void big_model_boards(Session *s,const ArticleBoardsPage *page) {
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *board=&page->rows[i];
         if(board->unread_known)
-            snprintf(row,sizeof(row),"[%u] #%u %s  (%s %u)",i+1,board->id,board->title,
+            snprintf(row,sizeof(row),"[%u] #%u %s%s  (%s %u)",i+1,board->id,board->title,
+                     board->has_children?" [+]":"",
                      m->language==LANGUAGE_JA?"未読":"unread",board->unread);
-        else snprintf(row,sizeof(row),"[%u] #%u %s",i+1,board->id,board->title);
+        else snprintf(row,sizeof(row),"[%u] #%u %s%s",i+1,board->id,board->title,board->has_children?" [+]":"");
         session_menu_wrap(s,row);
     }
 }
@@ -495,7 +497,6 @@ static void password_line(Session *s,char *line) {
                 strcpy(q->password,ui->old_password);strcpy(q->new_password,ui->new_password);
                 mmm_submit(s,q,JOB_BIG_MODEL_PASSWORD);
             }
-            session_core_throttle(&s->core,s->core.now);
         } else if(action!=PASSWORD_CANCEL)
             mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
         ui->input=BIG_MODEL_READY;
@@ -675,9 +676,9 @@ void big_model_line(Session *s,char *line) {
     }
     if(!s->core.user) {
         if(!*line || !strcmp(line,"?"))big_model_menu(s,1);
-        else if(!strncasecmp(line,"register ",9))mmm_ui_auth_start(s,line+9,'r');
-        else if(!strncasecmp(line,"login ",6))mmm_ui_auth_start(s,line+6,'a');
-        else mmm_ui_auth_start(s,line,'a');
+        else if(!strncasecmp(line,"register ",9))mmm_ui_auth_start(s,line+9,AUTH_REGISTER);
+        else if(!strncasecmp(line,"login ",6))mmm_ui_auth_start(s,line+6,AUTH_LOGIN);
+        else mmm_ui_auth_start(s,line,AUTH_LOGIN);
         return;
     }
     if(!strcmp(line,"?")) { big_model_help(s,"");return; }
