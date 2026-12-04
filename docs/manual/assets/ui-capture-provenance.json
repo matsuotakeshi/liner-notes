@@ -68,39 +68,41 @@
       "ui-rtbbs-tree-ja.png": "d27d09bbf98312189665e725d952eca57f73a1b0d4c93de453ce8fc67e36f375"
     }
   },
-  "mmm_menu_capture": {
-    "source_commit": "fca86f74664821d5c018e79867b9d99f70c1916a",
-    "baseline_commit": "e09d48daf9430bd2a78adf4a2b2c6007541859db",
-    "environment": "GitHub-hosted Ubuntu, local Telnet runtime and disposable member",
-    "method": "captured UTF-8 Telnet output rendered on an 80 x 24 grid",
-    "artifact": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46467243456/artifacts/15402301475",
-    "images": {
-      "ui-mmm-en.png": "4e42632d88abfc513d71f480085fab2133e20794f01cac0a4ca0c88a17b5993e",
-      "ui-mmm-ja.png": "1b237f31ef004a05ee9c4ded2258bb774a3fc4ebbf6f7e62196272fc21e1ed7f"
-    }
-  },
-  "net_cock_menu_capture": {
-    "source_commit": "990cfd66373be748141df7a02878bea92cd0fc1c",
-    "baseline_commit": "790ef460aa4d4236f77b15730c10f6c94f8920f6",
-    "environment": "isolated Alpine Linux VM, synthetic accounts and articles",
-    "method": "matched UTF-8 Telnet sessions, screenshots rendered from captured 80 x 24 output",
-    "images": {
-      "ui-net-cock-en.png": "18b4c6f20a31b5423da6a70ba0aa823a29f78c500e485772b10d0ef6f22bf914",
-      "ui-net-cock-articles-en.png": "4aa3a6b8d67d7e7809e761498e75cfb4793d8a0bf92e1d9f2a1e09565044ab9b",
-      "ui-net-cock-ja.png": "ef9822e96d9b1982cb8235fdfa86114e46f75268ab8beae8ed280fdd4565cc04",
-      "ui-net-cock-articles-ja.png": "9fb33c4904c03df6ce52275db810e036546bd8f995b405262684f33cdd7194d3"
-    }
-  },
-  "vs_menu_capture": {
-    "source_commit": "93a220bf15cefabad6c12244a4d9f88e23fd1378",
-    "baseline_commit": "d33b89ef04eace8188f4fba8f33f1024bc602d7b",
-    "environment": "isolated Alpine Linux VM, synthetic accounts, messages, mail and catalog",
-    "method": "matched real Telnet input/output; 80 × 24 UTF-8 cells rendered from capture",
-    "images": {
-      "ui-vs-ja.png": "b5e185d20bbf66bfa62efb01214b2436bffa01413962576fada373b068229cd9",
-      "ui-vs-articles-ja.png": "3fdc9b75a9759a6adbc5833c851f48070e499936aea3a6bb17fb6154512d3735",
-      "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
-      "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
+  "superseded_captures": {
+    "mmm_menu_capture": {
+      "source_commit": "fca86f74664821d5c018e79867b9d99f70c1916a",
+      "baseline_commit": "e09d48daf9430bd2a78adf4a2b2c6007541859db",
+      "environment": "GitHub-hosted Ubuntu, local Telnet runtime and disposable member",
+      "method": "captured UTF-8 Telnet output rendered on an 80 x 24 grid",
+      "artifact": "https://github.com/matsuotakeshi/liner-notes/actions/runs/46467243456/artifacts/15402301475",
+      "images": {
+        "ui-mmm-en.png": "4e42632d88abfc513d71f480085fab2133e20794f01cac0a4ca0c88a17b5993e",
+        "ui-mmm-ja.png": "1b237f31ef004a05ee9c4ded2258bb774a3fc4ebbf6f7e62196272fc21e1ed7f"
+      }
+    },
+    "net_cock_menu_capture": {
+      "source_commit": "990cfd66373be748141df7a02878bea92cd0fc1c",
+      "baseline_commit": "790ef460aa4d4236f77b15730c10f6c94f8920f6",
+      "environment": "isolated Alpine Linux VM, synthetic accounts and articles",
+      "method": "matched UTF-8 Telnet sessions, screenshots rendered from captured 80 x 24 output",
+      "images": {
+        "ui-net-cock-en.png": "18b4c6f20a31b5423da6a70ba0aa823a29f78c500e485772b10d0ef6f22bf914",
+        "ui-net-cock-articles-en.png": "4aa3a6b8d67d7e7809e761498e75cfb4793d8a0bf92e1d9f2a1e09565044ab9b",
+        "ui-net-cock-ja.png": "ef9822e96d9b1982cb8235fdfa86114e46f75268ab8beae8ed280fdd4565cc04",
+        "ui-net-cock-articles-ja.png": "9fb33c4904c03df6ce52275db810e036546bd8f995b405262684f33cdd7194d3"
+      }
+    },
+    "vs_menu_capture": {
+      "source_commit": "93a220bf15cefabad6c12244a4d9f88e23fd1378",
+      "baseline_commit": "d33b89ef04eace8188f4fba8f33f1024bc602d7b",
+      "environment": "isolated Alpine Linux VM, synthetic accounts, messages, mail and catalog",
+      "method": "matched real Telnet input/output; 80 × 24 UTF-8 cells rendered from capture",
+      "images": {
+        "ui-vs-ja.png": "b5e185d20bbf66bfa62efb01214b2436bffa01413962576fada373b068229cd9",
+        "ui-vs-articles-ja.png": "3fdc9b75a9759a6adbc5833c851f48070e499936aea3a6bb17fb6154512d3735",
+        "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
+        "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
+      }
     }
   }
 }
