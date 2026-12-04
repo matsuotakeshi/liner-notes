@@ -715,6 +715,11 @@ test-mmm-ui: runtime
 	$(PYTHON) tests/test_mash_ui.py ./runtime
 check: test-mmm-ui
 
+.PHONY: test-board-reachability
+test-board-reachability: runtime
+	$(PYTHON) tests/test_board_reachability.py ./runtime
+check: test-board-reachability
+
 .PHONY: test-terminal-menu-layout
 test-terminal-menu-layout: runtime vaultctl
 	$(PYTHON) tests/test_terminal_menu_layout.py ./runtime
