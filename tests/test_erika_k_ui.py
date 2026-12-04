@@ -21,8 +21,10 @@ OPTIONS = ["--ui-policy", "MEMBERS", "--ui-default", "erika-k",
            "--ui-allow", "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k"]
 
 
-def login(client, user, prompt=MAIN):
+def login(client, user, prompt=MAIN, width=None):
     gate = client.until(b"ID> ")
+    if width is not None:
+        resize(client, width, 24)
     client.cmd("LOGIN " + user, b"Password> ")
     out = client.cmd(PASSWORD, prompt)
     assert PASSWORD.encode() not in client.wire, out
@@ -61,14 +63,14 @@ class RawTelnet(Client):
 
 def capture(client, output, language, width, user, peer):
     screens = {}
-    resize(client, width, 24)
-    screens["login"], screens["main"] = login(client, user)
+    more = "続き [Enter/Q]> ".encode() if language == "ja" else MORE
+    screens["login"], screens["main"] = login(client, user, width=width)
     screens["boards"] = client.cmd("BM", BOARD)
     client.cmd("1", BOARD)
     screens["forum"] = client.cmd("SUB", b"(BJ\\1) BOARD> ")
     client.cmd("1", BOARD)
     screens["index"] = client.cmd("BX", INDEX)
-    screens["append"] = client.cmd("BR 1", MORE)
+    screens["append"] = client.cmd("BR 1", more)
     client.cmd("Q", BOARD)
     client.cmd("BR 1 13", APPEND)
     screens["append-input"] = client.cmd("APPEND", b"Title> ")
@@ -81,7 +83,7 @@ def capture(client, output, language, width, user, peer):
     screens["unread"] = client.cmd("T", INDEX)
     client.cmd("/", MAIN)
     client.cmd("ASET 2",MAIN)
-    screens["tour"] = client.cmd("A",MORE)
+    screens["tour"] = client.cmd("A",more)
     client.cmd("Q",BOARD)
     client.cmd("/",MAIN)
     screens["call"] = client.cmd("4", CALL)
@@ -101,18 +103,25 @@ def capture(client, output, language, width, user, peer):
     if language == "ja":
         assert "回線一覧".encode() in screens["connections"]
         assert "環境設定".encode() in screens["main"]
+    issues = []
     for screen, display in screens.items():
         lines = display.decode("utf-8").splitlines()
-        assert all(cell_count(line) <= width for line in lines), (screen, width, lines)
+        overflow = [(cell_count(line), line) for line in lines if cell_count(line) > width]
+        if overflow:
+            issues.append((screen, language, width, overflow))
         if width == 80 and screen not in ("append","tour"):
-            assert len(lines) <= 24, (screen, lines)
+            if len(lines) > 24:
+                issues.append((screen, language, width, f"{len(lines)} rows"))
         (output / f"erika-k-{screen}-{language}-{width}x24.txt").write_bytes(display)
+    return issues
 
 
 def run(binary, vaultctl, output=None, door=True):
     with tempfile.TemporaryDirectory(prefix="ln-erika-") as tmp:
         root = Path(tmp)
         notes,members,catalog,admins,vault = (root / name for name in ("notes","members","catalog","admins","vault"))
+        banner = root / "banner.txt"
+        banner.write_text("Liner Notes | Demo station\n", encoding="ascii")
         catalog.write_text("1|0|all|member|General\n2|1|all|member|Shared\n"
                            "3|2|all|member|Deep\n4|2|g1|g1|Secret child\n", encoding="ascii")
         data = root / "fixture.txt"
@@ -128,7 +137,7 @@ def run(binary, vaultctl, output=None, door=True):
         def start(profile="erika-k", language="en"):
             return Server(str(binary),notes,members=members,catalog=catalog,admins=admins,
                           vault=vault,telnet=True,menu=True,language=language,
-                          options=OPTIONS+["--ui-default",profile,"--doors",str(doors)])
+                          options=OPTIONS+["--ui-default",profile,"--doors",str(doors),"--banner",str(banner)])
 
         with closing(Server(str(binary),notes,members=members,catalog=catalog)) as seed:
             for name in ("alice","bob","guestview",*(f"reader{i}" for i in range(8))):
@@ -297,12 +306,14 @@ def run(binary, vaultctl, output=None, door=True):
 
         if output:
             output.mkdir(parents=True,exist_ok=True)
+            issues = []
             for li,language in enumerate(("en","ja")):
                 with closing(start(language=language)) as server, closing(Client(server.port)) as peer:
                     login(peer,"guestview")
                     for wi,width in enumerate((40,60,80,120)):
                         with closing(Client(server.port)) as client:
-                            capture(client,output,language,width,f"reader{li*4+wi}","guestview")
+                            issues.extend(capture(client,output,language,width,f"reader{li*4+wi}","guestview"))
+            assert not issues, issues
     print("PASS Erika-K hierarchy, append pages, unread cancellation, scan settings, mail, files, telegram, chat and shared replies")
 
 

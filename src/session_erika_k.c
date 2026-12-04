@@ -111,8 +111,8 @@ void erika_menu(Session *s,int requested) {
     const ErikaUi *u=erika_view(s);
     const MmmUi *m=&u->shared;
     if(!s->core.user) {
-        mmm_say(s,"ERIKA-K style | Sign in with your account ID.\r\n",
-                  "絵理香K版風 | 会員IDを入力してください。\r\n");
+        mmm_say(s,"ERIKA-K style | Enter your ID.\r\n",
+                  "絵理香K版風 | 会員IDを入力\r\n");
         if(members_registration_mode()!=2)mmm_say(s,"0 / 0 ID: register\r\n","0 / 0 ID: 入会登録\r\n");
         return;
     }
