@@ -32,8 +32,8 @@ SHA = "a" * 40
 
 class PolicyTests(unittest.TestCase):
     def test_scope_releases_guest_when_suite_raises(self):
-        with patch.object(native_ci.socket, "socket") as factory:
-            conn = factory.return_value.__enter__.return_value
+        with patch.object(native_ci, "socket") as sockets:
+            conn = sockets.socket.return_value.__enter__.return_value
             stream = conn.makefile.return_value.__enter__.return_value
             stream.readline.side_effect = [b'{"ready":true}\n', b'{"released":true}\n']
             with self.assertRaisesRegex(ValueError, "suite failed"):
