@@ -15,6 +15,7 @@ static uint32_t fail_cursor=UINT32_MAX;
 static VaultResult selection=VAULT_OK,protocol_result=VAULT_OK,backend=VAULT_OK;
 static const char *last_scope,*last_pattern;static uint64_t last_since;
 static uint32_t last_cursor;
+static VaultSearchField last_field;
 static void zero(const void *out,size_t n) { const unsigned char *s=out;for(size_t i=0;i<n;i++)assert(!s[i]); }
 static void limit(const char *key,const char *value) {
 #ifdef _WIN32
@@ -35,12 +36,17 @@ static void fill(size_t n) {
 }
 /* These backend stubs deliberately return partial data even on storage failure.
  * Core must clear it, not assume every repository has already sanitized errors. */
-VaultResult vault_search(Vault *vault,const Principal *p,uint32_t cursor,const char *pattern,const char *scope,VaultEntry out[8],size_t *count,uint32_t *next) {
+VaultResult vault_search_field(Vault *vault,const Principal *p,uint32_t cursor,const char *pattern,const char *scope,
+                               VaultSearchField field,VaultEntry out[8],size_t *count,uint32_t *next) {
+    last_field=field;
     assert(vault==v);calls++;last_cursor=cursor;last_scope=scope;last_pattern=pattern;
     size_t start=cursor?cursor-1:0;*count=0;*next=0;
     while(start<file_count && *count<8)out[(*count)++]=files[start++];
     if(start<file_count)*next=(uint32_t)start+1;
     return !(p->capabilities&CAP_VAULT_READ)?VAULT_DENIED:cursor==fail_cursor?VAULT_STORAGE:backend;
+}
+VaultResult vault_search(Vault *vault,const Principal *p,uint32_t cursor,const char *pattern,const char *scope,VaultEntry out[8],size_t *count,uint32_t *next) {
+    return vault_search_field(vault,p,cursor,pattern,scope,VAULT_SEARCH_ALL,out,count,next);
 }
 VaultResult vault_news_in(Vault *vault,const Principal *p,uint32_t cursor,uint64_t since,const char *scope,VaultEntry out[8],size_t *count,uint32_t *next) {
     last_since=since;return vault_search(vault,p,cursor,"",scope,out,count,next);
@@ -74,9 +80,9 @@ static void query_scope(void) {
     reset();fill(10);VaultQueryFiles out;VaultQuery q={.pattern="*.LZH"};
     assert(vault_query_files(v,&member,&q,&out)==VAULT_OK && out.count==8 && out.next==9);
     assert(last_scope==NULL && !strcmp(last_pattern,"*.LZH") && !selected);
-    q.scope="";q.check_scope=1;q.cursor=9;
+    q.scope="";q.check_scope=1;q.cursor=9;q.field=VAULT_SEARCH_DESCRIPTION;
     assert(vault_query_files(v,&member,&q,&out)==VAULT_OK && out.count==2 && !out.next);
-    assert(last_scope && !*last_scope && selected==1 && last_cursor==9);
+    assert(last_scope && !*last_scope && selected==1 && last_cursor==9 && last_field==VAULT_SEARCH_DESCRIPTION);
     q.news=1;q.date_valid=0;selection=VAULT_NOT_FOUND;calls=0;
     assert(vault_query_files(v,&member,&q,&out)==VAULT_DENIED && !calls);zero(&out,sizeof(out));
     selection=VAULT_OK;assert(vault_query_files(v,&member,&q,&out)==VAULT_INVALID && !calls);

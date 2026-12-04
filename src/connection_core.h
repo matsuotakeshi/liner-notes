@@ -22,6 +22,7 @@ ConnectionDecision connection_time_check(const ConnectionPolicy *,ConnectionCloc
 int connection_idle_drained(const ConnectionClock *,uint64_t);
 void connection_busy_activity(ConnectionClock *,const ConnectionState *,uint64_t);
 ConnectionDecision connection_idle_check(const ConnectionPolicy *,ConnectionClock *,const ConnectionState *,uint64_t);
+uint32_t connection_session_limit(const ConnectionPolicy *,const ConnectionState *);
 uint64_t connection_elapsed(uint64_t,uint64_t);
 
 typedef enum { CONNECTION_BBS,CONNECTION_EDITOR,CONNECTION_CHAT,CONNECTION_AUTH,

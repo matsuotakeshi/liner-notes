@@ -66,6 +66,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
           make -j2 runtime vaultctl
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
+          python3 tests/test_wwiv_ui.py ./runtime ./vaultctl \
+            --output build/terminal-menus/wwiv --capture-helper /bin/false
       - name: Capture matching screens on the branch base
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
         run: |

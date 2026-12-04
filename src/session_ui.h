@@ -87,6 +87,7 @@ const SessionUiAdapter *session_ui_big_model(void);
 const SessionUiAdapter *session_ui_wani_bbs(void);
 const SessionUiAdapter *session_ui_net_cock(void);
 const SessionUiAdapter *session_ui_vs(void);
+const SessionUiAdapter *session_ui_wwiv(void);
 SessionUiConfig session_ui_default(void);
 void session_ui_menu_hint(Session *);
 void session_ui_list_choices(Session *,int interactive);

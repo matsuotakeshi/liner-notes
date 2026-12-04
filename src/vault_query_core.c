@@ -32,7 +32,7 @@ VaultResult vault_query_files(Vault *v,const Principal *p,const VaultQuery *q,Va
         }
     } else {
         if(!q->pattern)return VAULT_INVALID;
-        r=vault_search(v,p,q->cursor,q->pattern,q->scope,out->rows,&out->count,&out->next);
+        r=vault_search_field(v,p,q->cursor,q->pattern,q->scope,q->field,out->rows,&out->count,&out->next);
     }
     return finish(r,out,sizeof(*out));
 }

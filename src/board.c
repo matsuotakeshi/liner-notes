@@ -23,6 +23,7 @@
 #include "date_filter.h"
 #include "vault_bridge.h"
 #include "vault_worker.h"
+#include "wwiv_core.h"
 #include "identity_legacy.h"
 #include "members.h"
 #include "catalog.h"
@@ -536,7 +537,7 @@ static void note_view(const BoardRequest *q,BoardResult *r) {
             r->since=window.since;r->until=window.until;
             if(q->scope) {
                 MmmScanList list;
-                result=flat_scanlist(&actor,&list);
+                result=flat_scanlist(&actor,FLAT_SCAN_BIG_MODEL,&list);
                 if(result!=ARTICLE_OK)post_result(result,r);
                 else OPERATION_PAGE(r,MMM_SCANLIST,mmm_scanlist,list);
             }
@@ -545,7 +546,7 @@ static void note_view(const BoardRequest *q,BoardResult *r) {
     }
     if(q->action=='d' || q->action=='w') {
         MmmScanList list;
-        result=q->action=='d'?flat_scanlist(&actor,&list):flat_scanlist_save(&actor,&q->mmm_scanlist);
+        result=q->action=='d'?flat_scanlist(&actor,FLAT_SCAN_BIG_MODEL,&list):flat_scanlist_save(&actor,FLAT_SCAN_BIG_MODEL,&q->mmm_scanlist);
         if(result!=ARTICLE_OK)post_result(result,r);
         else if(q->action=='d')OPERATION_PAGE(r,MMM_SCANLIST,mmm_scanlist,list);
         return;
@@ -598,6 +599,53 @@ static void note_view(const BoardRequest *q,BoardResult *r) {
         if(result==ARTICLE_OK)OPERATION_PAGE(r,ARTICLES,articles,page);
     }
     if(result!=ARTICLE_OK)post_result(result,r);
+}
+
+static void wwiv_execute(const BoardRequest *q,BoardResult *r) {
+    ArticleActor actor={q->user,q->user_epoch,q->board_grants};
+    if(q->action==WWIV_TITLES) {
+        ArticlePage page;
+        ArticleFilter filter={q->board,ARTICLE_HERE,"*",q->title};
+        ArticleOutcome result=*q->title?article_find(&actor,&filter,q->cursor,&page):
+            article_browse_board(&actor,q->board,q->cursor,0,&page);
+        if(result!=ARTICLE_OK) { post_result(result,r);return; }
+        for(unsigned i=0;i<page.count;i++)
+            if(!members_seen(q->user,page.rows[i].id))page.unread_mask|=1u<<i;
+        OPERATION_PAGE(r,ARTICLES,articles,page);
+    } else if(q->action==WWIV_SCANLIST_GET || q->action==WWIV_SCANLIST_SAVE) {
+        MmmScanList list;
+        ArticleOutcome result=q->action==WWIV_SCANLIST_GET?flat_scanlist(&actor,FLAT_SCAN_WWIV,&list):
+            flat_scanlist_save(&actor,FLAT_SCAN_WWIV,&q->mmm_scanlist);
+        if(result!=ARTICLE_OK)post_result(result,r);
+        else if(q->action==WWIV_SCANLIST_GET)OPERATION_PAGE(r,MMM_SCANLIST,mmm_scanlist,list);
+    } else {
+        MemberActor member={q->user,q->user_epoch};
+        MemberCheckWindow window;
+        MemberOutcome status=MEMBER_CORE_INVALID;
+        uint64_t value;
+        switch(q->action) {
+        case WWIV_MENU_GET: case WWIV_FILE_DATE_GET:
+            status=member_core_check_begin(&member,q->action==WWIV_MENU_GET?MEMBER_CHECK_WWIV_MENU:
+                                           MEMBER_CHECK_WWIV_FILES,"",&window);
+            if(status==MEMBER_CORE_OK)r->since=window.since;
+            break;
+        case WWIV_MENU_SET:
+            if(q->number<=3) {
+                status=member_core_sequencer_set(&member,MEMBER_CHECK_WWIV_MENU,q->number);
+                if(status==MEMBER_CORE_OK)r->since=q->number;
+            }
+            break;
+        case WWIV_FILE_DATE_SET:
+            if(date_filter(q->title,&value)) {
+                status=member_core_sequencer_set(&member,MEMBER_CHECK_WWIV_FILES,value);
+                if(status==MEMBER_CORE_OK)r->since=value;
+            }
+            break;
+        default:break;
+        }
+        if(status!=MEMBER_CORE_OK)member_result(status,r);
+    }
+    r->service_action=q->action;
 }
 
 static void extra_execute(const BoardRequest *q,BoardResult *r) {
@@ -1211,6 +1259,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         r->revoked=1; (r->feedback.failed=1,strcpy(r->text,"ERR session revoked\r\n")); return;
     }
     if(q->op=='}') { advanced_execute(q,r);return; }
+    if(q->op==BOARD_WWIV) { wwiv_execute(q,r);return; }
     if(q->op==BOARD_NOTE_VIEW) { note_view(q,r);return; }
     if(q->op==BOARD_VS) { vs_operation(q,r);return; }
     if(q->op==BOARD_NET_COCK) { net_cock_operation(q,r);return; }
@@ -1664,7 +1713,7 @@ static void *work(void *unused)
         rs->member_level=members_level(rs->auth>0?(uint32_t)rs->auth:rq->user);
         if(rs->preferences && rq->op!='V')members_ui_preferences(rs->auth>0?(uint32_t)rs->auth:rq->user,&rs->editor_preference,&rs->columns,&rs->rows,&rs->ui_aux);
         uint32_t who=rs->auth>0?(uint32_t)rs->auth:rq->user;
-        rs->sigop=catalog_sigop(rs->board?rs->board:rq->board,who);
+        rs->sigop=catalog_sigop(rq->role_board?rq->role_board:rs->board?rs->board:rq->board,who);
         if(rs->account_user2)vault_worker_account(rs->account_user2,rs->account_epoch2);
         if(jobs[job].result.account_user)vault_worker_account(jobs[job].result.account_user,jobs[job].result.account_epoch);
         vault_worker_health(!members_broken() && !moderation_broken());

@@ -696,6 +696,8 @@ int main(int argc,char **argv) {
             Connection *c=&connections[i]; if(c->fd==INVALID) continue;
             if(!userlog_update(i,c->app.core.user,now) || !userlog_maintain()) { fprintf(stderr,"userlog: write failed\n");result=1;stopping=1;break; }
             ConnectionState state=connection_state(c);
+            uint32_t duration=connection_session_limit(&policy,&state);
+            c->app.connection.session_limit_at=duration?c->clock.started+(uint64_t)duration*1000:0;
             ConnectionDecision decision=connection_time_check(&policy,&c->clock,&state,now);
             if(decision==CONNECTION_DROP) { drop(c);continue; }
             if(decision==CONNECTION_WARNING || decision==CONNECTION_GRACE) {

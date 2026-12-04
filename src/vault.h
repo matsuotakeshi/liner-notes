@@ -66,6 +66,9 @@ VaultResult vault_import_in(Vault *,const Principal *,const char *,const char *,
 VaultResult vault_upload_start_in(Vault *,const Principal *,uint32_t,const unsigned char[32],const char *,const char *,const char *,uint32_t *);
 VaultResult vault_reclaim(Vault *,const Principal *,uint32_t);
 VaultResult vault_hide(Vault *,const Principal *,uint32_t id);
+typedef enum { VAULT_SEARCH_ALL, VAULT_SEARCH_NAME, VAULT_SEARCH_DESCRIPTION } VaultSearchField;
+VaultResult vault_search_field(Vault *,const Principal *,uint32_t,const char *,const char *,
+                               VaultSearchField,VaultEntry [8],size_t *,uint32_t *);
 VaultResult vault_search(Vault *,const Principal *,uint32_t cursor,const char *query,const char *category,VaultEntry out[8],size_t *count,uint32_t *next);
 VaultResult vault_category(Vault *,const Principal *,uint32_t id,const char *category);
 VaultResult vault_categories(Vault *,const Principal *,uint32_t cursor,VaultCategory out[8],size_t *count,uint32_t *next);

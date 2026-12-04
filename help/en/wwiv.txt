@@ -1,0 +1,14 @@
+WWIV / BBS
+* Lists message boards. Select one by number. ST lists titles; S reads or searches.
+N scans new messages across boards; Q scans this board, or exits reading.
+In reading mode A sends personal mail; REPLY posts a board reply.
+P posts. /ES saves, /EX opens editing, /ABT cancels, /HELP shows editor keys.
+M opens inbox, E composes, F mails SYSOP, K lists sent mail.
+X toggles menus, D opens terminal setup, UI selects a profile, LN opens extensions.
+T enters PDS. Q in PDS returns to the selected message board.
+
+WWIV / PDS
+* lists directories. L lists files, S matches names, F matches descriptions.
+N lists new files, P sets their starting date, D downloads, U uploads.
+X opens the batch queue. A ID adds, L lists, Y sends, O sends then disconnects.
+? shows the commands available on the current screen.

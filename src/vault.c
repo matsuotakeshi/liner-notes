@@ -466,7 +466,14 @@ static int contains(const char *text,const char *query) {
     }
     return !*query;
 }
-VaultResult vault_search(Vault *v,const Principal *p,uint32_t cursor,const char *query,const char *category,VaultEntry out[8],size_t *count,uint32_t *next) {
+static int matches_file(const VaultEntry *entry,const char *query,VaultSearchField field) {
+    if(field==VAULT_SEARCH_DESCRIPTION)return contains(entry->description,query);
+    if(strpbrk(query,"*?"))return wildcard(entry->name,query);
+    return contains(entry->name,query) || (field==VAULT_SEARCH_ALL &&
+        (contains(entry->description,query) || contains(entry->category,query)));
+}
+VaultResult vault_search_field(Vault *v,const Principal *p,uint32_t cursor,const char *query,const char *category,
+                               VaultSearchField field,VaultEntry out[8],size_t *count,uint32_t *next) {
     *count=0;*next=0;if(!allowed(p,CAP_VAULT_READ))return VAULT_DENIED;
     if(cursor>VAULT_ID_MAX || !text_ok(query,80,1) || (category && !category_ok(category)))return VAULT_INVALID;
     int fd;VaultResult r=begin(v,&fd);if(r!=VAULT_OK)return r;
@@ -474,11 +481,15 @@ VaultResult vault_search(Vault *v,const Principal *p,uint32_t cursor,const char 
     for(;id<=v->last && *count<8 && scanned<256;id++,scanned++) {
         VaultEntry *e=&(*vault_file(v,id)).entry;
         if(e->id && !(*vault_file(v,id)).hidden && board_allows(v,p,e->category,0) && (!category || (v->board_count?under(e->category,category):!strcmp(category,e->category))) &&
-           (strpbrk(query,"*?")?wildcard(e->name,query):(contains(e->name,query) || contains(e->description,query) || contains(e->category,query))))out[(*count)++]=*e;
+           matches_file(e,query,field))out[(*count)++]=*e;
     }
     *next=id<=v->last?id:0;CLOSE(fd);return VAULT_OK;
 }
 
+VaultResult vault_search(Vault *v,const Principal *p,uint32_t cursor,const char *query,const char *category,
+                         VaultEntry out[8],size_t *count,uint32_t *next) {
+    return vault_search_field(v,p,cursor,query,category,VAULT_SEARCH_ALL,out,count,next);
+}
 VaultResult vault_news(Vault *v,const Principal *p,uint32_t cursor,uint64_t since,VaultEntry out[8],size_t *count,uint32_t *next) {
     return vault_news_in(v,p,cursor,since,NULL,out,count,next);
 }
