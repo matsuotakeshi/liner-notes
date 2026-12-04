@@ -16,7 +16,7 @@ jobs:
   ssh:
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 60
+    timeout-minutes: 210
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,7 @@ jobs:
       - name: Verify encrypted connections on exact trusted main
         env:
           TARGET: ${{ inputs.target }}
+          CI_VM_SCOPES: '1'
         run: python3 ci/native_ci.py --suite ssh --target "$TARGET" --output "$RUNNER_TEMP/embedded-ssh-results"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}

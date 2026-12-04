@@ -41,7 +41,7 @@ jobs:
           VM_OS: ${{ matrix.os }}
           VM_VERSION: ${{ matrix.version }}
         run: |
-          ssh \
+          /usr/local/bin/ci-vm-with "${{ matrix.target }}" ssh \
             -i "$VM_KEY" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
