@@ -13,6 +13,7 @@
 | NET-COCK | フラット、BREAD → ボード → A/L | **今回メニュー追加**。主画面 UI | EXCOMの案内からTOPIC | EXCOMの案内からTALK | MREAD / PDS | GAMES |
 | VS | 通常はフラット、B → L / R。ニュースは番号連続・関連連続 | **今回メニュー追加**。主画面 UI | TOPIC | TALK | M / F | GAMES |
 | WWIV | フラット、`*` / `ST`。N / Qで巡回 | 主画面 UI | 主画面 TOPIC | TALK / LN TALK | M / T → PDS | 主画面 `.` |
+| 絵理香K版風 | フォーラム `BM` / `SUB`、ベースとアペンド `BX` / `BR`、`T` / `A` | 主画面 UI | 主画面 TOPIC | TALK / LN TALK | MAIL / FM | LN GAMES |
 | WebUI | 現行表示、ブラウザ用の掲示板 | 対象外。端末選択は端末接続の設定 | **今回追加**。TOPIC伝言板 | 一行会議 | 現行の共通Core対応画面 | 通信方式・機能によって端末を利用 |
 
 ボード自体の階層は記事・返信の表示形式と独立している。[掲示板一覧と到達性](BOARD_DISCOVERY.md) に、全UIのボード一覧範囲、移動・復帰の操作、分類根拠とACLの扱いを記載する。

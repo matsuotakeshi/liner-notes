@@ -574,10 +574,10 @@ MemberOutcome member_core_menu_save(const MemberActor *actor,MemberMenuMode mode
     return member_settings_repository_menu_save(actor->user,(unsigned)mode)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
 }
 static int check_scope(MemberCheckKind kind,const char *scope) {
-    if(kind<MEMBER_CHECK_ARTICLES || kind>MEMBER_CHECK_WWIV_FILES || !scope)return 0;
+    if(kind<MEMBER_CHECK_ARTICLES || kind>=MEMBER_CHECK_KIND_COUNT || !scope)return 0;
     if(!*scope)return 1;
     if(kind==MEMBER_CHECK_MAIL || kind==MEMBER_CHECK_MMM || kind==MEMBER_CHECK_WANI || kind==MEMBER_CHECK_NET_COCK ||
-       kind==MEMBER_CHECK_WWIV_MENU || kind==MEMBER_CHECK_WWIV_FILES)return 0;
+       kind==MEMBER_CHECK_WWIV_MENU || kind==MEMBER_CHECK_WWIV_FILES || kind==MEMBER_CHECK_ERIKA_MODE)return 0;
     if(kind==MEMBER_CHECK_FILES) {
         size_t n=0;while(n<=48 && scope[n]) {
             unsigned char c=(unsigned char)scope[n++];if(c<32 || c==127 || c=='|')return 0;
@@ -608,7 +608,7 @@ MemberOutcome member_core_check_commit(const MemberActor *actor,MemberCheckKind 
 MemberOutcome member_core_sequencer_set(const MemberActor *actor,MemberCheckKind kind,uint64_t stamp) {
     MemberOutcome result=settings_authorize(actor);if(result!=MEMBER_CORE_OK)return result;
     if(kind!=MEMBER_CHECK_MMM && kind!=MEMBER_CHECK_WANI && kind!=MEMBER_CHECK_NET_COCK && kind!=MEMBER_CHECK_VS &&
-       kind!=MEMBER_CHECK_WWIV_MENU && kind!=MEMBER_CHECK_WWIV_FILES)return MEMBER_CORE_INVALID;
+       kind!=MEMBER_CHECK_WWIV_MENU && kind!=MEMBER_CHECK_WWIV_FILES && kind!=MEMBER_CHECK_ERIKA_MODE)return MEMBER_CORE_INVALID;
     uint64_t now=0;
     if(!member_settings_repository_now(&now) || now>INT64_MAX)return MEMBER_CORE_SETTINGS_STORAGE;
     if(stamp>now)return MEMBER_CORE_INVALID;

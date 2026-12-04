@@ -1,0 +1,9 @@
+ERIKA-K style
+1/BM boards and forums, SUB opens children, Enter goes up, / returns to MAIN.
+BX lists base articles; BR ID [FROM] reads a thread; BW posts an article.
+APPEND/REPLY replies to the current base. Enter continues output; Q stops.
+T lists unread threads in the selected board. A starts the tour; ASET ID... sets its order.
+4/C/CALL opens telegrams. Enter shows lines, a line number opens the message prompt.
+S ON/OFF controls receipt, A/B controls the bell, X then 0 joins chat. .. leaves chat.
+3/MAIL for mail, 2/FM for files, 6/MODE for settings. LN and UI are Liner Notes extensions.
+JUNK, broadcast telegrams, extra rooms, and legacy ASET scripts are reserved.

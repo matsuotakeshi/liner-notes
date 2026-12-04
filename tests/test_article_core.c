@@ -1940,14 +1940,21 @@ int main(void) {
     page_items[7].parent=3;
     assert(article_vs_thread(&vs_reader,2,1,0,0,0,0,&vs_page)==ARTICLE_OK);
     assert(vs_page.count==3 && vs_page.rows[0].id==1 && vs_page.rows[1].id==3 && vs_page.rows[2].id==7);
+    assert(article_append_page(&vs_reader,2,1,2,&vs_page)==ARTICLE_OK);
+    assert(vs_page.count==2 && vs_page.rows[0].id==3 && vs_page.rows[1].id==7);
     assert(article_vs_thread(&vs_reader,2,1,0,1,1002,1007,&vs_page)==ARTICLE_OK);
     assert(vs_page.count==2 && vs_page.rows[0].id==7 && vs_page.rows[1].id==3);
     page_hidden[3]=page_hidden[7]=1; /* Repository supplies effective visibility. */
+    assert(article_append_page(&vs_reader,2,1,2,&vs_page)==ARTICLE_OK && !vs_page.count);
+    page_hidden[1]=1;
+    assert(article_append_page(&vs_reader,2,1,0,&vs_page)==ARTICLE_OK && !vs_page.count);
+    page_hidden[1]=0;
     assert(article_vs_thread(&vs_reader,2,1,0,0,0,0,&vs_page)==ARTICLE_OK);
     assert(vs_page.count==1 && vs_page.rows[0].id==1);
     readable=0;
     assert(article_vs_thread(&vs_reader,2,1,0,0,0,0,&vs_page)==ARTICLE_BOARD_DENIED);
     assert(!vs_page.count);
+    assert(article_append_page(&vs_reader,2,1,0,&vs_page)==ARTICLE_BOARD_DENIED && !vs_page.count);
     news_tests();
     find_scan_tests();
     navigation_tests();

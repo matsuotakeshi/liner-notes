@@ -14,7 +14,7 @@ class SessionBoundaries(unittest.TestCase):
         expected = {
             'src/session.c', 'src/mmm_input.c', 'src/ktbbs_input.c',
             'src/big_model_input.c', 'src/wani_bbs_input.c', 'src/net_cock_input.c',
-            'src/vs_input.c', 'src/wwiv_input.c',
+            'src/vs_input.c', 'src/wwiv_input.c', 'src/erika_k_input.c',
         } | {p.relative_to(ROOT).as_posix() for p in (ROOT/'src').glob('session_*.c')
              if not p.name.endswith('_core.c')}
         self.assertEqual(set(sources), expected)

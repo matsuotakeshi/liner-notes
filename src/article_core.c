@@ -809,13 +809,13 @@ ArticleOutcome article_browse_board(const ArticleActor *actor,uint32_t board,uin
     return result;
 }
 
-static ArticleOutcome vs_thread(const ArticleActor *actor,uint32_t board,uint32_t root,uint32_t cursor,
-                                int descending,uint64_t since,uint64_t until,ArticlePage *out) {
+static ArticleOutcome ordered_thread(const ArticleActor *actor,uint32_t board,uint32_t root,uint32_t cursor,
+                                     int descending,uint64_t since,uint64_t until,int guest,ArticlePage *out) {
     ArticleOutcome result=health();
     if(result!=ARTICLE_OK)return result;
-    result=identity(actor,0);
+    result=identity(actor,guest);
     if(result!=ARTICLE_OK)return result;
-    if(!catalog_read(board,actor->user))return ARTICLE_BOARD_DENIED;
+    if(!catalog_read(board,actor?actor->user:0))return ARTICLE_BOARD_DENIED;
     ArticleMetadata entry;
     int ok=visible_summary(root,board,&entry);
     if(ok<0)return ARTICLE_STORAGE;
@@ -844,7 +844,19 @@ ArticleOutcome article_vs_thread(const ArticleActor *actor,uint32_t board,uint32
     memset(out,0,sizeof(*out));
     if(!root)return ARTICLE_INVALID_CURSOR;
     policy_context(actor?actor->board_grants:NULL);
-    ArticleOutcome result=vs_thread(actor,board,root,cursor,descending,since,until,out);
+    ArticleOutcome result=ordered_thread(actor,board,root,cursor,descending,since,until,0,out);
+    policy_context(NULL);
+    if(result!=ARTICLE_OK)memset(out,0,sizeof(*out));
+    return result;
+}
+
+ArticleOutcome article_append_page(const ArticleActor *actor,uint32_t board,uint32_t root,uint32_t cursor,
+                                   ArticlePage *out) {
+    if(!out)return ARTICLE_INVALID_READ;
+    memset(out,0,sizeof(*out));
+    if(!root || (cursor && cursor<root))return ARTICLE_INVALID_CURSOR;
+    policy_context(actor?actor->board_grants:NULL);
+    ArticleOutcome result=ordered_thread(actor,board,root,cursor,0,0,0,1,out);
     policy_context(NULL);
     if(result!=ARTICLE_OK)memset(out,0,sizeof(*out));
     return result;

@@ -178,7 +178,8 @@ MemberOutcome member_core_menu_save(const MemberActor *,MemberMenuMode);
  * Commit is monotonic, rejects future/out-of-SQLite-range stamps and rechecks
  * credentials. Concurrent older completions cannot move a newer cursor back. */
 typedef enum { MEMBER_CHECK_ARTICLES, MEMBER_CHECK_MAIL, MEMBER_CHECK_FILES, MEMBER_CHECK_MMM, MEMBER_CHECK_WANI, MEMBER_CHECK_NET_COCK, MEMBER_CHECK_VS,
-               MEMBER_CHECK_WWIV_MENU, MEMBER_CHECK_WWIV_FILES } MemberCheckKind;
+               MEMBER_CHECK_WWIV_MENU, MEMBER_CHECK_WWIV_FILES, MEMBER_CHECK_ERIKA_MODE,
+               MEMBER_CHECK_KIND_COUNT } MemberCheckKind;
 typedef struct { uint64_t since,until; } MemberCheckWindow;
 MemberOutcome member_core_check_begin(const MemberActor *,MemberCheckKind,const char *scope,MemberCheckWindow *out);
 MemberOutcome member_core_check_commit(const MemberActor *,MemberCheckKind,const char *scope,uint64_t until);

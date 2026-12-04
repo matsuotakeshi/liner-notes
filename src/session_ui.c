@@ -12,7 +12,7 @@ _Static_assert(SESSION_UI_MAX < sizeof(uint32_t)*CHAR_BIT,
 #include <openssl/crypto.h>
 
 SessionUiConfig session_ui_default(void) {
-    SessionUiConfig config={.count=9,.allowed=1,.policy=SESSION_UI_FIXED};
+    SessionUiConfig config={.count=10,.allowed=1,.policy=SESSION_UI_FIXED};
     config.adapters[0]=session_ui_rtbbs();
     config.adapters[1]=session_ui_mmm();
     config.adapters[2]=session_ui_mash();
@@ -22,6 +22,7 @@ SessionUiConfig session_ui_default(void) {
     config.adapters[6]=session_ui_net_cock();
     config.adapters[7]=session_ui_vs();
     config.adapters[8]=session_ui_wwiv();
+    config.adapters[9]=session_ui_erika_k();
     return config;
 }
 

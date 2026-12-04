@@ -1,6 +1,6 @@
 # 端末UI別の主な入口
 
-9種類の端末UIは同じ会員・ボードと返信関係を共有します。WebUIは別のブラウザー画面です。下表は各UIの主画面または明記したサブメニューの入口です。各画面でのキーは同じ意味とは限りません。局の設定・会員権限で利用できない場合があります。
+10種類の端末UIは同じ会員・ボードと返信関係を共有します。WebUIは別のブラウザー画面です。下表は各UIの主画面または明記したサブメニューの入口です。各画面でのキーは同じ意味とは限りません。局の設定・会員権限で利用できない場合があります。
 
 | UI | ボード | メール | 保管庫 | 一行会議 | TOPIC | ゲーム | 詳細 |
 |---|---|---|---|---|---|---|---|
@@ -13,6 +13,7 @@
 | NET-COCK | `BREAD` → `A` / `L` | `MREAD` | `PDS` | `EXCOM` → `TALK` | `EXCOM` → `TOPIC` | `GAMES` | [NET-COCK](ui-net-cock.md) |
 | WWIV | `*` → ボード / `ST` | `M` | `T` → PDS | `TALK` | `TOPIC` | `.` | [WWIV](ui-wwiv.md) |
 | VS | `B` → `L` / `R` | `M` | `F` | `TALK` | `TOPIC` | `GAMES` | [VS](ui-vs.md) |
+| 絵理香K版風 | `BM` → `BX` / `BR` | `MAIL` | `FM` | `LN TALK` | `TOPIC` | `LN GAMES` | [絵理香K版風](ui-erika-k.md) |
 
 主画面の `UI` は局が切替を許可した場合の共通入口です。ログイン後のMMM系UIの `LN` は、共通拡張の一覧を表示します。入力・転送・ゲーム中は終了してから切り替えます。Webの操作は[WebUI](web-users.md)をご覧ください。
 
@@ -22,7 +23,7 @@
 
 ## English quick guide
 
-The terminal profiles are `rtbbs`, `mmm`, `mash`, `ktbbs`, `big-model`, `wani-bbs`, `net-cock`, `vs` and `wwiv`. The browser WebUI connects to the same BBS through its separately configured service. Member records and article reply relationships are shared. RTBBS, KTBBS, BIG-Model, NET-COCK and WWIV list replies flat. MMM and MASH show a reply tree. WANI-BBS also has multi-notes, and VS can follow related articles during news reading.
+The terminal profiles are `rtbbs`, `mmm`, `mash`, `ktbbs`, `big-model`, `wani-bbs`, `net-cock`, `vs`, `wwiv` and `erika-k`. The browser WebUI connects to the same BBS through its separately configured service. Member records and article reply relationships are shared. RTBBS, KTBBS, BIG-Model, NET-COCK and WWIV list replies flat. MMM and MASH show a reply tree. WANI-BBS also has multi-notes, VS can follow related articles during news reading, and Erika-K displays the base and its appendices together.
 
 From the terminal's main menu, enter `UI` and select an allowed number or enter `UI mmm` (substitute any other allowed identifier). `UI RESET` clears a saved choice and restores the site's default. `UI CANCEL` exits the selection. Finish edits and transfers or leave a Door before switching. `FIXED` disables switching, `MEMBERS` limits it to signed-in members, and `ALL` also permits a temporary guest choice. Stored choices remain subject to the site's allowlist.
 

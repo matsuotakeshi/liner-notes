@@ -73,8 +73,8 @@ def run(binary):
                 assert rows() == []
         # A single Telnet connection visits every registered profile. The
         # selector uses the same configured ordering in every adapter.
-        profiles = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs", "net-cock", "vs", "wwiv")
-        prompts = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ", b"Menu> ", b"VS> ", b"][General]: ")
+        profiles = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs", "net-cock", "vs", "wwiv", "erika-k")
+        prompts = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ", b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
         options = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(profiles)]
         with closing(Server(binary, root/"notes", members=root/"members", language="en",
                             telnet=True, menu=True, options=options)) as server:

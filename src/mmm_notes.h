@@ -21,7 +21,7 @@ ArticleOutcome mmm_note_label(const ArticleActor *,uint32_t,const char *replacem
 ArticleOutcome mmm_note_scanlist(const ArticleActor *,MmmScanList *);
 /* Empty list resets to default. Validation and persistence are all-or-nothing. */
 ArticleOutcome mmm_note_scanlist_save(const ArticleActor *,const MmmScanTargets *);
-typedef enum { FLAT_SCAN_BIG_MODEL, FLAT_SCAN_WWIV } FlatScanProfile;
+typedef enum { FLAT_SCAN_BIG_MODEL, FLAT_SCAN_WWIV, FLAT_SCAN_ERIKA } FlatScanProfile;
 ArticleOutcome flat_scanlist(const ArticleActor *,FlatScanProfile,MmmScanList *);
 ArticleOutcome flat_scanlist_save(const ArticleActor *,FlatScanProfile,const MmmScanTargets *);
 #endif

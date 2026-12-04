@@ -3,7 +3,10 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC_TEXT = re.compile(r"(?:menus/[a-z-]+|help/(?:ja|en)/[a-z]+|banner|sysinfo|goodbye|welcome|systemnews|birthday|greeting-[0-9]{2})\.txt")
+PUBLIC_TEXT = re.compile(
+    r"(?:menus/[a-z-]+|help/(?:ja|en)/(?:[a-z]+|erika-k)|"
+    r"banner|sysinfo|goodbye|welcome|systemnews|birthday|greeting-[0-9]{2})\.txt"
+)
 
 
 def text_samples():

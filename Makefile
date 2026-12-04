@@ -1,4 +1,4 @@
-SESSION_SOURCES= src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
+SESSION_SOURCES= src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
 
 CC?=cc
 PYTHON?=python3
@@ -171,6 +171,7 @@ test-zmodem: runtime vaultctl test-zhost
 	$(PYTHON) tests/test_zmodem.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 	$(PYTHON) tests/test_zmodem_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 	$(PYTHON) tests/test_wwiv_transfer.py ./runtime ./vaultctl $(LRZ) $(LSZ)
+	$(PYTHON) tests/test_erika_k_transfer.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 	$(PYTHON) tests/test_zmodem_mail.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 	$(PYTHON) tests/test_zmodem_batch_resume.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 	$(PYTHON) tests/test_zupload_retry.py ./runtime ./vaultctl $(LRZ) $(LSZ)
@@ -215,7 +216,7 @@ test-legacy-transfers: runtime vaultctl
 	$(PYTHON) tests/test_stage61_transfer_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 
 clean:
-	rm -f test-wwiv-input test-mmm-input test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
+	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
 	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
@@ -801,3 +802,14 @@ test-wwiv-input: tests/test_wwiv_input.c src/wwiv_input.c src/wwiv_input.h
 	./test-wwiv-input
 
 check: test-wwiv
+
+.PHONY: test-erika-k test-erika-k-input
+runtime test-adapters: src/session_erika_k.h src/erika_k_input.h src/erika_k_core.h
+test-erika-k-input: tests/test_erika_k_input.c src/erika_k_input.c src/erika_k_input.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_erika_k_input.c src/erika_k_input.c -o test-erika-k-input
+	./test-erika-k-input
+
+test-erika-k: test-erika-k-input runtime vaultctl
+	$(PYTHON) tests/test_erika_k_ui.py ./runtime ./vaultctl
+
+check: test-erika-k

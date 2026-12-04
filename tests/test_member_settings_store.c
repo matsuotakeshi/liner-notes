@@ -36,6 +36,10 @@ static void mmm_names_and_order(void) {
     assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && !count);
     assert(flat_scanlist_replace(FLAT_SCAN_WWIV,1,preferred+1,1));
     assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && count==1 && boards[0]==preferred[1]);
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA,1,boards,&count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA,1,preferred,1));
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA,1,boards,&count) && count==1 && boards[0]==preferred[0]);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && count==1 && boards[0]==preferred[1]);
     assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3);
 
     sql("PRAGMA query_only=ON");

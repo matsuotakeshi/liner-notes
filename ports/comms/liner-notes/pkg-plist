@@ -46,6 +46,7 @@ bin/liner-notes-check-resume
 @sample %%DATADIR%%/help/ja/sigop.txt.sample
 @sample %%DATADIR%%/help/ja/unread.txt.sample
 @sample %%DATADIR%%/help/ja/wwiv.txt.sample
+@sample %%DATADIR%%/help/ja/erika-k.txt.sample
 @sample %%DATADIR%%/menus/en.txt.sample
 @sample %%DATADIR%%/help/en/account.txt.sample
 @sample %%DATADIR%%/help/en/admin.txt.sample
@@ -65,6 +66,7 @@ bin/liner-notes-check-resume
 @sample %%DATADIR%%/help/en/sigop.txt.sample
 @sample %%DATADIR%%/help/en/unread.txt.sample
 @sample %%DATADIR%%/help/en/wwiv.txt.sample
+@sample %%DATADIR%%/help/en/erika-k.txt.sample
 @dir(liner_notes,liner_notes,0700) /var/db/liner-notes/spool
 @dir(liner_notes,liner_notes,0700) /var/db/liner-notes
 @sample %%ETCDIR%%/doors.conf.sample
@@ -204,6 +206,12 @@ bin/liner-notes-serial
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-vs-articles-ja.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-vs-en.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-vs-ja.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-append-en.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-append-ja.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-call-en.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-call-ja.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-main-en.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-erika-k-main-ja.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-wwiv-bbs-en.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-wwiv-bbs-ja.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-wwiv-pds-en.png
@@ -476,6 +484,8 @@ bin/liner-notes-serial
 %%PORTDOCS%%%%DOCSDIR%%/manual/ui-vs.md
 %%PORTDOCS%%%%DOCSDIR%%/manual/ui-wwiv.html
 %%PORTDOCS%%%%DOCSDIR%%/manual/ui-wwiv.md
+%%PORTDOCS%%%%DOCSDIR%%/manual/ui-erika-k.html
+%%PORTDOCS%%%%DOCSDIR%%/manual/ui-erika-k.md
 %%PORTDOCS%%%%DOCSDIR%%/manual/ui-wani-bbs.html
 %%PORTDOCS%%%%DOCSDIR%%/manual/ui-wani-bbs.md
 %%PORTDOCS%%%%DOCSDIR%%/manual/UPGRADING.html

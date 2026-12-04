@@ -1,0 +1,380 @@
+#include "session_erika_k.h"
+#include "terminal_pager.h"
+#include <openssl/crypto.h>
+#include <stdio.h>
+#include <string.h>
+
+static int key(ErikaCommand c,const char *word) { return !strcmp(c.key,word); }
+
+void erika_stop(Session *s) {
+    ErikaUi *u=erika_state(s);
+    if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE)u->prompt=ERIKA_IDLE;
+    u->advance=ERIKA_ADVANCE_NONE;
+    u->reading=ERIKA_READING_NONE;
+    u->delivered_id=u->thread_id=0;
+    u->body_offset=0;
+    OPENSSL_cleanse(u->body,sizeof(u->body));
+}
+
+int erika_automatic(const Session *s) {
+    const ErikaUi *u=erika_view(s);
+    return u->advance!=ERIKA_ADVANCE_NONE ||
+        (u->reading!=ERIKA_READING_NONE && u->prompt==ERIKA_IDLE &&
+         (u->shared.job==JOB_ERIKA_APPEND_PAGE || u->shared.job==JOB_ERIKA_BODY || u->shared.job==JOB_ERIKA_SEEN));
+}
+
+static void location(Session *s,uint32_t parent,int map) {
+    ErikaUi *u=erika_state(s);
+    erika_stop(s);
+    u->map=map;
+    if(!parent)u->shared.depth=0;
+    u->shared.parent=parent;
+    mmm_ui_boards(s,0);
+}
+
+void erika_boards(Session *s,const ArticleBoardsPage *page) {
+    ErikaUi *u=erika_state(s);
+    MmmUi *m=&u->shared;
+    if(!m->parent)session_menu_heading(s,u->map?"Board map":"Boards / Forums",u->map?"ボードマップ":"ボード／フォーラム");
+    else session_menu_heading(s,"Forum | Boards","フォーラム | ボード一覧");
+    m->row_count=page->count;
+    m->next=page->next;
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleBoardRow *row=&page->rows[i];
+        char text[200];
+        m->rows[i]=row->id;
+        unsigned indent=u->map && !m->parent?(row->depth>4?8:row->depth*2):0;
+        snprintf(text,sizeof(text),"[%u] %*s%s%s%s  (#%u)\r\n",i+1,(int)indent,"",
+                 row->unread_known && row->unread?"* ":"",row->has_children?"+ ":"",row->title,row->id);
+        session_menu_wrap(s,text);
+    }
+    if(!page->count)mmm_say(s,"No visible boards here.\r\n","この階層に表示できるボードはありません。\r\n");
+    erika_menu(s,1);
+}
+
+void erika_board_ready(Session *s) {
+    MmmUi *m=mmm_state(s);
+    erika_stop(s);
+    char line[120];
+    snprintf(line,sizeof(line),"[%u] %s\r\n",s->core.board,m->board_title);
+    session_menu_wrap(s,line);
+    erika_menu(s,1);
+}
+
+static void index_page(Session *s,uint32_t board,uint32_t cursor,int unread,MmmJob job) {
+    OperationRequest *q=mmm_request(s,'O');
+    if(q) {
+        q->board=board;q->role_board=s->core.board;q->number=cursor;q->notes_unread=unread;
+        mmm_submit(s,q,job);
+    }
+}
+
+static void show_index(Session *s,int unread,uint32_t cursor) {
+    ErikaUi *u=erika_state(s);
+    erika_stop(s);
+    u->unread=unread;u->index_next=0;
+    u->shared.screen=INDEX_SCREEN;
+    index_page(s,s->core.board,cursor,unread,JOB_ERIKA_INDEX);
+}
+
+static void render_index(Session *s,const ArticleNotesPage *page) {
+    ErikaUi *u=erika_state(s);
+    u->index_next=page->next;
+    session_menu_heading(s,u->unread?"Unread threads":"Base article index",u->unread?"未読のある記事":"ベース記事一覧");
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleNoteRow *row=&page->rows[i];
+        char date[32],text[215];
+        snprintf(text,sizeof(text),"%s#%u  %s  [%u]  %s  %s\r\n",
+                 page->unread_known && row->unread?"* ":"",row->summary.id,row->summary.title,
+                 row->replies,row->summary.author,erika_date(row->summary.created,date));
+        session_menu_wrap(s,text);
+    }
+    if(!page->count)mmm_say(s,"No matching threads.\r\n","該当する記事はありません。\r\n");
+    erika_menu(s,1);
+}
+
+static void append_page(Session *s,uint32_t cursor) {
+    ErikaUi *u=erika_state(s);
+    OperationRequest *q=mmm_request(s,BOARD_ERIKA);
+    if(q) {
+        q->action=ERIKA_APPEND_PAGE;q->board=u->thread_board;q->role_board=s->core.board;
+        q->number=u->thread_id;q->cursor=cursor;
+        if(mmm_submit(s,q,JOB_ERIKA_APPEND_PAGE))return;
+    }
+    erika_stop(s);
+}
+
+static void read_thread(Session *s,uint32_t board,uint32_t id,uint32_t cursor,ErikaReading mode) {
+    ErikaUi *u=erika_state(s);
+    u->thread_board=board;u->thread_id=id;u->thread_next=0;
+    u->thread_at=u->thread_count=0;
+    u->thread_displayed=0;
+    u->reading=mode;u->shared.screen=OPEN_SCREEN;
+    append_page(s,cursor);
+}
+
+static void finished_thread(Session *s) {
+    ErikaUi *u=erika_state(s);
+    u->advance=ERIKA_ADVANCE_NONE;
+    if(u->reading==ERIKA_READING_SCAN) {
+        u->prompt=ERIKA_THREAD_MORE;
+        mmm_say(s,"End of thread. Enter: continue scan / Q: stop\r\n","スレッドの末尾です。Enter: 巡回を続ける / Q: 中断\r\n");
+    } else {
+        if(!u->thread_displayed) {
+            erika_stop(s);
+            mmm_say(s,"No visible articles from that position.\r\n","その位置から表示できる記事はありません。\r\n");
+            return;
+        }
+        u->reading=ERIKA_READING_NONE;
+        mmm_say(s,"End of thread. APPEND adds a reply.\r\n","スレッドの末尾です。APPEND で返信できます。\r\n");
+    }
+}
+
+static void next_body(Session *s) {
+    ErikaUi *u=erika_state(s);
+    if(u->thread_at==u->thread_count) {
+        if(u->thread_next)u->prompt=ERIKA_THREAD_MORE;
+        else finished_thread(s);
+        return;
+    }
+    OperationRequest *q=mmm_request(s,'Z');
+    if(q) {
+        q->action=5;q->scope=1;q->board=u->thread_board;q->role_board=s->core.board;
+        q->number=u->thread_rows[u->thread_at++];
+        if(mmm_submit(s,q,JOB_ERIKA_BODY))return;
+    }
+    erika_stop(s);
+}
+
+static void render_body_page(Session *s) {
+    ErikaUi *u=erika_state(s);
+    char text[CONTENT_BODY+3];
+    int more=terminal_pager_render(u->body,&u->body_offset,s->connection.columns,s->connection.rows,
+                                   text,sizeof(text));
+    session_impl_queue_text(s,text);
+    OPENSSL_cleanse(text,sizeof(text));
+    if(more>0)u->prompt=ERIKA_BODY_MORE;
+    else {
+        OPENSSL_cleanse(u->body,sizeof(u->body));
+        u->body_offset=0;u->prompt=ERIKA_IDLE;u->advance=ERIKA_ADVANCE_SEEN;
+    }
+}
+
+static void render_body(Session *s,const OperationContent *item,const char *body) {
+    ErikaUi *u=erika_state(s);
+    char heading[230],date[32];
+    const char *kind=item->id==u->thread_id?"BASE":"APPEND";
+    snprintf(heading,sizeof(heading),"--- %s #%u ---\r\n%s\r\n%s: %s   %s\r\n",kind,item->id,
+             item->title,mmm_local(s,"From","投稿者"),item->author,erika_date(item->at,date));
+    session_menu_wrap(s,heading);
+    u->delivered_id=item->id;
+    u->thread_displayed=1;
+    if(u->shared.pager) {
+        snprintf(u->body,sizeof(u->body),"%s\r\n",body);
+        u->body_offset=0;
+        render_body_page(s);
+    } else {
+        session_impl_queue_text(s,body);session_impl_queue_text(s,"\r\n");
+        u->advance=ERIKA_ADVANCE_SEEN;
+    }
+}
+
+void erika_tick(Session *s) {
+    ErikaUi *u=erika_state(s);
+    if(u->restore_settings)erika_restore_settings(s);
+    if(!u->advance || s->core.pending || s->core.closing || !s->core.active ||
+       (s->connection.io.drained && !s->connection.io.drained(s->connection.io.context)))return;
+    ErikaAdvance advance=u->advance;
+    u->advance=ERIKA_ADVANCE_NONE;
+    if(advance==ERIKA_ADVANCE_SEEN && s->core.user) {
+        OperationRequest *q=mmm_request(s,'s');
+        if(q) {
+            q->board=u->thread_board;q->role_board=s->core.board;q->number=u->delivered_id;
+            if(mmm_submit(s,q,JOB_ERIKA_SEEN))return;
+        }
+        erika_stop(s);
+    } else next_body(s);
+    mmm_prompt(s);
+}
+
+static int scan_option(Session *s,ErikaCoreAction action,char *arg) {
+    OperationRequest *q=mmm_request(s,BOARD_ERIKA);
+    if(!q)return 0;
+    q->action=action;
+    if(action==ERIKA_SCAN_SAVE && strcmp(arg,"ALL") && strcmp(arg,"all")) {
+        ErikaCommand part=erika_k_command(arg);
+        while(*part.key) {
+            MmmScanTargets *list=&q->mmm_scanlist;
+            uint32_t board;
+            if(list->count==MMM_SCAN_MAX || !erika_k_number(part.key,&board) || !board)return 0;
+            list->targets[list->count++]=(MmmBoardTarget){.board=board};
+            part=erika_k_command(part.argument);
+        }
+        if(!q->mmm_scanlist.count)return 0;
+    }
+    return mmm_submit(s,q,JOB_ERIKA_SETTINGS);
+}
+
+static void scan_continue(Session *s) {
+    ErikaUi *u=erika_state(s);
+    if(u->scan_at<u->scan_count) {
+        index_page(s,u->scan_boards[u->scan_at],u->scan_index_next,1,JOB_ERIKA_SCAN_INDEX);
+    } else if(u->scan_catalog_next) {
+        OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
+        if(q) {
+            q->action='B';q->scope=1;q->cursor=u->scan_catalog_next==UINT32_MAX?0:u->scan_catalog_next;
+            if(mmm_submit(s,q,JOB_ERIKA_SCAN_BOARDS))return;
+        }
+        erika_stop(s);
+    } else {
+        erika_stop(s);
+        u->shared.screen=MAIN_SCREEN;
+        mmm_say(s,"Unread scan complete.\r\n","自動運転を終了しました。\r\n");
+    }
+}
+
+int erika_bookmark_line(Session *s,ErikaCommand c) {
+    ErikaUi *u=erika_state(s);
+    if(u->prompt!=ERIKA_BODY_MORE && u->prompt!=ERIKA_THREAD_MORE)return 0;
+    if((key(c,"Q") || key(c,"Z") || key(c,"/")) && !*c.argument) {
+        erika_stop(s);u->shared.screen=key(c,"/")?MAIN_SCREEN:BOARD_SCREEN;
+        erika_menu(s,1);
+    } else if(!*c.key || (key(c,"MORE") && !*c.argument)) {
+        if(u->prompt==ERIKA_BODY_MORE)render_body_page(s);
+        else {
+            u->prompt=ERIKA_IDLE;
+            if(u->thread_next)append_page(s,u->thread_next);
+            else {
+                if(!u->scan_index_next)u->scan_at++;
+                scan_continue(s);
+            }
+        }
+    } else mmm_bad_service_command(s);
+    return 1;
+}
+
+int erika_board_line(Session *s,ErikaCommand c) {
+    ErikaUi *u=erika_state(s);MmmUi *m=&u->shared;
+    uint32_t id=0;
+    int noarg=!*c.argument, number=erika_k_number(c.key,&id);
+    if(key(c,"BM") && noarg)location(s,0,0);
+    else if(key(c,"MA") && noarg)location(s,0,1);
+    else if(key(c,"BJ") && !noarg)mmm_ui_enter_board(s,c.argument,OPEN_BOARD_MENU);
+    else if(key(c,"SUB") && noarg && m->board_has_children && m->screen!=NOTES_SCREEN)
+        mmm_ui_subboards(s,s->core.board);
+    else if(m->screen==NOTES_SCREEN && key(c,"MORE") && noarg && m->next)mmm_ui_boards(s,m->next);
+    else if(m->screen==NOTES_SCREEN && !*c.key) {
+        if(m->depth) {
+            m->parent=m->ancestors[--m->depth];
+            mmm_ui_boards(s,0);
+        }
+        else if(m->parent)location(s,0,u->map);
+        else { m->screen=MAIN_SCREEN;erika_menu(s,1); }
+    }
+    else if(m->screen==NOTES_SCREEN && number && id && id<=m->row_count && noarg) {
+        char board[16];snprintf(board,sizeof(board),"%u",m->rows[id-1]);
+        mmm_ui_enter_board(s,board,OPEN_BOARD_MENU);
+    } else if(key(c,"UP") && noarg && m->screen!=MAIN_SCREEN) {
+        erika_stop(s);mmm_ui_boards(s,0);
+    } else if((key(c,"T") || ((m->screen==NOTES_SCREEN || m->screen==BOARD_SCREEN) && number && !id)) && noarg) {
+        if(!s->core.user)mmm_bad_service_command(s);
+        else show_index(s,1,0);
+    } else if(key(c,"BX") && (noarg || erika_k_number(c.argument,&id)))show_index(s,0,id);
+    else if(key(c,"MORE") && noarg && m->screen==INDEX_SCREEN && u->index_next)show_index(s,u->unread,u->index_next);
+    else if((key(c,"BR") && !noarg) || (number && id && noarg && m->screen==INDEX_SCREEN)) {
+        uint32_t cursor=0;
+        if(key(c,"BR")) {
+            ErikaCommand part=erika_k_command(c.argument);
+            if(!erika_k_number(part.key,&id) || !id || (*part.argument && !erika_k_number(part.argument,&cursor))) {
+                mmm_bad_service_command(s);return 1;
+            }
+        }
+        erika_stop(s);read_thread(s,s->core.board,id,cursor,ERIKA_READING_ONE);
+    } else if(key(c,"BR") && noarg)show_index(s,0,0);
+    else if(key(c,"BW") && noarg)mmm_ui_prepare_post(s,0);
+    else if((key(c,"APPEND") || key(c,"REPLY")) && noarg && m->screen==OPEN_SCREEN && u->thread_id &&
+            u->thread_board==s->core.board)mmm_ui_prepare_post(s,u->thread_id);
+    else if(key(c,"BKILL") && erika_k_number(c.argument,&id) && id) {
+        u->target=id;u->prompt=ERIKA_DELETE_ARTICLE;
+    } else if((key(c,"A") && noarg && m->screen==MAIN_SCREEN) || key(c,"ASET")) {
+        u->scan_setting=key(c,"ASET");
+        if(!s->core.user || !scan_option(s,noarg?ERIKA_SCAN_LOAD:ERIKA_SCAN_SAVE,c.argument))
+            mmm_bad_service_command(s);
+    } else return 0;
+    return 1;
+}
+
+int erika_board_result(Session *s,MmmJob job,const OperationResult *result,SessionResultView view) {
+    ErikaUi *u=erika_state(s);
+    const OperationPage *page=view.page;
+    if(u->reading==ERIKA_READING_NONE &&
+       (job==JOB_ERIKA_APPEND_PAGE || job==JOB_ERIKA_BODY || job==JOB_ERIKA_SEEN))return 1;
+    if(job==JOB_ERIKA_SCAN_INDEX && view.status!=SESSION_RESULT_OK) {
+        u->scan_at++;u->scan_index_next=0;scan_continue(s);return 1;
+    }
+    if(view.status!=SESSION_RESULT_OK) {
+        if(job==JOB_ERIKA_APPEND_PAGE || job==JOB_ERIKA_BODY || job==JOB_ERIKA_SEEN || job==JOB_ERIKA_SCAN_BOARDS)
+            erika_stop(s);
+        return 0;
+    }
+    switch(job) {
+    case JOB_ERIKA_SETTINGS:
+        if(result->service_action==ERIKA_SCAN_LOAD && page && page->kind==OPERATION_PAGE_MMM_SCANLIST) {
+            const MmmScanList *list=&page->data.mmm_scanlist;
+            if(u->scan_setting) {
+                mmm_say(s,"Scan order (ASET IDs / ASET ALL)\r\n","巡回順（ASET 番号… / ASET ALL）\r\n");
+                if(!list->custom)mmm_say(s,"All readable boards\r\n","閲覧できる全ボード\r\n");
+                for(unsigned i=0;i<list->count;i++) {
+                    char row[106];snprintf(row,sizeof(row),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
+                    session_menu_wrap(s,row);
+                }
+            } else {
+                u->scan_at=u->scan_index_next=0;u->scan_count=list->count;
+                u->scan_catalog_next=list->custom?0:UINT32_MAX;
+                for(unsigned i=0;i<list->count;i++)u->scan_boards[i]=list->rows[i].board;
+                scan_continue(s);
+            }
+        } else if(result->service_action==ERIKA_SCAN_SAVE)mmm_say(s,"Scan order saved.\r\n","巡回順を保存しました。\r\n");
+        else return 0;
+        break;
+    case JOB_ERIKA_SCAN_BOARDS:
+        if(!page || page->kind!=OPERATION_PAGE_BOARDS)break;
+        u->scan_count=u->scan_at=u->scan_index_next=0;u->scan_catalog_next=page->data.boards.next;
+        for(unsigned i=0;i<page->data.boards.count;i++)
+            if(page->data.boards.rows[i].unread_known && page->data.boards.rows[i].unread)
+                u->scan_boards[u->scan_count++]=page->data.boards.rows[i].id;
+        scan_continue(s);
+        break;
+    case JOB_ERIKA_SCAN_INDEX:
+        if(!page || page->kind!=OPERATION_PAGE_NOTES)break;
+        if(page->data.notes.count) {
+            uint32_t id=page->data.notes.rows[0].summary.id;
+            u->scan_index_next=(page->data.notes.count>1 || page->data.notes.next)?id+1:0;
+            read_thread(s,u->scan_boards[u->scan_at],id,0,ERIKA_READING_SCAN);
+        } else {
+            u->scan_index_next=page->data.notes.next;
+            if(!u->scan_index_next)u->scan_at++;
+            scan_continue(s);
+        }
+        break;
+    case JOB_ERIKA_INDEX:
+        if(page && page->kind==OPERATION_PAGE_NOTES)render_index(s,&page->data.notes);
+        break;
+    case JOB_ERIKA_APPEND_PAGE:
+        if(!page || page->kind!=OPERATION_PAGE_ARTICLES)break;
+        u->thread_at=0;u->thread_count=page->data.articles.count;u->thread_next=page->data.articles.next;
+        for(unsigned i=0;i<u->thread_count;i++)u->thread_rows[i]=page->data.articles.rows[i].id;
+        if(u->thread_count)u->advance=ERIKA_ADVANCE_BODY;
+        else if(u->thread_next)append_page(s,u->thread_next);
+        else finished_thread(s);
+        break;
+    case JOB_ERIKA_BODY:
+        if(view.content && view.content->state==ARTICLE_VISIBLE && view.content->board==u->thread_board &&
+           view.content->root==u->thread_id && view.body)render_body(s,view.content,view.body);
+        else erika_stop(s);
+        break;
+    case JOB_ERIKA_SEEN:u->advance=ERIKA_ADVANCE_NEXT;break;
+    default:return 0;
+    }
+    return 1;
+}

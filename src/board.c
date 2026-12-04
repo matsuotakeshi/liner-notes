@@ -24,6 +24,7 @@
 #include "vault_bridge.h"
 #include "vault_worker.h"
 #include "wwiv_core.h"
+#include "erika_k_core.h"
 #include "identity_legacy.h"
 #include "members.h"
 #include "catalog.h"
@@ -648,6 +649,36 @@ static void wwiv_execute(const BoardRequest *q,BoardResult *r) {
     r->service_action=q->action;
 }
 
+static void erika_execute(const BoardRequest *q,BoardResult *r) {
+    ArticleActor actor={q->user,q->user_epoch,q->board_grants};
+    ArticleOutcome status=ARTICLE_OK;
+    r->service_action=q->action;
+    if(q->action==ERIKA_APPEND_PAGE) {
+        ArticlePage page;
+        status=article_append_page(&actor,q->board,q->number,q->cursor,&page);
+        if(status==ARTICLE_OK)OPERATION_PAGE(r,ARTICLES,articles,page);
+    } else if(q->action==ERIKA_SCAN_LOAD) {
+        MmmScanList list;
+        status=flat_scanlist(&actor,FLAT_SCAN_ERIKA,&list);
+        if(status==ARTICLE_OK)OPERATION_PAGE(r,MMM_SCANLIST,mmm_scanlist,list);
+    } else if(q->action==ERIKA_SCAN_SAVE) {
+        status=flat_scanlist_save(&actor,FLAT_SCAN_ERIKA,&q->mmm_scanlist);
+    } else {
+        MemberActor member={q->user,q->user_epoch};
+        MemberOutcome outcome=MEMBER_CORE_INVALID;
+        if(q->action==ERIKA_MODE_LOAD) {
+            MemberCheckWindow window;
+            outcome=member_core_check_begin(&member,MEMBER_CHECK_ERIKA_MODE,"",&window);
+            if(outcome==MEMBER_CORE_OK)r->service_number=(uint32_t)(window.since&ERIKA_MODE_MASK);
+        } else if(q->action==ERIKA_MODE_SAVE && q->number<=ERIKA_MODE_MASK) {
+            outcome=member_core_sequencer_set(&member,MEMBER_CHECK_ERIKA_MODE,q->number);
+            if(outcome==MEMBER_CORE_OK)r->service_number=q->number;
+        }
+        if(outcome!=MEMBER_CORE_OK)member_result(outcome,r);
+    }
+    if(status!=ARTICLE_OK)post_result(status,r);
+}
+
 static void extra_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action==1 || q->action==2) {
         ArticleActor actor={q->user,q->user_epoch,q->board_grants};
@@ -1260,6 +1291,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
     }
     if(q->op=='}') { advanced_execute(q,r);return; }
     if(q->op==BOARD_WWIV) { wwiv_execute(q,r);return; }
+    if(q->op==BOARD_ERIKA) { erika_execute(q,r);return; }
     if(q->op==BOARD_NOTE_VIEW) { note_view(q,r);return; }
     if(q->op==BOARD_VS) { vs_operation(q,r);return; }
     if(q->op==BOARD_NET_COCK) { net_cock_operation(q,r);return; }
