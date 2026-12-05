@@ -5,6 +5,10 @@ on:
   pull_request:
     paths:
       - "ci/native_*.py"
+      - "ci/x86_package.py"
+      - "ci/test-debian12-i386-package.sh"
+      - ".github/workflows/x86-package.yml"
+      - "tests/test_x86_*"
       - "ci/freebsd_package_lease.py"
       - "tests/test_freebsd_package_lease.py"
       - ".github/workflows/freebsd-package.yml"
@@ -59,6 +63,33 @@ on:
 permissions:
   contents: read
 jobs:
+  bookworm-i386-source-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build real ELF32 and test Bookworm libraries on a hosted runner
+        run: |
+          docker run --rm --platform linux/386 -v "$GITHUB_WORKSPACE:/source:ro" debian:bookworm bash -euc '
+            apt-get --error-on=any update
+            apt-get install -y --no-install-recommends clang make libssl-dev libsqlite3-dev libssh-dev \
+              python3 python3-aiohttp python3-cryptography python3-paramiko openssh-client ca-certificates
+            cp -a /source /tmp/liner-notes
+            cd /tmp/liner-notes
+            test "$(dpkg --print-architecture)" = i386
+            flags="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
+            clang -std=c11 -Wall -Wextra -Werror $flags tests/test_x86_abi.c -o /tmp/abi
+            /tmp/abi
+            make -j2 CC=clang CPPFLAGS="$flags" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
+              SSH_CFLAGS=-DLINER_SSH SSH_LIBS=-lssh all
+            python3 tests/test_link_tls.py
+            python3 tests/test_web_http.py ./runtime ./vaultctl
+            python3 tests/test_board_reachability.py ./runtime
+            python3 tests/test_ssh_transport.py ./runtime
+          '
+
   native-source-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
