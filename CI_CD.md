@@ -107,7 +107,9 @@ GitHub Releasesにはその実行の `.p5p`、`SOLARIS-PACKAGE.json` と、ア�
 
 ## ネイティブCIのオンデマンド実行
 
-`Multi-OS Native CI` はCI親機の共有サービスでFreeBSD 15、Rocky Linux、Debian 13の順にVMを確保し、SSH準備後に各OSのビルドと `make check` を実行します。各試験が終了するとVMを解放し、次のOSへ進みます。失敗・欠落・中止は最終ゲートに反映します。`CI guest compiler check` では8台から1台、または `all` を指定して、非rootでC11のコンパイルと実行を確認できます。
+`Multi-OS Native CI` はCI親機の共有サービスでFreeBSD 15、Rocky Linux、Debian 13の順にVMを確保し、SSH準備後に各OSのビルドと `make check` を実行します。各試験が終了するとVMを解放し、次のOSへ進みます。失敗・欠落・中止は最終ゲートに反映します。`CI guest compiler check` では個別のゲスト、または `all` を指定して、非rootでC11のコンパイルと実行を確認できます。
+
+`32-bit Package CI` は手動で `main` を指定し、`inventory` で検証機の準備状況、`package` で候補と試験証跡を取得します。`all` は対象3台を順に確保します。通常の64bit用CI/CD経路には組み込みません。[32bitパッケージの設計と検証](docs/development/release-ci/X86_PACKAGES.md)を参照してください。
 
 Debian 12とUbuntuは、mainの `Debian / Ubuntu Build and Test` で `target` を指定して検証します。各VMのログと `results.json` は対象名付きのアーティファクトに保存します。
 

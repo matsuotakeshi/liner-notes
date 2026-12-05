@@ -2,6 +2,15 @@
 
 Rocky Linux 10.2ではRPM、Rocky Linux 9 / AlmaLinux 9ではソース構築の手順を選びます。RPMの `/usr` とソース配置の `/usr/local` を混同しないでください。
 
+## 32bit配布候補の識別
+
+正式に配布された32bitパッケージを使う場合は、対象ディストリビューションとCPUを照合してから導入します。更新・削除の前に、設定とデータ、SSHホスト鍵、リンク鍵を[バックアップ](backup-recovery.md)してください。
+
+- Debian 12 i386は `dpkg --print-architecture` が `i386` の環境です。`dpkg-deb --info` で `~deb12_i386.deb` の本体と、同じ版の `~deb12_all.deb` の追加パッケージを確認し、必要なファイルを `apt install ./ファイル名.deb` に明示します。
+- openSUSE Tumbleweed i586は `rpm -qpi` で `.suse.i586.rpm` の本体と、同じ版の `.suse.noarch.rpm` の追加パッケージを確認し、`zypper install ./ファイル名.rpm` で導入します。検証されたTumbleweedスナップショットは配布証跡を参照します。
+
+更新は同じ配布先のパッケージを使い、起動と再起動は管理者が行います。削除後に再導入する場合は、データとローカル設定の所在を確認してからサービスを起動します。検証中の候補と正式版は、配布セットの検証結果で判別してください。
+
 ## RPMによる導入
 
 ## 配置とサービス
