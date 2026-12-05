@@ -10,7 +10,7 @@ from test_zmodem_menu import transfer
 from transfer_connectors import LineConnector
 from posix_locks import file_lock
 
-def interrupt(c,sender,source,name,cut=1400000,spool=None):
+def interrupt(c,sender,source,name,*,spool,cut=1400000):
  left,right=socket.socketpair();proc=subprocess.Popen([sender,'--binary','--quiet','--escape','--syslog=off','--']+([name] if isinstance(name,str) else name),cwd=source,stdin=right,stdout=right,stderr=subprocess.DEVNULL);right.close()
  pending=bytearray(c.buf);c.buf=b'';sent=0;deadline=time.monotonic()+20;left.setblocking(False)
  try:
@@ -23,17 +23,17 @@ def interrupt(c,sender,source,name,cut=1400000,spool=None):
    if left in reads:
     data=left.recv(min(8192,cut-sent));assert data;c.send(data.replace(b'\xff',b'\xff\xff'));sent+=len(data)
    if c.sock in reads:c.receive();pending.extend(c.buf);c.buf=b''
-  if spool is not None:
-   # Sender bytes can still be buffered by TCP or the relay. Wait until the
-   # receiver has actually staged part of this file before forcing the cut.
-   while True:
-    partials=list(spool.glob('pending-*/data/'+name))
-    try:
-     if len(partials)==1 and partials[0].stat().st_size>1024:break
-    except FileNotFoundError:pass
-    remaining=deadline-time.monotonic()
-    assert remaining>0,f'receiver did not stage {name} before disconnect'
-    time.sleep(min(.05,remaining))
+  # The client byte count includes bytes still buffered by TCP or the relay.
+  # Wait for the interrupted file itself to reach the receiver's staging area.
+  staged_name=name if isinstance(name,str) else name[-1]
+  while True:
+   partials=list(spool.glob('pending-*/data/'+staged_name))
+   try:
+    if len(partials)==1 and partials[0].stat().st_size>1024:break
+   except FileNotFoundError:pass
+   remaining=deadline-time.monotonic()
+   assert remaining>0,f'receiver did not stage {staged_name} before disconnect'
+   time.sleep(min(.05,remaining))
   c.close()  # Actual TCP interruption while the runtime helper owns the wire.
  finally:
   left.close();proc.terminate();proc.wait(timeout=5)
@@ -88,7 +88,7 @@ def run(binary,ctl,receiver,sender):
    # This check fails before receiving or reserving a private-board file.
    c.cmd('ZUPLOADBATCH private|denied',b'16 GiB total.\r\n');assert b'failed or cancelled' in c.until();assert not spool_contents(spool)
    payload=bytes(range(256))*8192;name='resume.bin';(source/name).write_bytes(payload)
-   c.cmd('ZUPLOADIN open|resume description',b'1 GiB.\r\n');interrupt(c,sender,source,name)
+   c.cmd('ZUPLOADIN open|resume description',b'1 GiB.\r\n');interrupt(c,sender,source,name,spool=spool)
    pending=wait_for_partials(spool,[name]);assert len(pending)==1 and 1024<pending[0].stat().st_size<len(payload)
    retained=pending[0].stat().st_size
    c=Telnet(s.port);c.until();c.cmd('LOGIN alice',b'> ');c.cmd(PASSWORD)
@@ -102,7 +102,7 @@ def run(binary,ctl,receiver,sender):
    assert sent[0]<len(payload),(retained,sent[0],len(payload))
    assert not spool_contents(spool)
    # Batch retry includes the completed first file and interrupted second file.
-   c.cmd('ZUPLOADBATCH open|resume batch',b'16 GiB total.\r\n');interrupt(c,sender,source,['one.bin',name])
+   c.cmd('ZUPLOADBATCH open|resume batch',b'16 GiB total.\r\n');interrupt(c,sender,source,['one.bin',name],spool=spool)
    assert len(wait_for_partials(spool,['one.bin',name]))==2
    c=Telnet(s.port);c.until();c.cmd('LOGIN alice',b'> ');c.cmd(PASSWORD)
    c.cmd('ZUPLOADBATCHRESUME open|resume batch',b'16 GiB total.\r\n')

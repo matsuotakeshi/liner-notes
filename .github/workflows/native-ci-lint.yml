@@ -10,6 +10,8 @@ on:
       - ".github/workflows/x86-package.yml"
       - "tests/test_x86_*"
       - "tests/test_link_service.py"
+      - "tests/test_zmodem_batch_resume.py"
+      - "src/session_big_model.c"
       - "ci/freebsd_package_lease.py"
       - "tests/test_freebsd_package_lease.py"
       - ".github/workflows/freebsd-package.yml"
@@ -71,9 +73,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Restore pinned lrzsz source
+        uses: actions/cache@v4
+        with:
+          path: build/lrzsz-source
+          key: lrzsz-source-0.13.1-112f91059fbd118e016d800c1a5c5a1702e965d8b9bfbda6015e44e20bfb93c9
       - name: Build real ELF32 and test Bookworm libraries on a hosted runner
         run: |
           set -euo pipefail
+          python3 scripts/build-lrzsz.py --download-archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
           out="$RUNNER_TEMP/x86-link-peer"
           mkdir -p "$out"
           docker run --rm --platform linux/amd64 -v "$GITHUB_WORKSPACE:/source:ro" -v "$out:/out" debian:bookworm bash -euc '
@@ -86,7 +94,7 @@ jobs:
           '
           docker run --rm --platform linux/386 -v "$GITHUB_WORKSPACE:/source:ro" -v "$out:/peer:ro" debian:bookworm bash -euc '
             apt-get --error-on=any update
-            apt-get install -y --no-install-recommends clang make libssl-dev libsqlite3-dev libssh-dev \
+            apt-get install -y --no-install-recommends clang gcc libc6-dev make libssl-dev libsqlite3-dev libssh-dev \
               python3 python3-aiohttp python3-cryptography python3-paramiko openssh-client ca-certificates
             useradd --create-home --shell /bin/sh x86ci
             cp -a /source /tmp/liner-notes
@@ -103,6 +111,10 @@ jobs:
             runuser -u x86ci -- python3 tests/test_web_http.py ./runtime ./vaultctl
             runuser -u x86ci -- python3 tests/test_board_reachability.py ./runtime
             runuser -u x86ci -- python3 tests/test_ssh_transport.py ./runtime
+            runuser -u x86ci -- python3 scripts/build-lrzsz.py /tmp/x86-lrzsz \
+              --archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+            runuser -u x86ci -- python3 tests/test_zmodem_batch_resume.py ./runtime ./vaultctl \
+              /tmp/x86-lrzsz/local/bin/lrz /tmp/x86-lrzsz/local/bin/lsz
           '
 
   native-source-tests:

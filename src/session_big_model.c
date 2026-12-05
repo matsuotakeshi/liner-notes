@@ -266,7 +266,7 @@ static void article_row(Session *s,unsigned digits,uint32_t id,uint64_t timestam
     }
     session_menu_wrap(s,row);
     if(full_title && strlen(sender)<strlen(author)) {
-        snprintf(row,sizeof(row),"SENDER: %s",author);
+        snprintf(row,sizeof(row),"SENDER: %.*s",(int)(sizeof(row)-sizeof("SENDER: ")),author);
         session_menu_wrap(s,row);
     }
 }
