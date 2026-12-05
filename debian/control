@@ -29,7 +29,7 @@ Description: Optional signed shared-board connector for Liner Notes
 
 Package: liner-notes-apparmor
 Architecture: all
-Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), apparmor
+Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), ${liner:apparmor}
 Suggests: apparmor-utils
 Description: Optional named AppArmor profiles for Liner Notes
  Separate path policies and systemd opt-in examples for Liner Notes.

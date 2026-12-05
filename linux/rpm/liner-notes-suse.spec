@@ -45,7 +45,7 @@ Optional shared-board connector with mutual TLS and signed synchronization.
 Summary:        Liner Notes optional AppArmor profiles
 BuildArch:      noarch
 Requires:       %{name} = %{version}-%{release}
-Requires:       apparmor-parser
+Requires:       apparmor-parser >= 4.0
 
 %description apparmor
 Named AppArmor profiles and opt-in systemd examples. Installation leaves

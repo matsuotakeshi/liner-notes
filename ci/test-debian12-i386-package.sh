@@ -19,17 +19,27 @@ python3 scripts/release_manifest.py verify --platform debian12-i386 \
 (cd /candidates && sha256sum -c SHA256SUMS)
 
 version=$(dpkg-deb -f /candidates/liner-notes_*~deb12_i386.deb Version)
-packages=(liner-notes liner-notes-web liner-notes-link liner-notes-apparmor)
-names=(/candidates/liner-notes_*~deb12_i386.deb /candidates/liner-notes-{web,link,apparmor}_*~deb12_all.deb)
-test "${#names[@]}" = 4
+packages=(liner-notes liner-notes-web liner-notes-link)
+names=(/candidates/liner-notes_*~deb12_i386.deb /candidates/liner-notes-{web,link}_*~deb12_all.deb)
+policy=(/candidates/liner-notes-apparmor_*~deb12_all.deb)
+test "${#names[@]}" = 3
+test "${#policy[@]}" = 1
+# Bookworm's standard parser cannot load the namespaced PTY hand-off flag.
+# Verify the package declares and enforces that restriction before any service can use it.
+dpkg-deb -f "${policy[0]}" Depends | grep -F 'apparmor (>= 4.0)'
+parser_version=$(dpkg-query -W -f='${Version}' apparmor)
+dpkg --compare-versions "$parser_version" lt 4.0
 apt-get install -y "${names[@]}"
 for package in "${packages[@]}"; do
     test "$(dpkg-query -W -f='${Version}' "$package")" = "$version"
 done
 python3 -c 'import aiohttp, cryptography; print(aiohttp.__version__, cryptography.__version__)'
-for profile in linux/apparmor/profiles/*; do
-    apparmor_parser -Q -K "/etc/apparmor.d/${profile##*/}"
-done
+if apt-get --simulate install "${policy[0]}" > /tmp/x86-apparmor-apt.log 2>&1; then
+    echo 'Bookworm unexpectedly accepted an incompatible AppArmor policy package' >&2
+    exit 1
+fi
+cat /tmp/x86-apparmor-apt.log
+grep -F 'apparmor (>= 4.0)' /tmp/x86-apparmor-apt.log
 python3 tests/test_x86_database.py update /usr/sbin/liner-notes \
     --input /fixture/x86-amd64-backup.tar.gz --output /tmp/installed-x86-backup.tar.gz
 
@@ -53,7 +63,7 @@ sed -i "1s/(.*)/($next)/" debian/changelog
 LINER_DEBIAN12_I386=1 dpkg-buildpackage -b -us -uc
 apt-get install -y -o Dpkg::Options::=--force-confold \
     "/build/liner-notes_${next}_i386.deb" "/build/liner-notes-web_${next}_all.deb" \
-    "/build/liner-notes-link_${next}_all.deb" "/build/liner-notes-apparmor_${next}_all.deb"
+    "/build/liner-notes-link_${next}_all.deb"
 for package in "${packages[@]}"; do test "$(dpkg-query -W -f='${Version}' "$package")" = "$next"; done
 sha256sum -c /tmp/x86-configs /tmp/x86-data
 
@@ -64,4 +74,4 @@ sha256sum -c /tmp/x86-configs /tmp/x86-data
 apt-get purge -y "${packages[@]}"
 sha256sum -c /tmp/x86-data
 test -f /etc/apparmor.d/local/liner-notes
-printf '%s\n' 'PASS Debian i386: apt install, AppArmor parser, runtime backup, reinstall, revision upgrade, remove, re-add and purge'
+printf '%s\n' 'PASS Debian i386: apt install, AppArmor dependency rejection, runtime backup, reinstall, revision upgrade, remove, re-add and purge'

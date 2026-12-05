@@ -17,9 +17,11 @@ endif
 export CPPFLAGS := $(filter-out -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64,$(CPPFLAGS)) -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64
 AIOHTTP_VERSION = 3.8.4
 CRYPTOGRAPHY_VERSION = 38.0.4
+APPARMOR_DEPENDS = apparmor (>= 4.0)
 else
 AIOHTTP_VERSION = 3.11
 CRYPTOGRAPHY_VERSION = 43
+APPARMOR_DEPENDS = apparmor
 endif
 
 %:
@@ -34,7 +36,8 @@ override_dh_auto_test:
 
 override_dh_gencontrol:
 	dh_gencontrol -- '-Vliner:aiohttp=python3-aiohttp (>= $(AIOHTTP_VERSION))' \
-		'-Vliner:cryptography=python3-cryptography (>= $(CRYPTOGRAPHY_VERSION))'
+		'-Vliner:cryptography=python3-cryptography (>= $(CRYPTOGRAPHY_VERSION))' \
+		'-Vliner:apparmor=$(APPARMOR_DEPENDS)'
 
 override_dh_auto_install:
 	python3 scripts/install-linux.py --destdir=$(CURDIR)/debian/tmp --prefix=/usr --python=/usr/bin/python3 --unitdir=/usr/lib/systemd/system
