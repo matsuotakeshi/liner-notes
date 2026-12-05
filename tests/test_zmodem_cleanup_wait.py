@@ -1,11 +1,36 @@
-"""Bounded interruption cleanup wait, using a fake clock and fake lock lease."""
+"""Interrupted transfer cleanup and receiver retention options."""
 import contextlib
 import errno
+import os
 import pathlib
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import test_zmodem_batch_resume as target
+import zmodem_connector as connector
+
+
+class IncompleteReceiveOption(unittest.TestCase):
+    def test_only_resumable_zmodem_receives_request_engine_retention(self):
+        scenarios = (('z', True, True, True), ('z', True, False, False),
+                     ('z', False, True, False), ('x', True, True, False),
+                     ('y', True, True, False))
+        with tempfile.TemporaryDirectory() as stage:
+            for protocol, receive, keep, expected in scenarios:
+                with self.subTest(protocol=protocol, receive=receive, keep=keep):
+                    self.check_option(stage, protocol, receive, keep, expected)
+
+    def check_option(self, stage, protocol, receive, keep, expected):
+        posix = SimpleNamespace(name='posix', defpath=os.defpath)
+        with (patch.object(connector, 'os', posix),
+              patch.object(connector.ZmodemProcess, 'executable', return_value='/local/engine'),
+              patch.object(connector, 'raw_terminal', return_value=contextlib.nullcontext()),
+              patch.object(connector.subprocess, 'Popen', side_effect=OSError('fixture')) as start):
+            engine = connector.ZmodemProcess(protocol=protocol, keep_incomplete=keep)
+            with self.assertRaisesRegex(OSError, 'fixture'):
+                engine._run('engine', [], stage, 0, 1, lambda: None, receive)
+        self.assertEqual('--keep-incomplete' in start.call_args.args[0], expected)
 
 class Clock:
     def __init__(self, callback=lambda: None):
