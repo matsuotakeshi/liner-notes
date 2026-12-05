@@ -134,10 +134,12 @@ def main():
             if expected_size>MAX_BYTES:raise TransferFailure('File too large')
             args.text=category+'|'+description if args.action=='receive-in' else description
         if protocol in ('z','x','y','s','k'):
+            # The vault and mail ZMODEM upload path owns a private, resumable spool.
             engine = ZmodemProcess(
                 args.receiver, args.sender, args.timeout, process_group=False,
                 protocol='x' if protocol in ('s','k') else protocol, filename=filename,
-                expected_size=expected_size, x_variant=protocol, scratch_directory=args.spool_root)
+                expected_size=expected_size, x_variant=protocol, scratch_directory=args.spool_root,
+                keep_incomplete=protocol == 'z')
         else:engine=LegacyEngine(protocol,args.timeout,filename,expected_size,args.receiver,args.sender)
         if protocol!='z':c.transfer_protocol=protocol
         if args.action in ('receive','receive-in','receive-mail','receive-mail-many','receive-mail-many-resume','receive-many','receive-resume','receive-many-resume','receive-mail-resume'):

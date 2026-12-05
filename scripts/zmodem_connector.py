@@ -154,7 +154,7 @@ class TransferRelay:
 class ZmodemProcess:
     """A transfer engine can be replaced without changing publication workflows."""
     def __init__(self, receiver='lrz', sender='lsz', timeout=120, process_group=True, protocol='z', filename=None, expected_size=None, x_variant='x',
-                 file_limit=MAX_BYTES, lease_fd=None, scratch_directory=None):
+                 file_limit=MAX_BYTES, lease_fd=None, scratch_directory=None, keep_incomplete=False):
         if os.name != 'posix':
             raise TransferFailure('ZMODEM entry requires a POSIX host')
         if not 1 <= timeout <= 3600:
@@ -166,6 +166,7 @@ class ZmodemProcess:
         if protocol not in ('z','x','y'):raise TransferFailure('Unknown process protocol')
         self.file_limit = file_limit
         self.scratch_directory = scratch_directory
+        self.keep_incomplete = keep_incomplete
         self.lease_fds = () if lease_fd is None else (lease_fd,)
         self.x_variant=x_variant;self.protocol=protocol;self.filename=filename;self.expected_size=expected_size
 
@@ -201,6 +202,8 @@ class ZmodemProcess:
         proc = None
         relay = None
         transfer_complete = False
+        if receive and self.protocol == 'z' and self.keep_incomplete:
+            arguments = ['--keep-incomplete', *arguments]
         with tempfile.TemporaryDirectory(prefix='liner-zmodem-log-', dir=self.scratch_directory) as logs, raw_terminal(input_fd):
             journal = pathlib.Path(logs) / 'engine.log'
             notified=set()
