@@ -5,6 +5,7 @@ import hashlib
 import json
 import difflib
 import os
+import struct
 import sys
 import pathlib
 import subprocess
@@ -160,7 +161,9 @@ def main():
     # Let the compiler decide when to inline the escape encoder.
     compatibility = (
         ('zreadline.c', (('timeout=%u/10s  readnum=%lu', 'timeout=%u/10s  readnum=%zu'),)),
-        ('zm.c', (('int c, cancount;', 'int c = ERROR, cancount = 5;'),
+        ('lsz.c', (('Rxbuflen=%u blklen=%lu', 'Rxbuflen=%u blklen=%zu'),)),
+        ('zm.c', (('zsdat32: %lu %s', 'zsdat32: %zu %s'),
+                  ('int c, cancount;', 'int c = ERROR, cancount = 5;'),
                   ('static inline void \nzsendline(int c)', 'static void\nzsendline(int c)'))),
     )
     diffs = []
@@ -178,6 +181,11 @@ def main():
     (root/'liner-notes-ilp32.patch').write_text(''.join(diffs))
     prefix=root/'local'
     commands = build_commands(prefix, sys.platform, args.cc, args.make)
+    if struct.calcsize('P') == 4:
+        # Build/install the upstream lrz/lsz package targets. Its independent
+        # developer simulators are noinst programs and are never distributed.
+        for command in commands[1:]:
+            command.append('noinst_PROGRAMS=')
     with (root/'build.txt').open('w') as log:
         log.write(f'Source: {URL}\nSHA256: {SHA256}\n');log.flush()
         for command in commands:

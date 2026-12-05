@@ -29,6 +29,6 @@ Artifactは対象OSごとに分かれ、`SHA256SUMS`、`BUILD-INFO.txt`、`RELEA
 
 ## ローカル検証の範囲
 
-公式Bookwormのi386ユーザー空間をQEMU内の隔離ルートで起動し、`dpkg-buildpackage` で本体と3つの追加DEBを生成した。`apt` で4個とも導入し、導入後の実行ファイル5本がELF32のIntel 80386で、依存ライブラリが解決することを確認した。aiohttp 3.8.4、cryptography 38.0.4を使用した。64bit → 32bit → 64bitのSQLite論理バックアップ往復では、会員認証、記事・返信・メール、SQLiteの整合性を確認した。amd64とi386のBBSをそれぞれ起動し、相互TLSと発信元署名付きの記事同期も確認した。
+公式Bookwormのi386ユーザー空間をQEMU内の隔離ルートで起動し、`dpkg-buildpackage` で本体と3つの追加DEBを生成した。本体・Web・リンクを `apt` で導入し、パッケージ改訂版への更新、再導入・削除時の試験用設定とデータの保持を確認した。AppArmor追加DEBは標準のAppArmor 3.0.8で導入が拒否されることを確認した。本体パッケージの実行ファイル5本はELF32のIntel 80386で、導入後に依存ライブラリを解決できた。aiohttp 3.8.4、cryptography 38.0.4を使用した。64bit → 32bit → 64bitのSQLite論理バックアップ往復では、会員認証、記事・返信・メール、SQLiteの整合性を確認した。amd64とi386のBBSをそれぞれ起動し、相互TLSと発信元署名付きの記事同期も確認した。
 
 この試験環境ではsystemdを起動していない。Debian 12実機のsystemd・AppArmor Enforce、FreeBSD 14 i386とopenSUSE i586の候補生成・導入、3OSの同一SHA受入は、信頼済みmainで実行する各環境の試験で確認する。
