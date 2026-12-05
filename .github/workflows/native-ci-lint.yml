@@ -76,7 +76,9 @@ jobs:
             apt-get --error-on=any update
             apt-get install -y --no-install-recommends clang make libssl-dev libsqlite3-dev libssh-dev \
               python3 python3-aiohttp python3-cryptography python3-paramiko openssh-client ca-certificates
+            useradd --create-home --shell /bin/sh x86ci
             cp -a /source /tmp/liner-notes
+            chown -R x86ci:x86ci /tmp/liner-notes
             cd /tmp/liner-notes
             test "$(dpkg --print-architecture)" = i386
             flags="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
@@ -84,10 +86,10 @@ jobs:
             /tmp/abi
             make -j2 CC=clang CPPFLAGS="$flags" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 \
               SSH_CFLAGS=-DLINER_SSH SSH_LIBS=-lssh all
-            python3 tests/test_link_tls.py
-            python3 tests/test_web_http.py ./runtime ./vaultctl
-            python3 tests/test_board_reachability.py ./runtime
-            python3 tests/test_ssh_transport.py ./runtime
+            runuser -u x86ci -- python3 tests/test_link_tls.py
+            runuser -u x86ci -- python3 tests/test_web_http.py ./runtime ./vaultctl
+            runuser -u x86ci -- python3 tests/test_board_reachability.py ./runtime
+            runuser -u x86ci -- python3 tests/test_ssh_transport.py ./runtime
           '
 
   native-source-tests:

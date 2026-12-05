@@ -24,19 +24,23 @@ concurrency:
 
 jobs:
   fixture:
-    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && inputs.mode == 'package' }}
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        if: ${{ inputs.mode == 'package' }}
         with:
           persist-credentials: false
-      - run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
-      - run: |
+      - if: ${{ inputs.mode == 'package' }}
+        run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
+      - if: ${{ inputs.mode == 'package' }}
+        run: |
           make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime
           mkdir -p build
           python3 tests/test_x86_database.py seed ./runtime --output build/x86-amd64-backup.tar.gz
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.mode == 'package' }}
         with:
           name: liner-notes-x86-amd64-fixture
           path: build/x86-amd64-backup.tar.gz
@@ -45,7 +49,7 @@ jobs:
 
   packages:
     needs: fixture
-    if: ${{ always() && github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && ((inputs.mode == 'inventory' && needs.fixture.result == 'skipped') || needs.fixture.result == 'success') }}
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.fixture.result == 'success' }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 310
     steps:

@@ -776,11 +776,14 @@ class Doctor:
             from cryptography.exceptions import InvalidSignature
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-            from link_transport import certificate_time
         except ImportError:
             self.add('links','library','error',detail='cryptography (link feature)')
             return
         directory = cfg['node']['identity']
+        def certificate_time(cert, field):
+            aware = getattr(cert, field + '_utc', None)
+            return aware if aware is not None else getattr(cert, field).replace(tzinfo=datetime.timezone.utc)
+
         def certificate(filename):
             cert = x509.load_pem_x509_certificate(self.read(filename,262144))
             public = cert.public_key()

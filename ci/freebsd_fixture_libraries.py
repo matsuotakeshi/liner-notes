@@ -28,7 +28,7 @@ def elf_dependencies(path, readelf):
     elf_class, machine = (1, 3) if native_i386 else (2, 62)
     require(len(header) == 64 and header[:6] == b'\x7fELF' + bytes((elf_class, 1))
             and struct.unpack_from('<HH', header, 16) == (3, machine),
-            'Expected a shared library matching the native x86 fixture ABI')
+            'Expected an ELF shared library matching the native x86 fixture ABI')
     result = subprocess.run([str(readelf), '-d', str(path)], capture_output=True,
                             text=True, timeout=30, check=True, env=dict(os.environ, LC_ALL='C'))
     require(not result.stderr and len(result.stdout) < 1024 * 1024, 'Unexpected ELF inspection diagnostics')
