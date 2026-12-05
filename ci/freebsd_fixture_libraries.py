@@ -7,6 +7,7 @@ private dependency DB. All copied files are independent, checked byte copies.
 import hashlib
 import os
 from pathlib import Path
+import platform
 import re
 import stat
 import struct
@@ -23,9 +24,11 @@ def require(condition, message):
 def elf_dependencies(path, readelf):
     with path.open('rb') as stream:
         header = stream.read(64)
-    require(len(header) == 64 and header[:6] == b'\x7fELF\x02\x01'
-            and struct.unpack_from('<HH', header, 16) == (3, 62),
-            'Expected an amd64 ELF shared library')
+    native_i386 = platform.system() == 'FreeBSD' and platform.machine() == 'i386'
+    elf_class, machine = (1, 3) if native_i386 else (2, 62)
+    require(len(header) == 64 and header[:6] == b'\x7fELF' + bytes((elf_class, 1))
+            and struct.unpack_from('<HH', header, 16) == (3, machine),
+            'Expected a shared library matching the native x86 fixture ABI')
     result = subprocess.run([str(readelf), '-d', str(path)], capture_output=True,
                             text=True, timeout=30, check=True, env=dict(os.environ, LC_ALL='C'))
     require(not result.stderr and len(result.stdout) < 1024 * 1024, 'Unexpected ELF inspection diagnostics')

@@ -1,12 +1,15 @@
-Debian 13 (trixie) experimental packages
-==========================================
+Debian packages
+===============
 
-These packages target Debian 13 amd64, not Debian 12 or an unverified Ubuntu
-version. Web and link dependencies use Debian 13's official repositories.
+The standard package set targets Debian 13 (trixie) amd64. Packages with a
+~deb12 revision target Debian 12 (bookworm) i386. Install all optional
+packages from the corresponding distribution and revision. Web and link use
+the distribution's packaged Python dependencies.
 
 Core: liner-notes
 Optional browser connector: liner-notes-web
 Optional BBS shared-board connector: liner-notes-link
+Optional AppArmor profiles: liner-notes-apparmor
 
 Installation and upgrade NEVER start, stop, enable or restart systemd services.
 Configure the BBS, initialize an administrator and review existing databases

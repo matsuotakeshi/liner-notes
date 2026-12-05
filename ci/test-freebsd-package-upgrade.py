@@ -138,6 +138,13 @@ with fixture_directory(work) as base:
     command([*common, 'add', '-f', package])
     assert command([*common, 'query', '%v', 'liner-notes']) == old_version
     service_check('recovered')
+    remove_reinstall = os.uname().machine == 'i386'
+    if remove_reinstall:
+        command([*common, 'delete', '-y', 'liner-notes'])
+        assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
+        assert (data / 'liner.sqlite').is_file()
+        command([*common, 'add', str(package)])
+        service_check('reinstalled')
     verify_libraries(root, libraries)
 assert command([PKG, 'query', '%n %v %o']) == host_before
 (work / 'artifacts/FREEBSD-ACTUAL-UPGRADE.json').write_text(json.dumps({
@@ -145,6 +152,7 @@ assert command([PKG, 'query', '%n %v %o']) == host_before
     'login_article_mail_preserved': True, 'logical_backup_restore': True, 'old_package_recovery': True,
     'host_packages_unchanged': True, 'maintainer_scripts_executed': False, 'account_ownership_verified': False,
     'host_libraries_unchanged': True, 'fixture_libraries': libraries,
+    **({'private_root_remove_reinstall': True} if remove_reinstall else {}),
     'full_service_update_verified': False
 }, indent=2) + '\n')
 print('PASS actual FreeBSD package/rootdir rc update/recovery; maintainer/account tests remain separate')

@@ -16,13 +16,13 @@ Description: Multi-user bulletin board system
 
 Package: liner-notes-web
 Architecture: all
-Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), python3-aiohttp (>= 3.11)
+Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), ${liner:aiohttp}
 Description: Optional browser interface for the Liner Notes BBS
  An independent HTTP connector. Its default HTTP listener is loopback only.
 
 Package: liner-notes-link
 Architecture: all
-Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), python3-cryptography (>= 43)
+Depends: ${misc:Depends}, liner-notes (= ${binary:Version}), ${liner:cryptography}
 Description: Optional signed shared-board connector for Liner Notes
  Mutually authenticated BBS-to-BBS synchronization. Identity and trusted
  peers must be configured explicitly before use.
