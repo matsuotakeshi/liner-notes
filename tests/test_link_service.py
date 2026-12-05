@@ -1,5 +1,5 @@
 """Two real BBSes and two separate mutually authenticated link daemons."""
-import asyncio,hashlib,json,os,socket,subprocess,sys,tempfile,time
+import argparse,asyncio,hashlib,json,os,socket,subprocess,sys,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'scripts'))
 from test_board import Server
@@ -9,7 +9,7 @@ import link_transport as tls
 def port():
  with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
-async def exercise(binary,p):
+async def exercise(binaries,p):
  servers=[];users=[];processes=[None,None];logs=[];configs=[];dirs=[]
  board=hashlib.sha256(b'link service test').hexdigest();ports=[port(),port()]
  async def wait_for(test,seconds=45):
@@ -30,10 +30,10 @@ async def exercise(binary,p):
  try:
   for i in range(2):
    d=p/str(i);d.mkdir();dirs.append(d);tls.generate(d/'identity','test '+str(i));logs.append(open(d/'service.log','wb'))
-   seed=Server(binary,d/'notes',members=d/'members',telnet=True)
+   seed=Server(binaries[i],d/'notes',members=d/'members',telnet=True)
    b=await Bridge('127.0.0.1',seed.port).open();await b.command('REGISTER link');await b.command('link-test-password');await b.close();seed.close()
    (d/'accounts').write_text('1 1\n');(d/'secret').write_text('link-test-password\n');(d/'secret').chmod(0o600)
-   server=Server(binary,d/'notes',members=d/'members',telnet=True,options=['--link-accounts',str(d/'accounts')]);servers.append(server)
+   server=Server(binaries[i],d/'notes',members=d/'members',telnet=True,options=['--link-accounts',str(d/'accounts')]);servers.append(server)
    b=await Bridge('127.0.0.1',server.port).open();await b.command('REGISTER alice');await b.command('user-test-password');users.append(b)
   # A withdrawal predating activation exports no original body. A separate
   # live tree first converges over TLS, then its withdrawal hides the reply.
@@ -113,7 +113,7 @@ port = {ports[1-i]}
    return (await control(1,'status'))['pending']>0
   await wait_for(queued)
   d=dirs[1]
-  servers.append(Server(binary,d/'notes',members=d/'members',telnet=True,port=old_port,
+  servers.append(Server(binaries[1],d/'notes',members=d/'members',telnet=True,port=old_port,
                         options=['--link-accounts',str(d/'accounts')]))
   user=await Bridge('127.0.0.1',old_port).open()
   users.append(user)
@@ -149,4 +149,15 @@ port = {ports[1-i]}
   for server in servers:server.close()
 
 if __name__=='__main__':
- with tempfile.TemporaryDirectory(prefix='link-service73-') as tmp:asyncio.run(exercise(str(Path(sys.argv[1]).resolve()),Path(tmp)))
+ parser=argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('runtime',type=lambda path: Path(path).resolve(strict=True))
+ parser.add_argument('--amd64-peer',type=lambda path: Path(path).resolve(strict=True))
+ args=parser.parse_args()
+ if args.amd64_peer:
+  for binary, elf_class in ((args.runtime, 1), (args.amd64_peer, 2)):
+   with binary.open('rb') as image:
+    if image.read(5) != b'\x7fELF' + bytes([elf_class]):
+     parser.error('Expected an ELF32 runtime and ELF64 peer')
+ with tempfile.TemporaryDirectory(prefix='link-service73-') as tmp:
+  asyncio.run(exercise((str(args.runtime),str(args.amd64_peer or args.runtime)),Path(tmp)))
+ if args.amd64_peer: print('PASS mixed ELF32 and ELF64 BBS link peers')

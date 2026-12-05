@@ -154,7 +154,19 @@ def main():
     changed=original[:start]+region.replace('crc = ~crc;','crc = (~crc) & 0xffffffffUL;')+original[end:]
     source.write_text(changed)
     (root/'liner-notes-crc32.patch').write_text(''.join(difflib.unified_diff(original.splitlines(True),changed.splitlines(True),fromfile='a/src/lrz.c',tofile='b/src/lrz.c')))
-    prefix=root/'local' 
+    # The diagnostic argument is size_t, which is unsigned int on i386.
+    # Keep the upstream format diagnostics enabled on both ABIs.
+    readline = root/'lrzsz-0.13.1/src/zreadline.c'
+    original = readline.read_text()
+    format_string = 'timeout=%u/10s  readnum=%lu'
+    if original.count(format_string) != 1:
+        raise ValueError('Unexpected readline format')
+    compatible = original.replace(format_string, 'timeout=%u/10s  readnum=%zu')
+    readline.write_text(compatible)
+    (root/'liner-notes-readline-size.patch').write_text(''.join(difflib.unified_diff(
+        original.splitlines(True), compatible.splitlines(True),
+        fromfile='a/src/zreadline.c', tofile='b/src/zreadline.c')))
+    prefix=root/'local'
     commands = build_commands(prefix, sys.platform, args.cc, args.make)
     with (root/'build.txt').open('w') as log:
         log.write(f'Source: {URL}\nSHA256: {SHA256}\n');log.flush()
