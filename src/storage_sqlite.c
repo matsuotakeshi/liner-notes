@@ -114,7 +114,8 @@ static int block_write(Store *s,sqlite3_int64 number,const unsigned char data[BL
 }
 ssize_t storage_write(int fd,const void *data,size_t bytes) {
     Store *s=lookup(fd);if(!s)return write(fd,data,bytes);
-    if(s->broken || s->readonly || bytes>INT64_MAX || s->position>INT64_MAX-(sqlite3_int64)bytes || s->position>s->length) { errno=EIO;return -1; }
+    if(s->broken || s->readonly || bytes>(size_t)SSIZE_MAX ||
+       s->position>INT64_MAX-(sqlite3_int64)bytes || s->position>s->length) { errno=EIO;return -1; }
     if(!s->dirty) { if(!sql(s->db,"BEGIN IMMEDIATE") || !length_refresh(s)) { s->broken=1;errno=EIO;return -1; }s->dirty=1;s->committed=s->length; }
     if(s->kind && s->position<s->committed && !(s->position==0 && bytes==8)) { s->broken=1;errno=EIO;return -1; }
     size_t done=0;unsigned char block[BLOCK];

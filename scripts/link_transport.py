@@ -10,6 +10,13 @@ from link_store import canonical,identity,public_bytes
 
 FRAME_MAX=4*1024*1024
 
+def certificate_time(cert, field):
+    """Read the same UTC instant with current and Bookworm cryptography."""
+    aware = getattr(cert, field + '_utc', None)
+    if aware is not None:
+        return aware
+    return getattr(cert, field).replace(tzinfo=datetime.timezone.utc)
+
 def generate(directory,name):
     directory=Path(directory);directory.mkdir(mode=0o700)
     key=Ed25519PrivateKey.generate();subject=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,name)])
@@ -52,15 +59,16 @@ def rotate_tls(directory,force=False):
         value=json.loads(current.read_text());stem=value['generation']
         if not isinstance(stem,str) or not stem.startswith('tls-') or '/' in stem or '\\' in stem or '..' in stem:raise ValueError('Unsafe TLS generation')
         cert=x509.load_pem_x509_certificate((directory/stem/'certificate.pem').read_bytes())
-        if cert.not_valid_after_utc>now+datetime.timedelta(days=30):return directory/stem,False
+        if certificate_time(cert,'not_valid_after')>now+datetime.timedelta(days=30):return directory/stem,False
     authority=x509.load_pem_x509_certificate((directory/'identity.crt').read_bytes())
     signer=serialization.load_pem_private_key((directory/'identity.key').read_bytes(),None)
-    if authority.not_valid_after_utc<=now+datetime.timedelta(days=1):raise ValueError('Pinned identity certificate needs administrator renewal')
+    expires=certificate_time(authority,'not_valid_after')
+    if expires<=now+datetime.timedelta(days=1):raise ValueError('Pinned identity certificate needs administrator renewal')
     key=Ed25519PrivateKey.generate()
     subject=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'TLS '+identity(authority.public_key())[:40])])
     cert=(x509.CertificateBuilder().subject_name(subject).issuer_name(authority.subject).public_key(key.public_key())
         .serial_number(x509.random_serial_number()).not_valid_before(now-datetime.timedelta(minutes=5))
-        .not_valid_after(min(now+datetime.timedelta(days=90),authority.not_valid_after_utc))
+        .not_valid_after(min(now+datetime.timedelta(days=90),expires))
         .add_extension(x509.BasicConstraints(ca=False,path_length=None),True)
         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(authority.public_key()),False)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),False)
