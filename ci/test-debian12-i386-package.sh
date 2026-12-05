@@ -10,7 +10,8 @@ fi
 test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = debian:12:i386
 export DEBIAN_FRONTEND=noninteractive
 apt-get --error-on=any update
-apt-get install -y --no-install-recommends build-essential debhelper clang libssl-dev libsqlite3-dev libssh-dev apparmor
+apt-get install -y --no-install-recommends \
+    build-essential debhelper clang python3 libssl-dev libsqlite3-dev libssh-dev apparmor
 mkdir -p /build/liner-notes
 cp -a /source/. /build/liner-notes/
 cd /build/liner-notes
