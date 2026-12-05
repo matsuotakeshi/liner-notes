@@ -117,6 +117,8 @@ Debian 12とUbuntuは、mainの `Debian / Ubuntu Build and Test` で `target` �
 
 FreeBSD pkg生成もCIアカウントの `~/ci/.liner-notes-native.lock` を共有し、native試験と同時に実行しません。`freebsd_package_lease.py` は既存のheartbeat・切断監視・子プロセス回収を再利用します。別途承認されたroot初回準備が同じロックを使う場合は、既存のregular fileを所有者・link数・inode確認のうえ読み取り専用fdで排他取得し、CI所有ファイルを書き換えたりソースとして実行したりしません。
 
+`Rocky SELinux policy` のEnforcing受入は、既存のVMコーディネーターでRockyを確保してから、固定されたroot所有ヘルパーを照合・実行します。受入終了時にVMを解放します。
+
 OS別ログ、ソースSHA、アーカイブSHA-256、開始/終了日時、所要時間を `native-ci-results` Artifactへ保存します。実行手順と検証方法は [ネイティブCI並列実行](docs/development/release-ci/NATIVE_PARALLEL.md)を参照してください。文書のみの変更では上記の対象外判定を適用し、それ以外は従来の全試験を維持します。
 
 Debianの実Telnetクライアントが初期プロンプトを待つ時間は、Multi-OS Native CIと

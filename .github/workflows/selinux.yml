@@ -74,6 +74,7 @@ jobs:
         run: |
           python3 tests/test_selinux_policy.py
           python3 tests/test_selinux_root.py
+          python3 tests/test_selinux_acceptance_runner.py
           python3 tests/test_selinux_door_services.py
           python3 tests/test_door_worker_diagnostics.py
           python3 -m py_compile ci/selinux_native.py ci/selinux_root.py ci/selinux_door_services.py
@@ -111,29 +112,14 @@ jobs:
     needs: policy
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 30
+    # Allow the shared VM coordinator to wait behind another native job.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the installed root-owned acceptance helper and run exact main
-        env:
-          SOURCE_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          mkdir -p "$RUNNER_TEMP/selinux-inventory"
-          expected=$(sha256sum ci/selinux_root.py | cut -d' ' -f1)
-          actual=$(ssh -i /home/ci/.ssh/id_ed25519_rocky_ci \
-            -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no \
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 ci-test@10.0.0.51 \
-            'sha256sum /usr/local/libexec/liner-notes-ci-selinux' | cut -d' ' -f1)
-          test "$actual" = "$expected"
-          ssh -i /home/ci/.ssh/id_ed25519_rocky_ci \
-            -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no \
-            -o StrictHostKeyChecking=yes -o ConnectTimeout=10 ci-test@10.0.0.51 \
-            "sudo -n /usr/local/libexec/liner-notes-ci-selinux $SOURCE_SHA" \
-            > "$RUNNER_TEMP/selinux-inventory/rocky.txt" 2>&1
+      - name: Acquire Rocky and run the exact-main Enforcing acceptance
+        run: python3 ci/selinux_acceptance_runner.py
       - name: Write exact-SHA Enforcing acceptance receipt
         env:
           SOURCE_SHA: ${{ github.sha }}
