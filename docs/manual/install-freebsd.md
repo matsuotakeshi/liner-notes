@@ -1,5 +1,7 @@
 # FreeBSDへの導入
 
+FreeBSD 14 i386向けの候補は `liner-notes-<版>-freebsd14-i386.pkg` として区別します。配布されている候補を使用する前に `pkg -vv` のABIが `FreeBSD:14:i386` であることと、配布セットで導入・更新試験まで確認されたことを確かめてください。PortのOriginは `comms/liner-notes` です。
+
 <a id="preflight"></a>
 
 ## 導入前の確認

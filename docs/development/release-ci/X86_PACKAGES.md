@@ -1,0 +1,34 @@
+# 32bitパッケージの設計と検証
+
+|CIの対象指定|検証機|配布形式・識別|
+|---|---|---|
+|`freebsd14-i386`|10.0.0.65|`*.pkg`、`FreeBSD:14:i386`、`comms/liner-notes`|
+|`debian12-i386`|10.0.0.66|本体 `~deb12_i386.deb`、Web・リンク・AppArmor `~deb12_all.deb`|
+|`opensuse-i586`|10.0.0.68|本体 `.suse.i586.rpm`、Web・リンク・AppArmor `.suse.noarch.rpm`|
+
+CI親機は10.0.0.54。openSUSEの既存登録名は `opensuse-i386`、RPMの対象名は `i586`。実際のカーネル、ユーザー空間、RPMアーキテクチャ、`VERSION_ID` のスナップショットを証跡に記録する。稼働中の64bitのランナー構成と本番配備対象は既存の3局のまま。
+
+## 候補の生成
+
+`32-bit Package CI` を信頼済みの `main` から手動で起動する。初回は `inventory` でOS・コンパイラ・パッケージ管理ツール・ライブラリの版を確認する。`package` と `all` を指定すると対象3台を順に確保する。既存の専用SSH鍵、ホスト鍵照合、VMリース、ホスト排他、heartbeatを利用する。依存の初期導入はCI検証機の準備手順で行う。
+
+- FreeBSDは既存Portsレシピを使い、DOCS・WEBUI・LINK・ZMODEM・SSHを指定する。Portsの基準と互換なPython 3.12、SQLite、aiohttp、cryptography、lrzsz 0.13.1、libsshを準備する。既存のprivate rootでpkg更新とrc.dの動作を検査する。アカウント作成を含む実インストールは隔離OS内で別途検証する。
+- Debianは `dpkg-buildpackage -b -us -uc` と既存の `debian/` を使う。CI作業コピーに `~deb12` を付け、`LINER_DEBIAN12_I386=1` を与える。標準リポジトリのPython 3.11、aiohttp 3.8.4、cryptography 38.0.4を対象とする。証明書期限は古いAPIのUTC値をtimezone-awareに変換して照合する。Debian 13の依存条件は従来どおり。Debian 12/13の追加DEBを混在させない。標準のAppArmor 3.0.8は、Door隔離が使う名前空間間のPTY受け渡しに必要な `attach_disconnected.path` を解析できない。追加DEBはAppArmor 4.0以上を要求し、Bookworm標準環境では導入を拒否する。対応するパーサーとカーネルでのEnforce受入は未完了。
+- openSUSEは `python3 scripts/build-rpm.py --suse-i586 OUTPUT` を使う。公式i586リポジトリを使用し、gcc、libopenssl-devel、sqlite3-devel、libssh-devel、rpm-build、systemd用マクロと、システムPythonに対応するaiohttp・cryptographyを準備する。AppArmorは任意導入で、適用は管理者が行う。
+- Linuxの対象2環境は glibcの `_FILE_OFFSET_BITS=64` と `_TIME_BITS=64` を同時に使用する。FreeBSDはネイティブのABIを使用する。共有のSQLite形式や記事IDの範囲は変更しない。ABI試験には2040年UTCと2 GiBを超える疎ファイルを使う。
+
+`file`、`readelf`、`ldd` とパッケージヘッダーを照合する。本体、会員管理、保管庫管理、DB変換、Doorロック補助のELF32を確認し、`all`・`noarch`の追加パッケージにELFがあれば拒否する。`make check` に加えて内蔵SSH、Web、リンク、ZMODEMを回す。Linuxの実転送試験には準備済みのlrzsz 0.13.1を `~/liner-notes-deps/lrzsz-0.13.1/local/bin` に配置する。同梱のビルド補助は `size_t` の診断書式を修正して32bitでも上流の厳密なコンパイラ検査を有効に保つ。合成会員・記事・メールを含むSQLite論理バックアップをamd64から各32bitゲストへ渡し、32bitで返信とメールを追加したバックアップをamd64で読み戻す。
+
+## 配布の判定
+
+Artifactは対象OSごとに分かれ、`SHA256SUMS`、`BUILD-INFO.txt`、`RELEASE-MANIFEST.json`、`X86-CANDIDATE.json`、SQLite往復用の試験データを含む。native evidenceにはビルド・回帰試験ログを保存する。合成試験データとログは正式配布物の対象外。
+
+`X86-CANDIDATE.json` には実行済み試験と残件を分けて記録する。隔離OS内でパッケージ管理によるサービス起動・停止、更新・再導入・削除・復元、32/64bit間の実リンク通信を確認するまでは、配布可の `X86-ACCEPTANCE.json` として扱わない。32bit同梱を判定するときは `Release Set Verification` の `require_x86` を指定し、対象SHAの全3OSの候補と受入証跡を照合する。
+
+更新前に既存設定、DB、保管庫、鍵を保存する。検証は合成データだけで行う。FreeBSDは `pkg add` とrc.d、Debianは `apt install` と `systemctl`、openSUSEは `zypper install` と `systemctl` を使用する。自動でサービスを公開運用へ切り替えない。正式リリースと本番配備は別工程。
+
+## ローカル検証の範囲
+
+公式Bookwormのi386ユーザー空間をQEMU内の隔離ルートで起動し、`dpkg-buildpackage` で本体と3つの追加DEBを生成した。本体・Web・リンクを `apt` で導入し、パッケージ改訂版への更新、再導入・削除時の試験用設定とデータの保持を確認した。AppArmor追加DEBは標準のAppArmor 3.0.8で導入が拒否されることを確認した。本体パッケージの実行ファイル5本はELF32のIntel 80386で、導入後に依存ライブラリを解決できた。aiohttp 3.8.4、cryptography 38.0.4を使用した。64bit → 32bit → 64bitのSQLite論理バックアップ往復では、会員認証、記事・返信・メール、SQLiteの整合性を確認した。amd64とi386のBBSをそれぞれ起動し、相互TLSと発信元署名付きの記事同期も確認した。
+
+この試験環境ではsystemdを起動していない。Debian 12実機のsystemd・AppArmor Enforce、FreeBSD 14 i386とopenSUSE i586の候補生成・導入、3OSの同一SHA受入は、信頼済みmainで実行する各環境の試験で確認する。

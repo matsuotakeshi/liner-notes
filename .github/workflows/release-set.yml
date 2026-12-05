@@ -24,6 +24,10 @@ on:
         description: "Require the Solaris IPS archive tested at this exact source commit"
         type: boolean
         default: false
+      require_x86:
+        description: "Include all three 32-bit targets with exact-SHA acceptance (run 32-bit Package CI with all first)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,6 +94,7 @@ jobs:
           REQUIRE_SELINUX: ${{ github.event_name == 'workflow_dispatch' && inputs.require_selinux || false }}
           REQUIRE_APPARMOR: ${{ github.event_name == 'workflow_dispatch' && inputs.require_apparmor || false }}
           REQUIRE_SOLARIS: ${{ github.event_name == 'workflow_dispatch' && inputs.require_solaris || false }}
+          REQUIRE_X86: ${{ github.event_name == 'workflow_dispatch' && inputs.require_x86 || false }}
         run: |
           set -euo pipefail
           if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
@@ -107,16 +112,17 @@ jobs:
           fi
           mkdir -p candidates
           fetch_platform() {
-            local platform="$1" workflow="$2" artifact="$3"
+            local platform="$1" workflow="$2" artifact="$3" title="${4:-}"
             local record run_id result attempt
             # A successful FreeBSD main-push package job triggers this check.
             # The other independent package jobs may still be finishing.
             # Poll with a bounded timeout; fail closed.
             for attempt in {1..60}; do
               record="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SOURCE_SHA&per_page=100" |
-                jq -r --arg sha "$SOURCE_SHA" '
+                jq -r --arg sha "$SOURCE_SHA" --arg title "$title" '
                   [.workflow_runs[] | select(
                     .head_sha == $sha and .head_branch == "main" and
+                    ($title == "" or .display_title == $title) and
                     (.event == "push" or .event == "workflow_dispatch")
                   )] | sort_by(.run_number, .run_attempt) | last |
                   if . == null then "none pending"
@@ -174,6 +180,13 @@ jobs:
           if [[ "$REQUIRE_SOLARIS" == true ]]; then
             fetch_platform "solaris11.4-amd64" "solaris-package.yml" "liner-notes-solaris-ips"
             optional_args+=(--require-solaris)
+          fi
+          if [[ "$REQUIRE_X86" == true ]]; then
+            x86_run="32-bit Package CI (package / all)"
+            fetch_platform "freebsd14-i386" "x86-package.yml" "liner-notes-freebsd14-i386-packages" "$x86_run"
+            fetch_platform "debian12-i386" "x86-package.yml" "liner-notes-debian12-i386-packages" "$x86_run"
+            fetch_platform "opensuse-tumbleweed-i586" "x86-package.yml" "liner-notes-opensuse-i586-packages" "$x86_run"
+            optional_args+=(--require-x86)
           fi
           # A moving main must never be accepted as the current release set.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"

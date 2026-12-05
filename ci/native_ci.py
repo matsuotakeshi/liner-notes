@@ -15,10 +15,11 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 
-from native_remote import DEBIAN_VERSIONS, RESULT, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
+from native_remote import DEBIAN_VERSIONS, RESULT, X86_TARGETS, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
 from solaris_package import ARCHIVE as SOLARIS_ARCHIVE, RECEIPT as SOLARIS_RECEIPT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,9 @@ TARGETS = {
 }
 DEFAULT_TARGETS = ("freebsd", "rocky", "debian13")
 TARGETS["debian"] = TARGETS["debian13"]
+for _target, _ip in zip(X86_TARGETS, (65, 66, 68)):
+    _registered = "opensuse-i386" if _target == "opensuse-i586" else _target
+    TARGETS[_target] = (f"ci-test@10.0.0.{_ip}", f"/home/ci/.ssh/id_ed25519_{_registered}_ci")
 
 
 def timestamp():
@@ -55,11 +59,11 @@ def ssh_options(key):
             "-o", "ServerAliveCountMax=3"]
 
 
-def run_setup(command, log, cancelled, capture=False):
+def run_setup(command, log, cancelled, capture=False, timeout=60):
     if cancelled.is_set():
         raise RuntimeError("Run cancelled before source transfer")
     result = subprocess.run(command, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE if capture else log, stderr=log, timeout=60)
+                            stdout=subprocess.PIPE if capture else log, stderr=log, timeout=timeout)
     if result.returncode:
         raise RuntimeError("Source transfer/setup failed: " + str(result.returncode))
     return result.stdout.decode("utf8").strip() if capture else None
@@ -154,6 +158,11 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             if not Path(key).is_file():
                 raise ValueError("Configured CI SSH key is unavailable")
             python = "python3"
+            if target in X86_TARGETS:
+                run_setup(ssh + ["uname -a; getconf LONG_BIT; "
+                                 "test ! -r /etc/os-release || cat /etc/os-release; "
+                                 "for x in cc clang gcc python3 pkg dpkg rpm zypper; do command -v \"$x\" || :; done"],
+                          log, cancelled)
             if target == "solaris":
                 inventory = "uname -a; /usr/bin/isainfo -kv; cat /etc/release; command -v python3 gmake gcc clang pkg-config; true"
                 run_setup(ssh + ["/bin/sh -c " + shlex.quote(inventory)], log, cancelled)
@@ -168,6 +177,9 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             validate_remote_directory(target, directory)
             result["remote_directory"] = directory
             run_setup(["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"], log, cancelled)
+            if suite == "x86-package":
+                run_setup(["scp", *ssh_options(key), str(ROOT / "build/x86-amd64-backup.tar.gz"),
+                           host + ":" + directory + "/x86-amd64-backup.tar.gz"], log, cancelled)
             bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
             # Single-line command works with existing sh/csh login shells alike.
             encoded = base64.b64encode(bootstrap.encode("utf8")).decode("ascii")
@@ -199,6 +211,12 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
                         or receipt.get("archive") != SOLARIS_ARCHIVE
                         or receipt.get("sha256") != hashlib.sha256((output / SOLARIS_ARCHIVE).read_bytes()).hexdigest()):
                     raise ValueError("Invalid Solaris package receipt or archive")
+            elif suite == "x86-package":
+                from x86_package import verify_candidate
+                candidate = output / target
+                run_setup(["scp", *ssh_options(key), "-r", host + ":" + directory + "/x86-packages",
+                           str(candidate)], log, cancelled, timeout=180)
+                verify_candidate(candidate, target, sha)
             result["status"] = "passed"
         except Exception as error:
             result["status"] = "cancelled" if cancelled.is_set() else "failed"
@@ -244,15 +262,37 @@ def all_passed(results, targets, sha, suite="core"):
             and all(r.get("status") == "passed" and r.get("source_sha") == sha and r.get("suite", "core") == suite for r in results))
 
 
+def source_archive(archive, sha, suite):
+    if suite != "x86-package":
+        subprocess.run(["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha], cwd=ROOT, check=True)
+        return
+    if not (ROOT / "docs/book/index.html").is_file():
+        raise ValueError("Build and verify the canonical manual before packaging")
+    seed = ROOT / "build/x86-amd64-backup.tar.gz"
+    if seed.is_symlink() or not seed.is_file():
+        raise ValueError("Missing same-run amd64 SQLite backup fixture")
+    with subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=ROOT, stdout=subprocess.PIPE) as git:
+        with tarfile.open(fileobj=git.stdout, mode="r|") as src, tarfile.open(archive, mode="w:gz") as dst:
+            for member in src:
+                dst.addfile(member, src.extractfile(member) if member.isfile() else None)
+            dst.add(ROOT / "docs/book", arcname="docs/book")
+        if git.wait():
+            raise RuntimeError("Could not archive the exact commit")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", choices=["all", *TARGETS], default="all")
-    parser.add_argument("--suite", choices=("core", "ssh", "package"), default="core")
+    parser.add_argument("--suite", choices=("core", "ssh", "package", "x86-package", "x86-inventory"), default="core")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--telnet-start-timeout", type=int)
     args = parser.parse_args()
     if args.suite == "package" and args.target != "solaris":
         parser.error("The IPS package suite requires --target solaris")
+    x86 = args.suite in ("x86-package", "x86-inventory")
+    if (args.target != "all" and x86 != (args.target in X86_TARGETS)) or (x86 and (
+            os.environ.get("CI_VM_SCOPES") != "1" or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch")):
+        parser.error("32-bit suites require a manual run through the CI VM coordinator")
     try:
         validate_telnet_start_timeout(args.target, args.suite, args.telnet_start_timeout)
     except ValueError as error:
@@ -267,12 +307,12 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     archive = output / "source.tar.gz"
-    subprocess.run(["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha], cwd=ROOT, check=True)
+    source_archive(archive, sha, args.suite)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     cancelled = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda signum, frame: cancelled.set())
-    targets = list(DEFAULT_TARGETS) if args.target == "all" else [args.target]
+    targets = list(X86_TARGETS if x86 else DEFAULT_TARGETS) if args.target == "all" else [args.target]
     started = time.monotonic()
     def native(target):
         return execute_target(target, archive, digest, sha, output, cancelled, args.suite,
@@ -284,7 +324,8 @@ def main():
             if cancelled.is_set():
                 break
             try:
-                with vm_scope("debian13" if target == "debian" else target):
+                scope = {"debian": "debian13", "opensuse-i586": "opensuse-i386"}.get(target, target)
+                with vm_scope(scope):
                     result = native(target)
             except (OSError, ValueError, RuntimeError) as exc:
                 result = {"target": target, "status": "failed", "error": str(exc)}

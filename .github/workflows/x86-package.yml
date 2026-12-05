@@ -1,0 +1,167 @@
+name: 32-bit Package CI
+run-name: 32-bit Package CI (${{ inputs.mode }} / ${{ inputs.target }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 32-bit CI guest (all acquires and releases each guest in order)
+        type: choice
+        options: [all, freebsd14-i386, debian12-i386, opensuse-i586]
+        default: all
+      mode:
+        description: Inspect prerequisites or build and verify candidates
+        type: choice
+        options: [inventory, package]
+        default: package
+
+permissions:
+  contents: read
+
+concurrency:
+  group: liner-notes-x86-package
+  cancel-in-progress: false
+
+jobs:
+  fixture:
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ inputs.mode == 'package' }}
+        with:
+          persist-credentials: false
+      - if: ${{ inputs.mode == 'package' }}
+        run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
+      - if: ${{ inputs.mode == 'package' }}
+        run: |
+          make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime
+          mkdir -p build
+          python3 tests/test_x86_database.py seed ./runtime --output build/x86-amd64-backup.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.mode == 'package' }}
+        with:
+          name: liner-notes-x86-amd64-fixture
+          path: build/x86-amd64-backup.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  packages:
+    needs: fixture
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.fixture.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 310
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.mode == 'package' }}
+        with:
+          name: liner-notes-x86-amd64-fixture
+          path: build
+      - name: Build and verify the canonical manual
+        if: ${{ inputs.mode == 'package' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/x86-manual"
+          "$RUNNER_TEMP/x86-manual/bin/pip" install -r scripts/manual/requirements.txt
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/build.py docs/book
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/check.py docs/book
+      - name: Run on each selected guest
+        env:
+          TARGET: ${{ inputs.target }}
+          MODE: ${{ inputs.mode }}
+          CI_VM_SCOPES: '1'
+        run: python3 ci/native_ci.py --target "$TARGET" --suite "x86-$MODE" --output "$RUNNER_TEMP/x86-results"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: liner-notes-x86-native-evidence
+          path: |
+            ${{ runner.temp }}/x86-results/results.json
+            ${{ runner.temp }}/x86-results/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.mode == 'package' && (inputs.target == 'all' || inputs.target == 'freebsd14-i386') }}
+        with:
+          name: liner-notes-freebsd14-i386-packages
+          path: ${{ runner.temp }}/x86-results/freebsd14-i386/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.mode == 'package' && (inputs.target == 'all' || inputs.target == 'debian12-i386') }}
+        with:
+          name: liner-notes-debian12-i386-packages
+          path: ${{ runner.temp }}/x86-results/debian12-i386/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && inputs.mode == 'package' && (inputs.target == 'all' || inputs.target == 'opensuse-i586') }}
+        with:
+          name: liner-notes-opensuse-i586-packages
+          path: ${{ runner.temp }}/x86-results/opensuse-i586/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sqlite-readback:
+    needs: packages
+    if: ${{ inputs.mode == 'package' && needs.packages.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: liner-notes-*-i?86-packages
+          path: candidates
+      - run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
+      - name: Reopen the returned databases with the same source on amd64
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
+          shopt -s nullglob
+          fixtures=(candidates/*/sqlite-roundtrip.tar.gz)
+          expected=1
+          if [[ "$TARGET" == all ]]; then expected=3; fi
+          test "${#fixtures[@]}" -eq "$expected"
+          for path in "${fixtures[@]}"; do
+            python3 tests/test_x86_database.py verify ./runtime --input "$path"
+          done
+
+  debian-transactions:
+    needs: packages
+    if: ${{ inputs.mode == 'package' && needs.packages.result == 'success' && (inputs.target == 'debian12-i386' || inputs.target == 'all') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-debian12-i386-packages
+          path: build/candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-x86-amd64-fixture
+          path: build/fixture
+      - name: Create canonical manual for the packaging-revision upgrade
+        run: |
+          python3 -m venv "$RUNNER_TEMP/x86-manual"
+          "$RUNNER_TEMP/x86-manual/bin/pip" install -r scripts/manual/requirements.txt
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/build.py docs/book
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/check.py docs/book
+      - name: Exercise APT and retained data inside a disposable i386 container
+        run: |
+          docker run --rm --platform linux/386 \
+            -e LINER_DISPOSABLE_X86_DEBIAN=1 -e "SOURCE_SHA=$GITHUB_SHA" \
+            -v "$GITHUB_WORKSPACE:/source:ro" \
+            -v "$GITHUB_WORKSPACE/build/candidates:/candidates:ro" \
+            -v "$GITHUB_WORKSPACE/build/fixture:/fixture:ro" \
+            debian:bookworm bash /source/ci/test-debian12-i386-package.sh

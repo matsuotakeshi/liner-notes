@@ -3,14 +3,20 @@
 # directory from the exact GitHub checkout archive. No host installation or reboot.
 set -eu
 
-if [ "$#" -ne 3 ]; then
-    echo "usage: build-freebsd-package.sh CI_WORKDIR SOURCE_SHA SOURCE_TAR_SHA256" >&2
+if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+    echo "usage: build-freebsd-package.sh CI_WORKDIR SOURCE_SHA SOURCE_TAR_SHA256 [freebsd14-i386]" >&2
     exit 2
 fi
 
 work=$1
 revision=$2
 source_digest=$3
+platform=${4:-freebsd15}
+case "$platform" in
+    freebsd15) release=15; machine=amd64; options="WEBUI LINK ZMODEM" ;;
+    freebsd14-i386) release=14; machine=i386; options="DOCS WEBUI LINK ZMODEM SSH" ;;
+    *) echo "Unknown FreeBSD package target" >&2; exit 2 ;;
+esac
 case "$work" in
     /*/ci/freebsd-pkg-*) ;;
     *) echo "Refusing non-CI work directory" >&2; exit 2 ;;
@@ -27,12 +33,12 @@ if [ "$(id -u)" -eq 0 ]; then
     echo "Running a ports package builder as root is forbidden" >&2
     exit 2
 fi
-[ "$(uname -s)" = "FreeBSD" ] && [ "$(uname -m)" = "amd64" ] || {
-    echo "The native FreeBSD pkg build requires FreeBSD/amd64" >&2; exit 1;
+[ "$(uname -s)" = "FreeBSD" ] && [ "$(uname -m)" = "$machine" ] || {
+    echo "The native FreeBSD pkg build requires FreeBSD/$machine" >&2; exit 1;
 }
 case "$(uname -r)" in
-    15.*) ;;
-    *) echo "FreeBSD 15.x is required for this candidate" >&2; exit 1 ;;
+    "$release".*) ;;
+    *) echo "FreeBSD $release.x is required for this candidate" >&2; exit 1 ;;
 esac
 
 if [ ! -f /usr/ports/Mk/bsd.port.mk ]; then
@@ -75,7 +81,7 @@ cp "$archive" "$work/distfiles/$distfile"
 # carries py312-aiohttp/cryptography; do not alter the VM-wide default.
 # Derive and verify the flavor before evaluating any dependencies.
 python_pkg_prefix=$(make -C "$port_dir" BATCH=yes \
-    PYTHON_VERSION=python3.12 OPTIONS_SET="WEBUI LINK ZMODEM" -V PYTHON_PKGNAMEPREFIX)
+    PYTHON_VERSION=python3.12 OPTIONS_SET="$options" -V PYTHON_PKGNAMEPREFIX)
 if [ "$python_pkg_prefix" != "py312-" ]; then
     echo "Unexpected Python package prefix: $python_pkg_prefix (expected py312-)" >&2
     exit 1
@@ -86,7 +92,7 @@ fi
 # then treats 0.74 as a new package instead of upgrading 0.73.a1.
 port_origin=$(make -C "$port_dir" BATCH=yes \
     PORTSDIR=/usr/ports PYTHON_VERSION=python3.12 \
-    OPTIONS_SET="WEBUI LINK ZMODEM" -V PKGORIGIN)
+    OPTIONS_SET="$options" -V PKGORIGIN)
 if [ "$port_origin" != "comms/liner-notes" ]; then
     echo "Unexpected Ports origin: $port_origin (expected comms/liner-notes)" >&2
     exit 1
@@ -124,9 +130,12 @@ check_pkg "${python_pkg_prefix}sqlite3" ""
 check_pkg "${python_pkg_prefix}aiohttp" "3.11"
 check_pkg "${python_pkg_prefix}cryptography" "43"
 check_pkg "lrzsz" "0.13.1"
+if [ "$platform" = freebsd14-i386 ]; then
+    check_pkg "libssh" "0.10"
+fi
 if [ "$missing" -ne 0 ]; then
     echo "CI stopped before stage: install listed prerequisites only on" >&2
-    echo "the FreeBSD verification VM 10.0.0.50, then rerun the job." >&2
+    echo "the dedicated FreeBSD $release/$machine verification VM, then rerun the job." >&2
     echo "No dependency installation or production change was attempted." >&2
     exit 1
 fi
@@ -149,7 +158,7 @@ grep -Fqx "SHA256 ($distfile) = $source_digest" "$port_dir/distinfo" || {
 # Stage and package as an unprivileged account. Never run "make install".
 make -C "$port_dir" BATCH=yes \
     PORTSDIR=/usr/ports DISTDIR="$work/distfiles" \
-    PACKAGES="$work/packages" OPTIONS_SET="WEBUI LINK ZMODEM" \
+    PACKAGES="$work/packages" OPTIONS_SET="$options" \
     PYTHON_VERSION=python3.12 STRICT_DEPENDS=yes \
     stage check-plist stage-qa package
 
@@ -170,20 +179,25 @@ if [ "$pkg_origin" != "$port_origin" ]; then
     echo "Generated pkg origin mismatch: $pkg_origin (expected $port_origin)" >&2
     exit 1
 fi
+if [ "$platform" = freebsd14-i386 ]; then
+    pkg_abi=$(tar -xOf "$package" +MANIFEST | python3 -c 'import json,sys; print(json.load(sys.stdin)["abi"])')
+    test "$pkg_abi" = FreeBSD:14:i386
+    pkg_name="liner-notes-$version-freebsd14-i386.pkg"
+fi
 cp "$package" "$work/artifacts/$pkg_name"
 python3 "$work/source/scripts/release_manifest.py" create \
-    --platform freebsd15 --source-sha "$revision" \
+    --platform "$platform" --source-sha "$revision" \
     --version "$version" --directory "$work/artifacts" \
     --package "liner-notes=$pkg_name"
 python3 "$work/source/scripts/release_manifest.py" verify \
-    --platform freebsd15 --source-sha "$revision" \
+    --platform "$platform" --source-sha "$revision" \
     --manifest "$work/artifacts/RELEASE-MANIFEST.json"
 
-printf "source_sha=%s\nplatform=freebsd15\nsource_archive_sha256=%s\n" \
-    "$revision" "$source_digest" > "$work/artifacts/BUILD-INFO.txt"
+printf "source_sha=%s\nplatform=%s\nsource_archive_sha256=%s\n" \
+    "$revision" "$platform" "$source_digest" > "$work/artifacts/BUILD-INFO.txt"
 printf "%s  %s\n" "$(sha256 -q "$work/artifacts/$pkg_name")" "$pkg_name" > "$work/artifacts/SHA256SUMS"
 LINER_FREEBSD_PACKAGE_CI=1 python3 "$work/source/ci/test-freebsd-deploy-resolver.py" "$work" "$revision"
 stage_dir=$(make -C "$port_dir" -V STAGEDIR)
 LINER_FREEBSD_PACKAGE_CI=1 python3 "$work/source/ci/test-freebsd-package-upgrade.py" "$work" "$package" "$stage_dir" "$revision"
 cp "$port_dir/distinfo" "$work/artifacts/distinfo"
-echo "PASS: FreeBSD 15 pkg from source commit $revision"
+echo "PASS: FreeBSD $release $machine pkg from source commit $revision"

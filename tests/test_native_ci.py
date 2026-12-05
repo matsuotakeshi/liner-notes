@@ -31,6 +31,25 @@ SHA = "a" * 40
 
 
 class PolicyTests(unittest.TestCase):
+    def test_x86_workflow_is_manual_and_never_changes_default_targets(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))
+        events = workflow.get('on', workflow.get(True))
+        self.assertEqual(set(events), {'workflow_dispatch'})
+        inputs = events['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['target']['options'], ['all', *native_remote.X86_TARGETS])
+        self.assertEqual(native_ci.DEFAULT_TARGETS, ('freebsd', 'rocky', 'debian13'))
+        self.assertIn("github.ref == 'refs/heads/main'", workflow['jobs']['packages']['if'])
+        runner = next(step for step in workflow['jobs']['packages']['steps'] if step.get('name') == 'Run on each selected guest')
+        self.assertEqual(runner['env']['CI_VM_SCOPES'], '1')
+        self.assertEqual(native_ci.TARGETS['opensuse-i586'][0], 'ci-test@10.0.0.68')
+        for target in native_remote.X86_TARGETS:
+            self.assertNotIn(target, native_ci.DEFAULT_TARGETS)
+            command = ['native_ci.py', '--target', target, '--suite', 'x86-package', '--output', '/never']
+            with patch.object(sys, 'argv', command), patch.dict(os.environ, {'GITHUB_EVENT_NAME': 'push', 'CI_VM_SCOPES': '1'}, clear=True):
+                with self.assertRaises(SystemExit) as rejected:
+                    native_ci.main()
+                self.assertEqual(rejected.exception.code, 2)
+
     def test_scope_releases_guest_when_suite_raises(self):
         with patch.object(native_ci, "socket") as sockets:
             conn = sockets.socket.return_value.__enter__.return_value

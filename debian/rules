@@ -6,6 +6,24 @@ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 # Strip this ONE warning until the source-level cache ABI is refactored.
 export CPPFLAGS := $(filter-out -Wdate-time,$(CPPFLAGS))
 
+include /usr/share/dpkg/architecture.mk
+ifeq ($(LINER_DEBIAN12_I386),1)
+ifneq ($(DEB_HOST_ARCH):$(DEB_BUILD_ARCH),i386:i386)
+$(error LINER_DEBIAN12_I386 requires a native i386 Debian build)
+endif
+ifneq ($(shell . /etc/os-release && printf '%s:%s' "$$ID" "$$VERSION_ID"),debian:12)
+$(error LINER_DEBIAN12_I386 requires Debian 12 userspace)
+endif
+export CPPFLAGS := $(filter-out -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64,$(CPPFLAGS)) -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64
+AIOHTTP_VERSION = 3.8.4
+CRYPTOGRAPHY_VERSION = 38.0.4
+APPARMOR_DEPENDS = apparmor (>= 4.0)
+else
+AIOHTTP_VERSION = 3.11
+CRYPTOGRAPHY_VERSION = 43
+APPARMOR_DEPENDS = apparmor
+endif
+
 %:
 	dh $@
 
@@ -15,6 +33,11 @@ override_dh_auto_build:
 override_dh_auto_test:
 	$(MAKE) CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-chat
 	./test-chat
+
+override_dh_gencontrol:
+	dh_gencontrol -- '-Vliner:aiohttp=python3-aiohttp (>= $(AIOHTTP_VERSION))' \
+		'-Vliner:cryptography=python3-cryptography (>= $(CRYPTOGRAPHY_VERSION))' \
+		'-Vliner:apparmor=$(APPARMOR_DEPENDS)'
 
 override_dh_auto_install:
 	python3 scripts/install-linux.py --destdir=$(CURDIR)/debian/tmp --prefix=/usr --python=/usr/bin/python3 --unitdir=/usr/lib/systemd/system

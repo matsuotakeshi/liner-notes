@@ -780,11 +780,15 @@ class Doctor:
             self.add('links','library','error',detail='cryptography (link feature)')
             return
         directory = cfg['node']['identity']
+        def certificate_time(cert, field):
+            aware = getattr(cert, field + '_utc', None)
+            return aware if aware is not None else getattr(cert, field).replace(tzinfo=datetime.timezone.utc)
+
         def certificate(filename):
             cert = x509.load_pem_x509_certificate(self.read(filename,262144))
             public = cert.public_key()
             now = datetime.datetime.now(datetime.timezone.utc)
-            if not isinstance(public,Ed25519PublicKey) or not cert.not_valid_before_utc <= now <= cert.not_valid_after_utc:
+            if not isinstance(public,Ed25519PublicKey) or not certificate_time(cert,'not_valid_before') <= now <= certificate_time(cert,'not_valid_after'):
                 raise ValueError('certificate')
             if cert.subject==cert.issuer:
                 public.verify(cert.signature,cert.tbs_certificate_bytes)
