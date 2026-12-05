@@ -21,6 +21,17 @@ PLATFORMS = {
         "liner-notes-link": r"liner-notes-link-[0-9][A-Za-z0-9.+~:-]*\.x86_64\.rpm",
     },
     "freebsd15": {"liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*\.pkg"},
+    "freebsd14-i386": {"liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*-freebsd14-i386\.pkg"},
+    "debian12-i386": {
+        "liner-notes": r"liner-notes_[0-9][A-Za-z0-9.+~:-]*~deb12_i386\.deb",
+        **{f"liner-notes-{role}": rf"liner-notes-{role}_[0-9][A-Za-z0-9.+~:-]*~deb12_all\.deb"
+           for role in ("web", "link", "apparmor")},
+    },
+    "opensuse-tumbleweed-i586": {
+        "liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*\.suse\.i586\.rpm",
+        **{f"liner-notes-{role}": rf"liner-notes-{role}-[0-9][A-Za-z0-9.+~:-]*\.suse\.noarch\.rpm"
+           for role in ("web", "link", "apparmor")},
+    },
     # A separate optional component, not a fourth required operating system.
     "rocky10-selinux": {"liner-notes-selinux": r"liner-notes-selinux-[0-9][A-Za-z0-9.+~:-]*\.noarch\.rpm"},
 }

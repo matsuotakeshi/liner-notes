@@ -18,9 +18,12 @@ import time
 RESULT = "LINER_NATIVE_RESULT "
 DEFAULT_SUITE_TIMEOUT = 3300
 DEBIAN_VERSIONS = {"debian": "13", "debian12": "12", "debian13": "13"}
+X86_TARGETS = ("freebsd14-i386", "debian12-i386", "opensuse-i586")
 
 
 def suite_timeout(target, suite):
+    if target in X86_TARGETS:
+        return 90 if suite == "x86-inventory" else 6000
     return 5400 if (target, suite) == ("solaris", "core") else DEFAULT_SUITE_TIMEOUT
 
 
@@ -188,7 +191,11 @@ def host_lock(path, heartbeat_fd=None, timeout=1200, lease=45, stopped=lambda: F
 def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=None):
     if (Path.cwd() / ".ci-source-sha").read_text(encoding="ascii").strip() != sha:
         raise ValueError("Extracted source commit differs")
-    verify_os(target)
+    x86 = target in X86_TARGETS
+    if x86 != (suite in ("x86-package", "x86-inventory")):
+        raise ValueError("OS and native suite are incompatible")
+    if not x86:
+        verify_os(target)
     lock_path = Path.home() / "ci" / ".liner-notes-native.lock"
     cancelled = False
 
@@ -202,13 +209,18 @@ def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=No
     with host_lock(lock_path, sys.stdin.fileno(), min(1200, timeout), lease, lambda: cancelled) as state:
         # All single-OS and parallel entry points share this per-host lock.
         print(platform.platform(), flush=True)
-        if target == "solaris":
+        if x86:
+            mode = "package" if suite == "x86-package" else "inventory"
+            commands = [[sys.executable, "ci/x86_package.py", mode, target, sha]]
+        elif target == "solaris":
             print(Path("/etc/release").read_text(), flush=True)
         elif target != "freebsd":
             print(Path("/etc/os-release").read_text(), flush=True)
             for command in (["python3", "--version"], ["clang", "--version"], ["free", "-h"]):
                 subprocess.run(command, check=True, timeout=15)
-        run_commands(commands_for(target, suite), sys.stdin.fileno(),
+        if not x86:
+            commands = commands_for(target, suite)
+        run_commands(commands, sys.stdin.fileno(),
                      max(0, deadline-time.monotonic()), lease, lambda: cancelled, state,
                      telnet_start_timeout=effective_telnet_start_timeout(target, suite, telnet_start_timeout))
 
@@ -221,9 +233,9 @@ def main():
     bootstrap.add_argument("digest")
     bootstrap.add_argument("sha")
     run = sub.add_parser("worker")
-    run.add_argument("target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris"])
+    run.add_argument("target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris", *X86_TARGETS])
     run.add_argument("sha")
-    run.add_argument("--suite", choices=("core", "ssh", "package"), default="core")
+    run.add_argument("--suite", choices=("core", "ssh", "package", "x86-package", "x86-inventory"), default="core")
     run.add_argument("--timeout", type=int)
     run.add_argument("--lease", type=int, default=45)
     run.add_argument("--telnet-start-timeout", type=int)

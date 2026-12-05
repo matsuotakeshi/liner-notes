@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_manifest import create
-from verify_release_set import APPARMOR_PLATFORM, SOLARIS_ARCHIVE, SOLARIS_PLATFORM, verify_set
+from verify_release_set import APPARMOR_PLATFORM, SOLARIS_ARCHIVE, SOLARIS_PLATFORM, X86_CHECKS, X86_PLATFORMS, verify_set
 import release_manifest
 
 SHA = "a" * 40
@@ -53,6 +53,53 @@ def fixture(root, platform, source_sha=SHA):
 
 
 class ReleaseSetTests(unittest.TestCase):
+    def test_x86_opt_in_requires_all_os_and_complete_exact_receipts(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for target in SPECS:
+                fixture(root, target)
+            self.assertEqual(verify_set(root, SHA)['components'], {})
+            with self.assertRaisesRegex(ValueError, 'Missing or unsafe 32-bit candidate'):
+                verify_set(root, SHA, require_x86=True)
+            for target in X86_PLATFORMS:
+                folder = root / target
+                folder.mkdir()
+                version, architecture, operating_system = {
+                    'freebsd14-i386': ('0.74', 'i386', '14.5-RELEASE'),
+                    'debian12-i386': ('0.74-1~deb12', 'i386', 'Debian GNU/Linux 12 (bookworm) (12)'),
+                    'opensuse-tumbleweed-i586': ('0.74-1.suse', 'i586', 'openSUSE Tumbleweed (20261204)'),
+                }[target]
+                names, sums, hashes = [], [], {}
+                for name in release_manifest.PLATFORMS[target]:
+                    core = name == 'liner-notes'
+                    if target == 'freebsd14-i386':
+                        filename = f'{name}-{version}-freebsd14-i386.pkg'
+                    elif target == 'debian12-i386':
+                        filename = f'{name}_{version}_{architecture if core else "all"}.deb'
+                    else:
+                        filename = f'{name}-{version}.{architecture if core else "noarch"}.rpm'
+                    data = (target + '/' + name).encode()
+                    (folder / filename).write_bytes(data)
+                    names.append(f'{name}={filename}')
+                    hashes[name] = hashlib.sha256(data).hexdigest()
+                    sums.append(f'{hashes[name]}  {filename}\n')
+                create(SimpleNamespace(platform=target, source_sha=SHA, version=version,
+                                       directory=str(folder), package=names))
+                (folder / 'SHA256SUMS').write_text(''.join(sums), encoding='ascii')
+                (folder / 'BUILD-INFO.txt').write_text(
+                    f'source_sha={SHA}\nplatform={target}\narchitecture={architecture}\nversion={version}\n', encoding='ascii')
+                receipt = folder / 'X86-ACCEPTANCE.json'
+                record = {'schema': 1, 'source_sha': SHA, 'platform': target, 'version': version,
+                          'packages': hashes, 'checks': dict.fromkeys(X86_CHECKS, 'passed'),
+                          'architecture': architecture, 'os_version': operating_system}
+                receipt.write_text(json.dumps(record), encoding='ascii')
+            self.assertEqual(set(verify_set(root, SHA, require_x86=True)['components']), set(X86_PLATFORMS))
+            record['checks']['remove'] = 'pending'
+            receipt.write_text(json.dumps(record), encoding='ascii')
+            with self.assertRaisesRegex(ValueError, '32-bit acceptance is incomplete'):
+                verify_set(root, SHA, require_x86=True)
+            self.assertNotIn(X86_PLATFORMS[-1], verify_set(root, SHA)['components'])
+
     def test_apparmor_must_match_debian_version_source_and_checksums(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)

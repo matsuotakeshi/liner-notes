@@ -17,6 +17,15 @@ PLATFORMS = ("freebsd15", "rocky10", "debian13")
 APPARMOR_PLATFORM = "debian13-apparmor"
 SOLARIS_PLATFORM = "solaris11.4-amd64"
 SOLARIS_ARCHIVE = "liner-notes-solaris11.4-amd64.p5p"
+X86_PLATFORMS = ("freebsd14-i386", "debian12-i386", "opensuse-tumbleweed-i586")
+X86_IDENTITY = {
+    "freebsd14-i386": ("i386", r"14\.[0-9]+-RELEASE(?:-p[0-9]+)?"),
+    "debian12-i386": ("i386", r"Debian GNU/Linux 12(?: \(bookworm\))? \(12\)"),
+    "opensuse-tumbleweed-i586": ("i586", r"openSUSE Tumbleweed \(20[0-9]{6}\)"),
+}
+X86_CHECKS = frozenset(("elf32", "dependencies", "make-check", "service-lifecycle",
+                        "upgrade", "reinstall", "remove", "restore", "sqlite-roundtrip",
+                        "cross-arch-link"))
 HEX_SHA = re.compile(r"[0-9a-f]{40}\Z")
 CHECKSUM = re.compile(r"([0-9a-f]{64})  ((?:\./)?[A-Za-z0-9_.+~:-]+)\Z")
 
@@ -52,6 +61,7 @@ def check_build_info(root, source_sha):
         values[key] = value
     if values.get("source_sha") != source_sha:
         raise ValueError("Build provenance commit differs from release set")
+    return values
 
 
 def verify_solaris(folder, source_sha, version):
@@ -74,7 +84,35 @@ def verify_solaris(folder, source_sha, version):
             "packages": {"liner-notes": {"filename": SOLARIS_ARCHIVE, "sha256": digest}}}
 
 
-def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False, require_apparmor=False):
+def verify_x86(folder, platform, source_sha, version):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Missing or unsafe 32-bit candidate: " + platform)
+    metadata = verify(SimpleNamespace(manifest=str(folder / "RELEASE-MANIFEST.json"),
+                                      platform=platform, source_sha=source_sha, version=None))
+    if metadata["version"].split("-", 1)[0] != version:
+        raise ValueError("32-bit candidate version differs from release set: " + platform)
+    check_sha256sums(folder, metadata)
+    architecture, os_version = X86_IDENTITY[platform]
+    build = check_build_info(folder, source_sha)
+    if (build.get("platform"), build.get("architecture"), build.get("version")) != (platform, architecture, metadata["version"]):
+        raise ValueError("32-bit build provenance differs from candidate: " + platform)
+    receipt = folder / "X86-ACCEPTANCE.json"
+    if receipt.is_symlink() or not receipt.is_file():
+        raise ValueError("Missing or unsafe 32-bit acceptance receipt: " + platform)
+    record = json.loads(receipt.read_text(encoding="utf-8"))
+    expected = {"schema": 1, "source_sha": source_sha, "platform": platform,
+                "version": metadata["version"], "architecture": architecture,
+                "packages": {k: v["sha256"] for k, v in metadata["packages"].items()}}
+    if (not isinstance(record, dict) or any(record.get(k) != v for k, v in expected.items())
+            or not isinstance(record.get("os_version"), str) or not re.fullmatch(os_version, record["os_version"])
+            or record.get("checks") != dict.fromkeys(X86_CHECKS, "passed")):
+        raise ValueError("32-bit acceptance is incomplete or differs from candidate: " + platform)
+    return {"source_sha": source_sha, "version": metadata["version"], "packages": metadata["packages"],
+            "acceptance": "passed", "architecture": architecture, "os_version": record["os_version"]}
+
+
+def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False,
+               require_apparmor=False, require_x86=False):
     if not HEX_SHA.fullmatch(source_sha):
         raise ValueError("A complete lowercase source SHA is required")
     base = Path(root).resolve(strict=True)
@@ -134,6 +172,9 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
     solaris = base / SOLARIS_PLATFORM
     if require_solaris or solaris.exists() or solaris.is_symlink():
         summary["components"][SOLARIS_PLATFORM] = verify_solaris(solaris, source_sha, summary["version"])
+    if require_x86:
+        for platform in X86_PLATFORMS:
+            summary["components"][platform] = verify_x86(base / platform, platform, source_sha, summary["version"])
     return summary
 
 
@@ -148,10 +189,13 @@ def main():
                    help="Require an accepted, exact-version Solaris IPS archive")
     p.add_argument("--require-apparmor", action="store_true",
                    help="Require the optional AppArmor DEB matching the Debian candidate")
+    p.add_argument("--require-x86", action="store_true",
+                   help="Include all three exact-SHA 32-bit candidates with complete acceptance")
     args = p.parse_args()
     try:
         result = verify_set(args.root, args.source_sha, args.require_selinux,
-                            require_solaris=args.require_solaris, require_apparmor=args.require_apparmor)
+                            require_solaris=args.require_solaris, require_apparmor=args.require_apparmor,
+                            require_x86=args.require_x86)
         if args.output:
             dest = Path(args.output)
             if dest.is_symlink() or dest.exists():
