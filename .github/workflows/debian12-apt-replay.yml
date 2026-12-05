@@ -1,0 +1,54 @@
+name: Debian 12 i386 APT replay (f99a602)
+
+on:
+  push:
+    branches: [verify/debian12-apt-f99a602]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apt-transactions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f99a6027de553d8629fa49d3b8b0f1f7da1a03bb
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-debian12-i386-packages
+          run-id: 47513559147
+          github-token: ${{ github.token }}
+          path: candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-x86-amd64-fixture
+          run-id: 47513559147
+          github-token: ${{ github.token }}
+          path: fixture
+      - name: Verify and build the manual for the packaging-revision upgrade
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'f99a6027de553d8629fa49d3b8b0f1f7da1a03bb'
+          python3 scripts/release_manifest.py verify --platform debian12-i386 \
+            --source-sha 'f99a6027de553d8629fa49d3b8b0f1f7da1a03bb' --manifest ../candidates/RELEASE-MANIFEST.json
+          (cd ../candidates && sha256sum -c SHA256SUMS)
+          python3 -m venv "$RUNNER_TEMP/x86-manual"
+          "$RUNNER_TEMP/x86-manual/bin/pip" install -r scripts/manual/requirements.txt
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/build.py docs/book
+          "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/check.py docs/book
+      - name: Run the unchanged APT test with the packaged database converter on its tools path
+        run: |
+          docker run --rm --platform linux/386 \
+            -e LINER_DISPOSABLE_X86_DEBIAN=1 \
+            -e SOURCE_SHA=f99a6027de553d8629fa49d3b8b0f1f7da1a03bb \
+            -e LINER_NOTES_TOOLS_DIR=/usr/bin \
+            -v "$GITHUB_WORKSPACE/source:/source:ro" \
+            -v "$GITHUB_WORKSPACE/candidates:/candidates:ro" \
+            -v "$GITHUB_WORKSPACE/fixture:/fixture:ro" \
+            debian:bookworm bash /source/ci/test-debian12-i386-package.sh
