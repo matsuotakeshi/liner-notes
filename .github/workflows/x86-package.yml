@@ -161,6 +161,7 @@ jobs:
         run: |
           docker run --rm --platform linux/386 \
             -e LINER_DISPOSABLE_X86_DEBIAN=1 -e "SOURCE_SHA=$GITHUB_SHA" \
+            -e LINER_NOTES_TOOLS_DIR=/usr/bin \
             -v "$GITHUB_WORKSPACE:/source:ro" \
             -v "$GITHUB_WORKSPACE/build/candidates:/candidates:ro" \
             -v "$GITHUB_WORKSPACE/build/fixture:/fixture:ro" \
