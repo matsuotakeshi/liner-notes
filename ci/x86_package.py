@@ -244,7 +244,7 @@ def build(target, source, info, compiler):
                if target != 'freebsd14-i386' else Path('/usr/local/bin'))
     run(*make, 'test-zmodem', 'LRZ=' + str(engines / 'lrz'), 'LSZ=' + str(engines / 'lsz'))
     run(sys.executable, 'tests/test_x86_database.py', 'update', './runtime',
-        '--input', 'build/x86-amd64-backup.tar.gz', '--output', str(dest / 'sqlite-roundtrip.tar.gz'))
+        '--input', str(ROOT.parent / 'x86-amd64-backup.tar.gz'), '--output', str(dest / 'sqlite-roundtrip.tar.gz'))
     supported = dict(info, source_sha=source, version=version, dependencies=links,
                      checks={'elf32': 'passed', 'dependencies': 'passed', 'make-check': 'passed', 'ssh': 'passed'},
                      pending=['service-lifecycle', 'upgrade', 'reinstall', 'remove', 'restore',

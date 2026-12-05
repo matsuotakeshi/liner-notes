@@ -26,6 +26,7 @@ def check(out):
     version_sources={
         'ports/comms/liner-notes/Makefile':r'^DISTVERSION=[ \t]*'+version+r'$',
         'linux/rpm/liner-notes.spec':r'^Version:[ \t]*'+version+r'$',
+        'linux/rpm/liner-notes-suse.spec':r'^Version:[ \t]*'+version+r'$',
         'debian/changelog':r'\Aliner-notes \('+version+r'-[0-9]+\) ',
     }
     for name, pattern in version_sources.items():

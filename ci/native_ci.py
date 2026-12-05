@@ -177,6 +177,9 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             validate_remote_directory(target, directory)
             result["remote_directory"] = directory
             run_setup(["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"], log, cancelled)
+            if suite == "x86-package":
+                run_setup(["scp", *ssh_options(key), str(ROOT / "build/x86-amd64-backup.tar.gz"),
+                           host + ":" + directory + "/x86-amd64-backup.tar.gz"], log, cancelled)
             bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
             # Single-line command works with existing sh/csh login shells alike.
             encoded = base64.b64encode(bootstrap.encode("utf8")).decode("ascii")
@@ -273,7 +276,6 @@ def source_archive(archive, sha, suite):
             for member in src:
                 dst.addfile(member, src.extractfile(member) if member.isfile() else None)
             dst.add(ROOT / "docs/book", arcname="docs/book")
-            dst.add(seed, arcname="build/x86-amd64-backup.tar.gz")
         if git.wait():
             raise RuntimeError("Could not archive the exact commit")
 

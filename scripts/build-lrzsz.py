@@ -154,18 +154,28 @@ def main():
     changed=original[:start]+region.replace('crc = ~crc;','crc = (~crc) & 0xffffffffUL;')+original[end:]
     source.write_text(changed)
     (root/'liner-notes-crc32.patch').write_text(''.join(difflib.unified_diff(original.splitlines(True),changed.splitlines(True),fromfile='a/src/lrz.c',tofile='b/src/lrz.c')))
-    # The diagnostic argument is size_t, which is unsigned int on i386.
-    # Keep the upstream format diagnostics enabled on both ABIs.
-    readline = root/'lrzsz-0.13.1/src/zreadline.c'
-    original = readline.read_text()
-    format_string = 'timeout=%u/10s  readnum=%lu'
-    if original.count(format_string) != 1:
-        raise ValueError('Unexpected readline format')
-    compatible = original.replace(format_string, 'timeout=%u/10s  readnum=%zu')
-    readline.write_text(compatible)
-    (root/'liner-notes-readline-size.patch').write_text(''.join(difflib.unified_diff(
-        original.splitlines(True), compatible.splitlines(True),
-        fromfile='a/src/zreadline.c', tofile='b/src/zreadline.c')))
+    # Keep the upstream strict diagnostics enabled on ILP32.
+    # The readline argument is size_t. zgethdr enters ST_GARBAGE, which
+    # initializes these values on its first pass, but GCC cannot prove that.
+    # Let the compiler decide when to inline the escape encoder.
+    compatibility = (
+        ('zreadline.c', (('timeout=%u/10s  readnum=%lu', 'timeout=%u/10s  readnum=%zu'),)),
+        ('zm.c', (('int c, cancount;', 'int c = ERROR, cancount = 5;'),
+                  ('static inline void \nzsendline(int c)', 'static void\nzsendline(int c)'))),
+    )
+    diffs = []
+    for filename, edits in compatibility:
+        source = root/'lrzsz-0.13.1/src'/filename
+        original = source.read_text()
+        changed = original
+        for old, new in edits:
+            if changed.count(old) != 1:
+                raise ValueError('Unexpected portability patch context: ' + filename)
+            changed = changed.replace(old, new)
+        source.write_text(changed)
+        diffs.extend(difflib.unified_diff(original.splitlines(True), changed.splitlines(True),
+                                         fromfile='a/src/'+filename, tofile='b/src/'+filename))
+    (root/'liner-notes-ilp32.patch').write_text(''.join(diffs))
     prefix=root/'local'
     commands = build_commands(prefix, sys.platform, args.cc, args.make)
     with (root/'build.txt').open('w') as log:
