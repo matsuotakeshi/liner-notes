@@ -9,6 +9,7 @@ on:
       - "ci/test-debian12-i386-package.sh"
       - ".github/workflows/x86-package.yml"
       - "tests/test_x86_*"
+      - "tests/test_link_service.py"
       - "ci/freebsd_package_lease.py"
       - "tests/test_freebsd_package_lease.py"
       - ".github/workflows/freebsd-package.yml"

@@ -9,7 +9,8 @@ import link_transport as tls
 def port():
  with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
-async def exercise(binaries,p):
+async def exercise(binary,p,*,peer_binary=None):
+ binaries=(binary,binary if peer_binary is None else peer_binary)
  servers=[];users=[];processes=[None,None];logs=[];configs=[];dirs=[]
  board=hashlib.sha256(b'link service test').hexdigest();ports=[port(),port()]
  async def wait_for(test,seconds=45):
@@ -158,6 +159,7 @@ if __name__=='__main__':
    with binary.open('rb') as image:
     if image.read(5) != b'\x7fELF' + bytes([elf_class]):
      parser.error('Expected an ELF32 runtime and ELF64 peer')
+ peer={"peer_binary":str(args.amd64_peer)} if args.amd64_peer else {}
  with tempfile.TemporaryDirectory(prefix='link-service73-') as tmp:
-  asyncio.run(exercise((str(args.runtime),str(args.amd64_peer or args.runtime)),Path(tmp)))
+  asyncio.run(exercise(str(args.runtime),Path(tmp),**peer))
  if args.amd64_peer: print('PASS mixed ELF32 and ELF64 BBS link peers')
