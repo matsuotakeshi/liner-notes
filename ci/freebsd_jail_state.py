@@ -5,6 +5,8 @@ import pwd
 import stat
 import sys
 
+from freebsd_jail_samples import check_other_owners, validate_retained_tree
+
 
 # Account and group allocations in the private Port. Refuse foreign fixture IDs.
 ACCOUNTS = {
@@ -61,7 +63,7 @@ def require_stopped(command, uids):
                              for line in processes), 'A fixture service still has a live process'
 
 
-def fresh_install(pkg, candidate, version, command, install_argv):
+def fresh_install(pkg, candidate, version, command, install_argv, edits, samples, directories):
     """Only after old-package recovery: remove the isolated fixture and test fresh defaults."""
     import grp
 
@@ -93,21 +95,20 @@ def fresh_install(pkg, candidate, version, command, install_argv):
     command([pkg, 'delete', '-y', 'liner-notes'])
     inventory = command([pkg, 'query', '%n']).splitlines()
     assert 'liner-notes' not in inventory
-    # Preserve every remaining synthetic data/config tree as a single directory.
+    # Keep all trees in place unless every retained entry passes preflight.
+    for field in ('%Fp', '%D'):
+        check_other_owners(paths, command([pkg, 'query', '-a', field]).splitlines())
+    if not all(os.path.lexists(name) for name in edits):
+        raise ValueError('Operator file disappeared during package removal')
     for name in paths:
         path = Path(name)
-        directory_info(path.parent)
         if os.path.lexists(path):
             directory_info(path)
             if name.startswith('/usr/local/'):
-                # Unmodified sample files should disappear with the old package.
-                # Preserve only the deliberate operator edits from this test.
-                expected = ({'cd-custom.conf'} if name.startswith('/usr/local/etc/')
-                            else {'banner.txt'})
-                for item in path.rglob('*'):
-                    info = item.lstat()
-                    assert stat.S_ISDIR(info.st_mode) or (
-                        stat.S_ISREG(info.st_mode) and str(item.relative_to(path)) in expected), item
+                validate_retained_tree(path, edits, samples, directories)
+    for name in paths:
+        path = Path(name)
+        if os.path.lexists(path):
             path.rename(saved / name.lstrip('/').replace('/', '-'))
         assert not os.path.lexists(path)
     for name, (uid, group) in ACCOUNTS.items():

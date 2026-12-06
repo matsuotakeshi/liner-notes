@@ -27,6 +27,7 @@ from test_members import auth, PASSWORD
 from test_mail import send
 from package_menu_flow import readback, restore_command
 from freebsd_upgrade_root import write_door_fixture
+from freebsd_jail_samples import package_directories, rollback_samples
 from freebsd_jail_state import HOMES, private_state, fresh_install, directory_info
 from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin
 
@@ -340,7 +341,12 @@ def main():
         # The original rollback and inventory checks precede a separate clean
         # installation, using the original artifact even for a revision-only update.
         PHASE = 'fresh-install'
-        fresh_modes = fresh_install(pkg, candidate, candidate_version, command, package_install_argv)
+        old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
+        samples = rollback_samples(old_metadata, metadata, lambda member: subprocess.check_output(
+            ['/usr/bin/tar', '-xOf', str(candidate), member], env=ENV, timeout=60))
+        edits = {str(path): before_files[str(path)] for path in (custom, banner)}
+        fresh_modes = fresh_install(pkg, candidate, candidate_version, command,
+                                    package_install_argv, edits, samples, package_directories(old_metadata, metadata))
         assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
             [x for x in before if not x.startswith('liner-notes ')] +
             ['liner-notes ' + candidate_version + ' comms/liner-notes'])
