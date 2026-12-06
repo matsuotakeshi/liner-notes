@@ -1,6 +1,7 @@
 /* A test adapter exercises selection independently of the built-in UIs. */
 #include "session.h"
 #include "session_internal.h"
+#include "session_wwiv.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,48 @@ static int uppercase(const Session *s,const char *line,size_t size) { (void)s;(v
 static void menu(Session *s,int explicit_request) { (void)s;(void)explicit_request;menus++; }
 static void prompt(Session *s) { (void)s;prompts++; }
 static void help(Session *s,const char *topic) { (void)s;assert(!*topic);helps++; }
+
+static int transport_empty;
+static int drained(void *context) { (void)context;return transport_empty; }
+
+/* A missing worker reports failure only after the adapter asks to commit the
+ * mark. The end-to-end WWIV test covers the same request with a live store. */
+static void wwiv_output_receipt(Session *s,OperationResult *r,SessionUiConfig config) {
+    size_t written=0;
+    SessionIO io={.context=&written,.write=output,.drained=drained};
+    assert(session_init_ui(s,io,500,1,1,1,1,LANGUAGE_EN,&config));
+    s->core.user=1;s->core.board=3;
+    WwivUi *u=wwiv_state(s);u->common.input=INPUT_NONE;
+    OperationContent article={.kind=1,.state=ARTICLE_VISIBLE,.board=3,.id=22};
+    SessionResultView view={.status=SESSION_RESULT_OK,.content=&article,.body="first line\r\n"};
+
+    transport_empty=0;
+    u->common.pager=0;
+    wwiv_result(s,JOB_WWIV_BODY,r,view);
+    size_t before=written;
+    assert(u->seen_article==22 && u->seen_board==3 && !session_ready(s));
+    assert(!session_line(s,"Q",1,5));
+    wwiv_tick(s);
+    assert(written==before && u->seen_article==22);
+    transport_empty=1;
+    wwiv_tick(s);
+    assert(written>before && !u->seen_article && session_ready(s));
+
+    transport_empty=0;
+    u->common.pager=1;
+    session_dimensions(s,40,5);
+    view.body="1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n";
+    wwiv_result(s,JOB_WWIV_BODY,r,view);
+    assert(u->question==WWIV_PAGE_MORE && !u->seen_article);
+    assert(session_line(s,"Q",1,6) && !u->seen_article);
+
+    u->common.pager=0;
+    wwiv_result(s,JOB_WWIV_BODY,r,view);
+    assert(u->seen_article==22);
+    session_revoke(s);
+    assert(!u->seen_article && !session_ready(s));
+    session_dispose(s);
+}
 
 void session_ui_adapter_test(void) {
     Session *s=calloc(1,sizeof(*s));OperationResult *r=calloc(1,sizeof(*r));assert(s && r);
@@ -72,6 +115,7 @@ void session_ui_adapter_test(void) {
     SessionUiConfig wwiv=c;
     assert(session_ui_configure(&wwiv,"ALL","wwiv","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv"));
     assert(wwiv.default_index==8 && wwiv.allowed==511 && wwiv.adapters[8]==session_ui_wwiv());
+    wwiv_output_receipt(s,r,wwiv);
     SessionUiConfig erika=c;
     assert(session_ui_configure(&erika,"ALL","erika-k","rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs,wwiv,erika-k"));
     assert(erika.default_index==9 && erika.allowed==1023 && erika.adapters[9]==session_ui_erika_k());
