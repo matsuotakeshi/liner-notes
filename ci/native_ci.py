@@ -16,7 +16,6 @@ import socket
 import subprocess
 import sys
 import tarfile
-import tempfile
 import threading
 import time
 
@@ -147,22 +146,36 @@ def validate_remote_directory(target, directory):
 
 
 def copy_offline_ssh_wheels(host, key, directory, log, cancelled):
-    # Download only the locked, architecture-independent wheels on the
-    # controller. OS-specific crypto modules remain on their own guest.
-    with tempfile.TemporaryDirectory(prefix="ln-ssh-wheels-") as temporary:
-        env = Path(temporary) / "venv"
-        dest = Path(temporary) / "wheels"
-        dest.mkdir()
-        run_setup([sys.executable, "-m", "venv", str(env)], log, cancelled)
-        run_setup([str(env / "bin/python"), "-m", "pip", "--isolated", "download",
-                   "--disable-pip-version-check", "--index-url", "https://pypi.org/simple",
-                   "--no-deps", "--only-binary=:all:", "--require-hashes",
-                   "-r", str(ROOT / "ci/native-ssh-wheel-requirements.txt"),
-                   "--dest", str(dest)], log, cancelled, timeout=120)
-        wheels = sorted(dest.iterdir())
-        if not wheels or any(not p.name.endswith("-py3-none-any.whl") for p in wheels):
-            raise ValueError("Expected portable wheels for the SSH test client")
-        run_setup(["scp", *ssh_options(key), *wheels, host + ":" + directory + "/"], log, cancelled)
+    # The Hosted producer and the guest pip installation both use this same lock.
+    # Only these two pure wheels may cross into the private run directory.
+    lock = ROOT / "ci/native-ssh-wheel-requirements.txt"
+    dest = ROOT / "build/native-ssh-wheels"
+    expected = {}
+    for line in lock.read_text(encoding="ascii").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        match = re.fullmatch(r"(invoke|paramiko)==([0-9]+(?:\.[0-9]+){2}) --hash=sha256:([0-9a-f]{64})", line)
+        if not match or match[1] in expected:
+            raise ValueError("Invalid offline SSH wheel lock")
+        expected[match[1]] = (f"{match[1]}-{match[2]}-py3-none-any.whl", match[3])
+    if expected.keys() != {"invoke", "paramiko"}:
+        raise ValueError("Incomplete offline SSH wheel lock")
+    if (dest.is_symlink() or dest.parent.is_symlink() or not dest.is_dir()
+            or {path.name for path in dest.iterdir()} != {name for name, _ in expected.values()}):
+        raise ValueError("Expected exactly two same-run portable SSH wheels")
+    wheels = []
+    for filename, digest in sorted(expected.values()):
+        path = dest / filename
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Invalid SSH wheel file: " + filename)
+        checksum = hashlib.sha256()
+        with path.open("rb") as data:
+            for chunk in iter(lambda: data.read(65536), b""):
+                checksum.update(chunk)
+        if checksum.hexdigest() != digest:
+            raise ValueError("SSH wheel hash mismatch: " + filename)
+        wheels.append(path)
+    run_setup(["scp", *ssh_options(key), *wheels, host + ":" + directory + "/"], log, cancelled)
 
 
 def execute_target(target, archive, digest, sha, output, cancelled, suite="core", *, telnet_start_timeout=None):
@@ -324,7 +337,8 @@ def main():
     sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require_trusted_main(os.environ, sha, head, args.target)
-    if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py"], cwd=ROOT):
+    if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py",
+                                "ci/native-ssh-wheel-requirements.txt"], cwd=ROOT):
         raise ValueError("Native supervisor differs from committed source")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)

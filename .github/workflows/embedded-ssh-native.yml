@@ -13,14 +13,43 @@ concurrency:
   group: liner-notes-native-hosts
   cancel-in-progress: false
 jobs:
+  wheels:
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["all","freebsd","solaris"]'), inputs.target) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the two hash-locked pure Python SSH client wheels
+        run: |
+          python3 -m pip --isolated download --disable-pip-version-check \
+            --index-url https://pypi.org/simple --no-deps --only-binary=:all: --require-hashes \
+            -r ci/native-ssh-wheel-requirements.txt --dest build/native-ssh-wheels
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-ssh-wheels
+          path: build/native-ssh-wheels/*.whl
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
   ssh:
-    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    needs: wheels
+    if: >-
+      ${{ !cancelled() && github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
+          contains(fromJSON('["success","skipped"]'), needs.wheels.result) &&
+          (contains(fromJSON('["all","freebsd","solaris"]'), inputs.target) == (needs.wheels.result == 'success')) }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 210
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.wheels.result == 'success' }}
+        with:
+          name: native-ssh-wheels
+          path: build/native-ssh-wheels
       - name: Verify encrypted connections on exact trusted main
         env:
           TARGET: ${{ inputs.target }}

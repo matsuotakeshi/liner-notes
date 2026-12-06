@@ -256,18 +256,19 @@ previous Hosted successes or dependency imports as these native acceptances.
 
 ## Test clients for the 0.77 candidate
 
-The Embedded SSH Native Acceptance controller uses the same Python venv support
-and HTTPS access to PyPI as its 32-bit package workflow. After exact-main admission it
-downloads the two pure-Python wheels pinned by name, version and SHA-256 in
-`ci/native-ssh-wheel-requirements.txt`. It transfers them into the per-run
-directory next to the extracted source. The private guest venv installs those
+For `all`, `freebsd` and `solaris`, a GitHub-hosted job downloads the two
+pure-Python wheels listed in `ci/native-ssh-wheel-requirements.txt` with pip
+hash checking and publishes them as the `native-ssh-wheels` artifact for that
+workflow run. The main-only controller checks the two filenames and recomputes
+both SHA-256 digests against its checkout before copying the wheels over SSH
+into the guest run directory next to the extracted source. The private guest venv installs those
 wheels offline with hash verification, then checks the full common SSH test
 requirements, including its ABI-specific dependencies. Guest system Python and
 packages retain their existing configuration.
 
 On Solaris keep the previously prepared, hash-checked PyNaCl wheel described in
 [the Solaris preparation record](PLATFORM_FAILURES_20261120.md). Its legacy
-manifest is installed first in the new venv. The controller's pinned Paramiko
+manifest is installed first in the new venv. The hash-locked Paramiko
 then replaces the legacy client before import or use. On FreeBSD the native
 cryptography, bcrypt and PyNaCl packages are provided by the OS. Missing
 dependencies, mismatched hashes or lack of Ed25519 support fail the run. For a
