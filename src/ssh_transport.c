@@ -84,17 +84,19 @@ static int dimensions(LnSsh *s,ssh_message m) {
     if(!s->pty || s->columns!=(unsigned)w || s->rows!=(unsigned)h)s->resized=1;
     s->columns=(unsigned)w;s->rows=(unsigned)h;return 1;
 }
-int ln_ssh_pump(LnSsh *s,uint64_t now) {
-    if(s->dead || (!s->shell && now-s->started>=(uint64_t)s->timeout*1000))return 0;
+LnSshPumpResult ln_ssh_pump(LnSsh *s,uint64_t now) {
+    enum { MESSAGES_PER_PASS=8 };
+    if(s->dead || (!s->shell && now-s->started>=(uint64_t)s->timeout*1000))return LN_SSH_CLOSED;
     if(!s->kex) {
         int rc=ssh_handle_key_exchange(s->session);
-        if(rc==SSH_AGAIN)return 1;
-        if(rc!=SSH_OK)return 0;
+        if(rc==SSH_AGAIN)return LN_SSH_DRAINED;
+        if(rc!=SSH_OK)return LN_SSH_CLOSED;
         s->kex=1;
     }
     /* Bound packet/message work per client per event-loop pass. No password
      * hashing or repository IO takes place on this thread. */
-    for(int i=0;i<8 && !s->pending;i++) {
+    unsigned handled=0;
+    for(;handled<MESSAGES_PER_PASS && !s->pending;handled++) {
         ssh_message m=ssh_message_get(s->session);if(!m)break;
         int type=ssh_message_type(m),sub=ssh_message_subtype(m),answered=0;
         if(type==SSH_REQUEST_SERVICE && !s->authenticated &&
@@ -130,9 +132,11 @@ int ln_ssh_pump(LnSsh *s,uint64_t now) {
          * and remote forwarding, arbitrary services and global requests. */
         if(!answered)ssh_message_reply_default(m);
         ssh_message_free(m);
-        if(s->dead)return 0;
+        if(s->dead)return LN_SSH_CLOSED;
     }
-    return ssh_is_connected(s->session) && (!s->channel || !ssh_channel_is_closed(s->channel));
+    if(!ssh_is_connected(s->session) || (s->channel && ssh_channel_is_closed(s->channel)))
+        return LN_SSH_CLOSED;
+    return handled==MESSAGES_PER_PASS?LN_SSH_MORE_MESSAGES:LN_SSH_DRAINED;
 }
 int ln_ssh_read(LnSsh *s,void *buf,size_t n) {
     if(!ln_ssh_ready(s))return 0;
@@ -158,7 +162,7 @@ void ln_ssh_server_free(LnSshServer *s) { (void)s; }
 int ln_ssh_listener(const LnSshServer *s) { (void)s;return -1; }
 LnSsh *ln_ssh_accept(LnSshServer *s,int fd,uint64_t n,LnSshAuth a,void *c) { (void)s;(void)fd;(void)n;(void)a;(void)c;return NULL; }
 void ln_ssh_free(LnSsh *s) { (void)s; }
-int ln_ssh_pump(LnSsh *s,uint64_t n) { (void)s;(void)n;return 0; }
+LnSshPumpResult ln_ssh_pump(LnSsh *s,uint64_t n) { (void)s;(void)n;return LN_SSH_CLOSED; }
 int ln_ssh_ready(const LnSsh *s) { (void)s;return 0; }
 int ln_ssh_auth_pending(const LnSsh *s) { (void)s;return 0; }
 int ln_ssh_auth_result(LnSsh *s,int a) { (void)s;(void)a;return 0; }

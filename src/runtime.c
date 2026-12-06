@@ -264,7 +264,7 @@ static void service_result(BoardResult *r) {
 static int zbytes(void *context,const unsigned char *bytes,size_t size) {
     Connection *c=context;return terminal_write(&c->terminal,bytes,size);
 }
-static void zadvance(Connection *c,uint64_t now) {
+static void zadvance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(!s->core.active || s->core.closing) { drop(c);return; }
     /* The helper and zhost watchdog enforce inactivity, not total receive time. */
@@ -331,7 +331,7 @@ static void zadvance(Connection *c,uint64_t now) {
         if(board_submit(&q))zhost_submitted(c->zhost);
     }
     size_t consumed=0;
-    while(consumed<c->used && zhost_room(c->zhost)) {
+    while(allow_input && consumed<c->used && zhost_room(c->zhost)) {
         unsigned char byte;int result=terminal_binary_receive(&c->terminal,c->input[consumed++],&byte);
         if(result<0 || (result && !zhost_input(c->zhost,byte))) { drop(c);return; }
     }
@@ -339,12 +339,12 @@ static void zadvance(Connection *c,uint64_t now) {
 }
 /* Decode only up to one completed line, then let the application change input
  * policy before decoding any following bytes (including a pipelined password). */
-static void door_advance(Connection *c,uint64_t now) {
+static void door_advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(!s->core.active || s->core.closing) { drop(c);return; }
     terminal_set_binary(&c->terminal,1);int done=0;size_t used=0;
     unsigned old_width=c->terminal.telnet.width,old_height=c->terminal.telnet.height;
-    while(used<c->used && door_room(c->door)) {
+    while(allow_input && used<c->used && door_room(c->door)) {
         unsigned char byte;int rc=terminal_binary_receive(&c->terminal,c->input[used++],&byte);
         if(rc<0) { drop(c);return; }if(!rc)continue;connection_input(&c->clock,now);
         if(byte==29) { done=1;break; }if(!door_input(c->door,byte)) { done=-1;break; }
@@ -362,11 +362,11 @@ static void door_advance(Connection *c,uint64_t now) {
         session_door_finish(s);
     }
 }
-static void advance(Connection *c,uint64_t now) {
+static void advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
-    if(s->connection.door) { door_advance(c,now);return; }
-    if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now);return; }
-    if(session_auto_read(s) && c->used) {
+    if(s->connection.door) { door_advance(c,now,allow_input);return; }
+    if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now,allow_input);return; }
+    if(allow_input && session_auto_read(s) && c->used) {
         size_t consumed=0;int stop=0;
         while(consumed<c->used) {
             int rc=terminal_receive(&c->terminal,c->input[consumed++],0);
@@ -378,7 +378,7 @@ static void advance(Connection *c,uint64_t now) {
     }
     if(!session_auto_read(s) || c->queued<=OUT_CAP/2)session_tick(s,now);
     if(!s->core.active) { drop(c); return; }
-    if(!session_ready(s) || c->queued>OUT_CAP/2) return;
+    if(!allow_input || !session_ready(s) || c->queued>OUT_CAP/2) return;
     size_t consumed=0;
     terminal_set_binary(&c->terminal,s->connection.binary);
     while(consumed<c->used) {
@@ -712,12 +712,8 @@ int main(int argc,char **argv) {
             if(connection_idle_drained(&c->clock,now)) { drop(c);continue; }
             connection_busy_activity(&c->clock,&state,now);
             if(c->ssh) {
-                if(!ln_ssh_pump(c->ssh,now)) { drop(c);continue; }
-                unsigned columns,rows;
-                if(ln_ssh_dimensions(c->ssh,&columns,&rows)) {
-                    session_dimensions(&c->app,columns,rows);
-                    if(c->door)(void)door_resize(c->door,c->app.connection.columns,c->app.connection.rows);
-                }
+                /* libssh channel I/O can consume packets and enqueue preceding
+                 * window-change requests. Drain those before dispatching input. */
                 if(ln_ssh_ready(c->ssh)) {
                     if(c->queued) {
                         int n=ln_ssh_write(c->ssh,c->output,c->queued);
@@ -730,9 +726,18 @@ int main(int argc,char **argv) {
                         if(n<0) { drop(c);continue; }
                         c->used+=(size_t)n;c->rx_bytes+=(unsigned)n;
                     }
-                    advance(c,now);
                 }
-            } else advance(c,now);
+                LnSshPumpResult control=ln_ssh_pump(c->ssh,now);
+                if(control==LN_SSH_CLOSED) { drop(c);continue; }
+                unsigned columns,rows;
+                if(ln_ssh_dimensions(c->ssh,&columns,&rows)) {
+                    session_dimensions(&c->app,columns,rows);
+                    if(c->door)(void)door_resize(c->door,c->app.connection.columns,c->app.connection.rows);
+                }
+                if(control==LN_SSH_MORE_MESSAGES)timeout=0;
+                if(ln_ssh_ready(c->ssh))
+                    advance(c,now,control==LN_SSH_DRAINED);
+            } else advance(c,now,1);
             if(c->fd!=INVALID) {
                 state=connection_state(c);decision=connection_idle_check(&policy,&c->clock,&state,now);
                 if(decision==CONNECTION_CLOSE) {
