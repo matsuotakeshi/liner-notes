@@ -3,7 +3,7 @@
 #include "connector_core.h"
 #include <stddef.h>
 #include <stdint.h>
-#include "board.h"
+#include "operation.h"
 #include "session_core.h"
 #include "session_ui.h"
 #include "traversal_core.h"

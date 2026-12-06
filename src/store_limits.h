@@ -3,8 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-/* Bit 31 tags compact article records. Reserve one ID for end cursors. */
-#define CONTENT_ID_MAX 0x7ffffffeu
+#include "content_limits.h"
 extern uint32_t limit_articles,limit_mail,limit_user_posts;
 /* Grow before writing journals, with checked arithmetic and zeroed new slots. */
 static inline int store_reserve(void **data,size_t *capacity,size_t need,size_t width) {

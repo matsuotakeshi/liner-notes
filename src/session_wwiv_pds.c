@@ -1,6 +1,6 @@
 #include "session_wwiv.h"
 #include "mmm_input.h"
-#include "vault_bridge.h"
+#include "vault_commands.h"
 #include <stdio.h>
 
 static int binary_available(const Session *s) {

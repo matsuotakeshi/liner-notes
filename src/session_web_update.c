@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
 #include "chat.h"
-#include "profile_store.h"
+#include "member_fields.h"
 #include "runtime_limits.h"
-#include "store_limits.h"
-#include "vault_bridge.h"
-#include "vault.h"
+#include "content_limits.h"
+#include "vault_commands.h"
+#include "vault_types.h"
 #include "batch_core.h"
 #include <openssl/crypto.h>
 #include <stdio.h>

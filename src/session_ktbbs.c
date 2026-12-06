@@ -1,7 +1,7 @@
 #include "session_mmm_internal.h"
 #include "ktbbs_input.h"
 #include "mmm_input.h"
-#include "vault_bridge.h"
+#include "vault_commands.h"
 #include "chat.h"
 #include "date_filter.h"
 #include "terminal_pager.h"

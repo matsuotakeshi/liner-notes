@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session.h"
+#include "board.h"
 #include "chat.h"
 #include "session_io.h"
 #include "terminal_pager.h"

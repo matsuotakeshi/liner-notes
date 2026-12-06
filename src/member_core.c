@@ -1,4 +1,5 @@
 #include "member_core.h"
+#include "application_repository.h"
 #include "ui_profile.h"
 #include "member_settings_repository.h"
 #include "members.h"

@@ -4,10 +4,10 @@
 #include "mmm_input.h"
 #include "date_filter.h"
 #include "editor_core.h"
-#include "store_limits.h"
+#include "content_limits.h"
 #include "session_policy_core.h"
 #include "chat.h"
-#include "vault_bridge.h"
+#include "vault_commands.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>

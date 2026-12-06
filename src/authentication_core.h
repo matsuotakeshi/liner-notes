@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "chat_preferences.h"
-#include "profile_store.h"
+#include "member_fields.h"
 /* Synchronous, serialized by the account/board worker. Credentials are borrowed
  * for this call, never retained or returned. Callers own input cleansing and
  * connection rate limits. This API grants no OS shell or transport access. */

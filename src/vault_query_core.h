@@ -1,6 +1,6 @@
 #ifndef VAULT_QUERY_CORE_H
 #define VAULT_QUERY_CORE_H
-#include "vault.h"
+#include "vault_types.h"
 /* Worker-owned, synchronous services. Resolve Principal through the trusted
  * IdentityProvider on EVERY request; clients must not supply capabilities.
  * Vault operations enforce current read/board/password/audit ACLs. No borrowed

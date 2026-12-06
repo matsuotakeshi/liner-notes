@@ -151,7 +151,6 @@ void session_impl_selection_reset(Session *s) {
     batch_reset(&rtbbs(s)->files.batch);
     vault_navigation_reset(&rtbbs(s)->files.vault);
     rtbbs(s)->presentation.game_menu=0;rtbbs(s)->files.vault_mode=0;
-    session_core_clear_vault_grants(&s->core);
     profile_form_target(&rtbbs(s)->reading.profile_form,0);profile_walk_reset(&rtbbs(s)->reading.profile_walk);
     rtbbs(s)->conversation.talk_once=rtbbs(s)->conversation.talk_return_editor=rtbbs(s)->conversation.status_pending=rtbbs(s)->conversation.memo_input=0;
     rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=rtbbs(s)->conversation.outside_talk=0;

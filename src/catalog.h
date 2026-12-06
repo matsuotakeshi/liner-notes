@@ -2,7 +2,7 @@
 #define CATALOG_H
 #include <stdint.h>
 #include <stddef.h>
-#define CATALOG_MAX 1024
+#include "app_limits.h"
 int catalog_under(uint32_t,uint32_t);
 int catalog_group(uint32_t,unsigned);
 int catalog_replace_group(uint32_t,uint32_t,unsigned,unsigned);

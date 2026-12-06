@@ -24,9 +24,9 @@ void session_core_init(SessionCore *s,unsigned long id,int slot,int boards,int m
 static void clear_identity(SessionCore *s) {
     s->mail_notify_revision=0;s->mail_notify_deny=0;s->previous_login=0;
     s->user=s->user_epoch=s->current=0;s->board=1;s->username[0]=0;s->member_level=0;s->admin=s->sigop=0;
-    memset(s->board_grants,0,sizeof(s->board_grants));session_core_clear_vault_grants(s);
+    memset(s->board_grants,0,sizeof(s->board_grants));
+    memset(s->vault_grants,0,sizeof(s->vault_grants));
 }
-void session_core_clear_vault_grants(SessionCore *s) { memset(s->vault_grants,0,sizeof(s->vault_grants)); }
 int session_core_logout(SessionCore *s) {
     if(s->pending)return 0;
     clear_identity(s);return 1;

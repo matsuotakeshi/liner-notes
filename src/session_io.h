@@ -2,6 +2,7 @@
 #define SESSION_IO_H
 #define LINER_VERSION_TEXT "Liner notes 0.76.4"
 #include "session.h"
+#include "board_features.h"
 /* Authorized adapter output. Queue/write failure invalidates the Session.
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *,unsigned char,const void *,size_t);

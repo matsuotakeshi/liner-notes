@@ -1,9 +1,9 @@
 #include "session_erika_k.h"
 #include "chat.h"
 #include "menu.h"
-#include "members.h"
+#include "registration_policy.h"
 #include "session_policy_core.h"
-#include "vault_bridge.h"
+#include "vault_commands.h"
 #include <errno.h>
 #include <openssl/crypto.h>
 #include <stdio.h>

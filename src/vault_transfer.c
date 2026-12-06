@@ -1,4 +1,5 @@
 #include "transfer.h"
+#include "vault.h"
 #include <string.h>
 static VaultResult execute(void *context,const Principal *p,const TransferRequest *q,TransferReply *r) {
     Vault *v=context;memset(r,0,sizeof(*r));

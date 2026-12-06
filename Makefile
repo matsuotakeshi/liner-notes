@@ -637,6 +637,14 @@ runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/v
 
 runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h
 
+# Public record shapes are shared with isolated Core/Session contract tests.
+SESSION_CONTRACT_HEADERS= src/board_features.h src/registration_policy.h src/member_fields.h src/userlog_types.h src/vault_commands.h src/vault_types.h
+runtime test-adapters test-session-core test-session-ui-lifecycle: $(SESSION_CONTRACT_HEADERS)
+test-authentication-core test-member-core: src/member_fields.h src/registration_policy.h
+test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
+vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector: src/vault_types.h
+
+
 .PHONY: test-session-ui-lifecycle
 test-session-ui-lifecycle: tests/test_session_ui_lifecycle.c src/session.c src/session_ui.c src/session_core.c src/connector_core.c src/terminal_pager.c src/session.h src/session_ui.h src/session_io.h src/zmodem_host.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_session_ui_lifecycle.c src/session.c src/session_ui.c src/session_core.c src/connector_core.c src/terminal_pager.c -lcrypto $(LDLIBS) -o test-session-ui-lifecycle

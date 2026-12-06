@@ -1,4 +1,5 @@
 #include "session.h"
+#include "board.h"
 #include "chat.h"
 #include "session_io.h"
 #include "zmodem_host.h"
