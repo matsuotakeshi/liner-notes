@@ -80,8 +80,10 @@ const MailMessage *mailbox_draft(uint32_t user) { return !broken && user && user
 uint32_t mailbox_attachment_last(void) { return attachment_last; }
 const char *mailbox_body(const MailMessage *m) {
     static char body[CONTENT_BODY+1];
-    if(broken || !m || SEEK(fd,(int64_t)m->body_offset,SEEK_SET)<0 || read_all((unsigned char *)body,m->body_size)!=(int)m->body_size) { broken=1;return ""; }
-    body[m->body_size]=0;return body;
+    if(broken || !m || !db_read_text(fd,m->body_offset,m->body_size,body,sizeof(body))) {
+        broken=1;return "";
+    }
+    return body;
 }
 int mailbox_attachment_used(uint32_t id) { return id && id<=attachment_last && (*attachment_at(id)).used; }
 int mailbox_attachment_referenced(uint32_t id) { return id<=attachment_last && (*attachment_at(id)).references; }

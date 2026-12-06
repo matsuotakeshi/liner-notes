@@ -312,8 +312,14 @@ int members_save_preferences(uint32_t user,int language,int pager) {
 
 int members_draft(uint32_t user,MemberDraft *draft) {
     if(!members_name(user)) return 0;
-    DraftIndex *d=&(*user_at(user-1)).draft;memset(draft,0,sizeof(*draft));draft->board=d->board;draft->parent=d->parent;draft->revision=d->revision;strcpy(draft->title,d->title);
-    if(d->board) { if(SEEK(fd,(int64_t)d->offset,SEEK_SET)<0) { broken=1;return 0; }size_t got=0;while(got<d->length) { int n=(int)READ(fd,draft->body+got,(unsigned)(d->length-got));if(n<=0) { broken=1;return 0; }got+=(size_t)n; } }
+    DraftIndex *d=&(*user_at(user-1)).draft;
+    memset(draft,0,sizeof(*draft));
+    if(!memchr(d->title,0,sizeof(d->title)) ||
+       (d->board && !db_read_text(fd,d->offset,d->length,draft->body,sizeof(draft->body)))) {
+        broken=1;return 0;
+    }
+    draft->board=d->board;draft->parent=d->parent;draft->revision=d->revision;
+    strcpy(draft->title,d->title);
     return draft->board!=0;
 }
 int members_store_draft(uint32_t user,const MemberDraft *draft,uint32_t expected,int remove,uint32_t *revision) {

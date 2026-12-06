@@ -22,6 +22,7 @@ static int test_sync(int fd) {
 #define fsync test_sync
 #include "../src/storage_sqlite.c"
 #undef fsync
+#include "db_index.h"
 
 int main(int argc,char **argv) {
     assert(argc==2);
@@ -31,6 +32,18 @@ int main(int argc,char **argv) {
     fail_directory_sync=0;
     assert(storage_init(argv[1]));
     assert(storage_database()!=NULL);
+    char path[PATH_MAX];
+    int written=snprintf(path,sizeof(path),"%s-body",argv[1]);
+    assert(written>0 && written<(int)sizeof(path));
+    int stream=storage_open(path,O_RDWR|O_CREAT|O_EXCL,0600);
+    assert(stream>=0);
+    assert(storage_write(stream,"body",4)==4 && storage_sync(stream)==0);
+    char body[5];
+    assert(db_read_text(stream,0,4,body,sizeof(body)) && !strcmp(body,"body"));
+    assert(!db_read_text(stream,0,4,body,4) && !body[0]);
+    assert(!db_read_text(stream,UINT64_MAX,1,body,sizeof(body)) && !body[0]);
+    assert(!db_read_text(stream,1,4,body,sizeof(body)) && !body[0]);
+    assert(!storage_close(stream));
     storage_shutdown();
     assert(storage_database()==NULL);
     return 0;

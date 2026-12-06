@@ -5,6 +5,7 @@
  * Each cache has one owner. Returned cells survive the next 128 distinct gets.
  * Index errors fail closed; no fall back to incomplete authorization state. */
 #include <sqlite3.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -21,6 +22,31 @@
 #endif
 typedef struct { uint64_t id,age;void *data;int used; } DbCell;
 typedef struct { sqlite3 *sql;sqlite3_stmt *get,*put;size_t size;uint64_t clock;DbCell cells[DB_CELLS]; } DbIndex;
+/* Rebuildable cells carry offsets and byte counts. Validate them at the file
+ * read boundary as well as when the authoritative journal is indexed. */
+static inline int db_read_text(int fd,uint64_t offset,uint32_t bytes,char *out,size_t capacity) {
+    if(!out || !capacity)return 0;
+    out[0]=0;
+    if(bytes>=capacity || offset>(uint64_t)INT64_MAX-bytes)return 0;
+#ifdef _WIN32
+    if(_lseeki64(fd,(int64_t)offset,SEEK_SET)<0)return 0;
+#else
+    if((uint64_t)(off_t)offset!=offset || storage_seek(fd,(off_t)offset,SEEK_SET)<0)return 0;
+#endif
+    size_t done=0;
+    while(done<bytes) {
+#ifdef _WIN32
+        int received=_read(fd,out+done,(unsigned)(bytes-done));
+#else
+        ssize_t received=storage_read(fd,out+done,bytes-done);
+#endif
+        if(received<0 && errno==EINTR)continue;
+        if(received<=0) { memset(out,0,done);return 0; }
+        done+=(size_t)received;
+    }
+    out[done]=0;
+    return 1;
+}
 static inline void db_die(DbIndex *d) { fprintf(stderr,"SQLite working index failed: %s\n",d->sql?sqlite3_errmsg(d->sql):"allocation/open");exit(EXIT_FAILURE); }
 static inline void db_exec(DbIndex *d,const char *sql) { if(sqlite3_exec(d->sql,sql,NULL,NULL,NULL)!=SQLITE_OK)db_die(d); }
 static inline void db_open_mode(DbIndex *d,const char *base,const char *suffix,size_t size,int cached) {
