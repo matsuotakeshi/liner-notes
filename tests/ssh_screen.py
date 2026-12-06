@@ -2,6 +2,14 @@
 import time
 
 
+def loopback_transport(port):
+    """Use RSA/SHA-2 or Ed25519, including on CI guests with a vendor client."""
+    import paramiko
+    return paramiko.Transport(('127.0.0.1', port), disabled_algorithms={
+        'keys': ['ssh-rsa'], 'pubkeys': ['ssh-rsa'],
+    })
+
+
 MAIL_PROMPT = b'Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> '
 
 

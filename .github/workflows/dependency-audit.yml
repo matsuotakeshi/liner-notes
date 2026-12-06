@@ -1,0 +1,37 @@
+name: Dependency audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'third_party/**'
+      - 'webui/static/xterm*'
+      - '**/*requirements.txt'
+      - 'ci/audit_dependencies.py'
+      - '.github/workflows/dependency-audit.yml'
+  pull_request:
+    paths:
+      - 'third_party/**'
+      - 'webui/static/xterm*'
+      - '**/*requirements.txt'
+      - 'ci/audit_dependencies.py'
+      - '.github/workflows/dependency-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolved-dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check bundled files and audit resolved application and test dependencies
+        run: |
+          python -m pip install --dry-run --ignore-installed --only-binary=:all: \
+            -r webui/requirements.txt -r link-requirements.txt -r scripts/manual/requirements.txt \
+            -r ci/native-test-requirements.txt -r tests/ssh-requirements.txt --report "$RUNNER_TEMP/resolved.json"
+          python ci/audit_dependencies.py --pip-report "$RUNNER_TEMP/resolved.json"

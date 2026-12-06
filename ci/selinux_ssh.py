@@ -73,12 +73,12 @@ def key_fixture(fixture):
 
 def probe(port, host, private, *, door=False):
     import paramiko
-    from ssh_screen import Screen, MAIL_PROMPT
+    from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
     expected = Path(str(host) + '.pub').read_text().split()[1]
     key = paramiko.Ed25519Key.from_private_key_file(str(private))
 
     def connect(password=None, public=None, shell=True):
-        transport = paramiko.Transport(('127.0.0.1', port))
+        transport = loopback_transport(port)
         try:
             transport.start_client(timeout=10)
             assert transport.get_remote_server_key().get_base64() == expected

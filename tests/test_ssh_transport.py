@@ -16,7 +16,7 @@ from test_board import Server
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from ssh_screen import Screen, MAIL_PROMPT
+from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
 from ssh_openssh import pty_ping
 
 
@@ -108,7 +108,7 @@ for line in sys.stdin:
         transports = []
 
         def connect(name='alice', password=PASSWORD, public=None):
-            t = paramiko.Transport(('127.0.0.1', ssh_port)); transports.append(t)
+            t = loopback_transport(ssh_port); transports.append(t)
             t.start_client(timeout=10)
             # Verify the dedicated host key, never trust arbitrary remote hosts.
             expected = (host.with_suffix('.pub')).read_text().split()[1]
@@ -248,7 +248,7 @@ for line in sys.stdin:
                 time.sleep(3.3)
                 while stalled.recv(8192): pass
             assert b'PONG' in telnet.cmd('PING')
-            limited = paramiko.Transport(('127.0.0.1', ssh_port)); transports.append(limited)
+            limited = loopback_transport(ssh_port); transports.append(limited)
             limited.start_client(timeout=10)
             for _ in range(5):
                 reject(lambda: limited.auth_password('alice', 'wrong-password'))
