@@ -109,7 +109,7 @@
   "scripts/deploy_backup_store.py": "ff1a26a98e9a2ba20dae1e31789e8dc4bbb74edc8ac3e9893f271ede716b2d5d",
   "scripts/deploy_manifest.py": "f887023c1ba391904fbebe872928ed4dffcf92515c9fc110b4026fee19fc66bf",
   "ci/freebsd_upgrade_root.py": "cda1e66a51a7e48296cc2bdde63a46cbcc4d54552161df1f969c6fd91584be62",
-  "ci/freebsd_upgrade_jail.py": "824405dfafdbb0d3c09664d4960f19b59e5b64384bab14db2c46044c2c78370e",
+  "ci/freebsd_upgrade_jail.py": "36cf80920afdbb011607aef8c08c5c376bf049612ad632dc9695abc8b074a0d8",
   "ci/prepare_freebsd_upgrade_template.py": "6973e95301e58215873867cee4f1cef8efdb2cfff4182b13e9c4d63355a518cd",
   "ci/install_freebsd_upgrade_helper.py": "b0b91cdbae13e4c2a0f66a367976d38318c903ff7285ed616e3b445d4eddb038",
   "ci/install-freebsd-upgrade-helper.sh": "b9c0625003843c1f5fe07e7b7a9ad93284480d8e2721593c5f599ffa7a0a6513",
@@ -139,7 +139,7 @@
   "tests/transfer_terminal_fixture.py": "6935ef9fdaa7c3538d45bac078cc9c634c7562f9a829bad1edc4d2f8564c562e",
   "tests/test_transfer_terminal.py": "04f0f7d5e62e0a899a171929cb42d88f4237b29d4df4579b882c4f7331a44e37",
   "ci/freebsd_fixture_permissions.py": "80431c66875b4483f7c6d5401eda9dadc4537f1ca527b9b387aab801227d4b2c",
-  "tests/test_freebsd_fixture_permissions.py": "d945ea03d8144ece36f81878a38140d6ca063aa098b5ff999ce193d959e7f2d2",
+  "tests/test_freebsd_fixture_permissions.py": "d8ddd727ab9db89cdacfe771e905821bcba8f9a455428d587a52bf6b2ba56d5c",
   ".github/workflows/debian-package.yml": "aad237129834819c2bd8100ffb8f9074c569846cfaaa2d82bb29d9fef6c663f2",
   "ci/solaris_smf_control.py": "7c790b566e197c12c4e49d3b35f5990cfa86a027e19e8c07649ab5b5ee317cfb",
   "ci/solaris_smf_method.py": "0ef0d00f08680356e7b419706c8312467cf1c92af0fc63b4539f651a34954d42",
@@ -436,6 +436,7 @@
   "src/session_erika_k.c": "c742c4460bf869fbab25b9880bbca65f7cfdfdc462c4e7fbf96dc131eb66ff12",
   "src/session_erika_k_board.c": "b03e946052285fc758fe37be6475193cf2d8810b1d963eeaec228aa3a4ea89e8",
   "tests/test_erika_k_ui.py": "e56f0d0ae5cdb8757fb3437d7f09c86888a48bb50c63b1acec67ae5e5e844f0f",
-  "ci/freebsd_jail_state.py": "2ff7e148e2b867c06a387b720f51107acaf966c62fbbfb2b3670761147b47290",
-  "ports/comms/liner-notes/files/UIDs": "d1d37584a00867c3ba6c618acea30e4f76b51875dd8c598091237ed1d18a6ab1"
+  "ci/freebsd_jail_state.py": "38cb3c951e9886eb1ef0887817bf74268af116a27714b04c58febade68169268",
+  "ports/comms/liner-notes/files/UIDs": "d1d37584a00867c3ba6c618acea30e4f76b51875dd8c598091237ed1d18a6ab1",
+  "ci/freebsd_jail_samples.py": "c32a52994d6554eaf2490b662f1a878d1becd5ee6b9d81654333b2e8ccc54a33"
 }
