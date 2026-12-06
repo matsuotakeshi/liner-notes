@@ -325,7 +325,7 @@
   "src/session_ui.h": "d17f9f370e1df07bf10279608c53d146953319a1d63ccb9bc97f3b0d7dcb2634",
   "src/session_ui.c": "ebffb153f5088a4ef0bc594507cf5ad9e5b8d3bb8871d735fcc260f24ac7304a",
   "src/session_rtbbs.c": "26c4d57d1f5ca0d184f257e75841667b2a8237719d99cb6dbe716b5f344273fb",
-  "tests/test_session_ui.c": "3b32e8d3b268ac9f6a8e9b51af2658593d1457b2d85badc1aa3295b6ad0e9b8b",
+  "tests/test_session_ui.c": "d97e5bc1f0860f62fb5fc54cd4af79cba3defae553447ace765c638034d937c5",
   "src/session_io.h": "f88dbe42c7128517fe0c9a8f8dd7b9274061e9d4bb0db5f7846643c8d4cd8545",
   "tests/test_session_ui_lifecycle.c": "5cbaf2dd6910e22bd5c864d1adfbc829c0fffcf29fd41d4f83b2f4cfa826b099",
   "src/ssh_transport.c": "d0613f5cbab7fb2823f0d5079f2b4c8a0e24946f84e468bed11918ab7ffed940",
