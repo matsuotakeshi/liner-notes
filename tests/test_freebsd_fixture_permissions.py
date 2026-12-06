@@ -1,7 +1,8 @@
 """Real filesystem/child-process checks; hosted root uses private temp trees."""
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import stat
 import subprocess
 import sys
@@ -11,6 +12,80 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'ci'))
 from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin
+from freebsd_jail_samples import (
+    check_other_owners, package_directories, rollback_samples, validate_retained_tree,
+)
+
+
+class RollbackSamples(unittest.TestCase):
+    @staticmethod
+    def manifest(samples):
+        prefix = '/usr/local/'
+        return {
+            'name': 'liner-notes', 'origin': 'comms/liner-notes', 'prefix': '/usr/local',
+            'directories': {},
+            'files': {prefix + path: {'sum': checksum} for path, checksum in samples.items()},
+            'lua_scripts': {'post-install': ['-- args: ' + path + '\n' for path in samples]},
+        }
+
+    def test_only_changed_copies_and_candidate_only_samples_are_admitted(self):
+        shared = 'etc/liner-notes/web/templates/index.html.sample'
+        new = 'share/liner-notes/help/ja/wwiv.txt.sample'
+        same = 'share/liner-notes/help/en/mail.txt.sample'
+        removed = 'etc/liner-notes/retired.conf.sample'
+        old = self.manifest({shared: 'old', same: 'same', removed: 'removed'})
+        candidate = self.manifest({shared: 'new', new: 'new', same: 'same'})
+        candidate['files']['/usr/local/' + same] = 'same'  # compact pkg metadata
+        blobs = {'/usr/local/' + shared: b'new template', '/usr/local/' + new: b'new help'}
+        expected = {}
+        for source, data in blobs.items():
+            expected[source.removesuffix('.sample')] = (len(data), hashlib.sha256(data).hexdigest())
+        expected['/usr/local/' + new] = expected['/usr/local/' + new.removesuffix('.sample')]
+        self.assertEqual(rollback_samples(old, candidate, blobs.__getitem__), expected)
+
+    def test_unregistered_samples_other_trees_and_two_argument_declarations_are_excluded(self):
+        paths = ['etc/liner-notes/unregistered.conf.sample', 'etc/liner-notes-more/x.sample',
+                 'share/liner-notes/../elsewhere/x.sample', '/usr/local/etc/liner-notes/x.sample',
+                 'etc/liner-notes/target.conf.sample']
+        candidate = self.manifest(dict.fromkeys(paths, 'new'))
+        candidate['lua_scripts']['post-install'].pop(0)
+        candidate['lua_scripts']['post-install'][-1] = '-- args: ' + paths[-1] + ' etc/rc.d/other'
+        self.assertEqual(rollback_samples(self.manifest({}), candidate, {}.__getitem__), {})
+
+    def test_package_identity_and_collisions_with_real_payload_fail_closed(self):
+        path = 'etc/liner-notes/settings.conf.sample'
+        for field, value in [('name', 'other'), ('origin', 'local/liner-notes'), ('prefix', '/opt')]:
+            with self.subTest(field=field):
+                candidate = self.manifest({path: 'new'})
+                candidate[field] = value
+                with self.assertRaises(ValueError):
+                    rollback_samples(self.manifest({}), candidate, {}.__getitem__)
+        for owner in ['old', 'candidate']:
+            with self.subTest(payload_owner=owner):
+                packages = {'old': self.manifest({}), 'candidate': self.manifest({path: 'new'})}
+                packages[owner]['files']['/usr/local/' + path.removesuffix('.sample')] = 'payload'
+                with self.assertRaises(ValueError):
+                    rollback_samples(packages['old'], packages['candidate'], {}.__getitem__)
+
+    def test_other_package_ownership_uses_component_boundaries(self):
+        root = '/usr/local/share/liner-notes'
+        check_other_owners([root], ['/usr/local/share', root + '-other/help/foo'])
+        for entry in [root, root + '/help', root + '/help/ja/wwiv.txt']:
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                check_other_owners([root], [entry])
+
+    def test_verified_directories_include_explicit_entries_and_registered_file_parents(self):
+        old = self.manifest({})
+        candidate = self.manifest({'share/liner-notes/help/ja/wwiv.txt.sample': 'new'})
+        old_dir = PurePosixPath('/usr/local/etc/liner-notes/empty')
+        unrelated = PurePosixPath('/usr/local/etc/liner-notes-other/empty')
+        old['directories'] = {str(old_dir): 'y', str(unrelated): 'y'}
+        actual = package_directories(old, candidate)
+        new_dir = PurePosixPath('/usr/local/share/liner-notes/help/ja')
+        for expected in (old_dir, old_dir.parent, new_dir, new_dir.parent):
+            self.assertIn(expected, actual)
+        for unexpected in (unrelated, new_dir/'wwiv.txt.sample', old_dir/'unregistered'):
+            self.assertNotIn(unexpected, actual)
 
 
 @unittest.skipUnless(os.name == 'posix', 'POSIX modes and shell run on hosted Linux')
@@ -94,6 +169,104 @@ class FixturePermissions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 repair_legacy_sbin(self.jail)
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
+
+    def test_retained_operator_edit_and_verified_samples_are_preserved(self):
+        root = self.private/'share'
+        helpdir = root/'help'/'ja'
+        helpdir.mkdir(parents=True)
+        edit = root/'banner.txt'
+        edit.write_bytes(b'operator banner')
+        edits = {str(edit): (0, 0, 0o600, hashlib.sha256(edit.read_bytes()).hexdigest())}
+        samples = {}
+        for name in ['wwiv.txt', 'wwiv.txt.sample', 'settings.txt']:
+            path = helpdir/name
+            data = b'WWIV help' if name.startswith('wwiv.txt') else b'new settings'
+            path.write_bytes(data)
+            path.chmod(0o644)
+            samples[str(path)] = (len(data), hashlib.sha256(data).hexdigest())
+        directories = {root, helpdir.parent, helpdir}
+        validate_retained_tree(root, edits, samples, directories)
+        self.assertEqual(edit.read_bytes(), b'operator banner')
+        self.assertEqual(stat.S_IMODE(edit.stat().st_mode), 0o600)
+        for name in samples:
+            self.assertTrue(Path(name).is_file())
+        edit.chmod(0o644)
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, edits, samples, directories)
+        edit.chmod(0o600)
+        edit.write_bytes(b'changed banner!')
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, edits, samples, directories)
+        edit.unlink()
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, edits, samples, directories)
+        edit.mkdir()
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, edits, samples, directories | {edit})
+
+    def test_retained_file_requires_exact_path_hash_size_mode_and_owner(self):
+        root = self.private/'etc'
+        root.mkdir()
+        item = root/'web.toml'
+        original = b'approved'
+        signature = (len(original), hashlib.sha256(original).hexdigest())
+        samples = {str(item): signature}
+        for data in [b'not same', b'short']:
+            with self.subTest(data=data):
+                item.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    validate_retained_tree(root, {}, samples, {root})
+        item.write_bytes(original)
+        for mode in [0o755, 0o664, 0o646, 0o4600, 0o2600]:
+            with self.subTest(mode=mode):
+                item.chmod(mode)
+                with self.assertRaises(ValueError):
+                    validate_retained_tree(root, {}, samples, {root})
+        item.chmod(0o644)
+        for uid, gid in [(65534, 0), (0, 65534)]:
+            with self.subTest(uid=uid, gid=gid):
+                os.chown(item, uid, gid)
+                with self.assertRaises(ValueError):
+                    validate_retained_tree(root, {}, samples, {root})
+        os.chown(item, 0, 0)
+        root.chmod(0o775)
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, {}, samples, {root})
+        root.chmod(0o755)
+        unknown = root/'new-directory'
+        unknown.mkdir()
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, {}, samples, {root})
+        unknown.rmdir()
+        alias = item.with_name(item.name + '.extra')
+        item.rename(alias)
+        with self.assertRaises(ValueError):
+            validate_retained_tree(root, {}, samples, {root})
+        self.assertEqual(alias.read_bytes(), original)
+
+    def test_retained_links_and_fifo_never_open_the_target(self):
+        from unittest.mock import patch
+        root = self.private/'share'
+        root.mkdir()
+        outside = self.private/'outside'
+        outside.write_bytes(b'fixture')
+        item = root/'approved'
+        samples = {str(item): (7, hashlib.sha256(b'fixture').hexdigest())}
+        for kind in ['symlink', 'directory-symlink', 'hardlink', 'fifo']:
+            with self.subTest(kind=kind):
+                if kind == 'symlink':
+                    item.symlink_to(outside)
+                elif kind == 'directory-symlink':
+                    item.symlink_to(self.private, target_is_directory=True)
+                elif kind == 'hardlink':
+                    os.link(outside, item)
+                else:
+                    os.mkfifo(item)
+                with patch.object(Path, 'open', side_effect=AssertionError('Opened unsafe entry')):
+                    with self.assertRaises(ValueError):
+                        validate_retained_tree(root, {}, samples, {root})
+                item.unlink()
+        self.assertEqual(outside.read_bytes(), b'fixture')
 
     def test_old_public_home_and_fresh_private_directory_checks(self):
         import pwd
