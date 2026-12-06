@@ -59,6 +59,11 @@ static void dimensions(void) {
     size=terminal_dimensions(100,0);assert(size.columns==100 && size.rows==24);
 }
 static void pages(void) {
+    const char sequence[]="\xe3\x81\x82";
+    for(size_t span=0;span<sizeof(sequence);span++)
+        assert(terminal_wrap_prefix(sequence,span,8)==span);
+    assert(terminal_wrap_prefix(sequence,3,1)==0);
+    assert(terminal_wrap_prefix(sequence,3,2)==3);
     size_t offset=0;char out[128];
     assert(terminal_pager_render("a\nb\nc\n",&offset,20,5,out,sizeof(out))==1);
     assert(!strcmp(out,"a\r\nb\r\n") && offset==4);

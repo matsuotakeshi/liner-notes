@@ -1,6 +1,6 @@
 #ifndef TRANSFER_H
 #define TRANSFER_H
-#include "vault.h"
+#include "vault_types.h"
 /* Protocol-neutral source/sink contract. No sockets, line editor or account DB.
  * The trusted entry point resolves a fresh Principal for EACH request. Future
  * streaming connectors must do the same on chunks and final publication. */

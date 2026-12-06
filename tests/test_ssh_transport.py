@@ -16,7 +16,7 @@ from test_board import Server
 from test_runtime import Client as Raw
 from test_members import auth, PASSWORD
 from test_telnet import Client as Telnet
-from ssh_screen import Screen, MAIL_PROMPT
+from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
 from ssh_openssh import pty_ping
 
 
@@ -39,6 +39,29 @@ def closed(transport, reason, seconds=6):
     while transport.is_active() and time.monotonic() < deadline:
         time.sleep(.03)
     assert not transport.is_active(), reason
+
+
+def check_socket_flags(pid, ports):
+    """Inspect established local BBS sockets and listeners in the Linux test runtime."""
+    proc = Path('/proc') / str(pid)
+    endpoints = {}
+    for row in (proc/'net/tcp').read_text().splitlines()[1:]:
+        fields = row.split()
+        port = int(fields[1].split(':')[1], 16)
+        if port in ports and fields[3] in ('01', '0A'):
+            endpoints[f'socket:[{fields[9]}]'] = (port, fields[3])
+    checked = set()
+    for descriptor in (proc/'fd').iterdir():
+        try:
+            target = os.readlink(descriptor)
+        except FileNotFoundError:
+            continue  # Other runtime workers can close unrelated files during the scan.
+        if target in endpoints:
+            info = (proc/'fdinfo'/descriptor.name).read_text()
+            flags = int(re.search(r'^flags:\s+([0-7]+)$', info, re.M)[1], 8)
+            assert flags & os.O_CLOEXEC, ('socket must close on exec', descriptor.name)
+            checked.add(endpoints[target])
+    assert checked == {(port,state) for port in ports for state in ('01','0A')}, checked
 
 
 def run(binary):
@@ -85,7 +108,7 @@ for line in sys.stdin:
         transports = []
 
         def connect(name='alice', password=PASSWORD, public=None):
-            t = paramiko.Transport(('127.0.0.1', ssh_port)); transports.append(t)
+            t = loopback_transport(ssh_port); transports.append(t)
             t.start_client(timeout=10)
             # Verify the dedicated host key, never trust arbitrary remote hosts.
             expected = (host.with_suffix('.pub')).read_text().split()[1]
@@ -112,6 +135,8 @@ for line in sys.stdin:
             assert b'PONG' in a.cmd('PING')
             assert b'PONG' in b.cmd('PING')
             assert b'PONG' in telnet.cmd('PING')
+            if sys.platform.startswith('linux'):
+                check_socket_flags(server.proc.pid, {server.port,ssh_port})
             assert '日本語'.encode() in a.cmd('ECHO 日本語')
             assert b'alice' in k.cmd('ACCOUNT')
             a.cmd('POST SSH article', b'Body > ')
@@ -223,7 +248,7 @@ for line in sys.stdin:
                 time.sleep(3.3)
                 while stalled.recv(8192): pass
             assert b'PONG' in telnet.cmd('PING')
-            limited = paramiko.Transport(('127.0.0.1', ssh_port)); transports.append(limited)
+            limited = loopback_transport(ssh_port); transports.append(limited)
             limited.start_client(timeout=10)
             for _ in range(5):
                 reject(lambda: limited.auth_password('alice', 'wrong-password'))

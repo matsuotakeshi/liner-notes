@@ -52,7 +52,6 @@ void session_core_abort(SessionCore *);
 void session_core_close(SessionCore *);
 void session_core_throttle(SessionCore *,uint64_t now);
 int session_core_password_epoch(SessionCore *,unsigned long session,uint32_t user,uint32_t epoch);
-void session_core_clear_vault_grants(SessionCore *);
 /* Borrowed typed projection; unavailable/failed payloads are never exposed.
  * The trusted worker owns the result; the view expires when it is reused.
  * Rendering legacy text and UI navigation prompts belong to adapters. */

@@ -11,7 +11,7 @@
 #include "connection_core.h"
 #include "download_core.h"
 #include "app_limits.h"
-#include "userlog.h"
+#include "userlog_types.h"
 typedef struct { unsigned count,next; ActivityGather rows[4]; } OperationGatherPage;
 #define OPERATION_FILE_TEXT_BYTES (VAULT_CHUNK * 8)
 typedef struct {

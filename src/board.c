@@ -220,9 +220,10 @@ uint32_t article_repository_tree_next(uint32_t id) { return tree_next(id); }
 static uint32_t board_of(uint32_t id) { return id && id<=article_count?(*article_at(id-1)).board:0; }
 static const char *article_body(const Article *a) {
     static char body[BOARD_BODY+1];
-    if(failed || SEEK(store,(int64_t)a->body_offset,SEEK_SET)<0) { failed=body_read_failed=1;return ""; }
-    size_t done=0;while(done<a->body_size) { int n=(int)READ(store,body+done,a->body_size-done);if(n<=0) { failed=body_read_failed=1;return ""; }done+=(size_t)n; }
-    body[done]=0;return body;
+    if(failed || !db_read_text(store,a->body_offset,a->body_size,body,sizeof(body))) {
+        failed=body_read_failed=1;return "";
+    }
+    return body;
 }
 int article_repository_body(uint32_t id,char *body,size_t capacity) {
     if(!id || id>article_count || !body)return 0;
@@ -606,12 +607,8 @@ static void wwiv_execute(const BoardRequest *q,BoardResult *r) {
     ArticleActor actor={q->user,q->user_epoch,q->board_grants};
     if(q->action==WWIV_TITLES) {
         ArticlePage page;
-        ArticleFilter filter={q->board,ARTICLE_HERE,"*",q->title};
-        ArticleOutcome result=*q->title?article_find(&actor,&filter,q->cursor,&page):
-            article_browse_board(&actor,q->board,q->cursor,0,&page);
+        ArticleOutcome result=article_board_titles(&actor,q->board,q->cursor,q->title,&page);
         if(result!=ARTICLE_OK) { post_result(result,r);return; }
-        for(unsigned i=0;i<page.count;i++)
-            if(!members_seen(q->user,page.rows[i].id))page.unread_mask|=1u<<i;
         OPERATION_PAGE(r,ARTICLES,articles,page);
     } else if(q->action==WWIV_SCANLIST_GET || q->action==WWIV_SCANLIST_SAVE) {
         MmmScanList list;

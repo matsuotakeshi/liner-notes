@@ -60,7 +60,7 @@ def schema(doc):
     if type(doc["schema"]) is not int or doc["schema"] != SCHEMA:
         raise ValueError("Unsupported release manifest version")
     platform, version, source = doc["platform"], doc["version"], doc["source_sha"]
-    if platform not in PLATFORMS or not isinstance(version, str) or not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]*", version):
+    if not isinstance(platform, str) or platform not in PLATFORMS or not isinstance(version, str) or not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]*", version):
         raise ValueError("Invalid platform or package version")
     if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Invalid full source SHA")
@@ -73,10 +73,26 @@ def schema(doc):
         filename = item["filename"]
         if not isinstance(filename, str) or not re.fullmatch(PLATFORMS[platform][name], filename):
             raise ValueError("Unexpected package filename / architecture for " + name)
+        if not filename_matches_version(platform, name, filename, version):
+            raise ValueError("Package filename and manifest version differ for " + name)
         if type(item["size"]) is not int or item["size"] < 1:
             raise ValueError("Invalid package size")
         if not isinstance(item["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]):
             raise ValueError("Invalid checksum")
+
+
+def filename_matches_version(platform, name, filename, version):
+    """The CI records Rocky's distro suffix separately from the BBS version."""
+    if platform in ("freebsd15", "freebsd14-i386"):
+        suffix = "-freebsd14-i386.pkg" if platform == "freebsd14-i386" else ".pkg"
+        return filename == f"{name}-{version}{suffix}"
+    if platform.startswith("debian"):
+        return filename.rsplit("_", 1)[0] == f"{name}_{version}"
+    stem = filename.rsplit(".", 2)[0]
+    expected = f"{name}-{version}"
+    if platform == "rocky10":
+        return stem in (expected, expected + ".el10")
+    return stem == expected
 
 
 def verify_component_rpm(doc, root):

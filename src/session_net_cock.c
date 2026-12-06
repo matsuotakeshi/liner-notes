@@ -5,9 +5,7 @@
 #include "editor_core.h"
 #include "mmm_input.h"
 #include "session_policy_core.h"
-#include "vault_bridge.h"
 #include "chat.h"
-#include "store_limits.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>

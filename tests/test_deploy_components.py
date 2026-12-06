@@ -15,6 +15,19 @@ from test_deployment import release
 
 
 class Components(unittest.TestCase):
+    def test_renamed_acceptance_requires_a_completed_step(self):
+        current = GATES['selinux'][2]
+        historical = 'Verify the installed root-owned acceptance helper and run exact main'
+        for name, conclusion, valid in ((current, 'success', True), (historical, 'success', True),
+                                        (historical, 'skipped', False), ('Inventory only', 'success', False)):
+            jobs = {'jobs': [{'conclusion': 'success', 'steps': [{'name': name, 'conclusion': conclusion}]}]}
+            with self.subTest(name=name, conclusion=conclusion):
+                if valid:
+                    successful_execution(jobs, current, previous_names=(historical,))
+                else:
+                    with self.assertRaises(ValueError):
+                        successful_execution(jobs, current, previous_names=(historical,))
+
     def test_doctor_workflow_must_execute_not_merely_succeed(self):
         workflow, event, step, artifact = GATES['doctor']
         self.assertEqual((workflow, event, artifact), ('doctor.yml', 'push', 'doctor-evidence'))

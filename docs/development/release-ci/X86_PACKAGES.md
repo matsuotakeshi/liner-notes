@@ -23,9 +23,27 @@ CI親機は10.0.0.54。openSUSEの既存登録名は `opensuse-i386`、RPMの対
 
 Artifactは対象OSごとに分かれ、`SHA256SUMS`、`BUILD-INFO.txt`、`RELEASE-MANIFEST.json`、`X86-CANDIDATE.json`、SQLite往復用の試験データを含む。native evidenceにはビルド・回帰試験ログを保存する。合成試験データとログは正式配布物の対象外。
 
+FreeBSD 14 i386の `X86-CANDIDATE.json` は、`freebsd_base.userland` に `freebsd-version -u` の出力を保存する。`patch_suffix` は明示された `-pN` の数値で、接尾辞なしの場合は `null`。`freebsd_base.openssl` はbaseの `/usr/bin/openssl version` の出力。`libraries.openssl` はビルド時にpkg-configが返す版である。
+
+`link_python_tls` は使用したインタープリターと、そのPythonで `ssl.OPENSSL_VERSION` を読み取った値を記録する。inventoryではPortsが選んだ `PYTHON_CMD`、packageでは生成したリンク用ランチャーに記載されたインタープリターを使用し、`source` に由来を記録する。取得できない値は `null`、旧候補では項目自体が存在しない。実際のbackport適用はFreeBSDのbase修正履歴またはPortsの勧告と照合する。
+
 `X86-CANDIDATE.json` には実行済み試験と残件を分けて記録する。隔離OS内でパッケージ管理によるサービス起動・停止、更新・再導入・削除・復元、32/64bit間の実リンク通信を確認するまでは、配布可の `X86-ACCEPTANCE.json` として扱わない。32bit同梱を判定するときは `Release Set Verification` の `require_x86` を指定し、対象SHAの全3OSの候補と受入証跡を照合する。
 
 更新前に既存設定、DB、保管庫、鍵を保存する。検証は合成データだけで行う。FreeBSDは `pkg add` とrc.d、Debianは `apt install` と `systemctl`、openSUSEは `zypper install` と `systemctl` を使用する。自動でサービスを公開運用へ切り替えない。正式リリースと本番配備は別工程。
+
+## 同一SHAの実パッケージによる32/64bitリンク試験
+
+`32-bit Package CI` の `package` は、Debian 12 i386とopenSUSE Tumbleweed i586について、ネイティブVMで生成した候補をGitHub-hosted runnerの使い捨てコンテナへ導入する。APTまたはzypperで導入した本体とリンクCLIの版、候補のmanifest、SHA-256、ビルド情報を検査する。相手局には同じworkflow runで同じコミットからビルドした静的リンクのamd64版を使う。ELFのクラス・CPUと相手局のハッシュを確認してから、一般ユーザーで二つのBBSと二つのリンクデーモンを起動する。両デーモンにインストール済みの32bit局側PythonとリンクCLIを使用し、ループバック上で相互TLS、署名付き記事と返信の同期、停止後の再同期を試験する。
+
+試験成功時の `X86-LINK.json` は、`liner-notes-debian12-i386-installed-link` または `liner-notes-opensuse-i586-installed-link` に保存される。証跡には対象SHA、本体とリンクパッケージのハッシュ、両BBSの実行ファイルのハッシュ、ネイティブのビルドOSと実際に試験したコンテナのOSを記録する。Tumbleweedでは両者のスナップショットが異なる場合がある。zypperの試験は公式イメージで4パッケージの新規導入・同一版再導入・削除・再導入と、設定・合成データの保持を検査する。
+
+|対象|完全な受入に追加で必要な証跡|
+|---|---|
+|FreeBSD 14 i386|private rootのpkg試験に加え、隔離したFreeBSD環境でmaintainer scriptを実行する新規導入・更新、作成したアカウントと所有権、サービス寿命、復元、32bit局と64bit局の実リンク通信を確認する。|
+|Debian 12 i386|APTとリンクのコンテナ試験に加え、systemdが起動した隔離OSで候補パッケージのサービス起動・停止と更新・復元を確認する。Bookworm標準のAppArmorでは追加ポリシーに適合するパーサーがない。|
+|openSUSE i586|zypperとリンクのコンテナ試験に加え、旧版からの更新、systemdが起動した隔離OSで候補サービスの寿命、更新・復元を確認する。|
+
+同じSHAのSQLite往復、各OSのサービス・トランザクション、アーキテクチャ間のリンク通信などの必須検査がすべて揃った時点で、Release Setが要求するOS別の `X86-ACCEPTANCE.json` と照合する。`X86-LINK.json` 単独では `require_x86` の配布条件を満たさない。
 
 ## ローカル検証の範囲
 

@@ -778,8 +778,11 @@ static ArticleOutcome browse_notes(const ArticleActor *actor,uint32_t board,uint
         id=descending?id-1:id+1;
         if(!visible || (!flat && (root?(entry.root!=root || !entry.parent):entry.parent!=0)))continue;
         if(query && !strstr(entry.title,query))continue;
-        if(unread && members_seen(actor->user,current))continue;
-        if(members_broken())return ARTICLE_READ_STATE_STORAGE;
+        if(unread) {
+            int seen=members_seen(actor->user,current);
+            if(members_broken())return ARTICLE_READ_STATE_STORAGE;
+            if(seen)continue;
+        }
         add_summary(out,current,&entry);
     }
     out->next=id<=count?id:0;
@@ -952,8 +955,11 @@ static ArticleOutcome news_articles(const ArticleActor *actor,uint32_t board,Art
         if(hidden<0)return ARTICLE_STORAGE;
         if(hidden || !article.created || article.created<since ||
            (until && article.created>until))continue;
-        if(unread && members_seen(user,id))continue;
-        if(unread && members_broken())return ARTICLE_READ_STATE_STORAGE;
+        if(unread) {
+            int seen=members_seen(user,id);
+            if(members_broken())return ARTICLE_READ_STATE_STORAGE;
+            if(seen)continue;
+        }
         add_summary(out,id,&article);
     }
     out->next=id<=count?id:0;
@@ -1043,6 +1049,23 @@ ArticleOutcome article_find(const ArticleActor *actor,const ArticleFilter *filte
     policy_context(NULL);
     if(result!=ARTICLE_OK)memset(out,0,sizeof(*out));
     return result;
+}
+
+ArticleOutcome article_board_titles(const ArticleActor *actor,uint32_t board,uint32_t start,
+                                    const char *query,ArticlePage *out) {
+    ArticleFilter filter={board,ARTICLE_HERE,"*",query};
+    ArticleOutcome status=query && *query?article_find(actor,&filter,start,out):
+                                          article_browse_board(actor,board,start,0,out);
+    if(status!=ARTICLE_OK)return status;
+    for(unsigned i=0;i<out->count;i++) {
+        int seen=actor && actor->user && members_seen(actor->user,out->rows[i].id);
+        if(members_broken()) {
+            memset(out,0,sizeof(*out));
+            return ARTICLE_READ_STATE_STORAGE;
+        }
+        if(!seen)out->unread_mask|=1u<<i;
+    }
+    return ARTICLE_OK;
 }
 
 static ArticleOutcome scan_articles(const ArticleActor *actor,const ArticleFilter *filter,

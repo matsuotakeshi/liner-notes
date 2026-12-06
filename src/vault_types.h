@@ -1,0 +1,34 @@
+#ifndef LINER_VAULT_TYPES_H
+#define LINER_VAULT_TYPES_H
+#include "principal.h"
+#include <stddef.h>
+#include <stdint.h>
+#define VAULT_ID_MAX 0x7ffffffeu
+#define VAULT_MAX_FILES 2000
+#define VAULT_MAX_BYTES (1024u*1024u*1024u)
+#define VAULT_TOTAL_BYTES (16ULL*1024*1024*1024)
+#define VAULT_BATCH_BYTES (16ULL*1024*1024*1024)
+#define VAULT_CHUNK 768
+#define VAULT_BLOCK 65536
+#define VAULT_MAX_EVENTS 10000
+#define VAULT_CATEGORY_BYTES 48
+#define VAULT_UPLOADS 24
+#define VAULT_UPLOADS_PER_SUBJECT 2
+typedef enum { VAULT_OK,VAULT_DENIED,VAULT_NOT_FOUND,VAULT_INVALID,VAULT_BUSY,VAULT_STORAGE,VAULT_LIMIT } VaultResult;
+typedef struct {
+    uint32_t id,size; uint64_t created;int ascii;
+    unsigned char sha256[32];
+    char name[128],description[256],publisher[80],category[VAULT_CATEGORY_BYTES+1];
+} VaultEntry;
+typedef struct {
+    uint32_t sequence,file; uint64_t at;
+    char action,actor[80],before[241],after[241];
+} VaultEvent;
+typedef struct { char name[VAULT_CATEGORY_BYTES+1]; uint32_t count; } VaultCategory;
+typedef struct { char name[49],read[65],upload[65],display[81],info[8193],sigop[80]; int can_upload,can_manage,menu,locked;unsigned order,keep; } VaultBoard;
+enum { VAULT_UPLOAD_ACTIVE=1, VAULT_UPLOAD_COMMITTED=2, VAULT_UPLOAD_CANCELLED=3 };
+typedef struct { uint32_t id,size,received; int state; unsigned char sha256[32]; } VaultUpload;
+typedef struct Vault Vault;
+typedef enum { VAULT_SEARCH_ALL, VAULT_SEARCH_NAME, VAULT_SEARCH_DESCRIPTION } VaultSearchField;
+void vault_hex(const unsigned char hash[32],char text[65]);
+#endif

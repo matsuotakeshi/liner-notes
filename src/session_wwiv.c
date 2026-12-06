@@ -25,7 +25,18 @@ void wwiv_enter(Session *s) {
 
 void wwiv_tick(Session *s) {
     WwivUi *u=wwiv_state(s);
-    if(!u->restore || !s->core.user || s->core.pending || s->core.closing)return;
+    if(!s->core.user || s->core.pending || !s->core.active || s->core.closing)return;
+    if(u->seen_article) {
+        if(s->connection.io.drained && !s->connection.io.drained(s->connection.io.context))return;
+        OperationRequest *q=mmm_request(s,'s');
+        if(q) {
+            q->board=u->seen_board;q->role_board=s->core.board;q->number=u->seen_article;
+        }
+        u->seen_article=u->seen_board=0;
+        if(!q || !mmm_submit(s,q,JOB_WWIV_SEEN))mmm_prompt(s);
+        return;
+    }
+    if(!u->restore)return;
     u->restore=0;
     if(!wwiv_setting(s,WWIV_MENU_GET,NULL,0)) {
         wwiv_menu(s,0);mmm_prompt(s);
@@ -41,6 +52,7 @@ int wwiv_keep_board(const Session *s) {
 void wwiv_refresh(Session *s) {
     WwivUi *u=wwiv_state(s);
     u->dir_count=0;u->board_next=u->title_next=0;
+    u->seen_article=u->seen_board=0;
     if(u->question==WWIV_PAGE_MORE) {
         OPENSSL_cleanse(u->article_page,sizeof(u->article_page));u->page_offset=0;
         u->question=WWIV_NO_QUESTION;
@@ -172,6 +184,7 @@ void wwiv_help(Session *s,const char *topic) { (void)topic;wwiv_menu(s,1); }
 
 int wwiv_prompt(Session *s) {
     const WwivUi *u=wwiv_view(s);const MmmUi *m=&u->common;
+    if(u->seen_article)return 1;
     if(m->input==INPUT_EDITOR) { mmm_say(s,"Edit (? /HELP)> ","編集 (? /HELP)> ");return 1; }
     if(m->input==INPUT_BODY) { session_impl_queue_text(s,"> ");return 1; }
     if(m->input!=INPUT_NONE)return 0;
@@ -302,10 +315,11 @@ static void reading_line(Session *s,WwivCommand c) {
     else mmm_bad_service_command(s);
 }
 
-static void mark_body_seen(Session *s) {
-    if(!s->core.active || s->core.closing)return;
-    OperationRequest *q=mmm_request(s,'s');
-    if(q) { q->board=read_board(s);q->role_board=s->core.board;q->number=mmm_view(s)->article;mmm_submit(s,q,JOB_WWIV_SEEN); }
+static void await_body_output(Session *s) {
+    if(!s->core.active || s->core.closing || !s->core.user)return;
+    WwivUi *u=wwiv_state(s);
+    u->seen_article=u->common.article;
+    u->seen_board=read_board(s);
 }
 
 static void page_body(Session *s) {
@@ -318,7 +332,7 @@ static void page_body(Session *s) {
     else {
         u->question=WWIV_NO_QUESTION;u->page_offset=0;
         OPENSSL_cleanse(u->article_page,sizeof(u->article_page));
-        mark_body_seen(s);
+        await_body_output(s);
     }
     OPENSSL_cleanse(out,sizeof(out));
 }
@@ -715,7 +729,7 @@ void wwiv_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
                 u->page_offset=0;page_body(s);
             } else {
                 session_impl_queue_text(s,result.body);session_impl_queue_text(s,"\r\n");
-                mark_body_seen(s);
+                await_body_output(s);
             }
         } else mmm_say(s,"Message unavailable.\r\n","記事を表示できません。\r\n");
         break;

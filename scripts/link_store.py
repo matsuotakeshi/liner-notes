@@ -120,12 +120,19 @@ class Store:
         if not 1<=limit<=4:raise ValueError('Invalid batch size')
         row=self.db.execute("SELECT seq FROM sqlite_sequence WHERE name='events'").fetchone();latest=row[0] if row else 0
         if after>latest:raise ValueError('Peer cursor is ahead of this store; reconcile restored link DB')
-        rows=self.db.execute('SELECT seq,board,origin,envelope FROM events WHERE seq>? ORDER BY seq LIMIT 256',(after,)).fetchall()
+        # Scan bounded metadata, then materialize only the authorized envelopes.
+        # The cursor can advance past unshared records without loading their bodies.
         events=[];cursor=after
-        for seq,board,origin,envelope in rows:
-            cursor=seq
-            if board in self.peers[peer]['boards'] and board in self.origins.get(origin,{}).get('boards',set()):events.append(json.loads(envelope))
-            if len(events)==limit:break
+        rows=self.db.execute('SELECT seq,board,origin FROM events WHERE seq>? ORDER BY seq LIMIT 256',(after,))
+        try:
+            for seq,board,origin in rows:
+                cursor=seq
+                if board in self.peers[peer]['boards'] and board in self.origins.get(origin,{}).get('boards',set()):
+                    envelope=self.db.execute('SELECT envelope FROM events WHERE seq=?',(seq,)).fetchone()[0]
+                    events.append(json.loads(envelope))
+                    if len(events)==limit:break
+        finally:
+            rows.close()
         return events,cursor
     def pending(self,limit=64,after=0):
         return [(seq,json.loads(raw)['event']) for seq,raw in self.db.execute('SELECT seq,envelope FROM events WHERE applied=0 AND seq>? AND seq NOT IN (SELECT seq FROM retry WHERE until>?) ORDER BY seq LIMIT ?',(after,int(time.time()),limit))]

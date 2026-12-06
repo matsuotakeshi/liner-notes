@@ -11,9 +11,9 @@
 #include "zmodem_host.h"
 #include "editor_view.h"
 #include "form_flow_core.h"
-#include "members.h"
-#include "profile_store.h"
-#include "vault_bridge.h"
+#include "registration_policy.h"
+#include "member_fields.h"
+#include "vault_commands.h"
 #include "chat.h"
 #include "batch_protocol.h"
 #include "date_filter.h"
@@ -824,7 +824,6 @@ static void command(Session *s,char *text) {
         break;
     case MMM_LOGOUT:
         if(session_logout(s)) {
-            s->ui_binding.active->cleanup(s,0,0);
             mmm_menu(s,1);
         }
         break;
@@ -1271,15 +1270,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         else { m->conference_automatic=0;mmm_say(s,"Conference unavailable.\r\n","一行会議を利用できません。\r\n"); }
         mmm_prompt(s);return;
     }
-    if(job==JOB_CHAT && m->chat_kicked) { m->chat_kicked=0;mmm_prompt(s);return; }
     if(r->auth>0 && projection.status==SESSION_RESULT_OK) {
         mmm_load_preferences(s,r);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
-        if(board_feature_enabled("chat")) {
-            chat_register(s->core.id,s->core.user,r->chat_login,r->chat_name,session_chat_event,s,&r->chat_preferences);
-            chat_admin(s->core.id,r->chat_admin);
-        }
         char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);
         session_impl_queue_text(s,message);
         m->screen=MAIN_SCREEN;
@@ -1566,6 +1560,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
 static SessionUiSnapshot snapshot(const Session *s) {
     const MmmUi *m=mmm_view(s);
     return (SessionUiSnapshot){.language=m->language,.menu=1,
+        .hold_input=wwiv_active(s) && wwiv_view(s)->seen_article!=0,
         .secret=m->input==INPUT_PASSWORD || m->input==INPUT_BOARD_PASSWORD || m->input==INPUT_FILE_PASSWORD ||
                  (big_model_active(s) && big_model_secret(s)) || (wani_active(s) && wani_secret(s)) ||
                  (net_cock_active(s) && net_cock_secret(s)) || (wwiv_active(s) && wwiv_secret(s)) ||
@@ -1609,7 +1604,6 @@ static int can_leave(const Session *s) {
 
 static void cleanup(Session *s,int reason,int notify_revocation) {
     Language language=mmm_view(s)->language;
-    if(reason!=2)chat_disconnect(s->core.id);
     if(ktbbs_active(s))ktbbs_clear_page(s);
     if(big_model_active(s))big_model_clear_page(s);
     OPENSSL_cleanse(mmm_state(s),s->ui_binding.active->state_size);
@@ -1638,10 +1632,8 @@ static void prepare(Session *s,OperationRequest *q) { q->board=s->core.board; }
 static int preferences(const Session *s,OperationRequest *q) { (void)s;(void)q;return 0; }
 static uint64_t signature(const Session *s) { (void)s;return 0; }
 static void chat_kick(Session *s) {
-    MmmUi *m=mmm_state(s);
-    chat_leave(s->core.id);m->chatting=0;m->screen=MAIN_SCREEN;
-    if(m->job==JOB_CHAT)m->chat_kicked=1;
-    mmm_say(s,"You were removed from chat.\r\n","チャットから退出しました。\r\n");mmm_prompt(s);
+    mmm_state(s)->chatting=0;
+    mmm_say(s,"Your chat connection was closed.\r\n","チャット接続を終了しました。\r\n");
 }
 static NotificationAudience mail_audience(const Session *s) {
     const MmmUi *m=mmm_view(s);

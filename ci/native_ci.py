@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 
@@ -145,6 +146,25 @@ def validate_remote_directory(target, directory):
     return directory
 
 
+def copy_offline_ssh_wheels(host, key, directory, log, cancelled):
+    # Download only the locked, architecture-independent wheels on the
+    # controller. OS-specific crypto modules remain on their own guest.
+    with tempfile.TemporaryDirectory(prefix="ln-ssh-wheels-") as temporary:
+        env = Path(temporary) / "venv"
+        dest = Path(temporary) / "wheels"
+        dest.mkdir()
+        run_setup([sys.executable, "-m", "venv", str(env)], log, cancelled)
+        run_setup([str(env / "bin/python"), "-m", "pip", "--isolated", "download",
+                   "--disable-pip-version-check", "--index-url", "https://pypi.org/simple",
+                   "--no-deps", "--only-binary=:all:", "--require-hashes",
+                   "-r", str(ROOT / "ci/native-ssh-wheel-requirements.txt"),
+                   "--dest", str(dest)], log, cancelled, timeout=120)
+        wheels = sorted(dest.iterdir())
+        if not wheels or any(not p.name.endswith("-py3-none-any.whl") for p in wheels):
+            raise ValueError("Expected portable wheels for the SSH test client")
+        run_setup(["scp", *ssh_options(key), *wheels, host + ":" + directory + "/"], log, cancelled)
+
+
 def execute_target(target, archive, digest, sha, output, cancelled, suite="core", *, telnet_start_timeout=None):
     started = time.monotonic()
     result = {"target": target, "source_sha": sha, "archive_sha256": digest, "suite": suite,
@@ -177,6 +197,8 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             validate_remote_directory(target, directory)
             result["remote_directory"] = directory
             run_setup(["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"], log, cancelled)
+            if suite == "ssh" and target in ("freebsd", "solaris"):
+                copy_offline_ssh_wheels(host, key, directory, log, cancelled)
             if suite == "x86-package":
                 run_setup(["scp", *ssh_options(key), str(ROOT / "build/x86-amd64-backup.tar.gz"),
                            host + ":" + directory + "/x86-amd64-backup.tar.gz"], log, cancelled)

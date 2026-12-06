@@ -54,9 +54,9 @@ static SessionUiSnapshot snapshot(const Session *s) {
 }
 void session_rtbbs_cleanup(Session *s,int reason,int notify) {
     Language language=rtbbs(s)->presentation.ui.language;int menu=rtbbs(s)->presentation.ui.enabled;
-    if(reason!=2)chat_disconnect(s->core.id);
     OPENSSL_cleanse(rtbbs(s),sizeof(*rtbbs(s)));
-    if(reason==1) {
+    if(reason==1 || reason==SESSION_UI_LOGOUT) {
+        rtbbs(s)->initialized=1;rtbbs(s)->presentation.menu_mode=1;
         rtbbs(s)->presentation.ui.language=language;rtbbs(s)->presentation.ui.enabled=menu;
         if(notify)session_impl_emit(s,"ERR session revoked\r\n");
     }
@@ -151,7 +151,6 @@ void session_impl_selection_reset(Session *s) {
     batch_reset(&rtbbs(s)->files.batch);
     vault_navigation_reset(&rtbbs(s)->files.vault);
     rtbbs(s)->presentation.game_menu=0;rtbbs(s)->files.vault_mode=0;
-    session_core_clear_vault_grants(&s->core);
     profile_form_target(&rtbbs(s)->reading.profile_form,0);profile_walk_reset(&rtbbs(s)->reading.profile_walk);
     rtbbs(s)->conversation.talk_once=rtbbs(s)->conversation.talk_return_editor=rtbbs(s)->conversation.status_pending=rtbbs(s)->conversation.memo_input=0;
     rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=rtbbs(s)->conversation.outside_talk=0;

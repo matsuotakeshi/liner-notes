@@ -60,6 +60,30 @@ def run(*args, **kwargs):
     subprocess.run(args, check=True, **kwargs)
 
 
+def optional_output(*args):
+    try:
+        return output(*args) or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def freebsd_link_tls(interpreter, source):
+    # Only run a versioned system Python, never the launcher or a shell command.
+    observed = None
+    if interpreter and re.fullmatch(r'/usr/local/bin/python3\.[0-9]+', interpreter):
+        observed = optional_output(interpreter, '-I', '-B', '-c',
+                                   'import ssl; print(ssl.OPENSSL_VERSION)')
+    return dict(interpreter=interpreter, source=source, openssl=observed)
+
+
+def freebsd_packaged_link_tls(package):
+    # Read the packaged command without running it. Its interpreter can differ
+    # from the preflight result if the Ports Python flavor changes.
+    launcher = output('tar', '-xOf', str(package), '*/bin/liner-notes-link')
+    match = re.search(r'^exec "(/usr/local/bin/python3\.[0-9]+)" -B ', launcher, re.MULTILINE)
+    return freebsd_link_tls(match[1] if match else None, 'packaged_link_launcher')
+
+
 def inventory(target):
     if struct.calcsize('P') != 4 or platform.machine() not in ('i386', 'i486', 'i586', 'i686', 'x86_64'):
         raise ValueError('32-bit x86 userland required')
@@ -96,6 +120,13 @@ def inventory(target):
             probe = subprocess.run(['pkg-config', '--modversion', dependency], text=True, capture_output=True, timeout=15)
             result['libraries'][dependency] = probe.stdout.strip() if probe.returncode == 0 else 'missing'
     if target == 'freebsd14-i386':
+        suffix = re.search(r'-p([0-9]+)$', os_version)
+        result['freebsd_base'] = dict(userland=os_version,
+                                      patch_suffix=int(suffix[1]) if suffix else None,
+                                      openssl=optional_output('/usr/bin/openssl', 'version'))
+        python = optional_output('/usr/bin/make', '-C', str(ROOT / 'ports/comms/liner-notes'),
+                                 'PORTSDIR=/usr/ports', 'PYTHON_VERSION=python3.12', '-V', 'PYTHON_CMD')
+        result['link_python_tls'] = freebsd_link_tls(python, 'ports_configuration')
         framework = Path('/usr/ports/Mk/bsd.port.mk')
         if framework.is_file():
             result['ports_framework_sha256'] = sha256(framework)
@@ -210,6 +241,8 @@ def build(target, source, info, compiler):
     run(str(abi_probe))
     packages = (freebsd_package(source, digest, dest) if target == 'freebsd14-i386'
                 else linux_packages(target, dest))
+    if target == 'freebsd14-i386':
+        info['link_python_tls'] = freebsd_packaged_link_tls(packages['liner-notes'])
     base_version = json.loads((ROOT / 'docs/manual/manifest.json').read_text(encoding='utf8'))['version']
     version = base_version
     if target == 'debian12-i386':

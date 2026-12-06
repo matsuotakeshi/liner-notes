@@ -110,10 +110,12 @@ async def run_locked(settings,database):
             async with asyncio.timeout(5):
                 raw=await reader.readline()
                 if len(raw)>1024:raise ValueError('Control request too large')
-                request=json.loads(raw);action=request.get('action');peer=request.get('peer')
+                request=json.loads(raw)
+                if not isinstance(request,dict):raise ValueError('Expected a control object')
+                action=request.get('action');peer=request.get('peer')
                 if action not in ('status','pause','resume','retry'):raise ValueError('Unknown control action')
                 if action!='status':
-                    if peer not in peers:raise ValueError('Unknown peer')
+                    if not isinstance(peer,str) or peer not in peers:raise ValueError('Unknown peer')
                     with store.db:
                         if action=='pause':store.db.execute('INSERT OR IGNORE INTO paused_peers VALUES(?)',(peer,))
                         elif action=='resume':store.db.execute('DELETE FROM paused_peers WHERE peer=?',(peer,))

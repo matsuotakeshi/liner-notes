@@ -1,6 +1,7 @@
 #ifndef MEMBERS_H
 #define MEMBERS_H
 #include <stdint.h>
+#include "registration_policy.h"
 #include "content_limits.h"
 #include "chat_preferences.h"
 typedef struct { uint32_t board,parent,revision; char title[81],body[CONTENT_BODY+1]; } MemberDraft;
@@ -10,9 +11,7 @@ int members_store_draft(uint32_t user,const MemberDraft *draft,uint32_t expected
 int members_open(const char *path);
 void members_close(void);
 void members_registration_form(int);
-int members_detailed_form(void);
 void members_id_mode(int);
-int members_auto_ids(void);
 int members_id_format(const char *,unsigned);
 uint32_t members_find(const char *);
 uint32_t members_count(void);
@@ -53,6 +52,5 @@ int members_compact(const char *output);
 /* Durable rights updates: 1 changed, 2 unchanged, 0 invalid, -1 storage. */
 int members_rights(uint32_t user,uint32_t actor,int level,uint32_t groups);
 int members_approve(uint32_t user,uint32_t actor);
-int members_registration_mode(void);
 void members_registration(int mode); /* 0 open, 1 approval, 2 closed */
 #endif

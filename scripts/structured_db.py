@@ -49,6 +49,23 @@ def encode(kind,row):
     if not 128<=n<=262400:raise ValueError('Invalid row length')
     title,body,login=(x.encode('utf8') if isinstance(x,str) else x for x in (title,body,login))
     if len(title)>80 or len(body)>262144 or len(login)>32:raise ValueError('Invalid row fields')
+    if kind==1 and len(attr)==64:
+        compact=bool(struct.unpack_from('<I',attr)[0]&0x80000000)
+        expected=144+len(body) if compact else 1168
+    elif kind==2 and 48<=len(attr)<=112:
+        tag=chr(attr[0])
+        attachments=attr[2] if tag in 'ux' else int(tag in 'tv')
+        if attachments>16 or len(attr)!=48+4*attachments:
+            raise ValueError('Invalid mail attachment layout')
+        compact=tag in 'swrdctvagux'
+        expected=128+len(body)+4*attachments if compact else 1152
+    elif kind==3:
+        compact=event==ord('d')
+        expected=max(128,116+len(body)) if compact else 1152 if event==ord('D') else 128
+    else:
+        raise ValueError('Invalid row format')
+    if n!=expected or (not compact and len(body)>1024):
+        raise ValueError('Invalid record body length')
     r=bytearray(n)
     def put(at,num):struct.pack_into('<I',r,at,num&0xffffffff)
     if kind==1:

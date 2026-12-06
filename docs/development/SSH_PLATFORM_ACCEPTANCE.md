@@ -252,3 +252,32 @@ Rocky Enforcing run also failed. The separate causes, direct-server evidence,
 FreeBSD preparation outcome and follow-up gates are recorded in
 [platform failure investigation](PLATFORM_FAILURES_20261120.md). Do not treat
 previous Hosted successes or dependency imports as these native acceptances.
+
+
+## Test clients for the 0.77 candidate
+
+The Embedded SSH Native Acceptance controller uses the same Python venv support
+and HTTPS access to PyPI as its 32-bit package workflow. After exact-main admission it
+downloads the two pure-Python wheels pinned by name, version and SHA-256 in
+`ci/native-ssh-wheel-requirements.txt`. It transfers them into the per-run
+directory next to the extracted source. The private guest venv installs those
+wheels offline with hash verification, then checks the full common SSH test
+requirements, including its ABI-specific dependencies. Guest system Python and
+packages retain their existing configuration.
+
+On Solaris keep the previously prepared, hash-checked PyNaCl wheel described in
+[the Solaris preparation record](PLATFORM_FAILURES_20261120.md). Its legacy
+manifest is installed first in the new venv. The controller's pinned Paramiko
+then replaces the legacy client before import or use. On FreeBSD the native
+cryptography, bcrypt and PyNaCl packages are provided by the OS. Missing
+dependencies, mismatched hashes or lack of Ed25519 support fail the run. For a
+direct, isolated test, download the same wheels with
+`python3 -m pip download --no-deps --only-binary=:all: --require-hashes -r ci/native-ssh-wheel-requirements.txt -d /path/to/run`
+on a machine with PyPI access, then copy both wheels into the guest run directory
+containing `source/`.
+
+Debian, Rocky and Ubuntu amd64 continue to install `tests/ssh-requirements.txt`
+in a new private venv. The 32-bit package and Bookworm compatibility jobs test
+their distribution-provided Python clients with RSA/SHA-1 signatures disabled.
+The resulting native SSH and distribution-compatibility receipts describe
+different test environments.

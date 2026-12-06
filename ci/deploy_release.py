@@ -38,7 +38,7 @@ GATES = {
     'deployment': ('deployment-safety.yml', 'push', 'Test closed deployment policy and isolated three-node transactions', None),
     'freebsd_upgrade': ('freebsd-upgrade-acceptance.yml', 'workflow_run', 'Verify full package upgrade in a disposable VNET jail', 'liner-notes-freebsd-upgrade'),
     'solaris': ('solaris-build-test.yml', 'schedule', 'Build and test exact main using the existing Solaris CI account', 'native-ci-solaris-results'),
-    'selinux': ('selinux.yml', 'push', 'Verify the installed root-owned acceptance helper and run exact main', 'selinux-native-acceptance'),
+    'selinux': ('selinux.yml', 'push', 'Acquire Rocky and run the exact-main Enforcing acceptance', 'selinux-native-acceptance'),
     'doctor': ('doctor.yml', 'push', 'Read-only, malformed configuration, WAL and policy tests', 'doctor-evidence'),
 }
 
@@ -65,12 +65,13 @@ def artifact_json(artifact, basename, optional=False):
     return json.loads(content) if content is not None else None
 
 
-def successful_execution(jobs, step, minimum=1):
+def successful_execution(jobs, step, minimum=1, *, previous_names=()):
     require(isinstance(jobs.get('jobs'), list) and jobs.get('total_count', 0) <= 100, 'Incomplete CI job evidence')
     if step is None:
         require(jobs['jobs'] and all(j.get('conclusion') == 'success' for j in jobs['jobs']), 'Required CI was skipped/failed')
         return
-    executed = [j for j in jobs['jobs'] if any(s.get('name') == step and s.get('conclusion') == 'success' for s in j.get('steps', []))]
+    accepted_names = (step, *previous_names)
+    executed = [j for j in jobs['jobs'] if any(s.get('name') in accepted_names and s.get('conclusion') == 'success' for s in j.get('steps', []))]
     require(len(executed) >= minimum and all(j.get('conclusion') == 'success' for j in executed), 'Required tests were not actually executed')
 
 
@@ -224,7 +225,9 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         else:
             run_id = latest_full_run(runs, gate_sha, event, label)
         jobs = api(f'repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100')
-        successful_execution(jobs, step, 2 if label == 'linux' else 1)
+        # Older release commits used the original name for the same native gate.
+        previous_names = ('Verify the installed root-owned acceptance helper and run exact main',) if label == 'selinux' else ()
+        successful_execution(jobs, step, 2 if label == 'linux' else 1, previous_names=previous_names)
         if label == 'connectivity':
             fresh_connectivity(jobs, step=step)
         if label == 'deployment':

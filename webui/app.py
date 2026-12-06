@@ -23,6 +23,7 @@ from .transfers import ResumeRecords
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
+MAX_EVENT_STREAMS = 4
 
 
 class TemplateError(Exception):
@@ -36,6 +37,7 @@ class WebSession:
     member: int = 0
     csrf: str = field(default_factory=lambda:secrets.token_urlsafe(32))
     events: deque = field(default_factory=lambda:deque(maxlen=100))
+    event_streams: int = 0
     terminal: bool = False
     terminal_ws: object = None
     downloads: dict = field(default_factory=dict)
@@ -662,9 +664,12 @@ def create_app(config):
         protocols={part.strip() for part in request.headers.get('Sec-WebSocket-Protocol','').split(',')}
         if 'csrf.'+session.csrf not in protocols:raise web.HTTPForbidden()
         ident=request.cookies.get(cookie,'')
+        if session.event_streams>=MAX_EVENT_STREAMS:
+            raise web.HTTPTooManyRequests(text='Notification stream limit reached')
         ws=web.WebSocketResponse(protocols=('liner-notes-v1',),heartbeat=30,max_msg_size=4096)
-        await ws.prepare(request)
+        session.event_streams+=1
         try:
+            await ws.prepare(request)
             while not ws.closed and not session.bridge.closed:
                 if sessions.get(ident) is not session:break
                 if session.member and session.bridge.state.get('user') != session.member:break
@@ -675,7 +680,9 @@ def create_app(config):
                     if msg.type in (WSMsgType.CLOSE,WSMsgType.CLOSED,WSMsgType.ERROR):break
                 except asyncio.TimeoutError:pass
             if not ws.closed and sessions.get(ident) is session:await ws.send_json({'closed':True})
-        finally:await ws.close()
+        finally:
+            session.event_streams-=1
+            if ws.prepared:await ws.close()
         return ws
 
     async def terminal(request):

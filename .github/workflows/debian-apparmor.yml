@@ -15,7 +15,8 @@ jobs:
   accept:
     if: github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 16
+    # The shared VM coordinator can wait up to 40 minutes for Debian.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,32 +26,18 @@ jobs:
         env:
           RUN_ENFORCE: ${{ inputs.enforce }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          ssh_args=(-i /home/ci/.ssh/id_ed25519_debian_ci -o IdentitiesOnly=yes -o BatchMode=yes
-            -o PasswordAuthentication=no -o StrictHostKeyChecking=yes -o ConnectTimeout=10
-            -o ServerAliveInterval=10 -o ServerAliveCountMax=3 ci-test@10.0.0.59)
-          mkdir -p apparmor-evidence
-          ssh "${ssh_args[@]}" 'cat /etc/os-release; uname -r
-            for item in /sys/kernel/security/lsm /sys/module/apparmor/parameters/enabled; do
-              if test -r "$item"; then cat "$item"; else printf "Unreadable: %s\n" "$item"; fi
-            done
-            if test -r /etc/ssh/ssh_host_ed25519_key.pub; then
-              ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub
-            fi
-            if test -x /usr/sbin/apparmor_parser; then /usr/sbin/apparmor_parser --version; fi' |
-            tee apparmor-evidence/inventory.txt
-          if [[ "$RUN_ENFORCE" = true ]]; then
-            read -r expect _ < <(sha256sum ci/apparmor_root.py)
-            actual=$(ssh "${ssh_args[@]}" 'sha256sum /usr/local/libexec/liner-notes-apparmor-ci')
-            test "${actual%% *}" = "$expect"
-            ssh "${ssh_args[@]}" "sudo -n /usr/local/libexec/liner-notes-apparmor-ci '$GITHUB_SHA'" |
-              tee apparmor-evidence/enforce.json
-            python3 -c 'import json,os; r=json.load(open("apparmor-evidence/enforce.json")); assert r["source_sha"]==os.environ["GITHUB_SHA"] and r["apparmor_file_boundaries_verified"] is True'
-          else
-            echo 'Inventory only. Enforce acceptance was not run.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+          sys.path.insert(0, "ci")
+          from native_ci import require_trusted_main, vm_scope
+
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          require_trusted_main(os.environ, os.environ["GITHUB_SHA"], head, "debian13")
+          with vm_scope("debian13"):
+              subprocess.run(["bash", "ci/debian-apparmor-acceptance.sh"], check=True, timeout=900)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:

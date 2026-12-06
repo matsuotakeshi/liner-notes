@@ -31,9 +31,10 @@ class Core:
         if self.bridge.state['board']!=board or 'ERR ' in result['text'] or self.bridge.state.get('secret'):raise ValueError('Shared board is not available to link account')
     async def snapshot(self,cursor,body=False):
         result=await self.bridge.command(('LINKSNAP ' if body else 'LINKSCAN ')+str(cursor));text=result['text']
-        if re.search(r'^LINK END\r?$',text,re.M):return None
         match=re.search(r'^LINK ITEM (\d+) (\d+) (\d+) (LIVE|WITHDRAWN|HIDDEN) (\S+) (\S+) (\d+)\r\nAUTHOR ([^\r\n]*)\r\nTITLE ([^\r\n]*)\r\nBODY (\d+)\r\n',text,re.M)
-        if not match:raise ValueError('Shared-board snapshot failed')
+        if not match:
+            if re.search(r'^LINK END\r?$',text,re.M):return None
+            raise ValueError('Shared-board snapshot failed')
         n=int(match[10]);body=text[match.end():].encode('utf8')[:n]
         if len(body)!=n:raise ValueError('Incomplete shared-board body')
         return dict(id=int(match[1]),parent=int(match[2]),created=int(match[3]),state=match[4],origin=match[5],article=match[6],revision=int(match[7]),author=match[8],title=match[9],body=body.decode('utf8'))
@@ -89,6 +90,14 @@ async def export_board(store,core,board,local,budget=128):
             with store.db:store.db.execute('INSERT INTO local_articles VALUES(?,?,?,?,?,?) ON CONFLICT(board,local_id) DO NOTHING',(board,item['id'],key,previous['revision'],previous['title'],previous['kind'] in ('withdraw','tombstone')))
         if previous and previous['kind'] in ('withdraw','tombstone'):continue
         if previous and item['state']!='WITHDRAWN' and item['title']==previous['title']:continue
+        if not previous and item['state']=='LIVE':
+            # LINKSNAP is a cursor query. Bind the body to the selected local
+            # article again after the asynchronous metadata read.
+            current=await core.snapshot(item['id'],body=True)
+            if (not current or current['id']!=item['id'] or
+                    current['origin']!='-' or current['state']=='HIDDEN'):
+                continue
+            item=current
         parent=None
         if item['parent']:
             p=await core.snapshot(item['parent'])
@@ -98,7 +107,6 @@ async def export_board(store,core,board,local,budget=128):
         if not previous:
             kind='post';revision=1
             if tombstone:item=dict(item,title='Withdrawn',body='[Article withdrawn at origin]\r\n')
-            else:item=await core.snapshot(item['id'],body=True)
         elif item['state']=='WITHDRAWN':kind='withdraw';revision=previous['revision']+1
         elif item['title']!=previous['title']:kind='title';revision=previous['revision']+1
         else:continue

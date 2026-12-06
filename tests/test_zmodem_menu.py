@@ -197,8 +197,7 @@ def personal_file_checks(server, bob, sender, source, spool):
 
 
 def ssh_personal_check(binary, root, data, members, helper, spool, sender, source):
-    import paramiko
-    from ssh_screen import Screen
+    from ssh_screen import Screen, loopback_transport
     from test_ssh_transport import port
 
     class BinaryScreen(Screen):
@@ -224,7 +223,7 @@ def ssh_personal_check(binary, root, data, members, helper, spool, sender, sourc
                     telnet=True, language='en', options=options)
     transport = None
     try:
-        transport = paramiko.Transport(('127.0.0.1', ssh_port))
+        transport = loopback_transport(ssh_port)
         transport.start_client(timeout=10)
         assert transport.get_remote_server_key().get_base64() == host.with_suffix('.pub').read_text().split()[1]
         transport.auth_password('alice', PASSWORD)

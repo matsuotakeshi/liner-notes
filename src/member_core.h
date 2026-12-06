@@ -3,8 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "chat_preferences.h"
-#include "profile_store.h"
-#include "application_repository.h"
+#include "member_fields.h"
 
 /* Internal, worker-owned account service. Trusted session supplies its
  * authenticated ID/epoch; no caller admin flag or cached authorization. No
@@ -122,7 +121,7 @@ MemberOutcome member_core_chat_preferences(const MemberActor *,ChatPreferenceAct
  * actor and live compatibility policy are checked for each write. Text is a
  * borrowed NUL-terminated string; field validation/UTF-8, durable journal and
  * audit attribution remain in profile_store. No private text is returned.
- * Profile fields and the shared buffer use profile_store.h field identifiers.
+ * Profile fields and the shared buffer use member_fields.h field identifiers.
  * Visibility excludes the buffer; mode 0=private, 1=members, 2=birthday month/day.
  * Only successful visibility updates require the adapter's board refresh. */
 MemberOutcome member_core_profile_set(const MemberActor *,unsigned field,const char *text);

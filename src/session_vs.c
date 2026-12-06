@@ -6,8 +6,7 @@
 #include "date_filter.h"
 #include "editor_core.h"
 #include "editor_view.h"
-#include "store_limits.h"
-#include "vault_bridge.h"
+#include "vault_commands.h"
 #include "chat.h"
 #include <openssl/crypto.h>
 #include <stdio.h>

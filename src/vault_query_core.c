@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_query_core.h"
+#include "vault.h"
 #include "runtime_limits.h"
 #include <string.h>
 

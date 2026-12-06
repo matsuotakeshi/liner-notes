@@ -9,6 +9,7 @@ typedef struct Session Session;
 typedef struct {
     Language language;
     int menu,secret,editing,chatting,chat_pending,automatic,redraw;
+    int hold_input; /* Retain transport input until the adapter finishes its current output. */
 } SessionUiSnapshot;
 typedef enum { SESSION_NOTICE_DOOR,SESSION_NOTICE_PROGRESS,SESSION_NOTICE_TIME_WARNING,
     SESSION_NOTICE_TIME_GRACE,SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED } SessionNotice;
@@ -17,6 +18,7 @@ typedef enum { SESSION_NOTICE_DOOR,SESSION_NOTICE_PROGRESS,SESSION_NOTICE_TIME_W
  * Core receives worker effects BEFORE result; callbacks never authenticate users.
  * legacy is authorized worker output for compatibility renderers, not a wire API.
  */
+enum { SESSION_UI_LOGOUT=3 };
 typedef struct {
     const char *name;
     size_t state_size; /* zero-initialized private bytes; cleared before free */
@@ -24,7 +26,7 @@ typedef struct {
     int (*keys)(const Session *);
     void (*key)(Session *,unsigned char);
     SessionUiSnapshot (*snapshot)(const Session *);
-    /* reason: 0 disconnect, 1 revoke, 2 discard inactive state; notify only on revoke. */
+    /* 0 disconnect, 1 revoke, 2 discard inactive state, SESSION_UI_LOGOUT resets the active view. */
     void (*cleanup)(Session *,int reason,int notify);
     int (*connector_line)(Session *,char *,size_t);
     int (*binary_byte)(Session *,unsigned char,uint64_t);

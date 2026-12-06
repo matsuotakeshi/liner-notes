@@ -70,7 +70,7 @@ typedef struct {
     unsigned profile_scope;
     uint32_t profile_group, profile_next;
     NotificationState notifications;
-    int file_action, chatting, chat_kicked;
+    int file_action, chatting;
     char file_path[49], requested_path[49], file_filter[81];
     BatchSelection files;
     int pager, editor;

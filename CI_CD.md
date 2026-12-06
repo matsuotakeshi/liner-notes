@@ -143,6 +143,14 @@ Actionsジョブ全体105分を上限とします。個別試験と専用SSH試�
 最新結果と実行ステップ・Artifactを確認します。前日の異なるSHAの成功では
 代用できません。リリース候補SHAに成功証跡がない場合は日次実行を待つか、
 mainの手動検証を完了させてください。他OS・パッケージ・Release Setの起動条件は変更しません。
+## 監査の継続検査
+
+Linux compatibility は GitHub-hosted Runner でセッション、SQLite、端末表示、巡回の単体試験を ASan・UBSan 有効で実行します。同じワークフローで Debian 12 i386 の ABI、2 GiB 超のファイル位置、構造化レコードの C/Python 相互変換を確認します。OS別パッケージの導入・更新は従来の Native CI で検証します。
+
+Dependency audit は同梱 Web ファイルを元アーカイブと照合し、pip が解決した依存を含む正確な版を OSV へ照会します。対象ファイルを変更したPRと main で実行し、既存の版を再検査する場合は手動実行できます。OS提供ライブラリの修正状況はディストリビューションのセキュリティ情報と照合してください。
+
+Debian AppArmor Enforce acceptance は、main の対象SHAを照合し、VMコーディネーターで Debian 13 を確保してから検査します。拒否試験を実行するには `enforce=true` を指定します。インベントリだけの実行では拒否試験の証跡は生成されません。
+
 # Encrypted SSH candidate acceptance
 
 `Embedded SSH Native Acceptance` is a manual, trusted-main-only candidate gate.

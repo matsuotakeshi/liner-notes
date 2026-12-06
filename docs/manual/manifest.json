@@ -1,7 +1,7 @@
 {
-  "version": "0.76.4",
-  "revision": "2026-12-01",
-  "source_commit": "v0.76.4",
+  "version": "0.77",
+  "revision": "2026-12-06",
+  "source_commit": "v0.77",
   "chapters": [
     "Liner Notesの概要",
     "インストールと更新",

@@ -1,6 +1,6 @@
 #ifndef DOWNLOAD_CORE_H
 #define DOWNLOAD_CORE_H
-#include "vault.h"
+#include "vault_types.h"
 /* Vault-worker services. Principal must be resolved by the trusted identity
  * provider for EACH request; never accept client-supplied capability bits.
  * One worker owns live tickets and repository. Inputs must not alias outputs. */

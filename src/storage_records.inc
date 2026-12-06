@@ -52,18 +52,30 @@ static int row_kind(Store *s) {
 static size_t row_size(unsigned kind,const unsigned char *r) {
     if(kind==17)return 640;
     if(kind>=4)return kind==15?32:kind==16?512:4096;
-    if(kind==1) { unsigned bl=rget(r+12);return bl>262144?0:(rget(r)&0x80000000u?144+bl:1168); }
-    if(kind==2) {
-        unsigned bl=rget(r+32),count=(r[0]=='u'||r[0]=='x')?r[2]:(r[0]=='t'||r[0]=='v');
-        if(bl>262144 || count>16)return 0;
-        return r[0] && strchr("swrdctvagux",r[0])?128+bl+4*count:1152;
+    if(kind==1) {
+        unsigned body=rget(r+12);
+        if(!(rget(r)&0x80000000u))return body<=1024?1168:0;
+        return body<=262144?144+body:0;
     }
-    if(r[0]=='D' || r[0]=='d') { unsigned bl=rget(r+24);if(bl>262144)return 0;return r[0]=='D'?1152:116+bl<128?128:116+bl; }
+    if(kind==2) {
+        unsigned body=rget(r+32);
+        if(!r[0] || !strchr("swrdctvagux",r[0]))return body<=1024?1152:0;
+        unsigned count=(r[0]=='u'||r[0]=='x')?r[2]:(r[0]=='t'||r[0]=='v');
+        return body<=262144 && count<=16?128+body+4*count:0;
+    }
+    if(r[0]=='D' || r[0]=='d') {
+        unsigned body=rget(r+24);
+        if(r[0]=='D')return body<=1024?1152:0;
+        if(body>262144)return 0;
+        return 116+body<128?128:116+body;
+    }
     return 128;
 }
 /* Reconstruction uses one bounded row cache per open stream, not all bodies. */
 static int row_load(Store *s,sqlite3_int64 at) {
-    if(s->row_cache && at>=s->row_at && at<s->row_at+(sqlite3_int64)s->row_bytes)return 1;
+    if(s->row_cache && at>=s->row_at && at-s->row_at<(sqlite3_int64)s->row_bytes)return 1;
+    /* Rebuilding a different row overwrites the buffer before all checks finish. */
+    s->row_bytes=0;
     if(!s->row_cache && !(s->row_cache=malloc(ROW_MAX)))return 0;
     if(s->kind==17)return vault_row_load(s,at);
     if(s->kind>=4) {
@@ -74,7 +86,7 @@ static int row_load(Store *s,sqlite3_int64 at) {
         if(ok) {
             size_t bytes=row_size((unsigned)s->kind,NULL);sqlite3_int64 offset=sqlite3_column_int64(q,0);
             int n=sqlite3_column_bytes(q,6),event=sqlite3_column_int(q,1),flags=sqlite3_column_int(q,8);
-            ok=offset>=8 && (offset-8)%(sqlite3_int64)bytes==0 && at<offset+(sqlite3_int64)bytes && n>=0 && n<=(s->kind==15?0:s->kind==16?320:3000) && event>0 && event<=255 && flags>=0 && flags<=(s->kind>=15?1:0);
+            ok=offset>=8 && (offset-8)%(sqlite3_int64)bytes==0 && at>=offset && at-offset<(sqlite3_int64)bytes && n>=0 && n<=(s->kind==15?0:s->kind==16?320:3000) && event>0 && event<=255 && flags>=0 && flags<=(s->kind>=15?1:0);
             if(ok) {
                 unsigned char *r=s->row_cache;memset(r,0,bytes);r[0]=(unsigned char)event;r[1]=(unsigned char)flags;
                 rput(r+4,(uint32_t)sqlite3_column_int64(q,2));
@@ -95,7 +107,7 @@ static int row_load(Store *s,sqlite3_int64 at) {
     sqlite3_bind_int64(q,1,s->id);sqlite3_bind_int64(q,2,at);int ok=sqlite3_step(q)==SQLITE_ROW;
     if(ok) {
         sqlite3_int64 offset=sqlite3_column_int64(q,0);int n=sqlite3_column_int(q,1),an=sqlite3_column_bytes(q,12),tl=sqlite3_column_bytes(q,7),bl=sqlite3_column_bytes(q,8),nl=sqlite3_column_bytes(q,9);
-        ok=n>=128 && n<=ROW_MAX && offset<=at && at<offset+n && tl<=80 && bl<=262144 && nl<=32 && an>=0 && an<=256;
+        ok=n>=128 && n<=ROW_MAX && offset>=8 && offset<=at && at-offset<n && tl<=80 && bl<=262144 && nl<=32 && an>=0 && an<=256;
         if(ok && storage_version>=5) {
             const int columns[]={2,3,4,5,14};
             for(unsigned i=0;i<sizeof(columns)/sizeof(*columns);i++) {
@@ -103,7 +115,7 @@ static int row_load(Store *s,sqlite3_int64 at) {
                 if(sqlite3_column_type(q,columns[i])!=SQLITE_INTEGER || value<0 || value>UINT32_MAX)ok=0;
             }
             sqlite3_int64 event=sqlite3_column_int64(q,13);
-            if(offset<8 || sqlite3_column_type(q,6)!=SQLITE_INTEGER || sqlite3_column_int64(q,6)<0 || sqlite3_column_type(q,13)!=SQLITE_INTEGER || event<0 || event>255 || (s->kind==1 && event))ok=0;
+            if(sqlite3_column_type(q,6)!=SQLITE_INTEGER || sqlite3_column_int64(q,6)<0 || sqlite3_column_type(q,13)!=SQLITE_INTEGER || event<0 || event>255 || (s->kind==1 && event))ok=0;
         }
         unsigned char *r=s->row_cache;if(ok) {
             memset(r,0,(size_t)n);const unsigned char *a=sqlite3_column_blob(q,12);
@@ -141,7 +153,11 @@ static int row_load(Store *s,sqlite3_int64 at) {
                 ok=an==64 && n>=144+bl;
                 if(ok) { memcpy(r,a,16);size_t base=(size_t)n-44;memcpy(r+base-4,a+16,48);rput(r,((uint32_t)sqlite3_column_int64(q,2))|(rget(r)&0x80000000u));rput(r+4,(uint32_t)sqlite3_column_int64(q,3));rput(r+8,(unsigned)tl);rput(r+12,(unsigned)bl);if(tl)memcpy(r+16,sqlite3_column_blob(q,7),(size_t)tl);if(bl)memcpy(r+96,sqlite3_column_blob(q,8),(size_t)bl);uint64_t t=(uint64_t)sqlite3_column_int64(q,6);rput(r+base-4,(uint32_t)t);rput(r+base,(uint32_t)(t>>32));if(nl)memcpy(r+base+4,sqlite3_column_blob(q,9),(size_t)nl);rput(r+base+36,(uint32_t)sqlite3_column_int64(q,5)); }
             } else if(s->kind==2) {
-                ok=an>=48 && an<=112 && n>=128+bl;
+                ok=an>=48;
+                if(ok) {
+                    unsigned count=(a[0]=='u'||a[0]=='x')?a[2]:(a[0]=='t'||a[0]=='v');
+                    ok=count<=16 && an==48+(int)(4*count) && n>=128+bl+(int)(4*count);
+                }
                 if(ok) { memcpy(r,a,44);memcpy(r+n-(an-44),a+44,(size_t)(an-44));rput(r+8,(uint32_t)sqlite3_column_int64(q,2));rput(r+12,(uint32_t)sqlite3_column_int64(q,4));rput(r+16,(uint32_t)sqlite3_column_int64(q,14));rput(r+24,(uint32_t)sqlite3_column_int64(q,3));rput(r+20,(uint32_t)sqlite3_column_int64(q,5));rput(r+28,(unsigned)tl);rput(r+32,(unsigned)bl);uint64_t t=(uint64_t)sqlite3_column_int64(q,6);rput(r+36,(uint32_t)t);rput(r+40,(uint32_t)(t>>32));if(tl)memcpy(r+44,sqlite3_column_blob(q,7),(size_t)tl);if(bl)memcpy(r+124,sqlite3_column_blob(q,8),(size_t)bl); }
             } else {
                 int draft=sqlite3_column_int(q,13)=='D'||sqlite3_column_int(q,13)=='d';ok=an==(draft?36:128) && (!draft || n>=116+bl);
@@ -151,13 +167,17 @@ static int row_load(Store *s,sqlite3_int64 at) {
                     if(strchr("AJPQ",r[0])) { ok=sqlite3_column_bytes(q,10)==16 && sqlite3_column_bytes(q,11)==32;if(ok) { memcpy(r+40,sqlite3_column_blob(q,10),16);memcpy(r+56,sqlite3_column_blob(q,11),32); } }
                 }
             }
-            if(ok && storage_version>=5)ok=row_size((unsigned)s->kind,r)==(size_t)n && event_sum(r,(size_t)n)==rget(r+n-4);
+            if(ok)ok=row_size((unsigned)s->kind,r)==(size_t)n;
+            if(ok && storage_version>=5)ok=event_sum(r,(size_t)n)==rget(r+n-4);
             if(ok) { s->row_at=offset;s->row_bytes=(size_t)n; }
         }
     }sqlite3_finalize(q);return ok;
 }
 static int row_block(Store *s,sqlite3_int64 number,unsigned char *out) {
-    sqlite3_int64 begin=number*BLOCK,end=begin+BLOCK;if(end>s->length)end=s->length;
+    if(number<0 || number>INT64_MAX/BLOCK)return 0;
+    sqlite3_int64 begin=number*BLOCK;
+    sqlite3_int64 end=s->length;
+    if(end>begin && end-begin>BLOCK)end=begin+BLOCK;
     memset(out,0,BLOCK);
     if(begin==0 && end) {
         sqlite3_stmt *q=NULL;int ok=sqlite3_prepare_v2(s->db,"SELECT magic FROM record_streams WHERE stream=?",-1,&q,NULL)==SQLITE_OK;
@@ -166,7 +186,7 @@ static int row_block(Store *s,sqlite3_int64 number,unsigned char *out) {
     sqlite3_int64 at=begin<8?8:begin;
     while(at<end) {
         if(!row_load(s,at))return 0;
-        size_t available=(size_t)(s->row_at+(sqlite3_int64)s->row_bytes-at),n=(size_t)(end-at);if(n>available)n=available;
+        size_t available=s->row_bytes-(size_t)(at-s->row_at),n=(size_t)(end-at);if(n>available)n=available;
         memcpy(out+(at-begin),s->row_cache+(at-s->row_at),n);at+=(sqlite3_int64)n;
     }return 1;
 }

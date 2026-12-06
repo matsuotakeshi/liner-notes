@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "authentication_core.h"
+#include "profile_store.h"
 #include "authentication_repository.h"
 #include "application_repository.h"
 #include "members.h"

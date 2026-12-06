@@ -162,12 +162,30 @@ class WorkflowTests(unittest.TestCase):
                      if isinstance(node, ast.Assign)
                      and any(isinstance(target, ast.Name) and target.id == 'GATES'
                              for target in node.targets))
-        for name, event, _step, _artifact in gates.values():
+        for name, event, step, _artifact in gates.values():
             with self.subTest(workflow=name):
-                triggers = workflow(name)['on']
+                definition = workflow(name)
+                triggers = definition['on']
                 self.assertIn(event, triggers)
                 if event == 'push':
                     self.assertIn('main', triggers[event]['branches'])
+                if step is not None:
+                    names = [s.get('name', '') for job in definition['jobs'].values()
+                             for s in job.get('steps', [])]
+                    if name == 'production-ssh-smoke.yml':
+                        # This workflow selects its full or per-host label at runtime.
+                        self.assertTrue(any(repr(step) in value for value in names))
+                    else:
+                        self.assertIn(step, names)
+
+    def test_apparmor_acceptance_acquires_debian_before_running_the_helper(self):
+        job = workflow('debian-apparmor.yml')['jobs']['accept']
+        step = next(s for s in job['steps'] if s.get('name') == 'Inspect the approved Debian VM')
+        code = step['run'].split("python3 - <<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+        body = ast.parse(code).body
+        scope = next(node for node in body if isinstance(node, ast.With))
+        self.assertEqual(ast.unparse(scope.items[0].context_expr), "vm_scope('debian13')")
+        self.assertIn('ci/debian-apparmor-acceptance.sh', ast.unparse(scope))
 
     def test_manual_avoids_feature_push_duplicate_and_keeps_release_builds(self):
         triggers = workflow('manual.yml')['on']

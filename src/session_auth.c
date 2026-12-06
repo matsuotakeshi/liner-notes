@@ -10,19 +10,14 @@
 #include "connector_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
-#include "activity.h"
-#include "vault.h"
 #include "session_internal.h"
 #include "session_policy_core.h"
-#include "members.h"
-#include "catalog.h"
-#include "store_limits.h"
-#include "profile_store.h"
+#include "registration_policy.h"
+#include "member_fields.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
-#include "vault_bridge.h"
-#include "transfer_line.h"
+#include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -139,10 +134,7 @@ int session_impl_account_command(Session *s,char *line) {
     } else if(!strcmp(line,"LOGOUT")) {
         if(preference_exit_begin(&rtbbs(s)->presentation.preferences,s->core.user,PREF_EXIT_LOGOUT)) { session_rtbbs_command(s,"PREFS SAVE");preference_exit_submitted(&rtbbs(s)->presentation.preferences,s->core.pending);return 1; }
         if(!session_logout(s)) { session_impl_emit(s,"ERR board busy\r\n");return 1; }
-        rtbbs(s)->presentation.preferences.exit_action=PREF_EXIT_NONE;session_impl_selection_reset(s);
-        rtbbs(s)->presentation.classic_input=0;rtbbs(s)->presentation.classic_id=0;rtbbs(s)->presentation.classic_area=CM_MAIN;check_traversal_reset(&rtbbs(s)->reading.check);session_core_clear_vault_grants(&s->core);
-        chat_disconnect(s->core.id);rtbbs(s)->mail_state.mail_mode=0;mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);
-        batch_reset(&rtbbs(s)->files.batch);rtbbs(s)->presentation.game_menu=0;rtbbs(s)->files.vault_mode=0;notification_mail_discard(&rtbbs(s)->conversation.notifications);rtbbs(s)->auth.reset_target=0;  memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); rtbbs(s)->editor.draft_revision=0; session_impl_undo_clear(s); session_impl_emit(s,"LOGGED OUT\r\n");
+        session_impl_emit(s,"LOGGED OUT\r\n");
     }
     else return 0;
     return 1;
@@ -158,12 +150,11 @@ int session_impl_authentication_result(Session *s,const BoardResult *completion,
         rtbbs(s)->presentation.pager_enabled=loaded.pager;rtbbs(s)->editor.editor_line=loaded.editor;rtbbs(s)->editor.editor_numbers=(int)loaded.line_numbers;s->connection.transfer_protocol=loaded.transfer_protocol;
         if(completion->columns && completion->rows)session_dimensions(s,loaded.columns,loaded.rows);
     }
-    if(completion->auth) { session_impl_selection_reset(s);mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);notification_mail_reset(&rtbbs(s)->conversation.notifications);chat_disconnect(s->core.id); }
+    if(completion->auth) { session_impl_selection_reset(s);mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);notification_mail_reset(&rtbbs(s)->conversation.notifications); }
     if(completion->auth>0)session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
     if(completion->auth>0) { rtbbs(s)->presentation.menu_mode=completion->menu_mode;rtbbs(s)->presentation.menu_shown=0; }
     if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled) { session_impl_queue_text(s,login_text(1));time_t greet_now=time(NULL);struct tm *greet_tm=localtime(&greet_now);if(greet_tm)session_impl_queue_text(s,hourly_greeting((unsigned)greet_tm->tm_hour));if(completion->birthday)session_impl_queue_text(s,*login_text(2)?login_text(2):rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"お誕生日おめでとうございます！\r\n":"Happy birthday!\r\n"); }
     if(completion->auth>0 || completion->preferences) { PreferenceValues values=session_impl_session_preferences(s);preference_observed(&rtbbs(s)->presentation.preferences,&values); }
-    if(completion->auth>0 && board_feature_enabled("chat"))chat_register(s->core.id,s->core.user,completion->chat_login,completion->chat_name,session_chat_event,s,&completion->chat_preferences);
 
     return 0;
 }
@@ -178,7 +169,6 @@ int session_impl_password_prompt_result(Session *s,const BoardResult *completion
 int session_impl_account_flags_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(completion->service_action=='p') { rtbbs(s)->auth.reset_target=completion->service_number;rtbbs(s)->auth.password_mode='p'; }
-    if(completion->auth>0)chat_admin(s->core.id,completion->chat_admin);
     if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled && s->core.admin)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_ADMIN));
 
     return 0;

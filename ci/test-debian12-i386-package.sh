@@ -35,6 +35,7 @@ for package in "${packages[@]}"; do
     test "$(dpkg-query -W -f='${Version}' "$package")" = "$version"
 done
 python3 -c 'import aiohttp, cryptography; print(aiohttp.__version__, cryptography.__version__)'
+python3 -B /source/ci/test_x86_installed_link.py debian12-i386
 if apt-get --simulate install "${policy[0]}" > /tmp/x86-apparmor-apt.log 2>&1; then
     echo 'Bookworm unexpectedly accepted an incompatible AppArmor policy package' >&2
     exit 1

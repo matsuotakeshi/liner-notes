@@ -1,6 +1,7 @@
 /* Real Session/registry/Core, fake worker queue and tiny non-RTBBS UI state.
  * No Session internals or RTBBS state headers are linked into this unit test. */
 #include "session.h"
+#include "chat.h"
 #include "session_io.h"
 #include "terminal_pager.h"
 #include "zmodem_host.h"
@@ -10,6 +11,8 @@
 #include <string.h>
 typedef struct { SessionUiSnapshot view;unsigned events;char draft[32]; } State;
 static unsigned cleaned,discarded,revoked,delivered,requests;
+static unsigned long registered_chat;
+static int registered_admin;
 static State *state(Session *s) { return s->ui_binding.state; }
 static SessionUiSnapshot snapshot(const Session *s) { return ((const State *)s->ui_binding.state)->view; }
 static void enter(Session *s,int initial,int menu,Language language) { (void)initial;state(s)->view.menu=menu;state(s)->view.language=language; }
@@ -103,6 +106,22 @@ const SessionUiAdapter *session_ui_mash(void) {
 const SessionUiAdapter *session_ui_mmm(void) {
     static SessionUiAdapter second;
     second=adapter;second.name="mmm";return &second;
+}
+int board_feature_enabled(const char *name) { return !strcmp(name,"chat"); }
+int chat_register(unsigned long connection,uint32_t user,const char *login,const char *name,
+                  ChatNotify notify,void *context,const ChatPreferences *preferences) {
+    Session *s=context;
+    assert(s->core.user==user && s->core.id==connection && notify==session_chat_event);
+    assert(!strcmp(login,s->core.username) && name && preferences);
+    registered_chat=connection;
+    return 1;
+}
+void chat_admin(unsigned long connection,int enabled) {
+    assert(registered_chat==connection);
+    registered_admin=enabled;
+}
+void chat_disconnect(unsigned long connection) {
+    if(registered_chat==connection) { registered_chat=0;registered_admin=0; }
 }
 void board_conference_session(int slot,unsigned long session,uint32_t user,uint32_t epoch) {
     (void)slot;(void)session;(void)user;(void)epoch;
@@ -271,15 +290,18 @@ int main(void) {
     OperationRequest *q=calloc(1,sizeof(*q));OperationResult *r=calloc(1,sizeof(*r));assert(q && r);
     assert(session_disconnect_preferences(&s,q) && q->user==12 && q->user_epoch==3);
     q->user=999;q->user_epoch=999;q->op='P';assert(session_submit(&s,q)==SESSION_OPERATION_ACCEPTED && requests==1);
-    r->session=78;r->slot=2;r->auth=9;r->user_epoch=4;
+    r->session=78;r->slot=2;r->auth=9;r->user_epoch=4;r->chat_admin=1;
     session_result(&s,r,52);assert(!delivered && s.core.user==12 && s.ui_binding.states[0]);
     r->session=77;session_result(&s,r,53);assert(delivered==1 && s.core.user==9 && !s.ui_binding.states[0] && discarded==1);
+    assert(registered_chat==77 && registered_admin);
     assert(session_ui_select(&s,"first")==SESSION_UI_SELECTED && !state(&s)->draft[0]);
+    strcpy(state(&s)->draft,"active member draft");
     s.ui_binding.restore_pending=1;
     s.connection.connector_check=(CheckTraversal){.active=1,.finished=1,.board=1,.until=1234};
     s.connection.connector_check_user=s.core.user;
     s.connection.connector_check_epoch=s.core.user_epoch;
     assert(session_logout(&s) && !s.core.user && !s.ui_binding.states[1] && discarded==2);
+    assert(!*state(&s)->draft && !registered_chat && !registered_admin);
     assert(!s.connection.connector_check.active && !s.connection.connector_check.finished &&
            !s.connection.connector_check.until && !s.connection.connector_check_user &&
            !s.connection.connector_check_epoch);
@@ -287,9 +309,9 @@ int main(void) {
     assert(!session_chat_event(&s,&event));
     assert(session_ui_select(&s,"second")==SESSION_UI_SELECTED);
     s.core.user=9;session_revoke(&s);assert(!s.core.user && s.core.closing && !s.ui_binding.states[0] && revoked==1);
-    session_dispose(&s);assert(!s.ui_binding.state && !s.ui_binding.active && cleaned==5);
+    session_dispose(&s);assert(!s.ui_binding.state && !s.ui_binding.active && cleaned==6);
     for(unsigned i=0;i<SESSION_UI_MAX;i++)assert(!s.ui_binding.states[i]);
-    session_dispose(&s);assert(cleaned==5); /* idempotent teardown */
+    session_dispose(&s);assert(cleaned==6); /* idempotent teardown */
     config.count=0;assert(!session_init_ui(&s,io,78,0,1,1,1,LANGUAGE_EN,&config));
     assert(!s.core.active && !session_disconnect_preferences(&s,q));session_dispose(&s);
     config.count=2;
@@ -308,6 +330,8 @@ int main(void) {
             r->auth=0;r->feedback.ui_profile_saved=1;session_result(&s,r,101);
             assert(!s.core.pending && !strcmp(s.ui_binding.preferred,"second"));
         }
+        session_chat_kick(&s);
+        assert(s.core.closing && !registered_chat && !session_core_matches(&s.core,r));
         session_dispose(&s);
     }
     registration_limits(io);

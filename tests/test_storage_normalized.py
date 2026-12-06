@@ -44,6 +44,18 @@ class Normalized(unittest.TestCase):
                 db.rollback()
             self.assertEqual(prefix.with_suffix('.sqlite').read_bytes(),original)
 
+    def test_legacy_body_limits(self):
+        cases = [(1, 1168, bytes(64), 0), (2, 1152, b'S' + bytes(47), ord('S')),
+                 (3, 1152, b'D' + bytes(35), ord('D'))]
+        for kind, size, attributes, event in cases:
+            with self.subTest(kind=kind):
+                row = [1, 8, size, 1, 0, 1, 1, 0, b'title', b'b' * 1024,
+                       b'', b'', b'', attributes, event, 1]
+                self.assertEqual(len(structured_db.encode(kind, row)), size)
+                row[9] += b'b'
+                with self.assertRaisesRegex(ValueError, 'record body length'):
+                    structured_db.encode(kind, row)
+
     def test_generated_descriptors_current(self):
         self.assertEqual((ROOT/'src/storage_normalized_fields.inc').read_text(),normalized_fields.c_source())
 

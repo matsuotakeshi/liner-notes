@@ -166,6 +166,9 @@ ArticleOutcome article_vs_thread(const ArticleActor *,uint32_t board,uint32_t ro
 /* A visible base and its visible descendants in article-ID order. */
 ArticleOutcome article_append_page(const ArticleActor *,uint32_t board,uint32_t root,uint32_t cursor,
                                    ArticlePage *);
+/* Authorized flat titles with the caller's individual unread markers.
+ * A missing or empty query lists all visible titles. Does not mark articles. */
+ArticleOutcome article_board_titles(const ArticleActor *,uint32_t board,uint32_t start,const char *query,ArticlePage *);
 ArticleOutcome article_browse_board(const ArticleActor *,uint32_t board,uint32_t start,int descending,ArticlePage *);
 
 typedef enum { ARTICLE_HERE, ARTICLE_ALL, ARTICLE_SUBTREE } ArticleScope;

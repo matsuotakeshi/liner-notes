@@ -9,7 +9,8 @@ import link_transport as tls
 def port():
  with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
-async def exercise(binary,p,*,peer_binary=None):
+async def exercise(binary,p,*,peer_binary=None,link_cli=None):
+ service=[str(link_cli)] if link_cli is not None else [sys.executable,str(ROOT/'scripts/link_service.py')]
  binaries=(binary,binary if peer_binary is None else peer_binary)
  servers=[];users=[];processes=[None,None];logs=[];configs=[];dirs=[]
  board=hashlib.sha256(b'link service test').hexdigest();ports=[port(),port()]
@@ -25,7 +26,7 @@ async def exercise(binary,p,*,peer_binary=None):
   await user.command(f'REPLY {parent} {title}' if parent else 'POST '+title)
   async with user.lock:await user.literal(body)
   assert 'SAVED' in (await user.command('.'))['text']
- def start(i):processes[i]=subprocess.Popen([sys.executable,str(ROOT/'scripts/link_service.py'),'serve','--config',str(configs[i])],stdout=logs[i],stderr=subprocess.STDOUT)
+ def start(i):processes[i]=subprocess.Popen([*service,'serve','--config',str(configs[i])],stdout=logs[i],stderr=subprocess.STDOUT)
  def stop(i):
   if processes[i]:processes[i].terminate();processes[i].wait(timeout=40);processes[i]=None
  try:
@@ -67,7 +68,7 @@ boards = ["{board}"]
 host = "127.0.0.1"
 port = {ports[1-i]}
 ''',encoding='utf8')
-   subprocess.run([sys.executable,str(ROOT/'scripts/link_service.py'),'check','--config',str(cfg)],check=True,capture_output=True)
+   subprocess.run([*service,'check','--config',str(cfg)],check=True,capture_output=True)
    start(i)
   async def has_reply():
    r=response_data((await users[1].command('READ 3'))['text']).get('article',{})
@@ -87,6 +88,7 @@ port = {ports[1-i]}
     writer.write(json.dumps(dict(action=action,peer=peer)).encode()+b'\n');await writer.drain();return json.loads(await reader.readline())
    finally:writer.close();await writer.wait_closed()
   peer=tls.certificate_node(dirs[0]/'identity/identity.crt')[0]
+  assert (await control(1,'pause',[]))=={'error':'Invalid link control request'}
   status=await control(1,'pause',peer);assert status['peers'][0]['paused']
   stop(1);start(1)
   async def control_ready():return (dirs[1]/'control.sock').exists()
@@ -130,14 +132,14 @@ port = {ports[1-i]}
   before=(dirs[1]/'notes').stat().st_size
   stop(1)
   peer=tls.certificate_node(dirs[0]/'identity/identity.crt')[0]
-  result=subprocess.run([sys.executable,str(ROOT/'scripts/link_service.py'),'reset-peer','--config',str(configs[1]),peer],check=True,capture_output=True,text=True)
+  result=subprocess.run([*service,'reset-peer','--config',str(configs[1]),peer],check=True,capture_output=True,text=True)
   assert peer not in json.loads(result.stdout)['cursors']
   start(1);await asyncio.sleep(3)
   assert (dirs[1]/'notes').stat().st_size==before
-  status=subprocess.run([sys.executable,str(ROOT/'scripts/link_service.py'),'status','--config',str(configs[1])],check=True,capture_output=True,text=True)
+  status=subprocess.run([*service,'status','--config',str(configs[1])],check=True,capture_output=True,text=True)
   assert json.loads(status.stdout)['pending']==0
   # Live daemon owns its lock, so maintenance must not reset its cursor.
-  result=subprocess.run([sys.executable,str(ROOT/'scripts/link_service.py'),'reset-peer','--config',str(configs[1]),peer],capture_output=True)
+  result=subprocess.run([*service,'reset-peer','--config',str(configs[1]),peer],capture_output=True)
   assert result.returncode!=0
   print('PASS separate link daemons: real BBS/mTLS with rotated TLS keys, persistent pause/resume/retry control, withdrawn historical parent, outage, restart, cursor reset/replay, maintenance lock')
  finally:
@@ -153,13 +155,16 @@ if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('runtime',type=lambda path: Path(path).resolve(strict=True))
  parser.add_argument('--amd64-peer',type=lambda path: Path(path).resolve(strict=True))
+ parser.add_argument('--link-cli',type=lambda path: Path(path).resolve(strict=True),
+                     help='Run both link daemons via this installed package entry point')
  args=parser.parse_args()
  if args.amd64_peer:
-  for binary, elf_class in ((args.runtime, 1), (args.amd64_peer, 2)):
+  for binary, elf_class, machine in ((args.runtime, 1, 3), (args.amd64_peer, 2, 62)):
    with binary.open('rb') as image:
-    if image.read(5) != b'\x7fELF' + bytes([elf_class]):
-     parser.error('Expected an ELF32 runtime and ELF64 peer')
+    header=image.read(20)
+   if header[:6]!=b'\x7fELF'+bytes([elf_class,1]) or header[18:20]!=machine.to_bytes(2,'little'):
+    parser.error('Expected an ELF32 i386 runtime and an ELF64 x86-64 peer')
  peer={"peer_binary":str(args.amd64_peer)} if args.amd64_peer else {}
  with tempfile.TemporaryDirectory(prefix='link-service73-') as tmp:
-  asyncio.run(exercise(str(args.runtime),Path(tmp),**peer))
+  asyncio.run(exercise(str(args.runtime),Path(tmp),link_cli=args.link_cli,**peer))
  if args.amd64_peer: print('PASS mixed ELF32 and ELF64 BBS link peers')
