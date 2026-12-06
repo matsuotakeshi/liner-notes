@@ -1,4 +1,5 @@
 """Native SSH suite admission/result tests; no private-network connections."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,20 @@ class NativeSsh(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main'", condition)
         self.assertIn("github.event_name == 'workflow_dispatch'", condition)
         self.assertIn("github.repository == 'matsuotakeshi/liner-notes'", condition)
+        wheels = doc['jobs']['wheels']
+        self.assertEqual(wheels['runs-on'], 'ubuntu-24.04')
+        self.assertEqual(doc['jobs']['ssh']['needs'], 'wheels')
+        self.assertIn('["all","freebsd","solaris"]', wheels['if'])
+        self.assertIn("needs.wheels.result == 'success'", condition)
+        self.assertIn("needs.wheels.result == 'skipped'", condition)
+        pip = next(step['run'] for step in wheels['steps'] if 'run' in step)
+        for token in ('--no-deps', '--only-binary=:all:', '--require-hashes', 'ci/native-ssh-wheel-requirements.txt'):
+            self.assertIn(token, pip)
+        upload = next(step for step in wheels['steps'] if step.get('uses') == 'actions/upload-artifact@v4')
+        download = next(step for step in doc['jobs']['ssh']['steps'] if step.get('uses') == 'actions/download-artifact@v4')
+        self.assertEqual(upload['with']['name'], download['with']['name'])
+        self.assertEqual(upload['with']['path'], download['with']['path'] + '/*.whl')
+        self.assertEqual(set(download['with']), {'name', 'path'})
         command = next(s['run'] for s in doc['jobs']['ssh']['steps'] if 'run' in s)
         self.assertIn('--suite ssh', command)
         self.assertNotIn('${{', command)
@@ -135,28 +150,46 @@ class NativeSsh(unittest.TestCase):
 
     def test_controller_transfers_only_locked_pure_wheels(self):
         from native_ci import copy_offline_ssh_wheels
-        portable = ['invoke-3.0.3-py3-none-any.whl', 'paramiko-5.1.0-py3-none-any.whl']
-
-        for files in (portable, [], portable + ['vendor-cp313-solaris.whl']):
-            def simulate(cmd, *args, **kwargs):
-                if 'download' in cmd:
-                    self.assertIn('--no-deps',cmd)
-                    self.assertIn('--require-hashes',cmd)
-                    self.assertIn(str(ROOT/'ci/native-ssh-wheel-requirements.txt'),cmd)
-                    for name in files:
-                        (Path(cmd[-1])/name).touch()
-
-            with self.subTest(files=files), patch('native_ci.run_setup',side_effect=simulate) as setup:
-                if files != portable:
-                    with self.assertRaisesRegex(ValueError, 'portable wheels'):
-                        copy_offline_ssh_wheels('guest','key','/run/private',None,None)
-                    self.assertEqual(setup.call_count, 2)
-                else:
-                    copy_offline_ssh_wheels('guest','key','/run/private',None,None)
-                    cmd=setup.call_args.args[0]
-                    self.assertEqual([Path(p).name for p in cmd[-3:-1]],portable)
-                    self.assertEqual(cmd[-1], 'guest:/run/private/')
-                    self.assertIn('StrictHostKeyChecking=yes',cmd)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'ci').mkdir()
+            dest = root / 'build/native-ssh-wheels'
+            dest.mkdir(parents=True)
+            wheel = {}
+            lock = root / 'ci/native-ssh-wheel-requirements.txt'
+            versions = {'paramiko': '5.1.0', 'invoke': '3.0.3'}
+            lines = []
+            for name, version in versions.items():
+                data = (name + ' fixture').encode()
+                lines.append(f"{name}=={version} --hash=sha256:{hashlib.sha256(data).hexdigest()}")
+                wheel[name] = dest / f"{name}-{version}-py3-none-any.whl"
+                wheel[name].write_bytes(data)
+            lock.write_text("\n".join(lines), encoding="ascii")
+            with patch('native_ci.ROOT', root), patch('native_ci.run_setup') as setup:
+                def copy():
+                    copy_offline_ssh_wheels('guest', 'key', '/run/private', None, None)
+                copy()
+                setup.assert_called_once()
+                command = setup.call_args.args[0]
+                self.assertEqual(command[0], 'scp')
+                self.assertIn('StrictHostKeyChecking=yes', command)
+                self.assertEqual(command[-3:], [wheel['invoke'], wheel['paramiko'], 'guest:/run/private/'])
+                setup.reset_mock()
+                extra = dest / 'unlisted.whl'
+                extra.touch()
+                with self.assertRaisesRegex(ValueError, 'exactly two'):
+                    copy()
+                extra.unlink()
+                wheel['invoke'].write_bytes(b'wrong bytes')
+                with self.assertRaisesRegex(ValueError, 'hash mismatch'):
+                    copy()
+                wheel['invoke'].unlink()
+                with self.assertRaisesRegex(ValueError, 'exactly two'):
+                    copy()
+                lock.write_text(lines[0], encoding='ascii')
+                with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                    copy()
+                setup.assert_not_called()
 
     def test_missing_libssh_fails_without_installing_or_skipping(self):
         for executable, code in ((None, 0), ('pkg-config', 1)):
