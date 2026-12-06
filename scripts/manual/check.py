@@ -24,6 +24,7 @@ def check(out):
     if set(p['chapter'] for p in m['pages'])!=set(range(1,8)):fail('Seven chapters required')
     version=re.escape(m['version'])
     version_sources={
+        'src/session_io.h':r'^#define LINER_VERSION_TEXT "Liner notes '+version+r'"$',
         'ports/comms/liner-notes/Makefile':r'^DISTVERSION=[ \t]*'+version+r'$',
         'linux/rpm/liner-notes.spec':r'^Version:[ \t]*'+version+r'$',
         'linux/rpm/liner-notes-suse.spec':r'^Version:[ \t]*'+version+r'$',

@@ -71,7 +71,31 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang libssl-dev libsqlite3-dev
           make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" \
             SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core test-session-ui-lifecycle \
-            test-storage-relations test-storage-normalized test-traversal-core test-list-navigation-core
+            test-storage-init test-storage-relations test-storage-normalized test-terminal-policy \
+            test-traversal-core test-list-navigation-core
+
+  storage-i386:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the 32-bit ABI and persisted records on Debian 12
+        run: |
+          docker run --rm --platform linux/386 -v "$PWD:/source:ro" debian:bookworm-slim sh -ec '
+            test "$(dpkg --print-architecture)" = i386
+            apt-get update -qq
+            apt-get install -y --no-install-recommends gcc libc6-dev make python3 libssl-dev libsqlite3-dev
+            mkdir /tmp/bbs && cd /tmp/bbs
+            cp -R /source/Makefile /source/src /source/scripts /source/tests .
+            export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
+            cc $CPPFLAGS -std=c11 -Wall -Wextra -Werror tests/test_x86_abi.c -o /tmp/check-abi
+            /tmp/check-abi
+            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized
+          '
 
   terminal-menu:
     needs: changes
