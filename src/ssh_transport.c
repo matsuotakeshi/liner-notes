@@ -45,9 +45,8 @@ void ln_ssh_server_free(LnSshServer *s) { if(s) { if(s->bind)ssh_bind_free(s->bi
 int ln_ssh_listener(const LnSshServer *s) { return s?(int)ssh_bind_get_fd(s->bind):-1; }
 LnSsh *ln_ssh_accept(LnSshServer *server,int fd,uint64_t now,LnSshAuth auth,void *context) {
     LnSsh *s=calloc(1,sizeof(*s));if(!s)return NULL;
-    s->session=ssh_new();int copy=dup(fd);
+    s->session=ssh_new();int copy=fcntl(fd,F_DUPFD_CLOEXEC,0);
     if(!s->session || copy<0) { if(copy>=0)close(copy);ln_ssh_free(s);return NULL; }
-    (void)fcntl(copy,F_SETFD,FD_CLOEXEC);
     if(ssh_bind_accept_fd(server->bind,s->session,copy)!=SSH_OK) { close(copy);ln_ssh_free(s);return NULL; }
     ssh_set_blocking(s->session,0);ssh_set_auth_methods(s->session,server->methods);
     s->methods=server->methods;s->max_attempts=server->attempts;s->timeout=server->timeout;

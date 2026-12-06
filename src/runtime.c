@@ -59,7 +59,11 @@ typedef struct pollfd pollfd_t;
 #define close_socket close
 #define poll_sockets poll
 static int retryable(void) { return errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR; }
-static int nonblock(socket_t s) { int f=fcntl(s,F_GETFL); return f<0 ? -1 : fcntl(s,F_SETFL,f|O_NONBLOCK); }
+static int nonblock(socket_t s) {
+    int flags=fcntl(s,F_GETFL);
+    if(flags<0 || fcntl(s,F_SETFD,FD_CLOEXEC)<0)return -1;
+    return fcntl(s,F_SETFL,flags|O_NONBLOCK);
+}
 static uint64_t now_ms(void) {
     struct timespec t;
     if(clock_gettime(CLOCK_MONOTONIC,&t)) { perror("clock_gettime"); exit(1); }
