@@ -25,6 +25,7 @@ from native_ci import all_passed, parse_result, remote_directory_command, requir
 import native_ci
 import native_remote
 import x86_package
+import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
 from solaris_package import write_manifest
 
@@ -82,6 +83,37 @@ class PolicyTests(unittest.TestCase):
                 evidence = x86_package.freebsd_packaged_link_tls(Path('test.pkg'))
                 self.assertEqual(evidence, dict(interpreter=interpreter, source='packaged_link_launcher', openssl=tls))
                 self.assertEqual(invoke.call_count, 2 if interpreter else 1)
+
+    def test_installed_link_peer_requires_same_source_and_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            peer = root / 'x86-amd64-runtime'
+            peer.write_bytes(b'synthetic peer')
+            digest = hashlib.sha256(peer.read_bytes()).hexdigest()
+            (root / 'x86-amd64-runtime.sha256').write_text(f'{digest}  {peer.name}\n')
+            (root / 'x86-amd64-runtime.source-sha').write_text(SHA + '\n')
+            self.assertEqual(installed_link.verify_peer(root, SHA), peer)
+            with self.assertRaises(ValueError):
+                installed_link.verify_peer(root, 'b' * 40)
+            peer.write_bytes(b'changed fixture')
+            with self.assertRaises(ValueError):
+                installed_link.verify_peer(root, SHA)
+
+    def test_installed_x86_link_uses_same_run_packages_and_partial_evidence(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))
+        for name, target in [('debian', 'debian12-i386'), ('opensuse', 'opensuse-i586')]:
+            job = workflow['jobs'][name + '-transactions']
+            self.assertEqual(job['needs'], 'packages')
+            self.assertEqual(job['runs-on'], 'ubuntu-24.04')
+            steps = job['steps']
+            downloads = [i['with'] for i in steps if i.get('uses') == 'actions/download-artifact@v4']
+            self.assertEqual({i['name'] for i in downloads},
+                             {'liner-notes-' + target + '-packages', 'liner-notes-x86-amd64-fixture'})
+            self.assertFalse(any('run-id' in i for i in downloads))
+            uploads = [i['with'] for i in steps if i.get('uses') == 'actions/upload-artifact@v4']
+            self.assertEqual(len(uploads), 1)
+            self.assertTrue(uploads[0]['path'].endswith('/X86-LINK.json'))
+            self.assertEqual(uploads[0]['if-no-files-found'], 'error')
 
     def test_x86_workflow_is_manual_and_never_changes_default_targets(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))

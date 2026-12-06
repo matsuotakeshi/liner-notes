@@ -35,15 +35,26 @@ jobs:
       - if: ${{ inputs.mode == 'package' }}
         run: sudo apt-get --error-on=any update && sudo apt-get install -y --no-install-recommends clang libsqlite3-dev libssl-dev
       - if: ${{ inputs.mode == 'package' }}
+        env:
+          TARGET: ${{ inputs.target }}
         run: |
-          make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime
+          if [[ "$TARGET" == freebsd14-i386 ]]; then
+            make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime
+          else
+            make -j2 CC=clang LDFLAGS=-static SQLITE_CFLAGS= "SQLITE_LIBS=-lsqlite3 -lm" runtime
+          fi
           mkdir -p build
           python3 tests/test_x86_database.py seed ./runtime --output build/x86-amd64-backup.tar.gz
+          if [[ "$TARGET" != freebsd14-i386 ]]; then
+            install -m 0755 runtime build/x86-amd64-runtime
+            (cd build && sha256sum x86-amd64-runtime > x86-amd64-runtime.sha256)
+            printf '%s\n' "$GITHUB_SHA" > build/x86-amd64-runtime.source-sha
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.mode == 'package' }}
         with:
           name: liner-notes-x86-amd64-fixture
-          path: build/x86-amd64-backup.tar.gz
+          path: build/x86-amd64-*
           if-no-files-found: error
           retention-days: 14
 
@@ -159,10 +170,49 @@ jobs:
           "$RUNNER_TEMP/x86-manual/bin/python" scripts/manual/check.py docs/book
       - name: Exercise APT and retained data inside a disposable i386 container
         run: |
+          mkdir -p "$RUNNER_TEMP/debian-x86-evidence"
           docker run --rm --platform linux/386 \
+            -v "$RUNNER_TEMP/debian-x86-evidence:/evidence" \
             -e LINER_DISPOSABLE_X86_DEBIAN=1 -e "SOURCE_SHA=$GITHUB_SHA" \
             -e LINER_NOTES_TOOLS_DIR=/usr/bin \
             -v "$GITHUB_WORKSPACE:/source:ro" \
             -v "$GITHUB_WORKSPACE/build/candidates:/candidates:ro" \
             -v "$GITHUB_WORKSPACE/build/fixture:/fixture:ro" \
             debian:bookworm bash /source/ci/test-debian12-i386-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-debian12-i386-installed-link
+          path: ${{ runner.temp }}/debian-x86-evidence/X86-LINK.json
+          if-no-files-found: error
+
+  opensuse-transactions:
+    needs: packages
+    if: ${{ inputs.mode == 'package' && needs.packages.result == 'success' && (inputs.target == 'opensuse-i586' || inputs.target == 'all') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-opensuse-i586-packages
+          path: build/candidates
+      - uses: actions/download-artifact@v4
+        with:
+          name: liner-notes-x86-amd64-fixture
+          path: build/fixture
+      - name: Install the candidate RPMs and exercise real i586 and amd64 link peers
+        run: |
+          mkdir -p "$RUNNER_TEMP/opensuse-x86-evidence"
+          docker run --rm --platform linux/386 \
+            -v "$RUNNER_TEMP/opensuse-x86-evidence:/evidence" \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$GITHUB_WORKSPACE/build/candidates:/candidates:ro" \
+            -v "$GITHUB_WORKSPACE/build/fixture:/fixture:ro" \
+            -e LINER_DISPOSABLE_X86_SUSE=1 -e "SOURCE_SHA=$GITHUB_SHA" \
+            opensuse/tumbleweed bash /source/ci/test-opensuse-i586-package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-opensuse-i586-installed-link
+          path: ${{ runner.temp }}/opensuse-x86-evidence/X86-LINK.json
+          if-no-files-found: error
