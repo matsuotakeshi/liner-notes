@@ -17,6 +17,28 @@ static int scalar(sqlite3 *db,const char *text) {
     sqlite3_stmt *q=NULL;assert(sqlite3_prepare_v2(db,text,-1,&q,NULL)==SQLITE_OK);
     assert(sqlite3_step(q)==SQLITE_ROW);int n=sqlite3_column_int(q,0);sqlite3_finalize(q);return n;
 }
+static void record_boundaries(void) {
+    unsigned char header[128]={0};
+    rput(header+12,1024);assert(row_size(1,header)==1168);
+    rput(header+12,1025);assert(!row_size(1,header));
+    rput(header,0x80000001u);assert(row_size(1,header)==1169);
+    header[0]='S';rput(header+32,1024);assert(row_size(2,header)==1152);
+    rput(header+32,1025);assert(!row_size(2,header));
+    header[0]='s';assert(row_size(2,header)==1153);
+    header[0]='D';rput(header+24,1024);assert(row_size(3,header)==1152);
+    rput(header+24,1025);assert(!row_size(3,header));
+    header[0]='d';assert(row_size(3,header)==1141);
+}
+
+static void final_partial_block(void) {
+    unsigned char cached[BLOCK-1],out[BLOCK];
+    memset(cached,'z',sizeof(cached));
+    Store s={.length=INT64_MAX,.row_at=INT64_MAX-(BLOCK-1),
+             .row_cache=cached,.row_bytes=sizeof(cached)};
+    assert(row_block(&s,INT64_MAX/BLOCK,out));
+    assert(!memcmp(out,cached,sizeof(cached)) && out[BLOCK-1]==0);
+}
+
 static const char *output_prefix;
 static void exercise(int version) {
     sqlite3 *db=NULL;assert(sqlite3_open(":memory:",&db)==SQLITE_OK);storage_version=version;structured_requested=1;
@@ -43,6 +65,14 @@ static void exercise(int version) {
         sqlite3_backup *copy=sqlite3_backup_init(target,"main",db,"main");assert(copy);
         assert(sqlite3_backup_step(copy,-1)==SQLITE_DONE);assert(sqlite3_backup_finish(copy)==SQLITE_OK);sqlite3_close(target);
     }
+    if(version<4) {
+        assert(sql(db,"BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
+        store.row_bytes=0;
+        assert(row_load(&store,8));
+        assert(!row_load(&store,141) && !store.row_bytes);
+        assert(row_load(&store,8) && rget(store.row_cache+8)==100);
+        assert(sql(db,"ROLLBACK"));
+    }
     if(version>=4) {
         assert(scalar(db,"SELECT count(*) FROM mail_attachments")==136);
         assert(scalar(db,version>=5?"SELECT count(*) FROM mail_records WHERE length(attributes)!=0":"SELECT count(*) FROM mail_records WHERE length(attributes)!=48")==0);
@@ -64,5 +94,5 @@ static void exercise(int version) {
 }
 int main(int argc,char **argv) {
     if(argc==2)output_prefix=argv[1];
-    exercise(2);exercise(3);exercise(4);exercise(5);puts("PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");return 0;
+    record_boundaries();final_partial_block();exercise(2);exercise(3);exercise(4);exercise(5);puts("PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");return 0;
 }
