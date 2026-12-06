@@ -1117,6 +1117,18 @@ static void page_tests(void) {
     assert(page.count==4 && page.rows[0].id==8 && page.rows[3].id==3);
     page_hidden[1]=page_hidden[9]=0;
     for(unsigned i=1;i<=9;i++)assert(!body_probes[i]);
+    read_flags[actor.user][3]=1;
+    assert(article_board_titles(&actor,2,0,NULL,&page)==ARTICLE_OK);
+    assert(page.count==6 && page.rows[1].id==3 && page.unread_mask==0x3d && !mark_calls);
+    assert(article_board_titles(&actor,2,0,"row 3",&page)==ARTICLE_OK);
+    assert(page.count==1 && page.rows[0].id==3 && !page.unread_mask && !mark_calls);
+    seen_error=3;
+    assert(article_board_titles(&actor,2,0,NULL,&page)==ARTICLE_READ_STATE_STORAGE);page_cleared(&page);
+    member_error=0;
+    assert(article_browse_notes(&actor,2,0,3,0,1,NULL,&page)==ARTICLE_READ_STATE_STORAGE);page_cleared(&page);
+    member_error=0;page_items[3].created=100;
+    assert(article_news_filtered(&actor,2,ARTICLE_HERE,3,100,100,1,&page)==ARTICLE_READ_STATE_STORAGE);page_cleared(&page);
+    seen_error=member_error=0;
     actor=page_reset(0);
     assert(article_list(NULL,2,0,&page)==ARTICLE_OK);page_cleared(&page);
     assert(article_search(NULL,2,0,"needle",&page)==ARTICLE_OK);page_cleared(&page);

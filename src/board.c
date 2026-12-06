@@ -607,12 +607,8 @@ static void wwiv_execute(const BoardRequest *q,BoardResult *r) {
     ArticleActor actor={q->user,q->user_epoch,q->board_grants};
     if(q->action==WWIV_TITLES) {
         ArticlePage page;
-        ArticleFilter filter={q->board,ARTICLE_HERE,"*",q->title};
-        ArticleOutcome result=*q->title?article_find(&actor,&filter,q->cursor,&page):
-            article_browse_board(&actor,q->board,q->cursor,0,&page);
+        ArticleOutcome result=article_board_titles(&actor,q->board,q->cursor,q->title,&page);
         if(result!=ARTICLE_OK) { post_result(result,r);return; }
-        for(unsigned i=0;i<page.count;i++)
-            if(!members_seen(q->user,page.rows[i].id))page.unread_mask|=1u<<i;
         OPERATION_PAGE(r,ARTICLES,articles,page);
     } else if(q->action==WWIV_SCANLIST_GET || q->action==WWIV_SCANLIST_SAVE) {
         MmmScanList list;
