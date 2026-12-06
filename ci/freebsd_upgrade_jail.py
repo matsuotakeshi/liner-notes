@@ -27,6 +27,7 @@ from test_members import auth, PASSWORD
 from test_mail import send
 from package_menu_flow import readback, restore_command
 from freebsd_upgrade_root import write_door_fixture
+from freebsd_jail_state import HOMES, private_state, fresh_install, directory_info
 from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin
 
 PHASE = 'admission'
@@ -165,11 +166,16 @@ def main():
     account = pwd.getpwnam('liner_notes')
     web_account = pwd.getpwnam('liner_notes_web')
     assert account.pw_uid != 0 and web_account.pw_uid != 0 and account.pw_uid != web_account.pw_uid
-    for directory, owner in (('/var/db/liner-notes', account), ('/var/db/liner-notes-web', web_account)):
-        assert Path(directory).stat().st_uid == owner.pw_uid
+    # Only the verified disposable template may contribute operator test data.
+    for name in (*HOMES, '/var/db/liner-notes-link', '/var/log/liner-notes'):
+        path = Path(name)
+        if os.path.lexists(path):
+            directory_info(path)
+            assert all(stat.S_ISDIR(item.lstat().st_mode) for item in path.rglob('*')), name
+    old_account_fields = {a.pw_name: (a.pw_uid, a.pw_gid, a.pw_dir) for a in (account, web_account)}
+    original_modes = private_state(command, HOMES, seed_operator=True)
     binary = '/usr/local/sbin/liner-notes'
     data = Path('/var/db/liner-notes')
-    assert all(p.is_dir() and not p.is_symlink() for p in data.rglob('*'))
     PHASE = 'seed-data'
     (data / 'catalog.dat').write_text('1|0|all|member|Deployment acceptance\n')
     source = Server(binary, data / 'notes.dat', members=data / 'members.dat', catalog=data / 'catalog.dat',
@@ -190,7 +196,29 @@ def main():
     custom.write_text('# operator configuration retained\n')
     banner = Path('/usr/local/share/liner-notes/banner.txt')
     banner.write_text('Operator banner retained\n')
-    before_hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (marker, custom, banner)}
+    marker.chmod(0o600)
+    web_marker = Path('/var/db/liner-notes-web/operator-fixture')
+    web_marker.write_text('synthetic operator data\n')
+    web_marker.chmod(0o600)
+    os.chown(web_marker, web_account.pw_uid, web_account.pw_gid)
+
+    def protected_files():
+        result = {}
+        for path in (marker, web_marker, custom, banner):
+            info = path.lstat()
+            assert stat.S_ISREG(info.st_mode)
+            result[str(path)] = (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode),
+                                 hashlib.sha256(path.read_bytes()).hexdigest())
+        return result
+
+    before_files = protected_files()
+
+    def verify_retained_state():
+        assert protected_files() == before_files
+        for name, fields in old_account_fields.items():
+            current = pwd.getpwnam(name)
+            assert (current.pw_uid, current.pw_gid, current.pw_dir) == fields
+        return private_state(command, HOMES)
     port = free_port()
     asset = Path('/usr/local/share/liner-notes')
     config = Path('/ci/service.conf')
@@ -253,7 +281,8 @@ def main():
         assert metadata['name'] == 'liner-notes' and metadata['origin'] == 'comms/liner-notes'
         # A same-version development candidate still exercises a genuine pkg
         # revision upgrade. Its payload and maintainer scripts stay unchanged.
-        revision_only = metadata['version'] == profile['old_version']
+        candidate_version = metadata['version']
+        revision_only = candidate_version == profile['old_version']
         repo = Path('/ci/repo')
         repo.mkdir()
         if revision_only:
@@ -276,12 +305,12 @@ def main():
         assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
         for argv in package_commands('freebsd15', {'liner-notes': {'filename': package.name}}, repo):
             command(package_install_argv(argv))
-            command(package_install_argv(argv))  # already-current package must not initialize data
+            verify_retained_state()
+            command(package_install_argv(argv))  # ordinary CD retry still tested
+        PHASE = 'forced-reinstall'
+        command(package_install_argv([pkg, 'add', '-f', package]))
+        retained_modes = verify_retained_state()
         assert command([pkg, 'query', '%v %o', 'liner-notes']) == metadata['version']+' comms/liner-notes'
-        assert {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (marker, custom, banner)} == before_hashes
-        assert pwd.getpwnam('liner_notes').pw_uid == account.pw_uid
-        assert data.stat().st_uid == account.pw_uid
-        assert Path('/var/db/liner-notes-web').stat().st_uid == web_account.pw_uid
         PHASE = 'new-services'
         service_check()
         PHASE = 'link'
@@ -308,6 +337,13 @@ def main():
         PHASE = 'final-inventory'
         after = command([pkg, 'query', '%n %v %o']).splitlines()
         assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(x for x in after if not x.startswith('liner-notes '))
+        # The original rollback and inventory checks precede a separate clean
+        # installation, using the original artifact even for a revision-only update.
+        PHASE = 'fresh-install'
+        fresh_modes = fresh_install(pkg, candidate, candidate_version, command, package_install_argv)
+        assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
+            [x for x in before if not x.startswith('liner-notes ')] +
+            ['liner-notes ' + candidate_version + ' comms/liner-notes'])
         Path('/ci/result.json').write_text(json.dumps({
             'source_sha': sha, 'full_service_update_verified': True, 'backup_restore_verified': True,
             'config_data_retained': True, 'unrelated_services_untouched': True,
@@ -315,6 +351,9 @@ def main():
             'account_ownership_verified': True, 'web_installed_service_verified': True,
             'link_installed_daemon_verified': True, 'link_rc_verified': True, 'door_pty_verified': True,
             'fixture_public_directory_repairs': public_directory_repairs,
+            'old_fixture_home_modes_before_operator_setup': original_modes,
+            'update_and_forced_reinstall_private_homes': retained_modes,
+            'fresh_private_directory_modes': fresh_modes, 'fresh_foreign_uid_traversal_denied': True,
             'revision_only_fixture': revision_only, 'previous_version': profile['old_version'],
             'candidate_version': metadata['version'], 'previous_source_sha': profile['old_release_source_sha']}, indent=2)+'\n')
     finally:
