@@ -51,6 +51,28 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: docker run --rm -v "$PWD:/source:ro" "$IMAGE" bash /source/ci/linux.sh
 
+  sanitized-core:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise session, storage and article navigation under ASan and UBSan
+        env:
+          CC: clang
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libssl-dev libsqlite3-dev
+          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" \
+            SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core test-session-ui-lifecycle \
+            test-storage-relations test-storage-normalized test-traversal-core test-list-navigation-core
+
   terminal-menu:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' }}
