@@ -1561,6 +1561,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
 static SessionUiSnapshot snapshot(const Session *s) {
     const MmmUi *m=mmm_view(s);
     return (SessionUiSnapshot){.language=m->language,.menu=1,
+        .hold_input=wwiv_active(s) && wwiv_view(s)->seen_article!=0,
         .secret=m->input==INPUT_PASSWORD || m->input==INPUT_BOARD_PASSWORD || m->input==INPUT_FILE_PASSWORD ||
                  (big_model_active(s) && big_model_secret(s)) || (wani_active(s) && wani_secret(s)) ||
                  (net_cock_active(s) && net_cock_secret(s)) || (wwiv_active(s) && wwiv_secret(s)) ||

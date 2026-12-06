@@ -45,7 +45,10 @@ void session_dispose(Session *s) {
     OPENSSL_cleanse(s,sizeof(*s));
 }
 
-int session_ready(const Session *s) { return s->core.active && !s->core.wake && !s->core.pending && !s->core.closing && !s->connection.zmodem; }
+int session_ready(const Session *s) {
+    return s->core.active && !s->core.wake && !s->core.pending && !s->core.closing &&
+           !s->connection.zmodem && !session_ui_snapshot(s).hold_input;
+}
 
 int session_secret(const Session *s) { return session_ui_snapshot(s).secret; }
 

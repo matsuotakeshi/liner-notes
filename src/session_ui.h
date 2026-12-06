@@ -9,6 +9,7 @@ typedef struct Session Session;
 typedef struct {
     Language language;
     int menu,secret,editing,chatting,chat_pending,automatic,redraw;
+    int hold_input; /* Retain transport input until the adapter finishes its current output. */
 } SessionUiSnapshot;
 typedef enum { SESSION_NOTICE_DOOR,SESSION_NOTICE_PROGRESS,SESSION_NOTICE_TIME_WARNING,
     SESSION_NOTICE_TIME_GRACE,SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED } SessionNotice;
