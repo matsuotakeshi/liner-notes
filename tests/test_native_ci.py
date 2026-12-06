@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
 import native_ci
 import native_remote
+import x86_package
 from native_remote import RESULT, commands_for, host_lock, unpack
 from solaris_package import write_manifest
 
@@ -31,6 +32,57 @@ SHA = "a" * 40
 
 
 class PolicyTests(unittest.TestCase):
+    def test_freebsd_candidate_dependency_inventory(self):
+        python = '/usr/local/bin/python3.12'
+        for userland, patch_number in (('14.5-RELEASE-p4', 4), ('14.5-RELEASE', None)):
+            def system_output(*args):
+                if args == ('freebsd-version', '-u'):
+                    return userland
+                if args[0] == '/usr/bin/openssl':
+                    return 'OpenSSL base fixture'
+                if args[0] == '/usr/bin/make':
+                    return python
+                if args[0] == python:
+                    return 'OpenSSL Python fixture'
+                if args in (('pkg', '--version'), ('cc', '--version')):
+                    return 'fixture'
+                self.fail(args)
+
+            with self.subTest(userland=userland), patch.object(x86_package, 'platform') as host, \
+                    patch.object(x86_package, 'struct') as abi, \
+                    patch.object(x86_package.shutil, 'which', return_value=None), \
+                    patch.object(x86_package, 'output', side_effect=system_output), patch('builtins.print'):
+                abi.calcsize.return_value = 4
+                host.system.return_value = 'FreeBSD'
+                host.machine.return_value = 'i386'
+                host.release.return_value = '14.5-RELEASE'
+                info, _ = x86_package.inventory('freebsd14-i386')
+                self.assertEqual(info['freebsd_base'], dict(userland=userland, patch_suffix=patch_number,
+                                                            openssl='OpenSSL base fixture'))
+                self.assertEqual(info['link_python_tls'], dict(interpreter=python, source='ports_configuration',
+                                                               openssl='OpenSSL Python fixture'))
+                self.assertNotIn('openssl', info['libraries'])
+
+    def test_freebsd_link_tls_uses_packaged_interpreter_and_reports_unavailable(self):
+        python = '/usr/local/bin/python3.13'
+        launcher = f'#!/bin/sh\nexec "{python}" -B "/data/scripts/link_service.py" "$@"\n'
+        for command, interpreter, tls in (
+                (launcher, python, 'OpenSSL package fixture'),
+                (launcher, python, None),
+                ('#!/bin/sh\nexec /unrecognized "$@"\n', None, None)):
+            def probe(*args):
+                if args[0] == 'tar':
+                    return command
+                self.assertEqual(args, (python, '-I', '-B', '-c', 'import ssl; print(ssl.OPENSSL_VERSION)'))
+                if tls is None:
+                    raise subprocess.CalledProcessError(1, args)
+                return tls
+
+            with self.subTest(interpreter=interpreter, tls=tls), patch.object(x86_package, 'output', side_effect=probe) as invoke:
+                evidence = x86_package.freebsd_packaged_link_tls(Path('test.pkg'))
+                self.assertEqual(evidence, dict(interpreter=interpreter, source='packaged_link_launcher', openssl=tls))
+                self.assertEqual(invoke.call_count, 2 if interpreter else 1)
+
     def test_x86_workflow_is_manual_and_never_changes_default_targets(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))
         events = workflow.get('on', workflow.get(True))
