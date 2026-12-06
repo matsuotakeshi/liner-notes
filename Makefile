@@ -641,6 +641,8 @@ runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h
 SESSION_CONTRACT_HEADERS= src/board_features.h src/registration_policy.h src/member_fields.h src/userlog_types.h src/vault_commands.h src/vault_types.h
 runtime test-adapters test-session-core test-session-ui-lifecycle: $(SESSION_CONTRACT_HEADERS)
 test-authentication-core test-member-core: src/member_fields.h src/registration_policy.h
+memberctl: src/registration_policy.h
+test-transfer-connector: src/vault_commands.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector: src/vault_types.h
 
