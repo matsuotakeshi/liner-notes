@@ -95,6 +95,45 @@ class FixturePermissions(unittest.TestCase):
                 repair_legacy_sbin(self.jail)
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), mode)
 
+    def test_old_public_home_and_fresh_private_directory_checks(self):
+        import pwd
+        from unittest.mock import patch
+        import freebsd_jail_state as state
+
+        users = [pwd.getpwnam('daemon'), pwd.getpwnam('nobody')]
+        self.assertNotEqual(users[0].pw_uid, users[1].pw_uid)
+        self.private.chmod(0o755)
+        paths = {}
+        for user in users:
+            home = self.private / user.pw_name
+            home.mkdir(mode=0o700)
+            os.chown(home, user.pw_uid, user.pw_gid)
+            paths[str(home)] = user.pw_name
+        public = self.private / users[0].pw_name
+        public.chmod(0o755)
+
+        def run(argv, *, user):
+            subprocess.run(argv, user=user.pw_uid, group=user.pw_gid,
+                           extra_groups=[], check=True, capture_output=True)
+
+        with patch.dict(state.HOMES, paths, clear=True):
+            with self.assertRaises(AssertionError):
+                state.private_state(run, paths)  # fresh means inspect before any chmod
+            self.assertEqual(stat.S_IMODE(public.stat().st_mode), 0o755)
+            previous = state.private_state(run, paths, seed_operator=True)
+            self.assertEqual(previous[str(public)], '0755')
+            self.assertEqual(set(state.private_state(run, paths).values()), {'0700'})
+            public.chmod(0o750)
+            with self.assertRaises(AssertionError):
+                state.private_state(run, paths, seed_operator=True)
+            self.assertEqual(stat.S_IMODE(public.stat().st_mode), 0o750)
+        alias = self.private / 'alias'
+        alias.symlink_to(public, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            state.directory_info(alias)
+        with self.assertRaises(ValueError):
+            state.directory_info(alias/'nested')
+
     def test_package_child_uses_022_and_parent_keeps_private_mask(self):
         code = """
 import json, pathlib, sys

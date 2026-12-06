@@ -29,14 +29,34 @@ def check_help_samples(content):
     return len(sources)
 
 
+def check_private_state_directories(content):
+    # Ports may create a real passwd home before pkg applies the plist modes.
+    uid_file = PLIST.parent / "files/UIDs"
+    accounts = [line.split(":") for line in uid_file.read_text(encoding="utf-8").splitlines()]
+    for user in ("liner_notes", "liner_notes_web", "liner_notes_link"):
+        account, = [fields for fields in accounts if fields[0] == user]
+        assert account[8] == "/nonexistent", f"{user}: state must not be created as a passwd home"
+
+    for user, option, state in (
+        ("liner_notes", "", "/var/db/liner-notes"),
+        ("liner_notes_web", "%%WEBUI%%", "/var/db/liner-notes-web"),
+    ):
+        for path in (state, state + "/spool"):
+            entries = [line for line in content if "@dir" in line and line.endswith(" " + path)]
+            assert entries == [f"{option}@dir({user},{user},0700) {path}"], (path, entries)
+
+    # Let pkg own the directories without shell hooks changing existing site data.
+    hook = re.compile(r"@(?:pre|post)?(?:un)?exec\s")
+    mutation = re.compile(r"\b(?:chmod|chown|chgrp|install|mkdir)\s")
+    state_path = re.compile(r"/var/db/liner-notes(?:-web)?(?![\w-])")
+    for line in content:
+        assert not (hook.search(line) and mutation.search(line) and state_path.search(line)), line
+
+
 def main():
     content = PLIST.read_text(encoding="utf-8").splitlines()
     help_count = check_help_samples(content)
-    uid_file = PLIST.parent / 'files/UIDs'
-    link, = [line.split(':') for line in uid_file.read_text(encoding='utf8').splitlines()
-             if line.startswith('liner_notes_link:')]
-    # Ports creates ordinary home directories before the guarded post-install.
-    assert link[8] == '/nonexistent', 'Link state must be created by the package with mode 0700'
+    check_private_state_directories(content)
     assert any(line.startswith('%%LINK%%@postexec ') and
                'install -d -m 0700 -o liner_notes_link -g liner_notes_linkctl /var/db/liner-notes-link' in line
                for line in content), 'Missing private link-state directory setup'

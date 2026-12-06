@@ -14,7 +14,10 @@ void ln_ssh_server_free(LnSshServer *);
 int ln_ssh_listener(const LnSshServer *);
 LnSsh *ln_ssh_accept(LnSshServer *,int fd,uint64_t now,LnSshAuth,void *);
 void ln_ssh_free(LnSsh *);
-int ln_ssh_pump(LnSsh *,uint64_t now);
+typedef enum { LN_SSH_CLOSED, LN_SSH_DRAINED, LN_SSH_MORE_MESSAGES } LnSshPumpResult;
+/* MORE_MESSAGES means the per-pass limit was reached. Hold channel input
+ * until a subsequent pass has drained the preceding control requests. */
+LnSshPumpResult ln_ssh_pump(LnSsh *,uint64_t now);
 int ln_ssh_ready(const LnSsh *);
 int ln_ssh_auth_pending(const LnSsh *);
 int ln_ssh_auth_result(LnSsh *,int accepted);

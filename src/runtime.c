@@ -95,6 +95,7 @@ typedef struct {
     char peer[64];uint64_t rx_bytes,tx_bytes;
     int userlog_registered;ConnectionClock clock;
     LnSsh *ssh;
+    int ssh_input_held;
     Session app;
     Terminal terminal;
     unsigned char input[CAP],output[OUT_CAP];
@@ -264,7 +265,7 @@ static void service_result(BoardResult *r) {
 static int zbytes(void *context,const unsigned char *bytes,size_t size) {
     Connection *c=context;return terminal_write(&c->terminal,bytes,size);
 }
-static void zadvance(Connection *c,uint64_t now) {
+static void zadvance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(!s->core.active || s->core.closing) { drop(c);return; }
     /* The helper and zhost watchdog enforce inactivity, not total receive time. */
@@ -331,7 +332,7 @@ static void zadvance(Connection *c,uint64_t now) {
         if(board_submit(&q))zhost_submitted(c->zhost);
     }
     size_t consumed=0;
-    while(consumed<c->used && zhost_room(c->zhost)) {
+    while(allow_input && consumed<c->used && zhost_room(c->zhost)) {
         unsigned char byte;int result=terminal_binary_receive(&c->terminal,c->input[consumed++],&byte);
         if(result<0 || (result && !zhost_input(c->zhost,byte))) { drop(c);return; }
     }
@@ -339,12 +340,12 @@ static void zadvance(Connection *c,uint64_t now) {
 }
 /* Decode only up to one completed line, then let the application change input
  * policy before decoding any following bytes (including a pipelined password). */
-static void door_advance(Connection *c,uint64_t now) {
+static void door_advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(!s->core.active || s->core.closing) { drop(c);return; }
     terminal_set_binary(&c->terminal,1);int done=0;size_t used=0;
     unsigned old_width=c->terminal.telnet.width,old_height=c->terminal.telnet.height;
-    while(used<c->used && door_room(c->door)) {
+    while(allow_input && used<c->used && door_room(c->door)) {
         unsigned char byte;int rc=terminal_binary_receive(&c->terminal,c->input[used++],&byte);
         if(rc<0) { drop(c);return; }if(!rc)continue;connection_input(&c->clock,now);
         if(byte==29) { done=1;break; }if(!door_input(c->door,byte)) { done=-1;break; }
@@ -362,11 +363,11 @@ static void door_advance(Connection *c,uint64_t now) {
         session_door_finish(s);
     }
 }
-static void advance(Connection *c,uint64_t now) {
+static void advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
-    if(s->connection.door) { door_advance(c,now);return; }
-    if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now);return; }
-    if(session_auto_read(s) && c->used) {
+    if(s->connection.door) { door_advance(c,now,allow_input);return; }
+    if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now,allow_input);return; }
+    if(allow_input && session_auto_read(s) && c->used) {
         size_t consumed=0;int stop=0;
         while(consumed<c->used) {
             int rc=terminal_receive(&c->terminal,c->input[consumed++],0);
@@ -376,9 +377,12 @@ static void advance(Connection *c,uint64_t now) {
         memmove(c->input,c->input+consumed,c->used-consumed);c->used-=consumed;
         if(stop) { connection_input(&c->clock,now);terminal_clear(&c->terminal);c->used=0;session_scan_stop(s); }
     }
-    if(!session_auto_read(s) || c->queued<=OUT_CAP/2)session_tick(s,now);
+    /* A buffered stop key takes priority over starting the next article. */
+    if(session_auto_read(s) && ((!allow_input && c->used) || c->queued>OUT_CAP/2))
+        session_tick_deadlines(s,now);
+    else session_tick(s,now);
     if(!s->core.active) { drop(c); return; }
-    if(!session_ready(s) || c->queued>OUT_CAP/2) return;
+    if(!allow_input || !session_ready(s) || c->queued>OUT_CAP/2) return;
     size_t consumed=0;
     terminal_set_binary(&c->terminal,s->connection.binary);
     while(consumed<c->used) {
@@ -712,27 +716,32 @@ int main(int argc,char **argv) {
             if(connection_idle_drained(&c->clock,now)) { drop(c);continue; }
             connection_busy_activity(&c->clock,&state,now);
             if(c->ssh) {
-                if(!ln_ssh_pump(c->ssh,now)) { drop(c);continue; }
-                unsigned columns,rows;
-                if(ln_ssh_dimensions(c->ssh,&columns,&rows)) {
-                    session_dimensions(&c->app,columns,rows);
-                    if(c->door)(void)door_resize(c->door,c->app.connection.columns,c->app.connection.rows);
-                }
+                /* libssh channel I/O can consume packets and enqueue preceding
+                 * window-change requests. Drain those before dispatching input. */
                 if(ln_ssh_ready(c->ssh)) {
                     if(c->queued) {
                         int n=ln_ssh_write(c->ssh,c->output,c->queued);
                         if(n<0) { drop(c);continue; }
                         c->tx_bytes+=(unsigned)n;c->queued-=(size_t)n;memmove(c->output,c->output+n,c->queued);
                     }
-                    if(c->used<CAP && c->queued<=OUT_CAP/2) {
+                    if(!c->ssh_input_held && c->used<CAP && c->queued<=OUT_CAP/2) {
                         size_t room=CAP-c->used;if(room>512)room=512;
                         int n=ln_ssh_read(c->ssh,c->input+c->used,room);
                         if(n<0) { drop(c);continue; }
                         c->used+=(size_t)n;c->rx_bytes+=(unsigned)n;
                     }
-                    advance(c,now);
                 }
-            } else advance(c,now);
+                LnSshPumpResult control=ln_ssh_pump(c->ssh,now);
+                if(control==LN_SSH_CLOSED) { drop(c);continue; }
+                unsigned columns,rows;
+                if(ln_ssh_dimensions(c->ssh,&columns,&rows)) {
+                    session_dimensions(&c->app,columns,rows);
+                    if(c->door)(void)door_resize(c->door,c->app.connection.columns,c->app.connection.rows);
+                }
+                c->ssh_input_held=control==LN_SSH_MORE_MESSAGES;
+                if(c->ssh_input_held)timeout=0;
+                if(ln_ssh_ready(c->ssh))advance(c,now,!c->ssh_input_held);
+            } else advance(c,now,1);
             if(c->fd!=INVALID) {
                 state=connection_state(c);decision=connection_idle_check(&policy,&c->clock,&state,now);
                 if(decision==CONNECTION_CLOSE) {
@@ -747,7 +756,9 @@ int main(int argc,char **argv) {
             if(c->fd==INVALID) continue;
             Session *s=&c->app;
             if(s->core.closing && !c->queued) { drop(c); continue; }
-            if(c->used==CAP && !s->connection.zmodem) { drop(c); continue; }
+            /* A paused SSH reader has had no opportunity to consume its buffer.
+             * Apply the usual limit after control processing resumes dispatch. */
+            if(c->used==CAP && !c->ssh_input_held && !s->connection.zmodem) { drop(c);continue; }
             if(s->connection.zmodem)timeout=1;
             if(session_ready(s) && c->queued<=OUT_CAP/2 && c->used) timeout=0;
             if(s->core.wake && s->core.wake>now && s->core.wake-now<(uint64_t)timeout) timeout=(int)(s->core.wake-now);

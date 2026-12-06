@@ -41,6 +41,24 @@ def closed(transport, reason, seconds=6):
     assert not transport.is_active(), reason
 
 
+def check_door_resize(screen):
+    def check_size(tag, width, height):
+        # Match the response to this input, even when local echo is enabled.
+        response = screen.cmd('size ' + tag, b'DOOR> ')
+        expected = f'{tag}: PTY {width} {height}'.encode('ascii')
+        assert expected in response.splitlines(), (expected, response[-400:])
+
+    check_size('initial', 80, 24)
+    for i, (width, height) in enumerate(((100, 30), (61, 19), (109, 37))):
+        screen.channel.resize_pty(width=width, height=height)
+        check_size(f'resize-{i}', width, height)
+
+    # More than one message-pump pass, followed by input on the same channel.
+    for width in range(80, 92):
+        screen.channel.resize_pty(width=width, height=31)
+    check_size('burst', 91, 31)
+
+
 def check_socket_flags(pid, ports):
     """Inspect established local BBS sockets and listeners in the Linux test runtime."""
     proc = Path('/proc') / str(pid)
@@ -87,7 +105,8 @@ for line in sys.stdin:
     if line.strip()=='quit':break
     if line.strip()=='crash':os._exit(17)
     w,h=os.get_terminal_size(0)
-    print('PTY %d %d'%(w,h),flush=True)
+    tag = line.strip().partition(' ')[2]
+    print('%s: PTY %d %d'%(tag,w,h),flush=True)
     print('DOOR> ',end='',flush=True)
 '''); game.chmod(0o700)
         doors = root/'doors'
@@ -207,8 +226,7 @@ for line in sys.stdin:
             # PTY is supplied by existing Door machinery, including live resizing.
             output = a.cmd('DOOR 1', b'DOOR> ')
             assert b'SSH_DOOR_USER=alice' in output
-            a.channel.resize_pty(width=100, height=30)
-            assert b'PTY 100 30' in a.cmd('size', b'DOOR> ')
+            check_door_resize(a)
             assert b'Back to BBS' in a.cmd('quit')
             a.cmd('DOOR 1', b'DOOR> ')
             assert b'Back to BBS' in a.cmd('crash')
@@ -266,8 +284,7 @@ for line in sys.stdin:
             mmm = screen(restored, b'MAIN>> ')
             mmm.cmd('games', b'GAMES>> ')
             assert b'SSH_DOOR_USER=bob' in mmm.cmd('1', b'DOOR> ')
-            mmm.channel.resize_pty(width=100, height=30)
-            assert b'PTY 100 30' in mmm.cmd('size', b'DOOR> ')
+            check_door_resize(mmm)
             assert b'SSH PTY test' in mmm.cmd('quit', b'GAMES>> ')
             mmm.cmd('.', b'MAIN>> ')
             switched = mmm.cmd('ui mash', b'UI preference saved.')

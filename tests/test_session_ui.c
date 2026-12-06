@@ -210,6 +210,8 @@ void session_ui_adapter_test(void) {
     assert(session_line(s,"mixed",5,100) && lines==1); /* No RTBBS uppercase/command mapping. */
     assert(session_uppercase(s,"mixed",5));rtbbs(s)->auth.password_mode='l';assert(!session_uppercase(s,"mixed",5));rtbbs(s)->auth.password_mode=0;
     s->connection.door=1;session_door_finish(s);assert(doors==1);
+    /* An SSH input waiting for control messages must not advance the reader. */
+    session_tick_deadlines(s,100);assert(s->core.now==100 && ticks==0 && s->core.active);
     session_tick(s,101);assert(ticks==1);
     s->core.pending=1;r->session=499;r->slot=1;r->auth=7;r->user_epoch=11;
     session_result(s,r,102);assert(!prepared && !received && !s->core.user && s->core.pending);
@@ -228,6 +230,13 @@ void session_ui_adapter_test(void) {
     assert(!strcmp(session_ui_name(s),"test-alt"));
     assert(connector_block_begin(&s->connection.connector_block,CONNECTOR_FILE_BLOCK,2,10)==1);
     before=ticks;session_tick(s,UINT64_MAX);assert(!s->core.active && ticks==before);
+    session_dispose(s);
+    assert(session_init_ui(s,io,501,1,0,0,0,LANGUAGE_JA,&c));
+    assert(connector_block_begin(&s->connection.connector_block,CONNECTOR_FILE_BLOCK,2,10)==1);
+    before=ticks;session_tick_deadlines(s,60009);
+    assert(s->core.active && s->connection.connector_block.data && ticks==before);
+    session_tick_deadlines(s,60010);
+    assert(!s->core.active && !s->connection.connector_block.data && ticks==before);
     session_dispose(s);
     /* Reuse only the RTBBS input adapter; its UI events go to the selected renderer. */
     SessionUiAdapter renderer=alt;renderer.line=session_ui_rtbbs()->line;
