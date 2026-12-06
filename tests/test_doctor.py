@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -215,13 +216,16 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(result['exit_code'],0,result)
         sibling=self.write('/opt/liner-notes/sbin/liner-notes-door-lock',b'unsafe',0o777)
         self.assertEqual(report()['exit_code'],0) # unsafe first candidate, valid fallback
-        helper.unlink()
+        parked_helper=helper.rename(helper.with_suffix('.disabled'))
         self.assertEqual(report()['exit_code'],2)
         sibling.unlink()
         self.assertEqual(report()['exit_code'],2)
-        helper=self.write('/opt/liner-notes/libexec/liner-notes-door-lock',b'helper',0o755)
+        parked_helper.rename(helper)
+        # FreeBSD can inherit /tmp's group, which need not belong to the test user.
+        os.chown(helper, -1, os.getegid())
         for mode in (0o777,0o4755,0o2755,0o644):
             helper.chmod(mode)
+            self.assertEqual(stat.S_IMODE(helper.stat().st_mode), mode)
             self.assertEqual(report()['exit_code'],2)
         helper.chmod(0o755)
         for mode in (0o775,0o777):

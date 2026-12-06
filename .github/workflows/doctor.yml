@@ -27,11 +27,28 @@ jobs:
           mkdir -p build
           umask 0002
           python -B tests/test_doctor.py -v 2>&1 | tee build/doctor-python314.log
+      - name: Test Door helper modes with an inherited foreign group
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A setgid directory reproduces FreeBSD's group inheritance on Linux.
+          test "$(id -u)" -ne 0
+          case " $(id -G) " in *' 0 '*) exit 1 ;; esac
+          fixture_tmp=$(mktemp -d "$RUNNER_TEMP/doctor-tmp.XXXXXXXX")
+          trap 'rmdir "$fixture_tmp"' EXIT
+          sudo chgrp root "$fixture_tmp"
+          sudo chmod 2700 "$fixture_tmp"
+          TMPDIR="$fixture_tmp" python -B tests/test_doctor.py -v \
+            DoctorTests.test_solaris_door_helper_readonly_trust_and_fallback \
+            DoctorTests.test_solaris_door_helper_with_group_writable_umask \
+            2>&1 | tee build/doctor-foreign-group.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: doctor-python314-evidence
-          path: build/doctor-python314.log
+          path: |
+            build/doctor-python314.log
+            build/doctor-foreign-group.log
   doctor:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' }}
