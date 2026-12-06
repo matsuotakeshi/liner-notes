@@ -436,6 +436,6 @@
   "src/session_erika_k.c": "c742c4460bf869fbab25b9880bbca65f7cfdfdc462c4e7fbf96dc131eb66ff12",
   "src/session_erika_k_board.c": "b03e946052285fc758fe37be6475193cf2d8810b1d963eeaec228aa3a4ea89e8",
   "tests/test_erika_k_ui.py": "e56f0d0ae5cdb8757fb3437d7f09c86888a48bb50c63b1acec67ae5e5e844f0f",
-  "ci/freebsd_jail_state.py": "83f018801ee7b26751ad9d6f9841c02c4d6a15fb62aab9fa740706a0acdb0441",
+  "ci/freebsd_jail_state.py": "2ff7e148e2b867c06a387b720f51107acaf966c62fbbfb2b3670761147b47290",
   "ports/comms/liner-notes/files/UIDs": "d1d37584a00867c3ba6c618acea30e4f76b51875dd8c598091237ed1d18a6ab1"
 }

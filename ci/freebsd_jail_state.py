@@ -139,4 +139,3 @@ def fresh_install(pkg, candidate, version, command, install_argv):
     # No rc service or administrator setup has run since installing this candidate.
     require_stopped(command, uids)
     return private_state(command, PRIVATE)
-
