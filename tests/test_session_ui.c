@@ -87,6 +87,19 @@ void session_ui_adapter_test(void) {
         assert(written==before);
         session_dispose(s);
     }
+    /* Runtime routes a committed removal only to this member's chat connections.
+     * Every renderer must observe the same session-close and stale-result policy. */
+    for(unsigned i=0;i<profiles.count;i++) {
+        profiles.default_index=i;
+        assert(session_init_ui(s,io,500,1,1,1,1,LANGUAGE_EN,&profiles));
+        size_t before=written;
+        session_chat_kick(s);
+        assert(s->core.closing && written>before);
+        r->session=s->core.id;r->slot=s->core.slot;
+        assert(!session_core_matches(&s->core,r));
+        before=written;session_chat_kick(s);assert(written==before);
+        session_dispose(s);
+    }
     written=0;
     SessionUiAdapter alt=*session_ui_rtbbs();alt.name="test-alt";alt.enter=enter;alt.leave=leave;
     alt.line=line;alt.keep_position=prepare;alt.result=result;alt.door_finish=door;alt.tick=tick;alt.uppercase=uppercase;

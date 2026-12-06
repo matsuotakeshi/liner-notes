@@ -1270,7 +1270,6 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         else { m->conference_automatic=0;mmm_say(s,"Conference unavailable.\r\n","一行会議を利用できません。\r\n"); }
         mmm_prompt(s);return;
     }
-    if(job==JOB_CHAT && m->chat_kicked) { m->chat_kicked=0;mmm_prompt(s);return; }
     if(r->auth>0 && projection.status==SESSION_RESULT_OK) {
         mmm_load_preferences(s,r);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
@@ -1633,10 +1632,8 @@ static void prepare(Session *s,OperationRequest *q) { q->board=s->core.board; }
 static int preferences(const Session *s,OperationRequest *q) { (void)s;(void)q;return 0; }
 static uint64_t signature(const Session *s) { (void)s;return 0; }
 static void chat_kick(Session *s) {
-    MmmUi *m=mmm_state(s);
-    chat_leave(s->core.id);m->chatting=0;m->screen=MAIN_SCREEN;
-    if(m->job==JOB_CHAT)m->chat_kicked=1;
-    mmm_say(s,"You were removed from chat.\r\n","チャットから退出しました。\r\n");mmm_prompt(s);
+    mmm_state(s)->chatting=0;
+    mmm_say(s,"Your chat connection was closed.\r\n","チャット接続を終了しました。\r\n");
 }
 static NotificationAudience mail_audience(const Session *s) {
     const MmmUi *m=mmm_view(s);

@@ -330,6 +330,8 @@ int main(void) {
             r->auth=0;r->feedback.ui_profile_saved=1;session_result(&s,r,101);
             assert(!s.core.pending && !strcmp(s.ui_binding.preferred,"second"));
         }
+        session_chat_kick(&s);
+        assert(s.core.closing && !registered_chat && !session_core_matches(&s.core,r));
         session_dispose(&s);
     }
     registration_limits(io);

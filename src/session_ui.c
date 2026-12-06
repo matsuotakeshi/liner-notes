@@ -461,7 +461,12 @@ void session_scan_pause(Session *s) { s->ui_binding.active->scan_pause(s); }
 void session_scan_stop(Session *s) { s->ui_binding.active->scan_stop(s); }
 void session_board_refresh(Session *s) { s->ui_binding.active->board_refresh(s); }
 void session_access_refresh(Session *s) { s->ui_binding.active->access_refresh(s); }
-void session_chat_kick(Session *s) { s->ui_binding.active->chat_kick(s); }
+void session_chat_kick(Session *s) {
+    if(!s->core.active || s->core.closing)return;
+    chat_disconnect(s->core.id);
+    s->ui_binding.active->chat_kick(s);
+    session_core_close(&s->core);
+}
 void session_announce(Session *s,const char *text) { s->ui_binding.active->announce(s,text); }
 void session_notify(Session *s,MessageId id,uint32_t number,const char *body) { s->ui_binding.active->notify(s,id,number,body); }
 void session_mail_arrived(Session *s,uint32_t user) { s->ui_binding.active->mail_arrived(s,user); }
