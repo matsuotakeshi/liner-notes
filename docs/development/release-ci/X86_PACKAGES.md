@@ -19,6 +19,10 @@ CI親機は10.0.0.54。openSUSEの既存登録名は `opensuse-i386`、RPMの対
 
 `file`、`readelf`、`ldd` とパッケージヘッダーを照合する。本体、会員管理、保管庫管理、DB変換、Doorロック補助のELF32を確認し、`all`・`noarch`の追加パッケージにELFがあれば拒否する。`make check` に加えて内蔵SSH、Web、リンク、ZMODEMを回す。Linuxの実転送試験には準備済みのlrzsz 0.13.1を `~/liner-notes-deps/lrzsz-0.13.1/local/bin` に配置する。同梱のビルド補助は `size_t` の診断書式を修正して32bitでも上流の厳密なコンパイラ検査を有効に保つ。合成会員・記事・メールを含むSQLite論理バックアップをamd64から各32bitゲストへ渡し、32bitで返信とメールを追加したバックアップをamd64で読み戻す。
 
+openSUSEの実行ユーザーは配布RPMの `/usr/lib/sysusers.d/liner-notes*.conf` に宣言する。ビルドには公式の `sysuser-tools` が必要。本体RPMが `liner_notes` とリンク用の管理グループ `liner_notes_linkctl` を用意し、Web・リンクのRPMが各サービスアカウントを用意する。リンクサービスの主グループには `liner_notes_linkctl` を使う。既存アカウントを使う局では更新前に現在のUID・GIDと所有者を確認する。パッケージ更新は既存アカウントを採番し直さない。[openSUSEのsysuser-tools](https://build.opensuse.org/package/show/openSUSE:Factory/sysuser-tools)
+
+`openSUSE i586 RPM transactions` はGitHub-hostedで対象のRPM specとマクロをビルドし、生成した4パッケージを新しいi586ユーザー空間に導入する。RPMヘッダーのユーザー・グループ依存と提供元、設定・状態ディレクトリの権限、再導入・削除後の保持を検査する。リリースの際は同一main SHAの `32-bit Package CI` で改めて候補を確認する。
+
 ## 配布の判定
 
 Artifactは対象OSごとに分かれ、`SHA256SUMS`、`BUILD-INFO.txt`、`RELEASE-MANIFEST.json`、`X86-CANDIDATE.json`、SQLite往復用の試験データを含む。native evidenceにはビルド・回帰試験ログを保存する。合成試験データとログは正式配布物の対象外。

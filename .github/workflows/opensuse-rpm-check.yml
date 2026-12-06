@@ -1,0 +1,48 @@
+name: openSUSE i586 RPM transactions
+
+on:
+  pull_request:
+    paths:
+      - 'linux/rpm/**'
+      - 'scripts/build-rpm.py'
+      - 'scripts/install-linux.py'
+      - 'ci/test-opensuse-i586-package.sh'
+      - '.github/workflows/opensuse-rpm-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the distribution RPMs with openSUSE's native macros
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/suse-rpms"
+          git archive -o "$RUNNER_TEMP/suse-source.tar" HEAD
+          docker run --rm --platform linux/386 \
+            -v "$RUNNER_TEMP/suse-source.tar:/input/source.tar:ro" \
+            -v "$RUNNER_TEMP/suse-rpms:/output" opensuse/tumbleweed bash -euc '
+              zypper --non-interactive refresh
+              zypper --non-interactive install --no-recommends \
+                gcc make rpm-build systemd-rpm-macros sysuser-tools python3 tar gzip \
+                libopenssl-devel sqlite3-devel libssh-devel
+              mkdir /tmp/liner-notes
+              cd /tmp/liner-notes
+              tar xf /input/source.tar
+              tar tf /input/source.tar | sed "/\/$/d" > SOURCE-MANIFEST
+              python3 scripts/build-rpm.py --suse-i586 /tmp/rpm-build
+              cp /tmp/rpm-build/RPMS/*/*.rpm /output/
+            '
+      - name: Resolve and install all four RPMs in a clean i586 userland
+        run: |
+          docker run --rm --platform linux/386 \
+            -e LINER_DISPOSABLE_X86_SUSE=1 \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$RUNNER_TEMP/suse-rpms:/candidates:ro" \
+            opensuse/tumbleweed bash /source/ci/test-opensuse-i586-package.sh --hosted-rpm
