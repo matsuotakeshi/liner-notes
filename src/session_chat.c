@@ -286,6 +286,6 @@ void session_rtbbs_chat_kick(Session *s) {
     chat_disconnect(s->core.id);
     if(!s->core.active || s->core.closing)return;
     if(rtbbs(s)->conversation.chatting) { rtbbs(s)->conversation.chatting=0;chat_leave(s->core.id); }
-    rtbbs(s)->conversation.chat_pending=0;s->core.pending=0;rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;
+    rtbbs(s)->conversation.chat_pending=0;rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;
     session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_KICKED):"CHAT KICKED\r\n");session_core_close(&s->core);
 }

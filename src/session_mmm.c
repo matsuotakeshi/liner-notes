@@ -824,7 +824,6 @@ static void command(Session *s,char *text) {
         break;
     case MMM_LOGOUT:
         if(session_logout(s)) {
-            s->ui_binding.active->cleanup(s,0,0);
             mmm_menu(s,1);
         }
         break;
@@ -1276,10 +1275,6 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         mmm_load_preferences(s,r);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
-        if(board_feature_enabled("chat")) {
-            chat_register(s->core.id,s->core.user,r->chat_login,r->chat_name,session_chat_event,s,&r->chat_preferences);
-            chat_admin(s->core.id,r->chat_admin);
-        }
         char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);
         session_impl_queue_text(s,message);
         m->screen=MAIN_SCREEN;
@@ -1609,7 +1604,6 @@ static int can_leave(const Session *s) {
 
 static void cleanup(Session *s,int reason,int notify_revocation) {
     Language language=mmm_view(s)->language;
-    if(reason!=2)chat_disconnect(s->core.id);
     if(ktbbs_active(s))ktbbs_clear_page(s);
     if(big_model_active(s))big_model_clear_page(s);
     OPENSSL_cleanse(mmm_state(s),s->ui_binding.active->state_size);

@@ -39,7 +39,6 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     }
     if(completion->service_action=='E') { rtbbs(s)->presentation.ui.input=completion->service_number==2?UI_REPLY:UI_POST;session_impl_prompt(s);return; }
     if(completion->mail_notify_user)session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
-    if(completion->chat_user)chat_apply_preferences(completion->chat_user,&completion->chat_preferences);
     if(vault_navigation_complete(&rtbbs(s)->files.vault,completion->feedback.file_board_info)) {
         rtbbs(s)->files.file_selected=0;rtbbs(s)->files.vault_mode=1;rtbbs(s)->mail_state.mail_mode=0;
     }

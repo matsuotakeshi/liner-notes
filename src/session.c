@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session.h"
+#include "chat.h"
 #include "session_io.h"
 #include "terminal_pager.h"
 #include "runtime_limits.h"
@@ -35,7 +36,13 @@ void session_init(Session *s,SessionIO io,unsigned long id,int slot,int boards,i
     (void)session_init_ui(s,io,id,slot,boards,members,menu,language,NULL);
 }
 
-void session_dispose(Session *s) { connector_block_clear(&s->connection.connector_block);session_core_abort(&s->core);session_ui_dispose(s);OPENSSL_cleanse(s,sizeof(*s)); }
+void session_dispose(Session *s) {
+    connector_block_clear(&s->connection.connector_block);
+    session_core_abort(&s->core);
+    if(s->ui_binding.state)chat_disconnect(s->core.id);
+    session_ui_dispose(s);
+    OPENSSL_cleanse(s,sizeof(*s));
+}
 
 int session_ready(const Session *s) { return s->core.active && !s->core.wake && !s->core.pending && !s->core.closing && !s->connection.zmodem; }
 
@@ -68,6 +75,7 @@ void session_revoke(Session *s) {
     int notify=s->core.active && !s->core.closing;
     int transport=s->connection.door || s->connection.binary || s->connection.zmodem;
     session_core_revoke(&s->core);
+    chat_disconnect(s->core.id);
     board_conference_session(s->core.slot,0,0,0);
     session_ui_discard_inactive(s);
     if(s->ui_binding.active && s->ui_binding.state)s->ui_binding.active->cleanup(s,1,notify && !transport);
@@ -75,6 +83,8 @@ void session_revoke(Session *s) {
 }
 int session_logout(Session *s) {
     if(!session_core_logout(&s->core))return 0;
+    chat_disconnect(s->core.id);
+    if(s->ui_binding.state)s->ui_binding.active->cleanup(s,SESSION_UI_LOGOUT,0);
     s->connection.connector_check=(CheckTraversal){0};
     s->connection.connector_check_user=0;
     s->connection.connector_check_epoch=0;

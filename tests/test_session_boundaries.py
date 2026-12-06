@@ -98,10 +98,11 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotRegex(text,r'\brtbbs(?:_const)?\s*\(',name)
             self.assertNotRegex(text,r'(?:->|\.)(?:presentation|conversation|editor|reading|mail_state|files)\b',name)
             self.assertNotRegex(text,r'\bui_(?:text|format|prompt)\s*\(',name)
-        for name in ('session_auth.c','session_chat.c'):
+        # Both registration and room entry use the common event router.
+        for name in ('session_ui.c','session_chat.c'):
             text=(ROOT/'src'/name).read_text(encoding='utf-8')
             self.assertNotIn(',session_impl_chat_event,s,',text)
-            self.assertIn(',session_chat_event,s,',text)
+            self.assertIn('session_chat_event,s,',text)
 
     def test_worker_audit_does_not_infer_events_from_display(self):
         text=(ROOT/'src/board.c').read_text(encoding='utf-8')

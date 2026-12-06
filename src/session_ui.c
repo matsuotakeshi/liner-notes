@@ -1,4 +1,5 @@
 #include "session.h"
+#include "chat.h"
 #include "session_io.h"
 #include "zmodem_host.h"
 #include "terminal_pager.h"
@@ -138,7 +139,14 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
     if(completion->revoked) { session_revoke(s);return; }
     int cancelled=s->ui_binding.active->keep_position(s,completion);
     SessionResultView view=session_core_receive(&s->core,completion,now,cancelled);
-    if(view.status!=SESSION_RESULT_IGNORED && completion->auth)session_ui_discard_inactive(s);
+    if(view.status!=SESSION_RESULT_IGNORED && completion->auth) {
+        session_ui_discard_inactive(s);
+        chat_disconnect(s->core.id);
+        if(view.status==SESSION_RESULT_OK && s->core.user && board_feature_enabled("chat") &&
+           chat_register(s->core.id,s->core.user,s->core.username,completion->chat_name,
+                         session_chat_event,s,&completion->chat_preferences))
+            chat_admin(s->core.id,s->core.admin);
+    }
     if(view.status!=SESSION_RESULT_IGNORED && (completion->auth || completion->password_changed))
         board_conference_session(s->core.slot,s->core.id,s->core.user,s->core.user_epoch);
     if(view.status==SESSION_RESULT_OK && completion->mail_notify_user)

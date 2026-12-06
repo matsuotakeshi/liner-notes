@@ -54,9 +54,9 @@ static SessionUiSnapshot snapshot(const Session *s) {
 }
 void session_rtbbs_cleanup(Session *s,int reason,int notify) {
     Language language=rtbbs(s)->presentation.ui.language;int menu=rtbbs(s)->presentation.ui.enabled;
-    if(reason!=2)chat_disconnect(s->core.id);
     OPENSSL_cleanse(rtbbs(s),sizeof(*rtbbs(s)));
-    if(reason==1) {
+    if(reason==1 || reason==SESSION_UI_LOGOUT) {
+        rtbbs(s)->initialized=1;rtbbs(s)->presentation.menu_mode=1;
         rtbbs(s)->presentation.ui.language=language;rtbbs(s)->presentation.ui.enabled=menu;
         if(notify)session_impl_emit(s,"ERR session revoked\r\n");
     }
