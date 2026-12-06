@@ -25,6 +25,16 @@ class Transport(unittest.IsolatedAsyncioTestCase):
    finally:
     server.close();await server.wait_closed()
     for s in stores:s.close()
+ async def test_json_node_budget_includes_pending_siblings(self):
+  async def array(width):
+   raw=b'[['+b','.join([b'0']*width)+b'],0]'
+   reader=asyncio.StreamReader()
+   reader.feed_data(struct.pack('!I',len(raw))+raw);reader.feed_eof()
+   return await tls.receive(reader)
+  width=tls.JSON_NODES_MAX-3
+  self.assertEqual(len((await array(width))[0]),width)
+  with self.assertRaises(ValueError):await array(width+1)
+
  async def test_malformed_frames(self):
   for raw in (b'{"version":1,"version":1}',b'['*2000+b']'*2000,b'NaN'):
    reader=asyncio.StreamReader();reader.feed_data(struct.pack('!I',len(raw))+raw);reader.feed_eof()

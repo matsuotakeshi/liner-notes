@@ -9,6 +9,7 @@ from cryptography.x509.oid import NameOID,ExtendedKeyUsageOID
 from link_store import canonical,identity,public_bytes
 
 FRAME_MAX=4*1024*1024
+JSON_NODES_MAX=512
 
 def certificate_time(cert, field):
     """Read the same UTC instant with current and Bookworm cryptography."""
@@ -122,9 +123,12 @@ async def receive(reader):
     stack=[(value,0)];nodes=0
     while stack:
         item,depth=stack.pop();nodes+=1
-        if depth>16 or nodes>512:raise ValueError('JSON structure is too complex')
-        if isinstance(item,dict):stack.extend((v,depth+1) for v in item.values())
-        elif isinstance(item,list):stack.extend((v,depth+1) for v in item)
+        if depth>16:raise ValueError('JSON structure is too complex')
+        if isinstance(item,(dict,list)):
+            if len(item)>JSON_NODES_MAX-nodes-len(stack):
+                raise ValueError('JSON structure is too complex')
+            children=item.values() if isinstance(item,dict) else item
+            stack.extend((child,depth+1) for child in children)
     return value
 
 async def send(writer,value):

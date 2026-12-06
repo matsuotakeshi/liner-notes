@@ -87,6 +87,7 @@ port = {ports[1-i]}
     writer.write(json.dumps(dict(action=action,peer=peer)).encode()+b'\n');await writer.drain();return json.loads(await reader.readline())
    finally:writer.close();await writer.wait_closed()
   peer=tls.certificate_node(dirs[0]/'identity/identity.crt')[0]
+  assert (await control(1,'pause',[]))=={'error':'Invalid link control request'}
   status=await control(1,'pause',peer);assert status['peers'][0]['paused']
   stop(1);start(1)
   async def control_ready():return (dirs[1]/'control.sock').exists()
