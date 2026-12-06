@@ -25,24 +25,7 @@ fi
 packages=(liner-notes liner-notes-web liner-notes-link liner-notes-apparmor)
 files=(/candidates/liner-notes-*.rpm)
 test "${#files[@]}" -eq "${#packages[@]}"
-# Verify the generated RPM headers before a pre-existing account can mask a missing provider.
-declare -A owners=(
-    ['user(liner_notes)']=liner-notes ['group(liner_notes)']=liner-notes
-    ['group(liner_notes_linkctl)']=liner-notes ['user(liner_notes_web)']=liner-notes-web
-    ['group(liner_notes_web)']=liner-notes-web ['user(liner_notes_link)']=liner-notes-link
-)
-for capability in "${!owners[@]}"; do
-    provider=${owners[$capability]}
-    provider_files=(/candidates/"$provider"-[0-9]*.rpm)
-    test "${#provider_files[@]}" = 1
-    rpm -qp --provides "${provider_files[0]}" | awk '{print $1}' | grep -Fx "$capability"
-done
-for file in "${files[@]}"; do
-    while read -r dependency; do
-        [[ "$dependency" != 'group(liner_notes'* && "$dependency" != 'user(liner_notes'* ]] && continue
-        test -n "${owners[$dependency]:-}" || { echo "Unprovided system identity: $dependency" >&2; exit 1; }
-    done < <(rpm -qp --requires "$file" | awk '{print $1}')
-done
+python3 -B ci/opensuse_rpm_identities.py "${files[@]}"
 # Only these local, verified candidate RPMs are unsigned. Repository verification stays enabled.
 zypper --non-interactive install --no-recommends --allow-unsigned-rpm "${files[@]}"
 rpm -q "${packages[@]}"
