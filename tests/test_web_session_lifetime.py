@@ -8,10 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from aiohttp import ClientTimeout, WSMsgType, web
+from aiohttp import ClientTimeout, WSServerHandshakeError, WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from webui.app import create_app
+from webui.app import create_app, MAX_EVENT_STREAMS
 from webui.bbs_transport import Bridge
 
 
@@ -96,6 +96,20 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             writer.write.assert_not_called()
             writer.close.assert_called_once()
 
+    async def test_notification_stream_slots_are_reusable(self):
+        async def subscribe():
+            return await self.client.ws_connect('/notes/api/events', headers=self.headers,
+                                                protocols=('liner-notes-v1','csrf.'+self.csrf))
+        for _ in range(MAX_EVENT_STREAMS):
+            stream = await subscribe()
+            self.addAsyncCleanup(stream.close)
+        with self.assertRaises(WSServerHandshakeError) as denied:
+            await subscribe()
+        self.assertEqual(denied.exception.status, 429)
+        await stream.close()
+        replacement = await subscribe()
+        await replacement.close()
+
     async def test_dialogue_completion_replaces_cookie_and_ends_old_subscription(self):
         self.install_dialogue()
         ws = await self.client.ws_connect('/notes/api/events', headers=self.headers,
@@ -112,6 +126,21 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         message = await asyncio.wait_for(ws.receive(), 3)
         self.assertIn(message.type, (WSMsgType.CLOSE, WSMsgType.CLOSED))
         await ws.close()
+        self.assertEqual(next(iter(self.app['sessions'].values())).event_streams, 0)
+
+    async def test_event_stream_releases_slot_when_member_expires(self):
+        _, session = next(iter(self.app['sessions'].items()))
+        session.member = 1
+        self.bridge.state.update(user=1)
+        stream = await self.client.ws_connect('/notes/api/events', headers=self.headers,
+                                              protocols=('liner-notes-v1','csrf.'+self.csrf))
+        self.addAsyncCleanup(stream.close)
+        self.assertEqual(session.event_streams, 1)
+        self.bridge.state.update(user=0)
+        info = await self.client.get('/notes/api/session', headers=self.headers)
+        self.assertEqual(info.status, 401)
+        self.assertIn((await asyncio.wait_for(stream.receive(), 3)).type, (WSMsgType.CLOSE, WSMsgType.CLOSED))
+        self.assertEqual(session.event_streams, 0)
 
     async def test_inflight_guest_request_keeps_its_original_identity(self):
         self.install_dialogue()
