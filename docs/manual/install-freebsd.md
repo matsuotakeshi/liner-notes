@@ -47,32 +47,32 @@ test -f /usr/ports/Mk/bsd.port.mk && echo 'ports framework OK'
 <a id="install-package"></a>
 ## 配布物とportsのインストール
 
-0.76.4の配布物は `liner-notes-ports-0.76.4.tar.gz`、Portsの版は **0.76.4**です。[正式リリース](https://github.com/matsuotakeshi/liner-notes/releases/tag/v0.76.4)から取得します。以下は空の作業ディレクトリでダウンロードと照合を行う例です。
+以下は **v0.77の正式公開後** に実行する手順です。公開された配布セットに対象ABIの成果物が含まれることを確認してください。Portsの版は **0.77** です。空の作業ディレクトリで配布物とチェックサムを取得し、照合します。[GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases)
 
 途中でエラーが出たら、その手順を解決してから次へ進みます。以下では `$()` を使うため、rootのログインシェルがcsh/tcshの場合も、最初に `sh` を起動してください。
 
 ```sh
 /bin/sh
-LN_WORK=$(mktemp -d /root/liner-notes-0.76.4.XXXXXXXX)
+LN_WORK=$(mktemp -d /root/liner-notes-0.77.XXXXXXXX)
 cd "$LN_WORK"
 (
   set -eu
-  fetch -o liner-notes-ports-0.76.4.tar.gz https://github.com/matsuotakeshi/liner-notes/releases/download/v0.76.4/liner-notes-ports-0.76.4.tar.gz
-  fetch -o SHA256SUMS https://github.com/matsuotakeshi/liner-notes/releases/download/v0.76.4/SHA256SUMS
-  LN_EXPECTED=$(awk '$2 == "liner-notes-ports-0.76.4.tar.gz" {print $1}' SHA256SUMS)
+  fetch -o liner-notes-ports-0.77.tar.gz https://github.com/matsuotakeshi/liner-notes/releases/download/v0.77/liner-notes-ports-0.77.tar.gz
+  fetch -o SHA256SUMS https://github.com/matsuotakeshi/liner-notes/releases/download/v0.77/SHA256SUMS
+  LN_EXPECTED=$(awk '$2 == "liner-notes-ports-0.77.tar.gz" {print $1}' SHA256SUMS)
   test -n "$LN_EXPECTED"
-  test "$(sha256 -q liner-notes-ports-0.76.4.tar.gz)" = "$LN_EXPECTED"
+  test "$(sha256 -q liner-notes-ports-0.77.tar.gz)" = "$LN_EXPECTED"
   echo 'SHA256 OK'
-  tar -xzf liner-notes-ports-0.76.4.tar.gz
+  tar -xzf liner-notes-ports-0.77.tar.gz
 )
 ```
 
 `SHA256 OK`と展開成功を確認したら進みます。ファイルをWindowsから転送した場合も、同じ `SHA256SUMS` で照合します。接続し直した場合は、作業先へ `cd` し直してください。`pwd`の出力も控えておくと便利です。
 
 ```sh
-cd "$LN_WORK/liner-notes-ports-0.76.4"
+cd "$LN_WORK/liner-notes-ports-0.77"
 pwd
-ls comms/liner-notes/Makefile distfiles/liner-notes-0.76.4.tar.gz
+ls comms/liner-notes/Makefile distfiles/liner-notes-0.77.tar.gz
 ```
 
 配布物には `comms/liner-notes`、ソースを収めた `distfiles`、マニュアル、検証記録があります。
@@ -106,7 +106,7 @@ Web不要なら `OPTIONS_SET="DOCS ZMODEM" OPTIONS_UNSET=WEBUI` を指定しま�
 
 ```sh
 pkg install python312 py312-sqlite3 py312-aiohttp py312-cryptography sqlite3
-pkg add packages/liner-notes-0.76.4.pkg
+pkg add packages/liner-notes-0.77.pkg
 pkg info liner-notes
 ```
 

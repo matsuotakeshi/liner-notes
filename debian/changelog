@@ -1,3 +1,9 @@
+liner-notes (0.77-1) UNRELEASED; urgency=medium
+
+  * Prepare the 0.77 candidate with terminal UI, storage and service audit fixes.
+
+ -- Liner Notes contributors <34602508+matsuotakeshi@users.noreply.github.com>  Sun, 06 Dec 2026 12:00:00 +0900
+
 liner-notes (0.76.4-1) unstable; urgency=medium
 
   * Rebuild bilingual VS-style menus and ship the terminal UI presentation updates.

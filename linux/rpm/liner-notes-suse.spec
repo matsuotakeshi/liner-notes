@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           liner-notes
-Version:        0.76.4
+Version:        0.77
 Release:        1.suse
 Summary:        Liner Notes multi-user bulletin board system
 License:        GPL-3.0-only
