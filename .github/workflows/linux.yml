@@ -69,10 +69,12 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libssl-dev libsqlite3-dev
-          make CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined" \
-            SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core test-session-ui-lifecycle \
+          export CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined"
+          make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
             test-storage-init test-storage-relations test-storage-normalized test-terminal-policy \
-            test-traversal-core test-list-navigation-core
+            test-article-core test-traversal-core test-list-navigation-core
+          # This test requests SIZE_MAX to verify that a failed switch preserves the old UI.
+          ASAN_OPTIONS="$ASAN_OPTIONS:allocator_may_return_null=1" make test-session-ui-lifecycle
 
   storage-i386:
     needs: changes
