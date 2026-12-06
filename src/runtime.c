@@ -95,6 +95,7 @@ typedef struct {
     char peer[64];uint64_t rx_bytes,tx_bytes;
     int userlog_registered;ConnectionClock clock;
     LnSsh *ssh;
+    int ssh_input_held;
     Session app;
     Terminal terminal;
     unsigned char input[CAP],output[OUT_CAP];
@@ -720,7 +721,7 @@ int main(int argc,char **argv) {
                         if(n<0) { drop(c);continue; }
                         c->tx_bytes+=(unsigned)n;c->queued-=(size_t)n;memmove(c->output,c->output+n,c->queued);
                     }
-                    if(c->used<CAP && c->queued<=OUT_CAP/2) {
+                    if(!c->ssh_input_held && c->used<CAP && c->queued<=OUT_CAP/2) {
                         size_t room=CAP-c->used;if(room>512)room=512;
                         int n=ln_ssh_read(c->ssh,c->input+c->used,room);
                         if(n<0) { drop(c);continue; }
@@ -734,9 +735,9 @@ int main(int argc,char **argv) {
                     session_dimensions(&c->app,columns,rows);
                     if(c->door)(void)door_resize(c->door,c->app.connection.columns,c->app.connection.rows);
                 }
-                if(control==LN_SSH_MORE_MESSAGES)timeout=0;
-                if(ln_ssh_ready(c->ssh))
-                    advance(c,now,control==LN_SSH_DRAINED);
+                c->ssh_input_held=control==LN_SSH_MORE_MESSAGES;
+                if(c->ssh_input_held)timeout=0;
+                if(ln_ssh_ready(c->ssh))advance(c,now,!c->ssh_input_held);
             } else advance(c,now,1);
             if(c->fd!=INVALID) {
                 state=connection_state(c);decision=connection_idle_check(&policy,&c->clock,&state,now);
@@ -752,7 +753,9 @@ int main(int argc,char **argv) {
             if(c->fd==INVALID) continue;
             Session *s=&c->app;
             if(s->core.closing && !c->queued) { drop(c); continue; }
-            if(c->used==CAP && !s->connection.zmodem) { drop(c); continue; }
+            /* A paused SSH reader has had no opportunity to consume its buffer.
+             * Apply the usual limit after control processing resumes dispatch. */
+            if(c->used==CAP && !c->ssh_input_held && !s->connection.zmodem) { drop(c);continue; }
             if(s->connection.zmodem)timeout=1;
             if(session_ready(s) && c->queued<=OUT_CAP/2 && c->used) timeout=0;
             if(s->core.wake && s->core.wake>now && s->core.wake-now<(uint64_t)timeout) timeout=(int)(s->core.wake-now);
