@@ -29,9 +29,11 @@ class NativeSsh(unittest.TestCase):
         wheels = doc['jobs']['wheels']
         self.assertEqual(wheels['runs-on'], 'ubuntu-24.04')
         self.assertEqual(doc['jobs']['ssh']['needs'], 'wheels')
-        self.assertIn('["all","freebsd","solaris"]', wheels['if'])
-        self.assertIn("needs.wheels.result == 'success'", condition)
-        self.assertIn("needs.wheels.result == 'skipped'", condition)
+        selection = """contains(fromJSON('["all","freebsd","solaris"]'), inputs.target)"""
+        self.assertIn(selection, wheels['if'])
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("""contains(fromJSON('["success","skipped"]'), needs.wheels.result)""", condition)
+        self.assertIn(f"({selection} == (needs.wheels.result == 'success'))", condition)
         pip = next(step['run'] for step in wheels['steps'] if 'run' in step)
         for token in ('--no-deps', '--only-binary=:all:', '--require-hashes', 'ci/native-ssh-wheel-requirements.txt'):
             self.assertIn(token, pip)

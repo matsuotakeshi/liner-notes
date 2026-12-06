@@ -354,7 +354,7 @@
   "ci/native_remote.py": "52e2db2ba1e4c63ffb9019e01304a0daf84dea14a0ac92d6744df148b51b77cb",
   "ci/native_ssh.py": "e74ae4bdef9228543b64d5cbcfefab5391af41508dfedcfe4f68677c55bf9af3",
   "ci/selinux_ssh.py": "17670fd078c0a2d59190c07adf1cebd515d1a1baf182a6304686a91d27464c65",
-  ".github/workflows/embedded-ssh-native.yml": "71ac6f6bb417ba84edba1e427e0873d8e991c1cc13949c9e334261972aa4f952",
+  ".github/workflows/embedded-ssh-native.yml": "f0a74f35931fa0e7e272c13ea6cfcb9c71fcdec241468174c16e0007b532b8d0",
   "tests/solaris_door_contract_probe.c": "8538ad75303f7b99e6ea8aeb6861a6fea58d34afde6b551698165a3480848564",
   "ci/prepare-solaris-libssh.sh": "c038d86f0391fa7d02a1f729b8629d54e5896e2beb3ff8a0d41ee2df39805453",
   "solaris/door_solaris_slot.py": "e85999e163b749a76bb247bef025a9618d89e701118d869905b5235144d046f9",

@@ -37,7 +37,8 @@ jobs:
     needs: wheels
     if: >-
       ${{ !cancelled() && github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' &&
-          (needs.wheels.result == 'success' || (needs.wheels.result == 'skipped' && !contains(fromJSON('["all","freebsd","solaris"]'), inputs.target))) }}
+          contains(fromJSON('["success","skipped"]'), needs.wheels.result) &&
+          (contains(fromJSON('["all","freebsd","solaris"]'), inputs.target) == (needs.wheels.result == 'success')) }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 210
     steps:
