@@ -76,6 +76,14 @@ def package_identity_matches(platform, name, identity, package):
     return identity[0] == package['version']
 
 
+def check_debian_archive(name, version, metadata):
+    arch = 'amd64' if name == 'liner-notes' else 'all'
+    expected = {'Package: ' + name, 'Version: ' + version, 'Architecture: ' + arch}
+    fields = metadata.splitlines()
+    require(len(fields) == len(expected) and set(fields) == expected,
+            'DEB package name, version or architecture differs from the deployment target')
+
+
 def preflight_debian_upgrade(directory, packages):
     """APT simulation checks dependencies without changing the package database."""
     files = [str(Path(directory) / item['filename']) for item in packages.values()]
@@ -274,7 +282,13 @@ class Host:
             require(len(fields) == 3, 'Malformed installed package inventory')
             # RPM legitimately keeps several kernel versions. Preserve the
             # complete unrelated inventory without rejecting a normal host.
-            key = fields[0] if fields[0] in PACKAGES else '@'.join(fields)
+            name, _, state = fields
+            managed = name in PACKAGES
+            if self.platform == 'debian13' and (managed or name == 'liner-notes-apparmor'):
+                require(state in ('installed', 'config-files', 'not-installed'),
+                        'Resolve incomplete BBS package configuration before deployment')
+                managed = state == 'installed'
+            key = name if managed else '@'.join(fields)
             require(key not in result, 'Ambiguous installed BBS package inventory')
             result[key] = fields[1:]
         return result
@@ -289,7 +303,7 @@ class Host:
         incoming = Path(self.profile['incoming_directory']) / identity
         self.stage = self.root / (identity + '-packages')
         self.before = self.inventory()
-        require(set(self.before).intersection(PACKAGES) <= set(release['platforms'][self.platform]),
+        require(set(self.before).intersection(PACKAGES | {'liner-notes-apparmor'}) <= set(release['platforms'][self.platform]),
                 'Release omits an installed BBS component; refuse before stopping services')
         if self.platform == 'freebsd15':
             require(getattr(self, 'tested_previous_version', None) == self.before.get('liner-notes', [None])[0],
@@ -335,8 +349,8 @@ class Host:
                         'RPM metadata differs from signed manifest')
                 installed_bytes += int(actual[3])
             else:
-                actual = command(['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version'])
-                require(actual == 'Package: ' + name + '\nVersion: ' + item['version'], 'DEB metadata differs from signed manifest')
+                actual = command(['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture'])
+                check_debian_archive(name, item['version'], actual)
                 installed_bytes += 1024 * int(command(['/usr/bin/dpkg-deb', '-f', str(path), 'Installed-Size']))
         require(installed_bytes > 0, 'No installed package size metadata')
         self.package_bytes += installed_bytes

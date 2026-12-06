@@ -28,7 +28,7 @@ from deploy_backup_store import receive
 from deploy_restore import health_probes
 from deploy_storage import DeploymentStorage, StorageError, require_space
 from deploy_release import successful_execution, latest_full_run, trusted_release_ancestor, fresh_connectivity, main as controller_main, record_target, transport
-from deploy_host import (Host, backup_storage, command as host_command, package_identity_matches,
+from deploy_host import (Host, backup_storage, check_debian_archive, command as host_command, package_identity_matches,
                          preflight_debian_upgrade, validate_backup_inventory,
                          validate_link_processes, verify_local_archive)
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -540,6 +540,25 @@ class Deployment(unittest.TestCase):
             inventory = host.inventory()
         self.assertEqual(len(inventory), 3)
         self.assertEqual(inventory['liner-notes'], ['0.75-1', 'x86_64'])
+
+    def test_debian_inventory_separates_residual_configs_and_installed_policy(self):
+        host = object.__new__(Host)
+        host.platform = 'debian13'
+        output = 'liner-notes\t0.76.4-1\tinstalled\nliner-notes-web\t0.76.4-1\tconfig-files\nliner-notes-apparmor\t0.76.4-1\tinstalled'
+        with patch('deploy_host.command', return_value=output):
+            inventory = host.inventory()
+        self.assertIn('liner-notes-apparmor', inventory)
+        self.assertNotIn('liner-notes-web', inventory)
+        self.assertEqual(len(inventory), 3)
+        with patch('deploy_host.command', return_value='liner-notes\t0.76.4-1\tunpacked'), self.assertRaises(ValueError):
+            host.inventory()
+
+    def test_debian_archive_platform(self):
+        for name, arch in [('liner-notes', 'amd64'), ('liner-notes-web', 'all'), ('liner-notes-link', 'all')]:
+            metadata = f'Package: {name}\nVersion: 0.77-1\nArchitecture: '
+            check_debian_archive(name, '0.77-1', metadata + arch)
+            with self.assertRaises(ValueError):
+                check_debian_archive(name, '0.77-1', metadata + 'i386')
 
     def test_rocky_identity_uses_signed_rpm_filename(self):
         package = dict(filename='liner-notes-0.75-1.el10.x86_64.rpm', version='0.75-1')
