@@ -377,7 +377,10 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
         memmove(c->input,c->input+consumed,c->used-consumed);c->used-=consumed;
         if(stop) { connection_input(&c->clock,now);terminal_clear(&c->terminal);c->used=0;session_scan_stop(s); }
     }
-    if(!session_auto_read(s) || c->queued<=OUT_CAP/2)session_tick(s,now);
+    /* A buffered stop key takes priority over starting the next article. */
+    if(session_auto_read(s) && ((!allow_input && c->used) || c->queued>OUT_CAP/2))
+        session_tick_deadlines(s,now);
+    else session_tick(s,now);
     if(!s->core.active) { drop(c); return; }
     if(!allow_input || !session_ready(s) || c->queued>OUT_CAP/2) return;
     size_t consumed=0;

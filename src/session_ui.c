@@ -413,7 +413,7 @@ void session_door_finish(Session *s) {
     s->connection.door=0;
     if(s->core.active && !s->core.closing)s->ui_binding.active->door_finish(s);
 }
-void session_tick(Session *s,uint64_t now) {
+void session_tick_deadlines(Session *s,uint64_t now) {
     if(!s->core.connected_at)s->core.connected_at=now;
     s->core.now=now;
     /* Framing deadlines cannot be bypassed by a UI or an automatic read. */
@@ -421,6 +421,10 @@ void session_tick(Session *s,uint64_t now) {
         connector_block_clear(&s->connection.connector_block);session_abort(s);return;
     }
     if(s->connection.binary && connector_reader_expired(&s->connection.binary_reader,now)) { session_abort(s);return; }
+}
+
+void session_tick(Session *s,uint64_t now) {
+    session_tick_deadlines(s,now);
     if(s->core.active && !s->core.closing) { restore_choice(s);s->ui_binding.active->tick(s,now); }
 }
 

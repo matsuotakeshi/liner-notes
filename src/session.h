@@ -88,6 +88,8 @@ int session_line(Session *,const char *text,size_t size,uint64_t now);
 int session_keys(const Session *);
 void session_key(Session *,unsigned char,uint64_t now);
 void session_announce(Session *,const char *);
+/* Advance the clock and enforce transport deadlines while automatic reading waits. */
+void session_tick_deadlines(Session *,uint64_t now);
 void session_tick(Session *,uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
 void session_transfer_receipt(Session *,uint32_t);
