@@ -35,3 +35,6 @@ jobs:
             -r webui/requirements.txt -r link-requirements.txt -r scripts/manual/requirements.txt \
             -r ci/native-test-requirements.txt -r tests/ssh-requirements.txt --report "$RUNNER_TEMP/resolved.json"
           python ci/audit_dependencies.py --pip-report "$RUNNER_TEMP/resolved.json"
+          python -m pip install --dry-run --ignore-installed --no-deps --only-binary=:all: --require-hashes \
+            -r ci/native-ssh-wheel-requirements.txt --report "$RUNNER_TEMP/native-ssh-wheels.json"
+          python ci/audit_dependencies.py --pip-report "$RUNNER_TEMP/native-ssh-wheels.json"

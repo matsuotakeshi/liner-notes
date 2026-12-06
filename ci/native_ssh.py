@@ -66,8 +66,16 @@ def install_test_dependencies(target, python):
         subprocess.run([python, '-m', 'pip', 'install', '--no-index', '--no-deps',
                         '--ignore-installed', '--require-hashes', '-r', str(wheels)],
                        check=True, timeout=300)
-    subprocess.run([python, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir',
-                    '-r', str(ROOT / 'tests/ssh-requirements.txt')], check=True, timeout=300)
+    pip = [python, '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir']
+    if target in ('freebsd', 'solaris'):
+        # The previous Solaris manifest supplies the ABI-specific PyNaCl wheel.
+        # Replace its older client before any SSH import or connection.
+        pip.append('--no-index')
+        subprocess.run([*pip, '--find-links', str(ROOT.parent), '--require-hashes',
+                        '--force-reinstall', '--no-deps', '--only-binary=:all:',
+                        '-r', str(ROOT / 'ci/native-ssh-wheel-requirements.txt')], check=True, timeout=120)
+    # Resolve the common contract and its dependencies even on offline guests.
+    subprocess.run([*pip, '-r', str(ROOT / 'tests/ssh-requirements.txt')], check=True, timeout=300)
     subprocess.run([python, '-c',
                     "import paramiko; assert hasattr(paramiko, 'Ed25519Key') and "
                     "'ssh-ed25519' in paramiko.Transport._preferred_keys, "

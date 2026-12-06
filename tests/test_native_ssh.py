@@ -102,18 +102,19 @@ class NativeSsh(unittest.TestCase):
                 commands=[call.args[0] for call in run.call_args_list]
                 venv=commands[1]
                 self.assertEqual('--system-site-packages' in venv,target in ('freebsd','solaris'))
-                pip=commands[2]
+                pip=commands[-3]
                 self.assertEqual(pip[0],str(Path(temporary)/'.native-ssh-venv/bin/python'))
                 self.assertEqual(pip[1:4],['-m','pip','install'])
                 self.assertEqual(pip[-2:], ['-r', str(Path(temporary)/'tests/ssh-requirements.txt')])
-                self.assertIn('Ed25519',commands[3][-1])
-                self.assertIn('tests/test_ssh_transport.py',commands[4])
+                self.assertEqual('--no-index' in pip, target in ('freebsd','solaris'))
+                self.assertIn('Ed25519',commands[-2][-1])
+                self.assertIn('tests/test_ssh_transport.py',commands[-1])
 
     def test_solaris_wheel_preparation_is_offline_hashed_and_private(self):
         with tempfile.TemporaryDirectory() as temporary,patch.object(native_ssh.Path,'home',return_value=Path(temporary)):
             manifest=Path(temporary)/'liner-notes-deps/ssh-client-4.0.0/wheels/requirements.txt'
             manifest.parent.mkdir(parents=True);manifest.write_text('fixture')
-            for target,count in [('solaris',3),('freebsd',2),('debian',2)]:
+            for target,count in [('solaris',4),('freebsd',3),('debian',2)]:
                 with patch.object(native_ssh.subprocess,'run') as run:
                     native_ssh.install_test_dependencies(target,'/private/venv/bin/python')
                 self.assertEqual(run.call_count,count)
@@ -122,8 +123,40 @@ class NativeSsh(unittest.TestCase):
                 if target=='solaris':
                     for flag in ('--require-hashes','--no-index','--no-deps'):self.assertIn(flag,commands[0])
                     self.assertEqual(commands[0][-1],str(manifest))
+                if target in ('freebsd','solaris'):
+                    overlay = commands[-3]
+                    for flag in ('--require-hashes','--no-deps','--only-binary=:all:','--force-reinstall'):
+                        self.assertIn(flag,overlay)
+                    self.assertEqual(overlay[overlay.index('--find-links') + 1],str(ROOT.parent))
+                    self.assertEqual(overlay[-1],str(ROOT/'ci/native-ssh-wheel-requirements.txt'))
+                    self.assertTrue(all('--no-index' in command for command in commands[:-1]))
                 self.assertIn('Ed25519',commands[-1][-1])
                 self.assertTrue(all(c.kwargs['check'] for c in run.call_args_list))
+
+    def test_controller_transfers_only_locked_pure_wheels(self):
+        from native_ci import copy_offline_ssh_wheels
+        portable = ['invoke-3.0.3-py3-none-any.whl', 'paramiko-5.1.0-py3-none-any.whl']
+
+        for files in (portable, [], portable + ['vendor-cp313-solaris.whl']):
+            def simulate(cmd, *args, **kwargs):
+                if 'download' in cmd:
+                    self.assertIn('--no-deps',cmd)
+                    self.assertIn('--require-hashes',cmd)
+                    self.assertIn(str(ROOT/'ci/native-ssh-wheel-requirements.txt'),cmd)
+                    for name in files:
+                        (Path(cmd[-1])/name).touch()
+
+            with self.subTest(files=files), patch('native_ci.run_setup',side_effect=simulate) as setup:
+                if files != portable:
+                    with self.assertRaisesRegex(ValueError, 'portable wheels'):
+                        copy_offline_ssh_wheels('guest','key','/run/private',None,None)
+                    self.assertEqual(setup.call_count, 2)
+                else:
+                    copy_offline_ssh_wheels('guest','key','/run/private',None,None)
+                    cmd=setup.call_args.args[0]
+                    self.assertEqual([Path(p).name for p in cmd[-3:-1]],portable)
+                    self.assertEqual(cmd[-1], 'guest:/run/private/')
+                    self.assertIn('StrictHostKeyChecking=yes',cmd)
 
     def test_missing_libssh_fails_without_installing_or_skipping(self):
         for executable, code in ((None, 0), ('pkg-config', 1)):
