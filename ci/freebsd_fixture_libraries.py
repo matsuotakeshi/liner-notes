@@ -21,6 +21,22 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def parse_dynamic_libraries(output):
+    sonames, needed = [], []
+    error = 'Missing or unsafe library SONAME/NEEDED metadata'
+    # GNU readelf encloses the tag in parentheses. FreeBSD also emits bare tags.
+    for line in output.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) < 2 or fields[1] not in ('(SONAME)', 'SONAME', '(NEEDED)', 'NEEDED'):
+            continue
+        require(re.fullmatch(r'0x[0-9a-fA-F]+', fields[0]) and len(fields) == 3, error)
+        value = re.fullmatch(r'[^\[]+\[([^\]]+)\]\s*', fields[2])
+        require(value and NAME.fullmatch(value[1]), error)
+        (sonames if fields[1] in ('(SONAME)', 'SONAME') else needed).append(value[1])
+    require(len(sonames) == 1, error)
+    return sonames[0], needed
+
+
 def elf_dependencies(path, readelf):
     with path.open('rb') as stream:
         header = stream.read(64)
@@ -32,11 +48,7 @@ def elf_dependencies(path, readelf):
     result = subprocess.run([str(readelf), '-d', str(path)], capture_output=True,
                             text=True, timeout=30, check=True, env=dict(os.environ, LC_ALL='C'))
     require(not result.stderr and len(result.stdout) < 1024 * 1024, 'Unexpected ELF inspection diagnostics')
-    sonames = re.findall(r'\(SONAME\)[^\n]*\[([^\]]+)\]', result.stdout)
-    needed = re.findall(r'\(NEEDED\)[^\n]*\[([^\]]+)\]', result.stdout)
-    require(len(sonames) == 1 and all(NAME.fullmatch(n) for n in sonames + needed),
-            'Missing or unsafe library SONAME/NEEDED metadata')
-    return sonames[0], needed
+    return parse_dynamic_libraries(result.stdout)
 
 
 def seed_libraries(root, required, library_dirs=('/lib', '/usr/lib', '/usr/local/lib'),

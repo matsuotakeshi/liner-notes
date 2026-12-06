@@ -2,6 +2,8 @@
 
 FreeBSD 14 i386向けの候補は `liner-notes-<版>-freebsd14-i386.pkg` として区別します。配布されている候補を使用する前に `pkg -vv` のABIが `FreeBSD:14:i386` であることと、配布セットで導入・更新試験まで確認されたことを確かめてください。PortのOriginは `comms/liner-notes` です。
 
+FreeBSD 14 i386のシステム時刻型 `time_t` は符号付き32ビットで、2038年1月19日 03:14:07 UTCまでを表現できます。それ以降の日時を扱う運用には、amd64などの64ビット版を使用してください。
+
 <a id="preflight"></a>
 
 ## 導入前の確認

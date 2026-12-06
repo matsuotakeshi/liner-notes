@@ -15,7 +15,7 @@ CI親機は10.0.0.54。openSUSEの既存登録名は `opensuse-i386`、RPMの対
 - FreeBSDは既存Portsレシピを使い、DOCS・WEBUI・LINK・ZMODEM・SSHを指定する。Portsの基準と互換なPython 3.12、SQLite、aiohttp、cryptography、lrzsz 0.13.1、libsshを準備する。既存のprivate rootでpkg更新とrc.dの動作を検査する。アカウント作成を含む実インストールは隔離OS内で別途検証する。
 - Debianは `dpkg-buildpackage -b -us -uc` と既存の `debian/` を使う。CI作業コピーに `~deb12` を付け、`LINER_DEBIAN12_I386=1` を与える。標準リポジトリのPython 3.11、aiohttp 3.8.4、cryptography 38.0.4を対象とする。証明書期限は古いAPIのUTC値をtimezone-awareに変換して照合する。Debian 13の依存条件は従来どおり。Debian 12/13の追加DEBを混在させない。標準のAppArmor 3.0.8は、Door隔離が使う名前空間間のPTY受け渡しに必要な `attach_disconnected.path` を解析できない。追加DEBはAppArmor 4.0以上を要求し、Bookworm標準環境では導入を拒否する。対応するパーサーとカーネルでのEnforce受入は未完了。
 - openSUSEは `python3 scripts/build-rpm.py --suse-i586 OUTPUT` を使う。公式i586リポジトリを使用し、gcc、libopenssl-devel、sqlite3-devel、libssh-devel、rpm-build、systemd用マクロと、システムPythonに対応するaiohttp・cryptographyを準備する。AppArmorは任意導入で、適用は管理者が行う。
-- Linuxの対象2環境は glibcの `_FILE_OFFSET_BITS=64` と `_TIME_BITS=64` を同時に使用する。FreeBSDはネイティブのABIを使用する。共有のSQLite形式や記事IDの範囲は変更しない。ABI試験には2040年UTCと2 GiBを超える疎ファイルを使う。
+- Linuxの対象2環境はglibcの `_FILE_OFFSET_BITS=64` と `_TIME_BITS=64` を同時に使用し、ABI試験で2040年1月1日 00:00:00 UTCを確認する。FreeBSD 14 i386はネイティブの符号付き32ビット `time_t` を使用し、ABI試験で表現可能な最後の時刻（2038年1月19日 03:14:07 UTC）を確認する。それ以降の日時を扱う運用には64ビット版を使用する。全対象で2 GiBを超える疎ファイルの読み書きを検証する。共有のSQLite形式や記事IDの範囲は変わらない。
 
 `file`、`readelf`、`ldd` とパッケージヘッダーを照合する。本体、会員管理、保管庫管理、DB変換、Doorロック補助のELF32を確認し、`all`・`noarch`の追加パッケージにELFがあれば拒否する。`make check` に加えて内蔵SSH、Web、リンク、ZMODEMを回す。Linuxの実転送試験には準備済みのlrzsz 0.13.1を `~/liner-notes-deps/lrzsz-0.13.1/local/bin` に配置する。同梱のビルド補助は `size_t` の診断書式を修正して32bitでも上流の厳密なコンパイラ検査を有効に保つ。合成会員・記事・メールを含むSQLite論理バックアップをamd64から各32bitゲストへ渡し、32bitで返信とメールを追加したバックアップをamd64で読み戻す。
 

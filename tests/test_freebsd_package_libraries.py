@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'ci'))
-from freebsd_fixture_libraries import seed_libraries, verify_libraries
+from freebsd_fixture_libraries import parse_dynamic_libraries, seed_libraries, verify_libraries
 
 
 class Names(unittest.TestCase):
@@ -18,6 +18,26 @@ class Names(unittest.TestCase):
         for required in (None, [], ['../libc.so.7'], ['libc.so.7;cmd'], ['libc.so.7:32'], 'libc.so.7'):
             with self.assertRaises(ValueError):
                 seed_libraries(Path('/nonexistent-fixture'), required)
+
+
+class DynamicTags(unittest.TestCase):
+    def test_gnu_and_freebsd_tags_preserve_the_dependency_list(self):
+        for soname, needed in (('(SONAME)', '(NEEDED)'), ('SONAME', 'NEEDED')):
+            with self.subTest(soname=soname):
+                output = (f' 0x00000001 {needed} Shared library: [libfirst.so.1]\n'
+                          f' 0x00000001 {needed} Shared library: [libsecond.so.2]\n'
+                          f' 0x0000000e {soname} Library soname: [libfixture.so.1]\n'
+                          ' 0x0000001e FLAGS STATIC_TLS\n')
+                self.assertEqual(parse_dynamic_libraries(output),
+                                 ('libfixture.so.1', ['libfirst.so.1', 'libsecond.so.2']))
+
+    def test_missing_duplicate_or_unsafe_tags_are_rejected(self):
+        soname = ' 0x0000000e SONAME Library soname: [libfixture.so.1]\n'
+        for output in ('', soname * 2, soname.replace('libfixture', '../libfixture'),
+                       soname + ' 0x00000001 NEEDED Shared library: [../libescape.so.1]\n',
+                       soname + ' 0x00000001 NEEDED Shared library: libmissing.so.1\n'):
+            with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'SONAME/NEEDED'):
+                parse_dynamic_libraries(output)
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'),
