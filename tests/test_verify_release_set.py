@@ -251,6 +251,18 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertEqual(result["version"], "0.74")
             self.assertEqual(set(result["platforms"]), set(SPECS))
 
+    def test_artifact_filenames_bind_the_declared_version(self):
+        for platform in SPECS:
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as path:
+                folder = fixture(Path(path), platform)
+                manifest = folder / "RELEASE-MANIFEST.json"
+                data = json.loads(manifest.read_text())
+                data["version"] = data["version"].replace("0.74", "0.75")
+                manifest.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "filename and manifest version"):
+                    release_manifest.verify(SimpleNamespace(
+                        manifest=manifest, platform=platform, source_sha=SHA, version=None))
+
     def test_mismatched_source_sha(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
