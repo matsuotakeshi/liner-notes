@@ -27,12 +27,24 @@ jobs:
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1
         with:
           release: '15'
-          prepare: pkg install -y python311 py311-sqlite3 sqlite3
+          prepare: |
+            set -eu
+            pkg install -y python311 py311-sqlite3 sqlite3
+            pw useradd linerci -m -s /bin/sh
           run: |
             set -eu
+            work=$(mktemp -d /tmp/liner-notes-pr.XXXXXXXX)
+            trap 'rm -rf -- "$work"' EXIT
+            cp -R . "$work/source"
+            chown -R linerci:linerci "$work"
+            su -l linerci -c "/bin/sh -s -- '$work/source'" <<'CHECK'
+            set -eu
+            cd "$1"
+            test "$(id -u)" -ne 0
             export LINER_TEST_START_TIMEOUT=180 LINER_TEST_AUTH_TIMEOUT=30 LINER_TEST_STOP_TIMEOUT=30
             make -j2 CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3'
             make CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3' check
+            CHECK
   solaris:
     name: Solaris 11.4 build and portability checks
     needs: changes
