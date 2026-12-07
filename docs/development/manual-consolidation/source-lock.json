@@ -42,7 +42,7 @@
   "ports/comms/liner-notes/files/PORTS.md": "30dfc86171e0d6d5cf1ebd0ee6b46a3146aa98cf3167a7edfd04a7110ff6ffa4",
   "ports/comms/liner-notes/files/liner_notes.conf.in": "d2097954dedfca04874e83daf503034f207923a19f519e489d2248b95ba71d2e",
   "ports/comms/liner-notes/files/liner_notes.in": "5a870bfb8af9dd5eaf4daf9d0ab719f3a0a01848330766ecade6089933c3fd23",
-  "ports/comms/liner-notes/pkg-plist": "82fc0c7b792d854880598ff19ab00b78d36cd77455cd0f6952f6c5a04011250e",
+  "ports/comms/liner-notes/pkg-plist": "f9885d9c32eb0ee9251605ab7c6820559f03943a9af0ac21acac35a8b2242f5f",
   "scripts/configure-zmodem.py": "2abc3c427aa5f93a8920cfce7a390bc8624b5958d72ddd3f8b4df4244c7dc838",
   "scripts/doctor.py": "dccce92392585e24e21fd2d4cfc4d9cb480cac506f4c0c4b01a7bcacef355d2e",
   "scripts/door_clans.sh": "42d098ab56618024c6fa89a86c7f575a41a18082cf0ef1e71797b83675026fc5",
@@ -118,7 +118,7 @@
   "CI_CD.md": "97d08a8bfea9ec6feab8fd025e661373ba6d369b9248d3b9c30845b3f3f9c20b",
   ".github/workflows/native-ci-lint.yml": "81dde7bbbae3fc8f334dfbf540badfde0cc6eb14fa4f95bfa574c47043c4dee1",
   "scripts/release_manifest.py": "744ad6af39004a293a5918a1003eb9b9ab120723a6a9ff3e7c185514baebc9d8",
-  "scripts/verify_release_set.py": "7d747a1b2eac12ac3a976233e902ddc58646201e140aaa8b99c94060508db6df",
+  "scripts/verify_release_set.py": "7d0e3f67c8aaef83d486d69c687f9b00834a21e1c43aefe5452212aafb55fc0c",
   "tests/test_release_manifest.py": "08b5c8cab61c4556d1ac5e6137e252e195c76c0572fd72577bce92a1529b3791",
   "tests/test_verify_release_set.py": "398556691ea43073dcf537d47978bf0c1466867aaa5d15b8339fe2300e5e3a62",
   "ci/freebsd_fixture_libraries.py": "790dc43f0c1151262510882ce28f2f271e82c67848b1f0ee92defcc9d4ebe03c",
@@ -438,5 +438,9 @@
   "tests/test_erika_k_ui.py": "e56f0d0ae5cdb8757fb3437d7f09c86888a48bb50c63b1acec67ae5e5e844f0f",
   "ci/freebsd_jail_state.py": "38cb3c951e9886eb1ef0887817bf74268af116a27714b04c58febade68169268",
   "ports/comms/liner-notes/files/UIDs": "d1d37584a00867c3ba6c618acea30e4f76b51875dd8c598091237ed1d18a6ab1",
-  "ci/freebsd_jail_samples.py": "c32a52994d6554eaf2490b662f1a878d1becd5ee6b9d81654333b2e8ccc54a33"
+  "ci/freebsd_jail_samples.py": "c32a52994d6554eaf2490b662f1a878d1becd5ee6b9d81654333b2e8ccc54a33",
+  "tests/test_x86_ports_acceptance.py": "b486d841da91399564366b53acd3ce94e49c643d33a7c3458adbb7e9fda3a24c",
+  "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
+  "scripts/x86_ports_acceptance.py": "8a8a920604d259c822eb28605bbc88d41ada0b9a5cdfd0b2e9a443a435c09d56",
+  "scripts/x86_service_acceptance.py": "b5f0f5c15dfd9252d2103ae4ada48eb1a17c4ae20d71dcb9e28082f05cea9d77"
 }

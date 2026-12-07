@@ -1,0 +1,24 @@
+name: 32-bit service evidence handoff
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' }}
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Collect the administrator-reviewed station receipts for this revision
+        run: python3 scripts/x86_qa_handoff.py "$GITHUB_SHA" "$RUNNER_TEMP/x86-evidence-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-x86-service-evidence
+          path: ${{ runner.temp }}/x86-evidence-${{ github.run_id }}-${{ github.run_attempt }}/
+          if-no-files-found: error
+          retention-days: 14

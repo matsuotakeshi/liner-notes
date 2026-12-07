@@ -11,7 +11,7 @@
 
 - ZMODEMで回線が切断された後に、保管庫やメール添付の部分ファイルが消えて再開できなくなる問題を修正する。
 
-- FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586向けの32bitパッケージ候補を、信頼済みmainからオンデマンドでビルドする経路を追加。Release Setの32bit同梱は、導入・更新試験と同一SHAの証跡を揃えた場合に選択できる。
+- FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586向けの32bitパッケージ候補を、信頼済みmainからオンデマンドでビルドする経路を追加。v0.77の配布セットには、同一SHAの実サービス試験とOS別の導入条件を収録する。FreeBSDの局間リンクは検証したPorts製依存3pkgを使用し、DebianはBookworm標準の本体・Web・局間リンクを対象とする。openSUSEは新規導入向けで、旧版0.76.4からの更新は未検証。
 - FreeBSD 14 i386のABI試験で32ビット `time_t` の上限を検証し、2038年の運用制約を明記。FreeBSDとGNUの `readelf` 出力形式でパッケージの共有ライブラリ依存を検証する。
 - FreeBSD 14 i386で、doctorのDoorヘルパー権限試験が一時ディレクトリのグループに左右されずに実行できるようにする。
 

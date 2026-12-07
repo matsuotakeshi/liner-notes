@@ -4,6 +4,29 @@ FreeBSD 14 i386向けの候補は `liner-notes-<版>-freebsd14-i386.pkg` とし�
 
 FreeBSD 14 i386のシステム時刻型 `time_t` は符号付き32ビットで、2038年1月19日 03:14:07 UTCまでを表現できます。それ以降の日時を扱う運用には、amd64などの64ビット版を使用してください。
 
+<a id="i386-link"></a>
+
+## FreeBSD 14 i386で局間リンクを使う場合
+
+v0.77の局間リンクを検証した構成は、FreeBSD 14.5-RELEASE-p5と以下の3つのPorts製pkgです。正式公開後、同じ配布セットの `x86-acceptance/freebsd14-i386/X86-ACCEPTANCE.json` で `release_scope` が `link-with-tested-ports` であることを確認してください。バイナリは `link_dependencies.packages` の `binary_path` にあり、`source_url` はビルドに使ったFreeBSD Portsのソースを指します。
+
+v0.77の配布物 `liner-notes-v0.77-x86-conditions.zip` に、以下の3ファイルと `SHA256SUMS`、OS別の受入票が入っています。
+
+| pkg名 | 検証した版 | 配布セットの `freebsd14-i386/ports-packages/` 内のファイル |
+|---|---|---|
+| openssl | `3.5.10_1,1` | `openssl-3.5.10_1-epoch1-freebsd14-i386.pkg` |
+| python312 | `3.12.16_1` | `python312-3.12.16_1-freebsd14-i386.pkg` |
+| py312-cryptography | `50.0.2_1,1` | `py312-cryptography-50.0.2_1-epoch1-freebsd14-i386.pkg` |
+
+各ファイルを `sha256 -q ファイル名` で照合し、`pkg info -F ファイル名` で版・ABI・依存を確認します。同じABIの検証環境に依存を揃えて、openssl、python312、py312-cryptographyの順に導入してください。既に同名のPythonを使っているホストでは、別コピーまたはjailで既存サービスへの影響を先に確認します。シェルでOpenSSLの版を表示するだけでは、Pythonが使用するライブラリは判別できません。
+
+```sh
+/usr/local/bin/python3.12 -c 'import ssl; print(ssl.OPENSSL_VERSION)'
+/usr/local/bin/python3.12 -c 'from cryptography.hazmat.backends.openssl.backend import backend; print(backend.openssl_version_text())'
+```
+
+両方ともOpenSSL 3.5.10を表示します。稼働中のリンクデーモンのPIDを指定して `procstat -v PID` を実行し、`/usr/local/lib/libssl.so.17` と `/usr/local/lib/libcrypto.so.17` の読み込みを確認してください。14.5-RELEASE-p5のbase OpenSSL 3.0.22にはCVE-2026-35189の修正がなく、baseを読み込むPythonによる局間リンクはこの版の配布対象外です。BBS本体とmemberctlは引き続きbaseのlibcryptoを使用します。[OpenSSLのセキュリティ情報](https://openssl-library.org/news/vulnerabilities-3.0/#CVE-2026-35189)
+
 <a id="preflight"></a>
 
 ## 導入前の確認

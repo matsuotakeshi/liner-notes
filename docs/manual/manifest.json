@@ -39,7 +39,9 @@
       "chapter": 2,
       "sources": [
         "INSTALL.md",
-        "ports/comms/liner-notes/Makefile"
+        "ports/comms/liner-notes/Makefile",
+        "scripts/x86_ports_acceptance.py",
+        "tests/test_x86_ports_acceptance.py"
       ]
     },
     {
@@ -64,7 +66,9 @@
         "scripts/release_manifest.py",
         "scripts/verify_release_set.py",
         "tests/test_release_manifest.py",
-        "tests/test_verify_release_set.py"
+        "tests/test_verify_release_set.py",
+        "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md",
+        "scripts/x86_service_acceptance.py"
       ]
     },
     {
@@ -104,7 +108,9 @@
       "sources": [
         "UPGRADING.md",
         "RPM.md",
-        "DATABASE_STRUCTURED.md"
+        "DATABASE_STRUCTURED.md",
+        "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md",
+        "scripts/verify_release_set.py"
       ]
     },
     {

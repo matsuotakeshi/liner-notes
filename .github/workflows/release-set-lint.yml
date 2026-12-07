@@ -5,6 +5,11 @@ on:
   pull_request:
     paths:
       - "scripts/verify_release_set.py"
+      - "scripts/x86_*.py"
+      - "tests/test_x86_*acceptance.py"
+      - "tests/test_x86_release_notes.py"
+      - ".github/workflows/x86-evidence.yml"
+      - "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md"
       - "ci/release_admission.py"
       - "tests/test_release_admission.py"
       - ".github/workflows/production-release-preflight.yml"
@@ -33,5 +38,7 @@ jobs:
         run: |
           python3 tests/test_release_manifest.py
           python3 tests/test_verify_release_set.py
+          python3 -m unittest discover -s tests -p 'test_x86_*acceptance.py'
+          python3 tests/test_x86_release_notes.py
           python3 tests/test_release_admission.py
           sh -n ci/production-os-check.sh
