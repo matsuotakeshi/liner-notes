@@ -1,0 +1,53 @@
+name: FreeBSD and Solaris PR checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    uses: ./.github/workflows/change-scope.yml
+  freebsd:
+    name: FreeBSD 15 build and core checks
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1
+        with:
+          release: '15'
+          prepare: pkg install -y python311 sqlite3
+          run: |
+            set -eu
+            export LINER_TEST_START_TIMEOUT=180 LINER_TEST_AUTH_TIMEOUT=30 LINER_TEST_STOP_TIMEOUT=30
+            make -j2 CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3'
+            make CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3' check
+  solaris:
+    name: Solaris 11.4 build and portability checks
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: vmactions/solaris-vm@1c166978f5a2c1f87f1c9d4d8dd85ae3d1eff6f7 # v1
+        with:
+          release: '11.4-gcc'
+          run: |
+            set -eu
+            export PATH=/usr/gnu/bin:/usr/bin:/usr/sbin:$PATH
+            python3 ci/solaris_ci.py inventory
+            python3 -c 'import sys; sys.path.insert(0, "ci"); import solaris_ci as ci; flags = ci.configure_build(); ci.run(flags + ["-j2", "all"]); ci.run([sys.executable, "tests/test_door_lock.py"]); ci.run([sys.executable, "tests/test_solaris_service.py"])'

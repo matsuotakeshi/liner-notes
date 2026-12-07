@@ -19,13 +19,15 @@ jobs:
     name: Solaris 11.4 x86-64 native tests
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.changes.outputs.build == 'true' }}
     runs-on: [self-hosted, Linux, X64]
-    # Remote worker: 90 min. SSH supervisor: 95 min. Reserve time for setup and artifacts.
-    timeout-minutes: 105
+    # Include lease wait, the remote suite, and result transfer.
+    timeout-minutes: 235
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Build and test exact main using the existing Solaris CI account
+        env:
+          CI_VM_SCOPES: '1'
         run: python3 ci/native_ci.py --target solaris --output "$RUNNER_TEMP/solaris-results"
       - name: Retain inventory, capabilities and exact-commit results
         if: ${{ always() }}

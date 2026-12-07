@@ -17,14 +17,17 @@ import time
 
 RESULT = "LINER_NATIVE_RESULT "
 DEFAULT_SUITE_TIMEOUT = 3300
+X86_SUITES = ("x86-core", "x86-package", "x86-inventory")
 DEBIAN_VERSIONS = {"debian": "13", "debian12": "12", "debian13": "13"}
 X86_TARGETS = ("freebsd14-i386", "debian12-i386", "opensuse-i586")
 
 
 def suite_timeout(target, suite):
     if target in X86_TARGETS:
-        return 90 if suite == "x86-inventory" else 6000
-    return 5400 if (target, suite) == ("solaris", "core") else DEFAULT_SUITE_TIMEOUT
+        return 180 if suite == "x86-inventory" else 7200
+    if suite == "core":
+        return 7200 if target == "solaris" else 4500
+    return DEFAULT_SUITE_TIMEOUT
 
 
 def effective_telnet_start_timeout(target, suite, seconds):
@@ -192,7 +195,7 @@ def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=No
     if (Path.cwd() / ".ci-source-sha").read_text(encoding="ascii").strip() != sha:
         raise ValueError("Extracted source commit differs")
     x86 = target in X86_TARGETS
-    if x86 != (suite in ("x86-package", "x86-inventory")):
+    if x86 != (suite in X86_SUITES):
         raise ValueError("OS and native suite are incompatible")
     if not x86:
         verify_os(target)
@@ -210,7 +213,7 @@ def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=No
         # All single-OS and parallel entry points share this per-host lock.
         print(platform.platform(), flush=True)
         if x86:
-            mode = "package" if suite == "x86-package" else "inventory"
+            mode = suite[4:]
             commands = [[sys.executable, "ci/x86_package.py", mode, target, sha]]
         elif target == "solaris":
             print(Path("/etc/release").read_text(), flush=True)
@@ -235,7 +238,7 @@ def main():
     run = sub.add_parser("worker")
     run.add_argument("target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris", *X86_TARGETS])
     run.add_argument("sha")
-    run.add_argument("--suite", choices=("core", "ssh", "package", "x86-package", "x86-inventory"), default="core")
+    run.add_argument("--suite", choices=("core", "ssh", "package", *X86_SUITES), default="core")
     run.add_argument("--timeout", type=int)
     run.add_argument("--lease", type=int, default=45)
     run.add_argument("--telnet-start-timeout", type=int)

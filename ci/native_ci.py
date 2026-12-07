@@ -19,7 +19,7 @@ import tarfile
 import threading
 import time
 
-from native_remote import DEBIAN_VERSIONS, RESULT, X86_TARGETS, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
+from native_remote import DEBIAN_VERSIONS, RESULT, X86_SUITES, X86_TARGETS, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
 from solaris_package import ARCHIVE as SOLARIS_ARCHIVE, RECEIPT as SOLARIS_RECEIPT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -278,12 +278,17 @@ def run_parallel(targets, task):
 @contextmanager
 def vm_scope(target):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(2400)
+        connection.settimeout(3600)
         connection.connect("/run/ci-vm-platform/scope.sock")
         connection.sendall(json.dumps({"target": target, "handoff": True}).encode() + b"\n")
         with connection.makefile("rb") as stream:
-            if json.loads(stream.readline(256)) != {"ready": True}:
-                raise RuntimeError("VM admission failed")
+            try:
+                response = stream.readline(256)
+            except TimeoutError as error:
+                raise RuntimeError("VM lease wait or guest startup timed out") from error
+            if not response or json.loads(response) != {"ready": True}:
+                raise RuntimeError("VM coordinator did not admit the guest")
+            connection.settimeout(2400)
             try:
                 yield
             finally:
@@ -318,16 +323,19 @@ def source_archive(archive, sha, suite):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", choices=["all", *TARGETS], default="all")
-    parser.add_argument("--suite", choices=("core", "ssh", "package", "x86-package", "x86-inventory"), default="core")
+    parser.add_argument("--suite", choices=("core", "ssh", "package", *X86_SUITES), default="core")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--telnet-start-timeout", type=int)
     args = parser.parse_args()
     if args.suite == "package" and args.target != "solaris":
         parser.error("The IPS package suite requires --target solaris")
-    x86 = args.suite in ("x86-package", "x86-inventory")
-    if (args.target != "all" and x86 != (args.target in X86_TARGETS)) or (x86 and (
-            os.environ.get("CI_VM_SCOPES") != "1" or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch")):
-        parser.error("32-bit suites require a manual run through the CI VM coordinator")
+    x86 = args.suite in X86_SUITES
+    if args.target != "all" and x86 != (args.target in X86_TARGETS):
+        parser.error("OS and native suite are incompatible")
+    if x86 and os.environ.get("CI_VM_SCOPES") != "1":
+        parser.error("32-bit suites require the CI VM coordinator")
+    if args.suite in ("x86-package", "x86-inventory") and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        parser.error("32-bit packaging and inventory require a manual run")
     try:
         validate_telnet_start_timeout(args.target, args.suite, args.telnet_start_timeout)
     except ValueError as error:

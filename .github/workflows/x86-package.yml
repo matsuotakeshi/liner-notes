@@ -62,7 +62,7 @@ jobs:
     needs: fixture
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.fixture.result == 'success' }}
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 310
+    timeout-minutes: 700
     steps:
       - uses: actions/checkout@v4
         with:

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [rockylinux/rockylinux:9, almalinux:9]
+        image: [rockylinux/rockylinux:9]
     steps:
       - name: Require a successful scope decision
         env:

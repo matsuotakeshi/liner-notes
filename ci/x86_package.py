@@ -260,6 +260,18 @@ def build(target, source, info, compiler):
     (dest / 'SHA256SUMS').write_text(''.join(f'{sha256(p)}  {p.name}\n' for p in packages.values()), encoding='ascii')
     (dest / 'BUILD-INFO.txt').write_text(f'source_sha={source}\nsource_archive_sha256={digest}\n'
         f'platform={info["platform"]}\nversion={version}\narchitecture={info["architecture"]}\n', encoding='ascii')
+    test_runtime(target, compiler)
+    run(sys.executable, 'tests/test_x86_database.py', 'update', './runtime',
+        '--input', str(ROOT.parent / 'x86-amd64-backup.tar.gz'), '--output', str(dest / 'sqlite-roundtrip.tar.gz'))
+    supported = dict(info, source_sha=source, version=version, dependencies=links,
+                     checks={'elf32': 'passed', 'dependencies': 'passed', 'make-check': 'passed', 'ssh': 'passed'},
+                     pending=['service-lifecycle', 'upgrade', 'reinstall', 'remove', 'restore',
+                              'sqlite-roundtrip', 'cross-arch-link'])
+    (dest / 'X86-CANDIDATE.json').write_text(json.dumps(supported, indent=2) + '\n', encoding='utf8')
+
+
+def test_runtime(target, compiler):
+    flags = [] if target == 'freebsd14-i386' else LINUX_FLAGS.split()
     make = ['make', 'CC=' + compiler, 'CPPFLAGS=' + ' '.join(flags), 'PYTHON=' + sys.executable,
             'SSH_CFLAGS=-DLINER_SSH ' + output('pkg-config', '--cflags', 'libssh'),
             'SSH_LIBS=' + output('pkg-config', '--libs', 'libssh')]
@@ -276,24 +288,23 @@ def build(target, source, info, compiler):
     engines = (Path.home() / 'liner-notes-deps/lrzsz-0.13.1/local/bin'
                if target != 'freebsd14-i386' else Path('/usr/local/bin'))
     run(*make, 'test-zmodem', 'LRZ=' + str(engines / 'lrz'), 'LSZ=' + str(engines / 'lsz'))
-    run(sys.executable, 'tests/test_x86_database.py', 'update', './runtime',
-        '--input', str(ROOT.parent / 'x86-amd64-backup.tar.gz'), '--output', str(dest / 'sqlite-roundtrip.tar.gz'))
-    supported = dict(info, source_sha=source, version=version, dependencies=links,
-                     checks={'elf32': 'passed', 'dependencies': 'passed', 'make-check': 'passed', 'ssh': 'passed'},
-                     pending=['service-lifecycle', 'upgrade', 'reinstall', 'remove', 'restore',
-                              'sqlite-roundtrip', 'cross-arch-link'])
-    (dest / 'X86-CANDIDATE.json').write_text(json.dumps(supported, indent=2) + '\n', encoding='utf8')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('inventory', 'package'))
+    parser.add_argument('mode', choices=('inventory', 'core', 'package'))
     parser.add_argument('target', choices=GUESTS)
     parser.add_argument('source_sha')
     args = parser.parse_args()
     info, compiler = inventory(args.target)
     if args.mode == 'package':
         build(args.target, args.source_sha, info, compiler)
+    elif args.mode == 'core':
+        flags = [] if args.target == 'freebsd14-i386' else LINUX_FLAGS.split()
+        run(compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', *flags,
+            'tests/test_x86_abi.c', '-o', 'abi-test')
+        run('./abi-test')
+        test_runtime(args.target, compiler)
 
 
 if __name__ == '__main__':

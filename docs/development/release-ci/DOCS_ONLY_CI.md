@@ -33,7 +33,7 @@ PRは分岐点からの全変更、pushは更新前から更新後までの全�
 
 1. `changes / scope` のJob summaryと `ci-change-scope` Artifactを開きます。
 2. `reason: documentation-only`、`build: false`、対象SHAと変更ファイルを確認します。
-3. 必須の `linux (almalinux:9)` と `linux (rockylinux/rockylinux:9)` は成功で終了しますが、ビルドステップはskippedです。判定結果を確認した成功であり、ビルド試験を実行した意味ではありません。
+3. 必須の `linux (rockylinux/rockylinux:9)` は成功で終了しますが、ビルドステップはskippedです。判定結果を確認した成功であり、ビルド試験を実行した意味ではありません。
 4. パッケージ・共有ボード試験・ネイティブ試験の重いジョブはskippedになります。自宅Runner/VMは使いません。ネイティブの最終ゲートは明示的な対象外を受理します。
 5. `Canonical manual` は実行され、HTML/Markdown/オフライン版の整合性を確認します。
 

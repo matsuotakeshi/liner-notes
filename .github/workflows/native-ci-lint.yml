@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "ci/native_*.py"
+      - ".github/workflows/pr-unix.yml"
       - "ci/x86_package.py"
       - "ci/test-debian12-i386-package.sh"
       - "ci/test-opensuse-i586-package.sh"
