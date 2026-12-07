@@ -1,4 +1,7 @@
-%{!?policy_release:%global policy_release 1}
+%{!?policy_release:%global policy_release 2}
+# The release builder uses the validated Rocky 10.2 policy headers. A smoke
+# build with later headers must record that newer baseline in its own Requires.
+%{!?policy_base_evr:%global policy_base_evr 42.1.18-4.el10_2.4}
 Name:           liner-notes-selinux
 Version:        0.3.1
 Release:        %{policy_release}%{?dist}
@@ -9,9 +12,9 @@ Source0:        liner_notes.te
 Source1:        liner_notes.fc
 Source2:        selinux_labels.py
 Source3:        LICENSE
-BuildRequires:  selinux-policy-devel
+BuildRequires:  selinux-policy-devel = %{policy_base_evr}
 BuildRequires:  make
-Requires:       selinux-policy-targeted
+Requires:       selinux-policy-targeted >= %{policy_base_evr}
 Requires:       policycoreutils-python-utils
 Requires:       python3
 Requires(post): policycoreutils
@@ -70,6 +73,9 @@ fi
 %{_sbindir}/liner-notes-selinux
 
 %changelog
+* Mon Dec 07 2026 Liner Notes contributors - 0.3.1-2
+- Build the policy against the supported Rocky 10.2 base and declare its minimum runtime policy.
+
 * Mon Nov 30 2026 Liner Notes contributors - 0.3.1-1
 - Permit delegated cgroup v2 operations in the isolated Door launcher domain.
 

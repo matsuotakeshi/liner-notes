@@ -167,8 +167,12 @@ jobs:
           optional_args=()
           if [[ "$REQUIRE_SELINUX" == true || "$policy_result" == success ]]; then
             fetch_platform "rocky10-selinux" "selinux.yml" "liner-notes-selinux-policy"
+            if [[ "$(jq -er '.version' candidates/freebsd15/RELEASE-MANIFEST.json)" == "0.77" ]]; then
+              gh run download "$fetched_run_id" --name selinux-native-acceptance --dir "$RUNNER_TEMP/release-selinux-native"
+              cmp "$RUNNER_TEMP/release-selinux-native/SELINUX-ACCEPTANCE.json" candidates/rocky10-selinux/SELINUX-ACCEPTANCE.json
+            fi
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends rpm
+            sudo apt-get install -y --no-install-recommends rpm libarchive-tools
             optional_args+=(--require-selinux)
           else
             printf 'SELinux component not included: exact-source workflow %s; no policy RPM verified.\n' \
