@@ -201,6 +201,7 @@ class ReleaseSetTests(unittest.TestCase):
             upgrade_path = folder / "SELINUX-UPGRADE.json"
             native = dict(source_sha=SHA, rocky_version="10.2", acceptance="success", enforcing=True,
                           fresh_install=True, rpm_reinstall=True, rpm_removed=True, rpm_filename=rpm.name,
+                          host_entrypoints_preserved=True,
                           rpm_sha256=rpm_sha, rpm_size=rpm.stat().st_size, policy_version="0.3.1-2.el10",
                           policy_sha256="c" * 64, archive_sha256="d" * 64, runtime_sha256="e" * 64,
                           baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
@@ -224,7 +225,7 @@ class ReleaseSetTests(unittest.TestCase):
             payload.assert_called_with(rpm)
             bad_native = {"source_sha": "f" * 40, "enforcing": 1, "acceptance": "failed",
                           "rocky_version": "10.3", "fresh_install": False, "rpm_reinstall": False,
-                          "rpm_removed": False, "rpm_filename": "other.rpm", "rpm_sha256": "d" * 64,
+                          "host_entrypoints_preserved": False, "rpm_removed": False, "rpm_filename": "other.rpm", "rpm_sha256": "d" * 64,
                           "rpm_size": 0, "policy_version": "0.3.1-1.el10", "policy_sha256": "e" * 64,
                           "archive_sha256": "", "runtime_sha256": None,
                           "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",

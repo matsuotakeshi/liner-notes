@@ -136,7 +136,7 @@ def verify_v077_selinux(folder, source_sha, metadata):
         "source_sha": source_sha, "rocky_version": "10.2", "acceptance": "success",
         "baseline_policy_nevra": "selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
         "enforcing": True, "fresh_install": True, "rpm_reinstall": True, "rpm_removed": True,
-        "rpm_filename": package["filename"], "rpm_sha256": package["sha256"], "rpm_size": package["size"],
+        "host_entrypoints_preserved": True, "rpm_filename": package["filename"], "rpm_sha256": package["sha256"], "rpm_size": package["size"],
         "policy_version": metadata["version"], "policy_sha256": policy_digest,
     })
     for key in ("archive_sha256", "runtime_sha256"):
