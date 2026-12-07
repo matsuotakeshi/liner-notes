@@ -237,7 +237,8 @@ class WorkflowTests(unittest.TestCase):
                           ('multi-os-ci.yml', 'native'), ('shared-visibility.yml', 'integration')]:
             doc = workflow(name)
             self.assertEqual(doc['jobs']['changes']['uses'], './.github/workflows/change-scope.yml')
-            self.assertEqual(doc['jobs'][job]['needs'], 'changes')
+            dependencies = ['changes', 'plan'] if name == 'multi-os-ci.yml' else 'changes'
+            self.assertEqual(doc['jobs'][job]['needs'], dependencies)
             if 'pull_request' in doc['on']:
                 self.assertFalse(doc['on']['pull_request'])  # no workflow path filter
             if name != 'linux.yml':
