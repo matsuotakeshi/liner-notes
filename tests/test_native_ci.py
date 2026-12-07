@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
 import native_ci
 import native_remote
-from native_receipts import BASE_TARGETS, SUITES, collect
+from native_receipts import BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
 import x86_package
 import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
@@ -139,10 +139,19 @@ class PolicyTests(unittest.TestCase):
         workflow = yaml.load((ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader)
         strategy = workflow["jobs"]["native"]["strategy"]
         self.assertEqual(strategy["max-parallel"], "3")
-        matrix = strategy["matrix"]
-        self.assertEqual(set(matrix["target"]), set(SUITES))
-        overrides = {entry["target"]: entry["suite"] for entry in matrix["include"]}
-        self.assertEqual({target: overrides.get(target, "core") for target in matrix["target"]}, SUITES)
+        self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
+        self.assertEqual({entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES)
+        fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
+        registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
+        release = suites_for("release")
+        self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
+        rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+                for target, suite in release.items()}
+        evidence = dict(profile="release", source_sha=SHA, results=rows)
+        verify_release(evidence, SHA)
+        rows.pop("netbsd11-i386")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            verify_release(evidence, SHA)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for target, suite in SUITES.items():
@@ -151,7 +160,7 @@ class PolicyTests(unittest.TestCase):
                 result = dict(target=target, suite=suite, source_sha=SHA, status="passed")
                 receipt = dict(ok=True, suite=suite, source_sha=SHA, targets=[target], results=[result])
                 (folder / "results.json").write_text(json.dumps(receipt))
-            self.assertEqual(collect(root, SHA)["targets"], list(BASE_TARGETS))
+            self.assertEqual(deploy_receipt(collect(root, SHA), SHA)["targets"], list(BASE_TARGETS))
             with self.assertRaisesRegex(ValueError, "Invalid native evidence"):
                 collect(root, "b" * 40)
             (root / "native-ci-os-solaris" / "results.json").unlink()

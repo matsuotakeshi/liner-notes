@@ -74,3 +74,9 @@ POSIX専用5件は対象外であり、既存hosted CIで実行します。main�
 ## OS別候補の再取得
 
 FreeBSD 15、Rocky Linux 10、Debian 13の候補取得はそれぞれ独立したJobで実行します。失敗時は該当する取得Jobを再実行でき、同じRelease Set実行内で他OSの取得済み候補を利用できます。最終検証は各候補のソースSHA、元のCI実行IDと試行番号を確認してから、従来のマニフェスト・パッケージ照合を実施します。候補の元のCIが再実行された場合は、そのOSの候補を取り直します。
+
+## 採番リリースの検証
+
+`Multi-OS Native CI` の手動実行で `release` を選択します。通常マージの7環境に、Debian 12 amd64、Ubuntu、FreeBSD 14 amd64、NetBSD、NetBSD i386を加えます。FreeBSD 14 amd64とNetBSDの2環境は、CI親機に登録済みのC11コンパイラの起動・実行確認が対象です。他の9環境ではLiner Notes BBSのネイティブ試験を実行します。
+
+手動の `Release Set Verification` は既定で同一コミットのリリースプロファイルの証跡を要求します。各OSの試験範囲と結果を `RELEASE-FLEET.json` に保存します。パッケージのSHA・版・内容照合も実行します。通常マージからのRelease Set自動照合では、従来どおりパッケージ候補を検証します。

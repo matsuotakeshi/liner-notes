@@ -12,6 +12,10 @@ on:
         description: "Exact 40-character main HEAD commit SHA"
         required: true
         type: string
+      require_fleet:
+        description: Require the successful release-profile native fleet run for this commit
+        type: boolean
+        default: true
       require_selinux:
         description: "Require the optional SELinux RPM from this exact source commit"
         type: boolean
@@ -139,6 +143,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
+          REQUIRE_FLEET: ${{ github.event_name == 'workflow_dispatch' && inputs.require_fleet || false }}
           REQUIRE_SELINUX: ${{ github.event_name == 'workflow_dispatch' && inputs.require_selinux || false }}
           REQUIRE_APPARMOR: ${{ github.event_name == 'workflow_dispatch' && inputs.require_apparmor || false }}
           REQUIRE_SOLARIS: ${{ github.event_name == 'workflow_dispatch' && inputs.require_solaris || false }}
@@ -234,6 +239,12 @@ jobs:
               optional_args+=(--x86-evidence candidates/x86-evidence --x86-records x86-acceptance)
             fi
           fi
+          if [[ "$REQUIRE_FLEET" == true ]]; then
+            fetch_platform "release-fleet" "multi-os-ci.yml" "native-ci-release-fleet" "Multi-OS Native CI (release)"
+            python3 ci/native_receipts.py verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"
+            mv candidates/release-fleet/release-fleet.json RELEASE-FLEET.json
+            rmdir candidates/release-fleet
+          fi
           # A moving main must never be accepted as the current release set.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
           python3 scripts/verify_release_set.py --root candidates \
@@ -253,6 +264,7 @@ jobs:
           path: |
             RELEASE-SET.json
             RELEASE-SOURCES.txt
+            RELEASE-FLEET.json
           if-no-files-found: error
           retention-days: 30
       - name: Save the verified operator notes, Ports packages and per-OS receipts
