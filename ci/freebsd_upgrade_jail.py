@@ -45,6 +45,42 @@ def command(argv, *, env=ENV, timeout=180, user=None):
     return result.stdout.strip()
 
 
+def index_local_repository(pkg, directory, name):
+    """Index a jail-local package repository and isolate its config and cache."""
+    configs = directory / 'repos'
+    configs.mkdir()
+    (configs / 'local.conf').write_text(
+        f'{name}: {{ url: "{directory.as_uri()}", enabled: yes, signature_type: "none" }}\n')
+    command([pkg, 'repo', directory])
+    client = [pkg, '-o', f'REPOS_DIR={configs}', '-o', f'PKG_CACHEDIR={directory}/cache']
+    command([*client, 'update', '-f', '-r', name])
+    return client
+
+
+def check_downgrade_plan(preview, installed, previous):
+    lines = [line.strip() for line in preview.stdout.splitlines()]
+    # pkg may exit 1 for a dry run which finds work. Require the exact plan.
+    if (preview.returncode not in (0, 1)
+            or not any(line.startswith('The following 1 package(s) will be affected') for line in lines)
+            or 'Number of packages to be downgraded: 1' not in lines
+            or f'liner-notes: {installed} -> {previous}' not in lines):
+        raise ValueError('Expected a single liner-notes downgrade to the fixture version')
+
+
+def restore_old_package(pkg, installed, previous):
+    # A solver transaction removes candidate-only files during the downgrade.
+    repo = Path('/ci/restore-repo')
+    repo.mkdir()
+    pinned = f'liner-notes-{previous}'
+    shutil.copy2('/ci/old.pkg', repo / (pinned + '.pkg'))
+    client = index_local_repository(pkg, repo, 'restore_only')
+    target = ['-U', '-r', 'restore_only', pinned]
+    preview = subprocess.run([*client, 'install', '-fn', *target], env=ENV,
+                             capture_output=True, text=True, timeout=60)
+    check_downgrade_plan(preview, installed, previous)
+    command(package_install_argv([*client, 'install', '-fy', *target]))
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -297,11 +333,7 @@ def main():
         else:
             shutil.copy2(candidate, repo/candidate.name)
         package = next(repo.glob('*.pkg'))
-        (repo/'repos').mkdir()
-        (repo/'repos/release.conf').write_text('liner_notes_release: { url: "file:///ci/repo", enabled: yes, signature_type: "none" }\n')
-        command([pkg, 'repo', repo])
-        common = [pkg, '-o', 'REPOS_DIR=/ci/repo/repos', '-o', 'PKG_CACHEDIR=/ci/repo/cache']
-        command([*common, 'update', '-f', '-r', 'liner_notes_release'])
+        common = index_local_repository(pkg, repo, 'liner_notes_release')
         preview = command([*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes'])
         assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
         for argv in package_commands('freebsd15', {'liner-notes': {'filename': package.name}}, repo):
@@ -332,7 +364,7 @@ def main():
         shutil.copytree(restored, data)
         for item in [data, *data.rglob('*')]:
             os.chown(item, account.pw_uid, account.pw_gid)
-        command(package_install_argv([pkg, 'add', '-f', '/ci/old.pkg']))
+        restore_old_package(pkg, metadata['version'], profile['old_version'])
         assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
         service_check()
         PHASE = 'final-inventory'

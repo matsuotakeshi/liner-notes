@@ -195,8 +195,11 @@ login/article/mail・論理backup/restore・旧package回復の試験も用意�
 適用controllerは `FREEBSD-SERVICE-UPGRADE.json` に同一SHAの完全なpackage/service更新・復元証跡がない限りapplyを拒否します。
 専用の `FreeBSD isolated upgrade acceptance` は、隔離検証機上のroot所有テンプレートを
 VNET jailへ複製し、maintainer script・会員/データ所有権、実rc起動、記事/メール、Web、link、
-Door、バックアップからの復元と旧package回復を検査する候補実装です。宿主のサービスや
-packageを更新しません。テンプレート・固定sudo entryの初期準備とネイティブ実行は別途必要です。
+Door、バックアップからの復元と旧package回復を検査します。
+旧版復旧では、ハッシュを照合した旧pkgだけをjail内のリポジトリに登録します。
+pkgの予行で `liner-notes` 1件が所定の旧版に戻ることを確認してから適用し、
+削除後の新規導入で候補版に固有のファイルが残っていないことも検査します。
+宿主のサービスやpackageを更新しません。テンプレート・固定sudo entryの初期準備とネイティブ実行は別途必要です。
 本局の起点と既存証跡が異なる場合は、CI専用機のテンプレートを本局の版に合わせ、最新mainの
 `FreeBSD isolated upgrade acceptance` に正式リリースタグを渡して再試験できます。
 公開pkgのハッシュとタグのCI成果物が一致した場合のみ、現行mainと対象タグに紐付く証跡を採用します。

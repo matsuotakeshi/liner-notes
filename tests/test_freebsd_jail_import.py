@@ -5,6 +5,7 @@ PYTHONPATH entries may make a missing dependency appear to pass this test.
 """
 import json
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IsolatedImport(unittest.TestCase):
+    def test_rollback_requires_one_pinned_downgrade(self):
+        check = runpy.run_path('/ci/source/ci/freebsd_upgrade_jail.py')['check_downgrade_plan']
+        # Same-version candidates gain a pkg revision in the upgrade fixture.
+        installed, previous = '0.77_1', '0.77'
+        plan = ('The following 1 package(s) will be affected (of 0 checked):\n'
+                '\tliner-notes: 0.77_1 -> 0.77\n'
+                'Number of packages to be downgraded: 1\n')
+        for code in (0, 1):
+            check(subprocess.CompletedProcess([], code, plan), installed, previous)
+        for code, output in ((2, plan), (1, ''), (1, plan.replace('1 package(s)', '2 package(s)')),
+                             (1, plan.replace('-> 0.77', '-> 0.770')), (1, plan.replace('0.77_1', '0.77'))):
+            with self.subTest(code=code, output=output), self.assertRaises(ValueError):
+                check(subprocess.CompletedProcess([], code, output), installed, previous)
+
     def test_real_entrypoint_imports_in_isolated_python(self):
         self.assertEqual(Path('/ci/source').resolve(), ROOT,
                          'Hosted fixture must map /ci/source to this checkout')
