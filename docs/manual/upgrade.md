@@ -4,6 +4,16 @@
 
 [詳細導入マニュアル](install-freebsd.md)と併せて使用します。
 
+## 32bit版をv0.77に更新する場合
+
+候補の版とソースSHAを `RELEASE-SET.json` で確認し、配布セットの `x86-acceptance/<対象OS>/X86-ACCEPTANCE.json` の `checks.upgrade`、`scope.upgrade_from`、`release_scope` を照合してください。旧版のパッケージ、設定、DB、保管庫、SSH・局間リンクの鍵を保存し、別環境で復元できることを確認してから更新します。[バックアップと復旧](backup-recovery.md)
+
+| 対象 | v0.77で確認した範囲 |
+|---|---|
+| FreeBSD 14 i386 | i386用の旧候補0.76.4からの更新とデータ保持。局間リンクには[検証したPortsの3pkg](install-freebsd.md#i386-link)が必要です。 |
+| Debian 12 i386 | Bookworm用DEB `0.76.4-1~deb12` からの更新。対象は[本体・Web・局間リンク](install-linux.md)です。 |
+| openSUSE Tumbleweed i586 | 新規導入、同一版の再導入、削除後の再導入とデータ保持。旧版v0.76.4からの更新は未検証です。 |
+
 ## 承認付き段階更新（本番未導入）
 
 0.75のソースにある更新機構を説明します。

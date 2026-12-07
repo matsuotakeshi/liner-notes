@@ -1,0 +1,84 @@
+{
+  "architecture": "i386",
+  "checks": {
+    "cross-arch-link": "passed",
+    "dependencies": "passed",
+    "elf32": "passed",
+    "make-check": "passed",
+    "reinstall": "passed",
+    "remove": "passed",
+    "restore": "passed",
+    "service-lifecycle": "passed",
+    "sqlite-roundtrip": "passed",
+    "upgrade": "passed"
+  },
+  "evidence_sha256": {
+    "FRESH.json": "445d872fe6d8f66e54347c5a891e28967ac0995555cd87d2237d004be12d7ea8",
+    "SERVICES.json": "5db0707c6a17f839ae910fee584d472bbedac1f56311e893d0c1100347c0d7c7",
+    "UPGRADE.json": "f5ab7c36ae591e4c51429c9e53bbb13c56a480b4b56728e4d530b9ecd53747b0",
+    "X86-LINK.zip": "c0e835ba28e8da3ea9d35867017146d6a78bbc6c38bfdc69d37a074f3be9eee6"
+  },
+  "jobs": {
+    "debian-transactions": 146194067680,
+    "packages": 146152095857,
+    "sqlite-readback": 146194067657
+  },
+  "os_version": "Debian GNU/Linux 12 (bookworm) (12)",
+  "package_artifact": {
+    "id": 16002592002,
+    "name": "liner-notes-debian12-i386-packages",
+    "producing_job_id": 146152095857,
+    "run_attempt": 1,
+    "sha256": "173185ec16a5ee168d12ce9ae25000bd90de11ab6bedc9a8249dfa3ea3f6e42d"
+  },
+  "package_repository_id": 1441461917,
+  "package_workflow_id": 441576227,
+  "package_workflow_run_attempt": 1,
+  "package_workflow_run_id": 47671576720,
+  "packages": {
+    "liner-notes": "f29f38314c0b6674400c7d42805183599a60cc8cad58679f5e4dc7bea2a7a476",
+    "liner-notes-apparmor": "e3b192a47b91fdfa63a4a8e462108932780c13c2c21395dd74aa77bee5386e7b",
+    "liner-notes-link": "f3c47bcb93d89c02d14a5400b2bdfc3826a712c8c1cc10809d4101100c76f763",
+    "liner-notes-web": "ef8a4b7e6945a1f5e0d98ae89782fb9ea48784f62c03fd3373dedbf424a78dac"
+  },
+  "platform": "debian12-i386",
+  "release_notes": {
+    "filename": "RELEASE-NOTES-v0.77-x86.md",
+    "opensuse_upgrade_from_0_76_4": "not-tested",
+    "sha256": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
+    "size": 1548,
+    "version": "0.77"
+  },
+  "release_scope": "bookworm-standard-services",
+  "schema": 1,
+  "scope": {
+    "apparmor": "not-supported-by-bookworm-standard-parser",
+    "installed_link": {
+      "elf32_sha256": "088cd5859b4d63084f657e09088bffcf50178f72a96bc40c787c8dc8b7b447c8",
+      "elf64_sha256": "a450855ca8fbaf0718aeb696a1c8e19be059bdf762f4f05cf709efb1078bacf5",
+      "id": 16002845392,
+      "name": "liner-notes-debian12-i386-installed-link",
+      "producing_job_id": 146194067680,
+      "run_attempt": 1,
+      "sha256": "c0e835ba28e8da3ea9d35867017146d6a78bbc6c38bfdc69d37a074f3be9eee6",
+      "test_os": "12"
+    },
+    "previous_packages": {
+      "liner-notes": "c3db65e3d7c88b2a04786bd8aaea59f0e1f9a5b8540526cf8335618f71f95e2a",
+      "liner-notes-apparmor": "d6bd73aed50db9ef82e602cce67dfdd5adaa46d5ad90b3cc5d42c63a4ac0ac09",
+      "liner-notes-link": "41d737fa49228983dcc502ffc2f772f01761bc8588ac79d858320034119947e2",
+      "liner-notes-web": "b9a79a62a40b24990bc31839829fdce0592f1251119a13bc9cca8ba9631c44b1"
+    },
+    "previous_source_sha": "ff69aca139391f89cf4f66f7cc6c9080bc366025",
+    "restore": "logical-backup-restored-and-read-back",
+    "services": [
+      "liner-notes",
+      "liner-notes-web",
+      "liner-notes-link"
+    ],
+    "upgrade_from": "0.76.4-1~deb12"
+  },
+  "source_sha": "af26f5a022e8bcdff26399e44f602eab7441e518",
+  "sqlite_fixture_sha256": "eaad3789c432c09d95aa1fca5ad9050f79fbfe89e0547f7f3b86f023abbcd417",
+  "version": "0.77-1~deb12"
+}

@@ -1,0 +1,110 @@
+{
+  "architecture": "i386",
+  "checks": {
+    "cross-arch-link": "passed",
+    "dependencies": "passed",
+    "elf32": "passed",
+    "make-check": "passed",
+    "reinstall": "passed",
+    "remove": "passed",
+    "restore": "passed",
+    "service-lifecycle": "passed",
+    "sqlite-roundtrip": "passed",
+    "upgrade": "passed"
+  },
+  "evidence_sha256": {
+    "SERVICES.json": "c6410d347db3818d84c1a0249383a45dd24dc14b59782589b7dfbf3a5fb9b987",
+    "SIGNED-LINK.json": "d89c88706014786c6a217bf62c8bf23c0135b45d460b138d8749b4445c8f8f4c"
+  },
+  "jobs": {
+    "packages": 146152095857,
+    "sqlite-readback": 146194067657
+  },
+  "link_dependencies": {
+    "abi": "FreeBSD:14:i386",
+    "architecture": "i386",
+    "bbs_pkg_sha256": "bbe95e8ba059023208d83925c12b3631f0798c658639d1ca4a2f5994f9365a10",
+    "limitations": [
+      "The base OpenSSL used by the BBS ELF and memberctl is outside this profile."
+    ],
+    "os_version": "FreeBSD 14.5-RELEASE-p5",
+    "packages": {
+      "openssl": {
+        "abi": "FreeBSD:14:i386",
+        "binary_path": "freebsd14-i386/ports-packages/openssl-3.5.10_1-epoch1-freebsd14-i386.pkg",
+        "filename": "openssl-3.5.10_1-epoch1-freebsd14-i386.pkg",
+        "origin": "security/openssl",
+        "sha256": "7e3ca5a3a9f2b6ec1ec4c2a9c75f2e95a2407efb8c9ceee3aba1df5d8573e2b9",
+        "size": 6681559,
+        "source_url": "https://cgit.freebsd.org/ports/tree/security/openssl?id=d275435bb2ee37a6b3c47d9e90b5e684d4963788",
+        "version": "3.5.10_1,1"
+      },
+      "py312-cryptography": {
+        "abi": "FreeBSD:14:i386",
+        "binary_path": "freebsd14-i386/ports-packages/py312-cryptography-50.0.2_1-epoch1-freebsd14-i386.pkg",
+        "filename": "py312-cryptography-50.0.2_1-epoch1-freebsd14-i386.pkg",
+        "origin": "security/py-cryptography",
+        "sha256": "daf355653e75d174efb84cc03e0b8dedb237f195737bf5f861e94dc70811cb5c",
+        "size": 1829020,
+        "source_url": "https://cgit.freebsd.org/ports/tree/security/py-cryptography?id=d275435bb2ee37a6b3c47d9e90b5e684d4963788",
+        "version": "50.0.2_1,1"
+      },
+      "python312": {
+        "abi": "FreeBSD:14:i386",
+        "binary_path": "freebsd14-i386/ports-packages/python312-3.12.16_1-freebsd14-i386.pkg",
+        "filename": "python312-3.12.16_1-freebsd14-i386.pkg",
+        "origin": "lang/python312",
+        "sha256": "1be415b4198c427e3ff38b80def838b66fd898b6a1c57b828bf3e45db929d552",
+        "size": 38501734,
+        "source_url": "https://cgit.freebsd.org/ports/tree/lang/python312?id=d275435bb2ee37a6b3c47d9e90b5e684d4963788",
+        "version": "3.12.16_1"
+      }
+    },
+    "ports_commit": "d275435bb2ee37a6b3c47d9e90b5e684d4963788",
+    "profile": "freebsd14-i386-ports-openssl-link",
+    "scope": "Python BBS link service with Ports OpenSSL 3.5.10",
+    "source_sha": "af26f5a022e8bcdff26399e44f602eab7441e518",
+    "version": "0.77"
+  },
+  "os_version": "14.5-RELEASE-p5",
+  "package_artifact": {
+    "id": 16002990567,
+    "name": "liner-notes-freebsd14-i386-packages",
+    "producing_job_id": 146152095857,
+    "run_attempt": 1,
+    "sha256": "1f752eedd40c4e0d269950b073a5a1424b309f3aeb655a49874e20d542ba1e6e"
+  },
+  "package_repository_id": 1441461917,
+  "package_workflow_id": 441576227,
+  "package_workflow_run_attempt": 1,
+  "package_workflow_run_id": 47671576720,
+  "packages": {
+    "liner-notes": "bbe95e8ba059023208d83925c12b3631f0798c658639d1ca4a2f5994f9365a10"
+  },
+  "platform": "freebsd14-i386",
+  "release_notes": {
+    "filename": "RELEASE-NOTES-v0.77-x86.md",
+    "opensuse_upgrade_from_0_76_4": "not-tested",
+    "sha256": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
+    "size": 1548,
+    "version": "0.77"
+  },
+  "release_scope": "link-with-tested-ports",
+  "schema": 1,
+  "scope": {
+    "elf32_sha256": "9e60c4337a8589e04f289abcaf2caf595c5b123801d9a0b57ce2b08667e96c38",
+    "elf64_sha256": "a450855ca8fbaf0718aeb696a1c8e19be059bdf762f4f05cf709efb1078bacf5",
+    "previous_packages": {
+      "liner-notes": "11cf14c0ddee5aa1afcf8a657a9dace341776ee6f5420a2bd56573d73d39a986"
+    },
+    "previous_source_sha": "e1f4c52f2851aabb511111c7d6084432c337bd0b",
+    "restore": "reinstall-and-data-readback",
+    "services": [
+      "liner-notes"
+    ],
+    "upgrade_from": "0.76.4"
+  },
+  "source_sha": "af26f5a022e8bcdff26399e44f602eab7441e518",
+  "sqlite_fixture_sha256": "cd0b400d1c29ac53472c889ebe7606a6f3315a9acaf60aa951bf4947f438e524",
+  "version": "0.77"
+}

@@ -9,6 +9,10 @@ Rocky Linux 10.2ではRPM、Rocky Linux 9 / AlmaLinux 9ではソース構築の�
 - Debian 12 i386は `dpkg --print-architecture` が `i386` の環境です。`dpkg-deb --info` で `~deb12_i386.deb` の本体と、同じ版の `~deb12_all.deb` の追加パッケージを確認し、必要な本体・Web・リンクを `apt install ./ファイル名.deb` に明示します。任意のAppArmor追加DEBには4.0以上が必要です。Debian 12標準の3.0.8では導入できません。
 - openSUSE Tumbleweed i586は `rpm -qpi` で `.suse.i586.rpm` の本体と、同じ版の `.suse.noarch.rpm` の追加パッケージを確認し、`zypper install ./ファイル名.rpm` で導入します。検証されたTumbleweedスナップショットは配布証跡を参照します。
 
+v0.77のDebian 12 i386では、本体・Web・局間リンクの3サービスが対象です。Bookworm標準のAppArmorで追加ポリシーをEnforceする構成は未検証です。配布用の証跡は `x86-acceptance/debian12-i386/X86-ACCEPTANCE.json` です。
+
+openSUSE Tumbleweed i586のv0.77は新規導入向けです。同じ版の再導入、削除後の再導入、設定と保存データの読み戻しを確認しています。v0.76.4からの更新は未検証です。AppArmorは追加RPMの導入までを確認しています。配布セットの `x86-acceptance/opensuse-tumbleweed-i586/X86-ACCEPTANCE.json` にビルド時のスナップショットとサービス試験時のスナップショットが記録されます。
+
 更新は同じ配布先のパッケージを使い、起動と再起動は管理者が行います。削除後に再導入する場合は、データとローカル設定の所在を確認してからサービスを起動します。検証中の候補と正式版は、配布セットの検証結果で判別してください。
 
 ## RPMによる導入

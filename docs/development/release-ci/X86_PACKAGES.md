@@ -54,3 +54,13 @@ FreeBSD 14 i386の `X86-CANDIDATE.json` は、`freebsd_base.userland` に `freeb
 公式Bookwormのi386ユーザー空間をQEMU内の隔離ルートで起動し、`dpkg-buildpackage` で本体と3つの追加DEBを生成した。本体・Web・リンクを `apt` で導入し、パッケージ改訂版への更新、再導入・削除時の試験用設定とデータの保持を確認した。AppArmor追加DEBは標準のAppArmor 3.0.8で導入が拒否されることを確認した。本体パッケージの実行ファイル5本はELF32のIntel 80386で、導入後に依存ライブラリを解決できた。aiohttp 3.8.4、cryptography 38.0.4を使用した。64bit → 32bit → 64bitのSQLite論理バックアップ往復では、会員認証、記事・返信・メール、SQLiteの整合性を確認した。amd64とi386のBBSをそれぞれ起動し、相互TLSと発信元署名付きの記事同期も確認した。
 
 この試験環境ではsystemdを起動していない。Debian 12実機のsystemd・AppArmor Enforce、FreeBSD 14 i386とopenSUSE i586の候補生成・導入、3OSの同一SHA受入は、信頼済みmainで実行する各環境の試験で確認する。
+
+## v0.77 の32bitサービス受入
+
+[32bit版リリースノート](RELEASE-NOTES-v0.77-x86.md)を配布物に添付する。FreeBSD 14 i386で局間リンクを使う場合は、受入票の `link_dependencies.packages` にある3つのpkgを記載された相対パスから取得し、版・Ports origin・サイズ・SHA-256を照合する。Debian 12 i386の標準環境では本体・Web・リンクの導入を対象とする。openSUSE i586の0.76.4からの更新は未検証で、v0.77は新規導入向けとする。
+
+1. 候補SHAの `32-bit Package CI (package / all)` を完了させ、同じ候補の実サービスを隔離環境で検証する。
+2. CI親機管理者は公開可能な要約証跡と実試験で使用したPortsの3バイナリだけを `/var/lib/liner-notes-ci/x86-acceptance/<40桁SHA>/` に配置する。必須のファイル名は [受渡しスクリプトの LOCAL_FILES](../../../scripts/x86_qa_handoff.py) に従う。ディレクトリと通常ファイルをroot所有とし、group/otherの書込権限を外す。Runnerには読み取りだけを許可する。
+3. レビュー済みmainで `32-bit service evidence handoff` を手動実行する。指定SHAの公開用ファイルだけがActions Artifactになる。候補ZIP、実リンクのCI Artifactとrun/job情報はRelease SetがGitHubから直接取得する。
+4. 同じmain SHAで `Release Set Verification` を `require_x86=true` として実行する。3つの正規受入票、リリースノートとそのSHA-256、局間リンク向け依存3点が対応することを確認する。openSUSEの `upgrade=unverified` はこの版・この対象に限る。ほかの欠落・失敗は配布不可となる。
+5. 配布用の `liner-notes-v0.77-x86-conditions.zip` は、受入票3件、添付用リリースノート、Portsの3バイナリ、`SHA256SUMS` を含む。検証器はZIP内のファイルを再度読み出して照合する。公開承認後にこのZIPを添付し、本文にも制約を掲載する。原本の候補ZIPと合成局のログは検証用に保管する。

@@ -1,0 +1,77 @@
+{
+  "architecture": "i586",
+  "checks": {
+    "cross-arch-link": "passed",
+    "dependencies": "passed",
+    "elf32": "passed",
+    "make-check": "passed",
+    "reinstall": "passed",
+    "remove": "passed",
+    "restore": "passed",
+    "service-lifecycle": "passed",
+    "sqlite-roundtrip": "passed",
+    "upgrade": "unverified"
+  },
+  "evidence_sha256": {
+    "SERVICES.json": "5fc3128cadec60bfbaea19042cc04cdf1319720b03ef2251ad620348c9e136ba",
+    "SYSTEMD-CHECKPOINTS.txt": "28bdb17c17ba9f963256762629f15ffffd90f04cfc1574a7027937ea2e31b61a",
+    "X86-LINK.zip": "df29ed053ccd03c07ba1ea719c4d19f795ac6acaec8f70dcd7707d066a27b4b4"
+  },
+  "jobs": {
+    "opensuse-transactions": 146194067846,
+    "packages": 146152095857,
+    "sqlite-readback": 146194067657
+  },
+  "os_version": "openSUSE Tumbleweed (20261203)",
+  "package_artifact": {
+    "id": 16002163662,
+    "name": "liner-notes-opensuse-i586-packages",
+    "producing_job_id": 146152095857,
+    "run_attempt": 1,
+    "sha256": "71b917ddda5e16a4ab5647d33e09e12c9ccfbe50ed917eb43f95030c6904a9aa"
+  },
+  "package_repository_id": 1441461917,
+  "package_workflow_id": 441576227,
+  "package_workflow_run_attempt": 1,
+  "package_workflow_run_id": 47671576720,
+  "packages": {
+    "liner-notes": "7b500ae48d577e85f0e8775e45ebbd152dc19b7bfa72a2ecb646439fef6a3347",
+    "liner-notes-apparmor": "6c5f6e26896e891722c92cbb824029770fe5e77f5e4274d02d3985f4fc8fd9eb",
+    "liner-notes-link": "d771844e5032b9da13a331100bbf1a595b82f7c1261333a4e5b1819d83d3ebc5",
+    "liner-notes-web": "25ac17f6f8f9c86579a97a3b4629aafb2cef2d61e3918facdbc2d9b3156396b4"
+  },
+  "platform": "opensuse-tumbleweed-i586",
+  "release_notes": {
+    "filename": "RELEASE-NOTES-v0.77-x86.md",
+    "opensuse_upgrade_from_0_76_4": "not-tested",
+    "sha256": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
+    "size": 1548,
+    "version": "0.77"
+  },
+  "release_scope": "fresh-install-only",
+  "schema": 1,
+  "scope": {
+    "apparmor": "package-installation-only",
+    "installed_link": {
+      "elf32_sha256": "12a04bb09004b822bd1b998f0542aafd20a02576ae52d7a0132770f57a022062",
+      "elf64_sha256": "a450855ca8fbaf0718aeb696a1c8e19be059bdf762f4f05cf709efb1078bacf5",
+      "id": 16002955864,
+      "name": "liner-notes-opensuse-i586-installed-link",
+      "producing_job_id": 146194067846,
+      "run_attempt": 1,
+      "sha256": "df29ed053ccd03c07ba1ea719c4d19f795ac6acaec8f70dcd7707d066a27b4b4",
+      "test_os": "20261205"
+    },
+    "restore": "re-add-and-data-readback",
+    "service_test_snapshot": "20261205",
+    "services": [
+      "liner-notes",
+      "liner-notes-web",
+      "liner-notes-link"
+    ],
+    "upgrade_from": "0.76.4"
+  },
+  "source_sha": "af26f5a022e8bcdff26399e44f602eab7441e518",
+  "sqlite_fixture_sha256": "1a4d6c0e7203e69268a537020a6a409819df11287e77331746ba39ceb3447be6",
+  "version": "0.77-2.suse"
+}
