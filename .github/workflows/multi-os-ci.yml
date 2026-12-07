@@ -1,11 +1,18 @@
 name: Multi-OS Native CI
+run-name: Multi-OS Native CI (${{ inputs.profile || 'merge' }})
 
-# The runner releases each remote suite's VM before acquiring the next one.
+# Each OS job holds a lease from the shared VM coordinator.
 # Never dispatch private-LAN code from a PR or a non-main ref.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Merge regression or all registered guests for a release
+        type: choice
+        options: [merge, release]
+        default: merge
 permissions:
   contents: read
 concurrency:
@@ -14,25 +21,61 @@ concurrency:
 jobs:
   changes:
     uses: ./.github/workflows/change-scope.yml
-  native:
+  plan:
     needs: changes
-    name: FreeBSD / Rocky / Debian 13 regression
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select the CI profile
+        id: matrix
+        env:
+          PROFILE: ${{ inputs.profile || 'merge' }}
+        run: python3 ci/native_receipts.py matrix "$PROFILE" >> "$GITHUB_OUTPUT"
+  native:
+    needs: [changes, plan]
+    name: Native regression / ${{ matrix.target }}
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.changes.outputs.build == 'true' }}
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 210
+    timeout-minutes: 235
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Run native suites through existing CI SSH accounts
+        if: ${{ matrix.suite != 'compiler-smoke' }}
         env:
           CI_VM_SCOPES: '1'
-        run: python3 ci/native_ci.py --target all --output "$RUNNER_TEMP/native-results"
+          TARGET: ${{ matrix.target }}
+          SUITE: ${{ matrix.suite }}
+        run: python3 ci/native_ci.py --target "$TARGET" --suite "$SUITE" --output "$RUNNER_TEMP/native-results"
+      - name: Compile and run a C11 program on the registered guest
+        if: ${{ matrix.suite == 'compiler-smoke' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          out="$RUNNER_TEMP/native-results"
+          mkdir -p "$out"
+          /usr/local/bin/ci-vm-check "$TARGET" 2>&1 | tee "$out/$TARGET.log"
+          python3 ci/native_receipts.py record-compiler-smoke "$out" "$GITHUB_SHA" "$TARGET"
       - name: Retain OS logs and exact-commit results
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: native-ci-results
+          name: native-ci-os-${{ matrix.target }}
+          overwrite: true
           path: |
             ${{ runner.temp }}/native-results/*.log
             ${{ runner.temp }}/native-results/results.json
@@ -44,6 +87,7 @@ jobs:
     if: ${{ always() }}
     needs: [changes, native]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Reject failed, skipped or cancelled native suites
         shell: bash
@@ -61,4 +105,34 @@ jobs:
           fi
           test "$BUILD" = true
           test "$NATIVE_RESULT" = success
-          echo "PASS: All 3 native OS suites passed on this exact commit."
+          echo "PASS: All native OS jobs passed on this exact commit."
+      - uses: actions/checkout@v4
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        with:
+          pattern: native-ci-os-*
+          path: evidence
+      - name: Verify all OS receipts and restore the deployment receipt interface
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        env:
+          PROFILE: ${{ inputs.profile || 'merge' }}
+        run: python3 ci/native_receipts.py collect evidence "$GITHUB_SHA" "$PROFILE"
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.changes.outputs.build == 'true' }}
+        with:
+          name: native-ci-results
+          overwrite: true
+          path: evidence/results.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.profile == 'release' }}
+        with:
+          name: native-ci-release-fleet
+          overwrite: true
+          path: evidence/release-fleet.json
+          if-no-files-found: error
+          retention-days: 30

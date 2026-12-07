@@ -23,7 +23,7 @@
 
 1. 最新mainから開発ブランチを作成し、変更と対応する自動テストを追加・修正する。利用説明・設定・制限は該当する統合マニュアル章も更新する。
 2. PRを作成し、GitHub-hosted Runnerで適用される必須CIの成功とレビューを確認してmainへ統合する。手動試験だけで完了としない。
-3. 統合後は同じmainコミットに対する `Multi-OS Native CI` のFreeBSD・Rocky Linux・Debian 13と最終ゲートの成功を確認する。
+3. 統合後は同じmainコミットに対する `Multi-OS Native CI` の7環境と最終ゲートの成功を確認する。対象は FreeBSD 15、Rocky Linux、Debian 13、Solaris 11.4、FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586。ログと検証結果はOS別に保存する。
 4. 変更に応じて `FreeBSD 15 Package CI`、`Rocky 10 Package CI`、`Debian 13 Package CI` の候補生成・検証を確認する。リリース時は対象パッケージと `Release Set Verification` の同一SHA照合を完了する。
 5. 失敗、キャンセル、スキップ、未完了を成功扱いしない。原因を調査して修正または根拠のある再検証を行い、最終コミットの証跡を残す。古い成功で新しい失敗を隠さない。
 

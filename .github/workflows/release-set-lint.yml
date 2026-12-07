@@ -20,6 +20,7 @@ on:
       - "tests/test_verify_release_set.py"
       - "tests/test_release_manifest.py"
       - ".github/workflows/release-set.yml"
+      - "ci/release_collect.sh"
       - ".github/workflows/release-set-lint.yml"
   workflow_dispatch:
 
@@ -42,3 +43,4 @@ jobs:
           python3 tests/test_x86_release_notes.py
           python3 tests/test_release_admission.py
           sh -n ci/production-os-check.sh
+          bash -n ci/release_collect.sh

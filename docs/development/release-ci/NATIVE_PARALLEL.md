@@ -4,7 +4,7 @@
 
 ## 構成
 
-`Multi-OS Native CI` は `CI_VM_SCOPES=1` で `ci/native_ci.py --target all` を呼びます。CI親機の共有サービスがゲストの起動、SSH確認、試験後の正常停止を担当します。1ジョブ内では各OSを順次使用し、別ジョブ間では共有の同時稼働上限とVMごとの排他制御が適用されます。
+`Multi-OS Native CI` はOS別の7ジョブから `CI_VM_SCOPES=1` で `ci/native_ci.py` を呼びます。Actionsのマトリクス上限は3ジョブです。CI親機の共有サービスがゲストの起動、SSH確認、試験後の正常停止を担当し、実際の同時起動上限とVM単位の排他を管理します。
 
 | 対象 | 接続先 | 既存鍵 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | Rocky Linux | ci-test@10.0.0.51 | /home/ci/.ssh/id_ed25519_rocky_ci |
 | Debian | ci-test@10.0.0.59 | /home/ci/.ssh/id_ed25519_debian_ci |
 
-DebianのSSHホスト鍵を親機の `ci` ユーザーの `known_hosts` に登録し、専用公開鍵をDebianの `ci-test` に登録します。Solarisは独立したmain限定のSolaris Native CIで検証し、この3OSゲートへ追加していません。pkg/RPM/DEB生成は従来の独立ワークフローのままです。
+DebianのSSHホスト鍵を親機の `ci` ユーザーの `known_hosts` に登録し、専用公開鍵をDebianの `ci-test` に登録します。Solarisと3つの32ビット環境もマージ後に検証します。Solarisの独立実行は定期検証・配備証跡用に利用できます。pkg/RPM/DEB生成は従来の独立ワークフローのままです。
 
 ## 信頼境界と衝突防止
 
@@ -29,11 +29,11 @@ FreeBSDは `make -j2` と `make check`。Linuxは従来どおり `CC=clang PYTHO
 
 1OSの失敗で他OSの結果収集を打ち切りません。最終的に対象OSすべての成功と同一SHAの結果通知を確認し、失敗・欠落・中止・不一致を成功扱いしません。最終ゲート名 `All required native suites passed` とワークフロー名 `Multi-OS Native CI` は維持し、リリース前検査から引き続き参照できます。
 
-Runnerは5秒ごとに生存通知を送ります。リモートはEOF、45秒の通知途絶、シグナル、全体55分のタイムアウトでビルドのプロセスグループを停止します。Runner中止時も入力を閉じて終了を待ちます。回線断で終了通知が届かない場合は、リモートの生存監視が停止を行います。これはCIの子プロセス管理であり、本番サービスや別セッションの管理ではありません。
+Runnerは5秒ごとに生存通知を送ります。リモートはEOF、45秒の通知途絶、シグナル、OS・試験ごとの上限でビルドのプロセスグループを停止します。Runner中止時も入力を閉じて終了を待ちます。回線断で終了通知が届かない場合は、リモートの生存監視が停止を行います。これはCIの子プロセス管理であり、本番サービスや別セッションの管理ではありません。
 
 ## ログと所要時間の確認
 
-ActionsログにOS別の開始・完了を表示し、Job summaryへ結果と所要時間をまとめます。`native-ci-results` Artifact（単体実行は `native-ci-OS-results`）には次を30日間保存します。
+ActionsログにOS別の開始・完了を表示し、Job summaryへ結果と所要時間をまとめます。`native-ci-os-*` Artifact（個別ワークフローは `native-ci-OS-results`）には次を30日間保存します。`native-ci-results` は配備判定用の3環境の集約証跡です。
 
 - `freebsd.log` / `rocky.log` / `debian.log`: OS別のビルド・回帰試験出力。
 - `results.json`: source SHA、archive SHA-256、OS別結果、エラー、リモート作業先、開始/終了日時、合計所要時間。
@@ -46,7 +46,7 @@ ActionsログにOS別の開始・完了を表示し、Job summaryへ結果と所
 
 `Native CI Source Checks` はGitHub-hosted Runnerで `tests/test_native_ci.py` を実行します。並列開始、1台失敗時の継続、結果の欠落/重複/SHA不一致、転送アーカイブの検証、main限定、プロセス終了、接続断、通知途絶、タイムアウトをLANアクセスなしで確認します。
 
-main統合後の実機CIでは、3台で同じコミットの試験が成功し、各VMの解放後に次のVMの試験が開始することを確認します。
+main統合後は、7環境すべての同一コミットの結果と、CI親機側の同時起動上限を確認します。
 ## 負荷時の認証・終了待機
 
 ネイティブworkerは試験用環境変数 `LINER_TEST_AUTH_TIMEOUT=30` と
@@ -70,3 +70,13 @@ suite全体の期限、heartbeat、ホスト排他、main限定条件も従来�
 ローカルの診断テスト14件、native制御テスト11件は成功。Windowsでは既存の
 POSIX専用5件は対象外であり、既存hosted CIで実行します。main統合前に自宅VMへ
 未審査コードを渡しません。今回のCI設定変更は公開BBS機能の説明には影響しません。
+
+## OS別候補の再取得
+
+FreeBSD 15、Rocky Linux 10、Debian 13の候補取得はそれぞれ独立したJobで実行します。失敗時は該当する取得Jobを再実行でき、同じRelease Set実行内で他OSの取得済み候補を利用できます。最終検証は各候補のソースSHA、元のCI実行IDと試行番号を確認してから、従来のマニフェスト・パッケージ照合を実施します。候補の元のCIが再実行された場合は、そのOSの候補を取り直します。
+
+## 採番リリースの検証
+
+`Multi-OS Native CI` の手動実行で `release` を選択します。通常マージの7環境に、Debian 12 amd64、Ubuntu、FreeBSD 14 amd64、NetBSD、NetBSD i386を加えます。FreeBSD 14 amd64とNetBSDの2環境は、CI親機に登録済みのC11コンパイラの起動・実行確認が対象です。他の9環境ではLiner Notes BBSのネイティブ試験を実行します。
+
+手動の `Release Set Verification` は既定で同一コミットのリリースプロファイルの証跡を要求します。各OSの試験範囲と結果を `RELEASE-FLEET.json` に保存します。パッケージのSHA・版・内容照合も実行します。通常マージからのRelease Set自動照合では、従来どおりパッケージ候補を検証します。

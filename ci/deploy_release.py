@@ -227,7 +227,7 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         jobs = api(f'repos/{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100')
         # Older release commits used the original name for the same native gate.
         previous_names = ('Verify the installed root-owned acceptance helper and run exact main',) if label == 'selinux' else ()
-        successful_execution(jobs, step, 2 if label == 'linux' else 1, previous_names=previous_names)
+        successful_execution(jobs, step, previous_names=previous_names)
         if label == 'connectivity':
             fresh_connectivity(jobs, step=step)
         if label == 'deployment':

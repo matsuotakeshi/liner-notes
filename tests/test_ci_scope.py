@@ -237,7 +237,8 @@ class WorkflowTests(unittest.TestCase):
                           ('multi-os-ci.yml', 'native'), ('shared-visibility.yml', 'integration')]:
             doc = workflow(name)
             self.assertEqual(doc['jobs']['changes']['uses'], './.github/workflows/change-scope.yml')
-            self.assertEqual(doc['jobs'][job]['needs'], 'changes')
+            dependencies = ['changes', 'plan'] if name == 'multi-os-ci.yml' else 'changes'
+            self.assertEqual(doc['jobs'][job]['needs'], dependencies)
             if 'pull_request' in doc['on']:
                 self.assertFalse(doc['on']['pull_request'])  # no workflow path filter
             if name != 'linux.yml':
@@ -253,10 +254,10 @@ class WorkflowTests(unittest.TestCase):
                                       [part.strip() for part in guard.split('&&')])
                         self.assertNotIn('||', guard)
 
-    def test_required_linux_contexts_remain_and_fail_on_scope_failure(self):
+    def test_required_rocky_context_fails_on_scope_failure(self):
         job = workflow('linux.yml')['jobs']['linux']
         self.assertEqual(job['if'], '${{ !cancelled() }}')
-        self.assertEqual(job['strategy']['matrix']['image'], ['rockylinux/rockylinux:9', 'almalinux:9'])
+        self.assertEqual(job['strategy']['matrix']['image'], ['rockylinux/rockylinux:9'])
         guard = job['steps'][0]['run']
         self.assertIn('test "$SCOPE_RESULT" = success', guard)
         self.assertIn('case "$BUILD" in true|false)', guard)

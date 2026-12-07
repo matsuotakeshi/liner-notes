@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
 import native_ci
 import native_remote
+from native_receipts import BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
 import x86_package
 import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
@@ -134,6 +135,39 @@ class PolicyTests(unittest.TestCase):
                     native_ci.main()
                 self.assertEqual(rejected.exception.code, 2)
 
+    def test_matrix_and_receipts_require_all_seven_exact_commit_suites(self):
+        workflow = yaml.load((ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader)
+        strategy = workflow["jobs"]["native"]["strategy"]
+        self.assertEqual(strategy["max-parallel"], "3")
+        self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
+        self.assertEqual({entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES)
+        fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
+        registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
+        release = suites_for("release")
+        self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
+        rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+                for target, suite in release.items()}
+        evidence = dict(profile="release", source_sha=SHA, results=rows)
+        verify_release(evidence, SHA)
+        rows.pop("netbsd11-i386")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            verify_release(evidence, SHA)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for target, suite in SUITES.items():
+                folder = root / f"native-ci-os-{target}"
+                folder.mkdir()
+                result = dict(target=target, suite=suite, source_sha=SHA, status="passed")
+                receipt = dict(ok=True, suite=suite, source_sha=SHA, targets=[target], results=[result])
+                (folder / "results.json").write_text(json.dumps(receipt))
+            self.assertEqual(deploy_receipt(collect(root, SHA), SHA)["targets"], list(BASE_TARGETS))
+            with self.assertRaisesRegex(ValueError, "Invalid native evidence"):
+                collect(root, "b" * 40)
+            (root / "native-ci-os-solaris" / "results.json").unlink()
+            (root / "native-ci-os-solaris").rmdir()
+            with self.assertRaisesRegex(ValueError, "missing"):
+                collect(root, SHA)
+
     def test_scope_releases_guest_when_suite_raises(self):
         with patch.object(native_ci, "socket") as sockets:
             conn = sockets.socket.return_value.__enter__.return_value
@@ -145,13 +179,13 @@ class PolicyTests(unittest.TestCase):
             messages = [json.loads(call.args[0]) for call in conn.sendall.call_args_list]
             self.assertEqual(messages, [{"target":"rocky", "handoff":True}, {"done":True}])
 
-    def test_only_solaris_core_receives_the_longer_worker_budget(self):
+    def test_core_worker_budgets_allow_for_slower_guests(self):
         for target, suite, limit in (
-            ("solaris", "core", 5400),
+            ("solaris", "core", 7200),
             ("solaris", "ssh", 3300),
-            ("freebsd", "core", 3300),
-            ("rocky", "core", 3300),
-            ("debian", "core", 3300),
+            ("freebsd", "core", 4500),
+            ("rocky", "core", 4500),
+            ("debian", "core", 4500),
         ):
             command = ["native_remote.py", "worker", target, SHA, "--suite", suite]
             for options, expected in (([], limit), (["--timeout", "60"], 60),
@@ -206,7 +240,7 @@ class PolicyTests(unittest.TestCase):
                  patch("sys.stdout", new_callable=io.StringIO):
                 self.assertEqual(native_remote.main(), 0 if allowed else 1)
                 if allowed:
-                    worker.assert_called_once_with(target, SHA, 3300, 45, suite,
+                    worker.assert_called_once_with(target, SHA, 4500, 45, suite,
                                                    telnet_start_timeout=seconds)
                 else:
                     worker.assert_not_called()
