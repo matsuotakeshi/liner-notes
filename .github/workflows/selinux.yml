@@ -73,41 +73,36 @@ jobs:
       - name: Compile the policy and its optional RPM in Rocky 10
         run: |
           python3 tests/test_selinux_policy.py
+          python3 tests/test_selinux_rpm_root.py
           python3 tests/test_selinux_root.py
           python3 tests/test_selinux_acceptance_runner.py
           python3 tests/test_selinux_door_services.py
           python3 tests/test_door_worker_diagnostics.py
           python3 -m py_compile ci/selinux_native.py ci/selinux_root.py ci/selinux_door_services.py
-          mkdir -p build/selinux
-          docker run --rm -e SOURCE_SHA="$GITHUB_SHA" -v "$GITHUB_WORKSPACE:/source:ro" -v "$GITHUB_WORKSPACE/build/selinux:/out" \
+          docker run --rm -e SOURCE_SHA="$GITHUB_SHA" -v "$GITHUB_WORKSPACE:/source:ro" \
             rockylinux/rockylinux:10 bash -euc '
               dnf install -y --setopt=install_weak_deps=False selinux-policy-devel rpm-build make python3 procps-ng setools-console shadow-utils
               CI_SELINUX_DISPOSABLE=1 python3 /source/tests/test_selinux_door_services.py --accounts-in-disposable-container
               mkdir -p /build/{SOURCES,SPECS,BUILD,BUILDROOT,RPMS,SRPMS}
               cp /source/linux/selinux/liner_notes.te /source/linux/selinux/liner_notes.fc /source/linux/selinux/selinux_labels.py /build/SOURCES/
               cp /source/LICENSE /build/SOURCES/
-              rpmbuild -ba --define "_topdir /build" /source/linux/selinux/liner-notes-selinux.spec
-              cp /build/RPMS/noarch/*.rpm /out/
-              policy_packages=(/out/liner-notes-selinux-*.noarch.rpm)
-              test "${#policy_packages[@]}" -eq 1
-              test -f "${policy_packages[0]}"
-              policy_version=$(rpm -qp --qf "%{VERSION}-%{RELEASE}" "${policy_packages[0]}")
+              smoke_base=$(rpm -q --qf "%{VERSION}-%{RELEASE}" selinux-policy-devel)
+              for release in 2 3; do
+                rpmbuild -bb --define "_topdir /build" --define "policy_release $release" \
+                  --define "policy_base_evr $smoke_base" /source/linux/selinux/liner-notes-selinux.spec
+              done
+              mkdir /tmp/selinux-smoke
+              cd /tmp/selinux-smoke
+              cp /build/RPMS/noarch/*-2.el10.noarch.rpm .
+              package=$(basename /build/RPMS/noarch/*-2.el10.noarch.rpm)
+              version=$(rpm -qp --qf "%{VERSION}-%{RELEASE}" "$package")
               python3 /source/scripts/release_manifest.py create --platform rocky10-selinux \
-                --version "$policy_version" --source-sha "$SOURCE_SHA" --directory /out \
-                --package "liner-notes-selinux=$(basename "${policy_packages[0]}")"
-              python3 /source/scripts/release_manifest.py verify --manifest /out/RELEASE-MANIFEST.json \
-                --platform rocky10-selinux --source-sha "$SOURCE_SHA" --version "$policy_version"
-              rpmbuild -ba --define "_topdir /build" --define "policy_release 2" /source/linux/selinux/liner-notes-selinux.spec
-              CI_SELINUX_DISPOSABLE=1 bash /source/ci/selinux-package-lifecycle.sh /build/RPMS/noarch/*-1.*.rpm /build/RPMS/noarch/*-2.*.rpm
-              cd /out
-              sha256sum *.rpm > SHA256SUMS
+                --source-sha "$SOURCE_SHA" --version "$version" --directory . --package "liner-notes-selinux=$package"
+              python3 /source/scripts/release_manifest.py verify --manifest RELEASE-MANIFEST.json \
+                --source-sha "$SOURCE_SHA" --version "$version" --platform rocky10-selinux
+              CI_SELINUX_DISPOSABLE=1 bash /source/ci/selinux-package-lifecycle.sh \
+                /build/RPMS/noarch/*-2.el10.noarch.rpm /build/RPMS/noarch/*-3.el10.noarch.rpm
             '
-          printf 'source_sha=%s\n' "$GITHUB_SHA" > build/selinux/BUILD-INFO.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: liner-notes-selinux-policy
-          path: build/selinux/
-          if-no-files-found: error
   native:
     needs: policy
     if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
@@ -121,21 +116,67 @@ jobs:
       - name: Acquire Rocky and run the exact-main Enforcing acceptance
         run: python3 ci/selinux_acceptance_runner.py
       - name: Write exact-SHA Enforcing acceptance receipt
-        env:
-          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
         run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re
-          directory = pathlib.Path(os.environ['RUNNER_TEMP']) / 'selinux-inventory'
-          result = json.loads((directory / 'rocky.txt').read_text().splitlines()[-1])
-          assert result['source_sha'] == os.environ['SOURCE_SHA']
-          assert result['enforcing'] is True and result['acceptance'] == 'success'
-          for key in ('archive_sha256', 'policy_sha256', 'runtime_sha256'):
-              assert re.fullmatch(r'[0-9a-f]{64}', result[key])
-          (directory / 'SELINUX-ACCEPTANCE.json').write_text(json.dumps(result, indent=2) + '\n')
-          PY
+          set -euo pipefail
+          cd "$RUNNER_TEMP/selinux-inventory"
+          test "$(jq -r '.source_sha' candidate/SELINUX-ACCEPTANCE.json)" = "$GITHUB_SHA"
+          cp candidate/SELINUX-ACCEPTANCE.json SELINUX-ACCEPTANCE.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: selinux-native-acceptance
-          path: ${{ runner.temp }}/selinux-inventory/
+          path: |
+            ${{ runner.temp }}/selinux-inventory/rocky.txt
+            ${{ runner.temp }}/selinux-inventory/SELINUX-ACCEPTANCE.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rocky-tested-selinux-rpm
+          path: ${{ runner.temp }}/selinux-inventory/candidate/*.rpm
+          if-no-files-found: error
+
+  release:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rocky-tested-selinux-rpm
+          path: build/selinux
+      - uses: actions/download-artifact@v4
+        with:
+          name: selinux-native-acceptance
+          path: build/native
+      - name: Upgrade from the published v0.76.4 policy to the tested RPM
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cp build/native/SELINUX-ACCEPTANCE.json build/selinux/
+          python3 ci/selinux_release_baseline.py build/previous
+          docker run --rm -e SOURCE_SHA -e CI_SELINUX_DISPOSABLE=1 \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$GITHUB_WORKSPACE/build/selinux:/out" \
+            rockylinux/rockylinux:10.3@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 bash -euc '
+              dnf install -y --setopt=install_weak_deps=False selinux-policy-targeted policycoreutils-python-utils procps-ng
+              python3 /source/ci/selinux_release_upgrade.py /source/build/previous/*.rpm /out
+              cd /out
+              packages=(*.rpm)
+              test "${#packages[@]}" -eq 1
+              version=$(rpm -qp --qf "%{VERSION}-%{RELEASE}" "${packages[0]}")
+              python3 /source/scripts/release_manifest.py create --platform rocky10-selinux \
+                --version "$version" --source-sha "$SOURCE_SHA" --directory . \
+                --package "liner-notes-selinux=${packages[0]}"
+              python3 /source/scripts/release_manifest.py verify --manifest RELEASE-MANIFEST.json \
+                --platform rocky10-selinux --source-sha "$SOURCE_SHA" --version "$version"
+              sha256sum "${packages[0]}" > SHA256SUMS
+              echo "source_sha=$SOURCE_SHA" > BUILD-INFO.txt
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-selinux-policy
+          path: build/selinux/
+          if-no-files-found: error

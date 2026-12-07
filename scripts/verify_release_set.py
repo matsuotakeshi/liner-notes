@@ -9,6 +9,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,11 @@ X86_CHECKS = frozenset(("elf32", "dependencies", "make-check", "service-lifecycl
                         "cross-arch-link"))
 HEX_SHA = re.compile(r"[0-9a-f]{40}\Z")
 CHECKSUM = re.compile(r"([0-9a-f]{64})  ((?:\./)?[A-Za-z0-9_.+~:-]+)\Z")
+V077_PREVIOUS_POLICY_SHA256 = "596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9"
+V077_PREVIOUS_MODULE_SHA256 = "0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1"
+V077_POLICY_VERSION = "0.3.1-2.el10"
+SELINUX_ALLOW_CHECKS = {"bbs", "ssh", "web", "link", "transfer", "backup-restore", "door-broker"}
+SELINUX_DENY_CHECKS = {"web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"}
 
 
 def check_sha256sums(root, metadata):
@@ -89,6 +95,72 @@ def verify_solaris(folder, source_sha, version):
 
 def record_bytes(record):
     return (json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def rpm_policy_sha256(rpm):
+    """Hash the packaged module itself without installing the RPM or running scriptlets."""
+    extractor = shutil.which("bsdtar") or shutil.which("tar")
+    if not extractor:
+        raise ValueError("Reading the SELinux RPM requires libarchive's bsdtar")
+    try:
+        with tempfile.TemporaryFile() as output:
+            process = subprocess.run(
+                [extractor, "-xOf", str(rpm), "./usr/share/selinux/packages/liner_notes.pp"],
+                stdout=output, stderr=subprocess.PIPE, timeout=30, check=False)
+            if process.returncode or not output.tell():
+                raise ValueError("Missing or unreadable SELinux module in the candidate RPM")
+            output.seek(0)
+            return hashlib.file_digest(output, "sha256").hexdigest()
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise ValueError("Could not inspect the SELinux RPM payload with bsdtar") from err
+
+
+def selinux_receipt(folder, filename, expected):
+    path = folder / filename
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("Missing or unsafe SELinux receipt: " + filename)
+    raw = path.read_bytes()
+    record = json.loads(raw)
+    if not isinstance(record, dict) or any(type(record.get(key)) is not type(value)
+                                           or record[key] != value for key, value in expected.items()):
+        raise ValueError("SELinux receipt differs from the required acceptance: " + filename)
+    return record, hashlib.sha256(raw).hexdigest()
+
+
+def verify_v077_selinux(folder, source_sha, metadata):
+    if metadata["version"] != V077_POLICY_VERSION:
+        raise ValueError("Unexpected SELinux candidate policy version for v0.77")
+    package = metadata["packages"]["liner-notes-selinux"]
+    policy_digest = rpm_policy_sha256(folder / package["filename"])
+    native, native_digest = selinux_receipt(folder, "SELINUX-ACCEPTANCE.json", {
+        "source_sha": source_sha, "rocky_version": "10.2", "acceptance": "success",
+        "baseline_policy_nevra": "selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
+        "enforcing": True, "fresh_install": True, "rpm_reinstall": True, "rpm_removed": True,
+        "rpm_filename": package["filename"], "rpm_sha256": package["sha256"], "rpm_size": package["size"],
+        "policy_version": metadata["version"], "policy_sha256": policy_digest,
+    })
+    for key in ("archive_sha256", "runtime_sha256"):
+        if not isinstance(native.get(key), str) or not re.fullmatch(r"[0-9a-f]{64}", native[key]):
+            raise ValueError("Missing native SELinux build digest: " + key)
+    for key, required in (("allow_checks", SELINUX_ALLOW_CHECKS), ("deny_checks", SELINUX_DENY_CHECKS)):
+        checks = native.get(key)
+        if (not isinstance(checks, list) or not all(isinstance(name, str) for name in checks)
+                or not required.issubset(checks)):
+            raise ValueError("Incomplete native SELinux acceptance: " + key)
+    upgrade, upgrade_digest = selinux_receipt(folder, "SELINUX-UPGRADE.json", {
+        "source_sha": source_sha, "rocky_version": "10.3", "upgrade": True,
+        "previous_tag": "v0.76.4", "previous_version": "0.3.1-1.el10",
+        "previous_rpm_sha256": V077_PREVIOUS_POLICY_SHA256,
+        "previous_policy_sha256": V077_PREVIOUS_MODULE_SHA256,
+        "candidate_version": metadata["version"], "candidate_rpm_sha256": package["sha256"],
+        "candidate_policy_sha256": policy_digest,
+    })
+    nevra = upgrade.get("base_policy_nevra")
+    base_policy = r"selinux-policy-targeted-[0-9][\w.+~]*-[0-9][\w.+~]*\.el10(?:_[0-9]+(?:\.[0-9]+)*)?\.noarch"
+    if not isinstance(nevra, str) or not re.fullmatch(base_policy, nevra, re.ASCII):
+        raise ValueError("Invalid Rocky 10.3 SELinux upgrade base policy identification")
+    return {"policy_sha256": policy_digest, "native": native, "native_receipt_sha256": native_digest,
+            "upgrade": upgrade, "upgrade_receipt_sha256": upgrade_digest}
 
 
 def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None):
@@ -195,6 +267,9 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
             "source_sha": source_sha, "version": metadata["version"],
             "packages": metadata["packages"],
         }
+        if summary["version"] == "0.77":
+            acceptance = verify_v077_selinux(component, source_sha, metadata)
+            summary["components"]["rocky10-selinux"]["acceptance"] = acceptance
     elif require_selinux:
         raise ValueError("Required SELinux candidate component was not generated")
     apparmor = base / APPARMOR_PLATFORM

@@ -119,6 +119,10 @@ FreeBSD pkg生成もCIアカウントの `~/ci/.liner-notes-native.lock` を共�
 
 `Rocky SELinux policy` のEnforcing受入は、既存のVMコーディネーターでRockyを確保してから、固定されたroot所有ヘルパーを照合・実行します。受入終了時にVMを解放します。
 
+v0.77候補はRocky 10.2の基準ポリシー `42.1.18-4.el10_2.4` でビルドします。PRのコンテナで作るRPMは事前試験に使用します。mainのRocky実機ジョブは新規導入・再導入した候補のRPMと、登録されたモジュールのダイジェストを記録します。続くHostedジョブがRocky 10.3の隔離環境で公開済みv0.76.4から同じRPMへの更新を検査します。Release Setには実機試験を通ったRPM、`SELINUX-ACCEPTANCE.json`、`SELINUX-UPGRADE.json` が必要です。
+
+検証機管理者は、レビュー済みmainの `ci/selinux_rpm_root.py` を `/usr/local/libexec/liner-notes-ci-selinux`（root所有、0755）、同じmainの `ci/selinux_root.py` を `/usr/local/libexec/liner-notes-ci/selinux_root.py`（root所有、0644）に配置します。どちらも親ディレクトリをroot管理とし、既存の固定コマンド用sudo設定を使用します。Runnerは両ファイルのハッシュを照合します。
+
 OS別ログ、ソースSHA、アーカイブSHA-256、開始/終了日時、所要時間を `native-ci-results` Artifactへ保存します。実行手順と検証方法は [ネイティブCI並列実行](docs/development/release-ci/NATIVE_PARALLEL.md)を参照してください。文書のみの変更では上記の対象外判定を適用し、それ以外は従来の全試験を維持します。
 
 Debianの実Telnetクライアントが初期プロンプトを待つ時間は、Multi-OS Native CIと

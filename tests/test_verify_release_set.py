@@ -30,19 +30,20 @@ SPECS = {
 }
 
 
-def fixture(root, platform, source_sha=SHA):
+def fixture(root, platform, source_sha=SHA, product_version="0.74"):
     folder = root / platform
     folder.mkdir()
-    version = "0.74" if platform == "freebsd15" else "0.74-1"
+    version = product_version if platform == "freebsd15" else product_version + "-1"
+    packages = {name: filename.replace("0.74", product_version) for name, filename in SPECS[platform].items()}
     sums = []
-    for name, filename in SPECS[platform].items():
+    for name, filename in packages.items():
         data = (platform + "-" + name).encode()
         (folder / filename).write_bytes(data)
         sums.append(hashlib.sha256(data).hexdigest() + "  " +
                     ("./" if platform != "freebsd15" else "") + filename)
     create(SimpleNamespace(platform=platform, source_sha=source_sha,
                            version=version, directory=str(folder),
-                           package=[name + "=" + filename for name, filename in SPECS[platform].items()]))
+                           package=[name + "=" + filename for name, filename in packages.items()]))
     (folder / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="ascii")
     info = "source_sha=" + source_sha + "\n"
     if platform == "freebsd15":
@@ -172,17 +173,77 @@ class ReleaseSetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Solaris IPS archive SHA-256"):
                 verify_set(root, SHA, require_solaris=True)
 
-    def optional_fixture(self, root, source_sha=SHA):
+    def optional_fixture(self, root, source_sha=SHA, version="0.1.0-1.el10"):
         folder = root / "rocky10-selinux"
         folder.mkdir()
-        filename = "liner-notes-selinux-0.1.0-1.el10.noarch.rpm"
+        filename = f"liner-notes-selinux-{version}.noarch.rpm"
         data = b"synthetic policy; tests mock only the RPM header reader"
         (folder / filename).write_bytes(data)
-        create(SimpleNamespace(platform="rocky10-selinux", source_sha=source_sha, version="0.1.0-1.el10",
+        create(SimpleNamespace(platform="rocky10-selinux", source_sha=source_sha, version=version,
                                directory=str(folder), package=["liner-notes-selinux=" + filename]))
         (folder / "SHA256SUMS").write_text(hashlib.sha256(data).hexdigest()+"  "+filename+"\n")
         (folder / "BUILD-INFO.txt").write_text("source_sha="+source_sha+"\n")
         return folder
+
+    @patch("verify_release_set.rpm_policy_sha256", return_value="c" * 64)
+    @patch.object(release_manifest.subprocess, "run", return_value=SimpleNamespace(
+        returncode=0, stdout="liner-notes-selinux|0.3.1-2.el10|noarch"))
+    def test_v077_selinux_requires_both_acceptances_bound_to_rpm_and_payload(self, query, payload):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for platform in SPECS:
+                fixture(root, platform, product_version="0.77")
+            self.assertEqual(verify_set(root, SHA)["components"], {})
+            folder = self.optional_fixture(root, version="0.3.1-2.el10")
+            rpm = next(folder.glob("*.rpm"))
+            rpm_sha = hashlib.sha256(rpm.read_bytes()).hexdigest()
+            native_path = folder / "SELINUX-ACCEPTANCE.json"
+            upgrade_path = folder / "SELINUX-UPGRADE.json"
+            native = dict(source_sha=SHA, rocky_version="10.2", acceptance="success", enforcing=True,
+                          fresh_install=True, rpm_reinstall=True, rpm_removed=True, rpm_filename=rpm.name,
+                          rpm_sha256=rpm_sha, rpm_size=rpm.stat().st_size, policy_version="0.3.1-2.el10",
+                          policy_sha256="c" * 64, archive_sha256="d" * 64, runtime_sha256="e" * 64,
+                          baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
+                          allow_checks=["bbs", "ssh", "web", "link", "transfer", "backup-restore", "door-broker"],
+                          deny_checks=["web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"])
+            upgrade = dict(source_sha=SHA, rocky_version="10.3", upgrade=True, previous_tag="v0.76.4",
+                           previous_version="0.3.1-1.el10",
+                           previous_rpm_sha256="596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9",
+                           previous_policy_sha256="0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1",
+                           candidate_version="0.3.1-2.el10", candidate_rpm_sha256=rpm_sha,
+                           candidate_policy_sha256="c" * 64,
+                           base_policy_nevra="selinux-policy-targeted-43.1.12-1.el10.noarch")
+            for target, record in ((native_path, native), (upgrade_path, upgrade)):
+                with self.assertRaisesRegex(ValueError, "Missing or unsafe SELinux receipt"):
+                    verify_set(root, SHA)
+                target.write_text(json.dumps(record), encoding="ascii")
+            accepted = verify_set(root, SHA, require_selinux=True)["components"]["rocky10-selinux"]["acceptance"]
+            for key, target, record in (("native", native_path, native), ("upgrade", upgrade_path, upgrade)):
+                self.assertEqual(accepted[key], record)
+                self.assertEqual(accepted[key + "_receipt_sha256"], hashlib.sha256(target.read_bytes()).hexdigest())
+            payload.assert_called_with(rpm)
+            bad_native = {"source_sha": "f" * 40, "enforcing": 1, "acceptance": "failed",
+                          "rocky_version": "10.3", "fresh_install": False, "rpm_reinstall": False,
+                          "rpm_removed": False, "rpm_filename": "other.rpm", "rpm_sha256": "d" * 64,
+                          "rpm_size": 0, "policy_version": "0.3.1-1.el10", "policy_sha256": "e" * 64,
+                          "archive_sha256": "", "runtime_sha256": None,
+                          "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",
+                          "allow_checks": native["allow_checks"][1:], "deny_checks": native["deny_checks"][1:]}
+            bad_upgrade = {"source_sha": "f" * 40, "rocky_version": "10.2", "upgrade": 1, "previous_tag": "",
+                           "previous_version": "0.3.1-2.el10", "previous_rpm_sha256": "f" * 64,
+                           "previous_policy_sha256": "d" * 64,
+                           "candidate_version": "0.3.1-1.el10", "candidate_rpm_sha256": "b" * 64,
+                           "candidate_policy_sha256": "d" * 64, "base_policy_nevra": "unknown"}
+            for target, good, bad in ((native_path, native, bad_native), (upgrade_path, upgrade, bad_upgrade)):
+                for field, value in bad.items():
+                    with self.subTest(receipt=target.name, field=field):
+                        target.write_text(json.dumps(good | {field: value}), encoding="ascii")
+                        with self.assertRaises(ValueError):
+                            verify_set(root, SHA)
+                target.write_text(json.dumps(good), encoding="ascii")
+            payload.return_value = "f" * 64
+            with self.assertRaisesRegex(ValueError, "SELinux receipt differs"):
+                verify_set(root, SHA)
 
     def test_optional_policy_missing_is_not_verified_and_required_is_rejected(self):
         with tempfile.TemporaryDirectory() as path:

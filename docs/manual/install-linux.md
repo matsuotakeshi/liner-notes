@@ -83,12 +83,14 @@ SELinuxを無効にして解決する手順は採用しません。なお本体�
 0.75の標準配布セットへの追加ではなく、[Rocky SELinux policyの成果物](https://github.com/matsuotakeshi/liner-notes/actions/runs/45773929619/artifacts/15095585628)として提供します。
 専用ドメインの動作検証とラベルの扱いは[SELinuxの運用](security.md)を参照してください。
 
+v0.77候補の追加RPMは `liner-notes-selinux-0.3.1-2.el10.noarch.rpm` です。Rocky 10.2の最低基準は `selinux-policy-targeted 42.1.18-4.el10_2.4` です。事前に `rpm -q selinux-policy-targeted` と `getenforce` を確認してください。旧v0.76.4の配布ポリシーはこの10.2基準で登録に失敗します。10.2の新規導入は新RPMを直接使用し、正常導入済みの旧版からの更新はRocky 10.3で検証します。
+
 Release Setの通常の `freebsd15`・`rocky10`・`debian13` 候補は従来どおりです。
 任意RPMは `rocky10-selinux/` へ分け、独立した `RELEASE-MANIFEST.json`、`SHA256SUMS`、
 `BUILD-INFO.txt`とともに確認します。manifestの版は実RPMのVERSION-RELEASEです。
 検査ではRPMヘッダーの名前・版・noarch属性、ファイルサイズ・SHA-256、全候補の
-ソースSHAを照合します。RPMを実行・導入する検査ではありません。任意RPMを確認する環境には
-`rpm`コマンドが必要です。既存3OSだけの検査には必要ありません。
+ソースSHAを照合します。RPMを実行・導入する検査ではありません。v0.77の照合では、配布RPM内のモジュールと実機受入記録、旧版更新記録を突き合わせます。任意RPMを確認する環境には
+`rpm`とlibarchiveの`bsdtar`が必要です。既存3OSだけの検査には必要ありません。
 
 ```sh
 python3 scripts/verify_release_set.py --root candidates \
