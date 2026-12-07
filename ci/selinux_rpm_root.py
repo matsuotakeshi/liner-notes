@@ -35,6 +35,22 @@ NEVRA = '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}'
 DOMAIN = re.compile(r':liner_notes(?:_[a-z0-9_]+)?_t:')
 
 
+class RpmScriptletError(RuntimeError):
+    """RPM reported a non-fatal scriptlet failure."""
+
+
+def run_policy_rpm(environment, *args):
+    # RPM 4 can return zero after %post or %postun fails. Its scriptlet
+    # diagnostics use the caller's locale; check both output streams in C.
+    result = subprocess.run([RPM, *args], capture_output=True,
+                            encoding='utf-8', errors='replace', timeout=300,
+                            env={**environment, 'LC_ALL': 'C'})
+    result.check_returncode()
+    if re.search(r'\bscriptlet failed\b|\bfailed to exec(?:ute)? scriptlet\b',
+                 result.stderr + '\n' + result.stdout, re.IGNORECASE):
+        raise RpmScriptletError('RPM reported a failed scriptlet during ' + args[0])
+
+
 def acquisition():
     for path in [ACQUISITION, *ACQUISITION.parents]:
         info = path.lstat()
@@ -232,21 +248,25 @@ def cleanup(api, work, rpm, identity, pp_digest):
     modules = policy_modules(api)
     if modules and loaded_digest(api, work) != pp_digest:
         raise RuntimeError('Active module ownership uncertain; preserve it for recovery')
+    erase_failure = None
     if names:
         # A failing %post can leave an rpmdb entry; erase this candidate only.
         verify_rpm_header(api, rpm)
         try:
-            api.command(RPM, '-e', NAME)
-        except subprocess.CalledProcessError:
+            run_policy_rpm(api.ENV, '-e', NAME)
+        except (subprocess.CalledProcessError, RpmScriptletError) as error:
             if installed(api):
                 raise
             # %postun can fail after the database entry was already erased.
+            erase_failure = error
     if policy_modules(api):
         # A failing scriptlet could leave a module without an installed RPM.
         if installed(api) or loaded_digest(api, work) != pp_digest:
             raise RuntimeError('Cannot attribute remaining module to this candidate')
         api.command(MODULE, '-X', '200', '-r', 'liner_notes')
     clean_target(api)
+    if erase_failure is not None:
+        raise erase_failure
 
 
 def service_checks(api, source, work):
@@ -290,15 +310,15 @@ def accept(api, sha, source, work, rpm, identity, pp_digest):
     if api.current_main() != sha:
         raise ValueError('Main advanced before installation')
     try:
-        api.command(RPM, '-i', rpm)
+        run_policy_rpm(api.ENV, '-i', rpm)
         verify_installed(api, work, rpm, identity, pp_digest)
-        api.command(RPM, '-U', '--replacepkgs', rpm)
+        run_policy_rpm(api.ENV, '-U', '--replacepkgs', rpm)
         verify_installed(api, work, rpm, identity, pp_digest)
         checks = service_checks(api, source, work)
         verify_installed(api, work, rpm, identity, pp_digest)
         if sha256(rpm) != tested_rpm:
             raise ValueError('Candidate RPM changed during acceptance')
-        api.command(RPM, '-e', NAME)
+        run_policy_rpm(api.ENV, '-e', NAME)
         clean_target(api)
     finally:
         cleanup(api, work, rpm, identity, pp_digest)

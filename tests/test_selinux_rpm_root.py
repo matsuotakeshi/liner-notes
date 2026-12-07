@@ -114,12 +114,13 @@ class PackageAcceptanceTests(unittest.TestCase):
             rpm = work/'candidate.rpm'
             rpm.write_bytes(b'candidate')
             with (patch.object(helper,'clean_target'), patch.object(helper,'cleanup') as cleanup,
+                  patch.object(helper,'run_policy_rpm') as transaction,
                   patch.object(helper,'verify_installed') as installed,
                   patch.object(helper,'service_checks',return_value={'seen':True}) as workloads):
                 result = helper.accept(api,SHA,work,work,rpm,IDENTITY,DIGEST)
-            self.assertEqual(api.command.call_args_list, [
-                call(helper.RPM,'-i',rpm),call(helper.RPM,'-U','--replacepkgs',rpm),
-                call(helper.RPM,'-e',helper.NAME)])
+            self.assertEqual(transaction.call_args_list, [
+                call(api.ENV,'-i',rpm),call(api.ENV,'-U','--replacepkgs',rpm),
+                call(api.ENV,'-e',helper.NAME)])
             self.assertEqual(installed.call_count,3)
             workloads.assert_called_once_with(api,work,work)
             cleanup.assert_called_once_with(api,work,rpm,IDENTITY,DIGEST)
@@ -134,12 +135,38 @@ class PackageAcceptanceTests(unittest.TestCase):
             rpm = work/'candidate.rpm'
             rpm.write_bytes(b'candidate')
             with (patch.object(helper,'clean_target'), patch.object(helper,'cleanup') as cleanup,
+                  patch.object(helper,'run_policy_rpm') as transaction,
                   patch.object(helper,'verify_installed',side_effect=ValueError('missing active module')),
                   patch.object(helper,'service_checks') as services, self.assertRaises(ValueError)):
                 helper.accept(api,SHA,work,work,rpm,IDENTITY,DIGEST)
             cleanup.assert_called_once()
             services.assert_not_called()
-            api.command.assert_called_once_with(helper.RPM,'-i',rpm)
+            transaction.assert_called_once_with(api.ENV,'-i',rpm)
+
+    def test_rpm_failure_in_each_native_phase_prevents_acceptance(self):
+        api = Mock()
+        api.ENV = {'LC_ALL':'ja_JP.UTF-8'}
+        api.current_main.return_value = SHA
+        success = subprocess.CompletedProcess(['rpm'],0,'','')
+        warning = 'warning: %postun(liner-notes-selinux) scriptlet failed, exit status 1'
+        cases = [(subprocess.CompletedProcess(['rpm'],0,'',warning), helper.RpmScriptletError),
+                 (subprocess.CompletedProcess(['rpm'],0,warning,''), helper.RpmScriptletError),
+                 (subprocess.CompletedProcess(['rpm'],1,'','error'), subprocess.CalledProcessError)]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            rpm = work/'candidate.rpm'
+            rpm.write_bytes(b'candidate')
+            for phase in range(3):
+                for failure, error in cases:
+                    with (self.subTest(phase=phase, error=error), patch.object(helper,'clean_target'),
+                          patch.object(helper,'cleanup') as cleanup, patch.object(helper,'verify_installed'),
+                          patch.object(helper,'service_checks', return_value={}),
+                          patch.object(helper.subprocess,'run',side_effect=[success]*phase + [failure]) as run,
+                          self.assertRaises(error)):
+                        helper.accept(api,SHA,work,work,rpm,IDENTITY,DIGEST)
+                    cleanup.assert_called_once()
+                    self.assertEqual(run.call_count,phase+1)
+                    self.assertEqual(run.call_args.kwargs['env']['LC_ALL'],'C')
 
     def test_residual_module_cleanup_requires_extracted_bytes(self):
         api = Mock()
@@ -164,17 +191,18 @@ class PackageAcceptanceTests(unittest.TestCase):
 
     def test_erase_scriptlet_failure_rechecks_ownership_and_recovers_orphan(self):
         api = Mock()
-        def command(*args):
-            if args == (helper.RPM,'-e',helper.NAME):
-                raise subprocess.CalledProcessError(1,args)
-            return SimpleNamespace(stdout='')
-        api.command.side_effect = command
+        api.command.return_value.stdout = ''
+        failure = helper.RpmScriptletError('failed %postun')
         with (patch.object(helper,'installed',side_effect=[{IDENTITY},set(),set()]),
+              patch.object(helper,'run_policy_rpm',side_effect=failure) as erase,
               patch.object(helper,'verify_rpm_header') as header,
               patch.object(helper,'policy_modules',return_value=[['200','liner_notes','pp']]),
               patch.object(helper,'loaded_digest',return_value=DIGEST) as loaded,
-              patch.object(helper,'clean_target') as clean):
+              patch.object(helper,'clean_target') as clean,
+              self.assertRaises(helper.RpmScriptletError) as raised):
             helper.cleanup(api,Path('.'),Path('candidate.rpm'),IDENTITY,DIGEST)
+        self.assertIs(raised.exception,failure)
+        erase.assert_called_once_with(api.ENV,'-e',helper.NAME)
         header.assert_called_once()
         self.assertEqual(loaded.call_count,2)
         self.assertIn(call(helper.MODULE,'-X','200','-r','liner_notes'),api.command.call_args_list)

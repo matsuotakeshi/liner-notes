@@ -10,6 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+# This hosted job imports from the reviewed checkout mounted read-only in the container.
+from selinux_rpm_root import run_policy_rpm
+
 NAME = "liner-notes-selinux"
 POLICY = Path("/usr/share/selinux/packages/liner_notes.pp")
 
@@ -48,16 +51,16 @@ def main(old_rpm, directory):
         raise ValueError("Candidate or upgrade baseline mismatch")
     if subprocess.run(["rpm", "-q", NAME], stdout=subprocess.DEVNULL).returncode != 1:
         raise ValueError("Expected an empty RPM baseline")
-    subprocess.run(["rpm", "-i", old_rpm], check=True)
+    run_policy_rpm(os.environ, "-i", old_rpm)
     old_policy_hash = check_installed(old_version)
     subprocess.run(["semanage", "fcontext", "-a", "-t", "var_lib_t",
                     "/var/lib/liner-notes-upgrade-fixture(/.*)?"], check=True)
     local = output("semanage", "fcontext", "-l", "-C")
-    subprocess.run(["rpm", "-U", package], check=True)
+    run_policy_rpm(os.environ, "-U", package)
     new_hash = check_installed(new_version)
     if new_hash != original["policy_sha256"] or output("semanage", "fcontext", "-l", "-C") != local:
         raise ValueError("Upgrade changed the tested module or an administrator's label rules")
-    subprocess.run(["rpm", "-e", NAME], check=True)
+    run_policy_rpm(os.environ, "-e", NAME)
     if (any("liner_notes" in line.split() for line in output("semodule", "-lfull").splitlines())
             or output("semanage", "fcontext", "-l", "-C") != local):
         raise ValueError("Policy removal left a module or changed local file contexts")
