@@ -1,7 +1,5 @@
 """Host-independent tests for the SELinux install boundary and label helper."""
-import hashlib
 import importlib.util
-import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,34 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('labels', ROOT / 'linux/selinux/selinux_labels.py')
 labels = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(labels)
-BASELINE_SPEC = importlib.util.spec_from_file_location(
-    'baseline', ROOT / 'ci/selinux_release_baseline.py')
-baseline = importlib.util.module_from_spec(BASELINE_SPEC)
-BASELINE_SPEC.loader.exec_module(baseline)
-
-
-class BaselineTests(unittest.TestCase):
-    def test_verified_download_is_rechecked_on_reuse(self):
-        payload = b'fixture rpm'
-        with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(baseline, 'SIZE', len(payload)), \
-                patch.object(baseline, 'SHA256', hashlib.sha256(payload).hexdigest()), \
-                patch.object(baseline, 'urlopen', return_value=io.BytesIO(payload)) as request:
-            path = baseline.fetch(Path(tmp))
-            self.assertEqual(path.name, baseline.FILENAME)
-            self.assertEqual(path.read_bytes(), payload)
-            self.assertEqual(baseline.fetch(Path(tmp)), path)
-            path.write_bytes(b'corrupt rpm')
-            with self.assertRaises(ValueError):
-                baseline.fetch(Path(tmp))
-            request.assert_called_once_with(baseline.URL, timeout=60)
-
-    def test_invalid_download_is_never_published(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(baseline, 'urlopen', return_value=io.BytesIO(b'truncated')):
-            with self.assertRaises(ValueError):
-                baseline.fetch(Path(tmp))
-            self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
 class LabelTests(unittest.TestCase):

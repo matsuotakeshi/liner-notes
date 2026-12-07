@@ -73,6 +73,7 @@ jobs:
       - name: Compile the policy and its optional RPM in Rocky 10
         run: |
           python3 tests/test_selinux_policy.py
+          python3 tests/test_selinux_release_baseline.py
           python3 tests/test_selinux_rpm_root.py
           python3 tests/test_selinux_root.py
           python3 tests/test_selinux_acceptance_runner.py
