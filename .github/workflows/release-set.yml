@@ -87,6 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Download exact-main candidate packages and verify their provenance
+        id: audit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -147,6 +148,7 @@ jobs:
             fi
             mkdir -p "candidates/$platform"
             gh run download "$run_id" --name "$artifact" --dir "candidates/$platform"
+            fetched_run_id="$run_id"
             echo "$platform source=$SOURCE_SHA run=$run_id"
             printf '%s %s https://github.com/%s/actions/runs/%s\n' \
               "$platform" "$SOURCE_SHA" "$GITHUB_REPOSITORY" "$run_id" >> RELEASE-SOURCES.txt
@@ -184,14 +186,51 @@ jobs:
           if [[ "$REQUIRE_X86" == true ]]; then
             x86_run="32-bit Package CI (package / all)"
             fetch_platform "freebsd14-i386" "x86-package.yml" "liner-notes-freebsd14-i386-packages" "$x86_run"
+            x86_package_run="$fetched_run_id"
             fetch_platform "debian12-i386" "x86-package.yml" "liner-notes-debian12-i386-packages" "$x86_run"
+            test "$x86_package_run" = "$fetched_run_id"
             fetch_platform "opensuse-tumbleweed-i586" "x86-package.yml" "liner-notes-opensuse-i586-packages" "$x86_run"
+            test "$x86_package_run" = "$fetched_run_id"
             optional_args+=(--require-x86)
+            if [[ "$(jq -r '.version' candidates/freebsd14-i386/RELEASE-MANIFEST.json)" == "0.77" ]]; then
+              fetch_platform x86-evidence x86-evidence.yml liner-notes-x86-service-evidence
+              api="repos/$GITHUB_REPOSITORY/actions"
+              mkdir -p official
+              gh api "$api/runs/$x86_package_run" > official/CI-RUN.json
+              gh api "$api/runs/$x86_package_run/jobs?per_page=100" > official/CI-JOBS.json
+              gh api "$api/runs/$x86_package_run/artifacts?per_page=100" > official/CI-ARTIFACTS.json
+              download_archive() {
+                local artifact_id
+                artifact_id="$(jq -er --arg name "$1" '[.artifacts[] | select(.name==$name and .expired==false)] |
+                  if length==1 then .[0].id else error("missing or ambiguous official artifact") end' official/CI-ARTIFACTS.json)"
+                gh api "$api/artifacts/$artifact_id/zip" > "$2"
+              }
+              for platform in freebsd14-i386 debian12-i386 opensuse-tumbleweed-i586; do
+                dest="candidates/x86-evidence/$platform"
+                cp official/*.json "$dest/"
+                short="${platform/opensuse-tumbleweed/opensuse}"
+                download_archive "liner-notes-$short-packages" "candidates/$platform/PACKAGE.zip"
+                case "$platform" in
+                  debian12-i386|opensuse-tumbleweed-i586)
+                    download_archive "liner-notes-$short-installed-link" "$dest/X86-LINK.zip" ;;
+                esac
+              done
+              cp docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md candidates/
+              echo 'x86_notes=true' >> "$GITHUB_OUTPUT"
+              optional_args+=(--x86-evidence candidates/x86-evidence --x86-records x86-acceptance)
+            fi
           fi
           # A moving main must never be accepted as the current release set.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
           python3 scripts/verify_release_set.py --root candidates \
             --source-sha "$SOURCE_SHA" --output RELEASE-SET.json "${optional_args[@]}"
+      - name: Verify the exact files in the public x86 companion ZIP
+        if: ${{ steps.audit.outputs.x86_notes == 'true' }}
+        run: |
+          python3 scripts/x86_release_conditions.py --release-set RELEASE-SET.json --source-sha "$GITHUB_SHA" \
+            --evidence candidates/x86-evidence --notes candidates/RELEASE-NOTES-v0.77-x86.md \
+            --receipts x86-acceptance --output liner-notes-v0.77-x86-conditions.zip
+          sha256sum liner-notes-v0.77-x86-conditions.zip > x86-conditions.sha256
       - name: Save verified release-set receipt (no packages are deployed)
         uses: actions/upload-artifact@v4
         with:
@@ -199,5 +238,15 @@ jobs:
           path: |
             RELEASE-SET.json
             RELEASE-SOURCES.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save the verified operator notes, Ports packages and per-OS receipts
+        if: ${{ steps.audit.outputs.x86_notes == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-x86-release-conditions
+          path: |
+            liner-notes-v0.77-x86-conditions.zip
+            x86-conditions.sha256
           if-no-files-found: error
           retention-days: 30
