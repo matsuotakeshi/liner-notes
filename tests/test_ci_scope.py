@@ -253,10 +253,10 @@ class WorkflowTests(unittest.TestCase):
                                       [part.strip() for part in guard.split('&&')])
                         self.assertNotIn('||', guard)
 
-    def test_required_linux_contexts_remain_and_fail_on_scope_failure(self):
+    def test_required_rocky_context_fails_on_scope_failure(self):
         job = workflow('linux.yml')['jobs']['linux']
         self.assertEqual(job['if'], '${{ !cancelled() }}')
-        self.assertEqual(job['strategy']['matrix']['image'], ['rockylinux/rockylinux:9', 'almalinux:9'])
+        self.assertEqual(job['strategy']['matrix']['image'], ['rockylinux/rockylinux:9'])
         guard = job['steps'][0]['run']
         self.assertIn('test "$SCOPE_RESULT" = success', guard)
         self.assertIn('case "$BUILD" in true|false)', guard)

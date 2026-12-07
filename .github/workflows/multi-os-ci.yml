@@ -47,6 +47,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-ci-os-${{ matrix.target }}
+          overwrite: true
           path: |
             ${{ runner.temp }}/native-results/*.log
             ${{ runner.temp }}/native-results/results.json
@@ -93,6 +94,7 @@ jobs:
         if: ${{ needs.changes.outputs.build == 'true' }}
         with:
           name: native-ci-results
+          overwrite: true
           path: evidence/results.json
           if-no-files-found: error
           retention-days: 30

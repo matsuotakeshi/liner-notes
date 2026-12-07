@@ -43,3 +43,7 @@ Before turning on CD, test real package upgrades and rollbacks, database
 and BBS link protocol compatibility, and confirm the live hosts' OS and
 current installations read-only. The FreeBSD production host may not
 have Apache, SofChat or its OS restarted.
+
+## OS別候補の再取得
+
+FreeBSD 15、Rocky Linux 10、Debian 13の候補取得はそれぞれ独立したJobで実行します。失敗時は該当する取得Jobを再実行でき、同じRelease Set実行内で他OSの取得済み候補を利用できます。最終検証は各候補のソースSHA、元のCI実行IDと試行番号を確認してから、従来のマニフェスト・パッケージ照合を実施します。候補の元のCIが再実行された場合は、そのOSの候補を取り直します。

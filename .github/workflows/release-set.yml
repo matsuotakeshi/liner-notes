@@ -77,8 +77,51 @@ jobs:
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
                   summary.write('Documentation-only: no package artifacts produced; release-set verification is not applicable.\n')
           PY
-  verify:
+  collect:
     needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    name: Collect release candidate / ${{ matrix.platform }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [freebsd15, rocky10, debian13]
+        include:
+          - platform: freebsd15
+            workflow: freebsd-package.yml
+          - platform: rocky10
+            workflow: rocky-package.yml
+          - platform: debian13
+            workflow: debian-package.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Collect the exact-main package artifact for this OS
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
+          PLATFORM: ${{ matrix.platform }}
+          WORKFLOW: ${{ matrix.workflow }}
+        run: |
+          set -euo pipefail
+          source ci/release_collect.sh
+          require_current_main
+          mkdir -p "candidates/$PLATFORM"
+          export RELEASE_SOURCES="candidates/$PLATFORM/source-run.txt"
+          fetch_platform "$PLATFORM" "$WORKFLOW" "liner-notes-$PLATFORM-packages"
+          printf '%s\n' "$fetched_run_attempt" > "candidates/$PLATFORM/source-attempt.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-${{ matrix.platform }}
+          path: candidates/${{ matrix.platform }}/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+  verify:
+    needs: [changes, collect]
     if: ${{ needs.changes.outputs.build == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -86,7 +129,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Download exact-main candidate packages and verify their provenance
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-candidate-*
+          path: collected
+      - name: Verify exact-main candidate packages and their provenance
         id: audit
         shell: bash
         env:
@@ -98,64 +145,27 @@ jobs:
           REQUIRE_X86: ${{ github.event_name == 'workflow_dispatch' && inputs.require_x86 || false }}
         run: |
           set -euo pipefail
-          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::A full lowercase SHA is required"
-            exit 1
-          fi
-          if [[ "$GITHUB_SHA" != "$SOURCE_SHA" || "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]]; then
-            echo "::error::Only the exact current main HEAD can be audited"
-            exit 1
-          fi
-          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          if [[ "$current_main" != "$SOURCE_SHA" ]]; then
-            echo "::error::Main has moved since this verification was started"
-            exit 1
-          fi
+          source ci/release_collect.sh
+          require_current_main
           mkdir -p candidates
-          fetch_platform() {
-            local platform="$1" workflow="$2" artifact="$3" title="${4:-}"
-            local record run_id result attempt
-            # A successful FreeBSD main-push package job triggers this check.
-            # The other independent package jobs may still be finishing.
-            # Poll with a bounded timeout; fail closed.
-            for attempt in {1..60}; do
-              record="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$SOURCE_SHA&per_page=100" |
-                jq -r --arg sha "$SOURCE_SHA" --arg title "$title" '
-                  [.workflow_runs[] | select(
-                    .head_sha == $sha and .head_branch == "main" and
-                    ($title == "" or .display_title == $title) and
-                    (.event == "push" or .event == "workflow_dispatch")
-                  )] | sort_by(.run_number, .run_attempt) | last |
-                  if . == null then "none pending"
-                  else "\(.id) \(.conclusion // .status)" end
-                ')"
-              read -r run_id result <<< "$record"
-              case "$result" in
-                success) break ;;
-                failure|cancelled|timed_out|action_required|skipped)
-                  echo "::error::$platform CI run $run_id ended with $result"
-                  return 1 ;;
-                queued|pending|waiting|in_progress)
-                  echo "$platform CI run $run_id is $result (poll $attempt/60)" ;;
-                *)
-                  echo "$platform CI run not available yet (poll $attempt/60)" ;;
-              esac
-              sleep 10
-            done
-            if [[ ! "$run_id" =~ ^[0-9]+$ || "$result" != success ]]; then
-              echo "::error::No successful main CI for $platform at $SOURCE_SHA"
-              return 1
+          for pair in freebsd15:freebsd-package.yml rocky10:rocky-package.yml debian13:debian-package.yml; do
+            platform="${pair%:*}"
+            workflow="${pair#*:}"
+            folder="collected/release-candidate-$platform"
+            read -r recorded_platform recorded_sha recorded_url < "$folder/source-run.txt"
+            read -r recorded_attempt < "$folder/source-attempt.txt"
+            read -r latest_id latest_result latest_attempt <<< "$(latest_platform_run "$workflow")"
+            if [[ "$recorded_platform" != "$platform" || "$recorded_sha" != "$SOURCE_SHA" ||
+                  ! "$latest_id" =~ ^[0-9]+$ || "$latest_result" != success ||
+                  "$recorded_attempt" != "$latest_attempt" ||
+                  "$recorded_url" != "https://github.com/$GITHUB_REPOSITORY/actions/runs/$latest_id" ]]; then
+              echo "::error::$platform candidate run changed. Re-run its collection job."
+              exit 1
             fi
-            mkdir -p "candidates/$platform"
-            gh run download "$run_id" --name "$artifact" --dir "candidates/$platform"
-            fetched_run_id="$run_id"
-            echo "$platform source=$SOURCE_SHA run=$run_id"
-            printf '%s %s https://github.com/%s/actions/runs/%s\n' \
-              "$platform" "$SOURCE_SHA" "$GITHUB_REPOSITORY" "$run_id" >> RELEASE-SOURCES.txt
-          }
-          fetch_platform "freebsd15" "freebsd-package.yml" "liner-notes-freebsd15-packages"
-          fetch_platform "rocky10" "rocky-package.yml" "liner-notes-rocky10-packages"
-          fetch_platform "debian13" "debian-package.yml" "liner-notes-debian13-packages"
+            mv "$folder" "candidates/$platform"
+            cat "candidates/$platform/source-run.txt" >> RELEASE-SOURCES.txt
+            rm "candidates/$platform/source-run.txt" "candidates/$platform/source-attempt.txt"
+          done
           # The optional policy has its own version and artifact. Never borrow
           # an older green policy build or describe an absent RPM as verified.
           policy_result="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/selinux.yml/runs?head_sha=$SOURCE_SHA&per_page=100" |
@@ -239,6 +249,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: liner-notes-release-set-receipt
+          overwrite: true
           path: |
             RELEASE-SET.json
             RELEASE-SOURCES.txt
