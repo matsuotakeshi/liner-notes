@@ -16,8 +16,10 @@ For every version, feature, fix, port and package change, follow the permanent
 policy in `CI_CD.md` and the development flow in `docs/CONTRIBUTING.md`.
 Reuse the existing GitHub Actions workflows, runner, dedicated SSH keys, verified host
 keys and CI accounts. Manual checks supplement CI; they never replace it.
-Work on a branch and open a PR. Require successful applicable GitHub-hosted
-checks before merging reviewed code to main, then verify the exact main commit
+Work on a branch and open a PR. Review the changes using automated checks or an
+AI-assisted review; a human review or approval is not required for development
+PRs. Require successful applicable GitHub-hosted checks before merging to main,
+then verify the exact main commit
 with the existing FreeBSD, Rocky Linux and Debian native CI. Investigate failures;
 do not disable tests or weaken conditions to obtain a passing result.
 Documentation-only changes use the shared CI scope classifier: keep Canonical
@@ -27,7 +29,8 @@ Mixed/unknown changes and manual dispatch still require full verification.
 See the documentation-only exception in `CI_CD.md`.
 
 Self-hosted runners and home test hosts must execute trusted main code only.
-Never run unreviewed PR code against the home network or production. Manual
+Never run PR code against the home network or production, regardless of its review
+status. Manual
 workflow dispatch is also restricted to main; inspect the selected ref before
 dispatching. Do not rebuild runner/VM infrastructure unnecessarily.
 
