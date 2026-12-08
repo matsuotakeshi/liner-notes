@@ -12,7 +12,8 @@ SUITES = {
 
 EXTRA_RELEASE_SUITES = {
     **dict.fromkeys(("debian12", "ubuntu"), "core"),
-    **dict.fromkeys(("freebsd14", "netbsd", "netbsd11-i386"), "compiler-smoke"),
+    **dict.fromkeys(("freebsd14", "netbsd", "netbsd11-i386", "ubuntu22",
+                    "ubuntu24", "ubuntu26", "openbsd8"), "compiler-smoke"),
 }
 
 
