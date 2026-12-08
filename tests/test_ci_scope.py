@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -26,6 +27,7 @@ class HistoryTests(unittest.TestCase):
         self.git('config', 'core.autocrlf', 'false')
         self.write('docs/guide.md', 'guide\n')
         self.write('src/test.c', 'code\n')
+        self.write('docs/manual/manifest.json', '{"version": "0.77"}')
         self.base = self.commit()
 
     def git(self, *args):
@@ -47,10 +49,30 @@ class HistoryTests(unittest.TestCase):
     def test_documentation_and_help_only(self):
         self.write('README.md', 'intro')
         self.write('help/ja/read.txt', 'help')
-        self.write('docs/manual/manifest.json', '{}')
+        self.write('docs/manual/manifest.json', '{"version": "0.77", "title": "Manual"}')
         self.write('docs/development/manual-consolidation/source-lock.json', '{}')
         self.commit()
-        self.assertFalse(self.push()['build'])
+        result = self.push()
+        self.assertFalse(result['build'])
+        self.assertIs(result['numbered_release'], False)
+
+    def test_version_change_is_full_verification_for_push_and_pr(self):
+        self.write('docs/manual/manifest.json', '{"version": "0.78"}')
+        self.commit()
+        self.write('docs/guide.md', 'last commit is documentation only')
+        head = self.commit()
+        event = {'pull_request': {'base': {'sha': self.base}, 'head': {'sha': head}}}
+        for result in (self.push(), classify(self.repo, 'pull_request', event, 'refs/pull/1/merge')):
+            self.assertIs(result['numbered_release'], True)
+            self.assertTrue(result['build'])
+            self.assertEqual(result['reason'], 'numbered-release')
+
+    def test_invalid_version_change_does_not_select_a_profile(self):
+        self.write('docs/manual/manifest.json', '{"version": "invalid"}')
+        self.commit()
+        result = self.push()
+        self.assertTrue(result['build'])
+        self.assertIsNone(result['numbered_release'])
 
     def test_allowlist_does_not_cover_code_configuration_or_unknown_files(self):
         for path in ['docs/tool.py', 'scripts/manual/build.py', 'src/README.md', 'Makefile',
@@ -230,10 +252,38 @@ class WorkflowTests(unittest.TestCase):
                     ('success', 'true', 'failure', name == 'linux'),
                 ]:
                     with self.subTest(name=name, scope=scope, build=build, native=native):
-                        env = dict(os.environ, SCOPE_RESULT=scope, BUILD=build, NATIVE_RESULT=native,
+                        plan = 'skipped' if build == 'false' else 'success'
+                        env = dict(os.environ, SCOPE_RESULT=scope, BUILD=build, PLAN_RESULT=plan, NATIVE_RESULT=native,
                                    GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'))
                         run = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True)
                         self.assertEqual(run.returncode == 0, ok, run.stderr)
+
+    @unittest.skipUnless(os.name == 'posix', 'The planner runs in bash on GitHub-hosted Linux')
+    def test_numbered_push_selects_the_full_release_matrix(self):
+        plan = workflow('multi-os-ci.yml')['jobs']['plan']['steps'][1]['run']
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / 'output'
+            for event, numbered, requested, expected, count in [
+                ('push', 'true', '', 'release', 16),
+                ('push', 'false', '', 'merge', 7),
+                ('workflow_dispatch', 'unknown', 'release', 'release', 16),
+                ('workflow_dispatch', 'unknown', 'merge', 'merge', 7),
+                ('push', 'unknown', '', None, 0),
+            ]:
+                with self.subTest(event=event, numbered=numbered, requested=requested):
+                    output.unlink(missing_ok=True)
+                    env = dict(os.environ, GITHUB_EVENT_NAME=event, NUMBERED_RELEASE=numbered,
+                               REQUESTED_PROFILE=requested, GITHUB_OUTPUT=str(output),
+                               GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'))
+                    run = subprocess.run(['bash', '-c', plan], cwd=ROOT, env=env, capture_output=True)
+                    if expected is None:
+                        self.assertNotEqual(run.returncode, 0)
+                        self.assertFalse(output.exists())
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                        self.assertEqual(fields['profile'], expected)
+                        self.assertEqual(len(json.loads(fields['matrix'])['include']), count)
 
     def test_all_automatic_builds_share_the_classifier(self):
         for name, job in [('linux.yml', 'linux'), ('rocky-package.yml', 'build-rpm'),
@@ -281,11 +331,43 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(steps[0]['with']['run-id'], '${{ github.event.workflow_run.id }}')
         self.assertEqual(steps[0]['with']['name'], 'ci-change-scope')
         self.assertIn("receipt['source_sha'] == os.environ['SOURCE_SHA']", steps[1]['run'])
-        self.assertIn("needs.changes.outputs.build == 'true'", doc['jobs']['verify']['if'])
+        verify = doc['jobs']['verify']
+        self.assertIn("needs.changes.outputs.build == 'true'", verify['if'])
+        self.assertIn("receipt['numbered_release']", steps[1]['run'])
+        audit = next(s for s in verify['steps'] if s.get('id') == 'audit')
+        self.assertIn("needs.changes.outputs.numbered_release == 'true'", audit['env']['REQUIRE_FLEET'])
+        self.assertIn('"Multi-OS Native CI (auto)"', audit['run'])
+        self.assertIn('verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"', audit['run'])
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('jq'), 'Release collection uses Bash and jq')
+    def test_release_fleet_lookup_accepts_automatic_and_manual_release_runs(self):
+        sha = 'a' * 40
+        auto = dict(head_sha=sha, head_branch='main', event='push', display_title='Multi-OS Native CI (auto)',
+                    id=11, run_number=11, run_attempt=1, conclusion='success')
+        manual = dict(auto, event='workflow_dispatch', display_title='Multi-OS Native CI (release)',
+                      id=12, run_number=12, conclusion='failure')
+        non_release = dict(manual, display_title='Multi-OS Native CI (merge)', id=13, run_number=13)
+        other_sha = dict(auto, head_sha='b' * 40, id=14, run_number=14)
+        lookup = (
+            'set -euo pipefail; gh() { printf "%s" "$RUNS"; }; source ci/release_collect.sh; '
+            'latest_platform_run "multi-os-ci.yml" "Multi-OS Native CI (release)" "Multi-OS Native CI (auto)"'
+        )
+        for runs, expected in [
+            ([auto, non_release, other_sha], '11 success 1'),
+            ([auto, manual, non_release], '12 failure 1'),
+        ]:
+            with self.subTest(expected=expected):
+                env = dict(os.environ, SOURCE_SHA=sha, GITHUB_REPOSITORY='example/project',
+                           RUNS=json.dumps({'workflow_runs': runs}))
+                result = subprocess.check_output(['bash', '-c', lookup], cwd=ROOT, env=env, text=True)
+                self.assertEqual(result.strip(), expected)
 
     def test_native_skips_only_when_scope_succeeds_and_explicitly_says_false(self):
         job = workflow('multi-os-ci.yml')['jobs']['release-gate']
-        self.assertEqual(job['needs'], ['changes', 'native'])
+        self.assertEqual(job['needs'], ['changes', 'plan', 'native'])
+        verify = next(s for s in job['steps'] if s.get('name', '').startswith('Verify all OS receipts'))
+        self.assertEqual(verify['env']['PROFILE'], "${{ needs.plan.outputs.profile }}")
+        self.assertEqual(job['steps'][-1]['if'], "${{ needs.plan.outputs.profile == 'release' }}")
         script = job['steps'][0]['run']
         self.assertIn('test "$SCOPE_RESULT" = success', script)
         self.assertIn('test "$NATIVE_RESULT" = skipped', script)

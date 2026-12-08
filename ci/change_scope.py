@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Conservative documentation-only CI classification, without API path limits."""
+"""Classify documentation-only changes and numbered releases from Git history."""
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
+VERSION_FILE = 'docs/manual/manifest.json'
 DOC_METADATA = {
-    'docs/manual/manifest.json', 'docs/manual/legacy-urls.json',
+    VERSION_FILE, 'docs/manual/legacy-urls.json',
     'docs/manual/LICENSE',
     'docs/development/manual-consolidation/source-lock.json',
 }
@@ -30,6 +31,13 @@ def git(repo, *args):
     return subprocess.check_output(['git', '-C', str(repo), *args], stderr=subprocess.PIPE)
 
 
+def version_at(repo, sha):
+    version = json.loads(git(repo, 'show', f'{sha}:{VERSION_FILE}'))['version']
+    if not isinstance(version, str) or not re.fullmatch(r'[0-9][A-Za-z0-9.+~:-]*', version):
+        raise ValueError('Invalid release version')
+    return version
+
+
 def changes(repo, base, head):
     # Disable rename detection: both old and new paths must be documentation.
     data = git(repo, 'diff', '--raw', '--no-abbrev', '--no-renames', '-z', base, head, '--')
@@ -44,7 +52,8 @@ def changes(repo, base, head):
 
 def classify(repo, event, payload, ref):
     result = dict(schema=1, event=event, source_sha=git(repo, 'rev-parse', 'HEAD').decode().strip(),
-                  build=True, reason='manual, release or unknown event: full verification', files=[])
+                  build=True, numbered_release=None,
+                  reason='manual, release or unknown event: full verification', files=[])
     if event not in {'pull_request', 'push'} or ref.startswith(('refs/tags/', 'refs/heads/release/')):
         return result
     try:
@@ -62,10 +71,18 @@ def classify(repo, event, payload, ref):
             base = git(repo, 'merge-base', base, head).decode().strip()
         rows = changes(repo, base, head)
         result.update(base=base, head=head, files=[r[0] for r in rows])
-        docs_only = bool(rows) and all(documentation(p) and old in {'000000', '100644'}
-                                      and new in {'000000', '100644'} for p, old, new in rows)
-        result.update(build=not docs_only, reason='documentation-only' if docs_only else 'code, configuration, unknown path, mode change or empty comparison')
-    except (KeyError, ValueError, UnicodeError, subprocess.CalledProcessError) as exc:
+        numbered = VERSION_FILE in result['files'] and version_at(repo, base) != version_at(repo, head)
+        docs_only = not numbered and bool(rows) and all(
+            documentation(p) and old in {'000000', '100644'} and new in {'000000', '100644'}
+            for p, old, new in rows
+        )
+        reason = 'code, configuration, unknown path, mode change or empty comparison'
+        if numbered:
+            reason = 'numbered-release'
+        elif docs_only:
+            reason = 'documentation-only'
+        result.update(build=not docs_only, numbered_release=numbered, reason=reason)
+    except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
         result['reason'] = 'comparison unavailable: full verification (' + type(exc).__name__ + ')'
     return result
 
@@ -76,6 +93,8 @@ def main():
     Path('ci-change-scope.json').write_text(json.dumps(result, ensure_ascii=True, indent=2) + '\n', encoding='utf-8')
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
         out.write('build=' + str(result['build']).lower() + '\n')
+        numbered = result['numbered_release']
+        out.write('numbered_release=' + ('unknown' if numbered is None else str(numbered).lower()) + '\n')
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
         out.write('### CI scope\n\n' + result['reason'] + '\n\n')
         out.write('Build/tests/packages: **' + ('required' if result['build'] else 'not applicable (documentation only)') + '**. Canonical manual remains enabled.\n')
