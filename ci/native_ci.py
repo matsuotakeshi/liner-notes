@@ -293,8 +293,36 @@ def vm_scope(target):
                 yield
             finally:
                 connection.sendall(b'{"done":true}\n')
-                if json.loads(stream.readline(256)) != {"released": True}:
-                    raise RuntimeError("VM release failed")
+                verify_release_response(stream.readline(256))
+
+
+def verify_release_response(response):
+    if not response:
+        raise RuntimeError("VM release failed: coordinator closed without a response")
+    try:
+        released = json.loads(response)
+    except (ValueError, UnicodeError) as exc:
+        raise RuntimeError("VM release failed: invalid coordinator response") from exc
+    if released != {"released": True}:
+        raise RuntimeError("VM release failed: coordinator rejected release")
+
+
+def run_scoped(target, task):
+    """Keep the native result when the later lease release fails."""
+    result = None
+    scope = {"debian": "debian13", "opensuse-i586": "opensuse-i386"}.get(target, target)
+    try:
+        with vm_scope(scope):
+            result = task(target)
+        result["lease_release"] = "confirmed"
+    except (OSError, ValueError, RuntimeError) as exc:
+        if result is None:
+            return {"target": target, "status": "failed", "error": str(exc)}
+        result["native_status"] = result["status"]
+        result["lease_release"] = "failed"
+        result["lease_error"] = str(exc)
+        result["status"] = "failed"
+    return result
 
 
 def all_passed(results, targets, sha, suite="core"):
@@ -367,13 +395,7 @@ def main():
         for target in targets:
             if cancelled.is_set():
                 break
-            try:
-                scope = {"debian": "debian13", "opensuse-i586": "opensuse-i386"}.get(target, target)
-                with vm_scope(scope):
-                    result = native(target)
-            except (OSError, ValueError, RuntimeError) as exc:
-                result = {"target": target, "status": "failed", "error": str(exc)}
-            results.append(result)
+            results.append(run_scoped(target, native))
     else:
         results = run_parallel(targets, native)
     ok = all_passed(results, targets, sha, args.suite) and not cancelled.is_set()
