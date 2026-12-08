@@ -76,3 +76,14 @@ def verify_reuse(repo, evaluated_sha, platform, profile, candidate, run, artifac
     return {'platform': platform, 'evaluation_sha': evaluated_sha, 'source_sha': original,
             'run_id': run['id'], 'run_attempt': run['run_attempt'], 'artifact_sha256': expected,
             'disposition': 'same-commit' if original == evaluated_sha else 'reused'}
+
+
+def verify_api_candidate(repo, evaluated_sha, platform, profile, raw_run, raw_artifact,
+                         archive_path, current_environment_sha256, repository_id,
+                         workflow_id, artifact_name):
+    """Combine independent API metadata, verified ZIP receipt and reuse checks."""
+    from trusted_artifact import read_verified_receipt, verified_metadata
+    run, artifact = verified_metadata(raw_run, raw_artifact, repository_id, workflow_id, artifact_name)
+    candidate = read_verified_receipt(archive_path, artifact['sha256'])
+    return verify_reuse(repo, evaluated_sha, platform, profile, candidate, run, artifact,
+                        archive_path, current_environment_sha256, workflow_id)

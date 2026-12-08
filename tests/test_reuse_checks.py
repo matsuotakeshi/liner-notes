@@ -1,4 +1,6 @@
 import hashlib
+import json
+import zipfile
 from pathlib import Path
 import subprocess
 import sys
@@ -7,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
-from reuse_checks import verify_reuse
+from reuse_checks import verify_api_candidate, verify_reuse
 from source_fingerprint import source_fingerprint
 
 
@@ -78,6 +80,23 @@ class ReuseTests(unittest.TestCase):
         self.run['head_sha'] = changed
         with self.assertRaisesRegex(ValueError, 'not an ancestor'):
             self.check(evaluated=self.old)
+
+    def test_end_to_end_api_provenance_preserves_original_commit(self):
+        with zipfile.ZipFile(self.archive, 'w') as bundle:
+            bundle.writestr('PROVENANCE.json', json.dumps(self.record))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        raw_run = dict(self.run, workflow_id=7, repository={'id': 5},
+                       head_repository={'id': 5}, status='completed')
+        raw_artifact = {'id': 70, 'name': 'candidate', 'expired': False, 'digest': 'sha256:' + digest,
+                        'workflow_run': {'id': 42, 'repository_id': 5, 'head_repository_id': 5,
+                                         'head_sha': self.old, 'head_branch': 'main'}}
+        result = verify_api_candidate(self.repo, self.new, 'rocky', 'merge', raw_run,
+                                      raw_artifact, self.archive, self.env, 5, 7, 'candidate')
+        self.assertEqual((result['source_sha'], result['evaluation_sha']), (self.old, self.new))
+        raw_artifact['workflow_run']['head_sha'] = self.new
+        with self.assertRaises(ValueError):
+            verify_api_candidate(self.repo, self.new, 'rocky', 'merge', raw_run,
+                                 raw_artifact, self.archive, self.env, 5, 7, 'candidate')
 
     def test_tampered_archive_fails(self):
         self.archive.write_bytes(b'tampered')

@@ -9,6 +9,8 @@ on:
       - "ci/release_mode.py"
       - "ci/source_fingerprint.py"
       - "ci/reuse_checks.py"
+      - "ci/trusted_artifact.py"
+      - "tests/test_trusted_artifact.py"
       - "tests/test_release_mode.py"
       - "tests/test_source_fingerprint.py"
       - "tests/test_reuse_checks.py"
@@ -146,6 +148,7 @@ jobs:
       - run: python tests/test_release_mode.py
       - run: python tests/test_source_fingerprint.py
       - run: python tests/test_reuse_checks.py
+      - run: python tests/test_trusted_artifact.py
       - run: python tests/test_native_ci.py
       - run: python tests/test_native_ssh.py
       - run: python tests/test_native_lock_wait.py
