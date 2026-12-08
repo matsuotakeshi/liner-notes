@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import socket
@@ -72,6 +73,26 @@ def wait_state(session, wanted, timeout=45):
 def write_private(path, value):
     path.write_text(json.dumps(value) + "\n")
     path.chmod(0o600)
+
+
+def connection_diagnostics(session, port, error):
+    """Capture only the private fixture's state without masking its error."""
+    evidence = {"port": port, "errno": error.errno}
+    for action in ("status", "log"):
+        try:
+            evidence[action] = session.request(action)
+        except Exception as exc:
+            evidence[action + "_error"] = type(exc).__name__
+    try:
+        result = subprocess.run(["/usr/bin/netstat", "-an", "-f", "inet"],
+                                capture_output=True, text=True, timeout=5, check=False)
+        local = re.compile(r"(?<![\d.])127\.0\.0\.1\." + str(port) + r"(?!\d)")
+        evidence["netstat_returncode"] = result.returncode
+        evidence["loopback_sockets"] = [line[:512] for line in result.stdout.splitlines()
+                                        if local.search(line)][:32]
+    except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
+        evidence["netstat_error"] = type(exc).__name__
+    print("SMF_CONNECT_DIAGNOSTIC " + json.dumps(evidence), flush=True)
 
 
 def verify_install():
@@ -147,10 +168,12 @@ def run():
                 try:
                     client = Client(port)
                     break
-                except ConnectionRefusedError:
-                    if time.monotonic() >= deadline:
-                        raise
-                    session.request("ping"); time.sleep(0.2)
+                except OSError as error:
+                    if isinstance(error, ConnectionRefusedError) and time.monotonic() < deadline:
+                        session.request("ping"); time.sleep(0.2)
+                        continue
+                    connection_diagnostics(session, port, error)
+                    raise
             try:
                 client.send(b"PING\n"); client.expect(b"PONG")
                 auth(client, "smfprobe", create)
