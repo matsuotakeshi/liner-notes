@@ -83,7 +83,7 @@ def run_rocky(sha, directory):
 def main():
     sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    require_trusted_main(os.environ, sha, head, "rocky")
+    require_trusted_main(os.environ, sha, head)
     run_rocky(sha, Path(os.environ["RUNNER_TEMP"]) / "selinux-inventory")
 
 

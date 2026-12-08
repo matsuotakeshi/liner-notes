@@ -130,23 +130,16 @@ Debian単独CIの両方で30秒です。`Debian / Ubuntu Build and Test` でDebi
 `telnet_start_timeout_seconds` に10〜120秒を指定できます。試験結果には適用した秒数が
 記録されます。他OSの初期待ちと、ログインや投稿など後続操作の待ち時間は従来どおりです。
 
-## Solarisの日次検証
+## Solarisのマージ後検証
 
-Solaris Native CIの自動実行はmainへのpushごとではなく、毎日1回、UTC 19:23
-（日本時間翌日04:23）を予定時刻とします。GitHubの混雑により遅延・未実行が
-発生する場合があります。起動時のmainの正確なSHAを検証し、日中の各コミットを
-個別に検証したことにはしません。変更がない日も検証します。
+mainへのマージ後、`Multi-OS Native CI` の `Native regression / solaris` が
+同じSHAでSolarisのコア回帰を実行します。文書のみの変更は共通のCI判定に従います。
+Solaris単体の追加検証は、`Solaris Native CI` で main を指定して手動実行できます。
 
-緊急修正・リリース前にはmainを指定してworkflow_dispatchで追加実行できます。
-手動実行や管理者による再実行は日次1回の枠外です。main/repository/SHA検査、
-既存の排他、SSHアカウント・ホスト鍵照合、試験範囲は維持します。
-Solarisのコア回帰は、リモート側90分（排他ロック待ちを含む）、SSH監視95分、
-Actionsジョブ全体105分を上限とします。個別試験と専用SSH試験の上限は従来どおりです。
+配備判定では、集約ゲートを通った同一SHAのマトリクス実行から、Solarisジョブの
+成功とOS別Artifactを照合します。Solarisを含むマトリクスが導入される前のリリースには、
+従来の単体ワークフローの同一SHAの証跡を使います。
 
-配備判定は同一SHAのSolaris日次実行・手動実行（変更前のpush実行も含む）の
-最新結果と実行ステップ・Artifactを確認します。前日の異なるSHAの成功では
-代用できません。リリース候補SHAに成功証跡がない場合は日次実行を待つか、
-mainの手動検証を完了させてください。他OS・パッケージ・Release Setの起動条件は変更しません。
 ## 監査の継続検査
 
 Linux compatibility は GitHub-hosted Runner でセッション、SQLite、端末表示、巡回の単体試験を ASan・UBSan 有効で実行します。同じワークフローで Debian 12 i386 の ABI、2 GiB 超のファイル位置、構造化レコードの C/Python 相互変換を確認します。OS別パッケージの導入・更新は従来の Native CI で検証します。
