@@ -185,14 +185,22 @@ class PolicyTests(unittest.TestCase):
         fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
         registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
         release = suites_for("release")
+        # The requested fleet includes five not-yet-commissioned guests.
+        # Release selection must fail instead of calling the old 12-OS set complete.
+        with self.assertRaisesRegex(ValueError, "Release fleet mismatch"):
+            matrix_for("release")
         self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
         rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
                 for target, suite in release.items()}
         evidence = dict(profile="release", source_sha=SHA, results=rows)
-        verify_release(evidence, SHA)
-        rows.pop("netbsd11-i386")
-        with self.assertRaisesRegex(ValueError, "incomplete"):
+        with self.assertRaisesRegex(ValueError, "Release fleet mismatch"):
             verify_release(evidence, SHA)
+        # Test the receipt contract separately until the fleet is commissioned.
+        with patch('native_receipts.require_complete_release_targets'):
+            verify_release(evidence, SHA)
+            rows.pop("netbsd11-i386")
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                verify_release(evidence, SHA)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for target, suite in SUITES.items():
@@ -496,7 +504,7 @@ class PolicyTests(unittest.TestCase):
             self.assertIn("results.json", artifact["with"]["path"])
         doc = yaml.load((folder / names[0]).read_text(), Loader=yaml.BaseLoader)
         gate = doc["jobs"]["release-gate"]
-        self.assertEqual(gate["needs"], ["changes", "native"])
+        self.assertEqual(gate["needs"], ["changes", "plan", "native"])
         self.assertEqual(gate["if"], "${{ always() }}")
         self.assertIn('test "$NATIVE_RESULT" = success', gate["steps"][0]["run"])
         lint = yaml.load((folder / "native-ci-lint.yml").read_text(), Loader=yaml.BaseLoader)

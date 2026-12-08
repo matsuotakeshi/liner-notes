@@ -26,6 +26,7 @@ class HistoryTests(unittest.TestCase):
         self.git('config', 'core.autocrlf', 'false')
         self.write('docs/guide.md', 'guide\n')
         self.write('src/test.c', 'code\n')
+        self.write('docs/manual/manifest.json', '{"version": "0.77"}')
         self.base = self.commit()
 
     def git(self, *args):
@@ -47,10 +48,20 @@ class HistoryTests(unittest.TestCase):
     def test_documentation_and_help_only(self):
         self.write('README.md', 'intro')
         self.write('help/ja/read.txt', 'help')
-        self.write('docs/manual/manifest.json', '{}')
+        self.write('docs/manual/manifest.json', '{"version": "0.77", "revision": "new"}')
         self.write('docs/development/manual-consolidation/source-lock.json', '{}')
         self.commit()
         self.assertFalse(self.push()['build'])
+
+    def test_version_change_is_not_documentation_only(self):
+        self.write('docs/manual/manifest.json', '{"version": "0.78"}')
+        self.commit()
+        self.assertTrue(self.push()['build'])
+
+    def test_invalid_version_is_not_documentation_only(self):
+        self.write('docs/manual/manifest.json', '{}')
+        self.commit()
+        self.assertTrue(self.push()['build'])
 
     def test_allowlist_does_not_cover_code_configuration_or_unknown_files(self):
         for path in ['docs/tool.py', 'scripts/manual/build.py', 'src/README.md', 'Makefile',
@@ -281,7 +292,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_native_skips_only_when_scope_succeeds_and_explicitly_says_false(self):
         job = workflow('multi-os-ci.yml')['jobs']['release-gate']
-        self.assertEqual(job['needs'], ['changes', 'native'])
+        self.assertEqual(job['needs'], ['changes', 'plan', 'native'])
         script = job['steps'][0]['run']
         self.assertIn('test "$SCOPE_RESULT" = success', script)
         self.assertIn('test "$NATIVE_RESULT" = skipped', script)

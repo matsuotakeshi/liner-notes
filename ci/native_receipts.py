@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
+from fleet_registry import require_complete_release_targets
+
 BASE_TARGETS = ("freebsd", "rocky", "debian13")
 SUITES = {
     **dict.fromkeys((*BASE_TARGETS, "solaris"), "core"),
@@ -25,8 +27,11 @@ def suites_for(profile):
 
 
 def matrix_for(profile):
+    suites = suites_for(profile)
+    if profile == 'release':
+        require_complete_release_targets(suites)
     return {"include": [{"target": target, "suite": suite}
-                        for target, suite in suites_for(profile).items()]}
+                        for target, suite in suites.items()]}
 
 
 def collect(root, sha, profile="merge"):
@@ -59,6 +64,7 @@ def deploy_receipt(results, sha):
 
 def verify_release(receipt, sha):
     expected = suites_for("release")
+    require_complete_release_targets(expected)
     if receipt.get("source_sha") != sha or receipt.get("profile") != "release":
         raise ValueError("Release fleet evidence must match the exact release commit")
     results = receipt.get("results")

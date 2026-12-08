@@ -6,6 +6,8 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
+from release_mode import version_at
+
 DOC_METADATA = {
     'docs/manual/manifest.json', 'docs/manual/legacy-urls.json',
     'docs/manual/LICENSE',
@@ -64,7 +66,13 @@ def classify(repo, event, payload, ref):
         result.update(base=base, head=head, files=[r[0] for r in rows])
         docs_only = bool(rows) and all(documentation(p) and old in {'000000', '100644'}
                                       and new in {'000000', '100644'} for p, old, new in rows)
-        result.update(build=not docs_only, reason='documentation-only' if docs_only else 'code, configuration, unknown path, mode change or empty comparison')
+        # A product version is a release input, even when only metadata changed.
+        if docs_only and 'docs/manual/manifest.json' in result['files']:
+            try:
+                docs_only = version_at(repo, base) == version_at(repo, head)
+            except ValueError:
+                docs_only = False
+        result.update(build=not docs_only, reason='documentation-only' if docs_only else 'code, configuration, release version, unknown path, mode change or empty comparison')
     except (KeyError, ValueError, UnicodeError, subprocess.CalledProcessError) as exc:
         result['reason'] = 'comparison unavailable: full verification (' + type(exc).__name__ + ')'
     return result
