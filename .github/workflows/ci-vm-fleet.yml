@@ -19,6 +19,10 @@ on:
           - debian12-i386
           - netbsd11-i386
           - opensuse-i386
+          - ubuntu22
+          - ubuntu24
+          - ubuntu26
+          - openbsd8
         default: all
 permissions:
   contents: read
