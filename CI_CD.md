@@ -22,7 +22,7 @@
 ## 標準開発フローと完了条件
 
 1. 最新mainから開発ブランチを作成し、変更と対応する自動テストを追加・修正する。利用説明・設定・制限は該当する統合マニュアル章も更新する。
-2. PRを作成し、GitHub-hosted Runnerで適用される必須CIの成功とレビューを確認してmainへ統合する。手動試験だけで完了としない。
+2. PRを作成し、変更内容を自動検査またはAIによるレビューで確認し、GitHub-hosted Runnerで適用される必須CIの成功を確認してmainへ統合する。開発PRへの人手によるレビュー・承認は必須としない。手動試験だけで完了としない。
 3. 統合後は同じmainコミットに対する `Multi-OS Native CI` の7環境と最終ゲートの成功を確認する。対象は FreeBSD 15、Rocky Linux、Debian 13、Solaris 11.4、FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586。ログと検証結果はOS別に保存する。
 4. 変更に応じて `FreeBSD 15 Package CI`、`Rocky 10 Package CI`、`Debian 13 Package CI` の候補生成・検証を確認する。リリース時は対象パッケージと `Release Set Verification` の同一SHA照合を完了する。
 5. 失敗、キャンセル、スキップ、未完了を成功扱いしない。原因を調査して修正または根拠のある再検証を行い、最終コミットの証跡を残す。古い成功で新しい失敗を隠さない。
@@ -70,7 +70,7 @@ Actions画面での確認方法と手動実行の扱いは[文書変更のCI運�
 
 ## 信頼境界と本番保護
 
-Self-hosted Runnerと自宅検証VMには、レビュー済みでmainへ統合したコードだけを渡します。未審査PRを自宅ネットワークや本番へ接続させません。`workflow_dispatch` / `workflow_call` の入口も対象refを確認し、main以外で自宅Runnerを起動しません。ワークフロー変更のレビューではイベント、refガード、実行Runner、鍵の到達範囲を確認します。運用規則の記載だけでブランチ保護や承認設定が有効になったとは扱いません。
+Self-hosted Runnerと自宅検証VMには、mainへ統合した信頼済みコードだけを渡します。レビューの有無にかかわらずPRコードを自宅ネットワークや本番へ接続させません。`workflow_dispatch` / `workflow_call` の入口も対象refを確認し、main以外で自宅Runnerを起動しません。ワークフロー変更では自動検査またはAIによるレビューでイベント、refガード、実行Runner、鍵の到達範囲を確認します。運用規則の記載だけでブランチ保護や承認設定が変更されたとは扱いません。
 
 `srv.ysni.org`、`rocky.ysni.org`、`debian.ysni.org` は本番局であり、開発用自動テスト環境として使用しません。本番接続の読み取り専用前検査は、承認された配備手順に限って開発CIとは別に実施します。
 
