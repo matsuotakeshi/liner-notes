@@ -5,6 +5,9 @@ on:
       build:
         description: Whether full build/test/package verification is required
         value: ${{ jobs.scope.outputs.build }}
+      numbered_release:
+        description: Whether the release version changed in the comparison
+        value: ${{ jobs.scope.outputs.numbered_release }}
 permissions:
   contents: read
 jobs:
@@ -13,6 +16,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build: ${{ steps.classify.outputs.build }}
+      numbered_release: ${{ steps.classify.outputs.numbered_release }}
     steps:
       - uses: actions/checkout@v4
         with:

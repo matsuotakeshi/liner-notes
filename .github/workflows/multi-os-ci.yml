@@ -1,5 +1,5 @@
 name: Multi-OS Native CI
-run-name: Multi-OS Native CI (${{ inputs.profile || 'merge' }})
+run-name: Multi-OS Native CI (${{ inputs.profile || 'auto' }})
 
 # Each OS job holds a lease from the shared VM coordinator.
 # Never dispatch private-LAN code from a PR or a non-main ref.
@@ -23,20 +23,33 @@ jobs:
     uses: ./.github/workflows/change-scope.yml
   plan:
     needs: changes
-    if: ${{ needs.changes.outputs.build == 'true' }}
+    if: ${{ github.repository == 'matsuotakeshi/liner-notes' && github.ref == 'refs/heads/main' && needs.changes.outputs.build == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      profile: ${{ steps.matrix.outputs.profile }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Select the CI profile
         id: matrix
+        shell: bash
         env:
-          PROFILE: ${{ inputs.profile || 'merge' }}
-        run: python3 ci/native_receipts.py matrix "$PROFILE" >> "$GITHUB_OUTPUT"
+          NUMBERED_RELEASE: ${{ needs.changes.outputs.numbered_release }}
+          REQUESTED_PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME:$NUMBERED_RELEASE:$REQUESTED_PROFILE" in
+            push:true:) profile=release ;;
+            push:false:) profile=merge ;;
+            workflow_dispatch:*:merge|workflow_dispatch:*:release) profile="$REQUESTED_PROFILE" ;;
+            *) echo "::error::Cannot select a native profile for this main revision"; exit 1 ;;
+          esac
+          echo "Native CI profile: **$profile**" >> "$GITHUB_STEP_SUMMARY"
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          python3 ci/native_receipts.py matrix "$profile" >> "$GITHUB_OUTPUT"
   native:
     needs: [changes, plan]
     name: Native regression / ${{ matrix.target }}
@@ -85,7 +98,7 @@ jobs:
   release-gate:
     name: All required native suites passed
     if: ${{ always() }}
-    needs: [changes, native]
+    needs: [changes, plan, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -94,16 +107,19 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.changes.result }}
           BUILD: ${{ needs.changes.outputs.build }}
+          PLAN_RESULT: ${{ needs.plan.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
         run: |
           set -euo pipefail
           test "$SCOPE_RESULT" = success
           if [ "$BUILD" = false ]; then
+            test "$PLAN_RESULT" = skipped
             test "$NATIVE_RESULT" = skipped
             echo "Documentation-only: native tests are not applicable." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           test "$BUILD" = true
+          test "$PLAN_RESULT" = success
           test "$NATIVE_RESULT" = success
           echo "PASS: All native OS jobs passed on this exact commit."
       - uses: actions/checkout@v4
@@ -118,7 +134,7 @@ jobs:
       - name: Verify all OS receipts and restore the deployment receipt interface
         if: ${{ needs.changes.outputs.build == 'true' }}
         env:
-          PROFILE: ${{ inputs.profile || 'merge' }}
+          PROFILE: ${{ needs.plan.outputs.profile }}
         run: python3 ci/native_receipts.py collect "$RUNNER_TEMP/native-gate-evidence" "$GITHUB_SHA" "$PROFILE"
       - uses: actions/upload-artifact@v4
         if: ${{ needs.changes.outputs.build == 'true' }}
@@ -129,7 +145,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.profile == 'release' }}
+        if: ${{ needs.plan.outputs.profile == 'release' }}
         with:
           name: native-ci-release-fleet
           overwrite: true

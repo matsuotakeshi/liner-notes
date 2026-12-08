@@ -23,11 +23,22 @@
 
 1. 最新mainから開発ブランチを作成し、変更と対応する自動テストを追加・修正する。利用説明・設定・制限は該当する統合マニュアル章も更新する。
 2. PRを作成し、変更内容を自動検査またはAIによるレビューで確認し、GitHub-hosted Runnerで適用される必須CIの成功を確認してmainへ統合する。開発PRへの人手によるレビュー・承認は必須としない。手動試験だけで完了としない。
-3. 統合後は同じmainコミットに対する `Multi-OS Native CI` の7環境と最終ゲートの成功を確認する。対象は FreeBSD 15、Rocky Linux、Debian 13、Solaris 11.4、FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586。ログと検証結果はOS別に保存する。
+3. 採番を伴わない統合後は同じmainコミットに対する `Multi-OS Native CI` の7環境と最終ゲートの成功を確認する。対象は FreeBSD 15、Rocky Linux、Debian 13、Solaris 11.4、FreeBSD 14 i386、Debian 12 i386、openSUSE Tumbleweed i586。ログと検証結果はOS別に保存する。
 4. 変更に応じて `FreeBSD 15 Package CI`、`Rocky 10 Package CI`、`Debian 13 Package CI` の候補生成・検証を確認する。リリース時は対象パッケージと `Release Set Verification` の同一SHA照合を完了する。
 5. 失敗、キャンセル、スキップ、未完了を成功扱いしない。原因を調査して修正または根拠のある再検証を行い、最終コミットの証跡を残す。古い成功で新しい失敗を隠さない。
 
 CIを通すためだけのテスト無効化や検証条件の緩和は禁止です。必要な環境が利用できない場合は検証未完了として報告し、手動試験で成功に置き換えません。
+
+## 採番マージのCI
+
+mainへのpushで、push前後の `docs/manual/manifest.json` の `version` を比較します。
+版が変わると登録済み全OSの `release`、同じ版なら通常の `merge` を選びます。
+版の変更はmanifestだけの差分でもビルドと試験が必要です。比較できないpushは失敗として記録します。
+自動実行の表示名は `Multi-OS Native CI (auto)` で、実際に選んだプロファイルは実行サマリーに記録します。
+mainからの手動実行では引き続きプロファイルを選べます。
+
+採番マージの `Release Set Verification` は、全OSの結果が揃い、パッケージと同じSHAの
+`native-ci-release-fleet` を照合できてから証跡を保存します。
 
 ## PRとmainの重複実行
 
@@ -51,7 +62,7 @@ Actions画面での確認方法と手動実行の扱いは[文書変更のCI運�
 
 - 共通判定は `ci/change_scope.py` と `.github/workflows/change-scope.yml`。ルートのMarkdown・ライセンス、`docs/`の文書・画像、既知のマニュアルJSON、`help/ja/`・`help/en/`のテキストを対象とします。具体的な許可リストは同スクリプトを正本とします。
 - ソース・設定・テンプレート・ビルド/生成スクリプト・CI・未知のファイルを1件でも含めば、従来の全検証を実施します。実行可能ファイルやシンボリックリンクの変更も省略対象にしません。
-- PRは分岐点からの全差分、pushはbefore～afterの全差分を確認します。名前変更は旧・新の両パスを確認し、変更一覧の300件制限は使いません。比較不能・空差分は全検証へ倒します。判定ジョブの失敗も文書扱いにしません。
+- PRは分岐点からの全差分、pushはbefore～afterの全差分を確認します。名前変更は旧・新の両パスを確認し、変更一覧の300件制限は使いません。比較不能・空差分では文書向けの省略を適用しません。
 - 必須Linuxチェック名は維持し、文書のみなら軽量な判定確認で終了します。ワークフロー全体のpath除外によるPendingは作りません。ネイティブVMは起動せず、mainの最終ゲートには対象外を記録します。
 - `ci-change-scope` ArtifactとJob summaryに理由・比較範囲・変更パスを保存します。FreeBSDパッケージ生成が対象外なら、Release Setも同じ実行の判定記録を確認して対象外とします。存在しないパッケージを待ちません。
 - `workflow_dispatch`と`release/**`・タグは省略対象にしません。文書だけを変更したSHAでパッケージが必要な場合は、mainの各パッケージCIを手動実行し、すべて成功した後に同一SHAを指定してRelease Setを実行します。Release Setは同一SHAのpushまたは手動実行の候補を照合します。

@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build: ${{ steps.scope.outputs.build }}
+      numbered_release: ${{ steps.scope.outputs.numbered_release }}
     steps:
       - name: Read the triggering package workflow's scope receipt
         if: ${{ github.event_name == 'workflow_run' }}
@@ -67,16 +68,20 @@ jobs:
           import json, os
           from pathlib import Path
           build = True
+          numbered_release = False
           if os.environ['EVENT'] == 'workflow_run':
               receipt = json.loads(Path('scope/ci-change-scope.json').read_text())
               assert receipt['schema'] == 1 and receipt['event'] == 'push'
               assert receipt['source_sha'] == os.environ['SOURCE_SHA']
               assert type(receipt['build']) is bool
               build = receipt['build']
+              numbered_release = receipt['numbered_release']
+              assert type(numbered_release) is bool and (not numbered_release or build)
               if not build:
                   assert receipt['reason'] == 'documentation-only' and receipt['files']
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('build=' + str(build).lower() + '\n')
+              output.write('numbered_release=' + str(numbered_release).lower() + '\n')
           if not build:
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
                   summary.write('Documentation-only: no package artifacts produced; release-set verification is not applicable.\n')
@@ -128,7 +133,7 @@ jobs:
     needs: [changes, collect]
     if: ${{ needs.changes.outputs.build == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ (needs.changes.outputs.numbered_release == 'true' || inputs.require_fleet) && 360 || 20 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,7 +148,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
-          REQUIRE_FLEET: ${{ github.event_name == 'workflow_dispatch' && inputs.require_fleet || false }}
+          REQUIRE_FLEET: ${{ needs.changes.outputs.numbered_release == 'true' || inputs.require_fleet || false }}
           REQUIRE_SELINUX: ${{ github.event_name == 'workflow_dispatch' && inputs.require_selinux || false }}
           REQUIRE_APPARMOR: ${{ github.event_name == 'workflow_dispatch' && inputs.require_apparmor || false }}
           REQUIRE_SOLARIS: ${{ github.event_name == 'workflow_dispatch' && inputs.require_solaris || false }}
@@ -153,6 +158,13 @@ jobs:
           source ci/release_collect.sh
           require_current_main
           mkdir -p candidates
+          if [[ "$REQUIRE_FLEET" == true ]]; then
+            fetch_platform "release-fleet" "multi-os-ci.yml" "native-ci-release-fleet" \
+              "Multi-OS Native CI (release)" "Multi-OS Native CI (auto)"
+            python3 ci/native_receipts.py verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"
+            mv candidates/release-fleet/release-fleet.json RELEASE-FLEET.json
+            rmdir candidates/release-fleet
+          fi
           for pair in freebsd15:freebsd-package.yml rocky10:rocky-package.yml debian13:debian-package.yml; do
             platform="${pair%:*}"
             workflow="${pair#*:}"
@@ -238,12 +250,6 @@ jobs:
               echo 'x86_notes=true' >> "$GITHUB_OUTPUT"
               optional_args+=(--x86-evidence candidates/x86-evidence --x86-records x86-acceptance)
             fi
-          fi
-          if [[ "$REQUIRE_FLEET" == true ]]; then
-            fetch_platform "release-fleet" "multi-os-ci.yml" "native-ci-release-fleet" "Multi-OS Native CI (release)"
-            python3 ci/native_receipts.py verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"
-            mv candidates/release-fleet/release-fleet.json RELEASE-FLEET.json
-            rmdir candidates/release-fleet
           fi
           # A moving main must never be accepted as the current release set.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
