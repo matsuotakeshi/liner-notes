@@ -114,18 +114,18 @@ jobs:
         if: ${{ needs.changes.outputs.build == 'true' }}
         with:
           pattern: native-ci-os-*
-          path: evidence
+          path: ${{ runner.temp }}/native-gate-evidence
       - name: Verify all OS receipts and restore the deployment receipt interface
         if: ${{ needs.changes.outputs.build == 'true' }}
         env:
           PROFILE: ${{ inputs.profile || 'merge' }}
-        run: python3 ci/native_receipts.py collect evidence "$GITHUB_SHA" "$PROFILE"
+        run: python3 ci/native_receipts.py collect "$RUNNER_TEMP/native-gate-evidence" "$GITHUB_SHA" "$PROFILE"
       - uses: actions/upload-artifact@v4
         if: ${{ needs.changes.outputs.build == 'true' }}
         with:
           name: native-ci-results
           overwrite: true
-          path: evidence/results.json
+          path: ${{ runner.temp }}/native-gate-evidence/results.json
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
@@ -133,6 +133,6 @@ jobs:
         with:
           name: native-ci-release-fleet
           overwrite: true
-          path: evidence/release-fleet.json
+          path: ${{ runner.temp }}/native-gate-evidence/release-fleet.json
           if-no-files-found: error
           retention-days: 30

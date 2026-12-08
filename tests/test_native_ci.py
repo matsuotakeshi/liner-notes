@@ -168,6 +168,18 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing"):
                 collect(root, SHA)
 
+    def test_gate_uses_a_dedicated_directory_outside_repository_evidence(self):
+        path = ROOT / ".github/workflows/multi-os-ci.yml"
+        workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["release-gate"]["steps"]
+        download = next(step for step in steps if step.get("uses") == "actions/download-artifact@v4")
+        verify = next(step for step in steps if "ci/native_receipts.py collect" in step.get("run", ""))
+        uploads = [step["with"]["path"] for step in steps if step.get("uses") == "actions/upload-artifact@v4"]
+        root = "${{ runner.temp }}/native-gate-evidence"
+        self.assertEqual(download["with"]["path"], root)
+        self.assertIn('"$RUNNER_TEMP/native-gate-evidence"', verify["run"])
+        self.assertEqual(uploads, [root + "/results.json", root + "/release-fleet.json"])
+
     def test_scope_releases_guest_when_suite_raises(self):
         with patch.object(native_ci, "socket") as sockets:
             conn = sockets.socket.return_value.__enter__.return_value
