@@ -179,7 +179,7 @@ class PolicyTests(unittest.TestCase):
     def test_matrix_and_receipts_require_all_seven_exact_commit_suites(self):
         workflow = yaml.load((ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader)
         strategy = workflow["jobs"]["native"]["strategy"]
-        self.assertEqual(strategy["max-parallel"], "3")
+        self.assertEqual(strategy["max-parallel"], "4")
         self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
         self.assertEqual({entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES)
         fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
