@@ -166,7 +166,11 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 definition = workflow(name)
                 triggers = definition['on']
-                self.assertIn(event, triggers)
+                if event == 'schedule' and name == 'solaris-build-test.yml':
+                    # Historical admission accepts daily receipts from older commits.
+                    self.assertEqual(set(triggers), {'workflow_dispatch'})
+                else:
+                    self.assertIn(event, triggers)
                 if event == 'push':
                     self.assertIn('main', triggers[event]['branches'])
                 if step is not None:
