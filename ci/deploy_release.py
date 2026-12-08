@@ -135,6 +135,17 @@ def select_artifact(document, name, run_id, sha):
     return matches[0]
 
 
+def matrix_solaris_artifact(jobs, artifacts, run_id, sha):
+    """Require the Solaris job and receipt when this is a per-OS matrix run."""
+    solaris_jobs = [job for job in jobs['jobs'] if job.get('name') == 'Native regression / solaris']
+    if not solaris_jobs and not any(a.get('name', '').startswith('native-ci-os-')
+                                   for a in artifacts.get('artifacts', [])):
+        return None  # Historical native runs used a separate Solaris workflow.
+    require(len(solaris_jobs) == 1, 'Solaris matrix job is missing or ambiguous')
+    successful_execution({'jobs': solaris_jobs}, GATES['native'][2])
+    return select_artifact(artifacts, 'native-ci-os-solaris', run_id, sha)
+
+
 def policy_source_run(artifact, sha, runs, event):
     sources = artifact_blob(artifact, 'RELEASE-SOURCES.txt').decode('utf-8')
     rows = [line.split() for line in sources.splitlines()
@@ -209,6 +220,8 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             historical_upgrade = latest_full_run({'workflow_runs': matches}, controller_sha,
                                                  'workflow_dispatch', 'freebsd_upgrade')
     for label, (workflow, event, step, artifact_name) in GATES.items():
+        if label == 'solaris' and label in artifacts:
+            continue
         if label == 'connectivity':
             if not connectivity:
                 continue
@@ -251,6 +264,11 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
                     artifacts['selinux_policy'] = select_artifact(document, 'liner-notes-selinux-policy', policy_run, sha)
             else:
                 artifacts[label] = select_artifact(document, artifact_name, run_id, gate_sha)
+            if label == 'native':
+                solaris_artifact = matrix_solaris_artifact(jobs, document, run_id, gate_sha)
+                if solaris_artifact is not None:
+                    artifacts['solaris'] = solaris_artifact
+                    evidence['solaris'] = run_id
             if label == 'release_set':
                 verify_receipt(document, run_id, sha)
     native = artifact_json(artifacts['native'], 'results.json')
@@ -265,6 +283,9 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             len(solaris.get('results', [])) == 1 and solaris['results'][0].get('target') == 'solaris' and
             solaris['results'][0].get('source_sha') == sha and solaris['results'][0].get('status') == 'passed',
             'Solaris native execution evidence is incomplete')
+    if evidence['solaris'] == evidence['native']:
+        require(solaris.get('suite') == 'core' and solaris['results'][0].get('suite') == 'core',
+                'Solaris matrix evidence must be from the core suite')
     receipt = artifact_json(artifacts['release_set'], 'RELEASE-SET.json')
     manifests = {platform: artifact_json(artifacts[label], 'RELEASE-MANIFEST.json') for label, platform in
                  (('freebsd', 'freebsd15'), ('rocky', 'rocky10'), ('debian', 'debian13'))}

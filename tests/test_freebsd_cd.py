@@ -265,7 +265,7 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('SECRET', json.dumps(report))
 
     def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False,
-                         native_debian_target="debian"):
+                         native_debian_target="debian", matrix_solaris=None):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -299,12 +299,26 @@ class FreeBSDDelivery(unittest.TestCase):
                     steps.extend({'name': n, 'conclusion': 'success'} for n in [
                         'Compile the policy and its optional RPM in Rocky 10', 'Write exact-SHA Enforcing acceptance receipt'])
                 jobs = [{'conclusion': 'success', 'steps': steps}] * (2 if label == 'linux' else 1)
+                if label == 'native' and matrix_solaris and matrix_solaris != 'missing-job':
+                    jobs.append({'name': 'Native regression / solaris',
+                                 'conclusion': 'failure' if matrix_solaris == 'failed' else 'success',
+                                 'steps': [{'name': step, 'conclusion':
+                                            'skipped' if matrix_solaris == 'skipped' else 'success'}]})
                 return {'total_count': len(jobs), 'jobs': jobs}
-            return {'total_count': 1, 'artifacts': [{'id': run_id, 'name': gate[3], 'expired': False,
-                'size_in_bytes': 1, 'workflow_run': {'id': run_id, 'head_sha': sha, 'head_branch': 'main'}}]}
+            artifacts = [{'id': run_id, 'name': gate[3], 'expired': False,
+                          'size_in_bytes': 1, 'workflow_run':
+                          {'id': run_id, 'head_sha': sha, 'head_branch': 'main'}}]
+            if label == 'native' and matrix_solaris and matrix_solaris != 'missing-artifact':
+                artifacts.append(dict(artifacts[0], id=1000 + run_id, name='native-ci-os-solaris'))
+            return {'total_count': len(artifacts), 'artifacts': artifacts}
         def artifact(artifact, basename, **kwargs):
-            label = runs[artifact['id']][0]
             sha = self.doc['source_sha']
+            if artifact['name'] == 'native-ci-os-solaris':
+                source = 'f' * 40 if matrix_solaris == 'wrong-sha' else sha
+                suite = 'ssh' if matrix_solaris == 'wrong-suite' else 'core'
+                return {'ok': True, 'source_sha': source, 'suite': suite, 'results': [
+                    dict(target='solaris', source_sha=source, suite=suite, status='passed')]}
+            label = runs[artifact['id']][0]
             if label in ('native', 'solaris'):
                 targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
                 return {'ok': True, 'source_sha': sha, 'results': [dict(target=t, source_sha=sha, status='passed') for t in targets]}
@@ -329,6 +343,16 @@ class FreeBSDDelivery(unittest.TestCase):
              patch.object(controller, 'artifact_json', side_effect=artifact), patch.object(controller, 'trusted_release_ancestor'):
             result = controller.fresh_evidence(self.doc, scope='freebsd', connectivity=connectivity)
         return result, paths
+
+    def test_solaris_receipt_comes_from_the_same_matrix_run(self):
+        (evidence, _), paths = self.evidence_fixture(connectivity=False, matrix_solaris='passed')
+        self.assertEqual(evidence['solaris'], evidence['native'])
+        self.assertFalse(any('solaris-build-test.yml' in path for path in paths))
+
+    def test_broken_solaris_matrix_evidence_cannot_fall_back(self):
+        for issue in ('missing-job', 'failed', 'skipped', 'missing-artifact', 'wrong-sha', 'wrong-suite'):
+            with self.subTest(issue=issue), self.assertRaises(ValueError):
+                self.evidence_fixture(connectivity=False, matrix_solaris=issue)
 
     def test_real_evidence_plan_omits_only_connectivity_and_checks_controller(self):
         (evidence, _), paths = self.evidence_fixture(connectivity=False)
