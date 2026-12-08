@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PR-safe native orchestration tests. No LAN keys, SSH or production access."""
 import hashlib
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -34,6 +35,46 @@ SHA = "a" * 40
 
 
 class PolicyTests(unittest.TestCase):
+    def test_release_response_distinguishes_disconnect_invalid_and_rejection(self):
+        native_ci.verify_release_response(b'{"released":true}\n')
+        for response, message in ((b'', 'closed without a response'),
+                                  (b'not-json\n', 'invalid coordinator response'),
+                                  (b'{"released":false}\n', 'coordinator rejected release')):
+            with self.subTest(response=response), self.assertRaisesRegex(RuntimeError, message):
+                native_ci.verify_release_response(response)
+
+    def test_scope_release_failure_preserves_native_evidence(self):
+        @contextmanager
+        def scope(target):
+            self.assertEqual(target, 'freebsd')
+            yield
+            raise RuntimeError('coordinator closed without a response')
+
+        for native_status in ('passed', 'failed'):
+            native = {'target': 'freebsd', 'status': native_status, 'source_sha': SHA,
+                      'tests_started_at': '2026-12-08T00:00:00Z', 'error': 'native detail'}
+            with self.subTest(native_status=native_status), patch.object(native_ci, 'vm_scope', scope):
+                result = native_ci.run_scoped('freebsd', lambda target: native.copy())
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['native_status'], native_status)
+            self.assertEqual(result['lease_release'], 'failed')
+            self.assertEqual(result['source_sha'], SHA)
+            self.assertEqual(result['error'], 'native detail')
+            self.assertIn('closed without a response', result['lease_error'])
+
+    def test_scope_success_and_acquisition_failure(self):
+        @contextmanager
+        def scope(target):
+            self.assertEqual(target, 'opensuse-i386')
+            yield
+        with patch.object(native_ci, 'vm_scope', scope):
+            result = native_ci.run_scoped('opensuse-i586', lambda target: {'target': target, 'status': 'passed'})
+        self.assertEqual(result['lease_release'], 'confirmed')
+        with patch.object(native_ci, 'vm_scope', side_effect=OSError('unavailable')):
+            result = native_ci.run_scoped('freebsd', lambda target: self.fail('must not execute'))
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['error'], 'unavailable')
+
     def test_freebsd_candidate_dependency_inventory(self):
         python = '/usr/local/bin/python3.12'
         for userland, patch_number in (('14.5-RELEASE-p4', 4), ('14.5-RELEASE', None)):

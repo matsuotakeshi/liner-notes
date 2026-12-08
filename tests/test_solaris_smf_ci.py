@@ -1,5 +1,6 @@
 """SMF fixture boundaries; no host service or privilege operations."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,29 @@ class Fake:
 
 
 class SmfTests(unittest.TestCase):
+    def test_connection_diagnostics_limit_socket_output_to_fixture_port(self):
+        session = SimpleNamespace(request=lambda action: {'status': action})
+        result = SimpleNamespace(returncode=0, stdout=(
+            '127.0.0.1.49917 127.0.0.1.30000 ESTABLISHED\n'
+            '127.0.0.1.499170 127.0.0.1.3 ESTABLISHED\n'
+            '10.0.0.9.80 10.0.0.10.443 ESTABLISHED\n'))
+        with patch.object(lifecycle.subprocess, 'run', return_value=result), patch('sys.stdout', new_callable=io.StringIO) as output:
+            lifecycle.connection_diagnostics(session, 49917, OSError(126, 'cannot assign'))
+        evidence = json.loads(output.getvalue().removeprefix('SMF_CONNECT_DIAGNOSTIC '))
+        self.assertEqual(evidence['errno'], 126)
+        self.assertEqual(evidence['port'], 49917)
+        self.assertEqual(len(evidence['loopback_sockets']), 1)
+        self.assertEqual(evidence['status'], {'status': 'status'})
+
+    def test_connection_diagnostics_survive_unavailable_helpers(self):
+        session = SimpleNamespace(request=lambda action: (_ for _ in ()).throw(OSError('offline')))
+        with patch.object(lifecycle.subprocess, 'run', side_effect=OSError('missing')), patch('sys.stdout', new_callable=io.StringIO) as output:
+            lifecycle.connection_diagnostics(session, 12345, OSError(126, 'cannot assign'))
+        evidence = json.loads(output.getvalue().removeprefix('SMF_CONNECT_DIAGNOSTIC '))
+        self.assertEqual(evidence['errno'], 126)
+        self.assertEqual(evidence['status_error'], 'OSError')
+        self.assertEqual(evidence['netstat_error'], 'OSError')
+
     def test_fixed_solaris_fixture_hostname(self):
         with patch.dict(sys.modules, {"fcntl": SimpleNamespace()}), \
              patch.object(control.sys, "argv", ["helper", "session"]), \
