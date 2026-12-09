@@ -49,9 +49,11 @@ def run(binary):
                 client.send(b"REGISTER kana\r\n" + password.encode(codec) + b"\r\n")
                 assert b"Logged in as kana" in client.until()
                 assert password.encode(codec) not in client.wire
-                client.cmd("UI mmm", b"MAIN>> ")
+                client.cmd("UI mmm", b"UI preference saved.")
+                client.until(b"MAIN>> ")
                 assert f"CHARSET {codec}\r\n".encode() in client.cmd("CHARSET", b"MAIN>> ")
-                client.cmd("UI rtbbs")
+                client.cmd("UI RESET", b"UI PREF SAVED DEFAULT")
+                client.until()
                 client.cmd("POST", b"> ")
                 client.cmd("受入記事".encode(codec), b"Body > ")
                 body = "日本語と①" if codec == "CP932" else "日本語の本文"
