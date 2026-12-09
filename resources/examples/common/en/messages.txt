@@ -1,0 +1,2 @@
+LANGUAGE_CHANGED=Display language: ${LANGUAGE}
+LANGUAGE_ERROR=Language unavailable. Use LANG LIST.

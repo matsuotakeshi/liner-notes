@@ -99,6 +99,7 @@ void wwiv_menu(Session *s,int requested) {
         return;
     }
     if(m->input==INPUT_BODY || m->input==INPUT_EDITOR) { editor_menu(s);return; }
+    if(mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case FILER_SCREEN:wwiv_pds_menu(s);return;
     case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN:

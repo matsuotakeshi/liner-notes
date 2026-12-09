@@ -151,6 +151,7 @@ int session_impl_authentication_result(Session *s,const BoardResult *completion,
         rtbbs(s)->presentation.pager_enabled=loaded.pager;rtbbs(s)->editor.editor_line=loaded.editor;rtbbs(s)->editor.editor_numbers=(int)loaded.line_numbers;s->connection.transfer_protocol=loaded.transfer_protocol;
         if(completion->columns && completion->rows)session_dimensions(s,loaded.columns,loaded.rows);
     }
+    if(completion->auth>0)session_display_restore_language(s,completion->display_language,&rtbbs(s)->presentation.ui.language);
     if(completion->auth) { session_impl_selection_reset(s);mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);notification_mail_reset(&rtbbs(s)->conversation.notifications); }
     if(completion->auth>0)session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
     if(completion->auth>0) { rtbbs(s)->presentation.menu_mode=completion->menu_mode;rtbbs(s)->presentation.menu_shown=0; }

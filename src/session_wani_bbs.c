@@ -128,6 +128,7 @@ void wani_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,2,{"login ID","Sign in","会員ログイン"},{"register ID","Apply","入会申請"});
         return;
     }
+    if(mmm_custom_submenu(s,u->common.screen))return;
     switch(u->common.screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))return;

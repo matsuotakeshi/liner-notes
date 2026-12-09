@@ -122,6 +122,7 @@ void big_model_menu(Session *s,int requested) {
         return;
     }
     if(ui->quiet && !requested)return;
+    if(mmm_custom_submenu(s,ui->shared.screen))return;
     switch(ui->shared.screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))return;

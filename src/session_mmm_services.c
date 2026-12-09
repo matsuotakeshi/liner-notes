@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "session_display.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_vs.h"
@@ -245,9 +246,10 @@ void mmm_ui_profile_search(Session *s,uint32_t cursor) {
 int mmm_ui_term_command(Session *s,char *name,char *arg) {
     MmmUi *m=mmm_state(s);
     if(!strcmp(name,"lang")) {
-        if(!strcmp(arg,"ja"))m->language=LANGUAGE_JA;
-        else if(!strcmp(arg,"en"))m->language=LANGUAGE_EN;
-        else return 0;
+        if(session_display_language_list(s,arg) || session_display_language_save(s,arg,m->language))return 1;
+        if(!session_display_choose_language(s,arg,&m->language))
+            return session_display_emit(s,DISPLAY_LANGUAGE_ERROR);
+        (void)session_display_emit(s,DISPLAY_LANGUAGE_CHANGED);
     } else if(!strcmp(name,"size")) {
         uint32_t cols,rows;
         char *height=verb(arg);
@@ -700,7 +702,7 @@ void mmm_load_preferences(Session *s,const OperationResult *r) {
 }
 
 void mmm_settings_summary(Session *s) {
-    char text[96];snprintf(text,sizeof(text),"LANG %s  SIZE %u %u\r\n",mmm_view(s)->language==LANGUAGE_JA?"ja":"en",
+    char text[96];snprintf(text,sizeof(text),"LANG %s  SIZE %u %u\r\n",session_display_language(s,mmm_view(s)->language),
                            s->connection.columns,s->connection.rows);
     session_impl_queue_text(s,text);
 }

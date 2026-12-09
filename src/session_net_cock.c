@@ -216,6 +216,7 @@ void net_cock_menu(Session *s,int requested) {
         NET_ROWS(s,{"0","Parent / back","上位／戻る"});
         return;
     }
+    if(mmm_custom_submenu(s,u->common.screen))return;
     switch(u->common.screen) {
     case MAIN_SCREEN: break;
     case OPEN_SCREEN: case INDEX_SCREEN:

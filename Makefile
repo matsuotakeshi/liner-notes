@@ -19,6 +19,7 @@ SSH_LIBS?=
 
 all: runtime vaultctl memberctl dbconvert liner-notes-door-lock
 
+runtime test-adapters test-member-core test-member-settings-store: src/locale_tag.h
 runtime test-adapters: src/session_display.h src/display_resources.h src/display_template.h
 
 liner-notes-door-lock: src/door_lock_helper.c

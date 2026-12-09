@@ -1,10 +1,13 @@
 #include "session_display.h"
 #include "session_io.h"
 #include "session.h"
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static DisplayResources *resources;
 static int use_ansi;
+static char default_language[DISPLAY_LANGUAGE_SIZE];
 
 static void cleanup(void) {
     display_resources_free(resources);
@@ -21,21 +24,100 @@ int session_display_configure(const SessionUiConfig *config,const char *standard
     return 1;
 }
 
-int session_display_emit(Session *s,DisplayScreen screen) {
+static Language legacy_language(const char *code) {
+    return !strncmp(code,"ja",2) && (!code[2] || code[2]=='-')?LANGUAGE_JA:LANGUAGE_EN;
+}
+
+int session_display_default_language(const char *tag,Language *legacy,int allow_fallback) {
+    if(display_language_select(resources,tag,default_language)) {
+        *legacy=legacy_language(default_language);
+        return 1;
+    }
+    char code[DISPLAY_LANGUAGE_SIZE];
+    if(!allow_fallback || !display_language_tag(tag,code))return 0;
+    *legacy=legacy_language(code);
+    strcpy(default_language,language_code(*legacy));
+    return 2;
+}
+
+void session_display_init_language(Session *s) {
+    strcpy(s->connection.display_language,default_language);
+}
+
+int session_display_choose_language(Session *s,const char *tag,Language *legacy) {
+    if(!session_ui_snapshot(s).menu)return language_parse(tag,legacy);
+    if(!display_language_select(resources,tag,s->connection.display_language))return 0;
+    *legacy=legacy_language(s->connection.display_language);
+    return 1;
+}
+
+const char *session_display_language(const Session *s,Language legacy) {
+    const char *code=s->connection.display_language;
+    if(*code && legacy==legacy_language(code))return code;
+    return language_code(legacy);
+}
+
+int session_display_language_list(Session *s,const char *arg) {
+    if(!session_ui_snapshot(s).menu || (strcmp(arg,"LIST") && strcmp(arg,"list")))return 0;
+    const char *codes[DISPLAY_LANGUAGE_MAX];
+    char text[16+DISPLAY_LANGUAGE_MAX*DISPLAY_LANGUAGE_SIZE]="LANG LIST";
+    size_t count=display_language_list(resources,codes),used=strlen(text);
+    for(size_t i=0;i<count;i++) {
+        size_t n=strlen(codes[i]);
+        text[used++]=' ';
+        memcpy(text+used,codes[i],n);
+        used+=n;
+    }
+    memcpy(text+used,"\r\n",3);
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_language_save(Session *s,const char *arg,Language legacy) {
+    if(!session_ui_snapshot(s).menu || (strcmp(arg,"SAVE") && strcmp(arg,"save")))return 0;
+    if(!s->core.user) {
+        session_impl_queue_text(s,"ERR login required\r\n");
+        return 1;
+    }
+    BoardRequest request={0};
+    request.op='V';
+    request.number=5;
+    snprintf(request.title,sizeof(request.title),"%s",session_display_language(s,legacy));
+    if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED)
+        session_impl_queue_text(s,"ERR settings unavailable\r\n");
+    return 1;
+}
+
+void session_display_restore_language(Session *s,const char *tag,Language *legacy) {
+    if(!*tag || !session_ui_snapshot(s).menu)return;
+    if(!session_display_choose_language(s,tag,legacy)) {
+        session_display_init_language(s);
+        if(*default_language)*legacy=legacy_language(default_language);
+    }
+}
+
+int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {
     if(!resources || s->connection.door || s->connection.zmodem ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
-    if(!ui.menu || ui.secret)return 0;
+    if(!ui.menu || ui.secret || ui.editing)return 0;
+    if(screen==DISPLAY_ADMIN_MENU && (!s->core.user || !s->core.admin))return 0;
+    if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     DisplayContext view={
-        .ui=session_ui_name(s),.language=language_code(ui.language),
+        .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",
         .connection=s->core.id,.member=s->core.user!=0,
         .admin=s->core.user && s->core.admin,.sigop=s->core.user && s->core.sigop,
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
-        .vault=board_feature_enabled("vault"),.caps={.ansi=use_ansi}
+        .vault=board_feature_enabled("vault"),
+        .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
+    return display_resources_render(resources,screen,&view,text,capacity);
+}
+
+int session_display_emit(Session *s,DisplayScreen screen) {
     char text[DISPLAY_OUTPUT_MAX];
-    if(!display_resources_render(resources,screen,&view,text,sizeof(text)))return 0;
+    if(!session_display_render(s,screen,1,text,sizeof(text)))return 0;
     session_impl_queue_text(s,text);
     return 1;
 }

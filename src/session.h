@@ -1,6 +1,7 @@
 #ifndef SESSION_H
 #define SESSION_H
 #include "connector_core.h"
+#include "display_resources.h"
 #include <stddef.h>
 #include <stdint.h>
 #include "operation.h"
@@ -19,6 +20,7 @@ typedef struct {
 typedef struct {
     SessionIO io;
     unsigned columns,rows;
+    char display_language[DISPLAY_LANGUAGE_SIZE];
     uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;
     char upload_description[241];

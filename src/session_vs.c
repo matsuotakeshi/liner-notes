@@ -236,6 +236,7 @@ void vs_menu(Session *s,int requested) {
             VS_GROUP("Commands","操作",back));return;
     default:break;
     }
+    if(mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case MAIN_SCREEN: if(!mmm_custom_main(s))main_menu(s);break;
     case NOTES_SCREEN: message_menu(s,1);break;

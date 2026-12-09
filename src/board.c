@@ -1248,6 +1248,7 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
         const AuthenticationSession *a=&result.session;MemberActor actor={a->user,a->epoch};
         MemberOutcome preference=member_core_ui_get(&actor,r->ui_profile);
         if(preference!=MEMBER_CORE_OK) { member_result(preference,r);return; }
+        if(member_core_language_get(&actor,r->display_language)!=MEMBER_CORE_OK)r->display_language[0]=0;
         r->auth=(int)a->user;r->user_epoch=a->epoch;
         r->mail_notice=a->mail_unread;r->mail_draft_notice=a->mail_draft;
         r->mail_notify_user=a->user;r->mail_notify_deny=a->mail_deny;r->mail_notify_revision=a->mail_revision;
@@ -1278,7 +1279,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
     policy_context(q->board_grants);
     if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { (r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
     r->deferred=0;r->binary_enter=0;r->binary_size=0;
-    r->ui_profile[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
+    r->ui_profile[0]=0; r->display_language[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
     if(extras_broken() || profile_store_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR extras storage\r\n")); return; }
     if(members_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR member storage unavailable\r\n")); return; }
     if(((q->op=='m' || q->op==BOARD_MAIL_TRANSFER || (q->op=='@' && q->action==BOARD_BINARY_MAIL)) && !board_feature_enabled("mail")) || (q->op=='&' && !board_feature_enabled("chat")) || (strchr("@Y$^",q->op) && !(q->op=='@' && (q->action==BOARD_BINARY_MAIL || q->action==BOARD_BINARY_PERSONAL)) && !board_feature_enabled("vault"))) { (r->feedback.failed=1,strcpy(r->text,"ERR feature disabled\r\n"));return; }
@@ -1473,6 +1474,14 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             r->draft_loaded=1;r->draft_revision=draft.revision;r->draft_parent=draft.parent;r->board=draft.board;r->editing=1;
             strcpy(r->draft_title,draft.title);strcpy(r->text,"DRAFT RESUMED\r\n");
         }
+        return;
+    }
+    if(q->op=='V' && q->number==5) {
+        MemberActor actor={q->user,q->user_epoch};
+        r->feedback.display_language_reply=1;
+        MemberOutcome outcome=member_core_language_save(&actor,q->title);
+        if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        snprintf(r->text,sizeof(r->text),"LANG SAVED %s\r\n",q->title);
         return;
     }
     if(q->op=='V' && (q->number==3 || q->number==4)) {

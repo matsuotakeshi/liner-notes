@@ -16,7 +16,7 @@ typedef struct {
     size_t capacity, used;
     DisplayError *error;
     DisplayBranch branches[DISPLAY_CONDITION_DEPTH];
-    unsigned depth, line;
+    unsigned depth, line, column;
     int visible, attributes;
 } DisplayParser;
 
@@ -31,6 +31,23 @@ static int append(DisplayParser *parser,const char *text,size_t size) {
     if(size>=parser->capacity-parser->used)return fail(parser,"expanded output limit exceeded");
     memcpy(parser->output+parser->used,text,size);
     parser->used+=size;
+    return 1;
+}
+
+static int append_text(DisplayParser *parser,const char *text,size_t size) {
+    if(!parser->output || !parser->visible || !parser->caps.width)return append(parser,text,size);
+    while(size) {
+        size_t n;
+        unsigned cells=terminal_cell_width((const unsigned char *)text,size,&n);
+        if(parser->column && cells>parser->caps.width-parser->column) {
+            if(!append(parser,"\r\n",2))return 0;
+            parser->column=0;
+        }
+        if(!append(parser,text,n))return 0;
+        parser->column+=cells;
+        text+=n;
+        size-=n;
+    }
     return 1;
 }
 
@@ -70,7 +87,7 @@ static int unsafe(unsigned cp) {
 static int spaces(DisplayParser *parser,unsigned count,char byte) {
     char padding[240];
     memset(padding,byte,count);
-    return append(parser,padding,count);
+    return append_text(parser,padding,count);
 }
 
 static int field_value(DisplayParser *parser,const char *text,size_t size) {
@@ -124,7 +141,7 @@ static int field_value(DisplayParser *parser,const char *text,size_t size) {
     unsigned padding=width>cells?width-cells:0;
     unsigned left=alignment=='C'?padding/2:alignment=='L'?0:padding;
     return spaces(parser,left,alignment=='0'?'0':' ') &&
-           append(parser,safe,used) && spaces(parser,padding-left,' ');
+           append_text(parser,safe,used) && spaces(parser,padding-left,' ');
 }
 
 static int control(DisplayParser *parser,const char *key,size_t size) {
@@ -160,6 +177,7 @@ static int control(DisplayParser *parser,const char *key,size_t size) {
         if(!equals(key,size,ansi[i].name))continue;
         if(!parser->caps.ansi || !parser->visible)return 1;
         if(ansi[i].effect)parser->attributes=ansi[i].effect>0;
+        if(equals(key,size,"CLEAR"))parser->column=0;
         return append(parser,ansi[i].escape,strlen(ansi[i].escape));
     }
     static const char *const colors[]={"BLACK","RED","GREEN","YELLOW","BLUE","MAGENTA","CYAN","WHITE"};
@@ -188,7 +206,7 @@ static int parse(DisplayParser *parser,const char *p,size_t length) {
         unsigned char c=(unsigned char)*p;
         size_t remaining=(size_t)(end-p);
         if((c=='$' || c=='@') && remaining>=2 && p[1]==(char)c) {
-            if(!append(parser,p,1))return 0;
+            if(!append_text(parser,p,1))return 0;
             p+=2;
         } else if(c=='@' || (c=='$' && remaining>=2 && p[1]=='{')) {
             size_t start=c=='@'?1:2;
@@ -200,6 +218,7 @@ static int parse(DisplayParser *parser,const char *p,size_t length) {
             p=close+1;
         } else if(c=='\r' || c=='\n') {
             if(!append(parser,"\r\n",2))return 0;
+            if(parser->visible)parser->column=0;
             p+=c=='\r' && remaining>=2 && p[1]=='\n'?2:1;
             parser->line++;
         } else {
@@ -207,7 +226,7 @@ static int parse(DisplayParser *parser,const char *p,size_t length) {
             size_t n=scalar((const unsigned char *)p,remaining,&cp);
             if(!n)return fail(parser,"invalid UTF-8");
             if(unsafe(cp))return fail(parser,"literal control character is not allowed");
-            if(!append(parser,p,n))return 0;
+            if(!append_text(parser,p,n))return 0;
             p+=n;
         }
     }
@@ -230,5 +249,6 @@ int display_template_render(const char *text,size_t length,const DisplayValue *v
                           .capacity=capacity>DISPLAY_OUTPUT_MAX?DISPLAY_OUTPUT_MAX:capacity,
                           .error=error,.line=1,.visible=1};
     if(!output || !capacity)return fail(&parser,"output buffer unavailable");
+    if(parser.caps.width && parser.caps.width<2)parser.caps.width=2;
     return parse(&parser,text,length);
 }

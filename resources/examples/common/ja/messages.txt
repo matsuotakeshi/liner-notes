@@ -1,0 +1,2 @@
+LANGUAGE_CHANGED=表示言語 ${LANGUAGE}
+LANGUAGE_ERROR=LANG LIST で利用できる言語を確認してください。

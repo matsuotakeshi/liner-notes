@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "registration_policy.h"
 #include "menu.h"
 #include "chat.h"
@@ -92,9 +93,17 @@ void session_impl_command(Session *s,char *line) {
     }
     if(rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing || rtbbs(s)->auth.application.step) { session_rtbbs_command(s,line); session_impl_prompt(s); return; }
     if(!rtbbs(s)->presentation.ui.input && !rtbbs(s)->presentation.classic_input && !rtbbs(s)->mail_state.mail_input && !rtbbs(s)->mail_state.mail.delete_id && (!strcmp(line,"LANG") || !strncmp(line,"LANG ",5))) {
-        if(line[4] && !language_parse(line+5,&rtbbs(s)->presentation.ui.language)) session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ERR_LANGUAGE));
-        else {
-            snprintf(mapped,sizeof(mapped),ui_text(&rtbbs(s)->presentation.ui,MSG_LANGUAGE),language_code(rtbbs(s)->presentation.ui.language));
+        Language *language=&rtbbs(s)->presentation.ui.language;
+        if(line[4] && (session_display_language_list(s,line+5) ||
+                       session_display_language_save(s,line+5,*language))) {
+            session_impl_prompt(s);return;
+        }
+        if(line[4] && !session_display_choose_language(s,line+5,language)) {
+            if(!session_display_emit(s,DISPLAY_LANGUAGE_ERROR))
+                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ERR_LANGUAGE));
+        } else if(!session_display_emit(s,DISPLAY_LANGUAGE_CHANGED)) {
+            snprintf(mapped,sizeof(mapped),ui_text(&rtbbs(s)->presentation.ui,MSG_LANGUAGE),
+                     session_display_language(s,*language));
             session_impl_queue_text(s,mapped);
         }
         session_impl_prompt(s); return;

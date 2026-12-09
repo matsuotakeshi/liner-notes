@@ -177,6 +177,7 @@ void ktbbs_menu(Session *s,int requested) {
                   "KTBBS風。会員IDを入力してください。登録は REGISTER ID です。\r\n");
         return;
     }
+    if(mmm_custom_submenu(s,mmm_view(s)->screen))return;
     switch(mmm_view(s)->screen) {
     case MAIN_SCREEN:
         if(!view(s)->expert || requested) {

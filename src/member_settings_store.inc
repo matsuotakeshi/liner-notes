@@ -64,6 +64,37 @@ int member_settings_repository_ui_save(uint32_t user,const char *name) {
     if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
     return ok;
 }
+int member_settings_repository_language_get(uint32_t user,char out[LOCALE_TAG_SIZE]) {
+    if(!out)return 0;
+    *out=0;
+    if(!user)return 0;
+    sqlite3_stmt *s=member_settings_statement("SELECT tag FROM display_languages WHERE user=?");
+    if(!s)return 0;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK;
+    int status=ok?sqlite3_step(s):SQLITE_ERROR;
+    if(status==SQLITE_ROW) {
+        const char *tag=(const char *)sqlite3_column_text(s,0);
+        ok=sqlite3_column_type(s,0)==SQLITE_TEXT && locale_tag_valid(tag) &&
+           (int)strlen(tag)==sqlite3_column_bytes(s,0);
+        if(ok)strcpy(out,tag);
+    } else ok=status==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    if(!ok)*out=0;
+    return ok;
+}
+
+int member_settings_repository_language_save(uint32_t user,const char *tag) {
+    if(!user || !locale_tag_valid(tag))return 0;
+    sqlite3_stmt *s=member_settings_statement(
+        "INSERT INTO display_languages(user,tag) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET tag=excluded.tag");
+    if(!s)return 0;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK &&
+           sqlite3_bind_text(s,2,tag,-1,SQLITE_TRANSIENT)==SQLITE_OK &&
+           sqlite3_step(s)==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    return ok;
+}
+
 int member_settings_repository_check_get(uint32_t user,unsigned kind,const char *scope,uint64_t *stamp) {
     if(!stamp)return 0;
     *stamp=0;if(!user || kind>=MEMBER_CHECK_KIND_COUNT || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope))return 0;

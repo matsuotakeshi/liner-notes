@@ -16,6 +16,7 @@ typedef struct {
 
 typedef struct {
     int ansi, bell;
+    unsigned width; /* zero keeps the template's line breaks */
 } DisplayCapabilities;
 
 typedef struct {

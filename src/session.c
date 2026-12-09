@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session.h"
+#include "session_display.h"
 #include "board.h"
 #include "chat.h"
 #include "session_io.h"
@@ -29,6 +30,7 @@ int session_init_ui(Session *s,SessionIO io,unsigned long id,int slot,int boards
     s->core.login_required=s->ui_binding.active->login_required;
     s->connection.binary_allowed=1;session_dimensions(s,80,24);
     if(!session_ui_allocate(s,config->default_index)) { session_abort(s);return 0; }
+    session_display_init_language(s);
     s->ui_binding.active->enter(s,1,menu,language);
     return s->core.active;
 }

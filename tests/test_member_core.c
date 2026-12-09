@@ -18,6 +18,12 @@ static uint32_t settings_user;static uint64_t settings_stamp,settings_now;
 static char settings_scope[81];
 static char saved_ui[32];
 int member_settings_repository_ui_get(uint32_t user,char out[32]) { settings_reads++;settings_user=user;strcpy(out,saved_ui);return settings_get_ok; }
+int member_settings_repository_language_get(uint32_t user,char out[LOCALE_TAG_SIZE]) {
+    (void)user;*out=0;return 1;
+}
+int member_settings_repository_language_save(uint32_t user,const char *tag) {
+    (void)user;(void)tag;return 1;
+}
 int member_settings_repository_ui_save(uint32_t user,const char *name) { settings_user=user;if(!settings_save_ok)return 0;strcpy(saved_ui,name);settings_writes++;return 1; }
 int member_settings_repository_ready(void) { return settings_ready; }
 int member_settings_repository_now(uint64_t *out) { *out=settings_now;return settings_clock_ok; }

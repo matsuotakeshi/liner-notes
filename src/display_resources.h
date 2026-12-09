@@ -2,12 +2,19 @@
 #define LINER_DISPLAY_RESOURCES_H
 
 #include "display_template.h"
+#include "locale_tag.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
-    DISPLAY_GOODBYE, DISPLAY_SYSINFO, DISPLAY_MAIN_MENU, DISPLAY_SCREEN_COUNT
+    DISPLAY_GOODBYE, DISPLAY_SYSINFO, DISPLAY_MAIN_MENU,
+    DISPLAY_BOARD_LIST, DISPLAY_BOARD_MENU, DISPLAY_READER_MENU, DISPLAY_MAIL_MENU,
+    DISPLAY_FILES_MENU, DISPLAY_CHAT_MENU, DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
+    DISPLAY_ADMIN_MENU, DISPLAY_SIGOP_MENU, DISPLAY_GAMES_MENU, DISPLAY_NEWS_MENU,
+    DISPLAY_TALK_MENU, DISPLAY_HELP_INDEX, DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR,
+    DISPLAY_SCREEN_COUNT
 } DisplayScreen;
 
+enum { DISPLAY_LANGUAGE_SIZE=LOCALE_TAG_SIZE, DISPLAY_LANGUAGE_MAX=32 };
 typedef struct DisplayResources DisplayResources;
 
 typedef struct {
@@ -22,6 +29,10 @@ typedef struct {
 int display_resources_load(DisplayResources **,const char *standard,const char *local,
                            const char *const *uis,size_t ui_count);
 void display_resources_free(DisplayResources *);
+/* Normalize an explicitly selectable tag. Japanese and English are always supported. */
+int display_language_tag(const char *,char [DISPLAY_LANGUAGE_SIZE]);
+int display_language_select(const DisplayResources *,const char *,char [DISPLAY_LANGUAGE_SIZE]);
+size_t display_language_list(const DisplayResources *,const char *[DISPLAY_LANGUAGE_MAX]);
 
 /* Return 1 for a complete render, 0 if the chosen resource is absent or cannot
  * be rendered. Callers can then use their existing in-program/legacy display. */

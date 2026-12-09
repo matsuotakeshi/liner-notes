@@ -432,7 +432,7 @@ int main(int argc,char **argv) {
     const char *ui_policy="FIXED",*ui_default="rtbbs",*ui_allowed="rtbbs";
     SessionUiConfig ui_config=session_ui_default();
     const char *login_directory=".";
-    const char *display_standard=NULL,*display_local=NULL;
+    const char *display_standard=NULL,*display_local=NULL,*language_tag="ja";
     int display_ansi=0,check_display=0;
     const char *id_prefix="u",*id_first="";unsigned id_digits=6;
     const char *banner_path="banner.txt",*menu_directory="menus",*bind_address="127.0.0.1",*vault_directory=NULL; int menu_required=0;
@@ -525,28 +525,39 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[1],"--check-display-resources")) { check_display=1;argc--;argv++; }
         else if(!strcmp(argv[1],"--menu")) { menu_mode=1; argc--; argv++; }
         else if(!strcmp(argv[1],"--telnet")) { terminal_mode=TERMINAL_TELNET; argc--; argv++; }
-        else if(!strcmp(argv[1],"--lang") && argc>2 && language_parse(argv[2],&default_language)) { argc-=2; argv+=2; }
-        else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang ja|en and/or --admins FILE\n"); return 2; }
+        else if(!strcmp(argv[1],"--lang") && argc>2) { language_tag=argv[2];argc-=2;argv+=2; }
+        else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n"); return 2; }
     }
     if(!session_ui_configure(&ui_config,ui_policy,ui_default,ui_allowed)) { fprintf(stderr,"invalid UI policy/default/allowlist\n");return 2; }
+    int display_ready=1;
     if(check_display || display_standard || display_local) {
-        int ready=session_display_configure(&ui_config,display_standard,display_local,display_ansi);
+        display_ready=session_display_configure(&ui_config,display_standard,display_local,display_ansi);
         if(check_display) {
             if(argc!=1 || (!display_standard && !display_local)) {
                 fprintf(stderr,"usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
                 return 2;
             }
-            if(ready)puts("display resources: OK");
-            return ready?0:2;
+            if(!display_ready)return 2;
+            if(!session_display_default_language(language_tag,&default_language,0)) {
+                fprintf(stderr,"invalid --lang: language is unsupported or not registered\n");return 2;
+            }
+            puts("display resources: OK");
+            return 0;
         }
-        if(!ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
+        if(!display_ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
     }
+    int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready);
+    if(!lang_ready) {
+        fprintf(stderr,"invalid --lang: language is unsupported or not registered\n");return 2;
+    }
+    if(lang_ready==2)fprintf(stderr,"display resources: defaulting to %s until the catalog is fixed\n",
+                            language_code(default_language));
     char *end=NULL;
     if(doors_path && !door_lock_init(program)) { fprintf(stderr,"Door lock helper missing or unsafe\n");return 2; }
     if(!doors_config(doors_path)) { fprintf(stderr,"invalid doors configuration\n");return 2; }
     long port=(argc>=2 && argc<=5) ? strtol(argv[1],&end,10) : -1;
     if(port<0 || port>65535 || !end || end==argv[1] || *end) {
-        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--telnet] [--lang ja|en] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
+        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--telnet] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
     }
 #ifdef _WIN32
     WSADATA data; if(WSAStartup(MAKEWORD(2,2),&data)) return 1;

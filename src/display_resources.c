@@ -12,23 +12,46 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=9 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=10 };
 
 typedef struct {
     char *source;
     size_t length;
 } DisplayResource;
 
+typedef struct {
+    char code[DISPLAY_LANGUAGE_SIZE];
+    int selectable;
+} DisplayLanguage;
+
 struct DisplayResources {
-    size_t ui_count, bytes;
+    size_t ui_count, bytes, language_count;
     const char *uis[MAX_UIS];
-    DisplayResource site[2][MAX_UIS+1][2][DISPLAY_SCREEN_COUNT];
+    DisplayLanguage languages[DISPLAY_LANGUAGE_MAX];
+    DisplayResource *site;
 };
 
-static const char *const languages[]={"ja","en"};
-static const char *const files[]={
-    "banner.txt","welcome.txt","systemnews.txt","birthday.txt","goodbye.txt","sysinfo.txt","main.txt"
+static const char *const files[DISPLAY_SCREEN_COUNT]={
+    [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
+    [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
+    [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
+    [DISPLAY_MAIN_MENU]="menus/main.txt", [DISPLAY_BOARD_LIST]="menus/boards.txt",
+    [DISPLAY_BOARD_MENU]="menus/board.txt", [DISPLAY_READER_MENU]="menus/reader.txt",
+    [DISPLAY_MAIL_MENU]="menus/mail.txt", [DISPLAY_FILES_MENU]="menus/files.txt",
+    [DISPLAY_CHAT_MENU]="menus/chat.txt", [DISPLAY_SETTINGS_MENU]="menus/settings.txt",
+    [DISPLAY_PROFILE_MENU]="menus/profile.txt", [DISPLAY_ADMIN_MENU]="menus/admin.txt",
+    [DISPLAY_SIGOP_MENU]="menus/sigop.txt", [DISPLAY_GAMES_MENU]="menus/games.txt",
+    [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
+    [DISPLAY_HELP_INDEX]="help/index.txt"
 };
+
+static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
+
+static DisplayResource *slot(const DisplayResources *catalog,size_t layer,size_t ui,
+                             size_t lang,DisplayScreen screen) {
+    size_t index=(layer*(catalog->ui_count+1)+ui)*catalog->language_count+lang;
+    return &catalog->site[index*DISPLAY_SCREEN_COUNT+(size_t)screen];
+}
 
 static int ui_name(const char *name) {
     size_t n=strlen(name);
@@ -45,15 +68,16 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[6]=(DisplayValue){"HAS_MAIL",DISPLAY_FLAG,{.flag=view->mail}};
     values[7]=(DisplayValue){"HAS_CHAT",DISPLAY_FLAG,{.flag=view->chat}};
     values[8]=(DisplayValue){"HAS_VAULT",DISPLAY_FLAG,{.flag=view->vault}};
+    values[9]=(DisplayValue){"LANGUAGE",DISPLAY_TEXT,{.text=view->language}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
     if(!catalog)return;
-    for(size_t layer=0;layer<2;layer++)
-        for(size_t ui=0;ui<=catalog->ui_count;ui++)
-            for(size_t lang=0;lang<2;lang++)
-                for(size_t screen=0;screen<DISPLAY_SCREEN_COUNT;screen++)
-                    free(catalog->site[layer][ui][lang][screen].source);
+    if(catalog->site) {
+        size_t count=2*(catalog->ui_count+1)*catalog->language_count*DISPLAY_SCREEN_COUNT;
+        for(size_t i=0;i<count;i++)free(catalog->site[i].source);
+        free(catalog->site);
+    }
     free(catalog);
 }
 
@@ -139,29 +163,149 @@ static int read_resource(const char *root,const char *relative,char *bytes,size_
 }
 #endif
 
-static int load_resource(DisplayResources *catalog,DisplayResource *item,const char *root,
-                         const char *directory,const char *language,DisplayScreen screen) {
-    char relative[128],bytes[DISPLAY_SOURCE_MAX+1];
-    int n=snprintf(relative,sizeof(relative),"%s/%s/%s%s",directory,language,
-                   screen==DISPLAY_MAIN_MENU?"menus/":"",files[screen]);
-    if(n<0 || (size_t)n>=sizeof(relative))return 0;
+static size_t language_index(const DisplayResources *catalog,const char *code) {
+    size_t i=0;
+    while(i<catalog->language_count && strcmp(catalog->languages[i].code,code))i++;
+    return i;
+}
+
+static int add_language(DisplayResources *catalog,const char *code,int selectable) {
+    size_t index=language_index(catalog,code);
+    if(index==catalog->language_count) {
+        if(index==DISPLAY_LANGUAGE_MAX)return 0;
+        strcpy(catalog->languages[index].code,code);
+        catalog->language_count++;
+    }
+    if(selectable)catalog->languages[index].selectable=1;
+    return 1;
+}
+
+int display_language_tag(const char *tag,char code[DISPLAY_LANGUAGE_SIZE]) {
+    return locale_tag_normalize(tag,strlen(tag),code);
+}
+
+int display_language_select(const DisplayResources *catalog,const char *tag,char code[DISPLAY_LANGUAGE_SIZE]) {
+    char normalized[DISPLAY_LANGUAGE_SIZE];
+    if(!display_language_tag(tag,normalized))return 0;
+    if(strcmp(normalized,"ja") && strcmp(normalized,"en")) {
+        if(!catalog)return 0;
+        size_t index=language_index(catalog,normalized);
+        if(index==catalog->language_count || !catalog->languages[index].selectable)return 0;
+    }
+    strcpy(code,normalized);
+    return 1;
+}
+
+size_t display_language_list(const DisplayResources *catalog,const char *codes[DISPLAY_LANGUAGE_MAX]) {
+    if(!catalog) { codes[0]="ja";codes[1]="en";return 2; }
+    size_t count=0;
+    for(size_t i=0;i<catalog->language_count;i++)
+        if(catalog->languages[i].selectable)codes[count++]=catalog->languages[i].code;
+    return count;
+}
+
+static size_t line_length(const char *p,size_t remaining) {
+    size_t n=0;
+    while(n<remaining && p[n]!='\n' && p[n]!='\r')n++;
+    return n;
+}
+
+static size_t next_line(const char *p,size_t n,size_t remaining) {
+    if(n==remaining)return n;
+    return n+(p[n]=='\r' && n+1<remaining && p[n+1]=='\n'?2:1);
+}
+
+static int load_languages(DisplayResources *catalog,const char *root) {
+    char bytes[DISPLAY_SOURCE_MAX+1];
     size_t length=0;
-    int read=read_resource(root,relative,bytes,&length);
-    if(read<0)return resource_error(root,relative,1,"unreadable, oversized or unsafe file");
-    if(!read)return 1;
+    const char *file="languages.txt";
+    int result=read_resource(root,file,bytes,&length);
+    if(result<0 || length>DISPLAY_SOURCE_MAX)
+        return resource_error(root,file,1,"unreadable, oversized or unsafe file");
+    if(!result)return 1;
+    uint32_t seen=0;
+    unsigned line=1;
+    for(size_t pos=0;pos<length;line++) {
+        size_t n=line_length(bytes+pos,length-pos);
+        if(n && bytes[pos]!='#') {
+            char code[DISPLAY_LANGUAGE_SIZE];
+            if(!locale_tag_normalize(bytes+pos,n,code))
+                return resource_error(root,file,line,"invalid language tag");
+            size_t index=language_index(catalog,code);
+            if(index>=DISPLAY_LANGUAGE_MAX)
+                return resource_error(root,file,line,"too many languages");
+            uint32_t bit=(uint32_t)1<<index;
+            if(seen&bit)return resource_error(root,file,line,"duplicate language tag");
+            seen|=bit;
+            if(!add_language(catalog,code,1))
+                return resource_error(root,file,line,"too many languages");
+            char *parent;
+            while((parent=strrchr(code,'-'))) {
+                *parent=0;
+                if(!add_language(catalog,code,0))
+                    return resource_error(root,file,line,"too many languages and parents");
+            }
+        }
+        pos+=next_line(bytes+pos,n,length-pos);
+    }
+    return 1;
+}
+
+static int store_template(DisplayResources *catalog,DisplayResource *item,const char *root,
+                          const char *relative,const char *bytes,size_t length,unsigned line,
+                          int message) {
     DisplayValue schema[FIELD_COUNT];
     fields(&(DisplayContext){0},schema);
     DisplayError error;
     if(!display_template_validate(bytes,length,schema,FIELD_COUNT,&error))
-        return resource_error(root,relative,error.line,error.message);
-    if(length+1>MAX_CATALOG_BYTES-catalog->bytes)
-        return resource_error(root,relative,1,"combined resource size limit exceeded");
-    item->source=malloc(length+1);
-    if(!item->source)return resource_error(root,relative,1,"could not allocate resource");
+        return resource_error(root,relative,line+error.line-1,error.message);
+    size_t size=length+1+(size_t)message;
+    if(size>MAX_CATALOG_BYTES-catalog->bytes)
+        return resource_error(root,relative,line,"combined resource size limit exceeded");
+    item->source=malloc(size);
+    if(!item->source)return resource_error(root,relative,line,"could not allocate resource");
     memcpy(item->source,bytes,length);
+    if(message)item->source[length++]='\n';
     item->source[length]=0;
     item->length=length;
-    catalog->bytes+=length+1;
+    catalog->bytes+=size;
+    return 1;
+}
+
+static int load_resource(DisplayResources *catalog,const char *root,const char *directory,
+                         size_t layer,size_t ui,size_t lang,DisplayScreen screen) {
+    int messages=files[screen]==NULL;
+    char relative[128],bytes[DISPLAY_SOURCE_MAX+1];
+    int n=snprintf(relative,sizeof(relative),"%s/%s/%s",directory,catalog->languages[lang].code,
+                   messages?"messages.txt":files[screen]);
+    if(n<0 || (size_t)n>=sizeof(relative))return 0;
+    size_t length=0;
+    int read=read_resource(root,relative,bytes,&length);
+    if(read<0 || length>DISPLAY_SOURCE_MAX)
+        return resource_error(root,relative,1,"unreadable, oversized or unsafe file");
+    if(!read)return 1;
+    if(!messages)return store_template(catalog,slot(catalog,layer,ui,lang,screen),
+                                       root,relative,bytes,length,1,0);
+    unsigned line=1;
+    for(size_t pos=0;pos<length;line++) {
+        const char *row=bytes+pos;
+        size_t size=line_length(row,length-pos);
+        if(size && *row!='#') {
+            const char *separator=memchr(row,'=',size);
+            if(!separator)return resource_error(root,relative,line,"expected MESSAGE_ID=template");
+            size_t key_length=(size_t)(separator-row), id=0;
+            while(id<sizeof(message_names)/sizeof(*message_names)) {
+                if(strlen(message_names[id])==key_length && !memcmp(message_names[id],row,key_length))break;
+                id++;
+            }
+            if(id==sizeof(message_names)/sizeof(*message_names))
+                return resource_error(root,relative,line,"unknown message ID");
+            DisplayResource *item=slot(catalog,layer,ui,lang,(DisplayScreen)(DISPLAY_LANGUAGE_CHANGED+id));
+            if(item->source)return resource_error(root,relative,line,"duplicate message ID");
+            if(!store_template(catalog,item,root,relative,separator+1,size-key_length-1,line,1))return 0;
+        }
+        pos+=next_line(row,size,length-pos);
+    }
     return 1;
 }
 
@@ -178,16 +322,24 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     next->ui_count=ui_count;
     for(size_t i=0;i<ui_count;i++)next->uis[i]=uis[i];
     const char *roots[]={standard,local};
+    add_language(next,"ja",1);
+    add_language(next,"en",1);
+    for(size_t layer=0;layer<2;layer++)
+        if(roots[layer] && !load_languages(next,roots[layer])) {
+            display_resources_free(next);return 0;
+        }
+    size_t count=2*(ui_count+1)*next->language_count*DISPLAY_SCREEN_COUNT;
+    next->site=calloc(count,sizeof(*next->site));
+    if(!next->site) { display_resources_free(next);return 0; }
     for(size_t layer=0;layer<2;layer++) {
         if(!roots[layer])continue;
         for(size_t ui=0;ui<=ui_count;ui++) {
             char directory[40];
             if(ui==ui_count)strcpy(directory,"common");
             else snprintf(directory,sizeof(directory),"ui/%s",uis[ui]);
-            for(size_t lang=0;lang<2;lang++)
-                for(DisplayScreen s=0;s<DISPLAY_SCREEN_COUNT;s++)
-                    if(!load_resource(next,&next->site[layer][ui][lang][s],roots[layer],
-                                      directory,languages[lang],s)) {
+            for(size_t lang=0;lang<next->language_count;lang++)
+                for(DisplayScreen screen=0;screen<=DISPLAY_LANGUAGE_CHANGED;screen++)
+                    if(!load_resource(next,roots[layer],directory,layer,ui,lang,screen)) {
                         display_resources_free(next);
                         return 0;
                     }
@@ -198,24 +350,34 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     return 1;
 }
 
+static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScreen screen,
+                                      size_t ui,const char *language) {
+    char code[DISPLAY_LANGUAGE_SIZE];
+    if(!display_language_select(catalog,language,code))strcpy(code,"en");
+    for(;;) {
+        size_t index=language_index(catalog,code),common=catalog->ui_count;
+        const DisplayResource *order[]={
+            slot(catalog,1,ui,index,screen),slot(catalog,0,ui,index,screen),
+            slot(catalog,1,common,index,screen),slot(catalog,0,common,index,screen)
+        };
+        for(size_t i=0;i<sizeof(order)/sizeof(*order);i++)
+            if(order[i]->source)return order[i];
+        char *parent=strrchr(code,'-');
+        if(parent)*parent=0;
+        else if(strcmp(code,"en"))strcpy(code,"en");
+        else return NULL;
+    }
+}
+
 int display_resources_render(const DisplayResources *catalog,DisplayScreen screen,
                              const DisplayContext *view,char *out,size_t capacity) {
     if(!catalog || screen<0 || screen>=DISPLAY_SCREEN_COUNT)return 0;
-    size_t ui=0,common=catalog->ui_count;
-    while(ui<common && strcmp(catalog->uis[ui],view->ui))ui++;
-    size_t language=strcmp(view->language,"ja")!=0;
-    for(;language<2;language++) {
-        const DisplayResource *order[]={
-            &catalog->site[1][ui][language][screen],&catalog->site[0][ui][language][screen],
-            &catalog->site[1][common][language][screen],&catalog->site[0][common][language][screen]
-        };
-        for(size_t i=0;i<sizeof(order)/sizeof(*order);i++) {
-            if(!order[i]->source)continue;
-            DisplayValue values[FIELD_COUNT];
-            fields(view,values);
-            return display_template_render(order[i]->source,order[i]->length,values,FIELD_COUNT,
-                                           view->caps,out,capacity,NULL);
-        }
-    }
-    return 0;
+    size_t ui=0;
+    while(ui<catalog->ui_count && strcmp(catalog->uis[ui],view->ui))ui++;
+    const DisplayResource *item=resolve(catalog,screen,ui,view->language);
+    if(!item)return 0;
+    DisplayValue values[FIELD_COUNT];
+    fields(view,values);
+    return display_template_render(item->source,item->length,values,FIELD_COUNT,
+                                   view->caps,out,capacity,NULL);
 }

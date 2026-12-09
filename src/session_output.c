@@ -45,6 +45,9 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
     if(rtbbs(s)->presentation.classic_area) {
         unsigned part=rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?1:0):rtbbs(s)->presentation.classic_area==CM_SETTINGS?2:rtbbs(s)->presentation.classic_area==CM_PROFILE?3:s->core.admin?4:5;
         static const MessageId fallback[]={MSG_CLASSIC_BOARD_MENU,MSG_CLASSIC_READER_MENU,MSG_CLASSIC_SETTINGS_MENU,MSG_CLASSIC_PROFILE_MENU,MSG_CLASSIC_ADMIN_MENU,MSG_CLASSIC_SIGOP_MENU};
+        static const DisplayScreen resources[]={DISPLAY_BOARD_MENU,DISPLAY_READER_MENU,DISPLAY_SETTINGS_MENU,
+                                                DISPLAY_PROFILE_MENU,DISPLAY_ADMIN_MENU,DISPLAY_SIGOP_MENU};
+        if(session_display_emit(s,resources[part]))return;
         const char *text=menu_section_text(rtbbs(s)->presentation.ui.language,part);
         text=text?text:ui_text(&rtbbs(s)->presentation.ui,fallback[part]);
         if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
@@ -103,7 +106,11 @@ void session_rtbbs_help(Session *s,const char *topic) {
     MessageId id=MSG_HELP_UNKNOWN;
     for(size_t i=0;i<sizeof(ids)/sizeof(ids[0]);i++) if(!strcmp(key,names[i])) { id=ids[i]; break; }
     if((!strncmp(key,"ADMIN",5) && !s->core.admin) || (id==MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) { session_impl_emit(s,"ERR admin required\r\n");if(!rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");return; }
-    const char *external=help_text(rtbbs(s)->presentation.ui.language,key);const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
+    char resource[DISPLAY_OUTPUT_MAX];
+    const char *external=help_text(rtbbs(s)->presentation.ui.language,key);
+    const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
+    if(id==MSG_HELP_INDEX && session_display_render(s,DISPLAY_HELP_INDEX,
+            !rtbbs(s)->presentation.pager_enabled,resource,sizeof(resource)))text=resource;
     char filtered[CONTENT_DISPLAY];
     if(id==MSG_HELP_INDEX && !s->core.admin) {
         snprintf(filtered,sizeof(filtered),"%s",text);char *entry=strstr(filtered,"HELP ADMIN");

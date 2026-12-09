@@ -91,6 +91,7 @@ void mmm_menu(Session *s,int requested) {
     if(!s->core.user) { mmm_say(s,"Login required. login ID / register ID / ?\r\n",
                               "ログインが必要です。login ID / register ID / ?\r\n");return; }
     if(mmm_view(s)->screen==MAIN_SCREEN && mmm_custom_main(s))return;
+    if(mmm_custom_submenu(s,mmm_view(s)->screen))return;
     if(mmm_original_profile(s) && mmm_framed_menu(s))return;
     switch(mmm_view(s)->screen) {
     case KTBBS_ENTER_SCREEN: case KTBBS_EXT_SCREEN: case BIG_MODEL_EXT_SCREEN: break;
@@ -899,6 +900,27 @@ void mmm_extensions_hint(Session *s) {
         mmm_say(s,"LN  Liner Notes extensions\r\n","LN  Liner Notes拡張\r\n");
 }
 
+int mmm_custom_submenu(Session *s,MmmScreen screen) {
+    DisplayScreen resource;
+    switch(screen) {
+    case NOTES_SCREEN: resource=DISPLAY_BOARD_LIST;break;
+    case BOARD_SCREEN: case INDEX_SCREEN: resource=DISPLAY_BOARD_MENU;break;
+    case OPEN_SCREEN: resource=DISPLAY_READER_MENU;break;
+    case MAIL_SCREEN: resource=DISPLAY_MAIL_MENU;break;
+    case FILER_SCREEN: resource=DISPLAY_FILES_MENU;break;
+    case CHAT_SCREEN: resource=DISPLAY_CHAT_MENU;break;
+    case TERM_SCREEN: resource=DISPLAY_SETTINGS_MENU;break;
+    case GAMES_SCREEN: resource=DISPLAY_GAMES_MENU;break;
+    case NEW_SCREEN: resource=DISPLAY_NEWS_MENU;break;
+    case MANAGE_SCREEN: resource=s->core.admin?DISPLAY_ADMIN_MENU:DISPLAY_SIGOP_MENU;break;
+    case TALK_SCREEN: resource=DISPLAY_TALK_MENU;break;
+    default:return 0;
+    }
+    if(!session_display_emit(s,resource))return 0;
+    mmm_extensions_hint(s);
+    return 1;
+}
+
 int mmm_custom_main(Session *s) {
     if(!session_display_emit(s,DISPLAY_MAIN_MENU))return 0;
     mmm_extensions_hint(s);
@@ -1281,6 +1303,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     }
     if(r->auth>0 && projection.status==SESSION_RESULT_OK) {
         mmm_load_preferences(s,r);
+        session_display_restore_language(s,r->display_language,&m->language);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
         char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);

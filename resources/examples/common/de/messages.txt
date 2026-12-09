@@ -1,0 +1,2 @@
+LANGUAGE_CHANGED=Anzeigesprache: ${LANGUAGE}
+LANGUAGE_ERROR=Sprache nicht registriert. Verfügbare Sprachen: LANG LIST

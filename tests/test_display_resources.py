@@ -59,6 +59,14 @@ def connect(args, interactive=True):
 
 
 runtime = str(Path(sys.argv[1]).resolve())
+defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
+checked = validate(["--display-dir", str(defaults)])
+assert checked.returncode == 0, checked.stderr
+for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
+    initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
+    assert title.encode() in initial and b"LANG LIST" in initial, initial
+    assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
+
 with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     root = Path(folder)
     standard, local = root / "standard", root / "local"
@@ -137,12 +145,74 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
+    put(local, "languages.txt", "de-AT\n")
+    put(local, "common/de/banner.txt", "Parent language banner\n")
+    put(local, "common/de/messages.txt",
+        "LANGUAGE_CHANGED=Selected ${LANGUAGE}\nLANGUAGE_ERROR=Unavailable language\n")
+    put(local, "ui/rtbbs/de-AT/menus/main.txt", "Austrian main ${LANGUAGE}\n")
+    put(local, "ui/rtbbs/de-AT/menus/settings.txt", "Austrian settings\n")
+    put(local, "ui/rtbbs/de/help/index.txt", "Parent help\n")
+    put(local, "ui/mmm/de/menus/main.txt", "MMM parent locale ${LANGUAGE}\n")
+    put(local, "ui/mmm/de/menus/settings.txt", "MMM settings parent locale\n")
+    at = connect([*options, *interactive, "--lang", "DE-at"])
+    assert b"Parent language banner\r\n" in at and b"Austrian main de-AT\r\n" in at, at
+    invalid = subprocess.run([runtime, *options, "--lang", "../de", "0"],
+                             capture_output=True, timeout=5)
+    assert invalid.returncode == 2 and b"invalid --lang" in invalid.stderr, invalid
+
+    server = Server(runtime, root / "locale-board", members=root / "locale-members",
+                    telnet=True, menu=True, language="en", options=[*options, *switch])
+    client = Client(server.port)
+    try:
+        client.until()
+        assert b"LANG LIST ja en de-AT\r\n" in client.cmd("LANG LIST")
+        assert b"ERR login required\r\n" in client.cmd("LANG SAVE")
+        client.send(b"REGISTER localeuser\r\nexample-locale-test-1933\r\n")
+        client.until()
+        assert b"Selected de-AT\r\n" in client.cmd("LANG DE-at")
+        assert b"LANG SAVED de-AT\r\n" in client.cmd("LANG SAVE")
+        assert b"Unavailable language\r\n" in client.cmd("LANG ../en")
+        assert b"Austrian settings\r\n" in client.cmd("I")
+        assert b"Parent help\r\n" in client.cmd("HELP")
+        client.cmd("MENU")
+        changed = client.cmd("UI mmm", b"UI preference saved.") + client.until(b"MAIN>> ")
+        assert b"MMM parent locale de-AT\r\n" in changed, changed
+        settings = client.cmd("term", b"TERM>> ")
+        assert b"MMM settings parent locale\r\n" in settings, settings
+        assert b"LANG LIST ja en de-AT\r\n" in client.cmd("lang list", b"TERM>> ")
+    finally:
+        client.close()
+        server.close()
+
+    server = Server(runtime, root / "locale-board", members=root / "locale-members",
+                    telnet=True, menu=True, language="en", options=[*options, *switch])
+    client = Client(server.port)
+    try:
+        client.until()
+        client.cmd("LOGIN localeuser", b"> ")
+        client.cmd("example-locale-test-1933", b"MAIN>> ")
+        assert b"MMM parent locale de-AT\r\n" in client.cmd("?", b"MAIN>> ")
+    finally:
+        client.close()
+        server.close()
+
+    put(local, "languages.txt", "de-AT\nde-at\n")
+    rejected = validate(options)
+    assert rejected.returncode == 2 and b"languages.txt:2: duplicate" in rejected.stderr, rejected
+    put(local, "languages.txt", "de-AT\n")
+    put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=value\nLANGUAGE_CHANGED=duplicate\n")
+    rejected = validate(options)
+    assert rejected.returncode == 2 and b"messages.txt:2: duplicate" in rejected.stderr, rejected
+    put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=Selected ${LANGUAGE}\n")
+
     put(local, "common/en/banner.txt", b"line\n\x1b]52;test\a")
     rejected = validate(options)
     assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected
     fallback = connect([*options, *interactive])
     assert b"legacy @IF DO_NOT_PARSE@ ${LITERAL}\r\n" in fallback, fallback
     assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, fallback
+    optional = connect([*options, *interactive, "--lang", "de-AT"])
+    assert b"legacy @IF DO_NOT_PARSE@" in optional and b"Austrian main" not in optional, optional
 
     if os.name == "posix":
         (local / "common/en/banner.txt").unlink()

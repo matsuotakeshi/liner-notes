@@ -1,10 +1,10 @@
 # 外部表示リソースの設計
 
-この文書は開発ブランチのRTBBS先行適用と全10端末UIの主メニュー差し替えを対象とする。原典の根拠は [端末表示リソースの原典調査](DISPLAY_REFERENCE.md) を参照。
+この文書は開発ブランチの外部テンプレートと言語設定を対象とする。原典の根拠は [端末表示リソースの原典調査](DISPLAY_REFERENCE.md) を参照。
 
 ## ファイルの解決
 
-`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。
+`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` にRTBBSの日英標準テンプレートとLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。パッケージの既定配置は後続段階で行う。
 
 ```text
 common/ja/banner.txt
@@ -17,7 +17,7 @@ ui/rtbbs/ja/sysinfo.txt
 ui/rtbbs/ja/menus/main.txt
 ```
 
-検索順は、同じ言語の局固有UI・標準UI・局固有共通・標準共通。その言語に定義がない場合は英語を同じ順で探し、どこにもなければ既存の表示を使用する。読み込みや検証に失敗したときは、従来ファイルと組み込み表示で起動する。既存の `--menu-dir`、`--help-dir`、`--banner`、`--login-text-dir`、`--goodbye`、`--sysinfo` は引き続き受け付ける。旧テキストには新構文を適用しない。
+検索順は、同じ言語の局固有UI・標準UI・局固有共通・標準共通。その言語に定義がない場合は親言語、英語を同じ順で探し、どこにもなければ既存の表示を使用する。読み込みや検証に失敗したときは、従来ファイルと組み込み表示で起動する。既存の `--menu-dir`、`--help-dir`、`--banner`、`--login-text-dir`、`--goodbye`、`--sysinfo` は引き続き受け付ける。旧テキストには新構文を適用しない。
 
 `runtime --check-display-resources --display-dir DIR --display-local-dir DIR` は、起動と同じ検査を実行し、問題があればファイル、行番号、理由を標準エラーへ出して終了コード2を返す。リスナーやデータベースは開かない。反映には再起動が必要。元に戻すには新しい引数を外すか、事前に保存した局固有ディレクトリへ戻して再起動する。
 
@@ -29,6 +29,7 @@ ui/rtbbs/ja/menus/main.txt
 | --- | --- |
 | `${BBS_NAME}`、`${USER_NAME}` | 局名（先行適用では `Liner Notes BBS`）と、認証済み会員の名前。未認証時の名前は空。 |
 | `${CONNECTION_NO}` | 現在の接続番号。 |
+| `${LANGUAGE}` | 表示設定で選択した言語タグ。親言語のファイルが使われた場合も、選択タグを表示する。 |
 | `${USER_NAME:L20}`、`${USER_NAME:R20}`、`${USER_NAME:C20}` | 最大20セルまでの文字列を左・右・中央寄せ。セル幅は現行端末UIに準じる。 |
 | `${CONNECTION_NO:04}` | 数値を最小4桁までゼロ埋め。数字の上位桁を切り捨てない。 |
 | `@IF IS_MEMBER@…@ELSE@…@ENDIF@` | 会員向けの表示を分ける。`IS_ADMIN`、`IS_SIGOP` も指定できる。`ELSE` は省略可。 |
@@ -41,4 +42,18 @@ ui/rtbbs/ja/menus/main.txt
 
 主メニューでは `ui/<UI識別子>/<言語>/menus/main.txt` を使う。他UIのファイルにはフォールバックしない。各既存UIのコマンドと認可はそのまま使う。静的な案内を作る場合は、通常の操作キーに合わせ、無効な機能を掲載しない。`HAS_MAIL`、`HAS_CHAT`、`HAS_VAULT` は局の機能設定に基づく表示フラグ。`UI` と共通拡張の入口は従来の表示条件を維持する。
 
-端末のUTF-8は維持する。残りUIのサブ画面と既定メニュー、日英メッセージの外部化、言語登録・会員設定、配色の会員設定、表示幅の追加検証、動的一覧とページャーの統合、通信文字コード、パッケージ配置は後続の実装範囲。
+サブメニューは `menus/boards.txt`、`board.txt`、`reader.txt`、`mail.txt`、`files.txt`、`chat.txt`、`settings.txt`、`profile.txt`、`admin.txt`、`sigop.txt`、`games.txt`、`news.txt`、`talk.txt` を使用する。呼び出す画面はUIによって異なる。RTBBSのHELP索引は `help/index.txt`。HELPのページ送りが有効な間は、制御コードを除いたテキストを既存ページャーに渡す。外部画面のテキストは端末幅に収まるよう、Unicode文字をまたがずに折り返す。
+
+## 言語の追加と保存
+
+標準または局固有ディレクトリの直下に `languages.txt` を置き、1行に1言語を書く。日本語と英語は登録不要。追加言語は `de-AT`、`zh-Hant` のように、言語・任意のスクリプト・任意の地域の形式で指定する。空行と先頭が `#` のコメントを受け付ける。同じファイル内に大小文字だけが違うタグを重ねて書けない。ディレクトリは正規表記に揃える。親言語のファイルをフォールバックに使うだけなら、親言語のタグを一覧に登録する必要はない。登録済みタグと親言語の合計上限は32件。
+
+`LANG LIST` で選択可能なタグを表示し、`LANG de-AT` で接続中の言語を変更する。RTBBSのメニューか、対応UIの端末設定画面で操作する。会員は `LANG SAVE` でタグを保存できる。保存したタグはUIの種類に依存せず、次回認証後に復元される。未登録になった保存タグは記録を残し、局の既定言語で表示する。既存の接続・表示設定のja/en値も引き続き読める。局の既定値は `--lang de-AT` のように指定する。追加言語を既定値にしている局で外部ファイルが破損した場合は、組み込みの日本語または英語で起動し、診断を残す。
+
+`messages.txt` は1行に `MESSAGE_ID=テンプレート` を書く。対応IDは `LANGUAGE_CHANGED` と `LANGUAGE_ERROR`。例えば `LANGUAGE_CHANGED=表示言語 ${LANGUAGE}` と指定できる。重複IDや未定義のIDは検証エラー。CRLFとLFの両方に対応する。新しいIDを増やすときは呼び出し側の引数契約も定義する。
+
+### Adding a language
+
+Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
+
+端末のUTF-8は維持する。残りの既定メニュー、日英メッセージ全体、配色の会員設定、動的一覧、通信文字コード、パッケージ配置は後続の実装範囲。
