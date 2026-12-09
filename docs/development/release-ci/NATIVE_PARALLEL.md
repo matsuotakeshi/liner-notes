@@ -4,7 +4,7 @@
 
 ## 構成
 
-`Multi-OS Native CI` はOS別の7ジョブから `CI_VM_SCOPES=1` で `ci/native_ci.py` を呼びます。Actionsのマトリクス上限は3ジョブです。CI親機の共有サービスがゲストの起動、SSH確認、試験後の正常停止を担当し、実際の同時起動上限とVM単位の排他を管理します。
+`Multi-OS Native CI` のマトリクス上限は4ジョブです。Linux側のVMリースとWindows側の起動も上限4台です。本体検証ジョブは `CI_VM_SCOPES=1` で `ci/native_ci.py` を実行します。C11検査は既存の `ci-vm-check` を通じてVMを確保します。CI親機の共有ブローカーがゲストの起動、SSH確認、試験後の正常停止、VM単位の排他を管理します。
 
 | 対象 | 接続先 | 既存鍵 |
 | --- | --- | --- |
@@ -12,15 +12,15 @@
 | Rocky Linux | ci-test@10.0.0.51 | /home/ci/.ssh/id_ed25519_rocky_ci |
 | Debian | ci-test@10.0.0.59 | /home/ci/.ssh/id_ed25519_debian_ci |
 
-DebianのSSHホスト鍵を親機の `ci` ユーザーの `known_hosts` に登録し、専用公開鍵をDebianの `ci-test` に登録します。Solarisと3つの32ビット環境もマージ後に検証します。Solarisの独立実行は定期検証・配備証跡用に利用できます。pkg/RPM/DEB生成は従来の独立ワークフローのままです。
+DebianのSSHホスト鍵は親機の `ci` ユーザーの `known_hosts`、専用公開鍵はDebianの `ci-test` に登録します。Solarisと3つの32ビット環境も通常マージ後に検証します。Solarisの独立実行はmainから手動で起動します。pkg/RPM/DEB生成はOS別の独立ワークフローです。対象環境と試験内容は [検査範囲](../../../CI_CD.md#検査範囲) に記載します。
 
 ## 信頼境界と衝突防止
 
-- self-hostedジョブの入口は本リポジトリのmainに限定します。実行処理もref、イベント、リポジトリ、チェックアウトSHAを照合してからSSHへ進みます。PRはGitHub-hostedの合成試験のみです。
-- コミットを `git archive` で固定し、全OSへ同じアーカイブを渡します。リモートでSHA-256を照合し、絶対パス・上位参照・リンク・特殊ファイルを拒否して新規ディレクトリへ展開します。
+- self-hostedジョブの入口は本リポジトリのmainに限定します。実行処理もref、イベント、リポジトリ、チェックアウトSHAを照合してからSSHへ進みます。PRの試験はGitHub-hosted環境で実行します。
+- 本体検証ではコミットを `git archive` で固定し、リモートでSHA-256を照合します。展開時に絶対パス・上位参照・リンク・特殊ファイルを拒否し、新規ディレクトリへ展開します。
 - 作業先は各CIアカウントの `~/ci/native-OS-ランダム値/source`。既存の `~/ci/liner-notes` を削除・上書きしません。
 - Solarisだけは検出済みのPython 3.9以降の `tempfile.mkdtemp` を使用します。OSの `mktemp` が生成するピリオド入り接尾辞を避け、既存の転送先・SMFパス検査を維持します。ディレクトリは排他的に作成し、権限0700、umask077とします。他OSは従来のmktempを使います。原因と検証範囲は[調査記録](../solaris/TEMP_DIRECTORY.md)を参照してください。
-- 単体OSの手動ワークフローも `ci/native_ci.py --target OS` を利用します。すべて同じActions concurrency group `liner-notes-native-hosts` を使い、ホスト側でも `~/ci/.liner-notes-native.lock` を排他取得します。
+- 単体OSの手動ワークフローも既存のVMブローカーを通じてVMを取得します。Solarisの単体試験・IPS生成は専用のActions concurrency groupを使います。マトリクスや他の手動ジョブとの同一VMの競合は、共有ブローカーとゲスト側の排他で防ぎます。
 - `StrictHostKeyChecking=yes`、既存の専用鍵・アカウントを維持し、パスワード認証へフォールバックしません。
 
 ## 試験・失敗時の動作
@@ -38,7 +38,7 @@ ActionsログにOS別の開始・完了を表示し、Job summaryへ結果と所
 - `freebsd.log` / `rocky.log` / `debian.log`: OS別のビルド・回帰試験出力。
 - `results.json`: source SHA、archive SHA-256、OS別結果、エラー、リモート作業先、開始/終了日時、合計所要時間。
 
-`tests_started_at` と `tests_finished_at` はすべてRunner時計で記録します。3OSの開始時刻の最大値が終了時刻の最小値より早ければ、実機試験が同時進行したことを確認できます。合計時間を以前の直列実行と比較します。試験時間は環境負荷で変わるため、速度を固定値で保証しません。
+`tests_started_at` と `tests_finished_at` はすべてRunner時計で記録します。対象ジョブの開始時刻の最大値が終了時刻の最小値より早ければ、実機試験が同時進行したことを確認できます。試験時間は環境負荷で変わります。
 
 障害調査用にリモートの専用ディレクトリは残します。Artifactと必要な証跡を確保した後、運用者が対象runの作業先を確認して整理してください。他プロジェクトを含む競合時は最大20分待機し、待機中も接続断・中止・heartbeat途絶を監視します。待機時間を既存の全体タイムアウトへ含めます。期限超過は別試験が稼働中である可能性を示します。ロックファイルの削除や他の試験の強制終了で回避せず、実行履歴を確認します。
 
@@ -77,6 +77,22 @@ FreeBSD 15、Rocky Linux 10、Debian 13の候補取得はそれぞれ独立し�
 
 ## 採番リリースの検証
 
-`Multi-OS Native CI` の手動実行で `release` を選択します。通常マージの7環境に、Debian 12 amd64、Ubuntu、FreeBSD 14 amd64、NetBSD、NetBSD i386を加えます。FreeBSD 14 amd64とNetBSDの2環境は、CI親機に登録済みのC11コンパイラの起動・実行確認が対象です。他の9環境ではLiner Notes BBSのネイティブ試験を実行します。
+`docs/manual/manifest.json` の版が変わるmainマージでは `release` を自動選択します。mainから同じプロファイルを手動選択することもできます。全17環境のうち9環境は本体試験、8環境はC11のコンパイルと実行です。OpenBSD 8 i386でのSQLiteを使った本体ビルドの実機検証は [PR #300](https://github.com/matsuotakeshi/liner-notes/pull/300) に記録しています。
 
-手動の `Release Set Verification` は既定で同一コミットのリリースプロファイルの証跡を要求します。各OSの試験範囲と結果を `RELEASE-FLEET.json` に保存します。パッケージのSHA・版・内容照合も実行します。通常マージからのRelease Set自動照合では、従来どおりパッケージ候補を検証します。
+採番マージの `Release Set Verification` は、候補パッケージと同一SHAのリリースプロファイルの証跡を要求します。各OSの試験範囲と結果を `RELEASE-FLEET.json` に保存します。非採番時のパッケージ再利用と元SHAの記録は [非採番時の増分検証](../../../CI_CD.md#非採番時の増分検証) を参照してください。
+
+## CI親機のAPT自動更新
+
+`apt-daily-upgrade.timer` は既存の周期で動きます。`apt-daily-upgrade.service` の実行前に、Runner.Worker、VMリース、ブローカー接続、Windows側の稼働CI VMを確認します。稼働中か状態を確認できない場合は更新を見送り、次の定期実行を待ちます。空いている場合は、親機で稼働するActionsランナーとVMブローカーを一時停止して再確認します。更新中の新規試験はこの一時停止により待機します。
+
+`needrestart` によるランナー・ブローカー・更新サービス自身の自動再起動を抑止します。パッケージが変わった場合は、更新終了後にブローカーを再起動し、受付ソケットの復帰を確認してからランナーを再起動します。更新の中止や失敗時も終了処理で一時停止を解除します。手動で親機のパッケージを更新する場合も、既存のジョブ、VM、リースが空いている時間に行います。
+
+設定元は [ci/host-maintenance](../../../ci/host-maintenance) です。配置ファイルは次のとおりです。
+
+| ファイル | 親機側の配置 |
+| --- | --- |
+| `apt_ci_guard.py` | `/usr/local/lib/ci-vm-platform/apt_ci_guard.py` |
+| `apt-daily-upgrade.conf` | `/etc/systemd/system/apt-daily-upgrade.service.d/90-ci-maintenance.conf` |
+| `needrestart-ci.conf` | `/etc/needrestart/conf.d/90-ci-maintenance.conf` |
+
+更新との重複や一時停止の状態は `journalctl -u apt-daily-upgrade.service` と各ユニットの `FreezerState` で確認します。APTが停止していることを確認した上で、終了処理をやり直す場合は `sudo python3 /usr/local/lib/ci-vm-platform/apt_ci_guard.py leave` を実行します。設定を戻すときは、配置前のバックアップに戻してから `systemctl daemon-reload` を実行します。

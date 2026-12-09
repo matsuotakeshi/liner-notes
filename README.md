@@ -1,6 +1,6 @@
 # Liner Notes
 
-HyperNotes型のツリー掲示板、会員間メール、チャット、ファイル保管庫、WebUI、PTY Doorと公開鍵による共有ボードを備えたBBSです。このソースは **0.77 リリース候補**です。公開済みの安定版は [GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases/latest) で確認できます。
+HyperNotes型のツリー掲示板、会員間メール、チャット、ファイル保管庫、WebUI、PTY Doorと公開鍵による共有ボードを備えたBBSです。現在のソースは公開済みの **0.77** に続く開発版です。安定版と配布物は [GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases/latest) で確認できます。
 
 ## 統合マニュアル
 

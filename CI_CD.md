@@ -13,9 +13,9 @@
 | 10.0.0.50 / FreeBSD | ネイティブビルド・テスト・pkg生成 |
 | 10.0.0.51 / Rocky Linux | ネイティブビルド・テスト |
 | 10.0.0.59 / Debian 13 | ネイティブビルド・テスト |
-| 10.0.0.61 / Debian 12 | 手動の互換性検証 |
-| 10.0.0.53 / Ubuntu | 手動の互換性検証 |
-| 10.0.0.52 / Solaris 11.4 CBE | main限定の独立したSolaris Native CI。移植検証中。基本BBSと追加機能の結果を分けて記録 |
+| 10.0.0.61 / Debian 12 amd64 | releaseプロファイルの本体検証 |
+| 10.0.0.53 / Ubuntu 26.10 | releaseプロファイルの本体検証 |
+| 10.0.0.52 / Solaris 11.4 CBE | 通常マージと採番マージの本体回帰検証。単体の追加実行は手動 |
 
 設定済みSSH鍵、固定ホスト鍵の照合、既存CIアカウントを使います。ホスト鍵検証を無効化したり、パスワード認証やroot接続へ安易に切り替えたりしません。既存RunnerやVMを不必要に作り直さず、CIを無視して代替検証環境を新設しません。再現調査の手動試験は補助とし、必要な検査は既存CIへ取り込みます。
 
@@ -29,6 +29,18 @@
 
 CIを通すためだけのテスト無効化や検証条件の緩和は禁止です。必要な環境が利用できない場合は検証未完了として報告し、手動試験で成功に置き換えません。
 
+## 検査範囲
+
+| 入口 | 対象と試験 |
+| --- | --- |
+| PR | FreeBSD 15、Debian 13、Rocky Linux、SolarisをGitHub-hosted Runnerで検証。変更の影響範囲に従って該当するジョブを実行 |
+| 非採番のmainマージ | FreeBSD 15、Debian 13、Rocky Linux、Solaris、FreeBSD 14 i386、Debian 12 i386、openSUSE i586の7環境。OS固有の変更は下記の増分条件を適用 |
+| 採番のmainマージ | 17環境。通常マージの7環境とDebian 12 amd64・Ubuntu 26.10で本体を検証。FreeBSD 14 amd64、NetBSD 11 amd64・i386、Ubuntu 22.04・24.04・26.04、OpenBSD 8 amd64・i386はC11プログラムのコンパイル・実行を検証 |
+
+ネイティブCIは1環境につき1ジョブで、ログと結果をOS別に保存します。Linux向けのサニタイザー、32ビットストレージ、端末メニュー、共有Doorは独立したGitHub-hostedジョブです。
+
+OpenBSD 8 i386の本体ビルドは、標準のSQLiteパッケージと `make runtime` を使う実機検証として記録します。releaseプロファイルの自動検査はC11と32ビットx86 ABIです。
+
 ## 採番マージのCI
 
 mainへのpushで、push前後の `docs/manual/manifest.json` の `version` を比較します。
@@ -36,9 +48,6 @@ mainへのpushで、push前後の `docs/manual/manifest.json` の `version` を�
 版の変更はmanifestだけの差分でもビルドと試験が必要です。比較できないpushは失敗として記録します。
 自動実行の表示名は `Multi-OS Native CI (auto)` で、実際に選んだプロファイルは実行サマリーに記録します。
 mainからの手動実行では引き続きプロファイルを選べます。
-OpenBSD 8 i386のrelease検査では、VMwareゲストでOpenBSD 8.0と32ビットx86 ABIを確認し、
-既存のCIアカウントでC11プログラムをコンパイルして実行します。
-
 採番マージの `Release Set Verification` は、全OSの結果が揃い、パッケージと同じSHAの
 `native-ci-release-fleet` を照合できてから証跡を保存します。
 
@@ -133,6 +142,8 @@ GitHub Releasesにはその実行の `.p5p`、`SOLARIS-PACKAGE.json` と、ア�
 運用ルールの変更もブランチ・PR・CIを通します。既存ルールと矛盾があれば、過去の検証記録を残しつつ現行規則を整理します。未実装の自動配備や未検証のOS対応を、利用可能・検証済みとは記載しません。
 
 ## ネイティブCIのオンデマンド実行
+
+Actionsのネイティブマトリクス、CI親機のVMリース、WindowsのVM起動はいずれも最大4並列です。CI親機のAPT自動更新は試験の空き時間に実行します。詳しくは [ネイティブCIと親機の保守](docs/development/release-ci/NATIVE_PARALLEL.md) を参照してください。
 
 `Multi-OS Native CI` はCI親機の共有サービスでFreeBSD 15、Rocky Linux、Debian 13の順にVMを確保し、SSH準備後に各OSのビルドと `make check` を実行します。各試験が終了するとVMを解放し、次のOSへ進みます。失敗・欠落・中止は最終ゲートに反映します。`CI guest compiler check` では個別のゲスト、または `all` を指定して、非rootでC11のコンパイルと実行を確認できます。
 
