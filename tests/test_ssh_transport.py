@@ -157,6 +157,14 @@ for line in sys.stdin:
             if sys.platform.startswith('linux'):
                 check_socket_flags(server.proc.pid, {server.port,ssh_port})
             assert '日本語'.encode() in a.cmd('ECHO 日本語')
+            if b'CP932' in a.cmd('CHARSET LIST'):
+                assert b'CHARSET CP932' in a.cmd('CHARSET CP932')
+                encoded = '日本語①'.encode('cp932')
+                a.channel.sendall(b'ECHO ' + encoded[:1])
+                a.channel.sendall(encoded[1:] + b'\r')
+                assert a.until().count(encoded) >= 2
+                assert '日本語'.encode() in telnet.cmd('ECHO 日本語')
+                assert b'CHARSET UTF-8' in a.cmd('CHARSET UTF-8')
             assert b'alice' in k.cmd('ACCOUNT')
             a.cmd('POST SSH article', b'Body > ')
             a.cmd('SSH article body', b'Body > ')

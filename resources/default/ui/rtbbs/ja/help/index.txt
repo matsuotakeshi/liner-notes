@@ -21,3 +21,5 @@ UI             選択できる端末UIを表示
 UI 番号/識別子   端末UIを選択
 UI RESET       局の既定に戻す
 UI CANCEL      選択を中止
+CHARSET LIST   主画面で利用可能な通信文字コードを表示
+CHARSET 名前   接続中の通信文字コードを変更

@@ -125,7 +125,6 @@ void session_impl_page_clear(Session *s);
 void session_impl_page_next(Session *s);
 void session_impl_emit(Session *s,const char *text);
 void session_impl_show_menu(Session *s,int explicit_request);
-void session_impl_prompt(Session *s);
 void session_impl_show_help(Session *s,const char *topic);
 int session_impl_number_arg(const char *p,uint32_t *number,const char **rest);
 int session_impl_audit_number(const char *p,uint32_t *out);

@@ -26,6 +26,8 @@
 
 /test-display-template
 /test-display-template.exe
+/test-terminal-codec
+/test-terminal-codec.exe
 /test-article-core
 /test-member-core
 

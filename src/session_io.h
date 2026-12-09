@@ -7,6 +7,7 @@
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *,unsigned char,const void *,size_t);
 void session_impl_queue_text(Session *,const char *);
+void session_impl_prompt(Session *);
 /* Localized, tabular labels for the interactive terminal. Keys are UI-owned. */
 typedef struct {
     const char *key,*en,*ja;

@@ -17,6 +17,7 @@
 #include "ui.h"
 #include "session.h"
 #include "session_display.h"
+#include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
 #include "door_diagnostics.h"
@@ -115,6 +116,7 @@ static TerminalMode terminal_mode=TERMINAL_RAW;
 static const char *admins_path;
 static const char *link_accounts_path;
 static Language default_language=LANGUAGE_JA;
+static TerminalEncoding default_encoding=CHARSET_UTF8;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
@@ -153,14 +155,20 @@ static int queue_bytes(void *context,const unsigned char *data,size_t size) {
     if(size>OUT_CAP-c->queued) return 0;
     memcpy(c->output+c->queued,data,size); c->queued+=size;if(c->queued>c->output_highwater)c->output_highwater=c->queued;return 1;
 }
+static int interactive_text(const Connection *c) {
+    const Session *s=&c->app;
+    return c->terminal.mode!=TERMINAL_RAW && !s->connection.legacy_connector &&
+           !*s->connection.connector_token && session_ui_snapshot(s).menu;
+}
 static int app_write(void *context,const char *data,size_t size) {
     Connection *c=context;
     terminal_set_binary(&c->terminal,c->app.connection.binary || c->app.connection.zmodem || c->app.connection.door);
-    if(!terminal_write(&c->terminal,(const unsigned char *)data,size))return 0;
+    terminal_set_text_encoding(&c->terminal,interactive_text(c));
+    if(!terminal_write_text(&c->terminal,(const unsigned char *)data,size))return 0;
     /* Reprint a partially typed chat line after an asynchronous prompt. The
      * editor buffer is unchanged; never echo a password or binary payload. */
     if(session_ui_snapshot(&c->app).redraw && c->terminal.size && c->terminal.mode!=TERMINAL_RAW)
-        return terminal_write(&c->terminal,(unsigned char *)c->terminal.line,c->terminal.size);
+        return terminal_write_text(&c->terminal,(const unsigned char *)c->terminal.line,c->terminal.size);
     return 1;
 }
 static int ssh_authenticate(void *context,const char *name,const char *proof,int key) {
@@ -364,10 +372,51 @@ static void door_advance(Connection *c,uint64_t now,int allow_input) {
         session_door_finish(s);
     }
 }
+static void encoding_notice(Connection *c,const char *message) {
+    if(!app_write(c,message,strlen(message)))session_abort(&c->app);
+    else session_impl_prompt(&c->app);
+}
+static int encoding_command(Connection *c) {
+    const char *line=c->terminal.line;
+    static const char key[]="CHARSET";
+    size_t len=sizeof(key)-1;
+    if(c->terminal.size<len || (line[len] && line[len]!=' ') || !interactive_text(c))return 0;
+    for(size_t i=0;i<len;i++)
+        if(line[i]!=key[i] && line[i]!=key[i]-'A'+'a')return 0;
+
+    Session *s=&c->app;
+    if(session_ui_preflight(s,session_ui_name(s))!=SESSION_UI_UNCHANGED)return 0;
+    const char *value=line+len;
+    while(*value==' ')value++;
+    char message[160];
+    unsigned used=(unsigned)snprintf(message,sizeof(message),"CHARSET %s",
+        terminal_encoding_name(c->terminal.charset.encoding));
+    if(!*value) {
+        snprintf(message+used,sizeof(message)-used,"\r\nUse CHARSET LIST or CHARSET NAME.\r\n");
+    } else if(!strcmp(value,"LIST") || !strcmp(value,"list")) {
+        used+=(unsigned)snprintf(message+used,sizeof(message)-used,"\r\nAvailable:");
+        TerminalCharset probe={0};
+        for(unsigned i=0;i<CHARSET_COUNT;i++) {
+            if(terminal_charset_set(&probe,(TerminalEncoding)i))
+                used+=(unsigned)snprintf(message+used,sizeof(message)-used," %s",
+                    terminal_encoding_name((TerminalEncoding)i));
+        }
+        terminal_charset_close(&probe);
+        snprintf(message+used,sizeof(message)-used,"\r\n");
+    } else {
+        TerminalEncoding encoding;
+        if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding))
+            snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
+        else snprintf(message,sizeof(message),"ERR unsupported charset; use CHARSET LIST.\r\n");
+    }
+    encoding_notice(c,message);
+    return 1;
+}
 static void advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(s->connection.door) { door_advance(c,now,allow_input);return; }
     if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now,allow_input);return; }
+    terminal_set_text_encoding(&c->terminal,interactive_text(c));
     if(allow_input && session_auto_read(s) && c->used) {
         size_t consumed=0;int stop=0;
         while(consumed<c->used) {
@@ -408,7 +457,9 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
         if(result>0) {
             s->connection.binary_allowed=terminal_binary_ready(&c->terminal);
             if(result==TERMINAL_KEY)session_key(s,c->terminal.key,now);
-            else session_line(s,c->terminal.line,c->terminal.size,now);
+            else if(result==TERMINAL_ENCODING_ERROR)
+                encoding_notice(c,"ERR invalid text for this terminal charset.\r\n");
+            else if(!encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
             terminal_clear(&c->terminal);
             /* Do not accept passwords from Telnet clients declining remote echo. */
             if(session_secret(s) && c->terminal.mode==TERMINAL_TELNET && !telnet_echo(&c->terminal.telnet)) session_abort(s);
@@ -526,6 +577,14 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[1],"--menu")) { menu_mode=1; argc--; argv++; }
         else if(!strcmp(argv[1],"--telnet")) { terminal_mode=TERMINAL_TELNET; argc--; argv++; }
         else if(!strcmp(argv[1],"--lang") && argc>2) { language_tag=argv[2];argc-=2;argv+=2; }
+        else if(!strcmp(argv[1],"--charset") && argc>2) {
+            TerminalCharset probe={0};
+            if(!terminal_encoding_parse(argv[2],&default_encoding) || !terminal_charset_set(&probe,default_encoding)) {
+                fprintf(stderr,"invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n");return 2;
+            }
+            terminal_charset_close(&probe);
+            argc-=2;argv+=2;
+        }
         else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n"); return 2; }
     }
     if(!session_ui_configure(&ui_config,ui_policy,ui_default,ui_allowed)) { fprintf(stderr,"invalid UI policy/default/allowlist\n");return 2; }
@@ -557,7 +616,7 @@ int main(int argc,char **argv) {
     if(!doors_config(doors_path)) { fprintf(stderr,"invalid doors configuration\n");return 2; }
     long port=(argc>=2 && argc<=5) ? strtol(argv[1],&end,10) : -1;
     if(port<0 || port>65535 || !end || end==argv[1] || *end) {
-        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--telnet] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
+        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
     }
 #ifdef _WIN32
     WSADATA data; if(WSAStartup(MAKEWORD(2,2),&data)) return 1;
@@ -836,6 +895,9 @@ int main(int argc,char **argv) {
                     Connection *c=&connections[slot]; c->fd=fd;char address[48];if(inet_ntop(AF_INET,&peer.sin_addr,address,sizeof(address)))snprintf(c->peer,sizeof(c->peer),"%s:%u",address,(unsigned)ntohs(peer.sin_port));
                     if(incoming) { c->ssh=ln_ssh_accept(ssh_server,(int)fd,now_ms(),ssh_authenticate,c);if(!c->ssh) { drop(c);continue; } }
                     if(!terminal_init(&c->terminal,incoming?TERMINAL_PLAIN:terminal_mode,queue_bytes,c)) { drop(c); continue; }
+                    if(c->terminal.mode!=TERMINAL_RAW && !terminal_charset_set(&c->terminal.charset,default_encoding)) {
+                        fprintf(stderr,"terminal charset unavailable for new connection\n");drop(c);continue;
+                    }
                     SessionIO io={c,app_write,online,app_drained};
                     (void)session_init_ui(&c->app,io,next_id++,slot,board_enabled,member_mode,menu_mode,default_language,&ui_config);
                     if(!c->app.core.active) { drop(c);continue; }
