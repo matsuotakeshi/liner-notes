@@ -1,5 +1,8 @@
 #define _DEFAULT_SOURCE
 #define _XOPEN_SOURCE 700
+#if defined(__OpenBSD__) && !defined(_BSD_SOURCE)
+#define _BSD_SOURCE 1
+#endif
 #ifdef __FreeBSD__
 #define __BSD_VISIBLE 1
 #endif
@@ -30,6 +33,8 @@
 #include <time.h>
 #ifdef __FreeBSD__
 #include <libutil.h>
+#elif defined(__OpenBSD__)
+#include <util.h>
 #elif !defined(__sun)
 #include <pty.h>
 #endif
