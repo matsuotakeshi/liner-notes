@@ -1,6 +1,6 @@
 # Liner Notesの概要
 
-Liner Notesは、親記事と返信をツリーでたどるHyperNotes型掲示板です。会員間メール、ファイル保管庫、チャット、個別トーク、Gather伝言板、外部ゲームを備え、TelnetメニューとWebUIから同じBBSを利用します。このマニュアルの対象は **0.77 リリース候補**、文書改訂日は **2026-12-06** です。
+Liner Notesは、親記事と返信をツリーでたどるHyperNotes型掲示板です。会員間メール、ファイル保管庫、チャット、個別トーク、Gather伝言板、外部ゲームを備え、TelnetメニューとWebUIから同じBBSを利用します。このマニュアルは公開済みの **0.77** に続く開発版のソースに対応します。公開版のマニュアルは [GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases/latest) から入手できます。
 
 ## 機能と入口
 
