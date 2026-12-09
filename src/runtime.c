@@ -407,7 +407,7 @@ static int encoding_command(Connection *c) {
         TerminalEncoding encoding;
         if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding))
             snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
-        else snprintf(message,sizeof(message),"ERR unsupported charset; use CHARSET LIST.\r\n");
+        else snprintf(message,sizeof(message),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET));
     }
     encoding_notice(c,message);
     return 1;
@@ -458,7 +458,7 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
             s->connection.binary_allowed=terminal_binary_ready(&c->terminal);
             if(result==TERMINAL_KEY)session_key(s,c->terminal.key,now);
             else if(result==TERMINAL_ENCODING_ERROR)
-                encoding_notice(c,"ERR invalid text for this terminal charset.\r\n");
+                encoding_notice(c,message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET_INPUT));
             else if(!encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
             terminal_clear(&c->terminal);
             /* Do not accept passwords from Telnet clients declining remote echo. */

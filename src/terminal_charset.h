@@ -1,13 +1,6 @@
 #ifndef TERMINAL_CHARSET_H
 #define TERMINAL_CHARSET_H
 #include <stddef.h>
-#if !defined(__OpenBSD__) || defined(LINER_ICONV)
-#define TERMINAL_HAS_ICONV 1
-#include <iconv.h>
-typedef iconv_t TerminalConversion;
-#else
-typedef void *TerminalConversion;
-#endif
 
 typedef enum {
     CHARSET_UTF8, CHARSET_CP932, CHARSET_SHIFT_JIS, CHARSET_EUC_JP, CHARSET_COUNT
@@ -15,7 +8,7 @@ typedef enum {
 
 typedef struct {
     TerminalEncoding encoding;
-    TerminalConversion input,output;
+    void *input,*output;
     unsigned char pending[3];
     unsigned used,needed;
     int rejected;

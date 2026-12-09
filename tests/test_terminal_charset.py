@@ -35,7 +35,7 @@ def run(binary):
                 client.send(b"\xff\xf1")
                 client.send(encoded[1:] + b"\r\n")
                 assert client.until().count(encoded) >= 2
-                assert b"ERR unsupported charset" in client.cmd("CHARSET UTF-16")
+                assert b"Unsupported charset" in client.cmd("CHARSET UTF-16")
                 assert encoded in client.cmd(b"ECHO " + encoded)
             assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
             codec = next((name for name in ("CP932", "Shift_JIS", "EUC-JP")
@@ -43,7 +43,10 @@ def run(binary):
             if codec:
                 assert f"CHARSET {codec}".encode() in client.cmd(f"CHARSET {codec}")
                 bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
-                assert b"ERR invalid text" in client.cmd(b"PING " + bad_lead)
+                assert b"Invalid text for this terminal charset" in client.cmd(b"PING " + bad_lead)
+                client.cmd("LANG ja")
+                assert "通信文字コードに合わない入力".encode(codec) in client.cmd(b"PING " + bad_lead)
+                client.cmd("LANG en")
                 assert b"PONG" in client.cmd("PING")
                 password = "verified-日本語-4812"
                 client.send(b"REGISTER kana\r\n" + password.encode(codec) + b"\r\n")

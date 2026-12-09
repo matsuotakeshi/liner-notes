@@ -165,6 +165,7 @@ for line in sys.stdin:
                 assert a.until().count(encoded) >= 2
                 assert '日本語'.encode() in telnet.cmd('ECHO 日本語')
                 assert b'CHARSET UTF-8' in a.cmd('CHARSET UTF-8')
+                print('PASS SSH CP932 channel text and independent Telnet UTF-8')
             assert b'alice' in k.cmd('ACCOUNT')
             a.cmd('POST SSH article', b'Body > ')
             a.cmd('SSH article body', b'Body > ')

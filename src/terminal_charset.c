@@ -2,6 +2,15 @@
 #include <string.h>
 #include <openssl/crypto.h>
 
+#if defined(__FreeBSD__) && !defined(LINER_ICONV)
+/* Local package include flags can shadow the base header with GNU libiconv. */
+#include "/usr/include/iconv.h"
+#define TERMINAL_HAS_ICONV 1
+#elif !defined(__OpenBSD__) || defined(LINER_ICONV)
+#include <iconv.h>
+#define TERMINAL_HAS_ICONV 1
+#endif
+
 static const char *const names[CHARSET_COUNT]={"UTF-8","CP932","Shift_JIS","EUC-JP"};
 
 const char *terminal_encoding_name(TerminalEncoding encoding) {
@@ -38,7 +47,7 @@ void terminal_charset_close(TerminalCharset *charset) {
     terminal_charset_reset(charset);
 }
 
-static size_t convert(TerminalConversion,const unsigned char *,size_t,unsigned char out[8]);
+static size_t convert(void *,const unsigned char *,size_t,unsigned char out[8]);
 
 int terminal_charset_set(TerminalCharset *charset,TerminalEncoding encoding) {
     const char *name=terminal_encoding_name(encoding);
@@ -72,7 +81,7 @@ int terminal_charset_set(TerminalCharset *charset,TerminalEncoding encoding) {
 #endif
 }
 
-static size_t convert(TerminalConversion cd,const unsigned char *bytes,size_t size,unsigned char out[8]) {
+static size_t convert(void *descriptor,const unsigned char *bytes,size_t size,unsigned char out[8]) {
 #ifdef TERMINAL_HAS_ICONV
     /* Native iconv headers disagree about the const qualifier on input. */
     typedef size_t (*ConstIconv)(iconv_t,const char **,size_t *,char **,size_t *);
@@ -80,11 +89,11 @@ static size_t convert(TerminalConversion cd,const unsigned char *bytes,size_t si
     char *mutable_source=(char *)bytes;
     char *end=(char *)out;
     size_t left=8;
-    size_t result=iconv(cd,_Generic(&iconv,ConstIconv: &source,default: &mutable_source),
+    size_t result=iconv((iconv_t)descriptor,_Generic(&iconv,ConstIconv: &source,default: &mutable_source),
                        &size,&end,&left);
     return result==0 && size==0?8-left:0;
 #else
-    (void)cd;(void)bytes;(void)size;(void)out;
+    (void)descriptor;(void)bytes;(void)size;(void)out;
     return 0;
 #endif
 }
