@@ -2,6 +2,8 @@
 
 ## 0.77（未リリース）
 
+- OpenBSD 8 i386の標準ツールチェーンで、SQLiteパッケージ導入後に `make runtime` で本体をビルドできるようにする。
+
 - OpenBSD 8 i386をrelease CIのC11コンパイル・実行検査に追加する。
 
 - 現行マニュアルの対応OS表、Linux導入手順、シリアル設定からAlmaLinuxの記載を外し、旧リンクは引き続きLinux導入手順へ案内する。

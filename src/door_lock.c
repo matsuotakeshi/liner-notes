@@ -1,4 +1,8 @@
 #define _DEFAULT_SOURCE
+#if defined(__OpenBSD__) && !defined(_BSD_SOURCE)
+/* OpenBSD hides flock and the LOCK_* constants in the XSI namespace. */
+#define _BSD_SOURCE 1
+#endif
 #ifndef __FreeBSD__
 /* FreeBSD hides native flock when a strict POSIX/XSI namespace is requested.
  * Keep its default namespace; glibc uses _DEFAULT_SOURCE alongside XSI. */

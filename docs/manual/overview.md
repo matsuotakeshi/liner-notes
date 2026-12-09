@@ -36,11 +36,16 @@ Telnet端末 ──────────────────────�
 | Rocky Linux 9 | Clang・Python 3.11によるソース構築とコンテナ上の回帰検査。RPM実機常駐確認とは別 |
 | Ubuntu | ソース構築とネイティブ回帰試験 |
 | Oracle Solaris 11.4 CBE / x86-64 | [検証対象の機能と制約](install-solaris.md)を参照 |
+| OpenBSD 8.0 / i386 | 本体のソースビルド |
 | Windows / DOS | ネイティブサービス、COM、Door互換実行の対応対象ではありません |
 
 本体はC、補助ツール・コネクタはPython 3.11以降を使用します。SQLite・OpenSSLと、選択機能に応じた依存ソフトが必要です。端末はUTF-8とANSI表示を前提にします。Telnetは暗号化されません。Web公開にはHTTPSを使用してください。
 
 Liner NotesはGPL-3.0-onlyです。Web端末の同梱ライブラリにはMITライセンスのものがあります。[ライセンス・同梱物](licenses.md)を参照してください。外部ゲームとlrzszは別配布です。
+
+### OpenBSDで本体をビルド
+
+OpenBSD 8.0 i386の基本システムとコンパイラが入った環境で、管理者が `pkg_add sqlite3` を実行します。ソースのルートディレクトリで一般ユーザーとして `make runtime` を実行すると、`runtime` と `liner-notes-door-lock` が生成されます。
 
 ## この版に含まれないもの
 
