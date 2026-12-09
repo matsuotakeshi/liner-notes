@@ -36,6 +36,8 @@ mainへのpushで、push前後の `docs/manual/manifest.json` の `version` を�
 版の変更はmanifestだけの差分でもビルドと試験が必要です。比較できないpushは失敗として記録します。
 自動実行の表示名は `Multi-OS Native CI (auto)` で、実際に選んだプロファイルは実行サマリーに記録します。
 mainからの手動実行では引き続きプロファイルを選べます。
+OpenBSD 8 i386のrelease検査では、VMwareゲストでOpenBSD 8.0と32ビットx86 ABIを確認し、
+既存のCIアカウントでC11プログラムをコンパイルして実行します。
 
 採番マージの `Release Set Verification` は、全OSの結果が揃い、パッケージと同じSHAの
 `native-ci-release-fleet` を照合できてから証跡を保存します。

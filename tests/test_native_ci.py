@@ -185,6 +185,8 @@ class PolicyTests(unittest.TestCase):
         fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
         registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
         release = suites_for("release")
+        self.assertEqual(release["openbsd8-i386"], "compiler-smoke")
+        self.assertNotIn("openbsd8-i386", suites_for("merge"))
         self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
         rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
                 for target, suite in release.items()}

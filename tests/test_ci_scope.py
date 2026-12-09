@@ -355,9 +355,9 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / 'output'
             for event, numbered, requested, expected, count in [
-                ('push', 'true', '', 'release', 16),
+                ('push', 'true', '', 'release', 17),
                 ('push', 'false', '', 'merge', 7),
-                ('workflow_dispatch', 'unknown', 'release', 'release', 16),
+                ('workflow_dispatch', 'unknown', 'release', 'release', 17),
                 ('workflow_dispatch', 'unknown', 'merge', 'merge', 7),
                 ('push', 'unknown', '', None, 0),
             ]:
