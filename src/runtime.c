@@ -539,7 +539,7 @@ int main(int argc,char **argv) {
             }
             if(!display_ready)return 2;
             if(!session_display_default_language(language_tag,&default_language,0)) {
-                fprintf(stderr,"invalid --lang: language is unsupported or not registered\n");return 2;
+                fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
             }
             puts("display resources: OK");
             return 0;
@@ -548,7 +548,7 @@ int main(int argc,char **argv) {
     }
     int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready);
     if(!lang_ready) {
-        fprintf(stderr,"invalid --lang: language is unsupported or not registered\n");return 2;
+        fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
     }
     if(lang_ready==2)fprintf(stderr,"display resources: defaulting to %s until the catalog is fixed\n",
                             language_code(default_language));
