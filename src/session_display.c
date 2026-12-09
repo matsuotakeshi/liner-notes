@@ -84,7 +84,7 @@ int session_display_language_save(Session *s,const char *arg,Language legacy) {
     request.number=5;
     snprintf(request.title,sizeof(request.title),"%s",session_display_language(s,legacy));
     if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED)
-        session_impl_queue_text(s,"ERR settings unavailable\r\n");
+        session_impl_queue_text(s,message_text(legacy,MSG_ERR_SETTINGS_STORAGE));
     return 1;
 }
 
