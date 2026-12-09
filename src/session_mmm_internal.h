@@ -109,6 +109,7 @@ void mmm_mail_list(Session *s,MailListMode mode,uint32_t cursor);
 void mmm_file_enter(Session *s,const char *path);
 void mmm_profile(Session *s,const char *arg);
 void mmm_extensions_hint(Session *);
+int mmm_custom_main(Session *);
 void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
 void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
 void mmm_games(Session *s,uint32_t id);

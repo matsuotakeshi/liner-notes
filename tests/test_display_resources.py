@@ -110,6 +110,33 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
+    profiles = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs",
+                "net-cock", "vs", "wwiv", "erika-k")
+    prompts = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ",
+               b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
+    for name in profiles:
+        put(local, f"ui/{name}/en/menus/main.txt",
+            f"Custom menu [{name}] @IF HAS_MAIL@mail-enabled@ELSE@mail-disabled@ENDIF@\n")
+    switch = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(profiles)]
+    server = Server(runtime, root / "board", members=root / "members", telnet=True,
+                    menu=True, language="en", options=[*options, *switch, "--disable", "mail"])
+    client = Client(server.port)
+    try:
+        client.until()
+        client.cmd("LOGIN alice", b"> ")
+        client.cmd("example-test-only-4812", prompts[0])
+        assert b"Custom menu [rtbbs] mail-disabled\r\n" in client.cmd("MENU")
+        for index, (name, prompt) in enumerate(zip(profiles[1:], prompts[1:]), 2):
+            response = client.cmd(f"UI {index}", b"UI preference saved.") + client.until(prompt)
+            assert f"Custom menu [{name}] mail-disabled\r\n".encode() in response, response
+            assert b"mail-enabled" not in response
+            chooser = client.cmd("UI", prompt)
+            assert b"erika-k" in chooser, chooser
+            client.cmd("UI CANCEL", prompt)
+    finally:
+        client.close()
+        server.close()
+
     put(local, "common/en/banner.txt", b"line\n\x1b]52;test\a")
     rejected = validate(options)
     assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected

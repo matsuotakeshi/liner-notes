@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=9 };
 
 typedef struct {
     char *source;
@@ -35,13 +35,16 @@ static int ui_name(const char *name) {
     return n && n<=31 && strspn(name,"abcdefghijklmnopqrstuvwxyz0123456789-")==n;
 }
 
-static void fields(const DisplayContext *view,DisplayValue values[6]) {
+static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) {
     values[0]=(DisplayValue){"BBS_NAME",DISPLAY_TEXT,{.text="Liner Notes BBS"}};
     values[1]=(DisplayValue){"USER_NAME",DISPLAY_TEXT,{.text=view->user}};
     values[2]=(DisplayValue){"CONNECTION_NO",DISPLAY_NUMBER,{.number=view->connection}};
     values[3]=(DisplayValue){"IS_MEMBER",DISPLAY_FLAG,{.flag=view->member}};
     values[4]=(DisplayValue){"IS_ADMIN",DISPLAY_FLAG,{.flag=view->admin}};
     values[5]=(DisplayValue){"IS_SIGOP",DISPLAY_FLAG,{.flag=view->sigop}};
+    values[6]=(DisplayValue){"HAS_MAIL",DISPLAY_FLAG,{.flag=view->mail}};
+    values[7]=(DisplayValue){"HAS_CHAT",DISPLAY_FLAG,{.flag=view->chat}};
+    values[8]=(DisplayValue){"HAS_VAULT",DISPLAY_FLAG,{.flag=view->vault}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -146,10 +149,10 @@ static int load_resource(DisplayResources *catalog,DisplayResource *item,const c
     int read=read_resource(root,relative,bytes,&length);
     if(read<0)return resource_error(root,relative,1,"unreadable, oversized or unsafe file");
     if(!read)return 1;
-    DisplayValue schema[6];
+    DisplayValue schema[FIELD_COUNT];
     fields(&(DisplayContext){0},schema);
     DisplayError error;
-    if(!display_template_validate(bytes,length,schema,6,&error))
+    if(!display_template_validate(bytes,length,schema,FIELD_COUNT,&error))
         return resource_error(root,relative,error.line,error.message);
     if(length+1>MAX_CATALOG_BYTES-catalog->bytes)
         return resource_error(root,relative,1,"combined resource size limit exceeded");
@@ -208,9 +211,9 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
         };
         for(size_t i=0;i<sizeof(order)/sizeof(*order);i++) {
             if(!order[i]->source)continue;
-            DisplayValue values[6];
+            DisplayValue values[FIELD_COUNT];
             fields(view,values);
-            return display_template_render(order[i]->source,order[i]->length,values,6,
+            return display_template_render(order[i]->source,order[i]->length,values,FIELD_COUNT,
                                            view->caps,out,capacity,NULL);
         }
     }

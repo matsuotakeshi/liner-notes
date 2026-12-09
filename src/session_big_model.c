@@ -124,6 +124,7 @@ void big_model_menu(Session *s,int requested) {
     if(ui->quiet && !requested)return;
     switch(ui->shared.screen) {
     case MAIN_SCREEN:
+        if(mmm_custom_main(s))return;
         mmm_say(s,"BIG-Model | Main\r\n","BIG-Model | 主メニュー\r\n");
         big_model_main_frame(s);
         mmm_say(s,"\r\nLiner Notes extensions\r\n","\r\nLiner Notes拡張\r\n");

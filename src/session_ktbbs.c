@@ -180,9 +180,11 @@ void ktbbs_menu(Session *s,int requested) {
     switch(mmm_view(s)->screen) {
     case MAIN_SCREEN:
         if(!view(s)->expert || requested) {
-            session_ui_menu_hint(s);
-            mmm_extensions_hint(s);
-            ktbbs_main_layout(s);
+            if(!mmm_custom_main(s)) {
+                session_ui_menu_hint(s);
+                mmm_extensions_hint(s);
+                ktbbs_main_layout(s);
+            }
         }
         break;
     case NOTES_SCREEN:

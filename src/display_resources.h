@@ -13,7 +13,7 @@ typedef struct DisplayResources DisplayResources;
 typedef struct {
     const char *ui, *language, *user;
     unsigned long connection;
-    int member, admin, sigop;
+    int member, admin, sigop, mail, chat, vault;
     DisplayCapabilities caps;
 } DisplayContext;
 

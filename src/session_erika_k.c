@@ -122,7 +122,9 @@ void erika_menu(Session *s,int requested) {
         return;
     }
     switch(m->screen) {
-    case MAIN_SCREEN: if(requested || !(u->flags&ERIKA_QUIET))main_menu(s);break;
+    case MAIN_SCREEN:
+        if((requested || !(u->flags&ERIKA_QUIET)) && !mmm_custom_main(s))main_menu(s);
+        break;
     case NOTES_SCREEN:
         SESSION_MENU_ITEMS(s,2,{"Number","Select board / forum","ボード／フォーラム選択"},{"BJ #ID","Open by board ID","永続ボードIDで開く"},
             {"T / 00 / 0","Unread on selected board","選択中ボードの未読"},{"Enter","Parent menu","上位へ"},

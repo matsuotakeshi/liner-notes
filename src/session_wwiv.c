@@ -136,6 +136,7 @@ void wwiv_menu(Session *s,int requested) {
     default:break;
     }
     if(!requested && u->quiet)return;
+    if(m->screen==MAIN_SCREEN && mmm_custom_main(s))return;
     if(u->ansi)session_impl_queue_text(s,"\x1b[1mWWIV / Liner Notes  [BBS]\x1b[0m\r\n");
     else session_menu_heading(s,"WWIV / Liner Notes  [BBS]","WWIV / Liner Notes  [BBS]");
     static const struct { SessionMenuItem item;const char *feature; } items[]={

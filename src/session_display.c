@@ -31,7 +31,8 @@ int session_display_emit(Session *s,DisplayScreen screen) {
         .user=s->core.user?s->core.username:"",
         .connection=s->core.id,.member=s->core.user!=0,
         .admin=s->core.user && s->core.admin,.sigop=s->core.user && s->core.sigop,
-        .caps={.ansi=use_ansi}
+        .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
+        .vault=board_feature_enabled("vault"),.caps={.ansi=use_ansi}
     };
     char text[DISPLAY_OUTPUT_MAX];
     if(!display_resources_render(resources,screen,&view,text,sizeof(text)))return 0;

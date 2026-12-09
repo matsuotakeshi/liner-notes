@@ -1,4 +1,5 @@
 #include "session_mmm_internal.h"
+#include "session_display.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_net_cock.h"
@@ -89,6 +90,7 @@ void mmm_menu(Session *s,int requested) {
     (void)requested;
     if(!s->core.user) { mmm_say(s,"Login required. login ID / register ID / ?\r\n",
                               "ログインが必要です。login ID / register ID / ?\r\n");return; }
+    if(mmm_view(s)->screen==MAIN_SCREEN && mmm_custom_main(s))return;
     if(mmm_original_profile(s) && mmm_framed_menu(s))return;
     switch(mmm_view(s)->screen) {
     case KTBBS_ENTER_SCREEN: case KTBBS_EXT_SCREEN: case BIG_MODEL_EXT_SCREEN: break;
@@ -895,6 +897,13 @@ static int extensions_available(const Session *s) {
 void mmm_extensions_hint(Session *s) {
     if(extensions_available(s))
         mmm_say(s,"LN  Liner Notes extensions\r\n","LN  Liner Notes拡張\r\n");
+}
+
+int mmm_custom_main(Session *s) {
+    if(!session_display_emit(s,DISPLAY_MAIN_MENU))return 0;
+    mmm_extensions_hint(s);
+    session_ui_menu_hint(s);
+    return 1;
 }
 
 static int common_extensions(Session *s,char *line) {

@@ -257,6 +257,7 @@ void net_cock_menu(Session *s,int requested) {
         if(requested)command_help(s);
         return;
     }
+    if(u->menu==NC_MAIN_MENU && mmm_custom_main(s))return;
     switch(u->menu) {
     case NC_MAIN_MENU: session_menu_heading(s,"NET-COCK | Menu mode","NET-COCK | メニュー方式");break;
     case NC_USER_MENU: session_menu_heading(s,"Member","会員");break;

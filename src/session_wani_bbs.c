@@ -130,6 +130,7 @@ void wani_menu(Session *s,int requested) {
     }
     switch(u->common.screen) {
     case MAIN_SCREEN:
+        if(mmm_custom_main(s))return;
         session_menu_heading(s,"WANI-BBS | /","WANI-BBS | /");
         mmm_say(s,"Directory\r\n","ディレクトリ\r\n");
         SESSION_MENU_ITEMS(s,2,{"l","List","一覧"},{"q","Up","上位"},

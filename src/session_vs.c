@@ -237,7 +237,7 @@ void vs_menu(Session *s,int requested) {
     default:break;
     }
     switch(m->screen) {
-    case MAIN_SCREEN: main_menu(s);break;
+    case MAIN_SCREEN: if(!mmm_custom_main(s))main_menu(s);break;
     case NOTES_SCREEN: message_menu(s,1);break;
     case BOARD_SCREEN:
         message_menu(s,0);
