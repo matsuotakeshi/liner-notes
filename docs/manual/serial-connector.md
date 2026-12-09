@@ -50,7 +50,7 @@ python3.12 /usr/local/share/liner-notes/scripts/serial_connector.py \
 
 ## Linuxで選択する例
 
-Rocky Linux / AlmaLinuxではPython 3.11以降の実行ファイル名を確認してください。
+Rocky LinuxではPython 3.11以降の実行ファイル名を確認してください。
 USBシリアルの例は `/dev/ttyUSB0`、固定ポートの例は `/dev/ttyS0` です。
 アクセス権はudevや専用グループで設定し、同じポートのserial-gettyを併用しません。
 

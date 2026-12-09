@@ -33,7 +33,7 @@ Telnet端末 ──────────────────────�
 |---|---|
 | FreeBSD 15.1 / amd64 | ports・pkg、rc.d、Telnet、Web、PTY Door、管理ツール |
 | Rocky Linux 10.2 / x86_64 | RPM、本体・Web・リンクのsystemdサービス。SELinux有効環境での常駐確認あり |
-| Rocky Linux 9 / AlmaLinux 9 | Clang・Python 3.11によるソース構築とコンテナ上の回帰検査。RPM実機常駐確認とは別 |
+| Rocky Linux 9 | Clang・Python 3.11によるソース構築とコンテナ上の回帰検査。RPM実機常駐確認とは別 |
 | Ubuntu | ソース構築とネイティブ回帰試験 |
 | Oracle Solaris 11.4 CBE / x86-64 | [検証対象の機能と制約](install-solaris.md)を参照 |
 | Windows / DOS | ネイティブサービス、COM、Door互換実行の対応対象ではありません |
