@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cat /etc/os-release
-dnf install -y clang gcc make openssl-devel sqlite-devel libssh-devel openssh-clients python3.11 python3.11-pip tar gzip procps-ng shadow-utils systemd telnet
+dnf install -y clang gcc make glibc-gconv-extra openssl-devel sqlite-devel libssh-devel openssh-clients python3.11 python3.11-pip tar gzip procps-ng shadow-utils systemd telnet
 useradd --create-home bbstest
 mkdir /home/bbstest/source
 tar -C /source --exclude=.git --exclude=build -cf - . | tar -C /home/bbstest/source -xf -
@@ -36,6 +36,7 @@ runuser -u bbstest -- bash -c '
   .web-venv/bin/pip install -r webui/requirements.txt -r link-requirements.txt -r tests/ssh-requirements.txt
   .web-venv/bin/python tests/test_ssh_sources.py
   .web-venv/bin/python tests/test_freebsd_door_rc.py
+  export LINER_NOTES_REQUIRE_CHARSETS=1
   .web-venv/bin/python tests/test_ssh_transport.py ./runtime
   make PYTHON="$PWD/.web-venv/bin/python" test-doctor
   make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-stage73 test-stage74

@@ -28,7 +28,7 @@ WebUIはブラウザ用の言語資産を使い、既存のHTMLやJSONで表示�
 - Telnet・内蔵SSHの主画面では `CHARSET` が現在値、`CHARSET LIST` が利用可能な値を表示する。`CHARSET CP932` などを確定後、端末ソフトの通信文字コードも同じ値へ切り替える。UI切替後も同じ接続内で保持する。再接続時は局の初期値を使う。会員への永続保存は今後の実装範囲。
 - UTF-8の既存入出力は維持する。レガシー文字コードで不完全・不正な文字や展開後の上限超過を検出すると、その行は処理されずエラーになる。端末出力で表現できない文字は `?` に置き換える。端末幅の整形はUTF-8で計算するため、代替表示で幅が異なる場合がある。
 - Telnet制御とASCIIのANSI制御は変換の対象外。Door・ファイル転送・RAW・Webコネクタは既存のバイト経路を通る。内蔵SSHの認証情報はチャネルの文字コード設定から独立する。
-- CP932とShift_JISは別名にまとめず、iconvへ異なるコード名を渡す。変換表は実行環境に依存する。FreeBSDの標準ビルドでは、Portsのヘッダーと混在してもベースシステムのiconvを使う。OpenBSDの既存ビルドはUTF-8を利用できる。追加のGNU libiconvを使うビルドでは `CPPFLAGS='-DLINER_ICONV -I/usr/local/include'`、`LDFLAGS=-L/usr/local/lib`、`ICONV_LIBS=-liconv` を指定できる。
+- CP932とShift_JISは別名にまとめず、iconvへ異なるコード名を渡す。変換表は実行環境に依存する。Rocky Linuxの最小構成で変換表が不足する場合は公式の `glibc-gconv-extra` を導入する。Hosted Linux CIでは同パッケージを導入し、内蔵SSHでのCP932を必須試験とする。FreeBSDの標準ビルドでは、Portsのヘッダーと混在してもベースシステムのiconvを使う。OpenBSDの既存ビルドはUTF-8を利用できる。追加のGNU libiconvを使うビルドでは `CPPFLAGS='-DLINER_ICONV -I/usr/local/include'`、`LDFLAGS=-L/usr/local/lib`、`ICONV_LIBS=-liconv` を指定できる。
 
 ## 移行と受入
 

@@ -157,7 +157,10 @@ for line in sys.stdin:
             if sys.platform.startswith('linux'):
                 check_socket_flags(server.proc.pid, {server.port,ssh_port})
             assert '日本語'.encode() in a.cmd('ECHO 日本語')
-            if b'CP932' in a.cmd('CHARSET LIST'):
+            choices = a.cmd('CHARSET LIST')
+            if os.environ.get('LINER_NOTES_REQUIRE_CHARSETS'):
+                assert b'CP932' in choices, choices
+            if b'CP932' in choices:
                 assert b'CHARSET CP932' in a.cmd('CHARSET CP932')
                 encoded = '日本語①'.encode('cp932')
                 a.channel.sendall(b'ECHO ' + encoded[:1])
