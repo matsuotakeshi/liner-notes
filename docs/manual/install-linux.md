@@ -1,6 +1,6 @@
 # Linuxへの導入
 
-Rocky Linux 10.2ではRPM、Rocky Linux 9 / AlmaLinux 9ではソース構築の手順を選びます。RPMの `/usr` とソース配置の `/usr/local` を混同しないでください。
+Rocky Linux 10.2ではRPM、Rocky Linux 9ではソース構築の手順を選びます。RPMの `/usr` とソース配置の `/usr/local` を混同しないでください。
 
 ## 32bit配布候補の識別
 

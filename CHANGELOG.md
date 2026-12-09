@@ -2,6 +2,8 @@
 
 ## 0.77（未リリース）
 
+- 現行マニュアルの対応OS表、Linux導入手順、シリアル設定からAlmaLinuxの記載を外し、旧リンクは引き続きLinux導入手順へ案内する。
+
 - 非採番マージの検証を変更対象OSに絞り、入力が一致したDebian・Rocky候補を元のSHA付きで増分Release Setに組み込む。
 
 - mainへの採番マージを検出すると全登録OSのrelease CIに切り替え、Release Setで同じSHAの試験証跡を照合する。
