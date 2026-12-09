@@ -23,6 +23,7 @@ on:
           - ubuntu24
           - ubuntu26
           - openbsd8
+          - openbsd8-i386
         default: all
 permissions:
   contents: read
