@@ -122,6 +122,32 @@ def trusted_release_ancestor(release_sha, controller_sha):
                 'Release is not an ancestor of the reviewed main controller')
 
 
+def read_published_release(published, folder):
+    require(published.get('draft') is False and published.get('prerelease') is False,
+            'An approved published stable release is required')
+    manifests = [asset for asset in published['assets'] if asset['name'] == 'DEPLOYMENT-MANIFEST.json']
+    require(len(manifests) == 1, 'Release lacks a signed deployment manifest')
+    subprocess.run(['gh', 'release', 'download', published['tag_name'], '--repo', REPO,
+                    '--pattern', 'DEPLOYMENT-MANIFEST.json', '--dir', str(folder)], check=True)
+    envelope = json.loads((folder / 'DEPLOYMENT-MANIFEST.json').read_text())
+    release = validate_release(verify(envelope, os.environ['LN_RELEASE_PUBLIC_KEY'].encode()))
+    require(release['release_id'] == published['id'] and release['tag'] == published['tag_name'],
+            'Release identity mismatch')
+    return envelope, release
+
+
+def resolve_published_source(tag, controller_sha):
+    require(re.fullmatch(r'v[0-9]+(?:\.[0-9]+){1,3}', tag), 'Stable release tag required')
+    published = api(f'repos/{REPO}/releases/tags/{tag}')
+    require(published.get('tag_name') == tag, 'Release tag mismatch')
+    with tempfile.TemporaryDirectory(prefix='liner-solaris-release-') as temporary:
+        _, release = read_published_release(published, Path(temporary))
+    source = release['source_sha']
+    require(api(f'repos/{REPO}/commits/{tag}')['sha'] == source, 'Release tag points to another commit')
+    trusted_release_ancestor(source, controller_sha)
+    return source
+
+
 def matching_artifacts(document, name, run_id, sha):
     require(document.get('total_count', 0) <= 100, 'Incomplete artifact evidence')
     matches = [a for a in document.get('artifacts', []) if a.get('name') == name and a.get('expired') is False
@@ -209,6 +235,7 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
     require(commit['sha'] == sha, 'Release tag points to another commit')
     evidence, artifacts = {}, {}
     historical_upgrade = None
+    historical_solaris = None
     if scope in ('all', 'freebsd'):
         workflow = GATES['freebsd_upgrade'][0]
         controller_sha = os.environ['GITHUB_SHA']
@@ -231,9 +258,22 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         # environmental preflight belongs to this newly reviewed controller.
         gate_sha = os.environ['GITHUB_SHA'] if label == 'connectivity' else sha
         runs = api(f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={gate_sha}&per_page=100')
+        if label == 'solaris':
+            runs['workflow_runs'] = [run for run in runs['workflow_runs']
+                                     if not (run.get('display_title') or '').startswith('Solaris Native CI (')]
+        if label == 'solaris' and not runs['workflow_runs']:
+            gate_sha = os.environ['GITHUB_SHA']
+            controller_runs = api(f'repos/{REPO}/actions/workflows/{workflow}/runs?head_sha={gate_sha}&per_page=100')
+            matches = [run for run in controller_runs['workflow_runs']
+                       if run.get('display_title') == f'Solaris Native CI ({release["tag"]})'
+                       and run.get('event') == 'workflow_dispatch']
+            historical_solaris = latest_full_run({'workflow_runs': matches}, gate_sha, 'workflow_dispatch', label)
+            step = 'Build and test exact published Solaris source'
         if label == 'connectivity':
             runs = connectivity_runs(runs, scope)
-        if label == 'freebsd_upgrade' and historical_upgrade is not None:
+        if label == 'solaris' and historical_solaris is not None:
+            run_id = historical_solaris
+        elif label == 'freebsd_upgrade' and historical_upgrade is not None:
             gate_sha, run_id = os.environ['GITHUB_SHA'], historical_upgrade
         else:
             run_id = latest_full_run(runs, gate_sha, event, label)
@@ -283,7 +323,10 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
             len(solaris.get('results', [])) == 1 and solaris['results'][0].get('target') == 'solaris' and
             solaris['results'][0].get('source_sha') == sha and solaris['results'][0].get('status') == 'passed',
             'Solaris native execution evidence is incomplete')
-    if evidence['solaris'] == evidence['native']:
+    if historical_solaris is not None:
+        require(solaris.get('controller_sha') == os.environ['GITHUB_SHA'] and
+                solaris.get('release_tag') == release['tag'], 'Historical Solaris receipt differs')
+    if historical_solaris is not None or evidence['solaris'] == evidence['native']:
         require(solaris.get('suite') == 'core' and solaris['results'][0].get('suite') == 'core',
                 'Solaris matrix evidence must be from the core suite')
     receipt = artifact_json(artifacts['release_set'], 'RELEASE-SET.json')
@@ -409,15 +452,11 @@ def execute(args):
             os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch', 'Trusted main dispatch required')
     run_id, attempt = int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT'])
     published = api(f'repos/{REPO}/releases/{args.release_id}')
-    manifests = [a for a in published['assets'] if a['name'] == 'DEPLOYMENT-MANIFEST.json']
-    require(len(manifests) == 1, 'Release lacks a signed deployment manifest')
     # gh release download handles redirect authentication without forwarding
     # the API token to a user-provided URL. Destination is an isolated directory.
     with tempfile.TemporaryDirectory(prefix='liner-deploy-') as temporary:
         folder = Path(temporary)
-        subprocess.run(['gh', 'release', 'download', published['tag_name'], '--repo', REPO, '--pattern', 'DEPLOYMENT-MANIFEST.json', '--dir', str(folder)], check=True)
-        envelope = json.loads((folder / 'DEPLOYMENT-MANIFEST.json').read_text())
-        release = validate_release(verify(envelope, os.environ['LN_RELEASE_PUBLIC_KEY'].encode()))
+        envelope, release = read_published_release(published, folder)
         require(release['release_id'] == args.release_id, 'Release identity mismatch')
         initial = json.loads(args.output.read_text())
         initial.update(source_sha=release['source_sha'], release=release['tag'])
