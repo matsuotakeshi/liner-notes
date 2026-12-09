@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "registration_policy.h"
 #include "menu.h"
+#include "session_display.h"
 #include "chat.h"
 #include "date_filter.h"
 #include <stdio.h>
@@ -286,7 +287,10 @@ int session_impl_classic_commands(Session *s,const char *line) {
         case 'T':action="TALK";break;case 'U':action="PROFILES";break;case 'W':action="ONLINE";break;
         case '\\':classic_ask(s,CI_MEMO,MSG_CLASSIC_MEMO);return 1;
         case '#':action="ACCOUNT";break;
-        case 'S':session_impl_queue_text(s,*site_text(0)?site_text(0):ui_text(&rtbbs(s)->presentation.ui,MSG_SITE_EMPTY));session_impl_prompt(s);return 1;
+        case 'S':
+            if(!session_display_emit(s,DISPLAY_SYSINFO))
+                session_impl_queue_text(s,*site_text(0)?site_text(0):ui_text(&rtbbs(s)->presentation.ui,MSG_SITE_EMPTY));
+            session_impl_prompt(s);return 1;
         case 'V':session_impl_queue_text(s,LINER_VERSION_TEXT "\r\n");session_impl_prompt(s);return 1;
         case 'X':session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_NO_GATEWAY));session_impl_prompt(s);return 1;
         }

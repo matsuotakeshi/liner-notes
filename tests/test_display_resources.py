@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Check the external display at the real RTBBS Telnet boundary."""
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+
+from test_board import Server
+from test_telnet import Client
+
+
+def put(root, rel, data):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, bytes):
+        path.write_bytes(data)
+    else:
+        path.write_text(data, encoding="utf-8")
+
+
+def validate(options):
+    return subprocess.run(
+        [runtime, "--check-display-resources", *options], capture_output=True,
+        check=False, timeout=10,
+    )
+
+
+def read_until(sock, marker):
+    data = b""
+    while marker not in data:
+        packet = sock.recv(4096)
+        assert packet, data
+        data += packet
+    return data
+
+
+def connect(args, interactive=True):
+    with subprocess.Popen(
+        [runtime, *args, "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as server:
+        try:
+            ready = server.stdout.readline().decode().strip().split()
+            assert ready[:2] == ["LISTEN", "127.0.0.1"], (
+                ready, server.stderr.read() if server.poll() is not None else b""
+            )
+            with socket.create_connection(("127.0.0.1", int(ready[2])), timeout=5) as sock:
+                if interactive:
+                    start = read_until(sock, b"> ")
+                    sock.sendall(b"PING\r\n")
+                    assert b"PONG\r\n" in read_until(sock, b"> ")
+                    return start
+                sock.sendall(b"PING\r\n")
+                return read_until(sock, b"PONG\r\n")
+        finally:
+            server.terminate()
+            server.wait(timeout=5)
+
+
+runtime = str(Path(sys.argv[1]).resolve())
+with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
+    root = Path(folder)
+    standard, local = root / "standard", root / "local"
+    put(standard, "common/en/banner.txt", "common English\n")
+    put(standard, "ui/rtbbs/ja/banner.txt", "standard UI Japanese\n")
+    put(local, "common/ja/banner.txt", "local common Japanese\n")
+    put(local, "ui/ktbbs/ja/banner.txt", "different UI\n")
+    put(local, "ui/rtbbs/en/menus/main.txt", "English fallback menu\n")
+    put(local, "ui/rtbbs/ja/menus/main.txt",
+        "@FG:+CYAN@RTBBS ${BBS_NAME} ${CONNECTION_NO:03}@RESET@\n"
+        "@IF IS_ADMIN@admin@ELSE@public@ENDIF@\n")
+    put(root, "legacy.txt", "legacy @IF DO_NOT_PARSE@ ${LITERAL}\n")
+    options = ["--display-dir", str(standard), "--display-local-dir", str(local)]
+    interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
+    missing = validate(["--display-local-dir", str(root / "missing")])
+    assert missing.returncode == 2 and b"directory is missing or unsafe" in missing.stderr, missing
+    checked = validate(options)
+    assert checked.returncode == 0, checked.stderr
+    ja = connect([*options, *interactive])
+    assert b"standard UI Japanese\r\n" in ja and b"local common Japanese" not in ja, ja
+    assert b"RTBBS Liner Notes BBS 001\r\npublic\r\n" in ja, ja
+    assert b"admin" not in ja and b"different UI" not in ja and b"\x1b" not in ja, ja
+    color = connect([*options, *interactive, "--display-ansi"])
+    assert b"\x1b[96mRTBBS Liner Notes BBS 001\x1b[0m" in color, color
+    en = connect([*options, *interactive, "--lang", "en"])
+    assert b"common English\r\n" in en and b"English fallback menu\r\n" in en, en
+    raw = connect([*options, "--display-ansi"], interactive=False)
+    assert raw == b"RTBBS-PROBE 1\r\nPONG\r\n", raw
+
+    put(local, "ui/rtbbs/ja/banner.txt", "local UI Japanese\n")
+    ja = connect([*options, *interactive])
+    assert b"local UI Japanese\r\n" in ja and b"standard UI Japanese" not in ja, ja
+    (local / "ui/rtbbs/ja/menus/main.txt").unlink()
+    ja = connect([*options, *interactive])
+    assert b"English fallback menu" in ja and b"different UI" not in ja, ja
+
+    put(local, "ui/rtbbs/en/systemnews.txt",
+        "@IF IS_MEMBER@Signed in as ${USER_NAME}@ELSE@Guest news@ENDIF@\n")
+    server = Server(runtime, root / "board", members=root / "members",
+                    telnet=True, menu=True, language="en", options=options)
+    client = Client(server.port)
+    try:
+        assert b"Guest news" in client.until()
+        client.send(b"REGISTER alice\r\nexample-test-only-4812\r\n")
+        member = client.until()
+        assert b"Signed in as alice" in member and b"Guest news" not in member, member
+        assert b"example-test-only-4812" not in client.wire
+    finally:
+        client.close()
+        server.close()
+
+    put(local, "common/en/banner.txt", b"line\n\x1b]52;test\a")
+    rejected = validate(options)
+    assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected
+    fallback = connect([*options, *interactive])
+    assert b"legacy @IF DO_NOT_PARSE@ ${LITERAL}\r\n" in fallback, fallback
+    assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, fallback
+
+    if os.name == "posix":
+        (local / "common/en/banner.txt").unlink()
+        (local / "common/en/banner.txt").symlink_to(root / "legacy.txt")
+        rejected = validate(options)
+        assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected
+        (local / "common/en/banner.txt").unlink()
+        os.mkfifo(local / "common/en/banner.txt")
+        rejected = validate(options)
+        assert rejected.returncode == 2 and b"unsafe file" in rejected.stderr, rejected

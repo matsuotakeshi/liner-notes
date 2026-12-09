@@ -36,6 +36,19 @@ unsigned terminal_text_width(const char *text) {
     }
     return width;
 }
+size_t terminal_cells_prefix(const char *text,size_t length,unsigned width) {
+    size_t offset=0;
+    unsigned used=0;
+    while(offset<length) {
+        size_t bytes;
+        unsigned cells=cell_width((const unsigned char *)text+offset,length-offset,&bytes);
+        if(cells>width-used)break;
+        used+=cells;
+        offset+=bytes;
+    }
+    return offset;
+}
+
 size_t terminal_wrap_prefix(const char *text,size_t length,unsigned width) {
     size_t offset=0,word_end=0;
     unsigned used=0;

@@ -1,5 +1,6 @@
 #include "session_internal.h"
 #include "menu.h"
+#include "session_display.h"
 #include <stdio.h>
 #include <openssl/crypto.h>
 
@@ -12,7 +13,11 @@ static void enter(Session *s,int initial,int menu,Language language) {
         char greeting[128];snprintf(greeting,sizeof(greeting),"RTBBS-PROBE %lu\r\n",s->core.id);
         session_impl_queue_text(s,greeting);
         rtbbs(s)->presentation.ui.enabled=menu!=0;
-        if(menu) { session_impl_queue_text(s,banner_text());session_impl_queue_text(s,login_text(0));session_impl_queue_text(s,login_text(1)); }
+        if(menu) {
+            if(!session_display_emit(s,DISPLAY_BANNER))session_impl_queue_text(s,banner_text());
+            if(!session_display_emit(s,DISPLAY_WELCOME))session_impl_queue_text(s,login_text(0));
+            if(!session_display_emit(s,DISPLAY_SYSTEM_NEWS))session_impl_queue_text(s,login_text(1));
+        }
     } else {
         rtbbs(s)->presentation.ui.view=UI_HOME;rtbbs(s)->presentation.ui.input=UI_INPUT_NONE;
         rtbbs(s)->presentation.classic_area=CM_MAIN;rtbbs(s)->presentation.menu_shown=0;

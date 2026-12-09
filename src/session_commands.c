@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "registration_policy.h"
 #include "menu.h"
+#include "session_display.h"
 #include "chat.h"
 #include "date_filter.h"
 #include <stdio.h>
@@ -36,7 +37,10 @@ static int utility_command(Session *s,char *line) {
         else { s->core.wake=s->core.now+(uint64_t)n; session_impl_emit(s,"WAITING\r\n"); }
     } else if(!strcmp(line,"QUIT")) {
         if(preference_exit_begin(&rtbbs(s)->presentation.preferences,s->core.user,PREF_EXIT_QUIT)) { session_rtbbs_command(s,"PREFS SAVE");preference_exit_submitted(&rtbbs(s)->presentation.preferences,s->core.pending);return 1; }
-        rtbbs(s)->presentation.preferences.exit_action=PREF_EXIT_NONE;if(rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,site_text(1));session_impl_emit(s,"BYE\r\n");session_core_close(&s->core);
+        rtbbs(s)->presentation.preferences.exit_action=PREF_EXIT_NONE;
+        if(rtbbs(s)->presentation.ui.enabled && !session_display_emit(s,DISPLAY_GOODBYE))
+            session_impl_queue_text(s,site_text(1));
+        session_impl_emit(s,"BYE\r\n");session_core_close(&s->core);
     }
     else session_impl_emit(s,"ERR command\r\n");
 

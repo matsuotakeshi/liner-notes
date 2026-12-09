@@ -95,6 +95,14 @@ class SessionBoundaries(unittest.TestCase):
                 if adapter or name in ('ui.h', 'session.h', 'messages.h'):
                     self.fail(' -> '.join(route))
 
+    def test_display_renderer_cannot_reach_application_interfaces(self):
+        for filename in ('display_resources.c', 'display_template.c'):
+            routes = reachable(SRC / filename)
+            forbidden = PRIVATE_HEADERS | {
+                name for name in routes if name.startswith(('session', 'operation'))
+            }
+            self.assertFalse(forbidden.intersection(routes), (filename, routes))
+
     def test_private_interface_stays_inside_adapters(self):
         for p in (ROOT/'src').glob('*'):
             if p.suffix not in ('.h','.c','.inc'):continue

@@ -15,6 +15,7 @@
 #include "registration_policy.h"
 #include "member_fields.h"
 #include "menu.h"
+#include "session_display.h"
 #include "chat.h"
 #include "date_filter.h"
 #include "vault_commands.h"
@@ -153,7 +154,15 @@ int session_impl_authentication_result(Session *s,const BoardResult *completion,
     if(completion->auth) { session_impl_selection_reset(s);mail_navigation_clear_filter(&rtbbs(s)->mail_state.mail);notification_mail_reset(&rtbbs(s)->conversation.notifications); }
     if(completion->auth>0)session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
     if(completion->auth>0) { rtbbs(s)->presentation.menu_mode=completion->menu_mode;rtbbs(s)->presentation.menu_shown=0; }
-    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled) { session_impl_queue_text(s,login_text(1));time_t greet_now=time(NULL);struct tm *greet_tm=localtime(&greet_now);if(greet_tm)session_impl_queue_text(s,hourly_greeting((unsigned)greet_tm->tm_hour));if(completion->birthday)session_impl_queue_text(s,*login_text(2)?login_text(2):rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"お誕生日おめでとうございます！\r\n":"Happy birthday!\r\n"); }
+    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled) {
+        if(!session_display_emit(s,DISPLAY_SYSTEM_NEWS))session_impl_queue_text(s,login_text(1));
+        time_t greet_now=time(NULL);
+        struct tm *greet_tm=localtime(&greet_now);
+        if(greet_tm)session_impl_queue_text(s,hourly_greeting((unsigned)greet_tm->tm_hour));
+        if(completion->birthday && !session_display_emit(s,DISPLAY_BIRTHDAY))
+            session_impl_queue_text(s,*login_text(2)?login_text(2):rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                                    "お誕生日おめでとうございます！\r\n":"Happy birthday!\r\n");
+    }
     if(completion->auth>0 || completion->preferences) { PreferenceValues values=session_impl_session_preferences(s);preference_observed(&rtbbs(s)->presentation.preferences,&values); }
 
     return 0;

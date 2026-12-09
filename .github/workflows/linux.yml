@@ -72,7 +72,7 @@ jobs:
           export CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined"
           make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
             test-storage-init test-storage-relations test-storage-normalized test-terminal-policy \
-            test-article-core test-traversal-core test-list-navigation-core
+            test-article-core test-traversal-core test-list-navigation-core test-display-template
           # This test requests SIZE_MAX to verify that a failed switch preserves the old UI.
           ASAN_OPTIONS="$ASAN_OPTIONS:allocator_may_return_null=1" make test-session-ui-lifecycle
 
@@ -96,7 +96,7 @@ jobs:
             export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
             cc $CPPFLAGS -std=c11 -Wall -Wextra -Werror tests/test_x86_abi.c -o /tmp/check-abi
             /tmp/check-abi
-            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized
+            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized test-display-template
           '
 
   terminal-menu:

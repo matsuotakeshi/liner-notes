@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "menu.h"
+#include "session_display.h"
 #include "chat.h"
 #include "date_filter.h"
 #include <stdio.h>
@@ -52,10 +53,12 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
         return;
     }
     if(explicit_request || !rtbbs(s)->presentation.menu_mode || (rtbbs(s)->presentation.menu_mode==1 && !rtbbs(s)->presentation.menu_shown)) {
-        const char *text=ui_menu(&rtbbs(s)->presentation.ui,s->core.admin,s->core.sigop);
-        if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-           s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
+        if(!session_display_emit(s,DISPLAY_MAIN_MENU)) {
+            const char *text=ui_menu(&rtbbs(s)->presentation.ui,s->core.admin,s->core.sigop);
+            if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
+               s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
+            else session_impl_queue_text(s,text);
+        }
         session_ui_menu_hint(s);
         if(s->core.user)session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
             "TOPIC 短文伝言板（TOPIC -W 本文）\r\n":"TOPIC Short notices (TOPIC -W text)\r\n");
