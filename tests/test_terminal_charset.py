@@ -23,6 +23,7 @@ def run(binary):
         try:
             assert "日本語の案内".encode() in client.until()
             choices = client.cmd("CHARSET LIST")
+            assert b"Available: UTF-8" in choices, choices
             for codec in ("CP932", "Shift_JIS", "EUC-JP"):
                 if codec.encode() not in choices:
                     assert not os.environ.get("LINER_NOTES_REQUIRE_CHARSETS"), choices

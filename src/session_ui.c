@@ -76,6 +76,13 @@ int session_ui_config_valid(const SessionUiConfig *config) {
 
 const char *session_ui_name(const Session *s) { return s->ui_binding.active?s->ui_binding.active->name:NULL; }
 
+int session_ui_command_ready(const Session *s) {
+    return s->ui_binding.active && session_ready(s) && !session_secret(s) &&
+           !s->connection.door && !s->connection.zmodem_start && !s->connection.binary &&
+           !s->connection.connector_literal && !s->connection.connector_block.data &&
+           !s->connection.binary_reader.used && s->ui_binding.active->can_leave(s);
+}
+
 SessionUiSelection session_ui_preflight(const Session *s,const char *name) {
     if(!s->ui_binding.active || !name)return SESSION_UI_INVALID;
     if(s->connection.legacy_connector || (*s->connection.connector_token &&
@@ -87,9 +94,7 @@ SessionUiSelection session_ui_preflight(const Session *s,const char *name) {
     if(!(c->allowed&(UINT32_C(1)<<i)) || (c->policy==SESSION_UI_FIXED && c->adapters[i]!=s->ui_binding.active) ||
        (c->policy==SESSION_UI_MEMBERS && !s->core.user))return SESSION_UI_DENIED;
     /* Common security/transport barriers apply even to a permissive UI adapter. */
-    if(!session_ready(s) || session_secret(s) || s->connection.door || s->connection.zmodem_start ||
-       s->connection.binary || s->connection.connector_literal || s->connection.connector_block.data ||
-       s->connection.binary_reader.used || !s->ui_binding.active->can_leave(s))return SESSION_UI_BUSY;
+    if(!session_ui_command_ready(s))return SESSION_UI_BUSY;
     if(c->adapters[i]==s->ui_binding.active)return SESSION_UI_UNCHANGED;
     return SESSION_UI_SELECTED;
 }

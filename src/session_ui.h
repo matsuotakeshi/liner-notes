@@ -96,6 +96,7 @@ void session_ui_menu_hint(Session *);
 void session_ui_list_choices(Session *,int interactive);
 const char *session_ui_choice_name(const Session *,const char *);
 int session_ui_configure(SessionUiConfig *,const char *,const char *,const char *);
+int session_ui_command_ready(const Session *);
 SessionUiSelection session_ui_preflight(const Session *,const char *);
 SessionUiSelection session_ui_choose(Session *,const char *);
 int session_ui_legacy_connector(Session *);

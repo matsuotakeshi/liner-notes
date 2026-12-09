@@ -385,7 +385,7 @@ static int encoding_command(Connection *c) {
         if(line[i]!=key[i] && line[i]!=key[i]-'A'+'a')return 0;
 
     Session *s=&c->app;
-    if(session_ui_preflight(s,session_ui_name(s))!=SESSION_UI_UNCHANGED)return 0;
+    if(!session_ui_command_ready(s))return 0;
     const char *value=line+len;
     while(*value==' ')value++;
     char message[160];
