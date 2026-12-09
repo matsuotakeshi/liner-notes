@@ -48,3 +48,5 @@
 ## Debian・Ubuntu検証先の追加
 
 接続とLinux導入の章を `CI_CD.md`、`ci/native_ci.py`、`ci/native_remote.py`、`ci/native_ssh.py`、`.github/workflows/embedded-ssh-native.yml` と照合しました。Debian 13を定常CIに維持し、Debian 12とUbuntuを手動のソースビルド・内蔵SSH受入試験で選択できることを記載しました。Debian 13用DEBの他OSへの適用は未検証です。
+
+`CI_CD.md` の公開済みタグ向け Solaris 試験と FreeBSD テスト専用テンプレート準備を、Solaris・FreeBSD の導入章と照合しました。変更は配備用の証跡収集に限られ、利用者の導入手順・検証済み範囲・パッケージの互換性は変わりません。

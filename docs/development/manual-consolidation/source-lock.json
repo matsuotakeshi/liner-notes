@@ -115,7 +115,7 @@
   "ci/install-freebsd-upgrade-helper.sh": "b9c0625003843c1f5fe07e7b7a9ad93284480d8e2721593c5f599ffa7a0a6513",
   "ci/freebsd_package_lease.py": "3e9c9cd0ba429b1a16c84a415a74fec57d6573e9c536e4e2a352e84985843712",
   ".github/workflows/freebsd-package.yml": "053e797e3864290b76b82ca3133f4e98666454473ceee6b78da4e6bbf8fb661f",
-  "CI_CD.md": "dc1ea4019ba183e190043b3f0c94272ddb7d3d97c2ee6298e1a455f476ceda36",
+  "CI_CD.md": "68ff0cb45bb4decef75655617fc1a7d824510781badb3af31b8c9a97ec137994",
   ".github/workflows/native-ci-lint.yml": "c1338fd13a6c4017ec6e596bf9c92f596200c2b7f6e215228ba46733bc074a8c",
   "scripts/release_manifest.py": "744ad6af39004a293a5918a1003eb9b9ab120723a6a9ff3e7c185514baebc9d8",
   "scripts/verify_release_set.py": "b32856cfe68de5f1ba29b4bcee327b4257ead0eb675c60c5e66d7b32af638421",
