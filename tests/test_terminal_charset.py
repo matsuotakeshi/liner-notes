@@ -16,8 +16,9 @@ def run(binary):
         root = Path(folder)
         banner = root / "banner.txt"
         banner.write_text("日本語の案内\n", encoding="utf-8")
+        options = ["--banner", str(banner), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
         server = Server(binary, root / "board", members=root / "members", telnet=True,
-                        menu=True, language="en", options=["--banner", str(banner), "--ui-policy", "ALL"])
+                        menu=True, language="en", options=options)
         client = Client(server.port)
         try:
             assert "日本語の案内".encode() in client.until()
@@ -35,11 +36,6 @@ def run(binary):
                 assert client.until().count(encoded) >= 2
                 assert b"ERR unsupported charset" in client.cmd("CHARSET UTF-16")
                 assert encoded in client.cmd(b"ECHO " + encoded)
-            if b"Shift_JIS" in choices:
-                client.cmd("CHARSET Shift_JIS")
-                client.cmd("UI mmm", b"MAIN>> ")
-                assert b"CHARSET Shift_JIS\r\n" in client.cmd("CHARSET", b"MAIN>> ")
-                client.cmd("UI rtbbs")
             assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
             codec = next((name for name in ("CP932", "Shift_JIS", "EUC-JP")
                           if name.encode() in choices), None)
@@ -52,19 +48,24 @@ def run(binary):
                 client.send(b"REGISTER kana\r\n" + password.encode(codec) + b"\r\n")
                 assert b"Logged in as kana" in client.until()
                 assert password.encode(codec) not in client.wire
+                client.cmd("UI mmm", b"MAIN>> ")
+                assert f"CHARSET {codec}\r\n".encode() in client.cmd("CHARSET", b"MAIN>> ")
+                client.cmd("UI rtbbs")
                 client.cmd("POST", b"> ")
                 client.cmd("受入記事".encode(codec), b"Body > ")
                 body = "日本語と①" if codec == "CP932" else "日本語の本文"
                 client.cmd(body.encode(codec), b"Body > ")
                 assert b"Saved article #1" in client.cmd(".")
                 assert body.encode(codec) in client.cmd("1")
-                client.cmd("CHARSET UTF-8")
-                assert body.encode() in client.cmd("1")
-                client.cmd("LOGOUT")
+                client.close()
+                client = Client(server.port)
+                client.until()
+                assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET")
                 client.cmd("LOGIN kana", b"> ")
                 client.send(password.encode() + b"\r\n")
                 assert b"Logged in as kana" in client.until()
                 assert password.encode() not in client.wire
+                assert body.encode() in client.cmd("1")
         finally:
             client.close()
             server.close()
