@@ -43,7 +43,7 @@ class FreeBSDDelivery(unittest.TestCase):
         self.branches = {'branch_policies': [{'name': 'main', 'type': 'branch'}]}
         self.approval = {'state': 'approved', 'environments': [{'id': 7}], 'user': {'id': 34602508},
                          'comment': policy.approval_phrase(self.doc, 100, 2, policy.FREEBSD_TARGETS)}
-        self.published = {'tag_name': 'v0.75', 'draft': False, 'prerelease': False,
+        self.published = {'id': 123, 'tag_name': 'v0.75', 'draft': False, 'prerelease': False,
                           'assets': [{'name': 'DEPLOYMENT-MANIFEST.json'}]}
         self.evidence = {'freebsd_service_upgrade_verified': True, 'freebsd_previous_version': '0.74.1'}
         self.env = {'GITHUB_REPOSITORY': controller.REPO, 'GITHUB_REF': 'refs/heads/main',
@@ -265,7 +265,7 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('SECRET', json.dumps(report))
 
     def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False,
-                         native_debian_target="debian", matrix_solaris=None):
+                         native_debian_target="debian", matrix_solaris=None, published_solaris=None):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -279,17 +279,23 @@ class FreeBSDDelivery(unittest.TestCase):
                 label, gate = next((k, v) for k, v in controller.GATES.items() if v[0] == workflow)
                 sha = path.split('head_sha=')[1].split('&')[0]
                 replay = historical and label == 'freebsd_upgrade' and sha == self.env['GITHUB_SHA']
+                solaris_replay = published_solaris and label == 'solaris'
+                if solaris_replay and sha != self.env['GITHUB_SHA']:
+                    return {'workflow_runs': []}
                 run_id = len(runs) + 1
                 runs[run_id] = (label, gate, sha)
                 return {'workflow_runs': [{'id': run_id, 'head_sha': sha, 'head_branch': 'main',
                     'display_title': ('FreeBSD isolated upgrade (v0.75)' if replay else
+                                     'Solaris Native CI (v0.75)' if solaris_replay else
                                      'Production SSH connectivity (freebsd)' if label == 'connectivity' else ''),
-                    'event': 'workflow_dispatch' if replay else gate[1], 'run_number': run_id, 'run_attempt': 1, 'status': 'completed',
+                    'event': 'workflow_dispatch' if replay or solaris_replay else gate[1], 'run_number': run_id, 'run_attempt': 1, 'status': 'completed',
                     'conclusion': 'failure' if label == bad_gate else 'success'}]}
             run_id = int(path.split('/actions/runs/')[1].split('/')[0])
             label, gate, sha = runs[run_id]
             if '/jobs?' in path:
                 step = gate[2]
+                if label == 'solaris' and published_solaris:
+                    step = 'Build and test exact published Solaris source'
                 if label == 'connectivity':
                     step = 'Verify production SSH access (freebsd)'
                 steps = [{'name': step, 'conclusion': 'success', 'completed_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}]
@@ -319,6 +325,13 @@ class FreeBSDDelivery(unittest.TestCase):
                 return {'ok': True, 'source_sha': source, 'suite': suite, 'results': [
                     dict(target='solaris', source_sha=source, suite=suite, status='passed')]}
             label = runs[artifact['id']][0]
+            if label == 'solaris' and published_solaris:
+                release_tag = 'v0.74' if published_solaris == 'wrong-tag' else 'v0.75'
+                controller_sha = 'd' * 40 if published_solaris == 'wrong-controller' else self.env['GITHUB_SHA']
+                source = 'f' * 40 if published_solaris == 'wrong-source' else sha
+                suite = 'ssh' if published_solaris == 'wrong-suite' else 'core'
+                return dict(ok=True, source_sha=source, controller_sha=controller_sha, release_tag=release_tag,
+                            suite=suite, results=[dict(target='solaris', source_sha=source, suite=suite, status='passed')])
             if label in ('native', 'solaris'):
                 targets = ['solaris'] if label == 'solaris' else ['freebsd', 'rocky', native_debian_target]
                 return {'ok': True, 'source_sha': sha, 'results': [dict(target=t, source_sha=sha, status='passed') for t in targets]}
@@ -353,6 +366,13 @@ class FreeBSDDelivery(unittest.TestCase):
         for issue in ('missing-job', 'failed', 'skipped', 'missing-artifact', 'wrong-sha', 'wrong-suite'):
             with self.subTest(issue=issue), self.assertRaises(ValueError):
                 self.evidence_fixture(connectivity=False, matrix_solaris=issue)
+
+    def test_published_solaris_receipt_binds_tag_source_controller_and_suite(self):
+        (evidence, _), _ = self.evidence_fixture(connectivity=False, published_solaris='passed')
+        self.assertNotEqual(evidence['solaris'], evidence['native'])
+        for issue in ('wrong-tag', 'wrong-source', 'wrong-controller', 'wrong-suite'):
+            with self.subTest(issue=issue), self.assertRaises(ValueError):
+                self.evidence_fixture(connectivity=False, published_solaris=issue)
 
     def test_real_evidence_plan_omits_only_connectivity_and_checks_controller(self):
         (evidence, _), paths = self.evidence_fixture(connectivity=False)

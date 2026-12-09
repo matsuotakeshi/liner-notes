@@ -51,6 +51,15 @@ def require_trusted_main(env, sha, head):
         raise ValueError("Native SSH is allowed only for the exact trusted main checkout")
 
 
+def historical_solaris_source(controller_sha, source_sha):
+    if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise ValueError("Historical Solaris source must be an exact commit SHA")
+    if subprocess.run(["git", "merge-base", "--is-ancestor", source_sha, controller_sha],
+                      cwd=ROOT, check=False).returncode:
+        raise ValueError("Historical Solaris source is outside the reviewed main history")
+    return source_sha
+
+
 def ssh_options(key):
     return ["-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
             "-o", "PasswordAuthentication=no", "-o", "StrictHostKeyChecking=yes",
@@ -353,6 +362,7 @@ def main():
     parser.add_argument("--suite", choices=("core", "ssh", "package", *X86_SUITES), default="core")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--telnet-start-timeout", type=int)
+    parser.add_argument("--published-solaris-source")
     args = parser.parse_args()
     if args.suite == "package" and args.target != "solaris":
         parser.error("The IPS package suite requires --target solaris")
@@ -369,9 +379,14 @@ def main():
         parser.error(str(error))
     if args.telnet_start_timeout is not None and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
         parser.error("Telnet startup override requires a manual workflow")
-    sha = os.environ.get("GITHUB_SHA", "")
+    controller_sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    require_trusted_main(os.environ, sha, head)
+    require_trusted_main(os.environ, controller_sha, head)
+    sha = controller_sha
+    if args.published_solaris_source is not None:
+        if (args.target, args.suite, os.environ.get("GITHUB_EVENT_NAME")) != ("solaris", "core", "workflow_dispatch"):
+            parser.error("Published source is supported only by manual Solaris core acceptance")
+        sha = historical_solaris_source(controller_sha, args.published_solaris_source)
     if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py",
                                 "ci/native-ssh-wheel-requirements.txt"], cwd=ROOT):
         raise ValueError("Native supervisor differs from committed source")
@@ -400,6 +415,8 @@ def main():
     ok = all_passed(results, targets, sha, args.suite) and not cancelled.is_set()
     report = {"suite": args.suite, "source_sha": sha, "archive_sha256": digest, "ok": ok,
               "targets": targets, "duration_seconds": round(time.monotonic() - started, 3), "results": results}
+    if args.published_solaris_source is not None:
+        report["controller_sha"] = controller_sha
     (output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

@@ -47,6 +47,10 @@ OFFICIAL_BASELINES = {
         '8927afe3be7e72f2f194706bc6327e18c8b04af3',
         'bb3e1b80e33a9fbe91610828d35f5ca8c4731d0cde45462ac179af6f3cbbb6bb',
     ),
+    '0.76.4': (
+        '56646e06d6a6234b052bb8b7a7b15254268c693a',
+        '6b467bb1cb8d0c9638bd074095cc5ea84c8557a1ce991404cba90d5ece595776',
+    ),
 }
 
 
@@ -56,6 +60,7 @@ def main():
     parser.add_argument('source_sha', help='Exact reviewed main commit')
     parser.add_argument('--baseline', choices=OFFICIAL_BASELINES, default='0.74.1',
                         help='Official package installed in the isolated test template')
+    parser.add_argument('--stage', action='store_true', help='Prepare a sibling template without replacing the active one')
     args = parser.parse_args()
     sha, old_version = args.source_sha, args.baseline
     require(re.fullmatch(r'[0-9a-f]{40}', sha), 'Exact reviewed main SHA required')
@@ -77,11 +82,12 @@ def main():
     # Bind every privileged script read from this root-owned checkout to the
     # independently downloaded main tree; a CLI SHA by itself is insufficient.
     parent = shared.TEMPLATE.parent
+    destination = parent / f'freebsd-template-{old_version}' if args.stage else shared.TEMPLATE
     shared.trusted(parent.parent, True)
     parent.mkdir(mode=0o700, exist_ok=True)
     shared.trusted(parent, True)
     require(not parent.stat().st_mode & 0o077, 'Private template parent required')
-    require(not shared.TEMPLATE.exists() and not shared.TEMPLATE.is_symlink(), 'Never overwrite an existing template')
+    require(not destination.exists() and not destination.is_symlink(), 'Never overwrite an existing template')
     work = Path(tempfile.mkdtemp(prefix='bootstrap-'+sha[:12]+'-', dir=parent))
     shared.DIAGNOSTIC = work/'setup.log'
     reviewed = work/'reviewed'
@@ -152,7 +158,7 @@ def main():
     (work/'SETUP.json').write_text(json.dumps({'source_sha': sha, 'old_source_sha': old_source,
                                              'old_package_sha256': old_sha256, 'base_sha256': BASE_SHA256,
                                              'host_packages_unchanged': True, 'template_inventory': inventory.splitlines()}, indent=2)+'\n')
-    candidate.rename(shared.TEMPLATE)
+    candidate.rename(destination)
     print('Prepared root-private FreeBSD template; host packages/services unchanged. Acceptance has not run.')
 
 

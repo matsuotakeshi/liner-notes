@@ -173,6 +173,10 @@ Debian単独CIの両方で30秒です。`Debian / Ubuntu Build and Test` でDebi
 mainへのマージ後、`Multi-OS Native CI` の `Native regression / solaris` が
 同じSHAでSolarisのコア回帰を実行します。文書のみの変更は共通のCI判定に従います。
 Solaris単体の追加検証は、`Solaris Native CI` で main を指定して手動実行できます。
+公開済みリリースを配備する場合は同ワークフローの `release_tag` を指定できます。
+署名済み配備マニフェスト、タグのコミット、配備コントローラーからの祖先関係を先に確認し、リリースのソースで Solaris core を実行します。
+配備審査ではリリースとコントローラーの両方の SHA が一致する実行証跡を確認します。
+FreeBSD の隔離更新は本番と同じ旧版を起点にします。テスト VM の既存テンプレートを保全したまま新しい起点を準備する場合は `prepare_freebsd_upgrade_template.py --baseline <version> --stage` を使います。
 
 配備判定では、集約ゲートを通った同一SHAのマトリクス実行から、Solarisジョブの
 成功とOS別Artifactを照合します。Solarisを含むマトリクスが導入される前のリリースには、
