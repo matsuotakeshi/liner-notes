@@ -1,5 +1,8 @@
 """Cross-OS release-candidate set regression tests using synthetic artifacts."""
 import hashlib
+import io
+import os
+import zipfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_manifest import create
 from verify_release_set import APPARMOR_PLATFORM, SOLARIS_ARCHIVE, SOLARIS_PLATFORM, X86_CHECKS, X86_PLATFORMS, verify_set
 import release_manifest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+import package_reuse
 
 SHA = "a" * 40
 SPECS = {
@@ -54,6 +60,92 @@ def fixture(root, platform, source_sha=SHA, product_version="0.74"):
 
 
 class ReleaseSetTests(unittest.TestCase):
+    def test_incremental_set_preserves_source_and_still_verifies_package_bytes(self):
+        older = 'b' * 40
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            fixture(root, 'freebsd15')
+            fixture(root, 'rocky10')
+            debian = fixture(root, 'debian13', source_sha=older)
+            proof = {'platform': 'debian13', 'source_sha': older, 'input_sha256': 'd' * 64,
+                     'run_id': 10, 'run_attempt': 1, 'artifact_id': 20, 'artifact_digest': 'sha256:' + 'e' * 64}
+            (debian / 'VERIFIED-ORIGIN.json').write_text(json.dumps(proof), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Unexpected reuse'):
+                verify_set(root, SHA)
+            summary = verify_set(root, SHA, incremental=True)
+            self.assertEqual(summary['kind'], 'incremental-candidates')
+            self.assertEqual(summary['platforms']['debian13']['source_sha'], older)
+            self.assertEqual(summary['platforms']['debian13']['origin'], proof)
+            self.assertEqual(summary['platforms']['rocky10']['source_sha'], SHA)
+            (debian / SPECS['debian13']['liner-notes']).write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'failed checksum'):
+                verify_set(root, SHA, incremental=True)
+
+    def test_verified_package_is_carried_through_the_next_release_set(self):
+        platform = 'debian13'
+        origin_sha = 'b' * 40
+        account = {'id': package_reuse.REPOSITORY_ID}
+        old_run = {'id': 10, 'head_sha': origin_sha, 'run_attempt': 1, 'run_number': 10,
+                   'workflow_id': 5, 'head_branch': 'main', 'event': 'push',
+                   'repository': account, 'head_repository': account,
+                   'status': 'completed', 'conclusion': 'success'}
+        current = dict(old_run, id=11, head_sha=SHA, run_number=11)
+
+        def archive(run, name, artifact_id, files):
+            memory = io.BytesIO()
+            with zipfile.ZipFile(memory, 'w') as bundle:
+                for path in files:
+                    bundle.write(path, path.name)
+            data = memory.getvalue()
+            artifacts[run['id']] = {
+                'name': name, 'id': artifact_id, 'expired': False, 'size_in_bytes': len(data),
+                'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+                'workflow_run': {'id': run['id'], 'head_sha': run['head_sha'], 'head_branch': 'main',
+                                 'repository_id': account['id'], 'head_repository_id': account['id']},
+            }
+            archives[artifact_id] = data
+
+        def github(path, stdout=None):
+            if stdout is not None:
+                stdout.write(archives[int(path.split('/')[2])])
+            elif '/runs?branch=' in path:
+                record = old_run if f'head_sha={origin_sha}' in path else current
+                return {'total_count': 1, 'workflow_runs': [record]}
+            elif path.endswith('/artifacts?per_page=100'):
+                artifact = artifacts[int(path.split('/')[2])]
+                return {'total_count': 1, 'artifacts': [artifact]}
+            else:
+                return {'id': 5}
+
+        artifacts, archives = {}, {}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = fixture(root, platform, source_sha=origin_sha)
+            package_reuse.write_json(source / 'BUILD-INPUTS.json', {
+                'schema': 1, 'platform': platform, 'source_sha': origin_sha,
+                'run_attempt': 1, 'input_sha256': 'c' * 64,
+            })
+            archive(old_run, 'liner-notes-debian13-packages', 20, source.iterdir())
+            candidate = root / 'candidate'
+            candidate.mkdir()
+            package_reuse.write_json(candidate / '.inputs.json', {'key': 'c' * 64})
+            with patch.object(package_reuse, 'api', side_effect=github), \
+                 patch.object(package_reuse.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+                 patch.dict(os.environ, SOURCE_SHA=SHA, RUN_ATTEMPT='1'):
+                package_reuse.previous(platform, origin_sha, SHA, root / 'reference.json')
+                package_reuse.reuse(platform, root / 'reference.json', candidate)
+                archive(current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json'])
+                result = root / 'result'
+                result.mkdir()
+                package_reuse.collect(platform, SHA, result)
+                verified = package_reuse.read_json(result / 'VERIFIED-ORIGIN.json')
+                self.assertEqual(verified['source_sha'], origin_sha)
+                self.assertEqual(verified['artifact_id'], 20)
+                self.assertEqual(verified, package_reuse.read_json(root / 'reference.json'))
+                old_run['conclusion'] = 'failure'
+                with self.assertRaisesRegex(ValueError, 'Latest run'):
+                    package_reuse.previous(platform, origin_sha, SHA, root / 'absent.json')
+
     def test_x86_opt_in_requires_all_os_and_complete_exact_receipts(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)

@@ -6,6 +6,8 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 
+from incremental_scope import change_domain
+
 VERSION_FILE = 'docs/manual/manifest.json'
 DOC_METADATA = {
     VERSION_FILE, 'docs/manual/legacy-urls.json',
@@ -52,7 +54,7 @@ def changes(repo, base, head):
 
 def classify(repo, event, payload, ref):
     result = dict(schema=1, event=event, source_sha=git(repo, 'rev-parse', 'HEAD').decode().strip(),
-                  build=True, numbered_release=None,
+                  build=True, numbered_release=None, domain='full',
                   reason='manual, release or unknown event: full verification', files=[])
     if event not in {'pull_request', 'push'} or ref.startswith(('refs/tags/', 'refs/heads/release/')):
         return result
@@ -81,7 +83,11 @@ def classify(repo, event, payload, ref):
             reason = 'numbered-release'
         elif docs_only:
             reason = 'documentation-only'
-        result.update(build=not docs_only, numbered_release=numbered, reason=reason)
+        domain = 'full'
+        if not numbered and all(old in {'000000', '100644', '100755'} and
+                                new in {'000000', '100644', '100755'} for _, old, new in rows):
+            domain = change_domain(result['files'])
+        result.update(build=not docs_only, numbered_release=numbered, domain=domain, reason=reason)
     except (KeyError, TypeError, ValueError, subprocess.CalledProcessError) as exc:
         result['reason'] = 'comparison unavailable: full verification (' + type(exc).__name__ + ')'
     return result
@@ -93,6 +99,7 @@ def main():
     Path('ci-change-scope.json').write_text(json.dumps(result, ensure_ascii=True, indent=2) + '\n', encoding='utf-8')
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
         out.write('build=' + str(result['build']).lower() + '\n')
+        out.write('domain=' + result['domain'] + '\n')
         numbered = result['numbered_release']
         out.write('numbered_release=' + ('unknown' if numbered is None else str(numbered).lower()) + '\n')
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:

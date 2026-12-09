@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Real Git histories and workflow contracts for documentation-only CI."""
 import ast
+import hashlib
+import io
 import json
 import os
 import shutil
@@ -9,11 +11,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
 from change_scope import classify, documentation
+from native_receipts import matrix_for
+import package_reuse
 
 
 class HistoryTests(unittest.TestCase):
@@ -66,6 +72,41 @@ class HistoryTests(unittest.TestCase):
             self.assertIs(result['numbered_release'], True)
             self.assertTrue(result['build'])
             self.assertEqual(result['reason'], 'numbered-release')
+
+    def test_isolated_package_scope_and_mixed_source_fallback(self):
+        self.write('debian/rules', 'changed')
+        self.commit()
+        result = self.push()
+        self.assertEqual(result['domain'], 'debian')
+        self.assertTrue(result['build'])
+        selected = matrix_for('merge', result['domain'])['include']
+        self.assertEqual({row['target'] for row in selected}, {'debian13', 'debian12-i386'})
+        with self.assertRaises(ValueError):
+            matrix_for('release', result['domain'])
+        self.write('src/test.c', 'shared source changed too')
+        self.commit()
+        self.assertEqual(self.push()['domain'], 'full')
+
+    def test_peer_packaging_inputs_are_absent_from_the_actual_build_tree(self):
+        self.write('.gitignore', '/docs/book/\n')
+        self.write('debian/rules', 'debian build')
+        self.write('linux/rpm/liner-notes.spec', 'rocky build')
+        self.commit()
+        self.write('docs/book/index.html', 'manual')
+        with tempfile.TemporaryDirectory() as folder, patch.object(package_reuse, 'ROOT', self.repo):
+            root = Path(folder)
+            package_reuse.stage('rocky10', root / 'rpm-before')
+            package_reuse.stage('debian13', root / 'deb-before')
+            self.write('debian/rules', 'new debian build')
+            self.commit()
+            package_reuse.stage('rocky10', root / 'rpm-after')
+            package_reuse.stage('debian13', root / 'deb-after')
+            self.assertFalse((root / 'rpm-before/debian/rules').exists())
+            self.assertFalse((root / 'deb-before/linux/rpm/liner-notes.spec').exists())
+            self.assertEqual(package_reuse.source_fingerprint(root / 'rpm-before'),
+                             package_reuse.source_fingerprint(root / 'rpm-after'))
+            self.assertNotEqual(package_reuse.source_fingerprint(root / 'deb-before'),
+                                package_reuse.source_fingerprint(root / 'deb-after'))
 
     def test_invalid_version_change_does_not_select_a_profile(self):
         self.write('docs/manual/manifest.json', '{"version": "invalid"}')
@@ -164,6 +205,56 @@ class HistoryTests(unittest.TestCase):
         self.write('src/test.c', 'feature code')
         event['pull_request']['head']['sha'] = self.commit()
         self.assertTrue(classify(self.repo, 'pull_request', event, 'refs/pull/1/merge')['build'])
+
+
+class ReuseTests(unittest.TestCase):
+    def test_input_fingerprint_binds_source_mode_and_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / 'source.c'
+            source.write_text('original')
+            before = package_reuse.source_fingerprint(root)
+            source.write_text('changed')
+            self.assertNotEqual(before, package_reuse.source_fingerprint(root))
+
+    def test_reuse_records_original_sha_and_rejects_environment_mismatch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            previous = root / 'origin.json'
+            origin = {'platform': 'debian13', 'source_sha': 'a' * 40, 'input_sha256': 'c' * 64}
+            package_reuse.write_json(previous, origin)
+            package_reuse.write_json(root / '.inputs.json', {'key': 'b' * 64})
+            with self.assertRaisesRegex(ValueError, 'inputs changed'):
+                package_reuse.reuse('debian13', previous, root)
+            self.assertFalse((root / 'REUSED.json').exists())
+            package_reuse.write_json(root / '.inputs.json', {'key': 'c' * 64})
+            with patch.dict(os.environ, SOURCE_SHA='b' * 40, RUN_ATTEMPT='2'):
+                package_reuse.reuse('debian13', previous, root)
+            receipt = package_reuse.read_json(root / 'REUSED.json')
+            self.assertEqual(receipt['origin'], origin)
+            self.assertEqual(receipt['evaluation_sha'], 'b' * 40)
+            self.assertEqual(receipt['evaluation_attempt'], 2)
+
+    def test_download_verifies_digest_before_opening_archive(self):
+        for entry in ('BUILD-INPUTS.json', '../payload'):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, 'w') as bundle:
+                bundle.writestr(entry, '{}')
+            payload = data.getvalue()
+            item = {'id': 25, 'size_in_bytes': len(payload),
+                    'digest': 'sha256:' + hashlib.sha256(payload).hexdigest()}
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                with patch.object(package_reuse, 'api', side_effect=lambda path, stdout: stdout.write(payload)):
+                    with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                        package_reuse.extract_artifact(dict(item, digest='sha256:' + 'a' * 64), root)
+                    self.assertFalse(list(root.iterdir()))
+                    if entry.startswith('..'):
+                        with self.assertRaisesRegex(ValueError, 'Unsafe'):
+                            package_reuse.extract_artifact(item, root)
+                    else:
+                        package_reuse.extract_artifact(item, root)
+                        self.assertEqual(package_reuse.read_json(root / entry), {})
 
 
 def workflow(name):
