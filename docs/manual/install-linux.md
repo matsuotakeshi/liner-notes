@@ -85,7 +85,7 @@ SELinuxを無効にして解決する手順は採用しません。なお本体�
 
 v0.77候補の追加RPMは `liner-notes-selinux-0.3.1-2.el10.noarch.rpm` です。Rocky 10.2の最低基準は `selinux-policy-targeted 42.1.18-4.el10_2.4` です。事前に `rpm -q selinux-policy-targeted` と `getenforce` を確認してください。旧v0.76.4の配布ポリシーはこの10.2基準で登録に失敗します。10.2の新規導入は新RPMを直接使用し、正常導入済みの旧版からの更新はRocky 10.3で検証します。
 
-Release Setの通常の `freebsd15`・`rocky10`・`debian13` 候補は従来どおりです。
+正式候補のRelease Setに含まれる `freebsd15`・`rocky10`・`debian13` 候補は従来どおりです。
 任意RPMは `rocky10-selinux/` へ分け、独立した `RELEASE-MANIFEST.json`、`SHA256SUMS`、
 `BUILD-INFO.txt`とともに確認します。manifestの版は実RPMのVERSION-RELEASEです。
 検査ではRPMヘッダーの名前・版・noarch属性、ファイルサイズ・SHA-256、全候補の
@@ -250,7 +250,7 @@ dpkg-buildpackage -b -us -uc
 
 CIの同一ソースによるパッケージリビジョン更新試験は、設定・合成SQLiteデータ・ダミー鍵の保持確認です。旧版からの実データ移行、動作中サービスの無停止更新、バックアップからの復旧を保証するものではありません。DEBは検証候補として扱い、本番更新は別途判断してください。
 
-Debian 13のパッケージCIでは、導入済みdoctorモジュールに対して正常・破損設定、権限、WAL、秘密情報の非表示を含む全診断回帰を実行します。導入済みBBSが作ったblocks/structured形式の合成DBを導入済みCLIで検査し、内容・mode・更新時刻・ファイル一覧が変わらないことも確認します。既定設定の`--check-doors`検査と合わせ、ログとソースSHAを`doctor-debian13-evidence` Artifactへ保存します。これは使い捨てコンテナでの検証であり、Debian実機のsystemd常駐・再起動試験とは区別します。
+Debian 13のパッケージをCIで新たに生成する際は、導入済みdoctorモジュールに対して正常・破損設定、権限、WAL、秘密情報の非表示を含む全診断回帰を実行します。導入済みBBSが作ったblocks/structured形式の合成DBを導入済みCLIで検査し、内容・mode・更新時刻・ファイル一覧が変わらないことも確認します。既定設定の`--check-doors`検査と合わせ、ログとソースSHAを`doctor-debian13-evidence` Artifactへ保存します。これは使い捨てコンテナでの検証であり、Debian実機のsystemd常駐・再起動試験とは区別します。
 
 ## 任意のAppArmor DEB
 

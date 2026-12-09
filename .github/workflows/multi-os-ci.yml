@@ -15,6 +15,7 @@ on:
         default: merge
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: liner-notes-native-hosts
   cancel-in-progress: false
@@ -29,6 +30,7 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       profile: ${{ steps.matrix.outputs.profile }}
+      domain: ${{ steps.matrix.outputs.domain }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +41,9 @@ jobs:
         env:
           NUMBERED_RELEASE: ${{ needs.changes.outputs.numbered_release }}
           REQUESTED_PROFILE: ${{ inputs.profile }}
+          DOMAIN: ${{ needs.changes.outputs.domain }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME:$NUMBERED_RELEASE:$REQUESTED_PROFILE" in
@@ -47,9 +52,15 @@ jobs:
             workflow_dispatch:*:merge|workflow_dispatch:*:release) profile="$REQUESTED_PROFILE" ;;
             *) echo "::error::Cannot select a native profile for this main revision"; exit 1 ;;
           esac
-          echo "Native CI profile: **$profile**" >> "$GITHUB_STEP_SUMMARY"
-          echo "profile=$profile" >> "$GITHUB_OUTPUT"
-          python3 ci/native_receipts.py matrix "$profile" >> "$GITHUB_OUTPUT"
+          domain=full
+          if [[ "$GITHUB_EVENT_NAME" == push && "$profile" == merge && "${DOMAIN:-full}" != full ]]; then
+            if python3 ci/package_reuse.py native-baseline "$BEFORE"; then
+              domain="$DOMAIN"
+            fi
+          fi
+          echo "Native CI profile: **$profile**, scope: **$domain**" >> "$GITHUB_STEP_SUMMARY"
+          printf 'profile=%s\ndomain=%s\n' "$profile" "$domain" >> "$GITHUB_OUTPUT"
+          python3 ci/native_receipts.py matrix "$profile" --domain "$domain" >> "$GITHUB_OUTPUT"
   native:
     needs: [changes, plan]
     name: Native regression / ${{ matrix.target }}
@@ -121,7 +132,7 @@ jobs:
           test "$BUILD" = true
           test "$PLAN_RESULT" = success
           test "$NATIVE_RESULT" = success
-          echo "PASS: All native OS jobs passed on this exact commit."
+          echo "PASS: The selected native jobs passed on this exact commit."
       - uses: actions/checkout@v4
         if: ${{ needs.changes.outputs.build == 'true' }}
         with:
@@ -135,13 +146,22 @@ jobs:
         if: ${{ needs.changes.outputs.build == 'true' }}
         env:
           PROFILE: ${{ needs.plan.outputs.profile }}
-        run: python3 ci/native_receipts.py collect "$RUNNER_TEMP/native-gate-evidence" "$GITHUB_SHA" "$PROFILE"
+          DOMAIN: ${{ needs.plan.outputs.domain }}
+        run: python3 ci/native_receipts.py collect "$RUNNER_TEMP/native-gate-evidence" "$GITHUB_SHA" "$PROFILE" --domain "$DOMAIN"
       - uses: actions/upload-artifact@v4
-        if: ${{ needs.changes.outputs.build == 'true' }}
+        if: ${{ needs.changes.outputs.build == 'true' && needs.plan.outputs.domain == 'full' }}
         with:
           name: native-ci-results
           overwrite: true
           path: ${{ runner.temp }}/native-gate-evidence/results.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: ${{ needs.changes.outputs.build == 'true' && needs.plan.outputs.domain != 'full' }}
+        with:
+          name: native-ci-incremental-results
+          overwrite: true
+          path: ${{ runner.temp }}/native-gate-evidence/incremental-results.json
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4

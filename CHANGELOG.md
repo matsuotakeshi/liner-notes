@@ -2,6 +2,8 @@
 
 ## 0.77（未リリース）
 
+- 非採番マージの検証を変更対象OSに絞り、入力が一致したDebian・Rocky候補を元のSHA付きで増分Release Setに組み込む。
+
 - mainへの採番マージを検出すると全登録OSのrelease CIに切り替え、Release Setで同じSHAの試験証跡を照合する。
 
 - Solarisの日次CIを終了し、mainマージ後の回帰試験とOS別証跡を配備前確認に使う。Solaris単体の手動実行は利用可能。

@@ -8,6 +8,9 @@ on:
       numbered_release:
         description: Whether the release version changed in the comparison
         value: ${{ jobs.scope.outputs.numbered_release }}
+      domain:
+        description: An isolated platform dependency or full
+        value: ${{ jobs.scope.outputs.domain }}
 permissions:
   contents: read
 jobs:
@@ -17,6 +20,7 @@ jobs:
     outputs:
       build: ${{ steps.classify.outputs.build }}
       numbered_release: ${{ steps.classify.outputs.numbered_release }}
+      domain: ${{ steps.classify.outputs.domain }}
     steps:
       - uses: actions/checkout@v4
         with:

@@ -219,7 +219,8 @@ class PolicyTests(unittest.TestCase):
         root = "${{ runner.temp }}/native-gate-evidence"
         self.assertEqual(download["with"]["path"], root)
         self.assertIn('"$RUNNER_TEMP/native-gate-evidence"', verify["run"])
-        self.assertEqual(uploads, [root + "/results.json", root + "/release-fleet.json"])
+        self.assertEqual(uploads, [root + "/results.json", root + "/incremental-results.json",
+                                   root + "/release-fleet.json"])
 
     def test_scope_releases_guest_when_suite_raises(self):
         with patch.object(native_ci, "socket") as sockets:

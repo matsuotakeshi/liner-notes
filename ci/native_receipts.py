@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
+from incremental_scope import TARGETS
+
 BASE_TARGETS = ("freebsd", "rocky", "debian13")
 SUITES = {
     **dict.fromkeys((*BASE_TARGETS, "solaris"), "core"),
@@ -25,13 +27,22 @@ def suites_for(profile):
     raise ValueError("Unknown native CI profile")
 
 
-def matrix_for(profile):
-    return {"include": [{"target": target, "suite": suite}
-                        for target, suite in suites_for(profile).items()]}
-
-
-def collect(root, sha, profile="merge"):
+def selected_suites(profile, domain):
     suites = suites_for(profile)
+    if domain == "full":
+        return suites
+    if profile != "merge" or domain not in TARGETS:
+        raise ValueError("Only merge CI can use an isolated platform scope")
+    return {target: suites[target] for target in TARGETS[domain]}
+
+
+def matrix_for(profile, domain="full"):
+    return {"include": [{"target": target, "suite": suite}
+                        for target, suite in selected_suites(profile, domain).items()]}
+
+
+def collect(root, sha, profile="merge", domain="full"):
+    suites = selected_suites(profile, domain)
     expected = {f"native-ci-os-{target}" for target in suites}
     if {entry.name for entry in root.iterdir()} != expected:
         raise ValueError("Native evidence is missing or contains an unexpected OS")
@@ -81,10 +92,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     matrix = commands.add_parser("matrix")
     matrix.add_argument("profile", choices=("merge", "release"))
+    matrix.add_argument("--domain", default="full")
     aggregate = commands.add_parser("collect")
     aggregate.add_argument("root", type=Path)
     aggregate.add_argument("sha")
     aggregate.add_argument("profile", choices=("merge", "release"))
+    aggregate.add_argument("--domain", default="full")
     smoke = commands.add_parser("record-compiler-smoke")
     smoke.add_argument("root", type=Path)
     smoke.add_argument("sha")
@@ -95,10 +108,17 @@ def main():
     verify.add_argument("sha")
     args = parser.parse_args()
     if args.command == "matrix":
-        print("matrix=" + json.dumps(matrix_for(args.profile), separators=(",", ":")))
+        print("matrix=" + json.dumps(matrix_for(args.profile, args.domain), separators=(",", ":")))
     elif args.command == "collect":
-        results = collect(args.root, args.sha, args.profile)
-        write_json(args.root / "results.json", deploy_receipt(results, args.sha))
+        results = collect(args.root, args.sha, args.profile, args.domain)
+        if args.domain == "full":
+            write_json(args.root / "results.json", deploy_receipt(results, args.sha))
+        else:
+            write_json(args.root / "incremental-results.json", {
+                "source_sha": args.sha, "profile": args.profile, "domain": args.domain,
+                "results": results,
+                "outside_scope": sorted(set(SUITES) - set(results)),
+            })
         if args.profile == "release":
             write_json(args.root / "release-fleet.json",
                        {"profile": "release", "source_sha": args.sha, "results": results})

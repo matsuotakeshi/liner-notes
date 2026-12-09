@@ -225,24 +225,39 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
 
 
 def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False,
-               require_apparmor=False, require_x86=False, x86_evidence=None):
+               require_apparmor=False, require_x86=False, x86_evidence=None, incremental=False):
     if not HEX_SHA.fullmatch(source_sha):
         raise ValueError("A complete lowercase source SHA is required")
     base = Path(root).resolve(strict=True)
     if not base.is_dir():
         raise ValueError("Release set root must be a directory")
+    if incremental and (require_apparmor or require_solaris or require_x86):
+        raise ValueError("Release-only components require an exact source revision")
     versions = set()
     summary = {"schema": 1, "source_sha": source_sha, "platforms": {}}
+    if incremental:
+        summary["kind"] = "incremental-candidates"
     for platform in PLATFORMS:
         folder = base / platform
         if folder.is_symlink() or not folder.is_dir():
             raise ValueError("Missing/unsafe candidate platform: " + platform)
+        origin = folder / "VERIFIED-ORIGIN.json"
+        platform_sha = source_sha
+        reference = None
+        if origin.exists() or origin.is_symlink():
+            if not incremental or origin.is_symlink() or platform == "freebsd15":
+                raise ValueError("Unexpected reuse reference for " + platform)
+            reference = json.loads(origin.read_text(encoding="utf-8"))
+            platform_sha = reference["source_sha"]
+            if (reference.get("platform") != platform or not HEX_SHA.fullmatch(platform_sha)
+                    or platform_sha == source_sha or not re.fullmatch(r"[0-9a-f]{64}", reference["input_sha256"])):
+                raise ValueError("Invalid reuse reference for " + platform)
         metadata = verify(SimpleNamespace(
             manifest=str(folder / "RELEASE-MANIFEST.json"),
-            source_sha=source_sha, platform=platform, version=None))
+            source_sha=platform_sha, platform=platform, version=None))
         versions.add(metadata["version"].split("-", 1)[0])
         check_sha256sums(folder, metadata)
-        check_build_info(folder, source_sha)
+        check_build_info(folder, platform_sha)
         summary["platforms"][platform] = {
             "version": metadata["version"],
             "packages": {
@@ -250,6 +265,12 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
                 for name, data in metadata["packages"].items()
             },
         }
+        if incremental:
+            summary["platforms"][platform].update(source_sha=platform_sha, reused=reference is not None)
+            if reference:
+                summary["platforms"][platform]["origin"] = reference
+    if incremental and not any(row["reused"] for row in summary["platforms"].values()):
+        raise ValueError("An incremental candidate set must contain verified reuse")
     if len(versions) != 1:
         raise ValueError("Incompatible base versions across OS packages")
     summary["version"] = versions.pop()
@@ -328,6 +349,8 @@ def main():
     p.add_argument("--root", required=True)
     p.add_argument("--source-sha", required=True)
     p.add_argument("--output")
+    p.add_argument("--incremental", action="store_true",
+                   help="Assemble an ordinary candidate set with verified original revisions")
     p.add_argument("--require-selinux", action="store_true",
                    help="Reject a release set without its exact-SHA optional policy RPM")
     p.add_argument("--require-solaris", action="store_true",
@@ -344,7 +367,8 @@ def main():
     try:
         result = verify_set(args.root, args.source_sha, args.require_selinux,
                             require_solaris=args.require_solaris, require_apparmor=args.require_apparmor,
-                            require_x86=args.require_x86, x86_evidence=args.x86_evidence)
+                            require_x86=args.require_x86, x86_evidence=args.x86_evidence,
+                            incremental=args.incremental)
         if args.x86_records:
             write_x86_records(args.x86_records, result)
         if args.output:
@@ -354,7 +378,7 @@ def main():
             with dest.open("x", encoding="utf-8") as stream:
                 json.dump(result, stream, indent=2, sort_keys=True)
                 stream.write("\n")
-        print("PASS: all three OS release-candidate manifests agree on " +
+        print("PASS: checked all three OS candidate manifests for " +
               result["source_sha"] + " version " + result["version"])
         print("SELinux component: " + ("verified " + result["components"]["rocky10-selinux"]["version"]
               if "rocky10-selinux" in result["components"] else "not included; no policy RPM verified"))

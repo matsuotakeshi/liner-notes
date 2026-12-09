@@ -49,6 +49,7 @@ jobs:
     outputs:
       build: ${{ steps.scope.outputs.build }}
       numbered_release: ${{ steps.scope.outputs.numbered_release }}
+      allow_incremental: ${{ steps.scope.outputs.allow_incremental }}
     steps:
       - name: Read the triggering package workflow's scope receipt
         if: ${{ github.event_name == 'workflow_run' }}
@@ -82,6 +83,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('build=' + str(build).lower() + '\n')
               output.write('numbered_release=' + str(numbered_release).lower() + '\n')
+              allow = os.environ['EVENT'] == 'workflow_run' and not numbered_release
+              output.write('allow_incremental=' + str(allow).lower() + '\n')
           if not build:
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
                   summary.write('Documentation-only: no package artifacts produced; release-set verification is not applicable.\n')
@@ -106,14 +109,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Collect the exact-main package artifact for this OS
+      - name: Collect the current or verified original package artifact for this OS
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
           PLATFORM: ${{ matrix.platform }}
           WORKFLOW: ${{ matrix.workflow }}
+          ALLOW_INCREMENTAL: ${{ needs.changes.outputs.allow_incremental }}
         run: |
           set -euo pipefail
           source ci/release_collect.sh
@@ -149,6 +154,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.source_sha || github.event.workflow_run.head_sha }}
           REQUIRE_FLEET: ${{ needs.changes.outputs.numbered_release == 'true' || inputs.require_fleet || false }}
+          ALLOW_INCREMENTAL: ${{ needs.changes.outputs.allow_incremental }}
           REQUIRE_SELINUX: ${{ github.event_name == 'workflow_dispatch' && inputs.require_selinux || false }}
           REQUIRE_APPARMOR: ${{ github.event_name == 'workflow_dispatch' && inputs.require_apparmor || false }}
           REQUIRE_SOLARIS: ${{ github.event_name == 'workflow_dispatch' && inputs.require_solaris || false }}
@@ -165,6 +171,7 @@ jobs:
             mv candidates/release-fleet/release-fleet.json RELEASE-FLEET.json
             rmdir candidates/release-fleet
           fi
+          incremental=false
           for pair in freebsd15:freebsd-package.yml rocky10:rocky-package.yml debian13:debian-package.yml; do
             platform="${pair%:*}"
             workflow="${pair#*:}"
@@ -180,7 +187,15 @@ jobs:
               exit 1
             fi
             mv "$folder" "candidates/$platform"
-            cat "candidates/$platform/source-run.txt" >> RELEASE-SOURCES.txt
+            if [[ -f "candidates/$platform/VERIFIED-ORIGIN.json" ]]; then
+              test "$ALLOW_INCREMENTAL" = true
+              incremental=true
+              jq -er --arg repo "$GITHUB_REPOSITORY" \
+                '"\(.platform) \(.source_sha) https://github.com/\($repo)/actions/runs/\(.run_id)"' \
+                "candidates/$platform/VERIFIED-ORIGIN.json" >> RELEASE-SOURCES.txt
+            else
+              cat "candidates/$platform/source-run.txt" >> RELEASE-SOURCES.txt
+            fi
             rm "candidates/$platform/source-run.txt" "candidates/$platform/source-attempt.txt"
           done
           # The optional policy has its own version and artifact. Never borrow
@@ -253,8 +268,14 @@ jobs:
           fi
           # A moving main must never be accepted as the current release set.
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$SOURCE_SHA"
+          output=RELEASE-SET.json
+          if [[ "$incremental" == true ]]; then
+            optional_args+=(--incremental)
+            output=INCREMENTAL-RELEASE-SET.json
+          fi
           python3 scripts/verify_release_set.py --root candidates \
-            --source-sha "$SOURCE_SHA" --output RELEASE-SET.json "${optional_args[@]}"
+            --source-sha "$SOURCE_SHA" --output "$output" "${optional_args[@]}"
+          echo "incremental=$incremental" >> "$GITHUB_OUTPUT"
       - name: Verify the exact files in the public x86 companion ZIP
         if: ${{ steps.audit.outputs.x86_notes == 'true' }}
         run: |
@@ -263,6 +284,7 @@ jobs:
             --receipts x86-acceptance --output liner-notes-v0.77-x86-conditions.zip
           sha256sum liner-notes-v0.77-x86-conditions.zip > x86-conditions.sha256
       - name: Save verified release-set receipt (no packages are deployed)
+        if: ${{ steps.audit.outputs.incremental == 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: liner-notes-release-set-receipt
@@ -271,6 +293,17 @@ jobs:
             RELEASE-SET.json
             RELEASE-SOURCES.txt
             RELEASE-FLEET.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save the incremental candidate set and original revisions
+        if: ${{ steps.audit.outputs.incremental == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: liner-notes-incremental-release-set
+          overwrite: true
+          path: |
+            INCREMENTAL-RELEASE-SET.json
+            RELEASE-SOURCES.txt
           if-no-files-found: error
           retention-days: 30
       - name: Save the verified operator notes, Ports packages and per-OS receipts

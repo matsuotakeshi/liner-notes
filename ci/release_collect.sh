@@ -63,7 +63,17 @@ fetch_platform() {
     return 1
   fi
   mkdir -p "candidates/$platform"
-  gh run download "$run_id" --name "$artifact" --dir "candidates/$platform"
+  local incremental_result=3
+  if [[ "${ALLOW_INCREMENTAL:-false}" == true && "$platform" =~ ^(debian13|rocky10)$ ]]; then
+    incremental_result=0
+    python3 ci/package_reuse.py collect "$platform" "$SOURCE_SHA" "candidates/$platform" ||
+      incremental_result=$?
+  fi
+  case "$incremental_result" in
+    0) ;;
+    3) gh run download "$run_id" --name "$artifact" --dir "candidates/$platform" ;;
+    *) return "$incremental_result" ;;
+  esac
   fetched_run_id="$run_id"
   fetched_run_attempt="$run_attempt"
   echo "$platform source=$SOURCE_SHA run=$run_id"

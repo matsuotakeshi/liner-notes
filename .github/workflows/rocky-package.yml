@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -18,12 +19,13 @@ jobs:
     uses: ./.github/workflows/change-scope.yml
   build-rpm:
     needs: changes
-    if: ${{ needs.changes.outputs.build == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.domain != 'debian') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Test candidate artifact integrity checks
         run: python3 tests/test_release_manifest.py
@@ -39,19 +41,57 @@ jobs:
         run: |
           set -euo pipefail
           { git ls-files; find docs/book -type f; } | LC_ALL=C sort -u > SOURCE-MANIFEST
-      - name: Build 3 RPMs inside disposable Rocky Linux 10
+      - name: Select exact or incremental package inputs
+        id: inputs
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBERED_RELEASE: ${{ needs.changes.outputs.numbered_release }}
+          DOMAIN: ${{ needs.changes.outputs.domain }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/rpm-artifacts"
+          workspace="$GITHUB_WORKSPACE"
+          previous="$(mktemp -d "$RUNNER_TEMP/rocky10-previous.XXXXXX")"
+          if [[ "$NUMBERED_RELEASE" == false && "$GITHUB_EVENT_NAME" =~ ^(push|pull_request)$ ]]; then
+            workspace="$RUNNER_TEMP/rocky10-source"
+            python3 ci/package_reuse.py stage rocky10 "$workspace"
+            if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 && "$DOMAIN" == debian ]]; then
+              python3 ci/package_reuse.py previous rocky10 "$BEFORE" "$GITHUB_SHA" "$previous/origin.json" ||
+                echo "No reusable baseline; build and test this candidate."
+            fi
+          fi
+          printf 'workspace=%s\nprevious=%s\n' "$workspace" "$previous" >> "$GITHUB_OUTPUT"
+      - name: Build 3 RPMs inside disposable Rocky Linux 10
+        id: candidate
+        shell: bash
+        env:
+          SOURCE_DIR: ${{ steps.inputs.outputs.workspace }}
+          PREVIOUS_DIR: ${{ steps.inputs.outputs.previous }}
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d "$RUNNER_TEMP/rpm-artifacts.XXXXXX")"
+          printf 'output=%s\n' "$out" >> "$GITHUB_OUTPUT"
+          docker pull rockylinux/rockylinux:10
+          image="$(docker image inspect --format '{{.Id}}' rockylinux/rockylinux:10)"
           docker run --rm \
-            -e "SOURCE_SHA=$GITHUB_SHA" \
-            -v "$GITHUB_WORKSPACE:/source:ro" \
-            -v "$RUNNER_TEMP/rpm-artifacts:/out" \
-            rockylinux/rockylinux:10 bash -euc '
+            -e "SOURCE_SHA=$GITHUB_SHA" -e "RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" -e "IMAGE_ID=$image" \
+            -e "MEASURE_INPUTS=$([[ "$SOURCE_DIR" != "$GITHUB_WORKSPACE" ]] && echo yes || echo no)" \
+            -v "$SOURCE_DIR:/source:ro" -v "$PREVIOUS_DIR:/previous:ro" \
+            -v "$out:/out" \
+            "$image" bash -euc '
               dnf install -y --setopt=install_weak_deps=False \
                 python3 clang make openssl-devel sqlite-devel libssh-devel \
                 rpm-build systemd-rpm-macros tar gzip
+              if [[ "$MEASURE_INPUTS" == yes ]]; then
+                dnf install -y --setopt=install_weak_deps=False epel-release
+                dnf makecache
+                if python3 /source/ci/package_reuse.py snapshot rocky10 /source "$IMAGE_ID" /out/.inputs.json &&
+                   [[ -f /previous/origin.json ]] &&
+                   python3 /source/ci/package_reuse.py reuse rocky10 /previous/origin.json /out; then
+                  exit 0
+                fi
+              fi
               mkdir -p /build/liner-notes
               cp -a /source/. /build/liner-notes/
               cd /build/liner-notes
@@ -93,15 +133,33 @@ jobs:
               sha256sum -- *.rpm > SHA256SUMS
               sha256sum -c SHA256SUMS
               printf "source_sha=%s\nbase=rockylinux:10\n" "$SOURCE_SHA" > BUILD-INFO.txt
+              if [[ -f /out/.inputs.json ]]; then
+                python3 /source/ci/package_reuse.py attest rocky10 /out ||
+                  echo "Unable to attest environment for reuse."
+              fi
             '
+          if [[ -f "$out/REUSED.json" ]]; then
+            echo 'reused=true' >> "$GITHUB_OUTPUT"
+            echo "Reused a verified package with matching source and environment inputs." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload inspected RPM candidates (not a release)
+        if: ${{ steps.candidate.outputs.reused != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: liner-notes-rocky10-packages
           path: |
-            ${{ runner.temp }}/rpm-artifacts/*.rpm
-            ${{ runner.temp }}/rpm-artifacts/SHA256SUMS
-            ${{ runner.temp }}/rpm-artifacts/RELEASE-MANIFEST.json
-            ${{ runner.temp }}/rpm-artifacts/BUILD-INFO.txt
+            ${{ steps.candidate.outputs.output }}/*.rpm
+            ${{ steps.candidate.outputs.output }}/SHA256SUMS
+            ${{ steps.candidate.outputs.output }}/RELEASE-MANIFEST.json
+            ${{ steps.candidate.outputs.output }}/BUILD-INFO.txt
+            ${{ steps.candidate.outputs.output }}/BUILD-INPUTS.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve the verified original package reference
+        if: ${{ steps.candidate.outputs.reused == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: incremental-origin-rocky10
+          path: ${{ steps.candidate.outputs.output }}/REUSED.json
           if-no-files-found: error
           retention-days: 14
