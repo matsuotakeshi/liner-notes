@@ -1,0 +1,1 @@
+${ITEM_ID}  ${ITEM_SIZE} bytes  @IF ROW_ACTIVE@Receiving@ELSE@Ready@ENDIF@  ${ITEM_TITLE}

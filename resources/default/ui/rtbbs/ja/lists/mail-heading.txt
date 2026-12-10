@@ -1,0 +1,1 @@
+@IF LIST_SEARCH@メール題名・本文検索: ${LIST_QUERY} （未読${LIST_UNREAD_COUNT}件）@ELSE@メール一覧（未読 ${LIST_UNREAD_COUNT} 通、既読欄: 0未読/1既読）@ENDIF@

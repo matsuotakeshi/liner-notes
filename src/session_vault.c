@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -21,6 +22,51 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <openssl/crypto.h>
+
+int session_display_vault_detail(Session *s,const VaultQueryDetail *detail,int ansi,char *text,size_t capacity) {
+    const VaultEntry *file=&detail->entry;
+    char hash[65];
+    vault_hex(file->sha256,hash);
+    const DisplayListRow row={.id=file->id,.size=file->size,.title=file->name,.author=file->publisher,
+        .description=file->description,.category=*file->category?file->category:"-",.protocol=detail->protocol,
+        .ascii=file->ascii,.sha256=hash};
+    return session_display_render_menu(s,DISPLAY_FILE_DETAIL,&(DisplayMenuView){.row=&row},ansi,text,capacity);
+}
+
+int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
+    if(!session_rtbbs_display_available(s))return 0;
+    Ui *ui=&rtbbs(s)->presentation.ui;
+    int paginate=rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->reading.reader.automatic;
+    char text[DISPLAY_OUTPUT_MAX];
+    if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
+        if(!session_display_vault_detail(s,&page->data.file_detail,!paginate,text,sizeof(text)))return 0;
+        if(ui->view!=UI_FILES) { ui->view=UI_FILES;ui->next=0;ui->file_mode=VAULT_LIST_ALL; }
+    } else if(page->kind==OPERATION_PAGE_FILES) {
+        const VaultQueryFiles *data=&page->data.files;
+        VaultListingKind mode=page->vault.kind;
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        session_display_vault_rows(data,rows);
+        DisplayListView view={.query=page->vault.argument,.search=mode==VAULT_LIST_SEARCH,
+            .scoped=mode==VAULT_LIST_SCOPE,.news=mode==VAULT_LIST_NEWS,.next=data->next,.show_footer=1};
+        if(!session_display_render_list(s,DISPLAY_FILE_ROWS,view,rows,data->count,!paginate,text,sizeof(text)))return 0;
+        ui->view=UI_FILES;ui->next=data->next;ui->file_mode=mode;
+        snprintf(ui->file_query,sizeof(ui->file_query),"%s",page->vault.argument);
+    } else return 0;
+    session_rtbbs_queue_display(s,text,paginate);
+    return 1;
+}
+
+static int render_children(Session *s,const OperationPage *page) {
+    if(page->kind!=OPERATION_PAGE_FILE_CHILDREN || !session_rtbbs_display_available(s))return 0;
+    const VaultQueryChildren *children=&page->data.file_children;
+    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
+    for(size_t i=0;i<children->count;i++) {
+        const VaultQueryChild *child=&children->rows[i];
+        rows[i]=(DisplayListRow){.number=(unsigned)i+1,.title=child->name,.description=child->display};
+    }
+    DisplayListView view={.path=page->vault.argument,.next=children->next,.show_footer=1};
+    return session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,view,rows,children->count);
+}
 
 int session_impl_vault_command(Session *s,char *line) {
     if(!strcmp(line,"FILES") || !strncmp(line,"FILES ",6) || !strncmp(line,"FILE ",5) ||
@@ -74,7 +120,10 @@ int session_impl_vault_command(Session *s,char *line) {
             if(!*argument || strlen(argument)>((q.action==VAULT_CMD_SEARCH || q.action==VAULT_CMD_NEWS)?129u:48u) || !session_impl_safe_text(argument))goto vault_syntax;
             if(q.action==VAULT_CMD_SEARCH || q.action==VAULT_CMD_NEWS)strcpy(q.body,argument);else strcpy(q.title,argument);
         }
-        session_impl_submit(s,&q);return 1;
+        if(q.action==VAULT_CMD_LIST || q.action==VAULT_CMD_SEARCH || q.action==VAULT_CMD_IN ||
+           q.action==VAULT_CMD_NEWS || q.action==VAULT_CMD_INFO)session_rtbbs_submit_display(s,&q);
+        else session_impl_submit(s,&q);
+        return 1;
     vault_syntax:
         session_impl_emit(s,"ERR vault syntax\r\n");return 1;
     }
@@ -86,7 +135,8 @@ int session_impl_vault_children_result(Session *s,const BoardResult *completion,
     (void)now;
     if(completion->feedback.file_children) {
         vault_children_begin(&rtbbs(s)->files.vault);for(unsigned i=0;i<completion->feedback.child_count && i<16;i++)vault_children_row(&rtbbs(s)->files.vault,i+1,completion->feedback.children[i]);rtbbs(s)->files.vault.next=completion->feedback.child_next;
-        session_impl_queue_text(s,completion->text);session_impl_prompt(s);return 1;
+        if(!render_children(s,&completion->page))session_impl_queue_text(s,completion->text);
+        session_impl_prompt(s);return 1;
     }
 
     return 0;

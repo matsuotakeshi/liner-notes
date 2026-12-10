@@ -1,0 +1,4 @@
+VS | ファイル情報
+@RULE@
+#${ITEM_ID} ${ITEM_SIZE}  ${ITEM_TITLE} (${ROW_AUTHOR})
+${ROW_DESCRIPTION}

@@ -1,0 +1,1 @@
+@IF LIST_SEARCH@Mail subject/body search: ${LIST_QUERY} (${LIST_UNREAD_COUNT} unread)@ELSE@Mail list (${LIST_UNREAD_COUNT} unread; read column: 0 unread/1 read)@ENDIF@

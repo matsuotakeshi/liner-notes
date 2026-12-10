@@ -54,7 +54,7 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     if(completion->auth) { rtbbs(s)->presentation.classic_input=0;rtbbs(s)->presentation.classic_id=0;rtbbs(s)->presentation.classic_area=CM_MAIN;check_traversal_reset(&rtbbs(s)->reading.check); }
     if(session_impl_vault_edit_result(s,completion,now))return;
     if(session_impl_message_result(s,completion,now))return;
-    if(session_impl_mail_result(s,completion,now))return;
+    if(session_impl_mail_result(s,completion,view))return;
     if(session_impl_chat_result(s,completion,now))return;
     if(session_impl_transfer_result(s,completion,now))return;
     if(session_impl_binary_result(s,completion,now))return;

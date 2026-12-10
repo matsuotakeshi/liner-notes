@@ -311,6 +311,11 @@ def check_service_lists(root):
                        check=True, capture_output=True)
     subprocess.run([vaultctl, "import-in", vault, "DIR8", source, "Last.txt", "Last directory guide"],
                    check=True, capture_output=True)
+    for i in range(9):
+        subprocess.run([vaultctl, "import-in", vault, "UTILITY", source, f"Extra{i}.txt", "extra"],
+                       check=True, capture_output=True)
+    subprocess.run([vaultctl, "import-in", vault, "PRIVATE", source, "Hidden-Extra.txt", "private"],
+                   check=True, capture_output=True)
     password = "services-only-8732"
     body = b"attachment data"
     digest = hashlib.sha256(body).hexdigest()
@@ -321,8 +326,6 @@ def check_service_lists(root):
         auth(reader, "reader", create=True, password=password)
         article = post(author, "Cover fixture", "Body from cover")
         post(author, "Nested page", "Body from page", article)
-        mid = send_mail(author, "reader", "Subject @BOLD@ ${ITEM_ID}", "Body from author")
-        send_mail(author, "author", "Owner-only mail", "Unrelated private body")
         owner = []
         for user, names in (("reader", [f"owned-{i}.bin" for i in range(9)]), ("author", ["foreign.bin"])):
             with closing(MailConnector("127.0.0.1", server.port, user, password)) as client:
@@ -332,6 +335,19 @@ def check_service_lists(root):
                     client.finish(fid)
                     if user == "reader":
                         owner.append(fid)
+                    else:
+                        attachment = fid
+        author.send(b"MAIL SEND reader Subject @BOLD@ ${ITEM_ID}\r\n")
+        author.expect(b"MAIL EDIT end with . or /CANCEL")
+        author.send(f"/ATTACH {attachment}\r\n".encode())
+        author.expect(f"MAIL ATTACHMENT {attachment}".encode())
+        mail_text = "Body from author @BOLD@ ${ITEM_ID}\r\n" + "".join(
+            f"Mail line {line}\r\n" for line in range(1, 19))
+        author.send(mail_text.encode() + b".\r\n")
+        sent = author.line()
+        assert sent.startswith(b"MAIL SENT "), sent
+        mid = int(sent.split()[-1])
+        send_mail(author, "author", "Owner-only mail", "Unrelated private body")
         assert any(row.startswith(f"MAIL ROW {mid} ".encode()) for row in raw_mail(reader))
         assert len(raw_mail_files(reader)) == len(owner)
 
@@ -345,17 +361,62 @@ def check_service_lists(root):
     put(local, "common/en/lists/file-row.txt", "Vault file ${ITEM_ID}: ${ITEM_TITLE} / ${ROW_DESCRIPTION}\n")
     put(local, "ui/wani-bbs/en/reader/article-heading.txt",
         "@IF IS_FLAT@Flat@ELSE@@IF IS_PAGES@Page@ELSE@Cover@ENDIF@@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, "common/en/files/detail.txt", "Detail ${ITEM_ID}: ${ROW_DESCRIPTION}\n")
+    put(local, "ui/rtbbs/en/lists/mail-row.txt", "RT mail ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/reader/mail-heading.txt", "RT opened ${ITEM_ID}\n")
+    put(local, "ui/rtbbs/en/reader/mail-attachment.txt", "Delivered ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/lists/attachment-row.txt", "RT owned ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/lists/file-row.txt", "RT file ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/lists/directory-row.txt", "RT child ${ROW_NUMBER}: ${ITEM_TITLE}\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
-    for profile, gate, main in (("mmm", b"LOGIN>> ", b"MAIN>> "),
+    for profile, gate, main in (("rtbbs", b"] > ", b"] > "),
+                                ("mmm", b"LOGIN>> ", b"MAIN>> "),
                                 ("wani-bbs", b"Login> ", b"/> "),
                                 ("wwiv", b"WWIV Login: ", b"[1][General]: ")):
         with closing(Server(runtime, board, members=members, vault=vault, telnet=True, menu=True,
                             language="en", options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
                 closing(Client(server.port)) as client:
             client.until(gate)
-            client.cmd("LOGIN reader", b"Password> ")
+            client.cmd("LOGIN reader", b"> " if profile == "rtbbs" else b"Password> ")
             client.cmd(password, main)
-            if profile == "mmm":
+            if profile == "rtbbs":
+                mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
+                vault_menu = b"Vault (L list/U upload/D download/B batch/N date/I info/DIR/CD/number select/+/0 parent] > "
+                inbox = client.cmd("MAIL", mail)
+                assert f"RT mail {mid}: Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox and b"Owner-only mail" not in inbox, inbox
+                opened = client.cmd(f"READ {mid}", mail)
+                assert f"RT opened {mid}".encode() in opened and b"Body from author @BOLD@ ${ITEM_ID}" in opened and b"End mail" in opened, opened
+                assert f"Delivered {attachment}: foreign.bin".encode() in opened, opened
+                files = client.cmd("FILES", mail)
+                assert len(re.findall(rb"(?m)^RT owned ", files)) == 8 and b"foreign.bin" not in files, files
+                cursor = re.search(rb"Next: MAIL FILES (\d+)", files)
+                assert cursor and int(cursor[1]), files
+                tail = client.cmd(b"FILES " + cursor[1], mail)
+                assert f"RT owned {owner[-1]}: owned-8.bin".encode() in tail and b"Next: MAIL FILES 0" in tail, tail
+                client.cmd("0", main)
+                resize(client, 80, 12)
+                client.cmd("PAGER ON", main)
+                first_page = client.cmd(f"MAIL READ {mid}", b"[Enter/Q/OFF]> ")
+                assert f"RT opened {mid}".encode() in first_page and b"Mail line 18" not in first_page, first_page
+                remaining = client.cmd("OFF", mail)
+                assert b"Mail line 18" in remaining and b"End mail" in remaining, remaining
+                client.cmd("0", main)
+                client.cmd("PAGER OFF", main)
+                resize(client, 80, 24)
+                client.cmd("VAULT", vault_menu)
+                first = client.cmd("FILESEARCH Extra", vault_menu)
+                assert first.count(b"RT file ") == 8 and b"Vault search: Extra" in first, first
+                second = client.cmd("+", vault_menu)
+                assert b"Vault search: Extra" in second and b"Extra8.txt" in second and b"Hidden-Extra.txt" not in first + second, second
+                detail = client.cmd("FILE 1", vault_menu)
+                assert b"Utility documentation" in detail and hashlib.sha256(source.read_bytes()).hexdigest().encode() in detail, detail
+                dirs = client.cmd("DIR", vault_menu)
+                selection = re.search(rb"(?m)^RT child (\d+): UTILITY", dirs)
+                assert selection and b"PRIVATE" not in dirs, dirs
+                client.cmd(selection[1], vault_menu)
+                scope = client.cmd("L", vault_menu)
+                assert b"Category: UTILITY" in scope and b"Guide.txt" in scope and b"Last.txt" not in scope, scope
+            elif profile == "mmm":
                 mail, filer = b"MAIL>> ", b"FILER>> "
                 inbox = client.cmd("mail", mail)
                 assert f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox, inbox
@@ -377,6 +438,7 @@ def check_service_lists(root):
                 client.cmd("cd UTILITY", filer)
                 listing = client.cmd("list", filer)
                 assert b"Vault file 1: Guide.txt / Utility documentation" in listing, listing
+                assert b"Detail 1: Utility documentation" in client.cmd("info 1", filer)
             elif profile == "wani-bbs":
                 client.cmd("b General", b"/board/1> ")
                 cover = client.cmd(str(article), b"/board/1 read> ")

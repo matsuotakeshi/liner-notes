@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=79 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=93 };
 
 typedef struct {
     char *source;
@@ -63,7 +63,9 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_FILES_FOOTER]="lists/files-footer.txt",
     [DISPLAY_DIRECTORIES_HEADING]="lists/directories-heading.txt", [DISPLAY_DIRECTORIES_ROW]="lists/directory-row.txt",
     [DISPLAY_DIRECTORIES_FOOTER]="lists/directories-footer.txt",
-    [DISPLAY_READER_HEADING]="reader/article-heading.txt", [DISPLAY_READER_END]="reader/article-end.txt"
+    [DISPLAY_READER_HEADING]="reader/article-heading.txt", [DISPLAY_READER_END]="reader/article-end.txt",
+    [DISPLAY_MAIL_LIST_FOOTER]="lists/mail-footer.txt", [DISPLAY_MAIL_MESSAGE_ATTACHMENT]="reader/mail-attachment.txt",
+    [DISPLAY_MAIL_MESSAGE_END]="reader/mail-end.txt", [DISPLAY_FILE_DETAIL]="files/detail.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -167,6 +169,20 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[76]=(DisplayValue){"LIST_NEXT",DISPLAY_NUMBER,{.number=list->next}};
     values[77]=(DisplayValue){"ROW_HAS_NUMBER",DISPLAY_FLAG,{.flag=row && row->number!=0}};
     values[78]=(DisplayValue){"HAS_FILE_LOCATION",DISPLAY_FLAG,{.flag=path!=NULL}};
+    values[79]=(DisplayValue){"LIST_QUERY",DISPLAY_TEXT,{.text=list->query}};
+    values[80]=(DisplayValue){"LIST_UNREAD_COUNT",DISPLAY_NUMBER,{.number=list->unread_count}};
+    values[81]=(DisplayValue){"LIST_SEARCH",DISPLAY_FLAG,{.flag=list->search}};
+    values[82]=(DisplayValue){"LIST_SCOPED",DISPLAY_FLAG,{.flag=list->scoped}};
+    values[83]=(DisplayValue){"LIST_NEWS",DISPLAY_FLAG,{.flag=list->news}};
+    values[84]=(DisplayValue){"ROW_READ_VALUE",DISPLAY_NUMBER,{.number=row && !row->unread}};
+    values[85]=(DisplayValue){"ROW_ACTIVE",DISPLAY_FLAG,{.flag=row && row->active}};
+    values[86]=(DisplayValue){"ROW_ASCII",DISPLAY_FLAG,{.flag=row && row->ascii}};
+    values[87]=(DisplayValue){"ROW_DOWNLOADS",DISPLAY_NUMBER,{.number=row?row->downloads:0}};
+    values[88]=(DisplayValue){"ROW_CATEGORY",DISPLAY_TEXT,{.text=row?row->category:NULL}};
+    values[89]=(DisplayValue){"ROW_PROTOCOL",DISPLAY_TEXT,{.text=row?row->protocol:NULL}};
+    values[90]=(DisplayValue){"ROW_SHA256",DISPLAY_TEXT,{.text=row?row->sha256:NULL}};
+    values[91]=(DisplayValue){"ROW_PARENT_ID",DISPLAY_NUMBER,{.number=row?row->parent:0}};
+    values[92]=(DisplayValue){"ROW_HAS_PROTOCOL",DISPLAY_FLAG,{.flag=row && row->protocol && *row->protocol}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

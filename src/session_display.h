@@ -19,6 +19,11 @@ int session_display_render_list(Session *,DisplayListKind,DisplayListView,const 
                                 int ansi,char *,size_t);
 int session_display_emit_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t);
 int session_display_emit_boards(Session *,const ArticleBoardsPage *,uint32_t parent,int map);
+int session_display_render_menu(Session *,DisplayScreen,const DisplayMenuView *,int ansi,char *,size_t);
+void session_display_mail_rows(const MailPage *,DisplayListRow [DISPLAY_LIST_MAX]);
+void session_display_attachment_rows(const MailFilePage *,DisplayListRow [DISPLAY_LIST_MAX]);
+void session_display_vault_rows(const VaultQueryFiles *,DisplayListRow [DISPLAY_LIST_MAX]);
+int session_display_vault_detail(Session *,const VaultQueryDetail *,int ansi,char *,size_t);
 int session_display_render(Session *,DisplayScreen,int ansi,char *,size_t);
 int session_display_default_language(const char *,Language *,int allow_fallback);
 void session_display_init_language(Session *);

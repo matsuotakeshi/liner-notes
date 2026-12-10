@@ -95,7 +95,7 @@ Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一
 | 記事一覧 | `lists/articles-heading.txt`、`lists/article-row.txt`、`lists/articles-footer.txt` |
 | RTBBSの記事ツリー | `lists/tree-heading.txt`、`lists/tree-row.txt`、`lists/tree-footer.txt` |
 | MMM、MASH、KTBBSの巡回一覧 | `lists/scan-heading.txt`、`lists/scan-row.txt`、`lists/scan-footer.txt` |
-| メール一覧 | `lists/mail-heading.txt`、`lists/mail-row.txt` |
+| メール一覧 | `lists/mail-heading.txt`、`lists/mail-row.txt`、`lists/mail-footer.txt` |
 | 添付一覧 | `lists/attachments-heading.txt`、`lists/attachment-row.txt`、`lists/attachments-footer.txt` |
 | 保管庫のファイル一覧 | `lists/files-heading.txt`、`lists/file-row.txt`、`lists/files-footer.txt` |
 | 保管庫のディレクトリ一覧 | `lists/directories-heading.txt`、`lists/directory-row.txt`、`lists/directories-footer.txt` |
@@ -111,6 +111,10 @@ BIG-Modelは通常の索引、読書ヘッダー、新着探索で同じ記事�
 メール行には送信者 `ROW_AUTHOR`、宛先 `ROW_RECIPIENT`、未読状態 `ROW_UNREAD` が渡る。`MAIL_SENT` は送信一覧の見出しに使える。メール本文の前の見出しは `reader/mail-heading.txt` で表示する。添付と保管庫の行は `ITEM_SIZE` をバイト数、`ITEM_TITLE` をファイル名、`ROW_DESCRIPTION` を保管庫の説明またはディレクトリの表示名として使用する。`HAS_FILE_LOCATION` と `FILE_PATH` はディレクトリ一覧の現在位置、`ROW_HAS_NUMBER` は選択番号、`LIST_NEXT` はページ送りのカーソル。WWIVのPDSはUI専用ファイルで従来の桁揃えと続きの案内を表示する。
 
 WANI-BBSの `reader/article-heading.txt` は通常記事、ノート表紙、ページを `IS_FLAT` と `IS_PAGES` で区別する。`LIST_PARENT` はノートの識別番号。VSで続けて表示できる記事がないときは `reader/article-end.txt` を使用する。
+
+RTBBSでは、メール一覧の `LIST_UNREAD_COUNT`、添付一覧の `ROW_ACTIVE`、通常のメール読書の `ROW_READ_VALUE` と `ROW_PARENT_ID` が使える。`reader/mail-attachment.txt` は閲覧許可のある添付情報、`reader/mail-end.txt` は本文の末尾案内。本文は既存のテキスト出力を使う。テンプレートの値や命令として再評価しない。
+
+RTBBSの保管庫一覧は `LIST_SEARCH`、`LIST_SCOPED`、`LIST_NEWS` で検索・パス指定・新着を区別し、`LIST_QUERY` に受理された検索条件またはパスを渡す。ファイル行では `ROW_ASCII`、`ROW_DOWNLOADS`、`ROW_DESCRIPTION` を使える。共通の `files/detail.txt` には `ROW_SHA256`、`ROW_CATEGORY`、`ROW_PROTOCOL` と空欄かどうかを示す `ROW_HAS_PROTOCOL` も渡る。RTBBSの標準ファイルは従来のハッシュ、カテゴリ、転送方式の案内を表示する。RAW・Webコネクタの応答、一覧の続き、表示番号による選択は既存の経路を維持する。
 
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 

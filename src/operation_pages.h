@@ -53,8 +53,11 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_CONFERENCE,
     OPERATION_PAGE_MMM_SCANLIST
 } OperationPageKind;
+/* Retain the successful vault selection alongside its authorized page. */
+typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
 typedef struct {
     OperationPageKind kind;
+    struct { VaultListingKind kind; char argument[130]; } vault;
     union {
         ArticlePage articles;
         ArticleTreePage tree;

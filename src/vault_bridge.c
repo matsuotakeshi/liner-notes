@@ -55,6 +55,8 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         VaultQueryChildren page;r=vault_query_children(store,&p,!strcmp(argument,"-")?"":argument,id,&page);
         if(r==VAULT_OK) {
             OPERATION_PAGE(response,FILE_CHILDREN,file_children,page);
+            if(response->structured)
+                snprintf(response->page.vault.argument,sizeof(response->page.vault.argument),"%s",argument);
             f->file_children=1;f->child_count=(unsigned)page.count;f->child_next=page.next;for(size_t i=0;i<page.count;i++)snprintf(f->children[i],sizeof(f->children[i]),"%s",page.rows[i].name);
             size_t used=(size_t)snprintf(out,size,"FILECHILDREN %s\r\n",argument);
             for(size_t i=0;i<page.count;i++)used+=(size_t)snprintf(out+used,size-used,"CHILD %u %s|%s\r\n",(unsigned)i+1,page.rows[i].name,page.rows[i].display);
@@ -156,11 +158,18 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         }
         r=vault_query_files(store,&p,&request,&page);
         if(r==VAULT_OK) {
-            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":is_search?"FILESEARCH":"FILESIN",op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument));
+            const char *label=op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument;
+            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):
+                snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":is_search?"FILESEARCH":"FILESIN",label));
             for(size_t i=0;i<page.count;i++) { pos+=(size_t)snprintf(out+pos,size-pos,"FILEITEM %u %u %s\r\n",page.rows[i].id,page.rows[i].size,page.rows[i].name);
                 page.downloads[i]=downloads_count(page.rows[i].id);
                 pos+=(size_t)snprintf(out+pos,size-pos,"FILEDETAIL %u %s %llu %s\r\n",page.rows[i].id,page.rows[i].ascii?"ASCII":"BINARY",(unsigned long long)page.downloads[i],page.rows[i].description); }
             OPERATION_PAGE(response,FILES,files,page);
+            if(response->structured) {
+                response->page.vault.kind=op==VAULT_CMD_LIST?VAULT_LIST_ALL:op==VAULT_CMD_NEWS?VAULT_LIST_NEWS:
+                    is_search?VAULT_LIST_SEARCH:VAULT_LIST_SCOPE;
+                snprintf(response->page.vault.argument,sizeof(response->page.vault.argument),"%s",label);
+            }
             f->page_found=1;f->page_next=page.next;snprintf(out+pos,size-pos,"END NEXT %u\r\n",page.next);return;
         }
     } else if(op==VAULT_CMD_INFO) {

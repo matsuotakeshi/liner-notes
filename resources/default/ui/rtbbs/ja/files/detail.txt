@@ -1,0 +1,8 @@
+
+ファイル #${ITEM_ID}  ${ITEM_SIZE} bytes
+名前: ${ITEM_TITLE}
+説明: ${ROW_DESCRIPTION}
+SHA-256: ${ROW_SHA256}
+取得方法: HELP FILES
+カテゴリ: ${ROW_CATEGORY}（- は未分類）
+登録時の方式: ${ROW_PROTOCOL}

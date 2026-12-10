@@ -1,0 +1,8 @@
+
+File #${ITEM_ID}  ${ITEM_SIZE} bytes
+Name: ${ITEM_TITLE}
+Description: ${ROW_DESCRIPTION}
+SHA-256: ${ROW_SHA256}
+Download instructions: HELP FILES
+Category: ${ROW_CATEGORY} (- means uncategorized)
+Registration protocol: ${ROW_PROTOCOL}

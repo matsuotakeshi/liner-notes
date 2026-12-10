@@ -36,7 +36,7 @@ int session_impl_extended_command(Session *s,char *line) {
     if(!strcmp(line,"FILECHILDREN") || !strncmp(line,"FILECHILDREN ",13)) {
         BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;const char *path=line[12]?line+13:(vault_navigation_path(&rtbbs(s)->files.vault));
         if(!*path || strlen(path)>48 || !session_impl_safe_text(path)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
-        strcpy(q.body,path);session_impl_submit(s,&q);return 1;
+        strcpy(q.body,path);session_rtbbs_submit_display(s,&q);return 1;
     }
     if(!strcmp(line,"FILEBOARD") || !strncmp(line,"FILEBOARD ",10)) {
         const char *path=line[9]?line+10:"-";

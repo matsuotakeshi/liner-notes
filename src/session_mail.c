@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "content_limits.h"
 #include "menu.h"
 #include "chat.h"
@@ -28,8 +29,68 @@ void session_impl_load_mail_draft(Session *s,const OperationResult *completion) 
     strcpy(rtbbs(s)->editor.draft.title,completion->draft_title);strcpy(rtbbs(s)->editor.draft.body,completion->draft_body);rtbbs(s)->mail_state.mail_revision=completion->mail_revision;rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_undo_clear(s);
 }
 
-int session_impl_mail_result(Session *s,const BoardResult *completion,uint64_t now) {
-    (void)now;
+static int render_mail_message(Session *s,SessionResultView result,int paginate) {
+    const OperationContent *item=result.content;
+    if(!item || item->kind!=2 || !result.attachments || !result.body || item->size>CONTENT_BODY ||
+       item->file_count>MAIL_ATTACH_MAX || item->file_count!=result.attachments->count)return 0;
+    char header[DISPLAY_OUTPUT_MAX], footer[DISPLAY_OUTPUT_MAX];
+    size_t used=0;
+    for(unsigned i=0;i<item->file_count;i++) {
+        const MailFileInfo *file=&item->files[i];
+        const DisplayListRow row={.id=file->id,.size=file->size,.title=file->name};
+        if(!session_display_render_menu(s,DISPLAY_MAIL_MESSAGE_ATTACHMENT,&(DisplayMenuView){.row=&row},
+                                        !paginate,header+used,sizeof(header)-used))return 0;
+        used+=strlen(header+used);
+    }
+    const DisplayListRow row={.id=item->id,.title=item->title,.author=item->author,
+        .recipient=item->recipient_name,.parent=item->parent,.unread=!item->state};
+    if(!session_display_render_menu(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row},
+                                    !paginate,header+used,sizeof(header)-used))return 0;
+    if(!session_display_render_menu(s,DISPLAY_MAIL_MESSAGE_END,NULL,!paginate,footer,sizeof(footer)))return 0;
+    if(paginate) {
+        char *page=rtbbs(s)->presentation.page;
+        used+=strlen(header+used);
+        size_t tail=strlen(footer);
+        if(used+item->size+tail>=sizeof(rtbbs(s)->presentation.page))return 0;
+        memcpy(page,header,used);
+        memcpy(page+used,result.body,item->size);
+        memcpy(page+used+item->size,footer,tail+1);
+        rtbbs(s)->presentation.page_offset=0;
+        session_impl_page_next(s);
+    } else {
+        session_impl_queue_text(s,header);
+        session_impl_queue_text(s,result.body);
+        session_impl_queue_text(s,footer);
+    }
+    return 1;
+}
+
+static int render_mail(Session *s,SessionResultView result,int paginate) {
+    if(!session_rtbbs_display_available(s) || result.status!=SESSION_RESULT_OK)return 0;
+    const OperationPage *page=result.page;
+    if(!page)return render_mail_message(s,result,paginate);
+    char text[DISPLAY_OUTPUT_MAX];
+    int rendered;
+    if(page->kind==OPERATION_PAGE_MAIL) {
+        const MailPage *data=&page->data.mail;
+        const MailListing plan=mail_navigation_listing(&rtbbs(s)->mail_state.mail);
+        const DisplayListView view={.query=plan.query,.search=plan.filter==MAIL_LIST_SEARCH,
+            .unread_count=data->unread,.mail_sent=plan.filter==MAIL_LIST_SENT,.next=data->next,.show_footer=1};
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        session_display_mail_rows(data,rows);
+        rendered=session_display_render_list(s,DISPLAY_MAIL_ROWS,view,rows,data->count,!paginate,text,sizeof(text));
+    } else if(page->kind==OPERATION_PAGE_MAIL_FILES) {
+        const MailFilePage *data=&page->data.mail_files;
+        const DisplayListView view={.next=data->next,.show_footer=1};
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        session_display_attachment_rows(data,rows);
+        rendered=session_display_render_list(s,DISPLAY_ATTACHMENT_ROWS,view,rows,data->count,!paginate,text,sizeof(text));
+    } else return 0;
+    if(rendered)session_rtbbs_queue_display(s,text,paginate);
+    return rendered;
+}
+
+int session_impl_mail_result(Session *s,const BoardResult *completion,SessionResultView result) {
     if(rtbbs(s)->mail_state.mail_pending) {
         rtbbs(s)->mail_state.mail_pending=0;
         MailDraftEffect effect=mail_draft_effect(session_impl_mail_event(completion->mail_action),completion->mail_to,completion->mail_id,completion->mail_revision);
@@ -42,10 +103,12 @@ int session_impl_mail_result(Session *s,const BoardResult *completion,uint64_t n
         }
 
         mail_navigation_page(&rtbbs(s)->mail_state.mail,session_impl_mail_event(completion->mail_action),completion->mail_next);
-        if(rtbbs(s)->presentation.ui.enabled && rtbbs(s)->presentation.pager_enabled && strchr("ILRNT",completion->mail_action) && completion->mail_action) {
-            snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",completion->text);rtbbs(s)->presentation.page_offset=0;session_impl_page_next(s);
-        } else if(!completion->mail_action)session_impl_emit(s,completion->text);
-        else session_impl_queue_text(s,completion->text);
+        int paginate=rtbbs(s)->presentation.ui.enabled && rtbbs(s)->presentation.pager_enabled &&
+            completion->mail_action && strchr("ILRNT",completion->mail_action)!=NULL;
+        if(!render_mail(s,result,paginate)) {
+            if(!completion->mail_action)session_impl_emit(s,completion->text);
+            else session_rtbbs_queue_display(s,completion->text,paginate);
+        }
         session_impl_prompt(s);return 1;
     }
 
@@ -70,7 +133,10 @@ static void mail_list_request(const Session *s,BoardRequest *q) {
 }
 
 void session_impl_mail_submit(Session *s,BoardRequest *q) {
-    q->op='m';q->scope=rtbbs(s)->presentation.ui.enabled?(int)rtbbs(s)->presentation.ui.language+1:0;session_impl_submit(s,q);rtbbs(s)->mail_state.mail_pending=s->core.pending;
+    q->op='m';q->scope=rtbbs(s)->presentation.ui.enabled?(int)rtbbs(s)->presentation.ui.language+1:0;
+    if(q->action && strchr("ILRNT",q->action))session_rtbbs_submit_display(s,q);
+    else session_impl_submit(s,q);
+    rtbbs(s)->mail_state.mail_pending=s->core.pending;
 }
 
 int session_impl_mail_command(Session *s,char *line) {

@@ -41,13 +41,29 @@ static void queue_list_page(Session *s,const char *text) {
     session_impl_page_next(s);
 }
 
+int session_rtbbs_display_available(const Session *s) {
+    return rtbbs_const(s)->presentation.ui.enabled && !s->connection.legacy_connector && !*s->connection.connector_token;
+}
+
+void session_rtbbs_submit_display(Session *s,BoardRequest *request) {
+    int structured=s->core.structured;
+    if(session_rtbbs_display_available(s))s->core.structured=1;
+    session_impl_submit(s,request);
+    s->core.structured=structured;
+}
+
+void session_rtbbs_queue_display(Session *s,const char *text,int paginate) {
+    if(paginate)queue_list_page(s,text);
+    else session_impl_queue_text(s,text);
+}
+
 static const char *tree_indent(unsigned depth) {
     static const char spaces[]="                        ";
     return spaces+sizeof(spaces)-1-2*(depth>12?12:depth);
 }
 
 int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
-    if(!rtbbs(s)->presentation.ui.enabled || *s->connection.connector_token)return 0;
+    if(!session_rtbbs_display_available(s))return 0;
     DisplayListKind kind;
     DisplayListView view={.show_footer=1};
     DisplayListRow rows[DISPLAY_LIST_MAX];
@@ -78,8 +94,7 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
     ui->next=view.next;
     ui->view=kind==DISPLAY_TREE_ROWS?UI_TREE:UI_BOARDS;
     if(kind==DISPLAY_TREE_ROWS)ui->tree=view.parent;
-    if(paginate)queue_list_page(s,text);
-    else session_impl_queue_text(s,text);
+    session_rtbbs_queue_display(s,text,paginate);
     return 1;
 }
 

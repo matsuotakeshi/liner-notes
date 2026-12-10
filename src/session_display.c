@@ -96,7 +96,7 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
     }
 }
 
-static int render(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
+int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                   char *text,size_t capacity) {
     if(!resources || s->connection.door || s->connection.zmodem ||
        s->connection.binary || s->connection.legacy_connector)return 0;
@@ -119,12 +119,12 @@ static int render(Session *s,DisplayScreen screen,const DisplayMenuView *menu,in
 }
 
 int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {
-    return render(s,screen,NULL,ansi,text,capacity);
+    return session_display_render_menu(s,screen,NULL,ansi,text,capacity);
 }
 
 int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu) {
     char text[DISPLAY_OUTPUT_MAX];
-    if(!render(s,screen,menu,1,text,sizeof(text)))return 0;
+    if(!session_display_render_menu(s,screen,menu,1,text,sizeof(text)))return 0;
     session_impl_queue_text(s,text);
     return 1;
 }
@@ -140,7 +140,7 @@ int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView 
         [DISPLAY_ARTICLE_ROWS]={DISPLAY_ARTICLE_LIST_HEADING,DISPLAY_ARTICLE_LIST_ROW,DISPLAY_ARTICLE_LIST_FOOTER},
         [DISPLAY_TREE_ROWS]={DISPLAY_TREE_HEADING,DISPLAY_TREE_ROW,DISPLAY_TREE_FOOTER},
         [DISPLAY_SCAN_ROWS]={DISPLAY_SCAN_HEADING,DISPLAY_SCAN_ROW,DISPLAY_SCAN_FOOTER},
-        [DISPLAY_MAIL_ROWS]={DISPLAY_MAIL_LIST_HEADING,DISPLAY_MAIL_LIST_ROW,DISPLAY_SCREEN_COUNT},
+        [DISPLAY_MAIL_ROWS]={DISPLAY_MAIL_LIST_HEADING,DISPLAY_MAIL_LIST_ROW,DISPLAY_MAIL_LIST_FOOTER},
         [DISPLAY_ATTACHMENT_ROWS]={DISPLAY_MAIL_FILES_HEADING,DISPLAY_MAIL_FILES_ROW,DISPLAY_MAIL_FILES_FOOTER},
         [DISPLAY_FILE_ROWS]={DISPLAY_FILES_HEADING,DISPLAY_FILES_ROW,DISPLAY_FILES_FOOTER},
         [DISPLAY_DIRECTORY_ROWS]={DISPLAY_DIRECTORIES_HEADING,DISPLAY_DIRECTORIES_ROW,DISPLAY_DIRECTORIES_FOOTER}};
@@ -148,16 +148,16 @@ int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView 
     if(count>limit || (unsigned)kind>=sizeof(screens)/sizeof(*screens))return 0;
     if(capacity>DISPLAY_OUTPUT_MAX)capacity=DISPLAY_OUTPUT_MAX;
     DisplayMenuView menu={.list=view,.row_count=count,.mail_sent=view.mail_sent,.file_path=view.path};
-    if(!render(s,screens[kind].heading,&menu,ansi,text,capacity))return 0;
+    if(!session_display_render_menu(s,screens[kind].heading,&menu,ansi,text,capacity))return 0;
     size_t used=strlen(text);
     for(size_t i=0;i<count;i++) {
         menu.row=&rows[i];
-        if(!render(s,screens[kind].row,&menu,ansi,text+used,capacity-used))return 0;
+        if(!session_display_render_menu(s,screens[kind].row,&menu,ansi,text+used,capacity-used))return 0;
         used+=strlen(text+used);
     }
     menu.row=NULL;
-    if(screens[kind].footer!=DISPLAY_SCREEN_COUNT && (view.next || view.show_footer))
-        return render(s,screens[kind].footer,&menu,ansi,text+used,capacity-used);
+    if(view.next || view.show_footer)
+        return session_display_render_menu(s,screens[kind].footer,&menu,ansi,text+used,capacity-used);
     return 1;
 }
 
@@ -167,6 +167,29 @@ int session_display_emit_list(Session *s,DisplayListKind kind,DisplayListView vi
     if(!session_display_render_list(s,kind,view,rows,count,1,text,sizeof(text)))return 0;
     session_impl_queue_text(s,text);
     return 1;
+}
+
+void session_display_mail_rows(const MailPage *page,DisplayListRow rows[DISPLAY_LIST_MAX]) {
+    for(unsigned i=0;i<page->count;i++) {
+        const MailSummary *item=&page->rows[i];
+        rows[i]=(DisplayListRow){.id=item->id,.title=item->title,.author=item->from,
+            .recipient=item->to,.unread=!item->read};
+    }
+}
+
+void session_display_attachment_rows(const MailFilePage *page,DisplayListRow rows[DISPLAY_LIST_MAX]) {
+    for(unsigned i=0;i<page->count;i++) {
+        const MailFileInfo *file=&page->rows[i];
+        rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name,.active=file->active};
+    }
+}
+
+void session_display_vault_rows(const VaultQueryFiles *page,DisplayListRow rows[DISPLAY_LIST_MAX]) {
+    for(size_t i=0;i<page->count;i++) {
+        const VaultEntry *file=&page->rows[i];
+        rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name,
+            .description=file->description,.author=file->publisher,.downloads=page->downloads[i],.ascii=file->ascii};
+    }
 }
 
 int session_display_emit_boards(Session *s,const ArticleBoardsPage *page,uint32_t parent,int map) {
@@ -190,13 +213,13 @@ int session_display_emit_doors(Session *s,const DoorListing *listing,int with_he
     char text[DISPLAY_OUTPUT_MAX];
     size_t used=0;
     if(with_heading) {
-        if(!render(s,DISPLAY_GAMES_MENU,NULL,1,text,sizeof(text)))return 0;
+        if(!session_display_render_menu(s,DISPLAY_GAMES_MENU,NULL,1,text,sizeof(text)))return 0;
         used=strlen(text);
     }
-    if(!listing->count && !render(s,DISPLAY_GAME_EMPTY,NULL,1,text+used,sizeof(text)-used))return 0;
+    if(!listing->count && !session_display_render_menu(s,DISPLAY_GAME_EMPTY,NULL,1,text+used,sizeof(text)-used))return 0;
     for(unsigned i=0;i<listing->count;i++) {
         DisplayMenuView row={.door=&listing->games[i]};
-        if(!render(s,DISPLAY_GAME_ROW,&row,1,text+used,sizeof(text)-used))return 0;
+        if(!session_display_render_menu(s,DISPLAY_GAME_ROW,&row,1,text+used,sizeof(text)-used))return 0;
         used+=strlen(text+used);
     }
     session_impl_queue_text(s,text);

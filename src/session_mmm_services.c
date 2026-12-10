@@ -498,11 +498,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
         DisplayListRow rows[DISPLAY_LIST_MAX];
-        for(unsigned i=0;i<mail->count;i++) {
-            const MailSummary *item=&mail->rows[i];
-            rows[i]=(DisplayListRow){.id=item->id,.title=item->title,.author=item->from,
-                .recipient=item->to,.unread=!item->read};
-        }
+        session_display_mail_rows(mail,rows);
         DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
         if(session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))return;
         if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
@@ -553,10 +549,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
     else if(page && page->kind==OPERATION_PAGE_MAIL_FILES) {
         const MailFilePage *files=&page->data.mail_files;
         DisplayListRow rows[DISPLAY_LIST_MAX];
-        for(unsigned i=0;i<files->count;i++) {
-            const MailFileInfo *file=&files->rows[i];
-            rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name};
-        }
+        session_display_attachment_rows(files,rows);
         if(session_display_emit_list(s,DISPLAY_ATTACHMENT_ROWS,(DisplayListView){.next=files->next},rows,files->count))return;
         for(unsigned i=0;i<files->count;i++) {
             const MailFileInfo *file=&files->rows[i];
@@ -581,11 +574,7 @@ void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback) {
 
 int mmm_render_vault_files(Session *s,const VaultQueryFiles *files) {
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    for(size_t i=0;i<files->count;i++) {
-        const VaultEntry *file=&files->rows[i];
-        rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name,
-            .description=file->description,.author=file->publisher};
-    }
+    session_display_vault_rows(files,rows);
     return session_display_emit_list(s,DISPLAY_FILE_ROWS,
         (DisplayListView){.next=files->next},rows,files->count);
 }
@@ -654,6 +643,11 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
                 mmm_say(s,"File selected.\r\n","ファイルを選択しました。\r\n");
             else mmm_say(s,"File selection is full.\r\n","ファイル選択の上限です。\r\n");
         } else {
+            char detail[DISPLAY_OUTPUT_MAX];
+            if(session_display_vault_detail(s,&page->data.file_detail,1,detail,sizeof(detail))) {
+                session_impl_queue_text(s,detail);
+                return;
+            }
             char text[540];snprintf(text,sizeof(text),"#%u %u  %s (%s)\r\n%s\r\n",
                                      file->id,file->size,file->name,file->publisher,file->description);
             if(vs_active(s)) {
