@@ -80,14 +80,7 @@ static void location_prompt(Session *s,uint32_t number,const char *name,int pds)
 
 static void editor_menu(Session *s) {
     const DisplayMenuView view={.editor_attachments=mmm_view(s)->mail_to!=0};
-    if(session_display_emit_menu(s,DISPLAY_EDITOR_HELP,&view))return;
-    SESSION_MENU_ITEMS(s,2,{"/ES","Save and send","保存・送信"},{"/EX","End line entry","本文入力を終了"},
-        {"/LI","List text","本文一覧"},{"/ABT","Discard","破棄"},{"/CLR","Clear text","本文消去"},
-        {"/RL text","Replace last line","最終行置換"},{"/SU/old/new/","Substitute on last line","最終行の文字列置換"},
-        {"/HELP","Editor help","編集ヘルプ"},{"/ADD","Continue entry","入力を再開"},
-        {"/DRAFT","Save draft","下書きを保存"});
-    if(mmm_view(s)->mail_to)
-        SESSION_MENU_ITEMS(s,1,{"attach ID / detach ID","Manage attachment","添付を選択・解除"});
+    session_display_menu_or_notice(s,DISPLAY_EDITOR_HELP,&view);
 }
 
 static void wwiv_main_layout(Session *s);
@@ -115,25 +108,12 @@ void wwiv_menu(Session *s,int requested) {
         if(mmm_display_submenu(s,menu,&view))return;
         if(menu==DISPLAY_ARTICLE_INDEX_MENU && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view))return;
         if(menu!=DISPLAY_READER_MENU && mmm_display_submenu(s,DISPLAY_READER_MENU,&view))return;
-        session_menu_heading(s,u->scan?"WWIV | New messages":"WWIV | Read board",
-                               u->scan?"WWIV | 新着巡回":"WWIV | 掲示板読書");
-        SESSION_MENU_ITEMS(s,2,{"Enter / ID","Next or select message","次の記事／番号指定"},
-            {"T / MORE","Titles / next page","題名一覧／次ページ"},{"R","Read again","再読"},
-            {"P","New post","新規投稿"},{"REPLY","Post reply (LN)","掲示板返信（LN拡張）"},{"Q","End reading","読書終了"});
-        if(board_feature_enabled("mail"))
-            SESSION_MENU_ITEMS(s,1,{"A","Mail to author","投稿者にメール"});
-        if(u->scan==WWIV_SCAN_ALL)SESSION_MENU_ITEMS(s,1,{"B","Next board","次の巡回ボード"});
+        session_display_menu_or_notice(s,DISPLAY_READER_MENU,&view);
         return;
     }
     case MAIL_SCREEN:
         if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent}))return;
-        session_menu_heading(s,u->mail_sent?"WWIV | Sent mail":"WWIV | Incoming mail",
-                               u->mail_sent?"WWIV | 送信済みメール":"WWIV | 受信メール");
-        SESSION_MENU_ITEMS(s,2,{"ID / R","Read or reread","番号指定・再読"},{"L / MORE","List / next page","一覧／次ページ"},
-            {"Q","Return to BBS","BBSへ戻る"},{"?","Help","ヘルプ"});
-        if(u->mail_sent)SESSION_MENU_ITEMS(s,1,{"K ID","Retract unread sent mail","未読の送信メールを取消"});
-        else SESSION_MENU_ITEMS(s,2,{"D","Delete current mail","表示中のメールを削除"},{"I","Next unread","次の未読へ"},
-            {"A","Reply by mail","メールに返信"},{"E [ID]","Compose mail","メール作成"});
+        session_display_menu_or_notice(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent});
         mmm_extensions_hint(s);
         return;
     case TERM_SCREEN:

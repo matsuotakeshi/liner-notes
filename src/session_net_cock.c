@@ -102,62 +102,6 @@ int net_cock_prompt(Session *s) {
     session_impl_queue_text(s,prompt);return 1;
 }
 
-static const SessionMenuItem menu_labels[]={
-    [NC_UREAD]={"UREAD","Member information","会員情報"},
-    [NC_UWRITE]={"UWRITE","Edit member information","会員情報を変更"},
-    [NC_IDLIST]={"IDLIST","Member list","会員一覧"},
-    [NC_USTAT]={"USTAT","Usage","利用状況"},
-    [NC_MODE]={"MODE","Terminal settings","端末設定"},
-    [NC_PASS]={"PASS","Change password","パスワードを変更"},
-    [NC_BREAD]={"BREAD","Read board","ボードを読む"},
-    [NC_BWRITE]={"BWRITE","Write article","ボードに書く"},
-    [NC_BATCH]={"BATCH","Batch download","一括転送"},
-    [NC_BSET]={"BSET","Choose news boards","巡回対象を設定"},
-    [NC_RALL]={"RALL","Read new articles","新着を巡回"},
-    [NC_RNALL]={"RNALL","Read news continuously","新着を連続表示"},
-    [NC_PMOVE]={"PMOVE","Move news pointer","巡回ポインタを移動"},
-    [NC_EXCOM]={"EXCOM","Extensions","拡張機能"},
-    [NC_MREAD]={"MREAD","Inbox","受信箱"},
-    [NC_MWRITE]={"MWRITE","Write mail","メールを書く"},
-    [NC_MCHECK]={"MCHECK","Sent mail status","送信状況"},
-    [NC_MBSET]={"MBSET","Mail preferences","受信設定"},
-    [NC_CHAT]={"CHAT","Enter chat","チャットへ入室"},
-    [NC_LLIST]={"LLIST","Connection list","回線一覧"},
-    [NC_TSET]={"TSET","Telegram preferences","電報設定"},
-    [NC_CSET]={"CSET","Unavailable","未対応"},
-    [NC_ACCESS]={"ACCESS","Connection status","接続状況"},
-    [NC_JOIN]={"JOIN","Register","入会"},
-    [NC_NEWMEM]={"NEWMEM","Recent members","新規会員"},
-    [NC_ADMIN]={"ADMIN","Board management","ボード管理"},
-    [NC_REPORT]={"REPORT","System status","稼働状況"},
-    [NC_OFF]={"OFF","Disconnect","切断"}
-};
-
-static void numbered_menu(Session *s,NetMenu menu) {
-    static const SessionMenuItem categories[]={
-        [NC_UREAD]={"","Member","会員"},
-        [NC_BREAD]={"","Boards","掲示板"},
-        [NC_MREAD]={"","Mail","メール"},
-        [NC_CHAT]={"","Chat","チャット"},
-        [NC_JOIN]={"","Registration","入会"}
-    };
-    for(unsigned number=1;;number++) {
-        NetCommand command=net_cock_menu_command(menu,number,1,s->core.admin);
-        if(command==NC_UNKNOWN)break;
-        const SessionMenuItem *item=&menu_labels[command];
-        char row[192];
-        if(menu==NC_MAIN_MENU) {
-            if(command<sizeof(categories)/sizeof(categories[0]) && categories[command].en)
-                item=&categories[command];
-            snprintf(row,sizeof(row),"%u.  %s",number,mmm_local(s,item->en,item->ja));
-        } else {
-            snprintf(row,sizeof(row),"%u.  %-8s %s",number,item->key,mmm_local(s,item->en,item->ja));
-        }
-        session_menu_wrap(s,row);
-    }
-    if(menu!=NC_MAIN_MENU)mmm_say(s,"0.  Back\r\n","0.  戻る\r\n");
-}
-
 static void command_help(Session *s) {
     session_display_menu_or_notice(s,DISPLAY_NET_COMMAND_HELP,NULL);
     mmm_extensions_hint(s);
@@ -167,9 +111,7 @@ static void command_help(Session *s) {
 void net_cock_menu(Session *s,int requested) {
     const NetCockUi *u=nc_view(s);
     if(!s->core.user) {
-        session_menu_heading(s,"NET-COCK | Sign in","NET-COCK | ログイン");
-        NET_ROWS(s,{"ID","Sign in","会員IDでログイン"},{"JOIN name","Register","入会"},
-            {"?","Show this help","操作案内"});
+        session_display_menu_or_notice(s,DISPLAY_NET_SIGN_IN,NULL);
         return;
     }
     if(u->in_batch) {
@@ -201,20 +143,19 @@ void net_cock_menu(Session *s,int requested) {
         if(requested)command_help(s);
         return;
     }
-    if(u->menu==NC_MAIN_MENU && mmm_custom_main(s))return;
-    if(u->menu==NC_USER_MENU && session_display_emit(s,DISPLAY_SETTINGS_MENU))return;
-    switch(u->menu) {
-    case NC_MAIN_MENU: session_menu_heading(s,"NET-COCK | Menu mode","NET-COCK | メニュー方式");break;
-    case NC_USER_MENU: session_menu_heading(s,"Member","会員");break;
-    case NC_BOARD_MENU: session_menu_heading(s,"Boards","掲示板");break;
-    case NC_MAIL_MENU: session_menu_heading(s,"Mail","メール");break;
-    case NC_CHAT_MENU: session_menu_heading(s,"Chat","チャット");break;
-    case NC_REGISTER_MENU: session_menu_heading(s,"Registration","入会");break;
+    static const DisplayScreen categories[]={
+        [NC_MAIN_MENU]=DISPLAY_MAIN_MENU, [NC_USER_MENU]=DISPLAY_SETTINGS_MENU,
+        [NC_BOARD_MENU]=DISPLAY_NET_BOARDS_CATEGORY, [NC_MAIL_MENU]=DISPLAY_NET_MAIL_CATEGORY,
+        [NC_CHAT_MENU]=DISPLAY_NET_CHAT_CATEGORY, [NC_REGISTER_MENU]=DISPLAY_NET_REGISTRATION_CATEGORY
+    };
+    unsigned char numbers[NC_MESEDIT+1]={0};
+    for(unsigned number=1;;number++) {
+        NetCommand command=net_cock_menu_command(u->menu,number,1,s->core.admin);
+        if(command==NC_UNKNOWN)break;
+        numbers[command]=(unsigned char)number;
     }
-    numbered_menu(s,u->menu);
+    session_display_menu_or_notice(s,categories[u->menu],&(DisplayMenuView){.net_numbers=numbers});
     if(u->menu==NC_MAIN_MENU) {
-        NET_ROWS(s,{"MODE COMMAND","Command mode","コマンド方式"},{"EXCOM","Extensions","拡張機能"},
-            {"?","Show help","操作案内"});
         mmm_extensions_hint(s);
         session_ui_menu_hint(s);
     }

@@ -1,0 +1,6 @@
+Mail
+${NET_MREAD}.  MREAD    Inbox
+${NET_MWRITE}.  MWRITE   Write mail
+${NET_MCHECK}.  MCHECK   Sent mail status
+${NET_MBSET}.  MBSET    Mail preferences
+0.  Back

@@ -161,7 +161,10 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
     if(rtbbs(s)->reading.report.pending) {
         ListContinuation page={completion->feedback.page_found,completion->feedback.page_next};
         report_navigation_complete(&rtbbs(s)->reading.report,page.found,page.next);
-        session_impl_emit(s,completion->text);session_impl_prompt(s);return 1;
+        if(completion->page.kind!=OPERATION_PAGE_BOARD_HISTORY ||
+           !session_rtbbs_board_history_display(s,&completion->page.data.board_history))
+            session_impl_emit(s,completion->text);
+        session_impl_prompt(s);return 1;
     }
 
     return 0;

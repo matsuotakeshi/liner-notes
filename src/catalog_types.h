@@ -9,4 +9,12 @@ typedef struct {
     char read_acl[256],write_acl[256],title[81],description[321];
 } CatalogConfig;
 
+/* Owned, bounded journal rows returned after catalog authorization. */
+typedef struct {
+    uint32_t sequence,actor,board;
+    uint64_t time;
+    char specification[1024];
+} CatalogChange;
+typedef struct { unsigned count;uint32_t next;CatalogChange rows[8]; } CatalogHistory;
+
 #endif

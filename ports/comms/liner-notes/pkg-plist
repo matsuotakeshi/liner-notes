@@ -517,6 +517,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/lists/peers-footer.txt
 %%DATADIR%%/display/ui/net-cock/en/lists/peers-heading.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/boards.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/category-boards.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/category-chat.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/category-mail.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/category-registration.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/chat.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/delete-confirm.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/editor-confirm.txt
@@ -527,6 +531,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/menus/main.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/reader.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/settings.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/sign-in.txt
 %%DATADIR%%/display/ui/net-cock/ja/help/command-mode.txt
 %%DATADIR%%/display/ui/net-cock/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/net-cock/ja/lists/articles-footer.txt
@@ -537,6 +542,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/lists/peers-footer.txt
 %%DATADIR%%/display/ui/net-cock/ja/lists/peers-heading.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/boards.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/category-boards.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/category-chat.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/category-mail.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/category-registration.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/chat.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/delete-confirm.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/editor-confirm.txt
@@ -547,6 +556,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/menus/main.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/reader.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/settings.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/sign-in.txt
 %%DATADIR%%/display/ui/rtbbs/en/files/detail.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-boards.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-connections.txt
@@ -615,8 +625,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-clear-buffer.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-clear-choice.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-confirm-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/editor-memo-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-mode.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/editor-retry-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-search-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/exit-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/file-action.txt
@@ -673,6 +685,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/board-tree-deleted.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/chat-exit.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-beta.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-line.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/editor-numbering.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-receive-complete.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-receive-edit.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-receive-idle.txt
@@ -722,6 +737,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-end.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-scan-end.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/board-history-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/board-history-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/board-history-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/files/detail.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-boards.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-connections.txt
@@ -790,8 +808,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-clear-buffer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-clear-choice.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-confirm-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/editor-memo-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-mode.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/editor-retry-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-search-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/exit-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/file-action.txt
@@ -848,6 +868,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/board-tree-deleted.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/chat-exit.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-beta.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-line.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/editor-numbering.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-receive-complete.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-receive-edit.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-receive-idle.txt
@@ -897,6 +920,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-end.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-scan-end.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/board-history-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/board-history-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/board-history-row.txt
 %%DATADIR%%/display/ui/vs/en/files/detail.txt
 %%DATADIR%%/display/ui/vs/en/help/direct-write.txt
 %%DATADIR%%/display/ui/vs/en/lists/article-row.txt

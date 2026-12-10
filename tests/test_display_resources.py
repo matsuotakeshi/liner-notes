@@ -1407,6 +1407,11 @@ def check_help_and_conference(root):
     put(local, "ui/vs/en/help/direct-write.txt", "Local direct writing syntax\n")
     put(local, "ui/net-cock/en/help/command-mode.txt", "Local command reference\n")
     editor_views = {
+        "notices/editor-mode-line.txt": "Fixture line editor\n",
+        "notices/editor-mode-beta.txt": "Fixture beta editor\n",
+        "notices/editor-numbering.txt": "Fixture numbers @IF EDITOR_NUMBERS@on@ELSE@off@ENDIF@\n",
+        "menus/editor-memo-prompt.txt": "Fixture memo> ",
+        "menus/editor-retry-confirm.txt": "Fixture retry> ",
         "menus/editor-prompt.txt": "Local lines> ",
         "menus/editor-clear-buffer.txt": "Keep or replace> ",
         "menus/editor-clear-choice.txt": "Choose Y or N> ",
@@ -1456,7 +1461,17 @@ def check_help_and_conference(root):
         client.cmd("POST editor fixture", b"Body > ")
         assert b"Local editor reference" in client.cmd("/?", b"Body > ")
         editor_prompt = b"Local lines> "
-        client.cmd("/EDITOR LINE", editor_prompt)
+        assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
+        initial = client.cmd("/M", editor_prompt)
+        toggled = client.cmd("/M", editor_prompt)
+        assert {re.search(rb"Fixture numbers (on|off)", out)[1] for out in (initial, toggled)} == {b"on", b"off"}
+        client.cmd("\\", b"Fixture memo> ")
+        client.cmd("/CANCEL", editor_prompt)
+        client.cmd("0", b"cancel > ")
+        client.cmd("wrong", b"Fixture retry> ")
+        client.cmd("E", editor_prompt)
+        assert b"Fixture beta editor" in client.cmd("/EDITOR BETA", b"Body > ")
+        assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
         client.cmd("A", b"Body > ")
         client.cmd("original fixture", b"Body > ")
         client.cmd("//", editor_prompt)
@@ -1612,6 +1627,8 @@ def check_mail_admin_and_stock(root):
         assert f"Detached fixture {owned}".encode() in admin.cmd(f"/DETACH {owned}", b"Body > ")
         admin.cmd(f"/ATTACH {owned}", b"Body > ")
         admin.cmd("Message body fixture", b"Body > ")
+        preview = admin.cmd("/PREVIEW", b"Body > ")
+        assert f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview, preview
         assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
         draft = admin.cmd("DRAFT", mailbox)
         assert b"recipient Private fixture" in draft and f"Draft file {owned}: draft-owned.bin".encode() in draft, draft
@@ -1672,10 +1689,82 @@ def check_mail_admin_and_stock(root):
     print("PASS: RTBBS mail and member dialogs, RAW parity, installed stock menu and missing menu recovery")
 
 
+def check_numbered_categories_and_reports(root):
+    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "viewer"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+    put(root, "admins", "1\n")
+    put(local, "ui/net-cock/en/menus/main.txt",
+        "Chat ${NET_CHAT}; Join ${NET_JOIN}; Off ${NET_OFF}\n")
+    put(local, "ui/net-cock/en/menus/category-boards.txt",
+        "${NET_RNALL}. Continuous mode\n${NET_BREAD}. Choose board\n0. Back\n")
+    put(local, "ui/rtbbs/en/reports/board-history-heading.txt", "Settings journal fixture\n")
+    put(local, "ui/rtbbs/en/reports/board-history-row.txt",
+        "#${ITEM_ID} by ${ROW_PARENT_ID} ${ROW_DATE} ${ROW_DESCRIPTION}\n")
+    put(local, "ui/rtbbs/en/reports/board-history-footer.txt",
+        "@IF LIST_HAS_MORE@Continue ${LIST_NEXT}@ELSE@Journal end@ENDIF@\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
+               "--ui-policy", "FIXED", "--ui-default"]
+    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
+                        language="en", options=[*options, "net-cock", "--ui-allow", "net-cock"])) as server:
+        for name, chat, join, off in (("operator", 6, 7, 9), ("viewer", 4, 5, 6)):
+            with closing(Client(server.port)) as client:
+                client.until(b"ID> ")
+                assert b"NET-COCK | Sign in" in client.cmd("?", b"ID> ")
+                client.cmd("LOGIN " + name, b"Password> ")
+                client.cmd(PASSWORD, b"Menu> ")
+                assert f"Chat {chat}; Join {join}; Off {off}".encode() in client.cmd("?", b"Menu> ")
+                for number, entry in ((1, b"3.  IDLIST"), (2, b"6. Continuous mode"),
+                                      (3, b"4.  MBSET"), (chat, b"2.  LLIST"),
+                                      (join, b"2.  NEWMEM")):
+                    category = client.cmd(str(number), b"Menu> ")
+                    assert entry in category, (name, number, category)
+                    if number == 2:
+                        assert category.index(b"6. Continuous mode") < category.index(b"1. Choose board")
+                        client.cmd("1", b"Board> ")
+                        client.cmd("Q", b"Menu> ")
+                        client.cmd("2", b"Menu> ")
+                    client.cmd("0", b"Menu> ")
+
+    with closing(Server(runtime, board, members=members, admins=admins)) as server, \
+            closing(Raw(server.port)) as raw:
+        auth(raw, "operator")
+        for change in range(1, 10):
+            raw.send(f"BOARDSET 2|1|all|member|Review {change}|Fixture\n".encode())
+            raw.expect(b"BOARD UPDATED 2")
+        raw.send(b"BOARDLOG\n")
+        raw.expect(b"BOARDLOG")
+        rows = [raw.line() for _ in range(8)]
+        assert rows[0].startswith(b"BOARDCHANGE 9 1 ") and rows[0].endswith(b"Review 9|Fixture"), rows
+        raw.expect(b"END NEXT 2")
+
+    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
+                        language="en", options=[*options, "rtbbs", "--ui-allow", "rtbbs"])) as server:
+        for name in ("operator", "viewer"):
+            with closing(Client(server.port)) as client:
+                client.until()
+                client.cmd("LOGIN " + name, b"> ")
+                client.cmd(PASSWORD)
+                journal = client.cmd("BOARDLOG")
+                if name == "operator":
+                    assert b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal, journal
+                    assert b"Continue 2" in journal and b"Review 1|Fixture" not in journal, journal
+                    rest = client.cmd("+")
+                    assert b"Review 1|Fixture" in rest and b"Journal end" in rest, rest
+                else:
+                    assert b"Administrator privileges are required." in journal, journal
+                    assert b"Settings journal fixture" not in journal and b"Review" not in journal, journal
+
+
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
+with tempfile.TemporaryDirectory(prefix="ln-display-categories-reports-") as folder:
+    check_numbered_categories_and_reports(Path(folder))
+
 with tempfile.TemporaryDirectory(prefix="ln-display-mail-admin-stock-") as folder:
     check_mail_admin_and_stock(Path(folder))
 

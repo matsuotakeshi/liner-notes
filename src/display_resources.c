@@ -14,7 +14,39 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=168 };
+#include "net_cock_input.h"
+static const struct { NetCommand command; const char *name; } net_number_fields[]={
+    {NC_UREAD,"NET_UREAD"},
+    {NC_BREAD,"NET_BREAD"},
+    {NC_MREAD,"NET_MREAD"},
+    {NC_MODE,"NET_MODE"},
+    {NC_ADMIN,"NET_ADMIN"},
+    {NC_CHAT,"NET_CHAT"},
+    {NC_JOIN,"NET_JOIN"},
+    {NC_REPORT,"NET_REPORT"},
+    {NC_OFF,"NET_OFF"},
+    {NC_UWRITE,"NET_UWRITE"},
+    {NC_IDLIST,"NET_IDLIST"},
+    {NC_USTAT,"NET_USTAT"},
+    {NC_PASS,"NET_PASS"},
+    {NC_BWRITE,"NET_BWRITE"},
+    {NC_BATCH,"NET_BATCH"},
+    {NC_BSET,"NET_BSET"},
+    {NC_RALL,"NET_RALL"},
+    {NC_RNALL,"NET_RNALL"},
+    {NC_PMOVE,"NET_PMOVE"},
+    {NC_EXCOM,"NET_EXCOM"},
+    {NC_MWRITE,"NET_MWRITE"},
+    {NC_MCHECK,"NET_MCHECK"},
+    {NC_MBSET,"NET_MBSET"},
+    {NC_LLIST,"NET_LLIST"},
+    {NC_TSET,"NET_TSET"},
+    {NC_CSET,"NET_CSET"},
+    {NC_ACCESS,"NET_ACCESS"},
+    {NC_NEWMEM,"NET_NEWMEM"},
+};
+enum { NET_FIELD_START=169, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+       MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
     char *source;
@@ -42,6 +74,19 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BOARD_MENU]="menus/board.txt", [DISPLAY_READER_MENU]="menus/reader.txt",
     [DISPLAY_MAIL_MENU]="menus/mail.txt", [DISPLAY_FILES_MENU]="menus/files.txt",
     [DISPLAY_CHAT_MENU]="menus/chat.txt", [DISPLAY_CHAT_PROMPT]="menus/chat-prompt.txt",
+    [DISPLAY_NET_BOARDS_CATEGORY]="menus/category-boards.txt",
+    [DISPLAY_NET_MAIL_CATEGORY]="menus/category-mail.txt",
+    [DISPLAY_NET_CHAT_CATEGORY]="menus/category-chat.txt",
+    [DISPLAY_NET_REGISTRATION_CATEGORY]="menus/category-registration.txt",
+    [DISPLAY_NET_SIGN_IN]="menus/sign-in.txt",
+    [DISPLAY_BOARD_HISTORY_HEADING]="reports/board-history-heading.txt",
+    [DISPLAY_BOARD_HISTORY_ROW]="reports/board-history-row.txt",
+    [DISPLAY_BOARD_HISTORY_FOOTER]="reports/board-history-footer.txt",
+    [DISPLAY_EDITOR_MODE_LINE]="notices/editor-mode-line.txt",
+    [DISPLAY_EDITOR_MODE_BETA]="notices/editor-mode-beta.txt",
+    [DISPLAY_EDITOR_NUMBERING]="notices/editor-numbering.txt",
+    [DISPLAY_EDITOR_MEMO_PROMPT]="menus/editor-memo-prompt.txt",
+    [DISPLAY_EDITOR_RETRY_CONFIRM]="menus/editor-retry-confirm.txt",
     [DISPLAY_CHAT_EXIT]="notices/chat-exit.txt", [DISPLAY_SETTINGS_MENU]="menus/settings.txt",
     [DISPLAY_TALK_SELECT]="menus/private-talk-select.txt", [DISPLAY_TALK_BLOCKED]="menus/private-talk-blocked.txt",
     [DISPLAY_TALK_PROMPT]="menus/private-talk-prompt.txt", [DISPLAY_TALK_OPEN]="notices/private-talk-open.txt",
@@ -530,6 +575,12 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[165]=(DisplayValue){"MEMBER_RETIRED",DISPLAY_FLAG,{.flag=view->menu.member_removal==3}};
     values[166]=(DisplayValue){"MEMBER_DELETED",DISPLAY_FLAG,{.flag=view->menu.member_removal==4}};
     values[167]=(DisplayValue){"WIDE_MENU",DISPLAY_FLAG,{.flag=view->caps.width>=79}};
+    values[168]=(DisplayValue){"EDITOR_NUMBERS",DISPLAY_FLAG,{.flag=view->menu.editor_numbers}};
+    for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
+        const unsigned char *numbers=view->menu.net_numbers;
+        values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
+            {.number=numbers?numbers[net_number_fields[i].command]:0}};
+    }
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -804,7 +855,16 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 static int stock_menu(const char *ui,DisplayScreen screen) {
     if(!strcmp(ui,"common") || !strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
-    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
+        screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
+        screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
+        screen==DISPLAY_RTBBS_MAIL_ATTACHED;
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
+    if(!strcmp(ui,"wani-bbs"))return screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
+        screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP || screen==DISPLAY_MAIN_MENU ||
+        screen==DISPLAY_NET_BOARDS_CATEGORY || screen==DISPLAY_NET_MAIL_CATEGORY ||
+        screen==DISPLAY_NET_CHAT_CATEGORY || screen==DISPLAY_NET_REGISTRATION_CATEGORY || screen==DISPLAY_NET_SIGN_IN ||
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
@@ -875,7 +935,7 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
 }
 
 int display_resources_load_stock(DisplayResources **out,const char *program) {
-    static const char *const uis[]={"mash","mmm","net-cock","vs"};
+    static const char *const uis[]={"rtbbs","mash","mmm","net-cock","vs","wani-bbs","wwiv"};
     static const char *const installed[]={"/usr/local/share/liner-notes/display",
         "/usr/share/liner-notes/display","/opt/liner-notes/share/liner-notes/display",
         "/usr/pkg/share/liner-notes/display"};

@@ -1,8 +1,8 @@
 会員
-1.  UREAD    会員情報
-2.  UWRITE   会員情報を変更
-3.  IDLIST   会員一覧
-4.  USTAT    利用状況
-5.  MODE     端末設定
-6.  PASS     パスワードを変更
+${NET_UREAD}.  UREAD    会員情報
+${NET_UWRITE}.  UWRITE   会員情報を変更
+${NET_IDLIST}.  IDLIST   会員一覧
+${NET_USTAT}.  USTAT    利用状況
+${NET_MODE}.  MODE     端末設定
+${NET_PASS}.  PASS     パスワードを変更
 0.  戻る

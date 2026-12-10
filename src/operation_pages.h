@@ -60,6 +60,7 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_MMM_SCANLIST,
     OPERATION_PAGE_FILE_BOARD_INFO,
     OPERATION_PAGE_MAIL_DRAFT,
+    OPERATION_PAGE_BOARD_HISTORY,
     OPERATION_PAGE_BOARD_SETTINGS
 } OperationPageKind;
 /* Retain the successful vault selection alongside its authorized page. */
@@ -78,6 +79,7 @@ typedef struct {
         MailFilePage mail_files;
         OperationMailDraft mail_draft;
         CatalogConfig board_settings;
+        CatalogHistory board_history;
         MemberPage members;
         MemberProfilePage profiles;
         MemberProfile profile;

@@ -27,11 +27,32 @@ static void editor_error(Session *s,EditorOutcome result);
 static int editor_view_write(void *context,const char *text);
 static int edit_draft(Session *s,const char *line);
 static int classic_editor(Session *s,const char *line,char *translated,size_t size);
+static void editor_notice(Session *s,DisplayScreen screen,const char *en,const char *ja);
+
+static void editor_mode_notice(Session *s) {
+    const int line=rtbbs(s)->editor.editor_line;
+    if(!session_rtbbs_display_available(s) ||
+       !session_display_emit(s,line?DISPLAY_EDITOR_MODE_LINE:DISPLAY_EDITOR_MODE_BETA))
+        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,line?MSG_EDITOR_LINE:MSG_EDITOR_BETA));
+}
+
+static void preview_attachments(Session *s) {
+    const MailAttachments *attachments=&rtbbs(s)->editor.draft.mail_attachments;
+    for(unsigned i=0;i<attachments->count;i++) {
+        const DisplayListRow row={.id=attachments->ids[i]};
+        if(session_rtbbs_display_available(s) &&
+           session_display_emit_menu(s,DISPLAY_RTBBS_MAIL_ATTACHED,&(DisplayMenuView){.row=&row}))continue;
+        char text[256];
+        snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?
+            ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_ATTACHMENT_SET):"MAIL ATTACHMENT %u\r\n",row.id);
+        session_impl_queue_text(s,text);
+    }
+}
 
 int session_impl_editor_preinput(Session *s,char **input,char *scratch) {
     char *line=*input;
     if(rtbbs(s)->editor.editing && rtbbs(s)->conversation.memo_input) { rtbbs(s)->conversation.memo_input=0;if(!strcmp(line,"/CANCEL"))return 1;BoardRequest q={0};q.op='&';q.action='M';if(strlen(line)>80 || !session_impl_safe_text(line)) { session_impl_emit(s,"ERR memo\r\n");return 1; }strcpy(q.body,line);session_impl_submit(s,&q);rtbbs(s)->conversation.chat_pending=s->core.pending;return 1; }
-    if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"\\")) { rtbbs(s)->conversation.memo_input=1;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"接続者メモ > ":"Connection memo > ");return 1; }
+    if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"\\")) { rtbbs(s)->conversation.memo_input=1;editor_notice(s,DISPLAY_EDITOR_MEMO_PROMPT,"Connection memo > ","接続者メモ > ");return 1; }
     if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !rtbbs(s)->editor.editor_confirm && (!strcmp(line,"W") || !strcmp(line,"T") || !strncmp(line,"T ",2) || !strcmp(line,"#"))) { snprintf(scratch,(INPUT_LINE_MAX+2),"/%s",line);line=scratch; }
 
     if(rtbbs(s)->editor.editing && (!strcmp(line,"/BUFFER") || !strcmp(line,"/TOBUFFER"))) { BoardRequest q={0};q.op=')';q.action=!strcmp(line,"/BUFFER")?'E':'C';q.scope=1;if(q.action=='C')strcpy(q.body,rtbbs(s)->editor.draft.body);session_impl_submit(s,&q);return 1; }
@@ -72,7 +93,7 @@ int session_impl_editor_input(Session *s,char *line) {
         if(edit_draft(s,line)) return 1;
         if(!strcmp(line,"/CANCEL")) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0; memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); rtbbs(s)->editor.draft_revision=0; session_impl_undo_clear(s); session_impl_emit(s,"CANCELLED\r\n"); }
         else if(!strcmp(line,"/PREVIEW")) {
-            if(rtbbs(s)->editor.draft.op=='m')for(unsigned i=0;i<rtbbs(s)->editor.draft.mail_attachments.count;i++) { char text[256];snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_ATTACHMENT_SET):"MAIL ATTACHMENT %u\r\n",rtbbs(s)->editor.draft.mail_attachments.ids[i]);session_impl_queue_text(s,text); }
+            if(rtbbs(s)->editor.draft.op=='m')preview_attachments(s);
             char preview[BOARD_REPLY];
             snprintf(preview,sizeof(preview),"PREVIEW PARENT %u AUTHOR %s\r\nTITLE %s\r\nBODY %zu\r\n%sEND\r\n",
                      rtbbs(s)->editor.draft.number,s->core.user?s->core.username:"guest",rtbbs(s)->editor.draft.title,strlen(rtbbs(s)->editor.draft.body),rtbbs(s)->editor.draft.body);
@@ -98,7 +119,7 @@ int session_impl_editor_input(Session *s,char *line) {
 }
 
 int session_impl_editor_mode_command(Session *s,char *line) {
-    if(!strcmp(line,"EDITOR LINE") || !strcmp(line,"EDITOR BETA")) { rtbbs(s)->editor.editor_line=!strcmp(line,"EDITOR LINE");rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->editor.editor_line?MSG_EDITOR_LINE:MSG_EDITOR_BETA));return 1; }
+    if(!strcmp(line,"EDITOR LINE") || !strcmp(line,"EDITOR BETA")) { rtbbs(s)->editor.editor_line=!strcmp(line,"EDITOR LINE");rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;editor_mode_notice(s);return 1; }
 
     return 0;
 }
@@ -195,13 +216,21 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
             "Receiving text; 3 seconds idle ends input.\r\n","テキスト受信中。3秒間の無入力で終了します。\r\n");
         return 1;
     }
-    if(rtbbs(s)->editor.editor_confirm) { char c=*line;if(c>='a' && c<='z')c-=32;if(c && !line[1] && (c=='W' || c=='E' || c=='Q' || c=='0')) { rtbbs(s)->editor.editor_confirm=0;if(c=='E')return 1;snprintf(translated,size,"%s",c=='W'?".":"/CANCEL");return 0; }session_impl_queue_text(s,"W / E / 0 > ");return 1; }
+    if(rtbbs(s)->editor.editor_confirm) { char c=*line;if(c>='a' && c<='z')c-=32;if(c && !line[1] && (c=='W' || c=='E' || c=='Q' || c=='0')) { rtbbs(s)->editor.editor_confirm=0;if(c=='E')return 1;snprintf(translated,size,"%s",c=='W'?".":"/CANCEL");return 0; }editor_notice(s,DISPLAY_EDITOR_RETRY_CONFIRM,"W / E / 0 > ","W / E / 0 > ");return 1; }
     if(!strcmp(line,"/E") || !strcmp(line,"/EDITOR LINE")) {
-        rtbbs(s)->editor.editor_line=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_LINE));return 1;
+        rtbbs(s)->editor.editor_line=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;editor_mode_notice(s);return 1;
     }
-    if(!strcmp(line,"/EDITOR BETA")) { rtbbs(s)->editor.editor_line=0;rtbbs(s)->editor.editor_input=0;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_BETA));return 1; }
+    if(!strcmp(line,"/EDITOR BETA")) { rtbbs(s)->editor.editor_line=0;rtbbs(s)->editor.editor_input=0;editor_mode_notice(s);return 1; }
     if(!strcmp(line,"/?") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"?"))) { session_rtbbs_help_inline(s,"EDITOR",0);return 1; }
-    if(!strcmp(line,"/M") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"M"))) { rtbbs(s)->editor.editor_numbers=!rtbbs(s)->editor.editor_numbers;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_NUMBERS));session_impl_queue_text(s,rtbbs(s)->editor.editor_numbers?"ON\r\n":"OFF\r\n");return 1; }
+    if(!strcmp(line,"/M") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"M"))) {
+        const int numbers=rtbbs(s)->editor.editor_numbers=!rtbbs(s)->editor.editor_numbers;
+        if(!session_rtbbs_display_available(s) ||
+           !session_display_emit_menu(s,DISPLAY_EDITOR_NUMBERING,&(DisplayMenuView){.editor_numbers=numbers})) {
+            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_NUMBERS));
+            session_impl_queue_text(s,numbers?"ON\r\n":"OFF\r\n");
+        }
+        return 1;
+    }
     if(!strcmp(line,"/N")) { session_impl_edit_apply(s,EDITOR_CLEAR,0,0,NULL);rtbbs(s)->editor.editor_at=1;return 1; }
     if(!rtbbs(s)->editor.editor_line) { if(!strcmp(line,"//")) {
         if(rtbbs(s)->presentation.ui.enabled) {

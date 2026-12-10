@@ -52,6 +52,8 @@ static void catalog_execute(const BoardRequest *q,BoardResult *r) {
     } else {
         CatalogHistory history;result=catalog_core_history(&actor,q->board,q->cursor,&history);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        OPERATION_PAGE(r,BOARD_HISTORY,board_history,history);
+        r->feedback.page_found=1;r->feedback.page_next=history.next;
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"BOARDLOG\r\n");
         for(unsigned i=0;i<history.count;i++) {
             const CatalogChange *row=&history.rows[i];

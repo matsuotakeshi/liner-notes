@@ -61,70 +61,12 @@ int wani_prompt(Session *s) {
 }
 
 static void wani_scan_help(Session *s) {
-    if(session_display_emit(s,DISPLAY_WANI_TRAVERSAL_HELP))return;
-    session_menu_heading(s,"WANI-BBS | Traversal","WANI-BBS | 巡回");
-    SESSION_MENU_ITEMS(s,2,{"read [BOARD]","Read articles","通常記事を巡回"},
-        {"read -f","Subscribed boards","購読ボードを巡回"},{"open [BOARD]","Open notes","ノートを巡回"},
-        {"open -f","Subscribed notes","購読ノートを巡回"},{"open -s","New notes","新着ノート"},
-        {"open -i","Note index","ノート索引"},{"open -x","New or index","新着または索引"});
-    SESSION_MENU_ITEMS(s,2,{"seqset","Sequence position","シーケンサを確認"},
-        {"fastread","Read alias","read の別名"},{"fast / cont","Read aliases","read の別名"});
-    mmm_say(s,"\r\nIn traversal\r\n","\r\n巡回中\r\n");
-    SESSION_MENU_ITEMS(s,2,{"Q","Next, keep update","更新を保って次へ"},{"q","Next, no update","更新せず次へ"},
-        {"z","Stop, keep update","更新を保って中断"},{"Z","Stop, no update","更新せず中断"});
-    session_menu_wrap(s,mmm_local(s,"From a note body, Q and q return to the note index.",
-                                    "ノート本文では Q と q は索引に戻ります。"));
+    session_display_menu_or_notice(s,DISPLAY_WANI_TRAVERSAL_HELP,NULL);
 }
 
 static void wani_topic_help(Session *s) {
-    if(session_display_emit_menu(s,DISPLAY_WANI_TOPIC_HELP,
-          &(DisplayMenuView){.list={.next=view(s)->topic_next}}))return;
-    session_menu_heading(s,"WANI-BBS | TOPIC","WANI-BBS | 伝言板 TOPIC");
-    SESSION_MENU_ITEMS(s,2,{"topic","Unread notices","未読を読む"},{"topic all","History","履歴"},
-        {"topic $,1","Newest first","新しい順"},{"topic $","Latest and mark read","最新を表示して既読にする"},
-        {"topic ID,","History from ID","番号から読む"},{"topic -w","Write","投稿"},{"topic -d ID","Delete","削除"});
-    if(view(s)->topic_next)SESSION_MENU_ITEMS(s,2,{"topic more","Next page","続き"});
-}
-
-static void wani_board_menu(Session *s,const WaniUi *u) {
-    int body=u->view==WANI_ARTICLE;
-    int flat=u->mode==WANI_VIEW_FLAT;
-    int pages=u->view==WANI_PAGES;
-    if(flat)session_menu_heading(s,body?"Flat board | Article":"Flat board",body?"通常掲示板 | 本文":"通常掲示板");
-    else if(body && u->parent)session_menu_heading(s,"Multi-notes | Page","マルチノーツ | ページ本文");
-    else if(body)session_menu_heading(s,"Multi-notes | Cover","マルチノーツ | 表紙");
-    else if(pages)session_menu_heading(s,"Multi-notes | Pages","マルチノーツ | ページ一覧");
-    else session_menu_heading(s,"Multi-notes | Index","マルチノーツ | ノート索引");
-    if(*u->common.board_title)session_menu_wrap(s,u->common.board_title);
-
-    if(body) {
-        if(flat)SESSION_MENU_ITEMS(s,2,{"Enter","Next article","次の記事"},{"B","Previous article","前の記事"},
-            {".","Redisplay","再表示"},{"W","Reply","返信"},{"S","Save to personal file","一時ファイルへ保存"},{"F TEXT","Find articles","記事検索"});
-        else if(!u->parent)SESSION_MENU_ITEMS(s,2,{".","List pages","ページ一覧"},{"Enter","Read first page","最初のページ"},
-            {"B","Note index","索引"},{"W","Add a page","ページ追加"},{"U","Unsubscribe","購読解除"});
-        else SESSION_MENU_ITEMS(s,2,{"Enter","Next page","次のページ"},{"B","Previous page","前のページ"},
-            {".","Redisplay","再表示"},{"W","Add a page","ページ追加"},{"U","Unsubscribe","購読解除"});
-        if(!flat)SESSION_MENU_ITEMS(s,2,{"S","Save to personal file","一時ファイルへ保存"});
-    } else if(flat) {
-        SESSION_MENU_ITEMS(s,2,{"l","Article list","記事一覧"},{"r [ID]","Read article","記事を読む"},
-            {"ID","Select article","記事番号で選択"},{"F TEXT","Find articles","記事検索"},{"post","Write article","新規投稿"});
-    } else {
-        if(pages)SESSION_MENU_ITEMS(s,2,{"l","List pages","ページ一覧"},{"Number","Read page","ページ番号で読む"},
-            {"i","Note index","ノート索引"});
-        else SESSION_MENU_ITEMS(s,2,{"l","Note index","ノート索引"},{"Number","Read cover","ノート番号で表紙を読む"},
-            {"post","New note","新規ノート"});
-        SESSION_MENU_ITEMS(s,2,{"S","Subscribe to board","ボード購読"},{"U","Unsubscribe","購読解除"});
-    }
-    if(u->common.next && !body)SESSION_MENU_ITEMS(s,2,{"more","More entries","一覧の続き"});
-    if(body && !flat)SESSION_MENU_ITEMS(s,2,{"Q / q","Note index","ノート索引"});
-    else if(u->traversal)SESSION_MENU_ITEMS(s,2,{"Q","Next, keep update","更新を保って次へ"},
-        {"q","Next, no update","更新せず次へ"});
-    else SESSION_MENU_ITEMS(s,2,{"q","Leave reading","読書を終了"});
-    if(u->traversal)SESSION_MENU_ITEMS(s,2,{"z","Stop, keep update","更新を保って中断"},
-        {"Z","Stop, no update","更新せず中断"});
-    if(u->common.board_has_children)
-        SESSION_MENU_ITEMS(s,2,{"b","Child boards","子ボード"},{"cd /","Root directory","ルートへ"});
-    else SESSION_MENU_ITEMS(s,2,{"cd /","Root directory","ルートへ"});
+    session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_HELP,
+        &(DisplayMenuView){.list={.next=view(s)->topic_next}});
 }
 
 void wani_menu(Session *s,int requested) {
@@ -168,7 +110,7 @@ void wani_menu(Session *s,int requested) {
                            screen==INDEX_SCREEN?DISPLAY_ARTICLE_INDEX_MENU:DISPLAY_BOARD_MENU;
         if(mmm_display_submenu(s,menu,&view))return;
         if(menu!=DISPLAY_BOARD_MENU && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view))return;
-        wani_board_menu(s,u);
+        session_display_menu_or_notice(s,DISPLAY_BOARD_MENU,&view);
         break;
     }
     case FILER_SCREEN:
@@ -590,17 +532,7 @@ static int editor_command(Session *s,char *text) {
     }
     if(!strcmp(text,"?")) {
         const DisplayMenuView view={.editor_draft=!m->pfile_editing && !m->signature_editing};
-        if(session_display_emit_menu(s,DISPLAY_EDITOR_HELP,&view))return 1;
-        session_menu_heading(s,"WANI-BBS | Editor","WANI-BBS | エディタ");
-        SESSION_MENU_ITEMS(s,2,{"L / P","List lines / plain","番号付き／なしで表示"},
-            {"A / U","Append lines","行を追加"},{"I [N]","Insert at line","行を挿入"},
-            {"D[RANGE]","Delete lines","行を削除"},{"E[RANGE] OLD NEW","Replace","文字列を置換"},
-            {"N","Remove blank lines","空行を削除"},{"W","Save","保存"},{"Q","Discard with confirmation","確認して破棄"});
-        SESSION_MENU_ITEMS(s,2,{"R / Y","Insert / quote file","一時ファイル挿入・引用"},
-            {"S","Save to personal file","一時ファイルへ保存"},{"F","Personal file size","一時ファイル容量"},
-            {"K","Clear personal file","一時ファイルを消去"},{"X","Insert signature","署名を挿入"});
-        if(!m->pfile_editing && !m->signature_editing)
-            SESSION_MENU_ITEMS(s,2,{"s","Save draft","下書きを保存"});
+        session_display_menu_or_notice(s,DISPLAY_EDITOR_HELP,&view);
         return 1;
     }
     if(wani_equal(text,"Q")) { wani(s)->editor_cancel=1;return 1; }

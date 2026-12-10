@@ -243,6 +243,16 @@ typedef enum {
     DISPLAY_TRANSFER_BATCH_ERROR,
     DISPLAY_TRANSFER_BATCH_COMPLETE,
     DISPLAY_HELP_INDEX,
+    DISPLAY_NET_BOARDS_CATEGORY, DISPLAY_NET_MAIL_CATEGORY, DISPLAY_NET_CHAT_CATEGORY,
+    DISPLAY_NET_REGISTRATION_CATEGORY, DISPLAY_NET_SIGN_IN,
+    DISPLAY_BOARD_HISTORY_HEADING,
+    DISPLAY_BOARD_HISTORY_ROW,
+    DISPLAY_BOARD_HISTORY_FOOTER,
+    DISPLAY_EDITOR_MODE_LINE,
+    DISPLAY_EDITOR_MODE_BETA,
+    DISPLAY_EDITOR_NUMBERING,
+    DISPLAY_EDITOR_MEMO_PROMPT,
+    DISPLAY_EDITOR_RETRY_CONFIRM,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -306,6 +316,8 @@ typedef struct {
 /* Presentation state supplied only by the adapter displaying the screen. */
 typedef struct {
     const char *file_path;
+    /* Indexed by NetCommand; supplied only for NET-COCK numbered menus. */
+    const unsigned char *net_numbers;
     const DoorSummary *door;
     DisplayReadingView reading;
     DisplayListView list;
@@ -323,7 +335,7 @@ typedef struct {
     const MemberRights *rights;
     unsigned member_removal;
     unsigned long talk_target;
-    int editor_draft, editor_import, editor_attachments;
+    int editor_draft, editor_import, editor_attachments, editor_numbers;
 } DisplayMenuView;
 
 typedef struct {

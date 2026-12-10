@@ -1,0 +1,4 @@
+NET-COCK | ログイン
+ID           会員IDでログイン
+JOIN name    入会
+?            操作案内

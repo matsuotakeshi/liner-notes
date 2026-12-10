@@ -1,0 +1,2 @@
+行番号表示を切り替えました。
+@IF EDITOR_NUMBERS@ON@ELSE@OFF@ENDIF@

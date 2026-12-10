@@ -1,8 +1,8 @@
 Member
-1.  UREAD    Member information
-2.  UWRITE   Edit member information
-3.  IDLIST   Member list
-4.  USTAT    Usage
-5.  MODE     Terminal settings
-6.  PASS     Change password
+${NET_UREAD}.  UREAD    Member information
+${NET_UWRITE}.  UWRITE   Edit member information
+${NET_IDLIST}.  IDLIST   Member list
+${NET_USTAT}.  USTAT    Usage
+${NET_MODE}.  MODE     Terminal settings
+${NET_PASS}.  PASS     Change password
 0.  Back

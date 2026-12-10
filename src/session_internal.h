@@ -20,6 +20,7 @@ void session_rtbbs_result(Session *,const OperationResult *,SessionResultView,ui
 void session_rtbbs_tick(Session *,uint64_t);
 void session_rtbbs_emit(Session *,const char *);
 int session_rtbbs_catalog_display(Session *,const OperationPage *);
+int session_rtbbs_board_history_display(Session *,const CatalogHistory *);
 int session_rtbbs_display_available(const Session *);
 void session_rtbbs_mail_prompt(Session *);
 int session_rtbbs_member_display(Session *,const OperationResult *,SessionResultView);

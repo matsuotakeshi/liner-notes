@@ -10,10 +10,6 @@ int catalog_replace_group(uint32_t,uint32_t,unsigned,unsigned);
 int catalog_sigop(uint32_t board,uint32_t user);
 int catalog_manage(uint32_t board,uint32_t user);
 int catalog_role_set(uint32_t board,uint32_t user,uint32_t actor,uint32_t *previous);
-/* Worker-owned persistence boundary; outputs own all strings. No UI text. */
-typedef struct {
-    uint32_t sequence,actor,board;uint64_t time;char specification[1024];
-} CatalogChange;
 int catalog_storage_broken(void);
 int catalog_config(uint32_t id,CatalogConfig *out);
 int catalog_decode(const char *specification,CatalogConfig *out);

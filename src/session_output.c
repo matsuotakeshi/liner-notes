@@ -14,7 +14,7 @@
 #include "menu.h"
 #include "session_display.h"
 #include "chat.h"
-#include "date_filter.h"
+#include "date_display.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -94,6 +94,24 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
     ui->next=view.next;
     ui->view=kind==DISPLAY_TREE_ROWS?UI_TREE:UI_BOARDS;
     if(kind==DISPLAY_TREE_ROWS)ui->tree=view.parent;
+    session_rtbbs_queue_display(s,text,paginate);
+    return 1;
+}
+
+int session_rtbbs_board_history_display(Session *s,const CatalogHistory *history) {
+    if(!session_rtbbs_display_available(s) || history->count>DISPLAY_LIST_MAX)return 0;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][40];
+    for(unsigned i=0;i<history->count;i++) {
+        const CatalogChange *change=&history->rows[i];
+        if(!date_display_local(change->time,dates[i],sizeof(dates[i])))strcpy(dates[i],"-");
+        rows[i]=(DisplayListRow){.id=change->sequence,.parent=change->actor,
+            .date=dates[i],.description=change->specification};
+    }
+    char text[CONTENT_DISPLAY];
+    int paginate=page_lists(s);
+    const DisplayListView view={.next=history->next,.show_footer=1};
+    if(!session_display_render_list(s,DISPLAY_BOARD_HISTORY_ROWS,view,rows,history->count,!paginate,text,sizeof(text)))return 0;
     session_rtbbs_queue_display(s,text,paginate);
     return 1;
 }
