@@ -8,6 +8,8 @@ import sys
 import tempfile
 
 from test_board import Server
+from test_members import auth
+from test_runtime import Client as RawClient
 from test_telnet import Client
 
 
@@ -24,6 +26,8 @@ def run(binary):
             assert "日本語の案内".encode() in client.until()
             choices = client.cmd("CHARSET LIST")
             assert b"Available: UTF-8" in choices, choices
+            for command in ("CHARSET SAVE", "CHARSET RESET"):
+                assert b"Please log in" in client.cmd(command)
             for codec in ("CP932", "Shift_JIS", "EUC-JP"):
                 if codec.encode() not in choices:
                     assert not os.environ.get("LINER_NOTES_REQUIRE_CHARSETS"), choices
@@ -57,21 +61,60 @@ def run(binary):
                 assert f"CHARSET {codec}\r\n".encode() in client.cmd("CHARSET", b"MAIN>> ")
                 client.cmd("UI RESET", b"UI PREF SAVED DEFAULT")
                 client.until()
+                client.cmd("CHARSET SAVE", b"CHARSET SAVED\r\n")
+                client.until()
                 client.cmd("POST", b"> ")
                 client.cmd("受入記事".encode(codec), b"Body > ")
                 body = "日本語と①" if codec == "CP932" else "日本語の本文"
                 client.cmd(body.encode(codec), b"Body > ")
+                client.cmd("CHARSET RESET", b"Body > ")
                 assert b"Saved article #1" in client.cmd(".")
-                assert body.encode(codec) in client.cmd("1")
+                article = client.cmd("1")
+                assert body.encode(codec) in article and b"CHARSET RESET" in article
                 client.close()
+                server.close()
+                raw_server = Server(binary, root / "board", members=root / "members")
+                raw = RawClient(raw_server.port)
+                try:
+                    auth(raw, "kana", password=password)
+                    raw.send(b"ECHO " + body.encode() + b"\n")
+                    raw.expect(body.encode())
+                finally:
+                    raw.close()
+                    raw_server.close()
+                server = Server(binary, root / "board", members=root / "members", telnet=True,
+                                menu=True, language="en", options=options)
                 client = Client(server.port)
                 client.until()
                 assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET")
                 client.cmd("LOGIN kana", b"> ")
                 client.send(password.encode() + b"\r\n")
-                assert b"Logged in as kana" in client.until()
+                restored = client.until()
+                switch = f"CHARSET {codec}\r\n".encode()
+                assert restored.index(switch) < restored.index(b"Logged in as kana"), restored
                 assert password.encode() not in client.wire
+                assert body.encode(codec) in client.cmd("1")
+                assert b"CHARSET UTF-8\r\n" in client.cmd("LOGOUT")
+                client.close()
+                client = Client(server.port)
+                client.until()
+                assert b"CHARSET UTF-8\r\n" in client.cmd("CHARSET UTF-8")
+                client.cmd("LOGIN kana", b"> ")
+                client.send(password.encode() + b"\r\n")
+                signed_in = client.until()
+                assert b"Logged in as kana" in signed_in and switch not in signed_in
                 assert body.encode() in client.cmd("1")
+                client.cmd("MENU")
+                client.cmd("CHARSET RESET", b"CHARSET SAVED DEFAULT\r\n")
+                client.until()
+                client.close()
+                client = Client(server.port)
+                client.until()
+                client.cmd("LOGIN kana", b"> ")
+                client.send(password.encode() + b"\r\n")
+                reset = client.until()
+                assert b"Logged in as kana" in reset and switch not in reset
+                print("PASS: member charset save, restart restore, logout, explicit override and reset")
         finally:
             client.close()
             server.close()

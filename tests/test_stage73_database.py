@@ -55,6 +55,7 @@ def run_version(binary,version):
    saved=original.execute('SELECT user,profile FROM ui_preferences ORDER BY user').fetchall()
    assert saved==[(1,'rtbbs')],('source UI preference',version,saved)
    original.execute("INSERT INTO display_languages VALUES(1,'de-AT')")
+   original.execute('INSERT INTO terminal_charsets VALUES(1,1)')
    original.execute('INSERT INTO erika_scanlist VALUES(1,1,1)')
    original.execute('INSERT INTO wwiv_scanlist VALUES(1,1,1)')
   companion='liner.sqlite-operator-notes'
@@ -83,6 +84,7 @@ def run_version(binary,version):
     saved=d.execute('SELECT user,profile FROM ui_preferences ORDER BY user').fetchall()
     assert saved==[(1,'rtbbs')],('converted/restored UI preference',version,round,saved)
     assert d.execute('SELECT user,tag FROM display_languages').fetchall()==[(1,'de-AT')]
+    assert d.execute('SELECT user,encoding FROM terminal_charsets').fetchall()==[(1,1)]
     assert d.execute('SELECT user,position,board FROM erika_scanlist').fetchall()==[(1,1,1)]
     assert d.execute('SELECT user,position,board FROM wwiv_scanlist').fetchall()==[(1,1,1)]
     from normalized_fields import validate_relations

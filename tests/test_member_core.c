@@ -17,12 +17,23 @@ static unsigned settings_reads,settings_writes,settings_mode,settings_kind;
 static uint32_t settings_user;static uint64_t settings_stamp,settings_now;
 static char settings_scope[81];
 static char saved_ui[32];
+static TerminalEncoding saved_charset;
 int member_settings_repository_ui_get(uint32_t user,char out[32]) { settings_reads++;settings_user=user;strcpy(out,saved_ui);return settings_get_ok; }
 int member_settings_repository_language_get(uint32_t user,char out[LOCALE_TAG_SIZE]) {
     (void)user;*out=0;return 1;
 }
 int member_settings_repository_language_save(uint32_t user,const char *tag) {
     (void)user;(void)tag;return 1;
+}
+int member_settings_repository_charset_get(uint32_t user,TerminalEncoding *out) {
+    settings_reads++;settings_user=user;
+    if(!settings_get_ok)return 0;
+    *out=saved_charset;return 1;
+}
+int member_settings_repository_charset_save(uint32_t user,TerminalEncoding encoding) {
+    settings_user=user;
+    if(!settings_save_ok)return 0;
+    saved_charset=encoding;settings_writes++;return 1;
 }
 int member_settings_repository_ui_save(uint32_t user,const char *name) { settings_user=user;if(!settings_save_ok)return 0;strcpy(saved_ui,name);settings_writes++;return 1; }
 int member_settings_repository_ready(void) { return settings_ready; }
@@ -324,6 +335,7 @@ uint32_t moderation_epoch(uint32_t id) { return epoch+(id<15?epoch_changes[id]:0
 int moderation_admin(uint32_t id) { return id==1 && admin; }
 static MemberActor reset(void) {
     settings_ready=settings_get_ok=settings_save_ok=settings_clock_ok=1;settings_mode=1;
+    saved_charset=CHARSET_UNSET;
     settings_reads=settings_writes=settings_kind=settings_user=0;settings_stamp=0;settings_now=1000;settings_scope[0]=0;
     for(unsigned u=0;u<15;u++)profile_values[u][PROFILE_BUFFER]="";
     memset(application_notes,0,sizeof(application_notes));application_reads=application_saves=application_target=0;
@@ -1837,7 +1849,24 @@ static void reading_settings_failures(void) {
     assert(member_core_menu_save(&actor,MEMBER_MENU_BEGINNER)==MEMBER_CORE_SETTINGS_STORAGE && settings_writes==writes);
     puts("PASS: menu modes, dirty-output clearing, clock/store failures and no failed-save acknowledgement");
 }
+static void charset_preferences(void) {
+    MemberActor actor=reset();actor.user=2;
+    MemberActor guest={0},stale=actor;stale.epoch--;
+    TerminalEncoding encoding=CHARSET_UTF8;
+    assert(member_core_charset_get(&guest,&encoding)==MEMBER_CORE_LOGIN_REQUIRED && encoding==CHARSET_UNSET);
+    assert(member_core_charset_save(&stale,CHARSET_UTF8)==MEMBER_CORE_REVOKED);
+    assert(member_core_charset_save(&actor,CHARSET_COUNT)==MEMBER_CORE_INVALID);
+    assert(!settings_reads && !settings_writes);
+    assert(member_core_charset_save(&actor,CHARSET_CP932)==MEMBER_CORE_OK && settings_user==2);
+    assert(member_core_charset_get(&actor,&encoding)==MEMBER_CORE_OK && encoding==CHARSET_CP932);
+    settings_save_ok=0;
+    assert(member_core_charset_save(&actor,CHARSET_UNSET)==MEMBER_CORE_SETTINGS_STORAGE && saved_charset==CHARSET_CP932);
+    settings_get_ok=0;
+    assert(member_core_charset_get(&actor,&encoding)==MEMBER_CORE_SETTINGS_STORAGE && encoding==CHARSET_UNSET);
+    puts("PASS: own charset settings, validation, revoked sessions and failed writes");
+}
 int main(void) {
+    charset_preferences();
     checkpoint_windows();checkpoint_validation();reading_settings_authority();reading_settings_failures();
     document_views();document_bounds();document_denials();
     application_review_views();application_review_authority();application_note_edits();application_review_failures();

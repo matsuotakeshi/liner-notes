@@ -89,6 +89,7 @@ void session_revoke(Session *s) {
 }
 int session_logout(Session *s) {
     if(!session_core_logout(&s->core))return 0;
+    if(s->connection.restore_charset)s->connection.restore_charset(s->connection.io.context,CHARSET_UNSET);
     chat_disconnect(s->core.id);
     if(s->ui_binding.state)s->ui_binding.active->cleanup(s,SESSION_UI_LOGOUT,0);
     s->connection.connector_check=(CheckTraversal){0};

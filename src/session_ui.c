@@ -146,6 +146,12 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
     int cancelled=s->ui_binding.active->keep_position(s,completion);
     SessionResultView view=session_core_receive(&s->core,completion,now,cancelled);
     if(view.status!=SESSION_RESULT_IGNORED && completion->auth) {
+        if(s->connection.restore_charset) {
+            TerminalEncoding saved=view.status==SESSION_RESULT_OK && s->core.user?
+                completion->saved_charset:CHARSET_UNSET;
+            s->connection.restore_charset(s->connection.io.context,saved);
+            if(!s->core.active)return;
+        }
         session_ui_discard_inactive(s);
         chat_disconnect(s->core.id);
         if(view.status==SESSION_RESULT_OK && s->core.user && board_feature_enabled("chat") &&
@@ -157,6 +163,15 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
         board_conference_session(s->core.slot,s->core.id,s->core.user,s->core.user_epoch);
     if(view.status==SESSION_RESULT_OK && completion->mail_notify_user)
         session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
+    if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.charset_reply) {
+        if(view.status==SESSION_RESULT_OK)session_impl_queue_text(s,completion->text);
+        else {
+            session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
+            session_impl_queue_text(s,"\r\n");
+        }
+        s->ui_binding.active->prompt(s);
+        return;
+    }
     if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.display_language_reply) {
         session_impl_queue_text(s,completion->text);
         s->ui_binding.active->prompt(s);

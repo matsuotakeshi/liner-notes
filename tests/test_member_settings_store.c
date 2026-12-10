@@ -81,6 +81,22 @@ int main(void) {
     assert(member_settings_repository_language_get(1,tag) && !strcmp(tag,"de-AT"));
     assert(member_settings_repository_language_get(2,tag) && !*tag);
 
+    sql(MEMBER_CHARSET_SCHEMA);
+    TerminalEncoding encoding;
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
+    assert(member_settings_repository_charset_save(1,CHARSET_CP932));
+    assert(member_settings_repository_charset_save(2,CHARSET_UTF8));
+    assert(!member_settings_repository_charset_save(0,CHARSET_EUC_JP));
+    assert(!member_settings_repository_charset_save(1,CHARSET_COUNT));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
+    assert(member_settings_repository_charset_get(2,&encoding) && encoding==CHARSET_UTF8);
+    sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_charset_save(1,CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
+    sql("PRAGMA query_only=OFF");
+    assert(member_settings_repository_charset_save(1,CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
+
     char profile[32];assert(member_settings_repository_ui_get(1,profile) && !*profile);
     assert(member_settings_repository_ui_save(1,"future-ui"));
     assert(member_settings_repository_ui_get(1,profile) && !strcmp(profile,"future-ui"));

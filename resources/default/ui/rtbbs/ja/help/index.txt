@@ -23,3 +23,5 @@ UI RESET       局の既定に戻す
 UI CANCEL      選択を中止
 CHARSET LIST   主画面で利用可能な通信文字コードを表示
 CHARSET 名前   接続中の通信文字コードを変更
+CHARSET SAVE   現在の文字コードを会員設定に保存
+CHARSET RESET  保存した文字コードを削除

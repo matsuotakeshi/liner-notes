@@ -23,3 +23,5 @@ UI RESET       Restore the station default
 UI CANCEL      Cancel selection
 CHARSET LIST   List available terminal encodings at the main prompt
 CHARSET name   Change the encoding for this connection
+CHARSET SAVE   Save this encoding to your account
+CHARSET RESET  Clear the encoding saved to your account

@@ -1249,6 +1249,7 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
         MemberOutcome preference=member_core_ui_get(&actor,r->ui_profile);
         if(preference!=MEMBER_CORE_OK) { member_result(preference,r);return; }
         if(member_core_language_get(&actor,r->display_language)!=MEMBER_CORE_OK)r->display_language[0]=0;
+        if(member_core_charset_get(&actor,&r->saved_charset)!=MEMBER_CORE_OK)r->saved_charset=CHARSET_UNSET;
         r->auth=(int)a->user;r->user_epoch=a->epoch;
         r->mail_notice=a->mail_unread;r->mail_draft_notice=a->mail_draft;
         r->mail_notify_user=a->user;r->mail_notify_deny=a->mail_deny;r->mail_notify_revision=a->mail_revision;
@@ -1276,6 +1277,7 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
 static void execute(const BoardRequest *q,BoardResult *r) {
     memset(r,0,sizeof(*r));
     r->structured=q->structured;r->session=q->session;r->slot=q->slot;r->zcontrol=q->zcontrol;
+    r->saved_charset=CHARSET_UNSET;r->feedback.charset_reply=q->op==BOARD_SAVE_CHARSET;
     policy_context(q->board_grants);
     if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { (r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
     r->deferred=0;r->binary_enter=0;r->binary_size=0;
@@ -1474,6 +1476,13 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             r->draft_loaded=1;r->draft_revision=draft.revision;r->draft_parent=draft.parent;r->board=draft.board;r->editing=1;
             strcpy(r->draft_title,draft.title);strcpy(r->text,"DRAFT RESUMED\r\n");
         }
+        return;
+    }
+    if(q->op==BOARD_SAVE_CHARSET) {
+        MemberActor actor={q->user,q->user_epoch};
+        MemberOutcome outcome=member_core_charset_save(&actor,q->charset);
+        if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        strcpy(r->text,q->charset==CHARSET_UNSET?"CHARSET SAVED DEFAULT\r\n":"CHARSET SAVED\r\n");
         return;
     }
     if(q->op=='V' && q->number==5) {

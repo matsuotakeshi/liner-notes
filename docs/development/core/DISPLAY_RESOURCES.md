@@ -56,4 +56,4 @@ ui/rtbbs/ja/menus/main.txt
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。残りの標準メニュー、日英メッセージ全体、配色と通信文字コードの会員別保存、動的一覧、パッケージ配置は後続の実装範囲。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。残りの標準メニュー、日英メッセージ全体、配色の会員別保存、動的一覧、パッケージ配置は後続の実装範囲。

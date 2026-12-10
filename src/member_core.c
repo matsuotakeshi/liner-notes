@@ -577,6 +577,21 @@ MemberOutcome member_core_language_save(const MemberActor *actor,const char *tag
     return member_settings_repository_language_save(actor->user,tag)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
 }
 
+MemberOutcome member_core_charset_get(const MemberActor *actor,TerminalEncoding *out) {
+    if(!out)return MEMBER_CORE_INVALID;
+    *out=CHARSET_UNSET;
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    return member_settings_repository_charset_get(actor->user,out)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_charset_save(const MemberActor *actor,TerminalEncoding encoding) {
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    if(encoding!=CHARSET_UNSET && !terminal_encoding_valid(encoding))return MEMBER_CORE_INVALID;
+    return member_settings_repository_charset_save(actor->user,encoding)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
 MemberOutcome member_core_menu_get(const MemberActor *actor,MemberMenuMode *out) {
     if(!out)return MEMBER_CORE_INVALID;
     *out=0;MemberOutcome result=settings_authorize(actor);if(result!=MEMBER_CORE_OK)return result;

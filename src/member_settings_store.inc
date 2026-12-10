@@ -95,6 +95,38 @@ int member_settings_repository_language_save(uint32_t user,const char *tag) {
     return ok;
 }
 
+int member_settings_repository_charset_get(uint32_t user,TerminalEncoding *out) {
+    if(!out)return 0;
+    *out=CHARSET_UNSET;
+    if(!user)return 0;
+    sqlite3_stmt *s=member_settings_statement("SELECT encoding FROM terminal_charsets WHERE user=?");
+    if(!s)return 0;
+    TerminalEncoding encoding=CHARSET_UNSET;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK;
+    int status=ok?sqlite3_step(s):SQLITE_ERROR;
+    if(status==SQLITE_ROW) {
+        sqlite3_int64 value=sqlite3_column_int64(s,0);
+        ok=sqlite3_column_type(s,0)==SQLITE_INTEGER && value>=CHARSET_UTF8 && value<CHARSET_COUNT;
+        if(ok)encoding=(TerminalEncoding)value;
+    } else ok=status==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    if(ok)*out=encoding;
+    return ok;
+}
+
+int member_settings_repository_charset_save(uint32_t user,TerminalEncoding encoding) {
+    if(!user || (encoding!=CHARSET_UNSET && !terminal_encoding_valid(encoding)))return 0;
+    sqlite3_stmt *s=member_settings_statement(encoding==CHARSET_UNSET?
+        "DELETE FROM terminal_charsets WHERE user=?":
+        "INSERT INTO terminal_charsets(user,encoding) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET encoding=excluded.encoding");
+    if(!s)return 0;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK;
+    if(ok && encoding!=CHARSET_UNSET)ok=sqlite3_bind_int(s,2,encoding)==SQLITE_OK;
+    if(ok)ok=sqlite3_step(s)==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    return ok;
+}
+
 int member_settings_repository_check_get(uint32_t user,unsigned kind,const char *scope,uint64_t *stamp) {
     if(!stamp)return 0;
     *stamp=0;if(!user || kind>=MEMBER_CHECK_KIND_COUNT || !scope || ((kind>=3 && kind!=MEMBER_CHECK_VS) && *scope))return 0;

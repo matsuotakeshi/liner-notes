@@ -97,7 +97,7 @@ typedef struct {
     char peer[64];uint64_t rx_bytes,tx_bytes;
     int userlog_registered;ConnectionClock clock;
     LnSsh *ssh;
-    int ssh_input_held;
+    int ssh_input_held,charset_explicit;
     Session app;
     Terminal terminal;
     unsigned char input[CAP],output[OUT_CAP];
@@ -372,6 +372,23 @@ static void door_advance(Connection *c,uint64_t now,int allow_input) {
         session_door_finish(s);
     }
 }
+static void restore_charset(void *context,TerminalEncoding saved) {
+    Connection *c=context;
+    Session *s=&c->app;
+    if(c->charset_explicit || c->terminal.mode==TERMINAL_RAW)return;
+    int interactive=interactive_text(c);
+    TerminalEncoding encoding=interactive && saved!=CHARSET_UNSET?saved:default_encoding;
+    if(encoding==c->terminal.charset.encoding)return;
+    if(!terminal_charset_set(&c->terminal.charset,encoding)) {
+        const char *message=message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET);
+        if(interactive && !app_write(c,message,strlen(message)))session_abort(s);
+        return;
+    }
+    if(!interactive)return;
+    char message[40];
+    snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
+    if(!app_write(c,message,strlen(message)))session_abort(s);
+}
 static void encoding_notice(Connection *c,const char *message) {
     if(!app_write(c,message,strlen(message)))session_abort(&c->app);
     else session_impl_prompt(&c->app);
@@ -392,7 +409,7 @@ static int encoding_command(Connection *c) {
     unsigned used=(unsigned)snprintf(message,sizeof(message),"CHARSET %s",
         terminal_encoding_name(c->terminal.charset.encoding));
     if(!*value) {
-        snprintf(message+used,sizeof(message)-used,"\r\nUse CHARSET LIST or CHARSET NAME.\r\n");
+        snprintf(message+used,sizeof(message)-used,"\r\nUse CHARSET LIST, CHARSET NAME, CHARSET SAVE or CHARSET RESET.\r\n");
     } else if(!strcmp(value,"LIST") || !strcmp(value,"list")) {
         used+=(unsigned)snprintf(message+used,sizeof(message)-used,"\r\nAvailable:");
         TerminalCharset probe={0};
@@ -403,11 +420,23 @@ static int encoding_command(Connection *c) {
         }
         terminal_charset_close(&probe);
         snprintf(message+used,sizeof(message)-used,"\r\n");
+    } else if(!strcmp(value,"SAVE") || !strcmp(value,"save") ||
+              !strcmp(value,"RESET") || !strcmp(value,"reset")) {
+        Language language=session_ui_snapshot(s).language;
+        if(s->core.user) {
+            BoardRequest request={0};
+            request.op=BOARD_SAVE_CHARSET;
+            request.charset=value[0]=='R' || value[0]=='r'?CHARSET_UNSET:c->terminal.charset.encoding;
+            if(session_submit(s,&request)==SESSION_OPERATION_ACCEPTED)return 1;
+        }
+        snprintf(message,sizeof(message),"%s\r\n",
+                 message_text(language,s->core.user?MSG_ERR_SETTINGS_STORAGE:MSG_ERR_LOGIN));
     } else {
         TerminalEncoding encoding;
-        if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding))
+        if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding)) {
+            c->charset_explicit=1;
             snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
-        else snprintf(message,sizeof(message),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET));
+        } else snprintf(message,sizeof(message),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET));
     }
     encoding_notice(c,message);
     return 1;
@@ -904,6 +933,7 @@ int main(int argc,char **argv) {
                     if(!userlog_connect(slot,incoming?"RAW":terminal_mode==TERMINAL_TELNET?"TELNET":"RAW",now_ms())) { fprintf(stderr,"userlog: connection write failed\n");drop(c);result=1;stopping=1;break; }
                     c->userlog_registered=1;c->clock.started=c->clock.last_input=now_ms();
                     c->app.connection.zmodem_available=zhelper!=NULL;
+                    c->app.connection.restore_charset=restore_charset;
                     if(shutdown_state.at) { uint64_t clock=now_ms();unsigned remaining=connection_shutdown_remaining(&shutdown_state,clock);session_notify(&c->app,MSG_SHUTDOWN_NOTICE,remaining,shutdown_state.reason); }
 
                     vault_worker_session(slot,c->app.core.id,1);

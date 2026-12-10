@@ -2,9 +2,7 @@
 #define TERMINAL_CHARSET_H
 #include <stddef.h>
 
-typedef enum {
-    CHARSET_UTF8, CHARSET_CP932, CHARSET_SHIFT_JIS, CHARSET_EUC_JP, CHARSET_COUNT
-} TerminalEncoding;
+#include "terminal_encoding.h"
 
 typedef struct {
     TerminalEncoding encoding;

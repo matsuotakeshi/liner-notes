@@ -1,5 +1,5 @@
 TERMINAL_SOURCES=src/terminal.c src/terminal_charset.c
-TERMINAL_HEADERS=src/terminal.h src/terminal_charset.h
+TERMINAL_HEADERS=src/terminal.h src/terminal_charset.h src/terminal_encoding.h
 ICONV_LIBS?=
 SESSION_SOURCES= src/session_display.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
 
@@ -397,7 +397,7 @@ check: test-article-core
 # Account Core tests: no terminal, credentials or live database.
 .PHONY: test-member-core
 runtime test-adapters: src/member_settings_store.inc src/member_settings_repository.h src/member_core.h src/application_repository.h
-test-member-core: src/member_settings_repository.h tests/test_member_core.c src/member_core.c src/member_core.h src/application_repository.h src/profile_store.h src/catalog.h src/members.h src/moderation.h src/extras.h src/app_limits.h src/content_limits.h src/chat_preferences.h
+test-member-core: src/terminal_encoding.h src/member_settings_repository.h tests/test_member_core.c src/member_core.c src/member_core.h src/application_repository.h src/profile_store.h src/catalog.h src/members.h src/moderation.h src/extras.h src/app_limits.h src/content_limits.h src/chat_preferences.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_core.c src/member_core.c -o test-member-core
 	./test-member-core
 check: test-member-core
@@ -411,7 +411,7 @@ test-mail-core: src/transfer.h src/vault.h src/principal.h src/store_limits.h te
 check: test-mail-core
 
 .PHONY: test-member-settings-store
-test-member-settings-store: tests/test_member_settings_store.c src/member_settings_store.inc src/member_settings_repository.h src/mmm_notes_store.inc src/mmm_notes_repository.h src/mmm_notes.h
+test-member-settings-store: src/terminal_encoding.h tests/test_member_settings_store.c src/member_settings_store.inc src/member_settings_repository.h src/mmm_notes_store.inc src/mmm_notes_repository.h src/mmm_notes.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_settings_store.c $(SQLITE_LIBS) -o test-member-settings-store
 	./test-member-settings-store
 check: test-member-settings-store

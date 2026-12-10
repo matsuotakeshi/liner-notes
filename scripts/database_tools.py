@@ -16,6 +16,7 @@ TABLES={
  'board_deletions':'board INTEGER PRIMARY KEY,actor INTEGER,depth INTEGER,done INTEGER',
  'ui_preferences':'user INTEGER PRIMARY KEY CHECK(user>0),profile TEXT NOT NULL CHECK(length(profile) BETWEEN 1 AND 31)',
  'display_languages':'user INTEGER PRIMARY KEY CHECK(user>0),tag TEXT NOT NULL CHECK(length(tag) BETWEEN 2 AND 23)',
+ 'terminal_charsets':'user INTEGER PRIMARY KEY CHECK(user>0),encoding INTEGER NOT NULL CHECK(encoding BETWEEN 0 AND 3)',
  'menu_preferences':'id INTEGER PRIMARY KEY,value INTEGER',
  'guest_boards':'id INTEGER PRIMARY KEY,value INTEGER',
  'news_scoped':'user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope)',
