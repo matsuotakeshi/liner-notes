@@ -1,0 +1,18 @@
+NET-COCK | Read board
+  R / Enter       Read body and advance
+  V               Read continuously
+  A               Titles with names
+  L               Title list
+  more            More titles
+  N / B           Next / previous
+  T / E           First / last
+  Number          Select article
+  P               Reply to current
+  F               Reply to last read
+  U               Go to reply source
+  I               Return from reply source
+  W               Write
+  D               Confirm deletion
+  Q               Exit
+@IF HAS_CHILD_BOARDS@  GROUP           Child boards
+@ENDIF@

@@ -128,7 +128,9 @@ void wani_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,2,{"login ID","Sign in","会員ログイン"},{"register ID","Apply","入会申請"});
         return;
     }
-    if(u->common.screen!=FILER_SCREEN && mmm_custom_submenu(s,u->common.screen))return;
+    MmmScreen screen=u->common.screen;
+    if(screen!=FILER_SCREEN && screen!=BOARD_SCREEN && screen!=INDEX_SCREEN && screen!=OPEN_SCREEN &&
+       mmm_custom_submenu(s,screen))return;
     switch(u->common.screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))return;
@@ -151,9 +153,17 @@ void wani_menu(Session *s,int requested) {
             {"cd BOARD","Move to board","ボードへ移動"},{"q","Up","上位"});
         if(u->common.next)SESSION_MENU_ITEMS(s,2,{"more","Next page","続き"});
         break;
-    case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
+    case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN: {
+        DisplayMenuView view={.reading={.title=u->common.board_title,.children=u->common.board_has_children,
+            .more=u->common.next!=0,.parent=u->parent!=0,.flat=u->mode==WANI_VIEW_FLAT,
+            .body=u->view==WANI_ARTICLE,.pages=u->view==WANI_PAGES,.touring=u->traversal}};
+        DisplayScreen menu=screen==OPEN_SCREEN?DISPLAY_READER_MENU:
+                           screen==INDEX_SCREEN?DISPLAY_ARTICLE_INDEX_MENU:DISPLAY_BOARD_MENU;
+        if(mmm_display_submenu(s,menu,&view))return;
+        if(menu!=DISPLAY_BOARD_MENU && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view))return;
         wani_board_menu(s,u);
         break;
+    }
     case FILER_SCREEN:
         if(mmm_display_submenu(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=u->common.file_path}))return;
         session_menu_heading(s,"WANI-BBS | /pool","WANI-BBS | /pool");
@@ -344,12 +354,17 @@ static void finish_read(Session *s,int update,int interrupt) {
     } else if(previous==WANI_HOME_BOARD)mmm_ui_boards(s,0);
 }
 
-static void wani_metadata(Session *s,uint64_t timestamp,const char *author) {
-    char date[21]="--";
+static void wani_date(uint64_t timestamp,char date[21]) {
+    strcpy(date,"--");
     struct tm civil;
     time_t value=(time_t)timestamp;
     if(timestamp && value>=0 && (uint64_t)value==timestamp && localtime_r(&value,&civil))
-        strftime(date,sizeof(date),"%Y-%m-%d %H:%M",&civil);
+        strftime(date,21,"%Y-%m-%d %H:%M",&civil);
+}
+
+static void wani_metadata(Session *s,uint64_t timestamp,const char *author) {
+    char date[21];
+    wani_date(timestamp,date);
     char line[104];
     snprintf(line,sizeof(line),"  %s  %s",date,author);
     session_menu_wrap(s,line);
@@ -370,6 +385,24 @@ static void render_list(Session *s,const ArticlePage *page) {
         return;
     }
     u->row_count=0;m->next=page->next;m->screen=INDEX_SCREEN;
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleSummary *article=&page->rows[i];
+        if(u->range_active && (u->descending?article->id<u->range_end:article->id>u->range_end)) { m->next=0;break; }
+        u->row_ids[u->row_count++]=article->id;
+    }
+    if(!u->read_first) {
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        char dates[DISPLAY_LIST_MAX][21];
+        for(unsigned i=0;i<u->row_count;i++) {
+            const ArticleSummary *article=&page->rows[i];
+            wani_date(article->created,dates[i]);
+            rows[i]=(DisplayListRow){.article=article,.number=u->page_ordinal+i,
+                .author=article->author,.date=dates[i]};
+        }
+        DisplayListView list={.parent=u->view==WANI_PAGES?u->root:0,.next=m->next,
+            .unread_only=u->unread,.flat=u->mode==WANI_VIEW_FLAT};
+        if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,list,rows,u->row_count))return;
+    }
     if(u->view==WANI_PAGES) {
         char note[64];
         snprintf(note,sizeof(note),mmm_local(s,"Note #%u | Pages","ノート #%u | ページ一覧"),u->root);
@@ -378,10 +411,8 @@ static void render_list(Session *s,const ArticlePage *page) {
                                u->mode==WANI_VIEW_FLAT?"未読記事一覧\r\n":"未読ノート索引\r\n");
     else mmm_say(s,u->mode==WANI_VIEW_FLAT?"Flat articles\r\n":"Note index\r\n",
                     u->mode==WANI_VIEW_FLAT?"記事一覧\r\n":"ノート索引\r\n");
-    for(unsigned i=0;i<page->count;i++) {
+    for(unsigned i=0;i<u->row_count;i++) {
         const ArticleSummary *article=&page->rows[i];
-        if(u->range_active && (u->descending?article->id<u->range_end:article->id>u->range_end)) { m->next=0;break; }
-        u->row_ids[u->row_count++]=article->id;
         char row[180];
         if(u->view==WANI_PAGES)
             snprintf(row,sizeof(row),mmm_local(s,"Page %u  #%u  %s","ページ %u  #%u  %s"),

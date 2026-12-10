@@ -133,6 +133,43 @@ int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
 }
 
+int session_display_emit_list(Session *s,DisplayListKind kind,DisplayListView view,
+                              const DisplayListRow *rows,size_t count) {
+    if(count>DISPLAY_LIST_MAX)return 0;
+    const DisplayScreen heading=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_HEADING:DISPLAY_ARTICLE_LIST_HEADING;
+    const DisplayScreen row=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_ROW:DISPLAY_ARTICLE_LIST_ROW;
+    const DisplayScreen footer=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_FOOTER:DISPLAY_ARTICLE_LIST_FOOTER;
+    DisplayMenuView menu={.list=view,.row_count=count};
+    char text[DISPLAY_OUTPUT_MAX];
+    if(!render(s,heading,&menu,1,text,sizeof(text)))return 0;
+    size_t used=strlen(text);
+    for(size_t i=0;i<count;i++) {
+        menu.row=&rows[i];
+        if(!render(s,row,&menu,1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    menu.row=NULL;
+    if(view.next && !render(s,footer,&menu,1,text+used,sizeof(text)-used))return 0;
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_emit_boards(Session *s,const ArticleBoardsPage *page,uint32_t parent,int map) {
+    if(page->count>DISPLAY_LIST_MAX)return 0;
+    char groups[DISPLAY_LIST_MAX][2];
+    static const char *const indent[]={"","  ","    ","      ","        "};
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleBoardRow *board=&page->rows[i];
+        groups[i][0]=(char)('A'+i);groups[i][1]=0;
+        unsigned depth=map && !parent?board->depth:0;
+        rows[i]=(DisplayListRow){.board=board,.number=i+1,.group=groups[i],
+            .indent=indent[depth>4?4:depth],.unread=board->unread_known && board->unread};
+    }
+    return session_display_emit_list(s,DISPLAY_BOARD_ROWS,
+        (DisplayListView){.parent=parent,.next=page->next,.map=map},rows,page->count);
+}
+
 int session_display_emit_doors(Session *s,const DoorListing *listing,int with_heading) {
     if(listing->count>DOOR_CATALOG_LIMIT)return 0;
     char text[DISPLAY_OUTPUT_MAX];

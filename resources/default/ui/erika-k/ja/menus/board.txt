@@ -1,0 +1,8 @@
+  BX              ベース記事一覧
+  BR ID [FROM]    アペンド読書
+  BW              新規記事
+  APPEND          表示中の記事に返信
+  T               未読のある記事
+  UP / /          ボード一覧／主メニュー
+@IF HAS_CHILD_BOARDS@SUB: フォーラム内のボード
+@ENDIF@

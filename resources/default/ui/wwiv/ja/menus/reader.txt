@@ -1,0 +1,10 @@
+@IF IS_TOURING@WWIV | 新着巡回@ELSE@WWIV | 掲示板読書@ENDIF@
+  Enter / ID      次の記事／番号指定
+  T / MORE        題名一覧／次ページ
+  R               再読
+  P               新規投稿
+  REPLY           掲示板返信（LN拡張）
+  Q               読書終了
+@IF HAS_MAIL@  A               投稿者にメール
+@ENDIF@@IF IS_ALL_BOARDS@  B               次の巡回ボード
+@ENDIF@

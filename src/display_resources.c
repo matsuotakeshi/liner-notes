@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=18 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=53 };
 
 typedef struct {
     char *source;
@@ -44,7 +44,12 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
     [DISPLAY_HELP_INDEX]="help/index.txt", [DISPLAY_FILE_BATCH_MENU]="menus/file-batch.txt",
     [DISPLAY_GAME_ROW]="menus/game-row.txt", [DISPLAY_GAME_EMPTY]="menus/game-empty.txt",
-    [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt"
+    [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt",
+    [DISPLAY_ARTICLE_INDEX_MENU]="menus/article-index.txt",
+    [DISPLAY_BOARD_LIST_HEADING]="lists/boards-heading.txt", [DISPLAY_BOARD_LIST_ROW]="lists/board-row.txt",
+    [DISPLAY_BOARD_LIST_FOOTER]="lists/boards-footer.txt",
+    [DISPLAY_ARTICLE_LIST_HEADING]="lists/articles-heading.txt", [DISPLAY_ARTICLE_LIST_ROW]="lists/article-row.txt",
+    [DISPLAY_ARTICLE_LIST_FOOTER]="lists/articles-footer.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -81,6 +86,46 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[15]=(DisplayValue){"DOOR_ID",DISPLAY_NUMBER,{.number=door?door->id:0}};
     values[16]=(DisplayValue){"DOOR_TITLE",DISPLAY_TEXT,{.text=door?door->title:NULL}};
     values[17]=(DisplayValue){"DOOR_SECONDS",DISPLAY_NUMBER,{.number=door?door->seconds:0}};
+    const DisplayReadingView *reading=&view->menu.reading;
+    values[18]=(DisplayValue){"CURRENT_BOARD",DISPLAY_TEXT,{.text=reading->title}};
+    values[19]=(DisplayValue){"HAS_CURRENT_BOARD",DISPLAY_FLAG,{.flag=reading->title && *reading->title}};
+    values[20]=(DisplayValue){"HAS_CHILD_BOARDS",DISPLAY_FLAG,{.flag=reading->children}};
+    values[21]=(DisplayValue){"HAS_MORE_ENTRIES",DISPLAY_FLAG,{.flag=reading->more}};
+    values[22]=(DisplayValue){"HAS_PARENT",DISPLAY_FLAG,{.flag=reading->parent}};
+    values[23]=(DisplayValue){"IS_FLAT",DISPLAY_FLAG,{.flag=reading->flat}};
+    values[24]=(DisplayValue){"IS_READING",DISPLAY_FLAG,{.flag=reading->body}};
+    values[25]=(DisplayValue){"IS_PAGES",DISPLAY_FLAG,{.flag=reading->pages}};
+    values[26]=(DisplayValue){"IS_TOURING",DISPLAY_FLAG,{.flag=reading->touring}};
+    values[27]=(DisplayValue){"IS_RELATED",DISPLAY_FLAG,{.flag=reading->related}};
+    values[28]=(DisplayValue){"IS_ALL_BOARDS",DISPLAY_FLAG,{.flag=reading->all_boards}};
+    const DisplayListView *list=&view->menu.list;
+    const DisplayListRow *row=view->menu.row;
+    const ArticleBoardRow *board=row?row->board:NULL;
+    const ArticleSummary *article=row?row->article:NULL;
+    values[29]=(DisplayValue){"LIST_PARENT",DISPLAY_NUMBER,{.number=list->parent}};
+    values[30]=(DisplayValue){"HAS_LIST_PARENT",DISPLAY_FLAG,{.flag=list->parent!=0}};
+    values[31]=(DisplayValue){"LIST_HAS_ROWS",DISPLAY_FLAG,{.flag=view->menu.row_count!=0}};
+    values[32]=(DisplayValue){"LIST_HAS_MORE",DISPLAY_FLAG,{.flag=list->next!=0}};
+    values[33]=(DisplayValue){"LIST_IS_MAP",DISPLAY_FLAG,{.flag=list->map}};
+    values[34]=(DisplayValue){"LIST_IS_UNREAD",DISPLAY_FLAG,{.flag=list->unread_only}};
+    values[35]=(DisplayValue){"LIST_TITLES_ONLY",DISPLAY_FLAG,{.flag=list->titles_only}};
+    values[36]=(DisplayValue){"LIST_CAN_CONTINUE",DISPLAY_FLAG,{.flag=list->continuation}};
+    values[37]=(DisplayValue){"ROW_NUMBER",DISPLAY_NUMBER,{.number=row?row->number:0}};
+    values[38]=(DisplayValue){"ITEM_ID",DISPLAY_NUMBER,{.number=board?board->id:article?article->id:0}};
+    values[39]=(DisplayValue){"ITEM_TITLE",DISPLAY_TEXT,{.text=board?board->title:article?article->title:NULL}};
+    values[40]=(DisplayValue){"ROW_HAS_CHILDREN",DISPLAY_FLAG,{.flag=board && board->has_children}};
+    values[41]=(DisplayValue){"ROW_HAS_UNREAD_COUNT",DISPLAY_FLAG,{.flag=board && board->unread_known}};
+    values[42]=(DisplayValue){"ROW_UNREAD_COUNT",DISPLAY_NUMBER,{.number=board?board->unread:0}};
+    values[43]=(DisplayValue){"ROW_UNREAD",DISPLAY_FLAG,{.flag=row && row->unread}};
+    values[44]=(DisplayValue){"ROW_OWN",DISPLAY_FLAG,{.flag=row && row->own}};
+    values[45]=(DisplayValue){"ROW_AUTHOR",DISPLAY_TEXT,{.text=row?row->author:NULL}};
+    values[46]=(DisplayValue){"ROW_DATE",DISPLAY_TEXT,{.text=row?row->date:NULL}};
+    values[47]=(DisplayValue){"ROW_REPLIES",DISPLAY_NUMBER,{.number=row?row->replies:0}};
+    values[48]=(DisplayValue){"ROW_GROUP",DISPLAY_TEXT,{.text=row?row->group:NULL}};
+    values[49]=(DisplayValue){"ROW_INDENT",DISPLAY_TEXT,{.text=row?row->indent:NULL}};
+    values[50]=(DisplayValue){"ROW_HAS_AUTHOR",DISPLAY_FLAG,{.flag=row && row->author && *row->author}};
+    values[51]=(DisplayValue){"ROW_HAS_PARENT",DISPLAY_FLAG,{.flag=article && article->parent}};
+    values[52]=(DisplayValue){"LIST_IS_FLAT",DISPLAY_FLAG,{.flag=list->flat}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

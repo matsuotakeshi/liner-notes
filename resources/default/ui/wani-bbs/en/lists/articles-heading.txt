@@ -1,0 +1,3 @@
+@IF HAS_LIST_PARENT@Note #${LIST_PARENT} | Pages@ELSE@@IF LIST_IS_UNREAD@@IF LIST_IS_FLAT@Unread articles@ELSE@Unread notes@ENDIF@@ELSE@@IF LIST_IS_FLAT@Flat articles@ELSE@Note index@ENDIF@@ENDIF@@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@No matching visible entries.
+@ENDIF@

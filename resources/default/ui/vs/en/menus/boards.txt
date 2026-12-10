@@ -1,0 +1,11 @@
+VS | Message tree
+  N               Step through news
+  NA              Read all news
+  P               News pointer
+  H               Help
+  A ID ON|OFF     Subscribe by ID
+  ID / name       Choose board
+  .               Parent tree
+  *               All descendants
+  +               Current level
+  Q               Main menu

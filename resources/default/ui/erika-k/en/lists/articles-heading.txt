@@ -1,0 +1,3 @@
+@IF LIST_IS_UNREAD@Unread threads@ELSE@Base article index@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@No matching threads.
+@ENDIF@

@@ -1,0 +1,9 @@
+MASH | Board
+  1               Open
+  2               Post
+  draft           Draft
+  retitle ID TITLE Rename article
+  withdraw ID confirm Withdraw article
+  .               Up
+@IF HAS_CHILD_BOARDS@  3               Sub-boards
+@ENDIF@

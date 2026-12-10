@@ -35,14 +35,15 @@ static void location(Session *s,uint32_t parent,int map) {
 void erika_boards(Session *s,const ArticleBoardsPage *page) {
     ErikaUi *u=erika_state(s);
     MmmUi *m=&u->shared;
-    if(!m->parent)session_menu_heading(s,u->map?"Board map":"Boards / Forums",u->map?"ボードマップ":"ボード／フォーラム");
-    else session_menu_heading(s,"Forum | Boards","フォーラム | ボード一覧");
     m->row_count=page->count;
     m->next=page->next;
+    for(unsigned i=0;i<page->count;i++)m->rows[i]=page->rows[i].id;
+    if(session_display_emit_boards(s,page,m->parent,u->map)) { erika_menu(s,1);return; }
+    if(!m->parent)session_menu_heading(s,u->map?"Board map":"Boards / Forums",u->map?"ボードマップ":"ボード／フォーラム");
+    else session_menu_heading(s,"Forum | Boards","フォーラム | ボード一覧");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
         char text[200];
-        m->rows[i]=row->id;
         unsigned indent=u->map && !m->parent?(row->depth>4?8:row->depth*2):0;
         snprintf(text,sizeof(text),"[%u] %*s%s%s%s  (#%u)\r\n",i+1,(int)indent,"",
                  row->unread_known && row->unread?"* ":"",row->has_children?"+ ":"",row->title,row->id);
@@ -80,6 +81,17 @@ static void show_index(Session *s,int unread,uint32_t cursor) {
 static void render_index(Session *s,const ArticleNotesPage *page) {
     ErikaUi *u=erika_state(s);
     u->index_next=page->next;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][32];
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleNoteRow *row=&page->rows[i];
+        rows[i]=(DisplayListRow){.article=&row->summary,.replies=row->replies,.author=row->summary.author,
+            .date=erika_date(row->summary.created,dates[i]),.unread=page->unread_known && row->unread};
+    }
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.unread_only=u->unread},rows,page->count)) {
+        erika_menu(s,1);
+        return;
+    }
     session_menu_heading(s,u->unread?"Unread threads":"Base article index",u->unread?"未読のある記事":"ベース記事一覧");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleNoteRow *row=&page->rows[i];

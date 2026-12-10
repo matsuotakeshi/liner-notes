@@ -1,0 +1,14 @@
+MMM / Board
+  1               Index
+  2               Post
+  draft           Draft
+  new             New notes
+  scanlist        Scan list
+  f/F (index)     Title search
+  open -?         Reading help
+  retitle ID TITLE Rename article
+  withdraw ID confirm Withdraw article
+  .               Up
+  /               Main
+@IF HAS_CHILD_BOARDS@  3               Sub-boards
+@ENDIF@

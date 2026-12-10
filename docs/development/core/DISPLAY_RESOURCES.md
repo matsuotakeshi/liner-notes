@@ -82,6 +82,21 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 
 Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一覧行には `${DOOR_ID}`、`${DOOR_TITLE}`、`${DOOR_SECONDS}` が渡される。これらは現在の会員に許可されたカタログから取得する。起動パスや引数はテンプレートに渡さない。RTBBSのゲーム入力は `menus/game-prompt.txt` を参照し、入力位置にカーソルを残すため末尾を改行せずに書く。RAW・Webコネクタの機械向け出力契約は従来のものを使う。
 
+## 掲示板と読書
+
+`menus/boards.txt` はボード選択、`menus/board.txt` は選択済みの掲示板、`menus/article-index.txt` は記事一覧で使う操作案内、`menus/reader.txt` は読書の操作案内。対応画面によって `CURRENT_BOARD`、`HAS_CHILD_BOARDS`、`HAS_MORE_ENTRIES`、`HAS_PARENT` を受け取る。WANI-BBSは通常板、ノート索引、表紙、ページ、巡回の表示を `IS_FLAT`、`IS_READING`、`IS_PAGES`、`IS_TOURING` で切り替える。VSは `IS_RELATED`、WWIVは `IS_TOURING` と `IS_ALL_BOARDS` を使う。
+
+一覧は同じ言語探索規則で次のファイルを使う。
+
+| 用途 | 読み込む相対パス |
+| --- | --- |
+| ボード一覧 | `lists/boards-heading.txt`、`lists/board-row.txt`、`lists/boards-footer.txt` |
+| 記事一覧 | `lists/articles-heading.txt`、`lists/article-row.txt`、`lists/articles-footer.txt` |
+
+見出しと末尾の案内は `LIST_HAS_ROWS`、`LIST_HAS_MORE`、`HAS_LIST_PARENT`、`LIST_PARENT` を使える。続きのあるページにだけ末尾ファイルを使う。行テンプレートには表示番号 `ROW_NUMBER`、永続ID `ITEM_ID`、題名 `ITEM_TITLE` が渡る。対応する一覧では `ROW_HAS_CHILDREN`、`ROW_HAS_UNREAD_COUNT`、`ROW_UNREAD_COUNT`、`ROW_UNREAD`、`ROW_HAS_PARENT`、`ROW_HAS_AUTHOR`、`ROW_AUTHOR`、`ROW_DATE`、`ROW_REPLIES`、`ROW_OWN`、`ROW_GROUP`、`ROW_INDENT` も利用できる。テンプレートで並べる列や表示文を変えても、選択番号はそのページの元の行を指す。標準の行を編集するときは操作に必要な番号を表示する。
+
+一覧は認可済みの1ページ、最大8行をまとめて描画する。保存済みの名前や題名は1行のデータとして扱い、マクロを展開しない。描画が失敗した場合は部分的な一覧を出さず、移行中の既存経路に戻る。RTBBSの掲示板の動的一覧は従来経路を使う。
+
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 
 ## 言語の追加と保存

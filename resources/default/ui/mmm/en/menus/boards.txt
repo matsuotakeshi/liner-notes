@@ -1,0 +1,10 @@
+MMM / Notes
+  Number          Select board
+  L               More boards
+  go BOARD        Open board
+  open BOARD      Read notes
+  post BOARD      Post
+  new             New notes
+  scanlist        Scan list
+  draft           Draft
+  . / /           Up / main

@@ -1,0 +1,5 @@
+  Number          Open article
+  Space / BS      Page
+  f/F             Find / continue
+  w               Post
+  q               Close

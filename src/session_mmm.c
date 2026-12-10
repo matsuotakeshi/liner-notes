@@ -903,7 +903,8 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     DisplayScreen resource;
     switch(screen) {
     case NOTES_SCREEN: resource=DISPLAY_BOARD_LIST;break;
-    case BOARD_SCREEN: case INDEX_SCREEN: resource=DISPLAY_BOARD_MENU;break;
+    case BOARD_SCREEN: resource=DISPLAY_BOARD_MENU;break;
+    case INDEX_SCREEN: resource=DISPLAY_ARTICLE_INDEX_MENU;break;
     case OPEN_SCREEN: resource=DISPLAY_READER_MENU;break;
     case MAIL_SCREEN: resource=DISPLAY_MAIL_MENU;break;
     case FILER_SCREEN: resource=DISPLAY_FILES_MENU;break;
@@ -915,7 +916,12 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     case TALK_SCREEN: resource=DISPLAY_TALK_MENU;break;
     default:return 0;
     }
-    return mmm_display_submenu(s,resource,NULL);
+    const MmmUi *m=mmm_view(s);
+    DisplayMenuView view={.reading={.title=m->board_title,.children=m->board_has_children,
+        .more=m->next!=0,.parent=screen==NOTES_SCREEN?m->parent!=0:m->note_parent!=0,
+        .body=screen==OPEN_SCREEN}};
+    if(mmm_display_submenu(s,resource,&view))return 1;
+    return screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view);
 }
 
 int mmm_display_submenu(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
@@ -1143,6 +1149,8 @@ static void key(Session *s,unsigned char ch) {
 static void render_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=mmm_state(s);
     m->row_count=page->count;m->next=page->next;
+    for(unsigned i=0;i<page->count;i++)m->rows[i]=page->rows[i].id;
+    if(session_display_emit_boards(s,page,m->parent,0)) { mmm_menu(s,1);return; }
     if(vs_active(s)) {
         char location[72];
         if(m->parent)
@@ -1155,7 +1163,6 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
     if(!page->count)mmm_say(s,"No boards here.\r\n","ここに表示できるボードはありません。\r\n");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
-        m->rows[i]=row->id;
         if(big_model_active(s))continue;
         const char *mark=row->has_children?" [+]":"";
         char text[128];
@@ -1170,9 +1177,16 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
 static void render_index(Session *s,const ArticleNotesPage *page) {
     MmmUi *m=mmm_state(s);
     m->screen=INDEX_SCREEN;m->row_count=page->count;m->next=page->next;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleNoteRow *row=&page->rows[i];
+        m->rows[i]=row->summary.id;
+        rows[i]=(DisplayListRow){.article=&row->summary,.number=i+1,.author=row->author,.replies=row->replies};
+    }
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},rows,page->count))return;
     mmm_say(s,"Base notes\r\n","ベースノート\r\n");
     for(unsigned i=0;i<page->count;i++) {
-        const ArticleNoteRow *row=&page->rows[i];m->rows[i]=row->summary.id;
+        const ArticleNoteRow *row=&page->rows[i];
         char text[200];snprintf(text,sizeof(text),"%u  #%u  %s  (%u)  %s\r\n",
                                 i+1,row->summary.id,row->author,row->replies,row->summary.title);
         session_impl_queue_text(s,text);
@@ -1213,6 +1227,9 @@ static void browse_result(Session *s,const ArticlePage *page) {
             index_page(s,page->rows[end-1].id);return;
         }
         if(m->browse==BROWSE_TITLES) {
+            DisplayListRow rows[DISPLAY_LIST_MAX];
+            for(unsigned i=0;i<page->count;i++)rows[i]=(DisplayListRow){.article=&page->rows[i]};
+            if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.titles_only=1},rows,page->count))return;
             for(unsigned i=0;i<page->count;i++) {
                 char text[114];
                 snprintf(text,sizeof(text),"#%u  %s\r\n",page->rows[i].id,page->rows[i].title);

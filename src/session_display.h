@@ -9,6 +9,11 @@ int session_display_configure(const SessionUiConfig *,const char *,const char *,
 int session_display_emit(Session *,DisplayScreen);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_doors(Session *,const DoorListing *,int with_heading);
+
+enum { DISPLAY_LIST_MAX=8 };
+typedef enum { DISPLAY_BOARD_ROWS, DISPLAY_ARTICLE_ROWS } DisplayListKind;
+int session_display_emit_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t);
+int session_display_emit_boards(Session *,const ArticleBoardsPage *,uint32_t parent,int map);
 int session_display_render(Session *,DisplayScreen,int ansi,char *,size_t);
 int session_display_default_language(const char *,Language *,int allow_fallback);
 void session_display_init_language(Session *);

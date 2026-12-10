@@ -206,6 +206,9 @@ void net_cock_menu(Session *s,int requested) {
         return;
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
+        DisplayMenuView view={.reading={.parent=u->common.parent!=0,.more=u->common.next!=0,
+            .children=u->common.listed_groups}};
+        if(mmm_display_submenu(s,DISPLAY_BOARD_LIST,&view))return;
         NET_ROWS(s,{"Number","Select board","ボードを選択"});
         if(u->common.listed_groups) {
             if(u->common.parent)NET_ROWS(s,{"GROUP N","Open child boards by row","行番号で子ボードを開く"});
@@ -358,14 +361,17 @@ void net_cock_board(Session *s) {
 void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=&nc(s)->common;
     m->row_count=page->count;m->next=page->next;m->listed_groups=0;
+    for(unsigned i=0;i<page->count;i++) {
+        m->rows[i]=page->rows[i].id;
+        m->listed_groups|=page->rows[i].has_children;
+    }
+    if(session_display_emit_boards(s,page,m->parent,0)) { net_cock_menu(s,1);return; }
     if(m->parent)session_menu_heading(s,"Boards in group","グループ内の掲示板");
     else session_menu_heading(s,"Board groups","ボードグループ");
     if(!page->count)mmm_say(s,"No available boards.\r\n","選べる掲示板はありません。\r\n");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
-        m->rows[i]=row->id;
         char text[128];
-        m->listed_groups|=row->has_children;
         const char *mark=row->has_children?" [+]":"";
         if(!m->parent && row->has_children)
             snprintf(text,sizeof(text),"%u/%c  #%u  %s%s\r\n",i+1,'A'+(int)i,row->id,row->title,mark);
@@ -408,6 +414,15 @@ static void show_page(Session *s,const ArticlePage *page) {
         header(s,page->rows[0].id);return;
     }
     u->list_cursor=page->next;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][32];
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleSummary *article=&page->rows[i];
+        date_text(article->created,dates[i]);
+        rows[i]=(DisplayListRow){.article=article,.date=dates[i],
+            .author=u->page==NC_LIST_NAMES?article->author:NULL};
+    }
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},rows,page->count))return;
     session_menu_heading(s,"Article titles","記事の題名一覧");
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *a=&page->rows[i];char line[180],date[32];

@@ -1,0 +1,44 @@
+@IF IS_FLAT@@IF IS_READING@Flat board | Article@ELSE@Flat board@ENDIF@@ELSE@@IF IS_READING@@IF HAS_PARENT@Multi-notes | Page@ELSE@Multi-notes | Cover@ENDIF@@ELSE@@IF IS_PAGES@Multi-notes | Pages@ELSE@Multi-notes | Index@ENDIF@@ENDIF@@ENDIF@
+@IF HAS_CURRENT_BOARD@${CURRENT_BOARD}
+@ENDIF@@IF IS_FLAT@@IF IS_READING@  Enter           Next article
+  B               Previous article
+  .               Redisplay
+  W               Reply
+  S               Save to personal file
+  F TEXT          Find articles
+@ELSE@  l               Article list
+  r [ID]          Read article
+  ID              Select article
+  F TEXT          Find articles
+  post            Write article
+@ENDIF@@ELSE@@IF IS_READING@@IF HAS_PARENT@  Enter           Next page
+  B               Previous page
+  .               Redisplay
+  W               Add a page
+  U               Unsubscribe
+@ELSE@  .               List pages
+  Enter           Read first page
+  B               Note index
+  W               Add a page
+  U               Unsubscribe
+@ENDIF@  S               Save to personal file
+@ELSE@@IF IS_PAGES@  l               List pages
+  Number          Read page
+  i               Note index
+@ELSE@  l               Note index
+  Number          Read cover
+  post            New note
+@ENDIF@  S               Subscribe to board
+  U               Unsubscribe
+@ENDIF@@ENDIF@@IF IS_READING@@ELSE@@IF HAS_MORE_ENTRIES@  more            More entries
+@ENDIF@@ENDIF@@IF IS_READING@@IF IS_FLAT@@IF IS_TOURING@  Q               Next, keep update
+  q               Next, no update
+@ELSE@  q               Leave reading
+@ENDIF@@ELSE@  Q / q           Note index
+@ENDIF@@ELSE@@IF IS_TOURING@  Q               Next, keep update
+  q               Next, no update
+@ELSE@  q               Leave reading
+@ENDIF@@ENDIF@@IF IS_TOURING@  z               Stop, keep update
+  Z               Stop, no update
+@ENDIF@@IF HAS_CHILD_BOARDS@  b               Child boards
+@ENDIF@  cd /            Root directory

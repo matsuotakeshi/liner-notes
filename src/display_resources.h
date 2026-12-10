@@ -4,6 +4,7 @@
 #include "display_template.h"
 #include "locale_tag.h"
 #include "door_core.h"
+#include "article_core.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
@@ -12,17 +13,44 @@ typedef enum {
     DISPLAY_FILES_MENU, DISPLAY_CHAT_MENU, DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
     DISPLAY_ADMIN_MENU, DISPLAY_SIGOP_MENU, DISPLAY_GAMES_MENU, DISPLAY_NEWS_MENU,
     DISPLAY_TALK_MENU, DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
-    DISPLAY_GAME_PROMPT, DISPLAY_HELP_INDEX,
+    DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
+    DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
+    DISPLAY_ARTICLE_LIST_HEADING, DISPLAY_ARTICLE_LIST_ROW, DISPLAY_ARTICLE_LIST_FOOTER,
+    DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
 
 enum { DISPLAY_LANGUAGE_SIZE=LOCALE_TAG_SIZE, DISPLAY_LANGUAGE_MAX=32 };
 typedef struct DisplayResources DisplayResources;
 
+/* Only presentation fields derived from an authorized Core page. All pointers
+ * are borrowed until rendering completes. */
+typedef struct {
+    const ArticleBoardRow *board;
+    const ArticleSummary *article;
+    const char *author, *date, *group, *indent;
+    unsigned number, replies;
+    int unread, own;
+} DisplayListRow;
+
+typedef struct {
+    uint32_t parent, next;
+    int map, unread_only, titles_only, flat, continuation;
+} DisplayListView;
+
+typedef struct {
+    const char *title;
+    int children, more, parent, flat, body, pages, touring, related, all_boards;
+} DisplayReadingView;
+
 /* Presentation state supplied only by the adapter displaying the screen. */
 typedef struct {
     const char *file_path;
     const DoorSummary *door;
+    DisplayReadingView reading;
+    DisplayListView list;
+    const DisplayListRow *row;
+    size_t row_count;
     int mail_reading, mail_sent;
 } DisplayMenuView;
 

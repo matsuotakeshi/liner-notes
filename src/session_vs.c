@@ -239,7 +239,7 @@ void vs_menu(Session *s,int requested) {
             VS_GROUP("Commands","操作",back));return;
     default:break;
     }
-    if(m->screen!=MAIL_SCREEN && mmm_custom_submenu(s,m->screen))return;
+    if(m->screen!=MAIL_SCREEN && m->screen!=OPEN_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))news_order(s);
@@ -250,7 +250,11 @@ void vs_menu(Session *s,int requested) {
         message_menu(s,0);
         session_menu_wrap(s,mmm_local(s,"L [ID], L DATE, L BY, L TITLE, L BASE","L [ID]、L DATE、L BY、L TITLE、L BASE"));
         break;
-    case OPEN_SCREEN: read_menu(s);break;
+    case OPEN_SCREEN:
+        if(!mmm_display_submenu(s,DISPLAY_READER_MENU,&(DisplayMenuView){.reading={
+                .body=1,.related=u->read_related,.title=m->board_title}}))
+            read_menu(s);
+        break;
     case NEW_SCREEN: news_menu(s);break;
     case MAIL_SCREEN:
         if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_reading=u->mail_reading}))return;
@@ -433,6 +437,12 @@ static void exhausted(Session *s) {
 static void page_result(Session *s,const ArticlePage *p) {
     VsUi *u=vs(s);
     if(u->page==VS_LIST) {
+        u->common.next=u->filtered_list?0:p->next;
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        for(unsigned i=0;i<p->count;i++)
+            rows[i]=(DisplayListRow){.article=&p->rows[i],.author=p->rows[i].author};
+        DisplayListView view={.next=u->common.next,.continuation=p->next!=0};
+        if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,p->count))return;
         session_menu_heading(s,"VS | Message titles","VS | 記事の題名一覧");
         for(unsigned i=0;i<p->count;i++) {
             char text[182];const ArticleSummary *row=&p->rows[i];
@@ -440,7 +450,6 @@ static void page_result(Session *s,const ArticlePage *p) {
             session_menu_wrap(s,text);
         }
         if(!p->count && !p->next)mmm_say(s,"No matching entries.\r\n","該当する記事はありません。\r\n");
-        u->common.next=u->filtered_list?0:p->next;
         if(u->common.next)mmm_say(s,"MORE  Next page\r\n","MORE  次ページ\r\n");
         return;
     }

@@ -1,0 +1,3 @@
+@IF HAS_LIST_PARENT@フォーラム | ボード一覧@ELSE@@IF LIST_IS_MAP@ボードマップ@ELSE@ボード／フォーラム@ENDIF@@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@この階層に表示できるボードはありません。
+@ENDIF@

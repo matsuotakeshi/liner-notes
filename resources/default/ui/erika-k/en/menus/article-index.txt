@@ -1,0 +1,8 @@
+  BX              Base index
+  BR ID [FROM]    Read thread
+  BW              New base article
+  APPEND          Reply to open base
+  T               Unread threads
+  UP / /          Board list / main
+@IF HAS_MORE_ENTRIES@MORE: next index page
+@ENDIF@

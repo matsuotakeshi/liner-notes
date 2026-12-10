@@ -739,6 +739,7 @@ check: test-mmm-ui
 .PHONY: test-board-reachability
 test-board-reachability: runtime
 	$(PYTHON) tests/test_board_reachability.py ./runtime
+	$(PYTHON) tests/test_board_reachability.py ./runtime --display-resources
 check: test-board-reachability
 
 .PHONY: test-terminal-menu-layout

@@ -121,6 +121,8 @@ void erika_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,1,{"0","Enter the common chat room","共通チャットへ"},{"Enter","Cancel","中止"});
         return;
     }
+    if(m->screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_ARTICLE_INDEX_MENU,
+            &(DisplayMenuView){.reading={.more=u->index_next!=0,.title=m->board_title}}))return;
     if(m->screen!=FILER_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case MAIN_SCREEN:

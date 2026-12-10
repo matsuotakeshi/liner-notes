@@ -101,10 +101,18 @@ void wwiv_menu(Session *s,int requested) {
         return;
     }
     if(m->input==INPUT_BODY || m->input==INPUT_EDITOR) { editor_menu(s);return; }
-    if(m->screen!=MAIL_SCREEN && m->screen!=FILER_SCREEN && mmm_custom_submenu(s,m->screen))return;
+    if(m->screen!=MAIL_SCREEN && m->screen!=FILER_SCREEN && m->screen!=OPEN_SCREEN &&
+       m->screen!=INDEX_SCREEN && m->screen!=NEW_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case FILER_SCREEN:wwiv_pds_menu(s);return;
-    case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN:
+    case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN: {
+        DisplayMenuView view={.reading={.title=m->board_title,.body=m->screen==OPEN_SCREEN,
+            .touring=u->scan!=WWIV_IDLE,.all_boards=u->scan==WWIV_SCAN_ALL}};
+        DisplayScreen menu=m->screen==NEW_SCREEN?DISPLAY_NEWS_MENU:
+                           m->screen==INDEX_SCREEN?DISPLAY_ARTICLE_INDEX_MENU:DISPLAY_READER_MENU;
+        if(mmm_display_submenu(s,menu,&view))return;
+        if(menu==DISPLAY_ARTICLE_INDEX_MENU && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view))return;
+        if(menu!=DISPLAY_READER_MENU && mmm_display_submenu(s,DISPLAY_READER_MENU,&view))return;
         session_menu_heading(s,u->scan?"WWIV | New messages":"WWIV | Read board",
                                u->scan?"WWIV | 新着巡回":"WWIV | 掲示板読書");
         SESSION_MENU_ITEMS(s,2,{"Enter / ID","Next or select message","次の記事／番号指定"},
@@ -114,6 +122,7 @@ void wwiv_menu(Session *s,int requested) {
             SESSION_MENU_ITEMS(s,1,{"A","Mail to author","投稿者にメール"});
         if(u->scan==WWIV_SCAN_ALL)SESSION_MENU_ITEMS(s,1,{"B","Next board","次の巡回ボード"});
         return;
+    }
     case MAIL_SCREEN:
         if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent}))return;
         session_menu_heading(s,u->mail_sent?"WWIV | Sent mail":"WWIV | Incoming mail",
@@ -594,6 +603,7 @@ void wwiv_board(Session *s) {
 static void board_page(Session *s,const ArticleBoardsPage *p) {
     WwivUi *u=wwiv_state(s);
     u->common.screen=MAIN_SCREEN;u->board_next=p->next;
+    if(session_display_emit_boards(s,p,0,0))return;
     session_menu_heading(s,"WWIV | Message boards","WWIV | 掲示板一覧");
     for(unsigned i=0;i<p->count;i++) {
         char row[104];
@@ -605,6 +615,13 @@ static void board_page(Session *s,const ArticleBoardsPage *p) {
 
 static void titles_result(Session *s,const ArticlePage *p) {
     WwivUi *u=wwiv_state(s);u->title_next=p->next;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    for(unsigned i=0;i<p->count;i++) {
+        const ArticleSummary *article=&p->rows[i];
+        rows[i]=(DisplayListRow){.article=article,.author=article->author,
+            .unread=(p->unread_mask&(1u<<i))!=0,.own=!strcmp(article->author,s->core.username)};
+    }
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=p->next},rows,p->count))return;
     session_menu_heading(s,"WWIV | Message titles","WWIV | 記事題名一覧");
     for(unsigned i=0;i<p->count;i++) {
         const ArticleSummary *a=&p->rows[i];char row[156];

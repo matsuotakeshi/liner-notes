@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from test_board import Server
+from test_board import Server, post
 from test_mail import send as send_mail
 from test_members import auth
 from test_runtime import Client as Raw
@@ -182,6 +182,47 @@ def check_submenu_charset(root):
         print(f"PASS external submenu over Telnet with {codec}")
 
 
+def check_board_and_reader_overrides(root):
+    catalog = root / "catalog"
+    put(root, "catalog", "1|0|all|member|General\n2|1|all|member|Public child\n"
+        "3|1|g7|g7|Hidden child\n")
+    title = "Fixture @BOLD@ ${ITEM_ID}"
+    password = "reader-test-only-8721"
+    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog)) as server, \
+            closing(Raw(server.port)) as client:
+        auth(client, "reader", create=True, password=password)
+        article = post(client, title, "Visible article body")
+    local = root / "local"
+    put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
+    put(local, "ui/wwiv/ja/menus/reader.txt", "登録済みの読書画面\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
+               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,wwiv"]
+    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog,
+                        telnet=True, menu=True, language="ja", options=options)) as server, \
+            closing(Client(server.port)) as client:
+        client.until()
+        resize(client, 40, 24)
+        client.cmd("LOGIN reader", b"> ")
+        client.cmd(password)
+        saved = "UIの希望設定を保存しました。".encode()
+        client.cmd("UI mmm", saved)
+        client.until(b"MAIN>> ")
+        root_boards = client.cmd("notes", b"NOTES>> ")
+        assert "選択 1 / #1 General".encode() in root_boards, root_boards
+        parent = client.cmd("1", b"NOTES>> ")
+        assert "子ボード".encode() in parent, parent
+        children = client.cmd("3", b"NOTES>> ")
+        assert "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children, children
+        client.cmd("/", b"MAIN>> ")
+        client.cmd("UI wwiv", saved)
+        client.until(b"][General]: ")
+        titles = client.cmd("ST", b"Read: ")
+        assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, titles
+        assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
+        assert b"Visible article body" in client.cmd(str(article), b"Read: ")
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -326,6 +367,10 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
 
 with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
     check_submenu_charset(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
+    check_board_and_reader_overrides(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
