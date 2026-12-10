@@ -1141,7 +1141,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/notices/topic-deleted.txt
 %%DATADIR%%/display/ui/wani-bbs/en/notices/topic-posted.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/article-heading.txt
+%%DATADIR%%/display/ui/wani-bbs/en/reader/change-usage.txt
+%%DATADIR%%/display/ui/wani-bbs/en/reader/index-end.txt
+%%DATADIR%%/display/ui/wani-bbs/en/reader/reply-title.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/sequence-position.txt
+%%DATADIR%%/display/ui/wani-bbs/en/reader/traversal-end.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reports/management-line.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/topic.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/traversal.txt
@@ -1179,7 +1183,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/topic-deleted.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/topic-posted.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/article-heading.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/reader/change-usage.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/reader/index-end.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/reader/reply-title.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/sequence-position.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/reader/traversal-end.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reports/management-line.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/articles-footer.txt

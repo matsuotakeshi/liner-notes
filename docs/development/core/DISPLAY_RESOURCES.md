@@ -245,3 +245,9 @@ Back up the service configuration and the site resource directory. Run the new b
 ### Editing the same screens in English
 
 To change a single terminal UI, copy the relevant English file into the same path under the site directory. NET-COCK selects its receipt from the transfer result; displaying a receipt never completes a transfer. WANI-BBS passes its virtual path and reader mode to the prompt. Password and editor input have separate prompts. Management report values are treated as plain text. RTBBS history is restricted by the vault service; ordinary members can query counts for accessible files. Both reports use the existing `+` command to continue. RAW clients retain their wire format.
+
+### WANI-BBSの索引とページ選択
+
+`ui/wani-bbs/<lang>/lists/articles-heading.txt`、`article-row.txt`、`articles-footer.txt` は通常掲示板、ノート索引、ノート内のページ一覧で共用する。`LIST_IS_FLAT` と `HAS_LIST_PARENT` で表示を分ける。ノート内で利用者が入力する番号は `ROW_NUMBER`、保存された記事の番号は `ITEM_ID`、表紙の番号は `LIST_PARENT` である。本文の前の見出しは `reader/article-heading.txt`、続きがないときの案内は `reader/index-end.txt`、返信時の題名候補は `reader/reply-title.txt` で編集できる。
+
+For a WANI-BBS notebook, keep `ROW_NUMBER` visible as the page selection key. `ITEM_ID` identifies the stored article and may differ from that key. Changing a caption or moving either number within a row preserves the underlying selection. Use `reader/traversal-end.txt` for end-of-tour messages and `reader/change-usage.txt` for retitle and withdrawal instructions.

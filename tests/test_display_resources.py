@@ -361,6 +361,11 @@ def check_service_lists(root):
     put(local, "common/en/lists/attachments-footer.txt", "Next attachment cursor ${LIST_NEXT}\n")
     put(local, "common/en/lists/directory-row.txt", "Directory ${ITEM_TITLE}\n")
     put(local, "common/en/lists/file-row.txt", "Vault file ${ITEM_ID}: ${ITEM_TITLE} / ${ROW_DESCRIPTION}\n")
+    put(local, "ui/wani-bbs/en/lists/articles-heading.txt",
+        "@IF HAS_LIST_PARENT@Pages for ${LIST_PARENT}@ELSE@Notebook index@ENDIF@\n")
+    put(local, "ui/wani-bbs/en/lists/article-row.txt",
+        "@IF HAS_LIST_PARENT@Position ${ROW_NUMBER} / @ENDIF@Article ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/wani-bbs/en/reader/index-end.txt", "End of selection\n")
     put(local, "ui/wani-bbs/en/reader/article-heading.txt",
         "@IF IS_FLAT@Flat@ELSE@@IF IS_PAGES@Page@ELSE@Cover@ENDIF@@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, "common/en/files/detail.txt", "Detail ${ITEM_ID}: ${ROW_DESCRIPTION}\n")
@@ -444,9 +449,13 @@ def check_service_lists(root):
                 assert b"Detail 1: Utility documentation" in client.cmd("info 1", filer)
             elif profile == "wani-bbs":
                 client.cmd("b General", b"/board/1> ")
+                index = client.cmd("l", b"/board/1 index> ")
+                assert b"Notebook index" in index and f"Article {article}: Cover fixture".encode() in index, index
                 cover = client.cmd(str(article), b"/board/1 read> ")
                 assert f"Cover {article} Cover fixture".encode() in cover and b"Body from cover" in cover, cover
-                client.cmd(".", b"/board/1 pages> ")
+                pages = client.cmd(".", b"/board/1 pages> ")
+                assert f"Pages for {article}".encode() in pages and b"Position 1 / Article 2: Nested page" in pages, pages
+                assert b"End of selection" in client.cmd("more", b"/board/1 pages> ")
                 page = client.cmd("1", b"/board/1 read> ")
                 assert b"Page 2 Nested page" in page and b"Body from page" in page, page
             else:

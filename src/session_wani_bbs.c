@@ -37,8 +37,7 @@ int wani_prompt(Session *s) {
         session_impl_queue_text(s,prompts[u->password_step]);return 1;
     }
     if(u->topic_step) {
-        if(!session_display_emit(s,u->topic_step==1?DISPLAY_WANI_TOPIC_TEXT:DISPLAY_WANI_TOPIC_NUMBER))
-            session_impl_queue_text(s,u->topic_step==1?"Topic text> ":"Topic number> ");
+        session_display_menu_or_notice(s,u->topic_step==1?DISPLAY_WANI_TOPIC_TEXT:DISPLAY_WANI_TOPIC_NUMBER,NULL);
         return 1;
     }
     char path[128];
@@ -258,7 +257,7 @@ static void next_target(Session *s) {
         int advance=u->traversal && u->scan_mark;
         u->traversal=u->opening=u->unread=0;u->common.screen=NOTES_SCREEN;
         if(advance)update_sequence(s);
-        mmm_say(s,"End of board traversal.\r\n","掲示板巡回の末尾です。\r\n");return;
+        session_display_menu_or_notice(s,DISPLAY_WANI_TRAVERSAL_END,NULL);return;
     }
     u->opening=1;
     board_id(s,u->scan[u->scan_at++]);
@@ -313,14 +312,6 @@ static void wani_date(uint64_t timestamp,char date[21]) {
         strftime(date,21,"%Y-%m-%d %H:%M",&civil);
 }
 
-static void wani_metadata(Session *s,uint64_t timestamp,const char *author) {
-    char date[21];
-    wani_date(timestamp,date);
-    char line[104];
-    snprintf(line,sizeof(line),"  %s  %s",date,author);
-    session_menu_wrap(s,line);
-}
-
 static void render_list(Session *s,const ArticlePage *page) {
     WaniUi *u=wani(s);
     MmmUi *m=&u->common;
@@ -341,48 +332,27 @@ static void render_list(Session *s,const ArticlePage *page) {
         if(u->range_active && (u->descending?article->id<u->range_end:article->id>u->range_end)) { m->next=0;break; }
         u->row_ids[u->row_count++]=article->id;
     }
-    if(!u->read_first) {
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        char dates[DISPLAY_LIST_MAX][21];
-        for(unsigned i=0;i<u->row_count;i++) {
-            const ArticleSummary *article=&page->rows[i];
-            wani_date(article->created,dates[i]);
-            rows[i]=(DisplayListRow){.article=article,.number=u->page_ordinal+i,
-                .author=article->author,.date=dates[i]};
+    DisplayListView list={.parent=u->view==WANI_PAGES?u->root:0,.next=m->next,
+        .unread_only=u->unread,.flat=u->mode==WANI_VIEW_FLAT};
+    if(u->read_first) {
+        list.continuation=!u->row_count && u->view==WANI_PAGES;
+        const DisplayMenuView heading={.list=list,.row_count=u->row_count};
+        session_display_menu_or_notice(s,DISPLAY_ARTICLE_LIST_HEADING,&heading);
+        if(u->row_count)open_article(s,u->row_ids[0],u->view==WANI_PAGES?u->root:0,u->view);
+        else if(list.continuation) {
+            u->unread=0;list_articles(s,WANI_INDEX,0,0,0);
         }
-        DisplayListView list={.parent=u->view==WANI_PAGES?u->root:0,.next=m->next,
-            .unread_only=u->unread,.flat=u->mode==WANI_VIEW_FLAT};
-        if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,list,rows,u->row_count))return;
+        return;
     }
-    if(u->view==WANI_PAGES) {
-        char note[64];
-        snprintf(note,sizeof(note),mmm_local(s,"Note #%u | Pages","ノート #%u | ページ一覧"),u->root);
-        session_menu_wrap(s,note);
-    } else if(u->unread)mmm_say(s,u->mode==WANI_VIEW_FLAT?"Unread articles\r\n":"Unread notes\r\n",
-                               u->mode==WANI_VIEW_FLAT?"未読記事一覧\r\n":"未読ノート索引\r\n");
-    else mmm_say(s,u->mode==WANI_VIEW_FLAT?"Flat articles\r\n":"Note index\r\n",
-                    u->mode==WANI_VIEW_FLAT?"記事一覧\r\n":"ノート索引\r\n");
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][21];
     for(unsigned i=0;i<u->row_count;i++) {
         const ArticleSummary *article=&page->rows[i];
-        char row[180];
-        if(u->view==WANI_PAGES)
-            snprintf(row,sizeof(row),mmm_local(s,"Page %u  #%u  %s","ページ %u  #%u  %s"),
-                     u->page_ordinal+i,article->id,article->title);
-        else {
-            const char *kind=u->mode==WANI_VIEW_FLAT?mmm_local(s,"Article","記事"):mmm_local(s,"Note","ノート");
-            snprintf(row,sizeof(row),"%s #%u  %s",kind,article->id,article->title);
-        }
-        if(!u->read_first) {
-            session_menu_wrap(s,row);
-            wani_metadata(s,article->created,article->author);
-        }
+        wani_date(article->created,dates[i]);
+        rows[i]=(DisplayListRow){.article=article,.number=u->page_ordinal+i,.author=article->author,.date=dates[i]};
     }
-    if(!u->row_count) {
-        if(u->view==WANI_PAGES && u->read_first) {
-            u->unread=0;list_articles(s,WANI_INDEX,0,0,0);
-        } else mmm_say(s,"No matching visible entries.\r\n","表示できる対象がありません。\r\n");
-    } else if(u->read_first)open_article(s,u->row_ids[0],u->view==WANI_PAGES?u->root:0,u->view);
-    else if(m->next)mmm_say(s,"more  Next page\r\n","more  一覧の続き\r\n");
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,list,rows,u->row_count))
+        session_impl_queue_text(s,message_text(m->language,MSG_MENU_UNAVAILABLE));
 }
 
 void wani_render_article(Session *s,const OperationContent *entry) {
@@ -399,18 +369,7 @@ void wani_render_article(Session *s,const OperationContent *entry) {
     DisplayListRow row={.id=entry->id,.title=entry->title,.author=entry->author,.date=date};
     DisplayMenuView view={.row=&row,.reading={.flat=u->mode==WANI_VIEW_FLAT,
         .pages=entry->id!=entry->root},.list={.parent=entry->root}};
-    if(session_display_emit_menu(s,DISPLAY_READER_HEADING,&view))return;
-    char line[196];
-    const char *kind=u->mode==WANI_VIEW_FLAT?"Article":entry->id==entry->root?"Cover":"Page";
-    const char *local=u->mode==WANI_VIEW_FLAT?"記事":entry->id==entry->root?"表紙":"ページ";
-    snprintf(line,sizeof(line),"%s #%u  %s",mmm_local(s,kind,local),entry->id,entry->title);
-    session_menu_wrap(s,line);
-    wani_metadata(s,entry->at,entry->author);
-    if(u->mode==WANI_VIEW_MNOTES && entry->id!=entry->root) {
-        snprintf(line,sizeof(line),"Note #%u",entry->root);
-        session_menu_wrap(s,line);
-    }
-    session_impl_queue_text(s,"\r\n");
+    session_display_menu_or_notice(s,DISPLAY_READER_HEADING,&view);
 }
 
 int wani_store_personal(Session *s,const char *body,size_t size) {
@@ -632,7 +591,7 @@ static void board_key(Session *s,const char *word,char *arg) {
         list_articles(s,WANI_INDEX,first,first>last,0);return;
     }
     if(wani_equal(word,"more")) {
-        if(!m->next) { mmm_say(s,"End of list.\r\n","一覧の末尾です。\r\n");return; }
+        if(!m->next) { session_display_menu_or_notice(s,DISPLAY_WANI_INDEX_END,NULL);return; }
         if(*u->query && u->mode==WANI_VIEW_FLAT)search_articles(s,u->query,m->next);
         else {
             if(pages)u->page_ordinal+=u->row_count;
@@ -669,7 +628,7 @@ static void board_key(Session *s,const char *word,char *arg) {
         }
         int remove=*word=='D';
         if(!id || (remove?strcmp(arg,"confirm"):!*arg || !mmm_ui_text_valid(arg,80))) {
-            mmm_say(s,"D [ID] confirm / e [ID] NEW TITLE\r\n","D [番号] confirm / e [番号] 新しい題名\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_WANI_CHANGE_USAGE,NULL);return;
         }
         OperationRequest *q=mmm_request(s,BOARD_WANI);
         if(q) {
@@ -684,10 +643,9 @@ static void board_key(Session *s,const char *word,char *arg) {
         if(body && !wani_equal(word,"post"))parent=u->mode==WANI_VIEW_MNOTES?u->root:u->article;
         u->returning=parent!=0;
         if(u->returning) {
-            if(u->mode==WANI_VIEW_MNOTES)
-                mmm_say(s,"Multi-notes | Add a page\r\n","マルチノーツ | ページ追加\r\n");
-            char msg[134];snprintf(msg,sizeof(msg),"Suggested title: %s (Enter accepts)\r\n",u->reply_title);
-            session_impl_queue_text(s,msg);
+            const DisplayListRow suggested={.title=u->reply_title};
+            const DisplayMenuView menu={.row=&suggested,.reading={.flat=u->mode==WANI_VIEW_FLAT}};
+            session_display_menu_or_notice(s,DISPLAY_WANI_REPLY_TITLE,&menu);
         }
         mmm_ui_prepare_post(s,parent);return;
     }
@@ -711,34 +669,27 @@ static void topic_result(Session *s,const ConferenceReply *reply) {
     WaniUi *u=wani(s);
     switch(reply->action) {
     case TOPIC_POST:
-        if(!session_display_emit(s,DISPLAY_WANI_TOPIC_POSTED))mmm_say(s,"Topic posted.\r\n","ボードトピックに書き込みました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_POSTED,NULL);
         return;
     case TOPIC_DELETE:
-        if(!session_display_emit(s,DISPLAY_WANI_TOPIC_DELETED))mmm_say(s,"Topic deleted.\r\n","ボードトピックを削除しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_DELETED,NULL);
         return;
     case TOPIC_SEEN:return;
     default:break;
     }
     u->topic_mode=reply->action;u->topic_next=reply->next;
-    if(!session_display_emit(s,DISPLAY_WANI_TOPIC_HEADING))mmm_say(s,"WANI-BBS | TOPIC\r\n","WANI-BBS | 伝言板 TOPIC\r\n");
-    if(!reply->count && !session_display_emit(s,DISPLAY_WANI_TOPIC_EMPTY))
-        mmm_say(s,"No topic entries.\r\n","ボードトピックはありません。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_HEADING,NULL);
+    if(!reply->count)session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_EMPTY,NULL);
     for(unsigned i=0;i<reply->count;i++) {
         const ConferenceLine *line=&reply->rows.lines[i];
         char date[21];
         wani_date(line->time,date);
         const DisplayListRow row={.id=line->id,.author=line->name,.date=date};
-        if(!session_display_emit_menu(s,DISPLAY_WANI_TOPIC_ROW,&(DisplayMenuView){.row=&row})) {
-            char header[40];
-            snprintf(header,sizeof(header),"Topic #%u",line->id);
-            session_menu_wrap(s,header);
-            wani_metadata(s,line->time,line->name);
-        }
+        session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_ROW,&(DisplayMenuView){.row=&row});
         session_menu_wrap(s,line->text);
         if(u->topic_latest)break;
     }
-    if(u->topic_next && !u->topic_latest && !session_display_emit(s,DISPLAY_WANI_TOPIC_MORE))
-        mmm_say(s,"topic more  Next page\r\n","topic more  続き\r\n");
+    if(u->topic_next && !u->topic_latest)session_display_menu_or_notice(s,DISPLAY_WANI_TOPIC_MORE,NULL);
     if(s->core.closing || !s->core.active) { u->topic_latest=0;return; }
     if(u->topic_latest) {
         u->topic_latest=0;u->topic_next=0;

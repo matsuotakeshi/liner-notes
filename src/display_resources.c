@@ -79,6 +79,10 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_CHAT_CATEGORY]="menus/category-chat.txt",
     [DISPLAY_NET_REGISTRATION_CATEGORY]="menus/category-registration.txt",
     [DISPLAY_NET_LOGIN_DETAIL]="notices/login-detail.txt",
+    [DISPLAY_WANI_INDEX_END]="reader/index-end.txt",
+    [DISPLAY_WANI_TRAVERSAL_END]="reader/traversal-end.txt",
+    [DISPLAY_WANI_CHANGE_USAGE]="reader/change-usage.txt",
+    [DISPLAY_WANI_REPLY_TITLE]="reader/reply-title.txt",
     [DISPLAY_WANI_DIRECTORY_PROMPT]="menus/directory-prompt.txt",
     [DISPLAY_WANI_MANAGE_RESULT]="reports/management-line.txt",
     [DISPLAY_WANI_MANAGE_DENIED]="notices/management-denied.txt",
@@ -935,7 +939,9 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
-    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_DIRECTORY_PROMPT && screen<=DISPLAY_WANI_MANAGE_FAILED) ||
+    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_ARTICLE_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
+        screen==DISPLAY_READER_HEADING || (screen>=DISPLAY_WANI_TOPIC_HEADING && screen<=DISPLAY_WANI_TOPIC_NUMBER) ||
+        (screen>=DISPLAY_WANI_INDEX_END && screen<=DISPLAY_WANI_MANAGE_FAILED) ||
         (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
         screen==DISPLAY_SIGN_IN_MENU || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_MAIL_MENU || screen==DISPLAY_SETTINGS_MENU ||

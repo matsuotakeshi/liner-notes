@@ -1,0 +1,2 @@
+@IF IS_FLAT@@ELSE@Multi-notes | Add a page
+@ENDIF@Suggested title: ${ITEM_TITLE} (Enter accepts)
