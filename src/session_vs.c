@@ -330,17 +330,22 @@ int vs_prompt(Session *s) {
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(u->restore_mode || u->automatic)return 1;
     if(!s->core.user) { session_impl_queue_text(s,"VS ID> ");return 1; }
-    static const char *const input[]={
-        [VS_DIRECT_MENU]="Direct> ",[VS_POST_BOARD]="Board ID> ",[VS_POST_PARENT]="Reply ID> ",
-        [VS_READ_START]="Read ID (Enter latest)> ",[VS_MODE_MENU]="User> ",[VS_MODE_NEWS]="Preferences> ",
-        [VS_POINTER_MENU]="Pointer> ",[VS_POINTER_DATE]="Date> ",[VS_WITHDRAW_CONFIRM]="Withdraw (y/N)> ",
-        [VS_FINDER]="Finder> ",[VS_BATCH]="Batch> "
+    static const struct { DisplayScreen screen;const char *fallback; } input[]={
+        [VS_DIRECT_MENU]={DISPLAY_VS_DIRECT_PROMPT,"Direct> "},
+        [VS_POST_BOARD]={DISPLAY_VS_POST_BOARD_PROMPT,"Board ID> "},
+        [VS_POST_PARENT]={DISPLAY_VS_POST_PARENT_PROMPT,"Reply ID> "},
+        [VS_READ_START]={DISPLAY_READ_START_PROMPT,"Read ID (Enter latest)> "},
+        [VS_MODE_MENU]={DISPLAY_VS_USER_PROMPT,"User> "},
+        [VS_MODE_NEWS]={DISPLAY_VS_PREFERENCES_PROMPT,"Preferences> "},
+        [VS_POINTER_MENU]={DISPLAY_VS_POINTER_PROMPT,"Pointer> "},
+        [VS_POINTER_DATE]={DISPLAY_VS_POINTER_DATE_PROMPT,"Date> "},
+        [VS_WITHDRAW_CONFIRM]={DISPLAY_DELETE_CONFIRM,"Withdraw (y/N)> "},
+        [VS_FINDER]={DISPLAY_VS_FINDER_PROMPT,"Finder> "},
+        [VS_BATCH]={DISPLAY_VS_BATCH_PROMPT,"Batch> "},
     };
-    if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input]) {
-        DisplayScreen screen=u->input==VS_READ_START?DISPLAY_READ_START_PROMPT:
-            u->input==VS_WITHDRAW_CONFIRM?DISPLAY_DELETE_CONFIRM:DISPLAY_SCREEN_COUNT;
-        if(screen==DISPLAY_SCREEN_COUNT || !session_display_emit(s,screen))
-            session_impl_queue_text(s,input[u->input]);
+    if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input].fallback) {
+        if(!session_display_emit(s,input[u->input].screen))
+            session_impl_queue_text(s,input[u->input].fallback);
         return 1;
     }
     const char *prompt="VS> ";

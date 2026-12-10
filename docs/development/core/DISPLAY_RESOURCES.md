@@ -94,6 +94,12 @@ NET-COCKのコマンド方式は `help/command-mode.txt` を使う。VSは `menu
 
 一行会議は `menus/talk.txt` の `IN_CONFERENCE_ROOM` と `CONFERENCE_ROOM` で部屋選択と入室中の表示を切り替える。 `lists/conference-room-row.txt` と `lists/conference-line-row.txt` には認可済みの行が渡る。部屋行の `ITEM_ID` は部屋番号、発言行の `ITEM_ID` は発言番号で、`ROW_DATE` は従来表示と同じ秒単位の時刻、`ITEM_TITLE` は部屋名または本文。本文のマクロ記号は文字として表示される。空一覧・続きは `lists/conference-*.txt`、投稿・既読位置・既読操作の案内は `notices/conference-*.txt` で変更できる。
 
+RTBBSの行エディタでは `menus/editor-clear-buffer.txt` と `menus/editor-clear-choice.txt` でテキスト受信前の選択を、`menus/editor-search-prompt.txt` で検索入力を変更できる。検索結果の件数は `notices/editor-search-matches.txt` の `${LIST_ROW_COUNT}` で表示する。受信中と終了の案内は `notices/editor-receive-*.txt` を使用する。受信タイムアウトと Y・N による置換・追記は既存の操作どおり。
+
+MASHのオンライン操作は `menus/online.txt` と `menus/online-prompt.txt` を使う。VSのダイレクト書き込みは `menus/direct-write-prompt.txt`、`menus/direct-board-prompt.txt`、`menus/direct-reply-prompt.txt` で段階別に差し替えられる。設定、巡回ポインタ、ファイル検索・バッチのプロンプトは対応する下位メニューに `-prompt` を付けたファイルを使う。ユーザー設定のプロンプトは `menus/user-prompt.txt`。
+
+一行会議の `menus/talk-prompt.txt` にも `IN_CONFERENCE_ROOM` と `CONFERENCE_ROOM` が渡る。入力長、巡回待ち、権限、存在しない部屋、入力不正、保存失敗の表示は `notices/conference-*.txt` から差し替えられる。プロンプトは改行なしで記述する。
+
 ## 配色
 
 局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。

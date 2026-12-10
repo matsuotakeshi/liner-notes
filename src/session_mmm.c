@@ -78,8 +78,12 @@ void mmm_prompt(Session *s) {
     static const char *const screens[]={"MAIN>> ","NOTES>> ","NOTES>> ","INDEX> ","OPEN> ",
         "MAIL>> ","FILER>> ","CHAT>> ","TERM>> ","GAMES>> ","NEW>> ","MANAGE>> ","TALK) ","OTHERS>> "};
     if(m->topics && (m->screen==INDEX_SCREEN || m->screen==OPEN_SCREEN))session_impl_queue_text(s,"NEWS> ");
-    else if(m->screen==TALK_SCREEN && m->conference_room)session_impl_queue_text(s,"TALK> ");
-    else session_impl_queue_text(s,screens[m->screen]);
+    else if(m->screen==TALK_SCREEN) {
+        const DisplayMenuView view={.conference_room=m->conference_room};
+        if(!session_display_emit_menu(s,DISPLAY_CONFERENCE_PROMPT,&view))
+            session_impl_queue_text(s,m->conference_room?"TALK> ":screens[TALK_SCREEN]);
+    } else if(m->screen!=MASH_OTHERS_SCREEN || !session_display_emit(s,DISPLAY_MASH_ONLINE_PROMPT))
+        session_impl_queue_text(s,screens[m->screen]);
 }
 
 void mmm_menu(Session *s,int requested) {
@@ -916,6 +920,7 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     case TERM_SCREEN: resource=DISPLAY_SETTINGS_MENU;break;
     case GAMES_SCREEN: resource=DISPLAY_GAMES_MENU;break;
     case NEW_SCREEN: resource=DISPLAY_NEWS_MENU;break;
+    case MASH_OTHERS_SCREEN: resource=DISPLAY_MASH_ONLINE_MENU;break;
     case MANAGE_SCREEN: resource=s->core.admin?DISPLAY_ADMIN_MENU:DISPLAY_SIGOP_MENU;break;
     case TALK_SCREEN: resource=DISPLAY_TALK_MENU;break;
     default:return 0;

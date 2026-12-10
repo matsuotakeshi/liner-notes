@@ -1,0 +1,1 @@
+Finder> @IF IS_MEMBER@@ENDIF@

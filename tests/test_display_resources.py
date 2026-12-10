@@ -1406,13 +1406,32 @@ def check_help_and_conference(root):
     put(local, "ui/vs/en/menus/direct-write.txt", "Local direct writing\n")
     put(local, "ui/vs/en/help/direct-write.txt", "Local direct writing syntax\n")
     put(local, "ui/net-cock/en/help/command-mode.txt", "Local command reference\n")
+    editor_views = {
+        "menus/editor-prompt.txt": "Local lines> ",
+        "menus/editor-clear-buffer.txt": "Keep or replace> ",
+        "menus/editor-clear-choice.txt": "Choose Y or N> ",
+        "notices/editor-receive-idle.txt": "Receiving fixture lines\n",
+        "notices/editor-receive-complete.txt": "Fixture lines received\n",
+        "menus/editor-search-prompt.txt": "Find test text> ",
+        "notices/editor-search-matches.txt": "Fixture matches ${LIST_ROW_COUNT}\n",
+    }
+    for path, data in editor_views.items():
+        put(local, "ui/rtbbs/en/" + path, data)
+    put(local, "common/en/menus/talk-prompt.txt",
+        "@IF IN_CONFERENCE_ROOM@Discussion ${CONFERENCE_ROOM}> @ELSE@Rooms> @ENDIF@")
+    put(local, "common/en/notices/conference-not-found.txt", "Unknown room fixture\n")
+    put(local, "common/en/notices/conference-input-limit.txt", "Line too long fixture\n")
+    put(local, "ui/vs/en/menus/direct-board-prompt.txt", "Choose target board> ")
+    put(local, "ui/vs/en/menus/direct-reply-prompt.txt", "Choose reply parent> ")
+    put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
+    put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
     assert validate(["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode == 0
 
     board, members = root / "board", root / "members"
     options = ["--database-structured", str(root / "liner.sqlite"),
                "--help-dir", str(legacy), "--display-dir", str(standard),
                "--display-local-dir", str(local), "--ui-policy", "MEMBERS",
-               "--ui-allow", "rtbbs,mmm,vs,net-cock"]
+               "--ui-allow", "rtbbs,mmm,vs,net-cock,mash"]
     with closing(Server(runtime, board, members=members, language="en", options=options)) as server:
         with closing(Raw(server.port)) as raw:
             auth(raw, "reader", True)
@@ -1436,16 +1455,35 @@ def check_help_and_conference(root):
         client.cmd("//")
         client.cmd("POST editor fixture", b"Body > ")
         assert b"Local editor reference" in client.cmd("/?", b"Body > ")
+        editor_prompt = b"Local lines> "
+        client.cmd("/EDITOR LINE", editor_prompt)
+        client.cmd("A", b"Body > ")
+        client.cmd("original fixture", b"Body > ")
+        client.cmd("//", editor_prompt)
+        client.cmd("U", b"Keep or replace> ")
+        client.cmd("wrong", b"Choose Y or N> ")
+        assert b"Receiving fixture lines" in client.cmd("N", b"Body > ")
+        client.cmd("append fixture", b"Body > ")
+        assert b"Fixture lines received" in client.until(editor_prompt)
+        client.cmd("S", b"Find test text> ")
+        matches = client.cmd("append", editor_prompt)
+        plain = re.sub(rb"\x1b\[[0-9;]*m", b"", matches)
+        assert b"Fixture matches 1" in plain and b"append fixture" in plain, matches
+        listing = client.cmd("L", editor_prompt)
+        assert b"original fixture" in listing and b"append fixture" in listing, listing
         client.cmd("/CANCEL")
         client.cmd("0")  # Leave the board before changing adapters.
 
         client.cmd("UI mmm", b"MAIN>> ")
-        rooms = client.cmd("talk", b"TALK) ")
+        rooms = client.cmd("talk", b"Rooms> ")
         assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
-        client.cmd("1", b"TALK> ")
-        assert b"Inside conference 1" in client.cmd("/?", b"TALK> ")
-        assert b"Posted #1" in client.cmd("Literal @BOLD@ ${USER_NAME}", b"TALK> ")
-        history = client.cmd("/r", b"TALK> ")
+        assert b"Unknown room fixture" in client.cmd("999", b"Rooms> ")
+        discussion = b"Discussion 1> "
+        client.cmd("1", discussion)
+        assert b"Inside conference 1" in client.cmd("/?", discussion)
+        assert b"Line too long fixture" in client.cmd("x" * 513, discussion)
+        assert b"Posted #1" in client.cmd("Literal @BOLD@ ${USER_NAME}", discussion)
+        history = client.cmd("/r", discussion)
         assert b"Room 1 #1: Literal @BOLD@ ${USER_NAME}" in history, history
         client.cmd("/q", b"MAIN>> ")
 
@@ -1453,13 +1491,21 @@ def check_help_and_conference(root):
         client.until(b"VS> ")
         assert b"Local direct writing" in client.cmd("D", b"Direct> ")
         assert b"Local direct writing syntax" in client.cmd("H", b"Direct> ")
+        client.cmd("R", b"Choose target board> ")
+        client.cmd("#1", b"Choose reply parent> ")
+        client.cmd("Q", b"Direct> ")
         client.cmd("Q", b"VS> ")
+
+        client.cmd("UI mash", b"MAIN>> ")
+        assert b"Local online menu" in client.cmd("6", b"Local online> ")
+        client.cmd("3", b"Rooms> ")
+        client.cmd("q", b"MAIN>> ")
 
         client.cmd("UI net-cock", b"UI preference saved.")
         client.until(b"Menu> ")
         client.cmd("MODE COMMAND", b"> ")
         assert b"Local command reference" in client.cmd("?", b"> ")
-    print("PASS: legacy HELP and RAW compatibility, contextual HELP, conference rows, VS and NET-COCK overrides")
+    print("PASS: HELP and RAW compatibility, editor dialogs, conference, VS, MASH and NET-COCK overrides")
 
 
 runtime = str(Path(sys.argv[1]).resolve())

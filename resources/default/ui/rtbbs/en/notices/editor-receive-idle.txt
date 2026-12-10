@@ -1,0 +1,1 @@
+Receiving text; 3 seconds idle ends input.

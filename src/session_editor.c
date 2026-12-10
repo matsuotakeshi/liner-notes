@@ -178,12 +178,22 @@ unsigned session_impl_editor_count(const Session *s) {
     EditorInfo info;return editor_inspect(&d,&info)==EDITOR_OK?info.lines:0;
 }
 
+static void editor_notice(Session *s,DisplayScreen screen,const char *en,const char *ja) {
+    if(!session_rtbbs_display_available(s) || !session_display_emit(s,screen))
+        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?ja:en);
+}
+
 static int classic_editor(Session *s,const char *line,char *translated,size_t size) {
     if(rtbbs(s)->editor.editor_upload_question) {
         if(!*line || !strcmp(line,"Y") || !strcmp(line,"y")) { session_impl_edit_apply(s,EDITOR_CLEAR,0,0,NULL); }
-        else if(strcmp(line,"N") && strcmp(line,"n")) { session_impl_queue_text(s,"Y / N > ");return 1; }
+        else if(strcmp(line,"N") && strcmp(line,"n")) {
+            editor_notice(s,DISPLAY_EDITOR_CLEAR_CHOICE,"Y / N > ","Y / N > ");
+            return 1;
+        }
         rtbbs(s)->editor.editor_upload_question=0;rtbbs(s)->editor.editor_at=session_impl_editor_count(s)+1;rtbbs(s)->editor.editor_input=1;rtbbs(s)->editor.editor_upload=1;rtbbs(s)->editor.editor_deadline=s->core.now+3000;
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"テキスト受信中。3秒間の無入力で終了します。\r\n":"Receiving text; 3 seconds idle ends input.\r\n");return 1;
+        editor_notice(s,DISPLAY_EDITOR_RECEIVE_QUIET,
+            "Receiving text; 3 seconds idle ends input.\r\n","テキスト受信中。3秒間の無入力で終了します。\r\n");
+        return 1;
     }
     if(rtbbs(s)->editor.editor_confirm) { char c=*line;if(c>='a' && c<='z')c-=32;if(c && !line[1] && (c=='W' || c=='E' || c=='Q' || c=='0')) { rtbbs(s)->editor.editor_confirm=0;if(c=='E')return 1;snprintf(translated,size,"%s",c=='W'?".":"/CANCEL");return 0; }session_impl_queue_text(s,"W / E / 0 > ");return 1; }
     if(!strcmp(line,"/E") || !strcmp(line,"/EDITOR LINE")) {
@@ -229,17 +239,44 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
     if(request.kind==LINE_INVALID)goto invalid;
     if(request.kind==LINE_SELECT) { rtbbs(s)->editor.editor_at=request.first;return 1; }
     if(request.kind==LINE_NEW) { session_impl_edit_apply(s,EDITOR_CLEAR,0,0,NULL);rtbbs(s)->editor.editor_at=1;rtbbs(s)->editor.editor_input=1;return 1; }
-    if(request.kind==LINE_UPLOAD && count) { rtbbs(s)->editor.editor_upload_question=1;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"バッファをクリアしますか？ [Y]/N（Nは追記） > ":"Clear buffer? [Y]/N (N appends) > ");return 1; }
-    if(request.kind==LINE_APPEND || request.kind==LINE_UPLOAD) { rtbbs(s)->editor.editor_at=count+1;rtbbs(s)->editor.editor_input=1;if(request.kind==LINE_UPLOAD) { rtbbs(s)->editor.editor_upload=1;rtbbs(s)->editor.editor_deadline=s->core.now+3000;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"テキスト受信中。3秒間の無入力で編集へ戻ります。\r\n":"Receiving text; 3 seconds idle returns to editor.\r\n"); }return 1; }
+    if(request.kind==LINE_UPLOAD && count) {
+        rtbbs(s)->editor.editor_upload_question=1;
+        editor_notice(s,DISPLAY_EDITOR_CLEAR_BUFFER,
+            "Clear buffer? [Y]/N (N appends) > ","バッファをクリアしますか？ [Y]/N（Nは追記） > ");
+        return 1;
+    }
+    if(request.kind==LINE_APPEND || request.kind==LINE_UPLOAD) {
+        rtbbs(s)->editor.editor_at=count+1;
+        rtbbs(s)->editor.editor_input=1;
+        if(request.kind==LINE_UPLOAD) {
+            rtbbs(s)->editor.editor_upload=1;
+            rtbbs(s)->editor.editor_deadline=s->core.now+3000;
+            editor_notice(s,DISPLAY_EDITOR_RECEIVE_EDIT,
+                "Receiving text; 3 seconds idle returns to editor.\r\n","テキスト受信中。3秒間の無入力で編集へ戻ります。\r\n");
+        }
+        return 1;
+    }
     if(request.kind==LINE_SEARCH) {
         uint32_t first=request.first,last=request.last;const char *query=request.query;
-        if(!*query) { rtbbs(s)->reading.search_first=first;rtbbs(s)->reading.search_last=last;rtbbs(s)->editor.editor_input=4;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_SEARCH));return 1; }
+        if(!*query) {
+            rtbbs(s)->reading.search_first=first;rtbbs(s)->reading.search_last=last;
+            rtbbs(s)->editor.editor_input=4;
+            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_EDITOR_SEARCH_PROMPT))
+                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_SEARCH));
+            return 1;
+        }
         unsigned matches=0;EditorDocument document=editor_document(s);
         EditorViewResult result=editor_view_search(&document,first,last,query,rtbbs(s)->editor.editor_numbers,rtbbs(s)->presentation.ui.enabled,editor_view_write,s,&matches);
         if(result==EDITOR_VIEW_MEMORY) { session_impl_emit(s,"ERR board busy\r\n");return 1; }
         if(result==EDITOR_VIEW_OUTPUT)return 1;
         if(result!=EDITOR_VIEW_OK)goto invalid;
-        char total[80];snprintf(total,sizeof(total),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"一致: %u 件\r\n":"Matches: %u\r\n",matches);session_impl_queue_text(s,total);return 1;
+        const DisplayMenuView view={.row_count=matches};
+        if(!session_rtbbs_display_available(s) || !session_display_emit_menu(s,DISPLAY_EDITOR_SEARCH_MATCHES,&view)) {
+            char total[80];snprintf(total,sizeof(total),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                "一致: %u 件\r\n":"Matches: %u\r\n",matches);
+            session_impl_queue_text(s,total);
+        }
+        return 1;
     }
     if(request.kind==LINE_HELP) { session_rtbbs_help_inline(s,"EDITOR",0);return 1; }
     uint32_t first=request.first,last=request.last;
