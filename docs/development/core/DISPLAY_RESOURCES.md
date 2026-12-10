@@ -172,4 +172,6 @@ BIG-Model・絵理香K版・VS・NET-COCKの回線一覧は `lists/peers-heading
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。チャット案内は各UIの日英 `menus/chat.txt` で編集する。RTBBSは入力プロンプトの `menus/chat-prompt.txt` と退出通知の `notices/chat-exit.txt` も変更できる。プロンプトには改行を付けない。移行途中のサブメニューと文言は[端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md)に記録する。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。チャット案内は各UIの日英 `menus/chat.txt` で編集する。RTBBSは `menus/chat-prompt.txt`、`menus/private-talk-*.txt`、`notices/chat-exit.txt`、`notices/private-talk-*.txt` で入力・通知を変更できる。個別トークの相手番号は `TALK_TARGET` で表示する。
+
+管理者・SIGOPの下位メニューには `menus/management.txt` を使う。編集画面は `menus/editor*.txt` を使い、画面で利用できる操作を `EDITOR_CAN_DRAFT`、`EDITOR_CAN_IMPORT`、`EDITOR_HAS_ATTACHMENTS` で表示できる。VSの巡回ポインタは `menus/news-pointer.txt` で、対象を限定しているときは `READ_HAS_SCOPE` と `READ_SCOPE_BOARD` を使って番号を表示できる。RTBBSの連続読書の操作案内は `menus/scan-continue.txt` を使う。入力プロンプトには改行を付けない。移行途中のサブメニューと文言は[端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md)に記録する。

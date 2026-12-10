@@ -1,0 +1,8 @@
+VS | エディタ
+  /ES /POST    投稿・送信@COL 40:70@/ABT /CAN  中止
+  /CLR /NEW    本文を消去
+  /L /LN       表示／行番号付き
+  /I:n         行nに挿入@COL 40:70@/O:n  行nを上書き
+  /A           末尾に追記@COL 40:70@/D:n  行nを削除
+  /TITLE:text  題名を変更
+  //           確認画面へ@COL 40:70@/H  編集ガイド

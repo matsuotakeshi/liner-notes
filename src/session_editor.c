@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -193,7 +194,12 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
     if(!strcmp(line,"/M") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"M"))) { rtbbs(s)->editor.editor_numbers=!rtbbs(s)->editor.editor_numbers;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_NUMBERS));session_impl_queue_text(s,rtbbs(s)->editor.editor_numbers?"ON\r\n":"OFF\r\n");return 1; }
     if(!strcmp(line,"/N")) { session_impl_edit_apply(s,EDITOR_CLEAR,0,0,NULL);rtbbs(s)->editor.editor_at=1;return 1; }
     if(!rtbbs(s)->editor.editor_line) { if(!strcmp(line,"//")) {
-        if(rtbbs(s)->presentation.ui.enabled) { rtbbs(s)->editor.editor_confirm=1;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_WRITE));return 1; }
+        if(rtbbs(s)->presentation.ui.enabled) {
+            rtbbs(s)->editor.editor_confirm=1;
+            if(!session_display_emit(s,DISPLAY_EDITOR_CONFIRM_PROMPT))
+                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_WRITE));
+            return 1;
+        }
         snprintf(translated,size,".");
     }return 0; }
     if(rtbbs(s)->editor.editor_input==4) { rtbbs(s)->editor.editor_input=0;if(!*line)return 1;char search[INPUT_LINE_MAX+128];snprintf(search,sizeof(search),"S%u-%u %s",rtbbs(s)->reading.search_first,rtbbs(s)->reading.search_last,line);return classic_editor(s,search,translated,size); }
@@ -211,7 +217,13 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         return 1;
     }
     if(*line=='/' || !strcmp(line,"."))return 0;
-    if(!strcmp(line,"0")) { rtbbs(s)->editor.editor_confirm=1;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"W: 書き込み / E: 編集へ戻る / 0: 取り消し > ":"W: write / E: edit / 0: cancel > ");return 1; }
+    if(!strcmp(line,"0")) {
+        rtbbs(s)->editor.editor_confirm=1;
+        if(!session_display_emit(s,DISPLAY_EDITOR_CONFIRM_PROMPT))
+            session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                "W: 書き込み / E: 編集へ戻る / 0: 取り消し > ":"W: write / E: edit / 0: cancel > ");
+        return 1;
+    }
     unsigned count=session_impl_editor_count(s);if(!rtbbs(s)->editor.editor_at || rtbbs(s)->editor.editor_at>count+1)rtbbs(s)->editor.editor_at=1;
     LineCommand request=editor_line_command(line,count,rtbbs(s)->editor.editor_at);
     if(request.kind==LINE_INVALID)goto invalid;

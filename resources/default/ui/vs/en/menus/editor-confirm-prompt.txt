@@ -1,0 +1,1 @@
+Submit (Y/A/L/N)> @IF IS_MEMBER@@ENDIF@

@@ -16,6 +16,10 @@ typedef enum {
     DISPLAY_FILES_MENU, DISPLAY_CHAT_MENU, DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
     DISPLAY_ADMIN_MENU, DISPLAY_SIGOP_MENU, DISPLAY_GAMES_MENU, DISPLAY_NEWS_MENU,
     DISPLAY_TALK_MENU, DISPLAY_CHAT_PROMPT, DISPLAY_CHAT_EXIT,
+    DISPLAY_TALK_SELECT, DISPLAY_TALK_BLOCKED, DISPLAY_TALK_PROMPT, DISPLAY_TALK_OPEN, DISPLAY_TALK_END, DISPLAY_TALK_OUTSIDE_END,
+    DISPLAY_EDITOR_HELP, DISPLAY_EDITOR_CONFIRM, DISPLAY_EDITOR_PROMPT,
+    DISPLAY_MANAGEMENT_MENU, DISPLAY_SCAN_CONTINUE, DISPLAY_VS_POINTER, DISPLAY_VS_POINTER_DATE,
+    DISPLAY_READER_PROMPT, DISPLAY_READ_START_PROMPT, DISPLAY_VS_NEWS_PROMPT, DISPLAY_EDITOR_CONFIRM_PROMPT,
     DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
     DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
     DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
@@ -124,6 +128,7 @@ typedef struct {
     const char *title;
     int children, more, parent, flat, body, pages, touring, related, all_boards;
     int news_start, news_response, news_previous, news_base;
+    uint32_t scope_board;
 } DisplayReadingView;
 
 /* Public display fields from Chat Core's presence snapshot or listing event. */
@@ -157,6 +162,8 @@ typedef struct {
     int vault_board_extended;
     size_t row_count;
     int mail_reading, mail_sent, peer_choices;
+    unsigned long talk_target;
+    int editor_draft, editor_import, editor_attachments;
 } DisplayMenuView;
 
 typedef struct {

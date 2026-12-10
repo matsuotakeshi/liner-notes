@@ -1,0 +1,15 @@
+WANI-BBS | エディタ
+  L / P               番号付き／なしで表示
+  A / U               行を追加
+  I [N]               行を挿入
+  D[RANGE]            行を削除
+  E[RANGE] OLD NEW    文字列を置換
+  N                   空行を削除
+  W                   保存@COL 38:72@Q  確認して破棄
+  R / Y               一時ファイル挿入・引用
+  S                   一時ファイルへ保存
+  F                   一時ファイル容量
+  K                   一時ファイルを消去
+  X                   署名を挿入
+@IF EDITOR_CAN_DRAFT@  s                   下書き保存
+@ENDIF@

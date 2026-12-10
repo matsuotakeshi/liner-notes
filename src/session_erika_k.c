@@ -186,6 +186,7 @@ void erika_help(Session *s,const char *topic) {
 }
 
 void erika_editor_help(Session *s) {
+    if(session_display_emit(s,DISPLAY_EDITOR_HELP))return;
     session_menu_heading(s,"Liner Notes editor","Liner Notes標準エディタ");
     SESSION_MENU_ITEMS(s,2,{"l/p [range]","List lines / preview","行一覧／本文"},
         {"a/u","Add lines","行を追加"},{"i[number]","Insert","挿入"},{"d[range]","Delete","削除"},

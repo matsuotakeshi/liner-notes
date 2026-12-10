@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=151 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=157 };
 
 typedef struct {
     char *source;
@@ -43,6 +43,17 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_MAIL_MENU]="menus/mail.txt", [DISPLAY_FILES_MENU]="menus/files.txt",
     [DISPLAY_CHAT_MENU]="menus/chat.txt", [DISPLAY_CHAT_PROMPT]="menus/chat-prompt.txt",
     [DISPLAY_CHAT_EXIT]="notices/chat-exit.txt", [DISPLAY_SETTINGS_MENU]="menus/settings.txt",
+    [DISPLAY_TALK_SELECT]="menus/private-talk-select.txt", [DISPLAY_TALK_BLOCKED]="menus/private-talk-blocked.txt",
+    [DISPLAY_TALK_PROMPT]="menus/private-talk-prompt.txt", [DISPLAY_TALK_OPEN]="notices/private-talk-open.txt",
+    [DISPLAY_TALK_END]="notices/private-talk-end.txt",
+    [DISPLAY_TALK_OUTSIDE_END]="notices/private-talk-return.txt",
+    [DISPLAY_EDITOR_HELP]="menus/editor.txt", [DISPLAY_EDITOR_CONFIRM]="menus/editor-confirm.txt",
+    [DISPLAY_EDITOR_PROMPT]="menus/editor-prompt.txt", [DISPLAY_MANAGEMENT_MENU]="menus/management.txt",
+    [DISPLAY_SCAN_CONTINUE]="menus/scan-continue.txt",
+    [DISPLAY_VS_POINTER]="menus/news-pointer.txt", [DISPLAY_VS_POINTER_DATE]="menus/news-pointer-date.txt",
+    [DISPLAY_READER_PROMPT]="menus/reader-prompt.txt", [DISPLAY_READ_START_PROMPT]="menus/read-start-prompt.txt",
+    [DISPLAY_VS_NEWS_PROMPT]="menus/news-prompt.txt",
+    [DISPLAY_EDITOR_CONFIRM_PROMPT]="menus/editor-confirm-prompt.txt",
     [DISPLAY_PROFILE_MENU]="menus/profile.txt", [DISPLAY_ADMIN_MENU]="menus/admin.txt",
     [DISPLAY_SIGOP_MENU]="menus/sigop.txt", [DISPLAY_GAMES_MENU]="menus/games.txt",
     [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
@@ -344,6 +355,12 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[148]=(DisplayValue){"NEWS_CAN_RESPOND",DISPLAY_FLAG,{.flag=reading->news_response}};
     values[149]=(DisplayValue){"NEWS_HAS_PREVIOUS",DISPLAY_FLAG,{.flag=reading->news_previous}};
     values[150]=(DisplayValue){"NEWS_HAS_BASE",DISPLAY_FLAG,{.flag=reading->news_base}};
+    values[151]=(DisplayValue){"TALK_TARGET",DISPLAY_NUMBER,{.number=view->menu.talk_target}};
+    values[152]=(DisplayValue){"EDITOR_CAN_DRAFT",DISPLAY_FLAG,{.flag=view->menu.editor_draft}};
+    values[153]=(DisplayValue){"EDITOR_CAN_IMPORT",DISPLAY_FLAG,{.flag=view->menu.editor_import}};
+    values[154]=(DisplayValue){"EDITOR_HAS_ATTACHMENTS",DISPLAY_FLAG,{.flag=view->menu.editor_attachments}};
+    values[155]=(DisplayValue){"READ_SCOPE_BOARD",DISPLAY_NUMBER,{.number=reading->scope_board}};
+    values[156]=(DisplayValue){"READ_HAS_SCOPE",DISPLAY_FLAG,{.flag=reading->scope_board!=0}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

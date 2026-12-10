@@ -587,6 +587,8 @@ static int editor_command(Session *s,char *text) {
         return 1;
     }
     if(!strcmp(text,"?")) {
+        const DisplayMenuView view={.editor_draft=!m->pfile_editing && !m->signature_editing};
+        if(session_display_emit_menu(s,DISPLAY_EDITOR_HELP,&view))return 1;
         session_menu_heading(s,"WANI-BBS | Editor","WANI-BBS | エディタ");
         SESSION_MENU_ITEMS(s,2,{"L / P","List lines / plain","番号付き／なしで表示"},
             {"A / U","Append lines","行を追加"},{"I [N]","Insert at line","行を挿入"},

@@ -184,7 +184,11 @@ void session_rtbbs_prompt(Session *s) {
             if(rtbbs(s)->files.file_selected) { session_rtbbs_file_prompt(s,CI_FILE_ACTION);return; }
         }
         if(rtbbs(s)->presentation.classic_input || (rtbbs(s)->editor.editing && (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))return;
-        if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_PROMPT));return; }
+        if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input) {
+            if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))
+                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_PROMPT));
+            return;
+        }
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) { char number[40];snprintf(number,sizeof(number),"%u ",rtbbs(s)->editor.editor_line?rtbbs(s)->editor.editor_at:session_impl_editor_count(s)+1);session_impl_queue_text(s,number); }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
             if(!session_display_emit(s,DISPLAY_VAULT_PROMPT))session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_VAULT_PROMPT));
@@ -193,7 +197,9 @@ void session_rtbbs_prompt(Session *s) {
         if(rtbbs(s)->mail_state.mail_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->mail_state.mail_input==1?MSG_MAIL_TO_PROMPT:MSG_MAIL_TITLE_PROMPT));return; }
     if(rtbbs(s)->mail_state.mail.delete_id) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CONFIRM));return; }
         if(rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_PROMPT));return; }
-        if(rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic) session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_HINT));
+        if(rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic &&
+           (!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_SCAN_CONTINUE)))
+            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_HINT));
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && !rtbbs(s)->reading.reader.active && rtbbs(s)->presentation.ui.view==UI_HOME)session_impl_show_menu(s,0);
         char text[512];size_t prefix=0;
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input)

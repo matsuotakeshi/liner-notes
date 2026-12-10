@@ -243,6 +243,10 @@ static void mmm_settings_panel(Session *s) {
 
 void mmm_editor_panel(Session *s) {
     const MmmUi *m=mmm_view(s);
+    const int can_draft=!m->signature_editing && !m->pfile_editing;
+    const DisplayMenuView view={.editor_draft=can_draft,.editor_import=!m->pfile_editing,
+        .editor_attachments=can_draft && m->mail_to};
+    if(session_display_emit_menu(s,DISPLAY_EDITOR_HELP,&view))return;
     MmmMenuRow rows[]={
         PAIR("l/p [range]","Show lines","行を表示","a/u","Add lines","追加入力"),
         PAIR("i[number]","Insert","挿入","d[range]","Delete","行削除"),

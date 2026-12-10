@@ -143,6 +143,9 @@ static void news_menu(Session *s) {
 
 static void pointer_menu(Session *s) {
     const VsUi *u=vs_view(s);
+    const DisplayMenuView view={.reading={.scope_board=u->position_board},
+        .list={.scan_subtree=u->common.screen==NOTES_SCREEN}};
+    if(session_display_emit_menu(s,DISPLAY_VS_POINTER,&view))return;
     static const SessionMenuItem bounds[]={{"T","Oldest","先頭"},{"B","Newest","最新"}},
         date[]={{"D","Choose date","日付指定"},{"L","Previous login","前回ログイン"}},
         commands[]={{"#","Current position","現在値"},{"Q","Return","戻る"}};
@@ -158,6 +161,7 @@ static void pointer_menu(Session *s) {
 }
 
 static void editor_menu(Session *s,int submit) {
+    if(session_display_emit(s,submit?DISPLAY_EDITOR_CONFIRM:DISPLAY_EDITOR_HELP))return;
     static const SessionMenuItem finish[]={{"/ES /POST","Write message","投稿・送信"},
         {"/ABT /CAN","Cancel","中止"},{"/CLR /NEW","Clear text","本文を消去"}},
         lines[]={{"/L /LN","View text / numbers","表示／行番号付き"},
@@ -238,7 +242,9 @@ void vs_menu(Session *s,int requested) {
             VS_GROUP("Commands","操作",back));news_order(s);return;
     case VS_POINTER_MENU: pointer_menu(s);return;
     case VS_POINTER_DATE:
-        session_menu_wrap(s,mmm_local(s,"Enter date as YYYY-MM-DD.","日付を YYYY-MM-DD で入力します。"));return;
+        if(!session_display_emit(s,DISPLAY_VS_POINTER_DATE))
+            session_menu_wrap(s,mmm_local(s,"Enter date as YYYY-MM-DD.","日付を YYYY-MM-DD で入力します。"));
+        return;
     case VS_FINDER:
         VS_GROUPS(s,"VS | File finder","VS | ファイルファインダ",VS_GROUP("Finder","検索",store),
             VS_GROUP("Commands","操作",back));return;
@@ -311,7 +317,10 @@ int vs_prompt(Session *s) {
     const VsUi *u=vs_view(s);
     const MmmUi *m=&u->common;
     if(m->input==INPUT_EDITOR) {
-        session_impl_queue_text(s,u->input==VS_EDITOR_MENU?"Submit (Y/A/L/N)> ":"Edit> ");return 1;
+        const int confirm=u->input==VS_EDITOR_MENU;
+        if(!session_display_emit(s,confirm?DISPLAY_EDITOR_CONFIRM_PROMPT:DISPLAY_EDITOR_PROMPT))
+            session_impl_queue_text(s,confirm?"Submit (Y/A/L/N)> ":"Edit> ");
+        return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(u->restore_mode || u->automatic)return 1;
@@ -323,14 +332,20 @@ int vs_prompt(Session *s) {
         [VS_FINDER]="Finder> ",[VS_BATCH]="Batch> "
     };
     if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input]) {
-        session_impl_queue_text(s,input[u->input]);return 1;
+        if(u->input!=VS_READ_START || !session_display_emit(s,DISPLAY_READ_START_PROMPT))
+            session_impl_queue_text(s,input[u->input]);
+        return 1;
     }
     const char *prompt="VS> ";
     switch(m->screen) {
     case NOTES_SCREEN:prompt="Tree> ";break;
     case BOARD_SCREEN:prompt="Message> ";break;
-    case OPEN_SCREEN:prompt=u->read_related?"Related> ":"Read> ";break;
-    case NEW_SCREEN:prompt=u->await_start?"News board> ":"News> ";break;
+    case OPEN_SCREEN:
+        if(session_display_emit_menu(s,DISPLAY_READER_PROMPT,&(DisplayMenuView){.reading={.related=u->read_related}}))return 1;
+        prompt=u->read_related?"Related> ":"Read> ";break;
+    case NEW_SCREEN:
+        if(session_display_emit_menu(s,DISPLAY_VS_NEWS_PROMPT,&(DisplayMenuView){.reading={.news_start=u->await_start}}))return 1;
+        prompt=u->await_start?"News board> ":"News> ";break;
     case MAIL_SCREEN:prompt="Mail> ";break;
     case FILER_SCREEN:prompt="Files> ";break;
     case CHAT_SCREEN:prompt="Chat> ";break;

@@ -752,9 +752,20 @@ def check_themes_and_submenus(root):
         "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@")
     put(local, "ui/vs/en/menus/news-order.txt",
         "@IF IS_RELATED@Related news@ELSE@Numbered news@ENDIF@\n")
+    put(local, "ui/mmm/en/menus/management.txt",
+        "Local management\n@IF IS_ADMIN@Local member administration\n@ENDIF@")
+    put(local, "ui/vs/en/menus/news-pointer.txt",
+        "Local pointer @IF READ_HAS_SCOPE@#${READ_SCOPE_BOARD}@ELSE@all boards@ENDIF@\n")
+    for resource, prompt in (("read-start-prompt", "Local read ID> "),
+                             ("reader-prompt", "Local article> "),
+                             ("editor-prompt", "Local editor> "),
+                             ("editor-confirm-prompt", "Local submit> ")):
+        put(local, f"ui/vs/en/menus/{resource}.txt", prompt)
+    put(local, "ui/vs/en/menus/editor.txt", "Local editor commands\n")
+    put(local, "ui/vs/en/menus/editor-confirm.txt", "Local edit confirmation\n")
     base = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     options = [*base, "--display-ansi", "--display-theme", "contrast", "--ui-policy", "MEMBERS",
-               "--ui-allow", "rtbbs,wani-bbs,vs"]
+               "--ui-allow", "rtbbs,mmm,wani-bbs,vs"]
     with closing(Server(runtime, notes, members=members, admins=admins, menu=True,
                         telnet=True, language="en", options=options)) as server, \
             closing(Client(server.port)) as admin, closing(Client(server.port)) as reader:
@@ -782,6 +793,16 @@ def check_themes_and_submenus(root):
         assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
         assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
 
+        admin.cmd("UI mmm", b"UI preference saved.")
+        admin.until(b"MAIN>> ")
+        admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
+        assert b"Local management" in admin_view and b"Local member administration" in admin_view, admin_view
+        admin.cmd(".", b"MAIN>> ")
+        reader.cmd("UI mmm", b"UI preference saved.")
+        reader.until(b"MAIN>> ")
+        denied = reader.cmd("LN MANAGE", b"MAIN>> ")
+        assert b"Local management" not in denied and b"Local member administration" not in denied, denied
+
         admin.cmd("UI wani-bbs", b"UI preference saved.")
         wani = b"/> "
         moved = admin.until(wani)
@@ -805,6 +826,20 @@ def check_themes_and_submenus(root):
         assert b"News body" in opened, opened
         help_screen = admin.cmd("H", b"News> ")
         assert b"Local news reader" in help_screen and b"Local response options" in help_screen, help_screen
+        admin.cmd("Q", main)
+        assert b"Local pointer all boards" in admin.cmd("P", b"Pointer> ")
+        admin.cmd("Q", main)
+        admin.cmd("B #1", b"Message> ")
+        assert b"Local pointer #1" in admin.cmd("P", b"Pointer> ")
+        admin.cmd("Q", b"Message> ")
+        admin.cmd("R", b"Local read ID> ")
+        assert b"News body" in admin.cmd("1", b"Local article> ")
+        admin.cmd("Q", b"Message> ")
+        admin.cmd("D;W;#1;Discarded editor fixture;Y", b"Text> ")
+        assert b"Local editor commands" in admin.cmd("/H", b"Text> ")
+        assert b"Local edit confirmation" in admin.cmd("//", b"Local submit> ")
+        admin.cmd("N", b"Message> ")
+        assert b"Discarded editor fixture" not in admin.cmd("L", b"Message> ")
 
     # With ANSI disabled the same station theme must leave the title readable and plain.
     start = connect([*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"])
@@ -981,6 +1016,11 @@ def check_connection_lists(root):
     put(local, "ui/rtbbs/en/menus/chat.txt", "Local chat entry\n")
     put(local, "ui/rtbbs/en/menus/chat-prompt.txt", "Local chat> ")
     put(local, "ui/rtbbs/en/notices/chat-exit.txt", "Local chat exit\n")
+    menus = "ui/rtbbs/en/menus"
+    put(local, f"{menus}/private-talk-select.txt", "Local target> ")
+    put(local, f"{menus}/private-talk-prompt.txt", "Local private #${TALK_TARGET}> ")
+    put(local, "ui/rtbbs/en/notices/private-talk-open.txt", "Local conversation #${TALK_TARGET}\n")
+    put(local, "ui/rtbbs/en/notices/private-talk-return.txt", "Local return\n")
     put(local, "ui/net-cock/en/menus/chat.txt", "Local NET-COCK chat\n")
     put(local, "ui/erika-k/en/menus/chat.txt", "Local chat room 0\n")
     put(local, "common/en/lists/online-row.txt", "Shared online ${PEER_LOGIN}\n")
@@ -997,9 +1037,11 @@ def check_connection_lists(root):
     with ExitStack() as stack:
         server = stack.enter_context(closing(Server(runtime, board, members=members, telnet=True,
                                                    menu=True, language="en", options=options)))
+        peers = {}
         def peer(name):
             client = stack.enter_context(closing(Client(server.port)))
-            client.until()
+            hello = client.until()
+            peers[name] = re.search(rb"RTBBS-PROBE (\d+)", hello)[1]
             client.cmd("RAW", b"RAW\r\n")
             client.cmd("LOGIN " + name, b"PASSWORD\r\n")
             client.cmd(password, f"LOGGED IN {name}\r\n".encode())
@@ -1029,6 +1071,15 @@ def check_connection_lists(root):
         assert b"Private reception: ON" in status and b"Online roster finished" not in status, status
         left = viewer.cmd("//")
         assert b"Local chat exit" in left, left
+        viewer.cmd("TALK", b"Local target> ")
+        number = peers[receiver]
+        prompt = b"Local private #" + number + b"> "
+        talk = viewer.cmd(number, prompt)
+        assert b"Local conversation #" + number in talk, talk
+        viewer.cmd("private display fixture", prompt)
+        ready.until(b"CHAT PRIVATE FROM ")
+        assert b"private display fixture" in ready.until(b"\r\n")
+        assert b"Local return" in viewer.cmd("//")
 
         def ui(profile, prompt):
             viewer.cmd("UI " + profile, b"UI preference saved.")

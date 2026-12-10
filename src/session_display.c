@@ -161,7 +161,13 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if(!resources || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
-    if(!ui.menu || ui.secret || ui.editing)return 0;
+    if(!ui.menu || ui.secret)return 0;
+    const int editor_screen=screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
+                            screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT;
+    const int editor_talk=screen==DISPLAY_TALK_SELECT || screen==DISPLAY_TALK_BLOCKED ||
+                          screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END;
+    if(ui.editing && !editor_screen && !editor_talk)return 0;
+    if((editor_screen || editor_talk) && *s->connection.connector_token)return 0;
     if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
         screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER ||
         screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
@@ -170,7 +176,8 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         screen==DISPLAY_ADMIN_CONTROL_RESULT) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
-    if(screen==DISPLAY_HELP_SIGOP && (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
+    if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_MANAGEMENT_MENU) &&
+       (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",

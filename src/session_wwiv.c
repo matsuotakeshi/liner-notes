@@ -79,6 +79,8 @@ static void location_prompt(Session *s,uint32_t number,const char *name,int pds)
 }
 
 static void editor_menu(Session *s) {
+    const DisplayMenuView view={.editor_attachments=mmm_view(s)->mail_to!=0};
+    if(session_display_emit_menu(s,DISPLAY_EDITOR_HELP,&view))return;
     SESSION_MENU_ITEMS(s,2,{"/ES","Save and send","保存・送信"},{"/EX","End line entry","本文入力を終了"},
         {"/LI","List text","本文一覧"},{"/ABT","Discard","破棄"},{"/CLR","Clear text","本文消去"},
         {"/RL text","Replace last line","最終行置換"},{"/SU/old/new/","Substitute on last line","最終行の文字列置換"},
