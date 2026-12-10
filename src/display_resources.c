@@ -41,7 +41,8 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_MAIN_MENU]="menus/main.txt", [DISPLAY_BOARD_LIST]="menus/boards.txt",
     [DISPLAY_BOARD_MENU]="menus/board.txt", [DISPLAY_READER_MENU]="menus/reader.txt",
     [DISPLAY_MAIL_MENU]="menus/mail.txt", [DISPLAY_FILES_MENU]="menus/files.txt",
-    [DISPLAY_CHAT_MENU]="menus/chat.txt", [DISPLAY_SETTINGS_MENU]="menus/settings.txt",
+    [DISPLAY_CHAT_MENU]="menus/chat.txt", [DISPLAY_CHAT_PROMPT]="menus/chat-prompt.txt",
+    [DISPLAY_CHAT_EXIT]="notices/chat-exit.txt", [DISPLAY_SETTINGS_MENU]="menus/settings.txt",
     [DISPLAY_PROFILE_MENU]="menus/profile.txt", [DISPLAY_ADMIN_MENU]="menus/admin.txt",
     [DISPLAY_SIGOP_MENU]="menus/sigop.txt", [DISPLAY_GAMES_MENU]="menus/games.txt",
     [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
@@ -140,18 +141,21 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
 
 static const char *const message_names[]={
     "LANGUAGE_CHANGED","LANGUAGE_ERROR","LANGUAGE_LIST","LANGUAGE_SAVED","LANGUAGE_SAVE_ERROR","LANGUAGE_LOGIN",
-    "THEME_SELECTED","THEME_LIST","THEME_ERROR","ERROR_COMMAND","ERROR_LOGIN","ERROR_ADMIN","ERROR_FEATURE"
+    "THEME_SELECTED","THEME_LIST","THEME_ERROR","THEME_SAVED","THEME_RESET","THEME_SAVE_ERROR",
+    "ERROR_COMMAND","ERROR_LOGIN","ERROR_ADMIN","ERROR_FEATURE"
 };
 _Static_assert(DISPLAY_SCREEN_COUNT-DISPLAY_LANGUAGE_CHANGED==sizeof(message_names)/sizeof(*message_names),
                "Message IDs must match their display screens");
-static const char *const theme_names[]={"default","contrast","monochrome"};
+static const char *const theme_names[]={
+    [DISPLAY_THEME_DEFAULT]="default", [DISPLAY_THEME_CONTRAST]="contrast", [DISPLAY_THEME_MONOCHROME]="monochrome"
+};
 
 const char *display_theme_name(DisplayTheme theme) {
-    return (unsigned)theme<DISPLAY_THEME_COUNT?theme_names[theme]:theme_names[DISPLAY_THEME_DEFAULT];
+    return theme_names[display_theme_valid(theme)?theme:DISPLAY_THEME_DEFAULT];
 }
 
 int display_theme_parse(const char *name,DisplayTheme *theme) {
-    for(unsigned i=0;i<DISPLAY_THEME_COUNT;i++) {
+    for(unsigned i=DISPLAY_THEME_DEFAULT;i<DISPLAY_THEME_COUNT;i++) {
         const char *a=name,*b=theme_names[i];
         while(*a && tolower((unsigned char)*a)==*b) { a++;b++; }
         if(!*a && !*b) { *theme=(DisplayTheme)i;return 1; }
@@ -692,7 +696,7 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
     fields(view,values);
     DisplayCapabilities caps=view->caps;
     unsigned theme=(unsigned)view->theme;
-    caps.palette=&catalog->palettes[theme<DISPLAY_THEME_COUNT?theme:DISPLAY_THEME_DEFAULT];
+    caps.palette=&catalog->palettes[display_theme_valid(view->theme)?theme:DISPLAY_THEME_DEFAULT];
     return display_template_render(item->source,item->length,values,FIELD_COUNT,
                                    caps,out,capacity,NULL);
 }

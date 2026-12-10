@@ -97,6 +97,21 @@ int main(void) {
     assert(member_settings_repository_charset_save(1,CHARSET_UNSET));
     assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
 
+    sql(MEMBER_THEME_SCHEMA);
+    DisplayTheme theme;
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_MONOCHROME));
+    assert(member_settings_repository_theme_save(2,DISPLAY_THEME_DEFAULT));
+    assert(!member_settings_repository_theme_save(0,DISPLAY_THEME_CONTRAST));
+    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_COUNT));
+    sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_MONOCHROME);
+    sql("PRAGMA query_only=OFF");
+    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_get(2,&theme) && theme==DISPLAY_THEME_DEFAULT);
+
     char profile[32];assert(member_settings_repository_ui_get(1,profile) && !*profile);
     assert(member_settings_repository_ui_save(1,"future-ui"));
     assert(member_settings_repository_ui_get(1,profile) && !strcmp(profile,"future-ui"));

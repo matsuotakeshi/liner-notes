@@ -2,6 +2,7 @@
 #define MEMBER_CORE_H
 #include <stdint.h>
 #include "locale_tag.h"
+#include "display_theme.h"
 #include "terminal_encoding.h"
 #include <stddef.h>
 #include "chat_preferences.h"
@@ -103,6 +104,8 @@ MemberOutcome member_core_ui_get(const MemberActor *,char out[32]);
 MemberOutcome member_core_ui_save(const MemberActor *,const char *name);
 MemberOutcome member_core_language_get(const MemberActor *,char out[LOCALE_TAG_SIZE]);
 MemberOutcome member_core_language_save(const MemberActor *,const char *tag);
+MemberOutcome member_core_theme_get(const MemberActor *,DisplayTheme *);
+MemberOutcome member_core_theme_save(const MemberActor *,DisplayTheme);
 MemberOutcome member_core_charset_get(const MemberActor *,TerminalEncoding *);
 MemberOutcome member_core_charset_save(const MemberActor *,TerminalEncoding);
 /* Own-account mail arrival setting. Query is read-only; ON/OFF retain store

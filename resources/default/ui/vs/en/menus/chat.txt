@@ -1,0 +1,8 @@
+VS | Chat
+[Chat memo]
+  /M text    Set chat memo
+[Telegram and lines]
+  /T         Telegram@COL 34@/W  Connections
+[Commands]
+  /S text    Call SYSOP@COL 34@/?  Help
+  //         Leave

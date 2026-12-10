@@ -95,6 +95,38 @@ int member_settings_repository_language_save(uint32_t user,const char *tag) {
     return ok;
 }
 
+int member_settings_repository_theme_get(uint32_t user,DisplayTheme *out) {
+    if(!out)return 0;
+    *out=DISPLAY_THEME_UNSET;
+    if(!user)return 0;
+    sqlite3_stmt *s=member_settings_statement("SELECT theme FROM display_themes WHERE user=?");
+    if(!s)return 0;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK;
+    int status=ok?sqlite3_step(s):SQLITE_ERROR;
+    DisplayTheme theme=DISPLAY_THEME_UNSET;
+    if(status==SQLITE_ROW) {
+        sqlite3_int64 value=sqlite3_column_int64(s,0);
+        ok=sqlite3_column_type(s,0)==SQLITE_INTEGER && value>=DISPLAY_THEME_DEFAULT && value<DISPLAY_THEME_COUNT;
+        if(ok)theme=(DisplayTheme)value;
+    } else ok=status==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    if(ok)*out=theme;
+    return ok;
+}
+
+int member_settings_repository_theme_save(uint32_t user,DisplayTheme theme) {
+    if(!user || (theme!=DISPLAY_THEME_UNSET && !display_theme_valid(theme)))return 0;
+    sqlite3_stmt *s=member_settings_statement(theme==DISPLAY_THEME_UNSET?
+        "DELETE FROM display_themes WHERE user=?":
+        "INSERT INTO display_themes(user,theme) VALUES(?,?) ON CONFLICT(user) DO UPDATE SET theme=excluded.theme");
+    if(!s)return 0;
+    int ok=sqlite3_bind_int64(s,1,user)==SQLITE_OK;
+    if(ok && theme!=DISPLAY_THEME_UNSET)ok=sqlite3_bind_int(s,2,theme)==SQLITE_OK;
+    if(ok)ok=sqlite3_step(s)==SQLITE_DONE;
+    if(sqlite3_finalize(s)!=SQLITE_OK)ok=0;
+    return ok;
+}
+
 int member_settings_repository_charset_get(uint32_t user,TerminalEncoding *out) {
     if(!out)return 0;
     *out=CHARSET_UNSET;

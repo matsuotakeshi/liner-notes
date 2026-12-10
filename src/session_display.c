@@ -8,7 +8,7 @@
 static DisplayResources *resources;
 static int use_ansi;
 static char default_language[DISPLAY_LANGUAGE_SIZE];
-static DisplayTheme default_theme;
+static DisplayTheme default_theme=DISPLAY_THEME_DEFAULT;
 
 static void cleanup(void) {
     display_resources_free(resources);
@@ -45,8 +45,12 @@ int session_display_default_theme(const char *name) {
     return display_theme_parse(name,&default_theme);
 }
 
+void session_display_restore_theme(Session *s,DisplayTheme theme) {
+    s->connection.display_theme=display_theme_valid(theme)?theme:default_theme;
+}
+
 void session_display_init_theme(Session *s) {
-    s->connection.display_theme=default_theme;
+    session_display_restore_theme(s,DISPLAY_THEME_UNSET);
 }
 
 int session_display_theme_command(Session *s,const char *value) {
@@ -54,6 +58,26 @@ int session_display_theme_command(Session *s,const char *value) {
         return 0;
     DisplayScreen screen=DISPLAY_THEME_SELECTED;
     DisplayTheme theme;
+    int save=!strcmp(value,"SAVE") || !strcmp(value,"save");
+    int reset=!strcmp(value,"RESET") || !strcmp(value,"reset");
+    if(save || reset) {
+        if(!s->core.user) {
+            if(!session_display_emit(s,DISPLAY_ERROR_LOGIN)) {
+                session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_LOGIN));
+                session_impl_queue_text(s,"\r\n");
+            }
+            return 1;
+        }
+        BoardRequest request={0};
+        request.op='V';request.number=BOARD_PREF_SAVE_THEME;
+        request.display_theme=reset?DISPLAY_THEME_UNSET:s->connection.display_theme;
+        if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED &&
+           !session_display_emit(s,DISPLAY_THEME_SAVE_ERROR)) {
+            session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
+            session_impl_queue_text(s,"\r\n");
+        }
+        return 1;
+    }
     if(!strcmp(value,"LIST") || !strcmp(value,"list"))screen=DISPLAY_THEME_LIST;
     else if(*value) {
         if(display_theme_parse(value,&theme))s->connection.display_theme=theme;

@@ -18,6 +18,7 @@ static uint32_t settings_user;static uint64_t settings_stamp,settings_now;
 static char settings_scope[81];
 static char saved_ui[32];
 static TerminalEncoding saved_charset;
+static DisplayTheme saved_theme;
 int member_settings_repository_ui_get(uint32_t user,char out[32]) { settings_reads++;settings_user=user;strcpy(out,saved_ui);return settings_get_ok; }
 int member_settings_repository_language_get(uint32_t user,char out[LOCALE_TAG_SIZE]) {
     (void)user;*out=0;return 1;
@@ -34,6 +35,16 @@ int member_settings_repository_charset_save(uint32_t user,TerminalEncoding encod
     settings_user=user;
     if(!settings_save_ok)return 0;
     saved_charset=encoding;settings_writes++;return 1;
+}
+int member_settings_repository_theme_get(uint32_t user,DisplayTheme *out) {
+    settings_reads++;settings_user=user;
+    if(!settings_get_ok)return 0;
+    *out=saved_theme;return 1;
+}
+int member_settings_repository_theme_save(uint32_t user,DisplayTheme theme) {
+    settings_user=user;
+    if(!settings_save_ok)return 0;
+    saved_theme=theme;settings_writes++;return 1;
 }
 int member_settings_repository_ui_save(uint32_t user,const char *name) { settings_user=user;if(!settings_save_ok)return 0;strcpy(saved_ui,name);settings_writes++;return 1; }
 int member_settings_repository_ready(void) { return settings_ready; }
@@ -336,6 +347,7 @@ int moderation_admin(uint32_t id) { return id==1 && admin; }
 static MemberActor reset(void) {
     settings_ready=settings_get_ok=settings_save_ok=settings_clock_ok=1;settings_mode=1;
     saved_charset=CHARSET_UNSET;
+    saved_theme=DISPLAY_THEME_UNSET;
     settings_reads=settings_writes=settings_kind=settings_user=0;settings_stamp=0;settings_now=1000;settings_scope[0]=0;
     for(unsigned u=0;u<15;u++)profile_values[u][PROFILE_BUFFER]="";
     memset(application_notes,0,sizeof(application_notes));application_reads=application_saves=application_target=0;
@@ -1865,8 +1877,28 @@ static void charset_preferences(void) {
     assert(member_core_charset_get(&actor,&encoding)==MEMBER_CORE_SETTINGS_STORAGE && encoding==CHARSET_UNSET);
     puts("PASS: own charset settings, validation, revoked sessions and failed writes");
 }
+static void theme_preferences(void) {
+    MemberActor actor=reset();actor.user=2;
+    MemberActor guest={0},stale=actor;stale.epoch--;
+    DisplayTheme theme=DISPLAY_THEME_DEFAULT;
+    assert(member_core_theme_get(&guest,&theme)==MEMBER_CORE_LOGIN_REQUIRED && theme==DISPLAY_THEME_UNSET);
+    assert(member_core_theme_save(&stale,DISPLAY_THEME_DEFAULT)==MEMBER_CORE_REVOKED);
+    assert(member_core_theme_save(&actor,DISPLAY_THEME_COUNT)==MEMBER_CORE_INVALID);
+    assert(!settings_reads && !settings_writes);
+    assert(member_core_theme_save(&actor,DISPLAY_THEME_MONOCHROME)==MEMBER_CORE_OK && settings_user==2);
+    assert(member_core_theme_get(&actor,&theme)==MEMBER_CORE_OK && theme==DISPLAY_THEME_MONOCHROME);
+    settings_save_ok=0;
+    assert(member_core_theme_save(&actor,DISPLAY_THEME_UNSET)==MEMBER_CORE_SETTINGS_STORAGE &&
+           saved_theme==DISPLAY_THEME_MONOCHROME);
+    settings_save_ok=1;
+    assert(member_core_theme_save(&actor,DISPLAY_THEME_UNSET)==MEMBER_CORE_OK);
+    assert(member_core_theme_get(&actor,&theme)==MEMBER_CORE_OK && theme==DISPLAY_THEME_UNSET);
+    puts("PASS: own theme settings, validation, revoked sessions and failed writes");
+}
+
 int main(void) {
     charset_preferences();
+    theme_preferences();
     checkpoint_windows();checkpoint_validation();reading_settings_authority();reading_settings_failures();
     document_views();document_bounds();document_denials();
     application_review_views();application_review_authority();application_note_edits();application_review_failures();

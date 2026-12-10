@@ -816,6 +816,53 @@ def check_themes_and_submenus(root):
     assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, invalid
 
 
+def check_saved_theme(root):
+    notes, members = root / "notes", root / "members"
+    password = "display-theme-fixture-9682"
+    with closing(Server(runtime, notes, members=members)) as server:
+        for name in ("palette", "other"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+
+    options = ["--display-dir", str(defaults), "--display-ansi", "--display-theme", "contrast"]
+
+    def connect_member(server, name):
+        client = Client(server.port)
+        try:
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(password)
+            return client
+        except BaseException:
+            client.close()
+            raise
+
+    def start():
+        return closing(Server(runtime, notes, members=members, menu=True, telnet=True,
+                              language="en", options=options))
+
+    with start() as server:
+        with closing(Client(server.port)) as guest:
+            guest.until()
+            assert b"THEME contrast" in guest.cmd("THEME")
+            assert b"Please log in" in guest.cmd("THEME SAVE")
+        with closing(connect_member(server, "palette")) as member:
+            assert b"THEME monochrome" in member.cmd("THEME monochrome")
+            assert b"THEME SAVED monochrome" in member.cmd("THEME SAVE")
+            assert b"THEME default" in member.cmd("THEME default")
+        with closing(connect_member(server, "other")) as other:
+            assert b"THEME contrast" in other.cmd("THEME")
+
+    with start() as server, closing(connect_member(server, "palette")) as member:
+        assert b"THEME monochrome" in member.cmd("THEME")
+        assert b"\x1b[" not in member.cmd("MENU")
+        assert b"THEME RESET contrast" in member.cmd("THEME RESET")
+        assert b"\x1b[" in member.cmd("MENU")
+
+    with start() as server, closing(connect_member(server, "palette")) as member:
+        assert b"THEME contrast" in member.cmd("THEME")
+
+
 def check_transfer_notices(root):
     notes, members, vault = (root / name for name in ("notes", "members", "vault"))
     vaultctl = Path(runtime).with_name("vaultctl")
@@ -928,6 +975,11 @@ def check_connection_lists(root):
     local = root / "local"
     put(local, "ui/rtbbs/en/lists/online-row.txt", "Online ${PEER_LOGIN}: ${PEER_MEMO}\n")
     put(local, "ui/rtbbs/en/lists/online-end.txt", "Online roster finished\n")
+    put(local, "ui/rtbbs/en/menus/chat.txt", "Local chat entry\n")
+    put(local, "ui/rtbbs/en/menus/chat-prompt.txt", "Local chat> ")
+    put(local, "ui/rtbbs/en/notices/chat-exit.txt", "Local chat exit\n")
+    put(local, "ui/net-cock/en/menus/chat.txt", "Local NET-COCK chat\n")
+    put(local, "ui/erika-k/en/menus/chat.txt", "Local chat room 0\n")
     put(local, "common/en/lists/online-row.txt", "Shared online ${PEER_LOGIN}\n")
     put(local, "ui/big-model/en/lists/peer-row.txt",
         "@IF PEER_ACCEPTS_TELEGRAM@Task ${PEER_NUMBER}@ELSE@Closed@ENDIF@ ${PEER_LOGIN}\n")
@@ -968,10 +1020,12 @@ def check_connection_lists(root):
         assert online.count(b"Online peer") == len(extras) and b"Online roster finished" in online, online
         raw = ready.cmd("ONLINE", b"CHAT END\r\n")
         assert b"CHAT WHO " in raw and memo in raw and b"Online roster finished" not in raw, raw
-        viewer.cmd("CHAT", b"Chat> ")
-        status = viewer.cmd("/TALK ON", b"Chat> ")
+        entry = viewer.cmd("CHAT", b"Local chat> ")
+        assert b"Local chat entry" in entry, entry
+        status = viewer.cmd("/TALK ON", b"Local chat> ")
         assert b"Private reception: ON" in status and b"Online roster finished" not in status, status
-        viewer.cmd("//")
+        left = viewer.cmd("//")
+        assert b"Local chat exit" in left, left
 
         def ui(profile, prompt):
             viewer.cmd("UI " + profile, b"UI preference saved.")
@@ -992,7 +1046,8 @@ def check_connection_lists(root):
         assert re.search(rb"Station \d+ refusing refused\r\n", vs) and b"Station " in vs, vs
         assert b" viewer" not in vs, vs
         ui("net-cock", b"Menu> ")
-        viewer.cmd("CHAT", b"Chat> ")
+        entry = viewer.cmd("CHAT", b"Chat> ")
+        assert b"Local NET-COCK chat" in entry, entry
         net = viewer.cmd(".L", b"Chat> ")
         assert re.search(rb"Station \d+ refusing refused\r\n", net), net
         assert receiver.encode() in net and b" viewer" not in net, net
@@ -1003,7 +1058,8 @@ def check_connection_lists(root):
         assert re.search(rb"Line \d+ viewer ", call), call
         pick = viewer.cmd("X", b"Room> ")
         assert b"Local room picker" in pick, pick
-        viewer.cmd("0", b"CHAT #0> ")
+        entry = viewer.cmd("0", b"CHAT #0> ")
+        assert b"Local chat room 0" in entry, entry
         roster = viewer.cmd("..", b"CALL> ")
         target = re.search(rb"Line (\d+) " + receiver.encode(), roster)
         assert target, roster
@@ -1181,6 +1237,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
     check_themes_and_submenus(Path(folder))
+with tempfile.TemporaryDirectory() as folder:
+    check_saved_theme(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:

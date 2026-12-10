@@ -112,7 +112,8 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
             rtbbs(s)->conversation.outside_talk=0;
             rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;
             rtbbs(s)->conversation.chatting=1;session_impl_page_clear(s);rtbbs(s)->reading.reader.active=0;
-            session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_ENTER):"CHAT OPEN\r\n");
+            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_CHAT_MENU))
+                session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_ENTER):"CHAT OPEN\r\n");
             if(!chat_join_config(s->core.id,s->core.user,completion->chat_login,completion->chat_name,session_chat_event,s,&completion->chat_preferences)) {
                 rtbbs(s)->conversation.chatting=0;chat_error(s,MSG_CHAT_FULL,"CHAT ERROR full\r\n");session_impl_prompt(s);
             }
@@ -145,11 +146,13 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
 
 static void chat_prompt(Session *s) {
     if(!rtbbs(s)->presentation.ui.enabled || !s->core.active)return;
-    char text[128];
+    char text[1024];
     if(rtbbs(s)->conversation.talk_select)snprintf(text,sizeof(text),"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_SELECT));
     else if(rtbbs(s)->conversation.talk_lost)snprintf(text,sizeof(text),"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_BLOCKED));
     else if(rtbbs(s)->conversation.talk_target)snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_PROMPT),rtbbs(s)->conversation.talk_target);
-    else snprintf(text,sizeof(text),"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_PROMPT));
+    else if(!session_rtbbs_display_available(s) ||
+            !session_display_render(s,DISPLAY_CHAT_PROMPT,0,text,sizeof(text)))
+        snprintf(text,sizeof(text),"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_PROMPT));
     rtbbs(s)->conversation.chat_prompting=1;session_impl_queue_text(s,text);rtbbs(s)->conversation.chat_prompting=0;
 }
 
@@ -249,7 +252,8 @@ void session_impl_chat_input(Session *s,char *line) {
     }
     if(!strcmp(line,"//") || !strcmp(line,"/LEAVE") || !strcmp(line,"/QUIT")) {
         int quit=!strcmp(line,"/QUIT");rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.chatting=0;chat_leave(s->core.id);
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_EXIT):"CHAT CLOSED\r\n");
+        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_CHAT_EXIT))
+            session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_EXIT):"CHAT CLOSED\r\n");
         if(quit) { session_rtbbs_command(s,"QUIT");return; }
         if(rtbbs(s)->presentation.ui.enabled)session_impl_show_menu(s,1);
         session_impl_prompt(s);return;

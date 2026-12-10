@@ -1,0 +1,4 @@
+MMM / チャット
+  /who          接続一覧@COL 42@/wire ID TEXT  個別送信
+  /leave        退出@COL 42@?  ヘルプ
+本文を入力して発言。

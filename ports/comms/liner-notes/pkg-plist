@@ -246,6 +246,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/big-model/en/lists/peers-heading.txt
 %%DATADIR%%/display/ui/big-model/en/menus/board.txt
 %%DATADIR%%/display/ui/big-model/en/menus/boards.txt
+%%DATADIR%%/display/ui/big-model/en/menus/chat.txt
 %%DATADIR%%/display/ui/big-model/en/menus/files.txt
 %%DATADIR%%/display/ui/big-model/en/menus/games.txt
 %%DATADIR%%/display/ui/big-model/en/menus/mail.txt
@@ -263,6 +264,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/big-model/ja/lists/peers-heading.txt
 %%DATADIR%%/display/ui/big-model/ja/menus/board.txt
 %%DATADIR%%/display/ui/big-model/ja/menus/boards.txt
+%%DATADIR%%/display/ui/big-model/ja/menus/chat.txt
 %%DATADIR%%/display/ui/big-model/ja/menus/files.txt
 %%DATADIR%%/display/ui/big-model/ja/menus/games.txt
 %%DATADIR%%/display/ui/big-model/ja/menus/mail.txt
@@ -281,6 +283,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/menus/board.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/boards.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/chat-room.txt
+%%DATADIR%%/display/ui/erika-k/en/menus/chat.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/files.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/games.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/mail.txt
@@ -303,6 +306,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/ja/menus/board.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/boards.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/chat-room.txt
+%%DATADIR%%/display/ui/erika-k/ja/menus/chat.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/files.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/games.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/mail.txt
@@ -319,6 +323,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/ktbbs/en/menus/article-index.txt
 %%DATADIR%%/display/ui/ktbbs/en/menus/board.txt
 %%DATADIR%%/display/ui/ktbbs/en/menus/boards.txt
+%%DATADIR%%/display/ui/ktbbs/en/menus/chat.txt
 %%DATADIR%%/display/ui/ktbbs/en/menus/files.txt
 %%DATADIR%%/display/ui/ktbbs/en/menus/games.txt
 %%DATADIR%%/display/ui/ktbbs/en/menus/mail.txt
@@ -331,6 +336,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/ktbbs/ja/menus/article-index.txt
 %%DATADIR%%/display/ui/ktbbs/ja/menus/board.txt
 %%DATADIR%%/display/ui/ktbbs/ja/menus/boards.txt
+%%DATADIR%%/display/ui/ktbbs/ja/menus/chat.txt
 %%DATADIR%%/display/ui/ktbbs/ja/menus/files.txt
 %%DATADIR%%/display/ui/ktbbs/ja/menus/games.txt
 %%DATADIR%%/display/ui/ktbbs/ja/menus/mail.txt
@@ -342,6 +348,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/en/menus/article-index.txt
 %%DATADIR%%/display/ui/mash/en/menus/board.txt
 %%DATADIR%%/display/ui/mash/en/menus/boards.txt
+%%DATADIR%%/display/ui/mash/en/menus/chat.txt
 %%DATADIR%%/display/ui/mash/en/menus/files.txt
 %%DATADIR%%/display/ui/mash/en/menus/games.txt
 %%DATADIR%%/display/ui/mash/en/menus/mail.txt
@@ -353,6 +360,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/ja/menus/article-index.txt
 %%DATADIR%%/display/ui/mash/ja/menus/board.txt
 %%DATADIR%%/display/ui/mash/ja/menus/boards.txt
+%%DATADIR%%/display/ui/mash/ja/menus/chat.txt
 %%DATADIR%%/display/ui/mash/ja/menus/files.txt
 %%DATADIR%%/display/ui/mash/ja/menus/games.txt
 %%DATADIR%%/display/ui/mash/ja/menus/mail.txt
@@ -364,6 +372,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mmm/en/menus/article-index.txt
 %%DATADIR%%/display/ui/mmm/en/menus/board.txt
 %%DATADIR%%/display/ui/mmm/en/menus/boards.txt
+%%DATADIR%%/display/ui/mmm/en/menus/chat.txt
 %%DATADIR%%/display/ui/mmm/en/menus/files.txt
 %%DATADIR%%/display/ui/mmm/en/menus/games.txt
 %%DATADIR%%/display/ui/mmm/en/menus/mail.txt
@@ -375,6 +384,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mmm/ja/menus/article-index.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/board.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/boards.txt
+%%DATADIR%%/display/ui/mmm/ja/menus/chat.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/files.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/games.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/mail.txt
@@ -390,6 +400,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/lists/peers-footer.txt
 %%DATADIR%%/display/ui/net-cock/en/lists/peers-heading.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/boards.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/chat.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/files.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/games.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/mail.txt
@@ -405,6 +416,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/lists/peers-footer.txt
 %%DATADIR%%/display/ui/net-cock/ja/lists/peers-heading.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/boards.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/chat.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/files.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/games.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/mail.txt
@@ -459,6 +471,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/batch-file-id.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/batch-match.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/board.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/chat-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/chat.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/file-action.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/file-batch.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/file-board-guide-edit.txt
@@ -485,6 +499,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-password.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-upload.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/chat-exit.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/transfer-progress.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-attachment.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-end.txt
@@ -538,6 +553,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/batch-file-id.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/batch-match.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/board.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/chat-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/chat.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/file-action.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/file-batch.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/file-board-guide-edit.txt
@@ -564,6 +581,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-password.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-upload.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/chat-exit.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/transfer-progress.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-end.txt
@@ -581,6 +599,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/lists/peers-heading.txt
 %%DATADIR%%/display/ui/vs/en/menus/board.txt
 %%DATADIR%%/display/ui/vs/en/menus/boards.txt
+%%DATADIR%%/display/ui/vs/en/menus/chat.txt
 %%DATADIR%%/display/ui/vs/en/menus/files.txt
 %%DATADIR%%/display/ui/vs/en/menus/games.txt
 %%DATADIR%%/display/ui/vs/en/menus/mail.txt
@@ -603,6 +622,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/lists/peers-heading.txt
 %%DATADIR%%/display/ui/vs/ja/menus/board.txt
 %%DATADIR%%/display/ui/vs/ja/menus/boards.txt
+%%DATADIR%%/display/ui/vs/ja/menus/chat.txt
 %%DATADIR%%/display/ui/vs/ja/menus/files.txt
 %%DATADIR%%/display/ui/vs/ja/menus/games.txt
 %%DATADIR%%/display/ui/vs/ja/menus/mail.txt
@@ -625,6 +645,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/lists/topic-row.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/board.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/boards.txt
+%%DATADIR%%/display/ui/wani-bbs/en/menus/chat.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/files.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/games.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/mail.txt
@@ -647,6 +668,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/lists/topic-row.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/board.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/boards.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/menus/chat.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/files.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/games.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/mail.txt
@@ -669,6 +691,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/lists/file-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/files-footer.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/files-heading.txt
+%%DATADIR%%/display/ui/wwiv/en/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/file-batch.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/files.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/games.txt
@@ -688,6 +711,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/lists/file-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/files-footer.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/files-heading.txt
+%%DATADIR%%/display/ui/wwiv/ja/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/file-batch.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/files.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/games.txt

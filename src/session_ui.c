@@ -147,6 +147,8 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
     int cancelled=s->ui_binding.active->keep_position(s,completion);
     SessionResultView view=session_core_receive(&s->core,completion,now,cancelled);
     if(view.status!=SESSION_RESULT_IGNORED && completion->auth) {
+        session_display_restore_theme(s,view.status==SESSION_RESULT_OK && s->core.user?
+                                      completion->saved_theme:DISPLAY_THEME_UNSET);
         if(s->connection.restore_charset) {
             TerminalEncoding saved=view.status==SESSION_RESULT_OK && s->core.user?
                 completion->saved_charset:CHARSET_UNSET;
@@ -170,6 +172,16 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
             session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
             session_impl_queue_text(s,"\r\n");
         }
+        s->ui_binding.active->prompt(s);
+        return;
+    }
+    if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.display_theme_reply) {
+        DisplayScreen screen=DISPLAY_THEME_SAVE_ERROR;
+        if(view.status==SESSION_RESULT_OK) {
+            if(completion->saved_theme==DISPLAY_THEME_UNSET)session_display_init_theme(s);
+            screen=completion->saved_theme==DISPLAY_THEME_UNSET?DISPLAY_THEME_RESET:DISPLAY_THEME_SAVED;
+        }
+        if(!session_display_emit(s,screen))session_impl_queue_text(s,completion->text);
         s->ui_binding.active->prompt(s);
         return;
     }

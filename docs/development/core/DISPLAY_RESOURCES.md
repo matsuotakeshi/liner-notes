@@ -86,7 +86,7 @@ Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一
 
 ## 配色
 
-局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持し、再接続時は局の既定値から始める。
+局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。
 
 `@STYLE TITLE@`、`@STYLE ACCENT@`、`@STYLE WARNING@` は、選択した配色で前景色を設定する。色を元に戻すには `@RESET@` を使う。標準 `themes/default/palette.txt` と `themes/contrast/palette.txt` は、局固有ディレクトリの同じパスに必要な項目だけ置いて変更できる。各行は `TITLE=36` のように指定し、値は `0`（色の指定なし）、`30..37`、`90..97`。重複や範囲外の値は起動前のリソース検査で検出する。
 
@@ -166,10 +166,10 @@ BIG-Model・絵理香K版・VS・NET-COCKの回線一覧は `lists/peers-heading
 
 `LANG LIST` で選択可能なタグを表示し、`LANG de-AT` で接続中の言語を変更する。RTBBSのメニューか、対応UIの端末設定画面で操作する。会員は `LANG SAVE` でタグを保存できる。保存したタグはUIの種類に依存せず、次回認証後に復元される。未登録になった保存タグは記録を残し、局の既定言語で表示する。既存の接続・表示設定のja/en値も引き続き読める。局の既定値は `--lang de-AT` のように指定する。追加言語を既定値にしている局で外部ファイルが破損した場合は、組み込みの日本語または英語で起動し、診断を残す。
 
-`messages.txt` は1行に `MESSAGE_ID=テンプレート` を書く。言語操作は `LANGUAGE_CHANGED`、`LANGUAGE_ERROR`、`LANGUAGE_LIST`、`LANGUAGE_SAVED`、`LANGUAGE_SAVE_ERROR`、`LANGUAGE_LOGIN`。変数は `LANGUAGE`、`LANGUAGE_LIST`、`SAVED_LANGUAGE`。配色操作は `THEME_SELECTED`、`THEME_LIST`、`THEME_ERROR` と変数 `THEME`。RTBBSの共通エラーは `ERROR_COMMAND`、`ERROR_LOGIN`、`ERROR_ADMIN`、`ERROR_FEATURE`。重複IDや未定義のIDは検証エラー。CRLFとLFの両方に対応し、挿入値の再展開は行わない。
+`messages.txt` は1行に `MESSAGE_ID=テンプレート` を書く。言語操作は `LANGUAGE_CHANGED`、`LANGUAGE_ERROR`、`LANGUAGE_LIST`、`LANGUAGE_SAVED`、`LANGUAGE_SAVE_ERROR`、`LANGUAGE_LOGIN`。変数は `LANGUAGE`、`LANGUAGE_LIST`、`SAVED_LANGUAGE`。配色操作は `THEME_SELECTED`、`THEME_LIST`、`THEME_ERROR`、`THEME_SAVED`、`THEME_RESET`、`THEME_SAVE_ERROR` と変数 `THEME`。RTBBSの共通エラーは `ERROR_COMMAND`、`ERROR_LOGIN`、`ERROR_ADMIN`、`ERROR_FEATURE`。重複IDや未定義のIDは検証エラー。CRLFとLFの両方に対応し、挿入値の再展開は行わない。
 
 ### Adding a language
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。標準の掲示板・読書・チャット等のサブメニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。チャット案内は各UIの日英 `menus/chat.txt` で編集する。RTBBSは入力プロンプトの `menus/chat-prompt.txt` と退出通知の `notices/chat-exit.txt` も変更できる。プロンプトには改行を付けない。移行途中のサブメニューと文言は[端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md)に記録する。

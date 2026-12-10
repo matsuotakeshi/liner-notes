@@ -1,0 +1,3 @@
+WANI-BBS | /chat
+  Enter text     発言@COL 43@/who  接続者一覧
+  /wire ID TEXT  個別メッセージ@COL 43@/leave  戻る

@@ -1,0 +1,3 @@
+WANI-BBS | /chat
+  Enter text     Speak@COL 43@/who  Connections
+  /wire ID TEXT  Private message@COL 43@/leave  Leave

@@ -4,16 +4,16 @@
 
 | UI | 読み取り箇所 | 共通リソースを使う標準画面 | 残る画面と状態 |
 | --- | --- | --- | --- |
-| RTBBS | `session_output.c`、`session_menu.c`、`session_classic.c`、`menu.c`、`ui.c` | 主、掲示板・フラット一覧、読書案内・記事ツリー、端末設定、プロフィール、管理者、SIGOP、HELP索引、Door案内・一覧・入力 | フラット入力のメール、保管庫、チャット、電報、Gather、TALK、バッチ、管理・会員管理の操作別案内、確認・結果・入力 |
-| MMM | `session_mmm.c`、`session_mmm_menu.c`、`session_mmm_services.c` | 主、メール、保管庫、端末設定、Door案内・一覧 | ノート選択、親・子ボード、索引、ベース・レス読書、継続・新着、購読、プロフィール、エディタ、チャット、管理操作 |
+| RTBBS | `session_output.c`、`session_menu.c`、`session_classic.c`、`menu.c`、`ui.c` | 主、掲示板・フラット一覧、読書案内・記事ツリー、端末設定、プロフィール、管理者、SIGOP、HELP索引、Door案内・一覧・入力 | フラット入力のメール、保管庫、チャットの詳細HELP・電報、Gather、TALK、バッチ、管理・会員管理の操作別案内、確認・結果・入力 |
+| MMM | `session_mmm.c`、`session_mmm_menu.c`、`session_mmm_services.c` | 主、メール、保管庫、端末設定、Door案内・一覧 | ノート選択、親・子ボード、索引、ベース・レス読書、継続・新着、購読、プロフィール、エディタ、管理操作 |
 | MASH | `session_mmm.c` のMASH分岐、`mmm_input.c`、MMM共通 | 主、メール、ライブラリ、端末設定、Door案内・一覧 | オンライン操作、ボードマップ、ニュース、親記事移動、固有キーのある読書・エディタ・表示切替 |
-| KTBBS | `session_ktbbs.c`、`ktbbs_input.c`、共通状態の `session_mmm_internal.h` | 主、メール、保管庫、端末設定、Door案内・一覧 | 掲示板・子ボード、番号・題名検索、記事読書、書き込み、電報、チャット、拡張、ファイルボード選択、検索条件・削除・転送入力 |
-| BIG-Model | `session_big_model.c`、`big_model_input.c` | 主、メール、プログラム保管庫、端末設定、Door案内・一覧、SIGとボードの一覧、記事行と探索結果、読書ヘッダー | 探索再開時の対話、個人探索表の各操作、電報の宛先・入力、チャット、拡張、端末設定の対話入力 |
-| WANI-BBS | `session_wani_bbs.c`、`session_wani_bbs.h`、`wani_bbs_input.c` | 主、郵便受け、プログラム保管庫、設定、Door案内・一覧 | 仮想ディレクトリ、掲示板の索引と本文、ノート表紙とページ、購読とシーケンサ、巡回、TOPICの履歴・入力・削除、一時ファイル、チャット、管理 |
-| NET-COCK | `session_net_cock.c`、`session_net_cock.h`、`net_cock_input.c` | 主・番号方式の会員メニュー、メールボード、プログラムボード、Door案内・一覧 | コマンド方式のHELP、番号方式の掲示板・メール・チャット・入会の分類、グループ・タイトル・本文、P/F・U/I、書き込み、バッチ・転送、チャット、巡回 |
-| VS | `session_vs.c`、`session_vs.h`、`vs_input.c` | 主、受信箱・メール読書、ファイルボード、ユーザー設定、Door案内・一覧 | ツリーとフラット、読書・関連連続、巡回、ポインタと日付、ボード設定、直接書き込み、エディタ、ファインダ・一括転送、チャット |
-| WWIV | `session_wwiv.c`、`session_wwiv_pds.c`、`session_wwiv.h` | BBS主、受信と送信済みのメール、PDS・一括転送、端末設定、Door案内・一覧 | 掲示板と題名一覧・読書・巡回、会員一覧、エディタ、メール操作別画面、PDSのディレクトリ・ファイル行と方式選択、個々の確認、チャット |
-| 絵理香K版 | `session_erika_k.c`、`session_erika_k_board.c`、`session_erika_k.h` | 主、メール、保管庫、端末設定、Door案内・一覧、掲示板・記事一覧、アペンド見出し・末尾・入力 | フォーラム固有の案内、ボードマップ、未読巡回の操作、アペンド内のページ停止案内、電報・回線一覧・電文、チャット室選択、削除・認証・エディタの入力 |
+| KTBBS | `session_ktbbs.c`、`ktbbs_input.c`、共通状態の `session_mmm_internal.h` | 主、メール、保管庫、端末設定、Door案内・一覧 | 掲示板・子ボード、番号・題名検索、記事読書、書き込み、電報、拡張、ファイルボード選択、検索条件・削除・転送入力 |
+| BIG-Model | `session_big_model.c`、`big_model_input.c` | 主、メール、プログラム保管庫、端末設定、Door案内・一覧、SIGとボードの一覧、記事行と探索結果、読書ヘッダー | 探索再開時の対話、個人探索表の各操作、電報の宛先・入力、拡張、端末設定の対話入力 |
+| WANI-BBS | `session_wani_bbs.c`、`session_wani_bbs.h`、`wani_bbs_input.c` | 主、郵便受け、プログラム保管庫、設定、Door案内・一覧 | 仮想ディレクトリ、掲示板の索引と本文、ノート表紙とページ、購読とシーケンサ、巡回、TOPICの履歴・入力・削除、一時ファイル、管理 |
+| NET-COCK | `session_net_cock.c`、`session_net_cock.h`、`net_cock_input.c` | 主・番号方式の会員メニュー、メールボード、プログラムボード、Door案内・一覧 | コマンド方式のHELP、番号方式の掲示板・メール・チャット・入会の分類、グループ・タイトル・本文、P/F・U/I、書き込み、バッチ・転送、巡回 |
+| VS | `session_vs.c`、`session_vs.h`、`vs_input.c` | 主、受信箱・メール読書、ファイルボード、ユーザー設定、Door案内・一覧 | ツリーとフラット、読書・関連連続、巡回、ポインタと日付、ボード設定、直接書き込み、エディタ、ファインダ・一括転送 |
+| WWIV | `session_wwiv.c`、`session_wwiv_pds.c`、`session_wwiv.h` | BBS主、受信と送信済みのメール、PDS・一括転送、端末設定、Door案内・一覧 | 掲示板と題名一覧・読書・巡回、会員一覧、エディタ、メール操作別画面、PDSのディレクトリ・ファイル行と方式選択、個々の確認 |
+| 絵理香K版 | `session_erika_k.c`、`session_erika_k_board.c`、`session_erika_k.h` | 主、メール、保管庫、端末設定、Door案内・一覧、掲示板・記事一覧、アペンド見出し・末尾・入力 | フォーラム固有の案内、ボードマップ、未読巡回の操作、アペンド内のページ停止案内、電文、削除・認証・エディタの入力 |
 
 全UIで、セッションに共通するログイン・会員登録、UI選択、通知、管理と委任、ファイルのロック解除・転送、エディタ、会議室と欄・項目の表示も対象になる。主な共通箇所は `session_ui.c`、`session_auth.c`、`session_mmm_conference.c`、`session_mmm_services.c`、`session_services.c`、`session_editor.c`、`session_mail.c`、`session_vault.c`、`session_chat.c`、`session_extended.c`、`messages.c` と `locales/*.def`。
 
@@ -30,7 +30,9 @@
 - テンプレートには件数、状態、許可済みの行だけを提供する。認可判定、並べ替えに必要な永続状態、配信や更新の操作は既存Coreと操作層が処理する。挿入した会員名、題名、パス等はマクロとして再評価しない。
 - SYSOPの上書きと配布標準の探索順を全階層で揃える。最終移行では標準ファイルを各対応形式で同梱し、局固有ファイルを独立に検証する。局固有側が失敗した場合の標準への復帰と、標準側が欠落・破損した場合の運用診断を完了させてから、通常メニュー用のC実装を撤去する。現時点では段階移行中の組み込みメニューが残っている。
 
-- RTBBSの会員・申請、掲示板、履歴・保守、SIGOPのHELPと、WANI-BBSの巡回案内・TOPICの入力・一覧・操作結果、VSの巡回先選択・読書・順序表示を外部化した。言語の選択・一覧・保存、配色の操作、RTBBSの共通エラーを `messages.txt` に追加した。配色は局の既定値と接続中の選択を提供する。
+- RTBBSの会員・申請、掲示板、履歴・保守、SIGOPのHELPと、WANI-BBSの巡回案内・TOPICの入力・一覧・操作結果、VSの巡回先選択・読書・順序表示を外部化した。言語の選択・一覧・保存、配色の操作、RTBBSの共通エラーを `messages.txt` に追加した。配色は局の既定値、接続中の選択、会員別の保存と既定値への復帰を提供する。
+
+- 全10端末UIのチャット案内を、日英の `ui/<ID>/<言語>/menus/chat.txt` に移した。RTBBSの入力プロンプトと退出通知を追加した。RAWの開閉応答と既存のチャット操作を維持する。
 
 ## 画面を追加・移行するときの確認
 

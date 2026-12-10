@@ -405,7 +405,7 @@ static int appearance_command(Connection *c) {
     const char *value=line+len;
     while(*value==' ')value++;
     if(!session_display_theme_command(&c->app,value))return 0;
-    session_impl_prompt(&c->app);
+    if(!c->app.core.pending)session_impl_prompt(&c->app);
     return 1;
 }
 
