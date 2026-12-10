@@ -1,0 +1,13 @@
+WANI-BBS | /
+
+Directory
+  l           List@COL 34@  q           Up
+  b / board   Boards@COL 34@  s / system  Settings
+@IF HAS_VAULT@  p / pool    Programs@ENDIF@@COL 34@  g / game    Games
+  cd PATH     Move@IF HAS_CHAT@@COL 34@  chat        Chat@ENDIF@
+
+Reading and messages
+  read        Articles@COL 34@  open        Notes
+@IF HAS_MAIL@  mail        Mailbox@ENDIF@@COL 34@  topic       Short notices
+  who         Connections@COL 34@  help open   Traversal help
+  ?           Help@COL 34@  off         Disconnect

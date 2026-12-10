@@ -47,6 +47,18 @@ int main(void) {
     renders("ABCD${COMBINING}x\nABCD@CLEAR@次",narrow,
             "ABCD\r\ne\xcc\x81xx\r\nABCD\033[2J\033[H次");
     renders("ABCD@IF OTHER@\n@ENDIF@Z",narrow,"ABCD\r\nZ");
+    renders("山田@COL 6@next\n@IF OTHER@hidden@ENDIF@@COL 6@visible",
+            (DisplayCapabilities){.width=12},"山田  next\r\nvisible");
+    renders("山田@COL 6@next\nABCD@COL 4@Z",
+            (DisplayCapabilities){.width=11},"山田\r\nnext\r\nABCD\r\nZ");
+    renders("a@COL 4@b",plain,"a   b");
+    renders("a@COL 4:12@b",(DisplayCapabilities){.width=11},"a\r\nb");
+    renders("a@COL 4:8@b@COL 8:12@c",(DisplayCapabilities){.width=12},"a   b   c");
+    rejects("@COL 8:8@",1);
+    rejects("@COL 0@",1);
+    rejects("@COL x@",1);
+    rejects("@COL 121@",1);
+    rejects("@IF OTHER@@COL 0@@ENDIF@",1);
     rejects("line\r\n${UNKNOWN}",2);
     rejects("@IF IS_MEMBER@ok@ELSE@${UNKNOWN}@ENDIF@",1);
     rejects("@IF USER_NAME@x@ENDIF@",1);

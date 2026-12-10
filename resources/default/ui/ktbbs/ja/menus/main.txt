@@ -1,0 +1,14 @@
+KTBBS | 主メニュー
+
+[記事・メール]
+  N  新着@COL 25:78@  R  読書@IF HAS_MAIL@@COL 52:78@  M  メール@ENDIF@
+  E  書込@COL 25:78@  K  取消@COL 52:78@  #  状態
+
+[会員・案内]
+  A  入会@COL 25:78@  H  ヘルプ@COL 52:78@  U  会員
+  L  履歴@COL 25:78@  O  プロフィール@COL 52:78@  Y  局情報
+
+[その他の機能]
+  G  終了@COL 25:78@  I  端末設定@COL 52:78@  W  接続一覧
+@IF HAS_CHAT@  C  チャット@ENDIF@@IF HAS_CHAT@@COL 25:78@  T  電報@ENDIF@@IF HAS_VAULT@@COL 52:78@  F  保管庫@ENDIF@
+  X  案内切替@COL 25:78@  !  Liner Notes拡張

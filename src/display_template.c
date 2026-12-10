@@ -35,11 +35,12 @@ static int append(DisplayParser *parser,const char *text,size_t size) {
 }
 
 static int append_text(DisplayParser *parser,const char *text,size_t size) {
-    if(!parser->output || !parser->visible || !parser->caps.width)return append(parser,text,size);
+    if(!parser->output || !parser->visible)return 1;
     while(size) {
         size_t n;
         unsigned cells=terminal_cell_width((const unsigned char *)text,size,&n);
-        if(parser->column && cells>parser->caps.width-parser->column) {
+        if(parser->caps.width && parser->column && cells &&
+           (parser->column>=parser->caps.width || cells>parser->caps.width-parser->column)) {
             if(!append(parser,"\r\n",2))return 0;
             parser->column=0;
         }
@@ -144,7 +145,33 @@ static int field_value(DisplayParser *parser,const char *text,size_t size) {
            append_text(parser,safe,used) && spaces(parser,padding-left,' ');
 }
 
+static unsigned column_number(const char *text,size_t size) {
+    if(!size || size>3)return 0;
+    unsigned value=0;
+    for(size_t i=0;i<size;i++) {
+        if(text[i]<'0' || text[i]>'9')return 0;
+        value=value*10+(unsigned)(text[i]-'0');
+    }
+    return value;
+}
+
+/* Position the next item by cell offset, or give it a line of its own. */
+static int column_break(DisplayParser *parser,const char *text,size_t size) {
+    const char *sep=memchr(text,':',size);
+    size_t offset_size=sep?(size_t)(sep-text):size;
+    unsigned offset=column_number(text,offset_size);
+    unsigned minimum=sep?column_number(sep+1,size-offset_size-1):2*offset;
+    if(!offset || offset>120 || minimum<=offset || minimum>240)
+        return fail(parser,"invalid column offset or minimum width");
+    if(!parser->output || !parser->visible || !parser->column)return 1;
+    if(parser->column<offset && (!parser->caps.width || parser->caps.width>=minimum))
+        return spaces(parser,offset-parser->column,' ');
+    parser->column=0;
+    return append(parser,"\r\n",2);
+}
+
 static int control(DisplayParser *parser,const char *key,size_t size) {
+    if(size>=4 && !memcmp(key,"COL ",4))return column_break(parser,key+4,size-4);
     if(size>3 && !memcmp(key,"IF ",3)) {
         const DisplayValue *flag=field(parser,key+3,size-3);
         if(!flag || flag->type!=DISPLAY_FLAG)return fail(parser,"unknown condition flag");

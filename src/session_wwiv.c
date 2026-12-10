@@ -88,6 +88,8 @@ static void editor_menu(Session *s) {
         SESSION_MENU_ITEMS(s,1,{"attach ID / detach ID","Manage attachment","添付を選択・解除"});
 }
 
+static void wwiv_main_layout(Session *s);
+
 void wwiv_menu(Session *s,int requested) {
     const WwivUi *u=wwiv_view(s);
     const MmmUi *m=&u->common;
@@ -137,7 +139,19 @@ void wwiv_menu(Session *s,int requested) {
     default:break;
     }
     if(!requested && u->quiet)return;
-    if(m->screen==MAIN_SCREEN && mmm_custom_main(s))return;
+    if(m->screen!=MAIN_SCREEN || !mmm_custom_main(s))wwiv_main_layout(s);
+    if(s->connection.session_limit_at) {
+        uint64_t limit=s->connection.session_limit_at,now=s->core.now;
+        unsigned seconds=now<limit?(unsigned)((limit-now+999)/1000):0;
+        char time_left[80];
+        snprintf(time_left,sizeof(time_left),mmm_local(s,"Time Left  %02u:%02u:%02u\r\n","残り時間  %02u:%02u:%02u\r\n"),
+                 seconds/3600,seconds/60%60,seconds%60);
+        session_menu_wrap(s,time_left);
+    }
+}
+
+static void wwiv_main_layout(Session *s) {
+    const WwivUi *u=wwiv_view(s);
     if(u->ansi)session_impl_queue_text(s,"\x1b[1mWWIV / Liner Notes  [BBS]\x1b[0m\r\n");
     else session_menu_heading(s,"WWIV / Liner Notes  [BBS]","WWIV / Liner Notes  [BBS]");
     static const struct { SessionMenuItem item;const char *feature; } items[]={
@@ -172,14 +186,6 @@ void wwiv_menu(Session *s,int requested) {
     SESSION_MENU_ITEMS(s,2,{"TOPIC","Short notices (LN)","伝言板（LN拡張）"},
         {"DRAFT","Article draft (LN)","記事下書き（LN拡張）"});
     mmm_extensions_hint(s);session_ui_menu_hint(s);
-    if(s->connection.session_limit_at) {
-        uint64_t limit=s->connection.session_limit_at,now=s->core.now;
-        unsigned seconds=now<limit?(unsigned)((limit-now+999)/1000):0;
-        char time_left[80];
-        snprintf(time_left,sizeof(time_left),mmm_local(s,"Time Left  %02u:%02u:%02u\r\n","残り時間  %02u:%02u:%02u\r\n"),
-                 seconds/3600,seconds/60%60,seconds%60);
-        session_menu_wrap(s,time_left);
-    }
 }
 
 void wwiv_help(Session *s,const char *topic) { (void)topic;wwiv_menu(s,1); }

@@ -1,0 +1,15 @@
+WWIV / Liner Notes  [BBS]
+  N       New across boards@COL 34@  *       Message boards
+  S / ST  Read / titles@COL 34@  R ID    Withdraw own post
+  Q       New on this board@COL 34@  P       Post a message
+@IF HAS_VAULT@  T       Enter PDS
+@ENDIF@@IF HAS_MAIL@  M       Incoming mail
+@ENDIF@@IF HAS_MAIL@  E       Send mail@COL 34@  F       Mail to SYSOP
+@ENDIF@@IF HAS_MAIL@  K       Sent mail@ENDIF@@COL 34@  X       Toggle menus
+  Y       Environment@COL 34@  D       Terminal settings
+  $$       Change password@COL 34@  U       Member directory
+  L       Today's connections@COL 34@  I       System information
+@IF HAS_CHAT@  C       Call SYSOP@ENDIF@@COL 34@  .       Applications
+  ?       Help and menu@COL 34@  O       Disconnect
+
+  TOPIC   Short notices (LN)@COL 34@  DRAFT   Article draft (LN)

@@ -1,0 +1,14 @@
+KTBBS | Main
+
+[Messages]
+  N  News@COL 25:78@  R  Read@IF HAS_MAIL@@COL 52:78@  M  Mail@ENDIF@
+  E  Write@COL 25:78@  K  Withdraw@COL 52:78@  #  Status
+
+[Information]
+  A  Apply@COL 25:78@  H  Help@COL 52:78@  U  Members
+  L  History@COL 25:78@  O  Profile@COL 52:78@  Y  System
+
+[Other services]
+  G  Goodbye@COL 25:78@  I  Terminal@COL 52:78@  W  Who
+@IF HAS_CHAT@  C  Chat@ENDIF@@IF HAS_CHAT@@COL 25:78@  T  Telegram@ENDIF@@IF HAS_VAULT@@COL 52:78@  F  Files@ENDIF@
+  X  Expert@COL 25:78@  !  Liner Notes

@@ -1,0 +1,13 @@
+Liner Notes / MMM
+--------------------------------------
+@IF HAS_MAIL@  [1] Mail (mail)@ENDIF@@COL 34@  [5] Settings (term)
+  [2] Notes (notes)@COL 34@  [6] Games (games)
+@IF HAS_VAULT@  [3] Files (filer)@ENDIF@@COL 34@  [7] Exit (off)
+@IF HAS_CHAT@  [4] Chat (chat)
+@ENDIF@
+  new     New notes@COL 34@  talk    Line conference
+  open    Open notes@COL 34@  post    Post
+  pfile   Personal file@COL 34@  regsign Signature
+
+  TOPIC   Notices@COL 34@  ?       Help
+--------------------------------------

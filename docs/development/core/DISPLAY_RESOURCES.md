@@ -4,7 +4,7 @@
 
 ## ファイルの解決
 
-`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` にRTBBSの日英標準テンプレートとLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。配布先とサービスでの有効化は下記を参照。
+`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` に全10端末UIの日英主メニュー、RTBBSの日英サブメニュー・HELP索引とLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。配布先とサービスでの有効化は下記を参照。
 
 ```text
 common/ja/banner.txt
@@ -66,6 +66,7 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 | `${USER_NAME:L20}`、`${USER_NAME:R20}`、`${USER_NAME:C20}` | 最大20セルまでの文字列を左・右・中央寄せ。セル幅は現行端末UIに準じる。 |
 | `${CONNECTION_NO:04}` | 数値を最小4桁までゼロ埋め。数字の上位桁を切り捨てない。 |
 | `@IF IS_MEMBER@…@ELSE@…@ENDIF@` | 会員向けの表示を分ける。`IS_ADMIN`、`IS_SIGOP` も指定できる。`ELSE` は省略可。 |
+| `@COL 34@` | 次の項目を行頭から34セルの位置に揃える。端末幅が68セルを下回るか、その位置に達していた場合は改行する。`@COL 52:78@` のように、段組みを有効にする最小幅も指定できる。位置は1〜120、最小幅は位置より大きい240以下。 |
 | `@FG:CYAN@`、`@BG:+BLACK@` | 8色から前景・背景を選ぶ。`+` で高輝度。色名はBLACK、RED、GREEN、YELLOW、BLUE、MAGENTA、CYAN、WHITE。 |
 | `@BOLD@`、`@UNDERLINE@`、`@BLINK@`、`@REVERSE@`、`@RESET@` | 装飾とリセット。装飾を使用した出力の末尾で必要に応じてリセットする。 |
 | `@CLEAR@`、`@ERASE_LINE@` | 画面・行の消去。 |
@@ -89,4 +90,4 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。残りの標準メニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。RTBBS以外の標準サブメニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。

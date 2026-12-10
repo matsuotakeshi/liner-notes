@@ -1,0 +1,18 @@
+NET-COCK | メニュー方式
+
+1.  会員
+2.  掲示板
+@IF HAS_MAIL@3.  メール
+@ENDIF@@IF IS_ADMIN@4.  端末設定
+5.  ボード管理
+@IF HAS_CHAT@6.  チャット
+@ENDIF@7.  入会
+8.  稼働状況
+9.  切断
+@ELSE@@IF HAS_CHAT@4.  チャット
+@ENDIF@5.  入会
+6.  切断
+@ENDIF@
+MODE COMMAND  コマンド方式
+EXCOM         拡張機能
+?             操作案内

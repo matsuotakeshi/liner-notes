@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Check the external display at the real RTBBS Telnet boundary."""
+from contextlib import closing
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
 import tempfile
 
 from test_board import Server
+from test_members import auth
+from test_runtime import Client as Raw
 from test_telnet import Client
+from test_terminal_menu_layout import cell_count, resize
 
 
 def put(root, rel, data):
@@ -58,6 +63,86 @@ def connect(args, interactive=True):
             server.wait(timeout=5)
 
 
+PROFILES = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs",
+            "net-cock", "vs", "wwiv", "erika-k")
+PROMPTS = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ",
+           b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
+
+
+def check_standard_menus(root, language, width, admin=False, disabled=False):
+    root.mkdir()
+    admins = root / "admins" if admin else None
+    password = "menu-test-only-8721"
+    if admins:
+        with closing(Server(runtime, root / "board", members=root / "members")) as server, \
+                closing(Raw(server.port)) as client:
+            auth(client, "menuuser", create=True, password=password)
+        put(root, "admins", "1\n")
+    flags = ["--disable", "mail", "--disable", "chat", "--disable", "vault"] if disabled else []
+    options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS",
+               "--ui-allow", ",".join(PROFILES), *flags]
+    for level in range(6):
+        options.extend(("--level-seconds", f"{level}:1200"))
+    titles = (
+        ("Liner Notes / MMM", "Liner Notes / MMM"),
+        ("MASH | Main", "MASH | 主メニュー"),
+        ("KTBBS | Main", "KTBBS | 主メニュー"),
+        ("BIG-Model | Main", "BIG-Model | 主メニュー"),
+        ("WANI-BBS | /", "WANI-BBS | /"),
+        ("NET-COCK | Menu mode", "NET-COCK | メニュー方式"),
+        ("VS | Main", "VS | 主メニュー"),
+        ("WWIV / Liner Notes  [BBS]", "WWIV / Liner Notes  [BBS]"),
+        ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
+    )
+    index = int(language == "ja")
+    saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
+    with closing(Server(runtime, root / "board", members=root / "members", admins=admins,
+                        telnet=True, menu=True, language=language, options=options)) as server, \
+            closing(Client(server.port)) as client:
+        client.until()
+        resize(client, width, 24)
+        action = "LOGIN" if admin else "REGISTER"
+        client.send(f"{action} menuuser\r\n{password}\r\n".encode())
+        client.until()
+        for name, prompt, heading in zip(PROFILES[1:], PROMPTS[1:], titles):
+            response = client.cmd(f"UI {name}", saved) + client.until(prompt)
+            screen = response.decode("utf-8")
+            title = heading[index]
+            assert title in screen, (name, screen)
+            body = screen[screen.index(title):]
+            lines = body.splitlines()
+            assert all(cell_count(line) <= width for line in lines), (name, width, body)
+            if width >= 80:
+                assert len(lines) <= 24, (name, width, body)
+            assert "@COL" not in body and "@IF" not in body and "\x1b" not in body, body
+            if name == "ktbbs" and not disabled:
+                item = ("N  News", "N  新着")[index]
+                row = next(line for line in lines if item in line)
+                mail = ("M  Mail", "M  メール")[index]
+                if width >= 80:
+                    assert cell_count(row[:row.index(mail)]) == 54, body
+                else:
+                    assert mail not in row and any(mail in line for line in lines), body
+            if name == "net-cock":
+                admin_row = ("5.  Board management", "5.  ボード管理")[index]
+                exit_row = ("Disconnect", "切断")[index]
+                assert (admin_row in body) == admin, body
+                assert f"{9 if admin else 6}.  {exit_row}" in lines, body
+                assert (("3.  Mail", "3.  メール")[index] in lines) != disabled, body
+            if name == "vs":
+                assert ("[News: number order]", "[ニュース：番号連続]")[index] in body, body
+            if name == "wwiv":
+                time_label = ("Time Left", "残り時間")[index]
+                assert bool(re.search(rf"{time_label}  \d\d:\d\d:\d\d", body)) != admin, body
+                for item in (("Enter PDS", "PDSシステムへ移動"),
+                             ("Incoming mail", "着信メール"), ("Call SYSOP", "SYSOP呼び出し")):
+                    assert (item[index] in body) != disabled, body
+            if name == "erika-k":
+                for code in ("2  FM", "3  MAIL", "4  C"):
+                    assert (code in body) != disabled, body
+        assert password.encode() not in client.wire
+
+
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 checked = validate(["--display-dir", str(defaults)])
@@ -66,6 +151,15 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
     initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
     assert title.encode() in initial and b"LANG LIST" in initial, initial
     assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
+
+with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
+    root = Path(folder)
+    for language in ("en", "ja"):
+        for width in (40, 60, 80, 120):
+            check_standard_menus(root / f"{language}-{width}", language, width)
+        check_standard_menus(root / f"{language}-admin", language, 80, admin=True)
+        check_standard_menus(root / f"{language}-disabled", language, 40, disabled=True)
+
 
 with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     root = Path(folder)
@@ -118,10 +212,7 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
-    profiles = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs",
-                "net-cock", "vs", "wwiv", "erika-k")
-    prompts = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ",
-               b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
+    profiles, prompts = PROFILES, PROMPTS
     for name in profiles:
         put(local, f"ui/{name}/en/menus/main.txt",
             f"Custom menu [{name}] @IF HAS_MAIL@mail-enabled@ELSE@mail-disabled@ENDIF@\n")

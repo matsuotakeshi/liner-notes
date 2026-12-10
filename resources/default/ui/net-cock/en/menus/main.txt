@@ -1,0 +1,18 @@
+NET-COCK | Menu mode
+
+1.  Member
+2.  Boards
+@IF HAS_MAIL@3.  Mail
+@ENDIF@@IF IS_ADMIN@4.  Terminal settings
+5.  Board management
+@IF HAS_CHAT@6.  Chat
+@ENDIF@7.  Registration
+8.  System status
+9.  Disconnect
+@ELSE@@IF HAS_CHAT@4.  Chat
+@ENDIF@5.  Registration
+6.  Disconnect
+@ENDIF@
+MODE COMMAND  Command mode
+EXCOM         Extensions
+?             Show help
