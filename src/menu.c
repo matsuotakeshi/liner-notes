@@ -63,7 +63,13 @@ int menu_load(const char *directory,int required) {
     for(int language=0;language<LANGUAGE_COUNT;language++)for(unsigned part=0;part<6;part++) {
         char path[4096];int n=snprintf(path,sizeof(path),"%s/%s-%s.txt",directory,names[part],language_code((Language)language));
         if(n<0 || (size_t)n>=sizeof(path))return 0;
-        FILE *f=fopen(path,"rb");if(!f) { if(errno==ENOENT)continue;return 0; }
+        FILE *f=fopen(path,"rb");
+        if(!f && errno==ENOENT && strcmp(directory,"menus")) {
+            n=snprintf(path,sizeof(path),"menus/%s-%s.txt",names[part],language_code((Language)language));
+            if(n<0 || (size_t)n>=sizeof(path))return 0;
+            f=fopen(path,"rb");
+        }
+        if(!f) { if(errno==ENOENT)continue;return 0; }
         unsigned char input[4097];size_t size=fread(input,1,sizeof(input),f);int bad=ferror(f);if(fclose(f))bad=1;
         if(bad || size>4096 || !normalize(input,size,sections[language][part],sizeof(sections[language][part])))return 0;
     }

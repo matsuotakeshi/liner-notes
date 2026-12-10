@@ -1190,8 +1190,20 @@ def check_menu_recovery(root):
     with closing(Server(runtime, root / "notes", menu=True, telnet=True, language="en",
                         menu_dir=old_menus)) as server, closing(Client(server.port)) as client:
         assert b"Site main menu" in client.until()
-        settings = client.cmd("I")
-        assert b"Language, paging and preferences" in settings, settings
+        assert b"INSTALL Settings" in client.cmd("I")
+
+    work = root / "without-standard-menus"
+    work.mkdir()
+    previous = Path.cwd()
+    try:
+        os.chdir(work)
+        with closing(Server(runtime, root / "notes", menu=True, telnet=True, language="en",
+                            menu_dir=old_menus)) as server, closing(Client(server.port)) as client:
+            assert b"Site main menu" in client.until()
+            settings = client.cmd("I")
+            assert b"Language, paging and preferences" in settings, settings
+    finally:
+        os.chdir(previous)
 
 
 def check_door_menus(root):
