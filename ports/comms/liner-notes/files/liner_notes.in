@@ -55,6 +55,7 @@ fi
 : ${liner_notes_display_dir:=}
 : ${liner_notes_display_local_dir:=}
 : ${liner_notes_display_ansi:=NO}
+: ${liner_notes_display_theme:=default}
 : ${liner_notes_charset:=}
 : ${liner_notes_database:=}
 : ${liner_notes_database_mode:=blocks}
@@ -192,6 +193,7 @@ liner_notes_validate()
         case "$_ln_path" in ''|/*) ;; *) echo "Display resource paths must be absolute." >&2; return 1 ;; esac
     done
     case "$liner_notes_display_ansi" in YES|NO) ;; *) echo "Invalid liner_notes_display_ansi" >&2; return 1 ;; esac
+    case "$liner_notes_display_theme" in default|contrast|monochrome) ;; *) echo "Invalid liner_notes_display_theme" >&2; return 1 ;; esac
     case "$liner_notes_charset" in ''|UTF-8|CP932|Shift_JIS|EUC-JP) ;; *) echo "Invalid liner_notes_charset" >&2; return 1 ;; esac
     case "$liner_notes_language" in
         ja|en) ;;
@@ -239,6 +241,7 @@ liner_notes_start()
     [ -z "$liner_notes_display_dir" ] || set -- "$@" --display-dir "$liner_notes_display_dir"
     [ -z "$liner_notes_display_local_dir" ] || set -- "$@" --display-local-dir "$liner_notes_display_local_dir"
     [ "$liner_notes_display_ansi" != YES ] || set -- "$@" --display-ansi
+    [ "$liner_notes_display_theme" = default ] || set -- "$@" --display-theme "$liner_notes_display_theme"
     [ -z "$liner_notes_charset" ] || set -- "$@" --charset "$liner_notes_charset"
     set -- "$@" --timezone "$liner_notes_timezone" --sysinfo "$liner_notes_sysinfo" --goodbye "$liner_notes_goodbye"
     if [ -n "$liner_notes_database" ]; then

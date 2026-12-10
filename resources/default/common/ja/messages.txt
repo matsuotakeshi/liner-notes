@@ -1,2 +1,13 @@
 LANGUAGE_CHANGED=表示言語: ${LANGUAGE} / LANG LIST: 利用可能な言語
 LANGUAGE_ERROR=未対応の言語です。LANG LIST で利用できる言語を確認してください。
+LANGUAGE_LIST=LANG LIST ${LANGUAGE_LIST}
+LANGUAGE_SAVED=LANG SAVED ${SAVED_LANGUAGE}
+LANGUAGE_SAVE_ERROR=設定を保存できません。管理者に確認してください。
+LANGUAGE_LOGIN=ERR login required
+THEME_SELECTED=THEME ${THEME}
+THEME_LIST=THEME LIST default contrast monochrome
+THEME_ERROR=未対応の配色です。THEME LIST で確認してください。
+ERROR_COMMAND=操作が分かりませんでした。?でメニューを表示します。
+ERROR_LOGIN=先にLOGINでログインしてください。
+ERROR_ADMIN=管理者権限が必要です。
+ERROR_FEATURE=この機能は管理者の設定で無効です。

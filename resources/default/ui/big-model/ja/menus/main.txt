@@ -1,4 +1,4 @@
-BIG-Model | 主メニュー
+@STYLE TITLE@BIG-Model | 主メニュー@RESET@
 ======================================
   [B]  掲示板・SIG@IF HAS_CHAT@@COL 34@  [C]  チャット@ENDIF@
   [E]  終了@COL 34@  [H]  ヘルプ

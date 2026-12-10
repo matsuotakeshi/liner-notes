@@ -8,6 +8,7 @@
 static DisplayResources *resources;
 static int use_ansi;
 static char default_language[DISPLAY_LANGUAGE_SIZE];
+static DisplayTheme default_theme;
 
 static void cleanup(void) {
     display_resources_free(resources);
@@ -40,6 +41,34 @@ int session_display_default_language(const char *tag,Language *legacy,int allow_
     return 2;
 }
 
+int session_display_default_theme(const char *name) {
+    return display_theme_parse(name,&default_theme);
+}
+
+void session_display_init_theme(Session *s) {
+    s->connection.display_theme=default_theme;
+}
+
+int session_display_theme_command(Session *s,const char *value) {
+    if(*s->connection.connector_token || !session_ui_command_ready(s) || !session_ui_snapshot(s).menu)
+        return 0;
+    DisplayScreen screen=DISPLAY_THEME_SELECTED;
+    DisplayTheme theme;
+    if(!strcmp(value,"LIST") || !strcmp(value,"list"))screen=DISPLAY_THEME_LIST;
+    else if(*value) {
+        if(display_theme_parse(value,&theme))s->connection.display_theme=theme;
+        else screen=DISPLAY_THEME_ERROR;
+    }
+    if(!session_display_emit(s,screen)) {
+        char text[96];
+        if(screen==DISPLAY_THEME_ERROR)strcpy(text,"ERR theme\r\n");
+        else if(screen==DISPLAY_THEME_LIST)strcpy(text,"THEME LIST default contrast monochrome\r\n");
+        else snprintf(text,sizeof(text),"THEME %s\r\n",display_theme_name(s->connection.display_theme));
+        session_impl_queue_text(s,text);
+    }
+    return 1;
+}
+
 void session_display_init_language(Session *s) {
     strcpy(s->connection.display_language,default_language);
 }
@@ -68,22 +97,28 @@ int session_display_language_list(Session *s,const char *arg) {
         memcpy(text+used,codes[i],n);
         used+=n;
     }
-    memcpy(text+used,"\r\n",3);
-    session_impl_queue_text(s,text);
+    text[used]=0;
+    if(!session_display_emit_menu(s,DISPLAY_LANGUAGE_LIST,
+          &(DisplayMenuView){.language_list=count?text+10:""})) {
+        memcpy(text+used,"\r\n",3);
+        session_impl_queue_text(s,text);
+    }
     return 1;
 }
 
 int session_display_language_save(Session *s,const char *arg,Language legacy) {
     if(!session_ui_snapshot(s).menu || (strcmp(arg,"SAVE") && strcmp(arg,"save")))return 0;
     if(!s->core.user) {
-        session_impl_queue_text(s,"ERR login required\r\n");
+        if(!session_display_emit(s,DISPLAY_LANGUAGE_LOGIN))
+            session_impl_queue_text(s,"ERR login required\r\n");
         return 1;
     }
     BoardRequest request={0};
     request.op='V';
     request.number=5;
     snprintf(request.title,sizeof(request.title),"%s",session_display_language(s,legacy));
-    if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED)
+    if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED &&
+       !session_display_emit(s,DISPLAY_LANGUAGE_SAVE_ERROR))
         session_impl_queue_text(s,message_text(legacy,MSG_ERR_SETTINGS_STORAGE));
     return 1;
 }
@@ -105,10 +140,12 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
         screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER ||
         screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
+        screen==DISPLAY_HELP_ADMIN_MEMBERS || screen==DISPLAY_HELP_ADMIN_BOARDS || screen==DISPLAY_HELP_ADMIN_STORAGE ||
         screen==DISPLAY_DISCONNECT_CONFIRM || screen==DISPLAY_SHUTDOWN_CONFIRM ||
         screen==DISPLAY_ADMIN_CONTROL_RESULT) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
+    if(screen==DISPLAY_HELP_SIGOP && (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",
@@ -117,7 +154,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
-        .menu=menu?*menu:(DisplayMenuView){0},
+        .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,
         .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
     return display_resources_render(resources,screen,&view,text,capacity);

@@ -21,6 +21,7 @@ typedef struct {
     SessionIO io;
     unsigned columns,rows;
     char display_language[DISPLAY_LANGUAGE_SIZE];
+    DisplayTheme display_theme;
     void (*restore_charset)(void *context,TerminalEncoding saved);
     uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;

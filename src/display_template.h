@@ -14,10 +14,19 @@ typedef struct {
     union { const char *text; uint64_t number; int flag; } value;
 } DisplayValue;
 
+typedef enum { DISPLAY_STYLE_TITLE, DISPLAY_STYLE_ACCENT, DISPLAY_STYLE_WARNING, DISPLAY_STYLE_COUNT } DisplayStyle;
+typedef struct {
+    unsigned char foreground[DISPLAY_STYLE_COUNT];
+    int monochrome;
+} DisplayPalette;
+
 typedef struct {
     int ansi, bell;
     unsigned width; /* zero keeps the template's line breaks */
+    const DisplayPalette *palette;
 } DisplayCapabilities;
+
+int display_style_role(const char *name,size_t size);
 
 typedef struct {
     unsigned line;

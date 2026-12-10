@@ -1,2 +1,13 @@
 LANGUAGE_CHANGED=Display language: ${LANGUAGE} / LANG LIST: available languages
 LANGUAGE_ERROR=Unsupported language. Use LANG LIST.
+LANGUAGE_LIST=LANG LIST ${LANGUAGE_LIST}
+LANGUAGE_SAVED=LANG SAVED ${SAVED_LANGUAGE}
+LANGUAGE_SAVE_ERROR=Could not save settings. Contact the administrator.
+LANGUAGE_LOGIN=ERR login required
+THEME_SELECTED=THEME ${THEME}
+THEME_LIST=THEME LIST default contrast monochrome
+THEME_ERROR=Unsupported theme. Use THEME LIST.
+ERROR_COMMAND=Unknown command. Use ? for the menu.
+ERROR_LOGIN=Please log in with LOGIN first.
+ERROR_ADMIN=Administrator privileges are required.
+ERROR_FEATURE=This feature is disabled by the administrator.

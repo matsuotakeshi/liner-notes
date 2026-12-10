@@ -31,6 +31,7 @@ int session_init_ui(Session *s,SessionIO io,unsigned long id,int slot,int boards
     s->connection.binary_allowed=1;session_dimensions(s,80,24);
     if(!session_ui_allocate(s,config->default_index)) { session_abort(s);return 0; }
     session_display_init_language(s);
+    session_display_init_theme(s);
     s->ui_binding.active->enter(s,1,menu,language);
     return s->core.active;
 }

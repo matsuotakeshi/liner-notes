@@ -42,6 +42,8 @@ int vs_ready(const Session *s) {
 } while(0)
 
 static void news_order(Session *s) {
+    if(session_display_emit_menu(s,DISPLAY_VS_NEWS_ORDER,
+          &(DisplayMenuView){.reading={.related=vs_view(s)->related}}))return;
     mmm_say(s,vs_view(s)->related?"[News: related order]\r\n":"[News: number order]\r\n",
         vs_view(s)->related?"[ニュース：関連連続]\r\n":"[ニュース：番号連続]\r\n");
 }
@@ -110,6 +112,13 @@ static void read_menu(Session *s) {
 
 static void news_menu(Session *s) {
     const VsUi *u=vs_view(s);
+    const DisplayMenuView view={.reading={.related=u->related,.news_start=u->await_start,
+        .news_response=!u->await_start && u->current,.news_previous=!u->await_start && u->news_previous,
+        .news_base=!u->await_start && u->related && u->root}};
+    if(session_display_emit_menu(s,DISPLAY_VS_NEWS_MENU,&view)) {
+        news_order(s);
+        return;
+    }
     static const SessionMenuItem read[]={{"Enter","Read next","次の記事"},{"A","Read continuously","連続読書"},
         {"S","Next board","次のボード"}},
     prior[]={{"B","Previous article","前の記事"},{"T","Read base article","ベース記事を参照"}},

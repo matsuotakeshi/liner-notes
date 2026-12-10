@@ -35,6 +35,9 @@ int session_display_vault_detail(Session *,const VaultQueryDetail *,int ansi,cha
 int session_display_render(Session *,DisplayScreen,int ansi,char *,size_t);
 int session_display_default_language(const char *,Language *,int allow_fallback);
 void session_display_init_language(Session *);
+void session_display_init_theme(Session *);
+int session_display_default_theme(const char *);
+int session_display_theme_command(Session *,const char *);
 int session_display_choose_language(Session *,const char *,Language *);
 const char *session_display_language(const Session *,Language);
 int session_display_language_list(Session *,const char *);

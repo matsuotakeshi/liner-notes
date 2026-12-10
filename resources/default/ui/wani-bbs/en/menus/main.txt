@@ -1,4 +1,4 @@
-WANI-BBS | /
+@STYLE TITLE@WANI-BBS | /@RESET@
 
 Directory
   l           List@COL 34@  q           Up

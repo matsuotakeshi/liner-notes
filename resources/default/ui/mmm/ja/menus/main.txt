@@ -1,4 +1,4 @@
-Liner Notes / MMM
+@STYLE TITLE@Liner Notes / MMM@RESET@
 --------------------------------------
 @IF HAS_MAIL@  [1] メール (mail)@ENDIF@@COL 34@  [5] 環境設定 (term)
   [2] ノート (notes)@COL 34@  [6] ゲーム (games)

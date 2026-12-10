@@ -1,0 +1,9 @@
+@STYLE TITLE@@IF NEWS_SELECT_BOARD@VS | News board@ELSE@VS | News reader@ENDIF@@RESET@
+  Enter   Read next@COL 35@A  Read continuously
+  S       Next board
+  H       Help@COL 35@Q  Stop news
+@IF NEWS_CAN_RESPOND@  R       Reply@COL 35@P  Author profile
+  K       Confirm withdrawal
+@ENDIF@@IF NEWS_HAS_PREVIOUS@  B       Previous article
+@ENDIF@@IF NEWS_HAS_BASE@  T       Read base article
+@ENDIF@

@@ -1,4 +1,4 @@
-VS | Main
+@STYLE TITLE@VS | Main@RESET@
 [News and files]
   N   Step through news@COL 34@  NA  Read all news
 @IF HAS_VAULT@  NF  New files by date@ENDIF@@COL 34@  P   All-board pointer

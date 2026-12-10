@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "display_resources.h"
 #include "terminal_pager.h"
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=144 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=151 };
 
 typedef struct {
     char *source;
@@ -26,6 +27,7 @@ typedef struct {
 } DisplayLanguage;
 
 struct DisplayResources {
+    DisplayPalette palettes[DISPLAY_THEME_COUNT];
     size_t ui_count, bytes, language_count;
     const char *uis[MAX_UIS];
     DisplayLanguage languages[DISPLAY_LANGUAGE_MAX];
@@ -82,6 +84,14 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BATCH_MATCH]="menus/batch-match.txt", [DISPLAY_BATCH_CLEAR]="menus/batch-clear.txt",
     [DISPLAY_BATCH_COPY]="menus/batch-copy.txt", [DISPLAY_FILE_BOARD_GUIDE_EDIT]="menus/file-board-guide-edit.txt",
     [DISPLAY_HELP_ADMIN_CONNECTIONS]="help/admin-connections.txt", [DISPLAY_HELP_ADMIN_FILES]="help/admin-files.txt",
+    [DISPLAY_HELP_ADMIN_MEMBERS]="help/admin-members.txt", [DISPLAY_HELP_ADMIN_BOARDS]="help/admin-boards.txt",
+    [DISPLAY_HELP_ADMIN_STORAGE]="help/admin-storage.txt", [DISPLAY_HELP_SIGOP]="help/sigop.txt",
+    [DISPLAY_WANI_TRAVERSAL_HELP]="help/traversal.txt", [DISPLAY_WANI_TOPIC_HELP]="help/topic.txt",
+    [DISPLAY_WANI_TOPIC_HEADING]="lists/topic-heading.txt", [DISPLAY_WANI_TOPIC_ROW]="lists/topic-row.txt",
+    [DISPLAY_WANI_TOPIC_MORE]="lists/topic-more.txt", [DISPLAY_WANI_TOPIC_EMPTY]="lists/topic-empty.txt",
+    [DISPLAY_WANI_TOPIC_POSTED]="notices/topic-posted.txt", [DISPLAY_WANI_TOPIC_DELETED]="notices/topic-deleted.txt",
+    [DISPLAY_WANI_TOPIC_TEXT]="menus/topic-text.txt", [DISPLAY_WANI_TOPIC_NUMBER]="menus/topic-number.txt",
+    [DISPLAY_VS_NEWS_MENU]="menus/news-reader.txt", [DISPLAY_VS_NEWS_ORDER]="menus/news-order.txt",
     [DISPLAY_DISCONNECT_CONFIRM]="menus/admin-disconnect-confirm.txt", [DISPLAY_SHUTDOWN_CONFIRM]="menus/admin-shutdown-confirm.txt",
     [DISPLAY_ADMIN_CONTROL_RESULT]="menus/admin-control-result.txt",
     [DISPLAY_VAULT_PROMPT]="menus/vault-prompt.txt", [DISPLAY_VAULT_DATE]="menus/vault-date.txt",
@@ -128,7 +138,26 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_TELEGRAM_MENU]="menus/telegram.txt", [DISPLAY_CHAT_ROOM_MENU]="menus/chat-room.txt"
 };
 
-static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
+static const char *const message_names[]={
+    "LANGUAGE_CHANGED","LANGUAGE_ERROR","LANGUAGE_LIST","LANGUAGE_SAVED","LANGUAGE_SAVE_ERROR","LANGUAGE_LOGIN",
+    "THEME_SELECTED","THEME_LIST","THEME_ERROR","ERROR_COMMAND","ERROR_LOGIN","ERROR_ADMIN","ERROR_FEATURE"
+};
+_Static_assert(DISPLAY_SCREEN_COUNT-DISPLAY_LANGUAGE_CHANGED==sizeof(message_names)/sizeof(*message_names),
+               "Message IDs must match their display screens");
+static const char *const theme_names[]={"default","contrast","monochrome"};
+
+const char *display_theme_name(DisplayTheme theme) {
+    return (unsigned)theme<DISPLAY_THEME_COUNT?theme_names[theme]:theme_names[DISPLAY_THEME_DEFAULT];
+}
+
+int display_theme_parse(const char *name,DisplayTheme *theme) {
+    for(unsigned i=0;i<DISPLAY_THEME_COUNT;i++) {
+        const char *a=name,*b=theme_names[i];
+        while(*a && tolower((unsigned char)*a)==*b) { a++;b++; }
+        if(!*a && !*b) { *theme=(DisplayTheme)i;return 1; }
+    }
+    return 0;
+}
 
 static DisplayResource *slot(const DisplayResources *catalog,size_t layer,size_t ui,
                              size_t lang,DisplayScreen screen) {
@@ -304,6 +333,13 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[141]=(DisplayValue){"TRANSFER_BYTES",DISPLAY_NUMBER,{.number=transfer?transfer->bytes:0}};
     values[142]=(DisplayValue){"TRANSFER_TOTAL_BYTES",DISPLAY_NUMBER,{.number=transfer?transfer->total:0}};
     values[143]=(DisplayValue){"TRANSFER_PERCENT",DISPLAY_NUMBER,{.number=transfer?transfer->percent:0}};
+    values[144]=(DisplayValue){"LANGUAGE_LIST",DISPLAY_TEXT,{.text=view->menu.language_list}};
+    values[145]=(DisplayValue){"SAVED_LANGUAGE",DISPLAY_TEXT,{.text=view->menu.saved_language}};
+    values[146]=(DisplayValue){"THEME",DISPLAY_TEXT,{.text=display_theme_name(view->theme)}};
+    values[147]=(DisplayValue){"NEWS_SELECT_BOARD",DISPLAY_FLAG,{.flag=reading->news_start}};
+    values[148]=(DisplayValue){"NEWS_CAN_RESPOND",DISPLAY_FLAG,{.flag=reading->news_response}};
+    values[149]=(DisplayValue){"NEWS_HAS_PREVIOUS",DISPLAY_FLAG,{.flag=reading->news_previous}};
+    values[150]=(DisplayValue){"NEWS_HAS_BASE",DISPLAY_FLAG,{.flag=reading->news_base}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -486,6 +522,37 @@ static int load_languages(DisplayResources *catalog,const char *root) {
     return 1;
 }
 
+static int load_palette(DisplayPalette *palette,const char *root,const char *relative) {
+    char bytes[DISPLAY_SOURCE_MAX+1];
+    size_t length=0;
+    int read=read_resource(root,relative,bytes,&length);
+    if(read<0 || length>256)return resource_error(root,relative,1,"unreadable, oversized or unsafe palette");
+    if(!read)return 1;
+    unsigned seen=0,line=1;
+    for(size_t pos=0;pos<length;line++) {
+        const char *row=bytes+pos;
+        size_t size=line_length(row,length-pos);
+        if(size && *row!='#') {
+            const char *sep=memchr(row,'=',size);
+            int role=sep?display_style_role(row,(size_t)(sep-row)):-1;
+            if(role<0)return resource_error(root,relative,line,"unknown palette role");
+            unsigned bit=1u<<role;
+            if(seen&bit)return resource_error(root,relative,line,"duplicate palette role");
+            seen|=bit;
+            size_t digits=(size_t)(row+size-sep-1);
+            unsigned code=0;
+            if(digits==2 && sep[1]>='0' && sep[1]<='9' && sep[2]>='0' && sep[2]<='9')
+                code=(unsigned)(sep[1]-'0')*10+(unsigned)(sep[2]-'0');
+            if(!((digits==1 && sep[1]=='0') ||
+                 (code>=30 && code<=37) || (code>=90 && code<=97)))
+                return resource_error(root,relative,line,"expected foreground SGR 0, 30..37 or 90..97");
+            palette->foreground[role]=(unsigned char)code;
+        }
+        pos+=next_line(row,size,length-pos);
+    }
+    return 1;
+}
+
 static int store_template(DisplayResources *catalog,DisplayResource *item,const char *root,
                           const char *relative,const char *bytes,size_t length,unsigned line,
                           int message) {
@@ -557,6 +624,16 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     next->ui_count=ui_count;
     for(size_t i=0;i<ui_count;i++)next->uis[i]=uis[i];
     const char *roots[]={standard,local};
+    next->palettes[DISPLAY_THEME_DEFAULT]=(DisplayPalette){.foreground={36,33,31}};
+    next->palettes[DISPLAY_THEME_CONTRAST]=(DisplayPalette){.foreground={97,96,93}};
+    next->palettes[DISPLAY_THEME_MONOCHROME]=(DisplayPalette){.monochrome=1};
+    for(size_t layer=0;layer<2;layer++) {
+        if(!roots[layer])continue;
+        if(!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT],roots[layer],"themes/default/palette.txt") ||
+           !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST],roots[layer],"themes/contrast/palette.txt")) {
+            display_resources_free(next);return 0;
+        }
+    }
     add_language(next,"ja",1);
     add_language(next,"en",1);
     for(size_t layer=0;layer<2;layer++)
@@ -613,6 +690,9 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
     if(!item)return 0;
     DisplayValue values[FIELD_COUNT];
     fields(view,values);
+    DisplayCapabilities caps=view->caps;
+    unsigned theme=(unsigned)view->theme;
+    caps.palette=&catalog->palettes[theme<DISPLAY_THEME_COUNT?theme:DISPLAY_THEME_DEFAULT];
     return display_template_render(item->source,item->length,values,FIELD_COUNT,
-                                   view->caps,out,capacity,NULL);
+                                   caps,out,capacity,NULL);
 }

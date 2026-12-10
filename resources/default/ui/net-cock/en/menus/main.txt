@@ -1,4 +1,4 @@
-NET-COCK | Menu mode
+@STYLE TITLE@NET-COCK | Menu mode@RESET@
 
 1.  Member
 2.  Boards

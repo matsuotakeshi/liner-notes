@@ -1,4 +1,4 @@
-Liner Notes / MMM
+@STYLE TITLE@Liner Notes / MMM@RESET@
 --------------------------------------
 @IF HAS_MAIL@  [1] Mail (mail)@ENDIF@@COL 34@  [5] Settings (term)
   [2] Notes (notes)@COL 34@  [6] Games (games)

@@ -1,4 +1,4 @@
-Liner Notes | 絵理香K版風
+@STYLE TITLE@Liner Notes | 絵理香K版風@RESET@
   1  BM    ボード／フォーラム@IF HAS_VAULT@@COL 34@  2  FM    ファイル保管庫@ENDIF@
 @IF HAS_MAIL@  3  MAIL  メール
 @ENDIF@@IF HAS_CHAT@  4  C     電報／チャット

@@ -719,6 +719,103 @@ def check_admin_display(root):
 
 
 
+
+def check_themes_and_submenus(root):
+    notes, members, admins = (root / name for name in ("notes", "members", "admins"))
+    password = "display-theme-fixture-4169"
+    with closing(Server(runtime, notes, members=members)) as server:
+        for name in ("operator", "reader"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+                if name == "operator":
+                    post(client, "News fixture", "News body")
+    put(root, admins.name, "1\n")
+
+    local = root / "local"
+    put(local, "themes/default/palette.txt", "TITLE=35\n")
+    put(local, "themes/contrast/palette.txt", "TITLE=92\n")
+    put(local, "languages.txt", "de-AT\n")
+    put(local, "common/de/messages.txt",
+        "LANGUAGE_CHANGED=Locale ${LANGUAGE}\nLANGUAGE_SAVED=Saved locale ${SAVED_LANGUAGE}\n"
+        "ERROR_ADMIN=Administrator access denied by Core\nTHEME_SELECTED=Palette ${THEME}\n")
+    put(local, "ui/rtbbs/en/menus/main.txt", "@STYLE TITLE@Styled main@RESET@ @FG:RED@Literal red@RESET@\n")
+    put(local, "ui/rtbbs/de/menus/main.txt", "@STYLE TITLE@Deutsches Menue@RESET@ @FG:RED@Literal red@RESET@\n")
+    for topic in ("members", "boards", "storage"):
+        put(local, f"ui/rtbbs/en/help/admin-{topic}.txt", f"Operator help {topic}\n")
+    put(local, "ui/wani-bbs/en/help/traversal.txt", "Local traversal instructions\n")
+    put(local, "ui/wani-bbs/en/help/topic.txt", "Local topic help\n")
+    put(local, "ui/wani-bbs/en/menus/topic-text.txt", "Local topic text> ")
+    put(local, "ui/wani-bbs/en/lists/topic-row.txt", "Notice ${ITEM_ID}: ${ROW_AUTHOR}\n")
+    put(local, "ui/vs/en/menus/news-reader.txt",
+        "Local news @IF NEWS_SELECT_BOARD@board@ELSE@reader@ENDIF@\n"
+        "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@")
+    put(local, "ui/vs/en/menus/news-order.txt",
+        "@IF IS_RELATED@Related news@ELSE@Numbered news@ENDIF@\n")
+    base = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    options = [*base, "--display-ansi", "--display-theme", "contrast", "--ui-policy", "MEMBERS",
+               "--ui-allow", "rtbbs,wani-bbs,vs"]
+    with closing(Server(runtime, notes, members=members, admins=admins, menu=True,
+                        telnet=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as admin, closing(Client(server.port)) as reader:
+        for client, name in ((admin, "operator"), (reader, "reader")):
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(password)
+        menu = admin.cmd("MENU")
+        assert b"\x1b[92mStyled main\x1b[0m" in menu and b"\x1b[31mLiteral red\x1b[0m" in menu, menu
+        assert b"THEME LIST default contrast monochrome" in admin.cmd("THEME LIST")
+        for topic in ("members", "boards", "storage"):
+            assert f"Operator help {topic}\r\n".encode() in admin.cmd("HELP ADMIN" + topic.upper())
+        assert b"Operator help" not in reader.cmd("HELP ADMINMEMBERS")
+        assert b"Locale de-AT" in reader.cmd("LANG de-AT")
+        assert b"Administrator access denied by Core" in reader.cmd("HELP ADMINMEMBERS")
+        assert b"Saved locale de-AT" in reader.cmd("LANG SAVE")
+        assert b"Palette monochrome" in reader.cmd("THEME monochrome")
+        menu = reader.cmd("MENU")
+        assert b"Deutsches Menue" in menu and b"Literal red" in menu and b"\x1b[" not in menu, menu
+        assert b"UTF-8" in reader.cmd("CHARSET")
+        assert b"Unsupported theme" in reader.cmd("THEME ../contrast")
+        assert b"Palette monochrome" in reader.cmd("THEME")
+        assert b"Palette default" in reader.cmd("THEME default")
+        menu = reader.cmd("MENU")
+        assert b"\x1b[35mDeutsches Menue\x1b[0m" in menu, menu
+        assert b"\x1b[92mStyled main\x1b[0m" in admin.cmd("MENU")
+
+        admin.cmd("UI wani-bbs", b"UI preference saved.")
+        wani = b"/> "
+        moved = admin.until(wani)
+        assert b"\x1b[92m" in moved or b"\x1b[92m" in admin.cmd("?", wani)
+        assert b"Local traversal instructions" in admin.cmd("help read", wani)
+        assert b"Local topic help" in admin.cmd("help topic", wani)
+        admin.cmd("topic -w", b"Local topic text> ")
+        admin.cmd("THEME monochrome", wani)
+        display = admin.cmd("topic all", wani)
+        assert b"Notice " in display and b"operator" in display and b"THEME monochrome" in display, display
+        assert b"THEME contrast" in admin.cmd("THEME", wani)
+
+        admin.cmd("UI vs", b"UI preference saved.")
+        main = b"VS> "
+        admin.until(main)
+        start = admin.cmd("N", b"News board> ")
+        assert b"Local news board" in start and b"Numbered news" in start and b"Local response options" not in start, start
+        opened = admin.cmd("", b"News> ")
+        assert b"News body" in opened, opened
+        help_screen = admin.cmd("H", b"News> ")
+        assert b"Local news reader" in help_screen and b"Local response options" in help_screen, help_screen
+
+    # With ANSI disabled the same station theme must leave the title readable and plain.
+    start = connect([*base, "--display-theme", "contrast", "--menu", "--telnet", "--lang", "en"])
+    assert b"Styled main" in start and b"\x1b[" not in start, start
+    invalid = validate([*base, "--display-theme", "../default"])
+    assert invalid.returncode == 2 and b"invalid --display-theme" in invalid.stderr, invalid
+    put(local, "themes/contrast/palette.txt", "TITLE=92\nTITLE=36\n")
+    invalid = validate(base)
+    assert invalid.returncode == 2 and b"palette.txt:2: duplicate" in invalid.stderr, invalid
+    put(local, "themes/contrast/palette.txt", "TITLE=52\n")
+    invalid = validate(base)
+    assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, invalid
+
+
 def check_transfer_notices(root):
     notes, members, vault = (root / name for name in ("notes", "members", "vault"))
     vaultctl = Path(runtime).with_name("vaultctl")
@@ -1080,6 +1177,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folde
 
 with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
     check_admin_display(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-themes-") as folder:
+    check_themes_and_submenus(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:

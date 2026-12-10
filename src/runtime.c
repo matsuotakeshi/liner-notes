@@ -395,6 +395,20 @@ static void encoding_notice(Connection *c,const char *message) {
     if(!app_write(c,message,strlen(message)))session_abort(&c->app);
     else session_impl_prompt(&c->app);
 }
+static int appearance_command(Connection *c) {
+    const char *line=c->terminal.line;
+    static const char key[]="THEME";
+    size_t len=sizeof(key)-1;
+    if(c->terminal.size<len || (line[len] && line[len]!=' ') || !interactive_text(c))return 0;
+    for(size_t i=0;i<len;i++)
+        if(line[i]!=key[i] && line[i]!=key[i]-'A'+'a')return 0;
+    const char *value=line+len;
+    while(*value==' ')value++;
+    if(!session_display_theme_command(&c->app,value))return 0;
+    session_impl_prompt(&c->app);
+    return 1;
+}
+
 static int encoding_command(Connection *c) {
     const char *line=c->terminal.line;
     static const char key[]="CHARSET";
@@ -490,7 +504,7 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
             if(result==TERMINAL_KEY)session_key(s,c->terminal.key,now);
             else if(result==TERMINAL_ENCODING_ERROR)
                 encoding_notice(c,message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET_INPUT));
-            else if(!encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
+            else if(!appearance_command(c) && !encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
             terminal_clear(&c->terminal);
             /* Do not accept passwords from Telnet clients declining remote echo. */
             if(session_secret(s) && c->terminal.mode==TERMINAL_TELNET && !telnet_echo(&c->terminal.telnet)) session_abort(s);
@@ -604,6 +618,10 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[1],"--display-dir") && argc>2) { display_standard=argv[2];argc-=2;argv+=2; }
         else if(!strcmp(argv[1],"--display-local-dir") && argc>2) { display_local=argv[2];argc-=2;argv+=2; }
         else if(!strcmp(argv[1],"--display-ansi")) { display_ansi=1;argc--;argv++; }
+        else if(!strcmp(argv[1],"--display-theme") && argc>2) {
+            if(!session_display_default_theme(argv[2])) { fprintf(stderr,"invalid --display-theme\n");return 2; }
+            argc-=2;argv+=2;
+        }
         else if(!strcmp(argv[1],"--check-display-resources")) { check_display=1;argc--;argv++; }
         else if(!strcmp(argv[1],"--menu")) { menu_mode=1; argc--; argv++; }
         else if(!strcmp(argv[1],"--telnet")) { terminal_mode=TERMINAL_TELNET; argc--; argv++; }
@@ -647,7 +665,7 @@ int main(int argc,char **argv) {
     if(!doors_config(doors_path)) { fprintf(stderr,"invalid doors configuration\n");return 2; }
     long port=(argc>=2 && argc<=5) ? strtol(argv[1],&end,10) : -1;
     if(port<0 || port>65535 || !end || end==argv[1] || *end) {
-        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
+        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
     }
 #ifdef _WIN32
     WSADATA data; if(WSAStartup(MAKEWORD(2,2),&data)) return 1;

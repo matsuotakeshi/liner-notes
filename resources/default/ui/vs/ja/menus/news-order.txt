@@ -1,0 +1,1 @@
+@IF IS_RELATED@[ニュース：関連連続]@ELSE@[ニュース：番号連続]@ENDIF@

@@ -1,4 +1,4 @@
-BIG-Model | Main
+@STYLE TITLE@BIG-Model | Main@RESET@
 ======================================
   [B]  SIGs and boards@IF HAS_CHAT@@COL 34@  [C]  Chat@ENDIF@
   [E]  Exit@COL 34@  [H]  Help

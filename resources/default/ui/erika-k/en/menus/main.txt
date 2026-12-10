@@ -1,4 +1,4 @@
-Liner Notes | ERIKA-K style
+@STYLE TITLE@Liner Notes | ERIKA-K style@RESET@
   1  BM    Boards / forums@IF HAS_VAULT@@COL 34@  2  FM    File library@ENDIF@
 @IF HAS_MAIL@  3  MAIL  Mail
 @ENDIF@@IF HAS_CHAT@  4  C     Telegram / chat

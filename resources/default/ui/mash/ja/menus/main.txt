@@ -1,4 +1,4 @@
-MASH | 主メニュー
+@STYLE TITLE@MASH | 主メニュー@RESET@
 @IF HAS_MAIL@  1   メール@ENDIF@@COL 34@  2   掲示板
   3   通信環境@COL 34@  4   プロフィール
 @IF HAS_VAULT@  5   ライブラリ@ENDIF@@COL 34@  6   オンライン操作

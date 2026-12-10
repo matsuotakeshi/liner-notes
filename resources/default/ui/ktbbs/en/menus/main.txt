@@ -1,4 +1,4 @@
-KTBBS | Main
+@STYLE TITLE@KTBBS | Main@RESET@
 
 [Messages]
   N  News@COL 25:78@  R  Read@IF HAS_MAIL@@COL 52:78@  M  Mail@ENDIF@

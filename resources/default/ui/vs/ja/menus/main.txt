@@ -1,4 +1,4 @@
-VS | 主メニュー
+@STYLE TITLE@VS | 主メニュー@RESET@
 [ニュース・新着]
   N   ニュース逐次読み@COL 34@  NA  ニュース一気読み
 @IF HAS_VAULT@  NF  日付別新着ファイル@ENDIF@@COL 34@  P   全ボードのポインタ

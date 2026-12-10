@@ -1,4 +1,4 @@
-WANI-BBS | /
+@STYLE TITLE@WANI-BBS | /@RESET@
 
 ディレクトリ
   l           一覧@COL 34@  q           上位

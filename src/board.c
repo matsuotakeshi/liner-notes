@@ -1490,6 +1490,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         r->feedback.display_language_reply=1;
         MemberOutcome outcome=member_core_language_save(&actor,q->title);
         if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        snprintf(r->display_language,sizeof(r->display_language),"%.*s",(int)sizeof(r->display_language)-1,q->title);
         snprintf(r->text,sizeof(r->text),"LANG SAVED %s\r\n",q->title);
         return;
     }

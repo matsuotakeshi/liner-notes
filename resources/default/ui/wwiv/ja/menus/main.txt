@@ -1,4 +1,4 @@
-WWIV / Liner Notes  [BBS]
+@STYLE TITLE@WWIV / Liner Notes  [BBS]@RESET@
   N       全掲示板の新着巡回@COL 34@  *       掲示板一覧
   S / ST  記事読書／題名一覧@COL 34@  R ID    自分の記事を削除
   Q       現掲示板の新着巡回@COL 34@  P       新規投稿

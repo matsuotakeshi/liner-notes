@@ -1,4 +1,4 @@
-MASH | Main
+@STYLE TITLE@MASH | Main@RESET@
 @IF HAS_MAIL@  1   Mail@ENDIF@@COL 34@  2   Bulletin boards
   3   Setup@COL 34@  4   Profiles
 @IF HAS_VAULT@  5   Library@ENDIF@@COL 34@  6   Online commands

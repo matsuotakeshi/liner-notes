@@ -1,4 +1,4 @@
-NET-COCK | メニュー方式
+@STYLE TITLE@NET-COCK | メニュー方式@RESET@
 
 1.  会員
 2.  掲示板

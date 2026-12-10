@@ -39,6 +39,12 @@ typedef enum {
     DISPLAY_BATCH_FILE_ID, DISPLAY_BATCH_MATCH, DISPLAY_BATCH_CLEAR, DISPLAY_BATCH_COPY,
     DISPLAY_FILE_BOARD_GUIDE_EDIT,
     DISPLAY_HELP_ADMIN_CONNECTIONS, DISPLAY_HELP_ADMIN_FILES,
+    DISPLAY_HELP_ADMIN_MEMBERS, DISPLAY_HELP_ADMIN_BOARDS, DISPLAY_HELP_ADMIN_STORAGE, DISPLAY_HELP_SIGOP,
+    DISPLAY_WANI_TRAVERSAL_HELP, DISPLAY_WANI_TOPIC_HELP, DISPLAY_WANI_TOPIC_HEADING,
+    DISPLAY_WANI_TOPIC_ROW, DISPLAY_WANI_TOPIC_MORE, DISPLAY_WANI_TOPIC_EMPTY,
+    DISPLAY_WANI_TOPIC_POSTED, DISPLAY_WANI_TOPIC_DELETED,
+    DISPLAY_WANI_TOPIC_TEXT, DISPLAY_WANI_TOPIC_NUMBER,
+    DISPLAY_VS_NEWS_MENU, DISPLAY_VS_NEWS_ORDER,
     DISPLAY_DISCONNECT_CONFIRM, DISPLAY_SHUTDOWN_CONFIRM, DISPLAY_ADMIN_CONTROL_RESULT,
     DISPLAY_VAULT_PROMPT, DISPLAY_VAULT_DATE, DISPLAY_VAULT_DOWNLOAD, DISPLAY_VAULT_UPLOAD,
     DISPLAY_TRANSFER_PROTOCOL, DISPLAY_TRANSFER_FILENAME, DISPLAY_TRANSFER_SIZE,
@@ -73,11 +79,20 @@ typedef enum {
     DISPLAY_TRANSFER_BATCH_ERROR,
     DISPLAY_TRANSFER_BATCH_COMPLETE,
     DISPLAY_HELP_INDEX,
-    DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
+    DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
+    DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
+    DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
+    DISPLAY_ERROR_COMMAND, DISPLAY_ERROR_LOGIN, DISPLAY_ERROR_ADMIN, DISPLAY_ERROR_FEATURE,
+    DISPLAY_SCREEN_COUNT
 } DisplayScreen;
 
 enum { DISPLAY_LANGUAGE_SIZE=LOCALE_TAG_SIZE, DISPLAY_LANGUAGE_MAX=32 };
 typedef struct DisplayResources DisplayResources;
+typedef enum { DISPLAY_THEME_DEFAULT, DISPLAY_THEME_CONTRAST, DISPLAY_THEME_MONOCHROME,
+               DISPLAY_THEME_COUNT } DisplayTheme;
+
+int display_theme_parse(const char *name,DisplayTheme *);
+const char *display_theme_name(DisplayTheme theme);
 
 /* Only presentation fields derived from an authorized Core page. All pointers
  * are borrowed until rendering completes. */
@@ -108,6 +123,7 @@ typedef struct {
 typedef struct {
     const char *title;
     int children, more, parent, flat, body, pages, touring, related, all_boards;
+    int news_start, news_response, news_previous, news_base;
 } DisplayReadingView;
 
 /* Public display fields from Chat Core's presence snapshot or listing event. */
@@ -135,6 +151,7 @@ typedef struct {
     const ConnectionSummary *admin_connection;
     const VaultBoard *vault_board;
     const DisplayTransferView *transfer;
+    const char *language_list,*saved_language;
     uint32_t admin_target;
     char admin_action;
     int vault_board_extended;
@@ -147,6 +164,7 @@ typedef struct {
     unsigned long connection;
     int member, admin, sigop, mail, chat, vault, binary_transfer;
     DisplayMenuView menu;
+    DisplayTheme theme;
     DisplayCapabilities caps;
 } DisplayContext;
 

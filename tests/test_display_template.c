@@ -32,6 +32,14 @@ static void rejects(const char *src,unsigned line) {
 
 int main(void) {
     DisplayCapabilities plain={0},color={.ansi=1,.bell=1};
+    const DisplayPalette vivid={.foreground={[DISPLAY_STYLE_TITLE]=96}};
+    const DisplayPalette mono={.monochrome=1};
+    renders("@STYLE TITLE@title", (DisplayCapabilities){.ansi=1,.palette=&vivid},"\033[96mtitle\033[0m");
+    renders("@STYLE TITLE@title@RESET@@FG:RED@red@RESET@",
+            (DisplayCapabilities){.ansi=1,.palette=&mono},"titlered");
+    renders("@BOLD@plain color@RESET@", (DisplayCapabilities){.ansi=1,.palette=&mono},
+            "\033[1mplain color\033[0m");
+    renders("@STYLE TITLE@title", (DisplayCapabilities){.palette=&vivid},"title");
     renders("\xef\xbb\xbf" "Hello @IF IS_MEMBER@${USER_NO:04}@ELSE@guest@ENDIF@\n"
             "@IF OTHER@wrong@ELSE@@IF IS_MEMBER@${USER_NAME:L4}@ENDIF@@ENDIF@\r\n$$ @@",
             plain,"Hello 0027\r\n山田\r\n$ @");

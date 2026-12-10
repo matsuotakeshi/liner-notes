@@ -170,7 +170,29 @@ static int column_break(DisplayParser *parser,const char *text,size_t size) {
     return append(parser,"\r\n",2);
 }
 
+int display_style_role(const char *name,size_t size) {
+    static const char *const roles[]={"TITLE","ACCENT","WARNING"};
+    for(int i=0;i<DISPLAY_STYLE_COUNT;i++)
+        if(equals(name,size,roles[i]))return i;
+    return -1;
+}
+
+static int color(DisplayParser *parser,unsigned code) {
+    if(!code || !parser->caps.ansi || !parser->visible ||
+       (parser->caps.palette && parser->caps.palette->monochrome))return 1;
+    char escape[10];
+    int n=snprintf(escape,sizeof(escape),"\033[%um",code);
+    if(n<0 || (size_t)n>=sizeof(escape))return fail(parser,"could not format color");
+    parser->attributes=1;
+    return append(parser,escape,(size_t)n);
+}
+
 static int control(DisplayParser *parser,const char *key,size_t size) {
+    if(size>6 && !memcmp(key,"STYLE ",6)) {
+        int role=display_style_role(key+6,size-6);
+        if(role<0)return fail(parser,"unknown style role");
+        return color(parser,parser->caps.palette?parser->caps.palette->foreground[role]:0);
+    }
     if(size>=4 && !memcmp(key,"COL ",4))return column_break(parser,key+4,size-4);
     if(equals(key,size,"RULE")) {
         unsigned width=parser->caps.width?parser->caps.width:79;
@@ -208,6 +230,8 @@ static int control(DisplayParser *parser,const char *key,size_t size) {
     for(size_t i=0;i<sizeof(ansi)/sizeof(*ansi);i++) {
         if(!equals(key,size,ansi[i].name))continue;
         if(!parser->caps.ansi || !parser->visible)return 1;
+        if(ansi[i].effect<0 && !parser->attributes &&
+           parser->caps.palette && parser->caps.palette->monochrome)return 1;
         if(ansi[i].effect)parser->attributes=ansi[i].effect>0;
         if(equals(key,size,"CLEAR"))parser->column=0;
         return append(parser,ansi[i].escape,strlen(ansi[i].escape));
@@ -217,13 +241,8 @@ static int control(DisplayParser *parser,const char *key,size_t size) {
         int bright=key[3]=='+';
         for(unsigned i=0;i<sizeof(colors)/sizeof(*colors);i++) {
             if(!equals(key+3+bright,size-3-(size_t)bright,colors[i]))continue;
-            if(!parser->caps.ansi || !parser->visible)return 1;
-            char escape[10];
             unsigned base=key[0]=='F'?30:40;
-            int n=snprintf(escape,sizeof(escape),"\033[%um",base+i+(bright?60:0));
-            if(n<0 || (size_t)n>=sizeof(escape))return fail(parser,"could not format color");
-            parser->attributes=1;
-            return append(parser,escape,(size_t)n);
+            return color(parser,base+i+(bright?60:0));
         }
     }
     return fail(parser,"unknown control macro");

@@ -1,4 +1,4 @@
-KTBBS | 主メニュー
+@STYLE TITLE@KTBBS | 主メニュー@RESET@
 
 [記事・メール]
   N  新着@COL 25:78@  R  読書@IF HAS_MAIL@@COL 52:78@  M  メール@ENDIF@

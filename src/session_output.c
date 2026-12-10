@@ -101,6 +101,13 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
 void session_rtbbs_emit(Session *s,const char *text) {
     char formatted[CONTENT_DISPLAY];
     if(rtbbs(s)->presentation.ui.enabled) {
+        if(session_rtbbs_display_available(s)) {
+            DisplayScreen screen=!strcmp(text,"ERR command\r\n")?DISPLAY_ERROR_COMMAND:
+                !strcmp(text,"ERR login required\r\n")?DISPLAY_ERROR_LOGIN:
+                !strcmp(text,"ERR admin required\r\n")?DISPLAY_ERROR_ADMIN:
+                !strcmp(text,"ERR feature disabled\r\n")?DISPLAY_ERROR_FEATURE:DISPLAY_SCREEN_COUNT;
+            if(screen!=DISPLAY_SCREEN_COUNT && session_display_emit(s,screen))return;
+        }
         if(!ui_format(&rtbbs(s)->presentation.ui,text,formatted,sizeof(formatted))) { session_abort(s); return; }
         if(page_lists(s) && terminal_pager_response(text))queue_list_page(s,formatted);
         else session_impl_queue_text(s,formatted);
@@ -212,7 +219,11 @@ void session_rtbbs_help(Session *s,const char *topic) {
     const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
     DisplayScreen screen=id==MSG_HELP_INDEX?DISPLAY_HELP_INDEX:
         id==MSG_HELP_ADMINCONNECTIONS?DISPLAY_HELP_ADMIN_CONNECTIONS:
-        id==MSG_HELP_ADMINFILES?DISPLAY_HELP_ADMIN_FILES:DISPLAY_SCREEN_COUNT;
+        id==MSG_HELP_ADMINFILES?DISPLAY_HELP_ADMIN_FILES:
+        id==MSG_HELP_ADMINMEMBERS?DISPLAY_HELP_ADMIN_MEMBERS:
+        id==MSG_HELP_ADMINBOARDS?DISPLAY_HELP_ADMIN_BOARDS:
+        id==MSG_HELP_ADMINSTORAGE?DISPLAY_HELP_ADMIN_STORAGE:
+        id==MSG_HELP_SIGOP?DISPLAY_HELP_SIGOP:DISPLAY_SCREEN_COUNT;
     if(screen!=DISPLAY_SCREEN_COUNT && session_display_render(s,screen,
             !rtbbs(s)->presentation.pager_enabled,resource,sizeof(resource)))text=resource;
     char filtered[CONTENT_DISPLAY];

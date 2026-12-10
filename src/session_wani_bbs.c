@@ -35,7 +35,9 @@ int wani_prompt(Session *s) {
         session_impl_queue_text(s,prompts[u->password_step]);return 1;
     }
     if(u->topic_step) {
-        session_impl_queue_text(s,u->topic_step==1?"Topic text> ":"Topic number> ");return 1;
+        if(!session_display_emit(s,u->topic_step==1?DISPLAY_WANI_TOPIC_TEXT:DISPLAY_WANI_TOPIC_NUMBER))
+            session_impl_queue_text(s,u->topic_step==1?"Topic text> ":"Topic number> ");
+        return 1;
     }
     char prompt[128];
     static const char *const paths[]={
@@ -57,6 +59,7 @@ int wani_prompt(Session *s) {
 }
 
 static void wani_scan_help(Session *s) {
+    if(session_display_emit(s,DISPLAY_WANI_TRAVERSAL_HELP))return;
     session_menu_heading(s,"WANI-BBS | Traversal","WANI-BBS | 巡回");
     SESSION_MENU_ITEMS(s,2,{"read [BOARD]","Read articles","通常記事を巡回"},
         {"read -f","Subscribed boards","購読ボードを巡回"},{"open [BOARD]","Open notes","ノートを巡回"},
@@ -72,6 +75,8 @@ static void wani_scan_help(Session *s) {
 }
 
 static void wani_topic_help(Session *s) {
+    if(session_display_emit_menu(s,DISPLAY_WANI_TOPIC_HELP,
+          &(DisplayMenuView){.list={.next=view(s)->topic_next}}))return;
     session_menu_heading(s,"WANI-BBS | TOPIC","WANI-BBS | 伝言板 TOPIC");
     SESSION_MENU_ITEMS(s,2,{"topic","Unread notices","未読を読む"},{"topic all","History","履歴"},
         {"topic $,1","Newest first","新しい順"},{"topic $","Latest and mark read","最新を表示して既読にする"},
@@ -768,24 +773,35 @@ static void topic_request(Session *s,ConferenceAction action,uint32_t id,const c
 static void topic_result(Session *s,const ConferenceReply *reply) {
     WaniUi *u=wani(s);
     switch(reply->action) {
-    case TOPIC_POST: mmm_say(s,"Topic posted.\r\n","ボードトピックに書き込みました。\r\n");return;
-    case TOPIC_DELETE: mmm_say(s,"Topic deleted.\r\n","ボードトピックを削除しました。\r\n");return;
+    case TOPIC_POST:
+        if(!session_display_emit(s,DISPLAY_WANI_TOPIC_POSTED))mmm_say(s,"Topic posted.\r\n","ボードトピックに書き込みました。\r\n");
+        return;
+    case TOPIC_DELETE:
+        if(!session_display_emit(s,DISPLAY_WANI_TOPIC_DELETED))mmm_say(s,"Topic deleted.\r\n","ボードトピックを削除しました。\r\n");
+        return;
     case TOPIC_SEEN:return;
     default:break;
     }
     u->topic_mode=reply->action;u->topic_next=reply->next;
-    mmm_say(s,"WANI-BBS | TOPIC\r\n","WANI-BBS | 伝言板 TOPIC\r\n");
-    if(!reply->count)mmm_say(s,"No topic entries.\r\n","ボードトピックはありません。\r\n");
+    if(!session_display_emit(s,DISPLAY_WANI_TOPIC_HEADING))mmm_say(s,"WANI-BBS | TOPIC\r\n","WANI-BBS | 伝言板 TOPIC\r\n");
+    if(!reply->count && !session_display_emit(s,DISPLAY_WANI_TOPIC_EMPTY))
+        mmm_say(s,"No topic entries.\r\n","ボードトピックはありません。\r\n");
     for(unsigned i=0;i<reply->count;i++) {
         const ConferenceLine *line=&reply->rows.lines[i];
-        char header[40];
-        snprintf(header,sizeof(header),"Topic #%u",line->id);
-        session_menu_wrap(s,header);
-        wani_metadata(s,line->time,line->name);
+        char date[21];
+        wani_date(line->time,date);
+        const DisplayListRow row={.id=line->id,.author=line->name,.date=date};
+        if(!session_display_emit_menu(s,DISPLAY_WANI_TOPIC_ROW,&(DisplayMenuView){.row=&row})) {
+            char header[40];
+            snprintf(header,sizeof(header),"Topic #%u",line->id);
+            session_menu_wrap(s,header);
+            wani_metadata(s,line->time,line->name);
+        }
         session_menu_wrap(s,line->text);
         if(u->topic_latest)break;
     }
-    if(u->topic_next && !u->topic_latest)mmm_say(s,"topic more  Next page\r\n","topic more  続き\r\n");
+    if(u->topic_next && !u->topic_latest && !session_display_emit(s,DISPLAY_WANI_TOPIC_MORE))
+        mmm_say(s,"topic more  Next page\r\n","topic more  続き\r\n");
     if(s->core.closing || !s->core.active) { u->topic_latest=0;return; }
     if(u->topic_latest) {
         u->topic_latest=0;u->topic_next=0;

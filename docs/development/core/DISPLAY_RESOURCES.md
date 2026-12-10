@@ -38,6 +38,7 @@ FreeBSD は `/etc/rc.conf` に追加する。局固有分を使う場合だけ2�
 liner_notes_display_dir="/usr/local/share/liner-notes/display"
 # liner_notes_display_local_dir="/usr/local/etc/liner-notes/display-local"
 # liner_notes_display_ansi="YES"
+# liner_notes_display_theme="contrast"
 # liner_notes_charset="CP932"
 # liner_notes_language="de-AT"  # 登録済みの言語に変更する場合
 ```
@@ -82,6 +83,14 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 サブメニューは `menus/boards.txt`、`board.txt`、`reader.txt`、`mail.txt`、`files.txt`、`chat.txt`、`settings.txt`、`profile.txt`、`admin.txt`、`sigop.txt`、`games.txt`、`news.txt`、`talk.txt`、`file-batch.txt` を使用する。呼び出す画面はUIによって異なる。`mail.txt`、`files.txt`、`settings.txt` の標準日英ファイルはRTBBS以外の9 UIで利用できる。NET-COCKの `settings.txt` は番号方式の会員メニュー、VSではユーザー設定を表示する。WWIVではバッチ待ち行列に `file-batch.txt` を使う。RTBBSのメール・保管庫は既存のコマンド案内を使う。RTBBSのHELP索引は `help/index.txt`。HELPのページ送りが有効な間は、制御コードを除いたテキストを既存ページャーに渡す。外部画面のテキストは端末幅に収まるよう、Unicode文字をまたがずに折り返す。
 
 Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一覧行には `${DOOR_ID}`、`${DOOR_TITLE}`、`${DOOR_SECONDS}` が渡される。これらは現在の会員に許可されたカタログから取得する。起動パスや引数はテンプレートに渡さない。RTBBSのゲーム入力は `menus/game-prompt.txt` を参照し、入力位置にカーソルを残すため末尾を改行せずに書く。RAW・Webコネクタの機械向け出力契約は従来のものを使う。
+
+## 配色
+
+局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持し、再接続時は局の既定値から始める。
+
+`@STYLE TITLE@`、`@STYLE ACCENT@`、`@STYLE WARNING@` は、選択した配色で前景色を設定する。色を元に戻すには `@RESET@` を使う。標準 `themes/default/palette.txt` と `themes/contrast/palette.txt` は、局固有ディレクトリの同じパスに必要な項目だけ置いて変更できる。各行は `TITLE=36` のように指定し、値は `0`（色の指定なし）、`30..37`、`90..97`。重複や範囲外の値は起動前のリソース検査で検出する。
+
+`monochrome` では配色の役割と `FG`・`BG` が出力する色を抑え、許可済みの太字などはANSI有効時に表示する。ANSIを無効にしている接続では、すべての配色で文字だけが表示される。配色は言語タグや通信文字コードから独立している。
 
 ## 掲示板と読書
 
@@ -157,7 +166,7 @@ BIG-Model・絵理香K版・VS・NET-COCKの回線一覧は `lists/peers-heading
 
 `LANG LIST` で選択可能なタグを表示し、`LANG de-AT` で接続中の言語を変更する。RTBBSのメニューか、対応UIの端末設定画面で操作する。会員は `LANG SAVE` でタグを保存できる。保存したタグはUIの種類に依存せず、次回認証後に復元される。未登録になった保存タグは記録を残し、局の既定言語で表示する。既存の接続・表示設定のja/en値も引き続き読める。局の既定値は `--lang de-AT` のように指定する。追加言語を既定値にしている局で外部ファイルが破損した場合は、組み込みの日本語または英語で起動し、診断を残す。
 
-`messages.txt` は1行に `MESSAGE_ID=テンプレート` を書く。対応IDは `LANGUAGE_CHANGED` と `LANGUAGE_ERROR`。例えば `LANGUAGE_CHANGED=表示言語 ${LANGUAGE}` と指定できる。重複IDや未定義のIDは検証エラー。CRLFとLFの両方に対応する。新しいIDを増やすときは呼び出し側の引数契約も定義する。
+`messages.txt` は1行に `MESSAGE_ID=テンプレート` を書く。言語操作は `LANGUAGE_CHANGED`、`LANGUAGE_ERROR`、`LANGUAGE_LIST`、`LANGUAGE_SAVED`、`LANGUAGE_SAVE_ERROR`、`LANGUAGE_LOGIN`。変数は `LANGUAGE`、`LANGUAGE_LIST`、`SAVED_LANGUAGE`。配色操作は `THEME_SELECTED`、`THEME_LIST`、`THEME_ERROR` と変数 `THEME`。RTBBSの共通エラーは `ERROR_COMMAND`、`ERROR_LOGIN`、`ERROR_ADMIN`、`ERROR_FEATURE`。重複IDや未定義のIDは検証エラー。CRLFとLFの両方に対応し、挿入値の再展開は行わない。
 
 ### Adding a language
 

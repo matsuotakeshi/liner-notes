@@ -1,0 +1,7 @@
+@STYLE TITLE@WANI-BBS | TOPIC@RESET@
+  topic          Unread notices@COL 40:80@topic all      History
+  topic $,1      Newest first@COL 40:80@topic $        Latest and mark read
+  topic ID,      History from ID
+  topic -w       Write@COL 40:80@topic -d ID    Delete
+@IF LIST_HAS_MORE@  topic more     Next page
+@ENDIF@

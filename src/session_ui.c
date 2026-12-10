@@ -2,6 +2,7 @@
 #include "board.h"
 #include "chat.h"
 #include "session_io.h"
+#include "session_display.h"
 #include "zmodem_host.h"
 #include "terminal_pager.h"
 #include <string.h>
@@ -173,7 +174,13 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
         return;
     }
     if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.display_language_reply) {
-        session_impl_queue_text(s,completion->text);
+        int rendered=0;
+        if(!*s->connection.connector_token) {
+            if(view.status==SESSION_RESULT_OK)rendered=session_display_emit_menu(s,DISPLAY_LANGUAGE_SAVED,
+                &(DisplayMenuView){.saved_language=completion->display_language});
+            else if(view.status==SESSION_RESULT_FAILED)rendered=session_display_emit(s,DISPLAY_LANGUAGE_SAVE_ERROR);
+        }
+        if(!rendered)session_impl_queue_text(s,completion->text);
         s->ui_binding.active->prompt(s);
         return;
     }

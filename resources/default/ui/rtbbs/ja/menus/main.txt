@@ -1,4 +1,4 @@
-Liner notes — RTBBS 主メニュー
+@STYLE TITLE@Liner notes — RTBBS 主メニュー@RESET@
 =======================================
  [読む・探す]
   B 掲示板         F ファイル保管庫    P プロフィール
