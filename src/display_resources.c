@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=185, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=193, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -78,6 +78,16 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_MAIL_CATEGORY]="menus/category-mail.txt",
     [DISPLAY_NET_CHAT_CATEGORY]="menus/category-chat.txt",
     [DISPLAY_NET_REGISTRATION_CATEGORY]="menus/category-registration.txt",
+    [DISPLAY_NET_LOGIN_DETAIL]="notices/login-detail.txt",
+    [DISPLAY_WANI_DIRECTORY_PROMPT]="menus/directory-prompt.txt",
+    [DISPLAY_WANI_MANAGE_RESULT]="reports/management-line.txt",
+    [DISPLAY_WANI_MANAGE_DENIED]="notices/management-denied.txt",
+    [DISPLAY_WANI_MANAGE_FAILED]="notices/management-failed.txt",
+    [DISPLAY_DOWNLOAD_HISTORY_HEADING]="reports/download-history-heading.txt",
+    [DISPLAY_DOWNLOAD_HISTORY_ROW]="reports/download-history-row.txt",
+    [DISPLAY_DOWNLOAD_STATS_HEADING]="reports/download-stats-heading.txt",
+    [DISPLAY_DOWNLOAD_STATS_ROW]="reports/download-stats-row.txt",
+    [DISPLAY_DOWNLOAD_FOOTER]="reports/download-footer.txt",
     [DISPLAY_SIGN_IN_MENU]="menus/sign-in.txt",
     [DISPLAY_ACTIVITY_LOG_HEADING]="reports/userlog-heading.txt",
     [DISPLAY_ACTIVITY_LOG_ROW]="reports/userlog-row.txt",
@@ -621,6 +631,14 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[182]=(DisplayValue){"REPORT_IS_CRASH",DISPLAY_FLAG,{.flag=activity && activity->event=='X'}};
     values[183]=(DisplayValue){"SEQUENCE_AT",DISPLAY_NUMBER,{.number=reading->sequence_at}};
     values[184]=(DisplayValue){"LIST_SIZE_LIMIT",DISPLAY_NUMBER,{.number=list->size_limit}};
+    values[185]=(DisplayValue){"PREVIOUS_LOGIN",DISPLAY_TEXT,{.text=view->menu.previous_login}};
+    values[186]=(DisplayValue){"CURRENT_LOGIN",DISPLAY_TEXT,{.text=view->menu.current_login}};
+    values[187]=(DisplayValue){"HAS_UNREAD_MAIL",DISPLAY_FLAG,{.flag=view->menu.unread_mail}};
+    values[188]=(DisplayValue){"DIRECTORY_PATH",DISPLAY_TEXT,{.text=view->menu.directory_path}};
+    values[189]=(DisplayValue){"IS_DIRECTORY_INDEX",DISPLAY_FLAG,{.flag=view->menu.directory_index}};
+    values[190]=(DisplayValue){"MANAGEMENT_LINE",DISPLAY_TEXT,{.text=view->menu.management_line}};
+    values[191]=(DisplayValue){"MANAGEMENT_LINE_END",DISPLAY_FLAG,{.flag=view->menu.management_line_end}};
+    values[192]=(DisplayValue){"DOWNLOAD_SEQUENCE",DISPLAY_NUMBER,{.number=row?row->sequence:0}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -897,23 +915,34 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
     return 1;
 }
 
+/* Load these shared defaults only into adapters which use them without an
+ * explicit display directory. Other adapters retain their own stock policy. */
+static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(!strcmp(ui,"wani-bbs"))return screen==DISPLAY_MANAGEMENT_MENU;
+    if(strcmp(ui,"net-cock"))return 0;
+    return (screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
+           (screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_BATCH_COMPLETE);
+}
+
 static int stock_menu(const char *ui,DisplayScreen screen) {
     if(!strcmp(ui,"common"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
     if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
+        (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
         screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
-    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
+    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_DIRECTORY_PROMPT && screen<=DISPLAY_WANI_MANAGE_FAILED) ||
+        (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
         screen==DISPLAY_SIGN_IN_MENU || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_MAIL_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_LOGIN_DETAIL || (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
         screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
         screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_FILE_DESCRIPTION ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_READER_PROMPT ||
@@ -976,12 +1005,17 @@ static int load_catalog(DisplayResources **out,const char *standard,const char *
             if(ui==ui_count)strcpy(directory,"common");
             else snprintf(directory,sizeof(directory),"ui/%s",uis[ui]);
             for(size_t lang=0;lang<next->language_count;lang++)
-                for(DisplayScreen screen=0;screen<=DISPLAY_LANGUAGE_CHANGED;screen++)
-                    if((!stock_only || stock_menu(ui==ui_count?"common":uis[ui],screen)) &&
-                       !load_resource(next,roots[layer],directory,layer,ui,lang,screen)) {
+                for(DisplayScreen screen=0;screen<=DISPLAY_LANGUAGE_CHANGED;screen++) {
+                    const char *name=ui==ui_count?"common":uis[ui];
+                    int shared=stock_only && ui<ui_count && shared_stock_menu(name,screen);
+                    if(stock_only && !shared && !stock_menu(name,screen))continue;
+                    if(!load_resource(next,roots[layer],directory,layer,ui,lang,screen) ||
+                       (shared && !slot(next,layer,ui,lang,screen)->source &&
+                        !load_resource(next,roots[layer],"common",layer,ui,lang,screen))) {
                         display_resources_free(next);
                         return 0;
                     }
+                }
         }
     }
     display_resources_free(*out);

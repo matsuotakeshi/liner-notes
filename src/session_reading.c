@@ -165,8 +165,17 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
         const int rendered=!completion->feedback.failed &&
             (result->kind==OPERATION_PAGE_BOARD_HISTORY?
                 session_rtbbs_board_history_display(s,&result->data.board_history):
-                session_rtbbs_activity_display(s,result));
-        if(!rendered)session_impl_emit(s,completion->text);
+                session_rtbbs_download_display(s,result) || session_rtbbs_activity_display(s,result));
+        if(completion->feedback.download_report_error && session_rtbbs_display_available(s)) {
+            static const MessageId errors[]={
+                [DOWNLOAD_DENIED]=MSG_ERR_VAULT_DENIED,[DOWNLOAD_NOT_FOUND]=MSG_ERR_NO_FILE,
+                [DOWNLOAD_BUSY]=MSG_ERR_VAULT_BUSY,[DOWNLOAD_STORAGE]=MSG_ERR_VAULT_STORAGE,
+                [DOWNLOAD_INVALID]=MSG_ERR_VAULT_SYNTAX,[DOWNLOAD_TICKET]=MSG_ERR_DOWNLOAD_TICKET};
+            unsigned code=(unsigned)completion->feedback.download_report_error;
+            MessageId id=code<sizeof(errors)/sizeof(*errors)?errors[code]:MSG_ERR_DOWNLOAD_REPORT;
+            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,id));
+            session_impl_queue_text(s,"\r\n");
+        } else if(!rendered)session_impl_emit(s,completion->text);
         session_impl_prompt(s);return 1;
     }
 

@@ -77,7 +77,8 @@ int session_impl_service_command(Session *s,char *line) {
             if(*arg) { if(!strncmp(arg+1,"ALL",3) && (!arg[4] || arg[4]==' '))tail=arg+4;else if(!session_impl_number_arg(arg+1,&q.number,&tail))goto invalid;if(*tail && (*tail!=' ' || !session_impl_number_arg(tail+1,&q.cursor,&tail) || *tail))goto invalid; }
             snprintf(q.title,sizeof(q.title),"%u",q.cursor);
         }
-        session_impl_submit(s,&q);
+        if(q.action==VAULT_CMD_BOARDSET)session_impl_submit(s,&q);
+        else session_rtbbs_submit_display(s,&q);
         if(q.action!=VAULT_CMD_BOARDSET && s->core.pending) { report_navigation_begin(&rtbbs(s)->reading.report,q.action==VAULT_CMD_HISTORY?REPORT_FILEHISTORY:REPORT_FILESTATS,q.number,!q.number); }
         return 1;
     }

@@ -1763,7 +1763,7 @@ def check_activity_and_reading(root):
                                              ("board", "members", "catalog", "admins", "local"))
     put(root, "catalog", "1|0|all|member|Workshop\n")
     with closing(Server(runtime, board, members=members, catalog=catalog)) as server:
-        for name in ("operator", "viewer"):
+        for name in ("operator", "viewer", "delegate"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True)
                 if name == "operator":
@@ -1772,6 +1772,11 @@ def check_activity_and_reading(root):
             with closing(Raw(server.port)) as client:
                 auth(client, "operator")
     put(root, "admins", "1\n")
+    with closing(Server(runtime, board, members=members, catalog=catalog, admins=admins)) as seed:
+        with closing(Raw(seed.port)) as client:
+            auth(client, "operator")
+            client.send(b"SIGOP 1 3\n")
+            assert client.line() == b"SIGOP SET 1 3"
     assets = {
         "rtbbs/en/reports/userlog-heading.txt": "Event report fixture\n",
         "rtbbs/en/reports/userlog-row.txt": "Event ${REPORT_EVENT}, member ${REPORT_MEMBER}\n",
@@ -1786,6 +1791,12 @@ def check_activity_and_reading(root):
         "net-cock/en/lists/subscriptions-heading.txt": "NET subscriptions fixture\n",
         "net-cock/en/lists/subscription-row.txt": "Target ${ITEM_ID}: ${ITEM_TITLE}\n",
         "net-cock/en/reader/news-board.txt": "Scanning ${SCAN_POSITION}/${SCAN_TOTAL} #${ITEM_ID}\n",
+        "wani-bbs/en/menus/directory-prompt.txt":
+            "Location ${DIRECTORY_PATH}@IF IS_READING@ read@ENDIF@@IF IS_PAGES@ pages@ENDIF@"
+            "@IF IS_DIRECTORY_INDEX@ index@ENDIF@> @IF IS_MEMBER@@ENDIF@",
+        "wani-bbs/en/notices/management-failed.txt": "Management command unavailable fixture\n",
+        "wani-bbs/en/notices/management-denied.txt": "Management restricted fixture\n",
+        "wani-bbs/en/reports/management-line.txt": "Report ${MANAGEMENT_LINE}@IF MANAGEMENT_LINE_END@\n@ENDIF@",
         "wani-bbs/en/menus/sign-in.txt": "Public welcome fixture\n",
         "wani-bbs/en/menus/boards.txt": "Board directory fixture\n",
         "wani-bbs/en/reader/sequence-position.txt": "Window fixture ${SEQUENCE_AT}\n",
@@ -1851,7 +1862,8 @@ def check_activity_and_reading(root):
         client.until(b"Login> ")
         assert b"Public welcome fixture" in client.cmd("?", b"Login> ")
         client.cmd("login viewer", b"Password> ")
-        client.cmd(PASSWORD, b"/> ")
+        assert b"Location /> " in client.cmd(PASSWORD, b"/> ")
+        assert b"Management restricted fixture" in client.cmd("manage", b"/> ")
         client.cmd("b", b"/board> ")
         assert b"Board directory fixture" in client.cmd("?", b"/board> ")
         client.cmd("cd /", b"/> ")
@@ -1863,6 +1875,25 @@ def check_activity_and_reading(root):
         assert b"Saved excerpt fixture" in client.cmd("S", b"/board/1 read> ")
         assert b"Excerpt bytes" in client.cmd("files", b"/board/1 read> ")
         assert b"A line to save." in client.cmd("type", b"/board/1 read> ")
+
+    with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as admin:
+        admin.until(b"Login> ")
+        admin.cmd("login operator", b"Password> ")
+        admin.cmd(PASSWORD, b"/> ")
+        management=admin.cmd("manage", b"/system/manage> ")
+        assert b"approve USER" in management and b"Location /system/manage> " in management,management
+        info=admin.cmd("info 1", b"/system/manage> ")
+        assert b"Report " in info and b"Workshop" in info,info
+
+    with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as delegate:
+        delegate.until(b"Login> ")
+        delegate.cmd("login delegate", b"Password> ")
+        delegate.cmd(PASSWORD, b"/> ")
+        delegate.cmd("b #1", b"/board/1> ")
+        menu = delegate.cmd("manage", b"/system/manage> ")
+        assert b"inspect NOTE" in menu and b"approve USER" not in menu, menu
+        denied = delegate.cmd("member 1", b"/system/manage> ")
+        assert b"Management command unavailable fixture" in denied and b"Report " not in denied, denied
 
 
 runtime = str(Path(sys.argv[1]).resolve())

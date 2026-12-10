@@ -40,14 +40,11 @@ static void date_text(uint64_t stamp,char out[32]) {
 
 void net_cock_login(Session *s,const OperationResult *r) {
     NetCockUi *u=nc(s);
-    char before[32],now[32],detail[256];
+    char before[32],now[32];
     date_text(s->core.previous_login,before);date_text(u->common.login_at,now);
-    snprintf(detail,sizeof(detail),mmm_local(s,
-        "Previous login: %s\r\nCurrent login:  %s\r\nLevel:          %d\r\n",
-        "前回接続:   %s\r\n今回接続:   %s\r\n会員レベル: %d\r\n"),before,now,r->member_level);
-    session_menu_heading(s,"NET-COCK | Session","NET-COCK | 接続情報");
-    session_menu_wrap(s,detail);
-    if(r->mail_notice)mmm_say(s,"You have unread mail.\r\n","未読メールがあります。\r\n");
+    const MemberRights rights={.level=r->member_level};
+    const DisplayMenuView login={.previous_login=before,.current_login=now,.rights=&rights,.unread_mail=r->mail_notice!=0};
+    session_display_menu_or_notice(s,DISPLAY_NET_LOGIN_DETAIL,&login);
     u->restore_mode=1;
 }
 

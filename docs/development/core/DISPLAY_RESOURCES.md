@@ -229,3 +229,19 @@ RTBBSの主メニューは外部テンプレートと従来のメニューファ
 ### Upgrade and rollback
 
 Back up the service configuration and the site resource directory. Run the new binary's `--check-display-resources` as the service account with the same standard directory, site directory, and language that the service will use. Verify the site menu and password prompt over an interactive connection. A package update replaces the shipped files while preserving the separate site directory. Startup reports invalid site resources and switches to the standard set. To roll back, restore the binary and standard resources from the same previous package and reinstate that version's service configuration and site resources.
+
+### 接続詳細・ディレクトリ入力・ダウンロード履歴
+
+下記のパスは局固有または配布標準のリソースディレクトリを起点とする。言語ごとに必要なファイルだけを局固有ディレクトリに置く。
+
+| 対象 | ファイル | 描画する値・条件 |
+| --- | --- | --- |
+| NET-COCK | `ui/net-cock/<lang>/notices/login-detail.txt` | 認証済みの `USER_NAME`、`PREVIOUS_LOGIN`、`CURRENT_LOGIN`、`MEMBER_LEVEL`、`HAS_UNREAD_MAIL` |
+| NET-COCK転送 | `common/<lang>/notices/transfer-*.txt` | 転送処理が確定した結果に対応するファイルを使う。成功時は `TRANSFER_NUMBER`、`TRANSFER_BYTES`。このUIだけを変更するときは `ui/net-cock/<lang>/notices/` に同名ファイルを置く。 |
+| WANI-BBS | `ui/wani-bbs/<lang>/menus/directory-prompt.txt` | `DIRECTORY_PATH` と `IS_READING`、`IS_PAGES`、`IS_DIRECTORY_INDEX`。入力待ちを同じ行に置くには末尾に改行を入れない。 |
+| WANI-BBS管理 | `common/<lang>/menus/management.txt`、`ui/wani-bbs/<lang>/reports/management-line.txt` | メニューは管理者・SIGOP向け。専用の `menus/admin.txt`・`menus/sigop.txt` も使用可能。認可済みの応答を `MANAGEMENT_LINE` に渡す。長い行を分割した場合は行末でのみ `MANAGEMENT_LINE_END` が有効になる。拒否・失敗の文言は `notices/management-denied.txt`・`notices/management-failed.txt`。 |
+| RTBBS | `ui/rtbbs/<lang>/reports/download-{history,stats}-{heading,row}.txt`、`download-footer.txt` | `FILEHISTORY` は許可された履歴番号 `DOWNLOAD_SEQUENCE`、ファイル番号 `ITEM_ID`、取得者・日時・サイズ・プロトコルを描画する。`FILESTATS` は同じファイル番号と `ROW_DOWNLOADS` を使う。`LIST_NEXT` と `LIST_HAS_MORE` は次ページを表す。 |
+
+### Editing the same screens in English
+
+To change a single terminal UI, copy the relevant English file into the same path under the site directory. NET-COCK selects its receipt from the transfer result; displaying a receipt never completes a transfer. WANI-BBS passes its virtual path and reader mode to the prompt. Password and editor input have separate prompts. Management report values are treated as plain text. RTBBS history is restricted by the vault service; ordinary members can query counts for accessible files. Both reports use the existing `+` command to continue. RAW clients retain their wire format.

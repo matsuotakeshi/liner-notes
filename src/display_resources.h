@@ -281,6 +281,16 @@ typedef enum {
     DISPLAY_WANI_PERSONAL_REPLACED,
     DISPLAY_WANI_PERSONAL_LIMIT,
     DISPLAY_WANI_PERSONAL_INSERT_ERROR,
+    DISPLAY_NET_LOGIN_DETAIL,
+    DISPLAY_WANI_DIRECTORY_PROMPT,
+    DISPLAY_WANI_MANAGE_RESULT,
+    DISPLAY_WANI_MANAGE_DENIED,
+    DISPLAY_WANI_MANAGE_FAILED,
+    DISPLAY_DOWNLOAD_HISTORY_HEADING,
+    DISPLAY_DOWNLOAD_HISTORY_ROW,
+    DISPLAY_DOWNLOAD_STATS_HEADING,
+    DISPLAY_DOWNLOAD_STATS_ROW,
+    DISPLAY_DOWNLOAD_FOOTER,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -313,7 +323,7 @@ typedef struct {
     const char *recipient, *description, *category, *protocol, *sha256;
     const char *action_label, *before, *after;
     uint32_t id, size, parent, file_count;
-    uint64_t downloads;
+    uint64_t downloads,sequence;
     unsigned number, replies, depth;
     int unread, own, truncated, append, active, ascii;
     int writable, category_changed, protocol_changed, transfer_done, copy_done;
@@ -366,6 +376,8 @@ typedef struct {
     const VaultBoard *vault_board;
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
+    const char *previous_login,*current_login,*directory_path,*management_line;
+    int directory_index,unread_mail,management_line_end;
     uint32_t admin_target,conference_room;
     char admin_action;
     int vault_board_extended;

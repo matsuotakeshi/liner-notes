@@ -53,6 +53,7 @@ typedef struct {
     int failed,preferences_saved,checkpoint_saved,seen,ui_profile_saved,display_language_reply,charset_reply,display_theme_reply;
     DoorRequestError door_error;
     char article_access;uint32_t article_access_id;int audit_failed;
+    DownloadOutcome download_report_error;
     int page_found; uint32_t page_next;
     int file_detail,file_board_info,file_menu,file_unlocked,file_copied;
     int batch_match,mail_batch,file_children,file_guide,file_updated,file_board_updated;

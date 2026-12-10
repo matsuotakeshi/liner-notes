@@ -1331,8 +1331,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         session_display_restore_language(s,r->display_language,&m->language);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
-        char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);
-        session_impl_queue_text(s,message);
+        if(!net_cock_active(s)) {
+            char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);
+            session_impl_queue_text(s,message);
+        }
         m->screen=MAIN_SCREEN;
         if(net_cock_active(s))net_cock_login(s,r);
         else if(vs_active(s))vs_enter(s);
@@ -1362,6 +1364,14 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         switch(job) {
         case JOB_AUTH: case JOB_UNLOCK: mmm_say(s,"Authentication or registration denied.\r\n","認証または登録が拒否されました。\r\n");break;
         case JOB_OFF: break;
+        case JOB_TRANSFER:
+            if(net_cock_active(s))session_display_menu_or_notice(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL);
+            else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
+            break;
+        case JOB_MANAGE:
+            if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_FAILED,NULL);
+            else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
+            break;
         case JOB_GAME: mmm_door_result(s,r,NULL);break;
         default: mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");break;
         }
@@ -1494,7 +1504,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         mmm_say(s,"Article draft saved.\r\n","記事の下書きを保存しました。\r\n");break;
     case JOB_NOTE_CHANGE:
         mmm_say(s,"Article updated.\r\n","記事を更新しました。\r\n");break;
-    case JOB_MANAGE: session_impl_queue_text(s,r->text);break;
+    case JOB_MANAGE:
+        if(wani_active(s))wani_manage_result(s,r->text);
+        else session_impl_queue_text(s,r->text);
+        break;
     case JOB_SIGNATURE_EDIT:
         mmm_clear_composition(m);
         strcpy(m->body,r->draft_body);m->signature_editing=1;m->input=INPUT_EDITOR;
@@ -1550,6 +1563,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             int rendered=session_display_render_transfer(s,ready,NULL,text,sizeof(text));
             s->connection.zmodem=1;
             if(rendered)session_impl_queue_text(s,text);
+            else if(net_cock_active(s))session_impl_queue_text(s,message_text(m->language,MSG_MENU_UNAVAILABLE));
             else {
                 if(ready==DISPLAY_TRANSFER_PERSONAL_READY)
                     mmm_say(s,"Start terminal transfer (personal file, one text file, max 10240 bytes).\r\n",
@@ -1729,7 +1743,8 @@ static int personal_receive(Session *s,const char *text,size_t size) {
 static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
     if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
         if(!session_display_emit_transfer(s,ok?DISPLAY_TRANSFER_PERSONAL_RECEIVED:DISPLAY_TRANSFER_PERSONAL_FAILED,NULL)) {
-            if(ok)mmm_say(s,"Personal file received.\r\n","パーソナルファイルを受信しました。\r\n");
+            if(net_cock_active(s))session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+            else if(ok)mmm_say(s,"Personal file received.\r\n","パーソナルファイルを受信しました。\r\n");
             else mmm_say(s,"Personal file receive failed. Existing text kept.\r\n",
                            "パーソナルファイルの受信に失敗しました。元の内容を保持しました。\r\n");
         }
@@ -1739,14 +1754,15 @@ static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int reco
     DisplayScreen screen=ok?DISPLAY_TRANSFER_COMPLETE:session_display_transfer_error(recovery);
     if(!session_display_emit_transfer(s,screen,&(DisplayTransferView){.number=id,.bytes=size})) {
         char text[152];
-        if(ok)snprintf(text,sizeof(text),mmm_local(s,"Transfer complete: %u (%llu bytes).\r\n",
+        if(net_cock_active(s))snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+        else if(ok)snprintf(text,sizeof(text),mmm_local(s,"Transfer complete: %u (%llu bytes).\r\n",
                                               "転送完了: %u (%llu バイト)。\r\n"),id,(unsigned long long)size);
         else if(recovery>0)snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_RECOVERY));
         else snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_FAILED));
         session_impl_queue_text(s,text);
     }
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
-    if(wwiv_active(s))wwiv_transfer_finished(s,ok);
+    else if(wwiv_active(s))wwiv_transfer_finished(s,ok);
     mmm_prompt(s);
 }
 static void transfer_receipt(Session *s,uint32_t file) {

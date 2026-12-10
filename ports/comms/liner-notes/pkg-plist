@@ -557,6 +557,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/menus/sign-in.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/subscription-prompt.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/vault-prompt.txt
+%%DATADIR%%/display/ui/net-cock/en/notices/login-detail.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/news-end.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/read-end.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/read-unavailable.txt
@@ -613,6 +614,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/menus/sign-in.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/subscription-prompt.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/vault-prompt.txt
+%%DATADIR%%/display/ui/net-cock/ja/notices/login-detail.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/news-end.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/read-end.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/read-unavailable.txt
@@ -803,6 +805,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reports/board-history-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/board-history-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/connection-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/download-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/download-history-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/download-history-row.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/download-stats-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/reports/download-stats-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/userlog-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/userlog-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/userstats.txt
@@ -992,6 +999,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reports/board-history-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/board-history-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/connection-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/download-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/download-history-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/download-history-row.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/download-stats-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reports/download-stats-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/userlog-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/userlog-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/userstats.txt
@@ -1107,6 +1119,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/menus/board.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/boards.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/chat.txt
+%%DATADIR%%/display/ui/wani-bbs/en/menus/directory-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/editor-cancel-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/editor-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/editor.txt
@@ -1118,6 +1131,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/menus/sign-in.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/topic-number.txt
 %%DATADIR%%/display/ui/wani-bbs/en/menus/topic-text.txt
+%%DATADIR%%/display/ui/wani-bbs/en/notices/management-denied.txt
+%%DATADIR%%/display/ui/wani-bbs/en/notices/management-failed.txt
 %%DATADIR%%/display/ui/wani-bbs/en/notices/personal-file-insert-error.txt
 %%DATADIR%%/display/ui/wani-bbs/en/notices/personal-file-limit.txt
 %%DATADIR%%/display/ui/wani-bbs/en/notices/personal-file-replaced.txt
@@ -1127,6 +1142,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/notices/topic-posted.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/article-heading.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/sequence-position.txt
+%%DATADIR%%/display/ui/wani-bbs/en/reports/management-line.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/topic.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/traversal.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/lists/article-row.txt
@@ -1141,6 +1157,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/board.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/boards.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/chat.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/menus/directory-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/editor-cancel-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/editor-prompt.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/editor.txt
@@ -1152,6 +1169,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/sign-in.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/topic-number.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/menus/topic-text.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/notices/management-denied.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/notices/management-failed.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/personal-file-insert-error.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/personal-file-limit.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/personal-file-replaced.txt
@@ -1161,6 +1180,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/notices/topic-posted.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/article-heading.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/sequence-position.txt
+%%DATADIR%%/display/ui/wani-bbs/ja/reports/management-line.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/articles-footer.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/articles-heading.txt

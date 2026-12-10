@@ -41,22 +41,25 @@ int wani_prompt(Session *s) {
             session_impl_queue_text(s,u->topic_step==1?"Topic text> ":"Topic number> ");
         return 1;
     }
-    char prompt[128];
+    char path[128];
     static const char *const paths[]={
         [NOTES_SCREEN]="/board", [FILER_SCREEN]="/pool", [GAMES_SCREEN]="/game",
         [TERM_SCREEN]="/system", [MANAGE_SCREEN]="/system/manage", [MAIL_SCREEN]="/system/mail",
         [CHAT_SCREEN]="/chat"
     };
-    if(m->screen==BOARD_SCREEN || m->screen==INDEX_SCREEN || m->screen==OPEN_SCREEN)
-        snprintf(prompt,sizeof(prompt),"/board/%u%s> ",s->core.board,
-                 u->view==WANI_ARTICLE?" read":u->view==WANI_PAGES?" pages":u->view==WANI_INDEX?" index":"");
-    else if(m->screen==FILER_SCREEN && *m->file_path)snprintf(prompt,sizeof(prompt),"/pool/%s> ",m->file_path);
-    else {
-        const char *path=m->screen<=CHAT_SCREEN || m->screen==TERM_SCREEN ||
-                         m->screen==GAMES_SCREEN || m->screen==MANAGE_SCREEN?paths[m->screen]:NULL;
-        snprintf(prompt,sizeof(prompt),"%s> ",path?path:"/");
+    int board=m->screen==BOARD_SCREEN || m->screen==INDEX_SCREEN || m->screen==OPEN_SCREEN;
+    const char *directory=(unsigned)m->screen<sizeof(paths)/sizeof(*paths)?paths[m->screen]:NULL;
+    if(board) {
+        snprintf(path,sizeof(path),"/board/%u",s->core.board);
+        directory=path;
+    } else if(m->screen==FILER_SCREEN && *m->file_path) {
+        snprintf(path,sizeof(path),"/pool/%s",m->file_path);
+        directory=path;
     }
-    session_impl_queue_text(s,prompt);
+    DisplayMenuView menu={.directory_path=directory?directory:"/",
+        .directory_index=board && u->view==WANI_INDEX,
+        .reading={.body=board && u->view==WANI_ARTICLE,.pages=board && u->view==WANI_PAGES}};
+    session_display_menu_or_notice(s,DISPLAY_WANI_DIRECTORY_PROMPT,&menu);
     return 1;
 }
 
@@ -116,10 +119,48 @@ void wani_menu(Session *s,int requested) {
         mmm_extensions_hint(s);
         break;
     }
-    case MANAGE_SCREEN: if(!mmm_custom_submenu(s,screen))mmm_manage_menu(s);break;
+    case MANAGE_SCREEN: wani_manage_menu(s);break;
     case TALK_SCREEN: if(!mmm_custom_submenu(s,screen))mmm_conference_menu(s);break;
     case NEW_SCREEN: case MASH_OTHERS_SCREEN: mmm_custom_submenu(s,screen);break;
     default:break;
+    }
+}
+
+void wani_manage_menu(Session *s) {
+    if(!s->core.admin && !s->core.sigop) {
+        session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_DENIED,NULL);
+        return;
+    }
+    if(!mmm_custom_submenu(s,MANAGE_SCREEN))
+        session_display_menu_or_notice(s,DISPLAY_MANAGEMENT_MENU,NULL);
+}
+
+void wani_manage_result(Session *s,const char *text) {
+    /* Core supplies authorized report records, including multiline article text. */
+    size_t budget=BOARD_REPLY+DISPLAY_OUTPUT_MAX;
+    while(*text && s->core.active && !s->core.closing) {
+        size_t remaining=strcspn(text,"\r\n");
+        size_t ending=text[remaining]=='\r' && text[remaining+1]=='\n'?2:(text[remaining]!=0);
+        do {
+            char piece[4097],out[DISPLAY_OUTPUT_MAX];
+            size_t n=remaining<sizeof(piece)?remaining:sizeof(piece)-1;
+            if(n<remaining) {
+                size_t boundary=n;
+                while(boundary && ((unsigned char)text[boundary]&0xc0)==0x80)boundary--;
+                if(boundary)n=boundary;
+            }
+            memcpy(piece,text,n);piece[n]='\0';
+            text+=n;remaining-=n;
+            const DisplayMenuView menu={.management_line=piece,.management_line_end=!remaining && ending};
+            if(!session_display_render_menu(s,DISPLAY_WANI_MANAGE_RESULT,&menu,1,out,sizeof(out)) ||
+               strlen(out)>budget) {
+                session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+                return;
+            }
+            budget-=strlen(out);
+            session_impl_queue_text(s,out);
+        } while(remaining && s->core.active && !s->core.closing);
+        text+=ending;
     }
 }
 
@@ -815,7 +856,11 @@ static int service(Session *s,const WaniCommand *c) {
     }
     if(m->screen==TERM_SCREEN)
         return mmm_ui_term_command(s,(char *)word,arg);
-    if(m->screen==MANAGE_SCREEN)return mmm_ui_manage_command(s,word,arg);
+    if(m->screen==MANAGE_SCREEN) {
+        if(!s->core.admin && !s->core.sigop)session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_DENIED,NULL);
+        else if(!mmm_ui_manage_command(s,word,arg))session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_FAILED,NULL);
+        return 1;
+    }
     if(m->screen==GAMES_SCREEN) {
         if(!*arg && mmm_number(word,&id))mmm_games(s,id);
         else if(!*word || wani_equal(word,"l"))mmm_games(s,0);
@@ -899,7 +944,10 @@ void wani_line(Session *s,char *line) {
         mmm_ui_shared_command(s,command);return;
     }
     if(wani_equal(word,"protocol")) { if(!mmm_ui_transfer_protocol(s,arg))mmm_bad_service_command(s);return; }
-    if(wani_equal(word,"manage")) { m->screen=MANAGE_SCREEN;mmm_manage_menu(s);return; }
+    if(wani_equal(word,"manage")) {
+        if(s->core.admin || s->core.sigop)m->screen=MANAGE_SCREEN;
+        wani_manage_menu(s);return;
+    }
     if(wani_equal(word,"draft")) { mmm_ui_note_draft_command(s,arg);return; }
     if(wani_equal(word,"type") && !*arg) { session_impl_queue_text(s,m->pfile);session_impl_queue_text(s,"\r\n");return; }
     if(wani_equal(word,"files") && !*arg) {

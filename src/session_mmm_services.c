@@ -385,6 +385,7 @@ void mmm_off(Session *s,int skip) {
 }
 
 void mmm_manage_menu(Session *s) {
+    if(wani_active(s)) { wani_manage_menu(s);return; }
     if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
     if(session_display_emit(s,DISPLAY_MANAGEMENT_MENU))return;
     if(s->ui_binding.active==session_ui_mmm()) { mmm_manage_panel(s);return; }

@@ -120,6 +120,32 @@ static void activity_date(uint64_t stamp,char text[40]) {
     if(!date_display_local(stamp,text,40))strcpy(text,"-");
 }
 
+int session_rtbbs_download_display(Session *s,const OperationPage *page) {
+    int history=page->kind==OPERATION_PAGE_DOWNLOAD_HISTORY;
+    if((!history && page->kind!=OPERATION_PAGE_DOWNLOAD_STATS) || !session_rtbbs_display_available(s))return 0;
+    const DownloadHistory *log=&page->data.download_history;
+    const DownloadStats *stats=&page->data.download_stats;
+    size_t count=history?log->count:stats->count;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][40],text[DISPLAY_OUTPUT_MAX];
+    if(count>DISPLAY_LIST_MAX)return 0;
+    for(size_t i=0;i<count;i++) {
+        if(history) {
+            const DownloadHistoryRow *r=&log->rows[i];
+            activity_date(r->at,dates[i]);
+            rows[i]=(DisplayListRow){.sequence=r->sequence,.id=r->file,.size=r->size,
+                .author=r->subject,.date=dates[i],.protocol=r->protocol};
+        } else rows[i]=(DisplayListRow){.id=stats->rows[i].file,.downloads=stats->rows[i].count};
+    }
+    const DisplayListView view={.next=history?(uint32_t)log->next:stats->next,.show_footer=1};
+    const int paginate=page_lists(s);
+    if(session_display_render_list(s,history?DISPLAY_DOWNLOAD_HISTORY_ROWS:DISPLAY_DOWNLOAD_STATS_ROWS,
+                                  view,rows,count,!paginate,text,sizeof(text)))
+        session_rtbbs_queue_display(s,text,paginate);
+    else session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
+    return 1;
+}
+
 int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
     if(!session_rtbbs_display_available(s))return 0;
     if(page->kind==OPERATION_PAGE_USERSTATS) {

@@ -120,12 +120,16 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         if(response->structured) {
             if(op==VAULT_CMD_HISTORY) {
                 DownloadHistory page;
-                if(download_core_history(&p,id,(uint32_t)cursor,&page)==DOWNLOAD_OK) {
+                f->download_report_error=download_core_history(&p,id,(uint32_t)cursor,&page);
+                if(f->download_report_error==DOWNLOAD_OK) {
+                    f->page_found=1;f->page_next=(uint32_t)page.next;
                     OPERATION_PAGE(response,DOWNLOAD_HISTORY,download_history,page);return;
                 }
             } else {
                 DownloadStats page;
-                if(download_core_stats(store,&p,id,(uint32_t)cursor,&page)==DOWNLOAD_OK) {
+                f->download_report_error=download_core_stats(store,&p,id,(uint32_t)cursor,&page);
+                if(f->download_report_error==DOWNLOAD_OK) {
+                    f->page_found=1;f->page_next=(uint32_t)page.next;
                     OPERATION_PAGE(response,DOWNLOAD_STATS,download_stats,page);return;
                 }
             }

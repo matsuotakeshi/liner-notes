@@ -1,6 +1,7 @@
 """Real Telnet clients share flat and HyperNotes views through the board worker."""
 from contextlib import ExitStack, closing
 from pathlib import Path
+import os
 import re
 import subprocess
 import sys
@@ -53,9 +54,9 @@ def run(binary, vaultctl, dbconvert):
         (legacy / "vault").mkdir(parents=True)
         (vault / "index.dat").rename(legacy / "vault" / "index.dat")
         subprocess.run([dbconvert, db[1], legacy], input="vault/index.dat\n", text=True, check=True)
-        def start(*display_options):
+        def start(*display_options, zhelper=None):
             return Server(binary, notes, members=members, catalog=catalog, admins=admins, vault=vault,
-                          telnet=True, menu=True, language="en", options=db + PROFILE + ["--doors", str(doors), *display_options])
+                          zhelper=zhelper, telnet=True, menu=True, language="en", options=db + PROFILE + ["--doors", str(doors), *display_options])
 
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for user in ("alice", "bob"):
@@ -67,11 +68,12 @@ def run(binary, vaultctl, dbconvert):
         game.chmod(0o700)
         doors.write_text(f"1|0|30|{game}|{root}|Door fixture\n")
 
-        def login(stack, server, user, prompt=MENU):
+        def login(stack, server, user, prompt=MENU, expected=None):
             client = stack.enter_context(closing(Client(server.port)))
             client.until(b"ID> ")
             client.cmd("LOGIN " + user, b"Password> ")
-            assert PASSWORD.encode() not in client.cmd(PASSWORD, prompt)
+            response = client.cmd(PASSWORD, prompt)
+            assert PASSWORD.encode() not in response and (expected is None or expected in response), response
             return client
 
         with ExitStack() as stack:
@@ -209,6 +211,15 @@ def run(binary, vaultctl, dbconvert):
                                ("editor-prompt", "Change body> "),
                                ("file-batch-prompt", "Queue> ")):
             (localized / (screen + ".txt")).write_text(prompt, encoding="utf-8")
+        notices = localized.parent / "notices"
+        notices.mkdir()
+        for name, text in (("login-detail", "Session fixture for ${USER_NAME}: ${CURRENT_LOGIN}"),
+                           ("transfer-complete", "Confirmed fixture ${TRANSFER_NUMBER} ${TRANSFER_BYTES}"),
+                           ("transfer-failed", "Failed receipt fixture")):
+            (notices / (name + ".txt")).write_text(text + "\n", encoding="utf-8")
+        helper = root / "transfer-helper"
+        helper.write_text('#!/bin/sh\nprintf "DONE OK 1 12\\n" >&3\n', encoding="utf-8")
+        helper.chmod(0o700)
         lists = localized.parent / "lists"
         lists.mkdir()
         (lists / "batch-status-row.txt").write_text(
@@ -216,8 +227,8 @@ def run(binary, vaultctl, dbconvert):
         defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
         with ExitStack() as stack:
             server = stack.enter_context(closing(start("--display-dir", str(defaults),
-                                                       "--display-local-dir", str(local))))
-            alice = login(stack, server, "alice", COMMAND)
+                                                       "--display-local-dir", str(local), zhelper=helper if os.name=="posix" else None)))
+            alice = login(stack, server, "alice", COMMAND, b"Session fixture for alice:")
             bob = login(stack, server, "bob")
             assert b"ADMIN " in alice.cmd("EXCOM", COMMAND)
             extension_menu = bob.cmd("EXCOM", MENU)
@@ -240,6 +251,12 @@ def run(binary, vaultctl, dbconvert):
             alice.cmd("S", b"PDS> ")
             assert b"Queue item 1: waiting" in alice.cmd("BATCH L", b"Queue> ")
             alice.cmd("N", b"PDS> ")
+            if os.name == "posix":
+                success = alice.cmd("Z 1", b"PDS> ")
+                assert b"Confirmed fixture 1 12" in success, success
+                helper.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                failure = alice.cmd("Z 1", b"PDS> ")
+                assert b"Failed receipt fixture" in failure and b"Confirmed fixture" not in failure, failure
     print("PASS NET-COCK through Telnet: menus, flat/HyperNotes, P/F, U/I, Topic, Mail, PDS, Door and settings persistence")
 
 

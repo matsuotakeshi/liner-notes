@@ -26,6 +26,8 @@ static inline int wani_active(const Session *s) {
 }
 int wani_prompt(Session *);
 void wani_menu(Session *,int);
+void wani_manage_menu(Session *);
+void wani_manage_result(Session *,const char *);
 void wani_help(Session *,const char *);
 void wani_line(Session *,char *);
 int wani_board_enter(Session *);
