@@ -222,7 +222,10 @@ static void service_result(BoardResult *r) {
             UserlogSessionPage page;
             const char *error=userlog_session_page(r->service_number,r->service_next,all,now_ms(),&page);
             if(error) { r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",error); }
-            else { OPERATION_PAGE(r,USERTABLE,usertable,page); }
+            else {
+                OPERATION_PAGE(r,USERTABLE,usertable,page);
+                r->feedback.page_found=1;r->feedback.page_next=page.next;
+            }
         } else userlog_table(r->service_number,r->service_next,all,now_ms(),r->text,sizeof(r->text));
         return;
     }
@@ -233,7 +236,10 @@ static void service_result(BoardResult *r) {
             const char *error=userlog_snapshot(r->service_number,r->service_next,all,stats,now_ms(),&page);
             if(error) { r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",error); }
             else if(stats) { OPERATION_PAGE(r,USERSTATS,userlog,page); }
-            else { OPERATION_PAGE(r,USERLOG,userlog,page); }
+            else {
+                OPERATION_PAGE(r,USERLOG,userlog,page);
+                r->feedback.page_found=1;r->feedback.page_next=page.next;
+            }
         } else userlog_report(r->service_number,r->service_next,all,stats,now_ms(),r->text,sizeof(r->text));
         return;
     }

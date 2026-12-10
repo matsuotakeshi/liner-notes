@@ -414,11 +414,11 @@ void wani_render_article(Session *s,const OperationContent *entry) {
 int wani_store_personal(Session *s,const char *body,size_t size) {
     MmmUi *m=&wani(s)->common;
     if(size>MMM_PFILE_MAX) {
-        mmm_say(s,"Personal file exceeds 10 KiB.\r\n","一時ファイルの容量を超えます。\r\n");return 0;
+        session_display_menu_or_notice(s,DISPLAY_WANI_PERSONAL_LIMIT,NULL);return 0;
     }
     OPENSSL_cleanse(m->pfile,sizeof(m->pfile));
     if(size)memcpy(m->pfile,body,size);
-    mmm_say(s,"Personal file replaced.\r\n","一時ファイルを置き換えました。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_WANI_PERSONAL_REPLACED,NULL);
     return 1;
 }
 
@@ -448,10 +448,8 @@ void wani_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
     else if(job==JOB_WANI_WINDOW) {
         u->since=r->since;u->until=r->until;
         if(u->traversal)next_target(s);
-        else {
-            char line[112];snprintf(line,sizeof(line),"Sequencer: %llu\r\n",(unsigned long long)r->since);
-            session_impl_queue_text(s,line);
-        }
+        else session_display_menu_or_notice(s,DISPLAY_WANI_SEQUENCE_POSITION,
+            &(DisplayMenuView){.reading={.sequence_at=r->since}});
     } else if(job==JOB_WANI_SCAN && page && page->kind==OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list=&page->data.mmm_scanlist;
         if(u->traversal) {
@@ -459,11 +457,11 @@ void wani_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
             for(unsigned i=0;i<list->count;i++)u->scan[i]=list->rows[i].board;
             request(s,WANI_SEQUENCE_GET,0,0,JOB_WANI_WINDOW);
         } else for(unsigned i=0;i<list->count;i++) {
-            char line[112];snprintf(line,sizeof(line),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-            session_impl_queue_text(s,line);
+            const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+            session_display_menu_or_notice(s,DISPLAY_SUBSCRIPTION_ROW,&(DisplayMenuView){.row=&row});
         }
     } else if(job==JOB_WANI_CONFIG) {
-        mmm_say(s,"Setting saved.\r\n","設定を保存しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_WANI_SETTING_SAVED,NULL);
         if(r->service_action==WANI_VIEW_SET && m->screen==BOARD_SCREEN)wani_board_enter(s);
 
     } else if(job==JOB_WANI_PERSONAL && result.content &&
@@ -544,11 +542,12 @@ static int editor_command(Session *s,char *text) {
     if(!strcmp(text,"S")) { wani_store_personal(s,m->body,strlen(m->body));return 1; }
     if(!strcmp(text,"K")) { wani_store_personal(s,"",0);return 1; }
     if(!strcmp(text,"F")) {
-        char size[64];snprintf(size,sizeof(size),"Personal file: %zu bytes\r\n",strlen(m->pfile));session_impl_queue_text(s,size);return 1;
+        const DisplayListRow row={.size=(uint32_t)strlen(m->pfile)};
+        session_display_menu_or_notice(s,DISPLAY_WANI_PERSONAL_SIZE,&(DisplayMenuView){.row=&row});return 1;
     }
     if(!strcmp(text,"R") || !strcmp(text,"Y")) {
         if(!insert_personal(&d,m->pfile,*text=='Y'))
-            mmm_say(s,"Cannot insert personal file.\r\n","一時ファイルを取り込めません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_WANI_PERSONAL_INSERT_ERROR,NULL);
         return 1;
     }
     if(*text=='E' || (*text && strchr("AUIDLPWQ",*text))) *text=*text=='E'?'r':(char)(*text-'A'+'a');
@@ -943,8 +942,9 @@ void wani_line(Session *s,char *line) {
     if(wani_equal(word,"draft")) { mmm_ui_note_draft_command(s,arg);return; }
     if(wani_equal(word,"type") && !*arg) { session_impl_queue_text(s,m->pfile);session_impl_queue_text(s,"\r\n");return; }
     if(wani_equal(word,"files") && !*arg) {
-        char info[56];snprintf(info,sizeof(info),"Personal file: %zu / %u bytes\r\n",strlen(m->pfile),MMM_PFILE_MAX);
-        session_impl_queue_text(s,info);return;
+        const DisplayListRow row={.size=(uint32_t)strlen(m->pfile)};
+        const DisplayMenuView size={.row=&row,.list={.details=1,.size_limit=MMM_PFILE_MAX}};
+        session_display_menu_or_notice(s,DISPLAY_WANI_PERSONAL_SIZE,&size);return;
     }
     if(wani_equal(word,"edit") && !*arg) {
         mmm_clear_composition(m);strcpy(m->body,m->pfile);m->pfile_editing=1;m->input=INPUT_EDITOR;return;

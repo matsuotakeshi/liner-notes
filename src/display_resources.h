@@ -253,6 +253,28 @@ typedef enum {
     DISPLAY_EDITOR_NUMBERING,
     DISPLAY_EDITOR_MEMO_PROMPT,
     DISPLAY_EDITOR_RETRY_CONFIRM,
+    DISPLAY_ACTIVITY_LOG_HEADING,
+    DISPLAY_ACTIVITY_LOG_ROW,
+    DISPLAY_ACTIVITY_TABLE_HEADING,
+    DISPLAY_ACTIVITY_TABLE_ROW,
+    DISPLAY_ACTIVITY_FOOTER,
+    DISPLAY_ACTIVITY_STATS,
+    DISPLAY_NET_SCAN_BOARD,
+    DISPLAY_NET_SCAN_END,
+    DISPLAY_NET_READ_END,
+    DISPLAY_NET_READ_UNAVAILABLE,
+    DISPLAY_NET_CHILD_BOARDS,
+    DISPLAY_NET_SUBSCRIBE_PROMPT,
+    DISPLAY_NET_SUBSCRIBE_HEADING,
+    DISPLAY_NET_SUBSCRIBE_CURRENT,
+    DISPLAY_NET_SUBSCRIBE_END,
+    DISPLAY_WANI_SEQUENCE_POSITION,
+    DISPLAY_SUBSCRIPTION_ROW,
+    DISPLAY_WANI_SETTING_SAVED,
+    DISPLAY_WANI_PERSONAL_SIZE,
+    DISPLAY_WANI_PERSONAL_REPLACED,
+    DISPLAY_WANI_PERSONAL_LIMIT,
+    DISPLAY_WANI_PERSONAL_INSERT_ERROR,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -266,9 +288,18 @@ typedef struct DisplayResources DisplayResources;
 int display_theme_parse(const char *name,DisplayTheme *);
 const char *display_theme_name(DisplayTheme theme);
 
+typedef struct {
+    uint32_t id,connection,member;
+    uint64_t seconds,count;
+    const char *date,*logout,*transport;
+    char event;
+    int online;
+} DisplayActivityView;
+
 /* Only presentation fields derived from an authorized Core page. All pointers
  * are borrowed until rendering completes. */
 typedef struct {
+    const DisplayActivityView *activity;
     const ArticleBoardRow *board;
     const ArticleSummary *article;
     const char *author, *date, *group, *indent;
@@ -284,7 +315,8 @@ typedef struct {
 
 typedef struct {
     uint32_t parent, next;
-    const char *column_padding, *sender_padding, *path, *query;
+    const char *column_padding, *sender_padding, *path, *query, *timezone;
+    unsigned size_limit;
     unsigned unread_count;
     int mail_sent, search, scoped, news;
     unsigned scan_position, scan_total;
@@ -297,6 +329,7 @@ typedef struct {
     int children, more, parent, flat, body, pages, touring, related, all_boards;
     int news_start, news_response, news_previous, news_base;
     uint32_t scope_board;
+    uint64_t sequence_at;
 } DisplayReadingView;
 
 /* Public display fields from Chat Core's presence snapshot or listing event. */

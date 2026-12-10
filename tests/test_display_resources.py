@@ -1758,10 +1758,114 @@ def check_numbered_categories_and_reports(root):
                     assert b"Settings journal fixture" not in journal and b"Review" not in journal, journal
 
 
+def check_activity_and_reading(root):
+    board, members, catalog, admins, local = (root / name for name in
+                                             ("board", "members", "catalog", "admins", "local"))
+    put(root, "catalog", "1|0|all|member|Workshop\n")
+    with closing(Server(runtime, board, members=members, catalog=catalog)) as server:
+        for name in ("operator", "viewer"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+                if name == "operator":
+                    post(client, "Workshop article", "A line to save.")
+        for _ in range(8):
+            with closing(Raw(server.port)) as client:
+                auth(client, "operator")
+    put(root, "admins", "1\n")
+    assets = {
+        "rtbbs/en/reports/userlog-heading.txt": "Event report fixture\n",
+        "rtbbs/en/reports/userlog-row.txt": "Event ${REPORT_EVENT}, member ${REPORT_MEMBER}\n",
+        "rtbbs/en/reports/usertable-heading.txt": "Session report ${REPORT_TIMEZONE}\n",
+        "rtbbs/en/reports/usertable-row.txt": "Session ${REPORT_CONNECTION}, member ${REPORT_MEMBER} "
+                                            "@IF REPORT_ONLINE@live@ELSE@${REPORT_LOGOUT}@ENDIF@\n",
+        "rtbbs/en/reports/connection-footer.txt": "@IF LIST_HAS_MORE@More fixture ${LIST_NEXT}"
+                                                 "@ELSE@End fixture@ENDIF@\n",
+        "rtbbs/en/reports/userstats.txt": "Usage for ${REPORT_MEMBER}: ${REPORT_COUNT} logins\n",
+        "net-cock/en/reader/article-heading.txt":
+            "Header ${ITEM_ID}: ${ITEM_TITLE} by ${ROW_AUTHOR} (${ITEM_SIZE} bytes)\n",
+        "net-cock/en/lists/subscriptions-heading.txt": "NET subscriptions fixture\n",
+        "net-cock/en/lists/subscription-row.txt": "Target ${ITEM_ID}: ${ITEM_TITLE}\n",
+        "net-cock/en/reader/news-board.txt": "Scanning ${SCAN_POSITION}/${SCAN_TOTAL} #${ITEM_ID}\n",
+        "wani-bbs/en/reader/sequence-position.txt": "Window fixture ${SEQUENCE_AT}\n",
+        "wani-bbs/en/lists/subscription-row.txt": "Subscribed fixture ${ITEM_ID} ${ITEM_TITLE}\n",
+        "wani-bbs/en/notices/personal-file-replaced.txt": "Saved excerpt fixture\n",
+        "wani-bbs/en/notices/personal-file-size.txt": "Excerpt bytes ${ITEM_SIZE}"
+                                                      "@IF LIST_DETAIL@ of ${LIST_SIZE_LIMIT}@ENDIF@\n",
+    }
+    for path, content in assets.items():
+        put(local, "ui/" + path, content)
+
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
+    def terminal(ui):
+        return Server(runtime, board, members=members, catalog=catalog, admins=admins, menu=True,
+                      telnet=True, language="en", options=[*options, "--ui-default", ui, "--ui-allow", ui])
+
+    with closing(terminal("rtbbs")) as server:
+        for name, member in (("operator", 1), ("viewer", 2)):
+            with closing(Client(server.port)) as client:
+                client.until()
+                client.cmd("LOGIN " + name, b"> ")
+                client.cmd(PASSWORD)
+                log = client.cmd("USERLOG")
+                assert b"Event report fixture" in log and f", member {member}".encode() in log, log
+                sessions = client.cmd("USERTABLE")
+                assert b"Session report" in sessions and f", member {member} live".encode() in sessions, sessions
+                usage = client.cmd("USERSTATS")
+                assert f"Usage for {member}: ".encode() in usage and b" logins" in usage, usage
+                if member == 1:
+                    for command, marker in (("USERLOG ALL", b"Event "), ("USERTABLE ALL", b"Session ")):
+                        first = client.cmd(command)
+                        assert re.search(rb"More fixture [1-9]\d*", first), first
+                        next_page = client.cmd("+")
+                        entries = rb"(?m)^" + marker + rb"(\d+), member"
+                        assert re.search(entries, next_page), next_page
+                        assert not (set(re.findall(entries, first)) & set(re.findall(entries, next_page)))
+                    assert b"Usage for 0:" in client.cmd("USERSTATS ALL")
+                else:
+                    for command in ("USERLOG", "USERTABLE", "USERSTATS"):
+                        for scope in ("ALL", "1"):
+                            denied = client.cmd(f"{command} {scope}")
+                            assert b"Administrator privileges are required." in denied, denied
+                            assert b"fixture" not in denied and b"Usage for" not in denied, denied
+
+    with closing(terminal("net-cock")) as server, closing(Client(server.port)) as client:
+        client.until(b"ID> ")
+        client.cmd("LOGIN viewer", b"Password> ")
+        client.cmd(PASSWORD, b"Menu> ")
+        client.cmd("2", b"Menu> ")
+        client.cmd("1", b"Board> ")
+        client.cmd("1", b"Read> ")
+        header = client.cmd("1", b"Read> ")
+        assert b"Header 1: Workshop article by operator" in header and b"A line to save." not in header, header
+        client.cmd("Q", b"Menu> ")
+        client.cmd("MODE COMMAND", b"> ")
+        client.cmd("BSET 1 Y", b"> ")
+        subscriptions = client.cmd("BSET LIST", b"> ")
+        assert b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
+        scan = client.cmd("RNALL N", b"> ")
+        assert b"Scanning 1/1 #1" in scan and b"A line to save." in scan, scan
+
+    with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as client:
+        client.until(b"Login> ")
+        client.cmd("login viewer", b"Password> ")
+        client.cmd(PASSWORD, b"/> ")
+        assert b"Window fixture" in client.cmd("seqset", b"/> ")
+        client.cmd("b #1", b"/board/1> ")
+        client.cmd("S", b"/board/1> ")
+        assert b"Subscribed fixture 1 Workshop" in client.cmd("subscriptions", b"/board/1> ")
+        client.cmd("1", b"/board/1 read> ")
+        assert b"Saved excerpt fixture" in client.cmd("S", b"/board/1 read> ")
+        assert b"Excerpt bytes" in client.cmd("files", b"/board/1 read> ")
+        assert b"A line to save." in client.cmd("type", b"/board/1 read> ")
+
+
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
+with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:
+    check_activity_and_reading(Path(folder))
+
 with tempfile.TemporaryDirectory(prefix="ln-display-categories-reports-") as folder:
     check_numbered_categories_and_reports(Path(folder))
 

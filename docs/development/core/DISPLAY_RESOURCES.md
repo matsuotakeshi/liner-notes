@@ -118,6 +118,10 @@ NET-COCKの番号方式の主画面は `menus/main.txt`、会員カテゴリは 
 
 RTBBSの `reports/board-history-{heading,row,footer}.txt` は `BOARDLOG` の表示を定義する。行には履歴番号 `ITEM_ID`、操作者 `ROW_PARENT_ID`、既定タイムゾーンで書式化した日時 `ROW_DATE`、設定記録 `ROW_DESCRIPTION` を渡す。末尾には継続位置 `LIST_NEXT` と `LIST_HAS_MORE` を渡す。参照範囲や継続位置は従来の操作で決まる。行番号表示の切替通知は `notices/editor-numbering.txt` で変更でき、`EDITOR_NUMBERS` が切替後の状態を表す。
 
+RTBBSの `reports/userlog-{heading,row}.txt`、`reports/usertable-{heading,row}.txt`、`reports/userstats.txt` は認可済みの接続報告を描画する。履歴番号、接続番号、会員番号、日時、利用秒数、ログイン回数は `REPORT_*` として渡す。履歴と一覧の継続表示は `reports/connection-footer.txt` を使う。現在も接続中の場合、`REPORT_ONLINE` が真になる。日時と項目名は日英のテンプレートで調整できる。
+
+NET-COCKの `reader/article-heading.txt` は、本文表示前の題名・日時・著者・バイト数・返信元を扱う。`reader/news-board.txt` では巡回位置・全件数・ボードIDを参照できる。WANI-BBSでは `reader/sequence-position.txt` が `SEQUENCE_AT` を受け取る。一時ファイルの容量表示は `notices/personal-file-size.txt` を使い、詳細表示時は `ITEM_SIZE` と `LIST_SIZE_LIMIT` を参照できる。購読一覧の行は各UIの `lists/subscription-row.txt` を使う。
+
 ## 配色
 
 局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。

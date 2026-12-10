@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=169, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=185, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -79,6 +79,28 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_CHAT_CATEGORY]="menus/category-chat.txt",
     [DISPLAY_NET_REGISTRATION_CATEGORY]="menus/category-registration.txt",
     [DISPLAY_NET_SIGN_IN]="menus/sign-in.txt",
+    [DISPLAY_ACTIVITY_LOG_HEADING]="reports/userlog-heading.txt",
+    [DISPLAY_ACTIVITY_LOG_ROW]="reports/userlog-row.txt",
+    [DISPLAY_ACTIVITY_TABLE_HEADING]="reports/usertable-heading.txt",
+    [DISPLAY_ACTIVITY_TABLE_ROW]="reports/usertable-row.txt",
+    [DISPLAY_ACTIVITY_FOOTER]="reports/connection-footer.txt",
+    [DISPLAY_ACTIVITY_STATS]="reports/userstats.txt",
+    [DISPLAY_NET_SCAN_BOARD]="reader/news-board.txt",
+    [DISPLAY_NET_SCAN_END]="notices/news-end.txt",
+    [DISPLAY_NET_READ_END]="notices/read-end.txt",
+    [DISPLAY_NET_READ_UNAVAILABLE]="notices/read-unavailable.txt",
+    [DISPLAY_NET_CHILD_BOARDS]="menus/child-boards.txt",
+    [DISPLAY_NET_SUBSCRIBE_PROMPT]="menus/subscription-prompt.txt",
+    [DISPLAY_NET_SUBSCRIBE_HEADING]="lists/subscriptions-heading.txt",
+    [DISPLAY_NET_SUBSCRIBE_CURRENT]="lists/subscription-current.txt",
+    [DISPLAY_NET_SUBSCRIBE_END]="notices/subscription-end.txt",
+    [DISPLAY_WANI_SEQUENCE_POSITION]="reader/sequence-position.txt",
+    [DISPLAY_SUBSCRIPTION_ROW]="lists/subscription-row.txt",
+    [DISPLAY_WANI_SETTING_SAVED]="notices/setting-saved.txt",
+    [DISPLAY_WANI_PERSONAL_SIZE]="notices/personal-file-size.txt",
+    [DISPLAY_WANI_PERSONAL_REPLACED]="notices/personal-file-replaced.txt",
+    [DISPLAY_WANI_PERSONAL_LIMIT]="notices/personal-file-limit.txt",
+    [DISPLAY_WANI_PERSONAL_INSERT_ERROR]="notices/personal-file-insert-error.txt",
     [DISPLAY_BOARD_HISTORY_HEADING]="reports/board-history-heading.txt",
     [DISPLAY_BOARD_HISTORY_ROW]="reports/board-history-row.txt",
     [DISPLAY_BOARD_HISTORY_FOOTER]="reports/board-history-footer.txt",
@@ -576,6 +598,23 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[166]=(DisplayValue){"MEMBER_DELETED",DISPLAY_FLAG,{.flag=view->menu.member_removal==4}};
     values[167]=(DisplayValue){"WIDE_MENU",DISPLAY_FLAG,{.flag=view->caps.width>=79}};
     values[168]=(DisplayValue){"EDITOR_NUMBERS",DISPLAY_FLAG,{.flag=view->menu.editor_numbers}};
+    const DisplayActivityView *activity=row?row->activity:NULL;
+    values[169]=(DisplayValue){"REPORT_TIMEZONE",DISPLAY_TEXT,{.text=list->timezone}};
+    values[170]=(DisplayValue){"REPORT_EVENT",DISPLAY_NUMBER,{.number=activity?activity->id:0}};
+    values[171]=(DisplayValue){"REPORT_CONNECTION",DISPLAY_NUMBER,{.number=activity?activity->connection:0}};
+    values[172]=(DisplayValue){"REPORT_MEMBER",DISPLAY_NUMBER,{.number=activity?activity->member:0}};
+    values[173]=(DisplayValue){"REPORT_SECONDS",DISPLAY_NUMBER,{.number=activity?activity->seconds:0}};
+    values[174]=(DisplayValue){"REPORT_COUNT",DISPLAY_NUMBER,{.number=activity?activity->count:0}};
+    values[175]=(DisplayValue){"REPORT_DATE",DISPLAY_TEXT,{.text=activity?activity->date:NULL}};
+    values[176]=(DisplayValue){"REPORT_LOGOUT",DISPLAY_TEXT,{.text=activity?activity->logout:NULL}};
+    values[177]=(DisplayValue){"REPORT_TRANSPORT",DISPLAY_TEXT,{.text=activity?activity->transport:NULL}};
+    values[178]=(DisplayValue){"REPORT_ONLINE",DISPLAY_FLAG,{.flag=activity && activity->online}};
+    values[179]=(DisplayValue){"REPORT_IS_CONNECT",DISPLAY_FLAG,{.flag=activity && activity->event=='C'}};
+    values[180]=(DisplayValue){"REPORT_IS_LOGIN",DISPLAY_FLAG,{.flag=activity && activity->event=='L'}};
+    values[181]=(DisplayValue){"REPORT_IS_LOGOUT",DISPLAY_FLAG,{.flag=activity && activity->event=='O'}};
+    values[182]=(DisplayValue){"REPORT_IS_CRASH",DISPLAY_FLAG,{.flag=activity && activity->event=='X'}};
+    values[183]=(DisplayValue){"SEQUENCE_AT",DISPLAY_NUMBER,{.number=reading->sequence_at}};
+    values[184]=(DisplayValue){"LIST_SIZE_LIMIT",DISPLAY_NUMBER,{.number=list->size_limit}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -853,16 +892,23 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 }
 
 static int stock_menu(const char *ui,DisplayScreen screen) {
-    if(!strcmp(ui,"common") || !strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
+    if(!strcmp(ui,"common"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
+    if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
+        screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
-    if(!strcmp(ui,"wani-bbs"))return screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
+    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
+        screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP || screen==DISPLAY_MAIN_MENU ||
+    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_SUBSCRIBE_END) ||
+        screen==DISPLAY_READER_HEADING ||
+        screen==DISPLAY_SUBSCRIPTION_ROW || screen==DISPLAY_BOARD_LIST_HEADING || screen==DISPLAY_BOARD_LIST_ROW ||
+        (screen>=DISPLAY_ARTICLE_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
+        screen==DISPLAY_NET_COMMAND_HELP || screen==DISPLAY_MAIN_MENU ||
         screen==DISPLAY_NET_BOARDS_CATEGORY || screen==DISPLAY_NET_MAIL_CATEGORY ||
         screen==DISPLAY_NET_CHAT_CATEGORY || screen==DISPLAY_NET_REGISTRATION_CATEGORY || screen==DISPLAY_NET_SIGN_IN ||
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||

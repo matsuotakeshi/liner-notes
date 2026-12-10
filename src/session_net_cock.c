@@ -77,7 +77,7 @@ int net_cock_prompt(Session *s) {
     if(u->restore_mode || u->continuous)return 1;
     switch(u->input) {
     case NC_TITLE_EDIT: mmm_say(s,"New title> ","新しい題名> ");return 1;
-    case NC_SUBSCRIPTION: mmm_say(s,"Subscribe (Y/N/Enter/Q)> ","購読 (Y/N/Enter/Q)> ");return 1;
+    case NC_SUBSCRIPTION: session_display_menu_or_notice(s,DISPLAY_NET_SUBSCRIBE_PROMPT,NULL);return 1;
     case NC_DELETE:
         if(!session_display_emit(s,DISPLAY_DELETE_CONFIRM))
             mmm_say(s,"Delete this item (y/N)> ","この項目を削除しますか (y/N)> ");
@@ -216,13 +216,13 @@ static void scan_board(Session *s) {
             if(q) { q->action=NET_SCAN_COMMIT;q->until=u->until;mmm_submit(s,q,JOB_NET_OPERATION); }
         }
         u->scanning=u->continuous=0;
-        mmm_say(s,"No more new messages.\r\n","新着巡回を終了しました。\r\n");home(s);return;
+        session_display_menu_or_notice(s,DISPLAY_NET_SCAN_END,NULL);home(s);return;
     }
-    char id[16],position[100];
-    snprintf(id,sizeof(id),"#%u",u->scan_boards[u->scan_index++]);
-    snprintf(position,sizeof(position),mmm_local(s,"News board %u/%u  %s","新着巡回 %u/%u  %s"),
-             u->scan_index,u->scan_count,id);
-    session_menu_wrap(s,position);
+    const DisplayListRow row={.id=u->scan_boards[u->scan_index++]};
+    const DisplayMenuView scan={.row=&row,.list={.scan_position=u->scan_index,.scan_total=u->scan_count}};
+    session_display_menu_or_notice(s,DISPLAY_NET_SCAN_BOARD,&scan);
+    char id[16];
+    snprintf(id,sizeof(id),"#%u",row.id);
     choose_board(s,id,0);
 }
 
@@ -232,7 +232,8 @@ void net_cock_board(Session *s) {
     u->common.screen=OPEN_SCREEN;
     if(u->write_board) { u->write_board=0;mmm_ui_prepare_post(s,0); }
     else {
-        if(!u->scanning && u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
+        if(!u->scanning && u->common.board_has_children)
+            session_display_menu_or_notice(s,DISPLAY_NET_CHILD_BOARDS,NULL);
         flat_page(s,0,0,u->scanning?NC_HEADER_BODY:NC_HEADERS);
     }
 }
@@ -244,40 +245,20 @@ void net_cock_boards(Session *s,const ArticleBoardsPage *page) {
         m->rows[i]=page->rows[i].id;
         m->listed_groups|=page->rows[i].has_children;
     }
-    if(session_display_emit_boards(s,page,m->parent,0)) { net_cock_menu(s,1);return; }
-    if(m->parent)session_menu_heading(s,"Boards in group","グループ内の掲示板");
-    else session_menu_heading(s,"Board groups","ボードグループ");
-    if(!page->count)mmm_say(s,"No available boards.\r\n","選べる掲示板はありません。\r\n");
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleBoardRow *row=&page->rows[i];
-        char text[128];
-        const char *mark=row->has_children?" [+]":"";
-        if(!m->parent && row->has_children)
-            snprintf(text,sizeof(text),"%u/%c  #%u  %s%s\r\n",i+1,'A'+(int)i,row->id,row->title,mark);
-        else snprintf(text,sizeof(text),"%u  #%u  %s%s\r\n",i+1,row->id,row->title,mark);
-        session_menu_wrap(s,text);
-    }
+    if(!session_display_emit_boards(s,page,m->parent,0))
+        session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
     net_cock_menu(s,1);
 }
 
 static void read_header(Session *s,const OperationContent *c) {
-    NetCockUi *u=nc(s);
-    char date[32],line[384];
+    char date[32],text[DISPLAY_OUTPUT_MAX];
     date_text(c->at,date);
-    snprintf(line,sizeof(line),"[%s #%u]",u->common.board_title,c->id);
-    session_menu_wrap(s,line);
-    snprintf(line,sizeof(line),mmm_local(s,"Date:    %s","日時: %s"),date);
-    session_menu_wrap(s,line);
-    snprintf(line,sizeof(line),mmm_local(s,"Subject: %s","題名: %s"),c->title);
-    session_menu_wrap(s,line);
-    snprintf(line,sizeof(line),mmm_local(s,"Size:    %zu bytes","本文: %zu バイト"),c->size);
-    session_menu_wrap(s,line);
-    snprintf(line,sizeof(line),mmm_local(s,"From:    %s","投稿: %s"),c->author);
-    session_menu_wrap(s,line);
-    if(c->parent) {
-        snprintf(line,sizeof(line),mmm_local(s,"Reply to #%u","返信元 #%u"),c->parent);
-        session_menu_wrap(s,line);
-    }
+    const DisplayListRow row={.id=c->id,.parent=c->parent,.title=c->title,.author=c->author,
+        .date=date,.size=(uint32_t)c->size};
+    const DisplayMenuView heading={.row=&row,.reading={.title=nc_view(s)->common.board_title,.parent=c->parent!=0}};
+    if(session_display_render_menu(s,DISPLAY_READER_HEADING,&heading,1,text,sizeof(text)))
+        session_menu_wrap(s,text);
+    else session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
 }
 
 static void show_page(Session *s,const ArticlePage *page) {
@@ -286,7 +267,7 @@ static void show_page(Session *s,const ArticlePage *page) {
     if(!page->count) {
         if(page->next)flat_page(s,page->next,u->direction,u->page);
         else if(u->scanning)scan_board(s);
-        else { u->continuous=0;mmm_say(s,"No more messages.\r\n","表示できるメッセージはありません。\r\n"); }
+        else { u->continuous=0;session_display_menu_or_notice(s,DISPLAY_NET_READ_END,NULL); }
         return;
     }
     if(u->page==NC_HEADERS || u->page==NC_HEADER_BODY) {
@@ -301,16 +282,11 @@ static void show_page(Session *s,const ArticlePage *page) {
         rows[i]=(DisplayListRow){.article=article,.date=dates[i],
             .author=u->page==NC_LIST_NAMES?article->author:NULL};
     }
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},rows,page->count))return;
-    session_menu_heading(s,"Article titles","記事の題名一覧");
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleSummary *a=&page->rows[i];char line[180],date[32];
-        date_text(a->created,date);
-        snprintf(line,sizeof(line),"#%u  %s  %s%s%s\r\n",a->id,date,a->title,
-                 u->page==NC_LIST_NAMES?"  ":"",u->page==NC_LIST_NAMES?a->author:"");
-        session_menu_wrap(s,line);
-    }
-    if(u->list_cursor)mmm_say(s,"more  Next page\r\n","more  次ページ\r\n");
+    char text[DISPLAY_OUTPUT_MAX];
+    if(session_display_render_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},
+                                   rows,page->count,1,text,sizeof(text)))
+        session_menu_wrap(s,text);
+    else session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
 }
 
 static void next_article(Session *s) {
@@ -916,20 +892,19 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
             for(unsigned i=0;i<list->count;i++)u->scan_boards[i]=list->rows[i].board;
             scan_board(s);
         } else {
-            session_menu_heading(s,"News subscriptions","新着巡回の対象");
-            mmm_say(s,"BSET BOARD Y|N\r\n","BSET 掲示板番号 Y|N\r\n");
+            session_display_menu_or_notice(s,DISPLAY_NET_SUBSCRIBE_HEADING,NULL);
             for(unsigned i=0;i<list->count;i++) {
-                char line[110];snprintf(line,sizeof(line),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-                session_menu_wrap(s,line);
+                const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+                session_display_menu_or_notice(s,DISPLAY_SUBSCRIPTION_ROW,&(DisplayMenuView){.row=&row});
             }
         }
     } else if(r->service_action==NET_SUBSCRIPTION_NEXT) {
         if(!r->service_number) {
-            u->input=NC_IDLE;mmm_say(s,"End of board settings.\r\n","購読設定を終了しました。\r\n");
+            u->input=NC_IDLE;
+            session_display_menu_or_notice(s,DISPLAY_NET_SUBSCRIBE_END,NULL);
         } else {
-            char row[sizeof(r->service_text)+32];
-            snprintf(row,sizeof(row),"#%u %s [%c]\r\n",r->service_number,r->service_text,r->service_next?'Y':'N');
-            session_menu_wrap(s,row);
+            const DisplayListRow row={.id=r->service_number,.title=r->service_text,.active=r->service_next!=0};
+            session_display_menu_or_notice(s,DISPLAY_NET_SUBSCRIBE_CURRENT,&(DisplayMenuView){.row=&row});
             u->subscription_board=r->service_number;u->input=NC_SUBSCRIPTION;
         }
     } else if(r->service_action==NET_SUBSCRIBE && u->input==NC_SUBSCRIPTION) {
@@ -994,7 +969,7 @@ void net_cock_result(Session *s,MmmJob job,const OperationResult *r,SessionResul
             OperationRequest *q=mmm_request(s,'s');
             if(q) { q->number=content->id;if(mmm_submit(s,q,JOB_NET_SEEN))break; }
             u->continuous=u->scanning=0;
-        } else { u->continuous=u->scanning=0;mmm_say(s,"Message unavailable.\r\n","メッセージを表示できません。\r\n"); }
+        } else { u->continuous=u->scanning=0;session_display_menu_or_notice(s,DISPLAY_NET_READ_UNAVAILABLE,NULL); }
         break;
     case JOB_NET_SEEN: if(!u->continuous)next_article(s);break;
     case JOB_NET_OPERATION: setting_result(s,r,page);break;

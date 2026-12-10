@@ -116,6 +116,56 @@ int session_rtbbs_board_history_display(Session *s,const CatalogHistory *history
     return 1;
 }
 
+static void activity_date(uint64_t stamp,char text[40]) {
+    if(!date_display_local(stamp,text,40))strcpy(text,"-");
+}
+
+int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
+    if(!session_rtbbs_display_available(s))return 0;
+    if(page->kind==OPERATION_PAGE_USERSTATS) {
+        const UserlogReport *stats=&page->data.userlog;
+        char date[40];
+        activity_date(stats->last,date);
+        const DisplayActivityView activity={.member=stats->user,.seconds=stats->seconds,.count=stats->logins,.date=date};
+        const DisplayListRow row={.activity=&activity};
+        session_display_menu_or_notice(s,DISPLAY_ACTIVITY_STATS,&(DisplayMenuView){.row=&row});
+        return 1;
+    }
+    const int table=page->kind==OPERATION_PAGE_USERTABLE;
+    if(!table && page->kind!=OPERATION_PAGE_USERLOG)return 0;
+    const unsigned count=table?page->data.usertable.count:page->data.userlog.count;
+    if(count>DISPLAY_LIST_MAX)return 0;
+
+    DisplayActivityView activity[DISPLAY_LIST_MAX];
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][2][40];
+    for(unsigned i=0;i<count;i++) {
+        if(table) {
+            const UserlogSessionRow *source=&page->data.usertable.rows[i];
+            activity_date(source->login_at,dates[i][0]);
+            activity_date(source->logout_at,dates[i][1]);
+            activity[i]=(DisplayActivityView){.connection=source->connection,.member=source->user,
+                .seconds=source->seconds,.count=source->ordinal,.date=dates[i][0],.logout=dates[i][1],
+                .transport=source->transport,.online=source->logout_at==0};
+        } else {
+            const UserlogRow *source=&page->data.userlog.rows[i];
+            activity_date(source->at,dates[i][0]);
+            activity[i]=(DisplayActivityView){.id=source->id,.connection=source->connection,.member=source->user,
+                .seconds=source->seconds,.date=dates[i][0],.event=source->kind};
+        }
+        rows[i]=(DisplayListRow){.activity=&activity[i]};
+    }
+    const DisplayListKind kind=table?DISPLAY_ACTIVITY_TABLE_ROWS:DISPLAY_ACTIVITY_LOG_ROWS;
+    const DisplayListView view={.next=table?page->data.usertable.next:page->data.userlog.next,
+        .show_footer=!table,.timezone=date_zone()};
+    const int paginate=page_lists(s);
+    char text[CONTENT_DISPLAY];
+    if(session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))
+        session_rtbbs_queue_display(s,text,paginate);
+    else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
+    return 1;
+}
+
 void session_rtbbs_emit(Session *s,const char *text) {
     char formatted[CONTENT_DISPLAY];
     if(rtbbs(s)->presentation.ui.enabled) {
