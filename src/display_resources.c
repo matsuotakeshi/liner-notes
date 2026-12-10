@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=53 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=73 };
 
 typedef struct {
     char *source;
@@ -49,7 +49,12 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BOARD_LIST_HEADING]="lists/boards-heading.txt", [DISPLAY_BOARD_LIST_ROW]="lists/board-row.txt",
     [DISPLAY_BOARD_LIST_FOOTER]="lists/boards-footer.txt",
     [DISPLAY_ARTICLE_LIST_HEADING]="lists/articles-heading.txt", [DISPLAY_ARTICLE_LIST_ROW]="lists/article-row.txt",
-    [DISPLAY_ARTICLE_LIST_FOOTER]="lists/articles-footer.txt"
+    [DISPLAY_ARTICLE_LIST_FOOTER]="lists/articles-footer.txt",
+    [DISPLAY_TREE_HEADING]="lists/tree-heading.txt", [DISPLAY_TREE_ROW]="lists/tree-row.txt",
+    [DISPLAY_TREE_FOOTER]="lists/tree-footer.txt", [DISPLAY_SCAN_HEADING]="lists/scan-heading.txt",
+    [DISPLAY_SCAN_ROW]="lists/scan-row.txt", [DISPLAY_SCAN_FOOTER]="lists/scan-footer.txt",
+    [DISPLAY_APPEND_HEADING]="reader/append-heading.txt", [DISPLAY_APPEND_END]="reader/append-end.txt",
+    [DISPLAY_APPEND_PROMPT]="reader/append-prompt.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -112,7 +117,8 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[36]=(DisplayValue){"LIST_CAN_CONTINUE",DISPLAY_FLAG,{.flag=list->continuation}};
     values[37]=(DisplayValue){"ROW_NUMBER",DISPLAY_NUMBER,{.number=row?row->number:0}};
     values[38]=(DisplayValue){"ITEM_ID",DISPLAY_NUMBER,{.number=board?board->id:article?article->id:0}};
-    values[39]=(DisplayValue){"ITEM_TITLE",DISPLAY_TEXT,{.text=board?board->title:article?article->title:NULL}};
+    const char *title=row && row->title?row->title:board?board->title:article?article->title:NULL;
+    values[39]=(DisplayValue){"ITEM_TITLE",DISPLAY_TEXT,{.text=title}};
     values[40]=(DisplayValue){"ROW_HAS_CHILDREN",DISPLAY_FLAG,{.flag=board && board->has_children}};
     values[41]=(DisplayValue){"ROW_HAS_UNREAD_COUNT",DISPLAY_FLAG,{.flag=board && board->unread_known}};
     values[42]=(DisplayValue){"ROW_UNREAD_COUNT",DISPLAY_NUMBER,{.number=board?board->unread:0}};
@@ -126,6 +132,26 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[50]=(DisplayValue){"ROW_HAS_AUTHOR",DISPLAY_FLAG,{.flag=row && row->author && *row->author}};
     values[51]=(DisplayValue){"ROW_HAS_PARENT",DISPLAY_FLAG,{.flag=article && article->parent}};
     values[52]=(DisplayValue){"LIST_IS_FLAT",DISPLAY_FLAG,{.flag=list->flat}};
+    values[53]=(DisplayValue){"ROW_WRITABLE",DISPLAY_FLAG,{.flag=board && board->writable}};
+    values[54]=(DisplayValue){"ROW_DEPTH",DISPLAY_NUMBER,{.number=row?row->depth:0}};
+    values[55]=(DisplayValue){"ROW_DEEP",DISPLAY_FLAG,{.flag=row && row->depth>12}};
+    values[56]=(DisplayValue){"ITEM_BOARD",DISPLAY_NUMBER,{.number=article?article->board:0}};
+    values[57]=(DisplayValue){"ROW_NUMBER_TEXT",DISPLAY_TEXT,{.text=row?row->number_text:NULL}};
+    values[58]=(DisplayValue){"ROW_CLOCK",DISPLAY_TEXT,{.text=row?row->clock:NULL}};
+    values[59]=(DisplayValue){"ROW_FULL_AUTHOR",DISPLAY_TEXT,{.text=row?row->full_author:NULL}};
+    values[60]=(DisplayValue){"ROW_HAS_FULL_AUTHOR",DISPLAY_FLAG,{.flag=row && row->full_author}};
+    values[61]=(DisplayValue){"ROW_TRUNCATED",DISPLAY_FLAG,{.flag=row && row->truncated}};
+    values[62]=(DisplayValue){"ROW_IS_APPEND",DISPLAY_FLAG,{.flag=row && row->append}};
+    values[63]=(DisplayValue){"LIST_COMPACT",DISPLAY_FLAG,{.flag=list->compact}};
+    values[64]=(DisplayValue){"LIST_DETAIL",DISPLAY_FLAG,{.flag=list->details}};
+    values[65]=(DisplayValue){"LIST_COLUMN_PADDING",DISPLAY_TEXT,{.text=list->column_padding}};
+    values[66]=(DisplayValue){"LIST_SENDER_PADDING",DISPLAY_TEXT,{.text=list->sender_padding}};
+    values[67]=(DisplayValue){"LIST_IS_SCAN",DISPLAY_FLAG,{.flag=list->scan}};
+    values[68]=(DisplayValue){"SCAN_ALL",DISPLAY_FLAG,{.flag=list->scan_all}};
+    values[69]=(DisplayValue){"SCAN_SUBTREE",DISPLAY_FLAG,{.flag=list->scan_subtree}};
+    values[70]=(DisplayValue){"SCAN_HAS_PROGRESS",DISPLAY_FLAG,{.flag=list->scan_total!=0}};
+    values[71]=(DisplayValue){"SCAN_POSITION",DISPLAY_NUMBER,{.number=list->scan_position}};
+    values[72]=(DisplayValue){"SCAN_TOTAL",DISPLAY_NUMBER,{.number=list->scan_total}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

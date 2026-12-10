@@ -133,23 +133,33 @@ int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
 }
 
-int session_display_emit_list(Session *s,DisplayListKind kind,DisplayListView view,
-                              const DisplayListRow *rows,size_t count) {
-    if(count>DISPLAY_LIST_MAX)return 0;
-    const DisplayScreen heading=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_HEADING:DISPLAY_ARTICLE_LIST_HEADING;
-    const DisplayScreen row=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_ROW:DISPLAY_ARTICLE_LIST_ROW;
-    const DisplayScreen footer=kind==DISPLAY_BOARD_ROWS?DISPLAY_BOARD_LIST_FOOTER:DISPLAY_ARTICLE_LIST_FOOTER;
+int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView view,
+                                const DisplayListRow *rows,size_t count,int ansi,char *text,size_t capacity) {
+    static const struct { DisplayScreen heading,row,footer; } screens[]={
+        [DISPLAY_BOARD_ROWS]={DISPLAY_BOARD_LIST_HEADING,DISPLAY_BOARD_LIST_ROW,DISPLAY_BOARD_LIST_FOOTER},
+        [DISPLAY_ARTICLE_ROWS]={DISPLAY_ARTICLE_LIST_HEADING,DISPLAY_ARTICLE_LIST_ROW,DISPLAY_ARTICLE_LIST_FOOTER},
+        [DISPLAY_TREE_ROWS]={DISPLAY_TREE_HEADING,DISPLAY_TREE_ROW,DISPLAY_TREE_FOOTER},
+        [DISPLAY_SCAN_ROWS]={DISPLAY_SCAN_HEADING,DISPLAY_SCAN_ROW,DISPLAY_SCAN_FOOTER}};
+    if(count>DISPLAY_LIST_MAX || (unsigned)kind>=sizeof(screens)/sizeof(*screens))return 0;
+    if(capacity>DISPLAY_OUTPUT_MAX)capacity=DISPLAY_OUTPUT_MAX;
     DisplayMenuView menu={.list=view,.row_count=count};
-    char text[DISPLAY_OUTPUT_MAX];
-    if(!render(s,heading,&menu,1,text,sizeof(text)))return 0;
+    if(!render(s,screens[kind].heading,&menu,ansi,text,capacity))return 0;
     size_t used=strlen(text);
     for(size_t i=0;i<count;i++) {
         menu.row=&rows[i];
-        if(!render(s,row,&menu,1,text+used,sizeof(text)-used))return 0;
+        if(!render(s,screens[kind].row,&menu,ansi,text+used,capacity-used))return 0;
         used+=strlen(text+used);
     }
     menu.row=NULL;
-    if(view.next && !render(s,footer,&menu,1,text+used,sizeof(text)-used))return 0;
+    if(view.next || view.show_footer)
+        return render(s,screens[kind].footer,&menu,ansi,text+used,capacity-used);
+    return 1;
+}
+
+int session_display_emit_list(Session *s,DisplayListKind kind,DisplayListView view,
+                              const DisplayListRow *rows,size_t count) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if(!session_display_render_list(s,kind,view,rows,count,1,text,sizeof(text)))return 0;
     session_impl_queue_text(s,text);
     return 1;
 }

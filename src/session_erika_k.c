@@ -47,9 +47,10 @@ int erika_prompt(Session *s) {
     else if(u->prompt==ERIKA_TELEGRAM)mmm_say(s,"Telegram> ","電文 / Telegram> ");
     else if(u->prompt==ERIKA_CALL_SCREEN)mmm_say(s,"CALL> ","CALL> ");
     else if(u->prompt==ERIKA_CHAT_PICK)mmm_say(s,"Room> ","部屋 / Room> ");
-    else if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE)
-        mmm_say(s,"More [Enter/Q]> ","続き [Enter/Q]> ");
-    else if(u->prompt==ERIKA_PASS_OLD)mmm_say(s,"Current password> ","現在のパスワード> ");
+    else if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE) {
+        if(!session_display_emit(s,DISPLAY_APPEND_PROMPT))
+            mmm_say(s,"More [Enter/Q]> ","続き [Enter/Q]> ");
+    } else if(u->prompt==ERIKA_PASS_OLD)mmm_say(s,"Current password> ","現在のパスワード> ");
     else if(u->prompt==ERIKA_PASS_NEW)mmm_say(s,"New password> ","新しいパスワード> ");
     else if(u->prompt==ERIKA_PASS_REPEAT)mmm_say(s,"Repeat new password> ","新しいパスワードの再入力> ");
     else if(u->prompt==ERIKA_MAIL_TO)mmm_say(s,"To> ","宛先 / To> ");

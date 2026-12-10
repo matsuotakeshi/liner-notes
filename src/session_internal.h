@@ -19,6 +19,7 @@ static inline const SessionRtbbsState *rtbbs_const(const Session *s) { return (c
 void session_rtbbs_result(Session *,const OperationResult *,SessionResultView,uint64_t,int);
 void session_rtbbs_tick(Session *,uint64_t);
 void session_rtbbs_emit(Session *,const char *);
+int session_rtbbs_catalog_display(Session *,const OperationPage *);
 void session_rtbbs_prompt(Session *);
 void session_rtbbs_menu(Session *,int);
 void session_rtbbs_help(Session *,const char *);

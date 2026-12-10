@@ -130,15 +130,19 @@ static void finished_thread(Session *s) {
     u->advance=ERIKA_ADVANCE_NONE;
     if(u->reading==ERIKA_READING_SCAN) {
         u->prompt=ERIKA_THREAD_MORE;
-        mmm_say(s,"End of thread. Enter: continue scan / Q: stop\r\n","スレッドの末尾です。Enter: 巡回を続ける / Q: 中断\r\n");
+        DisplayMenuView view={.reading={.touring=1,.body=u->thread_displayed}};
+        if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&view))
+            mmm_say(s,"End of thread. Enter: continue scan / Q: stop\r\n","スレッドの末尾です。Enter: 巡回を続ける / Q: 中断\r\n");
     } else {
         if(!u->thread_displayed) {
             erika_stop(s);
-            mmm_say(s,"No visible articles from that position.\r\n","その位置から表示できる記事はありません。\r\n");
+            if(!session_display_emit(s,DISPLAY_APPEND_END))
+                mmm_say(s,"No visible articles from that position.\r\n","その位置から表示できる記事はありません。\r\n");
             return;
         }
         u->reading=ERIKA_READING_NONE;
-        mmm_say(s,"End of thread. APPEND adds a reply.\r\n","スレッドの末尾です。APPEND で返信できます。\r\n");
+        if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&(DisplayMenuView){.reading={.body=1}}))
+            mmm_say(s,"End of thread. APPEND adds a reply.\r\n","スレッドの末尾です。APPEND で返信できます。\r\n");
     }
 }
 
@@ -174,11 +178,16 @@ static void render_body_page(Session *s) {
 
 static void render_body(Session *s,const OperationContent *item,const char *body) {
     ErikaUi *u=erika_state(s);
-    char heading[230],date[32];
-    const char *kind=item->id==u->thread_id?"BASE":"APPEND";
-    snprintf(heading,sizeof(heading),"--- %s #%u ---\r\n%s\r\n%s: %s   %s\r\n",kind,item->id,
-             item->title,mmm_local(s,"From","投稿者"),item->author,erika_date(item->at,date));
-    session_menu_wrap(s,heading);
+    char date[32];
+    ArticleSummary article={.id=item->id,.board=item->board,.parent=item->parent};
+    DisplayListRow row={.article=&article,.title=item->title,.author=item->author,
+        .date=erika_date(item->at,date),.append=item->id!=u->thread_id};
+    if(!session_display_emit_menu(s,DISPLAY_APPEND_HEADING,&(DisplayMenuView){.row=&row})) {
+        char heading[230];
+        snprintf(heading,sizeof(heading),"--- %s #%u ---\r\n%s\r\n%s: %s   %s\r\n",
+                 row.append?"APPEND":"BASE",item->id,item->title,mmm_local(s,"From","投稿者"),item->author,row.date);
+        session_menu_wrap(s,heading);
+    }
     u->delivered_id=item->id;
     u->thread_displayed=1;
     if(u->shared.pager) {

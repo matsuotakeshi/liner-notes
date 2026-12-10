@@ -223,6 +223,77 @@ def check_board_and_reader_overrides(root):
         assert b"Visible article body" in client.cmd(str(article), b"Read: ")
 
 
+def check_special_lists(root):
+    catalog = root / "catalog"
+    put(root, "catalog", "1|0|all|member|General\n2|1|all|member|Public child\n"
+        "3|1|g7|g7|Hidden child\n")
+    password = "reader-test-only-8721"
+    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog)) as server, \
+            closing(Raw(server.port)) as client:
+        auth(client, "reader", create=True, password=password)
+        article = post(client, "List fixture", "Visible article body")
+        reply = post(client, "Reply fixture", "Visible reply body", article)
+        client.send(b"BOARDS\r\n")
+        client.expect(b"BOARDS")
+        general, child = client.line(), client.line()
+        assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), general
+        assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), child
+        client.expect(b"END NEXT 0")
+        client.send(f"TREE {article}\r\n".encode())
+        client.expect(f"TREE {article}".encode())
+        client.expect(f"#{article} parent=0 depth=0 List fixture".encode())
+        client.expect(f"  #{reply} parent={article} depth=1 Reply fixture".encode())
+        client.expect(b"END NEXT 0")
+
+    local = root / "local"
+    put(local, "ui/rtbbs/en/lists/board-row.txt", "Slot ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/lists/tree-row.txt", "Branch ${ITEM_ID} at ${ROW_DEPTH}: ${ITEM_TITLE}\n")
+    put(local, "ui/big-model/en/lists/article-row.txt",
+        "Entry ${ROW_NUMBER_TEXT} ${ROW_CLOCK} ${ITEM_TITLE}\n")
+    put(local, "ui/erika-k/en/reader/append-heading.txt",
+        "@IF ROW_IS_APPEND@Appendix@ELSE@Base@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, "ui/erika-k/en/reader/append-end.txt", "Appendix listing finished\n")
+    put(local, "common/en/lists/scan-row.txt", "Scan ${ROW_NUMBER} on ${ITEM_BOARD}: ${ITEM_TITLE}\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
+
+    for profile, gate, main in (("rtbbs", b"] > ", b"] > "), ("big-model", b"ID > ", b"BIG> "),
+                                ("erika-k", b"ID> ", b"MAIN> "), ("mmm", b"LOGIN>> ", b"MAIN>> ")):
+        with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog,
+                            telnet=True, menu=True, language="en",
+                            options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
+                closing(Client(server.port)) as client:
+            client.until(gate)
+            client.cmd("LOGIN reader", b"> ")
+            client.cmd(password, main)
+            if profile == "rtbbs":
+                page = client.cmd("B", main)
+                assert b"Slot 2: Public child" in page and b"Hidden child" not in page, page
+                tree = client.cmd(f"TREE {article}", main)
+                assert f"Branch {reply} at 1: Reply fixture".encode() in tree, tree
+            elif profile == "big-model":
+                client.cmd("B", b"SIG> ")
+                client.cmd("1", b"BOARD> ")
+                page = client.cmd("R", b"LIST> ")
+                assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), page
+                assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
+                client.cmd("/", main)
+                client.cmd("U", b"SETUP> ")
+                client.cmd("5", b"Date (YYYY-MM-DD or RESET) > ")
+                client.cmd("1970-01-02", b"SETUP> ")
+                client.cmd("0", main)
+                scan = client.cmd("O", b"NEWS> ")
+                assert b"BIG-Model | New headlines" in scan and b"Entry " in scan, scan
+            elif profile == "erika-k":
+                page = client.cmd(f"BR {article}", b"APPEND> ")
+                assert page.index(f"Base {article} List fixture".encode()) < page.index(b"Visible article body"), page
+                assert page.index(f"Appendix {reply} Reply fixture".encode()) < page.index(b"Visible reply body"), page
+                assert b"Appendix listing finished" in page, page
+            else:
+                page = client.cmd("new", b"NEW>> ")
+                assert b"Scan 1 on 1: List fixture" in page, page
+                assert b"Visible article body" in client.cmd("1", b"NEW>> ")
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -371,6 +442,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
     check_board_and_reader_overrides(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
+    check_special_lists(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:

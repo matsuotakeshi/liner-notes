@@ -273,8 +273,51 @@ static void article_row(Session *s,unsigned digits,uint32_t id,uint64_t timestam
     }
 }
 
+typedef struct {
+    char number[16], date[9], clock[9], sender[48], title[81];
+} BigArticleFields;
+
+static DisplayListView article_layout(const Session *s,unsigned digits) {
+    static const char padding[]="        ";
+    unsigned limit=sender_width(s);
+    return (DisplayListView){.compact=big_model_width(s)<51,
+        .column_padding=padding+sizeof(padding)-1-(digits-3),
+        .sender_padding=padding+sizeof(padding)-1-(limit-6)};
+}
+
+static DisplayListRow article_fields(const Session *s,unsigned digits,const ArticleSummary *article,
+                                     uint64_t timestamp,const char *author,const char *title,
+                                     int full_title,BigArticleFields *fields) {
+    unsigned width=big_model_width(s),limit=sender_width(s);
+    unsigned number=big_model_number_width(article->id);
+    snprintf(fields->number,sizeof(fields->number),"%0*u%*s",(int)number,article->id,(int)(digits-number),"");
+    big_model_article_time(timestamp,fields->date,fields->clock);
+    size_t bytes=terminal_wrap_prefix(author,strlen(author),limit);
+    memcpy(fields->sender,author,bytes);fields->sender[bytes]=0;
+    const char *full_author=full_title && author[bytes]?author:NULL;
+    int truncated=0;
+    if(width>=51) {
+        unsigned pad=limit-terminal_text_width(fields->sender);
+        memset(fields->sender+bytes,' ',pad);
+        fields->sender[bytes+pad]=0;
+        unsigned remaining=width-digits-23-limit;
+        if(!full_title && terminal_text_width(title)>remaining) {
+            bytes=terminal_wrap_prefix(title,strlen(title),remaining-1);
+            memcpy(fields->title,title,bytes);fields->title[bytes]=0;
+            title=fields->title;truncated=1;
+        }
+    }
+    return (DisplayListRow){.article=article,.number_text=fields->number,.title=title,
+        .date=fields->date,.clock=fields->clock,.author=fields->sender,.full_author=full_author,.truncated=truncated};
+}
+
 void big_model_header(Session *s,uint32_t id,uint64_t timestamp,const char *author,const char *title) {
     const unsigned digits=big_model_number_width(id);
+    DisplayListView view=article_layout(s,digits);view.details=1;
+    ArticleSummary article={.id=id};
+    BigArticleFields fields;
+    DisplayListRow row=article_fields(s,digits,&article,timestamp,author,title,1,&fields);
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,&row,1))return;
     article_columns(s,digits);
     article_row(s,digits,id,timestamp,author,title,1);
 }
@@ -324,7 +367,24 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
     for(unsigned i=0;i<page->count;i++) {
         unsigned needed=big_model_number_width(page->rows[i].id);
         if(needed>digits)digits=needed;
+        m->rows[i]=page->rows[i].id;
     }
+    DisplayListView view=article_layout(s,digits);
+    view.scan=ui->list==BIG_MODEL_NEWS;
+    view.unread_only=ui->unread;
+    view.scan_all=ui->scope==ARTICLE_ALL;
+    view.scan_subtree=ui->scope==ARTICLE_SUBTREE;
+    view.scan_position=m->scan_at+1;
+    view.scan_total=m->scan_custom?m->scan_count:0;
+    view.next=page->next || (view.scan && m->scan_custom && m->scan_at+1<m->scan_count);
+    view.show_footer=1;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    BigArticleFields fields[DISPLAY_LIST_MAX];
+    for(unsigned i=0;i<page->count;i++) {
+        const ArticleSummary *row=&page->rows[i];
+        rows[i]=article_fields(s,digits,row,row->created,row->author,row->title,0,&fields[i]);
+    }
+    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,page->count))return;
     if(ui->list==BIG_MODEL_NEWS) {
         if(ui->unread)mmm_say(s,"BIG-Model | Unread exploration\r\n","BIG-Model | 未読探索\r\n");
         else mmm_say(s,"BIG-Model | New headlines\r\n","BIG-Model | 新着見出し\r\n");
@@ -344,7 +404,6 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
     article_columns(s,digits);
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *row=&page->rows[i];
-        m->rows[i]=row->id;
         article_row(s,digits,row->id,row->created,row->author,row->title,0);
     }
     if(ui->list==BIG_MODEL_NEWS)

@@ -1,0 +1,1 @@
+@IF IS_TOURING@スレッドの末尾です。Enter: 巡回を続ける / Q: 中断@ELSE@@IF IS_READING@スレッドの末尾です。APPEND で返信できます。@ELSE@その位置から表示できる記事はありません。@ENDIF@@ENDIF@

@@ -31,13 +31,64 @@ void session_impl_page_next(Session *s) {
     else session_impl_page_clear(s);
 }
 
+static int page_lists(const Session *s) {
+    return rtbbs_const(s)->presentation.pager_enabled && !rtbbs_const(s)->reading.reader.automatic;
+}
+
+static void queue_list_page(Session *s,const char *text) {
+    snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",text);
+    rtbbs(s)->presentation.page_offset=0;
+    session_impl_page_next(s);
+}
+
+static const char *tree_indent(unsigned depth) {
+    static const char spaces[]="                        ";
+    return spaces+sizeof(spaces)-1-2*(depth>12?12:depth);
+}
+
+int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
+    if(!rtbbs(s)->presentation.ui.enabled || *s->connection.connector_token)return 0;
+    DisplayListKind kind;
+    DisplayListView view={.show_footer=1};
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    unsigned count;
+    if(page->kind==OPERATION_PAGE_BOARDS) {
+        const ArticleBoardsPage *boards=&page->data.boards;
+        kind=DISPLAY_BOARD_ROWS;
+        view.next=boards->next;
+        count=boards->count;
+        if(count>DISPLAY_LIST_MAX)return 0;
+        for(unsigned i=0;i<count;i++)
+            rows[i]=(DisplayListRow){.board=&boards->rows[i],.number=i+1,.indent=tree_indent(boards->rows[i].depth)};
+    } else if(page->kind==OPERATION_PAGE_TREE) {
+        const ArticleTreePage *tree=&page->data.tree;
+        kind=DISPLAY_TREE_ROWS;
+        view.next=tree->next;
+        view.parent=tree->root;
+        count=tree->count;
+        if(count>DISPLAY_LIST_MAX)return 0;
+        for(unsigned i=0;i<count;i++)
+            rows[i]=(DisplayListRow){.article=&tree->rows[i].summary,
+                .depth=tree->rows[i].depth,.indent=tree_indent(tree->rows[i].depth)};
+    } else return 0;
+    char text[CONTENT_DISPLAY];
+    int paginate=page_lists(s);
+    if(!session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))return 0;
+    Ui *ui=&rtbbs(s)->presentation.ui;
+    ui->next=view.next;
+    ui->view=kind==DISPLAY_TREE_ROWS?UI_TREE:UI_BOARDS;
+    if(kind==DISPLAY_TREE_ROWS)ui->tree=view.parent;
+    if(paginate)queue_list_page(s,text);
+    else session_impl_queue_text(s,text);
+    return 1;
+}
+
 void session_rtbbs_emit(Session *s,const char *text) {
     char formatted[CONTENT_DISPLAY];
     if(rtbbs(s)->presentation.ui.enabled) {
         if(!ui_format(&rtbbs(s)->presentation.ui,text,formatted,sizeof(formatted))) { session_abort(s); return; }
-        if(rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->reading.reader.automatic && terminal_pager_response(text)) {
-            snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",formatted); rtbbs(s)->presentation.page_offset=0; session_impl_page_next(s);
-        } else session_impl_queue_text(s,formatted);
+        if(page_lists(s) && terminal_pager_response(text))queue_list_page(s,formatted);
+        else session_impl_queue_text(s,formatted);
     } else session_impl_queue_text(s,text);
 }
 

@@ -763,9 +763,17 @@ void mmm_render_news(Session *s,const ArticlePage *page) {
         mmm_next_scan_board(s);
         if(m->scan_at<m->scan_count)m->service_next=1; /* First ID in the next board. */
     }
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    for(unsigned i=0;i<page->count;i++) {
+        m->rows[i]=page->rows[i].id;
+        rows[i]=(DisplayListRow){.article=&page->rows[i],.number=i+1};
+    }
+    if(session_display_emit_list(s,DISPLAY_SCAN_ROWS,(DisplayListView){.next=m->service_next},rows,page->count)) {
+        mmm_menu(s,1);
+        return;
+    }
     for(unsigned i=0;i<page->count;i++) {
         const ArticleSummary *row=&page->rows[i];
-        m->rows[i]=row->id;
         char text[130];snprintf(text,sizeof(text),"%u  #%u [%u] %s\r\n",i+1,row->id,row->board,row->title);
         session_impl_queue_text(s,text);
     }

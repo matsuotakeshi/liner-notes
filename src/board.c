@@ -1615,15 +1615,19 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             r->board=next.id;
             snprintf(r->text,sizeof(r->text),"BOARD %u %.80s\r\n",next.id,next.title);return;
         }
+        if(q->action=='T')for(unsigned i=0;i<page.count;i++) {
+            page.rows[i].parent=0;
+            page.rows[i].depth=0;
+        }
         OPERATION_PAGE(r,BOARDS,boards,page);
         size_t pos=(size_t)snprintf(r->text,sizeof(r->text),"BOARDS\r\n");
         for(unsigned i=0;i<page.count;i++) {
             const ArticleBoardRow *row=&page.rows[i];
-            unsigned depth=q->action=='T'?0:row->depth;
+            unsigned depth=row->depth;
             unsigned indent=depth>12?24:depth*2;char count[16];
             if(row->unread_known)snprintf(count,sizeof(count),"%u",row->unread);else strcpy(count,"-");
             pos+=(size_t)snprintf(r->text+pos,sizeof(r->text)-pos,"%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                (int)indent,"",row->id,q->action=='T'?0:row->parent,depth,row->writable?"yes":"no",count,row->title);
+                (int)indent,"",row->id,row->parent,depth,row->writable?"yes":"no",count,row->title);
         }
         (r->feedback.page_found=1,r->feedback.page_next=page.next,snprintf(r->text+pos,sizeof(r->text)-pos,"END NEXT %u\r\n",page.next));return;
     }

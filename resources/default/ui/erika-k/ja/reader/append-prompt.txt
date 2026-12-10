@@ -1,0 +1,1 @@
+@IF IS_MEMBER@続き [Enter/Q]> @ENDIF@

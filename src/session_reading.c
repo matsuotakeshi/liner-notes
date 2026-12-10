@@ -48,6 +48,14 @@ int session_impl_audit_request(Session *s,char *line) {
     return 0;
 }
 
+static void submit_rtbbs_list(Session *s,BoardRequest *request) {
+    int structured=s->core.structured;
+    if(rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector && !*s->connection.connector_token)
+        s->core.structured=1;
+    session_impl_submit(s,request);
+    s->core.structured=structured;
+}
+
 int session_impl_article_command(Session *s,char *line) {
     if(!strcmp(line,"NEXTBOARD")) {
         if(!s->core.board_enabled) { session_impl_emit(s,"ERR no board\r\n"); return 1; }
@@ -60,7 +68,8 @@ int session_impl_article_command(Session *s,char *line) {
         if(arg) { const char *tail; if(!session_impl_number_arg(arg,&q.number,&tail)||*tail) { session_impl_emit(s,"ERR board number\r\n"); return 1; } }
         if(q.op=='b' && rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector && !*s->connection.connector_token)
             q.action='T';
-        session_impl_submit(s,&q);
+        if(q.op=='b')submit_rtbbs_list(s,&q);
+        else session_impl_submit(s,&q);
     } else if(!strcmp(line,"SEEN") || !strncmp(line,"SEEN ",5) || !strcmp(line,"UNSEEN") || !strncmp(line,"UNSEEN ",7) ||
               !strcmp(line,"UNREAD") || !strncmp(line,"UNREAD ",7) || !strcmp(line,"NEW") || !strncmp(line,"NEW ",4)) {
         if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n"); return 1; }
@@ -101,7 +110,8 @@ int session_impl_article_command(Session *s,char *line) {
             if(rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector && !*s->connection.connector_token)
                 q.scope=q.op=='N' || q.op=='B';
         }
-        session_impl_submit(s,&q);
+        if(q.op=='T')submit_rtbbs_list(s,&q);
+        else session_impl_submit(s,&q);
     }
     else if(!strncmp(line,"POST ",5) || !strncmp(line,"REPLY ",6) || !strncmp(line,"RESPOND ",8)) {
         if(!s->core.board_enabled) { session_impl_emit(s,"ERR no board\r\n"); return 1; }
@@ -182,7 +192,8 @@ int session_impl_article_result(Session *s,const BoardResult *completion,uint64_
     if(completion->selected) { if(!rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->files.vault_mode)rtbbs(s)->presentation.classic_area=CM_BOARD; }
     reader_complete(&rtbbs(s)->reading.reader,completion->sequence,completion->selected || completion->mail_id,completion->feedback.failed);
     if(completion->sequence)rtbbs(s)->reading.scan.cursor=completion->sequence_next;
-    session_impl_emit(s,completion->text);
+    if(completion->feedback.failed || !session_rtbbs_catalog_display(s,&completion->page))
+        session_impl_emit(s,completion->text);
     if(rtbbs(s)->files.vault_mode && completion->feedback.file_board_info && completion->feedback.file_menu) { BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;strcpy(q.body,vault_navigation_path(&rtbbs(s)->files.vault));session_impl_submit(s,&q);return 1; }
     if(rtbbs(s)->presentation.ui.enabled && s->core.active) {
         if(completion->auth>0) {
@@ -204,7 +215,7 @@ int session_impl_article_result(Session *s,const BoardResult *completion,uint64_
         }
         int next=rtbbs(s)->presentation.ui.next_after_seen; rtbbs(s)->presentation.ui.next_after_seen=0;
         if(next && completion->feedback.seen) { char cmd[]="NEW"; session_rtbbs_command(s,cmd); }
-        else if(completion->board && !completion->draft_loaded && !completion->direct) { if(completion->service_action=='7') { BoardRequest q={0};q.op='b';q.action='C';q.number=completion->board;session_impl_submit(s,&q); }else { char cmd[]="LIST"; session_rtbbs_command(s,cmd); } }
+        else if(completion->board && !completion->draft_loaded && !completion->direct) { if(completion->service_action=='7') { BoardRequest q={0};q.op='b';q.action='C';q.number=completion->board;submit_rtbbs_list(s,&q); }else { char cmd[]="LIST"; session_rtbbs_command(s,cmd); } }
         session_impl_prompt(s);
     }
 

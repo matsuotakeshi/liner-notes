@@ -1,0 +1,4 @@
+@IF LIST_IS_SCAN@Q 中断 / BIG> で N resume
+@ENDIF@@IF LIST_HAS_ROWS@@ELSE@このページに表示できる記事はありません。
+@ENDIF@@IF LIST_HAS_MORE@L で次ページを表示します。
+@ENDIF@

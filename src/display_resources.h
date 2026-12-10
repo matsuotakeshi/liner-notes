@@ -16,6 +16,9 @@ typedef enum {
     DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
     DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
     DISPLAY_ARTICLE_LIST_HEADING, DISPLAY_ARTICLE_LIST_ROW, DISPLAY_ARTICLE_LIST_FOOTER,
+    DISPLAY_TREE_HEADING, DISPLAY_TREE_ROW, DISPLAY_TREE_FOOTER,
+    DISPLAY_SCAN_HEADING, DISPLAY_SCAN_ROW, DISPLAY_SCAN_FOOTER,
+    DISPLAY_APPEND_HEADING, DISPLAY_APPEND_END, DISPLAY_APPEND_PROMPT,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -29,13 +32,17 @@ typedef struct {
     const ArticleBoardRow *board;
     const ArticleSummary *article;
     const char *author, *date, *group, *indent;
-    unsigned number, replies;
-    int unread, own;
+    const char *title, *number_text, *clock, *full_author;
+    unsigned number, replies, depth;
+    int unread, own, truncated, append;
 } DisplayListRow;
 
 typedef struct {
     uint32_t parent, next;
-    int map, unread_only, titles_only, flat, continuation;
+    const char *column_padding, *sender_padding;
+    unsigned scan_position, scan_total;
+    int map, unread_only, titles_only, flat, continuation, show_footer;
+    int compact, details, scan, scan_all, scan_subtree;
 } DisplayListView;
 
 typedef struct {

@@ -92,10 +92,16 @@ Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一
 | --- | --- |
 | ボード一覧 | `lists/boards-heading.txt`、`lists/board-row.txt`、`lists/boards-footer.txt` |
 | 記事一覧 | `lists/articles-heading.txt`、`lists/article-row.txt`、`lists/articles-footer.txt` |
+| RTBBSの記事ツリー | `lists/tree-heading.txt`、`lists/tree-row.txt`、`lists/tree-footer.txt` |
+| MMM、MASH、KTBBSの巡回一覧 | `lists/scan-heading.txt`、`lists/scan-row.txt`、`lists/scan-footer.txt` |
 
 見出しと末尾の案内は `LIST_HAS_ROWS`、`LIST_HAS_MORE`、`HAS_LIST_PARENT`、`LIST_PARENT` を使える。続きのあるページにだけ末尾ファイルを使う。行テンプレートには表示番号 `ROW_NUMBER`、永続ID `ITEM_ID`、題名 `ITEM_TITLE` が渡る。対応する一覧では `ROW_HAS_CHILDREN`、`ROW_HAS_UNREAD_COUNT`、`ROW_UNREAD_COUNT`、`ROW_UNREAD`、`ROW_HAS_PARENT`、`ROW_HAS_AUTHOR`、`ROW_AUTHOR`、`ROW_DATE`、`ROW_REPLIES`、`ROW_OWN`、`ROW_GROUP`、`ROW_INDENT` も利用できる。テンプレートで並べる列や表示文を変えても、選択番号はそのページの元の行を指す。標準の行を編集するときは操作に必要な番号を表示する。
 
-一覧は認可済みの1ページ、最大8行をまとめて描画する。保存済みの名前や題名は1行のデータとして扱い、マクロを展開しない。描画が失敗した場合は部分的な一覧を出さず、移行中の既存経路に戻る。RTBBSの掲示板の動的一覧は従来経路を使う。
+一覧は認可済みの1ページ、最大8行をまとめて描画する。保存済みの名前や題名は1行のデータとして扱い、マクロを展開しない。描画が失敗した場合は部分的な一覧を出さず、移行中の既存経路に戻る。RTBBSは掲示板一覧と記事ツリーを既存のページャーに渡す。掲示板行では `ROW_WRITABLE`、ツリー行では `ROW_INDENT`、`ROW_DEPTH`、`ROW_DEEP` を使える。RAWとWebコネクタの機械向け応答は従来の形式を使う。
+
+BIG-Modelは通常の索引、読書ヘッダー、新着探索で同じ記事行を使う。 `ROW_NUMBER_TEXT` はゼロ埋めした番号、`ROW_CLOCK` は時刻、`ROW_AUTHOR` と `ITEM_TITLE` は端末幅に合わせた表示用の値。 `ROW_TRUNCATED` で題名の省略を示せる。読書ヘッダーでは `LIST_DETAILED` と `ROW_FULL_AUTHOR` を使える。 `LIST_COMPACT` で狭幅時の二行表示、`LIST_IS_SCAN`、`LIST_IS_UNREAD`、`SCAN_ALL`、`SCAN_SUBTREE`、`SCAN_HAS_PROGRESS`、`SCAN_POSITION`、`SCAN_TOTAL` で探索の案内を調整できる。
+
+絵理香K版は `reader/append-heading.txt` でベース記事とアペンドのメタデータを表示する。 `ROW_IS_APPEND` が返信を示す。 `reader/append-end.txt` は表示状態に応じた終了案内、`reader/append-prompt.txt` は改行を付けない入力プロンプト。既読を記録する範囲は、ページャーが実際に表示した記事で決まる。
 
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 
