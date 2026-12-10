@@ -133,7 +133,7 @@ void session_rtbbs_announce(Session *s,const char *text) {
 void session_rtbbs_tick(Session *s,uint64_t now) {
     if(check_traversal_auto_ready(&rtbbs(s)->reading.check,rtbbs(s)->presentation.page[0]!=0,s->core.pending,s->core.closing,1) && (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context))) { session_impl_extended_command(s,"CHECK DONE");return; }
     if(rtbbs(s)->reading.reader.automatic && s->core.active && !s->core.pending) {
-        if(rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor)session_impl_submit(s,&rtbbs(s)->reading.scan);
+        if(rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);
         else { rtbbs(s)->reading.reader.automatic=0;session_impl_prompt(s); }
     }
     s->core.now=now;

@@ -1,0 +1,4 @@
+
+[ 保管庫のカテゴリ ]
+@IF LIST_HAS_ROWS@@ELSE@表示する項目はありません。
+@ENDIF@

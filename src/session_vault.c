@@ -15,7 +15,7 @@
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
-#include "date_filter.h"
+#include "date_display.h"
 #include "vault_commands.h"
 #include <stdio.h>
 #include <string.h>
@@ -31,6 +31,59 @@ int session_display_vault_detail(Session *s,const VaultQueryDetail *detail,int a
         .description=file->description,.category=*file->category?file->category:"-",.protocol=detail->protocol,
         .ascii=file->ascii,.sha256=hash};
     return session_display_render_menu(s,DISPLAY_FILE_DETAIL,&(DisplayMenuView){.row=&row},ansi,text,capacity);
+}
+
+static int vault_catalog_display(Session *s,const OperationPage *page,int paginate,char *text,size_t capacity) {
+    Ui *ui=&rtbbs(s)->presentation.ui;
+    int view;
+    DisplayListKind kind;
+    uint32_t next;
+    size_t count;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][40], labels[DISPLAY_LIST_MAX][80];
+    switch(page->kind) {
+    case OPERATION_PAGE_FILE_BOARDS: {
+        const VaultQueryBoards *boards=&page->data.file_boards;
+        view=UI_FILEBOARDS;kind=DISPLAY_VAULT_BOARD_ROWS;count=boards->count;next=boards->next;
+        for(size_t i=0;i<count;i++) {
+            const VaultBoard *board=&boards->rows[i];
+            rows[i]=(DisplayListRow){.title=*board->name?board->name:"-",.description=board->display,
+                .writable=board->can_upload};
+        }
+        break;
+    }
+    case OPERATION_PAGE_FILE_CATEGORIES: {
+        const VaultQueryCategories *categories=&page->data.file_categories;
+        view=UI_FILECATEGORIES;kind=DISPLAY_VAULT_CATEGORY_ROWS;count=categories->count;next=categories->next;
+        for(size_t i=0;i<count;i++) {
+            const VaultCategory *category=&categories->rows[i];
+            rows[i]=(DisplayListRow){.title=*category->name?category->name:"-",.file_count=category->count};
+        }
+        break;
+    }
+    case OPERATION_PAGE_FILE_AUDIT: {
+        const VaultQueryAudit *audit=&page->data.file_audit;
+        view=UI_FILEAUDIT;kind=DISPLAY_VAULT_EVENT_ROWS;count=audit->count;next=audit->next;
+        for(size_t i=0;i<count;i++) {
+            const VaultEvent *event=&audit->rows[i];
+            const char *label=ui_vault_action_label(ui,event->action);
+            snprintf(labels[i],sizeof(labels[i]),"%.*s",(int)strcspn(label,"\r\n"),label);
+            int category=event->action=='C', protocol=event->action=='Q';
+            rows[i]=(DisplayListRow){.number=event->sequence,.id=event->file,.action_label=labels[i],
+                .date=date_display_local(event->at,dates[i],sizeof(dates[i]))?dates[i]:ui_text(ui,MSG_UNKNOWN_DATE),
+                .author=!strcmp(event->actor,"unknown")?ui_text(ui,MSG_VUNKNOWN):event->actor,
+                .category_changed=category,.protocol_changed=protocol,
+                .before=(category || protocol) && *event->before?event->before:"-",
+                .after=(category || protocol) && *event->after?event->after:"-"};
+        }
+        break;
+    }
+    default: return 0;
+    }
+    if(!session_display_render_list(s,kind,(DisplayListView){.next=next,.show_footer=1},
+                                    rows,count,!paginate,text,capacity))return 0;
+    ui->view=view;ui->next=next;
+    return 1;
 }
 
 int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
@@ -51,7 +104,7 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
         if(!session_display_render_list(s,DISPLAY_FILE_ROWS,view,rows,data->count,!paginate,text,sizeof(text)))return 0;
         ui->view=UI_FILES;ui->next=data->next;ui->file_mode=mode;
         snprintf(ui->file_query,sizeof(ui->file_query),"%s",page->vault.argument);
-    } else return 0;
+    } else if(!vault_catalog_display(s,page,paginate,text,sizeof(text)))return 0;
     session_rtbbs_queue_display(s,text,paginate);
     return 1;
 }
@@ -121,7 +174,8 @@ int session_impl_vault_command(Session *s,char *line) {
             if(q.action==VAULT_CMD_SEARCH || q.action==VAULT_CMD_NEWS)strcpy(q.body,argument);else strcpy(q.title,argument);
         }
         if(q.action==VAULT_CMD_LIST || q.action==VAULT_CMD_SEARCH || q.action==VAULT_CMD_IN ||
-           q.action==VAULT_CMD_NEWS || q.action==VAULT_CMD_INFO)session_rtbbs_submit_display(s,&q);
+           q.action==VAULT_CMD_NEWS || q.action==VAULT_CMD_INFO || q.action==VAULT_CMD_BOARDS ||
+           q.action==VAULT_CMD_CATEGORIES || q.action==VAULT_CMD_AUDIT)session_rtbbs_submit_display(s,&q);
         else session_impl_submit(s,&q);
         return 1;
     vault_syntax:

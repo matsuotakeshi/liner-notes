@@ -65,6 +65,13 @@ static int render_mail_message(Session *s,SessionResultView result,int paginate)
     return 1;
 }
 
+int session_rtbbs_mail_scan_display(Session *s,SessionResultView result) {
+    if(!session_rtbbs_display_available(s) || result.status!=SESSION_RESULT_OK)return 0;
+    if(result.content)return render_mail_message(s,result,0);
+    session_rtbbs_scan_end(s);
+    return 1;
+}
+
 static int render_mail(Session *s,SessionResultView result,int paginate) {
     if(!session_rtbbs_display_available(s) || result.status!=SESSION_RESULT_OK)return 0;
     const OperationPage *page=result.page;
@@ -145,7 +152,7 @@ int session_impl_mail_command(Session *s,char *line) {
     if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n");return 1; }
     if(explicit_mail) { rtbbs(s)->mail_state.mail_mode=1;line=line[4]?line+5:"L"; }
     if(!rtbbs(s)->mail_state.mail_input && (!strcmp(line,"G") || !strcmp(line,"GET") || !strncmp(line,"GET ",4))) { BoardRequest q={0};q.op='}';q.action='M';q.number=rtbbs(s)->mail_state.mail.current;const char *tail;if(!strncmp(line,"GET ",4) && (!session_impl_number_arg(line+4,&q.number,&tail) || *tail)) { session_impl_emit(s,"ERR command\r\n");return 1; }session_impl_submit(s,&q);return 1; }
-    if(!rtbbs(s)->mail_state.mail_input && (!strcmp(line,"F") || !strcmp(line,"SCAN") || !strcmp(line,"SCAN ASC") || !strcmp(line,"SCAN DESC"))) { BoardRequest q={0};q.op='m';q.action='f';ReaderPosition start=mail_navigation_start(!strcmp(line,"SCAN DESC"));q.descending=start.descending;q.cursor=start.cursor;q.scope=rtbbs(s)->presentation.ui.enabled?(int)rtbbs(s)->presentation.ui.language+1:0;session_impl_submit(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }return 1; }
+    if(!rtbbs(s)->mail_state.mail_input && (!strcmp(line,"F") || !strcmp(line,"SCAN") || !strcmp(line,"SCAN ASC") || !strcmp(line,"SCAN DESC"))) { BoardRequest q={0};q.op='m';q.action='f';ReaderPosition start=mail_navigation_start(!strcmp(line,"SCAN DESC"));q.descending=start.descending;q.cursor=start.cursor;q.scope=rtbbs(s)->presentation.ui.enabled?(int)rtbbs(s)->presentation.ui.language+1:0;session_rtbbs_submit_scan(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }return 1; }
     if(rtbbs(s)->mail_state.mail.delete_id) {
         uint32_t id=mail_navigation_confirmed(&rtbbs(s)->mail_state.mail,!strcmp(line,"Y") || !strcmp(line,"y"));
         if(id) { BoardRequest q={0};q.action='D';q.number=id;session_impl_mail_submit(s,&q); }

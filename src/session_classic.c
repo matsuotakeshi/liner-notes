@@ -45,7 +45,7 @@ static void classic_read(Session *s,int descending,uint32_t distance,int repeat)
     ReaderPosition next=rtbbs(s)->mail_state.mail_mode?mail_navigation_move(&rtbbs(s)->mail_state.mail,move,descending,distance):reader_move(move,current,descending,distance);
     q.cursor=next.cursor;
     if(!q.cursor) { session_impl_emit(s,"SCAN END\r\n");session_impl_prompt(s);return; }
-    rtbbs(s)->presentation.classic_direction=descending;session_impl_submit(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }
+    rtbbs(s)->presentation.classic_direction=descending;session_rtbbs_submit_scan(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }
 }
 
 static void profile_fields(Session *s,int search) {

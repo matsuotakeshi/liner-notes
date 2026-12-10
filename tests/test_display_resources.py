@@ -461,6 +461,97 @@ def check_service_lists(root):
                 assert b"WWIV | PDS files" in listing and b"Last.txt" in listing and b"Last directory guide" in listing, listing
 
 
+def check_rtbbs_audit_and_scan(root):
+    board, members, admins = (root / name for name in ("board", "members", "admins"))
+    vault, source = root / "vault", root / "payload"
+    source.write_bytes(b"catalog fixture\n")
+    vaultctl = Path(runtime).with_name("vaultctl")
+    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+    subprocess.run([vaultctl, "board-set", vault, "-", "all", "member"], check=True, capture_output=True)
+    for i in range(11):
+        path = f"BOX{i}"
+        access = "g7" if i == 10 else "all"
+        subprocess.run([vaultctl, "board-set", vault, path, access, "member"], check=True, capture_output=True)
+        subprocess.run([vaultctl, "import-in", vault, path, source, f"box-{i}.txt", "fixture"],
+                       check=True, capture_output=True)
+    password = "rtbbs-lists-only-7742"
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("owner", "reader"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+    put(root, "admins", "1\n")
+    with closing(Server(runtime, board, members=members, admins=admins, vault=vault)) as server, \
+            closing(Raw(server.port)) as admin, closing(Raw(server.port)) as reader:
+        auth(admin, "owner", password=password)
+        auth(reader, "reader", password=password)
+        send_mail(admin, "owner", "hidden before", "first private body")
+        first_id = send_mail(admin, "reader", "first visible", "scan body one")
+        send_mail(admin, "owner", "hidden between", "second private body")
+        last_id = send_mail(admin, "reader", "second visible", "scan body two")
+        send_mail(admin, "owner", "hidden after", "third private body")
+        admin.send(b"FILEDESC 1 Audit fixture confidential description\r\n")
+        admin.expect(b"FILE EDITED 1")
+        admin.send(b"FILECATEGORY 1 BOX1\r\n")
+        admin.expect(b"FILE CATEGORY 1")
+        reader.send(b"FILEAUDIT\r\n")
+        reader.expect(b"ERR vault denied")
+        admin.send(b"FILEAUDIT\r\n")
+        admin.expect(b"FILEAUDIT")
+        row = admin.line()
+        assert row.startswith(b"VEVENT ") and b"Audit event" not in row, row
+
+    local = root / "local"
+    directory = "ui/rtbbs/en"
+    put(local, f"{directory}/lists/file-boards-row.txt", "Board ${ITEM_TITLE}\n")
+    put(local, f"{directory}/lists/file-categories-row.txt", "Category ${ITEM_TITLE}: ${ROW_FILE_COUNT}\n")
+    put(local, f"{directory}/lists/file-audit-row.txt",
+        "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n")
+    put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
+                        menu=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as reader, closing(Client(server.port)) as admin:
+        for client, user in ((reader, "reader"), (admin, "owner")):
+            client.until()
+            client.cmd("LOGIN " + user, b"> ")
+            client.cmd(password)
+        mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
+        first = reader.cmd("MAIL SCAN ASC", mail)
+        assert f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first, first
+        repeat = reader.cmd("L", mail)
+        assert f"Scan mail {first_id} first visible".encode() in repeat, repeat
+        second = reader.cmd("CONTINUE", mail)
+        assert f"Scan mail {last_id} second visible".encode() in second and b"scan body two" in second, second
+        end = reader.cmd("CONTINUE", mail)
+        assert b"Scan finished by template" in end and b"private body" not in first + repeat + second + end, end
+        reader.cmd("MAIL SCAN DESC", mail)
+        automatic = reader.cmd("F", mail)
+        assert f"Scan mail {first_id} first visible".encode() in automatic, automatic
+        assert b"Scan finished by template" in automatic and b"private body" not in automatic, automatic
+        reader.cmd("0")
+        boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
+        assert b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards, boards
+        categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
+        assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
+        assert b"Category BOX10:" not in categories, categories
+        denied = reader.cmd("FILEAUDIT")
+        assert b"Audit event" not in denied and b"You do not have permission for this vault operation." in denied, denied
+        report = admin.cmd("FILEAUDIT")
+        ids = re.findall(rb"(?m)^Audit event (\d+) ", report)
+        assert ids, report
+        following = admin.cmd("+")
+        next_ids = re.findall(rb"(?m)^Audit event (\d+) ", following)
+        assert next_ids and not set(ids).intersection(next_ids), (report, following)
+        report += following
+        for _ in range(6):
+            if b"Category change [BOX0 -> BOX1]" in report and b"Description edited [- -> -]" in report:
+                break
+            report += admin.cmd("+")
+        assert b"Category change [BOX0 -> BOX1]" in report and b"Description edited [- -> -]" in report, report
+        assert b"confidential description" not in report, report
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -617,6 +708,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
     check_service_lists(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
+    check_rtbbs_audit_and_scan(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:

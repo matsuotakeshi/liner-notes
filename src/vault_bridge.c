@@ -5,21 +5,13 @@
 #include "vault_management_core.h"
 #include "download.h"
 #include <stdlib.h>
-#include "date_filter.h"
+#include "date_display.h"
 #include "transfer_line.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <openssl/evp.h>
 static Vault *store;
-/* The vault and board workers may format audit timestamps concurrently. */
-static struct tm *utc_time(const time_t *at,struct tm *out) {
-#ifdef _WIN32
-    return localtime_s(out,at)?NULL:out;
-#else
-    return localtime_r(at,out);
-#endif
-}
 int vault_bridge_open(const char *directory) { if(vault_open(directory,&store)!=VAULT_OK)return 0;if(!downloads_open(directory)) { vault_close(store);store=NULL;downloads_close();return 0; }return 1; }
 void vault_bridge_close(void) { downloads_close();vault_close(store);store=NULL; }
 void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch,int op,uint32_t id,const char *argument,BoardResult *response) {
@@ -199,9 +191,8 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
             OPERATION_PAGE(response,FILE_AUDIT,file_audit,page);
             size_t pos=(size_t)snprintf(out,size,"FILEAUDIT\r\n");
             for(size_t i=0;i<page.count;i++) {
-                char stamp[40]="unknown";time_t at=(time_t)page.rows[i].at;struct tm value;struct tm *utc=page.rows[i].at?utc_time(&at,&value):NULL;
-                if(utc)strftime(stamp,sizeof(stamp),date_pattern(),utc);
-                pos+=(size_t)snprintf(out+pos,size-pos,"VEVENT %u %u %s %c\t%s\t%s\t%s\r\n",page.rows[i].sequence,page.rows[i].file,stamp,page.rows[i].action,page.rows[i].actor,page.rows[i].action!='E' && *page.rows[i].before?page.rows[i].before:"-",page.rows[i].action!='E' && *page.rows[i].after?page.rows[i].after:"-");
+                char stamp[40];const char *date=date_display_local(page.rows[i].at,stamp,sizeof(stamp))?stamp:"unknown";
+                pos+=(size_t)snprintf(out+pos,size-pos,"VEVENT %u %u %s %c\t%s\t%s\t%s\r\n",page.rows[i].sequence,page.rows[i].file,date,page.rows[i].action,page.rows[i].actor,page.rows[i].action!='E' && *page.rows[i].before?page.rows[i].before:"-",page.rows[i].action!='E' && *page.rows[i].after?page.rows[i].after:"-");
             }
             f->page_found=1;f->page_next=page.next;snprintf(out+pos,size-pos,"END NEXT %u\r\n",page.next);return;
         }

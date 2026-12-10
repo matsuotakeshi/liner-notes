@@ -25,6 +25,10 @@ typedef enum {
     DISPLAY_DIRECTORIES_HEADING, DISPLAY_DIRECTORIES_ROW, DISPLAY_DIRECTORIES_FOOTER,
     DISPLAY_READER_HEADING, DISPLAY_READER_END,
     DISPLAY_MAIL_LIST_FOOTER, DISPLAY_MAIL_MESSAGE_ATTACHMENT, DISPLAY_MAIL_MESSAGE_END, DISPLAY_FILE_DETAIL,
+    DISPLAY_MAIL_SCAN_END,
+    DISPLAY_VAULT_BOARDS_HEADING, DISPLAY_VAULT_BOARDS_ROW, DISPLAY_VAULT_BOARDS_FOOTER,
+    DISPLAY_VAULT_CATEGORIES_HEADING, DISPLAY_VAULT_CATEGORIES_ROW, DISPLAY_VAULT_CATEGORIES_FOOTER,
+    DISPLAY_VAULT_AUDIT_HEADING, DISPLAY_VAULT_AUDIT_ROW, DISPLAY_VAULT_AUDIT_FOOTER,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -40,10 +44,12 @@ typedef struct {
     const char *author, *date, *group, *indent;
     const char *title, *number_text, *clock, *full_author;
     const char *recipient, *description, *category, *protocol, *sha256;
-    uint32_t id, size, parent;
+    const char *action_label, *before, *after;
+    uint32_t id, size, parent, file_count;
     uint64_t downloads;
     unsigned number, replies, depth;
     int unread, own, truncated, append, active, ascii;
+    int writable, category_changed, protocol_changed;
 } DisplayListRow;
 
 typedef struct {

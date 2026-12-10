@@ -99,6 +99,9 @@ Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一
 | 添付一覧 | `lists/attachments-heading.txt`、`lists/attachment-row.txt`、`lists/attachments-footer.txt` |
 | 保管庫のファイル一覧 | `lists/files-heading.txt`、`lists/file-row.txt`、`lists/files-footer.txt` |
 | 保管庫のディレクトリ一覧 | `lists/directories-heading.txt`、`lists/directory-row.txt`、`lists/directories-footer.txt` |
+| RTBBSのファイルボード一覧 | `lists/file-boards-heading.txt`、`lists/file-boards-row.txt`、`lists/file-boards-footer.txt` |
+| RTBBSの保管庫カテゴリ一覧 | `lists/file-categories-heading.txt`、`lists/file-categories-row.txt`、`lists/file-categories-footer.txt` |
+| RTBBSの保管庫の操作履歴 | `lists/file-audit-heading.txt`、`lists/file-audit-row.txt`、`lists/file-audit-footer.txt` |
 
 見出しと末尾の案内は `LIST_HAS_ROWS`、`LIST_HAS_MORE`、`HAS_LIST_PARENT`、`LIST_PARENT` を使える。続きのあるページにだけ末尾ファイルを使う。行テンプレートには表示番号 `ROW_NUMBER`、永続ID `ITEM_ID`、題名 `ITEM_TITLE` が渡る。対応する一覧では `ROW_HAS_CHILDREN`、`ROW_HAS_UNREAD_COUNT`、`ROW_UNREAD_COUNT`、`ROW_UNREAD`、`ROW_HAS_PARENT`、`ROW_HAS_AUTHOR`、`ROW_AUTHOR`、`ROW_DATE`、`ROW_REPLIES`、`ROW_OWN`、`ROW_GROUP`、`ROW_INDENT` も利用できる。テンプレートで並べる列や表示文を変えても、選択番号はそのページの元の行を指す。標準の行を編集するときは操作に必要な番号を表示する。
 
@@ -112,9 +115,11 @@ BIG-Modelは通常の索引、読書ヘッダー、新着探索で同じ記事�
 
 WANI-BBSの `reader/article-heading.txt` は通常記事、ノート表紙、ページを `IS_FLAT` と `IS_PAGES` で区別する。`LIST_PARENT` はノートの識別番号。VSで続けて表示できる記事がないときは `reader/article-end.txt` を使用する。
 
-RTBBSでは、メール一覧の `LIST_UNREAD_COUNT`、添付一覧の `ROW_ACTIVE`、通常のメール読書の `ROW_READ_VALUE` と `ROW_PARENT_ID` が使える。`reader/mail-attachment.txt` は閲覧許可のある添付情報、`reader/mail-end.txt` は本文の末尾案内。本文は既存のテキスト出力を使う。テンプレートの値や命令として再評価しない。
+RTBBSでは、メール一覧の `LIST_UNREAD_COUNT`、添付一覧の `ROW_ACTIVE`、通常のメール読書の `ROW_READ_VALUE` と `ROW_PARENT_ID` が使える。`reader/mail-attachment.txt` は閲覧許可のある添付情報、`reader/mail-end.txt` は本文の末尾案内。本文は既存のテキスト出力を使う。テンプレートの値や命令として再評価しない。RTBBSの連続読書と自動表示でも同じメッセージと添付の書式を使い、終了案内には `reader/mail-scan-end.txt` を使う。既読化と次のメールの決定は既存の処理が行う。
 
 RTBBSの保管庫一覧は `LIST_SEARCH`、`LIST_SCOPED`、`LIST_NEWS` で検索・パス指定・新着を区別し、`LIST_QUERY` に受理された検索条件またはパスを渡す。ファイル行では `ROW_ASCII`、`ROW_DOWNLOADS`、`ROW_DESCRIPTION` を使える。共通の `files/detail.txt` には `ROW_SHA256`、`ROW_CATEGORY`、`ROW_PROTOCOL` と空欄かどうかを示す `ROW_HAS_PROTOCOL` も渡る。RTBBSの標準ファイルは従来のハッシュ、カテゴリ、転送方式の案内を表示する。RAW・Webコネクタの応答、一覧の続き、表示番号による選択は既存の経路を維持する。
+
+RTBBSのファイルボード一覧は `ROW_WRITABLE` と `ROW_HAS_DESCRIPTION`、カテゴリ一覧は `ROW_FILE_COUNT` を使える。保管庫の操作履歴では `ROW_NUMBER` が監査の通し番号、`ITEM_ID` がファイル番号、`ROW_ACTION_LABEL` が従来の日英の操作名。 `ROW_BEFORE` と `ROW_AFTER` に値が渡るのは、`ROW_CATEGORY_CHANGED` または `ROW_PROTOCOL_CHANGED` に対応する履歴だけ。読める履歴はCoreが決定し、書式を編集しても閲覧範囲は広がらない。
 
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 

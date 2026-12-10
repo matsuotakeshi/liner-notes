@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -174,8 +175,18 @@ void session_impl_load_article_draft(Session *s,const OperationResult *completio
     rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;
 }
 
-int session_impl_article_result(Session *s,const BoardResult *completion,uint64_t now) {
-    (void)now;
+void session_rtbbs_submit_scan(Session *s,BoardRequest *request) {
+    if(request->op=='m')session_rtbbs_submit_display(s,request);
+    else session_impl_submit(s,request);
+}
+
+void session_rtbbs_scan_end(Session *s) {
+    const int mail=rtbbs(s)->reading.scan.op=='m';
+    if(mail && session_rtbbs_display_available(s) && session_display_emit(s,DISPLAY_MAIL_SCAN_END))return;
+    session_impl_emit(s,mail?"MAIL SCAN END\r\n":"SCAN END\r\n");
+}
+
+int session_impl_article_result(Session *s,const BoardResult *completion,SessionResultView view) {
     if(completion->board) { if(completion->direct) rtbbs(s)->presentation.ui.board_title[0]=0; }
     if(completion->draft_loaded)session_impl_load_article_draft(s,completion);
     if(completion->draft_revision) rtbbs(s)->editor.draft_revision=completion->draft_revision;
@@ -184,8 +195,10 @@ int session_impl_article_result(Session *s,const BoardResult *completion,uint64_
     if(completion->selected) { if(!rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->files.vault_mode)rtbbs(s)->presentation.classic_area=CM_BOARD; }
     reader_complete(&rtbbs(s)->reading.reader,completion->sequence,completion->selected || completion->mail_id,completion->feedback.failed);
     if(completion->sequence)rtbbs(s)->reading.scan.cursor=completion->sequence_next;
+    const int mail_scan=completion->sequence && rtbbs(s)->reading.scan.op=='m';
     if(completion->feedback.failed ||
-       (!session_rtbbs_catalog_display(s,&completion->page) && !session_rtbbs_vault_display(s,&completion->page)))
+       (!(mail_scan && session_rtbbs_mail_scan_display(s,view)) &&
+        !session_rtbbs_catalog_display(s,&completion->page) && !session_rtbbs_vault_display(s,&completion->page)))
         session_impl_emit(s,completion->text);
     if(rtbbs(s)->files.vault_mode && completion->feedback.file_board_info && completion->feedback.file_menu) { BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;strcpy(q.body,vault_navigation_path(&rtbbs(s)->files.vault));session_rtbbs_submit_display(s,&q);return 1; }
     if(rtbbs(s)->presentation.ui.enabled && s->core.active) {

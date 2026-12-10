@@ -64,5 +64,5 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     if(session_impl_password_prompt_result(s,completion,now))return;
     if(session_impl_board_editor_result(s,completion,now))return;
     if(session_impl_account_flags_result(s,completion,now))return;
-    if(session_impl_article_result(s,completion,now))return;
+    if(session_impl_article_result(s,completion,view))return;
 }

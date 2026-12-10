@@ -329,6 +329,15 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/lists/directories-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/directories-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/directory-row.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-audit-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-audit-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-audit-row.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-boards-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-boards-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-boards-row.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-categories-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-categories-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/file-categories-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/file-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/files-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/files-heading.txt
@@ -352,6 +361,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-attachment.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-end.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/reader/mail-scan-end.txt
 %%DATADIR%%/display/ui/rtbbs/ja/files/detail.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/index.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/attachment-row.txt
@@ -363,6 +373,15 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/lists/directories-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/directories-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/directory-row.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-audit-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-audit-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-audit-row.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-boards-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-boards-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-boards-row.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-categories-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-categories-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/file-categories-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/file-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/files-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/files-heading.txt
@@ -386,6 +405,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-end.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reader/mail-scan-end.txt
 %%DATADIR%%/display/ui/vs/en/files/detail.txt
 %%DATADIR%%/display/ui/vs/en/lists/article-row.txt
 %%DATADIR%%/display/ui/vs/en/lists/articles-footer.txt

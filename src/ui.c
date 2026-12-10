@@ -283,6 +283,22 @@ static int report_format(Ui *u,const char *wire,Text *t) {
     }
     return 1;
 }
+const char *ui_vault_action_label(const Ui *ui,char action) {
+    switch(action) {
+    case 'F': return ui_text(ui,MSG_VDELETE);
+    case 'B': return ui_text(ui,MSG_VPOLICY);
+    case 'E': return ui_text(ui,MSG_VEDIT);
+    case 'S': return ui_text(ui,MSG_VRESTORE);
+    case 'A': return ui_text(ui,MSG_VIMPORT);
+    case 'C': return ui_text(ui,MSG_VCATEGORY);
+    case 'R': return ui_text(ui,MSG_VRESERVE);
+    case 'P': return ui_text(ui,MSG_VPUBLISH);
+    case 'X': return ui_text(ui,MSG_VCANCEL);
+    case 'Q': return "TRANSFER";
+    default: return ui_text(ui,MSG_VHIDE);
+    }
+}
+
 int ui_format(Ui *u,const char *wire,char *out,size_t size) {
     Text t={out,size,0,1}; if(!size) return 0; out[0]=0;
     char first[1024]; size_t n=strcspn(wire,"\r\n"); if(n>=sizeof(first)) n=sizeof(first)-1;
@@ -473,8 +489,7 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
             } else if(u->view==UI_FILEAUDIT) {
                 char actor_id[80],before[241],after[241],kind;
                 if(sscanf(row,"VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]",&id,&target,date,&kind,actor_id,before,after)!=7)return 0;
-                MessageId label=kind=='F'?MSG_VDELETE:kind=='B'?MSG_VPOLICY:kind=='E'?MSG_VEDIT:kind=='S'?MSG_VRESTORE:kind=='A'?MSG_VIMPORT:kind=='C'?MSG_VCATEGORY:kind=='R'?MSG_VRESERVE:kind=='P'?MSG_VPUBLISH:kind=='X'?MSG_VCANCEL:MSG_VHIDE;
-                add(&t,ui_text(u,MSG_VAUDIT_ROW),id,target,!strcmp(date,"unknown")?ui_text(u,MSG_UNKNOWN_DATE):date,(kind=='Q'?"TRANSFER":ui_text(u,label)),!strcmp(actor_id,"unknown")?ui_text(u,MSG_VUNKNOWN):actor_id);
+                add(&t,ui_text(u,MSG_VAUDIT_ROW),id,target,!strcmp(date,"unknown")?ui_text(u,MSG_UNKNOWN_DATE):date,ui_vault_action_label(u,kind),!strcmp(actor_id,"unknown")?ui_text(u,MSG_VUNKNOWN):actor_id);
                 if(kind=='Q')add(&t,"  Protocol: %s -> %s\r\n",before,after);
                 if(kind=='C')add(&t,ui_text(u,MSG_VCATEGORY_CHANGE),before,after);
             } else if(u->view==UI_PROFILES && sscanf(row,"%u %32s %n",&id,name,&used)==2 && used) {

@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=93 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=100 };
 
 typedef struct {
     char *source;
@@ -65,7 +65,14 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_DIRECTORIES_FOOTER]="lists/directories-footer.txt",
     [DISPLAY_READER_HEADING]="reader/article-heading.txt", [DISPLAY_READER_END]="reader/article-end.txt",
     [DISPLAY_MAIL_LIST_FOOTER]="lists/mail-footer.txt", [DISPLAY_MAIL_MESSAGE_ATTACHMENT]="reader/mail-attachment.txt",
-    [DISPLAY_MAIL_MESSAGE_END]="reader/mail-end.txt", [DISPLAY_FILE_DETAIL]="files/detail.txt"
+    [DISPLAY_MAIL_MESSAGE_END]="reader/mail-end.txt", [DISPLAY_FILE_DETAIL]="files/detail.txt",
+    [DISPLAY_MAIL_SCAN_END]="reader/mail-scan-end.txt",
+    [DISPLAY_VAULT_BOARDS_HEADING]="lists/file-boards-heading.txt", [DISPLAY_VAULT_BOARDS_ROW]="lists/file-boards-row.txt",
+    [DISPLAY_VAULT_BOARDS_FOOTER]="lists/file-boards-footer.txt",
+    [DISPLAY_VAULT_CATEGORIES_HEADING]="lists/file-categories-heading.txt",
+    [DISPLAY_VAULT_CATEGORIES_ROW]="lists/file-categories-row.txt", [DISPLAY_VAULT_CATEGORIES_FOOTER]="lists/file-categories-footer.txt",
+    [DISPLAY_VAULT_AUDIT_HEADING]="lists/file-audit-heading.txt", [DISPLAY_VAULT_AUDIT_ROW]="lists/file-audit-row.txt",
+    [DISPLAY_VAULT_AUDIT_FOOTER]="lists/file-audit-footer.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -143,7 +150,7 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[50]=(DisplayValue){"ROW_HAS_AUTHOR",DISPLAY_FLAG,{.flag=row && row->author && *row->author}};
     values[51]=(DisplayValue){"ROW_HAS_PARENT",DISPLAY_FLAG,{.flag=article && article->parent}};
     values[52]=(DisplayValue){"LIST_IS_FLAT",DISPLAY_FLAG,{.flag=list->flat}};
-    values[53]=(DisplayValue){"ROW_WRITABLE",DISPLAY_FLAG,{.flag=board && board->writable}};
+    values[53]=(DisplayValue){"ROW_WRITABLE",DISPLAY_FLAG,{.flag=board?board->writable:row && row->writable}};
     values[54]=(DisplayValue){"ROW_DEPTH",DISPLAY_NUMBER,{.number=row?row->depth:0}};
     values[55]=(DisplayValue){"ROW_DEEP",DISPLAY_FLAG,{.flag=row && row->depth>12}};
     values[56]=(DisplayValue){"ITEM_BOARD",DISPLAY_NUMBER,{.number=article?article->board:0}};
@@ -183,6 +190,13 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[90]=(DisplayValue){"ROW_SHA256",DISPLAY_TEXT,{.text=row?row->sha256:NULL}};
     values[91]=(DisplayValue){"ROW_PARENT_ID",DISPLAY_NUMBER,{.number=row?row->parent:0}};
     values[92]=(DisplayValue){"ROW_HAS_PROTOCOL",DISPLAY_FLAG,{.flag=row && row->protocol && *row->protocol}};
+    values[93]=(DisplayValue){"ROW_ACTION_LABEL",DISPLAY_TEXT,{.text=row?row->action_label:NULL}};
+    values[94]=(DisplayValue){"ROW_BEFORE",DISPLAY_TEXT,{.text=row?row->before:NULL}};
+    values[95]=(DisplayValue){"ROW_AFTER",DISPLAY_TEXT,{.text=row?row->after:NULL}};
+    values[96]=(DisplayValue){"ROW_CATEGORY_CHANGED",DISPLAY_FLAG,{.flag=row && row->category_changed}};
+    values[97]=(DisplayValue){"ROW_PROTOCOL_CHANGED",DISPLAY_FLAG,{.flag=row && row->protocol_changed}};
+    values[98]=(DisplayValue){"ROW_FILE_COUNT",DISPLAY_NUMBER,{.number=row?row->file_count:0}};
+    values[99]=(DisplayValue){"ROW_HAS_DESCRIPTION",DISPLAY_FLAG,{.flag=row && row->description && *row->description}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

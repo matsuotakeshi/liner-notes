@@ -76,7 +76,7 @@ void session_impl_command(Session *s,char *line) {
             ReaderMove move=*line=='P'?READER_PREVIOUS:READER_REPEAT;
             ReaderPosition next=rtbbs(s)->reading.scan.op=='m'?mail_navigation_move(&rtbbs(s)->mail_state.mail,move,rtbbs(s)->reading.scan.descending,1):reader_move(move,s->core.current,rtbbs(s)->reading.scan.descending,1);
             rtbbs(s)->reading.scan.cursor=next.cursor;rtbbs(s)->reading.scan.descending=next.descending;
-            if(rtbbs(s)->reading.scan.cursor)session_impl_submit(s,&rtbbs(s)->reading.scan);else session_impl_emit(s,"SCAN END\r\n");
+            if(rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);else session_impl_emit(s,"SCAN END\r\n");
             return;
         }
         if(!strcmp(line,"F")) { rtbbs(s)->reading.reader.automatic=1;return; }
@@ -87,9 +87,9 @@ void session_impl_command(Session *s,char *line) {
             ReaderMove move=*line=='-'?READER_BACKWARD:READER_FORWARD;
             ReaderPosition next=rtbbs(s)->reading.scan.op=='m'?mail_navigation_move(&rtbbs(s)->mail_state.mail,move,rtbbs(s)->reading.scan.descending,distance):reader_move(move,s->core.current,rtbbs(s)->reading.scan.descending,distance);
             rtbbs(s)->reading.scan.cursor=next.cursor;rtbbs(s)->reading.scan.descending=next.descending;
-            if(rtbbs(s)->reading.scan.cursor)session_impl_submit(s,&rtbbs(s)->reading.scan);else { rtbbs(s)->reading.reader.active=0;session_impl_emit(s,rtbbs(s)->reading.scan.op=='m'?"MAIL SCAN END\r\n":"SCAN END\r\n");session_impl_prompt(s); }return;
+            if(rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);else { rtbbs(s)->reading.reader.active=0;session_rtbbs_scan_end(s);session_impl_prompt(s); }return;
         }
-        if(!*line || !strcmp(line,"CONTINUE")) { if(rtbbs(s)->reading.scan.cursor)session_impl_submit(s,&rtbbs(s)->reading.scan);else { rtbbs(s)->reading.reader.active=0;session_impl_emit(s,rtbbs(s)->reading.scan.op=='m'?"MAIL SCAN END\r\n":"SCAN END\r\n");session_impl_prompt(s); }return; }
+        if(!*line || !strcmp(line,"CONTINUE")) { if(rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);else { rtbbs(s)->reading.reader.active=0;session_rtbbs_scan_end(s);session_impl_prompt(s); }return; }
         rtbbs(s)->reading.reader.active=0;
         if(!strcmp(line,"0") || !strcmp(line,"Q") || !strcmp(line,"q") || !strcmp(line,"STOP") || !strcmp(line,"/CANCEL")) {
             session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP)); session_impl_prompt(s); return;
