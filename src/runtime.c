@@ -270,6 +270,8 @@ static void service_result(BoardResult *r) {
         connection_shutdown_schedule(&shutdown_state,now_ms(),r->service_number,r->service_text);
         notify_all(MSG_SHUTDOWN_NOTICE,r->service_number,shutdown_state.reason);snprintf(r->text,sizeof(r->text),"SHUTDOWN SCHEDULED %u\r\n",r->service_number);
     }
+    if(!r->feedback.failed && (r->service_action=='K' || r->service_action=='S' || r->service_action=='C'))
+        r->feedback.connection_control=1;
 }
 static int zbytes(void *context,const unsigned char *bytes,size_t size) {
     Connection *c=context;return terminal_write(&c->terminal,bytes,size);

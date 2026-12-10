@@ -6,6 +6,7 @@
 #include "door_core.h"
 #include "article_core.h"
 #include "connection_core.h"
+#include "vault_types.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
@@ -37,6 +38,15 @@ typedef enum {
     DISPLAY_FILE_ACTION, DISPLAY_FILE_DESCRIPTION, DISPLAY_FILE_DELETE,
     DISPLAY_BATCH_FILE_ID, DISPLAY_BATCH_MATCH, DISPLAY_BATCH_CLEAR, DISPLAY_BATCH_COPY,
     DISPLAY_FILE_BOARD_GUIDE_EDIT,
+    DISPLAY_HELP_ADMIN_CONNECTIONS, DISPLAY_HELP_ADMIN_FILES,
+    DISPLAY_DISCONNECT_CONFIRM, DISPLAY_SHUTDOWN_CONFIRM, DISPLAY_ADMIN_CONTROL_RESULT,
+    DISPLAY_VAULT_PROMPT, DISPLAY_VAULT_DATE, DISPLAY_VAULT_DOWNLOAD, DISPLAY_VAULT_UPLOAD,
+    DISPLAY_TRANSFER_PROTOCOL, DISPLAY_TRANSFER_FILENAME, DISPLAY_TRANSFER_SIZE,
+    DISPLAY_TRANSFER_READY, DISPLAY_TRANSFER_ZMODEM_READY,
+    DISPLAY_TRANSFER_BATCH_SEND_READY, DISPLAY_TRANSFER_BATCH_RECEIVE_READY,
+    DISPLAY_VAULT_SETTINGS, DISPLAY_VAULT_OPTIONS, DISPLAY_VAULT_UPDATED,
+    DISPLAY_VAULT_PASSWORD, DISPLAY_VAULT_NEW_PASSWORD,
+    DISPLAY_BATCH_STATUS, DISPLAY_BATCH_STATUS_ROW,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -57,7 +67,7 @@ typedef struct {
     uint64_t downloads;
     unsigned number, replies, depth;
     int unread, own, truncated, append, active, ascii;
-    int writable, category_changed, protocol_changed;
+    int writable, category_changed, protocol_changed, transfer_done, copy_done;
 } DisplayListRow;
 
 typedef struct {
@@ -92,6 +102,10 @@ typedef struct {
     const DisplayListRow *row;
     const DisplayPeerView *peer;
     const ConnectionSummary *admin_connection;
+    const VaultBoard *vault_board;
+    uint32_t admin_target;
+    char admin_action;
+    int vault_board_extended;
     size_t row_count;
     int mail_reading, mail_sent, peer_choices;
 } DisplayMenuView;

@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "content_limits.h"
 #include "member_fields.h"
 #include "menu.h"
@@ -41,7 +42,7 @@ int session_impl_extended_command(Session *s,char *line) {
     if(!strcmp(line,"FILEBOARD") || !strncmp(line,"FILEBOARD ",10)) {
         const char *path=line[9]?line+10:"-";
         if(!*path || strlen(path)>48 || !session_impl_safe_text(path)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
-        BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_BOARDINFO;strcpy(q.title,path);vault_navigation_begin(&rtbbs(s)->files.vault,path);session_impl_submit(s,&q);if(!s->core.pending)rtbbs(s)->files.vault.selecting=0;return 1;
+        BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_BOARDINFO;strcpy(q.title,path);vault_navigation_begin(&rtbbs(s)->files.vault,path);session_rtbbs_submit_display(s,&q);if(!s->core.pending)rtbbs(s)->files.vault.selecting=0;return 1;
     }
     if(!strcmp(line,"CHECKMODE AUTO") || !strcmp(line,"CHECKMODE MANUAL")) { rtbbs(s)->reading.check.automatic=!strcmp(line,"CHECKMODE AUTO");session_impl_emit(s,rtbbs(s)->reading.check.automatic?"CHECKMODE AUTO\r\n":"CHECKMODE MANUAL\r\n");return 1; }
     if(!strncmp(line,"CHECK ",6)) {
@@ -74,7 +75,15 @@ int session_impl_extended_command(Session *s,char *line) {
         if(!s->core.user || !n || n>48 || (p[n] && strcmp(p+n," NONE CONFIRM"))) { session_impl_emit(s,"ERR command\r\n");return 1; }
         memcpy(rtbbs(s)->auth.filepass_path,p,n);rtbbs(s)->auth.filepass_path[n]=0;
         if(p[n]) { if(!set) { session_impl_emit(s,"ERR command\r\n");return 1; }BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_PASSWORD;snprintf(q.body,sizeof(q.body),"%s|",rtbbs(s)->auth.filepass_path);session_impl_submit(s,&q); }
-        else { rtbbs(s)->auth.filepass_setting=set;rtbbs(s)->auth.password_mode=set?'v':'f';session_impl_emit(s,set?"NEW PASSWORD\r\n":"PASSWORD\r\n"); }
+        else {
+            char notice[DISPLAY_OUTPUT_MAX];
+            int rendered=session_rtbbs_display_available(s) &&
+                session_display_render(s,set?DISPLAY_VAULT_NEW_PASSWORD:DISPLAY_VAULT_PASSWORD,0,notice,sizeof(notice));
+            rtbbs(s)->auth.filepass_setting=set;
+            rtbbs(s)->auth.password_mode=set?'v':'f';
+            if(rendered)session_impl_queue_text(s,notice);
+            else session_impl_emit(s,set?"NEW PASSWORD\r\n":"PASSWORD\r\n");
+        }
         return 1;
     }
     if(!strncmp(line,"FILERENAME ",11) || !strncmp(line,"FILEBOARDOPTIONS ",17)) {

@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=122 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=139 };
 
 typedef struct {
     char *source;
@@ -81,6 +81,20 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_FILE_DELETE]="menus/file-delete.txt", [DISPLAY_BATCH_FILE_ID]="menus/batch-file-id.txt",
     [DISPLAY_BATCH_MATCH]="menus/batch-match.txt", [DISPLAY_BATCH_CLEAR]="menus/batch-clear.txt",
     [DISPLAY_BATCH_COPY]="menus/batch-copy.txt", [DISPLAY_FILE_BOARD_GUIDE_EDIT]="menus/file-board-guide-edit.txt",
+    [DISPLAY_HELP_ADMIN_CONNECTIONS]="help/admin-connections.txt", [DISPLAY_HELP_ADMIN_FILES]="help/admin-files.txt",
+    [DISPLAY_DISCONNECT_CONFIRM]="menus/admin-disconnect-confirm.txt", [DISPLAY_SHUTDOWN_CONFIRM]="menus/admin-shutdown-confirm.txt",
+    [DISPLAY_ADMIN_CONTROL_RESULT]="menus/admin-control-result.txt",
+    [DISPLAY_VAULT_PROMPT]="menus/vault-prompt.txt", [DISPLAY_VAULT_DATE]="menus/vault-date.txt",
+    [DISPLAY_VAULT_DOWNLOAD]="menus/vault-download.txt", [DISPLAY_VAULT_UPLOAD]="menus/vault-upload.txt",
+    [DISPLAY_TRANSFER_PROTOCOL]="menus/transfer-protocol.txt", [DISPLAY_TRANSFER_FILENAME]="menus/transfer-filename.txt",
+    [DISPLAY_TRANSFER_SIZE]="menus/transfer-size.txt", [DISPLAY_TRANSFER_READY]="menus/transfer-ready.txt",
+    [DISPLAY_TRANSFER_ZMODEM_READY]="menus/transfer-zmodem-ready.txt",
+    [DISPLAY_TRANSFER_BATCH_SEND_READY]="menus/transfer-batch-send-ready.txt",
+    [DISPLAY_TRANSFER_BATCH_RECEIVE_READY]="menus/transfer-batch-receive-ready.txt",
+    [DISPLAY_VAULT_SETTINGS]="menus/vault-board-settings.txt", [DISPLAY_VAULT_OPTIONS]="menus/vault-board-options.txt",
+    [DISPLAY_VAULT_UPDATED]="menus/vault-board-updated.txt",
+    [DISPLAY_VAULT_PASSWORD]="menus/vault-password.txt", [DISPLAY_VAULT_NEW_PASSWORD]="menus/vault-new-password.txt",
+    [DISPLAY_BATCH_STATUS]="lists/batch-status.txt", [DISPLAY_BATCH_STATUS_ROW]="lists/batch-status-row.txt",
     [DISPLAY_PEERS_HEADING]="lists/peers-heading.txt", [DISPLAY_PEER_ROW]="lists/peer-row.txt",
     [DISPLAY_PEERS_FOOTER]="lists/peers-footer.txt", [DISPLAY_ONLINE_HEADING]="lists/online-heading.txt",
     [DISPLAY_ONLINE_ROW]="lists/online-row.txt", [DISPLAY_ONLINE_END]="lists/online-end.txt",
@@ -239,6 +253,24 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[119]=(DisplayValue){"ADMIN_CONNECTION_QUEUED",DISPLAY_NUMBER,{.number=connection?connection->queued:0}};
     values[120]=(DisplayValue){"ADMIN_CONNECTION_COLUMNS",DISPLAY_NUMBER,{.number=connection?connection->columns:0}};
     values[121]=(DisplayValue){"ADMIN_CONNECTION_ROWS",DISPLAY_NUMBER,{.number=connection?connection->rows:0}};
+    values[122]=(DisplayValue){"ADMIN_TARGET",DISPLAY_NUMBER,{.number=view->admin?view->menu.admin_target:0}};
+    values[123]=(DisplayValue){"ADMIN_DISCONNECTED",DISPLAY_FLAG,{.flag=view->admin && view->menu.admin_action=='K'}};
+    values[124]=(DisplayValue){"ADMIN_SHUTDOWN_SCHEDULED",DISPLAY_FLAG,{.flag=view->admin && view->menu.admin_action=='S'}};
+    values[125]=(DisplayValue){"ADMIN_SHUTDOWN_CANCELLED",DISPLAY_FLAG,{.flag=view->admin && view->menu.admin_action=='C'}};
+    const VaultBoard *file_board=view->menu.vault_board;
+    values[126]=(DisplayValue){"VAULT_BOARD_PATH",DISPLAY_TEXT,{.text=file_board?(*file_board->name?file_board->name:"-"):NULL}};
+    values[127]=(DisplayValue){"VAULT_BOARD_READ",DISPLAY_TEXT,{.text=file_board?file_board->read:NULL}};
+    values[128]=(DisplayValue){"VAULT_BOARD_UPLOAD",DISPLAY_TEXT,{.text=file_board?file_board->upload:NULL}};
+    values[129]=(DisplayValue){"VAULT_BOARD_NAME",DISPLAY_TEXT,{.text=file_board?file_board->display:NULL}};
+    values[130]=(DisplayValue){"VAULT_BOARD_SIGOP",DISPLAY_TEXT,{.text=file_board?(*file_board->sigop?file_board->sigop:"-"):NULL}};
+    values[131]=(DisplayValue){"VAULT_BOARD_ORDER",DISPLAY_NUMBER,{.number=file_board?file_board->order:0}};
+    values[132]=(DisplayValue){"VAULT_BOARD_KEEP",DISPLAY_NUMBER,{.number=file_board?file_board->keep:0}};
+    values[133]=(DisplayValue){"VAULT_BOARD_IS_MENU",DISPLAY_FLAG,{.flag=file_board && file_board->menu}};
+    values[134]=(DisplayValue){"VAULT_BOARD_LOCKED",DISPLAY_FLAG,{.flag=file_board && file_board->locked}};
+    values[135]=(DisplayValue){"VAULT_BOARD_EXTENDED",DISPLAY_FLAG,{.flag=view->menu.vault_board_extended}};
+    values[136]=(DisplayValue){"LIST_ROW_COUNT",DISPLAY_NUMBER,{.number=view->menu.row_count}};
+    values[137]=(DisplayValue){"ROW_TRANSFER_DONE",DISPLAY_FLAG,{.flag=row && row->transfer_done}};
+    values[138]=(DisplayValue){"ROW_COPY_DONE",DISPLAY_FLAG,{.flag=row && row->copy_done}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

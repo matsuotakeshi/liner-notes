@@ -91,7 +91,21 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
     Ui *ui=&rtbbs(s)->presentation.ui;
     int paginate=rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->reading.reader.automatic;
     char text[DISPLAY_OUTPUT_MAX];
-    if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
+    if(page->kind==OPERATION_PAGE_FILE_BOARD_INFO) {
+        /* This screen precedes child navigation and has no retained pager. */
+        paginate=0;
+        const VaultBoard *board=&page->data.file_board_info.board;
+        DisplayMenuView menu={.vault_board=board,.vault_board_extended=page->data.file_board_info.extended};
+        if(!session_display_render_menu(s,DISPLAY_VAULT_SETTINGS,&menu,!paginate,text,sizeof(text)))return 0;
+        if(menu.vault_board_extended) {
+            size_t used=strlen(text),guide_length=strlen(board->info);
+            if(guide_length>=sizeof(text)-used)return 0;
+            /* Board guides are content, independent of the two templates. */
+            memcpy(text+used,board->info,guide_length);
+            used+=guide_length;
+            if(!session_display_render_menu(s,DISPLAY_VAULT_OPTIONS,&menu,!paginate,text+used,sizeof(text)-used))return 0;
+        }
+    } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         if(!session_display_vault_detail(s,&page->data.file_detail,!paginate,text,sizeof(text)))return 0;
         if(ui->view!=UI_FILES) { ui->view=UI_FILES;ui->next=0;ui->file_mode=VAULT_LIST_ALL; }
     } else if(page->kind==OPERATION_PAGE_FILES) {
@@ -214,7 +228,12 @@ int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint
     if(completion->feedback.batch_match) {
         BatchIds selected={.count=completion->feedback.count};memcpy(selected.ids,completion->feedback.ids,sizeof(selected.ids));batch_replace(&rtbbs(s)->files.batch,&selected);
         char ids[192],text[384];if(!batch_format_ids(&selected,ids,sizeof(ids))) { session_abort(s);return 1; }
-        snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_BATCH_LIST):"BATCH %u %s\r\n",rtbbs(s)->files.batch.count,*ids?ids:"-");session_impl_queue_text(s,text);session_impl_prompt(s);return 1;
+        if(!session_rtbbs_batch_display(s,ids,0)) {
+            snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_BATCH_LIST):
+                "BATCH %u %s\r\n",rtbbs(s)->files.batch.count,*ids?ids:"-");
+            session_impl_queue_text(s,text);
+        }
+        session_impl_prompt(s);return 1;
     }
     if(completion->feedback.file_guide) { memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='Y';rtbbs(s)->editor.draft.action=VAULT_CMD_BOARDGUIDE;
         snprintf(rtbbs(s)->editor.draft.title,sizeof(rtbbs(s)->editor.draft.title),"%s",completion->draft_title);snprintf(rtbbs(s)->editor.draft.body,sizeof(rtbbs(s)->editor.draft.body),"%s",completion->draft_body);

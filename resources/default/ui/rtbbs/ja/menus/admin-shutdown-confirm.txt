@@ -1,0 +1,1 @@
+すぐに停止するには SHUTDOWN NOW CONFIRM を入力してください。

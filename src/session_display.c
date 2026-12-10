@@ -103,7 +103,10 @@ int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMen
     SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu || ui.secret || ui.editing)return 0;
     if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
-        screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER) &&
+        screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER ||
+        screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
+        screen==DISPLAY_DISCONNECT_CONFIRM || screen==DISPLAY_SHUTDOWN_CONFIRM ||
+        screen==DISPLAY_ADMIN_CONTROL_RESULT) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     DisplayContext view={

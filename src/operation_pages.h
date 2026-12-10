@@ -51,7 +51,8 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_USERSTATS,
     OPERATION_PAGE_USERTABLE,
     OPERATION_PAGE_CONFERENCE,
-    OPERATION_PAGE_MMM_SCANLIST
+    OPERATION_PAGE_MMM_SCANLIST,
+    OPERATION_PAGE_FILE_BOARD_INFO
 } OperationPageKind;
 /* Retain the successful vault selection alongside its authorized page. */
 typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
@@ -74,6 +75,7 @@ typedef struct {
         VaultQueryDetail file_detail;
         OperationFileText file_text;
         VaultQueryBoards file_boards;
+        struct { VaultBoard board; int extended; } file_board_info;
         VaultQueryCategories file_categories;
         VaultQueryChildren file_children;
         VaultQueryAudit file_audit;

@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "session_policy_core.h"
 #include "menu.h"
 #include "chat.h"
@@ -22,6 +23,24 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <openssl/crypto.h>
+
+int session_rtbbs_batch_display(Session *s,const char *ids,int detailed) {
+    if(!session_rtbbs_display_available(s))return 0;
+    const BatchSelection *batch=&rtbbs(s)->files.batch;
+    if(batch->count>BATCH_CAPACITY)return 0;
+    char text[DISPLAY_OUTPUT_MAX];
+    DisplayMenuView menu={.row_count=batch->count,.list={.query=*ids?ids:"-"}};
+    if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS,&menu,1,text,sizeof(text)))return 0;
+    size_t used=strlen(text);
+    for(unsigned i=0;detailed && i<batch->count;i++) {
+        DisplayListRow row={.id=batch->ids[i],.transfer_done=batch->done[i],.copy_done=batch->copied[i]};
+        menu.row=&row;
+        if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS_ROW,&menu,1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    session_impl_queue_text(s,text);
+    return 1;
+}
 
 int session_impl_transfer_command(Session *s,char *line) {
     if(!strcmp(line,"BATCH") || !strncmp(line,"BATCH ",6)) {
@@ -53,6 +72,7 @@ int session_impl_transfer_command(Session *s,char *line) {
         } else if(strcmp(line,"BATCH") && strcmp(line,"BATCH LIST"))goto batch_error;
         char text[384],ids[192];BatchIds selected=batch_ids(&rtbbs(s)->files.batch,0);
         if(!batch_format_ids(&selected,ids,sizeof(ids)))goto batch_error;
+        if(session_rtbbs_batch_display(s,ids,1))return 1;
         snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_BATCH_LIST):"BATCH %u %s\r\n",rtbbs(s)->files.batch.count,*ids?ids:"-");session_impl_queue_text(s,text);
         for(unsigned i=0;i<rtbbs(s)->files.batch.count;i++) { snprintf(text,sizeof(text),"BATCH FILE %u %s\r\n",rtbbs(s)->files.batch.ids[i],rtbbs(s)->files.batch.done[i]?"DONE":"PENDING");session_impl_queue_text(s,text);if(rtbbs(s)->files.batch.copied[i]) { snprintf(text,sizeof(text),"BATCH COPY %u DONE\r\n",rtbbs(s)->files.batch.ids[i]);session_impl_queue_text(s,text); } }return 1;
     batch_error:session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_BATCH_ERROR));return 1;
@@ -131,7 +151,25 @@ int session_impl_transfer_result(Session *s,const BoardResult *completion,uint64
     (void)now;
     if(s->connection.zmodem_start) {
         s->connection.zmodem_start=0;
-        if(completion->binary_enter) { s->connection.zmodem=1;session_impl_page_clear(s);rtbbs(s)->reading.reader.active=0;if(s->connection.zmodem_protocol)session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"選択した方式で端末の転送を開始してください。\r\n":"Start terminal transfer using the selected protocol.\r\n");else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,(s->connection.zmodem_receive==6 || s->connection.zmodem_receive==9 || s->connection.zmodem_receive==11 || s->connection.zmodem_receive==12)?MSG_ZMODEM_BATCH_UPLOAD_READY:(s->connection.zmodem_receive==2 || s->connection.zmodem_receive==10)?MSG_ZMODEM_BATCH_READY:MSG_ZMODEM_READY)); }
+        if(completion->binary_enter) {
+            int mode=s->connection.zmodem_receive;
+            int uploading=mode==6 || mode==9 || mode==11 || mode==12;
+            int downloading=mode==2 || mode==10;
+            int other=s->connection.zmodem_protocol!=0;
+            DisplayScreen screen=other?DISPLAY_TRANSFER_READY:uploading?DISPLAY_TRANSFER_BATCH_RECEIVE_READY:
+                downloading?DISPLAY_TRANSFER_BATCH_SEND_READY:DISPLAY_TRANSFER_ZMODEM_READY;
+            char notice[DISPLAY_OUTPUT_MAX];
+            int rendered=session_rtbbs_display_available(s) &&
+                session_display_render(s,screen,0,notice,sizeof(notice));
+            s->connection.zmodem=1;
+            session_impl_page_clear(s);
+            rtbbs(s)->reading.reader.active=0;
+            if(rendered)session_impl_queue_text(s,notice);
+            else if(other)session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                "選択した方式で端末の転送を開始してください。\r\n":"Start terminal transfer using the selected protocol.\r\n");
+            else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,uploading?MSG_ZMODEM_BATCH_UPLOAD_READY:
+                downloading?MSG_ZMODEM_BATCH_READY:MSG_ZMODEM_READY));
+        }
         else { session_impl_emit(s,completion->text);session_impl_prompt(s); }
         return 1;
     }

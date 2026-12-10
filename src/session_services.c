@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "activity_core.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -66,7 +67,7 @@ int session_impl_service_command(Session *s,char *line) {
         memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='?';rtbbs(s)->editor.draft.action='M';strcpy(rtbbs(s)->editor.draft.title,title);rtbbs(s)->editor.editing=1;session_impl_undo_clear(s);session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_EDIT));return 1;
     }
     if(!strncmp(line,"FILEBOARDINFO ",14)) {
-        q.op='Y';q.action=VAULT_CMD_BOARDINFO;if(strlen(line+14)>48 || !session_impl_safe_text(line+14))goto invalid;strcpy(q.title,line+14);session_impl_submit(s,&q);return 1;
+        q.op='Y';q.action=VAULT_CMD_BOARDINFO;if(strlen(line+14)>48 || !session_impl_safe_text(line+14))goto invalid;strcpy(q.title,line+14);session_rtbbs_submit_display(s,&q);return 1;
     }
     if(!strncmp(line,"FILEBOARDSET ",13) || !strcmp(line,"FILESTATS") || !strncmp(line,"FILESTATS ",10) || !strcmp(line,"FILEHISTORY") || !strncmp(line,"FILEHISTORY ",12)) {
         q.op='Y';
@@ -101,7 +102,15 @@ int session_impl_service_command(Session *s,char *line) {
         }
     } else if(!strcmp(line,"CONNECTIONS"))q.action='L';
     else if(!strncmp(line,"ANNOUNCE ",9)) { q.action='A';if(!chat_text_valid(line+9))goto invalid;strcpy(q.body,line+9); }
-    else if(!strncmp(line,"DISCONNECT ",11)) { const char *tail;q.action='K';if(!session_impl_number_arg(line+11,&q.number,&tail) || strcmp(tail," CONFIRM"))goto invalid; }
+    else if(!strncmp(line,"DISCONNECT ",11)) {
+        const char *tail;q.action='K';
+        if(!session_impl_number_arg(line+11,&q.number,&tail))goto invalid;
+        if(!*tail && session_rtbbs_display_available(s) &&
+           session_display_emit_menu(s,DISPLAY_DISCONNECT_CONFIRM,&(DisplayMenuView){.admin_target=q.number}))return 1;
+        if(strcmp(tail," CONFIRM"))goto invalid;
+    }
+    else if(!strcmp(line,"SHUTDOWN NOW") && session_rtbbs_display_available(s) &&
+            session_display_emit(s,DISPLAY_SHUTDOWN_CONFIRM))return 1;
     else if(!strcmp(line,"SHUTDOWN CANCEL"))q.action='C';
     else if(!strcmp(line,"SHUTDOWN NOW CONFIRM"))q.action='S';
     else if(!strncmp(line,"SHUTDOWN ",9)) {

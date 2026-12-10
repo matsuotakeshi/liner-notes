@@ -121,6 +121,14 @@ RTBBSの保管庫一覧は `LIST_SEARCH`、`LIST_SCOPED`、`LIST_NEWS` で検索
 
 RTBBSのファイルボード一覧は `ROW_WRITABLE` と `ROW_HAS_DESCRIPTION`、カテゴリ一覧は `ROW_FILE_COUNT` を使える。保管庫の操作履歴では `ROW_NUMBER` が監査の通し番号、`ITEM_ID` がファイル番号、`ROW_ACTION_LABEL` が従来の日英の操作名。 `ROW_BEFORE` と `ROW_AFTER` に値が渡るのは、`ROW_CATEGORY_CHANGED` または `ROW_PROTOCOL_CHANGED` に対応する履歴だけ。読める履歴はCoreが決定し、書式を編集しても閲覧範囲は広がらない。
 
+## RTBBSの回線管理と保管庫設定・転送
+
+`help/admin-connections.txt` と `help/admin-files.txt` は、管理メニューとトピック別HELPが共用する。確認語を省いた `DISCONNECT 番号` と `SHUTDOWN NOW` では、`menus/admin-disconnect-confirm.txt` と `menus/admin-shutdown-confirm.txt` が確定に必要なコマンドを案内する。回線切断と即時停止は、従来どおりCoreの認可と `CONFIRM` を必要とする。実行後の表示は `menus/admin-control-result.txt` で変更できる。条件は `ADMIN_DISCONNECTED`、`ADMIN_SHUTDOWN_SCHEDULED`、`ADMIN_SHUTDOWN_CANCELLED`。 `ADMIN_TARGET` は切断する回線番号または停止予定の秒数を表す。
+
+保管庫のボード設定は `menus/vault-board-settings.txt` と `menus/vault-board-options.txt`。 `VAULT_BOARD_PATH`、`VAULT_BOARD_READ`、`VAULT_BOARD_UPLOAD`、`VAULT_BOARD_NAME`、`VAULT_BOARD_SIGOP`、`VAULT_BOARD_ORDER`、`VAULT_BOARD_KEEP` と、`VAULT_BOARD_EXTENDED`、`VAULT_BOARD_IS_MENU`、`VAULT_BOARD_LOCKED` を使える。ボード案内の本文は2つのテンプレートの間に表示する。局固有の案内文をマクロとして処理しない。設定保存は `menus/vault-board-updated.txt`、保管庫のパスワード入力案内は `menus/vault-password.txt` と `menus/vault-new-password.txt` を使う。パスワード入力案内は装飾なしで表示し、テンプレートに入力値を渡さない。
+
+保管庫の基本案内と日付・取得・登録の入力は `menus/vault-{prompt,date,download,upload}.txt`。 `menus/transfer-{protocol,filename,size}.txt` も入力位置にカーソルを残すため改行を付けない。一括転送の選択数とIDは `lists/batch-status.txt`、各対象の状態は `lists/batch-status-row.txt`。 `LIST_ROW_COUNT`、`LIST_QUERY`、`ITEM_ID`、`ROW_TRANSFER_DONE`、`ROW_COPY_DONE` を使う。転送開始直前の案内は `menus/transfer-ready.txt`、`menus/transfer-zmodem-ready.txt`、`menus/transfer-batch-send-ready.txt`、`menus/transfer-batch-receive-ready.txt`。ここではANSIを無効にし、転送エンジンの開始と完了は従来の処理に従う。
+
 ## 接続者と電報の宛先
 
 RTBBSの保管庫では `menus/file-action.txt`、`menus/file-description.txt`、`menus/file-delete.txt` が選択したファイルの操作と確認を描画する。一括転送は `menus/file-batch.txt` と `menus/batch-{file-id,match,clear,copy}.txt`。各プロンプトはカーソル位置を維持するため末尾を改行しない。ファイルボード案内の編集開始には `menus/file-board-guide-edit.txt` を使う。ファイル操作と確認のキーは既存の入力処理に従う。

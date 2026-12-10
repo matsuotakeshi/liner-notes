@@ -57,6 +57,18 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         session_impl_prompt(s);
         return;
     }
+    if(view.status==SESSION_RESULT_OK && completion->feedback.connection_control &&
+       session_rtbbs_display_available(s) &&
+       session_display_emit_menu(s,DISPLAY_ADMIN_CONTROL_RESULT,&(DisplayMenuView){
+           .admin_target=completion->service_number,.admin_action=completion->service_action})) {
+        session_impl_prompt(s);
+        return;
+    }
+    if(completion->feedback.file_board_updated && !rtbbs(s)->editor.editing &&
+       session_rtbbs_display_available(s) && session_display_emit(s,DISPLAY_VAULT_UPDATED)) {
+        session_impl_prompt(s);
+        return;
+    }
     if(session_impl_conference_result(s,completion))return;
     if(session_impl_traversal_result(s,completion,now))return;
     if(session_impl_mail_batch_result(s,completion,now))return;

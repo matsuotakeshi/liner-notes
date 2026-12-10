@@ -574,17 +574,43 @@ def check_admin_display(root):
         "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN} ${ADMIN_CONNECTION_TRANSPORT}\n")
     put(local, f"{prefix}/lists/admin-connections-footer.txt", "End circuits\n")
     put(local, f"{prefix}/menus/file-board-guide-edit.txt", "Local board guide editor\n")
+    put(local, f"{prefix}/help/admin-connections.txt", "Local connection help\n")
+    put(local, f"{prefix}/help/admin-files.txt", "Local vault administrator help\n")
+    put(local, f"{prefix}/menus/admin-disconnect-confirm.txt", "Confirm circuit ${ADMIN_TARGET}\n")
+    put(local, f"{prefix}/menus/admin-shutdown-confirm.txt", "Confirm shutdown with SHUTDOWN NOW CONFIRM\n")
+    put(local, f"{prefix}/menus/admin-control-result.txt",
+        "@IF ADMIN_DISCONNECTED@Circuit ${ADMIN_TARGET} disconnected\n@ENDIF@"
+        "@IF ADMIN_SHUTDOWN_SCHEDULED@Shutdown armed ${ADMIN_TARGET}\n@ENDIF@"
+        "@IF ADMIN_SHUTDOWN_CANCELLED@Shutdown cleared\n@ENDIF@")
+    put(local, f"{prefix}/menus/vault-board-settings.txt",
+        "Local board ${VAULT_BOARD_PATH}: ${VAULT_BOARD_READ} ${VAULT_BOARD_UPLOAD}\nName ${VAULT_BOARD_NAME}\n")
+    put(local, f"{prefix}/menus/vault-board-options.txt",
+        "Local board order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
+    put(local, f"{prefix}/menus/vault-board-updated.txt", "Local board saved\n")
+    put(local, f"{prefix}/menus/vault-new-password.txt", "@CLEAR@Choose a vault password\n")
+    put(local, f"{prefix}/menus/vault-password.txt", "Enter the vault password\n")
+    put(local, f"{prefix}/menus/transfer-zmodem-ready.txt", "@CLEAR@Local transfer ready\n")
+    helper = root / "transfer-helper"
+    put(root, helper.name, "#!/bin/sh\nexec sleep 30\n")
+    helper.chmod(0o700)
+    put(local, f"{prefix}/lists/batch-status.txt", "Queue size ${LIST_ROW_COUNT} (${LIST_QUERY})\n")
+    put(local, f"{prefix}/lists/batch-status-row.txt",
+        "${ITEM_ID}@IF ROW_TRANSFER_DONE@ confirmed@ELSE@ pending@ENDIF@\n")
     prompts = {
         "file-action": b"File actions > ", "file-description": b"Edit description > ",
         "file-delete": b"Confirm file removal > ", "file-batch": b"Batch actions > ",
         "batch-file-id": b"Choose file ID > ", "batch-match": b"Choose pattern > ",
         "batch-clear": b"Confirm batch clear > ", "batch-copy": b"Copy board > ",
+        "vault-prompt": b"Local vault > ", "vault-date": b"Choose local date > ",
+        "vault-download": b"Choose download > ", "vault-upload": b"Describe upload > ",
+        "transfer-protocol": b"Choose protocol > ", "transfer-filename": b"Upload name > ",
+        "transfer-size": b"Upload size > ",
     }
     for name, prompt in prompts.items():
         put(local, f"{prefix}/menus/{name}.txt", prompt)
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi"]
     with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
-                        menu=True, language="en", options=options)) as server, \
+                        menu=True, language="en", zhelper=helper, options=options)) as server, \
             closing(Client(server.port)) as admin, closing(Client(server.port)) as member, \
             closing(Client(server.port)) as raw:
         for client, name in ((admin, "sysmenu"), (member, "viewer")):
@@ -594,6 +620,19 @@ def check_admin_display(root):
         report = admin.cmd("CONNECTIONS")
         assert b"Active circuits\r\n" in report and b"End circuits\r\n" in report, report
         assert b" viewer TELNET\r\n" in report and b" sysmenu TELNET\r\n" in report, report
+        target = int(re.search(rb"Circuit (\d+) viewer TELNET\r\n", report)[1])
+        assert b"Local connection help" in admin.cmd("HELP ADMINCONNECTIONS")
+        assert b"Local vault administrator help" in admin.cmd("HELP ADMINFILES")
+        assert f"Confirm circuit {target}\r\n".encode() in admin.cmd(f"DISCONNECT {target}")
+        assert b"Confirm shutdown with SHUTDOWN NOW CONFIRM" in admin.cmd("SHUTDOWN NOW")
+        assert b"PONG" in member.cmd("PING")
+        assert b"Confirm circuit" not in member.cmd(f"DISCONNECT {target}")
+        assert b"Confirm shutdown" not in member.cmd("SHUTDOWN NOW")
+        assert b"Local connection help" not in member.cmd("HELP ADMINCONNECTIONS")
+        admin.cmd("SHUTDOWN 90 display-test", b"Shutdown armed 90\r\n")
+        admin.until()
+        admin.cmd("SHUTDOWN CANCEL", b"Shutdown cleared\r\n")
+        admin.until()
         denied = member.cmd("CONNECTIONS")
         assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, denied
         raw.until()
@@ -603,13 +642,40 @@ def check_admin_display(root):
         report = raw.cmd("CONNECTIONS", b"END CONNECTIONS\r\n")
         assert b"CONNECTIONS\r\nCONNECTION " in report and b"Active circuits" not in report, report
 
+        assert b"ERR command" in raw.cmd(f"DISCONNECT {target}", b"ERR command\r\n")
+        assert b"ERR command" in raw.cmd("SHUTDOWN NOW", b"ERR command\r\n")
+        assert b"Local board saved" in admin.cmd("FILEBOARDOPTIONS -|BOARD 7 13")
+        assert b"Local board saved" in admin.cmd("FILEBOARDNAME -|Literal ${USER_NAME}")
+        settings = admin.cmd("FILEBOARDINFO -")
+        assert b"Local board -: all member\r\n" in settings, settings
+        assert b"Name Literal ${USER_NAME}\r\n" in settings and b"Local board order 7, keep 13" in settings, settings
+        setting = raw.cmd("FILEBOARDINFO -", b"END FILEBOARD\r\n")
+        assert b"FILEBOARDSETTING -|all|member\r\n" in setting
+        assert b"OPTIONS BOARD 7 13 PASSWORD OFF" in setting and b"Local board " not in setting, setting
+        password_screen = admin.cmd("FILEBOARDPASS -", b"Choose a vault password\r\n")
+        assert b"\x1b[2J" not in password_screen
+        admin.cmd("/CANCEL")
+        admin.cmd("FILEUNLOCK -", b"Enter the vault password\r\n")
+        admin.cmd("/CANCEL")
+
         guide = admin.cmd("FILEINFOEDIT -", b"Body > ")
         assert b"Local board guide editor\r\n" in guide, guide
         admin.cmd("/CANCEL")
-        vault_prompt = b"0 parent] > "
+        vault_prompt = prompts["vault-prompt"]
         batch = prompts["file-batch"]
         action = prompts["file-action"]
         admin.cmd("VAULT", vault_prompt)
+        assert b"Local board order 7, keep 13" in admin.cmd("I", vault_prompt)
+        admin.cmd("N", prompts["vault-date"])
+        admin.cmd("/CANCEL", vault_prompt)
+        admin.cmd("D", prompts["vault-download"])
+        admin.cmd("/CANCEL", vault_prompt)
+        admin.cmd("U", prompts["transfer-protocol"])
+        admin.cmd("junk", prompts["transfer-protocol"])
+        admin.cmd("2", prompts["vault-upload"])
+        admin.cmd("description", prompts["transfer-filename"])
+        admin.cmd("fixture.txt", prompts["transfer-size"])
+        admin.cmd("/CANCEL", vault_prompt)
         admin.cmd("1", action)
         admin.cmd("K", prompts["file-delete"])
         admin.cmd("n", action)
@@ -618,7 +684,8 @@ def check_admin_display(root):
         admin.cmd("0", vault_prompt)
         admin.cmd("B", batch)
         admin.cmd("1", prompts["batch-file-id"])
-        admin.cmd("1", batch)
+        status = admin.cmd("1", batch)
+        assert b"Queue size 1 (1)\r\n" in status and b"1 pending\r\n" in status, status
         admin.cmd("C", prompts["batch-clear"])
         admin.cmd("n", batch)
         admin.cmd("2", prompts["batch-file-id"])
@@ -629,14 +696,23 @@ def check_admin_display(root):
         admin.cmd("/CANCEL", vault_prompt)
         detail = raw.cmd("FILE 1", b"replacement description")
         assert b"vault-menu.txt" in detail, detail
+        admin.cmd("0")
+        confirmed = admin.cmd(f"DISCONNECT {target} CONFIRM")
+        assert f"Circuit {target} disconnected\r\n".encode() in confirmed, confirmed
+        while member.sock.recv(4096):
+            pass
+        transfer = admin.cmd("ZUPLOAD", b"Local transfer ready\r\n")
+        assert b"\x1b[2J" not in transfer, transfer
 
     with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
-                        menu=True, language="ja", options=options)) as server, \
+                        menu=True, language="ja", options=["--display-dir", str(defaults)])) as server, \
             closing(Client(server.port)) as admin:
         admin.until()
         admin.cmd("LOGIN sysmenu", b"> ")
         admin.cmd(password)
-        admin.cmd("VAULT")
+        admin.cmd("LANG ja")
+        vault_menu = admin.cmd("VAULT", b" > ")
+        assert "保管庫".encode() in vault_menu, vault_menu
         menu = admin.cmd("B", b" > ")
         assert "BATCH 1:追加".encode() in menu, menu
 

@@ -52,7 +52,8 @@ typedef struct {
     char article_access;uint32_t article_access_id;int audit_failed;
     int page_found; uint32_t page_next;
     int file_detail,file_board_info,file_menu,file_unlocked,file_copied;
-    int batch_match,mail_batch,file_children,file_guide,file_updated;
+    int batch_match,mail_batch,file_children,file_guide,file_updated,file_board_updated;
+    int connection_control;
     uint32_t grant_board,grant_revision;
     unsigned count; uint32_t ids[16];
     unsigned child_count;uint32_t child_next;char children[16][49];

@@ -1,0 +1,1 @@
+受信ファイル名 > @IF HAS_VAULT@@ENDIF@

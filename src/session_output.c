@@ -145,7 +145,14 @@ void session_rtbbs_file_prompt(Session *s,int input) {
         [CI_BATCH_REMOVE]={DISPLAY_BATCH_FILE_ID,MSG_TRANSFER_ID,NULL,NULL},
         [CI_BATCH_MATCH]={DISPLAY_BATCH_MATCH,MSG_TRANSFER_MATCH,NULL,NULL},
         [CI_BATCH_CLEAR]={DISPLAY_BATCH_CLEAR,0,"CLEAR? Y/N > ","CLEAR? Y/N > "},
-        [CI_BATCH_COPY]={DISPLAY_BATCH_COPY,0,"Destination board (Enter:current) > ","Destination board (Enter:current) > "}
+        [CI_BATCH_COPY]={DISPLAY_BATCH_COPY,0,"Destination board (Enter:current) > ","Destination board (Enter:current) > "},
+        [CI_DATE]={DISPLAY_VAULT_DATE,MSG_CLASSIC_DATE,NULL,NULL},
+        [CI_DOWNLOAD]={DISPLAY_VAULT_DOWNLOAD,MSG_CLASSIC_DOWNLOAD,NULL,NULL},
+        [CI_UPLOAD]={DISPLAY_VAULT_UPLOAD,MSG_CLASSIC_UPLOAD,NULL,NULL},
+        [CI_PROTOCOL]={DISPLAY_TRANSFER_PROTOCOL,MSG_TRANSFER_PROTOCOL,NULL,NULL},
+        [CI_SEND_PROTOCOL]={DISPLAY_TRANSFER_PROTOCOL,MSG_TRANSFER_PROTOCOL,NULL,NULL},
+        [CI_FILENAME]={DISPLAY_TRANSFER_FILENAME,MSG_TRANSFER_FILENAME,NULL,NULL},
+        [CI_FILESIZE]={DISPLAY_TRANSFER_SIZE,MSG_TRANSFER_SIZE,NULL,NULL}
     };
     rtbbs(s)->presentation.classic_input=input;
     if(session_display_emit(s,prompts[input].screen))return;
@@ -172,7 +179,10 @@ void session_rtbbs_prompt(Session *s) {
         if(rtbbs(s)->presentation.classic_input || (rtbbs(s)->editor.editing && (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))return;
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_PROMPT));return; }
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) { char number[40];snprintf(number,sizeof(number),"%u ",rtbbs(s)->editor.editor_line?rtbbs(s)->editor.editor_at:session_impl_editor_count(s)+1);session_impl_queue_text(s,number); }
-        if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_VAULT_PROMPT));return; }
+        if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
+            if(!session_display_emit(s,DISPLAY_VAULT_PROMPT))session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_VAULT_PROMPT));
+            return;
+        }
         if(rtbbs(s)->mail_state.mail_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->mail_state.mail_input==1?MSG_MAIL_TO_PROMPT:MSG_MAIL_TITLE_PROMPT));return; }
     if(rtbbs(s)->mail_state.mail.delete_id) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CONFIRM));return; }
         if(rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_PROMPT));return; }
@@ -200,7 +210,10 @@ void session_rtbbs_help(Session *s,const char *topic) {
     char resource[DISPLAY_OUTPUT_MAX];
     const char *external=help_text(rtbbs(s)->presentation.ui.language,key);
     const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
-    if(id==MSG_HELP_INDEX && session_display_render(s,DISPLAY_HELP_INDEX,
+    DisplayScreen screen=id==MSG_HELP_INDEX?DISPLAY_HELP_INDEX:
+        id==MSG_HELP_ADMINCONNECTIONS?DISPLAY_HELP_ADMIN_CONNECTIONS:
+        id==MSG_HELP_ADMINFILES?DISPLAY_HELP_ADMIN_FILES:DISPLAY_SCREEN_COUNT;
+    if(screen!=DISPLAY_SCREEN_COUNT && session_display_render(s,screen,
             !rtbbs(s)->presentation.pager_enabled,resource,sizeof(resource)))text=resource;
     char filtered[CONTENT_DISPLAY];
     if(id==MSG_HELP_INDEX && !s->core.admin) {
