@@ -102,11 +102,32 @@ void session_rtbbs_emit(Session *s,const char *text) {
     char formatted[CONTENT_DISPLAY];
     if(rtbbs(s)->presentation.ui.enabled) {
         if(session_rtbbs_display_available(s)) {
-            DisplayScreen screen=!strcmp(text,"ERR command\r\n")?DISPLAY_ERROR_COMMAND:
-                !strcmp(text,"ERR login required\r\n")?DISPLAY_ERROR_LOGIN:
-                !strcmp(text,"ERR admin required\r\n")?DISPLAY_ERROR_ADMIN:
-                !strcmp(text,"ERR feature disabled\r\n")?DISPLAY_ERROR_FEATURE:DISPLAY_SCREEN_COUNT;
-            if(screen!=DISPLAY_SCREEN_COUNT && session_display_emit(s,screen))return;
+            /* These complete stateless replies do not update the legacy UI view. */
+            static const struct { const char *reply;DisplayScreen screen; } messages[]={
+                {"ERR command\r\n",DISPLAY_ERROR_COMMAND},
+                {"ERR login required\r\n",DISPLAY_ERROR_LOGIN},
+                {"ERR admin required\r\n",DISPLAY_ERROR_ADMIN},
+                {"ERR feature disabled\r\n",DISPLAY_ERROR_FEATURE},
+                {"PASSWORD\r\n",DISPLAY_AUTH_PASSWORD_ENTER},
+                {"CURRENT PASSWORD\r\n",DISPLAY_AUTH_PASSWORD_CURRENT},
+                {"NEW PASSWORD\r\n",DISPLAY_AUTH_PASSWORD_NEW},
+                {"CONFIRM PASSWORD\r\n",DISPLAY_AUTH_PASSWORD_CONFIRM},
+                {"BOARD PASSWORD\r\n",DISPLAY_AUTH_BOARD_PASSWORD},
+                {"ERR authentication\r\n",DISPLAY_AUTH_FAILED},
+                {"ERR password 8..128 bytes\r\n",DISPLAY_AUTH_PASSWORD_LENGTH},
+                {"ERR password mismatch\r\n",DISPLAY_AUTH_PASSWORD_MISMATCH},
+                {"ERR password unchanged\r\n",DISPLAY_AUTH_PASSWORD_UNCHANGED},
+                {"ERR password change\r\n",DISPLAY_AUTH_PASSWORD_CHANGE_FAILED},
+                {"PASSWORD CHANGED\r\n",DISPLAY_AUTH_PASSWORD_CHANGED},
+                {"CANCELLED\r\n",DISPLAY_OPERATION_CANCELLED},
+                {"BOARD OPTIONS SAVED\r\n",DISPLAY_BOARD_OPTIONS_SAVED},
+                {"BOARD PASSWORD SAVED\r\n",DISPLAY_BOARD_PASSWORD_SAVED},
+                {"BOARD INFO SAVED\r\n",DISPLAY_BOARD_INFO_SAVED},
+                {"BOARD DELETED\r\n",DISPLAY_BOARD_DELETED},
+                {"BOARD TREE DELETED\r\n",DISPLAY_BOARD_TREE_DELETED},
+            };
+            for(size_t i=0;i<sizeof(messages)/sizeof(*messages);i++)
+                if(!strcmp(text,messages[i].reply) && session_display_emit(s,messages[i].screen))return;
         }
         if(!ui_format(&rtbbs(s)->presentation.ui,text,formatted,sizeof(formatted))) { session_abort(s); return; }
         if(page_lists(s) && terminal_pager_response(text))queue_list_page(s,formatted);
@@ -131,8 +152,11 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
     if(explicit_request || !rtbbs(s)->presentation.menu_mode || (rtbbs(s)->presentation.menu_mode==1 && !rtbbs(s)->presentation.menu_shown)) {
         if(!session_display_emit(s,DISPLAY_MAIN_MENU)) {
             const char *text=ui_menu(&rtbbs(s)->presentation.ui,s->core.admin,s->core.sigop);
-            if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
-               s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
+            if(!text) {
+                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
+                session_rtbbs_help(s,"");
+            } else if(rtbbs(s)->presentation.ui.enabled && !s->connection.binary &&
+                      s->connection.columns>=20 && s->connection.columns<80)session_menu_wrap(s,text);
             else session_impl_queue_text(s,text);
         }
         session_ui_menu_hint(s);
@@ -204,6 +228,7 @@ void session_rtbbs_prompt(Session *s) {
         char text[512];size_t prefix=0;
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input)
             prefix=(size_t)snprintf(text,sizeof(text),"%s",rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?"READ ":"BOARD "):rtbbs(s)->presentation.classic_area==CM_SETTINGS?"INSTALL ":rtbbs(s)->presentation.classic_area==CM_PROFILE?"PROFILE ":"MAIN ");
+        if(rtbbs(s)->auth.password_mode && session_display_emit(s,DISPLAY_AUTH_PASSWORD_PROMPT))return;
         /* One write: asynchronous notices redraw pending terminal input once. */
         ui_prompt(&rtbbs(s)->presentation.ui,s->core.board,s->core.current,s->core.user?s->core.username:*s->core.guest_handle?s->core.guest_handle:ui_text(&rtbbs(s)->presentation.ui,MSG_GUEST),rtbbs(s)->editor.editing,rtbbs(s)->auth.password_mode,text+prefix,sizeof(text)-prefix);
         session_impl_queue_text(s,text);

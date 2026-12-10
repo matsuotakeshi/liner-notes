@@ -69,7 +69,11 @@ void mmm_prompt(Session *s) {
         session_impl_queue_text(s,text);
         return;
     }
-    if(m->input!=INPUT_NONE) { session_impl_queue_text(s,inputs[m->input]);return; }
+    if(m->input!=INPUT_NONE) {
+        if(m->input!=INPUT_PASSWORD || !session_display_emit(s,DISPLAY_AUTH_PASSWORD_PROMPT))
+            session_impl_queue_text(s,inputs[m->input]);
+        return;
+    }
     if(!s->core.user) { session_impl_queue_text(s,"LOGIN>> ");return; }
     static const char *const screens[]={"MAIN>> ","NOTES>> ","NOTES>> ","INDEX> ","OPEN> ",
         "MAIL>> ","FILER>> ","CHAT>> ","TERM>> ","GAMES>> ","NEW>> ","MANAGE>> ","TALK) ","OTHERS>> "};

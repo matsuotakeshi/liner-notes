@@ -1171,6 +1171,51 @@ def check_connection_lists(root):
         assert b"Telegram not delivered" in stale, stale
 
 
+def check_auth_resources(root):
+    board, members = root / "notes", root / "members"
+    password = "render-auth-test-only-7218"
+    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as raw:
+        auth(raw, "member", create=True, password=password)
+
+    local = root / "local"
+    put(local, "ui/rtbbs/en/menus/password-prompt.txt",
+        "@CLEAR@@BOLD@Local password ${USER_NAME}/${CONNECTION_NO}> @RESET@")
+    put(local, "ui/rtbbs/en/notices/password-enter.txt", "Local password instructions\n")
+    put(local, "ui/rtbbs/en/notices/password-current.txt", "Local current-password instructions\n")
+    put(local, "ui/rtbbs/en/notices/password-new.txt", "Local new-password instructions\n")
+    put(local, "ui/rtbbs/en/notices/input-cancelled.txt", "Local cancellation notice\n")
+    put(local, "ui/mmm/en/menus/password-prompt.txt", "Local MMM password> ")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
+               "--ui-policy", "ALL", "--ui-allow", "rtbbs,mmm"]
+    prompt = b"Local password /0> "
+    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
+                        language="en", options=options)) as server, \
+            closing(Client(server.port)) as client, closing(Client(server.port)) as raw, \
+            closing(Client(server.port)) as mmm:
+        client.until()
+        entry = client.cmd("LOGIN member", prompt)
+        assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
+        assert password.encode() not in client.cmd(password)
+        time.sleep(1.05)  # The existing credential throttle applies after login.
+        current = client.cmd("PASSWD", prompt)
+        assert b"Local current-password instructions" in current and b"member/0" not in current, current
+        new = client.cmd(password, prompt)
+        assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
+        assert b"Local cancellation notice" in client.cmd("/CANCEL")
+        assert password.encode() not in client.wire
+
+        raw.until()
+        raw.cmd("RAW", b"RAW\r\n")
+        entry = raw.cmd("LOGIN member", b"PASSWORD\r\n")
+        assert b"Local password" not in entry, entry
+        raw.cmd(password, b"LOGGED IN member\r\n")
+
+        mmm.until()
+        mmm.cmd("UI mmm", b"LOGIN>> ")
+        mmm.cmd("login member", b"Local MMM password> ")
+        assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+
+
 def check_menu_recovery(root):
     standard, local, old_menus = (root / name for name in ("standard", "local", "menus"))
     put(standard, "ui/rtbbs/en/menus/main.txt", "Verified standard menu\n")
@@ -1386,6 +1431,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
     check_connection_lists(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
     check_menu_recovery(Path(folder))
+with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
+    check_auth_resources(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:

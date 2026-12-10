@@ -1,0 +1,1 @@
+Submit these details? Y:confirm E:edit /CANCEL:abort > @IF IS_MEMBER@@ENDIF@

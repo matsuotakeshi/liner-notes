@@ -92,11 +92,18 @@ def build():
     local_menu = display_local / "ui/rtbbs/en/menus/main.txt"
     local_menu.parent.mkdir(parents=True)
     local_menu.write_bytes(b"Solaris fixture station menu\n")
+    relative_prompt = Path("ui/rtbbs/en/menus/password-prompt.txt")
+    default_prompt = display / relative_prompt
+    if not default_prompt.is_file():
+        raise ValueError("Missing standard authentication prompt in the installed package")
+    local_prompt = display_local / relative_prompt
+    local_prompt.write_bytes(b"Solaris fixture password prompt> ")
     run([str(runtime), "--check-display-resources", "--display-dir", str(display),
          "--display-local-dir", str(display_local), "--lang", "en"])
     settings.write_text("local configuration", encoding="ascii")
     run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
     if (runtime.exists() or (display / "ui/rtbbs/en/menus/main.txt").exists()
+            or default_prompt.exists() or local_prompt.read_bytes() != b"Solaris fixture password prompt> "
             or local_menu.read_bytes() != b"Solaris fixture station menu\n"
             or settings.read_text(encoding="ascii") != "local configuration"):
         raise ValueError("IPS uninstall did not preserve the expected package/configuration boundary")

@@ -42,11 +42,16 @@ display=/usr/share/liner-notes/display
 display_local=/etc/liner-notes/display-local
 default_menu="$display/ui/rtbbs/en/menus/main.txt"
 local_menu="$display_local/ui/rtbbs/en/menus/main.txt"
+default_prompt="$display/ui/rtbbs/en/menus/password-prompt.txt"
+local_prompt="$display_local/ui/rtbbs/en/menus/password-prompt.txt"
 install -d "$(dirname "$local_menu")"
 printf 'Local station menu\n' > "$local_menu"
-sha256sum "$local_menu" >> "$config_digests"
-sha256sum "$default_menu" > /tmp/liner-notes-display-default.sha256
-printf '\nPrevious package display marker\n' >> "$default_menu"
+printf 'Local password prompt> ' > "$local_prompt"
+sha256sum "$local_menu" "$local_prompt" >> "$config_digests"
+sha256sum "$default_menu" "$default_prompt" > /tmp/liner-notes-display-default.sha256
+for file in "$default_menu" "$default_prompt"; do
+  printf '\nPrevious package display marker\n' >> "$file"
+done
 test "$(stat -c '%U:%G %a' /var/lib/liner-notes-link)" = 'liner_notes_link:liner_notes_linkctl 700'
 manual_unit=/etc/systemd/system/liner-notes-link.service
 mkdir -p /etc/systemd/system

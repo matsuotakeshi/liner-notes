@@ -104,8 +104,15 @@ with fixture_directory(work) as base:
     local_menu = display_local / 'ui/rtbbs/en/menus/main.txt'
     local_menu.parent.mkdir(parents=True)
     local_menu.write_bytes(b'FreeBSD fixture station menu\n')
+    relative_prompt = Path('ui/rtbbs/en/menus/password-prompt.txt')
+    default_prompt = display / relative_prompt
+    original_prompt = default_prompt.read_bytes()
+    local_prompt = display_local / relative_prompt
+    local_prompt.write_bytes(b'FreeBSD fixture password prompt> ')
     def check_display():
         assert local_menu.read_bytes() == b'FreeBSD fixture station menu\n'
+        assert local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        assert default_prompt.read_bytes() == original_prompt
         command([str(binary), '--check-display-resources', '--display-dir', str(display),
                  '--display-local-dir', str(display_local), '--lang', 'en'])
     check_display()
@@ -137,6 +144,7 @@ with fixture_directory(work) as base:
     command([PKG, 'repo', repo])
     repo_args = ['-o', 'REPOS_DIR=' + str(repo / 'repos'), '-o', 'PKG_CACHEDIR=' + str(repo / 'cache')]
     command([*common, *repo_args, 'update', '-f', '-r', 'liner_notes_release'])
+    default_prompt.write_bytes(b'Previous package display marker\n')
     for argv in package_commands('freebsd15', {'liner-notes': {'filename': new_package.name}}, repo):
         command([*common, *argv[1:]])
     assert command([*common, 'query', '%v %o', 'liner-notes']) == metadata['version'] + ' comms/liner-notes'
@@ -155,7 +163,8 @@ with fixture_directory(work) as base:
         command([*common, 'delete', '-y', 'liner-notes'])
         assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
         assert (data / 'liner.sqlite').is_file()
-        assert local_menu.is_file() and not (display / 'ui/rtbbs/en/menus/main.txt').exists()
+        assert local_menu.is_file() and local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        assert not (display / 'ui/rtbbs/en/menus/main.txt').exists() and not default_prompt.exists()
         command([*common, 'add', str(package)])
         service_check('reinstalled')
     verify_libraries(root, libraries)

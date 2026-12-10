@@ -176,4 +176,14 @@ Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/T
 
 管理者・SIGOPの下位メニューには `menus/management.txt` を使う。編集画面は `menus/editor*.txt` を使い、画面で利用できる操作を `EDITOR_CAN_DRAFT`、`EDITOR_CAN_IMPORT`、`EDITOR_HAS_ATTACHMENTS` で表示できる。VSの巡回ポインタは `menus/news-pointer.txt` で、対象を限定しているときは `READ_HAS_SCOPE` と `READ_SCOPE_BOARD` を使って番号を表示できる。RTBBSの連続読書の操作案内は `menus/scan-continue.txt` を使う。入力プロンプトには改行を付けない。RTBBSの記事編集・取り消し画面は `menus/article-*.txt` で、対象番号は `ITEM_ID` で表示する。管理者専用の削除確認案内は `menus/admin-*.txt` で、対象番号は `ADMIN_TARGET` で表示する。確認案内は既存の実行コマンドを表示する画面で、操作の確定には従来どおり確認付きのコマンド入力が必要。起動時に局固有リソースの検証が失敗した場合は、ファイル名と行番号を診断に出し、局固有一式を外して配布標準だけを再検証する。その場合、選択言語が局固有のセットにしかなければ、通常の親言語・英語のフォールバックを用いる。配布標準も使用できない場合は、従来の表示・テキストファイルに戻る。`--check-display-resources` は指定されたセットを厳密に検証するので、局固有ファイルの誤記を終了コードで検出できる。RTBBSの掲示板・記事読書・設定・プロフィール・管理者・SIGOPの画面では、外部テンプレート、指定した旧形式のメニューディレクトリ、起動ディレクトリの旧標準 `menus/` の順に探し、該当ファイルがなければ対応するHELPを開く。
 
+RTBBSの主メニューは外部テンプレートと従来のメニューファイルから描画する。どちらも使えない場合は該当するHELPを案内する。認証時の固定文言は `menus/password-prompt.txt` と `notices/password-*.txt` を使う。秘密入力中のテンプレートに接続番号、会員名、入力内容を渡さない。色と画面制御を無効にし、RAWとWebの接続には従来のプロトコル応答を返す。
+
 移行途中のサブメニューと文言は[端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md)に記録する。
+
+## 更新と切り戻し
+
+更新前に起動設定と局固有ツリーをバックアップし、実際のサービス実行ユーザーで新しい実行ファイルの `--check-display-resources --display-dir <標準ディレクトリ> --display-local-dir <局固有ディレクトリ> --lang <局の言語>` を実行する。成功後に対話接続で、局メニューと認証プロンプトを表示し、旧コマンドで操作できることを確認する。更新時は標準ツリーを配布物で置き換え、局固有ツリーのファイルを残す。局固有ファイルの検証失敗は診断に記録され、稼働時は標準に戻る。切り戻すときは実行ファイル・標準リソースを同じ旧版のセットに戻し、その版で使っていた起動設定と局固有ファイルを復元する。
+
+### Upgrade and rollback
+
+Back up the service configuration and the site resource directory. Run the new binary's `--check-display-resources` as the service account with the same standard directory, site directory, and language that the service will use. Verify the site menu and password prompt over an interactive connection. A package update replaces the shipped files while preserving the separate site directory. Startup reports invalid site resources and switches to the standard set. To roll back, restore the binary and standard resources from the same previous package and reinstate that version's service configuration and site resources.

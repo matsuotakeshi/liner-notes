@@ -168,7 +168,17 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if(!resources || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
-    if(!ui.menu || ui.secret)return 0;
+    if(!ui.menu)return 0;
+    if(ui.secret) {
+        /* Only credential notices and cancellation may render while echo is
+         * disabled. These templates do not receive session or request data. */
+        const int credential=screen>=DISPLAY_AUTH_PASSWORD_PROMPT && screen<=DISPLAY_AUTH_PASSWORD_CHANGED;
+        if(*s->connection.connector_token || menu || (!credential && screen!=DISPLAY_OPERATION_CANCELLED))return 0;
+        const DisplayContext prompt={.ui=session_ui_name(s),
+            .language=session_display_language(s,ui.language),
+            .caps={.width=s->connection.columns?s->connection.columns-1:0}};
+        return display_resources_render(resources,screen,&prompt,text,capacity);
+    }
     const int editor_screen=screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||

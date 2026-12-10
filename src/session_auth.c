@@ -38,10 +38,19 @@ int session_impl_application_input(Session *s,char *line) {
         switch(effect) {
         case APPLICATION_ABORTED:session_impl_emit(s,"CANCELLED\r\n");break;
         case APPLICATION_PASSWORD:rtbbs(s)->auth.password_mode='g';session_impl_emit(s,"PASSWORD\r\n");break;
-        case APPLICATION_CONFIRM_PROMPT:session_impl_queue_text(s,"Y / E / /CANCEL > ");break;
+        case APPLICATION_CONFIRM_PROMPT:
+            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_AUTH_APPLICATION_CONFIRM))
+                session_impl_queue_text(s,"Y / E / /CANCEL > ");
+            break;
         case APPLICATION_INVALID:session_impl_emit(s,"ERR application value\r\n");application_prompt(s);break;
         case APPLICATION_PROMPT:application_prompt(s);break;
-        case APPLICATION_REVIEW:session_impl_queue_text(s,rtbbs(s)->auth.application.body);session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"この内容で申請しますか？ Y:確定 E:入力し直す /CANCEL:中止 > ":"Submit these details? Y:confirm E:edit /CANCEL:abort > ");break;
+        case APPLICATION_REVIEW:
+            session_impl_queue_text(s,rtbbs(s)->auth.application.body);
+            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_AUTH_APPLICATION_REVIEW))
+                session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                    "この内容で申請しますか？ Y:確定 E:入力し直す /CANCEL:中止 > ":
+                    "Submit these details? Y:confirm E:edit /CANCEL:abort > ");
+            break;
         default:break;
         }
         return 1;

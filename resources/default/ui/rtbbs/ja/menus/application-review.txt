@@ -1,0 +1,1 @@
+この内容で申請しますか？ Y:確定 E:入力し直す /CANCEL:中止 > @IF IS_MEMBER@@ENDIF@
