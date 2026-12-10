@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=10 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=18 };
 
 typedef struct {
     char *source;
@@ -42,7 +42,9 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PROFILE_MENU]="menus/profile.txt", [DISPLAY_ADMIN_MENU]="menus/admin.txt",
     [DISPLAY_SIGOP_MENU]="menus/sigop.txt", [DISPLAY_GAMES_MENU]="menus/games.txt",
     [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
-    [DISPLAY_HELP_INDEX]="help/index.txt"
+    [DISPLAY_HELP_INDEX]="help/index.txt", [DISPLAY_FILE_BATCH_MENU]="menus/file-batch.txt",
+    [DISPLAY_GAME_ROW]="menus/game-row.txt", [DISPLAY_GAME_EMPTY]="menus/game-empty.txt",
+    [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -69,6 +71,16 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[7]=(DisplayValue){"HAS_CHAT",DISPLAY_FLAG,{.flag=view->chat}};
     values[8]=(DisplayValue){"HAS_VAULT",DISPLAY_FLAG,{.flag=view->vault}};
     values[9]=(DisplayValue){"LANGUAGE",DISPLAY_TEXT,{.text=view->language}};
+    values[10]=(DisplayValue){"HAS_BINARY_TRANSFER",DISPLAY_FLAG,{.flag=view->binary_transfer}};
+    values[11]=(DisplayValue){"MAIL_READING",DISPLAY_FLAG,{.flag=view->menu.mail_reading}};
+    values[12]=(DisplayValue){"MAIL_SENT",DISPLAY_FLAG,{.flag=view->menu.mail_sent}};
+    const char *path=view->menu.file_path;
+    values[13]=(DisplayValue){"HAS_FILE_PATH",DISPLAY_FLAG,{.flag=path && *path}};
+    values[14]=(DisplayValue){"FILE_PATH",DISPLAY_TEXT,{.text=path}};
+    const DoorSummary *door=view->menu.door;
+    values[15]=(DisplayValue){"DOOR_ID",DISPLAY_NUMBER,{.number=door?door->id:0}};
+    values[16]=(DisplayValue){"DOOR_TITLE",DISPLAY_TEXT,{.text=door?door->title:NULL}};
+    values[17]=(DisplayValue){"DOOR_SECONDS",DISPLAY_NUMBER,{.number=door?door->seconds:0}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

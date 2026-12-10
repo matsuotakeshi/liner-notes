@@ -1,0 +1,8 @@
+Member
+1.  UREAD    Member information
+2.  UWRITE   Edit member information
+3.  IDLIST   Member list
+4.  USTAT    Usage
+5.  MODE     Terminal settings
+6.  PASS     Change password
+0.  Back

@@ -121,7 +121,7 @@ void erika_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,1,{"0","Enter the common chat room","共通チャットへ"},{"Enter","Cancel","中止"});
         return;
     }
-    if(mmm_custom_submenu(s,m->screen))return;
+    if(m->screen!=FILER_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case MAIN_SCREEN:
         if((requested || !(u->flags&ERIKA_QUIET)) && !mmm_custom_main(s))main_menu(s);
@@ -147,6 +147,7 @@ void erika_menu(Session *s,int requested) {
             {"MKILL ID","Delete","削除"},{"MORE","Next page","続き"},{"LN / /","Extensions / main","拡張／主メニュー"});
         break;
     case FILER_SCREEN:
+        if(mmm_display_submenu(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=m->file_path}))return;
         session_menu_heading(s,"File library","ファイル保管庫");
         if(*m->file_path) { session_menu_wrap(s,m->file_path);session_impl_queue_text(s,"\r\n"); }
         SESSION_MENU_ITEMS(s,2,{"FJ PATH","Open folder","保管庫の移動"},{"FX","File index","ファイル一覧"},{"FR ID","Details","ファイル情報"},

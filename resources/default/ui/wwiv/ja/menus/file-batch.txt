@@ -1,0 +1,7 @@
+WWIV | バッチ転送
+  A ID             対象追加@COL 40:79@  D ID             対象除外
+  L                対象と合計サイズ@COL 40:79@  C                対象を消去
+  Q                PDSへ戻る
+@IF HAS_BINARY_TRANSFER@  Y                一括転送開始@COL 40:79@  O                一括転送後に切断
+  PROTOCOL name    転送方式
+@ENDIF@

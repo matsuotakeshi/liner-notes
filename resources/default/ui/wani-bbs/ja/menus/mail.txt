@@ -1,0 +1,10 @@
+WANI-BBS | /system/mail
+  l                受信一覧@COL 40:79@  r [ID]           受信メールを読む
+  m USER           新規メール@COL 40:79@  R                表示中のメールに返信
+  S                一時ファイルへ保存@COL 40:79@  D ID confirm     削除
+  q                上位
+
+Liner Notesのメール拡張
+  files [ID]       添付一覧@COL 40:79@  upload           添付を送る
+  get ID           添付を取得@COL 40:79@  getall ID        添付を一括取得
+  resume           メール下書き再開@COL 40:79@  resumebatch      一括添付再開

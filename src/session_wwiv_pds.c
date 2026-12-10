@@ -10,6 +10,7 @@ static int binary_available(const Session *s) {
 void wwiv_pds_menu(Session *s) {
     const WwivUi *u=wwiv_view(s);
     if(u->pds_batch) {
+        if(session_display_emit(s,DISPLAY_FILE_BATCH_MENU))return;
         session_menu_heading(s,"WWIV | Batch transfer","WWIV | バッチ転送");
         SESSION_MENU_ITEMS(s,2,{"A ID","Queue a file","対象追加"},{"D ID","Remove a file","対象除外"},
             {"L","Queue and total bytes","対象と合計サイズ"},{"C","Clear queue","対象を消去"},
@@ -18,6 +19,7 @@ void wwiv_pds_menu(Session *s) {
             {"O","Transfer then disconnect","一括転送後に切断"},{"PROTOCOL name","Transfer protocol","転送方式"});
         return;
     }
+    if(mmm_display_submenu(s,DISPLAY_FILES_MENU,NULL))return;
     session_menu_heading(s,"WWIV / Liner Notes  [PDS]","WWIV / Liner Notes  [PDS]");
     SESSION_MENU_ITEMS(s,2,{"* / ID","List / select directory","ディレクトリ一覧／選択"},
         {"L","List files","ファイル一覧"},{"B ID","File information","ファイル情報"},

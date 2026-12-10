@@ -1,6 +1,7 @@
 #ifndef LINER_SESSION_MMM_INTERNAL_H
 #define LINER_SESSION_MMM_INTERNAL_H
 #include "session_io.h"
+#include "session_display.h"
 #include "form_flow_core.h"
 #include "authentication_core.h"
 #include "batch_core.h"
@@ -111,6 +112,7 @@ void mmm_profile(Session *s,const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *);
 int mmm_custom_submenu(Session *,MmmScreen);
+int mmm_display_submenu(Session *,DisplayScreen,const DisplayMenuView *);
 void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
 void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
 void mmm_games(Session *s,uint32_t id);

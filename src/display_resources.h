@@ -3,6 +3,7 @@
 
 #include "display_template.h"
 #include "locale_tag.h"
+#include "door_core.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
@@ -10,17 +11,26 @@ typedef enum {
     DISPLAY_BOARD_LIST, DISPLAY_BOARD_MENU, DISPLAY_READER_MENU, DISPLAY_MAIL_MENU,
     DISPLAY_FILES_MENU, DISPLAY_CHAT_MENU, DISPLAY_SETTINGS_MENU, DISPLAY_PROFILE_MENU,
     DISPLAY_ADMIN_MENU, DISPLAY_SIGOP_MENU, DISPLAY_GAMES_MENU, DISPLAY_NEWS_MENU,
-    DISPLAY_TALK_MENU, DISPLAY_HELP_INDEX, DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR,
-    DISPLAY_SCREEN_COUNT
+    DISPLAY_TALK_MENU, DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
+    DISPLAY_GAME_PROMPT, DISPLAY_HELP_INDEX,
+    DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
 
 enum { DISPLAY_LANGUAGE_SIZE=LOCALE_TAG_SIZE, DISPLAY_LANGUAGE_MAX=32 };
 typedef struct DisplayResources DisplayResources;
 
+/* Presentation state supplied only by the adapter displaying the screen. */
+typedef struct {
+    const char *file_path;
+    const DoorSummary *door;
+    int mail_reading, mail_sent;
+} DisplayMenuView;
+
 typedef struct {
     const char *ui, *language, *user;
     unsigned long connection;
-    int member, admin, sigop, mail, chat, vault;
+    int member, admin, sigop, mail, chat, vault, binary_transfer;
+    DisplayMenuView menu;
     DisplayCapabilities caps;
 } DisplayContext;
 

@@ -96,7 +96,8 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
     }
 }
 
-int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {
+static int render(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
+                  char *text,size_t capacity) {
     if(!resources || s->connection.door || s->connection.zmodem ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
@@ -110,14 +111,42 @@ int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,s
         .admin=s->core.user && s->core.admin,.sigop=s->core.user && s->core.sigop,
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
         .vault=board_feature_enabled("vault"),
+        .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
+        .menu=menu?*menu:(DisplayMenuView){0},
         .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
     return display_resources_render(resources,screen,&view,text,capacity);
 }
 
-int session_display_emit(Session *s,DisplayScreen screen) {
+int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {
+    return render(s,screen,NULL,ansi,text,capacity);
+}
+
+int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu) {
     char text[DISPLAY_OUTPUT_MAX];
-    if(!session_display_render(s,screen,1,text,sizeof(text)))return 0;
+    if(!render(s,screen,menu,1,text,sizeof(text)))return 0;
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_emit(Session *s,DisplayScreen screen) {
+    return session_display_emit_menu(s,screen,NULL);
+}
+
+int session_display_emit_doors(Session *s,const DoorListing *listing,int with_heading) {
+    if(listing->count>DOOR_CATALOG_LIMIT)return 0;
+    char text[DISPLAY_OUTPUT_MAX];
+    size_t used=0;
+    if(with_heading) {
+        if(!render(s,DISPLAY_GAMES_MENU,NULL,1,text,sizeof(text)))return 0;
+        used=strlen(text);
+    }
+    if(!listing->count && !render(s,DISPLAY_GAME_EMPTY,NULL,1,text+used,sizeof(text)-used))return 0;
+    for(unsigned i=0;i<listing->count;i++) {
+        DisplayMenuView row={.door=&listing->games[i]};
+        if(!render(s,DISPLAY_GAME_ROW,&row,1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
     session_impl_queue_text(s,text);
     return 1;
 }

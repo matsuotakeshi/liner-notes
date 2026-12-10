@@ -1,0 +1,14 @@
+MMM / Mail
+  inbox            Inbox@COL 40:79@  send USER        Compose
+  sent             Sent@COL 40:79@  reply ID         Reply
+  unread           Unread@COL 40:79@  resume           Resume draft
+  read ID          Read@COL 40:79@  delete ID confirm Delete
+  find TEXT        Search text@COL 40:79@  killmail ID confirm Retract sent mail
+  news DATE        Since date@COL 40:79@  save ID          Personal file
+  more             Next page@COL 40:79@  notify [on|off]  Notice
+
+Attachments
+  files            List attachments@COL 40:79@  upload           Upload
+  get ID           Download@COL 40:79@  uploadbatch      Batch upload
+  getall MAIL      Download all@COL 40:79@  resumebatch      Resume upload
+  protocol [name]  Protocol@COL 40:79@  . / /            Up / main

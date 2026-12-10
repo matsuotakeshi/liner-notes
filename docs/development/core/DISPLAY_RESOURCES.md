@@ -4,7 +4,7 @@
 
 ## ファイルの解決
 
-`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` に全10端末UIの日英主メニュー、RTBBSの日英サブメニュー・HELP索引とLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。配布先とサービスでの有効化は下記を参照。
+`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` に全10端末UIの日英主メニューと、UI別の標準サブメニュー、RTBBSの日英HELP索引、LANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。配布先とサービスでの有効化は下記を参照。
 
 ```text
 common/ja/banner.txt
@@ -66,6 +66,8 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 | `${USER_NAME:L20}`、`${USER_NAME:R20}`、`${USER_NAME:C20}` | 最大20セルまでの文字列を左・右・中央寄せ。セル幅は現行端末UIに準じる。 |
 | `${CONNECTION_NO:04}` | 数値を最小4桁までゼロ埋め。数字の上位桁を切り捨てない。 |
 | `@IF IS_MEMBER@…@ELSE@…@ENDIF@` | 会員向けの表示を分ける。`IS_ADMIN`、`IS_SIGOP` も指定できる。`ELSE` は省略可。 |
+| `${FILE_PATH}`、`HAS_FILE_PATH` | WANI-BBSと絵理香K版の保管庫画面で、閲覧中の仮想フォルダを表示する。値は文字列として挿入し、マクロを展開しない。 |
+| `MAIL_READING`、`MAIL_SENT`、`HAS_BINARY_TRANSFER` | VSのメール本文、WWIVの送信済みメール、現在の接続でのバイナリ転送の可否に応じて表示を切り替える。 |
 | `@COL 34@` | 次の項目を行頭から34セルの位置に揃える。端末幅が68セルを下回るか、その位置に達していた場合は改行する。`@COL 52:78@` のように、段組みを有効にする最小幅も指定できる。位置は1〜120、最小幅は位置より大きい240以下。 |
 | `@FG:CYAN@`、`@BG:+BLACK@` | 8色から前景・背景を選ぶ。`+` で高輝度。色名はBLACK、RED、GREEN、YELLOW、BLUE、MAGENTA、CYAN、WHITE。 |
 | `@BOLD@`、`@UNDERLINE@`、`@BLINK@`、`@REVERSE@`、`@RESET@` | 装飾とリセット。装飾を使用した出力の末尾で必要に応じてリセットする。 |
@@ -76,7 +78,11 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 
 主メニューでは `ui/<UI識別子>/<言語>/menus/main.txt` を使う。他UIのファイルにはフォールバックしない。各既存UIのコマンドと認可はそのまま使う。静的な案内を作る場合は、通常の操作キーに合わせ、無効な機能を掲載しない。`HAS_MAIL`、`HAS_CHAT`、`HAS_VAULT` は局の機能設定に基づく表示フラグ。`UI` と共通拡張の入口は従来の表示条件を維持する。
 
-サブメニューは `menus/boards.txt`、`board.txt`、`reader.txt`、`mail.txt`、`files.txt`、`chat.txt`、`settings.txt`、`profile.txt`、`admin.txt`、`sigop.txt`、`games.txt`、`news.txt`、`talk.txt` を使用する。呼び出す画面はUIによって異なる。RTBBSのHELP索引は `help/index.txt`。HELPのページ送りが有効な間は、制御コードを除いたテキストを既存ページャーに渡す。外部画面のテキストは端末幅に収まるよう、Unicode文字をまたがずに折り返す。
+サブメニューは `menus/boards.txt`、`board.txt`、`reader.txt`、`mail.txt`、`files.txt`、`chat.txt`、`settings.txt`、`profile.txt`、`admin.txt`、`sigop.txt`、`games.txt`、`news.txt`、`talk.txt`、`file-batch.txt` を使用する。呼び出す画面はUIによって異なる。`mail.txt`、`files.txt`、`settings.txt` の標準日英ファイルはRTBBS以外の9 UIで利用できる。NET-COCKの `settings.txt` は番号方式の会員メニュー、VSではユーザー設定を表示する。WWIVではバッチ待ち行列に `file-batch.txt` を使う。RTBBSのメール・保管庫は既存のコマンド案内を使う。RTBBSのHELP索引は `help/index.txt`。HELPのページ送りが有効な間は、制御コードを除いたテキストを既存ページャーに渡す。外部画面のテキストは端末幅に収まるよう、Unicode文字をまたがずに折り返す。
+
+Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一覧行には `${DOOR_ID}`、`${DOOR_TITLE}`、`${DOOR_SECONDS}` が渡される。これらは現在の会員に許可されたカタログから取得する。起動パスや引数はテンプレートに渡さない。RTBBSのゲーム入力は `menus/game-prompt.txt` を参照し、入力位置にカーソルを残すため末尾を改行せずに書く。RAW・Webコネクタの機械向け出力契約は従来のものを使う。
+
+全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 
 ## 言語の追加と保存
 
@@ -90,4 +96,4 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。RTBBS以外の標準サブメニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。標準の掲示板・読書・チャット等のサブメニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。

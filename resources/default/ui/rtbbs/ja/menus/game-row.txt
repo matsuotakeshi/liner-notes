@@ -1,0 +1,1 @@
+${DOOR_ID}: ${DOOR_TITLE}（制限 ${DOOR_SECONDS} 秒）

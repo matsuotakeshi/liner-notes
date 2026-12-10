@@ -1,0 +1,8 @@
+File library
+@IF HAS_FILE_PATH@Path  ${FILE_PATH}
+@ENDIF@  FJ PATH          Open folder@COL 40:79@  FX               File index
+  FR ID            Details@COL 40:79@  TEXT ID          Read text
+  FIND QUERY       Search@COL 40:79@  FW               Upload
+  GET ID           Download@COL 40:79@  ADD ID / BAT     Add / start batch
+  PROTOCOL [NAME]  Transfer mode@COL 40:79@  MORE             Next page
+  LN / /           Extensions / main

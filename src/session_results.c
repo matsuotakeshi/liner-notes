@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -23,6 +24,11 @@
 void session_rtbbs_result(Session *s,const OperationResult *completion,SessionResultView view,uint64_t now,int cancelled) {
     /* The shared receiver has already applied Core effects exactly once. */
     if(view.status==SESSION_RESULT_IGNORED || view.status==SESSION_RESULT_REVOKED)return;
+    if(!cancelled && rtbbs(s)->presentation.game_menu && view.page &&
+       view.page->kind==OPERATION_PAGE_DOORS && session_display_emit_doors(s,&view.page->data.doors,1)) {
+        session_impl_prompt(s);
+        return;
+    }
     if(cancelled) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP));session_impl_prompt(s);return; }
     if(rtbbs(s)->presentation.preferences.exit_action) {
         PreferenceExit action=preference_exit_complete(&rtbbs(s)->presentation.preferences,completion->feedback.preferences_saved);

@@ -1,0 +1,4 @@
+VS | User settings
+  B                Board preferences@COL 40:79@  P                Profile
+  T ON|OFF         Telegram receipt@COL 40:79@  PROTOCOL         Transfer protocol
+  Q                Return

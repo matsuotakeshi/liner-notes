@@ -1,0 +1,8 @@
+@IF MAIL_SENT@WWIV | 送信済みメール@ELSE@WWIV | 受信メール@ENDIF@
+  ID / R           番号指定・再読@COL 40:79@  L / MORE         一覧／次ページ
+  Q                BBSへ戻る@COL 40:79@  ?                ヘルプ
+@IF MAIL_SENT@  K ID             未読の送信メールを取消
+@ELSE@  D                表示中のメールを削除
+  I                次の未読へ@COL 40:79@  A                メールに返信
+  E [ID]           メール作成
+@ENDIF@

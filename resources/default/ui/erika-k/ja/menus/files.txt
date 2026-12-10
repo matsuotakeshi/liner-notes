@@ -1,0 +1,8 @@
+ファイル保管庫
+@IF HAS_FILE_PATH@現在地  ${FILE_PATH}
+@ENDIF@  FJ PATH          保管庫の移動@COL 40:79@  FX               ファイル一覧
+  FR ID            ファイル情報@COL 40:79@  TEXT ID          テキスト閲覧
+  FIND QUERY       検索@COL 40:79@  FW               登録
+  GET ID           取得@COL 40:79@  ADD ID / BAT     一括へ追加／開始
+  PROTOCOL [NAME]  転送方式@COL 40:79@  MORE             続き
+  LN / /           拡張／主メニュー

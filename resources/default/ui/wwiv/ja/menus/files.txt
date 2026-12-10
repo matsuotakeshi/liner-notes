@@ -1,0 +1,12 @@
+WWIV / Liner Notes  [PDS]
+  * / ID           ディレクトリ一覧／選択
+  L                ファイル一覧@COL 40:79@  B ID             ファイル情報
+  S name           ファイル名検索@COL 40:79@  F text           説明文検索
+  N                新着ファイル@COL 40:79@  P [date]         新着ファイル基準日
+  X                バッチ待ち行列@COL 40:79@  MORE             次ページ
+  ?                ヘルプ@COL 40:79@  Q                BBSへ戻る
+@IF HAS_BINARY_TRANSFER@  D [ID]           ダウンロード@COL 40:79@  U [description]  アップロード
+  RESUME           ZMODEM登録を再開
+@ENDIF@@IF IS_ADMIN@  R ID            ファイル削除（権限がある領域）
+@ELSE@@IF IS_SIGOP@  R ID            ファイル削除（権限がある領域）
+@ENDIF@@ENDIF@

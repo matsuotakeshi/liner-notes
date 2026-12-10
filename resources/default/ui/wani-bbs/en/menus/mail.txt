@@ -1,0 +1,11 @@
+WANI-BBS | /system/mail
+  l                Inbox@COL 40:79@  r [ID]           Read mail
+  m USER           New mail
+  R                Reply to current mail
+  S                Save to personal file
+  D ID confirm     Delete@COL 40:79@  q                Up
+
+Liner Notes mail extensions
+  files [ID]       Attachments@COL 40:79@  upload           Attach a file
+  get ID           Get attachment@COL 40:79@  getall ID        Get all attachments
+  resume           Resume mail draft@COL 40:79@  resumebatch      Resume upload

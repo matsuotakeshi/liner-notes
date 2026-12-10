@@ -101,7 +101,7 @@ void wwiv_menu(Session *s,int requested) {
         return;
     }
     if(m->input==INPUT_BODY || m->input==INPUT_EDITOR) { editor_menu(s);return; }
-    if(mmm_custom_submenu(s,m->screen))return;
+    if(m->screen!=MAIL_SCREEN && m->screen!=FILER_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case FILER_SCREEN:wwiv_pds_menu(s);return;
     case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN:
@@ -115,6 +115,7 @@ void wwiv_menu(Session *s,int requested) {
         if(u->scan==WWIV_SCAN_ALL)SESSION_MENU_ITEMS(s,1,{"B","Next board","次の巡回ボード"});
         return;
     case MAIL_SCREEN:
+        if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent}))return;
         session_menu_heading(s,u->mail_sent?"WWIV | Sent mail":"WWIV | Incoming mail",
                                u->mail_sent?"WWIV | 送信済みメール":"WWIV | 受信メール");
         SESSION_MENU_ITEMS(s,2,{"ID / R","Read or reread","番号指定・再読"},{"L / MORE","List / next page","一覧／次ページ"},

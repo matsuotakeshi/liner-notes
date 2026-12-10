@@ -1,0 +1,11 @@
+WANI-BBS | /pool
+@IF HAS_FILE_PATH@現在地  ${FILE_PATH}
+@ENDIF@  l                ファイル一覧@COL 40:79@  r ID             ファイル情報
+  w DESC           ファイル登録@COL 40:79@  x ID             ファイル取得
+  f PATTERN        検索@COL 40:79@  cd PATH          移動
+  q                上位
+
+Liner Notesの転送拡張
+  protocol         転送方式@COL 40:79@  resume           転送再開
+  add ID           一括取得に追加@COL 40:79@  batch            一括取得
+  putbatch         一括登録

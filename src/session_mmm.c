@@ -1,5 +1,4 @@
 #include "session_mmm_internal.h"
-#include "session_display.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_net_cock.h"
@@ -916,7 +915,11 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     case TALK_SCREEN: resource=DISPLAY_TALK_MENU;break;
     default:return 0;
     }
-    if(!session_display_emit(s,resource))return 0;
+    return mmm_display_submenu(s,resource,NULL);
+}
+
+int mmm_display_submenu(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
+    if(!session_display_emit_menu(s,screen,view))return 0;
     mmm_extensions_hint(s);
     return 1;
 }

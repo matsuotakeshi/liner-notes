@@ -1,0 +1,17 @@
+VS | ファイルボード
+@IF HAS_BINARY_TRANSFER@[登録]
+  XU               XMODEM 登録@COL 40:79@  YU               YMODEM 登録
+  GU               YMODEM-G 登録@COL 40:79@  ZU               ZMODEM 登録
+  MU               Mlink 登録
+[取得]
+  XD               XMODEM 取得@COL 40:79@  YD               YMODEM 取得
+  GD               YMODEM-G 取得@COL 40:79@  ZD               ZMODEM 取得
+  MD               Mlink 取得
+@ENDIF@[閲覧]
+  L                ファイル一覧@COL 40:79@  R ID             ファイル情報
+  F                ファイル検索@COL 40:79@  B                一括転送
+  Q                戻る
+
+[フォルダ]
+  CD path          フォルダ移動@COL 40:79@  .                親フォルダ
+  +                現在のフォルダ@COL 40:79@  MORE             次ページ

@@ -27,7 +27,11 @@ int session_impl_door_command(Session *s,char *line) {
     if(!strcmp(line,"GAME") || !strcmp(line,"GAMES") || !strncmp(line,"DOOR ",5)) {
         BoardRequest q={0};q.op='}';q.action='J';const char *end;
         if(line[0]=='D' && (!session_impl_number_arg(line+5,&q.number,&end) || *end || !s->connection.binary_allowed)) { session_impl_emit(s,"ERR command\r\n");return 1; }
-        session_impl_submit(s,&q);return 1;
+        int structured=s->core.structured;
+        if(!q.number && rtbbs(s)->presentation.game_menu)s->core.structured=1;
+        session_impl_submit(s,&q);
+        s->core.structured=structured;
+        return 1;
     }
 
     return 0;

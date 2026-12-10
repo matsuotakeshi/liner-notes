@@ -219,8 +219,11 @@ void vs_menu(Session *s,int requested) {
             VS_GROUP("Mail","メール",send),VS_GROUP("Commands","操作",back));
         return;
     case VS_MODE_MENU:
-        VS_GROUPS(s,"VS | User settings","VS | ユーザー設定",VS_GROUP("Preferences","設定",user),
-            VS_GROUP("Commands","操作",back));news_order(s);return;
+        if(!session_display_emit(s,DISPLAY_SETTINGS_MENU))
+            VS_GROUPS(s,"VS | User settings","VS | ユーザー設定",VS_GROUP("Preferences","設定",user),
+                VS_GROUP("Commands","操作",back));
+        news_order(s);
+        return;
     case VS_MODE_NEWS:
         VS_GROUPS(s,"VS | Board preferences","VS | ボード設定",VS_GROUP("News","ニュース",order),
             VS_GROUP("Commands","操作",back));news_order(s);return;
@@ -236,7 +239,7 @@ void vs_menu(Session *s,int requested) {
             VS_GROUP("Commands","操作",back));return;
     default:break;
     }
-    if(mmm_custom_submenu(s,m->screen))return;
+    if(m->screen!=MAIL_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))news_order(s);
@@ -250,6 +253,7 @@ void vs_menu(Session *s,int requested) {
     case OPEN_SCREEN: read_menu(s);break;
     case NEW_SCREEN: news_menu(s);break;
     case MAIL_SCREEN:
+        if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_reading=u->mail_reading}))return;
         VS_GROUPS(s,u->mail_reading?"VS | Mail reader":"VS | Mailbox",
             u->mail_reading?"VS | メール読書":"VS | メールボックス",
             {"Reading","読書",inbox,u->mail_reading?2:1},

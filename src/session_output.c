@@ -72,7 +72,12 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
 void session_rtbbs_prompt(Session *s) {
     if(rtbbs(s)->reading.reader.automatic || s->connection.door || rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step || (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input==4))return;
     if(!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary && rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending && !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
-        if(rtbbs(s)->presentation.game_menu && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) { session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"ゲーム [番号:起動 Enter/L:一覧 0:主画面] > ":"Games [number:play Enter/L:list 0:main] > ");return; }
+        if(rtbbs(s)->presentation.game_menu && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) {
+            if(!session_display_emit(s,DISPLAY_GAME_PROMPT))
+                session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                    "ゲーム [番号:起動 Enter/L:一覧 0:主画面] > ":"Games [number:play Enter/L:list 0:main] > ");
+            return;
+        }
         if(rtbbs(s)->conversation.gather.mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->conversation.gather.cursor?MSG_GATHER_MORE:MSG_GATHER_PROMPT));return; }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && (!rtbbs(s)->presentation.classic_input || rtbbs(s)->presentation.classic_input==CI_FILE_ACTION || rtbbs(s)->presentation.classic_input==CI_BATCH)) {
             if(rtbbs(s)->files.batch_screen) { rtbbs(s)->presentation.classic_input=CI_BATCH;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_TRANSFER_BATCH));return; }

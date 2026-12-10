@@ -1,0 +1,14 @@
+MMM / メール
+  inbox            受信一覧@COL 40:79@  send USER        新規送信
+  sent             送信一覧@COL 40:79@  reply ID         返信
+  unread           未読@COL 40:79@  resume           下書き再開
+  read ID          本文@COL 40:79@  delete ID confirm 削除
+  find TEXT        本文検索@COL 40:79@  killmail ID confirm 送信取消
+  news DATE        日付以降@COL 40:79@  save ID          個人ファイルへ
+  more             次ページ@COL 40:79@  notify [on|off]  受信通知
+
+添付ファイル
+  files            添付一覧@COL 40:79@  upload           添付登録
+  get ID           取得@COL 40:79@  uploadbatch      一括登録
+  getall MAIL      一括取得@COL 40:79@  resumebatch      受信再開
+  protocol [name]  転送方式@COL 40:79@  . / /            上へ／主メニュー

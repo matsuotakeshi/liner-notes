@@ -1,0 +1,17 @@
+VS | File board
+@IF HAS_BINARY_TRANSFER@[Upload]
+  XU               XMODEM upload@COL 40:79@  YU               YMODEM upload
+  GU               YMODEM-G upload@COL 40:79@  ZU               ZMODEM upload
+  MU               Mlink upload
+[Download]
+  XD               XMODEM download@COL 40:79@  YD               YMODEM download
+  GD               YMODEM-G download@COL 40:79@  ZD               ZMODEM download
+  MD               Mlink download
+@ENDIF@[Browse]
+  L                List files@COL 40:79@  R ID             File details
+  F                File finder@COL 40:79@  B                Batch
+  Q                Return
+
+[Folders]
+  CD path          Change folder@COL 40:79@  .                Parent folder
+  +                Show folder@COL 40:79@  MORE             Next page

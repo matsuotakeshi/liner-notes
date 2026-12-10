@@ -1,0 +1,7 @@
+Terminal / account settings
+  LANG TAG         Language@COL 40:79@  SIZE COLS ROWS   Terminal size
+  PAGER ON|OFF     Page pauses@COL 40:79@  ANSI ON|OFF      ANSI headings
+  MENU FULL|QUIET  Menu verbosity@COL 40:79@  SAVE / LOAD      Terminal preferences
+  PROF             Profile@COL 40:79@  PASS             Password
+  PROTOCOL         Transfer mode
+  CALL / /         Telegram settings / main

@@ -1,0 +1,11 @@
+MMM / 通信環境設定
+  size COL ROW     端末サイズ@COL 40:79@  profile [USER]   プロフィール
+  lang TAG         言語@COL 40:79@  set FIELD VALUE  項目変更
+  save             保存@COL 40:79@  find TEXT        会員検索
+  load             読込@COL 40:79@  ingroup GROUP    グループ検索
+
+  findfield FIELD TEXT 項目で検索@COL 40:79@  privacy FIELD MODE 公開範囲
+  .                上へ@COL 40:79@  /                主メニュー
+
+FILER>> protocol [name]   MAIN>> regsign（署名）
+MODE は private、members、monthday。

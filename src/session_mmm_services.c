@@ -737,11 +737,13 @@ void mmm_render_profile(Session *s,const OperationPage *page) {
 void mmm_door_result(Session *s,const OperationResult *r,const OperationPage *page) {
     if(page && page->kind==OPERATION_PAGE_DOORS) {
         const DoorListing *listing=&page->data.doors;
-        if(!listing->count)mmm_say(s,"No games available.\r\n","起動できるゲームはありません。\r\n");
-        for(unsigned i=0;i<listing->count;i++) {
-            const DoorSummary *game=&listing->games[i];
-            char text[220];snprintf(text,sizeof(text),"%u  %s (%us)\r\n",game->id,game->title,game->seconds);
-            session_impl_queue_text(s,text);
+        if(!session_display_emit_doors(s,listing,0)) {
+            if(!listing->count)mmm_say(s,"No games available.\r\n","起動できるゲームはありません。\r\n");
+            for(unsigned i=0;i<listing->count;i++) {
+                const DoorSummary *game=&listing->games[i];
+                char text[220];snprintf(text,sizeof(text),"%u  %s (%us)\r\n",game->id,game->title,game->seconds);
+                session_impl_queue_text(s,text);
+            }
         }
         mmm_menu(s,1);
     } else if(s->connection.door)session_impl_queue_text(s,r->text);

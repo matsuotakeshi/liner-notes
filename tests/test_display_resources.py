@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the external display at the real RTBBS Telnet boundary."""
+"""Check external resources over real Telnet sessions and the RAW boundary."""
 from contextlib import closing
 import os
 from pathlib import Path
@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from test_board import Server
+from test_mail import send as send_mail
 from test_members import auth
 from test_runtime import Client as Raw
 from test_telnet import Client
@@ -69,15 +70,183 @@ PROMPTS = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ",
            b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
 
 
-def check_standard_menus(root, language, width, admin=False, disabled=False):
+# Commands and markers are clients' existing routes, including NET-COCK's numbered
+# member menu and profiles that render their service menu only on a help request.
+SUBMENUS = {
+    "mmm": (
+        ("mail", b"MAIL>> ", ".", "MMM / Mail", "MMM / メール", "killmail ID confirm"),
+        ("filer", b"FILER>> ", ".", "MMM / File library", "MMM / ファイル保管庫", "putbatch"),
+        ("term", b"TERM>> ", ".", "MMM / Terminal settings", "MMM / 通信環境設定", "privacy FIELD MODE"),
+    ),
+    "mash": (
+        ("1", b"MAIL>> ", ".", "MASH | Mail", "MASH | メール", "killmail ID confirm"),
+        ("5", b"FILER>> ", ".", "MASH | File library", "MASH | ファイル保管庫", "put [description]"),
+        ("3", b"TERM>> ", ".", "MASH | Personal settings", "MASH | 個人設定", "ingroup GROUP"),
+    ),
+    "ktbbs": (
+        ("M", b"MAIL> ", "0", "KTBBS | Mail", "KTBBS | メール", "I #"),
+        ("F -", b"FILE> ", "0", "KTBBS | Files", "KTBBS | ファイル", "XMODEM"),
+        ("I", b"INSTALL> ", "0", "KTBBS | Terminal", "KTBBS | 端末設定", "pager on|off"),
+    ),
+    "big-model": (
+        ("M", b"MAIL> ", "0", "BIG-Model | Mailbox", "BIG-Model | メールボックス", "K NUM confirm"),
+        ("P", b"FILES> ", "0", "BIG-Model | Program library", "BIG-Model | ファイル保管庫", "U [DESC]"),
+        ("U", b"SETUP> ", "0", "BIG-Model | Terminal settings", "BIG-Model | 端末環境設定", "10 PROTOCOL"),
+    ),
+    "wani-bbs": (
+        ("mail", b"/system/mail> ", "cd /", "WANI-BBS | /system/mail", "WANI-BBS | /system/mail", "D ID confirm"),
+        ("cd /pool/UTILITY", b"/pool/UTILITY> ", "cd /", "WANI-BBS | /pool", "WANI-BBS | /pool", "w DESC"),
+        ("s", b"/system> ", "cd /", "WANI-BBS | /system", "WANI-BBS | /system", "subscriptions"),
+    ),
+    "net-cock": (
+        ("MREAD", b"Mail> ", "Q", "NET-COCK | Mail board", "NET-COCK | メールボード", "P / F"),
+        ("PDS", b"PDS> ", "Q", "NET-COCK | Program board", "NET-COCK | プログラムボード", "Z [ID]"),
+        ("1", b"Menu> ", "0", "Member", "会員", "6.  PASS"),
+    ),
+    "vs": (
+        ("M", b"Mail> ", "Q", "VS | Mailbox", "VS | メールボックス", "R [ID]"),
+        ("F", b"Files> ", "Q", "VS | File board", "VS | ファイルボード", "CD path"),
+        ("U", b"User> ", "Q", "VS | User settings", "VS | ユーザー設定", "T ON|OFF"),
+    ),
+    "wwiv": (
+        ("M", b"Mail: ", "Q", "WWIV | Incoming mail", "WWIV | 受信メール", "A"),
+        ("T", b"(0)-(/): ", "Q", "WWIV / Liner Notes  [PDS]", "WWIV / Liner Notes  [PDS]", "X"),
+        ("D", b"TERM>> ", "Q", "WWIV | Terminal and environment", "WWIV | 端末・利用環境", "SCANSET RESET"),
+    ),
+    "erika-k": (
+        ("MAIL", b"MAIL> ", "/", "Electronic mail", "電子メール", "MX / UNREAD"),
+        ("FJ UTILITY", b"FILE> ", "/", "File library", "ファイル保管庫", "FJ PATH"),
+        ("MODE", b"MODE> ", "/", "Terminal / account settings", "端末／会員設定", "PAGER ON|OFF"),
+    ),
+}
+
+
+def check_submenus(client, name, main, language, width, admin, binary, mail_id):
+    for screen, (command, prompt, back, en, ja, key) in zip(
+            ("mail", "files", "settings"), SUBMENUS[name]):
+        try:
+            client.cmd(command, prompt)
+            body = client.cmd("?", prompt).decode("utf-8")
+        except TimeoutError as error:
+            raise AssertionError(f"{name} {screen} menu did not reach {prompt!r} after {command!r}") from error
+        assert (en if language == "en" else ja) in body and key in body, (name, screen, body)
+        assert "@IF" not in body and "@COL" not in body, (name, screen, body)
+        assert all(cell_count(line) <= width for line in body.splitlines()), (name, width, body)
+        if screen == "files" and name in ("wani-bbs", "erika-k"):
+            assert ("Path  " if language == "en" else "現在地  ") + "UTILITY" in body, body
+        if name == "wani-bbs" and screen == "settings":
+            assert ("  manage " in body) == admin, body
+        if name == "vs" and screen == "mail":
+            withdrawal = "Confirm withdrawal" if language == "en" else "取り消し確認"
+            assert withdrawal not in body, body
+            selected = client.cmd(f"R {mail_id}", prompt)
+            assert b"Body from fixture" in selected, selected
+            reader = client.cmd("?", prompt).decode("utf-8")
+            assert withdrawal in reader, reader
+        if name == "vs" and screen == "files":
+            assert ("ZD " in body) == binary, body
+        if name == "wwiv" and screen == "files":
+            assert ("U [description]" in body) == binary and ("R ID " in body) == admin, body
+            batch = client.cmd("X", b"Batch: ").decode("utf-8")
+            assert ("WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送") in batch, batch
+            assert ("PROTOCOL name" in batch) == binary and "Q " in batch, batch
+            client.cmd("Q", prompt)
+        client.cmd(back, main)
+    if name == "wwiv":
+        client.cmd("K", b"Sent mail: ")
+        sent = client.cmd("?", b"Sent mail: ").decode("utf-8")
+        assert "K ID " in sent and "E [ID]" not in sent, sent
+        client.cmd("Q", main)
+
+
+def check_submenu_charset(root):
+    options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
+    with closing(Server(runtime, root / "board", members=root / "members", telnet=True,
+                        menu=True, language="ja", options=options)) as server, \
+            closing(Client(server.port)) as client:
+        client.until()
+        choices = client.cmd("CHARSET LIST")
+        codec = next((name for name in ("CP932", "Shift_JIS", "EUC-JP") if name.encode() in choices), None)
+        if not codec:
+            print("UNAVAILABLE: Japanese legacy charset for external submenu")
+            return
+        client.cmd(f"CHARSET {codec}")
+        client.send(b"REGISTER kanauser\r\ncharset-submenu-8721\r\n")
+        client.until()
+        client.cmd("UI mmm", "UIの希望設定を保存しました。".encode(codec))
+        client.until(b"MAIN>> ")
+        client.cmd("term", b"TERM>> ")
+        settings = client.cmd("?", b"TERM>> ")
+        label = "MMM / 通信環境設定"
+        assert label.encode(codec) in settings and label.encode() not in settings, settings
+        print(f"PASS external submenu over Telnet with {codec}")
+
+
+def check_door_menus(root):
+    game = root / "game"
+    put(root, "game", "#!/bin/sh\nexit 0\n")
+    game.chmod(0o700)
+    title = "Sample @BOLD@ ${DOOR_ID}"
+    put(root, "doors.conf", f"7|0|60|{game}|{root}|{title}\n8|5|60|{game}|{root}|Private Door\n")
+    doors = ["--doors", str(root / "doors.conf")]
+    password = "door-list-test-8721"
+    with closing(Server(runtime, root / "board", members=root / "members", options=doors)) as server, \
+            closing(Raw(server.port)) as client:
+        auth(client, "doorreader", create=True, password=password)
+        client.send(b"GAMES\n")
+        assert [client.line(), client.line(), client.line()] == [
+            b"GAMES", f"GAME 7 60 {title}".encode(), b"END GAMES",
+        ]
+
+    local = root / "local"
+    put(local, "ui/rtbbs/en/menus/game-row.txt", "Door ${DOOR_ID:02}  ${DOOR_TITLE}\n")
+    put(local, "common/en/menus/game-row.txt", "Application ${DOOR_ID:02}  ${DOOR_TITLE}\n")
+    options = [*doors, "--display-dir", str(defaults), "--display-local-dir", str(local),
+               "--display-ansi", "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
+    with closing(Server(runtime, root / "board", members=root / "members",
+                        telnet=True, menu=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN doorreader", b"> ")
+        client.cmd(password)
+        listing = client.cmd("GAMES", b"Games [number:play Enter/L:list 0:main] > ")
+        assert f"Door 07  {title}\r\n".encode() in listing, listing
+        assert b"Private Door" not in listing and b"\x1b" not in listing, listing
+        client.cmd("0")
+        client.cmd("UI mmm", b"UI preference saved.")
+        client.until(b"MAIN>> ")
+        listing = client.cmd("games", b"GAMES>> ")
+        assert f"Application 07  {title}\r\n".encode() in listing, listing
+        assert b"Private Door" not in listing and b"\x1b" not in listing, listing
+
+
+def check_standard_menus(root, language, width, admin=False, disabled=False, submenus=False):
     root.mkdir()
     admins = root / "admins" if admin else None
     password = "menu-test-only-8721"
+    mail_id, vault, zhelper = None, None, None
+    if admin or submenus:
+        with closing(Server(runtime, root / "board", members=root / "members")) as server:
+            with closing(Raw(server.port)) as client:
+                auth(client, "menuuser", create=True, password=password)
+            if submenus:
+                with closing(Raw(server.port)) as client:
+                    auth(client, "fixture", create=True)
+                    mail_id = send_mail(client, "menuuser", "Submenu acceptance", "Body from fixture")
     if admins:
-        with closing(Server(runtime, root / "board", members=root / "members")) as server, \
-                closing(Raw(server.port)) as client:
-            auth(client, "menuuser", create=True, password=password)
         put(root, "admins", "1\n")
+    if submenus:
+        vault = root / "vault"
+        vaultctl = Path(runtime).with_name("vaultctl")
+        subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+        for path in ("-", "UTILITY"):
+            subprocess.run([vaultctl, "board-set", vault, path, "all", "member"],
+                           check=True, capture_output=True)
+        if admin:
+            # Offer transfer commands without starting the helper or a transfer.
+            zhelper = root / "zhelper"
+            put(root, "zhelper", "#!/bin/sh\nexit 1\n")
+            zhelper.chmod(0o700)
     flags = ["--disable", "mail", "--disable", "chat", "--disable", "vault"] if disabled else []
     options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS",
                "--ui-allow", ",".join(PROFILES), *flags]
@@ -97,11 +266,12 @@ def check_standard_menus(root, language, width, admin=False, disabled=False):
     index = int(language == "ja")
     saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
     with closing(Server(runtime, root / "board", members=root / "members", admins=admins,
-                        telnet=True, menu=True, language=language, options=options)) as server, \
+                        vault=vault, zhelper=zhelper, telnet=True, menu=True,
+                        language=language, options=options)) as server, \
             closing(Client(server.port)) as client:
         client.until()
         resize(client, width, 24)
-        action = "LOGIN" if admin else "REGISTER"
+        action = "LOGIN" if (admin or submenus) else "REGISTER"
         client.send(f"{action} menuuser\r\n{password}\r\n".encode())
         client.until()
         for name, prompt, heading in zip(PROFILES[1:], PROMPTS[1:], titles):
@@ -140,6 +310,8 @@ def check_standard_menus(root, language, width, admin=False, disabled=False):
             if name == "erika-k":
                 for code in ("2  FM", "3  MAIL", "4  C"):
                     assert (code in body) != disabled, body
+            if submenus:
+                check_submenus(client, name, prompt, language, width, admin, bool(zhelper), mail_id)
         assert password.encode() not in client.wire
 
 
@@ -152,12 +324,20 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
     assert title.encode() in initial and b"LANG LIST" in initial, initial
     assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
 
+with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
+    check_submenu_charset(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
+    check_door_menus(Path(folder))
+
+
 with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
     root = Path(folder)
     for language in ("en", "ja"):
         for width in (40, 60, 80, 120):
-            check_standard_menus(root / f"{language}-{width}", language, width)
-        check_standard_menus(root / f"{language}-admin", language, 80, admin=True)
+            check_standard_menus(root / f"{language}-{width}", language, width, submenus=width in (40, 80))
+        check_standard_menus(root / f"{language}-admin", language, 80, admin=True, submenus=True)
         check_standard_menus(root / f"{language}-disabled", language, 40, disabled=True)
 
 

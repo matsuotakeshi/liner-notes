@@ -838,7 +838,7 @@ test-display-template: tests/test_display_template.c src/display_template.c src/
 	./test-display-template
 
 .PHONY: test-display-template
-test-display-resources: runtime
+test-display-resources: runtime vaultctl
 	$(PYTHON) tests/test_display_resources.py ./runtime
 
 .PHONY: test-display-resources

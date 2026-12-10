@@ -1,0 +1,5 @@
+KTBBS | Mail
+  Enter            Read in order@COL 40:79@  L                List
+  I #              Open by number@COL 40:79@  R #              Reply
+  K #              Delete@COL 40:79@  S                Find
+  0                Back

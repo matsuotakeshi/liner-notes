@@ -128,7 +128,7 @@ void wani_menu(Session *s,int requested) {
         SESSION_MENU_ITEMS(s,2,{"login ID","Sign in","会員ログイン"},{"register ID","Apply","入会申請"});
         return;
     }
-    if(mmm_custom_submenu(s,u->common.screen))return;
+    if(u->common.screen!=FILER_SCREEN && mmm_custom_submenu(s,u->common.screen))return;
     switch(u->common.screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))return;
@@ -155,6 +155,7 @@ void wani_menu(Session *s,int requested) {
         wani_board_menu(s,u);
         break;
     case FILER_SCREEN:
+        if(mmm_display_submenu(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=u->common.file_path}))return;
         session_menu_heading(s,"WANI-BBS | /pool","WANI-BBS | /pool");
         if(*u->common.file_path)session_menu_wrap(s,u->common.file_path);
         SESSION_MENU_ITEMS(s,2,{"l","List files","ファイル一覧"},{"r ID","File details","ファイル情報"},
