@@ -381,7 +381,7 @@ def check_service_lists(root):
             client.cmd(password, main)
             if profile == "rtbbs":
                 mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
-                vault_menu = b"Vault (L list/U upload/D download/B batch/N date/I info/DIR/CD/number select/+/0 parent] > "
+                vault_menu = b"DIR/CD/number select/+/0 parent] > "
                 inbox = client.cmd("MAIL", mail)
                 assert f"RT mail {mid}: Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox and b"Owner-only mail" not in inbox, inbox
                 opened = client.cmd(f"READ {mid}", mail)
@@ -403,7 +403,8 @@ def check_service_lists(root):
                 client.cmd("0", main)
                 client.cmd("PAGER OFF", main)
                 resize(client, 80, 24)
-                client.cmd("VAULT", vault_menu)
+                prompt = client.cmd("VAULT", vault_menu)
+                assert b"Vault (L list/U upload/D download/" in prompt and b"B batch/N date/I info/" in prompt, prompt
                 first = client.cmd("FILESEARCH Extra", vault_menu)
                 assert first.count(b"RT file ") == 8 and b"Vault search: Extra" in first, first
                 second = client.cmd("+", vault_menu)
