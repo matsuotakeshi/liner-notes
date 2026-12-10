@@ -79,6 +79,7 @@ static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t b
     switch(kind) {
     case SESSION_NOTICE_DOOR:text=ja?"ゲーム開始。Ctrl-] でBBSへ戻ります。\r\n":"Game started. Ctrl-] returns to BBS.\r\n";break;
     case SESSION_NOTICE_PROGRESS:
+        if(session_display_transfer_progress(s,number,bytes,total,out,size))return 1;
         n=snprintf(out,size,ja?"\r\n受信データを登録中: %u%% (%llu / %llu bytes)\r\n":"\r\nRegistering received data: %u%% (%llu / %llu bytes)\r\n",number,(unsigned long long)bytes,(unsigned long long)total);
         return n>=0 && (size_t)n<size;
     case SESSION_NOTICE_TIME_WARNING:text=ja?"接続時間の上限が近づいています。\r\n":"Your session time limit is approaching.\r\n";break;

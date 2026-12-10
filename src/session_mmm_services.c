@@ -70,13 +70,19 @@ int mmm_ui_transfer_protocol(Session *s,const char *name) {
 void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) {
     unsigned protocol=s->connection.transfer_protocol;
     if((mode==7 || mode==12) && protocol) {
-        mmm_say(s,"Resume requires ZMODEM.\r\n","再開にはZMODEMを指定してください。\r\n");return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_RESUME_PROTOCOL,NULL))
+            mmm_say(s,"Resume requires ZMODEM.\r\n","再開にはZMODEMを指定してください。\r\n");
+        return;
     }
     if((mode==2 || mode==6 || mode==10 || mode==11) && (protocol==1 || protocol>=5)) {
-        mmm_say(s,"This protocol transfers one file at a time.\r\n","この方式は一度に1ファイルを転送します。\r\n");return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_SINGLE_ONLY,NULL))
+            mmm_say(s,"This protocol transfers one file at a time.\r\n","この方式は一度に1ファイルを転送します。\r\n");
+        return;
     }
     if(!s->connection.zmodem_available || !s->connection.binary_allowed) {
-        session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_ZMODEM_UNAVAILABLE));return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL))
+            session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_ZMODEM_UNAVAILABLE));
+        return;
     }
     OperationRequest *q=mmm_request(s,'@');
     if(!q)return;
@@ -100,8 +106,9 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
             length=10*length+(unsigned)(*p-'0');
         }
         if(!*bytes || length>MMM_PFILE_MAX) {
-            mmm_say(s,"Use pfile -b bytes (0 to 10240) for XMODEM.\r\n",
-                      "XMODEMは pfile -b バイト数（0〜10240）で受信します。\r\n");
+            if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_SIZE,NULL))
+                mmm_say(s,"Use pfile -b bytes (0 to 10240) for XMODEM.\r\n",
+                          "XMODEMは pfile -b バイト数（0〜10240）で受信します。\r\n");
             return;
         }
         char count[16];
@@ -110,8 +117,9 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
         return;
     }
     if(protocol!=0 && protocol!=2) {
-        mmm_say(s,"The selected protocol cannot receive a personal file.\r\n",
-                  "選択した方式ではパーソナルファイルを受信できません。\r\n");
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_PROTOCOL,NULL))
+            mmm_say(s,"The selected protocol cannot receive a personal file.\r\n",
+                      "選択した方式ではパーソナルファイルを受信できません。\r\n");
         return;
     }
     if(*bytes) { mmm_bad_service_command(s);return; }
@@ -569,7 +577,8 @@ void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback) {
         memcpy(files.ids,feedback->ids,files.count*sizeof(files.ids[0]));
         if(batch_format_ids(&files,text,sizeof(text))) { mmm_ui_transfer(s,10,0,text,1);return; }
     }
-    mmm_say(s,"No attachments available.\r\n","取得できる添付はありません。\r\n");
+    if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_NO_ATTACHMENTS,NULL))
+        mmm_say(s,"No attachments available.\r\n","取得できる添付はありません。\r\n");
 }
 
 int mmm_render_vault_files(Session *s,const VaultQueryFiles *files) {

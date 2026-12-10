@@ -1,0 +1,1 @@
+メール添付用に ${TRANSFER_NUMBER} ファイル（${TRANSFER_BYTES} バイト）を受信しました。MAILFILES で番号を確認できます。

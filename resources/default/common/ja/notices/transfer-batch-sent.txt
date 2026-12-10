@@ -1,0 +1,2 @@
+
+${TRANSFER_NUMBER}件の一括送信が完了しました（合計${TRANSFER_BYTES}バイト）。

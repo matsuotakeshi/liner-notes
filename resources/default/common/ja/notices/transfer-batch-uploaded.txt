@@ -1,0 +1,1 @@
+${TRANSFER_NUMBER} ファイルを登録しました。合計 ${TRANSFER_BYTES} バイト。

@@ -108,7 +108,7 @@ int session_impl_extended_command(Session *s,char *line) {
     if(!strncmp(line,"DOWNLOAD ",9) || !strncmp(line,"UPLOAD ",7) || !strncmp(line,"UPLOADBATCH ",12)) {
         if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n");return 1; }
         if(!board_feature_enabled("vault")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
-        if(!s->connection.zmodem_available || !s->connection.binary_allowed) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ZMODEM_UNAVAILABLE));return 1; }
+        if(!s->connection.zmodem_available || !s->connection.binary_allowed) { session_rtbbs_transfer_unavailable(s);return 1; }
         BoardRequest q={0};q.op='@';const char *arg=strchr(line,' ')+1,*tail;int receive=*line=='U',batch=!strncmp(line,"UPLOADBATCH ",12);
         if(batch && (s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
         if(!receive) { if(!session_impl_number_arg(arg,&q.number,&tail) || *tail || q.number>VAULT_ID_MAX) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }s->connection.zmodem_text[0]=0; }

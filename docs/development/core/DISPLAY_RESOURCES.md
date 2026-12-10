@@ -129,6 +129,14 @@ RTBBSのファイルボード一覧は `ROW_WRITABLE` と `ROW_HAS_DESCRIPTION`�
 
 保管庫の基本案内と日付・取得・登録の入力は `menus/vault-{prompt,date,download,upload}.txt`。 `menus/transfer-{protocol,filename,size}.txt` も入力位置にカーソルを残すため改行を付けない。一括転送の選択数とIDは `lists/batch-status.txt`、各対象の状態は `lists/batch-status-row.txt`。 `LIST_ROW_COUNT`、`LIST_QUERY`、`ITEM_ID`、`ROW_TRANSFER_DONE`、`ROW_COPY_DONE` を使う。転送開始直前の案内は `menus/transfer-ready.txt`、`menus/transfer-zmodem-ready.txt`、`menus/transfer-batch-send-ready.txt`、`menus/transfer-batch-receive-ready.txt`。ここではANSIを無効にし、転送エンジンの開始と完了は従来の処理に従う。
 
+## 転送通知
+
+`common/<言語>/notices/transfer-*.txt` の標準通知を全UIで共用し、局やUIごとの差分は同じリソース名で上書きできる。送受信、一括転送、メール添付、パーソナルファイル、失敗・中断、登録結果不明、再開対象なし、再開条件不一致、受信プログラムの検証記録不足、タイムアウトを個別のファイルで編集できる。転送開始案内は従来の `menus/transfer-*-ready.txt` を参照する。パーソナルファイルの開始案内は `notices/transfer-personal-ready.txt`。プロトコル指定時の制限、転送不可、一括転送の構文と全件転送済みも `notices/` で変更する。
+
+結果通知の `TRANSFER_NUMBER` は対象のファイルID、または一括転送の場合の件数。 `TRANSFER_BYTES` はバイト数、`TRANSFER_PROTOCOL` は選択された方式を表示する結果通知で使う。登録中の `notices/transfer-progress.txt` では `TRANSFER_PERCENT`、`TRANSFER_BYTES`、`TRANSFER_TOTAL_BYTES` を使う。RTBBSは従来の登録中の文言をUI固有ファイルで保持する。
+
+転送通知ではANSIとベルを無効にする。登録進捗は既存の転送経路がワイヤーの排出を確認した時点の通知を置き換える。結果通知は既存の転送終了処理から表示し、ヘルパーとの制御通信、ファイル内容、登録成否、受領記録、RAW・Webコネクタの応答は従来の処理に従う。リソースなしで運用している場合と、通知を出力枠内に描画できない場合は既存文言を使う。
+
 ## 接続者と電報の宛先
 
 RTBBSの保管庫では `menus/file-action.txt`、`menus/file-description.txt`、`menus/file-delete.txt` が選択したファイルの操作と確認を描画する。一括転送は `menus/file-batch.txt` と `menus/batch-{file-id,match,clear,copy}.txt`。各プロンプトはカーソル位置を維持するため末尾を改行しない。ファイルボード案内の編集開始には `menus/file-board-guide-edit.txt` を使う。ファイル操作と確認のキーは既存の入力処理に従う。

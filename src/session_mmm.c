@@ -1536,15 +1536,24 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_TRANSFER:
         s->connection.zmodem_start=0;
         if(r->binary_enter) {
-            s->connection.zmodem=1;
             int mode=s->connection.zmodem_receive;
-            MessageId ready=mode==2 || mode==10?MSG_ZMODEM_BATCH_READY:
-                mode==6 || mode==11 || mode==12?MSG_ZMODEM_BATCH_UPLOAD_READY:MSG_ZMODEM_READY;
-            if(mode==ZHOST_RECEIVE_PERSONAL)
-                mmm_say(s,"Start terminal transfer (personal file, one text file, max 10240 bytes).\r\n",
-                          "端末の転送を開始してください（パーソナルファイル、テキスト1件、最大10240バイト）。\r\n");
-            else if(s->connection.zmodem_protocol)mmm_say(s,"Start terminal transfer using the selected protocol.\r\n","選択した方式で端末の転送を開始してください。\r\n");
-            else session_impl_queue_text(s,message_text(m->language,ready));
+            DisplayScreen ready=mode==ZHOST_RECEIVE_PERSONAL?DISPLAY_TRANSFER_PERSONAL_READY:
+                s->connection.zmodem_protocol?DISPLAY_TRANSFER_READY:
+                (mode==2 || mode==10)?DISPLAY_TRANSFER_BATCH_SEND_READY:
+                (mode==6 || mode==11 || mode==12)?DISPLAY_TRANSFER_BATCH_RECEIVE_READY:DISPLAY_TRANSFER_ZMODEM_READY;
+            char text[1024];
+            int rendered=session_display_render_transfer(s,ready,NULL,text,sizeof(text));
+            s->connection.zmodem=1;
+            if(rendered)session_impl_queue_text(s,text);
+            else {
+                if(ready==DISPLAY_TRANSFER_PERSONAL_READY)
+                    mmm_say(s,"Start terminal transfer (personal file, one text file, max 10240 bytes).\r\n",
+                              "端末の転送を開始してください（パーソナルファイル、テキスト1件、最大10240バイト）。\r\n");
+                else if(ready==DISPLAY_TRANSFER_READY)
+                    mmm_say(s,"Start terminal transfer using the selected protocol.\r\n","選択した方式で端末の転送を開始してください。\r\n");
+                else session_impl_queue_text(s,message_text(m->language,ready==DISPLAY_TRANSFER_BATCH_SEND_READY?MSG_ZMODEM_BATCH_READY:
+                    ready==DISPLAY_TRANSFER_BATCH_RECEIVE_READY?MSG_ZMODEM_BATCH_UPLOAD_READY:MSG_ZMODEM_READY));
+            }
         }
         break;
     case JOB_SEQUENCE: {
@@ -1714,18 +1723,23 @@ static int personal_receive(Session *s,const char *text,size_t size) {
 }
 static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
     if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
-        if(ok)mmm_say(s,"Personal file received.\r\n","パーソナルファイルを受信しました。\r\n");
-        else mmm_say(s,"Personal file receive failed. Existing text kept.\r\n",
-                       "パーソナルファイルの受信に失敗しました。元の内容を保持しました。\r\n");
+        if(!session_display_emit_transfer(s,ok?DISPLAY_TRANSFER_PERSONAL_RECEIVED:DISPLAY_TRANSFER_PERSONAL_FAILED,NULL)) {
+            if(ok)mmm_say(s,"Personal file received.\r\n","パーソナルファイルを受信しました。\r\n");
+            else mmm_say(s,"Personal file receive failed. Existing text kept.\r\n",
+                           "パーソナルファイルの受信に失敗しました。元の内容を保持しました。\r\n");
+        }
         mmm_prompt(s);
         return;
     }
-    char text[152];
-    if(ok)snprintf(text,sizeof(text),mmm_local(s,"Transfer complete: %u (%llu bytes).\r\n",
-                                          "転送完了: %u (%llu バイト)。\r\n"),id,(unsigned long long)size);
-    else if(recovery>0)snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_RECOVERY));
-    else snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_FAILED));
-    session_impl_queue_text(s,text);
+    DisplayScreen screen=ok?DISPLAY_TRANSFER_COMPLETE:session_display_transfer_error(recovery);
+    if(!session_display_emit_transfer(s,screen,&(DisplayTransferView){.number=id,.bytes=size})) {
+        char text[152];
+        if(ok)snprintf(text,sizeof(text),mmm_local(s,"Transfer complete: %u (%llu bytes).\r\n",
+                                              "転送完了: %u (%llu バイト)。\r\n"),id,(unsigned long long)size);
+        else if(recovery>0)snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_RECOVERY));
+        else snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_FAILED));
+        session_impl_queue_text(s,text);
+    }
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
     if(wwiv_active(s))wwiv_transfer_finished(s,ok);
     mmm_prompt(s);
@@ -1806,6 +1820,7 @@ static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t b
     case SESSION_NOTICE_DOOR:text=mmm_local(s,"Game started. Ctrl-] returns to the game menu.\r\n",
                                           "ゲームを起動しました。Ctrl-] でゲーム一覧に戻ります。\r\n");break;
     case SESSION_NOTICE_PROGRESS: {
+        if(session_display_transfer_progress(s,number,bytes,total,out,capacity))return 1;
         int n=snprintf(out,capacity,mmm_local(s,"\r\nRegistering: %u%% (%llu / %llu bytes)\r\n",
                                          "\r\n登録中: %u%% (%llu / %llu バイト)\r\n"),
                        number,(unsigned long long)bytes,(unsigned long long)total);

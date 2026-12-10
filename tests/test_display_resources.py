@@ -718,6 +718,106 @@ def check_admin_display(root):
         assert "BATCH 1:追加".encode() in menu, menu
 
 
+
+def check_transfer_notices(root):
+    notes, members, vault = (root / name for name in ("notes", "members", "vault"))
+    vaultctl = Path(runtime).with_name("vaultctl")
+    subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
+    password = "display-transfer-test-5527"
+    with closing(Server(runtime, notes, members=members)) as server, closing(Raw(server.port)) as client:
+        auth(client, "notices", create=True, password=password)
+
+    # Exercise the actual runtime control and Telnet boundaries with synthetic receipts.
+    # Byte-for-byte file transfers and real resume state are tested by test-zmodem.
+    helper = root / "helper"
+    put(root, helper.name, r"""#!/bin/sh
+case "$1" in
+receive-resume)
+    case "$4" in
+        *'|missing') reason=NO_PENDING ;;
+        *'|mismatch') reason=MISMATCH ;;
+        *'|receiver') reason=RECEIVER ;;
+        *'|timeout') reason=TIMEOUT ;;
+        *) exit 2 ;;
+    esac
+    printf 'DONE FAIL %s\n' "$reason" >&3 ;;
+receive)
+    case "$4" in
+        unknown) printf 'DONE RECOVER fixture\n' >&3 ;;
+        failed) printf 'DONE FAIL\n' >&3 ;;
+        *) printf 'FIXTURE-WIRE-DRAINED\r\n'
+           printf 'PROGRESS 2147483648 4294967296\nDONE OK 41 4294967296\n' >&3 ;;
+    esac ;;
+x-receive-in) printf 'DONE OK 42 4294967296\n' >&3 ;;
+x-send) printf 'DONE FAIL\n' >&3 ;;
+receive-pfile) printf 'PFILE 610d0a\nDONE OK 0 3\n' >&3 ;;
+*) printf 'DONE FAIL\n' >&3 ;;
+esac
+""")
+    helper.chmod(0o700)
+
+    local = root / "local"
+    resources = {
+        "transfer-progress": "@CLEAR@Publish ${TRANSFER_BYTES}/${TRANSFER_TOTAL_BYTES} at ${TRANSFER_PERCENT}%\n",
+        "transfer-received": "@CLEAR@Published ${TRANSFER_NUMBER} bytes=${TRANSFER_BYTES}\n",
+        "transfer-resume-no-pending": "Resume fixture missing\n",
+        "transfer-resume-mismatch": "Resume fixture mismatch\n",
+        "transfer-resume-receiver": "Resume fixture receiver\n",
+        "transfer-timeout": "Resume fixture timeout\n",
+        "transfer-recovery": "Publication uncertain fixture\n",
+        "transfer-failed": "Unconfirmed fixture\n",
+        "transfer-protocol-ok": "${TRANSFER_PROTOCOL} receipt ${TRANSFER_NUMBER} / ${TRANSFER_BYTES}\n",
+        "transfer-protocol-failed": "${TRANSFER_PROTOCOL} unconfirmed\n",
+        "transfer-batch-error": "Local batch guidance\n",
+        "transfer-personal-received": "Personal fixture received\n",
+    }
+    for name, template in resources.items():
+        put(local, f"ui/rtbbs/en/notices/{name}.txt", template)
+    put(local, "ui/mmm/en/notices/transfer-personal-received.txt", resources["transfer-personal-received"])
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi"]
+    with closing(Server(runtime, notes, members=members, vault=vault, zhelper=helper, telnet=True,
+                        menu=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as client:
+        server.expected_errors = ["ZMODEM failure: " + reason for reason in ("NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT")]
+        server.expected_errors.append("ZMODEM recovery: fixture")
+        client.until()
+        client.cmd("LOGIN notices", b"> ")
+        client.cmd(password)
+        client.cmd("ZUPLOAD complete", b"1 GiB.\r\n")
+        screen = client.until()
+        assert (b"FIXTURE-WIRE-DRAINED\r\nPublish 2147483648/4294967296 at 50%\r\n"
+                b"Published 41 bytes=4294967296\r\n") in screen, screen
+        assert b"\x1b[2J" not in screen, screen
+        for result in ("missing", "mismatch", "receiver", "timeout"):
+            client.cmd(f"ZRESUME -|{result}", b"1 GiB.\r\n")
+            screen = client.until()
+            assert f"Resume fixture {result}\r\n".encode() in screen, screen
+        for reason, expected in (("unknown", b"Publication uncertain fixture"), ("failed", b"Unconfirmed fixture")):
+            client.cmd(f"ZUPLOAD {reason}", b"1 GiB.\r\n")
+            assert expected in client.until()
+        client.cmd("PROTOCOL XMODEM")
+        client.cmd("UPLOAD -|fixture.bin|1|receipt", b"selected protocol.\r\n")
+        assert b"XMODEM receipt 42 / 4294967296\r\n" in client.until()
+        client.cmd("DOWNLOAD 1", b"selected protocol.\r\n")
+        assert b"XMODEM unconfirmed\r\n" in client.until()
+        assert b"Local batch guidance" in client.cmd("BATCH invalid")
+        client.cmd("RAW", b"RAW\r\n")
+        legacy = client.cmd("BATCH invalid", b"Maximum 16 files.\r\n")
+        assert b"Local batch guidance" not in legacy, legacy
+
+    with closing(Server(runtime, notes, members=members, vault=vault, zhelper=helper, telnet=True,
+                        menu=True, language="en",
+                        options=[*options, "--ui-policy", "FIXED", "--ui-default", "mmm", "--ui-allow", "mmm"])) as server, \
+            closing(Client(server.port)) as client:
+        client.until(b"LOGIN>> ")
+        client.cmd("LOGIN notices", b"Password> ")
+        main = b"MAIN>> "
+        client.cmd(password, main)
+        client.cmd("pfile -b", b"10240 bytes).\r\n")
+        assert b"Personal fixture received\r\n" in client.until(main)
+        assert b"a\r\n" in client.cmd("pfile -t", main)
+
+
 def check_connection_lists(root):
     board, members = root / "board", root / "members"
     password = "presence-test-only-8421"
@@ -980,6 +1080,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folde
 
 with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
     check_admin_display(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folder:
+    check_transfer_notices(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:

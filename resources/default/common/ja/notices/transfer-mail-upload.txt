@@ -1,0 +1,1 @@
+メール用ファイル #${TRANSFER_NUMBER} を保存しました（${TRANSFER_BYTES} バイト）。メール編集中に /ATTACH 番号 で添付できます。

@@ -96,9 +96,9 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
     }
 }
 
-int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
-                  char *text,size_t capacity) {
-    if(!resources || s->connection.door || s->connection.zmodem ||
+static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
+                       int progress,char *text,size_t capacity) {
+    if(!resources || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu || ui.secret || ui.editing)return 0;
@@ -121,6 +121,39 @@ int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMen
         .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
     return display_resources_render(resources,screen,&view,text,capacity);
+}
+
+int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
+                                char *text,size_t capacity) {
+    return render_menu(s,screen,menu,ansi,0,text,capacity);
+}
+
+int session_display_render_transfer(const Session *s,DisplayScreen screen,const DisplayTransferView *transfer,
+                                     char *text,size_t capacity) {
+    return !*s->connection.connector_token &&
+        render_menu(s,screen,&(DisplayMenuView){.transfer=transfer},0,0,text,capacity);
+}
+
+int session_display_emit_transfer(Session *s,DisplayScreen screen,const DisplayTransferView *transfer) {
+    char text[1024];
+    if(!session_display_render_transfer(s,screen,transfer,text,sizeof(text)))return 0;
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_transfer_progress(const Session *s,unsigned percent,uint64_t bytes,uint64_t total,
+                                      char *text,size_t capacity) {
+    if(!s->connection.zmodem || *s->connection.connector_token)return 0;
+    const DisplayTransferView transfer={.percent=percent,.bytes=bytes,.total=total};
+    /* Runtime calls this only for the registration notice on the drained wire. */
+    return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,text,capacity);
+}
+
+DisplayScreen session_display_transfer_error(int recovery) {
+    static const DisplayScreen detail[]={DISPLAY_TRANSFER_RESUME_NO_PENDING,DISPLAY_TRANSFER_RESUME_MISMATCH,
+        DISPLAY_TRANSFER_RESUME_RECEIVER,DISPLAY_TRANSFER_TIMEOUT};
+    if(recovery>=2 && recovery<=5)return detail[recovery-2];
+    return recovery?DISPLAY_TRANSFER_RECOVERY:DISPLAY_TRANSFER_FAILED;
 }
 
 int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {

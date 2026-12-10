@@ -1,0 +1,1 @@
+Use pfile -b bytes (0 to 10240) for XMODEM.

@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=139 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=144 };
 
 typedef struct {
     char *source;
@@ -95,6 +95,33 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_VAULT_UPDATED]="menus/vault-board-updated.txt",
     [DISPLAY_VAULT_PASSWORD]="menus/vault-password.txt", [DISPLAY_VAULT_NEW_PASSWORD]="menus/vault-new-password.txt",
     [DISPLAY_BATCH_STATUS]="lists/batch-status.txt", [DISPLAY_BATCH_STATUS_ROW]="lists/batch-status-row.txt",
+    [DISPLAY_TRANSFER_PROGRESS]="notices/transfer-progress.txt",
+    [DISPLAY_TRANSFER_RECEIVED]="notices/transfer-received.txt",
+    [DISPLAY_TRANSFER_SENT]="notices/transfer-sent.txt",
+    [DISPLAY_TRANSFER_BATCH_SENT]="notices/transfer-batch-sent.txt",
+    [DISPLAY_TRANSFER_BATCH_UPLOADED]="notices/transfer-batch-uploaded.txt",
+    [DISPLAY_TRANSFER_MAIL_UPLOAD]="notices/transfer-mail-upload.txt",
+    [DISPLAY_TRANSFER_MAIL_BATCH]="notices/transfer-mail-batch.txt",
+    [DISPLAY_TRANSFER_COMPLETE]="notices/transfer-complete.txt",
+    [DISPLAY_TRANSFER_PROTOCOL_OK]="notices/transfer-protocol-ok.txt",
+    [DISPLAY_TRANSFER_PROTOCOL_FAILED]="notices/transfer-protocol-failed.txt",
+    [DISPLAY_TRANSFER_FAILED]="notices/transfer-failed.txt",
+    [DISPLAY_TRANSFER_RECOVERY]="notices/transfer-recovery.txt",
+    [DISPLAY_TRANSFER_RESUME_NO_PENDING]="notices/transfer-resume-no-pending.txt",
+    [DISPLAY_TRANSFER_RESUME_MISMATCH]="notices/transfer-resume-mismatch.txt",
+    [DISPLAY_TRANSFER_RESUME_RECEIVER]="notices/transfer-resume-receiver.txt",
+    [DISPLAY_TRANSFER_TIMEOUT]="notices/transfer-timeout.txt",
+    [DISPLAY_TRANSFER_PERSONAL_READY]="notices/transfer-personal-ready.txt",
+    [DISPLAY_TRANSFER_PERSONAL_SIZE]="notices/transfer-personal-size.txt",
+    [DISPLAY_TRANSFER_PERSONAL_PROTOCOL]="notices/transfer-personal-protocol.txt",
+    [DISPLAY_TRANSFER_NO_ATTACHMENTS]="notices/transfer-no-attachments.txt",
+    [DISPLAY_TRANSFER_PERSONAL_RECEIVED]="notices/transfer-personal-received.txt",
+    [DISPLAY_TRANSFER_PERSONAL_FAILED]="notices/transfer-personal-failed.txt",
+    [DISPLAY_TRANSFER_UNAVAILABLE]="notices/transfer-unavailable.txt",
+    [DISPLAY_TRANSFER_RESUME_PROTOCOL]="notices/transfer-resume-protocol.txt",
+    [DISPLAY_TRANSFER_SINGLE_ONLY]="notices/transfer-single-only.txt",
+    [DISPLAY_TRANSFER_BATCH_ERROR]="notices/transfer-batch-error.txt",
+    [DISPLAY_TRANSFER_BATCH_COMPLETE]="notices/transfer-batch-complete.txt",
     [DISPLAY_PEERS_HEADING]="lists/peers-heading.txt", [DISPLAY_PEER_ROW]="lists/peer-row.txt",
     [DISPLAY_PEERS_FOOTER]="lists/peers-footer.txt", [DISPLAY_ONLINE_HEADING]="lists/online-heading.txt",
     [DISPLAY_ONLINE_ROW]="lists/online-row.txt", [DISPLAY_ONLINE_END]="lists/online-end.txt",
@@ -271,6 +298,12 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[136]=(DisplayValue){"LIST_ROW_COUNT",DISPLAY_NUMBER,{.number=view->menu.row_count}};
     values[137]=(DisplayValue){"ROW_TRANSFER_DONE",DISPLAY_FLAG,{.flag=row && row->transfer_done}};
     values[138]=(DisplayValue){"ROW_COPY_DONE",DISPLAY_FLAG,{.flag=row && row->copy_done}};
+    const DisplayTransferView *transfer=view->menu.transfer;
+    values[139]=(DisplayValue){"TRANSFER_PROTOCOL",DISPLAY_TEXT,{.text=transfer?transfer->protocol:NULL}};
+    values[140]=(DisplayValue){"TRANSFER_NUMBER",DISPLAY_NUMBER,{.number=transfer?transfer->number:0}};
+    values[141]=(DisplayValue){"TRANSFER_BYTES",DISPLAY_NUMBER,{.number=transfer?transfer->bytes:0}};
+    values[142]=(DisplayValue){"TRANSFER_TOTAL_BYTES",DISPLAY_NUMBER,{.number=transfer?transfer->total:0}};
+    values[143]=(DisplayValue){"TRANSFER_PERCENT",DISPLAY_NUMBER,{.number=transfer?transfer->percent:0}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
