@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -36,8 +37,12 @@ int session_impl_board_options(Session *s,char *line) {
         if(q.action=='O' && *tail==' ') { if(strlen(tail+1)>120)goto board_syntax;strcpy(q.body,tail+1);for(char *p=q.body;*p && *p!=' ';p++)if(*p>='a' && *p<='z')*p-=32;tail=""; }
         else if(q.action=='A' && *tail==' ') { if(!session_impl_number_arg(tail+1,&q.cursor,&tail))goto board_syntax; }
         else if(q.action=='P' && !strcmp(tail," NONE CONFIRM")) { q.action='C';tail=""; }
-        else if(q.action=='D') { if(strcmp(tail," CONFIRM"))goto board_syntax;
-            tail=""; }
+        else if(q.action=='D') {
+            if(!*tail && session_rtbbs_display_available(s) &&
+               session_display_emit_menu(s,DISPLAY_ADMIN_BOARD_DELETE,&(DisplayMenuView){.admin_target=q.number}))return 1;
+            if(strcmp(tail," CONFIRM"))goto board_syntax;
+            tail="";
+        }
         else if(q.action=='M') {
             q.cursor=q.number;q.number=s->core.board;
             if(*tail!=' ' || !session_impl_number_arg(tail+1,&q.audit_article,&tail) || strcmp(tail," CONFIRM"))goto board_syntax;
@@ -60,9 +65,12 @@ int session_impl_board_structure_command(Session *s,char *line) {
         if(!session_impl_number_arg(line+11,&q.cursor,&p) || *p++!=' ' || !session_impl_number_arg(p,&q.audit_article,&p) || strcmp(p," CONFIRM")) { session_impl_emit(s,"ERR command\r\n");return 1; }
         session_impl_submit(s,&q);return 1;
     }
-    if(!strncmp(line,"BOARDDELETEALL ",15) && strstr(line," CASCADE CONFIRM")) {
+    if(!strncmp(line,"BOARDDELETEALL ",15)) {
         BoardRequest q={0};const char *p;q.op='}';q.action='D';
-        if(!session_impl_number_arg(line+15,&q.number,&p) || strcmp(p," CASCADE CONFIRM")) { session_impl_emit(s,"ERR command\r\n");return 1; }
+        if(!session_impl_number_arg(line+15,&q.number,&p)) { session_impl_emit(s,"ERR command\r\n");return 1; }
+        if(!*p && session_rtbbs_display_available(s) &&
+           session_display_emit_menu(s,DISPLAY_ADMIN_BOARD_CASCADE,&(DisplayMenuView){.admin_target=q.number}))return 1;
+        if(strcmp(p," CASCADE CONFIRM")) { session_impl_emit(s,"ERR command\r\n");return 1; }
         session_impl_submit(s,&q);return 1;
     }
     if(!strncmp(line,"AUTHOR ",7) || !strncmp(line,"BOARDGUEST ",11)) {

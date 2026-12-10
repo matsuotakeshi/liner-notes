@@ -1,0 +1,1 @@
+Delete mail? Y / N > @IF IS_MEMBER@@ENDIF@

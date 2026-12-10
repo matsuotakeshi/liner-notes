@@ -78,7 +78,10 @@ int net_cock_prompt(Session *s) {
     switch(u->input) {
     case NC_TITLE_EDIT: mmm_say(s,"New title> ","新しい題名> ");return 1;
     case NC_SUBSCRIPTION: mmm_say(s,"Subscribe (Y/N/Enter/Q)> ","購読 (Y/N/Enter/Q)> ");return 1;
-    case NC_DELETE: mmm_say(s,"Delete this item (y/N)> ","この項目を削除しますか (y/N)> ");return 1;
+    case NC_DELETE:
+        if(!session_display_emit(s,DISPLAY_DELETE_CONFIRM))
+            mmm_say(s,"Delete this item (y/N)> ","この項目を削除しますか (y/N)> ");
+        return 1;
     case NC_PASSWORD_OLD: mmm_say(s,"Current password> ","現在のパスワード> ");return 1;
     case NC_PASSWORD_NEW: mmm_say(s,"New password> ","新しいパスワード> ");return 1;
     case NC_PASSWORD_CONFIRM: mmm_say(s,"Confirm password> ","新しいパスワードの確認> ");return 1;

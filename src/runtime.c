@@ -637,7 +637,7 @@ int main(int argc,char **argv) {
         else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n"); return 2; }
     }
     if(!session_ui_configure(&ui_config,ui_policy,ui_default,ui_allowed)) { fprintf(stderr,"invalid UI policy/default/allowlist\n");return 2; }
-    int display_ready=1;
+    int display_ready=1,display_degraded=0;
     if(check_display || display_standard || display_local) {
         display_ready=session_display_configure(&ui_config,display_standard,display_local,display_ansi);
         if(check_display) {
@@ -652,14 +652,20 @@ int main(int argc,char **argv) {
             puts("display resources: OK");
             return 0;
         }
+        if(!display_ready && display_standard && display_local) {
+            display_ready=session_display_configure(&ui_config,display_standard,NULL,display_ansi);
+            if(display_ready) {
+                display_degraded=1;
+                fprintf(stderr,"display resources: using standard display without local overrides\n");
+            }
+        }
         if(!display_ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
     }
-    int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready);
+    int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready || display_degraded);
     if(!lang_ready) {
         fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
     }
-    if(lang_ready==2)fprintf(stderr,"display resources: defaulting to %s until the catalog is fixed\n",
-                            language_code(default_language));
+    if(lang_ready==2)fprintf(stderr,"display resources: using an available language until the catalog is fixed\n");
     char *end=NULL;
     if(doors_path && !door_lock_init(program)) { fprintf(stderr,"Door lock helper missing or unsafe\n");return 2; }
     if(!doors_config(doors_path)) { fprintf(stderr,"invalid doors configuration\n");return 2; }

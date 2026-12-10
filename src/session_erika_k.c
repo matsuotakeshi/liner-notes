@@ -41,21 +41,31 @@ int erika_prompt(Session *s) {
     else if(m->input==INPUT_LOGIN || (!s->core.user && !m->input))mmm_say(s,"ID> ","会員ID / ID> ");
     else if(m->input==INPUT_PASSWORD)mmm_say(s,"Password> ","パスワード / Password> ");
     else if(m->input==INPUT_TITLE)mmm_say(s,"Title> ","題名 / Title> ");
-    else if(m->input==INPUT_BODY)mmm_say(s,"Text> ","本文 / Text> ");
-    else if(m->input==INPUT_EDITOR)mmm_say(s,"Editor> ","編集 / Editor> ");
+    else if(m->input==INPUT_BODY) {
+        if(!session_display_emit(s,DISPLAY_EDITOR_BODY_PROMPT))mmm_say(s,"Text> ","本文 / Text> ");
+    } else if(m->input==INPUT_EDITOR) {
+        if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))mmm_say(s,"Editor> ","編集 / Editor> ");
+    }
     else if(m->input)return 0;
-    else if(u->prompt==ERIKA_TELEGRAM)mmm_say(s,"Telegram> ","電文 / Telegram> ");
+    else if(u->prompt==ERIKA_TELEGRAM) {
+        if(!session_display_emit(s,DISPLAY_DIALOG_TELEGRAM_TEXT))mmm_say(s,"Telegram> ","電文 / Telegram> ");
+    }
     else if(u->prompt==ERIKA_CALL_SCREEN)mmm_say(s,"CALL> ","CALL> ");
-    else if(u->prompt==ERIKA_CHAT_PICK)mmm_say(s,"Room> ","部屋 / Room> ");
+    else if(u->prompt==ERIKA_CHAT_PICK) {
+        if(!session_display_emit(s,DISPLAY_DIALOG_CHAT_ROOM))mmm_say(s,"Room> ","部屋 / Room> ");
+    }
     else if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE) {
         if(!session_display_emit(s,DISPLAY_APPEND_PROMPT))
             mmm_say(s,"More [Enter/Q]> ","続き [Enter/Q]> ");
     } else if(u->prompt==ERIKA_PASS_OLD)mmm_say(s,"Current password> ","現在のパスワード> ");
     else if(u->prompt==ERIKA_PASS_NEW)mmm_say(s,"New password> ","新しいパスワード> ");
     else if(u->prompt==ERIKA_PASS_REPEAT)mmm_say(s,"Repeat new password> ","新しいパスワードの再入力> ");
-    else if(u->prompt==ERIKA_MAIL_TO)mmm_say(s,"To> ","宛先 / To> ");
-    else if(u->prompt==ERIKA_DELETE_ARTICLE || u->prompt==ERIKA_DELETE_MAIL || u->prompt==ERIKA_DELETE_FILE)
-        mmm_say(s,"Delete this item [Y/N]> ","この項目を削除しますか [Y/N]> ");
+    else if(u->prompt==ERIKA_MAIL_TO) {
+        if(!session_display_emit(s,DISPLAY_DIALOG_MAIL_TO))mmm_say(s,"To> ","宛先 / To> ");
+    } else if(u->prompt==ERIKA_DELETE_ARTICLE || u->prompt==ERIKA_DELETE_MAIL || u->prompt==ERIKA_DELETE_FILE) {
+        if(!session_display_emit(s,DISPLAY_DELETE_CONFIRM))
+            mmm_say(s,"Delete this item [Y/N]> ","この項目を削除しますか [Y/N]> ");
+    }
     else if(u->advance) { /* The next bounded body starts after buffered output drains. */ }
     else if(m->screen==NOTES_SCREEN && m->parent) {
         char text[36];snprintf(text,sizeof(text),"(BJ\\%u) BOARD> ",m->parent);session_impl_queue_text(s,text);

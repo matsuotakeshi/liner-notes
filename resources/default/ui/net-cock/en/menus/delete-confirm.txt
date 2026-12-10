@@ -1,0 +1,1 @@
+Delete this item (y/N)> @IF IS_MEMBER@@ENDIF@

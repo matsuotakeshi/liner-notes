@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -24,8 +25,22 @@ int session_impl_member_rights_command(Session *s,char *line) {
     if(!strncmp(line,"REJECT ",7) || !strncmp(line,"DELETEAPPLICATION ",18) || !strncmp(line,"DELETEUSER ",11) || !strncmp(line,"RETIRE",6)) {
         BoardRequest q={0};q.op=BOARD_MEMBER_LIFECYCLE;
         if(!strcmp(line,"RETIRE CONFIRM"))q.action=3;
-        else { const char *tail;const char *arg=strchr(line,' ');q.action=!strncmp(line,"REJECT ",7)?1:!strncmp(line,"DELETEAPPLICATION ",18)?2:4;
-            if(!arg || !strncmp(line,"RETIRE",6) || !session_impl_number_arg(arg+1,&q.number,&tail) || q.number>MEMBER_MAX || strcmp(tail," CONFIRM")) { session_impl_emit(s,"ERR command\r\n");return 1; }
+        else if(!strncmp(line,"RETIRE",6)) {
+            if(!strcmp(line,"RETIRE") && s->core.user && session_rtbbs_display_available(s) &&
+               session_display_emit(s,DISPLAY_MEMBER_RETIRE_CONFIRM))return 1;
+            session_impl_emit(s,"ERR command\r\n");return 1;
+        } else {
+            const char *tail,*arg=strchr(line,' ');
+            q.action=!strncmp(line,"REJECT ",7)?1:!strncmp(line,"DELETEAPPLICATION ",18)?2:4;
+            if(!session_impl_number_arg(arg+1,&q.number,&tail) || q.number>MEMBER_MAX) {
+                session_impl_emit(s,"ERR command\r\n");return 1;
+            }
+            if(!*tail && session_rtbbs_display_available(s)) {
+                DisplayScreen screen=q.action==1?DISPLAY_ADMIN_MEMBER_REJECT:
+                    q.action==2?DISPLAY_ADMIN_APPLICATION_DELETE:DISPLAY_ADMIN_MEMBER_DELETE;
+                if(session_display_emit_menu(s,screen,&(DisplayMenuView){.admin_target=q.number}))return 1;
+            }
+            if(strcmp(tail," CONFIRM")) { session_impl_emit(s,"ERR command\r\n");return 1; }
         }
         session_impl_submit(s,&q);return 1;
     }

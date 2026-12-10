@@ -24,8 +24,10 @@ int wani_prompt(Session *s) {
     const WaniUi *u=view(s);
     const MmmUi *m=&u->common;
     if(m->input==INPUT_EDITOR) {
-        if(u->editor_cancel)mmm_say(s,"Discard edit (y/N)> ","編集を破棄しますか (y/N)> ");
-        else session_impl_queue_text(s,"Editor> ");
+        if(!session_display_emit(s,u->editor_cancel?DISPLAY_EDITOR_CANCEL_PROMPT:DISPLAY_EDITOR_PROMPT)) {
+            if(u->editor_cancel)mmm_say(s,"Discard edit (y/N)> ","編集を破棄しますか (y/N)> ");
+            else session_impl_queue_text(s,"Editor> ");
+        }
         return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;

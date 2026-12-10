@@ -1,0 +1,2 @@
+To delete the board and its descendants, enter
+BOARDDELETEALL ${ADMIN_TARGET} CASCADE CONFIRM

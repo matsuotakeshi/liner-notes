@@ -1,0 +1,2 @@
+会員を削除するには次を入力してください。
+DELETEUSER ${ADMIN_TARGET} CONFIRM

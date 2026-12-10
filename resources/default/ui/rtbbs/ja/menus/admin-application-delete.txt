@@ -1,0 +1,2 @@
+入会申請を削除するには次を入力してください。
+DELETEAPPLICATION ${ADMIN_TARGET} CONFIRM

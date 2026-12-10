@@ -1,0 +1,1 @@
+電報の本文 > @IF IS_MEMBER@@ENDIF@

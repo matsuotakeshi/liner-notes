@@ -1,0 +1,1 @@
+この項目を削除しますか (y/N)> @IF IS_MEMBER@@ENDIF@

@@ -1,0 +1,1 @@
+Connection memo (empty: clear) > @IF IS_MEMBER@@ENDIF@

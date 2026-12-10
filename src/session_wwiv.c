@@ -291,7 +291,8 @@ static void scan_next_board(Session *s) {
             mmm_submit(s,q,JOB_WWIV_SCAN_BOARDS);
         }
     } else {
-        mmm_say(s,"New-message scan finished.\r\n","新着巡回を終了しました。\r\n");
+        if(!session_display_emit(s,DISPLAY_NEWS_COMPLETE))
+            mmm_say(s,"New-message scan finished.\r\n","新着巡回を終了しました。\r\n");
         wwiv_home(s);
     }
 }

@@ -36,6 +36,13 @@ int session_display_default_language(const char *tag,Language *legacy,int allow_
     }
     char code[DISPLAY_LANGUAGE_SIZE];
     if(!allow_fallback || !display_language_tag(tag,code))return 0;
+    for(char *parent=strrchr(code,'-');parent;parent=strrchr(code,'-')) {
+        *parent=0;
+        if(display_language_select(resources,code,default_language)) {
+            *legacy=legacy_language(default_language);
+            return 2;
+        }
+    }
     *legacy=legacy_language(code);
     strcpy(default_language,language_code(*legacy));
     return 2;
@@ -163,7 +170,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu || ui.secret)return 0;
     const int editor_screen=screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
-                            screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT;
+                            screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
+                            screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
+                            screen==DISPLAY_EDITOR_TITLE_CONFIRM;
     const int editor_talk=screen==DISPLAY_TALK_SELECT || screen==DISPLAY_TALK_BLOCKED ||
                           screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END;
     if(ui.editing && !editor_screen && !editor_talk)return 0;
@@ -173,7 +182,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
         screen==DISPLAY_HELP_ADMIN_MEMBERS || screen==DISPLAY_HELP_ADMIN_BOARDS || screen==DISPLAY_HELP_ADMIN_STORAGE ||
         screen==DISPLAY_DISCONNECT_CONFIRM || screen==DISPLAY_SHUTDOWN_CONFIRM ||
-        screen==DISPLAY_ADMIN_CONTROL_RESULT) &&
+        screen==DISPLAY_ADMIN_CONTROL_RESULT || screen==DISPLAY_ADMIN_BOARD_DELETE ||
+        screen==DISPLAY_ADMIN_BOARD_CASCADE || screen==DISPLAY_ADMIN_MEMBER_REJECT ||
+        screen==DISPLAY_ADMIN_APPLICATION_DELETE || screen==DISPLAY_ADMIN_MEMBER_DELETE) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_MANAGEMENT_MENU) &&

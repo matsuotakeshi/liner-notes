@@ -32,7 +32,23 @@ static void classic_run(Session *s,const char *text) {
 }
 
 static void classic_ask(Session *s,int input,MessageId message) {
-    rtbbs(s)->presentation.classic_input=input;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
+    static const DisplayScreen screens[]={
+        [CI_HEADER]=DISPLAY_EDIT_ARTICLE_HEADER, [CI_OWNER]=DISPLAY_EDIT_ARTICLE_OWNER,
+        [CI_TITLE]=DISPLAY_EDIT_ARTICLE_TITLE, [CI_WITHDRAW]=DISPLAY_WITHDRAW_CONFIRM,
+        [CI_EXIT]=DISPLAY_EXIT_CONFIRM, [CI_DATE]=DISPLAY_DIALOG_NEWS_DATE,
+        [CI_AUTHOR]=DISPLAY_DIALOG_AUTHOR, [CI_HANDLE]=DISPLAY_DIALOG_HANDLE,
+        [CI_PROFILE]=DISPLAY_DIALOG_PROFILE, [CI_MEMO]=DISPLAY_DIALOG_MEMO,
+        [CI_EDITOR]=DISPLAY_DIALOG_EDITOR_MODE, [CI_MENUMODE]=DISPLAY_DIALOG_MENU_MODE,
+        [CI_ROWS]=DISPLAY_DIALOG_PAGE_ROWS
+    };
+    rtbbs(s)->presentation.classic_input=input;
+    const DisplayScreen screen=(unsigned)input<sizeof(screens)/sizeof(*screens)?screens[input]:DISPLAY_BANNER;
+    const int article=screen==DISPLAY_EDIT_ARTICLE_HEADER || screen==DISPLAY_EDIT_ARTICLE_OWNER ||
+                      screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_WITHDRAW_CONFIRM;
+    const DisplayListRow row={.id=rtbbs(s)->presentation.classic_id};
+    const DisplayMenuView view={.row=article?&row:NULL};
+    if(!screen || !session_rtbbs_display_available(s) || !session_display_emit_menu(s,screen,&view))
+        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
 }
 
 static void classic_read(Session *s,int descending,uint32_t distance,int repeat) {

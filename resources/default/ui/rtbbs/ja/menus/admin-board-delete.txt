@@ -1,0 +1,2 @@
+掲示板を削除するには次を入力してください。
+BOARDDELETE ${ADMIN_TARGET} CONFIRM

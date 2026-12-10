@@ -567,6 +567,8 @@ def check_admin_display(root):
         for name in ("sysmenu", "viewer"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True, password=password)
+                if name == "sysmenu":
+                    article = post(client, "Moderation fixture", "This article must survive cancellation.")
     put(root, "admins", "1\n")
 
     local = root / "local"
@@ -580,6 +582,10 @@ def check_admin_display(root):
     put(local, f"{prefix}/help/admin-files.txt", "Local vault administrator help\n")
     put(local, f"{prefix}/menus/admin-disconnect-confirm.txt", "Confirm circuit ${ADMIN_TARGET}\n")
     put(local, f"{prefix}/menus/admin-shutdown-confirm.txt", "Confirm shutdown with SHUTDOWN NOW CONFIRM\n")
+    put(local, f"{prefix}/menus/article-edit.txt", "Edit article #${ITEM_ID}> ")
+    put(local, f"{prefix}/menus/article-title.txt", "Title for #${ITEM_ID}> ")
+    put(local, f"{prefix}/menus/article-owner.txt", "Author for #${ITEM_ID}> ")
+    put(local, f"{prefix}/menus/article-withdraw.txt", "Withdraw #${ITEM_ID}> ")
     put(local, f"{prefix}/menus/admin-control-result.txt",
         "@IF ADMIN_DISCONNECTED@Circuit ${ADMIN_TARGET} disconnected\n@ENDIF@"
         "@IF ADMIN_SHUTDOWN_SCHEDULED@Shutdown armed ${ADMIN_TARGET}\n@ENDIF@"
@@ -619,6 +625,29 @@ def check_admin_display(root):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
             client.cmd(password)
+        confirmations = (
+            ("BOARDDELETE 1", "BOARDDELETE 1 CONFIRM"),
+            ("BOARDDELETEALL 1", "BOARDDELETEALL 1 CASCADE CONFIRM"),
+            ("DELETEUSER 2", "DELETEUSER 2 CONFIRM"),
+            ("REJECT 2", "REJECT 2 CONFIRM"),
+            ("DELETEAPPLICATION 2", "DELETEAPPLICATION 2 CONFIRM"),
+        )
+        for command, expected in confirmations:
+            assert expected.encode() in admin.cmd(command)
+            assert expected.encode() not in member.cmd(command)
+        assert b"RETIRE CONFIRM" in member.cmd("RETIRE")
+        assert b"PONG" in member.cmd("PING")
+        assert b"Moderation fixture" in admin.cmd(f"READ {article}")
+        admin.cmd("E", f"Edit article #{article}> ".encode())
+        admin.cmd("1", f"Author for #{article}> ".encode())
+        admin.cmd("/CANCEL")
+        admin.cmd("E", f"Edit article #{article}> ".encode())
+        admin.cmd("2", f"Title for #{article}> ".encode())
+        admin.cmd("/CANCEL")
+        admin.cmd("K", f"Withdraw #{article}> ".encode())
+        admin.cmd("N")
+        assert b"Moderation fixture" in admin.cmd(f"READ {article}")
+        admin.cmd("MENU")
         report = admin.cmd("CONNECTIONS")
         assert b"Active circuits\r\n" in report and b"End circuits\r\n" in report, report
         assert b" viewer TELNET\r\n" in report and b" sysmenu TELNET\r\n" in report, report
@@ -646,6 +675,9 @@ def check_admin_display(root):
 
         assert b"ERR command" in raw.cmd(f"DISCONNECT {target}", b"ERR command\r\n")
         assert b"ERR command" in raw.cmd("SHUTDOWN NOW", b"ERR command\r\n")
+        for command, _ in confirmations:
+            assert b"ERR command" in raw.cmd(command, b"ERR command\r\n")
+        assert b"ERR command" in raw.cmd("RETIRE", b"ERR command\r\n")
         assert b"Local board saved" in admin.cmd("FILEBOARDOPTIONS -|BOARD 7 13")
         assert b"Local board saved" in admin.cmd("FILEBOARDNAME -|Literal ${USER_NAME}")
         settings = admin.cmd("FILEBOARDINFO -")
@@ -1032,8 +1064,10 @@ def check_connection_lists(root):
     put(local, "ui/erika-k/en/lists/peer-row.txt", "Line ${PEER_CONNECTION} ${PEER_LOGIN} ${PEER_MEMO}\n")
     put(local, "ui/erika-k/en/menus/telegram.txt", "Local telegram menu\n")
     put(local, "ui/erika-k/en/menus/chat-room.txt", "Local room picker\n")
+    put(local, "ui/erika-k/en/menus/chat-room-prompt.txt", "Local room> ")
+    put(local, "ui/ktbbs/en/menus/telegram-recipient.txt", "Local connection number> ")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
-               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,big-model,vs,net-cock,erika-k"]
+               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,ktbbs,big-model,vs,net-cock,erika-k"]
     with ExitStack() as stack:
         server = stack.enter_context(closing(Server(runtime, board, members=members, telnet=True,
                                                    menu=True, language="en", options=options)))
@@ -1084,6 +1118,9 @@ def check_connection_lists(root):
         def ui(profile, prompt):
             viewer.cmd("UI " + profile, b"UI preference saved.")
             viewer.until(prompt)
+        ui("ktbbs", b"MAIN> ")
+        viewer.cmd("T", b"Local connection number> ")
+        viewer.cmd("0", b"MAIN> ")
         ui("mmm", b"MAIN>> ")
         assert b"Shared online " + receiver.encode() in viewer.cmd("LN ONLINE", b"MAIN>> ")
         for width in (80, 40):
@@ -1121,7 +1158,7 @@ def check_connection_lists(root):
         call = viewer.cmd("4", b"CALL> ")
         assert b"Local telegram menu" in call and memo in call, call
         assert re.search(rb"Line \d+ viewer ", call), call
-        pick = viewer.cmd("X", b"Room> ")
+        pick = viewer.cmd("X", b"Local room> ")
         assert b"Local room picker" in pick, pick
         entry = viewer.cmd("0", b"CHAT #0> ")
         assert b"Local chat room 0" in entry, entry
@@ -1132,6 +1169,29 @@ def check_connection_lists(root):
         ready.close()
         stale = viewer.cmd("stale target", b"CALL> ")
         assert b"Telegram not delivered" in stale, stale
+
+
+def check_menu_recovery(root):
+    standard, local, old_menus = (root / name for name in ("standard", "local", "menus"))
+    put(standard, "ui/rtbbs/en/menus/main.txt", "Verified standard menu\n")
+    put(standard, "languages.txt", "de\n")
+    put(standard, "ui/rtbbs/de/menus/main.txt", "Verified parent language menu\n")
+    put(local, "ui/rtbbs/en/menus/main.txt", "Unverified local menu\n")
+    put(local, "common/ja/banner.txt", "@UNKNOWN@\n")
+    options = ["--display-dir", str(standard), "--display-local-dir", str(local), "--lang", "en"]
+    assert validate(options).returncode == 2
+    start = connect([*options, "--menu", "--telnet"])
+    assert b"Verified standard menu" in start and b"Unverified local menu" not in start, start
+    parent = connect([*options, "--lang", "de-AT", "--menu", "--telnet"])
+    assert b"Verified parent language menu" in parent, parent
+
+    put(old_menus, "en.txt", "Site main menu\n")
+    put(old_menus, "ja.txt", "Site main menu\n")
+    with closing(Server(runtime, root / "notes", menu=True, telnet=True, language="en",
+                        menu_dir=old_menus)) as server, closing(Client(server.port)) as client:
+        assert b"Site main menu" in client.until()
+        settings = client.cmd("I")
+        assert b"Language, paging and preferences" in settings, settings
 
 
 def check_door_menus(root):
@@ -1312,6 +1372,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folde
 
 with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
     check_connection_lists(Path(folder))
+with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
+    check_menu_recovery(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
@@ -1466,10 +1528,15 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     rejected = validate(options)
     assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected
     fallback = connect([*options, *interactive])
-    assert b"legacy @IF DO_NOT_PARSE@ ${LITERAL}\r\n" in fallback, fallback
+    assert b"standard UI Japanese\r\n" in fallback, fallback
     assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, fallback
     optional = connect([*options, *interactive, "--lang", "de-AT"])
-    assert b"legacy @IF DO_NOT_PARSE@" in optional and b"Austrian main" not in optional, optional
+    assert b"common English\r\n" in optional and b"Austrian main" not in optional, optional
+    put(standard, "common/en/banner.txt", "@UNKNOWN@")
+    legacy = connect([*options, *interactive])
+    assert b"legacy @IF DO_NOT_PARSE@ ${LITERAL}\r\n" in legacy, legacy
+    assert b"standard UI Japanese" not in legacy, legacy
+    put(standard, "common/en/banner.txt", "common English\n")
 
     if os.name == "posix":
         (local / "common/en/banner.txt").unlink()

@@ -1,0 +1,1 @@
+掲示板 (? 一覧 / 0 戻る) > @IF IS_MEMBER@@ENDIF@

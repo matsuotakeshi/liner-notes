@@ -1,0 +1,1 @@
+新着を続けますか Y / N > @IF IS_MEMBER@@ENDIF@

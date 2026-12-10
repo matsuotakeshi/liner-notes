@@ -332,7 +332,9 @@ int vs_prompt(Session *s) {
         [VS_FINDER]="Finder> ",[VS_BATCH]="Batch> "
     };
     if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input]) {
-        if(u->input!=VS_READ_START || !session_display_emit(s,DISPLAY_READ_START_PROMPT))
+        DisplayScreen screen=u->input==VS_READ_START?DISPLAY_READ_START_PROMPT:
+            u->input==VS_WITHDRAW_CONFIRM?DISPLAY_DELETE_CONFIRM:DISPLAY_SCREEN_COUNT;
+        if(screen==DISPLAY_SCREEN_COUNT || !session_display_emit(s,screen))
             session_impl_queue_text(s,input[u->input]);
         return 1;
     }
@@ -418,7 +420,9 @@ static void next_board(Session *s) {
         char id[16];snprintf(id,sizeof(id),"#%u",u->boards[u->board_at++]);select_board(s,id);
     } else if(u->targets_next)setting(s,VS_TARGETS,u->scope,0,u->targets_next,0);
     else {
-        home(s);mmm_say(s,"News complete.\r\n","ニュース巡回を終了しました。\r\n");
+        home(s);
+        if(!session_display_emit(s,DISPLAY_NEWS_COMPLETE))
+            mmm_say(s,"News complete.\r\n","ニュース巡回を終了しました。\r\n");
     }
 }
 

@@ -28,50 +28,55 @@ int ktbbs_prompt(Session *s) {
     const KtbbsUi *k=view(s);
     const MmmUi *m=&k->shared;
     if(m->input==INPUT_KTBBS_CONFIRM) {
-        mmm_say(s,"Use this title? Y / N / 0 > ","この題名で進みますか Y / N / 0 > ");
+        if(!session_display_emit(s,DISPLAY_EDITOR_TITLE_CONFIRM))
+            mmm_say(s,"Use this title? Y / N / 0 > ","この題名で進みますか Y / N / 0 > ");
         return 1;
     }
     if(m->input==INPUT_BODY) {
-        mmm_say(s,"Text (// ends) > ","本文 (// で編集メニュー) > ");
+        if(!session_display_emit(s,DISPLAY_EDITOR_BODY_PROMPT))
+            mmm_say(s,"Text (// ends) > ","本文 (// で編集メニュー) > ");
         return 1;
     }
     if(m->input==INPUT_EDITOR) {
-        session_impl_queue_text(s,"EDIT> ");
+        if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))session_impl_queue_text(s,"EDIT> ");
         return 1;
     }
     if(m->input!=INPUT_NONE)return 0;
     if(k->page_body) {
-        mmm_say(s,"More [Enter/Space, 0 stop] > ","続き [Enter/空白、0 中止] > ");
+        if(!session_display_emit(s,DISPLAY_READER_MORE))
+            mmm_say(s,"More [Enter/Space, 0 stop] > ","続き [Enter/空白、0 中止] > ");
         return 1;
     }
-    static const char *const question[][2]={
-        [KT_ARTICLE_BOARD]={"Board (? list / 0 back) > ","掲示板 (? 一覧 / 0 戻る) > "},
-        [KT_FILE_BOARD]={"File board (? list / 0 back) > ","保管庫 (? 一覧 / 0 戻る) > "},
-        [KT_LIST_START]={"Start article # (Enter: newest) > ","開始記事 # (Enter: 最新) > "},
-        [KT_READ_START]={"Start reading # (Enter: newest) > ","読書の開始記事 # (Enter: 最新) > "},
-        [KT_READ_ID]={"Article # (0 back) > ","記事番号 # (0 戻る) > "},
-        [KT_REPLY_ID]={"Parent article # (0 back) > ","返信元の記事番号 # (0 戻る) > "},
-        [KT_SEARCH_KIND]={"SEARCH [1 sender / 2 text / 0 back] > ","SEARCH [1 投稿者 / 2 検索語 / 0 戻る] > "},
-        [KT_SEARCH_TEXT]={"Search value > ","検索値 > "},
-        [KT_NEWS_DATE]={"NEWS date (Enter: since last scan) > ","NEWS 日付 (Enter: 前回の巡回以降) > "},
-        [KT_MAIL_LIST]={"MAILLIST [Enter: all / S sent / R inbox / 0 back] > ","MAILLIST [Enter: 全部 / S 送信 / R 受信 / 0 戻る] > "},
-        [KT_MAIL_TO]={"Recipient ID (0 back) > ","宛先ID (0 戻る) > "},
-        [KT_FILE_TEXT]={"File search pattern > ","ファイル検索語 > "},
-        [KT_FILE_ID]={"Download file # (0 back) > ","取得するファイル番号 # (0 戻る) > "},
-        [KT_FILE_UPLOAD]={"Upload description (0 back) > ","登録の説明 (0 戻る) > "},
-        [KT_TELEGRAM_TO]={"Connection # (0 back) > ","接続番号 # (0 戻る) > "},
-        [KT_TELEGRAM_TEXT]={"Telegram text > ","電報の本文 > "},
-        [KT_DELETE_ID]={"Withdraw article # (0 back) > ","取り消す記事番号 # (0 戻る) > "},
-        [KT_DELETE_CONFIRM]={"Withdraw? Y / N > ","取り消しますか Y / N > "},
-        [KT_MAIL_DELETE_CONFIRM]={"Delete mail? Y / N > ","メールを削除しますか Y / N > "},
-        [KT_FILE_NEWS]={"FILE NEWS date (0 back) > ","FILE NEWS 日付 (0 戻る) > "}
+    static const struct { DisplayScreen screen;const char *en,*ja; } question[]={
+        [KT_ARTICLE_BOARD]={DISPLAY_KT_ARTICLE_BOARD,"Board (? list / 0 back) > ","掲示板 (? 一覧 / 0 戻る) > "},
+        [KT_FILE_BOARD]={DISPLAY_KT_FILE_BOARD,"File board (? list / 0 back) > ","保管庫 (? 一覧 / 0 戻る) > "},
+        [KT_LIST_START]={DISPLAY_KT_LIST_START,"Start article # (Enter: newest) > ","開始記事 # (Enter: 最新) > "},
+        [KT_READ_START]={DISPLAY_KT_READ_START,"Start reading # (Enter: newest) > ","読書の開始記事 # (Enter: 最新) > "},
+        [KT_READ_ID]={DISPLAY_KT_READ_ID,"Article # (0 back) > ","記事番号 # (0 戻る) > "},
+        [KT_REPLY_ID]={DISPLAY_KT_REPLY_ID,"Parent article # (0 back) > ","返信元の記事番号 # (0 戻る) > "},
+        [KT_SEARCH_KIND]={DISPLAY_KT_SEARCH_KIND,"SEARCH [1 sender / 2 text / 0 back] > ","SEARCH [1 投稿者 / 2 検索語 / 0 戻る] > "},
+        [KT_SEARCH_TEXT]={DISPLAY_KT_SEARCH_TEXT,"Search value > ","検索値 > "},
+        [KT_NEWS_DATE]={DISPLAY_DIALOG_NEWS_DATE,"NEWS date (Enter: since last scan) > ","NEWS 日付 (Enter: 前回の巡回以降) > "},
+        [KT_MAIL_LIST]={DISPLAY_KT_MAIL_LIST,"MAILLIST [Enter: all / S sent / R inbox / 0 back] > ","MAILLIST [Enter: 全部 / S 送信 / R 受信 / 0 戻る] > "},
+        [KT_MAIL_TO]={DISPLAY_DIALOG_MAIL_TO,"Recipient ID (0 back) > ","宛先ID (0 戻る) > "},
+        [KT_FILE_TEXT]={DISPLAY_KT_FILE_TEXT,"File search pattern > ","ファイル検索語 > "},
+        [KT_FILE_ID]={DISPLAY_KT_FILE_ID,"Download file # (0 back) > ","取得するファイル番号 # (0 戻る) > "},
+        [KT_FILE_UPLOAD]={DISPLAY_KT_FILE_UPLOAD,"Upload description (0 back) > ","登録の説明 (0 戻る) > "},
+        [KT_TELEGRAM_TO]={DISPLAY_KT_TELEGRAM_TO,"Connection # (0 back) > ","接続番号 # (0 戻る) > "},
+        [KT_TELEGRAM_TEXT]={DISPLAY_DIALOG_TELEGRAM_TEXT,"Telegram text > ","電報の本文 > "},
+        [KT_DELETE_ID]={DISPLAY_KT_DELETE_ID,"Withdraw article # (0 back) > ","取り消す記事番号 # (0 戻る) > "},
+        [KT_DELETE_CONFIRM]={DISPLAY_WITHDRAW_CONFIRM,"Withdraw? Y / N > ","取り消しますか Y / N > "},
+        [KT_MAIL_DELETE_CONFIRM]={DISPLAY_KT_MAIL_DELETE_CONFIRM,"Delete mail? Y / N > ","メールを削除しますか Y / N > "},
+        [KT_FILE_NEWS]={DISPLAY_KT_FILE_NEWS,"FILE NEWS date (0 back) > ","FILE NEWS 日付 (0 戻る) > "}
     };
     if(k->question!=KT_READY) {
-        mmm_say(s,question[k->question][0],question[k->question][1]);
+        if(!session_display_emit(s,question[k->question].screen))
+            mmm_say(s,question[k->question].en,question[k->question].ja);
         return 1;
     }
     if(m->screen==NEW_SCREEN && m->stream_paused) {
-        mmm_say(s,"Continue news? Y / N > ","新着を続けますか Y / N > ");
+        if(!session_display_emit(s,DISPLAY_DIALOG_NEWS_CONTINUE))
+            mmm_say(s,"Continue news? Y / N > ","新着を続けますか Y / N > ");
         return 1;
     }
     if(!s->core.user) {
