@@ -102,7 +102,9 @@ int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMen
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu || ui.secret || ui.editing)return 0;
-    if(screen==DISPLAY_ADMIN_MENU && (!s->core.user || !s->core.admin))return 0;
+    if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
+        screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER) &&
+       (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
@@ -217,6 +219,23 @@ int session_display_emit_peers(Session *s,const ChatPresenceRow *peers,size_t co
     }
     menu.peer=NULL;
     if(!session_display_render_menu(s,DISPLAY_PEERS_FOOTER,&menu,1,text+used,sizeof(text)-used))return 0;
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_emit_admin_connections(Session *s,const ConnectionSummary *rows,size_t count) {
+    if(count>CONNECTION_MAX)return 0;
+    char text[96*1024];
+    DisplayMenuView menu={.row_count=count};
+    if(!session_display_render_menu(s,DISPLAY_ADMIN_CONNECTIONS_HEADING,&menu,1,text,sizeof(text)))return 0;
+    size_t used=strlen(text);
+    for(size_t i=0;i<count;i++) {
+        menu.admin_connection=&rows[i];
+        if(!session_display_render_menu(s,DISPLAY_ADMIN_CONNECTION_ROW,&menu,1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    menu.admin_connection=NULL;
+    if(!session_display_render_menu(s,DISPLAY_ADMIN_CONNECTIONS_FOOTER,&menu,1,text+used,sizeof(text)-used))return 0;
     session_impl_queue_text(s,text);
     return 1;
 }

@@ -8,6 +8,7 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
+#include "connection_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
@@ -43,6 +44,19 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     mail_navigation_observe(&rtbbs(s)->mail_state.mail,session_impl_mail_event(completion->mail_action),completion->mail_id);
     if(session_impl_web_update_result(s,completion,view))return;
     if(session_impl_web_view_result(s,completion,view))return;
+    if(view.status==SESSION_RESULT_OK && view.page && view.page->kind==OPERATION_PAGE_CONNECTIONS) {
+        if(s->core.user && s->core.admin) {
+            const ConnectionSummary *rows=view.page->data.connections.rows;
+            size_t count=view.page->data.connections.count;
+            if(!session_display_emit_admin_connections(s,rows,count)) {
+                char text[sizeof(completion->text)];
+                if(count<=CONNECTION_MAX && connection_protocol_list(rows,count,text,sizeof(text)))session_impl_emit(s,text);
+                else session_impl_emit(s,"ERR connection report\r\n");
+            }
+        }
+        session_impl_prompt(s);
+        return;
+    }
     if(session_impl_conference_result(s,completion))return;
     if(session_impl_traversal_result(s,completion,now))return;
     if(session_impl_mail_batch_result(s,completion,now))return;

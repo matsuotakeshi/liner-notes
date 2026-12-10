@@ -135,6 +135,26 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
     rtbbs(s)->presentation.menu_shown=1;
 }
 
+void session_rtbbs_file_prompt(Session *s,int input) {
+    static const struct { DisplayScreen screen;MessageId message;const char *en,*ja; } prompts[]={
+        [CI_FILE_ACTION]={DISPLAY_FILE_ACTION,0,"T:view S/C/X/Y/G/Z/M:transfer B:select E:description K:delete 0:back > ","T:表示 S/C/X/Y/G/Z/M:転送 B:選択 E:説明 K:削除 0:戻る > "},
+        [CI_FILE_DESC]={DISPLAY_FILE_DESCRIPTION,0,"Description > ","説明 > "},
+        [CI_FILE_DELETE]={DISPLAY_FILE_DELETE,0,"DELETE? Y/N > ","DELETE? Y/N > "},
+        [CI_BATCH]={DISPLAY_FILE_BATCH_MENU,MSG_TRANSFER_BATCH,NULL,NULL},
+        [CI_BATCH_ADD]={DISPLAY_BATCH_FILE_ID,MSG_TRANSFER_ID,NULL,NULL},
+        [CI_BATCH_REMOVE]={DISPLAY_BATCH_FILE_ID,MSG_TRANSFER_ID,NULL,NULL},
+        [CI_BATCH_MATCH]={DISPLAY_BATCH_MATCH,MSG_TRANSFER_MATCH,NULL,NULL},
+        [CI_BATCH_CLEAR]={DISPLAY_BATCH_CLEAR,0,"CLEAR? Y/N > ","CLEAR? Y/N > "},
+        [CI_BATCH_COPY]={DISPLAY_BATCH_COPY,0,"Destination board (Enter:current) > ","Destination board (Enter:current) > "}
+    };
+    rtbbs(s)->presentation.classic_input=input;
+    if(session_display_emit(s,prompts[input].screen))return;
+    const Ui *ui=&rtbbs(s)->presentation.ui;
+    const char *text=prompts[input].en?(ui->language==LANGUAGE_JA?prompts[input].ja:prompts[input].en):
+        ui_text(ui,prompts[input].message);
+    session_impl_queue_text(s,text);
+}
+
 void session_rtbbs_prompt(Session *s) {
     if(rtbbs(s)->reading.reader.automatic || s->connection.door || rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step || (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input==4))return;
     if(!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary && rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending && !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
@@ -146,8 +166,8 @@ void session_rtbbs_prompt(Session *s) {
         }
         if(rtbbs(s)->conversation.gather.mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->conversation.gather.cursor?MSG_GATHER_MORE:MSG_GATHER_PROMPT));return; }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && (!rtbbs(s)->presentation.classic_input || rtbbs(s)->presentation.classic_input==CI_FILE_ACTION || rtbbs(s)->presentation.classic_input==CI_BATCH)) {
-            if(rtbbs(s)->files.batch_screen) { rtbbs(s)->presentation.classic_input=CI_BATCH;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_TRANSFER_BATCH));return; }
-            if(rtbbs(s)->files.file_selected) { rtbbs(s)->presentation.classic_input=CI_FILE_ACTION;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"T:表示 S/C/X/Y/G/Z/M:転送 B:選択 E:説明 K:削除 0:戻る > ":"T:view S/C/X/Y/G/Z/M:transfer B:select E:description K:delete 0:back > ");return; }
+            if(rtbbs(s)->files.batch_screen) { session_rtbbs_file_prompt(s,CI_BATCH);return; }
+            if(rtbbs(s)->files.file_selected) { session_rtbbs_file_prompt(s,CI_FILE_ACTION);return; }
         }
         if(rtbbs(s)->presentation.classic_input || (rtbbs(s)->editor.editing && (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))return;
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_PROMPT));return; }

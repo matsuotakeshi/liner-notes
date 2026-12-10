@@ -107,7 +107,8 @@ int session_impl_service_command(Session *s,char *line) {
     else if(!strncmp(line,"SHUTDOWN ",9)) {
         const char *tail;q.action='S';if(!session_impl_number_arg(line+9,&q.number,&tail) || !q.number || q.number>86400 || *tail!=' ' || !chat_text_valid(tail+1))goto invalid;strcpy(q.body,tail+1);
     } else return 0;
-    session_impl_submit(s,&q);
+    if(q.action=='L' && !strcmp(session_ui_name(s),"rtbbs"))session_rtbbs_submit_display(s,&q);
+    else session_impl_submit(s,&q);
     if(s->core.pending && (q.action=='j' || q.action=='U' || q.action=='u')) {
         report_navigation_begin(&rtbbs(s)->reading.report,q.action=='j'?REPORT_BOARDLOG:q.action=='u'?REPORT_USERTABLE:REPORT_USERLOG,
                                 q.number?q.number:s->core.user,q.notes_unread);

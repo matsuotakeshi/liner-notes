@@ -218,7 +218,10 @@ int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint
     }
     if(completion->feedback.file_guide) { memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='Y';rtbbs(s)->editor.draft.action=VAULT_CMD_BOARDGUIDE;
         snprintf(rtbbs(s)->editor.draft.title,sizeof(rtbbs(s)->editor.draft.title),"%s",completion->draft_title);snprintf(rtbbs(s)->editor.draft.body,sizeof(rtbbs(s)->editor.draft.body),"%s",completion->draft_body);
-        rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_undo_clear(s);session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"ファイルボード案内文を編集します。/SAVE で保存。\r\n":"Edit file-board guide. /SAVE to save.\r\n");session_impl_prompt(s);return 1; }
+        if(!session_display_emit(s,DISPLAY_FILE_BOARD_GUIDE_EDIT))
+            session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                "ファイルボード案内文を編集します。/SAVE で保存。\r\n":"Edit file-board guide. /SAVE to save.\r\n");
+        rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_undo_clear(s);session_impl_prompt(s);return 1; }
 
     if(rtbbs(s)->editor.editing && rtbbs(s)->editor.draft.op=='Y' && completion->feedback.file_updated) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); }
 

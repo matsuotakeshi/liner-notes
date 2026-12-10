@@ -123,6 +123,10 @@ RTBBSのファイルボード一覧は `ROW_WRITABLE` と `ROW_HAS_DESCRIPTION`�
 
 ## 接続者と電報の宛先
 
+RTBBSの保管庫では `menus/file-action.txt`、`menus/file-description.txt`、`menus/file-delete.txt` が選択したファイルの操作と確認を描画する。一括転送は `menus/file-batch.txt` と `menus/batch-{file-id,match,clear,copy}.txt`。各プロンプトはカーソル位置を維持するため末尾を改行しない。ファイルボード案内の編集開始には `menus/file-board-guide-edit.txt` を使う。ファイル操作と確認のキーは既存の入力処理に従う。
+
+RTBBSの管理者用 `CONNECTIONS` は `lists/admin-connections-heading.txt`、`lists/admin-connection-row.txt`、`lists/admin-connections-footer.txt` を使う。認可された管理用スナップショットには `ADMIN_CONNECTION_ID`、`ADMIN_CONNECTION_LOGIN`、`ADMIN_CONNECTION_STATE`、`ADMIN_CONNECTION_TRANSPORT`、`ADMIN_CONNECTION_PEER`、`ADMIN_CONNECTION_SECONDS`、`ADMIN_CONNECTION_IDLE`、`ADMIN_CONNECTION_RX`、`ADMIN_CONNECTION_TX`、`ADMIN_CONNECTION_QUEUED`、`ADMIN_CONNECTION_COLUMNS`、`ADMIN_CONNECTION_ROWS` を渡す。他の画面ではこのデータは渡さない。RAWおよびWebコネクタでは既存の応答書式を使う。
+
 RTBBSの `ONLINE` や共通機能からの接続者一覧は `lists/online-row.txt` で表示する。UI・局固有の `lists/online-heading.txt` と `lists/online-end.txt` で前後の案内を設定できる。行へ渡す項目は `PEER_CONNECTION`（接続番号）、`PEER_LOGIN`（会員ID）、`PEER_NAME`（表示名）、`PEER_MEMO`（接続時のメモ）。`PEER_HAS_MEMO` でメモの有無を判定できる。
 
 BIG-Model・絵理香K版・VS・NET-COCKの回線一覧は `lists/peers-heading.txt`、`lists/peer-row.txt`、`lists/peers-footer.txt` を使う。この一覧では `PEER_ACCEPTS_TELEGRAM` と `PEER_IN_CHAT` も使用できる。BIG-Modelの `PEER_NUMBER` は選択できる相手に振る番号。絵理香K版の `PEER_LOGIN_PAD` は会員IDが12セルに満たないときの空白を供給する。`HAS_PEER_CHOICES` は閲覧者から電報を受け取れる相手がいるかを示す。絵理香K版の電報とチャット室選択の案内は `menus/telegram.txt` と `menus/chat-room.txt` に置く。

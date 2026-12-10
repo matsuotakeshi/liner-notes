@@ -13,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=110 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=122 };
 
 typedef struct {
     char *source;
@@ -74,6 +74,13 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_VAULT_CATEGORIES_ROW]="lists/file-categories-row.txt", [DISPLAY_VAULT_CATEGORIES_FOOTER]="lists/file-categories-footer.txt",
     [DISPLAY_VAULT_AUDIT_HEADING]="lists/file-audit-heading.txt", [DISPLAY_VAULT_AUDIT_ROW]="lists/file-audit-row.txt",
     [DISPLAY_VAULT_AUDIT_FOOTER]="lists/file-audit-footer.txt",
+    [DISPLAY_ADMIN_CONNECTIONS_HEADING]="lists/admin-connections-heading.txt",
+    [DISPLAY_ADMIN_CONNECTION_ROW]="lists/admin-connection-row.txt",
+    [DISPLAY_ADMIN_CONNECTIONS_FOOTER]="lists/admin-connections-footer.txt",
+    [DISPLAY_FILE_ACTION]="menus/file-action.txt", [DISPLAY_FILE_DESCRIPTION]="menus/file-description.txt",
+    [DISPLAY_FILE_DELETE]="menus/file-delete.txt", [DISPLAY_BATCH_FILE_ID]="menus/batch-file-id.txt",
+    [DISPLAY_BATCH_MATCH]="menus/batch-match.txt", [DISPLAY_BATCH_CLEAR]="menus/batch-clear.txt",
+    [DISPLAY_BATCH_COPY]="menus/batch-copy.txt", [DISPLAY_FILE_BOARD_GUIDE_EDIT]="menus/file-board-guide-edit.txt",
     [DISPLAY_PEERS_HEADING]="lists/peers-heading.txt", [DISPLAY_PEER_ROW]="lists/peer-row.txt",
     [DISPLAY_PEERS_FOOTER]="lists/peers-footer.txt", [DISPLAY_ONLINE_HEADING]="lists/online-heading.txt",
     [DISPLAY_ONLINE_ROW]="lists/online-row.txt", [DISPLAY_ONLINE_END]="lists/online-end.txt",
@@ -216,6 +223,22 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[107]=(DisplayValue){"PEER_IN_CHAT",DISPLAY_FLAG,{.flag=peer && peer->in_chat}};
     values[108]=(DisplayValue){"PEER_LOGIN_PAD",DISPLAY_TEXT,{.text=padding+(width<12?width:12)}};
     values[109]=(DisplayValue){"HAS_PEER_CHOICES",DISPLAY_FLAG,{.flag=view->menu.peer_choices}};
+    const ConnectionSummary *connection=view->admin?view->menu.admin_connection:NULL;
+    static const char *const modes[]={"BBS","EDITOR","CHAT","AUTH","BINARY","ZMODEM","DOOR"};
+    const char *mode=connection && (unsigned)connection->mode<sizeof(modes)/sizeof(*modes)?modes[connection->mode]:NULL;
+    const char *transport=connection?(connection->telnet==2?"SSH":connection->telnet?"TELNET":"RAW"):NULL;
+    values[110]=(DisplayValue){"ADMIN_CONNECTION_ID",DISPLAY_NUMBER,{.number=connection?connection->id:0}};
+    values[111]=(DisplayValue){"ADMIN_CONNECTION_LOGIN",DISPLAY_TEXT,{.text=connection?connection->login:NULL}};
+    values[112]=(DisplayValue){"ADMIN_CONNECTION_STATE",DISPLAY_TEXT,{.text=mode}};
+    values[113]=(DisplayValue){"ADMIN_CONNECTION_TRANSPORT",DISPLAY_TEXT,{.text=transport}};
+    values[114]=(DisplayValue){"ADMIN_CONNECTION_PEER",DISPLAY_TEXT,{.text=connection?(*connection->peer?connection->peer:"unknown"):NULL}};
+    values[115]=(DisplayValue){"ADMIN_CONNECTION_SECONDS",DISPLAY_NUMBER,{.number=connection?connection->elapsed:0}};
+    values[116]=(DisplayValue){"ADMIN_CONNECTION_IDLE",DISPLAY_NUMBER,{.number=connection?connection->idle:0}};
+    values[117]=(DisplayValue){"ADMIN_CONNECTION_RX",DISPLAY_NUMBER,{.number=connection?connection->rx:0}};
+    values[118]=(DisplayValue){"ADMIN_CONNECTION_TX",DISPLAY_NUMBER,{.number=connection?connection->tx:0}};
+    values[119]=(DisplayValue){"ADMIN_CONNECTION_QUEUED",DISPLAY_NUMBER,{.number=connection?connection->queued:0}};
+    values[120]=(DisplayValue){"ADMIN_CONNECTION_COLUMNS",DISPLAY_NUMBER,{.number=connection?connection->columns:0}};
+    values[121]=(DisplayValue){"ADMIN_CONNECTION_ROWS",DISPLAY_NUMBER,{.number=connection?connection->rows:0}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

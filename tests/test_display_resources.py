@@ -552,6 +552,95 @@ def check_rtbbs_audit_and_scan(root):
         assert b"confidential description" not in report, report
 
 
+def check_admin_display(root):
+    board, members, admins = (root / name for name in ("board", "members", "admins"))
+    vault, source = root / "vault", root / "payload"
+    source.write_bytes(b"vault menu fixture\n")
+    vaultctl = Path(runtime).with_name("vaultctl")
+    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
+                 ("import-in", vault, "-", source, "vault-menu.txt", "old description")):
+        subprocess.run([vaultctl, *args], check=True, capture_output=True)
+    password = "rtbbs-admin-display-7401"
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("sysmenu", "viewer"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+    put(root, "admins", "1\n")
+
+    local = root / "local"
+    prefix = "ui/rtbbs/en"
+    put(local, f"{prefix}/lists/admin-connections-heading.txt", "Active circuits\n")
+    put(local, f"{prefix}/lists/admin-connection-row.txt",
+        "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN} ${ADMIN_CONNECTION_TRANSPORT}\n")
+    put(local, f"{prefix}/lists/admin-connections-footer.txt", "End circuits\n")
+    put(local, f"{prefix}/menus/file-board-guide-edit.txt", "Local board guide editor\n")
+    prompts = {
+        "file-action": b"File actions > ", "file-description": b"Edit description > ",
+        "file-delete": b"Confirm file removal > ", "file-batch": b"Batch actions > ",
+        "batch-file-id": b"Choose file ID > ", "batch-match": b"Choose pattern > ",
+        "batch-clear": b"Confirm batch clear > ", "batch-copy": b"Copy board > ",
+    }
+    for name, prompt in prompts.items():
+        put(local, f"{prefix}/menus/{name}.txt", prompt)
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
+                        menu=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as admin, closing(Client(server.port)) as member, \
+            closing(Client(server.port)) as raw:
+        for client, name in ((admin, "sysmenu"), (member, "viewer")):
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(password)
+        report = admin.cmd("CONNECTIONS")
+        assert b"Active circuits\r\n" in report and b"End circuits\r\n" in report, report
+        assert b" viewer TELNET\r\n" in report and b" sysmenu TELNET\r\n" in report, report
+        denied = member.cmd("CONNECTIONS")
+        assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, denied
+        raw.until()
+        raw.cmd("RAW", b"RAW\r\n")
+        raw.cmd("LOGIN sysmenu", b"PASSWORD\r\n")
+        raw.cmd(password, b"LOGGED IN sysmenu\r\n")
+        report = raw.cmd("CONNECTIONS", b"END CONNECTIONS\r\n")
+        assert b"CONNECTIONS\r\nCONNECTION " in report and b"Active circuits" not in report, report
+
+        guide = admin.cmd("FILEINFOEDIT -", b"Body > ")
+        assert b"Local board guide editor\r\n" in guide, guide
+        admin.cmd("/CANCEL")
+        vault_prompt = b"0 parent] > "
+        batch = prompts["file-batch"]
+        action = prompts["file-action"]
+        admin.cmd("VAULT", vault_prompt)
+        admin.cmd("1", action)
+        admin.cmd("K", prompts["file-delete"])
+        admin.cmd("n", action)
+        admin.cmd("E", prompts["file-description"])
+        admin.cmd("replacement description", action)
+        admin.cmd("0", vault_prompt)
+        admin.cmd("B", batch)
+        admin.cmd("1", prompts["batch-file-id"])
+        admin.cmd("1", batch)
+        admin.cmd("C", prompts["batch-clear"])
+        admin.cmd("n", batch)
+        admin.cmd("2", prompts["batch-file-id"])
+        admin.cmd("1", batch)
+        admin.cmd("3", prompts["batch-match"])
+        admin.cmd("*.txt", batch)
+        admin.cmd("M", prompts["batch-copy"])
+        admin.cmd("/CANCEL", vault_prompt)
+        detail = raw.cmd("FILE 1", b"replacement description")
+        assert b"vault-menu.txt" in detail, detail
+
+    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
+                        menu=True, language="ja", options=options)) as server, \
+            closing(Client(server.port)) as admin:
+        admin.until()
+        admin.cmd("LOGIN sysmenu", b"> ")
+        admin.cmd(password)
+        admin.cmd("VAULT")
+        menu = admin.cmd("B", b" > ")
+        assert "BATCH 1:追加".encode() in menu, menu
+
+
 def check_connection_lists(root):
     board, members = root / "board", root / "members"
     password = "presence-test-only-8421"
@@ -810,6 +899,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
     check_rtbbs_audit_and_scan(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-admin-") as folder:
+    check_admin_display(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:

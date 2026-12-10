@@ -5,6 +5,7 @@
 #include "locale_tag.h"
 #include "door_core.h"
 #include "article_core.h"
+#include "connection_core.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
@@ -32,6 +33,10 @@ typedef enum {
     DISPLAY_PEERS_HEADING, DISPLAY_PEER_ROW, DISPLAY_PEERS_FOOTER,
     DISPLAY_ONLINE_HEADING, DISPLAY_ONLINE_ROW, DISPLAY_ONLINE_END,
     DISPLAY_TELEGRAM_MENU, DISPLAY_CHAT_ROOM_MENU,
+    DISPLAY_ADMIN_CONNECTIONS_HEADING, DISPLAY_ADMIN_CONNECTION_ROW, DISPLAY_ADMIN_CONNECTIONS_FOOTER,
+    DISPLAY_FILE_ACTION, DISPLAY_FILE_DESCRIPTION, DISPLAY_FILE_DELETE,
+    DISPLAY_BATCH_FILE_ID, DISPLAY_BATCH_MATCH, DISPLAY_BATCH_CLEAR, DISPLAY_BATCH_COPY,
+    DISPLAY_FILE_BOARD_GUIDE_EDIT,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -86,6 +91,7 @@ typedef struct {
     DisplayListView list;
     const DisplayListRow *row;
     const DisplayPeerView *peer;
+    const ConnectionSummary *admin_connection;
     size_t row_count;
     int mail_reading, mail_sent, peer_choices;
 } DisplayMenuView;

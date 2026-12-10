@@ -21,6 +21,7 @@ void session_rtbbs_tick(Session *,uint64_t);
 void session_rtbbs_emit(Session *,const char *);
 int session_rtbbs_catalog_display(Session *,const OperationPage *);
 int session_rtbbs_display_available(const Session *);
+void session_rtbbs_file_prompt(Session *,int input);
 void session_rtbbs_submit_display(Session *,BoardRequest *);
 void session_rtbbs_queue_display(Session *,const char *,int paginate);
 int session_rtbbs_vault_display(Session *,const OperationPage *);
