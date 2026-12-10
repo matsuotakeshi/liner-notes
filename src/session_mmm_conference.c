@@ -5,6 +5,8 @@
 #include <string.h>
 
 void mmm_conference_menu(Session *s) {
+    const DisplayMenuView view={.conference_room=mmm_view(s)->conference_room};
+    if(session_display_emit_menu(s,DISPLAY_TALK_MENU,&view))return;
     if(s->ui_binding.active==session_ui_mmm()) { mmm_conference_panel(s);return; }
     session_menu_heading(s,"Line conference","一行会議");
     if(mmm_view(s)->conference_room) {
@@ -120,32 +122,50 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
     }
     switch(page->action) {
     case CONFERENCE_POST:
-        snprintf(text,sizeof(text),mmm_local(s,"Posted #%u.\r\n","発言 #%u を登録しました。\r\n"),page->position);
-        session_impl_queue_text(s,text);break;
-    case CONFERENCE_SEEN: case CONFERENCE_POSITION:
-        snprintf(text,sizeof(text),mmm_local(s,"Read through #%u.\r\n","既読位置 #%u\r\n"),page->position);
-        session_impl_queue_text(s,text);
+    case CONFERENCE_SEEN:
+    case CONFERENCE_POSITION: {
+        const int posted=page->action==CONFERENCE_POST;
+        const DisplayListRow row={.id=page->position};
+        const char *format=posted?mmm_local(s,"Posted #%u.\r\n","発言 #%u を登録しました。\r\n"):
+            mmm_local(s,"Read through #%u.\r\n","既読位置 #%u\r\n");
+        if(!session_display_emit_menu(s,posted?DISPLAY_CONFERENCE_POSTED:DISPLAY_CONFERENCE_SEEN,
+                                      &(DisplayMenuView){.row=&row,.conference_room=m->conference_room})) {
+            snprintf(text,sizeof(text),format,page->position);
+            session_impl_queue_text(s,text);
+        }
         if(page->action==CONFERENCE_SEEN)m->conference_mark=0;
         break;
+    }
     case CONFERENCE_LIST:
         m->conference_next=page->next;
         for(unsigned i=0;i<page->count;i++) {
             const ConferenceRoom *row=&page->rows.rooms[i];
-            snprintf(text,sizeof(text),"%u  %s\r\n",row->id,row->title);session_impl_queue_text(s,text);
+            const DisplayListRow view={.id=row->id,.title=row->title};
+            if(!session_display_emit_menu(s,DISPLAY_CONFERENCE_ROOM_ROW,&(DisplayMenuView){.row=&view})) {
+                snprintf(text,sizeof(text),"%u  %s\r\n",row->id,row->title);session_impl_queue_text(s,text);
+            }
         }
-        if(page->next)mmm_say(s,"more: next rooms\r\n","more: 続きの部屋\r\n");
+        if(page->next && !session_display_emit(s,DISPLAY_CONFERENCE_ROOMS_MORE))
+            mmm_say(s,"more: next rooms\r\n","more: 続きの部屋\r\n");
         break;
     default:
         m->conference_next=page->next;
         for(unsigned i=0;i<page->count;i++) {
             const ConferenceLine *row=&page->rows.lines[i];
-            snprintf(text,sizeof(text),"[%u #%u %llu %s] %s\r\n",row->room,row->id,
-                     (unsigned long long)row->time,row->name,row->text);
-            session_impl_queue_text(s,text);
+            char stamp[32];snprintf(stamp,sizeof(stamp),"%llu",(unsigned long long)row->time);
+            const DisplayListRow view={.id=row->id,.date=stamp,.author=row->name,.title=row->text};
+            if(!session_display_emit_menu(s,DISPLAY_CONFERENCE_LINE_ROW,
+                                          &(DisplayMenuView){.row=&view,.conference_room=row->room})) {
+                snprintf(text,sizeof(text),"[%u #%u %llu %s] %s\r\n",row->room,row->id,
+                         (unsigned long long)row->time,row->name,row->text);
+                session_impl_queue_text(s,text);
+            }
         }
         if(page->action==CONFERENCE_UNREAD && page->count)m->conference_mark=page->position;
-        if(!m->conference_automatic && page->next)mmm_say(s,"more: next lines\r\n","more: 続きの発言\r\n");
-        if(!page->count && !m->conference_mark)mmm_say(s,"No conference lines.\r\n","発言はありません。\r\n");
+        if(!m->conference_automatic && page->next && !session_display_emit(s,DISPLAY_CONFERENCE_LINES_MORE))
+            mmm_say(s,"more: next lines\r\n","more: 続きの発言\r\n");
+        if(!page->count && !m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_EMPTY))
+            mmm_say(s,"No conference lines.\r\n","発言はありません。\r\n");
         break;
     }
 }
@@ -154,7 +174,7 @@ void mmm_conference_tick(Session *s) {
     MmmUi *m=mmm_state(s);
     if(m->conference_next && submit(s,CONFERENCE_UNREAD,m->conference_scope,m->conference_next,NULL))return;
     m->conference_automatic=0;
-    if(m->conference_mark)
+    if(m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_MARK_HINT))
         mmm_say(s,"Use A to mark the displayed lines read.\r\n","A で表示した発言を既読にできます。\r\n");
     mmm_prompt(s);
 }

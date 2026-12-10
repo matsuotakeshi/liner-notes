@@ -1,0 +1,20 @@
+NET-COCK | コマンド方式
+コマンド  短縮  機能
+BREAD     B    ボードを読む
+BWRITE    BW   ボードに書く
+BATCH     BA   一括転送
+BSET      BS   巡回対象を設定
+RALL      RA   新着を巡回
+RNALL     RN   新着を連続表示
+PMOVE     P    巡回ポインタを移動
+MREAD          受信箱
+MWRITE    MW   メールを書く
+MCHECK    MC   送信状況
+MBSET     MB   受信設定
+PDS            プログラムボード
+CHAT      C    チャットへ入室
+LLIST     LL   回線一覧
+MODE      M    操作方式を切替
+EXCOM     E    拡張機能
+OFF       O    切断
+MODE MENU で番号メニューに戻ります。

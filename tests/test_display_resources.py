@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import time
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files
-from test_members import auth
+from test_members import PASSWORD, auth
 from test_runtime import Client as Raw
 from test_telnet import Client
 from test_terminal_menu_layout import cell_count, resize
@@ -1384,10 +1385,90 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
         assert password.encode() not in client.wire
 
 
+def check_help_and_conference(root):
+    standard, local, legacy = (root / name for name in ("standard", "local", "help"))
+    shutil.copytree(defaults, standard)
+    shutil.copytree(defaults.parents[1] / "help", legacy)
+    put(standard, "ui/rtbbs/en/help/read.txt", "Standard read reference\n")
+    put(standard, "ui/rtbbs/en/help/unread.txt", "Standard unread reference\n")
+    put(legacy, "en/read.txt", "Legacy read @UNKNOWN@ ${USER_NAME}\n")
+    put(legacy, "en/unread.txt", "Legacy unread @UNKNOWN@ ${USER_NAME}\n")
+    put(local, "ui/rtbbs/en/help/read.txt", "Local read for ${USER_NAME}\n")
+    put(local, "ui/rtbbs/en/help/chat.txt", "Local chat reference\n")
+    put(local, "ui/rtbbs/en/help/editor.txt", "Local editor reference\n")
+    put(local, "ui/rtbbs/en/help/admin.txt", "Staff help fixture\n")
+    put(local, "ui/mmm/en/menus/talk.txt",
+        "@IF IN_CONFERENCE_ROOM@Inside conference ${CONFERENCE_ROOM}"
+        "@ELSE@Choose conference@ENDIF@\n")
+    put(local, "common/en/lists/conference-room-row.txt", "Room ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "common/en/lists/conference-line-row.txt",
+        "Room ${CONFERENCE_ROOM} #${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(local, "ui/vs/en/menus/direct-write.txt", "Local direct writing\n")
+    put(local, "ui/vs/en/help/direct-write.txt", "Local direct writing syntax\n")
+    put(local, "ui/net-cock/en/help/command-mode.txt", "Local command reference\n")
+    assert validate(["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode == 0
+
+    board, members = root / "board", root / "members"
+    options = ["--database-structured", str(root / "liner.sqlite"),
+               "--help-dir", str(legacy), "--display-dir", str(standard),
+               "--display-local-dir", str(local), "--ui-policy", "MEMBERS",
+               "--ui-allow", "rtbbs,mmm,vs,net-cock"]
+    with closing(Server(runtime, board, members=members, language="en", options=options)) as server:
+        with closing(Raw(server.port)) as raw:
+            auth(raw, "reader", True)
+            raw.send(b"HELP READ\n")
+            raw.expect(b"Legacy read @UNKNOWN@ ${USER_NAME}")
+            raw.expect(b"END HELP")
+
+    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
+                        language="en", options=options)) as server, closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN reader", b"> ")
+        client.cmd(PASSWORD)
+        assert b"Local read for reader" in client.cmd("HELP READ")
+        unread = client.cmd("HELP UNREAD")
+        assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
+        assert b"Local chat reference" in client.cmd("HELP TALK")
+        hidden = client.cmd("HELP ADMIN")
+        assert b"Administrator privileges are required." in hidden and b"Staff help fixture" not in hidden, hidden
+        client.cmd("CHAT", b"Chat> ")
+        assert b"Local chat reference" in client.cmd("/HELP", b"Chat> ")
+        client.cmd("//")
+        client.cmd("POST editor fixture", b"Body > ")
+        assert b"Local editor reference" in client.cmd("/?", b"Body > ")
+        client.cmd("/CANCEL")
+        client.cmd("0")  # Leave the board before changing adapters.
+
+        client.cmd("UI mmm", b"MAIN>> ")
+        rooms = client.cmd("talk", b"TALK) ")
+        assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
+        client.cmd("1", b"TALK> ")
+        assert b"Inside conference 1" in client.cmd("/?", b"TALK> ")
+        assert b"Posted #1" in client.cmd("Literal @BOLD@ ${USER_NAME}", b"TALK> ")
+        history = client.cmd("/r", b"TALK> ")
+        assert b"Room 1 #1: Literal @BOLD@ ${USER_NAME}" in history, history
+        client.cmd("/q", b"MAIN>> ")
+
+        client.cmd("UI vs", b"UI preference saved.")
+        client.until(b"VS> ")
+        assert b"Local direct writing" in client.cmd("D", b"Direct> ")
+        assert b"Local direct writing syntax" in client.cmd("H", b"Direct> ")
+        client.cmd("Q", b"VS> ")
+
+        client.cmd("UI net-cock", b"UI preference saved.")
+        client.until(b"Menu> ")
+        client.cmd("MODE COMMAND", b"> ")
+        assert b"Local command reference" in client.cmd("?", b"> ")
+    print("PASS: legacy HELP and RAW compatibility, contextual HELP, conference rows, VS and NET-COCK overrides")
+
+
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
+with tempfile.TemporaryDirectory(prefix="ln-display-help-conference-") as folder:
+    check_help_and_conference(Path(folder))
+
 for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style menu")):
     initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
     assert title.encode() in initial and b"LANG LIST" in initial, initial

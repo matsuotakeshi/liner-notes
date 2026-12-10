@@ -164,7 +164,7 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
 }
 
 static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
-                       int progress,char *text,size_t capacity) {
+                       int progress,int local_only,char *text,size_t capacity) {
     if(!resources || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
@@ -179,7 +179,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
         return display_resources_render(resources,screen,&prompt,text,capacity);
     }
-    const int editor_screen=screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
+    const int editor_screen=screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
                             screen==DISPLAY_EDITOR_TITLE_CONFIRM;
@@ -189,7 +189,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if((editor_screen || editor_talk) && *s->connection.connector_token)return 0;
     if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
         screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER ||
-        screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
+        screen==DISPLAY_HELP_ADMIN || screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
         screen==DISPLAY_HELP_ADMIN_MEMBERS || screen==DISPLAY_HELP_ADMIN_BOARDS || screen==DISPLAY_HELP_ADMIN_STORAGE ||
         screen==DISPLAY_DISCONNECT_CONFIRM || screen==DISPLAY_SHUTDOWN_CONFIRM ||
         screen==DISPLAY_ADMIN_CONTROL_RESULT || screen==DISPLAY_ADMIN_BOARD_DELETE ||
@@ -207,7 +207,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
-        .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,
+        .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
         .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
     return display_resources_render(resources,screen,&view,text,capacity);
@@ -215,13 +215,13 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
 
 int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                                 char *text,size_t capacity) {
-    return render_menu(s,screen,menu,ansi,0,text,capacity);
+    return render_menu(s,screen,menu,ansi,0,0,text,capacity);
 }
 
 int session_display_render_transfer(const Session *s,DisplayScreen screen,const DisplayTransferView *transfer,
                                      char *text,size_t capacity) {
     return !*s->connection.connector_token &&
-        render_menu(s,screen,&(DisplayMenuView){.transfer=transfer},0,0,text,capacity);
+        render_menu(s,screen,&(DisplayMenuView){.transfer=transfer},0,0,0,text,capacity);
 }
 
 int session_display_emit_transfer(Session *s,DisplayScreen screen,const DisplayTransferView *transfer) {
@@ -236,7 +236,7 @@ int session_display_transfer_progress(const Session *s,unsigned percent,uint64_t
     if(!s->connection.zmodem || *s->connection.connector_token)return 0;
     const DisplayTransferView transfer={.percent=percent,.bytes=bytes,.total=total};
     /* Runtime calls this only for the registration notice on the drained wire. */
-    return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,text,capacity);
+    return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,0,text,capacity);
 }
 
 DisplayScreen session_display_transfer_error(int recovery) {
@@ -248,6 +248,10 @@ DisplayScreen session_display_transfer_error(int recovery) {
 
 int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,size_t capacity) {
     return session_display_render_menu(s,screen,NULL,ansi,text,capacity);
+}
+
+int session_display_render_help(Session *s,DisplayScreen screen,int prefer_legacy,int ansi,char *text,size_t capacity) {
+    return render_menu(s,screen,NULL,ansi,0,prefer_legacy,text,capacity);
 }
 
 int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu) {

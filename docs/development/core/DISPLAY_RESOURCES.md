@@ -84,6 +84,16 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 
 Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一覧行には `${DOOR_ID}`、`${DOOR_TITLE}`、`${DOOR_SECONDS}` が渡される。これらは現在の会員に許可されたカタログから取得する。起動パスや引数はテンプレートに渡さない。RTBBSのゲーム入力は `menus/game-prompt.txt` を参照し、入力位置にカーソルを残すため末尾を改行せずに書く。RAW・Webコネクタの機械向け出力契約は従来のものを使う。
 
+## RTBBSのHELPとUI固有の下位画面
+
+トピック別HELPは `ui/rtbbs/<言語>/help/<トピック>.txt` で差し替える。ファイル名は小文字で、管理HELPの各分野には `admin-members.txt` のようにハイフンを使う。 `HELP TALK` とチャット中の `/HELP` は `chat.txt`、エディタ中の `/?` は `editor.txt` を使う。トピック別HELPの認可とRAWの `END HELP` は従来どおり。
+
+`--help-dir` で指定した旧形式のトピックがある場合は、局固有テンプレート、指定した旧HELP、組み込みの障害時案内の順で使う。旧HELPはリテラルとして扱うため、マクロの記号を含む既存の文面をそのまま利用できる。旧形式を明示指定しない場合は通常のテンプレート探索を行い、該当テンプレートがなければ従来の配布HELPを使う。
+
+NET-COCKのコマンド方式は `help/command-mode.txt` を使う。VSは `menus/direct-write.txt`、`help/direct-write.txt`、`menus/board-preferences.txt`、`menus/file-finder.txt`、`menus/file-batch.txt` を使う。コマンドの意味と処理は各UIの既存の操作層が管理する。
+
+一行会議は `menus/talk.txt` の `IN_CONFERENCE_ROOM` と `CONFERENCE_ROOM` で部屋選択と入室中の表示を切り替える。 `lists/conference-room-row.txt` と `lists/conference-line-row.txt` には認可済みの行が渡る。部屋行の `ITEM_ID` は部屋番号、発言行の `ITEM_ID` は発言番号で、`ROW_DATE` は従来表示と同じ秒単位の時刻、`ITEM_TITLE` は部屋名または本文。本文のマクロ記号は文字として表示される。空一覧・続きは `lists/conference-*.txt`、投稿・既読位置・既読操作の案内は `notices/conference-*.txt` で変更できる。
+
 ## 配色
 
 局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。

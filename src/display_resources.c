@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=157 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=159 };
 
 typedef struct {
     char *source;
@@ -122,6 +122,34 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PROFILE_MENU]="menus/profile.txt", [DISPLAY_ADMIN_MENU]="menus/admin.txt",
     [DISPLAY_SIGOP_MENU]="menus/sigop.txt", [DISPLAY_GAMES_MENU]="menus/games.txt",
     [DISPLAY_NEWS_MENU]="menus/news.txt", [DISPLAY_TALK_MENU]="menus/talk.txt",
+    [DISPLAY_HELP_READ]="help/read.txt",
+    [DISPLAY_HELP_UNREAD]="help/unread.txt",
+    [DISPLAY_HELP_POST]="help/post.txt",
+    [DISPLAY_HELP_DRAFT]="help/draft.txt",
+    [DISPLAY_HELP_SETTINGS]="help/settings.txt",
+    [DISPLAY_HELP_ACCOUNT]="help/account.txt",
+    [DISPLAY_HELP_ADMIN]="help/admin.txt",
+    [DISPLAY_HELP_CONTENT]="help/content.txt",
+    [DISPLAY_HELP_PROFILE]="help/profile.txt",
+    [DISPLAY_HELP_FILES]="help/files.txt",
+    [DISPLAY_HELP_CHAT]="help/chat.txt",
+    [DISPLAY_HELP_MAIL]="help/mail.txt",
+    [DISPLAY_HELP_GATHER]="help/gather.txt",
+    [DISPLAY_HELP_LINECONF]="help/lineconf.txt",
+    [DISPLAY_HELP_EDITOR]="help/editor.txt",
+    [DISPLAY_NET_COMMAND_HELP]="help/command-mode.txt",
+    [DISPLAY_VS_DIRECT_MENU]="menus/direct-write.txt",
+    [DISPLAY_VS_DIRECT_HELP]="help/direct-write.txt",
+    [DISPLAY_VS_BOARD_PREFS]="menus/board-preferences.txt",
+    [DISPLAY_VS_FILE_FINDER]="menus/file-finder.txt",
+    [DISPLAY_CONFERENCE_ROOM_ROW]="lists/conference-room-row.txt",
+    [DISPLAY_CONFERENCE_LINE_ROW]="lists/conference-line-row.txt",
+    [DISPLAY_CONFERENCE_ROOMS_MORE]="lists/conference-rooms-more.txt",
+    [DISPLAY_CONFERENCE_LINES_MORE]="lists/conference-lines-more.txt",
+    [DISPLAY_CONFERENCE_EMPTY]="lists/conference-empty.txt",
+    [DISPLAY_CONFERENCE_MARK_HINT]="notices/conference-mark.txt",
+    [DISPLAY_CONFERENCE_POSTED]="notices/conference-posted.txt",
+    [DISPLAY_CONFERENCE_SEEN]="notices/conference-position.txt",
     [DISPLAY_HELP_INDEX]="help/index.txt", [DISPLAY_FILE_BATCH_MENU]="menus/file-batch.txt",
     [DISPLAY_GAME_ROW]="menus/game-row.txt", [DISPLAY_GAME_EMPTY]="menus/game-empty.txt",
     [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt",
@@ -426,6 +454,8 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[154]=(DisplayValue){"EDITOR_HAS_ATTACHMENTS",DISPLAY_FLAG,{.flag=view->menu.editor_attachments}};
     values[155]=(DisplayValue){"READ_SCOPE_BOARD",DISPLAY_NUMBER,{.number=reading->scope_board}};
     values[156]=(DisplayValue){"READ_HAS_SCOPE",DISPLAY_FLAG,{.flag=reading->scope_board!=0}};
+    values[157]=(DisplayValue){"CONFERENCE_ROOM",DISPLAY_NUMBER,{.number=view->menu.conference_room}};
+    values[158]=(DisplayValue){"IN_CONFERENCE_ROOM",DISPLAY_FLAG,{.flag=view->menu.conference_room!=0}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -749,17 +779,17 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
 }
 
 static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScreen screen,
-                                      size_t ui,const char *language) {
+                                      size_t ui,const char *language,int local_only) {
     char code[DISPLAY_LANGUAGE_SIZE];
     if(!display_language_select(catalog,language,code))strcpy(code,"en");
     for(;;) {
         size_t index=language_index(catalog,code),common=catalog->ui_count;
         const DisplayResource *order[]={
-            slot(catalog,1,ui,index,screen),slot(catalog,0,ui,index,screen),
-            slot(catalog,1,common,index,screen),slot(catalog,0,common,index,screen)
+            slot(catalog,1,ui,index,screen),local_only?NULL:slot(catalog,0,ui,index,screen),
+            slot(catalog,1,common,index,screen),local_only?NULL:slot(catalog,0,common,index,screen)
         };
         for(size_t i=0;i<sizeof(order)/sizeof(*order);i++)
-            if(order[i]->source)return order[i];
+            if(order[i] && order[i]->source)return order[i];
         char *parent=strrchr(code,'-');
         if(parent)*parent=0;
         else if(strcmp(code,"en"))strcpy(code,"en");
@@ -772,7 +802,7 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
     if(!catalog || screen<0 || screen>=DISPLAY_SCREEN_COUNT)return 0;
     size_t ui=0;
     while(ui<catalog->ui_count && strcmp(catalog->uis[ui],view->ui))ui++;
-    const DisplayResource *item=resolve(catalog,screen,ui,view->language);
+    const DisplayResource *item=resolve(catalog,screen,ui,view->language,view->local_only);
     if(!item)return 0;
     DisplayValue values[FIELD_COUNT];
     fields(view,values);

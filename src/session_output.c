@@ -235,28 +235,57 @@ void session_rtbbs_prompt(Session *s) {
     }
 }
 
-void session_rtbbs_help(Session *s,const char *topic) {
-    static const char *names[]={"", "READ", "UNREAD", "POST", "DRAFT", "SETTINGS", "ACCOUNT", "ADMIN", "CONTENT", "PROFILE", "FILES", "CHAT", "TALK", "MAIL", "GATHER", "LINECONF", "SIGOP", "EDITOR", "ADMINMEMBERS", "ADMINBOARDS", "ADMINFILES", "ADMINCONNECTIONS", "ADMINSTORAGE"};
-    static const MessageId ids[]={MSG_HELP_INDEX,MSG_HELP_READ,MSG_HELP_UNREAD,MSG_HELP_POST,
-                                  MSG_HELP_DRAFT,MSG_HELP_SETTINGS,MSG_HELP_ACCOUNT,MSG_HELP_ADMIN,MSG_HELP_CONTENT,MSG_HELP_PROFILE,MSG_HELP_FILES,MSG_HELP_CHAT,MSG_HELP_CHAT,MSG_HELP_MAIL,MSG_HELP_GATHER,MSG_HELP_LINECONF,MSG_HELP_SIGOP,MSG_EDITOR_HELP,MSG_HELP_ADMINMEMBERS,MSG_HELP_ADMINBOARDS,MSG_HELP_ADMINFILES,MSG_HELP_ADMINCONNECTIONS,MSG_HELP_ADMINSTORAGE};
-    char key[32]; size_t n=strlen(topic);
-    if(n>=sizeof(key)) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_UNKNOWN)); if(!rtbbs(s)->presentation.ui.enabled) session_impl_queue_text(s,"END HELP\r\n"); return; }
-    for(size_t i=0;i<=n;i++) key[i]=topic[i]>='a' && topic[i]<='z'?topic[i]-32:topic[i];
+static void show_rtbbs_help(Session *s,const char *topic,int page,int raw_end) {
+    static const struct { const char *name;MessageId message;DisplayScreen screen; } topics[]={
+        {"INDEX",MSG_HELP_INDEX,DISPLAY_HELP_INDEX},
+        {"READ",MSG_HELP_READ,DISPLAY_HELP_READ},
+        {"UNREAD",MSG_HELP_UNREAD,DISPLAY_HELP_UNREAD},
+        {"POST",MSG_HELP_POST,DISPLAY_HELP_POST},
+        {"DRAFT",MSG_HELP_DRAFT,DISPLAY_HELP_DRAFT},
+        {"SETTINGS",MSG_HELP_SETTINGS,DISPLAY_HELP_SETTINGS},
+        {"ACCOUNT",MSG_HELP_ACCOUNT,DISPLAY_HELP_ACCOUNT},
+        {"ADMIN",MSG_HELP_ADMIN,DISPLAY_HELP_ADMIN},
+        {"CONTENT",MSG_HELP_CONTENT,DISPLAY_HELP_CONTENT},
+        {"PROFILE",MSG_HELP_PROFILE,DISPLAY_HELP_PROFILE},
+        {"FILES",MSG_HELP_FILES,DISPLAY_HELP_FILES},
+        {"CHAT",MSG_HELP_CHAT,DISPLAY_HELP_CHAT},
+        {"MAIL",MSG_HELP_MAIL,DISPLAY_HELP_MAIL},
+        {"GATHER",MSG_HELP_GATHER,DISPLAY_HELP_GATHER},
+        {"LINECONF",MSG_HELP_LINECONF,DISPLAY_HELP_LINECONF},
+        {"SIGOP",MSG_HELP_SIGOP,DISPLAY_HELP_SIGOP},
+        {"EDITOR",MSG_EDITOR_HELP,DISPLAY_HELP_EDITOR},
+        {"ADMINMEMBERS",MSG_HELP_ADMINMEMBERS,DISPLAY_HELP_ADMIN_MEMBERS},
+        {"ADMINBOARDS",MSG_HELP_ADMINBOARDS,DISPLAY_HELP_ADMIN_BOARDS},
+        {"ADMINFILES",MSG_HELP_ADMINFILES,DISPLAY_HELP_ADMIN_FILES},
+        {"ADMINCONNECTIONS",MSG_HELP_ADMINCONNECTIONS,DISPLAY_HELP_ADMIN_CONNECTIONS},
+        {"ADMINSTORAGE",MSG_HELP_ADMINSTORAGE,DISPLAY_HELP_ADMIN_STORAGE},
+    };
+    char key[32];
+    size_t n=strlen(topic);
     MessageId id=MSG_HELP_UNKNOWN;
-    for(size_t i=0;i<sizeof(ids)/sizeof(ids[0]);i++) if(!strcmp(key,names[i])) { id=ids[i]; break; }
-    if((!strncmp(key,"ADMIN",5) && !s->core.admin) || (id==MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) { session_impl_emit(s,"ERR admin required\r\n");if(!rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");return; }
+    DisplayScreen screen=DISPLAY_SCREEN_COUNT;
+    const char *legacy=NULL;
+    if(n<sizeof(key)) {
+        for(size_t i=0;i<=n;i++)key[i]=topic[i]>='a' && topic[i]<='z'?topic[i]-32:topic[i];
+        if(!*key)strcpy(key,"INDEX");
+        if(!strcmp(key,"TALK"))strcpy(key,"CHAT");
+        for(size_t i=0;i<sizeof(topics)/sizeof(*topics);i++) {
+            if(strcmp(key,topics[i].name))continue;
+            id=topics[i].message;screen=topics[i].screen;
+            break;
+        }
+        if((!strncmp(key,"ADMIN",5) && !s->core.admin) || (id==MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) {
+            session_impl_emit(s,"ERR admin required\r\n");
+            if(raw_end && !rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");
+            return;
+        }
+        legacy=help_text(rtbbs(s)->presentation.ui.language,key);
+    }
+    const char *text=legacy?legacy:ui_text(&rtbbs(s)->presentation.ui,id);
     char resource[DISPLAY_OUTPUT_MAX];
-    const char *external=help_text(rtbbs(s)->presentation.ui.language,key);
-    const char *text=external?external:ui_text(&rtbbs(s)->presentation.ui,id);
-    DisplayScreen screen=id==MSG_HELP_INDEX?DISPLAY_HELP_INDEX:
-        id==MSG_HELP_ADMINCONNECTIONS?DISPLAY_HELP_ADMIN_CONNECTIONS:
-        id==MSG_HELP_ADMINFILES?DISPLAY_HELP_ADMIN_FILES:
-        id==MSG_HELP_ADMINMEMBERS?DISPLAY_HELP_ADMIN_MEMBERS:
-        id==MSG_HELP_ADMINBOARDS?DISPLAY_HELP_ADMIN_BOARDS:
-        id==MSG_HELP_ADMINSTORAGE?DISPLAY_HELP_ADMIN_STORAGE:
-        id==MSG_HELP_SIGOP?DISPLAY_HELP_SIGOP:DISPLAY_SCREEN_COUNT;
-    if(screen!=DISPLAY_SCREEN_COUNT && session_display_render(s,screen,
-            !rtbbs(s)->presentation.pager_enabled,resource,sizeof(resource)))text=resource;
+    const int paginate=page && n<sizeof(key) && rtbbs(s)->presentation.pager_enabled;
+    if(screen!=DISPLAY_SCREEN_COUNT && session_rtbbs_display_available(s) &&
+       session_display_render_help(s,screen,legacy && help_explicit(),!paginate,resource,sizeof(resource)))text=resource;
     char filtered[CONTENT_DISPLAY];
     if(id==MSG_HELP_INDEX && !s->core.admin) {
         snprintf(filtered,sizeof(filtered),"%s",text);char *entry=strstr(filtered,"HELP ADMIN");
@@ -266,10 +295,19 @@ void session_rtbbs_help(Session *s,const char *topic) {
         if(text!=filtered)snprintf(filtered,sizeof(filtered),"%s",text);
         size_t have=strlen(filtered);snprintf(filtered+have,sizeof(filtered)-have,"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_SIGOP_LINK));text=filtered;
     }
-    if(rtbbs(s)->presentation.ui.enabled && rtbbs(s)->presentation.pager_enabled) {
-        snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",text); rtbbs(s)->presentation.page_offset=0; rtbbs(s)->presentation.help_page=1; session_impl_page_next(s);
+    if(rtbbs(s)->presentation.ui.enabled && paginate) {
+        snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",text);
+        rtbbs(s)->presentation.page_offset=0;rtbbs(s)->presentation.help_page=1;session_impl_page_next(s);
     } else {
         session_impl_queue_text(s,text);
-        if(!rtbbs(s)->presentation.ui.enabled) session_impl_queue_text(s,"END HELP\r\n");
+        if(raw_end && !rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");
     }
+}
+
+void session_rtbbs_help(Session *s,const char *topic) {
+    show_rtbbs_help(s,topic,1,1);
+}
+
+void session_rtbbs_help_inline(Session *s,const char *topic,int raw_end) {
+    show_rtbbs_help(s,topic,0,raw_end);
 }

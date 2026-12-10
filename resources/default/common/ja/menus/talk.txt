@@ -1,0 +1,8 @@
+@STYLE TITLE@一行会議@RESET@
+@IF IN_CONFERENCE_ROOM@  /r   履歴@COL 34@  /n   未読
+  /a   既読にする@COL 34@  /l   部屋一覧
+  /q   退出
+本文を入力して発言。
+@ELSE@  番号・e  部屋に入る@COL 34@  r  部屋一覧
+  n  未読巡回@COL 34@  a  既読にする
+  q  終了@ENDIF@

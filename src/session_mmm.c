@@ -923,7 +923,7 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     const MmmUi *m=mmm_view(s);
     DisplayMenuView view={.reading={.title=m->board_title,.children=m->board_has_children,
         .more=m->next!=0,.parent=screen==NOTES_SCREEN?m->parent!=0:m->note_parent!=0,
-        .body=screen==OPEN_SCREEN}};
+        .body=screen==OPEN_SCREEN},.conference_room=screen==TALK_SCREEN?m->conference_room:0};
     if(mmm_display_submenu(s,resource,&view))return 1;
     return screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view);
 }

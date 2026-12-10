@@ -275,7 +275,7 @@ void session_impl_chat_input(Session *s,char *line) {
         if(rtbbs(s)->presentation.ui.enabled)session_impl_show_menu(s,1);
         session_impl_prompt(s);return;
     }
-    if(!strcmp(line,"?") || !strcmp(line,"/HELP")) { session_impl_queue_text(s,help_text(rtbbs(s)->presentation.ui.language,"CHAT")?help_text(rtbbs(s)->presentation.ui.language,"CHAT"):ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_CHAT));if(!rtbbs(s)->presentation.ui.enabled)session_impl_queue_text(s,"END HELP\r\n");chat_prompt(s);return; }
+    if(!strcmp(line,"?") || !strcmp(line,"/HELP")) { session_rtbbs_help_inline(s,"CHAT",1);chat_prompt(s);return; }
     if(!strncmp(line,"/LANG ",6)) {
         Language language;if(language_parse(line+6,&language))rtbbs(s)->presentation.ui.language=language;
         else { chat_error(s,MSG_CHAT_COMMAND,"CHAT ERROR command\r\n");return; }

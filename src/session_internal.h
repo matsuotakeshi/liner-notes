@@ -30,6 +30,7 @@ int session_rtbbs_vault_display(Session *,const OperationPage *);
 void session_rtbbs_prompt(Session *);
 void session_rtbbs_menu(Session *,int);
 void session_rtbbs_help(Session *,const char *);
+void session_rtbbs_help_inline(Session *,const char *,int raw_end);
 int session_rtbbs_uppercase(const Session *,const char *,size_t);
 void session_rtbbs_door_finish(Session *);
 void session_rtbbs_chat_kick(Session *s);

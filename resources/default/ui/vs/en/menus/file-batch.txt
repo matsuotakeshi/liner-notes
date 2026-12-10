@@ -1,0 +1,7 @@
+VS | File batch
+A ID  Add file
+D ID  Remove file
+C     Clear list
+X     Download selection
+L     Selection list
+Q     Return

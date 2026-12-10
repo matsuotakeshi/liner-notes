@@ -85,6 +85,34 @@ typedef enum {
     DISPLAY_BOARD_TREE_DELETED,
     DISPLAY_AUTH_APPLICATION_CONFIRM,
     DISPLAY_AUTH_APPLICATION_REVIEW,
+    DISPLAY_HELP_READ,
+    DISPLAY_HELP_UNREAD,
+    DISPLAY_HELP_POST,
+    DISPLAY_HELP_DRAFT,
+    DISPLAY_HELP_SETTINGS,
+    DISPLAY_HELP_ACCOUNT,
+    DISPLAY_HELP_ADMIN,
+    DISPLAY_HELP_CONTENT,
+    DISPLAY_HELP_PROFILE,
+    DISPLAY_HELP_FILES,
+    DISPLAY_HELP_CHAT,
+    DISPLAY_HELP_MAIL,
+    DISPLAY_HELP_GATHER,
+    DISPLAY_HELP_LINECONF,
+    DISPLAY_HELP_EDITOR,
+    DISPLAY_NET_COMMAND_HELP,
+    DISPLAY_VS_DIRECT_MENU,
+    DISPLAY_VS_DIRECT_HELP,
+    DISPLAY_VS_BOARD_PREFS,
+    DISPLAY_VS_FILE_FINDER,
+    DISPLAY_CONFERENCE_ROOM_ROW,
+    DISPLAY_CONFERENCE_LINE_ROW,
+    DISPLAY_CONFERENCE_ROOMS_MORE,
+    DISPLAY_CONFERENCE_LINES_MORE,
+    DISPLAY_CONFERENCE_EMPTY,
+    DISPLAY_CONFERENCE_MARK_HINT,
+    DISPLAY_CONFERENCE_POSTED,
+    DISPLAY_CONFERENCE_SEEN,
     DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
     DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
     DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
@@ -222,7 +250,7 @@ typedef struct {
     const VaultBoard *vault_board;
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
-    uint32_t admin_target;
+    uint32_t admin_target,conference_room;
     char admin_action;
     int vault_board_extended;
     size_t row_count;
@@ -235,6 +263,7 @@ typedef struct {
     const char *ui, *language, *user;
     unsigned long connection;
     int member, admin, sigop, mail, chat, vault, binary_transfer;
+    int local_only;
     DisplayMenuView menu;
     DisplayTheme theme;
     DisplayCapabilities caps;

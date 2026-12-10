@@ -33,6 +33,7 @@ void session_display_attachment_rows(const MailFilePage *,DisplayListRow [DISPLA
 void session_display_vault_rows(const VaultQueryFiles *,DisplayListRow [DISPLAY_LIST_MAX]);
 int session_display_vault_detail(Session *,const VaultQueryDetail *,int ansi,char *,size_t);
 int session_display_render(Session *,DisplayScreen,int ansi,char *,size_t);
+int session_display_render_help(Session *,DisplayScreen,int prefer_legacy,int ansi,char *,size_t);
 int session_display_default_language(const char *,Language *,int allow_fallback);
 void session_display_init_language(Session *);
 void session_display_init_theme(Session *);

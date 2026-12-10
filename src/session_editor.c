@@ -190,7 +190,7 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         rtbbs(s)->editor.editor_line=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_LINE));return 1;
     }
     if(!strcmp(line,"/EDITOR BETA")) { rtbbs(s)->editor.editor_line=0;rtbbs(s)->editor.editor_input=0;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_BETA));return 1; }
-    if(!strcmp(line,"/?") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"?"))) { session_impl_queue_text(s,help_text(rtbbs(s)->presentation.ui.language,"EDITOR")?help_text(rtbbs(s)->presentation.ui.language,"EDITOR"):ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_HELP));return 1; }
+    if(!strcmp(line,"/?") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"?"))) { session_rtbbs_help_inline(s,"EDITOR",0);return 1; }
     if(!strcmp(line,"/M") || (rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input && !strcmp(line,"M"))) { rtbbs(s)->editor.editor_numbers=!rtbbs(s)->editor.editor_numbers;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_NUMBERS));session_impl_queue_text(s,rtbbs(s)->editor.editor_numbers?"ON\r\n":"OFF\r\n");return 1; }
     if(!strcmp(line,"/N")) { session_impl_edit_apply(s,EDITOR_CLEAR,0,0,NULL);rtbbs(s)->editor.editor_at=1;return 1; }
     if(!rtbbs(s)->editor.editor_line) { if(!strcmp(line,"//")) {
@@ -241,7 +241,7 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         if(result!=EDITOR_VIEW_OK)goto invalid;
         char total[80];snprintf(total,sizeof(total),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"一致: %u 件\r\n":"Matches: %u\r\n",matches);session_impl_queue_text(s,total);return 1;
     }
-    if(request.kind==LINE_HELP) { session_impl_queue_text(s,help_text(rtbbs(s)->presentation.ui.language,"EDITOR")?help_text(rtbbs(s)->presentation.ui.language,"EDITOR"):ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_HELP));return 1; }
+    if(request.kind==LINE_HELP) { session_rtbbs_help_inline(s,"EDITOR",0);return 1; }
     uint32_t first=request.first,last=request.last;
     if(request.kind==LINE_LIST && !count) { edit_draft(s,"/LINES");return 1; }
     if(request.kind==LINE_EDIT || request.kind==LINE_INSERT) {

@@ -90,6 +90,8 @@ int banner_load(const char *path) {
 static const char *help_topics[]={"INDEX","READ","UNREAD","POST","DRAFT","SETTINGS","ACCOUNT","ADMIN","CONTENT","PROFILE","FILES","CHAT","MAIL","GATHER","LINECONF","SIGOP","EDITOR","ADMINMEMBERS","ADMINBOARDS","ADMINFILES","ADMINCONNECTIONS","ADMINSTORAGE"};
 enum { HELP_TOPICS=sizeof(help_topics)/sizeof(*help_topics) };
 static char helps[LANGUAGE_COUNT][HELP_TOPICS][32768];
+static int explicit_help;
+int help_explicit(void) { return explicit_help; }
 const char *help_text(Language language,const char *topic) {
     if(language<0 || language>=LANGUAGE_COUNT)return NULL;
     if(!*topic)topic="INDEX";
@@ -98,6 +100,7 @@ const char *help_text(Language language,const char *topic) {
     return NULL;
 }
 int help_load(const char *directory,int required) {
+    explicit_help=required;
     memset(helps,0,sizeof(helps));
     for(int l=0;l<LANGUAGE_COUNT;l++)for(unsigned i=0;i<HELP_TOPICS;i++) {
         char path[4096],topic[24];snprintf(topic,sizeof(topic),"%s",help_topics[i]);for(char *p=topic;*p;p++)if(*p>='A' && *p<='Z')*p+=32;

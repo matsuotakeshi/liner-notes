@@ -159,6 +159,11 @@ static void numbered_menu(Session *s,NetMenu menu) {
 }
 
 static void command_help(Session *s) {
+    if(session_display_emit(s,DISPLAY_NET_COMMAND_HELP)) {
+        mmm_extensions_hint(s);
+        session_ui_menu_hint(s);
+        return;
+    }
     session_menu_heading(s,"NET-COCK | Command mode","NET-COCK | コマンド方式");
     static const struct {
         const char *command,*shortcut,*en,*ja;

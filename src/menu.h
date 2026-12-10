@@ -6,6 +6,7 @@ int menu_load(const char *directory,int required);
 const char *menu_text(Language language);
 const char *menu_section_text(Language,unsigned);
 int help_load(const char *directory,int required);
+int help_explicit(void);
 const char *help_text(Language,const char *topic);
 int banner_load(const char *path);
 const char *banner_text(void);
