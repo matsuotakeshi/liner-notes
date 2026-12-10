@@ -6,6 +6,7 @@ on:
       - 'linux/rpm/**'
       - 'scripts/build-rpm.py'
       - 'scripts/install-linux.py'
+      - 'resources/default/**'
       - 'ci/test-opensuse-i586-package.sh'
       - 'ci/opensuse_rpm_identities.py'
       - 'tests/test_opensuse_rpm_identities.py'
