@@ -201,16 +201,9 @@ static void files_menu(Session *s) {
 void vs_menu(Session *s,int requested) {
     const VsUi *u=vs_view(s);
     const MmmUi *m=&u->common;
-    static const SessionMenuItem direct[]={{"W","New message","新規投稿"},{"P field value","Set profile field","プロフィール項目を設定"}},
-        response[]={{"R","Reply to message","返信"}},send[]={{"M user","Send mail","メール送信"}},
-        back[]={{"Q","Return","戻る"}},
+    static const SessionMenuItem back[]={{"Q","Return","戻る"}},
         user[]={{"B","Board preferences","ボード設定"},{"P","Profile","プロフィール"},
         {"T ON|OFF","Telegram receipt","電報の受信"},{"PROTOCOL","Transfer protocol","転送方式"}},
-        order[]={{"N NUMBER","Number order","番号連続"},{"N RELATED","Related order","関連連続"}},
-        store[]={{"S name","Find filename","ファイル名検索"}},
-        select[]={{"A ID","Add file","ファイルを追加"},{"D ID","Remove file","ファイルを除外"},
-        {"C","Clear list","全件を除外"}},download[]={{"X","Download selection","選択を一括取得"}},
-        list[]={{"L","Selection list","選択一覧"}},
         inbox[]={{"R [ID]","Read message","本文を読む"},{"K","Confirm withdrawal","取り消し確認"}},
         compose[]={{"W user","Write mail","メールを書く"}},
         listings[]={{"L","Inbox list","受信一覧"},{"SENT","Sent mail","送信一覧"},{"MORE","Next page","次ページ"}},
@@ -227,10 +220,7 @@ void vs_menu(Session *s,int requested) {
     if(u->quiet && !requested)return;
     switch(u->input) {
     case VS_DIRECT_MENU:
-        if(session_display_emit(s,DISPLAY_VS_DIRECT_MENU))return;
-        VS_GROUPS(s,"VS | Direct writing","VS | ダイレクト書き込み",
-            VS_GROUP("New entry","新規",direct),VS_GROUP("Response","返信",response),
-            VS_GROUP("Mail","メール",send),VS_GROUP("Commands","操作",back));
+        session_display_menu_or_notice(s,DISPLAY_VS_DIRECT_MENU);
         return;
     case VS_MODE_MENU:
         if(!session_display_emit(s,DISPLAY_SETTINGS_MENU))
@@ -239,9 +229,7 @@ void vs_menu(Session *s,int requested) {
         news_order(s);
         return;
     case VS_MODE_NEWS:
-        if(!session_display_emit(s,DISPLAY_VS_BOARD_PREFS))
-            VS_GROUPS(s,"VS | Board preferences","VS | ボード設定",VS_GROUP("News","ニュース",order),
-                VS_GROUP("Commands","操作",back));
+        session_display_menu_or_notice(s,DISPLAY_VS_BOARD_PREFS);
         news_order(s);return;
     case VS_POINTER_MENU: pointer_menu(s);return;
     case VS_POINTER_DATE:
@@ -249,14 +237,9 @@ void vs_menu(Session *s,int requested) {
             session_menu_wrap(s,mmm_local(s,"Enter date as YYYY-MM-DD.","日付を YYYY-MM-DD で入力します。"));
         return;
     case VS_FINDER:
-        if(session_display_emit(s,DISPLAY_VS_FILE_FINDER))return;
-        VS_GROUPS(s,"VS | File finder","VS | ファイルファインダ",VS_GROUP("Finder","検索",store),
-            VS_GROUP("Commands","操作",back));return;
+        session_display_menu_or_notice(s,DISPLAY_VS_FILE_FINDER);return;
     case VS_BATCH:
-        if(session_display_emit(s,DISPLAY_FILE_BATCH_MENU))return;
-        VS_GROUPS(s,"VS | File batch","VS | ファイル一括転送",VS_GROUP("Select files","対象選択",select),
-            VS_GROUP("Download","取得",download),VS_GROUP("List","一覧",list),
-            VS_GROUP("Commands","操作",back));return;
+        session_display_menu_or_notice(s,DISPLAY_FILE_BATCH_MENU);return;
     default:break;
     }
     if(m->screen!=MAIL_SCREEN && m->screen!=OPEN_SCREEN && mmm_custom_submenu(s,m->screen))return;
@@ -301,11 +284,7 @@ void vs_help(Session *s,const char *topic) {
     (void)topic;
     vs_menu(s,1);
     if(!s->core.user || u->automatic || u->common.input!=INPUT_NONE)return;
-    if(u->input==VS_DIRECT_MENU && !session_display_emit(s,DISPLAY_VS_DIRECT_HELP)) {
-        session_menu_wrap(s,mmm_local(s,"W and R guide you through each field.","W と R は項目を順に入力します。"));
-        session_menu_wrap(s,"D;W;#1;Subject;Y / DW#1;Subject;Y");
-        session_menu_wrap(s,"D;R;#1;12;Subject;Y");
-    }
+    if(u->input==VS_DIRECT_MENU)session_display_emit(s,DISPLAY_VS_DIRECT_HELP);
     if(u->input==VS_DIRECT_MENU || u->common.screen==OPEN_SCREEN || u->common.screen==MAIN_SCREEN)
         mmm_say(s,"Jump replies (J/DJ) are unavailable.\r\n","ジャンプレス (J/DJ) は未対応です。\r\n");
     if(u->input==VS_IDLE && u->common.screen==MAIN_SCREEN) {

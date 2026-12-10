@@ -1,0 +1,1 @@
+Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> @IF IS_MEMBER@@ENDIF@

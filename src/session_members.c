@@ -21,6 +21,48 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
+static int render_applications(Session *s,const MemberPage *page) {
+    char text[DISPLAY_OUTPUT_MAX];
+    const DisplayMenuView menu={.list={.next=page->next},.row_count=page->count};
+    if(page->count>sizeof(page->rows)/sizeof(*page->rows) ||
+       !session_display_render_menu(s,DISPLAY_RTBBS_APPLICATIONS_HEADING,&menu,1,text,sizeof(text)))return 0;
+    size_t used=strlen(text);
+    for(unsigned i=0;i<page->count;i++) {
+        const DisplayListRow row={.id=page->rows[i].id,.title=page->rows[i].name};
+        if(!session_display_render_menu(s,DISPLAY_RTBBS_APPLICATIONS_ROW,&(DisplayMenuView){.row=&row},
+                                       1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    if(!session_display_render_menu(s,DISPLAY_RTBBS_APPLICATIONS_FOOTER,&menu,1,text+used,sizeof(text)-used))return 0;
+    session_impl_queue_text(s,text);return 1;
+}
+
+int session_rtbbs_member_display(Session *s,const OperationResult *r,SessionResultView view) {
+    if(!session_rtbbs_display_available(s) || view.status!=SESSION_RESULT_OK)return 0;
+    DisplayListRow row={.id=r->account_user};
+    DisplayMenuView menu={.row=&row,.member_removal=r->member_removal};
+    DisplayScreen screen;
+    char groups[401]="";
+    switch(r->member_display) {
+    case MEMBER_DISPLAY_RIGHTS: {
+        const MemberRights *rights=&r->member_rights;
+        size_t used=0;
+        for(unsigned i=0;i<sizeof(rights->groups);i++)
+            if(rights->groups[i])used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
+        row.id=rights->user;row.group=*groups?groups:"-";menu.rights=rights;
+        screen=DISPLAY_RTBBS_MEMBER_RIGHTS;break;
+    }
+    case MEMBER_DISPLAY_APPLICATIONS:
+        return view.page && view.page->kind==OPERATION_PAGE_MEMBERS &&
+            render_applications(s,&view.page->data.members);
+    case MEMBER_DISPLAY_SUSPENDED:screen=DISPLAY_RTBBS_MEMBER_SUSPENDED;break;
+    case MEMBER_DISPLAY_RESUMED:screen=DISPLAY_RTBBS_MEMBER_RESUMED;break;
+    case MEMBER_DISPLAY_REMOVED:screen=DISPLAY_RTBBS_MEMBER_REMOVED;break;
+    default:return 0;
+    }
+    return session_display_emit_menu(s,screen,&menu);
+}
+
 int session_impl_member_rights_command(Session *s,char *line) {
     if(!strncmp(line,"REJECT ",7) || !strncmp(line,"DELETEAPPLICATION ",18) || !strncmp(line,"DELETEUSER ",11) || !strncmp(line,"RETIRE",6)) {
         BoardRequest q={0};q.op=BOARD_MEMBER_LIFECYCLE;
@@ -58,8 +100,13 @@ int session_impl_member_rights_command(Session *s,char *line) {
                 if(*tail!=' ' || (!session_impl_audit_number(tail+1,&q.cursor) && !(q.action=='L' && !strcmp(tail+1,"0"))) || q.cursor>(q.action=='L'?5u:100u) || (q.action!='L' && !q.cursor))goto rights_error;
             } else if(*tail)goto rights_error;
         }
-        session_impl_submit(s,&q);return 1;
-    rights_error:session_impl_emit(s,"ERR rights syntax\r\n");return 1;
+        if(q.action=='P')session_rtbbs_submit_display(s,&q);
+        else session_impl_submit(s,&q);
+        return 1;
+    rights_error:
+        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_RTBBS_RIGHTS_SYNTAX))
+            session_impl_emit(s,"ERR rights syntax\r\n");
+        return 1;
     }
 
     return 0;

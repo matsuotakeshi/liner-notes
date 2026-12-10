@@ -1508,10 +1508,129 @@ def check_help_and_conference(root):
     print("PASS: HELP and RAW compatibility, editor dialogs, conference, VS, MASH and NET-COCK overrides")
 
 
+def check_mail_admin_and_stock(root):
+    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "recipient", "viewer"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+    put(root, "admins", "1\n")
+    with closing(Server(runtime, board, members=members, admins=admins,
+                        options=["--registration", "approval"])) as server:
+        with closing(Raw(server.port)) as pending:
+            pending.send(b"REGISTER waiting\n")
+            pending.expect(b"PASSWORD")
+            pending.send((PASSWORD + "\n").encode())
+            pending.expect(b"APPLICATION SAVED")
+
+    assets = {
+        "menus/mail-prompt.txt": "Local mailbox> ",
+        "menus/mail-recipient.txt": "Local recipient> ",
+        "menus/mail-subject.txt": "Local subject> ",
+        "menus/mail-delete-confirm.txt": "Delete fixture #${ITEM_ID}> ",
+        "menus/mail-date.txt": "Local mail date> ",
+        "notices/mail-compose.txt": "Compose fixture\n",
+        "notices/mail-sent.txt": "Sent fixture #${ITEM_ID}\n",
+        "notices/mail-deleted.txt": "Removed mail fixture #${ITEM_ID}\n",
+        "notices/mail-unavailable.txt": "Mail unavailable fixture\n",
+        "notices/member-rights.txt": "Rights fixture ${ITEM_ID} level ${MEMBER_LEVEL} group ${ROW_GROUP}\n",
+        "notices/member-suspended.txt": "Suspended fixture ${ITEM_ID}\n",
+        "notices/member-resumed.txt": "Resumed fixture ${ITEM_ID}\n",
+        "notices/member-removed.txt": "@IF APPLICATION_REJECTED@Rejected fixture ${ITEM_ID}\n@ENDIF@",
+        "lists/applications-heading.txt": "Applications fixture\n",
+        "lists/application-row.txt": "Applicant ${ITEM_ID}: ${ITEM_TITLE}\n",
+    }
+    for path, data in assets.items():
+        put(local, "ui/rtbbs/en/" + path, data)
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
+                        language="en", options=options)) as server, ExitStack() as clients:
+        def login(name):
+            client = clients.enter_context(closing(Client(server.port)))
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(PASSWORD)
+            return client
+
+        admin, viewer = login("operator"), login("viewer")
+        applicants = admin.cmd("APPLICATIONS")
+        assert b"Applications fixture" in applicants and b"Applicant 4: waiting" in applicants, applicants
+        denied = viewer.cmd("APPLICATIONS")
+        assert b"Administrator privileges are required." in denied and b"waiting" not in denied, denied
+        denied = viewer.cmd("LEVEL 2 5")
+        assert b"Administrator privileges are required." in denied and b"Rights fixture" not in denied, denied
+        assert b"Rights fixture 2 level 4 group -" in admin.cmd("LEVEL 2 4")
+        assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
+        assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
+        assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
+        assert b"Rejected fixture 4" not in admin.cmd("REJECT 4")
+        assert b"Rejected fixture 4" in admin.cmd("REJECT 4 CONFIRM")
+
+        mailbox = b"Local mailbox> "
+        admin.cmd("MAIL", mailbox)
+        admin.cmd("N", b"Local mail date> ")
+        admin.cmd("/CANCEL", mailbox)
+        admin.cmd("E", b"Local recipient> ")
+        admin.cmd("recipient", b"Local subject> ")
+        assert b"Compose fixture" in admin.cmd("Private fixture", b"Body > ")
+        admin.cmd("Message body fixture", b"Body > ")
+        assert b"Sent fixture #1" in admin.cmd(".", mailbox)
+        denied = viewer.cmd("MAIL READ 1", mailbox)
+        assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, denied
+        admin.cmd("DELETE 1", b"Delete fixture #1> ")
+        no = admin.cmd("N", mailbox)
+        assert b"Removed mail fixture" not in no, no
+        assert b"Message body fixture" in admin.cmd("READ 1", mailbox)
+        admin.cmd("DELETE 1", b"Delete fixture #1> ")
+        assert b"Removed mail fixture #1" in admin.cmd("Y", mailbox)
+
+    with closing(Server(runtime, board, members=members, admins=admins, options=options)) as server:
+        with closing(Raw(server.port)) as raw:
+            auth(raw, "operator")
+            raw.send(b"RIGHTS 2\n")
+            raw.expect(b"RIGHTS 2 LEVEL 4 GROUPS 7 STATUS active")
+            raw.send(b"MAIL READ 1\n")
+            raw.expect(b"MAIL ERROR unavailable")
+
+    # Run the executable from an installed-style tree, with the old service
+    # options and a sparse site override to test the shipped menu lookup.
+    prefix = root / "stage"
+    installed = prefix / "sbin" / Path(runtime).name
+    installed.parent.mkdir(parents=True)
+    shutil.copy2(runtime, installed)
+    stock = prefix / "share/liner-notes/display"
+    online = "ui/mash/en/menus/online.txt"
+    put(stock, online, "Installed online menu\n")
+    install_options = ["--ui-policy", "FIXED", "--ui-default", "mash", "--ui-allow", "mash",
+                       "--display-local-dir", str(local)]
+
+    def mash_menu():
+        server = Server(str(installed), board, members=members, menu=True,
+                        telnet=True, language="en", options=install_options)
+        try:
+            with closing(Client(server.port)) as client:
+                client.until(b"LOGIN>> ")
+                client.cmd("LOGIN operator", b"Password> ")
+                client.cmd(PASSWORD, b"MAIN>> ")
+                rendered = client.cmd("6", b"OTHERS>> ")
+                assert b"MAIN>> " in client.cmd(".", b"MAIN>> ")
+                return rendered
+        finally:
+            server.close()
+
+    assert b"Installed online menu" in mash_menu()
+    (stock / online).unlink()
+    assert b"menu file unavailable" in mash_menu()
+    print("PASS: RTBBS mail and member dialogs, RAW parity, installed stock menu and missing menu recovery")
+
+
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
+with tempfile.TemporaryDirectory(prefix="ln-display-mail-admin-stock-") as folder:
+    check_mail_admin_and_stock(Path(folder))
+
 with tempfile.TemporaryDirectory(prefix="ln-display-help-conference-") as folder:
     check_help_and_conference(Path(folder))
 

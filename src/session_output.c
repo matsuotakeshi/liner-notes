@@ -218,9 +218,11 @@ void session_rtbbs_prompt(Session *s) {
             if(!session_display_emit(s,DISPLAY_VAULT_PROMPT))session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_VAULT_PROMPT));
             return;
         }
-        if(rtbbs(s)->mail_state.mail_input) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->mail_state.mail_input==1?MSG_MAIL_TO_PROMPT:MSG_MAIL_TITLE_PROMPT));return; }
-    if(rtbbs(s)->mail_state.mail.delete_id) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CONFIRM));return; }
-        if(rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_PROMPT));return; }
+        if(rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id ||
+           (rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode)) {
+            session_rtbbs_mail_prompt(s);
+            return;
+        }
         if(rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic &&
            (!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_SCAN_CONTINUE)))
             session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_HINT));

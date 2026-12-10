@@ -47,8 +47,12 @@ static void classic_ask(Session *s,int input,MessageId message) {
                       screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_WITHDRAW_CONFIRM;
     const DisplayListRow row={.id=rtbbs(s)->presentation.classic_id};
     const DisplayMenuView view={.row=article?&row:NULL};
-    if(!screen || !session_rtbbs_display_available(s) || !session_display_emit_menu(s,screen,&view))
-        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
+    if(session_rtbbs_display_available(s)) {
+        if(screen==DISPLAY_DIALOG_NEWS_DATE && rtbbs(s)->mail_state.mail_mode &&
+           session_display_emit(s,DISPLAY_RTBBS_MAIL_DATE))return;
+        if(screen && session_display_emit_menu(s,screen,&view))return;
+    }
+    session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
 }
 
 static void classic_read(Session *s,int descending,uint32_t distance,int repeat) {

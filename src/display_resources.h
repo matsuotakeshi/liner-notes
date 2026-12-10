@@ -7,6 +7,7 @@
 #include "door_core.h"
 #include "article_core.h"
 #include "connection_core.h"
+#include "member_core.h"
 #include "vault_types.h"
 
 typedef enum {
@@ -139,6 +140,28 @@ typedef enum {
     DISPLAY_EDITOR_CLEAR_CHOICE,
     DISPLAY_CONFERENCE_PROMPT,
     DISPLAY_MASH_ONLINE_PROMPT,
+    DISPLAY_RTBBS_MAIL_PROMPT,
+    DISPLAY_RTBBS_MAIL_TO,
+    DISPLAY_RTBBS_MAIL_SUBJECT,
+    DISPLAY_RTBBS_MAIL_DELETE,
+    DISPLAY_RTBBS_MAIL_DATE,
+    DISPLAY_RTBBS_MAIL_CLOSED,
+    DISPLAY_RTBBS_MAIL_COMPOSE,
+    DISPLAY_RTBBS_MAIL_SENT,
+    DISPLAY_RTBBS_MAIL_DELETED,
+    DISPLAY_RTBBS_MAIL_DRAFT_SAVED,
+    DISPLAY_RTBBS_MAIL_DRAFT_DELETED,
+    DISPLAY_RTBBS_MAIL_NOTIFY,
+    DISPLAY_RTBBS_MAIL_UNAVAILABLE,
+    DISPLAY_RTBBS_MAIL_STORAGE,
+    DISPLAY_RTBBS_MEMBER_RIGHTS,
+    DISPLAY_RTBBS_MEMBER_SUSPENDED,
+    DISPLAY_RTBBS_MEMBER_RESUMED,
+    DISPLAY_RTBBS_MEMBER_REMOVED,
+    DISPLAY_RTBBS_RIGHTS_SYNTAX,
+    DISPLAY_RTBBS_APPLICATIONS_HEADING,
+    DISPLAY_RTBBS_APPLICATIONS_ROW,
+    DISPLAY_RTBBS_APPLICATIONS_FOOTER,
     DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
     DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
     DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
@@ -280,7 +303,9 @@ typedef struct {
     char admin_action;
     int vault_board_extended;
     size_t row_count;
-    int mail_reading, mail_sent, peer_choices;
+    int mail_reading, mail_sent, peer_choices, mail_notify;
+    const MemberRights *rights;
+    unsigned member_removal;
     unsigned long talk_target;
     int editor_draft, editor_import, editor_attachments;
 } DisplayMenuView;
@@ -299,6 +324,7 @@ typedef struct {
  * Only known UI/language/screen combinations are read. NULL means no tree. */
 int display_resources_load(DisplayResources **,const char *standard,const char *local,
                            const char *const *uis,size_t ui_count);
+int display_resources_load_stock(DisplayResources **,const char *program);
 void display_resources_free(DisplayResources *);
 /* Normalize an explicitly selectable tag. Japanese and English are always supported. */
 int display_language_tag(const char *,char [DISPLAY_LANGUAGE_SIZE]);

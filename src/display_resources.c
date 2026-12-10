@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=159 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=167 };
 
 typedef struct {
     char *source;
@@ -176,6 +176,28 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_EDITOR_CLEAR_CHOICE]="menus/editor-clear-choice.txt",
     [DISPLAY_CONFERENCE_PROMPT]="menus/talk-prompt.txt",
     [DISPLAY_MASH_ONLINE_PROMPT]="menus/online-prompt.txt",
+    [DISPLAY_RTBBS_MAIL_PROMPT]="menus/mail-prompt.txt",
+    [DISPLAY_RTBBS_MAIL_TO]="menus/mail-recipient.txt",
+    [DISPLAY_RTBBS_MAIL_SUBJECT]="menus/mail-subject.txt",
+    [DISPLAY_RTBBS_MAIL_DELETE]="menus/mail-delete-confirm.txt",
+    [DISPLAY_RTBBS_MAIL_DATE]="menus/mail-date.txt",
+    [DISPLAY_RTBBS_MAIL_CLOSED]="notices/mail-closed.txt",
+    [DISPLAY_RTBBS_MAIL_COMPOSE]="notices/mail-compose.txt",
+    [DISPLAY_RTBBS_MAIL_SENT]="notices/mail-sent.txt",
+    [DISPLAY_RTBBS_MAIL_DELETED]="notices/mail-deleted.txt",
+    [DISPLAY_RTBBS_MAIL_DRAFT_SAVED]="notices/mail-draft-saved.txt",
+    [DISPLAY_RTBBS_MAIL_DRAFT_DELETED]="notices/mail-draft-deleted.txt",
+    [DISPLAY_RTBBS_MAIL_NOTIFY]="notices/mail-notify.txt",
+    [DISPLAY_RTBBS_MAIL_UNAVAILABLE]="notices/mail-unavailable.txt",
+    [DISPLAY_RTBBS_MAIL_STORAGE]="notices/mail-storage.txt",
+    [DISPLAY_RTBBS_MEMBER_RIGHTS]="notices/member-rights.txt",
+    [DISPLAY_RTBBS_MEMBER_SUSPENDED]="notices/member-suspended.txt",
+    [DISPLAY_RTBBS_MEMBER_RESUMED]="notices/member-resumed.txt",
+    [DISPLAY_RTBBS_MEMBER_REMOVED]="notices/member-removed.txt",
+    [DISPLAY_RTBBS_RIGHTS_SYNTAX]="notices/member-rights-syntax.txt",
+    [DISPLAY_RTBBS_APPLICATIONS_HEADING]="lists/applications-heading.txt",
+    [DISPLAY_RTBBS_APPLICATIONS_ROW]="lists/application-row.txt",
+    [DISPLAY_RTBBS_APPLICATIONS_FOOTER]="lists/applications-footer.txt",
     [DISPLAY_HELP_INDEX]="help/index.txt", [DISPLAY_FILE_BATCH_MENU]="menus/file-batch.txt",
     [DISPLAY_GAME_ROW]="menus/game-row.txt", [DISPLAY_GAME_EMPTY]="menus/game-empty.txt",
     [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt",
@@ -482,6 +504,15 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[156]=(DisplayValue){"READ_HAS_SCOPE",DISPLAY_FLAG,{.flag=reading->scope_board!=0}};
     values[157]=(DisplayValue){"CONFERENCE_ROOM",DISPLAY_NUMBER,{.number=view->menu.conference_room}};
     values[158]=(DisplayValue){"IN_CONFERENCE_ROOM",DISPLAY_FLAG,{.flag=view->menu.conference_room!=0}};
+    const MemberRights *rights=view->menu.rights;
+    values[159]=(DisplayValue){"MAIL_NOTIFY_ON",DISPLAY_FLAG,{.flag=view->menu.mail_notify}};
+    values[160]=(DisplayValue){"MEMBER_LEVEL",DISPLAY_NUMBER,{.number=rights?(unsigned)rights->level:0}};
+    values[161]=(DisplayValue){"MEMBER_PENDING",DISPLAY_FLAG,{.flag=rights && rights->state==MEMBER_STATE_PENDING}};
+    values[162]=(DisplayValue){"MEMBER_SUSPENDED",DISPLAY_FLAG,{.flag=rights && rights->state==MEMBER_STATE_SUSPENDED}};
+    values[163]=(DisplayValue){"APPLICATION_REJECTED",DISPLAY_FLAG,{.flag=view->menu.member_removal==1}};
+    values[164]=(DisplayValue){"APPLICATION_REMOVED",DISPLAY_FLAG,{.flag=view->menu.member_removal==2}};
+    values[165]=(DisplayValue){"MEMBER_RETIRED",DISPLAY_FLAG,{.flag=view->menu.member_removal==3}};
+    values[166]=(DisplayValue){"MEMBER_DELETED",DISPLAY_FLAG,{.flag=view->menu.member_removal==4}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -753,8 +784,15 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
     return 1;
 }
 
-int display_resources_load(DisplayResources **out,const char *standard,const char *local,
-                           const char *const *uis,size_t ui_count) {
+static int stock_menu(const char *ui,DisplayScreen screen) {
+    if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP;
+    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_DIRECT_MENU || screen==DISPLAY_VS_DIRECT_HELP ||
+        screen==DISPLAY_VS_BOARD_PREFS || screen==DISPLAY_VS_FILE_FINDER || screen==DISPLAY_FILE_BATCH_MENU);
+}
+
+static int load_catalog(DisplayResources **out,const char *standard,const char *local,
+                        const char *const *uis,size_t ui_count,int stock_only) {
     if(ui_count>MAX_UIS)return 0;
     if(standard && !valid_root(standard))
         return resource_error(standard,".",1,"resource directory is missing or unsafe");
@@ -769,7 +807,7 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     next->palettes[DISPLAY_THEME_DEFAULT]=(DisplayPalette){.foreground={36,33,31}};
     next->palettes[DISPLAY_THEME_CONTRAST]=(DisplayPalette){.foreground={97,96,93}};
     next->palettes[DISPLAY_THEME_MONOCHROME]=(DisplayPalette){.monochrome=1};
-    for(size_t layer=0;layer<2;layer++) {
+    for(size_t layer=0;!stock_only && layer<2;layer++) {
         if(!roots[layer])continue;
         if(!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT],roots[layer],"themes/default/palette.txt") ||
            !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST],roots[layer],"themes/contrast/palette.txt")) {
@@ -778,7 +816,7 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     }
     add_language(next,"ja",1);
     add_language(next,"en",1);
-    for(size_t layer=0;layer<2;layer++)
+    for(size_t layer=0;!stock_only && layer<2;layer++)
         if(roots[layer] && !load_languages(next,roots[layer])) {
             display_resources_free(next);return 0;
         }
@@ -788,12 +826,14 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     for(size_t layer=0;layer<2;layer++) {
         if(!roots[layer])continue;
         for(size_t ui=0;ui<=ui_count;ui++) {
+            if(stock_only && ui==ui_count)continue;
             char directory[40];
             if(ui==ui_count)strcpy(directory,"common");
             else snprintf(directory,sizeof(directory),"ui/%s",uis[ui]);
             for(size_t lang=0;lang<next->language_count;lang++)
                 for(DisplayScreen screen=0;screen<=DISPLAY_LANGUAGE_CHANGED;screen++)
-                    if(!load_resource(next,roots[layer],directory,layer,ui,lang,screen)) {
+                    if((!stock_only || stock_menu(uis[ui],screen)) &&
+                       !load_resource(next,roots[layer],directory,layer,ui,lang,screen)) {
                         display_resources_free(next);
                         return 0;
                     }
@@ -802,6 +842,35 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
     display_resources_free(*out);
     *out=next;
     return 1;
+}
+
+int display_resources_load(DisplayResources **out,const char *standard,const char *local,
+                           const char *const *uis,size_t ui_count) {
+    return load_catalog(out,standard,local,uis,ui_count,0);
+}
+
+int display_resources_load_stock(DisplayResources **out,const char *program) {
+    static const char *const uis[]={"mash","net-cock","vs"};
+    static const char *const installed[]={"/usr/local/share/liner-notes/display",
+        "/usr/share/liner-notes/display","/opt/liner-notes/share/liner-notes/display",
+        "/usr/pkg/share/liner-notes/display"};
+    static const char *const adjacent[]={"../share/liner-notes/display","resources/default"};
+    char root[4096];
+    const char *slash=strrchr(program,'/');
+#ifdef _WIN32
+    const char *backslash=strrchr(program,'\\');
+    if(backslash && (!slash || backslash>slash))slash=backslash;
+#endif
+    if(slash && (size_t)(slash-program)<sizeof(root)) {
+        for(size_t i=0;i<sizeof(adjacent)/sizeof(*adjacent);i++) {
+            int len=snprintf(root,sizeof(root),"%.*s/%s",(int)(slash-program),program,adjacent[i]);
+            if(len>=0 && (size_t)len<sizeof(root) && valid_root(root))
+                return load_catalog(out,root,NULL,uis,sizeof(uis)/sizeof(*uis),1);
+        }
+    }
+    for(size_t i=0;i<sizeof(installed)/sizeof(*installed);i++)
+        if(valid_root(installed[i]))return load_catalog(out,installed[i],NULL,uis,sizeof(uis)/sizeof(*uis),1);
+    return 0;
 }
 
 static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScreen screen,

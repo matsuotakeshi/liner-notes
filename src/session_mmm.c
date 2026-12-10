@@ -117,11 +117,7 @@ void mmm_menu(Session *s,int requested) {
         session_ui_menu_hint(s);
         break;
     case MASH_OTHERS_SCREEN:
-        session_menu_heading(s,"MASH | Online commands","MASH | オンライン操作");
-        SESSION_MENU_ITEMS(s,3,{"1","Connections","接続一覧"},{"2","Chat","チャット"},
-            {"3","Line conference","一行会議"},{"4","Games (Liner Notes)","ゲーム（Liner Notes拡張）"});
-        SESSION_MENU_ITEMS(s,2,{"! ID TEXT","Telegram","電報"},{"$ [TEXT]","Call SYSOP","SYSOP呼び出し"},
-            {"cmdlst","Command list","コマンド一覧"},{".","Back","戻る"});
+        session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
         break;
     case NOTES_SCREEN:
         SESSION_MENU_ITEMS(s,2,{"Number","Select board","番号でボード選択"},{"L","More","続き"},

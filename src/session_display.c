@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static DisplayResources *resources;
+static DisplayResources *resources,*stock_menus;
 static int use_ansi;
 static char default_language[DISPLAY_LANGUAGE_SIZE];
 static DisplayTheme default_theme=DISPLAY_THEME_DEFAULT;
@@ -23,6 +23,15 @@ int session_display_configure(const SessionUiConfig *config,const char *standard
     if(first && atexit(cleanup)) { cleanup();return 0; }
     use_ansi=ansi;
     return 1;
+}
+
+static void cleanup_stock(void) {
+    display_resources_free(stock_menus);
+    stock_menus=NULL;
+}
+
+void session_display_configure_stock(const char *program) {
+    if(display_resources_load_stock(&stock_menus,program) && atexit(cleanup_stock))cleanup_stock();
 }
 
 static Language legacy_language(const char *code) {
@@ -165,7 +174,7 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
 
 static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                        int progress,int local_only,char *text,size_t capacity) {
-    if(!resources || s->connection.door || (!progress && s->connection.zmodem) ||
+    if((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu)return 0;
@@ -185,7 +194,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_EDITOR_TITLE_CONFIRM || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
                             screen==DISPLAY_EDITOR_RECEIVE_QUIET || screen==DISPLAY_EDITOR_RECEIVE_EDIT ||
                             screen==DISPLAY_EDITOR_SEARCH_PROMPT || screen==DISPLAY_EDITOR_SEARCH_MATCHES ||
-                            screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE;
+                            screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE ||
+                            screen==DISPLAY_RTBBS_MAIL_COMPOSE || screen==DISPLAY_RTBBS_MAIL_UNAVAILABLE ||
+                            screen==DISPLAY_RTBBS_MAIL_STORAGE;
     const int editor_talk=screen==DISPLAY_TALK_SELECT || screen==DISPLAY_TALK_BLOCKED ||
                           screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END;
     if(ui.editing && !editor_screen && !editor_talk)return 0;
@@ -197,7 +208,11 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         screen==DISPLAY_DISCONNECT_CONFIRM || screen==DISPLAY_SHUTDOWN_CONFIRM ||
         screen==DISPLAY_ADMIN_CONTROL_RESULT || screen==DISPLAY_ADMIN_BOARD_DELETE ||
         screen==DISPLAY_ADMIN_BOARD_CASCADE || screen==DISPLAY_ADMIN_MEMBER_REJECT ||
-        screen==DISPLAY_ADMIN_APPLICATION_DELETE || screen==DISPLAY_ADMIN_MEMBER_DELETE) &&
+        screen==DISPLAY_ADMIN_APPLICATION_DELETE || screen==DISPLAY_ADMIN_MEMBER_DELETE ||
+        screen==DISPLAY_RTBBS_APPLICATIONS_HEADING || screen==DISPLAY_RTBBS_APPLICATIONS_ROW ||
+        screen==DISPLAY_RTBBS_APPLICATIONS_FOOTER || screen==DISPLAY_RTBBS_MEMBER_SUSPENDED ||
+        screen==DISPLAY_RTBBS_MEMBER_RESUMED ||
+        (screen==DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal!=3))) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_MANAGEMENT_MENU) &&
@@ -213,7 +228,8 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
         .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
     };
-    return display_resources_render(resources,screen,&view,text,capacity);
+    if(display_resources_render(resources,screen,&view,text,capacity))return 1;
+    return !local_only && display_resources_render(stock_menus,screen,&view,text,capacity);
 }
 
 int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
@@ -266,6 +282,11 @@ int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuV
 
 int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
+}
+
+void session_display_menu_or_notice(Session *s,DisplayScreen screen) {
+    if(!session_display_emit(s,screen))
+        session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
 }
 
 int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView view,

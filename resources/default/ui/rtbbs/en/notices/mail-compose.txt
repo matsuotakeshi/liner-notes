@@ -1,0 +1,1 @@
+Enter mail body; a single . sends, /SAVE saves a draft, /CANCEL aborts.

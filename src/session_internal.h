@@ -21,6 +21,8 @@ void session_rtbbs_tick(Session *,uint64_t);
 void session_rtbbs_emit(Session *,const char *);
 int session_rtbbs_catalog_display(Session *,const OperationPage *);
 int session_rtbbs_display_available(const Session *);
+void session_rtbbs_mail_prompt(Session *);
+int session_rtbbs_member_display(Session *,const OperationResult *,SessionResultView);
 void session_rtbbs_file_prompt(Session *,int input);
 int session_rtbbs_batch_display(Session *,const char *ids,int detailed);
 void session_rtbbs_transfer_unavailable(Session *);

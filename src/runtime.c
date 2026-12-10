@@ -661,6 +661,7 @@ int main(int argc,char **argv) {
         }
         if(!display_ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
     }
+    session_display_configure_stock(program);
     int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready || display_degraded);
     if(!lang_ready) {
         fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;

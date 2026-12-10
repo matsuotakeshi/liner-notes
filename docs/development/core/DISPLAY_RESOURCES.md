@@ -100,6 +100,16 @@ MASHのオンライン操作は `menus/online.txt` と `menus/online-prompt.txt`
 
 一行会議の `menus/talk-prompt.txt` にも `IN_CONFERENCE_ROOM` と `CONFERENCE_ROOM` が渡る。入力長、巡回待ち、権限、存在しない部屋、入力不正、保存失敗の表示は `notices/conference-*.txt` から差し替えられる。プロンプトは改行なしで記述する。
 
+## RTBBSのメールと会員管理
+
+メールの操作プロンプトは `menus/mail-prompt.txt`、宛先・題名・日付・削除確認はそれぞれ `mail-recipient.txt`、`mail-subject.txt`、`mail-date.txt`、`mail-delete-confirm.txt` を使う。削除確認と送信・削除の結果で `${ITEM_ID}` を使える。メール本文は従来のエディタで入力する。下書き・通知設定・利用不可・保存失敗の表示は `notices/mail-*.txt` で変えられる。通知設定は `MAIL_NOTIFY_ON` を使う。
+
+権限表示は `notices/member-rights.txt` に `${ITEM_ID}`、`${MEMBER_LEVEL}`、`${ROW_GROUP}` と、承認待ち・利用停止の状態 `MEMBER_PENDING`・`MEMBER_SUSPENDED` を渡す。入会申請一覧の書式は `lists/applications-heading.txt`、`lists/application-row.txt`、`lists/applications-footer.txt`。一覧は管理者にだけ描画し、会員操作の結果は従来の認可を通ったものだけ表示する。変更の確定やRAW応答は既存の操作に従う。
+
+## 移行済みメニューの配布ファイル
+
+MASHのオンライン操作、NET-COCKのコマンド方式HELP、VSのダイレクト書き込み・ボード設定・検索・一括転送のメニューは外部ファイルから描画する。局で指定した表示セットに画面がない場合、この範囲だけ実行ファイルに隣接するインストール用データ、ソースツリーの `resources/default`、OSの標準データディレクトリを探す。起動時に検査する。配布ファイルも欠落・破損した場合は短い障害案内を表示し、既存のキー入力と画面からの復帰は利用できる。
+
 ## 配色
 
 局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。

@@ -24,6 +24,43 @@
 
 static void mail_list_request(const Session *s,BoardRequest *q);
 
+void session_rtbbs_mail_prompt(Session *s) {
+    DisplayScreen screen=DISPLAY_RTBBS_MAIL_PROMPT;
+    MessageId message=MSG_MAIL_PROMPT;
+    const DisplayListRow row={.id=rtbbs(s)->mail_state.mail.delete_id};
+    const int input=rtbbs(s)->mail_state.mail_input;
+    if(input) {
+        screen=input==1?DISPLAY_RTBBS_MAIL_TO:DISPLAY_RTBBS_MAIL_SUBJECT;
+        message=input==1?MSG_MAIL_TO_PROMPT:MSG_MAIL_TITLE_PROMPT;
+    } else if(row.id) {
+        screen=DISPLAY_RTBBS_MAIL_DELETE;message=MSG_MAIL_CONFIRM;
+    }
+    if(!session_rtbbs_display_available(s) ||
+       !session_display_emit_menu(s,screen,&(DisplayMenuView){.row=&row}))
+        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
+}
+
+static int render_mail_notice(Session *s,const BoardResult *r,SessionResultView result) {
+    if(!session_rtbbs_display_available(s))return 0;
+    DisplayScreen screen;
+    DisplayListRow row={.id=r->mail_id};
+    if(r->mail_outcome==MAIL_CORE_STORAGE)screen=DISPLAY_RTBBS_MAIL_STORAGE;
+    else if(r->mail_outcome==MAIL_CORE_UNAVAILABLE)screen=DISPLAY_RTBBS_MAIL_UNAVAILABLE;
+    else {
+        if(result.status!=SESSION_RESULT_OK)return 0;
+        switch(r->mail_action) {
+        case 'B': case 'Q':screen=DISPLAY_RTBBS_MAIL_COMPOSE;break;
+        case 'S':screen=DISPLAY_RTBBS_MAIL_SENT;break;
+        case 'D': case 'K':screen=DISPLAY_RTBBS_MAIL_DELETED;row.id=r->mail_deleted;break;
+        case 'W':screen=DISPLAY_RTBBS_MAIL_DRAFT_SAVED;break;
+        case 'C':screen=DISPLAY_RTBBS_MAIL_DRAFT_DELETED;break;
+        case 'U':screen=DISPLAY_RTBBS_MAIL_NOTIFY;break;
+        default:return 0;
+        }
+    }
+    return session_display_emit_menu(s,screen,&(DisplayMenuView){.row=&row,.mail_notify=!r->mail_notify_deny});
+}
+
 void session_impl_load_mail_draft(Session *s,const OperationResult *completion) {
     memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='m';rtbbs(s)->editor.draft.action='S';rtbbs(s)->editor.draft.number=completion->mail_to;rtbbs(s)->editor.draft.cursor=completion->mail_parent;rtbbs(s)->editor.draft.mail_attachments=completion->mail_attachments;
     strcpy(rtbbs(s)->editor.draft.title,completion->draft_title);strcpy(rtbbs(s)->editor.draft.body,completion->draft_body);rtbbs(s)->mail_state.mail_revision=completion->mail_revision;rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_undo_clear(s);
@@ -112,7 +149,7 @@ int session_impl_mail_result(Session *s,const BoardResult *completion,SessionRes
         mail_navigation_page(&rtbbs(s)->mail_state.mail,session_impl_mail_event(completion->mail_action),completion->mail_next);
         int paginate=rtbbs(s)->presentation.ui.enabled && rtbbs(s)->presentation.pager_enabled &&
             completion->mail_action && strchr("ILRNT",completion->mail_action)!=NULL;
-        if(!render_mail(s,result,paginate)) {
+        if(!render_mail(s,result,paginate) && !render_mail_notice(s,completion,result)) {
             if(!completion->mail_action)session_impl_emit(s,completion->text);
             else session_rtbbs_queue_display(s,completion->text,paginate);
         }
@@ -168,7 +205,13 @@ int session_impl_mail_command(Session *s,char *line) {
         if(!*line || strlen(line)>80 || !session_impl_safe_text(line)) { session_impl_emit(s,"ERR title 1..80 bytes, no controls\r\n");return 1; }
         snprintf(rtbbs(s)->editor.draft.title,sizeof(rtbbs(s)->editor.draft.title),"%s",line);rtbbs(s)->mail_state.mail_input=0;rtbbs(s)->editor.draft.action='B';session_impl_mail_submit(s,&rtbbs(s)->editor.draft);return 1;
     }
-    if(!strcmp(line,"0") || !strcmp(line,"EXIT") || !strcmp(line,"/LEAVE")) { rtbbs(s)->mail_state.mail_mode=0;rtbbs(s)->presentation.ui.view=UI_HOME;session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CLOSED):"MAIL CLOSED\r\n");return 1; }
+    if(!strcmp(line,"0") || !strcmp(line,"EXIT") || !strcmp(line,"/LEAVE")) {
+        rtbbs(s)->mail_state.mail_mode=0;rtbbs(s)->presentation.ui.view=UI_HOME;
+        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_RTBBS_MAIL_CLOSED))
+            session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?
+                ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CLOSED):"MAIL CLOSED\r\n");
+        return 1;
+    }
     if(!strcmp(line,"H") || !strcmp(line,"?") || !strcmp(line,"HELP")) { session_impl_show_help(s,"MAIL");return 1; }
     BoardRequest q={0};const char *tail=NULL;uint32_t id=0;
     if(!board_feature_enabled("mail")) { rtbbs(s)->mail_state.mail_mode=0;session_impl_emit(s,"ERR feature disabled\r\n");return 1; }

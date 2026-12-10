@@ -1,0 +1,1 @@
+Delete this message for both parties? (Y/N)> @IF IS_MEMBER@@ENDIF@

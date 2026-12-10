@@ -6,7 +6,9 @@
 
 /* Configure once from Runtime before the event loop. */
 int session_display_configure(const SessionUiConfig *,const char *,const char *,int);
+void session_display_configure_stock(const char *program);
 int session_display_emit(Session *,DisplayScreen);
+void session_display_menu_or_notice(Session *,DisplayScreen);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_doors(Session *,const DoorListing *,int with_heading);
 int session_display_emit_peers(Session *,const ChatPresenceRow *,size_t count,int numbered);

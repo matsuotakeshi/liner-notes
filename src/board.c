@@ -869,7 +869,7 @@ static size_t mail_attachment_text(const BoardRequest *q,uint32_t id,char *out,s
     return (size_t)snprintf(out,size,mail_text(q,MSG_MAIL_ATTACHMENT_INFO,"MAIL ATTACHMENT %u SIZE %u NAME %s\r\n"),info.id,info.size,info.name);
 }
 static void mail_result(const BoardRequest *q,MailOutcome result,BoardResult *r) {
-    r->feedback.failed=1;
+    r->feedback.failed=1;r->mail_outcome=result;
     switch(result) {
     case MAIL_CORE_LOGIN_REQUIRED:(r->feedback.failed=1,strcpy(r->text,"ERR login required\r\n"));break;
     case MAIL_CORE_REVOKED:r->revoked=1;(r->feedback.failed=1,strcpy(r->text,"ERR session revoked\r\n"));break;
@@ -1058,9 +1058,10 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='D' || q->action=='K') {
         MailOutcome result=q->action=='K'?mail_core_retract(&actor,id):mail_core_delete(&actor,id);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
+        r->mail_deleted=id;
         snprintf(r->text,sizeof(r->text),mail_text(q,MSG_MAIL_DELETED,"MAIL DELETED %u\r\n"),id);return;
     }
-unavailable:r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",mail_text(q,MSG_MAIL_UNAVAILABLE,"MAIL ERROR unavailable\r\n"));return;
+unavailable:mail_result(q,MAIL_CORE_UNAVAILABLE,r);return;
 }
 #include "link_schema.h"
 #include "features64.inc"
@@ -1197,6 +1198,16 @@ LinkOutcome link_repository_post(const LinkActor *actor,const LinkEvent *event,c
 static const char *member_state_text(MemberState state) {
     return state==MEMBER_STATE_PENDING?"pending":state==MEMBER_STATE_SUSPENDED?"suspended":"active";
 }
+static void member_rights_result(BoardResult *r,const MemberRights *rights) {
+    r->member_display=MEMBER_DISPLAY_RIGHTS;r->member_rights=*rights;
+    char groups[401]="";size_t used=0;
+    for(unsigned i=0;i<sizeof(rights->groups);i++)
+        if(rights->groups[i])used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
+    snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",
+             rights->user,rights->level,*groups?groups:"-",
+             rights->state==MEMBER_STATE_PENDING?"pending":rights->state==MEMBER_STATE_SUSPENDED?"suspended":"active");
+}
+
 static void member_result(MemberOutcome result,BoardResult *r) {
     switch(result) {
     case MEMBER_CORE_REVOKED:r->revoked=1;(r->feedback.failed=1,strcpy(r->text,"ERR session revoked\r\n"));break;
@@ -1305,6 +1316,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberOutcome result=member_core_remove(&actor,q->number,(unsigned)q->action,&change);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
         r->account_user=change.user;r->account_epoch=change.epoch;
+        r->member_display=MEMBER_DISPLAY_REMOVED;r->member_removal=(unsigned)q->action;
         snprintf(r->text,sizeof(r->text),"MEMBER REMOVED %u KIND %d\r\n",change.user,q->action);return;
     }
     if(q->op=='(') { board_features(q,r);return; }
@@ -1326,15 +1338,14 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             MemberActor actor={q->user,q->user_epoch};MemberRights rights;
             MemberOutcome outcome=member_core_rights(&actor,target,&rights);
             if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
-            char groups[401]="";size_t used=0;
-            for(unsigned i=0;i<100;i++)if(rights.groups[i])used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
-            snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",rights.user,rights.level,*groups?groups:"-",rights.state==MEMBER_STATE_PENDING?"pending":rights.state==MEMBER_STATE_SUSPENDED?"suspended":"active");return;
+            member_rights_result(r,&rights);return;
         }
         if(q->action=='P') {
             MemberActor actor={q->user,q->user_epoch};MemberPage page;
             MemberOutcome outcome=member_core_applications(&actor,q->cursor,&page);
             if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
             OPERATION_PAGE(r,MEMBERS,members,page);
+            r->member_display=MEMBER_DISPLAY_APPLICATIONS;
             size_t used=(size_t)snprintf(r->text,sizeof(r->text),"APPLICATIONS\r\n");
             for(unsigned i=0;i<page.count;i++)
                 used+=(size_t)snprintf(r->text+used,sizeof(r->text)-used,"APPLICATION %u %s\r\n",page.rows[i].id,page.rows[i].name);
@@ -1353,9 +1364,11 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             if(!moderation_admin(q->user)) { (r->feedback.failed=1,strcpy(r->text,"ERR admin required\r\n"));return; }
             if(!members_active(target)) { (r->feedback.failed=1,strcpy(r->text,"ERR no member\r\n"));return; }
         }
-        char groups[401]="";size_t used=0;
-        for(unsigned i=0;i<100;i++)if(members_in_group(target,i+1))used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
-        snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",target,members_level(target),*groups?groups:"-",members_pending(target)?"pending":moderation_suspended(target)?"suspended":"active");return;
+        MemberRights rights={.user=target,.level=members_level(target),
+            .state=members_pending(target)?MEMBER_STATE_PENDING:
+                moderation_suspended(target)?MEMBER_STATE_SUSPENDED:MEMBER_STATE_ACTIVE};
+        for(unsigned i=0;i<sizeof(rights.groups);i++)rights.groups[i]=members_in_group(target,i+1)!=0;
+        member_rights_result(r,&rights);return;
     }
     if(q->op=='z') {
         MemberActor actor={q->user,q->user_epoch};MemberRole role;
@@ -1600,6 +1613,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberOutcome result=member_core_suspend(&actor,q->number,q->op=='x',&change);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
         r->account_user=change.user;r->account_epoch=change.epoch;
+        r->member_display=q->op=='x'?MEMBER_DISPLAY_SUSPENDED:MEMBER_DISPLAY_RESUMED;
         snprintf(r->text,sizeof(r->text),"%s %u\r\n",q->op=='x'?"SUSPENDED":"RESUMED",change.user);return;
     }
     if(q->op=='b' || q->op=='J') {

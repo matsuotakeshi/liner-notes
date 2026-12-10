@@ -159,41 +159,7 @@ static void numbered_menu(Session *s,NetMenu menu) {
 }
 
 static void command_help(Session *s) {
-    if(session_display_emit(s,DISPLAY_NET_COMMAND_HELP)) {
-        mmm_extensions_hint(s);
-        session_ui_menu_hint(s);
-        return;
-    }
-    session_menu_heading(s,"NET-COCK | Command mode","NET-COCK | コマンド方式");
-    static const struct {
-        const char *command,*shortcut,*en,*ja;
-    } commands[]={
-        {"BREAD","B","Read board","ボードを読む"},
-        {"BWRITE","BW","Write article","ボードに書く"},
-        {"BATCH","BA","Batch download","一括転送"},
-        {"BSET","BS","Choose news boards","巡回対象を設定"},
-        {"RALL","RA","Read new articles","新着を巡回"},
-        {"RNALL","RN","Read news continuously","新着を連続表示"},
-        {"PMOVE","P","Move news pointer","巡回ポインタを移動"},
-        {"MREAD","","Inbox","受信箱"},
-        {"MWRITE","MW","Write mail","メールを書く"},
-        {"MCHECK","MC","Sent mail status","送信状況"},
-        {"MBSET","MB","Mail preferences","受信設定"},
-        {"PDS","","File board","プログラムボード"},
-        {"CHAT","C","Enter chat","チャットへ入室"},
-        {"LLIST","LL","Connection list","回線一覧"},
-        {"MODE","M","Menu or command mode","操作方式を切替"},
-        {"EXCOM","E","Extensions","拡張機能"},
-        {"OFF","O","Disconnect","切断"}
-    };
-    mmm_say(s,"Command   Key  Function\r\n","コマンド  短縮  機能\r\n");
-    for(size_t i=0;i<sizeof(commands)/sizeof(commands[0]);i++) {
-        char row[192];
-        snprintf(row,sizeof(row),"%-9s %-4s %s",commands[i].command,commands[i].shortcut,
-                 mmm_local(s,commands[i].en,commands[i].ja));
-        session_menu_wrap(s,row);
-    }
-    session_menu_wrap(s,mmm_local(s,"MODE MENU returns to numbered menus.","MODE MENU で番号メニューに戻ります。"));
+    session_display_menu_or_notice(s,DISPLAY_NET_COMMAND_HELP);
     mmm_extensions_hint(s);
     session_ui_menu_hint(s);
 }
