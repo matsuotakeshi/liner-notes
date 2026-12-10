@@ -61,7 +61,8 @@ int session_display_theme_command(Session *s,const char *value) {
     }
     if(!session_display_emit(s,screen)) {
         char text[96];
-        if(screen==DISPLAY_THEME_ERROR)strcpy(text,"ERR theme\r\n");
+        if(screen==DISPLAY_THEME_ERROR)
+            snprintf(text,sizeof(text),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_THEME));
         else if(screen==DISPLAY_THEME_LIST)strcpy(text,"THEME LIST default contrast monochrome\r\n");
         else snprintf(text,sizeof(text),"THEME %s\r\n",display_theme_name(s->connection.display_theme));
         session_impl_queue_text(s,text);
@@ -99,7 +100,7 @@ int session_display_language_list(Session *s,const char *arg) {
     }
     text[used]=0;
     if(!session_display_emit_menu(s,DISPLAY_LANGUAGE_LIST,
-          &(DisplayMenuView){.language_list=count?text+10:""})) {
+          &(DisplayMenuView){.language_list=count?text+sizeof("LANG LIST"):""})) {
         memcpy(text+used,"\r\n",3);
         session_impl_queue_text(s,text);
     }
