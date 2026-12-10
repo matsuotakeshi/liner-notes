@@ -78,7 +78,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_MAIL_CATEGORY]="menus/category-mail.txt",
     [DISPLAY_NET_CHAT_CATEGORY]="menus/category-chat.txt",
     [DISPLAY_NET_REGISTRATION_CATEGORY]="menus/category-registration.txt",
-    [DISPLAY_NET_SIGN_IN]="menus/sign-in.txt",
+    [DISPLAY_SIGN_IN_MENU]="menus/sign-in.txt",
     [DISPLAY_ACTIVITY_LOG_HEADING]="reports/userlog-heading.txt",
     [DISPLAY_ACTIVITY_LOG_ROW]="reports/userlog-row.txt",
     [DISPLAY_ACTIVITY_TABLE_HEADING]="reports/usertable-heading.txt",
@@ -93,6 +93,12 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_SUBSCRIBE_PROMPT]="menus/subscription-prompt.txt",
     [DISPLAY_NET_SUBSCRIBE_HEADING]="lists/subscriptions-heading.txt",
     [DISPLAY_NET_SUBSCRIBE_CURRENT]="lists/subscription-current.txt",
+    [DISPLAY_EDITOR_TITLE_PROMPT]="menus/editor-title-prompt.txt",
+    [DISPLAY_BOARD_SELECT_PROMPT]="menus/board-select-prompt.txt",
+    [DISPLAY_MANAGE_PROMPT]="menus/manage-prompt.txt",
+    [DISPLAY_COMMAND_PROMPT]="menus/command-prompt.txt",
+    [DISPLAY_MAIN_PROMPT]="menus/main-prompt.txt",
+    [DISPLAY_NET_EXTENSIONS]="menus/extensions.txt",
     [DISPLAY_NET_SUBSCRIBE_END]="notices/subscription-end.txt",
     [DISPLAY_WANI_SEQUENCE_POSITION]="reader/sequence-position.txt",
     [DISPLAY_SUBSCRIPTION_ROW]="lists/subscription-row.txt",
@@ -226,7 +232,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_VS_POINTER_PROMPT]="menus/news-pointer-prompt.txt",
     [DISPLAY_VS_POINTER_DATE_PROMPT]="menus/news-pointer-date-prompt.txt",
     [DISPLAY_VS_FINDER_PROMPT]="menus/file-finder-prompt.txt",
-    [DISPLAY_VS_BATCH_PROMPT]="menus/file-batch-prompt.txt",
+    [DISPLAY_FILE_BATCH_PROMPT]="menus/file-batch-prompt.txt",
     [DISPLAY_EDITOR_CLEAR_BUFFER]="menus/editor-clear-buffer.txt",
     [DISPLAY_EDITOR_RECEIVE_QUIET]="notices/editor-receive-idle.txt",
     [DISPLAY_EDITOR_RECEIVE_EDIT]="notices/editor-receive-edit.txt",
@@ -243,7 +249,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_EDITOR_CLEAR_CHOICE]="menus/editor-clear-choice.txt",
     [DISPLAY_CONFERENCE_PROMPT]="menus/talk-prompt.txt",
     [DISPLAY_MASH_ONLINE_PROMPT]="menus/online-prompt.txt",
-    [DISPLAY_RTBBS_MAIL_PROMPT]="menus/mail-prompt.txt",
+    [DISPLAY_MAIL_PROMPT]="menus/mail-prompt.txt",
     [DISPLAY_RTBBS_MAIL_TO]="menus/mail-recipient.txt",
     [DISPLAY_RTBBS_MAIL_SUBJECT]="menus/mail-subject.txt",
     [DISPLAY_RTBBS_MAIL_DELETE]="menus/mail-delete-confirm.txt",
@@ -902,15 +908,23 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
     if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
+        screen==DISPLAY_SIGN_IN_MENU || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST ||
+        screen==DISPLAY_FILES_MENU || screen==DISPLAY_MAIL_MENU || screen==DISPLAY_SETTINGS_MENU ||
+        screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_SUBSCRIBE_END) ||
+    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
+        screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
+        screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_FILE_DESCRIPTION ||
+        screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_READER_PROMPT ||
+        screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_VAULT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
+        screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_BATCH_STATUS || screen==DISPLAY_BATCH_STATUS_ROW ||
         screen==DISPLAY_READER_HEADING ||
         screen==DISPLAY_SUBSCRIPTION_ROW || screen==DISPLAY_BOARD_LIST_HEADING || screen==DISPLAY_BOARD_LIST_ROW ||
         (screen>=DISPLAY_ARTICLE_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
         screen==DISPLAY_NET_COMMAND_HELP || screen==DISPLAY_MAIN_MENU ||
         screen==DISPLAY_NET_BOARDS_CATEGORY || screen==DISPLAY_NET_MAIL_CATEGORY ||
-        screen==DISPLAY_NET_CHAT_CATEGORY || screen==DISPLAY_NET_REGISTRATION_CATEGORY || screen==DISPLAY_NET_SIGN_IN ||
+        screen==DISPLAY_NET_CHAT_CATEGORY || screen==DISPLAY_NET_REGISTRATION_CATEGORY || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;

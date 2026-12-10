@@ -189,7 +189,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         return display_resources_render(resources,screen,&prompt,text,capacity);
     }
     const int editor_screen=screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
-                            screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
+                            screen==DISPLAY_EDITOR_TITLE_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
                             screen==DISPLAY_EDITOR_TITLE_CONFIRM || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
                             screen==DISPLAY_EDITOR_RECEIVE_QUIET || screen==DISPLAY_EDITOR_RECEIVE_EDIT ||

@@ -53,9 +53,9 @@ def run(binary, vaultctl, dbconvert):
         (legacy / "vault").mkdir(parents=True)
         (vault / "index.dat").rename(legacy / "vault" / "index.dat")
         subprocess.run([dbconvert, db[1], legacy], input="vault/index.dat\n", text=True, check=True)
-        def start():
+        def start(*display_options):
             return Server(binary, notes, members=members, catalog=catalog, admins=admins, vault=vault,
-                          telnet=True, menu=True, language="en", options=db + PROFILE + ["--doors", str(doors)])
+                          telnet=True, menu=True, language="en", options=db + PROFILE + ["--doors", str(doors), *display_options])
 
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for user in ("alice", "bob"):
@@ -168,7 +168,10 @@ def run(binary, vaultctl, dbconvert):
             alice.cmd("PDS", b"PDS> ")
             assert b"DEMO.TXT" in alice.cmd("1", b"PDS> ")
             assert b"File selected" in alice.cmd("S", b"PDS> ")
-            assert b"#1  pending" in alice.cmd("BATCH L", b"Batch> ")
+            batch = alice.cmd("BATCH L", b"Batch> ")
+            assert b"#1  pending" in batch and b"list is empty" not in batch, batch
+            alice.cmd("D 1", b"Batch> ")
+            assert b"Batch list is empty." in alice.cmd("L", b"Batch> ")
             alice.cmd("N", b"PDS> ")
             alice.cmd("Q", COMMAND)
             alice.cmd("GAMES", b"Game> ")
@@ -198,6 +201,45 @@ def run(binary, vaultctl, dbconvert):
             alice = login(stack, server, "alice", COMMAND)
             assert b"#1  Free" in alice.cmd("BSET LIST", COMMAND)
             assert b"No more new messages" in alice.cmd("RNALL", COMMAND)
+        local = root / "display-local"
+        localized = local / "ui" / "net-cock" / "en" / "menus"
+        localized.mkdir(parents=True)
+        for screen, prompt in (("editor-confirm-prompt", "Choose action> "),
+                               ("article-title", "Rename subject> "),
+                               ("editor-prompt", "Change body> "),
+                               ("file-batch-prompt", "Queue> ")):
+            (localized / (screen + ".txt")).write_text(prompt, encoding="utf-8")
+        lists = localized.parent / "lists"
+        lists.mkdir()
+        (lists / "batch-status-row.txt").write_text(
+            "Queue item ${ITEM_ID}: @IF ROW_TRANSFER_DONE@sent@ELSE@waiting@ENDIF@\n", encoding="utf-8")
+        defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
+        with ExitStack() as stack:
+            server = stack.enter_context(closing(start("--display-dir", str(defaults),
+                                                       "--display-local-dir", str(local))))
+            alice = login(stack, server, "alice", COMMAND)
+            bob = login(stack, server, "bob")
+            assert b"ADMIN " in alice.cmd("EXCOM", COMMAND)
+            extension_menu = bob.cmd("EXCOM", MENU)
+            assert b"FIND " in extension_menu and b"ADMIN " not in extension_menu, extension_menu
+            alice.cmd("B #1", READ)
+            alice.cmd("W", b"Title> ")
+            alice.cmd("Original", b"Text> ")
+            alice.cmd("Literal ${ITEM_ID}", b"Text> ")
+            alice.cmd(".", b"Choose action> ")
+            alice.cmd("T", b"Rename subject> ")
+            alice.cmd("New subject", b"Choose action> ")
+            alice.cmd("E", b"Change body> ")
+            alice.cmd("w", b"Choose action> ")
+            preview = alice.cmd("C", b"Choose action> ")
+            assert b"New subject" in preview and b"Literal ${ITEM_ID}" in preview, preview
+            alice.cmd("N", READ)
+            alice.cmd("Q", COMMAND)
+            alice.cmd("PDS", b"PDS> ")
+            alice.cmd("1", b"PDS> ")
+            alice.cmd("S", b"PDS> ")
+            assert b"Queue item 1: waiting" in alice.cmd("BATCH L", b"Queue> ")
+            alice.cmd("N", b"PDS> ")
     print("PASS NET-COCK through Telnet: menus, flat/HyperNotes, P/F, U/I, Topic, Mail, PDS, Door and settings persistence")
 
 

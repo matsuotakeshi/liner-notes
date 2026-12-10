@@ -25,7 +25,7 @@
 static void mail_list_request(const Session *s,BoardRequest *q);
 
 void session_rtbbs_mail_prompt(Session *s) {
-    DisplayScreen screen=DISPLAY_RTBBS_MAIL_PROMPT;
+    DisplayScreen screen=DISPLAY_MAIL_PROMPT;
     MessageId message=MSG_MAIL_PROMPT;
     const DisplayListRow row={.id=rtbbs(s)->mail_state.mail.delete_id};
     const int input=rtbbs(s)->mail_state.mail_input;

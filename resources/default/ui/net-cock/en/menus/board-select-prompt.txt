@@ -1,0 +1,1 @@
+Board> @IF IS_MEMBER@@ENDIF@

@@ -149,7 +149,7 @@ int vs_prompt(Session *s) {
         [VS_POINTER_DATE]={DISPLAY_VS_POINTER_DATE_PROMPT,"Date> "},
         [VS_WITHDRAW_CONFIRM]={DISPLAY_DELETE_CONFIRM,"Withdraw (y/N)> "},
         [VS_FINDER]={DISPLAY_VS_FINDER_PROMPT,"Finder> "},
-        [VS_BATCH]={DISPLAY_VS_BATCH_PROMPT,"Batch> "},
+        [VS_BATCH]={DISPLAY_FILE_BATCH_PROMPT,"Batch> "},
     };
     if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input].fallback) {
         if(!session_display_emit(s,input[u->input].screen))

@@ -120,6 +120,10 @@ RTBBSの `reports/board-history-{heading,row,footer}.txt` は `BOARDLOG` の表�
 
 RTBBSの `reports/userlog-{heading,row}.txt`、`reports/usertable-{heading,row}.txt`、`reports/userstats.txt` は認可済みの接続報告を描画する。履歴番号、接続番号、会員番号、日時、利用秒数、ログイン回数は `REPORT_*` として渡す。履歴と一覧の継続表示は `reports/connection-footer.txt` を使う。現在も接続中の場合、`REPORT_ONLINE` が真になる。日時と項目名は日英のテンプレートで調整できる。
 
+WANI-BBSのログイン前の案内は `menus/sign-in.txt` を使う。ルート、ボード選択、保管庫、メール、環境設定、チャット、ゲームは局固有ファイルを指定しない場合も配布メニューを使う。ボードの続きと管理操作の表示は、セッションから渡されるページと権限の情報に従う。
+
+NET-COCKの投稿とメールの題名・本文・確認・再編集は `menus/editor-*-prompt.txt`、`menus/editor-prompt.txt`、`menus/article-title.txt` を使う。バッチ一覧では `lists/batch-status.txt` が `LIST_HAS_ROWS` を、`lists/batch-status-row.txt` が `ITEM_ID` と `ROW_TRANSFER_DONE` を参照できる。`menus/file-batch-prompt.txt` は選択中の入力待ち、`menus/extensions.txt` は `EXCOM` の案内を変更する。
+
 NET-COCKの `reader/article-heading.txt` は、本文表示前の題名・日時・著者・バイト数・返信元を扱う。`reader/news-board.txt` では巡回位置・全件数・ボードIDを参照できる。WANI-BBSでは `reader/sequence-position.txt` が `SEQUENCE_AT` を受け取る。一時ファイルの容量表示は `notices/personal-file-size.txt` を使い、詳細表示時は `ITEM_SIZE` と `LIST_SIZE_LIMIT` を参照できる。購読一覧の行は各UIの `lists/subscription-row.txt` を使う。
 
 ## 配色

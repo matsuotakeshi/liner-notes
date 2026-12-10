@@ -73,35 +73,23 @@ void wani_menu(Session *s,int requested) {
     (void)requested;
     const WaniUi *u=view(s);
     if(!s->core.user) {
-        mmm_say(s,"WANI-BBS\r\n","WANI-BBS\r\n");
-        SESSION_MENU_ITEMS(s,2,{"login ID","Sign in","会員ログイン"},{"register ID","Apply","入会申請"});
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
         return;
     }
     MmmScreen screen=u->common.screen;
-    if(screen!=FILER_SCREEN && screen!=BOARD_SCREEN && screen!=INDEX_SCREEN && screen!=OPEN_SCREEN &&
-       mmm_custom_submenu(s,screen))return;
-    switch(u->common.screen) {
+    switch(screen) {
     case MAIN_SCREEN:
-        if(mmm_custom_main(s))return;
-        session_menu_heading(s,"WANI-BBS | /","WANI-BBS | /");
-        mmm_say(s,"Directory\r\n","ディレクトリ\r\n");
-        SESSION_MENU_ITEMS(s,2,{"l","List","一覧"},{"q","Up","上位"},
-            {"b / board","Boards","掲示板"},{"s / system","Settings","環境設定"},
-            {"p / pool","Programs","プログラム"},{"g / game","Games","ゲーム"},
-            {"cd PATH","Move","移動"},{"chat","Chat","チャット"});
-        mmm_say(s,"\r\nReading and messages\r\n","\r\n読書・メッセージ\r\n");
-        SESSION_MENU_ITEMS(s,2,{"read","Articles","通常記事巡回"},{"open","Notes","ノート巡回"},
-            {"mail","Mailbox","郵便受け"},{"topic","Short notices","伝言板"},{"who","Connections","接続者一覧"},
-            {"help open","Traversal help","巡回の案内"},{"?","Help","操作案内"},{"off","Disconnect","切断"});
+        session_display_menu_or_notice(s,DISPLAY_MAIN_MENU,NULL);
         mmm_extensions_hint(s);
         session_ui_menu_hint(s);
         break;
-    case NOTES_SCREEN:
-        session_menu_heading(s,"WANI-BBS | /board","WANI-BBS | /board");
-        SESSION_MENU_ITEMS(s,2,{"Number/name","Select board","番号・名前で選択"},{"l","List","一覧"},
-            {"cd BOARD","Move to board","ボードへ移動"},{"q","Up","上位"});
-        if(u->common.next)SESSION_MENU_ITEMS(s,2,{"more","Next page","続き"});
+    case NOTES_SCREEN: {
+        DisplayMenuView menu={.reading={.title=u->common.board_title,.children=u->common.board_has_children,
+            .more=u->common.next!=0,.parent=u->common.parent!=0}};
+        session_display_menu_or_notice(s,DISPLAY_BOARD_LIST,&menu);
+        mmm_extensions_hint(s);
         break;
+    }
     case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN: {
         DisplayMenuView view={.reading={.title=u->common.board_title,.children=u->common.board_has_children,
             .more=u->common.next!=0,.parent=u->parent!=0,.flat=u->mode==WANI_VIEW_FLAT,
@@ -114,50 +102,23 @@ void wani_menu(Session *s,int requested) {
         break;
     }
     case FILER_SCREEN:
-        if(mmm_display_submenu(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=u->common.file_path}))return;
-        session_menu_heading(s,"WANI-BBS | /pool","WANI-BBS | /pool");
-        if(*u->common.file_path)session_menu_wrap(s,u->common.file_path);
-        SESSION_MENU_ITEMS(s,2,{"l","List files","ファイル一覧"},{"r ID","File details","ファイル情報"},
-            {"w DESC","Upload","ファイル登録"},{"x ID","Download","ファイル取得"},{"f PATTERN","Find","検索"},
-            {"cd PATH","Move","移動"},{"q","Up","上位"});
-        mmm_say(s,"\r\nLiner Notes transfers\r\n","\r\nLiner Notesの転送拡張\r\n");
-        SESSION_MENU_ITEMS(s,2,{"protocol","Transfer protocol","転送方式"},{"resume","Resume","転送再開"},
-            {"add ID","Select download","一括取得に追加"},{"batch","Batch download","一括取得"},
-            {"putbatch","Batch upload","一括登録"});
+        session_display_menu_or_notice(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=u->common.file_path});
         mmm_extensions_hint(s);
         break;
-    case MAIL_SCREEN:
-        session_menu_heading(s,"WANI-BBS | /system/mail","WANI-BBS | /system/mail");
-        SESSION_MENU_ITEMS(s,2,{"l","Inbox","受信一覧"},{"r [ID]","Read mail","受信メールを読む"},
-            {"m USER","New mail","新規メール"},{"R","Reply to current mail","表示中のメールに返信"},
-            {"S","Save to personal file","一時ファイルへ保存"},{"D ID confirm","Delete","削除"},{"q","Up","上位"});
-        mmm_say(s,"\r\nLiner Notes mail extensions\r\n","\r\nLiner Notesのメール拡張\r\n");
-        SESSION_MENU_ITEMS(s,2,{"files [ID]","Attachments","添付一覧"},{"upload","Attach a file","添付を送る"},
-            {"get ID","Get attachment","添付を取得"},{"getall ID","Get all attachments","添付を一括取得"},
-            {"resume","Resume mail draft","メール下書き再開"},{"resumebatch","Resume upload","一括添付再開"});
+    case MAIL_SCREEN: case TERM_SCREEN: case CHAT_SCREEN: case GAMES_SCREEN: {
+        static const DisplayScreen menus[]={
+            [MAIL_SCREEN]=DISPLAY_MAIL_MENU, [TERM_SCREEN]=DISPLAY_SETTINGS_MENU,
+            [CHAT_SCREEN]=DISPLAY_CHAT_MENU, [GAMES_SCREEN]=DISPLAY_GAMES_MENU
+        };
+        DisplayMenuView menu={.reading={.title=u->common.board_title,.children=u->common.board_has_children,
+            .more=u->common.next!=0,.parent=u->common.note_parent!=0}};
+        session_display_menu_or_notice(s,menus[screen],&menu);
         mmm_extensions_hint(s);
         break;
-    case TERM_SCREEN:
-        session_menu_heading(s,"WANI-BBS | /system","WANI-BBS | /system");
-        SESSION_MENU_ITEMS(s,2,{"mail","Mailbox","郵便受け"},{"prof [ID]","Profile","プロフィール"},
-            {"regprof","Edit profile","プロフィール設定"},{"passwd","Change password","パスワード変更"});
-        SESSION_MENU_ITEMS(s,2,{"layout","Board layout","ボード表示形式"},{"seqset","Sequence position","シーケンサ"},
-            {"subscriptions","Subscribed boards","購読ボード"},{"help open","Traversal help","巡回の案内"});
-        SESSION_MENU_ITEMS(s,2,{"lang","Language","言語"},{"size","Terminal size","端末サイズ"},
-            {"type / edit","Personal file","一時ファイル"},{"q","Up","上位"});
-        if(s->core.admin || s->core.sigop)SESSION_MENU_ITEMS(s,2,{"manage","Management","管理"});
-        break;
-    case CHAT_SCREEN:
-        session_menu_heading(s,"WANI-BBS | /chat","WANI-BBS | /chat");
-        SESSION_MENU_ITEMS(s,2,{"Enter text","Speak","発言"},{"/who","Connections","接続者一覧"},
-            {"/wire ID TEXT","Private message","個別メッセージ"},{"/leave","Leave","戻る"});
-        break;
-    case GAMES_SCREEN:
-        session_menu_heading(s,"WANI-BBS | /game","WANI-BBS | /game");
-        SESSION_MENU_ITEMS(s,2,{"Number","Start Door","番号でDoor起動"},{"l","List","一覧"},{"q","Up","上位"});
-        break;
-    case MANAGE_SCREEN: mmm_manage_menu(s);break;
-    case TALK_SCREEN: mmm_conference_menu(s);break;
+    }
+    case MANAGE_SCREEN: if(!mmm_custom_submenu(s,screen))mmm_manage_menu(s);break;
+    case TALK_SCREEN: if(!mmm_custom_submenu(s,screen))mmm_conference_menu(s);break;
+    case NEW_SCREEN: case MASH_OTHERS_SCREEN: mmm_custom_submenu(s,screen);break;
     default:break;
     }
 }

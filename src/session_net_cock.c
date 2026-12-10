@@ -15,19 +15,6 @@ static const NetCockUi *nc_view(const Session *s) { return s->ui_binding.state; 
 static int same(const char *a,const char *b) { return net_cock_equal(a,b); }
 static void invalid(Session *s) { mmm_bad_service_command(s); }
 
-static void net_rows(Session *s,const SessionMenuItem *items,size_t count) {
-    for(size_t i=0;i<count;i++) {
-        char row[192];
-        snprintf(row,sizeof(row),"%-12s %s",items[i].key,mmm_local(s,items[i].en,items[i].ja));
-        session_menu_wrap(s,row);
-    }
-}
-
-#define NET_ROWS(s,...) do { \
-    const SessionMenuItem rows[]={__VA_ARGS__}; \
-    net_rows(s,rows,sizeof(rows)/sizeof(rows[0])); \
-} while(0)
-
 static int operation(Session *s,NetCockOperation action,uint32_t id,int scope) {
     OperationRequest *q=mmm_request(s,BOARD_NET_COCK);
     if(!q)return 0;
@@ -67,39 +54,41 @@ void net_cock_login(Session *s,const OperationResult *r) {
 int net_cock_prompt(Session *s) {
     const NetCockUi *u=nc_view(s);
     const MmmUi *m=&u->common;
-    if(m->input==INPUT_EDITOR && u->input!=NC_BODY_EDIT) {
-        mmm_say(s,"Write (Y/N/T/E/C/Q)> ","書込 (Y/N/T/E/C/Q)> ");return 1;
-    }
-    if(m->input==INPUT_EDITOR) {
-        mmm_say(s,"Editor (w: confirm)> ","編集 (w: 確認)> ");return 1;
+    if(m->input==INPUT_TITLE || m->input==INPUT_BODY || m->input==INPUT_EDITOR) {
+        DisplayScreen screen;
+        if(m->input==INPUT_TITLE)screen=DISPLAY_EDITOR_TITLE_PROMPT;
+        else if(m->input==INPUT_BODY)screen=DISPLAY_EDITOR_BODY_PROMPT;
+        else screen=u->input==NC_BODY_EDIT?DISPLAY_EDITOR_PROMPT:DISPLAY_EDITOR_CONFIRM_PROMPT;
+        session_display_menu_or_notice(s,screen,NULL);
+        return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(u->restore_mode || u->continuous)return 1;
+    DisplayScreen prompt;
     switch(u->input) {
-    case NC_TITLE_EDIT: mmm_say(s,"New title> ","新しい題名> ");return 1;
-    case NC_SUBSCRIPTION: session_display_menu_or_notice(s,DISPLAY_NET_SUBSCRIBE_PROMPT,NULL);return 1;
-    case NC_DELETE:
-        if(!session_display_emit(s,DISPLAY_DELETE_CONFIRM))
-            mmm_say(s,"Delete this item (y/N)> ","この項目を削除しますか (y/N)> ");
-        return 1;
+    case NC_TITLE_EDIT: prompt=DISPLAY_EDIT_ARTICLE_TITLE;break;
+    case NC_SUBSCRIPTION: prompt=DISPLAY_NET_SUBSCRIBE_PROMPT;break;
+    case NC_DELETE: prompt=DISPLAY_DELETE_CONFIRM;break;
     case NC_PASSWORD_OLD: mmm_say(s,"Current password> ","現在のパスワード> ");return 1;
     case NC_PASSWORD_NEW: mmm_say(s,"New password> ","新しいパスワード> ");return 1;
     case NC_PASSWORD_CONFIRM: mmm_say(s,"Confirm password> ","新しいパスワードの確認> ");return 1;
-    case NC_MAIL_TO: mmm_say(s,"Recipient> ","宛先> ");return 1;
-    case NC_VAULT_UPLOAD: mmm_say(s,"File description> ","ファイル説明> ");return 1;
-    default:break;
+    case NC_MAIL_TO: prompt=DISPLAY_DIALOG_MAIL_TO;break;
+    case NC_VAULT_UPLOAD: prompt=DISPLAY_FILE_DESCRIPTION;break;
+    default:
+        if(!s->core.user) { session_impl_queue_text(s,"ID> ");return 1; }
+        if(u->in_batch)prompt=DISPLAY_FILE_BATCH_PROMPT;
+        else if(u->input==NC_BOARD_SELECT)prompt=DISPLAY_BOARD_SELECT_PROMPT;
+        else if(m->screen==OPEN_SCREEN || m->screen==INDEX_SCREEN)prompt=DISPLAY_READER_PROMPT;
+        else if(m->screen==MAIL_SCREEN)prompt=DISPLAY_MAIL_PROMPT;
+        else if(m->screen==FILER_SCREEN)prompt=DISPLAY_VAULT_PROMPT;
+        else if(m->screen==CHAT_SCREEN)prompt=DISPLAY_CHAT_PROMPT;
+        else if(m->screen==GAMES_SCREEN)prompt=DISPLAY_GAME_PROMPT;
+        else if(m->screen==MANAGE_SCREEN)prompt=DISPLAY_MANAGE_PROMPT;
+        else prompt=u->mode?DISPLAY_COMMAND_PROMPT:DISPLAY_MAIN_PROMPT;
+        break;
     }
-    if(!s->core.user) { session_impl_queue_text(s,"ID> ");return 1; }
-    const char *prompt=u->mode?"> ":"Menu> ";
-    if(u->in_batch)prompt="Batch> ";
-    else if(u->input==NC_BOARD_SELECT)prompt="Board> ";
-    else if(m->screen==OPEN_SCREEN || m->screen==INDEX_SCREEN)prompt="Read> ";
-    else if(m->screen==MAIL_SCREEN)prompt="Mail> ";
-    else if(m->screen==FILER_SCREEN)prompt="PDS> ";
-    else if(m->screen==CHAT_SCREEN)prompt="Chat> ";
-    else if(m->screen==GAMES_SCREEN)prompt="Game> ";
-    else if(m->screen==MANAGE_SCREEN)prompt="Manage> ";
-    session_impl_queue_text(s,prompt);return 1;
+    session_display_menu_or_notice(s,prompt,NULL);
+    return 1;
 }
 
 static void command_help(Session *s) {
@@ -111,7 +100,7 @@ static void command_help(Session *s) {
 void net_cock_menu(Session *s,int requested) {
     const NetCockUi *u=nc_view(s);
     if(!s->core.user) {
-        session_display_menu_or_notice(s,DISPLAY_NET_SIGN_IN,NULL);
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
         return;
     }
     if(u->in_batch) {
@@ -458,13 +447,13 @@ static void batch_line(Session *s,NetInput c) {
         mmm_ui_filer_command(s,"batch",empty);
         u->close_after_batch=same(c.word,"O") && s->connection.zmodem_start;
     } else if(!*c.word || same(c.word,"L") || !strcmp(c.word,"?")) {
-        session_menu_heading(s,"Batch selection","一括転送対象");
+        DisplayMenuView view={.row_count=selection->count};
+        session_display_menu_or_notice(s,DISPLAY_BATCH_STATUS,&view);
         for(unsigned i=0;i<selection->count;i++) {
-            char line[64];snprintf(line,sizeof(line),"#%u  %s\r\n",selection->ids[i],selection->done[i]?mmm_local(s,"done","完了"):
-                                                  mmm_local(s,"pending","未転送"));
-            session_impl_queue_text(s,line);
+            const DisplayListRow row={.id=selection->ids[i],.transfer_done=selection->done[i]};
+            view.row=&row;
+            session_display_menu_or_notice(s,DISPLAY_BATCH_STATUS_ROW,&view);
         }
-        if(!selection->count)mmm_say(s,"Batch list is empty.\r\n","バッチ一覧は空です。\r\n");
         net_cock_menu(s,1);
     } else invalid(s);
 }
@@ -743,11 +732,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
     case NC_UDLIST: if(!mmm_ui_manage_command(s,"members",arg))invalid(s);break;
     case NC_REPORT: case NC_ACCESS: list_peers(s);break;
     case NC_EXCOM:
-        session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
-        NET_ROWS(s,{"FIND","Article search","記事検索"},{"DRAFT","Drafts","下書き"},
-            {"TOPIC","Topic board","伝言板"},{"TALK","One-line conference","一行会議"},
-            {"PDS","File board","プログラムボード"},{"GAMES","Door games","Doorゲーム"});
-        if(s->core.admin)NET_ROWS(s,{"ADMIN","Management","管理"});
+        session_display_menu_or_notice(s,DISPLAY_NET_EXTENSIONS,NULL);
         session_ui_menu_hint(s);
         break;
     case NC_HELP: net_cock_help(s,arg);break;

@@ -1,0 +1,4 @@
+一括転送対象
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@バッチ一覧は空です。
+@ENDIF@

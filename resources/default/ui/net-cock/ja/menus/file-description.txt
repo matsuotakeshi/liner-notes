@@ -1,0 +1,1 @@
+ファイル説明> @IF IS_MEMBER@@ENDIF@

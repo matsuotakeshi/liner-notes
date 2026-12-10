@@ -1786,6 +1786,8 @@ def check_activity_and_reading(root):
         "net-cock/en/lists/subscriptions-heading.txt": "NET subscriptions fixture\n",
         "net-cock/en/lists/subscription-row.txt": "Target ${ITEM_ID}: ${ITEM_TITLE}\n",
         "net-cock/en/reader/news-board.txt": "Scanning ${SCAN_POSITION}/${SCAN_TOTAL} #${ITEM_ID}\n",
+        "wani-bbs/en/menus/sign-in.txt": "Public welcome fixture\n",
+        "wani-bbs/en/menus/boards.txt": "Board directory fixture\n",
         "wani-bbs/en/reader/sequence-position.txt": "Window fixture ${SEQUENCE_AT}\n",
         "wani-bbs/en/lists/subscription-row.txt": "Subscribed fixture ${ITEM_ID} ${ITEM_TITLE}\n",
         "wani-bbs/en/notices/personal-file-replaced.txt": "Saved excerpt fixture\n",
@@ -1847,8 +1849,12 @@ def check_activity_and_reading(root):
 
     with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as client:
         client.until(b"Login> ")
+        assert b"Public welcome fixture" in client.cmd("?", b"Login> ")
         client.cmd("login viewer", b"Password> ")
         client.cmd(PASSWORD, b"/> ")
+        client.cmd("b", b"/board> ")
+        assert b"Board directory fixture" in client.cmd("?", b"/board> ")
+        client.cmd("cd /", b"/> ")
         assert b"Window fixture" in client.cmd("seqset", b"/> ")
         client.cmd("b #1", b"/board/1> ")
         client.cmd("S", b"/board/1> ")
