@@ -1100,6 +1100,8 @@ def check_connection_lists(root):
         assert b"Closed refusing" in choices and b"Task 1 " + receiver.encode() in choices, choices
         assert choices.count(b"Task ") == len(extras) + 2, choices  # Eight rows and the prompt.
         viewer.cmd("1", b"Telegram (21 characters) > ")
+        # The same connection keeps its chat send interval across UI switches.
+        time.sleep(.55)
         viewer.cmd("roster delivery", b"BIG> ")
         ready.until(b"CHAT PRIVATE FROM ")
         assert b"roster delivery" in ready.until(b"\r\n")
