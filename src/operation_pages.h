@@ -1,6 +1,7 @@
 #ifndef OPERATION_PAGES_H
 #define OPERATION_PAGES_H
 #include "article_core.h"
+#include "catalog_types.h"
 #include "mail_core.h"
 #include "member_core.h"
 #include "vault_query_core.h"
@@ -18,6 +19,11 @@ typedef struct {
     uint32_t id,next; size_t size;
     char text[OPERATION_FILE_TEXT_BYTES];
 } OperationFileText;
+typedef struct {
+    MailDraft draft;
+    /* Slots follow draft.attachments.ids. Zero ID means unavailable. */
+    MailFileInfo files[MAIL_ATTACH_MAX];
+} OperationMailDraft;
 /* Bounded, owned results copied only after Core authorization. No display-text
  * parsing, pointers into repositories, or extra unbounded body allocation. */
 typedef enum { OPERATION_PAGE_NONE,
@@ -52,7 +58,9 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_USERTABLE,
     OPERATION_PAGE_CONFERENCE,
     OPERATION_PAGE_MMM_SCANLIST,
-    OPERATION_PAGE_FILE_BOARD_INFO
+    OPERATION_PAGE_FILE_BOARD_INFO,
+    OPERATION_PAGE_MAIL_DRAFT,
+    OPERATION_PAGE_BOARD_SETTINGS
 } OperationPageKind;
 /* Retain the successful vault selection alongside its authorized page. */
 typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
@@ -68,6 +76,8 @@ typedef struct {
         ArticleAuditPage article_audit;
         MailPage mail;
         MailFilePage mail_files;
+        OperationMailDraft mail_draft;
+        CatalogConfig board_settings;
         MemberPage members;
         MemberProfilePage profiles;
         MemberProfile profile;

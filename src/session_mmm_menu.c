@@ -268,23 +268,6 @@ static void mmm_chat_panel(Session *s) {
     mmm_say(s,"Enter text to chat.\r\n","本文を入力して発言。\r\n");
 }
 
-void mmm_conference_panel(Session *s) {
-    static const MmmMenuRow rooms[]={
-        PAIR("Number or e","Enter room","部屋に入る","r","Rooms","部屋一覧"),
-        PAIR("n","Unread scan","未読巡回","a","Mark read","既読にする"),
-        ROW("q","Exit","終了")
-    };
-    static const MmmMenuRow room[]={
-        PAIR("/r","History","履歴","/n","Unread","未読"),
-        PAIR("/a","Mark read","既読にする","/l","Rooms","部屋一覧"),
-        ROW("/q","Exit","退出")
-    };
-    if(mmm_view(s)->conference_room) {
-        PANEL(s,"MMM / Line conference","MMM / 一行会議",room);
-        mmm_say(s,"Enter text to post.\r\n","本文を入力して発言。\r\n");
-    } else PANEL(s,"MMM / Line conference","MMM / 一行会議",rooms);
-}
-
 void mmm_manage_panel(Session *s) {
     static const MmmMenuRow rows[]={
         PAIR("info [BOARD]","Board info","ボード情報","audit [CURSOR]","Audit","操作履歴"),

@@ -55,6 +55,9 @@ static int render_mail_notice(Session *s,const BoardResult *r,SessionResultView 
         case 'W':screen=DISPLAY_RTBBS_MAIL_DRAFT_SAVED;break;
         case 'C':screen=DISPLAY_RTBBS_MAIL_DRAFT_DELETED;break;
         case 'U':screen=DISPLAY_RTBBS_MAIL_NOTIFY;break;
+        case 'A':screen=r->mail_detached?DISPLAY_RTBBS_MAIL_DETACHED:DISPLAY_RTBBS_MAIL_ATTACHED;
+            row.id=r->mail_attachment;break;
+        case 'X':screen=DISPLAY_RTBBS_MAIL_ATTACHMENT_DROPPED;row.id=r->mail_attachment;break;
         default:return 0;
         }
     }
@@ -109,6 +112,25 @@ int session_rtbbs_mail_scan_display(Session *s,SessionResultView result) {
     return 1;
 }
 
+static int render_mail_draft(Session *s,const OperationMailDraft *page) {
+    if(page->draft.attachments.count>MAIL_ATTACH_MAX)return 0;
+    char text[DISPLAY_OUTPUT_MAX];
+    size_t used=0;
+    for(unsigned i=0;i<page->draft.attachments.count;i++) {
+        const MailFileInfo *file=&page->files[i];
+        const DisplayListRow row={.id=file->id,.size=file->size,.title=file->name};
+        const DisplayScreen screen=file->id?DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT:DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING;
+        if(!session_display_render_menu(s,screen,&(DisplayMenuView){.row=&row},1,
+                                       text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    const DisplayListRow row={.id=page->draft.revision,.parent=page->draft.parent,
+        .recipient=page->draft.recipient,.title=page->draft.title};
+    if(!session_display_render_menu(s,DISPLAY_RTBBS_MAIL_DRAFT_DETAIL,&(DisplayMenuView){.row=&row},1,
+                                   text+used,sizeof(text)-used))return 0;
+    session_impl_queue_text(s,text);return 1;
+}
+
 static int render_mail(Session *s,SessionResultView result,int paginate) {
     if(!session_rtbbs_display_available(s) || result.status!=SESSION_RESULT_OK)return 0;
     const OperationPage *page=result.page;
@@ -129,7 +151,9 @@ static int render_mail(Session *s,SessionResultView result,int paginate) {
         DisplayListRow rows[DISPLAY_LIST_MAX];
         session_display_attachment_rows(data,rows);
         rendered=session_display_render_list(s,DISPLAY_ATTACHMENT_ROWS,view,rows,data->count,!paginate,text,sizeof(text));
-    } else return 0;
+    } else if(page->kind==OPERATION_PAGE_MAIL_DRAFT)
+        return render_mail_draft(s,&page->data.mail_draft);
+    else return 0;
     if(rendered)session_rtbbs_queue_display(s,text,paginate);
     return rendered;
 }
@@ -178,7 +202,7 @@ static void mail_list_request(const Session *s,BoardRequest *q) {
 
 void session_impl_mail_submit(Session *s,BoardRequest *q) {
     q->op='m';q->scope=rtbbs(s)->presentation.ui.enabled?(int)rtbbs(s)->presentation.ui.language+1:0;
-    if(q->action && strchr("ILRNT",q->action))session_rtbbs_submit_display(s,q);
+    if(q->action && strchr("ILRNTFO",q->action))session_rtbbs_submit_display(s,q);
     else session_impl_submit(s,q);
     rtbbs(s)->mail_state.mail_pending=s->core.pending;
 }

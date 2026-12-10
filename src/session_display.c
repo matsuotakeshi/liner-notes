@@ -196,7 +196,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_EDITOR_SEARCH_PROMPT || screen==DISPLAY_EDITOR_SEARCH_MATCHES ||
                             screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE ||
                             screen==DISPLAY_RTBBS_MAIL_COMPOSE || screen==DISPLAY_RTBBS_MAIL_UNAVAILABLE ||
-                            screen==DISPLAY_RTBBS_MAIL_STORAGE;
+                            screen==DISPLAY_RTBBS_MAIL_STORAGE || screen==DISPLAY_RTBBS_MAIL_DRAFT_DETAIL ||
+                            screen==DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT || screen==DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING ||
+                            screen==DISPLAY_RTBBS_MAIL_ATTACHED || screen==DISPLAY_RTBBS_MAIL_DETACHED;
     const int editor_talk=screen==DISPLAY_TALK_SELECT || screen==DISPLAY_TALK_BLOCKED ||
                           screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END;
     if(ui.editing && !editor_screen && !editor_talk)return 0;
@@ -210,7 +212,10 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         screen==DISPLAY_ADMIN_BOARD_CASCADE || screen==DISPLAY_ADMIN_MEMBER_REJECT ||
         screen==DISPLAY_ADMIN_APPLICATION_DELETE || screen==DISPLAY_ADMIN_MEMBER_DELETE ||
         screen==DISPLAY_RTBBS_APPLICATIONS_HEADING || screen==DISPLAY_RTBBS_APPLICATIONS_ROW ||
-        screen==DISPLAY_RTBBS_APPLICATIONS_FOOTER || screen==DISPLAY_RTBBS_MEMBER_SUSPENDED ||
+        screen==DISPLAY_RTBBS_APPLICATIONS_FOOTER || screen==DISPLAY_RTBBS_APPLICATION_DETAIL ||
+        screen==DISPLAY_RTBBS_APPLICATION_FIELD || screen==DISPLAY_RTBBS_APPLICATION_END ||
+        screen==DISPLAY_RTBBS_APPLICATION_UPDATED || screen==DISPLAY_RTBBS_ADMIN_PROFILE_SAVED ||
+        screen==DISPLAY_RTBBS_MEMBER_SUSPENDED ||
         screen==DISPLAY_RTBBS_MEMBER_RESUMED ||
         (screen==DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal!=3))) &&
        (!s->core.user || !s->core.admin))return 0;
@@ -284,8 +289,8 @@ int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
 }
 
-void session_display_menu_or_notice(Session *s,DisplayScreen screen) {
-    if(!session_display_emit(s,screen))
+void session_display_menu_or_notice(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
+    if(!session_display_emit_menu(s,screen,view))
         session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
 }
 

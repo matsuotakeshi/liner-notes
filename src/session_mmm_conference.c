@@ -10,17 +10,7 @@ static void conference_notice(Session *s,DisplayScreen screen,const char *en,con
 
 void mmm_conference_menu(Session *s) {
     const DisplayMenuView view={.conference_room=mmm_view(s)->conference_room};
-    if(session_display_emit_menu(s,DISPLAY_TALK_MENU,&view))return;
-    if(s->ui_binding.active==session_ui_mmm()) { mmm_conference_panel(s);return; }
-    session_menu_heading(s,"Line conference","一行会議");
-    if(mmm_view(s)->conference_room) {
-        mmm_say(s,"Enter text to post.\r\n","本文を入力して発言。\r\n");
-        SESSION_MENU_ITEMS(s,2,{"/r","History","履歴"},{"/n","Unread","未読"},{"/a","Mark read","既読にする"},
-            {"/l","Rooms","部屋一覧"},{"/q","Exit","終了"});
-    } else {
-        SESSION_MENU_ITEMS(s,2,{"Number or e","Enter room","番号・e で入室"},{"r","Rooms","部屋一覧"},
-            {"n","Unread scan","未読巡回"},{"a","Mark read","既読にする"},{"q","Exit","終了"});
-    }
+    session_display_menu_or_notice(s,DISPLAY_TALK_MENU,&view);
 }
 
 static int submit(Session *s,ConferenceAction action,uint32_t room,uint32_t cursor,const char *text) {

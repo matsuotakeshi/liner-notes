@@ -14,7 +14,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=167 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=168 };
 
 typedef struct {
     char *source;
@@ -198,6 +198,22 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RTBBS_APPLICATIONS_HEADING]="lists/applications-heading.txt",
     [DISPLAY_RTBBS_APPLICATIONS_ROW]="lists/application-row.txt",
     [DISPLAY_RTBBS_APPLICATIONS_FOOTER]="lists/applications-footer.txt",
+    [DISPLAY_RTBBS_MAIL_DRAFT_DETAIL]="reader/mail-draft-detail.txt",
+    [DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT]="reader/mail-draft-attachment.txt",
+    [DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING]="reader/mail-attachment-missing.txt",
+    [DISPLAY_RTBBS_MAIL_ATTACHED]="notices/mail-attached.txt",
+    [DISPLAY_RTBBS_MAIL_DETACHED]="notices/mail-detached.txt",
+    [DISPLAY_RTBBS_MAIL_ATTACHMENT_DROPPED]="notices/mail-attachment-dropped.txt",
+    [DISPLAY_RTBBS_APPLICATION_DETAIL]="reader/application-heading.txt",
+    [DISPLAY_RTBBS_APPLICATION_FIELD]="reader/application-field.txt",
+    [DISPLAY_RTBBS_APPLICATION_END]="reader/application-end.txt",
+    [DISPLAY_RTBBS_APPLICATION_UPDATED]="notices/application-updated.txt",
+    [DISPLAY_RTBBS_ADMIN_PROFILE_SAVED]="notices/admin-profile-saved.txt",
+    [DISPLAY_RTBBS_BOARD_INFO]="reader/board-settings.txt",
+    [DISPLAY_RTBBS_BOARD_UPDATED]="notices/board-updated.txt",
+    [DISPLAY_RTBBS_SIGOP_SET]="notices/sigop-updated.txt",
+    [DISPLAY_RTBBS_SIGOP_GROUP]="notices/sigop-group-saved.txt",
+    [DISPLAY_RTBBS_BOARD_GROUP]="notices/board-group-moved.txt",
     [DISPLAY_HELP_INDEX]="help/index.txt", [DISPLAY_FILE_BATCH_MENU]="menus/file-batch.txt",
     [DISPLAY_GAME_ROW]="menus/game-row.txt", [DISPLAY_GAME_EMPTY]="menus/game-empty.txt",
     [DISPLAY_GAME_PROMPT]="menus/game-prompt.txt",
@@ -513,6 +529,7 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[164]=(DisplayValue){"APPLICATION_REMOVED",DISPLAY_FLAG,{.flag=view->menu.member_removal==2}};
     values[165]=(DisplayValue){"MEMBER_RETIRED",DISPLAY_FLAG,{.flag=view->menu.member_removal==3}};
     values[166]=(DisplayValue){"MEMBER_DELETED",DISPLAY_FLAG,{.flag=view->menu.member_removal==4}};
+    values[167]=(DisplayValue){"WIDE_MENU",DISPLAY_FLAG,{.flag=view->caps.width>=79}};
 }
 
 void display_resources_free(DisplayResources *catalog) {
@@ -785,10 +802,19 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 }
 
 static int stock_menu(const char *ui,DisplayScreen screen) {
+    if(!strcmp(ui,"common") || !strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
-    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_DIRECT_MENU || screen==DISPLAY_VS_DIRECT_HELP ||
-        screen==DISPLAY_VS_BOARD_PREFS || screen==DISPLAY_VS_FILE_FINDER || screen==DISPLAY_FILE_BATCH_MENU);
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_COMMAND_HELP ||
+        screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
+        screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
+        screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
+    return !strcmp(ui,"vs") && (screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST ||
+        screen==DISPLAY_BOARD_MENU || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
+        screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
+        screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
+        screen==DISPLAY_VS_NEWS_MENU || screen==DISPLAY_VS_POINTER || screen==DISPLAY_VS_POINTER_DATE ||
+        screen==DISPLAY_VS_DIRECT_MENU || screen==DISPLAY_VS_DIRECT_HELP || screen==DISPLAY_VS_BOARD_PREFS ||
+        screen==DISPLAY_VS_FILE_FINDER || screen==DISPLAY_FILE_BATCH_MENU);
 }
 
 static int load_catalog(DisplayResources **out,const char *standard,const char *local,
@@ -826,13 +852,12 @@ static int load_catalog(DisplayResources **out,const char *standard,const char *
     for(size_t layer=0;layer<2;layer++) {
         if(!roots[layer])continue;
         for(size_t ui=0;ui<=ui_count;ui++) {
-            if(stock_only && ui==ui_count)continue;
             char directory[40];
             if(ui==ui_count)strcpy(directory,"common");
             else snprintf(directory,sizeof(directory),"ui/%s",uis[ui]);
             for(size_t lang=0;lang<next->language_count;lang++)
                 for(DisplayScreen screen=0;screen<=DISPLAY_LANGUAGE_CHANGED;screen++)
-                    if((!stock_only || stock_menu(uis[ui],screen)) &&
+                    if((!stock_only || stock_menu(ui==ui_count?"common":uis[ui],screen)) &&
                        !load_resource(next,roots[layer],directory,layer,ui,lang,screen)) {
                         display_resources_free(next);
                         return 0;
@@ -850,7 +875,7 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
 }
 
 int display_resources_load_stock(DisplayResources **out,const char *program) {
-    static const char *const uis[]={"mash","net-cock","vs"};
+    static const char *const uis[]={"mash","mmm","net-cock","vs"};
     static const char *const installed[]={"/usr/local/share/liner-notes/display",
         "/usr/share/liner-notes/display","/opt/liner-notes/share/liner-notes/display",
         "/usr/pkg/share/liner-notes/display"};

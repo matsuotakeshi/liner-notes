@@ -131,10 +131,15 @@ static void catalog_group_execute(const BoardRequest *q,BoardResult *r) {
     CatalogGroupOutcome result=q->action=='G'?catalog_group_delegate(&actor,q->number,q->cursor):
         catalog_group_move(&actor,q->number,q->cursor,q->audit_actor,&change);
     if(result!=GROUP_CORE_OK) { catalog_group_result(result,r);return; }
-    if(q->action=='G') { strcpy(r->text,"SIGOP GROUP SAVED\r\n");return; }
+    if(q->action=='G') {
+        r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP,q->number,q->cursor};
+        strcpy(r->text,"SIGOP GROUP SAVED\r\n");return;
+    }
     for(uint32_t u=1;u<=change.through;u++)vault_worker_account(u,moderation_epoch(u));
     r->all_accounts_changed=1;r->board_refresh=1;r->password_changed=1;
-    r->account_epoch=change.actor_epoch;strcpy(r->text,"BOARD GROUP MOVED\r\n");
+    r->account_epoch=change.actor_epoch;
+    r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP,q->number,q->audit_actor};
+    strcpy(r->text,"BOARD GROUP MOVED\r\n");
 }
 static void article_management_result(ArticleOutcome result,BoardResult *r) {
     switch(result) {
@@ -216,7 +221,11 @@ static void advanced_execute(const BoardRequest *q,BoardResult *r) {
         ApplicationNoteField field=!strcmp(q->title,"FROMBBS")?APPLICATION_FROM_BBS:
                                    !strcmp(q->title,"SYSOPNOTE")?APPLICATION_SYSOP_NOTE:(ApplicationNoteField)-1;
         MemberOutcome result=member_core_application_set(&actor,q->number,field,q->body);
-        if(result!=MEMBER_CORE_OK)member_result(result,r);else strcpy(r->text,"APPLICATION SAVED\r\n");
+        if(result!=MEMBER_CORE_OK)member_result(result,r);
+        else {
+            r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_APPLICATION,q->number,0};
+            strcpy(r->text,"APPLICATION SAVED\r\n");
+        }
         return;
     }
 invalid:(r->feedback.failed=1,strcpy(r->text,"ERR command\r\n"));return;

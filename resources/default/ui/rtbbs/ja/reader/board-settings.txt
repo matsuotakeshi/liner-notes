@@ -1,0 +1,5 @@
+ボード ${ITEM_ID} / ${ITEM_TITLE}
+親ボード: ${ROW_PARENT_ID}
+閲覧: ${ROW_BEFORE}
+投稿: ${ROW_AFTER}
+${ROW_DESCRIPTION}

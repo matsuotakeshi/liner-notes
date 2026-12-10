@@ -159,7 +159,7 @@ static void numbered_menu(Session *s,NetMenu menu) {
 }
 
 static void command_help(Session *s) {
-    session_display_menu_or_notice(s,DISPLAY_NET_COMMAND_HELP);
+    session_display_menu_or_notice(s,DISPLAY_NET_COMMAND_HELP,NULL);
     mmm_extensions_hint(s);
     session_ui_menu_hint(s);
 }
@@ -173,62 +173,28 @@ void net_cock_menu(Session *s,int requested) {
         return;
     }
     if(u->in_batch) {
-        session_menu_heading(s,"Batch download","一括転送");
-        NET_ROWS(s,{"Y","Start transfer","転送開始"},{"O","Close after success","成功後に切断"},
-            {"D ID","Remove a file","ファイルを除外"},{"L","List selection","選択一覧"},
-            {"C","Clear selection","選択を消去"},{"N","Back","戻る"});
+        session_display_menu_or_notice(s,DISPLAY_FILE_BATCH_MENU,NULL);
         return;
     }
     if(u->input==NC_BOARD_SELECT || u->common.screen==NOTES_SCREEN) {
-        DisplayMenuView view={.reading={.parent=u->common.parent!=0,.more=u->common.next!=0,
+        const DisplayMenuView view={.reading={.parent=u->common.parent!=0,.more=u->common.next!=0,
             .children=u->common.listed_groups}};
-        if(mmm_display_submenu(s,DISPLAY_BOARD_LIST,&view))return;
-        NET_ROWS(s,{"Number","Select board","ボードを選択"});
-        if(u->common.listed_groups) {
-            if(u->common.parent)NET_ROWS(s,{"GROUP N","Open child boards by row","行番号で子ボードを開く"});
-            else NET_ROWS(s,{"A-O","Open group","グループを開く"});
-        }
-        NET_ROWS(s,{".","Show board list","ボード一覧"});
-        if(u->common.next)NET_ROWS(s,{"more","Next page","次ページ"});
-        NET_ROWS(s,{"0","Parent / back","上位／戻る"});
+        session_display_menu_or_notice(s,DISPLAY_BOARD_LIST,&view);
         return;
     }
     if(mmm_custom_submenu(s,u->common.screen))return;
     switch(u->common.screen) {
-    case MAIN_SCREEN: break;
+    case MAIN_SCREEN:break;
     case OPEN_SCREEN: case INDEX_SCREEN:
-        session_menu_heading(s,"NET-COCK | Read board","NET-COCK | ボード読書");
-        NET_ROWS(s,{"R / Enter","Read body; advance","本文を読んで次へ"},{"V","Read continuously","連続して読む"},
-            {"A","Titles with names","題名と投稿者名"},{"L","Title list","題名一覧"},{"more","More titles","題名一覧の続き"},
-            {"N / B","Next / previous","次／前"},{"T / E","First / last","先頭／末尾"},
-            {"Number","Select article","記事番号で選択"},{"P","Reply to current","現在の記事に返信"},
-            {"F","Reply to last read","最後に読んだ記事に返信"},{"U","Go to reply source","返信元へ移動"},{"I","Return from reply source","移動前の記事へ戻る"},
-            {"W","Write","新規投稿"},{"D","Request deletion","削除を確認"},{"Q","Exit","終了"});
-        if(u->common.board_has_children)NET_ROWS(s,{"GROUP","Child boards","子ボード"});
+        session_display_menu_or_notice(s,DISPLAY_READER_MENU,&(DisplayMenuView){
+            .reading={.children=u->common.board_has_children}});
         return;
-    case MAIL_SCREEN:
-        session_menu_heading(s,"NET-COCK | Mail board","NET-COCK | メールボード");
-        NET_ROWS(s,{"A / L","Inbox","受信箱"},{"R [ID]","Read","読む"},{"N / B","Next / previous","次／前"},
-            {"T / E","First / last","先頭／末尾"},{"P / F","Reply: current / last","現在／最後に読んだメールへ返信"},
-            {"W [user]","Write mail","メールを書く"},{"D","Request deletion","削除を確認"},{"Q","Back","戻る"});
-        mmm_extensions_hint(s);return;
-    case FILER_SCREEN:
-        session_menu_heading(s,"NET-COCK | Program board","NET-COCK | プログラムボード");
-        NET_ROWS(s,{"A / L","List files","ファイル一覧"},{"R [ID]","File details","ファイル情報"},
-            {"X [ID]","XMODEM download","XMODEMで取得"},{"Y [ID]","YMODEM download","YMODEMで取得"},
-            {"Z [ID]","ZMODEM download","ZMODEMで取得"},{"S [ID]","Add to batch","一括対象に追加"},
-            {"BATCH","Batch download","一括転送"},{"W","Upload","登録"},{"Q","Back","戻る"});
-        mmm_extensions_hint(s);return;
-    case CHAT_SCREEN:
-        session_menu_heading(s,"NET-COCK | Chat","NET-COCK | チャット");
-        NET_ROWS(s,{".L","Connections","回線一覧"},{".P LINE","Private message (add text)","個別送信（本文を続ける）"},
-            {".C TEXT","Call SYSOP","SYSOP呼び出し"},{".T / .B","Send chat text","チャット発言"},
-            {".S / .O","Unmute / mute line","回線ミュートを解除／設定"},
-            {".?","Chat help","チャットの操作案内"},{".Q","Leave","退室"});
-        return;
-    case GAMES_SCREEN: mmm_say(s,"Number: start / 0: exit\r\n","番号 起動 / 0 戻る\r\n");return;
-    case MANAGE_SCREEN: mmm_manage_menu(s);return;
-    case TALK_SCREEN: mmm_conference_menu(s);return;
+    case MAIL_SCREEN:session_display_menu_or_notice(s,DISPLAY_MAIL_MENU,NULL);return;
+    case FILER_SCREEN:session_display_menu_or_notice(s,DISPLAY_FILES_MENU,NULL);return;
+    case CHAT_SCREEN:session_display_menu_or_notice(s,DISPLAY_CHAT_MENU,NULL);return;
+    case GAMES_SCREEN:session_display_menu_or_notice(s,DISPLAY_GAMES_MENU,NULL);return;
+    case MANAGE_SCREEN:mmm_manage_menu(s);return;
+    case TALK_SCREEN:mmm_conference_menu(s);return;
     default:return;
     }
     if(u->mode) {
@@ -255,9 +221,7 @@ void net_cock_menu(Session *s,int requested) {
 }
 
 void net_cock_write_menu(Session *s) {
-    session_menu_heading(s,"NET-COCK | Confirm write","NET-COCK | 書き込み確認");
-    NET_ROWS(s,{"Y / Enter","Post","確定"},{"N","Discard","破棄"},{"T","Change title","題名を変更"},
-        {"E","Edit body","本文を編集"},{"C","Preview","内容を確認"},{"Q","Save draft","下書きに保存"});
+    session_display_menu_or_notice(s,DISPLAY_EDITOR_CONFIRM,NULL);
 }
 
 void net_cock_help(Session *s,const char *topic) { (void)topic;net_cock_menu(s,1); }

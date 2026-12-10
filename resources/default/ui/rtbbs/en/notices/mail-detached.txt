@@ -1,0 +1,1 @@
+Detached attachment #${ITEM_ID}.

@@ -1,7 +1,10 @@
 @STYLE TITLE@VS | Main@RESET@
 [News and files]
-  N   Step through news@COL 34@  NA  Read all news
+@IF WIDE_MENU@  N  Step through news@COL 25@ | NA  Read all news@COL 50:79@ | P  All-board pointer
+@IF HAS_VAULT@  NF New files by date
+@ENDIF@@ELSE@  N   Step through news@COL 34@  NA  Read all news
 @IF HAS_VAULT@  NF  New files by date@ENDIF@@COL 34@  P   All-board pointer
+@ENDIF@
 [Communication]
 @IF HAS_CHAT@  C   Chat@COL 34@  /T  Telegram
 @ENDIF@  /W  Connections

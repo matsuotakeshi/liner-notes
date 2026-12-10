@@ -106,9 +106,13 @@ MASHのオンライン操作は `menus/online.txt` と `menus/online-prompt.txt`
 
 権限表示は `notices/member-rights.txt` に `${ITEM_ID}`、`${MEMBER_LEVEL}`、`${ROW_GROUP}` と、承認待ち・利用停止の状態 `MEMBER_PENDING`・`MEMBER_SUSPENDED` を渡す。入会申請一覧の書式は `lists/applications-heading.txt`、`lists/application-row.txt`、`lists/applications-footer.txt`。一覧は管理者にだけ描画し、会員操作の結果は従来の認可を通ったものだけ表示する。変更の確定やRAW応答は既存の操作に従う。
 
+下書きの詳細は `reader/mail-draft-detail.txt` を使う。`${ITEM_ID}` は下書きの版、`${ROW_PARENT_ID}` は返信元、`${ROW_RECIPIENT}` は宛先、`${ITEM_TITLE}` は件名。添付行は `reader/mail-draft-attachment.txt` を使い、利用できない添付は `reader/mail-attachment-missing.txt` を使う。下書きの照会と再開で同じ詳細書式を使う。下書き本文は従来どおり編集画面で確認する。設定・解除・削除の結果は `notices/mail-attached.txt`、`mail-detached.txt`、`mail-attachment-dropped.txt` を使う。
+
+入会申請の詳細は `reader/application-heading.txt`、`application-field.txt`、`application-end.txt` を使う。項目行に渡す `${ROW_ACTION_LABEL}` は項目名、`${ROW_DESCRIPTION}` は認可済みの値。 `notices/application-updated.txt` と `admin-profile-saved.txt` で編集結果を変更できる。 `reader/board-settings.txt` では `${ROW_BEFORE}` と `${ROW_AFTER}` が閲覧ACLと投稿ACL、`${ROW_PARENT_ID}` が親ボード番号を示す。ボード更新・担当者指定・グループ設定は `notices/board-updated.txt`、`sigop-updated.txt`、`sigop-group-saved.txt`、`board-group-moved.txt` を使う。
+
 ## 移行済みメニューの配布ファイル
 
-MASHのオンライン操作、NET-COCKのコマンド方式HELP、VSのダイレクト書き込み・ボード設定・検索・一括転送のメニューは外部ファイルから描画する。局で指定した表示セットに画面がない場合、この範囲だけ実行ファイルに隣接するインストール用データ、ソースツリーの `resources/default`、OSの標準データディレクトリを探す。起動時に検査する。配布ファイルも欠落・破損した場合は短い障害案内を表示し、既存のキー入力と画面からの復帰は利用できる。
+MASHのオンライン操作、NET-COCKのコマンド方式HELP・掲示板・読書・メール・ファイル・チャット・一括転送・書き込み確認、VSの主画面・各機能メニュー、一行会議の部屋選択・入室中のメニューは外部ファイルから描画する。VSの `WIDE_MENU` は80桁以上で三列表示を選ぶ条件。局で指定した表示セットに画面がない場合、この範囲だけ実行ファイルに隣接するインストール用データ、ソースツリーの `resources/default`、OSの標準データディレクトリを探す。起動時に検査する。配布ファイルも欠落・破損した場合は短い障害案内を表示し、既存のキー入力と画面からの復帰は利用できる。
 
 ## 配色
 

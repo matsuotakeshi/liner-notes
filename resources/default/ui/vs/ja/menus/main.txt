@@ -1,7 +1,10 @@
 @STYLE TITLE@VS | 主メニュー@RESET@
 [ニュース・新着]
-  N   ニュース逐次読み@COL 34@  NA  ニュース一気読み
+@IF WIDE_MENU@  N  ニュース逐次読み@COL 25@ | NA  ニュース一気読み@COL 50:79@ | P  全ボードのポインタ
+@IF HAS_VAULT@  NF 日付別新着ファイル
+@ENDIF@@ELSE@  N   ニュース逐次読み@COL 34@  NA  ニュース一気読み
 @IF HAS_VAULT@  NF  日付別新着ファイル@ENDIF@@COL 34@  P   全ボードのポインタ
+@ENDIF@
 [通信]
 @IF HAS_CHAT@  C   チャット@COL 34@  /T  電報
 @ENDIF@  /W  回線一覧

@@ -129,7 +129,6 @@ int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
 void mmm_ui_choice_panel(Session *,const char *const *,unsigned);
-void mmm_conference_panel(Session *);
 void mmm_conference_enter(Session *,const char *);
 int mmm_conference_line(Session *,char *);
 void mmm_conference_result(Session *,const ConferenceReply *);

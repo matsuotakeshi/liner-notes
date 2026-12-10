@@ -861,11 +861,11 @@ static void extra_execute(const BoardRequest *q,BoardResult *r) {
 static const char *mail_text(const BoardRequest *q,MessageId id,const char *raw) { return q->scope?message_text(q->scope==2?LANGUAGE_EN:LANGUAGE_JA,id):raw; }
 int mail_repository_enabled(void) { return board_feature_enabled("mail"); }
 int mail_repository_buffer_save(uint32_t user,const char *body) { return profile_set(user,PROFILE_BUFFER,body)==1; }
-static size_t mail_attachment_text(const BoardRequest *q,uint32_t id,char *out,size_t size,OperationContent *content) {
+static size_t mail_attachment_text(const BoardRequest *q,uint32_t id,char *out,size_t size,MailFileInfo *view) {
     MailActor actor={q->user,q->user_epoch};MailFileInfo info;
     if(mail_core_attachment_info(&actor,id,&info)!=MAIL_CORE_OK)
         return (size_t)snprintf(out,size,"%s",mail_text(q,MSG_MAIL_ATTACHMENT_MISSING,"MAIL ATTACHMENT unavailable\r\n"));
-    if(content && content->file_count<MAIL_ATTACH_MAX)content->files[content->file_count++]=info;
+    if(view)*view=info;
     return (size_t)snprintf(out,size,mail_text(q,MSG_MAIL_ATTACHMENT_INFO,"MAIL ATTACHMENT %u SIZE %u NAME %s\r\n"),info.id,info.size,info.name);
 }
 static void mail_result(const BoardRequest *q,MailOutcome result,BoardResult *r) {
@@ -970,7 +970,7 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='A') {
         MailOutcome result=mail_core_attachment_select(&actor,&q->mail_attachments,id,!!q->cursor,&r->mail_attachments);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
-        r->mail_attachment=id;r->mail_to=q->user;
+        r->mail_attachment=id;r->mail_to=q->user;r->mail_detached=q->cursor!=0;
         snprintf(r->text,sizeof(r->text),q->cursor?mail_text(q,MSG_MAIL_ATTACHMENT_DETACHED,"MAIL ATTACHMENT DETACHED %u\r\n"):mail_text(q,MSG_MAIL_ATTACHMENT_SET,"MAIL ATTACHMENT %u\r\n"),id);return;
     }
     if(q->action=='I') {
@@ -988,6 +988,7 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='X') {
         MailOutcome result=mail_core_attachment_drop(&actor,id);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
+        r->mail_attachment=id;
         snprintf(r->text,sizeof(r->text),mail_text(q,MSG_MAIL_ATTACHMENT_DROPPED,"MAIL ATTACHMENT REMOVED %u\r\n"),id);return;
     }
     if(q->action=='U') {
@@ -1008,9 +1009,12 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
         }
         r->mail_revision=draft.revision;r->mail_attachments=draft.attachments;
         if(resume) { r->mail_to=draft.to;r->mail_parent=draft.parent;strcpy(r->draft_title,draft.title); }
-        size_t offset=0;for(unsigned i=0;i<draft.attachments.count;i++)
+        OperationMailDraft detail={.draft=draft};
+        size_t offset=0;
+        for(unsigned i=0;i<draft.attachments.count;i++)
             offset+=mail_attachment_text(q,draft.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,
-                                         q->structured && resume?&r->content:NULL);
+                                         q->structured?&detail.files[i]:NULL);
+        OPERATION_PAGE(r,MAIL_DRAFT,mail_draft,detail);
         snprintf(r->text+offset,sizeof(r->text)-offset,mail_text(q,MSG_MAIL_DRAFT_INFO,"MAIL DRAFT %u TO %s REPLY %u TITLE %s\r\n"),draft.revision,draft.recipient,draft.parent,draft.title);return;
     }
     if(q->action=='C') {
@@ -1052,7 +1056,13 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
         const MailSummary *m=&item.message;
         if(q->structured && m->id) { r->content.kind=2;r->content.state=m->read;r->content.id=m->id;r->content.parent=m->parent;r->content.sender=m->sender;r->content.recipient=m->recipient;r->content.at=m->time;r->content.size=strlen(r->draft_body);
             snprintf(r->content.author,sizeof(r->content.author),"%s",m->from);snprintf(r->content.recipient_name,sizeof(r->content.recipient_name),"%s",m->to);snprintf(r->content.title,sizeof(r->content.title),"%s",m->title);r->mail_attachments=item.attachments; }
-        size_t offset=0;for(unsigned i=0;i<item.attachments.count;i++)offset+=mail_attachment_text(q,item.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,q->structured?&r->content:NULL);
+        size_t offset=0;
+        for(unsigned i=0;i<item.attachments.count;i++) {
+            MailFileInfo info={0};
+            offset+=mail_attachment_text(q,item.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,
+                                         q->structured?&info:NULL);
+            if(info.id && r->content.file_count<MAIL_ATTACH_MAX)r->content.files[r->content.file_count++]=info;
+        }
         snprintf(r->text+offset,sizeof(r->text)-offset,mail_text(q,MSG_MAIL_ITEM,"MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),m->id,m->from,m->to,(unsigned)m->read,m->parent,m->title,r->draft_body);return;
     }
     if(q->action=='D' || q->action=='K') {
@@ -1449,8 +1459,10 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(q->action=='A') {
             MemberActor actor={q->user,q->user_epoch};
             MemberOutcome result=member_core_profile_admin_set(&actor,q->cursor,q->number,q->body);
-            if(result==MEMBER_CORE_OK)strcpy(r->text,"PROFILE SAVED\r\n");
-            else member_result(result==MEMBER_CORE_EXTRAS_STORAGE?MEMBER_CORE_PROFILE_EDIT:result,r);
+            if(result==MEMBER_CORE_OK) {
+                r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE,q->cursor,0};
+                strcpy(r->text,"PROFILE SAVED\r\n");
+            } else member_result(result==MEMBER_CORE_EXTRAS_STORAGE?MEMBER_CORE_PROFILE_EDIT:result,r);
             return;
         }
         MemberActor actor={q->user,q->user_epoch};

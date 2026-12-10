@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "app_limits.h"
+#include "catalog_types.h"
 int catalog_under(uint32_t,uint32_t);
 int catalog_group(uint32_t,unsigned);
 int catalog_replace_group(uint32_t,uint32_t,unsigned,unsigned);
@@ -10,10 +11,6 @@ int catalog_sigop(uint32_t board,uint32_t user);
 int catalog_manage(uint32_t board,uint32_t user);
 int catalog_role_set(uint32_t board,uint32_t user,uint32_t actor,uint32_t *previous);
 /* Worker-owned persistence boundary; outputs own all strings. No UI text. */
-typedef struct {
-    uint32_t id,parent;
-    char read_acl[256],write_acl[256],title[81],description[321];
-} CatalogConfig;
 typedef struct {
     uint32_t sequence,actor,board;uint64_t time;char specification[1024];
 } CatalogChange;

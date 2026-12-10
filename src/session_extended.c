@@ -66,7 +66,9 @@ int session_impl_extended_command(Session *s,char *line) {
         if(!session_impl_number_arg(line+(set?15:12),&q.number,&tail)) { session_impl_emit(s,"ERR command\r\n");return 1; }
         q.action='A';if(set) { if(*tail!=' ') { session_impl_emit(s,"ERR command\r\n");return 1; }const char *field=++tail,*space=strchr(field,' ');size_t n=space?(size_t)(space-field):strlen(field);if(!n || n>32 || (space && strlen(space+1)>320)) { session_impl_emit(s,"ERR command\r\n");return 1; }memcpy(q.title,field,n);if(space)strcpy(q.body,space+1);int f=profile_field(q.title);if(f>=0) { q.op=')';q.action='A';q.cursor=q.number;q.number=(uint32_t)f; }else q.action='a'; }
         else if(*tail) { session_impl_emit(s,"ERR command\r\n");return 1; }
-        session_impl_submit(s,&q);return 1;
+        if(set)session_impl_submit(s,&q);
+        else session_rtbbs_submit_display(s,&q);
+        return 1;
     }
     if(!strncmp(line,"ZMAILDOWNLOADALL ",17)) { rtbbs(s)->mail_state.mail_batch_protocol=0;BoardRequest q={0};q.op='}';q.action='B';const char *tail;if(!s->connection.zmodem_available || !s->connection.binary_allowed || !session_impl_number_arg(line+17,&q.number,&tail) || *tail) { session_impl_emit(s,"ERR command or transfer unavailable\r\n");return 1; }session_impl_submit(s,&q);return 1; }
 

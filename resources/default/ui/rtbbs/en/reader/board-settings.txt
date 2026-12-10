@@ -1,0 +1,5 @@
+Board ${ITEM_ID} / ${ITEM_TITLE}
+Parent: ${ROW_PARENT_ID}
+Read: ${ROW_BEFORE}
+Post: ${ROW_AFTER}
+${ROW_DESCRIPTION}

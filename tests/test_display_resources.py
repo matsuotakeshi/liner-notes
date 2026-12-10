@@ -1514,10 +1514,22 @@ def check_mail_admin_and_stock(root):
         for name in ("operator", "recipient", "viewer"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True)
+        payload = b"private draft attachment"
+        digest = hashlib.sha256(payload).hexdigest()
+        uploads = []
+        for user, name in (("operator", "draft-owned.bin"), ("operator", "discard.bin"),
+                           ("viewer", "viewer-owned.bin")):
+            with closing(MailConnector("127.0.0.1", server.port, user, PASSWORD)) as transfer:
+                ident = transfer.begin(len(payload), digest, name, "")
+                transfer.write(ident, 0, payload)
+                transfer.finish(ident)
+                uploads.append(ident)
+        owned, discard, foreign = uploads
     put(root, "admins", "1\n")
     with closing(Server(runtime, board, members=members, admins=admins,
                         options=["--registration", "approval"])) as server:
         with closing(Raw(server.port)) as pending:
+            pending.sock.settimeout(20)
             pending.send(b"REGISTER waiting\n")
             pending.expect(b"PASSWORD")
             pending.send((PASSWORD + "\n").encode())
@@ -1539,6 +1551,18 @@ def check_mail_admin_and_stock(root):
         "notices/member-removed.txt": "@IF APPLICATION_REJECTED@Rejected fixture ${ITEM_ID}\n@ENDIF@",
         "lists/applications-heading.txt": "Applications fixture\n",
         "lists/application-row.txt": "Applicant ${ITEM_ID}: ${ITEM_TITLE}\n",
+        "reader/mail-draft-detail.txt": "Draft ${ITEM_ID}: ${ROW_RECIPIENT} ${ITEM_TITLE}\n",
+        "reader/mail-draft-attachment.txt": "Draft file ${ITEM_ID}: ${ITEM_TITLE}\n",
+        "notices/mail-attached.txt": "Attached fixture ${ITEM_ID}\n",
+        "notices/mail-detached.txt": "Detached fixture ${ITEM_ID}\n",
+        "notices/mail-attachment-dropped.txt": "Dropped fixture ${ITEM_ID}\n",
+        "reader/application-heading.txt": "Review ${ITEM_ID}: ${ITEM_TITLE}\n",
+        "reader/application-field.txt": "Field ${ROW_ACTION_LABEL}= ${ROW_DESCRIPTION}\n",
+        "notices/application-updated.txt": "Updated review ${ITEM_ID}\n",
+        "notices/admin-profile-saved.txt": "Updated profile ${ITEM_ID}\n",
+        "reader/board-settings.txt": "Catalog ${ITEM_ID}/${ROW_PARENT_ID} ${ITEM_TITLE} ${ROW_BEFORE} ${ROW_AFTER}\n",
+        "notices/board-updated.txt": "Updated catalog ${ITEM_ID}\n",
+        "notices/sigop-updated.txt": "Updated SIGOP ${ITEM_ID}/${ROW_PARENT_ID}\n",
     }
     for path, data in assets.items():
         put(local, "ui/rtbbs/en/" + path, data)
@@ -1563,6 +1587,16 @@ def check_mail_admin_and_stock(root):
         assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
         assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
         assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
+        assert b"Updated review 4" in admin.cmd("APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}")
+        assert b"Updated profile 4" in admin.cmd("APPLICATIONSET 4 MACHINE Fixture")
+        detail = admin.cmd("APPLICATION 4")
+        assert b"Review 4: waiting" in detail and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail, detail
+        denied = viewer.cmd("APPLICATION 4")
+        assert b"Administrator privileges are required." in denied and b"Private" not in denied, denied
+        assert b"Updated catalog 2" in admin.cmd("BOARDSET 2|1|all|member|Review board|Fixture")
+        assert b"Catalog 2/1 Review board all member" in admin.cmd("BOARDINFO 2")
+        assert b"Updated SIGOP 2/2" in admin.cmd("SIGOP 2 2")
+        assert b"Updated SIGOP 2/0" in admin.cmd("SIGOP 2 NONE")
         assert b"Rejected fixture 4" not in admin.cmd("REJECT 4")
         assert b"Rejected fixture 4" in admin.cmd("REJECT 4 CONFIRM")
 
@@ -1573,7 +1607,19 @@ def check_mail_admin_and_stock(root):
         admin.cmd("E", b"Local recipient> ")
         admin.cmd("recipient", b"Local subject> ")
         assert b"Compose fixture" in admin.cmd("Private fixture", b"Body > ")
+        assert b"Mail unavailable fixture" in admin.cmd(f"/ATTACH {foreign}", b"Body > ")
+        assert f"Attached fixture {owned}".encode() in admin.cmd(f"/ATTACH {owned}", b"Body > ")
+        assert f"Detached fixture {owned}".encode() in admin.cmd(f"/DETACH {owned}", b"Body > ")
+        admin.cmd(f"/ATTACH {owned}", b"Body > ")
         admin.cmd("Message body fixture", b"Body > ")
+        assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
+        draft = admin.cmd("DRAFT", mailbox)
+        assert b"recipient Private fixture" in draft and f"Draft file {owned}: draft-owned.bin".encode() in draft, draft
+        denied = viewer.cmd("MAIL DRAFT", mailbox)
+        assert b"Mail unavailable fixture" in denied and b"draft-owned.bin" not in denied, denied
+        assert f"Dropped fixture {discard}".encode() in admin.cmd(f"DROP {discard} CONFIRM", mailbox)
+        resume = admin.cmd("RESUME", b"Body > ")
+        assert f"Draft file {owned}: draft-owned.bin".encode() in resume, resume
         assert b"Sent fixture #1" in admin.cmd(".", mailbox)
         denied = viewer.cmd("MAIL READ 1", mailbox)
         assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, denied
@@ -1589,6 +1635,8 @@ def check_mail_admin_and_stock(root):
             auth(raw, "operator")
             raw.send(b"RIGHTS 2\n")
             raw.expect(b"RIGHTS 2 LEVEL 4 GROUPS 7 STATUS active")
+            raw.send(b"BOARDINFO 2\n")
+            raw.expect(b"BOARDSETTING 2|1|all|member|Review board|Fixture")
             raw.send(b"MAIL READ 1\n")
             raw.expect(b"MAIL ERROR unavailable")
 
