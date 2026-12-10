@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "df1bc335abd143acaf667045f80ed6db8247246298a0710e65cdf9a4435924a8",
+  "Makefile": "095810b5c119307ac4fba25370a207c1ab18937f1103b2880ca831445321d98e",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "5dedcdf1c726a946f722d4e3ed756a536579d8a66e10f731886606dd006e9648",
