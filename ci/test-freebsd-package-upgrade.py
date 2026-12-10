@@ -99,6 +99,16 @@ with fixture_directory(work) as base:
         'liner_notes_database': str(data / 'liner.sqlite'), 'liner_notes_database_mode': 'structured',
         'liner_notes_catalog': str(data / 'catalog.dat'), 'liner_notes_login_text_dir': str(asset),
     }
+    display = asset / 'display'
+    display_local = root / 'usr/local/etc/liner-notes/display-local'
+    local_menu = display_local / 'ui/rtbbs/en/menus/main.txt'
+    local_menu.parent.mkdir(parents=True)
+    local_menu.write_bytes(b'FreeBSD fixture station menu\n')
+    def check_display():
+        assert local_menu.read_bytes() == b'FreeBSD fixture station menu\n'
+        command([str(binary), '--check-display-resources', '--display-dir', str(display),
+                 '--display-local-dir', str(display_local), '--lang', 'en'])
+    check_display()
     settings.update(prepare_assets(root))
     config.write_text(''.join(k + '=' + shlex.quote(v) + '\n' for k, v in settings.items()))
     rc_env = dict(env, LINER_NOTES_RC_CONF=str(config))
@@ -132,17 +142,20 @@ with fixture_directory(work) as base:
     assert command([*common, 'query', '%v %o', 'liner-notes']) == metadata['version'] + ' comms/liner-notes'
     assert custom.read_text() == '# retained custom setting\n'
     assert marker.read_text().startswith('synthetic key fixture')
+    check_display()
     service_check('updated')
     # Reinstall the exact escrowed old package into this private root only.
     # This is a recovery test; no delete/add pair or live data restore occurs.
     command([*common, 'add', '-f', package])
     assert command([*common, 'query', '%v', 'liner-notes']) == old_version
+    check_display()
     service_check('recovered')
     remove_reinstall = os.uname().machine == 'i386'
     if remove_reinstall:
         command([*common, 'delete', '-y', 'liner-notes'])
         assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
         assert (data / 'liner.sqlite').is_file()
+        assert local_menu.is_file() and not (display / 'ui/rtbbs/en/menus/main.txt').exists()
         command([*common, 'add', str(package)])
         service_check('reinstalled')
     verify_libraries(root, libraries)

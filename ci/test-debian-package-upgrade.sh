@@ -38,6 +38,15 @@ for file in /etc/liner-notes/liner-notes.env /etc/liner-notes/web/web.toml /etc/
   printf '\n# CI-only local customization marker\n' >> "$file"
   sha256sum "$file" >> "$config_digests"
 done
+display=/usr/share/liner-notes/display
+display_local=/etc/liner-notes/display-local
+default_menu="$display/ui/rtbbs/en/menus/main.txt"
+local_menu="$display_local/ui/rtbbs/en/menus/main.txt"
+install -d "$(dirname "$local_menu")"
+printf 'Local station menu\n' > "$local_menu"
+sha256sum "$local_menu" >> "$config_digests"
+sha256sum "$default_menu" > /tmp/liner-notes-display-default.sha256
+printf '\nPrevious package display marker\n' >> "$default_menu"
 test "$(stat -c '%U:%G %a' /var/lib/liner-notes-link)" = 'liner_notes_link:liner_notes_linkctl 700'
 manual_unit=/etc/systemd/system/liner-notes-link.service
 mkdir -p /etc/systemd/system
@@ -85,6 +94,9 @@ for package in "${packages[@]}"; do
   test "$(dpkg-query -W -f='${Version}' "$package")" = "$next_version"
 done
 sha256sum -c "$config_digests"
+sha256sum -c /tmp/liner-notes-display-default.sha256
+runuser -u liner_notes -- /usr/sbin/liner-notes --check-display-resources \
+  --display-dir "$display" --display-local-dir "$display_local" --lang en
 test "$(stat -c '%u:%g %a' /etc/liner-notes/link.toml)" = "$config_metadata"
 test "$(stat -c '%u:%g %a' /var/lib/liner-notes-link)" = "$state_metadata"
 test "$(cat /var/lib/liner-notes/package-removal-test)" = keep

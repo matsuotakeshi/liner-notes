@@ -125,6 +125,29 @@ def run(binary,run_user=None,zhelper=None):
             finally:occupied.close()
             assert all(f.read_bytes()==data for f,data in snapshot.items())
             service('start'); service('stop')
+            display = base / "display's local $literal"
+            banner = display / 'common/de-AT/banner.txt'
+            banner.parent.mkdir(parents=True)
+            banner.write_text('Local display override\n')
+            (display / 'languages.txt').write_text('de-AT\n')
+            settings.update(liner_notes_display_dir=str(root/'resources/default'),
+                            liner_notes_display_local_dir=str(display),
+                            liner_notes_display_ansi='YES', liner_notes_charset='UTF-8',
+                            liner_notes_language='de-AT')
+            save()
+            service('start'); c=Client(port)
+            try:
+                assert b'Local display override' in c.until()
+                assert b'CHARSET UTF-8' in c.cmd('CHARSET')
+            finally:c.close();service('stop')
+            for key in ('liner_notes_display_dir','liner_notes_display_local_dir',
+                        'liner_notes_display_ansi','liner_notes_charset'):
+                previous=settings[key]
+                settings[key]='relative-or-invalid';save()
+                assert service('start',False).returncode!=0
+                settings[key]=previous
+            settings.update(liner_notes_display_dir='',liner_notes_display_local_dir='',
+                            liner_notes_display_ansi='NO',liner_notes_charset='',liner_notes_language='en')
             settings.update(liner_notes_registration='closed',liner_notes_chat='NO',liner_notes_mail='NO',liner_notes_vault='NO');save()
             service('start');c=login()
             try:

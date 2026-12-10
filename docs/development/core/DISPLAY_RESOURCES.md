@@ -4,7 +4,7 @@
 
 ## ファイルの解決
 
-`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` にRTBBSの日英標準テンプレートとLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。パッケージの既定配置は後続段階で行う。
+`runtime --display-dir DIR --display-local-dir DIR --menu --telnet PORT` で、同じ構造の標準と局固有のリソースを起動時に読む。個別に指定できる。各ディレクトリは信頼できるSYSOPが管理し、局固有分は配布先と分ける。明示指定したディレクトリが存在しない場合、検証は失敗する。ソースツリーの `resources/default` にRTBBSの日英標準テンプレートとLANGメッセージがある。まず `--display-dir resources/default` を指定して確認できる。配布先とサービスでの有効化は下記を参照。
 
 ```text
 common/ja/banner.txt
@@ -20,6 +20,39 @@ ui/rtbbs/ja/menus/main.txt
 検索順は、同じ言語の局固有UI・標準UI・局固有共通・標準共通。その言語に定義がない場合は親言語、英語を同じ順で探し、どこにもなければ既存の表示を使用する。読み込みや検証に失敗したときは、従来ファイルと組み込み表示で起動する。既存の `--menu-dir`、`--help-dir`、`--banner`、`--login-text-dir`、`--goodbye`、`--sysinfo` は引き続き受け付ける。旧テキストには新構文を適用しない。
 
 `runtime --check-display-resources --display-dir DIR --display-local-dir DIR` は、起動と同じ検査を実行し、問題があればファイル、行番号、理由を標準エラーへ出して終了コード2を返す。リスナーやデータベースは開かない。反映には再起動が必要。元に戻すには新しい引数を外すか、事前に保存した局固有ディレクトリへ戻して再起動する。
+
+## パッケージとサービスでの設定
+
+| 配布形式 | パッケージ管理の標準ディレクトリ | 局固有ディレクトリの例 | 設定先 |
+| --- | --- | --- | --- |
+| FreeBSD Ports・pkg | `/usr/local/share/liner-notes/display` | `/usr/local/etc/liner-notes/display-local` | `/etc/rc.conf` |
+| Linux DEB・RPM | `/usr/share/liner-notes/display` | `/etc/liner-notes/display-local` | `/etc/liner-notes/liner-notes.env` |
+| Linux ソースインストール | `/usr/local/share/liner-notes/display` | `/etc/liner-notes/display-local` | `/etc/liner-notes/liner-notes.env` |
+| Solaris IPS・ステージ | `/opt/liner-notes/share/liner-notes/display` | `/etc/liner-notes/display-local` | `/etc/liner-notes/solaris.json` |
+
+パッケージ更新で標準ファイルは置き換わる。局固有ディレクトリは必要な場合に管理者が作成し、変更したファイルだけを同じ相対パスに置く。サービスアカウントには読み取り権限が必要で、書き込みは管理者に限定する。既存局では明示的に有効化するまで従来のメニューやHELPを使う。旧メニューを残しながら一部だけ新しい形式にする場合は、局固有ディレクトリだけを指定できる。
+
+FreeBSD は `/etc/rc.conf` に追加する。局固有分を使う場合だけ2行目を設定する。
+
+```sh
+liner_notes_display_dir="/usr/local/share/liner-notes/display"
+# liner_notes_display_local_dir="/usr/local/etc/liner-notes/display-local"
+# liner_notes_display_ansi="YES"
+# liner_notes_charset="CP932"
+# liner_notes_language="de-AT"  # 登録済みの言語に変更する場合
+```
+
+Linux は `LINER_NOTES_OPTIONS` のポート番号より前に `--display-dir /usr/share/liner-notes/display` を挿入する。ソースインストールでは `/usr/local/share` を使う。Solaris は `solaris.json` の `arguments` 配列で、ポート番号の前に `"--display-dir", "/opt/liner-notes/share/liner-notes/display"` を挿入する。局固有分を使う場合は、同じ形式で `--display-local-dir` とそのパスを追加する。ANSI、通信文字コード、表示言語はそれぞれ `--display-ansi`、`--charset`、`--lang` で独立して設定する。
+
+設定後はサービスと同じ実行アカウントから `--check-display-resources` で検証する。以下はLinuxパッケージの例で、局固有分が存在する場合のコマンド。
+
+```sh
+sudo -u liner_notes /usr/sbin/liner-notes --check-display-resources \
+  --display-dir /usr/share/liner-notes/display \
+  --display-local-dir /etc/liner-notes/display-local --lang en
+```
+
+Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクトリと上記の局固有ディレクトリを読み取りできる。独自パスでは既存のローカルポリシーとファイル権限を確認する。移行前に起動設定と局固有ディレクトリを別途バックアップする。切り戻し時は追加した起動設定を外す。追加言語を既定に設定していた場合は既存の既定言語に戻してから再起動する。
 
 ## テンプレート
 
@@ -56,4 +89,4 @@ ui/rtbbs/ja/menus/main.txt
 
 Add a tag to `languages.txt` and place templates under `common/TAG/` or `ui/UI/TAG/`. Use the canonical spelling, such as `de-AT`. Restart the service after checking the files with `runtime --check-display-resources`. Use `LANG LIST` to list choices, `LANG TAG` to select one, and `LANG SAVE` to save the selection for the signed-in member. `messages.txt` accepts one `ID=template` per line; missing translations fall back to a parent locale and then English.
 
-端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。残りの標準メニュー、日英メッセージ全体、配色の会員別保存、動的一覧、パッケージ配置は後続の実装範囲。
+端末の既定値はUTF-8。Telnetと内蔵SSHの接続単位の設定は[表示言語と通信文字コードの設計](DISPLAY_I18N_DESIGN.md#利用できる設定)を参照。残りの標準メニュー、日英メッセージ全体、配色の会員別保存、動的一覧は後続の実装範囲。

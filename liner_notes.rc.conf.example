@@ -1,11 +1,16 @@
 # Copy the required settings to /etc/rc.conf. Paths must be absolute.
 liner_notes_enable="YES"
-liner_notes_home="/usr/local/libexec/liner-notes"
+# Working directory defaults to liner_notes_data_dir.
 liner_notes_run_user="liner_notes"
-liner_notes_data_dir="/var/db/liner_notes"
+liner_notes_data_dir="/var/db/liner-notes"
 liner_notes_bind="127.0.0.1"
 liner_notes_port="2222"
 liner_notes_language="ja"
+# Optional display resources and terminal charset. Keep local edits outside the package directory.
+# liner_notes_display_dir="/usr/local/share/liner-notes/display"
+# liner_notes_display_local_dir="/usr/local/etc/liner-notes/display-local"
+# liner_notes_display_ansi="YES"
+# liner_notes_charset="CP932"
 
 # Override to retain existing data in a different directory.
 # liner_notes_board="/absolute/path/notes.dat"
@@ -14,11 +19,11 @@ liner_notes_language="ja"
 # liner_notes_admins="/absolute/path/admins.conf"
 # liner_notes_catalog="/absolute/path/boards.conf"
 
-# Defaults: /var/run/liner_notes.pid, /var/run/liner_notes.child.pid,
-# /var/log/liner_notes.log. The daemon supervisor owns the PID files and log.
-# liner_notes_pidfile="/var/run/liner_notes.pid"
-# liner_notes_child_pidfile="/var/run/liner_notes.child.pid"
-# liner_notes_logfile="/var/log/liner_notes.log"
+# Defaults: /var/run/liner-notes.pid, /var/run/liner-notes.child.pid,
+# /var/log/liner-notes/daemon.log. The daemon supervisor owns the PID files and log.
+# liner_notes_pidfile="/var/run/liner-notes.pid"
+# liner_notes_child_pidfile="/var/run/liner-notes.child.pid"
+# liner_notes_logfile="/var/log/liner-notes/daemon.log"
 
 # Optional initialized, independent file vault directory:
 # liner_notes_vault_dir="/var/db/liner_notes-vault"

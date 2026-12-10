@@ -5,6 +5,8 @@ profile liner-notes flags=(attach_disconnected.path=/.liner-notes-disconnected) 
   include <abstractions/base>
   /usr/sbin/liner-notes mr,
   /usr/share/liner-notes/{menus,help}/** r,
+  /usr/share/liner-notes/display/{,**} r,
+  /etc/liner-notes/display-local/{,**} r,
   /usr/share/liner-notes/*.txt r,
   /etc/liner-notes/{limits,doors,vault-limits,link-accounts,ssh-member-keys}.conf r,
   /etc/liner-notes/ssh_host_ed25519_key r,

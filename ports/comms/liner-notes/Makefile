@@ -67,7 +67,8 @@ do-install:
 	${INSTALL_DATA} ${WRKSRC}/LICENSE ${STAGEDIR}${DATADIR}/LICENSE
 	${INSTALL_DATA} ${WRKSRC}/THIRD_PARTY.md ${STAGEDIR}${DATADIR}/THIRD_PARTY.md
 	${MKDIR} ${STAGEDIR}${PREFIX}/bin ${STAGEDIR}${PREFIX}/sbin ${STAGEDIR}${PREFIX}/libexec
-	${MKDIR} ${STAGEDIR}${DATADIR}/scripts
+	${MKDIR} ${STAGEDIR}${DATADIR}/scripts ${STAGEDIR}${DATADIR}/display
+	cd ${WRKSRC}/resources/default && ${COPYTREE_SHARE} . ${STAGEDIR}${DATADIR}/display
 	${INSTALL_PROGRAM} ${WRKSRC}/runtime ${STAGEDIR}${PREFIX}/sbin/liner-notes
 	${INSTALL_PROGRAM} ${WRKSRC}/liner-notes-door-lock ${STAGEDIR}${PREFIX}/libexec/liner-notes-door-lock
 .for binary in vaultctl memberctl dbconvert
