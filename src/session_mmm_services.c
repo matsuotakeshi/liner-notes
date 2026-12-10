@@ -672,7 +672,7 @@ int mmm_chat_event(Session *s,const ChatEvent *e) {
     /* MASH telegrams also have a sender acknowledgement outside the room. */
     if(e->kind=='O' && !m->chatting && s->ui_binding.active!=session_ui_mash() && !big_model_active(s))return 1;
     char text[CHAT_TEXT+160];
-    switch(e->kind) {
+    if(!session_display_render_online_event(s,e,text,sizeof(text)))switch(e->kind) {
     case 'I': snprintf(text,sizeof(text),"[wire %lu %s] %s\r\n",e->connection,e->name,e->text);break;
     case 'O': snprintf(text,sizeof(text),"[to %lu %s] %s\r\n",e->connection,e->name,e->text);break;
     case 'C': snprintf(text,sizeof(text),"[SYSOP %lu %s] %s\r\n",e->connection,e->name,e->text);break;
@@ -696,7 +696,7 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         if(ok)mmm_menu(s,1);else { m->chatting=0;m->screen=MAIN_SCREEN; }
         break;
     case 'O':
-        if(big_model_active(s))
+        if(!session_display_emit(s,DISPLAY_ONLINE_HEADING) && big_model_active(s))
             mmm_say(s,"BIG-Model | Connections\r\n","BIG-Model | 接続者一覧\r\n");
         chat_online(s->core.id);ok=1;break;
     case 'S': ok=chat_say(s->core.id,r->text,now);break;

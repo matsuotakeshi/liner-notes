@@ -195,6 +195,40 @@ void session_display_vault_rows(const VaultQueryFiles *page,DisplayListRow rows[
     }
 }
 
+int session_display_emit_peers(Session *s,const ChatPresenceRow *peers,size_t count,int numbered) {
+    if(count>CONNECTION_MAX)return 0;
+    /* A complete standard roster can include 320 names and memos. Keep the
+     * per-template limit while bounding the combined output separately. */
+    char text[96*1024];
+    DisplayMenuView menu={.row_count=count};
+    for(size_t i=0;i<count;i++)
+        menu.peer_choices|=peers[i].connection!=s->core.id && peers[i].accepts_telegram;
+    if(!session_display_render_menu(s,DISPLAY_PEERS_HEADING,&menu,1,text,sizeof(text)))return 0;
+    size_t used=strlen(text);
+    unsigned number=0;
+    for(size_t i=0;i<count;i++) {
+        const ChatPresenceRow *peer=&peers[i];
+        const DisplayPeerView display={.connection=peer->connection,.login=peer->login,.name=peer->name,
+            .memo=peer->memo,.accepts_telegram=peer->accepts_telegram,.in_chat=peer->in_chat,
+            .number=numbered && peer->accepts_telegram?++number:0};
+        menu.peer=&display;
+        if(!session_display_render_menu(s,DISPLAY_PEER_ROW,&menu,1,text+used,sizeof(text)-used))return 0;
+        used+=strlen(text+used);
+    }
+    menu.peer=NULL;
+    if(!session_display_render_menu(s,DISPLAY_PEERS_FOOTER,&menu,1,text+used,sizeof(text)-used))return 0;
+    session_impl_queue_text(s,text);
+    return 1;
+}
+
+int session_display_render_online_event(Session *s,const ChatEvent *event,char *text,size_t capacity) {
+    if(event->kind=='E' && event->presence_end)
+        return session_display_render(s,DISPLAY_ONLINE_END,1,text,capacity);
+    if(event->kind!='W')return 0;
+    const DisplayPeerView peer={.connection=event->connection,.login=event->login,.name=event->name,.memo=event->text};
+    return session_display_render_menu(s,DISPLAY_ONLINE_ROW,&(DisplayMenuView){.peer=&peer},1,text,capacity);
+}
+
 int session_display_emit_boards(Session *s,const ArticleBoardsPage *page,uint32_t parent,int map) {
     if(page->count>DISPLAY_LIST_MAX)return 0;
     char groups[DISPLAY_LIST_MAX][2];

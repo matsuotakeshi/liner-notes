@@ -522,22 +522,28 @@ void big_model_destinations(Session *s) {
     BigModelUi *ui=big(s);
     ChatPresence peers;
     ui->recipient_count=0;
-    mmm_say(s,"BIG-Model | Telegram recipients\r\n","BIG-Model | 電報の送り先\r\n");
-    mmm_say(s,"TASK  LOGIN / NAME\r\n","TASK  会員ID / 名前\r\n");
+    unsigned visible=0;
     if(chat_presence(s->core.id,s->core.user,0,&peers)) {
         for(unsigned i=0;i<peers.count;i++) {
             const ChatPresenceRow *peer=&peers.rows[i];
             if(peer->connection==s->core.id || !*peer->login)continue;
-            char row[164];
-            if(peer->accepts_telegram) {
-                ui->recipients[ui->recipient_count++]=*peer;
-                snprintf(row,sizeof(row),"[%u] %s  %s\r\n",ui->recipient_count,peer->login,peer->name);
-            } else snprintf(row,sizeof(row),"[-] %s  %s\r\n",peer->login,peer->name);
-            session_menu_wrap(s,row);
+            if(peer->accepts_telegram)ui->recipients[ui->recipient_count++]=*peer;
+            peers.rows[visible++]=*peer;
         }
     }
     if(ui->recipient_count)ui->input=BIG_MODEL_DESTINATION;
-    else mmm_say(s,"No eligible telegram recipients.\r\n","選択できる電報の送信先がありません。\r\n");
+    if(session_display_emit_peers(s,peers.rows,visible,1))return;
+    mmm_say(s,"BIG-Model | Telegram recipients\r\n","BIG-Model | 電報の送り先\r\n");
+    mmm_say(s,"TASK  LOGIN / NAME\r\n","TASK  会員ID / 名前\r\n");
+    unsigned number=0;
+    for(unsigned i=0;i<visible;i++) {
+        const ChatPresenceRow *peer=&peers.rows[i];
+        char row[164];
+        if(peer->accepts_telegram)snprintf(row,sizeof(row),"[%u] %s  %s\r\n",++number,peer->login,peer->name);
+        else snprintf(row,sizeof(row),"[-] %s  %s\r\n",peer->login,peer->name);
+        session_menu_wrap(s,row);
+    }
+    if(!ui->recipient_count)mmm_say(s,"No eligible telegram recipients.\r\n","選択できる電報の送信先がありません。\r\n");
 }
 
 static void password_line(Session *s,char *line) {

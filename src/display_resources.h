@@ -29,6 +29,9 @@ typedef enum {
     DISPLAY_VAULT_BOARDS_HEADING, DISPLAY_VAULT_BOARDS_ROW, DISPLAY_VAULT_BOARDS_FOOTER,
     DISPLAY_VAULT_CATEGORIES_HEADING, DISPLAY_VAULT_CATEGORIES_ROW, DISPLAY_VAULT_CATEGORIES_FOOTER,
     DISPLAY_VAULT_AUDIT_HEADING, DISPLAY_VAULT_AUDIT_ROW, DISPLAY_VAULT_AUDIT_FOOTER,
+    DISPLAY_PEERS_HEADING, DISPLAY_PEER_ROW, DISPLAY_PEERS_FOOTER,
+    DISPLAY_ONLINE_HEADING, DISPLAY_ONLINE_ROW, DISPLAY_ONLINE_END,
+    DISPLAY_TELEGRAM_MENU, DISPLAY_CHAT_ROOM_MENU,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -67,6 +70,14 @@ typedef struct {
     int children, more, parent, flat, body, pages, touring, related, all_boards;
 } DisplayReadingView;
 
+/* Public display fields from Chat Core's presence snapshot or listing event. */
+typedef struct {
+    unsigned long connection;
+    unsigned number;
+    const char *login, *name, *memo;
+    int accepts_telegram, in_chat;
+} DisplayPeerView;
+
 /* Presentation state supplied only by the adapter displaying the screen. */
 typedef struct {
     const char *file_path;
@@ -74,8 +85,9 @@ typedef struct {
     DisplayReadingView reading;
     DisplayListView list;
     const DisplayListRow *row;
+    const DisplayPeerView *peer;
     size_t row_count;
-    int mail_reading, mail_sent;
+    int mail_reading, mail_sent, peer_choices;
 } DisplayMenuView;
 
 typedef struct {

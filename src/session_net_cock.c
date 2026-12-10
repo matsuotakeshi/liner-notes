@@ -695,11 +695,14 @@ static void list_peers(Session *s) {
     ChatPresence presence;
     u->peer_count=0;
     if(!chat_presence(s->core.id,s->core.user,0,&presence))return;
-    session_menu_heading(s,"Connection list","回線一覧");
     for(unsigned i=0;i<presence.count;i++) {
-        ChatPresenceRow *peer=&presence.rows[i];
-        if(!*peer->login || peer->connection==s->core.id)continue;
-        u->peers[u->peer_count++]=*peer;
+        const ChatPresenceRow *peer=&presence.rows[i];
+        if(*peer->login && peer->connection!=s->core.id)u->peers[u->peer_count++]=*peer;
+    }
+    if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
+    session_menu_heading(s,"Connection list","回線一覧");
+    for(unsigned i=0;i<u->peer_count;i++) {
+        const ChatPresenceRow *peer=&u->peers[i];
         char text[192];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",peer->connection,peer->login,
                                peer->name,peer->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
         session_menu_wrap(s,text);

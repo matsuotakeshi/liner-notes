@@ -1,0 +1,6 @@
+Telegram service
+@RULE@
+Line #  Address a telegram@COL 39@Enter  List connections
+P [text]  One-line profile@COL 39@S [ON|OFF]  Receive telegrams
+A / B  Bell off / on@COL 39@X  Chat room
+.  Return@COL 39@H  Help

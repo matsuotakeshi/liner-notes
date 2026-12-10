@@ -662,11 +662,14 @@ static void peers(Session *s) {
     VsUi *u=vs(s);ChatPresence list;
     u->peer_count=0;
     if(!chat_presence(s->core.id,s->core.user,0,&list))return;
-    session_menu_heading(s,"VS | Connections","VS | 回線一覧");
     for(unsigned i=0;i<list.count;i++) {
         const ChatPresenceRow *p=&list.rows[i];
-        if(!*p->login || p->connection==s->core.id)continue;
-        u->peers[u->peer_count++]=*p;
+        if(*p->login && p->connection!=s->core.id)u->peers[u->peer_count++]=*p;
+    }
+    if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
+    session_menu_heading(s,"VS | Connections","VS | 回線一覧");
+    for(unsigned i=0;i<u->peer_count;i++) {
+        const ChatPresenceRow *p=&u->peers[i];
         char text[200];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",p->connection,p->login,p->name,
             p->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
         session_menu_wrap(s,text);

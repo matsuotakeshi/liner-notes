@@ -121,6 +121,14 @@ RTBBSの保管庫一覧は `LIST_SEARCH`、`LIST_SCOPED`、`LIST_NEWS` で検索
 
 RTBBSのファイルボード一覧は `ROW_WRITABLE` と `ROW_HAS_DESCRIPTION`、カテゴリ一覧は `ROW_FILE_COUNT` を使える。保管庫の操作履歴では `ROW_NUMBER` が監査の通し番号、`ITEM_ID` がファイル番号、`ROW_ACTION_LABEL` が従来の日英の操作名。 `ROW_BEFORE` と `ROW_AFTER` に値が渡るのは、`ROW_CATEGORY_CHANGED` または `ROW_PROTOCOL_CHANGED` に対応する履歴だけ。読める履歴はCoreが決定し、書式を編集しても閲覧範囲は広がらない。
 
+## 接続者と電報の宛先
+
+RTBBSの `ONLINE` や共通機能からの接続者一覧は `lists/online-row.txt` で表示する。UI・局固有の `lists/online-heading.txt` と `lists/online-end.txt` で前後の案内を設定できる。行へ渡す項目は `PEER_CONNECTION`（接続番号）、`PEER_LOGIN`（会員ID）、`PEER_NAME`（表示名）、`PEER_MEMO`（接続時のメモ）。`PEER_HAS_MEMO` でメモの有無を判定できる。
+
+BIG-Model・絵理香K版・VS・NET-COCKの回線一覧は `lists/peers-heading.txt`、`lists/peer-row.txt`、`lists/peers-footer.txt` を使う。この一覧では `PEER_ACCEPTS_TELEGRAM` と `PEER_IN_CHAT` も使用できる。BIG-Modelの `PEER_NUMBER` は選択できる相手に振る番号。絵理香K版の `PEER_LOGIN_PAD` は会員IDが12セルに満たないときの空白を供給する。`HAS_PEER_CHOICES` は閲覧者から電報を受け取れる相手がいるかを示す。絵理香K版の電報とチャット室選択の案内は `menus/telegram.txt` と `menus/chat-room.txt` に置く。
+
+回線一覧はChat Coreが供給する最大320件のスナップショットを使い、描画全体を96 KiBに制限する。接続の世代番号はテンプレートに渡さない。配送時の検証と、RAW・Webコネクタの応答契約は既存の処理を使う。
+
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 
 ## 言語の追加と保存

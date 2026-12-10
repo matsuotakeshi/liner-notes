@@ -11,6 +11,7 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -104,7 +105,9 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
             rtbbs(s)->conversation.chatting=1;rtbbs(s)->conversation.outside_talk=1;rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.talk_target=0;rtbbs(s)->conversation.talk_select=1;
             session_impl_page_clear(s);rtbbs(s)->reading.reader.active=0;
             if(completion->chat_target)talk_start(s,completion->chat_target,completion->chat_generation);else chat_prompt(s);
-        } else if(completion->chat_action=='O') { chat_online(s->core.id);
+        } else if(completion->chat_action=='O') {
+            if(session_rtbbs_display_available(s))session_display_emit(s,DISPLAY_ONLINE_HEADING);
+            chat_online(s->core.id);
         } else if(completion->chat_action=='J') {
             rtbbs(s)->conversation.outside_talk=0;
             rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;
@@ -162,7 +165,8 @@ int session_impl_chat_event(void *context,const ChatEvent *e) {
         rtbbs(s)->conversation.reply_generation=chat_target_generation(s->core.id,e->connection);
     }
     if((e->kind=='L' || e->kind=='X') && e->connection==rtbbs(s)->conversation.talk_target)rtbbs(s)->conversation.talk_lost=1;
-    if(rtbbs(s)->presentation.ui.enabled) {
+    const int rendered=session_rtbbs_display_available(s) && session_display_render_online_event(s,e,text,sizeof(text));
+    if(!rendered && rtbbs(s)->presentation.ui.enabled) {
         MessageId id=e->kind=='J'?MSG_CHAT_JOIN:(e->kind=='L' || e->kind=='X')?MSG_CHAT_LEAVE:e->kind=='W'?MSG_CHAT_WHO:MSG_CHAT_SAY;
         if(e->kind=='A')snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_RECEIVE),e->text);
         else if(e->kind=='M')snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_MUTED),e->login);
@@ -172,7 +176,7 @@ int session_impl_chat_event(void *context,const ChatEvent *e) {
         else if(e->kind=='W')snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,MSG_ONLINE_MEMO),e->connection,e->name,e->login,e->text);
         else if(e->kind=='S')snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,id),e->name,e->login,e->text);
         else snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,id),e->name,e->login);
-    } else {
+    } else if(!rendered) {
         if(e->kind=='A')snprintf(text,sizeof(text),"CHAT RECEIVE %s\r\n",e->text);
         else if(e->kind=='M')snprintf(text,sizeof(text),"CHAT MUTED %s\r\n",e->login);
         else if(e->kind=='E')strcpy(text,"CHAT END\r\n");

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "display_resources.h"
+#include "terminal_pager.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=100 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=110 };
 
 typedef struct {
     char *source;
@@ -72,7 +73,11 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_VAULT_CATEGORIES_HEADING]="lists/file-categories-heading.txt",
     [DISPLAY_VAULT_CATEGORIES_ROW]="lists/file-categories-row.txt", [DISPLAY_VAULT_CATEGORIES_FOOTER]="lists/file-categories-footer.txt",
     [DISPLAY_VAULT_AUDIT_HEADING]="lists/file-audit-heading.txt", [DISPLAY_VAULT_AUDIT_ROW]="lists/file-audit-row.txt",
-    [DISPLAY_VAULT_AUDIT_FOOTER]="lists/file-audit-footer.txt"
+    [DISPLAY_VAULT_AUDIT_FOOTER]="lists/file-audit-footer.txt",
+    [DISPLAY_PEERS_HEADING]="lists/peers-heading.txt", [DISPLAY_PEER_ROW]="lists/peer-row.txt",
+    [DISPLAY_PEERS_FOOTER]="lists/peers-footer.txt", [DISPLAY_ONLINE_HEADING]="lists/online-heading.txt",
+    [DISPLAY_ONLINE_ROW]="lists/online-row.txt", [DISPLAY_ONLINE_END]="lists/online-end.txt",
+    [DISPLAY_TELEGRAM_MENU]="menus/telegram.txt", [DISPLAY_CHAT_ROOM_MENU]="menus/chat-room.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -197,6 +202,20 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[97]=(DisplayValue){"ROW_PROTOCOL_CHANGED",DISPLAY_FLAG,{.flag=row && row->protocol_changed}};
     values[98]=(DisplayValue){"ROW_FILE_COUNT",DISPLAY_NUMBER,{.number=row?row->file_count:0}};
     values[99]=(DisplayValue){"ROW_HAS_DESCRIPTION",DISPLAY_FLAG,{.flag=row && row->description && *row->description}};
+    const DisplayPeerView *peer=view->menu.peer;
+    const char *login=peer?peer->login:NULL;
+    static const char padding[]="            ";
+    unsigned width=login?terminal_text_width(login):0;
+    values[100]=(DisplayValue){"PEER_CONNECTION",DISPLAY_NUMBER,{.number=peer?peer->connection:0}};
+    values[101]=(DisplayValue){"PEER_NUMBER",DISPLAY_NUMBER,{.number=peer?peer->number:0}};
+    values[102]=(DisplayValue){"PEER_LOGIN",DISPLAY_TEXT,{.text=login}};
+    values[103]=(DisplayValue){"PEER_NAME",DISPLAY_TEXT,{.text=peer?peer->name:NULL}};
+    values[104]=(DisplayValue){"PEER_MEMO",DISPLAY_TEXT,{.text=peer?peer->memo:NULL}};
+    values[105]=(DisplayValue){"PEER_HAS_MEMO",DISPLAY_FLAG,{.flag=peer && peer->memo && *peer->memo}};
+    values[106]=(DisplayValue){"PEER_ACCEPTS_TELEGRAM",DISPLAY_FLAG,{.flag=peer && peer->accepts_telegram}};
+    values[107]=(DisplayValue){"PEER_IN_CHAT",DISPLAY_FLAG,{.flag=peer && peer->in_chat}};
+    values[108]=(DisplayValue){"PEER_LOGIN_PAD",DISPLAY_TEXT,{.text=padding+(width<12?width:12)}};
+    values[109]=(DisplayValue){"HAS_PEER_CHOICES",DISPLAY_FLAG,{.flag=view->menu.peer_choices}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

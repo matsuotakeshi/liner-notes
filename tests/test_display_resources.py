@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check external resources over real Telnet sessions and the RAW boundary."""
-from contextlib import closing
+from contextlib import ExitStack, closing
 import hashlib
 import os
 from pathlib import Path
@@ -552,6 +552,104 @@ def check_rtbbs_audit_and_scan(root):
         assert b"confidential description" not in report, report
 
 
+def check_connection_lists(root):
+    board, members = root / "board", root / "members"
+    password = "presence-test-only-8421"
+    receiver = "longconnectionname01"
+    extras = [f"peer{i}" for i in range(7)]
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("viewer", "refusing", receiver, *extras):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True, password=password)
+
+    local = root / "local"
+    put(local, "ui/rtbbs/en/lists/online-row.txt", "Online ${PEER_LOGIN}: ${PEER_MEMO}\n")
+    put(local, "ui/rtbbs/en/lists/online-end.txt", "Online roster finished\n")
+    put(local, "common/en/lists/online-row.txt", "Shared online ${PEER_LOGIN}\n")
+    put(local, "ui/big-model/en/lists/peer-row.txt",
+        "@IF PEER_ACCEPTS_TELEGRAM@Task ${PEER_NUMBER}@ELSE@Closed@ENDIF@ ${PEER_LOGIN}\n")
+    for profile in ("vs", "net-cock"):
+        put(local, f"ui/{profile}/en/lists/peer-row.txt",
+            "Station ${PEER_CONNECTION} ${PEER_LOGIN}@IF PEER_ACCEPTS_TELEGRAM@@ELSE@ refused@ENDIF@\n")
+    put(local, "ui/erika-k/en/lists/peer-row.txt", "Line ${PEER_CONNECTION} ${PEER_LOGIN} ${PEER_MEMO}\n")
+    put(local, "ui/erika-k/en/menus/telegram.txt", "Local telegram menu\n")
+    put(local, "ui/erika-k/en/menus/chat-room.txt", "Local room picker\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
+               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,big-model,vs,net-cock,erika-k"]
+    with ExitStack() as stack:
+        server = stack.enter_context(closing(Server(runtime, board, members=members, telnet=True,
+                                                   menu=True, language="en", options=options)))
+        def peer(name):
+            client = stack.enter_context(closing(Client(server.port)))
+            client.until()
+            client.cmd("RAW", b"RAW\r\n")
+            client.cmd("LOGIN " + name, b"PASSWORD\r\n")
+            client.cmd(password, f"LOGGED IN {name}\r\n".encode())
+            return client
+        refusing = peer("refusing")
+        refusing.cmd("CHAT", b"CHAT OPEN\r\n")
+        status = refusing.cmd("/TALK OFF", b"CHAT END\r\n")
+        assert b"CHAT RECEIVE OFF" in status and b"Online roster finished" not in status, status
+        refusing.cmd("//", b"CHAT CLOSED\r\n")
+        ready = peer(receiver)
+        memo = b"Memo @BOLD@ ${PEER_LOGIN}"
+        ready.cmd(b"MEMO " + memo, b"MEMO SAVED\r\n")
+        for name in extras:
+            peer(name)
+        viewer = stack.enter_context(closing(Client(server.port)))
+        viewer.until()
+        viewer.cmd("LOGIN viewer", b"> ")
+        viewer.cmd(password)
+        online = viewer.cmd("ONLINE")
+        assert f"Online {receiver}: ".encode() + memo in online and b"\x1b" not in online, online
+        assert online.count(b"Online peer") == len(extras) and b"Online roster finished" in online, online
+        raw = ready.cmd("ONLINE", b"CHAT END\r\n")
+        assert b"CHAT WHO " in raw and memo in raw and b"Online roster finished" not in raw, raw
+        viewer.cmd("CHAT", b"Chat> ")
+        status = viewer.cmd("/TALK ON", b"Chat> ")
+        assert b"Private reception: ON" in status and b"Online roster finished" not in status, status
+        viewer.cmd("//")
+
+        def ui(profile, prompt):
+            viewer.cmd("UI " + profile, b"UI preference saved.")
+            viewer.until(prompt)
+        ui("mmm", b"MAIN>> ")
+        assert b"Shared online " + receiver.encode() in viewer.cmd("LN ONLINE", b"MAIN>> ")
+        ui("big-model", b"BIG> ")
+        choices = viewer.cmd("T", b"Task number (0 cancels) > ")
+        assert b"Closed refusing" in choices and b"Task 1 " + receiver.encode() in choices, choices
+        assert choices.count(b"Task ") == len(extras) + 2, choices  # Eight rows and the prompt.
+        viewer.cmd("1", b"Telegram (21 characters) > ")
+        viewer.cmd("roster delivery", b"BIG> ")
+        ready.until(b"CHAT PRIVATE FROM ")
+        assert b"roster delivery" in ready.until(b"\r\n")
+
+        ui("vs", b"VS> ")
+        vs = viewer.cmd("/W", b"VS> ")
+        assert re.search(rb"Station \d+ refusing refused\r\n", vs) and b"Station " in vs, vs
+        assert b" viewer" not in vs, vs
+        ui("net-cock", b"Menu> ")
+        viewer.cmd("CHAT", b"Chat> ")
+        net = viewer.cmd(".L", b"Chat> ")
+        assert re.search(rb"Station \d+ refusing refused\r\n", net), net
+        assert receiver.encode() in net and b" viewer" not in net, net
+        viewer.cmd(".Q", b"Menu> ")
+        ui("erika-k", b"MAIN> ")
+        call = viewer.cmd("4", b"CALL> ")
+        assert b"Local telegram menu" in call and memo in call, call
+        assert re.search(rb"Line \d+ viewer ", call), call
+        pick = viewer.cmd("X", b"Room> ")
+        assert b"Local room picker" in pick, pick
+        viewer.cmd("0", b"CHAT #0> ")
+        roster = viewer.cmd("..", b"CALL> ")
+        target = re.search(rb"Line (\d+) " + receiver.encode(), roster)
+        assert target, roster
+        viewer.cmd(target[1], b"Telegram> ")
+        ready.close()
+        stale = viewer.cmd("stale target", b"CALL> ")
+        assert b"Telegram not delivered" in stale, stale
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -712,6 +810,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-rtbbs-audit-scan-") as folder:
     check_rtbbs_audit_and_scan(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
+    check_connection_lists(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:

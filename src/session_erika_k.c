@@ -102,6 +102,7 @@ static void main_menu(Session *s) {
 }
 
 static void call_menu(Session *s) {
+    if(session_display_emit(s,DISPLAY_TELEGRAM_MENU))return;
     session_menu_heading(s,"Telegram service","電報サービス");
     SESSION_MENU_ITEMS(s,2,{"Line #","Address a telegram","番号で宛先を選ぶ"},{"Enter","List connections","回線一覧"},
         {"P [text]","One-line profile","一行プロフィール"},{"S [ON|OFF]","Receive telegrams","電報受信"},
@@ -119,7 +120,8 @@ void erika_menu(Session *s,int requested) {
     }
     if(u->prompt==ERIKA_CALL_SCREEN) { call_menu(s);return; }
     if(u->prompt==ERIKA_CHAT_PICK) {
-        SESSION_MENU_ITEMS(s,1,{"0","Enter the common chat room","共通チャットへ"},{"Enter","Cancel","中止"});
+        if(!session_display_emit(s,DISPLAY_CHAT_ROOM_MENU))
+            SESSION_MENU_ITEMS(s,1,{"0","Enter the common chat room","共通チャットへ"},{"Enter","Cancel","中止"});
         return;
     }
     if(m->screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_ARTICLE_INDEX_MENU,
@@ -232,6 +234,7 @@ void erika_restore_settings(Session *s) {
 static void connections(Session *s) {
     ErikaUi *u=erika_state(s);
     chat_presence(s->core.id,s->core.user,0,&u->connections);
+    if(session_display_emit_peers(s,u->connections.rows,u->connections.count,0))return;
     session_menu_heading(s,"Active connections","回線一覧");
     for(unsigned i=0;i<u->connections.count;i++) {
         const ChatPresenceRow *row=&u->connections.rows[i];
