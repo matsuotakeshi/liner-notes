@@ -1,0 +1,4 @@
+@IF MAIL_SENT@VS | Sent mail@ELSE@VS | Inbox@ENDIF@
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@No messages.
+@ENDIF@

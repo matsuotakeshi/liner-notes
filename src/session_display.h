@@ -10,8 +10,11 @@ int session_display_emit(Session *,DisplayScreen);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_doors(Session *,const DoorListing *,int with_heading);
 
-enum { DISPLAY_LIST_MAX=8 };
-typedef enum { DISPLAY_BOARD_ROWS, DISPLAY_ARTICLE_ROWS, DISPLAY_TREE_ROWS, DISPLAY_SCAN_ROWS } DisplayListKind;
+enum { DISPLAY_LIST_MAX=8, DISPLAY_DIRECTORY_MAX=15 };
+typedef enum {
+    DISPLAY_BOARD_ROWS, DISPLAY_ARTICLE_ROWS, DISPLAY_TREE_ROWS, DISPLAY_SCAN_ROWS,
+    DISPLAY_MAIL_ROWS, DISPLAY_ATTACHMENT_ROWS, DISPLAY_FILE_ROWS, DISPLAY_DIRECTORY_ROWS
+} DisplayListKind;
 int session_display_render_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t,
                                 int ansi,char *,size_t);
 int session_display_emit_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t);

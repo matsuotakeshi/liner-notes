@@ -443,6 +443,12 @@ void wani_render_article(Session *s,const OperationContent *entry) {
     while(length && ((unsigned char)entry->title[length]&0xc0)==0x80)length--;
     if(!strncmp(entry->title,"Re: ",4))strcpy(u->reply_title,entry->title);
     else snprintf(u->reply_title,sizeof(u->reply_title),"Re: %.*s",(int)length,entry->title);
+    char date[21];
+    wani_date(entry->at,date);
+    DisplayListRow row={.id=entry->id,.title=entry->title,.author=entry->author,.date=date};
+    DisplayMenuView view={.row=&row,.reading={.flat=u->mode==WANI_VIEW_FLAT,
+        .pages=entry->id!=entry->root},.list={.parent=entry->root}};
+    if(session_display_emit_menu(s,DISPLAY_READER_HEADING,&view))return;
     char line[196];
     const char *kind=u->mode==WANI_VIEW_FLAT?"Article":entry->id==entry->root?"Cover":"Page";
     const char *local=u->mode==WANI_VIEW_FLAT?"記事":entry->id==entry->root?"表紙":"ページ";

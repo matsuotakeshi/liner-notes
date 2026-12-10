@@ -12,7 +12,7 @@
 #include <unistd.h>
 #endif
 
-enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=73 };
+enum { MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024, FIELD_COUNT=79 };
 
 typedef struct {
     char *source;
@@ -54,7 +54,16 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_TREE_FOOTER]="lists/tree-footer.txt", [DISPLAY_SCAN_HEADING]="lists/scan-heading.txt",
     [DISPLAY_SCAN_ROW]="lists/scan-row.txt", [DISPLAY_SCAN_FOOTER]="lists/scan-footer.txt",
     [DISPLAY_APPEND_HEADING]="reader/append-heading.txt", [DISPLAY_APPEND_END]="reader/append-end.txt",
-    [DISPLAY_APPEND_PROMPT]="reader/append-prompt.txt"
+    [DISPLAY_APPEND_PROMPT]="reader/append-prompt.txt",
+    [DISPLAY_MAIL_LIST_HEADING]="lists/mail-heading.txt", [DISPLAY_MAIL_LIST_ROW]="lists/mail-row.txt",
+    [DISPLAY_MAIL_MESSAGE_HEADING]="reader/mail-heading.txt",
+    [DISPLAY_MAIL_FILES_HEADING]="lists/attachments-heading.txt", [DISPLAY_MAIL_FILES_ROW]="lists/attachment-row.txt",
+    [DISPLAY_MAIL_FILES_FOOTER]="lists/attachments-footer.txt",
+    [DISPLAY_FILES_HEADING]="lists/files-heading.txt", [DISPLAY_FILES_ROW]="lists/file-row.txt",
+    [DISPLAY_FILES_FOOTER]="lists/files-footer.txt",
+    [DISPLAY_DIRECTORIES_HEADING]="lists/directories-heading.txt", [DISPLAY_DIRECTORIES_ROW]="lists/directory-row.txt",
+    [DISPLAY_DIRECTORIES_FOOTER]="lists/directories-footer.txt",
+    [DISPLAY_READER_HEADING]="reader/article-heading.txt", [DISPLAY_READER_END]="reader/article-end.txt"
 };
 
 static const char *const message_names[]={"LANGUAGE_CHANGED","LANGUAGE_ERROR"};
@@ -116,7 +125,7 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[35]=(DisplayValue){"LIST_TITLES_ONLY",DISPLAY_FLAG,{.flag=list->titles_only}};
     values[36]=(DisplayValue){"LIST_CAN_CONTINUE",DISPLAY_FLAG,{.flag=list->continuation}};
     values[37]=(DisplayValue){"ROW_NUMBER",DISPLAY_NUMBER,{.number=row?row->number:0}};
-    values[38]=(DisplayValue){"ITEM_ID",DISPLAY_NUMBER,{.number=board?board->id:article?article->id:0}};
+    values[38]=(DisplayValue){"ITEM_ID",DISPLAY_NUMBER,{.number=board?board->id:article?article->id:row?row->id:0}};
     const char *title=row && row->title?row->title:board?board->title:article?article->title:NULL;
     values[39]=(DisplayValue){"ITEM_TITLE",DISPLAY_TEXT,{.text=title}};
     values[40]=(DisplayValue){"ROW_HAS_CHILDREN",DISPLAY_FLAG,{.flag=board && board->has_children}};
@@ -152,6 +161,12 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[70]=(DisplayValue){"SCAN_HAS_PROGRESS",DISPLAY_FLAG,{.flag=list->scan_total!=0}};
     values[71]=(DisplayValue){"SCAN_POSITION",DISPLAY_NUMBER,{.number=list->scan_position}};
     values[72]=(DisplayValue){"SCAN_TOTAL",DISPLAY_NUMBER,{.number=list->scan_total}};
+    values[73]=(DisplayValue){"ITEM_SIZE",DISPLAY_NUMBER,{.number=row?row->size:0}};
+    values[74]=(DisplayValue){"ROW_RECIPIENT",DISPLAY_TEXT,{.text=row?row->recipient:NULL}};
+    values[75]=(DisplayValue){"ROW_DESCRIPTION",DISPLAY_TEXT,{.text=row?row->description:NULL}};
+    values[76]=(DisplayValue){"LIST_NEXT",DISPLAY_NUMBER,{.number=list->next}};
+    values[77]=(DisplayValue){"ROW_HAS_NUMBER",DISPLAY_FLAG,{.flag=row && row->number!=0}};
+    values[78]=(DisplayValue){"HAS_FILE_LOCATION",DISPLAY_FLAG,{.flag=path!=NULL}};
 }
 
 void display_resources_free(DisplayResources *catalog) {

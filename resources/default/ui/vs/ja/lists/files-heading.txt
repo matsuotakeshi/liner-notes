@@ -1,0 +1,4 @@
+VS | ファイル一覧
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@該当するファイルはありません。
+@ENDIF@

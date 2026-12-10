@@ -172,6 +172,11 @@ static int column_break(DisplayParser *parser,const char *text,size_t size) {
 
 static int control(DisplayParser *parser,const char *key,size_t size) {
     if(size>=4 && !memcmp(key,"COL ",4))return column_break(parser,key+4,size-4);
+    if(equals(key,size,"RULE")) {
+        unsigned width=parser->caps.width?parser->caps.width:79;
+        if(width>99)width=99;
+        return parser->column>=width || spaces(parser,width-parser->column,'-');
+    }
     if(size>3 && !memcmp(key,"IF ",3)) {
         const DisplayValue *flag=field(parser,key+3,size-3);
         if(!flag || flag->type!=DISPLAY_FLAG)return fail(parser,"unknown condition flag");

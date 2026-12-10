@@ -1,0 +1,3 @@
+WANI-BBS | /system/mail
+@IF LIST_HAS_ROWS@@ELSE@No messages.
+@ENDIF@

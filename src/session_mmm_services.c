@@ -497,6 +497,14 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         const MailPage *mail=&page->data.mail;
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        for(unsigned i=0;i<mail->count;i++) {
+            const MailSummary *item=&mail->rows[i];
+            rows[i]=(DisplayListRow){.id=item->id,.title=item->title,.author=item->from,
+                .recipient=item->to,.unread=!item->read};
+        }
+        DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
+        if(session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))return;
         if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
         if(erika_active(s))session_menu_heading(s,"Electronic mail | Index","電子メール | 一覧");
         if(vs_active(s)) {
@@ -514,11 +522,16 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
     } else if(projection.content && projection.content->kind==2) {
         const OperationContent *item=projection.content;
         if(ktbbs_active(s))ktbbs_mail_read(s,item->id);
-        if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
-        char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
-                                item->id,item->author,item->recipient_name,item->title);
-        if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
+        DisplayListRow row={.id=item->id,.title=item->title,.author=item->author,
+            .recipient=item->recipient_name};
+        char text[192];
+        if(!session_display_emit_menu(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row})) {
+            if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
+            snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
+                     item->id,item->author,item->recipient_name,item->title);
+            if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
+            else session_impl_queue_text(s,text);
+        }
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
             snprintf(text,sizeof(text),"Attachment #%u\r\n",r->mail_attachments.ids[i]);session_impl_queue_text(s,text);
@@ -539,6 +552,12 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
     else if(r->mail_action=='D')mmm_say(s,"Mail deleted.\r\n","メールを削除しました。\r\n");
     else if(page && page->kind==OPERATION_PAGE_MAIL_FILES) {
         const MailFilePage *files=&page->data.mail_files;
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        for(unsigned i=0;i<files->count;i++) {
+            const MailFileInfo *file=&files->rows[i];
+            rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name};
+        }
+        if(session_display_emit_list(s,DISPLAY_ATTACHMENT_ROWS,(DisplayListView){.next=files->next},rows,files->count))return;
         for(unsigned i=0;i<files->count;i++) {
             const MailFileInfo *file=&files->rows[i];
             char text[176];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
@@ -560,6 +579,40 @@ void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback) {
     mmm_say(s,"No attachments available.\r\n","取得できる添付はありません。\r\n");
 }
 
+int mmm_render_vault_files(Session *s,const VaultQueryFiles *files) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    for(size_t i=0;i<files->count;i++) {
+        const VaultEntry *file=&files->rows[i];
+        rows[i]=(DisplayListRow){.id=file->id,.size=file->size,.title=file->name,
+            .description=file->description,.author=file->publisher};
+    }
+    return session_display_emit_list(s,DISPLAY_FILE_ROWS,
+        (DisplayListView){.next=files->next},rows,files->count);
+}
+
+static void file_directories(Session *s,const VaultQueryChildren *children,const char *path) {
+    const int numbered=ktbbs_active(s);
+    if(numbered)ktbbs_remember_file_children(s,children);
+    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
+    for(size_t i=0;i<children->count;i++) {
+        const VaultQueryChild *child=&children->rows[i];
+        rows[i]=(DisplayListRow){.title=child->name,.description=child->display,
+            .number=numbered?(unsigned)i+1:0};
+    }
+    DisplayListView view={.path=*path?path:"/",.next=children->next};
+    if(session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,view,rows,children->count))return;
+    char text[160];snprintf(text,sizeof(text),"[%s]\r\n",view.path);
+    if(vs_active(s))session_menu_wrap(s,text);
+    else session_impl_queue_text(s,text);
+    for(size_t i=0;i<children->count;i++) {
+        const DisplayListRow *row=&rows[i];
+        if(numbered)snprintf(text,sizeof(text),"%u  %s  %s\r\n",row->number,row->title,row->description);
+        else snprintf(text,sizeof(text),"%s  %s\r\n",row->title,row->description);
+        if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
+        else session_impl_queue_text(s,text);
+    }
+}
+
 void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *page,int add) {
     MmmUi *m=mmm_state(s);
     if(!page) {
@@ -576,8 +629,9 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         }
     } else if(page->kind==OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files=&page->data.files;
-        if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
         m->service_next=files->next;
+        if(mmm_render_vault_files(s,files))return;
+        if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
         if(!files->count)mmm_say(s,"No matching files.\r\n","該当するファイルはありません。\r\n");
         for(size_t i=0;i<files->count;i++) {
             const VaultEntry *file=&files->rows[i];
@@ -589,15 +643,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         const VaultQueryChildren *children=&page->data.file_children;
         strcpy(m->file_path,m->requested_path);
         m->service_next=children->next;
-        char text[160];snprintf(text,sizeof(text),"[%s]\r\n",*m->file_path?m->file_path:"/");
-        if(vs_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
-        if(ktbbs_active(s))ktbbs_file_children(s,children);
-        else for(size_t i=0;i<children->count;i++) {
-            snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
-            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        file_directories(s,children,m->file_path);
         if(big_model_active(s))big_model_menu(s,0);
         else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash() || erika_active(s))
             mmm_menu(s,1);

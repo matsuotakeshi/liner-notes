@@ -52,6 +52,7 @@ int main(void) {
     renders("山田@COL 6@next\nABCD@COL 4@Z",
             (DisplayCapabilities){.width=11},"山田\r\nnext\r\nABCD\r\nZ");
     renders("a@COL 4@b",plain,"a   b");
+    renders("A\n@RULE@\nX@RULE@@IF OTHER@@RULE@@ENDIF@",narrow,"A\r\n----\r\nX---");
     renders("a@COL 4:12@b",(DisplayCapabilities){.width=11},"a\r\nb");
     renders("a@COL 4:8@b@COL 8:12@c",(DisplayCapabilities){.width=12},"a   b   c");
     rejects("@COL 8:8@",1);

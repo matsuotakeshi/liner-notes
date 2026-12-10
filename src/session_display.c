@@ -139,10 +139,15 @@ int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView 
         [DISPLAY_BOARD_ROWS]={DISPLAY_BOARD_LIST_HEADING,DISPLAY_BOARD_LIST_ROW,DISPLAY_BOARD_LIST_FOOTER},
         [DISPLAY_ARTICLE_ROWS]={DISPLAY_ARTICLE_LIST_HEADING,DISPLAY_ARTICLE_LIST_ROW,DISPLAY_ARTICLE_LIST_FOOTER},
         [DISPLAY_TREE_ROWS]={DISPLAY_TREE_HEADING,DISPLAY_TREE_ROW,DISPLAY_TREE_FOOTER},
-        [DISPLAY_SCAN_ROWS]={DISPLAY_SCAN_HEADING,DISPLAY_SCAN_ROW,DISPLAY_SCAN_FOOTER}};
-    if(count>DISPLAY_LIST_MAX || (unsigned)kind>=sizeof(screens)/sizeof(*screens))return 0;
+        [DISPLAY_SCAN_ROWS]={DISPLAY_SCAN_HEADING,DISPLAY_SCAN_ROW,DISPLAY_SCAN_FOOTER},
+        [DISPLAY_MAIL_ROWS]={DISPLAY_MAIL_LIST_HEADING,DISPLAY_MAIL_LIST_ROW,DISPLAY_SCREEN_COUNT},
+        [DISPLAY_ATTACHMENT_ROWS]={DISPLAY_MAIL_FILES_HEADING,DISPLAY_MAIL_FILES_ROW,DISPLAY_MAIL_FILES_FOOTER},
+        [DISPLAY_FILE_ROWS]={DISPLAY_FILES_HEADING,DISPLAY_FILES_ROW,DISPLAY_FILES_FOOTER},
+        [DISPLAY_DIRECTORY_ROWS]={DISPLAY_DIRECTORIES_HEADING,DISPLAY_DIRECTORIES_ROW,DISPLAY_DIRECTORIES_FOOTER}};
+    size_t limit=kind==DISPLAY_DIRECTORY_ROWS?DISPLAY_DIRECTORY_MAX:DISPLAY_LIST_MAX;
+    if(count>limit || (unsigned)kind>=sizeof(screens)/sizeof(*screens))return 0;
     if(capacity>DISPLAY_OUTPUT_MAX)capacity=DISPLAY_OUTPUT_MAX;
-    DisplayMenuView menu={.list=view,.row_count=count};
+    DisplayMenuView menu={.list=view,.row_count=count,.mail_sent=view.mail_sent,.file_path=view.path};
     if(!render(s,screens[kind].heading,&menu,ansi,text,capacity))return 0;
     size_t used=strlen(text);
     for(size_t i=0;i<count;i++) {
@@ -151,7 +156,7 @@ int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView 
         used+=strlen(text+used);
     }
     menu.row=NULL;
-    if(view.next || view.show_footer)
+    if(screens[kind].footer!=DISPLAY_SCREEN_COUNT && (view.next || view.show_footer))
         return render(s,screens[kind].footer,&menu,ansi,text+used,capacity-used);
     return 1;
 }

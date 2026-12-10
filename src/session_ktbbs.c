@@ -399,15 +399,11 @@ void ktbbs_mail_page(Session *s,const MailPage *page) {
 
 void ktbbs_mail_read(Session *s,uint32_t id) { kt(s)->mail_id=id; }
 
-void ktbbs_file_children(Session *s,const VaultQueryChildren *page) {
+void ktbbs_remember_file_children(Session *s,const VaultQueryChildren *page) {
     KtbbsUi *k=kt(s);
     k->file_board_count=(unsigned)page->count;
-    for(unsigned i=0;i<k->file_board_count;i++) {
-        const VaultQueryChild *row=&page->rows[i];
-        strcpy(k->file_boards[i],row->name);
-        char text[154];snprintf(text,sizeof(text),"%u  %s  %s\r\n",i+1,row->name,row->display);
-        session_impl_queue_text(s,text);
-    }
+    for(unsigned i=0;i<k->file_board_count;i++)
+        strcpy(k->file_boards[i],page->rows[i].name);
 }
 
 static void news(Session *s,const char *text) {

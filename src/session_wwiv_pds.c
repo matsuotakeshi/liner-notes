@@ -1,4 +1,5 @@
 #include "session_wwiv.h"
+#include "session_display.h"
 #include "mmm_input.h"
 #include "vault_commands.h"
 #include <stdio.h>
@@ -212,12 +213,18 @@ void wwiv_pds_line(Session *s,WwivCommand c) {
 static void show_directories(Session *s,const VaultQueryBoards *boards) {
     WwivUi *u=wwiv_state(s);
     u->dir_count=(unsigned)boards->count;u->dir_next=boards->next;
-    session_menu_heading(s,"WWIV | PDS directories","WWIV | PDSディレクトリ");
+    DisplayListRow rows[DISPLAY_LIST_MAX];
     for(unsigned i=0;i<u->dir_count;i++) {
-        const VaultBoard *b=&boards->rows[i];char line[165];
+        const VaultBoard *b=&boards->rows[i];
         strcpy(u->dirs[i],b->name);
         strcpy(u->labels[i],*b->display?b->display:*b->name?b->name:"/");
-        snprintf(line,sizeof(line),"%4u : %s  [%s]\r\n",u->dir_base+i+1,u->labels[i],*b->name?b->name:"/");
+        rows[i]=(DisplayListRow){.number=u->dir_base+i+1,.title=*b->name?b->name:"/",.description=u->labels[i]};
+    }
+    if(session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,(DisplayListView){.next=boards->next},rows,boards->count))return;
+    session_menu_heading(s,"WWIV | PDS directories","WWIV | PDSディレクトリ");
+    for(unsigned i=0;i<u->dir_count;i++) {
+        const DisplayListRow *row=&rows[i];
+        char line[165];snprintf(line,sizeof(line),"%4u : %s  [%s]\r\n",row->number,row->description,row->title);
         session_menu_wrap(s,line);
     }
     if(boards->next)mmm_say(s,"MORE  Next directories\r\n","MORE  次のディレクトリ\r\n");
@@ -226,6 +233,7 @@ static void show_directories(Session *s,const VaultQueryBoards *boards) {
 static void show_files(Session *s,const VaultQueryFiles *files) {
     WwivUi *u=wwiv_state(s);
     u->file_next=files->next;
+    if(mmm_render_vault_files(s,files))return;
     session_menu_heading(s,"WWIV | PDS files","WWIV | PDSファイル一覧");
     mmm_say(s,"   ID      Bytes  Filename\r\n","   ID     バイト  ファイル名\r\n");
     for(unsigned i=0;i<files->count;i++) {

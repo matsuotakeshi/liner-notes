@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check external resources over real Telnet sessions and the RAW boundary."""
 from contextlib import closing
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -10,7 +11,8 @@ import sys
 import tempfile
 
 from test_board import Server, post
-from test_mail import send as send_mail
+from test_mail import listing as raw_mail, send as send_mail
+from test_mail_resources import MailConnector, files as raw_mail_files
 from test_members import auth
 from test_runtime import Client as Raw
 from test_telnet import Client
@@ -294,6 +296,109 @@ def check_special_lists(root):
                 assert b"Visible article body" in client.cmd("1", b"NEW>> ")
 
 
+def check_service_lists(root):
+    vault = root / "vault"
+    source = root / "payload"
+    source.write_bytes(b"local resource fixture\n")
+    vaultctl = Path(runtime).with_name("vaultctl")
+    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
+                 ("board-set", vault, "UTILITY", "all", "member"),
+                 ("board-set", vault, "PRIVATE", "g7", "g7"),
+                 ("import-in", vault, "UTILITY", source, "Guide.txt", "Utility documentation")):
+        subprocess.run([vaultctl, *args], check=True, capture_output=True)
+    for i in range(9):
+        subprocess.run([vaultctl, "board-set", vault, f"DIR{i}", "all", "member"],
+                       check=True, capture_output=True)
+    subprocess.run([vaultctl, "import-in", vault, "DIR8", source, "Last.txt", "Last directory guide"],
+                   check=True, capture_output=True)
+    password = "services-only-8732"
+    body = b"attachment data"
+    digest = hashlib.sha256(body).hexdigest()
+    board, members = root / "board", root / "members"
+    with closing(Server(runtime, board, members=members)) as server, \
+            closing(Raw(server.port)) as author, closing(Raw(server.port)) as reader:
+        auth(author, "author", create=True, password=password)
+        auth(reader, "reader", create=True, password=password)
+        article = post(author, "Cover fixture", "Body from cover")
+        post(author, "Nested page", "Body from page", article)
+        mid = send_mail(author, "reader", "Subject @BOLD@ ${ITEM_ID}", "Body from author")
+        send_mail(author, "author", "Owner-only mail", "Unrelated private body")
+        owner = []
+        for user, names in (("reader", [f"owned-{i}.bin" for i in range(9)]), ("author", ["foreign.bin"])):
+            with closing(MailConnector("127.0.0.1", server.port, user, password)) as client:
+                for name in names:
+                    fid = client.begin(len(body), digest, name, "")
+                    client.write(fid, 0, body)
+                    client.finish(fid)
+                    if user == "reader":
+                        owner.append(fid)
+        assert any(row.startswith(f"MAIL ROW {mid} ".encode()) for row in raw_mail(reader))
+        assert len(raw_mail_files(reader)) == len(owner)
+
+    local = root / "local"
+    put(local, "common/en/lists/mail-row.txt",
+        "Inbox ${ITEM_ID}: ${ROW_AUTHOR} -> ${ROW_RECIPIENT} ${ITEM_TITLE}\n")
+    put(local, "common/en/reader/mail-heading.txt", "Opened mail ${ITEM_ID}\n")
+    put(local, "common/en/lists/attachment-row.txt", "Owned ${ITEM_ID} / ${ITEM_SIZE} ${ITEM_TITLE}\n")
+    put(local, "common/en/lists/attachments-footer.txt", "Next attachment cursor ${LIST_NEXT}\n")
+    put(local, "common/en/lists/directory-row.txt", "Directory ${ITEM_TITLE}\n")
+    put(local, "common/en/lists/file-row.txt", "Vault file ${ITEM_ID}: ${ITEM_TITLE} / ${ROW_DESCRIPTION}\n")
+    put(local, "ui/wani-bbs/en/reader/article-heading.txt",
+        "@IF IS_FLAT@Flat@ELSE@@IF IS_PAGES@Page@ELSE@Cover@ENDIF@@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
+    for profile, gate, main in (("mmm", b"LOGIN>> ", b"MAIN>> "),
+                                ("wani-bbs", b"Login> ", b"/> "),
+                                ("wwiv", b"WWIV Login: ", b"[1][General]: ")):
+        with closing(Server(runtime, board, members=members, vault=vault, telnet=True, menu=True,
+                            language="en", options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
+                closing(Client(server.port)) as client:
+            client.until(gate)
+            client.cmd("LOGIN reader", b"Password> ")
+            client.cmd(password, main)
+            if profile == "mmm":
+                mail, filer = b"MAIL>> ", b"FILER>> "
+                inbox = client.cmd("mail", mail)
+                assert f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox, inbox
+                assert b"Owner-only mail" not in inbox and b"\x1b" not in inbox, inbox
+                opened = client.cmd(f"read {mid}", mail)
+                assert f"Opened mail {mid}".encode() in opened and b"Body from author" in opened, opened
+                files = client.cmd("files", mail)
+                assert len(re.findall(rb"(?m)^Owned ", files)) == 8 and b"foreign.bin" not in files, files
+                cursor = re.search(rb"Next attachment cursor (\d+)", files)
+                assert cursor, files
+                last = client.cmd(b"files " + cursor[1], mail)
+                assert f"Owned {owner[-1]} / {len(body)} owned-8.bin".encode() in last, last
+                assert b"foreign.bin" not in last and b"Next attachment cursor" not in last, last
+                client.cmd(".", main)
+                client.cmd("filer", filer)
+                dirs = client.cmd("dirs", filer)
+                assert len(re.findall(rb"(?m)^Directory ", dirs)) == 10, dirs
+                assert b"Directory UTILITY" in dirs and b"PRIVATE" not in dirs, dirs
+                client.cmd("cd UTILITY", filer)
+                listing = client.cmd("list", filer)
+                assert b"Vault file 1: Guide.txt / Utility documentation" in listing, listing
+            elif profile == "wani-bbs":
+                client.cmd("b General", b"/board/1> ")
+                cover = client.cmd(str(article), b"/board/1 read> ")
+                assert f"Cover {article} Cover fixture".encode() in cover and b"Body from cover" in cover, cover
+                client.cmd(".", b"/board/1 pages> ")
+                page = client.cmd("1", b"/board/1 read> ")
+                assert b"Page 2 Nested page" in page and b"Body from page" in page, page
+            else:
+                pds = b"(0)-(/): "
+                client.cmd("T", pds)
+                dirs = client.cmd("*", pds)
+                assert b"WWIV | PDS directories" in dirs and b"PRIVATE" not in dirs, dirs
+                assert b"MORE  Next directories" in dirs, dirs
+                more = client.cmd("MORE", pds)
+                number = re.search(rb"(?m)^ *(\d+) : DIR8", more)
+                assert number and int(number[1]) > 8 and b"PRIVATE" not in more, more
+                selected = b"(" + number[1] + b")-(DIR8): "
+                client.cmd(number[1], selected)
+                listing = client.cmd("L", selected)
+                assert b"WWIV | PDS files" in listing and b"Last.txt" in listing and b"Last directory guide" in listing, listing
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -446,6 +551,10 @@ with tempfile.TemporaryDirectory(prefix="ln-display-board-reader-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-special-lists-") as folder:
     check_special_lists(Path(folder))
+
+
+with tempfile.TemporaryDirectory(prefix="ln-display-service-lists-") as folder:
+    check_service_lists(Path(folder))
 
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:

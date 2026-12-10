@@ -427,7 +427,11 @@ void vs_board(Session *s) {
 
 static void exhausted(Session *s) {
     VsUi *u=vs(s);
-    if(!u->scan) { mmm_say(s,"No more visible messages.\r\n","表示できる記事はありません。\r\n");return; }
+    if(!u->scan) {
+        if(!session_display_emit(s,DISPLAY_READER_END))
+            mmm_say(s,"No more visible messages.\r\n","表示できる記事はありません。\r\n");
+        return;
+    }
     if(u->related && u->group_root) {
         u->root_cursor=u->group_root+1;u->group_root=u->continuation=0;news_next(s);return;
     }

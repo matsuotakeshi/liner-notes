@@ -1,0 +1,5 @@
+WWIV | PDS files
+@RULE@
+   ID      Bytes  Filename
+@IF LIST_HAS_ROWS@@ELSE@No matching files.
+@ENDIF@

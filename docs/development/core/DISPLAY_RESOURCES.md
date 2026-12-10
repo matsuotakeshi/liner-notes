@@ -69,6 +69,7 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 | `${FILE_PATH}`、`HAS_FILE_PATH` | WANI-BBSと絵理香K版の保管庫画面で、閲覧中の仮想フォルダを表示する。値は文字列として挿入し、マクロを展開しない。 |
 | `MAIL_READING`、`MAIL_SENT`、`HAS_BINARY_TRANSFER` | VSのメール本文、WWIVの送信済みメール、現在の接続でのバイナリ転送の可否に応じて表示を切り替える。 |
 | `@COL 34@` | 次の項目を行頭から34セルの位置に揃える。端末幅が68セルを下回るか、その位置に達していた場合は改行する。`@COL 52:78@` のように、段組みを有効にする最小幅も指定できる。位置は1〜120、最小幅は位置より大きい240以下。 |
+| `@RULE@` | その行の残りを半角ハイフンで埋める。最大99セル。端末幅が分からないときは79セルを基準にする。改行はテンプレートに記述する。 |
 | `@FG:CYAN@`、`@BG:+BLACK@` | 8色から前景・背景を選ぶ。`+` で高輝度。色名はBLACK、RED、GREEN、YELLOW、BLUE、MAGENTA、CYAN、WHITE。 |
 | `@BOLD@`、`@UNDERLINE@`、`@BLINK@`、`@REVERSE@`、`@RESET@` | 装飾とリセット。装飾を使用した出力の末尾で必要に応じてリセットする。 |
 | `@CLEAR@`、`@ERASE_LINE@` | 画面・行の消去。 |
@@ -94,14 +95,22 @@ Door一覧には `menus/game-row.txt` と `menus/game-empty.txt` を使う。一
 | 記事一覧 | `lists/articles-heading.txt`、`lists/article-row.txt`、`lists/articles-footer.txt` |
 | RTBBSの記事ツリー | `lists/tree-heading.txt`、`lists/tree-row.txt`、`lists/tree-footer.txt` |
 | MMM、MASH、KTBBSの巡回一覧 | `lists/scan-heading.txt`、`lists/scan-row.txt`、`lists/scan-footer.txt` |
+| メール一覧 | `lists/mail-heading.txt`、`lists/mail-row.txt` |
+| 添付一覧 | `lists/attachments-heading.txt`、`lists/attachment-row.txt`、`lists/attachments-footer.txt` |
+| 保管庫のファイル一覧 | `lists/files-heading.txt`、`lists/file-row.txt`、`lists/files-footer.txt` |
+| 保管庫のディレクトリ一覧 | `lists/directories-heading.txt`、`lists/directory-row.txt`、`lists/directories-footer.txt` |
 
 見出しと末尾の案内は `LIST_HAS_ROWS`、`LIST_HAS_MORE`、`HAS_LIST_PARENT`、`LIST_PARENT` を使える。続きのあるページにだけ末尾ファイルを使う。行テンプレートには表示番号 `ROW_NUMBER`、永続ID `ITEM_ID`、題名 `ITEM_TITLE` が渡る。対応する一覧では `ROW_HAS_CHILDREN`、`ROW_HAS_UNREAD_COUNT`、`ROW_UNREAD_COUNT`、`ROW_UNREAD`、`ROW_HAS_PARENT`、`ROW_HAS_AUTHOR`、`ROW_AUTHOR`、`ROW_DATE`、`ROW_REPLIES`、`ROW_OWN`、`ROW_GROUP`、`ROW_INDENT` も利用できる。テンプレートで並べる列や表示文を変えても、選択番号はそのページの元の行を指す。標準の行を編集するときは操作に必要な番号を表示する。
 
-一覧は認可済みの1ページ、最大8行をまとめて描画する。保存済みの名前や題名は1行のデータとして扱い、マクロを展開しない。描画が失敗した場合は部分的な一覧を出さず、移行中の既存経路に戻る。RTBBSは掲示板一覧と記事ツリーを既存のページャーに渡す。掲示板行では `ROW_WRITABLE`、ツリー行では `ROW_INDENT`、`ROW_DEPTH`、`ROW_DEEP` を使える。RAWとWebコネクタの機械向け応答は従来の形式を使う。
+一覧は認可済みの1ページをまとめて描画する。保管庫のディレクトリ一覧は最大15行、他の一覧は最大8行。保存済みの名前や題名は1行のデータとして扱い、マクロを展開しない。描画が失敗した場合は部分的な一覧を出さず、移行中の既存経路に戻る。RTBBSは掲示板一覧と記事ツリーを既存のページャーに渡す。掲示板行では `ROW_WRITABLE`、ツリー行では `ROW_INDENT`、`ROW_DEPTH`、`ROW_DEEP` を使える。RAWとWebコネクタの機械向け応答は従来の形式を使う。
 
-BIG-Modelは通常の索引、読書ヘッダー、新着探索で同じ記事行を使う。 `ROW_NUMBER_TEXT` はゼロ埋めした番号、`ROW_CLOCK` は時刻、`ROW_AUTHOR` と `ITEM_TITLE` は端末幅に合わせた表示用の値。 `ROW_TRUNCATED` で題名の省略を示せる。読書ヘッダーでは `LIST_DETAILED` と `ROW_FULL_AUTHOR` を使える。 `LIST_COMPACT` で狭幅時の二行表示、`LIST_IS_SCAN`、`LIST_IS_UNREAD`、`SCAN_ALL`、`SCAN_SUBTREE`、`SCAN_HAS_PROGRESS`、`SCAN_POSITION`、`SCAN_TOTAL` で探索の案内を調整できる。
+BIG-Modelは通常の索引、読書ヘッダー、新着探索で同じ記事行を使う。 `ROW_NUMBER_TEXT` はゼロ埋めした番号、`ROW_CLOCK` は時刻、`ROW_AUTHOR` と `ITEM_TITLE` は端末幅に合わせた表示用の値。 `ROW_TRUNCATED` で題名の省略を示せる。読書ヘッダーでは `LIST_DETAIL` と `ROW_FULL_AUTHOR` を使える。 `LIST_COMPACT` で狭幅時の二行表示、`LIST_IS_SCAN`、`LIST_IS_UNREAD`、`SCAN_ALL`、`SCAN_SUBTREE`、`SCAN_HAS_PROGRESS`、`SCAN_POSITION`、`SCAN_TOTAL` で探索の案内を調整できる。
 
 絵理香K版は `reader/append-heading.txt` でベース記事とアペンドのメタデータを表示する。 `ROW_IS_APPEND` が返信を示す。 `reader/append-end.txt` は表示状態に応じた終了案内、`reader/append-prompt.txt` は改行を付けない入力プロンプト。既読を記録する範囲は、ページャーが実際に表示した記事で決まる。
+
+メール行には送信者 `ROW_AUTHOR`、宛先 `ROW_RECIPIENT`、未読状態 `ROW_UNREAD` が渡る。`MAIL_SENT` は送信一覧の見出しに使える。メール本文の前の見出しは `reader/mail-heading.txt` で表示する。添付と保管庫の行は `ITEM_SIZE` をバイト数、`ITEM_TITLE` をファイル名、`ROW_DESCRIPTION` を保管庫の説明またはディレクトリの表示名として使用する。`HAS_FILE_LOCATION` と `FILE_PATH` はディレクトリ一覧の現在位置、`ROW_HAS_NUMBER` は選択番号、`LIST_NEXT` はページ送りのカーソル。WWIVのPDSはUI専用ファイルで従来の桁揃えと続きの案内を表示する。
+
+WANI-BBSの `reader/article-heading.txt` は通常記事、ノート表紙、ページを `IS_FLAT` と `IS_PAGES` で区別する。`LIST_PARENT` はノートの識別番号。VSで続けて表示できる記事がないときは `reader/article-end.txt` を使用する。
 
 全階層への適用状況と残りの画面は [端末メニューの棚卸し](DISPLAY_MENU_INVENTORY.md) を参照。
 

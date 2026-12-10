@@ -19,6 +19,11 @@ typedef enum {
     DISPLAY_TREE_HEADING, DISPLAY_TREE_ROW, DISPLAY_TREE_FOOTER,
     DISPLAY_SCAN_HEADING, DISPLAY_SCAN_ROW, DISPLAY_SCAN_FOOTER,
     DISPLAY_APPEND_HEADING, DISPLAY_APPEND_END, DISPLAY_APPEND_PROMPT,
+    DISPLAY_MAIL_LIST_HEADING, DISPLAY_MAIL_LIST_ROW, DISPLAY_MAIL_MESSAGE_HEADING,
+    DISPLAY_MAIL_FILES_HEADING, DISPLAY_MAIL_FILES_ROW, DISPLAY_MAIL_FILES_FOOTER,
+    DISPLAY_FILES_HEADING, DISPLAY_FILES_ROW, DISPLAY_FILES_FOOTER,
+    DISPLAY_DIRECTORIES_HEADING, DISPLAY_DIRECTORIES_ROW, DISPLAY_DIRECTORIES_FOOTER,
+    DISPLAY_READER_HEADING, DISPLAY_READER_END,
     DISPLAY_HELP_INDEX,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_SCREEN_COUNT
 } DisplayScreen;
@@ -33,13 +38,16 @@ typedef struct {
     const ArticleSummary *article;
     const char *author, *date, *group, *indent;
     const char *title, *number_text, *clock, *full_author;
+    const char *recipient, *description;
+    uint32_t id, size;
     unsigned number, replies, depth;
     int unread, own, truncated, append;
 } DisplayListRow;
 
 typedef struct {
     uint32_t parent, next;
-    const char *column_padding, *sender_padding;
+    const char *column_padding, *sender_padding, *path;
+    int mail_sent;
     unsigned scan_position, scan_total;
     int map, unread_only, titles_only, flat, continuation, show_footer;
     int compact, details, scan, scan_all, scan_subtree;

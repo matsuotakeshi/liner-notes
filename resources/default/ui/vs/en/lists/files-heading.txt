@@ -1,0 +1,4 @@
+VS | Files found
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@No matching files.
+@ENDIF@

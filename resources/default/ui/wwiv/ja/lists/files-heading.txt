@@ -1,0 +1,5 @@
+WWIV | PDSファイル一覧
+@RULE@
+   ID     バイト  ファイル名
+@IF LIST_HAS_ROWS@@ELSE@該当するファイルはありません。
+@ENDIF@
