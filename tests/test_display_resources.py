@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
@@ -796,6 +797,8 @@ def check_themes_and_submenus(root):
         admin.cmd("UI vs", b"UI preference saved.")
         main = b"VS> "
         admin.until(main)
+        # VS keeps the active timestamp second outside the news snapshot.
+        time.sleep(1)
         start = admin.cmd("N", b"News board> ")
         assert b"Local news board" in start and b"Numbered news" in start and b"Local response options" not in start, start
         opened = admin.cmd("", b"News> ")
@@ -1032,6 +1035,15 @@ def check_connection_lists(root):
             viewer.until(prompt)
         ui("mmm", b"MAIN>> ")
         assert b"Shared online " + receiver.encode() in viewer.cmd("LN ONLINE", b"MAIN>> ")
+        for width in (80, 40):
+            resize(viewer, width, 24)
+            entry = viewer.cmd("chat", b"CHAT>> ")
+            commands = entry.splitlines()
+            paired = any(b"/who" in line and b"/wire ID TEXT" in line for line in commands)
+            assert paired == (width == 80) and b"/wire ID TEXT" in entry, entry
+            assert all(cell_count(line.decode("utf-8")) <= width for line in commands), entry
+            viewer.cmd("/leave", b"MAIN>> ")
+        resize(viewer, 80, 24)
         ui("big-model", b"BIG> ")
         choices = viewer.cmd("T", b"Task number (0 cancels) > ")
         assert b"Closed refusing" in choices and b"Task 1 " + receiver.encode() in choices, choices
