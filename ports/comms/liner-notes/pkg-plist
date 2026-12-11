@@ -693,6 +693,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/en/menus/games.txt
 %%DATADIR%%/display/ui/mash/en/menus/mail.txt
 %%DATADIR%%/display/ui/mash/en/menus/main.txt
+%%DATADIR%%/display/ui/mash/en/menus/news.txt
 %%DATADIR%%/display/ui/mash/en/menus/online-prompt.txt
 %%DATADIR%%/display/ui/mash/en/menus/online.txt
 %%DATADIR%%/display/ui/mash/en/menus/password-prompt.txt
@@ -708,6 +709,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/ja/menus/games.txt
 %%DATADIR%%/display/ui/mash/ja/menus/mail.txt
 %%DATADIR%%/display/ui/mash/ja/menus/main.txt
+%%DATADIR%%/display/ui/mash/ja/menus/news.txt
 %%DATADIR%%/display/ui/mash/ja/menus/online-prompt.txt
 %%DATADIR%%/display/ui/mash/ja/menus/online.txt
 %%DATADIR%%/display/ui/mash/ja/menus/password-prompt.txt
@@ -725,6 +727,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mmm/en/menus/mail.txt
 %%DATADIR%%/display/ui/mmm/en/menus/main.txt
 %%DATADIR%%/display/ui/mmm/en/menus/management.txt
+%%DATADIR%%/display/ui/mmm/en/menus/news.txt
 %%DATADIR%%/display/ui/mmm/en/menus/password-prompt.txt
 %%DATADIR%%/display/ui/mmm/en/menus/reader.txt
 %%DATADIR%%/display/ui/mmm/en/menus/settings.txt
@@ -741,6 +744,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mmm/ja/menus/mail.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/main.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/management.txt
+%%DATADIR%%/display/ui/mmm/ja/menus/news.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/password-prompt.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/reader.txt
 %%DATADIR%%/display/ui/mmm/ja/menus/settings.txt

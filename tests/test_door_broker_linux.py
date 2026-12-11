@@ -126,6 +126,7 @@ def run(binary,backend=None,*,dedicated=False):
         for name in ('door_broker.py','door_broker_core.py','door_isolation.py','door_auth_client.py','door_processes.py'):
             shutil.copy2(ROOT/'scripts'/name,scripts/name);(scripts/name).chmod(0o644)
         runtime=p/'runtime';shutil.copy2(binary,runtime);runtime.chmod(0o755)
+        shutil.copytree(ROOT/'resources/default',p/'resources/default')
         data=p/'data';data.mkdir(mode=0o700);os.chown(data,BBS,BBS)
         (data/'private').write_text('private BBS fixture');os.chown(data/'private',BBS,BBS);(data/'private').chmod(0o600)
         broker_dir=p/'broker';broker_dir.mkdir(mode=0o755);broker_dir.chmod(0o755);os.chown(broker_dir,BROKER,BROKER)

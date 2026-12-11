@@ -3,6 +3,7 @@
 #include "session.h"
 #include "chat.h"
 #include "session_io.h"
+#include "session_display.h"
 #include "terminal_pager.h"
 #include "zmodem_host.h"
 #include <assert.h>
@@ -240,7 +241,9 @@ static void registration_limits(SessionIO io) {
     session_dispose(&s);
 }
 
-int main(void) {
+int main(int argc,char **argv) {
+    assert(argc>0);
+    session_display_configure_stock(argv[0]);
     Session s;SessionIO io={NULL,write_bytes,NULL,NULL};
     SessionUiAdapter other=adapter;other.name="second";
     SessionUiConfig config=session_ui_default();

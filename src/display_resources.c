@@ -1070,9 +1070,14 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BIG_LIST_END || screen==DISPLAY_SUBSCRIPTION_ROW ||
         screen==DISPLAY_PEERS_HEADING || screen==DISPLAY_PEER_ROW ||
         screen==DISPLAY_PEERS_FOOTER || screen==DISPLAY_EXTENSIONS_MENU;
-    if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
-    if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
+    if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
+        screen==DISPLAY_READER_MENU || screen==DISPLAY_NEWS_MENU;
+    if(!strcmp(ui,"mash"))return screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
+        screen==DISPLAY_ARTICLE_INDEX_MENU || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
+        screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
+        screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
+        screen==DISPLAY_NEWS_MENU;
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
         screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_BATCH_FILE_ID || screen==DISPLAY_BATCH_MATCH ||
         screen==DISPLAY_BATCH_CLEAR || screen==DISPLAY_BATCH_COPY || screen==DISPLAY_VAULT_DATE ||
         screen==DISPLAY_VAULT_DOWNLOAD || screen==DISPLAY_VAULT_UPLOAD || screen==DISPLAY_TRANSFER_PROTOCOL ||
