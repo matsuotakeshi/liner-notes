@@ -232,6 +232,24 @@ int session_impl_batch_copy_result(Session *s,const BoardResult *completion,uint
 
 int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
+    if(completion->feedback.changed_file_action && session_rtbbs_display_available(s)) {
+        static const DisplayScreen receipts[]={
+            [VAULT_CMD_DESCRIPTION]=DISPLAY_GUIDE_RT_FILE_DESCRIPTION,
+            [VAULT_CMD_RENAME]=DISPLAY_GUIDE_RT_FILE_RENAME,
+            [VAULT_CMD_OWNER]=DISPLAY_GUIDE_RT_FILE_OWNER,
+            [VAULT_CMD_ASCII]=DISPLAY_GUIDE_RT_FILE_ASCII,
+            [VAULT_CMD_CATEGORY]=DISPLAY_GUIDE_RT_FILE_CATEGORY,
+            [VAULT_CMD_HIDE]=DISPLAY_GUIDE_RT_FILE_HIDE,
+            [VAULT_CMD_RESTORE]=DISPLAY_GUIDE_RT_FILE_RESTORE,
+            [VAULT_CMD_DELETE]=DISPLAY_GUIDE_RT_FILE_DELETE,
+        };
+        unsigned action=(unsigned)completion->feedback.changed_file_action;
+        const DisplayListRow row={.id=completion->feedback.changed_file_id};
+        if(action<sizeof(receipts)/sizeof(*receipts) && receipts[action])
+            session_display_menu_or_notice(s,receipts[action],&(DisplayMenuView){.row=&row});
+        else session_display_unavailable(s);
+        session_impl_prompt(s);return 1;
+    }
     if(copy_receipt(s,&completion->feedback)) { session_impl_prompt(s);return 1; }
     if(completion->feedback.batch_match) {
         BatchIds selected={.count=completion->feedback.count};memcpy(selected.ids,completion->feedback.ids,sizeof(selected.ids));batch_replace(&rtbbs(s)->files.batch,&selected);
@@ -253,5 +271,9 @@ int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint
 
     if(rtbbs(s)->editor.editing && rtbbs(s)->editor.draft.op=='Y' && completion->feedback.file_updated) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft)); }
 
+    if(completion->feedback.file_board_updated && session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,DISPLAY_VAULT_UPDATED,NULL);
+        session_impl_prompt(s);return 1;
+    }
     return 0;
 }

@@ -64,6 +64,24 @@ static int render_application(Session *s,const MemberApplication *application) {
 }
 
 static int render_settings(Session *s,const OperationResult *r,const OperationPage *page) {
+    if(page && page->kind==OPERATION_PAGE_MEMBER_DETAIL) {
+        const MemberSummary *member=&page->data.member;
+        const DisplayListRow row={.id=member->id,.author=member->name,.member=member};
+        session_display_menu_or_notice(s,DISPLAY_RT_MEMBER_ROW,&(DisplayMenuView){.row=&row});return 1;
+    }
+    if(page && page->kind==OPERATION_PAGE_BOARD_ROLES) {
+        const CatalogRoles *roles=&page->data.board_roles;
+        char text[DISPLAY_OUTPUT_MAX];
+        if(!session_display_render_menu(s,DISPLAY_GUIDE_RT_SIGOPS_HEADER,NULL,1,text,sizeof(text)))goto unavailable;
+        size_t used=strlen(text);
+        for(unsigned i=0;i<roles->count;i++) {
+            const DisplayListRow row={.id=roles->rows[i].board,.parent=roles->rows[i].user};
+            if(!session_display_render_menu(s,DISPLAY_GUIDE_RT_SIGOP_ROW,&(DisplayMenuView){.row=&row},
+                                            1,text+used,sizeof(text)-used))goto unavailable;
+            used+=strlen(text+used);
+        }
+        session_impl_queue_text(s,text);return 1;
+    }
     if(page && page->kind==OPERATION_PAGE_APPLICATION)
         return render_application(s,&page->data.application);
     if(page && page->kind==OPERATION_PAGE_BOARD_SETTINGS) {
@@ -84,10 +102,21 @@ static int render_settings(Session *s,const OperationResult *r,const OperationPa
     if(!kind || kind>=sizeof(screens)/sizeof(*screens))return 0;
     const DisplayListRow row={.id=r->setting_display.target,.parent=r->setting_display.related};
     return session_display_emit_menu(s,screens[kind],&(DisplayMenuView){.row=&row});
+unavailable:
+    session_display_unavailable(s);return 1;
 }
 
 int session_rtbbs_member_display(Session *s,const OperationResult *r,SessionResultView view) {
     if(!session_rtbbs_display_available(s) || view.status!=SESSION_RESULT_OK)return 0;
+    if(r->feedback.reported_role!=MEMBER_ROLE_NONE) {
+        static const DisplayScreen roles[]={
+            [MEMBER_ROLE_GUEST]=DISPLAY_RT_ROLE_GUEST,[MEMBER_ROLE_MEMBER]=DISPLAY_RT_ROLE_MEMBER,
+            [MEMBER_ROLE_ADMIN]=DISPLAY_RT_ROLE_ADMIN};
+        unsigned role=(unsigned)r->feedback.reported_role;
+        if(role<sizeof(roles)/sizeof(*roles))session_display_menu_or_notice(s,roles[role],NULL);
+        else session_display_unavailable(s);
+        return 1;
+    }
     DisplayListRow row={.id=r->account_user};
     DisplayMenuView menu={.row=&row,.member_removal=r->member_removal};
     DisplayScreen screen;
@@ -169,7 +198,9 @@ int session_impl_member_directory_command(Session *s,char *line) {
         q.number=q.op=='l'?1:0;
         const char *arg=strchr(line,' ');
         if(arg) { const char *tail; if(!session_impl_number_arg(arg+1,&q.number,&tail) || *tail || q.number>MEMBER_MAX) { session_impl_emit(s,"ERR member number\r\n"); return 1; } }
-        session_impl_submit(s,&q); return 1;
+        if(q.op=='l' || q.op=='t')session_rtbbs_submit_display(s,&q);
+        else session_impl_submit(s,&q);
+        return 1;
     }
     if(!strcmp(line,"ADMIN") || !strcmp(line,"HIDE") || !strncmp(line,"HIDE ",5) ||
        !strcmp(line,"RESTORE") || !strncmp(line,"RESTORE ",8) || !strcmp(line,"INSPECT") || !strncmp(line,"INSPECT ",8)) {

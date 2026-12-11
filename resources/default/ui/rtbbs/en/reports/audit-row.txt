@@ -1,0 +1,2 @@
+#${ROW_NUMBER}  @IF ROW_HAS_DATE@${ROW_DATE}@ELSE@Unknown date@ENDIF@  Actor ${AUDIT_ACTOR}:${ROW_AUTHOR}
+  @IF AUDIT_HIDE@Hide article@ENDIF@@IF AUDIT_RESTORE@Restore article@ENDIF@@IF AUDIT_WITHDRAW@Withdraw article@ENDIF@@IF AUDIT_RETITLE@Change article title@ENDIF@@IF AUDIT_AUTHOR@author change@ENDIF@@IF AUDIT_CHAT_KICK@Chat removal order@ENDIF@@IF AUDIT_SUSPEND@Suspend member@ENDIF@@IF AUDIT_RESUME@Resume member@ENDIF@@IF AUDIT_ON_BOARD@ / Article #${ITEM_ID} / Board ${AUDIT_BOARD}@ELSE@ / Member #${ITEM_ID}@ENDIF@

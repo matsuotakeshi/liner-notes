@@ -64,11 +64,6 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         session_impl_prompt(s);
         return;
     }
-    if(completion->feedback.file_board_updated && !rtbbs(s)->editor.editing &&
-       session_rtbbs_display_available(s) && session_display_emit(s,DISPLAY_VAULT_UPDATED)) {
-        session_impl_prompt(s);
-        return;
-    }
     if(session_rtbbs_member_display(s,completion,view)) { session_impl_prompt(s);return; }
     if(session_impl_conference_result(s,completion))return;
     if(session_impl_traversal_result(s,completion,now))return;

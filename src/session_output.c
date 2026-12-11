@@ -73,7 +73,27 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
     DisplayListView view={.show_footer=1};
     DisplayListRow rows[DISPLAY_LIST_MAX];
     unsigned count;
-    if(page->kind==OPERATION_PAGE_BOARDS) {
+    Ui *ui=&rtbbs(s)->presentation.ui;
+    char dates[DISPLAY_LIST_MAX][40];
+    if(page->kind==OPERATION_PAGE_MEMBERS) {
+        const MemberPage *members=&page->data.members;
+        kind=DISPLAY_MEMBER_ROWS;view.next=members->next;count=members->count;
+        if(count>DISPLAY_LIST_MAX)goto unavailable;
+        for(unsigned i=0;i<count;i++) {
+            const MemberSummary *member=&members->rows[i];
+            rows[i]=(DisplayListRow){.id=member->id,.author=member->name,.member=member};
+        }
+    } else if(page->kind==OPERATION_PAGE_ARTICLE_AUDIT) {
+        const ArticleAuditPage *audit=&page->data.article_audit;
+        kind=DISPLAY_AUDIT_ROWS;count=audit->count;view.next=audit->next;
+        view.parent=audit->article;view.audit_actor=audit->actor;
+        if(count>DISPLAY_LIST_MAX)goto unavailable;
+        for(unsigned i=0;i<count;i++) {
+            const ArticleAuditRow *event=&audit->rows[i];
+            rows[i]=(DisplayListRow){.audit=event,.id=event->target,.number=event->sequence,
+                .author=event->actor_name,.date=date_display_local(event->time,dates[i],sizeof(dates[i]))?dates[i]:NULL};
+        }
+    } else if(page->kind==OPERATION_PAGE_BOARDS) {
         const ArticleBoardsPage *boards=&page->data.boards;
         kind=DISPLAY_BOARD_ROWS;
         view.next=boards->next;
@@ -94,13 +114,17 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
     } else return 0;
     char text[CONTENT_DISPLAY];
     int paginate=page_lists(s);
-    if(!session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))return 0;
-    Ui *ui=&rtbbs(s)->presentation.ui;
+    if(!session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))goto unavailable;
     ui->next=view.next;
-    ui->view=kind==DISPLAY_TREE_ROWS?UI_TREE:UI_BOARDS;
+    if(kind==DISPLAY_AUDIT_ROWS) {
+        ui->view=UI_AUDIT;ui->audit_article=view.parent;ui->audit_actor=view.audit_actor;
+    } else if(kind==DISPLAY_MEMBER_ROWS)ui->view=UI_MEMBERS;
+    else ui->view=kind==DISPLAY_TREE_ROWS?UI_TREE:UI_BOARDS;
     if(kind==DISPLAY_TREE_ROWS)ui->tree=view.parent;
     session_rtbbs_queue_display(s,text,paginate);
     return 1;
+unavailable:
+    session_display_unavailable(s);return 1;
 }
 
 int session_rtbbs_board_history_display(Session *s,const CatalogHistory *history) {
@@ -220,6 +244,17 @@ void session_rtbbs_emit(Session *s,const char *text) {
         if(session_rtbbs_display_available(s)) {
             /* These complete stateless replies do not update the legacy UI view. */
             static const struct { const char *reply;DisplayScreen screen; } messages[]={
+                {"ERR vault disabled\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED},
+                {"ERR vault client\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT},
+                {"ERR vault limit\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT},
+                {"ERR audit cursor\r\n",DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR},
+                {"ERR audit filter\r\n",DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER},
+                {"ERR member number\r\n",DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER},
+                {"ERR vault denied\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_DENIED},
+                {"ERR no file\r\n",DISPLAY_GUIDE_RT_ERR_NO_FILE},
+                {"ERR vault busy\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_BUSY},
+                {"ERR vault storage\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE},
+                {"ERR vault syntax\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX},
                 {"ERR command\r\n",DISPLAY_ERROR_COMMAND},
                 {"ERR login required\r\n",DISPLAY_ERROR_LOGIN},
                 {"ERR admin required\r\n",DISPLAY_ERROR_ADMIN},

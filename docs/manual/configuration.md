@@ -348,6 +348,8 @@ VSでは reader/article-header.txt に記事番号・投稿者・題名を、lis
 
 RTBBSの詳細入会フォームは prompts/registration-field.txt の ITEM_TITLE に項目名を渡します。設定画面の D は menus/settings-summary.txt を表示します。LANGUAGE、LINE_EDITOR、MENU_MODE、PAGER_ENABLED、TERM_COLUMNS、TERM_ROWS、REPORT_TIMEZONE、TRANSFER_PROTOCOL、EDITOR_NUMBERS で現在の設定を表示できます。
 
+RTBBS の GATHER 編集案内、ファイル変更結果、SIGOP 割当行、一括コピー完了通知は、局固有の `ui/rtbbs/<言語>/messages.txt` で変更できます。例えば `GUIDE_RT_GATHER_EDIT` が入力開始、`GUIDE_RT_GATHER_INVALID` が入力エラー、`GUIDE_RT_FILE_DESCRIPTION` が説明変更の結果です。会員一覧と個別照会は `reports/member-row.txt` を共有します。`reports/audit-{heading,row,footer}.txt` は管理操作履歴、`reports/role-{admin,member,guest}.txt` は `ADMIN` の案内です。履歴には許可された行だけが渡されます。
+
 WWIVと絵理香K版は、各UIの言語ディレクトリにある reports/usertable-row.txt で接続履歴の1行を設定します。WWIVの L は当日の接続時刻（REPORT_DATE）、会員番号（REPORT_MEMBER）、接続方式（REPORT_TRANSPORT）、接続秒数（REPORT_SECONDS）を表示します。絵理香K版の V は回線番号（REPORT_CONNECTION）、接続・終了日時（REPORT_DATE、REPORT_LOGOUT）、接続方式を表示します。接続中は REPORT_ONLINE が真になり、終了日時の標準表示は「-」です。ログイン時の前回アクセスは notices/previous-access.txt の PREVIOUS_LOGIN、局のお知らせは systemnews.txt で変更できます。
 
 RTBBS の局別設定では、各言語の `ui/rtbbs/<言語>/chat/` に `wire-in.txt`（私信受信）、`wire-out.txt`（送信控え）、`sysop-call.txt`、`speech.txt`、`joined.txt`、`left.txt` を置けます。相手の回線番号・名前・ログイン名は `PEER_CONNECTION`、`PEER_NAME`、`PEER_LOGIN`、本文は `TELEGRAM_TEXT` です。受信設定とミュート一覧は `private-reception.txt`、`muted.txt`、`settings-end.txt` で編集できます。呼び出し・強制退出の結果は `call-result.txt` と `removal-result.txt` の `LIST_ROW_COUNT` が対象接続数です。メモ入力は `memo-prompt.txt`、相手切断時の通知は言語別 `messages.txt` の `GUIDE_RT_TALK_GONE` で設定できます。

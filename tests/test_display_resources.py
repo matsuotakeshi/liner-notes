@@ -627,6 +627,13 @@ def check_admin_display(root):
         "Local board ${VAULT_BOARD_PATH}: ${VAULT_BOARD_READ} ${VAULT_BOARD_UPLOAD}\nName ${VAULT_BOARD_NAME}\n")
     put(local, f"{prefix}/menus/vault-board-options.txt",
         "Local board order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
+    put(local, f"{prefix}/messages.txt",
+        "GUIDE_RT_GATHER_EDIT=Fixture Gather edit\nGUIDE_RT_GATHER_INVALID=Fixture invalid line\n"
+        "GUIDE_RT_FILE_DESCRIPTION=Edited fixture ${ITEM_ID}\n"
+        "GUIDE_RT_SIGOP_ROW=Assignment ${ITEM_ID}/${ROW_PARENT_ID}\n"
+        "GUIDE_RT_ERR_VAULT_SYNTAX=Fixture vault syntax\n")
+    put(local, f"{prefix}/reports/member-row.txt", "Member fixture ${ITEM_ID}/${ROW_AUTHOR}\n")
+    put(local, f"{prefix}/reports/audit-row.txt", "Audit fixture ${ROW_NUMBER}/${ROW_AUTHOR}\n")
     put(local, f"{prefix}/menus/vault-board-updated.txt", "Local board saved\n")
     put(local, f"{prefix}/menus/vault-new-password.txt", "@CLEAR@Choose a vault password\n")
     put(local, f"{prefix}/menus/vault-password.txt", "Enter the vault password\n")
@@ -680,6 +687,19 @@ def check_admin_display(root):
         admin.cmd("K", f"Withdraw #{article}> ".encode())
         admin.cmd("N")
         assert b"Moderation fixture" in admin.cmd(f"READ {article}")
+        admin.cmd("MENU")
+        assert b"Fixture Gather edit" in admin.cmd("GATHER", b"Gather > ")
+        assert b"Fixture invalid line" in admin.cmd("a" * 71, b"Gather > ")
+        admin.cmd("/CANCEL")
+        assert b"Fixture vault syntax" in admin.cmd("FILEDELETE x")
+        assert b"Member fixture 2/viewer" in admin.cmd("MEMBER 2")
+        assert b"Member fixture 2/viewer" in admin.cmd("MEMBERS")
+        assert b"Assignment 1/0" in admin.cmd("SIGOPS")
+        assert b"Assignment " not in member.cmd("SIGOPS")
+        admin.cmd(f"HIDE {article}")
+        assert b"/sysmenu" in admin.cmd("AUDIT")
+        assert b"Audit fixture" not in member.cmd("AUDIT")
+        admin.cmd(f"RESTORE {article}")
         admin.cmd("MENU")
         report = admin.cmd("CONNECTIONS")
         assert b"Active circuits\r\n" in report and b"End circuits\r\n" in report, report
@@ -747,7 +767,7 @@ def check_admin_display(root):
         admin.cmd("K", prompts["file-delete"])
         admin.cmd("n", action)
         admin.cmd("E", prompts["file-description"])
-        admin.cmd("replacement description", action)
+        assert b"Edited fixture 1" in admin.cmd("replacement description", action)
         admin.cmd("0", vault_prompt)
         admin.cmd("B", batch)
         admin.cmd("1", prompts["batch-file-id"])

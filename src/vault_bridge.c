@@ -30,7 +30,10 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         VaultFileChange change={.kind=file_changes[i].kind,.text=op==VAULT_CMD_CATEGORY && !strcmp(argument,"-")?"":argument,
                                .ascii=op==VAULT_CMD_ASCII?(!strcmp(argument,"ON")?1:!strcmp(argument,"OFF")?0:-1):0};
         r=vault_manage_file(store,&p,id,&change);
-        if(r==VAULT_OK) { snprintf(out,size,"FILE %s %u\r\n",file_changes[i].label,id);return; }
+        if(r==VAULT_OK) {
+            f->changed_file_action=op;f->changed_file_id=id;
+            snprintf(out,size,"FILE %s %u\r\n",file_changes[i].label,id);return;
+        }
         break;
     }
     if(op==VAULT_CMD_PASSWORD || op==VAULT_CMD_UNLOCK || op==VAULT_CMD_OPTIONS) {

@@ -2,6 +2,10 @@
 #define LINER_CATALOG_TYPES_H
 
 #include <stdint.h>
+#include "app_limits.h"
+
+typedef struct { uint32_t board,user; } CatalogRole;
+typedef struct { unsigned count;CatalogRole rows[CATALOG_MAX]; } CatalogRoles;
 
 /* Owned settings returned through the authorized catalog operation. */
 typedef struct {

@@ -43,7 +43,7 @@ int session_impl_audit_request(Session *s,char *line) {
         if(!s->core.board_enabled) { session_impl_emit(s,"ERR no board\r\n"); return 1; }
         BoardRequest q={0}; q.op='A';
         if(line[5] && !session_impl_audit_arguments(line+6,&q)) { session_impl_emit(s,"ERR audit cursor\r\n"); return 1; }
-        session_impl_submit(s,&q); return 1;
+        session_rtbbs_submit_display(s,&q); return 1;
     }
 
     return 0;
@@ -177,16 +177,15 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
                 session_rtbbs_board_history_display(s,&result->data.board_history):
                 session_rtbbs_download_display(s,result) || session_rtbbs_activity_display(s,result));
         if(completion->feedback.download_report_error && session_rtbbs_display_available(s)) {
-            static const MessageId errors[]={
-                [DOWNLOAD_DENIED]=MSG_ERR_VAULT_DENIED,[DOWNLOAD_NOT_FOUND]=MSG_ERR_NO_FILE,
-                [DOWNLOAD_BUSY]=MSG_ERR_VAULT_BUSY,[DOWNLOAD_STORAGE]=MSG_ERR_VAULT_STORAGE,
-                [DOWNLOAD_INVALID]=MSG_ERR_VAULT_SYNTAX,[DOWNLOAD_TICKET]=MSG_ERR_DOWNLOAD_TICKET};
+            static const DisplayScreen errors[]={
+                [DOWNLOAD_DENIED]=DISPLAY_GUIDE_RT_ERR_VAULT_DENIED,[DOWNLOAD_NOT_FOUND]=DISPLAY_GUIDE_RT_ERR_NO_FILE,
+                [DOWNLOAD_BUSY]=DISPLAY_GUIDE_RT_ERR_VAULT_BUSY,[DOWNLOAD_STORAGE]=DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE,
+                [DOWNLOAD_INVALID]=DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX,[DOWNLOAD_TICKET]=DISPLAY_GUIDE_RT_ERR_DOWNLOAD_TICKET};
             unsigned code=(unsigned)completion->feedback.download_report_error;
-            MessageId id=code<sizeof(errors)/sizeof(*errors)?errors[code]:MSG_ERR_DOWNLOAD_REPORT;
-            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,id));
-            session_impl_queue_text(s,"\r\n");
-        } else if(!rendered && result->kind==OPERATION_PAGE_BOARD_ACCESS && session_rtbbs_display_available(s))
-            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
+            DisplayScreen screen=code<sizeof(errors)/sizeof(*errors)?errors[code]:DISPLAY_GUIDE_RT_ERR_DOWNLOAD_REPORT;
+            session_display_menu_or_notice(s,screen,NULL);
+        } else if(!rendered && result->kind!=OPERATION_PAGE_NONE && !completion->feedback.failed &&
+                  session_rtbbs_display_available(s))session_display_unavailable(s);
         else if(!rendered)session_impl_emit(s,completion->text);
         session_impl_prompt(s);return 1;
     }

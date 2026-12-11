@@ -23,6 +23,15 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
+static void gather_notice(Session *s,GatherEffect effect) {
+    if(session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,effect==GATHER_EDIT?DISPLAY_GUIDE_RT_GATHER_EDIT:DISPLAY_GUIDE_RT_GATHER_INVALID,NULL);
+    } else {
+        MessageId id=effect==GATHER_EDIT?MSG_GATHER_EDIT:MSG_GATHER_INVALID;
+        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,id));
+    }
+}
+
 int session_impl_message_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(rtbbs(s)->conversation.gather.pending) {
@@ -31,7 +40,7 @@ int session_impl_message_result(Session *s,const BoardResult *completion,uint64_
         GatherEffect effect=gather_flow_complete(&rtbbs(s)->conversation.gather,response,completion->service_next);
         if(response==GATHER_RESPONSE_PAGE)session_impl_queue_text(s,completion->text);
         if(effect==GATHER_EDIT || effect==GATHER_SAVED)memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));
-        if(effect==GATHER_EDIT)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_EDIT));
+        if(effect==GATHER_EDIT)gather_notice(s,GATHER_EDIT);
         else if(effect==GATHER_SAVED)session_impl_queue_text(s,completion->text);
         else if(effect==GATHER_FAILED)session_impl_emit(s,completion->text);
         session_impl_prompt(s);return 1;
@@ -117,7 +126,7 @@ int session_impl_service_command(Session *s,char *line) {
     else if(!strncmp(line,"SHUTDOWN ",9)) {
         const char *tail;q.action='S';if(!session_impl_number_arg(line+9,&q.number,&tail) || !q.number || q.number>86400 || *tail!=' ' || !chat_text_valid(tail+1))goto invalid;strcpy(q.body,tail+1);
     } else return 0;
-    if(strchr("LijuUV",q.action) && !strcmp(session_ui_name(s),"rtbbs"))session_rtbbs_submit_display(s,&q);
+    if(strchr("LijuvUV",q.action) && !strcmp(session_ui_name(s),"rtbbs"))session_rtbbs_submit_display(s,&q);
     else session_impl_submit(s,&q);
     if(s->core.pending && (q.action=='j' || q.action=='U' || q.action=='u' || q.action=='V')) {
         ReportKind kind=q.action=='j'?REPORT_BOARDLOG:q.action=='u'?REPORT_USERTABLE:
@@ -137,8 +146,8 @@ void session_impl_gather_input(Session *s,const char *line) {
     switch(effect) {
     case GATHER_ABORTED:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_emit(s,"CANCELLED\r\n");break;
     case GATHER_EMPTY:session_impl_emit(s,"CANCELLED\r\n");break;
-    case GATHER_EDIT:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_EDIT));break;
-    case GATHER_INVALID:session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_INVALID));break;
+    case GATHER_EDIT:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));gather_notice(s,GATHER_EDIT);break;
+    case GATHER_INVALID:gather_notice(s,GATHER_INVALID);break;
     case GATHER_NEXT_PAGE: {
         BoardRequest q={0};q.op='!';q.action='G';q.cursor=rtbbs(s)->conversation.gather.cursor;session_impl_submit(s,&q);
         gather_flow_read_submitted(&rtbbs(s)->conversation.gather,rtbbs(s)->conversation.gather.mode==2,s->core.pending);break;

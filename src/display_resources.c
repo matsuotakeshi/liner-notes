@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=221, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=235, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -282,6 +282,14 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_WANI_SIGNATURE_AUTO]="notices/signature-auto.txt",
     [DISPLAY_WANI_SIGNATURE_MANUAL]="notices/signature-manual.txt",
     [DISPLAY_NET_TOPIC_ROW]="lists/topic-row.txt",
+    [DISPLAY_RT_MEMBERS_HEADING]="reports/members-heading.txt",
+    [DISPLAY_RT_MEMBER_ROW]="reports/member-row.txt",
+    [DISPLAY_RT_MEMBERS_FOOTER]="reports/members-footer.txt",
+    [DISPLAY_RT_ROLE_GUEST]="reports/role-guest.txt", [DISPLAY_RT_ROLE_MEMBER]="reports/role-member.txt",
+    [DISPLAY_RT_ROLE_ADMIN]="reports/role-admin.txt",
+    [DISPLAY_RT_AUDIT_HEADING]="reports/audit-heading.txt",
+    [DISPLAY_RT_AUDIT_ROW]="reports/audit-row.txt",
+    [DISPLAY_RT_AUDIT_FOOTER]="reports/audit-footer.txt",
     [DISPLAY_RTBBS_FILE_COPIED]="notices/file-copied.txt",
     [DISPLAY_RTBBS_BOARD_ACCESS_HEADING]="reports/board-access-heading.txt",
     [DISPLAY_RTBBS_BOARD_ACCESS_ROW]="reports/board-access-row.txt",
@@ -835,8 +843,8 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     const MemberRights *rights=view->menu.rights;
     values[159]=(DisplayValue){"MAIL_NOTIFY_ON",DISPLAY_FLAG,{.flag=view->menu.mail_notify}};
     values[160]=(DisplayValue){"MEMBER_LEVEL",DISPLAY_NUMBER,{.number=rights?(unsigned)rights->level:0}};
-    values[161]=(DisplayValue){"MEMBER_PENDING",DISPLAY_FLAG,{.flag=rights && rights->state==MEMBER_STATE_PENDING}};
-    values[162]=(DisplayValue){"MEMBER_SUSPENDED",DISPLAY_FLAG,{.flag=rights && rights->state==MEMBER_STATE_SUSPENDED}};
+    values[161]=(DisplayValue){"MEMBER_PENDING",DISPLAY_FLAG,{.flag=row && row->member?row->member->state==MEMBER_STATE_PENDING:rights && rights->state==MEMBER_STATE_PENDING}};
+    values[162]=(DisplayValue){"MEMBER_SUSPENDED",DISPLAY_FLAG,{.flag=row && row->member?row->member->state==MEMBER_STATE_SUSPENDED:rights && rights->state==MEMBER_STATE_SUSPENDED}};
     values[163]=(DisplayValue){"APPLICATION_REJECTED",DISPLAY_FLAG,{.flag=view->menu.member_removal==1}};
     values[164]=(DisplayValue){"APPLICATION_REMOVED",DISPLAY_FLAG,{.flag=view->menu.member_removal==2}};
     values[165]=(DisplayValue){"MEMBER_RETIRED",DISPLAY_FLAG,{.flag=view->menu.member_removal==3}};
@@ -896,6 +904,21 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[218]=(DisplayValue){"PAGER_ENABLED",DISPLAY_FLAG,{.flag=view->menu.pager_enabled}};
     values[219]=(DisplayValue){"TERM_COLUMNS",DISPLAY_NUMBER,{.number=view->menu.term_columns}};
     values[220]=(DisplayValue){"TERM_ROWS",DISPLAY_NUMBER,{.number=view->menu.term_rows}};
+    const ArticleAuditRow *audit=row?row->audit:NULL;
+    values[221]=(DisplayValue){"AUDIT_FILTER_BY_ACTOR",DISPLAY_FLAG,{.flag=list->audit_actor!=0}};
+    values[222]=(DisplayValue){"AUDIT_FILTER_ACTOR",DISPLAY_NUMBER,{.number=list->audit_actor}};
+    values[223]=(DisplayValue){"ROW_HAS_DATE",DISPLAY_FLAG,{.flag=row && row->date && *row->date}};
+    values[224]=(DisplayValue){"AUDIT_ACTOR",DISPLAY_NUMBER,{.number=audit?audit->actor:0}};
+    values[225]=(DisplayValue){"AUDIT_BOARD",DISPLAY_NUMBER,{.number=audit?audit->board:0}};
+    values[226]=(DisplayValue){"AUDIT_ON_BOARD",DISPLAY_FLAG,{.flag=audit && audit->board}};
+    values[227]=(DisplayValue){"AUDIT_HIDE",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_HIDE}};
+    values[228]=(DisplayValue){"AUDIT_RESTORE",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_RESTORE}};
+    values[229]=(DisplayValue){"AUDIT_WITHDRAW",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_WITHDRAW}};
+    values[230]=(DisplayValue){"AUDIT_RETITLE",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_RETITLE}};
+    values[231]=(DisplayValue){"AUDIT_AUTHOR",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_AUTHOR}};
+    values[232]=(DisplayValue){"AUDIT_CHAT_KICK",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_CHAT_KICK}};
+    values[233]=(DisplayValue){"AUDIT_SUSPEND",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_SUSPEND}};
+    values[234]=(DisplayValue){"AUDIT_RESUME",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_RESUME}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1321,8 +1344,9 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_VAULT_DOWNLOAD || screen==DISPLAY_VAULT_UPLOAD || screen==DISPLAY_TRANSFER_PROTOCOL ||
         screen==DISPLAY_TRANSFER_FILENAME || screen==DISPLAY_TRANSFER_SIZE || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_GATHER_MORE || screen==DISPLAY_GATHER_PROMPT ||
-        screen==DISPLAY_FILE_BOARD_GUIDE_EDIT ||
-        (screen>=DISPLAY_RTBBS_FILE_COPIED && screen<=DISPLAY_RTBBS_BOARD_ACCESS_ROW) ||
+        screen==DISPLAY_FILE_BOARD_GUIDE_EDIT || screen==DISPLAY_BATCH_STATUS || screen==DISPLAY_BATCH_STATUS_ROW ||
+        screen==DISPLAY_TRANSFER_BATCH_ERROR || screen==DISPLAY_TRANSFER_BATCH_COMPLETE || screen==DISPLAY_VAULT_UPDATED ||
+        (screen>=DISPLAY_RTBBS_FILE_COPIED && screen<=DISPLAY_RT_ROLE_ADMIN) ||
         (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
         (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
         screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||

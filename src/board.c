@@ -1384,6 +1384,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberActor actor={q->user,q->user_epoch};MemberRole role;
         MemberOutcome result=member_core_role(&actor,&role);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
+        r->feedback.reported_role=role;
         snprintf(r->text,sizeof(r->text),"ROLE %s\r\n",role==MEMBER_ROLE_ADMIN?"admin":role==MEMBER_ROLE_MEMBER?"member":"guest");return;
     }
     if(strchr("hri",q->op) && !catalog_manage(q->board,q->user)) { (r->feedback.failed=1,strcpy(r->text,"ERR admin required\r\n")); return; }
@@ -1608,6 +1609,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(q->op=='t') {
             MemberSummary member;result=member_core_get(&actor,q->number,&member);
             if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
+            OPERATION_PAGE(r,MEMBER_DETAIL,member,member);
             snprintf(r->text,sizeof(r->text),"MEMBER %u %s %s\r\n",member.id,member.name,member_state_text(member.state));return;
         }
         MemberPage page;result=member_core_list(&actor,q->number,&page);

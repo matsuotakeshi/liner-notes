@@ -57,6 +57,8 @@ typedef struct {
     int page_found; uint32_t page_next;
     int file_detail,file_board_info,file_menu,file_unlocked,file_copied;
     uint32_t copied_source,copied_destination;
+    MemberRole reported_role;
+    int changed_file_action;uint32_t changed_file_id;
     int batch_match,mail_batch,file_children,file_guide,file_updated,file_board_updated;
     int connection_control;
     uint32_t grant_board,grant_revision;

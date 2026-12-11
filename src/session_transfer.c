@@ -27,18 +27,21 @@
 int session_rtbbs_batch_display(Session *s,const char *ids,int detailed) {
     if(!session_rtbbs_display_available(s))return 0;
     const BatchSelection *batch=&rtbbs(s)->files.batch;
-    if(batch->count>BATCH_CAPACITY)return 0;
+    if(batch->count>BATCH_CAPACITY)goto unavailable;
     char text[DISPLAY_OUTPUT_MAX];
     DisplayMenuView menu={.row_count=batch->count,.list={.query=*ids?ids:"-"}};
-    if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS,&menu,1,text,sizeof(text)))return 0;
+    if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS,&menu,1,text,sizeof(text)))goto unavailable;
     size_t used=strlen(text);
     for(unsigned i=0;detailed && i<batch->count;i++) {
         DisplayListRow row={.id=batch->ids[i],.transfer_done=batch->done[i],.copy_done=batch->copied[i]};
         menu.row=&row;
-        if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS_ROW,&menu,1,text+used,sizeof(text)-used))return 0;
+        if(!session_display_render_menu(s,DISPLAY_BATCH_STATUS_ROW,&menu,1,text+used,sizeof(text)-used))goto unavailable;
         used+=strlen(text+used);
     }
     session_impl_queue_text(s,text);
+    return 1;
+unavailable:
+    session_display_unavailable(s);
     return 1;
 }
 
@@ -56,7 +59,11 @@ int session_impl_transfer_command(Session *s,char *line) {
             const char *path=line+11;if(!*path || strlen(path)>48 || !session_impl_safe_text(path) || !rtbbs(s)->files.batch.count)goto batch_error;
             uint32_t next;int state=batch_copy_begin(&rtbbs(s)->files.batch,path,&next);
             if(state<0)goto batch_error;
-            if(!state) { session_impl_emit(s,"BATCH COPY COMPLETE\r\n");return 1; }
+            if(!state) {
+                if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_BATCH_COPY_COMPLETE,NULL);
+                else session_impl_emit(s,"BATCH COPY COMPLETE\r\n");
+                return 1;
+            }
             BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_COPY;q.number=next;strcpy(q.body,path);session_impl_submit(s,&q);rtbbs(s)->files.batch_copying=s->core.pending;return 1;
         }
         if(!strcmp(line,"BATCH CLEAR"))batch_reset(&rtbbs(s)->files.batch);

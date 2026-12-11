@@ -319,6 +319,13 @@ typedef enum {
     DISPLAY_RTBBS_FILE_COPIED,
     DISPLAY_RTBBS_BOARD_ACCESS_HEADING,
     DISPLAY_RTBBS_BOARD_ACCESS_ROW,
+    DISPLAY_RT_MEMBERS_HEADING,
+    DISPLAY_RT_MEMBER_ROW,
+    DISPLAY_RT_MEMBERS_FOOTER,
+    DISPLAY_RT_AUDIT_HEADING,
+    DISPLAY_RT_AUDIT_ROW,
+    DISPLAY_RT_AUDIT_FOOTER,
+    DISPLAY_RT_ROLE_GUEST, DISPLAY_RT_ROLE_MEMBER, DISPLAY_RT_ROLE_ADMIN,
     DISPLAY_BOARD_AREA_PROMPT,
     DISPLAY_ARTICLE_INDEX_PROMPT,
     DISPLAY_SETTINGS_PROMPT,
@@ -542,6 +549,8 @@ typedef struct {
  * are borrowed until rendering completes. */
 typedef struct {
     const DisplayActivityView *activity;
+    const ArticleAuditRow *audit;
+    const MemberSummary *member;
     const ArticleBoardRow *board;
     const ArticleSummary *article;
     const char *author, *date, *group, *indent;
@@ -556,7 +565,7 @@ typedef struct {
 } DisplayListRow;
 
 typedef struct {
-    uint32_t parent, next;
+    uint32_t parent, next, audit_actor;
     const char *column_padding, *sender_padding, *path, *query, *timezone;
     unsigned size_limit;
     unsigned unread_count;

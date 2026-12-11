@@ -45,6 +45,7 @@ static void catalog_execute(const BoardRequest *q,BoardResult *r) {
     } else if(q->action=='v') {
         CatalogRoles roles;result=catalog_core_roles(&actor,&roles);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        OPERATION_PAGE(r,BOARD_ROLES,board_roles,roles);
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"SIGOPS\r\n");
         for(unsigned i=0;i<roles.count;i++)
             used+=(size_t)snprintf(r->text+used,sizeof(r->text)-used,"SIGOP %u %u\r\n",roles.rows[i].board,roles.rows[i].user);
