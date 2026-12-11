@@ -544,6 +544,8 @@ def check_rtbbs_audit_and_scan(root):
     put(local, f"{directory}/lists/file-audit-row.txt",
         "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n")
     put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(local, f"{directory}/messages.txt",
+        "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n")
     put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
@@ -556,6 +558,8 @@ def check_rtbbs_audit_and_scan(root):
         mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
         first = reader.cmd("MAIL SCAN ASC", mail)
         assert f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first, first
+        assert b"Custom scan stop" in reader.cmd("STOP", mail)
+        reader.cmd("MAIL SCAN ASC", mail)
         repeat = reader.cmd("L", mail)
         assert f"Scan mail {first_id} first visible".encode() in repeat, repeat
         second = reader.cmd("CONTINUE", mail)
@@ -569,6 +573,7 @@ def check_rtbbs_audit_and_scan(root):
         reader.cmd("0")
         boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
         assert b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards, boards
+        assert b"Custom final page" in reader.cmd("+")
         categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
         assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
         assert b"Category BOX10:" not in categories, categories
