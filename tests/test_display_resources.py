@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1407,6 +1408,67 @@ def check_charset_resources(root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
+def check_charset_transport_notices(root):
+    local = root / "local"
+    put(local, "common/en/messages.txt",
+        "GUIDE_CHARSET_RESTORED=@BOLD@復元 ${CHARSET_NAME}@RESET@|${USER_NAME}|\n"
+        "GUIDE_CHARSET_RESTORE_FAILED=復元失敗 ${CHARSET_NAME}\n"
+        "GUIDE_CHARSET_RETRY=再入力 ${CHARSET_NAME}|${USER_NAME}|\n")
+
+    def start():
+        return Server(runtime, root / "board", members=root / "members", menu=True,
+                      telnet=True, language="en", options=["--display-dir", str(defaults),
+                      "--display-local-dir", str(local), "--display-ansi"])
+
+    password = "codec-restore-test-8721"
+    encodings = ("CP932", "Shift_JIS", "EUC-JP")
+    with closing(start()) as server, closing(Client(server.port)) as first:
+        first.until()
+        choices = first.cmd("CHARSET LIST")
+        codec = next((name for name in encodings if name.encode() in choices), None)
+        if not codec:
+            assert not os.environ.get("LINER_NOTES_REQUIRE_CHARSETS")
+            print("SKIP custom charset notices: no legacy codec available")
+            return
+        first.cmd("CHARSET " + codec)
+        first.cmd("REGISTER reader", b"> ")
+        first.cmd(password)
+        assert b"CHARSET SAVED" in first.cmd("CHARSET SAVE")
+
+    with closing(start()) as server, closing(Client(server.port)) as restored:
+        restored.until()
+        restored.cmd("LOGIN reader", b"> ")
+        login = restored.cmd(password)
+        marker = f"復元 {codec}||\r\n".encode(codec)
+        assert login.index(marker) < login.index(b"Logged in as reader"), login
+        assert b"\x1b[1m" not in login.split(marker)[0][-4:]
+        bad_lead = b"\xa4" if codec == "EUC-JP" else b"\x82"
+        retry = f"再入力 {codec}||\r\n".encode(codec)
+        invalid = restored.cmd(b"PING" + bad_lead)
+        assert retry in invalid and b"PONG" not in invalid, invalid
+        assert b"PONG" in restored.cmd("PING")
+        assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
+        restored.cmd("CHARSET " + codec)
+        restored.cmd("LOGIN reader", b"> ")
+        secret = restored.cmd(b"discarded-secret" + bad_lead, b"> ")
+        assert retry in secret and b"discarded-secret" not in secret, secret
+        assert b"Logged in as reader" in restored.cmd(password)
+
+    unavailable = next((name for name in encodings if name.encode() not in choices), None)
+    if unavailable:
+        # Model a saved preference imported from a station with a different iconv.
+        with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
+            assert db.execute("UPDATE terminal_charsets SET encoding=? WHERE user=1",
+                              (encodings.index(unavailable) + 1,)).rowcount == 1
+        with closing(start()) as server, closing(Client(server.port)) as client:
+            client.until()
+            client.cmd("LOGIN reader", b"> ")
+            login = client.cmd(password)
+            assert f"復元失敗 {unavailable}\r\n".encode() in login, login
+            assert b"CHARSET UTF-8" in client.cmd("CHARSET")
+        print("PASS unavailable saved codec:", unavailable)
+
+
 def check_runtime_guides(root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
@@ -2358,6 +2420,9 @@ with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
     check_charset_resources(Path(folder))
+
+with tempfile.TemporaryDirectory(prefix="ln-display-charset-transport-") as folder:
+    check_charset_transport_notices(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
     check_runtime_guides(Path(folder))

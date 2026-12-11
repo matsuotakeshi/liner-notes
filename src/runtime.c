@@ -380,26 +380,20 @@ static void door_advance(Connection *c,uint64_t now,int allow_input) {
         session_door_finish(s);
     }
 }
+static void charset_notice(Connection *c,DisplayScreen screen,TerminalEncoding encoding) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if(session_display_render_charset_notice(&c->app,screen,terminal_encoding_name(encoding),text,sizeof(text)))
+        session_impl_queue_text(&c->app,text);
+    else session_display_unavailable(&c->app);
+}
 static void restore_charset(void *context,TerminalEncoding saved) {
     Connection *c=context;
-    Session *s=&c->app;
     if(c->charset_explicit || c->terminal.mode==TERMINAL_RAW)return;
     int interactive=interactive_text(c);
     TerminalEncoding encoding=interactive && saved!=CHARSET_UNSET?saved:default_encoding;
     if(encoding==c->terminal.charset.encoding)return;
-    if(!terminal_charset_set(&c->terminal.charset,encoding)) {
-        const char *message=message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET);
-        if(interactive && !app_write(c,message,strlen(message)))session_abort(s);
-        return;
-    }
-    if(!interactive)return;
-    char message[40];
-    snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
-    if(!app_write(c,message,strlen(message)))session_abort(s);
-}
-static void encoding_notice(Connection *c,const char *message) {
-    if(!app_write(c,message,strlen(message)))session_abort(&c->app);
-    else session_impl_prompt(&c->app);
+    int restored=terminal_charset_set(&c->terminal.charset,encoding);
+    if(interactive)charset_notice(c,restored?DISPLAY_GUIDE_CHARSET_RESTORED:DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,encoding);
 }
 static int appearance_command(Connection *c) {
     const char *line=c->terminal.line;
@@ -514,9 +508,10 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
         if(result>0) {
             s->connection.binary_allowed=terminal_binary_ready(&c->terminal);
             if(result==TERMINAL_KEY)session_key(s,c->terminal.key,now);
-            else if(result==TERMINAL_ENCODING_ERROR)
-                encoding_notice(c,message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET_INPUT));
-            else if(!appearance_command(c) && !encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
+            else if(result==TERMINAL_ENCODING_ERROR) {
+                charset_notice(c,DISPLAY_GUIDE_CHARSET_RETRY,c->terminal.charset.encoding);
+                if(s->core.active)session_impl_prompt(s);
+            } else if(!appearance_command(c) && !encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
             terminal_clear(&c->terminal);
             /* Do not accept passwords from Telnet clients declining remote echo. */
             if(session_secret(s) && c->terminal.mode==TERMINAL_TELNET && !telnet_echo(&c->terminal.telnet)) session_abort(s);

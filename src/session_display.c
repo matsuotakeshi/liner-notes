@@ -283,6 +283,26 @@ int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMen
     return render_menu(s,screen,menu,ansi,0,0,text,capacity);
 }
 
+/* Transport notices can run before authentication finishes. Only expose the
+ * display language, UI and codec, even when the station supplies the template. */
+static int render_plain_notice(const Session *s,Language language,DisplayScreen screen,const char *codec,
+                               char *text,size_t capacity) {
+    const DisplayContext view={.ui=session_ui_name(s),.language=session_display_language(s,language),
+                               .menu={.charset_name=codec}};
+    return display_resources_render(resources,screen,&view,text,capacity) ||
+           display_resources_render(stock_menus,screen,&view,text,capacity);
+}
+
+int session_display_render_charset_notice(const Session *s,DisplayScreen screen,const char *codec,
+                                          char *text,size_t capacity) {
+    if(screen!=DISPLAY_GUIDE_CHARSET_RESTORED && screen!=DISPLAY_GUIDE_CHARSET_RESTORE_FAILED &&
+       screen!=DISPLAY_GUIDE_CHARSET_RETRY)return 0;
+    const SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || s->connection.door || s->connection.binary || s->connection.zmodem ||
+       s->connection.legacy_connector || *s->connection.connector_token)return 0;
+    return render_plain_notice(s,ui.language,screen,codec,text,capacity);
+}
+
 /* The Door start notice is written at handoff, after admission. Only the UI
  * and language are needed. Keep terminal controls and session data out of
  * these runtime notices, including when an operator overrides their text. */
@@ -300,9 +320,7 @@ int session_display_runtime_notice(const Session *s,SessionNotice kind,char *tex
     case SESSION_NOTICE_IDLE_CLOSED:screen=DISPLAY_SESSION_IDLE_CLOSED;break;
     default:return 0;
     }
-    const DisplayContext context={.ui=session_ui_name(s),.language=session_display_language(s,ui.language)};
-    return display_resources_render(resources,screen,&context,text,capacity) ||
-           display_resources_render(stock_menus,screen,&context,text,capacity);
+    return render_plain_notice(s,ui.language,screen,NULL,text,capacity);
 }
 
 int session_display_render_transfer(const Session *s,DisplayScreen screen,const DisplayTransferView *transfer,

@@ -95,7 +95,14 @@ static void check_stock_runtime_notices(Session *s,SessionIO io) {
                 assert(session_display_runtime_notice(s,timings[j],message,sizeof(message)));
                 assert(*message && strstr(message,"\r\n"));
             }
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RESTORED,"Shift_JIS",message,sizeof(message)));
+            assert(!strcmp(message,"CHARSET Shift_JIS\r\n"));
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,"CP932",message,sizeof(message)));
+            assert(strstr(message,"CHARSET LIST"));
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RETRY,"EUC-JP",message,sizeof(message)));
+            assert(strstr(message,lang==LANGUAGE_EN?"enter the line again":"行を入力し直してください"));
             s->connection.door=1;
+            assert(!session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RETRY,"UTF-8",message,sizeof(message)));
             assert(session_display_runtime_notice(s,SESSION_NOTICE_DOOR,message,sizeof(message)));
             const char *destination=!strcmp(name,"rtbbs")?"BBS":lang==LANGUAGE_EN?"game menu":"ゲーム一覧";
             assert(strstr(message,"Ctrl-]") && strstr(message,destination));
