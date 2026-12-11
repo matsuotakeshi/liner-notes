@@ -167,6 +167,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/conference-scan-running.txt
 %%DATADIR%%/display/common/en/notices/conference-scan-wait.txt
 %%DATADIR%%/display/common/en/notices/conference-storage-error.txt
+%%DATADIR%%/display/common/en/notices/password-retry.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-complete.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-error.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-sent.txt
@@ -241,6 +242,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/conference-scan-running.txt
 %%DATADIR%%/display/common/ja/notices/conference-scan-wait.txt
 %%DATADIR%%/display/common/ja/notices/conference-storage-error.txt
+%%DATADIR%%/display/common/ja/notices/password-retry.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-complete.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-error.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-sent.txt

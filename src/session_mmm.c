@@ -233,11 +233,14 @@ OperationRequest *mmm_request(Session *s,char op) {
 
 int mmm_submit(Session *s,OperationRequest *q,MmmJob job) {
     if(!q)return 0;
+    const int password_change=q->op=='k' && (wani_active(s) || net_cock_active(s));
     SessionOperationStatus result=session_submit(s,q);
     OPENSSL_cleanse(q,sizeof(*q));
     free(q);
     if(result==SESSION_OPERATION_ACCEPTED) { mmm_state(s)->job=job;return 1; }
-    if(result==SESSION_OPERATION_THROTTLED)
+    if(password_change)
+        session_display_menu_or_notice(s,result==SESSION_OPERATION_THROTTLED?DISPLAY_AUTH_PASSWORD_RETRY:DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);
+    else if(result==SESSION_OPERATION_THROTTLED)
         mmm_say(s,"Try again shortly.\r\n","少し待って再試行してください。\r\n");
     else mmm_say(s,"Request unavailable.\r\n","要求を処理できません。\r\n");
     return 0;

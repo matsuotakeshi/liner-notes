@@ -223,6 +223,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_AUTH_PASSWORD_MISMATCH]="notices/password-mismatch.txt",
     [DISPLAY_AUTH_PASSWORD_UNCHANGED]="notices/password-unchanged.txt",
     [DISPLAY_AUTH_PASSWORD_CHANGE_FAILED]="notices/password-change-failed.txt",
+    [DISPLAY_AUTH_PASSWORD_RETRY]="notices/password-retry.txt",
     [DISPLAY_AUTH_PASSWORD_CHANGED]="notices/password-changed.txt",
     [DISPLAY_OPERATION_CANCELLED]="notices/input-cancelled.txt",
     [DISPLAY_BOARD_OPTIONS_SAVED]="notices/board-options-saved.txt",
@@ -948,6 +949,7 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(screen==DISPLAY_AUTH_PASSWORD_RETRY)return !strcmp(ui,"wani-bbs") || !strcmp(ui,"net-cock");
     if(!strcmp(ui,"wani-bbs"))return screen==DISPLAY_MANAGEMENT_MENU;
     if(strcmp(ui,"net-cock"))return 0;
     return (screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||

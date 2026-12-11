@@ -1910,6 +1910,8 @@ def check_activity_and_reading(root):
         rejected = client.cmd("different-value-456", b"/> ")
         assert b"Change rejected fixture" in rejected and b"different-value-456" not in rejected, rejected
         for old, new in ((PASSWORD, "temporary-value-123"), ("temporary-value-123", PASSWORD)):
+            # SessionCore throttles credential changes for one second after login or a change.
+            time.sleep(1.1)
             client.cmd("passwd", b"Current fixture []> ")
             client.cmd(old, b"New password> ")
             client.cmd(new, b"Confirm password> ")
