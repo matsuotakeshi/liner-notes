@@ -271,6 +271,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/prompts/boards.txt
 %%DATADIR%%/display/common/en/prompts/body.txt
 %%DATADIR%%/display/common/en/prompts/chat.txt
+%%DATADIR%%/display/common/en/prompts/editor-next-line.txt
 %%DATADIR%%/display/common/en/prompts/editor.txt
 %%DATADIR%%/display/common/en/prompts/file-password.txt
 %%DATADIR%%/display/common/en/prompts/files.txt
@@ -444,6 +445,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/prompts/boards.txt
 %%DATADIR%%/display/common/ja/prompts/body.txt
 %%DATADIR%%/display/common/ja/prompts/chat.txt
+%%DATADIR%%/display/common/ja/prompts/editor-next-line.txt
 %%DATADIR%%/display/common/ja/prompts/editor.txt
 %%DATADIR%%/display/common/ja/prompts/file-password.txt
 %%DATADIR%%/display/common/ja/prompts/files.txt

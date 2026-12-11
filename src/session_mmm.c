@@ -296,8 +296,8 @@ static void editorial(Session *s,char *text) {
         else if(editor_apply(&d,EDITOR_INSERT,m->insert_at,0,text)==EDITOR_OK)m->insert_at++;
         else session_display_menu_or_notice(s,DISPLAY_GUIDE_BODY_LIMIT,NULL);
         if(m->input==INPUT_BODY && m->numbered) {
-            char number[24];snprintf(number,sizeof(number),"%u: ",m->insert_at);
-            session_impl_queue_text(s,number);
+            const DisplayListRow line={.number=m->insert_at};
+            session_display_menu_or_notice(s,DISPLAY_EDITOR_NEXT_LINE,&(DisplayMenuView){.row=&line});
         }
         return;
     }

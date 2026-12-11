@@ -355,6 +355,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BOARD_HISTORY_FOOTER]="reports/board-history-footer.txt",
     [DISPLAY_EDITOR_MODE_LINE]="notices/editor-mode-line.txt",
     [DISPLAY_EDITOR_MODE_BETA]="notices/editor-mode-beta.txt",
+    [DISPLAY_EDITOR_NEXT_LINE]="prompts/editor-next-line.txt",
     [DISPLAY_EDITOR_NUMBERING]="notices/editor-numbering.txt",
     [DISPLAY_EDITOR_MEMO_PROMPT]="menus/editor-memo-prompt.txt",
     [DISPLAY_EDITOR_RETRY_CONFIRM]="menus/editor-retry-confirm.txt",
@@ -1251,6 +1252,7 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
                                screen==DISPLAY_ONLINE_ROW))return 1;
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
+    if(screen==DISPLAY_EDITOR_NEXT_LINE && strcmp(ui,"rtbbs"))return 1;
     if(screen>=DISPLAY_SESSION_DOOR && screen<=DISPLAY_SESSION_IDLE_CLOSED)return 1;
     if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
        (screen>=DISPLAY_PROFILE_MEMBER_ROW && screen<=DISPLAY_TOPIC_NEXT_ALL))return 1;
