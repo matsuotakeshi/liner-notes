@@ -1206,6 +1206,7 @@ def check_connection_lists(root):
             assert paired == (width == 80) and b"/wire ID TEXT" in entry, entry
             assert all(cell_count(line.decode("utf-8")) <= width for line in commands), entry
             if width == 80:
+                time.sleep(.55)  # TALK and room speech share the sender interval.
                 payload = b"@BOLD@ ${PEER_NAME}"
                 said = viewer.cmd(payload, b"CHAT>> ")
                 assert b"Spoke viewer: " + payload in said, said
