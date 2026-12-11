@@ -78,6 +78,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         if(r==VAULT_OK && (*end || offset>e.size || !e.ascii))r=VAULT_INVALID;
         if(r==VAULT_OK) { size_t used=(size_t)snprintf(out,size,"FILETEXT %u %lu\r\n",id,offset);
             size_t body_start=used;unsigned chunks=0;
+            uint32_t start_offset=(uint32_t)offset;
             while(offset<e.size && chunks++<8) { unsigned char data[VAULT_CHUNK];size_t count;r=vault_read(store,&p,id,(uint32_t)offset,data,&count);if(r!=VAULT_OK || !count)break;
                 size_t consumed=0;
                 while(consumed<count && used+100<size) {
@@ -95,7 +96,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
                 if(response->structured) {
                     response->page.kind=OPERATION_PAGE_FILE_TEXT;
                     OperationFileText *page=&response->page.data.file_text;
-                    page->id=id;page->next=f->page_next;page->size=used-body_start;
+                    page->id=id;page->offset=start_offset;page->next=f->page_next;page->size=used-body_start;
                     memcpy(page->text,out+body_start,page->size);
                 }
                 snprintf(out+used,size-used,"\r\nEND TEXT NEXT %lu\r\n",offset<e.size?offset:0);return;

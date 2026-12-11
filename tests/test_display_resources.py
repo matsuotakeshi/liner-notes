@@ -629,6 +629,7 @@ def check_admin_display(root):
         "Local board order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
     put(local, f"{prefix}/messages.txt",
         "GUIDE_RT_GATHER_EDIT=Fixture Gather edit\nGUIDE_RT_GATHER_INVALID=Fixture invalid line\n"
+        "GUIDE_RT_FILE_TEXT_HEADING=Preview ${ITEM_ID} from ${ROW_NUMBER}\n"
         "GUIDE_RT_FILE_DESCRIPTION=Edited fixture ${ITEM_ID}\n"
         "GUIDE_RT_SIGOP_ROW=Assignment ${ITEM_ID}/${ROW_PARENT_ID}\n"
         "GUIDE_RT_ERR_VAULT_SYNTAX=Fixture vault syntax\n")
@@ -784,6 +785,9 @@ def check_admin_display(root):
         detail = raw.cmd("FILE 1", b"replacement description")
         assert b"vault-menu.txt" in detail, detail
         admin.cmd("0")
+        admin.cmd("FILEASCII 1 ON")
+        preview = admin.cmd("FILETYPE 1 6")
+        assert b"Preview 1 from 6\r\nmenu fixture" in preview, preview
         confirmed = admin.cmd(f"DISCONNECT {target} CONFIRM")
         assert f"Circuit {target} disconnected\r\n".encode() in confirmed, confirmed
         while member.sock.recv(4096):

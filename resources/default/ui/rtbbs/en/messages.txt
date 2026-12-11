@@ -33,6 +33,7 @@ GUIDE_RT_FILE_RESTORE=Restored file #${ITEM_ID}.
 GUIDE_RT_FILE_DELETE=File ${ITEM_ID} permanently deleted; storage reclaimed.
 GUIDE_RT_FILE_RENAME=Renamed file #${ITEM_ID}.
 GUIDE_RT_FILE_OWNER=Changed owner of file ${ITEM_ID}.
+GUIDE_RT_FILE_TEXT_HEADING=File ${ITEM_ID} (byte offset ${ROW_NUMBER})
 GUIDE_RT_FILE_ASCII=Changed text attribute of file ${ITEM_ID}.
 GUIDE_RT_BATCH_COPY_COMPLETE=Batch copy complete.
 GUIDE_RT_ERR_VAULT_DISABLED=The file vault is disabled.

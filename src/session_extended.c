@@ -129,7 +129,11 @@ int session_impl_extended_command(Session *s,char *line) {
             if(!strncmp(line,"FILEBOARDSIGOP ",15)) { q.action=VAULT_CMD_BOARDSIGOP;if(strcmp(bar+1,"NONE") && (!session_impl_number_arg(bar+1,&q.cursor,&tail) || *tail))goto newvault_bad;memcpy(q.title,arg,(size_t)(bar-arg)); }
             else { q.action=VAULT_CMD_BOARDNAME;if(strlen(arg)>129 || !session_impl_safe_text(arg))goto newvault_bad;strcpy(q.body,arg); }
         }
-        session_impl_submit(s,&q);if(q.action==VAULT_CMD_TEXT && s->core.pending) { report_navigation_begin(&rtbbs(s)->reading.report,REPORT_FILETEXT,q.number,0); }return 1;
+        if(q.action==VAULT_CMD_TEXT) {
+            session_rtbbs_submit_display(s,&q);
+            if(s->core.pending)report_navigation_begin(&rtbbs(s)->reading.report,REPORT_FILETEXT,q.number,0);
+        } else session_impl_submit(s,&q);
+        return 1;
 newvault_bad:session_impl_emit(s,"ERR vault syntax\r\n");return 1;
     }
 

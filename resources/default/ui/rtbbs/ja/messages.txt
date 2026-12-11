@@ -33,6 +33,7 @@ GUIDE_RT_FILE_RESTORE=ファイル #${ITEM_ID} を再公開しました。
 GUIDE_RT_FILE_DELETE=ファイル ${ITEM_ID} を物理削除し容量を回収しました。
 GUIDE_RT_FILE_RENAME=ファイル #${ITEM_ID} の名前を変更しました。
 GUIDE_RT_FILE_OWNER=ファイル ${ITEM_ID} の登録者を変更しました。
+GUIDE_RT_FILE_TEXT_HEADING=ファイル ${ITEM_ID}（位置 ${ROW_NUMBER} バイト）
 GUIDE_RT_FILE_ASCII=ファイル ${ITEM_ID} のテキスト属性を変更しました。
 GUIDE_RT_BATCH_COPY_COMPLETE=一括コピーが完了しました。
 GUIDE_RT_ERR_VAULT_DISABLED=ファイル保管庫は無効です。

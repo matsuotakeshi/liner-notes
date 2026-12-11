@@ -16,7 +16,7 @@
 typedef struct { unsigned count,next; ActivityGather rows[4]; } OperationGatherPage;
 #define OPERATION_FILE_TEXT_BYTES (VAULT_CHUNK * 8)
 typedef struct {
-    uint32_t id,next; size_t size;
+    uint32_t id,offset,next; size_t size;
     char text[OPERATION_FILE_TEXT_BYTES];
 } OperationFileText;
 typedef struct {

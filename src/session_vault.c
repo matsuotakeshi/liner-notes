@@ -105,6 +105,20 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
             used+=guide_length;
             if(!session_display_render_menu(s,DISPLAY_VAULT_OPTIONS,&menu,!paginate,text+used,sizeof(text)-used))return 0;
         }
+    } else if(page->kind==OPERATION_PAGE_FILE_TEXT) {
+        const OperationFileText *file=&page->data.file_text;
+        DisplayListRow row={.id=file->id,.number=file->offset};
+        DisplayMenuView view={.row=&row,.list={.next=file->next}};
+        if(!session_display_render_menu(s,DISPLAY_GUIDE_RT_FILE_TEXT_HEADING,&view,!paginate,text,sizeof(text)))return 0;
+        size_t used=strlen(text);
+        if(file->size>sizeof(file->text) || sizeof(text)-used<file->size+3)return 0;
+        /* The sanitized file contents are data, never a display resource. */
+        memcpy(text+used,file->text,file->size);
+        used+=file->size;
+        memcpy(text+used,"\r\n",3);
+        used+=2;
+        if(file->next && !session_display_render_menu(s,DISPLAY_BOARD_HISTORY_FOOTER,&view,!paginate,
+                                                       text+used,sizeof(text)-used))return 0;
     } else if(page->kind==OPERATION_PAGE_FILE_DETAIL) {
         if(!session_display_vault_detail(s,&page->data.file_detail,!paginate,text,sizeof(text)))return 0;
         if(ui->view!=UI_FILES) { ui->view=UI_FILES;ui->next=0;ui->file_mode=VAULT_LIST_ALL; }

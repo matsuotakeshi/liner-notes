@@ -171,7 +171,9 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
         report_navigation_complete(&rtbbs(s)->reading.report,page.found,page.next);
         const OperationPage *result=&completion->page;
         const int rendered=!completion->feedback.failed &&
-            (result->kind==OPERATION_PAGE_BOARD_ACCESS?
+            (result->kind==OPERATION_PAGE_FILE_TEXT?
+                session_rtbbs_vault_display(s,result):
+             result->kind==OPERATION_PAGE_BOARD_ACCESS?
                 session_rtbbs_board_access_display(s,&result->data.board_access):
              result->kind==OPERATION_PAGE_BOARD_HISTORY?
                 session_rtbbs_board_history_display(s,&result->data.board_history):

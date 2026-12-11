@@ -109,4 +109,4 @@ RTBBS の標準起動と明示的な表示ディレクトリ指定を照合し�
 
 RTBBS の記事、一覧、HELP、編集プレビューで使うページ停止案内は、初回・次ページ・無効なキーでの再表示ともに `menus/article-more.txt` を使う。継続、取消、残りを表示する操作はページャーが処理する。
 
-RTBBS の GATHER（編集開始・入力エラー）、保管庫の変更8種・設定保存結果、BATCH の選択状態・コピー完了、FILEHISTORY / FILESTATS のエラーを標準表示に接続した。MEMBERS / MEMBER、SIGOPS、ADMIN、AUDIT は認可済みの型付き結果を描画する。AUDIT の記事・操作者フィルターと次ページカーソルは結果から保持する。RAW は従来の応答を返す。
+RTBBS の GATHER（編集開始・入力エラー）、保管庫の変更8種・設定保存結果、BATCH の選択状態・コピー完了、FILETYPE の本文見出し・継続案内、FILEHISTORY / FILESTATS のエラーを標準表示に接続した。MEMBERS / MEMBER、SIGOPS、ADMIN、AUDIT は認可済みの型付き結果を描画する。AUDIT の記事・操作者フィルターと次ページカーソルは結果から保持する。RAW は従来の応答を返す。
