@@ -470,4 +470,6 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 RTBBSの管理者ログイン直後のコマンド一覧は `ui/rtbbs/<言語>/menus/login-admin.txt` で編集できます。管理者だけに表示されます。ページ表示中のHELPを `Q` または `/CANCEL` で閉じたときの文面は `GUIDE_RT_HELP_CLOSED`、SYSOP宛メールの編集中に `/SAVE` を選んだときの案内は `GUIDE_RT_SYSOP_MAIL_NO_DRAFT` です。どちらも `ui/rtbbs/<言語>/messages.txt` で上書きできます。
 
+管理者の一斉告知、停止予告、取消、停止開始は `common/<言語>/messages.txt` の `GUIDE_ADMIN_NOTICE`、`GUIDE_SHUTDOWN_NOTICE`、`GUIDE_SHUTDOWN_CANCELLED`、`GUIDE_SHUTDOWN_STOPPING` で設定できます。告知本文は `${NOTICE_TEXT}`、予告秒数は `${NOTICE_SECONDS}` で挿入します。RTBBSの未読・着信件数は `${NOTICE_COUNT}`、未読を含むボード数は `${UNREAD_BOARDS}`、保存下書きの版は `${DRAFT_REVISION}` です。これらの文面、SYSOP宛メールの案内、巡回の終了・中止・次ページなしの案内は `ui/rtbbs/<言語>/messages.txt` にあります。
+
 端末UIの文字コード通知は言語別の `messages.txt` で編集できます。`GUIDE_CHARSET_RESTORED` はログインやログアウトで通信文字コードが切り替わったとき、`GUIDE_CHARSET_RESTORE_FAILED` は復元に失敗したとき、`GUIDE_CHARSET_RETRY` は入力行の変換に失敗して再入力を求めるときの文面です。`${CHARSET_NAME}` は復元先または再入力時の文字コード名です。成功通知は切替後の文字コード、失敗通知は現在の文字コードで送ります。秘密入力中にも表示するため、3通知は色なしで、会員名・入力内容は展開しません。

@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=237, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=242, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -931,6 +931,11 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[234]=(DisplayValue){"AUDIT_RESUME",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_RESUME}};
     values[235]=(DisplayValue){"CHARSET_NAME",DISPLAY_TEXT,{.text=view->menu.charset_name}};
     values[236]=(DisplayValue){"CHARSET_LIST",DISPLAY_TEXT,{.text=view->menu.charset_list}};
+    values[237]=(DisplayValue){"NOTICE_TEXT",DISPLAY_TEXT,{.text=view->menu.notice_text}};
+    values[238]=(DisplayValue){"NOTICE_SECONDS",DISPLAY_NUMBER,{.number=view->menu.notice_seconds}};
+    values[239]=(DisplayValue){"NOTICE_COUNT",DISPLAY_NUMBER,{.number=view->menu.notice_count}};
+    values[240]=(DisplayValue){"UNREAD_BOARDS",DISPLAY_NUMBER,{.number=view->menu.unread_boards}};
+    values[241]=(DisplayValue){"DRAFT_REVISION",DISPLAY_NUMBER,{.number=view->menu.draft_revision}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,

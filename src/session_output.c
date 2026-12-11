@@ -23,6 +23,11 @@
 
 void session_impl_page_clear(Session *s) { OPENSSL_cleanse(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page)); rtbbs(s)->presentation.page_offset=0; rtbbs(s)->presentation.help_page=0; }
 
+void session_rtbbs_simple_notice(Session *s,DisplayScreen screen,MessageId legacy) {
+    if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,screen,NULL);
+    else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,legacy));
+}
+
 void session_rtbbs_page_prompt(Session *s) {
     if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_READER_MORE,NULL);
     else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_PAGER_MORE));
@@ -245,6 +250,15 @@ void session_rtbbs_emit(Session *s,const char *text) {
     char formatted[CONTENT_DISPLAY];
     if(rtbbs(s)->presentation.ui.enabled) {
         if(session_rtbbs_display_available(s)) {
+            if(!strcmp(text,"SCAN END\r\n") || !strcmp(text,"NO UNREAD\r\n")) {
+                const int end=!strcmp(text,"SCAN END\r\n");
+                if(!end)session_impl_queue_text(s,"\r\n");
+                session_display_menu_or_notice(s,end?DISPLAY_GUIDE_RT_SCAN_END:DISPLAY_GUIDE_RT_NO_UNREAD,NULL);
+                return;
+            }
+            if(!strcmp(text,"NEXTBOARD NONE\r\n")) {
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_NEXTBOARD_NONE,NULL);return;
+            }
             /* These complete stateless replies do not update the legacy UI view. */
             static const struct { const char *reply;DisplayScreen screen; } messages[]={
                 {"ERR vault disabled\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED},
@@ -401,9 +415,8 @@ void session_rtbbs_prompt(Session *s) {
             session_rtbbs_mail_prompt(s);
             return;
         }
-        if(rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic &&
-           (!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_SCAN_CONTINUE)))
-            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_HINT));
+        if(rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic)
+            session_rtbbs_simple_notice(s,DISPLAY_SCAN_CONTINUE,MSG_SCAN_HINT);
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && !rtbbs(s)->reading.reader.active && rtbbs(s)->presentation.ui.view==UI_HOME)session_impl_show_menu(s,0);
         if(session_rtbbs_display_available(s)) {
             rtbbs_terminal_input_prompt(s);

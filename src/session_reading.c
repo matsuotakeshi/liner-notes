@@ -210,7 +210,9 @@ void session_rtbbs_submit_scan(Session *s,BoardRequest *request) {
 
 void session_rtbbs_scan_end(Session *s) {
     const int mail=rtbbs(s)->reading.scan.op=='m';
-    if(mail && session_rtbbs_display_available(s) && session_display_emit(s,DISPLAY_MAIL_SCAN_END))return;
+    if(mail && session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,DISPLAY_MAIL_SCAN_END,NULL);return;
+    }
     session_impl_emit(s,mail?"MAIL SCAN END\r\n":"SCAN END\r\n");
 }
 
@@ -231,22 +233,13 @@ int session_impl_article_result(Session *s,const BoardResult *completion,Session
     if(rtbbs(s)->files.vault_mode && completion->feedback.file_board_info && completion->feedback.file_menu) { BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;strcpy(q.body,vault_navigation_path(&rtbbs(s)->files.vault));session_rtbbs_submit_display(s,&q);return 1; }
     if(rtbbs(s)->presentation.ui.enabled && s->core.active) {
         if(completion->auth>0) {
-            char notice[512];
-            snprintf(notice,sizeof(notice),ui_text(&rtbbs(s)->presentation.ui,MSG_LOGIN_UNREAD),
-                     completion->unread_articles_notice,completion->unread_boards_notice);
-            session_impl_queue_text(s,notice);
-            if(board_feature_enabled("mail")) { snprintf(notice,sizeof(notice),ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_NOTICE),completion->mail_notice);session_impl_queue_text(s,notice); }
+            session_rtbbs_count_notice(s,MSG_LOGIN_UNREAD,completion->unread_articles_notice,completion->unread_boards_notice);
+            if(board_feature_enabled("mail"))session_rtbbs_count_notice(s,MSG_MAIL_NOTICE,completion->mail_notice,0);
         }
-        if(completion->auth>0 && completion->mail_draft_notice) {
-            char notice[512];
-            snprintf(notice,sizeof(notice),ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_DRAFT_NOTICE),completion->mail_draft_notice);
-            session_impl_queue_text(s,notice);
-        }
-        if(completion->auth>0 && completion->saved_draft_notice) {
-            char notice[512];
-            snprintf(notice,sizeof(notice),ui_text(&rtbbs(s)->presentation.ui,MSG_DRAFT_NOTICE),completion->saved_draft_notice);
-            session_impl_queue_text(s,notice);
-        }
+        if(completion->auth>0 && completion->mail_draft_notice)
+            session_rtbbs_count_notice(s,MSG_MAIL_DRAFT_NOTICE,completion->mail_draft_notice,0);
+        if(completion->auth>0 && completion->saved_draft_notice)
+            session_rtbbs_count_notice(s,MSG_DRAFT_NOTICE,completion->saved_draft_notice,0);
         int next=rtbbs(s)->presentation.ui.next_after_seen; rtbbs(s)->presentation.ui.next_after_seen=0;
         if(next && completion->feedback.seen) { char cmd[]="NEW"; session_rtbbs_command(s,cmd); }
         else if(completion->board && !completion->draft_loaded && !completion->direct) { if(completion->service_action=='7') { BoardRequest q={0};q.op='b';q.action='C';q.number=completion->board;session_rtbbs_submit_display(s,&q); }else { char cmd[]="LIST"; session_rtbbs_command(s,cmd); } }
@@ -286,5 +279,5 @@ void session_rtbbs_access_refresh(Session *s) {
 
 void session_rtbbs_scan_stop(Session *s) {
     reader_stop(&rtbbs(s)->reading.reader,s->core.pending);session_impl_page_clear(s);
-    if(!s->core.pending) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP));session_impl_prompt(s); }
+    if(!s->core.pending) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SCAN_STOP,MSG_SCAN_STOP);session_impl_prompt(s); }
 }

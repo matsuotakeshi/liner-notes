@@ -293,6 +293,28 @@ static int render_plain_notice(const Session *s,Language language,DisplayScreen 
            display_resources_render(stock_menus,screen,&view,text,capacity);
 }
 
+/* Format before RTBBS queues a notice. Its audience policy decides when to
+ * deliver, including notices received during secret input or a file transfer. */
+int session_display_announcement(const Session *s,MessageId id,uint32_t seconds,const char *body,
+                                 char *text,size_t capacity) {
+    DisplayScreen screen;
+    switch(id) {
+    case MSG_ADMIN_NOTICE:screen=DISPLAY_GUIDE_ADMIN_NOTICE;break;
+    case MSG_SHUTDOWN_NOTICE:screen=DISPLAY_GUIDE_SHUTDOWN_NOTICE;break;
+    case MSG_SHUTDOWN_CANCELLED:screen=DISPLAY_GUIDE_SHUTDOWN_CANCELLED;break;
+    case MSG_SHUTDOWN_STOPPING:screen=DISPLAY_GUIDE_SHUTDOWN_STOPPING;break;
+    default:return 0;
+    }
+    const SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || s->connection.legacy_connector || *s->connection.connector_token)return 0;
+    const DisplayContext view={.ui=session_ui_name(s),.language=session_display_language(s,ui.language),
+                               .menu={.notice_text=body,.notice_seconds=seconds}};
+    if(display_resources_render(resources,screen,&view,text,capacity) ||
+       display_resources_render(stock_menus,screen,&view,text,capacity))return 1;
+    int n=snprintf(text,capacity,"%s",message_text(ui.language,MSG_MENU_UNAVAILABLE));
+    return n>=0 && (size_t)n<capacity;
+}
+
 int session_display_render_charset_notice(const Session *s,DisplayScreen screen,const char *codec,
                                           char *text,size_t capacity) {
     if(screen!=DISPLAY_GUIDE_CHARSET_RESTORED && screen!=DISPLAY_GUIDE_CHARSET_RESTORE_FAILED &&

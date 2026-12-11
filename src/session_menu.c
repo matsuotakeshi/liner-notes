@@ -114,7 +114,7 @@ void session_impl_command(Session *s,char *line) {
         if(!*line || !strcmp(line,"CONTINUE")) { if(rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);else { rtbbs(s)->reading.reader.active=0;session_rtbbs_scan_end(s);session_impl_prompt(s); }return; }
         rtbbs(s)->reading.reader.active=0;
         if(!strcmp(line,"0") || !strcmp(line,"Q") || !strcmp(line,"q") || !strcmp(line,"STOP") || !strcmp(line,"/CANCEL")) {
-            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP)); session_impl_prompt(s); return;
+            session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SCAN_STOP,MSG_SCAN_STOP); session_impl_prompt(s); return;
         }
     }
     if(rtbbs(s)->auth.password_mode || rtbbs(s)->editor.editing || rtbbs(s)->auth.application.step) { session_rtbbs_command(s,line); session_impl_prompt(s); return; }
@@ -150,7 +150,7 @@ void session_impl_command(Session *s,char *line) {
     }
     if(session_impl_classic_commands(s,line))return;
     if(!strcmp(line,"+") && rtbbs(s)->reading.report.kind!=REPORT_NONE) {
-        if(!rtbbs(s)->reading.report.next) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_NO_PAGE));session_impl_prompt(s);return; }
+        if(!rtbbs(s)->reading.report.next) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_NO_PAGE,MSG_NO_PAGE);session_impl_prompt(s);return; }
         if(report_navigation_command(&rtbbs(s)->reading.report,mapped,sizeof(mapped)))session_rtbbs_command(s,mapped);
         session_impl_prompt(s);return;
     }
@@ -179,7 +179,7 @@ void session_impl_command(Session *s,char *line) {
         else if(!strncmp(line,"CD ",3))snprintf(mapped,sizeof(mapped),"FILEBOARD %s%s%s",*rtbbs(s)->files.vault.path && strcmp(rtbbs(s)->files.vault.path,"-")?rtbbs(s)->files.vault.path:"",*rtbbs(s)->files.vault.path && strcmp(rtbbs(s)->files.vault.path,"-")?"/":"",line+3);
         else if(!strcmp(line,"+")) {
             if(rtbbs(s)->files.vault.child_view) { if(!rtbbs(s)->files.vault.next) { session_impl_emit(s,"END CHILDREN\r\n");session_impl_prompt(s);return; }BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;q.number=rtbbs(s)->files.vault.next;strcpy(q.body,vault_navigation_path(&rtbbs(s)->files.vault));session_rtbbs_submit_display(s,&q);return; }
-            if(!rtbbs(s)->presentation.ui.next) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_NO_PAGE));session_impl_prompt(s);return; }
+            if(!rtbbs(s)->presentation.ui.next) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_NO_PAGE,MSG_NO_PAGE);session_impl_prompt(s);return; }
             if(rtbbs(s)->presentation.ui.view==UI_FILES && rtbbs(s)->presentation.ui.file_mode)snprintf(mapped,sizeof(mapped),rtbbs(s)->presentation.ui.file_mode==3?"FILENEWSFROM %u %s":rtbbs(s)->presentation.ui.file_mode==1?"FILESEARCHFROM %u %s":"FILESINFROM %u %s",rtbbs(s)->presentation.ui.next,rtbbs(s)->presentation.ui.file_query);
             else snprintf(mapped,sizeof(mapped),rtbbs(s)->presentation.ui.view==UI_FILEBOARDS?"FILEBOARDS %u":rtbbs(s)->presentation.ui.view==UI_FILECATEGORIES?"FILECATEGORIES %u":"FILES %u",rtbbs(s)->presentation.ui.next);
         }
@@ -241,7 +241,7 @@ void session_impl_command(Session *s,char *line) {
             else rtbbs(s)->presentation.ui.input=key=='W'?UI_POST:UI_REPLY;
             session_impl_prompt(s); return;
         case '+':
-            if(!rtbbs(s)->presentation.ui.next) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_NO_PAGE)); session_impl_prompt(s); return; }
+            if(!rtbbs(s)->presentation.ui.next) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_NO_PAGE,MSG_NO_PAGE); session_impl_prompt(s); return; }
             if(rtbbs(s)->presentation.ui.view==UI_AUDIT) session_impl_audit_command(&rtbbs(s)->presentation.ui,rtbbs(s)->presentation.ui.next,mapped,sizeof(mapped));
             else if(rtbbs(s)->presentation.ui.view==UI_FILES) {
                 if(rtbbs(s)->presentation.ui.file_mode)snprintf(mapped,sizeof(mapped),"%s %u %s",rtbbs(s)->presentation.ui.file_mode==3?"FILENEWSFROM":rtbbs(s)->presentation.ui.file_mode==1?"FILESEARCHFROM":"FILESINFROM",rtbbs(s)->presentation.ui.next,rtbbs(s)->presentation.ui.file_query);

@@ -19,14 +19,13 @@
 | WWIV | `session_wwiv.c`、`session_wwiv_pds.c` のBBS／PDS・読書・メール・編集 | 両プロンプト、ボードと記事、受信／送信メール、接続履歴、PDS一覧・方式・バッチの行と合計を照合。MMM系共通残件を継承。 |
 | 絵理香K版 | `session_erika_k.c`、`session_erika_k_board.c` のフォーラム・アペンド・未読巡回・電報 | フォーラム／ASETの行、アペンドのヘッダー・入力・末尾、CALLと受信行、接続履歴を照合。ページ割りと本文はC。MMM系共通残件を継承。 |
 
+全10 UIの一斉告知、停止予告・取消・停止開始を共通の言語カタログに移した。RTBBSはログイン後の未読記事・ボード・メール件数、保存下書きの版、着信件数、SYSOP宛メールの編集開始・送信・待機、読書／巡回の中止・終端・未読なし・次ページなしを外部化した。告知の受付・配信待ち、メール送信、巡回・既読状態の判断は従来の処理を使う。
+
 ### 未移行表示と互換経路
 
 | 区分 | 表示と条件 | 現行コードでの識別箇所 |
 |---|---|---|
-| 通常時・全10 UI | 管理者の一斉告知と停止予告等。通知本文を包む定型文を組み込みカタログで整形する。 | `session_notify` → RTBBSとMMM系の `notify`。`MSG_ADMIN_NOTICE`、`MSG_SHUTDOWN_NOTICE` 等 |
-| 通常時・RTBBS | SYSOPMAILの本文入力開始、送信成功、連続送信の待機案内。今回外部化した `/SAVE` の拒否とは別の3経路。 | `session_services.c` の `MSG_SYSOP_MAIL_EDIT`、`MSG_SYSOP_MAIL_SENT`、`MSG_SYSOP_MAIL_RATE` |
-| 通常時・RTBBS | ログイン後の未読記事・メール・保存下書きの件数、メール到着の通知。 | `session_reading.c` の `MSG_LOGIN_UNREAD`、`MSG_MAIL_NOTICE`、`MSG_MAIL_DRAFT_NOTICE`、`MSG_DRAFT_NOTICE`。`session_rtbbs.c` の `MSG_MAIL_ARRIVED` |
-| 通常時・RTBBS | 読書／巡回の停止・次ページなし、権限別HELP末尾のSIGOP案内、一部の履歴に表示する日付・操作者の代替ラベル。 | `session_menu.c`、`session_results.c`、`session_reading.c`、`session_output.c`、`session_vault.c` |
+| 通常時・RTBBS | 権限別HELP末尾のSIGOP案内、一部の履歴に表示する日付・操作者の代替ラベル。 | `session_output.c`、`session_vault.c` |
 | 通常時・MMM系 | 呼び出しの電文を省略した場合の定型文。保管庫の結果に型付きページがない場合は従来の結果テキストを使用する。 | `session_mmm.c` の `Please contact me.`、`session_mmm_services.c` の `mmm_file_result` |
 | 従来形式からの描画 | RTBBSのエラー・操作結果・管理報告には専用画面で処理されず `ui_format` の日英定型文に到達するものがある。時刻別挨拶は旧局ファイルを使用。 | `session_output.c` → `ui.c` の `error_text`、`report_format`、`ui_format`。`session_auth.c` → `hourly_greeting` |
 | 標準定義の差 | 管理者用回線一覧の見出し・行・末尾は英語共通のみ。RTBBSの接続時間予告は日本語共通／英語UI固有。21個の任意の表示ID（バナー・ログイン・HELP等）は両言語とも新配置に配布標準がなく、局による設定や従来のHELP・案内を利用する。 | 全件台帳の `―/共通`・`共通/UI` と全列 `―` の行。`display_resources.c` の言語フォールバック、`session_rtbbs_help` |

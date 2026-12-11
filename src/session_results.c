@@ -30,7 +30,7 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         session_impl_prompt(s);
         return;
     }
-    if(cancelled) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP));session_impl_prompt(s);return; }
+    if(cancelled) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SCAN_STOP,MSG_SCAN_STOP);session_impl_prompt(s);return; }
     if(rtbbs(s)->presentation.preferences.exit_action) {
         PreferenceExit action=preference_exit_complete(&rtbbs(s)->presentation.preferences,completion->feedback.preferences_saved);
         if(action!=PREF_EXIT_NONE) { session_rtbbs_command(s,action==PREF_EXIT_LOGOUT?"LOGOUT":"QUIT");session_impl_prompt(s);return; }

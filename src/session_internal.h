@@ -25,6 +25,7 @@ int session_rtbbs_board_history_display(Session *,const CatalogHistory *);
 int session_rtbbs_download_display(Session *,const OperationPage *);
 int session_rtbbs_activity_display(Session *,const OperationPage *);
 int session_rtbbs_display_available(const Session *);
+void session_rtbbs_count_notice(Session *,MessageId,uint32_t,uint32_t);
 void session_rtbbs_mail_prompt(Session *);
 int session_rtbbs_member_display(Session *,const OperationResult *,SessionResultView);
 void session_rtbbs_file_prompt(Session *,int input);

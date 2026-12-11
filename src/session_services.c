@@ -47,7 +47,7 @@ int session_impl_message_result(Session *s,const BoardResult *completion,uint64_
     }
     if(rtbbs(s)->conversation.sysop_mail.pending) {
         SysopMailEffect effect=sysop_mail_complete(&rtbbs(s)->conversation.sysop_mail,completion->service_action=='M',now);
-        if(effect==SYSOP_MAIL_SENT) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_SENT)); }
+        if(effect==SYSOP_MAIL_SENT) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_SENT,MSG_SYSOP_MAIL_SENT); }
         else { rtbbs(s)->editor.editing=1;session_impl_emit(s,completion->text); }
         session_impl_prompt(s);return 1;
     }
@@ -70,10 +70,10 @@ int session_impl_service_command(Session *s,char *line) {
     }
     if(!strncmp(line,"SYSOPMAIL ",10)) {
         const char *title=line+10;
-        if(!sysop_mail_ready(&rtbbs(s)->conversation.sysop_mail,s->core.now)) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_RATE));return 1; }
+        if(!sysop_mail_ready(&rtbbs(s)->conversation.sysop_mail,s->core.now)) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_RATE,MSG_SYSOP_MAIL_RATE);return 1; }
         if(!board_feature_enabled("mail")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
         if(!sysop_mail_title_valid(title)) { session_impl_emit(s,"ERR title 1..80 bytes, no controls\r\n");return 1; }
-        memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='?';rtbbs(s)->editor.draft.action='M';strcpy(rtbbs(s)->editor.draft.title,title);rtbbs(s)->editor.editing=1;session_impl_undo_clear(s);session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_EDIT));return 1;
+        memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='?';rtbbs(s)->editor.draft.action='M';strcpy(rtbbs(s)->editor.draft.title,title);rtbbs(s)->editor.editing=1;session_impl_undo_clear(s);session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_EDIT,MSG_SYSOP_MAIL_EDIT);return 1;
     }
     if(!strncmp(line,"FILEBOARDINFO ",14)) {
         q.op='Y';q.action=VAULT_CMD_BOARDINFO;if(strlen(line+14)>48 || !session_impl_safe_text(line+14))goto invalid;strcpy(q.title,line+14);session_rtbbs_submit_display(s,&q);return 1;

@@ -618,6 +618,8 @@ typedef struct {
     DisplayListView list;
     const DisplayListRow *row;
     const DisplayPeerView *peer;
+    const char *notice_text;
+    uint32_t notice_count,unread_boards,draft_revision,notice_seconds;
     const char *telegram_text;
     int telegram_bell;
     const ConnectionSummary *admin_connection;

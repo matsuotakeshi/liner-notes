@@ -1725,11 +1725,9 @@ static int keep_position(Session *s,const OperationResult *r) {
 static int uppercase(const Session *s,const char *line,size_t size) { (void)s;(void)line;(void)size;return 0; }
 
 static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
-    char text[1024];const char *format=message_text(mmm_view(s)->language,id);
-    if(id==MSG_SHUTDOWN_NOTICE)snprintf(text,sizeof(text),format,number,body?body:"");
-    else if(id==MSG_ADMIN_NOTICE)snprintf(text,sizeof(text),format,body?body:"");
-    else snprintf(text,sizeof(text),"%s",format);
-    if(!session_secret(s))session_impl_queue_text(s,text);
+    char text[2048];
+    if(!session_secret(s) && !s->connection.door && !s->connection.binary && !s->connection.zmodem &&
+       session_display_announcement(s,id,number,body,text,sizeof(text)))session_impl_queue_text(s,text);
 }
 
 static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,

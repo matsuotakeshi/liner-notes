@@ -1422,7 +1422,12 @@ def check_rtbbs_three_notices(root):
         directory = f"ui/rtbbs/{lang}"
         put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
         put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n")
+            f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n"
+            f"GUIDE_RT_LOGIN_UNREAD=Boards ${{UNREAD_BOARDS}} articles ${{NOTICE_COUNT}} {lang}\n"
+            f"GUIDE_RT_MAIL_NOTICE=Mailbox ${{NOTICE_COUNT}} {lang}\n"
+            f"GUIDE_RT_SYSOP_MAIL_EDIT=Writing {lang}\n"
+            f"GUIDE_RT_SYSOP_MAIL_SENT=Sent {lang}\n"
+            f"GUIDE_RT_SYSOP_MAIL_RATE=Please wait {lang}\n")
         put(local, directory + "/menus/editor-body-prompt.txt", "Body fixture> ")
         put(local, directory + "/menus/article-more.txt", "Continue fixture> ")
         put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
@@ -1435,6 +1440,8 @@ def check_rtbbs_three_notices(root):
                     client.cmd("LOGIN " + name, b"> ")
                     login = client.cmd(PASSWORD)
                     assert name.encode() in login and ((marker in login) == (name == "operator")), login
+                    assert f"Boards 0 articles 0 {lang}".encode() in login, login
+                    assert f"Mailbox 0 {lang}".encode() in login, login
                     if name == "operator":
                         continue
                     client.cmd("PAGER SIZE 80 7")
@@ -1443,10 +1450,49 @@ def check_rtbbs_three_notices(root):
                         client.cmd("HELP READ", b"Continue fixture> ")
                         reply = client.cmd(cancel)
                         assert f"Closed {lang}".encode() in reply, (lang, cancel, reply)
-                    client.cmd("SYSOPMAIL notice", b"Body fixture> ")
+                    reply = client.cmd("SYSOPMAIL notice", b"Body fixture> ")
+                    assert f"Writing {lang}".encode() in reply, reply
                     reply = client.cmd("/SAVE", b"Body fixture> ")
                     assert f"Cannot save {lang}".encode() in reply
+                    client.cmd("test body", b"Body fixture> ")
+                    client.cmd(".", f"Sent {lang}".encode())
+                    client.until()
+                    reply = client.cmd("SYSOPMAIL second")
+                    assert f"Please wait {lang}".encode() in reply, reply
     print("PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages")
+
+
+def check_admin_broadcasts(root):
+    local, board, members, admins = (root / name for name in ("local", "board", "members", "admins"))
+    put(root, "admins", "1\n")
+    put(local, "common/en/messages.txt",
+        "GUIDE_ADMIN_NOTICE=Bulletin ${UI_NAME}: ${NOTICE_TEXT}\n"
+        "GUIDE_SHUTDOWN_NOTICE=${NOTICE_TEXT} in ${NOTICE_SECONDS} seconds\n"
+        "GUIDE_SHUTDOWN_CANCELLED=Schedule cleared ${UI_NAME}\n")
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "reader"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
+               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
+    with closing(Server(runtime, board, members=members, admins=admins, menu=True,
+                        telnet=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as operator, closing(Client(server.port)) as reader:
+        for client, name in ((operator, "operator"), (reader, "reader")):
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(PASSWORD)
+        for name, prompt in zip(PROFILES, PROMPTS):
+            if name != "rtbbs":
+                reader.cmd("UI " + name, b"UI preference saved.")
+                reader.until(prompt)
+            operator.cmd("ANNOUNCE literal-${NOTICE_SECONDS}")
+            reader.until(f"Bulletin {name}: literal-${{NOTICE_SECONDS}}\r\n".encode())
+            operator.cmd("SHUTDOWN 90 maintenance")
+            reader.until(b"maintenance in 90 seconds\r\n")
+            operator.cmd("SHUTDOWN CANCEL")
+            reader.until(f"Schedule cleared {name}\r\n".encode())
+    print("PASS: authorized broadcasts, scheduled shutdown and cancellation across ten terminal UIs")
 
 
 def check_charset_transport_notices(root):
@@ -2419,6 +2465,9 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
     initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
     assert title.encode() in initial and b"LANG LIST" in initial, initial
     assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
+
+with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
+    check_admin_broadcasts(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
     check_rtbbs_three_notices(Path(folder))
