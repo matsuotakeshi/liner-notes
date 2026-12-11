@@ -283,6 +283,28 @@ int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMen
     return render_menu(s,screen,menu,ansi,0,0,text,capacity);
 }
 
+/* The Door start notice is written at handoff, after admission. Only the UI
+ * and language are needed. Keep terminal controls and session data out of
+ * these runtime notices, including when an operator overrides their text. */
+int session_display_runtime_notice(const Session *s,SessionNotice kind,char *text,size_t capacity) {
+    if(s->connection.binary || s->connection.zmodem || s->connection.legacy_connector ||
+       *s->connection.connector_token || (s->connection.door && kind!=SESSION_NOTICE_DOOR))return 0;
+    SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || ui.secret)return 0;
+    DisplayScreen screen;
+    switch(kind) {
+    case SESSION_NOTICE_DOOR:screen=DISPLAY_SESSION_DOOR;break;
+    case SESSION_NOTICE_TIME_WARNING:screen=DISPLAY_SESSION_TIME_WARNING;break;
+    case SESSION_NOTICE_TIME_GRACE:screen=DISPLAY_SESSION_TIME_GRACE;break;
+    case SESSION_NOTICE_IDLE_WARNING:screen=DISPLAY_SESSION_IDLE_WARNING;break;
+    case SESSION_NOTICE_IDLE_CLOSED:screen=DISPLAY_SESSION_IDLE_CLOSED;break;
+    default:return 0;
+    }
+    const DisplayContext context={.ui=session_ui_name(s),.language=session_display_language(s,ui.language)};
+    return display_resources_render(resources,screen,&context,text,capacity) ||
+           display_resources_render(stock_menus,screen,&context,text,capacity);
+}
+
 int session_display_render_transfer(const Session *s,DisplayScreen screen,const DisplayTransferView *transfer,
                                      char *text,size_t capacity) {
     return !*s->connection.connector_token &&

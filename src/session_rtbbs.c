@@ -74,6 +74,7 @@ static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
     session_announce(s,text);
 }
 static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,char *out,size_t size) {
+    if(session_display_runtime_notice(s,kind,out,size))return 1;
     const Ui *ui=&rtbbs_const(s)->presentation.ui;int ja=ui->language==LANGUAGE_JA,n;
     const char *text=NULL;
     switch(kind) {

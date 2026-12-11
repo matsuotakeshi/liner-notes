@@ -1382,6 +1382,20 @@ def check_menu_recovery(root):
         os.chdir(previous)
 
 
+def check_runtime_guides(root):
+    local = root / "local"
+    put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
+    put(local, "common/en/messages.txt", "GUIDE_UI_DENIED=Local UI restriction.\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
+               "--ui-policy", "FIXED", "--ui-default", "rtbbs", "--ui-allow", "rtbbs",
+               "--idle-seconds", "4"]
+    with closing(Server(runtime, root / "board", menu=True, telnet=True, language="en",
+                        options=options)) as server, closing(Client(server.port)) as client:
+        client.until()
+        assert b"Local UI restriction." in client.cmd("UI mmm")
+        client.until(b"Local idle limit reached.\r\n")
+
+
 def check_door_menus(root):
     game = root / "game"
     put(root, "game", "#!/bin/sh\nexit 0\n")
@@ -2316,6 +2330,9 @@ with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
 with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
     check_auth_resources(Path(folder))
 
+
+with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
+    check_runtime_guides(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-display-doors-") as folder:
     check_door_menus(Path(folder))

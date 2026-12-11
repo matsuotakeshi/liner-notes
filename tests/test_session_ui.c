@@ -1,6 +1,7 @@
 /* A test adapter exercises selection independently of the built-in UIs. */
 #include "session.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "session_wwiv.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -76,6 +77,35 @@ static void wwiv_output_receipt(Session *s,OperationResult *r,SessionUiConfig co
     session_revoke(s);
     assert(!u->seen_article && !session_ready(s));
     session_dispose(s);
+}
+
+static void check_stock_runtime_notices(Session *s,SessionIO io) {
+    SessionUiConfig config=session_ui_default();
+    const SessionNotice timings[]={SESSION_NOTICE_TIME_WARNING,SESSION_NOTICE_TIME_GRACE,
+                                  SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED};
+    char message[900];
+    session_display_configure_stock("./runtime");
+    for(unsigned i=0;i<config.count;i++) {
+        const char *name=config.adapters[i]->name;
+        assert(session_ui_configure(&config,"FIXED",name,name));
+        for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
+            assert(session_init_ui(s,io,503,1,1,1,1,(Language)lang,&config));
+            assert(!strcmp(session_ui_name(s),name));
+            for(size_t j=0;j<sizeof(timings)/sizeof(timings[0]);j++) {
+                assert(session_display_runtime_notice(s,timings[j],message,sizeof(message)));
+                assert(*message && strstr(message,"\r\n"));
+            }
+            s->connection.door=1;
+            assert(session_display_runtime_notice(s,SESSION_NOTICE_DOOR,message,sizeof(message)));
+            const char *destination=!strcmp(name,"rtbbs")?"BBS":lang==LANGUAGE_EN?"game menu":"ゲーム一覧";
+            assert(strstr(message,"Ctrl-]") && strstr(message,destination));
+            assert(!session_display_runtime_notice(s,SESSION_NOTICE_IDLE_WARNING,message,sizeof(message)));
+            s->connection.door=0;s->connection.zmodem=1;
+            assert(!session_display_runtime_notice(s,SESSION_NOTICE_DOOR,message,sizeof(message)));
+            s->connection.zmodem=0;
+            session_dispose(s);
+        }
+    }
 }
 
 void session_ui_adapter_test(void) {
@@ -261,6 +291,7 @@ void session_ui_adapter_test(void) {
         session_dispose(s);assert(!s->ui_binding.state);
         for(unsigned index=0;index<SESSION_UI_MAX;index++)assert(!s->ui_binding.states[index]);
     }
+    check_stock_runtime_notices(s,io);
     free(r);free(s);
     puts("PASS: RTBBS registry, policy snapshot, safe selection, selected UI routing and Core-before-UI effects");
 }

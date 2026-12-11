@@ -591,6 +591,11 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_VAULT_UPDATED]="menus/vault-board-updated.txt",
     [DISPLAY_VAULT_PASSWORD]="menus/vault-password.txt", [DISPLAY_VAULT_NEW_PASSWORD]="menus/vault-new-password.txt",
     [DISPLAY_BATCH_STATUS]="lists/batch-status.txt", [DISPLAY_BATCH_STATUS_ROW]="lists/batch-status-row.txt",
+    [DISPLAY_SESSION_DOOR]="notices/door-start.txt",
+    [DISPLAY_SESSION_TIME_WARNING]="notices/time-warning.txt",
+    [DISPLAY_SESSION_TIME_GRACE]="notices/time-grace.txt",
+    [DISPLAY_SESSION_IDLE_WARNING]="notices/idle-warning.txt",
+    [DISPLAY_SESSION_IDLE_CLOSED]="notices/idle-closed.txt",
     [DISPLAY_TRANSFER_PROGRESS]="notices/transfer-progress.txt",
     [DISPLAY_TRANSFER_RECEIVED]="notices/transfer-received.txt",
     [DISPLAY_TRANSFER_SENT]="notices/transfer-sent.txt",
@@ -1246,6 +1251,7 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
                                screen==DISPLAY_ONLINE_ROW))return 1;
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
+    if(screen>=DISPLAY_SESSION_DOOR && screen<=DISPLAY_SESSION_IDLE_CLOSED)return 1;
     if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
        (screen>=DISPLAY_PROFILE_MEMBER_ROW && screen<=DISPLAY_TOPIC_NEXT_ALL))return 1;
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_BOARD_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
@@ -1351,6 +1357,9 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
         (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
         screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
+        screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
+        screen==DISPLAY_EDITOR_RECEIVE_QUIET || screen==DISPLAY_EDITOR_RECEIVE_EDIT ||
+        screen==DISPLAY_EDITOR_SEARCH_MATCHES ||
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;

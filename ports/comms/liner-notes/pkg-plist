@@ -197,7 +197,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/conference-scan-running.txt
 %%DATADIR%%/display/common/en/notices/conference-scan-wait.txt
 %%DATADIR%%/display/common/en/notices/conference-storage-error.txt
+%%DATADIR%%/display/common/en/notices/door-start.txt
 %%DATADIR%%/display/common/en/notices/empty-conference.txt
+%%DATADIR%%/display/common/en/notices/idle-closed.txt
+%%DATADIR%%/display/common/en/notices/idle-warning.txt
 %%DATADIR%%/display/common/en/notices/invalid-application-field.txt
 %%DATADIR%%/display/common/en/notices/invalid-argument.txt
 %%DATADIR%%/display/common/en/notices/invalid-board.txt
@@ -226,6 +229,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/session-revoked.txt
 %%DATADIR%%/display/common/en/notices/signed-in.txt
 %%DATADIR%%/display/common/en/notices/single-file-protocol.txt
+%%DATADIR%%/display/common/en/notices/time-grace.txt
+%%DATADIR%%/display/common/en/notices/time-warning.txt
 %%DATADIR%%/display/common/en/notices/topic-removed.txt
 %%DATADIR%%/display/common/en/notices/topic-saved.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-complete.txt
@@ -365,7 +370,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/conference-scan-running.txt
 %%DATADIR%%/display/common/ja/notices/conference-scan-wait.txt
 %%DATADIR%%/display/common/ja/notices/conference-storage-error.txt
+%%DATADIR%%/display/common/ja/notices/door-start.txt
 %%DATADIR%%/display/common/ja/notices/empty-conference.txt
+%%DATADIR%%/display/common/ja/notices/idle-closed.txt
+%%DATADIR%%/display/common/ja/notices/idle-warning.txt
 %%DATADIR%%/display/common/ja/notices/invalid-application-field.txt
 %%DATADIR%%/display/common/ja/notices/invalid-argument.txt
 %%DATADIR%%/display/common/ja/notices/invalid-board.txt
@@ -394,6 +402,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/session-revoked.txt
 %%DATADIR%%/display/common/ja/notices/signed-in.txt
 %%DATADIR%%/display/common/ja/notices/single-file-protocol.txt
+%%DATADIR%%/display/common/ja/notices/time-grace.txt
+%%DATADIR%%/display/common/ja/notices/time-warning.txt
 %%DATADIR%%/display/common/ja/notices/topic-removed.txt
 %%DATADIR%%/display/common/ja/notices/topic-saved.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-complete.txt
@@ -1273,6 +1283,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/chat-exit.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/door-return.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/door-start.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-beta.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-line.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-numbering.txt
@@ -1315,6 +1326,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-updated.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/time-grace.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/time-warning.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/transfer-progress.txt
 %%DATADIR%%/display/ui/rtbbs/en/prompts/registration-field.txt
 %%DATADIR%%/display/ui/rtbbs/en/prompts/rt-location.txt
@@ -1516,6 +1529,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/chat-exit.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/door-return.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/door-start.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-beta.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-line.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-numbering.txt
@@ -1558,6 +1572,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-updated.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/time-grace.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/transfer-progress.txt
 %%DATADIR%%/display/ui/rtbbs/ja/prompts/registration-field.txt
 %%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-location.txt

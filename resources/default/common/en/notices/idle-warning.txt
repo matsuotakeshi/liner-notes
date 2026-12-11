@@ -1,0 +1,2 @@
+
+Idle timeout is approaching. Type something to stay connected.

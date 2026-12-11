@@ -463,3 +463,5 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 一般Door隔離は、root管理の `door-isolation.json` に `"route": "shared"` と `catalog` を指定して、BBSと起動サービスで同じ `doors.conf` を使用します。`broker_config` は一般Doorの構成に含めません。[設定例とサービス有効化](external-games.md#shared-door-isolation)
 
 局固有の panels/ は同じUI・言語の配布メニューより優先する。同じ局固有ディレクトリに対応する自由形式の menus/ と枠付きの panels/ が両方ある場合は menus/ を使う。MMMのメールと保管庫では60桁未満用のパネルも個別に編集できる。
+
+全端末UIの接続中の案内は、局固有表示ディレクトリの `common/<言語>/notices/` に置けます。無入力の予告と切断は `idle-warning.txt` と `idle-closed.txt`、接続期限の予告と猶予は `time-warning.txt` と `time-grace.txt`、Doorの開始案内は `door-start.txt` です。RTBBS独自の戻り方の説明を変更する例は `ui/rtbbs/ja/notices/door-start.txt` です。これらの案内は色なしのテキストで表示します。UI選択結果は言語別の `messages.txt` の `GUIDE_UI_*` 項目で変更できます。

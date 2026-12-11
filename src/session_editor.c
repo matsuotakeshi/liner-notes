@@ -200,8 +200,8 @@ unsigned session_impl_editor_count(const Session *s) {
 }
 
 static void editor_notice(Session *s,DisplayScreen screen,const char *en,const char *ja) {
-    if(!session_rtbbs_display_available(s) || !session_display_emit(s,screen))
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?ja:en);
+    if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,screen,NULL);
+    else session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?ja:en);
 }
 
 static int classic_editor(Session *s,const char *line,char *translated,size_t size) {
@@ -235,8 +235,7 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
     if(!rtbbs(s)->editor.editor_line) { if(!strcmp(line,"//")) {
         if(rtbbs(s)->presentation.ui.enabled) {
             rtbbs(s)->editor.editor_confirm=1;
-            if(!session_display_emit(s,DISPLAY_EDITOR_CONFIRM_PROMPT))
-                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_WRITE));
+            session_display_menu_or_notice(s,DISPLAY_EDITOR_CONFIRM_PROMPT,NULL);
             return 1;
         }
         snprintf(translated,size,".");
@@ -258,9 +257,8 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
     if(*line=='/' || !strcmp(line,"."))return 0;
     if(!strcmp(line,"0")) {
         rtbbs(s)->editor.editor_confirm=1;
-        if(!session_display_emit(s,DISPLAY_EDITOR_CONFIRM_PROMPT))
-            session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
-                "W: 書き込み / E: 編集へ戻る / 0: 取り消し > ":"W: write / E: edit / 0: cancel > ");
+        editor_notice(s,DISPLAY_EDITOR_CONFIRM_PROMPT,"W: write / E: edit / 0: cancel > ",
+                      "W: 書き込み / E: 編集へ戻る / 0: 取り消し > ");
         return 1;
     }
     unsigned count=session_impl_editor_count(s);if(!rtbbs(s)->editor.editor_at || rtbbs(s)->editor.editor_at>count+1)rtbbs(s)->editor.editor_at=1;
@@ -301,7 +299,8 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         if(result==EDITOR_VIEW_OUTPUT)return 1;
         if(result!=EDITOR_VIEW_OK)goto invalid;
         const DisplayMenuView view={.row_count=matches};
-        if(!session_rtbbs_display_available(s) || !session_display_emit_menu(s,DISPLAY_EDITOR_SEARCH_MATCHES,&view)) {
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_EDITOR_SEARCH_MATCHES,&view);
+        else {
             char total[80];snprintf(total,sizeof(total),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
                 "一致: %u 件\r\n":"Matches: %u\r\n",matches);
             session_impl_queue_text(s,total);

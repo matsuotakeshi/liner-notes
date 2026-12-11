@@ -488,10 +488,8 @@ void mmm_ui_choose_profile(Session *s,char *arg) {
     const char *name=reset?c->adapters[c->default_index]->name:session_ui_choice_name(s,arg);
     SessionUiSelection result=session_ui_choose(s,name);
     if(result==SESSION_UI_SELECTED || result==SESSION_UI_UNCHANGED) {
-        if(s->core.user && !session_ui_save_choice(s,reset?"":name)) {
-            session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
-            session_impl_queue_text(s,"\r\n");
-        }
+        if(s->core.user && !session_ui_save_choice(s,reset?"":name))
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_UI_STORAGE,NULL);
     } else session_display_menu_or_notice(s,DISPLAY_GUIDE_UI_UNAVAILABLE,NULL);
 }
 
@@ -1734,6 +1732,7 @@ static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
 
 static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,
                   char *out,size_t capacity) {
+    if(session_display_runtime_notice(s,kind,out,capacity))return 1;
     const char *text=NULL;
     switch(kind) {
     case SESSION_NOTICE_DOOR:text=mmm_local(s,"Game started. Ctrl-] returns to the game menu.\r\n",

@@ -40,6 +40,7 @@ int session_impl_door_command(Session *s,char *line) {
 void session_impl_command(Session *s,char *line) {
     if((!strcmp(line,"UI") || !strncmp(line,"UI ",3)) && !session_secret(s) && !rtbbs(s)->editor.editing) {
         int en=rtbbs(s)->presentation.ui.language==LANGUAGE_EN;
+        int interactive=session_rtbbs_display_available(s);
         const SessionUiConfig *config=&s->ui_binding.config;
         if(!strcmp(line,"UI")) {
             session_ui_list_choices(s,rtbbs(s)->presentation.ui.enabled);
@@ -52,11 +53,24 @@ void session_impl_command(Session *s,char *line) {
         size_t n=strlen(input);if(!n || n>=sizeof(name)) { session_impl_emit(s,"ERR UI\r\n");session_impl_prompt(s);return; }
         for(size_t i=0;i<=n;i++)name[i]=input[i]>='A' && input[i]<='Z'?(char)(input[i]+32):input[i];
         SessionUiSelection result=session_ui_choose(s,name);
+        DisplayScreen notice;
         if(result==SESSION_UI_SELECTED || result==SESSION_UI_UNCHANGED) {
-            if(s->core.user) {
-                if(!session_ui_save_choice(s,reset?"":name))session_impl_emit(s,en?"UI selected; preference was not saved.\r\n":"UIを選択しましたが、設定を保存できませんでした。\r\n");
-            } else session_impl_emit(s,en?"UI selected for this connection.\r\n":"この接続中のUIを選択しました。\r\n");
-        } else session_impl_emit(s,result==SESSION_UI_BUSY?(en?"Finish the current operation before changing UI.\r\n":"操作を終了してからUIを切り替えてください。\r\n"):(en?"UI selection is not permitted or unavailable.\r\n":"選択できないUI、または選択が許可されていません。\r\n"));
+            if(s->core.user && session_ui_save_choice(s,reset?"":name)) {
+                session_impl_prompt(s);return;
+            }
+            notice=s->core.user?DISPLAY_GUIDE_UI_SAVE_FAILED:DISPLAY_GUIDE_UI_SESSION_ONLY;
+        } else notice=result==SESSION_UI_BUSY?DISPLAY_GUIDE_UI_BUSY:DISPLAY_GUIDE_UI_DENIED;
+        if(interactive)session_display_menu_or_notice(s,notice,NULL);
+        else {
+            const char *wire;
+            switch(notice) {
+            case DISPLAY_GUIDE_UI_SAVE_FAILED:wire=en?"UI selected; preference was not saved.\r\n":"UIを選択しましたが、設定を保存できませんでした。\r\n";break;
+            case DISPLAY_GUIDE_UI_SESSION_ONLY:wire=en?"UI selected for this connection.\r\n":"この接続中のUIを選択しました。\r\n";break;
+            case DISPLAY_GUIDE_UI_BUSY:wire=en?"Finish the current operation before changing UI.\r\n":"操作を終了してからUIを切り替えてください。\r\n";break;
+            default:wire=en?"UI selection is not permitted or unavailable.\r\n":"選択できないUI、または選択が許可されていません。\r\n";break;
+            }
+            session_impl_emit(s,wire);
+        }
         session_impl_prompt(s);return;
     }
     if(rtbbs(s)->conversation.chatting) { session_impl_chat_input(s,line);return; }
