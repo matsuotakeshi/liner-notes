@@ -1448,11 +1448,16 @@ def check_charset_transport_notices(root):
         assert retry in invalid and b"PONG" not in invalid, invalid
         assert b"PONG" in restored.cmd("PING")
         assert "復元 UTF-8||\r\n".encode() in restored.cmd("LOGOUT")
-        restored.cmd("CHARSET " + codec)
-        restored.cmd("LOGIN reader", b"> ")
-        secret = restored.cmd(b"discarded-secret" + bad_lead, b"> ")
-        assert retry in secret and b"discarded-secret" not in secret, secret
-        assert b"Logged in as reader" in restored.cmd(password)
+        # Start a separate login attempt on a fresh connection so the earlier
+        # session's authentication throttle cannot stand in for a password prompt.
+        with closing(Client(server.port)) as guest:
+            guest.until()
+            guest.cmd("CHARSET " + codec)
+            password_prompt = b"Password (8-128 bytes)> "
+            guest.cmd("LOGIN reader", password_prompt)
+            secret = guest.cmd(b"discarded-secret" + bad_lead, password_prompt)
+            assert retry in secret and b"discarded-secret" not in guest.wire, secret
+            assert b"Logged in as reader" in guest.cmd(password)
 
     unavailable = next((name for name in encodings if name.encode() not in choices), None)
     if unavailable:
