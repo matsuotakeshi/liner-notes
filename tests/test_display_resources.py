@@ -1895,13 +1895,26 @@ def check_activity_and_reading(root):
         assert b"Public welcome fixture" in client.cmd("?", b"Login> ")
         client.cmd("login viewer", b"Password> ")
         assert b"Location /> " in client.cmd(PASSWORD, b"/> ")
-        assert b"Automatic signature fixture" in client.cmd("signature -a", b"/> ")
+        client.cmd("signature -e", b"Editor> ")
+        client.cmd("U", b"Text> ")
+        client.cmd("Signature ${USER_NAME}", b"Text> ")
+        client.cmd(".", b"Editor> ")
+        saved = client.cmd("W", b"/> ")
+        assert b"Signature saved." in saved, saved
+        enabled = client.cmd("signature -a", b"/> ")
+        assert b"Automatic signature fixture" in enabled and b"Signature ${USER_NAME}" in enabled, enabled
         secret = client.cmd("passwd", b"[]> ")
         assert b"Current fixture []> " in secret and b"viewer" not in secret, secret
         client.cmd(PASSWORD, b"New password> ")
         client.cmd("temporary-value-123", b"Confirm password> ")
         rejected = client.cmd("different-value-456", b"/> ")
         assert b"Change rejected fixture" in rejected and b"different-value-456" not in rejected, rejected
+        for old, new in ((PASSWORD, "temporary-value-123"), ("temporary-value-123", PASSWORD)):
+            client.cmd("passwd", b"Current fixture []> ")
+            client.cmd(old, b"New password> ")
+            client.cmd(new, b"Confirm password> ")
+            changed = client.cmd(new, b"/> ")
+            assert b"Password changed." in changed and new.encode() not in changed, changed
         assert b"Management restricted fixture" in client.cmd("manage", b"/> ")
         client.cmd("b", b"/board> ")
         assert b"Board directory fixture" in client.cmd("?", b"/board> ")
