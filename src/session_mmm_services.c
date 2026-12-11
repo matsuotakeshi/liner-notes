@@ -620,17 +620,25 @@ int mmm_chat_event(Session *s,const ChatEvent *e) {
     if(strchr("LJS",e->kind) && !m->chatting)return 1;
     /* MASH telegrams also have a sender acknowledgement outside the room. */
     if(e->kind=='O' && !m->chatting && s->ui_binding.active!=session_ui_mash() && !big_model_active(s))return 1;
-    char text[CHAT_TEXT+160];
-    if(!session_display_render_online_event(s,e,text,sizeof(text)))switch(e->kind) {
-    case 'I': snprintf(text,sizeof(text),"[wire %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'O': snprintf(text,sizeof(text),"[to %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'C': snprintf(text,sizeof(text),"[SYSOP %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'S': snprintf(text,sizeof(text),"%s: %s\r\n",e->name,e->text);break;
-    case 'W': snprintf(text,sizeof(text),"%lu  %s  %s\r\n",e->connection,e->name,e->text);break;
-    case 'J': case 'L': snprintf(text,sizeof(text),"%s %s\r\n",e->name,e->kind=='J'?mmm_local(s,"joined","入室"):mmm_local(s,"left","退室"));break;
-    default: return 1;
+    if(e->kind=='W' || e->kind=='E') {
+        char text[DISPLAY_OUTPUT_MAX];
+        if(session_display_render_online_event(s,e,text,sizeof(text)))session_impl_queue_text(s,text);
+        else if(e->kind=='W')return 0;
+    } else {
+        DisplayScreen screen;
+        switch(e->kind) {
+        case 'I': screen=DISPLAY_WIRE_IN;break;
+        case 'O': screen=DISPLAY_WIRE_OUT;break;
+        case 'C': screen=DISPLAY_SYSOP_CALL;break;
+        case 'S': screen=DISPLAY_CHAT_SPEECH;break;
+        case 'J': screen=DISPLAY_CHAT_JOINED;break;
+        case 'L': screen=DISPLAY_CHAT_LEFT;break;
+        default:return 1;
+        }
+        const DisplayPeerView peer={.connection=e->connection,.name=e->name,.login=e->login};
+        const DisplayMenuView view={.peer=&peer,.telegram_text=e->text};
+        if(!session_display_emit_menu(s,screen,&view))return 0;
     }
-    session_impl_queue_text(s,text);
     if(!e->replay && e->connection!=s->core.id && (e->kind=='I' || e->kind=='S' || e->kind=='C'))mmm_prompt(s);
     return s->core.active;
 }

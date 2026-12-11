@@ -22,6 +22,8 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
+static const char *const protocol_names[]={"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};
+
 static void classic_run(Session *s,const char *text);
 static void classic_ask(Session *s,int input,MessageId message);
 static void classic_read(Session *s,int descending,uint32_t distance,int repeat);
@@ -119,9 +121,8 @@ int session_impl_classic_input(Session *s,const char *line) {
     }
     if(mode==CI_BATCH_CLEAR) { if(!strcmp(line,"Y") || !strcmp(line,"y"))classic_run(s,"BATCH CLEAR");else session_impl_prompt(s);return 1; }
     if(mode==CI_PROTOCOL || mode==CI_SEND_PROTOCOL) {
-        const char *names[]={"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};
         char protocol[32];snprintf(protocol,sizeof(protocol),"%s",line);for(char *p=protocol;*p;p++)if(*p>='a' && *p<='z')*p-=32;
-        if(*line) { unsigned selected=8;for(unsigned i=0;i<8;i++)if(!strcmp(protocol,names[i]) || (line[0]=='1'+(int)i && !line[1]))selected=i;
+        if(*line) { unsigned selected=8;for(unsigned i=0;i<8;i++)if(!strcmp(protocol,protocol_names[i]) || (line[0]=='1'+(int)i && !line[1]))selected=i;
             if(selected==8 || (s->connection.upload_batch && (selected==1 || selected>=5))) { session_rtbbs_file_prompt(s,mode);return 1; }s->connection.transfer_protocol=selected; }
         if(s->connection.upload_batch && (s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5)) { session_rtbbs_file_prompt(s,mode);return 1; }
         if(mode==CI_SEND_PROTOCOL) { classic_run(s,"BATCH SEND");return 1; }
@@ -330,8 +331,17 @@ int session_impl_classic_commands(Session *s,const char *line) {
     } else if(rtbbs(s)->presentation.classic_area==CM_SETTINGS) {
         switch(key) {
         case 'D': {
-            char settings[512];snprintf(settings,sizeof(settings),"SETTINGS\r\nLANG %s / EDITOR %s / MENUMODE %s\r\nPAGER %s / SIZE %u x %u / TIMEZONE %s\r\nPROTOCOL %s / LINE NUMBERS %s\r\n",language_code(rtbbs(s)->presentation.ui.language),rtbbs(s)->editor.editor_line?"LINE":"BETA",rtbbs(s)->presentation.menu_mode==0?"BEGINNER":rtbbs(s)->presentation.menu_mode==2?"EXPERT":"STANDARD",rtbbs(s)->presentation.pager_enabled?"ON":"OFF",s->connection.columns,s->connection.rows,date_zone(),(const char *[]){"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"}[s->connection.transfer_protocol],rtbbs(s)->editor.editor_numbers?"ON":"OFF");
-            session_impl_queue_text(s,settings);session_impl_show_menu(s,1);session_impl_prompt(s);return 1;
+            const unsigned index=s->connection.transfer_protocol;
+            const DisplayTransferView transfer={.protocol=index<sizeof(protocol_names)/sizeof(*protocol_names)?
+                                                          protocol_names[index]:NULL};
+            const DisplayMenuView view={
+                .menu_mode=rtbbs(s)->presentation.menu_mode==0?"BEGINNER":rtbbs(s)->presentation.menu_mode==2?"EXPERT":"STANDARD",
+                .line_editor=rtbbs(s)->editor.editor_line,.editor_numbers=rtbbs(s)->editor.editor_numbers,
+                .pager_enabled=rtbbs(s)->presentation.pager_enabled,.list={.timezone=date_zone()},
+                .term_columns=s->connection.columns,.term_rows=s->connection.rows,.transfer=&transfer
+            };
+            session_display_menu_or_notice(s,DISPLAY_RT_SETTINGS_SUMMARY,&view);
+            session_impl_show_menu(s,1);session_impl_prompt(s);return 1;
         }
         case 'P':action="PASSWD";break;
         case 'H':classic_ask(s,CI_HANDLE,MSG_CLASSIC_HANDLE);return 1;

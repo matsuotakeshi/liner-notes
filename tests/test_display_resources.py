@@ -812,6 +812,8 @@ def check_themes_and_submenus(root):
     put(local, "ui/wani-bbs/en/help/topic.txt", "Local topic help\n")
     put(local, "ui/wani-bbs/en/menus/topic-text.txt", "Local topic text> ")
     put(local, "ui/wani-bbs/en/lists/topic-row.txt", "Notice ${ITEM_ID}: ${ROW_AUTHOR}\n")
+    put(local, "ui/vs/en/reader/article-header.txt", "Article fixture #${ITEM_ID} by ${ROW_AUTHOR}\n")
+    put(local, "ui/vs/en/notices/news-pointer.txt", "Pointer fixture ${SEQUENCE_AT}\n")
     put(local, "ui/vs/en/menus/news-reader.txt",
         "Local news @IF NEWS_SELECT_BOARD@board@ELSE@reader@ENDIF@\n"
         "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@")
@@ -891,11 +893,12 @@ def check_themes_and_submenus(root):
         assert b"Manual fixture: " in start, start
         assert b"Local news board" in start and b"Numbered news" in start and b"Local response options" not in start, start
         opened = admin.cmd("", b"News> ")
-        assert b"News body" in opened, opened
+        assert b"Article fixture #1 by " in opened and b"News body" in opened, opened
         help_screen = admin.cmd("H", b"News> ")
         assert b"Local news reader" in help_screen and b"Local response options" in help_screen, help_screen
         admin.cmd("Q", main)
         assert b"Local pointer all boards" in admin.cmd("P", b"Pointer> ")
+        assert b"Pointer fixture " in admin.cmd("#", b"Pointer> ")
         admin.cmd("Q", main)
         admin.cmd("B #1", b"Message> ")
         assert b"Local pointer #1" in admin.cmd("P", b"Pointer> ")
@@ -1126,6 +1129,7 @@ def check_connection_lists(root):
     put(local, "ui/rtbbs/en/notices/private-talk-return.txt", "Local return\n")
     put(local, "ui/net-cock/en/menus/chat.txt", "Local NET-COCK chat\n")
     put(local, "ui/erika-k/en/menus/chat.txt", "Local chat room 0\n")
+    put(local, "common/en/chat/speech.txt", "Spoke ${PEER_NAME}: ${TELEGRAM_TEXT}\n")
     put(local, "common/en/lists/online-row.txt", "Shared online ${PEER_LOGIN}\n")
     put(local, "ui/big-model/en/lists/peer-row.txt",
         "@IF PEER_ACCEPTS_TELEGRAM@Task ${PEER_NUMBER}@ELSE@Closed@ENDIF@ ${PEER_LOGIN}\n")
@@ -1201,6 +1205,10 @@ def check_connection_lists(root):
             paired = any(b"/who" in line and b"/wire ID TEXT" in line for line in commands)
             assert paired == (width == 80) and b"/wire ID TEXT" in entry, entry
             assert all(cell_count(line.decode("utf-8")) <= width for line in commands), entry
+            if width == 80:
+                payload = b"@BOLD@ ${PEER_NAME}"
+                said = viewer.cmd(payload, b"CHAT>> ")
+                assert b"Spoke viewer: " + payload in said, said
             viewer.cmd("/leave", b"MAIN>> ")
         resize(viewer, 80, 24)
         ui("big-model", b"BIG> ")
@@ -1258,6 +1266,9 @@ def check_auth_resources(root):
     put(local, "ui/rtbbs/en/notices/password-current.txt", "Local current-password instructions\n")
     put(local, "ui/rtbbs/en/notices/password-new.txt", "Local new-password instructions\n")
     put(local, "ui/rtbbs/en/notices/input-cancelled.txt", "Local cancellation notice\n")
+    put(local, "ui/rtbbs/en/prompts/registration-field.txt", "Apply [${ITEM_TITLE}]> ")
+    put(local, "ui/rtbbs/en/menus/settings-summary.txt",
+        "Settings fixture ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS} / ${TRANSFER_PROTOCOL}\n")
     put(local, "ui/mmm/en/menus/password-prompt.txt", "Local MMM password> ")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
                "--ui-policy", "ALL", "--ui-allow", "rtbbs,mmm"]
@@ -1271,6 +1282,10 @@ def check_auth_resources(root):
         assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
         signed_in = client.cmd(password)
         assert b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in, signed_in
+        client.cmd("I")
+        resize(client, 60, 24)
+        assert b"Settings fixture en 60x24 / " in client.cmd("D")
+        client.cmd("MENU")
         time.sleep(1.05)  # The existing credential throttle applies after login.
         current = client.cmd("PASSWD", prompt)
         assert b"Local current-password instructions" in current and b"member/0" not in current, current
@@ -1289,6 +1304,15 @@ def check_auth_resources(root):
         mmm.cmd("UI mmm", b"LOGIN>> ")
         mmm.cmd("login member", b"Local MMM password> ")
         assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
+
+
+    form = [*options, "--registration", "approval", "--id-mode", "auto", "--registration-form", "detailed"]
+    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
+                        language="en", options=form)) as server, closing(Client(server.port)) as applicant:
+        applicant.until()
+        applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
+        applicant.cmd("", b"Apply [KANA]> ")
+        assert b"Apply [" not in applicant.cmd("/CANCEL")
 
 
 def check_menu_recovery(root):

@@ -195,4 +195,16 @@ int session_impl_account_flags_result(Session *s,const BoardResult *completion,u
     return 0;
 }
 
-static void application_prompt(Session *s) { char text[180];snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"%s（省略はEnter、中止は/CANCEL）: ":"%s (Enter to skip, /CANCEL to abort): ",application_form_field(&rtbbs(s)->auth.application));session_impl_queue_text(s,text); }
+static void application_prompt(Session *s) {
+    const char *field=application_form_field(&rtbbs(s)->auth.application);
+    if(session_rtbbs_display_available(s)) {
+        const DisplayListRow row={.title=field};
+        session_display_menu_or_notice(s,DISPLAY_REGISTER_FIELD,&(DisplayMenuView){.row=&row});
+    } else {
+        /* The line protocol keeps its registration dialog for existing clients. */
+        char text[180];
+        snprintf(text,sizeof(text),rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                 "%s（省略はEnter、中止は/CANCEL）: ":"%s (Enter to skip, /CANCEL to abort): ",field);
+        session_impl_queue_text(s,text);
+    }
+}

@@ -483,9 +483,20 @@ typedef enum {
     DISPLAY_PERSONAL_SCAN_ROW,
     DISPLAY_SCAN_SEQUENCE_NOTICE,
     DISPLAY_SCAN_BOARD_TARGET,
-    DISPLAY_WWIV_ARTICLE_HEADER,
+    DISPLAY_ARTICLE_BODY_HEADER,
     DISPLAY_VS_SCAN_START,
     DISPLAY_ERIKA_INCOMING_TELEGRAM,
+    DISPLAY_WIRE_IN,
+    DISPLAY_WIRE_OUT,
+    DISPLAY_SYSOP_CALL,
+    DISPLAY_CHAT_SPEECH,
+    DISPLAY_CHAT_JOINED,
+    DISPLAY_CHAT_LEFT,
+    DISPLAY_VS_SCAN_TARGET_ROW,
+    DISPLAY_VS_ORDER_SAVED,
+    DISPLAY_VS_POINTER_VALUE,
+    DISPLAY_VS_BATCH_FILE,
+    DISPLAY_RT_SETTINGS_SUMMARY,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -579,6 +590,9 @@ typedef struct {
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
     const char *ui_policy,*default_ui;
+    const char *menu_mode;
+    unsigned term_columns,term_rows;
+    int line_editor,pager_enabled;
     const char *prompt_area,*prompt_user,*prompt_board;
     uint32_t prompt_board_id,prompt_article_id;
     int ui_choice,title_emphasis;

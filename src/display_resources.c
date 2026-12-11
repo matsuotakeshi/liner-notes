@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=216, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=221, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -208,9 +208,20 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PERSONAL_SCAN_ROW]="lists/scan-board-entry.txt",
     [DISPLAY_SCAN_SEQUENCE_NOTICE]="notices/scan-sequence.txt",
     [DISPLAY_SCAN_BOARD_TARGET]="lists/scan-target.txt",
-    [DISPLAY_WWIV_ARTICLE_HEADER]="reader/article-header.txt",
+    [DISPLAY_ARTICLE_BODY_HEADER]="reader/article-header.txt",
     [DISPLAY_VS_SCAN_START]="notices/scan-start.txt",
     [DISPLAY_ERIKA_INCOMING_TELEGRAM]="notices/incoming-telegram.txt",
+    [DISPLAY_WIRE_IN]="chat/wire-in.txt",
+    [DISPLAY_WIRE_OUT]="chat/wire-out.txt",
+    [DISPLAY_SYSOP_CALL]="chat/sysop-call.txt",
+    [DISPLAY_CHAT_SPEECH]="chat/speech.txt",
+    [DISPLAY_CHAT_JOINED]="chat/joined.txt",
+    [DISPLAY_CHAT_LEFT]="chat/left.txt",
+    [DISPLAY_VS_SCAN_TARGET_ROW]="lists/news-target.txt",
+    [DISPLAY_VS_ORDER_SAVED]="notices/news-order-saved.txt",
+    [DISPLAY_VS_POINTER_VALUE]="notices/news-pointer.txt",
+    [DISPLAY_VS_BATCH_FILE]="lists/batch-file.txt",
+    [DISPLAY_RT_SETTINGS_SUMMARY]="menus/settings-summary.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -863,6 +874,11 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[213]=(DisplayValue){"SESSION_SEQUENCE",DISPLAY_FLAG,{.flag=reading->session_sequence}};
     values[214]=(DisplayValue){"SCAN_AUTOMATIC",DISPLAY_FLAG,{.flag=reading->automatic}};
     values[215]=(DisplayValue){"TELEGRAM_TEXT",DISPLAY_TEXT,{.text=view->menu.telegram_text}};
+    values[216]=(DisplayValue){"LINE_EDITOR",DISPLAY_FLAG,{.flag=view->menu.line_editor}};
+    values[217]=(DisplayValue){"MENU_MODE",DISPLAY_TEXT,{.text=view->menu.menu_mode}};
+    values[218]=(DisplayValue){"PAGER_ENABLED",DISPLAY_FLAG,{.flag=view->menu.pager_enabled}};
+    values[219]=(DisplayValue){"TERM_COLUMNS",DISPLAY_NUMBER,{.number=view->menu.term_columns}};
+    values[220]=(DisplayValue){"TERM_ROWS",DISPLAY_NUMBER,{.number=view->menu.term_rows}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1186,6 +1202,8 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_WIRE_IN && screen<=DISPLAY_CHAT_LEFT) ||
+                               screen==DISPLAY_ONLINE_ROW))return 1;
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
     if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
@@ -1260,7 +1278,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_RT_CHECK_MANUAL && screen<=DISPLAY_RT_VCATEGORIES_HINT) ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_REGISTER_FIELD || screen==DISPLAY_RT_SETTINGS_SUMMARY ||
+        (screen>=DISPLAY_RT_CHECK_MANUAL && screen<=DISPLAY_RT_VCATEGORIES_HINT) ||
         (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
         screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
         screen==DISPLAY_AUTH_APPLICATION_REVIEW ||
@@ -1307,7 +1326,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_ARTICLE_HEADER || screen==DISPLAY_WWIV_BATCH_ROW || screen==DISPLAY_WWIV_BATCH_TOTAL || screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_ARTICLE_BODY_HEADER || screen==DISPLAY_WWIV_BATCH_ROW || screen==DISPLAY_WWIV_BATCH_TOTAL || screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
         screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
@@ -1358,7 +1377,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_SCAN_START || screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
+    return !strcmp(ui,"vs") && ((screen>=DISPLAY_VS_SCAN_TARGET_ROW && screen<=DISPLAY_VS_BATCH_FILE) ||
+        screen==DISPLAY_ARTICLE_BODY_HEADER || screen==DISPLAY_VS_SCAN_START || screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
         screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_ID_PROMPT ||
         screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_MANAGE_PROMPT ||

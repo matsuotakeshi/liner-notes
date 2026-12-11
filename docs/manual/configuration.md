@@ -342,6 +342,12 @@ MMMの枠付き画面の項目は例えば `ui/mmm/ja/panels/mail.txt` で編集
 | VSの新着巡回開始 | ui/vs/ja/notices/scan-start.txt | CURRENT_BOARD、連続巡回中に真になる SCAN_AUTOMATIC |
 | 絵理香K版の電報受信 | ui/erika-k/ja/notices/incoming-telegram.txt | PEER_CONNECTION、PEER_NAME、TELEGRAM_TEXT。@BELL@ は受信者がベルを有効にしたときだけ鳴ります |
 
+チャットを使うMMM系UIでは、共通の chat/ 以下にある wire-in.txt（電報受信）、wire-out.txt（送信控え）、sysop-call.txt、speech.txt、joined.txt、left.txt を局用に編集できます。PEER_CONNECTION、PEER_NAME、PEER_LOGIN は相手の情報、TELEGRAM_TEXT は電文または発言です。絵理香K版の受信電報には上表の専用ファイルを使います。
+
+VSでは reader/article-header.txt に記事番号・投稿者・題名を、lists/news-target.txt に巡回対象の番号・名前を渡します。notices/news-order-saved.txt の IS_RELATED は関連記事順、notices/news-pointer.txt の SEQUENCE_AT は巡回位置、lists/batch-file.txt の ROW_TRANSFER_DONE はそのファイルの転送完了を表します。
+
+RTBBSの詳細入会フォームは prompts/registration-field.txt の ITEM_TITLE に項目名を渡します。設定画面の D は menus/settings-summary.txt を表示します。LANGUAGE、LINE_EDITOR、MENU_MODE、PAGER_ENABLED、TERM_COLUMNS、TERM_ROWS、REPORT_TIMEZONE、TRANSFER_PROTOCOL、EDITOR_NUMBERS で現在の設定を表示できます。
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値

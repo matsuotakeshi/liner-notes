@@ -118,6 +118,12 @@ bin/liner-notes-check-resume
 %%DATADIR%%/scripts/install-solaris.py
 %%DATADIR%%/scripts/solaris_service.py
 %%DATADIR%%/THIRD_PARTY.md
+%%DATADIR%%/display/common/en/chat/joined.txt
+%%DATADIR%%/display/common/en/chat/left.txt
+%%DATADIR%%/display/common/en/chat/speech.txt
+%%DATADIR%%/display/common/en/chat/sysop-call.txt
+%%DATADIR%%/display/common/en/chat/wire-in.txt
+%%DATADIR%%/display/common/en/chat/wire-out.txt
 %%DATADIR%%/display/common/en/files/detail.txt
 %%DATADIR%%/display/common/en/guides/topic-command.txt
 %%DATADIR%%/display/common/en/guides/topic-next-history.txt
@@ -277,6 +283,12 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/en/reader/note-header.txt
+%%DATADIR%%/display/common/ja/chat/joined.txt
+%%DATADIR%%/display/common/ja/chat/left.txt
+%%DATADIR%%/display/common/ja/chat/speech.txt
+%%DATADIR%%/display/common/ja/chat/sysop-call.txt
+%%DATADIR%%/display/common/ja/chat/wire-in.txt
+%%DATADIR%%/display/common/ja/chat/wire-out.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
 %%DATADIR%%/display/common/ja/guides/topic-command.txt
 %%DATADIR%%/display/common/ja/guides/topic-next-history.txt
@@ -1193,6 +1205,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/profile.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/reader.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/scan-continue.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/settings-summary.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/settings.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/sigop.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/transfer-filename.txt
@@ -1262,6 +1275,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-updated.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/transfer-progress.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/registration-field.txt
 %%DATADIR%%/display/ui/rtbbs/en/prompts/rt-location.txt
 %%DATADIR%%/display/ui/rtbbs/en/prompts/rt-name.txt
 %%DATADIR%%/display/ui/rtbbs/en/prompts/rt-post.txt
@@ -1410,6 +1424,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/profile.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/reader.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/scan-continue.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/settings-summary.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/settings.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/sigop.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/transfer-filename.txt
@@ -1479,6 +1494,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-updated.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/transfer-progress.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/registration-field.txt
 %%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-location.txt
 %%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-name.txt
 %%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-post.txt
@@ -1517,9 +1533,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/lists/article-row.txt
 %%DATADIR%%/display/ui/vs/en/lists/articles-footer.txt
 %%DATADIR%%/display/ui/vs/en/lists/articles-heading.txt
+%%DATADIR%%/display/ui/vs/en/lists/batch-file.txt
 %%DATADIR%%/display/ui/vs/en/lists/boards-heading.txt
 %%DATADIR%%/display/ui/vs/en/lists/files-heading.txt
 %%DATADIR%%/display/ui/vs/en/lists/mail-heading.txt
+%%DATADIR%%/display/ui/vs/en/lists/news-target.txt
 %%DATADIR%%/display/ui/vs/en/lists/peer-row.txt
 %%DATADIR%%/display/ui/vs/en/lists/peers-footer.txt
 %%DATADIR%%/display/ui/vs/en/lists/peers-heading.txt
@@ -1569,8 +1587,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/vs/en/messages.txt
 %%DATADIR%%/display/ui/vs/en/notices/news-complete.txt
+%%DATADIR%%/display/ui/vs/en/notices/news-order-saved.txt
+%%DATADIR%%/display/ui/vs/en/notices/news-pointer.txt
 %%DATADIR%%/display/ui/vs/en/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/en/reader/article-end.txt
+%%DATADIR%%/display/ui/vs/en/reader/article-header.txt
 %%DATADIR%%/display/ui/vs/en/reader/mail-heading.txt
 %%DATADIR%%/display/ui/vs/ja/files/detail.txt
 %%DATADIR%%/display/ui/vs/ja/help/direct-write.txt
@@ -1578,9 +1599,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/vs/ja/lists/articles-footer.txt
 %%DATADIR%%/display/ui/vs/ja/lists/articles-heading.txt
+%%DATADIR%%/display/ui/vs/ja/lists/batch-file.txt
 %%DATADIR%%/display/ui/vs/ja/lists/boards-heading.txt
 %%DATADIR%%/display/ui/vs/ja/lists/files-heading.txt
 %%DATADIR%%/display/ui/vs/ja/lists/mail-heading.txt
+%%DATADIR%%/display/ui/vs/ja/lists/news-target.txt
 %%DATADIR%%/display/ui/vs/ja/lists/peer-row.txt
 %%DATADIR%%/display/ui/vs/ja/lists/peers-footer.txt
 %%DATADIR%%/display/ui/vs/ja/lists/peers-heading.txt
@@ -1630,8 +1653,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/vs/ja/messages.txt
 %%DATADIR%%/display/ui/vs/ja/notices/news-complete.txt
+%%DATADIR%%/display/ui/vs/ja/notices/news-order-saved.txt
+%%DATADIR%%/display/ui/vs/ja/notices/news-pointer.txt
 %%DATADIR%%/display/ui/vs/ja/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/ja/reader/article-end.txt
+%%DATADIR%%/display/ui/vs/ja/reader/article-header.txt
 %%DATADIR%%/display/ui/vs/ja/reader/mail-heading.txt
 %%DATADIR%%/display/ui/wani-bbs/en/help/topic.txt
 %%DATADIR%%/display/ui/wani-bbs/en/help/traversal.txt

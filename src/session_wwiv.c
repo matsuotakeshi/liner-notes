@@ -673,7 +673,7 @@ void wwiv_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
     case JOB_WWIV_BODY:
         if(c && c->state==ARTICLE_VISIBLE && result.body) {
             const DisplayListRow row={.id=c->id,.author=c->author,.title=c->title};
-            session_display_wrapped_menu(s,DISPLAY_WWIV_ARTICLE_HEADER,
+            session_display_wrapped_menu(s,DISPLAY_ARTICLE_BODY_HEADER,
                                          &(DisplayMenuView){.row=&row,.reading={.scope_board=read_board(s)}});
             m->article=c->id;u->cursor=c->id+1;u->reading=1;u->title_list=0;
             strcpy(u->author,c->author);

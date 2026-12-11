@@ -578,8 +578,8 @@ static void batch(Session *s,VsCommand c) {
     else if(key(c,"L") || !*c.key) {
         if(!b->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_BATCH_EMPTY,NULL);
         for(unsigned i=0;i<b->count;i++) {
-            char text[64];snprintf(text,sizeof(text),"#%u %s\r\n",b->ids[i],b->done[i]?"done":"pending");
-            session_impl_queue_text(s,text);
+            const DisplayListRow row={.id=b->ids[i],.transfer_done=b->done[i]};
+            session_display_menu_or_notice(s,DISPLAY_VS_BATCH_FILE,&(DisplayMenuView){.row=&row});
         }
     } else bad(s);
 }
@@ -859,15 +859,15 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
     if(r->service_action==VS_MODE_GET || r->service_action==VS_MODE_SET) {
         u->restore_mode=0;u->related=r->service_number!=0;
         if(r->service_action==VS_MODE_SET)
-            session_impl_queue_text(s,u->related?"News: related order.\r\n":"News: number order.\r\n");
+            session_display_menu_or_notice(s,DISPLAY_VS_ORDER_SAVED,&(DisplayMenuView){.reading={.related=u->related}});
         else vs_menu(s,0);
     } else if(r->service_action==VS_TARGETS && p && p->kind==OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list=&p->data.mmm_scanlist;
         u->targets_next=r->service_next;
         if(u->manual_list) {
             for(unsigned i=0;i<list->count;i++) {
-                char line[112];snprintf(line,sizeof(line),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-                session_impl_queue_text(s,line);
+                const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+                session_display_menu_or_notice(s,DISPLAY_VS_SCAN_TARGET_ROW,&(DisplayMenuView){.row=&row});
             }
             if(u->targets_next)setting(s,VS_TARGETS,u->scope,1,u->targets_next,0);
             else u->manual_list=0;
@@ -888,9 +888,8 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
                 vs_menu(s,0);
             }
         } else {
-            char line[112];snprintf(line,sizeof(line),mmm_local(s,"News pointer: %llu\r\n","巡回ポインタ: %llu\r\n"),
-                (unsigned long long)r->since);
-            session_impl_queue_text(s,line);
+            session_display_menu_or_notice(s,DISPLAY_VS_POINTER_VALUE,
+                                           &(DisplayMenuView){.reading={.sequence_at=r->since}});
         }
     } else if(r->service_action==VS_COMMIT && u->scan)next_board(s);
     else session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_SETTING_SAVED,NULL);
@@ -919,11 +918,10 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
     case JOB_VS_PAGE: if(p && p->kind==OPERATION_PAGE_ARTICLES)page_result(s,&p->data.articles);break;
     case JOB_VS_BODY:
         if(c && c->state==ARTICLE_VISIBLE && result.body) {
-            char header[188];
-            snprintf(header,sizeof(header),"Message #%u  %s  %s\r\n",c->id,c->author,c->title);
+            const DisplayListRow row={.id=c->id,.author=c->author,.title=c->title};
             if(!u->scan && u->read_related)
                 session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_RELATED,NULL);
-            session_menu_wrap(s,header);
+            session_display_wrapped_menu(s,DISPLAY_ARTICLE_BODY_HEADER,&(DisplayMenuView){.row=&row});
             session_impl_queue_text(s,result.body);
             session_impl_queue_text(s,"\r\n");
             u->current=c->id;u->root=c->root;strcpy(u->author,c->author);
