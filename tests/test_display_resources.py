@@ -1438,7 +1438,8 @@ def check_rtbbs_three_notices(root):
                     client.cmd("PAGER ON")
                     for cancel in ("Q", "/CANCEL"):
                         client.cmd("HELP READ", b"Continue fixture> ")
-                        assert f"Closed {lang}".encode() in client.cmd(cancel)
+                        reply = client.cmd(cancel)
+                        assert f"Closed {lang}".encode() in reply, (lang, cancel, reply)
                     client.cmd("SYSOPMAIL notice", b"Body fixture> ")
                     reply = client.cmd("/SAVE", b"Body fixture> ")
                     assert f"Cannot save {lang}".encode() in reply
