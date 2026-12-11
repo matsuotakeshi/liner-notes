@@ -10,9 +10,9 @@ MORE=b'[Enter/Q/OFF]> '
 JA='[続:Enter/止:Q/OFF]> '.encode()
 
 
-def chunk(c):
+def chunk(c,more=MORE):
     while True:
-        for end in [MORE,JA,b'] > ']:
+        for end in [more,JA,b'] > ']:
             if end in c.buf:
                 n=c.buf.index(end)+len(end); out,c.buf=c.buf[:n],c.buf[n:]; return out,end
         if isinstance(c,TelnetClient): c.receive()
@@ -81,11 +81,17 @@ def run(binary):
         a=TelnetClient(s.port)
         try:
             a.until(); a.cmd('PAGER ON'); a.cmd('PAGER SIZE 80 8')
-            first=a.cmd('READ 1',b'Local continue> ')
-            retry=a.cmd('?',b'Local continue> ')
-            assert b'row-00' in first and b'row-' not in retry
-            assert b'row-' in a.cmd('',b'Local continue> ')
-            a.cmd('Q')
+            more=b'Local continue> '
+            combined=a.cmd('READ 1',more)
+            retry=a.cmd('?',more)
+            assert b'row-' not in retry,retry
+            for _ in range(30):
+                a.send(b'\r\n')
+                page,end=chunk(a,more)
+                combined+=page
+                if end!=more: break
+            assert end==b'] > ',combined
+            assert all(combined.count(f'row-{i:02d}'.encode())==1 for i in range(40)),combined
         finally: a.close(); s.close()
         assert board.read_bytes()==snapshot
         print('PASS: Telnet NAWS dimensions, resize during paging, zero-size fallback and unchanged article storage')
