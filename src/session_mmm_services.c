@@ -62,9 +62,9 @@ int mmm_ui_transfer_protocol(Session *s,const char *name) {
         if(index==sizeof(names)/sizeof(*names))return 0;
         s->connection.transfer_protocol=index;
     }
-    char text[48];
-    snprintf(text,sizeof(text),"Protocol: %s\r\n",names[s->connection.transfer_protocol]);
-    session_impl_queue_text(s,text);return 1;
+    const DisplayTransferView selection={.protocol=names[s->connection.transfer_protocol]};
+    session_display_menu_or_notice(s,DISPLAY_MMM_PROTOCOL_SELECTED,&(DisplayMenuView){.transfer=&selection});
+    return 1;
 }
 
 void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) {
@@ -487,8 +487,8 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         } else {
             m->input=INPUT_TITLE;
             if(*r->draft_title) {
-                char text[128];snprintf(text,sizeof(text),"Suggested title: %s\r\n",r->draft_title);
-                session_impl_queue_text(s,text);
+                const DisplayListRow suggestion={.title=r->draft_title};
+                session_display_menu_or_notice(s,DISPLAY_MMM_MAIL_SUGGESTED_TITLE,&(DisplayMenuView){.row=&suggestion});
             }
         }
     } else if(page && page->kind==OPERATION_PAGE_MAIL) {
@@ -699,9 +699,8 @@ void mmm_load_preferences(Session *s,const OperationResult *r) {
 }
 
 void mmm_settings_summary(Session *s) {
-    char text[96];snprintf(text,sizeof(text),"LANG %s  SIZE %u %u\r\n",session_display_language(s,mmm_view(s)->language),
-                           s->connection.columns,s->connection.rows);
-    session_impl_queue_text(s,text);
+    const DisplayMenuView settings={.term_columns=s->connection.columns,.term_rows=s->connection.rows};
+    session_display_menu_or_notice(s,DISPLAY_MMM_TERMINAL_SIZE,&settings);
 }
 
 void mmm_render_profile(Session *s,const OperationPage *page) {

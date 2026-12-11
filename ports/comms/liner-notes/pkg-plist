@@ -172,6 +172,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/menus/password-prompt.txt
 %%DATADIR%%/display/common/en/menus/talk-prompt.txt
 %%DATADIR%%/display/common/en/menus/talk.txt
+%%DATADIR%%/display/common/en/menus/terminal-summary.txt
 %%DATADIR%%/display/common/en/menus/transfer-batch-receive-ready.txt
 %%DATADIR%%/display/common/en/menus/transfer-batch-send-ready.txt
 %%DATADIR%%/display/common/en/menus/transfer-ready.txt
@@ -202,6 +203,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/invalid-board.txt
 %%DATADIR%%/display/common/en/notices/log-out-first.txt
 %%DATADIR%%/display/common/en/notices/mail-arrival.txt
+%%DATADIR%%/display/common/en/notices/mail-suggested-title.txt
 %%DATADIR%%/display/common/en/notices/mash-manual.txt
 %%DATADIR%%/display/common/en/notices/mash-navigation.txt
 %%DATADIR%%/display/common/en/notices/more-conference-lines.txt
@@ -212,6 +214,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/personal-file-usage.txt
 %%DATADIR%%/display/common/en/notices/personal-protocol.txt
 %%DATADIR%%/display/common/en/notices/personal-xmodem-size.txt
+%%DATADIR%%/display/common/en/notices/post-saved.txt
+%%DATADIR%%/display/common/en/notices/protocol-selected.txt
 %%DATADIR%%/display/common/en/notices/request-unavailable.txt
 %%DATADIR%%/display/common/en/notices/resume-protocol.txt
 %%DATADIR%%/display/common/en/notices/scan-sequence.txt
@@ -220,6 +224,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/service-password-changed.txt
 %%DATADIR%%/display/common/en/notices/service-password-length.txt
 %%DATADIR%%/display/common/en/notices/session-revoked.txt
+%%DATADIR%%/display/common/en/notices/signed-in.txt
 %%DATADIR%%/display/common/en/notices/single-file-protocol.txt
 %%DATADIR%%/display/common/en/notices/topic-removed.txt
 %%DATADIR%%/display/common/en/notices/topic-saved.txt
@@ -335,6 +340,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/menus/password-prompt.txt
 %%DATADIR%%/display/common/ja/menus/talk-prompt.txt
 %%DATADIR%%/display/common/ja/menus/talk.txt
+%%DATADIR%%/display/common/ja/menus/terminal-summary.txt
 %%DATADIR%%/display/common/ja/menus/transfer-batch-receive-ready.txt
 %%DATADIR%%/display/common/ja/menus/transfer-batch-send-ready.txt
 %%DATADIR%%/display/common/ja/menus/transfer-ready.txt
@@ -365,6 +371,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/invalid-board.txt
 %%DATADIR%%/display/common/ja/notices/log-out-first.txt
 %%DATADIR%%/display/common/ja/notices/mail-arrival.txt
+%%DATADIR%%/display/common/ja/notices/mail-suggested-title.txt
 %%DATADIR%%/display/common/ja/notices/mash-manual.txt
 %%DATADIR%%/display/common/ja/notices/mash-navigation.txt
 %%DATADIR%%/display/common/ja/notices/more-conference-lines.txt
@@ -375,6 +382,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/personal-file-usage.txt
 %%DATADIR%%/display/common/ja/notices/personal-protocol.txt
 %%DATADIR%%/display/common/ja/notices/personal-xmodem-size.txt
+%%DATADIR%%/display/common/ja/notices/post-saved.txt
+%%DATADIR%%/display/common/ja/notices/protocol-selected.txt
 %%DATADIR%%/display/common/ja/notices/request-unavailable.txt
 %%DATADIR%%/display/common/ja/notices/resume-protocol.txt
 %%DATADIR%%/display/common/ja/notices/scan-sequence.txt
@@ -383,6 +392,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/service-password-changed.txt
 %%DATADIR%%/display/common/ja/notices/service-password-length.txt
 %%DATADIR%%/display/common/ja/notices/session-revoked.txt
+%%DATADIR%%/display/common/ja/notices/signed-in.txt
 %%DATADIR%%/display/common/ja/notices/single-file-protocol.txt
 %%DATADIR%%/display/common/ja/notices/topic-removed.txt
 %%DATADIR%%/display/common/ja/notices/topic-saved.txt
@@ -571,6 +581,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/lists/peer-row.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/peers-footer.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/peers-heading.txt
+%%DATADIR%%/display/ui/erika-k/en/lists/scan-order-row.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/article-index-prompt.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/article-index.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/board-prompt.txt
@@ -610,6 +621,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/menus/telegram.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/erika-k/en/messages.txt
+%%DATADIR%%/display/ui/erika-k/en/notices/board-selected.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/incoming-telegram.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-current.txt
@@ -629,6 +641,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/ja/lists/peer-row.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/peers-footer.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/peers-heading.txt
+%%DATADIR%%/display/ui/erika-k/ja/lists/scan-order-row.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/article-index-prompt.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/article-index.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/board-prompt.txt
@@ -668,6 +681,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/ja/menus/telegram.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/erika-k/ja/messages.txt
+%%DATADIR%%/display/ui/erika-k/ja/notices/board-selected.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/incoming-telegram.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-current.txt
@@ -746,7 +760,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/ktbbs/en/notices/mail-end.txt
 %%DATADIR%%/display/ui/ktbbs/en/notices/mail-scope.txt
 %%DATADIR%%/display/ui/ktbbs/en/notices/news-date-format.txt
+%%DATADIR%%/display/ui/ktbbs/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/ktbbs/en/notices/title-choice.txt
+%%DATADIR%%/display/ui/ktbbs/en/notices/visible-articles.txt
 %%DATADIR%%/display/ui/ktbbs/en/panels/kt-board.txt
 %%DATADIR%%/display/ui/ktbbs/en/panels/kt-chat.txt
 %%DATADIR%%/display/ui/ktbbs/en/panels/kt-file.txt
@@ -820,7 +836,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/ktbbs/ja/notices/mail-end.txt
 %%DATADIR%%/display/ui/ktbbs/ja/notices/mail-scope.txt
 %%DATADIR%%/display/ui/ktbbs/ja/notices/news-date-format.txt
+%%DATADIR%%/display/ui/ktbbs/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/ktbbs/ja/notices/title-choice.txt
+%%DATADIR%%/display/ui/ktbbs/ja/notices/visible-articles.txt
 %%DATADIR%%/display/ui/ktbbs/ja/panels/kt-board.txt
 %%DATADIR%%/display/ui/ktbbs/ja/panels/kt-chat.txt
 %%DATADIR%%/display/ui/ktbbs/ja/panels/kt-file.txt

@@ -607,7 +607,8 @@ void ktbbs_line(Session *s,char *line) {
                   m->profile_scope=m->profile_group=0;mmm_ui_profile_search(s,0);break;
         case 'W': mmm_chat_request(s,'O',0,"");break;
         case 'L': mmm_simple_operation(s,'!','U',0,JOB_MANAGE);break;
-        case 'Y': session_impl_queue_text(s,LINER_VERSION_TEXT "\r\n");break;
+        case 'Y': session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
+                      &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});break;
         case 'K': k->question=KT_DELETE_ID;if(*arg)question_line(s,arg);break;
         case 'G': mmm_off(s,0);break;
         case 'X': k->expert=!k->expert;ktbbs_menu(s,0);break;

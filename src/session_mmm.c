@@ -813,8 +813,8 @@ static void command(Session *s,char *text) {
         uint64_t stamp=0;
         if(strcmp(input.argument,"reset") && !date_filter(input.argument,&stamp)) { mmm_bad_service_command(s);break; }
         m->session_since=stamp;m->sequence_override=1;
-        char display[80];snprintf(display,sizeof(display),"Sequencer: %llu (session)\r\n",(unsigned long long)stamp);
-        session_impl_queue_text(s,display);
+        const DisplayMenuView view={.reading={.sequence_at=stamp,.session_sequence=1}};
+        session_display_menu_or_notice(s,DISPLAY_SCAN_SEQUENCE_NOTICE,&view);
         break;
     }
     case MMM_AMBIGUOUS: session_display_menu_or_notice(s,DISPLAY_GUIDE_COMMAND_AMBIGUOUS,NULL);break;
@@ -1248,10 +1248,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         session_display_restore_language(s,r->display_language,&m->language);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
-        if(!net_cock_active(s)) {
-            char message[88];snprintf(message,sizeof(message),"Logged in: %s\r\n",s->core.username);
-            session_impl_queue_text(s,message);
-        }
+        if(!net_cock_active(s))session_display_menu_or_notice(s,DISPLAY_MMM_SIGNED_IN,NULL);
         m->screen=MAIN_SCREEN;
         if(net_cock_active(s))net_cock_login(s,r);
         else if(vs_active(s))vs_enter(s);
@@ -1376,9 +1373,8 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         break;
     case JOB_KTBBS_STATUS:
         if(page && page->kind==OPERATION_PAGE_ARTICLES) {
-            char text[84];
-            snprintf(text,sizeof(text),mmm_local(s,"Visible articles: %u\r\n","閲覧可能な記事数: %u\r\n"),page->data.articles.total);
-            session_impl_queue_text(s,text);
+            const DisplayMenuView view={.row_count=page->data.articles.total};
+            session_display_menu_or_notice(s,DISPLAY_KT_ARTICLE_COUNT,&view);
         }
         break;
     case JOB_READ: case JOB_OPEN_READ:
@@ -1446,8 +1442,9 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         else session_display_menu_or_notice(s,DISPLAY_DIALOG_MAIL_UNAVAILABLE,NULL);
         break;
     case JOB_POST: {
-        char text[48];snprintf(text,sizeof(text),"Saved #%u\r\n",s->core.current);
-        session_impl_queue_text(s,text);mmm_clear_composition(m);m->input=INPUT_NONE;
+        mmm_clear_composition(m);m->input=INPUT_NONE;
+        const DisplayListRow saved={.id=s->core.current};
+        session_display_menu_or_notice(s,DISPLAY_MMM_POST_SAVED,&(DisplayMenuView){.row=&saved});
         if(vs_active(s))vs_result(s,job,r,projection);
         if(m->screen==INDEX_SCREEN && !ktbbs_active(s) && !big_model_active(s) &&
            !wani_active(s) && !erika_active(s))index_page(s,m->page_start);

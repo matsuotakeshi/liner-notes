@@ -224,6 +224,14 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RT_SETTINGS_SUMMARY]="menus/settings-summary.txt",
     [DISPLAY_ERIKA_PREVIOUS_ACCESS]="notices/previous-access.txt",
     [DISPLAY_PERSONAL_FILE_USAGE]="notices/personal-file-usage.txt",
+    [DISPLAY_ERIKA_BOARD_SELECTED]="notices/board-selected.txt",
+    [DISPLAY_ERIKA_SCAN_ROW]="lists/scan-order-row.txt",
+    [DISPLAY_MMM_SIGNED_IN]="notices/signed-in.txt",
+    [DISPLAY_MMM_POST_SAVED]="notices/post-saved.txt",
+    [DISPLAY_MMM_MAIL_SUGGESTED_TITLE]="notices/mail-suggested-title.txt",
+    [DISPLAY_MMM_PROTOCOL_SELECTED]="notices/protocol-selected.txt",
+    [DISPLAY_MMM_TERMINAL_SIZE]="menus/terminal-summary.txt",
+    [DISPLAY_KT_ARTICLE_COUNT]="notices/visible-articles.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1222,9 +1230,10 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
                               screen==DISPLAY_MAIL_LIST_FOOTER || screen==DISPLAY_MAIL_MESSAGE_ATTACHMENT ||
                               screen==DISPLAY_FILE_DETAIL))return 1;
     if(!strcmp(ui,"erika-k") && (screen==DISPLAY_APPEND_HEADING || screen==DISPLAY_APPEND_END))return 1;
+    if(screen>=DISPLAY_MMM_SIGNED_IN && screen<=DISPLAY_MMM_TERMINAL_SIZE)return strcmp(ui,"rtbbs")!=0;
     if(screen==DISPLAY_PERSONAL_FILE_USAGE)return !strcmp(ui,"mmm") || !strcmp(ui,"mash");
     if(screen==DISPLAY_RUNTIME_VERSION)return !strcmp(ui,"wwiv") || !strcmp(ui,"mash") ||
-                                             !strcmp(ui,"net-cock") || !strcmp(ui,"vs");
+                                             !strcmp(ui,"net-cock") || !strcmp(ui,"vs") || !strcmp(ui,"ktbbs");
     if(screen==DISPLAY_MANAGEMENT_MENU)return strcmp(ui,"mmm")!=0;
     if(screen==DISPLAY_AUTH_PASSWORD_RETRY)return !strcmp(ui,"wani-bbs") || !strcmp(ui,"net-cock");
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
@@ -1247,7 +1256,7 @@ static int shared_area_prompt(DisplayScreen screen) {
 static int stock_menu(const char *ui,DisplayScreen screen) {
     if(!strcmp(ui,"common"))return (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) || screen==DISPLAY_PANEL_MANAGEMENT || (screen>=DISPLAY_SHARED_LOGIN_PROMPT && screen<=DISPLAY_SHARED_MANAGE) ||
         screen==DISPLAY_CONFERENCE_PROMPT || screen==DISPLAY_AUTH_PASSWORD_PROMPT || (screen>=DISPLAY_UI_HINT && screen<=DISPLAY_LN_VAULT) || screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
-    if(!strcmp(ui,"ktbbs"))return shared_area_prompt(screen) || screen==DISPLAY_UI_HELP_DETAILS ||
+    if(!strcmp(ui,"ktbbs"))return screen==DISPLAY_KT_ARTICLE_COUNT || shared_area_prompt(screen) || screen==DISPLAY_UI_HELP_DETAILS ||
         (screen>=DISPLAY_PANEL_KT_MAIN && screen<=DISPLAY_PANEL_KT_CHAT) ||
         (screen>=DISPLAY_KT_ARTICLE_BOARD && screen<=DISPLAY_KT_FILE_NEWS) || screen==DISPLAY_DIALOG_NEWS_DATE ||
         screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_DIALOG_TELEGRAM_TEXT ||
@@ -1308,7 +1317,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
-    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_ACTIVITY_TABLE_ROW || screen==DISPLAY_ERIKA_PREVIOUS_ACCESS ||
+    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_ERIKA_BOARD_SELECTED || screen==DISPLAY_ERIKA_SCAN_ROW ||
+        screen==DISPLAY_ACTIVITY_TABLE_ROW || screen==DISPLAY_ERIKA_PREVIOUS_ACCESS ||
         screen==DISPLAY_ERIKA_INCOMING_TELEGRAM || screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
         screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||

@@ -45,9 +45,8 @@ void erika_boards(Session *s,const ArticleBoardsPage *page) {
 void erika_board_ready(Session *s) {
     MmmUi *m=mmm_state(s);
     erika_stop(s);
-    char line[120];
-    snprintf(line,sizeof(line),"[%u] %s\r\n",s->core.board,m->board_title);
-    session_menu_wrap(s,line);
+    const DisplayListRow row={.id=s->core.board,.title=m->board_title};
+    session_display_wrapped_menu(s,DISPLAY_ERIKA_BOARD_SELECTED,&(DisplayMenuView){.row=&row});
     erika_menu(s,1);
 }
 
@@ -314,8 +313,8 @@ int erika_board_result(Session *s,MmmJob job,const OperationResult *result,Sessi
                 session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_ORDER,NULL);
                 if(!list->custom)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_ALL,NULL);
                 for(unsigned i=0;i<list->count;i++) {
-                    char row[106];snprintf(row,sizeof(row),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-                    session_menu_wrap(s,row);
+                    const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+                    session_display_wrapped_menu(s,DISPLAY_ERIKA_SCAN_ROW,&(DisplayMenuView){.row=&row});
                 }
             } else {
                 u->scan_at=u->scan_index_next=0;u->scan_count=list->count;

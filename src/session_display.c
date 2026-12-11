@@ -208,7 +208,8 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_TITLE_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
-                            screen==DISPLAY_EDITOR_TITLE_CONFIRM || screen==DISPLAY_KT_TITLE_CHOICE || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
+                            screen==DISPLAY_EDITOR_TITLE_CONFIRM || screen==DISPLAY_MMM_MAIL_SUGGESTED_TITLE ||
+                            screen==DISPLAY_KT_TITLE_CHOICE || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
                             screen==DISPLAY_EDITOR_RECEIVE_QUIET || screen==DISPLAY_EDITOR_RECEIVE_EDIT ||
                             screen==DISPLAY_EDITOR_SEARCH_PROMPT || screen==DISPLAY_EDITOR_SEARCH_MATCHES ||
                             screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE ||

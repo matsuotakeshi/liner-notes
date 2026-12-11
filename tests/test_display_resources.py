@@ -1883,6 +1883,12 @@ def check_activity_and_reading(root):
             for _ in range(9):
                 read(client, 1)
     assets = {
+        "erika-k/en/notices/board-selected.txt": "Selected ${ITEM_TITLE} (#${ITEM_ID})\n",
+        "erika-k/en/lists/scan-order-row.txt": "Tour ${ITEM_TITLE} (#${ITEM_ID})\n",
+        "mmm/en/notices/signed-in.txt": "Welcome fixture ${USER_NAME}\n",
+        "ktbbs/en/notices/visible-articles.txt": "Available articles ${LIST_ROW_COUNT}\n",
+        "ktbbs/en/notices/runtime-version.txt": "Station version ${ITEM_TITLE}\n",
+        "ktbbs/en/menus/terminal-summary.txt": "Terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
         "wwiv/en/reports/usertable-row.txt":
             "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
         "erika-k/en/notices/previous-access.txt": "Last visit ${PREVIOUS_LOGIN}\n",
@@ -1995,6 +2001,20 @@ def check_activity_and_reading(root):
         assert re.search(rb" to - via TELNET", page), page
         assert b"Visit #" in client.cmd("V +", b"MAIN> ")
 
+        client.cmd("ASET 1", b"MAIN> ")
+        assert b"Tour Workshop (#1)" in client.cmd("ASET", b"MAIN> ")
+        client.cmd("BM", b"BOARD> ")
+        assert b"Selected Workshop (#1)" in client.cmd("1", b"BOARD> ")
+
+    with closing(terminal("ktbbs")) as server, closing(Client(server.port)) as client:
+        client.until(b"User ID > ")
+        client.cmd("viewer", b"Password> ")
+        client.cmd(PASSWORD, b"MAIN> ")
+        assert b"Station version Liner notes " in client.cmd("Y", b"MAIN> ")
+        assert re.search(rb"Terminal en [0-9]+x[0-9]+", client.cmd("#", b"MAIN> "))
+        client.cmd("R 1", b"READ> ")
+        assert b"Available articles 1" in client.cmd("#", b"READ> ")
+
     for profile, gate, prompt, command, marker in (
         ("mmm", b"LOGIN>> ", b"MAIN>> ", "pfile", b"Used 0 of 10240 bytes"),
         ("vs", b"VS ID> ", b"VS> ", "I", b"VS info fixture Liner notes "),
@@ -2002,7 +2022,9 @@ def check_activity_and_reading(root):
         with closing(terminal(profile)) as server, closing(Client(server.port)) as client:
             client.until(gate)
             client.cmd("LOGIN viewer", b"Password> ")
-            client.cmd(PASSWORD, prompt)
+            welcome = client.cmd(PASSWORD, prompt)
+            if profile == "mmm":
+                assert b"Welcome fixture viewer" in welcome, welcome
             assert marker in client.cmd(command, prompt)
             if profile == "vs":
                 assert marker in client.cmd("_", prompt)

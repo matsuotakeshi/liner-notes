@@ -350,6 +350,10 @@ RTBBSの詳細入会フォームは prompts/registration-field.txt の ITEM_TITL
 
 WWIVと絵理香K版は、各UIの言語ディレクトリにある reports/usertable-row.txt で接続履歴の1行を設定します。WWIVの L は当日の接続時刻（REPORT_DATE）、会員番号（REPORT_MEMBER）、接続方式（REPORT_TRANSPORT）、接続秒数（REPORT_SECONDS）を表示します。絵理香K版の V は回線番号（REPORT_CONNECTION）、接続・終了日時（REPORT_DATE、REPORT_LOGOUT）、接続方式を表示します。接続中は REPORT_ONLINE が真になり、終了日時の標準表示は「-」です。ログイン時の前回アクセスは notices/previous-access.txt の PREVIOUS_LOGIN、局のお知らせは systemnews.txt で変更できます。
 
+絵理香K版のボード選択直後の表示は `notices/board-selected.txt`、ASET の巡回対象一覧の各行は `lists/scan-order-row.txt` で設定します。どちらも `ITEM_ID` がボード番号、`ITEM_TITLE` がボード名です。
+
+MMM系の共通表示には `notices/signed-in.txt`（会員名）、`notices/post-saved.txt`（保存した記事番号）、`notices/mail-suggested-title.txt`（題名候補）、`notices/protocol-selected.txt`（転送方式）、`menus/terminal-summary.txt`（言語と端末サイズ）があります。巡回基準の表示は `notices/scan-sequence.txt` で設定します。KTBBS は読書中の `#` の件数を `notices/visible-articles.txt`、メインの `Y` の版表示を `notices/runtime-version.txt` から読み込みます。
+
 MMM・MASHの pfile が表示する使用量と上限は、共通の notices/personal-file-usage.txt の ITEM_SIZE と LIST_SIZE_LIMIT です。NET-COCKの VERSION とVSの I・_ は、各UIの notices/runtime-version.txt で表示を変更できます。ITEM_TITLE で実行中の本体の版名を表示できます。
 
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
