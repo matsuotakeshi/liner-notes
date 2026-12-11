@@ -271,8 +271,7 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
             else session_impl_queue_text(s,text);
         }
         session_ui_menu_hint(s);
-        if(s->core.user)session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
-            "TOPIC 短文伝言板（TOPIC -W 本文）\r\n":"TOPIC Short notices (TOPIC -W text)\r\n");
+        if(s->core.user)session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_TOPIC_HINT,NULL);
     }
     rtbbs(s)->presentation.menu_shown=1;
 }

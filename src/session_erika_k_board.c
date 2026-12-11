@@ -38,18 +38,7 @@ void erika_boards(Session *s,const ArticleBoardsPage *page) {
     m->row_count=page->count;
     m->next=page->next;
     for(unsigned i=0;i<page->count;i++)m->rows[i]=page->rows[i].id;
-    if(session_display_emit_boards(s,page,m->parent,u->map)) { erika_menu(s,1);return; }
-    if(!m->parent)session_display_menu_or_notice(s,u->map?DISPLAY_HEADING_ERIKA_K_BOARD_MAP:DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS,NULL);
-    else session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS,NULL);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleBoardRow *row=&page->rows[i];
-        char text[200];
-        unsigned indent=u->map && !m->parent?(row->depth>4?8:row->depth*2):0;
-        snprintf(text,sizeof(text),"[%u] %*s%s%s%s  (#%u)\r\n",i+1,(int)indent,"",
-                 row->unread_known && row->unread?"* ":"",row->has_children?"+ ":"",row->title,row->id);
-        session_menu_wrap(s,text);
-    }
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_EMPTY_FORUM,NULL);
+    if(!session_display_emit_boards(s,page,m->parent,u->map))session_display_unavailable(s);
     erika_menu(s,1);
 }
 
@@ -88,20 +77,7 @@ static void render_index(Session *s,const ArticleNotesPage *page) {
         rows[i]=(DisplayListRow){.article=&row->summary,.replies=row->replies,.author=row->summary.author,
             .date=erika_date(row->summary.created,dates[i]),.unread=page->unread_known && row->unread};
     }
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.unread_only=u->unread},rows,page->count)) {
-        erika_menu(s,1);
-        return;
-    }
-    session_display_menu_or_notice(s,u->unread?DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS:DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX,NULL);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleNoteRow *row=&page->rows[i];
-        char date[32],text[215];
-        snprintf(text,sizeof(text),"%s#%u  %s  [%u]  %s  %s\r\n",
-                 page->unread_known && row->unread?"* ":"",row->summary.id,row->summary.title,
-                 row->replies,row->summary.author,erika_date(row->summary.created,date));
-        session_menu_wrap(s,text);
-    }
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_EMPTY_INDEX,NULL);
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.unread_only=u->unread},rows,page->count))session_display_unavailable(s);
     erika_menu(s,1);
 }
 

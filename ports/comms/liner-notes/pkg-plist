@@ -522,13 +522,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/big-model/ja/panels/big-main.txt
 %%DATADIR%%/display/ui/big-model/ja/panels/big-settings.txt
 %%DATADIR%%/display/ui/erika-k/en/headings/erika-k-access-log.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-active-connections.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-base-article-index.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-board-map.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-boards-forums.txt
 %%DATADIR%%/display/ui/erika-k/en/headings/erika-k-electronic-mail-index.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-forum-boards.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-unread-threads.txt
 %%DATADIR%%/display/ui/erika-k/en/help/ui-commands.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/article-row.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/articles-heading.txt
@@ -584,13 +578,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/reader/append-heading.txt
 %%DATADIR%%/display/ui/erika-k/en/reader/append-prompt.txt
 %%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-access-log.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-active-connections.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-base-article-index.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-board-map.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-boards-forums.txt
 %%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-electronic-mail-index.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-forum-boards.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-unread-threads.txt
 %%DATADIR%%/display/ui/erika-k/ja/help/ui-commands.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/articles-heading.txt
@@ -811,6 +799,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/en/menus/reader.txt
 %%DATADIR%%/display/ui/mash/en/menus/settings.txt
 %%DATADIR%%/display/ui/mash/en/messages.txt
+%%DATADIR%%/display/ui/mash/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/mash/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/mash/ja/lists/articles-heading.txt
 %%DATADIR%%/display/ui/mash/ja/menus/article-index.txt
@@ -829,6 +818,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/ja/menus/reader.txt
 %%DATADIR%%/display/ui/mash/ja/menus/settings.txt
 %%DATADIR%%/display/ui/mash/ja/messages.txt
+%%DATADIR%%/display/ui/mash/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/mmm/en/help/settings-commands.txt
 %%DATADIR%%/display/ui/mmm/en/lists/article-row.txt
 %%DATADIR%%/display/ui/mmm/en/lists/articles-heading.txt
@@ -897,7 +887,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mmm/ja/panels/main.txt
 %%DATADIR%%/display/ui/mmm/ja/panels/selector.txt
 %%DATADIR%%/display/ui/mmm/ja/panels/settings.txt
-%%DATADIR%%/display/ui/net-cock/en/headings/net-cock-connection-list.txt
 %%DATADIR%%/display/ui/net-cock/en/headings/net-cock-inbox.txt
 %%DATADIR%%/display/ui/net-cock/en/headings/net-cock-net-cock-program-board.txt
 %%DATADIR%%/display/ui/net-cock/en/headings/net-cock-sent-mail.txt
@@ -979,7 +968,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/notices/subscription-end.txt
 %%DATADIR%%/display/ui/net-cock/en/reader/article-heading.txt
 %%DATADIR%%/display/ui/net-cock/en/reader/news-board.txt
-%%DATADIR%%/display/ui/net-cock/ja/headings/net-cock-connection-list.txt
 %%DATADIR%%/display/ui/net-cock/ja/headings/net-cock-inbox.txt
 %%DATADIR%%/display/ui/net-cock/ja/headings/net-cock-net-cock-program-board.txt
 %%DATADIR%%/display/ui/net-cock/ja/headings/net-cock-sent-mail.txt
@@ -1472,12 +1460,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reports/usertable-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/usertable-row.txt
 %%DATADIR%%/display/ui/vs/en/files/detail.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-connections.txt
 %%DATADIR%%/display/ui/vs/en/headings/vs-vs-file-details.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-files-found.txt
 %%DATADIR%%/display/ui/vs/en/headings/vs-vs-inbox.txt
 %%DATADIR%%/display/ui/vs/en/headings/vs-vs-mail-message.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-message-titles.txt
 %%DATADIR%%/display/ui/vs/en/headings/vs-vs-sent-mail.txt
 %%DATADIR%%/display/ui/vs/en/help/direct-write.txt
 %%DATADIR%%/display/ui/vs/en/help/ui-commands.txt
@@ -1538,12 +1523,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/en/reader/mail-heading.txt
 %%DATADIR%%/display/ui/vs/ja/files/detail.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-connections.txt
 %%DATADIR%%/display/ui/vs/ja/headings/vs-vs-file-details.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-files-found.txt
 %%DATADIR%%/display/ui/vs/ja/headings/vs-vs-inbox.txt
 %%DATADIR%%/display/ui/vs/ja/headings/vs-vs-mail-message.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-message-titles.txt
 %%DATADIR%%/display/ui/vs/ja/headings/vs-vs-sent-mail.txt
 %%DATADIR%%/display/ui/vs/ja/help/direct-write.txt
 %%DATADIR%%/display/ui/vs/ja/help/ui-commands.txt
@@ -1713,10 +1695,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/sequence-position.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/traversal-end.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reports/management-line.txt
-%%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-message-boards.txt
-%%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-message-titles.txt
-%%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-pds-directories.txt
-%%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-pds-files.txt
 %%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-today-s-connections.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/articles-footer.txt
@@ -1762,11 +1740,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/notices/password-confirm.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/password-current.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/password-new.txt
+%%DATADIR%%/display/ui/wwiv/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/time-left.txt
-%%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-message-boards.txt
-%%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-message-titles.txt
-%%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-pds-directories.txt
-%%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-pds-files.txt
 %%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-today-s-connections.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/articles-footer.txt
@@ -1812,6 +1787,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/notices/password-confirm.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/password-current.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/password-new.txt
+%%DATADIR%%/display/ui/wwiv/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/time-left.txt
 %%WEBUI%%sbin/liner-notes-web
 %%WEBUI%%etc/rc.d/liner_notes_web

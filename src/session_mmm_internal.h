@@ -95,7 +95,6 @@ typedef struct {
 MmmUi *mmm_state(Session *s);
 const MmmUi *mmm_view(const Session *s);
 const char *mmm_local(const Session *s,const char *en,const char *ja);
-void mmm_say(Session *s,const char *en,const char *ja);
 void mmm_prompt(Session *s);
 void mmm_menu(Session *s,int requested);
 OperationRequest *mmm_request(Session *s,char op);

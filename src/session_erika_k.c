@@ -163,17 +163,7 @@ void erika_restore_settings(Session *s) {
 static void connections(Session *s) {
     ErikaUi *u=erika_state(s);
     chat_presence(s->core.id,s->core.user,0,&u->connections);
-    if(session_display_emit_peers(s,u->connections.rows,u->connections.count,0))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS,NULL);
-    for(unsigned i=0;i<u->connections.count;i++) {
-        const ChatPresenceRow *row=&u->connections.rows[i];
-        char text[210];
-        snprintf(text,sizeof(text),"#%02lu %-12s  %s  %s%s%s%s\r\n",row->connection,row->login,
-                 row->in_chat?"CHAT #0":mmm_local(s,"Online","接続中"),
-                 row->accepts_telegram?mmm_local(s,"RX on","受信可"):mmm_local(s,"RX off","受信不可"),
-                 *row->memo?"  < ":"",row->memo,*row->memo?" >":"");
-        session_menu_wrap(s,text);
-    }
+    if(!session_display_emit_peers(s,u->connections.rows,u->connections.count,0))session_display_unavailable(s);
 }
 
 static void call_open(Session *s) {
@@ -484,7 +474,7 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
         u->flags=r->service_number&ERIKA_MODE_MASK;
         if(r->service_action==ERIKA_MODE_LOAD)erika_menu(s,0);
         else if((old^u->flags)&ERIKA_BELL)
-            mmm_say(s,u->flags&ERIKA_BELL?"Bell on.\r\n":"Bell off.\r\n",u->flags&ERIKA_BELL?"ベル ON\r\n":"ベル OFF\r\n");
+            session_display_menu_or_notice(s,u->flags&ERIKA_BELL?DISPLAY_GUIDE_ERIKA_BELL_ON:DISPLAY_GUIDE_ERIKA_BELL_OFF,NULL);
         else {
             session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED,NULL);
             if((old&ERIKA_QUIET) && !(u->flags&ERIKA_QUIET) && u->shared.screen==MAIN_SCREEN)

@@ -4,10 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void conference_notice(Session *s,DisplayScreen screen,const char *en,const char *ja) {
-    if(!session_display_emit(s,screen))mmm_say(s,en,ja);
-}
-
 void mmm_conference_menu(Session *s) {
     const DisplayMenuView view={.conference_room=mmm_view(s)->conference_room};
     session_display_menu_or_notice(s,DISPLAY_TALK_MENU,&view);
@@ -20,8 +16,7 @@ static int submit(Session *s,ConferenceAction action,uint32_t room,uint32_t curs
     if(text) {
         size_t size=strlen(text);
         if(size>CONFERENCE_TEXT) {
-            conference_notice(s,DISPLAY_CONFERENCE_INPUT_LIMIT,
-                "Conference line exceeds 512 bytes.\r\n","発言は512バイト以内です。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_INPUT_LIMIT,NULL);
             /* mmm_submit owns the request only once submitted. */
             free(q);return 0;
         }
@@ -71,8 +66,7 @@ int mmm_conference_line(Session *s,char *line) {
     MmmUi *m=mmm_state(s);
     if(m->conference_room && *line && *line!='/' && *line!='\\') {
         if(m->conference_automatic)
-            conference_notice(s,DISPLAY_CONFERENCE_SCAN_WAIT,
-                "Wait for the unread scan.\r\n","未読巡回の終了を待ってください。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_SCAN_WAIT,NULL);
         else submit(s,CONFERENCE_POST,m->conference_room,0,line);
         return 1;
     }
@@ -82,8 +76,7 @@ int mmm_conference_line(Session *s,char *line) {
     if(!*arg && (!strcmp(line,"q") || !strcmp(line,"quit") || !strcmp(line,".")))leave_room(s,1);
     else if(!*arg && m->conference_room && (!strcmp(line,"l") || !strcmp(line,"leave")))leave_room(s,0);
     else if(m->conference_automatic)
-        conference_notice(s,DISPLAY_CONFERENCE_SCAN_RUNNING,
-            "Unread scan in progress.\r\n","未読巡回中です。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_CONFERENCE_SCAN_RUNNING,NULL);
     else if(!*arg && (!*line || !strcmp(line,"?")))mmm_conference_menu(s);
     else if(!*arg && (!strcmp(line,"r") || !strcmp(line,"report") || !strcmp(line,"ra") || !strcmp(line,"scan")))
         read_page(s,m->conference_room?CONFERENCE_HISTORY:CONFERENCE_LIST,m->conference_room,0);
@@ -111,16 +104,12 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
         if(page->action==CONFERENCE_HISTORY && (page->status==CONFERENCE_MISSING || page->status==CONFERENCE_INVALID))
             m->conference_room=0;
         if(page->status==CONFERENCE_LOGIN || page->status==CONFERENCE_EXPIRED || page->status==CONFERENCE_DENIED)
-            conference_notice(s,DISPLAY_CONFERENCE_ACCESS_DENIED,
-                "Conference access denied.\r\n","一行会議の利用権限がありません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_ACCESS_DENIED,NULL);
         else if(page->status==CONFERENCE_MISSING)
-            conference_notice(s,DISPLAY_CONFERENCE_NOT_FOUND,
-                "Conference room or line not found.\r\n","部屋または発言が見つかりません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_NOT_FOUND,NULL);
         else if(page->status==CONFERENCE_INVALID)
-            conference_notice(s,DISPLAY_CONFERENCE_INVALID_INPUT,
-                "Invalid conference input.\r\n","一行会議の入力が不正です。\r\n");
-        else conference_notice(s,DISPLAY_CONFERENCE_STORAGE_ERROR,
-            "Conference storage operation failed.\r\n","一行会議の保存領域を処理できませんでした。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_INVALID_INPUT,NULL);
+        else session_display_menu_or_notice(s,DISPLAY_CONFERENCE_STORAGE_ERROR,NULL);
         return;
     }
     switch(page->action) {

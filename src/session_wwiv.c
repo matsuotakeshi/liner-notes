@@ -388,7 +388,7 @@ static void main_line(Session *s,WwivCommand c,char *line) {
     else if((wwiv_key(c,"D") || wwiv_key(c,"Y")) && !*c.argument)mmm_ui_open_setup(s);
     else if(wwiv_key(c,"$") && !*c.argument)u->password='o';
     else if(wwiv_key(c,"I") && !*c.argument) {
-        mmm_say(s,LINER_VERSION_TEXT " | WWIV terminal UI\r\n",LINER_VERSION_TEXT " | WWIV端末UI\r\n");
+        session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,&(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
         mmm_settings_summary(s);
     } else if(wwiv_key(c,"U")) {
         if(*c.argument)mmm_profile(s,c.argument);
@@ -544,14 +544,7 @@ void wwiv_board(Session *s) {
 static void board_page(Session *s,const ArticleBoardsPage *p) {
     WwivUi *u=wwiv_state(s);
     u->common.screen=MAIN_SCREEN;u->board_next=p->next;
-    if(session_display_emit_boards(s,p,0,0))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS,NULL);
-    for(unsigned i=0;i<p->count;i++) {
-        char row[104];
-        snprintf(row,sizeof(row),"%4u : %s\r\n",p->rows[i].id,p->rows[i].title);
-        session_menu_wrap(s,row);
-    }
-    if(p->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_BOARD_MORE,NULL);
+    if(!session_display_emit_boards(s,p,0,0))session_display_unavailable(s);
 }
 
 static void titles_result(Session *s,const ArticlePage *p) {
@@ -562,16 +555,7 @@ static void titles_result(Session *s,const ArticlePage *p) {
         rows[i]=(DisplayListRow){.article=article,.author=article->author,
             .unread=(p->unread_mask&(1u<<i))!=0,.own=!strcmp(article->author,s->core.username)};
     }
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=p->next},rows,p->count))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES,NULL);
-    for(unsigned i=0;i<p->count;i++) {
-        const ArticleSummary *a=&p->rows[i];char row[156];
-        snprintf(row,sizeof(row),"%5u %c%c %s  %s\r\n",a->id,
-                 (p->unread_mask&(1u<<i))?'*':' ',!strcmp(a->author,s->core.username)?'+':' ',a->author,a->title);
-        session_menu_wrap(s,row);
-    }
-    if(!p->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_TITLES_EMPTY,NULL);
-    if(p->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_TITLES_MORE,NULL);
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=p->next},rows,p->count))session_display_unavailable(s);
 }
 
 static int calendar_time(time_t at,struct tm *out) {
@@ -614,7 +598,7 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
     case WWIV_MENU_SET:
         u->quiet=(r->since&1)!=0;u->ansi=(r->since&2)!=0;
         if(u->common.screen==TERM_SCREEN) {
-            mmm_say(s,u->ansi?"ANSI on.\r\n":"ANSI off.\r\n",u->ansi?"ANSI表示を有効にしました。\r\n":"ANSI表示を解除しました。\r\n");
+            session_display_menu_or_notice(s,u->ansi?DISPLAY_GUIDE_WWIV_ANSI_ON:DISPLAY_GUIDE_WWIV_ANSI_OFF,NULL);
             break;
         }
         if(u->quiet)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_MENUS_HIDDEN,NULL);

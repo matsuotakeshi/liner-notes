@@ -141,7 +141,8 @@ void session_rtbbs_tick(Session *s,uint64_t now) {
     if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_upload && now>=rtbbs(s)->editor.editor_deadline && !s->core.pending) {
         rtbbs(s)->editor.editor_upload=0;
         rtbbs(s)->editor.editor_input=0;
-        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_EDITOR_RECEIVE_COMPLETE))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_EDITOR_RECEIVE_COMPLETE,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
                 "受信終了。編集を続けられます。\r\n":"Text received. Continue editing.\r\n");
         session_impl_prompt(s);

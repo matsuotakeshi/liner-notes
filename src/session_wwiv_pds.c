@@ -201,29 +201,13 @@ static void show_directories(Session *s,const VaultQueryBoards *boards) {
         strcpy(u->labels[i],*b->display?b->display:*b->name?b->name:"/");
         rows[i]=(DisplayListRow){.number=u->dir_base+i+1,.title=*b->name?b->name:"/",.description=u->labels[i]};
     }
-    if(session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,(DisplayListView){.next=boards->next},rows,boards->count))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES,NULL);
-    for(unsigned i=0;i<u->dir_count;i++) {
-        const DisplayListRow *row=&rows[i];
-        char line[165];snprintf(line,sizeof(line),"%4u : %s  [%s]\r\n",row->number,row->description,row->title);
-        session_menu_wrap(s,line);
-    }
-    if(boards->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_DIR_MORE,NULL);
+    if(!session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,(DisplayListView){.next=boards->next},rows,boards->count))session_display_unavailable(s);
 }
 
 static void show_files(Session *s,const VaultQueryFiles *files) {
     WwivUi *u=wwiv_state(s);
     u->file_next=files->next;
-    if(mmm_render_vault_files(s,files))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_PDS_FILES,NULL);
-    session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_FILE_COLUMNS,NULL);
-    for(unsigned i=0;i<files->count;i++) {
-        const VaultEntry *file=&files->rows[i];char line[sizeof(file->name)+sizeof(file->description)+32];
-        snprintf(line,sizeof(line),"%5u %10u  %s\r\n    %s\r\n",file->id,file->size,file->name,file->description);
-        session_menu_wrap(s,line);
-    }
-    if(!files->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_FILES_EMPTY,NULL);
-    if(files->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_FILES_MORE,NULL);
+    if(!mmm_render_vault_files(s,files))session_display_unavailable(s);
 }
 
 void wwiv_pds_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView result) {

@@ -166,44 +166,6 @@ static unsigned sender_width(const Session *s) {
     return big_model_width(s)<51?7:14;
 }
 
-static void article_columns(Session *s,unsigned digits) {
-    char labels[80];
-    snprintf(labels,sizeof(labels),"%-*s  %-8s %-8s  %-*s%s",
-             (int)digits,"NUM","R.DATE","R.TIME",(int)sender_width(s),"SENDER",
-             big_model_width(s)<51?"\r\n  CONTENTS":"  CONTENTS");
-    session_menu_wrap(s,labels);
-}
-
-static void article_row(Session *s,unsigned digits,uint32_t id,uint64_t timestamp,
-                        const char *author,const char *title,int full_title) {
-    char date[9],clock[9];
-    big_model_article_time(timestamp,date,clock);
-    char sender[81];
-    unsigned limit=sender_width(s);
-    size_t bytes=terminal_wrap_prefix(author,strlen(author),limit);
-    snprintf(sender,sizeof(sender),"%.*s",(int)bytes,author);
-    unsigned gap=limit-terminal_text_width(sender);
-    char row[320];
-    int length=snprintf(row,sizeof(row),"%0*u%*s  %s %s  %s",
-                        (int)big_model_number_width(id),id,(int)(digits-big_model_number_width(id)),"",date,clock,sender);
-    if(length<0 || (size_t)length>=sizeof(row))return;
-    char *contents=row+length;
-    size_t remaining=sizeof(row)-(size_t)length;
-    if(big_model_width(s)<51)snprintf(contents,remaining,"\r\n  %s",title);
-    else {
-        unsigned cells=big_model_width(s)-terminal_text_width(row)-gap-2;
-        bytes=strlen(title);
-        int shortened=!full_title && terminal_text_width(title)>cells;
-        if(shortened)bytes=terminal_wrap_prefix(title,bytes,cells-1);
-        snprintf(contents,remaining,"%*s  %.*s%s",(int)gap,"",(int)bytes,title,shortened?"~":"");
-    }
-    session_menu_wrap(s,row);
-    if(full_title && strlen(sender)<strlen(author)) {
-        snprintf(row,sizeof(row),"SENDER: %.*s",(int)(sizeof(row)-sizeof("SENDER: ")),author);
-        session_menu_wrap(s,row);
-    }
-}
-
 typedef struct {
     char number[16], date[9], clock[9], sender[48], title[81];
 } BigArticleFields;
@@ -248,27 +210,7 @@ void big_model_header(Session *s,uint32_t id,uint64_t timestamp,const char *auth
     ArticleSummary article={.id=id};
     BigArticleFields fields;
     DisplayListRow row=article_fields(s,digits,&article,timestamp,author,title,1,&fields);
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,&row,1))return;
-    article_columns(s,digits);
-    article_row(s,digits,id,timestamp,author,title,1);
-}
-
-void big_model_boards(Session *s,const ArticleBoardsPage *page) {
-    MmmUi *m=mmm_state(s);
-    char row[160];
-    if(m->parent) {
-        snprintf(row,sizeof(row),"BIG-Model | SIG #%u",m->parent);
-        session_menu_wrap(s,row);
-    } else session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_ROOT,NULL);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleBoardRow *board=&page->rows[i];
-        if(board->unread_known)
-            snprintf(row,sizeof(row),"[%u] #%u %s%s  (%s %u)",i+1,board->id,board->title,
-                     board->has_children?" [+]":"",
-                     m->language==LANGUAGE_JA?"未読":"unread",board->unread);
-        else snprintf(row,sizeof(row),"[%u] #%u %s%s",i+1,board->id,board->title,board->has_children?" [+]":"");
-        session_menu_wrap(s,row);
-    }
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,&row,1))session_display_unavailable(s);
 }
 
 static void read_article(Session *s,uint32_t id) {
@@ -315,32 +257,7 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
         const ArticleSummary *row=&page->rows[i];
         rows[i]=article_fields(s,digits,row,row->created,row->author,row->title,0,&fields[i]);
     }
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,page->count))return;
-    if(ui->list==BIG_MODEL_NEWS) {
-        if(ui->unread)session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_EXPLORE,NULL);
-        else session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_HEADLINES,NULL);
-        if(m->scan_custom && m->scan_count) {
-            char progress[90];
-            snprintf(progress,sizeof(progress),m->language==LANGUAGE_JA?
-                     "個人探索リスト %u / %u":"Exploration list %u / %u",
-                     m->scan_at+1,m->scan_count);
-            session_menu_wrap(s,progress);
-        } else if(!m->scan_custom && ui->scope==ARTICLE_ALL)
-            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_ALL,NULL);
-        else if(!m->scan_custom && ui->scope==ARTICLE_SUBTREE)
-            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_TREE,NULL);
-        else if(!m->scan_custom)
-            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_BOARD,NULL);
-    }
-    article_columns(s,digits);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleSummary *row=&page->rows[i];
-        article_row(s,digits,row->id,row->created,row->author,row->title,0);
-    }
-    if(ui->list==BIG_MODEL_NEWS)
-        session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_PAUSE,NULL);
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_EMPTY_PAGE,NULL);
-    if(page->next || (ui->list==BIG_MODEL_NEWS && m->scan_custom && m->scan_at+1<m->scan_count))session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_NEXT_PAGE,NULL);
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,page->count))session_display_unavailable(s);
 }
 
 static void list_page(Session *s,uint32_t cursor) {

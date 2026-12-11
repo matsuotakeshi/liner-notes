@@ -175,30 +175,17 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PROFILE_TARGET_INPUT]="menus/profile-target-input.txt",
     [DISPLAY_PROFILE_NEXT_INPUT]="menus/profile-next-input.txt",
     [DISPLAY_PROFILE_FIELD_ROW]="lists/profile-field.txt",
-    [DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS]="headings/erika-k-active-connections.txt",
     [DISPLAY_HEADING_ERIKA_K_ACCESS_LOG]="headings/erika-k-access-log.txt",
-    [DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS]="headings/erika-k-forum-boards.txt",
-    [DISPLAY_HEADING_ERIKA_K_BOARD_MAP]="headings/erika-k-board-map.txt",
-    [DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS]="headings/erika-k-boards-forums.txt",
-    [DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS]="headings/erika-k-unread-threads.txt",
-    [DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX]="headings/erika-k-base-article-index.txt",
     [DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX]="headings/erika-k-electronic-mail-index.txt",
     [DISPLAY_HEADING_VS_VS_SENT_MAIL]="headings/vs-vs-sent-mail.txt",
     [DISPLAY_HEADING_VS_VS_INBOX]="headings/vs-vs-inbox.txt",
     [DISPLAY_HEADING_VS_VS_MAIL_MESSAGE]="headings/vs-vs-mail-message.txt",
-    [DISPLAY_HEADING_VS_VS_FILES_FOUND]="headings/vs-vs-files-found.txt",
     [DISPLAY_HEADING_VS_VS_FILE_DETAILS]="headings/vs-vs-file-details.txt",
-    [DISPLAY_HEADING_NET_COCK_CONNECTION_LIST]="headings/net-cock-connection-list.txt",
     [DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD]="headings/net-cock-net-cock-program-board.txt",
     [DISPLAY_HEADING_NET_COCK_INBOX]="headings/net-cock-inbox.txt",
     [DISPLAY_HEADING_NET_COCK_SENT_MAIL]="headings/net-cock-sent-mail.txt",
-    [DISPLAY_HEADING_VS_VS_MESSAGE_TITLES]="headings/vs-vs-message-titles.txt",
-    [DISPLAY_HEADING_VS_VS_CONNECTIONS]="headings/vs-vs-connections.txt",
-    [DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS]="headings/wwiv-wwiv-message-boards.txt",
-    [DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES]="headings/wwiv-wwiv-message-titles.txt",
     [DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS]="headings/wwiv-wwiv-today-s-connections.txt",
-    [DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES]="headings/wwiv-wwiv-pds-directories.txt",
-    [DISPLAY_HEADING_WWIV_WWIV_PDS_FILES]="headings/wwiv-wwiv-pds-files.txt",
+    [DISPLAY_RUNTIME_VERSION]="notices/runtime-version.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1157,6 +1144,13 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_BOARD_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
+                              (screen>=DISPLAY_FILES_HEADING && screen<=DISPLAY_DIRECTORIES_FOOTER)))return 1;
+    if((!strcmp(ui,"vs") || !strcmp(ui,"net-cock") || !strcmp(ui,"erika-k")) &&
+       screen>=DISPLAY_PEERS_HEADING && screen<=DISPLAY_PEERS_FOOTER)return 1;
+    if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_CONFERENCE_INPUT_LIMIT && screen<=DISPLAY_CONFERENCE_STORAGE_ERROR) ||
+                              (screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_PERSONAL_FAILED)))return 1;
+    if(screen==DISPLAY_RUNTIME_VERSION)return !strcmp(ui,"wwiv") || !strcmp(ui,"mash");
     if(screen==DISPLAY_MANAGEMENT_MENU)return strcmp(ui,"mmm")!=0;
     if(screen==DISPLAY_AUTH_PASSWORD_RETRY)return !strcmp(ui,"wani-bbs") || !strcmp(ui,"net-cock");
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
@@ -1214,7 +1208,16 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_PROFILE_FIELD_INPUT && screen<=DISPLAY_PROFILE_FIELD_ROW) || screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
+        screen==DISPLAY_AUTH_APPLICATION_REVIEW ||
+        screen==DISPLAY_CHAT_EXIT ||
+        screen==DISPLAY_CHAT_MENU ||
+        screen==DISPLAY_EDITOR_RECEIVE_COMPLETE ||
+        screen==DISPLAY_EDITOR_SEARCH_PROMPT ||
+        screen==DISPLAY_RTBBS_MAIL_CLOSED ||
+        screen==DISPLAY_TALK_END ||
+        screen==DISPLAY_TALK_OUTSIDE_END ||
+        (screen>=DISPLAY_PROFILE_FIELD_INPUT && screen<=DISPLAY_PROFILE_FIELD_ROW) || screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
         screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_BATCH_FILE_ID || screen==DISPLAY_BATCH_MATCH ||
         screen==DISPLAY_BATCH_CLEAR || screen==DISPLAY_BATCH_COPY || screen==DISPLAY_VAULT_DATE ||
         screen==DISPLAY_VAULT_DOWNLOAD || screen==DISPLAY_VAULT_UPLOAD || screen==DISPLAY_TRANSFER_PROTOCOL ||
@@ -1228,13 +1231,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
-    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS ||
-        screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
-        screen==DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS ||
-        screen==DISPLAY_HEADING_ERIKA_K_BOARD_MAP ||
-        screen==DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS ||
-        screen==DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS ||
-        screen==DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX ||
+    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
         screen==DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX ||
         screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||
@@ -1257,11 +1254,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS ||
-        screen==DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES ||
-        screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
-        screen==DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES ||
-        screen==DISPLAY_HEADING_WWIV_WWIV_PDS_FILES ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
         screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
@@ -1291,8 +1284,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_HEADING_NET_COCK_CONNECTION_LIST ||
-        screen==DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD ||
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD ||
         screen==DISPLAY_HEADING_NET_COCK_INBOX ||
         screen==DISPLAY_HEADING_NET_COCK_SENT_MAIL ||
         (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_ID_PROMPT) ||
@@ -1313,13 +1305,10 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_HEADING_VS_VS_SENT_MAIL ||
+    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_HEADING_VS_VS_SENT_MAIL ||
         screen==DISPLAY_HEADING_VS_VS_INBOX ||
         screen==DISPLAY_HEADING_VS_VS_MAIL_MESSAGE ||
-        screen==DISPLAY_HEADING_VS_VS_FILES_FOUND ||
         screen==DISPLAY_HEADING_VS_VS_FILE_DETAILS ||
-        screen==DISPLAY_HEADING_VS_VS_MESSAGE_TITLES ||
-        screen==DISPLAY_HEADING_VS_VS_CONNECTIONS ||
         screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
         screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_ID_PROMPT ||

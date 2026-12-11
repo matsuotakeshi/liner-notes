@@ -207,17 +207,8 @@ void ktbbs_render_articles(Session *s,const ArticlePage *page,int title_only) {
         rows[i]=(DisplayListRow){.article=&page->rows[i],.number=i+1};
     }
     size_t displayed=title_only && page->count?1:page->count;
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,
-            (DisplayListView){.titles_only=title_only,.next=page->next},rows,displayed))return;
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleSummary *row=&page->rows[i];
-        if(title_only && i)continue;
-        char text[152];
-        snprintf(text,sizeof(text),"%u  #%u%s  %s\r\n",i+1,row->id,row->parent?"  Re":"",row->title);
-        session_impl_queue_text(s,text);
-    }
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_EMPTY,NULL);
-    else if(title_only)session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_TITLE,NULL);
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,
+            (DisplayListView){.titles_only=title_only,.next=page->next},rows,displayed))session_display_unavailable(s);
 }
 
 static void browse(Session *s,MmmBrowse kind,uint32_t start,int reverse) {

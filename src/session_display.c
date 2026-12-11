@@ -319,13 +319,16 @@ int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
 }
 
+void session_display_unavailable(Session *s) {
+    session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
+}
+
 void session_display_menu_or_notice(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
     const SessionUiSnapshot ui=session_ui_snapshot(s);
     if(!ui.menu || s->connection.door || s->connection.zmodem || s->connection.binary ||
        s->connection.legacy_connector ||
        (ui.secret && (view || *s->connection.connector_token || !credential_screen(screen))))return;
-    if(!session_display_emit_menu(s,screen,view))
-        session_impl_queue_text(s,message_text(ui.language,MSG_MENU_UNAVAILABLE));
+    if(!session_display_emit_menu(s,screen,view))session_display_unavailable(s);
 }
 
 int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView view,

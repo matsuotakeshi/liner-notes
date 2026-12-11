@@ -36,10 +36,8 @@ int vs_ready(const Session *s) {
 }
 
 static void news_order(Session *s) {
-    if(session_display_emit_menu(s,DISPLAY_VS_NEWS_ORDER,
-          &(DisplayMenuView){.reading={.related=vs_view(s)->related}}))return;
-    mmm_say(s,vs_view(s)->related?"[News: related order]\r\n":"[News: number order]\r\n",
-        vs_view(s)->related?"[ニュース：関連連続]\r\n":"[ニュース：番号連続]\r\n");
+    session_display_menu_or_notice(s,DISPLAY_VS_NEWS_ORDER,
+        &(DisplayMenuView){.reading={.related=vs_view(s)->related}});
 }
 
 static void news_menu(Session *s) {
@@ -283,15 +281,7 @@ static void page_result(Session *s,const ArticlePage *p) {
         for(unsigned i=0;i<p->count;i++)
             rows[i]=(DisplayListRow){.article=&p->rows[i],.author=p->rows[i].author};
         DisplayListView view={.next=u->common.next,.continuation=p->next!=0};
-        if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,p->count))return;
-        session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_MESSAGE_TITLES,NULL);
-        for(unsigned i=0;i<p->count;i++) {
-            char text[182];const ArticleSummary *row=&p->rows[i];
-            snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->id,row->author,row->title);
-            session_menu_wrap(s,text);
-        }
-        if(!p->count && !p->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_EMPTY,NULL);
-        if(u->common.next)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_NEXT,NULL);
+        if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,p->count))session_display_unavailable(s);
         return;
     }
     if(!p->count) {
@@ -503,15 +493,7 @@ static void peers(Session *s) {
         const ChatPresenceRow *p=&list.rows[i];
         if(*p->login && p->connection!=s->core.id)u->peers[u->peer_count++]=*p;
     }
-    if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_CONNECTIONS,NULL);
-    for(unsigned i=0;i<u->peer_count;i++) {
-        const ChatPresenceRow *p=&u->peers[i];
-        char text[200];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",p->connection,p->login,p->name,
-            p->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
-        session_menu_wrap(s,text);
-    }
-    if(!u->peer_count)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_ALONE,NULL);
+    if(!session_display_emit_peers(s,u->peers,u->peer_count,0))session_display_unavailable(s);
 }
 
 static void telegram(Session *s,char *arg) {

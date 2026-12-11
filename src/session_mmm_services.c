@@ -588,17 +588,7 @@ static void file_directories(Session *s,const VaultQueryChildren *children,const
             .number=numbered?(unsigned)i+1:0};
     }
     DisplayListView view={.path=*path?path:"/",.next=children->next};
-    if(session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,view,rows,children->count))return;
-    char text[160];snprintf(text,sizeof(text),"[%s]\r\n",view.path);
-    if(vs_active(s))session_menu_wrap(s,text);
-    else session_impl_queue_text(s,text);
-    for(size_t i=0;i<children->count;i++) {
-        const DisplayListRow *row=&rows[i];
-        if(numbered)snprintf(text,sizeof(text),"%u  %s  %s\r\n",row->number,row->title,row->description);
-        else snprintf(text,sizeof(text),"%s  %s\r\n",row->title,row->description);
-        if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
-    }
+    if(!session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,view,rows,children->count))session_display_unavailable(s);
 }
 
 void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *page,int add) {
@@ -618,15 +608,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
     } else if(page->kind==OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files=&page->data.files;
         m->service_next=files->next;
-        if(mmm_render_vault_files(s,files))return;
-        if(vs_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_FILES_FOUND,NULL);
-        if(!files->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_FILES_EMPTY,NULL);
-        for(size_t i=0;i<files->count;i++) {
-            const VaultEntry *file=&files->rows[i];
-            char text[200];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        if(!mmm_render_vault_files(s,files))session_display_unavailable(s);
     } else if(page->kind==OPERATION_PAGE_FILE_CHILDREN) {
         const VaultQueryChildren *children=&page->data.file_children;
         strcpy(m->file_path,m->requested_path);

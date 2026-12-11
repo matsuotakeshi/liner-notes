@@ -1,2 +1,3 @@
 
 GUIDE_RT_GAME_SELECT=ゲーム番号、L（一覧）、0（主画面）を入力してください。
+GUIDE_RT_TOPIC_HINT=TOPIC 短文伝言板（TOPIC -W 本文）

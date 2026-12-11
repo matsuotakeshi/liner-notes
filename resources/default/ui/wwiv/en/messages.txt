@@ -13,3 +13,5 @@ GUIDE_WWIV_SCAN_ALL=All accessible boards.
 GUIDE_WWIV_SCAN_SAVED=News boards saved.
 GUIDE_WWIV_TITLES_EMPTY=No titles on this page.
 GUIDE_WWIV_TITLES_MORE=MORE  Next titles
+GUIDE_WWIV_ANSI_ON=ANSI on.
+GUIDE_WWIV_ANSI_OFF=ANSI off.

@@ -540,15 +540,7 @@ static void list_peers(Session *s) {
         const ChatPresenceRow *peer=&presence.rows[i];
         if(*peer->login && peer->connection!=s->core.id)u->peers[u->peer_count++]=*peer;
     }
-    if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
-    session_display_menu_or_notice(s,DISPLAY_HEADING_NET_COCK_CONNECTION_LIST,NULL);
-    for(unsigned i=0;i<u->peer_count;i++) {
-        const ChatPresenceRow *peer=&u->peers[i];
-        char text[192];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",peer->connection,peer->login,
-                               peer->name,peer->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
-        session_menu_wrap(s,text);
-    }
-    if(!u->peer_count)session_display_menu_or_notice(s,DISPLAY_NET_EMPTY_PEERS,NULL);
+    if(!session_display_emit_peers(s,u->peers,u->peer_count,0))session_display_unavailable(s);
 }
 
 static void private_line(Session *s,char *arg) {

@@ -290,7 +290,8 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         if(!*query) {
             rtbbs(s)->reading.search_first=first;rtbbs(s)->reading.search_last=last;
             rtbbs(s)->editor.editor_input=4;
-            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_EDITOR_SEARCH_PROMPT))
+            if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_EDITOR_SEARCH_PROMPT,NULL);
+            else
                 session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_SEARCH));
             return 1;
         }

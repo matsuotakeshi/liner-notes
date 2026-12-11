@@ -1,2 +1,3 @@
 
 GUIDE_RT_GAME_SELECT=Enter a game number, L (list), or 0 (main).
+GUIDE_RT_TOPIC_HINT=TOPIC Short notices (TOPIC -W text)

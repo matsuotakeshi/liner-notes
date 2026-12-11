@@ -28,10 +28,6 @@ const MmmUi *mmm_view(const Session *s) { return s->ui_binding.state; }
 const char *mmm_local(const Session *s,const char *en,const char *ja) {
     return mmm_view(s)->language==LANGUAGE_JA?ja:en;
 }
-void mmm_say(Session *s,const char *en,const char *ja) {
-    session_impl_queue_text(s,mmm_local(s,en,ja));
-}
-
 static int is_mash(const Session *s) {
     return s->ui_binding.active==session_ui_mash();
 }
@@ -693,7 +689,7 @@ static int mash_command(Session *s,const char *text) {
             break;
         case MASH_OTHERS: m->screen=MASH_OTHERS_SCREEN;mmm_menu(s,1);break;
         case MASH_BYE: mmm_off(s,0);break;
-        case MASH_VERSION: session_impl_queue_text(s,LINER_VERSION_TEXT "\r\n");break;
+        case MASH_VERSION: session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,&(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});break;
         case MASH_MANUAL:
             session_display_menu_or_notice(s,DISPLAY_DIALOG_MASH_NAVIGATION,NULL);
             break;
@@ -1111,27 +1107,7 @@ static void render_boards(Session *s,const ArticleBoardsPage *page) {
     MmmUi *m=mmm_state(s);
     m->row_count=page->count;m->next=page->next;
     for(unsigned i=0;i<page->count;i++)m->rows[i]=page->rows[i].id;
-    if(session_display_emit_boards(s,page,m->parent,0)) { mmm_menu(s,1);return; }
-    if(vs_active(s)) {
-        char location[72];
-        if(m->parent)
-            snprintf(location,sizeof(location),mmm_local(s,"Tree #%u","ツリー #%u"),m->parent);
-        else
-            snprintf(location,sizeof(location),"%s",mmm_local(s,"Root tree","ルートツリー"));
-        session_menu_wrap(s,location);
-        session_display_menu_or_notice(s,DISPLAY_GUIDE_BOARD_COLUMNS,NULL);
-    }
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_BOARD_EMPTY,NULL);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleBoardRow *row=&page->rows[i];
-        if(big_model_active(s))continue;
-        const char *mark=row->has_children?" [+]":"";
-        char text[128];
-        if(ktbbs_active(s))snprintf(text,sizeof(text),"#%u  %s%s",row->id,row->title,mark);
-        else snprintf(text,sizeof(text),"%u  #%u  %s%s",i+1,row->id,row->title,mark);
-        session_menu_wrap(s,text);
-    }
-    if(big_model_active(s))big_model_boards(s,page);
+    if(!session_display_emit_boards(s,page,m->parent,0))session_display_unavailable(s);
     mmm_menu(s,1);
 }
 
@@ -1144,14 +1120,7 @@ static void render_index(Session *s,const ArticleNotesPage *page) {
         m->rows[i]=row->summary.id;
         rows[i]=(DisplayListRow){.article=&row->summary,.number=i+1,.author=row->author,.replies=row->replies};
     }
-    if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},rows,page->count))return;
-    session_display_menu_or_notice(s,DISPLAY_GUIDE_BASE_INDEX,NULL);
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleNoteRow *row=&page->rows[i];
-        char text[200];snprintf(text,sizeof(text),"%u  #%u  %s  (%u)  %s\r\n",
-                                i+1,row->summary.id,row->author,row->replies,row->summary.title);
-        session_impl_queue_text(s,text);
-    }
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=page->next},rows,page->count))session_display_unavailable(s);
 }
 
 static void browse_result(Session *s,const ArticlePage *page) {
@@ -1692,24 +1661,14 @@ static int personal_receive(Session *s,const char *text,size_t size) {
 }
 static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
     if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
-        if(!session_display_emit_transfer(s,ok?DISPLAY_TRANSFER_PERSONAL_RECEIVED:DISPLAY_TRANSFER_PERSONAL_FAILED,NULL)) {
-            if(net_cock_active(s))session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
-            else if(ok)session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_RECEIVED,NULL);
-            else session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_RECEIVE_FAILED,NULL);
-        }
+        if(!session_display_emit_transfer(s,ok?DISPLAY_TRANSFER_PERSONAL_RECEIVED:DISPLAY_TRANSFER_PERSONAL_FAILED,NULL))
+            session_display_unavailable(s);
         mmm_prompt(s);
         return;
     }
     DisplayScreen screen=ok?DISPLAY_TRANSFER_COMPLETE:session_display_transfer_error(recovery);
-    if(!session_display_emit_transfer(s,screen,&(DisplayTransferView){.number=id,.bytes=size})) {
-        char text[152];
-        if(net_cock_active(s))snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
-        else if(ok)snprintf(text,sizeof(text),mmm_local(s,"Transfer complete: %u (%llu bytes).\r\n",
-                                              "転送完了: %u (%llu バイト)。\r\n"),id,(unsigned long long)size);
-        else if(recovery>0)snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_RECOVERY));
-        else snprintf(text,sizeof(text),"%s",message_text(mmm_view(s)->language,MSG_ZMODEM_FAILED));
-        session_impl_queue_text(s,text);
-    }
+    if(!session_display_emit_transfer(s,screen,&(DisplayTransferView){.number=id,.bytes=size}))
+        session_display_unavailable(s);
     if(net_cock_active(s))net_cock_transfer_finished(s,ok);
     else if(wwiv_active(s))wwiv_transfer_finished(s,ok);
     mmm_prompt(s);

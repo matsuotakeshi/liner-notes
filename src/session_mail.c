@@ -231,7 +231,8 @@ int session_impl_mail_command(Session *s,char *line) {
     }
     if(!strcmp(line,"0") || !strcmp(line,"EXIT") || !strcmp(line,"/LEAVE")) {
         rtbbs(s)->mail_state.mail_mode=0;rtbbs(s)->presentation.ui.view=UI_HOME;
-        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_RTBBS_MAIL_CLOSED))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_RTBBS_MAIL_CLOSED,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?
                 ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_CLOSED):"MAIL CLOSED\r\n");
         return 1;

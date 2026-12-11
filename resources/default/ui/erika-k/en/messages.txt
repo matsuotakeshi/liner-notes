@@ -19,3 +19,5 @@ GUIDE_ERIKA_SETTINGS_SAVED=Display settings saved.
 GUIDE_ERIKA_THREAD_EMPTY=No visible articles from that position.
 GUIDE_ERIKA_THREAD_END=End of thread. APPEND adds a reply.
 GUIDE_ERIKA_THREAD_SCAN=End of thread. Enter: continue scan / Q: stop
+GUIDE_ERIKA_BELL_ON=Bell on.
+GUIDE_ERIKA_BELL_OFF=Bell off.

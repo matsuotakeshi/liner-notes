@@ -112,7 +112,8 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
             rtbbs(s)->conversation.outside_talk=0;
             rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;
             rtbbs(s)->conversation.chatting=1;session_impl_page_clear(s);rtbbs(s)->reading.reader.active=0;
-            if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_CHAT_MENU))
+            if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_CHAT_MENU,NULL);
+            else
                 session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_ENTER):"CHAT OPEN\r\n");
             if(!chat_join_config(s->core.id,s->core.user,completion->chat_login,completion->chat_name,session_chat_event,s,&completion->chat_preferences)) {
                 rtbbs(s)->conversation.chatting=0;chat_error(s,MSG_CHAT_FULL,"CHAT ERROR full\r\n");session_impl_prompt(s);
@@ -248,13 +249,15 @@ void session_impl_chat_input(Session *s,char *line) {
     }
     if(rtbbs(s)->conversation.outside_talk && ((!*line && rtbbs(s)->conversation.talk_select) || !strcmp(line,"//") || !strcmp(line,"/END") || !strcmp(line,"/LEAVE") || !strcmp(line,"/QUIT"))) {
         rtbbs(s)->conversation.outside_talk=0;rtbbs(s)->conversation.chatting=0;rtbbs(s)->conversation.talk_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.talk_once=rtbbs(s)->conversation.talk_return_editor=0;
-        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_TALK_OUTSIDE_END))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_TALK_OUTSIDE_END,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_OUTSIDE_END):"TALK CLOSED\r\n");
         if(!strcmp(line,"/QUIT"))session_rtbbs_command(s,"QUIT");else session_impl_prompt(s);return;
     }
     if((!strcmp(line,"//") || !strcmp(line,"/END")) && (rtbbs(s)->conversation.talk_target || rtbbs(s)->conversation.talk_select || rtbbs(s)->conversation.talk_lost)) {
         rtbbs(s)->conversation.talk_target=0;rtbbs(s)->conversation.talk_select=0;rtbbs(s)->conversation.talk_lost=0;
-        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_TALK_END))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_TALK_END,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_TALK_END):"CHAT TALK CLOSED\r\n");
         chat_prompt(s);return;
     }
@@ -269,7 +272,8 @@ void session_impl_chat_input(Session *s,char *line) {
     }
     if(!strcmp(line,"//") || !strcmp(line,"/LEAVE") || !strcmp(line,"/QUIT")) {
         int quit=!strcmp(line,"/QUIT");rtbbs(s)->conversation.talk_target=rtbbs(s)->conversation.reply_target=0;rtbbs(s)->conversation.talk_select=rtbbs(s)->conversation.talk_lost=0;rtbbs(s)->conversation.chatting=0;chat_leave(s->core.id);
-        if(!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_CHAT_EXIT))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_CHAT_EXIT,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.enabled?ui_text(&rtbbs(s)->presentation.ui,MSG_CHAT_EXIT):"CHAT CLOSED\r\n");
         if(quit) { session_rtbbs_command(s,"QUIT");return; }
         if(rtbbs(s)->presentation.ui.enabled)session_impl_show_menu(s,1);
