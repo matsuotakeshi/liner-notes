@@ -166,12 +166,15 @@ int zhost_pump(ZHost *h,int (*write_bytes)(void *,const unsigned char *,size_t),
         }
     }
     if(now-h->started>(h->idle>600000?h->idle:600000)) { h->recovery=5;return -1; }
-    if(h->exited && h->eof && (!h->personal || h->control_eof)) {
-        int ok=h->done==1 && WIFEXITED(h->status) && WEXITSTATUS(h->status)==0;
-        h->personal_ok=h->personal && ok;
-        return ok?1:-1;
-    }
-    return 0;
+    if(!h->exited || !h->eof)return 0;
+    if(h->waiting)return -1; /* The helper exited with an unanswered request. */
+    /* Wire EOF does not drain the separate control socket. A progress record
+     * can consume this pump iteration while the final receipt is still queued.
+     * Personal transfers also check for unexpected bytes after their receipt. */
+    if(!h->control_eof && (!h->done || h->personal))return 0;
+    int ok=h->done==1 && WIFEXITED(h->status) && WEXITSTATUS(h->status)==0;
+    h->personal_ok=h->personal && ok;
+    return ok?1:-1;
 }
 const char *zhost_personal_payload(ZHost *h,size_t *size) {
     *size=h->personal_size;

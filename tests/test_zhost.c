@@ -81,6 +81,7 @@ int main(void) {
     }
     queued_receipt(path,"DONE OK 41 4294967296\\n",0,1,0);
     queued_receipt(path,"DONE FAIL TIMEOUT\\n",0,-1,5);
+    queued_receipt(path,"ADMIN\\n",0,-1,0);
     queued_receipt(path,"",0,-1,0);
     queued_receipt(path,"DONE OK 41 4294967296",0,-1,0);
     queued_receipt(path,"DONE OK 41 4294967296\\n",1,-1,0);
