@@ -1408,6 +1408,43 @@ def check_charset_resources(root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
+def check_rtbbs_three_notices(root):
+    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "reader"):
+            with closing(Raw(server.port)) as member:
+                auth(member, name, create=True)
+    put(root, "admins", "1\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    for lang in ("ja", "en"):
+        directory = f"ui/rtbbs/{lang}"
+        put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
+        put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
+            f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n")
+        put(local, directory + "/menus/editor-body-prompt.txt", "Body fixture> ")
+        put(local, directory + "/menus/article-more.txt", "Continue fixture> ")
+        put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
+        with closing(Server(runtime, board, members=members, admins=admins, menu=True,
+                            telnet=True, language=lang, options=options)) as server:
+            for name in ("operator", "reader"):
+                with closing(Client(server.port)) as client:
+                    marker = f"Operator commands {lang}".encode()
+                    assert marker not in client.until()
+                    client.cmd("LOGIN " + name, b"> ")
+                    assert (marker in client.cmd(PASSWORD)) == (name == "operator")
+                    if name == "operator":
+                        continue
+                    client.cmd("PAGER SIZE 80 7")
+                    client.cmd("PAGER ON")
+                    for cancel in ("Q", "/CANCEL"):
+                        client.cmd("HELP READ", b"Continue fixture> ")
+                        assert f"Closed {lang}".encode() in client.cmd(cancel)
+                    client.cmd("SYSOPMAIL notice", b"Body fixture> ")
+                    reply = client.cmd("/SAVE", b"Body fixture> ")
+                    assert f"Cannot save {lang}".encode() in reply
+    print("PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages")
+
+
 def check_charset_transport_notices(root):
     local = root / "local"
     put(local, "common/en/messages.txt",
@@ -2378,6 +2415,9 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
     initial = connect(["--display-dir", str(defaults), "--menu", "--telnet", "--lang", language])
     assert title.encode() in initial and b"LANG LIST" in initial, initial
     assert b"[ADMIN_MENU]" not in initial and b"DELETEUSER" not in initial, initial
+
+with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
+    check_rtbbs_three_notices(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-display-charset-") as folder:
     check_submenu_charset(Path(folder))

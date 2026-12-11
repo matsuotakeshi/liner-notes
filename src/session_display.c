@@ -231,7 +231,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                                              (screen>=DISPLAY_RT_CHAT_RECEIVE && screen<=DISPLAY_RT_CHAT_SETTINGS_END)))));
     if(ui.editing && !editor_screen && !editor_talk)return 0;
     if((editor_screen || editor_talk) && *s->connection.connector_token)return 0;
-    if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
+    if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_RT_LOGIN_ADMIN || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
         screen==DISPLAY_ADMIN_CONNECTION_ROW || screen==DISPLAY_ADMIN_CONNECTIONS_FOOTER ||
         screen==DISPLAY_HELP_ADMIN || screen==DISPLAY_HELP_ADMIN_CONNECTIONS || screen==DISPLAY_HELP_ADMIN_FILES ||
         screen==DISPLAY_HELP_ADMIN_MEMBERS || screen==DISPLAY_HELP_ADMIN_BOARDS || screen==DISPLAY_HELP_ADMIN_STORAGE ||

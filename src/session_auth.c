@@ -190,7 +190,10 @@ int session_impl_password_prompt_result(Session *s,const BoardResult *completion
 int session_impl_account_flags_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(completion->service_action=='p') { rtbbs(s)->auth.reset_target=completion->service_number;rtbbs(s)->auth.password_mode='p'; }
-    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled && s->core.admin)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_ADMIN));
+    if(completion->auth>0 && rtbbs(s)->presentation.ui.enabled && s->core.admin) {
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_RT_LOGIN_ADMIN,NULL);
+        else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_ADMIN));
+    }
 
     return 0;
 }

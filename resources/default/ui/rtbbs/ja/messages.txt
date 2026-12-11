@@ -42,3 +42,5 @@ GUIDE_RT_ERR_VAULT_LIMIT=保管庫の履歴または容量の上限に達しま�
 GUIDE_RT_ERR_AUDIT_CURSOR=履歴番号を確認してください。AUDITで最新の履歴を表示できます。
 GUIDE_RT_ERR_AUDIT_FILTER=指定した操作者が見つかりません。ACTORはログイン名、ACTORIDは会員IDです。
 GUIDE_RT_ERR_MEMBER_NUMBER=会員IDは1〜999999の数字で指定してください。
+GUIDE_RT_HELP_CLOSED=ヘルプを閉じました。
+GUIDE_RT_SYSOP_MAIL_NO_DRAFT=SYSOPMAILでは下書き保存を利用できません。

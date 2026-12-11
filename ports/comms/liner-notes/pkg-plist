@@ -1242,6 +1242,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/gather-more.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/gather-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/handle-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/login-admin.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/mail-date.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/mail-delete-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/mail-prompt.txt
@@ -1488,6 +1489,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/gather-more.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/gather-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/handle-prompt.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/login-admin.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/mail-date.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/mail-delete-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/mail-prompt.txt

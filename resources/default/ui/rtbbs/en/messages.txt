@@ -42,3 +42,5 @@ GUIDE_RT_ERR_VAULT_LIMIT=The vault history or storage limit has been reached.
 GUIDE_RT_ERR_AUDIT_CURSOR=Check the history sequence number. Use AUDIT for the latest entries.
 GUIDE_RT_ERR_AUDIT_FILTER=Actor not found. Use a login name with ACTOR or a member ID with ACTORID.
 GUIDE_RT_ERR_MEMBER_NUMBER=Specify a member ID from 1 to 999999.
+GUIDE_RT_HELP_CLOSED=Help closed.
+GUIDE_RT_SYSOP_MAIL_NO_DRAFT=SYSOPMAIL does not save drafts.

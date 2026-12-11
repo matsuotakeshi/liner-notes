@@ -78,7 +78,15 @@ void session_impl_command(Session *s,char *line) {
     if(rtbbs(s)->presentation.page[0]) {
         if(rtbbs(s)->reading.reader.active && (!strcmp(line,"F") || !strcmp(line,"f"))) { session_impl_queue_text(s,rtbbs(s)->presentation.page+rtbbs(s)->presentation.page_offset);session_impl_page_clear(s);rtbbs(s)->reading.reader.automatic=1;return; }
         if(!*line) session_impl_page_next(s);
-        else if(!strcmp(line,"Q") || !strcmp(line,"q") || !strcmp(line,"/CANCEL")) { int help=rtbbs(s)->presentation.help_page; rtbbs(s)->reading.reader.active=0;if(!help)rtbbs(s)->reading.check.active=0; session_impl_page_clear(s); if(help) session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_CLOSED)); else session_impl_emit(s,rtbbs(s)->editor.editing?"PREVIEW CLOSED\r\n":"CANCELLED\r\n"); }
+        else if(!strcmp(line,"Q") || !strcmp(line,"q") || !strcmp(line,"/CANCEL")) {
+            int help=rtbbs(s)->presentation.help_page;
+            rtbbs(s)->reading.reader.active=0;
+            if(!help)rtbbs(s)->reading.check.active=0;
+            session_impl_page_clear(s);
+            if(!help)session_impl_emit(s,rtbbs(s)->editor.editing?"PREVIEW CLOSED\r\n":"CANCELLED\r\n");
+            else if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_HELP_CLOSED,NULL);
+            else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_CLOSED));
+        }
         else if(!strcmp(line,"PAGER OFF") || !strcmp(line,"OFF")) { rtbbs(s)->presentation.pager_enabled=0; session_impl_queue_text(s,rtbbs(s)->presentation.page+rtbbs(s)->presentation.page_offset); session_impl_page_clear(s); session_impl_emit(s,"PAGER OFF\r\n"); }
         else session_rtbbs_page_prompt(s);
         session_impl_prompt(s); return;

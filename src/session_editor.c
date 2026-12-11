@@ -80,7 +80,11 @@ int session_impl_editor_input(Session *s,char *line) {
         if(!strcmp(line,"/SAVE") || ((rtbbs(s)->editor.draft.op=='Y' || rtbbs(s)->editor.draft.op==')' || rtbbs(s)->editor.draft.op=='(') && !strcmp(line,"."))) {
             if(rtbbs(s)->editor.draft.op=='Y') { if(strlen(rtbbs(s)->editor.draft.body)>8192) { session_impl_emit(s,"ERR profile text\r\n");return 1; }BoardRequest q=rtbbs(s)->editor.draft;snprintf(q.body,sizeof(q.body),"%.48s|%.8192s",rtbbs(s)->editor.draft.title,rtbbs(s)->editor.draft.body);session_impl_submit(s,&q);return 1; }
             if(rtbbs(s)->editor.draft.op=='(' || rtbbs(s)->editor.draft.op==')') { session_impl_submit(s,&rtbbs(s)->editor.draft);return 1; }
-            if(rtbbs(s)->editor.draft.op=='?') { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_NO_DRAFT));return 1; }
+            if(rtbbs(s)->editor.draft.op=='?') {
+                if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_NO_DRAFT,NULL);
+                else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_NO_DRAFT));
+                return 1;
+            }
             if(rtbbs(s)->editor.draft.op=='m') { rtbbs(s)->editor.draft.action='W';rtbbs(s)->editor.draft.mail_revision=rtbbs(s)->mail_state.mail_revision;session_impl_mail_submit(s,&rtbbs(s)->editor.draft);return 1; }
             if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n"); return 1; }
             rtbbs(s)->editor.draft.op='w'; rtbbs(s)->editor.draft.cursor=rtbbs(s)->editor.draft_revision; session_impl_submit(s,&rtbbs(s)->editor.draft); return 1;

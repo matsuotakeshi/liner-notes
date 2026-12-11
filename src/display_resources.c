@@ -287,6 +287,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RT_MEMBERS_FOOTER]="reports/members-footer.txt",
     [DISPLAY_RT_ROLE_GUEST]="reports/role-guest.txt", [DISPLAY_RT_ROLE_MEMBER]="reports/role-member.txt",
     [DISPLAY_RT_ROLE_ADMIN]="reports/role-admin.txt",
+    [DISPLAY_RT_LOGIN_ADMIN]="menus/login-admin.txt",
     [DISPLAY_RT_AUDIT_HEADING]="reports/audit-heading.txt",
     [DISPLAY_RT_AUDIT_ROW]="reports/audit-row.txt",
     [DISPLAY_RT_AUDIT_FOOTER]="reports/audit-footer.txt",
@@ -1362,7 +1363,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_GATHER_MORE || screen==DISPLAY_GATHER_PROMPT ||
         screen==DISPLAY_FILE_BOARD_GUIDE_EDIT || screen==DISPLAY_BATCH_STATUS || screen==DISPLAY_BATCH_STATUS_ROW ||
         screen==DISPLAY_TRANSFER_BATCH_ERROR || screen==DISPLAY_TRANSFER_BATCH_COMPLETE || screen==DISPLAY_VAULT_UPDATED ||
-        (screen>=DISPLAY_RTBBS_FILE_COPIED && screen<=DISPLAY_RT_ROLE_ADMIN) ||
+        (screen>=DISPLAY_RTBBS_FILE_COPIED && screen<=DISPLAY_RT_LOGIN_ADMIN) ||
         (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
         (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
         screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
