@@ -1982,7 +1982,7 @@ def notice_keys(path):
     return {line.partition("=")[0] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("GUIDE_")}
 
-guide_def = defaults.parents[1] / "src/locales/display_guides.def"
+guide_def = defaults.parents[1] / "src/display_guides.def"
 guide_ids = {"GUIDE_" + line[len("DISPLAY_GUIDE("):-1]
              for line in guide_def.read_text(encoding="utf-8").splitlines()
              if line.startswith("DISPLAY_GUIDE(")}
@@ -1992,6 +1992,13 @@ for catalog in defaults.glob("**/en/messages.txt"):
     assert en_ids == notice_keys(catalog.parent.parent / "ja/messages.txt"), catalog
     seen.update(en_ids)
 assert guide_ids == seen, sorted(guide_ids ^ seen)
+with tempfile.TemporaryDirectory(prefix="ln-panel-syntax-") as folder:
+    site = Path(folder)
+    panel = "ui/mmm/en/panels/mail.txt"
+    for body in ("Mail\n${USER_NAME}~Member\n", "Mail\nInvalid row\n"):
+        put(site, panel, body)
+        result = validate(["--display-local-dir", str(site)])
+        assert result.returncode == 2 and b"panels/mail.txt:2" in result.stderr, result.stderr
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
 with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:

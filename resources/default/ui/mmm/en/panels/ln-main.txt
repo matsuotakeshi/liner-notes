@@ -1,0 +1,6 @@
+MMM / Liner Notes extensions
+LN SIGNATURE~Signature~LN PROFILE [ID]~Profile
+LN TALK~Line conference~LN GAMES~Games
+@IF HAS_CHAT@LN ONLINE~Connections~LN CALL REASON~Call SYSOP@ENDIF@
+@IF HAS_CHAT@LN TELEGRAM ON|OFF~Receive telegrams@ENDIF@
+@IF CAN_MANAGE_MENU@LN MANAGE~Management@ENDIF@

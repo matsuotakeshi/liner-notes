@@ -50,68 +50,70 @@ static void big_model_rule(Session *s,unsigned width) {
     session_impl_queue_text(s,rule);
 }
 
-static void big_model_frame(Session *s,const SessionMenuItem *items,unsigned count) {
-    const int japanese=mmm_state(s)->language==LANGUAGE_JA;
-    const unsigned available=big_model_width(s);
-    const unsigned frame=available<74?available:74;
+/* keys and translated labels have already passed the panel bounds check.
+ * Use measured cells for layout and emit each item separately so combining
+ * characters cannot overflow a byte buffer sized in display columns. */
+static void big_model_frame(Session *s,DisplayScreen screen) {
+    char text[8192],*title=NULL;
+    SessionPanelRow rows[48]={0};
+    const SessionMenuItem *items[96];
+    size_t count=0,nrows=0;
+    if(!session_display_render_menu(s,screen,NULL,0,text,sizeof(text)) ||
+       !session_menu_panel_rows(text,rows,&nrows,48,&title)) {
+        session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+        return;
+    }
+    unsigned frame=big_model_width(s);
+    if(frame>74)frame=74;
     unsigned widest=0;
-    for(unsigned i=0;i<count;i++) {
-        const unsigned cells=3+strlen(items[i].key)+terminal_text_width(japanese?items[i].ja:items[i].en);
-        if(cells>widest)widest=cells;
-    }
-
-    unsigned columns=3;
-    while(columns>1 && (frame-4-2*(columns-1))/columns<widest)columns--;
-    const unsigned rows=(count+columns-1)/columns;
-    const unsigned stride=(frame-4-2*(columns-1))/columns+2;
-    big_model_rule(s,frame);
-    for(unsigned row=0;row<rows;row++) {
-        char line[4*74+3],*out=line;
-        unsigned used=2;
-        memcpy(out,"| ",2);out+=2;
-        for(unsigned column=0;column<columns;column++) {
-            const unsigned index=column*rows+row;
-            const unsigned space=column+1<columns?stride:frame-1-used;
-            unsigned cell=0;
-            if(index<count) {
-                const SessionMenuItem *item=&items[index];
-                const char *label=japanese?item->ja:item->en;
-                const unsigned key=3+strlen(item->key);
-                const unsigned limit=space-(column+1<columns?2:1)-key;
-                size_t bytes=terminal_wrap_prefix(label,strlen(label),limit);
-                out+=sprintf(out,"[%s] %.*s",item->key,(int)bytes,label);
-                cell=key+terminal_text_width(out-bytes);
-            }
-            unsigned pad=space-cell;
-            memset(out,' ',pad);out+=pad;
-            used+=cell+pad;
+    for(size_t i=0;i<nrows;i++)
+        for(unsigned col=0;col<2;col++) {
+            const SessionMenuItem *item=&rows[i].items[col];
+            if(!item->key)continue;
+            items[count++]=item;
+            unsigned cells=3+terminal_text_width(item->key)+terminal_text_width(item->en);
+            if(cells>widest)widest=cells;
         }
-        memcpy(out,"|\r\n",4);
-        session_impl_queue_text(s,line);
+    session_menu_wrap(s,title);
+    big_model_rule(s,frame);
+    if(widest>frame-4) {
+        for(size_t i=0;i<count;i++) {
+            char entry[256];
+            snprintf(entry,sizeof(entry),"[%s] %s",items[i]->key,items[i]->en);
+            session_menu_wrap(s,entry);
+        }
+    } else {
+        unsigned columns=3;
+        while(columns>1 && (frame-4-2*(columns-1))/columns<widest)columns--;
+        unsigned stride=(frame-4-2*(columns-1))/columns+2;
+        size_t height=(count+columns-1)/columns;
+        for(size_t row=0;row<height;row++) {
+            unsigned used=2;
+            session_impl_queue_text(s,"| ");
+            for(unsigned col=0;col<columns;col++) {
+                size_t index=col*height+row;
+                unsigned space=col+1<columns?stride:frame-1-used,cells=0;
+                if(index<count) {
+                    char entry[256];
+                    snprintf(entry,sizeof(entry),"[%s] %s",items[index]->key,items[index]->en);
+                    session_impl_queue_text(s,entry);
+                    cells=terminal_text_width(entry);
+                }
+                char padding[75];
+                memset(padding,' ',space-cells);padding[space-cells]=0;
+                session_impl_queue_text(s,padding);
+                used+=space;
+            }
+            session_impl_queue_text(s,"|\r\n");
+        }
     }
     big_model_rule(s,frame);
-}
-
-/* The Perl example reads down each column. At 80 columns the three
- * four-item groups fit the sample's 74-cell frame. */
-static void big_model_main_frame(Session *s) {
-    static const SessionMenuItem items[]={
-        {"B","SIGs and boards","掲示板・SIG"},{"C","Chat","チャット"},
-        {"E","Exit","終了"},{"H","Help","ヘルプ"},
-        {"M","Mailbox","メールボックス"},{"N","New articles","新着記事探索"},
-        {"O","New headlines","新着見出し"},{"P","Program library","ファイル保管庫"},
-        {"T","Telegram","電報"},{"U","Terminal settings","端末環境設定"},
-        {"W","Connections","接続者一覧"},{"X","Explore all SIGs","全SIG探索"}
-    };
-    big_model_frame(s,items,sizeof(items)/sizeof(items[0]));
 }
 
 void big_model_menu(Session *s,int requested) {
     const BigModelUi *ui=big_view(s);
     if(!s->core.user) {
-        session_menu_wrap(s,ui->shared.language==LANGUAGE_JA?
-                          "BIG-Model | 会員IDを入力してください。入会は REGISTER ID。":
-                          "BIG-Model | Enter your ID. REGISTER ID to apply.");
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
         return;
     }
     if(ui->quiet && !requested)return;
@@ -119,77 +121,18 @@ void big_model_menu(Session *s,int requested) {
     switch(ui->shared.screen) {
     case MAIN_SCREEN:
         if(mmm_custom_main(s))return;
-        mmm_say(s,"BIG-Model | Main\r\n","BIG-Model | 主メニュー\r\n");
-        big_model_main_frame(s);
-        mmm_say(s,"\r\nLiner Notes extensions\r\n","\r\nLiner Notes拡張\r\n");
-        SESSION_MENU_ITEMS(s,2,{"+","Extensions","拡張メニュー"},{"TOPIC","Short notices","短文伝言板"},
-            {"N resume","Resume suspended exploration","中断した探索を再開"});
+        big_model_frame(s,DISPLAY_PANEL_BIG_MAIN);
+        session_display_menu_or_notice(s,DISPLAY_BIG_MAIN_GUIDE,NULL);
         mmm_extensions_hint(s);
         session_ui_menu_hint(s);
         break;
-    case NOTES_SCREEN:
-        SESSION_MENU_ITEMS(s,2,{"NUM","Select","番号で選択"},{"L","More SIGs","続き"},
-            {"0","Up or back","上位・戻る"},{"/","Main menu","主メニュー"});
+    case TERM_SCREEN:
+        big_model_frame(s,DISPLAY_PANEL_BIG_SETTINGS);
+        session_display_menu_or_notice(s,DISPLAY_BIG_SETTINGS_GUIDE,NULL);
         break;
-    case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
-        if(ui->shared.screen==OPEN_SCREEN) {
-            SESSION_MENU_ITEMS(s,3,{"A","Reply","返信"},{"N / Enter","Next","次の記事"},{"P","Previous","前の記事"});
-            if(ui->shared.note_parent)SESSION_MENU_ITEMS(s,2,{"G","Read parent","返信元"});
-        } else {
-            SESSION_MENU_ITEMS(s,2,{"N","Unread here","この板の未読"},{"X","Unread in SIG","配下の未読"});
-        }
-        SESSION_MENU_ITEMS(s,3,{"R [NUM]","List or read","一覧・本文"},{"L","List / more","一覧・続き"},
-            {"W","Write","新規投稿"},{"S TERM","Find","検索"},
-            {"!","Telegram","電報"},{"0","Back","戻る"},{"/","Main menu","主メニュー"});
-        if(ui->shared.board_has_children)SESSION_MENU_ITEMS(s,3,{"B","Child boards","配下のボード"});
-        break;
-    case NEW_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"NUM / R NUM","Read","本文"},{"Enter","Read next","次の記事"},
-            {"L","More","続き"},{"Q","Suspend","中断"},{"!","Telegram","電報"},{"0","Back","戻る"});
-        break;
-    case MAIL_SCREEN:
-        session_menu_heading(s,"BIG-Model | Mailbox","BIG-Model | メールボックス");
-        SESSION_MENU_ITEMS(s,2,{"R [NUM]","Inbox / read","受信一覧・本文"},{"W USER","Send","送信"},
-            {"N","Unread","未読"},{"A NUM","Reply","返信"},{"L","More","続き"},{"0","Back","戻る"},
-            {"K NUM confirm","Delete","削除"});
-        mmm_say(s,"\r\nLiner Notes extensions\r\n","\r\nLiner Notes拡張\r\n");
-        SESSION_MENU_ITEMS(s,2,{"FIND","Find mail","メール検索"},{"FILES","Attachments","添付一覧"},
-            {"UPLOAD","Attach a file","ファイル添付"},{"GET / GETALL","Get attachments","添付取得"},
-            {"RESUME","Resume mail draft","メール下書き再開"},
-            {"RESUMEBATCH","Resume batch upload","一括添付再開"});
-        mmm_extensions_hint(s);
-        break;
-    case FILER_SCREEN:
-        session_menu_heading(s,"BIG-Model | Program library","BIG-Model | ファイル保管庫");
-        SESSION_MENU_ITEMS(s,2,{"L","List","一覧"},{"S PATTERN","Find","検索"},{"I NUM","Details","詳細"},
-            {"D NUM","Download","取得"},{"U [DESC]","Upload","登録"},{"R","Resume","再開"},{"0","Back","戻る"});
-        mmm_say(s,"\r\nLiner Notes extensions\r\n","\r\nLiner Notes拡張\r\n");
-        SESSION_MENU_ITEMS(s,2,{"CD / DIRS","Directories","保存先"},{"PROTOCOL","Protocol","転送方式"},
-            {"ADD / BATCH","Batch download","一括取得"},{"PUTBATCH","Batch upload","一括登録"},{"UNLOCK","Unlock","ロック解除"});
-        mmm_extensions_hint(s);
-        break;
-    case CHAT_SCREEN:
-        session_display_menu_or_notice(s,DISPLAY_GUIDE_CHAT_INPUT,NULL);
-        SESSION_MENU_ITEMS(s,2,{"!","Telegram","電報"},{"/who","Online","接続一覧"},{"/leave","Back","戻る"});
-        break;
-    case TERM_SCREEN: {
-        static const SessionMenuItem settings[]={
-            {"1","Menu mode","メニュー表示量"},{"2","Password","パスワード"},
-            {"3","Profile","プロフィール"},{"4","Members","会員一覧"},
-            {"5","Temporary date","探索日時仮設定"},{"6","Set scan list","探索対象登録"},
-            {"7","Show scan list","探索リスト"},{"8","Show defaults","既定の探索対象"},
-            {"9","Receive telegrams","電報受信"},{"10","Transfer protocol","転送方式"}
-        };
-        mmm_say(s,"BIG-Model | Terminal settings\r\n","BIG-Model | 端末環境設定\r\n");
-        big_model_frame(s,settings,sizeof(settings)/sizeof(settings[0]));
-        SESSION_MENU_ITEMS(s,2,{"6 #NUM ... / RESET","Set/reset list","探索対象登録・解除"},
-            {"9 ON / OFF","Telegram setting","電報設定"},{"10 PROTOCOL","Protocol setting","転送方式設定"});
-        SESSION_MENU_ITEMS(s,2,{"LANG","Language","言語"},{"SIZE","Terminal size","端末サイズ"},
-            {"SET","Preferences","個人設定"},{"SAVE / LOAD","Save / load","保存・読込"},{"0","Back","戻る"});
-        break;
-    }
-    case GAMES_SCREEN:
-        SESSION_MENU_ITEMS(s,3,{"NUM","Play","番号で起動"},{"Enter","List","一覧"},{"0","Back","戻る"});
+    case NOTES_SCREEN: case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
+    case NEW_SCREEN: case MAIL_SCREEN: case FILER_SCREEN: case CHAT_SCREEN: case GAMES_SCREEN:
+        session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
         break;
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
@@ -205,9 +148,7 @@ void big_model_help(Session *s,const char *topic) {
     (void)topic;
     big_model_menu(s,1);
     if(big_view(s)->shared.screen==MAIN_SCREEN)
-        session_menu_wrap(s,mmm_state(s)->language==LANGUAGE_JA?
-                          "H / ? ヘルプ。旧A/D/L/Q/Zの機能は利用できません。":
-                          "H / ? shows this menu. Legacy A/D/L/Q/Z are unavailable.");
+        session_display_menu_or_notice(s,DISPLAY_UI_HELP_DETAILS,NULL);
 }
 
 

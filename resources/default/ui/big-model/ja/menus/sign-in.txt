@@ -1,0 +1,1 @@
+BIG-Model | 会員IDを入力してください。入会は REGISTER ID。

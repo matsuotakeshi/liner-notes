@@ -67,7 +67,7 @@ void vs_menu(Session *s,int requested) {
     const MmmUi *m=&u->common;
     if(m->input!=INPUT_NONE || u->automatic)return;
     if(!s->core.user) {
-        mmm_say(s,"VS style | LOGIN ID / REGISTER ID\r\n","VS風 | LOGIN 会員ID / REGISTER 入会\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_VS_SIGN_IN,NULL);
         return;
     }
     if(u->quiet && !requested)return;
@@ -231,7 +231,7 @@ static void next_board(Session *s) {
     else {
         home(s);
         if(!session_display_emit(s,DISPLAY_NEWS_COMPLETE))
-            mmm_say(s,"News complete.\r\n","ニュース巡回を終了しました。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_VS_NEWS_COMPLETE,NULL);
     }
 }
 

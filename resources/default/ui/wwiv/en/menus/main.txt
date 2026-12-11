@@ -1,4 +1,4 @@
-@STYLE TITLE@WWIV / Liner Notes  [BBS]@RESET@
+@IF TITLE_EMPHASIS@@BOLD@@ELSE@@STYLE TITLE@@ENDIF@WWIV / Liner Notes  [BBS]@RESET@
   N       New across boards@COL 34@  *       Message boards
   S / ST  Read / titles@COL 34@  R ID    Withdraw own post
   Q       New on this board@COL 34@  P       Post a message

@@ -1,0 +1,3 @@
+NUM / R NUM  Read@COL 36:72@Enter  Read next
+L  More@COL 36:72@Q  Suspend
+!  Telegram@COL 36:72@0  Back

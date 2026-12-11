@@ -332,6 +332,8 @@ LINER_NOTES_OPTIONS="--telnet --menu --lang ja --bind 127.0.0.1 --timezone Asia/
 
 局固有の表示ディレクトリに、変更する言語と画面に対応するファイルを作成します。例えばVSの英語の操作説明は `ui/vs/en/help/ui-commands.txt`、UI選択の共通見出しは `common/ja/menus/ui-selection.txt` です。見出しでは `${UI_NAME}`、`${UI_POLICY}`、`${DEFAULT_UI}` を利用できます。
 
+MMMの枠付き画面の項目は例えば `ui/mmm/ja/panels/mail.txt` で編集します。1行目は見出し、以降は `キー~説明` の1組または2組です。2列の例は `inbox~受信一覧~send USER~新規送信` です。単独の `-` は項目グループを区切ります。細い端末用のメール画面は `mail-compact.txt` を使います。項目の表示条件には `@IF IS_ADMIN@` などを指定できます。会員名や自由入力を参照する変数はこの形式には使用できません。
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値

@@ -1,0 +1,24 @@
+KTBBS | Main
+-~Messages
+N~News
+R~Read
+M~Mail
+E~Write
+K~Withdraw
+#~Status
+-~Information
+A~Apply
+H~Help
+U~Members
+L~History
+O~Profile
+Y~System
+-~Other services
+G~Goodbye
+I~Terminal
+W~Who
+C~Chat
+T~Telegram
+F~Files
+X~Expert
+!~Liner Notes

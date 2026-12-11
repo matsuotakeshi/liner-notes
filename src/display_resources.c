@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=196, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=199, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -109,6 +109,66 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_SHARED_MANAGE]="prompts/manage.txt",
     [DISPLAY_GATHER_PROMPT]="menus/gather-prompt.txt",
     [DISPLAY_GATHER_MORE]="menus/gather-more.txt",
+    [DISPLAY_PANEL_MAIL]="panels/mail.txt",
+    [DISPLAY_PANEL_MAIL_COMPACT]="panels/mail-compact.txt",
+    [DISPLAY_PANEL_FILES]="panels/files.txt",
+    [DISPLAY_PANEL_FILES_COMPACT]="panels/files-compact.txt",
+    [DISPLAY_PANEL_BOARDS]="panels/boards.txt",
+    [DISPLAY_PANEL_BOARD]="panels/board.txt",
+    [DISPLAY_PANEL_SETTINGS]="panels/settings.txt",
+    [DISPLAY_PANEL_CHAT]="panels/chat.txt",
+    [DISPLAY_PANEL_GAMES]="panels/games.txt",
+    [DISPLAY_PANEL_EDITOR]="panels/editor.txt",
+    [DISPLAY_PANEL_LN_MAIL]="panels/ln-mail.txt",
+    [DISPLAY_PANEL_LN_FILES]="panels/ln-files.txt",
+    [DISPLAY_PANEL_LN_MAIN]="panels/ln-main.txt",
+    [DISPLAY_PANEL_MANAGEMENT]="panels/management.txt",
+    [DISPLAY_PANEL_SELECTOR]="panels/selector.txt",
+    [DISPLAY_PANEL_MAIN]="panels/main.txt",
+    [DISPLAY_MMM_SETTINGS_HELP]="help/settings-commands.txt",
+    [DISPLAY_PANEL_KT_MAIN]="panels/kt-main.txt",
+    [DISPLAY_PANEL_KT_BOARD]="panels/kt-board.txt",
+    [DISPLAY_PANEL_KT_FILE]="panels/kt-file.txt",
+    [DISPLAY_PANEL_KT_CHAT]="panels/kt-chat.txt",
+    [DISPLAY_PANEL_BIG_MAIN]="panels/big-main.txt",
+    [DISPLAY_PANEL_BIG_SETTINGS]="panels/big-settings.txt",
+    [DISPLAY_BIG_MAIN_GUIDE]="menus/big-main-guide.txt",
+    [DISPLAY_BIG_SETTINGS_GUIDE]="menus/big-settings-guide.txt",
+    [DISPLAY_WWIV_TIME_LEFT]="notices/time-left.txt",
+    [DISPLAY_DIALOG_PASSWORD_CHANGED]="notices/service-password-changed.txt",
+    [DISPLAY_DIALOG_PASSWORD_NOT_CHANGED]="notices/password-not-changed.txt",
+    [DISPLAY_DIALOG_MAIL_ARRIVAL]="notices/mail-arrival.txt",
+    [DISPLAY_DIALOG_CHAT_CLOSED]="notices/chat-closed.txt",
+    [DISPLAY_DIALOG_SESSION_REVOKED]="notices/session-revoked.txt",
+    [DISPLAY_DIALOG_MAIL_UNAVAILABLE]="notices/service-mail-unavailable.txt",
+    [DISPLAY_DIALOG_APPLICATION_RECEIVED]="notices/application-received.txt",
+    [DISPLAY_DIALOG_UI_SAVED]="notices/ui-saved.txt",
+    [DISPLAY_DIALOG_OPERATION_UNAVAILABLE]="notices/operation-unavailable.txt",
+    [DISPLAY_DIALOG_AUTH_DENIED]="notices/auth-denied.txt",
+    [DISPLAY_DIALOG_LOG_OUT_FIRST]="notices/log-out-first.txt",
+    [DISPLAY_DIALOG_MASH_NAVIGATION]="notices/mash-navigation.txt",
+    [DISPLAY_DIALOG_ADMIN_REQUIRED]="notices/admin-required.txt",
+    [DISPLAY_DIALOG_INVALID_APPLICATION_FIELD]="notices/invalid-application-field.txt",
+    [DISPLAY_DIALOG_PASSWORD_LENGTH]="notices/service-password-length.txt",
+    [DISPLAY_DIALOG_INVALID_BOARD]="notices/invalid-board.txt",
+    [DISPLAY_DIALOG_REQUEST_UNAVAILABLE]="notices/request-unavailable.txt",
+    [DISPLAY_DIALOG_TRY_AGAIN]="notices/try-again.txt",
+    [DISPLAY_DIALOG_SERVICE_COMMANDS]="notices/service-commands.txt",
+    [DISPLAY_DIALOG_MASH_MANUAL]="notices/mash-manual.txt",
+    [DISPLAY_DIALOG_CONFERENCE_ACK]="notices/conference-ack.txt",
+    [DISPLAY_DIALOG_EMPTY_CONFERENCE]="notices/empty-conference.txt",
+    [DISPLAY_DIALOG_MORE_CONFERENCE_LINES]="notices/more-conference-lines.txt",
+    [DISPLAY_DIALOG_MORE_ROOMS]="notices/more-rooms.txt",
+    [DISPLAY_DIALOG_BIG_CONNECTIONS]="notices/big-connections.txt",
+    [DISPLAY_DIALOG_WANI_MAIL_HEADING]="notices/wani-mail-heading.txt",
+    [DISPLAY_DIALOG_PERSONAL_PROTOCOL]="notices/personal-protocol.txt",
+    [DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE]="notices/personal-xmodem-size.txt",
+    [DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL]="notices/single-file-protocol.txt",
+    [DISPLAY_DIALOG_RESUME_PROTOCOL]="notices/resume-protocol.txt",
+    [DISPLAY_DIALOG_INVALID_ARGUMENT]="notices/invalid-argument.txt",
+    [DISPLAY_DIALOG_VS_NEWS_COMPLETE]="notices/vs-news-complete.txt",
+    [DISPLAY_DIALOG_VS_SIGN_IN]="notices/vs-sign-in.txt",
+    [DISPLAY_DIALOG_WWIV_NEWS_COMPLETE]="notices/wwiv-news-complete.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -491,7 +551,7 @@ static const char *const message_names[]={
     "THEME_SELECTED","THEME_LIST","THEME_ERROR","THEME_SAVED","THEME_RESET","THEME_SAVE_ERROR",
     "ERROR_COMMAND","ERROR_LOGIN","ERROR_ADMIN","ERROR_FEATURE",
 #define DISPLAY_GUIDE(name) "GUIDE_" #name,
-#include "locales/display_guides.def"
+#include "display_guides.def"
 #undef DISPLAY_GUIDE
 };
 _Static_assert(DISPLAY_SCREEN_COUNT-DISPLAY_LANGUAGE_CHANGED==sizeof(message_names)/sizeof(*message_names),
@@ -741,6 +801,9 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[193]=(DisplayValue){"UI_NAME",DISPLAY_TEXT,{.text=view->ui}};
     values[194]=(DisplayValue){"UI_POLICY",DISPLAY_TEXT,{.text=view->menu.ui_policy}};
     values[195]=(DisplayValue){"DEFAULT_UI",DISPLAY_TEXT,{.text=view->menu.default_ui}};
+    values[196]=(DisplayValue){"CAN_MANAGE_MENU",DISPLAY_FLAG,{.flag=view->admin || view->sigop}};
+    values[197]=(DisplayValue){"CAN_CHOOSE_UI",DISPLAY_FLAG,{.flag=view->menu.ui_choice}};
+    values[198]=(DisplayValue){"TITLE_EMPHASIS",DISPLAY_FLAG,{.flag=view->menu.title_emphasis}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -980,6 +1043,44 @@ static int store_template(DisplayResources *catalog,DisplayResource *item,const 
     return 1;
 }
 
+static int panel_definition(DisplayScreen screen) {
+    return (screen>=DISPLAY_PANEL_MAIL && screen<=DISPLAY_PANEL_MAIN) ||
+           (screen>=DISPLAY_PANEL_KT_MAIN && screen<=DISPLAY_PANEL_KT_CHAT) ||
+           screen==DISPLAY_PANEL_BIG_MAIN || screen==DISPLAY_PANEL_BIG_SETTINGS;
+}
+
+/* Only fixed display text and boolean conditions may form cells. */
+static int valid_panel(const char *root,const char *path,const char *data,size_t size) {
+    if(!size)return resource_error(root,path,1,"missing panel heading");
+    unsigned line=1;
+    for(size_t pos=0;pos<size;line++) {
+        const char *row=data+pos;
+        size_t n=line_length(row,size-pos),separators=0;
+        if(line>48)return resource_error(root,path,line,"too many panel rows");
+        for(size_t i=0;i<n;i++) {
+            if(row[i]=='$' && i+1<n && row[i+1]=='{')
+                return resource_error(root,path,line,"panel rows accept flags, not value interpolation");
+            if(row[i]=='@') {
+                const char *end=memchr(row+i+1,'@',n-i-1);
+                if(!end)return resource_error(root,path,line,"unterminated panel condition");
+                size_t len=(size_t)(end-(row+i+1));
+                if(!(len>=3 && !memcmp(row+i+1,"IF ",3)) &&
+                   !(len==4 && !memcmp(row+i+1,"ELSE",4)) &&
+                   !(len==5 && !memcmp(row+i+1,"ENDIF",5)))
+                    return resource_error(root,path,line,"expected IF, ELSE or ENDIF");
+                i=(size_t)(end-row);
+            } else if(row[i]=='~')separators++;
+        }
+        if(line==1 && (!n || n>160 || separators))
+            return resource_error(root,path,line,"invalid panel heading");
+        if(line>1 && n && !(n==1 && row[0]=='-') && separators!=1 && separators!=3)
+            return resource_error(root,path,line,"expected one or two key~label pairs");
+        pos+=next_line(row,n,size-pos);
+    }
+    return 1;
+}
+
+
 static int load_resource(DisplayResources *catalog,const char *root,const char *directory,
                          size_t layer,size_t ui,size_t lang,DisplayScreen screen,int stock_only) {
     int messages=files[screen]==NULL;
@@ -992,6 +1093,7 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
     if(read<0 || length>DISPLAY_SOURCE_MAX)
         return resource_error(root,relative,1,"unreadable, oversized or unsafe file");
     if(!read)return 1;
+    if(panel_definition(screen) && !valid_panel(root,relative,bytes,length))return 0;
     if(!messages)return store_template(catalog,slot(catalog,layer,ui,lang,screen),
                                        root,relative,bytes,length,1,0);
     unsigned line=1;
@@ -1025,11 +1127,11 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(screen==DISPLAY_MANAGEMENT_MENU)return strcmp(ui,"mmm")!=0;
     if(screen==DISPLAY_AUTH_PASSWORD_RETRY)return !strcmp(ui,"wani-bbs") || !strcmp(ui,"net-cock");
-    if(!strcmp(ui,"wani-bbs"))return screen==DISPLAY_MANAGEMENT_MENU;
-    if(strcmp(ui,"net-cock"))return 0;
-    return (screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
-           (screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_BATCH_COMPLETE);
+    if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_TRANSFER_READY && screen<=DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
+                              screen==DISPLAY_TRANSFER_PERSONAL_READY))return 1;
+    return !strcmp(ui,"net-cock") && screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_BATCH_COMPLETE;
 }
 
 static int shared_area_prompt(DisplayScreen screen) {
@@ -1045,9 +1147,10 @@ static int shared_area_prompt(DisplayScreen screen) {
 }
 
 static int stock_menu(const char *ui,DisplayScreen screen) {
-    if(!strcmp(ui,"common"))return (screen>=DISPLAY_SHARED_LOGIN_PROMPT && screen<=DISPLAY_SHARED_MANAGE) ||
+    if(!strcmp(ui,"common"))return (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) || screen==DISPLAY_PANEL_MANAGEMENT || (screen>=DISPLAY_SHARED_LOGIN_PROMPT && screen<=DISPLAY_SHARED_MANAGE) ||
         screen==DISPLAY_CONFERENCE_PROMPT || screen==DISPLAY_AUTH_PASSWORD_PROMPT || (screen>=DISPLAY_UI_HINT && screen<=DISPLAY_LN_VAULT) || screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
-    if(!strcmp(ui,"ktbbs"))return shared_area_prompt(screen) ||
+    if(!strcmp(ui,"ktbbs"))return shared_area_prompt(screen) || screen==DISPLAY_UI_HELP_DETAILS ||
+        (screen>=DISPLAY_PANEL_KT_MAIN && screen<=DISPLAY_PANEL_KT_CHAT) ||
         (screen>=DISPLAY_KT_ARTICLE_BOARD && screen<=DISPLAY_KT_FILE_NEWS) || screen==DISPLAY_DIALOG_NEWS_DATE ||
         screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_DIALOG_TELEGRAM_TEXT ||
         screen==DISPLAY_WITHDRAW_CONFIRM || screen==DISPLAY_EDITOR_TITLE_CONFIRM ||
@@ -1060,7 +1163,11 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_KT_DATE_FORMAT || screen==DISPLAY_KT_FILE_DATE_REQUIRED ||
         screen==DISPLAY_KT_MAIL_END || screen==DISPLAY_KT_ARTICLE_END ||
         screen==DISPLAY_KT_FIRST_ARTICLE || screen==DISPLAY_KT_MAIL_SCOPE_HELP;
-    if(!strcmp(ui,"big-model"))return shared_area_prompt(screen) ||
+    if(!strcmp(ui,"big-model"))return shared_area_prompt(screen) || screen==DISPLAY_PANEL_BIG_MAIN ||
+        screen==DISPLAY_PANEL_BIG_SETTINGS || screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_BIG_MAIN_GUIDE || screen==DISPLAY_BIG_SETTINGS_GUIDE ||
+        screen==DISPLAY_SIGN_IN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
+        screen==DISPLAY_READER_MENU || screen==DISPLAY_NEWS_MENU || screen==DISPLAY_MAIL_MENU ||
+        screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_BIG_TELEGRAM_RECIPIENT || screen==DISPLAY_DIALOG_TELEGRAM_TEXT ||
         screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
@@ -1070,7 +1177,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BIG_LIST_END || screen==DISPLAY_SUBSCRIPTION_ROW ||
         screen==DISPLAY_PEERS_HEADING || screen==DISPLAY_PEER_ROW ||
         screen==DISPLAY_PEERS_FOOTER || screen==DISPLAY_EXTENSIONS_MENU;
-    if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
+    if(!strcmp(ui,"mmm"))return panel_definition(screen) || screen==DISPLAY_MMM_SETTINGS_HELP || screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_READER_MENU || screen==DISPLAY_NEWS_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_MENU || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
@@ -1091,7 +1198,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
-    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
+    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||
         screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
         screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_BOARD_AREA_PROMPT ||
@@ -1112,7 +1219,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
+        screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_DIALOG_MAIL_TO ||
         screen==DISPLAY_DIALOG_NEWS_DATE || screen==DISPLAY_EDITOR_BODY_PROMPT ||
@@ -1291,6 +1399,7 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
     DisplayValue values[FIELD_COUNT];
     fields(view,values);
     DisplayCapabilities caps=view->caps;
+    if(panel_definition(screen))caps=(DisplayCapabilities){0};
     unsigned theme=(unsigned)view->theme;
     caps.palette=&catalog->palettes[display_theme_valid(view->theme)?theme:DISPLAY_THEME_DEFAULT];
     return display_template_render(item->source,item->length,values,FIELD_COUNT,

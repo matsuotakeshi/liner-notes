@@ -37,7 +37,7 @@ int mmm_ui_text_valid(const char *text,size_t limit) {
 }
 
 void mmm_bad_service_command(Session *s) {
-    mmm_say(s,"Invalid command or argument. Use ?.\r\n","操作または引数が不正です。? で案内を表示できます。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_DIALOG_INVALID_ARGUMENT,NULL);
 }
 
 void mmm_simple_operation(Session *s,char op,int action,uint32_t number,MmmJob job) {
@@ -71,12 +71,12 @@ void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) 
     unsigned protocol=s->connection.transfer_protocol;
     if((mode==7 || mode==12) && protocol) {
         if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_RESUME_PROTOCOL,NULL))
-            mmm_say(s,"Resume requires ZMODEM.\r\n","再開にはZMODEMを指定してください。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_RESUME_PROTOCOL,NULL);
         return;
     }
     if((mode==2 || mode==6 || mode==10 || mode==11) && (protocol==1 || protocol>=5)) {
         if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_SINGLE_ONLY,NULL))
-            mmm_say(s,"This protocol transfers one file at a time.\r\n","この方式は一度に1ファイルを転送します。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL,NULL);
         return;
     }
     if(!s->connection.zmodem_available || !s->connection.binary_allowed) {
@@ -107,8 +107,7 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
         }
         if(!*bytes || length>MMM_PFILE_MAX) {
             if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_SIZE,NULL))
-                mmm_say(s,"Use pfile -b bytes (0 to 10240) for XMODEM.\r\n",
-                          "XMODEMは pfile -b バイト数（0〜10240）で受信します。\r\n");
+                session_display_menu_or_notice(s,DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE,NULL);
             return;
         }
         char count[16];
@@ -118,8 +117,7 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
     }
     if(protocol!=0 && protocol!=2) {
         if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_PROTOCOL,NULL))
-            mmm_say(s,"The selected protocol cannot receive a personal file.\r\n",
-                      "選択した方式ではパーソナルファイルを受信できません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_PERSONAL_PROTOCOL,NULL);
         return;
     }
     if(*bytes) { mmm_bad_service_command(s);return; }
@@ -389,17 +387,7 @@ void mmm_manage_menu(Session *s) {
     if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
     if(session_display_emit(s,DISPLAY_MANAGEMENT_MENU))return;
     if(s->ui_binding.active==session_ui_mmm()) { mmm_manage_panel(s);return; }
-    session_menu_heading(s,"Board management","ボード管理");
-    SESSION_MENU_ITEMS(s,2,{"info [BOARD]","Board information","ボード情報"},{"audit [CURSOR]","Audit log","操作履歴"},
-        {"hide NOTE","Hide article","記事を非表示"},{"restore NOTE","Restore article","非表示を解除"},
-        {"inspect NOTE","Inspect article","記事を確認"},{"group USER GROUP","Add membership","グループへ追加"},
-        {"ungroup USER GROUP","Remove membership","グループから解除"});
-    if(s->core.admin) {
-        mmm_say(s,"\r\n[SYSOP]\r\n","\r\n[局の管理]\r\n");
-        SESSION_MENU_ITEMS(s,2,{"members [CURSOR]","List members","会員一覧"},{"member USER","Member details","会員詳細"},
-            {"applications [CURSOR]","Applications","入会申請"},{"approve USER","Approve","承認"},
-            {"suspend USER","Suspend","停止"},{"reinstate USER","Reinstate","停止を解除"},{"boardset FIELDS","Board settings","ボード設定"});
-    }
+    session_display_menu_or_notice(s,DISPLAY_MANAGEMENT_MENU,NULL);
 }
 
 int mmm_ui_manage_command(Session *s,const char *name,char *arg) {
@@ -511,7 +499,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         session_display_mail_rows(mail,rows);
         DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
         if(session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))return;
-        if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
+        if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_DIALOG_WANI_MAIL_HEADING,NULL);
         if(erika_active(s))session_menu_heading(s,"Electronic mail | Index","電子メール | 一覧");
         if(vs_active(s)) {
             if(m->mail_mode==MAIL_LIST_SENT)session_menu_heading(s,"VS | Sent mail","VS | 送信一覧");
@@ -708,7 +696,7 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         break;
     case 'O':
         if(!session_display_emit(s,DISPLAY_ONLINE_HEADING) && big_model_active(s))
-            mmm_say(s,"BIG-Model | Connections\r\n","BIG-Model | 接続者一覧\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_BIG_CONNECTIONS,NULL);
         chat_online(s->core.id);ok=1;break;
     case 'S': ok=chat_say(s->core.id,r->text,now);break;
     case 'D':

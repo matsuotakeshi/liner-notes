@@ -20,6 +20,7 @@ typedef struct {
     int monochrome;
 } DisplayPalette;
 
+enum { DISPLAY_ANSI_OFF, DISPLAY_ANSI_FULL, DISPLAY_ANSI_BOLD_ONLY };
 typedef struct {
     int ansi, bell;
     unsigned width; /* zero keeps the template's line breaks */

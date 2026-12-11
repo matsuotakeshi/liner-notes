@@ -1,0 +1,11 @@
+MMM / File library
+list~Files~get ID~Download
+dirs~Directories~put [text]~Upload
+cd PATH~Move~resume~Resume
+find PATTERN~Search~putbatch~Batch upload
+info ID~Details~protocol [name]~Protocol
+text ID~View text~unlock~Unlock
+-
+add ID~Add to batch~batch~Download batch
+clear~Clear batch~LN~Extensions
+more~Next page~.~Up

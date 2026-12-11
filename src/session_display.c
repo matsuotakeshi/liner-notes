@@ -173,7 +173,9 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
 }
 
 static int credential_screen(DisplayScreen screen) {
-    return (screen>=DISPLAY_AUTH_PASSWORD_PROMPT && screen<=DISPLAY_AUTH_PASSWORD_CHANGED) ||
+    return screen==DISPLAY_DIALOG_PASSWORD_LENGTH || screen==DISPLAY_DIALOG_PASSWORD_NOT_CHANGED ||
+           screen==DISPLAY_DIALOG_PASSWORD_CHANGED || screen==DISPLAY_DIALOG_AUTH_DENIED ||
+           (screen>=DISPLAY_AUTH_PASSWORD_PROMPT && screen<=DISPLAY_AUTH_PASSWORD_CHANGED) ||
            screen==DISPLAY_SHARED_BOARD_PASSWORD || screen==DISPLAY_SHARED_FILE_PASSWORD ||
            screen==DISPLAY_OPERATION_CANCELLED;
 }
@@ -194,14 +196,15 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         return display_resources_render(resources,screen,&prompt,text,capacity) ||
                (!local_only && display_resources_render(stock_menus,screen,&prompt,text,capacity));
     }
-    if(ui.editing && screen>DISPLAY_ERROR_FEATURE && screen<DISPLAY_SCREEN_COUNT) {
+    if(ui.editing && ((screen>DISPLAY_ERROR_FEATURE && screen<DISPLAY_SCREEN_COUNT) ||
+       (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE))) {
         if(menu || *s->connection.connector_token)return 0;
         const DisplayContext notice={.ui=session_ui_name(s),.language=session_display_language(s,ui.language),
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
         return display_resources_render(resources,screen,&notice,text,capacity) ||
                (!local_only && display_resources_render(stock_menus,screen,&notice,text,capacity));
     }
-    const int editor_screen=screen==DISPLAY_SHARED_TITLE || screen==DISPLAY_SHARED_BODY || screen==DISPLAY_SHARED_EDITOR ||
+    const int editor_screen=screen==DISPLAY_PANEL_EDITOR || screen==DISPLAY_SHARED_TITLE || screen==DISPLAY_SHARED_BODY || screen==DISPLAY_SHARED_EDITOR ||
                             screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_TITLE_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
@@ -241,6 +244,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
     if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_MANAGEMENT_MENU || screen==DISPLAY_WANI_MANAGE_RESULT) &&
        (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
+    int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;
+    if(ansi && !use_ansi && screen==DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
+        ansi_mode=DISPLAY_ANSI_BOLD_ONLY;
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",
@@ -250,7 +256,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
         .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
-        .caps={.ansi=ansi && use_ansi,.width=s->connection.columns?s->connection.columns-1:0}
+        .caps={.ansi=ansi_mode,.width=s->connection.columns?s->connection.columns-1:0}
     };
     if(display_resources_render(resources,screen,&view,text,capacity))return 1;
     return !local_only && display_resources_render(stock_menus,screen,&view,text,capacity);

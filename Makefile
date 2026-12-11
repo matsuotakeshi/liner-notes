@@ -24,7 +24,7 @@ SSH_LIBS?=
 all: runtime vaultctl memberctl dbconvert liner-notes-door-lock
 
 runtime test-adapters test-member-core test-member-settings-store: src/locale_tag.h src/display_theme.h
-runtime test-adapters: src/locales/display_guides.def src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
+runtime test-adapters: src/display_guides.def src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
 
 liner-notes-door-lock: src/door_lock_helper.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/door_lock_helper.c -o liner-notes-door-lock

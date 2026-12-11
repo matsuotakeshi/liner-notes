@@ -1,0 +1,3 @@
+MMM / Liner Notes拡張
+LN FIND PATTERN~検索~LN ADD ID~一括対象に追加
+LN BATCH~一括転送~LN RESUME~転送再開

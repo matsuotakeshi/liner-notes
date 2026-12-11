@@ -1,0 +1,17 @@
+MMM / Mail
+inbox / sent~Mail lists
+unread / more~Unread / more
+read ID~Read mail
+send USER~Compose
+reply ID~Reply
+find / news~Text / date
+resume / save~Draft / file
+delete / killmail~Delete / withdraw
+notify~Notifications
+files~Attachments
+get / getall~Download
+upload / uploadbatch~Upload
+resumebatch~Resume batch
+protocol~Protocol
+LN~Extensions
+.   /~Up / main

@@ -317,6 +317,46 @@ static unsigned group_width(const SessionMenuGroup *group,int japanese,unsigned 
     return entry>heading?entry:heading;
 }
 
+/* Render a validated static panel definition using the common catalog and
+ * macro engine. Keys and labels are presentation only; command handling
+ * never reads this table. The borrowed pointers expire after the draw. */
+static char *take_column(char **fields) {
+    char *value=*fields;
+    if(value) {
+        char *next=strchr(value,'~');
+        if(next)*next++=0;
+        *fields=next;
+    }
+    return value;
+}
+
+int session_menu_panel_rows(char *text,SessionPanelRow *rows,size_t *count,size_t limit,char **title) {
+    char *line=text;
+    while(line && *line) {
+        char *next=strchr(line,'\n');
+        if(next)*next++=0;
+        size_t n=strlen(line);
+        if(n && line[n-1]=='\r')line[--n]=0;
+        if(!*title) {
+            if(!n || n>160)return 0;
+            *title=line;
+        } else if(n) {
+            if(*count==limit)return 0;
+            SessionPanelRow *row=&rows[(*count)++];
+            if(strcmp(line,"-")) {
+                for(unsigned col=0;col<2 && line;col++) {
+                    char *key=take_column(&line),*label=take_column(&line);
+                    if(!label || strlen(key)>48 || strlen(label)>144 || (!*key!=!*label))return 0;
+                    if(*key)row->items[col]=(SessionMenuItem){key,label,label};
+                }
+                if(line)return 0;
+            }
+        }
+        line=next;
+    }
+    return *title!=NULL;
+}
+
 void session_menu_groups(Session *s,const char *en,const char *ja,const SessionMenuGroup *groups,size_t count) {
     const int japanese=session_ui_snapshot(s).language==LANGUAGE_JA;
     TerminalDimensions size=menu_dimensions(s);

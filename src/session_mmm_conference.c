@@ -149,7 +149,7 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
             }
         }
         if(page->next && !session_display_emit(s,DISPLAY_CONFERENCE_ROOMS_MORE))
-            mmm_say(s,"more: next rooms\r\n","more: 続きの部屋\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_MORE_ROOMS,NULL);
         break;
     default:
         m->conference_next=page->next;
@@ -166,9 +166,9 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
         }
         if(page->action==CONFERENCE_UNREAD && page->count)m->conference_mark=page->position;
         if(!m->conference_automatic && page->next && !session_display_emit(s,DISPLAY_CONFERENCE_LINES_MORE))
-            mmm_say(s,"more: next lines\r\n","more: 続きの発言\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_MORE_CONFERENCE_LINES,NULL);
         if(!page->count && !m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_EMPTY))
-            mmm_say(s,"No conference lines.\r\n","発言はありません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_EMPTY_CONFERENCE,NULL);
         break;
     }
 }
@@ -178,6 +178,6 @@ void mmm_conference_tick(Session *s) {
     if(m->conference_next && submit(s,CONFERENCE_UNREAD,m->conference_scope,m->conference_next,NULL))return;
     m->conference_automatic=0;
     if(m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_MARK_HINT))
-        mmm_say(s,"Use A to mark the displayed lines read.\r\n","A で表示した発言を既読にできます。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_CONFERENCE_ACK,NULL);
     mmm_prompt(s);
 }

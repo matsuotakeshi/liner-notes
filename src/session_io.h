@@ -12,6 +12,8 @@ void session_impl_prompt(Session *);
 typedef struct {
     const char *key,*en,*ja;
 } SessionMenuItem;
+typedef struct { SessionMenuItem items[2]; } SessionPanelRow;
+int session_menu_panel_rows(char *text,SessionPanelRow *rows,size_t *count,size_t limit,char **title);
 typedef struct {
     const char *en,*ja;
     const SessionMenuItem *items;

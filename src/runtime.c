@@ -643,6 +643,11 @@ int main(int argc,char **argv) {
         else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n"); return 2; }
     }
     if(!session_ui_configure(&ui_config,ui_policy,ui_default,ui_allowed)) { fprintf(stderr,"invalid UI policy/default/allowlist\n");return 2; }
+    char canonical_tag[DISPLAY_LANGUAGE_SIZE];
+    if(!display_language_tag(language_tag,canonical_tag)) {
+        fprintf(stderr,"invalid option: invalid --lang (malformed language tag)\n");return 2;
+    }
+    language_tag=canonical_tag;
     int display_ready=1,display_degraded=0;
     if(check_display || display_standard || display_local) {
         display_ready=session_display_configure(&ui_config,display_standard,display_local,display_ansi);

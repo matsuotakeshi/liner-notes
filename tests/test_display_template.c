@@ -50,6 +50,8 @@ int main(void) {
             color,"\033[2J\033[H\033[96m\033[41m\033[1m\033[4m\033[5m\033[7mabc\033[2K\a\033[0m");
     renders("@FG:+CYAN@abc@RESET@@BELL@",plain,"abc");
     renders("@IF OTHER@@FG:RED@@ENDIF@plain",color,"plain");
+    renders("@RESET@@BOLD@title@RESET@@CLEAR@@UNDERLINE@@FG:RED@text",
+            (DisplayCapabilities){.ansi=DISPLAY_ANSI_BOLD_ONLY},"\033[1mtitle\033[0mtext");
     DisplayCapabilities narrow={.ansi=1,.width=4};
     renders("@FG:RED@AB山田e\xcc\x81@RESET@",narrow,"\033[31mAB山\r\n田e\xcc\x81\033[0m");
     renders("ABCD${COMBINING}x\nABCD@CLEAR@次",narrow,

@@ -119,18 +119,16 @@ static void help(Session *s,const char *topic) {
         return;
     }
     if(s->core.user && is_mash(s) && mmm_view(s)->screen==MAIN_SCREEN)
-        mmm_say(s,"manual: quick guide / cmdlst: commands / COMMAND -?: usage\r\n",
-                  "manual: 操作案内 / cmdlst: コマンド一覧 / コマンド -?: 書式\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_MASH_MANUAL,NULL);
     if(s->core.user && (mmm_view(s)->screen==MAIN_SCREEN || mmm_view(s)->screen==NOTES_SCREEN))
-        mmm_say(s,"notes / go / open / post / mail / filer / chat / term / profile / games / scanlist / new [-n] / setsequencer / logout / off [-n] / ui\r\n",
-              "notes / go / open / post / mail / filer / chat / term / profile / games / scanlist / new [-n] / setsequencer / logout / off [-n] / ui\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_SERVICE_COMMANDS,NULL);
     if(s->core.user)session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_HELP,NULL);
     if(s->core.admin || s->core.sigop)session_display_menu_or_notice(s,DISPLAY_GUIDE_MANAGE_HELP,NULL);
 }
 
 OperationRequest *mmm_request(Session *s,char op) {
     OperationRequest *q=calloc(1,sizeof(*q));
-    if(!q) { mmm_say(s,"Request unavailable.\r\n","要求を処理できません。\r\n");return NULL; }
+    if(!q) { session_display_menu_or_notice(s,DISPLAY_DIALOG_REQUEST_UNAVAILABLE,NULL);return NULL; }
     q->op=op;
     q->board=s->core.board;
     return q;
@@ -146,8 +144,8 @@ int mmm_submit(Session *s,OperationRequest *q,MmmJob job) {
     if(password_change)
         session_display_menu_or_notice(s,result==SESSION_OPERATION_THROTTLED?DISPLAY_AUTH_PASSWORD_RETRY:DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);
     else if(result==SESSION_OPERATION_THROTTLED)
-        mmm_say(s,"Try again shortly.\r\n","少し待って再試行してください。\r\n");
-    else mmm_say(s,"Request unavailable.\r\n","要求を処理できません。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_TRY_AGAIN,NULL);
+    else session_display_menu_or_notice(s,DISPLAY_DIALOG_REQUEST_UNAVAILABLE,NULL);
     return 0;
 }
 
@@ -183,7 +181,7 @@ void mmm_ui_enter_board(Session *s,const char *name,MmmBoardAction action) {
     uint32_t id;
     if(!*name) { mmm_ui_board(s,s->core.board);return; }
     if(mmm_number(*name=='#'?name+1:name,&id)) { mmm_ui_board(s,id);return; }
-    if(strlen(name)>80) { mmm_say(s,"Invalid board name.\r\n","ボード名が不正です。\r\n");return; }
+    if(strlen(name)>80) { session_display_menu_or_notice(s,DISPLAY_DIALOG_INVALID_BOARD,NULL);return; }
     OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
     if(!q)return;
     q->action='N';
@@ -425,7 +423,7 @@ static void send_password(Session *s,const char *text) {
     m->input=INPUT_NONE;
     if(!strcmp(text,"/CANCEL")) { application_form_clear(&m->application);return; }
     size_t n=strlen(text);
-    if(n<8 || n>128) { mmm_say(s,"Password must be 8–128 bytes.\r\n","パスワードは8〜128バイトです。\r\n");return; }
+    if(n<8 || n>128) { session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_LENGTH,NULL);return; }
     OperationRequest *q=mmm_request(s,op);
     if(!q)return;
     strcpy(q->password,text);
@@ -461,7 +459,7 @@ static void application_value(Session *s,const char *line) {
                                                      id<0 || profile_text_valid((unsigned)id,line));
     if(result==APPLICATION_PASSWORD)m->input=INPUT_PASSWORD;
     if(result==APPLICATION_REVIEW)session_impl_queue_text(s,m->application.body);
-    if(result==APPLICATION_INVALID)mmm_say(s,"Invalid value.\r\n","入力内容が不正です。\r\n");
+    if(result==APPLICATION_INVALID)session_display_menu_or_notice(s,DISPLAY_DIALOG_INVALID_APPLICATION_FIELD,NULL);
 }
 
 static void return_to_parent(Session *s) {
@@ -559,7 +557,7 @@ static void scanlist_command(Session *s,char *arg) {
 }
 
 static void boardlabel_command(Session *s,char *arg) {
-    if(!s->core.admin) { mmm_say(s,"Administrator required.\r\n","全体管理者の権限が必要です。\r\n");return; }
+    if(!s->core.admin) { session_display_menu_or_notice(s,DISPLAY_DIALOG_ADMIN_REQUIRED,NULL);return; }
     char *label=arg+strcspn(arg," \t");
     if(*label)*label++=0;
     while(*label==' ' || *label=='\t')label++;
@@ -680,10 +678,7 @@ static int mash_command(Session *s,const char *text) {
         case MASH_BYE: mmm_off(s,0);break;
         case MASH_VERSION: session_impl_queue_text(s,LINER_VERSION_TEXT "\r\n");break;
         case MASH_MANUAL:
-            mmm_say(s,"Choose a number or enter a command. / returns to main. . goes back.\r\n"
-                      "Use cmdlst for the command list. In an open article, p reads its parent.\r\n",
-                      "番号またはコマンドを入力。/ で主メニュー、. で戻ります。\r\n"
-                      "cmdlst でコマンド一覧。記事を読んでいるときは p で親記事へ移動します。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_MASH_NAVIGATION,NULL);
             break;
         case MASH_COMMANDS:
             session_impl_queue_text(s,"bbs / mail / filer / setup / pprof / whoami / who / map / manual / cmdlst\r\n"
@@ -727,7 +722,7 @@ static void command(Session *s,char *text) {
     case MMM_UP: return_to_parent(s);break;
     case MMM_NUMBER: number_menu(s,input.number);break;
     case MMM_LOGIN: case MMM_REGISTER:
-        if(s->core.user) { mmm_say(s,"Log out first.\r\n","先にログアウトしてください。\r\n");break; }
+        if(s->core.user) { session_display_menu_or_notice(s,DISPLAY_DIALOG_LOG_OUT_FIRST,NULL);break; }
         if(input.command==MMM_LOGIN && !*input.argument)m->input=INPUT_LOGIN;
         else mmm_ui_auth_start(s,input.argument,input.command==MMM_REGISTER?AUTH_REGISTER:AUTH_LOGIN);
         break;
@@ -1278,28 +1273,28 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         if(job==JOB_OFF)
             session_display_menu_or_notice(s,DISPLAY_GUIDE_SEQUENCER_SAVE_FAILED,NULL);
         switch(job) {
-        case JOB_AUTH: case JOB_UNLOCK: mmm_say(s,"Authentication or registration denied.\r\n","認証または登録が拒否されました。\r\n");break;
+        case JOB_AUTH: case JOB_UNLOCK: session_display_menu_or_notice(s,DISPLAY_DIALOG_AUTH_DENIED,NULL);break;
         case JOB_OFF: break;
         case JOB_TRANSFER:
             if(net_cock_active(s))session_display_menu_or_notice(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL);
-            else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
+            else session_display_menu_or_notice(s,DISPLAY_DIALOG_OPERATION_UNAVAILABLE,NULL);
             break;
         case JOB_WANI_PASSWORD: session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);break;
         case JOB_WANI_SIGNATURE: session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_INSERT_FAILED,NULL);break;
         case JOB_MANAGE:
             if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_FAILED,NULL);
-            else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
+            else session_display_menu_or_notice(s,DISPLAY_DIALOG_OPERATION_UNAVAILABLE,NULL);
             break;
         case JOB_GAME: mmm_door_result(s,r,NULL);break;
-        default: mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");break;
+        default: session_display_menu_or_notice(s,DISPLAY_DIALOG_OPERATION_UNAVAILABLE,NULL);break;
         }
         mmm_prompt(s);return;
     }
     if(r->feedback.ui_profile_saved)
-        mmm_say(s,"UI preference saved.\r\n","UIの希望設定を保存しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_UI_SAVED,NULL);
     const OperationPage *page=projection.page;
     switch(job) {
-    case JOB_AUTH: mmm_say(s,"Registration request received.\r\n","登録申請を受け付けました。\r\n");break;
+    case JOB_AUTH: session_display_menu_or_notice(s,DISPLAY_DIALOG_APPLICATION_RECEIVED,NULL);break;
     case JOB_BOARDS:
         if(page && page->kind==OPERATION_PAGE_BOARDS) {
             if(wwiv_active(s))wwiv_result(s,job,r,projection);
@@ -1367,7 +1362,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         ((BigModelUi *)m)->quiet=r->service_number==MEMBER_MENU_EXPERT;
         session_display_menu_or_notice(s,DISPLAY_GUIDE_MENU_MODE_SAVED,NULL);break;
     case JOB_BIG_MODEL_PASSWORD:
-        mmm_say(s,"Password changed.\r\n","パスワードを変更しました。\r\n");break;
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_CHANGED,NULL);break;
     case JOB_BIG_MODEL_PAGE:
         if(page && page->kind==OPERATION_PAGE_ARTICLES)big_model_articles(s,&page->data.articles,0);
         break;
@@ -1443,7 +1438,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_PFILE_APPEND: case JOB_PFILE_MAIL:
         if(projection.content && (projection.content->kind==2 || projection.content->state==ARTICLE_VISIBLE))
             mmm_pfile_append(s,projection.body,projection.content->size);
-        else mmm_say(s,"Message is unavailable.\r\n","メッセージを取得できません。\r\n");
+        else session_display_menu_or_notice(s,DISPLAY_DIALOG_MAIL_UNAVAILABLE,NULL);
         break;
     case JOB_POST: {
         char text[48];snprintf(text,sizeof(text),"Saved #%u\r\n",s->core.current);
@@ -1483,17 +1478,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             char text[1024];
             int rendered=session_display_render_transfer(s,ready,NULL,text,sizeof(text));
             s->connection.zmodem=1;
-            if(rendered)session_impl_queue_text(s,text);
-            else if(net_cock_active(s))session_impl_queue_text(s,message_text(m->language,MSG_MENU_UNAVAILABLE));
-            else {
-                if(ready==DISPLAY_TRANSFER_PERSONAL_READY)
-                    mmm_say(s,"Start terminal transfer (personal file, one text file, max 10240 bytes).\r\n",
-                              "端末の転送を開始してください（パーソナルファイル、テキスト1件、最大10240バイト）。\r\n");
-                else if(ready==DISPLAY_TRANSFER_READY)
-                    mmm_say(s,"Start terminal transfer using the selected protocol.\r\n","選択した方式で端末の転送を開始してください。\r\n");
-                else session_impl_queue_text(s,message_text(m->language,ready==DISPLAY_TRANSFER_BATCH_SEND_READY?MSG_ZMODEM_BATCH_READY:
-                    ready==DISPLAY_TRANSFER_BATCH_RECEIVE_READY?MSG_ZMODEM_BATCH_UPLOAD_READY:MSG_ZMODEM_READY));
-            }
+            session_impl_queue_text(s,rendered?text:message_text(m->language,MSG_MENU_UNAVAILABLE));
         }
         break;
     case JOB_SEQUENCE: {
@@ -1609,7 +1594,7 @@ static void cleanup(Session *s,int reason,int notify_revocation) {
     if(big_model_active(s))big_model_clear_page(s);
     OPENSSL_cleanse(mmm_state(s),s->ui_binding.active->state_size);
     mmm_state(s)->language=language;
-    if(reason==1 && notify_revocation)mmm_say(s,"Session revoked.\r\n","セッションが取り消されました。\r\n");
+    if(reason==1 && notify_revocation)session_display_menu_or_notice(s,DISPLAY_DIALOG_SESSION_REVOKED,NULL);
 }
 
 static void noop(Session *s) { (void)s; }
@@ -1634,7 +1619,7 @@ static int preferences(const Session *s,OperationRequest *q) { (void)s;(void)q;r
 static uint64_t signature(const Session *s) { (void)s;return 0; }
 static void chat_kick(Session *s) {
     mmm_state(s)->chatting=0;
-    mmm_say(s,"Your chat connection was closed.\r\n","チャット接続を終了しました。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_DIALOG_CHAT_CLOSED,NULL);
 }
 static NotificationAudience mail_audience(const Session *s) {
     const MmmUi *m=mmm_view(s);
@@ -1736,7 +1721,7 @@ static void tick(Session *s,uint64_t now) {
     if(erika_active(s))erika_tick(s);
     NotificationAudience audience=mail_audience(s);
     uint32_t arrivals=notification_mail_take(&mmm_state(s)->notifications,&audience);
-    if(arrivals) { mmm_say(s,"\r\nNew mail has arrived.\r\n","\r\n新着メールがあります。\r\n");mmm_prompt(s); }
+    if(arrivals) { session_display_menu_or_notice(s,DISPLAY_DIALOG_MAIL_ARRIVAL,NULL);mmm_prompt(s); }
 }
 static int keep_position(Session *s,const OperationResult *r) {
     (void)r;const MmmUi *m=mmm_view(s);

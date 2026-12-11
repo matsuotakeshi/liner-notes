@@ -1,0 +1,17 @@
+MMM / メール
+inbox / sent~受信／送信一覧
+unread / more~未読／続き
+read ID~本文
+send USER~新規送信
+reply ID~返信
+find / news~検索／日付
+resume / save~下書き／個人保存
+delete / killmail~削除／送信取消
+notify~受信通知
+files~添付一覧
+get / getall~添付取得
+upload / uploadbatch~添付登録
+resumebatch~受信再開
+protocol~転送方式
+LN~拡張機能
+.   /~上へ／主へ

@@ -178,7 +178,7 @@ int display_style_role(const char *name,size_t size) {
 }
 
 static int color(DisplayParser *parser,unsigned code) {
-    if(!code || !parser->caps.ansi || !parser->visible ||
+    if(!code || parser->caps.ansi!=DISPLAY_ANSI_FULL || !parser->visible ||
        (parser->caps.palette && parser->caps.palette->monochrome))return 1;
     char escape[10];
     int n=snprintf(escape,sizeof(escape),"\033[%um",code);
@@ -230,6 +230,8 @@ static int control(DisplayParser *parser,const char *key,size_t size) {
     for(size_t i=0;i<sizeof(ansi)/sizeof(*ansi);i++) {
         if(!equals(key,size,ansi[i].name))continue;
         if(!parser->caps.ansi || !parser->visible)return 1;
+        if(parser->caps.ansi==DISPLAY_ANSI_BOLD_ONLY && !equals(key,size,"BOLD") &&
+           !(ansi[i].effect<0 && parser->attributes))return 1;
         if(ansi[i].effect<0 && !parser->attributes &&
            parser->caps.palette && parser->caps.palette->monochrome)return 1;
         if(ansi[i].effect)parser->attributes=ansi[i].effect>0;

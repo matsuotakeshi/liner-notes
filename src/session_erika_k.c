@@ -67,35 +67,6 @@ int erika_prompt(Session *s) {
     return 1;
 }
 
-static void main_menu(Session *s) {
-    typedef struct { SessionMenuItem item; const char *feature; } Offered;
-    static const Offered items[]={
-        {{"1  BM","Boards / forums","ボード／フォーラム"},NULL},
-        {{"2  FM","File library","ファイル保管庫"},"vault"},
-        {{"3  MAIL","Mail","メール"},"mail"},
-        {{"4  C","Telegram / chat","電報／チャット"},"chat"},
-        {{"6  MODE","Settings","環境設定"},NULL},
-        {{"7","Mail to SYSOP","SYSOP宛メール"},"mail"},
-        {{"9  BYE","Disconnect","接続終了"},NULL},
-        {{"A","Unread tour","自動運転"},NULL},
-        {{"ASET","Tour order","自動運転設定"},NULL},
-        {{"MA","Board map","ボードマップ"},NULL},
-        {{"T","Unread index","未読検索"},NULL},
-        {{"V","Access log","アクセス記録"},NULL},
-        {{"H","Command help","コマンド一覧"},NULL}
-    };
-    SessionMenuItem shown[sizeof(items)/sizeof(items[0])];
-    unsigned count=0;
-    for(unsigned i=0;i<sizeof(items)/sizeof(items[0]);i++)
-        if(!items[i].feature || board_feature_enabled(items[i].feature))shown[count++]=items[i].item;
-    if(erika_view(s)->flags&ERIKA_ANSI)session_impl_queue_text(s,"\033[1m");
-    session_menu_heading(s,"Liner Notes | ERIKA-K style","Liner Notes | 絵理香K版風");
-    if(erika_view(s)->flags&ERIKA_ANSI)session_impl_queue_text(s,"\033[0m");
-    session_menu_items(s,3,shown,count);
-    mmm_extensions_hint(s);
-    session_ui_menu_hint(s);
-}
-
 static void call_menu(Session *s) {
     session_display_menu_or_notice(s,DISPLAY_TELEGRAM_MENU,NULL);
 }
@@ -119,7 +90,10 @@ void erika_menu(Session *s,int requested) {
     DisplayScreen screen;
     switch(m->screen) {
     case MAIN_SCREEN:
-        if((requested || !(u->flags&ERIKA_QUIET)) && !mmm_custom_main(s))main_menu(s);
+        if(requested || !(u->flags&ERIKA_QUIET)) {
+            session_display_menu_or_notice(s,DISPLAY_MAIN_MENU,&(DisplayMenuView){.title_emphasis=(u->flags&ERIKA_ANSI)!=0});
+            mmm_extensions_hint(s);session_ui_menu_hint(s);
+        }
         return;
     case NOTES_SCREEN: screen=DISPLAY_BOARD_LIST;break;
     case BOARD_SCREEN: screen=DISPLAY_BOARD_MENU;break;
@@ -404,7 +378,7 @@ void erika_password(Session *s,char *line) {
                 strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);
                 mmm_submit(s,q,JOB_ERIKA_ACTIVITY);
             }
-        } else if(action!=PASSWORD_CANCEL)mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
+        } else if(action!=PASSWORD_CANCEL)session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_NOT_CHANGED,NULL);
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
         OPENSSL_cleanse(u->new_password,sizeof(u->new_password));
         u->prompt=ERIKA_IDLE;
@@ -520,7 +494,7 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
         u->sysop_mail=0;mmm_clear_composition(&u->shared);u->shared.input=INPUT_NONE;
         session_display_menu_or_notice(s,DISPLAY_GUIDE_SYSOP_MAIL_SENT,NULL);
     } else if(job==JOB_ERIKA_ACTIVITY) {
-        if(r->password_changed)mmm_say(s,"Password changed.\r\n","パスワードを変更しました。\r\n");
+        if(r->password_changed)session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_CHANGED,NULL);
         if(view.page && view.page->kind==OPERATION_PAGE_USERTABLE) {
             const UserlogSessionPage *page=&view.page->data.usertable;
             session_menu_heading(s,"Access log","アクセス記録");
