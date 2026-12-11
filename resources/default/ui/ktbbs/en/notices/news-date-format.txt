@@ -1,0 +1,1 @@
+Use YYYY-MM-DD or YY/MM/DD, optionally preceded by @.

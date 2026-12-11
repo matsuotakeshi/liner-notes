@@ -72,7 +72,7 @@ int net_cock_prompt(Session *s) {
     case NC_MAIL_TO: prompt=DISPLAY_DIALOG_MAIL_TO;break;
     case NC_VAULT_UPLOAD: prompt=DISPLAY_FILE_DESCRIPTION;break;
     default:
-        if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_NET_ID_PROMPT,NULL);return 1; }
+        if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);return 1; }
         if(u->in_batch)prompt=DISPLAY_FILE_BATCH_PROMPT;
         else if(u->input==NC_BOARD_SELECT)prompt=DISPLAY_BOARD_SELECT_PROMPT;
         else if(m->screen==OPEN_SCREEN || m->screen==INDEX_SCREEN)prompt=DISPLAY_READER_PROMPT;

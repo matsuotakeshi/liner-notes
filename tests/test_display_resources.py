@@ -258,10 +258,15 @@ def check_special_lists(root):
         "@IF ROW_IS_APPEND@Appendix@ELSE@Base@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, "ui/erika-k/en/reader/append-end.txt", "Appendix listing finished\n")
     put(local, "common/en/lists/scan-row.txt", "Scan ${ROW_NUMBER} on ${ITEM_BOARD}: ${ITEM_TITLE}\n")
+    put(local, "ui/ktbbs/en/menus/enter.txt", "Local write menu: M, W, R, 0\n")
+    put(local, "ui/ktbbs/en/menus/enter-prompt.txt", "Local write> ")
+    put(local, "ui/ktbbs/en/menus/article-board.txt", "Select local board> ")
+    put(local, "ui/big-model/en/menus/news-date.txt", "Local baseline date> ")
+    put(local, "ui/big-model/en/lists/subscription-row.txt", "Scan target #${ITEM_ID}: ${ITEM_TITLE}\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
 
     for profile, gate, main in (("rtbbs", b"] > ", b"] > "), ("big-model", b"ID > ", b"BIG> "),
-                                ("erika-k", b"ID> ", b"MAIN> "), ("mmm", b"LOGIN>> ", b"MAIN>> ")):
+                                ("ktbbs", b"User ID > ", b"MAIN> "), ("erika-k", b"ID> ", b"MAIN> "), ("mmm", b"LOGIN>> ", b"MAIN>> ")):
         with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog,
                             telnet=True, menu=True, language="en",
                             options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
@@ -274,6 +279,15 @@ def check_special_lists(root):
                 assert b"Slot 2: Public child" in page and b"Hidden child" not in page, page
                 tree = client.cmd(f"TREE {article}", main)
                 assert f"Branch {reply} at 1: Reply fixture".encode() in tree, tree
+            elif profile == "ktbbs":
+                assert b"Local write menu" in client.cmd("E", b"Local write> ")
+                client.cmd("W", b"Select local board> ")
+                boards = client.cmd("?", b"Select local board> ")
+                assert b"General" in boards and b"Hidden child" not in boards, boards
+                client.cmd("0", main)
+                extensions = client.cmd("!", b"LINER> ")
+                assert b"draft" in extensions and b"manage" not in extensions, extensions
+                client.cmd("0", main)
             elif profile == "big-model":
                 client.cmd("B", b"SIG> ")
                 client.cmd("1", b"BOARD> ")
@@ -282,7 +296,12 @@ def check_special_lists(root):
                 assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
                 client.cmd("/", main)
                 client.cmd("U", b"SETUP> ")
-                client.cmd("5", b"Date (YYYY-MM-DD or RESET) > ")
+                client.cmd("6 #2 #1", b"SETUP> ")
+                targets = client.cmd("7", b"SETUP> ")
+                assert targets.index(b"Scan target #2: Public child") < targets.index(b"Scan target #1: General")
+                assert b"Hidden child" not in targets
+                client.cmd("6 RESET", b"SETUP> ")
+                client.cmd("5", b"Local baseline date> ")
                 client.cmd("1970-01-02", b"SETUP> ")
                 client.cmd("0", main)
                 scan = client.cmd("O", b"NEWS> ")
@@ -1058,6 +1077,9 @@ def check_connection_lists(root):
     put(local, "ui/rtbbs/en/menus/chat.txt", "Local chat entry\n")
     put(local, "ui/rtbbs/en/menus/chat-prompt.txt", "Local chat> ")
     put(local, "ui/rtbbs/en/notices/chat-exit.txt", "Local chat exit\n")
+    put(local, "ui/big-model/en/menus/telegram-destination.txt", "Task recipient> ")
+    put(local, "ui/big-model/en/menus/telegram-text.txt", "Local telegram> ")
+    put(local, "ui/big-model/en/notices/telegram-length.txt", "Telegram exceeds limit fixture\n")
     menus = "ui/rtbbs/en/menus"
     put(local, f"{menus}/private-talk-select.txt", "Local target> ")
     put(local, f"{menus}/private-talk-prompt.txt", "Local private #${TALK_TARGET}> ")
@@ -1143,10 +1165,11 @@ def check_connection_lists(root):
             viewer.cmd("/leave", b"MAIN>> ")
         resize(viewer, 80, 24)
         ui("big-model", b"BIG> ")
-        choices = viewer.cmd("T", b"Task number (0 cancels) > ")
+        choices = viewer.cmd("T", b"Task recipient> ")
         assert b"Closed refusing" in choices and b"Task 1 " + receiver.encode() in choices, choices
         assert choices.count(b"Task ") == len(extras) + 2, choices  # Eight rows and the prompt.
-        viewer.cmd("1", b"Telegram (21 characters) > ")
+        viewer.cmd("1", b"Local telegram> ")
+        assert b"Telegram exceeds limit fixture" in viewer.cmd("X" * 22, b"Local telegram> ")
         # The same connection keeps its chat send interval across UI switches.
         time.sleep(.55)
         viewer.cmd("roster delivery", b"BIG> ")

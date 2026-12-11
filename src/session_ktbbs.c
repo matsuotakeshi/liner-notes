@@ -28,69 +28,57 @@ int ktbbs_prompt(Session *s) {
     const KtbbsUi *k=view(s);
     const MmmUi *m=&k->shared;
     if(m->input==INPUT_KTBBS_CONFIRM) {
-        if(!session_display_emit(s,DISPLAY_EDITOR_TITLE_CONFIRM))
-            mmm_say(s,"Use this title? Y / N / 0 > ","この題名で進みますか Y / N / 0 > ");
+        session_display_menu_or_notice(s,DISPLAY_EDITOR_TITLE_CONFIRM,NULL);
         return 1;
     }
     if(m->input==INPUT_BODY) {
-        if(!session_display_emit(s,DISPLAY_EDITOR_BODY_PROMPT))
-            mmm_say(s,"Text (// ends) > ","本文 (// で編集メニュー) > ");
+        session_display_menu_or_notice(s,DISPLAY_EDITOR_BODY_PROMPT,NULL);
         return 1;
     }
     if(m->input==INPUT_EDITOR) {
-        if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))session_impl_queue_text(s,"EDIT> ");
+        session_display_menu_or_notice(s,DISPLAY_EDITOR_PROMPT,NULL);
         return 1;
     }
     if(m->input!=INPUT_NONE)return 0;
     if(k->page_body) {
-        if(!session_display_emit(s,DISPLAY_READER_MORE))
-            mmm_say(s,"More [Enter/Space, 0 stop] > ","続き [Enter/空白、0 中止] > ");
+        session_display_menu_or_notice(s,DISPLAY_READER_MORE,NULL);
         return 1;
     }
-    static const struct { DisplayScreen screen;const char *en,*ja; } question[]={
-        [KT_ARTICLE_BOARD]={DISPLAY_KT_ARTICLE_BOARD,"Board (? list / 0 back) > ","掲示板 (? 一覧 / 0 戻る) > "},
-        [KT_FILE_BOARD]={DISPLAY_KT_FILE_BOARD,"File board (? list / 0 back) > ","保管庫 (? 一覧 / 0 戻る) > "},
-        [KT_LIST_START]={DISPLAY_KT_LIST_START,"Start article # (Enter: newest) > ","開始記事 # (Enter: 最新) > "},
-        [KT_READ_START]={DISPLAY_KT_READ_START,"Start reading # (Enter: newest) > ","読書の開始記事 # (Enter: 最新) > "},
-        [KT_READ_ID]={DISPLAY_KT_READ_ID,"Article # (0 back) > ","記事番号 # (0 戻る) > "},
-        [KT_REPLY_ID]={DISPLAY_KT_REPLY_ID,"Parent article # (0 back) > ","返信元の記事番号 # (0 戻る) > "},
-        [KT_SEARCH_KIND]={DISPLAY_KT_SEARCH_KIND,"SEARCH [1 sender / 2 text / 0 back] > ","SEARCH [1 投稿者 / 2 検索語 / 0 戻る] > "},
-        [KT_SEARCH_TEXT]={DISPLAY_KT_SEARCH_TEXT,"Search value > ","検索値 > "},
-        [KT_NEWS_DATE]={DISPLAY_DIALOG_NEWS_DATE,"NEWS date (Enter: since last scan) > ","NEWS 日付 (Enter: 前回の巡回以降) > "},
-        [KT_MAIL_LIST]={DISPLAY_KT_MAIL_LIST,"MAILLIST [Enter: all / S sent / R inbox / 0 back] > ","MAILLIST [Enter: 全部 / S 送信 / R 受信 / 0 戻る] > "},
-        [KT_MAIL_TO]={DISPLAY_DIALOG_MAIL_TO,"Recipient ID (0 back) > ","宛先ID (0 戻る) > "},
-        [KT_FILE_TEXT]={DISPLAY_KT_FILE_TEXT,"File search pattern > ","ファイル検索語 > "},
-        [KT_FILE_ID]={DISPLAY_KT_FILE_ID,"Download file # (0 back) > ","取得するファイル番号 # (0 戻る) > "},
-        [KT_FILE_UPLOAD]={DISPLAY_KT_FILE_UPLOAD,"Upload description (0 back) > ","登録の説明 (0 戻る) > "},
-        [KT_TELEGRAM_TO]={DISPLAY_KT_TELEGRAM_TO,"Connection # (0 back) > ","接続番号 # (0 戻る) > "},
-        [KT_TELEGRAM_TEXT]={DISPLAY_DIALOG_TELEGRAM_TEXT,"Telegram text > ","電報の本文 > "},
-        [KT_DELETE_ID]={DISPLAY_KT_DELETE_ID,"Withdraw article # (0 back) > ","取り消す記事番号 # (0 戻る) > "},
-        [KT_DELETE_CONFIRM]={DISPLAY_WITHDRAW_CONFIRM,"Withdraw? Y / N > ","取り消しますか Y / N > "},
-        [KT_MAIL_DELETE_CONFIRM]={DISPLAY_KT_MAIL_DELETE_CONFIRM,"Delete mail? Y / N > ","メールを削除しますか Y / N > "},
-        [KT_FILE_NEWS]={DISPLAY_KT_FILE_NEWS,"FILE NEWS date (0 back) > ","FILE NEWS 日付 (0 戻る) > "}
+    static const DisplayScreen questions[]={
+        [KT_ARTICLE_BOARD]=DISPLAY_KT_ARTICLE_BOARD,
+        [KT_FILE_BOARD]=DISPLAY_KT_FILE_BOARD,
+        [KT_LIST_START]=DISPLAY_KT_LIST_START,
+        [KT_READ_START]=DISPLAY_KT_READ_START,
+        [KT_READ_ID]=DISPLAY_KT_READ_ID,
+        [KT_REPLY_ID]=DISPLAY_KT_REPLY_ID,
+        [KT_SEARCH_KIND]=DISPLAY_KT_SEARCH_KIND,
+        [KT_SEARCH_TEXT]=DISPLAY_KT_SEARCH_TEXT,
+        [KT_NEWS_DATE]=DISPLAY_DIALOG_NEWS_DATE,
+        [KT_MAIL_LIST]=DISPLAY_KT_MAIL_LIST,
+        [KT_MAIL_TO]=DISPLAY_DIALOG_MAIL_TO,
+        [KT_FILE_TEXT]=DISPLAY_KT_FILE_TEXT,
+        [KT_FILE_ID]=DISPLAY_KT_FILE_ID,
+        [KT_FILE_UPLOAD]=DISPLAY_KT_FILE_UPLOAD,
+        [KT_TELEGRAM_TO]=DISPLAY_KT_TELEGRAM_TO,
+        [KT_TELEGRAM_TEXT]=DISPLAY_DIALOG_TELEGRAM_TEXT,
+        [KT_DELETE_ID]=DISPLAY_KT_DELETE_ID,
+        [KT_DELETE_CONFIRM]=DISPLAY_WITHDRAW_CONFIRM,
+        [KT_MAIL_DELETE_CONFIRM]=DISPLAY_KT_MAIL_DELETE_CONFIRM,
+        [KT_FILE_NEWS]=DISPLAY_KT_FILE_NEWS,
     };
     if(k->question!=KT_READY) {
-        if(!session_display_emit(s,question[k->question].screen))
-            mmm_say(s,question[k->question].en,question[k->question].ja);
+        session_display_menu_or_notice(s,questions[k->question],NULL);
         return 1;
     }
     if(m->screen==NEW_SCREEN && m->stream_paused) {
-        if(!session_display_emit(s,DISPLAY_DIALOG_NEWS_CONTINUE))
-            mmm_say(s,"Continue news? Y / N > ","新着を続けますか Y / N > ");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_NEWS_CONTINUE,NULL);
         return 1;
     }
     if(!s->core.user) {
-        session_impl_queue_text(s,"User ID > ");
+        session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);
         return 1;
     }
-    static const char *const prompts[]={
-        [MAIN_SCREEN]="MAIN> ", [NOTES_SCREEN]="BOARD> ", [BOARD_SCREEN]="READ> ",
-        [INDEX_SCREEN]="LIST> ", [OPEN_SCREEN]="ARTICLE> ", [MAIL_SCREEN]="MAIL> ",
-        [FILER_SCREEN]="FILE> ", [CHAT_SCREEN]="CHAT> ", [TERM_SCREEN]="INSTALL> ",
-        [GAMES_SCREEN]="GAMES> ", [NEW_SCREEN]="NEWS> ", [MANAGE_SCREEN]="MANAGE> ",
-        [TALK_SCREEN]="TALK> ", [KTBBS_ENTER_SCREEN]="ENTER> ", [KTBBS_EXT_SCREEN]="LINER> "
-    };
-    session_impl_queue_text(s,prompts[m->screen]);
+    mmm_area_prompt(s,m->screen);
     return 1;
 }
 
@@ -178,8 +166,7 @@ static void ktbbs_chat_layout(Session *s) {
 
 void ktbbs_menu(Session *s,int requested) {
     if(!s->core.user) {
-        mmm_say(s,"KTBBS mode. Enter your account ID, or REGISTER ID to apply.\r\n",
-                  "KTBBS風。会員IDを入力してください。登録は REGISTER ID です。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
         return;
     }
     if(mmm_custom_submenu(s,mmm_view(s)->screen))return;
@@ -209,14 +196,11 @@ void ktbbs_menu(Session *s,int requested) {
                                 "I 設定表示 / lang ja|en / size 列 行 / pager on|off / save 保存 / 0 戻る\r\n");break;
     case GAMES_SCREEN: mmm_say(s,"Game number to start; 0 returns to Liner Notes extensions.\r\n",
                                  "ゲーム番号で起動。0 で Liner Notes拡張に戻ります。\r\n");break;
-    case NEW_SCREEN: mmm_say(s,"Enter Read in order / displayed row Select / L More / 0 Exit\r\n",
-                               "Enter 順次読む / 表示行番号を選択 / L 続き / 0 終了\r\n");break;
+    case NEW_SCREEN: session_display_menu_or_notice(s,DISPLAY_NEWS_MENU,NULL);break;
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
-    case KTBBS_ENTER_SCREEN: mmm_say(s,"M Mail / W Write article / R Reply / 0 Back\r\n",
-                                      "M メール / W 投稿 / R 返信 / 0 戻る\r\n");break;
-    case KTBBS_EXT_SCREEN: mmm_say(s,"Liner Notes extensions: games / talk / TOPIC / manage / draft [resume] / 0 Back\r\n",
-                                    "Liner Notes拡張: games / talk / TOPIC / manage / draft [resume] / 0 戻る\r\n");break;
+    case KTBBS_ENTER_SCREEN: session_display_menu_or_notice(s,DISPLAY_KT_ENTER_MENU,NULL);break;
+    case KTBBS_EXT_SCREEN: session_display_menu_or_notice(s,DISPLAY_EXTENSIONS_MENU,NULL);break;
     default: break;
     }
 }
@@ -243,7 +227,7 @@ int ktbbs_editor_line(Session *s,char **text) {
     if(m->input==INPUT_KTBBS_CONFIRM) {
         if(input.key=='Y')m->input=INPUT_BODY;
         else if(input.key=='N')m->input=INPUT_TITLE;
-        else mmm_say(s,"Choose Y, N or 0.\r\n","Y、N、0 を選択してください。\r\n");
+        else session_display_menu_or_notice(s,DISPLAY_KT_TITLE_CHOICE,NULL);
         return 1;
     }
     switch(input.key) {
@@ -251,8 +235,7 @@ int ktbbs_editor_line(Session *s,char **text) {
     case 'L': *text="p";break;
     case 'C': *text="u";break;
     case '?':
-        mmm_say(s,"S Send / L Review / C Append / 0 Cancel / save: save a Liner Notes draft\r\n",
-                  "S 送信 / L 再読 / C 追加 / 0 中止 / save: Liner Notes下書き\r\n");
+        session_display_menu_or_notice(s,DISPLAY_EDITOR_HELP,NULL);
         return 1;
     default: break;
     }
@@ -387,7 +370,7 @@ void ktbbs_key(Session *s,unsigned char ch) {
         unsigned step=1;
         if(ch=='P')reverse=!reverse;
         if(ch=='+' || ch=='-') { reverse=ch=='-';step=10; }
-        if(reverse && id<=step)mmm_say(s,"Beginning of board.\r\n","先頭の記事です。\r\n");
+        if(reverse && id<=step)session_display_menu_or_notice(s,DISPLAY_KT_FIRST_ARTICLE,NULL);
         else browse(s,k->title_mode?BROWSE_KTBBS_TITLE:BROWSE_FLAT_BODY,reverse?id-step:id+step,reverse);
     }
     mmm_prompt(s);
@@ -418,8 +401,7 @@ static void news(Session *s,const char *text) {
     if(continuous)while(*++text==' ' || *text=='\t') {}
     char date[11];uint64_t stamp=0;
     if(*text && (!ktbbs_date(text,date) || !date_filter(date,&stamp))) {
-        mmm_say(s,"Use YYYY-MM-DD or YY/MM/DD, optionally preceded by @.\r\n",
-                  "YYYY-MM-DD または YY/MM/DD を入力してください。先頭に @ で連続表示します。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_KT_DATE_FORMAT,NULL);
         return;
     }
     OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
@@ -446,7 +428,7 @@ static void file_mode(Session *s,int protocol,const char *argument) {
     if(!mmm_ui_transfer_protocol(s,names[protocol]))return;
     k->upload_protocol=1;
     if(*argument)ktbbs_line(s,(char *)argument);
-    else mmm_say(s,"U Upload / D Download / 0 Back\r\n","U 登録 / D 取得 / 0 戻る\r\n");
+    else session_display_menu_or_notice(s,DISPLAY_KT_TRANSFER_DIRECTION,NULL);
 }
 
 static int question_line(Session *s,char *line) {
@@ -519,7 +501,7 @@ static int question_line(Session *s,char *line) {
     case KT_FILE_NEWS: {
         char date[11];uint64_t stamp;
         if(!*line) {
-            mmm_say(s,"Enter a date for file news.\r\n","ファイル新着の日付を入力してください。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_KT_FILE_DATE_REQUIRED,NULL);
             break;
         }
         if(!ktbbs_date(line,date) || !date_filter(date,&stamp))break;
@@ -576,7 +558,7 @@ static void mail_next(Session *s) {
     else if(!k->mail_count || m->service_next) {
         k->mail_advance=1;
         mmm_mail_list(s,k->mail_count?m->mail_mode:MAIL_LIST_ALL,k->mail_count?m->service_next:0);
-    } else mmm_say(s,"End of mail list.\r\n","メール一覧の末尾です。\r\n");
+    } else session_display_menu_or_notice(s,DISPLAY_KT_MAIL_END,NULL);
 }
 
 static int extension(Session *s,char *line,int area) {
@@ -641,7 +623,7 @@ static void board_line(Session *s,KtbbsInput input) {
         if(m->next) {
             if(k->find_active)find_page(s,m->next);
             else browse(s,BROWSE_FLAT_LIST,m->next,k->reverse);
-        } else mmm_say(s,"End of article list.\r\n","記事一覧の末尾です。\r\n");
+        } else session_display_menu_or_notice(s,DISPLAY_KT_ARTICLE_END,NULL);
     } else if(input.key=='L' || input.key=='R') {
         k->question=input.key=='L'?KT_LIST_START:KT_READ_START;
         if(*input.argument)question_line(s,(char *)input.argument);
@@ -757,7 +739,7 @@ void ktbbs_line(Session *s,char *line) {
             mmm_simple_operation(s,'m',input.key=='R'?'Q':'R',id,JOB_MAIL);return;
         case 'S': if(mmm_ui_mail_command(s,"find",arg))return;break;
         case '#':
-            mmm_say(s,"L shows sent and received mail.\r\n","L で送受信メールを確認できます。\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_KT_MAIL_SCOPE_HELP,NULL);return;
         default: break;
         }
         break;

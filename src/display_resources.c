@@ -102,7 +102,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_NET_TOPIC_EMPTY]="notices/net-topic-empty.txt",
     [DISPLAY_NET_DRAFT_EMPTY]="notices/net-draft-empty.txt",
     [DISPLAY_NET_DRAFT_SAVED]="notices/net-draft-saved.txt",
-    [DISPLAY_NET_ID_PROMPT]="menus/id-prompt.txt",
+    [DISPLAY_ID_PROMPT]="menus/id-prompt.txt",
     [DISPLAY_WANI_SIGNATURE_INSERT_FAILED]="notices/signature-insert-failed.txt",
     [DISPLAY_WANI_SIGNATURE_INSERTED]="notices/signature-inserted.txt",
     [DISPLAY_WANI_SIGNATURE_LIMIT]="notices/signature-limit.txt",
@@ -113,6 +113,29 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RTBBS_FILE_COPIED]="notices/file-copied.txt",
     [DISPLAY_RTBBS_BOARD_ACCESS_HEADING]="reports/board-access-heading.txt",
     [DISPLAY_RTBBS_BOARD_ACCESS_ROW]="reports/board-access-row.txt",
+    [DISPLAY_BOARD_AREA_PROMPT]="menus/board-prompt.txt",
+    [DISPLAY_ARTICLE_INDEX_PROMPT]="menus/article-index-prompt.txt",
+    [DISPLAY_SETTINGS_PROMPT]="menus/settings-prompt.txt",
+    [DISPLAY_TRAVERSAL_PROMPT]="menus/traversal-prompt.txt",
+    [DISPLAY_KT_ENTER_PROMPT]="menus/enter-prompt.txt",
+    [DISPLAY_EXTENSIONS_PROMPT]="menus/extensions-prompt.txt",
+    [DISPLAY_KT_ENTER_MENU]="menus/enter.txt",
+    [DISPLAY_EXTENSIONS_MENU]="menus/extensions.txt",
+    [DISPLAY_KT_TITLE_CHOICE]="notices/title-choice.txt",
+    [DISPLAY_KT_TRANSFER_DIRECTION]="menus/transfer-direction.txt",
+    [DISPLAY_KT_DATE_FORMAT]="notices/news-date-format.txt",
+    [DISPLAY_KT_FILE_DATE_REQUIRED]="notices/file-date-required.txt",
+    [DISPLAY_KT_MAIL_END]="notices/mail-end.txt",
+    [DISPLAY_KT_ARTICLE_END]="notices/article-list-end.txt",
+    [DISPLAY_KT_FIRST_ARTICLE]="notices/first-article.txt",
+    [DISPLAY_KT_MAIL_SCOPE_HELP]="notices/mail-scope.txt",
+    [DISPLAY_BIG_TELEGRAM_RECIPIENT]="menus/telegram-destination.txt",
+    [DISPLAY_BIG_TELEGRAM_LIMIT]="notices/telegram-length.txt",
+    [DISPLAY_BIG_SCAN_DEFAULT]="lists/scan-default.txt",
+    [DISPLAY_BIG_SCAN_EMPTY]="lists/scan-empty.txt",
+    [DISPLAY_BIG_READ_FIRST]="notices/first-visible-article.txt",
+    [DISPLAY_BIG_READ_LAST]="notices/last-visible-article.txt",
+    [DISPLAY_BIG_LIST_END]="notices/list-end.txt",
     [DISPLAY_DOWNLOAD_HISTORY_HEADING]="reports/download-history-heading.txt",
     [DISPLAY_DOWNLOAD_HISTORY_ROW]="reports/download-history-row.txt",
     [DISPLAY_DOWNLOAD_STATS_HEADING]="reports/download-stats-heading.txt",
@@ -956,8 +979,43 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
            (screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_BATCH_COMPLETE);
 }
 
+static int shared_area_prompt(DisplayScreen screen) {
+    return
+        screen==DISPLAY_READER_MORE || screen==DISPLAY_MAIN_PROMPT ||
+        screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_BOARD_AREA_PROMPT ||
+        screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_READER_PROMPT ||
+        screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
+        screen==DISPLAY_CHAT_PROMPT || screen==DISPLAY_SETTINGS_PROMPT ||
+        screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_TRAVERSAL_PROMPT ||
+        screen==DISPLAY_MANAGE_PROMPT || screen==DISPLAY_EXTENSIONS_PROMPT ||
+        screen==DISPLAY_ID_PROMPT;
+}
+
 static int stock_menu(const char *ui,DisplayScreen screen) {
     if(!strcmp(ui,"common"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
+    if(!strcmp(ui,"ktbbs"))return shared_area_prompt(screen) ||
+        (screen>=DISPLAY_KT_ARTICLE_BOARD && screen<=DISPLAY_KT_FILE_NEWS) || screen==DISPLAY_DIALOG_NEWS_DATE ||
+        screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_DIALOG_TELEGRAM_TEXT ||
+        screen==DISPLAY_WITHDRAW_CONFIRM || screen==DISPLAY_EDITOR_TITLE_CONFIRM ||
+        screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
+        screen==DISPLAY_DIALOG_NEWS_CONTINUE || screen==DISPLAY_CONFERENCE_PROMPT ||
+        screen==DISPLAY_KT_ENTER_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
+        screen==DISPLAY_KT_ENTER_MENU || screen==DISPLAY_EXTENSIONS_MENU ||
+        screen==DISPLAY_NEWS_MENU || screen==DISPLAY_EDITOR_HELP ||
+        screen==DISPLAY_KT_TITLE_CHOICE || screen==DISPLAY_KT_TRANSFER_DIRECTION ||
+        screen==DISPLAY_KT_DATE_FORMAT || screen==DISPLAY_KT_FILE_DATE_REQUIRED ||
+        screen==DISPLAY_KT_MAIL_END || screen==DISPLAY_KT_ARTICLE_END ||
+        screen==DISPLAY_KT_FIRST_ARTICLE || screen==DISPLAY_KT_MAIL_SCOPE_HELP;
+    if(!strcmp(ui,"big-model"))return shared_area_prompt(screen) ||
+        screen==DISPLAY_BIG_TELEGRAM_RECIPIENT || screen==DISPLAY_DIALOG_TELEGRAM_TEXT ||
+        screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
+        screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
+        screen==DISPLAY_DIALOG_NEWS_DATE || screen==DISPLAY_BIG_TELEGRAM_LIMIT ||
+        screen==DISPLAY_BIG_SCAN_DEFAULT || screen==DISPLAY_BIG_SCAN_EMPTY ||
+        screen==DISPLAY_BIG_READ_FIRST || screen==DISPLAY_BIG_READ_LAST ||
+        screen==DISPLAY_BIG_LIST_END || screen==DISPLAY_SUBSCRIPTION_ROW ||
+        screen==DISPLAY_PEERS_HEADING || screen==DISPLAY_PEER_ROW ||
+        screen==DISPLAY_PEERS_FOOTER || screen==DISPLAY_EXTENSIONS_MENU;
     if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
     if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_FILE_BOARD_GUIDE_EDIT ||
@@ -981,7 +1039,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_NET_ID_PROMPT) ||
+    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_ID_PROMPT) ||
         screen==DISPLAY_NET_TOPIC_ROW || screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
         (screen>=DISPLAY_AUTH_PASSWORD_CURRENT && screen<=DISPLAY_AUTH_PASSWORD_CONFIRM) ||
         screen==DISPLAY_NET_LOGIN_DETAIL || (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
@@ -1071,7 +1129,7 @@ int display_resources_load(DisplayResources **out,const char *standard,const cha
 }
 
 int display_resources_load_stock(DisplayResources **out,const char *program) {
-    static const char *const uis[]={"rtbbs","mash","mmm","net-cock","vs","wani-bbs","wwiv"};
+    static const char *const uis[]={"rtbbs","mash","mmm","net-cock","vs","wani-bbs","wwiv","ktbbs","big-model"};
     static const char *const installed[]={"/usr/local/share/liner-notes/display",
         "/usr/share/liner-notes/display","/opt/liner-notes/share/liner-notes/display",
         "/usr/pkg/share/liner-notes/display"};

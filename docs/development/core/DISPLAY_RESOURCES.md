@@ -257,3 +257,11 @@ For a WANI-BBS notebook, keep `ROW_NUMBER` visible as the page selection key. `I
 WANI-BBS and NET-COCK use notices/password-current.txt, password-new.txt and password-confirm.txt during password changes. Credential prompts receive the UI, language and terminal width only. WANI-BBS signature status and insertion notices are separate from the stored signature text. NET-COCK TOPIC rows use lists/topic-row.txt. RTBBS reports/board-access-heading.txt and board-access-row.txt receive the authorized page only. ROW_NUMBER is the log sequence, ITEM_ID the article, ROW_PARENT_ID the member and ROW_ACTIVE identifies a post. In notices/file-copied.txt, ROW_PARENT_ID is the source file and ITEM_ID is the new file.
 
 局独自の文言は表示リソースの ui/<UI>/<言語>/ 以下に同名ファイルを置いて設定する。パスワード変更の入力画面では会員名・入力値を展開しない。BOARDACCESSの閲覧権限とコピー元・先の操作権限は従来どおりCoreで確認する。
+
+### KTBBS and BIG-Model prompts
+
+Under ui/ktbbs/<language>/menus/, enter.txt describes the writing submenu and enter-prompt.txt is its input prompt. article-board.txt selects the board. transfer-direction.txt describes the upload/download choice. Within each UI, extensions.txt and extensions-prompt.txt control the extension screen reached with KTBBS ! or BIG-Model +. The board ACL, keys and return destination remain in the existing command handlers.
+
+BIG-Model uses menus/telegram-destination.txt and telegram-text.txt for its two input steps. The numbers in lists/peer-row.txt correspond to this session’s selectable recipients. lists/subscription-row.txt displays one authorized exploration target using ITEM_ID and ITEM_TITLE. menus/news-date.txt prompts for the baseline. Replace these files in the local display directory and restart to apply.
+
+KTBBSの書き込みメニュー・下位プロンプトやBIG-Modelの電報・探索表は局独自ディレクトリで同じ相対パスに置いて変更する。大文字・小文字や記号を含む既存の操作キーと、選択に使う番号は案内に残す。

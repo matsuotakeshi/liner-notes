@@ -908,6 +908,29 @@ void mmm_extensions_hint(Session *s) {
         mmm_say(s,"LN  Liner Notes extensions\r\n","LN  Liner Notes拡張\r\n");
 }
 
+void mmm_area_prompt(Session *s,MmmScreen screen) {
+    DisplayScreen prompt;
+    switch(screen) {
+    case MAIN_SCREEN: prompt=DISPLAY_MAIN_PROMPT;break;
+    case NOTES_SCREEN: prompt=DISPLAY_BOARD_SELECT_PROMPT;break;
+    case BOARD_SCREEN: prompt=DISPLAY_BOARD_AREA_PROMPT;break;
+    case INDEX_SCREEN: prompt=DISPLAY_ARTICLE_INDEX_PROMPT;break;
+    case OPEN_SCREEN: prompt=DISPLAY_READER_PROMPT;break;
+    case MAIL_SCREEN: prompt=DISPLAY_MAIL_PROMPT;break;
+    case FILER_SCREEN: prompt=DISPLAY_VAULT_PROMPT;break;
+    case CHAT_SCREEN: prompt=DISPLAY_CHAT_PROMPT;break;
+    case TERM_SCREEN: prompt=DISPLAY_SETTINGS_PROMPT;break;
+    case GAMES_SCREEN: prompt=DISPLAY_GAME_PROMPT;break;
+    case NEW_SCREEN: prompt=DISPLAY_TRAVERSAL_PROMPT;break;
+    case MANAGE_SCREEN: prompt=DISPLAY_MANAGE_PROMPT;break;
+    case TALK_SCREEN: prompt=DISPLAY_CONFERENCE_PROMPT;break;
+    case KTBBS_ENTER_SCREEN: prompt=DISPLAY_KT_ENTER_PROMPT;break;
+    case KTBBS_EXT_SCREEN: case BIG_MODEL_EXT_SCREEN: prompt=DISPLAY_EXTENSIONS_PROMPT;break;
+    default:return;
+    }
+    session_display_menu_or_notice(s,prompt,NULL);
+}
+
 int mmm_custom_submenu(Session *s,MmmScreen screen) {
     DisplayScreen resource;
     switch(screen) {

@@ -111,6 +111,7 @@ void mmm_file_enter(Session *s,const char *path);
 void mmm_profile(Session *s,const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *);
+void mmm_area_prompt(Session *,MmmScreen);
 int mmm_custom_submenu(Session *,MmmScreen);
 int mmm_display_submenu(Session *,DisplayScreen,const DisplayMenuView *);
 void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);

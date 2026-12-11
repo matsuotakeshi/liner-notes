@@ -24,24 +24,17 @@ int big_model_secret(const Session *s) {
 int big_model_prompt(Session *s) {
     const BigModelUi *ui=big_view(s);
     if(ui->shared.input!=INPUT_NONE)return 0;
-    if(!s->core.user)mmm_say(s,"ID > ","会員ID > ");
-    else if(ui->input==BIG_MODEL_DESTINATION)mmm_say(s,"Task number (0 cancels) > ","送り先タスク番号 (0 中止) > ");
-    else if(ui->input==BIG_MODEL_TELEGRAM)mmm_say(s,"Telegram (21 characters) > ","電文 (21文字) > ");
-    else if(ui->input==BIG_MODEL_OLD_PASSWORD)mmm_say(s,"Current password > ","現在のパスワード > ");
-    else if(ui->input==BIG_MODEL_NEW_PASSWORD)mmm_say(s,"New password > ","新しいパスワード > ");
-    else if(ui->input==BIG_MODEL_CONFIRM_PASSWORD)mmm_say(s,"Confirm password > ","新しいパスワードの確認 > ");
-    else if(ui->input==BIG_MODEL_TERM_DATE)mmm_say(s,"Date (YYYY-MM-DD or RESET) > ","日時 (YYYY-MM-DD または RESET) > ");
-    else if(ui->page_body)mmm_say(s,"Space next page / Q stop > ","空白 次ページ / Q 中止 > ");
+    if(!s->core.user)session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);
+    else if(ui->input==BIG_MODEL_DESTINATION)session_display_menu_or_notice(s,DISPLAY_BIG_TELEGRAM_RECIPIENT,NULL);
+    else if(ui->input==BIG_MODEL_TELEGRAM)session_display_menu_or_notice(s,DISPLAY_DIALOG_TELEGRAM_TEXT,NULL);
+    else if(ui->input==BIG_MODEL_OLD_PASSWORD)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CURRENT,NULL);
+    else if(ui->input==BIG_MODEL_NEW_PASSWORD)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_NEW,NULL);
+    else if(ui->input==BIG_MODEL_CONFIRM_PASSWORD)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CONFIRM,NULL);
+    else if(ui->input==BIG_MODEL_TERM_DATE)session_display_menu_or_notice(s,DISPLAY_DIALOG_NEWS_DATE,NULL);
+    else if(ui->page_body)session_display_menu_or_notice(s,DISPLAY_READER_MORE,NULL);
     else {
-        static const char *const prompts[]={
-            [MAIN_SCREEN]="BIG> ",[NOTES_SCREEN]="SIG> ",[BOARD_SCREEN]="BOARD> ",
-            [INDEX_SCREEN]="LIST> ",[OPEN_SCREEN]="ARTICLE> ",[MAIL_SCREEN]="MAIL> ",
-            [FILER_SCREEN]="FILES> ",[CHAT_SCREEN]="CHAT> ",[TERM_SCREEN]="SETUP> ",
-            [GAMES_SCREEN]="GAMES> ",[NEW_SCREEN]="NEWS> ",[MANAGE_SCREEN]="SYSOP> ",
-            [BIG_MODEL_EXT_SCREEN]="LINER> "
-        };
         if(ui->shared.screen==TALK_SCREEN)return 0;
-        session_impl_queue_text(s,prompts[ui->shared.screen]);
+        mmm_area_prompt(s,ui->shared.screen);
     }
     return 1;
 }
@@ -201,10 +194,7 @@ void big_model_menu(Session *s,int requested) {
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
     case BIG_MODEL_EXT_SCREEN:
-        session_menu_heading(s,"BIG-Model | Liner Notes extensions","BIG-Model | Liner Notes拡張");
-        SESSION_MENU_ITEMS(s,2,{"TALK","Conference","一行会議"},{"GAMES","Door games","ゲーム"},
-            {"DRAFT","Drafts","下書き"},{"0","Back","戻る"});
-        if(s->core.admin || s->core.sigop)SESSION_MENU_ITEMS(s,2,{"MANAGE","Management","管理"});
+        session_display_menu_or_notice(s,DISPLAY_EXTENSIONS_MENU,NULL);
         mmm_extensions_hint(s);
         break;
     default: break;
@@ -354,7 +344,7 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
     MmmUi *m=&ui->shared;
     if(read_first) {
         if(page->count)read_article(s,page->rows[0].id);
-        else mmm_say(s,"No further visible articles.\r\n","これ以上表示できる記事はありません。\r\n");
+        else session_display_menu_or_notice(s,DISPLAY_BIG_READ_LAST,NULL);
         return;
     }
     if(ui->list==BIG_MODEL_NEWS && !page->count) {
@@ -437,15 +427,14 @@ static void list_page(Session *s,uint32_t cursor) {
 
 void big_model_scanlist(Session *s,const MmmScanList *list) {
     if(!list->custom) {
-        mmm_say(s,"Default: all accessible boards in article order.\r\n","既定: 閲覧可能な全ボードの記事番号順。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_BIG_SCAN_DEFAULT,NULL);
         return;
     }
     for(unsigned i=0;i<list->count;i++) {
-        char line[116];
-        snprintf(line,sizeof(line),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-        session_impl_queue_text(s,line);
+        const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+        session_display_menu_or_notice(s,DISPLAY_SUBSCRIPTION_ROW,&(DisplayMenuView){.row=&row});
     }
-    if(!list->count)mmm_say(s,"No accessible boards in your list.\r\n","リストに閲覧可能なボードがありません。\r\n");
+    if(!list->count)session_display_menu_or_notice(s,DISPLAY_BIG_SCAN_EMPTY,NULL);
 }
 
 void big_model_window(Session *s,uint64_t since,uint64_t until,const MmmScanList *list) {
@@ -532,18 +521,8 @@ void big_model_destinations(Session *s) {
         }
     }
     if(ui->recipient_count)ui->input=BIG_MODEL_DESTINATION;
-    if(session_display_emit_peers(s,peers.rows,visible,1))return;
-    mmm_say(s,"BIG-Model | Telegram recipients\r\n","BIG-Model | 電報の送り先\r\n");
-    mmm_say(s,"TASK  LOGIN / NAME\r\n","TASK  会員ID / 名前\r\n");
-    unsigned number=0;
-    for(unsigned i=0;i<visible;i++) {
-        const ChatPresenceRow *peer=&peers.rows[i];
-        char row[164];
-        if(peer->accepts_telegram)snprintf(row,sizeof(row),"[%u] %s  %s\r\n",++number,peer->login,peer->name);
-        else snprintf(row,sizeof(row),"[-] %s  %s\r\n",peer->login,peer->name);
-        session_menu_wrap(s,row);
-    }
-    if(!ui->recipient_count)mmm_say(s,"No eligible telegram recipients.\r\n","選択できる電報の送信先がありません。\r\n");
+    if(!session_display_emit_peers(s,peers.rows,visible,1))
+        session_impl_queue_text(s,message_text(ui->shared.language,MSG_MENU_UNAVAILABLE));
 }
 
 static void password_line(Session *s,char *line) {
@@ -565,7 +544,7 @@ static void password_line(Session *s,char *line) {
                 mmm_submit(s,q,JOB_BIG_MODEL_PASSWORD);
             }
         } else if(action!=PASSWORD_CANCEL)
-            mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);
         ui->input=BIG_MODEL_READY;
         OPENSSL_cleanse(ui->old_password,sizeof(ui->old_password));
         OPENSSL_cleanse(ui->new_password,sizeof(ui->new_password));
@@ -599,7 +578,7 @@ static int input_line(Session *s,char *line) {
             }
             ui->input=BIG_MODEL_READY;ui->recipient_count=0;
             memset(&ui->destination,0,sizeof(ui->destination));
-        } else mmm_say(s,"Enter 1–21 UTF-8 characters, or /CANCEL.\r\n","1〜21文字のUTF-8本文、または /CANCEL を入力してください。\r\n");
+        } else session_display_menu_or_notice(s,DISPLAY_BIG_TELEGRAM_LIMIT,NULL);
         break;
     case BIG_MODEL_TERM_DATE:
         if(!strcasecmp(line,"reset")) { ui->override_date=0;ui->input=BIG_MODEL_READY; }
@@ -615,7 +594,7 @@ static void move_article(Session *s,int previous) {
     const BigModelUi *ui=big_view(s);
     uint32_t id=ui->shared.article;
     if(previous && id<=1) {
-        mmm_say(s,"No earlier visible article.\r\n","これより前に表示できる記事はありません。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_BIG_READ_FIRST,NULL);
         return;
     }
     mmm_ui_browse(s,BROWSE_FLAT_BODY,0,previous?id-1:id+1,previous,0);
@@ -633,7 +612,7 @@ static void board_line(Session *s,const char *line,int key,char *arg) {
     else if(key=='R' || key=='L') {
         if(m->screen==INDEX_SCREEN && key=='L' && m->next)list_page(s,m->next);
         else if(m->screen==INDEX_SCREEN && key=='L')
-            mmm_say(s,"End of list.\r\n","一覧の末尾です。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_BIG_LIST_END,NULL);
         else { ui->list=BIG_MODEL_BOARD;list_page(s,0); }
     } else if(key=='B')mmm_ui_subboards(s,s->core.board);
     else if(key=='W')mmm_ui_prepare_post(s,0);
