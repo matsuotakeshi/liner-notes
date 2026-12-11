@@ -1068,6 +1068,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/reader/article-heading.txt
 %%DATADIR%%/display/ui/net-cock/ja/reader/news-board.txt
 %%DATADIR%%/display/ui/rtbbs/en/files/detail.txt
+%%DATADIR%%/display/ui/rtbbs/en/guides/check-automatic.txt
+%%DATADIR%%/display/ui/rtbbs/en/guides/check-manual.txt
+%%DATADIR%%/display/ui/rtbbs/en/guides/file-boards.txt
+%%DATADIR%%/display/ui/rtbbs/en/guides/file-categories.txt
+%%DATADIR%%/display/ui/rtbbs/en/guides/file-history.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-boards.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-connections.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-files.txt
@@ -1204,6 +1209,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/board-tree-deleted.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/chat-exit.txt
+%%DATADIR%%/display/ui/rtbbs/en/notices/door-return.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-beta.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-mode-line.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/editor-numbering.txt
@@ -1279,6 +1285,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reports/usertable-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/usertable-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/files/detail.txt
+%%DATADIR%%/display/ui/rtbbs/ja/guides/check-automatic.txt
+%%DATADIR%%/display/ui/rtbbs/ja/guides/check-manual.txt
+%%DATADIR%%/display/ui/rtbbs/ja/guides/file-boards.txt
+%%DATADIR%%/display/ui/rtbbs/ja/guides/file-categories.txt
+%%DATADIR%%/display/ui/rtbbs/ja/guides/file-history.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-boards.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-connections.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-files.txt
@@ -1415,6 +1426,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/board-tree-deleted.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/board-updated.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/chat-exit.txt
+%%DATADIR%%/display/ui/rtbbs/ja/notices/door-return.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-beta.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-mode-line.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/editor-numbering.txt

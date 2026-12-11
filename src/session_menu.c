@@ -241,7 +241,14 @@ void session_impl_command(Session *s,char *line) {
         session_impl_audit_command(&rtbbs(s)->presentation.ui,id,mapped,sizeof(mapped)); action=mapped;
     }
     if(!action && (rtbbs(s)->presentation.ui.view==UI_FILEAUDIT || rtbbs(s)->presentation.ui.view==UI_FILEBOARDS || rtbbs(s)->presentation.ui.view==UI_FILECATEGORIES) && session_impl_number_arg(line,&id,&tail) && !*tail) {
-        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->presentation.ui.view==UI_FILEAUDIT?MSG_VAUDIT_HINT:rtbbs(s)->presentation.ui.view==UI_FILEBOARDS?MSG_VBOARDS_HINT:MSG_VCATEGORIES_HINT));session_impl_prompt(s);return;
+        const int where=rtbbs(s)->presentation.ui.view;
+        if(session_rtbbs_display_available(s))
+            session_display_menu_or_notice(s,where==UI_FILEAUDIT?DISPLAY_RT_VAUDIT_HINT:
+                where==UI_FILEBOARDS?DISPLAY_RT_VBOARDS_HINT:DISPLAY_RT_VCATEGORIES_HINT,NULL);
+        else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,where==UI_FILEAUDIT?MSG_VAUDIT_HINT:
+                where==UI_FILEBOARDS?MSG_VBOARDS_HINT:MSG_VCATEGORIES_HINT));
+        session_impl_prompt(s);
+        return;
     }
     if(!action && session_impl_number_arg(line,&id,&tail) && !*tail) {
         snprintf(mapped,sizeof(mapped),"%s %u",rtbbs(s)->presentation.ui.view==UI_BOARDS?"BOARD":rtbbs(s)->presentation.ui.view==UI_MEMBERS?"MEMBER":rtbbs(s)->presentation.ui.view==UI_PROFILES?"PROFILEID":rtbbs(s)->presentation.ui.view==UI_FILES?"FILE":(rtbbs(s)->presentation.ui.view==UI_FIND || rtbbs(s)->presentation.ui.view==UI_NEWS)?"READGLOBAL":"READ",id); action=mapped;
@@ -253,7 +260,8 @@ void session_impl_command(Session *s,char *line) {
 }
 
 void session_rtbbs_door_finish(Session *s) {
-    session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"\r\nゲーム終了。BBSへ戻ります。\r\n":"\r\nGame ended. Back to BBS.\r\n");
+    if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_RT_DOOR_RETURN,NULL);
+    else session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"\r\nゲーム終了。BBSへ戻ります。\r\n":"\r\nGame ended. Back to BBS.\r\n");
     if(rtbbs(s)->presentation.game_menu && s->core.user && !s->core.closing) { session_rtbbs_command(s,"GAMES");session_impl_prompt(s);return; }
     if(rtbbs(s)->presentation.ui.enabled)session_impl_show_menu(s,0);
     session_impl_prompt(s);

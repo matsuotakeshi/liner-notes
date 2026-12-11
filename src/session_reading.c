@@ -137,7 +137,15 @@ int session_impl_traversal_result(Session *s,const BoardResult *completion,uint6
     (void)now;
     if(completion->service_action=='n') { check_traversal_begin(&rtbbs(s)->reading.check,completion->service_number,completion->since,completion->until);session_impl_check_page(s);return 1; }
     if(rtbbs(s)->reading.check.committing) { check_traversal_committed(&rtbbs(s)->reading.check,completion->feedback.checkpoint_saved);session_impl_emit(s,completion->text);session_impl_prompt(s);return 1; }
-    if(rtbbs(s)->reading.check.pending) { check_traversal_page(&rtbbs(s)->reading.check,completion->feedback.page_found,completion->feedback.page_next);session_impl_emit(s,completion->text);session_impl_queue_text(s,rtbbs(s)->reading.check.automatic?"CHECK NEXT / CHECK CANCEL (AUTO)\r\n":rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"CHECK NEXT: 続き / CHECK DONE: 確認日時を保存 / CHECK CANCEL: 中断\r\n":"CHECK NEXT / CHECK DONE / CHECK CANCEL\r\n");session_impl_prompt(s);return 1; }
+    if(rtbbs(s)->reading.check.pending) {
+        check_traversal_page(&rtbbs(s)->reading.check,completion->feedback.page_found,completion->feedback.page_next);
+        session_impl_emit(s,completion->text);
+        if(session_rtbbs_display_available(s))
+            session_display_menu_or_notice(s,rtbbs(s)->reading.check.automatic?DISPLAY_RT_CHECK_AUTOMATIC:DISPLAY_RT_CHECK_MANUAL,NULL);
+        else session_impl_queue_text(s,rtbbs(s)->reading.check.automatic?"CHECK NEXT / CHECK CANCEL (AUTO)\r\n":rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"CHECK NEXT: 続き / CHECK DONE: 確認日時を保存 / CHECK CANCEL: 中断\r\n":"CHECK NEXT / CHECK DONE / CHECK CANCEL\r\n");
+        session_impl_prompt(s);
+        return 1;
+    }
 
     return 0;
 }

@@ -197,6 +197,12 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_TOPIC_ENTRY]="lists/topic-entry.txt",
     [DISPLAY_TOPIC_NEXT]="guides/topic-next.txt",
     [DISPLAY_TOPIC_NEXT_ALL]="guides/topic-next-history.txt",
+    [DISPLAY_RT_CHECK_MANUAL]="guides/check-manual.txt",
+    [DISPLAY_RT_CHECK_AUTOMATIC]="guides/check-automatic.txt",
+    [DISPLAY_RT_DOOR_RETURN]="notices/door-return.txt",
+    [DISPLAY_RT_VAUDIT_HINT]="guides/file-history.txt",
+    [DISPLAY_RT_VBOARDS_HINT]="guides/file-boards.txt",
+    [DISPLAY_RT_VCATEGORIES_HINT]="guides/file-categories.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1235,7 +1241,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_RT_CHECK_MANUAL && screen<=DISPLAY_RT_VCATEGORIES_HINT) ||
+        (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
         screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
         screen==DISPLAY_AUTH_APPLICATION_REVIEW ||
         screen==DISPLAY_CHAT_EXIT ||
