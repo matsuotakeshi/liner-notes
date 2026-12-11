@@ -354,6 +354,8 @@ RTBBS の局別設定では、各言語の `ui/rtbbs/<言語>/chat/` に `wire-i
 
 RTBBS の標準起動でも、局別の `ui/rtbbs/<言語>/menus/` に同名ファイルを置くと入力案内を変更できます。記事編集は `article-edit.txt`、`article-owner.txt`、`article-title.txt`、取消確認は `article-withdraw.txt`、切断確認は `exit-confirm.txt` です。新着の日付入力は掲示板の `news-date.txt` とメールの `mail-date.txt` で個別に設定できます。設定の停止行数は `page-rows.txt`、設定の `2` とメインの `X` の案内は言語別 `messages.txt` の `GUIDE_RT_ESC_GUIDE` と `GUIDE_RT_GATEWAY_GUIDE` です。
 
+RTBBS のページ停止時に表示する Enter・Q・OFF の案内は `menus/article-more.txt` です。一覧や編集中のプレビューでも同じファイルを使います。
+
 RTBBS メインの `V` は `notices/runtime-version.txt` の `ITEM_TITLE` に本体の版名を渡します。ラインエディタの `E1` などで置き換え前に表示する行は `editor/existing-line.txt` の `ROW_NUMBER` と `ROW_DESCRIPTION` で編集できます。行本文や電文内のマクロ記号は文字として表示します。
 
 絵理香K版のボード選択直後の表示は `notices/board-selected.txt`、ASET の巡回対象一覧の各行は `lists/scan-order-row.txt` で設定します。どちらも `ITEM_ID` がボード番号、`ITEM_TITLE` がボード名です。

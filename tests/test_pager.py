@@ -73,6 +73,20 @@ def run(binary):
             out,end=command(a,'READ 1'); assert end==MORE and b'row-39' not in out
             command(a,'Q')
         finally: a.close(); s.close()
+        local=pathlib.Path(d)/'site'
+        resource=local/'ui/rtbbs/en/menus/article-more.txt'
+        resource.parent.mkdir(parents=True)
+        resource.write_text('Local continue> ',encoding='utf-8')
+        s=Server(binary,board,menu=True,telnet=True,language='en',options=['--display-local-dir',str(local)])
+        a=TelnetClient(s.port)
+        try:
+            a.until(); a.cmd('PAGER ON'); a.cmd('PAGER SIZE 80 8')
+            first=a.cmd('READ 1',b'Local continue> ')
+            retry=a.cmd('?',b'Local continue> ')
+            assert b'row-00' in first and b'row-' not in retry
+            assert b'row-' in a.cmd('',b'Local continue> ')
+            a.cmd('Q')
+        finally: a.close(); s.close()
         assert board.read_bytes()==snapshot
         print('PASS: Telnet NAWS dimensions, resize during paging, zero-size fallback and unchanged article storage')
 

@@ -23,11 +23,16 @@
 
 void session_impl_page_clear(Session *s) { OPENSSL_cleanse(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page)); rtbbs(s)->presentation.page_offset=0; rtbbs(s)->presentation.help_page=0; }
 
+void session_rtbbs_page_prompt(Session *s) {
+    if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_READER_MORE,NULL);
+    else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_PAGER_MORE));
+}
+
 void session_impl_page_next(Session *s) {
     char out[8192];int more=terminal_pager_render(rtbbs(s)->presentation.page,&rtbbs(s)->presentation.page_offset,s->connection.columns,s->connection.rows,out,sizeof(out));
     if(more<0) { session_abort(s);return; }
     session_impl_queue_text(s,out);
-    if(more)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_PAGER_MORE));
+    if(more)session_rtbbs_page_prompt(s);
     else session_impl_page_clear(s);
 }
 

@@ -1188,6 +1188,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/application-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/application-review.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/article-edit.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/article-more.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/article-owner.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/article-title.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/article-withdraw.txt
@@ -1421,6 +1422,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/application-confirm.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/application-review.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/article-edit.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/article-more.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/article-owner.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/article-title.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/article-withdraw.txt

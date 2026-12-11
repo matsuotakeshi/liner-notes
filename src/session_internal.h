@@ -141,6 +141,7 @@ void session_impl_binary_frame(Session *s,unsigned char kind,const void *data,si
 void session_impl_queue_text(Session *s,const char *text);
 void session_impl_page_clear(Session *s);
 void session_impl_page_next(Session *s);
+void session_rtbbs_page_prompt(Session *s);
 void session_impl_emit(Session *s,const char *text);
 void session_impl_show_menu(Session *s,int explicit_request);
 void session_impl_show_help(Session *s,const char *topic);
