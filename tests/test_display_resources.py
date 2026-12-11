@@ -199,6 +199,8 @@ def check_board_and_reader_overrides(root):
     local = root / "local"
     put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
+    put(local, "ui/wwiv/ja/reader/article-header.txt",
+        "記事 ${ITEM_ID} / 掲示板 ${READ_SCOPE_BOARD} / ${ROW_AUTHOR}\n${ITEM_TITLE}\n")
     put(local, "ui/wwiv/ja/menus/reader.txt", "登録済みの読書画面\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
                "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,wwiv"]
@@ -224,7 +226,9 @@ def check_board_and_reader_overrides(root):
         titles = client.cmd("ST", b"Read: ")
         assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, titles
         assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
-        assert b"Visible article body" in client.cmd(str(article), b"Read: ")
+        opened = client.cmd(str(article), b"Read: ")
+        expected = f"記事 {article} / 掲示板 1 / reader\r\n{title}\r\n".encode()
+        assert expected in opened and b"Visible article body" in opened and b"\x1b" not in opened, opened
 
 
 def check_special_lists(root):
@@ -811,6 +815,8 @@ def check_themes_and_submenus(root):
     put(local, "ui/vs/en/menus/news-reader.txt",
         "Local news @IF NEWS_SELECT_BOARD@board@ELSE@reader@ENDIF@\n"
         "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@")
+    put(local, "ui/vs/en/notices/scan-start.txt",
+        "@IF SCAN_AUTOMATIC@Continuous@ELSE@Manual@ENDIF@ fixture: ${CURRENT_BOARD}\n")
     put(local, "ui/vs/en/menus/news-order.txt",
         "@IF IS_RELATED@Related news@ELSE@Numbered news@ENDIF@\n")
     put(local, "ui/mmm/en/menus/management.txt",
@@ -882,6 +888,7 @@ def check_themes_and_submenus(root):
         # VS keeps the active timestamp second outside the news snapshot.
         time.sleep(1)
         start = admin.cmd("N", b"News board> ")
+        assert b"Manual fixture: " in start, start
         assert b"Local news board" in start and b"Numbered news" in start and b"Local response options" not in start, start
         opened = admin.cmd("", b"News> ")
         assert b"News body" in opened, opened
@@ -1059,6 +1066,38 @@ esac
         client.cmd("pfile -b", b"10240 bytes).\r\n")
         assert b"Personal fixture received\r\n" in client.until(main)
         assert b"a\r\n" in client.cmd("pfile -t", main)
+
+
+def check_incoming_telegram(root):
+    from test_erika_k_ui import CALL, login, peer_id
+
+    board, members, local = (root / name for name in ("board", "members", "local"))
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("alice", "bob"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+    put(local, "ui/erika-k/en/notices/incoming-telegram.txt",
+        "Delivery #${PEER_CONNECTION:02} from ${PEER_NAME}: ${TELEGRAM_TEXT}@BELL@\n")
+    options = ["--ui-policy", "FIXED", "--ui-default", "erika-k", "--ui-allow", "erika-k",
+               "--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
+                        language="en", options=options)) as server, \
+            closing(Client(server.port)) as alice, closing(Client(server.port)) as bob:
+        login(alice, "alice")
+        login(bob, "bob")
+        dest = peer_id(alice.cmd("4", CALL), "bob")
+        source = int(peer_id(bob.cmd("4", CALL), "alice"))
+        payload = b"@BELL@ ${PEER_NAME}"
+        for setting, bell in (("A", b""), ("B", b"\a")):
+            bob.cmd(setting, CALL)
+            alice.cmd(dest, b"Telegram> ")
+            assert b"Telegram delivered" in alice.cmd(payload, CALL)
+            expected = f"Delivery #{source:02} from alice: ".encode() + payload + bell + b"\r\n"
+            received = bob.until(expected)
+            assert received.count(b"\a") == len(bell), received
+            bob.until(CALL)
+            if not bell:
+                time.sleep(.5)
 
 
 def check_connection_lists(root):
@@ -2099,6 +2138,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-transfer-notices-") as folde
     check_transfer_notices(Path(folder))
 
 
+with tempfile.TemporaryDirectory(prefix="ln-incoming-telegram-") as folder:
+    check_incoming_telegram(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-display-connections-") as folder:
     check_connection_lists(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:

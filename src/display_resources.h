@@ -483,6 +483,9 @@ typedef enum {
     DISPLAY_PERSONAL_SCAN_ROW,
     DISPLAY_SCAN_SEQUENCE_NOTICE,
     DISPLAY_SCAN_BOARD_TARGET,
+    DISPLAY_WWIV_ARTICLE_HEADER,
+    DISPLAY_VS_SCAN_START,
+    DISPLAY_ERIKA_INCOMING_TELEGRAM,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -541,7 +544,7 @@ typedef struct {
     int news_start, news_response, news_previous, news_base;
     uint32_t scope_board,root_id;
     const char *scan_label;
-    int scan_index,scan_fallback,session_sequence;
+    int scan_index,scan_fallback,session_sequence,automatic;
     uint64_t sequence_at;
 } DisplayReadingView;
 
@@ -569,6 +572,8 @@ typedef struct {
     DisplayListView list;
     const DisplayListRow *row;
     const DisplayPeerView *peer;
+    const char *telegram_text;
+    int telegram_bell;
     const ConnectionSummary *admin_connection;
     const VaultBoard *vault_board;
     const DisplayTransferView *transfer;

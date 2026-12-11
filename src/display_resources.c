@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=214, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=216, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -208,6 +208,9 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PERSONAL_SCAN_ROW]="lists/scan-board-entry.txt",
     [DISPLAY_SCAN_SEQUENCE_NOTICE]="notices/scan-sequence.txt",
     [DISPLAY_SCAN_BOARD_TARGET]="lists/scan-target.txt",
+    [DISPLAY_WWIV_ARTICLE_HEADER]="reader/article-header.txt",
+    [DISPLAY_VS_SCAN_START]="notices/scan-start.txt",
+    [DISPLAY_ERIKA_INCOMING_TELEGRAM]="notices/incoming-telegram.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -858,6 +861,8 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[211]=(DisplayValue){"SCAN_INDEX_MODE",DISPLAY_FLAG,{.flag=reading->scan_index}};
     values[212]=(DisplayValue){"SCAN_FALLBACK_MODE",DISPLAY_FLAG,{.flag=reading->scan_fallback}};
     values[213]=(DisplayValue){"SESSION_SEQUENCE",DISPLAY_FLAG,{.flag=reading->session_sequence}};
+    values[214]=(DisplayValue){"SCAN_AUTOMATIC",DISPLAY_FLAG,{.flag=reading->automatic}};
+    values[215]=(DisplayValue){"TELEGRAM_TEXT",DISPLAY_TEXT,{.text=view->menu.telegram_text}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1280,7 +1285,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
-    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
+    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_ERIKA_INCOMING_TELEGRAM || screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
         screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||
         screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
@@ -1302,7 +1307,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_BATCH_ROW || screen==DISPLAY_WWIV_BATCH_TOTAL || screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_ARTICLE_HEADER || screen==DISPLAY_WWIV_BATCH_ROW || screen==DISPLAY_WWIV_BATCH_TOTAL || screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
         screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
@@ -1353,7 +1358,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
+    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_SCAN_START || screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
         screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_ID_PROMPT ||
         screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_MANAGE_PROMPT ||

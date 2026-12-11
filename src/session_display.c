@@ -256,7 +256,8 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
         .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
-        .caps={.ansi=ansi_mode,.width=s->connection.columns?s->connection.columns-1:0}
+        .caps={.ansi=ansi_mode,.width=s->connection.columns?s->connection.columns-1:0,
+               .bell=screen==DISPLAY_ERIKA_INCOMING_TELEGRAM && menu && menu->telegram_bell}
     };
     if(display_resources_render(resources,screen,&view,text,capacity))return 1;
     return !local_only && display_resources_render(stock_menus,screen,&view,text,capacity);
@@ -321,6 +322,12 @@ int session_display_emit(Session *s,DisplayScreen screen) {
 
 void session_display_unavailable(Session *s) {
     session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
+}
+
+void session_display_wrapped_menu(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if(session_display_render_menu(s,screen,view,1,text,sizeof(text)))session_menu_wrap(s,text);
+    else session_display_unavailable(s);
 }
 
 void session_display_menu_or_notice(Session *s,DisplayScreen screen,const DisplayMenuView *view) {

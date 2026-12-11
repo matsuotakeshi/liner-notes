@@ -334,6 +334,14 @@ LINER_NOTES_OPTIONS="--telnet --menu --lang ja --bind 127.0.0.1 --timezone Asia/
 
 MMMの枠付き画面の項目は例えば `ui/mmm/ja/panels/mail.txt` で編集します。1行目は見出し、以降は `キー~説明` の1組または2組です。2列の例は `inbox~受信一覧~send USER~新規送信` です。単独の `-` は項目グループを区切ります。細い端末用のメール画面は `mail-compact.txt` を使います。項目の表示条件には `@IF IS_ADMIN@` などを指定できます。会員名や自由入力を参照する変数はこの形式には使用できません。
 
+記事や電報を局の書式で表示する場合は、次のファイルを局固有ディレクトリに置きます。言語ごとに ja または en を選びます。
+
+| 画面 | 局固有ファイルの例 | 利用できる値 |
+| --- | --- | --- |
+| WWIVの記事本文ヘッダー | ui/wwiv/ja/reader/article-header.txt | READ_SCOPE_BOARD、ITEM_ID、ROW_AUTHOR、ITEM_TITLE |
+| VSの新着巡回開始 | ui/vs/ja/notices/scan-start.txt | CURRENT_BOARD、連続巡回中に真になる SCAN_AUTOMATIC |
+| 絵理香K版の電報受信 | ui/erika-k/ja/notices/incoming-telegram.txt | PEER_CONNECTION、PEER_NAME、TELEGRAM_TEXT。@BELL@ は受信者がベルを有効にしたときだけ鳴ります |
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値

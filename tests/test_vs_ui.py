@@ -84,7 +84,8 @@ def run(binary):
             alice.cmd("Q", MAIN)
             # The active timestamp second stays outside the traversal snapshot.
             time.sleep(1)
-            assert message_ids(alice.cmd("ＮＡ", MAIN)) == [1, 2, 3, 4, 5]
+            continuous = alice.cmd("ＮＡ", MAIN)
+            assert b"Continuous news: " in continuous and message_ids(continuous) == [1, 2, 3, 4, 5], continuous
             alice.cmd("P T", POINTER)
             alice.cmd("Q", MAIN)
             alice.cmd("U", b"User> ")

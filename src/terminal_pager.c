@@ -49,10 +49,22 @@ size_t terminal_cells_prefix(const char *text,size_t length,unsigned width) {
     return offset;
 }
 
+/* Rendered menu templates may contain complete SGR and screen-control sequences. */
+static size_t menu_control_bytes(const char *p,size_t length) {
+    if(length<3 || p[0]!='\033' || p[1]!='[')return 0;
+    size_t i=2;
+    while(i<length && ((p[i]>='0' && p[i]<='9') || p[i]==';'))i++;
+    return i<length && (p[i]=='m' || p[i]=='J' || p[i]=='H' || p[i]=='K')?i+1:0;
+}
+
 size_t terminal_wrap_prefix(const char *text,size_t length,unsigned width) {
     size_t offset=0,word_end=0;
     unsigned used=0;
     while(offset<length) {
+        if(text[offset]=='\033') {
+            size_t control=menu_control_bytes(text+offset,length-offset);
+            if(control) { offset+=control;continue; }
+        }
         if(text[offset]==' ' && offset && text[offset-1]!=' ')word_end=offset;
         size_t bytes;
         unsigned cells=terminal_cell_width((const unsigned char *)text+offset,length-offset,&bytes);

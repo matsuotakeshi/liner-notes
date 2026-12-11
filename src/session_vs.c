@@ -879,10 +879,8 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
     } else if(r->service_action==VS_WINDOW) {
         u->since=r->since;u->until=r->until;
         if(u->scan) {
-            char banner[128];
-            snprintf(banner,sizeof(banner),mmm_local(s,u->automatic?"Continuous news: %s":"News board: %s",
-                u->automatic?"ニュース一気読み: %s":"ニュース巡回先: %s"),u->common.board_title);
-            session_menu_wrap(s,banner);
+            const DisplayMenuView view={.reading={.title=u->common.board_title,.automatic=u->automatic}};
+            session_display_wrapped_menu(s,DISPLAY_VS_SCAN_START,&view);
             news_order(s);
             if(u->automatic)news_next(s);
             else {

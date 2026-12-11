@@ -596,6 +596,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/menus/telegram.txt
 %%DATADIR%%/display/ui/erika-k/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/erika-k/en/messages.txt
+%%DATADIR%%/display/ui/erika-k/en/notices/incoming-telegram.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-current.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-new.txt
@@ -651,6 +652,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/ja/menus/telegram.txt
 %%DATADIR%%/display/ui/erika-k/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/erika-k/ja/messages.txt
+%%DATADIR%%/display/ui/erika-k/ja/notices/incoming-telegram.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-current.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-new.txt
@@ -1567,6 +1569,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/vs/en/messages.txt
 %%DATADIR%%/display/ui/vs/en/notices/news-complete.txt
+%%DATADIR%%/display/ui/vs/en/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/en/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/en/reader/mail-heading.txt
 %%DATADIR%%/display/ui/vs/ja/files/detail.txt
@@ -1627,6 +1630,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/vs/ja/messages.txt
 %%DATADIR%%/display/ui/vs/ja/notices/news-complete.txt
+%%DATADIR%%/display/ui/vs/ja/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/ja/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/ja/reader/mail-heading.txt
 %%DATADIR%%/display/ui/wani-bbs/en/help/topic.txt
@@ -1789,6 +1793,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/notices/password-new.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/time-left.txt
+%%DATADIR%%/display/ui/wwiv/en/reader/article-header.txt
 %%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-today-s-connections.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/articles-footer.txt
@@ -1839,6 +1844,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/notices/password-new.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/time-left.txt
+%%DATADIR%%/display/ui/wwiv/ja/reader/article-header.txt
 %%WEBUI%%sbin/liner-notes-web
 %%WEBUI%%etc/rc.d/liner_notes_web
 %%WEBUI%%%%DATADIR%%/web/apache.conf.sample

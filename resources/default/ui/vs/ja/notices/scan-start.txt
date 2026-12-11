@@ -1,0 +1,1 @@
+@IF SCAN_AUTOMATIC@ニュース一気読み@ELSE@ニュース巡回先@ENDIF@: ${CURRENT_BOARD}

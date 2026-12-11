@@ -10,6 +10,7 @@ void session_display_configure_stock(const char *program);
 int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
 int session_display_emit(Session *,DisplayScreen);
 void session_display_unavailable(Session *);
+void session_display_wrapped_menu(Session *,DisplayScreen,const DisplayMenuView *);
 void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_doors(Session *,const DoorListing *,int with_heading);

@@ -238,10 +238,9 @@ int erika_chat_notice(Session *s,const ChatEvent *event) {
     if(u->shared.input || u->shared.application.step || erika_secret(s) ||
        u->prompt==ERIKA_TELEGRAM || u->advance || s->core.pending || s->connection.zmodem ||
        s->connection.zmodem_start || s->connection.binary || s->connection.door)return 0;
-    char text[CHAT_TEXT+160];
-    snprintf(text,sizeof(text),"\r\n#%02lu %s> %s%s\r\n",event->connection,event->name,event->text,
-             u->flags&ERIKA_BELL?"\a":"");
-    session_impl_queue_text(s,text);
+    const DisplayPeerView sender={.connection=event->connection,.name=event->name};
+    const DisplayMenuView view={.peer=&sender,.telegram_text=event->text,.telegram_bell=(u->flags&ERIKA_BELL)!=0};
+    if(!session_display_emit_menu(s,DISPLAY_ERIKA_INCOMING_TELEGRAM,&view))return 0;
     mmm_prompt(s);
     return s->core.active;
 }
