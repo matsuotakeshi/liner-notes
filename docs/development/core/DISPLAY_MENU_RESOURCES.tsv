@@ -488,8 +488,8 @@ DISPLAY_GUIDE_RT_GATEWAY_GUIDE	messages.txt#GUIDE_RT_GATEWAY_GUIDE	session_class
 DISPLAY_GUIDE_RT_GATHER_EDIT	messages.txt#GUIDE_RT_GATHER_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_GATHER_INVALID	messages.txt#GUIDE_RT_GATHER_INVALID	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_HELP_CLOSED	messages.txt#GUIDE_RT_HELP_CLOSED	session_menu.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_LOGIN_UNREAD	messages.txt#GUIDE_RT_LOGIN_UNREAD	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_MAIL_ARRIVED	messages.txt#GUIDE_RT_MAIL_ARRIVED	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_LOGIN_UNREAD	messages.txt#GUIDE_RT_LOGIN_UNREAD	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_MAIL_ARRIVED	messages.txt#GUIDE_RT_MAIL_ARRIVED	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_MAIL_DRAFT_NOTICE	messages.txt#GUIDE_RT_MAIL_DRAFT_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_MAIL_NOTICE	messages.txt#GUIDE_RT_MAIL_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_MEMO_SAVED	messages.txt#GUIDE_RT_MEMO_SAVED	session_chat.c	UI	―	―	―	―	―	―	―	―	―
