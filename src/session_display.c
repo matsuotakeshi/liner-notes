@@ -253,6 +253,10 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;
     if(ansi && !use_ansi && screen==DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
         ansi_mode=DISPLAY_ANSI_BOLD_ONLY;
+    unsigned width=s->connection.columns?s->connection.columns-1:0;
+    /* The classic pager prompt is a single input marker, even on narrow
+     * terminals. Let the terminal wrap it without inserting a hard break. */
+    if(screen==DISPLAY_READER_MORE && s->ui_binding.active==session_ui_rtbbs())width=0;
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",
@@ -262,7 +266,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
         .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
-        .caps={.ansi=ansi_mode,.width=s->connection.columns?s->connection.columns-1:0,
+        .caps={.ansi=ansi_mode,.width=width,
                .bell=screen==DISPLAY_ERIKA_INCOMING_TELEGRAM && menu && menu->telegram_bell}
     };
     if(display_resources_render(resources,screen,&view,text,capacity))return 1;
