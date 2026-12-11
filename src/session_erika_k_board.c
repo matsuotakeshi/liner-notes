@@ -107,18 +107,15 @@ static void finished_thread(Session *s) {
     if(u->reading==ERIKA_READING_SCAN) {
         u->prompt=ERIKA_THREAD_MORE;
         DisplayMenuView view={.reading={.touring=1,.body=u->thread_displayed}};
-        if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&view))
-            session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_SCAN,NULL);
+        session_display_menu_or_notice(s,DISPLAY_APPEND_END,&view);
     } else {
         if(!u->thread_displayed) {
             erika_stop(s);
-            if(!session_display_emit(s,DISPLAY_APPEND_END))
-                session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_EMPTY,NULL);
+            session_display_menu_or_notice(s,DISPLAY_APPEND_END,NULL);
             return;
         }
         u->reading=ERIKA_READING_NONE;
-        if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&(DisplayMenuView){.reading={.body=1}}))
-            session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_END,NULL);
+        session_display_menu_or_notice(s,DISPLAY_APPEND_END,&(DisplayMenuView){.reading={.body=1}});
     }
 }
 
@@ -158,12 +155,7 @@ static void render_body(Session *s,const OperationContent *item,const char *body
     ArticleSummary article={.id=item->id,.board=item->board,.parent=item->parent};
     DisplayListRow row={.article=&article,.title=item->title,.author=item->author,
         .date=erika_date(item->at,date),.append=item->id!=u->thread_id};
-    if(!session_display_emit_menu(s,DISPLAY_APPEND_HEADING,&(DisplayMenuView){.row=&row})) {
-        char heading[230];
-        snprintf(heading,sizeof(heading),"--- %s #%u ---\r\n%s\r\n%s: %s   %s\r\n",
-                 row.append?"APPEND":"BASE",item->id,item->title,mmm_local(s,"From","投稿者"),item->author,row.date);
-        session_menu_wrap(s,heading);
-    }
+    session_display_menu_or_notice(s,DISPLAY_APPEND_HEADING,&(DisplayMenuView){.row=&row});
     u->delivered_id=item->id;
     u->thread_displayed=1;
     if(u->shared.pager) {

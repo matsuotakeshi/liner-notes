@@ -98,7 +98,6 @@ int mmm_conference_line(Session *s,char *line) {
 
 void mmm_conference_result(Session *s,const ConferenceReply *page) {
     MmmUi *m=mmm_state(s);
-    char text[CONFERENCE_TEXT+170];
     if(page->status!=CONFERENCE_OK) {
         m->conference_automatic=0;
         if(page->action==CONFERENCE_HISTORY && (page->status==CONFERENCE_MISSING || page->status==CONFERENCE_INVALID))
@@ -118,13 +117,8 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
     case CONFERENCE_POSITION: {
         const int posted=page->action==CONFERENCE_POST;
         const DisplayListRow row={.id=page->position};
-        const char *format=posted?mmm_local(s,"Posted #%u.\r\n","発言 #%u を登録しました。\r\n"):
-            mmm_local(s,"Read through #%u.\r\n","既読位置 #%u\r\n");
-        if(!session_display_emit_menu(s,posted?DISPLAY_CONFERENCE_POSTED:DISPLAY_CONFERENCE_SEEN,
-                                      &(DisplayMenuView){.row=&row,.conference_room=m->conference_room})) {
-            snprintf(text,sizeof(text),format,page->position);
-            session_impl_queue_text(s,text);
-        }
+        session_display_menu_or_notice(s,posted?DISPLAY_CONFERENCE_POSTED:DISPLAY_CONFERENCE_SEEN,
+                                      &(DisplayMenuView){.row=&row,.conference_room=m->conference_room});
         if(page->action==CONFERENCE_SEEN)m->conference_mark=0;
         break;
     }
@@ -133,9 +127,7 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
         for(unsigned i=0;i<page->count;i++) {
             const ConferenceRoom *row=&page->rows.rooms[i];
             const DisplayListRow view={.id=row->id,.title=row->title};
-            if(!session_display_emit_menu(s,DISPLAY_CONFERENCE_ROOM_ROW,&(DisplayMenuView){.row=&view})) {
-                snprintf(text,sizeof(text),"%u  %s\r\n",row->id,row->title);session_impl_queue_text(s,text);
-            }
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_ROOM_ROW,&(DisplayMenuView){.row=&view});
         }
         if(page->next && !session_display_emit(s,DISPLAY_CONFERENCE_ROOMS_MORE))
             session_display_menu_or_notice(s,DISPLAY_DIALOG_MORE_ROOMS,NULL);
@@ -146,12 +138,8 @@ void mmm_conference_result(Session *s,const ConferenceReply *page) {
             const ConferenceLine *row=&page->rows.lines[i];
             char stamp[32];snprintf(stamp,sizeof(stamp),"%llu",(unsigned long long)row->time);
             const DisplayListRow view={.id=row->id,.date=stamp,.author=row->name,.title=row->text};
-            if(!session_display_emit_menu(s,DISPLAY_CONFERENCE_LINE_ROW,
-                                          &(DisplayMenuView){.row=&view,.conference_room=row->room})) {
-                snprintf(text,sizeof(text),"[%u #%u %llu %s] %s\r\n",row->room,row->id,
-                         (unsigned long long)row->time,row->name,row->text);
-                session_impl_queue_text(s,text);
-            }
+            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_LINE_ROW,
+                                          &(DisplayMenuView){.row=&view,.conference_room=row->room});
         }
         if(page->action==CONFERENCE_UNREAD && page->count)m->conference_mark=page->position;
         if(!m->conference_automatic && page->next && !session_display_emit(s,DISPLAY_CONFERENCE_LINES_MORE))

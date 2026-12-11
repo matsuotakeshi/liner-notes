@@ -263,6 +263,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/prompts/settings.txt
 %%DATADIR%%/display/common/en/prompts/title.txt
 %%DATADIR%%/display/common/en/prompts/topics.txt
+%%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
 %%DATADIR%%/display/common/ja/lists/articles-footer.txt
@@ -406,6 +407,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/prompts/settings.txt
 %%DATADIR%%/display/common/ja/prompts/title.txt
 %%DATADIR%%/display/common/ja/prompts/topics.txt
+%%DATADIR%%/display/common/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/common/ja/reader/mail-heading.txt
 %%DATADIR%%/display/themes/contrast/palette.txt
 %%DATADIR%%/display/themes/default/palette.txt
@@ -522,7 +524,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/big-model/ja/panels/big-main.txt
 %%DATADIR%%/display/ui/big-model/ja/panels/big-settings.txt
 %%DATADIR%%/display/ui/erika-k/en/headings/erika-k-access-log.txt
-%%DATADIR%%/display/ui/erika-k/en/headings/erika-k-electronic-mail-index.txt
 %%DATADIR%%/display/ui/erika-k/en/help/ui-commands.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/article-row.txt
 %%DATADIR%%/display/ui/erika-k/en/lists/articles-heading.txt
@@ -578,7 +579,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/reader/append-heading.txt
 %%DATADIR%%/display/ui/erika-k/en/reader/append-prompt.txt
 %%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-access-log.txt
-%%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-electronic-mail-index.txt
 %%DATADIR%%/display/ui/erika-k/ja/help/ui-commands.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/articles-heading.txt
@@ -1115,6 +1115,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/board.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/chat-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/chat.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/editor-body-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-clear-buffer.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-clear-choice.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/editor-confirm-prompt.txt
@@ -1227,6 +1228,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/sigop-updated.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/transfer-progress.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/rt-location.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/rt-name.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/rt-post.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/rt-reply.txt
+%%DATADIR%%/display/ui/rtbbs/en/prompts/rt-search.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-end.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-field.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-heading.txt
@@ -1320,6 +1326,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/board.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/chat-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/chat.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/editor-body-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-clear-buffer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-clear-choice.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/editor-confirm-prompt.txt
@@ -1432,6 +1439,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-group-saved.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/sigop-updated.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/transfer-progress.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-location.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-name.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-post.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-reply.txt
+%%DATADIR%%/display/ui/rtbbs/ja/prompts/rt-search.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-end.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-field.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-heading.txt
@@ -1460,10 +1472,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reports/usertable-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/usertable-row.txt
 %%DATADIR%%/display/ui/vs/en/files/detail.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-file-details.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-inbox.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-mail-message.txt
-%%DATADIR%%/display/ui/vs/en/headings/vs-vs-sent-mail.txt
 %%DATADIR%%/display/ui/vs/en/help/direct-write.txt
 %%DATADIR%%/display/ui/vs/en/help/ui-commands.txt
 %%DATADIR%%/display/ui/vs/en/lists/article-row.txt
@@ -1523,10 +1531,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/en/reader/mail-heading.txt
 %%DATADIR%%/display/ui/vs/ja/files/detail.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-file-details.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-inbox.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-mail-message.txt
-%%DATADIR%%/display/ui/vs/ja/headings/vs-vs-sent-mail.txt
 %%DATADIR%%/display/ui/vs/ja/help/direct-write.txt
 %%DATADIR%%/display/ui/vs/ja/help/ui-commands.txt
 %%DATADIR%%/display/ui/vs/ja/lists/article-row.txt
@@ -1708,6 +1712,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/lists/file-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/files-footer.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/files-heading.txt
+%%DATADIR%%/display/ui/wwiv/en/lists/pds-batch-row.txt
+%%DATADIR%%/display/ui/wwiv/en/lists/pds-batch-total.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/article-more.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/delete-confirm.txt
@@ -1755,6 +1761,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/lists/file-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/files-footer.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/files-heading.txt
+%%DATADIR%%/display/ui/wwiv/ja/lists/pds-batch-row.txt
+%%DATADIR%%/display/ui/wwiv/ja/lists/pds-batch-total.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/article-more.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/delete-confirm.txt

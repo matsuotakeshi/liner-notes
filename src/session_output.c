@@ -299,6 +299,37 @@ void session_rtbbs_file_prompt(Session *s,int input) {
     session_display_menu_or_notice(s,prompts[input],NULL);
 }
 
+static void rtbbs_terminal_input_prompt(Session *s) {
+    const SessionRtbbsState *state=rtbbs_const(s);
+    const Ui *ui=&state->presentation.ui;
+    DisplayScreen screen;
+    if(state->auth.password_mode)screen=DISPLAY_AUTH_PASSWORD_PROMPT;
+    else if(ui->input==UI_SEARCH_INPUT)screen=DISPLAY_RT_INPUT_SEARCH;
+    else if(state->editor.editing)screen=DISPLAY_EDITOR_BODY_PROMPT;
+    else if(ui->input==UI_LOGIN || ui->input==UI_REGISTER)screen=DISPLAY_RT_INPUT_NAME;
+    else if(ui->input==UI_POST || ui->input==UI_REPLY)
+        screen=ui->input==UI_REPLY?DISPLAY_RT_INPUT_REPLY:DISPLAY_RT_INPUT_POST;
+    else {
+        const char *area="MAIN";
+        if(state->presentation.classic_area==CM_BOARD)area=ui->view==UI_ARTICLE?"READ":"BOARD";
+        else if(state->presentation.classic_area==CM_SETTINGS)area="INSTALL";
+        else if(state->presentation.classic_area==CM_PROFILE)area="PROFILE";
+        const DisplayMenuView view={.prompt_area=ui->input?NULL:area,
+            .prompt_user=s->core.user?s->core.username:s->core.guest_handle,
+            .prompt_board=ui->board_title,.prompt_board_id=s->core.board,.prompt_article_id=s->core.current};
+        if(!session_display_emit_menu(s,DISPLAY_RT_INPUT_LOCATION,&view)) {
+            session_display_unavailable(s);
+            session_impl_queue_text(s,"\r\n[?] > ");
+        }
+        return;
+    }
+    if(!session_display_emit(s,screen)) {
+        char prompt[192];
+        ui_prompt(ui,0,0,"",state->editor.editing,state->auth.password_mode,prompt,sizeof(prompt));
+        session_impl_queue_text(s,prompt);
+    }
+}
+
 void session_rtbbs_prompt(Session *s) {
     if(rtbbs(s)->reading.reader.automatic || s->connection.door || rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step || (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input==4))return;
     if(!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary && rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending && !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
@@ -331,6 +362,10 @@ void session_rtbbs_prompt(Session *s) {
            (!session_rtbbs_display_available(s) || !session_display_emit(s,DISPLAY_SCAN_CONTINUE)))
             session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_HINT));
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && !rtbbs(s)->reading.reader.active && rtbbs(s)->presentation.ui.view==UI_HOME)session_impl_show_menu(s,0);
+        if(session_rtbbs_display_available(s)) {
+            rtbbs_terminal_input_prompt(s);
+            return;
+        }
         char text[512];size_t prefix=0;
         if(!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input)
             prefix=(size_t)snprintf(text,sizeof(text),"%s",rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?"READ ":"BOARD "):rtbbs(s)->presentation.classic_area==CM_SETTINGS?"INSTALL ":rtbbs(s)->presentation.classic_area==CM_PROFILE?"PROFILE ":"MAIN ");

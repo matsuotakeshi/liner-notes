@@ -1,0 +1,1 @@
+Search text (1-80 bytes)> @IF IS_MEMBER@@ENDIF@

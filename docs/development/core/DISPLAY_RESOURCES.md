@@ -265,3 +265,9 @@ Under ui/ktbbs/<language>/menus/, enter.txt describes the writing submenu and en
 BIG-Model uses menus/telegram-destination.txt and telegram-text.txt for its two input steps. The numbers in lists/peer-row.txt correspond to this session’s selectable recipients. lists/subscription-row.txt displays one authorized exploration target using ITEM_ID and ITEM_TITLE. menus/news-date.txt prompts for the baseline. Replace these files in the local display directory and restart to apply.
 
 KTBBSの書き込みメニュー・下位プロンプトやBIG-Modelの電報・探索表は局独自ディレクトリで同じ相対パスに置いて変更する。大文字・小文字や記号を含む既存の操作キーと、選択に使う番号は案内に残す。
+
+### Native lower menus and prompts
+
+Stock and local resources share the same UI and language paths. Use the existing command keys when editing the labels in a framed panel. The first line is its heading. The following lines contain one or two key/label pairs separated by a tilde. A single hyphen leaves a gap. KTBBS starts a group with a hyphen key and group label. Conditional text may use boolean flags. Member names and other runtime strings cannot provide panel cells. The site may also supply a free-form menu at the same scope.
+
+RTBBS uses prompts/rt-location.txt for the normal command line. PROMPT_AREA, PROMPT_USER, PROMPT_BOARD_ID, PROMPT_BOARD_NAME and PROMPT_ARTICLE_ID describe the current session. HAS_PROMPT_USER and HAS_PROMPT_BOARD control the optional fields. Registration, search, new post, reply and password input each select a separate template. Credential prompts have no member or location context.

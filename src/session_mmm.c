@@ -1159,12 +1159,8 @@ static void browse_result(Session *s,const ArticlePage *page) {
         if(m->browse==BROWSE_TITLES) {
             DisplayListRow rows[DISPLAY_LIST_MAX];
             for(unsigned i=0;i<page->count;i++)rows[i]=(DisplayListRow){.article=&page->rows[i]};
-            if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.titles_only=1},rows,page->count))return;
-            for(unsigned i=0;i<page->count;i++) {
-                char text[114];
-                snprintf(text,sizeof(text),"#%u  %s\r\n",page->rows[i].id,page->rows[i].title);
-                session_impl_queue_text(s,text);
-            }
+            if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.titles_only=1},rows,page->count))
+                session_display_unavailable(s);
             return;
         }
         if(m->browse!=BROWSE_EXACT || id==m->target) {

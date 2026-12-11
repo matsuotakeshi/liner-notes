@@ -1,0 +1,1 @@
+返信の題名（80バイトまで）> @IF IS_MEMBER@@ENDIF@

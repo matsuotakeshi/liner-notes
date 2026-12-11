@@ -103,13 +103,12 @@ static void batch_list(Session *s) {
     const BatchSelection *b=&u->common.files;
     uint64_t bytes=0;
     for(unsigned i=0;i<b->count;i++) {
-        char line[90];snprintf(line,sizeof(line),"#%u  %u B  %s\r\n",b->ids[i],u->file_sizes[i],
-            b->done[i]?mmm_local(s,"done","完了"):mmm_local(s,"pending","未転送"));
-        session_menu_wrap(s,line);bytes+=u->file_sizes[i];
+        const DisplayListRow row={.id=b->ids[i],.size=u->file_sizes[i],.transfer_done=b->done[i]};
+        session_display_menu_or_notice(s,DISPLAY_WWIV_BATCH_ROW,&(DisplayMenuView){.row=&row});
+        bytes+=u->file_sizes[i];
     }
-    char total[105];snprintf(total,sizeof(total),mmm_local(s,"%u selected, %llu bytes\r\n","選択 %u 件、合計 %llu バイト\r\n"),
-                             b->count,(unsigned long long)bytes);
-    session_menu_wrap(s,total);
+    const DisplayTransferView summary={.number=b->count,.bytes=bytes};
+    session_display_menu_or_notice(s,DISPLAY_WWIV_BATCH_TOTAL,&(DisplayMenuView){.transfer=&summary});
 }
 
 static void batch_command(Session *s,WwivCommand c) {

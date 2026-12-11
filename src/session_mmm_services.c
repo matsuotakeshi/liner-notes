@@ -498,37 +498,17 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         DisplayListRow rows[DISPLAY_LIST_MAX];
         session_display_mail_rows(mail,rows);
         DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
-        if(session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))return;
-        if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_DIALOG_WANI_MAIL_HEADING,NULL);
-        if(erika_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX,NULL);
-        if(vs_active(s)) {
-            if(m->mail_mode==MAIL_LIST_SENT)session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_SENT_MAIL,NULL);
-            else session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_INBOX,NULL);
-        }
-        if(!mail->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_EMPTY,NULL);
-        for(unsigned i=0;i<mail->count;i++) {
-            const MailSummary *item=&mail->rows[i];
-            char text[192];
-            snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        if(!session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))session_display_unavailable(s);
     } else if(projection.content && projection.content->kind==2) {
         const OperationContent *item=projection.content;
         if(ktbbs_active(s))ktbbs_mail_read(s,item->id);
         DisplayListRow row={.id=item->id,.title=item->title,.author=item->author,
             .recipient=item->recipient_name};
-        char text[192];
-        if(!session_display_emit_menu(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row})) {
-            if(vs_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_MAIL_MESSAGE,NULL);
-            snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
-                     item->id,item->author,item->recipient_name,item->title);
-            if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        session_display_menu_or_notice(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row});
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
-            snprintf(text,sizeof(text),"Attachment #%u\r\n",r->mail_attachments.ids[i]);session_impl_queue_text(s,text);
+            const DisplayListRow attachment={.id=r->mail_attachments.ids[i]};
+            session_display_menu_or_notice(s,DISPLAY_MAIL_MESSAGE_ATTACHMENT,&(DisplayMenuView){.row=&attachment});
         }
     } else if(r->mail_action=='S') {
         mmm_clear_composition(m);m->input=INPUT_NONE;
@@ -548,15 +528,8 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         const MailFilePage *files=&page->data.mail_files;
         DisplayListRow rows[DISPLAY_LIST_MAX];
         session_display_attachment_rows(files,rows);
-        if(session_display_emit_list(s,DISPLAY_ATTACHMENT_ROWS,(DisplayListView){.next=files->next},rows,files->count))return;
-        for(unsigned i=0;i<files->count;i++) {
-            const MailFileInfo *file=&files->rows[i];
-            char text[176];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            session_impl_queue_text(s,text);
-        }
-        if(files->next) {
-            char text[48];snprintf(text,sizeof(text),"files %u\r\n",files->next);session_impl_queue_text(s,text);
-        }
+        if(!session_display_emit_list(s,DISPLAY_ATTACHMENT_ROWS,(DisplayListView){.next=files->next},rows,files->count))
+            session_display_unavailable(s);
     } else session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_NO_UNREAD,NULL);
 }
 
@@ -629,12 +602,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
                 session_impl_queue_text(s,detail);
                 return;
             }
-            char text[540];snprintf(text,sizeof(text),"#%u %u  %s (%s)\r\n%s\r\n",
-                                     file->id,file->size,file->name,file->publisher,file->description);
-            if(vs_active(s)) {
-                session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_FILE_DETAILS,NULL);
-                session_menu_wrap(s,text);
-            } else session_impl_queue_text(s,text);
+            session_display_unavailable(s);
         }
     }
 }
@@ -789,15 +757,7 @@ void mmm_render_news(Session *s,const ArticlePage *page) {
         m->rows[i]=page->rows[i].id;
         rows[i]=(DisplayListRow){.article=&page->rows[i],.number=i+1};
     }
-    if(session_display_emit_list(s,DISPLAY_SCAN_ROWS,(DisplayListView){.next=m->service_next},rows,page->count)) {
-        mmm_menu(s,1);
-        return;
-    }
-    for(unsigned i=0;i<page->count;i++) {
-        const ArticleSummary *row=&page->rows[i];
-        char text[130];snprintf(text,sizeof(text),"%u  #%u [%u] %s\r\n",i+1,row->id,row->board,row->title);
-        session_impl_queue_text(s,text);
-    }
-    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_NOTE_PAGE_EMPTY,NULL);
+    if(!session_display_emit_list(s,DISPLAY_SCAN_ROWS,(DisplayListView){.next=m->service_next},rows,page->count))
+        session_display_unavailable(s);
     mmm_menu(s,1);
 }

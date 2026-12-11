@@ -1211,6 +1211,8 @@ def check_auth_resources(root):
         auth(raw, "member", create=True, password=password)
 
     local = root / "local"
+    put(local, "ui/rtbbs/en/prompts/rt-location.txt",
+        "Local location ${PROMPT_AREA} [@IF HAS_PROMPT_USER@${PROMPT_USER}@ELSE@guest@ENDIF@] > ")
     put(local, "ui/rtbbs/en/menus/password-prompt.txt",
         "@CLEAR@@BOLD@Local password ${USER_NAME}/${CONNECTION_NO}> @RESET@")
     put(local, "ui/rtbbs/en/notices/password-enter.txt", "Local password instructions\n")
@@ -1225,10 +1227,11 @@ def check_auth_resources(root):
                         language="en", options=options)) as server, \
             closing(Client(server.port)) as client, closing(Client(server.port)) as raw, \
             closing(Client(server.port)) as mmm:
-        client.until()
+        assert b"Local location MAIN [guest] > " in client.until()
         entry = client.cmd("LOGIN member", prompt)
         assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
-        assert password.encode() not in client.cmd(password)
+        signed_in = client.cmd(password)
+        assert b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in, signed_in
         time.sleep(1.05)  # The existing credential throttle applies after login.
         current = client.cmd("PASSWD", prompt)
         assert b"Local current-password instructions" in current and b"member/0" not in current, current

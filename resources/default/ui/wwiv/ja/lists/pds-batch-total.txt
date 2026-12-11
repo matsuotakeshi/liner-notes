@@ -1,0 +1,1 @@
+選択 ${TRANSFER_NUMBER} 件、合計 ${TRANSFER_BYTES} バイト

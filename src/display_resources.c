@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=199, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=207, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -176,16 +176,18 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PROFILE_NEXT_INPUT]="menus/profile-next-input.txt",
     [DISPLAY_PROFILE_FIELD_ROW]="lists/profile-field.txt",
     [DISPLAY_HEADING_ERIKA_K_ACCESS_LOG]="headings/erika-k-access-log.txt",
-    [DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX]="headings/erika-k-electronic-mail-index.txt",
-    [DISPLAY_HEADING_VS_VS_SENT_MAIL]="headings/vs-vs-sent-mail.txt",
-    [DISPLAY_HEADING_VS_VS_INBOX]="headings/vs-vs-inbox.txt",
-    [DISPLAY_HEADING_VS_VS_MAIL_MESSAGE]="headings/vs-vs-mail-message.txt",
-    [DISPLAY_HEADING_VS_VS_FILE_DETAILS]="headings/vs-vs-file-details.txt",
     [DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD]="headings/net-cock-net-cock-program-board.txt",
     [DISPLAY_HEADING_NET_COCK_INBOX]="headings/net-cock-inbox.txt",
     [DISPLAY_HEADING_NET_COCK_SENT_MAIL]="headings/net-cock-sent-mail.txt",
     [DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS]="headings/wwiv-wwiv-today-s-connections.txt",
     [DISPLAY_RUNTIME_VERSION]="notices/runtime-version.txt",
+    [DISPLAY_WWIV_BATCH_ROW]="lists/pds-batch-row.txt",
+    [DISPLAY_WWIV_BATCH_TOTAL]="lists/pds-batch-total.txt",
+    [DISPLAY_RT_INPUT_LOCATION]="prompts/rt-location.txt",
+    [DISPLAY_RT_INPUT_SEARCH]="prompts/rt-search.txt",
+    [DISPLAY_RT_INPUT_NAME]="prompts/rt-name.txt",
+    [DISPLAY_RT_INPUT_POST]="prompts/rt-post.txt",
+    [DISPLAY_RT_INPUT_REPLY]="prompts/rt-reply.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -821,6 +823,14 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[196]=(DisplayValue){"CAN_MANAGE_MENU",DISPLAY_FLAG,{.flag=view->admin || view->sigop}};
     values[197]=(DisplayValue){"CAN_CHOOSE_UI",DISPLAY_FLAG,{.flag=view->menu.ui_choice}};
     values[198]=(DisplayValue){"TITLE_EMPHASIS",DISPLAY_FLAG,{.flag=view->menu.title_emphasis}};
+    values[199]=(DisplayValue){"PROMPT_AREA",DISPLAY_TEXT,{.text=view->menu.prompt_area}};
+    values[200]=(DisplayValue){"PROMPT_USER",DISPLAY_TEXT,{.text=view->menu.prompt_user}};
+    values[201]=(DisplayValue){"HAS_PROMPT_USER",DISPLAY_FLAG,{.flag=view->menu.prompt_user && *view->menu.prompt_user}};
+    values[202]=(DisplayValue){"PROMPT_BOARD_ID",DISPLAY_NUMBER,{.number=view->menu.prompt_board_id}};
+    values[203]=(DisplayValue){"PROMPT_BOARD_NAME",DISPLAY_TEXT,{.text=view->menu.prompt_board}};
+    values[204]=(DisplayValue){"HAS_PROMPT_BOARD",DISPLAY_FLAG,{.flag=view->menu.prompt_board && *view->menu.prompt_board}};
+    values[205]=(DisplayValue){"PROMPT_ARTICLE_ID",DISPLAY_NUMBER,{.number=view->menu.prompt_article_id}};
+    values[206]=(DisplayValue){"HAS_PROMPT_AREA",DISPLAY_FLAG,{.flag=view->menu.prompt_area && *view->menu.prompt_area}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1150,6 +1160,12 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
        screen>=DISPLAY_PEERS_HEADING && screen<=DISPLAY_PEERS_FOOTER)return 1;
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_CONFERENCE_INPUT_LIMIT && screen<=DISPLAY_CONFERENCE_STORAGE_ERROR) ||
                               (screen>=DISPLAY_TRANSFER_COMPLETE && screen<=DISPLAY_TRANSFER_PERSONAL_FAILED)))return 1;
+    if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_CONFERENCE_ROOM_ROW && screen<=DISPLAY_CONFERENCE_SEEN) ||
+                              (screen>=DISPLAY_SCAN_HEADING && screen<=DISPLAY_SCAN_FOOTER) ||
+                              (screen>=DISPLAY_MAIL_LIST_HEADING && screen<=DISPLAY_MAIL_FILES_FOOTER) ||
+                              screen==DISPLAY_MAIL_LIST_FOOTER || screen==DISPLAY_MAIL_MESSAGE_ATTACHMENT ||
+                              screen==DISPLAY_FILE_DETAIL))return 1;
+    if(!strcmp(ui,"erika-k") && (screen==DISPLAY_APPEND_HEADING || screen==DISPLAY_APPEND_END))return 1;
     if(screen==DISPLAY_RUNTIME_VERSION)return !strcmp(ui,"wwiv") || !strcmp(ui,"mash");
     if(screen==DISPLAY_MANAGEMENT_MENU)return strcmp(ui,"mmm")!=0;
     if(screen==DISPLAY_AUTH_PASSWORD_RETRY)return !strcmp(ui,"wani-bbs") || !strcmp(ui,"net-cock");
@@ -1208,7 +1224,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
+        screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
         screen==DISPLAY_AUTH_APPLICATION_REVIEW ||
         screen==DISPLAY_CHAT_EXIT ||
         screen==DISPLAY_CHAT_MENU ||
@@ -1232,7 +1249,6 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"erika-k"))return screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
-        screen==DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX ||
         screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||
         screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
@@ -1254,7 +1270,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_BATCH_ROW || screen==DISPLAY_WWIV_BATCH_TOTAL || screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
         screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
@@ -1305,11 +1321,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_HEADING_VS_VS_SENT_MAIL ||
-        screen==DISPLAY_HEADING_VS_VS_INBOX ||
-        screen==DISPLAY_HEADING_VS_VS_MAIL_MESSAGE ||
-        screen==DISPLAY_HEADING_VS_VS_FILE_DETAILS ||
-        screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
+    return !strcmp(ui,"vs") && (screen==DISPLAY_VS_NEWS_ORDER || screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
         screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_ID_PROMPT ||
         screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_MANAGE_PROMPT ||

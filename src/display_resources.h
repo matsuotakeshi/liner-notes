@@ -451,16 +451,18 @@ typedef enum {
     DISPLAY_PROFILE_NEXT_INPUT,
     DISPLAY_PROFILE_FIELD_ROW,
     DISPLAY_HEADING_ERIKA_K_ACCESS_LOG,
-    DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX,
-    DISPLAY_HEADING_VS_VS_SENT_MAIL,
-    DISPLAY_HEADING_VS_VS_INBOX,
-    DISPLAY_HEADING_VS_VS_MAIL_MESSAGE,
-    DISPLAY_HEADING_VS_VS_FILE_DETAILS,
     DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD,
     DISPLAY_HEADING_NET_COCK_INBOX,
     DISPLAY_HEADING_NET_COCK_SENT_MAIL,
     DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS,
     DISPLAY_RUNTIME_VERSION,
+    DISPLAY_WWIV_BATCH_ROW,
+    DISPLAY_WWIV_BATCH_TOTAL,
+    DISPLAY_RT_INPUT_LOCATION,
+    DISPLAY_RT_INPUT_SEARCH,
+    DISPLAY_RT_INPUT_NAME,
+    DISPLAY_RT_INPUT_POST,
+    DISPLAY_RT_INPUT_REPLY,
     DISPLAY_LANGUAGE_CHANGED, DISPLAY_LANGUAGE_ERROR, DISPLAY_LANGUAGE_LIST,
     DISPLAY_LANGUAGE_SAVED, DISPLAY_LANGUAGE_SAVE_ERROR, DISPLAY_LANGUAGE_LOGIN,
     DISPLAY_THEME_SELECTED, DISPLAY_THEME_LIST, DISPLAY_THEME_ERROR,
@@ -550,6 +552,8 @@ typedef struct {
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
     const char *ui_policy,*default_ui;
+    const char *prompt_area,*prompt_user,*prompt_board;
+    uint32_t prompt_board_id,prompt_article_id;
     int ui_choice,title_emphasis;
     const char *previous_login,*current_login,*directory_path,*management_line;
     int directory_index,unread_mail,management_line_end;
