@@ -33,7 +33,7 @@
 | 外部定義がない場合の代替 | Door開始、進捗、接続期限・アイドル通知には描画に失敗した場合の従来文面がある。RTBBS下位の旧メニューとHELP、未設定の誕生日案内にも代替経路がある。 | 両アダプターの `notice`、`session_output.c` の `session_rtbbs_menu`、`session_auth.c`。配布画面と汎用障害通知 `MSG_MENU_UNAVAILABLE` を区別 |
 | 保存データ・プロトコル | 本文、電文、会員の下書き、パスワードや転送データ、RAW・コネクタの応答、ページ番号や枠の算出はテンプレート本文として再評価しない。 | 各読書アダプター、`session_connector.c`、`runtime.c`、`terminal_pager.c` |
 
-`python3 scripts/display_menu_inventory.py` で台帳を再生成し、`--check` で差分を検出する。`make test-display-resources` は登録順、画面ID、日英の配布標準、直接参照元と台帳の一致を検査してから端末試験を実行する。受入では、各UIに入れること・操作の権限・バイナリ／秘密入力中の抑止を実際の操作でも検査する。実パッケージの導入・更新はmain統合後の別工程。
+`python3 tests/display_menu_inventory.py` で台帳を再生成し、`--check` で差分を検出する。`make test-display-resources` は登録順、画面ID、日英の配布標準、直接参照元と台帳の一致を検査してから端末試験を実行する。受入では、各UIに入れること・操作の権限・バイナリ／秘密入力中の抑止を実際の操作でも検査する。実パッケージの導入・更新はmain統合後の別工程。
 
 ## これまでの移行記録
 

@@ -95,6 +95,6 @@ if __name__ == "__main__":
     contents = report()
     if args.check:
         if contents != read(REPORT):
-            raise SystemExit("Display inventory differs. Run python3 scripts/display_menu_inventory.py")
+            raise SystemExit("Display inventory differs. Run python3 tests/display_menu_inventory.py")
     else:
         REPORT.write_bytes(contents.encode("utf-8"))
