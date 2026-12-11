@@ -2004,6 +2004,8 @@ def check_custom_panels(root):
     for profile, panel, _ in profiles:
         items = "-~Actions\n" if profile == "ktbbs" else ""
         put(site, f"ui/{profile}/en/panels/{panel}.txt", f"Local {profile}\n{items}H~Commands\n")
+    put(site, "ui/mmm/en/lists/topic-entry.txt",
+        "Local topic #${ITEM_ID} from ${ROW_AUTHOR}: ${ROW_DESCRIPTION}\n")
     put(site, "ui/mmm/en/panels/mail.txt", "Site mailbox\nL~Messages\n")
     for use_standard in (False, True):
         options = ["--display-local-dir", str(site), "--ui-policy", "MEMBERS",
@@ -2022,6 +2024,9 @@ def check_custom_panels(root):
                     reply = client.cmd("?", prompt)
                 assert f"Local {profile}".encode() in reply and b"Commands" in reply, reply
                 if profile == "mmm":
+                    client.cmd("TOPIC -W Keep ${ITEM_ID} literal", prompt)
+                    topic = client.cmd("TOPIC ALL", prompt)
+                    assert b"Local topic #" in topic and b"from visitor: Keep ${ITEM_ID} literal" in topic, topic
                     reply = client.cmd("mail", b"MAIL>> ")
                     if b"Site mailbox" not in reply:
                         reply = client.cmd("?", b"MAIL>> ")

@@ -703,8 +703,8 @@ void mmm_render_profile(Session *s,const OperationPage *page) {
         if(!profiles->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_PROFILE_EMPTY,NULL);
         for(unsigned i=0;i<profiles->count;i++) {
             const MemberProfileRow *row=&profiles->rows[i];
-            char text[160];snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->user,row->name,row->handle);
-            session_impl_queue_text(s,text);
+            const DisplayListRow view={.id=row->user,.author=row->name,.title=row->handle};
+            session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_ROW,&(DisplayMenuView){.row=&view});
         }
         return;
     }
@@ -712,13 +712,13 @@ void mmm_render_profile(Session *s,const OperationPage *page) {
         session_display_menu_or_notice(s,DISPLAY_GUIDE_PROFILE_SAVED,NULL);return;
     }
     const MemberProfile *p=&page->data.profile;
-    char text[96];snprintf(text,sizeof(text),"Profile #%u %s\r\n",p->user,p->name);
-    session_impl_queue_text(s,text);
+    const DisplayListRow heading={.id=p->user,.author=p->name};
+    session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_HEADING,&(DisplayMenuView){.row=&heading});
     for(unsigned i=0;i<PROFILE_FIELDS;i++) {
         const char *value=member_profile_value(p,i);
         if(*value) {
-            session_impl_queue_text(s,profile_key(i));session_impl_queue_text(s," ");
-            session_impl_queue_text(s,value);session_impl_queue_text(s,"\r\n");
+            const DisplayListRow field={.title=profile_key(i),.description=value};
+            session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_FIELD,&(DisplayMenuView){.row=&field});
         }
     }
 }
@@ -726,14 +726,7 @@ void mmm_render_profile(Session *s,const OperationPage *page) {
 void mmm_door_result(Session *s,const OperationResult *r,const OperationPage *page) {
     if(page && page->kind==OPERATION_PAGE_DOORS) {
         const DoorListing *listing=&page->data.doors;
-        if(!session_display_emit_doors(s,listing,0)) {
-            if(!listing->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_DOOR_EMPTY,NULL);
-            for(unsigned i=0;i<listing->count;i++) {
-                const DoorSummary *game=&listing->games[i];
-                char text[220];snprintf(text,sizeof(text),"%u  %s (%us)\r\n",game->id,game->title,game->seconds);
-                session_impl_queue_text(s,text);
-            }
-        }
+        if(!session_display_emit_doors(s,listing,0))session_display_unavailable(s);
         mmm_menu(s,1);
     } else if(s->connection.door)session_impl_queue_text(s,r->text);
     else switch(r->feedback.door_error) {

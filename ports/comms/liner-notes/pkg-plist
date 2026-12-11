@@ -119,6 +119,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/scripts/solaris_service.py
 %%DATADIR%%/THIRD_PARTY.md
 %%DATADIR%%/display/common/en/files/detail.txt
+%%DATADIR%%/display/common/en/guides/topic-command.txt
+%%DATADIR%%/display/common/en/guides/topic-next-history.txt
+%%DATADIR%%/display/common/en/guides/topic-next.txt
+%%DATADIR%%/display/common/en/headings/member-profile.txt
 %%DATADIR%%/display/common/en/lists/admin-connection-row.txt
 %%DATADIR%%/display/common/en/lists/admin-connections-footer.txt
 %%DATADIR%%/display/common/en/lists/admin-connections-heading.txt
@@ -143,10 +147,13 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/lists/mail-footer.txt
 %%DATADIR%%/display/common/en/lists/mail-heading.txt
 %%DATADIR%%/display/common/en/lists/mail-row.txt
+%%DATADIR%%/display/common/en/lists/member-profile-row.txt
+%%DATADIR%%/display/common/en/lists/member-profile-value.txt
 %%DATADIR%%/display/common/en/lists/online-row.txt
 %%DATADIR%%/display/common/en/lists/scan-footer.txt
 %%DATADIR%%/display/common/en/lists/scan-heading.txt
 %%DATADIR%%/display/common/en/lists/scan-row.txt
+%%DATADIR%%/display/common/en/lists/topic-entry.txt
 %%DATADIR%%/display/common/en/lists/ui-choice.txt
 %%DATADIR%%/display/common/en/menus/game-empty.txt
 %%DATADIR%%/display/common/en/menus/game-row.txt
@@ -205,6 +212,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/service-password-length.txt
 %%DATADIR%%/display/common/en/notices/session-revoked.txt
 %%DATADIR%%/display/common/en/notices/single-file-protocol.txt
+%%DATADIR%%/display/common/en/notices/topic-removed.txt
+%%DATADIR%%/display/common/en/notices/topic-saved.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-complete.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-error.txt
 %%DATADIR%%/display/common/en/notices/transfer-batch-sent.txt
@@ -266,6 +275,10 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
+%%DATADIR%%/display/common/ja/guides/topic-command.txt
+%%DATADIR%%/display/common/ja/guides/topic-next-history.txt
+%%DATADIR%%/display/common/ja/guides/topic-next.txt
+%%DATADIR%%/display/common/ja/headings/member-profile.txt
 %%DATADIR%%/display/common/ja/lists/articles-footer.txt
 %%DATADIR%%/display/common/ja/lists/attachment-row.txt
 %%DATADIR%%/display/common/ja/lists/attachments-footer.txt
@@ -287,10 +300,13 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/lists/mail-footer.txt
 %%DATADIR%%/display/common/ja/lists/mail-heading.txt
 %%DATADIR%%/display/common/ja/lists/mail-row.txt
+%%DATADIR%%/display/common/ja/lists/member-profile-row.txt
+%%DATADIR%%/display/common/ja/lists/member-profile-value.txt
 %%DATADIR%%/display/common/ja/lists/online-row.txt
 %%DATADIR%%/display/common/ja/lists/scan-footer.txt
 %%DATADIR%%/display/common/ja/lists/scan-heading.txt
 %%DATADIR%%/display/common/ja/lists/scan-row.txt
+%%DATADIR%%/display/common/ja/lists/topic-entry.txt
 %%DATADIR%%/display/common/ja/lists/ui-choice.txt
 %%DATADIR%%/display/common/ja/menus/game-empty.txt
 %%DATADIR%%/display/common/ja/menus/game-row.txt
@@ -349,6 +365,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/service-password-length.txt
 %%DATADIR%%/display/common/ja/notices/session-revoked.txt
 %%DATADIR%%/display/common/ja/notices/single-file-protocol.txt
+%%DATADIR%%/display/common/ja/notices/topic-removed.txt
+%%DATADIR%%/display/common/ja/notices/topic-saved.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-complete.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-error.txt
 %%DATADIR%%/display/common/ja/notices/transfer-batch-sent.txt
@@ -1483,6 +1501,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/lists/peer-row.txt
 %%DATADIR%%/display/ui/vs/en/lists/peers-footer.txt
 %%DATADIR%%/display/ui/vs/en/lists/peers-heading.txt
+%%DATADIR%%/display/ui/vs/en/lists/topic-entry.txt
 %%DATADIR%%/display/ui/vs/en/menus/board-preferences-prompt.txt
 %%DATADIR%%/display/ui/vs/en/menus/board-preferences.txt
 %%DATADIR%%/display/ui/vs/en/menus/board-prompt.txt
@@ -1542,6 +1561,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/lists/peer-row.txt
 %%DATADIR%%/display/ui/vs/ja/lists/peers-footer.txt
 %%DATADIR%%/display/ui/vs/ja/lists/peers-heading.txt
+%%DATADIR%%/display/ui/vs/ja/lists/topic-entry.txt
 %%DATADIR%%/display/ui/vs/ja/menus/board-preferences-prompt.txt
 %%DATADIR%%/display/ui/vs/ja/menus/board-preferences.txt
 %%DATADIR%%/display/ui/vs/ja/menus/board-prompt.txt

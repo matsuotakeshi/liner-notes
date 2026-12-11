@@ -959,15 +959,17 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
     case JOB_VS_TOPIC:
         if(p && p->kind==OPERATION_PAGE_CONFERENCE) {
             const ConferenceReply *reply=&p->data.conference;
-            if(reply->action==TOPIC_POST)session_impl_queue_text(s,"Topic posted.\r\n");
-            else if(reply->action==TOPIC_DELETE)session_impl_queue_text(s,"Topic deleted.\r\n");
+            if(reply->action==TOPIC_POST)session_display_menu_or_notice(s,DISPLAY_TOPIC_POST_NOTICE,NULL);
+            else if(reply->action==TOPIC_DELETE)session_display_menu_or_notice(s,DISPLAY_TOPIC_DELETE_NOTICE,NULL);
             else if(reply->action!=TOPIC_SEEN) {
                 u->topic_action=reply->action;u->topic_next=reply->next;
                 for(unsigned i=0;i<reply->count;i++) {
                     const ConferenceLine *entry=&reply->rows.lines[i];
-                    char text[656];
-                    snprintf(text,sizeof(text),"Topic #%u %s\r\n%s\r\n",entry->id,entry->name,entry->text);
-                    session_impl_queue_text(s,text);
+                    const DisplayListRow row={.id=entry->id,.author=entry->name,.description=entry->text};
+                    if(!session_display_emit_menu(s,DISPLAY_TOPIC_ENTRY,&(DisplayMenuView){.row=&row})) {
+                        session_display_unavailable(s);
+                        return;
+                    }
                 }
                 if(reply->action==TOPIC_UNREAD && reply->count && s->core.active && !s->core.closing)
                     topic(s,TOPIC_SEEN,reply->position,NULL);

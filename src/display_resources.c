@@ -188,6 +188,15 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RT_INPUT_NAME]="prompts/rt-name.txt",
     [DISPLAY_RT_INPUT_POST]="prompts/rt-post.txt",
     [DISPLAY_RT_INPUT_REPLY]="prompts/rt-reply.txt",
+    [DISPLAY_PROFILE_MEMBER_ROW]="lists/member-profile-row.txt",
+    [DISPLAY_PROFILE_MEMBER_HEADING]="headings/member-profile.txt",
+    [DISPLAY_PROFILE_MEMBER_FIELD]="lists/member-profile-value.txt",
+    [DISPLAY_TOPIC_ACTIONS]="guides/topic-command.txt",
+    [DISPLAY_TOPIC_POST_NOTICE]="notices/topic-saved.txt",
+    [DISPLAY_TOPIC_DELETE_NOTICE]="notices/topic-removed.txt",
+    [DISPLAY_TOPIC_ENTRY]="lists/topic-entry.txt",
+    [DISPLAY_TOPIC_NEXT]="guides/topic-next.txt",
+    [DISPLAY_TOPIC_NEXT_ALL]="guides/topic-next-history.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1154,6 +1163,8 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
+       (screen>=DISPLAY_PROFILE_MEMBER_ROW && screen<=DISPLAY_TOPIC_NEXT_ALL))return 1;
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_BOARD_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
                               (screen>=DISPLAY_FILES_HEADING && screen<=DISPLAY_DIRECTORIES_FOOTER)))return 1;
     if((!strcmp(ui,"vs") || !strcmp(ui,"net-cock") || !strcmp(ui,"erika-k")) &&
