@@ -115,14 +115,9 @@ void vs_help(Session *s,const char *topic) {
     if(!s->core.user || u->automatic || u->common.input!=INPUT_NONE)return;
     if(u->input==VS_DIRECT_MENU)session_display_emit(s,DISPLAY_VS_DIRECT_HELP);
     if(u->input==VS_DIRECT_MENU || u->common.screen==OPEN_SCREEN || u->common.screen==MAIN_SCREEN)
-        mmm_say(s,"Jump replies (J/DJ) are unavailable.\r\n","ジャンプレス (J/DJ) は未対応です。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_JUMP_HELP,NULL);
     if(u->input==VS_IDLE && u->common.screen==MAIN_SCREEN) {
-        static const SessionMenuItem extensions[]={{"TOPIC","Topic board","伝言板"},{"TALK","Conference","一行会議"},
-            {"DRAFT","Drafts","下書き"},{"GAMES","Door games","Doorゲーム"}};
-        SESSION_MENU_ITEMS(s,2,{"NF date","New files since date","指定日以降の新着ファイル"});
-        session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
-        session_menu_items(s,2,extensions,sizeof(extensions)/sizeof(extensions[0]));
-        if(s->core.admin)SESSION_MENU_ITEMS(s,1,{"MANAGE","Management","管理"});
+        session_display_menu_or_notice(s,DISPLAY_UI_HELP_DETAILS,NULL);
     }
 }
 
@@ -131,49 +126,45 @@ int vs_prompt(Session *s) {
     const MmmUi *m=&u->common;
     if(m->input==INPUT_EDITOR) {
         const int confirm=u->input==VS_EDITOR_MENU;
-        if(!session_display_emit(s,confirm?DISPLAY_EDITOR_CONFIRM_PROMPT:DISPLAY_EDITOR_PROMPT))
-            session_impl_queue_text(s,confirm?"Submit (Y/A/L/N)> ":"Edit> ");
+        session_display_menu_or_notice(s,confirm?DISPLAY_EDITOR_CONFIRM_PROMPT:DISPLAY_EDITOR_PROMPT,NULL);
         return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(u->restore_mode || u->automatic)return 1;
-    if(!s->core.user) { session_impl_queue_text(s,"VS ID> ");return 1; }
-    static const struct { DisplayScreen screen;const char *fallback; } input[]={
-        [VS_DIRECT_MENU]={DISPLAY_VS_DIRECT_PROMPT,"Direct> "},
-        [VS_POST_BOARD]={DISPLAY_VS_POST_BOARD_PROMPT,"Board ID> "},
-        [VS_POST_PARENT]={DISPLAY_VS_POST_PARENT_PROMPT,"Reply ID> "},
-        [VS_READ_START]={DISPLAY_READ_START_PROMPT,"Read ID (Enter latest)> "},
-        [VS_MODE_MENU]={DISPLAY_VS_USER_PROMPT,"User> "},
-        [VS_MODE_NEWS]={DISPLAY_VS_PREFERENCES_PROMPT,"Preferences> "},
-        [VS_POINTER_MENU]={DISPLAY_VS_POINTER_PROMPT,"Pointer> "},
-        [VS_POINTER_DATE]={DISPLAY_VS_POINTER_DATE_PROMPT,"Date> "},
-        [VS_WITHDRAW_CONFIRM]={DISPLAY_DELETE_CONFIRM,"Withdraw (y/N)> "},
-        [VS_FINDER]={DISPLAY_VS_FINDER_PROMPT,"Finder> "},
-        [VS_BATCH]={DISPLAY_FILE_BATCH_PROMPT,"Batch> "},
+    if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);return 1; }
+    static const DisplayScreen input[]={
+        [VS_DIRECT_MENU]=DISPLAY_VS_DIRECT_PROMPT,
+        [VS_POST_BOARD]=DISPLAY_VS_POST_BOARD_PROMPT,
+        [VS_POST_PARENT]=DISPLAY_VS_POST_PARENT_PROMPT,
+        [VS_READ_START]=DISPLAY_READ_START_PROMPT,
+        [VS_MODE_MENU]=DISPLAY_VS_USER_PROMPT,
+        [VS_MODE_NEWS]=DISPLAY_VS_PREFERENCES_PROMPT,
+        [VS_POINTER_MENU]=DISPLAY_VS_POINTER_PROMPT,
+        [VS_POINTER_DATE]=DISPLAY_VS_POINTER_DATE_PROMPT,
+        [VS_WITHDRAW_CONFIRM]=DISPLAY_DELETE_CONFIRM,
+        [VS_FINDER]=DISPLAY_VS_FINDER_PROMPT,
+        [VS_BATCH]=DISPLAY_FILE_BATCH_PROMPT
     };
-    if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input].fallback) {
-        if(!session_display_emit(s,input[u->input].screen))
-            session_impl_queue_text(s,input[u->input].fallback);
+    if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input]) {
+        session_display_menu_or_notice(s,input[u->input],NULL);
         return 1;
     }
-    const char *prompt="VS> ";
+    DisplayScreen screen=DISPLAY_MAIN_PROMPT;
+    DisplayMenuView view={0};
     switch(m->screen) {
-    case NOTES_SCREEN:prompt="Tree> ";break;
-    case BOARD_SCREEN:prompt="Message> ";break;
-    case OPEN_SCREEN:
-        if(session_display_emit_menu(s,DISPLAY_READER_PROMPT,&(DisplayMenuView){.reading={.related=u->read_related}}))return 1;
-        prompt=u->read_related?"Related> ":"Read> ";break;
-    case NEW_SCREEN:
-        if(session_display_emit_menu(s,DISPLAY_VS_NEWS_PROMPT,&(DisplayMenuView){.reading={.news_start=u->await_start}}))return 1;
-        prompt=u->await_start?"News board> ":"News> ";break;
-    case MAIL_SCREEN:prompt="Mail> ";break;
-    case FILER_SCREEN:prompt="Files> ";break;
-    case CHAT_SCREEN:prompt="Chat> ";break;
-    case GAMES_SCREEN:prompt="Games> ";break;
-    case MANAGE_SCREEN:prompt="Manage> ";break;
+    case OPEN_SCREEN:screen=DISPLAY_READER_PROMPT;view.reading.related=u->read_related;break;
+    case NEW_SCREEN:screen=DISPLAY_VS_NEWS_PROMPT;view.reading.news_start=u->await_start;break;
+    case NOTES_SCREEN:screen=DISPLAY_BOARD_SELECT_PROMPT;break;
+    case BOARD_SCREEN:screen=DISPLAY_BOARD_AREA_PROMPT;break;
+    case MAIL_SCREEN:screen=DISPLAY_MAIL_PROMPT;break;
+    case FILER_SCREEN:screen=DISPLAY_VAULT_PROMPT;break;
+    case CHAT_SCREEN:screen=DISPLAY_CHAT_PROMPT;break;
+    case GAMES_SCREEN:screen=DISPLAY_GAME_PROMPT;break;
+    case MANAGE_SCREEN:screen=DISPLAY_MANAGE_PROMPT;break;
     default:break;
     }
-    session_impl_queue_text(s,prompt);return 1;
+    session_display_menu_or_notice(s,screen,&view);
+    return 1;
 }
 
 static void stop_scan(VsUi *u) {
@@ -275,7 +266,7 @@ static void exhausted(Session *s) {
     VsUi *u=vs(s);
     if(!u->scan) {
         if(!session_display_emit(s,DISPLAY_READER_END))
-            mmm_say(s,"No more visible messages.\r\n","表示できる記事はありません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_NO_MORE,NULL);
         return;
     }
     if(u->related && u->group_root) {
@@ -299,8 +290,8 @@ static void page_result(Session *s,const ArticlePage *p) {
             snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->id,row->author,row->title);
             session_menu_wrap(s,text);
         }
-        if(!p->count && !p->next)mmm_say(s,"No matching entries.\r\n","該当する記事はありません。\r\n");
-        if(u->common.next)mmm_say(s,"MORE  Next page\r\n","MORE  次ページ\r\n");
+        if(!p->count && !p->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_EMPTY,NULL);
+        if(u->common.next)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_NEXT,NULL);
         return;
     }
     if(!p->count) {
@@ -326,7 +317,7 @@ static void page_result(Session *s,const ArticlePage *p) {
 static void jump(Session *s) {
     VsUi *u=vs(s);
     u->direct=(VsDirect){0};u->posting=0;
-    mmm_say(s,"Jump replies are unavailable.\r\n","ジャンプレスは未対応です。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_JUMP_UNAVAILABLE,NULL);
 }
 
 static void start_post(Session *s,uint32_t parent) {
@@ -464,7 +455,7 @@ static void read_command(Session *s,VsCommand c) {
     if(key(c,"+") || key(c,"-")) { u->descending=key(c,"-");return; }
     if(!*c.key || key(c,"B")) {
         int backwards=key(c,"B")?!u->descending:u->descending;
-        if(backwards && u->current==1) { mmm_say(s,"Start of selection.\r\n","選択範囲の先頭です。\r\n");return; }
+        if(backwards && u->current==1) { session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_START,NULL);return; }
         uint32_t cursor=u->current?(backwards?u->current-1:u->current+1):0;
         page(s,VS_SELECT,u->selector_root,cursor,backwards,0);return;
     }
@@ -520,7 +511,7 @@ static void peers(Session *s) {
             p->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
         session_menu_wrap(s,text);
     }
-    if(!u->peer_count)mmm_say(s,"No other connections.\r\n","他の接続者はいません。\r\n");
+    if(!u->peer_count)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_ALONE,NULL);
 }
 
 static void telegram(Session *s,char *arg) {
@@ -538,7 +529,7 @@ static void telegram(Session *s,char *arg) {
         }
         return;
     }
-    mmm_say(s,"Run /W before choosing a current connection.\r\n","/W で現在の回線番号を確認してください。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_SELECT_CONNECTION,NULL);
 }
 
 static void chat_line(Session *s,char *line) {
@@ -603,7 +594,7 @@ static void batch(Session *s,VsCommand c) {
     else if(key(c,"C"))batch_reset(b);
     else if(key(c,"X"))mmm_ui_filer_command(s,"batch",c.argument);
     else if(key(c,"L") || !*c.key) {
-        if(!b->count)mmm_say(s,"Batch list is empty.\r\n","バッチ一覧は空です。\r\n");
+        if(!b->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_BATCH_EMPTY,NULL);
         for(unsigned i=0;i<b->count;i++) {
             char text[64];snprintf(text,sizeof(text),"#%u %s\r\n",b->ids[i],b->done[i]?"done":"pending");
             session_impl_queue_text(s,text);
@@ -857,7 +848,7 @@ void vs_line(Session *s,char *line) {
     else if(key(c,"NF")) {
         uint64_t ignored;
         if(!parse_date(c.argument,&ignored)) {
-            mmm_say(s,"NF YYYY-MM-DD\r\n","NF 年-月-日\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_FILE_DATE,NULL);return;
         }
         m->screen=FILER_SCREEN;m->file_path[0]=0;m->file_action=VAULT_CMD_NEWS;
         for(unsigned i=0;i<10;i++)m->file_filter[i]=c.argument[i]=='/'?'-':c.argument[i];
@@ -922,7 +913,7 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
             session_impl_queue_text(s,line);
         }
     } else if(r->service_action==VS_COMMIT && u->scan)next_board(s);
-    else mmm_say(s,"Setting saved.\r\n","設定を保存しました。\r\n");
+    else session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_SETTING_SAVED,NULL);
 }
 
 void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView result) {
@@ -951,7 +942,7 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
             char header[188];
             snprintf(header,sizeof(header),"Message #%u  %s  %s\r\n",c->id,c->author,c->title);
             if(!u->scan && u->read_related)
-                mmm_say(s,"[Related reading]\r\n","[関連記事読書]\r\n");
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_RELATED,NULL);
             session_menu_wrap(s,header);
             session_impl_queue_text(s,result.body);
             session_impl_queue_text(s,"\r\n");
@@ -966,7 +957,7 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
             }
         } else {
             stop_scan(u);
-            mmm_say(s,"Message unavailable.\r\n","この記事を表示できません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_MESSAGE_UNAVAILABLE,NULL);
         }
         break;
     case JOB_VS_MARK:if(u->automatic)u->next_display=1;break;

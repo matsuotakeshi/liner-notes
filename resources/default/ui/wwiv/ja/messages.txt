@@ -1,0 +1,15 @@
+
+# Operation notices
+GUIDE_MESSAGE_UNAVAILABLE=記事を表示できません。
+GUIDE_WWIV_BOARD_MORE=MORE  次のボード
+GUIDE_WWIV_DATE_SAVED=新着ファイルの基準日を保存しました。
+GUIDE_WWIV_DIR_MORE=MORE  次のディレクトリ
+GUIDE_WWIV_FILES_MORE=MORE  次のファイル
+GUIDE_WWIV_FILE_COLUMNS=   ID     バイト  ファイル名
+GUIDE_WWIV_HISTORY_MORE=L +  次ページ
+GUIDE_WWIV_MENUS_HIDDEN=メニューを省略します。? で表示できます。
+GUIDE_WWIV_READ_END=これ以降の記事はありません。
+GUIDE_WWIV_SCAN_ALL=閲覧可能な全ボード。
+GUIDE_WWIV_SCAN_SAVED=巡回対象を保存しました。
+GUIDE_WWIV_TITLES_EMPTY=このページに記事はありません。
+GUIDE_WWIV_TITLES_MORE=MORE  次の題名

@@ -1696,6 +1696,7 @@ def check_mail_admin_and_stock(root):
     installed.parent.mkdir(parents=True)
     shutil.copy2(runtime, installed)
     stock = prefix / "share/liner-notes/display"
+    shutil.copytree(defaults, stock)
     online = "ui/mash/en/menus/online.txt"
     put(stock, online, "Installed online menu\n")
     install_options = ["--ui-policy", "FIXED", "--ui-default", "mash", "--ui-allow", "mash",
@@ -1975,6 +1976,22 @@ def check_activity_and_reading(root):
 
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
+# Check the shipped notice translations at each scope, including dialogs
+# reached only by particular UI modes.
+def notice_keys(path):
+    return {line.partition("=")[0] for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("GUIDE_")}
+
+guide_def = defaults.parents[1] / "src/locales/display_guides.def"
+guide_ids = {"GUIDE_" + line[len("DISPLAY_GUIDE("):-1]
+             for line in guide_def.read_text(encoding="utf-8").splitlines()
+             if line.startswith("DISPLAY_GUIDE(")}
+seen = set()
+for catalog in defaults.glob("**/en/messages.txt"):
+    en_ids = notice_keys(catalog)
+    assert en_ids == notice_keys(catalog.parent.parent / "ja/messages.txt"), catalog
+    seen.update(en_ids)
+assert guide_ids == seen, sorted(guide_ids ^ seen)
 checked = validate(["--display-dir", str(defaults)])
 assert checked.returncode == 0, checked.stderr
 with tempfile.TemporaryDirectory(prefix="ln-display-activity-reading-") as folder:
@@ -2104,6 +2121,8 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     for name in profiles:
         put(local, f"ui/{name}/en/menus/main.txt",
             f"Custom menu [{name}] @IF HAS_MAIL@mail-enabled@ELSE@mail-disabled@ENDIF@\n")
+    put(local, "common/en/menus/ui-selection.txt",
+        "Chooser: ${UI_NAME} / ${UI_POLICY} / ${DEFAULT_UI}\n")
     switch = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(profiles)]
     server = Server(runtime, root / "board", members=root / "members", telnet=True,
                     menu=True, language="en", options=[*options, *switch, "--disable", "mail"])
@@ -2118,6 +2137,7 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
             assert f"Custom menu [{name}] mail-disabled\r\n".encode() in response, response
             assert b"mail-enabled" not in response
             chooser = client.cmd("UI", prompt)
+            assert f"Chooser: {name} / MEMBERS / rtbbs".encode() in chooser, chooser
             assert b"erika-k" in chooser, chooser
             client.cmd("UI CANCEL", prompt)
     finally:

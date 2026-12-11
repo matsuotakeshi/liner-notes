@@ -1,0 +1,1 @@
+会員ID / ID> @IF IS_MEMBER@@ENDIF@

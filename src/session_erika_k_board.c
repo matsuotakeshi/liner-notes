@@ -49,7 +49,7 @@ void erika_boards(Session *s,const ArticleBoardsPage *page) {
                  row->unread_known && row->unread?"* ":"",row->has_children?"+ ":"",row->title,row->id);
         session_menu_wrap(s,text);
     }
-    if(!page->count)mmm_say(s,"No visible boards here.\r\n","この階層に表示できるボードはありません。\r\n");
+    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_EMPTY_FORUM,NULL);
     erika_menu(s,1);
 }
 
@@ -101,7 +101,7 @@ static void render_index(Session *s,const ArticleNotesPage *page) {
                  row->replies,row->summary.author,erika_date(row->summary.created,date));
         session_menu_wrap(s,text);
     }
-    if(!page->count)mmm_say(s,"No matching threads.\r\n","該当する記事はありません。\r\n");
+    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_EMPTY_INDEX,NULL);
     erika_menu(s,1);
 }
 
@@ -132,17 +132,17 @@ static void finished_thread(Session *s) {
         u->prompt=ERIKA_THREAD_MORE;
         DisplayMenuView view={.reading={.touring=1,.body=u->thread_displayed}};
         if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&view))
-            mmm_say(s,"End of thread. Enter: continue scan / Q: stop\r\n","スレッドの末尾です。Enter: 巡回を続ける / Q: 中断\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_SCAN,NULL);
     } else {
         if(!u->thread_displayed) {
             erika_stop(s);
             if(!session_display_emit(s,DISPLAY_APPEND_END))
-                mmm_say(s,"No visible articles from that position.\r\n","その位置から表示できる記事はありません。\r\n");
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_EMPTY,NULL);
             return;
         }
         u->reading=ERIKA_READING_NONE;
         if(!session_display_emit_menu(s,DISPLAY_APPEND_END,&(DisplayMenuView){.reading={.body=1}}))
-            mmm_say(s,"End of thread. APPEND adds a reply.\r\n","スレッドの末尾です。APPEND で返信できます。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_THREAD_END,NULL);
     }
 }
 
@@ -250,7 +250,7 @@ static void scan_continue(Session *s) {
     } else {
         erika_stop(s);
         u->shared.screen=MAIN_SCREEN;
-        mmm_say(s,"Unread scan complete.\r\n","自動運転を終了しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_COMPLETE,NULL);
     }
 }
 
@@ -343,8 +343,8 @@ int erika_board_result(Session *s,MmmJob job,const OperationResult *result,Sessi
         if(result->service_action==ERIKA_SCAN_LOAD && page && page->kind==OPERATION_PAGE_MMM_SCANLIST) {
             const MmmScanList *list=&page->data.mmm_scanlist;
             if(u->scan_setting) {
-                mmm_say(s,"Scan order (ASET IDs / ASET ALL)\r\n","巡回順（ASET 番号… / ASET ALL）\r\n");
-                if(!list->custom)mmm_say(s,"All readable boards\r\n","閲覧できる全ボード\r\n");
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_ORDER,NULL);
+                if(!list->custom)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_ALL,NULL);
                 for(unsigned i=0;i<list->count;i++) {
                     char row[106];snprintf(row,sizeof(row),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
                     session_menu_wrap(s,row);
@@ -355,7 +355,7 @@ int erika_board_result(Session *s,MmmJob job,const OperationResult *result,Sessi
                 for(unsigned i=0;i<list->count;i++)u->scan_boards[i]=list->rows[i].board;
                 scan_continue(s);
             }
-        } else if(result->service_action==ERIKA_SCAN_SAVE)mmm_say(s,"Scan order saved.\r\n","巡回順を保存しました。\r\n");
+        } else if(result->service_action==ERIKA_SCAN_SAVE)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SCAN_SAVED,NULL);
         else return 0;
         break;
     case JOB_ERIKA_SCAN_BOARDS:

@@ -24,14 +24,11 @@ int wani_prompt(Session *s) {
     const WaniUi *u=view(s);
     const MmmUi *m=&u->common;
     if(m->input==INPUT_EDITOR) {
-        if(!session_display_emit(s,u->editor_cancel?DISPLAY_EDITOR_CANCEL_PROMPT:DISPLAY_EDITOR_PROMPT)) {
-            if(u->editor_cancel)mmm_say(s,"Discard edit (y/N)> ","編集を破棄しますか (y/N)> ");
-            else session_impl_queue_text(s,"Editor> ");
-        }
+        session_display_menu_or_notice(s,u->editor_cancel?DISPLAY_EDITOR_CANCEL_PROMPT:DISPLAY_EDITOR_PROMPT,NULL);
         return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
-    if(!s->core.user) { mmm_say(s,"Login> ","ログイン> ");return 1; }
+    if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);return 1; }
     if(u->password_step) {
         static const DisplayScreen prompts[]={DISPLAY_AUTH_PASSWORD_CURRENT,DISPLAY_AUTH_PASSWORD_NEW,DISPLAY_AUTH_PASSWORD_CONFIRM};
         session_display_menu_or_notice(s,prompts[u->password_step-1],NULL);return 1;
@@ -735,7 +732,7 @@ static void layout(Session *s,char *arg) {
     int mode=wani_equal(c.word,"flat")?WANI_VIEW_FLAT:wani_equal(c.word,"mnotes")?WANI_VIEW_MNOTES:
         wani_equal(c.word,"inherit")?WANI_VIEW_DEFAULT:-1;
     if(mode>=0)request(s,WANI_VIEW_SET,id,mode,JOB_WANI_CONFIG);
-    else mmm_say(s,"layout [BOARD|default] flat|mnotes|inherit\r\n","layout [掲示板番号|default] flat|mnotes|inherit\r\n");
+    else session_display_menu_or_notice(s,DISPLAY_GUIDE_WANI_LAYOUT,NULL);
 }
 
 static void sequencer(Session *s,char *arg) {

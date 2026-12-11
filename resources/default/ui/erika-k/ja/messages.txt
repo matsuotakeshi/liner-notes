@@ -1,0 +1,21 @@
+
+# Operation notices
+GUIDE_ERIKA_CALL_REFRESH=宛先が使用できないか受信を停止しています。Enter で回線一覧を更新できます。
+GUIDE_ERIKA_DELIVERED=電報を届けました。
+GUIDE_ERIKA_EMPTY_FORUM=この階層に表示できるボードはありません。
+GUIDE_ERIKA_EMPTY_INDEX=該当する記事はありません。
+GUIDE_ERIKA_HISTORY_NEXT=V +: 続き
+GUIDE_ERIKA_NEW_MAIL=未読メールがあります。
+GUIDE_ERIKA_NOT_DELIVERED=回線の変更または操作中のため電報を届けられませんでした。
+GUIDE_ERIKA_PROFILE_CHANGED=この接続の一行プロフィールを更新しました。
+GUIDE_ERIKA_RATE_LIMIT=時間をおいてから次の電報を送ってください。
+GUIDE_ERIKA_REFUSED=宛先が電報を受け付けませんでした。
+GUIDE_ERIKA_REJECTED=電報を送信できませんでした。
+GUIDE_ERIKA_SCAN_ALL=閲覧できる全ボード
+GUIDE_ERIKA_SCAN_COMPLETE=自動運転を終了しました。
+GUIDE_ERIKA_SCAN_ORDER=巡回順（ASET 番号… / ASET ALL）
+GUIDE_ERIKA_SCAN_SAVED=巡回順を保存しました。
+GUIDE_ERIKA_SETTINGS_SAVED=表示設定を保存しました。
+GUIDE_ERIKA_THREAD_EMPTY=その位置から表示できる記事はありません。
+GUIDE_ERIKA_THREAD_END=スレッドの末尾です。APPEND で返信できます。
+GUIDE_ERIKA_THREAD_SCAN=スレッドの末尾です。Enter: 巡回を続ける / Q: 中断

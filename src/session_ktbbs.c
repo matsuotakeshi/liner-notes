@@ -159,7 +159,7 @@ static void ktbbs_chat_layout(Session *s) {
         GROUP("Chat controls","画面操作",navigation)
     };
     session_menu_groups(s,"KTBBS | Chat","KTBBS | チャット",groups,sizeof(groups)/sizeof(groups[0]));
-    mmm_say(s,"Type a message.\r\n","発言を入力。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_CHAT,NULL);
 }
 
 #undef GROUP
@@ -181,21 +181,15 @@ void ktbbs_menu(Session *s,int requested) {
         }
         break;
     case NOTES_SCREEN:
-        mmm_say(s,"Board ID / name; ? list, L more, 0 back.\r\n",
-                  "ボードID／名前。? 一覧 L 続き 0 戻る。\r\n");break;
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_BOARDS,NULL);break;
     case BOARD_SCREEN: ktbbs_board_layout(s);break;
-    case INDEX_SCREEN: mmm_say(s,"Select displayed row, #ID opens an article, L more, 0 back.\r\n",
-                                 "表示行の番号で選択。#ID は記事番号。L 続き 0 戻る。\r\n");break;
-    case OPEN_SCREEN: mmm_say(s,"Enter Next / P Previous / R Reply / + - Jump / D Parent / 0 Back\r\n",
-                                "Enter 次 / P 前 / R 返信 / + - 移動 / D 親記事 / 0 戻る\r\n");break;
-    case MAIL_SCREEN: mmm_extensions_hint(s);mmm_say(s,"Enter Read / L List / I # Open / R # Reply / K # Delete / S Search / 0 Back\r\n",
-                                "Enter 順次読む / L 一覧 / I # 番号指定 / R # 返信 / K # 削除 / S 検索 / 0 戻る\r\n");break;
+    case INDEX_SCREEN: session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_INDEX,NULL);break;
+    case OPEN_SCREEN: session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_READ,NULL);break;
+    case MAIL_SCREEN: mmm_extensions_hint(s);session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_MAIL,NULL);break;
     case FILER_SCREEN: mmm_extensions_hint(s);ktbbs_file_layout(s);break;
     case CHAT_SCREEN: ktbbs_chat_layout(s);break;
-    case TERM_SCREEN: mmm_say(s,"I Show / lang ja|en / size COLS ROWS / pager on|off / save / 0 Back\r\n",
-                                "I 設定表示 / lang ja|en / size 列 行 / pager on|off / save 保存 / 0 戻る\r\n");break;
-    case GAMES_SCREEN: mmm_say(s,"Game number to start; 0 returns to Liner Notes extensions.\r\n",
-                                 "ゲーム番号で起動。0 で Liner Notes拡張に戻ります。\r\n");break;
+    case TERM_SCREEN: session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_SETTINGS,NULL);break;
+    case GAMES_SCREEN: session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_GAMES,NULL);break;
     case NEW_SCREEN: session_display_menu_or_notice(s,DISPLAY_NEWS_MENU,NULL);break;
     case MANAGE_SCREEN: mmm_manage_menu(s);break;
     case TALK_SCREEN: mmm_conference_menu(s);break;
@@ -280,9 +274,8 @@ void ktbbs_render_articles(Session *s,const ArticlePage *page,int title_only) {
         snprintf(text,sizeof(text),"%u  #%u%s  %s\r\n",i+1,row->id,row->parent?"  Re":"",row->title);
         session_impl_queue_text(s,text);
     }
-    if(!page->count)mmm_say(s,"No visible articles.\r\n","該当する記事はありません。\r\n");
-    else if(title_only)mmm_say(s,"Enter Body / N Next title / P Previous / R Reply / 0 Back\r\n",
-                                 "Enter 本文 / N 次の題名 / P 前 / R 返信 / 0 戻る\r\n");
+    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_EMPTY,NULL);
+    else if(title_only)session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_TITLE,NULL);
 }
 
 static void browse(Session *s,MmmBrowse kind,uint32_t start,int reverse) {
@@ -331,7 +324,7 @@ int ktbbs_page_article(Session *s,const OperationContent *c,const char *body) {
     size_t length=strlen(body);
     k->page_body=malloc(length+1);
     if(!k->page_body) {
-        mmm_say(s,"Article pagination unavailable.\r\n","本文のページ表示を利用できません。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_PAGE_ERROR,NULL);
         return 1;
     }
     memcpy(k->page_body,body,length+1);
@@ -685,7 +678,7 @@ void ktbbs_line(Session *s,char *line) {
         case 'K': k->question=KT_DELETE_ID;if(*arg)question_line(s,arg);break;
         case 'G': mmm_off(s,0);break;
         case 'X': k->expert=!k->expert;ktbbs_menu(s,0);break;
-        case 'A': mmm_say(s,"Apply from the sign-in screen with REGISTER ID.\r\n","入会は認証前に REGISTER ID を使います。\r\n");break;
+        case 'A': session_display_menu_or_notice(s,DISPLAY_GUIDE_KT_REGISTRATION,NULL);break;
         case '#': mmm_settings_summary(s);break;
         default: mmm_bad_service_command(s);break;
         }

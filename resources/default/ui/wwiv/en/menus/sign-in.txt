@@ -1,0 +1,4 @@
+WWIV / Liner Notes
+@RULE@
+LOGIN [ID]  Sign in@COL 36:65@REGISTER ID  Register
+?           Help@COL 36:65@O            Disconnect

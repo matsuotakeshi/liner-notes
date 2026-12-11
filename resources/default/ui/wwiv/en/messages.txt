@@ -1,0 +1,15 @@
+
+# Operation notices
+GUIDE_MESSAGE_UNAVAILABLE=Message unavailable.
+GUIDE_WWIV_BOARD_MORE=MORE  Next boards
+GUIDE_WWIV_DATE_SAVED=New-file date saved.
+GUIDE_WWIV_DIR_MORE=MORE  Next directories
+GUIDE_WWIV_FILES_MORE=MORE  Next files
+GUIDE_WWIV_FILE_COLUMNS=   ID      Bytes  Filename
+GUIDE_WWIV_HISTORY_MORE=L +  Next page
+GUIDE_WWIV_MENUS_HIDDEN=Menus hidden. Enter ? for help.
+GUIDE_WWIV_READ_END=No more messages.
+GUIDE_WWIV_SCAN_ALL=All accessible boards.
+GUIDE_WWIV_SCAN_SAVED=News boards saved.
+GUIDE_WWIV_TITLES_EMPTY=No titles on this page.
+GUIDE_WWIV_TITLES_MORE=MORE  Next titles

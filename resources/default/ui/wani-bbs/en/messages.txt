@@ -1,0 +1,3 @@
+
+# Operation notices
+GUIDE_WANI_LAYOUT=layout [BOARD|default] flat|mnotes|inherit

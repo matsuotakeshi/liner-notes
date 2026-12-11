@@ -1,0 +1,2 @@
+Liner Notes: APPEND/REPLY, DRAFT, LN, UI and the standard editor.
+Reserved: JUNK/5, broadcast telegrams, legacy ASET scripts and extra chat rooms.

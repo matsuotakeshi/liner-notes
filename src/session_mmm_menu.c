@@ -265,7 +265,7 @@ static void mmm_chat_panel(Session *s) {
         PAIR("/leave","Leave","退出","?","Help","ヘルプ")
     };
     PANEL(s,"MMM / Chat","MMM / チャット",rows);
-    mmm_say(s,"Enter text to chat.\r\n","本文を入力して発言。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_CHAT_INPUT,NULL);
 }
 
 void mmm_manage_panel(Session *s) {

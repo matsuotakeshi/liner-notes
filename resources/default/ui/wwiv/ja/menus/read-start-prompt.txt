@@ -1,0 +1,1 @@
+開始記事番号または検索語> @IF IS_MEMBER@@ENDIF@

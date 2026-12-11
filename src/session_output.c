@@ -278,42 +278,36 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
 }
 
 void session_rtbbs_file_prompt(Session *s,int input) {
-    static const struct { DisplayScreen screen;MessageId message;const char *en,*ja; } prompts[]={
-        [CI_FILE_ACTION]={DISPLAY_FILE_ACTION,0,"T:view S/C/X/Y/G/Z/M:transfer B:select E:description K:delete 0:back > ","T:表示 S/C/X/Y/G/Z/M:転送 B:選択 E:説明 K:削除 0:戻る > "},
-        [CI_FILE_DESC]={DISPLAY_FILE_DESCRIPTION,0,"Description > ","説明 > "},
-        [CI_FILE_DELETE]={DISPLAY_FILE_DELETE,0,"DELETE? Y/N > ","DELETE? Y/N > "},
-        [CI_BATCH]={DISPLAY_FILE_BATCH_MENU,MSG_TRANSFER_BATCH,NULL,NULL},
-        [CI_BATCH_ADD]={DISPLAY_BATCH_FILE_ID,MSG_TRANSFER_ID,NULL,NULL},
-        [CI_BATCH_REMOVE]={DISPLAY_BATCH_FILE_ID,MSG_TRANSFER_ID,NULL,NULL},
-        [CI_BATCH_MATCH]={DISPLAY_BATCH_MATCH,MSG_TRANSFER_MATCH,NULL,NULL},
-        [CI_BATCH_CLEAR]={DISPLAY_BATCH_CLEAR,0,"CLEAR? Y/N > ","CLEAR? Y/N > "},
-        [CI_BATCH_COPY]={DISPLAY_BATCH_COPY,0,"Destination board (Enter:current) > ","Destination board (Enter:current) > "},
-        [CI_DATE]={DISPLAY_VAULT_DATE,MSG_CLASSIC_DATE,NULL,NULL},
-        [CI_DOWNLOAD]={DISPLAY_VAULT_DOWNLOAD,MSG_CLASSIC_DOWNLOAD,NULL,NULL},
-        [CI_UPLOAD]={DISPLAY_VAULT_UPLOAD,MSG_CLASSIC_UPLOAD,NULL,NULL},
-        [CI_PROTOCOL]={DISPLAY_TRANSFER_PROTOCOL,MSG_TRANSFER_PROTOCOL,NULL,NULL},
-        [CI_SEND_PROTOCOL]={DISPLAY_TRANSFER_PROTOCOL,MSG_TRANSFER_PROTOCOL,NULL,NULL},
-        [CI_FILENAME]={DISPLAY_TRANSFER_FILENAME,MSG_TRANSFER_FILENAME,NULL,NULL},
-        [CI_FILESIZE]={DISPLAY_TRANSFER_SIZE,MSG_TRANSFER_SIZE,NULL,NULL}
+    static const DisplayScreen prompts[]={
+        [CI_FILE_ACTION]=DISPLAY_FILE_ACTION,
+        [CI_FILE_DESC]=DISPLAY_FILE_DESCRIPTION,
+        [CI_FILE_DELETE]=DISPLAY_FILE_DELETE,
+        [CI_BATCH]=DISPLAY_FILE_BATCH_MENU,
+        [CI_BATCH_ADD]=DISPLAY_BATCH_FILE_ID,
+        [CI_BATCH_REMOVE]=DISPLAY_BATCH_FILE_ID,
+        [CI_BATCH_MATCH]=DISPLAY_BATCH_MATCH,
+        [CI_BATCH_CLEAR]=DISPLAY_BATCH_CLEAR,
+        [CI_BATCH_COPY]=DISPLAY_BATCH_COPY,
+        [CI_DATE]=DISPLAY_VAULT_DATE,
+        [CI_DOWNLOAD]=DISPLAY_VAULT_DOWNLOAD,
+        [CI_UPLOAD]=DISPLAY_VAULT_UPLOAD,
+        [CI_PROTOCOL]=DISPLAY_TRANSFER_PROTOCOL,
+        [CI_SEND_PROTOCOL]=DISPLAY_TRANSFER_PROTOCOL,
+        [CI_FILENAME]=DISPLAY_TRANSFER_FILENAME,
+        [CI_FILESIZE]=DISPLAY_TRANSFER_SIZE
     };
     rtbbs(s)->presentation.classic_input=input;
-    if(session_display_emit(s,prompts[input].screen))return;
-    const Ui *ui=&rtbbs(s)->presentation.ui;
-    const char *text=prompts[input].en?(ui->language==LANGUAGE_JA?prompts[input].ja:prompts[input].en):
-        ui_text(ui,prompts[input].message);
-    session_impl_queue_text(s,text);
+    session_display_menu_or_notice(s,prompts[input],NULL);
 }
 
 void session_rtbbs_prompt(Session *s) {
     if(rtbbs(s)->reading.reader.automatic || s->connection.door || rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step || (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input==4))return;
     if(!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary && rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending && !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
         if(rtbbs(s)->presentation.game_menu && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode) {
-            if(!session_display_emit(s,DISPLAY_GAME_PROMPT))
-                session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
-                    "ゲーム [番号:起動 Enter/L:一覧 0:主画面] > ":"Games [number:play Enter/L:list 0:main] > ");
+            session_display_menu_or_notice(s,DISPLAY_GAME_PROMPT,NULL);
             return;
         }
-        if(rtbbs(s)->conversation.gather.mode) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,rtbbs(s)->conversation.gather.cursor?MSG_GATHER_MORE:MSG_GATHER_PROMPT));return; }
+        if(rtbbs(s)->conversation.gather.mode) { session_display_menu_or_notice(s,rtbbs(s)->conversation.gather.cursor?DISPLAY_GATHER_MORE:DISPLAY_GATHER_PROMPT,NULL);return; }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input && (!rtbbs(s)->presentation.classic_input || rtbbs(s)->presentation.classic_input==CI_FILE_ACTION || rtbbs(s)->presentation.classic_input==CI_BATCH)) {
             if(rtbbs(s)->files.batch_screen) { session_rtbbs_file_prompt(s,CI_BATCH);return; }
             if(rtbbs(s)->files.file_selected) { session_rtbbs_file_prompt(s,CI_FILE_ACTION);return; }
@@ -326,7 +320,7 @@ void session_rtbbs_prompt(Session *s) {
         }
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) { char number[40];snprintf(number,sizeof(number),"%u ",rtbbs(s)->editor.editor_line?rtbbs(s)->editor.editor_at:session_impl_editor_count(s)+1);session_impl_queue_text(s,number); }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
-            if(!session_display_emit(s,DISPLAY_VAULT_PROMPT))session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_VAULT_PROMPT));
+            session_display_menu_or_notice(s,DISPLAY_VAULT_PROMPT,NULL);
             return;
         }
         if(rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id ||

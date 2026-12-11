@@ -36,49 +36,34 @@ int erika_prompt(Session *s) {
     const ErikaUi *u=erika_view(s);
     const MmmUi *m=&u->shared;
     if(u->restore_settings)return 1;
-    if(!s->core.user && u->prompt==ERIKA_REGISTER_ID && !m->input)
-        mmm_say(s,"New account ID> ","登録する会員ID> ");
-    else if(m->input==INPUT_LOGIN || (!s->core.user && !m->input))mmm_say(s,"ID> ","会員ID / ID> ");
-    else if(m->input==INPUT_PASSWORD)mmm_say(s,"Password> ","パスワード / Password> ");
-    else if(m->input==INPUT_TITLE)mmm_say(s,"Title> ","題名 / Title> ");
-    else if(m->input==INPUT_BODY) {
-        if(!session_display_emit(s,DISPLAY_EDITOR_BODY_PROMPT))mmm_say(s,"Text> ","本文 / Text> ");
-    } else if(m->input==INPUT_EDITOR) {
-        if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))mmm_say(s,"Editor> ","編集 / Editor> ");
-    }
+    DisplayScreen screen;
+    if(!s->core.user && u->prompt==ERIKA_REGISTER_ID && !m->input)screen=DISPLAY_REGISTER_ID_PROMPT;
+    else if(m->input==INPUT_LOGIN || (!s->core.user && !m->input))screen=DISPLAY_ID_PROMPT;
+    else if(m->input==INPUT_PASSWORD)screen=DISPLAY_AUTH_PASSWORD_PROMPT;
+    else if(m->input==INPUT_TITLE)screen=DISPLAY_EDITOR_TITLE_PROMPT;
+    else if(m->input==INPUT_BODY)screen=DISPLAY_EDITOR_BODY_PROMPT;
+    else if(m->input==INPUT_EDITOR)screen=DISPLAY_EDITOR_PROMPT;
     else if(m->input)return 0;
-    else if(u->prompt==ERIKA_TELEGRAM) {
-        if(!session_display_emit(s,DISPLAY_DIALOG_TELEGRAM_TEXT))mmm_say(s,"Telegram> ","電文 / Telegram> ");
-    }
-    else if(u->prompt==ERIKA_CALL_SCREEN)mmm_say(s,"CALL> ","CALL> ");
-    else if(u->prompt==ERIKA_CHAT_PICK) {
-        if(!session_display_emit(s,DISPLAY_DIALOG_CHAT_ROOM))mmm_say(s,"Room> ","部屋 / Room> ");
-    }
-    else if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE) {
-        if(!session_display_emit(s,DISPLAY_APPEND_PROMPT))
-            mmm_say(s,"More [Enter/Q]> ","続き [Enter/Q]> ");
-    } else if(u->prompt==ERIKA_PASS_OLD)mmm_say(s,"Current password> ","現在のパスワード> ");
-    else if(u->prompt==ERIKA_PASS_NEW)mmm_say(s,"New password> ","新しいパスワード> ");
-    else if(u->prompt==ERIKA_PASS_REPEAT)mmm_say(s,"Repeat new password> ","新しいパスワードの再入力> ");
-    else if(u->prompt==ERIKA_MAIL_TO) {
-        if(!session_display_emit(s,DISPLAY_DIALOG_MAIL_TO))mmm_say(s,"To> ","宛先 / To> ");
-    } else if(u->prompt==ERIKA_DELETE_ARTICLE || u->prompt==ERIKA_DELETE_MAIL || u->prompt==ERIKA_DELETE_FILE) {
-        if(!session_display_emit(s,DISPLAY_DELETE_CONFIRM))
-            mmm_say(s,"Delete this item [Y/N]> ","この項目を削除しますか [Y/N]> ");
-    }
-    else if(u->advance) { /* The next bounded body starts after buffered output drains. */ }
-    else if(m->screen==NOTES_SCREEN && m->parent) {
-        char text[36];snprintf(text,sizeof(text),"(BJ\\%u) BOARD> ",m->parent);session_impl_queue_text(s,text);
+    else if(u->prompt==ERIKA_TELEGRAM)screen=DISPLAY_DIALOG_TELEGRAM_TEXT;
+    else if(u->prompt==ERIKA_CALL_SCREEN)screen=DISPLAY_TELEGRAM_PROMPT;
+    else if(u->prompt==ERIKA_CHAT_PICK)screen=DISPLAY_DIALOG_CHAT_ROOM;
+    else if(u->prompt==ERIKA_BODY_MORE || u->prompt==ERIKA_THREAD_MORE)screen=DISPLAY_APPEND_PROMPT;
+    else if(u->prompt==ERIKA_PASS_OLD)screen=DISPLAY_AUTH_PASSWORD_CURRENT;
+    else if(u->prompt==ERIKA_PASS_NEW)screen=DISPLAY_AUTH_PASSWORD_NEW;
+    else if(u->prompt==ERIKA_PASS_REPEAT)screen=DISPLAY_AUTH_PASSWORD_CONFIRM;
+    else if(u->prompt==ERIKA_MAIL_TO)screen=DISPLAY_DIALOG_MAIL_TO;
+    else if(u->prompt==ERIKA_DELETE_ARTICLE || u->prompt==ERIKA_DELETE_MAIL || u->prompt==ERIKA_DELETE_FILE)
+        screen=DISPLAY_DELETE_CONFIRM;
+    else if(u->advance)return 1;
+    else if(m->screen==NOTES_SCREEN) {
+        const DisplayMenuView view={.list={.parent=m->parent}};
+        session_display_menu_or_notice(s,DISPLAY_BOARD_SELECT_PROMPT,&view);
+        return 1;
     } else {
-        static const char *const prompts[]={
-            [MAIN_SCREEN]="MAIN> ",[NOTES_SCREEN]="BOARD> ",[BOARD_SCREEN]="BOARD> ",
-            [INDEX_SCREEN]="INDEX> ",[OPEN_SCREEN]="APPEND> ",[MAIL_SCREEN]="MAIL> ",
-            [FILER_SCREEN]="FILE> ",[CHAT_SCREEN]="CHAT #0> ",[TERM_SCREEN]="MODE> ",[GAMES_SCREEN]="GAME> ",
-            [MANAGE_SCREEN]="ADMIN> ",[TALK_SCREEN]="TALK> "
-        };
-        if((unsigned)m->screen>=sizeof(prompts)/sizeof(prompts[0]) || !prompts[m->screen])return 0;
-        session_impl_queue_text(s,prompts[m->screen]);
+        mmm_area_prompt(s,m->screen);
+        return 1;
     }
+    session_display_menu_or_notice(s,screen,NULL);
     return 1;
 }
 
@@ -112,96 +97,55 @@ static void main_menu(Session *s) {
 }
 
 static void call_menu(Session *s) {
-    if(session_display_emit(s,DISPLAY_TELEGRAM_MENU))return;
-    session_menu_heading(s,"Telegram service","電報サービス");
-    SESSION_MENU_ITEMS(s,2,{"Line #","Address a telegram","番号で宛先を選ぶ"},{"Enter","List connections","回線一覧"},
-        {"P [text]","One-line profile","一行プロフィール"},{"S [ON|OFF]","Receive telegrams","電報受信"},
-        {"A / B","Bell off / on","ベル OFF／ON"},{"X","Chat room","チャット選択"},{".","Return","戻る"},{"H","Help","ヘルプ"});
+    session_display_menu_or_notice(s,DISPLAY_TELEGRAM_MENU,NULL);
 }
 
 void erika_menu(Session *s,int requested) {
     const ErikaUi *u=erika_view(s);
     const MmmUi *m=&u->shared;
     if(!s->core.user) {
-        mmm_say(s,"ERIKA-K style | Enter your ID.\r\n",
-                  "絵理香K版風 | 会員IDを入力\r\n");
-        if(members_registration_mode()!=2)mmm_say(s,"0 / 0 ID: register\r\n","0 / 0 ID: 入会登録\r\n");
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
+        if(members_registration_mode()!=2)session_display_menu_or_notice(s,DISPLAY_REGISTRATION_HINT,NULL);
         return;
     }
     if(u->prompt==ERIKA_CALL_SCREEN) { call_menu(s);return; }
     if(u->prompt==ERIKA_CHAT_PICK) {
-        if(!session_display_emit(s,DISPLAY_CHAT_ROOM_MENU))
-            SESSION_MENU_ITEMS(s,1,{"0","Enter the common chat room","共通チャットへ"},{"Enter","Cancel","中止"});
+        session_display_menu_or_notice(s,DISPLAY_CHAT_ROOM_MENU,NULL);
         return;
     }
-    if(m->screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_ARTICLE_INDEX_MENU,
-            &(DisplayMenuView){.reading={.more=u->index_next!=0,.title=m->board_title}}))return;
-    if(m->screen!=FILER_SCREEN && mmm_custom_submenu(s,m->screen))return;
+    DisplayMenuView view={.reading={.title=m->board_title,.children=m->board_has_children,
+        .parent=m->parent!=0,.more=m->screen==INDEX_SCREEN?u->index_next!=0:m->next!=0},
+        .file_path=m->file_path};
+    DisplayScreen screen;
     switch(m->screen) {
     case MAIN_SCREEN:
         if((requested || !(u->flags&ERIKA_QUIET)) && !mmm_custom_main(s))main_menu(s);
-        break;
-    case NOTES_SCREEN:
-        SESSION_MENU_ITEMS(s,2,{"Number","Select board / forum","ボード／フォーラム選択"},{"BJ #ID","Open by board ID","永続ボードIDで開く"},
-            {"T / 00 / 0","Unread on selected board","選択中ボードの未読"},{"Enter","Parent menu","上位へ"},
-            {"/","Main menu","主メニュー"},{"H / ?","Help","ヘルプ"});
-        if(m->parent)mmm_say(s,"BX: parent board index\r\n","BX: 親ボードの記事一覧\r\n");
-        if(m->next)mmm_say(s,"MORE: next boards\r\n","MORE: 次のボード一覧\r\n");
-        break;
-    case BOARD_SCREEN: case INDEX_SCREEN: case OPEN_SCREEN:
-        SESSION_MENU_ITEMS(s,2,{"BX","Base index","ベース記事一覧"},{"BR ID [FROM]","Read thread","アペンド読書"},
-            {"BW","New base article","新規記事"},{"APPEND","Reply to open base","表示中の記事に返信"},
-            {"T","Unread threads","未読のある記事"},{"UP / /","Board list / main","ボード一覧／主メニュー"});
-        if(m->screen==BOARD_SCREEN && m->board_has_children)mmm_say(s,"SUB: boards within this forum\r\n","SUB: フォーラム内のボード\r\n");
-        if(m->screen==INDEX_SCREEN && u->index_next)mmm_say(s,"MORE: next index page\r\n","MORE: 記事一覧の続き\r\n");
-        break;
-    case MAIL_SCREEN:
-        session_menu_heading(s,"Electronic mail","電子メール");
-        SESSION_MENU_ITEMS(s,2,{"MX / UNREAD","Inbox / unread","受信／未読"},{"MR ID","Read","本文"},
-            {"MW [ID]","Compose","新規作成"},{"REPLY ID","Reply","返信"},{"SENT","Sent mail","送信済み"},
-            {"MKILL ID","Delete","削除"},{"MORE","Next page","続き"},{"LN / /","Extensions / main","拡張／主メニュー"});
-        break;
-    case FILER_SCREEN:
-        if(mmm_display_submenu(s,DISPLAY_FILES_MENU,&(DisplayMenuView){.file_path=m->file_path}))return;
-        session_menu_heading(s,"File library","ファイル保管庫");
-        if(*m->file_path) { session_menu_wrap(s,m->file_path);session_impl_queue_text(s,"\r\n"); }
-        SESSION_MENU_ITEMS(s,2,{"FJ PATH","Open folder","保管庫の移動"},{"FX","File index","ファイル一覧"},{"FR ID","Details","ファイル情報"},
-            {"TEXT ID","Read text","テキスト閲覧"},{"FIND QUERY","Search","検索"},{"FW","Upload","登録"},
-            {"GET ID","Download","取得"},{"ADD ID / BAT","Add / start batch","一括へ追加／開始"},
-            {"PROTOCOL [NAME]","Transfer mode","転送方式"},{"MORE","Next page","続き"},{"LN / /","Extensions / main","拡張／主メニュー"});
-        break;
-    case CHAT_SCREEN: mmm_say(s,"Chat room 0 | ..: back to CALL\r\n","チャットルーム 0 | ..: 電報画面に戻る\r\n");break;
-    case TERM_SCREEN:
-        session_menu_heading(s,"Terminal / account settings","端末／会員設定");
-        SESSION_MENU_ITEMS(s,2,{"LANG JA|EN","Language","表示言語"},{"SIZE COLS ROWS","Terminal size","端末サイズ"},
-            {"PAGER ON|OFF","Page pauses","ページ停止"},{"ANSI ON|OFF","ANSI headings","ANSI見出し"},
-            {"MENU FULL|QUIET","Menu verbosity","メニュー表示量"},{"SAVE / LOAD","Terminal preferences","端末設定保存／読込"},
-            {"PROF","Profile","プロフィール"},{"PASS","Password","パスワード"},{"PROTOCOL","Transfer mode","転送方式"},
-            {"CALL / /","Telegram settings / main","電報設定／主メニュー"});
-        break;
-    case GAMES_SCREEN: mmm_say(s,"Game number: start / /: main\r\n","番号: ゲーム開始 / /: 主メニュー\r\n");break;
-    case MANAGE_SCREEN: mmm_manage_panel(s);break;
-    case TALK_SCREEN: mmm_conference_menu(s);break;
-    default:break;
+        return;
+    case NOTES_SCREEN: screen=DISPLAY_BOARD_LIST;break;
+    case BOARD_SCREEN: screen=DISPLAY_BOARD_MENU;break;
+    case INDEX_SCREEN: screen=DISPLAY_ARTICLE_INDEX_MENU;break;
+    case OPEN_SCREEN: screen=DISPLAY_READER_MENU;break;
+    case MAIL_SCREEN: screen=DISPLAY_MAIL_MENU;break;
+    case FILER_SCREEN: screen=DISPLAY_FILES_MENU;break;
+    case CHAT_SCREEN: screen=DISPLAY_CHAT_MENU;break;
+    case TERM_SCREEN: screen=DISPLAY_SETTINGS_MENU;break;
+    case GAMES_SCREEN: screen=DISPLAY_GAMES_MENU;break;
+    case MANAGE_SCREEN: if(!mmm_custom_submenu(s,m->screen))mmm_manage_panel(s);return;
+    case TALK_SCREEN: if(!mmm_custom_submenu(s,m->screen))mmm_conference_menu(s);return;
+    default:return;
     }
+    session_display_menu_or_notice(s,screen,&view);
+    mmm_extensions_hint(s);
 }
 
 void erika_help(Session *s,const char *topic) {
     (void)topic;
     erika_menu(s,1);
-    session_menu_wrap(s,mmm_local(s,"Liner Notes: APPEND/REPLY, DRAFT, LN, UI and the standard editor.\r\n",
-                                  "Liner Notesによる補完: APPEND/REPLY、DRAFT、LN、UI、標準エディタ。\r\n"));
-    session_menu_wrap(s,mmm_local(s,"Reserved: JUNK/5, broadcast telegrams, legacy ASET scripts and extra chat rooms.\r\n",
-                                  "保留: JUNK/5、全員宛電報、旧ASETスクリプト、追加チャットルーム。\r\n"));
+    session_display_menu_or_notice(s,DISPLAY_UI_HELP_DETAILS,NULL);
 }
 
 void erika_editor_help(Session *s) {
-    if(session_display_emit(s,DISPLAY_EDITOR_HELP))return;
-    session_menu_heading(s,"Liner Notes editor","Liner Notes標準エディタ");
-    SESSION_MENU_ITEMS(s,2,{"l/p [range]","List lines / preview","行一覧／本文"},
-        {"a/u","Add lines","行を追加"},{"i[number]","Insert","挿入"},{"d[range]","Delete","削除"},
-        {"r[range] OLD NEW","Replace","置換"},{"s","Save draft","下書き保存"},
-        {"w","Publish / send","投稿／送信"},{"q","Discard","破棄"});
+    session_display_menu_or_notice(s,DISPLAY_EDITOR_HELP,NULL);
 }
 
 static int save_flags(Session *s,unsigned mask,int set) {
@@ -223,7 +167,7 @@ void erika_enter(Session *s,const OperationResult *result) {
         snprintf(text,sizeof(text),mmm_local(s,"Previous access: %s\r\n","前回アクセス: %s\r\n"),
                  erika_date(s->core.previous_login,date));
         session_menu_wrap(s,text);
-        if(result->mail_notice)mmm_say(s,"New mail is waiting.\r\n","未読メールがあります。\r\n");
+        if(result->mail_notice)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_NEW_MAIL,NULL);
         session_impl_queue_text(s,login_text(1));
         erika_restore_settings(s);
     }
@@ -303,7 +247,7 @@ static void call_input(Session *s,ErikaCommand c,char *line) {
     else if(key(c,"X") && !*c.argument) { u->prompt=ERIKA_CHAT_PICK;erika_menu(s,1); }
     else if(key(c,"P")) {
         if(*c.argument) {
-            if(chat_memo(s->core.id,c.argument))mmm_say(s,"Profile updated for this connection.\r\n","この接続の一行プロフィールを更新しました。\r\n");
+            if(chat_memo(s->core.id,c.argument))session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_PROFILE_CHANGED,NULL);
             else mmm_bad_service_command(s);
         } else connections(s);
     } else if(key(c,"S"))receive_setting(s,c.argument);
@@ -321,8 +265,7 @@ static void call_input(Session *s,ErikaCommand c,char *line) {
                 }
             }
         }
-        mmm_say(s,"Line unavailable or receiving disabled. Enter refreshes the list.\r\n",
-                  "宛先が使用できないか受信を停止しています。Enter で回線一覧を更新できます。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_CALL_REFRESH,NULL);
     }
 }
 
@@ -340,11 +283,11 @@ int erika_chat_notice(Session *s,const ChatEvent *event) {
 }
 
 void erika_telegram_result(Session *s,int result) {
-    if(result>0)mmm_say(s,"Telegram delivered.\r\n","電報を届けました。\r\n");
-    else if(result==-3)mmm_say(s,"Telegram refused by the recipient.\r\n","宛先が電報を受け付けませんでした。\r\n");
-    else if(result==-2)mmm_say(s,"Telegram not delivered. The line changed or is busy.\r\n","回線の変更または操作中のため電報を届けられませんでした。\r\n");
-    else if(result==-1)mmm_say(s,"Please wait before sending another telegram.\r\n","時間をおいてから次の電報を送ってください。\r\n");
-    else mmm_say(s,"Telegram rejected.\r\n","電報を送信できませんでした。\r\n");
+    if(result>0)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_DELIVERED,NULL);
+    else if(result==-3)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_REFUSED,NULL);
+    else if(result==-2)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_NOT_DELIVERED,NULL);
+    else if(result==-1)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_RATE_LIMIT,NULL);
+    else session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_REJECTED,NULL);
 }
 
 static void home(Session *s) {
@@ -472,7 +415,7 @@ void erika_password(Session *s,char *line) {
 int erika_sysop_editor_send(Session *s) {
     ErikaUi *u=erika_state(s);MmmUi *m=&u->shared;
     if(!u->sysop_mail)return 0;
-    if(!*m->body)mmm_say(s,"Enter a body before saving.\r\n","本文を入力してください。\r\n");
+    if(!*m->body)session_display_menu_or_notice(s,DISPLAY_GUIDE_BODY_REQUIRED,NULL);
     else {
         OperationRequest *q=mmm_request(s,'?');
         if(q) {
@@ -569,13 +512,13 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
         else if((old^u->flags)&ERIKA_BELL)
             mmm_say(s,u->flags&ERIKA_BELL?"Bell on.\r\n":"Bell off.\r\n",u->flags&ERIKA_BELL?"ベル ON\r\n":"ベル OFF\r\n");
         else {
-            mmm_say(s,"Display settings saved.\r\n","表示設定を保存しました。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED,NULL);
             if((old&ERIKA_QUIET) && !(u->flags&ERIKA_QUIET) && u->shared.screen==MAIN_SCREEN)
                 erika_menu(s,1);
         }
     } else if(job==JOB_ERIKA_SYSOP_MAIL) {
         u->sysop_mail=0;mmm_clear_composition(&u->shared);u->shared.input=INPUT_NONE;
-        mmm_say(s,"Mail sent to SYSOP.\r\n","SYSOPへメールを送信しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_SYSOP_MAIL_SENT,NULL);
     } else if(job==JOB_ERIKA_ACTIVITY) {
         if(r->password_changed)mmm_say(s,"Password changed.\r\n","パスワードを変更しました。\r\n");
         if(view.page && view.page->kind==OPERATION_PAGE_USERTABLE) {
@@ -589,7 +532,7 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
                          erika_date(row->login_at,login),erika_date(row->logout_at,logout),row->transport);
                 session_menu_wrap(s,text);
             }
-            if(page->next)mmm_say(s,"V +: next page\r\n","V +: 続き\r\n");
+            if(page->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_HISTORY_NEXT,NULL);
         }
     }
 }

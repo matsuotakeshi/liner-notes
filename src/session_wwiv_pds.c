@@ -9,29 +9,11 @@ static int binary_available(const Session *s) {
 }
 
 void wwiv_pds_menu(Session *s) {
-    const WwivUi *u=wwiv_view(s);
-    if(u->pds_batch) {
-        if(session_display_emit(s,DISPLAY_FILE_BATCH_MENU))return;
-        session_menu_heading(s,"WWIV | Batch transfer","WWIV | バッチ転送");
-        SESSION_MENU_ITEMS(s,2,{"A ID","Queue a file","対象追加"},{"D ID","Remove a file","対象除外"},
-            {"L","Queue and total bytes","対象と合計サイズ"},{"C","Clear queue","対象を消去"},
-            {"Q","Return to PDS","PDSへ戻る"});
-        if(binary_available(s))SESSION_MENU_ITEMS(s,2,{"Y","Start batch","一括転送開始"},
-            {"O","Transfer then disconnect","一括転送後に切断"},{"PROTOCOL name","Transfer protocol","転送方式"});
-        return;
+    if(wwiv_view(s)->pds_batch)session_display_menu_or_notice(s,DISPLAY_FILE_BATCH_MENU,NULL);
+    else {
+        session_display_menu_or_notice(s,DISPLAY_FILES_MENU,NULL);
+        mmm_extensions_hint(s);
     }
-    if(mmm_display_submenu(s,DISPLAY_FILES_MENU,NULL))return;
-    session_menu_heading(s,"WWIV / Liner Notes  [PDS]","WWIV / Liner Notes  [PDS]");
-    SESSION_MENU_ITEMS(s,2,{"* / ID","List / select directory","ディレクトリ一覧／選択"},
-        {"L","List files","ファイル一覧"},{"B ID","File information","ファイル情報"},
-        {"S name","Search filenames","ファイル名検索"},{"F text","Search descriptions","説明文検索"},
-        {"N","New files","新着ファイル"},{"P [date]","New-file date","新着ファイル基準日"},
-        {"X","Batch queue","バッチ待ち行列"},{"MORE","Next page","次ページ"},
-        {"?","Help","ヘルプ"},{"Q","Return to BBS","BBSへ戻る"});
-    if(binary_available(s))SESSION_MENU_ITEMS(s,2,{"D [ID]","Download","ダウンロード"},
-        {"U [description]","Upload","アップロード"},{"RESUME","Resume ZMODEM upload","ZMODEM登録を再開"});
-    if(s->core.admin || s->core.sigop)SESSION_MENU_ITEMS(s,1,{"R ID","Delete file (authorized boards)","ファイル削除（権限がある領域）"});
-    mmm_extensions_hint(s);
 }
 
 static void list_dirs(Session *s,uint32_t cursor,uint32_t base) {
@@ -77,9 +59,8 @@ static void protocol_menu(Session *s,int upload) {
     WwivUi *u=wwiv_state(s);
     if(!binary_available(s)) { mmm_bad_service_command(s);return; }
     u->file_upload=upload;u->question=WWIV_PROTOCOL;
-    SESSION_MENU_ITEMS(s,2,{"X","XMODEM (CRC)","XMODEM (CRC)"},{"Y","YMODEM","YMODEM"},
-        {"Z","ZMODEM","ZMODEM"},{"G","YMODEM-G","YMODEM-G"},{"Q","Cancel","取消"});
-    if(upload)mmm_say(s,"For XMODEM enter X filename|bytes.\r\n","XMODEMは X ファイル名|バイト数 を入力します。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_PROTOCOL_CHOICES,NULL);
+    if(upload)session_display_menu_or_notice(s,DISPLAY_XMODEM_UPLOAD_HINT,NULL);
 }
 
 static void protocol_answer(Session *s,WwivCommand c) {
@@ -227,7 +208,7 @@ static void show_directories(Session *s,const VaultQueryBoards *boards) {
         char line[165];snprintf(line,sizeof(line),"%4u : %s  [%s]\r\n",row->number,row->description,row->title);
         session_menu_wrap(s,line);
     }
-    if(boards->next)mmm_say(s,"MORE  Next directories\r\n","MORE  次のディレクトリ\r\n");
+    if(boards->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_DIR_MORE,NULL);
 }
 
 static void show_files(Session *s,const VaultQueryFiles *files) {
@@ -235,14 +216,14 @@ static void show_files(Session *s,const VaultQueryFiles *files) {
     u->file_next=files->next;
     if(mmm_render_vault_files(s,files))return;
     session_menu_heading(s,"WWIV | PDS files","WWIV | PDSファイル一覧");
-    mmm_say(s,"   ID      Bytes  Filename\r\n","   ID     バイト  ファイル名\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_FILE_COLUMNS,NULL);
     for(unsigned i=0;i<files->count;i++) {
         const VaultEntry *file=&files->rows[i];char line[sizeof(file->name)+sizeof(file->description)+32];
         snprintf(line,sizeof(line),"%5u %10u  %s\r\n    %s\r\n",file->id,file->size,file->name,file->description);
         session_menu_wrap(s,line);
     }
-    if(!files->count)mmm_say(s,"No matching files.\r\n","該当するファイルはありません。\r\n");
-    if(files->next)mmm_say(s,"MORE  Next files\r\n","MORE  次のファイル\r\n");
+    if(!files->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_FILES_EMPTY,NULL);
+    if(files->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_FILES_MORE,NULL);
 }
 
 void wwiv_pds_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView result) {
@@ -251,7 +232,7 @@ void wwiv_pds_result(Session *s,MmmJob job,const OperationResult *r,SessionResul
     if(job==JOB_WWIV_SETTING) {
         u->file_since=r->since;
         if(r->service_action==WWIV_FILE_DATE_GET) { m->file_action=VAULT_CMD_NEWS;files_page(s,0); }
-        else mmm_say(s,"New-file date saved.\r\n","新着ファイルの基準日を保存しました。\r\n");
+        else session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_DATE_SAVED,NULL);
     } else if(p && p->kind==OPERATION_PAGE_FILE_BOARDS)show_directories(s,&p->data.file_boards);
     else if(p && p->kind==OPERATION_PAGE_FILES)show_files(s,&p->data.files);
     else if(p && p->kind==OPERATION_PAGE_FILE_CHILDREN) {

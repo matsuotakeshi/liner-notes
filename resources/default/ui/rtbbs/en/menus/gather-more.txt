@@ -1,0 +1,1 @@
+Enter/+ for more, // to skip to input, /CANCEL to leave > @IF IS_MEMBER@@ENDIF@

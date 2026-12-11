@@ -1,0 +1,4 @@
+Liner Notes拡張
+@RULE@
+LN FIND pattern  検索@COL 40:79@LN ADD ID  一括対象に追加
+LN BATCH  一括転送@COL 40:79@LN RESUME  転送再開

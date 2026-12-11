@@ -328,6 +328,12 @@ LINER_NOTES_OPTIONS="--telnet --menu --lang ja --bind 127.0.0.1 --timezone Asia/
 ```
 
 
+### 操作結果と下位画面の変更
+
+局固有の表示ディレクトリに、変更する言語と画面に対応するファイルを作成します。例えばVSの英語の操作説明は `ui/vs/en/help/ui-commands.txt`、UI選択の共通見出しは `common/ja/menus/ui-selection.txt` です。見出しでは `${UI_NAME}`、`${UI_POLICY}`、`${DEFAULT_UI}` を利用できます。
+
+一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
+
 ## FreeBSD rc.dの省略時既定値
 
 以下はサービス起動スクリプトの既定値です。配布設定ファイルやrc.confに値があればそれが優先されます。空欄は未指定です。`%%PREFIX%%` は通常 `/usr/local`、`%%DATADIR%%` は通常 `/usr/local/share/liner-notes` です。

@@ -172,6 +172,12 @@ void session_display_restore_language(Session *s,const char *tag,Language *legac
     }
 }
 
+static int credential_screen(DisplayScreen screen) {
+    return (screen>=DISPLAY_AUTH_PASSWORD_PROMPT && screen<=DISPLAY_AUTH_PASSWORD_CHANGED) ||
+           screen==DISPLAY_SHARED_BOARD_PASSWORD || screen==DISPLAY_SHARED_FILE_PASSWORD ||
+           screen==DISPLAY_OPERATION_CANCELLED;
+}
+
 static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                        int progress,int local_only,char *text,size_t capacity) {
     if((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
@@ -181,15 +187,22 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if(ui.secret) {
         /* Only credential notices and cancellation may render while echo is
          * disabled. These templates do not receive session or request data. */
-        const int credential=screen>=DISPLAY_AUTH_PASSWORD_PROMPT && screen<=DISPLAY_AUTH_PASSWORD_CHANGED;
-        if(*s->connection.connector_token || menu || (!credential && screen!=DISPLAY_OPERATION_CANCELLED))return 0;
+        if(*s->connection.connector_token || menu || !credential_screen(screen))return 0;
         const DisplayContext prompt={.ui=session_ui_name(s),
             .language=session_display_language(s,ui.language),
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
         return display_resources_render(resources,screen,&prompt,text,capacity) ||
                (!local_only && display_resources_render(stock_menus,screen,&prompt,text,capacity));
     }
-    const int editor_screen=screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
+    if(ui.editing && screen>DISPLAY_ERROR_FEATURE && screen<DISPLAY_SCREEN_COUNT) {
+        if(menu || *s->connection.connector_token)return 0;
+        const DisplayContext notice={.ui=session_ui_name(s),.language=session_display_language(s,ui.language),
+            .caps={.width=s->connection.columns?s->connection.columns-1:0}};
+        return display_resources_render(resources,screen,&notice,text,capacity) ||
+               (!local_only && display_resources_render(stock_menus,screen,&notice,text,capacity));
+    }
+    const int editor_screen=screen==DISPLAY_SHARED_TITLE || screen==DISPLAY_SHARED_BODY || screen==DISPLAY_SHARED_EDITOR ||
+                            screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_TITLE_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
                             screen==DISPLAY_EDITOR_CANCEL_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
                             screen==DISPLAY_EDITOR_TITLE_CONFIRM || screen==DISPLAY_KT_TITLE_CHOICE || screen==DISPLAY_EDITOR_CLEAR_BUFFER ||
@@ -296,8 +309,12 @@ int session_display_emit(Session *s,DisplayScreen screen) {
 }
 
 void session_display_menu_or_notice(Session *s,DisplayScreen screen,const DisplayMenuView *view) {
+    const SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || s->connection.door || s->connection.zmodem || s->connection.binary ||
+       s->connection.legacy_connector ||
+       (ui.secret && (view || *s->connection.connector_token || !credential_screen(screen))))return;
     if(!session_display_emit_menu(s,screen,view))
-        session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
+        session_impl_queue_text(s,message_text(ui.language,MSG_MENU_UNAVAILABLE));
 }
 
 int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView view,

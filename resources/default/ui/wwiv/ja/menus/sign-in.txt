@@ -1,0 +1,4 @@
+WWIV / Liner Notes
+@RULE@
+LOGIN [ID]  ログイン@COL 36:65@REGISTER ID  会員登録
+?           ヘルプ@COL 36:65@O            終了

@@ -169,7 +169,7 @@ void big_model_menu(Session *s,int requested) {
         mmm_extensions_hint(s);
         break;
     case CHAT_SCREEN:
-        mmm_say(s,"Enter text to chat.\r\n","本文を入力して発言。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_CHAT_INPUT,NULL);
         SESSION_MENU_ITEMS(s,2,{"!","Telegram","電報"},{"/who","Online","接続一覧"},{"/leave","Back","戻る"});
         break;
     case TERM_SCREEN: {
@@ -318,7 +318,7 @@ void big_model_boards(Session *s,const ArticleBoardsPage *page) {
     if(m->parent) {
         snprintf(row,sizeof(row),"BIG-Model | SIG #%u",m->parent);
         session_menu_wrap(s,row);
-    } else mmm_say(s,"BIG-Model | Root SIG\r\n","BIG-Model | ルートSIG\r\n");
+    } else session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_ROOT,NULL);
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *board=&page->rows[i];
         if(board->unread_known)
@@ -376,8 +376,8 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
     }
     if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,page->count))return;
     if(ui->list==BIG_MODEL_NEWS) {
-        if(ui->unread)mmm_say(s,"BIG-Model | Unread exploration\r\n","BIG-Model | 未読探索\r\n");
-        else mmm_say(s,"BIG-Model | New headlines\r\n","BIG-Model | 新着見出し\r\n");
+        if(ui->unread)session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_EXPLORE,NULL);
+        else session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_HEADLINES,NULL);
         if(m->scan_custom && m->scan_count) {
             char progress[90];
             snprintf(progress,sizeof(progress),m->language==LANGUAGE_JA?
@@ -385,11 +385,11 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
                      m->scan_at+1,m->scan_count);
             session_menu_wrap(s,progress);
         } else if(!m->scan_custom && ui->scope==ARTICLE_ALL)
-            mmm_say(s,"All accessible SIGs\r\n","閲覧可能な全SIG\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_ALL,NULL);
         else if(!m->scan_custom && ui->scope==ARTICLE_SUBTREE)
-            mmm_say(s,"Current SIG and its boards\r\n","現在のSIGと配下のボード\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_TREE,NULL);
         else if(!m->scan_custom)
-            mmm_say(s,"Current board\r\n","現在のボード\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_BOARD,NULL);
     }
     article_columns(s,digits);
     for(unsigned i=0;i<page->count;i++) {
@@ -397,9 +397,9 @@ void big_model_articles(Session *s,const ArticlePage *page,int read_first) {
         article_row(s,digits,row->id,row->created,row->author,row->title,0);
     }
     if(ui->list==BIG_MODEL_NEWS)
-        mmm_say(s,"Q: suspend / N resume at BIG>\r\n","Q 中断 / BIG> で N resume\r\n");
-    if(!page->count)mmm_say(s,"No visible articles on this page.\r\n","このページに表示できる記事はありません。\r\n");
-    if(page->next || (ui->list==BIG_MODEL_NEWS && m->scan_custom && m->scan_at+1<m->scan_count))mmm_say(s,"L shows the next page.\r\n","L で次ページを表示します。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_SCAN_PAUSE,NULL);
+    if(!page->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_EMPTY_PAGE,NULL);
+    if(page->next || (ui->list==BIG_MODEL_NEWS && m->scan_custom && m->scan_at+1<m->scan_count))session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_NEXT_PAGE,NULL);
 }
 
 static void list_page(Session *s,uint32_t cursor) {
@@ -490,7 +490,7 @@ int big_model_article_body(Session *s,const OperationContent *article,const char
     size_t length=strlen(body);
     ui->page_body=malloc(length+1);
     if(!ui->page_body) {
-        mmm_say(s,"Article page unavailable.\r\n","本文のページ表示を利用できません。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE,NULL);
         return 1;
     }
     memcpy(ui->page_body,body,length+1);
@@ -775,7 +775,7 @@ void big_model_line(Session *s,char *line) {
         case 'W': mmm_chat_request(s,'O',0,"");return;
         case '+': m->screen=BIG_MODEL_EXT_SCREEN;big_model_menu(s,1);return;
         case 'A': case 'D': case 'L': case 'Q': case 'Z':
-            mmm_say(s,"This original service is unavailable.\r\n","この旧機能は利用できません。\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_BIG_RESERVED,NULL);return;
         default: break;
         }
     } else if(m->screen==NOTES_SCREEN) { sig_line(s,line,key);return; }

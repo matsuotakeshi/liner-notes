@@ -1,0 +1,1 @@
+Enter/+で続き、//で伝言入力へ、/CANCELで終了 > @IF IS_MEMBER@@ENDIF@

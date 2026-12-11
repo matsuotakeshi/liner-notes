@@ -1,0 +1,9 @@
+Liner Notes extensions
+@RULE@
+LN SIGNATURE  Signature@COL 40:79@LN PROFILE [ID]  Profile
+LN TALK  Line conference@COL 40:79@LN GAMES  Games
+@IF HAS_CHAT@LN ONLINE  Connections@COL 40:79@LN CALL reason  Call SYSOP
+LN TELEGRAM ON|OFF  Receive telegrams
+@ENDIF@@IF IS_ADMIN@LN MANAGE  Administration
+@ELSE@@IF IS_SIGOP@LN MANAGE  Administration
+@ENDIF@@ENDIF@

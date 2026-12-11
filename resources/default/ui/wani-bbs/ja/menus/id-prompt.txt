@@ -1,0 +1,1 @@
+ログイン> @IF IS_MEMBER@@ENDIF@
