@@ -1794,6 +1794,45 @@ def check_mail_admin_and_stock(root):
         finally:
             server.close()
 
+    # Without --display-dir the classic dialogs must also come from the staged
+    # package. Give the two date prompts different labels to catch a mix-up.
+    menus = "ui/rtbbs/en/menus"
+    for path, label in (("page-rows", "Stock rows> "), ("news-date", "Board date> "),
+                        ("mail-date", "Mail date> "), ("exit-confirm", "Stock disconnect> ")):
+        put(stock, f"{menus}/{path}.txt", label)
+    rt_local = root / "classic-site"
+    put(rt_local, "ui/rtbbs/en/messages.txt",
+        "GUIDE_RT_ESC_GUIDE=Fixture terminal guide\nGUIDE_RT_GATEWAY_GUIDE=Fixture gateway guide\n")
+    rt_options = ["--display-local-dir", str(rt_local)]
+    with closing(Server(str(installed), board, members=members, menu=True, telnet=True,
+                        language="en", options=rt_options)) as server, closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN operator", b"> ")
+        client.cmd(PASSWORD)
+        assert b"Fixture gateway guide" in client.cmd("X")
+        client.cmd("I")
+        assert b"Fixture terminal guide" in client.cmd("2")
+        client.cmd("4", b"Stock rows> ")
+        client.cmd("/CANCEL")
+        client.cmd("MENU")
+        client.cmd("B")
+        client.cmd("N", b"Board date> ")
+        client.cmd("/CANCEL")
+        client.cmd("MENU")
+        client.cmd("M", b"0 exit)> ")
+        client.cmd("N", b"Mail date> ")
+        client.cmd("/CANCEL", b"0 exit)> ")
+        client.cmd("MENU")
+        client.cmd("O", b"Stock disconnect> ")
+        client.cmd("N")
+    (stock / menus / "exit-confirm.txt").unlink()
+    with closing(Server(str(installed), board, members=members, menu=True, telnet=True,
+                        language="en")) as server, closing(Client(server.port)) as client:
+        client.until()
+        assert b"menu file unavailable" in client.cmd("O")
+        # A missing confirmation must leave the next command at the main menu.
+        assert b"Liner notes " in client.cmd("V")
+
     assert b"Installed online menu" in mash_menu()
     (stock / online).unlink()
     assert b"menu file unavailable" in mash_menu()

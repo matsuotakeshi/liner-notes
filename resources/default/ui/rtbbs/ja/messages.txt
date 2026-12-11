@@ -13,3 +13,5 @@ GUIDE_RT_CHAT_COMMAND=不明なチャット操作です。? でヘルプ、/SAY 
 GUIDE_RT_SYSOP_RATE=再度の呼び出しは30秒待ってください。
 GUIDE_RT_MEMO_SAVED=接続者メモを変更しました（ログアウト時に消去）。
 GUIDE_RT_CHAT_KICKED=管理者の操作でチャットから退出しました。この接続を終了します。
+GUIDE_RT_ESC_GUIDE=旧DOS端末のESCモード切替はありません。LANG / PAGER SIZE を使用してください。
+GUIDE_RT_GATEWAY_GUIDE=旧RTBBSのゲートウェイはありません。記事検索は SEARCH 語句です。

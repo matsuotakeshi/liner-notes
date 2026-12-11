@@ -53,6 +53,10 @@ static void classic_ask(Session *s,int input,MessageId message) {
         if(screen==DISPLAY_DIALOG_NEWS_DATE && rtbbs(s)->mail_state.mail_mode &&
            session_display_emit(s,DISPLAY_RTBBS_MAIL_DATE))return;
         if(screen && session_display_emit_menu(s,screen,&view))return;
+        rtbbs(s)->presentation.classic_input=0;
+        session_display_unavailable(s);
+        session_impl_prompt(s);
+        return;
     }
     session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
 }
@@ -263,7 +267,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         if(!strcmp(line,"1")) { classic_ask(s,CI_EDITOR,MSG_CLASSIC_EDITOR);return 1; }
         if(!strcmp(line,"3")) { classic_ask(s,CI_MENUMODE,MSG_CLASSIC_MENUMODE);return 1; }
         if(!strcmp(line,"4")) { classic_ask(s,CI_ROWS,MSG_CLASSIC_ROWS);return 1; }
-        if(!strcmp(line,"2")) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_NO_ESC));session_impl_prompt(s);return 1; }
+        if(!strcmp(line,"2")) { session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_ESC_GUIDE,NULL);session_impl_prompt(s);return 1; }
     }
     if(!strcmp(line,"0")) {
         if(rtbbs(s)->presentation.classic_area==CM_BOARD && rtbbs(s)->presentation.ui.view==UI_ARTICLE)classic_run(s,"LIST");
@@ -319,7 +323,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
             session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
                 &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
             session_impl_prompt(s);return 1;
-        case 'X':session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_NO_GATEWAY));session_impl_prompt(s);return 1;
+        case 'X':session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_GATEWAY_GUIDE,NULL);session_impl_prompt(s);return 1;
         }
     } else if(rtbbs(s)->presentation.classic_area==CM_BOARD) {
         switch(key) {

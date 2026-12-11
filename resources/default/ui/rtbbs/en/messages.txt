@@ -13,3 +13,5 @@ GUIDE_RT_CHAT_COMMAND=Unknown chat command. Use ? for help; /SAY text sends rese
 GUIDE_RT_SYSOP_RATE=Wait 30 seconds before calling again.
 GUIDE_RT_MEMO_SAVED=Connection memo updated (cleared on logout).
 GUIDE_RT_CHAT_KICKED=An administrator removed you from chat. This connection will close.
+GUIDE_RT_ESC_GUIDE=Legacy DOS ESC modes are not implemented. Use LANG / PAGER SIZE.
+GUIDE_RT_GATEWAY_GUIDE=The legacy gateway is not implemented. Use SEARCH text for articles.
