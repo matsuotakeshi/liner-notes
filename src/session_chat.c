@@ -131,11 +131,11 @@ int session_impl_chat_result(Session *s,const BoardResult *completion,uint64_t n
             }
         } else if(rtbbs(s)->conversation.chatting && completion->chat_action=='K') {
             if(session_rtbbs_display_available(s)) {
-                const DisplayPeerView peer={.login=completion->text};
+                const DisplayPeerView peer={.login=completion->chat_login};
                 const DisplayMenuView view={.peer=&peer,.row_count=completion->chat_kick_count};
                 session_display_menu_or_notice(s,DISPLAY_RT_KICK_RESULT,&view);
             } else {
-                char text[256];snprintf(text,sizeof(text),"CHAT KICK %s %u\r\n",completion->text,completion->chat_kick_count);
+                char text[256];snprintf(text,sizeof(text),"CHAT KICK %s %u\r\n",completion->chat_login,completion->chat_kick_count);
                 session_impl_queue_text(s,text);
             }
             chat_prompt(s);

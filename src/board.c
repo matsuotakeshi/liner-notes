@@ -1402,7 +1402,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
                 else member_result(result,r);
                 return;
             }
-            r->chat_action='K';r->chat_kick_user=removal.user;strcpy(r->text,removal.name);return;
+            r->chat_action='K';r->chat_kick_user=removal.user;strcpy(r->chat_login,removal.name);strcpy(r->text,removal.name);return;
         }
         ChatPreferenceAction action=CHAT_PREF_QUERY;const char *login=NULL;
         if(q->action=='p') {
