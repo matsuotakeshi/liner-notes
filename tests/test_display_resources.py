@@ -1409,14 +1409,16 @@ def check_charset_resources(root):
 
 
 def check_rtbbs_three_notices(root):
-    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
-    with closing(Server(runtime, board, members=members)) as server:
-        for name in ("operator", "reader"):
-            with closing(Raw(server.port)) as member:
-                auth(member, name, create=True)
+    local, admins = root / "local", root / "admins"
     put(root, "admins", "1\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     for lang in ("ja", "en"):
+        # Saved member preferences take precedence over the station default.
+        board, members = root / ("board-" + lang), root / ("members-" + lang)
+        with closing(Server(runtime, board, members=members, language=lang)) as server:
+            for name in ("operator", "reader"):
+                with closing(Raw(server.port)) as member:
+                    auth(member, name, create=True)
         directory = f"ui/rtbbs/{lang}"
         put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
         put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
@@ -1431,7 +1433,8 @@ def check_rtbbs_three_notices(root):
                     marker = f"Operator commands {lang}".encode()
                     assert marker not in client.until()
                     client.cmd("LOGIN " + name, b"> ")
-                    assert (marker in client.cmd(PASSWORD)) == (name == "operator")
+                    login = client.cmd(PASSWORD)
+                    assert name.encode() in login and ((marker in login) == (name == "operator")), login
                     if name == "operator":
                         continue
                     client.cmd("PAGER SIZE 80 7")

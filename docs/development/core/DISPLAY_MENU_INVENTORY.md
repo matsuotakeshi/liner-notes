@@ -2,22 +2,44 @@
 
 全10端末UIの主・下位メニュー、動的な行、操作中の表示を対象とする。画面の識別子は操作状態に対応させる。既存のキー、戻り先、認可を維持する。公開マニュアルへの反映は対象版の公開時に行う。
 
-| UI | 読み取り箇所 | 共通リソースを使う標準画面 | 残る画面と状態 |
-| --- | --- | --- | --- |
-| RTBBS | `session_output.c`、`session_menu.c`、`session_classic.c`、`menu.c`、`ui.c` | 主、掲示板・フラット一覧、読書案内・記事ツリー、端末設定、プロフィール、管理者、SIGOP、トピック別HELP（チャット・エディタ内を含む）、メールの作成・削除・結果・添付・下書き詳細、会員権限・入会申請一覧と詳細・利用停止と解除、ボード設定・SIGOP・グループ設定、ボード設定変更履歴、接続履歴・接続一覧・利用集計、ファイル取得履歴・取得回数・コピー結果・BOARDACCESS、編集方式・行番号・編集中の接続メモと確定案内、Door案内・一覧・入力、GATHER編集案内、保管庫の変更結果、バッチ状態・コピー完了、会員照会、SIGOP割当、役割、管理操作履歴 | 外部化した操作と検証範囲は下記参照 |
-| MMM | `session_mmm.c`、`session_mmm_menu.c`、`session_mmm_services.c` | 主、メール、保管庫、端末設定、一行会議のメニュー・一覧・通知、Door案内・一覧 | ノート選択、親・子ボード、索引、ベース・レス読書、継続・新着、購読、プロフィール、エディタ、管理操作 |
-| MASH | `session_mmm.c` のMASH分岐、`mmm_input.c`、MMM共通 | 主、メール、ライブラリ、端末設定、オンライン操作・入力、Door案内・一覧 | ボードマップ、ニュース、親記事移動、固有キーのある読書・エディタ・表示切替 |
-| KTBBS | `session_ktbbs.c`、`ktbbs_input.c`、共通状態の `session_mmm_internal.h` | 主、メール、保管庫、端末設定、Door案内・一覧、書き込み・拡張・新着メニュー、各階層と20種類の質問プロンプト、編集案内と転送方向選択 | 掲示板・子ボード、親子の選択結果と件数、題名先読み行・本文読書の補助表示、ファイル一覧・アップロード後の表示 |
-| BIG-Model | `session_big_model.c`、`big_model_input.c` | 主、メール、プログラム保管庫、端末設定、Door案内・一覧、SIGとボードの一覧、記事行と探索結果、読書ヘッダー、拡張メニュー、階層別の入力、電報の宛先・入力、個人探索表と基準日の入力 | 探索の中断・再開時の補助表示、端末設定内の操作結果、SIG・記事メニューの組み込み代替 |
-| WANI-BBS | `session_wani_bbs.c`、`session_wani_bbs.h`、`wani_bbs_input.c` | 主、郵便受け、プログラム保管庫、設定、Door案内・一覧、読書・巡回・TOPICとエディタの案内、購読一覧・シーケンサ・一時ファイルの通知、ログイン前の案内と仮想ディレクトリのメニューと入力プロンプト、権限別管理メニュー・結果・拒否通知、通常掲示板とマルチノーツの索引・表紙・ページ行、読書末尾と返信案内、TOPIC一覧、署名の設定・挿入とパスワード変更 | ログイン・編集時の一部の組み込み補助表示 |
-| NET-COCK | `session_net_cock.c`、`session_net_cock.h`、`net_cock_input.c` | ログイン案内、番号方式の主・会員・掲示板・メール・チャット・入会カテゴリ、メールボード、プログラムボード、コマンド方式のHELP、Door案内・一覧、グループ・題名一覧、読書ヘッダー、購読・巡回状態、投稿・メールの編集入力、バッチ一覧、拡張案内と主要画面のプロンプト、認証後の接続詳細と転送結果 | 一部の入力と結果通知 |
-| VS | `session_vs.c`、`session_vs.h`、`vs_input.c` | 主、受信箱・メール読書、ファイルボード、ユーザー・ボード設定、ダイレクト書き込み案内、ファイル検索・一括転送、Door案内・一覧 | ツリーとフラット、読書・関連連続、巡回、ポインタと日付、直接書き込み中の対話、エディタ |
-| WWIV | `session_wwiv.c`、`session_wwiv_pds.c`、`session_wwiv.h` | BBS主、受信と送信済みのメール、PDS・一括転送、端末設定、Door案内・一覧、読書・巡回・編集の操作案内 | 掲示板と題名一覧の補助表示、会員一覧、編集プロンプト、メール操作別画面、PDSのディレクトリ・ファイル行と方式選択、個々の確認 |
-| 絵理香K版 | `session_erika_k.c`、`session_erika_k_board.c`、`session_erika_k.h` | 主、メール、保管庫、端末設定、Door案内・一覧、掲示板・記事一覧、アペンド見出し・末尾・入力 | フォーラム固有の案内、ボードマップ、未読巡回の操作、アペンド内のページ停止案内、電文、削除・認証・エディタの入力 |
+## 現行実装と配布標準の照合
 
-全UIで、セッションに共通するログイン・会員登録、UI選択、通知、管理と委任、ファイルのロック解除・転送、エディタ、会議室と欄・項目の表示も対象になる。主な共通箇所は `session_ui.c`、`session_auth.c`、`session_mmm_conference.c`、`session_mmm_services.c`、`session_services.c`、`session_editor.c`、`session_mail.c`、`session_vault.c`、`session_chat.c`、`session_extended.c`、`messages.c` と `locales/*.def`。
+対象は #303 の転送修正 `a1c4382` と、それに続くRTBBSの3通知の移行。起点は `src/session_ui.c` の登録順である。[表示ID別の全件台帳](DISPLAY_MENU_RESOURCES.tsv)には、メニュー、入力・確認、拒否通知、動的一覧の見出し・行・末尾を含め、画面定義とメッセージIDを1行ずつ収録した。各列の `UI` はUI固有、`共通` は同じ言語の共通定義、`―` はその言語の配布標準に定義なしを示す。日英の供給元が異なるセルは日本語／英語の順。Cの直接参照欄は登録・描画の照合に使う。共通ファイルがあるという理由だけで、その操作がすべてのUIから利用できるとは判定しない。
 
-## 動的な画面の移行
+| 登録UI | 下位画面まで照合した経路 | 現在の描画と残作業の所在 |
+|---|---|---|
+| RTBBS | `session_output.c`、`session_menu.c` と認証、掲示板、エディタ、メール、保管庫、チャット、管理の各セッション処理 | 管理者ログイン時のコマンド一覧、SYSOPMAILの下書き保存拒否、HELPページの終了を外部化。通常画面に残る表示は下表。 |
+| MMM | `session_mmm_menu.c`、`session_mmm_services.c`、`session_mmm_conference.c` と共通アダプター | ノート・親子ボード、索引・読書・購読、メール、ライブラリ、会議、プロフィール、編集、管理の各パネル・プロンプト・行。枠幅と折り返しはC。告知と失敗時の代替は共通残件。 |
+| MASH | MMMのMASH分岐、`mmm_input.c`、オンライン操作のパネル・HELP | マップ・ニュース、読書・編集、表示切替、固有キーとオンライン操作。MMMと同じ通知処理を使う。 |
+| KTBBS | `session_ktbbs.c` のメニュー、質問、記事行・本文ページ、メール、共有ファイル操作 | 題名先読み、親子の選択、登録後の結果を含めて表示IDと照合。本文の分割とキーの解釈はC。MMM系共通残件を継承。 |
+| BIG-Model | `session_big_model.c` のSIG・個人探索表・読書・端末設定・電報 | 外部パネルの項目をCで桁揃えし、SIG・記事行・探索結果・確認を描画。定義破損時の短い障害通知は共通。 |
+| WANI-BBS | `session_wani_bbs.c` の階層、通常記事、ノート・ページ、TOPIC、巡回、編集・管理 | ディレクトリと入力案内、各一覧と読書ヘッダーを照合。`type` の一時ファイル、本文、会員入力はそのまま表示。MMM系共通残件を継承。 |
+| NET-COCK | `session_net_cock.c` の番号／コマンド方式、記事、登録・ログイン、メールボード、編集・転送 | 番号選択は入力表から、説明・ヘッダー・確認・結果は外部定義から取得。`CLS` は端末制御。MMM系共通残件を継承。 |
+| VS | `session_vs.c` のツリー／フラット、関連連続、巡回・ポインタ、書き込みと転送 | 読書ヘッダー・順序案内・検索・バッチ・直接書き込みを照合。記事本文とカーソルの更新は従来の経路。MMM系共通残件を継承。 |
+| WWIV | `session_wwiv.c`、`session_wwiv_pds.c` のBBS／PDS・読書・メール・編集 | 両プロンプト、ボードと記事、受信／送信メール、接続履歴、PDS一覧・方式・バッチの行と合計を照合。MMM系共通残件を継承。 |
+| 絵理香K版 | `session_erika_k.c`、`session_erika_k_board.c` のフォーラム・アペンド・未読巡回・電報 | フォーラム／ASETの行、アペンドのヘッダー・入力・末尾、CALLと受信行、接続履歴を照合。ページ割りと本文はC。MMM系共通残件を継承。 |
+
+### 未移行表示と互換経路
+
+| 区分 | 表示と条件 | 現行コードでの識別箇所 |
+|---|---|---|
+| 通常時・全10 UI | 管理者の一斉告知と停止予告等。通知本文を包む定型文を組み込みカタログで整形する。 | `session_notify` → RTBBSとMMM系の `notify`。`MSG_ADMIN_NOTICE`、`MSG_SHUTDOWN_NOTICE` 等 |
+| 通常時・RTBBS | SYSOPMAILの本文入力開始、送信成功、連続送信の待機案内。今回外部化した `/SAVE` の拒否とは別の3経路。 | `session_services.c` の `MSG_SYSOP_MAIL_EDIT`、`MSG_SYSOP_MAIL_SENT`、`MSG_SYSOP_MAIL_RATE` |
+| 通常時・RTBBS | ログイン後の未読記事・メール・保存下書きの件数、メール到着の通知。 | `session_reading.c` の `MSG_LOGIN_UNREAD`、`MSG_MAIL_NOTICE`、`MSG_MAIL_DRAFT_NOTICE`、`MSG_DRAFT_NOTICE`。`session_rtbbs.c` の `MSG_MAIL_ARRIVED` |
+| 通常時・RTBBS | 読書／巡回の停止・次ページなし、権限別HELP末尾のSIGOP案内、一部の履歴に表示する日付・操作者の代替ラベル。 | `session_menu.c`、`session_results.c`、`session_reading.c`、`session_output.c`、`session_vault.c` |
+| 通常時・MMM系 | 呼び出しの電文を省略した場合の定型文。保管庫の結果に型付きページがない場合は従来の結果テキストを使用する。 | `session_mmm.c` の `Please contact me.`、`session_mmm_services.c` の `mmm_file_result` |
+| 従来形式からの描画 | RTBBSのエラー・操作結果・管理報告には専用画面で処理されず `ui_format` の日英定型文に到達するものがある。時刻別挨拶は旧局ファイルを使用。 | `session_output.c` → `ui.c` の `error_text`、`report_format`、`ui_format`。`session_auth.c` → `hourly_greeting` |
+| 標準定義の差 | 管理者用回線一覧の見出し・行・末尾は英語共通のみ。RTBBSの接続時間予告は日本語共通／英語UI固有。21個の任意の表示ID（バナー・ログイン・HELP等）は両言語とも新配置に配布標準がなく、局による設定や従来のHELP・案内を利用する。 | 全件台帳の `―/共通`・`共通/UI` と全列 `―` の行。`display_resources.c` の言語フォールバック、`session_rtbbs_help` |
+| 外部定義がない場合の代替 | Door開始、進捗、接続期限・アイドル通知には描画に失敗した場合の従来文面がある。RTBBS下位の旧メニューとHELP、未設定の誕生日案内にも代替経路がある。 | 両アダプターの `notice`、`session_output.c` の `session_rtbbs_menu`、`session_auth.c`。配布画面と汎用障害通知 `MSG_MENU_UNAVAILABLE` を区別 |
+| 保存データ・プロトコル | 本文、電文、会員の下書き、パスワードや転送データ、RAW・コネクタの応答、ページ番号や枠の算出はテンプレート本文として再評価しない。 | 各読書アダプター、`session_connector.c`、`runtime.c`、`terminal_pager.c` |
+
+`python3 scripts/display_menu_inventory.py` で台帳を再生成し、`--check` で差分を検出する。`make test-display-resources` は登録順、画面ID、日英の配布標準、直接参照元と台帳の一致を検査してから端末試験を実行する。受入では、各UIに入れること・操作の権限・バイナリ／秘密入力中の抑止を実際の操作でも検査する。実パッケージの導入・更新はmain統合後の別工程。
+
+## これまでの移行記録
+
+以下は各変更時点の記録であり、現在の残件の判定には上の照合表を用いる。
+
+### 動的な画面の移行
 
 - Doorは `DoorListing` に含まれる認可済みの項目だけを渡す。行テンプレートで番号、表示名、秒数を整形し、空一覧は専用テンプレートを使う。RTBBSでも対話時に型付き一覧を受け取り、RAWは現行の `GAMES` 応答を使う。
 - ボード選択と動的一覧をMMM、MASH、KTBBS、BIG-Model、WANI-BBS、NET-COCK、VS、WWIV、絵理香K版で共通の行テンプレートへ移した。RTBBSもフラット一覧のまま行テンプレートへ移した。記事ツリーでは階層の深さ、ページ送り、選択を既存の操作に合わせている。

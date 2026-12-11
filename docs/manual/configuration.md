@@ -468,4 +468,6 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
+RTBBSの管理者ログイン直後のコマンド一覧は `ui/rtbbs/<言語>/menus/login-admin.txt` で編集できます。管理者だけに表示されます。ページ表示中のHELPを `Q` または `/CANCEL` で閉じたときの文面は `GUIDE_RT_HELP_CLOSED`、SYSOP宛メールの編集中に `/SAVE` を選んだときの案内は `GUIDE_RT_SYSOP_MAIL_NO_DRAFT` です。どちらも `ui/rtbbs/<言語>/messages.txt` で上書きできます。
+
 端末UIの文字コード通知は言語別の `messages.txt` で編集できます。`GUIDE_CHARSET_RESTORED` はログインやログアウトで通信文字コードが切り替わったとき、`GUIDE_CHARSET_RESTORE_FAILED` は復元に失敗したとき、`GUIDE_CHARSET_RETRY` は入力行の変換に失敗して再入力を求めるときの文面です。`${CHARSET_NAME}` は復元先または再入力時の文字コード名です。成功通知は切替後の文字コード、失敗通知は現在の文字コードで送ります。秘密入力中にも表示するため、3通知は色なしで、会員名・入力内容は展開しません。

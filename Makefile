@@ -841,6 +841,7 @@ test-display-template: tests/test_display_template.c src/display_template.c src/
 
 .PHONY: test-display-template
 test-display-resources: runtime vaultctl
+	$(PYTHON) scripts/display_menu_inventory.py --check
 	$(PYTHON) tests/test_display_resources.py ./runtime
 
 .PHONY: test-display-resources
