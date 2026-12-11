@@ -81,7 +81,7 @@ void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) 
     }
     if(!s->connection.zmodem_available || !s->connection.binary_allowed) {
         if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL))
-            session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_ZMODEM_UNAVAILABLE));
+            session_display_unavailable(s);
         return;
     }
     OperationRequest *q=mmm_request(s,'@');

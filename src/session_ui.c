@@ -167,7 +167,12 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
     if(view.status==SESSION_RESULT_OK && completion->mail_notify_user)
         session_mail_notify(s,completion->mail_notify_user,completion->mail_notify_deny,completion->mail_notify_revision);
     if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.charset_reply) {
-        if(view.status==SESSION_RESULT_OK)session_impl_queue_text(s,completion->text);
+        if(session_ui_snapshot(s).menu && !*s->connection.connector_token && !s->connection.legacy_connector) {
+            DisplayScreen screen=DISPLAY_GUIDE_UI_STORAGE;
+            if(view.status==SESSION_RESULT_OK)screen=completion->saved_charset==CHARSET_UNSET?
+                DISPLAY_GUIDE_CHARSET_RESET:DISPLAY_GUIDE_CHARSET_SAVED;
+            session_display_menu_or_notice(s,screen,NULL);
+        } else if(view.status==SESSION_RESULT_OK)session_impl_queue_text(s,completion->text);
         else {
             session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
             session_impl_queue_text(s,"\r\n");

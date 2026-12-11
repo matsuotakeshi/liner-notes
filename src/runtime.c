@@ -427,40 +427,46 @@ static int encoding_command(Connection *c) {
     if(!session_ui_command_ready(s))return 0;
     const char *value=line+len;
     while(*value==' ')value++;
-    char message[160];
-    unsigned used=(unsigned)snprintf(message,sizeof(message),"CHARSET %s",
-        terminal_encoding_name(c->terminal.charset.encoding));
-    if(!*value) {
-        snprintf(message+used,sizeof(message)-used,"\r\nUse CHARSET LIST, CHARSET NAME, CHARSET SAVE or CHARSET RESET.\r\n");
-    } else if(!strcmp(value,"LIST") || !strcmp(value,"list")) {
-        used+=(unsigned)snprintf(message+used,sizeof(message)-used,"\r\nAvailable:");
+    char available[128]="";
+    DisplayMenuView menu={.charset_name=terminal_encoding_name(c->terminal.charset.encoding)};
+    DisplayScreen screen=DISPLAY_CHARSET_HELP;
+    if(!strcmp(value,"LIST") || !strcmp(value,"list")) {
+        size_t used=0;
         TerminalCharset probe={0};
         for(unsigned i=0;i<CHARSET_COUNT;i++) {
-            if(terminal_charset_set(&probe,(TerminalEncoding)i))
-                used+=(unsigned)snprintf(message+used,sizeof(message)-used," %s",
-                    terminal_encoding_name((TerminalEncoding)i));
+            if(!terminal_charset_set(&probe,(TerminalEncoding)i))continue;
+            int n=snprintf(available+used,sizeof(available)-used,"%s%s",used?" ":"",
+                           terminal_encoding_name((TerminalEncoding)i));
+            if(n<0 || (size_t)n>=sizeof(available)-used) {
+                terminal_charset_close(&probe);
+                session_display_unavailable(s);session_impl_prompt(s);return 1;
+            }
+            used+=(size_t)n;
         }
         terminal_charset_close(&probe);
-        snprintf(message+used,sizeof(message)-used,"\r\n");
+        menu.charset_list=available;
+        screen=DISPLAY_CHARSET_LIST;
     } else if(!strcmp(value,"SAVE") || !strcmp(value,"save") ||
               !strcmp(value,"RESET") || !strcmp(value,"reset")) {
-        Language language=session_ui_snapshot(s).language;
+        screen=DISPLAY_GUIDE_CHARSET_LOGIN;
         if(s->core.user) {
             BoardRequest request={0};
             request.op=BOARD_SAVE_CHARSET;
             request.charset=value[0]=='R' || value[0]=='r'?CHARSET_UNSET:c->terminal.charset.encoding;
             if(session_submit(s,&request)==SESSION_OPERATION_ACCEPTED)return 1;
+            screen=DISPLAY_GUIDE_UI_STORAGE;
         }
-        snprintf(message,sizeof(message),"%s\r\n",
-                 message_text(language,s->core.user?MSG_ERR_SETTINGS_STORAGE:MSG_ERR_LOGIN));
-    } else {
+    } else if(*value) {
         TerminalEncoding encoding;
+        screen=DISPLAY_GUIDE_CHARSET_INVALID;
         if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding)) {
             c->charset_explicit=1;
-            snprintf(message,sizeof(message),"CHARSET %s\r\n",terminal_encoding_name(encoding));
-        } else snprintf(message,sizeof(message),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_CHARSET));
+            menu.charset_name=terminal_encoding_name(encoding);
+            screen=DISPLAY_GUIDE_CHARSET_SELECTED;
+        }
     }
-    encoding_notice(c,message);
+    session_display_menu_or_notice(s,screen,&menu);
+    session_impl_prompt(s);
     return 1;
 }
 static void advance(Connection *c,uint64_t now,int allow_input) {

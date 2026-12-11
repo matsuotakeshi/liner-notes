@@ -1510,6 +1510,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberActor actor={q->user,q->user_epoch};
         MemberOutcome outcome=member_core_charset_save(&actor,q->charset);
         if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        r->saved_charset=q->charset;
         strcpy(r->text,q->charset==CHARSET_UNSET?"CHARSET SAVED DEFAULT\r\n":"CHARSET SAVED\r\n");
         return;
     }

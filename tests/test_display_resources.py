@@ -197,6 +197,7 @@ def check_board_and_reader_overrides(root):
         auth(client, "reader", create=True, password=password)
         article = post(client, title, "Visible article body")
     local = root / "local"
+    put(local, "ui/mmm/ja/menus/board-enter-heading.txt", "移動先: ${ITEM_TITLE}\n")
     put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
     put(local, "ui/wwiv/ja/reader/article-header.txt",
@@ -217,7 +218,7 @@ def check_board_and_reader_overrides(root):
         root_boards = client.cmd("notes", b"NOTES>> ")
         assert "選択 1 / #1 General".encode() in root_boards, root_boards
         parent = client.cmd("1", b"NOTES>> ")
-        assert "子ボード".encode() in parent, parent
+        assert "移動先: General".encode() in parent and "子ボード".encode() in parent, parent
         children = client.cmd("3", b"NOTES>> ")
         assert "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children, children
         client.cmd("/", b"MAIN>> ")
@@ -1382,6 +1383,30 @@ def check_menu_recovery(root):
         os.chdir(previous)
 
 
+def check_charset_resources(root):
+    local = root / "local"
+    put(local, "common/en/menus/charset-help.txt", "Active codec: ${CHARSET_NAME}\n")
+    put(local, "common/en/menus/charset-list.txt", "Codecs: ${CHARSET_LIST}\n")
+    put(local, "common/en/messages.txt",
+        "GUIDE_CHARSET_INVALID=Codec rejected\nGUIDE_CHARSET_LOGIN=Sign in to save\n"
+        "GUIDE_CHARSET_SELECTED=Using ${CHARSET_NAME}\nGUIDE_CHARSET_SAVED=Codec saved\n"
+        "GUIDE_CHARSET_RESET=Codec preference cleared\n")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    with closing(Server(runtime, root / "board", members=root / "members",
+                        menu=True, telnet=True, language="en", options=options)) as server, \
+            closing(Client(server.port)) as client:
+        client.until()
+        assert b"Active codec: UTF-8" in client.cmd("CHARSET")
+        assert b"Codecs: UTF-8" in client.cmd("CHARSET LIST")
+        assert b"Codec rejected" in client.cmd("CHARSET UTF-16")
+        assert b"Sign in to save" in client.cmd("CHARSET SAVE")
+        client.cmd("REGISTER reader", b"> ")
+        client.cmd("charset-test-only-8721")
+        assert b"Using UTF-8" in client.cmd("CHARSET UTF-8")
+        assert b"Codec saved" in client.cmd("CHARSET SAVE")
+        assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
+
+
 def check_runtime_guides(root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
@@ -2330,6 +2355,9 @@ with tempfile.TemporaryDirectory(prefix="ln-display-menu-recovery-") as folder:
 with tempfile.TemporaryDirectory(prefix="ln-display-auth-") as folder:
     check_auth_resources(Path(folder))
 
+
+with tempfile.TemporaryDirectory(prefix="ln-display-charset-dialog-") as folder:
+    check_charset_resources(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-display-runtime-notices-") as folder:
     check_runtime_guides(Path(folder))

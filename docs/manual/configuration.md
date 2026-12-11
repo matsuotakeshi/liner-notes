@@ -465,3 +465,5 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 局固有の panels/ は同じUI・言語の配布メニューより優先する。同じ局固有ディレクトリに対応する自由形式の menus/ と枠付きの panels/ が両方ある場合は menus/ を使う。MMMのメールと保管庫では60桁未満用のパネルも個別に編集できる。
 
 全端末UIの接続中の案内は、局固有表示ディレクトリの `common/<言語>/notices/` に置けます。無入力の予告と切断は `idle-warning.txt` と `idle-closed.txt`、接続期限の予告と猶予は `time-warning.txt` と `time-grace.txt`、Doorの開始案内は `door-start.txt` です。RTBBS独自の戻り方の説明を変更する例は `ui/rtbbs/ja/notices/door-start.txt` です。これらの案内は色なしのテキストで表示します。MMM系エディタの番号付き追加入力は `common/<言語>/prompts/editor-next-line.txt` で編集できます。`${ROW_NUMBER}` は次の入力行番号です。UI選択結果は言語別の `messages.txt` の `GUIDE_UI_*` 項目で変更できます。
+
+`CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。

@@ -214,7 +214,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_EDITOR_SEARCH_PROMPT || screen==DISPLAY_EDITOR_SEARCH_MATCHES ||
                             screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE ||
                             screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
-                            screen==DISPLAY_EDITOR_NEXT_LINE || screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT ||
+                            screen==DISPLAY_NET_PREVIEW_HEADING || screen==DISPLAY_EDITOR_NEXT_LINE || screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT ||
                             screen==DISPLAY_RT_EDITOR_EXISTING_LINE || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
                             (screen==DISPLAY_READER_MORE && s->ui_binding.active==session_ui_rtbbs()) ||
                             (screen>=DISPLAY_WANI_SIGNATURE_INSERT_FAILED && screen<=DISPLAY_WANI_SIGNATURE_LIMIT) ||

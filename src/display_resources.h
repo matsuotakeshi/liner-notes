@@ -256,6 +256,8 @@ typedef enum {
     DISPLAY_BOARD_HISTORY_FOOTER,
     DISPLAY_EDITOR_MODE_LINE,
     DISPLAY_EDITOR_MODE_BETA,
+    DISPLAY_CHARSET_HELP, DISPLAY_CHARSET_LIST,
+    DISPLAY_BOARD_ENTER_HEADING, DISPLAY_NET_PREVIEW_HEADING,
     DISPLAY_EDITOR_NEXT_LINE,
     DISPLAY_EDITOR_NUMBERING,
     DISPLAY_EDITOR_MEMO_PROMPT,
@@ -621,6 +623,7 @@ typedef struct {
     const VaultBoard *vault_board;
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
+    const char *charset_name,*charset_list;
     const char *ui_policy,*default_ui;
     const char *menu_mode;
     unsigned term_columns,term_rows;

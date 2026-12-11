@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=235, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=237, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -355,6 +355,9 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BOARD_HISTORY_FOOTER]="reports/board-history-footer.txt",
     [DISPLAY_EDITOR_MODE_LINE]="notices/editor-mode-line.txt",
     [DISPLAY_EDITOR_MODE_BETA]="notices/editor-mode-beta.txt",
+    [DISPLAY_CHARSET_HELP]="menus/charset-help.txt", [DISPLAY_CHARSET_LIST]="menus/charset-list.txt",
+    [DISPLAY_BOARD_ENTER_HEADING]="menus/board-enter-heading.txt",
+    [DISPLAY_NET_PREVIEW_HEADING]="menus/write-preview-heading.txt",
     [DISPLAY_EDITOR_NEXT_LINE]="prompts/editor-next-line.txt",
     [DISPLAY_EDITOR_NUMBERING]="notices/editor-numbering.txt",
     [DISPLAY_EDITOR_MEMO_PROMPT]="menus/editor-memo-prompt.txt",
@@ -925,6 +928,8 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[232]=(DisplayValue){"AUDIT_CHAT_KICK",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_CHAT_KICK}};
     values[233]=(DisplayValue){"AUDIT_SUSPEND",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_SUSPEND}};
     values[234]=(DisplayValue){"AUDIT_RESUME",DISPLAY_FLAG,{.flag=audit && audit->action==ARTICLE_AUDIT_RESUME}};
+    values[235]=(DisplayValue){"CHARSET_NAME",DISPLAY_TEXT,{.text=view->menu.charset_name}};
+    values[236]=(DisplayValue){"CHARSET_LIST",DISPLAY_TEXT,{.text=view->menu.charset_list}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1252,7 +1257,9 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
                                screen==DISPLAY_ONLINE_ROW))return 1;
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
-    if(screen==DISPLAY_EDITOR_NEXT_LINE && strcmp(ui,"rtbbs"))return 1;
+    if(screen==DISPLAY_CHARSET_HELP || screen==DISPLAY_CHARSET_LIST || screen==DISPLAY_TRANSFER_UNAVAILABLE)return 1;
+    if(screen==DISPLAY_NET_PREVIEW_HEADING)return !strcmp(ui,"net-cock");
+    if((screen==DISPLAY_EDITOR_NEXT_LINE || screen==DISPLAY_BOARD_ENTER_HEADING) && strcmp(ui,"rtbbs"))return 1;
     if(screen>=DISPLAY_SESSION_DOOR && screen<=DISPLAY_SESSION_IDLE_CLOSED)return 1;
     if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
        (screen>=DISPLAY_PROFILE_MEMBER_ROW && screen<=DISPLAY_TOPIC_NEXT_ALL))return 1;

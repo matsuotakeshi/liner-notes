@@ -162,6 +162,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/lists/scan-row.txt
 %%DATADIR%%/display/common/en/lists/topic-entry.txt
 %%DATADIR%%/display/common/en/lists/ui-choice.txt
+%%DATADIR%%/display/common/en/menus/board-enter-heading.txt
+%%DATADIR%%/display/common/en/menus/charset-help.txt
+%%DATADIR%%/display/common/en/menus/charset-list.txt
 %%DATADIR%%/display/common/en/menus/game-empty.txt
 %%DATADIR%%/display/common/en/menus/game-row.txt
 %%DATADIR%%/display/common/en/menus/ln-files.txt
@@ -336,6 +339,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/lists/scan-row.txt
 %%DATADIR%%/display/common/ja/lists/topic-entry.txt
 %%DATADIR%%/display/common/ja/lists/ui-choice.txt
+%%DATADIR%%/display/common/ja/menus/board-enter-heading.txt
+%%DATADIR%%/display/common/ja/menus/charset-help.txt
+%%DATADIR%%/display/common/ja/menus/charset-list.txt
 %%DATADIR%%/display/common/ja/menus/game-empty.txt
 %%DATADIR%%/display/common/ja/menus/game-row.txt
 %%DATADIR%%/display/common/ja/menus/ln-files.txt
@@ -1018,6 +1024,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/menus/sign-in.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/subscription-prompt.txt
 %%DATADIR%%/display/ui/net-cock/en/menus/vault-prompt.txt
+%%DATADIR%%/display/ui/net-cock/en/menus/write-preview-heading.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/login-detail.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/net-draft-empty.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/net-draft-saved.txt
@@ -1100,6 +1107,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/menus/sign-in.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/subscription-prompt.txt
 %%DATADIR%%/display/ui/net-cock/ja/menus/vault-prompt.txt
+%%DATADIR%%/display/ui/net-cock/ja/menus/write-preview-heading.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/login-detail.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/net-draft-empty.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/net-draft-saved.txt

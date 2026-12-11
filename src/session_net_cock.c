@@ -382,7 +382,11 @@ int net_cock_editor(Session *s,char *text) {
     else if(same(text,"N"))mmm_ui_editor(s,"q");
     else if(same(text,"T")) { m->input=INPUT_NONE;u->input=NC_TITLE_EDIT; }
     else if(same(text,"E"))u->input=NC_BODY_EDIT;
-    else if(same(text,"C")) { session_impl_queue_text(s,m->title);session_impl_queue_text(s,"\r\n");session_impl_queue_text(s,m->body); }
+    else if(same(text,"C")) {
+        const DisplayListRow row={.title=m->title};
+        session_display_menu_or_notice(s,DISPLAY_NET_PREVIEW_HEADING,&(DisplayMenuView){.row=&row});
+        session_impl_queue_text(s,m->body);
+    }
     else if(same(text,"Q"))save_draft(s);
     else if(!strncmp(text,"attach ",7) || !strncmp(text,"detach ",7))return 0;
     else invalid(s);

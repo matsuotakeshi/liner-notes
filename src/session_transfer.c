@@ -46,8 +46,9 @@ unavailable:
 }
 
 void session_rtbbs_transfer_unavailable(Session *s) {
-    if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL))
-        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ZMODEM_UNAVAILABLE));
+    if(session_rtbbs_display_available(s)) {
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL))session_display_unavailable(s);
+    } else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ZMODEM_UNAVAILABLE));
 }
 
 int session_impl_transfer_command(Session *s,char *line) {

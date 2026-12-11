@@ -207,6 +207,7 @@ def run(binary, vaultctl, dbconvert):
         localized = local / "ui" / "net-cock" / "en" / "menus"
         localized.mkdir(parents=True)
         for screen, prompt in (("editor-confirm-prompt", "Choose action> "),
+                               ("write-preview-heading", "Subject: ${ITEM_TITLE}\n"),
                                ("article-title", "Rename subject> "),
                                ("editor-prompt", "Change body> "),
                                ("file-batch-prompt", "Queue> ")):
@@ -243,7 +244,7 @@ def run(binary, vaultctl, dbconvert):
             alice.cmd("E", b"Change body> ")
             alice.cmd("w", b"Choose action> ")
             preview = alice.cmd("C", b"Choose action> ")
-            assert b"New subject" in preview and b"Literal ${ITEM_ID}" in preview, preview
+            assert b"Subject: New subject\r\n" in preview and b"Literal ${ITEM_ID}" in preview, preview
             alice.cmd("N", READ)
             alice.cmd("Q", COMMAND)
             alice.cmd("PDS", b"PDS> ")

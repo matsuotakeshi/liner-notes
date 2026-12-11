@@ -1326,8 +1326,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             else if(m->action==OPEN_INDEX)index_page(s,0);
             else if(m->action==OPEN_BASE)mmm_ui_browse(s,BROWSE_EXACT,0,m->target,0,0);
             else {
-                if(big_model_active(s))session_menu_wrap(s,m->board_title);
-                else { session_impl_queue_text(s,m->board_title);session_impl_queue_text(s,"\r\n"); }
+                const DisplayListRow row={.id=r->board,.title=m->board_title};
+                const DisplayMenuView heading={.row=&row};
+                if(big_model_active(s))session_display_wrapped_menu(s,DISPLAY_BOARD_ENTER_HEADING,&heading);
+                else session_display_menu_or_notice(s,DISPLAY_BOARD_ENTER_HEADING,&heading);
                 mmm_menu(s,1);
             }
         }
