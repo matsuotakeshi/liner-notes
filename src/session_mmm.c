@@ -405,7 +405,9 @@ static void editorial(Session *s,char *text) {
         if(erika_active(s) && erika_sysop_editor_send(s))return;
         if(m->signature_editing) {
             if(strlen(m->body)>MMM_SIGNATURE_MAX) {
-                mmm_say(s,"Signature exceeds 2048 bytes.\r\n","署名は2048バイト以内です。\r\n");return;
+                if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_LIMIT,NULL);
+                else mmm_say(s,"Signature exceeds 2048 bytes.\r\n","署名は2048バイト以内です。\r\n");
+                return;
             }
             OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
             if(q) {
@@ -1368,6 +1370,8 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
             if(net_cock_active(s))session_display_menu_or_notice(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL);
             else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
             break;
+        case JOB_WANI_PASSWORD: session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);break;
+        case JOB_WANI_SIGNATURE: session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_INSERT_FAILED,NULL);break;
         case JOB_MANAGE:
             if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_WANI_MANAGE_FAILED,NULL);
             else mmm_say(s,"The operation is unavailable.\r\n","この操作は利用できません。\r\n");
@@ -1514,9 +1518,12 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         break;
     case JOB_SIGNATURE_SAVE:
         mmm_clear_composition(m);m->input=INPUT_NONE;
-        mmm_say(s,"Signature saved.\r\n","署名を保存しました。\r\n");break;
+        if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_SAVED,NULL);
+        else mmm_say(s,"Signature saved.\r\n","署名を保存しました。\r\n");
+        break;
     case JOB_SIGNATURE:
-        if(r->service_number)mmm_say(s,"Signature: automatic.\r\n","署名: 自動挿入。\r\n");
+        if(wani_active(s))session_display_menu_or_notice(s,r->service_number?DISPLAY_WANI_SIGNATURE_AUTO:DISPLAY_WANI_SIGNATURE_MANUAL,NULL);
+        else if(r->service_number)mmm_say(s,"Signature: automatic.\r\n","署名: 自動挿入。\r\n");
         else mmm_say(s,"Signature: manual.\r\n","署名: 自動挿入なし。\r\n");
         session_impl_queue_text(s,r->draft_body);break;
     case JOB_PFILE_APPEND: case JOB_PFILE_MAIL:

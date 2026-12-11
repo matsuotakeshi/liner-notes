@@ -251,3 +251,9 @@ To change a single terminal UI, copy the relevant English file into the same pat
 `ui/wani-bbs/<lang>/lists/articles-heading.txt`、`article-row.txt`、`articles-footer.txt` は通常掲示板、ノート索引、ノート内のページ一覧で共用する。`LIST_IS_FLAT` と `HAS_LIST_PARENT` で表示を分ける。ノート内で利用者が入力する番号は `ROW_NUMBER`、保存された記事の番号は `ITEM_ID`、表紙の番号は `LIST_PARENT` である。本文の前の見出しは `reader/article-heading.txt`、続きがないときの案内は `reader/index-end.txt`、返信時の題名候補は `reader/reply-title.txt` で編集できる。
 
 For a WANI-BBS notebook, keep `ROW_NUMBER` visible as the page selection key. `ITEM_ID` identifies the stored article and may differ from that key. Changing a caption or moving either number within a row preserves the underlying selection. Use `reader/traversal-end.txt` for end-of-tour messages and `reader/change-usage.txt` for retitle and withdrawal instructions.
+
+### Password prompts, signatures and board access reports
+
+WANI-BBS and NET-COCK use notices/password-current.txt, password-new.txt and password-confirm.txt during password changes. Credential prompts receive the UI, language and terminal width only. WANI-BBS signature status and insertion notices are separate from the stored signature text. NET-COCK TOPIC rows use lists/topic-row.txt. RTBBS reports/board-access-heading.txt and board-access-row.txt receive the authorized page only. ROW_NUMBER is the log sequence, ITEM_ID the article, ROW_PARENT_ID the member and ROW_ACTIVE identifies a post. In notices/file-copied.txt, ROW_PARENT_ID is the source file and ITEM_ID is the new file.
+
+局独自の文言は表示リソースの ui/<UI>/<言語>/ 以下に同名ファイルを置いて設定する。パスワード変更の入力画面では会員名・入力値を展開しない。BOARDACCESSの閲覧権限とコピー元・先の操作権限は従来どおりCoreで確認する。

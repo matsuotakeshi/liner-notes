@@ -33,8 +33,8 @@ int wani_prompt(Session *s) {
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(!s->core.user) { mmm_say(s,"Login> ","ログイン> ");return 1; }
     if(u->password_step) {
-        static const char *const prompts[]={"","Current password> ","New password> ","Confirm password> "};
-        session_impl_queue_text(s,prompts[u->password_step]);return 1;
+        static const DisplayScreen prompts[]={DISPLAY_AUTH_PASSWORD_CURRENT,DISPLAY_AUTH_PASSWORD_NEW,DISPLAY_AUTH_PASSWORD_CONFIRM};
+        session_display_menu_or_notice(s,prompts[u->password_step-1],NULL);return 1;
     }
     if(u->topic_step) {
         session_display_menu_or_notice(s,u->topic_step==1?DISPLAY_WANI_TOPIC_TEXT:DISPLAY_WANI_TOPIC_NUMBER,NULL);
@@ -428,12 +428,12 @@ void wani_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
     } else if(job==JOB_WANI_PERSONAL && result.content &&
               (result.content->kind==2 || result.content->state==ARTICLE_VISIBLE)) {
         wani_store_personal(s,result.body,result.content->size);
-    } else if(job==JOB_WANI_PASSWORD)mmm_say(s,"Password changed.\r\n","パスワードを変更しました。\r\n");
+    } else if(job==JOB_WANI_PASSWORD)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGED,NULL);
     else if(job==JOB_WANI_SIGNATURE && m->input==INPUT_EDITOR) {
         EditorDocument d={m->title,m->body,m->undo_title,m->undo_body,&m->undo};
         if(!*r->draft_body || editor_apply(&d,EDITOR_APPEND_BLOCK,0,0,r->draft_body)!=EDITOR_OK)
-            mmm_say(s,"Cannot insert signature.\r\n","署名を取り込めません。\r\n");
-        else mmm_say(s,"Signature inserted.\r\n","署名を取り込みました。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_INSERT_FAILED,NULL);
+        else session_display_menu_or_notice(s,DISPLAY_WANI_SIGNATURE_INSERTED,NULL);
     }
     else if(job==JOB_WANI_TOPIC && page && page->kind==OPERATION_PAGE_CONFERENCE)topic_result(s,&page->data.conference);
     else if(job==JOB_MAIL && result.content && result.content->kind==2) {
@@ -454,7 +454,7 @@ static void password_input(Session *s,char *line) {
         if(action==PASSWORD_CHANGE) {
             OperationRequest *q=mmm_request(s,'k');
             if(q) { strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);mmm_submit(s,q,JOB_WANI_PASSWORD); }
-        } else if(action!=PASSWORD_CANCEL)mmm_say(s,"Password not changed.\r\n","パスワードを変更できませんでした。\r\n");
+        } else if(action!=PASSWORD_CANCEL)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
         OPENSSL_cleanse(u->new_password,sizeof(u->new_password));
         u->password_step=0;

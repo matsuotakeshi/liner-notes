@@ -120,6 +120,23 @@ static void activity_date(uint64_t stamp,char text[40]) {
     if(!date_display_local(stamp,text,40))strcpy(text,"-");
 }
 
+int session_rtbbs_board_access_display(Session *s,const BoardAccessPage *page) {
+    if(!session_rtbbs_display_available(s) || page->count>DISPLAY_LIST_MAX)return 0;
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    char dates[DISPLAY_LIST_MAX][40],text[DISPLAY_OUTPUT_MAX];
+    for(unsigned i=0;i<page->count;i++) {
+        const BoardAccessRecord *r=&page->rows[i];
+        activity_date(r->time,dates[i]);
+        rows[i]=(DisplayListRow){.number=r->sequence,.id=r->article,.parent=r->user,
+            .date=dates[i],.active=r->kind=='P'};
+    }
+    int paginate=page_lists(s);
+    const DisplayListView view={.parent=page->board,.next=page->next,.show_footer=1};
+    if(!session_display_render_list(s,DISPLAY_BOARD_ACCESS_ROWS,view,rows,page->count,!paginate,text,sizeof(text)))return 0;
+    session_rtbbs_queue_display(s,text,paginate);
+    return 1;
+}
+
 int session_rtbbs_download_display(Session *s,const OperationPage *page) {
     int history=page->kind==OPERATION_PAGE_DOWNLOAD_HISTORY;
     if((!history && page->kind!=OPERATION_PAGE_DOWNLOAD_STATS) || !session_rtbbs_display_available(s))return 0;

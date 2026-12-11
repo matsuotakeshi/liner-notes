@@ -1,0 +1,1 @@
+TOPIC [ALL|MORE|-W TEXT|-D ID]

@@ -163,7 +163,9 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
         report_navigation_complete(&rtbbs(s)->reading.report,page.found,page.next);
         const OperationPage *result=&completion->page;
         const int rendered=!completion->feedback.failed &&
-            (result->kind==OPERATION_PAGE_BOARD_HISTORY?
+            (result->kind==OPERATION_PAGE_BOARD_ACCESS?
+                session_rtbbs_board_access_display(s,&result->data.board_access):
+             result->kind==OPERATION_PAGE_BOARD_HISTORY?
                 session_rtbbs_board_history_display(s,&result->data.board_history):
                 session_rtbbs_download_display(s,result) || session_rtbbs_activity_display(s,result));
         if(completion->feedback.download_report_error && session_rtbbs_display_available(s)) {
@@ -175,7 +177,9 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
             MessageId id=code<sizeof(errors)/sizeof(*errors)?errors[code]:MSG_ERR_DOWNLOAD_REPORT;
             session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,id));
             session_impl_queue_text(s,"\r\n");
-        } else if(!rendered)session_impl_emit(s,completion->text);
+        } else if(!rendered && result->kind==OPERATION_PAGE_BOARD_ACCESS && session_rtbbs_display_available(s))
+            session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
+        else if(!rendered)session_impl_emit(s,completion->text);
         session_impl_prompt(s);return 1;
     }
 

@@ -16,5 +16,9 @@ typedef struct {
     char specification[1024];
 } CatalogChange;
 typedef struct { unsigned count;uint32_t next;CatalogChange rows[8]; } CatalogHistory;
+typedef struct {
+    uint32_t sequence,board,article,user;uint64_t time;char kind;
+} BoardAccessRecord;
+typedef struct { unsigned count;uint32_t board,next;BoardAccessRecord rows[8]; } BoardAccessPage;
 
 #endif

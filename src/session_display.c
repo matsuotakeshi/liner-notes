@@ -186,7 +186,8 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         const DisplayContext prompt={.ui=session_ui_name(s),
             .language=session_display_language(s,ui.language),
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
-        return display_resources_render(resources,screen,&prompt,text,capacity);
+        return display_resources_render(resources,screen,&prompt,text,capacity) ||
+               (!local_only && display_resources_render(stock_menus,screen,&prompt,text,capacity));
     }
     const int editor_screen=screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
                             screen==DISPLAY_EDITOR_TITLE_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_CONFIRM_PROMPT ||
@@ -198,6 +199,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
                             screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT ||
                             screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
+                            (screen>=DISPLAY_WANI_SIGNATURE_INSERT_FAILED && screen<=DISPLAY_WANI_SIGNATURE_LIMIT) ||
                             (screen>=DISPLAY_WANI_PERSONAL_SIZE && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
                             screen==DISPLAY_RTBBS_MAIL_COMPOSE || screen==DISPLAY_RTBBS_MAIL_UNAVAILABLE ||
                             screen==DISPLAY_RTBBS_MAIL_STORAGE || screen==DISPLAY_RTBBS_MAIL_DRAFT_DETAIL ||
@@ -312,6 +314,7 @@ int session_display_render_list(Session *s,DisplayListKind kind,DisplayListView 
         [DISPLAY_VAULT_BOARD_ROWS]={DISPLAY_VAULT_BOARDS_HEADING,DISPLAY_VAULT_BOARDS_ROW,DISPLAY_VAULT_BOARDS_FOOTER},
         [DISPLAY_VAULT_CATEGORY_ROWS]={DISPLAY_VAULT_CATEGORIES_HEADING,DISPLAY_VAULT_CATEGORIES_ROW,DISPLAY_VAULT_CATEGORIES_FOOTER},
         [DISPLAY_VAULT_EVENT_ROWS]={DISPLAY_VAULT_AUDIT_HEADING,DISPLAY_VAULT_AUDIT_ROW,DISPLAY_VAULT_AUDIT_FOOTER},
+        [DISPLAY_BOARD_ACCESS_ROWS]={DISPLAY_RTBBS_BOARD_ACCESS_HEADING,DISPLAY_RTBBS_BOARD_ACCESS_ROW,DISPLAY_BOARD_HISTORY_FOOTER},
         [DISPLAY_BOARD_HISTORY_ROWS]={DISPLAY_BOARD_HISTORY_HEADING,DISPLAY_BOARD_HISTORY_ROW,DISPLAY_BOARD_HISTORY_FOOTER},
         [DISPLAY_DOWNLOAD_HISTORY_ROWS]={DISPLAY_DOWNLOAD_HISTORY_HEADING,DISPLAY_DOWNLOAD_HISTORY_ROW,DISPLAY_DOWNLOAD_FOOTER},
         [DISPLAY_DOWNLOAD_STATS_ROWS]={DISPLAY_DOWNLOAD_STATS_HEADING,DISPLAY_DOWNLOAD_STATS_ROW,DISPLAY_DOWNLOAD_FOOTER},

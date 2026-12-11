@@ -87,6 +87,32 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_WANI_MANAGE_RESULT]="reports/management-line.txt",
     [DISPLAY_WANI_MANAGE_DENIED]="notices/management-denied.txt",
     [DISPLAY_WANI_MANAGE_FAILED]="notices/management-failed.txt",
+    [DISPLAY_NET_EMPTY_PEERS]="notices/net-empty-peers.txt",
+    [DISPLAY_NET_LINE_HELP]="notices/net-line-help.txt",
+    [DISPLAY_NET_TOPIC_USAGE]="notices/net-topic-usage.txt",
+    [DISPLAY_NET_MODE_USAGE]="notices/net-mode-usage.txt",
+    [DISPLAY_NET_NOTIFY_USAGE]="notices/net-notify-usage.txt",
+    [DISPLAY_NET_JOIN_HINT]="notices/net-join-hint.txt",
+    [DISPLAY_NET_UNAVAILABLE]="notices/net-unavailable.txt",
+    [DISPLAY_NET_MODE_SAVED]="notices/net-mode-saved.txt",
+    [DISPLAY_NET_WITHDRAWN]="notices/net-withdrawn.txt",
+    [DISPLAY_NET_SETTING_SAVED]="notices/net-setting-saved.txt",
+    [DISPLAY_NET_TOPIC_POSTED]="notices/net-topic-posted.txt",
+    [DISPLAY_NET_TOPIC_DELETED]="notices/net-topic-deleted.txt",
+    [DISPLAY_NET_TOPIC_EMPTY]="notices/net-topic-empty.txt",
+    [DISPLAY_NET_DRAFT_EMPTY]="notices/net-draft-empty.txt",
+    [DISPLAY_NET_DRAFT_SAVED]="notices/net-draft-saved.txt",
+    [DISPLAY_NET_ID_PROMPT]="menus/id-prompt.txt",
+    [DISPLAY_WANI_SIGNATURE_INSERT_FAILED]="notices/signature-insert-failed.txt",
+    [DISPLAY_WANI_SIGNATURE_INSERTED]="notices/signature-inserted.txt",
+    [DISPLAY_WANI_SIGNATURE_LIMIT]="notices/signature-limit.txt",
+    [DISPLAY_WANI_SIGNATURE_SAVED]="notices/signature-saved.txt",
+    [DISPLAY_WANI_SIGNATURE_AUTO]="notices/signature-auto.txt",
+    [DISPLAY_WANI_SIGNATURE_MANUAL]="notices/signature-manual.txt",
+    [DISPLAY_NET_TOPIC_ROW]="lists/topic-row.txt",
+    [DISPLAY_RTBBS_FILE_COPIED]="notices/file-copied.txt",
+    [DISPLAY_RTBBS_BOARD_ACCESS_HEADING]="reports/board-access-heading.txt",
+    [DISPLAY_RTBBS_BOARD_ACCESS_ROW]="reports/board-access-row.txt",
     [DISPLAY_DOWNLOAD_HISTORY_HEADING]="reports/download-history-heading.txt",
     [DISPLAY_DOWNLOAD_HISTORY_ROW]="reports/download-history-row.txt",
     [DISPLAY_DOWNLOAD_STATS_HEADING]="reports/download-stats-heading.txt",
@@ -932,14 +958,19 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
     if(!strcmp(ui,"common"))return screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
     if(!strcmp(ui,"mmm"))return screen==DISPLAY_TALK_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_ONLINE_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_FILE_BOARD_GUIDE_EDIT ||
+        (screen>=DISPLAY_RTBBS_FILE_COPIED && screen<=DISPLAY_RTBBS_BOARD_ACCESS_ROW) ||
+        (screen>=DISPLAY_DOWNLOAD_HISTORY_HEADING && screen<=DISPLAY_DOWNLOAD_FOOTER) ||
         (screen>=DISPLAY_ACTIVITY_LOG_HEADING && screen<=DISPLAY_ACTIVITY_STATS) ||
         screen==DISPLAY_BOARD_HISTORY_HEADING || screen==DISPLAY_BOARD_HISTORY_ROW ||
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
     if(!strcmp(ui,"wwiv"))return screen==DISPLAY_READER_MENU || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_MAIL_MENU;
-    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_ARTICLE_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
+    if(!strcmp(ui,"wani-bbs"))return (screen>=DISPLAY_WANI_SIGNATURE_INSERT_FAILED && screen<=DISPLAY_WANI_SIGNATURE_MANUAL) ||
+        (screen>=DISPLAY_AUTH_PASSWORD_CURRENT && screen<=DISPLAY_AUTH_PASSWORD_CONFIRM) ||
+        screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED || screen==DISPLAY_AUTH_PASSWORD_CHANGED ||
+        (screen>=DISPLAY_ARTICLE_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||
         screen==DISPLAY_READER_HEADING || (screen>=DISPLAY_WANI_TOPIC_HEADING && screen<=DISPLAY_WANI_TOPIC_NUMBER) ||
         (screen>=DISPLAY_WANI_INDEX_END && screen<=DISPLAY_WANI_MANAGE_FAILED) ||
         (screen>=DISPLAY_WANI_SEQUENCE_POSITION && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
@@ -948,7 +979,10 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_NET_LOGIN_DETAIL || (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
+    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_NET_ID_PROMPT) ||
+        screen==DISPLAY_NET_TOPIC_ROW || screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
+        (screen>=DISPLAY_AUTH_PASSWORD_CURRENT && screen<=DISPLAY_AUTH_PASSWORD_CONFIRM) ||
+        screen==DISPLAY_NET_LOGIN_DETAIL || (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
         screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_BODY_PROMPT ||
         screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_DIALOG_MAIL_TO || screen==DISPLAY_FILE_DESCRIPTION ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_READER_PROMPT ||

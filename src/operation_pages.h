@@ -61,7 +61,8 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_FILE_BOARD_INFO,
     OPERATION_PAGE_MAIL_DRAFT,
     OPERATION_PAGE_BOARD_HISTORY,
-    OPERATION_PAGE_BOARD_SETTINGS
+    OPERATION_PAGE_BOARD_SETTINGS,
+    OPERATION_PAGE_BOARD_ACCESS
 } OperationPageKind;
 /* Retain the successful vault selection alongside its authorized page. */
 typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
@@ -80,6 +81,7 @@ typedef struct {
         OperationMailDraft mail_draft;
         CatalogConfig board_settings;
         CatalogHistory board_history;
+        BoardAccessPage board_access;
         MemberPage members;
         MemberProfilePage profiles;
         MemberProfile profile;

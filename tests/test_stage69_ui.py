@@ -21,7 +21,10 @@ def run(binary,ctl):
   auth(a,'admin',True);auth(b,'bob',True)
   today=datetime.datetime.now(datetime.timezone.utc).strftime('%m-%d');assert cmd(b,'PROFILESET BIRTHDAY 2000-'+today)==b'PROFILE SAVED'
   a.close();b.close();s.close();admins.write_text('1\n')
-  s=Server(binary,notes,members=users,vault=v,admins=admins,menu=True,telnet=True,language='en',options=['--login-text-dir',str(p)])
+  local=p/'local';receipt=local/'ui/rtbbs/en/notices/file-copied.txt'
+  receipt.parent.mkdir(parents=True);receipt.write_text('Copy receipt ${ROW_PARENT_ID} -> ${ITEM_ID}\n',encoding='utf8')
+  s=Server(binary,notes,members=users,vault=v,admins=admins,menu=True,telnet=True,language='en',
+           options=['--login-text-dir',str(p),'--display-local-dir',str(local)])
   a,b=Telnet(s.port),Telnet(s.port)
   def ui(c,text):return c.cmd(text,b'> ')
   try:
@@ -44,7 +47,7 @@ def run(binary,ctl):
    assert b'readme.txt' in ui(a,'L');selected=ui(a,'1');assert b'T:view' in selected and b'file description' in selected,selected
    assert b'BATCH FILE 1 PENDING' in ui(a,'b');ui(a,'0')
    ui(a,'B');assert b'BATCH FILE 1 PENDING' in ui(a,'L');ui(a,'C');result=ui(a,'N');assert b'BATCH' in result
-   ui(a,'M');result=ui(a,'target');assert b'FILE COPIED 1 2' in result,result
+   ui(a,'M');result=ui(a,'target');assert b'Copy receipt 1 -> 2' in result,result
    assert b'BATCH COPY 1 DONE' in ui(a,'L');ui(a,'0');ui(a,'MENU')
    ui(a,'BUFFER');ui(a,'/EDITOR LINE');ui(a,'A');ui(a,'one needle needle');ui(a,'two needle');ui(a,'three needle');ui(a,'//')
    result=ui(a,'S2-2 needle');assert b'Matches: 1' in result and b'one needle' not in result,result

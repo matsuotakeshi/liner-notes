@@ -55,7 +55,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
             snprintf(out+used,size-used,"END CHILDREN NEXT %u\r\n",page.next);return;
         }
     }
-    if(op==VAULT_CMD_COPY) { r=vault_manage_copy(store,&p,id,!strcmp(argument,"-")?"":argument,&e);if(r==VAULT_OK) { f->file_copied=1;snprintf(out,size,"FILE COPIED %u %u\r\n",id,e.id);return; } }
+    if(op==VAULT_CMD_COPY) { r=vault_manage_copy(store,&p,id,!strcmp(argument,"-")?"":argument,&e);if(r==VAULT_OK) { f->file_copied=1;f->copied_source=id;f->copied_destination=e.id;snprintf(out,size,"FILE COPIED %u %u\r\n",id,e.id);return; } }
     if(op==VAULT_CMD_MATCH) {
         char category[49];const char *pattern=argument,*scope=NULL,*bar=strchr(argument,'|');
         if(bar) { size_t length=(size_t)(bar-argument);if(!length || length>48) { (f->failed=1,snprintf(out,size,"ERR vault syntax\r\n"));return; }memcpy(category,argument,length);category[length]=0;if(!strcmp(category,"-"))category[0]=0;scope=category;pattern=bar+1; }

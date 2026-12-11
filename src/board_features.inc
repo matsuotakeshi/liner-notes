@@ -140,6 +140,7 @@ static void board_policy_execute(const BoardRequest *q,uint32_t b,BoardResult *r
     if(q->action=='A') {
         BoardAccessPage page;result=catalog_access_page(&actor,b,q->cursor,&page);
         if(result!=CATALOG_CORE_OK) { board_policy_result(result,r);return; }
+        OPERATION_PAGE(r,BOARD_ACCESS,board_access,page);
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"BOARDACCESS %u\r\n",b);
         for(unsigned i=0;i<page.count;i++) {
             const BoardAccessRecord *row=&page.rows[i];

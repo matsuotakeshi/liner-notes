@@ -1786,7 +1786,20 @@ def check_activity_and_reading(root):
             auth(client, "operator")
             client.send(b"SIGOP 1 3\n")
             assert client.line() == b"SIGOP SET 1 3"
+            client.send(b"BOARDOPTIONS 1 BOARD 1 0 0 12\n")
+            assert client.line() == b"BOARD OPTIONS SAVED"
+            from test_board import read
+            for _ in range(9):
+                read(client, 1)
     assets = {
+        "rtbbs/en/reports/board-access-heading.txt": "Board access fixture ${LIST_PARENT}\n",
+        "rtbbs/en/reports/board-access-row.txt": "Access ${ITEM_ID} by ${ROW_PARENT_ID}\n",
+        "net-cock/en/notices/net-mode-saved.txt": "Mode saved fixture\n",
+        "net-cock/en/notices/net-mode-usage.txt": "Mode usage fixture\n",
+        "net-cock/en/lists/topic-row.txt": "Message ${ITEM_ID} by ${ROW_AUTHOR}: ${ROW_DESCRIPTION}\n",
+        "wani-bbs/en/notices/password-current.txt": "Current fixture [${USER_NAME}]> @IF IS_MEMBER@@ENDIF@",
+        "wani-bbs/en/notices/password-change-failed.txt": "Change rejected fixture\n",
+        "wani-bbs/en/notices/signature-auto.txt": "Automatic signature fixture\n",
         "rtbbs/en/reports/userlog-heading.txt": "Event report fixture\n",
         "rtbbs/en/reports/userlog-row.txt": "Event ${REPORT_EVENT}, member ${REPORT_MEMBER}\n",
         "rtbbs/en/reports/usertable-heading.txt": "Session report ${REPORT_TIMEZONE}\n",
@@ -1828,6 +1841,12 @@ def check_activity_and_reading(root):
                 client.until()
                 client.cmd("LOGIN " + name, b"> ")
                 client.cmd(PASSWORD)
+                access = client.cmd("BOARDACCESS 1")
+                if member == 1:
+                    assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, access
+                    assert b"Access 1 by 1" in client.cmd("+")
+                else:
+                    assert b"Administrator privileges are required." in access and b"fixture" not in access, access
                 log = client.cmd("USERLOG")
                 assert b"Event report fixture" in log and f", member {member}".encode() in log, log
                 sessions = client.cmd("USERTABLE")
@@ -1860,7 +1879,11 @@ def check_activity_and_reading(root):
         header = client.cmd("1", b"Read> ")
         assert b"Header 1: Workshop article by operator" in header and b"A line to save." not in header, header
         client.cmd("Q", b"Menu> ")
-        client.cmd("MODE COMMAND", b"> ")
+        assert b"Mode saved fixture" in client.cmd("MODE COMMAND", b"> ")
+        assert b"Mode usage fixture" in client.cmd("MODE", b"> ")
+        client.cmd("TOPIC -W Literal ${USER_NAME}", b"> ")
+        topic = client.cmd("TOPIC ALL", b"> ")
+        assert b"Message 1 by viewer: Literal ${USER_NAME}" in topic, topic
         client.cmd("BSET 1 Y", b"> ")
         subscriptions = client.cmd("BSET LIST", b"> ")
         assert b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
@@ -1872,6 +1895,13 @@ def check_activity_and_reading(root):
         assert b"Public welcome fixture" in client.cmd("?", b"Login> ")
         client.cmd("login viewer", b"Password> ")
         assert b"Location /> " in client.cmd(PASSWORD, b"/> ")
+        assert b"Automatic signature fixture" in client.cmd("signature -a", b"/> ")
+        secret = client.cmd("passwd", b"[]> ")
+        assert b"Current fixture []> " in secret and b"viewer" not in secret, secret
+        client.cmd(PASSWORD, b"New password> ")
+        client.cmd("temporary-value-123", b"Confirm password> ")
+        rejected = client.cmd("different-value-456", b"/> ")
+        assert b"Change rejected fixture" in rejected and b"different-value-456" not in rejected, rejected
         assert b"Management restricted fixture" in client.cmd("manage", b"/> ")
         client.cmd("b", b"/board> ")
         assert b"Board directory fixture" in client.cmd("?", b"/board> ")

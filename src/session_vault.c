@@ -210,10 +210,17 @@ int session_impl_vault_children_result(Session *s,const BoardResult *completion,
     return 0;
 }
 
+static int copy_receipt(Session *s,const OperationFeedback *feedback) {
+    if(!feedback->file_copied || !session_rtbbs_display_available(s))return 0;
+    const DisplayListRow row={.id=feedback->copied_destination,.parent=feedback->copied_source};
+    session_display_menu_or_notice(s,DISPLAY_RTBBS_FILE_COPIED,&(DisplayMenuView){.row=&row});
+    return 1;
+}
+
 int session_impl_batch_copy_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(rtbbs(s)->files.batch_copying) {
-        session_impl_queue_text(s,completion->text);
+        if(!copy_receipt(s,&completion->feedback))session_impl_queue_text(s,completion->text);
         if(!completion->feedback.file_copied) { rtbbs(s)->files.batch_copying=0;session_impl_prompt(s);return 1; }
         uint32_t next=batch_copy_complete(&rtbbs(s)->files.batch);
         if(next) { BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_COPY;q.number=next;strcpy(q.body,rtbbs(s)->files.batch.copy_path);session_impl_submit(s,&q); }
@@ -225,6 +232,7 @@ int session_impl_batch_copy_result(Session *s,const BoardResult *completion,uint
 
 int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
+    if(copy_receipt(s,&completion->feedback)) { session_impl_prompt(s);return 1; }
     if(completion->feedback.batch_match) {
         BatchIds selected={.count=completion->feedback.count};memcpy(selected.ids,completion->feedback.ids,sizeof(selected.ids));batch_replace(&rtbbs(s)->files.batch,&selected);
         char ids[192],text[384];if(!batch_format_ids(&selected,ids,sizeof(ids))) { session_abort(s);return 1; }
@@ -237,7 +245,8 @@ int session_impl_vault_edit_result(Session *s,const BoardResult *completion,uint
     }
     if(completion->feedback.file_guide) { memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='Y';rtbbs(s)->editor.draft.action=VAULT_CMD_BOARDGUIDE;
         snprintf(rtbbs(s)->editor.draft.title,sizeof(rtbbs(s)->editor.draft.title),"%s",completion->draft_title);snprintf(rtbbs(s)->editor.draft.body,sizeof(rtbbs(s)->editor.draft.body),"%s",completion->draft_body);
-        if(!session_display_emit(s,DISPLAY_FILE_BOARD_GUIDE_EDIT))
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_FILE_BOARD_GUIDE_EDIT,NULL);
+        else
             session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
                 "ファイルボード案内文を編集します。/SAVE で保存。\r\n":"Edit file-board guide. /SAVE to save.\r\n");
         rtbbs(s)->editor.editing=1;rtbbs(s)->editor.editor_input=0;rtbbs(s)->editor.editor_at=1;session_impl_undo_clear(s);session_impl_prompt(s);return 1; }

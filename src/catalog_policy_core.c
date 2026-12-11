@@ -70,6 +70,6 @@ CatalogOutcome catalog_access_page(const CatalogActor *actor,uint32_t board,uint
         if(!board_policy_repository_access_get(--index,&row))goto storage;
         if(row.board==board)out->rows[out->count++]=row;
     }
-    out->next=index>oldest?index+1:0;return CATALOG_CORE_OK;
+    out->board=board;out->next=index>oldest?index+1:0;return CATALOG_CORE_OK;
 storage:memset(out,0,sizeof(*out));return CATALOG_CORE_POLICY_STORAGE;
 }

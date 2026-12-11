@@ -66,13 +66,13 @@ int net_cock_prompt(Session *s) {
     case NC_TITLE_EDIT: prompt=DISPLAY_EDIT_ARTICLE_TITLE;break;
     case NC_SUBSCRIPTION: prompt=DISPLAY_NET_SUBSCRIBE_PROMPT;break;
     case NC_DELETE: prompt=DISPLAY_DELETE_CONFIRM;break;
-    case NC_PASSWORD_OLD: mmm_say(s,"Current password> ","現在のパスワード> ");return 1;
-    case NC_PASSWORD_NEW: mmm_say(s,"New password> ","新しいパスワード> ");return 1;
-    case NC_PASSWORD_CONFIRM: mmm_say(s,"Confirm password> ","新しいパスワードの確認> ");return 1;
+    case NC_PASSWORD_OLD: prompt=DISPLAY_AUTH_PASSWORD_CURRENT;break;
+    case NC_PASSWORD_NEW: prompt=DISPLAY_AUTH_PASSWORD_NEW;break;
+    case NC_PASSWORD_CONFIRM: prompt=DISPLAY_AUTH_PASSWORD_CONFIRM;break;
     case NC_MAIL_TO: prompt=DISPLAY_DIALOG_MAIL_TO;break;
     case NC_VAULT_UPLOAD: prompt=DISPLAY_FILE_DESCRIPTION;break;
     default:
-        if(!s->core.user) { session_impl_queue_text(s,"ID> ");return 1; }
+        if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_NET_ID_PROMPT,NULL);return 1; }
         if(u->in_batch)prompt=DISPLAY_FILE_BATCH_PROMPT;
         else if(u->input==NC_BOARD_SELECT)prompt=DISPLAY_BOARD_SELECT_PROMPT;
         else if(m->screen==OPEN_SCREEN || m->screen==INDEX_SCREEN)prompt=DISPLAY_READER_PROMPT;
@@ -401,7 +401,7 @@ static void password(Session *s,char *line) {
         if(action==PASSWORD_CHANGE) {
             OperationRequest *q=mmm_request(s,'k');
             if(q) { strcpy(q->password,u->old_password);strcpy(q->new_password,u->new_password);mmm_submit(s,q,JOB_NET_OPERATION); }
-        } else if(action!=PASSWORD_CANCEL)invalid(s);
+        } else if(action!=PASSWORD_CANCEL)session_display_menu_or_notice(s,DISPLAY_AUTH_PASSWORD_CHANGE_FAILED,NULL);
         u->input=NC_IDLE;
         OPENSSL_cleanse(u->old_password,sizeof(u->old_password));
         OPENSSL_cleanse(u->new_password,sizeof(u->new_password));
@@ -548,7 +548,7 @@ static void list_peers(Session *s) {
                                peer->name,peer->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
         session_menu_wrap(s,text);
     }
-    if(!u->peer_count)mmm_say(s,"No other connections.\r\n","他の接続者はいません。\r\n");
+    if(!u->peer_count)session_display_menu_or_notice(s,DISPLAY_NET_EMPTY_PEERS,NULL);
 }
 
 static void private_line(Session *s,char *arg) {
@@ -567,7 +567,7 @@ static void private_line(Session *s,char *arg) {
             return;
         }
     }
-    mmm_say(s,"Use .L to select a current line.\r\n",".L で現在の回線番号を確認してください。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_NET_LINE_HELP,NULL);
 }
 
 static void chat_line(Session *s,char *line) {
@@ -621,7 +621,7 @@ static void topic(Session *s,char *arg) {
     else if(same(c.word,"MORE") && u->topic_next)topic_request(s,u->topic_mode,u->topic_next,NULL);
     else if(same(c.word,"-W") && *c.argument)topic_request(s,TOPIC_POST,0,c.argument);
     else if(same(c.word,"-D") && mmm_number(c.argument,&id))topic_request(s,TOPIC_DELETE,id,NULL);
-    else mmm_say(s,"TOPIC [ALL|MORE|-W TEXT|-D ID]\r\n","TOPIC [ALL 履歴|MORE 続き|-W 本文|-D 番号]\r\n");
+    else session_display_menu_or_notice(s,DISPLAY_NET_TOPIC_USAGE,NULL);
 }
 
 static void find_article(Session *s,char *arg) {
@@ -644,7 +644,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
         break;
     case NC_MODE:
         if(same(arg,"MENU") || same(arg,"COMMAND"))operation(s,NET_SET_MODE,same(arg,"COMMAND"),0);
-        else if(!*arg)mmm_say(s,"MODE MENU | MODE COMMAND\r\n","MODE MENU（番号）/ MODE COMMAND（コマンド）\r\n");
+        else if(!*arg)session_display_menu_or_notice(s,DISPLAY_NET_MODE_USAGE,NULL);
         else invalid(s);
         break;
     case NC_BSET: subscribe(s,arg);break;
@@ -685,7 +685,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
         if(same(arg,"NOTIFY ON") || same(arg,"NOTIFY OFF")) {
             char on[]="on",off[]="off";
             mmm_ui_mail_command(s,"notify",same(arg,"NOTIFY ON")?on:off);
-        } else mmm_say(s,"MBSET NOTIFY ON|OFF (notifications).\r\n","MBSET NOTIFY ON|OFF（通知設定）\r\n");
+        } else session_display_menu_or_notice(s,DISPLAY_NET_NOTIFY_USAGE,NULL);
         break;
     case NC_CHAT: case NC_CON: mmm_chat_request(s,'J',0,"");break;
     case NC_COFF: chat_leave(s->core.id);m->chatting=0;home(s);break;
@@ -709,7 +709,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
     case NC_PASS: if(!*arg)u->input=NC_PASSWORD_OLD;else invalid(s);break;
     case NC_VERSION: session_impl_queue_text(s,"Liner Notes | NET-COCK style\r\n");break;
     case NC_CLS: session_impl_queue_text(s,"\033[2J\033[H");break;
-    case NC_JOIN: mmm_say(s,"Log out before applying for a new account.\r\n","入会申請の前にログアウトしてください。\r\n");break;
+    case NC_JOIN: session_display_menu_or_notice(s,DISPLAY_NET_JOIN_HINT,NULL);break;
     case NC_GAMES:
         if(!*arg || mmm_number(arg,&id))mmm_games(s,*arg?id:0);
         else invalid(s);
@@ -733,7 +733,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
         session_ui_menu_hint(s);
         break;
     case NC_HELP: net_cock_help(s,arg);break;
-    default: mmm_say(s,"Command unavailable in this profile.\r\n","このプロファイルでは利用できない操作です。\r\n");break;
+    default: session_display_menu_or_notice(s,DISPLAY_NET_UNAVAILABLE,NULL);break;
     }
 }
 
@@ -862,7 +862,7 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
     NetCockUi *u=nc(s);
     if(r->service_action==NET_MODE || r->service_action==NET_SET_MODE) {
         u->mode=r->service_number!=0;u->restore_mode=0;
-        if(r->service_action==NET_SET_MODE)mmm_say(s,"Mode saved.\r\n","モードを保存しました。\r\n");
+        if(r->service_action==NET_SET_MODE)session_display_menu_or_notice(s,DISPLAY_NET_MODE_SAVED,NULL);
         net_cock_menu(s,0);
     } else if(r->service_action==NET_LOOKUP && r->service_number) {
         char id[16];snprintf(id,sizeof(id),"#%u",r->service_number);choose_board(s,id,u->write_board);
@@ -892,22 +892,22 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
     } else if(r->service_action==NET_SUBSCRIBE && u->input==NC_SUBSCRIPTION) {
         operation(s,NET_SUBSCRIPTION_NEXT,u->subscription_board,0);
     } else if(r->service_action==NET_WITHDRAW) {
-        mmm_say(s,"Message withdrawn.\r\n","メッセージを取り消しました。\r\n");next_article(s);
-    } else mmm_say(s,"Setting saved.\r\n","設定を保存しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_NET_WITHDRAWN,NULL);next_article(s);
+    } else session_display_menu_or_notice(s,DISPLAY_NET_SETTING_SAVED,NULL);
 }
 
 static void topic_result(Session *s,const ConferenceReply *r) {
     NetCockUi *u=nc(s);
-    if(r->action==TOPIC_POST)mmm_say(s,"Topic posted.\r\n","伝言を書き込みました。\r\n");
-    else if(r->action==TOPIC_DELETE)mmm_say(s,"Topic deleted.\r\n","伝言を削除しました。\r\n");
+    if(r->action==TOPIC_POST)session_display_menu_or_notice(s,DISPLAY_NET_TOPIC_POSTED,NULL);
+    else if(r->action==TOPIC_DELETE)session_display_menu_or_notice(s,DISPLAY_NET_TOPIC_DELETED,NULL);
     else if(r->action!=TOPIC_SEEN) {
         u->topic_next=r->next;u->topic_mode=r->action;
         for(unsigned i=0;i<r->count;i++) {
             const ConferenceLine *row=&r->rows.lines[i];
-            char text[656];snprintf(text,sizeof(text),"Topic #%u  %s\r\n%s\r\n",row->id,row->name,row->text);
-            session_impl_queue_text(s,text);
+            const DisplayListRow item={.id=row->id,.author=row->name,.description=row->text};
+            session_display_menu_or_notice(s,DISPLAY_NET_TOPIC_ROW,&(DisplayMenuView){.row=&item});
         }
-        if(!r->count)mmm_say(s,"No topic entries.\r\n","伝言はありません。\r\n");
+        if(!r->count)session_display_menu_or_notice(s,DISPLAY_NET_TOPIC_EMPTY,NULL);
         if(r->action==TOPIC_UNREAD && r->count && s->core.active && !s->core.closing)
             topic_request(s,TOPIC_SEEN,r->position,NULL);
     }
@@ -961,11 +961,11 @@ void net_cock_result(Session *s,MmmJob job,const OperationResult *r,SessionResul
             mmm_clear_composition(m);m->note_board=r->board;m->note_draft_revision=r->draft_revision;
             m->post_parent=r->draft_parent;
             strcpy(m->title,r->draft_title);strcpy(m->body,r->draft_body);m->input=INPUT_EDITOR;
-        } else mmm_say(s,"No article draft.\r\n","記事の下書きはありません。\r\n");
+        } else session_display_menu_or_notice(s,DISPLAY_NET_DRAFT_EMPTY,NULL);
         break;
     case JOB_NET_DRAFT_SAVE:
         mmm_clear_composition(m);m->input=INPUT_NONE;
-        mmm_say(s,"Draft saved.\r\n","下書きを保存しました。\r\n");break;
+        session_display_menu_or_notice(s,DISPLAY_NET_DRAFT_SAVED,NULL);break;
     case JOB_MAIL:
         if(content && content->kind==2) { u->selected=u->last_read=content->id;u->parent=content->parent; }
         else if(r->mail_action=='D')u->selected=0;

@@ -1,0 +1,2 @@
+伝言 #${ITEM_ID}  ${ROW_AUTHOR}
+${ROW_DESCRIPTION}
