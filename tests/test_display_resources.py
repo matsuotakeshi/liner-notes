@@ -2024,9 +2024,11 @@ def check_custom_panels(root):
                     reply = client.cmd("?", prompt)
                 assert f"Local {profile}".encode() in reply and b"Commands" in reply, reply
                 if profile == "mmm":
-                    client.cmd("TOPIC -W Keep ${ITEM_ID} literal", prompt)
-                    topic = client.cmd("TOPIC ALL", prompt)
-                    assert b"Local topic #" in topic and b"from visitor: Keep ${ITEM_ID} literal" in topic, topic
+                    client.cmd("TOPIC -W Keep ${ITEM_ID} literal", b"Topic posted.\r\n")
+                    client.until(prompt)
+                    topic = client.cmd("TOPIC ALL", b"from visitor: Keep ${ITEM_ID} literal")
+                    assert b"Local topic #" in topic, topic
+                    client.until(prompt)
                     reply = client.cmd("mail", b"MAIL>> ")
                     if b"Site mailbox" not in reply:
                         reply = client.cmd("?", b"MAIL>> ")
