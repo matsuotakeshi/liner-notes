@@ -429,3 +429,5 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 同じOSユーザーで直接起動する従来型Door、任意のゲーム、外部consumerの一律適用は未検証です。
 
 一般Door隔離は、root管理の `door-isolation.json` に `"route": "shared"` と `catalog` を指定して、BBSと起動サービスで同じ `doors.conf` を使用します。`broker_config` は一般Doorの構成に含めません。[設定例とサービス有効化](external-games.md#shared-door-isolation)
+
+局固有の panels/ は同じUI・言語の配布メニューより優先する。同じ局固有ディレクトリに対応する自由形式の menus/ と枠付きの panels/ が両方ある場合は menus/ を使う。MMMのメールと保管庫では60桁未満用のパネルも個別に編集できる。

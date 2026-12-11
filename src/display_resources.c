@@ -169,6 +169,36 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_DIALOG_VS_NEWS_COMPLETE]="notices/vs-news-complete.txt",
     [DISPLAY_DIALOG_VS_SIGN_IN]="notices/vs-sign-in.txt",
     [DISPLAY_DIALOG_WWIV_NEWS_COMPLETE]="notices/wwiv-news-complete.txt",
+    [DISPLAY_MASH_COMMAND_LIST]="menus/command-list.txt",
+    [DISPLAY_PROFILE_FIELD_INPUT]="menus/profile-field-input.txt",
+    [DISPLAY_PROFILE_VALUE_INPUT]="menus/profile-value-input.txt",
+    [DISPLAY_PROFILE_TARGET_INPUT]="menus/profile-target-input.txt",
+    [DISPLAY_PROFILE_NEXT_INPUT]="menus/profile-next-input.txt",
+    [DISPLAY_PROFILE_FIELD_ROW]="lists/profile-field.txt",
+    [DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS]="headings/erika-k-active-connections.txt",
+    [DISPLAY_HEADING_ERIKA_K_ACCESS_LOG]="headings/erika-k-access-log.txt",
+    [DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS]="headings/erika-k-forum-boards.txt",
+    [DISPLAY_HEADING_ERIKA_K_BOARD_MAP]="headings/erika-k-board-map.txt",
+    [DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS]="headings/erika-k-boards-forums.txt",
+    [DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS]="headings/erika-k-unread-threads.txt",
+    [DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX]="headings/erika-k-base-article-index.txt",
+    [DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX]="headings/erika-k-electronic-mail-index.txt",
+    [DISPLAY_HEADING_VS_VS_SENT_MAIL]="headings/vs-vs-sent-mail.txt",
+    [DISPLAY_HEADING_VS_VS_INBOX]="headings/vs-vs-inbox.txt",
+    [DISPLAY_HEADING_VS_VS_MAIL_MESSAGE]="headings/vs-vs-mail-message.txt",
+    [DISPLAY_HEADING_VS_VS_FILES_FOUND]="headings/vs-vs-files-found.txt",
+    [DISPLAY_HEADING_VS_VS_FILE_DETAILS]="headings/vs-vs-file-details.txt",
+    [DISPLAY_HEADING_NET_COCK_CONNECTION_LIST]="headings/net-cock-connection-list.txt",
+    [DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD]="headings/net-cock-net-cock-program-board.txt",
+    [DISPLAY_HEADING_NET_COCK_INBOX]="headings/net-cock-inbox.txt",
+    [DISPLAY_HEADING_NET_COCK_SENT_MAIL]="headings/net-cock-sent-mail.txt",
+    [DISPLAY_HEADING_VS_VS_MESSAGE_TITLES]="headings/vs-vs-message-titles.txt",
+    [DISPLAY_HEADING_VS_VS_CONNECTIONS]="headings/vs-vs-connections.txt",
+    [DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS]="headings/wwiv-wwiv-message-boards.txt",
+    [DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES]="headings/wwiv-wwiv-message-titles.txt",
+    [DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS]="headings/wwiv-wwiv-today-s-connections.txt",
+    [DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES]="headings/wwiv-wwiv-pds-directories.txt",
+    [DISPLAY_HEADING_WWIV_WWIV_PDS_FILES]="headings/wwiv-wwiv-pds-files.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1179,12 +1209,12 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_PEERS_FOOTER || screen==DISPLAY_EXTENSIONS_MENU;
     if(!strcmp(ui,"mmm"))return panel_definition(screen) || screen==DISPLAY_MMM_SETTINGS_HELP || screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_READER_MENU || screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"mash"))return screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
+    if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_COMMAND_LIST || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_MENU || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_PROFILE_FIELD_INPUT && screen<=DISPLAY_PROFILE_FIELD_ROW) || screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_FILE_ACTION || screen==DISPLAY_FILE_DESCRIPTION || screen==DISPLAY_FILE_DELETE ||
         screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_BATCH_FILE_ID || screen==DISPLAY_BATCH_MATCH ||
         screen==DISPLAY_BATCH_CLEAR || screen==DISPLAY_BATCH_COPY || screen==DISPLAY_VAULT_DATE ||
         screen==DISPLAY_VAULT_DOWNLOAD || screen==DISPLAY_VAULT_UPLOAD || screen==DISPLAY_TRANSFER_PROTOCOL ||
@@ -1198,7 +1228,15 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_HISTORY_FOOTER || screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
         screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
         screen==DISPLAY_RTBBS_MAIL_ATTACHED;
-    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
+    if(!strcmp(ui,"erika-k"))return screen==DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS ||
+        screen==DISPLAY_HEADING_ERIKA_K_ACCESS_LOG ||
+        screen==DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS ||
+        screen==DISPLAY_HEADING_ERIKA_K_BOARD_MAP ||
+        screen==DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS ||
+        screen==DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS ||
+        screen==DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX ||
+        screen==DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX ||
+        screen==DISPLAY_MAIN_MENU || screen==DISPLAY_APPEND_PROMPT || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_PROMPT || screen==DISPLAY_AUTH_PASSWORD_CONFIRM ||
         screen==DISPLAY_AUTH_PASSWORD_CURRENT || screen==DISPLAY_AUTH_PASSWORD_NEW ||
         screen==DISPLAY_AUTH_PASSWORD_PROMPT || screen==DISPLAY_BOARD_AREA_PROMPT ||
@@ -1219,7 +1257,12 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_SETTINGS_PROMPT || screen==DISPLAY_SIGN_IN_MENU ||
         screen==DISPLAY_TELEGRAM_MENU || screen==DISPLAY_TELEGRAM_PROMPT ||
         screen==DISPLAY_UI_HELP_DETAILS || screen==DISPLAY_VAULT_PROMPT;
-    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
+    if(!strcmp(ui,"wwiv"))return screen==DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS ||
+        screen==DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES ||
+        screen==DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
+        screen==DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES ||
+        screen==DISPLAY_HEADING_WWIV_WWIV_PDS_FILES ||
+        screen==DISPLAY_WWIV_TIME_LEFT || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_VAULT_PROMPT ||
         screen==DISPLAY_AUTH_PASSWORD_CONFIRM || screen==DISPLAY_AUTH_PASSWORD_CURRENT ||
         screen==DISPLAY_AUTH_PASSWORD_NEW || screen==DISPLAY_CHAT_MENU ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_DIALOG_MAIL_TO ||
@@ -1248,7 +1291,11 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_WANI_TRAVERSAL_HELP || screen==DISPLAY_WANI_TOPIC_HELP ||
         screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_BOARD_MENU;
-    if(!strcmp(ui,"net-cock"))return (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_ID_PROMPT) ||
+    if(!strcmp(ui,"net-cock"))return screen==DISPLAY_HEADING_NET_COCK_CONNECTION_LIST ||
+        screen==DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD ||
+        screen==DISPLAY_HEADING_NET_COCK_INBOX ||
+        screen==DISPLAY_HEADING_NET_COCK_SENT_MAIL ||
+        (screen>=DISPLAY_NET_EMPTY_PEERS && screen<=DISPLAY_ID_PROMPT) ||
         screen==DISPLAY_NET_TOPIC_ROW || screen==DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
         (screen>=DISPLAY_AUTH_PASSWORD_CURRENT && screen<=DISPLAY_AUTH_PASSWORD_CONFIRM) ||
         screen==DISPLAY_NET_LOGIN_DETAIL || (screen>=DISPLAY_NET_SCAN_BOARD && screen<=DISPLAY_NET_EXTENSIONS) ||
@@ -1266,7 +1313,14 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BOARD_LIST || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_GAMES_MENU ||
         screen==DISPLAY_SETTINGS_MENU || screen==DISPLAY_FILE_BATCH_MENU || screen==DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui,"vs") && (screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
+    return !strcmp(ui,"vs") && (screen==DISPLAY_HEADING_VS_VS_SENT_MAIL ||
+        screen==DISPLAY_HEADING_VS_VS_INBOX ||
+        screen==DISPLAY_HEADING_VS_VS_MAIL_MESSAGE ||
+        screen==DISPLAY_HEADING_VS_VS_FILES_FOUND ||
+        screen==DISPLAY_HEADING_VS_VS_FILE_DETAILS ||
+        screen==DISPLAY_HEADING_VS_VS_MESSAGE_TITLES ||
+        screen==DISPLAY_HEADING_VS_VS_CONNECTIONS ||
+        screen==DISPLAY_BOARD_AREA_PROMPT || screen==DISPLAY_BOARD_SELECT_PROMPT || screen==DISPLAY_CHAT_PROMPT ||
         screen==DISPLAY_DELETE_CONFIRM || screen==DISPLAY_EDITOR_CONFIRM_PROMPT || screen==DISPLAY_EDITOR_PROMPT ||
         screen==DISPLAY_FILE_BATCH_PROMPT || screen==DISPLAY_GAME_PROMPT || screen==DISPLAY_ID_PROMPT ||
         screen==DISPLAY_MAIL_PROMPT || screen==DISPLAY_MAIN_PROMPT || screen==DISPLAY_MANAGE_PROMPT ||
@@ -1370,18 +1424,26 @@ int display_resources_load_stock(DisplayResources **out,const char *program) {
     return 0;
 }
 
+/* A structured panel and its free-form menu are two representations of the
+ * same screen. Prefer the free-form menu at equal language and scope. */
 static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScreen screen,
-                                      size_t ui,const char *language,int local_only) {
+                                      DisplayScreen alternate,size_t ui,const char *language,
+                                      int local_only,int *selected_alternate) {
     char code[DISPLAY_LANGUAGE_SIZE];
     if(!display_language_select(catalog,language,code))strcpy(code,"en");
     for(;;) {
         size_t index=language_index(catalog,code),common=catalog->ui_count;
-        const DisplayResource *order[]={
-            slot(catalog,1,ui,index,screen),local_only?NULL:slot(catalog,0,ui,index,screen),
-            slot(catalog,1,common,index,screen),local_only?NULL:slot(catalog,0,common,index,screen)
-        };
-        for(size_t i=0;i<sizeof(order)/sizeof(*order);i++)
-            if(order[i] && order[i]->source)return order[i];
+        const size_t scopes[]={ui,common};
+        for(size_t scope=0;scope<2;scope++) {
+            for(int layer=1;layer>=local_only;layer--) {
+                const DisplayResource *primary=slot(catalog,(size_t)layer,scopes[scope],index,screen);
+                if(primary->source)return primary;
+                if(layer==1 && alternate!=DISPLAY_SCREEN_COUNT) {
+                    const DisplayResource *other=slot(catalog,(size_t)layer,scopes[scope],index,alternate);
+                    if(other->source) { *selected_alternate=1;return other; }
+                }
+            }
+        }
         char *parent=strrchr(code,'-');
         if(parent)*parent=0;
         else if(strcmp(code,"en"))strcpy(code,"en");
@@ -1389,12 +1451,22 @@ static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScr
     }
 }
 
+int display_resources_prefer_panel(const DisplayResources *catalog,DisplayScreen menu,DisplayScreen panel,
+                                   const char *profile,const char *language) {
+    if(!catalog || !panel_definition(panel))return 0;
+    size_t ui=0;
+    while(ui<catalog->ui_count && strcmp(catalog->uis[ui],profile))ui++;
+    int preferred=0;
+    resolve(catalog,menu,panel,ui,language,0,&preferred);
+    return preferred;
+}
+
 int display_resources_render(const DisplayResources *catalog,DisplayScreen screen,
                              const DisplayContext *view,char *out,size_t capacity) {
     if(!catalog || screen<0 || screen>=DISPLAY_SCREEN_COUNT)return 0;
     size_t ui=0;
     while(ui<catalog->ui_count && strcmp(catalog->uis[ui],view->ui))ui++;
-    const DisplayResource *item=resolve(catalog,screen,ui,view->language,view->local_only);
+    const DisplayResource *item=resolve(catalog,screen,DISPLAY_SCREEN_COUNT,ui,view->language,view->local_only,NULL);
     if(!item)return 0;
     DisplayValue values[FIELD_COUNT];
     fields(view,values);

@@ -148,7 +148,7 @@ int session_impl_profile_walk_result(Session *s,const BoardResult *completion,ui
         ListContinuation page={completion->feedback.page_found,completion->feedback.page_next};
         profile_walk_complete(&rtbbs(s)->reading.profile_walk,page.next);
         session_impl_queue_text(s,completion->text);
-        if(page.next) { rtbbs(s)->presentation.classic_input=CI_PROF_NEXT;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"次の会員:Enter / 0:終了 > ":"Next:Enter / 0:stop > "); }
+        if(page.next) { rtbbs(s)->presentation.classic_input=CI_PROF_NEXT;session_display_menu_or_notice(s,DISPLAY_PROFILE_NEXT_INPUT,NULL); }
         else session_impl_prompt(s);
         return 1;
     }

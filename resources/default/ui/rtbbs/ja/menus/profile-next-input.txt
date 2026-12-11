@@ -1,0 +1,1 @@
+次の会員:Enter / 0:終了 > @IF IS_MEMBER@@ENDIF@

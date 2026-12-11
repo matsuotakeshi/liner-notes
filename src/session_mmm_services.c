@@ -500,10 +500,10 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
         if(session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))return;
         if(wani_active(s))session_display_menu_or_notice(s,DISPLAY_DIALOG_WANI_MAIL_HEADING,NULL);
-        if(erika_active(s))session_menu_heading(s,"Electronic mail | Index","電子メール | 一覧");
+        if(erika_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_ELECTRONIC_MAIL_INDEX,NULL);
         if(vs_active(s)) {
-            if(m->mail_mode==MAIL_LIST_SENT)session_menu_heading(s,"VS | Sent mail","VS | 送信一覧");
-            else session_menu_heading(s,"VS | Inbox","VS | 受信一覧");
+            if(m->mail_mode==MAIL_LIST_SENT)session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_SENT_MAIL,NULL);
+            else session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_INBOX,NULL);
         }
         if(!mail->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_EMPTY,NULL);
         for(unsigned i=0;i<mail->count;i++) {
@@ -520,7 +520,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
             .recipient=item->recipient_name};
         char text[192];
         if(!session_display_emit_menu(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row})) {
-            if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
+            if(vs_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_MAIL_MESSAGE,NULL);
             snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
                      item->id,item->author,item->recipient_name,item->title);
             if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
@@ -619,7 +619,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         const VaultQueryFiles *files=&page->data.files;
         m->service_next=files->next;
         if(mmm_render_vault_files(s,files))return;
-        if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
+        if(vs_active(s))session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_FILES_FOUND,NULL);
         if(!files->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_FILES_EMPTY,NULL);
         for(size_t i=0;i<files->count;i++) {
             const VaultEntry *file=&files->rows[i];
@@ -650,7 +650,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
             char text[540];snprintf(text,sizeof(text),"#%u %u  %s (%s)\r\n%s\r\n",
                                      file->id,file->size,file->name,file->publisher,file->description);
             if(vs_active(s)) {
-                session_menu_heading(s,"VS | File details","VS | ファイル情報");
+                session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_FILE_DETAILS,NULL);
                 session_menu_wrap(s,text);
             } else session_impl_queue_text(s,text);
         }

@@ -541,7 +541,7 @@ static void list_peers(Session *s) {
         if(*peer->login && peer->connection!=s->core.id)u->peers[u->peer_count++]=*peer;
     }
     if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
-    session_menu_heading(s,"Connection list","回線一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_NET_COCK_CONNECTION_LIST,NULL);
     for(unsigned i=0;i<u->peer_count;i++) {
         const ChatPresenceRow *peer=&u->peers[i];
         char text[192];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",peer->connection,peer->login,
@@ -662,12 +662,12 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
     case NC_UI: mmm_ui_choose_profile(s,arg);break;
     case NC_PDS:
         m->screen=FILER_SCREEN;u->transfer_file=0;
-        session_menu_heading(s,"NET-COCK | Program board","NET-COCK | プログラムボード");
+        session_display_menu_or_notice(s,DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD,NULL);
         mmm_file_enter(s,arg);break;
     case NC_MREAD:
         m->screen=MAIL_SCREEN;u->selected=u->last_read=u->parent=0;
         if(!*arg) {
-            session_menu_heading(s,"Inbox","受信箱");
+            session_display_menu_or_notice(s,DISPLAY_HEADING_NET_COCK_INBOX,NULL);
             mmm_mail_list(s,MAIL_LIST_INBOX,0);
         }
         else if(!mmm_ui_mail_command(s,"read",arg))invalid(s);
@@ -679,7 +679,7 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
         break;
     case NC_MCHECK:
         m->screen=MAIL_SCREEN;
-        session_menu_heading(s,"Sent mail","送信済みメール");
+        session_display_menu_or_notice(s,DISPLAY_HEADING_NET_COCK_SENT_MAIL,NULL);
         mmm_mail_list(s,MAIL_LIST_SENT,0);break;
     case NC_MBSET:
         if(same(arg,"NOTIFY ON") || same(arg,"NOTIFY OFF")) {

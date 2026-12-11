@@ -545,7 +545,7 @@ static void board_page(Session *s,const ArticleBoardsPage *p) {
     WwivUi *u=wwiv_state(s);
     u->common.screen=MAIN_SCREEN;u->board_next=p->next;
     if(session_display_emit_boards(s,p,0,0))return;
-    session_menu_heading(s,"WWIV | Message boards","WWIV | 掲示板一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_MESSAGE_BOARDS,NULL);
     for(unsigned i=0;i<p->count;i++) {
         char row[104];
         snprintf(row,sizeof(row),"%4u : %s\r\n",p->rows[i].id,p->rows[i].title);
@@ -563,7 +563,7 @@ static void titles_result(Session *s,const ArticlePage *p) {
             .unread=(p->unread_mask&(1u<<i))!=0,.own=!strcmp(article->author,s->core.username)};
     }
     if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=p->next},rows,p->count))return;
-    session_menu_heading(s,"WWIV | Message titles","WWIV | 記事題名一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_MESSAGE_TITLES,NULL);
     for(unsigned i=0;i<p->count;i++) {
         const ArticleSummary *a=&p->rows[i];char row[156];
         snprintf(row,sizeof(row),"%5u %c%c %s  %s\r\n",a->id,
@@ -587,7 +587,7 @@ static void today_history(Session *s,const UserlogSessionPage *p) {
     time_t now=time(NULL);
     struct tm today;
     if(!calendar_time(now,&today))return;
-    session_menu_heading(s,"WWIV | Today's connections","WWIV | 本日の接続状況");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS,NULL);
     u->log_next=p->next;
     for(unsigned i=0;i<p->count;i++) {
         const UserlogSessionRow *item=&p->rows[i];time_t stamp=(time_t)item->login_at;

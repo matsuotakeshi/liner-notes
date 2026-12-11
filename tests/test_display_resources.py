@@ -1992,6 +1992,43 @@ for catalog in defaults.glob("**/en/messages.txt"):
     assert en_ids == notice_keys(catalog.parent.parent / "ja/messages.txt"), catalog
     seen.update(en_ids)
 assert guide_ids == seen, sorted(guide_ids ^ seen)
+def check_custom_panels(root):
+    board, members, site = root / "board", root / "members", root / "site"
+    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as raw:
+        auth(raw, "visitor", True)
+    profiles = (("mmm", "main", b"MAIN>> "), ("ktbbs", "kt-main", b"MAIN> "),
+                ("big-model", "big-main", b"BIG> "))
+    for profile, panel, _ in profiles:
+        items = "-~Actions\n" if profile == "ktbbs" else ""
+        put(site, f"ui/{profile}/en/panels/{panel}.txt", f"Local {profile}\n{items}H~Commands\n")
+    put(site, "ui/mmm/en/panels/mail.txt", "Site mailbox\nL~Messages\n")
+    for use_standard in (False, True):
+        options = ["--display-local-dir", str(site), "--ui-policy", "MEMBERS",
+                   "--ui-default", "rtbbs", "--ui-allow", "rtbbs,mmm,ktbbs,big-model"]
+        if use_standard:
+            options.extend(["--display-dir", str(defaults)])
+        with closing(Server(runtime, board, members=members, telnet=True, menu=True,
+                            language="en", options=options)) as server, closing(Client(server.port)) as client:
+            client.until()
+            resize(client, 80, 24)
+            client.cmd("LOGIN visitor", b"> ")
+            client.cmd(PASSWORD)
+            for profile, _, prompt in profiles:
+                reply = client.cmd(f"UI {profile}", prompt)
+                if f"Local {profile}".encode() not in reply:
+                    reply = client.cmd("?", prompt)
+                assert f"Local {profile}".encode() in reply and b"Commands" in reply, reply
+                if profile == "mmm":
+                    reply = client.cmd("mail", b"MAIL>> ")
+                    if b"Site mailbox" not in reply:
+                        reply = client.cmd("?", b"MAIL>> ")
+                    assert b"Site mailbox" in reply and b"Messages" in reply, reply
+                    client.cmd("/", prompt)
+            client.cmd("UI rtbbs", b"] > ")
+
+
+with tempfile.TemporaryDirectory(prefix="ln-panel-override-") as folder:
+    check_custom_panels(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-panel-syntax-") as folder:
     site = Path(folder)
     panel = "ui/mmm/en/panels/mail.txt"

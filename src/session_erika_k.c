@@ -164,7 +164,7 @@ static void connections(Session *s) {
     ErikaUi *u=erika_state(s);
     chat_presence(s->core.id,s->core.user,0,&u->connections);
     if(session_display_emit_peers(s,u->connections.rows,u->connections.count,0))return;
-    session_menu_heading(s,"Active connections","回線一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_ACTIVE_CONNECTIONS,NULL);
     for(unsigned i=0;i<u->connections.count;i++) {
         const ChatPresenceRow *row=&u->connections.rows[i];
         char text[210];
@@ -497,7 +497,7 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
         if(r->password_changed)session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_CHANGED,NULL);
         if(view.page && view.page->kind==OPERATION_PAGE_USERTABLE) {
             const UserlogSessionPage *page=&view.page->data.usertable;
-            session_menu_heading(s,"Access log","アクセス記録");
+            session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_ACCESS_LOG,NULL);
             u->activity_next=page->next;
             for(unsigned i=0;i<page->count;i++) {
                 const UserlogSessionRow *row=&page->rows[i];

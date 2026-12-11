@@ -39,8 +39,8 @@ void erika_boards(Session *s,const ArticleBoardsPage *page) {
     m->next=page->next;
     for(unsigned i=0;i<page->count;i++)m->rows[i]=page->rows[i].id;
     if(session_display_emit_boards(s,page,m->parent,u->map)) { erika_menu(s,1);return; }
-    if(!m->parent)session_menu_heading(s,u->map?"Board map":"Boards / Forums",u->map?"ボードマップ":"ボード／フォーラム");
-    else session_menu_heading(s,"Forum | Boards","フォーラム | ボード一覧");
+    if(!m->parent)session_display_menu_or_notice(s,u->map?DISPLAY_HEADING_ERIKA_K_BOARD_MAP:DISPLAY_HEADING_ERIKA_K_BOARDS_FORUMS,NULL);
+    else session_display_menu_or_notice(s,DISPLAY_HEADING_ERIKA_K_FORUM_BOARDS,NULL);
     for(unsigned i=0;i<page->count;i++) {
         const ArticleBoardRow *row=&page->rows[i];
         char text[200];
@@ -92,7 +92,7 @@ static void render_index(Session *s,const ArticleNotesPage *page) {
         erika_menu(s,1);
         return;
     }
-    session_menu_heading(s,u->unread?"Unread threads":"Base article index",u->unread?"未読のある記事":"ベース記事一覧");
+    session_display_menu_or_notice(s,u->unread?DISPLAY_HEADING_ERIKA_K_UNREAD_THREADS:DISPLAY_HEADING_ERIKA_K_BASE_ARTICLE_INDEX,NULL);
     for(unsigned i=0;i<page->count;i++) {
         const ArticleNoteRow *row=&page->rows[i];
         char date[32],text[215];

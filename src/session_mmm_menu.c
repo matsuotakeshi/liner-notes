@@ -133,21 +133,41 @@ void mmm_ui_choice_panel(Session *s,const char *const *names,unsigned count) {
     show_panel(s,DISPLAY_PANEL_SELECTOR,NULL,names,count);
 }
 
-int mmm_framed_menu(Session *s) {
-    int compact=terminal_dimensions(s->connection.columns,s->connection.rows).columns<60;
-    DisplayScreen screen;
+DisplayScreen mmm_native_panel(const Session *s) {
     const MmmUi *m=mmm_view(s);
-    switch(m->screen) {
-    case MAIN_SCREEN: screen=DISPLAY_PANEL_MAIN;break;
-    case NOTES_SCREEN: screen=DISPLAY_PANEL_BOARDS;break;
-    case BOARD_SCREEN: screen=DISPLAY_PANEL_BOARD;break;
-    case MAIL_SCREEN: screen=compact?DISPLAY_PANEL_MAIL_COMPACT:DISPLAY_PANEL_MAIL;break;
-    case FILER_SCREEN: screen=compact?DISPLAY_PANEL_FILES_COMPACT:DISPLAY_PANEL_FILES;break;
-    case TERM_SCREEN: screen=DISPLAY_PANEL_SETTINGS;break;
-    case CHAT_SCREEN: screen=DISPLAY_PANEL_CHAT;break;
-    case GAMES_SCREEN: screen=DISPLAY_PANEL_GAMES;break;
-    default:return 0;
+    if(ktbbs_active(s)) {
+        switch(m->screen) {
+        case MAIN_SCREEN:return DISPLAY_PANEL_KT_MAIN;
+        case BOARD_SCREEN:return DISPLAY_PANEL_KT_BOARD;
+        case FILER_SCREEN:return DISPLAY_PANEL_KT_FILE;
+        case CHAT_SCREEN:return DISPLAY_PANEL_KT_CHAT;
+        default:return DISPLAY_SCREEN_COUNT;
+        }
     }
+    if(s->ui_binding.active==session_ui_big_model()) {
+        if(m->screen==MAIN_SCREEN)return DISPLAY_PANEL_BIG_MAIN;
+        if(m->screen==TERM_SCREEN)return DISPLAY_PANEL_BIG_SETTINGS;
+        return DISPLAY_SCREEN_COUNT;
+    }
+    if(s->ui_binding.active!=session_ui_mmm())return DISPLAY_SCREEN_COUNT;
+    int compact=terminal_dimensions(s->connection.columns,s->connection.rows).columns<60;
+    switch(m->screen) {
+    case MAIN_SCREEN: return DISPLAY_PANEL_MAIN;
+    case NOTES_SCREEN: return DISPLAY_PANEL_BOARDS;
+    case BOARD_SCREEN: return DISPLAY_PANEL_BOARD;
+    case MAIL_SCREEN: return compact?DISPLAY_PANEL_MAIL_COMPACT:DISPLAY_PANEL_MAIL;
+    case FILER_SCREEN: return compact?DISPLAY_PANEL_FILES_COMPACT:DISPLAY_PANEL_FILES;
+    case TERM_SCREEN: return DISPLAY_PANEL_SETTINGS;
+    case CHAT_SCREEN: return DISPLAY_PANEL_CHAT;
+    case GAMES_SCREEN: return DISPLAY_PANEL_GAMES;
+    default:return DISPLAY_SCREEN_COUNT;
+    }
+}
+
+int mmm_framed_menu(Session *s) {
+    const MmmUi *m=mmm_view(s);
+    DisplayScreen screen=mmm_native_panel(s);
+    if(screen==DISPLAY_SCREEN_COUNT)return 0;
     const DisplayMenuView view={.reading={.children=m->board_has_children},
                                 .ui_choice=session_ui_menu_choice_available(s)};
     show_panel(s,screen,&view,NULL,0);

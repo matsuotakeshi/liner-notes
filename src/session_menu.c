@@ -124,7 +124,7 @@ void session_impl_command(Session *s,char *line) {
         uint32_t id;const char *tail;
         if(session_impl_number_arg(line,&id,&tail) && !*tail && id) { snprintf(mapped,sizeof(mapped),"DOOR %u",id);session_rtbbs_command(s,mapped);session_impl_prompt(s);return; }
         if(!strncmp(line,"DOOR ",5) || !strncmp(line,"LANG ",5) || !strcmp(line,"PING") || !strcmp(line,"QUIT") || !strcmp(line,"LOGOUT")) { session_rtbbs_command(s,line);session_impl_prompt(s);return; }
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"ゲーム番号、L（一覧）、0（主画面）を入力してください。\r\n":"Enter a game number, L (list), or 0 (main).\r\n");session_impl_prompt(s);return;
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_GAME_SELECT,NULL);session_impl_prompt(s);return;
     }
     if(session_impl_classic_commands(s,line))return;
     if(!strcmp(line,"+") && rtbbs(s)->reading.report.kind!=REPORT_NONE) {

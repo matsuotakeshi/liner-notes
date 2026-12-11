@@ -262,6 +262,11 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     return !local_only && display_resources_render(stock_menus,screen,&view,text,capacity);
 }
 
+int session_display_prefer_panel(const Session *s,DisplayScreen menu,DisplayScreen panel) {
+    const char *language=session_display_language(s,session_ui_snapshot(s).language);
+    return display_resources_prefer_panel(resources,menu,panel,session_ui_name(s),language);
+}
+
 int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                                 char *text,size_t capacity) {
     return render_menu(s,screen,menu,ansi,0,0,text,capacity);

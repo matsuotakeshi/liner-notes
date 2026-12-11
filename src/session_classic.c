@@ -69,8 +69,11 @@ static void classic_read(Session *s,int descending,uint32_t distance,int repeat)
 }
 
 static void profile_fields(Session *s,int search) {
-    char text[96];for(unsigned i=0;i<profile_form_count(search);i++) { snprintf(text,sizeof(text),"%u: %s\r\n",i+1,profile_form_field(i));session_impl_queue_text(s,text); }
-    rtbbs(s)->presentation.classic_input=search?CI_SEARCH_FIELD:CI_PROF_FIELD;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"項目番号 (0:戻る) > ":"Field (0:back) > ");
+    for(unsigned i=0;i<profile_form_count(search);i++) {
+        DisplayListRow row={.number=i+1,.title=profile_form_field(i)};
+        session_display_menu_or_notice(s,DISPLAY_PROFILE_FIELD_ROW,&(DisplayMenuView){.row=&row});
+    }
+    rtbbs(s)->presentation.classic_input=search?CI_SEARCH_FIELD:CI_PROF_FIELD;session_display_menu_or_notice(s,DISPLAY_PROFILE_FIELD_INPUT,NULL);
 }
 
 int session_impl_classic_input(Session *s,const char *line) {
@@ -79,7 +82,7 @@ int session_impl_classic_input(Session *s,const char *line) {
     if(!strcmp(line,"/CANCEL")) { rtbbs(s)->files.batch_screen=0;rtbbs(s)->files.file_selected=0;rtbbs(s)->reading.profile_walk.active=0;session_impl_emit(s,"CANCELLED\r\n");session_impl_prompt(s);return 1; }
     if(mode==CI_PROF_TARGET) {
         const char *end;uint32_t target=0;
-        if(*line && (!session_impl_number_arg(line,&target,&end) || *end)) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > ");return 1; }
+        if(*line && (!session_impl_number_arg(line,&target,&end) || *end)) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_display_menu_or_notice(s,DISPLAY_PROFILE_TARGET_INPUT,NULL);return 1; }
         profile_form_target(&rtbbs(s)->reading.profile_form,target);profile_fields(s,0);return 1;
     }
     if(mode==CI_PROF_NEXT) {
@@ -105,7 +108,7 @@ int session_impl_classic_input(Session *s,const char *line) {
         if(!strcmp(line,"0")) { session_impl_prompt(s);return 1; }uint32_t field;const char *end;
         if(!session_impl_number_arg(line,&field,&end) || *end || !profile_form_select(&rtbbs(s)->reading.profile_form,mode==CI_SEARCH_FIELD,field)) { profile_fields(s,mode==CI_SEARCH_FIELD);return 1; }
         rtbbs(s)->presentation.classic_input=mode==CI_SEARCH_FIELD?CI_SEARCH_VALUE:CI_PROF_VALUE;
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"内容 > ":"Value > ");return 1;
+        session_display_menu_or_notice(s,DISPLAY_PROFILE_VALUE_INPUT,NULL);return 1;
     }
     if(mode==CI_PROF_VALUE || mode==CI_SEARCH_VALUE) {
         ProfileFormRequest request=profile_form_request(&rtbbs(s)->reading.profile_form,mode==CI_SEARCH_VALUE);
@@ -337,7 +340,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         switch(key) {
         case 'L':action="PROFILES";break;case 'P':classic_ask(s,CI_PROFILE,MSG_CLASSIC_PROFILE);return 1;
         case 'S':profile_fields(s,1);return 1;
-        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(s->core.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > "); }else profile_fields(s,0);return 1;
+        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(s->core.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_display_menu_or_notice(s,DISPLAY_PROFILE_TARGET_INPUT,NULL); }else profile_fields(s,0);return 1;
         }
     }
     if(action)classic_run(s,action);

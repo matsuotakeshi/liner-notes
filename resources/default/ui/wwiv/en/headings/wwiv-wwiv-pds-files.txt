@@ -1,0 +1,2 @@
+WWIV | PDS files
+@RULE@

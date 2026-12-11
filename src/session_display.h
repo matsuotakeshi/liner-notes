@@ -7,6 +7,7 @@
 /* Configure once from Runtime before the event loop. */
 int session_display_configure(const SessionUiConfig *,const char *,const char *,int);
 void session_display_configure_stock(const char *program);
+int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
 int session_display_emit(Session *,DisplayScreen);
 void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);

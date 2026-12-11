@@ -1,0 +1,2 @@
+VS | File details
+@RULE@

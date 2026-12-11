@@ -114,8 +114,7 @@ static void help(Session *s,const char *topic) {
     (void)topic;
     mmm_menu(s,1);
     if(s->core.user && mmm_original_profile(s)) {
-        session_menu_wrap(s,mmm_local(s,"Number or command. / main, . up, COMMAND -? for syntax.",
-                                     "番号またはコマンド。/ 主メニュー、. 上へ、コマンド -? で書式。"));
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_MMM_HELPNAV,NULL);
         return;
     }
     if(s->core.user && is_mash(s) && mmm_view(s)->screen==MAIN_SCREEN)
@@ -617,7 +616,25 @@ static int mash_command(Session *s,const char *text) {
     if(input.command==MASH_UNKNOWN)return 0;
     const char *arg=input.argument;
     if(!strcmp(arg,"-?")) {
-        session_impl_queue_text(s,input.usage);session_impl_queue_text(s,"\r\n");
+        static const DisplayScreen usage[]={
+            [MASH_BBS]=DISPLAY_GUIDE_USAGE_MASH_BBS,
+            [MASH_SETUP]=DISPLAY_GUIDE_USAGE_MASH_SETUP,
+            [MASH_PROFILES]=DISPLAY_GUIDE_USAGE_MASH_PROFILES,
+            [MASH_MY_PROFILE]=DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE,
+            [MASH_WHO]=DISPLAY_GUIDE_USAGE_MASH_WHO,
+            [MASH_MAP]=DISPLAY_GUIDE_USAGE_MASH_MAP,
+            [MASH_MANUAL]=DISPLAY_GUIDE_USAGE_MASH_MANUAL,
+            [MASH_COMMANDS]=DISPLAY_GUIDE_USAGE_MASH_COMMANDS,
+            [MASH_OTHERS]=DISPLAY_GUIDE_USAGE_MASH_OTHERS,
+            [MASH_NEWS]=DISPLAY_GUIDE_USAGE_MASH_NEWS,
+            [MASH_SEQUENCER]=DISPLAY_GUIDE_USAGE_MASH_SEQUENCER,
+            [MASH_BYE]=DISPLAY_GUIDE_USAGE_MASH_BYE,
+            [MASH_WIRE]=DISPLAY_GUIDE_USAGE_MASH_WIRE,
+            [MASH_SYSOP]=DISPLAY_GUIDE_USAGE_MASH_SYSOP,
+            [MASH_VERSION]=DISPLAY_GUIDE_USAGE_MASH_VERSION,
+            [MASH_CHAT]=DISPLAY_GUIDE_USAGE_MASH_CHAT,
+        };
+        session_display_menu_or_notice(s,usage[input.command],NULL);
         return 1;
     }
     MmmUi *m=mmm_state(s);
@@ -681,9 +698,7 @@ static int mash_command(Session *s,const char *text) {
             session_display_menu_or_notice(s,DISPLAY_DIALOG_MASH_NAVIGATION,NULL);
             break;
         case MASH_COMMANDS:
-            session_impl_queue_text(s,"bbs / mail / filer / setup / pprof / whoami / who / map / manual / cmdlst\r\n"
-                                      "others / readnews [-n] / new [-n] / talk [-n] / chat / off / bye / sets / ! / $ / version\r\n"
-                                      "open / go / post / pfile / regsign / games (Liner Notes) / ui / COMMAND -?\r\n");
+            session_display_menu_or_notice(s,DISPLAY_MASH_COMMAND_LIST,NULL);
             break;
         default: return 0;
         }
@@ -705,9 +720,36 @@ static void command(Session *s,char *text) {
     if(s->core.user && m->screen!=MASH_OTHERS_SCREEN && mmm_service_line(s,text))return;
     MmmInput input=mmm_parse(text,s->core.user!=0);
     if(input.usage && input.command>MMM_AMBIGUOUS) {
-        const char *name,*usage;
-        mmm_command_help(input.command,&name,&usage);
-        session_impl_queue_text(s,usage);session_impl_queue_text(s,"\r\n");return;
+        static const DisplayScreen usage[]={
+            [MMM_LOGIN]=DISPLAY_GUIDE_USAGE_MMM_LOGIN,
+            [MMM_REGISTER]=DISPLAY_GUIDE_USAGE_MMM_REGISTER,
+            [MMM_OFF]=DISPLAY_GUIDE_USAGE_MMM_OFF,
+            [MMM_UI]=DISPLAY_GUIDE_USAGE_MMM_UI,
+            [MMM_LOGOUT]=DISPLAY_GUIDE_USAGE_MMM_LOGOUT,
+            [MMM_NOTES]=DISPLAY_GUIDE_USAGE_MMM_NOTES,
+            [MMM_GO]=DISPLAY_GUIDE_USAGE_MMM_GO,
+            [MMM_OPEN]=DISPLAY_GUIDE_USAGE_MMM_OPEN,
+            [MMM_POST]=DISPLAY_GUIDE_USAGE_MMM_POST,
+            [MMM_MAIL]=DISPLAY_GUIDE_USAGE_MMM_MAIL,
+            [MMM_FILER]=DISPLAY_GUIDE_USAGE_MMM_FILER,
+            [MMM_CHAT]=DISPLAY_GUIDE_USAGE_MMM_CHAT,
+            [MMM_TERM]=DISPLAY_GUIDE_USAGE_MMM_TERM,
+            [MMM_PROFILE]=DISPLAY_GUIDE_USAGE_MMM_PROFILE,
+            [MMM_GAMES]=DISPLAY_GUIDE_USAGE_MMM_GAMES,
+            [MMM_NEW]=DISPLAY_GUIDE_USAGE_MMM_NEW,
+            [MMM_SEQUENCER]=DISPLAY_GUIDE_USAGE_MMM_SEQUENCER,
+            [MMM_SCANLIST]=DISPLAY_GUIDE_USAGE_MMM_SCANLIST,
+            [MMM_BOARDLABEL]=DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL,
+            [MMM_DRAFT]=DISPLAY_GUIDE_USAGE_MMM_DRAFT,
+            [MMM_RETITLE]=DISPLAY_GUIDE_USAGE_MMM_RETITLE,
+            [MMM_WITHDRAW]=DISPLAY_GUIDE_USAGE_MMM_WITHDRAW,
+            [MMM_MANAGE]=DISPLAY_GUIDE_USAGE_MMM_MANAGE,
+            [MMM_PFILE]=DISPLAY_GUIDE_USAGE_MMM_PFILE,
+            [MMM_SIGNATURE]=DISPLAY_GUIDE_USAGE_MMM_SIGNATURE,
+            [MMM_TALK]=DISPLAY_GUIDE_USAGE_MMM_TALK,
+        };
+        session_display_menu_or_notice(s,usage[input.command],NULL);
+        return;
     }
     if(s->core.user && (m->screen==NOTES_SCREEN) && (!strcmp(text,"L") || !strcmp(text,"l"))) {
         if(m->next)mmm_ui_boards(s,m->next);
@@ -850,6 +892,7 @@ int mmm_custom_submenu(Session *s,MmmScreen screen) {
     DisplayMenuView view={.reading={.title=m->board_title,.children=m->board_has_children,
         .more=m->next!=0,.parent=screen==NOTES_SCREEN?m->parent!=0:m->note_parent!=0,
         .body=screen==OPEN_SCREEN},.conference_room=screen==TALK_SCREEN?m->conference_room:0};
+    if(session_display_prefer_panel(s,resource,mmm_native_panel(s)))return 0;
     if(mmm_display_submenu(s,resource,&view))return 1;
     return screen==INDEX_SCREEN && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view);
 }
@@ -861,6 +904,7 @@ int mmm_display_submenu(Session *s,DisplayScreen screen,const DisplayMenuView *v
 }
 
 int mmm_custom_main(Session *s) {
+    if(session_display_prefer_panel(s,DISPLAY_MAIN_MENU,mmm_native_panel(s)))return 0;
     if(!session_display_emit(s,DISPLAY_MAIN_MENU))return 0;
     mmm_extensions_hint(s);
     session_ui_menu_hint(s);

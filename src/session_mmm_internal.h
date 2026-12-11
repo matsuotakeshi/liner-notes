@@ -126,6 +126,7 @@ void mmm_off(Session *s,int skip);
 int mmm_service_line(Session *s,char *text);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
+DisplayScreen mmm_native_panel(const Session *);
 int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);

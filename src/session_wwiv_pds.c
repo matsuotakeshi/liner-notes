@@ -202,7 +202,7 @@ static void show_directories(Session *s,const VaultQueryBoards *boards) {
         rows[i]=(DisplayListRow){.number=u->dir_base+i+1,.title=*b->name?b->name:"/",.description=u->labels[i]};
     }
     if(session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,(DisplayListView){.next=boards->next},rows,boards->count))return;
-    session_menu_heading(s,"WWIV | PDS directories","WWIV | PDSディレクトリ");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_PDS_DIRECTORIES,NULL);
     for(unsigned i=0;i<u->dir_count;i++) {
         const DisplayListRow *row=&rows[i];
         char line[165];snprintf(line,sizeof(line),"%4u : %s  [%s]\r\n",row->number,row->description,row->title);
@@ -215,7 +215,7 @@ static void show_files(Session *s,const VaultQueryFiles *files) {
     WwivUi *u=wwiv_state(s);
     u->file_next=files->next;
     if(mmm_render_vault_files(s,files))return;
-    session_menu_heading(s,"WWIV | PDS files","WWIV | PDSファイル一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_PDS_FILES,NULL);
     session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_FILE_COLUMNS,NULL);
     for(unsigned i=0;i<files->count;i++) {
         const VaultEntry *file=&files->rows[i];char line[sizeof(file->name)+sizeof(file->description)+32];

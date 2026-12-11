@@ -284,7 +284,7 @@ static void page_result(Session *s,const ArticlePage *p) {
             rows[i]=(DisplayListRow){.article=&p->rows[i],.author=p->rows[i].author};
         DisplayListView view={.next=u->common.next,.continuation=p->next!=0};
         if(session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,p->count))return;
-        session_menu_heading(s,"VS | Message titles","VS | 記事の題名一覧");
+        session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_MESSAGE_TITLES,NULL);
         for(unsigned i=0;i<p->count;i++) {
             char text[182];const ArticleSummary *row=&p->rows[i];
             snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->id,row->author,row->title);
@@ -504,7 +504,7 @@ static void peers(Session *s) {
         if(*p->login && p->connection!=s->core.id)u->peers[u->peer_count++]=*p;
     }
     if(session_display_emit_peers(s,u->peers,u->peer_count,0))return;
-    session_menu_heading(s,"VS | Connections","VS | 回線一覧");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_VS_VS_CONNECTIONS,NULL);
     for(unsigned i=0;i<u->peer_count;i++) {
         const ChatPresenceRow *p=&u->peers[i];
         char text[200];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",p->connection,p->login,p->name,
