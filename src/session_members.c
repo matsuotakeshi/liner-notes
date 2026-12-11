@@ -131,8 +131,9 @@ int session_rtbbs_member_display(Session *s,const OperationResult *r,SessionResu
         screen=DISPLAY_RTBBS_MEMBER_RIGHTS;break;
     }
     case MEMBER_DISPLAY_APPLICATIONS:
-        return view.page && view.page->kind==OPERATION_PAGE_MEMBERS &&
-            render_applications(s,&view.page->data.members);
+        if(!view.page || view.page->kind!=OPERATION_PAGE_MEMBERS ||
+           !render_applications(s,&view.page->data.members))session_display_unavailable(s);
+        return 1;
     case MEMBER_DISPLAY_SUSPENDED:screen=DISPLAY_RTBBS_MEMBER_SUSPENDED;break;
     case MEMBER_DISPLAY_RESUMED:screen=DISPLAY_RTBBS_MEMBER_RESUMED;break;
     case MEMBER_DISPLAY_REMOVED:screen=DISPLAY_RTBBS_MEMBER_REMOVED;break;
