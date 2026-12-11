@@ -578,11 +578,12 @@ static void today_history(Session *s,const UserlogSessionPage *p) {
         struct tm login;
         if(!calendar_time(stamp,&login))continue;
         if(login.tm_year!=today.tm_year || login.tm_yday!=today.tm_yday) { u->log_next=0;break; }
-        char when[12],row[120];
-        strftime(when,sizeof(when),"%H:%M:%S",&login);
-        snprintf(row,sizeof(row),"%s  #%u  %s  %llus\r\n",when,item->user,item->transport,
-                 (unsigned long long)item->seconds);
-        session_menu_wrap(s,row);
+        char when[12];
+        if(!strftime(when,sizeof(when),"%H:%M:%S",&login))continue;
+        const DisplayActivityView activity={.date=when,.member=item->user,.transport=item->transport,
+                                            .seconds=item->seconds};
+        const DisplayListRow row={.activity=&activity};
+        session_display_wrapped_menu(s,DISPLAY_ACTIVITY_TABLE_ROW,&(DisplayMenuView){.row=&row});
     }
     if(u->log_next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_HISTORY_MORE,NULL);
 }

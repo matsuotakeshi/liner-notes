@@ -256,9 +256,9 @@ void mmm_pfile_append(Session *s,const char *text,size_t size) {
 static void personal_file(Session *s,const char *arg) {
     MmmUi *m=mmm_state(s);
     if(!*arg) {
-        char used[80];
-        snprintf(used,sizeof(used),"Personal file: %zu / %u bytes\r\n",strlen(m->pfile),MMM_PFILE_MAX);
-        session_impl_queue_text(s,used);
+        const DisplayListRow row={.size=(uint32_t)strlen(m->pfile)};
+        const DisplayMenuView usage={.row=&row,.list={.size_limit=MMM_PFILE_MAX}};
+        session_display_menu_or_notice(s,DISPLAY_PERSONAL_FILE_USAGE,&usage);
         session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_COMMANDS,NULL);
     } else if(!strcmp(arg,"-b") || !strncmp(arg,"-b ",3))mmm_pfile_receive(s,arg[2]?arg+3:"");
     else if(!strcmp(arg,"-t"))session_impl_queue_text(s,m->pfile);

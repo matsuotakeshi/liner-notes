@@ -699,7 +699,10 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
     }
     case NC_IDLIST: m->profile_filter[0]=0;m->profile_scope=0;mmm_ui_profile_search(s,0);break;
     case NC_PASS: if(!*arg)u->input=NC_PASSWORD_OLD;else invalid(s);break;
-    case NC_VERSION: session_impl_queue_text(s,"Liner Notes | NET-COCK style\r\n");break;
+    case NC_VERSION:
+        session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
+            &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
+        break;
     case NC_CLS: session_impl_queue_text(s,"\033[2J\033[H");break;
     case NC_JOIN: session_display_menu_or_notice(s,DISPLAY_NET_JOIN_HINT,NULL);break;
     case NC_GAMES:

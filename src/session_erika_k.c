@@ -137,12 +137,11 @@ void erika_enter(Session *s,const OperationResult *result) {
     erika_stop(s);
     u->restore_settings=1;
     if(result) {
-        char text[96],date[32];
-        snprintf(text,sizeof(text),mmm_local(s,"Previous access: %s\r\n","前回アクセス: %s\r\n"),
-                 erika_date(s->core.previous_login,date));
-        session_menu_wrap(s,text);
+        char date[32];
+        const DisplayMenuView view={.previous_login=erika_date(s->core.previous_login,date)};
+        session_display_wrapped_menu(s,DISPLAY_ERIKA_PREVIOUS_ACCESS,&view);
         if(result->mail_notice)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_NEW_MAIL,NULL);
-        session_impl_queue_text(s,login_text(1));
+        if(!session_display_emit(s,DISPLAY_SYSTEM_NEWS))session_impl_queue_text(s,login_text(1));
         erika_restore_settings(s);
     }
 }
@@ -490,10 +489,12 @@ void erika_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVi
             u->activity_next=page->next;
             for(unsigned i=0;i<page->count;i++) {
                 const UserlogSessionRow *row=&page->rows[i];
-                char login[32],logout[32],text[148];
-                snprintf(text,sizeof(text),"#%u  %s / %s  %s\r\n",row->connection,
-                         erika_date(row->login_at,login),erika_date(row->logout_at,logout),row->transport);
-                session_menu_wrap(s,text);
+                char login[32],logout[32];
+                const DisplayActivityView activity={.connection=row->connection,.transport=row->transport,
+                    .date=erika_date(row->login_at,login),.logout=erika_date(row->logout_at,logout),
+                    .online=row->logout_at==0};
+                const DisplayListRow display={.activity=&activity};
+                session_display_wrapped_menu(s,DISPLAY_ACTIVITY_TABLE_ROW,&(DisplayMenuView){.row=&display});
             }
             if(page->next)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_HISTORY_NEXT,NULL);
         }

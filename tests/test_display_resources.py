@@ -1883,6 +1883,15 @@ def check_activity_and_reading(root):
             for _ in range(9):
                 read(client, 1)
     assets = {
+        "wwiv/en/reports/usertable-row.txt":
+            "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
+        "erika-k/en/notices/previous-access.txt": "Last visit ${PREVIOUS_LOGIN}\n",
+        "erika-k/en/systemnews.txt": "Station bulletin fixture\n",
+        "erika-k/en/reports/usertable-row.txt":
+            "Visit #${REPORT_CONNECTION} from ${REPORT_DATE} to ${REPORT_LOGOUT} via ${REPORT_TRANSPORT}\n",
+        "net-cock/en/notices/runtime-version.txt": "NET version fixture ${ITEM_TITLE}\n",
+        "vs/en/notices/runtime-version.txt": "VS info fixture ${ITEM_TITLE}\n",
+        "mmm/en/notices/personal-file-usage.txt": "Used ${ITEM_SIZE} of ${LIST_SIZE_LIMIT} bytes\n",
         "rtbbs/en/reports/board-access-heading.txt": "Board access fixture ${LIST_PARENT}\n",
         "rtbbs/en/reports/board-access-row.txt": "Access ${ITEM_ID} by ${ROW_PARENT_ID}\n",
         "net-cock/en/notices/net-mode-saved.txt": "Mode saved fixture\n",
@@ -1960,6 +1969,44 @@ def check_activity_and_reading(root):
                             assert b"Administrator privileges are required." in denied, denied
                             assert b"fixture" not in denied and b"Usage for" not in denied, denied
 
+    # WWIV's L uses today's session page. Ordinary members see their own rows,
+    # and SYSOP's L + continues the all-member page.
+    from test_wwiv_ui import login as wwiv_login
+    wwiv_prompt = b"][Workshop]: "
+    with closing(terminal("wwiv")) as server:
+        for name in ("viewer", "operator"):
+            with closing(Client(server.port)) as client:
+                wwiv_login(client, name, wwiv_prompt)
+                page = client.cmd("L", wwiv_prompt)
+                rows = re.findall(rb"(?m)^Today member (\d+) at \d\d:\d\d:\d\d via \w+ for \d+s", page)
+                if name == "viewer":
+                    assert set(rows) == {b"2"}, page
+                else:
+                    assert len(rows) == 8 and b"2" in rows, page
+                    assert b"Today member " in client.cmd("L +", wwiv_prompt)
+
+    from test_erika_k_ui import login as erika_login
+    with closing(terminal("erika-k")) as server, closing(Client(server.port)) as client:
+        _, welcome = erika_login(client, "operator")
+        assert re.search(rb"Last visit \d{4}/\d\d/\d\d \d\d:\d\d", welcome), welcome
+        assert b"Station bulletin fixture" in welcome, welcome
+        page = client.cmd("V", b"MAIN> ")
+        assert len(re.findall(rb"(?m)^Visit #\d+ from ", page)) == 8, page
+        assert re.search(rb" to - via TELNET", page), page
+        assert b"Visit #" in client.cmd("V +", b"MAIN> ")
+
+    for profile, gate, prompt, command, marker in (
+        ("mmm", b"LOGIN>> ", b"MAIN>> ", "pfile", b"Used 0 of 10240 bytes"),
+        ("vs", b"VS ID> ", b"VS> ", "I", b"VS info fixture Liner notes "),
+    ):
+        with closing(terminal(profile)) as server, closing(Client(server.port)) as client:
+            client.until(gate)
+            client.cmd("LOGIN viewer", b"Password> ")
+            client.cmd(PASSWORD, prompt)
+            assert marker in client.cmd(command, prompt)
+            if profile == "vs":
+                assert marker in client.cmd("_", prompt)
+
     with closing(terminal("net-cock")) as server, closing(Client(server.port)) as client:
         client.until(b"ID> ")
         client.cmd("LOGIN viewer", b"Password> ")
@@ -1972,6 +2019,7 @@ def check_activity_and_reading(root):
         client.cmd("Q", b"Menu> ")
         assert b"Mode saved fixture" in client.cmd("MODE COMMAND", b"> ")
         assert b"Mode usage fixture" in client.cmd("MODE", b"> ")
+        assert b"NET version fixture Liner notes " in client.cmd("VERSION", b"> ")
         client.cmd("TOPIC -W Literal ${USER_NAME}", b"> ")
         topic = client.cmd("TOPIC ALL", b"> ")
         assert b"Message 1 by viewer: Literal ${USER_NAME}" in topic, topic

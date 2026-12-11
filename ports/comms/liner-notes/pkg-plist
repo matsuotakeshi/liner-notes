@@ -209,6 +209,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/operation-unavailable.txt
 %%DATADIR%%/display/common/en/notices/password-not-changed.txt
 %%DATADIR%%/display/common/en/notices/password-retry.txt
+%%DATADIR%%/display/common/en/notices/personal-file-usage.txt
 %%DATADIR%%/display/common/en/notices/personal-protocol.txt
 %%DATADIR%%/display/common/en/notices/personal-xmodem-size.txt
 %%DATADIR%%/display/common/en/notices/request-unavailable.txt
@@ -371,6 +372,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/operation-unavailable.txt
 %%DATADIR%%/display/common/ja/notices/password-not-changed.txt
 %%DATADIR%%/display/common/ja/notices/password-retry.txt
+%%DATADIR%%/display/common/ja/notices/personal-file-usage.txt
 %%DATADIR%%/display/common/ja/notices/personal-protocol.txt
 %%DATADIR%%/display/common/ja/notices/personal-xmodem-size.txt
 %%DATADIR%%/display/common/ja/notices/request-unavailable.txt
@@ -612,9 +614,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/en/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-current.txt
 %%DATADIR%%/display/ui/erika-k/en/notices/password-new.txt
+%%DATADIR%%/display/ui/erika-k/en/notices/previous-access.txt
 %%DATADIR%%/display/ui/erika-k/en/reader/append-end.txt
 %%DATADIR%%/display/ui/erika-k/en/reader/append-heading.txt
 %%DATADIR%%/display/ui/erika-k/en/reader/append-prompt.txt
+%%DATADIR%%/display/ui/erika-k/en/reports/usertable-row.txt
 %%DATADIR%%/display/ui/erika-k/ja/headings/erika-k-access-log.txt
 %%DATADIR%%/display/ui/erika-k/ja/help/ui-commands.txt
 %%DATADIR%%/display/ui/erika-k/ja/lists/article-row.txt
@@ -668,9 +672,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-confirm.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-current.txt
 %%DATADIR%%/display/ui/erika-k/ja/notices/password-new.txt
+%%DATADIR%%/display/ui/erika-k/ja/notices/previous-access.txt
 %%DATADIR%%/display/ui/erika-k/ja/reader/append-end.txt
 %%DATADIR%%/display/ui/erika-k/ja/reader/append-heading.txt
 %%DATADIR%%/display/ui/erika-k/ja/reader/append-prompt.txt
+%%DATADIR%%/display/ui/erika-k/ja/reports/usertable-row.txt
 %%DATADIR%%/display/ui/ktbbs/en/help/ui-commands.txt
 %%DATADIR%%/display/ui/ktbbs/en/lists/article-row.txt
 %%DATADIR%%/display/ui/ktbbs/en/lists/articles-heading.txt
@@ -1005,6 +1011,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/en/notices/password-new.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/read-end.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/read-unavailable.txt
+%%DATADIR%%/display/ui/net-cock/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/net-cock/en/notices/subscription-end.txt
 %%DATADIR%%/display/ui/net-cock/en/reader/article-heading.txt
 %%DATADIR%%/display/ui/net-cock/en/reader/news-board.txt
@@ -1086,6 +1093,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/net-cock/ja/notices/password-new.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/read-end.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/read-unavailable.txt
+%%DATADIR%%/display/ui/net-cock/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/net-cock/ja/notices/subscription-end.txt
 %%DATADIR%%/display/ui/net-cock/ja/reader/article-heading.txt
 %%DATADIR%%/display/ui/net-cock/ja/reader/news-board.txt
@@ -1589,6 +1597,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/en/notices/news-complete.txt
 %%DATADIR%%/display/ui/vs/en/notices/news-order-saved.txt
 %%DATADIR%%/display/ui/vs/en/notices/news-pointer.txt
+%%DATADIR%%/display/ui/vs/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/vs/en/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/en/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/en/reader/article-header.txt
@@ -1655,6 +1664,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/vs/ja/notices/news-complete.txt
 %%DATADIR%%/display/ui/vs/ja/notices/news-order-saved.txt
 %%DATADIR%%/display/ui/vs/ja/notices/news-pointer.txt
+%%DATADIR%%/display/ui/vs/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/vs/ja/notices/scan-start.txt
 %%DATADIR%%/display/ui/vs/ja/reader/article-end.txt
 %%DATADIR%%/display/ui/vs/ja/reader/article-header.txt
@@ -1820,6 +1830,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/en/notices/time-left.txt
 %%DATADIR%%/display/ui/wwiv/en/reader/article-header.txt
+%%DATADIR%%/display/ui/wwiv/en/reports/usertable-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/headings/wwiv-wwiv-today-s-connections.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/articles-footer.txt
@@ -1871,6 +1882,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/notices/runtime-version.txt
 %%DATADIR%%/display/ui/wwiv/ja/notices/time-left.txt
 %%DATADIR%%/display/ui/wwiv/ja/reader/article-header.txt
+%%DATADIR%%/display/ui/wwiv/ja/reports/usertable-row.txt
 %%WEBUI%%sbin/liner-notes-web
 %%WEBUI%%etc/rc.d/liner_notes_web
 %%WEBUI%%%%DATADIR%%/web/apache.conf.sample

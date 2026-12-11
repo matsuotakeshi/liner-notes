@@ -847,7 +847,9 @@ void vs_line(Session *s,char *line) {
     else if(key(c,"P"))pointer_open(s,0,c.argument);
     else if(key(c,"A"))mmm_simple_operation(s,'!','U',0,JOB_MANAGE);
     else if(key(c,"#"))mmm_simple_operation(s,'!','V',0,JOB_MANAGE);
-    else if(key(c,"I") || key(c,"_"))session_impl_queue_text(s,"Liner Notes BBS | VS profile\r\n");
+    else if(key(c,"I") || key(c,"_"))
+        session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
+            &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
     else if(key(c,"X")) { u->quiet=!u->quiet;vs_menu(s,0); }
     else if(key(c,"O"))mmm_off(s,1);
     else if(!*line)vs_menu(s,0);
