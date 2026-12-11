@@ -1,0 +1,1 @@
+Connection memo (up to 80 bytes): @IF IS_MEMBER@@ENDIF@

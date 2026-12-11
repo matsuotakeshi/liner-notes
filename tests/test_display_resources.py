@@ -1118,6 +1118,10 @@ def check_connection_lists(root):
     put(local, "ui/rtbbs/en/lists/online-end.txt", "Online roster finished\n")
     put(local, "ui/rtbbs/en/menus/chat.txt", "Local chat entry\n")
     put(local, "ui/rtbbs/en/menus/chat-prompt.txt", "Local chat> ")
+    put(local, "ui/rtbbs/en/notices/runtime-version.txt", "RT version ${ITEM_TITLE}\n")
+    put(local, "ui/rtbbs/en/chat/wire-out.txt", "Sent to ${PEER_LOGIN}: ${TELEGRAM_TEXT}\n")
+    put(local, "ui/rtbbs/en/chat/private-reception.txt", "Receive fixture ${TELEGRAM_TEXT}\n")
+    put(local, "ui/rtbbs/en/chat/settings-end.txt", "Preferences end fixture\n")
     put(local, "ui/rtbbs/en/notices/chat-exit.txt", "Local chat exit\n")
     put(local, "ui/big-model/en/menus/telegram-destination.txt", "Task recipient> ")
     put(local, "ui/big-model/en/menus/telegram-text.txt", "Local telegram> ")
@@ -1169,6 +1173,7 @@ def check_connection_lists(root):
         viewer.until()
         viewer.cmd("LOGIN viewer", b"> ")
         viewer.cmd(password)
+        assert b"RT version Liner notes " in viewer.cmd("V")
         online = viewer.cmd("ONLINE")
         assert f"Online {receiver}: ".encode() + memo in online and b"\x1b" not in online, online
         assert online.count(b"Online peer") == len(extras) and b"Online roster finished" in online, online
@@ -1177,7 +1182,8 @@ def check_connection_lists(root):
         entry = viewer.cmd("CHAT", b"Local chat> ")
         assert b"Local chat entry" in entry, entry
         status = viewer.cmd("/TALK ON", b"Local chat> ")
-        assert b"Private reception: ON" in status and b"Online roster finished" not in status, status
+        assert b"Receive fixture ON" in status and b"Preferences end fixture" in status, status
+        assert b"Online roster finished" not in status, status
         left = viewer.cmd("//")
         assert b"Local chat exit" in left, left
         viewer.cmd("TALK", b"Local target> ")
@@ -1185,9 +1191,10 @@ def check_connection_lists(root):
         prompt = b"Local private #" + number + b"> "
         talk = viewer.cmd(number, prompt)
         assert b"Local conversation #" + number in talk, talk
-        viewer.cmd("private display fixture", prompt)
+        private = b"private display @BOLD@ ${USER_NAME}"
+        assert b"Sent to " + receiver.encode() + b": " + private in viewer.cmd(private, prompt)
         ready.until(b"CHAT PRIVATE FROM ")
-        assert b"private display fixture" in ready.until(b"\r\n")
+        assert private in ready.until(b"\r\n")
         assert b"Local return" in viewer.cmd("//")
 
         def ui(profile, prompt):
@@ -1516,6 +1523,7 @@ def check_help_and_conference(root):
         "menus/editor-clear-choice.txt": "Choose Y or N> ",
         "notices/editor-receive-idle.txt": "Receiving fixture lines\n",
         "notices/editor-receive-complete.txt": "Fixture lines received\n",
+        "editor/existing-line.txt": "Original ${ROW_NUMBER} | ${ROW_DESCRIPTION}\n",
         "menus/editor-search-prompt.txt": "Find test text> ",
         "notices/editor-search-matches.txt": "Fixture matches ${LIST_ROW_COUNT}\n",
     }
@@ -1572,8 +1580,11 @@ def check_help_and_conference(root):
         assert b"Fixture beta editor" in client.cmd("/EDITOR BETA", b"Body > ")
         assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
         client.cmd("A", b"Body > ")
-        client.cmd("original fixture", b"Body > ")
+        client.cmd("original fixture ${USER_NAME} @RED@", b"Body > ")
         client.cmd("//", editor_prompt)
+        before = client.cmd("E1", b"Body > ")
+        assert b"Original 1 | original fixture ${USER_NAME} @RED@" in before, before
+        client.cmd("original fixture revised", editor_prompt)
         client.cmd("U", b"Keep or replace> ")
         client.cmd("wrong", b"Choose Y or N> ")
         assert b"Receiving fixture lines" in client.cmd("N", b"Body > ")
@@ -1584,7 +1595,7 @@ def check_help_and_conference(root):
         plain = re.sub(rb"\x1b\[[0-9;]*m", b"", matches)
         assert b"Fixture matches 1" in plain and b"append fixture" in plain, matches
         listing = client.cmd("L", editor_prompt)
-        assert b"original fixture" in listing and b"append fixture" in listing, listing
+        assert b"original fixture revised" in listing and b"append fixture" in listing, listing
         client.cmd("/CANCEL")
         client.cmd("0")  # Leave the board before changing adapters.
 

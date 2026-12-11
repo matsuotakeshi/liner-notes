@@ -1,3 +1,15 @@
 
 GUIDE_RT_GAME_SELECT=Enter a game number, L (list), or 0 (main).
 GUIDE_RT_TOPIC_HINT=TOPIC Short notices (TOPIC -W text)
+GUIDE_RT_TALK_INVALID=Select another current chat participant using the connection number shown by W.
+GUIDE_RT_CHAT_FULL=Chat room unavailable.
+GUIDE_RT_TALK_MUTE_ERROR=Specify another registered member by login name (up to 32 muted users).
+GUIDE_RT_TALK_GONE=The private target is unavailable. Nothing was sent to the room. Use // or select another target.
+GUIDE_RT_TALK_REFUSED=Private delivery is unavailable under the recipient settings. Nothing was sent.
+GUIDE_RT_CHAT_STORAGE=Chat log storage failed; message was not delivered.
+GUIDE_RT_CHAT_RATE=Please wait half a second between messages.
+GUIDE_RT_CHAT_INVALID=Use valid UTF-8 text, 1..512 bytes, without controls.
+GUIDE_RT_CHAT_COMMAND=Unknown chat command. Use ? for help; /SAY text sends reserved commands literally.
+GUIDE_RT_SYSOP_RATE=Wait 30 seconds before calling again.
+GUIDE_RT_MEMO_SAVED=Connection memo updated (cleared on logout).
+GUIDE_RT_CHAT_KICKED=An administrator removed you from chat. This connection will close.

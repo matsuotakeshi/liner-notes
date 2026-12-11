@@ -215,7 +215,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_EDITOR_RECEIVE_COMPLETE || screen==DISPLAY_EDITOR_CLEAR_CHOICE ||
                             screen==DISPLAY_EDITOR_MODE_LINE || screen==DISPLAY_EDITOR_MODE_BETA ||
                             screen==DISPLAY_EDITOR_NUMBERING || screen==DISPLAY_EDITOR_MEMO_PROMPT ||
-                            screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
+                            screen==DISPLAY_RT_EDITOR_EXISTING_LINE || screen==DISPLAY_EDITOR_RETRY_CONFIRM ||
                             (screen>=DISPLAY_WANI_SIGNATURE_INSERT_FAILED && screen<=DISPLAY_WANI_SIGNATURE_LIMIT) ||
                             (screen>=DISPLAY_WANI_PERSONAL_SIZE && screen<=DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
                             screen==DISPLAY_RTBBS_MAIL_COMPOSE || screen==DISPLAY_RTBBS_MAIL_UNAVAILABLE ||
@@ -223,7 +223,11 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
                             screen==DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT || screen==DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING ||
                             screen==DISPLAY_RTBBS_MAIL_ATTACHED || screen==DISPLAY_RTBBS_MAIL_DETACHED;
     const int editor_talk=screen==DISPLAY_TALK_SELECT || screen==DISPLAY_TALK_BLOCKED ||
-                          screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END;
+                          screen==DISPLAY_TALK_PROMPT || screen==DISPLAY_TALK_OPEN || screen==DISPLAY_TALK_OUTSIDE_END ||
+                          (ui.editing && s->ui_binding.active==session_ui_rtbbs() &&
+                           (screen==DISPLAY_ONLINE_ROW || screen==DISPLAY_ONLINE_END || screen==DISPLAY_RT_CALL_RESULT ||
+                            (ui.chatting && ((screen>=DISPLAY_WIRE_IN && screen<=DISPLAY_CHAT_LEFT) ||
+                                             (screen>=DISPLAY_RT_CHAT_RECEIVE && screen<=DISPLAY_RT_CHAT_SETTINGS_END)))));
     if(ui.editing && !editor_screen && !editor_talk)return 0;
     if((editor_screen || editor_talk) && *s->connection.connector_token)return 0;
     if((screen==DISPLAY_ADMIN_MENU || screen==DISPLAY_ADMIN_CONNECTIONS_HEADING ||
@@ -450,12 +454,25 @@ int session_display_emit_admin_connections(Session *s,const ConnectionSummary *r
     return 1;
 }
 
-int session_display_render_online_event(Session *s,const ChatEvent *event,char *text,size_t capacity) {
-    if(event->kind=='E' && event->presence_end)
-        return session_display_render(s,DISPLAY_ONLINE_END,1,text,capacity);
-    if(event->kind!='W')return 0;
-    const DisplayPeerView peer={.connection=event->connection,.login=event->login,.name=event->name,.memo=event->text};
-    return session_display_render_menu(s,DISPLAY_ONLINE_ROW,&(DisplayMenuView){.peer=&peer},1,text,capacity);
+int session_display_render_chat_event(Session *s,const ChatEvent *event,char *text,size_t capacity) {
+    DisplayScreen screen;
+    switch(event->kind) {
+    case 'I': screen=DISPLAY_WIRE_IN;break;
+    case 'O': screen=DISPLAY_WIRE_OUT;break;
+    case 'C': screen=DISPLAY_SYSOP_CALL;break;
+    case 'S': screen=DISPLAY_CHAT_SPEECH;break;
+    case 'J': screen=DISPLAY_CHAT_JOINED;break;
+    case 'L': case 'X': screen=DISPLAY_CHAT_LEFT;break;
+    case 'W': screen=DISPLAY_ONLINE_ROW;break;
+    case 'A': screen=DISPLAY_RT_CHAT_RECEIVE;break;
+    case 'M': screen=DISPLAY_RT_CHAT_MUTED;break;
+    case 'E': screen=event->presence_end?DISPLAY_ONLINE_END:DISPLAY_RT_CHAT_SETTINGS_END;break;
+    default: return 0;
+    }
+    const DisplayPeerView peer={.connection=event->connection,.login=event->login,.name=event->name,
+        .memo=event->kind=='W'?event->text:NULL};
+    const DisplayMenuView view={.peer=&peer,.telegram_text=event->kind=='W'?NULL:event->text};
+    return session_display_render_menu(s,screen,&view,1,text,capacity);
 }
 
 int session_display_emit_boards(Session *s,const ArticleBoardsPage *page,uint32_t parent,int map) {

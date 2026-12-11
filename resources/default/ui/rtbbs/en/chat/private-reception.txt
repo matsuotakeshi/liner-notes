@@ -1,0 +1,1 @@
+Private reception: ${TELEGRAM_TEXT} (automatically saved per account)

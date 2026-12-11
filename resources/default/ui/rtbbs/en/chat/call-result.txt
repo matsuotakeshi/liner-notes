@@ -1,0 +1,1 @@
+Call delivered to ${LIST_ROW_COUNT} available administrator connection(s). Zero means unavailable; this is not a reply.

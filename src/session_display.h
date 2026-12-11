@@ -16,7 +16,7 @@ int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_doors(Session *,const DoorListing *,int with_heading);
 int session_display_emit_peers(Session *,const ChatPresenceRow *,size_t count,int numbered);
 int session_display_emit_admin_connections(Session *,const ConnectionSummary *,size_t count);
-int session_display_render_online_event(Session *,const ChatEvent *,char *,size_t);
+int session_display_render_chat_event(Session *,const ChatEvent *,char *,size_t);
 int session_display_render_transfer(const Session *,DisplayScreen,const DisplayTransferView *,char *,size_t);
 int session_display_emit_transfer(Session *,DisplayScreen,const DisplayTransferView *);
 int session_display_transfer_progress(const Session *,unsigned percent,uint64_t bytes,uint64_t total,char *,size_t);

@@ -1,3 +1,15 @@
 
 GUIDE_RT_GAME_SELECT=ゲーム番号、L（一覧）、0（主画面）を入力してください。
 GUIDE_RT_TOPIC_HINT=TOPIC 短文伝言板（TOPIC -W 本文）
+GUIDE_RT_TALK_INVALID=Wの参加者一覧にある、自分以外の接続番号を指定してください。
+GUIDE_RT_CHAT_FULL=チャット室を利用できません。
+GUIDE_RT_TALK_MUTE_ERROR=登録済みの別会員のログイン名を指定してください（最大32人）。
+GUIDE_RT_TALK_GONE=個別トークの相手を利用できません。共通チャットには送信していません。//で戻るか相手を選び直してください。
+GUIDE_RT_TALK_REFUSED=相手の受信設定により個別送信できません。送信しませんでした。
+GUIDE_RT_CHAT_STORAGE=チャットログの保存に失敗しました。発言は配信されませんでした。
+GUIDE_RT_CHAT_RATE=発言の間隔を0.5秒以上あけてください。
+GUIDE_RT_CHAT_INVALID=制御文字を含まないUTF-8で、1〜512バイトの文を入力してください。
+GUIDE_RT_CHAT_COMMAND=不明なチャット操作です。? でヘルプ、/SAY 本文 で操作文字を発言できます。
+GUIDE_RT_SYSOP_RATE=再度の呼び出しは30秒待ってください。
+GUIDE_RT_MEMO_SAVED=接続者メモを変更しました（ログアウト時に消去）。
+GUIDE_RT_CHAT_KICKED=管理者の操作でチャットから退出しました。この接続を終了します。

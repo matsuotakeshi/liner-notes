@@ -1,0 +1,2 @@
+
+* ${PEER_NAME} (${PEER_LOGIN}) さんが退出しました。

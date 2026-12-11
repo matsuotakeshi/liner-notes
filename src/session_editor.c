@@ -316,8 +316,15 @@ static int classic_editor(Session *s,const char *line,char *translated,size_t si
         if(request.kind==LINE_EDIT && rtbbs(s)->presentation.ui.enabled) {
             EditorDocument document=editor_document(s);EditorSpan span;
             if(editor_range(&document,first,first,&span)!=EDITOR_OK)goto invalid;
-            char old[INPUT_LINE_MAX+80];
-            snprintf(old,sizeof(old),"%u: %.*s\r\n",first,(int)(span.size-2),span.text);session_impl_queue_text(s,old);
+            char old[INPUT_LINE_MAX+1];
+            size_t length=span.size-2; /* editor_range includes the terminating CRLF. */
+            if(length>INPUT_LINE_MAX) {
+                length=INPUT_LINE_MAX;
+                while(length && ((unsigned char)span.text[length]&0xc0)==0x80)length--;
+            }
+            memcpy(old,span.text,length);old[length]=0;
+            const DisplayListRow row={.number=first,.description=old};
+            session_display_menu_or_notice(s,DISPLAY_RT_EDITOR_EXISTING_LINE,&(DisplayMenuView){.row=&row});
         }
         return 1;
     }

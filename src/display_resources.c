@@ -232,6 +232,13 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_MMM_PROTOCOL_SELECTED]="notices/protocol-selected.txt",
     [DISPLAY_MMM_TERMINAL_SIZE]="menus/terminal-summary.txt",
     [DISPLAY_KT_ARTICLE_COUNT]="notices/visible-articles.txt",
+    [DISPLAY_RT_CHAT_RECEIVE]="chat/private-reception.txt",
+    [DISPLAY_RT_CHAT_MUTED]="chat/muted.txt",
+    [DISPLAY_RT_CHAT_SETTINGS_END]="chat/settings-end.txt",
+    [DISPLAY_RT_CALL_RESULT]="chat/call-result.txt",
+    [DISPLAY_RT_KICK_RESULT]="chat/removal-result.txt",
+    [DISPLAY_RT_CHAT_MEMO_PROMPT]="chat/memo-prompt.txt",
+    [DISPLAY_RT_EDITOR_EXISTING_LINE]="editor/existing-line.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -1291,7 +1298,11 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_REGISTER_FIELD || screen==DISPLAY_RT_SETTINGS_SUMMARY ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_WIRE_IN && screen<=DISPLAY_CHAT_LEFT) ||
+        (screen>=DISPLAY_RT_CHAT_RECEIVE && screen<=DISPLAY_RT_EDITOR_EXISTING_LINE) ||
+        screen==DISPLAY_ONLINE_ROW || screen==DISPLAY_ONLINE_END || screen==DISPLAY_RUNTIME_VERSION ||
+        screen==DISPLAY_CHAT_PROMPT || (screen>=DISPLAY_TALK_SELECT && screen<=DISPLAY_TALK_OPEN) ||
+        screen==DISPLAY_REGISTER_FIELD || screen==DISPLAY_RT_SETTINGS_SUMMARY ||
         (screen>=DISPLAY_RT_CHECK_MANUAL && screen<=DISPLAY_RT_VCATEGORIES_HINT) ||
         (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
         screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||

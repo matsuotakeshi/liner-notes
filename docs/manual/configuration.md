@@ -350,6 +350,10 @@ RTBBSの詳細入会フォームは prompts/registration-field.txt の ITEM_TITL
 
 WWIVと絵理香K版は、各UIの言語ディレクトリにある reports/usertable-row.txt で接続履歴の1行を設定します。WWIVの L は当日の接続時刻（REPORT_DATE）、会員番号（REPORT_MEMBER）、接続方式（REPORT_TRANSPORT）、接続秒数（REPORT_SECONDS）を表示します。絵理香K版の V は回線番号（REPORT_CONNECTION）、接続・終了日時（REPORT_DATE、REPORT_LOGOUT）、接続方式を表示します。接続中は REPORT_ONLINE が真になり、終了日時の標準表示は「-」です。ログイン時の前回アクセスは notices/previous-access.txt の PREVIOUS_LOGIN、局のお知らせは systemnews.txt で変更できます。
 
+RTBBS の局別設定では、各言語の `ui/rtbbs/<言語>/chat/` に `wire-in.txt`（私信受信）、`wire-out.txt`（送信控え）、`sysop-call.txt`、`speech.txt`、`joined.txt`、`left.txt` を置けます。相手の回線番号・名前・ログイン名は `PEER_CONNECTION`、`PEER_NAME`、`PEER_LOGIN`、本文は `TELEGRAM_TEXT` です。受信設定とミュート一覧は `private-reception.txt`、`muted.txt`、`settings-end.txt` で編集できます。呼び出し・強制退出の結果は `call-result.txt` と `removal-result.txt` の `LIST_ROW_COUNT` が対象接続数です。メモ入力は `memo-prompt.txt`、相手切断時の通知は言語別 `messages.txt` の `GUIDE_RT_TALK_GONE` で設定できます。
+
+RTBBS メインの `V` は `notices/runtime-version.txt` の `ITEM_TITLE` に本体の版名を渡します。ラインエディタの `E1` などで置き換え前に表示する行は `editor/existing-line.txt` の `ROW_NUMBER` と `ROW_DESCRIPTION` で編集できます。行本文や電文内のマクロ記号は文字として表示します。
+
 絵理香K版のボード選択直後の表示は `notices/board-selected.txt`、ASET の巡回対象一覧の各行は `lists/scan-order-row.txt` で設定します。どちらも `ITEM_ID` がボード番号、`ITEM_TITLE` がボード名です。
 
 MMM系の共通表示には `notices/signed-in.txt`（会員名）、`notices/post-saved.txt`（保存した記事番号）、`notices/mail-suggested-title.txt`（題名候補）、`notices/protocol-selected.txt`（転送方式）、`menus/terminal-summary.txt`（言語と端末サイズ）があります。巡回基準の表示は `notices/scan-sequence.txt` で設定します。KTBBS は読書中の `#` の件数を `notices/visible-articles.txt`、メインの `Y` の版表示を `notices/runtime-version.txt` から読み込みます。
