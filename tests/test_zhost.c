@@ -43,6 +43,32 @@ static void personal(const char *path,const char *body,int expected) {
     while(zhost_pending() && now()<limit)zhost_reap(now());
     assert(!zhost_pending());
 }
+/* A helper can exit with multiple unread records in its control socket.
+ * Reap it before pumping to exercise that ordering without a scheduling race. */
+static void queued_receipt(const char *path,const char *last,int exit_code,int expected,int recovery) {
+    FILE *script=fopen(path,"w");
+    assert(script);
+    assert(fprintf(script,"#!/bin/sh\nprintf 'PROGRESS 2147483648 4294967296\\n%s' >&3\nexit %d\n",last,exit_code)>0);
+    assert(!fclose(script));
+    ZHost *host=zhost_start(path,1,0,"alice","",1,now(),0);
+    assert(host);
+    pid_t child;
+    do { child=waitpid(host->pid,&host->status,0); } while(child<0 && errno==EINTR);
+    assert(child==host->pid);
+    host->exited=1;
+    assert(zhost_pump(host,sink,NULL,now())==0);
+    uint64_t bytes,total;
+    assert(zhost_progress(host,&bytes,&total));
+    assert(bytes==UINT64_C(2147483648) && total==UINT64_C(4294967296));
+    assert(zhost_pump(host,sink,NULL,now())==expected);
+    unsigned id;
+    int reason;
+    zhost_receipt(host,&id,&bytes,&reason);
+    assert(reason==recovery);
+    if(expected==1)assert(id==41 && bytes==UINT64_C(4294967296));
+    zhost_stop(host);
+    assert(!zhost_pending());
+}
 int main(void) {
     char path[]="/tmp/liner-zhost-XXXXXX";int fd=mkstemp(path);assert(fd>=0);
     const char code[]="#!/bin/sh\nexec sleep 30\n";assert(write(fd,code,sizeof(code)-1)==sizeof(code)-1);assert(!fchmod(fd,0700));close(fd);
@@ -53,6 +79,12 @@ int main(void) {
         uint64_t limit=now()+5000;while(zhost_pending() && now()<limit) { zhost_reap(now());struct timespec pause={0,10000000};nanosleep(&pause,NULL); }
         assert(!zhost_pending());
     }
+    queued_receipt(path,"DONE OK 41 4294967296\\n",0,1,0);
+    queued_receipt(path,"DONE FAIL TIMEOUT\\n",0,-1,5);
+    queued_receipt(path,"",0,-1,0);
+    queued_receipt(path,"DONE OK 41 4294967296",0,-1,0);
+    queued_receipt(path,"DONE OK 41 4294967296\\n",1,-1,0);
+    puts("PASS: queued progress and final receipt after helper exit, missing receipts and unsuccessful exit");
     FILE *f=fopen(path,"w");assert(f);assert(fputs("#!/bin/sh\nprintf 'DONE OK 16 17179869184\\n' >&3\n",f)>=0);assert(!fclose(f));
     ZHost *h=zhost_start(path,10,1,"alice","",1,now(),0);assert(h);int done=0;
     uint64_t limit=now()+5000;while(!done && now()<limit) { done=zhost_pump(h,sink,NULL,now());struct timespec pause={0,10000000};nanosleep(&pause,NULL); }
