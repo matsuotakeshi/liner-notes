@@ -1342,7 +1342,8 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_EDIT_ARTICLE_HEADER && screen<=DISPLAY_DIALOG_PAGE_ROWS) ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_SCAN_CONTINUE || screen==DISPLAY_MAIL_SCAN_END ||
+        (screen>=DISPLAY_EDIT_ARTICLE_HEADER && screen<=DISPLAY_DIALOG_PAGE_ROWS) ||
         (screen>=DISPLAY_RTBBS_APPLICATIONS_HEADING && screen<=DISPLAY_RTBBS_APPLICATIONS_FOOTER) ||
         screen==DISPLAY_RTBBS_MAIL_DATE || screen==DISPLAY_READER_MORE || (screen>=DISPLAY_WIRE_IN && screen<=DISPLAY_CHAT_LEFT) ||
         (screen>=DISPLAY_RT_CHAT_RECEIVE && screen<=DISPLAY_RT_EDITOR_EXISTING_LINE) ||
