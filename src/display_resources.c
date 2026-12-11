@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=207, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=214, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -203,6 +203,11 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RT_VAUDIT_HINT]="guides/file-history.txt",
     [DISPLAY_RT_VBOARDS_HINT]="guides/file-boards.txt",
     [DISPLAY_RT_VCATEGORIES_HINT]="guides/file-categories.txt",
+    [DISPLAY_NOTE_CONTENT_HEADING]="reader/note-header.txt",
+    [DISPLAY_NOTE_PARENT_HINT]="reader/parent-hint.txt",
+    [DISPLAY_PERSONAL_SCAN_ROW]="lists/scan-board-entry.txt",
+    [DISPLAY_SCAN_SEQUENCE_NOTICE]="notices/scan-sequence.txt",
+    [DISPLAY_SCAN_BOARD_TARGET]="lists/scan-target.txt",
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
@@ -846,6 +851,13 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[204]=(DisplayValue){"HAS_PROMPT_BOARD",DISPLAY_FLAG,{.flag=view->menu.prompt_board && *view->menu.prompt_board}};
     values[205]=(DisplayValue){"PROMPT_ARTICLE_ID",DISPLAY_NUMBER,{.number=view->menu.prompt_article_id}};
     values[206]=(DisplayValue){"HAS_PROMPT_AREA",DISPLAY_FLAG,{.flag=view->menu.prompt_area && *view->menu.prompt_area}};
+    values[207]=(DisplayValue){"ARTICLE_ROOT_ID",DISPLAY_NUMBER,{.number=reading->root_id}};
+    values[208]=(DisplayValue){"HAS_REPLY_PARENT",DISPLAY_FLAG,{.flag=row && row->parent!=0}};
+    values[209]=(DisplayValue){"SCAN_LABEL",DISPLAY_TEXT,{.text=reading->scan_label}};
+    values[210]=(DisplayValue){"HAS_SCAN_LABEL",DISPLAY_FLAG,{.flag=reading->scan_label && *reading->scan_label}};
+    values[211]=(DisplayValue){"SCAN_INDEX_MODE",DISPLAY_FLAG,{.flag=reading->scan_index}};
+    values[212]=(DisplayValue){"SCAN_FALLBACK_MODE",DISPLAY_FLAG,{.flag=reading->scan_fallback}};
+    values[213]=(DisplayValue){"SESSION_SEQUENCE",DISPLAY_FLAG,{.flag=reading->session_sequence}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1169,6 +1181,8 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
 /* Load these shared defaults only into adapters which use them without an
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui,DisplayScreen screen) {
+    if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
+       (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
     if(screen==DISPLAY_GAME_ROW || screen==DISPLAY_GAME_EMPTY ||
        (screen>=DISPLAY_PROFILE_MEMBER_ROW && screen<=DISPLAY_TOPIC_NEXT_ALL))return 1;
     if(strcmp(ui,"rtbbs") && ((screen>=DISPLAY_BOARD_LIST_HEADING && screen<=DISPLAY_ARTICLE_LIST_FOOTER) ||

@@ -1178,17 +1178,13 @@ static void browse_result(Session *s,const ArticlePage *page) {
 }
 
 static void render_article(Session *s,const OperationContent *c,const char *body) {
-    char title[240];
     if(wani_active(s))wani_render_article(s,c);
     else if(big_model_active(s))big_model_header(s,c->id,c->at,c->author,c->title);
     else {
-        snprintf(title,sizeof(title),"%s #%u / #%u  %s\r\n%s\r\n",
-                 c->parent?"Response":"Base note",c->id,c->root,c->author,c->title);
-        session_impl_queue_text(s,title);
-        if(is_mash(s) && c->parent) {
-            snprintf(title,sizeof(title),"Parent #%u (p)\r\n",c->parent);
-            session_impl_queue_text(s,title);
-        }
+        const DisplayListRow row={.id=c->id,.parent=c->parent,.author=c->author,.title=c->title};
+        const DisplayMenuView view={.row=&row,.reading={.root_id=c->root}};
+        session_display_menu_or_notice(s,DISPLAY_NOTE_CONTENT_HEADING,&view);
+        if(is_mash(s) && c->parent)session_display_menu_or_notice(s,DISPLAY_NOTE_PARENT_HINT,&view);
     }
     if(ktbbs_active(s) && ktbbs_page_article(s,c,body))return;
     if(big_model_active(s) && big_model_article_body(s,c,body))return;
@@ -1206,10 +1202,10 @@ static void render_scanlist(Session *s,const MmmScanList *list) {
     if(!list->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_SCAN_EMPTY,NULL);
     for(unsigned i=0;i<list->count;i++) {
         const MmmScanBoard *row=&list->rows[i];
-        char text[150];
-        const char *mode=row->mode==MMM_SCAN_INDEX?" -i":row->mode==MMM_SCAN_FALLBACK?" -x":"";
-        snprintf(text,sizeof(text),"%u  #%u%s%s  %s%s\r\n",i+1,row->board,*row->label?" @":"",row->label,row->title,mode);
-        session_impl_queue_text(s,text);
+        const DisplayListRow entry={.number=i+1,.id=row->board,.title=row->title};
+        const DisplayMenuView view={.row=&entry,.reading={.scan_label=row->label,
+            .scan_index=row->mode==MMM_SCAN_INDEX,.scan_fallback=row->mode==MMM_SCAN_FALLBACK}};
+        session_display_menu_or_notice(s,DISPLAY_PERSONAL_SCAN_ROW,&view);
     }
 }
 
@@ -1491,9 +1487,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         }
         break;
     case JOB_SEQUENCE: {
-        char stamp[80];snprintf(stamp,sizeof(stamp),"Sequencer: %llu%s\r\n",
-            (unsigned long long)(m->sequence_override?m->session_since:r->since),m->sequence_override?" (session)":"");
-        session_impl_queue_text(s,stamp);break;
+        const DisplayMenuView view={.reading={.sequence_at=m->sequence_override?m->session_since:r->since,
+            .session_sequence=m->sequence_override}};
+        session_display_menu_or_notice(s,DISPLAY_SCAN_SEQUENCE_NOTICE,&view);
+        break;
     }
     case JOB_NEW_BEGIN:
         if(page && page->kind==OPERATION_PAGE_MMM_SCANLIST)begin_new(s,r,&page->data.mmm_scanlist);

@@ -150,6 +150,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/lists/member-profile-row.txt
 %%DATADIR%%/display/common/en/lists/member-profile-value.txt
 %%DATADIR%%/display/common/en/lists/online-row.txt
+%%DATADIR%%/display/common/en/lists/scan-board-entry.txt
 %%DATADIR%%/display/common/en/lists/scan-footer.txt
 %%DATADIR%%/display/common/en/lists/scan-heading.txt
 %%DATADIR%%/display/common/en/lists/scan-row.txt
@@ -206,6 +207,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/notices/personal-xmodem-size.txt
 %%DATADIR%%/display/common/en/notices/request-unavailable.txt
 %%DATADIR%%/display/common/en/notices/resume-protocol.txt
+%%DATADIR%%/display/common/en/notices/scan-sequence.txt
 %%DATADIR%%/display/common/en/notices/service-commands.txt
 %%DATADIR%%/display/common/en/notices/service-mail-unavailable.txt
 %%DATADIR%%/display/common/en/notices/service-password-changed.txt
@@ -274,6 +276,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/prompts/topics.txt
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
+%%DATADIR%%/display/common/en/reader/note-header.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
 %%DATADIR%%/display/common/ja/guides/topic-command.txt
 %%DATADIR%%/display/common/ja/guides/topic-next-history.txt
@@ -303,6 +306,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/lists/member-profile-row.txt
 %%DATADIR%%/display/common/ja/lists/member-profile-value.txt
 %%DATADIR%%/display/common/ja/lists/online-row.txt
+%%DATADIR%%/display/common/ja/lists/scan-board-entry.txt
 %%DATADIR%%/display/common/ja/lists/scan-footer.txt
 %%DATADIR%%/display/common/ja/lists/scan-heading.txt
 %%DATADIR%%/display/common/ja/lists/scan-row.txt
@@ -359,6 +363,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/notices/personal-xmodem-size.txt
 %%DATADIR%%/display/common/ja/notices/request-unavailable.txt
 %%DATADIR%%/display/common/ja/notices/resume-protocol.txt
+%%DATADIR%%/display/common/ja/notices/scan-sequence.txt
 %%DATADIR%%/display/common/ja/notices/service-commands.txt
 %%DATADIR%%/display/common/ja/notices/service-mail-unavailable.txt
 %%DATADIR%%/display/common/ja/notices/service-password-changed.txt
@@ -427,6 +432,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/prompts/topics.txt
 %%DATADIR%%/display/common/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/common/ja/reader/mail-heading.txt
+%%DATADIR%%/display/common/ja/reader/note-header.txt
 %%DATADIR%%/display/themes/contrast/palette.txt
 %%DATADIR%%/display/themes/default/palette.txt
 %%DATADIR%%/display/ui/big-model/en/help/ui-commands.txt
@@ -818,6 +824,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/en/menus/settings.txt
 %%DATADIR%%/display/ui/mash/en/messages.txt
 %%DATADIR%%/display/ui/mash/en/notices/runtime-version.txt
+%%DATADIR%%/display/ui/mash/en/reader/parent-hint.txt
 %%DATADIR%%/display/ui/mash/ja/lists/article-row.txt
 %%DATADIR%%/display/ui/mash/ja/lists/articles-heading.txt
 %%DATADIR%%/display/ui/mash/ja/menus/article-index.txt
@@ -837,6 +844,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/mash/ja/menus/settings.txt
 %%DATADIR%%/display/ui/mash/ja/messages.txt
 %%DATADIR%%/display/ui/mash/ja/notices/runtime-version.txt
+%%DATADIR%%/display/ui/mash/ja/reader/parent-hint.txt
 %%DATADIR%%/display/ui/mmm/en/help/settings-commands.txt
 %%DATADIR%%/display/ui/mmm/en/lists/article-row.txt
 %%DATADIR%%/display/ui/mmm/en/lists/articles-heading.txt
@@ -1746,6 +1754,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/en/lists/files-heading.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/pds-batch-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/pds-batch-total.txt
+%%DATADIR%%/display/ui/wwiv/en/lists/scan-target.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/article-more.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/en/menus/delete-confirm.txt
@@ -1795,6 +1804,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wwiv/ja/lists/files-heading.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/pds-batch-row.txt
 %%DATADIR%%/display/ui/wwiv/ja/lists/pds-batch-total.txt
+%%DATADIR%%/display/ui/wwiv/ja/lists/scan-target.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/article-more.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/chat.txt
 %%DATADIR%%/display/ui/wwiv/ja/menus/delete-confirm.txt
