@@ -114,7 +114,10 @@ int session_rtbbs_catalog_display(Session *s,const OperationPage *page) {
     } else return 0;
     char text[CONTENT_DISPLAY];
     int paginate=page_lists(s);
-    if(!session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))goto unavailable;
+    if(!session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text))) {
+        if(kind==DISPLAY_MEMBER_ROWS || kind==DISPLAY_AUDIT_ROWS)goto unavailable;
+        return 0;
+    }
     ui->next=view.next;
     if(kind==DISPLAY_AUDIT_ROWS) {
         ui->view=UI_AUDIT;ui->audit_article=view.parent;ui->audit_actor=view.audit_actor;
