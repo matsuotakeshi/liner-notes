@@ -15,13 +15,15 @@ import tempfile
 from test_board import Server, post, read
 from test_mail import send, read as read_mail
 from test_members import PASSWORD, auth
+from test_installed_display import approved_login, pending_login
 from test_runtime import Client
 from test_stage58 import cmd, rows
 from test_stage64_details import until
-from test_runtime import test_wait_timeout
-from test_telnet import Client as Telnet
 
 ROOT = Path(__file__).resolve().parents[1]
+# The three package stages are separate processes. Keep the disposable
+# applicant credential distinct from the operator without storing it in CI.
+APPLICANT_PASSWORD = PASSWORD + "-application"
 MODES = {"journal": None, "sqlite": "--database", "structured": "--database-structured"}
 
 
@@ -103,33 +105,22 @@ def submit_application(client):
         client.send((value + "\n").encode())
     assert b"Y:confirm" in until(client, b"> ")
     assert cmd(client, "Y") == b"PASSWORD"
-    assert cmd(client, PASSWORD) == b"APPLICATION SAVED ln00002"
+    assert cmd(client, APPLICANT_PASSWORD) == b"APPLICATION SAVED ln00002"
     assert cmd(client, "ADMIN") == b"ROLE guest"
 
 
 def check_pending(server, operator):
-    with closing(Client(server.port)) as pending:
-        pending.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
-        assert cmd(pending, "LOGIN ln00002") == b"PASSWORD"
-        assert cmd(pending, PASSWORD) == b"ERR authentication"
+    pending_login(server.port, APPLICANT_PASSWORD.encode())
     details = rows(operator, "APPLICATION 2", b"END APPLICATION")
     assert b"REALNAME Fixture Member" in details and b"SYSOPNOTE Review fixture" in details
 
 
 def check_approved_ui(release, data, mode, ui):
-    options = ["--ui-default", ui, "--ui-allow", ui, "--ui-policy", "MEMBERS",
-               "--registration", "approval", *storage(data, mode)]
+    options = ["--ui-policy", "MEMBERS", *storage(data, mode)]
     if release == Path("/usr"):
         options.extend(["--display-dir", "/usr/share/liner-notes/display",
                         "--display-local-dir", "/etc/liner-notes/display-local"])
-    with closing(Server(runtime(release), data / "notes", members=data / "members",
-                        bind="127.0.0.1", options=options, telnet=True, menu=True,
-                        language="en")) as server, closing(Telnet(server.port)) as telnet:
-        telnet.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
-        telnet.until(b"LOGIN>> ")
-        telnet.send(b"login ln00002\r\n" + PASSWORD.encode() + b"\r\n")
-        screen = telnet.until(b"MAIN>> ")
-        assert PASSWORD.encode() not in screen and b"Review fixture" not in screen
+    approved_login(runtime(release), data / "notes", data / "members", options, ui, APPLICANT_PASSWORD.encode())
     print("PASS approved login", mode, ui, flush=True)
 
 
@@ -192,7 +183,7 @@ def upgrade(release, work, mode):
         assert read(client, 3) == (2, "new reply", "更新後の返信\r\n")
         assert b"private after upgrade" in read_mail(client, 2)
         with closing(Client(server.port)) as other:
-            auth(other, "ln00002")
+            auth(other, "ln00002", password=APPLICANT_PASSWORD)
             assert b"MACHINE X68000" in rows(other, "PROFILE", b"END PROFILE")
             assert cmd(other, "APPLICATION 2") == b"ERR admin required"
         with closing(Client(server.port)) as other:

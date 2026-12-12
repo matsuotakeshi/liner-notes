@@ -60,6 +60,25 @@ def baseline(platform, root, fetch=download):
     return expected
 
 
+def registration_evidence(output):
+    """Require one complete receipt per stage. Never publish raw station output."""
+    required = {
+        "seed": ["pending", "login_denied"],
+        "upgrade": ["pending", "login_denied", "approved", "mmm", "next_id",
+                    "restored_profile", "review_denied", "mash"],
+        "rollback": ["pending", "login_denied", "original_unchanged"],
+    }
+    lines = output.splitlines()
+    require(len(lines) == len(required), "Incomplete package rehearsal")
+    evidence = {}
+    for (stage, checks), line in zip(required.items(), lines):
+        expected = {mode: checks for mode in ("journal", "sqlite", "structured")}
+        receipt = json.loads(line)
+        require(receipt == {"stage": stage, "checks": expected}, "Invalid receipt for " + stage)
+        evidence[stage] = receipt["checks"]
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("debian13", "rocky10"))
@@ -72,17 +91,20 @@ def main():
     original = baseline(args.platform, old)
     candidate = {path.name: fingerprint(path) for path in new.iterdir()}
     require(len(original) == len(candidate), "Incomplete upgrade revision")
-    subprocess.run(["docker", "run", "--rm",
-                    "-v", f"{args.source}:/build/liner-notes:ro", "-w", "/build/liner-notes",
-                    "-v", f"{old}:/out:ro", "-v", f"{new}:/next:ro",
-                    "-e", "CI_PREVIOUS_PACKAGE=1", args.image,
-                    "bash", "ci/test-previous-linux.sh", args.platform], check=True)
+    output = subprocess.check_output([
+        "docker", "run", "--rm",
+        "-v", f"{args.source}:/build/liner-notes:ro", "-w", "/build/liner-notes",
+        "-v", f"{old}:/out:ro", "-v", f"{new}:/next:ro",
+        "-e", "CI_PREVIOUS_PACKAGE=1", args.image,
+        "bash", "ci/test-previous-linux.sh", args.platform,
+    ])
+    evidence = registration_evidence(output)
     report = dict(scope="disposable-package-rehearsal", platform=args.platform, image=args.image,
                   previous_sha=SOURCE, release="v0.77", manifest=MANIFEST, sums=SUMS,
                   previous=original, candidate_sha=os.environ["GITHUB_SHA"],
                   test_revision=candidate, run_id=os.environ["GITHUB_RUN_ID"],
                   attempt=os.environ["GITHUB_RUN_ATTEMPT"], systemd=False,
-                  storage=["journal", "sqlite", "structured"], upgrade=True,
+                  storage=list(evidence["upgrade"]), registration=evidence, upgrade=True,
                   local_overrides=True, rollback_from_previous_backup=True)
     (args.work / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
 

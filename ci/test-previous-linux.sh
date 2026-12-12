@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Never install these packages outside an isolated CI container.
 set -euo pipefail
+# Keep the three JSON receipts separate from all package/diagnostic output.
+exec 3>&1 >&2
 [[ ${CI_PREVIOUS_PACKAGE:-} == 1 && -f /.dockerenv && $PWD == /build/liner-notes &&
    $(id -u) == 0 && ! -d /run/systemd/system && ! -e /usr/sbin/liner-notes ]]
 # shellcheck disable=SC1091
@@ -57,7 +59,7 @@ for path in /etc/liner-notes/{liner-notes.env,link.toml,web/web.toml}; do
   sha256sum "$path" >> /tmp/local.sha256
 done
 install -d -m 0700 -o liner_notes -g liner_notes /var/lib/liner-notes/package-rehearsal
-runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py seed
+runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py seed >&3
 
 python3 -B ci/test-deploy-package-adapter.py "$target" "${new[@]}"
 check_installed "${new[@]}"
@@ -66,10 +68,10 @@ test "$(sha256sum /usr/sbin/liner-notes)" != "$(head -n 1 /tmp/baseline.sha256)"
 python3 -B ci/check_display_payload.py
 runuser -u liner_notes -- python3 -B tests/test_installed_display.py \
   /usr/sbin/liner-notes /usr/share/liner-notes/display "$display_local"
-runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py upgrade
+runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py upgrade >&3
 
 python3 -B ci/test-deploy-package-adapter.py "$target" --restore-revision "${old[@]}"
 check_installed "${old[@]}"
 sha256sum -c /tmp/local.sha256 /tmp/baseline.sha256
 python3 -B ci/check_display_payload.py --removed
-runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py rollback
+runuser -u liner_notes -- python3 -B tests/test_installed_upgrade.py rollback >&3
