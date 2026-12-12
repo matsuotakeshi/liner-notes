@@ -327,7 +327,11 @@ const char *ui_vault_action_label(const Ui *ui,char action) {
     }
 }
 
-int ui_format(Ui *u,const char *wire,char *out,size_t size,UiReplyRenderer render,void *context) {
+int ui_format(Ui *u,const char *wire,char *out,size_t size) {
+    return ui_format_with_renderer(u,wire,out,size,NULL,NULL);
+}
+
+int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReplyRenderer render,void *context) {
     Text t={out,size,0,1,render,context}; if(!size) return 0; out[0]=0;
     char first[1024]; size_t n=strcspn(wire,"\r\n"); if(n>=sizeof(first)) n=sizeof(first)-1;
     memcpy(first,wire,n); first[n]=0;
