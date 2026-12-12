@@ -239,6 +239,10 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     /* The classic pager prompt is a single input marker, even on narrow
      * terminals. Let the terminal wrap it without inserting a hard break. */
     if(screen==DISPLAY_READER_MORE && s->ui_binding.active==session_ui_rtbbs())width=0;
+    /* Keep group lists and delimited settings reusable as command arguments.
+     * Let the terminal wrap these records visually. */
+    if(screen==DISPLAY_RTBBS_MEMBER_RIGHTS || screen==DISPLAY_RTBBS_BOARD_INFO ||
+       screen==DISPLAY_RTBBS_BOARD_OPTIONS || screen==DISPLAY_VAULT_SETTINGS)width=0;
     /* Keep the commands in single-line account reminders intact. The terminal
      * wraps the line visually without inserting CRLF into e.g. MAIL DRAFT. */
     if(screen>=DISPLAY_GUIDE_RT_LOGIN_UNREAD && screen<=DISPLAY_GUIDE_RT_MAIL_ARRIVED)width=0;
