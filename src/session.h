@@ -41,6 +41,7 @@ typedef struct {
     int binary_allowed;
     int binary_menu;
     ConnectorReader binary_reader;
+    RegistrationReceipt connector_registration;
     char connector_token[65],connector_view_nonce[33];
     char connector_update_nonce[33];
     CheckTraversal connector_check;

@@ -398,8 +398,8 @@ void erika_line(Session *s,char *line) {
             u->prompt=ERIKA_IDLE;
             if(*c.key && !key(c,"/CANCEL"))mmm_ui_auth_start(s,line,AUTH_REGISTER);
         }
-        else if(key(c,"0") && members_registration_mode()!=2) {
-            if(noarg)u->prompt=ERIKA_REGISTER_ID;
+        else if(key(c,"0")) {
+            if(noarg && !members_auto_ids() && members_registration_mode()!=2)u->prompt=ERIKA_REGISTER_ID;
             else mmm_ui_auth_start(s,c.argument,AUTH_REGISTER);
         }
         else if((key(c,"9") || key(c,"BYE")) && noarg)mmm_off(s,1);

@@ -130,14 +130,22 @@ int session_impl_password_change_command(Session *s,char *line) {
 
 int session_impl_account_command(Session *s,char *line) {
     char out[128];
-    if(!strncmp(line,"LOGIN ",6) || !strncmp(line,"REGISTER ",9)) {
+    int bare=!strcmp(line,"REGISTER") && (members_auto_ids() ||
+        (rtbbs(s)->presentation.ui.enabled && members_registration_mode()==2));
+    if(bare || !strncmp(line,"LOGIN ",6) || !strncmp(line,"REGISTER ",9)) {
         if(!s->core.member_mode) { session_impl_emit(s,"ERR members disabled\r\n"); return 1; }
         if(s->core.user) { session_impl_emit(s,"ERR logout first\r\n"); return 1; }
         if(s->core.now<s->core.auth_after) { session_impl_emit(s,"ERR try later\r\n"); return 1; }
-        const char *name=line+(line[0]=='L'?6:9); size_t n=strlen(name);
-        if(!n || n>32) { session_impl_emit(s,"ERR username\r\n"); return 1; }
+        int automatic=line[0]=='R' && members_auto_ids();
+        if(line[0]=='R' && session_rtbbs_display_available(s) && members_registration_mode()==2) {
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_REG_CLOSED,NULL);return 1;
+        }
+        const char *name=bare?"":line+(line[0]=='L'?6:9); size_t n=strlen(name);
+        if((!n && !automatic) || n>32) { session_impl_emit(s,"ERR username\r\n"); return 1; }
         for(size_t i=0;i<n;i++) if(!((name[i]>='a'&&name[i]<='z')||(name[i]>='0'&&name[i]<='9')||name[i]=='_'||name[i]=='-')) { session_impl_emit(s,"ERR username\r\n"); return 1; }
-        strcpy(rtbbs(s)->auth.login,name);
+        if(automatic && session_rtbbs_display_available(s))
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_REG_AUTO,NULL);
+        strcpy(rtbbs(s)->auth.login,automatic?"":name);
         if(line[0]=='R' && members_detailed_form()) { application_form_begin(&rtbbs(s)->auth.application);application_prompt(s);return 1; }
         rtbbs(s)->auth.password_mode=line[0]=='L'?'a':'g'; session_impl_emit(s,"PASSWORD\r\n");
     } else if(!strcmp(line,"ACCOUNT")) {

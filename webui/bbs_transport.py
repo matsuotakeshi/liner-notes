@@ -169,7 +169,13 @@ class Bridge:
             for line in sent:
                 echo=line.encode()+b'\r\n'
                 if body.startswith(echo):body=body[len(echo):]
-        return {'text': body.decode('utf-8', errors='replace'), 'state': dict(self.state)}
+        # Deliver an allocation receipt once, never as part of later state refreshes.
+        status = self.state.pop('registration_status', '')
+        issued = self.state.pop('issued_id', '')
+        reply = {'text': body.decode('utf-8', errors='replace'), 'state': dict(self.state)}
+        if status:
+            reply['registration'] = {'status': status, 'login': issued}
+        return reply
 
     async def view(self, kind, ident, cursor, path=''):
         """Read a typed Core result on the current authenticated connection."""

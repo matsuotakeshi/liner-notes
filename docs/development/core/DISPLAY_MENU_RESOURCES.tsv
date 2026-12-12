@@ -613,6 +613,14 @@ DISPLAY_GUIDE_PERSONAL_SEND_READY	messages.txt#GUIDE_PERSONAL_SEND_READY	session
 DISPLAY_GUIDE_PERSONAL_SENT	messages.txt#GUIDE_PERSONAL_SENT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PROFILE_EMPTY	messages.txt#GUIDE_PROFILE_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PROFILE_SAVED	messages.txt#GUIDE_PROFILE_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_ACTIVE	messages.txt#GUIDE_REG_ACTIVE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_AUTO	messages.txt#GUIDE_REG_AUTO	session_auth.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_CLOSED	messages.txt#GUIDE_REG_CLOSED	session_auth.c, session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_FAILED	messages.txt#GUIDE_REG_FAILED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_INVALID	messages.txt#GUIDE_REG_INVALID	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_PENDING	messages.txt#GUIDE_REG_PENDING	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_RESERVED	messages.txt#GUIDE_REG_RESERVED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_STORAGE	messages.txt#GUIDE_REG_STORAGE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_RT_BATCH_COPY_COMPLETE	messages.txt#GUIDE_RT_BATCH_COPY_COMPLETE	session_transfer.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_CHAT_COMMAND	messages.txt#GUIDE_RT_CHAT_COMMAND	session_chat.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_CHAT_FULL	messages.txt#GUIDE_RT_CHAT_FULL	session_chat.c	UI	―	―	―	―	―	―	―	―	―

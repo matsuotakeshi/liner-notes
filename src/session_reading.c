@@ -226,7 +226,10 @@ int session_impl_article_result(Session *s,const BoardResult *completion,Session
     reader_complete(&rtbbs(s)->reading.reader,completion->sequence,completion->selected || completion->mail_id,completion->feedback.failed);
     if(completion->sequence)rtbbs(s)->reading.scan.cursor=completion->sequence_next;
     const int mail_scan=completion->sequence && rtbbs(s)->reading.scan.op=='m';
-    if(completion->feedback.failed ||
+    if(completion->registration.status!=REG_NONE && session_rtbbs_display_available(s) &&
+       (completion->registration.status!=REG_ACTIVE || completion->registration.automatic))
+        session_display_registration(s,&completion->registration);
+    else if(completion->feedback.failed ||
        (!(mail_scan && session_rtbbs_mail_scan_display(s,view)) &&
         !session_rtbbs_catalog_display(s,&completion->page) && !session_rtbbs_vault_display(s,&completion->page)))
         session_impl_emit(s,completion->text);

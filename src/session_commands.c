@@ -48,7 +48,6 @@ static int utility_command(Session *s,char *line) {
 
 void session_rtbbs_command(Session *s,char *line) {
     if(session_impl_application_input(s,line))return;
-    if(members_auto_ids() && !strcmp(line,"REGISTER"))line="REGISTER auto";
     char scratch[INPUT_LINE_MAX+2];
     if(session_impl_editor_preinput(s,&line,scratch) || session_impl_password_input(s,line) || session_impl_editor_input(s,line))return;
     static int (*const handlers[])(Session *,char *)={

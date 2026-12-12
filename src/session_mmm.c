@@ -451,10 +451,15 @@ static void send_password(Session *s,const char *text) {
 void mmm_ui_auth_start(Session *s,const char *name,AuthenticationMode mode) {
     MmmUi *m=mmm_state(s);
     if(!s->core.member_mode) { session_display_menu_or_notice(s,DISPLAY_GUIDE_SERVICE_DISABLED,NULL);return; }
-    if(!*name || strlen(name)>32 || strpbrk(name," \t")) {
+    int automatic=mode==AUTH_REGISTER && members_auto_ids();
+    if(mode==AUTH_REGISTER && members_registration_mode()==2) {
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_REG_CLOSED,NULL);return;
+    }
+    if((!*name && !automatic) || strlen(name)>32 || strpbrk(name," \t")) {
         session_display_menu_or_notice(s,DISPLAY_GUIDE_ACCOUNT_ID,NULL);return;
     }
-    strcpy(m->login,name);
+    if(automatic)session_display_menu_or_notice(s,DISPLAY_GUIDE_REG_AUTO,NULL);
+    strcpy(m->login,automatic?"":name);
     m->auth_op=mode==AUTH_REGISTER?'g':'a';
     if(mode==AUTH_REGISTER && members_detailed_form())application_form_begin(&m->application);
     else m->input=INPUT_PASSWORD;
@@ -1260,6 +1265,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         session_display_restore_language(s,r->display_language,&m->language);
         if(big_model_active(s))((BigModelUi *)m)->quiet=r->menu_mode==MEMBER_MENU_EXPERT;
         time_t started=time(NULL);m->login_at=started>0?(uint64_t)started:0;
+        if(r->registration.status==REG_ACTIVE)session_display_registration(s,&r->registration);
         if(!net_cock_active(s))session_display_menu_or_notice(s,DISPLAY_MMM_SIGNED_IN,NULL);
         m->screen=MAIN_SCREEN;
         if(net_cock_active(s))net_cock_login(s,r);
@@ -1268,6 +1274,10 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         else if(erika_active(s))erika_enter(s,r);
         else { mmm_menu(s,1);mmm_prompt(s); }
         return;
+    }
+    if(job==JOB_AUTH && r->registration.status!=REG_NONE) {
+        session_display_registration(s,&r->registration);
+        mmm_prompt(s);return;
     }
     if(projection.status!=SESSION_RESULT_OK) {
         if(job==JOB_TRANSFER)s->connection.zmodem_start=0;

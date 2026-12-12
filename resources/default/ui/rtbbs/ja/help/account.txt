@@ -1,5 +1,5 @@
 登録・ログイン・パスワード
-A / REGISTER 名前: 新規登録。LOGIN 名前: ログイン。
+@IF REGISTRATION_CLOSED@LOGIN 会員ID  現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@A / REGISTER: 新規登録。LOGIN 名前: ログイン。 会員IDは局が自動発行します。@ELSE@A / REGISTER 名前: 新規登録。LOGIN 名前: ログイン。@ENDIF@@ENDIF@
 名前は英小文字・数字・_・-で1〜32文字。パスワードは8〜128バイト。
 パスワードは案内が出てから入力し、コマンド行に含めません。
 # / ACCOUNT: 自分の会員情報。LOGOUT: ログアウト。

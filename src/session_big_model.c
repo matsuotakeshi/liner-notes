@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_big_model.h"
+#include "registration_policy.h"
 #include "chat.h"
 #include "big_model_input.h"
 #include "mmm_input.h"
@@ -580,6 +581,7 @@ void big_model_line(Session *s,char *line) {
     }
     if(!s->core.user) {
         if(!*line || !strcmp(line,"?"))big_model_menu(s,1);
+        else if(!strcasecmp(line,"register") && members_auto_ids())mmm_ui_auth_start(s,"",AUTH_REGISTER);
         else if(!strncasecmp(line,"register ",9))mmm_ui_auth_start(s,line+9,AUTH_REGISTER);
         else if(!strncasecmp(line,"login ",6))mmm_ui_auth_start(s,line+6,AUTH_LOGIN);
         else mmm_ui_auth_start(s,line,AUTH_LOGIN);

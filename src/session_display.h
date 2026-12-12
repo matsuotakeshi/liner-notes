@@ -14,6 +14,7 @@ int session_display_emit(Session *,DisplayScreen);
 void session_display_station(Session *,DisplayScreen,const char *legacy);
 int session_display_rtbbs_reply(void *,MessageId,const UiReplyData *,char *,size_t);
 void session_display_unavailable(Session *);
+void session_display_registration(Session *,const RegistrationReceipt *);
 void session_display_wrapped_menu(Session *,DisplayScreen,const DisplayMenuView *);
 void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);
 int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);

@@ -8,6 +8,7 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
+#include "registration_policy.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
@@ -147,6 +148,9 @@ int session_impl_connector_line(Session *s,char *line,size_t size) {
     if(envelope.kind==CONNECTOR_SYNC) {
         char out[2048];
         ConnectorState state={
+            .registration=&s->connection.connector_registration,
+            .automatic_id=members_auto_ids(),.registration_closed=members_registration_mode()==2,
+            .detailed=members_detailed_form(),
             .connection=s->core.id,.user=s->core.user,.username=s->core.user?s->core.username:"",
             .input_limit=(unsigned)ln_limit("INPUT",INPUT_LINE_MAX),
             .board=s->core.board,.article=s->core.current,.admin=!!s->core.admin,.sigop=!!s->core.sigop,.level=s->core.member_level,
@@ -158,6 +162,7 @@ int session_impl_connector_line(Session *s,char *line,size_t size) {
             .feature_mail=board_feature_enabled("mail"),.feature_chat=board_feature_enabled("chat"),.feature_vault=board_feature_enabled("vault")
         };
         if(!connector_state_format(&state,envelope.payload,out,sizeof(out))) { session_abort(s);return 1; }
+        s->connection.connector_registration=(RegistrationReceipt){0};
         session_impl_queue_text(s,out);return 1;
     }
     if(s->connection.connector_literal) {

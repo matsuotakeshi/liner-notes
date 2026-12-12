@@ -1,1 +1,1 @@
-BIG-Model | 会員IDを入力してください。入会は REGISTER ID。
+@IF REGISTRATION_CLOSED@LOGIN 会員ID  現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@BIG-Model | 会員IDを入力してください。入会は REGISTER。@ELSE@BIG-Model | 会員IDを入力してください。入会は REGISTER ID。@ENDIF@@ENDIF@

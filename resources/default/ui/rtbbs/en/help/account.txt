@@ -1,5 +1,5 @@
 Registration, login and passwords
-A / REGISTER name creates an account; LOGIN name logs in.
+@IF REGISTRATION_CLOSED@LOGIN ID  Registration is closed.@ELSE@@IF AUTO_ID@A / REGISTER creates an account; LOGIN name logs in. Your login ID will be assigned automatically.@ELSE@A / REGISTER name creates an account; LOGIN name logs in.@ENDIF@@ENDIF@
 Names: 1-32 lowercase ASCII letters, digits, _ or -. Passwords: 8-128 bytes.
 Enter passwords only after the password prompt, not on the command line.
 # / ACCOUNT shows your account; LOGOUT logs out.

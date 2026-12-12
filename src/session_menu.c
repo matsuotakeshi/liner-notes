@@ -231,7 +231,7 @@ void session_impl_command(Session *s,char *line) {
             if(key=='G' && s->core.user && rtbbs(s)->presentation.ui.view==UI_ARTICLE && s->core.current) { snprintf(mapped,sizeof(mapped),"GET %u",s->core.current);action=mapped;break; }
             if(s->core.user) session_impl_emit(s,"ERR logout first\r\n");
             else if(!s->core.member_mode) session_impl_emit(s,"ERR members disabled\r\n");
-            else if(key=='G' && members_auto_ids()) { session_rtbbs_command(s,"REGISTER auto");return; }
+            else if(key=='G' && (members_auto_ids() || members_registration_mode()==2)) { session_rtbbs_command(s,"REGISTER");return; }
             else rtbbs(s)->presentation.ui.input=key=='L'?UI_LOGIN:UI_REGISTER;
             session_impl_prompt(s); return;
         case 'W': case 'R':

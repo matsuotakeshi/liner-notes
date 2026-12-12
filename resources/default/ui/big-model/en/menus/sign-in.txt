@@ -1,1 +1,1 @@
-BIG-Model | Enter your ID. REGISTER ID to apply.
+@IF REGISTRATION_CLOSED@LOGIN ID  Registration is closed.@ELSE@@IF AUTO_ID@BIG-Model | Enter your ID. REGISTER to apply.@ELSE@BIG-Model | Enter your ID. REGISTER ID to apply.@ENDIF@@ENDIF@

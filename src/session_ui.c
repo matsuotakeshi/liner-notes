@@ -203,6 +203,9 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
         s->ui_binding.active->prompt(s);
         return;
     }
+    if(view.status!=SESSION_RESULT_IGNORED && *s->connection.connector_token &&
+       completion->registration.status!=REG_NONE)
+        s->connection.connector_registration=completion->registration;
     if(view.status!=SESSION_RESULT_IGNORED)s->ui_binding.active->result(s,completion,view,now,cancelled);
     if(view.status==SESSION_RESULT_OK && (completion->auth>0 || completion->feedback.ui_profile_saved)) {
         memcpy(s->ui_binding.preferred,completion->ui_profile,sizeof(s->ui_binding.preferred));

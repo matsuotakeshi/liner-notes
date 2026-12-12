@@ -1,4 +1,4 @@
 NET-COCK | Sign in
 ID           Sign in
-JOIN name    Register
+@IF REGISTRATION_CLOSED@Registration is closed.@ELSE@@IF AUTO_ID@JOIN    Register@ELSE@JOIN name    Register@ENDIF@@ENDIF@
 ?            Show this help

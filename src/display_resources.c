@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=248, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=251, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -991,6 +991,9 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[245]=(DisplayValue){"BOARD_MAX_BYTES",DISPLAY_NUMBER,{.number=options?options->max_bytes:0}};
     values[246]=(DisplayValue){"BOARD_LOG_KEEP",DISPLAY_NUMBER,{.number=options?options->log_keep:0}};
     values[247]=(DisplayValue){"BOARD_PASSWORD_SET",DISPLAY_FLAG,{.flag=options?options->password_set:0}};
+    values[248]=(DisplayValue){"AUTO_ID",DISPLAY_FLAG,{.flag=view->automatic_id}};
+    values[249]=(DisplayValue){"REGISTRATION_CLOSED",DISPLAY_FLAG,{.flag=view->registration_closed}};
+    values[250]=(DisplayValue){"ISSUED_ID",DISPLAY_TEXT,{.text=view->menu.issued_id}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,

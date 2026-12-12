@@ -216,7 +216,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         if(!strcmp(line,"REGISTER") || !strcmp(line,"LOGIN")) {
             if(s->core.user)session_impl_emit(s,"ERR logout first\r\n");
             else if(!s->core.member_mode)session_impl_emit(s,"ERR members disabled\r\n");
-            else if(*line=='R' && members_auto_ids()) { classic_run(s,"REGISTER auto");return 1; }
+            else if(*line=='R' && (members_auto_ids() || members_registration_mode()==2)) { classic_run(s,"REGISTER");return 1; }
             else rtbbs(s)->presentation.ui.input=*line=='R'?UI_REGISTER:UI_LOGIN;
             session_impl_prompt(s);return 1;
         }

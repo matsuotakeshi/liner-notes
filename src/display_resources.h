@@ -655,7 +655,7 @@ typedef struct {
     const VaultBoard *vault_board;
     const BoardPolicySettings *board_options;
     const DisplayTransferView *transfer;
-    const char *language_list,*saved_language;
+    const char *language_list,*saved_language,*issued_id;
     const char *charset_name,*charset_list;
     const char *ui_policy,*default_ui;
     const char *menu_mode;
@@ -681,6 +681,7 @@ typedef struct {
     const char *ui, *language, *user;
     unsigned long connection;
     int member, admin, sigop, mail, chat, vault, binary_transfer;
+    int automatic_id,registration_closed;
     int local_only;
     DisplayMenuView menu;
     DisplayTheme theme;

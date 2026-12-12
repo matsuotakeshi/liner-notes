@@ -1,4 +1,5 @@
 #include "session_display.h"
+#include "registration_policy.h"
 #include "session_io.h"
 #include "session.h"
 #include <stdio.h>
@@ -261,6 +262,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     DisplayContext view={
         .ui=session_ui_name(s),.language=session_display_language(s,ui.language),
         .user=s->core.user?s->core.username:"",
+        .automatic_id=members_auto_ids(),.registration_closed=members_registration_mode()==2,
         .connection=s->core.id,.member=s->core.user!=0,
         .admin=s->core.user && s->core.admin,.sigop=s->core.user && s->core.sigop,
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
@@ -478,6 +480,33 @@ int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuV
 
 int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
+}
+
+void session_display_registration(Session *s,const RegistrationReceipt *receipt) {
+    DisplayScreen screen;
+    switch(receipt->status) {
+    case REG_ACTIVE:
+        if(!receipt->automatic)return;
+        screen=DISPLAY_GUIDE_REG_ACTIVE;break;
+    case REG_PENDING:screen=DISPLAY_GUIDE_REG_PENDING;break;
+    case REG_RESERVED:screen=DISPLAY_GUIDE_REG_RESERVED;break;
+    case REG_CLOSED:screen=DISPLAY_GUIDE_REG_CLOSED;break;
+    case REG_INVALID:screen=DISPLAY_GUIDE_REG_INVALID;break;
+    case REG_STORAGE:screen=DISPLAY_GUIDE_REG_STORAGE;break;
+    case REG_REJECTED:screen=DISPLAY_GUIDE_REG_FAILED;break;
+    default:return;
+    }
+    const DisplayMenuView view={.issued_id=receipt->login};
+    char text[DISPLAY_OUTPUT_MAX];
+    int rendered=session_display_render_menu(s,screen,&view,0,text,sizeof(text));
+    if(rendered)session_impl_queue_text(s,text);
+    else session_display_unavailable(s);
+    /* A missing or customized translation must not lose an allocated login.
+     * Only the typed receipt supplies the ID, even in degraded mode. */
+    if(*receipt->login && (!rendered || !strstr(text,receipt->login))) {
+        session_impl_queue_text(s,receipt->login);
+        session_impl_queue_text(s,"\r\n");
+    }
 }
 
 void session_display_station(Session *s,DisplayScreen screen,const char *legacy) {

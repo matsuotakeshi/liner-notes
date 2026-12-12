@@ -8,6 +8,6 @@ GUIDE_KT_INDEX=表示行の番号で選択。#ID は記事番号。L 続き 0 �
 GUIDE_KT_MAIL=Enter 順次読む / L 一覧 / I # 番号指定 / R # 返信 / K # 削除 / S 検索 / 0 戻る
 GUIDE_KT_PAGE_ERROR=本文のページ表示を利用できません。
 GUIDE_KT_READ=Enter 次 / P 前 / R 返信 / + - 移動 / D 親記事 / 0 戻る
-GUIDE_KT_REGISTRATION=入会は認証前に REGISTER ID を使います。
+GUIDE_KT_REGISTRATION=@IF REGISTRATION_CLOSED@現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@入会は認証前に REGISTER を使います。@ELSE@入会は認証前に REGISTER ID を使います。@ENDIF@@ENDIF@
 GUIDE_KT_SETTINGS=I 設定表示 / lang ja|en / size 列 行 / pager on|off / save 保存 / 0 戻る
 GUIDE_KT_TITLE=Enter 本文 / N 次の題名 / P 前 / R 返信 / 0 戻る

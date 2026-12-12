@@ -1262,7 +1262,18 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
     AuthenticationRequest request={.mode=q->op==BOARD_SSH_KEY?AUTH_SSH_KEY:q->op=='g'?AUTH_REGISTER:AUTH_LOGIN,.login=q->username,.password=q->password};
     if(request.mode==AUTH_REGISTER) { authentication_form_decode(q->body,&decoded);request.form=&decoded.form; }
     AuthenticationResult result;AuthenticationOutcome outcome=authentication_core(&request,&result);
-    if(request.mode==AUTH_REGISTER)OPENSSL_cleanse(&decoded,sizeof(decoded));
+    if(request.mode==AUTH_REGISTER) {
+        OPENSSL_cleanse(&decoded,sizeof(decoded));
+        RegistrationReceipt *receipt=&r->registration;
+        receipt->automatic=members_auto_ids();
+        strcpy(receipt->login,result.account_name);
+        /* Only publish ACTIVE after all session setup below has succeeded. */
+        if(*receipt->login)receipt->status=outcome==AUTH_APPLICATION_PENDING?REG_PENDING:REG_RESERVED;
+        else if(outcome==AUTH_REGISTRATION_CLOSED)receipt->status=REG_CLOSED;
+        else if(outcome==AUTH_APPLICATION_INVALID)receipt->status=REG_INVALID;
+        else if(outcome==AUTH_REJECTED)receipt->status=REG_REJECTED;
+        else receipt->status=REG_STORAGE;
+    }
     r->auth=-1;
     switch(outcome) {
     case AUTHENTICATED: {
@@ -1272,6 +1283,7 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
         if(member_core_language_get(&actor,r->display_language)!=MEMBER_CORE_OK)r->display_language[0]=0;
         if(member_core_theme_get(&actor,&r->saved_theme)!=MEMBER_CORE_OK)r->saved_theme=DISPLAY_THEME_UNSET;
         if(member_core_charset_get(&actor,&r->saved_charset)!=MEMBER_CORE_OK)r->saved_charset=CHARSET_UNSET;
+        if(request.mode==AUTH_REGISTER)r->registration.status=REG_ACTIVE;
         r->auth=(int)a->user;r->user_epoch=a->epoch;
         r->mail_notice=a->mail_unread;r->mail_draft_notice=a->mail_draft;
         r->mail_notify_user=a->user;r->mail_notify_deny=a->mail_deny;r->mail_notify_revision=a->mail_revision;
