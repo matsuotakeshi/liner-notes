@@ -1416,8 +1416,7 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
     case JOB_NOTE_CHANGE:
         session_display_menu_or_notice(s,DISPLAY_GUIDE_ARTICLE_UPDATED,NULL);break;
     case JOB_MANAGE:
-        if(wani_active(s))wani_manage_result(s,r->text);
-        else session_impl_queue_text(s,r->text);
+        mmm_manage_result(s,r->text);
         break;
     case JOB_SIGNATURE_EDIT:
         mmm_clear_composition(m);

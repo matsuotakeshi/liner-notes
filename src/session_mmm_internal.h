@@ -124,6 +124,7 @@ void mmm_stream_step(Session *s);
 void mmm_open_page(Session *s,uint32_t cursor);
 void mmm_off(Session *s,int skip);
 int mmm_service_line(Session *s,char *text);
+void mmm_manage_result(Session *,const char *);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
 DisplayScreen mmm_native_panel(const Session *);

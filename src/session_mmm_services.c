@@ -384,6 +384,35 @@ void mmm_off(Session *s,int skip) {
     if(q) { q->action='K';q->until=m->login_at;mmm_submit(s,q,JOB_OFF); }
 }
 
+void mmm_manage_result(Session *s,const char *text) {
+    /* Core supplies authorized report records, including multiline article text. */
+    size_t budget=BOARD_REPLY+DISPLAY_OUTPUT_MAX;
+    while(*text && s->core.active && !s->core.closing) {
+        size_t remaining=strcspn(text,"\r\n");
+        size_t ending=text[remaining]=='\r' && text[remaining+1]=='\n'?2:(text[remaining]!=0);
+        do {
+            char piece[4097],out[DISPLAY_OUTPUT_MAX];
+            size_t n=remaining<sizeof(piece)?remaining:sizeof(piece)-1;
+            if(n<remaining) {
+                size_t boundary=n;
+                while(boundary && ((unsigned char)text[boundary]&0xc0)==0x80)boundary--;
+                if(boundary)n=boundary;
+            }
+            memcpy(piece,text,n);piece[n]='\0';
+            text+=n;remaining-=n;
+            const DisplayMenuView menu={.management_line=piece,.management_line_end=!remaining && ending};
+            if(!session_display_render_menu(s,DISPLAY_MANAGE_RESULT,&menu,1,out,sizeof(out)) ||
+               strlen(out)>budget) {
+                session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+                return;
+            }
+            budget-=strlen(out);
+            session_impl_queue_text(s,out);
+        } while(remaining && s->core.active && !s->core.closing);
+        text+=ending;
+    }
+}
+
 void mmm_manage_menu(Session *s) {
     if(wani_active(s)) { wani_manage_menu(s);return; }
     if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }

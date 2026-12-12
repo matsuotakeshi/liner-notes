@@ -16,8 +16,8 @@ typedef struct {
 } Ui;
 /* Formats already authorized backend output. Does not access stores or grant access. */
 typedef struct {
-    uint32_t item,related,next,number,size;
-    const char *title,*author,*query;
+    uint32_t item,related,next,number,size,replies;
+    const char *title,*author,*query,*date,*unread;
     int footer;
 } UiReplyData;
 typedef int (*UiReplyRenderer)(void *,MessageId,const UiReplyData *,char *,size_t);

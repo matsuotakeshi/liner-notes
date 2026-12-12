@@ -232,7 +232,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         (screen==DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal!=3))) &&
        (!s->core.user || !s->core.admin))return 0;
     if((screen==DISPLAY_SIGOP_MENU || screen==DISPLAY_RT_MENU_SIGOP_HINT) && (!s->core.user || !s->core.sigop))return 0;
-    if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_GUIDE_RT_SIGOP_HELP_LINK || screen==DISPLAY_MANAGEMENT_MENU || screen==DISPLAY_WANI_MANAGE_RESULT) &&
+    if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_GUIDE_RT_SIGOP_HELP_LINK || screen==DISPLAY_MANAGEMENT_MENU || (screen==DISPLAY_MANAGE_RESULT && !strcmp(session_ui_name(s),"wani-bbs"))) &&
        (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
     int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;
     if(ansi && !use_ansi && screen==DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
@@ -285,7 +285,7 @@ static int render_plain_notice(const Session *s,Language language,DisplayScreen 
 }
 
 /* These complete replies can arrive during an editor or login exchange. Give
- * templates only the two authorized result numbers and the selected locale. */
+ * templates only the formatted result fields and the selected locale. */
 int session_display_rtbbs_reply(void *context,MessageId message,const UiReplyData *data,
                                 char *text,size_t capacity) {
     DisplayScreen screen;
@@ -306,6 +306,7 @@ int session_display_rtbbs_reply(void *context,MessageId message,const UiReplyDat
     case MSG_NEXT_PAGE:screen=DISPLAY_RT_NEXT_PAGE_TEXT;break;
     case MSG_WITHDRAW_CONFIRM:screen=DISPLAY_RT_WITHDRAW_CONFIRM_TEXT;break;
     case MSG_ARTICLE:screen=data->footer?DISPLAY_RT_ARTICLE_END_TEXT:DISPLAY_RT_ARTICLE_TEXT;break;
+    case MSG_NOTE_ROW:screen=DISPLAY_RT_NOTE_ROW_TEXT;break;
     case MSG_PREVIEW:screen=data->footer?DISPLAY_RT_PREVIEW_END_TEXT:DISPLAY_RT_PREVIEW_TEXT;break;
 #define DISPLAY_GUIDE(name)
 #define RT_ERROR(id) case MSG_##id:screen=DISPLAY_GUIDE_RT_##id;break;
@@ -317,7 +318,8 @@ int session_display_rtbbs_reply(void *context,MessageId message,const UiReplyDat
     const Session *s=context;
     const SessionUiSnapshot ui=session_ui_snapshot(s);
     const DisplayListRow row={.id=data->item,.parent=data->related,.title=data->title,.author=data->author,
-                              .number=data->number,.size=data->size};
+                              .number=data->number,.size=data->size,.replies=data->replies,
+                              .date=data->date,.number_text=data->unread};
     const DisplayContext view={.ui="rtbbs",.language=session_display_language(s,ui.language),
         .menu={.row=&row,.list={.next=data->next,.query=data->query}}};
     if(display_resources_render(resources,screen,&view,text,capacity) ||

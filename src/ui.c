@@ -594,7 +594,9 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
             } else if(u->view==UI_BOARDS && sscanf(row," #%u parent=%u depth=%u write=%39s unread=%15s %n",&id,&parent,&depth,field,unread,&used)==5 && used) {
                 add(&t,ui_text(u,MSG_BOARD_UNREAD_ROW),(int)(depth>12?24:depth*2),"",id,row+used,!strcmp(field,"yes")?ui_text(u,MSG_WRITABLE):ui_text(u,MSG_READ_ONLY),unread);
             } else if(u->view==UI_NOTES && sscanf(row,"#%u replies=%u latest=%u updated=%39s unread=%15s %n",&id,&count,&latest,field,unread,&used)==5 && used) {
-                add(&t,ui_text(u,MSG_NOTE_ROW),id,row+used,count,latest,!strcmp(field,"unknown")?ui_text(u,MSG_UNKNOWN_DATE):field,unread);
+                if(!render_reply(&t,MSG_NOTE_ROW,&(UiReplyData){.item=id,.number=latest,.replies=count,
+                        .title=row+used,.date=!strcmp(field,"unknown")?NULL:field,.unread=unread}))
+                    add(&t,ui_text(u,MSG_NOTE_ROW),id,row+used,count,latest,!strcmp(field,"unknown")?ui_text(u,MSG_UNKNOWN_DATE):field,unread);
             } else if(u->view==UI_TREE && sscanf(row," #%u parent=%u depth=%u %n",&id,&parent,&depth,&used)==3 && used) {
                 add(&t,"%*s%u  %s%s",(int)(depth>12?24:depth*2),"",id,row+used,depth>12?"":"\r\n");
                 if(depth>12) add(&t,ui_text(u,MSG_DEPTH),depth);

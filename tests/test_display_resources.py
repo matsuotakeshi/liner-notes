@@ -2493,6 +2493,8 @@ def check_activity_and_reading(root):
     for path, content in assets.items():
         put(local, "ui/" + path, content)
 
+    put(local, "common/en/reports/management-line.txt",
+        "Record ${MANAGEMENT_LINE}@IF MANAGEMENT_LINE_END@\n@ENDIF@")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
     def terminal(ui):
         return Server(runtime, board, members=members, catalog=catalog, admins=admins, menu=True,
@@ -2598,6 +2600,8 @@ def check_activity_and_reading(root):
         client.cmd("Q", b"Menu> ")
         assert b"Mode saved fixture" in client.cmd("MODE COMMAND", b"> ")
         assert b"Mode usage fixture" in client.cmd("MODE", b"> ")
+        usage = client.cmd("USTAT", b"> ")
+        assert b"Record USERSTATS 2 LOGINS " in usage and b"Record END USERSTATS" in usage, usage
         assert b"NET version fixture Liner notes " in client.cmd("VERSION", b"> ")
         client.cmd("TOPIC -W Literal ${USER_NAME}", b"> ")
         topic = client.cmd("TOPIC ALL", b"> ")
@@ -2732,6 +2736,7 @@ def check_classic_reading_guides(root):
     board, members, local = (root / name for name in ("notes", "members", "local"))
     assets = {
         "notices/signed-in": "Signed in as ${ITEM_TITLE}",
+        "lists/base-note-row": "Note ${ITEM_ID}: ${ITEM_TITLE} (${ROW_REPLIES} replies)",
         "lists/actions-read-article": "Read by number@IF LIST_HAS_MORE@ or next page@ENDIF@",
         "reader/article-heading": "Article ${ITEM_ID} by ${ROW_AUTHOR}: ${ITEM_TITLE}",
         "reader/article-actions": "End of article ${ITEM_ID}",
@@ -2757,6 +2762,8 @@ def check_classic_reading_guides(root):
         listing = client.cmd("LIST")
         assert b"Article count: 1" in listing and b"Number 1: Title ${ITEM_ID}" in listing, listing
         assert b"Read by number\r\n" in listing and b"or next page" not in listing, listing
+        notes = client.cmd("NOTES")
+        assert b"Note 1: Title ${ITEM_ID} (0 replies)" in notes, notes
         article = client.cmd(f"READ {number}")
         assert b"Article 1 by reader: Title ${ITEM_ID}" in article, article
         assert b"Literal @RESET@ ${ROW_AUTHOR}" in article and b"End of article 1" in article, article

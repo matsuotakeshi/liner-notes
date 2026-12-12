@@ -239,7 +239,7 @@ Back up the service configuration and the site resource directory. Run the new b
 | NET-COCK | `ui/net-cock/<lang>/notices/login-detail.txt` | 認証済みの `USER_NAME`、`PREVIOUS_LOGIN`、`CURRENT_LOGIN`、`MEMBER_LEVEL`、`HAS_UNREAD_MAIL` |
 | NET-COCK転送 | `common/<lang>/notices/transfer-*.txt` | 転送処理が確定した結果に対応するファイルを使う。成功時は `TRANSFER_NUMBER`、`TRANSFER_BYTES`。このUIだけを変更するときは `ui/net-cock/<lang>/notices/` に同名ファイルを置く。 |
 | WANI-BBS | `ui/wani-bbs/<lang>/menus/directory-prompt.txt` | `DIRECTORY_PATH` と `IS_READING`、`IS_PAGES`、`IS_DIRECTORY_INDEX`。入力待ちを同じ行に置くには末尾に改行を入れない。 |
-| WANI-BBS管理 | `common/<lang>/menus/management.txt`、`ui/wani-bbs/<lang>/reports/management-line.txt` | メニューは管理者・SIGOP向け。専用の `menus/admin.txt`・`menus/sigop.txt` も使用可能。認可済みの応答を `MANAGEMENT_LINE` に渡す。長い行を分割した場合は行末でのみ `MANAGEMENT_LINE_END` が有効になる。拒否・失敗の文言は `notices/management-denied.txt`・`notices/management-failed.txt`。 |
+| WANI-BBS管理 | `common/<lang>/menus/management.txt`、`common/<lang>/reports/management-line.txt`（各UIで上書き可。KTBBS・VS・NET-COCK等の認可済みレポートでも使用） | メニューは管理者・SIGOP向け。専用の `menus/admin.txt`・`menus/sigop.txt` も使用可能。認可済みの応答を `MANAGEMENT_LINE` に渡す。長い行を分割した場合は行末でのみ `MANAGEMENT_LINE_END` が有効になる。拒否・失敗の文言は `notices/management-denied.txt`・`notices/management-failed.txt`。 |
 | RTBBS | `ui/rtbbs/<lang>/reports/download-{history,stats}-{heading,row}.txt`、`download-footer.txt` | `FILEHISTORY` は許可された履歴番号 `DOWNLOAD_SEQUENCE`、ファイル番号 `ITEM_ID`、取得者・日時・サイズ・プロトコルを描画する。`FILESTATS` は同じファイル番号と `ROW_DOWNLOADS` を使う。`LIST_NEXT` と `LIST_HAS_MORE` は次ページを表す。 |
 
 ### Editing the same screens in English

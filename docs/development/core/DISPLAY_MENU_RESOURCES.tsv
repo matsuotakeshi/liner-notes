@@ -194,6 +194,7 @@ DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display.c	UI	共通	共�
 DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_NOTE_ROW_TEXT	lists/base-note-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
@@ -1166,7 +1167,7 @@ DISPLAY_DOWNLOAD_HISTORY_HEADING	reports/download-history-heading.txt	session_di
 DISPLAY_DOWNLOAD_HISTORY_ROW	reports/download-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DOWNLOAD_STATS_HEADING	reports/download-stats-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DOWNLOAD_STATS_ROW	reports/download-stats-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_WANI_MANAGE_RESULT	reports/management-line.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_MANAGE_RESULT	reports/management-line.txt	session_display.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_MEMBER_ROW	reports/member-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_MEMBERS_FOOTER	reports/members-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_MEMBERS_HEADING	reports/members-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―

@@ -1,0 +1,2 @@
+${ITEM_ID}  ${ITEM_TITLE}
+    Replies: ${ROW_REPLIES} / Latest #${ROW_NUMBER} / @IF ROW_HAS_DATE@${ROW_DATE}@ELSE@Unknown date@ENDIF@ / Unread: ${ROW_NUMBER_TEXT}

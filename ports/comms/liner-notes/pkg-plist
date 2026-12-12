@@ -301,6 +301,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/en/reader/note-header.txt
+%%DATADIR%%/display/common/en/reports/management-line.txt
 %%DATADIR%%/display/common/en/sysinfo.txt
 %%DATADIR%%/display/common/en/systemnews.txt
 %%DATADIR%%/display/common/en/welcome.txt
@@ -487,6 +488,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/common/ja/reader/mail-heading.txt
 %%DATADIR%%/display/common/ja/reader/note-header.txt
+%%DATADIR%%/display/common/ja/reports/management-line.txt
 %%DATADIR%%/display/common/ja/sysinfo.txt
 %%DATADIR%%/display/common/ja/systemnews.txt
 %%DATADIR%%/display/common/ja/welcome.txt
@@ -1210,6 +1212,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/lists/attachments-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/attachments-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/audit-navigation.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/base-note-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/batch-status-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/batch-status.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/board-row.txt
@@ -1496,6 +1499,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/lists/attachments-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/attachments-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/audit-navigation.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/base-note-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/batch-status-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/batch-status.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/board-row.txt
@@ -1911,7 +1915,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/en/reader/reply-title.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/sequence-position.txt
 %%DATADIR%%/display/ui/wani-bbs/en/reader/traversal-end.txt
-%%DATADIR%%/display/ui/wani-bbs/en/reports/management-line.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/topic.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/help/traversal.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/lists/article-row.txt
@@ -1966,7 +1969,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/reply-title.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/sequence-position.txt
 %%DATADIR%%/display/ui/wani-bbs/ja/reader/traversal-end.txt
-%%DATADIR%%/display/ui/wani-bbs/ja/reports/management-line.txt
 %%DATADIR%%/display/ui/wwiv/en/headings/wwiv-wwiv-today-s-connections.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/article-row.txt
 %%DATADIR%%/display/ui/wwiv/en/lists/articles-footer.txt
