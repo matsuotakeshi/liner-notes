@@ -5,10 +5,12 @@ import sys
 import tempfile
 
 from test_board import Server
-from test_display_resources import PROFILES, PROMPTS
 from test_members import PASSWORD
 from test_telnet import Client
-from test_terminal_menu_layout import TITLES, SGR, cell_count, resize
+from test_terminal_menu_layout import PROFILES, TITLES, SGR, cell_count, resize
+
+
+PROMPTS = {**PROFILES, "wwiv": b"][General]: ", "erika-k": b"MAIN> "}
 
 
 HEADINGS = {
@@ -29,7 +31,7 @@ def register(client, user, width):
 def matrix(binary, root, language, width):
     defaults = Path(__file__).resolve().parents[1] / "resources/default"
     options = ["--display-dir", str(defaults), "--display-ansi",
-               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
+               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROMPTS)]
     index = int(language == "ja")
     saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
     reference = {}
@@ -41,14 +43,17 @@ def matrix(binary, root, language, width):
                                ("ANSI RESET", 97), ("monochrome", None)):
             if reference:
                 client.cmd("UI rtbbs")
-            reply = client.cmd("THEME " + command)
-            if command == "ansi off":
-                assert b"ANSI OFF" in reply, reply
-            if command == "ANSI RESET":
-                assert b"ANSI DEFAULT" in reply, reply
-            for ui, prompt in zip(PROFILES, PROMPTS, strict=True):
+            # UI selection and preference persistence may each emit a prompt.
+            # Synchronize on the actual response before consuming its prompt.
+            status = {"ansi off": b"ANSI OFF", "ANSI RESET": b"ANSI DEFAULT"}.get(command)
+            if status:
+                client.cmd("THEME " + command, status)
+                client.until()
+            else:
+                client.cmd("THEME " + command)
+            for ui, prompt in PROMPTS.items():
                 if ui == "rtbbs":
-                    screen = client.cmd("MENU").decode()
+                    screen = (client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()).decode()
                 else:
                     screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
                 title = HEADINGS[ui][index]
