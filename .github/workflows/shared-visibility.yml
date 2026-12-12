@@ -69,6 +69,7 @@ jobs:
           grep -q 'BROWSER FIXTURE' build/browser-fixture.log
           node tests/test_visibility_browser.cjs http://127.0.0.1:18889/notes/ build/web-screens | tee build/visibility-browser.log
           python tests/capture_inventory.py web build/web-screens
+          python tests/web_browser_fixture.py ./runtime ./vaultctl 18890 --registration-probe | tee build/registration-browser.log
       - uses: actions/upload-artifact@v4
         with:
           name: web-screen-captures
