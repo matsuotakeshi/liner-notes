@@ -21,6 +21,7 @@ GUIDE_RT_ERR_VAULT_DENIED=この保管庫操作に必要な権限がありませ
 GUIDE_RT_ERR_NO_FILE=公開中のファイルが見つかりません。
 GUIDE_RT_ERR_VAULT_BUSY=保管庫は処理中です。少し待って再実行してください。
 GUIDE_RT_ERR_VAULT_STORAGE=保管庫の保存領域を確認してください。
+GUIDE_RT_ERR_VAULT_LOG_STORAGE=ボード設定は保存されましたが、取得履歴を整理できませんでした。
 GUIDE_RT_ERR_VAULT_SYNTAX=保管庫コマンドを確認してください。HELP FILESで説明します。
 GUIDE_RT_ERR_DOWNLOAD_TICKET=ダウンロード受付票が無効、または期限切れです。
 GUIDE_RT_ERR_DOWNLOAD_REPORT=取得履歴・取得回数を表示できません。

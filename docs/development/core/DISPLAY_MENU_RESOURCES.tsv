@@ -626,6 +626,7 @@ DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT	messages.txt#GUIDE_RT_ERR_VAULT_CLIENT	session
 DISPLAY_GUIDE_RT_ERR_VAULT_DENIED	messages.txt#GUIDE_RT_ERR_VAULT_DENIED	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED	messages.txt#GUIDE_RT_ERR_VAULT_DISABLED	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT	messages.txt#GUIDE_RT_ERR_VAULT_LIMIT	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_LOG_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_LOG_STORAGE	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_STORAGE	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX	messages.txt#GUIDE_RT_ERR_VAULT_SYNTAX	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ESC_GUIDE	messages.txt#GUIDE_RT_ESC_GUIDE	session_classic.c	UI	―	―	―	―	―	―	―	―	―

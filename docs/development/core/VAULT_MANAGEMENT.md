@@ -74,7 +74,7 @@ file record before later protocol/attribute events; physical delete records its
 tombstone before removing the payload. A later failure can leave committed
 state. This refactor preserves those boundaries, and does not claim fault-atomic
 copy/delete or repair failed payloads. The previous download receipt/prune retry
-issue in DOWNLOAD_SERVICES.md remains a separate follow-up.
+issue is covered by the ticket state and regression tests in [Download Core](DOWNLOAD_SERVICES.md).
 
 ## Verification
 

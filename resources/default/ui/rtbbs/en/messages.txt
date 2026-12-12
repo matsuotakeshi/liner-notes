@@ -21,6 +21,7 @@ GUIDE_RT_ERR_VAULT_DENIED=You do not have permission for this vault operation.
 GUIDE_RT_ERR_NO_FILE=No published file found.
 GUIDE_RT_ERR_VAULT_BUSY=The vault is busy. Retry shortly.
 GUIDE_RT_ERR_VAULT_STORAGE=The vault storage could not be read or updated.
+GUIDE_RT_ERR_VAULT_LOG_STORAGE=Board settings saved. Download history cleanup failed.
 GUIDE_RT_ERR_VAULT_SYNTAX=Check the vault command. See HELP FILES.
 GUIDE_RT_ERR_DOWNLOAD_TICKET=Download ticket expired or is unavailable.
 GUIDE_RT_ERR_DOWNLOAD_REPORT=The download report is unavailable.

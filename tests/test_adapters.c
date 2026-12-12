@@ -59,6 +59,11 @@ int main(int argc,char **argv) {
         const char *expected=lang==LANGUAGE_JA?"接続一覧を生成できませんでした。":"Unable to generate the connection list.";
         assert(ui_format(&ui,"ERR connection report\r\n",output,sizeof(output)));
         assert(strstr(output,expected) && !strstr(output,"ERR connection report"));
+        expected=lang==LANGUAGE_JA?"ボード設定は保存されました":"Board settings saved.";
+        assert(ui_format(&ui,"ERR vault log storage\r\n",output,sizeof(output)));
+        assert(strstr(output,expected) && !strstr(output,"ERR vault log storage"));
+        assert(ui_format(&ui,"ERR vault storage\r\n",output,sizeof(output)));
+        assert(!strstr(output,expected));
     }
     Memory m={0}; Telnet t;
     assert(telnet_init(&t,bytes,&m)); assert(m.size==18); reset(&m);

@@ -225,6 +225,7 @@ static int format_error(Text *t,const Ui *u,const char *p) {
         {"ERR vault disabled",MSG_ERR_VAULT_DISABLED}, {"ERR vault denied",MSG_ERR_VAULT_DENIED},
         {"ERR no file",MSG_ERR_NO_FILE}, {"ERR vault busy",MSG_ERR_VAULT_BUSY},
         {"ERR vault syntax",MSG_ERR_VAULT_SYNTAX}, {"ERR vault storage",MSG_ERR_VAULT_STORAGE},
+        {"ERR vault log storage",MSG_ERR_VAULT_LOG_STORAGE},
         {"ERR binary negotiation",MSG_ERR_BINARY_NEGOTIATION}, {"ERR vault client",MSG_ERR_VAULT_CLIENT}, {"ERR vault limit",MSG_ERR_VAULT_LIMIT}
     };
     for(size_t i=0;i<sizeof(errors)/sizeof(errors[0]);i++) {

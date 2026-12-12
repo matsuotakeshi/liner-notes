@@ -272,6 +272,7 @@ void session_rtbbs_emit(Session *s,const char *text) {
                 {"ERR no file\r\n",DISPLAY_GUIDE_RT_ERR_NO_FILE},
                 {"ERR vault busy\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_BUSY},
                 {"ERR vault storage\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE},
+                {"ERR vault log storage\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_LOG_STORAGE},
                 {"ERR vault syntax\r\n",DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX},
                 {"ERR command\r\n",DISPLAY_ERROR_COMMAND},
                 {"ERR login required\r\n",DISPLAY_ERROR_LOGIN},
