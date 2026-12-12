@@ -88,10 +88,17 @@ def station_guides(binary, root):
                 menu = c.cmd("MENU")
                 assert (register in menu) == (mode != "closed")
                 assert (closed in menu) == (mode == "closed")
-                help_text = c.cmd("HELP ACCOUNT")
-                assert b"u000001" not in help_text
-                assert (("REGISTER 名前".encode() if ja else b"REGISTER name") in help_text) == (mode == "free")
-                assert (("自動発行".encode() if ja else b"assigned automatically") in help_text) == (mode == "auto")
+                for width in (80, 40):
+                    c.send(bytes([255, 250, 31, 0, width, 0, 24, 255, 240]))  # Telnet NAWS
+                    help_text = c.cmd("HELP ACCOUNT")
+                    choices = {"free": ("REGISTER 名前", "REGISTER name"),
+                               "auto": ("自動発行", "assigned automatically"),
+                               "closed": ("入会受付を停止", "Registration is closed")}
+                    assert b"u000001" not in help_text
+                    for policy, labels in choices.items():
+                        label = labels[0 if ja else 1].encode()
+                        assert (label in help_text) == (mode == policy), (language, mode, width, policy)
+                    assert ("LOGIN 会員ID".encode() if ja else b"LOGIN ID") in help_text
                 if mode == "closed":
                     assert ("入会受付を停止".encode() if ja else b"Registration is closed") in c.cmd("A")
         legacy = root / "help" / language
