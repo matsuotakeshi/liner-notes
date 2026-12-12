@@ -90,9 +90,7 @@ static int vault_catalog_display(Session *s,const OperationPage *page,int pagina
                (unknown && !*unknown_actor &&
                 !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR,unknown_actor,sizeof(unknown_actor))) ||
                (((!category && !protocol) || !*event->before || !*event->after) && !*empty &&
-                !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_EMPTY,empty,sizeof(empty)))) {
-                session_display_unavailable(s);return 1;
-            }
+                !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_EMPTY,empty,sizeof(empty))))return 0;
             rows[i]=(DisplayListRow){.number=event->sequence,.id=event->file,.action_label=labels[i],
                 .date=dates[i],.author=unknown?unknown_actor:event->actor,
                 .category_changed=category,.protocol_changed=protocol,
@@ -155,7 +153,10 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
         if(!session_display_render_list(s,DISPLAY_FILE_ROWS,view,rows,data->count,!paginate,text,sizeof(text)))return 0;
         ui->view=UI_FILES;ui->next=data->next;ui->file_mode=mode;
         snprintf(ui->file_query,sizeof(ui->file_query),"%s",page->vault.argument);
-    } else if(!vault_catalog_display(s,page,paginate,text,sizeof(text)))return 0;
+    } else if(!vault_catalog_display(s,page,paginate,text,sizeof(text))) {
+        if(page->kind!=OPERATION_PAGE_FILE_AUDIT)return 0;
+        session_display_unavailable(s);return 1;
+    }
     session_rtbbs_queue_display(s,text,paginate);
     return 1;
 }

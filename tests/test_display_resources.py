@@ -1422,9 +1422,14 @@ def check_rtbbs_three_notices(root):
         # Saved member preferences take precedence over the station default.
         board, members = root / ("board-" + lang), root / ("members-" + lang)
         with closing(Server(runtime, board, members=members, language=lang)) as server:
-            for name in ("operator", "reader"):
+            for name in ("operator", "reader", "delegate"):
                 with closing(Raw(server.port)) as member:
                     auth(member, name, create=True)
+        with closing(Server(runtime, board, members=members, admins=admins)) as seed, \
+                closing(Raw(seed.port)) as admin:
+            auth(admin, "operator")
+            admin.send(b"SIGOP 1 3\n")
+            admin.expect(b"SIGOP SET 1 3")
         directory = f"ui/rtbbs/{lang}"
         put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
         put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
@@ -1440,7 +1445,7 @@ def check_rtbbs_three_notices(root):
         put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
         with closing(Server(runtime, board, members=members, admins=admins, menu=True,
                             telnet=True, language=lang, options=options)) as server:
-            for name in ("operator", "reader"):
+            for name in ("operator", "reader", "delegate"):
                 with closing(Client(server.port)) as client:
                     marker = f"Operator commands {lang}".encode()
                     assert marker not in client.until()
@@ -1451,8 +1456,8 @@ def check_rtbbs_three_notices(root):
                     assert f"Mailbox 0 {lang}".encode() in login, login
                     client.cmd("PAGER OFF")
                     help_index = client.cmd("HELP")
-                    assert (f"Delegated help {lang}".encode() in help_index) == (name == "operator"), help_index
-                    if name == "operator":
+                    assert (f"Delegated help {lang}".encode() in help_index) == (name in ("operator", "delegate")), help_index
+                    if name != "reader":
                         continue
                     client.cmd("PAGER SIZE 80 7")
                     client.cmd("PAGER ON")
@@ -1474,11 +1479,11 @@ def check_rtbbs_three_notices(root):
 
 def check_call_and_vault_notices(root):
     board, members, local, vault = (root / key for key in ("board", "members", "local", "vault"))
-    put(root, "admins", "1\\n")
-    put(root, "payload", "Test payload\\n")
-    put(local, "ui/mash/en/messages.txt", "GUIDE_SYSOP_CALL_DEFAULT=Help at the desk\\n")
-    put(local, "common/en/messages.txt", "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\\n"
-        "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\\n")
+    put(root, "admins", "1\n")
+    put(root, "payload", "Test payload\n")
+    put(local, "ui/mash/en/messages.txt", "GUIDE_SYSOP_CALL_DEFAULT=Help at the desk\n")
+    put(local, "common/en/messages.txt", "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\n"
+        "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\n")
     vaultctl = Path(runtime).with_name("vaultctl")
     for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
                  ("import", vault, root / "payload", "sample.txt", "fixture")):
@@ -1490,7 +1495,7 @@ def check_call_and_vault_notices(root):
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
                "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mash,ktbbs,erika-k"]
     with closing(Server(runtime, board, members=members, admins=root / "admins", vault=vault,
-                        menu=True, telnet=True, language="en", options=options)) as server, \\
+                        menu=True, telnet=True, language="en", options=options)) as server, \
             closing(Client(server.port)) as operator, closing(Client(server.port)) as caller:
         for client, name in ((operator, "operator"), (caller, "caller")):
             client.until()
