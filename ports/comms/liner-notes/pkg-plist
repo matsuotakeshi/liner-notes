@@ -309,6 +309,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/guides/topic-next-history.txt
 %%DATADIR%%/display/common/ja/guides/topic-next.txt
 %%DATADIR%%/display/common/ja/headings/member-profile.txt
+%%DATADIR%%/display/common/ja/lists/admin-connection-row.txt
+%%DATADIR%%/display/common/ja/lists/admin-connections-footer.txt
+%%DATADIR%%/display/common/ja/lists/admin-connections-heading.txt
 %%DATADIR%%/display/common/ja/lists/articles-footer.txt
 %%DATADIR%%/display/common/ja/lists/attachment-row.txt
 %%DATADIR%%/display/common/ja/lists/attachments-footer.txt
@@ -1161,9 +1164,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-storage.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/index.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/sigop.txt
-%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connection-row.txt
-%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connections-footer.txt
-%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connections-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/application-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/applications-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/applications-heading.txt
@@ -1414,9 +1414,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-storage.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/index.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/sigop.txt
-%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connection-row.txt
-%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connections-footer.txt
-%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connections-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/application-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/applications-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/applications-heading.txt

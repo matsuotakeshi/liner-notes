@@ -42,7 +42,7 @@
   "ports/comms/liner-notes/files/PORTS.md": "30dfc86171e0d6d5cf1ebd0ee6b46a3146aa98cf3167a7edfd04a7110ff6ffa4",
   "ports/comms/liner-notes/files/liner_notes.conf.in": "dde8df52622217a8f07fa6ffb24c7605d46f397b6f74f67f737ce6b461efc8cf",
   "ports/comms/liner-notes/files/liner_notes.in": "21446cc3f6ed028af7ea075ebc1ba1cba08a56c2dcd4efa9328f1fb6d5f638cc",
-  "ports/comms/liner-notes/pkg-plist": "deabe4a711d52347a9b0009277fc45b570698f2c1f2e2856c207158a4351119b",
+  "ports/comms/liner-notes/pkg-plist": "16c578d5db3dfe4be5ef9f77a9dbbc8867e56e279c04f5970a4fc7ce600c9c1b",
   "scripts/configure-zmodem.py": "2abc3c427aa5f93a8920cfce7a390bc8624b5958d72ddd3f8b4df4244c7dc838",
   "scripts/doctor.py": "dccce92392585e24e21fd2d4cfc4d9cb480cac506f4c0c4b01a7bcacef355d2e",
   "scripts/door_clans.sh": "42d098ab56618024c6fa89a86c7f575a41a18082cf0ef1e71797b83675026fc5",

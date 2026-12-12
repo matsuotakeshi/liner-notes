@@ -1761,7 +1761,7 @@ def check_legacy_admin_reports(root):
             for file in ("reader/board-options.txt", "reader/board-settings.txt", "notices/member-rights.txt"):
                 (stock / directory / file).unlink()
         else:
-            put(stock, directory + "/lists/admin-connection-row.txt", "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN}\n")
+            put(stock, "common/en/lists/admin-connection-row.txt", "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN}\n")
             put(stock, directory + "/reader/board-options.txt",
                 "Policy ${ITEM_ID}: ${BOARD_ORDER} ${BOARD_MAX_ARTICLES} ${BOARD_MAX_BYTES} ${BOARD_LOG_KEEP} "
                 "@IF BOARD_MENU@menu@ELSE@board@ENDIF@ @IF BOARD_PASSWORD_SET@locked@ELSE@open@ENDIF@\n")

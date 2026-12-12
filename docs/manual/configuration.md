@@ -474,7 +474,7 @@ RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.
 
 RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。
 
-RTBBSの管理者用回線一覧は `ui/rtbbs/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
+RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
 
 Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
 

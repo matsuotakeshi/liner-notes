@@ -1273,6 +1273,7 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
     if(screen==DISPLAY_CHARSET_HELP || screen==DISPLAY_CHARSET_LIST || screen==DISPLAY_TRANSFER_PROGRESS || screen==DISPLAY_TRANSFER_UNAVAILABLE)return 1;
+    if(screen>=DISPLAY_ADMIN_CONNECTIONS_HEADING && screen<=DISPLAY_ADMIN_CONNECTIONS_FOOTER)return !strcmp(ui,"rtbbs");
     if(screen==DISPLAY_NET_PREVIEW_HEADING)return !strcmp(ui,"net-cock");
     if((screen==DISPLAY_EDITOR_NEXT_LINE || screen==DISPLAY_BOARD_ENTER_HEADING) && strcmp(ui,"rtbbs"))return 1;
     if(screen>=DISPLAY_SESSION_DOOR && screen<=DISPLAY_SESSION_IDLE_CLOSED)return 1;
@@ -1351,8 +1352,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_ADMIN_CONNECTIONS_HEADING && screen<=DISPLAY_ADMIN_CONNECTIONS_FOOTER) ||
-        screen==DISPLAY_VAULT_SETTINGS || screen==DISPLAY_VAULT_OPTIONS ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_VAULT_SETTINGS || screen==DISPLAY_VAULT_OPTIONS ||
         screen==DISPLAY_ADMIN_CONTROL_RESULT || (screen>=DISPLAY_BOARD_OPTIONS_SAVED && screen<=DISPLAY_BOARD_TREE_DELETED) ||
         (screen>=DISPLAY_RTBBS_MEMBER_RIGHTS && screen<=DISPLAY_RTBBS_MEMBER_REMOVED) ||
         (screen>=DISPLAY_RTBBS_APPLICATION_DETAIL && screen<=DISPLAY_RTBBS_BOARD_OPTIONS) ||

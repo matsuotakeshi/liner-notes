@@ -1,1 +1,1 @@
-END CONNECTIONS
+End of connections

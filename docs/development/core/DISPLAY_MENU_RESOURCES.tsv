@@ -171,9 +171,9 @@ DISPLAY_WANI_TOPIC_HELP	help/topic.txt	session_wani_bbs.c	―	―	―	―	―	UI
 DISPLAY_WANI_TRAVERSAL_HELP	help/traversal.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_vs.c	―	―	―	UI	UI	―	―	UI	―	UI
 DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	UI	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通
-DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	UI	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通
-DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	UI	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通	―/共通
+DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_APPLICATIONS_ROW	lists/application-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATIONS_FOOTER	lists/applications-footer.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATIONS_HEADING	lists/applications-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―

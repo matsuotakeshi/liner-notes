@@ -1,1 +1,1 @@
-CONNECTIONS
+All connections (ID / login / state)
