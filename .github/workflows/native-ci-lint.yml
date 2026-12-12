@@ -13,6 +13,7 @@ on:
       - "ci/test-opensuse-i586-package.sh"
       - "ci/x86_display_fixture.sh"
       - "ci/check_display_payload.py"
+      - "tests/test_installed_display.py"
       - "ci/test_x86_installed_link.py"
       - ".github/workflows/x86-package.yml"
       - "tests/test_x86_*"

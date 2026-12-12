@@ -103,6 +103,8 @@ def build():
     local_prompt.write_bytes(b"Solaris fixture password prompt> ")
     run([str(runtime), "--check-display-resources", "--display-dir", str(display),
          "--display-local-dir", str(display_local), "--lang", "en"])
+    run([sys.executable, "-B", "tests/test_installed_display.py",
+         str(runtime), str(display), str(display_local)])
     settings.write_text("local configuration", encoding="ascii")
     run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
     check_payload(display, removed=True)

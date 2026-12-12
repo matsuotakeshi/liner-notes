@@ -10,6 +10,7 @@ on:
       - 'ci/test-opensuse-i586-package.sh'
       - 'ci/x86_display_fixture.sh'
       - 'ci/check_display_payload.py'
+      - 'tests/test_installed_display.py'
       - 'ci/opensuse_rpm_identities.py'
       - 'tests/test_opensuse_rpm_identities.py'
       - '.github/workflows/opensuse-rpm-check.yml'

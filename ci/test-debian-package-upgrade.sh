@@ -50,6 +50,7 @@ printf 'Local station menu\n' > "$local_menu"
 printf 'Local password prompt> ' > "$local_prompt"
 sha256sum "$local_menu" "$local_prompt" >> "$config_digests"
 sha256sum "$default_menu" "$default_prompt" > /tmp/liner-notes-display-default.sha256
+runuser -u liner_notes -- python3 -B tests/test_installed_display.py /usr/sbin/liner-notes "$display" "$display_local"
 for file in "$default_menu" "$default_prompt"; do
   printf '\nPrevious package display marker\n' >> "$file"
 done
@@ -114,6 +115,7 @@ with sqlite3.connect('/var/lib/liner-notes/ci-package-upgrade.sqlite') as db:
     assert db.execute('SELECT value FROM ci_marker').fetchone() == ('kept-across-upgrade',)
 PY
 python3 -B ci/check_display_payload.py
+runuser -u liner_notes -- python3 -B tests/test_installed_display.py /usr/sbin/liner-notes "$display" "$display_local"
 }
 check_retained
 echo "PASS: isolated Debian 13 same-source revision $version -> $next_version, conffiles, SQLite fixture and link-key retained"

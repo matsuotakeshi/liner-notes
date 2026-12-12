@@ -118,6 +118,8 @@ with fixture_directory(work) as base:
         assert default_prompt.read_bytes() == original_prompt
         command([str(binary), '--check-display-resources', '--display-dir', str(display),
                  '--display-local-dir', str(display_local), '--lang', 'en'])
+        command([sys.executable, '-B', str(ROOT / 'tests/test_installed_display.py'),
+                 str(binary), str(display), str(display_local)])
     check_display()
     settings.update(prepare_assets(root))
     config.write_text(''.join(k + '=' + shlex.quote(v) + '\n' for k, v in settings.items()))

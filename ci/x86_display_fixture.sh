@@ -23,6 +23,9 @@ for lang in ('ja', 'en'):
     subprocess.run(['/usr/sbin/liner-notes', '--check-display-resources', '--lang', lang,
                     '--display-dir', sys.argv[1], '--display-local-dir', sys.argv[2]],
                    user=account.pw_uid, group=account.pw_gid, extra_groups=[], check=True, timeout=60)
+subprocess.run([sys.executable, '-B', '/source/tests/test_installed_display.py',
+                '/usr/sbin/liner-notes', sys.argv[1], sys.argv[2], '--x86-fixture'],
+               user=account.pw_uid, group=account.pw_gid, extra_groups=[], check=True, timeout=120)
 PY
     fi
 }

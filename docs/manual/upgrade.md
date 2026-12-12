@@ -239,7 +239,9 @@ FreeBSDの実Liner Notes package・サービスを含む完全な隔離更新、
 
 HELPとマニュアルを訂正した修正版です。既存DBの変換、ボードやゲームの作り直しは不要です。本体の版表示は0.74.1になります。
 
-未編集のHELPはパッケージ更新で新版へ置き換わります。編集済みのHELPは保持されるため、`help/ja/` と `help/en/` の `content.txt`、`settings.txt`、`unread.txt` を新しい `.sample` と比較し、必要な訂正を手動で取り込んでください。サイト用ZIPの更新だけではBBS内HELPは変わりません。
+未編集のHELPはパッケージ更新で新版へ置き換わります。編集済みのHELPは保持されるため、`help/ja/` と `help/en/` の `account.txt`、`content.txt`、`settings.txt`、`unread.txt` を新しい `.sample` と比較し、必要な訂正を手動で取り込んでください。サイト用ZIPの更新だけではBBS内HELPは変わりません。
+
+更新前・更新直後・切り戻し後には、隔離した試験局で標準ファイルと局別の上書きファイルを照合し、実際に端末から表示を確認します。RTBBSでは `MENU` と `HELP ACCOUNT` の入会案内を局の受付方式・採番方式と比較します。ログイン時の局別プロンプト、ログイン後のメニューと会員IDも確認してください。既存の `--help-dir` の文面に固定のID例が残っている場合は、局の設定と合うように編集します。局独自のファイルは削除しないでください。
 
 Linuxのソース導入でも、旧 `.sample` と同じ内容のHELPは更新します。編集済み、または比較用の旧sampleがない既存HELPは保持します。新しいマニュアルの入口はFreeBSDで `/usr/local/share/doc/liner-notes/index.html`、RPMで `/usr/share/doc/liner-notes/index.html` です。Gitから直接ソース導入する場合はHTML未生成なら `index.md` を使用します。
 
