@@ -1,0 +1,1 @@
+Number: Number: file actions / FILE id: details / ?: Menu / @IF LIST_HAS_MORE@+: Next page / @ENDIF@?: Menu

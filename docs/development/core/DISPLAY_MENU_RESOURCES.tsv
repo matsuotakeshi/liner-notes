@@ -13,6 +13,9 @@ DISPLAY_CHAT_SPEECH	chat/speech.txt	session_display.c	UI	共通	共通	共通	�
 DISPLAY_SYSOP_CALL	chat/sysop-call.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WIRE_IN	chat/wire-in.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WIRE_OUT	chat/wire-out.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_EDIT_TEXT	editor/body-guide.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_DRAFT_HINT_TEXT	editor/draft-guide.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_DRAFT_TITLE_TEXT	editor/draft-list-title.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_EDITOR_EXISTING_LINE	editor/existing-line.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_ACTIVITY	errors.txt#GUIDE_RT_ERR_ACTIVITY	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_ADMIN	errors.txt#GUIDE_RT_ERR_ADMIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -134,6 +137,7 @@ DISPLAY_RT_CHECK_MANUAL	guides/check-manual.txt	session_reading.c	UI	―	―	―
 DISPLAY_RT_VBOARDS_HINT	guides/file-boards.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_VCATEGORIES_HINT	guides/file-categories.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_VAUDIT_HINT	guides/file-history.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ROLE_ADMIN_TEXT	guides/role-admin.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_TOPIC_ACTIONS	guides/topic-command.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TOPIC_NEXT_ALL	guides/topic-next-history.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TOPIC_NEXT	guides/topic-next.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -172,6 +176,11 @@ DISPLAY_WANI_TRAVERSAL_HELP	help/traversal.txt	session_wani_bbs.c	―	―	―	�
 DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_vs.c	―	―	―	UI	UI	―	―	UI	―	UI
 DISPLAY_RTBBS_HELP_UNKNOWN	help/unknown.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_SELECT_TEXT	lists/actions-audit-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_FILE_SELECT_TEXT	lists/actions-file-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBER_SELECT_TEXT	lists/actions-member-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_READ_ARTICLE_TEXT	lists/actions-read-article.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_SELECT_BOARD_TEXT	lists/actions-select-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -184,6 +193,7 @@ DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display.c, sessi
 DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
 DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
@@ -215,6 +225,8 @@ DISPLAY_MAIL_LIST_HEADING	lists/mail-heading.txt	session_display.c	UI	共通	共
 DISPLAY_MAIL_LIST_ROW	lists/mail-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_PROFILE_MEMBER_ROW	lists/member-profile-row.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_PROFILE_MEMBER_FIELD	lists/member-profile-value.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_NEXT_PAGE_TEXT	lists/more-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_REPORT_NEXT_TEXT	lists/more-results.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_SCAN_TARGET_ROW	lists/news-target.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ONLINE_END	lists/online-end.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ONLINE_HEADING	lists/online-heading.txt	session_chat.c, session_mmm_services.c	―	―	―	―	UI	―	―	―	―	―
@@ -629,19 +641,27 @@ DISPLAY_GUIDE_RT_NEXTBOARD_NONE	messages.txt#GUIDE_RT_NEXTBOARD_NONE	session_out
 DISPLAY_GUIDE_RT_NO_PAGE	messages.txt#GUIDE_RT_NO_PAGE	session_menu.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_NO_UNREAD	messages.txt#GUIDE_RT_NO_UNREAD	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_ANNOUNCE_SENT	messages.txt#GUIDE_RT_RESULT_ANNOUNCE_SENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_APPLICATION_NEXT	messages.txt#GUIDE_RT_RESULT_APPLICATION_NEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_APPLICATION_SAVED	messages.txt#GUIDE_RT_RESULT_APPLICATION_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_ARTICLE_IMPORTED	messages.txt#GUIDE_RT_RESULT_ARTICLE_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT	messages.txt#GUIDE_RT_RESULT_AUDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_EMPTY	messages.txt#GUIDE_RT_RESULT_AUDIT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_FILTER_ACTOR	messages.txt#GUIDE_RT_RESULT_AUDIT_FILTER_ACTOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_FILTER_ARTICLE	messages.txt#GUIDE_RT_RESULT_AUDIT_FILTER_ARTICLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_AUTHOR_CHANGED	messages.txt#GUIDE_RT_RESULT_AUTHOR_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_AWAKE	messages.txt#GUIDE_RT_RESULT_AWAKE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARDS	messages.txt#GUIDE_RT_RESULT_BOARDS	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_BOARD_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_BOARD_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_BOARD_GUEST_SAVED	messages.txt#GUIDE_RT_RESULT_BOARD_GUEST_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_BOARD_INFO_EDIT	messages.txt#GUIDE_RT_RESULT_BOARD_INFO_EDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_BOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_BOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BYE	messages.txt#GUIDE_RT_RESULT_BYE	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_CHECKPOINT_SAVED	messages.txt#GUIDE_RT_RESULT_CHECKPOINT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DISCONNECTED	messages.txt#GUIDE_RT_RESULT_DISCONNECTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	messages.txt#GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_DELETED	messages.txt#GUIDE_RT_RESULT_DRAFT_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_INSERTED	messages.txt#GUIDE_RT_RESULT_DRAFT_INSERTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_LINES	messages.txt#GUIDE_RT_RESULT_DRAFT_LINES	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_NONE	messages.txt#GUIDE_RT_RESULT_DRAFT_NONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_REMOVED	messages.txt#GUIDE_RT_RESULT_DRAFT_REMOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_REPLACED	messages.txt#GUIDE_RT_RESULT_DRAFT_REPLACED	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -649,29 +669,53 @@ DISPLAY_GUIDE_RT_RESULT_DRAFT_RESUMED	messages.txt#GUIDE_RT_RESULT_DRAFT_RESUMED
 DISPLAY_GUIDE_RT_RESULT_DRAFT_STORED	messages.txt#GUIDE_RT_RESULT_DRAFT_STORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	messages.txt#GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_DRAFT_UNDONE	messages.txt#GUIDE_RT_RESULT_DRAFT_UNDONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_EMPTY	messages.txt#GUIDE_RT_RESULT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILEBOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_FILEBOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILES	messages.txt#GUIDE_RT_RESULT_FILES	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_CATEGORY_SET	messages.txt#GUIDE_RT_RESULT_FILE_CATEGORY_SET	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_DELETED	messages.txt#GUIDE_RT_RESULT_FILE_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_EDITED	messages.txt#GUIDE_RT_RESULT_FILE_EDITED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_HIDDEN	messages.txt#GUIDE_RT_RESULT_FILE_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_IN	messages.txt#GUIDE_RT_RESULT_FILE_IN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_NEWS	messages.txt#GUIDE_RT_RESULT_FILE_NEWS	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_OWNER_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_OWNER_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_FILE_RESTORED	messages.txt#GUIDE_RT_RESULT_FILE_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_ROW	messages.txt#GUIDE_RT_RESULT_FILE_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_SEARCH	messages.txt#GUIDE_RT_RESULT_FILE_SEARCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FIND	messages.txt#GUIDE_RT_RESULT_FIND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FIND_ROW	messages.txt#GUIDE_RT_RESULT_FIND_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_HIDE_SAVED	messages.txt#GUIDE_RT_RESULT_HIDE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_INSPECT_HIDDEN	messages.txt#GUIDE_RT_RESULT_INSPECT_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LIST	messages.txt#GUIDE_RT_RESULT_LIST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LIST_ROW	messages.txt#GUIDE_RT_RESULT_LIST_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LOGGED_OUT	messages.txt#GUIDE_RT_RESULT_LOGGED_OUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MEMBERS	messages.txt#GUIDE_RT_RESULT_MEMBERS	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_MENU_MODE_CHANGED	messages.txt#GUIDE_RT_RESULT_MENU_MODE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NEWS	messages.txt#GUIDE_RT_RESULT_NEWS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NOTES	messages.txt#GUIDE_RT_RESULT_NOTES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NOTES_UNREAD	messages.txt#GUIDE_RT_RESULT_NOTES_UNREAD	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PAGER_OFF	messages.txt#GUIDE_RT_RESULT_PAGER_OFF	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PAGER_ON	messages.txt#GUIDE_RT_RESULT_PAGER_ON	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PAGER_SIZE	messages.txt#GUIDE_RT_RESULT_PAGER_SIZE	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PASSWORD_RESET	messages.txt#GUIDE_RT_RESULT_PASSWORD_RESET	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_POST_LOG_FAILED	messages.txt#GUIDE_RT_RESULT_POST_LOG_FAILED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PREFS_NONE	messages.txt#GUIDE_RT_RESULT_PREFS_NONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PREVIEW_CLOSED	messages.txt#GUIDE_RT_RESULT_PREVIEW_CLOSED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILES	messages.txt#GUIDE_RT_RESULT_PROFILES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILE_ROW	messages.txt#GUIDE_RT_RESULT_PROFILE_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_PROFILE_SAVED	messages.txt#GUIDE_RT_RESULT_PROFILE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_REPORT_END	messages.txt#GUIDE_RT_RESULT_REPORT_END	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_RESTORED	messages.txt#GUIDE_RT_RESULT_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_RESUMED	messages.txt#GUIDE_RT_RESULT_RESUMED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_RETITLED	messages.txt#GUIDE_RT_RESULT_RETITLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ROLE_GUEST	messages.txt#GUIDE_RT_RESULT_ROLE_GUEST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ROLE_MEMBER	messages.txt#GUIDE_RT_RESULT_ROLE_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_SAVED	messages.txt#GUIDE_RT_RESULT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEARCH	messages.txt#GUIDE_RT_RESULT_SEARCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEARCH_EMPTY	messages.txt#GUIDE_RT_RESULT_SEARCH_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_SEEN	messages.txt#GUIDE_RT_RESULT_SEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	messages.txt#GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -680,7 +724,17 @@ DISPLAY_GUIDE_RT_RESULT_SIGOP_SET	messages.txt#GUIDE_RT_RESULT_SIGOP_SET	session
 DISPLAY_GUIDE_RT_RESULT_STOP_SCHEDULED	messages.txt#GUIDE_RT_RESULT_STOP_SCHEDULED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_SUSPENDED	messages.txt#GUIDE_RT_RESULT_SUSPENDED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_THREAD_MOVED	messages.txt#GUIDE_RT_RESULT_THREAD_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_TREE	messages.txt#GUIDE_RT_RESULT_TREE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNREAD	messages.txt#GUIDE_RT_RESULT_UNREAD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNREAD_ROW	messages.txt#GUIDE_RT_RESULT_UNREAD_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_UNSEEN	messages.txt#GUIDE_RT_RESULT_UNSEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VAUDIT	messages.txt#GUIDE_RT_RESULT_VAUDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VAUDIT_HINT	messages.txt#GUIDE_RT_RESULT_VAUDIT_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VBOARDS	messages.txt#GUIDE_RT_RESULT_VBOARDS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VBOARDS_HINT	messages.txt#GUIDE_RT_RESULT_VBOARDS_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORIES	messages.txt#GUIDE_RT_RESULT_VCATEGORIES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORIES_HINT	messages.txt#GUIDE_RT_RESULT_VCATEGORIES_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORY_ROW	messages.txt#GUIDE_RT_RESULT_VCATEGORY_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_WAITING	messages.txt#GUIDE_RT_RESULT_WAITING	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_RESULT_WITHDRAW_SAVED	messages.txt#GUIDE_RT_RESULT_WITHDRAW_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SCAN_END	messages.txt#GUIDE_RT_SCAN_END	session_output.c	UI	―	―	―	―	―	―	―	―	―
@@ -952,6 +1006,7 @@ DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_services.
 DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_classic.c, session_ktbbs.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	UI	―	UI	UI	―	―	UI	UI	UI	―
 DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_MAIL_UNAVAILABLE	notices/service-mail-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PASSWORD_CHANGED	notices/service-password-changed.txt	session_display.c, session_erika_k.c, session_mmm.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -964,7 +1019,8 @@ DISPLAY_WANI_SIGNATURE_INSERTED	notices/signature-inserted.txt	session_wani_bbs.
 DISPLAY_WANI_SIGNATURE_LIMIT	notices/signature-limit.txt	session_display.c, session_mmm.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_MANUAL	notices/signature-manual.txt	session_mmm.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SIGNATURE_SAVED	notices/signature-saved.txt	session_mmm.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_MMM_SIGNED_IN	notices/signed-in.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MMM_SIGNED_IN	notices/signed-in.txt	session_mmm.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_LOGGED_IN_TEXT	notices/signed-in.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RTBBS_SIGOP_GROUP	notices/sigop-group-saved.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_SIGOP_SET	notices/sigop-updated.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL	notices/single-file-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1071,12 +1127,15 @@ DISPLAY_APPEND_PROMPT	reader/append-prompt.txt	session_erika_k.c	―	―	―	―
 DISPLAY_RTBBS_APPLICATION_END	reader/application-end.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATION_FIELD	reader/application-field.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ARTICLE_END_TEXT	reader/article-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_READER_END	reader/article-end.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
-DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock.c, session_wani_bbs.c	―	―	―	―	―	UI	UI	―	―	―
+DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
+DISPLAY_RT_ARTICLE_TEXT	reader/article-heading.txt	session_display.c	UI	―	―	―	―	UI	UI	―	―	―
 DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_RT_WITHDRAW_CONFIRM_TEXT	reader/confirm-withdrawal.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING	reader/mail-attachment-missing.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MAIL_MESSAGE_ATTACHMENT	reader/mail-attachment.txt	session_mail.c, session_mmm_services.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1088,6 +1147,8 @@ DISPLAY_MAIL_SCAN_END	reader/mail-scan-end.txt	session_reading.c	UI	―	―	―	
 DISPLAY_NET_SCAN_BOARD	reader/news-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_NOTE_CONTENT_HEADING	reader/note-header.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_NOTE_PARENT_HINT	reader/parent-hint.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_RT_PREVIEW_END_TEXT	reader/preview-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_PREVIEW_TEXT	reader/preview-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_REPLY_TITLE	reader/reply-title.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_SEQUENCE_POSITION	reader/sequence-position.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TRAVERSAL_END	reader/traversal-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―

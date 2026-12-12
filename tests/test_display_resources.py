@@ -2728,6 +2728,52 @@ def check_custom_panels(root):
             client.cmd("UI rtbbs", b"] > ")
 
 
+def check_classic_reading_guides(root):
+    board, members, local = (root / name for name in ("notes", "members", "local"))
+    assets = {
+        "notices/signed-in": "Signed in as ${ITEM_TITLE}",
+        "lists/actions-read-article": "Read by number@IF LIST_HAS_MORE@ or next page@ENDIF@",
+        "reader/article-heading": "Article ${ITEM_ID} by ${ROW_AUTHOR}: ${ITEM_TITLE}",
+        "reader/article-actions": "End of article ${ITEM_ID}",
+        "editor/draft-guide": "Draft editing commands",
+        "reader/preview-heading": "Preview: ${ITEM_TITLE}",
+        "reader/preview-actions": "Back to draft",
+    }
+    for name, text in assets.items():
+        put(local, "ui/rtbbs/en/" + name + ".txt", text + "\n")
+    put(local, "ui/rtbbs/en/messages.txt",
+        "GUIDE_RT_RESULT_LIST=Article count: ${LIST_QUERY}\n"
+        "GUIDE_RT_RESULT_LIST_ROW=Number ${ITEM_ID}: ${ITEM_TITLE}\n"
+        "GUIDE_RT_RESULT_BYE=Signed off\n")
+    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as client:
+        auth(client, "reader", create=True)
+        number = post(client, "Title ${ITEM_ID}", "Literal @RESET@ ${ROW_AUTHOR}")
+    with closing(Server(runtime, board, members=members, menu=True, telnet=True, language="en",
+                        options=["--display-local-dir", str(local)])) as server, closing(Client(server.port)) as client:
+        client.until()
+        client.cmd("LOGIN reader", b"> ")
+        assert b"Signed in as reader" in client.cmd(PASSWORD)
+        client.cmd("PAGER OFF")
+        listing = client.cmd("LIST")
+        assert b"Article count: 1" in listing and b"Number 1: Title ${ITEM_ID}" in listing, listing
+        assert b"Read by number\r\n" in listing and b"or next page" not in listing, listing
+        article = client.cmd(f"READ {number}")
+        assert b"Article 1 by reader: Title ${ITEM_ID}" in article, article
+        assert b"Literal @RESET@ ${ROW_AUTHOR}" in article and b"End of article 1" in article, article
+        client.cmd("POST Draft title", b"Body > ")
+        client.cmd("Unpublished ${ITEM_ID}", b"Body > ")
+        preview = client.cmd("/PREVIEW", b"Body > ")
+        assert b"Preview: Draft title" in preview and b"Unpublished ${ITEM_ID}" in preview and b"Back to draft" in preview, preview
+        lines = client.cmd("/LINES", b"Body > ")
+        assert b"Draft editing commands" in lines, lines
+        client.cmd("/CANCEL")
+        client.cmd("QUIT", b"Signed off\r\n")
+
+
+with tempfile.TemporaryDirectory(prefix="ln-classic-reading-guides-") as folder:
+    check_classic_reading_guides(Path(folder))
+
+
 def check_station_text(root):
     names = ("banner", "welcome", "systemnews", "birthday", "sysinfo", "goodbye")
     board, members, legacy = (root / name for name in ("board", "members", "legacy"))

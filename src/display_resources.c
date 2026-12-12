@@ -190,6 +190,25 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RT_INPUT_NAME]="prompts/rt-name.txt",
     [DISPLAY_RT_INPUT_POST]="prompts/rt-post.txt",
     [DISPLAY_RT_INPUT_REPLY]="prompts/rt-reply.txt",
+    [DISPLAY_RT_SELECT_BOARD_TEXT]="lists/actions-select-board.txt",
+    [DISPLAY_RT_MEMBER_SELECT_TEXT]="lists/actions-member-select.txt",
+    [DISPLAY_RT_AUDIT_SELECT_TEXT]="lists/actions-audit-select.txt",
+    [DISPLAY_RT_FILE_SELECT_TEXT]="lists/actions-file-select.txt",
+    [DISPLAY_RT_READ_ARTICLE_TEXT]="lists/actions-read-article.txt",
+    [DISPLAY_RT_EDIT_TEXT]="editor/body-guide.txt",
+    [DISPLAY_RT_DRAFT_HINT_TEXT]="editor/draft-guide.txt",
+    [DISPLAY_RT_ROLE_ADMIN_TEXT]="guides/role-admin.txt",
+    [DISPLAY_RT_AUDIT_NAV_TEXT]="lists/audit-navigation.txt",
+    [DISPLAY_RT_DRAFT_TITLE_TEXT]="editor/draft-list-title.txt",
+    [DISPLAY_RT_LOGGED_IN_TEXT]="notices/signed-in.txt",
+    [DISPLAY_RT_BOARD_SELECTED_TEXT]="notices/selected-board.txt",
+    [DISPLAY_RT_REPORT_NEXT_TEXT]="lists/more-results.txt",
+    [DISPLAY_RT_NEXT_PAGE_TEXT]="lists/more-actions.txt",
+    [DISPLAY_RT_WITHDRAW_CONFIRM_TEXT]="reader/confirm-withdrawal.txt",
+    [DISPLAY_RT_ARTICLE_TEXT]="reader/article-heading.txt",
+    [DISPLAY_RT_ARTICLE_END_TEXT]="reader/article-actions.txt",
+    [DISPLAY_RT_PREVIEW_TEXT]="reader/preview-heading.txt",
+    [DISPLAY_RT_PREVIEW_END_TEXT]="reader/preview-actions.txt",
     [DISPLAY_PROFILE_MEMBER_ROW]="lists/member-profile-row.txt",
     [DISPLAY_PROFILE_MEMBER_HEADING]="headings/member-profile.txt",
     [DISPLAY_PROFILE_MEMBER_FIELD]="lists/member-profile-value.txt",
@@ -1373,7 +1392,7 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_CHAT_PROMPT || (screen>=DISPLAY_TALK_SELECT && screen<=DISPLAY_TALK_OPEN) ||
         screen==DISPLAY_REGISTER_FIELD || screen==DISPLAY_RT_SETTINGS_SUMMARY ||
         (screen>=DISPLAY_RT_CHECK_MANUAL && screen<=DISPLAY_RT_VCATEGORIES_HINT) ||
-        (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_INPUT_REPLY) ||
+        (screen>=DISPLAY_RT_INPUT_LOCATION && screen<=DISPLAY_RT_PREVIEW_END_TEXT) ||
         screen==DISPLAY_EDITOR_BODY_PROMPT || screen==DISPLAY_AUTH_APPLICATION_CONFIRM ||
         screen==DISPLAY_AUTH_APPLICATION_REVIEW ||
         screen==DISPLAY_CHAT_EXIT ||

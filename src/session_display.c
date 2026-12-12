@@ -286,10 +286,27 @@ static int render_plain_notice(const Session *s,Language language,DisplayScreen 
 
 /* These complete replies can arrive during an editor or login exchange. Give
  * templates only the two authorized result numbers and the selected locale. */
-int session_display_rtbbs_reply(void *context,MessageId message,uint32_t item,uint32_t related,
+int session_display_rtbbs_reply(void *context,MessageId message,const UiReplyData *data,
                                 char *text,size_t capacity) {
     DisplayScreen screen;
     switch(message) {
+    case MSG_SELECT_BOARD:screen=DISPLAY_RT_SELECT_BOARD_TEXT;break;
+    case MSG_MEMBER_SELECT:screen=DISPLAY_RT_MEMBER_SELECT_TEXT;break;
+    case MSG_AUDIT_SELECT:screen=DISPLAY_RT_AUDIT_SELECT_TEXT;break;
+    case MSG_FILE_SELECT:screen=DISPLAY_RT_FILE_SELECT_TEXT;break;
+    case MSG_READ_ARTICLE:screen=DISPLAY_RT_READ_ARTICLE_TEXT;break;
+    case MSG_EDIT:screen=DISPLAY_RT_EDIT_TEXT;break;
+    case MSG_DRAFT_HINT:screen=DISPLAY_RT_DRAFT_HINT_TEXT;break;
+    case MSG_ROLE_ADMIN:screen=DISPLAY_RT_ROLE_ADMIN_TEXT;break;
+    case MSG_AUDIT_NAV:screen=DISPLAY_RT_AUDIT_NAV_TEXT;break;
+    case MSG_DRAFT_TITLE:screen=DISPLAY_RT_DRAFT_TITLE_TEXT;break;
+    case MSG_LOGGED_IN:screen=DISPLAY_RT_LOGGED_IN_TEXT;break;
+    case MSG_BOARD_SELECTED:screen=DISPLAY_RT_BOARD_SELECTED_TEXT;break;
+    case MSG_REPORT_NEXT:screen=DISPLAY_RT_REPORT_NEXT_TEXT;break;
+    case MSG_NEXT_PAGE:screen=DISPLAY_RT_NEXT_PAGE_TEXT;break;
+    case MSG_WITHDRAW_CONFIRM:screen=DISPLAY_RT_WITHDRAW_CONFIRM_TEXT;break;
+    case MSG_ARTICLE:screen=data->footer?DISPLAY_RT_ARTICLE_END_TEXT:DISPLAY_RT_ARTICLE_TEXT;break;
+    case MSG_PREVIEW:screen=data->footer?DISPLAY_RT_PREVIEW_END_TEXT:DISPLAY_RT_PREVIEW_TEXT;break;
 #define DISPLAY_GUIDE(name)
 #define RT_ERROR(id) case MSG_##id:screen=DISPLAY_GUIDE_RT_##id;break;
 #define RT_RESULT(id) case MSG_##id:screen=DISPLAY_GUIDE_RT_RESULT_##id;break;
@@ -299,8 +316,10 @@ int session_display_rtbbs_reply(void *context,MessageId message,uint32_t item,ui
     }
     const Session *s=context;
     const SessionUiSnapshot ui=session_ui_snapshot(s);
-    const DisplayListRow row={.id=item,.parent=related};
-    const DisplayContext view={.ui="rtbbs",.language=session_display_language(s,ui.language),.menu={.row=&row}};
+    const DisplayListRow row={.id=data->item,.parent=data->related,.title=data->title,.author=data->author,
+                              .number=data->number,.size=data->size};
+    const DisplayContext view={.ui="rtbbs",.language=session_display_language(s,ui.language),
+        .menu={.row=&row,.list={.next=data->next,.query=data->query}}};
     if(display_resources_render(resources,screen,&view,text,capacity) ||
        display_resources_render(stock_menus,screen,&view,text,capacity))return 1;
     int n=snprintf(text,capacity,"%s",message_text(ui.language,MSG_MENU_UNAVAILABLE));

@@ -1,0 +1,2 @@
+/TITLE title / /REPLACE number text / /DELETE number
+/INSERT number text inserts a line; /UNDO reverts one edit.

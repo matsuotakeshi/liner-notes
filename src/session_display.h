@@ -2,6 +2,7 @@
 #define LINER_SESSION_DISPLAY_H
 
 #include "session_ui.h"
+#include "ui.h"
 #include "display_resources.h"
 
 /* Configure once from Runtime before the event loop. */
@@ -10,7 +11,7 @@ void session_display_configure_stock(const char *program);
 int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
 int session_display_emit(Session *,DisplayScreen);
 void session_display_station(Session *,DisplayScreen,const char *legacy);
-int session_display_rtbbs_reply(void *,MessageId,uint32_t,uint32_t,char *,size_t);
+int session_display_rtbbs_reply(void *,MessageId,const UiReplyData *,char *,size_t);
 void session_display_unavailable(Session *);
 void session_display_wrapped_menu(Session *,DisplayScreen,const DisplayMenuView *);
 void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);

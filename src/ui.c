@@ -19,11 +19,11 @@ static void add(Text *t,const char *format,...) {
 }
 /* The terminal renderer consumes a complete catalog line. Standalone and
  * connector adapters retain their compiled compatibility presentation. */
-static int render_reply(Text *t,MessageId message,uint32_t item,uint32_t related) {
+static int render_reply(Text *t,MessageId message,const UiReplyData *data) {
     if(!t->render)return 0;
     if(t->ok) {
         char *dst=t->p+t->used;
-        if(t->render(t->context,message,item,related,dst,t->size-t->used))
+        if(t->render(t->context,message,data,dst,t->size-t->used))
             t->used+=strlen(dst);
         else t->ok=0;
     }
@@ -32,11 +32,21 @@ static int render_reply(Text *t,MessageId message,uint32_t item,uint32_t related
 static void reply(Text *t,const Ui *ui,MessageId message,uint32_t item,uint32_t related) {
     const char *stock=ui_text(ui,message);
     if(t->render && stock[0]=='\r')add(t,"\r\n");
-    if(render_reply(t,message,item,related))return;
+    if(render_reply(t,message,&(UiReplyData){.item=item,.related=related}))return;
     /* This format always comes from the compiled compatibility catalog. */
     add(t,stock,item,related);
     if(!strchr(stock,'\n'))add(t,"\r\n");
 }
+static void query_heading(Text *t,const Ui *ui,MessageId message,const char *query) {
+    const char *stock=ui_text(ui,message);
+    if(t->render && stock[0]=='\r')add(t,"\r\n");
+    if(!render_reply(t,message,&(UiReplyData){.query=query}))add(t,stock,query);
+}
+
+static void guide(Text *t,const Ui *ui,MessageId message) {
+    if(!render_reply(t,message,&(UiReplyData){0}))add(t,"%s",ui_text(ui,message));
+}
+
 const char *ui_menu(const Ui *u,int admin,const char *role_hints) {
     const char *source=menu_text(u->language);
     if(!source)return NULL;
@@ -222,7 +232,7 @@ static int format_error(Text *t,const Ui *u,const char *p) {
            !(errors[i].message==MSG_ERR_APPLICATION_STORAGE &&
              !strncmp(p,"ERR application storage; account ",strlen("ERR application storage; account "))))continue;
         add(t,"\r\n");
-        if(!render_reply(t,errors[i].message,0,0))
+        if(!render_reply(t,errors[i].message,&(UiReplyData){0}))
             add(t,"%s\r\n",ui_text(u,errors[i].message));
         return 1;
     }
@@ -237,6 +247,10 @@ static void report_stamp(unsigned long long value,char out[40]) {
 #endif
     if(!ok || !strftime(out,40,date_pattern(),&tm))strcpy(out,"-");
 }
+static void report_next(Text *t,const Ui *u,unsigned id) {
+    if(!render_reply(t,MSG_REPORT_NEXT,&(UiReplyData){.item=id}))add(t,ui_text(u,MSG_REPORT_NEXT),id);
+}
+
 static int report_format(Ui *u,const char *wire,Text *t) {
     unsigned id,connection,user,file,bytes;unsigned long long value,elapsed,at;char stamp[40],subject[80],protocol[12],kind;int used=0;
     if(!strcmp(wire,"MENU MODE SAVED\r\n") || !strcmp(wire,"MENU MODE CHANGED\r\n")) { reply(t,u,MSG_MENU_MODE_CHANGED,0,0);return 1; }
@@ -257,7 +271,7 @@ static int report_format(Ui *u,const char *wire,Text *t) {
     if(sscanf(wire,"FILE ATTRIBUTE CHANGED %u",&id)==1) { reply(t,u,MSG_FILE_ATTRIBUTE_CHANGED,id,0);return 1; }
     if(sscanf(wire,"FILETEXT %u %u",&id,&bytes)==2) {
         const char *body=strstr(wire,"\r\n"),*end=NULL,*next=wire;while((next=strstr(next,"\r\nEND TEXT NEXT "))!=NULL) { end=next;next+=2; }
-        if(body && end && end>=body+2) { add(t,u->language==LANGUAGE_JA?"ファイル %u（位置 %u バイト）\r\n":"File %u (byte offset %u)\r\n",id,bytes);add(t,"%.*s\r\n",(int)(end-(body+2)),body+2);if(sscanf(end+2,"END TEXT NEXT %u",&id)==1 && id)add(t,ui_text(u,MSG_REPORT_NEXT),id);return 1; }
+        if(body && end && end>=body+2) { add(t,u->language==LANGUAGE_JA?"ファイル %u（位置 %u バイト）\r\n":"File %u (byte offset %u)\r\n",id,bytes);add(t,"%.*s\r\n",(int)(end-(body+2)),body+2);if(sscanf(end+2,"END TEXT NEXT %u",&id)==1 && id)report_next(t,u,id);return 1; }
     }
     if(!strcmp(wire,"BOARD OPTIONS SAVED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_OPTIONS_SAVED));return 1; }
     if(!strcmp(wire,"BOARD PASSWORD SAVED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_PASSWORD_SAVED));return 1; }
@@ -274,7 +288,7 @@ static int report_format(Ui *u,const char *wire,Text *t) {
         add(t,ui_text(u,MSG_BOARD_ACCESS),id);const char *p=strstr(wire,"\r\n");if(p)p+=2;
         while(p && *p) { unsigned row,article,actor;char action;unsigned long long when;
             if(sscanf(p,"ACCESSROW %u %u %u %c %llu",&row,&article,&actor,&action,&when)==5) { report_stamp(when,stamp);add(t,ui_text(u,MSG_BOARD_ACCESS_ROW),row,stamp,actor,action=='P'?ui_text(u,MSG_ACCESS_POST):ui_text(u,MSG_ACCESS_READ),article); }
-            if(sscanf(p,"END NEXT %u",&id)==1 && id)add(t,ui_text(u,MSG_REPORT_NEXT),id);
+            if(sscanf(p,"END NEXT %u",&id)==1 && id)report_next(t,u,id);
             p=strstr(p,"\r\n");if(p)p+=2;
         }return 1;
     }
@@ -297,7 +311,7 @@ static int report_format(Ui *u,const char *wire,Text *t) {
         const char *p=strstr(wire,"\r\n");if(p)p+=2;
         while(p && *p) { unsigned long long login,logout,seconds,count;char transport[12],start[40],end[40];
             if(sscanf(p,"SESSIONROW %u %u %llu %llu %llu %llu %11s",&connection,&user,&login,&logout,&seconds,&count,transport)==7) { report_stamp(login,start);report_stamp(logout,end);add(t,"%u / %u / %s / %s / %llu / %llu / %s\r\n",connection,user,start,logout?end:u->language==LANGUAGE_JA?"接続中":"online",seconds,count,transport); }
-            if(sscanf(p,"END NEXT %u",&id)==1 && id)add(t,ui_text(u,MSG_REPORT_NEXT),id);
+            if(sscanf(p,"END NEXT %u",&id)==1 && id)report_next(t,u,id);
             p=strstr(p,"\r\n");if(p)p+=2;
         }return 1;
     }
@@ -316,7 +330,7 @@ static int report_format(Ui *u,const char *wire,Text *t) {
         } else if(sscanf(row,"DOWNLOADCOUNT %u %llu",&file,&value)==2)add(t,ui_text(u,MSG_DOWNLOAD_COUNT),file,value);
         else if(sscanf(row,"DOWNLOADROW %u %u %79s %llu %u %11s",&id,&file,subject,&at,&bytes,protocol)==6) { report_stamp(at,stamp);add(t,ui_text(u,MSG_DOWNLOAD_ROW),id,file,subject,stamp,bytes);add(t,"  %s\r\n",protocol); }
         else if(sscanf(row,"BOARDCHANGE %u %u %llu %n",&id,&user,&at,&used)==3 && used) { report_stamp(at,stamp);add(t,ui_text(u,MSG_BOARDLOG_ROW),id,user,stamp,row+used); }
-        else if(sscanf(row,"END NEXT %u",&id)==1) { if(id)add(t,ui_text(u,MSG_REPORT_NEXT),id);else add(t,"%s",ui_text(u,MSG_REPORT_END)); }
+        else if(sscanf(row,"END NEXT %u",&id)==1) { if(id)report_next(t,u,id);else reply(t,u,MSG_REPORT_END,0,0); }
         p=strstr(p,"\r\n");
     }
     return 1;
@@ -382,14 +396,18 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
         while(row && *(row+=2)) {
             unsigned id;char name[33];
             if(sscanf(row,"APPLICATION %u %32s",&id,name)==2)add(&t,ui_text(u,MSG_APPLICATION_ROW),id,name);
-            else if(sscanf(row,"END NEXT %u",&id)==1) { if(id)add(&t,ui_text(u,MSG_APPLICATION_NEXT),id);break; }
+            else if(sscanf(row,"END NEXT %u",&id)==1) { if(id)reply(&t,u,MSG_APPLICATION_NEXT,id,0);break; }
             row=strstr(row,"\r\n");
         }
         return t.ok;
     }
     if(!strcmp(first,"NEXTBOARD NONE")) { add(&t,"%s",ui_text(u,MSG_NEXTBOARD_NONE)); return t.ok; }
     unsigned ext_id=0,ext_parent=0; int ext_used=0;
-    if(sscanf(first,"WITHDRAW CONFIRM %u",&ext_id)==1) { add(&t,ui_text(u,MSG_WITHDRAW_CONFIRM),ext_id,ext_id); return t.ok; }
+    if(sscanf(first,"WITHDRAW CONFIRM %u",&ext_id)==1) {
+        if(!render_reply(&t,MSG_WITHDRAW_CONFIRM,&(UiReplyData){.item=ext_id}))
+            add(&t,ui_text(u,MSG_WITHDRAW_CONFIRM),ext_id,ext_id);
+        return t.ok;
+    }
     if(sscanf(first,"WITHDRAW SAVED %u",&ext_id)==1) { reply(&t,u,MSG_WITHDRAW_SAVED,ext_id,0); return t.ok; }
     if(sscanf(first,"RETITLED %u",&ext_id)==1) { reply(&t,u,MSG_RETITLED,ext_id,0); return t.ok; }
     if(!strcmp(first,"SCAN END")) { add(&t,"%s",ui_text(u,MSG_SCAN_END)); return t.ok; }
@@ -424,16 +442,22 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
     if(!strcmp(first,"DRAFT REMOVED")) { reply(&t,u,MSG_DRAFT_REMOVED,0,0); return t.ok; }
     unsigned draft_count=0;
     if(sscanf(first,"DRAFT LINES %u",&draft_count)==1) {
-        add(&t,ui_text(u,MSG_DRAFT_LINES),draft_count);
+        reply(&t,u,MSG_DRAFT_LINES,draft_count,0);
         const char *p=strstr(wire,"\r\n"); if(!p) return 0; p+=2;
         while(*p) {
             size_t len=strcspn(p,"\r\n");
             if(len==9 && !strncmp(p,"END DRAFT",9)) break;
-            if(len>=6 && !strncmp(p,"TITLE ",6)) add(&t,ui_text(u,MSG_DRAFT_TITLE), (int)(len-6),p+6);
+            if(len>=6 && !strncmp(p,"TITLE ",6)) {
+                char title[sizeof(first)];
+                if(len-6>=sizeof(title))return 0;
+                memcpy(title,p+6,len-6);title[len-6]=0;
+                if(!render_reply(&t,MSG_DRAFT_TITLE,&(UiReplyData){.title=title}))
+                    add(&t,ui_text(u,MSG_DRAFT_TITLE),(int)(len-6),p+6);
+            }
             else if(len>=5 && !strncmp(p,"LINE ",5)) add(&t,"%.*s\r\n",(int)(len-5),p+5);
             p+=len; if(*p=='\r') p++; if(*p=='\n') p++;
         }
-        add(&t,"%s",ui_text(u,MSG_DRAFT_HINT)); return t.ok;
+        guide(&t,u,MSG_DRAFT_HINT); return t.ok;
     }
     unsigned id=0,parent=0; char author[33],status[16];
     if(sscanf(first,"MEMBER %u %32s %15s",&id,author,status)==3) {
@@ -451,17 +475,33 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
         if(sscanf(body,"\r\nBODY %zu",&body_len)!=1) return 0;
         body=strstr(body+2,"\r\n"); if(!body || body_len>CONTENT_BODY) return 0; body+=2;
         if(strlen(body)<body_len) return 0;
+        if(t.render) {
+            char heading[sizeof(first)];
+            if(title_len>=sizeof(heading))return 0;
+            memcpy(heading,title,title_len);heading[title_len]=0;
+            if(!preview) {
+                u->view=UI_ARTICLE;u->next=0;
+                if(strstr(first," HIDDEN 1"))reply(&t,u,MSG_INSPECT_HIDDEN,0,0);
+            }
+            MessageId message=preview?MSG_PREVIEW:MSG_ARTICLE;
+            UiReplyData data={.item=id,.related=parent,.title=heading,.author=author};
+            render_reply(&t,message,&data);
+            add(&t,"%.*s",(int)body_len,body);
+            data.footer=1;
+            render_reply(&t,message,&data);
+            return t.ok;
+        }
         if(preview) {
             add(&t,ui_text(u,MSG_PREVIEW),parent,author,(int)title_len,title,(int)body_len,body); return t.ok;
         }
         u->view=UI_ARTICLE; u->next=0;
-        if(strstr(first," HIDDEN 1")) add(&t,"%s",ui_text(u,MSG_INSPECT_HIDDEN));
+        if(strstr(first," HIDDEN 1")) reply(&t,u,MSG_INSPECT_HIDDEN,0,0);
         add(&t,ui_text(u,MSG_ARTICLE),
                id,parent,author,(int)title_len,title,(int)body_len,body);
         return t.ok;
     }
     char pref_action[16],pref_lang[3],pref_pager[4];
-    if(!strcmp(first,"PREFS NONE")) { add(&t,"%s",ui_text(u,MSG_PREFS_NONE)); return t.ok; }
+    if(!strcmp(first,"PREFS NONE")) { reply(&t,u,MSG_PREFS_NONE,0,0); return t.ok; }
     if(sscanf(first,"PREFS %15s %2s %3s",pref_action,pref_lang,pref_pager)==3) {
         MessageId label=!strcmp(pref_action,"SAVED")?MSG_PREFS_SAVED:!strcmp(pref_action,"LOADED")?MSG_PREFS_LOADED:MSG_PREFS_STORED;
         add(&t,ui_text(u,label),pref_lang,pref_pager); return t.ok;
@@ -483,33 +523,33 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
         return t.ok;
     }
     int list=0;
-    if(!strcmp(first,"FILES")) { u->view=UI_FILES;u->file_mode=0;list=1;add(&t,"%s",ui_text(u,MSG_FILES)); }
+    if(!strcmp(first,"FILES")) { u->view=UI_FILES;u->file_mode=0;list=1;reply(&t,u,MSG_FILES,0,0); }
     else if(!strncmp(first,"FILESEARCH ",11) || !strncmp(first,"FILESIN ",8) || !strncmp(first,"FILENEWS ",9)) {
         u->view=UI_FILES;u->file_mode=!strncmp(first,"FILENEWS ",9)?3:!strncmp(first,"FILESEARCH ",11)?1:2;
         snprintf(u->file_query,sizeof(u->file_query),"%.129s",first+(u->file_mode==3?9:u->file_mode==1?11:8));list=1;
-        add(&t,ui_text(u,u->file_mode==3?MSG_FILE_NEWS:u->file_mode==1?MSG_FILE_SEARCH:MSG_FILE_IN),u->file_query);
+        query_heading(&t,u,u->file_mode==3?MSG_FILE_NEWS:u->file_mode==1?MSG_FILE_SEARCH:MSG_FILE_IN,u->file_query);
     }
-    else if(!strcmp(first,"FILEAUDIT")) { u->view=UI_FILEAUDIT;list=1;add(&t,"%s",ui_text(u,MSG_VAUDIT)); }
-    else if(!strcmp(first,"FILEBOARDS")) { u->view=UI_FILEBOARDS;list=1;add(&t,"%s",ui_text(u,MSG_VBOARDS)); }
-    else if(!strcmp(first,"FILECATEGORIES")) { u->view=UI_FILECATEGORIES;list=1;add(&t,"%s",ui_text(u,MSG_VCATEGORIES)); }
-    else if(!strncmp(first,"NEWS ",5)) { u->view=UI_NEWS; snprintf(u->find_query,sizeof(u->find_query),"%.159s",first+5); list=1; add(&t,ui_text(u,MSG_NEWS),u->find_query); }
-    else if(!strncmp(first,"FIND ",5)) { u->view=UI_FIND; snprintf(u->find_query,sizeof(u->find_query),"%.159s",first+5); list=1; add(&t,ui_text(u,MSG_FIND),u->find_query); }
-    else if(!strncmp(first,"PROFILES ",9)) { u->view=UI_PROFILES; snprintf(u->profile_query,sizeof(u->profile_query),"%.80s",first+9); list=1; add(&t,ui_text(u,MSG_PROFILES),u->profile_query); }
-    else if(!strncmp(first,"SEARCH ",7)) { u->view=UI_SEARCH; snprintf(u->search,sizeof(u->search),"%.80s",first+7); list=1; add(&t,ui_text(u,MSG_SEARCH),u->search); }
+    else if(!strcmp(first,"FILEAUDIT")) { u->view=UI_FILEAUDIT;list=1;reply(&t,u,MSG_VAUDIT,0,0); }
+    else if(!strcmp(first,"FILEBOARDS")) { u->view=UI_FILEBOARDS;list=1;reply(&t,u,MSG_VBOARDS,0,0); }
+    else if(!strcmp(first,"FILECATEGORIES")) { u->view=UI_FILECATEGORIES;list=1;reply(&t,u,MSG_VCATEGORIES,0,0); }
+    else if(!strncmp(first,"NEWS ",5)) { u->view=UI_NEWS; snprintf(u->find_query,sizeof(u->find_query),"%.159s",first+5); list=1; query_heading(&t,u,MSG_NEWS,u->find_query); }
+    else if(!strncmp(first,"FIND ",5)) { u->view=UI_FIND; snprintf(u->find_query,sizeof(u->find_query),"%.159s",first+5); list=1; query_heading(&t,u,MSG_FIND,u->find_query); }
+    else if(!strncmp(first,"PROFILES ",9)) { u->view=UI_PROFILES; snprintf(u->profile_query,sizeof(u->profile_query),"%.80s",first+9); list=1; query_heading(&t,u,MSG_PROFILES,u->profile_query); }
+    else if(!strncmp(first,"SEARCH ",7)) { u->view=UI_SEARCH; snprintf(u->search,sizeof(u->search),"%.80s",first+7); list=1; query_heading(&t,u,MSG_SEARCH,u->search); }
     else if(sscanf(first,"AUDIT %u",&id)==1) {
         u->view=UI_AUDIT; list=1; u->audit_article=0; u->audit_actor=0;
         sscanf(first,"AUDIT %u ARTICLE %u ACTORID %u",&id,&u->audit_article,&u->audit_actor);
-        add(&t,"%s",ui_text(u,MSG_AUDIT));
-        if(u->audit_article) add(&t,ui_text(u,MSG_AUDIT_FILTER_ARTICLE),u->audit_article);
-        if(u->audit_actor) add(&t,ui_text(u,MSG_AUDIT_FILTER_ACTOR),u->audit_actor);
+        reply(&t,u,MSG_AUDIT,0,0);
+        if(u->audit_article) reply(&t,u,MSG_AUDIT_FILTER_ARTICLE,u->audit_article,0);
+        if(u->audit_actor) reply(&t,u,MSG_AUDIT_FILTER_ACTOR,u->audit_actor,0);
     }
-    else if(!strcmp(first,"MEMBERS")) { u->view=UI_MEMBERS; list=1; add(&t,"%s",ui_text(u,MSG_MEMBERS)); }
-    else if(!strcmp(first,"BOARDS")) { u->view=UI_BOARDS; list=1; add(&t,ui_text(u,MSG_BOARDS)); }
-    else if(!strncmp(first,"NOTES UNREAD ",13)) { u->view=UI_NOTES; u->notes_unread=1; list=1; add(&t,ui_text(u,MSG_NOTES_UNREAD),first+13); }
-    else if(!strncmp(first,"NOTES ",6)) { u->view=UI_NOTES; u->notes_unread=0; list=1; add(&t,ui_text(u,MSG_NOTES),first+6); }
-    else if(sscanf(first,"TREE %u",&id)==1) { u->view=UI_TREE; u->tree=id; list=1; add(&t,ui_text(u,MSG_TREE),id); }
-    else if(!strncmp(first,"UNREAD ",7)) { u->view=UI_UNREAD; list=1; add(&t,ui_text(u,MSG_UNREAD),first+7); }
-    else if(!strncmp(first,"LIST ",5)) { u->view=UI_LIST; list=1; add(&t,ui_text(u,MSG_LIST),first+5); }
+    else if(!strcmp(first,"MEMBERS")) { u->view=UI_MEMBERS; list=1; reply(&t,u,MSG_MEMBERS,0,0); }
+    else if(!strcmp(first,"BOARDS")) { u->view=UI_BOARDS; list=1; reply(&t,u,MSG_BOARDS,0,0); }
+    else if(!strncmp(first,"NOTES UNREAD ",13)) { u->view=UI_NOTES; u->notes_unread=1; list=1; query_heading(&t,u,MSG_NOTES_UNREAD,first+13); }
+    else if(!strncmp(first,"NOTES ",6)) { u->view=UI_NOTES; u->notes_unread=0; list=1; query_heading(&t,u,MSG_NOTES,first+6); }
+    else if(sscanf(first,"TREE %u",&id)==1) { u->view=UI_TREE; u->tree=id; list=1; reply(&t,u,MSG_TREE,id,0); }
+    else if(!strncmp(first,"UNREAD ",7)) { u->view=UI_UNREAD; list=1; query_heading(&t,u,MSG_UNREAD,first+7); }
+    else if(!strncmp(first,"LIST ",5)) { u->view=UI_LIST; list=1; query_heading(&t,u,MSG_LIST,first+5); }
     if(list) {
         u->next=0; int rows=0; const char *p=strstr(wire,"\r\n"); if(!p) return 0; p+=2;
         while(*p) {
@@ -519,15 +559,18 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
             rows++; int used=0; unsigned depth=0, count=0, latest=0; char field[40];
             unsigned actor=0,target=0,board=0; char date[40],name[33],action[16],unread[16];
             if((u->view==UI_FIND || u->view==UI_NEWS) && sscanf(row,"%u %u %u %n",&id,&board,&parent,&used)==3 && used) {
-                add(&t,ui_text(u,MSG_FIND_ROW),id,board,parent,row+used);
+                if(!render_reply(&t,MSG_FIND_ROW,&(UiReplyData){.item=id,.number=board,.related=parent,.title=row+used}))
+                    add(&t,ui_text(u,MSG_FIND_ROW),id,board,parent,row+used);
             } else if(u->view==UI_FILES && sscanf(row,"FILEITEM %u %u %n",&id,&count,&used)==2 && used) {
-                add(&t,ui_text(u,MSG_FILE_ROW),id,count,row+used);
+                if(!render_reply(&t,MSG_FILE_ROW,&(UiReplyData){.item=id,.size=count,.title=row+used}))
+                    add(&t,ui_text(u,MSG_FILE_ROW),id,count,row+used);
             } else if(u->view==UI_FILES && !strncmp(row,"FILEDETAIL ",11)) {
                 add(&t,"  %s\r\n",row+11);
             } else if(u->view==UI_FILEBOARDS && sscanf(row,"VBOARD %u %n",&count,&used)==1 && used) {
                 add(&t,ui_text(u,MSG_VBOARD_ROW),row+used,ui_text(u,count?MSG_WRITABLE:MSG_READ_ONLY));
             } else if(u->view==UI_FILECATEGORIES && sscanf(row,"VCATEGORY %u %n",&count,&used)==1 && used) {
-                add(&t,ui_text(u,MSG_VCATEGORY_ROW),count,row+used);
+                if(!render_reply(&t,MSG_VCATEGORY_ROW,&(UiReplyData){.number=count,.title=row+used}))
+                    add(&t,ui_text(u,MSG_VCATEGORY_ROW),count,row+used);
             } else if(u->view==UI_FILEAUDIT) {
                 char actor_id[80],before[241],after[241],kind;
                 if(sscanf(row,"VEVENT %u %u %39s %c\t%79[^\t]\t%240[^\t]\t%240[^\r\n]",&id,&target,date,&kind,actor_id,before,after)!=7)return 0;
@@ -535,7 +578,8 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
                 if(kind=='Q')add(&t,"  Protocol: %s -> %s\r\n",before,after);
                 if(kind=='C')add(&t,ui_text(u,MSG_VCATEGORY_CHANGE),before,after);
             } else if(u->view==UI_PROFILES && sscanf(row,"%u %32s %n",&id,name,&used)==2 && used) {
-                add(&t,ui_text(u,MSG_PROFILE_ROW),id,name,row+used);
+                if(!render_reply(&t,MSG_PROFILE_ROW,&(UiReplyData){.item=id,.author=name,.title=row+used}))
+                    add(&t,ui_text(u,MSG_PROFILE_ROW),id,name,row+used);
             } else if(sscanf(row,"WITHDRAWN %u PARENT %u DEPTH %u",&id,&parent,&depth)==3) {
                 add(&t,ui_text(u,MSG_WITHDRAWN),id,parent);
             } else if(u->view==UI_AUDIT && sscanf(row,"EVENT %u %39s %u %32s %15s %u %u",&id,date,&actor,name,action,&target,&board)==7) {
@@ -555,28 +599,37 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
                 add(&t,"%*s%u  %s%s",(int)(depth>12?24:depth*2),"",id,row+used,depth>12?"":"\r\n");
                 if(depth>12) add(&t,ui_text(u,MSG_DEPTH),depth);
             } else if(u->view==UI_UNREAD && sscanf(row,"#%u root=%u %n",&id,&parent,&used)==2 && used) {
-                add(&t,ui_text(u,MSG_UNREAD_ROW),id,row+used,parent);
+                if(!render_reply(&t,MSG_UNREAD_ROW,&(UiReplyData){.item=id,.related=parent,.title=row+used}))
+                    add(&t,ui_text(u,MSG_UNREAD_ROW),id,row+used,parent);
             } else if((u->view==UI_LIST || u->view==UI_SEARCH) && sscanf(row,"%u %u %n",&id,&parent,&used)==2 && used) {
-                add(&t,ui_text(u,MSG_LIST_ROW),id,row+used,parent);
+                if(!render_reply(&t,MSG_LIST_ROW,&(UiReplyData){.item=id,.related=parent,.title=row+used}))
+                    add(&t,ui_text(u,MSG_LIST_ROW),id,row+used,parent);
             } else add(&t,"%s\r\n",row);
             p+=len; if(*p=='\r') p++; if(*p=='\n') p++;
         }
-        if(!rows) add(&t,"%s",ui_text(u,u->view==UI_AUDIT?MSG_AUDIT_EMPTY:u->view==UI_SEARCH?MSG_SEARCH_EMPTY:MSG_EMPTY));
+        if(!rows) reply(&t,u,u->view==UI_AUDIT?MSG_AUDIT_EMPTY:u->view==UI_SEARCH?MSG_SEARCH_EMPTY:MSG_EMPTY,0,0);
         if(u->view==UI_FILEAUDIT || u->view==UI_FILEBOARDS || u->view==UI_FILECATEGORIES) {
-            add(&t,"%s",ui_text(u,u->view==UI_FILEAUDIT?MSG_VAUDIT_HINT:u->view==UI_FILEBOARDS?MSG_VBOARDS_HINT:MSG_VCATEGORIES_HINT));
-            if(u->next)add(&t,"%s\r\n",ui_text(u,MSG_NEXT_PAGE));
+            reply(&t,u,u->view==UI_FILEAUDIT?MSG_VAUDIT_HINT:u->view==UI_FILEBOARDS?MSG_VBOARDS_HINT:MSG_VCATEGORIES_HINT,0,0);
+            if(u->next && !render_reply(&t,MSG_NEXT_PAGE,&(UiReplyData){.next=u->next}))add(&t,"%s\r\n",ui_text(u,MSG_NEXT_PAGE));
             return t.ok;
         }
-        add(&t,ui_text(u,MSG_LIST_HINT),u->view==UI_BOARDS?ui_text(u,MSG_SELECT_BOARD):(u->view==UI_MEMBERS || u->view==UI_PROFILES)?ui_text(u,MSG_MEMBER_SELECT):u->view==UI_AUDIT?ui_text(u,MSG_AUDIT_SELECT):u->view==UI_FILES?ui_text(u,MSG_FILE_SELECT):ui_text(u,MSG_READ_ARTICLE),u->next?ui_text(u,MSG_NEXT_PAGE):"");
-        if(u->view==UI_AUDIT) add(&t,"%s",ui_text(u,MSG_AUDIT_NAV));
+        MessageId action=u->view==UI_BOARDS?MSG_SELECT_BOARD:
+            (u->view==UI_MEMBERS || u->view==UI_PROFILES)?MSG_MEMBER_SELECT:
+            u->view==UI_AUDIT?MSG_AUDIT_SELECT:u->view==UI_FILES?MSG_FILE_SELECT:MSG_READ_ARTICLE;
+        if(!render_reply(&t,action,&(UiReplyData){.next=u->next}))
+            add(&t,ui_text(u,MSG_LIST_HINT),ui_text(u,action),u->next?ui_text(u,MSG_NEXT_PAGE):"");
+        if(u->view==UI_AUDIT) guide(&t,u,MSG_AUDIT_NAV);
         return t.ok;
     }
     int used=0;
     if(sscanf(first,"BOARD %u %n",&id,&used)==1 && used) {
         snprintf(u->board_title,sizeof(u->board_title),"%.80s",first+used); u->next=0;
-        add(&t,ui_text(u,MSG_BOARD_SELECTED),id,u->board_title);
-    } else if(!strncmp(first,"LOGGED IN ",10)) { u->board_title[0]=0; u->next=0; u->view=UI_HOME; add(&t,ui_text(u,MSG_LOGGED_IN),first+10); }
-    else if(!strcmp(first,"LOGGED OUT")) { u->board_title[0]=0; u->next=0; u->view=UI_HOME; add(&t,ui_text(u,MSG_LOGGED_OUT)); }
+        if(!render_reply(&t,MSG_BOARD_SELECTED,&(UiReplyData){.item=id,.title=u->board_title}))
+            add(&t,ui_text(u,MSG_BOARD_SELECTED),id,u->board_title);
+    } else if(!strncmp(first,"LOGGED IN ",10)) { u->board_title[0]=0; u->next=0; u->view=UI_HOME;
+        if(!render_reply(&t,MSG_LOGGED_IN,&(UiReplyData){.title=first+10}))add(&t,ui_text(u,MSG_LOGGED_IN),first+10);
+    }
+    else if(!strcmp(first,"LOGGED OUT")) { u->board_title[0]=0; u->next=0; u->view=UI_HOME; reply(&t,u,MSG_LOGGED_OUT,0,0); }
     else if(!strcmp(first,"CURRENT PASSWORD")) add(&t,"%s",ui_text(u,MSG_CURRENT_PASSWORD));
     else if(!strcmp(first,"NEW PASSWORD")) add(&t,"%s",ui_text(u,MSG_NEW_PASSWORD));
     else if(!strcmp(first,"CONFIRM PASSWORD")) add(&t,"%s",ui_text(u,MSG_CONFIRM_PASSWORD));
@@ -585,7 +638,7 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
     else if(!strcmp(first,"PAGER OFF")) reply(&t,u,MSG_PAGER_OFF,0,0);
     else if(!strcmp(first,"PAGER SIZE SET")) reply(&t,u,MSG_PAGER_SIZE,0,0);
     else if(!strcmp(first,"PASSWORD")) add(&t,ui_text(u,MSG_PASSWORD));
-    else if(!strcmp(first,"EDIT end with . or /CANCEL")) add(&t,ui_text(u,MSG_EDIT));
+    else if(!strcmp(first,"EDIT end with . or /CANCEL")) guide(&t,u,MSG_EDIT);
     else if(sscanf(first,"SAVED %u",&id)==1) { u->next=0; u->view=UI_ARTICLE; reply(&t,u,MSG_SAVED,id,0); }
     else if(sscanf(first,"SEEN %u",&id)==1) reply(&t,u,MSG_SEEN,id,0);
     else if(sscanf(first,"UNSEEN %u",&id)==1) reply(&t,u,MSG_UNSEEN,id,0);
@@ -597,15 +650,15 @@ int ui_format_with_renderer(Ui *u,const char *wire,char *out,size_t size,UiReply
     else if(!strcmp(first,"DRAFT LINE DELETED")) reply(&t,u,MSG_DRAFT_DELETED,0,0);
     else if(!strcmp(first,"PREVIEW CLOSED")) reply(&t,u,MSG_PREVIEW_CLOSED,0,0);
     else if(!strcmp(first,"CANCELLED")) add(&t,ui_text(u,MSG_CANCELLED));
-    else if(!strcmp(first,"BYE")) add(&t,ui_text(u,MSG_BYE));
+    else if(!strcmp(first,"BYE")) reply(&t,u,MSG_BYE,0,0);
     else if(sscanf(first,"ACCOUNT %u %32s",&id,author)==2) add(&t,ui_text(u,MSG_ACCOUNT),id,author);
     else if(sscanf(first,"HIDDEN SAVED %u",&id)==1) reply(&t,u,MSG_HIDE_SAVED,id,0);
     else if(sscanf(first,"SUSPENDED %u",&id)==1) reply(&t,u,MSG_SUSPENDED,id,0);
     else if(sscanf(first,"RESUMED %u",&id)==1) reply(&t,u,MSG_RESUMED,id,0);
     else if(sscanf(first,"RESTORED %u",&id)==1) reply(&t,u,MSG_RESTORED,id,0);
-    else if(!strcmp(first,"ROLE admin")) add(&t,"%s",ui_text(u,MSG_ROLE_ADMIN));
-    else if(!strcmp(first,"ROLE member")) add(&t,"%s",ui_text(u,MSG_ROLE_MEMBER));
-    else if(!strcmp(first,"ROLE guest")) add(&t,"%s",ui_text(u,MSG_ROLE_GUEST));
+    else if(!strcmp(first,"ROLE admin")) guide(&t,u,MSG_ROLE_ADMIN);
+    else if(!strcmp(first,"ROLE member")) reply(&t,u,MSG_ROLE_MEMBER,0,0);
+    else if(!strcmp(first,"ROLE guest")) reply(&t,u,MSG_ROLE_GUEST,0,0);
     else if(!strcmp(first,"WAITING")) reply(&t,u,MSG_WAITING,0,0);
     else if(!strcmp(first,"AWAKE")) reply(&t,u,MSG_AWAKE,0,0);
     else add(&t,"%s",wire);
