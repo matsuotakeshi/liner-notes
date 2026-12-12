@@ -9,8 +9,12 @@ import link_transport as tls
 def port():
  with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
-async def exercise(binary,p,*,peer_binary=None,link_cli=None):
+async def exercise(binary,p,*,peer_binary=None,link_cli=None,peer_script=None):
  service=[str(link_cli)] if link_cli is not None else [sys.executable,str(ROOT/'scripts/link_service.py')]
+ # Each daemon and its offline maintenance commands must use the same release.
+ if peer_script is not None and (peer_binary is None or link_cli is not None):
+  raise ValueError("A versioned peer needs its own BBS and source entry point")
+ services=[service,service if peer_script is None else [sys.executable,'-E',str(peer_script)]]
  binaries=(binary,binary if peer_binary is None else peer_binary)
  servers=[];users=[];processes=[None,None];logs=[];configs=[];dirs=[]
  board=hashlib.sha256(b'link service test').hexdigest();ports=[port(),port()]
@@ -26,7 +30,7 @@ async def exercise(binary,p,*,peer_binary=None,link_cli=None):
   await user.command(f'REPLY {parent} {title}' if parent else 'POST '+title)
   async with user.lock:await user.literal(body)
   assert 'SAVED' in (await user.command('.'))['text']
- def start(i):processes[i]=subprocess.Popen([*service,'serve','--config',str(configs[i])],stdout=logs[i],stderr=subprocess.STDOUT)
+ def start(i):processes[i]=subprocess.Popen([*services[i],'serve','--config',str(configs[i])],stdout=logs[i],stderr=subprocess.STDOUT)
  def stop(i):
   if processes[i]:processes[i].terminate();processes[i].wait(timeout=40);processes[i]=None
  try:
@@ -68,7 +72,7 @@ boards = ["{board}"]
 host = "127.0.0.1"
 port = {ports[1-i]}
 ''',encoding='utf8')
-   subprocess.run([*service,'check','--config',str(cfg)],check=True,capture_output=True)
+   subprocess.run([*services[i],'check','--config',str(cfg)],check=True,capture_output=True)
    start(i)
   async def has_reply():
    r=response_data((await users[1].command('READ 3'))['text']).get('article',{})
@@ -116,13 +120,16 @@ port = {ports[1-i]}
    return (await control(1,'status'))['pending']>0
   await wait_for(queued)
   d=dirs[1]
-  servers.append(Server(binaries[1],d/'notes',members=d/'members',telnet=True,port=old_port,
-                        options=['--link-accounts',str(d/'accounts')]))
-  user=await Bridge('127.0.0.1',old_port).open()
-  users.append(user)
-  await user.command('LOGIN alice')
-  await user.command('user-test-password')
-  assert user.state['user']>0
+  async def reconnect(runtime):
+   servers.append(Server(runtime,d/'notes',members=d/'members',telnet=True,port=old_port,
+                         options=['--link-accounts',str(d/'accounts')]))
+   user=await Bridge('127.0.0.1',old_port).open()
+   users.append(user)
+   await user.command('LOGIN alice')
+   await user.command('user-test-password')
+   assert user.state['user']>0
+   return user
+  user=await reconnect(binaries[1])
   async def recovered():
    article=response_data((await user.command('READ 5'))['text']).get('article',{})
    return article.get('title')=='post while BBS is stopped' and (await control(1,'status'))['pending']==0
@@ -142,20 +149,50 @@ port = {ports[1-i]}
   before=(dirs[1]/'notes').stat().st_size
   stop(1)
   peer=tls.certificate_node(dirs[0]/'identity/identity.crt')[0]
-  result=subprocess.run([*service,'reset-peer','--config',str(configs[1]),peer],check=True,capture_output=True,text=True)
+  result=subprocess.run([*services[1],'reset-peer','--config',str(configs[1]),peer],check=True,capture_output=True,text=True)
   assert peer not in json.loads(result.stdout)['cursors']
   start(1);await asyncio.sleep(3)
   assert (dirs[1]/'notes').stat().st_size==before
-  status=subprocess.run([*service,'status','--config',str(configs[1])],check=True,capture_output=True,text=True)
+  status=subprocess.run([*services[1],'status','--config',str(configs[1])],check=True,capture_output=True,text=True)
   health=json.loads(status.stdout)
   assert health['pending']==0 and health['protocol']==2
   assert (await control(0,'status'))['protocol']==health['protocol']
   # Live daemon owns its lock, so maintenance must not reset its cursor.
-  result=subprocess.run([*service,'reset-peer','--config',str(configs[1]),peer],capture_output=True)
+  result=subprocess.run([*services[1],'reset-peer','--config',str(configs[1]),peer],capture_output=True)
   assert result.returncode!=0
   print('PASS separate link daemons: real BBS/mTLS with rotated TLS keys, persistent pause/resume/retry control, withdrawn historical parent, outage, restart, cursor reset/replay, maintenance lock')
-  return dict(protocol=health['protocol'],bidirectional=True,reply=True,
+  checks=dict(protocol=health['protocol'],bidirectional=True,reply=True,
               withdrawal=True,restart=True)
+  if peer_script is not None:
+   # Upgrade the older station in place, preserving its identity and cursors.
+   # Article 7 arrives during downtime. A return reply must reference that
+   # same article on the original sender after the peer has switched builds.
+   stop(1)
+   await users.pop().close()
+   servers.pop().close()
+   await post(users[0],'during upgrade','offline payload')
+   services[1]=service
+   upgraded=await reconnect(binary)
+   start(1)
+   async def caught_up():
+    article=response_data((await upgraded.command('READ 7'))['text']).get('article',{})
+    return article.get('title')=='during upgrade'
+   await wait_for(caught_up)
+   assert (await control(1,'status'))['node']==node_before
+   assert 'WITHDRAWN 6' in (await upgraded.command('READ 6'))['text']
+   await post(upgraded,'after upgrade','online again',7)
+   async def acknowledged():
+    article=response_data((await users[0].command('READ 8'))['text']).get('article',{})
+    if article.get('parent')!=7 or article.get('title')!='after upgrade':return False
+    for i in range(2):
+     final=await control(i,'status')
+     assert final['protocol']==2
+     if final['pending']:return False
+    return True
+   await wait_for(acknowledged)
+   checks.update(peer_upgraded=True,node_preserved=True,catch_up=True,reply_after_upgrade=True)
+   print('PASS peer upgrade: persistent node, withdrawal, catch-up and return reply')
+  return checks
  finally:
   for i in range(2):stop(i)
   for log in logs:log.close()

@@ -1,5 +1,6 @@
 """Offline upgrade rehearsal using two independently built BBS releases."""
 import argparse
+import asyncio
 from contextlib import closing, contextmanager
 import hashlib
 import json
@@ -12,7 +13,7 @@ import tempfile
 
 from test_board import Server, post, read
 from test_mail import send, read as read_mail
-from test_members import auth
+from test_members import PASSWORD, auth
 from test_runtime import Client
 from test_stage58 import cmd
 
@@ -92,7 +93,8 @@ def rehearsal(previous, work, mode):
         assert post(client, "new reply", "更新後の返信", 2) == 3
         assert send(client, "ln00001", "new mail", "private after upgrade") == 2
         with closing(Client(server.port)) as other:
-            auth(other, "ln00002", create=True)
+            assert cmd(other, "REGISTER") == b"PASSWORD"
+            assert cmd(other, PASSWORD) == b"LOGGED IN ln00002"
     backup(ROOT, candidate, mode, after)
     restored = work / "restored"
     restore(ROOT, after, mode, restored)
@@ -114,17 +116,44 @@ def rehearsal(previous, work, mode):
                 next_id=True, candidate_restore=True, previous_restore=True)
 
 
+def version(release):
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=release, text=True).strip()
+    return {"sha": sha, "sha256": {path: digest(release / path) for path in (
+        "runtime", "dbconvert", "scripts/link_service.py", "webui/bbs_transport.py")}}
+
+
+def mixed_link(previous):
+    # Keep the independent storage rehearsal usable on a minimal offline host.
+    from test_link_service import exercise
+    with tempfile.TemporaryDirectory(prefix="ln-mixed-") as tmp:
+        checks = asyncio.run(exercise(str(ROOT / "runtime"), Path(tmp),
+                                      peer_binary=str(previous / "runtime"),
+                                      peer_script=previous / "scripts/link_service.py"))
+    print("PASS mixed release protocol", checks["protocol"], "bidirectional posts, withdrawal and replay")
+    return checks
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("previous", type=Path)
-    parser.add_argument("--report", type=Path)
+    parser.add_argument("--with-link-report", type=Path,
+                        help="Also run two signed peers from Git checkouts and save both results")
     args = parser.parse_args()
     previous = args.previous.resolve(strict=True)
     if not __debug__ or not os.geteuid() or (previous / "runtime").samefile(ROOT / "runtime"):
         parser.error("Use separate builds and a non-root account with assertions enabled")
+    if args.with_link_report:
+        old = version(previous)
+        new = version(ROOT)
+        if (old["sha"] != "2cff97172faaf45931c9a89f301352737923158c" or old["sha"] == new["sha"]
+                or old["sha256"]["runtime"] == new["sha256"]["runtime"]):
+            parser.error("Expected v0.77 and an independent candidate build")
     results = []
     for mode in MODES:
         with tempfile.TemporaryDirectory(prefix="ln-previous-") as directory:
             results.append(rehearsal(previous, Path(directory), mode))
-    if args.report:
-        args.report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf8")
+    if args.with_link_report:
+        report = dict(scope="source-rehearsal", previous=old, candidate=new,
+                      run_id=os.getenv("GITHUB_RUN_ID"), attempt=os.getenv("GITHUB_RUN_ATTEMPT"),
+                      storage=results, link=mixed_link(previous))
+        args.with_link_report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
