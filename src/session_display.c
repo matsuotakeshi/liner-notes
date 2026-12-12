@@ -255,7 +255,9 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     /* Keep group lists and delimited settings reusable as command arguments.
      * Let the terminal wrap these records visually. */
     if(screen==DISPLAY_RTBBS_MEMBER_RIGHTS || screen==DISPLAY_RTBBS_BOARD_INFO ||
-       screen==DISPLAY_RTBBS_BOARD_OPTIONS || screen==DISPLAY_VAULT_SETTINGS)width=0;
+       screen==DISPLAY_RTBBS_BOARD_OPTIONS || screen==DISPLAY_VAULT_SETTINGS ||
+       screen==DISPLAY_GUIDE_REG_ACTIVE || screen==DISPLAY_GUIDE_REG_PENDING ||
+       screen==DISPLAY_GUIDE_REG_RESERVED)width=0;
     /* Keep the commands in single-line account reminders intact. The terminal
      * wraps the line visually without inserting CRLF into e.g. MAIL DRAFT. */
     if(screen>=DISPLAY_GUIDE_RT_LOGIN_UNREAD && screen<=DISPLAY_GUIDE_RT_MAIL_ARRIVED)width=0;
@@ -501,9 +503,9 @@ void session_display_registration(Session *s,const RegistrationReceipt *receipt)
     int rendered=session_display_render_menu(s,screen,&view,0,text,sizeof(text));
     if(rendered)session_impl_queue_text(s,text);
     else session_display_unavailable(s);
-    /* A missing or customized translation must not lose an allocated login.
-     * Only the typed receipt supplies the ID, even in degraded mode. */
-    if(*receipt->login && (!rendered || !strstr(text,receipt->login))) {
+    /* Catalog validation guarantees the entire ID in every receipt.
+     * Keep the typed login available even without a usable catalog. */
+    if(!rendered && *receipt->login) {
         session_impl_queue_text(s,receipt->login);
         session_impl_queue_text(s,"\r\n");
     }

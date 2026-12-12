@@ -91,6 +91,6 @@ runtime support. Native and real-socket outcomes must be tied to CI's exact SHA.
 
 既存のID付き要求も自動時は希望名で採番しない。自由IDは希望名の検証と重複検査を維持する。詳細フォームは確認前に確保しない。認証Coreは会員記録の作成直後に確定名を保持し、申請項目保存失敗を区別する。`OperationResult.registration` は `RegistrationReceipt` として自動発行フラグ、確定名、状態（active、pending、reserved、closed、invalid、storage、rejected）を伝える。確保前は名前を空にする。pending と reserved ではログインを確定しない。保存は単一トランザクションではないため自動再試行しない。
 
-外部表示の `AUTO_ID` と `REGISTRATION_CLOSED` は案内の条件。日英共通カタログの `GUIDE_REG_AUTO/ACTIVE/PENDING/RESERVED/CLOSED/INVALID/STORAGE/FAILED` で表示し、発行結果の名前には `${ISSUED_ID}` を使う。ローカルの登録・HELP案内も確認すること。登録者のコネクタに限り次回同期で結果を渡す。Webは `registration` をその応答にだけ付け、継続状態にはID通知を残さない。表示文から発行名を取り出さない。
+外部表示の `AUTO_ID` と `REGISTRATION_CLOSED` は案内の条件。日英共通カタログの `GUIDE_REG_AUTO/ACTIVE/PENDING/RESERVED/CLOSED/INVALID/STORAGE/FAILED` で表示し、発行結果の名前には `${ISSUED_ID}` を使う。ACTIVE・PENDING・RESERVED には条件の外に幅指定なしで必ずこの変数を置く。欠落・切り詰め・条件内だけの配置はリソース検査で拒否する。ローカルの登録・HELP案内も確認すること。登録者のコネクタに限り次回同期で結果を渡す。Webは `registration` をその応答にだけ付け、継続状態にはID通知を残さない。表示文から発行名を取り出さない。
 
 検証は `tests/test_automatic_registration.py`、`tests/test_authentication_core.c`、`tests/test_session_ui.c`、`tests/test_web_http.py` を参照。OS別の指定例は[設定](../../manual/configuration.md)に掲載。

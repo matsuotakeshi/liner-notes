@@ -18,6 +18,7 @@ typedef struct {
     DisplayBranch branches[DISPLAY_CONDITION_DEPTH];
     unsigned depth, line, column;
     int visible, attributes;
+    const char *required;
 } DisplayParser;
 
 static int fail(DisplayParser *parser,const char *message) {
@@ -96,6 +97,8 @@ static int field_value(DisplayParser *parser,const char *text,size_t size) {
     size_t namesize=sep?(size_t)(sep-text):size;
     const DisplayValue *value=field(parser,text,namesize);
     if(!value || value->type==DISPLAY_FLAG)return fail(parser,"unknown text or number field");
+    if(parser->required && !parser->depth && !sep && !strcmp(value->name,parser->required))
+        parser->required=NULL;
     unsigned width=0;
     char alignment='L';
     if(sep) {
@@ -284,6 +287,7 @@ static int parse(DisplayParser *parser,const char *p,size_t length) {
         }
     }
     if(parser->depth)return fail(parser,"missing ENDIF");
+    if(parser->required)return fail(parser,"missing unconditional unformatted required field");
     if(parser->attributes && !append(parser,"\033[0m",4))return 0;
     if(parser->output)parser->output[parser->used]=0;
     return 1;
@@ -291,7 +295,12 @@ static int parse(DisplayParser *parser,const char *p,size_t length) {
 
 int display_template_validate(const char *text,size_t length,
                               const DisplayValue *schema,size_t count,DisplayError *error) {
-    DisplayParser parser={.values=schema,.count=count,.error=error,.line=1,.visible=1};
+    return display_template_validate_required(text,length,schema,count,NULL,error);
+}
+
+int display_template_validate_required(const char *text,size_t length,const DisplayValue *schema,
+                                       size_t count,const char *required,DisplayError *error) {
+    DisplayParser parser={.values=schema,.count=count,.error=error,.line=1,.visible=1,.required=required};
     return parse(&parser,text,length);
 }
 

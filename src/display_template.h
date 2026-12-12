@@ -39,6 +39,9 @@ typedef struct {
  * Render either produces a complete string (including any attribute reset) or
  * clears the output and reports the first error. */
 int display_template_validate(const char *,size_t,const DisplayValue *,size_t,DisplayError *);
+/* Require an unconditional, unabridged field in critical notices. */
+int display_template_validate_required(const char *,size_t,const DisplayValue *,size_t,
+                                       const char *,DisplayError *);
 int display_template_render(const char *,size_t,const DisplayValue *,size_t,
                             DisplayCapabilities,char *,size_t,DisplayError *);
 

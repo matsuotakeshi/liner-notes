@@ -1214,11 +1214,13 @@ static int load_palette(DisplayPalette *palette,const char *root,const char *rel
 
 static int store_template(DisplayResources *catalog,DisplayResource *item,const char *root,
                           const char *relative,const char *bytes,size_t length,unsigned line,
-                          int message) {
+                          int message,DisplayScreen screen) {
     DisplayValue schema[FIELD_COUNT];
     fields(&(DisplayContext){0},schema);
     DisplayError error;
-    if(!display_template_validate(bytes,length,schema,FIELD_COUNT,&error))
+    const char *required=(screen==DISPLAY_GUIDE_REG_ACTIVE || screen==DISPLAY_GUIDE_REG_PENDING ||
+                          screen==DISPLAY_GUIDE_REG_RESERVED)?"ISSUED_ID":NULL;
+    if(!display_template_validate_required(bytes,length,schema,FIELD_COUNT,required,&error))
         return resource_error(root,relative,line+error.line-1,error.message);
     size_t size=length+1+(size_t)message;
     if(size>MAX_CATALOG_BYTES-catalog->bytes)
@@ -1287,7 +1289,7 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
        (!length || (length==3 && !memcmp(bytes,"\xef\xbb\xbf",3))))return 1;
     if(panel_definition(screen) && !valid_panel(root,relative,bytes,length))return 0;
     if(!messages)return store_template(catalog,slot(catalog,layer,ui,lang,screen),
-                                       root,relative,bytes,length,1,0);
+                                       root,relative,bytes,length,1,0,screen);
     unsigned line=1;
     for(size_t pos=0;pos<length;line++) {
         const char *row=bytes+pos;
@@ -1309,7 +1311,7 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
             }
             DisplayResource *item=slot(catalog,layer,ui,lang,which);
             if(item->source)return resource_error(root,relative,line,"duplicate message ID");
-            if(!store_template(catalog,item,root,relative,separator+1,size-key_length-1,line,1))return 0;
+            if(!store_template(catalog,item,root,relative,separator+1,size-key_length-1,line,1,which))return 0;
         }
         pos+=next_line(row,size,length-pos);
     }

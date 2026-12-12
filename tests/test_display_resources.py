@@ -3145,6 +3145,13 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=value\nLANGUAGE_CHANGED=duplicate\n")
     rejected = validate(options)
     assert rejected.returncode == 2 and b"messages.txt:2: duplicate" in rejected.stderr, rejected
+    for key, template in (("ACTIVE", "no ID"), ("RESERVED", "$${ISSUED_ID}"),
+                          ("PENDING", "${ISSUED_ID:L3}"), ("ACTIVE", "@IF AUTO_ID@${ISSUED_ID}@ENDIF@")):
+        put(local, "common/de/messages.txt", f"GUIDE_REG_{key}={template}\n")
+        rejected = validate(options)
+        assert rejected.returncode == 2 and b"messages.txt:1:" in rejected.stderr, rejected
+    put(local, "common/de/messages.txt", "GUIDE_REG_PENDING=${ISSUED_ID} pending\n")
+    assert validate(options).returncode == 0
     put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=Selected ${LANGUAGE}\n")
 
     put(local, "common/en/banner.txt", b"line\n\x1b]52;test\a")
