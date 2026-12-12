@@ -2735,10 +2735,11 @@ def check_station_text(root):
     options = ["--banner", str(legacy / "banner.txt"), "--login-text-dir", str(legacy),
                "--sysinfo", str(legacy / "sysinfo.txt"), "--goodbye", str(legacy / "goodbye.txt")]
     with closing(Server(runtime, board, members=members)) as server:
-        with closing(Raw(server.port)) as client:
-            auth(client, "reader", create=True)
-            client.send(("PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\\n").encode())
-            client.expect(b"PROFILE SAVED")
+        for user in ("readeren", "readerja"):
+            with closing(Raw(server.port)) as client:
+                auth(client, user, create=True)
+                client.send(("PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n").encode())
+                client.expect(b"PROFILE SAVED")
 
     def stock(lang):
         return {name: (defaults / "common" / lang / (name + ".txt")).read_text(encoding="utf-8")
@@ -2748,13 +2749,14 @@ def check_station_text(root):
         with closing(Server(runtime, board, members=members, menu=True, telnet=True, language=lang,
                             options=[*options, *extra])) as server, closing(Client(server.port)) as client:
             first = client.until()
-            client.cmd("LOGIN reader", b"> ")
+            client.cmd("LOGIN reader" + lang, b"> ")
             logged_in = client.cmd(PASSWORD)
             info = client.cmd("S")
-            bye = client.cmd("QUIT", b"BYE\\r\\n")
+            client.send(b"QUIT\r\n")
+            bye = client.buf + b"".join(iter(lambda: client.sock.recv(8192), b""))
             for name, packet in zip(names, (first, first, first, logged_in, info, bye)):
                 if expected[name]:
-                    assert expected[name] + b"\\r\\n" in packet, (lang, name, packet)
+                    assert expected[name] + b"\r\n" in packet, (lang, name, packet)
                 else:
                     assert stock(lang)[name] not in packet, (lang, name, packet)
             assert expected["birthday"] not in first, first
@@ -2763,11 +2765,11 @@ def check_station_text(root):
         visit(lang, stock(lang))
     literal = {name: (name + " @UNKNOWN@ ${BBS_NAME}").encode() for name in names}
     for name, value in literal.items():
-        put(legacy, name + ".txt", value + b"\\n")
+        put(legacy, name + ".txt", value + b"\n")
     visit("en", literal)
     local = root / "local"
     for name in names:
-        put(local, "common/en/" + name + ".txt", "custom " + name + " ${BBS_NAME}\\n")
+        put(local, "common/en/" + name + ".txt", "custom " + name + " ${BBS_NAME}\n")
     visit("en", {name: ("custom " + name + " Liner Notes BBS").encode() for name in names},
           ["--display-local-dir", str(local)])
     for name in names:
