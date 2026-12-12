@@ -200,8 +200,9 @@ int session_rtbbs_download_display(Session *s,const OperationPage *page) {
     return 1;
 }
 
-int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
-    if(!session_rtbbs_display_available(s))return 0;
+int session_display_activity_page(Session *s,const OperationPage *page) {
+    const int classic=s->ui_binding.active==session_ui_rtbbs();
+    if(classic && !session_rtbbs_display_available(s))return 0;
     if(page->kind==OPERATION_PAGE_USERSTATS) {
         const UserlogReport *stats=&page->data.userlog;
         char date[80];
@@ -238,11 +239,11 @@ int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
     const DisplayListKind kind=table?DISPLAY_ACTIVITY_TABLE_ROWS:DISPLAY_ACTIVITY_LOG_ROWS;
     const DisplayListView view={.next=table?page->data.usertable.next:page->data.userlog.next,
         .show_footer=!table,.timezone=date_zone()};
-    const int paginate=page_lists(s);
+    const int paginate=classic && page_lists(s);
     char text[CONTENT_DISPLAY];
     if(session_display_render_list(s,kind,view,rows,count,!paginate,text,sizeof(text)))
         session_rtbbs_queue_display(s,text,paginate);
-    else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
+    else session_display_unavailable(s);
     return 1;
 }
 

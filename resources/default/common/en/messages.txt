@@ -162,3 +162,4 @@ GUIDE_TOPIC_MISSING=Topic unavailable.
 GUIDE_TOPIC_EXISTS=This entry already exists.
 GUIDE_TOPIC_STORAGE=Could not read or save the topic.
 GUIDE_TOPIC_UNAVAILABLE=TOPIC is currently unavailable.
+GUIDE_RT_HISTORY_EMPTY=-

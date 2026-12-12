@@ -619,7 +619,7 @@ DISPLAY_GUIDE_RT_GATEWAY_GUIDE	messages.txt#GUIDE_RT_GATEWAY_GUIDE	session_class
 DISPLAY_GUIDE_RT_GATHER_EDIT	messages.txt#GUIDE_RT_GATHER_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_GATHER_INVALID	messages.txt#GUIDE_RT_GATHER_INVALID	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_HELP_CLOSED	messages.txt#GUIDE_RT_HELP_CLOSED	session_menu.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_HISTORY_EMPTY	messages.txt#GUIDE_RT_HISTORY_EMPTY	session_output.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_EMPTY	messages.txt#GUIDE_RT_HISTORY_EMPTY	session_output.c, session_vault.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_RT_HISTORY_TRANSFER	messages.txt#GUIDE_RT_HISTORY_TRANSFER	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_ACTOR	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_DATE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
@@ -1161,7 +1161,7 @@ DISPLAY_RTBBS_BOARD_ACCESS_ROW	reports/board-access-row.txt	session_display.c	UI
 DISPLAY_BOARD_HISTORY_FOOTER	reports/board-history-footer.txt	session_display.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_BOARD_HISTORY_HEADING	reports/board-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_BOARD_HISTORY_ROW	reports/board-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_FOOTER	reports/connection-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_FOOTER	reports/connection-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DOWNLOAD_FOOTER	reports/download-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DOWNLOAD_HISTORY_HEADING	reports/download-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DOWNLOAD_HISTORY_ROW	reports/download-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
@@ -1174,9 +1174,9 @@ DISPLAY_RT_MEMBERS_HEADING	reports/members-heading.txt	session_display.c	UI	―	
 DISPLAY_RT_ROLE_ADMIN	reports/role-admin.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ROLE_GUEST	reports/role-guest.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_ROLE_MEMBER	reports/role-member.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_LOG_HEADING	reports/userlog-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_ACTIVITY_STATS	reports/userstats.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_LOG_HEADING	reports/userlog-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_STATS	reports/userstats.txt	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
 DISPLAY_SYSINFO	sysinfo.txt	session_classic.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

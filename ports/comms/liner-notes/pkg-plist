@@ -301,7 +301,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/en/reader/note-header.txt
+%%DATADIR%%/display/common/en/reports/connection-footer.txt
 %%DATADIR%%/display/common/en/reports/management-line.txt
+%%DATADIR%%/display/common/en/reports/userlog-heading.txt
+%%DATADIR%%/display/common/en/reports/userlog-row.txt
+%%DATADIR%%/display/common/en/reports/userstats.txt
 %%DATADIR%%/display/common/en/sysinfo.txt
 %%DATADIR%%/display/common/en/systemnews.txt
 %%DATADIR%%/display/common/en/welcome.txt
@@ -488,7 +492,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/common/ja/reader/mail-heading.txt
 %%DATADIR%%/display/common/ja/reader/note-header.txt
+%%DATADIR%%/display/common/ja/reports/connection-footer.txt
 %%DATADIR%%/display/common/ja/reports/management-line.txt
+%%DATADIR%%/display/common/ja/reports/userlog-heading.txt
+%%DATADIR%%/display/common/ja/reports/userlog-row.txt
+%%DATADIR%%/display/common/ja/reports/userstats.txt
 %%DATADIR%%/display/common/ja/sysinfo.txt
 %%DATADIR%%/display/common/ja/systemnews.txt
 %%DATADIR%%/display/common/ja/welcome.txt
@@ -1433,9 +1441,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reports/member-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/members-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/members-heading.txt
-%%DATADIR%%/display/ui/rtbbs/en/reports/userlog-heading.txt
-%%DATADIR%%/display/ui/rtbbs/en/reports/userlog-row.txt
-%%DATADIR%%/display/ui/rtbbs/en/reports/userstats.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/role-admin.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/role-guest.txt
 %%DATADIR%%/display/ui/rtbbs/en/reports/role-member.txt
@@ -1719,9 +1724,6 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reports/member-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/members-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/members-heading.txt
-%%DATADIR%%/display/ui/rtbbs/ja/reports/userlog-heading.txt
-%%DATADIR%%/display/ui/rtbbs/ja/reports/userlog-row.txt
-%%DATADIR%%/display/ui/rtbbs/ja/reports/userstats.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/role-admin.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/role-guest.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reports/role-member.txt

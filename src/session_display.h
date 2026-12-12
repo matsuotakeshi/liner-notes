@@ -9,6 +9,7 @@
 int session_display_configure(const SessionUiConfig *,const char *,const char *,int);
 void session_display_configure_stock(const char *program);
 int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
+int session_display_activity_page(Session *,const OperationPage *);
 int session_display_emit(Session *,DisplayScreen);
 void session_display_station(Session *,DisplayScreen,const char *legacy);
 int session_display_rtbbs_reply(void *,MessageId,const UiReplyData *,char *,size_t);

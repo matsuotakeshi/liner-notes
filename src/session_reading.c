@@ -177,7 +177,7 @@ int session_impl_report_result(Session *s,const BoardResult *completion,uint64_t
                 session_rtbbs_board_access_display(s,&result->data.board_access):
              result->kind==OPERATION_PAGE_BOARD_HISTORY?
                 session_rtbbs_board_history_display(s,&result->data.board_history):
-                session_rtbbs_download_display(s,result) || session_rtbbs_activity_display(s,result));
+                session_rtbbs_download_display(s,result) || session_display_activity_page(s,result));
         if(completion->feedback.download_report_error && session_rtbbs_display_available(s)) {
             static const DisplayScreen errors[]={
                 [DOWNLOAD_DENIED]=DISPLAY_GUIDE_RT_ERR_VAULT_DENIED,[DOWNLOAD_NOT_FOUND]=DISPLAY_GUIDE_RT_ERR_NO_FILE,

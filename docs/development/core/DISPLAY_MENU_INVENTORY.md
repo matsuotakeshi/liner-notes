@@ -138,6 +138,8 @@ RTBBS の記事、一覧、HELP、編集プレビューで使うページ停止�
 
 RTBBS の GATHER（編集開始・入力エラー）、保管庫の変更8種・設定保存結果、BATCH の選択状態・コピー完了、FILETYPE の本文見出し・継続案内、FILEHISTORY / FILESTATS のエラーを標準表示に接続した。MEMBERS / MEMBER、SIGOPS、ADMIN、AUDIT は認可済みの型付き結果を描画する。AUDIT の記事・操作者フィルターと次ページカーソルは結果から保持する。RAW は従来の応答を返す。
 
+RTBBSのベースノート一覧は `lists/base-note-row.txt` で題名、返信数、最新記事、日時、未読数を配置する。KTBBSの L、VSの A・#、NET-COCKの LOG・USTAT は共通の接続履歴・統計テンプレートを使う。WANI-BBS等の自由形式の管理結果は `reports/management-line.txt` を通す。
+
 ### 全10端末UIの再照合（Door開始・接続期限・UI選択）
 
 | アダプター | 照合した下位画面・操作案内 |

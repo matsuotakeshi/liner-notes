@@ -2493,8 +2493,7 @@ def check_activity_and_reading(root):
     for path, content in assets.items():
         put(local, "ui/" + path, content)
 
-    put(local, "common/en/reports/management-line.txt",
-        "Record ${MANAGEMENT_LINE}@IF MANAGEMENT_LINE_END@\n@ENDIF@")
+    put(local, "common/en/reports/userstats.txt", "Account ${REPORT_MEMBER} has ${REPORT_COUNT} logins\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
     def terminal(ui):
         return Server(runtime, board, members=members, catalog=catalog, admins=admins, menu=True,
@@ -2601,7 +2600,7 @@ def check_activity_and_reading(root):
         assert b"Mode saved fixture" in client.cmd("MODE COMMAND", b"> ")
         assert b"Mode usage fixture" in client.cmd("MODE", b"> ")
         usage = client.cmd("USTAT", b"> ")
-        assert b"Record USERSTATS 2 LOGINS " in usage and b"Record END USERSTATS" in usage, usage
+        assert re.search(rb"Account 2 has [1-9]\d* logins", usage), usage
         assert b"NET version fixture Liner notes " in client.cmd("VERSION", b"> ")
         client.cmd("TOPIC -W Literal ${USER_NAME}", b"> ")
         topic = client.cmd("TOPIC ALL", b"> ")

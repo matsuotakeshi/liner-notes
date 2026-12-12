@@ -1337,6 +1337,8 @@ static int shared_area_prompt(DisplayScreen screen) {
 }
 
 static int stock_menu(const char *ui,DisplayScreen screen) {
+    if(!strcmp(ui,"common") && (screen==DISPLAY_ACTIVITY_LOG_HEADING || screen==DISPLAY_ACTIVITY_LOG_ROW ||
+        screen==DISPLAY_ACTIVITY_STATS || screen==DISPLAY_ACTIVITY_FOOTER || screen==DISPLAY_GUIDE_RT_HISTORY_EMPTY))return 1;
     if(screen==DISPLAY_MANAGE_RESULT)return !strcmp(ui,"common") || !strcmp(ui,"wani-bbs");
     if(screen<=DISPLAY_SYSINFO)return !strcmp(ui,"common");
     if(!strcmp(ui,"common"))return (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) || screen==DISPLAY_PANEL_MANAGEMENT || (screen>=DISPLAY_SHARED_LOGIN_PROMPT && screen<=DISPLAY_SHARED_MANAGE) ||

@@ -118,7 +118,7 @@ NET-COCKの番号方式の主画面は `menus/main.txt`、会員カテゴリは 
 
 RTBBSの `reports/board-history-{heading,row,footer}.txt` は `BOARDLOG` の表示を定義する。行には履歴番号 `ITEM_ID`、操作者 `ROW_PARENT_ID`、既定タイムゾーンで書式化した日時 `ROW_DATE`、設定記録 `ROW_DESCRIPTION` を渡す。末尾には継続位置 `LIST_NEXT` と `LIST_HAS_MORE` を渡す。参照範囲や継続位置は従来の操作で決まる。行番号表示の切替通知は `notices/editor-numbering.txt` で変更でき、`EDITOR_NUMBERS` が切替後の状態を表す。
 
-RTBBSの `reports/userlog-{heading,row}.txt`、`reports/usertable-{heading,row}.txt`、`reports/userstats.txt` は認可済みの接続報告を描画する。履歴番号、接続番号、会員番号、日時、利用秒数、ログイン回数は `REPORT_*` として渡す。履歴と一覧の継続表示は `reports/connection-footer.txt` を使う。現在も接続中の場合、`REPORT_ONLINE` が真になる。日時と項目名は日英のテンプレートで調整できる。
+`common/<lang>/reports/userlog-{heading,row}.txt` と `userstats.txt` は、RTBBS・KTBBS・VS・NET-COCKの認可済みの接続履歴・統計を描画する。RTBBSの接続一覧は `reports/usertable-{heading,row}.txt` を使用する。履歴番号、接続番号、会員番号、日時、利用秒数、ログイン回数は `REPORT_*` として渡す。履歴と一覧の継続表示は `reports/connection-footer.txt` を使う。現在も接続中の場合、`REPORT_ONLINE` が真になる。日時と項目名は日英のテンプレートで調整できる。
 
 WANI-BBSのログイン前の案内は `menus/sign-in.txt` を使う。ルート、ボード選択、保管庫、メール、環境設定、チャット、ゲームは局固有ファイルを指定しない場合も配布メニューを使う。ボードの続きと管理操作の表示は、セッションから渡されるページと権限の情報に従う。
 
