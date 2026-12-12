@@ -7,6 +7,11 @@
 typedef struct { uint32_t board,user; } CatalogRole;
 typedef struct { unsigned count;CatalogRole rows[CATALOG_MAX]; } CatalogRoles;
 
+/* Public policy values only; never expose password salt/hash/revision. */
+typedef struct {
+    int menu,password_set;uint32_t order,max_articles,log_keep;uint64_t max_bytes;
+} BoardPolicySettings;
+
 /* Owned settings returned through the authorized catalog operation. */
 typedef struct {
     uint32_t id,parent;

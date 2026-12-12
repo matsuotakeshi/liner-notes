@@ -84,7 +84,7 @@ static void check_stock_runtime_notices(Session *s,SessionIO io) {
     const SessionNotice timings[]={SESSION_NOTICE_TIME_WARNING,SESSION_NOTICE_TIME_GRACE,
                                   SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED};
     char message[900];
-    session_display_configure_stock("./runtime");
+
     for(unsigned i=0;i<config.count;i++) {
         const char *name=config.adapters[i]->name;
         assert(session_ui_configure(&config,"FIXED",name,name));
@@ -283,12 +283,38 @@ void session_ui_adapter_test(void) {
     assert(session_line(s,"HELP",4,200) && helps==1 && prompts);
     assert(session_line(s,"MENU",4,201) && menus==1);
     session_dispose(s);
+    /* No display tree is installed yet. The renderer handles a missing notice
+     * without aborting a Door launch, progress update or the session timer. */
+    SessionUiConfig config=session_ui_default();
+    for(unsigned i=0;i<config.count;i++) {
+        const char *name=config.adapters[i]->name;
+        assert(session_ui_configure(&config,"FIXED",name,name));
+        for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
+            assert(session_init_ui(s,io,503,1,1,1,1,(Language)lang,&config));
+            const SessionNotice kinds[]={SESSION_NOTICE_DOOR,SESSION_NOTICE_TIME_WARNING,SESSION_NOTICE_TIME_GRACE,
+                                         SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED,SESSION_NOTICE_PROGRESS};
+            for(size_t j=0;j<sizeof(kinds)/sizeof(kinds[0]);j++) {
+                char message[900];
+                s->connection.door=kinds[j]==SESSION_NOTICE_DOOR;
+                s->connection.zmodem=kinds[j]==SESSION_NOTICE_PROGRESS;
+                assert(session_notice(s,kinds[j],50,10,20,message,sizeof(message)));
+                assert(!strcmp(message,message_text((Language)lang,MSG_NOTICE_UNAVAILABLE)));
+            }
+            s->connection.zmodem=1;
+            char suppressed[32]="untouched";
+            assert(session_notice(s,SESSION_NOTICE_TIME_WARNING,0,0,0,suppressed,sizeof(suppressed)) && !*suppressed);
+            session_dispose(s);
+        }
+    }
+    session_display_configure_stock("./runtime");
     for(int language=LANGUAGE_JA;language<LANGUAGE_COUNT;language++) {
         session_init(s,io,503,1,0,0,1,(Language)language);
         char message[900];
         assert(session_notice(s,SESSION_NOTICE_DOOR,0,0,0,message,sizeof(message)));
         assert(strstr(message,language==LANGUAGE_JA?"ゲーム開始":"Game started"));
+        s->connection.zmodem=1;
         assert(session_notice(s,SESSION_NOTICE_PROGRESS,50,10,20,message,sizeof(message)) && strstr(message,"50%") && strstr(message,"10 / 20"));
+        s->connection.zmodem=0;
         assert(!session_notice(s,SESSION_NOTICE_DOOR,0,0,0,message,2));
         rtbbs(s)->conversation.chat_notice=1;rtbbs(s)->conversation.chat_prompting=1;
         assert(session_ui_snapshot(s).redraw);

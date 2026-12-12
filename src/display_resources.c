@@ -45,7 +45,7 @@ static const struct { NetCommand command; const char *name; } net_number_fields[
     {NC_ACCESS,"NET_ACCESS"},
     {NC_NEWMEM,"NET_NEWMEM"},
 };
-enum { NET_FIELD_START=242, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
+enum { NET_FIELD_START=248, FIELD_COUNT=NET_FIELD_START+sizeof(net_number_fields)/sizeof(net_number_fields[0]),
        MAX_UIS=16, MAX_CATALOG_BYTES=1024*1024 };
 
 typedef struct {
@@ -532,6 +532,7 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_RTBBS_APPLICATION_END]="reader/application-end.txt",
     [DISPLAY_RTBBS_APPLICATION_UPDATED]="notices/application-updated.txt",
     [DISPLAY_RTBBS_ADMIN_PROFILE_SAVED]="notices/admin-profile-saved.txt",
+    [DISPLAY_RTBBS_BOARD_OPTIONS]="reader/board-options.txt",
     [DISPLAY_RTBBS_BOARD_INFO]="reader/board-settings.txt",
     [DISPLAY_RTBBS_BOARD_UPDATED]="notices/board-updated.txt",
     [DISPLAY_RTBBS_SIGOP_SET]="notices/sigop-updated.txt",
@@ -937,6 +938,13 @@ static void fields(const DisplayContext *view,DisplayValue values[FIELD_COUNT]) 
     values[239]=(DisplayValue){"NOTICE_COUNT",DISPLAY_NUMBER,{.number=view->menu.notice_count}};
     values[240]=(DisplayValue){"UNREAD_BOARDS",DISPLAY_NUMBER,{.number=view->menu.unread_boards}};
     values[241]=(DisplayValue){"DRAFT_REVISION",DISPLAY_NUMBER,{.number=view->menu.draft_revision}};
+    const BoardPolicySettings *options=view->menu.board_options;
+    values[242]=(DisplayValue){"BOARD_MENU",DISPLAY_FLAG,{.flag=options?options->menu:0}};
+    values[243]=(DisplayValue){"BOARD_ORDER",DISPLAY_NUMBER,{.number=options?options->order:0}};
+    values[244]=(DisplayValue){"BOARD_MAX_ARTICLES",DISPLAY_NUMBER,{.number=options?options->max_articles:0}};
+    values[245]=(DisplayValue){"BOARD_MAX_BYTES",DISPLAY_NUMBER,{.number=options?options->max_bytes:0}};
+    values[246]=(DisplayValue){"BOARD_LOG_KEEP",DISPLAY_NUMBER,{.number=options?options->log_keep:0}};
+    values[247]=(DisplayValue){"BOARD_PASSWORD_SET",DISPLAY_FLAG,{.flag=options?options->password_set:0}};
     for(size_t i=0;i<sizeof(net_number_fields)/sizeof(net_number_fields[0]);i++) {
         const unsigned char *numbers=view->menu.net_numbers;
         values[NET_FIELD_START+i]=(DisplayValue){net_number_fields[i].name,DISPLAY_NUMBER,
@@ -1264,7 +1272,7 @@ static int shared_stock_menu(const char *ui,DisplayScreen screen) {
                                screen==DISPLAY_ONLINE_ROW))return 1;
     if((screen>=DISPLAY_NOTE_CONTENT_HEADING && screen<=DISPLAY_SCAN_SEQUENCE_NOTICE) ||
        (screen==DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui,"wwiv")))return 1;
-    if(screen==DISPLAY_CHARSET_HELP || screen==DISPLAY_CHARSET_LIST || screen==DISPLAY_TRANSFER_UNAVAILABLE)return 1;
+    if(screen==DISPLAY_CHARSET_HELP || screen==DISPLAY_CHARSET_LIST || screen==DISPLAY_TRANSFER_PROGRESS || screen==DISPLAY_TRANSFER_UNAVAILABLE)return 1;
     if(screen==DISPLAY_NET_PREVIEW_HEADING)return !strcmp(ui,"net-cock");
     if((screen==DISPLAY_EDITOR_NEXT_LINE || screen==DISPLAY_BOARD_ENTER_HEADING) && strcmp(ui,"rtbbs"))return 1;
     if(screen>=DISPLAY_SESSION_DOOR && screen<=DISPLAY_SESSION_IDLE_CLOSED)return 1;
@@ -1343,7 +1351,12 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_SCAN_CONTINUE || screen==DISPLAY_MAIL_SCAN_END ||
+    if(!strcmp(ui,"rtbbs"))return (screen>=DISPLAY_ADMIN_CONNECTIONS_HEADING && screen<=DISPLAY_ADMIN_CONNECTIONS_FOOTER) ||
+        screen==DISPLAY_VAULT_SETTINGS || screen==DISPLAY_VAULT_OPTIONS ||
+        screen==DISPLAY_ADMIN_CONTROL_RESULT || (screen>=DISPLAY_BOARD_OPTIONS_SAVED && screen<=DISPLAY_BOARD_TREE_DELETED) ||
+        (screen>=DISPLAY_RTBBS_MEMBER_RIGHTS && screen<=DISPLAY_RTBBS_MEMBER_REMOVED) ||
+        (screen>=DISPLAY_RTBBS_APPLICATION_DETAIL && screen<=DISPLAY_RTBBS_BOARD_OPTIONS) ||
+        screen==DISPLAY_SCAN_CONTINUE || screen==DISPLAY_MAIL_SCAN_END ||
         (screen>=DISPLAY_VAULT_AUDIT_HEADING && screen<=DISPLAY_VAULT_AUDIT_FOOTER) ||
         (screen>=DISPLAY_EDIT_ARTICLE_HEADER && screen<=DISPLAY_DIALOG_PAGE_ROWS) ||
         (screen>=DISPLAY_RTBBS_APPLICATIONS_HEADING && screen<=DISPLAY_RTBBS_APPLICATIONS_FOOTER) ||

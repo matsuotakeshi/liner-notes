@@ -82,13 +82,22 @@ static int render_settings(Session *s,const OperationResult *r,const OperationPa
         }
         session_impl_queue_text(s,text);return 1;
     }
-    if(page && page->kind==OPERATION_PAGE_APPLICATION)
-        return render_application(s,&page->data.application);
+    if(page && page->kind==OPERATION_PAGE_APPLICATION) {
+        if(!render_application(s,&page->data.application))goto unavailable;
+        return 1;
+    }
+    if(page && page->kind==OPERATION_PAGE_BOARD_OPTIONS) {
+        const DisplayListRow row={.id=page->data.board_options.board};
+        session_display_menu_or_notice(s,DISPLAY_RTBBS_BOARD_OPTIONS,&(DisplayMenuView){
+            .row=&row,.board_options=&page->data.board_options.settings});
+        return 1;
+    }
     if(page && page->kind==OPERATION_PAGE_BOARD_SETTINGS) {
         const CatalogConfig *info=&page->data.board_settings;
         const DisplayListRow row={.id=info->id,.parent=info->parent,.title=info->title,
             .description=info->description,.before=info->read_acl,.after=info->write_acl};
-        return session_display_emit_menu(s,DISPLAY_RTBBS_BOARD_INFO,&(DisplayMenuView){.row=&row});
+        session_display_menu_or_notice(s,DISPLAY_RTBBS_BOARD_INFO,&(DisplayMenuView){.row=&row});
+        return 1;
     }
     static const DisplayScreen screens[]={
         [SETTING_DISPLAY_APPLICATION]=DISPLAY_RTBBS_APPLICATION_UPDATED,
@@ -101,7 +110,8 @@ static int render_settings(Session *s,const OperationResult *r,const OperationPa
     const unsigned kind=(unsigned)r->setting_display.kind;
     if(!kind || kind>=sizeof(screens)/sizeof(*screens))return 0;
     const DisplayListRow row={.id=r->setting_display.target,.parent=r->setting_display.related};
-    return session_display_emit_menu(s,screens[kind],&(DisplayMenuView){.row=&row});
+    session_display_menu_or_notice(s,screens[kind],&(DisplayMenuView){.row=&row});
+    return 1;
 unavailable:
     session_display_unavailable(s);return 1;
 }
@@ -139,7 +149,8 @@ int session_rtbbs_member_display(Session *s,const OperationResult *r,SessionResu
     case MEMBER_DISPLAY_REMOVED:screen=DISPLAY_RTBBS_MEMBER_REMOVED;break;
     default:return render_settings(s,r,view.page);
     }
-    return session_display_emit_menu(s,screen,&menu);
+    session_display_menu_or_notice(s,screen,&menu);
+    return 1;
 }
 
 int session_impl_member_rights_command(Session *s,char *line) {

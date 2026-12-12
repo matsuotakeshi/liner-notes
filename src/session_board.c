@@ -50,7 +50,7 @@ int session_impl_board_options(Session *s,char *line) {
         }
         if(*tail)goto board_syntax;
         if(q.action=='P' && s->core.now<s->core.auth_after) { session_impl_emit(s,"ERR try later\r\n");return 1; }
-        if(q.action=='A')session_rtbbs_submit_display(s,&q);
+        if(q.action=='A' || (q.action=='O' && !*q.body))session_rtbbs_submit_display(s,&q);
         else session_impl_submit(s,&q);
         if(q.action=='A' && s->core.pending) { report_navigation_begin(&rtbbs(s)->reading.report,REPORT_BOARDACCESS,q.number,0); }
         return 1;

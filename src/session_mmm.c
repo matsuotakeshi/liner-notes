@@ -1727,30 +1727,6 @@ static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
        session_display_announcement(s,id,number,body,text,sizeof(text)))session_impl_queue_text(s,text);
 }
 
-static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,
-                  char *out,size_t capacity) {
-    if(session_display_runtime_notice(s,kind,out,capacity))return 1;
-    const char *text=NULL;
-    switch(kind) {
-    case SESSION_NOTICE_DOOR:text=mmm_local(s,"Game started. Ctrl-] returns to the game menu.\r\n",
-                                          "ゲームを起動しました。Ctrl-] でゲーム一覧に戻ります。\r\n");break;
-    case SESSION_NOTICE_PROGRESS: {
-        if(session_display_transfer_progress(s,number,bytes,total,out,capacity))return 1;
-        int n=snprintf(out,capacity,mmm_local(s,"\r\nRegistering: %u%% (%llu / %llu bytes)\r\n",
-                                         "\r\n登録中: %u%% (%llu / %llu バイト)\r\n"),
-                       number,(unsigned long long)bytes,(unsigned long long)total);
-        return n>=0 && (size_t)n<capacity;
-    }
-    case SESSION_NOTICE_IDLE_WARNING: text=message_text(mmm_view(s)->language,MSG_IDLE_WARNING);break;
-    case SESSION_NOTICE_IDLE_CLOSED: text=message_text(mmm_view(s)->language,MSG_IDLE_CLOSED);break;
-    case SESSION_NOTICE_TIME_WARNING: text=mmm_local(s,"Session time is nearly over.\r\n","接続時間の上限が近づいています。\r\n");break;
-    case SESSION_NOTICE_TIME_GRACE: text=mmm_local(s,"Session limit reached.\r\n","接続時間の上限です。\r\n");break;
-    default: return 0;
-    }
-    int n=snprintf(out,capacity,"%s",text);
-    return n>=0 && (size_t)n<capacity;
-}
-
 /* A separate adapter identity gives each dialect its own session-owned state. */
 #define NOTES_ADAPTER(profile,bytes,key_mode,key_input,help_output) { \
         .name=profile,.state_size=bytes,.login_required=1,.keys=key_mode,.key=key_input, \
@@ -1758,7 +1734,7 @@ static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t b
         .prepare_request=prepare,.preferences=preferences,.signature=signature,.scan_pause=noop, \
         .scan_stop=scan_stop,.board_refresh=refresh_board_list,.access_refresh=refresh_board_list,.chat_kick=chat_kick,.chat_event=mmm_chat_event, \
         .announce=session_impl_queue_text,.notify=notify,.mail_arrived=mail_arrived,.mail_notify=mail_preference, \
-        .personal_receive=personal_receive,.transfer_receipt=transfer_receipt,.transfer_finish=transfer_finish,.notice=notice, \
+        .personal_receive=personal_receive,.transfer_receipt=transfer_receipt,.transfer_finish=transfer_finish,.notice=session_display_terminal_notice, \
         .enter=enter,.leave=noop,.can_leave=can_leave,.line=line,.keep_position=keep_position,.result=result, \
         .emit=session_impl_queue_text,.prompt=mmm_prompt,.menu=mmm_menu,.help=help_output,.uppercase=uppercase,.tick=tick,.door_finish=door_finish, \
 }

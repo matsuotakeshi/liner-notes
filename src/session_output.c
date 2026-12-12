@@ -288,14 +288,20 @@ void session_rtbbs_emit(Session *s,const char *text) {
                 {"ERR password change\r\n",DISPLAY_AUTH_PASSWORD_CHANGE_FAILED},
                 {"PASSWORD CHANGED\r\n",DISPLAY_AUTH_PASSWORD_CHANGED},
                 {"CANCELLED\r\n",DISPLAY_OPERATION_CANCELLED},
+            };
+            for(size_t i=0;i<sizeof(messages)/sizeof(*messages);i++)
+                if(!strcmp(text,messages[i].reply) && session_display_emit(s,messages[i].screen))return;
+            static const struct { const char *reply;DisplayScreen screen; } board_changes[]={
                 {"BOARD OPTIONS SAVED\r\n",DISPLAY_BOARD_OPTIONS_SAVED},
                 {"BOARD PASSWORD SAVED\r\n",DISPLAY_BOARD_PASSWORD_SAVED},
                 {"BOARD INFO SAVED\r\n",DISPLAY_BOARD_INFO_SAVED},
                 {"BOARD DELETED\r\n",DISPLAY_BOARD_DELETED},
                 {"BOARD TREE DELETED\r\n",DISPLAY_BOARD_TREE_DELETED},
             };
-            for(size_t i=0;i<sizeof(messages)/sizeof(*messages);i++)
-                if(!strcmp(text,messages[i].reply) && session_display_emit(s,messages[i].screen))return;
+            for(size_t i=0;i<sizeof(board_changes)/sizeof(*board_changes);i++)
+                if(!strcmp(text,board_changes[i].reply)) {
+                    session_display_menu_or_notice(s,board_changes[i].screen,NULL);return;
+                }
         }
         UiReplyRenderer renderer=NULL;
         if(session_rtbbs_display_available(s) && !s->connection.door && !s->connection.zmodem && !s->connection.binary)

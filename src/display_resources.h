@@ -9,6 +9,7 @@
 #include "connection_core.h"
 #include "member_core.h"
 #include "vault_types.h"
+#include "catalog_types.h"
 
 typedef enum {
     DISPLAY_BANNER, DISPLAY_WELCOME, DISPLAY_SYSTEM_NEWS, DISPLAY_BIRTHDAY,
@@ -178,7 +179,7 @@ typedef enum {
     DISPLAY_RTBBS_BOARD_UPDATED,
     DISPLAY_RTBBS_SIGOP_SET,
     DISPLAY_RTBBS_SIGOP_GROUP,
-    DISPLAY_RTBBS_BOARD_GROUP,
+    DISPLAY_RTBBS_BOARD_GROUP, DISPLAY_RTBBS_BOARD_OPTIONS,
     DISPLAY_FILE_BATCH_MENU, DISPLAY_GAME_ROW, DISPLAY_GAME_EMPTY,
     DISPLAY_GAME_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
     DISPLAY_BOARD_LIST_HEADING, DISPLAY_BOARD_LIST_ROW, DISPLAY_BOARD_LIST_FOOTER,
@@ -624,6 +625,7 @@ typedef struct {
     int telegram_bell;
     const ConnectionSummary *admin_connection;
     const VaultBoard *vault_board;
+    const BoardPolicySettings *board_options;
     const DisplayTransferView *transfer;
     const char *language_list,*saved_language;
     const char *charset_name,*charset_list;

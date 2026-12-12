@@ -21,6 +21,7 @@ void session_rtbbs_simple_notice(Session *,DisplayScreen,MessageId);
 int session_display_announcement(const Session *,MessageId,uint32_t,const char *,char *,size_t);
 int session_display_render_chat_event(Session *,const ChatEvent *,char *,size_t);
 int session_display_render_charset_notice(const Session *,DisplayScreen,const char *codec,char *,size_t);
+int session_display_terminal_notice(const Session *,SessionNotice,unsigned,uint64_t,uint64_t,char *,size_t);
 int session_display_runtime_notice(const Session *,SessionNotice,char *,size_t);
 int session_display_render_transfer(const Session *,DisplayScreen,const DisplayTransferView *,char *,size_t);
 int session_display_emit_transfer(Session *,DisplayScreen,const DisplayTransferView *);

@@ -511,3 +511,4 @@ MESSAGE(SHARED_BUFFER_IMPORTED, "共通編集バッファを取り込みまし�
 MESSAGE(GROUP_MOVED, "グループ所属を移しました。ボードの権限設定は別途変更してください。\r\n")
 MESSAGE(FILE_OWNER_CHANGED, "ファイル %u の登録者を変更しました。\r\n")
 MESSAGE(FILE_ATTRIBUTE_CHANGED, "ファイル %u のテキスト属性を変更しました。\r\n")
+MESSAGE(NOTICE_UNAVAILABLE, "表示リソースを読み込めません。\r\n")

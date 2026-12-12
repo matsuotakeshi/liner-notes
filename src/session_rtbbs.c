@@ -76,13 +76,14 @@ static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
     }
 }
 static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,char *out,size_t size) {
-    if(session_display_runtime_notice(s,kind,out,size))return 1;
+    if(session_rtbbs_display_available(s))
+        return session_display_terminal_notice(s,kind,number,bytes,total,out,size);
+    /* RAW and connector clients retain their versioned wire responses. */
     const Ui *ui=&rtbbs_const(s)->presentation.ui;int ja=ui->language==LANGUAGE_JA,n;
     const char *text=NULL;
     switch(kind) {
     case SESSION_NOTICE_DOOR:text=ja?"ゲーム開始。Ctrl-] でBBSへ戻ります。\r\n":"Game started. Ctrl-] returns to BBS.\r\n";break;
     case SESSION_NOTICE_PROGRESS:
-        if(session_display_transfer_progress(s,number,bytes,total,out,size))return 1;
         n=snprintf(out,size,ja?"\r\n受信データを登録中: %u%% (%llu / %llu bytes)\r\n":"\r\nRegistering received data: %u%% (%llu / %llu bytes)\r\n",number,(unsigned long long)bytes,(unsigned long long)total);
         return n>=0 && (size_t)n<size;
     case SESSION_NOTICE_TIME_WARNING:text=ja?"接続時間の上限が近づいています。\r\n":"Your session time limit is approaching.\r\n";break;

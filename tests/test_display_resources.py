@@ -1739,6 +1739,59 @@ def check_stock_settings_and_role_guides(root):
                     assert b"guide" in menu[start:end], menu
 
 
+def check_legacy_admin_reports(root):
+    exe = root / "bin" / Path(runtime).name
+    exe.parent.mkdir()
+    shutil.copy2(runtime, exe)
+    stock = root / "share/liner-notes/display"
+    shutil.copytree(defaults, stock)
+    board, members, admins = root / "board", root / "members", root / "admins"
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "reader"):
+            with closing(Raw(server.port)) as client:
+                auth(client, name, create=True)
+    put(root, "admins", "1\n")
+    notice = b"Liner notes BBS: menu file unavailable"
+    directory = "ui/rtbbs/en"
+    for missing in (False, True):
+        if missing:
+            # Remove every fallback for the row, leaving a valid heading/footer.
+            for row in stock.glob("**/lists/admin-connection-row.txt"):
+                row.unlink()
+            for file in ("reader/board-options.txt", "reader/board-settings.txt", "notices/member-rights.txt"):
+                (stock / directory / file).unlink()
+        else:
+            put(stock, directory + "/lists/admin-connection-row.txt", "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN}\n")
+            put(stock, directory + "/reader/board-options.txt",
+                "Policy ${ITEM_ID}: ${BOARD_ORDER} ${BOARD_MAX_ARTICLES} ${BOARD_MAX_BYTES} ${BOARD_LOG_KEEP} "
+                "@IF BOARD_MENU@menu@ELSE@board@ENDIF@ @IF BOARD_PASSWORD_SET@locked@ELSE@open@ENDIF@\n")
+        with closing(Server(str(exe), board, members=members, admins=admins, menu=True,
+                            telnet=True, language="en")) as server, closing(Client(server.port)) as admin, \
+                closing(Client(server.port)) as reader:
+            for client, name in ((admin, "operator"), (reader, "reader")):
+                client.until()
+                client.cmd("LOGIN " + name, b"> ")
+                client.cmd(PASSWORD)
+            report = admin.cmd("CONNECTIONS")
+            policy = admin.cmd("BOARDOPTIONS 1")
+            info = admin.cmd("BOARDINFO 1")
+            rights = admin.cmd("RIGHTS 2")
+            if missing:
+                assert all(notice in page for page in (report, policy, info, rights)), (report, policy, info, rights)
+                assert b"All connections" not in report and b"CONNECTION " not in report, report
+                assert b"Board options:" not in policy and b"Member 2: level" not in rights
+            else:
+                assert b"All connections" in report and b"Circuit " in report and b" reader" in report, report
+                assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), policy
+                assert b"Board 1" in info and b"Member 2:" in rights, (info, rights)
+            assert b"Circuit " not in reader.cmd("CONNECTIONS")
+            assert b"Policy 1:" not in reader.cmd("BOARDOPTIONS 1")
+        with closing(Server(str(exe), board, members=members, admins=admins)) as server, closing(Raw(server.port)) as raw:
+            auth(raw, "operator")
+            raw.send(b"BOARDOPTIONS 1\n")
+            assert raw.line().startswith(b"BOARDOPTIONS 1 BOARD ORDER ")
+
+
 def check_runtime_guides(root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
@@ -2649,6 +2702,9 @@ with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
     check_call_and_vault_notices(Path(folder))
+
+with tempfile.TemporaryDirectory(prefix="ln-legacy-admin-") as folder:
+    check_legacy_admin_reports(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
     check_stock_settings_and_role_guides(Path(folder))

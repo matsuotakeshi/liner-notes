@@ -48,7 +48,9 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         if(s->core.user && s->core.admin) {
             const ConnectionSummary *rows=view.page->data.connections.rows;
             size_t count=view.page->data.connections.count;
-            if(!session_display_emit_admin_connections(s,rows,count)) {
+            if(session_rtbbs_display_available(s)) {
+                if(!session_display_emit_admin_connections(s,rows,count))session_display_unavailable(s);
+            } else {
                 char text[sizeof(completion->text)];
                 if(count<=CONNECTION_MAX && connection_protocol_list(rows,count,text,sizeof(text)))session_impl_emit(s,text);
                 else session_impl_emit(s,"ERR connection report\r\n");
@@ -58,9 +60,9 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
         return;
     }
     if(view.status==SESSION_RESULT_OK && completion->feedback.connection_control &&
-       session_rtbbs_display_available(s) &&
-       session_display_emit_menu(s,DISPLAY_ADMIN_CONTROL_RESULT,&(DisplayMenuView){
-           .admin_target=completion->service_number,.admin_action=completion->service_action})) {
+       session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,DISPLAY_ADMIN_CONTROL_RESULT,&(DisplayMenuView){
+            .admin_target=completion->service_number,.admin_action=completion->service_action});
         session_impl_prompt(s);
         return;
     }

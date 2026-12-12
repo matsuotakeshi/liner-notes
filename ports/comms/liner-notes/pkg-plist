@@ -1161,6 +1161,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/help/admin-storage.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/index.txt
 %%DATADIR%%/display/ui/rtbbs/en/help/sigop.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connection-row.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connections-footer.txt
+%%DATADIR%%/display/ui/rtbbs/en/lists/admin-connections-heading.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/application-row.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/applications-footer.txt
 %%DATADIR%%/display/ui/rtbbs/en/lists/applications-heading.txt
@@ -1351,6 +1354,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-end.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-field.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/application-heading.txt
+%%DATADIR%%/display/ui/rtbbs/en/reader/board-options.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/board-settings.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-attachment-missing.txt
 %%DATADIR%%/display/ui/rtbbs/en/reader/mail-attachment.txt
@@ -1410,6 +1414,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/help/admin-storage.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/index.txt
 %%DATADIR%%/display/ui/rtbbs/ja/help/sigop.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connection-row.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connections-footer.txt
+%%DATADIR%%/display/ui/rtbbs/ja/lists/admin-connections-heading.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/application-row.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/applications-footer.txt
 %%DATADIR%%/display/ui/rtbbs/ja/lists/applications-heading.txt
@@ -1599,6 +1606,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-end.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-field.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/application-heading.txt
+%%DATADIR%%/display/ui/rtbbs/ja/reader/board-options.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/board-settings.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-attachment-missing.txt
 %%DATADIR%%/display/ui/rtbbs/ja/reader/mail-attachment.txt

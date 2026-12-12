@@ -474,6 +474,10 @@ RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.
 
 RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。
 
+RTBBSの管理者用回線一覧は `ui/rtbbs/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
+
+Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
+
 RTBBSのHELP索引末尾は `GUIDE_RT_SIGOP_HELP_LINK`、履歴の空欄・不明な日付・操作者は `GUIDE_RT_HISTORY_EMPTY`、`GUIDE_RT_HISTORY_UNKNOWN_DATE`、`GUIDE_RT_HISTORY_UNKNOWN_ACTOR` で設定できます。保管庫の監査操作名も `ui/rtbbs/<言語>/messages.txt` の `GUIDE_RT_HISTORY_*` にあります。履歴ラベルは短い一行の文字列を指定してください。
 
 MASHの `$` とWWIVの `C` で電文を省略した場合は `GUIDE_SYSOP_CALL_DEFAULT` を使用します。チャットの入力制限に収まる一行の電文を指定してください。MMM系の保管庫の削除結果は `GUIDE_FILE_REMOVED`、設定表示は `GUIDE_FILE_BOARD_SETTINGS` と `GUIDE_FILE_BOARD_OPTIONS` です。共通設定は `common/<言語>/messages.txt`、UI別の上書きは `ui/<UI>/<言語>/messages.txt` に置きます。

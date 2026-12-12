@@ -387,6 +387,34 @@ int session_display_transfer_progress(const Session *s,unsigned percent,uint64_t
     return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,0,text,capacity);
 }
 
+/* A missing resource must not cancel a Door launch or terminate the session.
+ * Suppressed notices produce no bytes on a protected stream. */
+int session_display_terminal_notice(const Session *s,SessionNotice kind,unsigned percent,uint64_t bytes,
+                                    uint64_t total,char *out,size_t size) {
+    if(!size)return 0;
+    out[0]=0;
+    SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(s->connection.binary || s->connection.legacy_connector || *s->connection.connector_token ||
+       ui.secret || (s->connection.door && kind!=SESSION_NOTICE_DOOR) ||
+       (s->connection.zmodem && kind!=SESSION_NOTICE_PROGRESS))return 1;
+    switch(kind) {
+    case SESSION_NOTICE_PROGRESS:
+        if(!s->connection.zmodem)return 1;
+        if(session_display_transfer_progress(s,percent,bytes,total,out,size))return 1;
+        break;
+    case SESSION_NOTICE_DOOR:
+    case SESSION_NOTICE_TIME_WARNING:
+    case SESSION_NOTICE_TIME_GRACE:
+    case SESSION_NOTICE_IDLE_WARNING:
+    case SESSION_NOTICE_IDLE_CLOSED:
+        if(session_display_runtime_notice(s,kind,out,size))return 1;
+        break;
+    default:return 0;
+    }
+    int n=snprintf(out,size,"%s",message_text(ui.language,MSG_NOTICE_UNAVAILABLE));
+    return n>=0 && (size_t)n<size;
+}
+
 DisplayScreen session_display_transfer_error(int recovery) {
     static const DisplayScreen detail[]={DISPLAY_TRANSFER_RESUME_NO_PENDING,DISPLAY_TRANSFER_RESUME_MISMATCH,
         DISPLAY_TRANSFER_RESUME_RECEIVER,DISPLAY_TRANSFER_TIMEOUT};

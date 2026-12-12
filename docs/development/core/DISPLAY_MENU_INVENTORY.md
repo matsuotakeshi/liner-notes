@@ -27,9 +27,9 @@ RTBBSのHELP索引末尾は管理者またはSIGOPに案内を追加する。保
 
 | 区分 | 表示と条件 | 現行コードでの識別箇所 |
 |---|---|---|
-| 従来形式からの描画 | RTBBSのエラー・操作結果・管理報告には専用画面で処理されず `ui_format` の日英定型文に到達するものがある。時刻別挨拶は旧局ファイルを使用。 | `session_output.c` → `ui.c` の `error_text`、`report_format`、`ui_format`。`session_auth.c` → `hourly_greeting` |
-| 標準定義の差 | 管理者用回線一覧の見出し・行・末尾は英語共通のみ。RTBBSの接続時間予告は日本語共通／英語UI固有。21個の任意の表示ID（バナー・ログイン・HELP等）は両言語とも新配置に配布標準がなく、局による設定や従来のHELP・案内を利用する。 | 全件台帳の `―/共通`・`共通/UI` と全列 `―` の行。`display_resources.c` の言語フォールバック、`session_rtbbs_help` |
-| 外部定義がない場合の代替 | Door開始、進捗、接続期限・アイドル通知には描画に失敗した場合の従来文面がある。RTBBS下位の旧メニューとHELP、未設定の誕生日案内にも代替経路がある。 | 両アダプターの `notice`、`session_output.c` の `session_rtbbs_menu`、`session_auth.c`。配布画面と汎用障害通知 `MSG_MENU_UNAVAILABLE` を区別 |
+| 従来形式からの描画 | RTBBSの端末用回線一覧、会員・ボード・保管庫設定の報告は型付き結果から描画する。RAWとコネクタは互換応答を使用する。時刻別挨拶は旧局ファイルを使用。 | `session_output.c` → `ui.c` の `error_text`、`report_format`、`ui_format`。`session_auth.c` → `hourly_greeting` |
+| 標準定義の差 | RTBBSの管理者用回線一覧の見出し・行・末尾は日英双方に配布する。RTBBSの接続時間予告は日本語共通／英語UI固有。21個の任意の表示ID（バナー・ログイン・HELP等）は両言語とも新配置に配布標準がなく、局による設定や従来のHELP・案内を利用する。 | 全件台帳の `―/共通`・`共通/UI` と全列 `―` の行。`display_resources.c` の言語フォールバック、`session_rtbbs_help` |
+| 外部定義がない場合の代替 | 端末のDoor開始、登録進捗、接続期限・アイドル通知は共通描画を使う。局設定と配布標準の両方で描画できなければ、日英の最小障害通知を返す。RTBBS下位の旧メニューとHELP、未設定の誕生日案内にも代替経路がある。 | `session_display_terminal_notice`、`session_output.c` の `session_rtbbs_menu`、`session_auth.c`。配布画面と汎用障害通知 `MSG_MENU_UNAVAILABLE` を区別 |
 | 保存データ・プロトコル | 本文、電文、会員の下書き、パスワードや転送データ、RAW・コネクタの応答、ページ番号や枠の算出はテンプレート本文として再評価しない。 | 各読書アダプター、`session_connector.c`、`runtime.c`、`terminal_pager.c` |
 
 `python3 tests/display_menu_inventory.py` で台帳を再生成し、`--check` で差分を検出する。`make test-display-resources` は登録順、画面ID、日英の配布標準、直接参照元と台帳の一致を検査してから端末試験を実行する。受入では、各UIに入れること・操作の権限・バイナリ／秘密入力中の抑止を実際の操作でも検査する。実パッケージの導入・更新はmain統合後の別工程。

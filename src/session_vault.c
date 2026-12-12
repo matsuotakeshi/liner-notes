@@ -117,14 +117,14 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
         paginate=0;
         const VaultBoard *board=&page->data.file_board_info.board;
         DisplayMenuView menu={.vault_board=board,.vault_board_extended=page->data.file_board_info.extended};
-        if(!session_display_render_menu(s,DISPLAY_VAULT_SETTINGS,&menu,!paginate,text,sizeof(text)))return 0;
+        if(!session_display_render_menu(s,DISPLAY_VAULT_SETTINGS,&menu,!paginate,text,sizeof(text)))goto unavailable;
         if(menu.vault_board_extended) {
             size_t used=strlen(text),guide_length=strlen(board->info);
-            if(guide_length>=sizeof(text)-used)return 0;
+            if(guide_length>=sizeof(text)-used)goto unavailable;
             /* Board guides are content, independent of the two templates. */
             memcpy(text+used,board->info,guide_length);
             used+=guide_length;
-            if(!session_display_render_menu(s,DISPLAY_VAULT_OPTIONS,&menu,!paginate,text+used,sizeof(text)-used))return 0;
+            if(!session_display_render_menu(s,DISPLAY_VAULT_OPTIONS,&menu,!paginate,text+used,sizeof(text)-used))goto unavailable;
         }
     } else if(page->kind==OPERATION_PAGE_FILE_TEXT) {
         const OperationFileText *file=&page->data.file_text;
@@ -159,6 +159,8 @@ int session_rtbbs_vault_display(Session *s,const OperationPage *page) {
     }
     session_rtbbs_queue_display(s,text,paginate);
     return 1;
+unavailable:
+    session_display_unavailable(s);return 1;
 }
 
 static int render_children(Session *s,const OperationPage *page) {
