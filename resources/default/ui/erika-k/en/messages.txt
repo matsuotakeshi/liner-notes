@@ -1,0 +1,23 @@
+
+# Operation notices
+GUIDE_ERIKA_CALL_REFRESH=Line unavailable or receiving disabled. Enter refreshes the list.
+GUIDE_ERIKA_DELIVERED=Telegram delivered.
+GUIDE_ERIKA_EMPTY_FORUM=No visible boards here.
+GUIDE_ERIKA_EMPTY_INDEX=No matching threads.
+GUIDE_ERIKA_HISTORY_NEXT=V +: next page
+GUIDE_ERIKA_NEW_MAIL=New mail is waiting.
+GUIDE_ERIKA_NOT_DELIVERED=Telegram not delivered. The line changed or is busy.
+GUIDE_ERIKA_PROFILE_CHANGED=Profile updated for this connection.
+GUIDE_ERIKA_RATE_LIMIT=Please wait before sending another telegram.
+GUIDE_ERIKA_REFUSED=Telegram refused by the recipient.
+GUIDE_ERIKA_REJECTED=Telegram rejected.
+GUIDE_ERIKA_SCAN_ALL=All readable boards
+GUIDE_ERIKA_SCAN_COMPLETE=Unread scan complete.
+GUIDE_ERIKA_SCAN_ORDER=Scan order (ASET IDs / ASET ALL)
+GUIDE_ERIKA_SCAN_SAVED=Scan order saved.
+GUIDE_ERIKA_SETTINGS_SAVED=Display settings saved.
+GUIDE_ERIKA_THREAD_EMPTY=No visible articles from that position.
+GUIDE_ERIKA_THREAD_END=End of thread. APPEND adds a reply.
+GUIDE_ERIKA_THREAD_SCAN=End of thread. Enter: continue scan / Q: stop
+GUIDE_ERIKA_BELL_ON=Bell on.
+GUIDE_ERIKA_BELL_OFF=Bell off.

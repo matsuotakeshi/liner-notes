@@ -1,0 +1,6 @@
+@IF LIST_SEARCH@
+[ 保管庫検索: ${LIST_QUERY} ]@ELSE@@IF LIST_NEWS@新着ファイル（${LIST_QUERY} （サーバー設定時刻）以降）@ELSE@@IF LIST_SCOPED@
+[ カテゴリ: ${LIST_QUERY} ]@ELSE@
+[ ファイル保管庫 / 会員向け ]@ENDIF@@ENDIF@@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@表示する項目はありません。
+@ENDIF@

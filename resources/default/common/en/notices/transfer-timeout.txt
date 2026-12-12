@@ -1,0 +1,1 @@
+Transfer timed out. Reception stops when file data makes no progress.

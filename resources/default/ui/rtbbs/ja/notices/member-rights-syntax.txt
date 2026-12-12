@@ -1,0 +1,1 @@
+RIGHTS [会員番号]、LEVEL 会員番号 0..5、GROUP/UNGROUP 会員番号 1..100、APPLICATIONS [続き番号]、APPROVE 会員番号を使用してください。

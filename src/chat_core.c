@@ -125,7 +125,7 @@ int chat_core_presence(ChatCore *core,unsigned long id,uint32_t user,int room_on
 void chat_core_online(ChatCore *core,unsigned long id) {
     ChatPeer *p=find(core,id);if(!p)return;
     for(int i=0;i<CONNECTION_MAX;i++)if(core->peers[i].used) { ChatEvent e=core->peers[i].identity;e.kind='W';e.replay=1;p->notify(p->context,&e); }
-    ChatEvent e={0};e.kind='E';p->notify(p->context,&e);
+    ChatEvent e={.kind='E',.presence_end=1};p->notify(p->context,&e);
 }
 int chat_core_say(ChatCore *core,unsigned long id,const char *text,uint64_t now) {
     ChatPeer *p=find(core,id);if(!p || !p->room || !chat_core_text_valid(text))return 0;
@@ -135,7 +135,7 @@ int chat_core_say(ChatCore *core,unsigned long id,const char *text,uint64_t now)
 void chat_core_who(ChatCore *core,unsigned long id) {
     ChatPeer *p=find(core,id);if(!p)return;
     for(int i=0;i<CONNECTION_MAX;i++)if(core->peers[i].used && core->peers[i].room) { ChatEvent event=core->peers[i].identity;event.kind='W';event.replay=1;p->notify(p->context,&event); }
-    ChatEvent end={0};end.kind='E';p->notify(p->context,&end);
+    ChatEvent end={.kind='E',.presence_end=1};p->notify(p->context,&end);
 }
 uint64_t chat_core_target_generation(ChatCore *core,unsigned long from,unsigned long to) {
     ChatPeer *peer=find(core,to);

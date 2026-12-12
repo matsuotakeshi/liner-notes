@@ -1,0 +1,1 @@
+バッファをクリアしますか？ [Y]/N（Nは追記） > @IF IS_MEMBER@@ENDIF@

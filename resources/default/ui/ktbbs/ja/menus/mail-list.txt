@@ -1,0 +1,1 @@
+MAILLIST [Enter: 全部 / S 送信 / R 受信 / 0 戻る] > @IF IS_MEMBER@@ENDIF@

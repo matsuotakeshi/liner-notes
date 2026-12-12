@@ -126,6 +126,11 @@ def run(binary,backend=None,*,dedicated=False):
         for name in ('door_broker.py','door_broker_core.py','door_isolation.py','door_auth_client.py','door_processes.py'):
             shutil.copy2(ROOT/'scripts'/name,scripts/name);(scripts/name).chmod(0o644)
         runtime=p/'runtime';shutil.copy2(binary,runtime);runtime.chmod(0o755)
+        public=p/'resources';public.mkdir();public.chmod(0o755)
+        display=shutil.copytree(ROOT/'resources/default',public/'default')
+        display.chmod(0o755)
+        for item in display.rglob('*'):
+            item.chmod(0o755 if item.is_dir() else 0o644)
         data=p/'data';data.mkdir(mode=0o700);os.chown(data,BBS,BBS)
         (data/'private').write_text('private BBS fixture');os.chown(data/'private',BBS,BBS);(data/'private').chmod(0o600)
         broker_dir=p/'broker';broker_dir.mkdir(mode=0o755);broker_dir.chmod(0o755);os.chown(broker_dir,BROKER,BROKER)
@@ -228,7 +233,8 @@ while True:
             names=('alice','bob','carol','dan') if dedicated else ('alice','bob')
             for member,(name,uid) in enumerate(zip(names,slot_uids),1):
                 c=Client(bbs.port);clients.append(c);c.until();c.send(('REGISTER '+name+'\r\nfixture-password\r\n').encode());assert b'Logged in' in c.until()
-                c.cmd('GAME',b'0:main] > ')
+                try:c.cmd('GAME',b'0:main] > ')
+                except TimeoutError as error:raise AssertionError(('Door menu prompt',c.buf[-500:])) from error
                 try:out=c.cmd(str(door_id),b'KEY> ')
                 except (TimeoutError,AssertionError) as error:raise AssertionError(('isolated Door launch',c.buf[-2000:])) from error
                 assert f'AUTH {member} UID {uid}'.encode() in out,out

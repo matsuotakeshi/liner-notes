@@ -1,0 +1,4 @@
+WWIV / Liner Notes
+@RULE@
+@IF REGISTRATION_CLOSED@LOGIN ID  Registration is closed.@ELSE@@IF AUTO_ID@LOGIN [ID]  Sign in@COL 36:65@REGISTER  Register@ELSE@LOGIN [ID]  Sign in@COL 36:65@REGISTER ID  Register@ENDIF@@ENDIF@
+?           Help@COL 36:65@O            Disconnect

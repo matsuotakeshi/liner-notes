@@ -1,0 +1,15 @@
+VS | メッセージボード
+  N               ニュース逐次読み
+  NA              ニュース一気読み
+  R [ID]          読書を開始
+  W               新規投稿
+  P               巡回ポインタ
+  H               操作案内
+  #               ボード情報
+  A ON|OFF        巡回設定
+  L               題名一覧・検索
+  .               ツリーへ
+  Q               主メニュー
+L [ID]、L DATE、L BY、L TITLE、L BASE
+@IF HAS_CHILD_BOARDS@  *               子ボード
+@ENDIF@

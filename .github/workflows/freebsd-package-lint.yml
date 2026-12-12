@@ -20,6 +20,7 @@ on:
       - ".github/workflows/freebsd-package.yml"
       - ".github/workflows/freebsd-package-lint.yml"
       - "ports/comms/liner-notes/**"
+      - "resources/default/**"
       - "*.md"
       - "scripts/*.py"
       - "tests/test_freebsd_plist.py"

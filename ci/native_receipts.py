@@ -1,6 +1,7 @@
 """Validate independent native CI results and collect the deployment receipt."""
 import argparse
 import json
+import os
 from pathlib import Path
 
 from incremental_scope import TARGETS
@@ -63,16 +64,48 @@ def collect(root, sha, profile="merge", domain="full"):
     return results
 
 
+def coverage_summary(results):
+    # Do not change the release or deployment receipt schema. These are the
+    # bounds of the selected suites, not a statement about other workflows.
+    lines = ["OS | Executed suite | Scope of this receipt", "--- | --- | ---"]
+    for target, row in results.items():
+        suite = row["suite"]
+        coverage = {"compiler-smoke": "compiler/ABI only; no runtime or package acceptance",
+                    "core": "core; package lifecycle requires separate evidence",
+                    "x86-core": "32-bit core; package lifecycle requires separate evidence"}[suite]
+        lines.append(f"{target} | {suite} | {coverage}")
+    return "\n".join(lines)
+
+
 def deploy_receipt(results, sha):
     # Keep the existing exact-SHA deployment verifier's three-OS contract.
     return {"ok": True, "suite": "core", "source_sha": sha, "targets": list(BASE_TARGETS),
             "results": [results[target] for target in BASE_TARGETS]}
 
 
-def verify_release(receipt, sha):
+def release_gate(event, numbered, run_id, attempt):
+    # A manual release exercise is useful but never a numbered push.
+    if event not in ("push", "workflow_dispatch") or (event == "push" and numbered != "true"):
+        raise ValueError("Unexpected release profile selection")
+    if any(type(n) is not int or n < 1 for n in (run_id, attempt)):
+        raise ValueError("Invalid native aggregation run or attempt")
+    return {"event": event, "numbered_push": event == "push", "run_id": run_id,
+            "aggregate_attempt": attempt, "domain": "full"}
+
+
+def verify_release(receipt, sha, *, run_id=None, attempt=None):
     expected = suites_for("release")
     if receipt.get("source_sha") != sha or receipt.get("profile") != "release":
         raise ValueError("Release fleet evidence must match the exact release commit")
+    if run_id is not None or attempt is not None or "gate" in receipt:
+        gate = receipt.get("gate")
+        if not isinstance(gate, dict):
+            raise ValueError("Missing native release gate")
+        expected_gate = release_gate(gate.get("event"), "true", gate.get("run_id"), gate.get("aggregate_attempt"))
+        if (type(gate.get("numbered_push")) is not bool or gate != expected_gate or
+                (run_id is not None and run_id != gate["run_id"]) or
+                (attempt is not None and attempt != gate["aggregate_attempt"])):
+            raise ValueError("Native release gate does not match the selected run")
     results = receipt.get("results")
     if not isinstance(results, dict) or set(results) != set(expected):
         raise ValueError("Release fleet evidence is incomplete")
@@ -106,11 +139,14 @@ def main():
     verify = commands.add_parser("verify-release")
     verify.add_argument("receipt", type=Path)
     verify.add_argument("sha")
+    verify.add_argument("--run-id", type=int, required=True)
+    verify.add_argument("--attempt", type=int, required=True)
     args = parser.parse_args()
     if args.command == "matrix":
         print("matrix=" + json.dumps(matrix_for(args.profile, args.domain), separators=(",", ":")))
     elif args.command == "collect":
         results = collect(args.root, args.sha, args.profile, args.domain)
+        print(coverage_summary(results))
         if args.domain == "full":
             write_json(args.root / "results.json", deploy_receipt(results, args.sha))
         else:
@@ -120,14 +156,24 @@ def main():
                 "outside_scope": sorted(set(SUITES) - set(results)),
             })
         if args.profile == "release":
-            write_json(args.root / "release-fleet.json",
-                       {"profile": "release", "source_sha": args.sha, "results": results})
+            gate = release_gate(os.environ["GITHUB_EVENT_NAME"], os.getenv("NUMBERED_RELEASE"),
+                                int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            fleet = {"profile": "release", "source_sha": args.sha, "results": results, "gate": gate}
+            verify_release(fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"])
+            write_json(args.root / "release-fleet.json", fleet)
+            if os.getenv("GITHUB_STEP_SUMMARY"):
+                with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                    print(f"Release profile ({gate['event']}, {len(results)} targets) at `{args.sha}`\n", file=out)
+                    print(coverage_summary(results), file=out)
     elif args.command == "record-compiler-smoke":
         row = {"target": args.target, "suite": "compiler-smoke", "source_sha": args.sha, "status": "passed"}
         write_json(args.root / "results.json", {"ok": True, "suite": row["suite"], "source_sha": args.sha,
                                                "targets": [args.target], "results": [row]})
     else:
-        verify_release(json.loads(args.receipt.read_text(encoding="utf8")), args.sha)
+        fleet = json.loads(args.receipt.read_text(encoding="utf8"))
+        verify_release(fleet, args.sha, run_id=args.run_id, attempt=args.attempt)
+        print(f"PASS {len(fleet['results'])} release targets, {fleet['gate']['event']} "
+              f"run {args.run_id}/{args.attempt} at {args.sha}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+切断するには DISCONNECT ${ADMIN_TARGET} CONFIRM を入力してください。

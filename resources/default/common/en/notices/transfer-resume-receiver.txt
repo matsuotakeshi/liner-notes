@@ -1,0 +1,1 @@
+Resume receiver verification is missing or stale. Ask the administrator to run liner-notes-check-resume.

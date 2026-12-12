@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "activity_core.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -22,6 +23,15 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
+static void gather_notice(Session *s,GatherEffect effect) {
+    if(session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,effect==GATHER_EDIT?DISPLAY_GUIDE_RT_GATHER_EDIT:DISPLAY_GUIDE_RT_GATHER_INVALID,NULL);
+    } else {
+        MessageId id=effect==GATHER_EDIT?MSG_GATHER_EDIT:MSG_GATHER_INVALID;
+        session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,id));
+    }
+}
+
 int session_impl_message_result(Session *s,const BoardResult *completion,uint64_t now) {
     (void)now;
     if(rtbbs(s)->conversation.gather.pending) {
@@ -30,14 +40,14 @@ int session_impl_message_result(Session *s,const BoardResult *completion,uint64_
         GatherEffect effect=gather_flow_complete(&rtbbs(s)->conversation.gather,response,completion->service_next);
         if(response==GATHER_RESPONSE_PAGE)session_impl_queue_text(s,completion->text);
         if(effect==GATHER_EDIT || effect==GATHER_SAVED)memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));
-        if(effect==GATHER_EDIT)session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_EDIT));
+        if(effect==GATHER_EDIT)gather_notice(s,GATHER_EDIT);
         else if(effect==GATHER_SAVED)session_impl_queue_text(s,completion->text);
         else if(effect==GATHER_FAILED)session_impl_emit(s,completion->text);
         session_impl_prompt(s);return 1;
     }
     if(rtbbs(s)->conversation.sysop_mail.pending) {
         SysopMailEffect effect=sysop_mail_complete(&rtbbs(s)->conversation.sysop_mail,completion->service_action=='M',now);
-        if(effect==SYSOP_MAIL_SENT) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_SENT)); }
+        if(effect==SYSOP_MAIL_SENT) { rtbbs(s)->editor.editing=0;rtbbs(s)->editor.editor_upload=rtbbs(s)->editor.editor_confirm=rtbbs(s)->editor.editor_upload_question=0;memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_SENT,MSG_SYSOP_MAIL_SENT); }
         else { rtbbs(s)->editor.editing=1;session_impl_emit(s,completion->text); }
         session_impl_prompt(s);return 1;
     }
@@ -60,13 +70,13 @@ int session_impl_service_command(Session *s,char *line) {
     }
     if(!strncmp(line,"SYSOPMAIL ",10)) {
         const char *title=line+10;
-        if(!sysop_mail_ready(&rtbbs(s)->conversation.sysop_mail,s->core.now)) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_RATE));return 1; }
+        if(!sysop_mail_ready(&rtbbs(s)->conversation.sysop_mail,s->core.now)) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_RATE,MSG_SYSOP_MAIL_RATE);return 1; }
         if(!board_feature_enabled("mail")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
         if(!sysop_mail_title_valid(title)) { session_impl_emit(s,"ERR title 1..80 bytes, no controls\r\n");return 1; }
-        memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='?';rtbbs(s)->editor.draft.action='M';strcpy(rtbbs(s)->editor.draft.title,title);rtbbs(s)->editor.editing=1;session_impl_undo_clear(s);session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SYSOP_MAIL_EDIT));return 1;
+        memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));rtbbs(s)->editor.draft.op='?';rtbbs(s)->editor.draft.action='M';strcpy(rtbbs(s)->editor.draft.title,title);rtbbs(s)->editor.editing=1;session_impl_undo_clear(s);session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SYSOP_MAIL_EDIT,MSG_SYSOP_MAIL_EDIT);return 1;
     }
     if(!strncmp(line,"FILEBOARDINFO ",14)) {
-        q.op='Y';q.action=VAULT_CMD_BOARDINFO;if(strlen(line+14)>48 || !session_impl_safe_text(line+14))goto invalid;strcpy(q.title,line+14);session_impl_submit(s,&q);return 1;
+        q.op='Y';q.action=VAULT_CMD_BOARDINFO;if(strlen(line+14)>48 || !session_impl_safe_text(line+14))goto invalid;strcpy(q.title,line+14);session_rtbbs_submit_display(s,&q);return 1;
     }
     if(!strncmp(line,"FILEBOARDSET ",13) || !strcmp(line,"FILESTATS") || !strncmp(line,"FILESTATS ",10) || !strcmp(line,"FILEHISTORY") || !strncmp(line,"FILEHISTORY ",12)) {
         q.op='Y';
@@ -76,7 +86,8 @@ int session_impl_service_command(Session *s,char *line) {
             if(*arg) { if(!strncmp(arg+1,"ALL",3) && (!arg[4] || arg[4]==' '))tail=arg+4;else if(!session_impl_number_arg(arg+1,&q.number,&tail))goto invalid;if(*tail && (*tail!=' ' || !session_impl_number_arg(tail+1,&q.cursor,&tail) || *tail))goto invalid; }
             snprintf(q.title,sizeof(q.title),"%u",q.cursor);
         }
-        session_impl_submit(s,&q);
+        if(q.action==VAULT_CMD_BOARDSET)session_impl_submit(s,&q);
+        else session_rtbbs_submit_display(s,&q);
         if(q.action!=VAULT_CMD_BOARDSET && s->core.pending) { report_navigation_begin(&rtbbs(s)->reading.report,q.action==VAULT_CMD_HISTORY?REPORT_FILEHISTORY:REPORT_FILESTATS,q.number,!q.number); }
         return 1;
     }
@@ -101,15 +112,26 @@ int session_impl_service_command(Session *s,char *line) {
         }
     } else if(!strcmp(line,"CONNECTIONS"))q.action='L';
     else if(!strncmp(line,"ANNOUNCE ",9)) { q.action='A';if(!chat_text_valid(line+9))goto invalid;strcpy(q.body,line+9); }
-    else if(!strncmp(line,"DISCONNECT ",11)) { const char *tail;q.action='K';if(!session_impl_number_arg(line+11,&q.number,&tail) || strcmp(tail," CONFIRM"))goto invalid; }
+    else if(!strncmp(line,"DISCONNECT ",11)) {
+        const char *tail;q.action='K';
+        if(!session_impl_number_arg(line+11,&q.number,&tail))goto invalid;
+        if(!*tail && session_rtbbs_display_available(s) &&
+           session_display_emit_menu(s,DISPLAY_DISCONNECT_CONFIRM,&(DisplayMenuView){.admin_target=q.number}))return 1;
+        if(strcmp(tail," CONFIRM"))goto invalid;
+    }
+    else if(!strcmp(line,"SHUTDOWN NOW") && session_rtbbs_display_available(s) &&
+            session_display_emit(s,DISPLAY_SHUTDOWN_CONFIRM))return 1;
     else if(!strcmp(line,"SHUTDOWN CANCEL"))q.action='C';
     else if(!strcmp(line,"SHUTDOWN NOW CONFIRM"))q.action='S';
     else if(!strncmp(line,"SHUTDOWN ",9)) {
         const char *tail;q.action='S';if(!session_impl_number_arg(line+9,&q.number,&tail) || !q.number || q.number>86400 || *tail!=' ' || !chat_text_valid(tail+1))goto invalid;strcpy(q.body,tail+1);
     } else return 0;
-    session_impl_submit(s,&q);
-    if(s->core.pending && (q.action=='j' || q.action=='U' || q.action=='u')) {
-        report_navigation_begin(&rtbbs(s)->reading.report,q.action=='j'?REPORT_BOARDLOG:q.action=='u'?REPORT_USERTABLE:REPORT_USERLOG,
+    if(strchr("LijuvUV",q.action) && !strcmp(session_ui_name(s),"rtbbs"))session_rtbbs_submit_display(s,&q);
+    else session_impl_submit(s,&q);
+    if(s->core.pending && (q.action=='j' || q.action=='U' || q.action=='u' || q.action=='V')) {
+        ReportKind kind=q.action=='j'?REPORT_BOARDLOG:q.action=='u'?REPORT_USERTABLE:
+                        q.action=='U'?REPORT_USERLOG:REPORT_NONE;
+        report_navigation_begin(&rtbbs(s)->reading.report,kind,
                                 q.number?q.number:s->core.user,q.notes_unread);
     }
     return 1;
@@ -124,8 +146,8 @@ void session_impl_gather_input(Session *s,const char *line) {
     switch(effect) {
     case GATHER_ABORTED:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_emit(s,"CANCELLED\r\n");break;
     case GATHER_EMPTY:session_impl_emit(s,"CANCELLED\r\n");break;
-    case GATHER_EDIT:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_EDIT));break;
-    case GATHER_INVALID:session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_GATHER_INVALID));break;
+    case GATHER_EDIT:memset(&rtbbs(s)->editor.draft,0,sizeof(rtbbs(s)->editor.draft));gather_notice(s,GATHER_EDIT);break;
+    case GATHER_INVALID:gather_notice(s,GATHER_INVALID);break;
     case GATHER_NEXT_PAGE: {
         BoardRequest q={0};q.op='!';q.action='G';q.cursor=rtbbs(s)->conversation.gather.cursor;session_impl_submit(s,&q);
         gather_flow_read_submitted(&rtbbs(s)->conversation.gather,rtbbs(s)->conversation.gather.mode==2,s->core.pending);break;

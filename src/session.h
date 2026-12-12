@@ -1,6 +1,7 @@
 #ifndef SESSION_H
 #define SESSION_H
 #include "connector_core.h"
+#include "display_resources.h"
 #include <stddef.h>
 #include <stdint.h>
 #include "operation.h"
@@ -19,6 +20,10 @@ typedef struct {
 typedef struct {
     SessionIO io;
     unsigned columns,rows;
+    char display_language[DISPLAY_LANGUAGE_SIZE];
+    DisplayTheme display_theme;
+    int suppress_ansi;
+    void (*restore_charset)(void *context,TerminalEncoding saved);
     uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;
     char upload_description[241];
@@ -36,6 +41,7 @@ typedef struct {
     int binary_allowed;
     int binary_menu;
     ConnectorReader binary_reader;
+    RegistrationReceipt connector_registration;
     char connector_token[65],connector_view_nonce[33];
     char connector_update_nonce[33];
     CheckTraversal connector_check;
@@ -93,6 +99,7 @@ void session_tick_deadlines(Session *,uint64_t now);
 void session_tick(Session *,uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
 void session_transfer_receipt(Session *,uint32_t);
+const char *session_personal_source(const Session *,unsigned long,uint32_t,uint32_t,size_t *);
 int session_personal_received(Session *,unsigned long session,uint32_t user,uint32_t epoch,const char *,size_t);
 void session_zmodem_finish(Session *,int success,unsigned id,uint64_t size,int recovery);
 void session_mail_arrived(Session *,uint32_t recipient);

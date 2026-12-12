@@ -1,0 +1,18 @@
+Board management
+  info [BOARD]           Board information
+  audit [CURSOR]         Audit log
+  hide NOTE              Hide article
+  restore NOTE           Restore article
+  inspect NOTE           Inspect article
+  group USER GROUP       Add membership
+  ungroup USER GROUP     Remove membership
+@IF IS_ADMIN@
+[SYSOP]
+  members [CURSOR]       List members
+  member USER            Member details
+  applications [CURSOR]  Applications
+  approve USER           Approve
+  suspend USER           Suspend
+  reinstate USER         Reinstate
+  boardset FIELDS        Board settings
+@ENDIF@

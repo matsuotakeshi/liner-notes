@@ -1,0 +1,13 @@
+BIG-Model | Terminal settings
+  [1]              Menu mode@COL 40:79@  [2]              Password
+  [3]              Profile@COL 40:79@  [4]              Members
+  [5]              Temporary date@COL 40:79@  [6]              Set scan list
+  [7]              Show scan list@COL 40:79@  [8]              Show defaults
+  [9]              Receive telegrams@COL 40:79@  [10]             Transfer protocol
+
+  6 #NUM ... / RESET Set/reset list@COL 40:79@  9 ON / OFF       Telegram setting
+  10 PROTOCOL      Protocol setting
+
+  LANG             Language@COL 40:79@  SIZE             Terminal size
+  SET              Preferences@COL 40:79@  SAVE / LOAD      Save / load
+  0                Back

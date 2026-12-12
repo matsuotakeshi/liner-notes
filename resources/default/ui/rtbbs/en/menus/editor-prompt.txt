@@ -1,0 +1,1 @@
+TEXT EDIT (nn,E,N,A,Q,U,L,I,D,M,S,?,0) > @IF IS_MEMBER@@ENDIF@

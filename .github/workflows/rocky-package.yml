@@ -74,7 +74,10 @@ jobs:
           printf 'output=%s\n' "$out" >> "$GITHUB_OUTPUT"
           docker pull rockylinux/rockylinux:10
           image="$(docker image inspect --format '{{.Id}}' rockylinux/rockylinux:10)"
+          rehearsal="$(mktemp -d "$RUNNER_TEMP/previous-linux.XXXXXX")"
+          mkdir "$rehearsal/next"
           docker run --rm \
+            -v "$rehearsal/next:/upgrade-only" \
             -e "SOURCE_SHA=$GITHUB_SHA" -e "RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" -e "IMAGE_ID=$image" \
             -e "MEASURE_INPUTS=$([[ "$SOURCE_DIR" != "$GITHUB_WORKSPACE" ]] && echo yes || echo no)" \
             -v "$SOURCE_DIR:/source:ro" -v "$PREVIOUS_DIR:/previous:ro" \
@@ -141,7 +144,18 @@ jobs:
           if [[ -f "$out/REUSED.json" ]]; then
             echo 'reused=true' >> "$GITHUB_OUTPUT"
             echo "Reused a verified package with matching source and environment inputs." >> "$GITHUB_STEP_SUMMARY"
+          else
+            /usr/bin/python3 -B ci/previous_linux_packages.py rocky10 "$image" "$SOURCE_DIR" "$rehearsal"
+            echo "rehearsal=$rehearsal/report.json" >> "$GITHUB_OUTPUT"
           fi
+      - name: Record previous release transaction (no packages or station data)
+        if: ${{ steps.candidate.outputs.rehearsal != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: previous-release-rocky10
+          path: ${{ steps.candidate.outputs.rehearsal }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload inspected RPM candidates (not a release)
         if: ${{ steps.candidate.outputs.reused != 'true' }}
         uses: actions/upload-artifact@v4

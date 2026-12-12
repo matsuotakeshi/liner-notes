@@ -26,7 +26,7 @@ def run(binary):
         try:
             assert EN not in a.until();assert EN not in a.cmd('LOGIN alice','> ')
             out=a.cmd(PASSWORD)
-            assert out.count(EN)==1 and JA not in out and 'MAIL RESUME' in out and 'MAIL DRAFT' in out
+            assert out.count(EN)==1 and JA not in out and 'MAIL RESUME' in out and 'MAIL DRAFT' in out, out
             assert 'You have a saved draft' in out and 'Unread mail:' in out
             assert 'mail-secret' not in out and 'private-body' not in out and 'article-secret' not in out
             assert EN not in a.cmd('ACCOUNT')

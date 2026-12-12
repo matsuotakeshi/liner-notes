@@ -1,0 +1,2 @@
+
+Publication is uncertain. Ask the administrator to check FILEAUDIT and the recovery path in the server log.

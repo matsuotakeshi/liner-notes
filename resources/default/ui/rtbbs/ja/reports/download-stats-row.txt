@@ -1,0 +1,1 @@
+ファイル ${ITEM_ID}: 取得 ${ROW_DOWNLOADS} 回

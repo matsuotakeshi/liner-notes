@@ -1,0 +1,13 @@
+BIG-Model | Main
+B~SIGs and boards
+C~Chat
+E~Exit
+H~Help
+M~Mailbox
+N~New articles
+O~New headlines
+P~Program library
+T~Telegram
+U~Terminal settings
+W~Connections
+X~Explore all SIGs

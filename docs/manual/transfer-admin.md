@@ -21,6 +21,12 @@ IDはlistの`id`をそのまま指定します。restore/removeは`--apply`が�
 
 一覧には会員・保管庫/添付の区別・ボード・容量・経過時間を表示します。リンク、公開権限のあるspool項目、使用中のロックを拒否します。削除に自動的な経過日数判定は設けていません。旧スタンドアロン転送領域も一覧・詳細へ表示しますが、共通ロックがないため自動削除しません。
 
+### 受信中の一時ログ
+
+保管庫と私信添付の再開可能なZMODEM受信では、一時ログは対象の `pending-…` の下で、受信ファイルを置く `data/` の外に作られます。受信中に補助プロセスが異常終了した場合は、ログが中断データと一緒に残ることがあります。再開時は新しいログで転送結果を確認し、登録が完了すると対象の作業領域と一緒に回収します。古いログを登録完了の証明には使えません。
+
+旧版でspool直下に残った `liner-zmodem-log-…` は、別の転送が使用中の可能性があるため自動削除しません。ディレクトリ名だけで判断して一括削除しないでください。
+
 ## 中断データの照合
 
 外部管理ツールの`show`と`reconcile`を使います。`show`はファイル名、サイズ、SHA-256、予約番号、保存済み状態を表示します。`reconcile`は**元の登録会員として認証**し、サーバ側の状態を問い合わせます。管理者という理由で他会員の非公開添付へアクセスする例外は設けません。管理ツールはサービス所有者またはrootが使用します。
@@ -46,7 +52,7 @@ liner-notes-admin transfers reconcile --root /var/db/liner-notes/spool pending-I
 
 ## MMMパーソナルファイルの受信一時領域
 
-開発版の `pfile -b` は、正常終了や中断の後に受信一時データを消去します。プロセスの強制終了などで残った項目は `liner-notes-admin transfers list --root PATH` に `kind: personal-file` と表示されます。`active` は使用中です。`interrupted` の場合に限り `liner-notes-admin transfers remove --root PATH ID --apply` で消去できます。`PATH` は転送spool、`ID` は一覧の完全なIDです。パーソナルファイルには再開操作がありません。
+開発版の `pfile -b`、`pfile -bin`、`pfile -get` は、正常終了や中断の後に受信一時データを消去します。プロセスの強制終了などで残った項目は `liner-notes-admin transfers list --root PATH` に `kind: personal-file` と表示されます。`active` は使用中です。`interrupted` の場合に限り `liner-notes-admin transfers remove --root PATH ID --apply` で消去できます。`PATH` は転送spool、`ID` は一覧の完全なIDです。パーソナルファイルには再開操作がありません。
 
 ## Solaris移植中のspool排他
 

@@ -424,6 +424,43 @@ async def exercise(bbs,tmp):
         await asyncio.gather(*(c.close() for c in clients));await runner.cleanup()
         controller.close();await controller.wait_closed()
 
+async def automatic_registration(bbs, folder, mode, detailed=False):
+    from aiohttp.test_utils import TestClient, TestServer
+    origin='http://example.test'
+    cfg={'web':{'origin':origin,'secure_cookies':False,'spool':str(folder/'spool')},
+         'bbs':{'host':'127.0.0.1','port':bbs.port,'telnet':True}}
+    async with TestClient(TestServer(create_app(cfg)),cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+        headers={'Origin':origin,'Host':'example.test'}
+
+        async def post(path, body, expected=200):
+            response=await client.post('/notes/api/'+path,json=body,headers=headers)
+            assert response.status==expected,(response.status,path)
+            result=await response.json()
+            if 'csrf' in result:headers['X-CSRF-Token']=result['csrf']
+            return result
+
+        hello=await post('session',{})
+        assert hello['state']['auto_id'] and bool(hello['state']['registration_detailed'])==detailed
+        request={'register':True}
+        if not detailed:request['password']='web-test-password'
+        if mode=='closed':
+            assert hello['state']['registration_closed']
+            assert (await post('auth',request,409))['code']=='registration_closed'
+            return
+        reply=await post('auth',request)
+        if detailed:
+            for value in ['']*14+['Y']:
+                assert reply['state']['input'] and not reply['state']['secret']
+                reply=await post('input',{'line':value})
+            assert reply['state']['secret']
+            reply=await post('secret',{'challenge':reply['secret_challenge'],'password':'web-test-password'})
+        pending=mode=='approval'
+        assert reply['registration']=={'status':'pending' if pending else 'active','login':'ln00001'}
+        assert bool(reply['state']['user'])!=pending
+        again=await post('session',{})
+        assert 'registration' not in again and 'issued_id' not in again['state']
+
+
 if __name__=='__main__':
     with tempfile.TemporaryDirectory(prefix='ln-http-test-') as directory:
         p=Path(directory);subprocess.run([str(Path(sys.argv[2]).resolve()),'init',str(p/'vault')],check=True,capture_output=True)
@@ -443,3 +480,12 @@ if __name__=='__main__':
         bbs=Server(str(Path(sys.argv[1]).resolve()),p/'notes',members=p/'members',catalog=catalog,admins=admins,menu=True,telnet=True,vault=p/'vault',language='en',options=['--doors',str(conf)])
         try:asyncio.run(exercise(bbs,p))
         finally:bbs.close()
+    for mode,detailed in [('open',False),('approval',False),('closed',False),('approval',True)]:
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder)
+            bbs=Server(str(Path(sys.argv[1]).resolve()),root/'board',members=root/'members',telnet=True,
+                       options=['--id-mode','auto','--id-prefix','ln','--id-digits','5',
+                                '--registration',mode,'--registration-form','detailed' if detailed else 'simple'])
+            try:asyncio.run(automatic_registration(bbs,root,mode,detailed))
+            finally:bbs.close()
+    print('PASS Web automatic registration: immediate, approval, closed, detailed and one-shot receipt')

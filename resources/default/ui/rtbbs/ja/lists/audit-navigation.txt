@@ -1,0 +1,3 @@
+  AUDIT REFRESH: 最新の履歴  +: 次ページ  番号: その履歴から  MENU: メニュー
+  絞り込み: AUDIT ARTICLE 番号 / ACTOR ログイン名（併用可）
+  AUDIT ALL: 絞り込み解除

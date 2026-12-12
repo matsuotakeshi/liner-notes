@@ -1,0 +1,14 @@
+
+# Operation notices
+GUIDE_VS_ALONE=No other connections.
+GUIDE_VS_BATCH_EMPTY=Batch list is empty.
+GUIDE_VS_EMPTY=No matching entries.
+GUIDE_VS_FILE_DATE=NF YYYY-MM-DD
+GUIDE_VS_JUMP_HELP=Jump replies (J/DJ) are unavailable.
+GUIDE_VS_JUMP_UNAVAILABLE=Jump replies are unavailable.
+GUIDE_VS_NEXT=MORE  Next page
+GUIDE_VS_NO_MORE=No more visible messages.
+GUIDE_VS_RELATED=[Related reading]
+GUIDE_VS_SELECT_CONNECTION=Run /W before choosing a current connection.
+GUIDE_VS_SETTING_SAVED=Setting saved.
+GUIDE_VS_START=Start of selection.

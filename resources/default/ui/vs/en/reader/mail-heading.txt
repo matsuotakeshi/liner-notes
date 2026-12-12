@@ -1,0 +1,4 @@
+VS | Mail message
+@RULE@
+Mail #${ITEM_ID}  ${ROW_AUTHOR} -> ${ROW_RECIPIENT}
+${ITEM_TITLE}

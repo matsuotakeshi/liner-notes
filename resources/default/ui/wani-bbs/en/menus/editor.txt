@@ -1,0 +1,15 @@
+WANI-BBS | Editor
+  L / P               List lines / plain
+  A / U               Append lines
+  I [N]               Insert at line
+  D[RANGE]            Delete lines
+  E[RANGE] OLD NEW    Replace
+  N                   Remove blank lines
+  W                   Save@COL 38:72@Q  Discard with confirmation
+  R / Y               Insert / quote file
+  S                   Save to personal file
+  F                   Personal file size
+  K                   Clear personal file
+  X                   Insert signature
+@IF EDITOR_CAN_DRAFT@  s                   Save draft
+@ENDIF@

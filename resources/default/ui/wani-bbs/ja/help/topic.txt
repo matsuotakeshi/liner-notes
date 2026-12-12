@@ -1,0 +1,7 @@
+@STYLE TITLE@WANI-BBS | 伝言板 TOPIC@RESET@
+  topic          未読を読む@COL 40:80@topic all      履歴
+  topic $,1      新しい順@COL 40:80@topic $        最新を表示して既読にする
+  topic ID,      番号から読む
+  topic -w       投稿@COL 40:80@topic -d ID    削除
+@IF LIST_HAS_MORE@  topic more     続き
+@ENDIF@

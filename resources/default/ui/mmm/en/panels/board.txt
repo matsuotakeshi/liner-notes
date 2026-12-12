@@ -1,0 +1,8 @@
+MMM / Board
+[1]~Index~[2]~Post
+@IF HAS_CHILD_BOARDS@[3]@ENDIF@~@IF HAS_CHILD_BOARDS@Sub-boards@ENDIF@~new~New notes
+scanlist~Scan list~draft~Draft
+f/F (index)~Title search~open -?~Reading help
+-
+retitle ID TITLE~Rename~withdraw ID confirm~Withdraw
+.~Up~/~Main

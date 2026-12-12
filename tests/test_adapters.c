@@ -1,5 +1,6 @@
 /* No sockets: demonstrate the reusable session and terminal contracts. */
 #include "session.h"
+#include "display_resources.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
 #include "terminal.h"
@@ -17,6 +18,29 @@ static void reset(Memory *m) { m->size=0; m->data[0]=0; }
 static void feed(Telnet *t,const unsigned char *p,size_t n) {
     unsigned char b; for(size_t i=0;i<n;i++) assert(telnet_receive(t,p[i],&b)==TN_NONE);
 }
+/* Check the entire station day without depending on the runner's clock. */
+static void hourly_templates(void) {
+    const char *profiles[]={"rtbbs"};
+    DisplayResources *catalog=NULL;
+    assert(display_resources_load(&catalog,"resources/default",NULL,profiles,1));
+    for(unsigned lang=0;lang<2;lang++) {
+        DisplayContext view={.ui="rtbbs",.language=lang?"ja":"en",.member=1};
+        char morning[256],afternoon[256],evening[256],actual[256];
+        assert(display_resources_render(catalog,DISPLAY_GREETING_06,&view,morning,sizeof(morning)));
+        assert(display_resources_render(catalog,DISPLAY_GREETING_12,&view,afternoon,sizeof(afternoon)));
+        assert(display_resources_render(catalog,DISPLAY_GREETING_18,&view,evening,sizeof(evening)));
+        assert(*morning && *afternoon && *evening);
+        assert(strcmp(morning,afternoon) && strcmp(afternoon,evening) && strcmp(evening,morning));
+        for(unsigned hour=0;hour<24;hour++) {
+            DisplayScreen screen=(DisplayScreen)(DISPLAY_GREETING_00+hour);
+            assert(display_resources_render(catalog,screen,&view,actual,sizeof(actual)));
+            const char *expected=hour<6 || hour>=18?evening:hour<12?morning:afternoon;
+            assert(!strcmp(actual,expected));
+        }
+    }
+    display_resources_free(catalog);
+}
+
 void session_ui_adapter_test(void);
 int session_operations_test(const char *directory,int verify,uint32_t article,uint32_t mail);
 int main(int argc,char **argv) {
@@ -27,6 +51,7 @@ int main(int argc,char **argv) {
         return session_operations_test(argv[2],1,(uint32_t)article,(uint32_t)mail);
     }
     assert(argc==1);
+    hourly_templates();
     session_ui_adapter_test();
     /* Runtime report failures must use the requested language, not raw ERR text. */
     for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
@@ -34,6 +59,11 @@ int main(int argc,char **argv) {
         const char *expected=lang==LANGUAGE_JA?"接続一覧を生成できませんでした。":"Unable to generate the connection list.";
         assert(ui_format(&ui,"ERR connection report\r\n",output,sizeof(output)));
         assert(strstr(output,expected) && !strstr(output,"ERR connection report"));
+        expected=lang==LANGUAGE_JA?"ボード設定は保存されました":"Board settings saved.";
+        assert(ui_format(&ui,"ERR vault log storage\r\n",output,sizeof(output)));
+        assert(strstr(output,expected) && !strstr(output,"ERR vault log storage"));
+        assert(ui_format(&ui,"ERR vault storage\r\n",output,sizeof(output)));
+        assert(!strstr(output,expected));
     }
     Memory m={0}; Telnet t;
     assert(telnet_init(&t,bytes,&m)); assert(m.size==18); reset(&m);

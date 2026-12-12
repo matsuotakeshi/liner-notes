@@ -1,0 +1,2 @@
+${ITEM_ID}  ${ITEM_TITLE}
+    返信 ${ROW_REPLIES} 件 / 最新 #${ROW_NUMBER} / @IF ROW_HAS_DATE@${ROW_DATE}@ELSE@日時不明@ENDIF@ / 未読: ${ROW_NUMBER_TEXT}

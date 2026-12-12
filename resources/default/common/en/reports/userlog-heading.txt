@@ -1,0 +1,1 @@
+Connection history (server timezone; own records or administrator view)

@@ -1,0 +1,1 @@
+W: write / E: edit / 0: cancel > @IF IS_MEMBER@@ENDIF@

@@ -1,0 +1,1 @@
+${ITEM_ID}  ${ITEM_SIZE} バイト  @IF ROW_ACTIVE@受信途中@ELSE@送信可能@ENDIF@  ${ITEM_TITLE}

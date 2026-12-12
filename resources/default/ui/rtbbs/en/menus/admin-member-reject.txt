@@ -1,0 +1,2 @@
+To reject the application, enter
+REJECT ${ADMIN_TARGET} CONFIRM

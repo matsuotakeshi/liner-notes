@@ -1,0 +1,10 @@
+NET-COCK | Program board
+  A / L            List files
+  R [ID]           File details
+  X [ID]           XMODEM download
+  Y [ID]           YMODEM download
+  Z [ID]           ZMODEM download
+  S [ID]           Add to batch
+  BATCH            Batch download
+  W                Upload
+  Q                Back

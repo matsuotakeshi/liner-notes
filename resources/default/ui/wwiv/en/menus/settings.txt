@@ -1,0 +1,6 @@
+WWIV | Terminal and environment
+  size COL ROW     Terminal size@COL 40:79@  lang TAG         Language
+  save / load      Store or load settings
+  PAGER on|off     Page stops@COL 40:79@  ANSI on|off      ANSI decoration
+  SCANSET          News boards@COL 40:79@  SCANSET SET IDs  Save board IDs
+  SCANSET RESET    All boards@COL 40:79@  Q                Return to BBS

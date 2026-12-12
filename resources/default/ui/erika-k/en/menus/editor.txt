@@ -1,0 +1,5 @@
+Liner Notes editor
+  l/p [range]       List lines / preview@COL 41:74@a/u  Add lines
+  i[number]         Insert@COL 41:74@d[range]  Delete
+  r[range] OLD NEW   Replace@COL 41:74@s  Save draft
+  w                 Publish / send@COL 41:74@q  Discard

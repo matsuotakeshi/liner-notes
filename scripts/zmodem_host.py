@@ -34,7 +34,7 @@ def batch_path(directory,name,ident):
         path=root/safe_name(prefix+tail);attempt+=1
     return path
 
-def personal_text(path):
+def personal_data(path, *, binary):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as source:
         info = os.fstat(source.fileno())
@@ -44,7 +44,7 @@ def personal_text(path):
         raw = source.read(PERSONAL_MAX+1)
         if len(raw) != info.st_size:
             raise TransferFailure('Personal file changed while reading')
-    return normalize_personal_text(raw)
+    return raw if binary else normalize_personal_text(raw)
 
 
 def normalize_personal_text(raw):
@@ -66,6 +66,11 @@ def receive_personal(connection, args, protocol):
     identity, separator, count = args.text.partition(':')
     if not separator or not identity.isascii() or not identity.isdecimal() or len(identity) > 20:
         raise TransferFailure('Invalid personal receive session')
+    if args.action == 'send-pfile-bin':
+        if count or protocol != 'z':
+            raise TransferFailure('Invalid personal send request')
+        send_personal(connection, args, int(identity))
+        return
     size = None
     if protocol in ('x', 's', 'k'):
         if not count.isascii() or not count.isdecimal() or len(count) > 5:
@@ -87,11 +92,41 @@ def receive_personal(connection, args, protocol):
             file_limit=PERSONAL_MAX if size is None else size+1023,
             lease_fd=lease_fd, scratch_directory=args.spool_root)
         path = engine.receive(directory, 0, 1, authorize)
-        data = personal_text(path)
+        data = personal_data(path, binary=args.action == 'receive-pfile-bin')
     authorize()
     for start in range(0, len(data), 500):
         connection.protocol.send('PFILE '+data[start:start+500].hex())
     connection.protocol.send(f'DONE OK 0 {len(data)}')
+
+
+def send_personal(connection, args, session):
+    def authorize():
+        check_member(connection)
+    authorize()
+    with personal_stage(args.spool_root, session, args.ident) as (directory, lease_fd):
+        path = directory/'personal.bin'
+        size = 0
+        with path.open('xb') as output:
+            for _ in range((PERSONAL_MAX + 499)//500 + 1):
+                connection.protocol.send('NEXT')
+                line = connection.protocol.line()
+                if line == b'END':
+                    break
+                if not line.startswith(b'DATA ') or not 5 < len(line) <= 1005:
+                    raise TransferFailure('Invalid personal block')
+                chunk = bytes.fromhex(line[5:].decode('ascii'))
+                size += len(chunk)
+                if chunk.hex().encode() != line[5:] or size > PERSONAL_MAX:
+                    raise TransferFailure('Invalid personal data')
+                output.write(chunk)
+            else:
+                raise TransferFailure('Missing personal end')
+        authorize()
+        engine = ZmodemProcess(args.receiver, args.sender, args.timeout, process_group=False,
+                               lease_fd=lease_fd, scratch_directory=args.spool_root)
+        engine.send(path, 0, 1, authorize)
+    authorize()
+    connection.protocol.send(f'DONE OK 0 {size}')
 
 
 def main():
@@ -103,7 +138,7 @@ def main():
     args=p.parse_args();os.umask(0o077)
     protocol='z'
     if len(args.action)>2 and args.action[0] in 'xygmtsk' and args.action[1]=='-':protocol,args.action=args.action[0],args.action[2:]
-    if args.action not in ('receive','receive-in','receive-mail','receive-mail-many','receive-mail-many-resume','receive-many','receive-resume','receive-many-resume','receive-mail-resume','send-mail','send','batch','batch-mail','receive-pfile'):p.error('Invalid action')
+    if args.action not in ('receive','receive-in','receive-mail','receive-mail-many','receive-mail-many-resume','receive-many','receive-resume','receive-many-resume','receive-mail-resume','send-mail','send','batch','batch-mail','receive-pfile','receive-pfile-bin','send-pfile-bin'):p.error('Invalid action')
     if protocol!='z' and args.action not in ('receive-in','receive-many','send','batch','receive-mail','receive-mail-many','send-mail','batch-mail','receive-pfile'):p.error('Unsupported protocol action')
     c=(MailConnector if args.action in ('receive-mail','receive-mail-many','receive-mail-many-resume','receive-mail-resume','send-mail','batch-mail') else LineConnector).__new__(MailConnector if args.action in ('receive-mail','receive-mail-many','receive-mail-many-resume','receive-mail-resume','send-mail','batch-mail') else LineConnector);c.protocol=LocalProtocol()
     if args.action in ('receive-mail','receive-mail-many','receive-mail-many-resume','receive-mail-resume','send-mail','batch-mail'):c.protocol=MailProtocol(c.protocol)
@@ -121,7 +156,7 @@ def main():
     try:
         if not 1<=args.timeout<=3600:raise TransferFailure('Invalid timeout')
         c.protocol.send(f'IDLE {args.timeout}')
-        if args.action == 'receive-pfile':
+        if args.action in ('receive-pfile', 'receive-pfile-bin', 'send-pfile-bin'):
             if protocol not in ('z', 'x', 'y', 's', 'k'):
                 raise TransferFailure('Unsupported personal receive protocol')
             receive_personal(c, args, protocol)

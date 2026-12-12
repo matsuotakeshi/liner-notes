@@ -1,0 +1,24 @@
+#ifndef TERMINAL_CHARSET_H
+#define TERMINAL_CHARSET_H
+#include <stddef.h>
+
+#include "terminal_encoding.h"
+
+typedef struct {
+    TerminalEncoding encoding;
+    void *input,*output;
+    unsigned char pending[3];
+    unsigned used,needed;
+    int rejected;
+} TerminalCharset;
+
+const char *terminal_encoding_name(TerminalEncoding);
+int terminal_encoding_parse(const char *,TerminalEncoding *);
+int terminal_charset_set(TerminalCharset *,TerminalEncoding);
+void terminal_charset_reset(TerminalCharset *);
+void terminal_charset_close(TerminalCharset *);
+/* Return UTF-8 length (possibly zero while assembling one character), or -1. */
+int terminal_charset_byte(TerminalCharset *,unsigned char,unsigned char out[8]);
+/* Convert one non-ASCII UTF-8 character, advancing past the consumed bytes. */
+size_t terminal_charset_print(TerminalCharset *,const unsigned char **,size_t *,unsigned char out[8]);
+#endif

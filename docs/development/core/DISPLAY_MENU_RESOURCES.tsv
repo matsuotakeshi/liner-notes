@@ -1,0 +1,1225 @@
+表示ID	相対パスまたはカタログ項目	Cの直接参照（定義表を除く）	rtbbs	mmm	mash	ktbbs	big-model	wani-bbs	net-cock	vs	wwiv	erika-k
+DISPLAY_BANNER	banner.txt	session_classic.c, session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BIRTHDAY	birthday.txt	session_auth.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_CALL_RESULT	chat/call-result.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_CHAT_JOINED	chat/joined.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHAT_LEFT	chat/left.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_CHAT_MEMO_PROMPT	chat/memo-prompt.txt	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_CHAT_MUTED	chat/muted.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_CHAT_RECEIVE	chat/private-reception.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_KICK_RESULT	chat/removal-result.txt	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_CHAT_SETTINGS_END	chat/settings-end.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_CHAT_SPEECH	chat/speech.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SYSOP_CALL	chat/sysop-call.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WIRE_IN	chat/wire-in.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WIRE_OUT	chat/wire-out.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_EDIT_TEXT	editor/body-guide.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_DRAFT_HINT_TEXT	editor/draft-guide.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_DRAFT_TITLE_TEXT	editor/draft-list-title.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_EDITOR_EXISTING_LINE	editor/existing-line.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ACTIVITY	errors.txt#GUIDE_RT_ERR_ACTIVITY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ADMIN	errors.txt#GUIDE_RT_ERR_ADMIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_STORAGE	errors.txt#GUIDE_RT_ERR_APPLICATION_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_VALUE	errors.txt#GUIDE_RT_ERR_APPLICATION_VALUE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_VALUES	errors.txt#GUIDE_RT_ERR_APPLICATION_VALUES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ARTICLE	errors.txt#GUIDE_RT_ERR_ARTICLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUTH	errors.txt#GUIDE_RT_ERR_AUTH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BINARY_NEGOTIATION	errors.txt#GUIDE_RT_ERR_BINARY_NEGOTIATION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD	errors.txt#GUIDE_RT_ERR_BOARD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_ACCESS	errors.txt#GUIDE_RT_ERR_BOARD_ACCESS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_INFO_LIMIT	errors.txt#GUIDE_RT_ERR_BOARD_INFO_LIMIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_NOT_EMPTY	errors.txt#GUIDE_RT_ERR_BOARD_NOT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_NUMBER	errors.txt#GUIDE_RT_ERR_BOARD_NUMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_POLICY	errors.txt#GUIDE_RT_ERR_BOARD_POLICY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BODY	errors.txt#GUIDE_RT_ERR_BODY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BODY_QUOTA	errors.txt#GUIDE_RT_ERR_BODY_QUOTA	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BUSY	errors.txt#GUIDE_RT_ERR_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CATALOG	errors.txt#GUIDE_RT_ERR_CATALOG	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CATALOG_SYNTAX	errors.txt#GUIDE_RT_ERR_CATALOG_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHAT_MEMBER	errors.txt#GUIDE_RT_ERR_CHAT_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_NO_NEXT	errors.txt#GUIDE_RT_ERR_CHECK_NO_NEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_SYNTAX	errors.txt#GUIDE_RT_ERR_CHECK_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_UNFINISHED	errors.txt#GUIDE_RT_ERR_CHECK_UNFINISHED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_COMMAND	errors.txt#GUIDE_RT_ERR_COMMAND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_DENIED	errors.txt#GUIDE_RT_ERR_CONFERENCE_DENIED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_EXISTS	errors.txt#GUIDE_RT_ERR_CONFERENCE_EXISTS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_EXPIRED	errors.txt#GUIDE_RT_ERR_CONFERENCE_EXPIRED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_INPUT	errors.txt#GUIDE_RT_ERR_CONFERENCE_INPUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_LOGIN	errors.txt#GUIDE_RT_ERR_CONFERENCE_LOGIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_MISSING	errors.txt#GUIDE_RT_ERR_CONFERENCE_MISSING	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_STORAGE	errors.txt#GUIDE_RT_ERR_CONFERENCE_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_SYNTAX	errors.txt#GUIDE_RT_ERR_CONFERENCE_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_UNAVAILABLE	errors.txt#GUIDE_RT_ERR_CONFERENCE_UNAVAILABLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTION	errors.txt#GUIDE_RT_ERR_CONNECTION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTION_REPORT	errors.txt#GUIDE_RT_ERR_CONNECTION_REPORT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_BUSY	errors.txt#GUIDE_RT_ERR_CONNECTOR_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_EDITOR_STATE	errors.txt#GUIDE_RT_ERR_CONNECTOR_EDITOR_STATE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_UPDATE_SYNTAX	errors.txt#GUIDE_RT_ERR_CONNECTOR_UPDATE_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_VIEW_SYNTAX	errors.txt#GUIDE_RT_ERR_CONNECTOR_VIEW_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONTROL	errors.txt#GUIDE_RT_ERR_CONTROL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CURRENT	errors.txt#GUIDE_RT_ERR_CURRENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CURSOR	errors.txt#GUIDE_RT_ERR_CURSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DISABLED	errors.txt#GUIDE_RT_ERR_DISABLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT	errors.txt#GUIDE_RT_ERR_DRAFT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_CONFLICT	errors.txt#GUIDE_RT_ERR_DRAFT_CONFLICT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_LINE	errors.txt#GUIDE_RT_ERR_DRAFT_LINE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_REVISION	errors.txt#GUIDE_RT_ERR_DRAFT_REVISION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EMPTY	errors.txt#GUIDE_RT_ERR_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EXTENDED	errors.txt#GUIDE_RT_ERR_EXTENDED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EXTRAS	errors.txt#GUIDE_RT_ERR_EXTRAS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FEATURE_DISABLED	errors.txt#GUIDE_RT_ERR_FEATURE_DISABLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FIND	errors.txt#GUIDE_RT_ERR_FIND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FULL	errors.txt#GUIDE_RT_ERR_FULL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_GAME	errors.txt#GUIDE_RT_ERR_GAME	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_GAME_BUSY	errors.txt#GUIDE_RT_ERR_GAME_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_HIDDEN	errors.txt#GUIDE_RT_ERR_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_IMPORTED	errors.txt#GUIDE_RT_ERR_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LATER	errors.txt#GUIDE_RT_ERR_LATER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LEGACY_CAPACITY	errors.txt#GUIDE_RT_ERR_LEGACY_CAPACITY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_DENIED	errors.txt#GUIDE_RT_ERR_LINK_DENIED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_PREDECESSOR	errors.txt#GUIDE_RT_ERR_LINK_PREDECESSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_STORAGE	errors.txt#GUIDE_RT_ERR_LINK_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_SYNTAX	errors.txt#GUIDE_RT_ERR_LINK_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LOGIN	errors.txt#GUIDE_RT_ERR_LOGIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LOGOUT	errors.txt#GUIDE_RT_ERR_LOGOUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER	errors.txt#GUIDE_RT_ERR_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBERS	errors.txt#GUIDE_RT_ERR_MEMBERS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_STATE	errors.txt#GUIDE_RT_ERR_MEMBER_STATE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_STORAGE	errors.txt#GUIDE_RT_ERR_MEMBER_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOD_STORAGE	errors.txt#GUIDE_RT_ERR_MOD_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOD_UNCERTAIN	errors.txt#GUIDE_RT_ERR_MOD_UNCERTAIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOVE_TARGET	errors.txt#GUIDE_RT_ERR_MOVE_TARGET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NAME	errors.txt#GUIDE_RT_ERR_NAME	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NEIGHBOUR	errors.txt#GUIDE_RT_ERR_NEIGHBOUR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NO_UNDO	errors.txt#GUIDE_RT_ERR_NO_UNDO	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NUMBER	errors.txt#GUIDE_RT_ERR_NUMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_OWNER	errors.txt#GUIDE_RT_ERR_OWNER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PAGER_SIZE	errors.txt#GUIDE_RT_ERR_PAGER_SIZE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PARENT	errors.txt#GUIDE_RT_ERR_PARENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD	errors.txt#GUIDE_RT_ERR_PASSWORD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_CHANGE	errors.txt#GUIDE_RT_ERR_PASSWORD_CHANGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_MISMATCH	errors.txt#GUIDE_RT_ERR_PASSWORD_MISMATCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_UNCHANGED	errors.txt#GUIDE_RT_ERR_PASSWORD_UNCHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_POST	errors.txt#GUIDE_RT_ERR_POST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PREFS	errors.txt#GUIDE_RT_ERR_PREFS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE	errors.txt#GUIDE_RT_ERR_PROFILE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_FIELD	errors.txt#GUIDE_RT_ERR_PROFILE_FIELD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_TEXT	errors.txt#GUIDE_RT_ERR_PROFILE_TEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_VALUE	errors.txt#GUIDE_RT_ERR_PROFILE_VALUE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROTECTED	errors.txt#GUIDE_RT_ERR_PROTECTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROTOCOL_SINGLE	errors.txt#GUIDE_RT_ERR_PROTOCOL_SINGLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REGISTRATION_CLOSED	errors.txt#GUIDE_RT_ERR_REGISTRATION_CLOSED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_RELATIVE_DISTANCE	errors.txt#GUIDE_RT_ERR_RELATIVE_DISTANCE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REPLY	errors.txt#GUIDE_RT_ERR_REPLY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REVOKED	errors.txt#GUIDE_RT_ERR_REVOKED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_RIGHTS	errors.txt#GUIDE_RT_ERR_RIGHTS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEARCH_CURSOR	errors.txt#GUIDE_RT_ERR_SEARCH_CURSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEARCH_QUERY	errors.txt#GUIDE_RT_ERR_SEARCH_QUERY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEEN	errors.txt#GUIDE_RT_ERR_SEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SETTINGS_STORAGE	errors.txt#GUIDE_RT_ERR_SETTINGS_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_STORAGE	errors.txt#GUIDE_RT_ERR_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SYSOP	errors.txt#GUIDE_RT_ERR_SYSOP	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SYSOP_MAIL	errors.txt#GUIDE_RT_ERR_SYSOP_MAIL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TITLE	errors.txt#GUIDE_RT_ERR_TITLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TRANSFER_UNAVAILABLE	errors.txt#GUIDE_RT_ERR_TRANSFER_UNAVAILABLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TREE	errors.txt#GUIDE_RT_ERR_TREE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_UI_SELECTION	errors.txt#GUIDE_RT_ERR_UI_SELECTION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_UNCERTAIN	errors.txt#GUIDE_RT_ERR_UNCERTAIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_USERLOG	errors.txt#GUIDE_RT_ERR_USERLOG	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_V3	errors.txt#GUIDE_RT_ERR_V3	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_V4	errors.txt#GUIDE_RT_ERR_V4	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_WAIT	errors.txt#GUIDE_RT_ERR_WAIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_WITHDRAWN	errors.txt#GUIDE_RT_ERR_WITHDRAWN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_FILE_DETAIL	files/detail.txt	session_vault.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
+DISPLAY_GOODBYE	goodbye.txt	session_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GREETING_00	greeting-00.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_01	greeting-01.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_02	greeting-02.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_03	greeting-03.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_04	greeting-04.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_05	greeting-05.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_06	greeting-06.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_07	greeting-07.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_08	greeting-08.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_09	greeting-09.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_10	greeting-10.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_11	greeting-11.txt	session_auth.c	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)	共通(06)
+DISPLAY_GREETING_12	greeting-12.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_13	greeting-13.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_14	greeting-14.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_15	greeting-15.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_16	greeting-16.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_17	greeting-17.txt	session_auth.c	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)	共通(12)
+DISPLAY_GREETING_18	greeting-18.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_19	greeting-19.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_20	greeting-20.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_21	greeting-21.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_22	greeting-22.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_GREETING_23	greeting-23.txt	session_auth.c	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)	共通(18)
+DISPLAY_RT_CHECK_AUTOMATIC	guides/check-automatic.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_CHECK_MANUAL	guides/check-manual.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_VBOARDS_HINT	guides/file-boards.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_VCATEGORIES_HINT	guides/file-categories.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_VAUDIT_HINT	guides/file-history.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ROLE_ADMIN_TEXT	guides/role-admin.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TOPIC_ACTIONS	guides/topic-command.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TOPIC_NEXT_ALL	guides/topic-next-history.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TOPIC_NEXT	guides/topic-next.txt	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_HEADING_ERIKA_K_ACCESS_LOG	headings/erika-k-access-log.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_PROFILE_MEMBER_HEADING	headings/member-profile.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_HEADING_NET_COCK_INBOX	headings/net-cock-inbox.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD	headings/net-cock-net-cock-program-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HEADING_NET_COCK_SENT_MAIL	headings/net-cock-sent-mail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS	headings/wwiv-wwiv-today-s-connections.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_HELP_ACCOUNT	help/account.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN_BOARDS	help/admin-boards.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN_CONNECTIONS	help/admin-connections.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN_FILES	help/admin-files.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN_MEMBERS	help/admin-members.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN_STORAGE	help/admin-storage.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN	help/admin.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_CHAT	help/chat.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_NET_COMMAND_HELP	help/command-mode.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_HELP_CONTENT	help/content.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VS_DIRECT_HELP	help/direct-write.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_HELP_DRAFT	help/draft.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_EDITOR	help/editor.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_FILES	help/files.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_GATHER	help/gather.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_INDEX	help/index.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_LINECONF	help/lineconf.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_MAIL	help/mail.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_POST	help/post.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_PROFILE	help/profile.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_READ	help/read.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MMM_SETTINGS_HELP	help/settings-commands.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_HELP_SETTINGS	help/settings.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_SIGOP	help/sigop.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_TOPIC_HELP	help/topic.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TRAVERSAL_HELP	help/traversal.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_vs.c	―	―	―	UI	UI	―	―	UI	―	UI
+DISPLAY_RTBBS_HELP_UNKNOWN	help/unknown.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_SELECT_TEXT	lists/actions-audit-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_FILE_SELECT_TEXT	lists/actions-file-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBER_SELECT_TEXT	lists/actions-member-select.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_READ_ARTICLE_TEXT	lists/actions-read-article.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_SELECT_BOARD_TEXT	lists/actions-select-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_APPLICATIONS_ROW	lists/application-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_APPLICATIONS_FOOTER	lists/applications-footer.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_APPLICATIONS_HEADING	lists/applications-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ARTICLE_LIST_ROW	lists/article-row.txt	session_display.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_ARTICLE_LIST_FOOTER	lists/articles-footer.txt	session_display.c	共通	共通	共通	共通	UI	UI	UI	UI	UI	共通
+DISPLAY_ARTICLE_LIST_HEADING	lists/articles-heading.txt	session_display.c, session_wani_bbs.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_MAIL_FILES_ROW	lists/attachment-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_FILES_FOOTER	lists/attachments-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_FILES_HEADING	lists/attachments-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_AUDIT_NAV_TEXT	lists/audit-navigation.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_NOTE_ROW_TEXT	lists/base-note-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VS_BATCH_FILE	lists/batch-file.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_BATCH_STATUS_ROW	lists/batch-status-row.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_BATCH_STATUS	lists/batch-status.txt	session_net_cock.c, session_transfer.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_BOARD_LIST_ROW	lists/board-row.txt	session_display.c	UI	共通	共通	UI	UI	共通	UI	共通	UI	UI
+DISPLAY_BOARD_LIST_FOOTER	lists/boards-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_BOARD_LIST_HEADING	lists/boards-heading.txt	session_display.c	UI	共通	共通	共通	UI	共通	UI	UI	UI	UI
+DISPLAY_CONFERENCE_EMPTY	lists/conference-empty.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_LINE_ROW	lists/conference-line-row.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_LINES_MORE	lists/conference-lines-more.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_ROOM_ROW	lists/conference-room-row.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_ROOMS_MORE	lists/conference-rooms-more.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIRECTORIES_FOOTER	lists/directories-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_DIRECTORIES_HEADING	lists/directories-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_DIRECTORIES_ROW	lists/directory-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_VAULT_AUDIT_FOOTER	lists/file-audit-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_AUDIT_HEADING	lists/file-audit-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_AUDIT_ROW	lists/file-audit-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_FOOTER	lists/file-boards-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_HEADING	lists/file-boards-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_BOARDS_ROW	lists/file-boards-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_FOOTER	lists/file-categories-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_HEADING	lists/file-categories-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_CATEGORIES_ROW	lists/file-categories-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_FILES_ROW	lists/file-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_FILES_FOOTER	lists/files-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_FILES_HEADING	lists/files-heading.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	UI	UI	共通
+DISPLAY_MAIL_LIST_FOOTER	lists/mail-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MAIL_LIST_HEADING	lists/mail-heading.txt	session_display.c	UI	共通	共通	共通	共通	UI	共通	UI	共通	UI
+DISPLAY_MAIL_LIST_ROW	lists/mail-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PROFILE_MEMBER_ROW	lists/member-profile-row.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PROFILE_MEMBER_FIELD	lists/member-profile-value.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_NEXT_PAGE_TEXT	lists/more-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_REPORT_NEXT_TEXT	lists/more-results.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VS_SCAN_TARGET_ROW	lists/news-target.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_ONLINE_END	lists/online-end.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ONLINE_HEADING	lists/online-heading.txt	session_chat.c, session_mmm_services.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_ONLINE_ROW	lists/online-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WWIV_BATCH_ROW	lists/pds-batch-row.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_WWIV_BATCH_TOTAL	lists/pds-batch-total.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_PEER_ROW	lists/peer-row.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PEERS_FOOTER	lists/peers-footer.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PEERS_HEADING	lists/peers-heading.txt	session_display.c	―	―	―	―	UI	―	UI	UI	―	UI
+DISPLAY_PROFILE_FIELD_ROW	lists/profile-field.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PERSONAL_SCAN_ROW	lists/scan-board-entry.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BIG_SCAN_DEFAULT	lists/scan-default.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_SCAN_EMPTY	lists/scan-empty.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_SCAN_FOOTER	lists/scan-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_HEADING	lists/scan-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERIKA_SCAN_ROW	lists/scan-order-row.txt	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_SCAN_ROW	lists/scan-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SCAN_BOARD_TARGET	lists/scan-target.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_NET_SUBSCRIBE_CURRENT	lists/subscription-current.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_SUBSCRIPTION_ROW	lists/subscription-row.txt	session_big_model.c, session_net_cock.c, session_wani_bbs.c	―	―	―	―	UI	UI	UI	―	―	―
+DISPLAY_NET_SUBSCRIBE_HEADING	lists/subscriptions-heading.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_WANI_TOPIC_EMPTY	lists/topic-empty.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_TOPIC_ENTRY	lists/topic-entry.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	UI	共通	共通
+DISPLAY_WANI_TOPIC_HEADING	lists/topic-heading.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_MORE	lists/topic-more.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_NET_TOPIC_ROW	lists/topic-row.txt	session_net_cock.c	―	―	―	―	―	UI	UI	―	―	―
+DISPLAY_WANI_TOPIC_ROW	lists/topic-row.txt	session_wani_bbs.c	―	―	―	―	―	UI	UI	―	―	―
+DISPLAY_TREE_FOOTER	lists/tree-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TREE_HEADING	lists/tree-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TREE_ROW	lists/tree-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_UI_CHOICE_ROW	lists/ui-choice.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ADMIN_APPLICATION_DELETE	menus/admin-application-delete.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_BOARD_CASCADE	menus/admin-board-cascade.txt	session_board.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_BOARD_DELETE	menus/admin-board-delete.txt	session_board.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_CONTROL_RESULT	menus/admin-control-result.txt	session_display.c, session_results.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DISCONNECT_CONFIRM	menus/admin-disconnect-confirm.txt	session_display.c, session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_MEMBER_DELETE	menus/admin-member-delete.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_MEMBER_REJECT	menus/admin-member-reject.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_SHUTDOWN_CONFIRM	menus/admin-shutdown-confirm.txt	session_display.c, session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ADMIN_MENU	menus/admin.txt	session_display.c, session_mmm.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_APPLICATION_CONFIRM	menus/application-confirm.txt	session_auth.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_APPLICATION_REVIEW	menus/application-review.txt	session_auth.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_ARTICLE_BOARD	menus/article-board.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_EDIT_ARTICLE_HEADER	menus/article-edit.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_READ_ID	menus/article-id.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_ARTICLE_INDEX_PROMPT	menus/article-index-prompt.txt	session_mmm.c	―	―	―	UI	UI	―	―	―	―	UI
+DISPLAY_ARTICLE_INDEX_MENU	menus/article-index.txt	session_erika_k.c, session_mmm.c, session_wani_bbs.c, session_wwiv.c	―	UI	UI	UI	―	―	―	―	―	UI
+DISPLAY_READER_MORE	menus/article-more.txt	session_big_model.c, session_display.c, session_ktbbs.c, session_output.c, session_wwiv.c	UI	―	―	UI	UI	―	―	―	UI	―
+DISPLAY_EDIT_ARTICLE_OWNER	menus/article-owner.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDIT_ARTICLE_TITLE	menus/article-title.txt	session_classic.c, session_net_cock.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_WITHDRAW_CONFIRM	menus/article-withdraw.txt	session_classic.c, session_ktbbs.c	UI	―	―	UI	―	―	―	―	―	―
+DISPLAY_DIALOG_AUTHOR	menus/author-search.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BATCH_CLEAR	menus/batch-clear.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BATCH_COPY	menus/batch-copy.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BATCH_FILE_ID	menus/batch-file-id.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BATCH_MATCH	menus/batch-match.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BIG_MAIN_GUIDE	menus/big-main-guide.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_SETTINGS_GUIDE	menus/big-settings-guide.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BOARD_ENTER_HEADING	menus/board-enter-heading.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_VS_PREFERENCES_PROMPT	menus/board-preferences-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_BOARD_PREFS	menus/board-preferences.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_BOARD_AREA_PROMPT	menus/board-prompt.txt	session_mmm.c, session_vs.c	―	―	―	UI	UI	―	―	UI	―	UI
+DISPLAY_BOARD_SELECT_PROMPT	menus/board-select-prompt.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c	―	―	―	UI	UI	―	UI	UI	―	UI
+DISPLAY_BOARD_MENU	menus/board.txt	session_erika_k.c, session_mmm.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	―	UI	―	UI
+DISPLAY_BOARD_LIST	menus/boards.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wani_bbs.c	―	UI	UI	UI	UI	UI	UI	UI	―	UI
+DISPLAY_NET_BOARDS_CATEGORY	menus/category-boards.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_CHAT_CATEGORY	menus/category-chat.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_MAIL_CATEGORY	menus/category-mail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_REGISTRATION_CATEGORY	menus/category-registration.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_CHARSET_HELP	menus/charset-help.txt	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHARSET_LIST	menus/charset-list.txt	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHAT_PROMPT	menus/chat-prompt.txt	session_chat.c, session_mmm.c, session_net_cock.c, session_vs.c	UI	―	―	UI	UI	―	UI	UI	―	UI
+DISPLAY_DIALOG_CHAT_ROOM	menus/chat-room-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_CHAT_ROOM_MENU	menus/chat-room.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_CHAT_MENU	menus/chat.txt	session_chat.c, session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_NET_CHILD_BOARDS	menus/child-boards.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_MASH_COMMAND_LIST	menus/command-list.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_COMMAND_PROMPT	menus/command-prompt.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_DELETE_CONFIRM	menus/delete-confirm.txt	session_erika_k.c, session_net_cock.c, session_vs.c, session_wwiv.c	―	―	―	―	―	―	UI	UI	UI	UI
+DISPLAY_VS_POST_BOARD_PROMPT	menus/direct-board-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POST_PARENT_PROMPT	menus/direct-reply-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_DIRECT_PROMPT	menus/direct-write-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_DIRECT_MENU	menus/direct-write.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_WANI_DIRECTORY_PROMPT	menus/directory-prompt.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_EDITOR_BODY_PROMPT	menus/editor-body-prompt.txt	session_display.c, session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_output.c, session_wwiv.c	UI	―	―	UI	―	―	UI	―	UI	UI
+DISPLAY_EDITOR_CANCEL_PROMPT	menus/editor-cancel-prompt.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_EDITOR_CLEAR_BUFFER	menus/editor-clear-buffer.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_CLEAR_CHOICE	menus/editor-clear-choice.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_CONFIRM_PROMPT	menus/editor-confirm-prompt.txt	session_display.c, session_editor.c, session_net_cock.c, session_vs.c	UI	―	―	―	―	―	UI	UI	―	―
+DISPLAY_EDITOR_CONFIRM	menus/editor-confirm.txt	session_display.c, session_net_cock.c, session_vs.c	―	―	―	―	―	―	UI	UI	―	―
+DISPLAY_EDITOR_MEMO_PROMPT	menus/editor-memo-prompt.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_EDITOR_MODE	menus/editor-mode.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_PROMPT	menus/editor-prompt.txt	session_display.c, session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	―	―	UI	―	UI	UI	UI	UI	UI
+DISPLAY_EDITOR_RETRY_CONFIRM	menus/editor-retry-confirm.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_SEARCH_PROMPT	menus/editor-search-prompt.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_TITLE_CONFIRM	menus/editor-title-confirm.txt	session_display.c, session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_EDITOR_TITLE_PROMPT	menus/editor-title-prompt.txt	session_display.c, session_erika_k.c, session_net_cock.c	―	―	―	―	―	―	UI	―	―	UI
+DISPLAY_EDITOR_HELP	menus/editor.txt	session_display.c, session_erika_k.c, session_ktbbs.c, session_mmm_menu.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	―	UI	―	UI	―	UI	―	UI	UI	UI
+DISPLAY_KT_ENTER_PROMPT	menus/enter-prompt.txt	session_mmm.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_ENTER_MENU	menus/enter.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_EXIT_CONFIRM	menus/exit-confirm.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EXTENSIONS_PROMPT	menus/extensions-prompt.txt	session_mmm.c	―	―	―	UI	UI	―	―	―	―	―
+DISPLAY_EXTENSIONS_MENU	menus/extensions.txt	session_big_model.c, session_ktbbs.c	―	―	―	UI	UI	―	UI	―	―	―
+DISPLAY_NET_EXTENSIONS	menus/extensions.txt	session_net_cock.c	―	―	―	UI	UI	―	UI	―	―	―
+DISPLAY_FILE_ACTION	menus/file-action.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_FILE_BATCH_PROMPT	menus/file-batch-prompt.txt	session_net_cock.c, session_vs.c, session_wwiv.c	―	―	―	―	―	―	UI	UI	UI	―
+DISPLAY_FILE_BATCH_MENU	menus/file-batch.txt	session_net_cock.c, session_output.c, session_vs.c, session_wwiv_pds.c	UI	―	―	―	―	―	UI	UI	UI	―
+DISPLAY_FILE_BOARD_GUIDE_EDIT	menus/file-board-guide-edit.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_FILE_BOARD	menus/file-board.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_FILE_DELETE	menus/file-delete.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_FILE_DESCRIPTION	menus/file-description.txt	session_net_cock.c, session_output.c	UI	―	―	―	―	―	UI	―	―	―
+DISPLAY_KT_FILE_ID	menus/file-download.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_VS_FINDER_PROMPT	menus/file-finder-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_FILE_FINDER	menus/file-finder.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_FILE_ID_PROMPT	menus/file-id-prompt.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_KT_FILE_NEWS	menus/file-news.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_FILE_TEXT	menus/file-search.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_FILE_UPLOAD	menus/file-upload.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_FILES_MENU	menus/files.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv_pds.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_GAME_EMPTY	menus/game-empty.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GAME_PROMPT	menus/game-prompt.txt	session_mmm.c, session_net_cock.c, session_output.c, session_vs.c	UI	―	―	UI	UI	―	UI	UI	―	UI
+DISPLAY_GAME_ROW	menus/game-row.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GAMES_MENU	menus/games.txt	session_display.c, session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_GATHER_MORE	menus/gather-more.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GATHER_PROMPT	menus/gather-prompt.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_HANDLE	menus/handle-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ID_PROMPT	menus/id-prompt.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	―	―	―	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_KT_LIST_START	menus/list-start.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_LN_VAULT	menus/ln-files.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_HINT	menus/ln-hint.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_MAIL	menus/ln-mail.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LN_GENERAL	menus/ln-services.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_LOGIN_ADMIN	menus/login-admin.txt	session_auth.c, session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DATE	menus/mail-date.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_MAIL_DELETE_CONFIRM	menus/mail-delete-confirm.txt	session_ktbbs.c	UI	―	―	UI	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DELETE	menus/mail-delete-confirm.txt	session_mail.c	UI	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_MAIL_LIST	menus/mail-list.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_MAIL_PROMPT	menus/mail-prompt.txt	session_mail.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	UI	―	―	UI	UI	―	UI	UI	UI	UI
+DISPLAY_RTBBS_MAIL_TO	menus/mail-recipient.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_SUBJECT	menus/mail-subject.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_MAIL_TO	menus/mail-to.txt	session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_wwiv.c	―	―	―	UI	―	―	UI	―	UI	UI
+DISPLAY_MAIL_MENU	menus/mail.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	―	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_MAIN_PROMPT	menus/main-prompt.txt	session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	―	―	―	UI	UI	―	UI	UI	UI	UI
+DISPLAY_MAIN_MENU	menus/main.txt	session_display.c, session_erika_k.c, session_mmm.c, session_net_cock.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_MANAGE_PROMPT	menus/manage-prompt.txt	session_mmm.c, session_net_cock.c, session_vs.c	―	―	―	UI	UI	―	UI	UI	―	UI
+DISPLAY_MANAGEMENT_MENU	menus/management.txt	session_display.c, session_mmm_services.c, session_wani_bbs.c	共通	UI	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MEMBER_RETIRE_CONFIRM	menus/member-retire-confirm.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_MEMO	menus/memo-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_MENU_MODE	menus/menu-mode.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_NEWS_CONTINUE	menus/news-continue.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_DIALOG_NEWS_DATE	menus/news-date.txt	session_big_model.c, session_classic.c, session_ktbbs.c, session_wwiv.c	UI	―	―	UI	UI	―	―	―	UI	―
+DISPLAY_VS_NEWS_ORDER	menus/news-order.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER_DATE_PROMPT	menus/news-pointer-date-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER_DATE	menus/news-pointer-date.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER_PROMPT	menus/news-pointer-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER	menus/news-pointer.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_NEWS_PROMPT	menus/news-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_NEWS_MENU	menus/news-reader.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_NEWS_MENU	menus/news.txt	session_ktbbs.c, session_mmm.c, session_wwiv.c	―	UI	UI	UI	UI	―	―	―	―	―
+DISPLAY_MASH_ONLINE_PROMPT	menus/online-prompt.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_MASH_ONLINE_MENU	menus/online.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_DIALOG_PAGE_ROWS	menus/page-rows.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_PASSWORD_PROMPT	menus/password-prompt.txt	session_display.c, session_erika_k.c, session_mmm.c, session_output.c	UI	UI	UI	UI	共通	共通	共通	共通	共通	UI
+DISPLAY_TALK_BLOCKED	menus/private-talk-blocked.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TALK_PROMPT	menus/private-talk-prompt.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TALK_SELECT	menus/private-talk-select.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROFILE_FIELD_INPUT	menus/profile-field-input.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROFILE_NEXT_INPUT	menus/profile-next-input.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_PROFILE	menus/profile-prompt.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROFILE_TARGET_INPUT	menus/profile-target-input.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROFILE_VALUE_INPUT	menus/profile-value-input.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROFILE_MENU	menus/profile.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_PROTOCOL_CHOICES	menus/protocol-choices.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_PROTOCOL_PROMPT	menus/protocol-prompt.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_READ_START_PROMPT	menus/read-start-prompt.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
+DISPLAY_KT_READ_START	menus/read-start.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_READER_PROMPT	menus/reader-prompt.txt	session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	―	―	―	UI	UI	―	UI	UI	UI	UI
+DISPLAY_READER_MENU	menus/reader.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	―	UI	UI	UI	UI
+DISPLAY_REGISTER_ID_PROMPT	menus/register-id-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_REGISTRATION_HINT	menus/registration-hint.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_KT_REPLY_ID	menus/reply-id.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_SCAN_CONTINUE	menus/scan-continue.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_SEARCH_KIND	menus/search-kind.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_SEARCH_TEXT	menus/search-text.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_SETTINGS_PROMPT	menus/settings-prompt.txt	session_mmm.c	―	―	―	UI	UI	―	―	―	―	UI
+DISPLAY_RT_SETTINGS_SUMMARY	menus/settings-summary.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_SETTINGS_MENU	menus/settings.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
+DISPLAY_SIGN_IN_MENU	menus/sign-in.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_wani_bbs.c, session_wwiv.c	―	―	―	UI	UI	UI	UI	―	UI	UI
+DISPLAY_RT_MENU_SIGOP_HINT	menus/sigop-hint.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_SIGOP_MENU	menus/sigop.txt	session_display.c, session_mmm.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_NET_SUBSCRIBE_PROMPT	menus/subscription-prompt.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_CONFERENCE_PROMPT	menus/talk-prompt.txt	session_mmm.c	共通	共通	共通	UI	共通	共通	共通	共通	共通	UI
+DISPLAY_TALK_MENU	menus/talk.txt	session_mmm.c, session_mmm_conference.c	共通	UI	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BIG_TELEGRAM_RECIPIENT	menus/telegram-destination.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_TELEGRAM_PROMPT	menus/telegram-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_KT_TELEGRAM_TO	menus/telegram-recipient.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_DIALOG_TELEGRAM_TEXT	menus/telegram-text.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c	―	―	―	UI	UI	―	―	―	―	UI
+DISPLAY_TELEGRAM_MENU	menus/telegram.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_MMM_TERMINAL_SIZE	menus/terminal-summary.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WANI_TOPIC_NUMBER	menus/topic-number.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_TEXT	menus/topic-text.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_TRANSFER_BATCH_RECEIVE_READY	menus/transfer-batch-receive-ready.txt	session_mmm.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_SEND_READY	menus/transfer-batch-send-ready.txt	session_mmm.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_KT_TRANSFER_DIRECTION	menus/transfer-direction.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_TRANSFER_FILENAME	menus/transfer-filename.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TRANSFER_PROTOCOL	menus/transfer-protocol.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TRANSFER_READY	menus/transfer-ready.txt	session_mmm.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_SIZE	menus/transfer-size.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TRANSFER_ZMODEM_READY	menus/transfer-zmodem-ready.txt	session_mmm.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRAVERSAL_PROMPT	menus/traversal-prompt.txt	session_mmm.c	―	―	―	UI	UI	―	―	―	―	―
+DISPLAY_UI_CHOICE_GUIDE	menus/ui-choice-guide.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_UI_HINT	menus/ui-hint.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_UI_CHOICES_HEADER	menus/ui-selection.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_VS_USER_PROMPT	menus/user-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VAULT_OPTIONS	menus/vault-board-options.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_SETTINGS	menus/vault-board-settings.txt	session_display.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_UPDATED	menus/vault-board-updated.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_DATE	menus/vault-date.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_DOWNLOAD	menus/vault-download.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_NEW_PASSWORD	menus/vault-new-password.txt	session_extended.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_PASSWORD	menus/vault-password.txt	session_extended.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_PROMPT	menus/vault-prompt.txt	session_mmm.c, session_net_cock.c, session_output.c, session_vs.c, session_wwiv.c	UI	―	―	UI	UI	―	UI	UI	UI	UI
+DISPLAY_VAULT_UPLOAD	menus/vault-upload.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_DELETE_ID	menus/withdraw-id.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_NET_PREVIEW_HEADING	menus/write-preview-heading.txt	session_display.c, session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_XMODEM_UPLOAD_HINT	menus/xmodem-upload-hint.txt	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_ERROR_ADMIN	messages.txt#ERROR_ADMIN	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERROR_COMMAND	messages.txt#ERROR_COMMAND	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERROR_FEATURE	messages.txt#ERROR_FEATURE	session_display.c, session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERROR_LOGIN	messages.txt#ERROR_LOGIN	session_display.c, session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_ACCOUNT_ID	messages.txt#GUIDE_ACCOUNT_ID	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_ADMIN_NOTICE	messages.txt#GUIDE_ADMIN_NOTICE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_ARTICLE_UPDATED	messages.txt#GUIDE_ARTICLE_UPDATED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BASE_INDEX	messages.txt#GUIDE_BASE_INDEX		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BASE_NOTE	messages.txt#GUIDE_BASE_NOTE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BATCH_EMPTY	messages.txt#GUIDE_BATCH_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BIG_EMPTY_PAGE	messages.txt#GUIDE_BIG_EMPTY_PAGE		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_EXPLORE	messages.txt#GUIDE_BIG_EXPLORE		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_HEADLINES	messages.txt#GUIDE_BIG_HEADLINES		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_NEXT_PAGE	messages.txt#GUIDE_BIG_NEXT_PAGE		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE	messages.txt#GUIDE_BIG_PAGE_UNAVAILABLE	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_RESERVED	messages.txt#GUIDE_BIG_RESERVED	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_ROOT	messages.txt#GUIDE_BIG_ROOT		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_SCAN_ALL	messages.txt#GUIDE_BIG_SCAN_ALL		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_SCAN_BOARD	messages.txt#GUIDE_BIG_SCAN_BOARD		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_SCAN_PAUSE	messages.txt#GUIDE_BIG_SCAN_PAUSE		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_SCAN_TREE	messages.txt#GUIDE_BIG_SCAN_TREE		―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BOARD_COLUMNS	messages.txt#GUIDE_BOARD_COLUMNS		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BOARD_EMPTY	messages.txt#GUIDE_BOARD_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BOARD_END	messages.txt#GUIDE_BOARD_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BODY_LIMIT	messages.txt#GUIDE_BODY_LIMIT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_BODY_REQUIRED	messages.txt#GUIDE_BODY_REQUIRED	session_erika_k.c, session_mmm.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_INVALID	messages.txt#GUIDE_CHARSET_INVALID	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_LOGIN	messages.txt#GUIDE_CHARSET_LOGIN	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RESET	messages.txt#GUIDE_CHARSET_RESET	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RESTORED	messages.txt#GUIDE_CHARSET_RESTORED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RESTORE_FAILED	messages.txt#GUIDE_CHARSET_RESTORE_FAILED	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_RETRY	messages.txt#GUIDE_CHARSET_RETRY	runtime.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_SAVED	messages.txt#GUIDE_CHARSET_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHARSET_SELECTED	messages.txt#GUIDE_CHARSET_SELECTED	runtime.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHAT_DISABLED	messages.txt#GUIDE_CHAT_DISABLED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHAT_INPUT	messages.txt#GUIDE_CHAT_INPUT	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHAT_PREF_SAVED	messages.txt#GUIDE_CHAT_PREF_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CHAT_UNAVAILABLE	messages.txt#GUIDE_CHAT_UNAVAILABLE	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_COMMAND_AMBIGUOUS	messages.txt#GUIDE_COMMAND_AMBIGUOUS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_COMMAND_UNKNOWN	messages.txt#GUIDE_COMMAND_UNKNOWN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_CONFERENCE_UNAVAILABLE	messages.txt#GUIDE_CONFERENCE_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_DENIED	messages.txt#GUIDE_DOOR_DENIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_EMPTY	messages.txt#GUIDE_DOOR_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_FAILED	messages.txt#GUIDE_DOOR_FAILED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_FULL	messages.txt#GUIDE_DOOR_FULL	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DOOR_UNKNOWN	messages.txt#GUIDE_DOOR_UNKNOWN	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DRAFT_EMPTY	messages.txt#GUIDE_DRAFT_EMPTY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DRAFT_MISSING	messages.txt#GUIDE_DRAFT_MISSING	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DRAFT_REMOVED	messages.txt#GUIDE_DRAFT_REMOVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DRAFT_RESUME	messages.txt#GUIDE_DRAFT_RESUME	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_DRAFT_SAVED	messages.txt#GUIDE_DRAFT_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_EARLIER_EMPTY	messages.txt#GUIDE_EARLIER_EMPTY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_EDIT_COMMANDS	messages.txt#GUIDE_EDIT_COMMANDS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_EDIT_FAILED	messages.txt#GUIDE_EDIT_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_ERIKA_BELL_OFF	messages.txt#GUIDE_ERIKA_BELL_OFF	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_BELL_ON	messages.txt#GUIDE_ERIKA_BELL_ON	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_CALL_REFRESH	messages.txt#GUIDE_ERIKA_CALL_REFRESH	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_DELIVERED	messages.txt#GUIDE_ERIKA_DELIVERED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_EMPTY_FORUM	messages.txt#GUIDE_ERIKA_EMPTY_FORUM		―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_EMPTY_INDEX	messages.txt#GUIDE_ERIKA_EMPTY_INDEX		―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_HISTORY_NEXT	messages.txt#GUIDE_ERIKA_HISTORY_NEXT	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_NEW_MAIL	messages.txt#GUIDE_ERIKA_NEW_MAIL	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_NOT_DELIVERED	messages.txt#GUIDE_ERIKA_NOT_DELIVERED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_PROFILE_CHANGED	messages.txt#GUIDE_ERIKA_PROFILE_CHANGED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_RATE_LIMIT	messages.txt#GUIDE_ERIKA_RATE_LIMIT	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_REFUSED	messages.txt#GUIDE_ERIKA_REFUSED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_REJECTED	messages.txt#GUIDE_ERIKA_REJECTED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_SCAN_ALL	messages.txt#GUIDE_ERIKA_SCAN_ALL	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_SCAN_COMPLETE	messages.txt#GUIDE_ERIKA_SCAN_COMPLETE	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_SCAN_ORDER	messages.txt#GUIDE_ERIKA_SCAN_ORDER	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_SCAN_SAVED	messages.txt#GUIDE_ERIKA_SCAN_SAVED	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_SETTINGS_SAVED	messages.txt#GUIDE_ERIKA_SETTINGS_SAVED	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_THREAD_EMPTY	messages.txt#GUIDE_ERIKA_THREAD_EMPTY		―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_THREAD_END	messages.txt#GUIDE_ERIKA_THREAD_END		―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_ERIKA_THREAD_SCAN	messages.txt#GUIDE_ERIKA_THREAD_SCAN		―	―	―	―	―	―	―	―	―	UI
+DISPLAY_GUIDE_EXPLORATION_SAVED	messages.txt#GUIDE_EXPLORATION_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILES_EMPTY	messages.txt#GUIDE_FILES_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_OPTIONS	messages.txt#GUIDE_FILE_BOARD_OPTIONS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_SETTINGS	messages.txt#GUIDE_FILE_BOARD_SETTINGS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_QUEUE_FULL	messages.txt#GUIDE_FILE_QUEUE_FULL	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_REMOVED	messages.txt#GUIDE_FILE_REMOVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_SELECTED	messages.txt#GUIDE_FILE_SELECTED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_INVALID_NUMBER	messages.txt#GUIDE_INVALID_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_KT_BOARDS	messages.txt#GUIDE_KT_BOARDS	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_CHAT	messages.txt#GUIDE_KT_CHAT	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_EMPTY	messages.txt#GUIDE_KT_EMPTY		―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_GAMES	messages.txt#GUIDE_KT_GAMES	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_INDEX	messages.txt#GUIDE_KT_INDEX	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_MAIL	messages.txt#GUIDE_KT_MAIL	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_PAGE_ERROR	messages.txt#GUIDE_KT_PAGE_ERROR	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_READ	messages.txt#GUIDE_KT_READ	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_REGISTRATION	messages.txt#GUIDE_KT_REGISTRATION	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_SETTINGS	messages.txt#GUIDE_KT_SETTINGS	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_TITLE	messages.txt#GUIDE_KT_TITLE		―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_LOGIN_REQUIRED	messages.txt#GUIDE_LOGIN_REQUIRED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_ATTACHMENTS_UPDATED	messages.txt#GUIDE_MAIL_ATTACHMENTS_UPDATED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DELETED	messages.txt#GUIDE_MAIL_DELETED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DRAFT_MISSING	messages.txt#GUIDE_MAIL_DRAFT_MISSING	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_DRAFT_SAVED	messages.txt#GUIDE_MAIL_DRAFT_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_EMPTY	messages.txt#GUIDE_MAIL_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NOTIFY_OFF	messages.txt#GUIDE_MAIL_NOTIFY_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NOTIFY_ON	messages.txt#GUIDE_MAIL_NOTIFY_ON	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS	messages.txt#GUIDE_MAIL_NO_ATTACHMENTS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_NO_UNREAD	messages.txt#GUIDE_MAIL_NO_UNREAD	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_RETRACTED	messages.txt#GUIDE_MAIL_RETRACTED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MAIL_SENT	messages.txt#GUIDE_MAIL_SENT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MANAGE_DENIED	messages.txt#GUIDE_MANAGE_DENIED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MANAGE_HELP	messages.txt#GUIDE_MANAGE_HELP	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_NUMBER	messages.txt#GUIDE_MASH_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_PROFILE	messages.txt#GUIDE_MASH_PROFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MASH_SITE_MENU	messages.txt#GUIDE_MASH_SITE_MENU	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MENU_MODE_SAVED	messages.txt#GUIDE_MENU_MODE_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_MESSAGE_UNAVAILABLE	messages.txt#GUIDE_MESSAGE_UNAVAILABLE	session_vs.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_GUIDE_MMM_HELPNAV	messages.txt#GUIDE_MMM_HELPNAV	session_mmm.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_NOTE_NOT_FOUND	messages.txt#GUIDE_NOTE_NOT_FOUND	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_NOTE_PAGE_EMPTY	messages.txt#GUIDE_NOTE_PAGE_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_NOTE_UNAVAILABLE	messages.txt#GUIDE_NOTE_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_NO_VISIBLE_ARTICLES	messages.txt#GUIDE_NO_VISIBLE_ARTICLES	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY_FAILED	messages.txt#GUIDE_PERSONAL_BINARY_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY_READY	messages.txt#GUIDE_PERSONAL_BINARY_READY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY_USAGE	messages.txt#GUIDE_PERSONAL_BINARY_USAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_CLEARED	messages.txt#GUIDE_PERSONAL_CLEARED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_COMMANDS	messages.txt#GUIDE_PERSONAL_COMMANDS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_FULL	messages.txt#GUIDE_PERSONAL_FULL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_HELP	messages.txt#GUIDE_PERSONAL_HELP	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_IMPORTED	messages.txt#GUIDE_PERSONAL_IMPORTED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED	messages.txt#GUIDE_PERSONAL_IMPORT_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_RECEIVED	messages.txt#GUIDE_PERSONAL_RECEIVED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_RECEIVE_FAILED	messages.txt#GUIDE_PERSONAL_RECEIVE_FAILED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_SAVED	messages.txt#GUIDE_PERSONAL_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_SEND_READY	messages.txt#GUIDE_PERSONAL_SEND_READY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_SENT	messages.txt#GUIDE_PERSONAL_SENT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PROFILE_EMPTY	messages.txt#GUIDE_PROFILE_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PROFILE_SAVED	messages.txt#GUIDE_PROFILE_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_ACTIVE	messages.txt#GUIDE_REG_ACTIVE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_AUTO	messages.txt#GUIDE_REG_AUTO	session_auth.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_CLOSED	messages.txt#GUIDE_REG_CLOSED	session_auth.c, session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_FAILED	messages.txt#GUIDE_REG_FAILED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_INVALID	messages.txt#GUIDE_REG_INVALID	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_PENDING	messages.txt#GUIDE_REG_PENDING	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_RESERVED	messages.txt#GUIDE_REG_RESERVED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_REG_STORAGE	messages.txt#GUIDE_REG_STORAGE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_RT_BATCH_COPY_COMPLETE	messages.txt#GUIDE_RT_BATCH_COPY_COMPLETE	session_transfer.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_COMMAND	messages.txt#GUIDE_RT_CHAT_COMMAND	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_FULL	messages.txt#GUIDE_RT_CHAT_FULL	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_INVALID	messages.txt#GUIDE_RT_CHAT_INVALID	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_KICKED	messages.txt#GUIDE_RT_CHAT_KICKED	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_RATE	messages.txt#GUIDE_RT_CHAT_RATE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_CHAT_STORAGE	messages.txt#GUIDE_RT_CHAT_STORAGE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_DRAFT_NOTICE	messages.txt#GUIDE_RT_DRAFT_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR	messages.txt#GUIDE_RT_ERR_AUDIT_CURSOR	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER	messages.txt#GUIDE_RT_ERR_AUDIT_FILTER	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DOWNLOAD_REPORT	messages.txt#GUIDE_RT_ERR_DOWNLOAD_REPORT	session_display.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DOWNLOAD_TICKET	messages.txt#GUIDE_RT_ERR_DOWNLOAD_TICKET	session_display.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER	messages.txt#GUIDE_RT_ERR_MEMBER_NUMBER	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NO_FILE	messages.txt#GUIDE_RT_ERR_NO_FILE	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_BUSY	messages.txt#GUIDE_RT_ERR_VAULT_BUSY	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT	messages.txt#GUIDE_RT_ERR_VAULT_CLIENT	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_DENIED	messages.txt#GUIDE_RT_ERR_VAULT_DENIED	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED	messages.txt#GUIDE_RT_ERR_VAULT_DISABLED	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT	messages.txt#GUIDE_RT_ERR_VAULT_LIMIT	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_LOG_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_LOG_STORAGE	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_STORAGE	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX	messages.txt#GUIDE_RT_ERR_VAULT_SYNTAX	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ESC_GUIDE	messages.txt#GUIDE_RT_ESC_GUIDE	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_ASCII	messages.txt#GUIDE_RT_FILE_ASCII	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_CATEGORY	messages.txt#GUIDE_RT_FILE_CATEGORY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_DELETE	messages.txt#GUIDE_RT_FILE_DELETE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_DESCRIPTION	messages.txt#GUIDE_RT_FILE_DESCRIPTION	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_HIDE	messages.txt#GUIDE_RT_FILE_HIDE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_OWNER	messages.txt#GUIDE_RT_FILE_OWNER	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_RENAME	messages.txt#GUIDE_RT_FILE_RENAME	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_RESTORE	messages.txt#GUIDE_RT_FILE_RESTORE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_FILE_TEXT_HEADING	messages.txt#GUIDE_RT_FILE_TEXT_HEADING	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_GAME_SELECT	messages.txt#GUIDE_RT_GAME_SELECT	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_GATEWAY_GUIDE	messages.txt#GUIDE_RT_GATEWAY_GUIDE	session_classic.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_GATHER_EDIT	messages.txt#GUIDE_RT_GATHER_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_GATHER_INVALID	messages.txt#GUIDE_RT_GATHER_INVALID	session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HELP_CLOSED	messages.txt#GUIDE_RT_HELP_CLOSED	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_EMPTY	messages.txt#GUIDE_RT_HISTORY_EMPTY	session_output.c, session_vault.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_RT_HISTORY_TRANSFER	messages.txt#GUIDE_RT_HISTORY_TRANSFER	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_ACTOR	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_DATE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VCANCEL	messages.txt#GUIDE_RT_HISTORY_VCANCEL	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VCATEGORY	messages.txt#GUIDE_RT_HISTORY_VCATEGORY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VDELETE	messages.txt#GUIDE_RT_HISTORY_VDELETE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VEDIT	messages.txt#GUIDE_RT_HISTORY_VEDIT	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VHIDE	messages.txt#GUIDE_RT_HISTORY_VHIDE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VIMPORT	messages.txt#GUIDE_RT_HISTORY_VIMPORT	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VPOLICY	messages.txt#GUIDE_RT_HISTORY_VPOLICY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VPUBLISH	messages.txt#GUIDE_RT_HISTORY_VPUBLISH	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VRESERVE	messages.txt#GUIDE_RT_HISTORY_VRESERVE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VRESTORE	messages.txt#GUIDE_RT_HISTORY_VRESTORE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_LOGIN_UNREAD	messages.txt#GUIDE_RT_LOGIN_UNREAD	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_MAIL_ARRIVED	messages.txt#GUIDE_RT_MAIL_ARRIVED	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_MAIL_DRAFT_NOTICE	messages.txt#GUIDE_RT_MAIL_DRAFT_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_MAIL_NOTICE	messages.txt#GUIDE_RT_MAIL_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_MEMO_SAVED	messages.txt#GUIDE_RT_MEMO_SAVED	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_NEXTBOARD_NONE	messages.txt#GUIDE_RT_NEXTBOARD_NONE	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_NO_PAGE	messages.txt#GUIDE_RT_NO_PAGE	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_NO_UNREAD	messages.txt#GUIDE_RT_NO_UNREAD	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ANNOUNCE_SENT	messages.txt#GUIDE_RT_RESULT_ANNOUNCE_SENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_APPLICATION_NEXT	messages.txt#GUIDE_RT_RESULT_APPLICATION_NEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_APPLICATION_SAVED	messages.txt#GUIDE_RT_RESULT_APPLICATION_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ARTICLE_IMPORTED	messages.txt#GUIDE_RT_RESULT_ARTICLE_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT	messages.txt#GUIDE_RT_RESULT_AUDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_EMPTY	messages.txt#GUIDE_RT_RESULT_AUDIT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_FILTER_ACTOR	messages.txt#GUIDE_RT_RESULT_AUDIT_FILTER_ACTOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUDIT_FILTER_ARTICLE	messages.txt#GUIDE_RT_RESULT_AUDIT_FILTER_ARTICLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUTHOR_CHANGED	messages.txt#GUIDE_RT_RESULT_AUTHOR_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AWAKE	messages.txt#GUIDE_RT_RESULT_AWAKE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARDS	messages.txt#GUIDE_RT_RESULT_BOARDS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_BOARD_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_GUEST_SAVED	messages.txt#GUIDE_RT_RESULT_BOARD_GUEST_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_INFO_EDIT	messages.txt#GUIDE_RT_RESULT_BOARD_INFO_EDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_BOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BYE	messages.txt#GUIDE_RT_RESULT_BYE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_CHECKPOINT_SAVED	messages.txt#GUIDE_RT_RESULT_CHECKPOINT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DISCONNECTED	messages.txt#GUIDE_RT_RESULT_DISCONNECTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	messages.txt#GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_DELETED	messages.txt#GUIDE_RT_RESULT_DRAFT_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_INSERTED	messages.txt#GUIDE_RT_RESULT_DRAFT_INSERTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_LINES	messages.txt#GUIDE_RT_RESULT_DRAFT_LINES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_NONE	messages.txt#GUIDE_RT_RESULT_DRAFT_NONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_REMOVED	messages.txt#GUIDE_RT_RESULT_DRAFT_REMOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_REPLACED	messages.txt#GUIDE_RT_RESULT_DRAFT_REPLACED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_RESUMED	messages.txt#GUIDE_RT_RESULT_DRAFT_RESUMED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_STORED	messages.txt#GUIDE_RT_RESULT_DRAFT_STORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	messages.txt#GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_UNDONE	messages.txt#GUIDE_RT_RESULT_DRAFT_UNDONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_EMPTY	messages.txt#GUIDE_RT_RESULT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILEBOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_FILEBOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILES	messages.txt#GUIDE_RT_RESULT_FILES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_CATEGORY_SET	messages.txt#GUIDE_RT_RESULT_FILE_CATEGORY_SET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_DELETED	messages.txt#GUIDE_RT_RESULT_FILE_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_EDITED	messages.txt#GUIDE_RT_RESULT_FILE_EDITED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_HIDDEN	messages.txt#GUIDE_RT_RESULT_FILE_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_IN	messages.txt#GUIDE_RT_RESULT_FILE_IN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_NEWS	messages.txt#GUIDE_RT_RESULT_FILE_NEWS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_OWNER_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_OWNER_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_RESTORED	messages.txt#GUIDE_RT_RESULT_FILE_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_ROW	messages.txt#GUIDE_RT_RESULT_FILE_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_SEARCH	messages.txt#GUIDE_RT_RESULT_FILE_SEARCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FIND	messages.txt#GUIDE_RT_RESULT_FIND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FIND_ROW	messages.txt#GUIDE_RT_RESULT_FIND_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_HIDE_SAVED	messages.txt#GUIDE_RT_RESULT_HIDE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_INSPECT_HIDDEN	messages.txt#GUIDE_RT_RESULT_INSPECT_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LIST	messages.txt#GUIDE_RT_RESULT_LIST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LIST_ROW	messages.txt#GUIDE_RT_RESULT_LIST_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_LOGGED_OUT	messages.txt#GUIDE_RT_RESULT_LOGGED_OUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MEMBERS	messages.txt#GUIDE_RT_RESULT_MEMBERS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MENU_MODE_CHANGED	messages.txt#GUIDE_RT_RESULT_MENU_MODE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NEWS	messages.txt#GUIDE_RT_RESULT_NEWS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NOTES	messages.txt#GUIDE_RT_RESULT_NOTES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_NOTES_UNREAD	messages.txt#GUIDE_RT_RESULT_NOTES_UNREAD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_OFF	messages.txt#GUIDE_RT_RESULT_PAGER_OFF	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_ON	messages.txt#GUIDE_RT_RESULT_PAGER_ON	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_SIZE	messages.txt#GUIDE_RT_RESULT_PAGER_SIZE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PASSWORD_RESET	messages.txt#GUIDE_RT_RESULT_PASSWORD_RESET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_POST_LOG_FAILED	messages.txt#GUIDE_RT_RESULT_POST_LOG_FAILED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PREFS_NONE	messages.txt#GUIDE_RT_RESULT_PREFS_NONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PREVIEW_CLOSED	messages.txt#GUIDE_RT_RESULT_PREVIEW_CLOSED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILES	messages.txt#GUIDE_RT_RESULT_PROFILES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILE_ROW	messages.txt#GUIDE_RT_RESULT_PROFILE_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILE_SAVED	messages.txt#GUIDE_RT_RESULT_PROFILE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_REPORT_END	messages.txt#GUIDE_RT_RESULT_REPORT_END	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RESTORED	messages.txt#GUIDE_RT_RESULT_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RESUMED	messages.txt#GUIDE_RT_RESULT_RESUMED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RETITLED	messages.txt#GUIDE_RT_RESULT_RETITLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ROLE_GUEST	messages.txt#GUIDE_RT_RESULT_ROLE_GUEST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ROLE_MEMBER	messages.txt#GUIDE_RT_RESULT_ROLE_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SAVED	messages.txt#GUIDE_RT_RESULT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEARCH	messages.txt#GUIDE_RT_RESULT_SEARCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEARCH_EMPTY	messages.txt#GUIDE_RT_RESULT_SEARCH_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEEN	messages.txt#GUIDE_RT_RESULT_SEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	messages.txt#GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SIGOP_GROUP_SAVED	messages.txt#GUIDE_RT_RESULT_SIGOP_GROUP_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SIGOP_SET	messages.txt#GUIDE_RT_RESULT_SIGOP_SET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_STOP_SCHEDULED	messages.txt#GUIDE_RT_RESULT_STOP_SCHEDULED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SUSPENDED	messages.txt#GUIDE_RT_RESULT_SUSPENDED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_THREAD_MOVED	messages.txt#GUIDE_RT_RESULT_THREAD_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_TREE	messages.txt#GUIDE_RT_RESULT_TREE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNREAD	messages.txt#GUIDE_RT_RESULT_UNREAD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNREAD_ROW	messages.txt#GUIDE_RT_RESULT_UNREAD_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNSEEN	messages.txt#GUIDE_RT_RESULT_UNSEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VAUDIT	messages.txt#GUIDE_RT_RESULT_VAUDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VAUDIT_HINT	messages.txt#GUIDE_RT_RESULT_VAUDIT_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VBOARDS	messages.txt#GUIDE_RT_RESULT_VBOARDS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VBOARDS_HINT	messages.txt#GUIDE_RT_RESULT_VBOARDS_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORIES	messages.txt#GUIDE_RT_RESULT_VCATEGORIES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORIES_HINT	messages.txt#GUIDE_RT_RESULT_VCATEGORIES_HINT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_VCATEGORY_ROW	messages.txt#GUIDE_RT_RESULT_VCATEGORY_ROW	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_WAITING	messages.txt#GUIDE_RT_RESULT_WAITING	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_WITHDRAW_SAVED	messages.txt#GUIDE_RT_RESULT_WITHDRAW_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SCAN_END	messages.txt#GUIDE_RT_SCAN_END	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SCAN_STOP	messages.txt#GUIDE_RT_SCAN_STOP	session_menu.c, session_reading.c, session_results.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SIGOPS_HEADER	messages.txt#GUIDE_RT_SIGOPS_HEADER	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SIGOP_HELP_LINK	messages.txt#GUIDE_RT_SIGOP_HELP_LINK	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SIGOP_ROW	messages.txt#GUIDE_RT_SIGOP_ROW	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SYSOP_MAIL_EDIT	messages.txt#GUIDE_RT_SYSOP_MAIL_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SYSOP_MAIL_NO_DRAFT	messages.txt#GUIDE_RT_SYSOP_MAIL_NO_DRAFT	session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SYSOP_MAIL_RATE	messages.txt#GUIDE_RT_SYSOP_MAIL_RATE	session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SYSOP_MAIL_SENT	messages.txt#GUIDE_RT_SYSOP_MAIL_SENT	session_services.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SYSOP_RATE	messages.txt#GUIDE_RT_SYSOP_RATE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_TALK_GONE	messages.txt#GUIDE_RT_TALK_GONE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_TALK_INVALID	messages.txt#GUIDE_RT_TALK_INVALID	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_TALK_MUTE_ERROR	messages.txt#GUIDE_RT_TALK_MUTE_ERROR	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_TALK_REFUSED	messages.txt#GUIDE_RT_TALK_REFUSED	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_TOPIC_HINT	messages.txt#GUIDE_RT_TOPIC_HINT	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_SCANLIST_SAVED	messages.txt#GUIDE_SCANLIST_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_DEFAULT	messages.txt#GUIDE_SCAN_DEFAULT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_EMPTY	messages.txt#GUIDE_SCAN_EMPTY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_FINISHED	messages.txt#GUIDE_SCAN_FINISHED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_NO_NEWS	messages.txt#GUIDE_SCAN_NO_NEWS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_PAUSED	messages.txt#GUIDE_SCAN_PAUSED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SCAN_PERSONAL	messages.txt#GUIDE_SCAN_PERSONAL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SEQUENCER_SAVE_FAILED	messages.txt#GUIDE_SEQUENCER_SAVE_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SERVICE_DISABLED	messages.txt#GUIDE_SERVICE_DISABLED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SHUTDOWN_CANCELLED	messages.txt#GUIDE_SHUTDOWN_CANCELLED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SHUTDOWN_NOTICE	messages.txt#GUIDE_SHUTDOWN_NOTICE	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SHUTDOWN_STOPPING	messages.txt#GUIDE_SHUTDOWN_STOPPING	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SIGNATURE_AUTO	messages.txt#GUIDE_SIGNATURE_AUTO	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SIGNATURE_LIMIT	messages.txt#GUIDE_SIGNATURE_LIMIT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SIGNATURE_MANUAL	messages.txt#GUIDE_SIGNATURE_MANUAL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SIGNATURE_SAVED	messages.txt#GUIDE_SIGNATURE_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SYSOP_ABSENT	messages.txt#GUIDE_SYSOP_ABSENT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SYSOP_CALL_DEFAULT	messages.txt#GUIDE_SYSOP_CALL_DEFAULT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
+DISPLAY_GUIDE_SYSOP_MAIL_SENT	messages.txt#GUIDE_SYSOP_MAIL_SENT	session_erika_k.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SYSOP_NOTIFIED	messages.txt#GUIDE_SYSOP_NOTIFIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TELEGRAMS_OFF	messages.txt#GUIDE_TELEGRAMS_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TELEGRAMS_ON	messages.txt#GUIDE_TELEGRAMS_ON	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_ANSI_DEFAULT	messages.txt#GUIDE_THEME_ANSI_DEFAULT	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_ANSI_OFF	messages.txt#GUIDE_THEME_ANSI_OFF	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_LOGIN	messages.txt#GUIDE_THEME_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TITLE_END	messages.txt#GUIDE_TITLE_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TITLE_LIMIT	messages.txt#GUIDE_TITLE_LIMIT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_DENIED	messages.txt#GUIDE_TOPIC_DENIED	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_EXISTS	messages.txt#GUIDE_TOPIC_EXISTS	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_EXPIRED	messages.txt#GUIDE_TOPIC_EXPIRED	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_INVALID	messages.txt#GUIDE_TOPIC_INVALID	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_LOGIN	messages.txt#GUIDE_TOPIC_LOGIN	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_MISSING	messages.txt#GUIDE_TOPIC_MISSING	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_STORAGE	messages.txt#GUIDE_TOPIC_STORAGE	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_UNAVAILABLE	messages.txt#GUIDE_TOPIC_UNAVAILABLE	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_BUSY	messages.txt#GUIDE_UI_BUSY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_DENIED	messages.txt#GUIDE_UI_DENIED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_SAVE_FAILED	messages.txt#GUIDE_UI_SAVE_FAILED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_SESSION_ONLY	messages.txt#GUIDE_UI_SESSION_ONLY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	runtime.c, session_conference.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_CHAT	messages.txt#GUIDE_USAGE_MASH_CHAT	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_COMMANDS	messages.txt#GUIDE_USAGE_MASH_COMMANDS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MANUAL	messages.txt#GUIDE_USAGE_MASH_MANUAL	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MAP	messages.txt#GUIDE_USAGE_MASH_MAP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE	messages.txt#GUIDE_USAGE_MASH_MY_PROFILE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_NEWS	messages.txt#GUIDE_USAGE_MASH_NEWS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_OTHERS	messages.txt#GUIDE_USAGE_MASH_OTHERS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_PROFILES	messages.txt#GUIDE_USAGE_MASH_PROFILES	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SEQUENCER	messages.txt#GUIDE_USAGE_MASH_SEQUENCER	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SETUP	messages.txt#GUIDE_USAGE_MASH_SETUP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_SYSOP	messages.txt#GUIDE_USAGE_MASH_SYSOP	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_VERSION	messages.txt#GUIDE_USAGE_MASH_VERSION	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_WHO	messages.txt#GUIDE_USAGE_MASH_WHO	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MASH_WIRE	messages.txt#GUIDE_USAGE_MASH_WIRE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL	messages.txt#GUIDE_USAGE_MMM_BOARDLABEL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_CHAT	messages.txt#GUIDE_USAGE_MMM_CHAT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_DRAFT	messages.txt#GUIDE_USAGE_MMM_DRAFT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_FILER	messages.txt#GUIDE_USAGE_MMM_FILER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_GAMES	messages.txt#GUIDE_USAGE_MMM_GAMES	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_GO	messages.txt#GUIDE_USAGE_MMM_GO	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_LOGIN	messages.txt#GUIDE_USAGE_MMM_LOGIN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_LOGOUT	messages.txt#GUIDE_USAGE_MMM_LOGOUT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_MAIL	messages.txt#GUIDE_USAGE_MMM_MAIL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_MANAGE	messages.txt#GUIDE_USAGE_MMM_MANAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_NEW	messages.txt#GUIDE_USAGE_MMM_NEW	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_NOTES	messages.txt#GUIDE_USAGE_MMM_NOTES	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_OFF	messages.txt#GUIDE_USAGE_MMM_OFF	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_OPEN	messages.txt#GUIDE_USAGE_MMM_OPEN	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_PFILE	messages.txt#GUIDE_USAGE_MMM_PFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_POST	messages.txt#GUIDE_USAGE_MMM_POST	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_PROFILE	messages.txt#GUIDE_USAGE_MMM_PROFILE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_REGISTER	messages.txt#GUIDE_USAGE_MMM_REGISTER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_RETITLE	messages.txt#GUIDE_USAGE_MMM_RETITLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SCANLIST	messages.txt#GUIDE_USAGE_MMM_SCANLIST	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SEQUENCER	messages.txt#GUIDE_USAGE_MMM_SEQUENCER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_SIGNATURE	messages.txt#GUIDE_USAGE_MMM_SIGNATURE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_TALK	messages.txt#GUIDE_USAGE_MMM_TALK	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_TERM	messages.txt#GUIDE_USAGE_MMM_TERM	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_UI	messages.txt#GUIDE_USAGE_MMM_UI	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_USAGE_MMM_WITHDRAW	messages.txt#GUIDE_USAGE_MMM_WITHDRAW	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_VS_ALONE	messages.txt#GUIDE_VS_ALONE		―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_BATCH_EMPTY	messages.txt#GUIDE_VS_BATCH_EMPTY	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_EMPTY	messages.txt#GUIDE_VS_EMPTY		―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_FILE_DATE	messages.txt#GUIDE_VS_FILE_DATE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_JUMP_HELP	messages.txt#GUIDE_VS_JUMP_HELP	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_JUMP_UNAVAILABLE	messages.txt#GUIDE_VS_JUMP_UNAVAILABLE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_NEXT	messages.txt#GUIDE_VS_NEXT		―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_NO_MORE	messages.txt#GUIDE_VS_NO_MORE	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_RELATED	messages.txt#GUIDE_VS_RELATED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_SELECT_CONNECTION	messages.txt#GUIDE_VS_SELECT_CONNECTION	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_SETTING_SAVED	messages.txt#GUIDE_VS_SETTING_SAVED	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_VS_START	messages.txt#GUIDE_VS_START	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_GUIDE_WANI_LAYOUT	messages.txt#GUIDE_WANI_LAYOUT	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_GUIDE_WWIV_ANSI_OFF	messages.txt#GUIDE_WWIV_ANSI_OFF	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_ANSI_ON	messages.txt#GUIDE_WWIV_ANSI_ON	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_BOARD_MORE	messages.txt#GUIDE_WWIV_BOARD_MORE		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_DATE_SAVED	messages.txt#GUIDE_WWIV_DATE_SAVED	session_wwiv_pds.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_DIR_MORE	messages.txt#GUIDE_WWIV_DIR_MORE		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_FILES_MORE	messages.txt#GUIDE_WWIV_FILES_MORE		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_FILE_COLUMNS	messages.txt#GUIDE_WWIV_FILE_COLUMNS		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_HISTORY_MORE	messages.txt#GUIDE_WWIV_HISTORY_MORE	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_MENUS_HIDDEN	messages.txt#GUIDE_WWIV_MENUS_HIDDEN	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_READ_END	messages.txt#GUIDE_WWIV_READ_END	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_SCAN_ALL	messages.txt#GUIDE_WWIV_SCAN_ALL	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_SCAN_SAVED	messages.txt#GUIDE_WWIV_SCAN_SAVED	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_TITLES_EMPTY	messages.txt#GUIDE_WWIV_TITLES_EMPTY		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_GUIDE_WWIV_TITLES_MORE	messages.txt#GUIDE_WWIV_TITLES_MORE		―	―	―	―	―	―	―	―	UI	―
+DISPLAY_LANGUAGE_CHANGED	messages.txt#LANGUAGE_CHANGED	session_menu.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_ERROR	messages.txt#LANGUAGE_ERROR	session_menu.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_LIST	messages.txt#LANGUAGE_LIST	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_LOGIN	messages.txt#LANGUAGE_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_SAVED	messages.txt#LANGUAGE_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_LANGUAGE_SAVE_ERROR	messages.txt#LANGUAGE_SAVE_ERROR	session_display.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_ERROR	messages.txt#THEME_ERROR	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_LIST	messages.txt#THEME_LIST	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_RESET	messages.txt#THEME_RESET	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_SAVED	messages.txt#THEME_SAVED	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_SAVE_ERROR	messages.txt#THEME_SAVE_ERROR	session_display.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_THEME_SELECTED	messages.txt#THEME_SELECTED	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_ADMIN_PROFILE_SAVED	notices/admin-profile-saved.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_ADMIN_REQUIRED	notices/admin-required.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_APPLICATION_RECEIVED	notices/application-received.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_APPLICATION_UPDATED	notices/application-updated.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_ARTICLE_END	notices/article-list-end.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_DIALOG_AUTH_DENIED	notices/auth-denied.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_AUTH_FAILED	notices/auth-failed.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_BIG_CONNECTIONS	notices/big-connections.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BOARD_DELETED	notices/board-deleted.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_GROUP	notices/board-group-moved.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_INFO_SAVED	notices/board-info-saved.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_OPTIONS_SAVED	notices/board-options-saved.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_PASSWORD_SAVED	notices/board-password-saved.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ERIKA_BOARD_SELECTED	notices/board-selected.txt	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_BOARD_TREE_DELETED	notices/board-tree-deleted.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_UPDATED	notices/board-updated.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_CHAT_CLOSED	notices/chat-closed.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CHAT_EXIT	notices/chat-exit.txt	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_CONFERENCE_ACCESS_DENIED	notices/conference-access-denied.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_CONFERENCE_ACK	notices/conference-ack.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_INPUT_LIMIT	notices/conference-input-limit.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_INVALID_INPUT	notices/conference-invalid-input.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_MARK_HINT	notices/conference-mark.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_NOT_FOUND	notices/conference-not-found.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_SEEN	notices/conference-position.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_POSTED	notices/conference-posted.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_SCAN_RUNNING	notices/conference-scan-running.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_SCAN_WAIT	notices/conference-scan-wait.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_CONFERENCE_STORAGE_ERROR	notices/conference-storage-error.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_DOOR_RETURN	notices/door-return.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_SESSION_DOOR	notices/door-start.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_EDITOR_MODE_BETA	notices/editor-mode-beta.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_MODE_LINE	notices/editor-mode-line.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_NUMBERING	notices/editor-numbering.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_RECEIVE_COMPLETE	notices/editor-receive-complete.txt	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_RECEIVE_EDIT	notices/editor-receive-edit.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_RECEIVE_QUIET	notices/editor-receive-idle.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_EDITOR_SEARCH_MATCHES	notices/editor-search-matches.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_EMPTY_CONFERENCE	notices/empty-conference.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_FILE_COPIED	notices/file-copied.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_FILE_DATE_REQUIRED	notices/file-date-required.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_KT_FIRST_ARTICLE	notices/first-article.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_BIG_READ_FIRST	notices/first-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_SESSION_IDLE_CLOSED	notices/idle-closed.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SESSION_IDLE_WARNING	notices/idle-warning.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERIKA_INCOMING_TELEGRAM	notices/incoming-telegram.txt	session_display.c, session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_OPERATION_CANCELLED	notices/input-cancelled.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_INVALID_APPLICATION_FIELD	notices/invalid-application-field.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_INVALID_ARGUMENT	notices/invalid-argument.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BIG_READ_LAST	notices/last-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_BIG_LIST_END	notices/list-end.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_DIALOG_LOG_OUT_FIRST	notices/log-out-first.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_NET_LOGIN_DETAIL	notices/login-detail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_DIALOG_MAIL_ARRIVAL	notices/mail-arrival.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_MAIL_ATTACHED	notices/mail-attached.txt	session_display.c, session_editor.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_ATTACHMENT_DROPPED	notices/mail-attachment-dropped.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_CLOSED	notices/mail-closed.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_COMPOSE	notices/mail-compose.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DELETED	notices/mail-deleted.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DETACHED	notices/mail-detached.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DRAFT_DELETED	notices/mail-draft-deleted.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DRAFT_SAVED	notices/mail-draft-saved.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_MAIL_END	notices/mail-end.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_NOTIFY	notices/mail-notify.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_KT_MAIL_SCOPE_HELP	notices/mail-scope.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_SENT	notices/mail-sent.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_STORAGE	notices/mail-storage.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MMM_MAIL_SUGGESTED_TITLE	notices/mail-suggested-title.txt	session_display.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_MAIL_UNAVAILABLE	notices/mail-unavailable.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_MANAGE_DENIED	notices/management-denied.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_MANAGE_FAILED	notices/management-failed.txt	session_mmm.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_DIALOG_MASH_MANUAL	notices/mash-manual.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_MASH_NAVIGATION	notices/mash-navigation.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_MEMBER_REMOVED	notices/member-removed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MEMBER_RESUMED	notices/member-resumed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_RIGHTS_SYNTAX	notices/member-rights-syntax.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MEMBER_RIGHTS	notices/member-rights.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MEMBER_SUSPENDED	notices/member-suspended.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_MORE_CONFERENCE_LINES	notices/more-conference-lines.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_MORE_ROOMS	notices/more-rooms.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_NET_DRAFT_EMPTY	notices/net-draft-empty.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_DRAFT_SAVED	notices/net-draft-saved.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_EMPTY_PEERS	notices/net-empty-peers.txt		―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_JOIN_HINT	notices/net-join-hint.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_LINE_HELP	notices/net-line-help.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_MODE_SAVED	notices/net-mode-saved.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_MODE_USAGE	notices/net-mode-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_NOTIFY_USAGE	notices/net-notify-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_SETTING_SAVED	notices/net-setting-saved.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_TOPIC_DELETED	notices/net-topic-deleted.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_TOPIC_EMPTY	notices/net-topic-empty.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_TOPIC_POSTED	notices/net-topic-posted.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_TOPIC_USAGE	notices/net-topic-usage.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_UNAVAILABLE	notices/net-unavailable.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_WITHDRAWN	notices/net-withdrawn.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NEWS_COMPLETE	notices/news-complete.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
+DISPLAY_KT_DATE_FORMAT	notices/news-date-format.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_NET_SCAN_END	notices/news-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_VS_ORDER_SAVED	notices/news-order-saved.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_VS_POINTER_VALUE	notices/news-pointer.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_DIALOG_OPERATION_UNAVAILABLE	notices/operation-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_AUTH_BOARD_PASSWORD	notices/password-board.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_PASSWORD_CHANGE_FAILED	notices/password-change-failed.txt	session_big_model.c, session_mmm.c, session_net_cock.c, session_output.c, session_wani_bbs.c	UI	―	―	―	UI	UI	UI	―	―	―
+DISPLAY_AUTH_PASSWORD_CHANGED	notices/password-changed.txt	session_display.c, session_output.c, session_wani_bbs.c	UI	―	―	―	―	UI	―	―	―	―
+DISPLAY_AUTH_PASSWORD_CONFIRM	notices/password-confirm.txt	session_big_model.c, session_erika_k.c, session_net_cock.c, session_output.c, session_wani_bbs.c, session_wwiv.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_AUTH_PASSWORD_CURRENT	notices/password-current.txt	session_big_model.c, session_erika_k.c, session_net_cock.c, session_output.c, session_wani_bbs.c, session_wwiv.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_AUTH_PASSWORD_ENTER	notices/password-enter.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_PASSWORD_LENGTH	notices/password-length.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_PASSWORD_MISMATCH	notices/password-mismatch.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_AUTH_PASSWORD_NEW	notices/password-new.txt	session_big_model.c, session_erika_k.c, session_net_cock.c, session_output.c, session_wani_bbs.c, session_wwiv.c	UI	―	―	―	UI	UI	UI	―	UI	UI
+DISPLAY_DIALOG_PASSWORD_NOT_CHANGED	notices/password-not-changed.txt	session_display.c, session_erika_k.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_AUTH_PASSWORD_RETRY	notices/password-retry.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_AUTH_PASSWORD_UNCHANGED	notices/password-unchanged.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_PERSONAL_INSERT_ERROR	notices/personal-file-insert-error.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_PERSONAL_SIZE	notices/personal-file-size.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_PERSONAL_FILE_USAGE	notices/personal-file-usage.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_PERSONAL_PROTOCOL	notices/personal-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE	notices/personal-xmodem-size.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MMM_POST_SAVED	notices/post-saved.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ERIKA_PREVIOUS_ACCESS	notices/previous-access.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_TALK_END	notices/private-talk-end.txt	session_chat.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TALK_OPEN	notices/private-talk-open.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_TALK_OUTSIDE_END	notices/private-talk-return.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MMM_PROTOCOL_SELECTED	notices/protocol-selected.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_NET_READ_END	notices/read-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NET_READ_UNAVAILABLE	notices/read-unavailable.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_DIALOG_REQUEST_UNAVAILABLE	notices/request-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_RESUME_PROTOCOL	notices/resume-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RUNTIME_VERSION	notices/runtime-version.txt	session_classic.c, session_ktbbs.c, session_mmm.c, session_net_cock.c, session_vs.c, session_wwiv.c	UI	―	UI	UI	―	―	UI	UI	UI	―
+DISPLAY_SCAN_SEQUENCE_NOTICE	notices/scan-sequence.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_VS_SCAN_START	notices/scan-start.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_RT_BOARD_SELECTED_TEXT	notices/selected-board.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_SERVICE_COMMANDS	notices/service-commands.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_MAIL_UNAVAILABLE	notices/service-mail-unavailable.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_PASSWORD_CHANGED	notices/service-password-changed.txt	session_display.c, session_erika_k.c, session_mmm.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_PASSWORD_LENGTH	notices/service-password-length.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_SESSION_REVOKED	notices/session-revoked.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WANI_SETTING_SAVED	notices/setting-saved.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_AUTO	notices/signature-auto.txt	session_mmm.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_INSERT_FAILED	notices/signature-insert-failed.txt	session_display.c, session_mmm.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_INSERTED	notices/signature-inserted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_LIMIT	notices/signature-limit.txt	session_display.c, session_mmm.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_MANUAL	notices/signature-manual.txt	session_mmm.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SIGNATURE_SAVED	notices/signature-saved.txt	session_mmm.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_MMM_SIGNED_IN	notices/signed-in.txt	session_mmm.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_LOGGED_IN_TEXT	notices/signed-in.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_SIGOP_GROUP	notices/sigop-group-saved.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_SIGOP_SET	notices/sigop-updated.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL	notices/single-file-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_NET_SUBSCRIBE_END	notices/subscription-end.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_BIG_TELEGRAM_LIMIT	notices/telegram-length.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_SESSION_TIME_GRACE	notices/time-grace.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WWIV_TIME_LEFT	notices/time-left.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
+DISPLAY_SESSION_TIME_WARNING	notices/time-warning.txt	session_display.c	共通/UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_KT_TITLE_CHOICE	notices/title-choice.txt	session_display.c, session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_WANI_TOPIC_DELETED	notices/topic-deleted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TOPIC_POSTED	notices/topic-posted.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_TOPIC_DELETE_NOTICE	notices/topic-removed.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TOPIC_POST_NOTICE	notices/topic-saved.txt	session_conference.c, session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_COMPLETE	notices/transfer-batch-complete.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_ERROR	notices/transfer-batch-error.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_SENT	notices/transfer-batch-sent.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_UPLOADED	notices/transfer-batch-uploaded.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_COMPLETE	notices/transfer-complete.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_FAILED	notices/transfer-failed.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_MAIL_BATCH	notices/transfer-mail-batch.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_MAIL_UPLOAD	notices/transfer-mail-upload.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_NO_ATTACHMENTS	notices/transfer-no-attachments.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_FAILED	notices/transfer-personal-failed.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_PROTOCOL	notices/transfer-personal-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_READY	notices/transfer-personal-ready.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_RECEIVED	notices/transfer-personal-received.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_SIZE	notices/transfer-personal-size.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PROGRESS	notices/transfer-progress.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PROTOCOL_FAILED	notices/transfer-protocol-failed.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PROTOCOL_OK	notices/transfer-protocol-ok.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RECEIVED	notices/transfer-received.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RECOVERY	notices/transfer-recovery.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_MISMATCH	notices/transfer-resume-mismatch.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_NO_PENDING	notices/transfer-resume-no-pending.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_PROTOCOL	notices/transfer-resume-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_RESUME_RECEIVER	notices/transfer-resume-receiver.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_SENT	notices/transfer-sent.txt	session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_SINGLE_ONLY	notices/transfer-single-only.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_TIMEOUT	notices/transfer-timeout.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_UNAVAILABLE	notices/transfer-unavailable.txt	session_mmm.c, session_mmm_services.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_TRY_AGAIN	notices/try-again.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_UI_SAVED	notices/ui-saved.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_KT_ARTICLE_COUNT	notices/visible-articles.txt	session_mmm.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_DIALOG_VS_NEWS_COMPLETE	notices/vs-news-complete.txt	session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_VS_SIGN_IN	notices/vs-sign-in.txt	session_vs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_WANI_MAIL_HEADING	notices/wani-mail-heading.txt		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_WWIV_NEWS_COMPLETE	notices/wwiv-news-complete.txt	session_display.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PANEL_BIG_MAIN	panels/big-main.txt	session_big_model.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_PANEL_BIG_SETTINGS	panels/big-settings.txt	session_big_model.c, session_mmm_menu.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_PANEL_BOARD	panels/board.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_BOARDS	panels/boards.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_CHAT	panels/chat.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_EDITOR	panels/editor.txt	session_display.c, session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_FILES_COMPACT	panels/files-compact.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_FILES	panels/files.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_GAMES	panels/games.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_KT_BOARD	panels/kt-board.txt	session_ktbbs.c, session_mmm_menu.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_PANEL_KT_CHAT	panels/kt-chat.txt	session_ktbbs.c, session_mmm_menu.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_PANEL_KT_FILE	panels/kt-file.txt	session_ktbbs.c, session_mmm_menu.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_PANEL_KT_MAIN	panels/kt-main.txt	session_ktbbs.c, session_mmm_menu.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_PANEL_LN_FILES	panels/ln-files.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_LN_MAIL	panels/ln-mail.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_LN_MAIN	panels/ln-main.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_MAIL_COMPACT	panels/mail-compact.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_MAIL	panels/mail.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_MAIN	panels/main.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_MANAGEMENT	panels/management.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MMM_SELECTOR_KEY	panels/selector-key.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_SELECTOR	panels/selector.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_PANEL_SETTINGS	panels/settings.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
+DISPLAY_SHARED_BOARD_PASSWORD	prompts/board-password.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_BOARDS	prompts/boards.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_BODY	prompts/body.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_CHAT	prompts/chat.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_EDITOR_NEXT_LINE	prompts/editor-next-line.txt	session_display.c, session_mmm.c, session_output.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_EDITOR	prompts/editor.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_FILE_PASSWORD	prompts/file-password.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_FILES	prompts/files.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_FIND	prompts/find.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_GAMES	prompts/games.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_ID	prompts/id.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_INDEX	prompts/index.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_LOGIN_PROMPT	prompts/login.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_MAIL	prompts/mail.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_MAIN	prompts/main.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_MANAGE	prompts/manage.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_NEWS	prompts/news.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_NOTE	prompts/note.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_READ	prompts/read.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_REGISTER_FIELD	prompts/registration-field.txt	session_auth.c, session_mmm.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_REGISTER_REVIEW	prompts/registration-review.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_RESPONSE	prompts/response.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_INPUT_LOCATION	prompts/rt-location.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_INPUT_NAME	prompts/rt-name.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_INPUT_POST	prompts/rt-post.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_INPUT_REPLY	prompts/rt-reply.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_INPUT_SEARCH	prompts/rt-search.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_SHARED_SETTINGS	prompts/settings.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_TITLE	prompts/title.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SHARED_TOPICS	prompts/topics.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_APPEND_END	reader/append-end.txt	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_APPEND_HEADING	reader/append-heading.txt	session_erika_k_board.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_APPEND_PROMPT	reader/append-prompt.txt	session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
+DISPLAY_RTBBS_APPLICATION_END	reader/application-end.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_APPLICATION_FIELD	reader/application-field.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ARTICLE_END_TEXT	reader/article-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_READER_END	reader/article-end.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
+DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
+DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock.c, session_wani_bbs.c	UI	―	―	―	―	UI	UI	―	―	―
+DISPLAY_RT_ARTICLE_TEXT	reader/article-heading.txt	session_display.c	UI	―	―	―	―	UI	UI	―	―	―
+DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_RT_WITHDRAW_CONFIRM_TEXT	reader/confirm-withdrawal.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING	reader/mail-attachment-missing.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MAIL_MESSAGE_ATTACHMENT	reader/mail-attachment.txt	session_mail.c, session_mmm_services.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT	reader/mail-draft-attachment.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MAIL_DRAFT_DETAIL	reader/mail-draft-detail.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MAIL_MESSAGE_END	reader/mail-end.txt	session_mail.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MAIL_MESSAGE_HEADING	reader/mail-heading.txt	session_mail.c, session_mmm_services.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
+DISPLAY_MAIL_SCAN_END	reader/mail-scan-end.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_NET_SCAN_BOARD	reader/news-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
+DISPLAY_NOTE_CONTENT_HEADING	reader/note-header.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_NOTE_PARENT_HINT	reader/parent-hint.txt	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
+DISPLAY_RT_PREVIEW_END_TEXT	reader/preview-actions.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_PREVIEW_TEXT	reader/preview-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_WANI_REPLY_TITLE	reader/reply-title.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_SEQUENCE_POSITION	reader/sequence-position.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_WANI_TRAVERSAL_END	reader/traversal-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
+DISPLAY_RT_AUDIT_FOOTER	reports/audit-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_HEADING	reports/audit-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_AUDIT_ROW	reports/audit-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_ACCESS_HEADING	reports/board-access-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_ACCESS_ROW	reports/board-access-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_FOOTER	reports/board-history-footer.txt	session_display.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_HEADING	reports/board-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_BOARD_HISTORY_ROW	reports/board-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_FOOTER	reports/connection-footer.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DOWNLOAD_FOOTER	reports/download-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_HISTORY_HEADING	reports/download-history-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_HISTORY_ROW	reports/download-history-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_STATS_HEADING	reports/download-stats-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_DOWNLOAD_STATS_ROW	reports/download-stats-row.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_MANAGE_RESULT	reports/management-line.txt	session_display.c, session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_RT_MEMBER_ROW	reports/member-row.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBERS_FOOTER	reports/members-footer.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_MEMBERS_HEADING	reports/members-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ROLE_ADMIN	reports/role-admin.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ROLE_GUEST	reports/role-guest.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_ROLE_MEMBER	reports/role-member.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_LOG_HEADING	reports/userlog-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_STATS	reports/userstats.txt	session_output.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
+DISPLAY_SYSINFO	sysinfo.txt	session_classic.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SYSTEM_NEWS	systemnews.txt	session_auth.c, session_erika_k.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WELCOME	welcome.txt	session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

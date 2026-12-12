@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "vault_types.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "content_limits.h"
 #include "member_fields.h"
 #include "menu.h"
@@ -36,12 +37,12 @@ int session_impl_extended_command(Session *s,char *line) {
     if(!strcmp(line,"FILECHILDREN") || !strncmp(line,"FILECHILDREN ",13)) {
         BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_CHILDREN;const char *path=line[12]?line+13:(vault_navigation_path(&rtbbs(s)->files.vault));
         if(!*path || strlen(path)>48 || !session_impl_safe_text(path)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
-        strcpy(q.body,path);session_impl_submit(s,&q);return 1;
+        strcpy(q.body,path);session_rtbbs_submit_display(s,&q);return 1;
     }
     if(!strcmp(line,"FILEBOARD") || !strncmp(line,"FILEBOARD ",10)) {
         const char *path=line[9]?line+10:"-";
         if(!*path || strlen(path)>48 || !session_impl_safe_text(path)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
-        BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_BOARDINFO;strcpy(q.title,path);vault_navigation_begin(&rtbbs(s)->files.vault,path);session_impl_submit(s,&q);if(!s->core.pending)rtbbs(s)->files.vault.selecting=0;return 1;
+        BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_BOARDINFO;strcpy(q.title,path);vault_navigation_begin(&rtbbs(s)->files.vault,path);session_rtbbs_submit_display(s,&q);if(!s->core.pending)rtbbs(s)->files.vault.selecting=0;return 1;
     }
     if(!strcmp(line,"CHECKMODE AUTO") || !strcmp(line,"CHECKMODE MANUAL")) { rtbbs(s)->reading.check.automatic=!strcmp(line,"CHECKMODE AUTO");session_impl_emit(s,rtbbs(s)->reading.check.automatic?"CHECKMODE AUTO\r\n":"CHECKMODE MANUAL\r\n");return 1; }
     if(!strncmp(line,"CHECK ",6)) {
@@ -65,7 +66,9 @@ int session_impl_extended_command(Session *s,char *line) {
         if(!session_impl_number_arg(line+(set?15:12),&q.number,&tail)) { session_impl_emit(s,"ERR command\r\n");return 1; }
         q.action='A';if(set) { if(*tail!=' ') { session_impl_emit(s,"ERR command\r\n");return 1; }const char *field=++tail,*space=strchr(field,' ');size_t n=space?(size_t)(space-field):strlen(field);if(!n || n>32 || (space && strlen(space+1)>320)) { session_impl_emit(s,"ERR command\r\n");return 1; }memcpy(q.title,field,n);if(space)strcpy(q.body,space+1);int f=profile_field(q.title);if(f>=0) { q.op=')';q.action='A';q.cursor=q.number;q.number=(uint32_t)f; }else q.action='a'; }
         else if(*tail) { session_impl_emit(s,"ERR command\r\n");return 1; }
-        session_impl_submit(s,&q);return 1;
+        if(set)session_impl_submit(s,&q);
+        else session_rtbbs_submit_display(s,&q);
+        return 1;
     }
     if(!strncmp(line,"ZMAILDOWNLOADALL ",17)) { rtbbs(s)->mail_state.mail_batch_protocol=0;BoardRequest q={0};q.op='}';q.action='B';const char *tail;if(!s->connection.zmodem_available || !s->connection.binary_allowed || !session_impl_number_arg(line+17,&q.number,&tail) || *tail) { session_impl_emit(s,"ERR command or transfer unavailable\r\n");return 1; }session_impl_submit(s,&q);return 1; }
 
@@ -74,7 +77,15 @@ int session_impl_extended_command(Session *s,char *line) {
         if(!s->core.user || !n || n>48 || (p[n] && strcmp(p+n," NONE CONFIRM"))) { session_impl_emit(s,"ERR command\r\n");return 1; }
         memcpy(rtbbs(s)->auth.filepass_path,p,n);rtbbs(s)->auth.filepass_path[n]=0;
         if(p[n]) { if(!set) { session_impl_emit(s,"ERR command\r\n");return 1; }BoardRequest q={0};q.op='Y';q.action=VAULT_CMD_PASSWORD;snprintf(q.body,sizeof(q.body),"%s|",rtbbs(s)->auth.filepass_path);session_impl_submit(s,&q); }
-        else { rtbbs(s)->auth.filepass_setting=set;rtbbs(s)->auth.password_mode=set?'v':'f';session_impl_emit(s,set?"NEW PASSWORD\r\n":"PASSWORD\r\n"); }
+        else {
+            char notice[DISPLAY_OUTPUT_MAX];
+            int rendered=session_rtbbs_display_available(s) &&
+                session_display_render(s,set?DISPLAY_VAULT_NEW_PASSWORD:DISPLAY_VAULT_PASSWORD,0,notice,sizeof(notice));
+            rtbbs(s)->auth.filepass_setting=set;
+            rtbbs(s)->auth.password_mode=set?'v':'f';
+            if(rendered)session_impl_queue_text(s,notice);
+            else session_impl_emit(s,set?"NEW PASSWORD\r\n":"PASSWORD\r\n");
+        }
         return 1;
     }
     if(!strncmp(line,"FILERENAME ",11) || !strncmp(line,"FILEBOARDOPTIONS ",17)) {
@@ -99,7 +110,7 @@ int session_impl_extended_command(Session *s,char *line) {
     if(!strncmp(line,"DOWNLOAD ",9) || !strncmp(line,"UPLOAD ",7) || !strncmp(line,"UPLOADBATCH ",12)) {
         if(!s->core.user) { session_impl_emit(s,"ERR login required\r\n");return 1; }
         if(!board_feature_enabled("vault")) { session_impl_emit(s,"ERR feature disabled\r\n");return 1; }
-        if(!s->connection.zmodem_available || !s->connection.binary_allowed) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ZMODEM_UNAVAILABLE));return 1; }
+        if(!s->connection.zmodem_available || !s->connection.binary_allowed) { session_rtbbs_transfer_unavailable(s);return 1; }
         BoardRequest q={0};q.op='@';const char *arg=strchr(line,' ')+1,*tail;int receive=*line=='U',batch=!strncmp(line,"UPLOADBATCH ",12);
         if(batch && (s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5)) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }
         if(!receive) { if(!session_impl_number_arg(arg,&q.number,&tail) || *tail || q.number>VAULT_ID_MAX) { session_impl_emit(s,"ERR vault syntax\r\n");return 1; }s->connection.zmodem_text[0]=0; }
@@ -118,7 +129,11 @@ int session_impl_extended_command(Session *s,char *line) {
             if(!strncmp(line,"FILEBOARDSIGOP ",15)) { q.action=VAULT_CMD_BOARDSIGOP;if(strcmp(bar+1,"NONE") && (!session_impl_number_arg(bar+1,&q.cursor,&tail) || *tail))goto newvault_bad;memcpy(q.title,arg,(size_t)(bar-arg)); }
             else { q.action=VAULT_CMD_BOARDNAME;if(strlen(arg)>129 || !session_impl_safe_text(arg))goto newvault_bad;strcpy(q.body,arg); }
         }
-        session_impl_submit(s,&q);if(q.action==VAULT_CMD_TEXT && s->core.pending) { report_navigation_begin(&rtbbs(s)->reading.report,REPORT_FILETEXT,q.number,0); }return 1;
+        if(q.action==VAULT_CMD_TEXT) {
+            session_rtbbs_submit_display(s,&q);
+            if(s->core.pending)report_navigation_begin(&rtbbs(s)->reading.report,REPORT_FILETEXT,q.number,0);
+        } else session_impl_submit(s,&q);
+        return 1;
 newvault_bad:session_impl_emit(s,"ERR vault syntax\r\n");return 1;
     }
 

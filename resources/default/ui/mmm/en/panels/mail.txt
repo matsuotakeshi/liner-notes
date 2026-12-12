@@ -1,0 +1,14 @@
+MMM / Mail
+inbox~Inbox~send USER~Compose
+sent~Sent~reply ID~Reply
+unread~Unread~resume~Resume draft
+read ID~Read~delete ID confirm~Delete
+find TEXT~Search~killmail ID confirm~Withdraw
+news DATE~Since date~save ID~Personal file
+more~Next page~notify [on|off]~Notice
+-
+files~Attachments~upload~Upload
+get ID~Download~uploadbatch~Batch upload
+getall MAIL~Get all~resumebatch~Resume
+protocol [name]~Protocol~LN~Extensions
+.~Up~/~Main

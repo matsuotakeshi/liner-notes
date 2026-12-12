@@ -1,0 +1,1 @@
+@IF REGISTRATION_CLOSED@LOGIN 会員ID  現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@KTBBS風。会員IDを入力してください。登録は REGISTER です。@ELSE@KTBBS風。会員IDを入力してください。登録は REGISTER ID です。@ENDIF@@ENDIF@

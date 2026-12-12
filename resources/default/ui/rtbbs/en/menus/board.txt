@@ -1,0 +1,6 @@
+BOARD
+ Read:    I Information    L Articles        Number: open
+ Navigate: N New by date   T Newest first    B Boards
+ Write:   E Post           R Reply           F Filter author
+ Named:   SEARCH text / TREE / UNREAD / NEW / SEEN / NEXTBOARD
+ Return:  0 Main           ? Menu

@@ -1,0 +1,1 @@
+News board ${SCAN_POSITION}/${SCAN_TOTAL}  #${ITEM_ID}

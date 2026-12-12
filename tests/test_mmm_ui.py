@@ -26,7 +26,8 @@ def post(client, title, body, return_prompt, check_editor=False):
     client.cmd(".", b"Editor>> ")
     if check_editor:
         client.cmd("a", b"Text> ")
-        client.cmd("second line", b"Text> ")
+        next_prompt = client.cmd("second line", b"Text> ")
+        assert b"3: " in next_prompt, next_prompt
         client.cmd(".", b"Editor>> ")
         client.cmd("r1,$ original updated", b"Editor>> ")
         assert b"updated" in client.cmd("l1,2", b"Editor>> ")

@@ -1,0 +1,13 @@
+@STYLE TITLE@WANI-BBS | /@RESET@
+
+ディレクトリ
+  l           一覧@COL 34@  q           上位
+  b / board   掲示板@COL 34@  s / system  環境設定
+@IF HAS_VAULT@  p / pool    プログラム@ENDIF@@COL 34@  g / game    ゲーム
+  cd PATH     移動@IF HAS_CHAT@@COL 34@  chat        チャット@ENDIF@
+
+読書・メッセージ
+  read        通常記事巡回@COL 34@  open        ノート巡回
+@IF HAS_MAIL@  mail        郵便受け@ENDIF@@COL 34@  topic       伝言板
+  who         接続者一覧@COL 34@  help open   巡回の案内
+  ?           操作案内@COL 34@  off         切断

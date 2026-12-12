@@ -1,0 +1,1 @@
+取得するファイル番号 > @IF HAS_VAULT@@ENDIF@

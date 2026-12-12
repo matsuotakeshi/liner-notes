@@ -1,0 +1,2 @@
+Chat room: W for participants, // to leave.
+Recent room events (cleared when the room empties):

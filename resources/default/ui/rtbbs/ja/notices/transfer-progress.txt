@@ -1,0 +1,2 @@
+
+受信データを登録中: ${TRANSFER_PERCENT}% (${TRANSFER_BYTES} / ${TRANSFER_TOTAL_BYTES} bytes)

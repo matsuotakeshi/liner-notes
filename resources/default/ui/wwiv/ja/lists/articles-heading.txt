@@ -1,0 +1,3 @@
+WWIV | 記事題名一覧
+@IF LIST_HAS_ROWS@@ELSE@このページに記事はありません。
+@ENDIF@

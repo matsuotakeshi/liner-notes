@@ -25,7 +25,8 @@ sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
 import native_ci
 import native_remote
-from native_receipts import BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
+from native_receipts import release_gate
+from native_receipts import coverage_summary, BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
 import x86_package
 import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
@@ -35,6 +36,49 @@ SHA = "a" * 40
 
 
 class PolicyTests(unittest.TestCase):
+    def test_release_gate_cli_collects_all_targets_and_rejects_stale_attempt(self):
+        tool = [sys.executable, str(ROOT / "ci/native_receipts.py")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for target, suite in suites_for("release").items():
+                folder = root / ("native-ci-os-" + target)
+                folder.mkdir()
+                row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
+                evidence = dict(ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row])
+                (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
+            env = dict(os.environ, GITHUB_EVENT_NAME="push", NUMBERED_RELEASE="true",
+                       GITHUB_RUN_ID="301", GITHUB_RUN_ATTEMPT="2", GITHUB_STEP_SUMMARY=str(root / "summary"))
+            subprocess.run([*tool, "collect", root, SHA, "release"], env=env, check=True, capture_output=True)
+            receipt = root / "release-fleet.json"
+            self.assertIn("17 targets", (root / "summary").read_text(encoding="utf8"))
+            self.assertTrue(json.loads(receipt.read_text(encoding="utf8"))["gate"]["numbered_push"])
+            verify = [*tool, "verify-release", receipt, SHA, "--run-id", "301", "--attempt"]
+            subprocess.run([*verify, "2"], check=True, capture_output=True)
+            rejected = subprocess.run([*verify, "1"], capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn(b"does not match the selected run", rejected.stderr)
+
+
+    def test_release_fleet_is_bound_to_the_selected_aggregation(self):
+        rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+                for target, suite in suites_for("release").items()}
+        self.assertEqual(len(rows), 17)
+        gate = release_gate("push", "true", 301, 2)
+        receipt = dict(profile="release", source_sha=SHA, results=rows, gate=gate)
+        verify_release(receipt, SHA, run_id=301, attempt=2)
+        manual = release_gate("workflow_dispatch", "false", 302, 1)
+        self.assertIs(manual["numbered_push"], False)
+        verify_release(dict(receipt, gate=manual), SHA, run_id=302, attempt=1)
+        for event in ("push", "pull_request"):
+            with self.assertRaises(ValueError):
+                release_gate(event, "false", 301, 2)
+        for bad in (None, manual, dict(gate, aggregate_attempt=1), dict(gate, run_id=302),
+                    dict(gate, numbered_push=False), dict(gate, run_id=True), dict(gate, domain="debian")):
+            with self.subTest(gate=bad), self.assertRaises(ValueError):
+                verify_release(dict(receipt, gate=bad), SHA, run_id=301, attempt=2)
+        with self.assertRaises(ValueError):
+            verify_release({k: v for k, v in receipt.items() if k != "gate"}, SHA, run_id=301, attempt=2)
+
     def test_release_response_distinguishes_disconnect_invalid_and_rejection(self):
         native_ci.verify_release_response(b'{"released":true}\n')
         for response, message in ((b'', 'closed without a response'),
@@ -192,6 +236,10 @@ class PolicyTests(unittest.TestCase):
                 for target, suite in release.items()}
         evidence = dict(profile="release", source_sha=SHA, results=rows)
         verify_release(evidence, SHA)
+        summary = coverage_summary(rows)
+        self.assertIn("openbsd8-i386 | compiler-smoke | compiler/ABI only; no runtime or package acceptance", summary)
+        self.assertIn("debian12-i386 | x86-core | 32-bit core", summary)
+        self.assertEqual(len(summary.splitlines()), len(release)+2)
         rows.pop("netbsd11-i386")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             verify_release(evidence, SHA)

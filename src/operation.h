@@ -1,9 +1,13 @@
 #ifndef OPERATION_H
 #define OPERATION_H
 #include <stdint.h>
+#include "registration_receipt.h"
 #include <stddef.h>
 #include "chat_preferences.h"
 #include "operation_pages.h"
+#include "locale_tag.h"
+#include "display_theme.h"
+#include "terminal_encoding.h"
 #define BOARD_MEMBER_LIFECYCLE '{'
 #define BOARD_MAIL_TRANSFER '='
 enum { BOARD_BINARY_VAULT, BOARD_BINARY_MAIL, BOARD_BINARY_PERSONAL };
@@ -12,6 +16,8 @@ enum { BOARD_BINARY_VAULT, BOARD_BINARY_MAIL, BOARD_BINARY_PERSONAL };
 #define BOARD_SSH_KEY '\x1d'
 #define BOARD_NOTE_VIEW '\x1c'
 #define BOARD_CONFERENCE '\x1b'
+#define BOARD_SAVE_CHARSET '\x15'
+#define BOARD_PREF_SAVE_THEME 6
 #define BOARD_TITLE 80
 #include "content_limits.h"
 #include "mail_attachments.h"
@@ -23,6 +29,8 @@ typedef struct {
     int slot;
     char op;
     int ssh_auth_request;
+    TerminalEncoding charset;
+    DisplayTheme display_theme;
     int notes_unread, action, scope, zcontrol,descending;int structured,append_signature;uint64_t since,until;
     uint32_t number;
     uint32_t cursor;
@@ -43,12 +51,17 @@ typedef OperationRequest BoardRequest;
  * text remains the legacy display payload. Zero feedback means no successful effect. */
 typedef struct {
     uint32_t downloaded_file;
-    int failed,preferences_saved,checkpoint_saved,seen,ui_profile_saved;
+    int failed,preferences_saved,checkpoint_saved,seen,ui_profile_saved,display_language_reply,charset_reply,display_theme_reply;
     DoorRequestError door_error;
     char article_access;uint32_t article_access_id;int audit_failed;
+    DownloadOutcome download_report_error;
     int page_found; uint32_t page_next;
     int file_detail,file_board_info,file_menu,file_unlocked,file_copied;
-    int batch_match,mail_batch,file_children,file_guide,file_updated;
+    uint32_t copied_source,copied_destination;
+    MemberRole reported_role;
+    int changed_file_action;uint32_t changed_file_id;
+    int batch_match,mail_batch,file_children,file_guide,file_updated,file_board_updated;
+    int connection_control;
     uint32_t grant_board,grant_revision;
     unsigned count; uint32_t ids[16];
     unsigned child_count;uint32_t child_next;char children[16][49];
@@ -63,6 +76,16 @@ typedef struct {
 } OperationContent;
 typedef OperationContent BoardContent;
 /* content metadata describes the authorized payload in draft_body. */
-typedef struct { char ui_profile[32];int structured;OperationPage page;BoardContent content; BoardFeedback feedback; uint64_t since,until,previous_login;MailAttachments mail_attachments; unsigned long session; int slot; uint32_t selected, board; int auth, editing, ssh_auth_request; uint32_t user_epoch,account_user,account_epoch; unsigned long chat_target; uint64_t chat_generation; int zcontrol; int service_action; uint32_t service_number,service_next; char service_text[513]; int mail_notify_deny; uint32_t mail_notify_user,mail_notify_revision; int mail_action; uint32_t mail_id,mail_to,mail_parent,mail_next,mail_notice,mail_revision,mail_draft_notice,mail_delivery,mail_attachment; uint32_t account_user2,account_epoch2; uint32_t board_grant,board_revision; int board_refresh,access_refresh,sigop,board_has_children; int chat_admin; int chat_action; uint32_t chat_user,chat_kick_user; unsigned chat_kick_count; ChatPreferences chat_preferences; char chat_name[81],chat_login[33]; int birthday;int revoked, password_changed, preferences, language, pager; int menu_mode;int all_accounts_changed;int member_level;unsigned ui_aux;int editor_preference;unsigned columns,rows;int direct, sequence, deferred, binary_enter; unsigned binary_size; uint32_t sequence_next; int draft_loaded; uint32_t saved_draft_notice, unread_articles_notice, unread_boards_notice; uint32_t draft_revision,draft_parent; char draft_title[81],draft_body[CONTENT_BODY+1]; char text[BOARD_REPLY]; } OperationResult;
+typedef enum { MEMBER_DISPLAY_NONE, MEMBER_DISPLAY_RIGHTS, MEMBER_DISPLAY_APPLICATIONS,
+    MEMBER_DISPLAY_SUSPENDED, MEMBER_DISPLAY_RESUMED, MEMBER_DISPLAY_REMOVED } MemberDisplayResult;
+typedef enum { SETTING_DISPLAY_NONE, SETTING_DISPLAY_APPLICATION, SETTING_DISPLAY_MEMBER_PROFILE,
+    SETTING_DISPLAY_BOARD, SETTING_DISPLAY_SIGOP, SETTING_DISPLAY_SIGOP_GROUP,
+    SETTING_DISPLAY_BOARD_GROUP } SettingDisplayKind;
+typedef struct { SettingDisplayKind kind; uint32_t target,related; } SettingDisplayResult;
+typedef struct { char ui_profile[32],display_language[LOCALE_TAG_SIZE];TerminalEncoding saved_charset;DisplayTheme saved_theme;int structured;OperationPage page;BoardContent content; BoardFeedback feedback;
+    RegistrationReceipt registration;
+    MemberDisplayResult member_display; MemberRights member_rights; unsigned member_removal;
+    MailOutcome mail_outcome; uint32_t mail_deleted;
+    int mail_detached; SettingDisplayResult setting_display; uint64_t since,until,previous_login;MailAttachments mail_attachments; unsigned long session; int slot; uint32_t selected, board; int auth, editing, ssh_auth_request; uint32_t user_epoch,account_user,account_epoch; unsigned long chat_target; uint64_t chat_generation; int zcontrol; int service_action; uint32_t service_number,service_next; char service_text[513]; int mail_notify_deny; uint32_t mail_notify_user,mail_notify_revision; int mail_action; uint32_t mail_id,mail_to,mail_parent,mail_next,mail_notice,mail_revision,mail_draft_notice,mail_delivery,mail_attachment; uint32_t account_user2,account_epoch2; uint32_t board_grant,board_revision; int board_refresh,access_refresh,sigop,board_has_children; int chat_admin; int chat_action; uint32_t chat_user,chat_kick_user; unsigned chat_kick_count; ChatPreferences chat_preferences; char chat_name[81],chat_login[33]; int birthday;int revoked, password_changed, preferences, language, pager; int menu_mode;int all_accounts_changed;int member_level;unsigned ui_aux;int editor_preference;unsigned columns,rows;int direct, sequence, deferred, binary_enter; unsigned binary_size; uint32_t sequence_next; int draft_loaded; uint32_t saved_draft_notice, unread_articles_notice, unread_boards_notice; uint32_t draft_revision,draft_parent; char draft_title[81],draft_body[CONTENT_BODY+1]; char text[BOARD_REPLY]; } OperationResult;
 typedef OperationResult BoardResult;
 #endif

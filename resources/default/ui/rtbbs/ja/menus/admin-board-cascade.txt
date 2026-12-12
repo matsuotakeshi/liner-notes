@@ -1,0 +1,2 @@
+配下を含めて掲示板を削除するには次を入力してください。
+BOARDDELETEALL ${ADMIN_TARGET} CASCADE CONFIRM

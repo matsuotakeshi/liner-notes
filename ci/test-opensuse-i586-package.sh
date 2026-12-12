@@ -41,6 +41,7 @@ check_identities() {
     test "$(stat -c '%U:%G:%a' /etc/liner-notes/link.toml)" = root:liner_notes_linkctl:640
 }
 check_identities
+. /source/ci/x86_display_fixture.sh
 getent passwd liner_notes liner_notes_web liner_notes_link > /tmp/x86-test-accounts
 getent group liner_notes liner_notes_web liner_notes_linkctl > /tmp/x86-test-groups
 if [[ $mode == candidate ]]; then
@@ -57,11 +58,13 @@ printf 'synthetic persistent game and board marker\n' > "$data"
 sha256sum "$config" > /tmp/x86-config.sha256
 sha256sum "$data" > /tmp/x86-data.sha256
 zypper --non-interactive install --force --no-recommends --allow-unsigned-rpm "${files[@]}"
+check_display
 sha256sum -c /tmp/x86-config.sha256 /tmp/x86-data.sha256
 zypper --non-interactive remove "${packages[@]}"
 for name in "${packages[@]}"; do
     if rpm -q "$name"; then exit 1; fi
 done
+check_display --removed
 sha256sum -c /tmp/x86-data.sha256
 verify_ids
 zypper --non-interactive install --no-recommends --allow-unsigned-rpm "${files[@]}"
@@ -71,5 +74,6 @@ if ! sha256sum --status -c /tmp/x86-config.sha256; then
     test "$(sha256sum "$config.rpmsave" | cut -d' ' -f1)" = "$(cut -d' ' -f1 /tmp/x86-config.sha256)"
 fi
 check_identities
+check_display
 verify_ids
 printf '%s\n' 'PASS openSUSE i586: zypper install, reinstall, remove, add and config/data retention'

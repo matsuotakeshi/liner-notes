@@ -24,7 +24,7 @@ typedef struct {
     ChatPreferences chat;
     char login[33],handle[81];
 } AuthenticationSession;
-/* Only AUTHENTICATED returns a session. Pending/reserved-account results can
+/* Only AUTHENTICATED returns a session. All allocated registrations
  * return account_name and automatic_id, never an authenticated ID or epoch.
  * Empty outputs do not mean a failed registration rolled back prior writes.
  * Inputs must not alias out; no pointers into repositories escape. */

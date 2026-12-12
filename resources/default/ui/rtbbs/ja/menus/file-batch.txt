@@ -1,0 +1,1 @@
+BATCH 1:追加 2:除外 3:検索 L:一覧 C:クリア D:送信 M:コピー 0:戻る > @IF HAS_VAULT@@ENDIF@

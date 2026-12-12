@@ -1,0 +1,13 @@
+@STYLE TITLE@BIG-Model | Main@RESET@
+======================================
+  [B]  SIGs and boards@IF HAS_CHAT@@COL 34@  [C]  Chat@ENDIF@
+  [E]  Exit@COL 34@  [H]  Help
+@IF HAS_MAIL@  [M]  Mailbox@ENDIF@@COL 34@  [N]  New articles
+  [O]  New headlines@IF HAS_VAULT@@COL 34@  [P]  Program library@ENDIF@
+@IF HAS_CHAT@  [T]  Telegram@ENDIF@@COL 34@  [U]  Terminal settings
+  [W]  Connections@COL 34@  [X]  Explore all SIGs
+
+======================================
+Liner Notes extensions
+  +         Extensions@COL 34@  TOPIC Short notices
+  N resume  Resume suspended exploration

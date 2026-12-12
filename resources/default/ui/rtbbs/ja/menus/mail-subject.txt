@@ -1,0 +1,1 @@
+メール題名 (/CANCEL 中止)> @IF IS_MEMBER@@ENDIF@

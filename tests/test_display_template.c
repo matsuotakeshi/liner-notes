@@ -1,0 +1,97 @@
+#include "display_template.h"
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+
+static const DisplayValue fields[]={
+    {"USER_NAME",DISPLAY_TEXT,{.text="山田@${USER_NO}\033[31m\n"}},
+    {"USER_NO",DISPLAY_NUMBER,{.number=27}},
+    {"IS_MEMBER",DISPLAY_FLAG,{.flag=1}},
+    {"OTHER",DISPLAY_FLAG,{.flag=0}},
+    {"COMBINING",DISPLAY_TEXT,{.text="e\xcc\x81x"}}
+};
+#define FIELD_COUNT (sizeof(fields)/sizeof(*fields))
+
+static void renders(const char *src,DisplayCapabilities caps,const char *expected) {
+    char out[512];
+    DisplayError error;
+    assert(display_template_validate(src,strlen(src),fields,FIELD_COUNT,&error));
+    assert(display_template_render(src,strlen(src),fields,FIELD_COUNT,caps,out,sizeof(out),&error));
+    assert(!strcmp(out,expected));
+}
+
+static void rejects(const char *src,unsigned line) {
+    char out[512]="old";
+    DisplayError error;
+    assert(!display_template_validate(src,strlen(src),fields,FIELD_COUNT,&error));
+    assert(error.line==line && error.message);
+    assert(!display_template_render(src,strlen(src),fields,FIELD_COUNT,(DisplayCapabilities){0},
+                                    out,sizeof(out),&error));
+    assert(!out[0]);
+}
+
+int main(void) {
+    DisplayCapabilities plain={0},color={.ansi=1,.bell=1};
+    const DisplayPalette vivid={.foreground={[DISPLAY_STYLE_TITLE]=96}};
+    const DisplayPalette mono={.monochrome=1};
+    renders("@STYLE TITLE@title", (DisplayCapabilities){.ansi=1,.palette=&vivid},"\033[96mtitle\033[0m");
+    renders("@STYLE TITLE@title@RESET@@FG:RED@red@RESET@",
+            (DisplayCapabilities){.ansi=1,.palette=&mono},"titlered");
+    renders("@BOLD@plain color@RESET@", (DisplayCapabilities){.ansi=1,.palette=&mono},
+            "\033[1mplain color\033[0m");
+    renders("@STYLE TITLE@title", (DisplayCapabilities){.palette=&vivid},"title");
+    renders("\xef\xbb\xbf" "Hello @IF IS_MEMBER@${USER_NO:04}@ELSE@guest@ENDIF@\n"
+            "@IF OTHER@wrong@ELSE@@IF IS_MEMBER@${USER_NAME:L4}@ENDIF@@ENDIF@\r\n$$ @@",
+            plain,"Hello 0027\r\n山田\r\n$ @");
+    renders("${COMBINING:C3}|${COMBINING:L1}|${USER_NO:R4}|${USER_NO:01}",plain,
+            "e\xcc\x81x |e\xcc\x81|  27|27");
+    renders("${USER_NAME}",plain,"山田@${USER_NO}?[31m?");
+    renders("@CLEAR@@FG:+CYAN@@BG:RED@@BOLD@@UNDERLINE@@BLINK@@REVERSE@abc@ERASE_LINE@@BELL@",
+            color,"\033[2J\033[H\033[96m\033[41m\033[1m\033[4m\033[5m\033[7mabc\033[2K\a\033[0m");
+    renders("@FG:+CYAN@abc@RESET@@BELL@",plain,"abc");
+    renders("@IF OTHER@@FG:RED@@ENDIF@plain",color,"plain");
+    renders("@RESET@@BOLD@title@RESET@@CLEAR@@UNDERLINE@@FG:RED@text",
+            (DisplayCapabilities){.ansi=DISPLAY_ANSI_BOLD_ONLY},"\033[1mtitle\033[0mtext");
+    DisplayCapabilities narrow={.ansi=1,.width=4};
+    renders("@FG:RED@AB山田e\xcc\x81@RESET@",narrow,"\033[31mAB山\r\n田e\xcc\x81\033[0m");
+    renders("ABCD${COMBINING}x\nABCD@CLEAR@次",narrow,
+            "ABCD\r\ne\xcc\x81xx\r\nABCD\033[2J\033[H次");
+    renders("ABCD@IF OTHER@\n@ENDIF@Z",narrow,"ABCD\r\nZ");
+    renders("山田@COL 6@next\n@IF OTHER@hidden@ENDIF@@COL 6@visible",
+            (DisplayCapabilities){.width=12},"山田  next\r\nvisible");
+    renders("山田@COL 6@next\nABCD@COL 4@Z",
+            (DisplayCapabilities){.width=11},"山田\r\nnext\r\nABCD\r\nZ");
+    renders("a@COL 4@b",plain,"a   b");
+    renders("A\n@RULE@\nX@RULE@@IF OTHER@@RULE@@ENDIF@",narrow,"A\r\n----\r\nX---");
+    renders("a@COL 4:12@b",(DisplayCapabilities){.width=11},"a\r\nb");
+    renders("a@COL 4:8@b@COL 8:12@c",(DisplayCapabilities){.width=12},"a   b   c");
+    rejects("@COL 8:8@",1);
+    rejects("@COL 0@",1);
+    rejects("@COL x@",1);
+    rejects("@COL 121@",1);
+    rejects("@IF OTHER@@COL 0@@ENDIF@",1);
+    rejects("line\r\n${UNKNOWN}",2);
+    rejects("@IF IS_MEMBER@ok@ELSE@${UNKNOWN}@ENDIF@",1);
+    rejects("@IF USER_NAME@x@ENDIF@",1);
+    rejects("@IF IS_MEMBER@x@ELSE@y@ELSE@z@ENDIF@",1);
+    rejects("@IF IS_MEMBER@x",1);
+    rejects("@ENDIF@",1);
+    rejects("@IF IS_MEMBER@@IF IS_MEMBER@@IF IS_MEMBER@@IF IS_MEMBER@@IF IS_MEMBER@"
+            "@IF IS_MEMBER@@IF IS_MEMBER@@IF IS_MEMBER@@IF IS_MEMBER@",1);
+    rejects("@FG:+ORANGE@",1);
+    rejects("\033]52;unsafe\a",1);
+    rejects("\xc2\x9b" "31m",1);
+    rejects("\xed\xa0\x80",1);
+    rejects("${USER_NAME:024}",1);
+    rejects("${USER_NAME:R241}",1);
+    rejects("${USER_NAME:}",1);
+    rejects("${USER_NAME\n}",1);
+    char small[4]="foo";
+    DisplayError error;
+    assert(!display_template_render("abcdef",6,NULL,0,plain,small,sizeof(small),&error));
+    assert(!small[0] && error.line==1);
+    assert(!display_template_render("x",DISPLAY_SOURCE_MAX+1,NULL,0,plain,small,sizeof(small),&error));
+    const char embedded[]={'x',0,'y'};
+    assert(!display_template_validate(embedded,sizeof(embedded),NULL,0,&error));
+    return 0;
+}

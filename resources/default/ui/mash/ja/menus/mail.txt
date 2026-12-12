@@ -1,0 +1,17 @@
+MASH | メール
+閲覧・検索
+  inbox            受信一覧@COL 40:79@  sent             送信済み
+  unread           未読@COL 40:79@  read ID          本文
+  more             続き@COL 40:79@  find TEXT        本文検索
+  news YYYY-MM-DD  日付以降の新着@COL 40:79@  notify [on|off]  受信通知
+
+送信・整理
+  send USER        新規送信@COL 40:79@  reply ID         返信
+  resume           下書き再開@COL 40:79@  delete ID confirm 削除
+  killmail ID confirm 送信取消
+
+添付ファイル
+  files            添付一覧@COL 40:79@  get ID           取得
+  getall MAIL      一括取得@COL 40:79@  upload           添付登録
+  uploadbatch      一括登録@COL 40:79@  resumebatch      一括受信再開
+  protocol [name]  転送方式@COL 40:79@  .                戻る

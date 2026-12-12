@@ -1,0 +1,7 @@
+@IF MAIL_SENT@WWIV | Sent mail@ELSE@WWIV | Incoming mail@ENDIF@
+  ID / R           Read or reread@COL 40:79@  L / MORE         List / next page
+  Q                Return to BBS@COL 40:79@  ?                Help
+@IF MAIL_SENT@  K ID             Retract unread sent mail
+@ELSE@  D                Delete current mail@COL 40:79@  I                Next unread
+  A                Reply by mail@COL 40:79@  E [ID]           Compose mail
+@ENDIF@

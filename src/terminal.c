@@ -9,8 +9,39 @@ int terminal_write(Terminal *t,const unsigned char *data,size_t size) {
     if(t->binary && !terminal_binary_ready(t))return 0;
     return t->mode==TERMINAL_TELNET?telnet_write(&t->telnet,data,size):t->write(t->context,data,size);
 }
-void terminal_clear(Terminal *t) { OPENSSL_cleanse(t->line,sizeof(t->line)); t->size=0; }
-void terminal_dispose(Terminal *t) { OPENSSL_cleanse(t,sizeof(*t)); }
+void terminal_clear(Terminal *t) {
+    OPENSSL_cleanse(t->line,sizeof(t->line));t->size=0;
+    terminal_charset_reset(&t->charset);
+}
+void terminal_dispose(Terminal *t) {
+    terminal_charset_close(&t->charset);
+    OPENSSL_cleanse(t,sizeof(*t));
+}
+void terminal_set_text_encoding(Terminal *t,int enabled) {
+    if(t->text_encoding!=enabled)terminal_clear(t);
+    t->text_encoding=enabled;
+}
+static int legacy_text(const Terminal *t) {
+    return t->text_encoding && t->charset.encoding!=CHARSET_UTF8 && !t->binary;
+}
+int terminal_write_text(Terminal *t,const unsigned char *data,size_t size) {
+    if(!legacy_text(t))return terminal_write(t,data,size);
+
+    unsigned char output[1024];
+    size_t used=0;
+    while(size) {
+        if(used>sizeof(output)-8) {
+            if(!terminal_write(t,output,used))return 0;
+            used=0;
+        }
+        if(*data<128) {
+            /* ANSI and line controls are ASCII and pass through verbatim. */
+            output[used++]=*data++;
+            size--;
+        } else used+=terminal_charset_print(&t->charset,&data,&size,output+used);
+    }
+    return !used || terminal_write(t,output,used);
+}
 static unsigned cells(const unsigned char *p,size_t n) {
     unsigned cp=p[0];
     if(n>=2 && (p[0]&0xe0)==0xc0) cp=((p[0]&31)<<6)|(p[1]&63);
@@ -23,6 +54,7 @@ static unsigned cells(const unsigned char *p,size_t n) {
         (cp>=0x1f300 && cp<=0x1faff) || cp>=0x20000))?2:1;
 }
 static int erase(Terminal *t,int echo) {
+    if(t->charset.used) { terminal_charset_reset(&t->charset);return 1; }
     if(!t->size) return 1;
     size_t start=t->size-1;
     while(start && ((unsigned char)t->line[start]&0xc0)==0x80) start--;
@@ -43,7 +75,11 @@ int terminal_receive(Terminal *t,unsigned char byte,int secret) {
     if(t->after_cr) { t->after_cr=0; if(byte=='\n' || byte==0) return 0; }
     if(t->keys && event==TN_ERASE)byte=8;
     else if(event==TN_ERASE)return erase(t,echo)?0:-1;
-    if(event==TN_KILL || byte==21) { while(t->size) if(!erase(t,echo)) return -1; return 0; }
+    if(event==TN_KILL || byte==21) {
+        terminal_charset_reset(&t->charset);
+        while(t->size) if(!erase(t,echo)) return -1;
+        return 0;
+    }
     /* Ignore bounded ANSI cursor-key sequences, never turn them into commands. */
     if(t->escape) {
         if(++t->escape_size>32) return -1;
@@ -63,12 +99,39 @@ int terminal_receive(Terminal *t,unsigned char byte,int secret) {
         t->after_cr=byte=='\r';
         /* A newline is not secret data; keep the next prompt on a new line. */
         if((t->mode==TERMINAL_PLAIN || telnet_echo(&t->telnet)) && !terminal_write(t,(const unsigned char *)"\r\n",2)) return -1;
-        return 1;
+        if(legacy_text(t) && (t->charset.used || t->charset.rejected)) {
+            terminal_clear(t);
+            return TERMINAL_ENCODING_ERROR;
+        }
+        return TERMINAL_LINE;
     }
     if(byte==3) { terminal_clear(t);memcpy(t->line,"STOP",4);t->size=4;return 1; }
-    if(!byte || byte<32) return 0;
+    if(byte<32) {
+        if(legacy_text(t) && t->charset.used) {
+            terminal_clear(t);
+            t->charset.rejected=1;
+        }
+        return 0;
+    }
+    if(t->uppercase && !secret && !t->charset.used && byte>='a' && byte<='z')byte=(unsigned char)(byte-'a'+'A');
+    if(legacy_text(t)) {
+        if(t->charset.rejected)return 0;
+        unsigned char utf8[8];
+        int length=terminal_charset_byte(&t->charset,byte,utf8);
+        if(length<0 || (length>0 && (size_t)length>INPUT_LINE_MAX-t->size)) {
+            terminal_clear(t);
+            t->charset.rejected=1;
+            OPENSSL_cleanse(utf8,sizeof(utf8));
+            return 0;
+        }
+        if(length==0)return 0;
+        memcpy(t->line+t->size,utf8,(size_t)length);
+        t->size+=(size_t)length;
+        int ok=!echo || terminal_write_text(t,utf8,(size_t)length);
+        OPENSSL_cleanse(utf8,sizeof(utf8));
+        return ok?0:-1;
+    }
     if(t->size>=INPUT_LINE_MAX) return -1;
-    if(t->uppercase && !secret && byte>='a' && byte<='z')byte=(unsigned char)(byte-'a'+'A');
     t->line[t->size++]=(char)byte;
     return !echo || terminal_write(t,&byte,1)?0:-1;
 }

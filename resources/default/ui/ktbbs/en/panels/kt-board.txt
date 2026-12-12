@@ -1,0 +1,12 @@
+KTBBS | Read
+-~Browse
+R~Read
+L~List titles
+S~Search
+-~Board
+#~Status
+@IF HAS_CHILD_BOARDS@B~Sub-boards@ENDIF@
+0~Back
+-~Article number
+I~Article number
+#ID~Open article

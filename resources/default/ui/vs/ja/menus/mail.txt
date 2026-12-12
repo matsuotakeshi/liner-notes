@@ -1,0 +1,9 @@
+@IF MAIL_READING@VS | メール読書@ELSE@VS | メールボックス@ENDIF@
+  R [ID]           本文を読む
+@IF MAIL_READING@  K               取り消し確認
+@ENDIF@  W user           メールを書く@COL 40:79@  L                受信一覧
+  SENT             送信一覧@COL 40:79@  MORE             次ページ
+
+[添付 (LN)]
+  B                添付一覧@COL 40:79@  GET              添付を取得
+  UPLOAD           添付を登録@COL 40:79@  Q                戻る

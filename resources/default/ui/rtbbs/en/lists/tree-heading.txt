@@ -1,0 +1,4 @@
+
+[ Reply tree / Base note #${LIST_PARENT} ]
+@IF LIST_HAS_ROWS@@ELSE@No items to display.
+@ENDIF@

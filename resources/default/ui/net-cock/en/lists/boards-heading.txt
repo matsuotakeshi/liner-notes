@@ -1,0 +1,3 @@
+@IF HAS_LIST_PARENT@Boards in group@ELSE@Board groups@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@No available boards.
+@ENDIF@

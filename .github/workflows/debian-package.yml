@@ -67,7 +67,10 @@ jobs:
           printf 'output=%s\n' "$out" >> "$GITHUB_OUTPUT"
           docker pull debian:trixie
           image="$(docker image inspect --format '{{.Id}}' debian:trixie)"
+          rehearsal="$(mktemp -d "$RUNNER_TEMP/previous-linux.XXXXXX")"
+          mkdir "$rehearsal/next"
           docker run --rm \
+            -v "$rehearsal/next:/upgrade-only" \
             -e "SOURCE_SHA=$GITHUB_SHA" -e "RUN_ATTEMPT=$GITHUB_RUN_ATTEMPT" -e "IMAGE_ID=$image" \
             -e "MEASURE_INPUTS=$([[ "$SOURCE_DIR" != "$GITHUB_WORKSPACE" ]] && echo yes || echo no)" \
             -v "$SOURCE_DIR:/source:ro" -v "$PREVIOUS_DIR:/previous:ro" \
@@ -144,6 +147,9 @@ jobs:
               test "$(cat /var/lib/liner-notes/package-removal-test)" = keep
               test -f /var/lib/liner-notes-link/ci-link-key
               test -f /etc/systemd/system/liner-notes-link.service
+              python3 -B /build/liner-notes/ci/check_display_payload.py --removed
+              test -f /etc/liner-notes/display-local/ui/rtbbs/en/menus/main.txt
+              test -f /etc/liner-notes/display-local/ui/rtbbs/en/menus/password-prompt.txt
               cd /out
               sha256sum ./*.deb > SHA256SUMS
               sha256sum -c SHA256SUMS
@@ -165,7 +171,18 @@ jobs:
           if [[ -f "$out/REUSED.json" ]]; then
             echo 'reused=true' >> "$GITHUB_OUTPUT"
             echo "Reused a verified package with matching source and environment inputs." >> "$GITHUB_STEP_SUMMARY"
+          else
+            /usr/bin/python3 -B ci/previous_linux_packages.py debian13 "$image" "$SOURCE_DIR" "$rehearsal"
+            echo "rehearsal=$rehearsal/report.json" >> "$GITHUB_OUTPUT"
           fi
+      - name: Record previous release transaction (no packages or station data)
+        if: ${{ steps.candidate.outputs.rehearsal != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: previous-release-debian13
+          path: ${{ steps.candidate.outputs.rehearsal }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Preserve Debian diagnostic evidence, including failures
         uses: actions/upload-artifact@v4
         if: ${{ always() && steps.candidate.outputs.output != '' && steps.candidate.outputs.reused != 'true' }}

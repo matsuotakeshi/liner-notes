@@ -1,0 +1,1 @@
+@IF REGISTRATION_CLOSED@現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@0: 入会登録@ELSE@0 / 0 ID: 入会登録@ENDIF@@ENDIF@

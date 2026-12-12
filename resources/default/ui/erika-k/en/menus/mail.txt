@@ -1,0 +1,5 @@
+Electronic mail
+  MX / UNREAD      Inbox / unread@COL 40:79@  MR ID            Read
+  MW [ID]          Compose@COL 40:79@  REPLY ID         Reply
+  SENT             Sent mail@COL 40:79@  MKILL ID         Delete
+  MORE             Next page@COL 40:79@  LN / /           Extensions / main

@@ -1,0 +1,2 @@
+
+Continue entering text. . saves; /CANCEL discards the draft.

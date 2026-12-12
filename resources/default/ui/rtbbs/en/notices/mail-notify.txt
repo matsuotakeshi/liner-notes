@@ -1,0 +1,1 @@
+New mail notification: @IF MAIL_NOTIFY_ON@ON@ELSE@OFF@ENDIF@ (saved automatically).

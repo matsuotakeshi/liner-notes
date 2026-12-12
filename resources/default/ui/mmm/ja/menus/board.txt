@@ -1,0 +1,14 @@
+MMM / ボード
+  1               索引
+  2               投稿
+  draft           下書き
+  new             新着巡回
+  scanlist        巡回リスト
+  f/F (index)     題名検索
+  open -?         読書の書式
+  retitle ID TITLE 記事の題名変更
+  withdraw ID confirm 記事の取り下げ
+  .               上へ
+  /               主メニュー
+@IF HAS_CHILD_BOARDS@  3               子ボード
+@ENDIF@

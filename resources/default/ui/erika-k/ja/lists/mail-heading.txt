@@ -1,0 +1,4 @@
+電子メール | 一覧
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@メールはありません。
+@ENDIF@

@@ -1,0 +1,13 @@
+
+# Operation notices
+GUIDE_BIG_EMPTY_PAGE=このページに表示できる記事はありません。
+GUIDE_BIG_EXPLORE=BIG-Model | 未読探索
+GUIDE_BIG_HEADLINES=BIG-Model | 新着見出し
+GUIDE_BIG_NEXT_PAGE=L で次ページを表示します。
+GUIDE_BIG_PAGE_UNAVAILABLE=本文のページ表示を利用できません。
+GUIDE_BIG_RESERVED=この旧機能は利用できません。
+GUIDE_BIG_ROOT=BIG-Model | ルートSIG
+GUIDE_BIG_SCAN_ALL=閲覧可能な全SIG
+GUIDE_BIG_SCAN_BOARD=現在のボード
+GUIDE_BIG_SCAN_PAUSE=Q 中断 / BIG> で N resume
+GUIDE_BIG_SCAN_TREE=現在のSIGと配下のボード

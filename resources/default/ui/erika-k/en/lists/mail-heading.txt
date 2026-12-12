@@ -1,0 +1,4 @@
+Electronic mail | Index
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@No messages.
+@ENDIF@

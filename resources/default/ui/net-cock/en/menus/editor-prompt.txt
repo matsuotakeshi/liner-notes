@@ -1,0 +1,1 @@
+Editor (w: confirm)> @IF IS_MEMBER@@ENDIF@

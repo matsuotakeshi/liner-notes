@@ -1,0 +1,2 @@
+@IF LIST_TITLES_ONLY@@ELSE@Base notes
+@ENDIF@

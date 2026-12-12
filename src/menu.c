@@ -63,7 +63,13 @@ int menu_load(const char *directory,int required) {
     for(int language=0;language<LANGUAGE_COUNT;language++)for(unsigned part=0;part<6;part++) {
         char path[4096];int n=snprintf(path,sizeof(path),"%s/%s-%s.txt",directory,names[part],language_code((Language)language));
         if(n<0 || (size_t)n>=sizeof(path))return 0;
-        FILE *f=fopen(path,"rb");if(!f) { if(errno==ENOENT)continue;return 0; }
+        FILE *f=fopen(path,"rb");
+        if(!f && errno==ENOENT && strcmp(directory,"menus")) {
+            n=snprintf(path,sizeof(path),"menus/%s-%s.txt",names[part],language_code((Language)language));
+            if(n<0 || (size_t)n>=sizeof(path))return 0;
+            f=fopen(path,"rb");
+        }
+        if(!f) { if(errno==ENOENT)continue;return 0; }
         unsigned char input[4097];size_t size=fread(input,1,sizeof(input),f);int bad=ferror(f);if(fclose(f))bad=1;
         if(bad || size>4096 || !normalize(input,size,sections[language][part],sizeof(sections[language][part])))return 0;
     }
@@ -71,9 +77,11 @@ int menu_load(const char *directory,int required) {
 }
 
 static char banner[8192];
-const char *banner_text(void) { return banner; }
+static int have_banner;
+const char *banner_text(void) { return have_banner?banner:NULL; }
 int banner_load(const char *path) {
     banner[0]=0;FILE *f=fopen(path,"rb");
+    have_banner=f!=NULL;
     if(!f)return errno==ENOENT;
     unsigned char input[4097];size_t n=fread(input,1,sizeof(input),f);int bad=ferror(f);fclose(f);
     if(bad || n>4096)return 0;
@@ -84,6 +92,8 @@ int banner_load(const char *path) {
 static const char *help_topics[]={"INDEX","READ","UNREAD","POST","DRAFT","SETTINGS","ACCOUNT","ADMIN","CONTENT","PROFILE","FILES","CHAT","MAIL","GATHER","LINECONF","SIGOP","EDITOR","ADMINMEMBERS","ADMINBOARDS","ADMINFILES","ADMINCONNECTIONS","ADMINSTORAGE"};
 enum { HELP_TOPICS=sizeof(help_topics)/sizeof(*help_topics) };
 static char helps[LANGUAGE_COUNT][HELP_TOPICS][32768];
+static int explicit_help;
+int help_explicit(void) { return explicit_help; }
 const char *help_text(Language language,const char *topic) {
     if(language<0 || language>=LANGUAGE_COUNT)return NULL;
     if(!*topic)topic="INDEX";
@@ -92,6 +102,7 @@ const char *help_text(Language language,const char *topic) {
     return NULL;
 }
 int help_load(const char *directory,int required) {
+    explicit_help=required;
     memset(helps,0,sizeof(helps));
     for(int l=0;l<LANGUAGE_COUNT;l++)for(unsigned i=0;i<HELP_TOPICS;i++) {
         char path[4096],topic[24];snprintf(topic,sizeof(topic),"%s",help_topics[i]);for(char *p=topic;*p;p++)if(*p>='A' && *p<='Z')*p+=32;
@@ -104,11 +115,13 @@ int help_load(const char *directory,int required) {
 }
 
 static char site_messages[2][8192];
-const char *site_text(unsigned kind) { return kind<2?site_messages[kind]:""; }
+static int have_goodbye;
+const char *site_text(unsigned kind) { return kind<2 && (site_messages[kind][0] || (kind==1 && have_goodbye))?site_messages[kind]:NULL; }
 int site_load(const char *info,const char *bye) {
-    const char *paths[]={info,bye};memset(site_messages,0,sizeof(site_messages));
+    const char *paths[]={info,bye};have_goodbye=0;memset(site_messages,0,sizeof(site_messages));
     for(unsigned i=0;i<2;i++) {
         FILE *f=fopen(paths[i],"rb");if(!f) { if(errno==ENOENT)continue;return 0; }
+        if(i==1)have_goodbye=1;
         unsigned char input[4097];size_t n=fread(input,1,sizeof(input),f);int bad=ferror(f);if(fclose(f))bad=1;
         if(bad || n>4096)return 0;
         if(!n || (n==3 && !memcmp(input,"\xef\xbb\xbf",3)))continue;
@@ -124,8 +137,10 @@ const char *hourly_greeting(unsigned hour) {
     return "";
 }
 static char login_messages[3][8192];
-const char *login_text(unsigned kind) { return kind<3?login_messages[kind]:""; }
+static int have_login_text[3];
+const char *login_text(unsigned kind) { return kind<3 && have_login_text[kind]?login_messages[kind]:NULL; }
 int login_text_load(const char *directory) {
+    memset(have_login_text,0,sizeof(have_login_text));
     memset(login_messages,0,sizeof(login_messages));memset(hourly_messages,0,sizeof(hourly_messages));
     for(unsigned h=0;h<24;h++) {
         char path[4096];if(snprintf(path,sizeof(path),"%s/greeting-%02u.txt",directory,h)>=(int)sizeof(path))return 0;
@@ -142,5 +157,7 @@ int login_text_load(const char *directory) {
         unsigned char input[4097];size_t n=fread(input,1,sizeof(input),f);int bad=ferror(f);fclose(f);
         if(bad || n>4096)return 0;
         if(n && !normalize(input,n,login_messages[i],sizeof(login_messages[i])))return 0;
+        /* Empty birthday files historically select the default greeting. */
+        have_login_text[i]=i!=2 || n!=0;
     }return 1;
 }

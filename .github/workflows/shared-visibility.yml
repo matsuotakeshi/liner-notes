@@ -17,6 +17,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -33,6 +35,7 @@ jobs:
           set -euo pipefail
           mkdir -p build
           {
+            python tests/test_web_form_routes.py
             python tests/test_moderation.py ./runtime
             python tests/test_visibility.py ./runtime
             python tests/test_extended.py ./runtime
@@ -42,6 +45,25 @@ jobs:
             python tests/test_stage74_link_bbs.py ./runtime
             python tests/test_shared_visibility.py ./runtime
           } 2>&1 | tee build/shared-visibility.log
+      - name: Check out the released v0.77 baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 2cff97172faaf45931c9a89f301352737923158c
+          path: build/previous-release
+          persist-credentials: false
+      - name: Restore v0.77 data and exercise a mixed-version signed link
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C build/previous-release -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
+          python -B tests/test_backup_snapshot.py
+          python -B tests/test_previous_release.py build/previous-release \
+            --with-link-report build/previous-release.json 2>&1 | tee build/previous-release.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previous-release-rehearsal
+          path: build/previous-release.json
+          if-no-files-found: error
       - name: Packaged Link systemd lifecycle
         run: |
           set -euo pipefail
@@ -66,7 +88,14 @@ jobs:
             sleep 1
           done
           grep -q 'BROWSER FIXTURE' build/browser-fixture.log
-          node tests/test_visibility_browser.cjs http://127.0.0.1:18889/notes/ | tee build/visibility-browser.log
+          node tests/test_visibility_browser.cjs http://127.0.0.1:18889/notes/ build/web-screens | tee build/visibility-browser.log
+          LN_REGISTRATION_CAPTURES=build/web-screens python tests/web_browser_fixture.py ./runtime ./vaultctl 18890 --registration-probe | tee build/registration-browser.log
+          python tests/capture_inventory.py web build/web-screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-screen-captures
+          path: build/web-screens/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

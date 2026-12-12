@@ -1,0 +1,1 @@
+日時 (YYYY-MM-DD または RESET) > @IF IS_MEMBER@@ENDIF@

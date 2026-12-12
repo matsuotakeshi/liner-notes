@@ -1,0 +1,9 @@
+@STYLE TITLE@@IF NEWS_SELECT_BOARD@VS | ニュース巡回先@ELSE@VS | ニュース逐次読み@ENDIF@@RESET@
+  Enter   次の記事@COL 35@A  連続読書
+  S       次のボード
+  H       操作案内@COL 35@Q  ニュース中断
+@IF NEWS_CAN_RESPOND@  R       返信@COL 35@P  投稿者プロフィール
+  K       取り消し確認
+@ENDIF@@IF NEWS_HAS_PREVIOUS@  B       前の記事
+@ENDIF@@IF NEWS_HAS_BASE@  T       ベース記事を参照
+@ENDIF@

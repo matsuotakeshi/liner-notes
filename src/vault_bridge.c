@@ -5,21 +5,13 @@
 #include "vault_management_core.h"
 #include "download.h"
 #include <stdlib.h>
-#include "date_filter.h"
+#include "date_display.h"
 #include "transfer_line.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <openssl/evp.h>
 static Vault *store;
-/* The vault and board workers may format audit timestamps concurrently. */
-static struct tm *utc_time(const time_t *at,struct tm *out) {
-#ifdef _WIN32
-    return localtime_s(out,at)?NULL:out;
-#else
-    return localtime_r(at,out);
-#endif
-}
 int vault_bridge_open(const char *directory) { if(vault_open(directory,&store)!=VAULT_OK)return 0;if(!downloads_open(directory)) { vault_close(store);store=NULL;downloads_close();return 0; }return 1; }
 void vault_bridge_close(void) { downloads_close();vault_close(store);store=NULL; }
 void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch,int op,uint32_t id,const char *argument,BoardResult *response) {
@@ -38,7 +30,10 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         VaultFileChange change={.kind=file_changes[i].kind,.text=op==VAULT_CMD_CATEGORY && !strcmp(argument,"-")?"":argument,
                                .ascii=op==VAULT_CMD_ASCII?(!strcmp(argument,"ON")?1:!strcmp(argument,"OFF")?0:-1):0};
         r=vault_manage_file(store,&p,id,&change);
-        if(r==VAULT_OK) { snprintf(out,size,"FILE %s %u\r\n",file_changes[i].label,id);return; }
+        if(r==VAULT_OK) {
+            f->changed_file_action=op;f->changed_file_id=id;
+            snprintf(out,size,"FILE %s %u\r\n",file_changes[i].label,id);return;
+        }
         break;
     }
     if(op==VAULT_CMD_PASSWORD || op==VAULT_CMD_UNLOCK || op==VAULT_CMD_OPTIONS) {
@@ -49,19 +44,21 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
             else { VaultBoardUpdate result=vault_manage_board(store,&p,path,VAULT_BOARD_OPTIONS,bar+1);r=result.result;
                 if(result.retention_failed) { (f->failed=1,snprintf(out,size,"ERR vault log storage\r\n"));return; } }
         }
-        if(r==VAULT_OK) { f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
+        if(r==VAULT_OK) { f->file_board_updated=f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
     }
     if(op==VAULT_CMD_CHILDREN) {
         VaultQueryChildren page;r=vault_query_children(store,&p,!strcmp(argument,"-")?"":argument,id,&page);
         if(r==VAULT_OK) {
             OPERATION_PAGE(response,FILE_CHILDREN,file_children,page);
+            if(response->structured)
+                snprintf(response->page.vault.argument,sizeof(response->page.vault.argument),"%s",argument);
             f->file_children=1;f->child_count=(unsigned)page.count;f->child_next=page.next;for(size_t i=0;i<page.count;i++)snprintf(f->children[i],sizeof(f->children[i]),"%s",page.rows[i].name);
             size_t used=(size_t)snprintf(out,size,"FILECHILDREN %s\r\n",argument);
             for(size_t i=0;i<page.count;i++)used+=(size_t)snprintf(out+used,size-used,"CHILD %u %s|%s\r\n",(unsigned)i+1,page.rows[i].name,page.rows[i].display);
             snprintf(out+used,size-used,"END CHILDREN NEXT %u\r\n",page.next);return;
         }
     }
-    if(op==VAULT_CMD_COPY) { r=vault_manage_copy(store,&p,id,!strcmp(argument,"-")?"":argument,&e);if(r==VAULT_OK) { f->file_copied=1;snprintf(out,size,"FILE COPIED %u %u\r\n",id,e.id);return; } }
+    if(op==VAULT_CMD_COPY) { r=vault_manage_copy(store,&p,id,!strcmp(argument,"-")?"":argument,&e);if(r==VAULT_OK) { f->file_copied=1;f->copied_source=id;f->copied_destination=e.id;snprintf(out,size,"FILE COPIED %u %u\r\n",id,e.id);return; } }
     if(op==VAULT_CMD_MATCH) {
         char category[49];const char *pattern=argument,*scope=NULL,*bar=strchr(argument,'|');
         if(bar) { size_t length=(size_t)(bar-argument);if(!length || length>48) { (f->failed=1,snprintf(out,size,"ERR vault syntax\r\n"));return; }memcpy(category,argument,length);category[length]=0;if(!strcmp(category,"-"))category[0]=0;scope=category;pattern=bar+1; }
@@ -70,7 +67,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
     }
     if(op==VAULT_CMD_BOARDNAME || op==VAULT_CMD_BOARDGUIDE || op==VAULT_CMD_BOARDSIGOP) {
         const char *bar=strchr(argument,'|');if(bar && bar-argument<=48) { char name[49];memcpy(name,argument,(size_t)(bar-argument));name[bar-argument]=0;VaultBoardUpdate result=vault_manage_board(store,&p,!strcmp(name,"-")?"":name,op==VAULT_CMD_BOARDNAME?VAULT_BOARD_NAME:op==VAULT_CMD_BOARDSIGOP?VAULT_BOARD_SIGOP:VAULT_BOARD_GUIDE,bar+1);r=result.result; }
-        if(r==VAULT_OK) { f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
+        if(r==VAULT_OK) { f->file_board_updated=f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
     }
     if(op==VAULT_CMD_BOARDEDIT) {
         VaultBoard b;r=vault_manage_inspect(store,&p,!strcmp(argument,"-")?"":argument,1,&b);
@@ -81,6 +78,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         if(r==VAULT_OK && (*end || offset>e.size || !e.ascii))r=VAULT_INVALID;
         if(r==VAULT_OK) { size_t used=(size_t)snprintf(out,size,"FILETEXT %u %lu\r\n",id,offset);
             size_t body_start=used;unsigned chunks=0;
+            uint32_t start_offset=(uint32_t)offset;
             while(offset<e.size && chunks++<8) { unsigned char data[VAULT_CHUNK];size_t count;r=vault_read(store,&p,id,(uint32_t)offset,data,&count);if(r!=VAULT_OK || !count)break;
                 size_t consumed=0;
                 while(consumed<count && used+100<size) {
@@ -98,7 +96,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
                 if(response->structured) {
                     response->page.kind=OPERATION_PAGE_FILE_TEXT;
                     OperationFileText *page=&response->page.data.file_text;
-                    page->id=id;page->next=f->page_next;page->size=used-body_start;
+                    page->id=id;page->offset=start_offset;page->next=f->page_next;page->size=used-body_start;
                     memcpy(page->text,out+body_start,page->size);
                 }
                 snprintf(out+used,size-used,"\r\nEND TEXT NEXT %lu\r\n",offset<e.size?offset:0);return;
@@ -107,20 +105,35 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
     }
     if(op==VAULT_CMD_BOARDINFO) {
         VaultBoard b;r=vault_manage_inspect(store,&p,!strcmp(argument,"-")?"":argument,0,&b);
-        if(r==VAULT_OK && !*b.display && !*b.info && !*b.sigop && !b.menu && !b.order && !b.keep && !b.locked) { f->file_board_info=1;f->file_menu=b.menu;snprintf(out,size,"FILEBOARDSETTING %s|%s|%s\r\n",*b.name?b.name:"-",b.read,b.upload);return; }
-        if(r==VAULT_OK) { f->file_board_info=1;f->file_menu=b.menu;snprintf(out,size,"FILEBOARDSETTING %s|%s|%s\r\nDISPLAY %s\r\nSIGOP %s\r\n%s",*b.name?b.name:"-",b.read,b.upload,b.display,*b.sigop?b.sigop:"-",b.info);size_t used=strlen(out);snprintf(out+used,size-used,"OPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",b.menu?"MENU":"BOARD",b.order,b.keep,b.locked?"ON":"OFF");return; }
+        if(r==VAULT_OK) {
+            int extended=*b.display || *b.info || *b.sigop || b.menu || b.order || b.keep || b.locked;
+            f->file_board_info=1;f->file_menu=b.menu;
+            if(response->structured) {
+                response->page.kind=OPERATION_PAGE_FILE_BOARD_INFO;
+                response->page.data.file_board_info.board=b;
+                response->page.data.file_board_info.extended=extended;
+            }
+            size_t used=(size_t)snprintf(out,size,"FILEBOARDSETTING %s|%s|%s\r\n",*b.name?b.name:"-",b.read,b.upload);
+            if(extended)snprintf(out+used,size-used,"DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
+                b.display,*b.sigop?b.sigop:"-",b.info,b.menu?"MENU":"BOARD",b.order,b.keep,b.locked?"ON":"OFF");
+            return;
+        }
     }
     if(op==VAULT_CMD_STATS || op==VAULT_CMD_HISTORY) {
         char *end;unsigned long cursor=strtoul(argument,&end,10);if(*end || cursor>UINT32_MAX) { (f->failed=1,snprintf(out,size,"ERR vault syntax\r\n"));return; }
         if(response->structured) {
             if(op==VAULT_CMD_HISTORY) {
                 DownloadHistory page;
-                if(download_core_history(&p,id,(uint32_t)cursor,&page)==DOWNLOAD_OK) {
+                f->download_report_error=download_core_history(&p,id,(uint32_t)cursor,&page);
+                if(f->download_report_error==DOWNLOAD_OK) {
+                    f->page_found=1;f->page_next=(uint32_t)page.next;
                     OPERATION_PAGE(response,DOWNLOAD_HISTORY,download_history,page);return;
                 }
             } else {
                 DownloadStats page;
-                if(download_core_stats(store,&p,id,(uint32_t)cursor,&page)==DOWNLOAD_OK) {
+                f->download_report_error=download_core_stats(store,&p,id,(uint32_t)cursor,&page);
+                if(f->download_report_error==DOWNLOAD_OK) {
+                    f->page_found=1;f->page_next=(uint32_t)page.next;
                     OPERATION_PAGE(response,DOWNLOAD_STATS,download_stats,page);return;
                 }
             }
@@ -132,7 +145,7 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         char copy[256];if(strlen(argument)>=sizeof(copy)) { (f->failed=1,snprintf(out,size,"ERR vault syntax\r\n"));return; }strcpy(copy,argument);
         char *read=strchr(copy,'|'),*write=read?strchr(read+1,'|'):NULL;
         if(read && write && !strchr(write+1,'|')) { *read++=0;*write++=0;r=vault_manage_policy(store,&p,!strcmp(copy,"-")?"":copy,read,write); }
-        if(r==VAULT_OK) { f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
+        if(r==VAULT_OK) { f->file_board_updated=f->file_updated=1;snprintf(out,size,"FILEBOARD UPDATED\r\n");return; }
     } else if(op==VAULT_CMD_LIST || op==VAULT_CMD_SEARCH || op==VAULT_CMD_IN || op==VAULT_CMD_NEWS ||
               op==VAULT_CMD_SEARCH_NAME || op==VAULT_CMD_SEARCH_DESCRIPTION) {
         int is_search=op==VAULT_CMD_SEARCH || op==VAULT_CMD_SEARCH_NAME || op==VAULT_CMD_SEARCH_DESCRIPTION;
@@ -156,11 +169,18 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
         }
         r=vault_query_files(store,&p,&request,&page);
         if(r==VAULT_OK) {
-            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":is_search?"FILESEARCH":"FILESIN",op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument));
+            const char *label=op==VAULT_CMD_NEWS && query[0]=='@'?"CHECK":argument;
+            size_t pos=(size_t)(op==VAULT_CMD_LIST?snprintf(out,size,"FILES\r\n"):
+                snprintf(out,size,"%s %s\r\n",op==VAULT_CMD_NEWS?"FILENEWS":is_search?"FILESEARCH":"FILESIN",label));
             for(size_t i=0;i<page.count;i++) { pos+=(size_t)snprintf(out+pos,size-pos,"FILEITEM %u %u %s\r\n",page.rows[i].id,page.rows[i].size,page.rows[i].name);
                 page.downloads[i]=downloads_count(page.rows[i].id);
                 pos+=(size_t)snprintf(out+pos,size-pos,"FILEDETAIL %u %s %llu %s\r\n",page.rows[i].id,page.rows[i].ascii?"ASCII":"BINARY",(unsigned long long)page.downloads[i],page.rows[i].description); }
             OPERATION_PAGE(response,FILES,files,page);
+            if(response->structured) {
+                response->page.vault.kind=op==VAULT_CMD_LIST?VAULT_LIST_ALL:op==VAULT_CMD_NEWS?VAULT_LIST_NEWS:
+                    is_search?VAULT_LIST_SEARCH:VAULT_LIST_SCOPE;
+                snprintf(response->page.vault.argument,sizeof(response->page.vault.argument),"%s",label);
+            }
             f->page_found=1;f->page_next=page.next;snprintf(out+pos,size-pos,"END NEXT %u\r\n",page.next);return;
         }
     } else if(op==VAULT_CMD_INFO) {
@@ -190,9 +210,8 @@ void vault_bridge_execute(IdentityProvider identity,uint32_t user,uint32_t epoch
             OPERATION_PAGE(response,FILE_AUDIT,file_audit,page);
             size_t pos=(size_t)snprintf(out,size,"FILEAUDIT\r\n");
             for(size_t i=0;i<page.count;i++) {
-                char stamp[40]="unknown";time_t at=(time_t)page.rows[i].at;struct tm value;struct tm *utc=page.rows[i].at?utc_time(&at,&value):NULL;
-                if(utc)strftime(stamp,sizeof(stamp),date_pattern(),utc);
-                pos+=(size_t)snprintf(out+pos,size-pos,"VEVENT %u %u %s %c\t%s\t%s\t%s\r\n",page.rows[i].sequence,page.rows[i].file,stamp,page.rows[i].action,page.rows[i].actor,page.rows[i].action!='E' && *page.rows[i].before?page.rows[i].before:"-",page.rows[i].action!='E' && *page.rows[i].after?page.rows[i].after:"-");
+                char stamp[40];const char *date=date_display_local(page.rows[i].at,stamp,sizeof(stamp))?stamp:"unknown";
+                pos+=(size_t)snprintf(out+pos,size-pos,"VEVENT %u %u %s %c\t%s\t%s\t%s\r\n",page.rows[i].sequence,page.rows[i].file,date,page.rows[i].action,page.rows[i].actor,page.rows[i].action!='E' && *page.rows[i].before?page.rows[i].before:"-",page.rows[i].action!='E' && *page.rows[i].after?page.rows[i].after:"-");
             }
             f->page_found=1;f->page_next=page.next;snprintf(out+pos,size-pos,"END NEXT %u\r\n",page.next);return;
         }

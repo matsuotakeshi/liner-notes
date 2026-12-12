@@ -1,0 +1,8 @@
+@STYLE TITLE@Line conference@RESET@
+@IF IN_CONFERENCE_ROOM@  /r   History@COL 34@  /n   Unread
+  /a   Mark read@COL 34@  /l   Rooms
+  /q   Exit
+Enter text to post.
+@ELSE@  Number or e  Enter room@COL 34@  r  Rooms
+  n  Unread scan@COL 34@  a  Mark read
+  q  Exit@ENDIF@

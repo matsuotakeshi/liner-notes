@@ -1,0 +1,10 @@
+MMM / Management
+info [BOARD]~Board info~audit [CURSOR]~Audit
+hide NOTE~Hide~restore NOTE~Restore
+inspect NOTE~Inspect~group USER GROUP~Join group
+ungroup USER GROUP~Remove group
+-
+@IF IS_ADMIN@members [CURSOR]~Members~member USER~Member info@ENDIF@
+@IF IS_ADMIN@applications [CURSOR]~Applications~approve USER~Approve@ENDIF@
+@IF IS_ADMIN@suspend USER~Suspend~reinstate USER~Reinstate@ENDIF@
+@IF IS_ADMIN@boardset FIELDS~Board settings@ENDIF@

@@ -1,0 +1,10 @@
+BIG-Model | Program library
+  L                List@COL 40:79@  S PATTERN        Find
+  I NUM            Details@COL 40:79@  D NUM            Download
+  U [DESC]         Upload@COL 40:79@  R                Resume
+  0                Back
+
+Liner Notes extensions
+  CD / DIRS        Directories@COL 40:79@  PROTOCOL         Protocol
+  ADD / BATCH      Batch download@COL 40:79@  PUTBATCH         Batch upload
+  UNLOCK           Unlock

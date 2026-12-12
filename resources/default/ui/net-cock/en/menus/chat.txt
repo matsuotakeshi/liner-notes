@@ -1,0 +1,8 @@
+NET-COCK | Chat
+  .L          Connections
+  .P LINE     Private message (add text)
+  .C TEXT     Call SYSOP
+  .T / .B     Send chat text
+  .S / .O     Unmute / mute line
+  .?          Chat help
+  .Q          Leave

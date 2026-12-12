@@ -1,0 +1,10 @@
+MMM / 管理
+info [BOARD]~ボード情報~audit [CURSOR]~操作履歴
+hide NOTE~非表示~restore NOTE~表示を戻す
+inspect NOTE~記事確認~group USER GROUP~グループ追加
+ungroup USER GROUP~グループから解除
+-
+@IF IS_ADMIN@members [CURSOR]~会員一覧~member USER~会員詳細@ENDIF@
+@IF IS_ADMIN@applications [CURSOR]~入会申請~approve USER~承認@ENDIF@
+@IF IS_ADMIN@suspend USER~停止~reinstate USER~停止解除@ENDIF@
+@IF IS_ADMIN@boardset FIELDS~ボード設定@ENDIF@

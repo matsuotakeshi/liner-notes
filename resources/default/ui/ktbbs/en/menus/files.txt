@@ -1,0 +1,12 @@
+KTBBS | Files
+[Browse]
+  L                List@COL 40:79@  S                Search
+  N                New files@COL 40:79@  H                Guide
+  0                Back
+
+[Protocol]
+  X                XMODEM@COL 40:79@  Y                YMODEM
+  Z                ZMODEM@COL 40:79@  M                M-LINK
+
+[Transfer]
+  D                Download@COL 40:79@  U                Upload

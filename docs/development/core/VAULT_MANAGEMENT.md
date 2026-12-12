@@ -74,7 +74,21 @@ file record before later protocol/attribute events; physical delete records its
 tombstone before removing the payload. A later failure can leave committed
 state. This refactor preserves those boundaries, and does not claim fault-atomic
 copy/delete or repair failed payloads. The previous download receipt/prune retry
-issue in DOWNLOAD_SERVICES.md remains a separate follow-up.
+issue is covered by the ticket state and regression tests in [Download Core](DOWNLOAD_SERVICES.md).
+
+### Copy and delete recovery (LN-SV-028)
+
+A denied or over-limit initial append is known to have written no index row.
+Under the vault lock the worker removes only the exclusively created numbered
+target and syncs the directory. An uncertain storage error or a failure of
+the later COPY or ASCII events must preserve the payload for reconciliation.
+The original entry remains untouched. After a deletion event, retrying reclaim
+requires current authorization and does not append another tombstone.
+
+`tests/test_vault_core.c` interrupts authorization on both sides of the
+publication boundary, reopens the vault, simulates a non-regular payload
+during deletion and checks restricted recovery and a single deletion record.
+This does not simulate a torn journal or repair missing files.
 
 ## Verification
 

@@ -70,9 +70,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libssl-dev libsqlite3-dev
           export CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined"
-          make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
+          LINER_NOTES_REQUIRE_CHARSETS=1 make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
             test-storage-init test-storage-relations test-storage-normalized test-terminal-policy \
-            test-article-core test-traversal-core test-list-navigation-core
+            test-article-core test-traversal-core test-list-navigation-core test-display-template test-terminal-codec
           # This test requests SIZE_MAX to verify that a failed switch preserves the old UI.
           ASAN_OPTIONS="$ASAN_OPTIONS:allocator_may_return_null=1" make test-session-ui-lifecycle
 
@@ -96,7 +96,7 @@ jobs:
             export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
             cc $CPPFLAGS -std=c11 -Wall -Wextra -Werror tests/test_x86_abi.c -o /tmp/check-abi
             /tmp/check-abi
-            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized
+            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized test-display-template test-terminal-codec
           '
 
   terminal-menu:
@@ -113,11 +113,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
           make -j2 runtime vaultctl
+          python3 tests/test_display_payload.py
+          LINER_NOTES_REQUIRE_CHARSETS=1 make test-terminal-charset
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
+          python3 tests/test_terminal_appearance.py ./runtime
+          python3 tests/test_automatic_registration.py ./runtime --output build/terminal-menus/registration
           python3 tests/test_wwiv_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/wwiv --capture-helper /bin/false
           python3 tests/test_erika_k_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/erika-k
+          python3 tests/capture_inventory.py terminal build/terminal-menus
       - name: Capture matching screens on the branch base
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
         run: |

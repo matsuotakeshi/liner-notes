@@ -24,7 +24,7 @@ typedef enum {
 } MashCommand;
 typedef struct {
     MashCommand command;
-    const char *argument, *usage;
+    const char *argument;
 } MashInput;
 
 MashInput mash_parse(const char *);
@@ -35,7 +35,6 @@ int mmm_number(const char *text, uint32_t *out);
  * the beginning/end. The caller decides whether complement is permitted. */
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last,
               int *complement, const char **tail);
-void mmm_command_help(MmmCommand command, const char **name, const char **usage);
 typedef enum { MMM_OPEN_INDEX, MMM_OPEN_ARTICLE, MMM_OPEN_NEW, MMM_OPEN_NEW_OR_INDEX } MmmOpenMode;
 typedef struct { MmmOpenMode mode; uint32_t article; const char *board; int continuous, all; } MmmOpen;
 int mmm_open_parse(char *,MmmOpen *);

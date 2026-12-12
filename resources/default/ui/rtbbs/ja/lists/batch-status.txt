@@ -1,0 +1,1 @@
+選択 ${LIST_ROW_COUNT}件: ${LIST_QUERY}

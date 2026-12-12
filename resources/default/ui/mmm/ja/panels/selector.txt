@@ -1,0 +1,4 @@
+MMM / 端末UI選択
+-
+UI NUMBER/ID~番号・識別子で選ぶ
+UI RESET~既定に戻す~UI CANCEL~中止

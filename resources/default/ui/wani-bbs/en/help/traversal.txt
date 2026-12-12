@@ -1,0 +1,12 @@
+@STYLE TITLE@WANI-BBS | Traversal@RESET@
+  read [BOARD]  Read articles@COL 40:80@read -f       Subscribed boards
+  open [BOARD]  Open notes@COL 40:80@open -f       Subscribed notes
+  open -s       New notes@COL 40:80@open -i       Note index
+  open -x       New or index
+  seqset        Sequence position
+  fastread / fast / cont   Read aliases
+
+In traversal
+  Q  Next, keep update@COL 35@q  Next, no update
+  z  Stop, keep update@COL 35@Z  Stop, no update
+From a note body, Q and q return to the note index.

@@ -1,0 +1,4 @@
+@IF HAS_LIST_PARENT@ツリー #${LIST_PARENT}@ELSE@ルートツリー@ENDIF@
+選択番号  ボードID  名前
+@IF LIST_HAS_ROWS@@ELSE@ここに表示できるボードはありません。
+@ENDIF@

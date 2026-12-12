@@ -56,6 +56,13 @@ def check_private_state_directories(content):
 def main():
     content = PLIST.read_text(encoding="utf-8").splitlines()
     help_count = check_help_samples(content)
+    display = ROOT / "resources/default"
+    expected_display = {f"%%DATADIR%%/display/{p.relative_to(display).as_posix()}"
+                        for p in display.rglob("*.txt")}
+    actual_display = {line for line in content if "%%DATADIR%%/display/" in line}
+    assert expected_display and actual_display == expected_display, (expected_display - actual_display,
+                                                                    actual_display - expected_display)
+    assert not any("/display-local/" in line for line in content)
     check_private_state_directories(content)
     assert any(line.startswith('%%LINK%%@postexec ') and
                'install -d -m 0700 -o liner_notes_link -g liner_notes_linkctl /var/db/liner-notes-link' in line

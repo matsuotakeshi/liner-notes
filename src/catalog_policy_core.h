@@ -15,7 +15,6 @@ CatalogOutcome catalog_information_get(const CatalogActor *,uint32_t,char *body,
 /* attempted=1 only after authorization and format preparation, so the UI can
  * retain an editor after a write/text error without reopening a denied editor. */
 CatalogOutcome catalog_information_set(const CatalogActor *,uint32_t,const char *body,int *attempted);
-typedef struct { unsigned count;uint32_t next;BoardAccessRecord rows[8]; } BoardAccessPage;
 /* Descending legacy cursor; up to eight rows/256 display candidates. The
  * retained lower bound follows current per-board policy (zero means no logs).
  * Audit metadata may refer to concealed articles; body/title is never read. */

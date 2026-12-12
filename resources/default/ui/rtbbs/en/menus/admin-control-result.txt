@@ -1,0 +1,4 @@
+@IF ADMIN_DISCONNECTED@Disconnected connection ${ADMIN_TARGET}.
+@ENDIF@@IF ADMIN_SHUTDOWN_SCHEDULED@BBS shutdown scheduled in ${ADMIN_TARGET} seconds.
+@ENDIF@@IF ADMIN_SHUTDOWN_CANCELLED@BBS shutdown cancelled.
+@ENDIF@

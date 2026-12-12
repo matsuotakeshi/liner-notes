@@ -1,0 +1,4 @@
+@IF MAIL_SENT@VS | 送信一覧@ELSE@VS | 受信一覧@ENDIF@
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@メールはありません。
+@ENDIF@

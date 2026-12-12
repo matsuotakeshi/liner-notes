@@ -1,0 +1,8 @@
+MMM / Terminal settings
+size COL ROW~Screen size~profile [USER]~Profile
+lang ja|en~Language~set FIELD VALUE~Edit profile
+save~Save~find TEXT~Search profiles
+load~Load~ingroup GROUP~Find by group
+-
+findfield FIELD TEXT~Find by field~privacy FIELD MODE~Visibility
+.~Up~/~Main

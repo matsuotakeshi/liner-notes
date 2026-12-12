@@ -1,0 +1,1 @@
+TOPIC [cursor | ALL [cursor] | -W text | -D id]

@@ -1,0 +1,3 @@
+@IF HAS_LIST_PARENT@グループ内の掲示板@ELSE@ボードグループ@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@選べる掲示板はありません。
+@ENDIF@

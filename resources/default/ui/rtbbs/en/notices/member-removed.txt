@@ -1,0 +1,1 @@
+Member #${ITEM_ID}: @IF APPLICATION_REJECTED@application rejected@ENDIF@@IF APPLICATION_REMOVED@application deleted@ENDIF@@IF MEMBER_RETIRED@membership retired@ENDIF@@IF MEMBER_DELETED@deleted@ENDIF@. ID and login name remain reserved.

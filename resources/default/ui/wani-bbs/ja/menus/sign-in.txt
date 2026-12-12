@@ -1,0 +1,2 @@
+WANI-BBS
+@IF REGISTRATION_CLOSED@LOGIN 会員ID  現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@  login ID     会員ログイン@COL 34@  register  入会申請@ELSE@  login ID     会員ログイン@COL 34@  register ID  入会申請@ENDIF@@ENDIF@

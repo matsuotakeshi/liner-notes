@@ -1,0 +1,1 @@
+伝言番号> @IF IS_MEMBER@@ENDIF@

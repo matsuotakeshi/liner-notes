@@ -35,231 +35,73 @@ int vs_ready(const Session *s) {
     return u->input==VS_IDLE && !u->scan && !u->posting && u->direct.kind==VS_DIRECT_INVALID;
 }
 
-#define VS_GROUP(en,ja,items) {en,ja,items,sizeof(items)/sizeof((items)[0])}
-#define VS_GROUPS(s,en,ja,...) do { \
-    const SessionMenuGroup groups[]={__VA_ARGS__}; \
-    session_menu_groups(s,en,ja,groups,sizeof(groups)/sizeof(groups[0])); \
-} while(0)
-
 static void news_order(Session *s) {
-    mmm_say(s,vs_view(s)->related?"[News: related order]\r\n":"[News: number order]\r\n",
-        vs_view(s)->related?"[ニュース：関連連続]\r\n":"[ニュース：番号連続]\r\n");
-}
-
-static void main_menu(Session *s) {
-    static const SessionMenuItem news[]={
-        {"N","Step through news","ニュース逐次読み"},{"NA","Read all news","ニュース一気読み"},
-        {"NF","New files by date","日付別新着ファイル"},{"P","All-board pointer","全ボードのポインタ"}
-    }, contact[]={
-        {"C","Chat","チャット"},{"/T","Telegram","電報"},{"/W","Connections","回線一覧"}
-    }, user[]={
-        {"U","User settings","ユーザー設定"}
-    }, boards[]={
-        {"B","Message boards","メッセージボード"},{"F","File boards","ファイルボード"},
-        {"M","Mailbox","メールボックス"},{"D","Direct writing","ダイレクト書き込み"}
-    }, info[]={
-        {"A","Access log","アクセス履歴"},{"I","Station introduction","局の案内"},
-        {"#","Status","利用状況"},{"_","System information","システム情報"}
-    }, commands[]={
-        {"X","Toggle menu","メニュー切替"},{"H","Help","操作案内"},{"O","Log off","切断"}
-    };
-    VS_GROUPS(s,"VS | Main","VS | 主メニュー",VS_GROUP("News and files","ニュース・新着",news),
-        VS_GROUP("Communication","通信",contact),VS_GROUP("User","ユーザー",user),
-        VS_GROUP("Boards and mail","ボード・メール",boards),VS_GROUP("Information","情報",info),
-        VS_GROUP("Commands","その他",commands));
-    news_order(s);
-    mmm_extensions_hint(s);
-    session_ui_menu_hint(s);
-}
-
-static void message_menu(Session *s,int tree) {
-    static const SessionMenuItem news[]={
-        {"N","Step through news","ニュース逐次読み"},{"NA","Read all news","ニュース一気読み"},
-        {"R [ID]","Start reading","読書を開始"},{"W","New message","新規投稿"}
-    }, pointer[]={{"P","News pointer","巡回ポインタ"}},
-    board_tools[]={{"H","Help","操作案内"},{"#","Board information","ボード情報"},
-        {"A ON|OFF","Subscribe","巡回設定"},{"L","List or find titles","題名一覧・検索"}},
-    tree_tools[]={{"H","Help","操作案内"},{"A ID ON|OFF","Subscribe by ID","IDで巡回設定"}},
-    navigation[]={{"ID / name","Choose board","番号／名前で選択"},{".","Parent tree","親階層へ"},
-        {"*","All descendants","配下一覧"},{"+","Current level","現在の階層"},{"Q","Main menu","主メニュー"}},
-    back[]={{"*","Child boards","子ボード"},{".","Message tree","ツリーへ"},{"Q","Main menu","主メニュー"}};
-    unsigned first=mmm_view(s)->board_has_children?0:1;
-    if(tree)VS_GROUPS(s,"VS | Message tree","VS | メッセージツリー",
-        {"Read news","ニュース",news,2},VS_GROUP("Pointer","ポインタ",pointer),
-        VS_GROUP("Commands","操作",tree_tools),VS_GROUP("Board navigation","ボード移動",navigation));
-    else VS_GROUPS(s,"VS | Message board","VS | メッセージボード",
-        VS_GROUP("News and writing","ニュース・投稿",news),VS_GROUP("Pointer","ポインタ",pointer),
-        VS_GROUP("Commands","操作",board_tools),{"Navigation","移動",back+first,3-first});
-}
-
-static void read_menu(Session *s) {
-    const VsUi *u=vs_view(s);
-    static const SessionMenuItem read[]={{"Enter","Forward","次の記事"},{"B","Backward","前の記事"},
-        {"ID","Choose message","記事番号で選択"},{"S","Related articles","関連記事"}},
-    related[]={{"Enter","Forward","次の記事"},{"B","Backward","前の記事"},{"T","First related","関連記事の先頭"}},
-    direction[]={{"+","Ascending","正順"},{"-","Descending","逆順"}},
-    response[]={{"R","Reply","返信"},{"P","Author profile","投稿者プロフィール"}},
-    commands[]={{"H","Help","操作案内"},{"K","Confirm withdrawal","取り消し確認"},{"Q","Return","戻る"}};
-    if(u->read_related)VS_GROUPS(s,"VS | Related articles","VS | 関連記事",
-        VS_GROUP("Reading","読書",related),VS_GROUP("Response","返信・参照",response),
-        VS_GROUP("Commands","操作",commands));
-    else VS_GROUPS(s,"VS | Read articles","VS | 記事読書",
-        VS_GROUP("Reading","読書",read),VS_GROUP("Direction","読み順",direction),
-        VS_GROUP("Response","返信・参照",response),VS_GROUP("Commands","操作",commands));
+    session_display_menu_or_notice(s,DISPLAY_VS_NEWS_ORDER,
+        &(DisplayMenuView){.reading={.related=vs_view(s)->related}});
 }
 
 static void news_menu(Session *s) {
     const VsUi *u=vs_view(s);
-    static const SessionMenuItem read[]={{"Enter","Read next","次の記事"},{"A","Read continuously","連続読書"},
-        {"S","Next board","次のボード"}},
-    prior[]={{"B","Previous article","前の記事"},{"T","Read base article","ベース記事を参照"}},
-    commands[]={{"H","Help","操作案内"},{"Q","Stop news","ニュース中断"}},
-    response[]={{"R","Reply","返信"},{"P","Author profile","投稿者プロフィール"},{"K","Confirm withdrawal","取り消し確認"}};
-    SessionMenuGroup groups[4]={
-        VS_GROUP("Reading","読書",read),VS_GROUP("Commands","操作",commands)
-    };
-    size_t count=2;
-    if(!u->await_start && u->current) {
-        size_t i=count++;
-        groups[i]=(SessionMenuGroup)VS_GROUP("Response","返信・参照",response);
-    }
-    if(!u->await_start && (u->news_previous || (u->related && u->root))) {
-        groups[count++]=(SessionMenuGroup){"Navigation","移動",prior+(u->news_previous?0:1),
-            (size_t)(u->news_previous!=0)+(size_t)(u->related && u->root)};
-    }
-    session_menu_groups(s,u->await_start?"VS | News board":"VS | News reader",
-        u->await_start?"VS | ニュース巡回先":"VS | ニュース逐次読み",groups,count);
+    const DisplayMenuView view={.reading={.related=u->related,.news_start=u->await_start,
+        .news_response=!u->await_start && u->current,.news_previous=!u->await_start && u->news_previous,
+        .news_base=!u->await_start && u->related && u->root}};
+    session_display_menu_or_notice(s,DISPLAY_VS_NEWS_MENU,&view);
     news_order(s);
 }
 
 static void pointer_menu(Session *s) {
     const VsUi *u=vs_view(s);
-    static const SessionMenuItem bounds[]={{"T","Oldest","先頭"},{"B","Newest","最新"}},
-        date[]={{"D","Choose date","日付指定"},{"L","Previous login","前回ログイン"}},
-        commands[]={{"#","Current position","現在値"},{"Q","Return","戻る"}};
-    VS_GROUPS(s,"VS | News pointer","VS | ニュースポインタ",VS_GROUP("Bounds","先頭・末尾",bounds),
-        VS_GROUP("Date and time","日付・時刻",date),VS_GROUP("Commands","操作",commands));
-    if(u->position_board) {
-        char scope[72];
-        snprintf(scope,sizeof(scope),mmm_local(s,"Scope: %s #%u","対象: %s #%u"),
-            u->common.screen==NOTES_SCREEN?mmm_local(s,"tree","ツリー"):mmm_local(s,"board","ボード"),
-            u->position_board);
-        session_menu_wrap(s,scope);
-    } else mmm_say(s,"Scope: all boards\r\n","対象: 全ボード\r\n");
+    const DisplayMenuView view={.reading={.scope_board=u->position_board},
+        .list={.scan_subtree=u->common.screen==NOTES_SCREEN}};
+    session_display_menu_or_notice(s,DISPLAY_VS_POINTER,&view);
 }
 
 static void editor_menu(Session *s,int submit) {
-    static const SessionMenuItem finish[]={{"/ES /POST","Write message","投稿・送信"},
-        {"/ABT /CAN","Cancel","中止"},{"/CLR /NEW","Clear text","本文を消去"}},
-        lines[]={{"/L /LN","View text / numbers","表示／行番号付き"},
-        {"/I:n","Insert at line n","行nに挿入"},{"/O:n","Replace line n","行nを上書き"},
-        {"/A","Append","末尾に追記"},{"/D:n","Delete line n","行nを削除"}},
-        commands[]={{"/TITLE:text","Set title","題名を変更"},{"//","Show confirmation","確認画面へ"},
-        {"/H","Editor help","編集ガイド"}},
-        confirmation[]={{"Y / Enter","Write message","投稿・送信"},{"A","Append text","本文を追記"},
-        {"L","Review text","本文を確認"},{"N","Discard","破棄"}};
-    if(submit)VS_GROUPS(s,"VS | Confirm writing","VS | 書き込み確認",
-        VS_GROUP("Confirmation","確認",confirmation));
-    else VS_GROUPS(s,"VS | Editor","VS | エディタ",VS_GROUP("Write and cancel","確定・中止",finish),
-        VS_GROUP("Lines","行編集",lines),VS_GROUP("Commands","操作",commands));
-}
-
-static void files_menu(Session *s) {
-    static const SessionMenuItem upload[]={{"XU","XMODEM upload","XMODEM 登録"},
-        {"YU","YMODEM upload","YMODEM 登録"},{"GU","YMODEM-G upload","YMODEM-G 登録"},
-        {"ZU","ZMODEM upload","ZMODEM 登録"},{"MU","Mlink upload","Mlink 登録"}},
-        download[]={{"XD","XMODEM download","XMODEM 取得"},{"YD","YMODEM download","YMODEM 取得"},
-        {"GD","YMODEM-G download","YMODEM-G 取得"},{"ZD","ZMODEM download","ZMODEM 取得"},
-        {"MD","Mlink download","Mlink 取得"}},
-        browse[]={{"L","List files","ファイル一覧"},{"R ID","File details","ファイル情報"},
-        {"F","File finder","ファイル検索"},{"B","Batch","一括転送"},{"Q","Return","戻る"}},
-        navigation[]={{"CD path","Change folder","フォルダ移動"},{".","Parent folder","親フォルダ"},
-        {"+","Show folder","現在のフォルダ"},{"MORE","Next page","次ページ"}};
-    if(s->connection.zmodem_available && s->connection.binary_allowed)
-        VS_GROUPS(s,"VS | File board","VS | ファイルボード",VS_GROUP("Upload","登録",upload),
-            VS_GROUP("Download","取得",download),VS_GROUP("Browse","閲覧",browse),
-            VS_GROUP("Folders","フォルダ",navigation));
-    else
-        VS_GROUPS(s,"VS | File board","VS | ファイルボード",VS_GROUP("Browse","閲覧",browse),
-            VS_GROUP("Folders","フォルダ",navigation));
-    mmm_extensions_hint(s);
+    session_display_menu_or_notice(s,submit?DISPLAY_EDITOR_CONFIRM:DISPLAY_EDITOR_HELP,NULL);
 }
 
 void vs_menu(Session *s,int requested) {
     const VsUi *u=vs_view(s);
     const MmmUi *m=&u->common;
-    static const SessionMenuItem direct[]={{"W","New message","新規投稿"},{"P field value","Set profile field","プロフィール項目を設定"}},
-        response[]={{"R","Reply to message","返信"}},send[]={{"M user","Send mail","メール送信"}},
-        back[]={{"Q","Return","戻る"}},
-        user[]={{"B","Board preferences","ボード設定"},{"P","Profile","プロフィール"},
-        {"T ON|OFF","Telegram receipt","電報の受信"},{"PROTOCOL","Transfer protocol","転送方式"}},
-        order[]={{"N NUMBER","Number order","番号連続"},{"N RELATED","Related order","関連連続"}},
-        store[]={{"S name","Find filename","ファイル名検索"}},
-        select[]={{"A ID","Add file","ファイルを追加"},{"D ID","Remove file","ファイルを除外"},
-        {"C","Clear list","全件を除外"}},download[]={{"X","Download selection","選択を一括取得"}},
-        list[]={{"L","Selection list","選択一覧"}},
-        inbox[]={{"R [ID]","Read message","本文を読む"},{"K","Confirm withdrawal","取り消し確認"}},
-        compose[]={{"W user","Write mail","メールを書く"}},
-        listings[]={{"L","Inbox list","受信一覧"},{"SENT","Sent mail","送信一覧"},{"MORE","Next page","次ページ"}},
-        attachments[]={{"B","Attachments","添付一覧"},{"GET","Download file","添付を取得"},
-        {"UPLOAD","Upload file","添付を登録"}},
-        chat_memo[]={{"/M text","Set chat memo","チャットメモ"}},
-        telegram[]={{"/T","Telegram","電報"},{"/W","Connections","回線一覧"}},
-        chat_control[]={{"/S text","Call SYSOP","SYSOP呼び出し"},{"/?","Help","操作案内"},{"//","Leave","退室"}};
     if(m->input!=INPUT_NONE || u->automatic)return;
     if(!s->core.user) {
-        mmm_say(s,"VS style | LOGIN ID / REGISTER ID\r\n","VS風 | LOGIN 会員ID / REGISTER 入会\r\n");
+        session_display_menu_or_notice(s,DISPLAY_DIALOG_VS_SIGN_IN,NULL);
         return;
     }
     if(u->quiet && !requested)return;
     switch(u->input) {
-    case VS_DIRECT_MENU:
-        VS_GROUPS(s,"VS | Direct writing","VS | ダイレクト書き込み",
-            VS_GROUP("New entry","新規",direct),VS_GROUP("Response","返信",response),
-            VS_GROUP("Mail","メール",send),VS_GROUP("Commands","操作",back));
-        return;
-    case VS_MODE_MENU:
-        VS_GROUPS(s,"VS | User settings","VS | ユーザー設定",VS_GROUP("Preferences","設定",user),
-            VS_GROUP("Commands","操作",back));news_order(s);return;
-    case VS_MODE_NEWS:
-        VS_GROUPS(s,"VS | Board preferences","VS | ボード設定",VS_GROUP("News","ニュース",order),
-            VS_GROUP("Commands","操作",back));news_order(s);return;
-    case VS_POINTER_MENU: pointer_menu(s);return;
-    case VS_POINTER_DATE:
-        session_menu_wrap(s,mmm_local(s,"Enter date as YYYY-MM-DD.","日付を YYYY-MM-DD で入力します。"));return;
-    case VS_FINDER:
-        VS_GROUPS(s,"VS | File finder","VS | ファイルファインダ",VS_GROUP("Finder","検索",store),
-            VS_GROUP("Commands","操作",back));return;
-    case VS_BATCH:
-        VS_GROUPS(s,"VS | File batch","VS | ファイル一括転送",VS_GROUP("Select files","対象選択",select),
-            VS_GROUP("Download","取得",download),VS_GROUP("List","一覧",list),
-            VS_GROUP("Commands","操作",back));return;
+    case VS_DIRECT_MENU:session_display_menu_or_notice(s,DISPLAY_VS_DIRECT_MENU,NULL);return;
+    case VS_MODE_MENU:session_display_menu_or_notice(s,DISPLAY_SETTINGS_MENU,NULL);news_order(s);return;
+    case VS_MODE_NEWS:session_display_menu_or_notice(s,DISPLAY_VS_BOARD_PREFS,NULL);news_order(s);return;
+    case VS_POINTER_MENU:pointer_menu(s);return;
+    case VS_POINTER_DATE:session_display_menu_or_notice(s,DISPLAY_VS_POINTER_DATE,NULL);return;
+    case VS_FINDER:session_display_menu_or_notice(s,DISPLAY_VS_FILE_FINDER,NULL);return;
+    case VS_BATCH:session_display_menu_or_notice(s,DISPLAY_FILE_BATCH_MENU,NULL);return;
     default:break;
     }
+    if(m->screen!=MAIL_SCREEN && m->screen!=OPEN_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
-    case MAIN_SCREEN: main_menu(s);break;
-    case NOTES_SCREEN: message_menu(s,1);break;
-    case BOARD_SCREEN:
-        message_menu(s,0);
-        session_menu_wrap(s,mmm_local(s,"L [ID], L DATE, L BY, L TITLE, L BASE","L [ID]、L DATE、L BY、L TITLE、L BASE"));
+    case MAIN_SCREEN:
+        if(!mmm_custom_main(s))session_display_menu_or_notice(s,DISPLAY_MAIN_MENU,NULL);
+        news_order(s);break;
+    case NOTES_SCREEN:session_display_menu_or_notice(s,DISPLAY_BOARD_LIST,NULL);break;
+    case BOARD_SCREEN:session_display_menu_or_notice(s,DISPLAY_BOARD_MENU,NULL);break;
+    case OPEN_SCREEN: {
+        const DisplayMenuView view={.reading={.body=1,.related=u->read_related,.title=m->board_title}};
+        if(!mmm_display_submenu(s,DISPLAY_READER_MENU,&view))session_display_menu_or_notice(s,DISPLAY_READER_MENU,&view);
         break;
-    case OPEN_SCREEN: read_menu(s);break;
-    case NEW_SCREEN: news_menu(s);break;
-    case MAIL_SCREEN:
-        VS_GROUPS(s,u->mail_reading?"VS | Mail reader":"VS | Mailbox",
-            u->mail_reading?"VS | メール読書":"VS | メールボックス",
-            {"Reading","読書",inbox,u->mail_reading?2:1},
-            VS_GROUP("Send","送信",compose),VS_GROUP("Lists","一覧",listings),
-            VS_GROUP("Attachments (LN)","添付 (LN)",attachments),VS_GROUP("Commands","操作",back));
-        mmm_extensions_hint(s);break;
-    case FILER_SCREEN: files_menu(s);break;
-    case CHAT_SCREEN:
-        VS_GROUPS(s,"VS | Chat","VS | チャット",VS_GROUP("Chat memo","メモ",chat_memo),
-            VS_GROUP("Telegram and lines","電報・回線",telegram),VS_GROUP("Commands","操作",chat_control));
+    }
+    case NEW_SCREEN:news_menu(s);break;
+    case MAIL_SCREEN: {
+        const DisplayMenuView view={.mail_reading=u->mail_reading};
+        if(!mmm_display_submenu(s,DISPLAY_MAIL_MENU,&view))session_display_menu_or_notice(s,DISPLAY_MAIL_MENU,&view);
         break;
-    case MANAGE_SCREEN: mmm_manage_menu(s);break;
-    case GAMES_SCREEN: mmm_say(s,"Number: start / Q: return\r\n","番号で起動／Qで戻る\r\n");break;
-    case TALK_SCREEN: mmm_conference_menu(s);break;
+    }
+    case FILER_SCREEN:session_display_menu_or_notice(s,DISPLAY_FILES_MENU,NULL);break;
+    case CHAT_SCREEN:session_display_menu_or_notice(s,DISPLAY_CHAT_MENU,NULL);break;
+    case MANAGE_SCREEN:mmm_manage_menu(s);break;
+    case GAMES_SCREEN:session_display_menu_or_notice(s,DISPLAY_GAMES_MENU,NULL);break;
+    case TALK_SCREEN:mmm_conference_menu(s);break;
     default:break;
     }
 }
@@ -269,20 +111,11 @@ void vs_help(Session *s,const char *topic) {
     (void)topic;
     vs_menu(s,1);
     if(!s->core.user || u->automatic || u->common.input!=INPUT_NONE)return;
-    if(u->input==VS_DIRECT_MENU) {
-        session_menu_wrap(s,mmm_local(s,"W and R guide you through each field.","W と R は項目を順に入力します。"));
-        session_menu_wrap(s,"D;W;#1;Subject;Y / DW#1;Subject;Y");
-        session_menu_wrap(s,"D;R;#1;12;Subject;Y");
-    }
+    if(u->input==VS_DIRECT_MENU)session_display_emit(s,DISPLAY_VS_DIRECT_HELP);
     if(u->input==VS_DIRECT_MENU || u->common.screen==OPEN_SCREEN || u->common.screen==MAIN_SCREEN)
-        mmm_say(s,"Jump replies (J/DJ) are unavailable.\r\n","ジャンプレス (J/DJ) は未対応です。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_JUMP_HELP,NULL);
     if(u->input==VS_IDLE && u->common.screen==MAIN_SCREEN) {
-        static const SessionMenuItem extensions[]={{"TOPIC","Topic board","伝言板"},{"TALK","Conference","一行会議"},
-            {"DRAFT","Drafts","下書き"},{"GAMES","Door games","Doorゲーム"}};
-        SESSION_MENU_ITEMS(s,2,{"NF date","New files since date","指定日以降の新着ファイル"});
-        session_menu_heading(s,"Liner Notes extensions","Liner Notes拡張");
-        session_menu_items(s,2,extensions,sizeof(extensions)/sizeof(extensions[0]));
-        if(s->core.admin)SESSION_MENU_ITEMS(s,1,{"MANAGE","Management","管理"});
+        session_display_menu_or_notice(s,DISPLAY_UI_HELP_DETAILS,NULL);
     }
 }
 
@@ -290,34 +123,46 @@ int vs_prompt(Session *s) {
     const VsUi *u=vs_view(s);
     const MmmUi *m=&u->common;
     if(m->input==INPUT_EDITOR) {
-        session_impl_queue_text(s,u->input==VS_EDITOR_MENU?"Submit (Y/A/L/N)> ":"Edit> ");return 1;
+        const int confirm=u->input==VS_EDITOR_MENU;
+        session_display_menu_or_notice(s,confirm?DISPLAY_EDITOR_CONFIRM_PROMPT:DISPLAY_EDITOR_PROMPT,NULL);
+        return 1;
     }
     if(m->input!=INPUT_NONE || m->screen==TALK_SCREEN)return 0;
     if(u->restore_mode || u->automatic)return 1;
-    if(!s->core.user) { session_impl_queue_text(s,"VS ID> ");return 1; }
-    static const char *const input[]={
-        [VS_DIRECT_MENU]="Direct> ",[VS_POST_BOARD]="Board ID> ",[VS_POST_PARENT]="Reply ID> ",
-        [VS_READ_START]="Read ID (Enter latest)> ",[VS_MODE_MENU]="User> ",[VS_MODE_NEWS]="Preferences> ",
-        [VS_POINTER_MENU]="Pointer> ",[VS_POINTER_DATE]="Date> ",[VS_WITHDRAW_CONFIRM]="Withdraw (y/N)> ",
-        [VS_FINDER]="Finder> ",[VS_BATCH]="Batch> "
+    if(!s->core.user) { session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);return 1; }
+    static const DisplayScreen input[]={
+        [VS_DIRECT_MENU]=DISPLAY_VS_DIRECT_PROMPT,
+        [VS_POST_BOARD]=DISPLAY_VS_POST_BOARD_PROMPT,
+        [VS_POST_PARENT]=DISPLAY_VS_POST_PARENT_PROMPT,
+        [VS_READ_START]=DISPLAY_READ_START_PROMPT,
+        [VS_MODE_MENU]=DISPLAY_VS_USER_PROMPT,
+        [VS_MODE_NEWS]=DISPLAY_VS_PREFERENCES_PROMPT,
+        [VS_POINTER_MENU]=DISPLAY_VS_POINTER_PROMPT,
+        [VS_POINTER_DATE]=DISPLAY_VS_POINTER_DATE_PROMPT,
+        [VS_WITHDRAW_CONFIRM]=DISPLAY_DELETE_CONFIRM,
+        [VS_FINDER]=DISPLAY_VS_FINDER_PROMPT,
+        [VS_BATCH]=DISPLAY_FILE_BATCH_PROMPT
     };
     if(u->input!=VS_IDLE && u->input<=VS_BATCH && input[u->input]) {
-        session_impl_queue_text(s,input[u->input]);return 1;
+        session_display_menu_or_notice(s,input[u->input],NULL);
+        return 1;
     }
-    const char *prompt="VS> ";
+    DisplayScreen screen=DISPLAY_MAIN_PROMPT;
+    DisplayMenuView view={0};
     switch(m->screen) {
-    case NOTES_SCREEN:prompt="Tree> ";break;
-    case BOARD_SCREEN:prompt="Message> ";break;
-    case OPEN_SCREEN:prompt=u->read_related?"Related> ":"Read> ";break;
-    case NEW_SCREEN:prompt=u->await_start?"News board> ":"News> ";break;
-    case MAIL_SCREEN:prompt="Mail> ";break;
-    case FILER_SCREEN:prompt="Files> ";break;
-    case CHAT_SCREEN:prompt="Chat> ";break;
-    case GAMES_SCREEN:prompt="Games> ";break;
-    case MANAGE_SCREEN:prompt="Manage> ";break;
+    case OPEN_SCREEN:screen=DISPLAY_READER_PROMPT;view.reading.related=u->read_related;break;
+    case NEW_SCREEN:screen=DISPLAY_VS_NEWS_PROMPT;view.reading.news_start=u->await_start;break;
+    case NOTES_SCREEN:screen=DISPLAY_BOARD_SELECT_PROMPT;break;
+    case BOARD_SCREEN:screen=DISPLAY_BOARD_AREA_PROMPT;break;
+    case MAIL_SCREEN:screen=DISPLAY_MAIL_PROMPT;break;
+    case FILER_SCREEN:screen=DISPLAY_VAULT_PROMPT;break;
+    case CHAT_SCREEN:screen=DISPLAY_CHAT_PROMPT;break;
+    case GAMES_SCREEN:screen=DISPLAY_GAME_PROMPT;break;
+    case MANAGE_SCREEN:screen=DISPLAY_MANAGE_PROMPT;break;
     default:break;
     }
-    session_impl_queue_text(s,prompt);return 1;
+    session_display_menu_or_notice(s,screen,&view);
+    return 1;
 }
 
 static void stop_scan(VsUi *u) {
@@ -382,7 +227,9 @@ static void next_board(Session *s) {
         char id[16];snprintf(id,sizeof(id),"#%u",u->boards[u->board_at++]);select_board(s,id);
     } else if(u->targets_next)setting(s,VS_TARGETS,u->scope,0,u->targets_next,0);
     else {
-        home(s);mmm_say(s,"News complete.\r\n","ニュース巡回を終了しました。\r\n");
+        home(s);
+        if(!session_display_emit(s,DISPLAY_NEWS_COMPLETE))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_VS_NEWS_COMPLETE,NULL);
     }
 }
 
@@ -415,7 +262,11 @@ void vs_board(Session *s) {
 
 static void exhausted(Session *s) {
     VsUi *u=vs(s);
-    if(!u->scan) { mmm_say(s,"No more visible messages.\r\n","表示できる記事はありません。\r\n");return; }
+    if(!u->scan) {
+        if(!session_display_emit(s,DISPLAY_READER_END))
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_NO_MORE,NULL);
+        return;
+    }
     if(u->related && u->group_root) {
         u->root_cursor=u->group_root+1;u->group_root=u->continuation=0;news_next(s);return;
     }
@@ -425,15 +276,12 @@ static void exhausted(Session *s) {
 static void page_result(Session *s,const ArticlePage *p) {
     VsUi *u=vs(s);
     if(u->page==VS_LIST) {
-        session_menu_heading(s,"VS | Message titles","VS | 記事の題名一覧");
-        for(unsigned i=0;i<p->count;i++) {
-            char text[182];const ArticleSummary *row=&p->rows[i];
-            snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->id,row->author,row->title);
-            session_menu_wrap(s,text);
-        }
-        if(!p->count && !p->next)mmm_say(s,"No matching entries.\r\n","該当する記事はありません。\r\n");
         u->common.next=u->filtered_list?0:p->next;
-        if(u->common.next)mmm_say(s,"MORE  Next page\r\n","MORE  次ページ\r\n");
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        for(unsigned i=0;i<p->count;i++)
+            rows[i]=(DisplayListRow){.article=&p->rows[i],.author=p->rows[i].author};
+        DisplayListView view={.next=u->common.next,.continuation=p->next!=0};
+        if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,view,rows,p->count))session_display_unavailable(s);
         return;
     }
     if(!p->count) {
@@ -459,7 +307,7 @@ static void page_result(Session *s,const ArticlePage *p) {
 static void jump(Session *s) {
     VsUi *u=vs(s);
     u->direct=(VsDirect){0};u->posting=0;
-    mmm_say(s,"Jump replies are unavailable.\r\n","ジャンプレスは未対応です。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_JUMP_UNAVAILABLE,NULL);
 }
 
 static void start_post(Session *s,uint32_t parent) {
@@ -597,7 +445,7 @@ static void read_command(Session *s,VsCommand c) {
     if(key(c,"+") || key(c,"-")) { u->descending=key(c,"-");return; }
     if(!*c.key || key(c,"B")) {
         int backwards=key(c,"B")?!u->descending:u->descending;
-        if(backwards && u->current==1) { mmm_say(s,"Start of selection.\r\n","選択範囲の先頭です。\r\n");return; }
+        if(backwards && u->current==1) { session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_START,NULL);return; }
         uint32_t cursor=u->current?(backwards?u->current-1:u->current+1):0;
         page(s,VS_SELECT,u->selector_root,cursor,backwards,0);return;
     }
@@ -641,16 +489,11 @@ static void peers(Session *s) {
     VsUi *u=vs(s);ChatPresence list;
     u->peer_count=0;
     if(!chat_presence(s->core.id,s->core.user,0,&list))return;
-    session_menu_heading(s,"VS | Connections","VS | 回線一覧");
     for(unsigned i=0;i<list.count;i++) {
         const ChatPresenceRow *p=&list.rows[i];
-        if(!*p->login || p->connection==s->core.id)continue;
-        u->peers[u->peer_count++]=*p;
-        char text[200];snprintf(text,sizeof(text),"%lu  %s  %s%s\r\n",p->connection,p->login,p->name,
-            p->accepts_telegram?"":mmm_local(s," (closed)"," (受信拒否)"));
-        session_menu_wrap(s,text);
+        if(*p->login && p->connection!=s->core.id)u->peers[u->peer_count++]=*p;
     }
-    if(!u->peer_count)mmm_say(s,"No other connections.\r\n","他の接続者はいません。\r\n");
+    if(!session_display_emit_peers(s,u->peers,u->peer_count,0))session_display_unavailable(s);
 }
 
 static void telegram(Session *s,char *arg) {
@@ -668,7 +511,7 @@ static void telegram(Session *s,char *arg) {
         }
         return;
     }
-    mmm_say(s,"Run /W before choosing a current connection.\r\n","/W で現在の回線番号を確認してください。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_SELECT_CONNECTION,NULL);
 }
 
 static void chat_line(Session *s,char *line) {
@@ -733,10 +576,10 @@ static void batch(Session *s,VsCommand c) {
     else if(key(c,"C"))batch_reset(b);
     else if(key(c,"X"))mmm_ui_filer_command(s,"batch",c.argument);
     else if(key(c,"L") || !*c.key) {
-        if(!b->count)mmm_say(s,"Batch list is empty.\r\n","バッチ一覧は空です。\r\n");
+        if(!b->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_BATCH_EMPTY,NULL);
         for(unsigned i=0;i<b->count;i++) {
-            char text[64];snprintf(text,sizeof(text),"#%u %s\r\n",b->ids[i],b->done[i]?"done":"pending");
-            session_impl_queue_text(s,text);
+            const DisplayListRow row={.id=b->ids[i],.transfer_done=b->done[i]};
+            session_display_menu_or_notice(s,DISPLAY_VS_BATCH_FILE,&(DisplayMenuView){.row=&row});
         }
     } else bad(s);
 }
@@ -987,7 +830,7 @@ void vs_line(Session *s,char *line) {
     else if(key(c,"NF")) {
         uint64_t ignored;
         if(!parse_date(c.argument,&ignored)) {
-            mmm_say(s,"NF YYYY-MM-DD\r\n","NF 年-月-日\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_FILE_DATE,NULL);return;
         }
         m->screen=FILER_SCREEN;m->file_path[0]=0;m->file_action=VAULT_CMD_NEWS;
         for(unsigned i=0;i<10;i++)m->file_filter[i]=c.argument[i]=='/'?'-':c.argument[i];
@@ -1004,7 +847,9 @@ void vs_line(Session *s,char *line) {
     else if(key(c,"P"))pointer_open(s,0,c.argument);
     else if(key(c,"A"))mmm_simple_operation(s,'!','U',0,JOB_MANAGE);
     else if(key(c,"#"))mmm_simple_operation(s,'!','V',0,JOB_MANAGE);
-    else if(key(c,"I") || key(c,"_"))session_impl_queue_text(s,"Liner Notes BBS | VS profile\r\n");
+    else if(key(c,"I") || key(c,"_"))
+        session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
+            &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
     else if(key(c,"X")) { u->quiet=!u->quiet;vs_menu(s,0); }
     else if(key(c,"O"))mmm_off(s,1);
     else if(!*line)vs_menu(s,0);
@@ -1016,15 +861,15 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
     if(r->service_action==VS_MODE_GET || r->service_action==VS_MODE_SET) {
         u->restore_mode=0;u->related=r->service_number!=0;
         if(r->service_action==VS_MODE_SET)
-            session_impl_queue_text(s,u->related?"News: related order.\r\n":"News: number order.\r\n");
+            session_display_menu_or_notice(s,DISPLAY_VS_ORDER_SAVED,&(DisplayMenuView){.reading={.related=u->related}});
         else vs_menu(s,0);
     } else if(r->service_action==VS_TARGETS && p && p->kind==OPERATION_PAGE_MMM_SCANLIST) {
         const MmmScanList *list=&p->data.mmm_scanlist;
         u->targets_next=r->service_next;
         if(u->manual_list) {
             for(unsigned i=0;i<list->count;i++) {
-                char line[112];snprintf(line,sizeof(line),"#%u  %s\r\n",list->rows[i].board,list->rows[i].title);
-                session_impl_queue_text(s,line);
+                const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+                session_display_menu_or_notice(s,DISPLAY_VS_SCAN_TARGET_ROW,&(DisplayMenuView){.row=&row});
             }
             if(u->targets_next)setting(s,VS_TARGETS,u->scope,1,u->targets_next,0);
             else u->manual_list=0;
@@ -1036,10 +881,8 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
     } else if(r->service_action==VS_WINDOW) {
         u->since=r->since;u->until=r->until;
         if(u->scan) {
-            char banner[128];
-            snprintf(banner,sizeof(banner),mmm_local(s,u->automatic?"Continuous news: %s":"News board: %s",
-                u->automatic?"ニュース一気読み: %s":"ニュース巡回先: %s"),u->common.board_title);
-            session_menu_wrap(s,banner);
+            const DisplayMenuView view={.reading={.title=u->common.board_title,.automatic=u->automatic}};
+            session_display_wrapped_menu(s,DISPLAY_VS_SCAN_START,&view);
             news_order(s);
             if(u->automatic)news_next(s);
             else {
@@ -1047,12 +890,11 @@ static void settings_result(Session *s,const OperationResult *r,const OperationP
                 vs_menu(s,0);
             }
         } else {
-            char line[112];snprintf(line,sizeof(line),mmm_local(s,"News pointer: %llu\r\n","巡回ポインタ: %llu\r\n"),
-                (unsigned long long)r->since);
-            session_impl_queue_text(s,line);
+            session_display_menu_or_notice(s,DISPLAY_VS_POINTER_VALUE,
+                                           &(DisplayMenuView){.reading={.sequence_at=r->since}});
         }
     } else if(r->service_action==VS_COMMIT && u->scan)next_board(s);
-    else mmm_say(s,"Setting saved.\r\n","設定を保存しました。\r\n");
+    else session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_SETTING_SAVED,NULL);
 }
 
 void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView result) {
@@ -1078,11 +920,10 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
     case JOB_VS_PAGE: if(p && p->kind==OPERATION_PAGE_ARTICLES)page_result(s,&p->data.articles);break;
     case JOB_VS_BODY:
         if(c && c->state==ARTICLE_VISIBLE && result.body) {
-            char header[188];
-            snprintf(header,sizeof(header),"Message #%u  %s  %s\r\n",c->id,c->author,c->title);
+            const DisplayListRow row={.id=c->id,.author=c->author,.title=c->title};
             if(!u->scan && u->read_related)
-                mmm_say(s,"[Related reading]\r\n","[関連記事読書]\r\n");
-            session_menu_wrap(s,header);
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_VS_RELATED,NULL);
+            session_display_wrapped_menu(s,DISPLAY_ARTICLE_BODY_HEADER,&(DisplayMenuView){.row=&row});
             session_impl_queue_text(s,result.body);
             session_impl_queue_text(s,"\r\n");
             u->current=c->id;u->root=c->root;strcpy(u->author,c->author);
@@ -1096,7 +937,7 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
             }
         } else {
             stop_scan(u);
-            mmm_say(s,"Message unavailable.\r\n","この記事を表示できません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_MESSAGE_UNAVAILABLE,NULL);
         }
         break;
     case JOB_VS_MARK:if(u->automatic)u->next_display=1;break;
@@ -1116,15 +957,17 @@ void vs_result(Session *s,MmmJob job,const OperationResult *r,SessionResultView 
     case JOB_VS_TOPIC:
         if(p && p->kind==OPERATION_PAGE_CONFERENCE) {
             const ConferenceReply *reply=&p->data.conference;
-            if(reply->action==TOPIC_POST)session_impl_queue_text(s,"Topic posted.\r\n");
-            else if(reply->action==TOPIC_DELETE)session_impl_queue_text(s,"Topic deleted.\r\n");
+            if(reply->action==TOPIC_POST)session_display_menu_or_notice(s,DISPLAY_TOPIC_POST_NOTICE,NULL);
+            else if(reply->action==TOPIC_DELETE)session_display_menu_or_notice(s,DISPLAY_TOPIC_DELETE_NOTICE,NULL);
             else if(reply->action!=TOPIC_SEEN) {
                 u->topic_action=reply->action;u->topic_next=reply->next;
                 for(unsigned i=0;i<reply->count;i++) {
                     const ConferenceLine *entry=&reply->rows.lines[i];
-                    char text[656];
-                    snprintf(text,sizeof(text),"Topic #%u %s\r\n%s\r\n",entry->id,entry->name,entry->text);
-                    session_impl_queue_text(s,text);
+                    const DisplayListRow row={.id=entry->id,.author=entry->name,.description=entry->text};
+                    if(!session_display_emit_menu(s,DISPLAY_TOPIC_ENTRY,&(DisplayMenuView){.row=&row})) {
+                        session_display_unavailable(s);
+                        return;
+                    }
                 }
                 if(reply->action==TOPIC_UNREAD && reply->count && s->core.active && !s->core.closing)
                     topic(s,TOPIC_SEEN,reply->position,NULL);

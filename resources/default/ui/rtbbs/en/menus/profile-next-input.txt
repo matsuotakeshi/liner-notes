@@ -1,0 +1,1 @@
+Next:Enter / 0:stop > @IF IS_MEMBER@@ENDIF@

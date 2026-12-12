@@ -26,6 +26,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_mail import send
 from package_menu_flow import readback, restore_command
+from check_display_payload import check_payload
 from freebsd_upgrade_root import write_door_fixture
 from freebsd_jail_samples import package_directories, rollback_samples
 from freebsd_jail_state import HOMES, private_state, fresh_install, directory_info
@@ -239,9 +240,17 @@ def main():
     web_marker.chmod(0o600)
     os.chown(web_marker, web_account.pw_uid, web_account.pw_gid)
 
+    # This explicit override predates the candidate install. It must still
+    # be the same operator file when the old package is restored.
+    display_local = custom.parent / 'display-local'
+    prompt = display_local / 'ui/rtbbs/ja/menus/password-prompt.txt'
+    prompt.parent.mkdir(parents=True)
+    prompt.write_bytes('局用パスワード> '.encode())
+    prompt.chmod(0o644)
+
     def protected_files():
         result = {}
-        for path in (marker, web_marker, custom, banner):
+        for path in (marker, web_marker, custom, banner, prompt):
             info = path.lstat()
             assert stat.S_ISREG(info.st_mode)
             result[str(path)] = (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode),
@@ -340,19 +349,33 @@ def main():
             command(package_install_argv(argv))
             verify_retained_state()
             command(package_install_argv(argv))  # ordinary CD retry still tested
+        display = banner.parent / 'display'
+        check_payload(display)
         PHASE = 'forced-reinstall'
         command(package_install_argv([pkg, 'add', '-f', package]))
         retained_modes = verify_retained_state()
         assert command([pkg, 'query', '%v %o', 'liner-notes']) == metadata['version']+' comms/liner-notes'
+        check_payload(display)
+        command([binary, '--check-display-resources', '--display-dir', display,
+                 '--display-local-dir', display_local, '--lang', 'ja'], user=account)
         PHASE = 'new-services'
         service_check()
         PHASE = 'link'
         link_service_check()
         # Real installed link service against two independent fixture BBSes.
         link_check = Path('/ci/link-check.py')
-        link_check.write_text("import sys,asyncio,tempfile\nfrom pathlib import Path\nsys.path[:0]=['/ci/source/tests','/ci/source']\nimport test_link_service as t\nt.ROOT=Path('/usr/local/share/liner-notes')\nwith tempfile.TemporaryDirectory(prefix='jail-link-') as d: asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))\n")
+        link_check.write_text("""import sys, asyncio, tempfile, json
+from pathlib import Path
+sys.path[:0]=['/ci/source/tests','/ci/source']
+import test_link_service as t
+t.ROOT=Path('/usr/local/share/liner-notes')
+with tempfile.TemporaryDirectory(prefix='jail-link-') as d:
+    result=asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))
+print(json.dumps(result))
+""")
         link_check.chmod(0o644)
-        command([sys.executable, '-I', link_check], user=account, timeout=300)
+        link_output = command([sys.executable, '-I', link_check], user=account, timeout=300)
+        link_checks = json.loads(link_output.splitlines()[-1])
         # Trusted main only, within this existing disposable VNET jail.
         command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary], timeout=180)
         command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary, '--dedicated'], timeout=90)
@@ -367,6 +390,7 @@ def main():
         restore_old_package(pkg, metadata['version'], profile['old_version'])
         assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
         service_check()
+        verify_retained_state()
         PHASE = 'final-inventory'
         after = command([pkg, 'query', '%n %v %o']).splitlines()
         assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(x for x in after if not x.startswith('liner-notes '))
@@ -376,17 +400,26 @@ def main():
         old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
         samples = rollback_samples(old_metadata, metadata, lambda member: subprocess.check_output(
             ['/usr/bin/tar', '-xOf', str(candidate), member], env=ENV, timeout=60))
-        edits = {str(path): before_files[str(path)] for path in (custom, banner)}
+        edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt)}
+        directories = package_directories(old_metadata, metadata)
+        # Admit only the fixed fixture's parents. validate_retained_tree
+        # still checks every entry, owner, mode, content and link count.
+        directories.update(parent for parent in prompt.parents
+                           if parent == display_local or display_local in parent.parents)
         fresh_modes = fresh_install(pkg, candidate, candidate_version, command,
-                                    package_install_argv, edits, samples, package_directories(old_metadata, metadata))
+                                    package_install_argv, edits, samples, directories)
+        check_payload(display)
         assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
             [x for x in before if not x.startswith('liner-notes ')] +
             ['liner-notes ' + candidate_version + ' comms/liner-notes'])
         Path('/ci/result.json').write_text(json.dumps({
             'source_sha': sha, 'full_service_update_verified': True, 'backup_restore_verified': True,
             'config_data_retained': True, 'unrelated_services_untouched': True,
+            'display_override_retained': True, 'standard_display_verified': True,
             'old_package_restoration_verified': True, 'maintainer_scripts_executed': True,
             'account_ownership_verified': True, 'web_installed_service_verified': True,
+            'door_checks': {'fixture': 'synthetic', 'broker': True, 'dedicated_route': True},
+            'link_checks': link_checks,
             'link_installed_daemon_verified': True, 'link_rc_verified': True, 'door_pty_verified': True,
             'fixture_public_directory_repairs': public_directory_repairs,
             'old_fixture_home_modes_before_operator_setup': original_modes,

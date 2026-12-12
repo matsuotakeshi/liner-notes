@@ -1,0 +1,1 @@
+@IF REGISTRATION_CLOSED@LOGIN ID  Registration is closed.@ELSE@@IF AUTO_ID@KTBBS mode. Enter your account ID, or REGISTER to apply.@ELSE@KTBBS mode. Enter your account ID, or REGISTER ID to apply.@ENDIF@@ENDIF@

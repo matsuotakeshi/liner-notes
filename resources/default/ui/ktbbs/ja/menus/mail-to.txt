@@ -1,0 +1,1 @@
+宛先ID (0 戻る) > @IF IS_MEMBER@@ENDIF@

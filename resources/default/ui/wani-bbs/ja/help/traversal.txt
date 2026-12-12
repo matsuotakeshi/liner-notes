@@ -1,0 +1,12 @@
+@STYLE TITLE@WANI-BBS | 巡回@RESET@
+  read [BOARD]  通常記事を巡回@COL 40:80@read -f       購読ボードを巡回
+  open [BOARD]  ノートを巡回@COL 40:80@open -f       購読ノートを巡回
+  open -s       新着ノート@COL 40:80@open -i       ノート索引
+  open -x       新着または索引
+  seqset        シーケンサを確認
+  fastread / fast / cont   read の別名
+
+巡回中
+  Q  更新を保って次へ@COL 35@q  更新せず次へ
+  z  更新を保って中断@COL 35@Z  更新せず中断
+ノート本文では Q と q は索引に戻ります。

@@ -1,0 +1,1 @@
+Confirm immediate shutdown with SHUTDOWN NOW CONFIRM.

@@ -1,0 +1,7 @@
+  Number          ボードを選択
+  .               ボード一覧
+  0               上位／戻る
+@IF HAS_CHILD_BOARDS@@IF HAS_PARENT@  GROUP N         行番号で子ボードを開く
+@ELSE@  A-O             グループを開く
+@ENDIF@@ENDIF@@IF HAS_MORE_ENTRIES@  more            次ページ
+@ENDIF@

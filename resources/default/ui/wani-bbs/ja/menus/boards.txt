@@ -1,0 +1,7 @@
+WANI-BBS | /board
+  Number/name     番号・名前で選択
+  l               一覧
+  cd BOARD        ボードへ移動
+  q               上位
+@IF HAS_MORE_ENTRIES@  more            続き
+@ENDIF@

@@ -1,0 +1,1 @@
+部屋 / Room> @IF IS_MEMBER@@ENDIF@

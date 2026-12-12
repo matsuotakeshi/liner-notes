@@ -1,6 +1,7 @@
 /* A test adapter exercises selection independently of the built-in UIs. */
 #include "session.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "session_wwiv.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -10,6 +11,13 @@
 static unsigned entered,left,lines,prepared,received,doors,ticks,menus,prompts,helps;
 static SessionResultStatus status;
 static int preserve_position;
+static int receipt_output(void *context,const char *text,size_t size) {
+    char *buffer=context;
+    size_t used=strlen(buffer);
+    assert(used+size<1024);
+    memcpy(buffer+used,text,size);buffer[used+size]=0;
+    return 1;
+}
 static int output(void *context,const char *text,size_t size) {
     (void)text;*(size_t *)context+=size;return 1;
 }
@@ -76,6 +84,42 @@ static void wwiv_output_receipt(Session *s,OperationResult *r,SessionUiConfig co
     session_revoke(s);
     assert(!u->seen_article && !session_ready(s));
     session_dispose(s);
+}
+
+static void check_stock_runtime_notices(Session *s,SessionIO io) {
+    SessionUiConfig config=session_ui_default();
+    const SessionNotice timings[]={SESSION_NOTICE_TIME_WARNING,SESSION_NOTICE_TIME_GRACE,
+                                  SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED};
+    char message[900];
+
+    for(unsigned i=0;i<config.count;i++) {
+        const char *name=config.adapters[i]->name;
+        assert(session_ui_configure(&config,"FIXED",name,name));
+        for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
+            assert(session_init_ui(s,io,503,1,1,1,1,(Language)lang,&config));
+            assert(!strcmp(session_ui_name(s),name));
+            for(size_t j=0;j<sizeof(timings)/sizeof(timings[0]);j++) {
+                assert(session_display_runtime_notice(s,timings[j],message,sizeof(message)));
+                assert(*message && strstr(message,"\r\n"));
+            }
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RESTORED,"Shift_JIS",message,sizeof(message)));
+            assert(!strcmp(message,"CHARSET Shift_JIS\r\n"));
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,"CP932",message,sizeof(message)));
+            assert(strstr(message,"CHARSET LIST"));
+            assert(session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RETRY,"EUC-JP",message,sizeof(message)));
+            assert(strstr(message,lang==LANGUAGE_EN?"enter the line again":"行を入力し直してください"));
+            s->connection.door=1;
+            assert(!session_display_render_charset_notice(s,DISPLAY_GUIDE_CHARSET_RETRY,"UTF-8",message,sizeof(message)));
+            assert(session_display_runtime_notice(s,SESSION_NOTICE_DOOR,message,sizeof(message)));
+            const char *destination=!strcmp(name,"rtbbs")?"BBS":lang==LANGUAGE_EN?"game menu":"ゲーム一覧";
+            assert(strstr(message,"Ctrl-]") && strstr(message,destination));
+            assert(!session_display_runtime_notice(s,SESSION_NOTICE_IDLE_WARNING,message,sizeof(message)));
+            s->connection.door=0;s->connection.zmodem=1;
+            assert(!session_display_runtime_notice(s,SESSION_NOTICE_DOOR,message,sizeof(message)));
+            s->connection.zmodem=0;
+            session_dispose(s);
+        }
+    }
 }
 
 void session_ui_adapter_test(void) {
@@ -246,12 +290,46 @@ void session_ui_adapter_test(void) {
     assert(session_line(s,"HELP",4,200) && helps==1 && prompts);
     assert(session_line(s,"MENU",4,201) && menus==1);
     session_dispose(s);
+    /* No display tree is installed yet. The renderer handles a missing notice
+     * without aborting a Door launch, progress update or the session timer. */
+    SessionUiConfig config=session_ui_default();
+    for(unsigned i=0;i<config.count;i++) {
+        const char *name=config.adapters[i]->name;
+        assert(session_ui_configure(&config,"FIXED",name,name));
+        for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
+            assert(session_init_ui(s,io,503,1,1,1,1,(Language)lang,&config));
+            const SessionNotice kinds[]={SESSION_NOTICE_DOOR,SESSION_NOTICE_TIME_WARNING,SESSION_NOTICE_TIME_GRACE,
+                                         SESSION_NOTICE_IDLE_WARNING,SESSION_NOTICE_IDLE_CLOSED,SESSION_NOTICE_PROGRESS};
+            for(size_t j=0;j<sizeof(kinds)/sizeof(kinds[0]);j++) {
+                char message[900];
+                s->connection.door=kinds[j]==SESSION_NOTICE_DOOR;
+                s->connection.zmodem=kinds[j]==SESSION_NOTICE_PROGRESS;
+                assert(session_notice(s,kinds[j],50,10,20,message,sizeof(message)));
+                assert(!strcmp(message,message_text((Language)lang,MSG_NOTICE_UNAVAILABLE)));
+            }
+            s->connection.zmodem=1;
+            char suppressed[32]="untouched";
+            assert(session_notice(s,SESSION_NOTICE_TIME_WARNING,0,0,0,suppressed,sizeof(suppressed)) && !*suppressed);
+            session_dispose(s);
+        }
+    }
+    session_display_configure_stock("./runtime",0);
     for(int language=LANGUAGE_JA;language<LANGUAGE_COUNT;language++) {
         session_init(s,io,503,1,0,0,1,(Language)language);
+        char receipt_text[1024]={0};
+        SessionIO original=s->connection.io;
+        s->connection.io=(SessionIO){.write=receipt_output,.context=receipt_text};
+        session_display_registration(s,&(RegistrationReceipt){.status=REG_RESERVED,.automatic=1,.login="ln00042"});
+        assert(strstr(receipt_text,"ln00042") && strstr(receipt_text,"SYSOP"));
+        assert(strstr(receipt_text,language==LANGUAGE_JA?"登録未完了":"Registration incomplete"));
+        assert(!s->core.user);
+        s->connection.io=original;
         char message[900];
         assert(session_notice(s,SESSION_NOTICE_DOOR,0,0,0,message,sizeof(message)));
         assert(strstr(message,language==LANGUAGE_JA?"ゲーム開始":"Game started"));
+        s->connection.zmodem=1;
         assert(session_notice(s,SESSION_NOTICE_PROGRESS,50,10,20,message,sizeof(message)) && strstr(message,"50%") && strstr(message,"10 / 20"));
+        s->connection.zmodem=0;
         assert(!session_notice(s,SESSION_NOTICE_DOOR,0,0,0,message,2));
         rtbbs(s)->conversation.chat_notice=1;rtbbs(s)->conversation.chat_prompting=1;
         assert(session_ui_snapshot(s).redraw);
@@ -261,6 +339,7 @@ void session_ui_adapter_test(void) {
         session_dispose(s);assert(!s->ui_binding.state);
         for(unsigned index=0;index<SESSION_UI_MAX;index++)assert(!s->ui_binding.states[index]);
     }
+    check_stock_runtime_notices(s,io);
     free(r);free(s);
     puts("PASS: RTBBS registry, policy snapshot, safe selection, selected UI routing and Core-before-UI effects");
 }

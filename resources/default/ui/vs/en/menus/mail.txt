@@ -1,0 +1,9 @@
+@IF MAIL_READING@VS | Mail reader@ELSE@VS | Mailbox@ENDIF@
+  R [ID]           Read message
+@IF MAIL_READING@  K               Confirm withdrawal
+@ENDIF@  W user           Write mail@COL 40:79@  L                Inbox list
+  SENT             Sent mail@COL 40:79@  MORE             Next page
+
+[Attachments (LN)]
+  B                Attachments@COL 40:79@  GET              Download file
+  UPLOAD           Upload file@COL 40:79@  Q                Return

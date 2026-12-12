@@ -1,0 +1,6 @@
+メール
+${NET_MREAD}.  MREAD    受信箱
+${NET_MWRITE}.  MWRITE   メールを書く
+${NET_MCHECK}.  MCHECK   送信状況
+${NET_MBSET}.  MBSET    受信設定
+0.  戻る

@@ -1,0 +1,14 @@
+
+# Operation notices
+GUIDE_VS_ALONE=他の接続者はいません。
+GUIDE_VS_BATCH_EMPTY=バッチ一覧は空です。
+GUIDE_VS_EMPTY=該当する記事はありません。
+GUIDE_VS_FILE_DATE=NF 年-月-日
+GUIDE_VS_JUMP_HELP=ジャンプレス (J/DJ) は未対応です。
+GUIDE_VS_JUMP_UNAVAILABLE=ジャンプレスは未対応です。
+GUIDE_VS_NEXT=MORE  次ページ
+GUIDE_VS_NO_MORE=表示できる記事はありません。
+GUIDE_VS_RELATED=[関連記事読書]
+GUIDE_VS_SELECT_CONNECTION=/W で現在の回線番号を確認してください。
+GUIDE_VS_SETTING_SAVED=設定を保存しました。
+GUIDE_VS_START=選択範囲の先頭です。

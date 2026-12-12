@@ -1,0 +1,2 @@
+News subscriptions
+BSET BOARD Y|N

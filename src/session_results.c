@@ -8,9 +8,11 @@
 #include "classic_input.h"
 #include "terminal_pager.h"
 #include "connector_protocol.h"
+#include "connection_protocol.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "session_internal.h"
+#include "session_display.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -23,7 +25,12 @@
 void session_rtbbs_result(Session *s,const OperationResult *completion,SessionResultView view,uint64_t now,int cancelled) {
     /* The shared receiver has already applied Core effects exactly once. */
     if(view.status==SESSION_RESULT_IGNORED || view.status==SESSION_RESULT_REVOKED)return;
-    if(cancelled) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_SCAN_STOP));session_impl_prompt(s);return; }
+    if(!cancelled && rtbbs(s)->presentation.game_menu && view.page &&
+       view.page->kind==OPERATION_PAGE_DOORS && session_display_emit_doors(s,&view.page->data.doors,1)) {
+        session_impl_prompt(s);
+        return;
+    }
+    if(cancelled) { session_rtbbs_simple_notice(s,DISPLAY_GUIDE_RT_SCAN_STOP,MSG_SCAN_STOP);session_impl_prompt(s);return; }
     if(rtbbs(s)->presentation.preferences.exit_action) {
         PreferenceExit action=preference_exit_complete(&rtbbs(s)->presentation.preferences,completion->feedback.preferences_saved);
         if(action!=PREF_EXIT_NONE) { session_rtbbs_command(s,action==PREF_EXIT_LOGOUT?"LOGOUT":"QUIT");session_impl_prompt(s);return; }
@@ -37,6 +44,29 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     mail_navigation_observe(&rtbbs(s)->mail_state.mail,session_impl_mail_event(completion->mail_action),completion->mail_id);
     if(session_impl_web_update_result(s,completion,view))return;
     if(session_impl_web_view_result(s,completion,view))return;
+    if(view.status==SESSION_RESULT_OK && view.page && view.page->kind==OPERATION_PAGE_CONNECTIONS) {
+        if(s->core.user && s->core.admin) {
+            const ConnectionSummary *rows=view.page->data.connections.rows;
+            size_t count=view.page->data.connections.count;
+            if(session_rtbbs_display_available(s)) {
+                if(!session_display_emit_admin_connections(s,rows,count))session_display_unavailable(s);
+            } else {
+                char text[sizeof(completion->text)];
+                if(count<=CONNECTION_MAX && connection_protocol_list(rows,count,text,sizeof(text)))session_impl_emit(s,text);
+                else session_impl_emit(s,"ERR connection report\r\n");
+            }
+        }
+        session_impl_prompt(s);
+        return;
+    }
+    if(view.status==SESSION_RESULT_OK && completion->feedback.connection_control &&
+       session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s,DISPLAY_ADMIN_CONTROL_RESULT,&(DisplayMenuView){
+            .admin_target=completion->service_number,.admin_action=completion->service_action});
+        session_impl_prompt(s);
+        return;
+    }
+    if(session_rtbbs_member_display(s,completion,view)) { session_impl_prompt(s);return; }
     if(session_impl_conference_result(s,completion))return;
     if(session_impl_traversal_result(s,completion,now))return;
     if(session_impl_mail_batch_result(s,completion,now))return;
@@ -48,7 +78,7 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     if(completion->auth) { rtbbs(s)->presentation.classic_input=0;rtbbs(s)->presentation.classic_id=0;rtbbs(s)->presentation.classic_area=CM_MAIN;check_traversal_reset(&rtbbs(s)->reading.check); }
     if(session_impl_vault_edit_result(s,completion,now))return;
     if(session_impl_message_result(s,completion,now))return;
-    if(session_impl_mail_result(s,completion,now))return;
+    if(session_impl_mail_result(s,completion,view))return;
     if(session_impl_chat_result(s,completion,now))return;
     if(session_impl_transfer_result(s,completion,now))return;
     if(session_impl_binary_result(s,completion,now))return;
@@ -58,5 +88,5 @@ void session_rtbbs_result(Session *s,const OperationResult *completion,SessionRe
     if(session_impl_password_prompt_result(s,completion,now))return;
     if(session_impl_board_editor_result(s,completion,now))return;
     if(session_impl_account_flags_result(s,completion,now))return;
-    if(session_impl_article_result(s,completion,now))return;
+    if(session_impl_article_result(s,completion,view))return;
 }

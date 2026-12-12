@@ -1,0 +1,10 @@
+BIG-Model | ファイル保管庫
+  L                一覧@COL 40:79@  S PATTERN        検索
+  I NUM            詳細@COL 40:79@  D NUM            取得
+  U [DESC]         登録@COL 40:79@  R                再開
+  0                戻る
+
+Liner Notes拡張
+  CD / DIRS        保存先@COL 40:79@  PROTOCOL         転送方式
+  ADD / BATCH      一括取得@COL 40:79@  PUTBATCH         一括登録
+  UNLOCK           ロック解除

@@ -1,0 +1,18 @@
+ボード管理
+  info [BOARD]           ボード情報
+  audit [CURSOR]         操作履歴
+  hide NOTE              記事を非表示
+  restore NOTE           非表示を解除
+  inspect NOTE           記事を確認
+  group USER GROUP       グループへ追加
+  ungroup USER GROUP     グループから解除
+@IF IS_ADMIN@
+[局の管理]
+  members [CURSOR]       会員一覧
+  member USER            会員詳細
+  applications [CURSOR]  入会申請
+  approve USER           承認
+  suspend USER           停止
+  reinstate USER         停止を解除
+  boardset FIELDS        ボード設定
+@ENDIF@

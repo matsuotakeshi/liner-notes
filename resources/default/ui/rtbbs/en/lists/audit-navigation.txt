@@ -1,0 +1,3 @@
+  AUDIT REFRESH: Latest  +: Next page  Number: Start there  MENU: Main
+  Filter: AUDIT ARTICLE id / ACTOR login (may combine)
+  AUDIT ALL: Clear filters

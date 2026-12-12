@@ -1,0 +1,1 @@
+FILE NEWS date (0 back) > @IF IS_MEMBER@@ENDIF@

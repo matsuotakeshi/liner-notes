@@ -1,0 +1,1 @@
+File search pattern > @IF IS_MEMBER@@ENDIF@

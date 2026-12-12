@@ -1,0 +1,13 @@
+
+# Operation notices
+GUIDE_KT_BOARDS=Board ID / name; ? list, L more, 0 back.
+GUIDE_KT_CHAT=Type a message.
+GUIDE_KT_EMPTY=No visible articles.
+GUIDE_KT_GAMES=Game number to start; 0 returns to Liner Notes extensions.
+GUIDE_KT_INDEX=Select displayed row, #ID opens an article, L more, 0 back.
+GUIDE_KT_MAIL=Enter Read / L List / I # Open / R # Reply / K # Delete / S Search / 0 Back
+GUIDE_KT_PAGE_ERROR=Article pagination unavailable.
+GUIDE_KT_READ=Enter Next / P Previous / R Reply / + - Jump / D Parent / 0 Back
+GUIDE_KT_REGISTRATION=@IF REGISTRATION_CLOSED@Registration is closed.@ELSE@@IF AUTO_ID@Apply from the sign-in screen with REGISTER.@ELSE@Apply from the sign-in screen with REGISTER ID.@ENDIF@@ENDIF@
+GUIDE_KT_SETTINGS=I Show / lang ja|en / size COLS ROWS / pager on|off / save / 0 Back
+GUIDE_KT_TITLE=Enter Body / N Next title / P Previous / R Reply / 0 Back

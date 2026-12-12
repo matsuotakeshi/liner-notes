@@ -1,0 +1,3 @@
+FILESIN カテゴリ名で絞り込み（- は未分類）。+ で次ページ。
+@IF LIST_HAS_MORE@+: 次ページ /
+@ENDIF@

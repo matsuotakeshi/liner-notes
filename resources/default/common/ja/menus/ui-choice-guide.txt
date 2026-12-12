@@ -1,0 +1,2 @@
+UI <number/id>  番号または識別子で選択
+UI RESET  既定に戻す@COL 34:60@UI CANCEL  中止

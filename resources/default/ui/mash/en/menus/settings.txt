@@ -1,0 +1,11 @@
+MASH | Personal settings
+  lang TAG         Language@COL 40:79@  size COLUMNS ROWS Terminal size
+  save             Save@COL 40:79@  load             Load
+
+Profiles
+  profile [USER]   Profile@COL 40:79@  set FIELD VALUE  Update field
+  find TEXT        Search@COL 40:79@  findfield FIELD TEXT Search by field
+  ingroup GROUP    Search by group
+
+  privacy FIELD private|members|monthday Privacy settings
+  .                Back

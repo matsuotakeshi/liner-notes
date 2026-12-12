@@ -1,0 +1,8 @@
+VS | Editor
+  /ES /POST    Write message@COL 40:70@/ABT /CAN  Cancel
+  /CLR /NEW    Clear text
+  /L /LN       View text / numbers
+  /I:n         Insert at line n@COL 40:70@/O:n  Replace line n
+  /A           Append@COL 40:70@/D:n  Delete line n
+  /TITLE:text  Set title
+  //           Show confirmation@COL 40:70@/H  Editor help

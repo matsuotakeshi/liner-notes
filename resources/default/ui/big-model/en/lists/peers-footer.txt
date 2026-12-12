@@ -1,0 +1,2 @@
+@IF HAS_PEER_CHOICES@@ELSE@No eligible telegram recipients.
+@ENDIF@

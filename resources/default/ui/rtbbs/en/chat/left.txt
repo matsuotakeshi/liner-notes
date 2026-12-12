@@ -1,0 +1,2 @@
+
+* ${PEER_NAME} (${PEER_LOGIN}) left the chat room.

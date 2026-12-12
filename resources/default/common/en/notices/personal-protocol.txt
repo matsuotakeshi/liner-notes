@@ -1,0 +1,1 @@
+The selected protocol cannot receive a personal file.

@@ -1,0 +1,3 @@
+FILE id shows published file details; + for next page.
+@IF LIST_HAS_MORE@+: Next page /
+@ENDIF@

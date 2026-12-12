@@ -1,0 +1,2 @@
+Sent mail
+@RULE@

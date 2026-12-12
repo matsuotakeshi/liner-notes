@@ -34,15 +34,18 @@ static void catalog_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='i') {
         CatalogConfig info;result=catalog_core_info(&actor,q->number,&info);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        OPERATION_PAGE(r,BOARD_SETTINGS,board_settings,info);
         snprintf(r->text,sizeof(r->text),"BOARDSETTING %u|%u|%s|%s|%s|%s\r\n",
                  info.id,info.parent,info.read_acl,info.write_acl,info.title,info.description);
     } else if(q->action=='b') {
         uint32_t id=0;result=catalog_core_update(&actor,q->body,&id);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_BOARD,id,0};
         r->service_action='b';snprintf(r->text,sizeof(r->text),"BOARD UPDATED %u\r\n",id);
     } else if(q->action=='v') {
         CatalogRoles roles;result=catalog_core_roles(&actor,&roles);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        OPERATION_PAGE(r,BOARD_ROLES,board_roles,roles);
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"SIGOPS\r\n");
         for(unsigned i=0;i<roles.count;i++)
             used+=(size_t)snprintf(r->text+used,sizeof(r->text)-used,"SIGOP %u %u\r\n",roles.rows[i].board,roles.rows[i].user);
@@ -50,6 +53,8 @@ static void catalog_execute(const BoardRequest *q,BoardResult *r) {
     } else {
         CatalogHistory history;result=catalog_core_history(&actor,q->board,q->cursor,&history);
         if(result!=CATALOG_CORE_OK) { catalog_result(q,result,r);return; }
+        OPERATION_PAGE(r,BOARD_HISTORY,board_history,history);
+        r->feedback.page_found=1;r->feedback.page_next=history.next;
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"BOARDLOG\r\n");
         for(unsigned i=0;i<history.count;i++) {
             const CatalogChange *row=&history.rows[i];
@@ -142,6 +147,7 @@ void activity_execute(const BoardRequest *q,BoardResult *r) {
         }
         r->account_user2=change.previous;r->account_epoch2=change.previous_epoch;
         r->account_user=change.current;r->account_epoch=change.current_epoch;
+        r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_SIGOP,q->number,q->cursor};
         snprintf(r->text,sizeof(r->text),"SIGOP SET %u %u\r\n",q->number,q->cursor);return;
     }
     ActivityControlKind kind;

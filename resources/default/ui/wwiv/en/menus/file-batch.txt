@@ -1,0 +1,8 @@
+WWIV | Batch transfer
+  A ID             Queue a file@COL 40:79@  D ID             Remove a file
+  L                Queue and total bytes
+  C                Clear queue@COL 40:79@  Q                Return to PDS
+@IF HAS_BINARY_TRANSFER@  Y                Start batch
+  O                Transfer then disconnect
+  PROTOCOL name    Transfer protocol
+@ENDIF@

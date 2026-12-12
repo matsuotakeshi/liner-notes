@@ -1,0 +1,1 @@
+接続者メモ (80バイト以内): @IF IS_MEMBER@@ENDIF@

@@ -1,0 +1,13 @@
+  A               Reply
+  N / Enter       Next
+  P               Previous
+  R [NUM]         List or read
+  L               List / more
+  W               Write
+  S TERM          Find
+  !               Telegram
+  0               Back
+  /               Main menu
+@IF HAS_PARENT@  G               Read parent
+@ENDIF@@IF HAS_CHILD_BOARDS@  B               Child boards
+@ENDIF@

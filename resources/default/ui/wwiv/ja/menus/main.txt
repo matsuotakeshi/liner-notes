@@ -1,0 +1,15 @@
+@IF TITLE_EMPHASIS@@BOLD@@ELSE@@STYLE TITLE@@ENDIF@WWIV / Liner Notes  [BBS]@RESET@
+  N       全掲示板の新着巡回@COL 34@  *       掲示板一覧
+  S / ST  記事読書／題名一覧@COL 34@  R ID    自分の記事を削除
+  Q       現掲示板の新着巡回@COL 34@  P       新規投稿
+@IF HAS_VAULT@  T       PDSシステムへ移動
+@ENDIF@@IF HAS_MAIL@  M       着信メール
+@ENDIF@@IF HAS_MAIL@  E       メール送信@COL 34@  F       SYSOPへのメール
+@ENDIF@@IF HAS_MAIL@  K       送信メール確認・取消@ENDIF@@COL 34@  X       メニュー表示切替
+  Y       利用環境@COL 34@  D       端末設定
+  $$       パスワード変更@COL 34@  U       会員名簿
+  L       本日の接続状況@COL 34@  I       システム情報
+@IF HAS_CHAT@  C       SYSOP呼び出し@ENDIF@@COL 34@  .       アプリケーション
+  ?       操作案内・メニュー@COL 34@  O       終了
+
+  TOPIC   伝言板（LN拡張）@COL 34@  DRAFT   記事下書き（LN拡張）

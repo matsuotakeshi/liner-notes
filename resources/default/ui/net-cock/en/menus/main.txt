@@ -1,0 +1,18 @@
+@STYLE TITLE@NET-COCK | Menu mode@RESET@
+
+${NET_UREAD}.  Member
+${NET_BREAD}.  Boards
+@IF HAS_MAIL@${NET_MREAD}.  Mail
+@ENDIF@@IF IS_ADMIN@${NET_MODE}.  Terminal settings
+${NET_ADMIN}.  Board management
+@IF HAS_CHAT@${NET_CHAT}.  Chat
+@ENDIF@${NET_JOIN}.  Registration
+${NET_REPORT}.  System status
+${NET_OFF}.  Disconnect
+@ELSE@@IF HAS_CHAT@${NET_CHAT}.  Chat
+@ENDIF@${NET_JOIN}.  Registration
+${NET_OFF}.  Disconnect
+@ENDIF@
+MODE COMMAND  Command mode
+EXCOM         Extensions
+?             Show help

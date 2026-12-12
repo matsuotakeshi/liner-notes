@@ -1,0 +1,2 @@
+転送方式は FILER>> の protocol [name]。署名は MAIN>> の regsign。
+MODE は private、members、monthday。

@@ -1,0 +1,2 @@
+
+[Private from #${PEER_CONNECTION} ${PEER_NAME} (${PEER_LOGIN})] ${TELEGRAM_TEXT}

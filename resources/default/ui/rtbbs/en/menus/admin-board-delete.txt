@@ -1,0 +1,2 @@
+To delete the board, enter
+BOARDDELETE ${ADMIN_TARGET} CONFIRM

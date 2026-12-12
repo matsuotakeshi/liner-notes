@@ -1,0 +1,10 @@
+Boards
+${NET_BREAD}.  BREAD    Read board
+${NET_BWRITE}.  BWRITE   Write article
+${NET_BATCH}.  BATCH    Batch download
+${NET_BSET}.  BSET     Choose news boards
+${NET_RALL}.  RALL     Read new articles
+${NET_RNALL}.  RNALL    Read news continuously
+${NET_PMOVE}.  PMOVE    Move news pointer
+${NET_EXCOM}.  EXCOM    Extensions
+0.  Back

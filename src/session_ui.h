@@ -44,6 +44,7 @@ typedef struct {
     void (*mail_arrived)(Session *,uint32_t);
     void (*mail_notify)(Session *,uint32_t,int,uint32_t);
     void (*transfer_receipt)(Session *,uint32_t);
+    const char *(*personal_source)(const Session *,size_t *);
     int (*personal_receive)(Session *,const char *,size_t);
     void (*transfer_finish)(Session *,int,unsigned,uint64_t,int);
     int (*notice)(const Session *,SessionNotice,unsigned,uint64_t,uint64_t,char *,size_t);
@@ -96,6 +97,7 @@ void session_ui_menu_hint(Session *);
 void session_ui_list_choices(Session *,int interactive);
 const char *session_ui_choice_name(const Session *,const char *);
 int session_ui_configure(SessionUiConfig *,const char *,const char *,const char *);
+int session_ui_command_ready(const Session *);
 SessionUiSelection session_ui_preflight(const Session *,const char *);
 SessionUiSelection session_ui_choose(Session *,const char *);
 int session_ui_legacy_connector(Session *);

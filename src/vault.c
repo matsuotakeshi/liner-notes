@@ -942,6 +942,13 @@ VaultResult vault_copy(Vault *v,const Principal *p,uint32_t id,const char *categ
     EVP_MD_CTX_free(hash);CLOSE(target);target=-1;
     if(!ok || !dir_sync(v)) { remove(dst);r=VAULT_STORAGE;goto done_copy; }
     strcpy(e.category,category);r=append(v,fd,&e,*category?'a':'A');
+    /* Only these outcomes guarantee write_record stopped before writing.
+     * The numbered target was created exclusively under the vault lock.
+     * Never unlink on an uncertain write or after publication. */
+    if(r==VAULT_DENIED || r==VAULT_LIMIT) {
+        if(!remove_staged(dst) || !dir_sync(v))r=VAULT_STORAGE;
+        goto done_copy;
+    }
     if(r==VAULT_OK)r=snapshot_event(v,fd,'Q',e.id,p->subject,"COPY",timestamp());
     if(r==VAULT_OK && e.ascii)r=snapshot_event(v,fd,'T',e.id,p->subject,"1",timestamp());
     if(r==VAULT_OK)*out=e;

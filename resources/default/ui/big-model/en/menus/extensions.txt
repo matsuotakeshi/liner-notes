@@ -1,0 +1,7 @@
+BIG-Model | Liner Notes extensions
+@RULE@
+TALK   Conference@COL 18:37@| GAMES  Door games
+DRAFT  Drafts@COL 18:37@| 0      Back
+@IF IS_ADMIN@MANAGE  Management
+@ELSE@@IF IS_SIGOP@MANAGE  Management
+@ENDIF@@ENDIF@

@@ -1,0 +1,1 @@
+Start terminal ZMODEM receive: up to 16 files, 16 GiB total.

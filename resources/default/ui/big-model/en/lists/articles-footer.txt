@@ -1,0 +1,4 @@
+@IF LIST_IS_SCAN@Q: suspend / N resume at BIG>
+@ENDIF@@IF LIST_HAS_ROWS@@ELSE@No visible articles on this page.
+@ENDIF@@IF LIST_HAS_MORE@L shows the next page.
+@ENDIF@

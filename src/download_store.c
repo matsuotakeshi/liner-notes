@@ -15,22 +15,36 @@ static int reserve(void) {
     size_t next=capacity?capacity*2:128;if(next<capacity || next>SIZE_MAX/sizeof(*receipts))return 0;
     Receipt *p=realloc(receipts,next*sizeof(*p));if(!p)return 0;receipts=p;capacity=next;return 1;
 }
+/* Validate and reserve before append. Publishing a synced record must not
+ * depend on another allocation or parse. Replay uses the same decoder. */
+static int prepare_receipt(const DurableRow *row,Receipt *out) {
+    Receipt r={0};int n=0;
+    if((row->kind!='D' && row->kind!='d') || row->actor || !row->target || row->target>VAULT_ID_MAX ||
+       (row->kind=='D'?sscanf(row->text,"%79s %32s %u%n",r.subject,r.token,&r.size,&n)!=3:sscanf(row->text,"%79s %32s %u %11s%n",r.subject,r.token,&r.size,r.protocol,&n)!=4) || row->text[n] || !download_token_valid(r.token) || r.size>VAULT_MAX_BYTES || !reserve())return 0;
+    if(row->kind=='D')strcpy(r.protocol,"UNKNOWN");
+    if(strcmp(r.protocol,"UNKNOWN") && strcmp(r.protocol,"LINE") && strcmp(r.protocol,"ZMODEM") && strcmp(r.protocol,"XMODEM") && strcmp(r.protocol,"YMODEM") && strcmp(r.protocol,"YMODEM-G") && strcmp(r.protocol,"MLINK") && strcmp(r.protocol,"TEXT") && strcmp(r.protocol,"XMODEM-SUM") && strcmp(r.protocol,"XMODEM-1K"))return 0;
+    if(!store_reserve((void **)&totals,&total_capacity,(size_t)row->target+1,sizeof(*totals)) ||
+       totals[row->target]==UINT64_MAX)return 0;
+    r.file=row->target;*out=r;return 1;
+}
+static void publish_receipt(Receipt r,uint64_t at) {
+    r.at=at;receipts[count++]=r;totals[r.file]++;
+}
 static int apply(void *unused,const DurableRow *row) {
-    (void)unused;Receipt r={0};int n=0;
-    if(!row->target || row->target>VAULT_ID_MAX || !store_reserve((void **)&totals,&total_capacity,(size_t)row->target+1,sizeof(*totals)))return 0;
+    (void)unused;int n=0;
     if(row->kind=='S') {
         uint64_t total;char canonical[24];
-        if(count || row->actor || !row->target || row->target>VAULT_ID_MAX || totals[row->target] ||
+        if(count || row->actor || !row->target || row->target>VAULT_ID_MAX ||
+           !store_reserve((void **)&totals,&total_capacity,(size_t)row->target+1,sizeof(*totals)) ||
+           totals[row->target] ||
            sscanf(row->text,"%" SCNu64 "%n",&total,&n)!=1 || row->text[n] || !total)return 0;
         snprintf(canonical,sizeof(canonical),"%" PRIu64,total);
         if(strcmp(canonical,row->text))return 0;
         totals[row->target]=total;return 1;
     }
-    if((row->kind!='D' && row->kind!='d') || row->actor || !row->target || row->target>VAULT_ID_MAX ||
-       (row->kind=='D'?sscanf(row->text,"%79s %32s %u%n",r.subject,r.token,&r.size,&n)!=3:sscanf(row->text,"%79s %32s %u %11s%n",r.subject,r.token,&r.size,r.protocol,&n)!=4) || row->text[n] || !download_token_valid(r.token) || r.size>VAULT_MAX_BYTES || !reserve())return 0;
-    if(row->kind=='D')strcpy(r.protocol,"UNKNOWN");
-    if(strcmp(r.protocol,"UNKNOWN") && strcmp(r.protocol,"LINE") && strcmp(r.protocol,"ZMODEM") && strcmp(r.protocol,"XMODEM") && strcmp(r.protocol,"YMODEM") && strcmp(r.protocol,"YMODEM-G") && strcmp(r.protocol,"MLINK") && strcmp(r.protocol,"TEXT") && strcmp(r.protocol,"XMODEM-SUM") && strcmp(r.protocol,"XMODEM-1K"))return 0;
-    r.file=row->target;r.at=row->time;if(totals[r.file]==UINT64_MAX)return 0;receipts[count++]=r;totals[r.file]++;return 1;
+    Receipt r;
+    if(!prepare_receipt(row,&r))return 0;
+    publish_receipt(r,row->time);return 1;
 }
 int download_repository_open(const char *directory) {
     download_repository_close();char path[4096];int n=snprintf(path,sizeof(path),"%s/downloads.dat",directory);
@@ -47,11 +61,12 @@ int download_repository_get(size_t index,DownloadReceipt *out) {
     if(!download_repository_ready() || index>=count)return 0;
     *out=receipts[index];return 1;
 }
-int download_repository_commit(Vault *v,const DownloadReceipt *r) {
-    if(!reserve())return 0;
+int download_repository_append(const DownloadReceipt *r) {
+    Receipt staged;
     DurableRow row={0};row.kind='d';row.target=r->file;
     snprintf(row.text,sizeof(row.text),"%s %s %u %s",r->subject,r->token,r->size,r->protocol);
-    return dj_append(&journal,&row) && apply(NULL,&row) && downloads_prune(v);
+    if(!prepare_receipt(&row,&staged) || !dj_append(&journal,&row))return 0;
+    publish_receipt(staged,row.time);return 1;
 }
 static int download_snapshot(Durable *d,DurableRow *r) {
     unsigned char raw[DJ_ROW]={0};size_t n=strlen(r->text);if(n>DJ_TEXT)return 0;raw[0]=(unsigned char)r->kind;dj_put(raw+4,++d->sequence);dj_put(raw+8,r->actor);dj_put(raw+12,r->target);dj_put(raw+16,(uint32_t)r->time);dj_put(raw+20,(uint32_t)(r->time>>32));dj_put(raw+24,(uint32_t)n);memcpy(raw+28,r->text,n);dj_put(raw+DJ_ROW-4,dj_sum(raw));return dj_io(d->fd,raw,DJ_ROW,1)==DJ_ROW;

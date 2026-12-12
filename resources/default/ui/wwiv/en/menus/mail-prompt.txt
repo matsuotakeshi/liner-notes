@@ -1,0 +1,1 @@
+@IF MAIL_READING@Mail: D,I,R,A,? : @ELSE@@IF MAIL_SENT@Sent mail: @ELSE@Mail: @ENDIF@@ENDIF@

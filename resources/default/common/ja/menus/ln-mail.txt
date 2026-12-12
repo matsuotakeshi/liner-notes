@@ -1,0 +1,5 @@
+Liner Notes拡張
+@RULE@
+LN FILES [ID]  添付一覧@COL 40:79@LN UPLOAD  受信
+LN RESUME  下書き再開@COL 40:79@LN GET ID  取得
+LN GETALL ID  一括取得

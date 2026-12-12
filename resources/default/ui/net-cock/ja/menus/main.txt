@@ -1,0 +1,18 @@
+@STYLE TITLE@NET-COCK | メニュー方式@RESET@
+
+${NET_UREAD}.  会員
+${NET_BREAD}.  掲示板
+@IF HAS_MAIL@${NET_MREAD}.  メール
+@ENDIF@@IF IS_ADMIN@${NET_MODE}.  端末設定
+${NET_ADMIN}.  ボード管理
+@IF HAS_CHAT@${NET_CHAT}.  チャット
+@ENDIF@${NET_JOIN}.  入会
+${NET_REPORT}.  稼働状況
+${NET_OFF}.  切断
+@ELSE@@IF HAS_CHAT@${NET_CHAT}.  チャット
+@ENDIF@${NET_JOIN}.  入会
+${NET_OFF}.  切断
+@ENDIF@
+MODE COMMAND  コマンド方式
+EXCOM         拡張機能
+?             操作案内

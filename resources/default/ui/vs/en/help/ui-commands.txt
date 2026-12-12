@@ -1,0 +1,6 @@
+NF date   New files since date
+Liner Notes extensions
+TOPIC  Topic board@COL 36:72@TALK   Conference
+DRAFT  Drafts@COL 36:72@GAMES  Door games
+@IF IS_ADMIN@MANAGE  Management
+@ENDIF@

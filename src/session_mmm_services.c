@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_mmm_internal.h"
+#include "session_display.h"
 #include "session_big_model.h"
 #include "session_wani_bbs.h"
 #include "session_vs.h"
@@ -36,7 +37,7 @@ int mmm_ui_text_valid(const char *text,size_t limit) {
 }
 
 void mmm_bad_service_command(Session *s) {
-    mmm_say(s,"Invalid command or argument. Use ?.\r\n","操作または引数が不正です。? で案内を表示できます。\r\n");
+    session_display_menu_or_notice(s,DISPLAY_DIALOG_INVALID_ARGUMENT,NULL);
 }
 
 void mmm_simple_operation(Session *s,char op,int action,uint32_t number,MmmJob job) {
@@ -61,25 +62,31 @@ int mmm_ui_transfer_protocol(Session *s,const char *name) {
         if(index==sizeof(names)/sizeof(*names))return 0;
         s->connection.transfer_protocol=index;
     }
-    char text[48];
-    snprintf(text,sizeof(text),"Protocol: %s\r\n",names[s->connection.transfer_protocol]);
-    session_impl_queue_text(s,text);return 1;
+    const DisplayTransferView selection={.protocol=names[s->connection.transfer_protocol]};
+    session_display_menu_or_notice(s,DISPLAY_MMM_PROTOCOL_SELECTED,&(DisplayMenuView){.transfer=&selection});
+    return 1;
 }
 
 void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) {
     unsigned protocol=s->connection.transfer_protocol;
     if((mode==7 || mode==12) && protocol) {
-        mmm_say(s,"Resume requires ZMODEM.\r\n","再開にはZMODEMを指定してください。\r\n");return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_RESUME_PROTOCOL,NULL))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_RESUME_PROTOCOL,NULL);
+        return;
     }
     if((mode==2 || mode==6 || mode==10 || mode==11) && (protocol==1 || protocol>=5)) {
-        mmm_say(s,"This protocol transfers one file at a time.\r\n","この方式は一度に1ファイルを転送します。\r\n");return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_SINGLE_ONLY,NULL))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL,NULL);
+        return;
     }
     if(!s->connection.zmodem_available || !s->connection.binary_allowed) {
-        session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_ZMODEM_UNAVAILABLE));return;
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_UNAVAILABLE,NULL))
+            session_display_unavailable(s);
+        return;
     }
     OperationRequest *q=mmm_request(s,'@');
     if(!q)return;
-    q->action=mode==ZHOST_RECEIVE_PERSONAL?BOARD_BINARY_PERSONAL:
+    q->action=(zhost_personal_receive(mode) || mode==ZHOST_SEND_BINARY)?BOARD_BINARY_PERSONAL:
               mail?BOARD_BINARY_MAIL:BOARD_BINARY_VAULT;
     if(!mmm_submit(s,q,JOB_TRANSFER))return;
     s->connection.zmodem_protocol=protocol;s->connection.zmodem_receive=mode;
@@ -99,8 +106,8 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
             length=10*length+(unsigned)(*p-'0');
         }
         if(!*bytes || length>MMM_PFILE_MAX) {
-            mmm_say(s,"Use pfile -b bytes (0 to 10240) for XMODEM.\r\n",
-                      "XMODEMは pfile -b バイト数（0〜10240）で受信します。\r\n");
+            if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_SIZE,NULL))
+                session_display_menu_or_notice(s,DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE,NULL);
             return;
         }
         char count[16];
@@ -109,8 +116,8 @@ void mmm_pfile_receive(Session *s,const char *bytes) {
         return;
     }
     if(protocol!=0 && protocol!=2) {
-        mmm_say(s,"The selected protocol cannot receive a personal file.\r\n",
-                  "選択した方式ではパーソナルファイルを受信できません。\r\n");
+        if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_PERSONAL_PROTOCOL,NULL))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_PERSONAL_PROTOCOL,NULL);
         return;
     }
     if(*bytes) { mmm_bad_service_command(s);return; }
@@ -221,7 +228,7 @@ int mmm_ui_filer_command(Session *s,const char *name,char *arg) {
         char text[180];
         BatchIds ids=batch_ids(&m->files,1);
         if(ids.count && batch_format_ids(&ids,text,sizeof(text)))mmm_ui_transfer(s,2,0,text,0);
-        else mmm_say(s,"No pending files.\r\n","未取得の選択ファイルはありません。\r\n");
+        else session_display_menu_or_notice(s,DISPLAY_GUIDE_BATCH_EMPTY,NULL);
     } else if(!strcmp(name,"clear"))batch_reset(&m->files);
     else return 0;
     return 1;
@@ -245,9 +252,12 @@ void mmm_ui_profile_search(Session *s,uint32_t cursor) {
 int mmm_ui_term_command(Session *s,char *name,char *arg) {
     MmmUi *m=mmm_state(s);
     if(!strcmp(name,"lang")) {
-        if(!strcmp(arg,"ja"))m->language=LANGUAGE_JA;
-        else if(!strcmp(arg,"en"))m->language=LANGUAGE_EN;
-        else return 0;
+        if(session_display_language_list(s,arg) || session_display_language_save(s,arg,m->language))return 1;
+        if(!session_display_choose_language(s,arg,&m->language)) {
+            session_display_menu_or_notice(s,DISPLAY_LANGUAGE_ERROR,NULL);
+            return 1;
+        }
+        session_display_menu_or_notice(s,DISPLAY_LANGUAGE_CHANGED,NULL);
     } else if(!strcmp(name,"size")) {
         uint32_t cols,rows;
         char *height=verb(arg);
@@ -374,20 +384,41 @@ void mmm_off(Session *s,int skip) {
     if(q) { q->action='K';q->until=m->login_at;mmm_submit(s,q,JOB_OFF); }
 }
 
-void mmm_manage_menu(Session *s) {
-    if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
-    if(s->ui_binding.active==session_ui_mmm()) { mmm_manage_panel(s);return; }
-    session_menu_heading(s,"Board management","ボード管理");
-    SESSION_MENU_ITEMS(s,2,{"info [BOARD]","Board information","ボード情報"},{"audit [CURSOR]","Audit log","操作履歴"},
-        {"hide NOTE","Hide article","記事を非表示"},{"restore NOTE","Restore article","非表示を解除"},
-        {"inspect NOTE","Inspect article","記事を確認"},{"group USER GROUP","Add membership","グループへ追加"},
-        {"ungroup USER GROUP","Remove membership","グループから解除"});
-    if(s->core.admin) {
-        mmm_say(s,"\r\n[SYSOP]\r\n","\r\n[局の管理]\r\n");
-        SESSION_MENU_ITEMS(s,2,{"members [CURSOR]","List members","会員一覧"},{"member USER","Member details","会員詳細"},
-            {"applications [CURSOR]","Applications","入会申請"},{"approve USER","Approve","承認"},
-            {"suspend USER","Suspend","停止"},{"reinstate USER","Reinstate","停止を解除"},{"boardset FIELDS","Board settings","ボード設定"});
+void mmm_manage_result(Session *s,const char *text) {
+    /* Core supplies authorized report records, including multiline article text. */
+    size_t budget=BOARD_REPLY+DISPLAY_OUTPUT_MAX;
+    while(*text && s->core.active && !s->core.closing) {
+        size_t remaining=strcspn(text,"\r\n");
+        size_t ending=text[remaining]=='\r' && text[remaining+1]=='\n'?2:(text[remaining]!=0);
+        do {
+            char piece[4097],out[DISPLAY_OUTPUT_MAX];
+            size_t n=remaining<sizeof(piece)?remaining:sizeof(piece)-1;
+            if(n<remaining) {
+                size_t boundary=n;
+                while(boundary && ((unsigned char)text[boundary]&0xc0)==0x80)boundary--;
+                if(boundary)n=boundary;
+            }
+            memcpy(piece,text,n);piece[n]='\0';
+            text+=n;remaining-=n;
+            const DisplayMenuView menu={.management_line=piece,.management_line_end=!remaining && ending};
+            if(!session_display_render_menu(s,DISPLAY_MANAGE_RESULT,&menu,1,out,sizeof(out)) ||
+               strlen(out)>budget) {
+                session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+                return;
+            }
+            budget-=strlen(out);
+            session_impl_queue_text(s,out);
+        } while(remaining && s->core.active && !s->core.closing);
+        text+=ending;
     }
+}
+
+void mmm_manage_menu(Session *s) {
+    if(wani_active(s)) { wani_manage_menu(s);return; }
+    if(!s->core.admin && !s->core.sigop) { mmm_bad_service_command(s);return; }
+    if(session_display_emit(s,DISPLAY_MANAGEMENT_MENU))return;
+    if(s->ui_binding.active==session_ui_mmm()) { mmm_manage_panel(s);return; }
+    session_display_menu_or_notice(s,DISPLAY_MANAGEMENT_MENU,NULL);
 }
 
 int mmm_ui_manage_command(Session *s,const char *name,char *arg) {
@@ -477,7 +508,7 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
     const OperationPage *page=projection.page;
     if(r->mail_action=='B' || r->mail_action=='Q' || r->mail_action=='O') {
         int resume=r->mail_action=='O';
-        if(!r->mail_to) { mmm_say(s,"No saved draft.\r\n","保存済みの下書きはありません。\r\n");return; }
+        if(!r->mail_to) { session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_DRAFT_MISSING,NULL);return; }
         mmm_clear_composition(m);
         m->mail_to=r->mail_to;m->mail_parent=r->mail_parent;
         if(resume) {
@@ -487,65 +518,50 @@ void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView proje
         } else {
             m->input=INPUT_TITLE;
             if(*r->draft_title) {
-                char text[128];snprintf(text,sizeof(text),"Suggested title: %s\r\n",r->draft_title);
-                session_impl_queue_text(s,text);
+                const DisplayListRow suggestion={.title=r->draft_title};
+                session_display_menu_or_notice(s,DISPLAY_MMM_MAIL_SUGGESTED_TITLE,&(DisplayMenuView){.row=&suggestion});
             }
         }
     } else if(page && page->kind==OPERATION_PAGE_MAIL) {
         const MailPage *mail=&page->data.mail;
         m->service_next=mail->next;
         if(ktbbs_active(s))ktbbs_mail_page(s,mail);
-        if(wani_active(s))mmm_say(s,"WANI-BBS | /system/mail\r\n","WANI-BBS | /system/mail\r\n");
-        if(erika_active(s))session_menu_heading(s,"Electronic mail | Index","電子メール | 一覧");
-        if(vs_active(s)) {
-            if(m->mail_mode==MAIL_LIST_SENT)session_menu_heading(s,"VS | Sent mail","VS | 送信一覧");
-            else session_menu_heading(s,"VS | Inbox","VS | 受信一覧");
-        }
-        if(!mail->count)mmm_say(s,"No messages.\r\n","メールはありません。\r\n");
-        for(unsigned i=0;i<mail->count;i++) {
-            const MailSummary *item=&mail->rows[i];
-            char text[192];
-            snprintf(text,sizeof(text),"#%u %s %s -> %s  %s\r\n",item->id,item->read?" ":"*",item->from,item->to,item->title);
-            if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        session_display_mail_rows(mail,rows);
+        DisplayListView view={.next=mail->next,.mail_sent=m->mail_mode==MAIL_LIST_SENT};
+        if(!session_display_emit_list(s,DISPLAY_MAIL_ROWS,view,rows,mail->count))session_display_unavailable(s);
     } else if(projection.content && projection.content->kind==2) {
         const OperationContent *item=projection.content;
         if(ktbbs_active(s))ktbbs_mail_read(s,item->id);
-        if(vs_active(s))session_menu_heading(s,"VS | Mail message","VS | メール本文");
-        char text[192];snprintf(text,sizeof(text),"Mail #%u  %s -> %s\r\n%s\r\n",
-                                item->id,item->author,item->recipient_name,item->title);
-        if(wani_active(s) || vs_active(s) || wwiv_active(s) || erika_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
+        DisplayListRow row={.id=item->id,.title=item->title,.author=item->author,
+            .recipient=item->recipient_name};
+        session_display_menu_or_notice(s,DISPLAY_MAIL_MESSAGE_HEADING,&(DisplayMenuView){.row=&row});
         session_impl_queue_text(s,projection.body);
         for(unsigned i=0;i<r->mail_attachments.count;i++) {
-            snprintf(text,sizeof(text),"Attachment #%u\r\n",r->mail_attachments.ids[i]);session_impl_queue_text(s,text);
+            const DisplayListRow attachment={.id=r->mail_attachments.ids[i]};
+            session_display_menu_or_notice(s,DISPLAY_MAIL_MESSAGE_ATTACHMENT,&(DisplayMenuView){.row=&attachment});
         }
     } else if(r->mail_action=='S') {
         mmm_clear_composition(m);m->input=INPUT_NONE;
-        mmm_say(s,"Mail sent.\r\n","メールを送信しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_SENT,NULL);
     } else if(r->mail_action=='W') {
         m->mail_revision=r->mail_revision;
-        mmm_say(s,"Mail draft saved.\r\n","メールの下書きを保存しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_DRAFT_SAVED,NULL);
     } else if(r->mail_action=='A') {
         m->attachments=r->mail_attachments;
-        mmm_say(s,"Attachment selection updated.\r\n","添付の選択を更新しました。\r\n");
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_ATTACHMENTS_UPDATED,NULL);
     } else if(r->mail_action=='U') {
-        if(r->mail_notify_deny)mmm_say(s,"Mail notifications: off.\r\n","メール通知: OFF\r\n");
-        else mmm_say(s,"Mail notifications: on.\r\n","メール通知: ON\r\n");
-    } else if(r->mail_action=='K')mmm_say(s,"Unread sent mail retracted.\r\n","送信した未読メールを取り消しました。\r\n");
-    else if(r->mail_action=='D')mmm_say(s,"Mail deleted.\r\n","メールを削除しました。\r\n");
+        if(r->mail_notify_deny)session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_NOTIFY_OFF,NULL);
+        else session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_NOTIFY_ON,NULL);
+    } else if(r->mail_action=='K')session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_RETRACTED,NULL);
+    else if(r->mail_action=='D')session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_DELETED,NULL);
     else if(page && page->kind==OPERATION_PAGE_MAIL_FILES) {
         const MailFilePage *files=&page->data.mail_files;
-        for(unsigned i=0;i<files->count;i++) {
-            const MailFileInfo *file=&files->rows[i];
-            char text[176];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            session_impl_queue_text(s,text);
-        }
-        if(files->next) {
-            char text[48];snprintf(text,sizeof(text),"files %u\r\n",files->next);session_impl_queue_text(s,text);
-        }
-    } else mmm_say(s,"No unread messages.\r\n","未読メールはありません。\r\n");
+        DisplayListRow rows[DISPLAY_LIST_MAX];
+        session_display_attachment_rows(files,rows);
+        if(!session_display_emit_list(s,DISPLAY_ATTACHMENT_ROWS,(DisplayListView){.next=files->next},rows,files->count))
+            session_display_unavailable(s);
+    } else session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_NO_UNREAD,NULL);
 }
 
 void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback) {
@@ -555,16 +571,53 @@ void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback) {
         memcpy(files.ids,feedback->ids,files.count*sizeof(files.ids[0]));
         if(batch_format_ids(&files,text,sizeof(text))) { mmm_ui_transfer(s,10,0,text,1);return; }
     }
-    mmm_say(s,"No attachments available.\r\n","取得できる添付はありません。\r\n");
+    if(!session_display_emit_transfer(s,DISPLAY_TRANSFER_NO_ATTACHMENTS,NULL))
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_MAIL_NO_ATTACHMENTS,NULL);
+}
+
+int mmm_render_vault_files(Session *s,const VaultQueryFiles *files) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    session_display_vault_rows(files,rows);
+    return session_display_emit_list(s,DISPLAY_FILE_ROWS,
+        (DisplayListView){.next=files->next},rows,files->count);
+}
+
+static void file_directories(Session *s,const VaultQueryChildren *children,const char *path) {
+    const int numbered=ktbbs_active(s);
+    if(numbered)ktbbs_remember_file_children(s,children);
+    DisplayListRow rows[DISPLAY_DIRECTORY_MAX];
+    for(size_t i=0;i<children->count;i++) {
+        const VaultQueryChild *child=&children->rows[i];
+        rows[i]=(DisplayListRow){.title=child->name,.description=child->display,
+            .number=numbered?(unsigned)i+1:0};
+    }
+    DisplayListView view={.path=*path?path:"/",.next=children->next};
+    if(!session_display_emit_list(s,DISPLAY_DIRECTORY_ROWS,view,rows,children->count))session_display_unavailable(s);
 }
 
 void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *page,int add) {
     MmmUi *m=mmm_state(s);
     if(!page) {
         if(r->feedback.page_found)m->service_next=r->feedback.page_next;
-        session_impl_queue_text(s,r->text);return;
+        if(r->feedback.changed_file_action==VAULT_CMD_DELETE && r->feedback.changed_file_id) {
+            const DisplayListRow row={.id=r->feedback.changed_file_id};
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_REMOVED,&(DisplayMenuView){.row=&row});
+        } else session_display_unavailable(s);
+        return;
     }
-    if(page->kind==OPERATION_PAGE_FILE_TEXT) {
+    if(page->kind==OPERATION_PAGE_FILE_BOARD_INFO) {
+        const VaultBoard *board=&page->data.file_board_info.board;
+        DisplayMenuView view={.vault_board=board,.vault_board_extended=page->data.file_board_info.extended};
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_BOARD_SETTINGS,&view);
+        if(view.vault_board_extended) {
+            size_t length=strlen(board->info);
+            if(length) {
+                session_impl_queue_text(s,board->info);
+                if(board->info[length-1]!='\n')session_impl_queue_text(s,"\r\n");
+            }
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_BOARD_OPTIONS,&view);
+        }
+    } else if(page->kind==OPERATION_PAGE_FILE_TEXT) {
         const OperationFileText *file=&page->data.file_text;
         if(file->size<=sizeof(file->text)) {
             char text[OPERATION_FILE_TEXT_BYTES+1];
@@ -574,28 +627,13 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         }
     } else if(page->kind==OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files=&page->data.files;
-        if(vs_active(s))session_menu_heading(s,"VS | Files found","VS | ファイル一覧");
         m->service_next=files->next;
-        if(!files->count)mmm_say(s,"No matching files.\r\n","該当するファイルはありません。\r\n");
-        for(size_t i=0;i<files->count;i++) {
-            const VaultEntry *file=&files->rows[i];
-            char text[200];snprintf(text,sizeof(text),"#%u %u  %s\r\n",file->id,file->size,file->name);
-            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        if(!mmm_render_vault_files(s,files))session_display_unavailable(s);
     } else if(page->kind==OPERATION_PAGE_FILE_CHILDREN) {
         const VaultQueryChildren *children=&page->data.file_children;
         strcpy(m->file_path,m->requested_path);
         m->service_next=children->next;
-        char text[160];snprintf(text,sizeof(text),"[%s]\r\n",*m->file_path?m->file_path:"/");
-        if(vs_active(s))session_menu_wrap(s,text);
-        else session_impl_queue_text(s,text);
-        if(ktbbs_active(s))ktbbs_file_children(s,children);
-        else for(size_t i=0;i<children->count;i++) {
-            snprintf(text,sizeof(text),"%s  %s\r\n",children->rows[i].name,children->rows[i].display);
-            if(wani_active(s) || vs_active(s) || erika_active(s))session_menu_wrap(s,text);
-            else session_impl_queue_text(s,text);
-        }
+        file_directories(s,children,m->file_path);
         if(big_model_active(s))big_model_menu(s,0);
         else if(s->ui_binding.active==session_ui_mmm() || s->ui_binding.active==session_ui_mash() || erika_active(s))
             mmm_menu(s,1);
@@ -603,17 +641,17 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
         const VaultEntry *file=&page->data.file_detail.entry;
         if(add) {
             if(batch_add(&m->files,file->id,ln_limit("BATCH_FILES",BATCH_CAPACITY)))
-                mmm_say(s,"File selected.\r\n","ファイルを選択しました。\r\n");
-            else mmm_say(s,"File selection is full.\r\n","ファイル選択の上限です。\r\n");
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_SELECTED,NULL);
+            else session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_QUEUE_FULL,NULL);
         } else {
-            char text[540];snprintf(text,sizeof(text),"#%u %u  %s (%s)\r\n%s\r\n",
-                                     file->id,file->size,file->name,file->publisher,file->description);
-            if(vs_active(s)) {
-                session_menu_heading(s,"VS | File details","VS | ファイル情報");
-                session_menu_wrap(s,text);
-            } else session_impl_queue_text(s,text);
+            char detail[DISPLAY_OUTPUT_MAX];
+            if(session_display_vault_detail(s,&page->data.file_detail,1,detail,sizeof(detail))) {
+                session_impl_queue_text(s,detail);
+                return;
+            }
+            session_display_unavailable(s);
         }
-    }
+    } else session_display_unavailable(s);
 }
 
 int mmm_chat_event(Session *s,const ChatEvent *e) {
@@ -629,19 +667,23 @@ int mmm_chat_event(Session *s,const ChatEvent *e) {
     if(strchr("LJS",e->kind) && !m->chatting)return 1;
     /* MASH telegrams also have a sender acknowledgement outside the room. */
     if(e->kind=='O' && !m->chatting && s->ui_binding.active!=session_ui_mash() && !big_model_active(s))return 1;
-    char text[CHAT_TEXT+160];
-    switch(e->kind) {
-    case 'I': snprintf(text,sizeof(text),"[wire %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'O': snprintf(text,sizeof(text),"[to %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'C': snprintf(text,sizeof(text),"[SYSOP %lu %s] %s\r\n",e->connection,e->name,e->text);break;
-    case 'S': snprintf(text,sizeof(text),"%s: %s\r\n",e->name,e->text);break;
-    case 'W': snprintf(text,sizeof(text),"%lu  %s  %s\r\n",e->connection,e->name,e->text);break;
-    case 'J': case 'L': snprintf(text,sizeof(text),"%s %s\r\n",e->name,e->kind=='J'?mmm_local(s,"joined","入室"):mmm_local(s,"left","退室"));break;
-    default: return 1;
-    }
-    session_impl_queue_text(s,text);
+    if(!strchr("WISCJLOE",e->kind) || (e->kind=='E' && !e->presence_end))return 1;
+    char text[DISPLAY_OUTPUT_MAX];
+    if(session_display_render_chat_event(s,e,text,sizeof(text)))session_impl_queue_text(s,text);
+    else if(e->kind!='E')return 0;
     if(!e->replay && e->connection!=s->core.id && (e->kind=='I' || e->kind=='S' || e->kind=='C'))mmm_prompt(s);
     return s->core.active;
+}
+
+void mmm_sysop_call(Session *s,const char *reason) {
+    char local[CHAT_TEXT+3];
+    if(!*reason) {
+        if(!session_display_label(s,DISPLAY_GUIDE_SYSOP_CALL_DEFAULT,local,sizeof(local)) ||
+           !chat_text_valid(local)) { session_display_unavailable(s);return; }
+        reason=local;
+    }
+    if(chat_text_valid(reason))mmm_chat_request(s,'C',0,reason);
+    else mmm_bad_service_command(s);
 }
 
 void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
@@ -654,8 +696,8 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         if(ok)mmm_menu(s,1);else { m->chatting=0;m->screen=MAIN_SCREEN; }
         break;
     case 'O':
-        if(big_model_active(s))
-            mmm_say(s,"BIG-Model | Connections\r\n","BIG-Model | 接続者一覧\r\n");
+        if(!session_display_emit(s,DISPLAY_ONLINE_HEADING) && big_model_active(s))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_BIG_CONNECTIONS,NULL);
         chat_online(s->core.id);ok=1;break;
     case 'S': ok=chat_say(s->core.id,r->text,now);break;
     case 'D':
@@ -664,31 +706,31 @@ void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {
         break;
     case 'p':
         if(erika_active(s)) {
-            if(r->chat_preferences.deny)mmm_say(s,"Receiving telegrams: OFF.\r\n","電報受信: OFF\r\n");
-            else mmm_say(s,"Receiving telegrams: ON.\r\n","電報受信: ON\r\n");
+            if(r->chat_preferences.deny)session_display_menu_or_notice(s,DISPLAY_GUIDE_TELEGRAMS_OFF,NULL);
+            else session_display_menu_or_notice(s,DISPLAY_GUIDE_TELEGRAMS_ON,NULL);
             return;
         }
         if(s->ui_binding.active==session_ui_net_cock()) {
-            mmm_say(s,"Receiver preferences saved.\r\n","受信設定を保存しました。\r\n");return;
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_CHAT_PREF_SAVED,NULL);return;
         }
         break;
     case 'P':
         if(big_model_active(s)) {
-            if(r->chat_preferences.deny)mmm_say(s,"Receiving telegrams: OFF.\r\n","電報受信: OFF\r\n");
-            else mmm_say(s,"Receiving telegrams: ON.\r\n","電報受信: ON\r\n");
+            if(r->chat_preferences.deny)session_display_menu_or_notice(s,DISPLAY_GUIDE_TELEGRAMS_OFF,NULL);
+            else session_display_menu_or_notice(s,DISPLAY_GUIDE_TELEGRAMS_ON,NULL);
             return;
         }
         break;
     case 'C':
         ok=chat_call(s->core.id,r->text,now);
-        if(ok>0)mmm_say(s,"SYSOP notified.\r\n","SYSOPへ通知しました。\r\n");
+        if(ok>0)session_display_menu_or_notice(s,DISPLAY_GUIDE_SYSOP_NOTIFIED,NULL);
         else if(!ok) {
-            mmm_say(s,"No SYSOP available.\r\n","応答可能なSYSOPはいません。\r\n");
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_SYSOP_ABSENT,NULL);
             return;
         }
         break;
     }
-    if(ok<=0)mmm_say(s,"Chat operation unavailable.\r\n","チャット操作を実行できません。\r\n");
+    if(ok<=0)session_display_menu_or_notice(s,DISPLAY_GUIDE_CHAT_UNAVAILABLE,NULL);
 }
 
 void mmm_load_preferences(Session *s,const OperationResult *r) {
@@ -700,34 +742,33 @@ void mmm_load_preferences(Session *s,const OperationResult *r) {
 }
 
 void mmm_settings_summary(Session *s) {
-    char text[96];snprintf(text,sizeof(text),"LANG %s  SIZE %u %u\r\n",mmm_view(s)->language==LANGUAGE_JA?"ja":"en",
-                           s->connection.columns,s->connection.rows);
-    session_impl_queue_text(s,text);
+    const DisplayMenuView settings={.term_columns=s->connection.columns,.term_rows=s->connection.rows};
+    session_display_menu_or_notice(s,DISPLAY_MMM_TERMINAL_SIZE,&settings);
 }
 
 void mmm_render_profile(Session *s,const OperationPage *page) {
     if(page && page->kind==OPERATION_PAGE_PROFILES) {
         const MemberProfilePage *profiles=&page->data.profiles;
         mmm_state(s)->profile_next=profiles->next;
-        if(!profiles->count)mmm_say(s,"No matching profiles.\r\n","該当する会員はいません。\r\n");
+        if(!profiles->count)session_display_menu_or_notice(s,DISPLAY_GUIDE_PROFILE_EMPTY,NULL);
         for(unsigned i=0;i<profiles->count;i++) {
             const MemberProfileRow *row=&profiles->rows[i];
-            char text[160];snprintf(text,sizeof(text),"#%u %s  %s\r\n",row->user,row->name,row->handle);
-            session_impl_queue_text(s,text);
+            const DisplayListRow view={.id=row->user,.author=row->name,.title=row->handle};
+            session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_ROW,&(DisplayMenuView){.row=&view});
         }
         return;
     }
     if(!page || page->kind!=OPERATION_PAGE_PROFILE) {
-        mmm_say(s,"Profile saved.\r\n","プロフィールを保存しました。\r\n");return;
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_PROFILE_SAVED,NULL);return;
     }
     const MemberProfile *p=&page->data.profile;
-    char text[96];snprintf(text,sizeof(text),"Profile #%u %s\r\n",p->user,p->name);
-    session_impl_queue_text(s,text);
+    const DisplayListRow heading={.id=p->user,.author=p->name};
+    session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_HEADING,&(DisplayMenuView){.row=&heading});
     for(unsigned i=0;i<PROFILE_FIELDS;i++) {
         const char *value=member_profile_value(p,i);
         if(*value) {
-            session_impl_queue_text(s,profile_key(i));session_impl_queue_text(s," ");
-            session_impl_queue_text(s,value);session_impl_queue_text(s,"\r\n");
+            const DisplayListRow field={.title=profile_key(i),.description=value};
+            session_display_menu_or_notice(s,DISPLAY_PROFILE_MEMBER_FIELD,&(DisplayMenuView){.row=&field});
         }
     }
 }
@@ -735,19 +776,14 @@ void mmm_render_profile(Session *s,const OperationPage *page) {
 void mmm_door_result(Session *s,const OperationResult *r,const OperationPage *page) {
     if(page && page->kind==OPERATION_PAGE_DOORS) {
         const DoorListing *listing=&page->data.doors;
-        if(!listing->count)mmm_say(s,"No games available.\r\n","起動できるゲームはありません。\r\n");
-        for(unsigned i=0;i<listing->count;i++) {
-            const DoorSummary *game=&listing->games[i];
-            char text[220];snprintf(text,sizeof(text),"%u  %s (%us)\r\n",game->id,game->title,game->seconds);
-            session_impl_queue_text(s,text);
-        }
+        if(!session_display_emit_doors(s,listing,0))session_display_unavailable(s);
         mmm_menu(s,1);
     } else if(s->connection.door)session_impl_queue_text(s,r->text);
     else switch(r->feedback.door_error) {
-    case DOOR_REQUEST_UNKNOWN: mmm_say(s,"Unknown game number.\r\n","ゲーム番号が見つかりません。\r\n");break;
-    case DOOR_REQUEST_DENIED: mmm_say(s,"Game access denied.\r\n","ゲームの利用権限がありません。\r\n");break;
-    case DOOR_REQUEST_FULL: mmm_say(s,"Game is full.\r\n","ゲームの同時起動枠に空きがありません。\r\n");break;
-    default: mmm_say(s,"Could not start the game.\r\n","ゲームを起動できませんでした。\r\n");break;
+    case DOOR_REQUEST_UNKNOWN: session_display_menu_or_notice(s,DISPLAY_GUIDE_DOOR_UNKNOWN,NULL);break;
+    case DOOR_REQUEST_DENIED: session_display_menu_or_notice(s,DISPLAY_GUIDE_DOOR_DENIED,NULL);break;
+    case DOOR_REQUEST_FULL: session_display_menu_or_notice(s,DISPLAY_GUIDE_DOOR_FULL,NULL);break;
+    default: session_display_menu_or_notice(s,DISPLAY_GUIDE_DOOR_FAILED,NULL);break;
     }
 }
 
@@ -759,12 +795,12 @@ void mmm_render_news(Session *s,const ArticlePage *page) {
         mmm_next_scan_board(s);
         if(m->scan_at<m->scan_count)m->service_next=1; /* First ID in the next board. */
     }
+    DisplayListRow rows[DISPLAY_LIST_MAX];
     for(unsigned i=0;i<page->count;i++) {
-        const ArticleSummary *row=&page->rows[i];
-        m->rows[i]=row->id;
-        char text[130];snprintf(text,sizeof(text),"%u  #%u [%u] %s\r\n",i+1,row->id,row->board,row->title);
-        session_impl_queue_text(s,text);
+        m->rows[i]=page->rows[i].id;
+        rows[i]=(DisplayListRow){.article=&page->rows[i],.number=i+1};
     }
-    if(!page->count)mmm_say(s,"No matching notes on this page.\r\n","このページに該当するノートはありません。\r\n");
+    if(!session_display_emit_list(s,DISPLAY_SCAN_ROWS,(DisplayListView){.next=m->service_next},rows,page->count))
+        session_display_unavailable(s);
     mmm_menu(s,1);
 }

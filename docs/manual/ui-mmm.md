@@ -1,5 +1,7 @@
 # MMM風UIの使い方
 
+ログイン前に、自由IDの局では `register 希望ID`、自動発行の局では `register` で[会員登録](accounts.md)を始めます。詳細申請は必要事項を入力して Y で確定し、その後でパスワードを設定します。承認待ちでも発行IDを控え、承認後に `login 発行ID` で接続してください。別のUIでも同じIDが使えます。
+
 実際に選択できるUIや機能は局の設定、接続状態、会員権限によります。MMM風UIはLiner Notesの独立実装です。端末はUTF-8です。
 
 切り替えは主画面で `UI`、`UI 識別子`、`UI RESET`、`UI CANCEL` を使用します。編集・転送・Doorなどを終了して主画面に戻ります。局設定がFIXEDの場合は選択できません。MEMBERSは会員、ALLはゲストも接続中に選択できます。会員の希望は保存され、許可一覧が優先されます。[共通のUI設定](personal-settings.md#ui選択とmmm風ui)も参照してください。
@@ -29,6 +31,8 @@ MMM・MASH・KTBBS・BIG-Model・WANI-BBS・NET-COCK・VSの主画面では、`L
 設定メニューの `find 語句`、`findfield 項目 語句`、`ingroup グループ番号` は、会員のプロフィールを検索します。`privacy 項目 private|members|monthday` は公開範囲の設定です。`monthday` は誕生日の月日だけを公開します。
 
 `pfile` は接続中だけの10KiBのパーソナルファイルです。記事読書中の `s`、メールメニューの `save 番号` で本文を追加します。`pfile -t` で表示、`pfile -e` で編集、`pfile -d confirm` で消去できます。記事やメールの編集中は `g` で本文に取り込めます。
+
+開発版のMMM・MASHでは、バイナリを扱うときだけ `protocol zmodem` を選び、主メニューで `pfile -bin` を入力して端末から1ファイルを送信します。成功すると、従来のテキストと同じ一時領域（最大10 KiB）の内容を置き換えます。改行やNULもそのまま保持し、失敗時は直前の内容が残ります。`pfile -get` で端末へ `personal.bin` として取得できます。取得後も消えません。バイナリ保管中は表示、編集、記事・メールからの追記、本文への取り込みができません。`pfile -d confirm` で消去するか、`pfile -b` でテキストに置き換えます。ログアウトや切断で消えるため、必要なファイルは先に取得してください。
 
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
 
