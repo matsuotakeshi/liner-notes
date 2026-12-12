@@ -94,6 +94,14 @@ python3 ci/test-deploy-package-adapter.py debian13 \
   "/build/liner-notes-web_${next_version}_all.deb" \
   "/build/liner-notes-link_${next_version}_all.deb" \
   "/build/liner-notes-apparmor_${next_version}_all.deb"
+# Only the isolated prior-release rehearsal receives the test revision.
+if [[ -d /upgrade-only ]]; then
+  cp \
+    "/build/liner-notes_${next_version}_amd64.deb" \
+    "/build/liner-notes-web_${next_version}_all.deb" \
+    "/build/liner-notes-link_${next_version}_all.deb" \
+    "/build/liner-notes-apparmor_${next_version}_all.deb" /upgrade-only/
+fi
 test "$(dpkg-query -W -f='${Version}' liner-notes-apparmor)" = "$next_version"
 sha256sum -c "$apparmor_digests"
 

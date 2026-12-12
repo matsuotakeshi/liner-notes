@@ -1,0 +1,91 @@
+"""Run a disposable package transition from the pinned public v0.77 release."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from deploy_policy import require, verify
+
+BASE = "https://github.com/matsuotakeshi/liner-notes/releases/download/v0.77/"
+SOURCE = "2cff97172faaf45931c9a89f301352737923158c"
+SUMS = "2976332f594be8a02c9c726304011be9f92f79af9260ec7b9dcbb5e4ff61c335"
+MANIFEST = "c47f77fd059f482caa569e0eeca555a444d7099c24de145a192b0b409f50a61b"
+PUBLIC_KEY = b"""-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAVg88B3ZvmE8eTyxGm4P6Bf3iqDfRgMApM2twSL5dtCM=
+-----END PUBLIC KEY-----
+"""
+PACKAGES = ("liner-notes", "liner-notes-link", "liner-notes-web")
+
+
+def download(path, limit):
+    subprocess.run(["curl", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
+                    "--retry", "3", "--max-time", "120", "--max-filesize", str(limit),
+                    "-o", str(path), BASE + path.name], check=True)
+
+
+def fingerprint(path):
+    require(path.is_file() and not path.is_symlink(), "Missing regular file " + path.name)
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return {"size": path.stat().st_size, "sha256": digest}
+
+
+def baseline(platform, root, fetch=download):
+    require(platform in ("debian13", "rocky10"), "Unknown target")
+    for name, pin in (("SHA256SUMS", SUMS), ("DEPLOYMENT-MANIFEST.json", MANIFEST)):
+        fetch(root / name, 65536)
+        require(fingerprint(root / name)["sha256"] == pin, "Unexpected " + name)
+    document = verify(json.loads((root / "DEPLOYMENT-MANIFEST.json").read_bytes()), PUBLIC_KEY)
+    require(document["source_sha"] == SOURCE and document["tag"] == "v0.77",
+            "Wrong baseline release")
+    checks = dict(line.split("  ", 1)[::-1] for line in
+                  (root / "SHA256SUMS").read_text(encoding="utf8").splitlines())
+    expected = {}
+    for name in PACKAGES:
+        info = document["platforms"][platform][name]
+        expected[info["filename"]] = {k: info[k] for k in ("sha256", "size")}
+    if platform == "debian13":
+        # Optional policy DEB is in the pinned sums, outside the CD envelope.
+        name = "liner-notes-apparmor_0.77-1_all.deb"
+        expected[name] = {"size": 30776, "sha256": checks[name]}
+    for name, record in expected.items():
+        require(Path(name).name == name and checks[name] == record["sha256"],
+                "Inconsistent release metadata")
+        fetch(root / name, record["size"])
+        require(fingerprint(root / name) == record, "Package mismatch " + name)
+    return expected
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("platform", choices=("debian13", "rocky10"))
+    parser.add_argument("image")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("work", type=Path)
+    args = parser.parse_args()
+    old, new = args.work / "old", args.work / "next"
+    old.mkdir()
+    original = baseline(args.platform, old)
+    candidate = {path.name: fingerprint(path) for path in new.iterdir()}
+    require(len(original) == len(candidate), "Incomplete upgrade revision")
+    subprocess.run(["docker", "run", "--rm",
+                    "-v", f"{args.source}:/build/liner-notes:ro", "-w", "/build/liner-notes",
+                    "-v", f"{old}:/out:ro", "-v", f"{new}:/next:ro",
+                    "-e", "CI_PREVIOUS_PACKAGE=1", args.image,
+                    "bash", "ci/test-previous-linux.sh", args.platform], check=True)
+    report = dict(scope="disposable-package-rehearsal", platform=args.platform, image=args.image,
+                  previous_sha=SOURCE, release="v0.77", manifest=MANIFEST, sums=SUMS,
+                  previous=original, candidate_sha=os.environ["GITHUB_SHA"],
+                  test_revision=candidate, run_id=os.environ["GITHUB_RUN_ID"],
+                  attempt=os.environ["GITHUB_RUN_ATTEMPT"], systemd=False,
+                  storage=["journal", "sqlite", "structured"], upgrade=True,
+                  local_overrides=True, rollback_from_previous_backup=True)
+    (args.work / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+
+
+if __name__ == "__main__":
+    main()

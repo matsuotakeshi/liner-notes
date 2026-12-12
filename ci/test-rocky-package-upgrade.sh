@@ -106,6 +106,10 @@ while IFS= read -r -d '' filename; do
 done < <(find /build/rpm-upgrade-work/RPMS -type f -name '*.rpm' -print0)
 test "${#upgrade_packages[@]}" -eq 3
 python3 ci/test-deploy-package-adapter.py rocky10 "${upgrade_packages[@]}"
+# Only the isolated prior-release rehearsal receives the test revision.
+if [[ -d /upgrade-only ]]; then
+  cp "${upgrade_packages[@]}" /upgrade-only/
+fi
 
 for package in "${packages[@]}"; do
   actual=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package")

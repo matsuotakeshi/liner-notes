@@ -31,6 +31,10 @@ def hashes(root):
 
 
 def maintenance(release, *args):
+    if release == Path("/usr"):
+        subprocess.run(["/usr/bin/liner-notes-admin", *map(str, args)], check=True,
+                       timeout=90, stdout=subprocess.DEVNULL)
+        return
     subprocess.run([sys.executable, "-B", str(release / "scripts/maintenance.py"), *map(str, args)],
                    cwd=release, check=True, timeout=90, stdout=subprocess.DEVNULL,
                    env={**os.environ, "LINER_NOTES_TOOLS_DIR": str(release)})
@@ -41,7 +45,8 @@ def station(release, data, mode):
     options = ["--ui-policy", "MEMBERS", "--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"]
     if MODES[mode]:
         options.extend([MODES[mode], str(data / "liner.sqlite")])
-    with closing(Server(str(release / "runtime"), data / "notes", members=data / "members",
+    binary = release / ("sbin/liner-notes" if release == Path("/usr") else "runtime")
+    with closing(Server(str(binary), data / "notes", members=data / "members",
                         bind="127.0.0.1", options=options)) as server:
         with closing(Client(server.port)) as client:
             yield server, client
@@ -73,10 +78,9 @@ def original_content(client):
     assert cmd(client, "0") == b"MAIL CLOSED"
 
 
-def rehearsal(previous, work, mode):
-    source, candidate, rollback = work / "old", work / "updated", work / "rollback"
+def seed(previous, work, mode):
+    source, before = work / "old", work / "before.tar.gz"
     source.mkdir(mode=0o700)
-    before, after = work / "before.tar.gz", work / "after.tar.gz"
     with station(previous, source, mode) as (_, client):
         auth(client, "ln00001", create=True)
         assert cmd(client, "UI RTBBS") == b"UI PREF SAVED rtbbs"
@@ -97,11 +101,16 @@ def rehearsal(previous, work, mode):
     if "liner.sqlite-wal" in sidecars:
         assert (staging / "liner.sqlite-wal").stat().st_size == 0
     print("Previous backup generated", mode, sidecars)
-    frozen = digest(before)
+    return dict(frozen=digest(before), saved=saved, sidecars=sidecars)
+
+
+def upgrade(release, work, mode):
+    candidate = work / "updated"
+    before, after = work / "before.tar.gz", work / "after.tar.gz"
     # Both paths start with the very same pre-upgrade archive. Never run
     # the old program on data already written by the new one.
-    restore(ROOT, before, mode, candidate)
-    with station(ROOT, candidate, mode) as (server, client):
+    restore(release, before, mode, candidate)
+    with station(release, candidate, mode) as (server, client):
         original_content(client)
         assert post(client, "new reply", "更新後の返信", 2) == 3
         assert send(client, "ln00001", "new mail", "private after upgrade") == 2
@@ -109,16 +118,21 @@ def rehearsal(previous, work, mode):
             assert cmd(other, "REGISTER") == b"PASSWORD"
             assert cmd(other, PASSWORD) == b"LOGGED IN ln00002"
     updated = hashes(candidate)
-    backup(ROOT, candidate, mode, after)
+    backup(release, candidate, mode, after)
     assert hashes(candidate) == updated, "Candidate backup changed station files"
     restored = work / "restored"
-    restore(ROOT, after, mode, restored)
-    with station(ROOT, restored, mode) as (server, client):
+    restore(release, after, mode, restored)
+    with station(release, restored, mode) as (server, client):
         original_content(client)
         assert read(client, 3) == (2, "new reply", "更新後の返信\r\n")
         assert b"private after upgrade" in read_mail(client, 2)
         with closing(Client(server.port)) as other:
             auth(other, "ln00002")
+
+
+def check_rollback(previous, work, mode, frozen, saved, sidecars):
+    source, before, rollback = work / "old", work / "before.tar.gz", work / "rollback"
+    assert digest(before) == frozen and hashes(source) == saved
     restore(previous, before, mode, rollback)
     with station(previous, rollback, mode) as (_, client):
         original_content(client)
@@ -130,6 +144,12 @@ def rehearsal(previous, work, mode):
     return dict(storage=mode, original_unchanged=True, previous_sidecars=sidecars,
                 candidate_unchanged=True, login=True, articles=True, mail=True,
                 next_id=True, candidate_restore=True, previous_restore=True)
+
+
+def rehearsal(previous, work, mode):
+    state = seed(previous, work, mode)
+    upgrade(ROOT, work, mode)
+    return check_rollback(previous, work, mode, **state)
 
 
 def version(release):
