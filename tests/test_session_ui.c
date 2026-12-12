@@ -11,6 +11,13 @@
 static unsigned entered,left,lines,prepared,received,doors,ticks,menus,prompts,helps;
 static SessionResultStatus status;
 static int preserve_position;
+static int receipt_output(void *context,const char *text,size_t size) {
+    char *buffer=context;
+    size_t used=strlen(buffer);
+    assert(used+size<1024);
+    memcpy(buffer+used,text,size);buffer[used+size]=0;
+    return 1;
+}
 static int output(void *context,const char *text,size_t size) {
     (void)text;*(size_t *)context+=size;return 1;
 }
@@ -309,6 +316,14 @@ void session_ui_adapter_test(void) {
     session_display_configure_stock("./runtime",0);
     for(int language=LANGUAGE_JA;language<LANGUAGE_COUNT;language++) {
         session_init(s,io,503,1,0,0,1,(Language)language);
+        char receipt_text[1024]={0};
+        SessionIO original=s->connection.io;
+        s->connection.io=(SessionIO){.write=receipt_output,.context=receipt_text};
+        session_display_registration(s,&(RegistrationReceipt){.status=REG_RESERVED,.automatic=1,.login="ln00042"});
+        assert(strstr(receipt_text,"ln00042") && strstr(receipt_text,"SYSOP"));
+        assert(strstr(receipt_text,language==LANGUAGE_JA?"登録未完了":"Registration incomplete"));
+        assert(!s->core.user);
+        s->connection.io=original;
         char message[900];
         assert(session_notice(s,SESSION_NOTICE_DOOR,0,0,0,message,sizeof(message)));
         assert(strstr(message,language==LANGUAGE_JA?"ゲーム開始":"Game started"));

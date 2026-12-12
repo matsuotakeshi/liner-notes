@@ -117,6 +117,7 @@ jobs:
           LINER_NOTES_REQUIRE_CHARSETS=1 make test-terminal-charset
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
           python3 tests/test_terminal_appearance.py ./runtime
+          python3 tests/test_automatic_registration.py ./runtime
           python3 tests/test_wwiv_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/wwiv --capture-helper /bin/false
           python3 tests/test_erika_k_ui.py ./runtime ./vaultctl \

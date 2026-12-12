@@ -56,6 +56,9 @@ def matrix(binary, root, language, width):
                     screen = (client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()).decode()
                 else:
                     screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
+                    if ui == "wwiv":
+                        # WWIV may suppress the automatic menu on re-entry.
+                        screen = (client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)).decode()
                 title = HEADINGS[ui][index]
                 case = (ui, command, language, width)
                 if color:
