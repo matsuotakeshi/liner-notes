@@ -1746,8 +1746,10 @@ def check_installed_help_and_selector(root):
     stock = root / "share/liner-notes/display"
     shutil.copytree(defaults, stock)
     board, members = root / "board", root / "members"
-    with closing(Server(runtime, board, members=members)) as seed, closing(Raw(seed.port)) as raw:
-        auth(raw, "reader", create=True)
+    with closing(Server(runtime, board, members=members)) as seed:
+        for lang in ("ja", "en"):
+            with closing(Raw(seed.port)) as raw:
+                auth(raw, "reader" + lang, create=True)
     options = ["--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
     # Exercise a stock installation without the optional legacy help directory.
     previous = Path.cwd()
@@ -1765,7 +1767,7 @@ def check_installed_help_and_selector(root):
                 client.until()
                 assert f"Installed {lang} reading guide".encode() in client.cmd("HELP READ")
                 assert f"Installed {lang} topic index hint".encode() in client.cmd("HELP invalid")
-                client.cmd("LOGIN reader", b"> ")
+                client.cmd("LOGIN reader" + lang, b"> ")
                 client.cmd(PASSWORD)
                 client.cmd("POST sample", b"Text> ")
                 result = client.cmd("/M", b"Text> ")
@@ -1775,11 +1777,13 @@ def check_installed_help_and_selector(root):
                 assert b"Line 2: Text> " in client.cmd("first line", b"Text> ")
                 client.cmd("/CANCEL")
                 client.cmd("0")  # Return from the board to the RTBBS main menu.
-                client.cmd("UI mmm", b"MAIN>> ")
+                saved = "UIの希望設定を保存しました。" if lang == "ja" else "UI preference saved."
+                client.cmd("UI mmm", saved.encode())
+                client.until(b"MAIN>> ")
                 choices = client.cmd("UI", b"MAIN>> ")
                 assert re.search(rb"\| +\(1\) +rtbbs +\|", choices), choices
                 assert re.search(rb"\| +\(2\) +mmm +\|", choices), choices
-                client.cmd("UI RESET", b"] > ")
+                client.cmd("UI 1", b"] > ")
         (stock / "ui/rtbbs/en/help/read.txt").unlink()
         with closing(Server(str(exe), board, members=members, menu=True, language="en",
                             telnet=True)) as server, closing(Client(server.port)) as client:
@@ -2100,7 +2104,8 @@ def check_help_and_conference(root):
         client.cmd("/CANCEL")
         client.cmd("0")  # Leave the board before changing adapters.
 
-        client.cmd("UI mmm", b"MAIN>> ")
+        client.cmd("UI mmm", b"UI preference saved.")
+        client.until(b"MAIN>> ")
         assert b"No such visible topic." in client.cmd("TOPIC -D 123456", b"MAIN>> ")
         rooms = client.cmd("talk", b"Rooms> ")
         assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
