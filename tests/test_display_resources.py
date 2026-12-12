@@ -1483,7 +1483,8 @@ def check_call_and_vault_notices(root):
     put(root, "payload", "Test payload\n")
     put(local, "ui/mash/en/messages.txt", "GUIDE_SYSOP_CALL_DEFAULT=Help at the desk\n")
     put(local, "common/en/messages.txt", "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\n"
-        "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\n")
+        "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\n"
+        "GUIDE_FILE_BOARD_OPTIONS=Order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
     vaultctl = Path(runtime).with_name("vaultctl")
     for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
                  ("import", vault, root / "payload", "sample.txt", "fixture")):
@@ -1501,6 +1502,7 @@ def check_call_and_vault_notices(root):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
             client.cmd(PASSWORD)
+        operator.cmd("FILEBOARDOPTIONS -|BOARD 7 13")
         caller.cmd("UI mash", b"UI preference saved.")
         caller.until(b"MAIN>> ")
         assert b"SYSOP notified" in caller.cmd("$", b"MAIN>> ")
@@ -1510,13 +1512,14 @@ def check_call_and_vault_notices(root):
         operator.cmd("F", b"File board (? list / 0 back) > ")
         operator.cmd("", b"FILE> ")
         report = operator.cmd("H", b"FILE> ")
-        assert b"Library - [all]" in report, report
+        assert b"Library - [all]" in report and b"Order 7, keep 13" in report, report
         caller.cmd("UI erika-k", b"UI preference saved.")
         caller.until(b"MAIN> ")
         caller.cmd("FKILL 1", b"[Y/N]> ")
         refused = caller.cmd("Y", b"FILE> ")
         assert b"Removed file" not in refused, refused
         assert b"sample.txt" in operator.cmd("L", b"FILE> ")
+        operator.cmd("0", b"MAIN> ")
         operator.cmd("UI erika-k", b"UI preference saved.")
         operator.until(b"MAIN> ")
         operator.cmd("FKILL 1", b"[Y/N]> ")
