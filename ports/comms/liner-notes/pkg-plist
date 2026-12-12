@@ -118,6 +118,8 @@ bin/liner-notes-check-resume
 %%DATADIR%%/scripts/install-solaris.py
 %%DATADIR%%/scripts/solaris_service.py
 %%DATADIR%%/THIRD_PARTY.md
+%%DATADIR%%/display/common/en/banner.txt
+%%DATADIR%%/display/common/en/birthday.txt
 %%DATADIR%%/display/common/en/chat/joined.txt
 %%DATADIR%%/display/common/en/chat/left.txt
 %%DATADIR%%/display/common/en/chat/speech.txt
@@ -125,6 +127,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/chat/wire-in.txt
 %%DATADIR%%/display/common/en/chat/wire-out.txt
 %%DATADIR%%/display/common/en/files/detail.txt
+%%DATADIR%%/display/common/en/goodbye.txt
 %%DATADIR%%/display/common/en/guides/topic-command.txt
 %%DATADIR%%/display/common/en/guides/topic-next-history.txt
 %%DATADIR%%/display/common/en/guides/topic-next.txt
@@ -298,6 +301,11 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/reader/mail-attachment.txt
 %%DATADIR%%/display/common/en/reader/mail-heading.txt
 %%DATADIR%%/display/common/en/reader/note-header.txt
+%%DATADIR%%/display/common/en/sysinfo.txt
+%%DATADIR%%/display/common/en/systemnews.txt
+%%DATADIR%%/display/common/en/welcome.txt
+%%DATADIR%%/display/common/ja/banner.txt
+%%DATADIR%%/display/common/ja/birthday.txt
 %%DATADIR%%/display/common/ja/chat/joined.txt
 %%DATADIR%%/display/common/ja/chat/left.txt
 %%DATADIR%%/display/common/ja/chat/speech.txt
@@ -305,6 +313,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/chat/wire-in.txt
 %%DATADIR%%/display/common/ja/chat/wire-out.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
+%%DATADIR%%/display/common/ja/goodbye.txt
 %%DATADIR%%/display/common/ja/guides/topic-command.txt
 %%DATADIR%%/display/common/ja/guides/topic-next-history.txt
 %%DATADIR%%/display/common/ja/guides/topic-next.txt
@@ -478,6 +487,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/reader/mail-attachment.txt
 %%DATADIR%%/display/common/ja/reader/mail-heading.txt
 %%DATADIR%%/display/common/ja/reader/note-header.txt
+%%DATADIR%%/display/common/ja/sysinfo.txt
+%%DATADIR%%/display/common/ja/systemnews.txt
+%%DATADIR%%/display/common/ja/welcome.txt
 %%DATADIR%%/display/themes/contrast/palette.txt
 %%DATADIR%%/display/themes/default/palette.txt
 %%DATADIR%%/display/ui/big-model/en/help/ui-commands.txt

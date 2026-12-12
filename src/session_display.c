@@ -449,6 +449,17 @@ int session_display_emit(Session *s,DisplayScreen screen) {
     return session_display_emit_menu(s,screen,NULL);
 }
 
+void session_display_station(Session *s,DisplayScreen screen,const char *legacy) {
+    SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || ui.secret || ui.editing || s->connection.door || s->connection.zmodem ||
+       s->connection.binary || s->connection.legacy_connector || *s->connection.connector_token)return;
+    char text[DISPLAY_OUTPUT_MAX];
+    if(render_menu(s,screen,NULL,1,0,legacy?MENU_CONFIGURED:MENU_ALL_RESOURCES,text,sizeof(text)))
+        session_impl_queue_text(s,text);
+    else if(legacy)session_impl_queue_text(s,legacy);
+    else if(screen==DISPLAY_SYSINFO)session_display_unavailable(s);
+}
+
 void session_display_unavailable(Session *s) {
     session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_MENU_UNAVAILABLE));
 }

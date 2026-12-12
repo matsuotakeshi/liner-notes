@@ -1,6 +1,6 @@
 表示ID	相対パスまたはカタログ項目	Cの直接参照（定義表を除く）	rtbbs	mmm	mash	ktbbs	big-model	wani-bbs	net-cock	vs	wwiv	erika-k
-DISPLAY_BANNER	banner.txt	session_classic.c, session_rtbbs.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_BIRTHDAY	birthday.txt	session_auth.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_BANNER	banner.txt	session_classic.c, session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_BIRTHDAY	birthday.txt	session_auth.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_CALL_RESULT	chat/call-result.txt	session_chat.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_CHAT_JOINED	chat/joined.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_CHAT_LEFT	chat/left.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -128,7 +128,7 @@ DISPLAY_GUIDE_RT_ERR_V4	errors.txt#GUIDE_RT_ERR_V4	session_display.c	UI	―	―	
 DISPLAY_GUIDE_RT_ERR_WAIT	errors.txt#GUIDE_RT_ERR_WAIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ERR_WITHDRAWN	errors.txt#GUIDE_RT_ERR_WITHDRAWN	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_FILE_DETAIL	files/detail.txt	session_vault.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
-DISPLAY_GOODBYE	goodbye.txt	session_commands.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_GOODBYE	goodbye.txt	session_commands.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_CHECK_AUTOMATIC	guides/check-automatic.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_CHECK_MANUAL	guides/check-manual.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_VBOARDS_HINT	guides/file-boards.txt	session_menu.c	UI	―	―	―	―	―	―	―	―	―
@@ -1117,6 +1117,6 @@ DISPLAY_ACTIVITY_LOG_ROW	reports/userlog-row.txt	session_display.c	UI	―	―	�
 DISPLAY_ACTIVITY_STATS	reports/userstats.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ACTIVITY_TABLE_HEADING	reports/usertable-heading.txt	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ACTIVITY_TABLE_ROW	reports/usertable-row.txt	session_display.c, session_erika_k.c, session_wwiv.c	UI	―	―	―	―	―	―	―	UI	UI
-DISPLAY_SYSINFO	sysinfo.txt	session_classic.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_SYSTEM_NEWS	systemnews.txt	session_auth.c, session_erika_k.c, session_rtbbs.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_WELCOME	welcome.txt	session_rtbbs.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_SYSINFO	sysinfo.txt	session_classic.c, session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_SYSTEM_NEWS	systemnews.txt	session_auth.c, session_erika_k.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_WELCOME	welcome.txt	session_mmm.c, session_rtbbs.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

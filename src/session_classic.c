@@ -316,8 +316,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         case '\\':classic_ask(s,CI_MEMO,MSG_CLASSIC_MEMO);return 1;
         case '#':action="ACCOUNT";break;
         case 'S':
-            if(!session_display_emit(s,DISPLAY_SYSINFO))
-                session_impl_queue_text(s,*site_text(0)?site_text(0):ui_text(&rtbbs(s)->presentation.ui,MSG_SITE_EMPTY));
+            session_display_station(s,DISPLAY_SYSINFO,site_text(0));
             session_impl_prompt(s);return 1;
         case 'V':
             session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,

@@ -14,9 +14,9 @@ static void enter(Session *s,int initial,int menu,Language language) {
         session_impl_queue_text(s,greeting);
         rtbbs(s)->presentation.ui.enabled=menu!=0;
         if(menu) {
-            if(!session_display_emit(s,DISPLAY_BANNER))session_impl_queue_text(s,banner_text());
-            if(!session_display_emit(s,DISPLAY_WELCOME))session_impl_queue_text(s,login_text(0));
-            if(!session_display_emit(s,DISPLAY_SYSTEM_NEWS))session_impl_queue_text(s,login_text(1));
+            session_display_station(s,DISPLAY_BANNER,banner_text());
+            session_display_station(s,DISPLAY_WELCOME,login_text(0));
+            session_display_station(s,DISPLAY_SYSTEM_NEWS,login_text(1));
         }
     } else {
         rtbbs(s)->presentation.ui.view=UI_HOME;rtbbs(s)->presentation.ui.input=UI_INPUT_NONE;

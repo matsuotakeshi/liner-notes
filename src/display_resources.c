@@ -1317,6 +1317,7 @@ static int shared_area_prompt(DisplayScreen screen) {
 }
 
 static int stock_menu(const char *ui,DisplayScreen screen) {
+    if(screen<=DISPLAY_SYSINFO)return !strcmp(ui,"common");
     if(!strcmp(ui,"common"))return (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) || screen==DISPLAY_PANEL_MANAGEMENT || (screen>=DISPLAY_SHARED_LOGIN_PROMPT && screen<=DISPLAY_SHARED_MANAGE) ||
         screen==DISPLAY_CONFERENCE_PROMPT || screen==DISPLAY_AUTH_PASSWORD_PROMPT || (screen>=DISPLAY_UI_HINT && screen<=DISPLAY_LN_VAULT) || screen==DISPLAY_TALK_MENU || screen==DISPLAY_BOARD_LIST_FOOTER;
     if(!strcmp(ui,"ktbbs"))return screen==DISPLAY_KT_ARTICLE_COUNT || shared_area_prompt(screen) || screen==DISPLAY_UI_HELP_DETAILS ||

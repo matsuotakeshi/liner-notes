@@ -141,7 +141,7 @@ void erika_enter(Session *s,const OperationResult *result) {
         const DisplayMenuView view={.previous_login=erika_date(s->core.previous_login,date)};
         session_display_wrapped_menu(s,DISPLAY_ERIKA_PREVIOUS_ACCESS,&view);
         if(result->mail_notice)session_display_menu_or_notice(s,DISPLAY_GUIDE_ERIKA_NEW_MAIL,NULL);
-        if(!session_display_emit(s,DISPLAY_SYSTEM_NEWS))session_impl_queue_text(s,login_text(1));
+        session_display_station(s,DISPLAY_SYSTEM_NEWS,login_text(1));
         erika_restore_settings(s);
     }
 }
