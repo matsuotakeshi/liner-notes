@@ -391,7 +391,7 @@
   "src/conference_core.c": "c18f74848f383f7407ecc4709bf291d54161e28a41d70b6cad68e5e8e53b40a0",
   "src/conference_core.h": "32f77a92d2ad68eedc97530b0bf01d8f3d2a46076f620a74d09dd32749a46f9c",
   "src/menu.c": "1bbad485ed6c8e84d6f5e94035a99a0fb1597604dad1954b9d02cd7b980a9c80",
-  "src/session_conference.c": "9cf698cda9a5177cb18a6aa7617a0bbb207af24ca08e07a7b7ffadb1f65abc40",
+  "src/session_conference.c": "763f0f9ae2aa092559bfed4a91b522a55d6b8ac821e8ea891c16da1848bd7441",
   "src/session_mmm_conference.c": "c6d01d5c5dbf331932f60c700c6b6df7ef04e7bd06df0a7ea39ea19cd41ce68c",
   "tests/test_conference.py": "b0679a37892be698db0efc4638b9f093c2a51ef397269939f88688f511696a65",
   "tests/test_conference_core.c": "7392c46107f0d6789a5448003ce9eb29486cff77e8e3c96cda97cb9299aa15bf",

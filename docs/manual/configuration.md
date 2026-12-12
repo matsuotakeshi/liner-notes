@@ -478,6 +478,8 @@ RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-hea
 
 Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
 
+共通TOPICの操作エラーは `common/<言語>/messages.txt` の `GUIDE_TOPIC_*` で変更できます。他会員の伝言を削除しようとした場合と、指定した伝言が存在しない場合は同じ `GUIDE_TOPIC_MISSING` を使います。
+
 RTBBSの分野別HELPは `ui/rtbbs/<言語>/help/` に置きます。未知の項目は `unknown.txt` で案内します。既存の `--help-dir` を指定した局では、局固有の新形式HELP、指定した旧HELPの順に使います。旧HELPの本文はそのまま表示します。本文入力中の行番号は `prompts/editor-next-line.txt`、ラインエディタのコマンド案内は `menus/editor-prompt.txt` で変更できます。
 
 MMMのUI選択パネルの候補番号は `ui/mmm/<言語>/panels/selector-key.txt` で編集できます。`${ROW_NUMBER}` が現在の選択番号です。表示は1行、48バイト以内で指定します。

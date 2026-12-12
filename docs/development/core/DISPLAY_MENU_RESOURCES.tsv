@@ -723,11 +723,19 @@ DISPLAY_GUIDE_TELEGRAMS_ON	messages.txt#GUIDE_TELEGRAMS_ON	session_mmm_services.
 DISPLAY_GUIDE_THEME_LOGIN	messages.txt#GUIDE_THEME_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_END	messages.txt#GUIDE_TITLE_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_LIMIT	messages.txt#GUIDE_TITLE_LIMIT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_DENIED	messages.txt#GUIDE_TOPIC_DENIED	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_EXISTS	messages.txt#GUIDE_TOPIC_EXISTS	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_EXPIRED	messages.txt#GUIDE_TOPIC_EXPIRED	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_INVALID	messages.txt#GUIDE_TOPIC_INVALID	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_LOGIN	messages.txt#GUIDE_TOPIC_LOGIN	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_MISSING	messages.txt#GUIDE_TOPIC_MISSING	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_STORAGE	messages.txt#GUIDE_TOPIC_STORAGE	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_TOPIC_UNAVAILABLE	messages.txt#GUIDE_TOPIC_UNAVAILABLE	session_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_BUSY	messages.txt#GUIDE_UI_BUSY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_DENIED	messages.txt#GUIDE_UI_DENIED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SAVE_FAILED	messages.txt#GUIDE_UI_SAVE_FAILED	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_SESSION_ONLY	messages.txt#GUIDE_UI_SESSION_ONLY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	runtime.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_UI_STORAGE	messages.txt#GUIDE_UI_STORAGE	runtime.c, session_conference.c, session_mmm.c, session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_UNAVAILABLE	messages.txt#GUIDE_UI_UNAVAILABLE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_USAGE_MASH_BBS	messages.txt#GUIDE_USAGE_MASH_BBS	session_mmm.c	―	―	UI	―	―	―	―	―	―	―
 DISPLAY_GUIDE_USAGE_MASH_BYE	messages.txt#GUIDE_USAGE_MASH_BYE	session_mmm.c	―	―	UI	―	―	―	―	―	―	―

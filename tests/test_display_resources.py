@@ -1774,6 +1774,7 @@ def check_installed_help_and_selector(root):
                 assert b"Line 1: Text> " in result, result
                 assert b"Line 2: Text> " in client.cmd("first line", b"Text> ")
                 client.cmd("/CANCEL")
+                client.cmd("0")  # Return from the board to the RTBBS main menu.
                 client.cmd("UI mmm", b"MAIN>> ")
                 choices = client.cmd("UI", b"MAIN>> ")
                 assert re.search(rb"\| +\(1\) +rtbbs +\|", choices), choices
@@ -2001,6 +2002,7 @@ def check_help_and_conference(root):
     put(local, "ui/rtbbs/en/help/chat.txt", "Local chat reference\n")
     put(local, "ui/rtbbs/en/help/editor.txt", "Local editor reference\n")
     put(local, "ui/rtbbs/en/help/admin.txt", "Staff help fixture\n")
+    put(local, "common/en/messages.txt", "GUIDE_TOPIC_MISSING=No such visible topic.\n")
     put(local, "ui/mmm/en/menus/talk.txt",
         "@IF IN_CONFERENCE_ROOM@Inside conference ${CONFERENCE_ROOM}"
         "@ELSE@Choose conference@ENDIF@\n")
@@ -2054,6 +2056,7 @@ def check_help_and_conference(root):
         client.until()
         client.cmd("LOGIN reader", b"> ")
         client.cmd(PASSWORD)
+        assert b"No such visible topic." in client.cmd("TOPIC -D 123456")
         assert b"Local read for reader" in client.cmd("HELP READ")
         unread = client.cmd("HELP UNREAD")
         assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
@@ -2098,6 +2101,7 @@ def check_help_and_conference(root):
         client.cmd("0")  # Leave the board before changing adapters.
 
         client.cmd("UI mmm", b"MAIN>> ")
+        assert b"No such visible topic." in client.cmd("TOPIC -D 123456", b"MAIN>> ")
         rooms = client.cmd("talk", b"Rooms> ")
         assert b"Choose conference" in rooms and b"Room 1: General" in rooms, rooms
         assert b"Unknown room fixture" in client.cmd("999", b"Rooms> ")

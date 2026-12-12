@@ -7,7 +7,7 @@ Requires an enabled server connector and a ZMODEM-capable terminal with Telnet B
 Wait for the published/sent receipt before treating a transfer as successful.
 FILES / FILE number / FILESEARCH text / FILECATEGORIES / FILESIN category remain available.
 Line-v1 and binary-v1 remain available to dedicated clients.
-N YYYY-MM-DD / FILENEWS YYYY-MM-DD: new files since configured local midnight. 
+N YYYY-MM-DD / FILENEWS YYYY-MM-DD: new files since configured local midnight.
 BATCH ADD id, BATCH REMOVE id, BATCH LIST, BATCH CLEAR, BATCH SEND: up to 16 selected files / 16 GiB total. Duplicate filenames receive an ID prefix. A failed batch may already have delivered some files.
 ZUPLOADBATCH board|description: upload up to 16 files / 16 GiB. ZRESUME board|original description resumes an interrupted single-file upload or publication; select the same original file. Use - for the root board.
 ZUPLOADBATCHRESUME board|original description: resume batch transfer/publication; select the original file set.
