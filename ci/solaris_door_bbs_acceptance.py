@@ -19,6 +19,15 @@ import tempfile
 import time
 
 
+CASES = ("quit", "disconnect", "withheld", "broker-down", "broker-recovered")
+
+
+def verify_completion(report):
+    if (report.get("cases") != list(CASES) or report.get("supervisor_stopped") is not True
+            or report.get("mount_removed") is not True):
+        raise ValueError("Incomplete isolated Door exercise or cleanup")
+
+
 SLOT, BBS, BROKER, CONSUMER = 61001, 61002, 61003, 61004
 PYTHON = "/usr/bin/python3.13"
 ENV = {"PATH": "/usr/bin:/usr/sbin", "LC_ALL": "C"}
@@ -127,13 +136,17 @@ def run_fixture(stage, report, boundary, fixture, slots, broker_module):
                 stack.callback(stop, process)
                 return process
 
-            broker = start("broker", [PYTHON, "-E", "-s", "-S", "-B",
-                ROOT / "scripts/door_broker.py", "--config", broker_policy],
-                user=BROKER, group=BROKER, extra_groups=())
-            wait_until(lambda: (broker_socket.is_socket()
-                               and stat.S_IMODE(broker_socket.lstat().st_mode) == 0o660)
-                       or broker.poll() is not None)
-            broker_module.check_ready(broker_socket, BROKER)
+            def start_broker(name):
+                broker = start(name, [PYTHON, "-E", "-s", "-S", "-B",
+                    ROOT / "scripts/door_broker.py", "--config", broker_policy],
+                    user=BROKER, group=BROKER, extra_groups=())
+                wait_until(lambda: (broker_socket.is_socket()
+                                   and stat.S_IMODE(broker_socket.lstat().st_mode) == 0o660)
+                           or broker.poll() is not None)
+                broker_module.check_ready(broker_socket, BROKER)
+                return broker
+
+            broker = start_broker("broker")
             # The installed wrapper places these same modules in a flat,
             # protected directory. Keep development paths explicit here.
             boot = ("import runpy,sys; sys.path[:0]=sys.argv[1:3]; "
@@ -145,11 +158,15 @@ def run_fixture(stage, report, boundary, fixture, slots, broker_module):
                        or service.poll() is not None)
             broker_module.check_ready(endpoint, 0)
 
-            for label in ("quit", "disconnect", "withheld", "broker-down"):
+            for label in CASES:
                 consumer = None
                 if label == "broker-down":
                     stop(broker)
+                    if broker.returncode or broker_socket.exists():
+                        raise ValueError("Test Broker did not stop cleanly")
                 else:
+                    if label == "broker-recovered":
+                        broker = start_broker("broker-recovered")
                     consumer = start(label + "-consumer", [PYTHON, "-I", "-B",
                         ROOT / "tests/solaris_auth_door_consumer.py", channel_socket, broker_socket,
                         *(["--withhold"] if label == "withheld" else [])],
@@ -157,7 +174,8 @@ def run_fixture(stage, report, boundary, fixture, slots, broker_module):
                     consumer_log = stage / (label + "-consumer.log")
                     wait_until(lambda: "CONSUMER READY" in consumer_log.read_text()
                                or consumer.poll() is not None)
-                mode = label if label in ("quit", "disconnect") else "denied"
+                mode = {"quit": "quit", "disconnect": "disconnect", "withheld": "denied",
+                        "broker-down": "denied", "broker-recovered": "quit"}[label]
                 result = run(PYTHON, "-E", "-s", "-B", ROOT / "tests/solaris_auth_door_menu.py",
                              ROOT / "runtime", endpoint, mode, user=BBS, group=BBS, extra_groups=())
                 if result.strip() != ("BBS_DOOR_ACCEPTANCE " + mode).encode():
@@ -214,10 +232,13 @@ def main():
                 raise ValueError("A fixture UID is already in use")
         stage = Path(tempfile.mkdtemp(prefix="ln-door-bbs-", dir="/var/db"))
         report = dict(source_sha=args.source_sha, cases=[], mount_removed=False,
-                      supervisor_stopped=False, directory=str(stage))
+                      supervisor_stopped=False, directory=str(stage),
+                      scope="isolated-synthetic-game", verified=False)
         try:
             run_fixture(stage, report, solaris_door_boundary, solaris_door_jail,
                         door_solaris_slot, door_broker)
+            verify_completion(report)
+            report["verified"] = True
         finally:
             (stage / "receipt.json").write_text(json.dumps(report, indent=2) + "\n")
             print(json.dumps(report), flush=True)

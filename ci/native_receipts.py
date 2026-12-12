@@ -63,6 +63,19 @@ def collect(root, sha, profile="merge", domain="full"):
     return results
 
 
+def coverage_summary(results):
+    # Do not change the release or deployment receipt schema. These are the
+    # bounds of the selected suites, not a statement about other workflows.
+    lines = ["OS | Executed suite | Scope of this receipt", "--- | --- | ---"]
+    for target, row in results.items():
+        suite = row["suite"]
+        coverage = {"compiler-smoke": "compiler/ABI only; no runtime or package acceptance",
+                    "core": "core; package lifecycle requires separate evidence",
+                    "x86-core": "32-bit core; package lifecycle requires separate evidence"}[suite]
+        lines.append(f"{target} | {suite} | {coverage}")
+    return "\n".join(lines)
+
+
 def deploy_receipt(results, sha):
     # Keep the existing exact-SHA deployment verifier's three-OS contract.
     return {"ok": True, "suite": "core", "source_sha": sha, "targets": list(BASE_TARGETS),
@@ -111,6 +124,7 @@ def main():
         print("matrix=" + json.dumps(matrix_for(args.profile, args.domain), separators=(",", ":")))
     elif args.command == "collect":
         results = collect(args.root, args.sha, args.profile, args.domain)
+        print(coverage_summary(results))
         if args.domain == "full":
             write_json(args.root / "results.json", deploy_receipt(results, args.sha))
         else:

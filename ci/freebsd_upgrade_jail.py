@@ -396,6 +396,7 @@ print(json.dumps(result))
             'config_data_retained': True, 'unrelated_services_untouched': True,
             'old_package_restoration_verified': True, 'maintainer_scripts_executed': True,
             'account_ownership_verified': True, 'web_installed_service_verified': True,
+            'door_checks': {'fixture': 'synthetic', 'broker': True, 'dedicated_route': True},
             'link_checks': link_checks,
             'link_installed_daemon_verified': True, 'link_rc_verified': True, 'door_pty_verified': True,
             'fixture_public_directory_repairs': public_directory_repairs,

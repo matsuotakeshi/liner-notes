@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "ci"))
 from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
 import native_ci
 import native_remote
-from native_receipts import BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
+from native_receipts import coverage_summary, BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
 import x86_package
 import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
@@ -192,6 +192,10 @@ class PolicyTests(unittest.TestCase):
                 for target, suite in release.items()}
         evidence = dict(profile="release", source_sha=SHA, results=rows)
         verify_release(evidence, SHA)
+        summary = coverage_summary(rows)
+        self.assertIn("openbsd8-i386 | compiler-smoke | compiler/ABI only; no runtime or package acceptance", summary)
+        self.assertIn("debian12-i386 | x86-core | 32-bit core", summary)
+        self.assertEqual(len(summary.splitlines()), len(release)+2)
         rows.pop("netbsd11-i386")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             verify_release(evidence, SHA)
