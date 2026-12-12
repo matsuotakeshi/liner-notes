@@ -244,6 +244,9 @@ void mmm_clear_composition(MmmUi *m) {
 
 void mmm_pfile_append(Session *s,const char *text,size_t size) {
     MmmUi *m=mmm_state(s);
+    if(m->binary_size_plus_one) {
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_BINARY,NULL);return;
+    }
     size_t used=strlen(m->pfile);
     if(size>MMM_PFILE_MAX-used) {
         session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_FULL,NULL);return;
@@ -256,17 +259,28 @@ void mmm_pfile_append(Session *s,const char *text,size_t size) {
 static void personal_file(Session *s,const char *arg) {
     MmmUi *m=mmm_state(s);
     if(!*arg) {
-        const DisplayListRow row={.size=(uint32_t)strlen(m->pfile)};
+        const DisplayListRow row={.size=(uint32_t)(m->binary_size_plus_one?
+                                  m->binary_size_plus_one-1:strlen(m->pfile))};
         const DisplayMenuView usage={.row=&row,.list={.size_limit=MMM_PFILE_MAX}};
         session_display_menu_or_notice(s,DISPLAY_PERSONAL_FILE_USAGE,&usage);
-        session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_COMMANDS,NULL);
+        session_display_menu_or_notice(s,m->binary_size_plus_one?DISPLAY_GUIDE_PERSONAL_BINARY:
+                                       DISPLAY_GUIDE_PERSONAL_COMMANDS,NULL);
     } else if(!strcmp(arg,"-b") || !strncmp(arg,"-b ",3))mmm_pfile_receive(s,arg[2]?arg+3:"");
+    else if(!strcmp(arg,"-bin") || !strcmp(arg,"-get")) {
+        int sending=!strcmp(arg,"-get");
+        if(s->connection.transfer_protocol || (sending && !m->binary_size_plus_one)) {
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_BINARY_USAGE,NULL);return;
+        }
+        mmm_ui_transfer(s,sending?ZHOST_SEND_BINARY:ZHOST_RECEIVE_BINARY,0,"",0);
+    } else if(m->binary_size_plus_one && strcmp(arg,"-d confirm"))
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_BINARY,NULL);
     else if(!strcmp(arg,"-t"))session_impl_queue_text(s,m->pfile);
     else if(!strcmp(arg,"-e")) {
         mmm_clear_composition(m);
         strcpy(m->body,m->pfile);m->pfile_editing=1;m->input=INPUT_EDITOR;
     } else if(!strcmp(arg,"-d confirm")) {
         OPENSSL_cleanse(m->pfile,sizeof(m->pfile));
+        m->binary_size_plus_one=0;
         session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_CLEARED,NULL);
     } else mmm_bad_service_command(s);
 }
@@ -342,6 +356,9 @@ static void editorial(Session *s,char *text) {
     }
     if(!strcmp(text,"q")) { mmm_clear_composition(m);m->input=INPUT_NONE;return; }
     if(!strcmp(text,"g") && !m->pfile_editing) {
+        if(m->binary_size_plus_one) {
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_BINARY,NULL);return;
+        }
         if(!*m->pfile || editor_apply(&d,EDITOR_APPEND_BLOCK,0,0,m->pfile)!=EDITOR_OK)
             session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED,NULL);
         else session_display_menu_or_notice(s,DISPLAY_GUIDE_PERSONAL_IMPORTED,NULL);
@@ -1470,7 +1487,9 @@ static void result(Session *s,const OperationResult *r,SessionResultView project
         s->connection.zmodem_start=0;
         if(r->binary_enter) {
             int mode=s->connection.zmodem_receive;
-            DisplayScreen ready=mode==ZHOST_RECEIVE_PERSONAL?DISPLAY_TRANSFER_PERSONAL_READY:
+            DisplayScreen ready=mode==ZHOST_RECEIVE_BINARY?DISPLAY_GUIDE_PERSONAL_BINARY_READY:
+                mode==ZHOST_SEND_BINARY?DISPLAY_GUIDE_PERSONAL_SEND_READY:
+                mode==ZHOST_RECEIVE_PERSONAL?DISPLAY_TRANSFER_PERSONAL_READY:
                 s->connection.zmodem_protocol?DISPLAY_TRANSFER_READY:
                 (mode==2 || mode==10)?DISPLAY_TRANSFER_BATCH_SEND_READY:
                 (mode==6 || mode==11 || mode==12)?DISPLAY_TRANSFER_BATCH_RECEIVE_READY:DISPLAY_TRANSFER_ZMODEM_READY;
@@ -1639,14 +1658,29 @@ static void mail_arrived(Session *s,uint32_t id) {
     notification_mail_arrived(&mmm_state(s)->notifications,&audience,id);
 }
 _Static_assert((int)MMM_PFILE_MAX==(int)ZHOST_PERSONAL_MAX,"Personal file limits differ");
+static const char *personal_source(const Session *s,size_t *size) {
+    const MmmUi *m=mmm_view(s);
+    if(!m->binary_size_plus_one)return NULL;
+    *size=m->binary_size_plus_one-1;
+    return m->pfile;
+}
 static int personal_receive(Session *s,const char *text,size_t size) {
     MmmUi *m=mmm_state(s);
-    if(!text || size>MMM_PFILE_MAX || memchr(text,0,size))return 0;
+    int binary=s->connection.zmodem_receive==ZHOST_RECEIVE_BINARY;
+    if(!text || size>MMM_PFILE_MAX || (!binary && memchr(text,0,size)))return 0;
+    m->binary_size_plus_one=binary?size+1:0;
     OPENSSL_cleanse(m->pfile,sizeof(m->pfile));
     memcpy(m->pfile,text,size);
     return 1;
 }
 static void transfer_finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
+    if(s->connection.zmodem_receive==ZHOST_RECEIVE_BINARY || s->connection.zmodem_receive==ZHOST_SEND_BINARY) {
+        DisplayScreen result=!ok?DISPLAY_GUIDE_PERSONAL_BINARY_FAILED:
+            s->connection.zmodem_receive==ZHOST_SEND_BINARY?DISPLAY_GUIDE_PERSONAL_SENT:DISPLAY_GUIDE_PERSONAL_BINARY;
+        session_display_menu_or_notice(s,result,NULL);
+        mmm_prompt(s);
+        return;
+    }
     if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
         if(!session_display_emit_transfer(s,ok?DISPLAY_TRANSFER_PERSONAL_RECEIVED:DISPLAY_TRANSFER_PERSONAL_FAILED,NULL))
             session_display_unavailable(s);
@@ -1734,7 +1768,7 @@ static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
         .prepare_request=prepare,.preferences=preferences,.signature=signature,.scan_pause=noop, \
         .scan_stop=scan_stop,.board_refresh=refresh_board_list,.access_refresh=refresh_board_list,.chat_kick=chat_kick,.chat_event=mmm_chat_event, \
         .announce=session_impl_queue_text,.notify=notify,.mail_arrived=mail_arrived,.mail_notify=mail_preference, \
-        .personal_receive=personal_receive,.transfer_receipt=transfer_receipt,.transfer_finish=transfer_finish,.notice=session_display_terminal_notice, \
+        .personal_source=personal_source,.personal_receive=personal_receive,.transfer_receipt=transfer_receipt,.transfer_finish=transfer_finish,.notice=session_display_terminal_notice, \
         .enter=enter,.leave=noop,.can_leave=can_leave,.line=line,.keep_position=keep_position,.result=result, \
         .emit=session_impl_queue_text,.prompt=mmm_prompt,.menu=mmm_menu,.help=help_output,.uppercase=uppercase,.tick=tick,.door_finish=door_finish, \
 }

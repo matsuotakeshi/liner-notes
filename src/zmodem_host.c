@@ -20,6 +20,7 @@ int zhost_answer(ZHost *h,const char *s) { (void)h;(void)s;return 0; }
 void zhost_receipt(ZHost *h,unsigned *i,uint64_t *s,int *r) { (void)h;*i=*s=0;*r=0; }
 void zhost_stop(ZHost *h) { (void)h; }
 void zhost_reap(uint64_t n) { (void)n; }
+int zhost_personal_source(ZHost *h,const char *p,size_t n) { (void)h;(void)p;(void)n;return 0; }
 const char *zhost_personal_payload(ZHost *h,size_t *size) { (void)h;*size=0;return NULL; }
 int zhost_progress(ZHost *h,uint64_t *b,uint64_t *t) { (void)h;(void)b;(void)t;return 0; }
 #else
@@ -31,7 +32,8 @@ int zhost_progress(ZHost *h,uint64_t *b,uint64_t *t) { (void)h;(void)b;(void)t;r
 #include <signal.h>
 #include <openssl/crypto.h>
 struct ZHost {
-    int personal,control_eof,personal_ok;size_t personal_size;char *payload;
+    int personal,control_eof,personal_ok;size_t personal_size,sent;char *payload;
+    int source_ready,source_end;
     int progress,wire_drained;uint64_t progress_bytes,progress_total,idle;
     pid_t pid;int wire,control,waiting,done,eof,exited,status,recovery;
     uint64_t started,size;unsigned id;
@@ -55,9 +57,10 @@ void zhost_reap(uint64_t now) {
 }
 ZHost *zhost_start(const char *helper,int receive,unsigned id,const char *user,const char *text,unsigned port,uint64_t now,unsigned protocol) {
     zhost_reap(now);if(active>=ln_limit("TRANSFERS",ZMODEM_MAX) || !zhost_supported(helper))return NULL;
-    int personal=receive==ZHOST_RECEIVE_PERSONAL;
+    int personal=zhost_personal_receive(receive) || receive==ZHOST_SEND_BINARY;
+    if(personal && receive!=ZHOST_RECEIVE_PERSONAL && protocol!=0)return NULL;
     ZHost *h=calloc(1,sizeof(*h)+(personal?ZHOST_PERSONAL_MAX+1u:0));if(!h)return NULL;
-    h->personal=personal;if(personal)h->payload=(char *)(h+1);
+    h->personal=personal?receive:0;if(personal)h->payload=(char *)(h+1);
     int wire[2],control[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,wire)) { free(h);return NULL; }
     if(socketpair(AF_UNIX,SOCK_STREAM,0,control)) { close(wire[0]);close(wire[1]);free(h);return NULL; }
     /* Duplicate child endpoints above stdio/control before fork. */
@@ -73,7 +76,9 @@ ZHost *zhost_start(const char *helper,int receive,unsigned id,const char *user,c
         int nullfd=open("/dev/null",O_WRONLY);
         if(nullfd<0 || dup2(nullfd,STDERR_FILENO)<0)_exit(126);
         for(int fd=4;fd<maxfd;fd++)close(fd);
-        const char *action=personal?"receive-pfile":receive==12?"receive-mail-many-resume":receive==11?"receive-mail-many":receive==10?"batch-mail":receive==9?"receive-many-resume":receive==8?"receive-mail-resume":receive==7?"receive-resume":receive==6?"receive-many":receive==5?"send-mail":receive==4?"receive-mail":receive==3?"receive-in":receive==2?"batch":receive?"receive":"send";const char *codes[]={"z","x","y","g","m","t","s","k"};char selected[48];if(protocol>7)_exit(127);snprintf(selected,sizeof(selected),"%s-%s",codes[protocol],action);
+        const char *action=receive==ZHOST_SEND_BINARY?"send-pfile-bin":
+                           receive==ZHOST_RECEIVE_BINARY?"receive-pfile-bin":
+                           personal?"receive-pfile":receive==12?"receive-mail-many-resume":receive==11?"receive-mail-many":receive==10?"batch-mail":receive==9?"receive-many-resume":receive==8?"receive-mail-resume":receive==7?"receive-resume":receive==6?"receive-many":receive==5?"send-mail":receive==4?"receive-mail":receive==3?"receive-in":receive==2?"batch":receive?"receive":"send";const char *codes[]={"z","x","y","g","m","t","s","k"};char selected[48];if(protocol>7)_exit(127);snprintf(selected,sizeof(selected),"%s-%s",codes[protocol],action);
         execl(helper,helper,protocol?selected:action,number,user,text,service,(char *)NULL);_exit(127);
     }
     close(wi);close(ct);
@@ -105,12 +110,38 @@ static int hex_digit(char ch) {
     if(ch>='a' && ch<='f')return ch-'a'+10;
     return -1;
 }
+/* The helper can only pull successive chunks of this session's snapshot.
+ * No file name, offset or member identifier is accepted from it. */
+int zhost_personal_source(ZHost *h,const char *data,size_t size) {
+    if(!h || h->personal!=ZHOST_SEND_BINARY || h->source_ready || !data || size>ZHOST_PERSONAL_MAX)return 0;
+    memcpy(h->payload,data,size);
+    h->personal_size=size;h->source_ready=1;
+    return 1;
+}
+
+static int personal_next(ZHost *h) {
+    static const char hex[]="0123456789abcdef";
+    if(h->personal!=ZHOST_SEND_BINARY || !h->source_ready || h->source_end || h->answer_size)return 0;
+    if(h->sent==h->personal_size) {
+        memcpy(h->answer,"END\n",4);h->answer_size=4;h->source_end=1;
+    } else {
+        memcpy(h->answer,"DATA ",5);h->answer_size=5;
+        for(unsigned i=0;i<500 && h->sent<h->personal_size;i++) {
+            unsigned char byte=(unsigned char)h->payload[h->sent++];
+            h->answer[h->answer_size++]=hex[byte>>4];
+            h->answer[h->answer_size++]=hex[byte&15];
+        }
+        h->answer[h->answer_size++]='\n';
+    }
+    h->command_size=0;
+    return 1;
+}
 static int personal_chunk(ZHost *h) {
     size_t length=h->command_size-6;
-    if(!h->personal || !length || length%2 || length/2>ZHOST_PERSONAL_MAX-h->personal_size)return 0;
+    if(!zhost_personal_receive(h->personal) || !length || length%2 || length/2>ZHOST_PERSONAL_MAX-h->personal_size)return 0;
     for(size_t i=6;i<h->command_size;i+=2) {
         int hi=hex_digit(h->command[i]),lo=hex_digit(h->command[i+1]);
-        if(hi<0 || lo<0 || !(hi || lo))return 0;
+        if(hi<0 || lo<0 || (h->personal==ZHOST_RECEIVE_PERSONAL && !(hi || lo)))return 0;
         h->payload[h->personal_size++]=(char)((hi<<4)|lo);
     }
     return 1;
@@ -135,6 +166,10 @@ int zhost_pump(ZHost *h,int (*write_bytes)(void *,const unsigned char *,size_t),
             if(h->done)return -1;
             if(ch=='\n') {
                 h->command[h->command_size]=0;
+                if(!strcmp(h->command,"NEXT")) {
+                    if(!personal_next(h))return -1;
+                    h->started=now;break;
+                }
                 if(!strncmp(h->command,"PFILE ",6)) {
                     if(!personal_chunk(h))return -1;
                     h->command_size=0;h->started=now;continue;
@@ -147,6 +182,8 @@ int zhost_pump(ZHost *h,int (*write_bytes)(void *,const unsigned char *,size_t),
                     h->idle=(uint64_t)(seconds+5)*1000;h->command_size=0;
                 } else if(!strncmp(h->command,"DONE ",5)) {
                     if(h->personal && strncmp(h->command,"DONE FAIL ",10)) {
+                        if(h->personal==ZHOST_SEND_BINARY && (!h->source_end || h->answer_size))return -1;
+                        h->size=h->personal_size;
                         char expected[64];
                         snprintf(expected,sizeof(expected),"DONE OK 0 %zu",h->personal_size);
                         if(strcmp(h->command,expected))return -1;
@@ -173,7 +210,7 @@ int zhost_pump(ZHost *h,int (*write_bytes)(void *,const unsigned char *,size_t),
      * Personal transfers also check for unexpected bytes after their receipt. */
     if(!h->control_eof && (!h->done || h->personal))return 0;
     int ok=h->done==1 && WIFEXITED(h->status) && WEXITSTATUS(h->status)==0;
-    h->personal_ok=h->personal && ok;
+    h->personal_ok=zhost_personal_receive(h->personal) && ok;
     return ok?1:-1;
 }
 const char *zhost_personal_payload(ZHost *h,size_t *size) {

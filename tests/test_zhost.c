@@ -105,6 +105,9 @@ int main(void) {
     personal(path,valid,-1);
     reject_stderr=0;
     personal(path,valid,1);
+    personal(path,"printf 'NEXT\\n' >&3\n",-1);
+    assert(!zhost_start(path,ZHOST_RECEIVE_BINARY,111,"alice","",1,now(),2));
+    assert(!zhost_start(path,ZHOST_SEND_BINARY,111,"alice","",1,now(),1));
     personal(path,"printf 'PFILE 610d0a\\nDONE OK 0 2\\n' >&3\n",-1);
     personal(path,"printf 'PFILE 61000a\\nDONE OK 0 3\\n' >&3\n",-1);
     personal(path,"printf 'PFILE 610d0a\\nDONE OK 0 3\\nPFILE 62\\n' >&3\n",-1);

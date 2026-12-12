@@ -576,10 +576,21 @@ void session_mail_notify(Session *s,uint32_t user,int deny,uint32_t revision) {
 void session_transfer_receipt(Session *s,uint32_t file) {
     if(file && s->connection.zmodem_receive==2)s->ui_binding.active->transfer_receipt(s,file);
 }
+static int personal_owner(const Session *s,unsigned long session,uint32_t user,uint32_t epoch) {
+    return s->core.active && !s->core.closing && user && s->core.id==session &&
+           s->core.user==user && s->core.user_epoch==epoch && s->connection.zmodem &&
+           s->ui_binding.active && s->ui_binding.state;
+}
+
+const char *session_personal_source(const Session *s,unsigned long session,uint32_t user,uint32_t epoch,size_t *size) {
+    *size=0;
+    if(!personal_owner(s,session,user,epoch) || s->connection.zmodem_receive!=ZHOST_SEND_BINARY ||
+       !s->ui_binding.active->personal_source)return NULL;
+    return s->ui_binding.active->personal_source(s,size);
+}
+
 int session_personal_received(Session *s,unsigned long session,uint32_t user,uint32_t epoch,const char *text,size_t size) {
-    if(!s->core.active || s->core.closing || !user || s->core.id!=session ||
-       s->core.user!=user || s->core.user_epoch!=epoch || !s->connection.zmodem ||
-       s->connection.zmodem_receive!=ZHOST_RECEIVE_PERSONAL || !s->ui_binding.active ||
+    if(!personal_owner(s,session,user,epoch) || !zhost_personal_receive(s->connection.zmodem_receive) ||
        !s->ui_binding.active->personal_receive)return 0;
     return s->ui_binding.active->personal_receive(s,text,size);
 }

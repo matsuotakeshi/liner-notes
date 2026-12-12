@@ -46,7 +46,7 @@ liner-notes-admin transfers reconcile --root /var/db/liner-notes/spool pending-I
 
 ## MMMパーソナルファイルの受信一時領域
 
-開発版の `pfile -b` は、正常終了や中断の後に受信一時データを消去します。プロセスの強制終了などで残った項目は `liner-notes-admin transfers list --root PATH` に `kind: personal-file` と表示されます。`active` は使用中です。`interrupted` の場合に限り `liner-notes-admin transfers remove --root PATH ID --apply` で消去できます。`PATH` は転送spool、`ID` は一覧の完全なIDです。パーソナルファイルには再開操作がありません。
+開発版の `pfile -b`、`pfile -bin`、`pfile -get` は、正常終了や中断の後に受信一時データを消去します。プロセスの強制終了などで残った項目は `liner-notes-admin transfers list --root PATH` に `kind: personal-file` と表示されます。`active` は使用中です。`interrupted` の場合に限り `liner-notes-admin transfers remove --root PATH ID --apply` で消去できます。`PATH` は転送spool、`ID` は一覧の完全なIDです。パーソナルファイルには再開操作がありません。
 
 ## Solaris移植中のspool排他
 

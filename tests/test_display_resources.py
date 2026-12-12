@@ -1037,6 +1037,13 @@ receive)
 x-receive-in) printf 'DONE OK 42 4294967296\n' >&3 ;;
 x-send) printf 'DONE FAIL\n' >&3 ;;
 receive-pfile) printf 'PFILE 610d0a\nDONE OK 0 3\n' >&3 ;;
+receive-pfile-bin) printf 'PFILE 1b5b324a00ff\nDONE OK 0 6\n' >&3 ;;
+send-pfile-bin)
+    printf 'NEXT\n' >&3
+    read -r data <&3 && test "$data" = 'DATA 1b5b324a00ff' || exit 1
+    printf 'NEXT\n' >&3
+    read -r end <&3 && test "$end" = END || exit 1
+    printf 'DONE OK 0 6\n' >&3 ;;
 *) printf 'DONE FAIL\n' >&3 ;;
 esac
 """)
@@ -1102,6 +1109,14 @@ esac
         client.cmd("pfile -b", b"10240 bytes).\r\n")
         assert b"Personal fixture received\r\n" in client.until(main)
         assert b"a\r\n" in client.cmd("pfile -t", main)
+        assert b"Receive with -bin" in client.cmd("pfile -get", main)
+        assert b"Binary file." in client.cmd("pfile -bin", main)
+        for option in ("-t", "-e"):
+            out = client.cmd("pfile " + option, main)
+            assert b"Binary file." in out and b"\x1b[2J" not in out
+        assert b"Personal file sent." in client.cmd("pfile -get", main)
+        client.cmd("pfile -d confirm", main)
+        assert b"Receive with -bin" in client.cmd("pfile -get", main)
 
 
 def check_incoming_telegram(root):

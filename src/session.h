@@ -97,6 +97,7 @@ void session_tick_deadlines(Session *,uint64_t now);
 void session_tick(Session *,uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
 void session_transfer_receipt(Session *,uint32_t);
+const char *session_personal_source(const Session *,unsigned long,uint32_t,uint32_t,size_t *);
 int session_personal_received(Session *,unsigned long session,uint32_t user,uint32_t epoch,const char *,size_t);
 void session_zmodem_finish(Session *,int success,unsigned id,uint64_t size,int recovery);
 void session_mail_arrived(Session *,uint32_t recipient);

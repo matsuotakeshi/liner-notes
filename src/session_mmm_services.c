@@ -86,7 +86,7 @@ void mmm_ui_transfer(Session *s,int mode,uint32_t id,const char *text,int mail) 
     }
     OperationRequest *q=mmm_request(s,'@');
     if(!q)return;
-    q->action=mode==ZHOST_RECEIVE_PERSONAL?BOARD_BINARY_PERSONAL:
+    q->action=(zhost_personal_receive(mode) || mode==ZHOST_SEND_BINARY)?BOARD_BINARY_PERSONAL:
               mail?BOARD_BINARY_MAIL:BOARD_BINARY_VAULT;
     if(!mmm_submit(s,q,JOB_TRANSFER))return;
     s->connection.zmodem_protocol=protocol;s->connection.zmodem_receive=mode;

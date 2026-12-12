@@ -50,6 +50,9 @@ static void mail_notify(Session *s,uint32_t user,int deny,uint32_t revision) { (
 static void finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
     (void)ok;(void)id;(void)size;(void)recovery;assert(!s->connection.zmodem && !s->connection.zmodem_start);simple(s);
 }
+static const char *test_source(const Session *s,size_t *size) {
+    (void)s;*size=3;return "a\0b";
+}
 static int receive_personal(Session *s,const char *text,size_t size) {
     if(size>=sizeof(state(s)->draft))return 0;
     memcpy(state(s)->draft,text,size);state(s)->draft[size]=0;return 1;
@@ -65,7 +68,7 @@ static const SessionUiAdapter adapter={
     .name="first",.state_size=sizeof(State),.snapshot=snapshot,.cleanup=cleanup,
     .connector_line=connector,.binary_byte=binary,.prepare_request=prepare,.preferences=prefs,.signature=signature,
     .scan_pause=simple,.scan_stop=simple,.board_refresh=simple,.access_refresh=simple,.chat_kick=simple,.chat_event=chat_event,
-    .announce=text,.notify=notify,.mail_arrived=arrived,.mail_notify=mail_notify,.transfer_receipt=arrived,.personal_receive=receive_personal,.transfer_finish=finish,
+    .announce=text,.notify=notify,.mail_arrived=arrived,.mail_notify=mail_notify,.transfer_receipt=arrived,.personal_source=test_source,.personal_receive=receive_personal,.transfer_finish=finish,
     .notice=notice,.enter=enter,.leave=simple,.can_leave=ready,.line=line,.keep_position=keep,.result=result,
     .emit=text,.prompt=simple,.menu=menu,.help=text,.uppercase=upper,.tick=tick,.door_finish=simple
 };
@@ -289,6 +292,16 @@ int main(int argc,char **argv) {
     session_zmodem_finish(&s,1,0,0,0);
     assert(!session_personal_received(&s,77,12,3,"late",4));
     assert(!strcmp(state(&s)->draft,"new personal file"));
+    s.connection.zmodem=1;s.connection.zmodem_receive=ZHOST_SEND_BINARY;
+    size_t length;
+    assert(!session_personal_received(&s,77,12,3,"overwrite",9));
+    assert(!session_personal_source(&s,76,12,3,&length));
+    assert(!session_personal_source(&s,77,11,3,&length));
+    assert(!session_personal_source(&s,77,12,2,&length));
+    const char *source=session_personal_source(&s,77,12,3,&length);
+    assert(source && length==3 && !memcmp(source,"a\0b",3));
+    s.connection.zmodem=0;
+    assert(!session_personal_source(&s,77,12,3,&length));
     char out[32];assert(session_notice(&s,SESSION_NOTICE_DOOR,0,0,0,out,sizeof(out)) && !strcmp(out,"test"));
     OperationRequest *q=calloc(1,sizeof(*q));OperationResult *r=calloc(1,sizeof(*r));assert(q && r);
     assert(session_disconnect_preferences(&s,q) && q->user==12 && q->user_epoch==3);

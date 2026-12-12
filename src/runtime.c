@@ -310,12 +310,19 @@ static void zadvance(Connection *c,uint64_t now,int allow_input) {
         unsigned ident=s->connection.zmodem_id;
         const char *argument=s->connection.zmodem_text;
         char personal[64];
-        if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
+        if(zhost_personal_receive(s->connection.zmodem_receive) || s->connection.zmodem_receive==ZHOST_SEND_BINARY) {
             ident=(unsigned)c->zgeneration;
             snprintf(personal,sizeof(personal),"%lu:%.5s",c->zsession,argument);
             argument=personal;
         }
         c->zhost=zhost_start(zhelper,s->connection.zmodem_receive,ident,s->core.username,argument,service_port,now,s->connection.zmodem_protocol);
+        if(c->zhost && s->connection.zmodem_receive==ZHOST_SEND_BINARY) {
+            size_t size;
+            const char *data=session_personal_source(s,c->zsession,c->zuser,c->zepoch,&size);
+            if(!zhost_personal_source(c->zhost,data,size)) {
+                zhost_stop(c->zhost);c->zhost=NULL;
+            }
+        }
         if(!c->zhost) { c->zresult=0;c->zid=c->zsize=0;c->zrecovery=0;c->zend=c->zquiet=now;return; }
     }
     if(c->queued<=OUT_CAP/2) {
@@ -329,7 +336,7 @@ static void zadvance(Connection *c,uint64_t now,int allow_input) {
         if(done) {
             zhost_receipt(c->zhost,&c->zid,&c->zsize,&c->zrecovery);
             c->zresult=done>0;c->zend=c->zquiet=now;
-            if(done<0 || s->connection.zmodem_receive!=ZHOST_RECEIVE_PERSONAL) {
+            if(done<0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
                 zhost_stop(c->zhost);c->zhost=NULL;
             }
             OPENSSL_cleanse(c->input,c->used);c->used=0;return;

@@ -61,6 +61,8 @@ typedef struct {
     char search[81], board_title[81];
     uint32_t post_parent, insert_at, note_draft_revision, note_board;
     int numbered, undo, pfile_editing, signature_editing;
+    /* Zero denotes a text document. A binary file may itself be empty. */
+    size_t binary_size_plus_one;
     char pfile[MMM_PFILE_MAX+1];
     unsigned first_digit;
     char title[81], undo_title[81], body[CONTENT_BODY+1], undo_body[CONTENT_BODY+1];
