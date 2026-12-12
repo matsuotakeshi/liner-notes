@@ -50,6 +50,10 @@ mainへのpushで、push前後の `docs/manual/manifest.json` の `version` を�
 mainからの手動実行では引き続きプロファイルを選べます。
 採番マージの `Release Set Verification` は、全OSの結果が揃い、パッケージと同じSHAの
 `native-ci-release-fleet` を照合できてから証跡を保存します。
+`RELEASE-FLEET.json` の `gate.run_id` と `gate.aggregate_attempt` は集約ジョブの実行と試行です。
+取得元の番号、対象SHA、全17環境の種類と結果を照合します。採番pushの実績は
+`gate.event=push` かつ `gate.numbered_push=true` の場合に限ります。
+手動のrelease検証は区別して保存し、各OSの個別ジョブを同じ試行で再実行したとはみなしません。
 
 ## 非採番時の増分検証
 
@@ -63,6 +67,11 @@ Debian 13とRocky 10の非採番パッケージCIは、対象外ディストリ�
 一致しない場合や証跡を取得できない場合は再ビルド・再試験します。FreeBSDの配布物は全追跡ファイルのソースアーカイブを含むため、通常どおり生成します。
 
 再利用を含む場合、Release Setは評価対象のSHAとOSごとの実SHAを `liner-notes-incremental-release-set` に保存します。
+`INCREMENTAL-RELEASE-SET.json` の `reused=true` の行では `origin` が初回ビルド、
+`evaluation` が今回の再利用判定です。両方の実行・試行番号、成果物IDとZIPダイジェストを保存します。
+評価側のZIPは再利用を指示した記録で、初回ビルドのパッケージZIPとは内容が異なります。
+両者の `input_sha256` は元の `BUILD-INPUTS.json` と一致する必要があります。
+パッケージごとのSHA-256は従来どおり実ファイルと照合します。再利用が発生しなければ通し試験の証跡には数えません。
 正式リリースと配備は同一SHAの成果物と個別の承認条件を使用します。
 
 ## PRとmainの重複実行

@@ -70,12 +70,33 @@ class ReleaseSetTests(unittest.TestCase):
             proof = {'platform': 'debian13', 'source_sha': older, 'input_sha256': 'd' * 64,
                      'run_id': 10, 'run_attempt': 1, 'artifact_id': 20, 'artifact_digest': 'sha256:' + 'e' * 64}
             (debian / 'VERIFIED-ORIGIN.json').write_text(json.dumps(proof), encoding='utf-8')
+            evaluation = dict(proof, source_sha=SHA, run_id=11, run_attempt=2, artifact_id=21,
+                              artifact_digest='sha256:' + 'f' * 64)
+            inputs = dict(schema=1, platform='debian13', source_sha=older,
+                          run_attempt=1, input_sha256='d' * 64)
+            package_reuse.write_json(debian / 'BUILD-INPUTS.json', inputs)
+            with self.assertRaisesRegex(ValueError, 'Missing or unsafe'):
+                verify_set(root, SHA, incremental=True)
+            package_reuse.write_json(debian / 'REUSE-EVALUATION.json', evaluation)
             with self.assertRaisesRegex(ValueError, 'Unexpected reuse'):
                 verify_set(root, SHA)
             summary = verify_set(root, SHA, incremental=True)
             self.assertEqual(summary['kind'], 'incremental-candidates')
             self.assertEqual(summary['platforms']['debian13']['source_sha'], older)
             self.assertEqual(summary['platforms']['debian13']['origin'], proof)
+            self.assertEqual(summary['platforms']['debian13']['evaluation'], evaluation)
+            for name, original, changes in (
+                    ('VERIFIED-ORIGIN.json', proof, [dict(run_id=True), dict(artifact_digest='invalid'),
+                                                    dict(run_attempt=2)]),
+                    ('REUSE-EVALUATION.json', evaluation, [dict(source_sha=older), dict(artifact_id=20),
+                                                          dict(input_sha256='c' * 64), dict(run_id=10)]),
+                    ('BUILD-INPUTS.json', inputs, [dict(schema=True), dict(run_attempt=True),
+                                                  dict(platform='rocky10'), dict(input_sha256='e' * 64)])):
+                for change in changes:
+                    package_reuse.write_json(debian / name, dict(original, **change))
+                    with self.subTest(file=name, change=change), self.assertRaises(ValueError):
+                        verify_set(root, SHA, incremental=True)
+                package_reuse.write_json(debian / name, original)
             self.assertEqual(summary['platforms']['rocky10']['source_sha'], SHA)
             (debian / SPECS['debian13']['liner-notes']).write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'failed checksum'):
@@ -142,6 +163,17 @@ class ReleaseSetTests(unittest.TestCase):
                 self.assertEqual(verified['source_sha'], origin_sha)
                 self.assertEqual(verified['artifact_id'], 20)
                 self.assertEqual(verified, package_reuse.read_json(root / 'reference.json'))
+                # Continue through the final collector, not just the origin pointer.
+                assembled = root / 'assembled'
+                assembled.mkdir()
+                fixture(assembled, 'rocky10')
+                fixture(assembled, 'freebsd15')
+                result.rename(assembled / platform)
+                receipt = verify_set(assembled, SHA, incremental=True)['platforms'][platform]
+                self.assertEqual(receipt['origin'], verified)
+                self.assertEqual(receipt['evaluation']['run_id'], 11)
+                self.assertEqual(receipt['evaluation']['artifact_id'], 21)
+                self.assertEqual(receipt['evaluation']['artifact_digest'], artifacts[11]['digest'])
                 old_run['conclusion'] = 'failure'
                 with self.assertRaisesRegex(ValueError, 'Latest run'):
                     package_reuse.previous(platform, origin_sha, SHA, root / 'absent.json')

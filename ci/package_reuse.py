@@ -220,7 +220,8 @@ def original(run, platform, output):
 def load_pointer(run, platform):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        extract_artifact(artifact_for(run, f"incremental-origin-{platform}"), root)
+        pointer = artifact_for(run, f"incremental-origin-{platform}")
+        extract_artifact(pointer, root)
         record = read_json(root / "REUSED.json")
     if (record.get("platform"), record.get("evaluation_sha")) != (platform, run["head_sha"]):
         raise ValueError("Reuse reference is not from the selected revision")
@@ -229,7 +230,12 @@ def load_pointer(run, platform):
         raise ValueError("Invalid reuse reference attempt")
     if attempt < run["run_attempt"]:
         raise FileNotFoundError("A later package attempt rebuilt the candidate")
-    return record["origin"]
+    if record.get("evaluation_input_sha256") != record["origin"]["input_sha256"]:
+        raise ValueError("Missing or inconsistent re-evaluated build inputs")
+    return record["origin"], dict(platform=platform, source_sha=run["head_sha"],
+                                  run_id=run["id"], run_attempt=attempt,
+                                  artifact_id=pointer["id"], artifact_digest=pointer["digest"],
+                                  input_sha256=record["evaluation_input_sha256"])
 
 
 def verified_origin(record, platform, output, sha):
@@ -251,7 +257,8 @@ def previous(platform, base, sha, output):
         try:
             record = original(run, platform, root)
         except FileNotFoundError:
-            record = verified_origin(load_pointer(run, platform), platform, root, sha)
+            origin, _ = load_pointer(run, platform)
+            record = verified_origin(origin, platform, root, sha)
         else:
             if subprocess.run(["git", "merge-base", "--is-ancestor", base, sha], cwd=ROOT).returncode:
                 raise ValueError("Comparison base is not an ancestor")
@@ -260,21 +267,23 @@ def previous(platform, base, sha, output):
 
 def reuse(platform, previous_path, output):
     candidate = read_json(previous_path)
-    if (candidate["platform"] != platform or
-            candidate["input_sha256"] != read_json(output / ".inputs.json")["key"]):
+    measured = read_json(output / ".inputs.json")["key"]
+    if candidate["platform"] != platform or candidate["input_sha256"] != measured:
         raise ValueError("Package build or dependency inputs changed")
     write_json(output / "REUSED.json", dict(platform=platform, evaluation_sha=os.environ["SOURCE_SHA"],
-                                           evaluation_attempt=int(os.environ["RUN_ATTEMPT"]), origin=candidate))
+                                           evaluation_attempt=int(os.environ["RUN_ATTEMPT"]),
+                                           evaluation_input_sha256=measured, origin=candidate))
 
 
 def collect(platform, sha, output):
     run = latest_run(WORKFLOWS[platform], sha)
     try:
-        record = load_pointer(run, platform)
+        record, evaluation = load_pointer(run, platform)
     except FileNotFoundError:
         sys.exit(3)
     verified_origin(record, platform, output, sha)
     write_json(output / "VERIFIED-ORIGIN.json", record)
+    write_json(output / "REUSE-EVALUATION.json", evaluation)
 
 
 def native_baseline(sha):
