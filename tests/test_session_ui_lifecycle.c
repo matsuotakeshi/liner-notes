@@ -4,6 +4,7 @@
 #include "chat.h"
 #include "session_io.h"
 #include "session_display.h"
+#include "registration_policy.h"
 #include "terminal_pager.h"
 #include "zmodem_host.h"
 #include <assert.h>
@@ -14,6 +15,9 @@ typedef struct { SessionUiSnapshot view;unsigned events;char draft[32]; } State;
 static unsigned cleaned,discarded,revoked,delivered,requests;
 static unsigned long registered_chat;
 static int registered_admin;
+/* No member repository in this harness. Use the default station policy. */
+int members_auto_ids(void) { return 0; }
+int members_registration_mode(void) { return 0; }
 static State *state(Session *s) { return s->ui_binding.state; }
 static SessionUiSnapshot snapshot(const Session *s) { return ((const State *)s->ui_binding.state)->view; }
 static void enter(Session *s,int initial,int menu,Language language) { (void)initial;state(s)->view.menu=menu;state(s)->view.language=language; }

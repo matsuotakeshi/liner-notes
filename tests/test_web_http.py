@@ -429,8 +429,8 @@ async def automatic_registration(bbs, folder, mode, detailed=False):
     origin='http://example.test'
     cfg={'web':{'origin':origin,'secure_cookies':False,'spool':str(folder/'spool')},
          'bbs':{'host':'127.0.0.1','port':bbs.port,'telnet':True}}
-    async with TestClient(TestServer(create_app(cfg))) as client:
-        headers={'Origin':origin}
+    async with TestClient(TestServer(create_app(cfg)),cookie_jar=aiohttp.CookieJar(unsafe=True)) as client:
+        headers={'Origin':origin,'Host':'example.test'}
 
         async def post(path, body, expected=200):
             response=await client.post('/notes/api/'+path,json=body,headers=headers)
