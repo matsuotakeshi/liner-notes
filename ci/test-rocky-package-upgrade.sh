@@ -43,6 +43,7 @@ for file in \
   sha256sum "$file" >> "$config_hashes"
 done
 
+python3 -B ci/check_display_payload.py
 display=/usr/share/liner-notes/display
 display_local=/etc/liner-notes/display-local
 default_menu="$display/ui/rtbbs/en/menus/main.txt"
@@ -109,6 +110,7 @@ for package in "${packages[@]}"; do
   actual=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package")
   case "$actual" in "$version-2"|"$version-2".*) ;; *) exit 1 ;; esac
 done
+check_retained() {
 sha256sum -c "$config_hashes"
 sha256sum -c /tmp/liner-notes-display-default.sha256
 runuser -u liner_notes -- /usr/sbin/liner-notes --check-display-resources \
@@ -121,12 +123,24 @@ with sqlite3.connect("/var/lib/liner-notes/ci-package-upgrade.sqlite") as db:
     assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     assert db.execute("SELECT value FROM ci_marker").fetchone() == ("kept-across-rpm-upgrade",)
 PY
+python3 -B ci/check_display_payload.py
+}
+check_retained
+python3 ci/test-deploy-package-adapter.py rocky10 --restore-revision \
+  /out/liner-notes-"$version"-1*.x86_64.rpm /out/liner-notes-{web,link}-"$version"-1*.x86_64.rpm
+for package in "${packages[@]}"; do
+  actual=$(rpm -q --qf '%{VERSION}-%{RELEASE}' "$package")
+  case "$actual" in "$version-1"|"$version-1".*) ;; *) exit 1 ;; esac
+done
+check_retained
+echo "PASS: same-source packaging revision rollback to $version-1 with installed data and local display overrides retained"
 
 dnf remove -y --setopt=install_weak_deps=False "${packages[@]}"
 test "$(cat /var/lib/liner-notes/package-removal-test)" = keep
 test -s /var/lib/liner-notes-link/ci-link-key
 test -f "$manual_unit"
 test -f "$local_menu" && test -f "$local_prompt"
+python3 -B ci/check_display_payload.py --removed
 test ! -e "$default_menu" && test ! -e "$default_prompt"
 test -s /var/lib/liner-notes/ci-package-upgrade.sqlite
 echo "PASS: disposable Rocky 10 RPM $version-1 -> $version-2, modified configs, SQLite and synthetic link-key preserved"

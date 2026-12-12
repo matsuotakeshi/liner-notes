@@ -144,6 +144,9 @@ jobs:
               test "$(cat /var/lib/liner-notes/package-removal-test)" = keep
               test -f /var/lib/liner-notes-link/ci-link-key
               test -f /etc/systemd/system/liner-notes-link.service
+              python3 -B /build/liner-notes/ci/check_display_payload.py --removed
+              test -f /etc/liner-notes/display-local/ui/rtbbs/en/menus/main.txt
+              test -f /etc/liner-notes/display-local/ui/rtbbs/en/menus/password-prompt.txt
               cd /out
               sha256sum ./*.deb > SHA256SUMS
               sha256sum -c SHA256SUMS

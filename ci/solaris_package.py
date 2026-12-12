@@ -9,6 +9,8 @@ import re
 import shutil
 import sys
 
+from check_display_payload import check_payload
+
 from solaris_ci import ROOT, configure_build, run
 
 PUBLISHER = "linernotes"
@@ -88,6 +90,7 @@ def build():
     run([sys.executable, "tests/test_board.py", str(runtime)])
     run([sys.executable, str(installed / "share/liner-notes/scripts/maintenance.py"), "--help"])
     display = installed / "share/liner-notes/display"
+    check_payload(display)
     display_local = settings.parent / "display-local"
     local_menu = display_local / "ui/rtbbs/en/menus/main.txt"
     local_menu.parent.mkdir(parents=True)
@@ -102,6 +105,7 @@ def build():
          "--display-local-dir", str(display_local), "--lang", "en"])
     settings.write_text("local configuration", encoding="ascii")
     run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
+    check_payload(display, removed=True)
     if (runtime.exists() or (display / "ui/rtbbs/en/menus/main.txt").exists()
             or default_prompt.exists() or local_prompt.read_bytes() != b"Solaris fixture password prompt> "
             or local_menu.read_bytes() != b"Solaris fixture station menu\n"

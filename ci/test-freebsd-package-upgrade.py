@@ -16,6 +16,8 @@ import socket
 import subprocess
 import sys
 
+from check_display_payload import check_payload
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
 from deploy_policy import package_commands
@@ -110,6 +112,7 @@ with fixture_directory(work) as base:
     local_prompt = display_local / relative_prompt
     local_prompt.write_bytes(b'FreeBSD fixture password prompt> ')
     def check_display():
+        check_payload(display)
         assert local_menu.read_bytes() == b'FreeBSD fixture station menu\n'
         assert local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
         assert default_prompt.read_bytes() == original_prompt
@@ -164,8 +167,10 @@ with fixture_directory(work) as base:
         assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
         assert (data / 'liner.sqlite').is_file()
         assert local_menu.is_file() and local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        check_payload(display, removed=True)
         assert not (display / 'ui/rtbbs/en/menus/main.txt').exists() and not default_prompt.exists()
         command([*common, 'add', str(package)])
+        check_display()
         service_check('reinstalled')
     verify_libraries(root, libraries)
 assert command([PKG, 'query', '%n %v %o']) == host_before

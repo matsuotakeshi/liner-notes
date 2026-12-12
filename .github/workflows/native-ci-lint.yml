@@ -11,6 +11,8 @@ on:
       - "ci/x86_package.py"
       - "ci/test-debian12-i386-package.sh"
       - "ci/test-opensuse-i586-package.sh"
+      - "ci/x86_display_fixture.sh"
+      - "ci/check_display_payload.py"
       - "ci/test_x86_installed_link.py"
       - ".github/workflows/x86-package.yml"
       - "tests/test_x86_*"
@@ -137,7 +139,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install -r ci/native-test-requirements.txt
-      - run: bash -n ci/test-debian12-i386-package.sh && bash -n ci/test-opensuse-i586-package.sh
+      - run: bash -n ci/x86_display_fixture.sh && bash -n ci/test-debian12-i386-package.sh && bash -n ci/test-opensuse-i586-package.sh
       - run: python tests/test_native_ci.py
       - run: python tests/test_ci_apt_guard.py
       - run: python tests/test_native_ssh.py

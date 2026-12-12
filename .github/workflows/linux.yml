@@ -113,6 +113,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
           make -j2 runtime vaultctl
+          python3 tests/test_display_payload.py
           LINER_NOTES_REQUIRE_CHARSETS=1 make test-terminal-charset
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
           python3 tests/test_wwiv_ui.py ./runtime ./vaultctl \

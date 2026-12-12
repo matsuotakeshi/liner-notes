@@ -12,8 +12,13 @@ require(os.geteuid() == 0 and Path('/.dockerenv').exists() and Path.cwd() == Pat
 platform, *files = sys.argv[1:]
 require(platform in {'rocky10', 'debian13'}, 'Linux container target required')
 require(os.environ.get('CI_DISPOSABLE_ROCKY' if platform == 'rocky10' else 'CI_DISPOSABLE_DEBIAN') == '1', 'Disposable CI marker required')
+rollback = files[:1] == ['--restore-revision']
+if rollback:
+    files = files[1:]
+    require(all(Path(f).resolve().is_relative_to('/out') for f in files),
+            'Restore only the initial local CI artifacts')
 packages = {}
-staging = Path('/tmp/liner-notes-deploy-package-fixture')
+staging = Path('/tmp/liner-notes-deploy-package-fixture' + ('-restore' if rollback else ''))
 staging.mkdir(mode=0o700)
 for filename in files:
     path = Path(filename)
@@ -32,7 +37,9 @@ if platform == 'debian13':
 # Production CD still admits the three standard packages. This disposable
 # transaction also verifies co-updating the exact-version optional policy DEB.
 optional = packages.pop('liner-notes-apparmor', None) if platform == 'debian13' else None
-for argv in package_commands(platform, packages, staging):
+require(set(packages) == {'liner-notes', 'liner-notes-web', 'liner-notes-link'}
+        and bool(optional) == (platform == 'debian13'), 'Incomplete CI package set')
+for argv in package_commands(platform, packages, staging, rollback=rollback):
     if optional:
         argv.append(str(staging / optional['filename']))
     subprocess.run(argv, check=True)
