@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import argparse
+import shutil
 from pathlib import Path
 import tempfile
 
@@ -71,6 +72,7 @@ def profiles(binary, root, language, output):
 
 def station_guides(binary, root):
     standard = Path(__file__).resolve().parents[1] / "resources/default"
+    shutil.copytree(standard.parents[1] / "help", root / "help")
     for language in ("ja", "en"):
         ja = language == "ja"
         closed = "入会受付停止中".encode() if ja else b"Registration closed"
@@ -93,7 +95,6 @@ def station_guides(binary, root):
                 if mode == "closed":
                     assert ("入会受付を停止".encode() if ja else b"Registration is closed") in c.cmd("A")
         legacy = root / "help" / language
-        legacy.mkdir(parents=True)
         (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
         with closing(terminal(binary, root, "rtbbs", [*AUTO, "--display-dir", str(standard),
                               "--help-dir", str(legacy.parent)], language)) as server, closing(Client(server.port)) as c:
