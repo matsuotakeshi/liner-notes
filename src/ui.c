@@ -37,14 +37,20 @@ static void reply(Text *t,const Ui *ui,MessageId message,uint32_t item,uint32_t 
     add(t,stock,item,related);
     if(!strchr(stock,'\n'))add(t,"\r\n");
 }
-const char *ui_menu(const Ui *u,int admin,int sigop) {
+const char *ui_menu(const Ui *u,int admin,const char *role_hints) {
     const char *source=menu_text(u->language);
     if(!source)return NULL;
     static char text[16384];
     size_t used=0;int admin_block=0,legacy=0,placed=0;
     for(const char *p=source;*p;) {
         const char *end=strchr(p,'\n');size_t n=end?(size_t)(end+1-p):strlen(p);
-        if(!strncmp(p,"[ADMIN_MENU]",12)) { if(!placed) { int n=snprintf(text+used,sizeof(text)-used,"%s%s",admin?ui_text(u,MSG_MENU_ADMIN):"",sigop?ui_text(u,MSG_MENU_SIGOP):"");if(n>0 && (size_t)n<sizeof(text)-used)used+=(size_t)n;placed=1; } }
+        if(!strncmp(p,"[ADMIN_MENU]",12)) {
+            if(!placed) {
+                size_t length=strlen(role_hints);
+                if(length>=sizeof(text)-used)return NULL;
+                memcpy(text+used,role_hints,length);used+=length;placed=1;
+            }
+        }
         else if(!strncmp(p,"[ADMIN]\r\n",9) || !strncmp(p,"[ADMIN]\n",8))admin_block=1;
         else if(!strncmp(p,"[/ADMIN]",8))admin_block=0;
         else {
@@ -54,8 +60,12 @@ const char *ui_menu(const Ui *u,int admin,int sigop) {
         }
         p+=n;
     }
-    if(!placed)snprintf(text+used,sizeof(text)-used,"%s%s",admin?ui_text(u,MSG_MENU_ADMIN):"",sigop?ui_text(u,MSG_MENU_SIGOP):"");
-    else text[used]=0;
+    if(!placed) {
+        size_t length=strlen(role_hints);
+        if(length>=sizeof(text)-used)return NULL;
+        memcpy(text+used,role_hints,length);used+=length;
+    }
+    text[used]=0;
     return text;
 }
 void ui_prompt(const Ui *u,uint32_t board,uint32_t article,const char *name,int editing,int password,char *out,size_t size) {

@@ -186,18 +186,20 @@ void session_result(Session *s,const BoardResult *completion,uint64_t now) {
             if(completion->saved_theme==DISPLAY_THEME_UNSET)session_display_init_theme(s);
             screen=completion->saved_theme==DISPLAY_THEME_UNSET?DISPLAY_THEME_RESET:DISPLAY_THEME_SAVED;
         }
-        if(!session_display_emit(s,screen))session_impl_queue_text(s,completion->text);
+        if(session_ui_snapshot(s).menu && !*s->connection.connector_token && !s->connection.legacy_connector)
+            session_display_menu_or_notice(s,screen,NULL);
+        else session_impl_queue_text(s,completion->text);
         s->ui_binding.active->prompt(s);
         return;
     }
     if(view.status!=SESSION_RESULT_IGNORED && completion->feedback.display_language_reply) {
-        int rendered=0;
-        if(!*s->connection.connector_token) {
-            if(view.status==SESSION_RESULT_OK)rendered=session_display_emit_menu(s,DISPLAY_LANGUAGE_SAVED,
-                &(DisplayMenuView){.saved_language=completion->display_language});
-            else if(view.status==SESSION_RESULT_FAILED)rendered=session_display_emit(s,DISPLAY_LANGUAGE_SAVE_ERROR);
-        }
-        if(!rendered)session_impl_queue_text(s,completion->text);
+        if(session_ui_snapshot(s).menu && !*s->connection.connector_token && !s->connection.legacy_connector) {
+            if(view.status==SESSION_RESULT_OK)
+                session_display_menu_or_notice(s,DISPLAY_LANGUAGE_SAVED,&(DisplayMenuView){.saved_language=completion->display_language});
+            else if(view.status==SESSION_RESULT_FAILED)
+                session_display_menu_or_notice(s,DISPLAY_LANGUAGE_SAVE_ERROR,NULL);
+            else session_impl_queue_text(s,completion->text);
+        } else session_impl_queue_text(s,completion->text);
         s->ui_binding.active->prompt(s);
         return;
     }

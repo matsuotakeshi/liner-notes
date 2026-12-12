@@ -346,7 +346,7 @@ DISPLAY_LN_VAULT	menus/ln-files.txt	session_mmm.c	共通	共通	共通	共通	�
 DISPLAY_LN_HINT	menus/ln-hint.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LN_MAIL	menus/ln-mail.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_LN_GENERAL	menus/ln-services.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_RT_LOGIN_ADMIN	menus/login-admin.txt	session_auth.c, session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RT_LOGIN_ADMIN	menus/login-admin.txt	session_auth.c, session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_DATE	menus/mail-date.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_KT_MAIL_DELETE_CONFIRM	menus/mail-delete-confirm.txt	session_ktbbs.c	UI	―	―	UI	―	―	―	―	―	―
 DISPLAY_RTBBS_MAIL_DELETE	menus/mail-delete-confirm.txt	session_mail.c	UI	―	―	UI	―	―	―	―	―	―
@@ -402,6 +402,7 @@ DISPLAY_SETTINGS_PROMPT	menus/settings-prompt.txt	session_mmm.c	―	―	―	UI	U
 DISPLAY_RT_SETTINGS_SUMMARY	menus/settings-summary.txt	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_SETTINGS_MENU	menus/settings.txt	session_erika_k.c, session_mmm.c, session_net_cock.c, session_output.c, session_vs.c, session_wani_bbs.c, session_wwiv.c	UI	UI	UI	UI	UI	UI	UI	UI	UI	UI
 DISPLAY_SIGN_IN_MENU	menus/sign-in.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_net_cock.c, session_wani_bbs.c, session_wwiv.c	―	―	―	UI	UI	UI	UI	―	UI	UI
+DISPLAY_RT_MENU_SIGOP_HINT	menus/sigop-hint.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_SIGOP_MENU	menus/sigop.txt	session_display.c, session_mmm.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_NET_SUBSCRIBE_PROMPT	menus/subscription-prompt.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_CONFERENCE_PROMPT	menus/talk-prompt.txt	session_mmm.c	共通	共通	共通	UI	共通	共通	共通	共通	共通	UI
@@ -718,6 +719,7 @@ DISPLAY_GUIDE_SYSOP_MAIL_SENT	messages.txt#GUIDE_SYSOP_MAIL_SENT	session_erika_k
 DISPLAY_GUIDE_SYSOP_NOTIFIED	messages.txt#GUIDE_SYSOP_NOTIFIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TELEGRAMS_OFF	messages.txt#GUIDE_TELEGRAMS_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TELEGRAMS_ON	messages.txt#GUIDE_TELEGRAMS_ON	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_THEME_LOGIN	messages.txt#GUIDE_THEME_LOGIN	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_END	messages.txt#GUIDE_TITLE_END	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TITLE_LIMIT	messages.txt#GUIDE_TITLE_LIMIT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_UI_BUSY	messages.txt#GUIDE_UI_BUSY	session_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

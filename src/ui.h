@@ -19,7 +19,7 @@ typedef int (*UiReplyRenderer)(void *,MessageId,uint32_t item,uint32_t related,c
 int ui_format(Ui *ui,const char *wire,char *out,size_t size);
 int ui_format_with_renderer(Ui *ui,const char *wire,char *out,size_t size,UiReplyRenderer,void *context);
 void ui_prompt(const Ui *ui,uint32_t board,uint32_t article,const char *name,int editing,int password,char *out,size_t size);
-const char *ui_menu(const Ui *ui,int admin,int sigop);
+const char *ui_menu(const Ui *ui,int admin,const char *role_hints);
 const char *ui_text(const Ui *ui,MessageId id);
 const char *ui_vault_action_label(const Ui *,char action);
 #endif

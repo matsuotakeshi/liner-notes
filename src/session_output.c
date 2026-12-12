@@ -306,6 +306,17 @@ void session_rtbbs_emit(Session *s,const char *text) {
     } else session_impl_queue_text(s,text);
 }
 
+static const char *legacy_menu(Session *s) {
+    char hints[8192]="";
+    int admin=s->core.user && s->core.admin;
+    if(admin && !session_display_render(s,DISPLAY_RT_LOGIN_ADMIN,0,hints,sizeof(hints)))return NULL;
+    if(s->core.user && s->core.sigop) {
+        size_t used=strlen(hints);
+        if(!session_display_render(s,DISPLAY_RT_MENU_SIGOP_HINT,0,hints+used,sizeof(hints)-used))return NULL;
+    }
+    return ui_menu(&rtbbs(s)->presentation.ui,admin,hints);
+}
+
 void session_rtbbs_menu(Session *s,int explicit_request) {
     if(rtbbs(s)->presentation.classic_area) {
         unsigned part=rtbbs(s)->presentation.classic_area==CM_BOARD?(rtbbs(s)->presentation.ui.view==UI_ARTICLE?1:0):rtbbs(s)->presentation.classic_area==CM_SETTINGS?2:rtbbs(s)->presentation.classic_area==CM_PROFILE?3:s->core.admin?4:5;
@@ -322,7 +333,7 @@ void session_rtbbs_menu(Session *s,int explicit_request) {
     }
     if(explicit_request || !rtbbs(s)->presentation.menu_mode || (rtbbs(s)->presentation.menu_mode==1 && !rtbbs(s)->presentation.menu_shown)) {
         if(!session_display_emit(s,DISPLAY_MAIN_MENU)) {
-            const char *text=ui_menu(&rtbbs(s)->presentation.ui,s->core.admin,s->core.sigop);
+            const char *text=legacy_menu(s);
             if(!text) {
                 session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_MENU_UNAVAILABLE));
                 session_rtbbs_help(s,"");

@@ -124,14 +124,13 @@ void session_impl_command(Session *s,char *line) {
                        session_display_language_save(s,line+5,*language))) {
             session_impl_prompt(s);return;
         }
-        if(line[4] && !session_display_choose_language(s,line+5,language)) {
-            if(!session_display_emit(s,DISPLAY_LANGUAGE_ERROR))
-                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ERR_LANGUAGE));
-        } else if(!session_display_emit(s,DISPLAY_LANGUAGE_CHANGED)) {
-            snprintf(mapped,sizeof(mapped),ui_text(&rtbbs(s)->presentation.ui,MSG_LANGUAGE),
-                     session_display_language(s,*language));
+        int selected=!line[4] || session_display_choose_language(s,line+5,language);
+        if(session_rtbbs_display_available(s))
+            session_display_menu_or_notice(s,selected?DISPLAY_LANGUAGE_CHANGED:DISPLAY_LANGUAGE_ERROR,NULL);
+        else if(selected) {
+            snprintf(mapped,sizeof(mapped),ui_text(&rtbbs(s)->presentation.ui,MSG_LANGUAGE),session_display_language(s,*language));
             session_impl_queue_text(s,mapped);
-        }
+        } else session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_ERR_LANGUAGE));
         session_impl_prompt(s); return;
     }
     if(!rtbbs(s)->presentation.ui.input && !rtbbs(s)->presentation.classic_input && !rtbbs(s)->mail_state.mail_input && !rtbbs(s)->mail_state.mail.delete_id && rtbbs(s)->presentation.ui.enabled && !*s->connection.connector_token &&

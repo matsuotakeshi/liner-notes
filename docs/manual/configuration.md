@@ -470,6 +470,10 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
 
+全端末UIで `THEME LIST` の一覧と配色の入力エラーは `common/<言語>/messages.txt` の `THEME_LIST`、`THEME_ERROR`、表示言語の一覧は `LANGUAGE_LIST` で変更できます。標準起動でもパッケージ付属のカタログを読み込みます。局独自の変更は局用ディレクトリに置いてください。
+
+RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。
+
 RTBBSのHELP索引末尾は `GUIDE_RT_SIGOP_HELP_LINK`、履歴の空欄・不明な日付・操作者は `GUIDE_RT_HISTORY_EMPTY`、`GUIDE_RT_HISTORY_UNKNOWN_DATE`、`GUIDE_RT_HISTORY_UNKNOWN_ACTOR` で設定できます。保管庫の監査操作名も `ui/rtbbs/<言語>/messages.txt` の `GUIDE_RT_HISTORY_*` にあります。履歴ラベルは短い一行の文字列を指定してください。
 
 MASHの `$` とWWIVの `C` で電文を省略した場合は `GUIDE_SYSOP_CALL_DEFAULT` を使用します。チャットの入力制限に収まる一行の電文を指定してください。MMM系の保管庫の削除結果は `GUIDE_FILE_REMOVED`、設定表示は `GUIDE_FILE_BOARD_SETTINGS` と `GUIDE_FILE_BOARD_OPTIONS` です。共通設定は `common/<言語>/messages.txt`、UI別の上書きは `ui/<UI>/<言語>/messages.txt` に置きます。

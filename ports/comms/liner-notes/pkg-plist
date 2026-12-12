@@ -1268,6 +1268,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/scan-continue.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/settings-summary.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/settings.txt
+%%DATADIR%%/display/ui/rtbbs/en/menus/sigop-hint.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/sigop.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/transfer-filename.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/transfer-protocol.txt
@@ -1516,6 +1517,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/scan-continue.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/settings-summary.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/settings.txt
+%%DATADIR%%/display/ui/rtbbs/ja/menus/sigop-hint.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/sigop.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/transfer-filename.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/transfer-protocol.txt

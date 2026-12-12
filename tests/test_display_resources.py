@@ -1671,6 +1671,73 @@ def check_charset_transport_notices(root):
         print("PASS unavailable saved codec:", unavailable)
 
 
+def check_stock_settings_and_role_guides(root):
+    # Relocate the executable beside an installed stock tree. Exercise the path
+    # without --display-dir, which previously ignored the settings catalog.
+    installed = root / "bin" / Path(runtime).name
+    installed.parent.mkdir()
+    shutil.copy2(runtime, installed)
+    stock = root / "share/liner-notes/display"
+    shutil.copytree(defaults, stock)
+    for lang in ("ja", "en"):
+        catalog = stock / f"common/{lang}/messages.txt"
+        text = catalog.read_text(encoding="utf-8")
+        for key, value in (("THEME_LIST", "Color choices"), ("THEME_ERROR", "Unknown color"),
+                           ("LANGUAGE_LIST", "Locales ${LANGUAGE_LIST}")):
+            text, changes = re.subn(rf"^{key}=.*$", f"{key}={value} {lang}", text, flags=re.M)
+            assert changes == 1, (key, lang)
+        catalog.write_text(text, encoding="utf-8")
+        board, members = root / ("board-" + lang), root / ("members-" + lang)
+        options = ["--ui-policy", "ALL", "--ui-allow", ",".join(PROFILES)]
+        with closing(Server(str(installed), board, members=members, telnet=True, menu=True,
+                            language=lang, options=options)) as server, closing(Client(server.port)) as client:
+            client.until()
+            client.send(f"REGISTER visitor\r\n{PASSWORD}\r\n".encode())
+            client.until()
+            assert f"Locales ja en {lang}".encode() in client.cmd("LANG LIST")
+            for name, prompt in zip(PROFILES, PROMPTS):
+                if name != "rtbbs":
+                    client.cmd(f"UI {name}", ("UIの希望設定を保存しました。" if lang == "ja" else "UI preference saved.").encode())
+                    client.until(prompt)
+                assert f"Color choices {lang}".encode() in client.cmd("THEME LIST", prompt), name
+                assert f"Unknown color {lang}".encode() in client.cmd("THEME unknown", prompt), name
+                if name == "mmm":
+                    client.cmd("term", b"TERM>> ")
+                    assert f"Locales ja en {lang}".encode() in client.cmd("lang list", b"TERM>> ")
+                    client.cmd(".", prompt)
+
+    board, members, admins = root / "roles", root / "accounts", root / "admins"
+    put(root, "admins", "1\n")
+    with closing(Server(runtime, board, members=members, admins=admins, language="en")) as seed:
+        for name in ("operator", "delegate", "reader"):
+            with closing(Raw(seed.port)) as client:
+                auth(client, name, create=True)
+        with closing(Raw(seed.port)) as client:
+            auth(client, "operator")
+            client.send(b"SIGOP 1 2\n")
+            client.expect(b"SIGOP SET 1 2")
+    legacy = root / "legacy"
+    for lang in ("en", "ja"):
+        put(legacy, lang + ".txt", "Start ${USER_NAME}\n[ADMIN_MENU]\nFinish\n[ADMIN_MENU]\n")
+    put(stock, "ui/rtbbs/en/menus/login-admin.txt", "Operator guide\n")
+    put(stock, "ui/rtbbs/en/menus/sigop-hint.txt", "Moderator guide\n")
+    with closing(Server(str(installed), board, members=members, admins=admins, menu_dir=legacy,
+                        telnet=True, menu=True, language="en")) as server:
+        for name in ("operator", "delegate", "reader"):
+            with closing(Client(server.port)) as client:
+                guest = client.until()
+                assert b"Operator guide" not in guest and b"Moderator guide" not in guest
+                client.cmd("LOGIN " + name, b"> ")
+                client.cmd(PASSWORD)
+                menu = client.cmd("?")
+                start = menu.index(b"Start ${USER_NAME}")
+                end = menu.index(b"Finish", start)
+                assert menu.count(b"Operator guide") == (name == "operator"), (name, menu)
+                assert menu.count(b"Moderator guide") == (name == "delegate"), (name, menu)
+                if name != "reader":
+                    assert b"guide" in menu[start:end], menu
+
+
 def check_runtime_guides(root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
@@ -2581,6 +2648,9 @@ with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
     check_call_and_vault_notices(Path(folder))
+
+with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
+    check_stock_settings_and_role_guides(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-rtbbs-replies-") as folder:
     check_rtbbs_reply_resources(Path(folder))

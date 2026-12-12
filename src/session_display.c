@@ -78,20 +78,15 @@ int session_display_theme_command(Session *s,const char *value) {
     int reset=!strcmp(value,"RESET") || !strcmp(value,"reset");
     if(save || reset) {
         if(!s->core.user) {
-            if(!session_display_emit(s,DISPLAY_ERROR_LOGIN)) {
-                session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_LOGIN));
-                session_impl_queue_text(s,"\r\n");
-            }
+            if(!session_display_emit(s,DISPLAY_ERROR_LOGIN))
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_THEME_LOGIN,NULL);
             return 1;
         }
         BoardRequest request={0};
         request.op='V';request.number=BOARD_PREF_SAVE_THEME;
         request.display_theme=reset?DISPLAY_THEME_UNSET:s->connection.display_theme;
-        if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED &&
-           !session_display_emit(s,DISPLAY_THEME_SAVE_ERROR)) {
-            session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,MSG_ERR_SETTINGS_STORAGE));
-            session_impl_queue_text(s,"\r\n");
-        }
+        if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED)
+            session_display_menu_or_notice(s,DISPLAY_THEME_SAVE_ERROR,NULL);
         return 1;
     }
     if(!strcmp(value,"LIST") || !strcmp(value,"list"))screen=DISPLAY_THEME_LIST;
@@ -99,14 +94,7 @@ int session_display_theme_command(Session *s,const char *value) {
         if(display_theme_parse(value,&theme))s->connection.display_theme=theme;
         else screen=DISPLAY_THEME_ERROR;
     }
-    if(!session_display_emit(s,screen)) {
-        char text[96];
-        if(screen==DISPLAY_THEME_ERROR)
-            snprintf(text,sizeof(text),"%s",message_text(session_ui_snapshot(s).language,MSG_ERR_THEME));
-        else if(screen==DISPLAY_THEME_LIST)strcpy(text,"THEME LIST default contrast monochrome\r\n");
-        else snprintf(text,sizeof(text),"THEME %s\r\n",display_theme_name(s->connection.display_theme));
-        session_impl_queue_text(s,text);
-    }
+    session_display_menu_or_notice(s,screen,NULL);
     return 1;
 }
 
@@ -130,37 +118,31 @@ const char *session_display_language(const Session *s,Language legacy) {
 int session_display_language_list(Session *s,const char *arg) {
     if(!session_ui_snapshot(s).menu || (strcmp(arg,"LIST") && strcmp(arg,"list")))return 0;
     const char *codes[DISPLAY_LANGUAGE_MAX];
-    char text[16+DISPLAY_LANGUAGE_MAX*DISPLAY_LANGUAGE_SIZE]="LANG LIST";
-    size_t count=display_language_list(resources,codes),used=strlen(text);
+    char list[DISPLAY_LANGUAGE_MAX*DISPLAY_LANGUAGE_SIZE]="";
+    size_t count=display_language_list(resources,codes),used=0;
     for(size_t i=0;i<count;i++) {
-        size_t n=strlen(codes[i]);
-        text[used++]=' ';
-        memcpy(text+used,codes[i],n);
-        used+=n;
+        size_t length=strlen(codes[i]);
+        if(i)list[used++]=' ';
+        memcpy(list+used,codes[i],length);
+        used+=length;
     }
-    text[used]=0;
-    if(!session_display_emit_menu(s,DISPLAY_LANGUAGE_LIST,
-          &(DisplayMenuView){.language_list=count?text+sizeof("LANG LIST"):""})) {
-        memcpy(text+used,"\r\n",3);
-        session_impl_queue_text(s,text);
-    }
+    list[used]=0;
+    session_display_menu_or_notice(s,DISPLAY_LANGUAGE_LIST,&(DisplayMenuView){.language_list=list});
     return 1;
 }
 
 int session_display_language_save(Session *s,const char *arg,Language legacy) {
     if(!session_ui_snapshot(s).menu || (strcmp(arg,"SAVE") && strcmp(arg,"save")))return 0;
     if(!s->core.user) {
-        if(!session_display_emit(s,DISPLAY_LANGUAGE_LOGIN))
-            session_impl_queue_text(s,"ERR login required\r\n");
+        session_display_menu_or_notice(s,DISPLAY_LANGUAGE_LOGIN,NULL);
         return 1;
     }
     BoardRequest request={0};
     request.op='V';
     request.number=5;
     snprintf(request.title,sizeof(request.title),"%s",session_display_language(s,legacy));
-    if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED &&
-       !session_display_emit(s,DISPLAY_LANGUAGE_SAVE_ERROR))
-        session_impl_queue_text(s,message_text(legacy,MSG_ERR_SETTINGS_STORAGE));
+    if(session_submit(s,&request)!=SESSION_OPERATION_ACCEPTED)
+        session_display_menu_or_notice(s,DISPLAY_LANGUAGE_SAVE_ERROR,NULL);
     return 1;
 }
 
@@ -247,7 +229,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         screen==DISPLAY_RTBBS_MEMBER_RESUMED ||
         (screen==DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal!=3))) &&
        (!s->core.user || !s->core.admin))return 0;
-    if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
+    if((screen==DISPLAY_SIGOP_MENU || screen==DISPLAY_RT_MENU_SIGOP_HINT) && (!s->core.user || !s->core.sigop))return 0;
     if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_GUIDE_RT_SIGOP_HELP_LINK || screen==DISPLAY_MANAGEMENT_MENU || screen==DISPLAY_WANI_MANAGE_RESULT) &&
        (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
     int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;

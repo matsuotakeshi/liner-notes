@@ -253,9 +253,11 @@ int mmm_ui_term_command(Session *s,char *name,char *arg) {
     MmmUi *m=mmm_state(s);
     if(!strcmp(name,"lang")) {
         if(session_display_language_list(s,arg) || session_display_language_save(s,arg,m->language))return 1;
-        if(!session_display_choose_language(s,arg,&m->language))
-            return session_display_emit(s,DISPLAY_LANGUAGE_ERROR);
-        (void)session_display_emit(s,DISPLAY_LANGUAGE_CHANGED);
+        if(!session_display_choose_language(s,arg,&m->language)) {
+            session_display_menu_or_notice(s,DISPLAY_LANGUAGE_ERROR,NULL);
+            return 1;
+        }
+        session_display_menu_or_notice(s,DISPLAY_LANGUAGE_CHANGED,NULL);
     } else if(!strcmp(name,"size")) {
         uint32_t cols,rows;
         char *height=verb(arg);
