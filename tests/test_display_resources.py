@@ -1783,7 +1783,7 @@ def check_legacy_admin_reports(root):
             else:
                 assert b"All connections" in report and b"Circuit " in report and b" reader" in report, report
                 assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), policy
-                assert b"Board 1" in info and b"Member 2:" in rights, (info, rights)
+                assert b"ID|parent|read|write|title|description" in info and b"1|0|" in info and b"Member 2:" in rights, (info, rights)
             assert b"Circuit " not in reader.cmd("CONNECTIONS")
             assert b"Policy 1:" not in reader.cmd("BOARDOPTIONS 1")
         with closing(Server(str(exe), board, members=members, admins=admins)) as server, closing(Raw(server.port)) as raw:

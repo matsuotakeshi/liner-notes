@@ -1,5 +1,2 @@
-Board ${ITEM_ID} / ${ITEM_TITLE}
-Parent: ${ROW_PARENT_ID}
-Read: ${ROW_BEFORE}
-Post: ${ROW_AFTER}
-${ROW_DESCRIPTION}
+Board settings: ID|parent|read|write|title|description
+${ITEM_ID}|${ROW_PARENT_ID}|${ROW_BEFORE}|${ROW_AFTER}|${ITEM_TITLE}|${ROW_DESCRIPTION}

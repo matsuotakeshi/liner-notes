@@ -1,5 +1,2 @@
-ボード ${ITEM_ID} / ${ITEM_TITLE}
-親ボード: ${ROW_PARENT_ID}
-閲覧: ${ROW_BEFORE}
-投稿: ${ROW_AFTER}
-${ROW_DESCRIPTION}
+ボード設定: 番号|親番号|閲覧|投稿|題名|説明
+${ITEM_ID}|${ROW_PARENT_ID}|${ROW_BEFORE}|${ROW_AFTER}|${ITEM_TITLE}|${ROW_DESCRIPTION}
