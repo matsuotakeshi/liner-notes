@@ -33,6 +33,7 @@ jobs:
           set -euo pipefail
           mkdir -p build
           {
+            python tests/test_web_form_routes.py
             python tests/test_moderation.py ./runtime
             python tests/test_visibility.py ./runtime
             python tests/test_extended.py ./runtime
@@ -66,7 +67,13 @@ jobs:
             sleep 1
           done
           grep -q 'BROWSER FIXTURE' build/browser-fixture.log
-          node tests/test_visibility_browser.cjs http://127.0.0.1:18889/notes/ | tee build/visibility-browser.log
+          node tests/test_visibility_browser.cjs http://127.0.0.1:18889/notes/ build/web-screens | tee build/visibility-browser.log
+          python tests/capture_inventory.py web build/web-screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-screen-captures
+          path: build/web-screens/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

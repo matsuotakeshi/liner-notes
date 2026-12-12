@@ -119,6 +119,7 @@ jobs:
             --output build/terminal-menus/wwiv --capture-helper /bin/false
           python3 tests/test_erika_k_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/erika-k
+          python3 tests/capture_inventory.py terminal build/terminal-menus
       - name: Capture matching screens on the branch base
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
         run: |
