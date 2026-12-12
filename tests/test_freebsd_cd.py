@@ -265,7 +265,7 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertNotIn('SECRET', json.dumps(report))
 
     def evidence_fixture(self, *, connectivity, bad_gate=None, tag_sha=None, historical=False, foreign_receipt=False,
-                         native_debian_target="debian", matrix_solaris=None, published_solaris=None):
+                         native_debian_target="debian", matrix_solaris=None, published_solaris=None, link=None):
         paths = []
         runs = {}
         def api(path, **kwargs):
@@ -345,6 +345,8 @@ class FreeBSDDelivery(unittest.TestCase):
                     candidate_package_sha256=self.doc['platforms']['freebsd15']['liner-notes']['sha256'],
                     revision_only_fixture=False, full_service_update_verified=True, backup_restore_verified=True,
                     config_data_retained=True, unrelated_services_untouched=True, old_package_restoration_verified=True)
+                if link is not None:
+                    receipt.update(link_installed_daemon_verified=True, link_rc_verified=True, link_checks=link)
                 if historical and runs[artifact['id']][2] == self.env['GITHUB_SHA']:
                     receipt.update(previous_version='0.74.9', release_tag='v0.75',
                                    controller_sha='0' * 40 if foreign_receipt else self.env['GITHUB_SHA'])
@@ -356,6 +358,33 @@ class FreeBSDDelivery(unittest.TestCase):
              patch.object(controller, 'artifact_json', side_effect=artifact), patch.object(controller, 'trusted_release_ancestor'):
             result = controller.fresh_evidence(self.doc, scope='freebsd', connectivity=connectivity)
         return result, paths
+
+    def test_rehearsals_do_not_infer_linux_rollback_or_mixed_version_links(self):
+        checks = dict(protocol=2, bidirectional=True, reply=True, withdrawal=True, restart=True)
+        (runs, _), _ = self.evidence_fixture(connectivity=False, link=checks)
+        rows = runs['rehearsals']
+        self.assertEqual(list(rows), list(policy.SCOPES['freebsd']))
+        row = rows['srv.ysni.org']
+        self.assertEqual(row['link']['run_id'], runs['freebsd_upgrade'])
+        self.assertEqual(row['previous_version'], '0.74.1')
+        self.assertEqual(row['package_sha256'], self.doc['platforms']['freebsd15']['liner-notes']['sha256'])
+        self.assertEqual(row['mixed_versions'], 'unverified')
+        self.assertEqual(row['live_health'], 'not-tested')
+        for incomplete in (None, dict(checks, protocol=1), dict(checks, reply=1),
+                           dict(checks, withdrawal=False), dict(checks, restart=False)):
+            with self.subTest(link=incomplete):
+                (other, _), _ = self.evidence_fixture(connectivity=False, link=incomplete)
+                self.assertIsNone(other['rehearsals']['srv.ysni.org']['link'])
+        (other, _), _ = self.evidence_fixture(connectivity=False, historical=True, foreign_receipt=True, link=checks)
+        self.assertIsNone(other['rehearsals']['srv.ysni.org']['link'])
+        self.assertEqual(other['rehearsals']['srv.ysni.org']['restore'], 'unverified')
+        for name in ('debian', 'rocky'):
+            host, = policy.SCOPES[name]
+            entry = controller.rehearsal_coverage(self.doc, name, runs, {})[host]
+            self.assertEqual(entry['restore'], 'unverified')
+            self.assertIsNone(entry['previous_version'])
+            self.assertIsNone(entry['link'])
+            self.assertEqual(entry['package_run'], runs[name])
 
     def test_solaris_receipt_comes_from_the_same_matrix_run(self):
         (evidence, _), paths = self.evidence_fixture(connectivity=False, matrix_solaris='passed')
@@ -380,7 +409,8 @@ class FreeBSDDelivery(unittest.TestCase):
         self.assertIn('controller_deployment', evidence)
         self.assertNotIn('connectivity', evidence)
         self.assertFalse(any('production-ssh-smoke' in p for p in paths))
-        self.assertEqual(len(evidence), len(controller.GATES) + 2)
+        self.assertEqual(set(evidence), (set(controller.GATES) - {'connectivity'}) | {
+            'freebsd_previous_version', 'freebsd_service_upgrade_verified', 'controller_deployment', 'rehearsals'})
 
     def test_native_receipt_accepts_current_debian13_name_only(self):
         self.evidence_fixture(connectivity=False, native_debian_target='debian13')

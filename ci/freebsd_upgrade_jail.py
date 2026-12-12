@@ -350,9 +350,18 @@ def main():
         link_service_check()
         # Real installed link service against two independent fixture BBSes.
         link_check = Path('/ci/link-check.py')
-        link_check.write_text("import sys,asyncio,tempfile\nfrom pathlib import Path\nsys.path[:0]=['/ci/source/tests','/ci/source']\nimport test_link_service as t\nt.ROOT=Path('/usr/local/share/liner-notes')\nwith tempfile.TemporaryDirectory(prefix='jail-link-') as d: asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))\n")
+        link_check.write_text("""import sys, asyncio, tempfile, json
+from pathlib import Path
+sys.path[:0]=['/ci/source/tests','/ci/source']
+import test_link_service as t
+t.ROOT=Path('/usr/local/share/liner-notes')
+with tempfile.TemporaryDirectory(prefix='jail-link-') as d:
+    result=asyncio.run(t.exercise('/usr/local/sbin/liner-notes',Path(d)))
+print(json.dumps(result))
+""")
         link_check.chmod(0o644)
-        command([sys.executable, '-I', link_check], user=account, timeout=300)
+        link_output = command([sys.executable, '-I', link_check], user=account, timeout=300)
+        link_checks = json.loads(link_output.splitlines()[-1])
         # Trusted main only, within this existing disposable VNET jail.
         command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary], timeout=180)
         command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary, '--dedicated'], timeout=90)
@@ -387,6 +396,7 @@ def main():
             'config_data_retained': True, 'unrelated_services_untouched': True,
             'old_package_restoration_verified': True, 'maintainer_scripts_executed': True,
             'account_ownership_verified': True, 'web_installed_service_verified': True,
+            'link_checks': link_checks,
             'link_installed_daemon_verified': True, 'link_rc_verified': True, 'door_pty_verified': True,
             'fixture_public_directory_repairs': public_directory_repairs,
             'old_fixture_home_modes_before_operator_setup': original_modes,

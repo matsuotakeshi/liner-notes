@@ -129,6 +129,16 @@ port = {ports[1-i]}
   await wait_for(recovered)
   assert processes[1].pid==connector_pid
   assert (await control(1,'status'))['node']==node_before
+  # Verify the reverse route against the original publisher too. Check
+  # visibility before withdrawal so a missing event cannot pass as removal.
+  await post(users[1],'return post','reverse direction')
+  async def returned():
+   article=response_data((await users[0].command('READ 6'))['text']).get('article',{})
+   return article.get('title')=='return post'
+  await wait_for(returned)
+  await users[1].command('WITHDRAW 6 CONFIRM')
+  async def removed():return 'WITHDRAWN 6' in (await users[0].command('READ 6'))['text']
+  await wait_for(removed)
   before=(dirs[1]/'notes').stat().st_size
   stop(1)
   peer=tls.certificate_node(dirs[0]/'identity/identity.crt')[0]
@@ -137,11 +147,15 @@ port = {ports[1-i]}
   start(1);await asyncio.sleep(3)
   assert (dirs[1]/'notes').stat().st_size==before
   status=subprocess.run([*service,'status','--config',str(configs[1])],check=True,capture_output=True,text=True)
-  assert json.loads(status.stdout)['pending']==0
+  health=json.loads(status.stdout)
+  assert health['pending']==0 and health['protocol']==2
+  assert (await control(0,'status'))['protocol']==health['protocol']
   # Live daemon owns its lock, so maintenance must not reset its cursor.
   result=subprocess.run([*service,'reset-peer','--config',str(configs[1]),peer],capture_output=True)
   assert result.returncode!=0
   print('PASS separate link daemons: real BBS/mTLS with rotated TLS keys, persistent pause/resume/retry control, withdrawn historical parent, outage, restart, cursor reset/replay, maintenance lock')
+  return dict(protocol=health['protocol'],bidirectional=True,reply=True,
+              withdrawal=True,restart=True)
  finally:
   for i in range(2):stop(i)
   for log in logs:log.close()
