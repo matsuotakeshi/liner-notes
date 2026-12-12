@@ -4,7 +4,16 @@
 
 ## 読み取り専用の設定診断
 
-`liner-notes-doctor` は0.75で利用できる外部管理コマンドです。本体の機能を起動せず、設定・保存先・実行権限・補助プログラムを調べます。
+開発版の `liner-notes-doctor --capabilities --json` は検査可能な項目だけを返します。`--os Linux`、`--os FreeBSD`、`--os SunOS` で対象配置を選べます。`inspected=false` は検査未実行を表します。実際の検査は別途 `--check-all` などで行います。
+
+| 配置 | 稼働中の実行ファイルとIPv4待受 | 制約 |
+|---|---|---|
+| Linux | `/proc` の実体・ソケット | SELinuxはツール・権限が必要。AppArmorの許可・拒否は別試験 |
+| FreeBSD | `procstat` と `sockstat` | rc.confの上書きも参照。SELinuxは対象外 |
+| Solaris（SunOS） | 未対応 | 専用JSON設定とDoorロック補助を検査 |
+| `--root` で指定した別の配置 | 稼働確認を省略 | 実CPU、常駐状態、実際の強制アクセス制御の成功を示さない |
+
+`liner-notes-doctor` は0.75から利用できる外部管理コマンドです。本体の機能を起動せず、設定・保存先・実行権限・補助プログラムを調べます。
 
 ```sh
 liner-notes-doctor --check-all

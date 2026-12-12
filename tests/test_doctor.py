@@ -26,6 +26,28 @@ doctor = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(doctor)
 
 
+class CapabilitiesTests(unittest.TestCase):
+    def test_capabilities_distinguish_live_probes_and_staging_without_opening_data(self):
+        for system, executable, listener in [('Linux','/proc/PID/exe','/proc/PID/net/tcp + fd'),
+                                              ('FreeBSD','procstat -b','sockstat -4'),
+                                              ('SunOS','unsupported','unsupported')]:
+            args=[sys.executable,'-B',str(DOCTOR),'--capabilities','--json','--os',system]
+            data=json.loads(subprocess.check_output(args))
+            self.assertFalse(data['inspected'])
+            self.assertEqual((data['executable'],data['tcp4_listener']), (executable,listener))
+            self.assertEqual(data['solaris_door_lock'],system=='SunOS')
+            self.assertEqual('selinux' in data['checks'],system=='Linux')
+            with tempfile.TemporaryDirectory() as folder:
+                missing=Path(folder)/'not-created'
+                data=json.loads(subprocess.check_output([*args,'--root',str(missing)]))
+                self.assertFalse(missing.exists())
+                self.assertNotIn('selinux',data['checks'])
+                self.assertEqual((data['tcp4_listener'],data['executable']), ('not-live','not-live'))
+        for option in ('--check-all','--require-selinux','--check-database'):
+            self.assertEqual(subprocess.run([*args,option],capture_output=True).returncode,2)
+        self.assertEqual(doctor.capabilities('OpenBSD',False)['checks'],[])
+
+
 class DoctorTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='doctor-fixture-')
