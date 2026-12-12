@@ -707,7 +707,9 @@ static void dispatch(Session *s,NetCommand cmd,char *arg) {
         session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
             &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
         break;
-    case NC_CLS: session_impl_queue_text(s,"\033[2J\033[H");break;
+    case NC_CLS:
+        if(!s->connection.suppress_ansi)session_impl_queue_text(s,"\033[2J\033[H");
+        break;
     case NC_JOIN: session_display_menu_or_notice(s,DISPLAY_NET_JOIN_HINT,NULL);break;
     case NC_GAMES:
         if(!*arg || mmm_number(arg,&id))mmm_games(s,*arg?id:0);

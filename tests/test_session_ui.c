@@ -306,7 +306,7 @@ void session_ui_adapter_test(void) {
             session_dispose(s);
         }
     }
-    session_display_configure_stock("./runtime");
+    session_display_configure_stock("./runtime",0);
     for(int language=LANGUAGE_JA;language<LANGUAGE_COUNT;language++) {
         session_init(s,io,503,1,0,0,1,(Language)language);
         char message[900];

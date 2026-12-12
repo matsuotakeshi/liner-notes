@@ -1,0 +1,92 @@
+"""Verify terminal appearance without using a separate runtime per UI or palette."""
+from contextlib import closing
+from pathlib import Path
+import sys
+import tempfile
+
+from test_board import Server
+from test_display_resources import PROFILES, PROMPTS
+from test_members import PASSWORD
+from test_telnet import Client
+from test_terminal_menu_layout import TITLES, SGR, cell_count, resize
+
+
+HEADINGS = {
+    **TITLES,
+    "rtbbs": ("Liner notes — RTBBS-style menu", "Liner notes — RTBBS 主メニュー"),
+    "wwiv": ("WWIV / Liner Notes  [BBS]",) * 2,
+    "erika-k": ("Liner Notes | ERIKA-K style", "Liner Notes | 絵理香K版風"),
+}
+
+
+def register(client, user, width):
+    client.until()
+    resize(client, width, 24)
+    client.send(f"REGISTER {user}\r\n{PASSWORD}\r\n".encode())
+    client.until()
+
+
+def matrix(binary, root, language, width):
+    defaults = Path(__file__).resolve().parents[1] / "resources/default"
+    options = ["--display-dir", str(defaults), "--display-ansi",
+               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
+    index = int(language == "ja")
+    saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
+    reference = {}
+    with closing(Server(binary, root / "board", members=root / "members", menu=True,
+                        telnet=True, language=language, options=options)) as server, \
+            closing(Client(server.port)) as client:
+        register(client, "menuuser", width)
+        for command, color in (("default", 36), ("contrast", 97), ("ansi off", None),
+                               ("ANSI RESET", 97), ("monochrome", None)):
+            if reference:
+                client.cmd("UI rtbbs")
+            reply = client.cmd("THEME " + command)
+            if command == "ansi off":
+                assert b"ANSI OFF" in reply, reply
+            if command == "ANSI RESET":
+                assert b"ANSI DEFAULT" in reply, reply
+            for ui, prompt in zip(PROFILES, PROMPTS, strict=True):
+                if ui == "rtbbs":
+                    screen = client.cmd("MENU").decode()
+                else:
+                    screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
+                title = HEADINGS[ui][index]
+                case = (ui, command, language, width)
+                if color:
+                    assert f"\x1b[{color}m{title}\x1b[0m" in screen, (case, screen)
+                else:
+                    assert "\x1b" not in screen, (case, screen)
+                plain = SGR.sub("", screen)
+                assert title in plain, (case, plain)
+                menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1:]
+                assert all(cell_count(line) <= width for line in menu.splitlines()), (case, menu)
+                assert reference.setdefault(ui, menu) == menu, (case, menu, reference[ui])
+            assert len(reference) == 10
+    print(f"PASS terminal appearance {language} {width} columns, {len(reference)} UIs x 5 modes")
+
+
+def stock(binary, root):
+    # Automatic resource discovery must obey the switch, independently per client.
+    with closing(Server(binary, root / "board", members=root / "members", menu=True,
+                        telnet=True, language="en", options=["--display-ansi"])) as server, \
+            closing(Client(server.port)) as first, closing(Client(server.port)) as other:
+        register(first, "readerone", 80)
+        register(other, "readertwo", 80)
+        assert b"ANSI OFF" in first.cmd("THEME ANSI OFF")
+        assert b"ANSI OFF" in first.cmd("THEME ANSI")
+        assert b"\x1b" not in first.cmd("MENU")
+        colored = other.cmd("MENU")
+        assert b"\x1b[36mLiner notes" in colored, colored
+        first.cmd("THEME ANSI RESET")
+        assert b"\x1b[36mLiner notes" in first.cmd("MENU")
+
+
+if __name__ == "__main__":
+    runtime = str(Path(sys.argv[1]).resolve())
+    with tempfile.TemporaryDirectory() as tmp:
+        stock(runtime, Path(tmp))
+    for lang in ("en", "ja"):
+        for columns in (40, 60, 80, 120):
+            with tempfile.TemporaryDirectory() as tmp:
+                matrix(runtime, Path(tmp), lang, columns)

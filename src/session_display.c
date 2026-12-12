@@ -15,13 +15,12 @@ static void cleanup(void) {
     resources=NULL;
 }
 
-int session_display_configure(const SessionUiConfig *config,const char *standard,const char *local,int ansi) {
+int session_display_configure(const SessionUiConfig *config,const char *standard,const char *local) {
     const char *uis[SESSION_UI_MAX];
     for(unsigned i=0;i<config->count;i++)uis[i]=config->adapters[i]->name;
     int first=resources==NULL;
     if(!display_resources_load(&resources,standard,local,uis,config->count))return 0;
     if(first && atexit(cleanup)) { cleanup();return 0; }
-    use_ansi=ansi;
     return 1;
 }
 
@@ -30,7 +29,9 @@ static void cleanup_stock(void) {
     stock_menus=NULL;
 }
 
-void session_display_configure_stock(const char *program) {
+void session_display_configure_stock(const char *program,int ansi) {
+    /* Terminal policy applies even when there is no explicit resource root. */
+    use_ansi=ansi;
     if(display_resources_load_stock(&stock_menus,program) && atexit(cleanup_stock))cleanup_stock();
 }
 
@@ -72,6 +73,14 @@ void session_display_init_theme(Session *s) {
 int session_display_theme_command(Session *s,const char *value) {
     if(*s->connection.connector_token || !session_ui_command_ready(s) || !session_ui_snapshot(s).menu)
         return 0;
+    int off=!strcmp(value,"ANSI OFF") || !strcmp(value,"ansi off");
+    int restore=!strcmp(value,"ANSI RESET") || !strcmp(value,"ansi reset");
+    if(off || restore || !strcmp(value,"ANSI") || !strcmp(value,"ansi")) {
+        if(off || restore)s->connection.suppress_ansi=off;
+        session_display_menu_or_notice(s,s->connection.suppress_ansi?
+            DISPLAY_GUIDE_THEME_ANSI_OFF:DISPLAY_GUIDE_THEME_ANSI_DEFAULT,NULL);
+        return 1;
+    }
     DisplayScreen screen=DISPLAY_THEME_SELECTED;
     DisplayTheme theme;
     int save=!strcmp(value,"SAVE") || !strcmp(value,"save");
@@ -234,6 +243,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
     if((screen==DISPLAY_SIGOP_MENU || screen==DISPLAY_RT_MENU_SIGOP_HINT) && (!s->core.user || !s->core.sigop))return 0;
     if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_GUIDE_RT_SIGOP_HELP_LINK || screen==DISPLAY_MANAGEMENT_MENU || (screen==DISPLAY_MANAGE_RESULT && !strcmp(session_ui_name(s),"wani-bbs"))) &&
        (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
+    if(s->connection.suppress_ansi)ansi=0;
     int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;
     if(ansi && !use_ansi && screen==DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
         ansi_mode=DISPLAY_ANSI_BOLD_ONLY;

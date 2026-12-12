@@ -246,7 +246,7 @@ static void registration_limits(SessionIO io) {
 
 int main(int argc,char **argv) {
     assert(argc>0);
-    session_display_configure_stock(argv[0]);
+    session_display_configure_stock(argv[0],0);
     Session s;SessionIO io={NULL,write_bytes,NULL,NULL};
     SessionUiAdapter other=adapter;other.name="second";
     SessionUiConfig config=session_ui_default();

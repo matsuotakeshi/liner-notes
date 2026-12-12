@@ -658,7 +658,7 @@ int main(int argc,char **argv) {
     language_tag=canonical_tag;
     int display_ready=1,display_degraded=0;
     if(check_display || display_standard || display_local) {
-        display_ready=session_display_configure(&ui_config,display_standard,display_local,display_ansi);
+        display_ready=session_display_configure(&ui_config,display_standard,display_local);
         if(check_display) {
             if(argc!=1 || (!display_standard && !display_local)) {
                 fprintf(stderr,"usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
@@ -672,7 +672,7 @@ int main(int argc,char **argv) {
             return 0;
         }
         if(!display_ready && display_standard && display_local) {
-            display_ready=session_display_configure(&ui_config,display_standard,NULL,display_ansi);
+            display_ready=session_display_configure(&ui_config,display_standard,NULL);
             if(display_ready) {
                 display_degraded=1;
                 fprintf(stderr,"display resources: using standard display without local overrides\n");
@@ -680,7 +680,7 @@ int main(int argc,char **argv) {
         }
         if(!display_ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
     }
-    session_display_configure_stock(program);
+    session_display_configure_stock(program,display_ansi);
     int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready || display_degraded);
     if(!lang_ready) {
         fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
