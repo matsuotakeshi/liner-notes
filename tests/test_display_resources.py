@@ -1708,10 +1708,11 @@ def check_stock_settings_and_role_guides(root):
 
     board, members, admins = root / "roles", root / "accounts", root / "admins"
     put(root, "admins", "1\n")
-    with closing(Server(runtime, board, members=members, admins=admins, language="en")) as seed:
+    with closing(Server(runtime, board, members=members, language="en")) as seed:
         for name in ("operator", "delegate", "reader"):
             with closing(Raw(seed.port)) as client:
                 auth(client, name, create=True)
+    with closing(Server(runtime, board, members=members, admins=admins, language="en")) as seed:
         with closing(Raw(seed.port)) as client:
             auth(client, "operator")
             client.send(b"SIGOP 1 2\n")
