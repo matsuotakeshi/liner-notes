@@ -56,6 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           make -C build/previous-release -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime dbconvert
+          python -B tests/test_backup_snapshot.py
           python -B tests/test_previous_release.py build/previous-release \
             --with-link-report build/previous-release.json 2>&1 | tee build/previous-release.log
       - uses: actions/upload-artifact@v4

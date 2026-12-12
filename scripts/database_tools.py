@@ -45,14 +45,45 @@ TABLES={
 }
 MAGICS={b'RTMEMB01',b'LNMAIL01',b'LNVLT001',b'LNBDP001',b'LNBMOV01',b'LNBACC01',b'LNCAT001',b'LNSIG001',b'LNDOWN01',b'LNCHAT01',b'LNULOCK1',b'LNUSER01',b'LNPROF01',b'RTMOD001',b'RTEXTRA1',b'LNACTV01'}|{f'RTBOARD{i}'.encode() for i in range(1,6)}
 
+def snapshot_database(database, snapshot):
+ # Opening a WAL database with mode=ro still creates -wal and -shm beside
+ # the original. Work under the station lock and let SQLite rebuild its
+ # shared-memory index in a private directory. Never drop committed WAL pages.
+ def inputs():
+  files={}
+  for suffix in ('','-wal','-journal'):
+   source=Path(str(database)+suffix)
+   try:signature=maintenance.signature(source)
+   except FileNotFoundError:
+    if not suffix:raise
+    continue
+   maintenance.need(source.is_file() and not source.is_symlink() and signature[3]==1,
+                    'Unsafe SQLite backup input')
+   files[suffix]=signature
+  return files
+ before=inputs()
+ for suffix,signature in before.items():
+  fd=os.open(str(database)+suffix,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+  with os.fdopen(fd,'rb') as src,Path(str(snapshot)+suffix).open('xb') as dst:
+   info=os.fstat(src.fileno())
+   maintenance.need((info.st_dev,info.st_ino)==signature[:2],'SQLite backup input replaced')
+   shutil.copyfileobj(src,dst,maintenance.CHUNK)
+   maintenance.need(dst.tell()==signature[4],'SQLite backup input size changed')
+ maintenance.need(before==inputs(),'SQLite backup input changed')
+
+
 @contextlib.contextmanager
-def locked(database):
+def locked(database,scratch):
  import fcntl
  database=Path(database);maintenance.need(database.is_file() and not database.is_symlink(),'Missing or unsafe database')
  fd=os.open(str(database)+'.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
  try:
   fcntl.lockf(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  with contextlib.closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True)) as db:
+  with contextlib.ExitStack() as stack:
+   tmp=stack.enter_context(tempfile.TemporaryDirectory(prefix='.liner-db-read-',dir=scratch))
+   snapshot=Path(tmp)/'source.sqlite'
+   snapshot_database(database,snapshot)
+   db=stack.enter_context(contextlib.closing(sqlite3.connect(snapshot.as_uri()+'?mode=ro',uri=True)))
    maintenance.need(db.execute('pragma integrity_check').fetchall()==[('ok',)],'SQLite integrity check failed')
    maintenance.need(db.execute('select version from storage_meta where id=1').fetchone() in ((1,),(2,),(3,),(4,),(5,)),'Unknown storage schema')
    maintenance.need(not db.execute('pragma foreign_key_check').fetchone(),'SQLite relationship check failed')
@@ -107,7 +138,7 @@ def export_streams(db,destination,board):
 def export_instance(root,database,board,destination):
  root=Path(root).resolve();database=Path(database).resolve();destination=Path(destination).absolute()
  maintenance.outside(destination,root);relative_db=database.relative_to(root).as_posix()
- with locked(database) as db:
+ with locked(database,destination.parent) as db:
   sidecars={relative_db+suffix for suffix in ('','.lock','-wal','-shm','-journal')}
   copy_instance(root,destination,sidecars)
   names=export_streams(db,destination,board)

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -83,7 +84,19 @@ def rehearsal(previous, work, mode):
         assert post(client, "old reply", "以前の返信", 1) == 2
         assert send(client, "ln00001", "old mail", "private original") == 1
     saved = hashes(source)
-    backup(previous, source, mode, before)
+    # v0.77 itself can create SQLite sidecars on a read-only open. Run
+    # that unmodified tool on an exact stopped copy and retain the original.
+    staging = work / "old-backup-input"
+    shutil.copytree(source, staging)
+    assert hashes(staging) == saved
+    backup(previous, staging, mode, before)
+    exported = hashes(staging)
+    assert all(exported.get(k) == v for k, v in saved.items())
+    sidecars = sorted(exported.keys() - saved.keys())
+    assert set(sidecars) <= ({"liner.sqlite-wal", "liner.sqlite-shm"} if MODES[mode] else set()), sidecars
+    if "liner.sqlite-wal" in sidecars:
+        assert (staging / "liner.sqlite-wal").stat().st_size == 0
+    print("Previous backup generated", mode, sidecars)
     frozen = digest(before)
     # Both paths start with the very same pre-upgrade archive. Never run
     # the old program on data already written by the new one.
@@ -95,7 +108,9 @@ def rehearsal(previous, work, mode):
         with closing(Client(server.port)) as other:
             assert cmd(other, "REGISTER") == b"PASSWORD"
             assert cmd(other, PASSWORD) == b"LOGGED IN ln00002"
+    updated = hashes(candidate)
     backup(ROOT, candidate, mode, after)
+    assert hashes(candidate) == updated, "Candidate backup changed station files"
     restored = work / "restored"
     restore(ROOT, after, mode, restored)
     with station(ROOT, restored, mode) as (server, client):
@@ -112,7 +127,8 @@ def rehearsal(previous, work, mode):
         assert send(client, "ln00001", "rollback", "prior mailbox") == 2
     assert digest(before) == frozen and hashes(source) == saved
     print("PASS previous release", mode, "ID, articles, replies, mail, upgrade, restore and rollback", flush=True)
-    return dict(storage=mode, original_unchanged=True, login=True, articles=True, mail=True,
+    return dict(storage=mode, original_unchanged=True, previous_sidecars=sidecars,
+                candidate_unchanged=True, login=True, articles=True, mail=True,
                 next_id=True, candidate_restore=True, previous_restore=True)
 
 
