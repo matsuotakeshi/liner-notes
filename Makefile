@@ -465,8 +465,8 @@ runtime test-adapters: src/download_core.h src/download_repository.h
 test-download-core: tests/test_download_core.c src/download_core.c src/download.c src/download_core.h src/download_repository.h src/download.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_download_core.c src/download_core.c src/download.c -lcrypto -o test-download-core
 	./test-download-core
-test-download-store: tests/test_download_store.c src/download_store.c src/download_repository.h src/download.h src/durable.h src/storage_sqlite.c
-	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_download_store.c src/download_store.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-download-store
+test-download-store: tests/test_download_store.c src/download_core.c src/download_core.h src/download_store.c src/download_repository.h src/download.h src/durable.h src/storage_sqlite.c
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_download_store.c src/download_core.c src/download_store.c src/storage_sqlite.c -pthread -lcrypto $(SQLITE_LIBS) -o test-download-store
 	$(PYTHON) tests/test_download_store.py ./test-download-store
 check: test-download-core test-download-store
 
