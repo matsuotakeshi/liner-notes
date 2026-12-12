@@ -16,7 +16,10 @@ from test_board import Server, post, read
 from test_mail import send, read as read_mail
 from test_members import PASSWORD, auth
 from test_runtime import Client
-from test_stage58 import cmd
+from test_stage58 import cmd, rows
+from test_stage64_details import until
+from test_runtime import test_wait_timeout
+from test_telnet import Client as Telnet
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = {"journal": None, "sqlite": "--database", "structured": "--database-structured"}
@@ -40,14 +43,26 @@ def maintenance(release, *args):
                    env={**os.environ, "LINER_NOTES_TOOLS_DIR": str(release)})
 
 
+def runtime(release):
+    return str(release / ("sbin/liner-notes" if release == Path("/usr") else "runtime"))
+
+
+def storage(data, mode):
+    return [MODES[mode], str(data / "liner.sqlite")] if MODES[mode] else []
+
+
 @contextmanager
-def station(release, data, mode):
+def station(release, data, mode, *, review=False):
     options = ["--ui-policy", "MEMBERS", "--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"]
-    if MODES[mode]:
-        options.extend([MODES[mode], str(data / "liner.sqlite")])
-    binary = release / ("sbin/liner-notes" if release == Path("/usr") else "runtime")
-    with closing(Server(str(binary), data / "notes", members=data / "members",
-                        bind="127.0.0.1", options=options)) as server:
+    options.extend(storage(data, mode))
+    admins = None
+    if review:
+        options.extend(["--registration", "approval", "--registration-form", "detailed"])
+        # Keep operator authority out of the restored station data.
+        admins = data.parent / "fixture-admins"
+        admins.write_text("1\n", encoding="ascii")
+    with closing(Server(runtime(release), data / "notes", members=data / "members",
+                        admins=admins, language="en", bind="127.0.0.1", options=options)) as server:
         with closing(Client(server.port)) as client:
             yield server, client
 
@@ -78,6 +93,46 @@ def original_content(client):
     assert cmd(client, "0") == b"MAIL CLOSED"
 
 
+def submit_application(client):
+    client.send(b"REGISTER\n")
+    fields = ["Fixture Member", "Kana", "Test Street", "012345", "2000-02-29",
+              "X68000", "Handle", "Tokyo", "Coder", "Music", "https://example.org",
+              "Contact", "Other BBS", "Review fixture"]
+    for value in fields:
+        until(client, b": ")
+        client.send((value + "\n").encode())
+    assert b"Y:confirm" in until(client, b"> ")
+    assert cmd(client, "Y") == b"PASSWORD"
+    assert cmd(client, PASSWORD) == b"APPLICATION SAVED ln00002"
+    assert cmd(client, "ADMIN") == b"ROLE guest"
+
+
+def check_pending(server, operator):
+    with closing(Client(server.port)) as pending:
+        pending.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
+        assert cmd(pending, "LOGIN ln00002") == b"PASSWORD"
+        assert cmd(pending, PASSWORD) == b"ERR authentication"
+    details = rows(operator, "APPLICATION 2", b"END APPLICATION")
+    assert b"REALNAME Fixture Member" in details and b"SYSOPNOTE Review fixture" in details
+
+
+def check_approved_ui(release, data, mode, ui):
+    options = ["--ui-default", ui, "--ui-allow", ui, "--ui-policy", "MEMBERS",
+               "--registration", "approval", *storage(data, mode)]
+    if release == Path("/usr"):
+        options.extend(["--display-dir", "/usr/share/liner-notes/display",
+                        "--display-local-dir", "/etc/liner-notes/display-local"])
+    with closing(Server(runtime(release), data / "notes", members=data / "members",
+                        bind="127.0.0.1", options=options, telnet=True, menu=True,
+                        language="en")) as server, closing(Telnet(server.port)) as telnet:
+        telnet.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
+        telnet.until(b"LOGIN>> ")
+        telnet.send(b"login ln00002\r\n" + PASSWORD.encode() + b"\r\n")
+        screen = telnet.until(b"MAIN>> ")
+        assert PASSWORD.encode() not in screen and b"Review fixture" not in screen
+    print("PASS approved login", mode, ui, flush=True)
+
+
 def seed(previous, work, mode):
     source, before = work / "old", work / "before.tar.gz"
     source.mkdir(mode=0o700)
@@ -87,6 +142,11 @@ def seed(previous, work, mode):
         assert post(client, "旧版の親記事", "original body") == 1
         assert post(client, "old reply", "以前の返信", 1) == 2
         assert send(client, "ln00001", "old mail", "private original") == 1
+    with station(previous, source, mode, review=True) as (server, operator):
+        auth(operator, "ln00001")
+        with closing(Client(server.port)) as applicant:
+            submit_application(applicant)
+        check_pending(server, operator)
     saved = hashes(source)
     # v0.77 itself can create SQLite sidecars on a read-only open. Run
     # that unmodified tool on an exact stopped copy and retain the original.
@@ -110,13 +170,18 @@ def upgrade(release, work, mode):
     # Both paths start with the very same pre-upgrade archive. Never run
     # the old program on data already written by the new one.
     restore(release, before, mode, candidate)
+    with station(release, candidate, mode, review=True) as (server, operator):
+        auth(operator, "ln00001")
+        check_pending(server, operator)
+        assert cmd(operator, "APPROVE 2").startswith(b"RIGHTS 2 ")
+    check_approved_ui(release, candidate, mode, "mmm")
     with station(release, candidate, mode) as (server, client):
         original_content(client)
         assert post(client, "new reply", "更新後の返信", 2) == 3
         assert send(client, "ln00001", "new mail", "private after upgrade") == 2
         with closing(Client(server.port)) as other:
             assert cmd(other, "REGISTER") == b"PASSWORD"
-            assert cmd(other, PASSWORD) == b"LOGGED IN ln00002"
+            assert cmd(other, PASSWORD) == b"LOGGED IN ln00003"
     updated = hashes(candidate)
     backup(release, candidate, mode, after)
     assert hashes(candidate) == updated, "Candidate backup changed station files"
@@ -128,14 +193,21 @@ def upgrade(release, work, mode):
         assert b"private after upgrade" in read_mail(client, 2)
         with closing(Client(server.port)) as other:
             auth(other, "ln00002")
+            assert b"MACHINE X68000" in rows(other, "PROFILE", b"END PROFILE")
+            assert cmd(other, "APPLICATION 2") == b"ERR admin required"
+        with closing(Client(server.port)) as other:
+            auth(other, "ln00003")
+    check_approved_ui(release, restored, mode, "mash")
 
 
 def check_rollback(previous, work, mode, frozen, saved, sidecars):
     source, before, rollback = work / "old", work / "before.tar.gz", work / "rollback"
     assert digest(before) == frozen and hashes(source) == saved
     restore(previous, before, mode, rollback)
-    with station(previous, rollback, mode) as (_, client):
+    with station(previous, rollback, mode, review=True) as (server, client):
         original_content(client)
+        check_pending(server, client)
+        print("PASS previous pending state restored", mode, flush=True)
         # New records must not have leaked into the rollback copy.
         assert post(client, "rollback", "restored prior state", 1) == 3
         assert send(client, "ln00001", "rollback", "prior mailbox") == 2
@@ -143,7 +215,8 @@ def check_rollback(previous, work, mode, frozen, saved, sidecars):
     print("PASS previous release", mode, "ID, articles, replies, mail, upgrade, restore and rollback", flush=True)
     return dict(storage=mode, original_unchanged=True, previous_sidecars=sidecars,
                 candidate_unchanged=True, login=True, articles=True, mail=True,
-                next_id=True, candidate_restore=True, previous_restore=True)
+                next_id=True, candidate_restore=True, previous_restore=True,
+                pending_preserved=True, approved_logins=["mmm", "mash"], rollback_pending=True)
 
 
 def rehearsal(previous, work, mode):
