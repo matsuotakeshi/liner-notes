@@ -229,7 +229,7 @@
   "src/connection_protocol.h": "a497663d9dbf2652c795c8394fea1b38bb66f304ba629780d2bac33484aae667",
   "tests/test_connection_core.c": "2efb380fdfc520e697bef8edb70e476d60f23cf838a992075cbb83e10124d5e0",
   "tests/test_stage57.py": "c1ea9a6a665387c5ebc4f42e75688f4c31fb8ffd702cc9a4a99b7f478d558f8f",
-  "tests/test_adapters.c": "a8c0be92c49df19f2c216d2a8489766bef5555f5e7ecabc22be80c272004124e",
+  "tests/test_adapters.c": "b4f2a50379fcfb829dd25db68b3a03e5e39ba62b0646aa4ab4e09f3662bd4d03",
   "src/notification_core.c": "05f93d1b102bd276649c68cc385799f8e43fab559003200c84b5bceeca8d726d",
   "src/notification_core.h": "637cde7c1ffd893ff380c83f41ffef0f3732872b2a4c014273d0d0cc90c90de9",
   "tests/test_notification_core.c": "c9b5d4cfdb30ed385abc928a1b05ebf1d148915e2a5ab76b0b2ee1a8288cf4fe",
