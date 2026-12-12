@@ -568,9 +568,25 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
     MmmUi *m=mmm_state(s);
     if(!page) {
         if(r->feedback.page_found)m->service_next=r->feedback.page_next;
-        session_impl_queue_text(s,r->text);return;
+        if(r->feedback.changed_file_action==VAULT_CMD_DELETE && r->feedback.changed_file_id) {
+            const DisplayListRow row={.id=r->feedback.changed_file_id};
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_REMOVED,&(DisplayMenuView){.row=&row});
+        } else session_display_unavailable(s);
+        return;
     }
-    if(page->kind==OPERATION_PAGE_FILE_TEXT) {
+    if(page->kind==OPERATION_PAGE_FILE_BOARD_INFO) {
+        const VaultBoard *board=&page->data.file_board_info.board;
+        DisplayMenuView view={.vault_board=board,.vault_board_extended=page->data.file_board_info.extended};
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_BOARD_SETTINGS,&view);
+        if(view.vault_board_extended) {
+            size_t length=strlen(board->info);
+            if(length) {
+                session_impl_queue_text(s,board->info);
+                if(board->info[length-1]!='\n')session_impl_queue_text(s,"\r\n");
+            }
+            session_display_menu_or_notice(s,DISPLAY_GUIDE_FILE_BOARD_OPTIONS,&view);
+        }
+    } else if(page->kind==OPERATION_PAGE_FILE_TEXT) {
         const OperationFileText *file=&page->data.file_text;
         if(file->size<=sizeof(file->text)) {
             char text[OPERATION_FILE_TEXT_BYTES+1];
@@ -604,7 +620,7 @@ void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *pa
             }
             session_display_unavailable(s);
         }
-    }
+    } else session_display_unavailable(s);
 }
 
 int mmm_chat_event(Session *s,const ChatEvent *e) {
@@ -626,6 +642,17 @@ int mmm_chat_event(Session *s,const ChatEvent *e) {
     else if(e->kind!='E')return 0;
     if(!e->replay && e->connection!=s->core.id && (e->kind=='I' || e->kind=='S' || e->kind=='C'))mmm_prompt(s);
     return s->core.active;
+}
+
+void mmm_sysop_call(Session *s,const char *reason) {
+    char local[CHAT_TEXT+3];
+    if(!*reason) {
+        if(!session_display_label(s,DISPLAY_GUIDE_SYSOP_CALL_DEFAULT,local,sizeof(local)) ||
+           !chat_text_valid(local)) { session_display_unavailable(s);return; }
+        reason=local;
+    }
+    if(chat_text_valid(reason))mmm_chat_request(s,'C',0,reason);
+    else mmm_bad_service_command(s);
 }
 
 void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now) {

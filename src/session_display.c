@@ -248,7 +248,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         (screen==DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal!=3))) &&
        (!s->core.user || !s->core.admin))return 0;
     if(screen==DISPLAY_SIGOP_MENU && (!s->core.user || !s->core.sigop))return 0;
-    if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_MANAGEMENT_MENU || screen==DISPLAY_WANI_MANAGE_RESULT) &&
+    if((screen==DISPLAY_HELP_SIGOP || screen==DISPLAY_GUIDE_RT_SIGOP_HELP_LINK || screen==DISPLAY_MANAGEMENT_MENU || screen==DISPLAY_WANI_MANAGE_RESULT) &&
        (!s->core.user || (!s->core.admin && !s->core.sigop)))return 0;
     int ansi_mode=ansi && use_ansi?DISPLAY_ANSI_FULL:DISPLAY_ANSI_OFF;
     if(ansi && !use_ansi && screen==DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
@@ -294,6 +294,19 @@ static int render_plain_notice(const Session *s,Language language,DisplayScreen 
                                .menu={.charset_name=codec}};
     return display_resources_render(resources,screen,&view,text,capacity) ||
            display_resources_render(stock_menus,screen,&view,text,capacity);
+}
+
+/* A label may become a list value or chat payload. Render with no terminal
+ * controls or session data, then remove only the catalog line ending. */
+int session_display_label(const Session *s,DisplayScreen screen,char *text,size_t capacity) {
+    const SessionUiSnapshot ui=session_ui_snapshot(s);
+    if(!ui.menu || ui.secret || s->connection.binary || s->connection.zmodem ||
+       s->connection.door || s->connection.legacy_connector || *s->connection.connector_token ||
+       !render_plain_notice(s,ui.language,screen,NULL,text,capacity))return 0;
+    size_t length=strlen(text);
+    if(length<3 || strcmp(text+length-2,"\r\n"))return 0;
+    text[length-2]=0;
+    return !strpbrk(text,"\r\n\t");
 }
 
 /* Format before RTBBS queues a notice. Its audience policy decides when to

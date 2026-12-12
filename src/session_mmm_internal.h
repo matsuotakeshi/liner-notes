@@ -114,6 +114,7 @@ void mmm_area_prompt(Session *,MmmScreen);
 int mmm_custom_submenu(Session *,MmmScreen);
 int mmm_display_submenu(Session *,DisplayScreen,const DisplayMenuView *);
 void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
+void mmm_sysop_call(Session *,const char *);
 void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
 void mmm_games(Session *s,uint32_t id);
 void mmm_new_page(Session *s,uint32_t cursor);

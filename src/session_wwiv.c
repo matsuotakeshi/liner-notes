@@ -395,9 +395,7 @@ static void main_line(Session *s,WwivCommand c,char *line) {
         else { m->profile_scope=0;m->profile_filter[0]=0;mmm_ui_profile_search(s,0); }
     } else if(wwiv_key(c,"USERS") && !*c.argument && m->profile_next)mmm_ui_profile_search(s,m->profile_next);
     else if(wwiv_key(c,"C") && board_feature_enabled("chat")) {
-        const char *reason=*c.argument?c.argument:"WWIV";
-        if(chat_text_valid(reason))mmm_chat_request(s,'C',0,reason);
-        else mmm_bad_service_command(s);
+        mmm_sysop_call(s,c.argument);
     } else if(wwiv_key(c,"L") && (!*c.argument || (!strcmp(c.argument,"+") && u->log_next))) {
         OperationRequest *q=mmm_request(s,'!');
         if(q) {

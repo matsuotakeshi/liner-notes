@@ -468,6 +468,10 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
+RTBBSのHELP索引末尾は `GUIDE_RT_SIGOP_HELP_LINK`、履歴の空欄・不明な日付・操作者は `GUIDE_RT_HISTORY_EMPTY`、`GUIDE_RT_HISTORY_UNKNOWN_DATE`、`GUIDE_RT_HISTORY_UNKNOWN_ACTOR` で設定できます。保管庫の監査操作名も `ui/rtbbs/<言語>/messages.txt` の `GUIDE_RT_HISTORY_*` にあります。履歴ラベルは短い一行の文字列を指定してください。
+
+MASHの `$` とWWIVの `C` で電文を省略した場合は `GUIDE_SYSOP_CALL_DEFAULT` を使用します。チャットの入力制限に収まる一行の電文を指定してください。MMM系の保管庫の削除結果は `GUIDE_FILE_REMOVED`、設定表示は `GUIDE_FILE_BOARD_SETTINGS` と `GUIDE_FILE_BOARD_OPTIONS` です。共通設定は `common/<言語>/messages.txt`、UI別の上書きは `ui/<UI>/<言語>/messages.txt` に置きます。
+
 RTBBSの管理者ログイン直後のコマンド一覧は `ui/rtbbs/<言語>/menus/login-admin.txt` で編集できます。管理者だけに表示されます。ページ表示中のHELPを `Q` または `/CANCEL` で閉じたときの文面は `GUIDE_RT_HELP_CLOSED`、SYSOP宛メールの編集中に `/SAVE` を選んだときの案内は `GUIDE_RT_SYSOP_MAIL_NO_DRAFT` です。どちらも `ui/rtbbs/<言語>/messages.txt` で上書きできます。
 
 管理者の一斉告知、停止予告、取消、停止開始は `common/<言語>/messages.txt` の `GUIDE_ADMIN_NOTICE`、`GUIDE_SHUTDOWN_NOTICE`、`GUIDE_SHUTDOWN_CANCELLED`、`GUIDE_SHUTDOWN_STOPPING` で設定できます。告知本文は `${NOTICE_TEXT}`、予告秒数は `${NOTICE_SECONDS}` で挿入します。RTBBSの未読・着信件数は `${NOTICE_COUNT}`、未読を含むボード数は `${UNREAD_BOARDS}`、保存下書きの版は `${DRAFT_REVISION}` です。これらの文面、SYSOP宛メールの案内、巡回の終了・中止・次ページなしの案内は `ui/rtbbs/<言語>/messages.txt` にあります。

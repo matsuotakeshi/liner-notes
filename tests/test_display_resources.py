@@ -545,7 +545,8 @@ def check_rtbbs_audit_and_scan(root):
         "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n")
     put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, f"{directory}/messages.txt",
-        "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n")
+        "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n"
+        "GUIDE_RT_HISTORY_VCATEGORY=Moved\nGUIDE_RT_HISTORY_VEDIT=Edited\nGUIDE_RT_HISTORY_EMPTY=unset\n")
     put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
     with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
@@ -587,10 +588,10 @@ def check_rtbbs_audit_and_scan(root):
         assert next_ids and not set(ids).intersection(next_ids), (report, following)
         report += following
         for _ in range(6):
-            if b"Category change [BOX0 -> BOX1]" in report and b"Description edited [- -> -]" in report:
+            if b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report:
                 break
             report += admin.cmd("+")
-        assert b"Category change [BOX0 -> BOX1]" in report and b"Description edited [- -> -]" in report, report
+        assert b"Moved [BOX0 -> BOX1]" in report and b"Edited [unset -> unset]" in report, report
         assert b"confidential description" not in report, report
 
 
@@ -1427,6 +1428,7 @@ def check_rtbbs_three_notices(root):
         directory = f"ui/rtbbs/{lang}"
         put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
         put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
+            f"GUIDE_RT_SIGOP_HELP_LINK=Delegated help {lang}\n"
             f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n"
             f"GUIDE_RT_LOGIN_UNREAD=Boards ${{UNREAD_BOARDS}} articles ${{NOTICE_COUNT}} {lang}\n"
             f"GUIDE_RT_MAIL_NOTICE=Mailbox ${{NOTICE_COUNT}} {lang}\n"
@@ -1447,6 +1449,9 @@ def check_rtbbs_three_notices(root):
                     assert name.encode() in login and ((marker in login) == (name == "operator")), login
                     assert f"Boards 0 articles 0 {lang}".encode() in login, login
                     assert f"Mailbox 0 {lang}".encode() in login, login
+                    client.cmd("PAGER OFF")
+                    help_index = client.cmd("HELP")
+                    assert (f"Delegated help {lang}".encode() in help_index) == (name == "operator"), help_index
                     if name == "operator":
                         continue
                     client.cmd("PAGER SIZE 80 7")
@@ -1465,6 +1470,55 @@ def check_rtbbs_three_notices(root):
                     reply = client.cmd("SYSOPMAIL second")
                     assert f"Please wait {lang}".encode() in reply, reply
     print("PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages")
+
+
+def check_call_and_vault_notices(root):
+    board, members, local, vault = (root / key for key in ("board", "members", "local", "vault"))
+    put(root, "admins", "1\\n")
+    put(root, "payload", "Test payload\\n")
+    put(local, "ui/mash/en/messages.txt", "GUIDE_SYSOP_CALL_DEFAULT=Help at the desk\\n")
+    put(local, "common/en/messages.txt", "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\\n"
+        "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\\n")
+    vaultctl = Path(runtime).with_name("vaultctl")
+    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
+                 ("import", vault, root / "payload", "sample.txt", "fixture")):
+        subprocess.run([vaultctl, *args], check=True, capture_output=True)
+    with closing(Server(runtime, board, members=members)) as server:
+        for name in ("operator", "caller"):
+            with closing(Raw(server.port)) as member:
+                auth(member, name, create=True)
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
+               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mash,ktbbs,erika-k"]
+    with closing(Server(runtime, board, members=members, admins=root / "admins", vault=vault,
+                        menu=True, telnet=True, language="en", options=options)) as server, \\
+            closing(Client(server.port)) as operator, closing(Client(server.port)) as caller:
+        for client, name in ((operator, "operator"), (caller, "caller")):
+            client.until()
+            client.cmd("LOGIN " + name, b"> ")
+            client.cmd(PASSWORD)
+        caller.cmd("UI mash", b"UI preference saved.")
+        caller.until(b"MAIN>> ")
+        assert b"SYSOP notified" in caller.cmd("$", b"MAIN>> ")
+        operator.until(b"Help at the desk")
+        operator.cmd("UI ktbbs", b"UI preference saved.")
+        operator.until(b"MAIN> ")
+        operator.cmd("F", b"File board (? list / 0 back) > ")
+        operator.cmd("", b"FILE> ")
+        report = operator.cmd("H", b"FILE> ")
+        assert b"Library - [all]" in report, report
+        caller.cmd("UI erika-k", b"UI preference saved.")
+        caller.until(b"MAIN> ")
+        caller.cmd("FKILL 1", b"[Y/N]> ")
+        refused = caller.cmd("Y", b"FILE> ")
+        assert b"Removed file" not in refused, refused
+        assert b"sample.txt" in operator.cmd("L", b"FILE> ")
+        operator.cmd("UI erika-k", b"UI preference saved.")
+        operator.until(b"MAIN> ")
+        operator.cmd("FKILL 1", b"[Y/N]> ")
+        receipt = operator.cmd("Y", b"FILE> ")
+        assert b"Removed file #1" in receipt, receipt
+        assert b"sample.txt" not in operator.cmd("FX", b"FILE> ")
+    print("PASS: customized SYSOP call, vault settings and authorized delete receipt")
 
 
 def check_admin_broadcasts(root):
@@ -2473,6 +2527,9 @@ for language, title in (("ja", "RTBBS 主メニュー"), ("en", "RTBBS-style men
 
 with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
     check_admin_broadcasts(Path(folder))
+
+with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
+    check_call_and_vault_notices(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
     check_rtbbs_three_notices(Path(folder))

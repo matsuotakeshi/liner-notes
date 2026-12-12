@@ -403,7 +403,10 @@ DISPLAY_GUIDE_ERIKA_THREAD_END	messages.txt#GUIDE_ERIKA_THREAD_END		―	―	―	
 DISPLAY_GUIDE_ERIKA_THREAD_SCAN	messages.txt#GUIDE_ERIKA_THREAD_SCAN		―	―	―	―	―	―	―	―	―	UI
 DISPLAY_GUIDE_EXPLORATION_SAVED	messages.txt#GUIDE_EXPLORATION_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_FILES_EMPTY	messages.txt#GUIDE_FILES_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_OPTIONS	messages.txt#GUIDE_FILE_BOARD_OPTIONS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_BOARD_SETTINGS	messages.txt#GUIDE_FILE_BOARD_SETTINGS	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_FILE_QUEUE_FULL	messages.txt#GUIDE_FILE_QUEUE_FULL	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_FILE_REMOVED	messages.txt#GUIDE_FILE_REMOVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_FILE_SELECTED	messages.txt#GUIDE_FILE_SELECTED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_INVALID_NUMBER	messages.txt#GUIDE_INVALID_NUMBER	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_KT_BOARDS	messages.txt#GUIDE_KT_BOARDS	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
@@ -488,6 +491,20 @@ DISPLAY_GUIDE_RT_GATEWAY_GUIDE	messages.txt#GUIDE_RT_GATEWAY_GUIDE	session_class
 DISPLAY_GUIDE_RT_GATHER_EDIT	messages.txt#GUIDE_RT_GATHER_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_GATHER_INVALID	messages.txt#GUIDE_RT_GATHER_INVALID	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_HELP_CLOSED	messages.txt#GUIDE_RT_HELP_CLOSED	session_menu.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_EMPTY	messages.txt#GUIDE_RT_HISTORY_EMPTY	session_output.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_TRANSFER	messages.txt#GUIDE_RT_HISTORY_TRANSFER	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_ACTOR	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE	messages.txt#GUIDE_RT_HISTORY_UNKNOWN_DATE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VCANCEL	messages.txt#GUIDE_RT_HISTORY_VCANCEL	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VCATEGORY	messages.txt#GUIDE_RT_HISTORY_VCATEGORY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VDELETE	messages.txt#GUIDE_RT_HISTORY_VDELETE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VEDIT	messages.txt#GUIDE_RT_HISTORY_VEDIT	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VHIDE	messages.txt#GUIDE_RT_HISTORY_VHIDE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VIMPORT	messages.txt#GUIDE_RT_HISTORY_VIMPORT	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VPOLICY	messages.txt#GUIDE_RT_HISTORY_VPOLICY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VPUBLISH	messages.txt#GUIDE_RT_HISTORY_VPUBLISH	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VRESERVE	messages.txt#GUIDE_RT_HISTORY_VRESERVE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_HISTORY_VRESTORE	messages.txt#GUIDE_RT_HISTORY_VRESTORE	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_LOGIN_UNREAD	messages.txt#GUIDE_RT_LOGIN_UNREAD	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_MAIL_ARRIVED	messages.txt#GUIDE_RT_MAIL_ARRIVED	session_display.c, session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_MAIL_DRAFT_NOTICE	messages.txt#GUIDE_RT_MAIL_DRAFT_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
@@ -499,6 +516,7 @@ DISPLAY_GUIDE_RT_NO_UNREAD	messages.txt#GUIDE_RT_NO_UNREAD	session_output.c	UI	�
 DISPLAY_GUIDE_RT_SCAN_END	messages.txt#GUIDE_RT_SCAN_END	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SCAN_STOP	messages.txt#GUIDE_RT_SCAN_STOP	session_menu.c, session_reading.c, session_results.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SIGOPS_HEADER	messages.txt#GUIDE_RT_SIGOPS_HEADER	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_SIGOP_HELP_LINK	messages.txt#GUIDE_RT_SIGOP_HELP_LINK	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SIGOP_ROW	messages.txt#GUIDE_RT_SIGOP_ROW	session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SYSOP_MAIL_EDIT	messages.txt#GUIDE_RT_SYSOP_MAIL_EDIT	session_services.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SYSOP_MAIL_NO_DRAFT	messages.txt#GUIDE_RT_SYSOP_MAIL_NO_DRAFT	session_editor.c	UI	―	―	―	―	―	―	―	―	―
@@ -527,6 +545,7 @@ DISPLAY_GUIDE_SIGNATURE_LIMIT	messages.txt#GUIDE_SIGNATURE_LIMIT	session_mmm.c	�
 DISPLAY_GUIDE_SIGNATURE_MANUAL	messages.txt#GUIDE_SIGNATURE_MANUAL	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SIGNATURE_SAVED	messages.txt#GUIDE_SIGNATURE_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SYSOP_ABSENT	messages.txt#GUIDE_SYSOP_ABSENT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_SYSOP_CALL_DEFAULT	messages.txt#GUIDE_SYSOP_CALL_DEFAULT	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	UI	共通
 DISPLAY_GUIDE_SYSOP_MAIL_SENT	messages.txt#GUIDE_SYSOP_MAIL_SENT	session_erika_k.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_SYSOP_NOTIFIED	messages.txt#GUIDE_SYSOP_NOTIFIED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_TELEGRAMS_OFF	messages.txt#GUIDE_TELEGRAMS_OFF	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

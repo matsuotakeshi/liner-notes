@@ -135,13 +135,17 @@ unavailable:
     session_display_unavailable(s);return 1;
 }
 
+static int history_date(Session *s,uint64_t stamp,char text[80]) {
+    return date_display_local(stamp,text,80) || session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_EMPTY,text,80);
+}
+
 int session_rtbbs_board_history_display(Session *s,const CatalogHistory *history) {
     if(!session_rtbbs_display_available(s) || history->count>DISPLAY_LIST_MAX)return 0;
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][40];
+    char dates[DISPLAY_LIST_MAX][80];
     for(unsigned i=0;i<history->count;i++) {
         const CatalogChange *change=&history->rows[i];
-        if(!date_display_local(change->time,dates[i],sizeof(dates[i])))strcpy(dates[i],"-");
+        if(!history_date(s,change->time,dates[i])) { session_display_unavailable(s);return 1; }
         rows[i]=(DisplayListRow){.id=change->sequence,.parent=change->actor,
             .date=dates[i],.description=change->specification};
     }
@@ -153,17 +157,13 @@ int session_rtbbs_board_history_display(Session *s,const CatalogHistory *history
     return 1;
 }
 
-static void activity_date(uint64_t stamp,char text[40]) {
-    if(!date_display_local(stamp,text,40))strcpy(text,"-");
-}
-
 int session_rtbbs_board_access_display(Session *s,const BoardAccessPage *page) {
     if(!session_rtbbs_display_available(s) || page->count>DISPLAY_LIST_MAX)return 0;
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][40],text[DISPLAY_OUTPUT_MAX];
+    char dates[DISPLAY_LIST_MAX][80],text[DISPLAY_OUTPUT_MAX];
     for(unsigned i=0;i<page->count;i++) {
         const BoardAccessRecord *r=&page->rows[i];
-        activity_date(r->time,dates[i]);
+        if(!history_date(s,r->time,dates[i])) { session_display_unavailable(s);return 1; }
         rows[i]=(DisplayListRow){.number=r->sequence,.id=r->article,.parent=r->user,
             .date=dates[i],.active=r->kind=='P'};
     }
@@ -181,12 +181,12 @@ int session_rtbbs_download_display(Session *s,const OperationPage *page) {
     const DownloadStats *stats=&page->data.download_stats;
     size_t count=history?log->count:stats->count;
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][40],text[DISPLAY_OUTPUT_MAX];
+    char dates[DISPLAY_LIST_MAX][80],text[DISPLAY_OUTPUT_MAX];
     if(count>DISPLAY_LIST_MAX)return 0;
     for(size_t i=0;i<count;i++) {
         if(history) {
             const DownloadHistoryRow *r=&log->rows[i];
-            activity_date(r->at,dates[i]);
+            if(!history_date(s,r->at,dates[i])) { session_display_unavailable(s);return 1; }
             rows[i]=(DisplayListRow){.sequence=r->sequence,.id=r->file,.size=r->size,
                 .author=r->subject,.date=dates[i],.protocol=r->protocol};
         } else rows[i]=(DisplayListRow){.id=stats->rows[i].file,.downloads=stats->rows[i].count};
@@ -204,8 +204,8 @@ int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
     if(!session_rtbbs_display_available(s))return 0;
     if(page->kind==OPERATION_PAGE_USERSTATS) {
         const UserlogReport *stats=&page->data.userlog;
-        char date[40];
-        activity_date(stats->last,date);
+        char date[80];
+        if(!history_date(s,stats->last,date)) { session_display_unavailable(s);return 1; }
         const DisplayActivityView activity={.member=stats->user,.seconds=stats->seconds,.count=stats->logins,.date=date};
         const DisplayListRow row={.activity=&activity};
         session_display_menu_or_notice(s,DISPLAY_ACTIVITY_STATS,&(DisplayMenuView){.row=&row});
@@ -218,18 +218,18 @@ int session_rtbbs_activity_display(Session *s,const OperationPage *page) {
 
     DisplayActivityView activity[DISPLAY_LIST_MAX];
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][2][40];
+    char dates[DISPLAY_LIST_MAX][2][80];
     for(unsigned i=0;i<count;i++) {
         if(table) {
             const UserlogSessionRow *source=&page->data.usertable.rows[i];
-            activity_date(source->login_at,dates[i][0]);
-            activity_date(source->logout_at,dates[i][1]);
+            if(!history_date(s,source->login_at,dates[i][0])) { session_display_unavailable(s);return 1; }
+            if(!history_date(s,source->logout_at,dates[i][1])) { session_display_unavailable(s);return 1; }
             activity[i]=(DisplayActivityView){.connection=source->connection,.member=source->user,
                 .seconds=source->seconds,.count=source->ordinal,.date=dates[i][0],.logout=dates[i][1],
                 .transport=source->transport,.online=source->logout_at==0};
         } else {
             const UserlogRow *source=&page->data.userlog.rows[i];
-            activity_date(source->at,dates[i][0]);
+            if(!history_date(s,source->at,dates[i][0])) { session_display_unavailable(s);return 1; }
             activity[i]=(DisplayActivityView){.id=source->id,.connection=source->connection,.member=source->user,
                 .seconds=source->seconds,.date=dates[i][0],.event=source->kind};
         }
@@ -490,7 +490,13 @@ static void show_rtbbs_help(Session *s,const char *topic,int page,int raw_end) {
     }
     if(id==MSG_HELP_INDEX && (s->core.admin || s->core.sigop)) {
         if(text!=filtered)snprintf(filtered,sizeof(filtered),"%s",text);
-        size_t have=strlen(filtered);snprintf(filtered+have,sizeof(filtered)-have,"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_SIGOP_LINK));text=filtered;
+        size_t have=strlen(filtered);
+        if(session_rtbbs_display_available(s)) {
+            if(!session_display_render(s,DISPLAY_GUIDE_RT_SIGOP_HELP_LINK,!paginate,filtered+have,sizeof(filtered)-have)) {
+                session_display_unavailable(s);return;
+            }
+        } else snprintf(filtered+have,sizeof(filtered)-have,"%s",ui_text(&rtbbs(s)->presentation.ui,MSG_HELP_SIGOP_LINK));
+        text=filtered;
     }
     if(rtbbs(s)->presentation.ui.enabled && paginate) {
         snprintf(rtbbs(s)->presentation.page,sizeof(rtbbs(s)->presentation.page),"%s",text);

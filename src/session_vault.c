@@ -33,6 +33,22 @@ int session_display_vault_detail(Session *s,const VaultQueryDetail *detail,int a
     return session_display_render_menu(s,DISPLAY_FILE_DETAIL,&(DisplayMenuView){.row=&row},ansi,text,capacity);
 }
 
+static DisplayScreen audit_action_label(char action) {
+    switch(action) {
+    case 'F':return DISPLAY_GUIDE_RT_HISTORY_VDELETE;
+    case 'B':return DISPLAY_GUIDE_RT_HISTORY_VPOLICY;
+    case 'E':return DISPLAY_GUIDE_RT_HISTORY_VEDIT;
+    case 'S':return DISPLAY_GUIDE_RT_HISTORY_VRESTORE;
+    case 'A':return DISPLAY_GUIDE_RT_HISTORY_VIMPORT;
+    case 'C':return DISPLAY_GUIDE_RT_HISTORY_VCATEGORY;
+    case 'R':return DISPLAY_GUIDE_RT_HISTORY_VRESERVE;
+    case 'P':return DISPLAY_GUIDE_RT_HISTORY_VPUBLISH;
+    case 'X':return DISPLAY_GUIDE_RT_HISTORY_VCANCEL;
+    case 'Q':return DISPLAY_GUIDE_RT_HISTORY_TRANSFER;
+    default:return DISPLAY_GUIDE_RT_HISTORY_VHIDE;
+    }
+}
+
 static int vault_catalog_display(Session *s,const OperationPage *page,int paginate,char *text,size_t capacity) {
     Ui *ui=&rtbbs(s)->presentation.ui;
     int view;
@@ -40,7 +56,7 @@ static int vault_catalog_display(Session *s,const OperationPage *page,int pagina
     uint32_t next;
     size_t count;
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    char dates[DISPLAY_LIST_MAX][40], labels[DISPLAY_LIST_MAX][80];
+    char dates[DISPLAY_LIST_MAX][80],labels[DISPLAY_LIST_MAX][80],unknown_actor[80]="",empty[80]="";
     switch(page->kind) {
     case OPERATION_PAGE_FILE_BOARDS: {
         const VaultQueryBoards *boards=&page->data.file_boards;
@@ -66,15 +82,22 @@ static int vault_catalog_display(Session *s,const OperationPage *page,int pagina
         view=UI_FILEAUDIT;kind=DISPLAY_VAULT_EVENT_ROWS;count=audit->count;next=audit->next;
         for(size_t i=0;i<count;i++) {
             const VaultEvent *event=&audit->rows[i];
-            const char *label=ui_vault_action_label(ui,event->action);
-            snprintf(labels[i],sizeof(labels[i]),"%.*s",(int)strcspn(label,"\r\n"),label);
             int category=event->action=='C', protocol=event->action=='Q';
+            int unknown=!strcmp(event->actor,"unknown");
+            if(!session_display_label(s,audit_action_label(event->action),labels[i],sizeof(labels[i])) ||
+               (!date_display_local(event->at,dates[i],sizeof(dates[i])) &&
+                !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_DATE,dates[i],sizeof(dates[i]))) ||
+               (unknown && !*unknown_actor &&
+                !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_UNKNOWN_ACTOR,unknown_actor,sizeof(unknown_actor))) ||
+               (((!category && !protocol) || !*event->before || !*event->after) && !*empty &&
+                !session_display_label(s,DISPLAY_GUIDE_RT_HISTORY_EMPTY,empty,sizeof(empty)))) {
+                session_display_unavailable(s);return 1;
+            }
             rows[i]=(DisplayListRow){.number=event->sequence,.id=event->file,.action_label=labels[i],
-                .date=date_display_local(event->at,dates[i],sizeof(dates[i]))?dates[i]:ui_text(ui,MSG_UNKNOWN_DATE),
-                .author=!strcmp(event->actor,"unknown")?ui_text(ui,MSG_VUNKNOWN):event->actor,
+                .date=dates[i],.author=unknown?unknown_actor:event->actor,
                 .category_changed=category,.protocol_changed=protocol,
-                .before=(category || protocol) && *event->before?event->before:"-",
-                .after=(category || protocol) && *event->after?event->after:"-"};
+                .before=(category || protocol) && *event->before?event->before:empty,
+                .after=(category || protocol) && *event->after?event->after:empty};
         }
         break;
     }

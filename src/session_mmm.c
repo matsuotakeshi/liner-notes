@@ -655,10 +655,7 @@ static int mash_command(Session *s,const char *text) {
         }
         break;
     case MASH_SYSOP:
-        if(!*arg)arg=mmm_local(s,"Please contact me.","応答をお願いします。");
-        if(chat_text_valid(arg) && board_feature_enabled("chat")) {
-            mmm_chat_request(s,'C',0,arg);return 1;
-        }
+        if(board_feature_enabled("chat")) { mmm_sysop_call(s,arg);return 1; }
         break;
     case MASH_WIRE: {
         size_t offset=strcspn(arg," \t");
