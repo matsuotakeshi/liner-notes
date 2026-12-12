@@ -40,3 +40,7 @@
 
 - `make test-mmm-input test-session-ui-lifecycle test-mmm-ui test-mmm-services test-web` と、内蔵SSHの `tests/test_ssh_transport.py` が対象。変種固有の操作と、記事・返信・会議・既読・メール・保管庫の共有を確認する。
 - 共通コールバックを更新するときはMMM・MASH両方の番号とキー割当を確認する。ニュースの特殊画面、Door帰還、読み出し時のACLを追う。追加の保存領域や認証経路はない。
+
+## 入会方式の照合（LN-SV-086）
+
+[MMMの調査記録](MMM_MENU_DESIGN.md)と保管されていた Revision 4.0 の利用者資料、上記稼働局・MASH資料の既存記録を照合した。局の構成や一般操作を確認できる範囲に限られ、原版共通のホスト識別子、連番の桁数、入会コマンド、申請画面、確保IDの通知、SYSOP承認手順は確定できなかった。公開マニュアルの一部は再取得できていない。`register` の引数省略と5桁の運用例は[共通会員設定](AUTHENTICATION.md)によるLiner Notesの補完仕様。

@@ -137,3 +137,7 @@ FreeBSDの隔離された検証環境でv0.76を起動し、試用会員でロ�
 ![WebUI home in English](../assets/ui-web-home-en.png)
 
 ![WebUI article in English](../assets/ui-web-article-en.png)
+
+## 入会時のID
+
+[会員登録](accounts.md)では自由IDの局だけ希望IDを指定します。自動発行の局で表示されたIDは、承認待ちでも控えておいてください。詳細申請では案内に沿って項目を入力し、確認の後にパスワードを設定します。登録未完了で確保済みのIDが表示された場合は、再度登録せずSYSOPに連絡します。

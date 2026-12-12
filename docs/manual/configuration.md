@@ -8,6 +8,24 @@
 
 以下は0.77リリース候補の設定例です。**設定例の値と、省略時にコードが採用する既定値は別**の場合があります。パス・ホスト名・会員番号・共有IDを実環境へ置き換えます。秘密情報を公開ファイルへ入れないでください。
 
+## 局共通のログインID
+
+既定の `free` は本人がIDを指定します。全端末UIとWebで同じ設定・会員を使い、UIの選択や方式の変更では既存会員を改名しません。変更前に起動設定と会員データをバックアップし、テスト局で[入会と再ログイン](accounts.md)を確認してからサービス再起動で反映します。
+
+FreeBSD の `/etc/rc.conf` での例です。
+
+```sh
+liner_notes_id_mode="auto"
+liner_notes_id_prefix="ln"
+liner_notes_id_digits="5"
+```
+
+Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` のポート番号より前に `--id-mode auto --id-prefix ln --id-digits 5` を加えます。Solaris は `/etc/liner-notes/solaris.json` の `arguments` 配列の同じ位置に `"--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"` を入れます。[SMF設定検査](install-solaris.md)も行ってください。重複するオプションは置き換えます。
+
+先頭の識別子は英小文字・数字・`_`・`-` の24文字以内です。桁数は1〜8桁の最小幅で、5なら `ln00001` から始まり、`ln99999` の次は `ln100000` です。初回のみ別名にするには空の会員データで `liner_notes_id_first="operator"` または `--id-first operator` を指定します。管理権限は別途設定します。この場合、次の候補は `ln00002` です。
+
+承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
+
 ## 日時・外部文書・機能選択
 
 本体のtimezone既定はUTC、設定例でAsia/Tokyoを選択できます。日付検索は設定TZの午前0時、時間帯挨拶と誕生日もそのTZです。Webの時間帯メッセージはweb.timezone（既定Asia/Tokyo）で独立します。保存の時刻値をローカル時刻に書き換える操作ではありません。
