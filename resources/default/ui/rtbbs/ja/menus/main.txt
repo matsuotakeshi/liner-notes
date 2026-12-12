@@ -9,7 +9,7 @@
   \ 接続者メモ     # 自分の状態        SYSOPMAIL 題名
   LINECONF 一行会議
  [書く・設定]
-  E 共通エディタ   I 個人設定          A 入会・登録
+  E 共通エディタ   I 個人設定          @IF REGISTRATION_CLOSED@入会受付停止中@ELSE@A 入会・登録@ENDIF@
   LOGIN 名前 / LOGOUT / PASSWD / ACCOUNT
   CHECK ARTICLES / MAIL / FILES     前回確認後の新着
   LANG LIST / LANG TAG / PAGER ON|OFF / MENUMODE BEGINNER|STANDARD|EXPERT
@@ -34,4 +34,4 @@ SIGOP ボード番号 会員番号|NONE / SIGOPS / RESETPASS 会員番号（新�
   BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
   AUTHOR / BOARDGUEST
 @ENDIF@------------------------------------------------------------
-  初めて：A 登録 → B 掲示板 → 番号 → E 投稿
+@IF REGISTRATION_CLOSED@  登録済みの方は LOGIN 会員ID@ELSE@  初めて：A 登録 → B 掲示板 → 番号 → E 投稿@ENDIF@

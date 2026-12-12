@@ -9,7 +9,7 @@
   \ Memo            # Account        SYSOPMAIL title
   LINECONF Line conference
  [Write and settings]
-  E Shared editor   I Settings       A Register / apply
+  E Shared editor   I Settings       @IF REGISTRATION_CLOSED@Registration closed@ELSE@A Register / apply@ENDIF@
   LOGIN name / LOGOUT / PASSWD / ACCOUNT
   CHECK ARTICLES / MAIL / FILES     New since last check
   LANG LIST / LANG TAG / PAGER ON|OFF / MENUMODE BEGINNER|STANDARD|EXPERT
@@ -34,4 +34,4 @@ SIGOP board member|NONE / SIGOPS / RESETPASS member (hidden password prompts)
   BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
   AUTHOR / BOARDGUEST
 @ENDIF@------------------------------------------------------------
-  First visit: A register / B boards / number / E post.
+@IF REGISTRATION_CLOSED@  Existing members: LOGIN name@ELSE@  First visit: A register / B boards / number / E post.@ENDIF@

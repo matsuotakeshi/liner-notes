@@ -1,8 +1,8 @@
 """Registration receipts over actual terminal sessions and the legacy line protocol."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import argparse
 from pathlib import Path
-import sys
 import tempfile
 
 from test_board import Server
@@ -27,29 +27,79 @@ def terminal(binary, root, ui, options, lang="en"):
                   language=lang, options=["--ui-default", ui, "--ui-allow", ui, *options])
 
 
-def signup(server, command, gate, marker):
+def signup(server, command, gate, marker, capture=None):
     with closing(Client(server.port)) as client:
         client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
-        client.until(gate)
+        welcome = client.until(gate)
         client.send((command + "\r\n" + PASSWORD + "\r\n").encode())
         response = client.until(marker)
+        if capture:
+            # Only synthetic, decoded text through the complete receipt line.
+            # Never save a wire transcript, password or authenticated menu.
+            response += client.until(b"\r\n")
+            screen = welcome + response
+            if PASSWORD.encode() in screen:
+                raise AssertionError("Registration output contains secret input")
+            screen.decode("utf8", errors="strict")
+            capture.write_bytes(screen)
         assert PASSWORD.encode() not in response
         return response
 
 
-def profiles(binary, root):
+def profiles(binary, root, language, output):
+    ja = language == "ja"
     for number, (ui, (command, gate)) in enumerate(UI.items(), 1):
         for approval in (False, True):
-            print("Registration:", ui, "approval" if approval else "open", flush=True)
+            mode = "approval" if approval else "open"
+            print("Registration:", ui, language, mode, flush=True)
+            if ja and ui == "wani-bbs":
+                gate = "ログイン> ".encode()
             login = f"ln{2 * number - 1 + approval:05d}".encode()
             target = b"Keep your ID " if approval else b"Your ID is "
-            options = AUTO + ["--registration", "approval" if approval else "open"]
-            with closing(terminal(binary, root, ui, options)) as server:
-                result = signup(server, command, gate, target + login)
-                assert b"assigned automatically" in result, ui
+            if ja:
+                target = ("会員ID " if approval else "会員IDは ").encode()
+            options = AUTO + ["--registration", mode]
+            capture = output / f"{ui}-{language}-{mode}.txt" if output else None
+            with closing(terminal(binary, root, ui, options, language)) as server:
+                result = signup(server, command, gate, target + login, capture)
+                assert ("自動発行".encode() if ja else b"assigned automatically") in result, ui
                 if approval:
-                    assert b"Application received" in result and b"Registration complete" not in result
-    print("PASS ten UIs: no requested ID, open and pending receipts")
+                    assert ("申請を受け付けました".encode() if ja else b"Application received") in result
+                    assert ("登録完了".encode() if ja else b"Registration complete") not in result
+    print("PASS ten UIs: no requested ID, open and pending receipts", language)
+
+
+def station_guides(binary, root):
+    standard = Path(__file__).resolve().parents[1] / "resources/default"
+    for language in ("ja", "en"):
+        ja = language == "ja"
+        closed = "入会受付停止中".encode() if ja else b"Registration closed"
+        register = "A 入会・登録".encode() if ja else b"A Register / apply"
+        for mode in ("free", "auto", "closed"):
+            options = ["--display-dir", str(standard)]
+            if mode != "free":
+                options.extend(AUTO)
+            if mode == "closed":
+                options.extend(["--registration", "closed"])
+            with closing(terminal(binary, root, "rtbbs", options, language)) as server, closing(Client(server.port)) as c:
+                c.until()
+                menu = c.cmd("MENU")
+                assert (register in menu) == (mode != "closed")
+                assert (closed in menu) == (mode == "closed")
+                help_text = c.cmd("HELP ACCOUNT")
+                assert b"u000001" not in help_text
+                assert (("REGISTER 名前".encode() if ja else b"REGISTER name") in help_text) == (mode == "free")
+                assert (("自動発行".encode() if ja else b"assigned automatically") in help_text) == (mode == "auto")
+                if mode == "closed":
+                    assert ("入会受付を停止".encode() if ja else b"Registration is closed") in c.cmd("A")
+        legacy = root / "help" / language
+        legacy.mkdir(parents=True)
+        (legacy / "account.txt").write_text("Station account guide\n", encoding="utf8")
+        with closing(terminal(binary, root, "rtbbs", [*AUTO, "--display-dir", str(standard),
+                              "--help-dir", str(legacy.parent)], language)) as server, closing(Client(server.port)) as c:
+            c.until()
+            assert b"Station account guide" in c.cmd("HELP ACCOUNT")
+    print("PASS RTBBS registration guides: free, automatic, closed and explicit station help")
 
 
 def lifecycle(binary, root):
@@ -109,7 +159,16 @@ def lifecycle(binary, root):
 
 
 if __name__ == "__main__":
-    runtime = str(Path(sys.argv[1]).resolve())
-    for check in (profiles, lifecycle):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("runtime", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    runtime = str(args.runtime.resolve())
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
+    for lang in ("en", "ja"):
+        with tempfile.TemporaryDirectory() as folder:
+            profiles(runtime, Path(folder), lang, args.output)
+    for check in (station_guides, lifecycle):
         with tempfile.TemporaryDirectory() as folder:
             check(runtime, Path(folder))
