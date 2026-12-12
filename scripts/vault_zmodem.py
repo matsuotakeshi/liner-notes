@@ -4,6 +4,7 @@ The C BBS and its stores are accessed only through a normal member connection.
 The ZMODEM process receives no BBS password, socket or store directory.
 """
 import argparse
+import copy
 import getpass
 import hashlib
 import importlib.util
@@ -146,6 +147,13 @@ def runtime_receive(connection,engine,host,port,user,spool_root,input_fd=0,outpu
             batch=saved['batch']
         if data.is_symlink() or not data.is_dir():raise TransferFailure('Invalid staging directory')
         if not saved['received']:
+            # A disconnected helper may die before TemporaryDirectory exits.
+            # Keep this attempt's journal with its locked transfer, outside
+            # data/ so it can never become a payload or a resume receipt.
+            # Other users' scratch areas must survive our publication cleanup.
+            if isinstance(engine, ZmodemProcess) and engine.protocol == 'z':
+                engine = copy.copy(engine)
+                engine.scratch_directory = work.resolve()
             try:
                 if batch:
                     sources=(engine.receive_many_resume if resume else engine.receive_many)(data,input_fd,output_fd,authorize)

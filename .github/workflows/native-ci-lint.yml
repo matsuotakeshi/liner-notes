@@ -21,6 +21,8 @@ on:
       - "tests/test_zmodem_batch_resume.py"
       - "tests/test_zmodem_cleanup_wait.py"
       - "scripts/zmodem_connector.py"
+      - "scripts/vault_zmodem.py"
+      - "tests/test_zmodem_recovery.py"
       - "scripts/zmodem_host.py"
       - "src/session_big_model.c"
       - "ci/freebsd_package_lease.py"
