@@ -124,7 +124,7 @@ DebianとRockyも `scope=debian` と `scope=rocky` で個別に選べます。
 全局更新は従来の `scope=all` として残します。単独配備の署名許可は他局では使えません。
 リリースsetの全検査は維持し、CDから再ビルドやnative workflowを起動しません。
 CI親機を本番SSHの中継にせず、既存hosted runner・専用資格情報・固定host keyを使用します。
-手順と初回未確認事項は[バージョンアップ](docs/manual/upgrade.md)を参照してください。
+手順と局ごとの導入・復旧条件は[バージョンアップ](docs/manual/upgrade.md)、旧設計の適用時期と再試行試験の範囲は[CI/CDの現行手順と保存資料](docs/development/release-ci/README.md)を参照してください。
 
 原則としてCI生成物をリリース候補にします。pkg/RPM/DEBごとにソースコミットSHA、版、SHA-256を関連付け、同一ソースの成果物であることを検証します。FreeBSD pkgのOriginは **`comms/liner-notes`** を維持します。個別ビルドの成果物へ無断で差し替えません。
 

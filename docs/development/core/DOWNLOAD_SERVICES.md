@@ -59,12 +59,12 @@ is reused; no schema, IDs, payload files, retention transaction or limits change
 ## Receipt persistence and retention retries (LN-SV-001)
 
 The worker checks the receipt and reserves both in-memory arrays before
-appending to `LNDOWN01›. After sync, publishing the validated row requires no
+appending to `LNDOWN01`. After sync, publishing the validated row requires no
 allocation. A failed append does not mark the live ticket recorded. An uncertain
 write disables the journal until recovery, as before.
 
 The worker marks the ticket recorded **before** running retention. A failed
-cleanup returns a storage error and no completion result. Repeating `FILEDONE›
+cleanup returns a storage error and no completion result. Repeating `FILEDONE`
 with that live ticket rechecks subject, capability, current ACL and file,
 byte count, digest and guard. Only cleanup runs again. Another completion can
 rotate the retained history without causing this ticket to be counted twice.

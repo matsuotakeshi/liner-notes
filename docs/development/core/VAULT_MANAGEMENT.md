@@ -85,7 +85,7 @@ the later COPY or ASCII events must preserve the payload for reconciliation.
 The original entry remains untouched. After a deletion event, retrying reclaim
 requires current authorization and does not append another tombstone.
 
-`tests/test_vault_core.c› interrupts authorization on both sides of the
+`tests/test_vault_core.c` interrupts authorization on both sides of the
 publication boundary, reopens the vault, simulates a non-regular payload
 during deletion and checks restricted recovery and a single deletion record.
 This does not simulate a torn journal or repair missing files.

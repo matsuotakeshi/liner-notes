@@ -222,6 +222,31 @@ class Deployment(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_host(self.doc, self.auth, policy.TARGETS[1], failed)
 
+    def test_repeated_rollout_after_midway_failure_rechecks_first_and_blocks_failed_host(self):
+        hosts = self.fixtures('health-after')
+        first, failed, later = (hosts[target] for target in policy.TARGETS)
+
+        def apply(target, doc, auth):
+            return apply_host(doc, auth, target, hosts[target])
+
+        with self.assertRaises(ValueError):
+            rollout(self.doc, self.auth, apply, dry_run=False)
+        original = failed.load_state('')
+        self.assertEqual(original['result'], 'planned-restore-required')
+        self.assertEqual(original['approval']['run_id'], 100)
+        calls = list(failed.calls)
+        failed.failure = None
+        # A fresh approval for the same release cannot clear the recovery hold.
+        auth = policy.authorization(self.doc, 101, 1, 34602508)
+        with self.assertRaisesRegex(ValueError, 'planned restore/recovery required'):
+            rollout(self.doc, auth, apply, dry_run=False)
+        self.assertEqual(first.calls.count('install'), 1)
+        self.assertEqual(first.calls.count('health-after'), 2)
+        self.assertEqual(failed.calls, calls)
+        self.assertEqual(failed.load_state(''), original)
+        self.assertEqual((failed.path / 'service').read_text(), 'stopped')
+        self.assertEqual(later.calls, [])
+
     def test_backup_failure_prevents_install(self):
         host = Fixture(self.base / 'host', policy.TARGETS[0], 'backup')
         with self.assertRaises(ValueError):
