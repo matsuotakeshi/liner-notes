@@ -1,0 +1,130 @@
+"""Offline upgrade rehearsal using two independently built BBS releases."""
+import argparse
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+from test_board import Server, post, read
+from test_mail import send, read as read_mail
+from test_members import auth
+from test_runtime import Client
+from test_stage58 import cmd
+
+ROOT = Path(__file__).resolve().parents[1]
+MODES = {"journal": None, "sqlite": "--database", "structured": "--database-structured"}
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def hashes(root):
+    return {str(p.relative_to(root)): digest(p) for p in root.rglob("*") if p.is_file()}
+
+
+def maintenance(release, *args):
+    subprocess.run([sys.executable, "-B", str(release / "scripts/maintenance.py"), *map(str, args)],
+                   cwd=release, check=True, timeout=90, stdout=subprocess.DEVNULL,
+                   env={**os.environ, "LINER_NOTES_TOOLS_DIR": str(release)})
+
+
+@contextmanager
+def station(release, data, mode):
+    options = ["--ui-policy", "MEMBERS", "--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"]
+    if MODES[mode]:
+        options.extend([MODES[mode], str(data / "liner.sqlite")])
+    with closing(Server(str(release / "runtime"), data / "notes", members=data / "members",
+                        bind="127.0.0.1", options=options)) as server:
+        with closing(Client(server.port)) as client:
+            yield server, client
+
+
+def backup(release, data, mode, archive):
+    args = ["--root", data, "--board", "notes", "--members", "members"]
+    if MODES[mode]:
+        maintenance(release, "db-backup", *args, "--database", data / "liner.sqlite", archive)
+    else:
+        maintenance(release, "backup", *args, archive)
+        maintenance(release, "verify", archive)
+
+
+def restore(release, archive, mode, target):
+    maintenance(release, "db-restore" if MODES[mode] else "restore", archive, target)
+    if MODES[mode]:
+        with closing(sqlite3.connect((target / "liner.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+            assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+            assert not db.execute("PRAGMA foreign_key_check").fetchall()
+            assert db.execute("SELECT profile FROM ui_preferences WHERE user=1").fetchone() == ("rtbbs",)
+
+
+def original_content(client):
+    auth(client, "ln00001")
+    assert read(client, 1) == (0, "旧版の親記事", "original body\r\n")
+    assert read(client, 2) == (1, "old reply", "以前の返信\r\n")
+    assert b"private original" in read_mail(client, 1)
+    assert cmd(client, "0") == b"MAIL CLOSED"
+
+
+def rehearsal(previous, work, mode):
+    source, candidate, rollback = work / "old", work / "updated", work / "rollback"
+    source.mkdir(mode=0o700)
+    before, after = work / "before.tar.gz", work / "after.tar.gz"
+    with station(previous, source, mode) as (_, client):
+        auth(client, "ln00001", create=True)
+        assert cmd(client, "UI RTBBS") == b"UI PREF SAVED rtbbs"
+        assert post(client, "旧版の親記事", "original body") == 1
+        assert post(client, "old reply", "以前の返信", 1) == 2
+        assert send(client, "ln00001", "old mail", "private original") == 1
+    saved = hashes(source)
+    backup(previous, source, mode, before)
+    frozen = digest(before)
+    # Both paths start with the very same pre-upgrade archive. Never run
+    # the old program on data already written by the new one.
+    restore(ROOT, before, mode, candidate)
+    with station(ROOT, candidate, mode) as (server, client):
+        original_content(client)
+        assert post(client, "new reply", "更新後の返信", 2) == 3
+        assert send(client, "ln00001", "new mail", "private after upgrade") == 2
+        with closing(Client(server.port)) as other:
+            auth(other, "ln00002", create=True)
+    backup(ROOT, candidate, mode, after)
+    restored = work / "restored"
+    restore(ROOT, after, mode, restored)
+    with station(ROOT, restored, mode) as (server, client):
+        original_content(client)
+        assert read(client, 3) == (2, "new reply", "更新後の返信\r\n")
+        assert b"private after upgrade" in read_mail(client, 2)
+        with closing(Client(server.port)) as other:
+            auth(other, "ln00002")
+    restore(previous, before, mode, rollback)
+    with station(previous, rollback, mode) as (_, client):
+        original_content(client)
+        # New records must not have leaked into the rollback copy.
+        assert post(client, "rollback", "restored prior state", 1) == 3
+        assert send(client, "ln00001", "rollback", "prior mailbox") == 2
+    assert digest(before) == frozen and hashes(source) == saved
+    print("PASS previous release", mode, "ID, articles, replies, mail, upgrade, restore and rollback", flush=True)
+    return dict(storage=mode, original_unchanged=True, login=True, articles=True, mail=True,
+                next_id=True, candidate_restore=True, previous_restore=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("previous", type=Path)
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    previous = args.previous.resolve(strict=True)
+    if not __debug__ or not os.geteuid() or (previous / "runtime").samefile(ROOT / "runtime"):
+        parser.error("Use separate builds and a non-root account with assertions enabled")
+    results = []
+    for mode in MODES:
+        with tempfile.TemporaryDirectory(prefix="ln-previous-") as directory:
+            results.append(rehearsal(previous, Path(directory), mode))
+    if args.report:
+        args.report.write_text(json.dumps(results, indent=2) + "\n", encoding="utf8")
