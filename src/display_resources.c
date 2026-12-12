@@ -1214,11 +1214,11 @@ static int valid_panel(const char *root,const char *path,const char *data,size_t
 
 
 static int load_resource(DisplayResources *catalog,const char *root,const char *directory,
-                         size_t layer,size_t ui,size_t lang,DisplayScreen screen,int stock_only) {
+                         size_t layer,size_t ui,size_t lang,DisplayScreen screen,int stock_only,const char *catalog_file) {
     int messages=files[screen]==NULL;
     char relative[128],bytes[DISPLAY_SOURCE_MAX+1];
     int n=snprintf(relative,sizeof(relative),"%s/%s/%s",directory,catalog->languages[lang].code,
-                   messages?"messages.txt":files[screen]);
+                   messages?catalog_file:files[screen]);
     if(n<0 || (size_t)n>=sizeof(relative))return 0;
     size_t length=0;
     int read=read_resource(root,relative,bytes,&length);
@@ -1517,9 +1517,11 @@ static int load_catalog(DisplayResources **out,const char *standard,const char *
                     const char *name=ui==ui_count?"common":uis[ui];
                     int shared=stock_only && ui<ui_count && shared_stock_menu(name,screen);
                     if(stock_only && screen!=DISPLAY_LANGUAGE_CHANGED && !shared && !stock_menu(name,screen))continue;
-                    if(!load_resource(next,roots[layer],directory,layer,ui,lang,screen,stock_only) ||
+                    if(!load_resource(next,roots[layer],directory,layer,ui,lang,screen,stock_only,"messages.txt") ||
+                       (screen==DISPLAY_LANGUAGE_CHANGED && !strcmp(name,"rtbbs") &&
+                        !load_resource(next,roots[layer],directory,layer,ui,lang,screen,stock_only,"errors.txt")) ||
                        (shared && !slot(next,layer,ui,lang,screen)->source &&
-                        !load_resource(next,roots[layer],"common",layer,ui,lang,screen,stock_only))) {
+                        !load_resource(next,roots[layer],"common",layer,ui,lang,screen,stock_only,"messages.txt"))) {
                         display_resources_free(next);
                         return 0;
                     }

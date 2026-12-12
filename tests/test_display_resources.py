@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 
+from display_menu_inventory import guide_names
 from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files
@@ -1414,6 +1415,48 @@ def check_charset_resources(root):
         assert b"Codec preference cleared" in client.cmd("CHARSET RESET")
 
 
+def check_rtbbs_reply_resources(root):
+    for lang in ("ja", "en"):
+        site, board, members = (root / lang / name for name in ("site", "board", "members"))
+        prefix = f"ui/rtbbs/{lang}"
+        put(site, prefix + "/errors.txt", f"GUIDE_RT_ERR_WAIT=Wait range {lang}\n")
+        put(site, prefix + "/messages.txt",
+            f"ERROR_ADMIN=Operator required {lang}\n"
+            f"GUIDE_RT_RESULT_PAGER_SIZE=Resized {lang}\n"
+            f"GUIDE_RT_RESULT_AUTHOR_CHANGED=New owner ${{ROW_PARENT_ID}} / article ${{ITEM_ID}} {lang}\n")
+        with closing(Server(runtime, board, members=members)) as seed:
+            for name in ("operator", "reader"):
+                with closing(Raw(seed.port)) as raw:
+                    auth(raw, name, create=True)
+                    if name == "operator":
+                        article = post(raw, "Authorship", "Original text.")
+        put(root / lang, "admins", "1\n")
+        options = ["--display-local-dir", str(site)]
+        with closing(Server(runtime, board, members=members, admins=root / lang / "admins",
+                            language=lang, menu=True, telnet=True, options=options)) as server:
+            for name in ("operator", "reader"):
+                with closing(Client(server.port)) as client:
+                    client.until()
+                    assert f"Wait range {lang}".encode() in client.cmd("WAIT 0")
+                    assert f"Resized {lang}".encode() in client.cmd("PAGER SIZE 80 24")
+                    client.cmd("LOGIN " + name, b"> ")
+                    client.cmd(PASSWORD)
+                    result = client.cmd(f"AUTHOR {article} 2 CONFIRM")
+                    marker = f"New owner 2 / article {article} {lang}".encode()
+                    if name == "operator":
+                        assert marker in result, result
+                    else:
+                        assert f"Operator required {lang}".encode() in result and marker not in result, result
+            with closing(Client(server.port)) as raw:
+                raw.until()
+                raw.cmd("RAW", b"RAW\r\n")
+                assert b"ERR WAIT 1..5000" in raw.cmd("WAIT 0", b"ERR WAIT 1..5000\r\n")
+                assert b"PAGER SIZE SET" in raw.cmd("PAGER SIZE 80 24", b"PAGER SIZE SET\r\n")
+        put(site, prefix + "/errors.txt", "UNKNOWN_REPLY=bad\n")
+        rejected = validate(["--display-dir", str(defaults), *options])
+        assert rejected.returncode == 2 and b"errors.txt:1:" in rejected.stderr, rejected
+
+
 def check_rtbbs_three_notices(root):
     local, admins = root / "local", root / "admins"
     put(root, "admins", "1\n")
@@ -2453,16 +2496,16 @@ def notice_keys(path):
     return {line.partition("=")[0] for line in path.read_text(encoding="utf-8").splitlines()
             if line.startswith("GUIDE_")}
 
-guide_def = defaults.parents[1] / "src/display_guides.def"
-guide_ids = {"GUIDE_" + line[len("DISPLAY_GUIDE("):-1]
-             for line in guide_def.read_text(encoding="utf-8").splitlines()
-             if line.startswith("DISPLAY_GUIDE(")}
+guide_ids = guide_names()
 seen = set()
-for catalog in defaults.glob("**/en/messages.txt"):
-    en_ids = notice_keys(catalog)
-    assert en_ids == notice_keys(catalog.parent.parent / "ja/messages.txt"), catalog
-    seen.update(en_ids)
+for filename in ("messages.txt", "errors.txt"):
+    for catalog in defaults.glob("**/en/" + filename):
+        en_ids = notice_keys(catalog)
+        assert en_ids == notice_keys(catalog.parent.parent / "ja" / filename), catalog
+        seen.update(en_ids)
 assert guide_ids == seen, sorted(guide_ids ^ seen)
+
+
 def check_custom_panels(root):
     board, members, site = root / "board", root / "members", root / "site"
     with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as raw:
@@ -2538,6 +2581,9 @@ with tempfile.TemporaryDirectory(prefix="ln-admin-broadcast-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
     check_call_and_vault_notices(Path(folder))
+
+with tempfile.TemporaryDirectory(prefix="ln-rtbbs-replies-") as folder:
+    check_rtbbs_reply_resources(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-rtbbs-three-") as folder:
     check_rtbbs_three_notices(Path(folder))

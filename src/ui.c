@@ -9,13 +9,33 @@
 #include <stdlib.h>
 #include <time.h>
 
-typedef struct { char *p; size_t size,used; int ok; } Text;
+typedef struct { char *p; size_t size,used; int ok; UiReplyRenderer render; void *context; } Text;
 const char *ui_text(const Ui *u,MessageId id) { return message_text(u->language,id); }
 static void add(Text *t,const char *format,...) {
     if(!t->ok) return;
     va_list ap; va_start(ap,format); int n=vsnprintf(t->p+t->used,t->size-t->used,format,ap); va_end(ap);
     if(n<0 || (size_t)n>=t->size-t->used) { t->ok=0; return; }
     t->used+=(size_t)n;
+}
+/* The terminal renderer consumes a complete catalog line. Standalone and
+ * connector adapters retain their compiled compatibility presentation. */
+static int render_reply(Text *t,MessageId message,uint32_t item,uint32_t related) {
+    if(!t->render)return 0;
+    if(t->ok) {
+        char *dst=t->p+t->used;
+        if(t->render(t->context,message,item,related,dst,t->size-t->used))
+            t->used+=strlen(dst);
+        else t->ok=0;
+    }
+    return 1;
+}
+static void reply(Text *t,const Ui *ui,MessageId message,uint32_t item,uint32_t related) {
+    const char *stock=ui_text(ui,message);
+    if(t->render && stock[0]=='\r')add(t,"\r\n");
+    if(render_reply(t,message,item,related))return;
+    /* This format always comes from the compiled compatibility catalog. */
+    add(t,stock,item,related);
+    if(!strchr(stock,'\n'))add(t,"\r\n");
 }
 const char *ui_menu(const Ui *u,int admin,int sigop) {
     const char *source=menu_text(u->language);
@@ -46,7 +66,7 @@ void ui_prompt(const Ui *u,uint32_t board,uint32_t article,const char *name,int 
     else if(u->input==UI_POST || u->input==UI_REPLY) snprintf(out,size,ui_text(u,MSG_PROMPT_TITLE),u->input==UI_REPLY?ui_text(u,MSG_REPLY):ui_text(u,MSG_NOTE));
     else snprintf(out,size,ui_text(u,MSG_PROMPT),name,board,u->board_title[0]?" ":"",u->board_title,article);
 }
-static const char *error_text(const Ui *u,const char *p) {
+static int format_error(Text *t,const Ui *u,const char *p) {
     static const struct { const char *wire; MessageId message; } errors[]={
         {"ERR this protocol transfers one file at a time",MSG_ERR_PROTOCOL_SINGLE},
         {"ERR body limit",MSG_ERR_BODY_QUOTA},
@@ -187,9 +207,16 @@ static const char *error_text(const Ui *u,const char *p) {
         {"ERR vault syntax",MSG_ERR_VAULT_SYNTAX}, {"ERR vault storage",MSG_ERR_VAULT_STORAGE},
         {"ERR binary negotiation",MSG_ERR_BINARY_NEGOTIATION}, {"ERR vault client",MSG_ERR_VAULT_CLIENT}, {"ERR vault limit",MSG_ERR_VAULT_LIMIT}
     };
-    for(size_t i=0;i<sizeof(errors)/sizeof(errors[0]);i++) if(!strcmp(p,errors[i].wire)) return ui_text(u,errors[i].message);
-    if(!strncmp(p,"ERR application storage; account ",strlen("ERR application storage; account ")))return ui_text(u,MSG_ERR_APPLICATION_STORAGE);
-    return NULL;
+    for(size_t i=0;i<sizeof(errors)/sizeof(errors[0]);i++) {
+        if(strcmp(p,errors[i].wire) &&
+           !(errors[i].message==MSG_ERR_APPLICATION_STORAGE &&
+             !strncmp(p,"ERR application storage; account ",strlen("ERR application storage; account "))))continue;
+        add(t,"\r\n");
+        if(!render_reply(t,errors[i].message,0,0))
+            add(t,"%s\r\n",ui_text(u,errors[i].message));
+        return 1;
+    }
+    return 0;
 }
 static void report_stamp(unsigned long long value,char out[40]) {
     time_t at=(time_t)value;struct tm tm;
@@ -202,10 +229,10 @@ static void report_stamp(unsigned long long value,char out[40]) {
 }
 static int report_format(Ui *u,const char *wire,Text *t) {
     unsigned id,connection,user,file,bytes;unsigned long long value,elapsed,at;char stamp[40],subject[80],protocol[12],kind;int used=0;
-    if(!strcmp(wire,"MENU MODE SAVED\r\n") || !strcmp(wire,"MENU MODE CHANGED\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"メニューの案内量を変更しました。\r\n":"Menu guidance changed.\r\n");return 1; }
-    if(!strcmp(wire,"BOARD GUEST SAVED\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"ゲスト投稿設定を保存しました。\r\n":"Guest posting setting saved.\r\n");return 1; }
+    if(!strcmp(wire,"MENU MODE SAVED\r\n") || !strcmp(wire,"MENU MODE CHANGED\r\n")) { reply(t,u,MSG_MENU_MODE_CHANGED,0,0);return 1; }
+    if(!strcmp(wire,"BOARD GUEST SAVED\r\n")) { reply(t,u,MSG_BOARD_GUEST_SAVED,0,0);return 1; }
     if(!strcmp(wire,"BOARD TREE DELETED\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"ボードと配下を削除し、記事を取り消しました。\r\n":"Board tree deleted; articles withdrawn.\r\n");return 1; }
-    if(sscanf(wire,"AUTHOR CHANGED %u %u",&id,&user)==2) { add(t,u->language==LANGUAGE_JA?"記事 %u の投稿者を会員 %u に変更しました。\r\n":"Article %u author changed to member %u.\r\n",id,user);return 1; }
+    if(sscanf(wire,"AUTHOR CHANGED %u %u",&id,&user)==2) { reply(t,u,MSG_AUTHOR_CHANGED,id,user);return 1; }
     if(!strncmp(wire,"GUEST HANDLE ",13)) { add(t,u->language==LANGUAGE_JA?"接続中ハンドル: %s":"Connection handle: %s",wire+13);return 1; }
     if(!strncmp(wire,"GAMES\r\n",7)) {
         add(t,"%s",u->language==LANGUAGE_JA?"外部ゲーム（ゲームメニューでは番号、直接起動は DOOR 番号）\r\n":"Native games (number in game menu; DOOR id for direct launch)\r\n");
@@ -213,11 +240,11 @@ static int report_format(Ui *u,const char *wire,Text *t) {
         const char *p=wire+7;while(!strncmp(p,"GAME ",5)) { unsigned game,seconds;int n=0;if(sscanf(p,"GAME %u %u %n",&game,&seconds,&n)!=2)break;const char *end=strstr(p+n,"\r\n");if(!end)break;add(t,u->language==LANGUAGE_JA?"%u: %.*s（制限 %u 秒）\r\n":"%u: %.*s (limit %u seconds)\r\n",game,(int)(end-p-n),p+n,seconds);p=end+2; }
         return 1;
     }
-    if(!strcmp(wire,"DOCUMENT EDIT\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"文章を編集します。/SAVE で保存、/CANCEL で中止。\r\n":"Edit document. /SAVE to save; /CANCEL to cancel.\r\n");return 1; }
-    if(!strcmp(wire,"BUFFER IMPORTED\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"共通編集バッファを取り込みました。\r\n":"Shared editing buffer imported.\r\n");return 1; }
-    if(!strcmp(wire,"GROUP MOVED\r\n")) { add(t,"%s",u->language==LANGUAGE_JA?"グループ所属を移しました。ボードの権限設定は別途変更してください。\r\n":"Group memberships moved. Update board access rules separately.\r\n");return 1; }
-    if(sscanf(wire,"FILE OWNER CHANGED %u",&id)==1) { add(t,u->language==LANGUAGE_JA?"ファイル %u の登録者を変更しました。\r\n":"Changed owner of file %u.\r\n",id);return 1; }
-    if(sscanf(wire,"FILE ATTRIBUTE CHANGED %u",&id)==1) { add(t,u->language==LANGUAGE_JA?"ファイル %u のテキスト属性を変更しました。\r\n":"Changed text attribute of file %u.\r\n",id);return 1; }
+    if(!strcmp(wire,"DOCUMENT EDIT\r\n")) { reply(t,u,MSG_DOCUMENT_EDIT_STARTED,0,0);return 1; }
+    if(!strcmp(wire,"BUFFER IMPORTED\r\n")) { reply(t,u,MSG_SHARED_BUFFER_IMPORTED,0,0);return 1; }
+    if(!strcmp(wire,"GROUP MOVED\r\n")) { reply(t,u,MSG_GROUP_MOVED,0,0);return 1; }
+    if(sscanf(wire,"FILE OWNER CHANGED %u",&id)==1) { reply(t,u,MSG_FILE_OWNER_CHANGED,id,0);return 1; }
+    if(sscanf(wire,"FILE ATTRIBUTE CHANGED %u",&id)==1) { reply(t,u,MSG_FILE_ATTRIBUTE_CHANGED,id,0);return 1; }
     if(sscanf(wire,"FILETEXT %u %u",&id,&bytes)==2) {
         const char *body=strstr(wire,"\r\n"),*end=NULL,*next=wire;while((next=strstr(next,"\r\nEND TEXT NEXT "))!=NULL) { end=next;next+=2; }
         if(body && end && end>=body+2) { add(t,u->language==LANGUAGE_JA?"ファイル %u（位置 %u バイト）\r\n":"File %u (byte offset %u)\r\n",id,bytes);add(t,"%.*s\r\n",(int)(end-(body+2)),body+2);if(sscanf(end+2,"END TEXT NEXT %u",&id)==1 && id)add(t,ui_text(u,MSG_REPORT_NEXT),id);return 1; }
@@ -225,14 +252,14 @@ static int report_format(Ui *u,const char *wire,Text *t) {
     if(!strcmp(wire,"BOARD OPTIONS SAVED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_OPTIONS_SAVED));return 1; }
     if(!strcmp(wire,"BOARD PASSWORD SAVED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_PASSWORD_SAVED));return 1; }
     if(!strcmp(wire,"BOARD PASSWORD\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_PASSWORD_PROMPT));return 1; }
-    if(!strcmp(wire,"BOARD INFO EDIT\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_INFO_EDIT));return 1; }
+    if(!strcmp(wire,"BOARD INFO EDIT\r\n")) { reply(t,u,MSG_BOARD_INFO_EDIT,0,0);return 1; }
     if(!strcmp(wire,"BOARD INFO SAVED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_INFO_SAVED));return 1; }
-    if(!strcmp(wire,"ARTICLE IMPORTED TO BUFFER\r\n")) { add(t,"%s",ui_text(u,MSG_ARTICLE_IMPORTED));return 1; }
+    if(!strcmp(wire,"ARTICLE IMPORTED TO BUFFER\r\n")) { reply(t,u,MSG_ARTICLE_IMPORTED,0,0);return 1; }
     if(!strcmp(wire,"BOARD DELETED\r\n")) { add(t,"%s",ui_text(u,MSG_BOARD_DELETED));return 1; }
 
     if(!strncmp(wire,"BOARDOPTIONS ",13)) { add(t,ui_text(u,MSG_BOARD_OPTIONS),wire+13);return 1; }
-    if(sscanf(wire,"THREAD MOVED %u %u",&id,&user)==2) { add(t,ui_text(u,MSG_THREAD_MOVED),id,user);return 1; }
-    if(sscanf(wire,"POST SAVED LOG FAILED %u",&id)==1) { add(t,ui_text(u,MSG_POST_LOG_FAILED),id);return 1; }
+    if(sscanf(wire,"THREAD MOVED %u %u",&id,&user)==2) { reply(t,u,MSG_THREAD_MOVED,id,user);return 1; }
+    if(sscanf(wire,"POST SAVED LOG FAILED %u",&id)==1) { reply(t,u,MSG_POST_LOG_FAILED,id,0);return 1; }
     if(sscanf(wire,"BOARDACCESS %u",&id)==1) {
         add(t,ui_text(u,MSG_BOARD_ACCESS),id);const char *p=strstr(wire,"\r\n");if(p)p+=2;
         while(p && *p) { unsigned row,article,actor;char action;unsigned long long when;
@@ -241,15 +268,15 @@ static int report_format(Ui *u,const char *wire,Text *t) {
             p=strstr(p,"\r\n");if(p)p+=2;
         }return 1;
     }
-    if(sscanf(wire,"PASSWORD RESET %u",&id)==1) { add(t,ui_text(u,MSG_PASSWORD_RESET),id);return 1; }
-    if(sscanf(wire,"SIGOP SET %u %u",&id,&user)==2) { add(t,ui_text(u,MSG_SIGOP_SET),id,user);return 1; }
+    if(sscanf(wire,"PASSWORD RESET %u",&id)==1) { reply(t,u,MSG_PASSWORD_RESET,id,0);return 1; }
+    if(sscanf(wire,"SIGOP SET %u %u",&id,&user)==2) { reply(t,u,MSG_SIGOP_SET,id,user);return 1; }
     if(!strncmp(wire,"SIGOPS\r\n",8)) {
         add(t,"%s",ui_text(u,MSG_SIGOPS_HEADER));const char *p=wire+8;
         while(*p) { if(sscanf(p,"SIGOP %u %u",&id,&user)==2)add(t,ui_text(u,MSG_SIGOP_ROW),id,user);const char *end=strstr(p,"\r\n");if(!end)break;p=end+2; }
         return 1;
     }
-    if(sscanf(wire,"BOARD UPDATED %u",&id)==1) { add(t,ui_text(u,MSG_BOARD_UPDATED),id);return 1; }
-    if(!strncmp(wire,"FILEBOARD UPDATED",17)) { add(t,"%s",ui_text(u,MSG_FILEBOARD_UPDATED));return 1; }
+    if(sscanf(wire,"BOARD UPDATED %u",&id)==1) { reply(t,u,MSG_BOARD_UPDATED,id,0);return 1; }
+    if(!strncmp(wire,"FILEBOARD UPDATED",17)) { reply(t,u,MSG_FILEBOARD_UPDATED,0,0);return 1; }
     if(!strncmp(wire,"FILEBOARDSETTING ",17)) { add(t,ui_text(u,MSG_FILEBOARD_SETTING),wire+17);return 1; }
     if(!strncmp(wire,"BOARDSETTING ",13)) { add(t,ui_text(u,MSG_BOARD_SETTING),wire+13);return 1; }
     if(sscanf(wire,"USERSTATS %u LOGINS %llu SECONDS %llu LAST %llu",&user,&value,&elapsed,&at)==4) {
@@ -300,25 +327,25 @@ const char *ui_vault_action_label(const Ui *ui,char action) {
     }
 }
 
-int ui_format(Ui *u,const char *wire,char *out,size_t size) {
-    Text t={out,size,0,1}; if(!size) return 0; out[0]=0;
+int ui_format(Ui *u,const char *wire,char *out,size_t size,UiReplyRenderer render,void *context) {
+    Text t={out,size,0,1,render,context}; if(!size) return 0; out[0]=0;
     char first[1024]; size_t n=strcspn(wire,"\r\n"); if(n>=sizeof(first)) n=sizeof(first)-1;
     memcpy(first,wire,n); first[n]=0;
     if(!strncmp(first,"ERR ",4)) {
-        const char *localized=error_text(u,first);
-        add(&t,"\r\n%s\r\n",localized?localized:first); return t.ok;
+        if(!format_error(&t,u,first))add(&t,"\r\n%s\r\n",first);
+        return t.ok;
     }
-    if(!strcmp(first,"CHECKPOINT SAVED")) { add(&t,"%s\r\n",ui_text(u,MSG_CHECKPOINT_SAVED));return t.ok; }
-    if(!strcmp(first,"MAIL IMPORTED TO BUFFER")) { add(&t,"%s\r\n",ui_text(u,MSG_MAIL_BUFFER_IMPORTED));return t.ok; }
-    if(!strcmp(first,"SIGOP GROUP SAVED")) { add(&t,"%s\r\n",ui_text(u,MSG_SIGOP_GROUP_SAVED));return t.ok; }
-    if(!strcmp(first,"BOARD GROUP MOVED")) { add(&t,"%s\r\n",ui_text(u,MSG_BOARD_GROUP_MOVED));return t.ok; }
+    if(!strcmp(first,"CHECKPOINT SAVED")) { reply(&t,u,MSG_CHECKPOINT_SAVED,0,0);return t.ok; }
+    if(!strcmp(first,"MAIL IMPORTED TO BUFFER")) { reply(&t,u,MSG_MAIL_BUFFER_IMPORTED,0,0);return t.ok; }
+    if(!strcmp(first,"SIGOP GROUP SAVED")) { reply(&t,u,MSG_SIGOP_GROUP_SAVED,0,0);return t.ok; }
+    if(!strcmp(first,"BOARD GROUP MOVED")) { reply(&t,u,MSG_BOARD_GROUP_MOVED,0,0);return t.ok; }
     if(report_format(u,wire,&t))return t.ok;
     unsigned service_id;
-    if(sscanf(first,"FILE DELETED %u",&service_id)==1) { add(&t,ui_text(u,MSG_FILE_DELETED),service_id);return t.ok; }
-    if(sscanf(first,"DISCONNECTED %u",&service_id)==1) { add(&t,ui_text(u,MSG_DISCONNECTED),service_id);return t.ok; }
-    if(sscanf(first,"SHUTDOWN SCHEDULED %u",&service_id)==1) { add(&t,ui_text(u,MSG_STOP_SCHEDULED),service_id);return t.ok; }
-    if(!strcmp(first,"ANNOUNCE SENT")) { add(&t,"%s",ui_text(u,MSG_ANNOUNCE_SENT));return t.ok; }
-    if(!strcmp(first,"SHUTDOWN CANCELLED")) { add(&t,"%s\r\n",ui_text(u,MSG_SHUTDOWN_CANCELLED));return t.ok; }
+    if(sscanf(first,"FILE DELETED %u",&service_id)==1) { reply(&t,u,MSG_FILE_DELETED,service_id,0);return t.ok; }
+    if(sscanf(first,"DISCONNECTED %u",&service_id)==1) { reply(&t,u,MSG_DISCONNECTED,service_id,0);return t.ok; }
+    if(sscanf(first,"SHUTDOWN SCHEDULED %u",&service_id)==1) { reply(&t,u,MSG_STOP_SCHEDULED,service_id,0);return t.ok; }
+    if(!strcmp(first,"ANNOUNCE SENT")) { reply(&t,u,MSG_ANNOUNCE_SENT,0,0);return t.ok; }
+    if(!strcmp(first,"SHUTDOWN CANCELLED")) { reply(&t,u,MSG_SHUTDOWN_CANCELLED,0,0);return t.ok; }
     if(!strcmp(first,"CONNECTIONS")) {
         add(&t,"%s",ui_text(u,MSG_CONNECTIONS_HEADER));const char *row=strstr(wire,"\r\n");
         while(row && *(row+=2)) { unsigned long id;char name[33],mode[20],protocol[16],peer[64];unsigned long long age,idle,rx,tx;size_t queued;unsigned cols,lines;
@@ -330,7 +357,7 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
     }
     unsigned removed_member,removed_kind;
     if(sscanf(first,"MEMBER REMOVED %u KIND %u",&removed_member,&removed_kind)==2) { add(&t,u->language==LANGUAGE_JA?"会員 #%u: %s。ID・ログイン名は再利用しません。\r\n":"Member #%u: %s. ID and login name remain reserved.\r\n",removed_member,u->language==LANGUAGE_JA?(removed_kind==1?"申請を却下しました":removed_kind==2?"申請を削除しました":removed_kind==3?"退会しました":"削除しました"):(removed_kind==1?"application rejected":removed_kind==2?"application deleted":removed_kind==3?"membership retired":"deleted"));return t.ok; }
-    if(!strcmp(first,"APPLICATION SAVED")) { add(&t,"%s",ui_text(u,MSG_APPLICATION_SAVED));return t.ok; }
+    if(!strcmp(first,"APPLICATION SAVED")) { reply(&t,u,MSG_APPLICATION_SAVED,0,0);return t.ok; }
     unsigned rights_id,level;char groups[401],rights_status[16];
     if(sscanf(first,"RIGHTS %u LEVEL %u GROUPS %400s STATUS %15s",&rights_id,&level,groups,rights_status)==4) {
         const char *state=!strcmp(rights_status,"pending")?ui_text(u,MSG_RIGHTS_PENDING):!strcmp(rights_status,"suspended")?ui_text(u,MSG_RIGHTS_SUSPENDED):ui_text(u,MSG_RIGHTS_ACTIVE);
@@ -349,10 +376,10 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
     if(!strcmp(first,"NEXTBOARD NONE")) { add(&t,"%s",ui_text(u,MSG_NEXTBOARD_NONE)); return t.ok; }
     unsigned ext_id=0,ext_parent=0; int ext_used=0;
     if(sscanf(first,"WITHDRAW CONFIRM %u",&ext_id)==1) { add(&t,ui_text(u,MSG_WITHDRAW_CONFIRM),ext_id,ext_id); return t.ok; }
-    if(sscanf(first,"WITHDRAW SAVED %u",&ext_id)==1) { add(&t,ui_text(u,MSG_WITHDRAW_SAVED),ext_id); return t.ok; }
-    if(sscanf(first,"RETITLED %u",&ext_id)==1) { add(&t,ui_text(u,MSG_RETITLED),ext_id); return t.ok; }
+    if(sscanf(first,"WITHDRAW SAVED %u",&ext_id)==1) { reply(&t,u,MSG_WITHDRAW_SAVED,ext_id,0); return t.ok; }
+    if(sscanf(first,"RETITLED %u",&ext_id)==1) { reply(&t,u,MSG_RETITLED,ext_id,0); return t.ok; }
     if(!strcmp(first,"SCAN END")) { add(&t,"%s",ui_text(u,MSG_SCAN_END)); return t.ok; }
-    if(!strcmp(first,"PROFILE SAVED")) { add(&t,"%s",ui_text(u,MSG_PROFILE_SAVED)); return t.ok; }
+    if(!strcmp(first,"PROFILE SAVED")) { reply(&t,u,MSG_PROFILE_SAVED,0,0); return t.ok; }
     if(sscanf(first,"INFO %u %n",&ext_id,&ext_used)==1 && ext_used) {
         const char *desc=strstr(wire,"\r\nDESCRIPTION "); desc=desc?desc+14:"";
         add(&t,ui_text(u,MSG_INFO),ext_id,first+ext_used,(int)strcspn(desc,"\r\n"),desc);
@@ -377,10 +404,10 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
         u->view=UI_ARTICLE; u->next=0; add(&t,ui_text(u,MSG_WITHDRAWN),ext_id,ext_parent); return t.ok;
     }
     unsigned revision=0;
-    if(sscanf(first,"DRAFT STORED %u",&revision)==1) { add(&t,ui_text(u,MSG_DRAFT_STORED),revision); return t.ok; }
-    if(!strcmp(first,"DRAFT NONE")) { add(&t,"%s",ui_text(u,MSG_DRAFT_NONE)); return t.ok; }
-    if(!strcmp(first,"DRAFT RESUMED")) { add(&t,"%s",ui_text(u,MSG_DRAFT_RESUMED)); return t.ok; }
-    if(!strcmp(first,"DRAFT REMOVED")) { add(&t,"%s",ui_text(u,MSG_DRAFT_REMOVED)); return t.ok; }
+    if(sscanf(first,"DRAFT STORED %u",&revision)==1) { reply(&t,u,MSG_DRAFT_STORED,revision,0); return t.ok; }
+    if(!strcmp(first,"DRAFT NONE")) { reply(&t,u,MSG_DRAFT_NONE,0,0); return t.ok; }
+    if(!strcmp(first,"DRAFT RESUMED")) { reply(&t,u,MSG_DRAFT_RESUMED,0,0); return t.ok; }
+    if(!strcmp(first,"DRAFT REMOVED")) { reply(&t,u,MSG_DRAFT_REMOVED,0,0); return t.ok; }
     unsigned draft_count=0;
     if(sscanf(first,"DRAFT LINES %u",&draft_count)==1) {
         add(&t,ui_text(u,MSG_DRAFT_LINES),draft_count);
@@ -426,10 +453,10 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
         add(&t,ui_text(u,label),pref_lang,pref_pager); return t.ok;
     }
     unsigned file_id,file_size;char file_hash[65];
-    if(sscanf(first,"FILE EDITED %u",&file_id)==1) { add(&t,ui_text(u,MSG_FILE_EDITED),file_id);return t.ok; }
-    if(sscanf(first,"FILE RESTORED %u",&file_id)==1) { add(&t,ui_text(u,MSG_FILE_RESTORED),file_id);return t.ok; }
-    if(sscanf(first,"FILE CATEGORY %u",&file_id)==1) { add(&t,ui_text(u,MSG_FILE_CATEGORY_SET),file_id);return t.ok; }
-    if(sscanf(first,"FILE HIDDEN %u",&file_id)==1) { add(&t,ui_text(u,MSG_FILE_HIDDEN),file_id);return t.ok; }
+    if(sscanf(first,"FILE EDITED %u",&file_id)==1) { reply(&t,u,MSG_FILE_EDITED,file_id,0);return t.ok; }
+    if(sscanf(first,"FILE RESTORED %u",&file_id)==1) { reply(&t,u,MSG_FILE_RESTORED,file_id,0);return t.ok; }
+    if(sscanf(first,"FILE CATEGORY %u",&file_id)==1) { reply(&t,u,MSG_FILE_CATEGORY_SET,file_id,0);return t.ok; }
+    if(sscanf(first,"FILE HIDDEN %u",&file_id)==1) { reply(&t,u,MSG_FILE_HIDDEN,file_id,0);return t.ok; }
     if(sscanf(first,"FILE %u %u %64s",&file_id,&file_size,file_hash)==3) {
         const char *name=strstr(wire,"\r\nNAME "),*description=strstr(wire,"\r\nDESCRIPTION ");
         if(!name || !description)return 0;
@@ -540,33 +567,33 @@ int ui_format(Ui *u,const char *wire,char *out,size_t size) {
     else if(!strcmp(first,"NEW PASSWORD")) add(&t,"%s",ui_text(u,MSG_NEW_PASSWORD));
     else if(!strcmp(first,"CONFIRM PASSWORD")) add(&t,"%s",ui_text(u,MSG_CONFIRM_PASSWORD));
     else if(!strcmp(first,"PASSWORD CHANGED")) add(&t,"%s",ui_text(u,MSG_PASSWORD_CHANGED));
-    else if(!strcmp(first,"PAGER ON")) add(&t,"%s",ui_text(u,MSG_PAGER_ON));
-    else if(!strcmp(first,"PAGER OFF")) add(&t,"%s",ui_text(u,MSG_PAGER_OFF));
-    else if(!strcmp(first,"PAGER SIZE SET")) add(&t,"%s",ui_text(u,MSG_PAGER_SIZE));
+    else if(!strcmp(first,"PAGER ON")) reply(&t,u,MSG_PAGER_ON,0,0);
+    else if(!strcmp(first,"PAGER OFF")) reply(&t,u,MSG_PAGER_OFF,0,0);
+    else if(!strcmp(first,"PAGER SIZE SET")) reply(&t,u,MSG_PAGER_SIZE,0,0);
     else if(!strcmp(first,"PASSWORD")) add(&t,ui_text(u,MSG_PASSWORD));
     else if(!strcmp(first,"EDIT end with . or /CANCEL")) add(&t,ui_text(u,MSG_EDIT));
-    else if(sscanf(first,"SAVED %u",&id)==1) { u->next=0; u->view=UI_ARTICLE; add(&t,ui_text(u,MSG_SAVED),id); }
-    else if(sscanf(first,"SEEN %u",&id)==1) add(&t,ui_text(u,MSG_SEEN),id);
-    else if(sscanf(first,"UNSEEN %u",&id)==1) add(&t,ui_text(u,MSG_UNSEEN),id);
+    else if(sscanf(first,"SAVED %u",&id)==1) { u->next=0; u->view=UI_ARTICLE; reply(&t,u,MSG_SAVED,id,0); }
+    else if(sscanf(first,"SEEN %u",&id)==1) reply(&t,u,MSG_SEEN,id,0);
+    else if(sscanf(first,"UNSEEN %u",&id)==1) reply(&t,u,MSG_UNSEEN,id,0);
     else if(!strcmp(first,"NO UNREAD")) add(&t,ui_text(u,MSG_NO_UNREAD));
-    else if(!strcmp(first,"DRAFT LINE INSERTED")) add(&t,"%s",ui_text(u,MSG_DRAFT_INSERTED));
-    else if(!strcmp(first,"DRAFT UNDONE")) add(&t,"%s",ui_text(u,MSG_DRAFT_UNDONE));
-    else if(!strcmp(first,"DRAFT TITLE CHANGED")) add(&t,"%s",ui_text(u,MSG_DRAFT_TITLE_CHANGED));
-    else if(!strcmp(first,"DRAFT LINE REPLACED")) add(&t,"%s",ui_text(u,MSG_DRAFT_REPLACED));
-    else if(!strcmp(first,"DRAFT LINE DELETED")) add(&t,"%s",ui_text(u,MSG_DRAFT_DELETED));
-    else if(!strcmp(first,"PREVIEW CLOSED")) add(&t,"%s",ui_text(u,MSG_PREVIEW_CLOSED));
+    else if(!strcmp(first,"DRAFT LINE INSERTED")) reply(&t,u,MSG_DRAFT_INSERTED,0,0);
+    else if(!strcmp(first,"DRAFT UNDONE")) reply(&t,u,MSG_DRAFT_UNDONE,0,0);
+    else if(!strcmp(first,"DRAFT TITLE CHANGED")) reply(&t,u,MSG_DRAFT_TITLE_CHANGED,0,0);
+    else if(!strcmp(first,"DRAFT LINE REPLACED")) reply(&t,u,MSG_DRAFT_REPLACED,0,0);
+    else if(!strcmp(first,"DRAFT LINE DELETED")) reply(&t,u,MSG_DRAFT_DELETED,0,0);
+    else if(!strcmp(first,"PREVIEW CLOSED")) reply(&t,u,MSG_PREVIEW_CLOSED,0,0);
     else if(!strcmp(first,"CANCELLED")) add(&t,ui_text(u,MSG_CANCELLED));
     else if(!strcmp(first,"BYE")) add(&t,ui_text(u,MSG_BYE));
     else if(sscanf(first,"ACCOUNT %u %32s",&id,author)==2) add(&t,ui_text(u,MSG_ACCOUNT),id,author);
-    else if(sscanf(first,"HIDDEN SAVED %u",&id)==1) add(&t,ui_text(u,MSG_HIDE_SAVED),id);
-    else if(sscanf(first,"SUSPENDED %u",&id)==1) add(&t,ui_text(u,MSG_SUSPENDED),id);
-    else if(sscanf(first,"RESUMED %u",&id)==1) add(&t,ui_text(u,MSG_RESUMED),id);
-    else if(sscanf(first,"RESTORED %u",&id)==1) add(&t,ui_text(u,MSG_RESTORED),id);
+    else if(sscanf(first,"HIDDEN SAVED %u",&id)==1) reply(&t,u,MSG_HIDE_SAVED,id,0);
+    else if(sscanf(first,"SUSPENDED %u",&id)==1) reply(&t,u,MSG_SUSPENDED,id,0);
+    else if(sscanf(first,"RESUMED %u",&id)==1) reply(&t,u,MSG_RESUMED,id,0);
+    else if(sscanf(first,"RESTORED %u",&id)==1) reply(&t,u,MSG_RESTORED,id,0);
     else if(!strcmp(first,"ROLE admin")) add(&t,"%s",ui_text(u,MSG_ROLE_ADMIN));
     else if(!strcmp(first,"ROLE member")) add(&t,"%s",ui_text(u,MSG_ROLE_MEMBER));
     else if(!strcmp(first,"ROLE guest")) add(&t,"%s",ui_text(u,MSG_ROLE_GUEST));
-    else if(!strcmp(first,"WAITING")) add(&t,"%s",ui_text(u,MSG_WAITING));
-    else if(!strcmp(first,"AWAKE")) add(&t,"%s",ui_text(u,MSG_AWAKE));
+    else if(!strcmp(first,"WAITING")) reply(&t,u,MSG_WAITING,0,0);
+    else if(!strcmp(first,"AWAKE")) reply(&t,u,MSG_AWAKE,0,0);
     else add(&t,"%s",wire);
     return t.ok;
 }

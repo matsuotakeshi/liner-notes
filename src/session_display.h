@@ -9,6 +9,7 @@ int session_display_configure(const SessionUiConfig *,const char *,const char *,
 void session_display_configure_stock(const char *program);
 int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
 int session_display_emit(Session *,DisplayScreen);
+int session_display_rtbbs_reply(void *,MessageId,uint32_t,uint32_t,char *,size_t);
 void session_display_unavailable(Session *);
 void session_display_wrapped_menu(Session *,DisplayScreen,const DisplayMenuView *);
 void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);

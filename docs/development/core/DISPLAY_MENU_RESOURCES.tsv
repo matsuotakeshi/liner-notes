@@ -14,6 +14,119 @@ DISPLAY_SYSOP_CALL	chat/sysop-call.txt	session_display.c	UI	共通	共通	共通
 DISPLAY_WIRE_IN	chat/wire-in.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WIRE_OUT	chat/wire-out.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_RT_EDITOR_EXISTING_LINE	editor/existing-line.txt	session_display.c, session_editor.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ACTIVITY	errors.txt#GUIDE_RT_ERR_ACTIVITY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ADMIN	errors.txt#GUIDE_RT_ERR_ADMIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_STORAGE	errors.txt#GUIDE_RT_ERR_APPLICATION_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_VALUE	errors.txt#GUIDE_RT_ERR_APPLICATION_VALUE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_APPLICATION_VALUES	errors.txt#GUIDE_RT_ERR_APPLICATION_VALUES	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_ARTICLE	errors.txt#GUIDE_RT_ERR_ARTICLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUTH	errors.txt#GUIDE_RT_ERR_AUTH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BINARY_NEGOTIATION	errors.txt#GUIDE_RT_ERR_BINARY_NEGOTIATION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD	errors.txt#GUIDE_RT_ERR_BOARD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_ACCESS	errors.txt#GUIDE_RT_ERR_BOARD_ACCESS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_INFO_LIMIT	errors.txt#GUIDE_RT_ERR_BOARD_INFO_LIMIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_NOT_EMPTY	errors.txt#GUIDE_RT_ERR_BOARD_NOT_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_NUMBER	errors.txt#GUIDE_RT_ERR_BOARD_NUMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BOARD_POLICY	errors.txt#GUIDE_RT_ERR_BOARD_POLICY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BODY	errors.txt#GUIDE_RT_ERR_BODY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BODY_QUOTA	errors.txt#GUIDE_RT_ERR_BODY_QUOTA	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_BUSY	errors.txt#GUIDE_RT_ERR_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CATALOG	errors.txt#GUIDE_RT_ERR_CATALOG	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CATALOG_SYNTAX	errors.txt#GUIDE_RT_ERR_CATALOG_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHAT_MEMBER	errors.txt#GUIDE_RT_ERR_CHAT_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_NO_NEXT	errors.txt#GUIDE_RT_ERR_CHECK_NO_NEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_SYNTAX	errors.txt#GUIDE_RT_ERR_CHECK_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CHECK_UNFINISHED	errors.txt#GUIDE_RT_ERR_CHECK_UNFINISHED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_COMMAND	errors.txt#GUIDE_RT_ERR_COMMAND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_DENIED	errors.txt#GUIDE_RT_ERR_CONFERENCE_DENIED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_EXISTS	errors.txt#GUIDE_RT_ERR_CONFERENCE_EXISTS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_EXPIRED	errors.txt#GUIDE_RT_ERR_CONFERENCE_EXPIRED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_INPUT	errors.txt#GUIDE_RT_ERR_CONFERENCE_INPUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_LOGIN	errors.txt#GUIDE_RT_ERR_CONFERENCE_LOGIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_MISSING	errors.txt#GUIDE_RT_ERR_CONFERENCE_MISSING	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_STORAGE	errors.txt#GUIDE_RT_ERR_CONFERENCE_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_SYNTAX	errors.txt#GUIDE_RT_ERR_CONFERENCE_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONFERENCE_UNAVAILABLE	errors.txt#GUIDE_RT_ERR_CONFERENCE_UNAVAILABLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTION	errors.txt#GUIDE_RT_ERR_CONNECTION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTION_REPORT	errors.txt#GUIDE_RT_ERR_CONNECTION_REPORT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_BUSY	errors.txt#GUIDE_RT_ERR_CONNECTOR_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_EDITOR_STATE	errors.txt#GUIDE_RT_ERR_CONNECTOR_EDITOR_STATE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_UPDATE_SYNTAX	errors.txt#GUIDE_RT_ERR_CONNECTOR_UPDATE_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONNECTOR_VIEW_SYNTAX	errors.txt#GUIDE_RT_ERR_CONNECTOR_VIEW_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CONTROL	errors.txt#GUIDE_RT_ERR_CONTROL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CURRENT	errors.txt#GUIDE_RT_ERR_CURRENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_CURSOR	errors.txt#GUIDE_RT_ERR_CURSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DISABLED	errors.txt#GUIDE_RT_ERR_DISABLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT	errors.txt#GUIDE_RT_ERR_DRAFT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_CONFLICT	errors.txt#GUIDE_RT_ERR_DRAFT_CONFLICT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_LINE	errors.txt#GUIDE_RT_ERR_DRAFT_LINE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DRAFT_REVISION	errors.txt#GUIDE_RT_ERR_DRAFT_REVISION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EMPTY	errors.txt#GUIDE_RT_ERR_EMPTY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EXTENDED	errors.txt#GUIDE_RT_ERR_EXTENDED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_EXTRAS	errors.txt#GUIDE_RT_ERR_EXTRAS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FEATURE_DISABLED	errors.txt#GUIDE_RT_ERR_FEATURE_DISABLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FIND	errors.txt#GUIDE_RT_ERR_FIND	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_FULL	errors.txt#GUIDE_RT_ERR_FULL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_GAME	errors.txt#GUIDE_RT_ERR_GAME	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_GAME_BUSY	errors.txt#GUIDE_RT_ERR_GAME_BUSY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_HIDDEN	errors.txt#GUIDE_RT_ERR_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_IMPORTED	errors.txt#GUIDE_RT_ERR_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LATER	errors.txt#GUIDE_RT_ERR_LATER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LEGACY_CAPACITY	errors.txt#GUIDE_RT_ERR_LEGACY_CAPACITY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_DENIED	errors.txt#GUIDE_RT_ERR_LINK_DENIED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_PREDECESSOR	errors.txt#GUIDE_RT_ERR_LINK_PREDECESSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_STORAGE	errors.txt#GUIDE_RT_ERR_LINK_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LINK_SYNTAX	errors.txt#GUIDE_RT_ERR_LINK_SYNTAX	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LOGIN	errors.txt#GUIDE_RT_ERR_LOGIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_LOGOUT	errors.txt#GUIDE_RT_ERR_LOGOUT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER	errors.txt#GUIDE_RT_ERR_MEMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBERS	errors.txt#GUIDE_RT_ERR_MEMBERS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_STATE	errors.txt#GUIDE_RT_ERR_MEMBER_STATE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_STORAGE	errors.txt#GUIDE_RT_ERR_MEMBER_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOD_STORAGE	errors.txt#GUIDE_RT_ERR_MOD_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOD_UNCERTAIN	errors.txt#GUIDE_RT_ERR_MOD_UNCERTAIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MOVE_TARGET	errors.txt#GUIDE_RT_ERR_MOVE_TARGET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NAME	errors.txt#GUIDE_RT_ERR_NAME	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NEIGHBOUR	errors.txt#GUIDE_RT_ERR_NEIGHBOUR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NO_UNDO	errors.txt#GUIDE_RT_ERR_NO_UNDO	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NUMBER	errors.txt#GUIDE_RT_ERR_NUMBER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_OWNER	errors.txt#GUIDE_RT_ERR_OWNER	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PAGER_SIZE	errors.txt#GUIDE_RT_ERR_PAGER_SIZE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PARENT	errors.txt#GUIDE_RT_ERR_PARENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD	errors.txt#GUIDE_RT_ERR_PASSWORD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_CHANGE	errors.txt#GUIDE_RT_ERR_PASSWORD_CHANGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_MISMATCH	errors.txt#GUIDE_RT_ERR_PASSWORD_MISMATCH	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PASSWORD_UNCHANGED	errors.txt#GUIDE_RT_ERR_PASSWORD_UNCHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_POST	errors.txt#GUIDE_RT_ERR_POST	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PREFS	errors.txt#GUIDE_RT_ERR_PREFS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE	errors.txt#GUIDE_RT_ERR_PROFILE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_FIELD	errors.txt#GUIDE_RT_ERR_PROFILE_FIELD	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_TEXT	errors.txt#GUIDE_RT_ERR_PROFILE_TEXT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROFILE_VALUE	errors.txt#GUIDE_RT_ERR_PROFILE_VALUE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROTECTED	errors.txt#GUIDE_RT_ERR_PROTECTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_PROTOCOL_SINGLE	errors.txt#GUIDE_RT_ERR_PROTOCOL_SINGLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REGISTRATION_CLOSED	errors.txt#GUIDE_RT_ERR_REGISTRATION_CLOSED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_RELATIVE_DISTANCE	errors.txt#GUIDE_RT_ERR_RELATIVE_DISTANCE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REPLY	errors.txt#GUIDE_RT_ERR_REPLY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_REVOKED	errors.txt#GUIDE_RT_ERR_REVOKED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_RIGHTS	errors.txt#GUIDE_RT_ERR_RIGHTS	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEARCH_CURSOR	errors.txt#GUIDE_RT_ERR_SEARCH_CURSOR	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEARCH_QUERY	errors.txt#GUIDE_RT_ERR_SEARCH_QUERY	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SEEN	errors.txt#GUIDE_RT_ERR_SEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SETTINGS_STORAGE	errors.txt#GUIDE_RT_ERR_SETTINGS_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_STORAGE	errors.txt#GUIDE_RT_ERR_STORAGE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SYSOP	errors.txt#GUIDE_RT_ERR_SYSOP	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_SYSOP_MAIL	errors.txt#GUIDE_RT_ERR_SYSOP_MAIL	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TITLE	errors.txt#GUIDE_RT_ERR_TITLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TRANSFER_UNAVAILABLE	errors.txt#GUIDE_RT_ERR_TRANSFER_UNAVAILABLE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_TREE	errors.txt#GUIDE_RT_ERR_TREE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_UI_SELECTION	errors.txt#GUIDE_RT_ERR_UI_SELECTION	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_UNCERTAIN	errors.txt#GUIDE_RT_ERR_UNCERTAIN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_USERLOG	errors.txt#GUIDE_RT_ERR_USERLOG	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_V3	errors.txt#GUIDE_RT_ERR_V3	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_V4	errors.txt#GUIDE_RT_ERR_V4	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_WAIT	errors.txt#GUIDE_RT_ERR_WAIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_WITHDRAWN	errors.txt#GUIDE_RT_ERR_WITHDRAWN	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_FILE_DETAIL	files/detail.txt	session_vault.c	UI	共通	共通	共通	共通	共通	共通	UI	共通	共通
 DISPLAY_GOODBYE	goodbye.txt	session_commands.c	―	―	―	―	―	―	―	―	―	―
 DISPLAY_RT_CHECK_AUTOMATIC	guides/check-automatic.txt	session_reading.c	UI	―	―	―	―	―	―	―	―	―
@@ -463,19 +576,19 @@ DISPLAY_GUIDE_RT_CHAT_KICKED	messages.txt#GUIDE_RT_CHAT_KICKED	session_chat.c	UI
 DISPLAY_GUIDE_RT_CHAT_RATE	messages.txt#GUIDE_RT_CHAT_RATE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_CHAT_STORAGE	messages.txt#GUIDE_RT_CHAT_STORAGE	session_chat.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_DRAFT_NOTICE	messages.txt#GUIDE_RT_DRAFT_NOTICE	session_rtbbs.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR	messages.txt#GUIDE_RT_ERR_AUDIT_CURSOR	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER	messages.txt#GUIDE_RT_ERR_AUDIT_FILTER	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_DOWNLOAD_REPORT	messages.txt#GUIDE_RT_ERR_DOWNLOAD_REPORT	session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_DOWNLOAD_TICKET	messages.txt#GUIDE_RT_ERR_DOWNLOAD_TICKET	session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER	messages.txt#GUIDE_RT_ERR_MEMBER_NUMBER	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_NO_FILE	messages.txt#GUIDE_RT_ERR_NO_FILE	session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_BUSY	messages.txt#GUIDE_RT_ERR_VAULT_BUSY	session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT	messages.txt#GUIDE_RT_ERR_VAULT_CLIENT	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_DENIED	messages.txt#GUIDE_RT_ERR_VAULT_DENIED	session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED	messages.txt#GUIDE_RT_ERR_VAULT_DISABLED	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT	messages.txt#GUIDE_RT_ERR_VAULT_LIMIT	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_STORAGE	session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX	messages.txt#GUIDE_RT_ERR_VAULT_SYNTAX	session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUDIT_CURSOR	messages.txt#GUIDE_RT_ERR_AUDIT_CURSOR	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_AUDIT_FILTER	messages.txt#GUIDE_RT_ERR_AUDIT_FILTER	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DOWNLOAD_REPORT	messages.txt#GUIDE_RT_ERR_DOWNLOAD_REPORT	session_display.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_DOWNLOAD_TICKET	messages.txt#GUIDE_RT_ERR_DOWNLOAD_TICKET	session_display.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_MEMBER_NUMBER	messages.txt#GUIDE_RT_ERR_MEMBER_NUMBER	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_NO_FILE	messages.txt#GUIDE_RT_ERR_NO_FILE	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_BUSY	messages.txt#GUIDE_RT_ERR_VAULT_BUSY	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_CLIENT	messages.txt#GUIDE_RT_ERR_VAULT_CLIENT	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_DENIED	messages.txt#GUIDE_RT_ERR_VAULT_DENIED	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_DISABLED	messages.txt#GUIDE_RT_ERR_VAULT_DISABLED	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_LIMIT	messages.txt#GUIDE_RT_ERR_VAULT_LIMIT	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_STORAGE	messages.txt#GUIDE_RT_ERR_VAULT_STORAGE	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_ERR_VAULT_SYNTAX	messages.txt#GUIDE_RT_ERR_VAULT_SYNTAX	session_display.c, session_output.c, session_reading.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_ESC_GUIDE	messages.txt#GUIDE_RT_ESC_GUIDE	session_classic.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_FILE_ASCII	messages.txt#GUIDE_RT_FILE_ASCII	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_FILE_CATEGORY	messages.txt#GUIDE_RT_FILE_CATEGORY	session_vault.c	UI	―	―	―	―	―	―	―	―	―
@@ -513,6 +626,61 @@ DISPLAY_GUIDE_RT_MEMO_SAVED	messages.txt#GUIDE_RT_MEMO_SAVED	session_chat.c	UI	�
 DISPLAY_GUIDE_RT_NEXTBOARD_NONE	messages.txt#GUIDE_RT_NEXTBOARD_NONE	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_NO_PAGE	messages.txt#GUIDE_RT_NO_PAGE	session_menu.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_NO_UNREAD	messages.txt#GUIDE_RT_NO_UNREAD	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ANNOUNCE_SENT	messages.txt#GUIDE_RT_RESULT_ANNOUNCE_SENT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_APPLICATION_SAVED	messages.txt#GUIDE_RT_RESULT_APPLICATION_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_ARTICLE_IMPORTED	messages.txt#GUIDE_RT_RESULT_ARTICLE_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AUTHOR_CHANGED	messages.txt#GUIDE_RT_RESULT_AUTHOR_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_AWAKE	messages.txt#GUIDE_RT_RESULT_AWAKE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_BOARD_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_GUEST_SAVED	messages.txt#GUIDE_RT_RESULT_BOARD_GUEST_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_INFO_EDIT	messages.txt#GUIDE_RT_RESULT_BOARD_INFO_EDIT	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_BOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_BOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_CHECKPOINT_SAVED	messages.txt#GUIDE_RT_RESULT_CHECKPOINT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DISCONNECTED	messages.txt#GUIDE_RT_RESULT_DISCONNECTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	messages.txt#GUIDE_RT_RESULT_DOCUMENT_EDIT_STARTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_DELETED	messages.txt#GUIDE_RT_RESULT_DRAFT_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_INSERTED	messages.txt#GUIDE_RT_RESULT_DRAFT_INSERTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_NONE	messages.txt#GUIDE_RT_RESULT_DRAFT_NONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_REMOVED	messages.txt#GUIDE_RT_RESULT_DRAFT_REMOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_REPLACED	messages.txt#GUIDE_RT_RESULT_DRAFT_REPLACED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_RESUMED	messages.txt#GUIDE_RT_RESULT_DRAFT_RESUMED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_STORED	messages.txt#GUIDE_RT_RESULT_DRAFT_STORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	messages.txt#GUIDE_RT_RESULT_DRAFT_TITLE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_DRAFT_UNDONE	messages.txt#GUIDE_RT_RESULT_DRAFT_UNDONE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILEBOARD_UPDATED	messages.txt#GUIDE_RT_RESULT_FILEBOARD_UPDATED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_ATTRIBUTE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_CATEGORY_SET	messages.txt#GUIDE_RT_RESULT_FILE_CATEGORY_SET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_DELETED	messages.txt#GUIDE_RT_RESULT_FILE_DELETED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_EDITED	messages.txt#GUIDE_RT_RESULT_FILE_EDITED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_HIDDEN	messages.txt#GUIDE_RT_RESULT_FILE_HIDDEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_OWNER_CHANGED	messages.txt#GUIDE_RT_RESULT_FILE_OWNER_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_FILE_RESTORED	messages.txt#GUIDE_RT_RESULT_FILE_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_GROUP_MOVED	messages.txt#GUIDE_RT_RESULT_GROUP_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_HIDE_SAVED	messages.txt#GUIDE_RT_RESULT_HIDE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_MAIL_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_MENU_MODE_CHANGED	messages.txt#GUIDE_RT_RESULT_MENU_MODE_CHANGED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_OFF	messages.txt#GUIDE_RT_RESULT_PAGER_OFF	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_ON	messages.txt#GUIDE_RT_RESULT_PAGER_ON	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PAGER_SIZE	messages.txt#GUIDE_RT_RESULT_PAGER_SIZE	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PASSWORD_RESET	messages.txt#GUIDE_RT_RESULT_PASSWORD_RESET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_POST_LOG_FAILED	messages.txt#GUIDE_RT_RESULT_POST_LOG_FAILED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PREVIEW_CLOSED	messages.txt#GUIDE_RT_RESULT_PREVIEW_CLOSED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_PROFILE_SAVED	messages.txt#GUIDE_RT_RESULT_PROFILE_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RESTORED	messages.txt#GUIDE_RT_RESULT_RESTORED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RESUMED	messages.txt#GUIDE_RT_RESULT_RESUMED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_RETITLED	messages.txt#GUIDE_RT_RESULT_RETITLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SAVED	messages.txt#GUIDE_RT_RESULT_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SEEN	messages.txt#GUIDE_RT_RESULT_SEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	messages.txt#GUIDE_RT_RESULT_SHARED_BUFFER_IMPORTED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	messages.txt#GUIDE_RT_RESULT_SHUTDOWN_CANCELLED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SIGOP_GROUP_SAVED	messages.txt#GUIDE_RT_RESULT_SIGOP_GROUP_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SIGOP_SET	messages.txt#GUIDE_RT_RESULT_SIGOP_SET	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_STOP_SCHEDULED	messages.txt#GUIDE_RT_RESULT_STOP_SCHEDULED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_SUSPENDED	messages.txt#GUIDE_RT_RESULT_SUSPENDED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_THREAD_MOVED	messages.txt#GUIDE_RT_RESULT_THREAD_MOVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_UNSEEN	messages.txt#GUIDE_RT_RESULT_UNSEEN	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_WAITING	messages.txt#GUIDE_RT_RESULT_WAITING	session_display.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_GUIDE_RT_RESULT_WITHDRAW_SAVED	messages.txt#GUIDE_RT_RESULT_WITHDRAW_SAVED	session_display.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SCAN_END	messages.txt#GUIDE_RT_SCAN_END	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SCAN_STOP	messages.txt#GUIDE_RT_SCAN_STOP	session_menu.c, session_reading.c, session_results.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_GUIDE_RT_SIGOPS_HEADER	messages.txt#GUIDE_RT_SIGOPS_HEADER	session_members.c	UI	―	―	―	―	―	―	―	―	―

@@ -1281,6 +1281,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-password.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/en/menus/vault-upload.txt
+%%DATADIR%%/display/ui/rtbbs/en/errors.txt
 %%DATADIR%%/display/ui/rtbbs/en/messages.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/admin-profile-saved.txt
 %%DATADIR%%/display/ui/rtbbs/en/notices/application-updated.txt
@@ -1528,6 +1529,7 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-password.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-prompt.txt
 %%DATADIR%%/display/ui/rtbbs/ja/menus/vault-upload.txt
+%%DATADIR%%/display/ui/rtbbs/ja/errors.txt
 %%DATADIR%%/display/ui/rtbbs/ja/messages.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/admin-profile-saved.txt
 %%DATADIR%%/display/ui/rtbbs/ja/notices/application-updated.txt

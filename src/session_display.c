@@ -296,6 +296,29 @@ static int render_plain_notice(const Session *s,Language language,DisplayScreen 
            display_resources_render(stock_menus,screen,&view,text,capacity);
 }
 
+/* These complete replies can arrive during an editor or login exchange. Give
+ * templates only the two authorized result numbers and the selected locale. */
+int session_display_rtbbs_reply(void *context,MessageId message,uint32_t item,uint32_t related,
+                                char *text,size_t capacity) {
+    DisplayScreen screen;
+    switch(message) {
+#define DISPLAY_GUIDE(name)
+#define RT_ERROR(id) case MSG_##id:screen=DISPLAY_GUIDE_RT_##id;break;
+#define RT_RESULT(id) case MSG_##id:screen=DISPLAY_GUIDE_RT_RESULT_##id;break;
+#include "display_guides.def"
+#undef DISPLAY_GUIDE
+    default:return 0;
+    }
+    const Session *s=context;
+    const SessionUiSnapshot ui=session_ui_snapshot(s);
+    const DisplayListRow row={.id=item,.parent=related};
+    const DisplayContext view={.ui="rtbbs",.language=session_display_language(s,ui.language),.menu={.row=&row}};
+    if(display_resources_render(resources,screen,&view,text,capacity) ||
+       display_resources_render(stock_menus,screen,&view,text,capacity))return 1;
+    int n=snprintf(text,capacity,"%s",message_text(ui.language,MSG_MENU_UNAVAILABLE));
+    return n>=0 && (size_t)n<capacity;
+}
+
 /* A label may become a list value or chat payload. Render with no terminal
  * controls or session data, then remove only the catalog line ending. */
 int session_display_label(const Session *s,DisplayScreen screen,char *text,size_t capacity) {

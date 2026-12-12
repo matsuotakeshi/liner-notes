@@ -32,7 +32,7 @@ int main(int argc,char **argv) {
     for(int lang=LANGUAGE_JA;lang<LANGUAGE_COUNT;lang++) {
         Ui ui={.language=(Language)lang,.enabled=1};char output[256];
         const char *expected=lang==LANGUAGE_JA?"接続一覧を生成できませんでした。":"Unable to generate the connection list.";
-        assert(ui_format(&ui,"ERR connection report\r\n",output,sizeof(output)));
+        assert(ui_format(&ui,"ERR connection report\r\n",output,sizeof(output),NULL,NULL)));
         assert(strstr(output,expected) && !strstr(output,"ERR connection report"));
     }
     Memory m={0}; Telnet t;

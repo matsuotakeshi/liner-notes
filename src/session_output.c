@@ -297,7 +297,9 @@ void session_rtbbs_emit(Session *s,const char *text) {
             for(size_t i=0;i<sizeof(messages)/sizeof(*messages);i++)
                 if(!strcmp(text,messages[i].reply) && session_display_emit(s,messages[i].screen))return;
         }
-        if(!ui_format(&rtbbs(s)->presentation.ui,text,formatted,sizeof(formatted))) { session_abort(s); return; }
+        if(!ui_format(&rtbbs(s)->presentation.ui,text,formatted,sizeof(formatted),
+                      session_rtbbs_display_available(s) && !s->connection.door && !s->connection.zmodem &&
+                      !s->connection.binary?session_display_rtbbs_reply:NULL,s)) { session_abort(s); return; }
         if(page_lists(s) && terminal_pager_response(text))queue_list_page(s,formatted);
         else session_impl_queue_text(s,formatted);
     } else session_impl_queue_text(s,text);

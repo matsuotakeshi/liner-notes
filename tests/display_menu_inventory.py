@@ -16,6 +16,14 @@ def read(path):
     return path.read_text(encoding="utf-8")
 
 
+def guide_names():
+    definitions = read(SRC / "display_guides.def")
+    names = re.findall(r"^DISPLAY_GUIDE\((\w+)\)$", definitions, re.M)
+    names += [("RT_" if kind == "ERROR" else "RT_RESULT_") + name
+              for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", definitions, re.M)]
+    return {"GUIDE_" + name for name in names}
+
+
 def registrations():
     # Session registration order is also the public UI selection order.
     adapters = re.findall(r"config\.adapters\[\d+\]=session_ui_(\w+)\(\);",
@@ -29,10 +37,10 @@ def registrations():
     screens = dict(re.findall(r'\[(DISPLAY_\w+)\]\s*=\s*"([^"]+)"', table))
     names = source.split("message_names[]={", 1)[1].split("#define", 1)[0]
     messages = re.findall(r'"([A-Z][A-Z_0-9]+)"', names)
-    messages += ["GUIDE_" + name for name in
-                 re.findall(r"^DISPLAY_GUIDE\((\w+)\)$", read(SRC / "display_guides.def"), re.M)]
+    messages += sorted(guide_names())
+    rt_errors = shipped(DEFAULTS / "ui/rtbbs/en")
     for name in messages:
-        screens["DISPLAY_" + name] = "messages.txt#" + name
+        screens["DISPLAY_" + name] = ("errors.txt#" if "errors.txt#" + name in rt_errors else "messages.txt#") + name
     enum = read(SRC / "display_resources.h").split("typedef enum {", 1)[1].split("#define DISPLAY_GUIDE", 1)[0]
     declared = set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", enum))
     declared.update("DISPLAY_" + name for name in messages if name.startswith("GUIDE_"))
@@ -45,8 +53,8 @@ def shipped(directory):
     entries = set()
     for path in directory.rglob("*.txt"):
         key = path.relative_to(directory).as_posix()
-        if key == "messages.txt":
-            entries.update("messages.txt#" + line.partition("=")[0] for line in read(path).splitlines()
+        if key in ("errors.txt", "messages.txt"):
+            entries.update(key + "#" + line.partition("=")[0] for line in read(path).splitlines()
                            if line.strip() and not line.lstrip().startswith("#"))
         else:
             entries.add(key)
@@ -61,6 +69,9 @@ def report():
             continue
         for symbol in set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", read(path))):
             refs[symbol].add(path.name)
+    for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", read(SRC / "display_guides.def"), re.M):
+        symbol = ("DISPLAY_GUIDE_RT_" if kind == "ERROR" else "DISPLAY_GUIDE_RT_RESULT_") + name
+        refs[symbol].add("session_display.c")
     scopes = {"common": DEFAULTS / "common"}
     scopes.update({name: DEFAULTS / "ui" / name for name in profiles})
     catalogs = {(name, lang): shipped(root / lang) for name, root in scopes.items()
