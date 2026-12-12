@@ -427,7 +427,7 @@
   "src/net_cock_store.inc": "632b40f46c340d6fec4c40fcda4cc686c55fe210aee2debc57dfedba72885755",
   "src/session_vs.c": "d0f0077c31adb560285f6401cd08ca5f5977c5dd42d2902130509b1b1da6b68c",
   "src/vs_input.c": "66b095d58bdb202e66e8274aeed768d3153081e629ca8e7e17639fac5a8b6c9c",
-  ".github/workflows/shared-visibility.yml": "dc97142f6050bd6a711908325ebd555dfe6a9dc50b9166d82703e43999a22525",
+  ".github/workflows/shared-visibility.yml": "9805f66817d9a37af3d2b80ae939b95ab493eee874583854398aa1b3124c19cf",
   "linux/liner-notes-link.service": "39ce3234b01d6fd1827924168ede69474a11b4201e5373dd920650cf4f0551f6",
   "ports/comms/liner-notes/files/liner_notes_link.in": "c9eb8b0f3b55d2ed61205908734ebcdf8a0feb84da8653a996d0f21474733254",
   "debian/liner-notes-link.postinst": "1d1619c644b5f0ccc92472416532c432ba1c63c64e7ca6c1308154f84cad62ea",
