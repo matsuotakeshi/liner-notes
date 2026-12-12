@@ -429,7 +429,7 @@ DISPLAY_UI_HINT	menus/ui-hint.txt	session_ui.c	共通	共通	共通	共通	共�
 DISPLAY_UI_CHOICES_HEADER	menus/ui-selection.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_VS_USER_PROMPT	menus/user-prompt.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_VAULT_OPTIONS	menus/vault-board-options.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_VAULT_SETTINGS	menus/vault-board-settings.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_VAULT_SETTINGS	menus/vault-board-settings.txt	session_display.c, session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VAULT_UPDATED	menus/vault-board-updated.txt	session_vault.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VAULT_DATE	menus/vault-date.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VAULT_DOWNLOAD	menus/vault-download.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
@@ -886,7 +886,7 @@ DISPLAY_DIALOG_MASH_NAVIGATION	notices/mash-navigation.txt	session_mmm.c	共通	
 DISPLAY_RTBBS_MEMBER_REMOVED	notices/member-removed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MEMBER_RESUMED	notices/member-resumed.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_RIGHTS_SYNTAX	notices/member-rights-syntax.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RTBBS_MEMBER_RIGHTS	notices/member-rights.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_MEMBER_RIGHTS	notices/member-rights.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_RTBBS_MEMBER_SUSPENDED	notices/member-suspended.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_MORE_CONFERENCE_LINES	notices/more-conference-lines.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_MORE_ROOMS	notices/more-rooms.txt	session_mmm_conference.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1064,8 +1064,8 @@ DISPLAY_RTBBS_APPLICATION_DETAIL	reader/application-heading.txt	session_display.
 DISPLAY_READER_END	reader/article-end.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
 DISPLAY_ARTICLE_BODY_HEADER	reader/article-header.txt	session_vs.c, session_wwiv.c	―	―	―	―	―	―	―	UI	UI	―
 DISPLAY_READER_HEADING	reader/article-heading.txt	session_net_cock.c, session_wani_bbs.c	―	―	―	―	―	UI	UI	―	―	―
-DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_OPTIONS	reader/board-options.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_BOARD_INFO	reader/board-settings.txt	session_display.c, session_members.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_CHANGE_USAGE	reader/change-usage.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_INDEX_END	reader/index-end.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING	reader/mail-attachment-missing.txt	session_display.c, session_mail.c	UI	―	―	―	―	―	―	―	―	―
