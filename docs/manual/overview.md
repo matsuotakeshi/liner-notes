@@ -39,7 +39,7 @@ Telnet端末 ──────────────────────�
 | OpenBSD 8.0 / i386 | 本体のソースビルド |
 | Windows / DOS | ネイティブサービス、COM、Door互換実行の対応対象ではありません |
 
-本体はC、補助ツール・コネクタはPython 3.11以降を使用します。SQLite・OpenSSLと、選択機能に応じた依存ソフトが必要です。端末はUTF-8とANSI表示を前提にします。Telnetは暗号化されません。Web公開にはHTTPSを使用してください。
+本体はC、補助ツール・コネクタはPython 3.11以降を使用します。SQLite・OpenSSLと、選択機能に応じた依存ソフトが必要です。端末の標準文字コードはUTF-8です。ANSI非対応端末では `THEME ANSI OFF` で表示リソースの装飾を止められます。Telnetは暗号化されません。Web公開にはHTTPSを使用してください。
 
 Liner NotesはGPL-3.0-onlyです。Web端末の同梱ライブラリにはMITライセンスのものがあります。[ライセンス・同梱物](licenses.md)を参照してください。外部ゲームとlrzszは別配布です。
 

@@ -489,6 +489,10 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
 
+端末で制御記号が見えるときは、通常のコマンド入力で `THEME ANSI OFF` を実行します。全10 UIでこの接続のテンプレートから色、太字、カーソル制御を除き、NET-COCKの画面消去も抑えます。`THEME ANSI` で状態を確認し、`THEME ANSI RESET` で局とUIの設定に戻します。局が許可していない色を有効にする操作はありません。UIや言語を切り替えても停止は続き、再接続すると解除されます。電報ベルや外部ゲームの出力は対象外です。
+
+色だけを消して強調を残すときは `THEME monochrome` を使います。`THEME SAVE` が保存するのは配色だけです。局側の `--display-ansi` は標準リソースの自動検出時にも適用されます。旧形式の局ファイルには従来の表示規則が適用されます。
+
 全端末UIで `THEME LIST` の一覧と配色の入力エラーは `common/<言語>/messages.txt` の `THEME_LIST`、`THEME_ERROR`、表示言語の一覧は `LANGUAGE_LIST` で変更できます。標準起動でもパッケージ付属のカタログを読み込みます。局独自の変更は局用ディレクトリに置いてください。
 
 RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。

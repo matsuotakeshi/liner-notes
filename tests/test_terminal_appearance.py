@@ -62,6 +62,8 @@ def matrix(binary, root, language, width):
                 menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1:]
                 assert all(cell_count(line) <= width for line in menu.splitlines()), (case, menu)
                 assert reference.setdefault(ui, menu) == menu, (case, menu, reference[ui])
+                if ui == "net-cock" and command == "ansi off":
+                    assert "\x1b" not in client.cmd("CLS", prompt).decode()
             assert len(reference) == 10
     print(f"PASS terminal appearance {language} {width} columns, {len(reference)} UIs x 5 modes")
 
@@ -69,17 +71,21 @@ def matrix(binary, root, language, width):
 def stock(binary, root):
     # Automatic resource discovery must obey the switch, independently per client.
     with closing(Server(binary, root / "board", members=root / "members", menu=True,
-                        telnet=True, language="en", options=["--display-ansi"])) as server, \
+                        telnet=True, language="en", options=["--display-ansi", "--ui-policy",
+                                                            "MEMBERS", "--ui-allow", "rtbbs,mash"])) as server, \
             closing(Client(server.port)) as first, closing(Client(server.port)) as other:
         register(first, "readerone", 80)
         register(other, "readertwo", 80)
         assert b"ANSI OFF" in first.cmd("THEME ANSI OFF")
         assert b"ANSI OFF" in first.cmd("THEME ANSI")
-        assert b"\x1b" not in first.cmd("MENU")
-        colored = other.cmd("MENU")
-        assert b"\x1b[36mLiner notes" in colored, colored
-        first.cmd("THEME ANSI RESET")
-        assert b"\x1b[36mLiner notes" in first.cmd("MENU")
+        # MASH uses the shipped template in stock mode. RTBBS also supports legacy menus.
+        plain = first.cmd("UI mash", b"MAIN>> ")
+        assert b"MASH | Main" in plain and b"\x1b" not in plain, plain
+        colored = other.cmd("UI mash", b"MAIN>> ")
+        assert b"\x1b[36mMASH | Main" in colored, colored
+        first.cmd("THEME ANSI RESET", b"MAIN>> ")
+        first.cmd("UI rtbbs")
+        assert b"\x1b[36mMASH | Main" in first.cmd("UI mash", b"MAIN>> ")
 
 
 if __name__ == "__main__":

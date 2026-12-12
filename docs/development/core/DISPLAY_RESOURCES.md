@@ -84,7 +84,7 @@ Linuxの標準AppArmorプロファイルは、DEB・RPMの標準ディレクト�
 | `@CLEAR@`、`@ERASE_LINE@` | 画面・行の消去。 |
 | `@@`、`$$` | `@`、`$` を文字として表示する。例えば `$${USER_NAME}` を書くと `${USER_NAME}` 自体を表示する。 |
 
-`--display-ansi` を指定した場合に限り制御マクロからANSIが出る。テキストは無装飾でも表示される。入力値は単一行として挿入され、制御文字と不正なUTF-8は `?` に置換される。入力値に含まれる記号は再展開しない。ベルは描画エンジン内で別能力として扱い、先行適用の端末経路では無効。任意の実ESC、OSC、DCS、ファイル参照は受け付けない。上限は1ファイル16 KiB、全読込1 MiB、条件8段、展開結果は終端を含め32 KiB。
+`--display-ansi` は局指定と自動検出の両方で制御マクロのANSI出力を許可する。指定がない場合もWWIV・絵理香K版の利用者設定による主見出しの太字は従来どおり使える。テキストは無装飾でも表示される。入力値は単一行として挿入され、制御文字と不正なUTF-8は `?` に置換される。入力値に含まれる記号は再展開しない。ベルは描画エンジン内で別能力として扱い、先行適用の端末経路では無効。任意の実ESC、OSC、DCS、ファイル参照は受け付けない。上限は1ファイル16 KiB、全読込1 MiB、条件8段、展開結果は終端を含め32 KiB。
 
 主メニューでは `ui/<UI識別子>/<言語>/menus/main.txt` を使う。他UIのファイルにはフォールバックしない。各既存UIのコマンドと認可はそのまま使う。静的な案内を作る場合は、通常の操作キーに合わせ、無効な機能を掲載しない。`HAS_MAIL`、`HAS_CHAT`、`HAS_VAULT` は局の機能設定に基づく表示フラグ。`UI` と共通拡張の入口は従来の表示条件を維持する。
 
@@ -139,6 +139,8 @@ NET-COCKの `reader/article-heading.txt` は、本文表示前の題名・日時
 局の既定値は `--display-theme default|contrast|monochrome` で設定する。FreeBSDの `rc.conf` では `liner_notes_display_theme`、Linuxでは `LINER_NOTES_OPTIONS`、Solarisでは `solaris.json` の起動引数を使う。端末では `THEME` が現在値、`THEME LIST` が選択肢、`THEME contrast` などが接続中の変更。UIや言語を切り替えたあとも接続中の設定を維持する。会員は `THEME SAVE` で現在値を保存でき、以後のログイン時に復元される。`THEME RESET` は保存値を削除し、その場で局の既定値に戻す。保存値のない会員と未認証の接続には局の既定値を使う。保存値は会員設定として論理バックアップ・復元の対象に含まれる。
 
 `@STYLE TITLE@`、`@STYLE ACCENT@`、`@STYLE WARNING@` は、選択した配色で前景色を設定する。色を元に戻すには `@RESET@` を使う。標準 `themes/default/palette.txt` と `themes/contrast/palette.txt` は、局固有ディレクトリの同じパスに必要な項目だけ置いて変更できる。各行は `TITLE=36` のように指定し、値は `0`（色の指定なし）、`30..37`、`90..97`。重複や範囲外の値は起動前のリソース検査で検出する。
+
+`THEME ANSI OFF` は接続単位でテンプレートのANSIとNET-COCKの画面消去を抑止する。`THEME ANSI` で確認し、`THEME ANSI RESET` で局とUIの既定動作を復元する。応答は `GUIDE_THEME_ANSI_OFF` と `GUIDE_THEME_ANSI_DEFAULT`。ベル、転送、Door、RAW、旧形式の局ファイルには適用しない。会員の保存配色や認証状態も変更しない。
 
 `monochrome` では配色の役割と `FG`・`BG` が出力する色を抑え、許可済みの太字などはANSI有効時に表示する。ANSIを無効にしている接続では、すべての配色で文字だけが表示される。配色は言語タグや通信文字コードから独立している。
 
