@@ -16,7 +16,7 @@ from test_board import Server, post, read
 from test_mail import send, read as read_mail
 from test_members import PASSWORD, auth
 from test_installed_display import approved_login, pending_login
-from test_runtime import Client
+from test_runtime import Client, test_wait_timeout
 from test_stage58 import cmd, rows
 from test_stage64_details import until
 
@@ -104,6 +104,7 @@ def submit_application(client):
         until(client, b": ")
         client.send((value + "\n").encode())
     assert b"Y:confirm" in until(client, b"> ")
+    client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
     assert cmd(client, "Y") == b"PASSWORD"
     assert cmd(client, APPLICANT_PASSWORD) == b"APPLICATION SAVED ln00002"
     assert cmd(client, "ADMIN") == b"ROLE guest"
@@ -171,6 +172,9 @@ def upgrade(release, work, mode):
         assert post(client, "new reply", "更新後の返信", 2) == 3
         assert send(client, "ln00001", "new mail", "private after upgrade") == 2
         with closing(Client(server.port)) as other:
+            # Like auth() and the pending-login check, allow a bounded password
+            # hashing wait on emulated builders instead of the 2s connect timeout.
+            other.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
             assert cmd(other, "REGISTER") == b"PASSWORD"
             assert cmd(other, PASSWORD) == b"LOGGED IN ln00003"
     updated = hashes(candidate)
