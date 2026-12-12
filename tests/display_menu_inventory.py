@@ -61,6 +61,15 @@ def shipped(directory):
     return entries
 
 
+def greeting_source(directory, catalog, hour):
+    for offset in range(24):
+        candidate = (hour - offset) % 24
+        name = f"greeting-{candidate:02}.txt"
+        if name in catalog and (directory / name).read_bytes().removeprefix(b"\xef\xbb\xbf"):
+            return candidate
+    return None
+
+
 def report():
     profiles, screens = registrations()
     refs = defaultdict(set)
@@ -72,6 +81,9 @@ def report():
     for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", read(SRC / "display_guides.def"), re.M):
         symbol = ("DISPLAY_GUIDE_RT_" if kind == "ERROR" else "DISPLAY_GUIDE_RT_RESULT_") + name
         refs[symbol].add("session_display.c")
+    # The session chooses the starting ID from the local hour at login.
+    for hour in range(24):
+        refs[f"DISPLAY_GREETING_{hour:02}"].update(refs["DISPLAY_GREETING_00"])
     scopes = {"common": DEFAULTS / "common"}
     scopes.update({name: DEFAULTS / "ui" / name for name in profiles})
     catalogs = {(name, lang): shipped(root / lang) for name, root in scopes.items()
@@ -88,7 +100,16 @@ def report():
         for name in profiles:
             origins = []
             for lang in ("ja", "en"):
-                if key in catalogs[name, lang]:
+                if symbol.startswith("DISPLAY_GREETING_"):
+                    hour = int(symbol[-2:])
+                    for scope, label in ((name, "UI"), ("common", "共通")):
+                        source = greeting_source(scopes[scope] / lang, catalogs[scope, lang], hour)
+                        if source is not None:
+                            origins.append(f"{label}({source:02})")
+                            break
+                    else:
+                        origins.append("―")
+                elif key in catalogs[name, lang]:
                     origins.append("UI")
                 elif key in catalogs["common", lang]:
                     origins.append("共通")

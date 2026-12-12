@@ -12,9 +12,17 @@
 
 本体のtimezone既定はUTC、設定例でAsia/Tokyoを選択できます。日付検索は設定TZの午前0時、時間帯挨拶と誕生日もそのTZです。Webの時間帯メッセージはweb.timezone（既定Asia/Tokyo）で独立します。保存の時刻値をローカル時刻に書き換える操作ではありません。
 
-接続用banner.txt、welcome.txt、systemnews.txt、birthday.txt、greeting-00.txt〜greeting-23.txt、sysinfo.txt、goodbye.txtはUTF-8の外部ファイルです。欠落・空のバナーは通常起動を妨げません。時間帯挨拶は現在時刻以前で直近の非空ファイルを日付をまたいで選び、全て空なら表示しません。ログイン用文書は1ファイル4096バイトまでで本体再起動時に読み直します。
+従来の接続用banner.txt、welcome.txt、systemnews.txt、birthday.txt、greeting-00.txt〜greeting-23.txt、sysinfo.txt、goodbye.txtはUTF-8の外部ファイルです。欠落・空のバナーは通常起動を妨げません。時間帯挨拶は現在時刻以前で直近の非空ファイルを日付をまたいで選び、全て空なら表示しません。ログイン用文書は1ファイル4096バイトまでで本体再起動時に読み直します。
 
 バナー・歓迎・ニュース・誕生日・切断・局案内には、配布ツリーの `common/ja/` と `common/en/` に同名の標準テンプレートがあります。明示した `--display-local-dir`・`--display-dir` の解決規則を先に適用し、該当する定義がなければ従来の局ファイル、そのファイルがなければ配布標準を使います。従来ファイルのマクロ記号はそのまま表示します。空のバナー・歓迎・ニュース・切断ファイルは表示を抑止し、空の誕生日・局案内ファイルは標準表示を選びます。誕生日の祝辞は該当会員のログイン時だけ表示します。
+
+**RTBBSの時間帯別挨拶**
+
+ログイン後、ニュースに続いて局の時刻（`--timezone›）に合う挨拶を1件表示します。`--display-dir› に配布標準を指定すると、日本語・英語ともに06時から朝、12時から昼、18時から翌朝06時まで夜の挨拶になります。
+
+局独自の時間割にするには、`--display-local-dir› の下に、たとえば `common/ja/greeting-07.txt› に「おはようございます、${USER_NAME} さん。」、`common/ja/greeting-20.txt› に「こんばんは、${USER_NAME} さん。」と書きます。これで07時から19時台までは朝、20時から翌朝06時台までは夜の表示になります。1件だけなら終日その挨拶です。RTBBS専用の `ui/rtbbs/ja/› があれば共通の時間割より優先します。英語は `ja› を `en› に置き換えます。変更後は `--check-display-resources› で検査し、本体を再起動してください。
+
+時刻は `00› から `23› の2桁です。空またはBOMだけのファイルは飛ばします。指定先の時間割が言語フォールバックでも見つからない場合は、従来の `--login-text-dir› の挨拶をそのまま使います。表示ディレクトリを指定しない局では、これまでどおり従来の挨拶がなければ何も表示しません。
 
 RTBBSの記事と未保存プレビューは、各言語の `ui/rtbbs/<言語>/reader/` にある `article-heading.txt`・`article-actions.txt`、`preview-heading.txt`・`preview-actions.txt` で本文の前後を編集できます。本文は自動で挿入されます。一覧末尾の `lists/actions-*.txt` では `@IF LIST_HAS_MORE@…@ENDIF@` で次ページがある場合だけ操作を案内できます。権限案内の `guides/role-admin.txt` と下書き操作の `editor/draft-guide.txt` も同じ優先順位で上書きできます。
 

@@ -2829,6 +2829,55 @@ def check_station_text(root):
     visit("en", {name: stock("en")[name] if name in ("birthday", "sysinfo") else b"" for name in names})
 
 
+def check_hourly_greetings(root):
+    board, members, legacy, local = (root / name for name in ("board", "members", "legacy", "local"))
+    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as client:
+        auth(client, "morning", create=True)
+
+    def visit(language, *extra):
+        options = ["--login-text-dir", str(legacy), "--timezone", "UTC", *extra]
+        with closing(Server(runtime, board, members=members, menu=True, telnet=True,
+                            language=language, options=options)) as server, closing(Client(server.port)) as client:
+            before = client.until() + client.cmd("LOGIN morning", b"> ")
+            assert b"Hour fixture" not in before and b"Legacy hour" not in before, before
+            return client.cmd(PASSWORD)
+
+    put(legacy, "greeting-23.txt", "Legacy hour @RED@ ${USER_NAME}\n")
+    literal = b"Legacy hour @RED@ ${USER_NAME}\r\n"
+    assert literal in visit("en")
+    # A single late-night definition covers the whole day, including the next morning.
+    put(local, "common/en/greeting-23.txt", "Hour fixture @IF IS_MEMBER@${USER_NAME}@ENDIF@\n")
+    put(local, "common/en/greeting-00.txt", b"\xef\xbb\xbf")
+    put(local, "common/en/greeting-12.txt", b"")
+    options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
+    packet = visit("en", *options)
+    assert packet.count(b"Hour fixture morning\r\n") == 1 and literal not in packet, packet
+    put(local, "ui/rtbbs/en/greeting-01.txt", "Hour fixture UI ${USER_NAME}\n")
+    packet = visit("en", *options)
+    assert b"Hour fixture UI morning\r\n" in packet and b"Hour fixture morning" not in packet, packet
+
+    def expected(language, hour):
+        start = 6 if 6 <= hour < 12 else 12 if 12 <= hour < 18 else 18
+        path = defaults / "common" / language / f"greeting-{start:02}.txt"
+        return path.read_text(encoding="utf-8").strip().encode() + b"\r\n"
+
+    for language in ("ja", "en"):
+        before = time.gmtime().tm_hour
+        packet = visit(language, "--display-dir", str(defaults))
+        after = time.gmtime().tm_hour
+        assert expected(language, before) in packet or expected(language, after) in packet, packet
+        assert literal not in packet, packet
+    put(legacy, "greeting-23.txt", b"")
+    quiet = visit("en")
+    assert b"Legacy hour" not in quiet and b"Good morning." not in quiet, quiet
+    assert b"Good afternoon." not in quiet and b"Good evening." not in quiet, quiet
+    put(local, "common/en/greeting-17.txt", "Hour fixture\n@UNKNOWN@\n")
+    result = validate(["--display-local-dir", str(local)])
+    assert result.returncode == 2 and b"greeting-17.txt:2" in result.stderr, result.stderr
+
+
+with tempfile.TemporaryDirectory(prefix="ln-hourly-greetings-") as folder:
+    check_hourly_greetings(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-station-text-") as folder:
     check_station_text(Path(folder))
 with tempfile.TemporaryDirectory(prefix="ln-panel-override-") as folder:

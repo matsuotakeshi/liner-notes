@@ -128,6 +128,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/en/chat/wire-out.txt
 %%DATADIR%%/display/common/en/files/detail.txt
 %%DATADIR%%/display/common/en/goodbye.txt
+%%DATADIR%%/display/common/en/greeting-06.txt
+%%DATADIR%%/display/common/en/greeting-12.txt
+%%DATADIR%%/display/common/en/greeting-18.txt
 %%DATADIR%%/display/common/en/guides/topic-command.txt
 %%DATADIR%%/display/common/en/guides/topic-next-history.txt
 %%DATADIR%%/display/common/en/guides/topic-next.txt
@@ -319,6 +322,9 @@ bin/liner-notes-check-resume
 %%DATADIR%%/display/common/ja/chat/wire-out.txt
 %%DATADIR%%/display/common/ja/files/detail.txt
 %%DATADIR%%/display/common/ja/goodbye.txt
+%%DATADIR%%/display/common/ja/greeting-06.txt
+%%DATADIR%%/display/common/ja/greeting-12.txt
+%%DATADIR%%/display/common/ja/greeting-18.txt
 %%DATADIR%%/display/common/ja/guides/topic-command.txt
 %%DATADIR%%/display/common/ja/guides/topic-next-history.txt
 %%DATADIR%%/display/common/ja/guides/topic-next.txt

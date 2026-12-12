@@ -170,7 +170,11 @@ int session_impl_authentication_result(Session *s,const BoardResult *completion,
         session_display_station(s,DISPLAY_SYSTEM_NEWS,login_text(1));
         time_t greet_now=time(NULL);
         struct tm *greet_tm=localtime(&greet_now);
-        if(greet_tm)session_impl_queue_text(s,hourly_greeting((unsigned)greet_tm->tm_hour));
+        if(greet_tm && greet_tm->tm_hour>=0 && greet_tm->tm_hour<24) {
+            unsigned hour=(unsigned)greet_tm->tm_hour;
+            /* An empty legacy schedule stays silent until a display directory is enabled. */
+            session_display_station(s,(DisplayScreen)(DISPLAY_GREETING_00+hour),hourly_greeting(hour));
+        }
         if(completion->birthday)session_display_station(s,DISPLAY_BIRTHDAY,login_text(2));
     }
     if(completion->auth>0 || completion->preferences) { PreferenceValues values=session_impl_session_preferences(s);preference_observed(&rtbbs(s)->presentation.preferences,&values); }

@@ -264,6 +264,30 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_BANNER]="banner.txt", [DISPLAY_WELCOME]="welcome.txt",
     [DISPLAY_SYSTEM_NEWS]="systemnews.txt", [DISPLAY_BIRTHDAY]="birthday.txt",
     [DISPLAY_GOODBYE]="goodbye.txt", [DISPLAY_SYSINFO]="sysinfo.txt",
+    [DISPLAY_GREETING_00]="greeting-00.txt",
+    [DISPLAY_GREETING_01]="greeting-01.txt",
+    [DISPLAY_GREETING_02]="greeting-02.txt",
+    [DISPLAY_GREETING_03]="greeting-03.txt",
+    [DISPLAY_GREETING_04]="greeting-04.txt",
+    [DISPLAY_GREETING_05]="greeting-05.txt",
+    [DISPLAY_GREETING_06]="greeting-06.txt",
+    [DISPLAY_GREETING_07]="greeting-07.txt",
+    [DISPLAY_GREETING_08]="greeting-08.txt",
+    [DISPLAY_GREETING_09]="greeting-09.txt",
+    [DISPLAY_GREETING_10]="greeting-10.txt",
+    [DISPLAY_GREETING_11]="greeting-11.txt",
+    [DISPLAY_GREETING_12]="greeting-12.txt",
+    [DISPLAY_GREETING_13]="greeting-13.txt",
+    [DISPLAY_GREETING_14]="greeting-14.txt",
+    [DISPLAY_GREETING_15]="greeting-15.txt",
+    [DISPLAY_GREETING_16]="greeting-16.txt",
+    [DISPLAY_GREETING_17]="greeting-17.txt",
+    [DISPLAY_GREETING_18]="greeting-18.txt",
+    [DISPLAY_GREETING_19]="greeting-19.txt",
+    [DISPLAY_GREETING_20]="greeting-20.txt",
+    [DISPLAY_GREETING_21]="greeting-21.txt",
+    [DISPLAY_GREETING_22]="greeting-22.txt",
+    [DISPLAY_GREETING_23]="greeting-23.txt",
     [DISPLAY_MAIN_MENU]="menus/main.txt", [DISPLAY_BOARD_LIST]="menus/boards.txt",
     [DISPLAY_BOARD_MENU]="menus/board.txt", [DISPLAY_READER_MENU]="menus/reader.txt",
     [DISPLAY_MAIL_MENU]="menus/mail.txt", [DISPLAY_FILES_MENU]="menus/files.txt",
@@ -1256,6 +1280,8 @@ static int load_resource(DisplayResources *catalog,const char *root,const char *
     if(read<0 || length>DISPLAY_SOURCE_MAX)
         return resource_error(root,relative,1,"unreadable, oversized or unsafe file");
     if(!read)return 1;
+    if(screen>=DISPLAY_GREETING_00 && screen<=DISPLAY_GREETING_23 &&
+       (!length || (length==3 && !memcmp(bytes,"\xef\xbb\xbf",3))))return 1;
     if(panel_definition(screen) && !valid_panel(root,relative,bytes,length))return 0;
     if(!messages)return store_template(catalog,slot(catalog,layer,ui,lang,screen),
                                        root,relative,bytes,length,1,0);
@@ -1606,6 +1632,16 @@ int display_resources_load_stock(DisplayResources **out,const char *program) {
     return 0;
 }
 
+/* Resolve the schedule within one language, scope and layer. A station
+ * defining just two hours must not get stock greetings between them. */
+static const DisplayResource *greeting_at(const DisplayResource *day,unsigned hour) {
+    for(unsigned offset=0;offset<24;offset++) {
+        const DisplayResource *candidate=&day[(hour+24-offset)%24];
+        if(candidate->length)return candidate;
+    }
+    return NULL;
+}
+
 /* A structured panel and its free-form menu are two representations of the
  * same screen. Prefer the free-form menu at equal language and scope. */
 static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScreen screen,
@@ -1618,6 +1654,12 @@ static const DisplayResource *resolve(const DisplayResources *catalog,DisplayScr
         const size_t scopes[]={ui,common};
         for(size_t scope=0;scope<2;scope++) {
             for(int layer=1;layer>=local_only;layer--) {
+                if(screen>=DISPLAY_GREETING_00 && screen<=DISPLAY_GREETING_23) {
+                    const DisplayResource *day=slot(catalog,(size_t)layer,scopes[scope],index,DISPLAY_GREETING_00);
+                    const DisplayResource *greeting=greeting_at(day,(unsigned)(screen-DISPLAY_GREETING_00));
+                    if(greeting)return greeting;
+                    continue;
+                }
                 const DisplayResource *primary=slot(catalog,(size_t)layer,scopes[scope],index,screen);
                 if(primary->source)return primary;
                 if(layer==1 && alternate!=DISPLAY_SCREEN_COUNT) {
