@@ -162,8 +162,10 @@ static int credential_screen(DisplayScreen screen) {
            screen==DISPLAY_OPERATION_CANCELLED;
 }
 
+typedef enum { MENU_ALL_RESOURCES, MENU_CONFIGURED, MENU_LOCAL_ONLY } MenuSources;
+
 static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
-                       int progress,int local_only,char *text,size_t capacity) {
+                       int progress,MenuSources sources,char *text,size_t capacity) {
     if((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
        s->connection.binary || s->connection.legacy_connector)return 0;
     SessionUiSnapshot ui=session_ui_snapshot(s);
@@ -176,7 +178,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
             .language=session_display_language(s,ui.language),
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
         return display_resources_render(resources,screen,&prompt,text,capacity) ||
-               (!local_only && display_resources_render(stock_menus,screen,&prompt,text,capacity));
+               (sources==MENU_ALL_RESOURCES && display_resources_render(stock_menus,screen,&prompt,text,capacity));
     }
     if(ui.editing && ((screen>DISPLAY_ERROR_FEATURE && screen<DISPLAY_SCREEN_COUNT) ||
        (screen>=DISPLAY_DIALOG_PASSWORD_CHANGED && screen<=DISPLAY_DIALOG_WWIV_NEWS_COMPLETE))) {
@@ -184,7 +186,7 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         const DisplayContext notice={.ui=session_ui_name(s),.language=session_display_language(s,ui.language),
             .caps={.width=s->connection.columns?s->connection.columns-1:0}};
         return display_resources_render(resources,screen,&notice,text,capacity) ||
-               (!local_only && display_resources_render(stock_menus,screen,&notice,text,capacity));
+               (sources==MENU_ALL_RESOURCES && display_resources_render(stock_menus,screen,&notice,text,capacity));
     }
     const int editor_screen=screen==DISPLAY_PANEL_EDITOR || screen==DISPLAY_SHARED_TITLE || screen==DISPLAY_SHARED_BODY || screen==DISPLAY_SHARED_EDITOR ||
                             screen==DISPLAY_HELP_EDITOR || screen==DISPLAY_EDITOR_HELP || screen==DISPLAY_EDITOR_CONFIRM ||
@@ -254,12 +256,12 @@ static int render_menu(const Session *s,DisplayScreen screen,const DisplayMenuVi
         .mail=board_feature_enabled("mail"),.chat=board_feature_enabled("chat"),
         .vault=board_feature_enabled("vault"),
         .binary_transfer=s->connection.binary_allowed && s->connection.zmodem_available,
-        .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=local_only,
+        .menu=menu?*menu:(DisplayMenuView){0},.theme=s->connection.display_theme,.local_only=sources==MENU_LOCAL_ONLY,
         .caps={.ansi=ansi_mode,.width=width,
                .bell=screen==DISPLAY_ERIKA_INCOMING_TELEGRAM && menu && menu->telegram_bell}
     };
     if(display_resources_render(resources,screen,&view,text,capacity))return 1;
-    return !local_only && display_resources_render(stock_menus,screen,&view,text,capacity);
+    return sources==MENU_ALL_RESOURCES && display_resources_render(stock_menus,screen,&view,text,capacity);
 }
 
 int session_display_prefer_panel(const Session *s,DisplayScreen menu,DisplayScreen panel) {
@@ -269,7 +271,7 @@ int session_display_prefer_panel(const Session *s,DisplayScreen menu,DisplayScre
 
 int session_display_render_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu,int ansi,
                                 char *text,size_t capacity) {
-    return render_menu(s,screen,menu,ansi,0,0,text,capacity);
+    return render_menu(s,screen,menu,ansi,0,MENU_ALL_RESOURCES,text,capacity);
 }
 
 /* Transport notices can run before authentication finishes. Only expose the
@@ -373,7 +375,7 @@ int session_display_runtime_notice(const Session *s,SessionNotice kind,char *tex
 int session_display_render_transfer(const Session *s,DisplayScreen screen,const DisplayTransferView *transfer,
                                      char *text,size_t capacity) {
     return !*s->connection.connector_token &&
-        render_menu(s,screen,&(DisplayMenuView){.transfer=transfer},0,0,0,text,capacity);
+        render_menu(s,screen,&(DisplayMenuView){.transfer=transfer},0,0,MENU_ALL_RESOURCES,text,capacity);
 }
 
 int session_display_emit_transfer(Session *s,DisplayScreen screen,const DisplayTransferView *transfer) {
@@ -388,7 +390,7 @@ int session_display_transfer_progress(const Session *s,unsigned percent,uint64_t
     if(!s->connection.zmodem || *s->connection.connector_token)return 0;
     const DisplayTransferView transfer={.percent=percent,.bytes=bytes,.total=total};
     /* Runtime calls this only for the registration notice on the drained wire. */
-    return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,0,text,capacity);
+    return render_menu(s,DISPLAY_TRANSFER_PROGRESS,&(DisplayMenuView){.transfer=&transfer},0,1,MENU_ALL_RESOURCES,text,capacity);
 }
 
 /* A missing resource must not cancel a Door launch or terminate the session.
@@ -430,8 +432,10 @@ int session_display_render(Session *s,DisplayScreen screen,int ansi,char *text,s
     return session_display_render_menu(s,screen,NULL,ansi,text,capacity);
 }
 
-int session_display_render_help(Session *s,DisplayScreen screen,int prefer_legacy,int ansi,char *text,size_t capacity) {
-    return render_menu(s,screen,NULL,ansi,0,prefer_legacy,text,capacity);
+int session_display_render_help(Session *s,DisplayScreen screen,int have_legacy,int explicit_legacy,
+                                int ansi,char *text,size_t capacity) {
+    MenuSources sources=!have_legacy?MENU_ALL_RESOURCES:explicit_legacy?MENU_LOCAL_ONLY:MENU_CONFIGURED;
+    return render_menu(s,screen,NULL,ansi,0,sources,text,capacity);
 }
 
 int session_display_emit_menu(Session *s,DisplayScreen screen,const DisplayMenuView *menu) {

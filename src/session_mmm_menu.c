@@ -94,19 +94,26 @@ static void mmm_panel(Session *s,const char *title,const SessionPanelRow *rows,s
 
 static void show_panel(Session *s,DisplayScreen screen,const DisplayMenuView *view,
                        const char *const *choices,unsigned count) {
-    char text[8192],numbers[SESSION_UI_MAX][8];
+    char text[8192],numbers[SESSION_UI_MAX][52];
     SessionPanelRow rows[64]={0};
     size_t used=0;
     char *title=NULL;
     if(count>SESSION_UI_MAX)return;
     for(unsigned i=0;i<count;i++) {
-        snprintf(numbers[i],sizeof(numbers[i]),"%u.",i+1);
+        const DisplayListRow choice={.number=i+1,.title=choices[i]};
+        if(!session_display_render_menu(s,DISPLAY_MMM_SELECTOR_KEY,&(DisplayMenuView){.row=&choice},
+                                       0,numbers[i],sizeof(numbers[i])))goto invalid;
+        size_t length=strcspn(numbers[i],"\r\n\t");
+        if(!length || length>48 || (numbers[i][length] && strcmp(numbers[i]+length,"\r\n")))goto invalid;
+        numbers[i][length]=0;
         rows[used++].items[0]=(SessionMenuItem){numbers[i],choices[i],choices[i]};
     }
-    if(session_display_render_menu(s,screen,view,0,text,sizeof(text)) &&
-       session_menu_panel_rows(text,rows,&used,sizeof(rows)/sizeof(rows[0]),&title))
-        mmm_panel(s,title,rows,used);
-    else session_impl_queue_text(s,message_text(mmm_view(s)->language,MSG_MENU_UNAVAILABLE));
+    if(!session_display_render_menu(s,screen,view,0,text,sizeof(text)) ||
+       !session_menu_panel_rows(text,rows,&used,sizeof(rows)/sizeof(rows[0]),&title))goto invalid;
+    mmm_panel(s,title,rows,used);
+    return;
+invalid:
+    session_display_unavailable(s);
 }
 
 void mmm_editor_panel(Session *s) {

@@ -1,0 +1,1 @@
+一行会議: LINECONF ROOMS / LINECONF HISTORY 部屋 / LINECONF NEW [部屋]。登録は LINECONF POST 部屋 本文、既読の保存は LINECONF SEEN 部屋 発言番号。

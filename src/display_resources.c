@@ -123,6 +123,8 @@ static const char *const files[DISPLAY_SCREEN_COUNT]={
     [DISPLAY_PANEL_LN_FILES]="panels/ln-files.txt",
     [DISPLAY_PANEL_LN_MAIN]="panels/ln-main.txt",
     [DISPLAY_PANEL_MANAGEMENT]="panels/management.txt",
+    [DISPLAY_MMM_SELECTOR_KEY]="panels/selector-key.txt",
+    [DISPLAY_RTBBS_HELP_UNKNOWN]="help/unknown.txt",
     [DISPLAY_PANEL_SELECTOR]="panels/selector.txt",
     [DISPLAY_PANEL_MAIN]="panels/main.txt",
     [DISPLAY_MMM_SETTINGS_HELP]="help/settings-commands.txt",
@@ -1345,14 +1347,18 @@ static int stock_menu(const char *ui,DisplayScreen screen) {
         screen==DISPLAY_BIG_LIST_END || screen==DISPLAY_SUBSCRIPTION_ROW ||
         screen==DISPLAY_PEERS_HEADING || screen==DISPLAY_PEER_ROW ||
         screen==DISPLAY_PEERS_FOOTER || screen==DISPLAY_EXTENSIONS_MENU;
-    if(!strcmp(ui,"mmm"))return panel_definition(screen) || screen==DISPLAY_MMM_SETTINGS_HELP || screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
+    if(!strcmp(ui,"mmm"))return panel_definition(screen) || screen==DISPLAY_MMM_SELECTOR_KEY || screen==DISPLAY_MMM_SETTINGS_HELP || screen==DISPLAY_TALK_MENU || screen==DISPLAY_ARTICLE_INDEX_MENU ||
         screen==DISPLAY_READER_MENU || screen==DISPLAY_NEWS_MENU;
     if(!strcmp(ui,"mash"))return screen==DISPLAY_MASH_COMMAND_LIST || screen==DISPLAY_MAIN_MENU || screen==DISPLAY_BOARD_LIST || screen==DISPLAY_BOARD_MENU ||
         screen==DISPLAY_ARTICLE_INDEX_MENU || screen==DISPLAY_READER_MENU || screen==DISPLAY_MAIL_MENU ||
         screen==DISPLAY_FILES_MENU || screen==DISPLAY_CHAT_MENU || screen==DISPLAY_SETTINGS_MENU ||
         screen==DISPLAY_GAMES_MENU || screen==DISPLAY_MASH_ONLINE_MENU || screen==DISPLAY_MASH_ONLINE_PROMPT ||
         screen==DISPLAY_NEWS_MENU;
-    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_VAULT_SETTINGS || screen==DISPLAY_VAULT_OPTIONS ||
+    if(!strcmp(ui,"rtbbs"))return screen==DISPLAY_EDITOR_PROMPT || screen==DISPLAY_EDITOR_NEXT_LINE ||
+        screen==DISPLAY_RTBBS_HELP_UNKNOWN || screen==DISPLAY_HELP_INDEX || screen==DISPLAY_HELP_SIGOP ||
+        (screen>=DISPLAY_HELP_READ && screen<=DISPLAY_HELP_EDITOR) ||
+        (screen>=DISPLAY_HELP_ADMIN_CONNECTIONS && screen<=DISPLAY_HELP_ADMIN_STORAGE) ||
+        screen==DISPLAY_VAULT_SETTINGS || screen==DISPLAY_VAULT_OPTIONS ||
         screen==DISPLAY_ADMIN_CONTROL_RESULT || (screen>=DISPLAY_BOARD_OPTIONS_SAVED && screen<=DISPLAY_BOARD_TREE_DELETED) ||
         (screen>=DISPLAY_RTBBS_MEMBER_RIGHTS && screen<=DISPLAY_RTBBS_MEMBER_REMOVED) ||
         (screen>=DISPLAY_RTBBS_APPLICATION_DETAIL && screen<=DISPLAY_RTBBS_BOARD_OPTIONS) ||
@@ -1623,7 +1629,7 @@ int display_resources_render(const DisplayResources *catalog,DisplayScreen scree
     DisplayValue values[FIELD_COUNT];
     fields(view,values);
     DisplayCapabilities caps=view->caps;
-    if(panel_definition(screen))caps=(DisplayCapabilities){0};
+    if(panel_definition(screen) || screen==DISPLAY_MMM_SELECTOR_KEY)caps=(DisplayCapabilities){0};
     unsigned theme=(unsigned)view->theme;
     caps.palette=&catalog->palettes[display_theme_valid(view->theme)?theme:DISPLAY_THEME_DEFAULT];
     return display_template_render(item->source,item->length,values,FIELD_COUNT,

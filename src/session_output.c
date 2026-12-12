@@ -401,9 +401,8 @@ static void rtbbs_terminal_input_prompt(Session *s) {
         return;
     }
     if(!session_display_emit(s,screen)) {
-        char prompt[192];
-        ui_prompt(ui,0,0,"",state->editor.editing,state->auth.password_mode,prompt,sizeof(prompt));
-        session_impl_queue_text(s,prompt);
+        session_display_unavailable(s);
+        session_impl_queue_text(s,state->auth.password_mode?ui_text(ui,MSG_PROMPT_PASSWORD):"> ");
     }
 }
 
@@ -421,11 +420,18 @@ void session_rtbbs_prompt(Session *s) {
         }
         if(rtbbs(s)->presentation.classic_input || (rtbbs(s)->editor.editing && (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))return;
         if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line && !rtbbs(s)->editor.editor_input) {
-            if(!session_display_emit(s,DISPLAY_EDITOR_PROMPT))
-                session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_EDITOR_PROMPT));
+            session_rtbbs_simple_notice(s,DISPLAY_EDITOR_PROMPT,MSG_EDITOR_PROMPT);
             return;
         }
-        if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) { char number[40];snprintf(number,sizeof(number),"%u ",rtbbs(s)->editor.editor_line?rtbbs(s)->editor.editor_at:session_impl_editor_count(s)+1);session_impl_queue_text(s,number); }
+        if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) {
+            unsigned next=rtbbs(s)->editor.editor_line?rtbbs(s)->editor.editor_at:session_impl_editor_count(s)+1;
+            if(session_rtbbs_display_available(s)) {
+                const DisplayListRow row={.number=next};
+                session_display_menu_or_notice(s,DISPLAY_EDITOR_NEXT_LINE,&(DisplayMenuView){.row=&row});
+            } else {
+                char number[40];snprintf(number,sizeof(number),"%u ",next);session_impl_queue_text(s,number);
+            }
+        }
         if(rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
             session_display_menu_or_notice(s,DISPLAY_VAULT_PROMPT,NULL);
             return;
@@ -480,7 +486,7 @@ static void show_rtbbs_help(Session *s,const char *topic,int page,int raw_end) {
     char key[32];
     size_t n=strlen(topic);
     MessageId id=MSG_HELP_UNKNOWN;
-    DisplayScreen screen=DISPLAY_SCREEN_COUNT;
+    DisplayScreen screen=DISPLAY_RTBBS_HELP_UNKNOWN;
     const char *legacy=NULL;
     if(n<sizeof(key)) {
         for(size_t i=0;i<=n;i++)key[i]=topic[i]>='a' && topic[i]<='z'?topic[i]-32:topic[i];
@@ -498,11 +504,14 @@ static void show_rtbbs_help(Session *s,const char *topic,int page,int raw_end) {
         }
         legacy=help_text(rtbbs(s)->presentation.ui.language,key);
     }
-    const char *text=legacy?legacy:ui_text(&rtbbs(s)->presentation.ui,id);
+    const char *text=legacy;
     char resource[DISPLAY_OUTPUT_MAX];
     const int paginate=page && n<sizeof(key) && rtbbs(s)->presentation.pager_enabled;
-    if(screen!=DISPLAY_SCREEN_COUNT && session_rtbbs_display_available(s) &&
-       session_display_render_help(s,screen,legacy && help_explicit(),!paginate,resource,sizeof(resource)))text=resource;
+    if(session_rtbbs_display_available(s)) {
+        if(session_display_render_help(s,screen,legacy!=NULL,help_explicit(),!paginate,resource,sizeof(resource)))
+            text=resource;
+        else if(!text) { session_display_unavailable(s);return; }
+    } else if(!text)text=ui_text(&rtbbs(s)->presentation.ui,id);
     char filtered[CONTENT_DISPLAY];
     if(id==MSG_HELP_INDEX && !s->core.admin) {
         snprintf(filtered,sizeof(filtered),"%s",text);char *entry=strstr(filtered,"HELP ADMIN");

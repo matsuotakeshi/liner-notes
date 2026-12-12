@@ -143,34 +143,35 @@ DISPLAY_HEADING_NET_COCK_INBOX	headings/net-cock-inbox.txt	session_net_cock.c	�
 DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD	headings/net-cock-net-cock-program-board.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_HEADING_NET_COCK_SENT_MAIL	headings/net-cock-sent-mail.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
 DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS	headings/wwiv-wwiv-today-s-connections.txt	session_wwiv.c	―	―	―	―	―	―	―	―	UI	―
-DISPLAY_HELP_ACCOUNT	help/account.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ACCOUNT	help/account.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_BOARDS	help/admin-boards.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_CONNECTIONS	help/admin-connections.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_FILES	help/admin-files.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_MEMBERS	help/admin-members.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_ADMIN_STORAGE	help/admin-storage.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_ADMIN	help/admin.txt	session_display.c, session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_CHAT	help/chat.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_ADMIN	help/admin.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_CHAT	help/chat.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_NET_COMMAND_HELP	help/command-mode.txt	session_net_cock.c	―	―	―	―	―	―	UI	―	―	―
-DISPLAY_HELP_CONTENT	help/content.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_CONTENT	help/content.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_VS_DIRECT_HELP	help/direct-write.txt	session_vs.c	―	―	―	―	―	―	―	UI	―	―
-DISPLAY_HELP_DRAFT	help/draft.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_EDITOR	help/editor.txt	session_display.c, session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_FILES	help/files.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_GATHER	help/gather.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_DRAFT	help/draft.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_EDITOR	help/editor.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_FILES	help/files.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_GATHER	help/gather.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_INDEX	help/index.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_LINECONF	help/lineconf.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_MAIL	help/mail.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_POST	help/post.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_PROFILE	help/profile.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
-DISPLAY_HELP_READ	help/read.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_LINECONF	help/lineconf.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_MAIL	help/mail.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_POST	help/post.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_PROFILE	help/profile.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_READ	help/read.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_MMM_SETTINGS_HELP	help/settings-commands.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
-DISPLAY_HELP_SETTINGS	help/settings.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_SETTINGS	help/settings.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_HELP_SIGOP	help/sigop.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_WANI_TOPIC_HELP	help/topic.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TRAVERSAL_HELP	help/traversal.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_UI_HELP_DETAILS	help/ui-commands.txt	session_big_model.c, session_erika_k.c, session_ktbbs.c, session_vs.c	―	―	―	UI	UI	―	―	UI	―	UI
-DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	―	―	―	―	―	―	―	―	―	―
+DISPLAY_RTBBS_HELP_UNKNOWN	help/unknown.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
+DISPLAY_HELP_UNREAD	help/unread.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_ADMIN_CONNECTION_ROW	lists/admin-connection-row.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ADMIN_CONNECTIONS_FOOTER	lists/admin-connections-footer.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_ADMIN_CONNECTIONS_HEADING	lists/admin-connections-heading.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1023,13 +1024,14 @@ DISPLAY_PANEL_MAIL_COMPACT	panels/mail-compact.txt	session_mmm_menu.c	―	UI	―
 DISPLAY_PANEL_MAIL	panels/mail.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_MAIN	panels/main.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_MANAGEMENT	panels/management.txt	session_mmm_menu.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_MMM_SELECTOR_KEY	panels/selector-key.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_SELECTOR	panels/selector.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_PANEL_SETTINGS	panels/settings.txt	session_mmm_menu.c	―	UI	―	―	―	―	―	―	―	―
 DISPLAY_SHARED_BOARD_PASSWORD	prompts/board-password.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_BOARDS	prompts/boards.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_BODY	prompts/body.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_CHAT	prompts/chat.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_EDITOR_NEXT_LINE	prompts/editor-next-line.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_EDITOR_NEXT_LINE	prompts/editor-next-line.txt	session_display.c, session_mmm.c, session_output.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_EDITOR	prompts/editor.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_FILE_PASSWORD	prompts/file-password.txt	session_display.c, session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_SHARED_FILES	prompts/files.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

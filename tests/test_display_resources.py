@@ -1739,6 +1739,56 @@ def check_stock_settings_and_role_guides(root):
                     assert b"guide" in menu[start:end], menu
 
 
+def check_installed_help_and_selector(root):
+    exe = root / "bin" / Path(runtime).name
+    exe.parent.mkdir()
+    shutil.copy2(runtime, exe)
+    stock = root / "share/liner-notes/display"
+    shutil.copytree(defaults, stock)
+    board, members = root / "board", root / "members"
+    with closing(Server(runtime, board, members=members)) as seed, closing(Raw(seed.port)) as raw:
+        auth(raw, "reader", create=True)
+    options = ["--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
+    # Exercise a stock installation without the optional legacy help directory.
+    previous = Path.cwd()
+    try:
+        os.chdir(root)
+        for lang in ("ja", "en"):
+            rt = f"ui/rtbbs/{lang}/"
+            put(stock, rt + "help/read.txt", f"Installed {lang} reading guide\n")
+            put(stock, rt + "help/unknown.txt", f"Installed {lang} topic index hint\n")
+            put(stock, rt + "prompts/editor-next-line.txt", "Line ${ROW_NUMBER}: ")
+            put(stock, rt + "menus/editor-body-prompt.txt", "Text> ")
+            put(stock, f"ui/mmm/{lang}/panels/selector-key.txt", "(${ROW_NUMBER})")
+            with closing(Server(str(exe), board, members=members, menu=True, telnet=True,
+                                language=lang, options=options)) as server, closing(Client(server.port)) as client:
+                client.until()
+                assert f"Installed {lang} reading guide".encode() in client.cmd("HELP READ")
+                assert f"Installed {lang} topic index hint".encode() in client.cmd("HELP invalid")
+                client.cmd("LOGIN reader", b"> ")
+                client.cmd(PASSWORD)
+                client.cmd("POST sample", b"Text> ")
+                result = client.cmd("/M", b"Text> ")
+                if b"Line 1: " not in result:
+                    result = client.cmd("/M", b"Text> ")
+                assert b"Line 1: Text> " in result, result
+                assert b"Line 2: Text> " in client.cmd("first line", b"Text> ")
+                client.cmd("/CANCEL")
+                client.cmd("UI mmm", b"MAIN>> ")
+                choices = client.cmd("UI", b"MAIN>> ")
+                assert re.search(rb"\| +\(1\) +rtbbs +\|", choices), choices
+                assert re.search(rb"\| +\(2\) +mmm +\|", choices), choices
+                client.cmd("UI RESET", b"] > ")
+        (stock / "ui/rtbbs/en/help/read.txt").unlink()
+        with closing(Server(str(exe), board, members=members, menu=True, language="en",
+                            telnet=True)) as server, closing(Client(server.port)) as client:
+            client.until()
+            reply = client.cmd("HELP READ")
+            assert b"menu file unavailable" in reply and b"RTBBS-style boards and reading" not in reply, reply
+    finally:
+        os.chdir(previous)
+
+
 def check_legacy_admin_reports(root):
     exe = root / "bin" / Path(runtime).name
     exe.parent.mkdir()
@@ -2705,6 +2755,8 @@ with tempfile.TemporaryDirectory(prefix="ln-call-vault-") as folder:
 
 with tempfile.TemporaryDirectory(prefix="ln-legacy-admin-") as folder:
     check_legacy_admin_reports(Path(folder))
+with tempfile.TemporaryDirectory() as folder:
+    check_installed_help_and_selector(Path(folder))
 
 with tempfile.TemporaryDirectory(prefix="ln-stock-settings-") as folder:
     check_stock_settings_and_role_guides(Path(folder))

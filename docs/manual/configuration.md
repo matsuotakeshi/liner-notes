@@ -478,6 +478,10 @@ RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-hea
 
 Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
 
+RTBBSの分野別HELPは `ui/rtbbs/<言語>/help/` に置きます。未知の項目は `unknown.txt` で案内します。既存の `--help-dir` を指定した局では、局固有の新形式HELP、指定した旧HELPの順に使います。旧HELPの本文はそのまま表示します。本文入力中の行番号は `prompts/editor-next-line.txt`、ラインエディタのコマンド案内は `menus/editor-prompt.txt` で変更できます。
+
+MMMのUI選択パネルの候補番号は `ui/mmm/<言語>/panels/selector-key.txt` で編集できます。`${ROW_NUMBER}` が現在の選択番号です。表示は1行、48バイト以内で指定します。
+
 RTBBSのHELP索引末尾は `GUIDE_RT_SIGOP_HELP_LINK`、履歴の空欄・不明な日付・操作者は `GUIDE_RT_HISTORY_EMPTY`、`GUIDE_RT_HISTORY_UNKNOWN_DATE`、`GUIDE_RT_HISTORY_UNKNOWN_ACTOR` で設定できます。保管庫の監査操作名も `ui/rtbbs/<言語>/messages.txt` の `GUIDE_RT_HISTORY_*` にあります。履歴ラベルは短い一行の文字列を指定してください。
 
 MASHの `$` とWWIVの `C` で電文を省略した場合は `GUIDE_SYSOP_CALL_DEFAULT` を使用します。チャットの入力制限に収まる一行の電文を指定してください。MMM系の保管庫の削除結果は `GUIDE_FILE_REMOVED`、設定表示は `GUIDE_FILE_BOARD_SETTINGS` と `GUIDE_FILE_BOARD_OPTIONS` です。共通設定は `common/<言語>/messages.txt`、UI別の上書きは `ui/<UI>/<言語>/messages.txt` に置きます。
