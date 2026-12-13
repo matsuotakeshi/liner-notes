@@ -1,0 +1,2 @@
+@IF IS_FLAT@@ELSE@マルチノーツ | ページ追加
+@ENDIF@題名候補: ${ITEM_TITLE}（Enterで採用）

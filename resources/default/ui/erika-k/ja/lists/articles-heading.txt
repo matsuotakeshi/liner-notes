@@ -1,0 +1,3 @@
+@IF LIST_IS_UNREAD@未読のある記事@ELSE@ベース記事一覧@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@該当する記事はありません。
+@ENDIF@

@@ -1,0 +1,15 @@
+KTBBS | Files
+-~Browse
+L~List
+S~Search
+N~New files
+H~Guide
+0~Back
+-~Protocol
+X~XMODEM
+Y~YMODEM
+Z~ZMODEM
+M~M-LINK
+-~Transfer
+D~Download
+U~Upload

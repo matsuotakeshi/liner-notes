@@ -1,0 +1,2 @@
+
+Member #${ITEM_ID} is active again. A new login is required.

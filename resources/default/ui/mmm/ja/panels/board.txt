@@ -1,0 +1,8 @@
+MMM / ボード
+[1]~索引~[2]~投稿
+@IF HAS_CHILD_BOARDS@[3]@ENDIF@~@IF HAS_CHILD_BOARDS@子ボード@ENDIF@~new~新着巡回
+scanlist~巡回リスト~draft~下書き
+f/F (index)~題名検索~open -?~読書の書式
+-
+retitle ID TITLE~題名変更~withdraw ID confirm~取り下げ
+.~上へ~/~主メニュー

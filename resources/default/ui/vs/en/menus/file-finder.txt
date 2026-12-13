@@ -1,0 +1,3 @@
+VS | File finder
+S name  Find filename
+Q       Return

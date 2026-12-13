@@ -1,0 +1,6 @@
+MMM / ノート
+Number~ボードを選ぶ~L~続き
+go BOARD~ボードへ移動~open BOARD~ノートを読む
+post BOARD~投稿~new~新着巡回
+scanlist~巡回リスト~draft~下書き
+.~上へ~/~主メニュー

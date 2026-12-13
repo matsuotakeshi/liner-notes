@@ -21,7 +21,7 @@ for p in sorted(root.rglob('*')):
     elif path.startswith('/etc/liner-notes/'):
         group='liner_notes_web' if role=='web' else 'liner_notes_linkctl' if p.name=='link.toml' else 'liner_notes'
         directive = '%attr(0640,root,'+group+') %config(noreplace) '
-    elif path.startswith('/usr/share/liner-notes/') and p.suffix == '.txt':
+    elif path.startswith('/usr/share/liner-notes/') and not path.startswith('/usr/share/liner-notes/display/') and p.suffix == '.txt':
         directive = '%config(noreplace) '
     elif p.name == 'LICENSE':
         directive = '%license '

@@ -1,0 +1,2 @@
+Welcome to ${BBS_NAME}.
+Connection ${CONNECTION_NO:03}

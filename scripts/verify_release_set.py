@@ -224,6 +224,42 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
             "acceptance": "passed", "architecture": architecture, "os_version": record["os_version"]}
 
 
+def verify_reuse(folder, platform, source_sha):
+    """Reconcile the two verified artifact records with original build inputs."""
+    def read(name):
+        path = folder / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Missing or unsafe reuse evidence: {name}")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Invalid reuse evidence: {name}")
+        return data
+
+    origin = read("VERIFIED-ORIGIN.json")
+    evaluation = read("REUSE-EVALUATION.json")
+    inputs = read("BUILD-INPUTS.json")
+    for record in (origin, evaluation):
+        if (record.get("platform") != platform
+                or not isinstance(record.get("source_sha"), str)
+                or not HEX_SHA.fullmatch(record["source_sha"])
+                or any(type(record.get(key)) is not int or record[key] <= 0
+                       for key in ("run_id", "run_attempt", "artifact_id"))
+                or not isinstance(record.get("artifact_digest"), str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["artifact_digest"])
+                or not isinstance(record.get("input_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["input_sha256"])):
+            raise ValueError("Invalid reuse reference for " + platform)
+    if (origin["source_sha"] == source_sha or evaluation["source_sha"] != source_sha
+            or origin["run_id"] == evaluation["run_id"]
+            or origin["artifact_id"] == evaluation["artifact_id"]
+            or origin["input_sha256"] != evaluation["input_sha256"]
+            or type(inputs.get("run_attempt")) is not int or type(inputs.get("schema")) is not int
+            or inputs != dict(schema=1, platform=platform, source_sha=origin["source_sha"],
+                              run_attempt=origin["run_attempt"], input_sha256=origin["input_sha256"])):
+        raise ValueError("Inconsistent reuse evidence for " + platform)
+    return origin, evaluation
+
+
 def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False,
                require_apparmor=False, require_x86=False, x86_evidence=None, incremental=False):
     if not HEX_SHA.fullmatch(source_sha):
@@ -244,14 +280,12 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
         origin = folder / "VERIFIED-ORIGIN.json"
         platform_sha = source_sha
         reference = None
-        if origin.exists() or origin.is_symlink():
+        marker = folder / "REUSE-EVALUATION.json"
+        if origin.exists() or origin.is_symlink() or marker.exists() or marker.is_symlink():
             if not incremental or origin.is_symlink() or platform == "freebsd15":
                 raise ValueError("Unexpected reuse reference for " + platform)
-            reference = json.loads(origin.read_text(encoding="utf-8"))
+            reference, evaluation = verify_reuse(folder, platform, source_sha)
             platform_sha = reference["source_sha"]
-            if (reference.get("platform") != platform or not HEX_SHA.fullmatch(platform_sha)
-                    or platform_sha == source_sha or not re.fullmatch(r"[0-9a-f]{64}", reference["input_sha256"])):
-                raise ValueError("Invalid reuse reference for " + platform)
         metadata = verify(SimpleNamespace(
             manifest=str(folder / "RELEASE-MANIFEST.json"),
             source_sha=platform_sha, platform=platform, version=None))
@@ -268,7 +302,7 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
         if incremental:
             summary["platforms"][platform].update(source_sha=platform_sha, reused=reference is not None)
             if reference:
-                summary["platforms"][platform]["origin"] = reference
+                summary["platforms"][platform].update(origin=reference, evaluation=evaluation)
     if incremental and not any(row["reused"] for row in summary["platforms"].values()):
         raise ValueError("An incremental candidate set must contain verified reuse")
     if len(versions) != 1:

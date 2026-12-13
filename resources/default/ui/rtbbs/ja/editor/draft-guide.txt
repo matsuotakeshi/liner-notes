@@ -1,0 +1,2 @@
+/TITLE 題名 / /REPLACE 行番号 本文 / /DELETE 行番号
+/INSERT 行番号 本文で挿入、/UNDOで直前の編集を1回戻します。

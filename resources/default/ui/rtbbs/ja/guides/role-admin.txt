@@ -1,0 +1,6 @@
+
+権限: 管理者
+HIDE [番号]:非表示 RESTORE [番号]:復元 INSPECT [番号]:原文確認
+省略時は現在の記事。現在ボードの閲覧権限も必要です。
+MEMBERS:会員一覧 MEMBER ID:確認 SUSPEND ID:停止 RESUME ID:解除
+AUDIT [履歴番号]: 管理操作履歴（新しい順）

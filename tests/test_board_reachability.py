@@ -187,7 +187,7 @@ async def web_connector(server, message):
         await bridge.close()
 
 
-def run(binary):
+def run(binary, display=False):
     with tempfile.TemporaryDirectory(prefix="ln-board-reach-") as tmp:
         root = Path(tmp)
         notes, members, catalog, admins, accounts = (root / name for name in
@@ -210,8 +210,11 @@ def run(binary):
                         "--ui-allow", ",".join((*FLAT, *HIERARCHICAL))]
 
         def start(profile, language="en"):
+            resources = Path(__file__).resolve().parents[1] / "resources" / "default"
+            presentation = ["--display-dir", str(resources)] if display else []
             return Server(binary, notes, members=members, catalog=catalog, admins=admins,
-                          telnet=True, menu=True, language=language, options=options + ["--ui-default", profile])
+                          telnet=True, menu=True, language=language,
+                          options=options + ["--ui-default", profile] + presentation)
 
         def raw_login(server, profile, user):
             client = Client(server.port)
@@ -279,4 +282,4 @@ def run(binary):
 
 
 if __name__ == "__main__":
-    run(str(Path(sys.argv[1]).resolve()))
+    run(str(Path(sys.argv[1]).resolve()), display="--display-resources" in sys.argv[2:])

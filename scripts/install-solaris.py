@@ -83,6 +83,11 @@ def install(destdir, prefix="/opt/liner-notes", python="/usr/bin/python3.11", *,
     wrapper("bin/liner-notes-link", "link_service.py")
     if (ROOT / "scripts/doctor.py").exists():
         wrapper("bin/liner-notes-doctor", "doctor.py")
+    display = ROOT / "resources/default"
+    for source in sorted(display.rglob("*.txt")):
+        if source.is_symlink():
+            raise ValueError("Display resource must not be a symlink: " + str(source))
+        put(share + "/display/" + source.relative_to(display).as_posix(), source.read_bytes())
     for asset_directory in ("help", "menus"):
         for source in (ROOT / asset_directory).rglob("*.txt"):
             put(share + "/" + source.relative_to(ROOT).as_posix(), source.read_bytes(), sample=True)

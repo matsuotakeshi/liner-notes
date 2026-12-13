@@ -1,0 +1,2 @@
+@BOLD@${BBS_NAME}@RESET@
+Sprache: ${LANGUAGE}

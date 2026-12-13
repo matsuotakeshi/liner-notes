@@ -1,0 +1,7 @@
+チャット
+${NET_CHAT}.  CHAT     チャットへ入室
+${NET_LLIST}.  LLIST    回線一覧
+${NET_TSET}.  TSET     電報設定
+${NET_CSET}.  CSET     未対応
+${NET_ACCESS}.  ACCESS   接続状況
+0.  戻る

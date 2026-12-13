@@ -1,0 +1,1 @@
+確認 (Y/N)> @IF IS_MEMBER@@ENDIF@

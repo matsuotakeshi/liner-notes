@@ -6,7 +6,7 @@
 #define CHAT_HISTORY 20
 /* Event-loop-owned room; no sockets, BBS files or member database. Trusted
  * callers authenticate operations and provide an immutable identity snapshot. */
-typedef struct { char kind; int replay; uint32_t user; unsigned long connection;
+typedef struct { char kind; int replay, presence_end; uint32_t user; unsigned long connection;
     char login[33],name[81],text[CHAT_TEXT+1]; } ChatEvent;
 typedef struct {
     unsigned long connection;

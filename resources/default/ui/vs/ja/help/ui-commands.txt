@@ -1,0 +1,6 @@
+NF date   指定日以降の新着ファイル
+Liner Notes拡張
+TOPIC  伝言板@COL 36:72@TALK   一行会議
+DRAFT  下書き@COL 36:72@GAMES  Doorゲーム
+@IF IS_ADMIN@MANAGE  管理
+@ENDIF@

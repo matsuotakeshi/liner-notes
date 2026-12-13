@@ -1,0 +1,2 @@
+@IF LIST_HAS_ROWS@@ELSE@ここに表示できるボードはありません。
+@ENDIF@@IF HAS_LIST_PARENT@BIG-Model | SIG #${LIST_PARENT}@ELSE@BIG-Model | ルートSIG@ENDIF@

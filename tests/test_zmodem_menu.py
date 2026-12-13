@@ -64,7 +64,7 @@ def transfer(c,executable,args,directory,base_options=None,prompt=b'] > ',deadli
         proc.stderr.close()
 
 
-def personal_file_checks(server, bob, sender, source, spool):
+def personal_file_checks(server, bob, sender, source, spool, receiver, target):
     main, gate, editor = b'MAIN>> ', b'LOGIN>> ', b'Editor>> '
     start = b'10240 bytes).\r\n'
     received = b'Personal file received.'
@@ -104,9 +104,25 @@ def personal_file_checks(server, bob, sender, source, spool):
     bob.send(b'UI rtbbs\r\n'+b'\x18'*8+b'\x08'*8)
     assert preserved in bob.until(main) and exact in view(bob)
 
+    # Explicit binary mode must not normalize CR/LF, parse terminal controls
+    # or truncate at NUL. A failed replacement leaves the same bytes readable.
+    binary = bytes(range(256))*40
+    code, output, error = receive(bob, 'personal.bin', binary, 'pfile -bin')
+    assert code == 0 and b'Binary file.' in output, (code, output, error)
+    assert b'10240 / 10240' in bob.cmd('pfile', main)
+    _, output, _ = receive(bob, 'too-large.bin', binary+b'x', 'pfile -bin')
+    assert b'Personal file unchanged.' in output, output
+    assert b'Binary file.' in view(bob)
+    bob.cmd('pfile -get', b'Receive personal.bin via ZMODEM.\r\n')
+    code, output, error = transfer(bob, receiver, ['--restricted','--protect'], target, prompt=main)
+    assert code == 0 and b'Personal file sent.' in output, (code, output, error)
+    assert (target/'personal.bin').read_bytes() == binary
+    assert not spool_contents(spool)
+    print('PASS: personal binary round trip, full 10 KiB and failed replacement')
     alice = Telnet(server.port)
     try:
         login(alice, 'alice')
+        assert b'Receive with -bin' in alice.cmd('pfile -get', main)
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = [
                 pool.submit(receive, alice, 'personal-first.txt', b'personal note'),
@@ -376,7 +392,7 @@ def run(binary,ctl,receiver,sender,rights=False):
                 assert (target/name).read_bytes()==payload
                 assert downloaded(ident)==1
                 mmm.cmd('.', b'MAIN>> ')
-                personal_file_checks(s, mmm, sender, source, spool)
+                personal_file_checks(s, mmm, sender, source, spool, receiver, target)
             finally:
                 mmm.close()
 

@@ -1,0 +1,1 @@
+Mail ${ITEM_ID} deleted.

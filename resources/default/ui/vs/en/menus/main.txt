@@ -1,0 +1,21 @@
+@STYLE TITLE@VS | Main@RESET@
+[News and files]
+@IF WIDE_MENU@  N  Step through news@COL 25@ | NA  Read all news@COL 50:79@ | P  All-board pointer
+@IF HAS_VAULT@  NF New files by date
+@ENDIF@@ELSE@  N   Step through news@COL 34@  NA  Read all news
+@IF HAS_VAULT@  NF  New files by date@ENDIF@@COL 34@  P   All-board pointer
+@ENDIF@
+[Communication]
+@IF HAS_CHAT@  C   Chat@COL 34@  /T  Telegram
+@ENDIF@  /W  Connections
+[User]
+  U   User settings
+[Boards and mail]
+  B   Message boards@IF HAS_VAULT@@COL 34@  F   File boards@ENDIF@
+@IF HAS_MAIL@  M   Mailbox@ENDIF@@COL 34@  D   Direct writing
+[Information]
+  A   Access log@COL 34@  I   Station introduction
+  #   Status@COL 34@  _   System information
+[Commands]
+  X   Toggle menu@COL 34@  H   Help
+  O   Log off

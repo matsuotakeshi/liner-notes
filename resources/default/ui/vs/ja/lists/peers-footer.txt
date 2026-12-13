@@ -1,0 +1,2 @@
+@IF LIST_HAS_ROWS@@ELSE@他の接続者はいません。
+@ENDIF@

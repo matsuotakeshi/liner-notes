@@ -1,5 +1,6 @@
 /* RTBBS presentation and wire syntax for the shared line conference. */
 #include "session_internal.h"
+#include "session_display.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,9 +64,16 @@ static int topic_submit(Session *s,const ConferenceRequest *request) {
     free(q);return accepted;
 }
 
-static void topic_error(Session *s,MessageId id) {
-    session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,id));
-    session_impl_queue_text(s,"\r\n");
+static int topic_uses_display(const Session *s) {
+    return session_ui_snapshot(s).menu && !s->connection.legacy_connector && !*s->connection.connector_token;
+}
+
+static void topic_error(Session *s,DisplayScreen screen,MessageId id) {
+    if(topic_uses_display(s))session_display_menu_or_notice(s,screen,NULL);
+    else {
+        session_impl_queue_text(s,message_text(session_ui_snapshot(s).language,id));
+        session_impl_queue_text(s,"\r\n");
+    }
 }
 
 int session_topic_command(Session *s,char *line) {
@@ -78,7 +86,7 @@ int session_topic_command(Session *s,char *line) {
     ConferenceRequest q={.action=TOPIC_UNREAD};
     if(*args>='0' && *args<='9') {
         if(!number(&args,&q.cursor,1) || *args)goto invalid;
-        if(!topic_submit(s,&q))topic_error(s,MSG_ERR_CONFERENCE_UNAVAILABLE);
+        if(!topic_submit(s,&q))topic_error(s,DISPLAY_GUIDE_TOPIC_UNAVAILABLE,MSG_ERR_CONFERENCE_UNAVAILABLE);
         return 1;
     }
     char verb[4];n=strcspn(args," ");
@@ -95,10 +103,11 @@ int session_topic_command(Session *s,char *line) {
         if(!number(&args,&q.cursor,0) || *args)goto invalid;
         q.action=TOPIC_DELETE;
     } else goto invalid;
-    if(!topic_submit(s,&q))topic_error(s,MSG_ERR_CONFERENCE_UNAVAILABLE);
+    if(!topic_submit(s,&q))topic_error(s,DISPLAY_GUIDE_TOPIC_UNAVAILABLE,MSG_ERR_CONFERENCE_UNAVAILABLE);
     return 1;
 invalid:
-    session_impl_queue_text(s,"TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
+    if(topic_uses_display(s))session_display_menu_or_notice(s,DISPLAY_TOPIC_ACTIONS,NULL);
+    else session_impl_queue_text(s,"TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
     return 1;
 }
 
@@ -106,25 +115,50 @@ int session_topic_result(Session *s,const OperationResult *r) {
     if(r->page.kind!=OPERATION_PAGE_CONFERENCE)return 0;
     const ConferenceReply *p=&r->page.data.conference;
     if(p->action<TOPIC_HISTORY || p->action>TOPIC_SEEN)return 0;
+    int display=topic_uses_display(s);
     int ja=session_ui_snapshot(s).language==LANGUAGE_JA;
-    if(p->status!=CONFERENCE_OK)session_impl_queue_text(s,session_impl_conference_error(p->status));
+    if(p->status!=CONFERENCE_OK) {
+        static const DisplayScreen errors[]={
+            [CONFERENCE_LOGIN]=DISPLAY_GUIDE_TOPIC_LOGIN, [CONFERENCE_EXPIRED]=DISPLAY_GUIDE_TOPIC_EXPIRED,
+            [CONFERENCE_DENIED]=DISPLAY_GUIDE_TOPIC_DENIED, [CONFERENCE_INVALID]=DISPLAY_GUIDE_TOPIC_INVALID,
+            [CONFERENCE_MISSING]=DISPLAY_GUIDE_TOPIC_MISSING, [CONFERENCE_EXISTS]=DISPLAY_GUIDE_TOPIC_EXISTS,
+            [CONFERENCE_STORAGE]=DISPLAY_GUIDE_TOPIC_STORAGE
+        };
+        if(display)session_display_menu_or_notice(s,(unsigned)p->status<sizeof(errors)/sizeof(*errors)?
+                                                  errors[p->status]:DISPLAY_GUIDE_TOPIC_STORAGE,NULL);
+        else session_impl_queue_text(s,session_impl_conference_error(p->status));
+    }
+    else if(display && (p->action==TOPIC_POST || p->action==TOPIC_DELETE))
+        session_display_menu_or_notice(s,p->action==TOPIC_POST?DISPLAY_TOPIC_POST_NOTICE:DISPLAY_TOPIC_DELETE_NOTICE,NULL);
     else if(p->action==TOPIC_POST)session_impl_queue_text(s,ja?"伝言を書き込みました。\r\n":"Topic posted.\r\n");
     else if(p->action==TOPIC_DELETE)session_impl_queue_text(s,ja?"伝言を削除しました。\r\n":"Topic deleted.\r\n");
     else if(p->action!=TOPIC_SEEN) {
         char line[CONFERENCE_TEXT+100];
         for(unsigned i=0;i<p->count;i++) {
             const ConferenceLine *row=&p->rows.lines[i];
+            if(display) {
+                const DisplayListRow entry={.id=row->id,.author=row->name,.description=row->text};
+                if(!session_display_emit_menu(s,DISPLAY_TOPIC_ENTRY,&(DisplayMenuView){.row=&entry})) {
+                    session_display_unavailable(s);
+                    session_impl_prompt(s);
+                    return 1;
+                }
+                continue;
+            }
             snprintf(line,sizeof(line),"#%u %s | %s\r\n",row->id,row->name,row->text);
             session_impl_queue_text(s,line);
         }
-        if(p->next) {
+        if(display && p->next)
+            session_display_menu_or_notice(s,p->action==TOPIC_HISTORY?DISPLAY_TOPIC_NEXT_ALL:DISPLAY_TOPIC_NEXT,
+                                          &(DisplayMenuView){.list={.next=p->next}});
+        else if(p->next) {
             snprintf(line,sizeof(line),"TOPIC%s %u\r\n",p->action==TOPIC_HISTORY?" ALL":"",p->next);
             session_impl_queue_text(s,line);
         }
         if(p->action==TOPIC_UNREAD && p->count && s->core.active && !s->core.closing) {
             ConferenceRequest mark={.action=TOPIC_SEEN,.cursor=p->position};
             if(topic_submit(s,&mark))return 1;
-            topic_error(s,MSG_ERR_SETTINGS_STORAGE);
+            topic_error(s,DISPLAY_GUIDE_UI_STORAGE,MSG_ERR_SETTINGS_STORAGE);
         }
     }
     session_impl_prompt(s);return 1;

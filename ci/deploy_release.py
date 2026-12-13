@@ -224,6 +224,37 @@ def package_evidence(release, receipt, manifests, policy_manifest=None):
                 'Selected policy is absent from verified release components')
 
 
+def rehearsal_coverage(release, scope, evidence, full):
+    """Report only proven fixture coverage. This never authorizes a deployment."""
+    rows = {}
+    for target in SCOPES[scope]:
+        platform = PLATFORMS[target]
+        package = release['platforms'][platform]['liner-notes']
+        row = rows[target] = dict(platform=platform, version=package['version'],
+            package_sha256=package['sha256'], previous_version=None, restore='unverified',
+            mixed_versions='unverified', link=None, live_health='not-tested')
+        if platform != 'freebsd15':
+            # A packaging revision smoke test is not a release rollback.
+            row['package_run'] = evidence['debian' if platform == 'debian13' else 'rocky']
+            continue
+        row['package_run'] = evidence['freebsd']
+        row['upgrade_run'] = evidence['freebsd_upgrade']
+        if not evidence['freebsd_service_upgrade_verified']:
+            continue
+        previous = full.get('previous_version')
+        if not isinstance(previous, str) or not previous.strip():
+            continue
+        row.update(previous_version=previous, restore='isolated-old-package-and-data')
+        link = full.get('link_checks')
+        if (full.get('link_installed_daemon_verified') is True and full.get('link_rc_verified') is True
+                and isinstance(link, dict) and type(link.get('protocol')) is int and link['protocol'] == 2
+                and all(link.get(key) is True for key in ('bidirectional', 'reply', 'withdrawal', 'restart'))):
+            row['link'] = dict(protocol=link['protocol'], run_id=row['upgrade_run'],
+                               tests=['bidirectional', 'reply', 'withdrawal', 'restart'],
+                               scope='two-isolated-stations-same-package')
+    return rows
+
+
 def fresh_evidence(release, *, scope='all', connectivity=True):
     require(scope in SCOPES, 'Unknown deployment scope')
     sha = release['source_sha']
@@ -348,6 +379,7 @@ def fresh_evidence(release, *, scope='all', connectivity=True):
         evidence['freebsd_service_upgrade_verified'] &= (
             full.get('controller_sha') == os.environ['GITHUB_SHA'] and full.get('release_tag') == release['tag'])
     evidence['freebsd_previous_version'] = full.get('previous_version')
+    evidence['rehearsals'] = rehearsal_coverage(release, scope, evidence, full)
     # New controller code needs its own executed safety tests, even when the
     # package is an older release. No build is dispatched from this controller.
     controller_sha = os.environ['GITHUB_SHA']

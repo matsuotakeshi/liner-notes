@@ -1,0 +1,6 @@
+@IF LIST_SEARCH@
+[ Vault search: ${LIST_QUERY} ]@ELSE@@IF LIST_NEWS@New files since ${LIST_QUERY} (server timezone)@ELSE@@IF LIST_SCOPED@
+[ Category: ${LIST_QUERY} ]@ELSE@
+[ File vault / members ]@ENDIF@@ENDIF@@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@No items to display.
+@ENDIF@

@@ -1,0 +1,17 @@
+MASH | Mail
+Read and find
+  inbox            Inbox@COL 40:79@  sent             Sent
+  unread           Unread@COL 40:79@  read ID          Read message
+  more             More@COL 40:79@  find TEXT        Find in body
+  news YYYY-MM-DD  New mail@COL 40:79@  notify [on|off]  Notifications
+
+Write and organize
+  send USER        New mail@COL 40:79@  reply ID         Reply
+  resume           Resume draft@COL 40:79@  delete ID confirm Delete mail
+  killmail ID confirm Retract sent mail
+
+Attachments
+  files            Attachments@COL 40:79@  get ID           Download
+  getall MAIL      Download all@COL 40:79@  upload           Upload
+  uploadbatch      Upload batch@COL 40:79@  resumebatch      Resume batch
+  protocol [name]  Protocol@COL 40:79@  .                Back

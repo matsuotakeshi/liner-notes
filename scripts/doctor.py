@@ -1081,8 +1081,26 @@ class Doctor:
         return dict(schema=1,read_only=True,os=self.system,exit_code=code,results=self.results)
 
 
+def capabilities(system, staged):
+    """Describe implemented probes, never infer a successful observation."""
+    layouts={'Linux':'liner-notes.env', 'FreeBSD':'liner_notes.conf + rc.conf', 'SunOS':'solaris.json'}
+    probes={'Linux':('/proc/PID/exe','/proc/PID/net/tcp + fd'),
+            'FreeBSD':('procstat -b','sockstat -4')}
+    executable, listener=probes.get(system, ('unsupported','unsupported'))
+    return dict(schema=1, kind='capabilities', inspected=False, os=system, staged=staged,
+                layout=layouts.get(system, 'unsupported'),
+                checks=[c for c in CHECKS if c!='selinux' or (system=='Linux' and not staged)]
+                       if system in layouts else [],
+                executable='not-live' if staged else executable,
+                tcp4_listener='not-live' if staged else listener,
+                selinux=('not-live' if staged else 'optional') if system=='Linux' else 'unsupported',
+                apparmor='separate-acceptance' if system=='Linux' else 'unsupported',
+                solaris_door_lock=system=='SunOS')
+
+
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--capabilities',action='store_true',help='Describe diagnostic scope without inspecting the installation')
     p.add_argument('--check-all',action='store_true')
     for name in CHECKS:
         p.add_argument('--check-'+name,action='store_true')
@@ -1102,7 +1120,20 @@ def parser():
 
 def main():
     p=parser();a=p.parse_args()
-    if not a.check_all and not any(getattr(a,'check_'+x) for x in CHECKS):
+    selected=a.check_all or any(getattr(a,'check_'+x) for x in CHECKS)
+    if a.capabilities:
+        if selected or a.require_selinux:
+            p.error('--capabilities cannot be combined with diagnostic checks')
+        report=capabilities(a.os or platform.system(), os.path.abspath(a.root)!=os.path.abspath('/'))
+        if a.json:
+            print(json.dumps(report,ensure_ascii=False,indent=2))
+        else:
+            print('検査範囲のみ（診断未実行）' if a.lang=='ja' else 'Capabilities only (no inspection)')
+            for key,value in report.items():
+                if key not in ('schema','kind','inspected'):
+                    print(key, ', '.join(value) if isinstance(value,list) else value)
+        return 0
+    if not selected:
         p.error('select --check-all or at least one --check-*')
     if a.max_database_bytes<1 or not 1<=a.database_timeout<=3600:
         p.error('invalid diagnostic resource limits')

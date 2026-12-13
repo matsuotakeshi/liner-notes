@@ -1,0 +1,6 @@
+
+[ Moderation history / newest first / times in (server timezone) ]
+@IF HAS_LIST_PARENT@Filter: Article #${LIST_PARENT}
+@ENDIF@@IF AUDIT_FILTER_BY_ACTOR@Filter: Actor ID ${AUDIT_FILTER_ACTOR}
+@ENDIF@@IF LIST_HAS_ROWS@@ELSE@No accessible history entries on this page.
+@ENDIF@

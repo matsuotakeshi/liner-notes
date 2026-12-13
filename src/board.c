@@ -861,15 +861,15 @@ static void extra_execute(const BoardRequest *q,BoardResult *r) {
 static const char *mail_text(const BoardRequest *q,MessageId id,const char *raw) { return q->scope?message_text(q->scope==2?LANGUAGE_EN:LANGUAGE_JA,id):raw; }
 int mail_repository_enabled(void) { return board_feature_enabled("mail"); }
 int mail_repository_buffer_save(uint32_t user,const char *body) { return profile_set(user,PROFILE_BUFFER,body)==1; }
-static size_t mail_attachment_text(const BoardRequest *q,uint32_t id,char *out,size_t size,OperationContent *content) {
+static size_t mail_attachment_text(const BoardRequest *q,uint32_t id,char *out,size_t size,MailFileInfo *view) {
     MailActor actor={q->user,q->user_epoch};MailFileInfo info;
     if(mail_core_attachment_info(&actor,id,&info)!=MAIL_CORE_OK)
         return (size_t)snprintf(out,size,"%s",mail_text(q,MSG_MAIL_ATTACHMENT_MISSING,"MAIL ATTACHMENT unavailable\r\n"));
-    if(content && content->file_count<MAIL_ATTACH_MAX)content->files[content->file_count++]=info;
+    if(view)*view=info;
     return (size_t)snprintf(out,size,mail_text(q,MSG_MAIL_ATTACHMENT_INFO,"MAIL ATTACHMENT %u SIZE %u NAME %s\r\n"),info.id,info.size,info.name);
 }
 static void mail_result(const BoardRequest *q,MailOutcome result,BoardResult *r) {
-    r->feedback.failed=1;
+    r->feedback.failed=1;r->mail_outcome=result;
     switch(result) {
     case MAIL_CORE_LOGIN_REQUIRED:(r->feedback.failed=1,strcpy(r->text,"ERR login required\r\n"));break;
     case MAIL_CORE_REVOKED:r->revoked=1;(r->feedback.failed=1,strcpy(r->text,"ERR session revoked\r\n"));break;
@@ -970,7 +970,7 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='A') {
         MailOutcome result=mail_core_attachment_select(&actor,&q->mail_attachments,id,!!q->cursor,&r->mail_attachments);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
-        r->mail_attachment=id;r->mail_to=q->user;
+        r->mail_attachment=id;r->mail_to=q->user;r->mail_detached=q->cursor!=0;
         snprintf(r->text,sizeof(r->text),q->cursor?mail_text(q,MSG_MAIL_ATTACHMENT_DETACHED,"MAIL ATTACHMENT DETACHED %u\r\n"):mail_text(q,MSG_MAIL_ATTACHMENT_SET,"MAIL ATTACHMENT %u\r\n"),id);return;
     }
     if(q->action=='I') {
@@ -988,6 +988,7 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
     if(q->action=='X') {
         MailOutcome result=mail_core_attachment_drop(&actor,id);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
+        r->mail_attachment=id;
         snprintf(r->text,sizeof(r->text),mail_text(q,MSG_MAIL_ATTACHMENT_DROPPED,"MAIL ATTACHMENT REMOVED %u\r\n"),id);return;
     }
     if(q->action=='U') {
@@ -1008,9 +1009,12 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
         }
         r->mail_revision=draft.revision;r->mail_attachments=draft.attachments;
         if(resume) { r->mail_to=draft.to;r->mail_parent=draft.parent;strcpy(r->draft_title,draft.title); }
-        size_t offset=0;for(unsigned i=0;i<draft.attachments.count;i++)
+        OperationMailDraft detail={.draft=draft};
+        size_t offset=0;
+        for(unsigned i=0;i<draft.attachments.count;i++)
             offset+=mail_attachment_text(q,draft.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,
-                                         q->structured && resume?&r->content:NULL);
+                                         q->structured?&detail.files[i]:NULL);
+        OPERATION_PAGE(r,MAIL_DRAFT,mail_draft,detail);
         snprintf(r->text+offset,sizeof(r->text)-offset,mail_text(q,MSG_MAIL_DRAFT_INFO,"MAIL DRAFT %u TO %s REPLY %u TITLE %s\r\n"),draft.revision,draft.recipient,draft.parent,draft.title);return;
     }
     if(q->action=='C') {
@@ -1052,15 +1056,22 @@ static void mail_execute(const BoardRequest *q,BoardResult *r) {
         const MailSummary *m=&item.message;
         if(q->structured && m->id) { r->content.kind=2;r->content.state=m->read;r->content.id=m->id;r->content.parent=m->parent;r->content.sender=m->sender;r->content.recipient=m->recipient;r->content.at=m->time;r->content.size=strlen(r->draft_body);
             snprintf(r->content.author,sizeof(r->content.author),"%s",m->from);snprintf(r->content.recipient_name,sizeof(r->content.recipient_name),"%s",m->to);snprintf(r->content.title,sizeof(r->content.title),"%s",m->title);r->mail_attachments=item.attachments; }
-        size_t offset=0;for(unsigned i=0;i<item.attachments.count;i++)offset+=mail_attachment_text(q,item.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,q->structured?&r->content:NULL);
+        size_t offset=0;
+        for(unsigned i=0;i<item.attachments.count;i++) {
+            MailFileInfo info={0};
+            offset+=mail_attachment_text(q,item.attachments.ids[i],r->text+offset,sizeof(r->text)-offset,
+                                         q->structured?&info:NULL);
+            if(info.id && r->content.file_count<MAIL_ATTACH_MAX)r->content.files[r->content.file_count++]=info;
+        }
         snprintf(r->text+offset,sizeof(r->text)-offset,mail_text(q,MSG_MAIL_ITEM,"MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),m->id,m->from,m->to,(unsigned)m->read,m->parent,m->title,r->draft_body);return;
     }
     if(q->action=='D' || q->action=='K') {
         MailOutcome result=q->action=='K'?mail_core_retract(&actor,id):mail_core_delete(&actor,id);
         if(result!=MAIL_CORE_OK) { mail_result(q,result,r);return; }
+        r->mail_deleted=id;
         snprintf(r->text,sizeof(r->text),mail_text(q,MSG_MAIL_DELETED,"MAIL DELETED %u\r\n"),id);return;
     }
-unavailable:r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",mail_text(q,MSG_MAIL_UNAVAILABLE,"MAIL ERROR unavailable\r\n"));return;
+unavailable:mail_result(q,MAIL_CORE_UNAVAILABLE,r);return;
 }
 #include "link_schema.h"
 #include "features64.inc"
@@ -1197,6 +1208,16 @@ LinkOutcome link_repository_post(const LinkActor *actor,const LinkEvent *event,c
 static const char *member_state_text(MemberState state) {
     return state==MEMBER_STATE_PENDING?"pending":state==MEMBER_STATE_SUSPENDED?"suspended":"active";
 }
+static void member_rights_result(BoardResult *r,const MemberRights *rights) {
+    r->member_display=MEMBER_DISPLAY_RIGHTS;r->member_rights=*rights;
+    char groups[401]="";size_t used=0;
+    for(unsigned i=0;i<sizeof(rights->groups);i++)
+        if(rights->groups[i])used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
+    snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",
+             rights->user,rights->level,*groups?groups:"-",
+             rights->state==MEMBER_STATE_PENDING?"pending":rights->state==MEMBER_STATE_SUSPENDED?"suspended":"active");
+}
+
 static void member_result(MemberOutcome result,BoardResult *r) {
     switch(result) {
     case MEMBER_CORE_REVOKED:r->revoked=1;(r->feedback.failed=1,strcpy(r->text,"ERR session revoked\r\n"));break;
@@ -1241,13 +1262,28 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
     AuthenticationRequest request={.mode=q->op==BOARD_SSH_KEY?AUTH_SSH_KEY:q->op=='g'?AUTH_REGISTER:AUTH_LOGIN,.login=q->username,.password=q->password};
     if(request.mode==AUTH_REGISTER) { authentication_form_decode(q->body,&decoded);request.form=&decoded.form; }
     AuthenticationResult result;AuthenticationOutcome outcome=authentication_core(&request,&result);
-    if(request.mode==AUTH_REGISTER)OPENSSL_cleanse(&decoded,sizeof(decoded));
+    if(request.mode==AUTH_REGISTER) {
+        OPENSSL_cleanse(&decoded,sizeof(decoded));
+        RegistrationReceipt *receipt=&r->registration;
+        receipt->automatic=members_auto_ids();
+        strcpy(receipt->login,result.account_name);
+        /* Only publish ACTIVE after all session setup below has succeeded. */
+        if(*receipt->login)receipt->status=outcome==AUTH_APPLICATION_PENDING?REG_PENDING:REG_RESERVED;
+        else if(outcome==AUTH_REGISTRATION_CLOSED)receipt->status=REG_CLOSED;
+        else if(outcome==AUTH_APPLICATION_INVALID)receipt->status=REG_INVALID;
+        else if(outcome==AUTH_REJECTED)receipt->status=REG_REJECTED;
+        else receipt->status=REG_STORAGE;
+    }
     r->auth=-1;
     switch(outcome) {
     case AUTHENTICATED: {
         const AuthenticationSession *a=&result.session;MemberActor actor={a->user,a->epoch};
         MemberOutcome preference=member_core_ui_get(&actor,r->ui_profile);
         if(preference!=MEMBER_CORE_OK) { member_result(preference,r);return; }
+        if(member_core_language_get(&actor,r->display_language)!=MEMBER_CORE_OK)r->display_language[0]=0;
+        if(member_core_theme_get(&actor,&r->saved_theme)!=MEMBER_CORE_OK)r->saved_theme=DISPLAY_THEME_UNSET;
+        if(member_core_charset_get(&actor,&r->saved_charset)!=MEMBER_CORE_OK)r->saved_charset=CHARSET_UNSET;
+        if(request.mode==AUTH_REGISTER)r->registration.status=REG_ACTIVE;
         r->auth=(int)a->user;r->user_epoch=a->epoch;
         r->mail_notice=a->mail_unread;r->mail_draft_notice=a->mail_draft;
         r->mail_notify_user=a->user;r->mail_notify_deny=a->mail_deny;r->mail_notify_revision=a->mail_revision;
@@ -1275,10 +1311,12 @@ static void authentication_execute(const BoardRequest *q,BoardResult *r) {
 static void execute(const BoardRequest *q,BoardResult *r) {
     memset(r,0,sizeof(*r));
     r->structured=q->structured;r->session=q->session;r->slot=q->slot;r->zcontrol=q->zcontrol;
+    r->saved_charset=CHARSET_UNSET;r->feedback.charset_reply=q->op==BOARD_SAVE_CHARSET;
+    r->feedback.display_theme_reply=q->op=='V' && q->number==BOARD_PREF_SAVE_THEME;
     policy_context(q->board_grants);
     if(features_broken || policy_broken() || move_journal.broken || access_journal.broken) { (r->feedback.failed=1,strcpy(r->text,"ERR board policy storage\r\n"));return; }
     r->deferred=0;r->binary_enter=0;r->binary_size=0;
-    r->ui_profile[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
+    r->ui_profile[0]=0; r->display_language[0]=0; r->selected=0; r->auth=0; r->board=0; r->editing=0; r->user_epoch=0; r->account_user=0; r->account_epoch=0; r->revoked=0; r->password_changed=0; r->preferences=0; r->language=0; r->pager=0; r->draft_loaded=0; r->draft_revision=0; r->draft_parent=0;
     if(extras_broken() || profile_store_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR extras storage\r\n")); return; }
     if(members_broken()) { (r->feedback.failed=1,strcpy(r->text,"ERR member storage unavailable\r\n")); return; }
     if(((q->op=='m' || q->op==BOARD_MAIL_TRANSFER || (q->op=='@' && q->action==BOARD_BINARY_MAIL)) && !board_feature_enabled("mail")) || (q->op=='&' && !board_feature_enabled("chat")) || (strchr("@Y$^",q->op) && !(q->op=='@' && (q->action==BOARD_BINARY_MAIL || q->action==BOARD_BINARY_PERSONAL)) && !board_feature_enabled("vault"))) { (r->feedback.failed=1,strcpy(r->text,"ERR feature disabled\r\n"));return; }
@@ -1300,6 +1338,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberOutcome result=member_core_remove(&actor,q->number,(unsigned)q->action,&change);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
         r->account_user=change.user;r->account_epoch=change.epoch;
+        r->member_display=MEMBER_DISPLAY_REMOVED;r->member_removal=(unsigned)q->action;
         snprintf(r->text,sizeof(r->text),"MEMBER REMOVED %u KIND %d\r\n",change.user,q->action);return;
     }
     if(q->op=='(') { board_features(q,r);return; }
@@ -1321,15 +1360,14 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             MemberActor actor={q->user,q->user_epoch};MemberRights rights;
             MemberOutcome outcome=member_core_rights(&actor,target,&rights);
             if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
-            char groups[401]="";size_t used=0;
-            for(unsigned i=0;i<100;i++)if(rights.groups[i])used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
-            snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",rights.user,rights.level,*groups?groups:"-",rights.state==MEMBER_STATE_PENDING?"pending":rights.state==MEMBER_STATE_SUSPENDED?"suspended":"active");return;
+            member_rights_result(r,&rights);return;
         }
         if(q->action=='P') {
             MemberActor actor={q->user,q->user_epoch};MemberPage page;
             MemberOutcome outcome=member_core_applications(&actor,q->cursor,&page);
             if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
             OPERATION_PAGE(r,MEMBERS,members,page);
+            r->member_display=MEMBER_DISPLAY_APPLICATIONS;
             size_t used=(size_t)snprintf(r->text,sizeof(r->text),"APPLICATIONS\r\n");
             for(unsigned i=0;i<page.count;i++)
                 used+=(size_t)snprintf(r->text+used,sizeof(r->text)-used,"APPLICATION %u %s\r\n",page.rows[i].id,page.rows[i].name);
@@ -1348,14 +1386,17 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             if(!moderation_admin(q->user)) { (r->feedback.failed=1,strcpy(r->text,"ERR admin required\r\n"));return; }
             if(!members_active(target)) { (r->feedback.failed=1,strcpy(r->text,"ERR no member\r\n"));return; }
         }
-        char groups[401]="";size_t used=0;
-        for(unsigned i=0;i<100;i++)if(members_in_group(target,i+1))used+=(size_t)snprintf(groups+used,sizeof(groups)-used,"%s%u",used?",":"",i+1);
-        snprintf(r->text,sizeof(r->text),"RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n",target,members_level(target),*groups?groups:"-",members_pending(target)?"pending":moderation_suspended(target)?"suspended":"active");return;
+        MemberRights rights={.user=target,.level=members_level(target),
+            .state=members_pending(target)?MEMBER_STATE_PENDING:
+                moderation_suspended(target)?MEMBER_STATE_SUSPENDED:MEMBER_STATE_ACTIVE};
+        for(unsigned i=0;i<sizeof(rights.groups);i++)rights.groups[i]=members_in_group(target,i+1)!=0;
+        member_rights_result(r,&rights);return;
     }
     if(q->op=='z') {
         MemberActor actor={q->user,q->user_epoch};MemberRole role;
         MemberOutcome result=member_core_role(&actor,&role);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
+        r->feedback.reported_role=role;
         snprintf(r->text,sizeof(r->text),"ROLE %s\r\n",role==MEMBER_ROLE_ADMIN?"admin":role==MEMBER_ROLE_MEMBER?"member":"guest");return;
     }
     if(strchr("hri",q->op) && !catalog_manage(q->board,q->user)) { (r->feedback.failed=1,strcpy(r->text,"ERR admin required\r\n")); return; }
@@ -1374,7 +1415,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
                 else member_result(result,r);
                 return;
             }
-            r->chat_action='K';r->chat_kick_user=removal.user;strcpy(r->text,removal.name);return;
+            r->chat_action='K';r->chat_kick_user=removal.user;strcpy(r->chat_login,removal.name);strcpy(r->text,removal.name);return;
         }
         ChatPreferenceAction action=CHAT_PREF_QUERY;const char *login=NULL;
         if(q->action=='p') {
@@ -1431,8 +1472,10 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(q->action=='A') {
             MemberActor actor={q->user,q->user_epoch};
             MemberOutcome result=member_core_profile_admin_set(&actor,q->cursor,q->number,q->body);
-            if(result==MEMBER_CORE_OK)strcpy(r->text,"PROFILE SAVED\r\n");
-            else member_result(result==MEMBER_CORE_EXTRAS_STORAGE?MEMBER_CORE_PROFILE_EDIT:result,r);
+            if(result==MEMBER_CORE_OK) {
+                r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE,q->cursor,0};
+                strcpy(r->text,"PROFILE SAVED\r\n");
+            } else member_result(result==MEMBER_CORE_EXTRAS_STORAGE?MEMBER_CORE_PROFILE_EDIT:result,r);
             return;
         }
         MemberActor actor={q->user,q->user_epoch};
@@ -1473,6 +1516,31 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             r->draft_loaded=1;r->draft_revision=draft.revision;r->draft_parent=draft.parent;r->board=draft.board;r->editing=1;
             strcpy(r->draft_title,draft.title);strcpy(r->text,"DRAFT RESUMED\r\n");
         }
+        return;
+    }
+    if(q->op==BOARD_SAVE_CHARSET) {
+        MemberActor actor={q->user,q->user_epoch};
+        MemberOutcome outcome=member_core_charset_save(&actor,q->charset);
+        if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        r->saved_charset=q->charset;
+        strcpy(r->text,q->charset==CHARSET_UNSET?"CHARSET SAVED DEFAULT\r\n":"CHARSET SAVED\r\n");
+        return;
+    }
+    if(r->feedback.display_theme_reply) {
+        MemberActor actor={q->user,q->user_epoch};
+        MemberOutcome outcome=member_core_theme_save(&actor,q->display_theme);
+        if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        r->saved_theme=q->display_theme;
+        strcpy(r->text,r->saved_theme==DISPLAY_THEME_UNSET?"THEME RESET\r\n":"THEME SAVED\r\n");
+        return;
+    }
+    if(q->op=='V' && q->number==5) {
+        MemberActor actor={q->user,q->user_epoch};
+        r->feedback.display_language_reply=1;
+        MemberOutcome outcome=member_core_language_save(&actor,q->title);
+        if(outcome!=MEMBER_CORE_OK) { member_result(outcome,r);return; }
+        snprintf(r->display_language,sizeof(r->display_language),"%.*s",(int)sizeof(r->display_language)-1,q->title);
+        snprintf(r->text,sizeof(r->text),"LANG SAVED %s\r\n",q->title);
         return;
     }
     if(q->op=='V' && (q->number==3 || q->number==4)) {
@@ -1554,6 +1622,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         if(q->op=='t') {
             MemberSummary member;result=member_core_get(&actor,q->number,&member);
             if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
+            OPERATION_PAGE(r,MEMBER_DETAIL,member,member);
             snprintf(r->text,sizeof(r->text),"MEMBER %u %s %s\r\n",member.id,member.name,member_state_text(member.state));return;
         }
         MemberPage page;result=member_core_list(&actor,q->number,&page);
@@ -1571,6 +1640,7 @@ static void execute(const BoardRequest *q,BoardResult *r) {
         MemberOutcome result=member_core_suspend(&actor,q->number,q->op=='x',&change);
         if(result!=MEMBER_CORE_OK) { member_result(result,r);return; }
         r->account_user=change.user;r->account_epoch=change.epoch;
+        r->member_display=q->op=='x'?MEMBER_DISPLAY_SUSPENDED:MEMBER_DISPLAY_RESUMED;
         snprintf(r->text,sizeof(r->text),"%s %u\r\n",q->op=='x'?"SUSPENDED":"RESUMED",change.user);return;
     }
     if(q->op=='b' || q->op=='J') {
@@ -1597,15 +1667,19 @@ static void execute(const BoardRequest *q,BoardResult *r) {
             r->board=next.id;
             snprintf(r->text,sizeof(r->text),"BOARD %u %.80s\r\n",next.id,next.title);return;
         }
+        if(q->action=='T')for(unsigned i=0;i<page.count;i++) {
+            page.rows[i].parent=0;
+            page.rows[i].depth=0;
+        }
         OPERATION_PAGE(r,BOARDS,boards,page);
         size_t pos=(size_t)snprintf(r->text,sizeof(r->text),"BOARDS\r\n");
         for(unsigned i=0;i<page.count;i++) {
             const ArticleBoardRow *row=&page.rows[i];
-            unsigned depth=q->action=='T'?0:row->depth;
+            unsigned depth=row->depth;
             unsigned indent=depth>12?24:depth*2;char count[16];
             if(row->unread_known)snprintf(count,sizeof(count),"%u",row->unread);else strcpy(count,"-");
             pos+=(size_t)snprintf(r->text+pos,sizeof(r->text)-pos,"%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                (int)indent,"",row->id,q->action=='T'?0:row->parent,depth,row->writable?"yes":"no",count,row->title);
+                (int)indent,"",row->id,row->parent,depth,row->writable?"yes":"no",count,row->title);
         }
         (r->feedback.page_found=1,r->feedback.page_next=page.next,snprintf(r->text+pos,sizeof(r->text)-pos,"END NEXT %u\r\n",page.next));return;
     }

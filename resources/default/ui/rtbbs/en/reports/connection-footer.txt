@@ -1,0 +1,3 @@
+@IF LIST_HAS_MORE@Next cursor ${LIST_NEXT}; + continues.
+@ELSE@End of results.
+@ENDIF@

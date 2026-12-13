@@ -1,0 +1,8 @@
+Logged in: ${USER_NAME}
+NET-COCK | Session
+@RULE@
+Previous login: ${PREVIOUS_LOGIN}
+Current login:  ${CURRENT_LOGIN}
+Level:          ${MEMBER_LEVEL}
+@IF HAS_UNREAD_MAIL@You have unread mail.
+@ENDIF@

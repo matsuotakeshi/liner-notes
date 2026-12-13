@@ -1,0 +1,5 @@
+MASH | Bulletin boards
+  Number          Select board
+  L               More
+  .               Up
+  /               Main menu

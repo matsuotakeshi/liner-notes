@@ -1,0 +1,1 @@
+No interrupted transfer in this board. Check the original destination.

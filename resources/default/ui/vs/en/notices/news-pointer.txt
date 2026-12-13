@@ -1,0 +1,1 @@
+News pointer: ${SEQUENCE_AT}

@@ -1,0 +1,2 @@
+入会申請を却下するには次を入力してください。
+REJECT ${ADMIN_TARGET} CONFIRM

@@ -1,0 +1,2 @@
+FILER>>: protocol [name] / MAIN>>: regsign (signature)
+MODE: private, members, monthday.

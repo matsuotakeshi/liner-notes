@@ -40,7 +40,6 @@ void big_model_help(Session *s,const char *topic);
 void big_model_line(Session *s,char *line);
 int big_model_keys(const Session *s);
 void big_model_key(Session *s,unsigned char ch);
-void big_model_boards(Session *s,const ArticleBoardsPage *page);
 void big_model_articles(Session *s,const ArticlePage *page,int read_first);
 void big_model_header(Session *s,uint32_t id,uint64_t timestamp,const char *author,const char *title);
 void big_model_window(Session *s,uint64_t since,uint64_t until,const MmmScanList *list);

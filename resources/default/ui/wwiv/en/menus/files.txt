@@ -1,0 +1,12 @@
+WWIV / Liner Notes  [PDS]
+  * / ID           List / select directory
+  L                List files@COL 40:79@  B ID             File information
+  S name           Search filenames@COL 40:79@  F text           Search descriptions
+  N                New files@COL 40:79@  P [date]         New-file date
+  X                Batch queue@COL 40:79@  MORE             Next page
+  ?                Help@COL 40:79@  Q                Return to BBS
+@IF HAS_BINARY_TRANSFER@  D [ID]           Download@COL 40:79@  U [description]  Upload
+  RESUME           Resume ZMODEM upload
+@ENDIF@@IF IS_ADMIN@  R ID            Delete file (authorized boards)
+@ELSE@@IF IS_SIGOP@  R ID            Delete file (authorized boards)
+@ENDIF@@ENDIF@

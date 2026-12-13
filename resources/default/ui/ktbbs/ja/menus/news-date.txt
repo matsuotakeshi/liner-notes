@@ -1,0 +1,1 @@
+NEWS 日付 (Enter: 前回の巡回以降) > @IF IS_MEMBER@@ENDIF@

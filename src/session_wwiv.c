@@ -74,109 +74,65 @@ static void location_prompt(Session *s,uint32_t number,const char *name,int pds)
     size_t width=columns-strlen(prefix)-4;
     size_t bytes=terminal_wrap_prefix(name,strlen(name),width);
     memcpy(value,name,bytes);value[bytes]=0;
-    session_impl_queue_text(s,prefix);session_impl_queue_text(s,value);
-    session_impl_queue_text(s,pds?"): ":"]: ");
+    const DisplayListRow row={.id=number,.title=value};
+    session_display_menu_or_notice(s,pds?DISPLAY_VAULT_PROMPT:DISPLAY_MAIN_PROMPT,
+                                   &(DisplayMenuView){.row=&row});
 }
 
 static void editor_menu(Session *s) {
-    SESSION_MENU_ITEMS(s,2,{"/ES","Save and send","保存・送信"},{"/EX","End line entry","本文入力を終了"},
-        {"/LI","List text","本文一覧"},{"/ABT","Discard","破棄"},{"/CLR","Clear text","本文消去"},
-        {"/RL text","Replace last line","最終行置換"},{"/SU/old/new/","Substitute on last line","最終行の文字列置換"},
-        {"/HELP","Editor help","編集ヘルプ"},{"/ADD","Continue entry","入力を再開"},
-        {"/DRAFT","Save draft","下書きを保存"});
-    if(mmm_view(s)->mail_to)
-        SESSION_MENU_ITEMS(s,1,{"attach ID / detach ID","Manage attachment","添付を選択・解除"});
+    const DisplayMenuView view={.editor_attachments=mmm_view(s)->mail_to!=0};
+    session_display_menu_or_notice(s,DISPLAY_EDITOR_HELP,&view);
 }
+
+
 
 void wwiv_menu(Session *s,int requested) {
     const WwivUi *u=wwiv_view(s);
     const MmmUi *m=&u->common;
     if(!s->core.user) {
-        session_menu_heading(s,"WWIV / Liner Notes","WWIV / Liner Notes");
-        SESSION_MENU_ITEMS(s,2,{"LOGIN [ID]","Sign in","ログイン"},{"REGISTER ID","Register","会員登録"},
-            {"?","Help","ヘルプ"},{"O","Disconnect","終了"});
+        session_display_menu_or_notice(s,DISPLAY_SIGN_IN_MENU,NULL);
         session_ui_menu_hint(s);
         return;
     }
     if(m->input==INPUT_BODY || m->input==INPUT_EDITOR) { editor_menu(s);return; }
+    if(m->screen!=MAIL_SCREEN && m->screen!=FILER_SCREEN && m->screen!=OPEN_SCREEN &&
+       m->screen!=INDEX_SCREEN && m->screen!=NEW_SCREEN && mmm_custom_submenu(s,m->screen))return;
     switch(m->screen) {
     case FILER_SCREEN:wwiv_pds_menu(s);return;
-    case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN:
-        session_menu_heading(s,u->scan?"WWIV | New messages":"WWIV | Read board",
-                               u->scan?"WWIV | 新着巡回":"WWIV | 掲示板読書");
-        SESSION_MENU_ITEMS(s,2,{"Enter / ID","Next or select message","次の記事／番号指定"},
-            {"T / MORE","Titles / next page","題名一覧／次ページ"},{"R","Read again","再読"},
-            {"P","New post","新規投稿"},{"REPLY","Post reply (LN)","掲示板返信（LN拡張）"},{"Q","End reading","読書終了"});
-        if(board_feature_enabled("mail"))
-            SESSION_MENU_ITEMS(s,1,{"A","Mail to author","投稿者にメール"});
-        if(u->scan==WWIV_SCAN_ALL)SESSION_MENU_ITEMS(s,1,{"B","Next board","次の巡回ボード"});
+    case OPEN_SCREEN: case INDEX_SCREEN: case NEW_SCREEN: {
+        DisplayMenuView view={.reading={.title=m->board_title,.body=m->screen==OPEN_SCREEN,
+            .touring=u->scan!=WWIV_IDLE,.all_boards=u->scan==WWIV_SCAN_ALL}};
+        DisplayScreen menu=m->screen==NEW_SCREEN?DISPLAY_NEWS_MENU:
+                           m->screen==INDEX_SCREEN?DISPLAY_ARTICLE_INDEX_MENU:DISPLAY_READER_MENU;
+        if(mmm_display_submenu(s,menu,&view))return;
+        if(menu==DISPLAY_ARTICLE_INDEX_MENU && mmm_display_submenu(s,DISPLAY_BOARD_MENU,&view))return;
+        if(menu!=DISPLAY_READER_MENU && mmm_display_submenu(s,DISPLAY_READER_MENU,&view))return;
+        session_display_menu_or_notice(s,DISPLAY_READER_MENU,&view);
         return;
+    }
     case MAIL_SCREEN:
-        session_menu_heading(s,u->mail_sent?"WWIV | Sent mail":"WWIV | Incoming mail",
-                               u->mail_sent?"WWIV | 送信済みメール":"WWIV | 受信メール");
-        SESSION_MENU_ITEMS(s,2,{"ID / R","Read or reread","番号指定・再読"},{"L / MORE","List / next page","一覧／次ページ"},
-            {"Q","Return to BBS","BBSへ戻る"},{"?","Help","ヘルプ"});
-        if(u->mail_sent)SESSION_MENU_ITEMS(s,1,{"K ID","Retract unread sent mail","未読の送信メールを取消"});
-        else SESSION_MENU_ITEMS(s,2,{"D","Delete current mail","表示中のメールを削除"},{"I","Next unread","次の未読へ"},
-            {"A","Reply by mail","メールに返信"},{"E [ID]","Compose mail","メール作成"});
+        if(mmm_display_submenu(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent}))return;
+        session_display_menu_or_notice(s,DISPLAY_MAIL_MENU,&(DisplayMenuView){.mail_sent=u->mail_sent});
         mmm_extensions_hint(s);
         return;
     case TERM_SCREEN:
-        session_menu_heading(s,"WWIV | Terminal and environment","WWIV | 端末・利用環境");
-        SESSION_MENU_ITEMS(s,2,{"size COL ROW","Terminal size","端末サイズ"},{"lang ja|en","Language","表示言語"},
-            {"save / load","Store or load settings","設定を保存・復元"},{"PAGER on|off","Page stops","ページ停止"},
-            {"ANSI on|off","ANSI decoration","ANSI装飾"},{"SCANSET","News boards","新着巡回対象"},
-            {"SCANSET SET IDs","Save board IDs","ボード番号を保存"},{"SCANSET RESET","All boards","全ボードに戻す"},
-            {"Q","Return to BBS","BBSへ戻る"});
-        return;
-    case GAMES_SCREEN:SESSION_MENU_ITEMS(s,2,{"ID","Launch application","アプリケーション起動"},{"Q","Return to BBS","BBSへ戻る"});return;
+        session_display_menu_or_notice(s,DISPLAY_SETTINGS_MENU,NULL);return;
+    case GAMES_SCREEN:session_display_menu_or_notice(s,DISPLAY_GAMES_MENU,NULL);return;
     case MANAGE_SCREEN:mmm_manage_menu(s);return;
     case TALK_SCREEN:mmm_conference_menu(s);return;
-    case CHAT_SCREEN:SESSION_MENU_ITEMS(s,2,{"/who","Connections","接続一覧"},{"/leave","Leave chat","退出"});return;
+    case CHAT_SCREEN:session_display_menu_or_notice(s,DISPLAY_CHAT_MENU,NULL);return;
     default:break;
     }
     if(!requested && u->quiet)return;
-    if(u->ansi)session_impl_queue_text(s,"\x1b[1mWWIV / Liner Notes  [BBS]\x1b[0m\r\n");
-    else session_menu_heading(s,"WWIV / Liner Notes  [BBS]","WWIV / Liner Notes  [BBS]");
-    static const struct { SessionMenuItem item;const char *feature; } items[]={
-        {{"N","New across boards","全掲示板の新着巡回"},NULL},
-        {{"*","Message boards","掲示板一覧"},NULL},
-        {{"S / ST","Read / titles","記事読書／題名一覧"},NULL},
-        {{"R ID","Withdraw own post","自分の記事を削除"},NULL},
-        {{"Q","New on this board","現掲示板の新着巡回"},NULL},
-        {{"P","Post a message","新規投稿"},NULL},
-        {{"T","Enter PDS","PDSシステムへ移動"},"vault"},
-        {{"M","Incoming mail","着信メール"},"mail"},
-        {{"E","Send mail","メール送信"},"mail"},
-        {{"F","Mail to SYSOP","SYSOPへのメール"},"mail"},
-        {{"K","Sent mail","送信メール確認・取消"},"mail"},
-        {{"X","Toggle menus","メニュー表示切替"},NULL},
-        {{"Y","Environment","利用環境"},NULL},
-        {{"D","Terminal settings","端末設定"},NULL},
-        {{"$","Change password","パスワード変更"},NULL},
-        {{"U","Member directory","会員名簿"},NULL},
-        {{"L","Today's connections","本日の接続状況"},NULL},
-        {{"I","System information","システム情報"},NULL},
-        {{"C","Call SYSOP","SYSOP呼び出し"},"chat"},
-        {{".","Applications","アプリケーション"},NULL},
-        {{"?","Help and menu","操作案内・メニュー"},NULL},
-        {{"O","Disconnect","終了"},NULL},
-    };
-    SessionMenuItem visible[sizeof(items)/sizeof(*items)];
-    unsigned count=0;
-    for(unsigned i=0;i<sizeof(items)/sizeof(*items);i++)
-        if(!items[i].feature || board_feature_enabled(items[i].feature))visible[count++]=items[i].item;
-    session_menu_items(s,2,visible,count);
-    SESSION_MENU_ITEMS(s,2,{"TOPIC","Short notices (LN)","伝言板（LN拡張）"},
-        {"DRAFT","Article draft (LN)","記事下書き（LN拡張）"});
+    session_display_menu_or_notice(s,DISPLAY_MAIN_MENU,&(DisplayMenuView){.title_emphasis=u->ansi});
     mmm_extensions_hint(s);session_ui_menu_hint(s);
     if(s->connection.session_limit_at) {
         uint64_t limit=s->connection.session_limit_at,now=s->core.now;
         unsigned seconds=now<limit?(unsigned)((limit-now+999)/1000):0;
-        char time_left[80];
-        snprintf(time_left,sizeof(time_left),mmm_local(s,"Time Left  %02u:%02u:%02u\r\n","残り時間  %02u:%02u:%02u\r\n"),
-                 seconds/3600,seconds/60%60,seconds%60);
-        session_menu_wrap(s,time_left);
+        char duration[32];
+        snprintf(duration,sizeof(duration),"%02u:%02u:%02u",seconds/3600,seconds/60%60,seconds%60);
+        const DisplayListRow row={.title=duration};
+        session_display_menu_or_notice(s,DISPLAY_WWIV_TIME_LEFT,&(DisplayMenuView){.row=&row});
     }
 }
 
@@ -185,43 +141,45 @@ void wwiv_help(Session *s,const char *topic) { (void)topic;wwiv_menu(s,1); }
 int wwiv_prompt(Session *s) {
     const WwivUi *u=wwiv_view(s);const MmmUi *m=&u->common;
     if(u->seen_article)return 1;
-    if(m->input==INPUT_EDITOR) { mmm_say(s,"Edit (? /HELP)> ","編集 (? /HELP)> ");return 1; }
-    if(m->input==INPUT_BODY) { session_impl_queue_text(s,"> ");return 1; }
-    if(m->input!=INPUT_NONE)return 0;
-    const char *en=NULL,*ja=NULL;
-    switch(u->question) {
-    case WWIV_SEARCH:en="Read from ID or enter search text> ";ja="開始記事番号または検索語> ";break;
-    case WWIV_RECIPIENT:en="Recipient ID> ";ja="宛先ID> ";break;
+    DisplayScreen prompt=DISPLAY_SCREEN_COUNT;
+    if(m->input==INPUT_EDITOR)prompt=DISPLAY_EDITOR_PROMPT;
+    else if(m->input==INPUT_BODY)prompt=DISPLAY_EDITOR_BODY_PROMPT;
+    else if(m->input!=INPUT_NONE)return 0;
+    else switch(u->question) {
+    case WWIV_SEARCH:prompt=DISPLAY_READ_START_PROMPT;break;
+    case WWIV_RECIPIENT:prompt=DISPLAY_DIALOG_MAIL_TO;break;
     case WWIV_WITHDRAW:case WWIV_DELETE_MAIL:case WWIV_RETRACT_MAIL:case WWIV_FILE_DELETE:
-        en="Confirm (Y/N)> ";ja="確認 (Y/N)> ";break;
-    case WWIV_PROTOCOL:en="Protocol (or Q)> ";ja="転送方式 (Qで戻る)> ";break;
-    case WWIV_FILE_ID:en="File ID (or Q)> ";ja="ファイル番号 (Qで戻る)> ";break;
-    case WWIV_PAGE_MORE:en="More (Enter/Q)> ";ja="続き (Enter/Q)> ";break;
-    case WWIV_FILE_DATE:en="Since (YYYY-MM-DD or Q)> ";ja="基準日 (YYYY-MM-DD／Qで戻る)> ";break;
-    case WWIV_NO_QUESTION:break;
+        prompt=DISPLAY_DELETE_CONFIRM;break;
+    case WWIV_PROTOCOL:prompt=DISPLAY_PROTOCOL_PROMPT;break;
+    case WWIV_FILE_ID:prompt=DISPLAY_FILE_ID_PROMPT;break;
+    case WWIV_PAGE_MORE:prompt=DISPLAY_READER_MORE;break;
+    case WWIV_FILE_DATE:prompt=DISPLAY_DIALOG_NEWS_DATE;break;
+    case WWIV_NO_QUESTION:
+        if(u->password=='o')prompt=DISPLAY_AUTH_PASSWORD_CURRENT;
+        else if(u->password=='p')prompt=DISPLAY_AUTH_PASSWORD_NEW;
+        else if(u->password)prompt=DISPLAY_AUTH_PASSWORD_CONFIRM;
+        break;
     }
-    if(en) { mmm_say(s,en,ja);return 1; }
-    if(u->password) {
-        if(u->password=='o')mmm_say(s,"Current password> ","現在のパスワード> ");
-        else if(u->password=='p')mmm_say(s,"New password> ","新しいパスワード> ");
-        else mmm_say(s,"Confirm new password> ","新しいパスワード（確認）> ");
+    if(prompt!=DISPLAY_SCREEN_COUNT) {
+        session_display_menu_or_notice(s,prompt,NULL);
         return 1;
     }
     switch(m->screen) {
     case FILER_SCREEN:
-        if(u->pds_batch)session_impl_queue_text(s,"Batch: ");
+        if(u->pds_batch)session_display_menu_or_notice(s,DISPLAY_FILE_BATCH_PROMPT,NULL);
         else {
             location_prompt(s,u->dir_selected,*u->dir_label?u->dir_label:"/",1);
         }
         return 1;
     case MAIL_SCREEN:
-        if(u->mail_id && !u->mail_sent)session_impl_queue_text(s,"Mail: D,I,R,A,? : ");
-        else session_impl_queue_text(s,u->mail_sent?"Sent mail: ":"Mail: ");
+        session_display_menu_or_notice(s,DISPLAY_MAIL_PROMPT,
+            &(DisplayMenuView){.mail_reading=u->mail_id && !u->mail_sent,.mail_sent=u->mail_sent});
         return 1;
     case OPEN_SCREEN:case INDEX_SCREEN:case NEW_SCREEN:
-        session_impl_queue_text(s,u->scan?"New messages: ":"Read: ");return 1;
+        session_display_menu_or_notice(s,DISPLAY_READER_PROMPT,&(DisplayMenuView){.reading={.touring=u->scan!=WWIV_IDLE}});
+        return 1;
     case MAIN_SCREEN:case BOARD_SCREEN:case NOTES_SCREEN:
-        if(!s->core.user)session_impl_queue_text(s,"WWIV Login: ");
+        if(!s->core.user)session_display_menu_or_notice(s,DISPLAY_ID_PROMPT,NULL);
         else {
             location_prompt(s,s->core.board,*m->board_title?m->board_title:"BBS",0);
         }
@@ -271,7 +229,8 @@ static void scan_next_board(Session *s) {
             mmm_submit(s,q,JOB_WWIV_SCAN_BOARDS);
         }
     } else {
-        mmm_say(s,"New-message scan finished.\r\n","新着巡回を終了しました。\r\n");
+        if(!session_display_emit(s,DISPLAY_NEWS_COMPLETE))
+            session_display_menu_or_notice(s,DISPLAY_DIALOG_WWIV_NEWS_COMPLETE,NULL);
         wwiv_home(s);
     }
 }
@@ -429,16 +388,14 @@ static void main_line(Session *s,WwivCommand c,char *line) {
     else if((wwiv_key(c,"D") || wwiv_key(c,"Y")) && !*c.argument)mmm_ui_open_setup(s);
     else if(wwiv_key(c,"$") && !*c.argument)u->password='o';
     else if(wwiv_key(c,"I") && !*c.argument) {
-        mmm_say(s,LINER_VERSION_TEXT " | WWIV terminal UI\r\n",LINER_VERSION_TEXT " | WWIV端末UI\r\n");
+        session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,&(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
         mmm_settings_summary(s);
     } else if(wwiv_key(c,"U")) {
         if(*c.argument)mmm_profile(s,c.argument);
         else { m->profile_scope=0;m->profile_filter[0]=0;mmm_ui_profile_search(s,0); }
     } else if(wwiv_key(c,"USERS") && !*c.argument && m->profile_next)mmm_ui_profile_search(s,m->profile_next);
     else if(wwiv_key(c,"C") && board_feature_enabled("chat")) {
-        const char *reason=*c.argument?c.argument:"WWIV";
-        if(chat_text_valid(reason))mmm_chat_request(s,'C',0,reason);
-        else mmm_bad_service_command(s);
+        mmm_sysop_call(s,c.argument);
     } else if(wwiv_key(c,"L") && (!*c.argument || (!strcmp(c.argument,"+") && u->log_next))) {
         OperationRequest *q=mmm_request(s,'!');
         if(q) {
@@ -521,7 +478,7 @@ void wwiv_line(Session *s,char *line) {
 int wwiv_sysop_editor_send(Session *s) {
     WwivUi *u=wwiv_state(s);MmmUi *m=&u->common;
     if(!u->sysop_mail)return 0;
-    if(!*m->body)mmm_say(s,"Enter a body before saving.\r\n","本文を入力してください。\r\n");
+    if(!*m->body)session_display_menu_or_notice(s,DISPLAY_GUIDE_BODY_REQUIRED,NULL);
     else {
         OperationRequest *q=mmm_request(s,'?');
         if(q) {
@@ -585,26 +542,18 @@ void wwiv_board(Session *s) {
 static void board_page(Session *s,const ArticleBoardsPage *p) {
     WwivUi *u=wwiv_state(s);
     u->common.screen=MAIN_SCREEN;u->board_next=p->next;
-    session_menu_heading(s,"WWIV | Message boards","WWIV | 掲示板一覧");
-    for(unsigned i=0;i<p->count;i++) {
-        char row[104];
-        snprintf(row,sizeof(row),"%4u : %s\r\n",p->rows[i].id,p->rows[i].title);
-        session_menu_wrap(s,row);
-    }
-    if(p->next)mmm_say(s,"MORE  Next boards\r\n","MORE  次のボード\r\n");
+    if(!session_display_emit_boards(s,p,0,0))session_display_unavailable(s);
 }
 
 static void titles_result(Session *s,const ArticlePage *p) {
     WwivUi *u=wwiv_state(s);u->title_next=p->next;
-    session_menu_heading(s,"WWIV | Message titles","WWIV | 記事題名一覧");
+    DisplayListRow rows[DISPLAY_LIST_MAX];
     for(unsigned i=0;i<p->count;i++) {
-        const ArticleSummary *a=&p->rows[i];char row[156];
-        snprintf(row,sizeof(row),"%5u %c%c %s  %s\r\n",a->id,
-                 (p->unread_mask&(1u<<i))?'*':' ',!strcmp(a->author,s->core.username)?'+':' ',a->author,a->title);
-        session_menu_wrap(s,row);
+        const ArticleSummary *article=&p->rows[i];
+        rows[i]=(DisplayListRow){.article=article,.author=article->author,
+            .unread=(p->unread_mask&(1u<<i))!=0,.own=!strcmp(article->author,s->core.username)};
     }
-    if(!p->count)mmm_say(s,"No titles on this page.\r\n","このページに記事はありません。\r\n");
-    if(p->next)mmm_say(s,"MORE  Next titles\r\n","MORE  次の題名\r\n");
+    if(!session_display_emit_list(s,DISPLAY_ARTICLE_ROWS,(DisplayListView){.next=p->next},rows,p->count))session_display_unavailable(s);
 }
 
 static int calendar_time(time_t at,struct tm *out) {
@@ -620,20 +569,21 @@ static void today_history(Session *s,const UserlogSessionPage *p) {
     time_t now=time(NULL);
     struct tm today;
     if(!calendar_time(now,&today))return;
-    session_menu_heading(s,"WWIV | Today's connections","WWIV | 本日の接続状況");
+    session_display_menu_or_notice(s,DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS,NULL);
     u->log_next=p->next;
     for(unsigned i=0;i<p->count;i++) {
         const UserlogSessionRow *item=&p->rows[i];time_t stamp=(time_t)item->login_at;
         struct tm login;
         if(!calendar_time(stamp,&login))continue;
         if(login.tm_year!=today.tm_year || login.tm_yday!=today.tm_yday) { u->log_next=0;break; }
-        char when[12],row[120];
-        strftime(when,sizeof(when),"%H:%M:%S",&login);
-        snprintf(row,sizeof(row),"%s  #%u  %s  %llus\r\n",when,item->user,item->transport,
-                 (unsigned long long)item->seconds);
-        session_menu_wrap(s,row);
+        char when[12];
+        if(!strftime(when,sizeof(when),"%H:%M:%S",&login))continue;
+        const DisplayActivityView activity={.date=when,.member=item->user,.transport=item->transport,
+                                            .seconds=item->seconds};
+        const DisplayListRow row={.activity=&activity};
+        session_display_wrapped_menu(s,DISPLAY_ACTIVITY_TABLE_ROW,&(DisplayMenuView){.row=&row});
     }
-    if(u->log_next)mmm_say(s,"L +  Next page\r\n","L +  次ページ\r\n");
+    if(u->log_next)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_HISTORY_MORE,NULL);
 }
 
 static void setting_result(Session *s,const OperationResult *r,const OperationPage *p) {
@@ -647,10 +597,10 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
     case WWIV_MENU_SET:
         u->quiet=(r->since&1)!=0;u->ansi=(r->since&2)!=0;
         if(u->common.screen==TERM_SCREEN) {
-            mmm_say(s,u->ansi?"ANSI on.\r\n":"ANSI off.\r\n",u->ansi?"ANSI表示を有効にしました。\r\n":"ANSI表示を解除しました。\r\n");
+            session_display_menu_or_notice(s,u->ansi?DISPLAY_GUIDE_WWIV_ANSI_ON:DISPLAY_GUIDE_WWIV_ANSI_OFF,NULL);
             break;
         }
-        if(u->quiet)mmm_say(s,"Menus hidden. Enter ? for help.\r\n","メニューを省略します。? で表示できます。\r\n");
+        if(u->quiet)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_MENUS_HIDDEN,NULL);
         else wwiv_menu(s,1);
         break;
     case WWIV_SCANLIST_GET:
@@ -663,14 +613,17 @@ static void setting_result(Session *s,const OperationResult *r,const OperationPa
                     OperationRequest *q=mmm_request(s,BOARD_NOTE_VIEW);
                     if(q) { q->action='B';q->scope=1;mmm_submit(s,q,JOB_WWIV_SCAN_BOARDS); }
                 } else scan_next_board(s);
-            } else if(!list->custom)mmm_say(s,"All accessible boards.\r\n","閲覧可能な全ボード。\r\n");
+            } else if(!list->custom)session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_SCAN_ALL,NULL);
             else for(unsigned i=0;i<list->count;i++) {
-                char row[115];snprintf(row,sizeof(row),"%u : %s\r\n",list->rows[i].board,list->rows[i].title);
-                session_menu_wrap(s,row);
+                const DisplayListRow row={.id=list->rows[i].board,.title=list->rows[i].title};
+                char text[DISPLAY_OUTPUT_MAX];
+                if(session_display_render_menu(s,DISPLAY_SCAN_BOARD_TARGET,&(DisplayMenuView){.row=&row},1,text,sizeof(text)))
+                    session_menu_wrap(s,text);
+                else session_display_unavailable(s);
             }
         }
         break;
-    case WWIV_SCANLIST_SAVE:mmm_say(s,"News boards saved.\r\n","巡回対象を保存しました。\r\n");break;
+    case WWIV_SCANLIST_SAVE:session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_SCAN_SAVED,NULL);break;
     case WWIV_FILE_DATE_GET:case WWIV_FILE_DATE_SET:
         wwiv_pds_result(s,JOB_WWIV_SETTING,r,(SessionResultView){0});break;
     }
@@ -711,16 +664,16 @@ void wwiv_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
             else if(page->next)next_message(s,page->next);
             else if(u->scan==WWIV_SCAN_ALL)scan_next_board(s);
             else {
-                mmm_say(s,"No more messages.\r\n","これ以降の記事はありません。\r\n");
+                session_display_menu_or_notice(s,DISPLAY_GUIDE_WWIV_READ_END,NULL);
                 if(u->scan)wwiv_home(s);
             }
         }
         break;
     case JOB_WWIV_BODY:
         if(c && c->state==ARTICLE_VISIBLE && result.body) {
-            char row[180];snprintf(row,sizeof(row),"Board %u | Message #%u | %s\r\n%s\r\n",
-                                   read_board(s),c->id,c->author,c->title);
-            session_menu_wrap(s,row);
+            const DisplayListRow row={.id=c->id,.author=c->author,.title=c->title};
+            session_display_wrapped_menu(s,DISPLAY_ARTICLE_BODY_HEADER,
+                                         &(DisplayMenuView){.row=&row,.reading={.scope_board=read_board(s)}});
             m->article=c->id;u->cursor=c->id+1;u->reading=1;u->title_list=0;
             strcpy(u->author,c->author);
             if(!u->scan)m->screen=OPEN_SCREEN;
@@ -731,7 +684,7 @@ void wwiv_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
                 session_impl_queue_text(s,result.body);session_impl_queue_text(s,"\r\n");
                 await_body_output(s);
             }
-        } else mmm_say(s,"Message unavailable.\r\n","記事を表示できません。\r\n");
+        } else session_display_menu_or_notice(s,DISPLAY_GUIDE_MESSAGE_UNAVAILABLE,NULL);
         break;
     case JOB_MAIL:
         if(c && c->kind==2)u->mail_id=c->id;
@@ -739,9 +692,9 @@ void wwiv_result(Session *s,MmmJob job,const OperationResult *r,SessionResultVie
         break;
     case JOB_WWIV_SYSOP_MAIL:
         u->sysop_mail=0;mmm_clear_composition(m);m->input=INPUT_NONE;
-        mmm_say(s,"Mail sent to SYSOP.\r\n","SYSOPへメールを送信しました。\r\n");break;
+        session_display_menu_or_notice(s,DISPLAY_GUIDE_SYSOP_MAIL_SENT,NULL);break;
     case JOB_WWIV_ACTIVITY:
-        if(r->password_changed)mmm_say(s,"Password changed.\r\n","パスワードを変更しました。\r\n");
+        if(r->password_changed)session_display_menu_or_notice(s,DISPLAY_DIALOG_PASSWORD_CHANGED,NULL);
         if(p && p->kind==OPERATION_PAGE_USERTABLE)today_history(s,&p->data.usertable);
         break;
     default:break;

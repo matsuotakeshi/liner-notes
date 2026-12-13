@@ -1,0 +1,12 @@
+Liner Notes / MMM
+@IF HAS_MAIL@[1]@ENDIF@~@IF HAS_MAIL@Mail          (mail)@ENDIF@~[5]~Settings      (term)
+[2]~Notes         (notes)~[6]~Games         (games)
+@IF HAS_VAULT@[3]@ENDIF@~@IF HAS_VAULT@Files         (filer)@ENDIF@~[7]~Exit          (off)
+@IF HAS_CHAT@[4]@ENDIF@~@IF HAS_CHAT@Chat          (chat)@ENDIF@
+-
+new~New notes~talk~Line conference
+open~Open notes~post~Post
+pfile~Personal file~regsign~Signature
+-
+TOPIC~Notices~LN~Extensions
+@IF CAN_CHOOSE_UI@UI@ENDIF@~@IF CAN_CHOOSE_UI@Select UI@ENDIF@~?~Help

@@ -1,0 +1,7 @@
+[${CURRENT_BOARD} #${ITEM_ID}]
+日時: ${ROW_DATE}
+題名: ${ITEM_TITLE}
+本文: ${ITEM_SIZE} バイト
+投稿: ${ROW_AUTHOR}
+@IF HAS_PARENT@返信元 #${ROW_PARENT_ID}
+@ENDIF@

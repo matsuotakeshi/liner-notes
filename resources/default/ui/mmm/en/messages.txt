@@ -1,0 +1,2 @@
+
+GUIDE_MMM_HELPNAV=Number or command. / main, . up, COMMAND -? for syntax.

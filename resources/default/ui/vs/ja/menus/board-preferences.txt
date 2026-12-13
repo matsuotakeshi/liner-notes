@@ -1,0 +1,4 @@
+VS | ボード設定
+N NUMBER   番号連続
+N RELATED  関連連続
+Q          戻る

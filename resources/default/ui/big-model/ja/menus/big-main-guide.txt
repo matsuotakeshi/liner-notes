@@ -1,0 +1,4 @@
+
+Liner Notes拡張
+  +  拡張メニュー@COL 36:72@TOPIC  短文伝言板
+  N resume  中断した探索を再開

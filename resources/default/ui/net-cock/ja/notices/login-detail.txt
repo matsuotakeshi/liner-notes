@@ -1,0 +1,8 @@
+Logged in: ${USER_NAME}
+NET-COCK | 接続情報
+@RULE@
+前回接続:   ${PREVIOUS_LOGIN}
+今回接続:   ${CURRENT_LOGIN}
+会員レベル: ${MEMBER_LEVEL}
+@IF HAS_UNREAD_MAIL@未読メールがあります。
+@ENDIF@

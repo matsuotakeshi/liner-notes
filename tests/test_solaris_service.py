@@ -99,8 +99,20 @@ class ServiceTests(unittest.TestCase):
                 self.assertNotIn('/usr/local/etc/', link)
                 self.assertNotIn('/var/db/', link)
                 config.write_text("custom settings\n")
+                display = stage / "opt/liner-notes/share/liner-notes/display"
+                local = stage / "etc/liner-notes/display-local/ui/rtbbs/en/menus/main.txt"
+                self.assertFalse(local.parent.exists())
+                local.parent.mkdir(parents=True)
+                local.write_bytes(b"operator display\n")
+                (display / "ui/rtbbs/en/menus/main.txt").write_bytes(b"old package display\n")
                 installer.install(str(stage))
                 self.assertEqual(config.read_text(), "custom settings\n")
+                self.assertEqual(local.read_bytes(), b"operator display\n")
+                source = ROOT / "resources/default"
+                self.assertEqual({p.relative_to(display) for p in display.rglob("*.txt")},
+                                 {p.relative_to(source) for p in source.rglob("*.txt")})
+                for p in display.rglob("*.txt"):
+                    self.assertEqual(p.read_bytes(), (source / p.relative_to(display)).read_bytes())
                 self.assertFalse((stage / "var").exists())
                 self.assertFalse((stage / "lib/svc/manifest").exists())
 

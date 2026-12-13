@@ -1,0 +1,7 @@
+Batch download
+  Y       Start transfer
+  O       Close after success
+  D ID    Remove a file
+  L       List selection
+  C       Clear selection
+  N       Back

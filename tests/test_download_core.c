@@ -23,7 +23,8 @@ int download_repository_open(const char *directory) { (void)directory;ready=1;re
 void download_repository_close(void) { ready=0;receipt_count=0; }
 size_t download_repository_count(void) { return receipt_count; }
 int download_repository_get(size_t index,DownloadReceipt *out) { if(index>=receipt_count || index==bad_index)return 0;*out=receipts[index];return 1; }
-int download_repository_commit(Vault *v,const DownloadReceipt *r) { assert(v==vault);commits++;if(!write_ok)return 0;assert(receipt_count<1024);receipts[receipt_count++]=*r;return 1; }
+int downloads_prune(Vault *v) { assert(v==vault);return 1; }
+int download_repository_append(const DownloadReceipt *r) { commits++;if(!write_ok)return 0;assert(receipt_count<1024);receipts[receipt_count++]=*r;return 1; }
 uint64_t downloads_count(uint32_t id) { uint64_t n=0;for(size_t i=0;i<receipt_count;i++)if(receipts[i].file==id)n++;return n; }
 uint32_t vault_last_id(Vault *v) { assert(v==vault);return last_id; }
 VaultResult vault_info(Vault *v,const Principal *p,uint32_t id,VaultEntry *out) {

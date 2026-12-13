@@ -1,0 +1,3 @@
+W と R は項目を順に入力します。
+D;W;#1;Subject;Y / DW#1;Subject;Y
+D;R;#1;12;Subject;Y

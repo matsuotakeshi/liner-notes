@@ -1,0 +1,10 @@
+Liner Notes extensions
+@RULE@
+FIND         Article search
+DRAFT        Drafts
+TOPIC        Topic board
+TALK         One-line conference
+PDS          File board
+GAMES        Door games
+@IF IS_ADMIN@ADMIN        Management
+@ENDIF@

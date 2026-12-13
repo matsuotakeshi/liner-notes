@@ -56,16 +56,24 @@ summary rows remain identical. LINE/ZMODEM/XMODEM/YMODEM/YMODEM-G/MLINK/TEXT/
 XMODEM-SUM/XMODEM-1K and legacy UNKNOWN replay unchanged. SQLite stream interception
 is reused; no schema, IDs, payload files, retention transaction or limits change.
 
-## Existing failure boundary, follow-up
+## Receipt persistence and retention retries (LN-SV-001)
 
-A receipt append/apply can succeed before downloads_prune fails. The command then
-reports storage failure and retains the live ticket; the persisted receipt/count
-may already exist. This refactor preserves that ordering and tests it explicitly.
-It is NOT a transaction rollback. A retry of that still-live ticket can append
-again under the existing implementation. Exactly-once completion after a failed
-retention step is a separate correctness task; do not describe the ordinary
-successful-ack duplicate test as covering that failure boundary. No automatic
-retry, DB repair, schema change or deletion is added in this PR.
+The worker checks the receipt and reserves both in-memory arrays before
+appending to `LNDOWN01`. After sync, publishing the validated row requires no
+allocation. A failed append does not mark the live ticket recorded. An uncertain
+write disables the journal until recovery, as before.
+
+The worker marks the ticket recorded **before** running retention. A failed
+cleanup returns a storage error and no completion result. Repeating `FILEDONE`
+with that live ticket rechecks subject, capability, current ACL and file,
+byte count, digest and guard. Only cleanup runs again. Another completion can
+rotate the retained history without causing this ticket to be counted twice.
+
+After restart the worker has no live tickets. The existing duplicate path
+acknowledges a retained receipt only after checking the subject, read access
+and digest. A missing or expired history row cannot create another receipt.
+A replay is not a request to repair storage. A new transfer has a new ticket.
+Historical duplicates are not rewritten.
 
 ## Validation and limits
 
@@ -74,9 +82,9 @@ retry, DB repair, schema change or deletion is added in this PR.
   reads, ACL/content change, final guard/storage failure, duplicate completion,
   cross-subject requests, abort, quotas/expiry/restart, 64KiB boundary, filtered
   history pagination, visibility/counts, error precedence and exact Base64/markers.
-- `make test-download-store`: real journal and retention with a policy stub. Three
+- `make test-download-store`: real Core, journal and retention with vault fixtures. Four
   groups cover old/new protocol replay, per-board retention/S summaries, totals
-  after restart, committed-receipt/prune failure, damaged-tail refusal without
+  after restart, committed-receipt/prune failure, live retry and retry across restart, damaged-tail refusal without
   truncation. The driver runs plain files and authoritative SQLite on POSIX;
   Windows exercises the native file branch only. It does not simulate real disk
   exhaustion or establish production filesystem failure guarantees.

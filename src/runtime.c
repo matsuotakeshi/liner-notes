@@ -16,6 +16,8 @@
 #include "vault.h"
 #include "ui.h"
 #include "session.h"
+#include "session_display.h"
+#include "session_io.h"
 #include "ssh_transport.h"
 #include "doors.h"
 #include "door_diagnostics.h"
@@ -95,7 +97,7 @@ typedef struct {
     char peer[64];uint64_t rx_bytes,tx_bytes;
     int userlog_registered;ConnectionClock clock;
     LnSsh *ssh;
-    int ssh_input_held;
+    int ssh_input_held,charset_explicit;
     Session app;
     Terminal terminal;
     unsigned char input[CAP],output[OUT_CAP];
@@ -114,6 +116,7 @@ static TerminalMode terminal_mode=TERMINAL_RAW;
 static const char *admins_path;
 static const char *link_accounts_path;
 static Language default_language=LANGUAGE_JA;
+static TerminalEncoding default_encoding=CHARSET_UTF8;
 static ConnectionShutdown shutdown_state;
 static volatile sig_atomic_t stopping;
 static int log_failed;
@@ -152,14 +155,20 @@ static int queue_bytes(void *context,const unsigned char *data,size_t size) {
     if(size>OUT_CAP-c->queued) return 0;
     memcpy(c->output+c->queued,data,size); c->queued+=size;if(c->queued>c->output_highwater)c->output_highwater=c->queued;return 1;
 }
+static int interactive_text(const Connection *c) {
+    const Session *s=&c->app;
+    return c->terminal.mode!=TERMINAL_RAW && !s->connection.legacy_connector &&
+           !*s->connection.connector_token && session_ui_snapshot(s).menu;
+}
 static int app_write(void *context,const char *data,size_t size) {
     Connection *c=context;
     terminal_set_binary(&c->terminal,c->app.connection.binary || c->app.connection.zmodem || c->app.connection.door);
-    if(!terminal_write(&c->terminal,(const unsigned char *)data,size))return 0;
+    terminal_set_text_encoding(&c->terminal,interactive_text(c));
+    if(!terminal_write_text(&c->terminal,(const unsigned char *)data,size))return 0;
     /* Reprint a partially typed chat line after an asynchronous prompt. The
      * editor buffer is unchanged; never echo a password or binary payload. */
     if(session_ui_snapshot(&c->app).redraw && c->terminal.size && c->terminal.mode!=TERMINAL_RAW)
-        return terminal_write(&c->terminal,(unsigned char *)c->terminal.line,c->terminal.size);
+        return terminal_write_text(&c->terminal,(const unsigned char *)c->terminal.line,c->terminal.size);
     return 1;
 }
 static int ssh_authenticate(void *context,const char *name,const char *proof,int key) {
@@ -213,7 +222,10 @@ static void service_result(BoardResult *r) {
             UserlogSessionPage page;
             const char *error=userlog_session_page(r->service_number,r->service_next,all,now_ms(),&page);
             if(error) { r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",error); }
-            else { OPERATION_PAGE(r,USERTABLE,usertable,page); }
+            else {
+                OPERATION_PAGE(r,USERTABLE,usertable,page);
+                r->feedback.page_found=1;r->feedback.page_next=page.next;
+            }
         } else userlog_table(r->service_number,r->service_next,all,now_ms(),r->text,sizeof(r->text));
         return;
     }
@@ -224,7 +236,10 @@ static void service_result(BoardResult *r) {
             const char *error=userlog_snapshot(r->service_number,r->service_next,all,stats,now_ms(),&page);
             if(error) { r->feedback.failed=1;snprintf(r->text,sizeof(r->text),"%s",error); }
             else if(stats) { OPERATION_PAGE(r,USERSTATS,userlog,page); }
-            else { OPERATION_PAGE(r,USERLOG,userlog,page); }
+            else {
+                OPERATION_PAGE(r,USERLOG,userlog,page);
+                r->feedback.page_found=1;r->feedback.page_next=page.next;
+            }
         } else userlog_report(r->service_number,r->service_next,all,stats,now_ms(),r->text,sizeof(r->text));
         return;
     }
@@ -261,6 +276,8 @@ static void service_result(BoardResult *r) {
         connection_shutdown_schedule(&shutdown_state,now_ms(),r->service_number,r->service_text);
         notify_all(MSG_SHUTDOWN_NOTICE,r->service_number,shutdown_state.reason);snprintf(r->text,sizeof(r->text),"SHUTDOWN SCHEDULED %u\r\n",r->service_number);
     }
+    if(!r->feedback.failed && (r->service_action=='K' || r->service_action=='S' || r->service_action=='C'))
+        r->feedback.connection_control=1;
 }
 static int zbytes(void *context,const unsigned char *bytes,size_t size) {
     Connection *c=context;return terminal_write(&c->terminal,bytes,size);
@@ -293,12 +310,19 @@ static void zadvance(Connection *c,uint64_t now,int allow_input) {
         unsigned ident=s->connection.zmodem_id;
         const char *argument=s->connection.zmodem_text;
         char personal[64];
-        if(s->connection.zmodem_receive==ZHOST_RECEIVE_PERSONAL) {
+        if(zhost_personal_receive(s->connection.zmodem_receive) || s->connection.zmodem_receive==ZHOST_SEND_BINARY) {
             ident=(unsigned)c->zgeneration;
             snprintf(personal,sizeof(personal),"%lu:%.5s",c->zsession,argument);
             argument=personal;
         }
         c->zhost=zhost_start(zhelper,s->connection.zmodem_receive,ident,s->core.username,argument,service_port,now,s->connection.zmodem_protocol);
+        if(c->zhost && s->connection.zmodem_receive==ZHOST_SEND_BINARY) {
+            size_t size;
+            const char *data=session_personal_source(s,c->zsession,c->zuser,c->zepoch,&size);
+            if(!zhost_personal_source(c->zhost,data,size)) {
+                zhost_stop(c->zhost);c->zhost=NULL;
+            }
+        }
         if(!c->zhost) { c->zresult=0;c->zid=c->zsize=0;c->zrecovery=0;c->zend=c->zquiet=now;return; }
     }
     if(c->queued<=OUT_CAP/2) {
@@ -312,7 +336,7 @@ static void zadvance(Connection *c,uint64_t now,int allow_input) {
         if(done) {
             zhost_receipt(c->zhost,&c->zid,&c->zsize,&c->zrecovery);
             c->zresult=done>0;c->zend=c->zquiet=now;
-            if(done<0 || s->connection.zmodem_receive!=ZHOST_RECEIVE_PERSONAL) {
+            if(done<0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
                 zhost_stop(c->zhost);c->zhost=NULL;
             }
             OPENSSL_cleanse(c->input,c->used);c->used=0;return;
@@ -363,10 +387,94 @@ static void door_advance(Connection *c,uint64_t now,int allow_input) {
         session_door_finish(s);
     }
 }
+static void charset_notice(Connection *c,DisplayScreen screen,TerminalEncoding encoding) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if(session_display_render_charset_notice(&c->app,screen,terminal_encoding_name(encoding),text,sizeof(text)))
+        session_impl_queue_text(&c->app,text);
+    else session_display_unavailable(&c->app);
+}
+static void restore_charset(void *context,TerminalEncoding saved) {
+    Connection *c=context;
+    if(c->charset_explicit || c->terminal.mode==TERMINAL_RAW)return;
+    int interactive=interactive_text(c);
+    TerminalEncoding encoding=interactive && saved!=CHARSET_UNSET?saved:default_encoding;
+    if(encoding==c->terminal.charset.encoding)return;
+    int restored=terminal_charset_set(&c->terminal.charset,encoding);
+    if(interactive)charset_notice(c,restored?DISPLAY_GUIDE_CHARSET_RESTORED:DISPLAY_GUIDE_CHARSET_RESTORE_FAILED,encoding);
+}
+static int appearance_command(Connection *c) {
+    const char *line=c->terminal.line;
+    static const char key[]="THEME";
+    size_t len=sizeof(key)-1;
+    if(c->terminal.size<len || (line[len] && line[len]!=' ') || !interactive_text(c))return 0;
+    for(size_t i=0;i<len;i++)
+        if(line[i]!=key[i] && line[i]!=key[i]-'A'+'a')return 0;
+    const char *value=line+len;
+    while(*value==' ')value++;
+    if(!session_display_theme_command(&c->app,value))return 0;
+    if(!c->app.core.pending)session_impl_prompt(&c->app);
+    return 1;
+}
+
+static int encoding_command(Connection *c) {
+    const char *line=c->terminal.line;
+    static const char key[]="CHARSET";
+    size_t len=sizeof(key)-1;
+    if(c->terminal.size<len || (line[len] && line[len]!=' ') || !interactive_text(c))return 0;
+    for(size_t i=0;i<len;i++)
+        if(line[i]!=key[i] && line[i]!=key[i]-'A'+'a')return 0;
+
+    Session *s=&c->app;
+    if(!session_ui_command_ready(s))return 0;
+    const char *value=line+len;
+    while(*value==' ')value++;
+    char available[128]="";
+    DisplayMenuView menu={.charset_name=terminal_encoding_name(c->terminal.charset.encoding)};
+    DisplayScreen screen=DISPLAY_CHARSET_HELP;
+    if(!strcmp(value,"LIST") || !strcmp(value,"list")) {
+        size_t used=0;
+        TerminalCharset probe={0};
+        for(unsigned i=0;i<CHARSET_COUNT;i++) {
+            if(!terminal_charset_set(&probe,(TerminalEncoding)i))continue;
+            int n=snprintf(available+used,sizeof(available)-used,"%s%s",used?" ":"",
+                           terminal_encoding_name((TerminalEncoding)i));
+            if(n<0 || (size_t)n>=sizeof(available)-used) {
+                terminal_charset_close(&probe);
+                session_display_unavailable(s);session_impl_prompt(s);return 1;
+            }
+            used+=(size_t)n;
+        }
+        terminal_charset_close(&probe);
+        menu.charset_list=available;
+        screen=DISPLAY_CHARSET_LIST;
+    } else if(!strcmp(value,"SAVE") || !strcmp(value,"save") ||
+              !strcmp(value,"RESET") || !strcmp(value,"reset")) {
+        screen=DISPLAY_GUIDE_CHARSET_LOGIN;
+        if(s->core.user) {
+            BoardRequest request={0};
+            request.op=BOARD_SAVE_CHARSET;
+            request.charset=value[0]=='R' || value[0]=='r'?CHARSET_UNSET:c->terminal.charset.encoding;
+            if(session_submit(s,&request)==SESSION_OPERATION_ACCEPTED)return 1;
+            screen=DISPLAY_GUIDE_UI_STORAGE;
+        }
+    } else if(*value) {
+        TerminalEncoding encoding;
+        screen=DISPLAY_GUIDE_CHARSET_INVALID;
+        if(terminal_encoding_parse(value,&encoding) && terminal_charset_set(&c->terminal.charset,encoding)) {
+            c->charset_explicit=1;
+            menu.charset_name=terminal_encoding_name(encoding);
+            screen=DISPLAY_GUIDE_CHARSET_SELECTED;
+        }
+    }
+    session_display_menu_or_notice(s,screen,&menu);
+    session_impl_prompt(s);
+    return 1;
+}
 static void advance(Connection *c,uint64_t now,int allow_input) {
     Session *s=&c->app;
     if(s->connection.door) { door_advance(c,now,allow_input);return; }
     if(s->connection.zmodem) { connection_input(&c->clock,now);zadvance(c,now,allow_input);return; }
+    terminal_set_text_encoding(&c->terminal,interactive_text(c));
     if(allow_input && session_auto_read(s) && c->used) {
         size_t consumed=0;int stop=0;
         while(consumed<c->used) {
@@ -407,7 +515,10 @@ static void advance(Connection *c,uint64_t now,int allow_input) {
         if(result>0) {
             s->connection.binary_allowed=terminal_binary_ready(&c->terminal);
             if(result==TERMINAL_KEY)session_key(s,c->terminal.key,now);
-            else session_line(s,c->terminal.line,c->terminal.size,now);
+            else if(result==TERMINAL_ENCODING_ERROR) {
+                charset_notice(c,DISPLAY_GUIDE_CHARSET_RETRY,c->terminal.charset.encoding);
+                if(s->core.active)session_impl_prompt(s);
+            } else if(!appearance_command(c) && !encoding_command(c))session_line(s,c->terminal.line,c->terminal.size,now);
             terminal_clear(&c->terminal);
             /* Do not accept passwords from Telnet clients declining remote echo. */
             if(session_secret(s) && c->terminal.mode==TERMINAL_TELNET && !telnet_echo(&c->terminal.telnet)) session_abort(s);
@@ -431,6 +542,8 @@ int main(int argc,char **argv) {
     const char *ui_policy="FIXED",*ui_default="rtbbs",*ui_allowed="rtbbs";
     SessionUiConfig ui_config=session_ui_default();
     const char *login_directory=".";
+    const char *display_standard=NULL,*display_local=NULL,*language_tag="ja";
+    int display_ansi=0,check_display=0;
     const char *id_prefix="u",*id_first="";unsigned id_digits=6;
     const char *banner_path="banner.txt",*menu_directory="menus",*bind_address="127.0.0.1",*vault_directory=NULL; int menu_required=0;
     while(argc>1 && !strncmp(argv[1],"--",2)) {
@@ -516,18 +629,69 @@ int main(int argc,char **argv) {
             else ui_allowed=argv[2];
             argc-=2;argv+=2;
         }
+        else if(!strcmp(argv[1],"--display-dir") && argc>2) { display_standard=argv[2];argc-=2;argv+=2; }
+        else if(!strcmp(argv[1],"--display-local-dir") && argc>2) { display_local=argv[2];argc-=2;argv+=2; }
+        else if(!strcmp(argv[1],"--display-ansi")) { display_ansi=1;argc--;argv++; }
+        else if(!strcmp(argv[1],"--display-theme") && argc>2) {
+            if(!session_display_default_theme(argv[2])) { fprintf(stderr,"invalid --display-theme\n");return 2; }
+            argc-=2;argv+=2;
+        }
+        else if(!strcmp(argv[1],"--check-display-resources")) { check_display=1;argc--;argv++; }
         else if(!strcmp(argv[1],"--menu")) { menu_mode=1; argc--; argv++; }
         else if(!strcmp(argv[1],"--telnet")) { terminal_mode=TERMINAL_TELNET; argc--; argv++; }
-        else if(!strcmp(argv[1],"--lang") && argc>2 && language_parse(argv[2],&default_language)) { argc-=2; argv+=2; }
-        else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang ja|en and/or --admins FILE\n"); return 2; }
+        else if(!strcmp(argv[1],"--lang") && argc>2) { language_tag=argv[2];argc-=2;argv+=2; }
+        else if(!strcmp(argv[1],"--charset") && argc>2) {
+            TerminalCharset probe={0};
+            if(!terminal_encoding_parse(argv[2],&default_encoding) || !terminal_charset_set(&probe,default_encoding)) {
+                fprintf(stderr,"invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n");return 2;
+            }
+            terminal_charset_close(&probe);
+            argc-=2;argv+=2;
+        }
+        else { fprintf(stderr,"invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n"); return 2; }
     }
     if(!session_ui_configure(&ui_config,ui_policy,ui_default,ui_allowed)) { fprintf(stderr,"invalid UI policy/default/allowlist\n");return 2; }
+    char canonical_tag[DISPLAY_LANGUAGE_SIZE];
+    if(!display_language_tag(language_tag,canonical_tag)) {
+        fprintf(stderr,"invalid option: invalid --lang (malformed language tag)\n");return 2;
+    }
+    language_tag=canonical_tag;
+    int display_ready=1,display_degraded=0;
+    if(check_display || display_standard || display_local) {
+        display_ready=session_display_configure(&ui_config,display_standard,display_local);
+        if(check_display) {
+            if(argc!=1 || (!display_standard && !display_local)) {
+                fprintf(stderr,"usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
+                return 2;
+            }
+            if(!display_ready)return 2;
+            if(!session_display_default_language(language_tag,&default_language,0)) {
+                fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
+            }
+            puts("display resources: OK");
+            return 0;
+        }
+        if(!display_ready && display_standard && display_local) {
+            display_ready=session_display_configure(&ui_config,display_standard,NULL);
+            if(display_ready) {
+                display_degraded=1;
+                fprintf(stderr,"display resources: using standard display without local overrides\n");
+            }
+        }
+        if(!display_ready)fprintf(stderr,"display resources: using existing display and legacy text files\n");
+    }
+    session_display_configure_stock(program,display_ansi);
+    int lang_ready=session_display_default_language(language_tag,&default_language,!display_ready || display_degraded);
+    if(!lang_ready) {
+        fprintf(stderr,"invalid option: invalid --lang (language is unsupported or not registered)\n");return 2;
+    }
+    if(lang_ready==2)fprintf(stderr,"display resources: using an available language until the catalog is fixed\n");
     char *end=NULL;
     if(doors_path && !door_lock_init(program)) { fprintf(stderr,"Door lock helper missing or unsafe\n");return 2; }
     if(!doors_config(doors_path)) { fprintf(stderr,"invalid doors configuration\n");return 2; }
     long port=(argc>=2 && argc<=5) ? strtol(argv[1],&end,10) : -1;
     if(port<0 || port>65535 || !end || end==argv[1] || *end) {
-        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--telnet] [--lang ja|en] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
+        fprintf(stderr,"usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n"); return 2;
     }
 #ifdef _WIN32
     WSADATA data; if(WSAStartup(MAKEWORD(2,2),&data)) return 1;
@@ -806,12 +970,16 @@ int main(int argc,char **argv) {
                     Connection *c=&connections[slot]; c->fd=fd;char address[48];if(inet_ntop(AF_INET,&peer.sin_addr,address,sizeof(address)))snprintf(c->peer,sizeof(c->peer),"%s:%u",address,(unsigned)ntohs(peer.sin_port));
                     if(incoming) { c->ssh=ln_ssh_accept(ssh_server,(int)fd,now_ms(),ssh_authenticate,c);if(!c->ssh) { drop(c);continue; } }
                     if(!terminal_init(&c->terminal,incoming?TERMINAL_PLAIN:terminal_mode,queue_bytes,c)) { drop(c); continue; }
+                    if(c->terminal.mode!=TERMINAL_RAW && !terminal_charset_set(&c->terminal.charset,default_encoding)) {
+                        fprintf(stderr,"terminal charset unavailable for new connection\n");drop(c);continue;
+                    }
                     SessionIO io={c,app_write,online,app_drained};
                     (void)session_init_ui(&c->app,io,next_id++,slot,board_enabled,member_mode,menu_mode,default_language,&ui_config);
                     if(!c->app.core.active) { drop(c);continue; }
                     if(!userlog_connect(slot,incoming?"RAW":terminal_mode==TERMINAL_TELNET?"TELNET":"RAW",now_ms())) { fprintf(stderr,"userlog: connection write failed\n");drop(c);result=1;stopping=1;break; }
                     c->userlog_registered=1;c->clock.started=c->clock.last_input=now_ms();
                     c->app.connection.zmodem_available=zhelper!=NULL;
+                    c->app.connection.restore_charset=restore_charset;
                     if(shutdown_state.at) { uint64_t clock=now_ms();unsigned remaining=connection_shutdown_remaining(&shutdown_state,clock);session_notify(&c->app,MSG_SHUTDOWN_NOTICE,remaining,shutdown_state.reason); }
 
                     vault_worker_session(slot,c->app.core.id,1);

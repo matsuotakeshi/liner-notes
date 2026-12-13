@@ -1,0 +1,4 @@
+Chat
+Enter text to chat.
+  /who          Connections@COL 42:74@/wire ID TEXT  Private message
+  /leave        Back

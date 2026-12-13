@@ -1,0 +1,9 @@
+  /ES            保存・送信@COL 40:74@/EX  本文入力を終了
+  /LI            本文一覧@COL 40:74@/ABT  破棄
+  /CLR           本文消去
+  /RL text       最終行置換
+  /SU/old/new/   最終行の文字列置換
+  /HELP          編集ヘルプ@COL 40:74@/ADD  入力を再開
+  /DRAFT         下書きを保存
+@IF EDITOR_HAS_ATTACHMENTS@  attach ID / detach ID   添付を選択・解除
+@ENDIF@

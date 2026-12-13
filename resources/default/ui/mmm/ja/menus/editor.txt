@@ -1,0 +1,8 @@
+MMM / エディタ
+  l/p [範囲]        行を表示@COL 39:75@a/u  追加入力
+  i[番号]           挿入@COL 39:75@d[範囲]  行削除
+  r[範囲] 旧 新      置換@COL 39:75@w  保存
+  q                 破棄@IF EDITOR_CAN_IMPORT@@COL 39:75@g  個人ファイル取込@ENDIF@
+@IF EDITOR_CAN_DRAFT@  s                 下書き保存@ENDIF@
+@IF EDITOR_HAS_ATTACHMENTS@  attach/detach ID  添付の選択・解除
+@ENDIF@

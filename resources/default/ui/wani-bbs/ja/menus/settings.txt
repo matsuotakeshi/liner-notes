@@ -1,0 +1,11 @@
+WANI-BBS | /system
+@IF HAS_MAIL@  mail            郵便受け
+@ENDIF@  prof [ID]        プロフィール@COL 40:79@  regprof          プロフィール設定
+  passwd           パスワード変更@COL 40:79@  layout           ボード表示形式
+  seqset           シーケンサ@COL 40:79@  subscriptions    購読ボード
+  help open        巡回の案内@COL 40:79@  lang             言語
+  size             端末サイズ@COL 40:79@  type / edit      一時ファイル
+  q                上位
+@IF IS_ADMIN@  manage          管理
+@ELSE@@IF IS_SIGOP@  manage          管理
+@ENDIF@@ENDIF@

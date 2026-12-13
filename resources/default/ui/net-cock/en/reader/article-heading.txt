@@ -1,0 +1,7 @@
+[${CURRENT_BOARD} #${ITEM_ID}]
+Date:    ${ROW_DATE}
+Subject: ${ITEM_TITLE}
+Size:    ${ITEM_SIZE} bytes
+From:    ${ROW_AUTHOR}
+@IF HAS_PARENT@Reply to #${ROW_PARENT_ID}
+@ENDIF@

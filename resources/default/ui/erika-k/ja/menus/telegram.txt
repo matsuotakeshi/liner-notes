@@ -1,0 +1,6 @@
+電報サービス
+@RULE@
+行番号  番号で宛先を選ぶ@COL 39@Enter  回線一覧
+P [text]  一行プロフィール@COL 39@S [ON|OFF]  電報受信
+A / B  ベル OFF／ON@COL 39@X  チャット選択
+.  戻る@COL 39@H  ヘルプ

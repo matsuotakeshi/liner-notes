@@ -79,7 +79,7 @@ function dialogue(text=''){
  const secret=!!state.secret;
  const challenge=secretChallenge;
  const mode=String.fromCharCode(state.password_mode||0);
- const newPassword='cpvw'.includes(mode);
+ const newPassword='cpvwg'.includes(mode);
  const passwordLabels={o:['現在のパスワード','Current password'],p:['新しいパスワード','New password'],
   v:['新しいパスワード','New password'],c:['パスワードの確認','Confirm password'],w:['パスワードの確認','Confirm password']};
  const label=secret?(passwordLabels[mode]||['パスワード','Password'])[lang==='ja'?0:1]:t('input');
@@ -92,18 +92,44 @@ function dialogue(text=''){
    const line=input.value;input.value='';
    const result=secret?await api('secret',cancel?{challenge,cancel:true}:{challenge,password:line}):
                        await api('input',{line:cancel?'/CANCEL':line});
-   await handleResult(result);
+   if(result.registration){
+    $('#main > .dialogue')?.remove();
+    showRegistration(result.registration);
+    if(state.user){await loadBoards();await navigate(view,true);}
+   }else await handleResult(result);
   }finally{submit.disabled=false;}
  };
  const form=el('form',{},input,submit,button(t('cancel'),()=>send(true)));
  form.onsubmit=e=>{e.preventDefault();return send(false);};
  $('#main').prepend(el('section',{class:'dialogue'},el('h3',{},label),text?el('pre',{},text):null,form));
 }
+function registrationLanguage(root){
+ for(const span of root.querySelectorAll('span[lang]'))span.hidden=span.lang!==(lang==='ja'?'ja':'en');
+}
+function showRegistration(receipt){
+ const panel=template('registration');
+ const status=['active','pending','reserved','closed'].includes(receipt.status)?receipt.status:'failed';
+ for(const row of panel.querySelectorAll('[data-status]'))row.hidden=row.dataset.status!==status;
+ registrationLanguage(panel);
+ panel.querySelector('[data-issued-id]').textContent=receipt.login||'';
+ showDialog(t('register'),panel);
+}
 function authDialog(register=false){
+ if(register&&state.registration_closed){showRegistration({status:'closed'});return;}
  const form=template('auth');
  const dialog=$('#dialog'), alert=form.querySelector('#auth-error');
  const submit=form.querySelector('[type=submit]'), switchMode=form.querySelector('[data-switch]');
  const {login,password}=form.elements;
+ if(register){
+  for(const [field,flag,hint] of [[login,state.auto_id,'[data-auto-id]'],[password,state.registration_detailed,'[data-detailed]']]){
+   if(!flag)continue;
+   field.required=false;
+   field.disabled=true;
+   field.closest('label').hidden=true;
+   form.querySelector(hint).hidden=false;
+  }
+  registrationLanguage(form);
+ }
  const ownsDialog=()=>dialog.open&&form.isConnected;
  const validation={
   invalid_login:[login,'ログイン名は半角小文字・数字・_・- を使い、1〜32文字で入力してください。','Use 1–32 lowercase letters, digits, underscores or hyphens for the login name.'],
@@ -142,6 +168,11 @@ function authDialog(register=false){
    showValidation(known?known[lang==='ja'?1:2]:error.message,known?.[0]);
    return;
   }finally{submit.disabled=switchMode.disabled=false;}
+  if(register&&r.registration){
+   if(ownsDialog())showRegistration(r.registration);
+   if(state.user){await loadBoards();await navigate(view,true);}
+   return;
+  }
   const rejected=r.text?.match(/^ERR .+/m);
   if(!state.user&&!state.input&&!state.secret&&rejected){
    const message=rejected[0].trim();

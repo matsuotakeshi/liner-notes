@@ -1,0 +1,13 @@
+@IF IS_RELATED@VS | Related articles@ELSE@VS | Read articles@ENDIF@
+  Enter           Forward
+  B               Backward
+@IF IS_RELATED@  T               First related
+@ELSE@  ID              Choose message
+  S               Related articles
+  +               Ascending
+  -               Descending
+@ENDIF@  R               Reply
+  P               Author profile
+  H               Help
+  K               Confirm withdrawal
+  Q               Return

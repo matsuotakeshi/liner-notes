@@ -1,0 +1,10 @@
+NET-COCK | プログラムボード
+  A / L            ファイル一覧
+  R [ID]           ファイル情報
+  X [ID]           XMODEMで取得
+  Y [ID]           YMODEMで取得
+  Z [ID]           ZMODEMで取得
+  S [ID]           一括対象に追加
+  BATCH            一括転送
+  W                登録
+  Q                戻る

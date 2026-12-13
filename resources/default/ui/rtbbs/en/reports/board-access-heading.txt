@@ -1,0 +1,1 @@
+Board #${LIST_PARENT} article access history (server timezone; member 0 is guest)

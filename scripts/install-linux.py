@@ -55,6 +55,11 @@ def install(destdir,prefix,python,unitdir='/usr/local/lib/systemd/system'):
     wrapper('liner-notes-zmodem','zmodem_host.py',
             'export LINER_NOTES_RESUME_RECEIPT="${LINER_NOTES_RESUME_RECEIPT:-/var/lib/liner-notes/lrz-resume.json}"\n',
             '--receiver "${LINER_NOTES_LRZ:-'+prefix+'/bin/lrz}" --sender "${LINER_NOTES_LSZ:-'+prefix+'/bin/lsz}" --spool-root "${LINER_NOTES_SPOOL_ROOT:-/var/lib/liner-notes/spool}" --')
+    display=ROOT/'resources/default'
+    for source in sorted(display.rglob('*.txt')):
+        if source.is_symlink():
+            raise ValueError('Display resource must not be a symlink: '+str(source))
+        put(share+'/display/'+source.relative_to(display).as_posix(),source.read_bytes())
     for directory in ('help','menus'):
         for p in (ROOT/directory).rglob('*.txt'):put(share+'/'+p.relative_to(ROOT).as_posix(),p.read_bytes(),sample=True,update_default=directory=='help')
     for name in ('banner','sysinfo','goodbye','welcome','systemnews','birthday','greeting-06','greeting-12','greeting-18'):

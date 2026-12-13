@@ -17,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'ci'))
-from change_scope import classify, documentation
+from change_scope import classify, documentation, transfer_soak
 from native_receipts import matrix_for
 import package_reuse
 
@@ -407,6 +407,23 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('test "$SCOPE_RESULT" = success', guard)
         self.assertIn('case "$BUILD" in true|false)', guard)
         self.assertIn("needs.changes.outputs.build == 'true'", job['steps'][-1]['if'])
+
+    def test_sustained_transfer_scope(self):
+        def required(*paths, build=True, numbered=False):
+            return transfer_soak(dict(build=build, numbered_release=numbered, files=paths))
+
+        self.assertFalse(required("docs/manual/transfer-admin.md", build=False))
+        self.assertFalse(required("src/session_ui.c"))
+        self.assertTrue(required("src/session_ui.c", numbered=True))
+        self.assertTrue(required(numbered=None))
+        self.assertTrue(required())
+        for path in ("tests/test_zmodem.py", "scripts/build-lrzsz.py", "scripts/transfer_spool.py",
+                     "src/zhost.c", ".github/workflows/linux.yml", "ci/change_scope.py"):
+            self.assertTrue(required(path), path)
+        job = workflow("linux.yml")["jobs"]["zmodem-soak"]
+        self.assertIn("needs.changes.outputs.transfer_soak != 'false'", job["if"])
+        self.assertEqual(workflow("change-scope.yml")["jobs"]["scope"]["outputs"]["transfer_soak"],
+                         "${{ steps.classify.outputs.transfer_soak }}")
 
     def test_pr_only_cancellation_preserves_main_evidence(self):
         for name in ('linux.yml', 'rocky-package.yml', 'debian-package.yml',

@@ -16,6 +16,8 @@ import socket
 import subprocess
 import sys
 
+from check_display_payload import check_payload
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
 from deploy_policy import package_commands
@@ -99,6 +101,26 @@ with fixture_directory(work) as base:
         'liner_notes_database': str(data / 'liner.sqlite'), 'liner_notes_database_mode': 'structured',
         'liner_notes_catalog': str(data / 'catalog.dat'), 'liner_notes_login_text_dir': str(asset),
     }
+    display = asset / 'display'
+    display_local = root / 'usr/local/etc/liner-notes/display-local'
+    local_menu = display_local / 'ui/rtbbs/en/menus/main.txt'
+    local_menu.parent.mkdir(parents=True)
+    local_menu.write_bytes(b'FreeBSD fixture station menu\n')
+    relative_prompt = Path('ui/rtbbs/en/menus/password-prompt.txt')
+    default_prompt = display / relative_prompt
+    original_prompt = default_prompt.read_bytes()
+    local_prompt = display_local / relative_prompt
+    local_prompt.write_bytes(b'FreeBSD fixture password prompt> ')
+    def check_display():
+        check_payload(display)
+        assert local_menu.read_bytes() == b'FreeBSD fixture station menu\n'
+        assert local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        assert default_prompt.read_bytes() == original_prompt
+        command([str(binary), '--check-display-resources', '--display-dir', str(display),
+                 '--display-local-dir', str(display_local), '--lang', 'en'])
+        command([sys.executable, '-B', str(ROOT / 'tests/test_installed_display.py'),
+                 str(binary), str(display), str(display_local)])
+    check_display()
     settings.update(prepare_assets(root))
     config.write_text(''.join(k + '=' + shlex.quote(v) + '\n' for k, v in settings.items()))
     rc_env = dict(env, LINER_NOTES_RC_CONF=str(config))
@@ -127,23 +149,30 @@ with fixture_directory(work) as base:
     command([PKG, 'repo', repo])
     repo_args = ['-o', 'REPOS_DIR=' + str(repo / 'repos'), '-o', 'PKG_CACHEDIR=' + str(repo / 'cache')]
     command([*common, *repo_args, 'update', '-f', '-r', 'liner_notes_release'])
+    default_prompt.write_bytes(b'Previous package display marker\n')
     for argv in package_commands('freebsd15', {'liner-notes': {'filename': new_package.name}}, repo):
         command([*common, *argv[1:]])
     assert command([*common, 'query', '%v %o', 'liner-notes']) == metadata['version'] + ' comms/liner-notes'
     assert custom.read_text() == '# retained custom setting\n'
     assert marker.read_text().startswith('synthetic key fixture')
+    check_display()
     service_check('updated')
     # Reinstall the exact escrowed old package into this private root only.
     # This is a recovery test; no delete/add pair or live data restore occurs.
     command([*common, 'add', '-f', package])
     assert command([*common, 'query', '%v', 'liner-notes']) == old_version
+    check_display()
     service_check('recovered')
     remove_reinstall = os.uname().machine == 'i386'
     if remove_reinstall:
         command([*common, 'delete', '-y', 'liner-notes'])
         assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
         assert (data / 'liner.sqlite').is_file()
+        assert local_menu.is_file() and local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        check_payload(display, removed=True)
+        assert not (display / 'ui/rtbbs/en/menus/main.txt').exists() and not default_prompt.exists()
         command([*common, 'add', str(package)])
+        check_display()
         service_check('reinstalled')
     verify_libraries(root, libraries)
 assert command([PKG, 'query', '%n %v %o']) == host_before

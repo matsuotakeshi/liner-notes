@@ -1,0 +1,4 @@
+入会
+${NET_JOIN}.  JOIN     入会
+${NET_NEWMEM}.  NEWMEM   新規会員
+0.  戻る

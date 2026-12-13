@@ -1,0 +1,2 @@
+掲示板 ${READ_SCOPE_BOARD} | 記事 #${ITEM_ID} | ${ROW_AUTHOR}
+${ITEM_TITLE}

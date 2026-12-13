@@ -1,0 +1,1 @@
+Use BATCH ADD/REMOVE id, BATCH LIST/CLEAR/SEND. Maximum 16 files.

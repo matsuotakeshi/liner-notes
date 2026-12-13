@@ -1,0 +1,1 @@
+Personal file: ${ITEM_SIZE}@IF LIST_DETAIL@ / ${LIST_SIZE_LIMIT}@ENDIF@ bytes

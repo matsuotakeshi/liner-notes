@@ -1,0 +1,37 @@
+@STYLE TITLE@Liner notes — RTBBS 主メニュー@RESET@
+=======================================
+ [読む・探す]
+  B 掲示板         F ファイル保管庫    P プロフィール
+  L 接続履歴       U 会員一覧          S システム案内
+ [交流・メール]
+  M メール         C CHAT チャット     T 個別トーク
+  G Gather伝言板   W 接続者一覧        D SYSOP呼出
+  \ 接続者メモ     # 自分の状態        SYSOPMAIL 題名
+  LINECONF 一行会議
+ [書く・設定]
+  E 共通エディタ   I 個人設定          @IF REGISTRATION_CLOSED@入会受付停止中@ELSE@A 入会・登録@ENDIF@
+  LOGIN 名前 / LOGOUT / PASSWD / ACCOUNT
+  CHECK ARTICLES / MAIL / FILES     前回確認後の新着
+  LANG LIST / LANG TAG / PAGER ON|OFF / MENUMODE BEGINNER|STANDARD|EXPERT
+  GAME / GAMES                     ゲームメニュー
+ [案内・終了]
+  H HELP           ? メニュー再表示    V バージョン
+  O / Q 接続終了   MENU 主画面へ
+@IF IS_ADMIN@ [管理者用] $$ 目的別メニュー / HELP ADMIN
+  AUDIT 操作履歴     ADMIN  権限と管理操作
+  CONNECTIONS 接続者・回線状況 / ANNOUNCE 告知 / SHUTDOWN 停止
+  BOARDINFO / BOARDSET / BOARDLOG / FILEBOARDSET / FILEBOARDINFO
+  USERLOG ALL / USERSTATS ALL / FILEHISTORY
+SIGOP ボード番号 会員番号|NONE / SIGOPS / RESETPASS 会員番号（新パスワードは非表示入力）
+  BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
+  BOARDDELETE / MOVE  ボード削除・スレッド移動
+  REJECT / DELETEAPPLICATION  申請の却下・削除
+  DELETEUSER  会員の削除
+  SIGOPGROUP / BOARDGROUP / APPLICATION / APPLICATIONSET / MEMBERPROFILE
+  FILEBOARDPASS / FILEBOARDOPTIONS / FILERENAME
+  AUTHOR / BOARDGUEST / MOVEBRANCH / BOARDDELETEALL
+@ENDIF@@IF IS_SIGOP@ [このボードのSIGOP] HIDE / RESTORE / INSPECT / RETITLE / BOARDINFO / BOARDSET / BOARDLOG / AUDIT
+  BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
+  AUTHOR / BOARDGUEST
+@ENDIF@------------------------------------------------------------
+@IF REGISTRATION_CLOSED@  登録済みの方は LOGIN 会員ID@ELSE@  初めて：A 登録 → B 掲示板 → 番号 → E 投稿@ENDIF@

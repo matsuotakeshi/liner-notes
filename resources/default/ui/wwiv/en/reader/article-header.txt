@@ -1,0 +1,2 @@
+Board ${READ_SCOPE_BOARD} | Message #${ITEM_ID} | ${ROW_AUTHOR}
+${ITEM_TITLE}

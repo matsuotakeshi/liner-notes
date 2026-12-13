@@ -1,0 +1,11 @@
+BIG-Model | Terminal settings
+1~Menu mode
+2~Password
+3~Profile
+4~Members
+5~Temporary date
+6~Set scan list
+7~Show scan list
+8~Show defaults
+9~Receive telegrams
+10~Transfer protocol

@@ -1,0 +1,1 @@
+プロフィールを読むログイン名 > @IF IS_MEMBER@@ENDIF@

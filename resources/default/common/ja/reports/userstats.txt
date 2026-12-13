@@ -1,0 +1,1 @@
+会員 ${REPORT_MEMBER}: ログイン ${REPORT_COUNT} 回、利用 ${REPORT_SECONDS} 秒、最終ログイン ${REPORT_DATE} （サーバー設定時刻）

@@ -93,6 +93,19 @@ def classify(repo, event, payload, ref):
     return result
 
 
+def transfer_soak(result):
+    """Extra sustained transfer check. The regular short run remains unconditional for builds."""
+    if not result['build']:
+        return False
+    if result['numbered_release'] is not False or not result['files']:
+        return True
+    return any(path in {'.github/workflows/linux.yml', '.github/workflows/change-scope.yml',
+                        'ci/change_scope.py', 'ci/linux.sh'} or
+               (path.startswith(('scripts/', 'src/', 'tests/')) and
+                any(word in path for word in ('zmodem', 'lrzsz', 'transfer', 'zhost')))
+               for path in result['files'])
+
+
 def main():
     payload = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
     result = classify(Path.cwd(), os.environ['GITHUB_EVENT_NAME'], payload, os.environ['GITHUB_REF'])
@@ -100,6 +113,7 @@ def main():
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
         out.write('build=' + str(result['build']).lower() + '\n')
         out.write('domain=' + result['domain'] + '\n')
+        out.write('transfer_soak=' + str(transfer_soak(result)).lower() + '\n')
         numbered = result['numbered_release']
         out.write('numbered_release=' + ('unknown' if numbered is None else str(numbered).lower()) + '\n')
     with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:

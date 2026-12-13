@@ -1,0 +1,1 @@
+Continue news? Y / N > @IF IS_MEMBER@@ENDIF@

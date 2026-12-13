@@ -1,0 +1,1 @@
+NEWS date (Enter: since last scan) > @IF IS_MEMBER@@ENDIF@

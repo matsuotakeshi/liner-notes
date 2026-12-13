@@ -1,0 +1,316 @@
+#include "display_template.h"
+#include "terminal_pager.h"
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    int parent, condition, alternative;
+} DisplayBranch;
+
+typedef struct {
+    const DisplayValue *values;
+    size_t count;
+    DisplayCapabilities caps;
+    char *output;
+    size_t capacity, used;
+    DisplayError *error;
+    DisplayBranch branches[DISPLAY_CONDITION_DEPTH];
+    unsigned depth, line, column;
+    int visible, attributes;
+    const char *required;
+} DisplayParser;
+
+static int fail(DisplayParser *parser,const char *message) {
+    if(parser->output && parser->capacity)parser->output[0]=0;
+    if(parser->error)*parser->error=(DisplayError){parser->line,message};
+    return 0;
+}
+
+static int append(DisplayParser *parser,const char *text,size_t size) {
+    if(!parser->visible || !parser->output)return 1;
+    if(size>=parser->capacity-parser->used)return fail(parser,"expanded output limit exceeded");
+    memcpy(parser->output+parser->used,text,size);
+    parser->used+=size;
+    return 1;
+}
+
+static int append_text(DisplayParser *parser,const char *text,size_t size) {
+    if(!parser->output || !parser->visible)return 1;
+    while(size) {
+        size_t n;
+        unsigned cells=terminal_cell_width((const unsigned char *)text,size,&n);
+        if(parser->caps.width && parser->column && cells &&
+           (parser->column>=parser->caps.width || cells>parser->caps.width-parser->column)) {
+            if(!append(parser,"\r\n",2))return 0;
+            parser->column=0;
+        }
+        if(!append(parser,text,n))return 0;
+        parser->column+=cells;
+        text+=n;
+        size-=n;
+    }
+    return 1;
+}
+
+static int equals(const char *p,size_t size,const char *key) {
+    return strlen(key)==size && !memcmp(key,p,size);
+}
+
+static const DisplayValue *field(DisplayParser *parser,const char *p,size_t size) {
+    for(size_t i=0;i<parser->count;i++)
+        if(equals(p,size,parser->values[i].name))return &parser->values[i];
+    return NULL;
+}
+
+/* Decode one scalar. Reject overlong forms, surrogates and non-UTF-8, including
+ * C1 bytes that would otherwise become active terminal controls. */
+static size_t scalar(const unsigned char *text,size_t size,unsigned *cp) {
+    unsigned first=text[0];
+    if(first<128) { *cp=first;return 1; }
+    unsigned length=first>=0xc2 && first<=0xdf?2:first>=0xe0 && first<=0xef?3:first>=0xf0 && first<=0xf4?4:0;
+    if(!length || length>size)return 0;
+    unsigned value=first&((1u<<(7-length))-1);
+    for(unsigned i=1;i<length;i++) {
+        if((text[i]&0xc0)!=0x80)return 0;
+        value=(value<<6)|(text[i]&63);
+    }
+    if((length==3 && value<0x800) || (length==4 && value<0x10000) ||
+       (value>=0xd800 && value<=0xdfff) || value>0x10ffff)return 0;
+    *cp=value;
+    return length;
+}
+
+static int unsafe(unsigned cp) {
+    return cp<32 || (cp>=127 && cp<=159) || (cp>=0x202a && cp<=0x202e) ||
+           (cp>=0x2066 && cp<=0x2069) || cp==0x2028 || cp==0x2029;
+}
+
+static int spaces(DisplayParser *parser,unsigned count,char byte) {
+    char padding[240];
+    memset(padding,byte,count);
+    return append_text(parser,padding,count);
+}
+
+static int field_value(DisplayParser *parser,const char *text,size_t size) {
+    const char *sep=memchr(text,':',size);
+    size_t namesize=sep?(size_t)(sep-text):size;
+    const DisplayValue *value=field(parser,text,namesize);
+    if(!value || value->type==DISPLAY_FLAG)return fail(parser,"unknown text or number field");
+    if(parser->required && !parser->depth && !sep && !strcmp(value->name,parser->required))
+        parser->required=NULL;
+    unsigned width=0;
+    char alignment='L';
+    if(sep) {
+        size_t remain=size-namesize-1;
+        if(remain<2 || remain>4 || !memchr("LRC0",sep[1],4))
+            return fail(parser,"invalid field format");
+        alignment=sep[1];
+        for(size_t i=2;i<=remain;i++) {
+            if(sep[i]<'0' || sep[i]>'9')return fail(parser,"invalid field width");
+            width=width*10+(unsigned)(sep[i]-'0');
+        }
+        if(!width || width>240 || (alignment=='0' && value->type!=DISPLAY_NUMBER))
+            return fail(parser,"field width or padding is invalid");
+    }
+    if(!parser->output || !parser->visible)return 1;
+
+    char safe[DISPLAY_SOURCE_MAX+1];
+    size_t used=0;
+    if(value->type==DISPLAY_NUMBER) {
+        int n=snprintf(safe,sizeof(safe),"%" PRIu64,value->value.number);
+        if(n<0 || (size_t)n>=sizeof(safe))return fail(parser,"could not format number");
+        used=(size_t)n;
+    } else if(value->value.text) {
+        const char *p=value->value.text;
+        size_t bytes=strlen(p);
+        if(bytes>DISPLAY_SOURCE_MAX)return fail(parser,"field value limit exceeded");
+        while(bytes) {
+            unsigned cp;
+            size_t n=scalar((const unsigned char *)p,bytes,&cp);
+            if(!n || unsafe(cp)) {
+                safe[used++]='?';
+                if(!n)n=1;
+            } else {
+                memcpy(safe+used,p,n);
+                used+=n;
+            }
+            p+=n;
+            bytes-=n;
+        }
+    }
+    if(width && value->type==DISPLAY_TEXT)used=terminal_cells_prefix(safe,used,width);
+    safe[used]=0;
+    unsigned cells=width?terminal_text_width(safe):0;
+    unsigned padding=width>cells?width-cells:0;
+    unsigned left=alignment=='C'?padding/2:alignment=='L'?0:padding;
+    return spaces(parser,left,alignment=='0'?'0':' ') &&
+           append_text(parser,safe,used) && spaces(parser,padding-left,' ');
+}
+
+static unsigned column_number(const char *text,size_t size) {
+    if(!size || size>3)return 0;
+    unsigned value=0;
+    for(size_t i=0;i<size;i++) {
+        if(text[i]<'0' || text[i]>'9')return 0;
+        value=value*10+(unsigned)(text[i]-'0');
+    }
+    return value;
+}
+
+/* Position the next item by cell offset, or give it a line of its own. */
+static int column_break(DisplayParser *parser,const char *text,size_t size) {
+    const char *sep=memchr(text,':',size);
+    size_t offset_size=sep?(size_t)(sep-text):size;
+    unsigned offset=column_number(text,offset_size);
+    unsigned minimum=sep?column_number(sep+1,size-offset_size-1):2*offset;
+    if(!offset || offset>120 || minimum<=offset || minimum>240)
+        return fail(parser,"invalid column offset or minimum width");
+    if(!parser->output || !parser->visible || !parser->column)return 1;
+    if(parser->column<offset && (!parser->caps.width || parser->caps.width>=minimum))
+        return spaces(parser,offset-parser->column,' ');
+    parser->column=0;
+    return append(parser,"\r\n",2);
+}
+
+int display_style_role(const char *name,size_t size) {
+    static const char *const roles[]={"TITLE","ACCENT","WARNING"};
+    for(int i=0;i<DISPLAY_STYLE_COUNT;i++)
+        if(equals(name,size,roles[i]))return i;
+    return -1;
+}
+
+static int color(DisplayParser *parser,unsigned code) {
+    if(!code || parser->caps.ansi!=DISPLAY_ANSI_FULL || !parser->visible ||
+       (parser->caps.palette && parser->caps.palette->monochrome))return 1;
+    char escape[10];
+    int n=snprintf(escape,sizeof(escape),"\033[%um",code);
+    if(n<0 || (size_t)n>=sizeof(escape))return fail(parser,"could not format color");
+    parser->attributes=1;
+    return append(parser,escape,(size_t)n);
+}
+
+static int control(DisplayParser *parser,const char *key,size_t size) {
+    if(size>6 && !memcmp(key,"STYLE ",6)) {
+        int role=display_style_role(key+6,size-6);
+        if(role<0)return fail(parser,"unknown style role");
+        return color(parser,parser->caps.palette?parser->caps.palette->foreground[role]:0);
+    }
+    if(size>=4 && !memcmp(key,"COL ",4))return column_break(parser,key+4,size-4);
+    if(equals(key,size,"RULE")) {
+        unsigned width=parser->caps.width?parser->caps.width:79;
+        if(width>99)width=99;
+        return parser->column>=width || spaces(parser,width-parser->column,'-');
+    }
+    if(size>3 && !memcmp(key,"IF ",3)) {
+        const DisplayValue *flag=field(parser,key+3,size-3);
+        if(!flag || flag->type!=DISPLAY_FLAG)return fail(parser,"unknown condition flag");
+        if(parser->depth==DISPLAY_CONDITION_DEPTH)return fail(parser,"conditions nested too deeply");
+        int condition=parser->output && flag->value.flag!=0;
+        parser->branches[parser->depth++]=(DisplayBranch){parser->visible,condition,0};
+        parser->visible=parser->visible && condition;
+        return 1;
+    }
+    if(equals(key,size,"ELSE") || equals(key,size,"ENDIF")) {
+        if(!parser->depth)return fail(parser,"condition terminator without IF");
+        DisplayBranch *branch=&parser->branches[parser->depth-1];
+        if(equals(key,size,"ELSE")) {
+            if(branch->alternative)return fail(parser,"duplicate ELSE");
+            branch->alternative=1;
+            parser->visible=branch->parent && !branch->condition;
+        } else {
+            parser->visible=branch->parent;
+            parser->depth--;
+        }
+        return 1;
+    }
+    if(equals(key,size,"BELL"))return !parser->caps.bell || append(parser,"\a",1);
+    static const struct { const char *name, *escape; int effect; } ansi[]={
+        {"RESET","\033[0m",-1}, {"BOLD","\033[1m",1}, {"UNDERLINE","\033[4m",1},
+        {"BLINK","\033[5m",1}, {"REVERSE","\033[7m",1},
+        {"CLEAR","\033[2J\033[H",0}, {"ERASE_LINE","\033[2K",0}
+    };
+    for(size_t i=0;i<sizeof(ansi)/sizeof(*ansi);i++) {
+        if(!equals(key,size,ansi[i].name))continue;
+        if(!parser->caps.ansi || !parser->visible)return 1;
+        if(parser->caps.ansi==DISPLAY_ANSI_BOLD_ONLY && !equals(key,size,"BOLD") &&
+           !(ansi[i].effect<0 && parser->attributes))return 1;
+        if(ansi[i].effect<0 && !parser->attributes &&
+           parser->caps.palette && parser->caps.palette->monochrome)return 1;
+        if(ansi[i].effect)parser->attributes=ansi[i].effect>0;
+        if(equals(key,size,"CLEAR"))parser->column=0;
+        return append(parser,ansi[i].escape,strlen(ansi[i].escape));
+    }
+    static const char *const colors[]={"BLACK","RED","GREEN","YELLOW","BLUE","MAGENTA","CYAN","WHITE"};
+    if(size>3 && (!memcmp(key,"FG:",3) || !memcmp(key,"BG:",3))) {
+        int bright=key[3]=='+';
+        for(unsigned i=0;i<sizeof(colors)/sizeof(*colors);i++) {
+            if(!equals(key+3+bright,size-3-(size_t)bright,colors[i]))continue;
+            unsigned base=key[0]=='F'?30:40;
+            return color(parser,base+i+(bright?60:0));
+        }
+    }
+    return fail(parser,"unknown control macro");
+}
+
+static int parse(DisplayParser *parser,const char *p,size_t length) {
+    if(parser->error)*parser->error=(DisplayError){0,NULL};
+    if(length>DISPLAY_SOURCE_MAX)return fail(parser,"template size limit exceeded");
+    const char *end=p+length;
+    if(length>=3 && !memcmp(p,"\xef\xbb\xbf",3))p+=3;
+    while(p<end) {
+        unsigned char c=(unsigned char)*p;
+        size_t remaining=(size_t)(end-p);
+        if((c=='$' || c=='@') && remaining>=2 && p[1]==(char)c) {
+            if(!append_text(parser,p,1))return 0;
+            p+=2;
+        } else if(c=='@' || (c=='$' && remaining>=2 && p[1]=='{')) {
+            size_t start=c=='@'?1:2;
+            const char *close=memchr(p+start,c=='@'?'@':'}',remaining-start);
+            if(!close || memchr(p,'\r',(size_t)(close-p)) || memchr(p,'\n',(size_t)(close-p)))
+                return fail(parser,"unclosed macro");
+            size_t size=(size_t)(close-p)-start;
+            if(!(c=='@'?control(parser,p+start,size):field_value(parser,p+start,size)))return 0;
+            p=close+1;
+        } else if(c=='\r' || c=='\n') {
+            if(!append(parser,"\r\n",2))return 0;
+            if(parser->visible)parser->column=0;
+            p+=c=='\r' && remaining>=2 && p[1]=='\n'?2:1;
+            parser->line++;
+        } else {
+            unsigned cp;
+            size_t n=scalar((const unsigned char *)p,remaining,&cp);
+            if(!n)return fail(parser,"invalid UTF-8");
+            if(unsafe(cp))return fail(parser,"literal control character is not allowed");
+            if(!append_text(parser,p,n))return 0;
+            p+=n;
+        }
+    }
+    if(parser->depth)return fail(parser,"missing ENDIF");
+    if(parser->required)return fail(parser,"missing unconditional unformatted required field");
+    if(parser->attributes && !append(parser,"\033[0m",4))return 0;
+    if(parser->output)parser->output[parser->used]=0;
+    return 1;
+}
+
+int display_template_validate(const char *text,size_t length,
+                              const DisplayValue *schema,size_t count,DisplayError *error) {
+    return display_template_validate_required(text,length,schema,count,NULL,error);
+}
+
+int display_template_validate_required(const char *text,size_t length,const DisplayValue *schema,
+                                       size_t count,const char *required,DisplayError *error) {
+    DisplayParser parser={.values=schema,.count=count,.error=error,.line=1,.visible=1,.required=required};
+    return parse(&parser,text,length);
+}
+
+int display_template_render(const char *text,size_t length,const DisplayValue *values,
+                            size_t count,DisplayCapabilities caps,char *output,size_t capacity,
+                            DisplayError *error) {
+    DisplayParser parser={.values=values,.count=count,.caps=caps,.output=output,
+                          .capacity=capacity>DISPLAY_OUTPUT_MAX?DISPLAY_OUTPUT_MAX:capacity,
+                          .error=error,.line=1,.visible=1};
+    if(!output || !capacity)return fail(&parser,"output buffer unavailable");
+    if(parser.caps.width && parser.caps.width<2)parser.caps.width=2;
+    return parse(&parser,text,length);
+}

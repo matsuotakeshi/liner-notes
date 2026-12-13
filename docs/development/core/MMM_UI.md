@@ -50,3 +50,7 @@
 一行会議の共通CoreとUIごとの処理、原典との対応は [一行会議の設計](LINE_CONFERENCE.md) を参照してください。`pfile -b` は現行セッションへテキストを直接受信します。Revision 4.0の `pfile -b` は受信を指定しますが、元の内容への追記・置換の区別は確認できませんでした。Liner Notesでは正しく受信した時だけ全体を置き換えます。XMODEM系だけ `pfile -b バイト数` が必要です。
 
 受信は既存のlrzszと転送枠を利用します。転送helperはCoreへ会員状態を照会し、転送IDを持つ私有スプールに1件を受信します。受信中はhelperとlrzがスプールのロックを保持します。整形した本文と受信結果は非公開の制御チャネルに返し、runtimeは正常終了と受領サイズ、セッションID・会員ID・認証世代を確認してから反映します。スプールは通常終了・中断時に消去します。強制終了後に残ったものは `liner-notes-admin transfers list --root PATH` で確認し、稼働中でないものを `remove --root PATH ID --apply` で削除できます。MASHは別のUIプロファイルです。
+
+## 入会（LN-SV-086）
+
+[原典照合](MASH_UI.md)の未確認事項を含め、[共通の登録結果](AUTHENTICATION.md)と局設定を使う。MMMを選ぶだけでは自動発行にならない。

@@ -13,9 +13,6 @@ typedef enum {
     CATALOG_CORE_INVALID,CATALOG_CORE_CURSOR,
     CATALOG_CORE_NOT_EMPTY,CATALOG_CORE_INFO_LIMIT,CATALOG_CORE_BUFFER
 } CatalogOutcome;
-typedef struct { uint32_t board,user; } CatalogRole;
-typedef struct { unsigned count;CatalogRole rows[CATALOG_MAX]; } CatalogRoles;
-typedef struct { unsigned count;uint32_t next;CatalogChange rows[8]; } CatalogHistory;
 /* Shared authorization for worker-owned board management services. */
 CatalogOutcome catalog_core_admin(const CatalogActor *);
 CatalogOutcome catalog_core_manage(const CatalogActor *,uint32_t board);

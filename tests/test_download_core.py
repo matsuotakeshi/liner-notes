@@ -86,6 +86,9 @@ def run(binary,ctl,sqlite):
             assert all(b' legacy-member:2 ' in x and x.endswith(b' LINE') for x in first+rest if x.startswith(b'DOWNLOADROW '))
             expect(a,'FILEBOARDOPTIONS -|BOARD 0 2',b'FILEBOARD UPDATED')
             assert count(a)==10
+            # Explicitly reapplying the saved options must preserve the total.
+            expect(a,'FILEBOARDOPTIONS -|BOARD 0 2',b'FILEBOARD UPDATED')
+            assert count(a)==10
             assert sum(x.startswith(b'DOWNLOADROW ') for x in rows(a,'FILEHISTORY 1'))==2
             # Pruned receipts no longer serve as duplicate-acknowledgement tokens.
             expect(b,f'FILEDONE {token} {digest}',b'ERR download ticket')

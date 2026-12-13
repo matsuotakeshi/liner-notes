@@ -1,0 +1,1 @@
+新しい投稿者の会員番号（/CANCEL: 中止） > @IF IS_MEMBER@@ENDIF@

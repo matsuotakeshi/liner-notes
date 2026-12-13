@@ -1,0 +1,1 @@
+Discard edit (y/N)> @IF IS_MEMBER@@ENDIF@

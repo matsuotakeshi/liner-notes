@@ -1,0 +1,10 @@
+BIG-Model | Mailbox
+  R [NUM]          Inbox / read@COL 40:79@  W USER           Send
+  N                Unread@COL 40:79@  A NUM            Reply
+  L                More@COL 40:79@  0                Back
+  K NUM confirm    Delete
+
+Liner Notes extensions
+  FIND             Find mail@COL 40:79@  FILES            Attachments
+  UPLOAD           Attach a file@COL 40:79@  GET / GETALL     Get attachments
+  RESUME           Resume mail draft@COL 40:79@  RESUMEBATCH      Resume batch upload

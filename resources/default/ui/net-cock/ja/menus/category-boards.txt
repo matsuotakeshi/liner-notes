@@ -1,0 +1,10 @@
+掲示板
+${NET_BREAD}.  BREAD    ボードを読む
+${NET_BWRITE}.  BWRITE   ボードに書く
+${NET_BATCH}.  BATCH    一括転送
+${NET_BSET}.  BSET     巡回対象を設定
+${NET_RALL}.  RALL     新着を巡回
+${NET_RNALL}.  RNALL    新着を連続表示
+${NET_PMOVE}.  PMOVE    巡回ポインタを移動
+${NET_EXCOM}.  EXCOM    拡張機能
+0.  戻る

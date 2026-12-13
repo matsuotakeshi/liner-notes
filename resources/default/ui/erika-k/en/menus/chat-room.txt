@@ -1,0 +1,2 @@
+0  Enter the common chat room
+Enter  Cancel

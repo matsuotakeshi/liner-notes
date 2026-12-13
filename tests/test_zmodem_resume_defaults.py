@@ -21,7 +21,7 @@ def run(binary,ctl,receiver,sender,payload_file=None):
   receipt=p/'receipt.json';receipt.write_bytes(Path(receiver+'.liner-notes-resume.json').read_bytes())
   helper=p/'helper';helper.write_text('#!/bin/sh\nexport LINER_NOTES_RESUME_RECEIPT='+shlex.quote(str(receipt))+'\nexec '+shlex.join([sys.executable,str(root/'scripts/zmodem_host.py'),'--receiver',receiver,'--sender',sender,'--spool-root',str(spool),'--timeout','3'])+' -- "$@"\n');helper.chmod(0o700)
   s=Server(binary,notes,members=users);a=Client(s.port);auth(a,'alice',True);a.close();s.close()
-  s=Server(binary,notes,members=users,vault=vault,zhelper=helper,menu=True,telnet=True,language='en');c=Telnet(s.port);api=LineConnector('127.0.0.1',s.port,'alice',PASSWORD)
+  s=Server(binary,notes,members=users,vault=vault,zhelper=helper,menu=True,telnet=True,language='en',options=['--display-dir',str(root/'resources/default')]);c=Telnet(s.port);api=LineConnector('127.0.0.1',s.port,'alice',PASSWORD)
   try:
    s.expected_errors=['ZMODEM failure: TIMEOUT','ZMODEM failure: MISMATCH','ZMODEM failure: RECEIVER','ZMODEM failure: NO_PENDING']
    if payload_file:c.sock.settimeout(1800)

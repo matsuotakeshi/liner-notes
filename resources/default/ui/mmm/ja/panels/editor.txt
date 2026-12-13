@@ -1,0 +1,6 @@
+MMM / エディタ
+l/p [range]~行を表示~a/u~追加入力
+i[number]~挿入~d[range]~行削除
+r[range] OLD NEW~置換~w~保存
+q~破棄~@IF EDITOR_CAN_IMPORT@g@ENDIF@~@IF EDITOR_CAN_IMPORT@個人ファイル取込@ENDIF@
+@IF EDITOR_CAN_DRAFT@s~下書き保存~@IF EDITOR_HAS_ATTACHMENTS@attach/detach ID@ENDIF@~@IF EDITOR_HAS_ATTACHMENTS@添付の選択・解除@ENDIF@@ENDIF@

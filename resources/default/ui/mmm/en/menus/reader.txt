@@ -1,0 +1,9 @@
+  Space / BS      Next / previous response
+  + / -           Next / previous base note
+  = / *           First / last
+  l / L           Unread
+  f / F           Find / continue
+  s               Save to personal file
+  w               Reply
+  i               Index
+  q               Close

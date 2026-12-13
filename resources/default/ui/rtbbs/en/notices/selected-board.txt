@@ -1,0 +1,3 @@
+
+Selected board ${ITEM_ID}: ${ITEM_TITLE}
+L: Notes / UNREAD: Unread / E: New post

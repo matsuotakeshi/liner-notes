@@ -1,0 +1,5 @@
+@STYLE TITLE@MASH | Online commands@RESET@
+  1  Connections@COL 25@  2  Chat@COL 49@  3  Line conference
+  4  Games (Liner Notes)
+  ! ID TEXT  Telegram@COL 38@  $ [TEXT]  Call SYSOP
+  cmdlst     Command list@COL 38@  .         Back

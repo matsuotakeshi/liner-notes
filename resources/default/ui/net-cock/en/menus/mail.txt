@@ -1,0 +1,9 @@
+NET-COCK | Mail board
+  A / L            Inbox
+  R [ID]           Read
+  N / B            Next / previous
+  T / E            First / last
+  P / F            Reply: current / last
+  W [user]         Write mail
+  D                Request deletion
+  Q                Back

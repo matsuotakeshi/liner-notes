@@ -1,0 +1,3 @@
+@IF HAS_LIST_PARENT@Forum | Boards@ELSE@@IF LIST_IS_MAP@Board map@ELSE@Boards / Forums@ENDIF@@ENDIF@
+@IF LIST_HAS_ROWS@@ELSE@No visible boards here.
+@ENDIF@

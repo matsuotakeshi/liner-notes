@@ -1,0 +1,11 @@
+  N               この板の未読
+  X               配下の未読
+  R [NUM]         一覧・本文
+  L               一覧・続き
+  W               新規投稿
+  S TERM          検索
+  !               電報
+  0               戻る
+  /               主メニュー
+@IF HAS_CHILD_BOARDS@  B               配下のボード
+@ENDIF@

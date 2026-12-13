@@ -1,0 +1,6 @@
+MMM / Editor
+l/p [range]~Show lines~a/u~Add lines
+i[number]~Insert~d[range]~Delete
+r[range] OLD NEW~Replace~w~Save
+q~Discard~@IF EDITOR_CAN_IMPORT@g@ENDIF@~@IF EDITOR_CAN_IMPORT@Insert personal file@ENDIF@
+@IF EDITOR_CAN_DRAFT@s~Save draft~@IF EDITOR_HAS_ATTACHMENTS@attach/detach ID@ENDIF@~@IF EDITOR_HAS_ATTACHMENTS@Attachments@ENDIF@@ENDIF@

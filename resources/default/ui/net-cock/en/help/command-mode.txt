@@ -1,0 +1,20 @@
+NET-COCK | Command mode
+Command   Key  Function
+BREAD     B    Read board
+BWRITE    BW   Write article
+BATCH     BA   Batch download
+BSET      BS   Choose news boards
+RALL      RA   Read new articles
+RNALL     RN   Read news continuously
+PMOVE     P    Move news pointer
+MREAD          Inbox
+MWRITE    MW   Write mail
+MCHECK    MC   Sent mail status
+MBSET     MB   Mail preferences
+PDS            File board
+CHAT      C    Enter chat
+LLIST     LL   Connection list
+MODE      M    Menu or command mode
+EXCOM     E    Extensions
+OFF       O    Disconnect
+MODE MENU returns to numbered menus.

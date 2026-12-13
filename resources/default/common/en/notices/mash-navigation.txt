@@ -1,0 +1,2 @@
+Choose a number or enter a command. / returns to main. . goes back.
+Use cmdlst for the command list. In an open article, p reads its parent.

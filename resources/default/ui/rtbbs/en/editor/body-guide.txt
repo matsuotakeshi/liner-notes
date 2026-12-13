@@ -1,0 +1,9 @@
+/HELP for editor help.
+
+Enter the body (up to 262144 bytes including line endings).
+A line containing only . saves / /CANCEL cancels
+Add an extra . to lines beginning with a dot.
+ /PREVIEW shows the unsaved draft. Use //PREVIEW for a literal line.
+/LINES lists line numbers. /TITLE title, /REPLACE number text, /DELETE number.
+/INSERT number text inserts a line; /UNDO reverts one edit.
+/SAVE stores a member draft. Use //SAVE for a literal line.

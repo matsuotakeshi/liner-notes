@@ -1,0 +1,6 @@
+WWIV | 端末・利用環境
+  size COL ROW     端末サイズ@COL 40:79@  lang TAG         表示言語
+  save / load      設定を保存・復元@COL 40:79@  PAGER on|off     ページ停止
+  ANSI on|off      ANSI装飾@COL 40:79@  SCANSET          新着巡回対象
+  SCANSET SET IDs  ボード番号を保存@COL 40:79@  SCANSET RESET    全ボードに戻す
+  Q                BBSへ戻る

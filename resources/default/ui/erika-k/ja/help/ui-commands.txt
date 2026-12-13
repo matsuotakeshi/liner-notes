@@ -1,0 +1,2 @@
+Liner Notesによる補完: APPEND/REPLY、DRAFT、LN、UI、標準エディタ。
+保留: JUNK/5、全員宛電報、旧ASETスクリプト、追加チャットルーム。

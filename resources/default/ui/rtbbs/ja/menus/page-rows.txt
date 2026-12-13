@@ -1,0 +1,1 @@
+停止行数 0=無停止、5〜97 > @IF IS_MEMBER@@ENDIF@

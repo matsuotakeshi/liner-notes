@@ -1,0 +1,1 @@
+To withdraw article #${ITEM_ID}, enter WITHDRAW ${ITEM_ID} CONFIRM. The content will no longer be public; reply links remain.

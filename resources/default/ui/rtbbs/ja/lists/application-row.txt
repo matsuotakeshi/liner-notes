@@ -1,0 +1,1 @@
+会員 ${ITEM_ID}: ${ITEM_TITLE}

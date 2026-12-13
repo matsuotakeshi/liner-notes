@@ -19,6 +19,18 @@ sys.path.insert(0,str(ROOT/'ci'))
 import solaris_door_jail as fixture
 
 
+class BrokerRecoveryEvidence(unittest.TestCase):
+    def test_requires_fresh_login_after_outage_and_clean_shutdown(self):
+        import solaris_door_bbs_acceptance as acceptance
+        cases = ['quit', 'disconnect', 'withheld', 'broker-down', 'broker-recovered']
+        receipt = dict(cases=cases, supervisor_stopped=True, mount_removed=True)
+        acceptance.verify_completion(receipt)
+        for change in (dict(cases=cases[:-1]), dict(cases=cases[::-1]),
+                       dict(supervisor_stopped=1), dict(mount_removed=False)):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                acceptance.verify_completion(dict(receipt, **change))
+
+
 def elf_image(path='/usr/lib/amd64/ld.so.1', count=1):
     payload = path.encode('ascii') + b'\0'
     header = b'\x7fELF\x02\x01\x01'+bytes(9)

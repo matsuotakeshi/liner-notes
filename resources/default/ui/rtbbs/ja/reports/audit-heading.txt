@@ -1,0 +1,6 @@
+
+[ 管理操作履歴 / 新しい順 / 時刻はサーバー設定 ]
+@IF HAS_LIST_PARENT@絞り込み: 記事 #${LIST_PARENT}
+@ENDIF@@IF AUDIT_FILTER_BY_ACTOR@絞り込み: 操作者ID ${AUDIT_FILTER_ACTOR}
+@ENDIF@@IF LIST_HAS_ROWS@@ELSE@このページに閲覧可能な履歴はありません。
+@ENDIF@

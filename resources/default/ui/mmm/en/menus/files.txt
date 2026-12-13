@@ -1,0 +1,11 @@
+MMM / File library
+  list             Files@COL 40:79@  get ID           Download
+  dirs             Directories@COL 40:79@  put [text]       Upload
+  cd PATH          Move@COL 40:79@  resume           Resume
+  find PATTERN     Search@COL 40:79@  putbatch         Batch upload
+  info ID          Details@COL 40:79@  protocol [name]  Protocol
+  text ID          View text@COL 40:79@  unlock           Unlock
+
+  add ID           Add to batch@COL 40:79@  batch            Download batch
+  clear            Clear selection@COL 40:79@  more             Next page
+  .                Up

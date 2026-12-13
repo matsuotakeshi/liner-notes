@@ -1,0 +1,2 @@
+To delete the application, enter
+DELETEAPPLICATION ${ADMIN_TARGET} CONFIRM

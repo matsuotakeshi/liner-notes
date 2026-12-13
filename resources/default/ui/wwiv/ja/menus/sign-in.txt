@@ -1,0 +1,4 @@
+WWIV / Liner Notes
+@RULE@
+@IF REGISTRATION_CLOSED@LOGIN 会員ID  現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@LOGIN [ID]  ログイン@COL 36:65@REGISTER  会員登録@ELSE@LOGIN [ID]  ログイン@COL 36:65@REGISTER ID  会員登録@ENDIF@@ENDIF@
+?           ヘルプ@COL 36:65@O            終了

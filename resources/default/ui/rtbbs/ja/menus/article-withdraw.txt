@@ -1,0 +1,1 @@
+選択記事を取り消しますか？ Y/[N] > @IF IS_MEMBER@@ENDIF@

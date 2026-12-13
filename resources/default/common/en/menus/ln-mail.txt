@@ -1,0 +1,5 @@
+Liner Notes extensions
+@RULE@
+LN FILES [ID]  Attachments@COL 40:79@LN UPLOAD  Upload
+LN RESUME  Resume draft@COL 40:79@LN GET ID  Download
+LN GETALL ID  Download all

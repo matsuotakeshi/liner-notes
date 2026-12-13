@@ -1,0 +1,12 @@
+MASH | File library
+Browse
+  list             List@COL 40:79@  more             More
+  cd PATH          Open directory@COL 40:79@  find PATTERN     Find files
+  info ID          File details@COL 40:79@  text ID          View text
+  unlock           Unlock file board
+
+Transfer
+  get ID           Download@COL 40:79@  put [description] Upload
+  resume           Resume@COL 40:79@  add ID           Add to batch
+  batch            Start batch@COL 40:79@  clear            Clear batch
+  protocol [name]  Protocol@COL 40:79@  .                Back

@@ -3,9 +3,21 @@
   <form class="auth-form">
     <label><span data-i18n="loginName">ログイン名</span><input name="login" autocomplete="username" required></label>
     <label><span data-i18n="password">パスワード</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <p data-auto-id hidden><span lang="ja">会員IDは局が自動発行します。</span><span lang="en">Your login ID will be assigned automatically.</span></p>
+    <p data-detailed hidden><span lang="ja">申請内容の確認後にパスワードを設定します。</span><span lang="en">Set your password after reviewing the application.</span></p>
     <p id="auth-error" class="auth-error" role="alert" hidden></p>
     <div class="button-row"><button type="button" class="text-button" data-switch></button><button class="primary-button" type="submit"></button></div>
   </form>
+</template>
+<template id="template-registration">
+  <section role="status">
+    <p data-status="active"><span lang="ja">登録完了。次回から次の会員IDでログインしてください。</span><span lang="en">Registration complete. Use this ID for your next login.</span></p>
+    <p data-status="pending"><span lang="ja">申請を受け付けました。会員IDを控えてください。SYSOP承認後にログインできます。</span><span lang="en">Application received. Keep this ID for login after SYSOP approval.</span></p>
+    <p data-status="reserved"><span lang="ja">登録未完了。このIDは確保済みです。再申請せずSYSOPにお問い合わせください。</span><span lang="en">Registration incomplete. This ID is reserved. Contact the SYSOP before retrying.</span></p>
+    <p data-status="closed"><span lang="ja">現在、入会受付を停止しています。</span><span lang="en">Registration is closed.</span></p>
+    <p data-status="failed"><span lang="ja">登録できませんでした。入力を確認するかSYSOPにお問い合わせください。</span><span lang="en">Registration failed. Check your application or contact the SYSOP.</span></p>
+    <strong data-issued-id></strong>
+  </section>
 </template>
 <template id="template-compose">
   <form class="compose-form">

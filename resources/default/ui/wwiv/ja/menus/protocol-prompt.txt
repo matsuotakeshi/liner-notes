@@ -1,0 +1,1 @@
+転送方式 (Qで戻る)> @IF IS_MEMBER@@ENDIF@

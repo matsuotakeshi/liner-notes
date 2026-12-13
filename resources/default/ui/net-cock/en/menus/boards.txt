@@ -1,0 +1,7 @@
+  Number          Select board
+  .               Show board list
+  0               Parent / back
+@IF HAS_CHILD_BOARDS@@IF HAS_PARENT@  GROUP N         Open child boards by row
+@ELSE@  A-O             Open group
+@ENDIF@@ENDIF@@IF HAS_MORE_ENTRIES@  more            Next page
+@ENDIF@

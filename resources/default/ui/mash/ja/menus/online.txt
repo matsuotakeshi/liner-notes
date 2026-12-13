@@ -1,0 +1,5 @@
+@STYLE TITLE@MASH | オンライン操作@RESET@
+  1  接続一覧@COL 25@  2  チャット@COL 49@  3  一行会議
+  4  ゲーム（Liner Notes拡張）
+  ! ID TEXT  電報@COL 38@  $ [TEXT]  SYSOP呼び出し
+  cmdlst     コマンド一覧@COL 38@  .         戻る

@@ -1,0 +1,1 @@
+@IF SCAN_AUTOMATIC@Continuous news@ELSE@News board@ENDIF@: ${CURRENT_BOARD}

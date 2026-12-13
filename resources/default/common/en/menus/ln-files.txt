@@ -1,0 +1,4 @@
+Liner Notes extensions
+@RULE@
+LN FIND pattern  Find files@COL 40:79@LN ADD ID  Add to batch
+LN BATCH  Start batch@COL 40:79@LN RESUME  Resume transfer

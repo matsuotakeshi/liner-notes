@@ -1,0 +1,1 @@
+MAIL (L一覧/N新着日付/T最新から/E送信/R返信/K削除/番号/+/0終了)> @IF IS_MEMBER@@ENDIF@

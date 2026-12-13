@@ -4,7 +4,7 @@ TerminalDimensions terminal_dimensions(unsigned columns,unsigned rows) {
     return (TerminalDimensions){columns>=20 && columns<=240?columns:80,rows>=5 && rows<=100?rows:24};
 }
 /* Count common UTF-8 terminal cells without relying on the process locale. */
-static unsigned cell_width(const unsigned char *p,size_t available,size_t *bytes) {
+unsigned terminal_cell_width(const unsigned char *p,size_t available,size_t *bytes) {
     unsigned cp=p[0]; *bytes=1;
     unsigned n=cp>=0xf0 && cp<=0xf4?4:cp>=0xe0 && cp<=0xef?3:cp>=0xc2 && cp<=0xdf?2:1;
     if(n>available)return 1;
@@ -31,18 +31,43 @@ unsigned terminal_text_width(const char *text) {
             if(*end=='m') { p=end+1;continue; }
         }
         size_t bytes;
-        width+=cell_width(p,4,&bytes);
+        width+=terminal_cell_width(p,4,&bytes);
         p+=bytes;
     }
     return width;
 }
+size_t terminal_cells_prefix(const char *text,size_t length,unsigned width) {
+    size_t offset=0;
+    unsigned used=0;
+    while(offset<length) {
+        size_t bytes;
+        unsigned cells=terminal_cell_width((const unsigned char *)text+offset,length-offset,&bytes);
+        if(cells>width-used)break;
+        used+=cells;
+        offset+=bytes;
+    }
+    return offset;
+}
+
+/* Rendered menu templates may contain complete SGR and screen-control sequences. */
+static size_t menu_control_bytes(const char *p,size_t length) {
+    if(length<3 || p[0]!='\033' || p[1]!='[')return 0;
+    size_t i=2;
+    while(i<length && ((p[i]>='0' && p[i]<='9') || p[i]==';'))i++;
+    return i<length && (p[i]=='m' || p[i]=='J' || p[i]=='H' || p[i]=='K')?i+1:0;
+}
+
 size_t terminal_wrap_prefix(const char *text,size_t length,unsigned width) {
     size_t offset=0,word_end=0;
     unsigned used=0;
     while(offset<length) {
+        if(text[offset]=='\033') {
+            size_t control=menu_control_bytes(text+offset,length-offset);
+            if(control) { offset+=control;continue; }
+        }
         if(text[offset]==' ' && offset && text[offset-1]!=' ')word_end=offset;
         size_t bytes;
-        unsigned cells=cell_width((const unsigned char *)text+offset,length-offset,&bytes);
+        unsigned cells=terminal_cell_width((const unsigned char *)text+offset,length-offset,&bytes);
         if(used+cells>width)break;
         used+=cells;
         offset+=bytes;
@@ -60,7 +85,7 @@ int terminal_pager_render(const char *text,size_t *offset,unsigned columns,unsig
             if(used+2>=capacity)break;
             out[used++]='\r';out[used++]='\n';*offset+=n;lines++;col=0;continue;
         }
-        size_t n;unsigned cells=cell_width(p,4,&n);
+        size_t n;unsigned cells=terminal_cell_width(p,4,&n);
         if(col+cells>width) {
             if(used+2>=capacity)break;
             out[used++]='\r';out[used++]='\n';lines++;col=0;continue;

@@ -146,6 +146,7 @@ jobs:
         if: ${{ needs.changes.outputs.build == 'true' }}
         env:
           PROFILE: ${{ needs.plan.outputs.profile }}
+          NUMBERED_RELEASE: ${{ needs.changes.outputs.numbered_release }}
           DOMAIN: ${{ needs.plan.outputs.domain }}
         run: python3 ci/native_receipts.py collect "$RUNNER_TEMP/native-gate-evidence" "$GITHUB_SHA" "$PROFILE" --domain "$DOMAIN"
       - uses: actions/upload-artifact@v4

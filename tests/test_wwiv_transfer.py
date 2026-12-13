@@ -28,7 +28,8 @@ def run(binary, vaultctl, receiver, sender):
         tool(vaultctl, "init", vault)
         tool(vaultctl, "import", vault, source / extra, extra, "Second batch item")
         helper = root / "helper"
-        script = Path(__file__).resolve().parents[1] / "scripts/zmodem_host.py"
+        repository = Path(__file__).resolve().parents[1]
+        script = repository / "scripts/zmodem_host.py"
         command = shlex.join([sys.executable, str(script), "--receiver", str(receiver),
                               "--sender", str(sender), "--spool-root", str(spool), "--timeout", "5"])
         helper.write_text(f'#!/bin/sh\nexec {command} -- "$@"\n', encoding="utf-8")
@@ -39,7 +40,8 @@ def run(binary, vaultctl, receiver, sender):
                 auth(raw, "wwiver", True)
 
         with closing(Server(str(binary), notes, members=members, vault=vault, zhelper=helper,
-                            telnet=True, menu=True, language="en", options=OPTIONS)) as server:
+                            telnet=True, menu=True, language="en",
+                            options=[*OPTIONS, "--display-dir", str(repository / "resources/default")])) as server:
             with closing(Client(server.port)) as client:
                 login(client, "wwiver")
                 client.cmd("T", PDS)

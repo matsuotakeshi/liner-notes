@@ -1,0 +1,1 @@
+メール下書き ${ITEM_ID} 宛先:${ROW_RECIPIENT} 返信元:${ROW_PARENT_ID} 題名:${ITEM_TITLE}

@@ -167,7 +167,8 @@ jobs:
           if [[ "$REQUIRE_FLEET" == true ]]; then
             fetch_platform "release-fleet" "multi-os-ci.yml" "native-ci-release-fleet" \
               "Multi-OS Native CI (release)" "Multi-OS Native CI (auto)"
-            python3 ci/native_receipts.py verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"
+            python3 ci/native_receipts.py verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA" \
+              --run-id "$fetched_run_id" --attempt "$fetched_run_attempt"
             mv candidates/release-fleet/release-fleet.json RELEASE-FLEET.json
             rmdir candidates/release-fleet
           fi
@@ -190,6 +191,11 @@ jobs:
             if [[ -f "candidates/$platform/VERIFIED-ORIGIN.json" ]]; then
               test "$ALLOW_INCREMENTAL" = true
               incremental=true
+              jq -e --arg sha "$SOURCE_SHA" --arg target "$platform" \
+                --arg id "$latest_id" --arg attempt "$latest_attempt" \
+                '.source_sha == $sha and .platform == $target and
+                 (.run_id | tostring) == $id and (.run_attempt | tostring) == $attempt' \
+                "candidates/$platform/REUSE-EVALUATION.json" > /dev/null
               jq -er --arg repo "$GITHUB_REPOSITORY" \
                 '"\(.platform) \(.source_sha) https://github.com/\($repo)/actions/runs/\(.run_id)"' \
                 "candidates/$platform/VERIFIED-ORIGIN.json" >> RELEASE-SOURCES.txt

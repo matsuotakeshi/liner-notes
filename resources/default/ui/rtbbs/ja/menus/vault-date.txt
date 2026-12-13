@@ -1,0 +1,1 @@
+日付 YYYY-MM-DD（空入力: 前回確認以降、/CANCEL: 中止） > @IF HAS_VAULT@@ENDIF@

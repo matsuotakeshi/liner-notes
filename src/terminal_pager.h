@@ -4,6 +4,8 @@
 typedef struct { unsigned columns,rows; } TerminalDimensions;
 TerminalDimensions terminal_dimensions(unsigned,unsigned);
 unsigned terminal_text_width(const char *);
+unsigned terminal_cell_width(const unsigned char *,size_t available,size_t *bytes);
+size_t terminal_cells_prefix(const char *,size_t length,unsigned width);
 size_t terminal_wrap_prefix(const char *,size_t length,unsigned width);
 /* Source is an already authorized, formatted, NUL-terminated response.
  * offset is in [0,strlen(source)] and belongs to this source. No overlapping buffers.

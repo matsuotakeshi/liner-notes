@@ -1,0 +1,2 @@
+
+ファイル #${TRANSFER_NUMBER} を公開しました（${TRANSFER_BYTES}バイト）。

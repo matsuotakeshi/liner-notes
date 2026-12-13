@@ -1,0 +1,13 @@
+
+# Operation notices
+GUIDE_KT_BOARDS=ボードID／名前。? 一覧 L 続き 0 戻る。
+GUIDE_KT_CHAT=発言を入力。
+GUIDE_KT_EMPTY=該当する記事はありません。
+GUIDE_KT_GAMES=ゲーム番号で起動。0 で Liner Notes拡張に戻ります。
+GUIDE_KT_INDEX=表示行の番号で選択。#ID は記事番号。L 続き 0 戻る。
+GUIDE_KT_MAIL=Enter 順次読む / L 一覧 / I # 番号指定 / R # 返信 / K # 削除 / S 検索 / 0 戻る
+GUIDE_KT_PAGE_ERROR=本文のページ表示を利用できません。
+GUIDE_KT_READ=Enter 次 / P 前 / R 返信 / + - 移動 / D 親記事 / 0 戻る
+GUIDE_KT_REGISTRATION=@IF REGISTRATION_CLOSED@現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@入会は認証前に REGISTER を使います。@ELSE@入会は認証前に REGISTER ID を使います。@ENDIF@@ENDIF@
+GUIDE_KT_SETTINGS=I 設定表示 / lang ja|en / size 列 行 / pager on|off / save 保存 / 0 戻る
+GUIDE_KT_TITLE=Enter 本文 / N 次の題名 / P 前 / R 返信 / 0 戻る

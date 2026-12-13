@@ -1,0 +1,1 @@
+Number: Start from that history sequence / @IF LIST_HAS_MORE@+: Next page / @ENDIF@?: Menu

@@ -1,0 +1,1 @@
+MBSET NOTIFY ON|OFF (notifications).

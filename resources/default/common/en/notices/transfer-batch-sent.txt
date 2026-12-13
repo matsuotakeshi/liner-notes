@@ -1,0 +1,2 @@
+
+Batch sent: ${TRANSFER_NUMBER} files (${TRANSFER_BYTES} bytes total).

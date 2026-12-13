@@ -1,0 +1,4 @@
+Number: Start from that history sequence / @IF LIST_HAS_MORE@+: Next page / @ENDIF@?: Menu
+  AUDIT REFRESH: Latest  +: Next page  Number: Start there  MENU: Main
+  Filter: AUDIT ARTICLE id / ACTOR login (may combine)
+  AUDIT ALL: Clear filters

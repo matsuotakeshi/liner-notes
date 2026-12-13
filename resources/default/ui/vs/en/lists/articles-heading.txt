@@ -1,0 +1,3 @@
+VS | Message titles
+@IF LIST_HAS_ROWS@@ELSE@@IF LIST_CAN_CONTINUE@@ELSE@No matching entries.
+@ENDIF@@ENDIF@

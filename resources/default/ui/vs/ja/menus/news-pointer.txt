@@ -1,0 +1,5 @@
+VS | ニュースポインタ
+  T    先頭@COL 31@B    最新
+  D    日付指定@COL 31@L    前回ログイン
+  #    現在値@COL 31@Q    戻る
+@IF READ_HAS_SCOPE@対象: @IF SCAN_SUBTREE@ツリー@ELSE@ボード@ENDIF@ #${READ_SCOPE_BOARD}@ELSE@対象: 全ボード@ENDIF@

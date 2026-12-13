@@ -1,0 +1,11 @@
+WANI-BBS | /pool
+@IF HAS_FILE_PATH@Path  ${FILE_PATH}
+@ENDIF@  l                List files@COL 40:79@  r ID             File details
+  w DESC           Upload@COL 40:79@  x ID             Download
+  f PATTERN        Find@COL 40:79@  cd PATH          Move
+  q                Up
+
+Liner Notes transfers
+  protocol         Transfer protocol@COL 40:79@  resume           Resume
+  add ID           Select download@COL 40:79@  batch            Batch download
+  putbatch         Batch upload

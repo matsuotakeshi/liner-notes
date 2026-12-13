@@ -115,10 +115,16 @@ static void pending_and_partial_save(void) {
     authentication_form_decode("HANDLE|new\nSYSOPNOTE|private\nBIO|later\n",&form);
     fail_save=2;assert(authentication_core(&request,&out)==AUTH_APPLICATION_STORAGE && save_calls==2);
     assert(!strcmp(out.account_name,"alice"));zero(&out.session,sizeof(out.session));assert(!out.automatic_id);
+    automatic=1;save_calls=0;
+    assert(authentication_core(&request,&out)==AUTH_APPLICATION_STORAGE && save_calls==2);
+    assert(out.automatic_id && !strcmp(out.account_name,"u000042"));zero(&out.session,sizeof(out.session));
     fail_save=0;save_calls=0;pending=automatic=1;suspended=1;
     assert(authentication_core(&request,&out)==AUTH_APPLICATION_PENDING && save_calls==3 && out.automatic_id);
     assert(!strcmp(out.account_name,"u000042"));zero(&out.session,sizeof(out.session));
     automatic=0;assert(authentication_core(&request,&out)==AUTH_APPLICATION_PENDING && !out.automatic_id);
+    automatic=1;pending=suspended=0;
+    assert(authentication_core(&request,&out)==AUTHENTICATED && out.automatic_id);
+    assert(!strcmp(out.account_name,out.session.login));
 }
 static void bootstrap_and_cleanup(void) {
     reset();AuthenticationResult out;assert(authentication_core(&request,&out)==AUTHENTICATED);

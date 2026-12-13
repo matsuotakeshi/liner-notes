@@ -24,9 +24,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify the signed v0.77 FreeBSD 15 package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cryptography
+          /usr/bin/python3 -B ci/previous_freebsd_package.py fetch previous-freebsd
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1
         with:
           release: '15'
+          copyback: 'true'
           prepare: |
             set -eu
             pkg install -y python311 py311-sqlite3 sqlite3
@@ -44,7 +50,25 @@ jobs:
             export LINER_TEST_START_TIMEOUT=180 LINER_TEST_AUTH_TIMEOUT=30 LINER_TEST_STOP_TIMEOUT=30
             make -j2 CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3'
             make CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3' check
+            python3.11 -B ci/previous_freebsd_package.py rehearse previous-freebsd
             CHECK
+            # Keep login-shell output out of the machine-readable receipt.
+            # Only the unprivileged account reads the PR-controlled build tree.
+            mkdir previous-result
+            cd previous-result
+            install -o linerci -g linerci -m 0644 /dev/null guest.json
+            su linerci -c "/bin/cp '$work/source/previous-freebsd/guest.json' ./guest.json"
+            test -s guest.json
+            python3.11 -I -B -c 'import json; json.load(open("guest.json", encoding="utf8"))'
+            cd ..
+      - name: Require complete FreeBSD v0.77 recovery evidence
+        run: /usr/bin/python3 -B ci/previous_freebsd_package.py finalize previous-result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: previous-release-freebsd15-payload
+          path: previous-result/report.json
+          if-no-files-found: error
+          retention-days: 30
   solaris:
     name: Solaris 11.4 build and portability checks
     needs: changes

@@ -1,0 +1,10 @@
+KTBBS | Chat
+-~Members
+W~Who
+O ID~Profile
+-~Contact
+T~Telegram
+S~Call operator
+-~Chat controls
+?~Show menu
+//~Leave

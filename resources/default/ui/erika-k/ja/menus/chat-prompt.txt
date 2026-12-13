@@ -1,0 +1,1 @@
+CHAT #0> @IF IS_MEMBER@@ENDIF@

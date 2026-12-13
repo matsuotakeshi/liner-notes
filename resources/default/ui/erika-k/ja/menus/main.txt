@@ -1,0 +1,10 @@
+@IF TITLE_EMPHASIS@@BOLD@@ELSE@@STYLE TITLE@@ENDIF@Liner Notes | 絵理香K版風@RESET@
+  1  BM    ボード／フォーラム@IF HAS_VAULT@@COL 34@  2  FM    ファイル保管庫@ENDIF@
+@IF HAS_MAIL@  3  MAIL  メール
+@ENDIF@@IF HAS_CHAT@  4  C     電報／チャット
+@ENDIF@  6  MODE  環境設定@IF HAS_MAIL@@COL 34@  7        SYSOP宛メール@ENDIF@
+  9  BYE   接続終了
+
+  A        自動運転@COL 34@  ASET     自動運転設定
+  MA       ボードマップ@COL 34@  T        未読検索
+  V        アクセス記録@COL 34@  H        コマンド一覧

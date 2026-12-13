@@ -1,0 +1,5 @@
+電子メール
+  MX / UNREAD      受信／未読@COL 40:79@  MR ID            本文
+  MW [ID]          新規作成@COL 40:79@  REPLY ID         返信
+  SENT             送信済み@COL 40:79@  MKILL ID         削除
+  MORE             続き@COL 40:79@  LN / /           拡張／主メニュー

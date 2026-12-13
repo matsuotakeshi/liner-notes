@@ -1,0 +1,1 @@
+番号: 会員情報 / @IF LIST_HAS_MORE@+: 次ページ / @ENDIF@?: メニュー

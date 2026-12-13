@@ -1,5 +1,6 @@
 #include "session_internal.h"
 #include "menu.h"
+#include "session_display.h"
 #include <stdio.h>
 #include <openssl/crypto.h>
 
@@ -12,7 +13,11 @@ static void enter(Session *s,int initial,int menu,Language language) {
         char greeting[128];snprintf(greeting,sizeof(greeting),"RTBBS-PROBE %lu\r\n",s->core.id);
         session_impl_queue_text(s,greeting);
         rtbbs(s)->presentation.ui.enabled=menu!=0;
-        if(menu) { session_impl_queue_text(s,banner_text());session_impl_queue_text(s,login_text(0));session_impl_queue_text(s,login_text(1)); }
+        if(menu) {
+            session_display_station(s,DISPLAY_BANNER,banner_text());
+            session_display_station(s,DISPLAY_WELCOME,login_text(0));
+            session_display_station(s,DISPLAY_SYSTEM_NEWS,login_text(1));
+        }
     } else {
         rtbbs(s)->presentation.ui.view=UI_HOME;rtbbs(s)->presentation.ui.input=UI_INPUT_NONE;
         rtbbs(s)->presentation.classic_area=CM_MAIN;rtbbs(s)->presentation.menu_shown=0;
@@ -62,13 +67,18 @@ void session_rtbbs_cleanup(Session *s,int reason,int notify) {
     }
 }
 static void notify(Session *s,MessageId id,uint32_t number,const char *body) {
-    char text[900];const Ui *ui=&rtbbs(s)->presentation.ui;
-    if(id==MSG_SHUTDOWN_NOTICE)snprintf(text,sizeof(text),ui_text(ui,id),number,body);
-    else if(id==MSG_ADMIN_NOTICE)snprintf(text,sizeof(text),ui_text(ui,id),body);
-    else snprintf(text,sizeof(text),"%s",ui_text(ui,id));
-    session_announce(s,text);
+    char text[2048];
+    if(session_display_announcement(s,id,number,body,text,sizeof(text))) {
+        /* The notification queue supplies the line ending. */
+        size_t n=strlen(text);
+        if(n>=2 && !strcmp(text+n-2,"\r\n"))text[n-2]=0;
+        session_announce(s,text);
+    }
 }
 static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,char *out,size_t size) {
+    if(session_rtbbs_display_available(s))
+        return session_display_terminal_notice(s,kind,number,bytes,total,out,size);
+    /* RAW and connector clients retain their versioned wire responses. */
     const Ui *ui=&rtbbs_const(s)->presentation.ui;int ja=ui->language==LANGUAGE_JA,n;
     const char *text=NULL;
     switch(kind) {
@@ -125,14 +135,43 @@ void session_rtbbs_announce(Session *s,const char *text) {
     notification_announce(&rtbbs(s)->conversation.notifications,&audience,text);
 }
 
+void session_rtbbs_count_notice(Session *s,MessageId id,uint32_t count,uint32_t boards) {
+    DisplayScreen screen;
+    DisplayMenuView view={0};
+    switch(id) {
+    case MSG_LOGIN_UNREAD:screen=DISPLAY_GUIDE_RT_LOGIN_UNREAD;view.notice_count=count;view.unread_boards=boards;break;
+    case MSG_MAIL_NOTICE:screen=DISPLAY_GUIDE_RT_MAIL_NOTICE;view.notice_count=count;break;
+    case MSG_MAIL_ARRIVED:screen=DISPLAY_GUIDE_RT_MAIL_ARRIVED;view.notice_count=count;break;
+    case MSG_MAIL_DRAFT_NOTICE:screen=DISPLAY_GUIDE_RT_MAIL_DRAFT_NOTICE;view.draft_revision=count;break;
+    case MSG_DRAFT_NOTICE:screen=DISPLAY_GUIDE_RT_DRAFT_NOTICE;view.draft_revision=count;break;
+    default:return;
+    }
+    if(session_rtbbs_display_available(s)) {
+        if(id==MSG_MAIL_ARRIVED)session_impl_queue_text(s,"\r\n");
+        session_display_menu_or_notice(s,screen,&view);
+    } else {
+        char text[512];
+        snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,id),count,boards);
+        session_impl_queue_text(s,text);
+    }
+}
+
 void session_rtbbs_tick(Session *s,uint64_t now) {
     if(check_traversal_auto_ready(&rtbbs(s)->reading.check,rtbbs(s)->presentation.page[0]!=0,s->core.pending,s->core.closing,1) && (!s->connection.io.drained || s->connection.io.drained(s->connection.io.context))) { session_impl_extended_command(s,"CHECK DONE");return; }
     if(rtbbs(s)->reading.reader.automatic && s->core.active && !s->core.pending) {
-        if(rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor)session_impl_submit(s,&rtbbs(s)->reading.scan);
+        if(rtbbs(s)->reading.reader.active && rtbbs(s)->reading.scan.cursor)session_rtbbs_submit_scan(s,&rtbbs(s)->reading.scan);
         else { rtbbs(s)->reading.reader.automatic=0;session_impl_prompt(s); }
     }
     s->core.now=now;
-    if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_upload && now>=rtbbs(s)->editor.editor_deadline && !s->core.pending) { rtbbs(s)->editor.editor_upload=0;rtbbs(s)->editor.editor_input=0;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"受信終了。編集を続けられます。\r\n":"Text received. Continue editing.\r\n");session_impl_prompt(s); }
+    if(rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_upload && now>=rtbbs(s)->editor.editor_deadline && !s->core.pending) {
+        rtbbs(s)->editor.editor_upload=0;
+        rtbbs(s)->editor.editor_input=0;
+        if(session_rtbbs_display_available(s))session_display_menu_or_notice(s,DISPLAY_EDITOR_RECEIVE_COMPLETE,NULL);
+        else
+            session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?
+                "受信終了。編集を続けられます。\r\n":"Text received. Continue editing.\r\n");
+        session_impl_prompt(s);
+    }
     NotificationAudience audience=notification_audience(s);
     const char *announcement=notification_announcement_peek(&rtbbs(s)->conversation.notifications,&audience);
     if(announcement) { session_impl_queue_text(s,announcement);notification_announcement_clear(&rtbbs(s)->conversation.notifications); }
@@ -140,8 +179,7 @@ void session_rtbbs_tick(Session *s,uint64_t now) {
     audience=notification_audience(s);
     uint32_t arrivals=notification_mail_take(&rtbbs(s)->conversation.notifications,&audience);
     if(arrivals) {
-        char text[256];snprintf(text,sizeof(text),ui_text(&rtbbs(s)->presentation.ui,MSG_MAIL_ARRIVED),arrivals);
-        rtbbs(s)->conversation.chat_notice=1;session_impl_queue_text(s,text);rtbbs(s)->conversation.chat_prompting=1;session_impl_prompt(s);rtbbs(s)->conversation.chat_prompting=0;rtbbs(s)->conversation.chat_notice=0;
+        rtbbs(s)->conversation.chat_notice=1;session_rtbbs_count_notice(s,MSG_MAIL_ARRIVED,arrivals,0);rtbbs(s)->conversation.chat_prompting=1;session_impl_prompt(s);rtbbs(s)->conversation.chat_prompting=0;rtbbs(s)->conversation.chat_notice=0;
     }
     if(s->core.active && s->core.wake && now>=s->core.wake) { s->core.wake=0; session_impl_emit(s,"AWAKE\r\n"); session_impl_prompt(s); }
 }

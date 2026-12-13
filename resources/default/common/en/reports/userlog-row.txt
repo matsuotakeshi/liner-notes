@@ -1,0 +1,1 @@
+#${REPORT_EVENT} connection ${REPORT_CONNECTION} member ${REPORT_MEMBER}: @IF REPORT_IS_CONNECT@Connect@ELSE@@IF REPORT_IS_LOGIN@Login@ELSE@@IF REPORT_IS_LOGOUT@Logout@ELSE@@IF REPORT_IS_CRASH@Interrupted; detected on restart@ELSE@Disconnect@ENDIF@@ENDIF@@ENDIF@@ENDIF@ at ${REPORT_DATE}; login duration ${REPORT_SECONDS} seconds

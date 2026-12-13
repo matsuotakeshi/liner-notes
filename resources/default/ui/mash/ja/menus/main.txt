@@ -1,0 +1,11 @@
+@STYLE TITLE@MASH | 主メニュー@RESET@
+@IF HAS_MAIL@  1   メール@ENDIF@@COL 34@  2   掲示板
+  3   通信環境@COL 34@  4   プロフィール
+@IF HAS_VAULT@  5   ライブラリ@ENDIF@@COL 34@  6   オンライン操作
+  7   終了@COL 34@  8   自分の情報
+  9   マニュアル@COL 34@  10  掲示板マップ
+  12  ニュース@COL 34@  13  新着記事
+  14  一行会議
+
+[ヘルプ・拡張]
+  ?     ヘルプ@COL 34@  TOPIC 短文伝言板

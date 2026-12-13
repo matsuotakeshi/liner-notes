@@ -1,0 +1,9 @@
+MASH | ボード
+  1               読む
+  2               投稿
+  draft           下書き
+  retitle ID TITLE 記事の題名変更
+  withdraw ID confirm 記事の取り下げ
+  .               上へ
+@IF HAS_CHILD_BOARDS@  3               子ボード
+@ENDIF@

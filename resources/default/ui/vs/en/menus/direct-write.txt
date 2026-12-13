@@ -1,0 +1,6 @@
+VS | Direct writing
+W              New message
+P field value  Set profile field
+R              Reply to message
+M user         Send mail
+Q              Return

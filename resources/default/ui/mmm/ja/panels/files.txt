@@ -1,0 +1,11 @@
+MMM / ファイル保管庫
+list~ファイル一覧~get ID~取得
+dirs~ディレクトリ~put [text]~登録
+cd PATH~移動~resume~転送再開
+find PATTERN~検索~putbatch~一括登録
+info ID~詳細~protocol [name]~転送方式
+text ID~本文~unlock~ロック解除
+-
+add ID~一括に追加~batch~一括取得
+clear~対象を消去~LN~拡張機能
+more~次ページ~.~上へ

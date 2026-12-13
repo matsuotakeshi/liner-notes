@@ -1,0 +1,7 @@
+WANI-BBS | /board
+  Number/name     Select board
+  l               List
+  cd BOARD        Move to board
+  q               Up
+@IF HAS_MORE_ENTRIES@  more            Next page
+@ENDIF@

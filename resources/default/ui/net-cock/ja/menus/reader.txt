@@ -1,0 +1,18 @@
+NET-COCK | ボード読書
+  R / Enter       本文を読んで次へ
+  V               連続して読む
+  A               題名と投稿者名
+  L               題名一覧
+  more            題名一覧の続き
+  N / B           次／前
+  T / E           先頭／末尾
+  Number          記事番号で選択
+  P               現在の記事に返信
+  F               最後に読んだ記事に返信
+  U               返信元へ移動
+  I               移動前の記事へ戻る
+  W               新規投稿
+  D               削除を確認
+  Q               終了
+@IF HAS_CHILD_BOARDS@  GROUP           子ボード
+@ENDIF@

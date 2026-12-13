@@ -1,0 +1,10 @@
+KTBBS | 読書
+  R               読書
+  L               題名一覧
+  S               検索
+  #               状態
+  I               番号指定
+  #ID             記事を開く
+  0               戻る
+@IF HAS_CHILD_BOARDS@  B               子ボード
+@ENDIF@

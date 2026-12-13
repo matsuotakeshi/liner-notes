@@ -1,0 +1,11 @@
+MASH | 個人設定
+  lang TAG         言語@COL 40:79@  size COLUMNS ROWS 端末の列数・行数
+  save             保存@COL 40:79@  load             読み込み
+
+プロフィール
+  profile [USER]   会員情報@COL 40:79@  set FIELD VALUE  項目の更新
+  find TEXT        検索@COL 40:79@  findfield FIELD TEXT 項目で検索
+  ingroup GROUP    グループで検索
+
+  privacy FIELD private|members|monthday 公開範囲の設定
+  .                戻る

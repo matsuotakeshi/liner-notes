@@ -1,0 +1,3 @@
+KTBBS commands use the active menu. At ARTICLE, keys act immediately.
+Write: title, Y, body, //, then S send, L review, C append, or 0 cancel.
+Liner Notes additions: #ID jump, D parent, UI, games and line conference.

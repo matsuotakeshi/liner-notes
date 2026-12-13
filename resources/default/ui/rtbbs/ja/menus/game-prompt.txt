@@ -1,0 +1,1 @@
+@IF IS_MEMBER@ゲーム [番号:起動 Enter/L:一覧 0:主画面] > @ENDIF@

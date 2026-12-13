@@ -1,0 +1,44 @@
+@IF IS_FLAT@@IF IS_READING@通常掲示板 | 本文@ELSE@通常掲示板@ENDIF@@ELSE@@IF IS_READING@@IF HAS_PARENT@マルチノーツ | ページ本文@ELSE@マルチノーツ | 表紙@ENDIF@@ELSE@@IF IS_PAGES@マルチノーツ | ページ一覧@ELSE@マルチノーツ | ノート索引@ENDIF@@ENDIF@@ENDIF@
+@IF HAS_CURRENT_BOARD@${CURRENT_BOARD}
+@ENDIF@@IF IS_FLAT@@IF IS_READING@  Enter           次の記事
+  B               前の記事
+  .               再表示
+  W               返信
+  S               一時ファイルへ保存
+  F TEXT          記事検索
+@ELSE@  l               記事一覧
+  r [ID]          記事を読む
+  ID              記事番号で選択
+  F TEXT          記事検索
+  post            新規投稿
+@ENDIF@@ELSE@@IF IS_READING@@IF HAS_PARENT@  Enter           次のページ
+  B               前のページ
+  .               再表示
+  W               ページ追加
+  U               購読解除
+@ELSE@  .               ページ一覧
+  Enter           最初のページ
+  B               索引
+  W               ページ追加
+  U               購読解除
+@ENDIF@  S               一時ファイルへ保存
+@ELSE@@IF IS_PAGES@  l               ページ一覧
+  Number          ページ番号で読む
+  i               ノート索引
+@ELSE@  l               ノート索引
+  Number          ノート番号で表紙を読む
+  post            新規ノート
+@ENDIF@  S               ボード購読
+  U               購読解除
+@ENDIF@@ENDIF@@IF IS_READING@@ELSE@@IF HAS_MORE_ENTRIES@  more            一覧の続き
+@ENDIF@@ENDIF@@IF IS_READING@@IF IS_FLAT@@IF IS_TOURING@  Q               更新を保って次へ
+  q               更新せず次へ
+@ELSE@  q               読書を終了
+@ENDIF@@ELSE@  Q / q           ノート索引
+@ENDIF@@ELSE@@IF IS_TOURING@  Q               更新を保って次へ
+  q               更新せず次へ
+@ELSE@  q               読書を終了
+@ENDIF@@ENDIF@@IF IS_TOURING@  z               更新を保って中断
+  Z               更新せず中断
+@ENDIF@@IF HAS_CHILD_BOARDS@  b               子ボード
+@ENDIF@  cd /            ルートへ

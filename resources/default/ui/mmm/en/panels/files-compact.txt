@@ -1,0 +1,13 @@
+MMM / File library
+list / more~Files / more
+dirs / cd~Browse folders
+find PATTERN~Search
+info ID / text ID~Details / text
+get ID~Download
+put / putbatch~Upload
+resume~Resume
+add / batch / clear~Batch selection
+protocol~Protocol
+unlock~Unlock
+LN~Extensions
+.   /~Up / main

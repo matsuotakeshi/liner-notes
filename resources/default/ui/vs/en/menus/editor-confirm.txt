@@ -1,0 +1,3 @@
+VS | Confirm writing
+  Y / Enter  Write message@COL 38:64@A  Append text
+  L          Review text@COL 38:64@N  Discard

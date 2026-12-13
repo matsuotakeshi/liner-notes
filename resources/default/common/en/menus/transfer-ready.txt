@@ -1,0 +1,1 @@
+Start terminal transfer using the selected protocol.

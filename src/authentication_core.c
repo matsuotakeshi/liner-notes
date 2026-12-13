@@ -77,12 +77,11 @@ AuthenticationOutcome authentication_core(const AuthenticationRequest *request,A
     int id=request->mode==AUTH_SSH_KEY?members_key_auth(request->login,request->password):members_auth(request->login,request->password,create);
     if(!id)return AUTH_REJECTED;
     if(!members_name((uint32_t)id))return AUTH_MEMBER_STORAGE;
-    if(create && !form_save((uint32_t)id,request->form)) {
-        snprintf(out->account_name,sizeof(out->account_name),"%s",members_name((uint32_t)id));return AUTH_APPLICATION_STORAGE;
-    }
-    if(create && members_pending((uint32_t)id)) {
-        snprintf(out->account_name,sizeof(out->account_name),"%s",members_name((uint32_t)id));out->automatic_id=members_auto_ids();
-        return AUTH_APPLICATION_PENDING;
+    if(create) {
+        snprintf(out->account_name,sizeof(out->account_name),"%s",members_name((uint32_t)id));
+        out->automatic_id=members_auto_ids();
+        if(!form_save((uint32_t)id,request->form))return AUTH_APPLICATION_STORAGE;
+        if(members_pending((uint32_t)id))return AUTH_APPLICATION_PENDING;
     }
     if(moderation_suspended((uint32_t)id))return AUTH_REJECTED;
     bootstrap((uint32_t)id,&out->session);return AUTHENTICATED;

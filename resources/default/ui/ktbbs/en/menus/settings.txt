@@ -1,0 +1,4 @@
+KTBBS | Terminal
+  I                Show settings@COL 40:79@  lang TAG         Language
+  size COLS ROWS   Terminal size@COL 40:79@  pager on|off     Page stops
+  save             Save@COL 40:79@  0                Back

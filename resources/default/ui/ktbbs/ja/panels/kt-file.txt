@@ -1,0 +1,15 @@
+KTBBS | ファイル
+-~一覧・検索
+L~一覧
+S~検索
+N~新着ファイル
+H~案内
+0~戻る
+-~転送方式
+X~XMODEM
+Y~YMODEM
+Z~ZMODEM
+M~M-LINK
+-~送受信
+D~取得
+U~登録

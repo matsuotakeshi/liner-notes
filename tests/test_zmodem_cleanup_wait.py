@@ -3,12 +3,77 @@ import contextlib
 import errno
 import os
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 import test_zmodem_batch_resume as target
 import zmodem_connector as connector
+
+
+def interrupted_receiver(root):
+    """Exit the fixture child after the journal and a partial have been written."""
+    import vault_zmodem
+    from test_zmodem_recovery import Ledger
+
+    def interrupt(argv, *, cwd, **kwargs):
+        journal = pathlib.Path(argv[argv.index("--journal") + 1])
+        journal.write_bytes(b"unfinished receipt")
+        (cwd / "part.bin").write_bytes(b"part")
+        os._exit(73)  # Simulate loss of the helper without any Python cleanup.
+
+    class Receiver(connector.ZmodemProcess):
+        def receive_many(self, *args):
+            with (patch.object(self, "executable", return_value="/fixture/lrz"),
+                  patch.object(connector.subprocess, "Popen", side_effect=interrupt)):
+                return super().receive_many(*args)
+
+    os.umask(0o077)
+    engine = Receiver(scratch_directory=root, keep_incomplete=True)
+    vault_zmodem.runtime_receive(Ledger(), engine, "host", 2222, "alice", root, batch=True)
+
+
+@unittest.skipUnless(os.name == "posix", "requires POSIX spool leases")
+class InterruptedJournal(unittest.TestCase):
+    def test_resume_reclaims_only_the_interrupted_receivers_journal(self):
+        import vault_zmodem
+        from test_zmodem_recovery import Ledger
+
+        class Resume:
+            def receive_many_resume(self, data, input_fd, output_fd, authorize):
+                authorize()
+                partial, = data.iterdir()
+                if partial.read_bytes() != b"part":
+                    raise AssertionError("Missing partial payload")
+                partial.write_bytes(b"part restored")
+                return [partial]
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder).resolve()
+            # An unrelated transfer's scratch area must never be swept.
+            unrelated = root / "liner-zmodem-log-other"
+            unrelated.mkdir(mode=0o700)
+            marker = unrelated / "engine.log"
+            marker.write_bytes(b"other")
+            child = subprocess.run([sys.executable, "-B", "-c",
+                                    "from test_zmodem_cleanup_wait import interrupted_receiver;"
+                                    "import sys; interrupted_receiver(sys.argv[1])", str(root)],
+                                   stdin=subprocess.DEVNULL, cwd=pathlib.Path(__file__).resolve().parent,
+                                   timeout=30)
+            self.assertEqual(child.returncode, 73)
+            work, = root.glob("pending-*")
+            self.assertEqual(len(list(root.glob("**/engine.log"))), 2)
+            ledger = Ledger()
+            result = vault_zmodem.runtime_receive(ledger, Resume(), "host", 2222, "alice",
+                                                  root, batch=True, resume=True)
+            self.assertEqual(result[:2], (1, len(b"part restored")))
+            self.assertEqual(ledger.records[1][2], "part.bin")
+            self.assertEqual(ledger.records[1][4], b"part restored")
+            self.assertFalse(work.exists())
+            self.assertEqual(marker.read_bytes(), b"other")
+            self.assertEqual(target.spool_contents(root), [unrelated])
 
 
 class IncompleteReceiveOption(unittest.TestCase):

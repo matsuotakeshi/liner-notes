@@ -89,7 +89,8 @@ def run(binary, ctl):
             assert b'Vault categories' in a.cmd('FILECATEGORIES')
             assert b'FILESIN category' in a.cmd('2')  # no accidental article navigation
             assert b'permission' in b.cmd('FILEAUDIT')
-            assert b'Vault audit' in a.cmd('FILEAUDIT')
+            audit_page=a.cmd('FILEAUDIT')
+            assert b'Vault audit' in audit_page and b'Actor:' in audit_page,audit_page
             assert b'#5 File' in a.cmd('+')
             assert b'FILE id' in a.cmd('2')
             a.cmd('LANG ja');assert '保管庫の操作履歴'.encode() in a.cmd('FILEAUDIT')

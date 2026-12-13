@@ -1,0 +1,11 @@
+MMM / Terminal settings
+  size COL ROW     Screen size@COL 40:79@  profile [USER]   Profile
+  lang TAG         Language@COL 40:79@  set FIELD VALUE  Edit profile
+  save             Save@COL 40:79@  find TEXT        Search profiles
+  load             Load@COL 40:79@  ingroup GROUP    Find by group
+
+  findfield FIELD TEXT Find by field@COL 40:79@  privacy FIELD MODE Visibility
+  .                Up@COL 40:79@  /                Main
+
+FILER>> protocol [name]   MAIN>> regsign (signature)
+MODE: private, members, monthday.

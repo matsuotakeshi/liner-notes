@@ -1,5 +1,9 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const captures=process.argv[3];
+if(captures)fs.mkdirSync(captures,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true});
  const page=await browser.newPage();
@@ -18,9 +22,34 @@ const assert=require('node:assert/strict');
   },{route,payload});}
   await request('compose',{kind:'article',title:'needle-root',body:'needle-root-body'});
   await request('compose',{kind:'article',parent:1,title:'needle-child',body:'needle-child-body'});
+  // Only the disposable administrator fixture, never credentials or dialogs.
+  async function capture(name){
+   assert(!await page.locator('#dialog').isVisible());
+   assert(await page.locator('#logout-button').isVisible());
+   await page.screenshot({path:path.join(captures,name+'.png'),fullPage:true,animations:'disabled'});
+  }
+  if(captures){
+   const navigation=page.locator('#navigation');
+   await page.locator('.hero').waitFor();
+   await capture('home-ja');
+   await page.locator('#language').click();
+   await navigation.getByRole('button',{name:/Boards/}).waitFor();
+   await page.locator('.hero').waitFor();
+   await capture('home-en');
+   await navigation.getByRole('button',{name:/Boards/}).click();
+   await page.locator('#main').getByRole('button',{name:/needle-root/}).click();
+   await page.locator('.article').waitFor();
+   await capture('article-en');
+   await navigation.getByRole('button',{name:/Home/}).click();
+   await page.locator('.hero').waitFor();
+   await page.locator('#language').click();
+   await navigation.getByRole('button',{name:/掲示板/}).waitFor();
+   await page.locator('.hero').waitFor();
+  }
   await page.locator('#navigation').getByRole('button',{name:/掲示板/}).click();
   await page.locator('#main').getByRole('button',{name:/needle-root/}).click();
   await page.locator('.article').waitFor();
+  if(captures)await capture('article-ja');
   await page.getByRole('button',{name:'返信ツリー',exact:true}).click();
   await page.locator('#main .result').getByRole('button',{name:/needle-child/}).waitFor();
   const hidden=await request('input',{line:'HIDE 1'});assert.match(hidden.text,/HIDDEN SAVED 1/);

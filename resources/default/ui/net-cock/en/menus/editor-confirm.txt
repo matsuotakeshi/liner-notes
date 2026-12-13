@@ -1,0 +1,7 @@
+NET-COCK | Confirm write
+  Y / Enter  Post
+  N          Discard
+  T          Change title
+  E          Edit body
+  C          Preview
+  Q          Save draft

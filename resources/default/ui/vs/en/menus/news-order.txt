@@ -1,0 +1,1 @@
+@IF IS_RELATED@[News: related order]@ELSE@[News: number order]@ENDIF@

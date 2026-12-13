@@ -1,0 +1,37 @@
+@STYLE TITLE@Liner notes — RTBBS-style menu@RESET@
+=======================================
+ [Read and search]
+  B Select board    F File vault     P Profiles
+  L User log        U Member list    S System information
+ [Communication and mail]
+  M Mail            C CHAT           T Private talk
+  G Gather          W Online         D Call SYSOP
+  \ Memo            # Account        SYSOPMAIL title
+  LINECONF Line conference
+ [Write and settings]
+  E Shared editor   I Settings       @IF REGISTRATION_CLOSED@Registration closed@ELSE@A Register / apply@ENDIF@
+  LOGIN name / LOGOUT / PASSWD / ACCOUNT
+  CHECK ARTICLES / MAIL / FILES     New since last check
+  LANG LIST / LANG TAG / PAGER ON|OFF / MENUMODE BEGINNER|STANDARD|EXPERT
+  GAME / GAMES                     Game menu
+ [Help and exit]
+  H HELP            ? Redisplay      V Version
+  O / Q Disconnect  MENU Main screen
+@IF IS_ADMIN@ [Administrator] $$ Purpose menu / HELP ADMIN
+  AUDIT Operation history     ADMIN  Role and commands
+  CONNECTIONS Connection / line status / ANNOUNCE / SHUTDOWN
+  BOARDINFO / BOARDSET / BOARDLOG / FILEBOARDSET / FILEBOARDINFO
+  USERLOG ALL / USERSTATS ALL / FILEHISTORY
+SIGOP board member|NONE / SIGOPS / RESETPASS member (hidden password prompts)
+  BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
+  BOARDDELETE / MOVE  Delete board / move thread
+  REJECT / DELETEAPPLICATION  Reject / delete applications
+  DELETEUSER  Delete member
+  SIGOPGROUP / BOARDGROUP / APPLICATION / APPLICATIONSET / MEMBERPROFILE
+  FILEBOARDPASS / FILEBOARDOPTIONS / FILERENAME
+  AUTHOR / BOARDGUEST / MOVEBRANCH / BOARDDELETEALL
+@ENDIF@@IF IS_SIGOP@ [Board SIGOP] HIDE / RESTORE / INSPECT / RETITLE / BOARDINFO / BOARDSET / BOARDLOG / AUDIT
+  BOARDOPTIONS / BOARDPASS / INFOEDIT / BOARDACCESS
+  AUTHOR / BOARDGUEST
+@ENDIF@------------------------------------------------------------
+@IF REGISTRATION_CLOSED@  Existing members: LOGIN name@ELSE@  First visit: A register / B boards / number / E post.@ENDIF@

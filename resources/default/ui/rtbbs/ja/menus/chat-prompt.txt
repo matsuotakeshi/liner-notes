@@ -1,0 +1,1 @@
+チャット> @IF IS_MEMBER@@ENDIF@

@@ -1,0 +1,2 @@
+Mail ${ITEM_ID}  From:${ROW_AUTHOR} To:${ROW_RECIPIENT} Read:${ROW_READ_VALUE} Reply-to:${ROW_PARENT_ID}
+Subject: ${ITEM_TITLE}

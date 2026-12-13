@@ -64,6 +64,20 @@ def run(binary,ctl):
    time.sleep(.55);result=ui(a,'PublicAfterTalk');assert b'PublicAfterTalk' in result,result
    ui(a,'//')
   finally:a.close();b.close();s.close()
+  # A separate installation uses a local receipt for the same authorized operation.
+  local=p/'local';receipt=local/'ui/rtbbs/en/notices/file-copied.txt'
+  receipt.parent.mkdir(parents=True);receipt.write_text('Copy receipt from ${ROW_PARENT_ID} to ${ITEM_ID}\n',encoding='utf8')
+  s=Server(binary,notes,members=users,vault=v,admins=admins,menu=True,telnet=True,language='en',
+           options=['--display-local-dir',str(local)])
+  a,b=Telnet(s.port),Telnet(s.port)
+  try:
+   for client,name in ((a,'admin'),(b,'bob')):
+    client.until();ui(client,'LOGIN '+name);ui(client,PASSWORD)
+   denied=ui(b,'FILECOPY 1 files/child')
+   assert b'Copy receipt' not in denied and (b'do not have permission' in denied or b'ERR vault denied' in denied),denied
+   result=ui(a,'FILECOPY 1 files/child')
+   assert b'Copy receipt from 1 to 3' in result,result
+  finally:a.close();b.close();s.close()
   # New automatic ID format and confirmation precede account allocation.
   s=Server(binary,p/'newnotes',members=p/'newusers',menu=True,telnet=True,language='en',options=['--id-mode','auto','--id-prefix','bbs','--id-digits','5','--registration-form','detailed'])
   a=Telnet(s.port)

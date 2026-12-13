@@ -1,0 +1,1 @@
+Chat removal for ${PEER_LOGIN}: ${LIST_ROW_COUNT} connection(s) closed.

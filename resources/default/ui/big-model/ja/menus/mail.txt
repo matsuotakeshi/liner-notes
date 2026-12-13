@@ -1,0 +1,10 @@
+BIG-Model | メールボックス
+  R [NUM]          受信一覧・本文@COL 40:79@  W USER           送信
+  N                未読@COL 40:79@  A NUM            返信
+  L                続き@COL 40:79@  0                戻る
+  K NUM confirm    削除
+
+Liner Notes拡張
+  FIND             メール検索@COL 40:79@  FILES            添付一覧
+  UPLOAD           ファイル添付@COL 40:79@  GET / GETALL     添付取得
+  RESUME           メール下書き再開@COL 40:79@  RESUMEBATCH      一括添付再開

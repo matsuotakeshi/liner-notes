@@ -1,0 +1,1 @@
+検索語（1〜80バイト）> @IF IS_MEMBER@@ENDIF@

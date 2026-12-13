@@ -51,6 +51,38 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: docker run --rm -v "$PWD:/source:ro" "$IMAGE" bash /source/ci/linux.sh
 
+  zmodem-soak:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' && needs.changes.outputs.transfer_soak != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/lrzsz-source
+          key: lrzsz-source-0.13.1-112f91059fbd118e016d800c1a5c5a1702e965d8b9bfbda6015e44e20bfb93c9
+      - name: Build the pinned transfer engines
+        run: |
+          python3 scripts/build-lrzsz.py --download-archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+          python3 scripts/build-lrzsz.py "$RUNNER_TEMP/lrzsz" --archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+      - name: Verify continuous batches from 24 peer pairs for 15 minutes
+        run: |
+          set -euo pipefail
+          python3 tests/test_zmodem_soak_evidence.py
+          bin="$RUNNER_TEMP/lrzsz/local/bin"
+          python3 tests/test_zmodem_soak.py "$bin/lrz" "$bin/lsz" \
+            --seconds 900 --parallel 24 --files 16 --bytes 65536 --min-batches 2 \
+            | tee zmodem-soak.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zmodem-soak
+          path: zmodem-soak.json
+          if-no-files-found: error
+          retention-days: 30
+
   sanitized-core:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' }}
@@ -70,9 +102,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libssl-dev libsqlite3-dev
           export CFLAGS="-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined"
-          make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
+          LINER_NOTES_REQUIRE_CHARSETS=1 make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-session-core \
             test-storage-init test-storage-relations test-storage-normalized test-terminal-policy \
-            test-article-core test-traversal-core test-list-navigation-core
+            test-article-core test-traversal-core test-list-navigation-core test-display-template test-terminal-codec
           # This test requests SIZE_MAX to verify that a failed switch preserves the old UI.
           ASAN_OPTIONS="$ASAN_OPTIONS:allocator_may_return_null=1" make test-session-ui-lifecycle
 
@@ -96,7 +128,7 @@ jobs:
             export CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64"
             cc $CPPFLAGS -std=c11 -Wall -Wextra -Werror tests/test_x86_abi.c -o /tmp/check-abi
             /tmp/check-abi
-            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized
+            make SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-storage-init test-storage-relations test-storage-normalized test-display-template test-terminal-codec
           '
 
   terminal-menu:
@@ -113,11 +145,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential libssl-dev libsqlite3-dev
           make -j2 runtime vaultctl
+          python3 tests/test_display_payload.py
+          LINER_NOTES_REQUIRE_CHARSETS=1 make test-terminal-charset
           python3 tests/test_terminal_menu_layout.py ./runtime --output build/terminal-menus
+          python3 tests/test_terminal_appearance.py ./runtime
+          python3 tests/test_automatic_registration.py ./runtime --output build/terminal-menus/registration
           python3 tests/test_wwiv_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/wwiv --capture-helper /bin/false
           python3 tests/test_erika_k_ui.py ./runtime ./vaultctl \
             --output build/terminal-menus/erika-k
+          python3 tests/capture_inventory.py terminal build/terminal-menus
       - name: Capture matching screens on the branch base
         if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
         run: |

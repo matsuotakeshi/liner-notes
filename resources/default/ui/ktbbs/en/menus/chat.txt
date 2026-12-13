@@ -1,0 +1,8 @@
+KTBBS | Chat
+[Members]
+  W         Who@COL 34@O ID  Profile
+[Contact]
+  T         Telegram@COL 34@S  Call operator
+[Chat controls]
+  ?         Show menu@COL 34@//  Leave
+Type a message.

@@ -1,0 +1,1 @@
+@IF LIST_HAS_MORE@+: 次ページ / @ENDIF@

@@ -1,0 +1,1 @@
+[Enter/Q/OFF]> @IF IS_MEMBER@@ENDIF@

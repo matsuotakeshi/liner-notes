@@ -1,0 +1,10 @@
+@IF IS_TOURING@WWIV | New messages@ELSE@WWIV | Read board@ENDIF@
+  Enter / ID      Next or select message
+  T / MORE        Titles / next page
+  R               Read again
+  P               New post
+  REPLY           Post reply (LN)
+  Q               End reading
+@IF HAS_MAIL@  A               Mail to author
+@ENDIF@@IF IS_ALL_BOARDS@  B               Next board
+@ENDIF@

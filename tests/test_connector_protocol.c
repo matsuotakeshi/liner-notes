@@ -90,6 +90,12 @@ static void snapshot(void) {
     assert(connector_state_format(&q,nonce,out,n+1));
     for(size_t cap=1;cap<=n;cap++)assert(!connector_state_format(&q,nonce,out,cap) && !out[0]);
     assert(!connector_state_format(&q,nonce,out,0));
+    RegistrationReceipt receipt={.status=REG_PENDING,.automatic=1,.login="ln00042"};
+    q.registration=&receipt;q.automatic_id=1;
+    assert(connector_state_format(&q,nonce,out,sizeof(out)));
+    assert(strstr(out,"\"auto_id\":1") && strstr(out,"\"registration_status\":\"pending\",\"issued_id\":\"ln00042\""));
+    receipt.login[0]='"';
+    assert(!connector_state_format(&q,nonce,out,sizeof(out)) && !out[0]);
 }
 int main(void) {
     envelopes();links();large_body();snapshot();

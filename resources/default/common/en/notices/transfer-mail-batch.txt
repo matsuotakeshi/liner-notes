@@ -1,0 +1,1 @@
+Private mail batch ready: ${TRANSFER_NUMBER} files (${TRANSFER_BYTES} bytes). Use MAILFILES for IDs.

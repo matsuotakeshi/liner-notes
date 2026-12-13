@@ -1,0 +1,6 @@
+
+Role: Administrator
+HIDE [id]:Hide RESTORE [id]:Restore INSPECT [id]:Inspect original
+Defaults to current article. Current board read access is also required.
+MEMBERS:List MEMBER id:Details SUSPEND id:Disable RESUME id:Enable
+AUDIT [sequence]: Moderation history (newest first)

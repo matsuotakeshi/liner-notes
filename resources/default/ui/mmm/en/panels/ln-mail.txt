@@ -1,0 +1,4 @@
+MMM / Liner Notes extensions
+LN FILES [ID]~Attachments~LN UPLOAD~Upload
+LN RESUME~Resume draft~LN GET ID~Download
+LN GETALL ID~Download all

@@ -1,0 +1,7 @@
+Chat
+${NET_CHAT}.  CHAT     Enter chat
+${NET_LLIST}.  LLIST    Connection list
+${NET_TSET}.  TSET     Telegram preferences
+${NET_CSET}.  CSET     Unavailable
+${NET_ACCESS}.  ACCESS   Connection status
+0.  Back

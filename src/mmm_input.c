@@ -2,53 +2,53 @@
 #include <string.h>
 
 static const struct {
-    const char *name, *usage;
+    const char *name;
     MmmCommand command;
     int auth;
 } commands[] = {
-    {"login","login [id]",MMM_LOGIN,0},
-    {"register","register id",MMM_REGISTER,0},
-    {"off","off [-n]",MMM_OFF,0},
-    {"ui","ui [rtbbs|mmm|mash|ktbbs|big-model|wani-bbs|net-cock|vs|reset]",MMM_UI,0},
-    {"logout","logout",MMM_LOGOUT,1},
-    {"notes","notes",MMM_NOTES,1},
-    {"go","go board",MMM_GO,1},
-    {"open","open [-i|-s|-x|-bNUMBER|-n [-a]] [#board|@label|title]",MMM_OPEN,1},
-    {"post","post [board]",MMM_POST,1},
-    {"mail","mail",MMM_MAIL,1},
-    {"filer","filer [board]",MMM_FILER,1},
-    {"chat","chat",MMM_CHAT,1},
-    {"term","term",MMM_TERM,1},
-    {"profile","profile [id]",MMM_PROFILE,1},
-    {"games","games",MMM_GAMES,1},
-    {"new","new [-n]",MMM_NEW,1},
-    {"setsequencer","setsequencer [YYYY-MM-DD|reset]",MMM_SEQUENCER,1},
-    {"scanlist","scanlist [set #BOARD|@LABEL|@PATTERN|* [!TARGET] ... | reset | -d]",MMM_SCANLIST,1},
-    {"boardlabel","boardlabel BOARD [LABEL|NONE]",MMM_BOARDLABEL,1},
-    {"draft","draft [resume|drop confirm]",MMM_DRAFT,1},
-    {"retitle","retitle NOTE TITLE",MMM_RETITLE,1},
-    {"withdraw","withdraw NOTE confirm",MMM_WITHDRAW,1},
-    {"manage","manage",MMM_MANAGE,1},
-    {"pfile","pfile [-t|-e|-d confirm|-b [bytes]]",MMM_PFILE,1},
-    {"regsign","regsign [-e|-t|-a|-n|-d confirm]",MMM_SIGNATURE,1},
-    {"talk","talk [-c|-n]",MMM_TALK,1}
+    {"login",MMM_LOGIN,0},
+    {"register",MMM_REGISTER,0},
+    {"off",MMM_OFF,0},
+    {"ui",MMM_UI,0},
+    {"logout",MMM_LOGOUT,1},
+    {"notes",MMM_NOTES,1},
+    {"go",MMM_GO,1},
+    {"open",MMM_OPEN,1},
+    {"post",MMM_POST,1},
+    {"mail",MMM_MAIL,1},
+    {"filer",MMM_FILER,1},
+    {"chat",MMM_CHAT,1},
+    {"term",MMM_TERM,1},
+    {"profile",MMM_PROFILE,1},
+    {"games",MMM_GAMES,1},
+    {"new",MMM_NEW,1},
+    {"setsequencer",MMM_SEQUENCER,1},
+    {"scanlist",MMM_SCANLIST,1},
+    {"boardlabel",MMM_BOARDLABEL,1},
+    {"draft",MMM_DRAFT,1},
+    {"retitle",MMM_RETITLE,1},
+    {"withdraw",MMM_WITHDRAW,1},
+    {"manage",MMM_MANAGE,1},
+    {"pfile",MMM_PFILE,1},
+    {"regsign",MMM_SIGNATURE,1},
+    {"talk",MMM_TALK,1}
 };
 
 static int space(char ch) { return ch==' ' || ch=='\t'; }
 static char fold(char ch) { return ch>='A' && ch<='Z'?(char)(ch+'a'-'A'):ch; }
 
 MashInput mash_parse(const char *line) {
-    static const struct { const char *name, *usage; MashCommand command; } commands[]={
-        {"bbs","bbs",MASH_BBS}, {"setup","setup",MASH_SETUP},
-        {"pprof","pprof [ID]",MASH_PROFILES}, {"whoami","whoami",MASH_MY_PROFILE},
-        {"who","who",MASH_WHO}, {"w","who",MASH_WHO},
-        {"map","map",MASH_MAP}, {"manual","manual",MASH_MANUAL},
-        {"cmdlst","cmdlst",MASH_COMMANDS}, {"others","others",MASH_OTHERS},
-        {"readnews","readnews [-n]",MASH_NEWS},
-        {"sets","sets [YYYY-MM-DD|reset]",MASH_SEQUENCER}, {"bye","bye",MASH_BYE},
-        {"!","! CONNECTION TEXT",MASH_WIRE}, {"$","$ [TEXT]",MASH_SYSOP},
-        {"version","version",MASH_VERSION}, {"v","version",MASH_VERSION},
-        {"c","chat",MASH_CHAT}
+    static const struct { const char *name; MashCommand command; } commands[]={
+        {"bbs",MASH_BBS}, {"setup",MASH_SETUP},
+        {"pprof",MASH_PROFILES}, {"whoami",MASH_MY_PROFILE},
+        {"who",MASH_WHO}, {"w",MASH_WHO},
+        {"map",MASH_MAP}, {"manual",MASH_MANUAL},
+        {"cmdlst",MASH_COMMANDS}, {"others",MASH_OTHERS},
+        {"readnews",MASH_NEWS},
+        {"sets",MASH_SEQUENCER}, {"bye",MASH_BYE},
+        {"!",MASH_WIRE}, {"$",MASH_SYSOP},
+        {"version",MASH_VERSION}, {"v",MASH_VERSION},
+        {"c",MASH_CHAT}
     };
     while(space(*line))line++;
     const char *end=line;
@@ -60,7 +60,7 @@ MashInput mash_parse(const char *line) {
         if((size_t)(end-line)!=strlen(name))continue;
         const char *p=line;
         while(p!=end && fold(*p)==*name) { p++;name++; }
-        if(p==end)return (MashInput){commands[i].command,arg,commands[i].usage};
+        if(p==end)return (MashInput){commands[i].command,arg};
     }
     return (MashInput){0};
 }
@@ -180,16 +180,6 @@ MmmInput mmm_parse(char *line, int authenticated) {
         match=match==MMM_UNKNOWN?commands[i].command:MMM_AMBIGUOUS;
     }
     return (MmmInput){.command=match,.argument=argument,.usage=!strcmp(argument,"-?")};
-}
-
-void mmm_command_help(MmmCommand command, const char **name, const char **usage) {
-    *name=*usage="";
-    for(size_t i=0;i<sizeof(commands)/sizeof(commands[0]);i++) {
-        if(command!=commands[i].command)continue;
-        *name=commands[i].name;
-        *usage=commands[i].usage;
-        return;
-    }
 }
 
 static const char *endpoint(const char *p, uint32_t lines, uint32_t *value) {

@@ -1,6 +1,7 @@
 #ifndef LINER_SESSION_MMM_INTERNAL_H
 #define LINER_SESSION_MMM_INTERNAL_H
 #include "session_io.h"
+#include "session_display.h"
 #include "form_flow_core.h"
 #include "authentication_core.h"
 #include "batch_core.h"
@@ -60,6 +61,8 @@ typedef struct {
     char search[81], board_title[81];
     uint32_t post_parent, insert_at, note_draft_revision, note_board;
     int numbered, undo, pfile_editing, signature_editing;
+    /* Zero denotes a text document. A binary file may itself be empty. */
+    size_t binary_size_plus_one;
     char pfile[MMM_PFILE_MAX+1];
     unsigned first_digit;
     char title[81], undo_title[81], body[CONTENT_BODY+1], undo_body[CONTENT_BODY+1];
@@ -94,7 +97,6 @@ typedef struct {
 MmmUi *mmm_state(Session *s);
 const MmmUi *mmm_view(const Session *s);
 const char *mmm_local(const Session *s,const char *en,const char *ja);
-void mmm_say(Session *s,const char *en,const char *ja);
 void mmm_prompt(Session *s);
 void mmm_menu(Session *s,int requested);
 OperationRequest *mmm_request(Session *s,char op);
@@ -109,7 +111,12 @@ void mmm_mail_list(Session *s,MailListMode mode,uint32_t cursor);
 void mmm_file_enter(Session *s,const char *path);
 void mmm_profile(Session *s,const char *arg);
 void mmm_extensions_hint(Session *);
+int mmm_custom_main(Session *);
+void mmm_area_prompt(Session *,MmmScreen);
+int mmm_custom_submenu(Session *,MmmScreen);
+int mmm_display_submenu(Session *,DisplayScreen,const DisplayMenuView *);
 void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
+void mmm_sysop_call(Session *,const char *);
 void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
 void mmm_games(Session *s,uint32_t id);
 void mmm_new_page(Session *s,uint32_t cursor);
@@ -119,13 +126,14 @@ void mmm_stream_step(Session *s);
 void mmm_open_page(Session *s,uint32_t cursor);
 void mmm_off(Session *s,int skip);
 int mmm_service_line(Session *s,char *text);
+void mmm_manage_result(Session *,const char *);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
+DisplayScreen mmm_native_panel(const Session *);
 int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
 void mmm_ui_choice_panel(Session *,const char *const *,unsigned);
-void mmm_conference_panel(Session *);
 void mmm_conference_enter(Session *,const char *);
 int mmm_conference_line(Session *,char *);
 void mmm_conference_result(Session *,const ConferenceReply *);
@@ -200,7 +208,8 @@ int ktbbs_board_ready(Session *);
 void ktbbs_render_articles(Session *,const ArticlePage *,int);
 void ktbbs_mail_page(Session *,const MailPage *);
 void ktbbs_mail_read(Session *,uint32_t);
-void ktbbs_file_children(Session *,const VaultQueryChildren *);
+void ktbbs_remember_file_children(Session *,const VaultQueryChildren *);
+int mmm_render_vault_files(Session *,const VaultQueryFiles *);
 void ktbbs_help(Session *,const char *);
 int ktbbs_page_article(Session *,const OperationContent *,const char *);
 void ktbbs_clear_page(Session *);

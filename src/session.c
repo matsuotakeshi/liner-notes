@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session.h"
+#include "session_display.h"
 #include "board.h"
 #include "chat.h"
 #include "session_io.h"
@@ -29,6 +30,8 @@ int session_init_ui(Session *s,SessionIO io,unsigned long id,int slot,int boards
     s->core.login_required=s->ui_binding.active->login_required;
     s->connection.binary_allowed=1;session_dimensions(s,80,24);
     if(!session_ui_allocate(s,config->default_index)) { session_abort(s);return 0; }
+    session_display_init_language(s);
+    session_display_init_theme(s);
     s->ui_binding.active->enter(s,1,menu,language);
     return s->core.active;
 }
@@ -79,6 +82,7 @@ void session_revoke(Session *s) {
     int notify=s->core.active && !s->core.closing;
     int transport=s->connection.door || s->connection.binary || s->connection.zmodem;
     session_core_revoke(&s->core);
+    session_display_init_theme(s);
     chat_disconnect(s->core.id);
     board_conference_session(s->core.slot,0,0,0);
     session_ui_discard_inactive(s);
@@ -87,6 +91,8 @@ void session_revoke(Session *s) {
 }
 int session_logout(Session *s) {
     if(!session_core_logout(&s->core))return 0;
+    session_display_init_theme(s);
+    if(s->connection.restore_charset)s->connection.restore_charset(s->connection.io.context,CHARSET_UNSET);
     chat_disconnect(s->core.id);
     if(s->ui_binding.state)s->ui_binding.active->cleanup(s,SESSION_UI_LOGOUT,0);
     s->connection.connector_check=(CheckTraversal){0};

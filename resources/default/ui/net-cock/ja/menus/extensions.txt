@@ -1,0 +1,10 @@
+Liner Notes拡張
+@RULE@
+FIND         記事検索
+DRAFT        下書き
+TOPIC        伝言板
+TALK         一行会議
+PDS          プログラムボード
+GAMES        Doorゲーム
+@IF IS_ADMIN@ADMIN        管理
+@ENDIF@

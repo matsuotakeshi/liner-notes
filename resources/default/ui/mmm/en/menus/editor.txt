@@ -1,0 +1,8 @@
+MMM / Editor
+  l/p [range]       Show lines@COL 39:75@a/u  Add lines
+  i[number]         Insert@COL 39:75@d[range]  Delete
+  r[range] OLD NEW   Replace@COL 39:75@w  Save
+  q                 Discard@IF EDITOR_CAN_IMPORT@@COL 39:75@g  Insert personal file@ENDIF@
+@IF EDITOR_CAN_DRAFT@  s                 Save draft@ENDIF@
+@IF EDITOR_HAS_ATTACHMENTS@  attach/detach ID  Attachments
+@ENDIF@

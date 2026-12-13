@@ -1,0 +1,1 @@
+Sequencer: ${SEQUENCE_AT}@IF SESSION_SEQUENCE@ (この接続)@ENDIF@

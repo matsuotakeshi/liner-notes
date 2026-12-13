@@ -1,0 +1,3 @@
+Enter text to chat.
+  !         Telegram@COL 34@/who  Online
+  /leave    Back

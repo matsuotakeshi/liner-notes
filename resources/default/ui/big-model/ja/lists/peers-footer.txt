@@ -1,0 +1,2 @@
+@IF HAS_PEER_CHOICES@@ELSE@選択できる電報の送信先がありません。
+@ENDIF@

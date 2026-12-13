@@ -15,8 +15,16 @@ typedef struct {
     char board_title[81], search[81], find_query[160], profile_query[81];
 } Ui;
 /* Formats already authorized backend output. Does not access stores or grant access. */
+typedef struct {
+    uint32_t item,related,next,number,size,replies;
+    const char *title,*author,*query,*date,*unread;
+    int footer;
+} UiReplyData;
+typedef int (*UiReplyRenderer)(void *,MessageId,const UiReplyData *,char *,size_t);
 int ui_format(Ui *ui,const char *wire,char *out,size_t size);
+int ui_format_with_renderer(Ui *ui,const char *wire,char *out,size_t size,UiReplyRenderer,void *context);
 void ui_prompt(const Ui *ui,uint32_t board,uint32_t article,const char *name,int editing,int password,char *out,size_t size);
-const char *ui_menu(const Ui *ui,int admin,int sigop);
+const char *ui_menu(const Ui *ui,int admin,const char *role_hints);
 const char *ui_text(const Ui *ui,MessageId id);
+const char *ui_vault_action_label(const Ui *,char action);
 #endif

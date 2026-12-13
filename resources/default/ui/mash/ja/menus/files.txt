@@ -1,0 +1,12 @@
+MASH | ファイル保管庫
+閲覧・検索
+  list             一覧@COL 40:79@  more             続き
+  cd PATH          移動@COL 40:79@  find PATTERN     検索
+  info ID          詳細@COL 40:79@  text ID          本文
+  unlock           保管庫のロック解除
+
+転送
+  get ID           取得@COL 40:79@  put [description] 登録
+  resume           転送再開@COL 40:79@  add ID           一括転送に追加
+  batch            一括転送@COL 40:79@  clear            対象を消去
+  protocol [name]  転送方式@COL 40:79@  .                戻る

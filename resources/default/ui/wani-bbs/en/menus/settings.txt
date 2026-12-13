@@ -1,0 +1,11 @@
+WANI-BBS | /system
+@IF HAS_MAIL@  mail            Mailbox
+@ENDIF@  prof [ID]        Profile@COL 40:79@  regprof          Edit profile
+  passwd           Change password@COL 40:79@  layout           Board layout
+  seqset           Sequence position@COL 40:79@  subscriptions    Subscribed boards
+  help open        Traversal help@COL 40:79@  lang             Language
+  size             Terminal size@COL 40:79@  type / edit      Personal file
+  q                Up
+@IF IS_ADMIN@  manage          Management
+@ELSE@@IF IS_SIGOP@  manage          Management
+@ENDIF@@ENDIF@

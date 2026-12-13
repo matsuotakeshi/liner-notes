@@ -1,0 +1,13 @@
+@IF IS_RELATED@VS | 関連記事@ELSE@VS | 記事読書@ENDIF@
+  Enter           次の記事
+  B               前の記事
+@IF IS_RELATED@  T               関連記事の先頭
+@ELSE@  ID              記事番号で選択
+  S               関連記事
+  +               正順
+  -               逆順
+@ENDIF@  R               返信
+  P               投稿者プロフィール
+  H               操作案内
+  K               取り消し確認
+  Q               戻る

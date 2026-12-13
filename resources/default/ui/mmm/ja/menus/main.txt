@@ -1,0 +1,13 @@
+@STYLE TITLE@Liner Notes / MMM@RESET@
+--------------------------------------
+@IF HAS_MAIL@  [1] メール (mail)@ENDIF@@COL 34@  [5] 環境設定 (term)
+  [2] ノート (notes)@COL 34@  [6] ゲーム (games)
+@IF HAS_VAULT@  [3] 保管庫 (filer)@ENDIF@@COL 34@  [7] 終了 (off)
+@IF HAS_CHAT@  [4] チャット (chat)
+@ENDIF@
+  new     新着巡回@COL 34@  talk    一行会議
+  open    ノートを開く@COL 34@  post    新規投稿
+  pfile   個人ファイル@COL 34@  regsign 署名
+
+  TOPIC   伝言板@COL 34@  ?       ヘルプ
+--------------------------------------

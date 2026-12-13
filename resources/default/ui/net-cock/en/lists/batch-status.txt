@@ -1,0 +1,4 @@
+Batch selection
+@RULE@
+@IF LIST_HAS_ROWS@@ELSE@Batch list is empty.
+@ENDIF@

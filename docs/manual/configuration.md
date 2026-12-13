@@ -8,11 +8,48 @@
 
 以下は0.77リリース候補の設定例です。**設定例の値と、省略時にコードが採用する既定値は別**の場合があります。パス・ホスト名・会員番号・共有IDを実環境へ置き換えます。秘密情報を公開ファイルへ入れないでください。
 
+## 局共通のログインID
+
+既定の `free` は本人がIDを指定します。全端末UIとWebで同じ設定・会員を使い、UIの選択や方式の変更では既存会員を改名しません。変更前に起動設定と会員データをバックアップし、テスト局で[入会と再ログイン](accounts.md)を確認してからサービス再起動で反映します。
+
+FreeBSD の `/etc/rc.conf` での例です。
+
+```sh
+liner_notes_id_mode="auto"
+liner_notes_id_prefix="ln"
+liner_notes_id_digits="5"
+```
+
+Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` のポート番号より前に `--id-mode auto --id-prefix ln --id-digits 5` を加えます。Solaris は `/etc/liner-notes/solaris.json` の `arguments` 配列の同じ位置に `"--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5"` を入れます。[SMF設定検査](install-solaris.md)も行ってください。重複するオプションは置き換えます。
+
+先頭の識別子は英小文字・数字・`_`・`-` の24文字以内です。桁数は1〜8桁の最小幅で、5なら `ln00001` から始まり、`ln99999` の次は `ln100000` です。初回のみ別名にするには空の会員データで `liner_notes_id_first="operator"` または `--id-first operator` を指定します。管理権限は別途設定します。この場合、次の候補は `ln00002` です。
+
+承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
+
 ## 日時・外部文書・機能選択
 
 本体のtimezone既定はUTC、設定例でAsia/Tokyoを選択できます。日付検索は設定TZの午前0時、時間帯挨拶と誕生日もそのTZです。Webの時間帯メッセージはweb.timezone（既定Asia/Tokyo）で独立します。保存の時刻値をローカル時刻に書き換える操作ではありません。
 
-接続用banner.txt、welcome.txt、systemnews.txt、birthday.txt、greeting-00.txt〜greeting-23.txt、sysinfo.txt、goodbye.txtはUTF-8の外部ファイルです。欠落・空のバナーは通常起動を妨げません。時間帯挨拶は現在時刻以前で直近の非空ファイルを日付をまたいで選び、全て空なら表示しません。ログイン用文書は1ファイル4096バイトまでで本体再起動時に読み直します。
+従来の接続用banner.txt、welcome.txt、systemnews.txt、birthday.txt、greeting-00.txt〜greeting-23.txt、sysinfo.txt、goodbye.txtはUTF-8の外部ファイルです。欠落・空のバナーは通常起動を妨げません。時間帯挨拶は現在時刻以前で直近の非空ファイルを日付をまたいで選び、全て空なら表示しません。ログイン用文書は1ファイル4096バイトまでで本体再起動時に読み直します。
+
+バナー・歓迎・ニュース・誕生日・切断・局案内には、配布ツリーの `common/ja/` と `common/en/` に同名の標準テンプレートがあります。明示した `--display-local-dir`・`--display-dir` の解決規則を先に適用し、該当する定義がなければ従来の局ファイル、そのファイルがなければ配布標準を使います。従来ファイルのマクロ記号はそのまま表示します。空のバナー・歓迎・ニュース・切断ファイルは表示を抑止し、空の誕生日・局案内ファイルは標準表示を選びます。誕生日の祝辞は該当会員のログイン時だけ表示します。
+
+**RTBBSの時間帯別挨拶**
+
+ログイン後、ニュースに続いて局の時刻（`--timezone`）に合う挨拶を1件表示します。`--display-dir` に配布標準を指定すると、日本語・英語ともに06時から朝、12時から昼、18時から翌朝06時まで夜の挨拶になります。
+
+局独自の時間割を使うには、`--display-local-dir` で指定したディレクトリに、表示を切り替える時刻ごとにファイルを置きます。たとえば次の2件を置くと、昼も朝の挨拶が続きます。
+
+| ファイル | 本文の例 | 表示する時間帯 |
+|---|---|---|
+| `common/ja/greeting-07.txt` | `おはようございます、${USER_NAME} さん。` | 07時から19時台 |
+| `common/ja/greeting-20.txt` | `こんばんは、${USER_NAME} さん。` | 20時から翌朝06時台 |
+
+1件だけなら終日その挨拶です。RTBBS専用の `ui/rtbbs/ja/` に時間割があれば共通の時間割より優先します。英語は `ja` を `en` に置き換えます。変更後は `--check-display-resources` で検査し、本体を再起動してください。
+
+時刻は `00` から `23` の2桁です。空またはBOMだけのファイルは飛ばします。指定先の時間割が言語フォールバックでも見つからない場合は、従来の `--login-text-dir` の挨拶をそのまま使います。表示ディレクトリを指定しない局では、これまでどおり従来の挨拶がなければ何も表示しません。
+
+RTBBSの記事と未保存プレビューは、各言語の `ui/rtbbs/<言語>/reader/` にある `article-heading.txt`・`article-actions.txt`、`preview-heading.txt`・`preview-actions.txt` で本文の前後を編集できます。本文は自動で挿入されます。一覧末尾の `lists/actions-*.txt` では `@IF LIST_HAS_MORE@…@ENDIF@` で次ページがある場合だけ操作を案内できます。権限案内の `guides/role-admin.txt` と下書き操作の `editor/draft-guide.txt` も同じ優先順位で上書きできます。
 
 メニューはmenus、操作HELPはhelp/ja・help/enです。独自変更を保持して.sampleと比較します。WebのメッセージJSON・テンプレートは別設定で、[Web構成](web-server.md)を参照してください。
 
@@ -328,6 +365,46 @@ LINER_NOTES_OPTIONS="--telnet --menu --lang ja --bind 127.0.0.1 --timezone Asia/
 ```
 
 
+### 操作結果と下位画面の変更
+
+局固有の表示ディレクトリに、変更する言語と画面に対応するファイルを作成します。例えばVSの英語の操作説明は `ui/vs/en/help/ui-commands.txt`、UI選択の共通見出しは `common/ja/menus/ui-selection.txt` です。見出しでは `${UI_NAME}`、`${UI_POLICY}`、`${DEFAULT_UI}` を利用できます。
+
+MMMの枠付き画面の項目は例えば `ui/mmm/ja/panels/mail.txt` で編集します。1行目は見出し、以降は `キー~説明` の1組または2組です。2列の例は `inbox~受信一覧~send USER~新規送信` です。単独の `-` は項目グループを区切ります。細い端末用のメール画面は `mail-compact.txt` を使います。項目の表示条件には `@IF IS_ADMIN@` などを指定できます。会員名や自由入力を参照する変数はこの形式には使用できません。
+
+記事や電報を局の書式で表示する場合は、次のファイルを局固有ディレクトリに置きます。言語ごとに ja または en を選びます。
+
+| 画面 | 局固有ファイルの例 | 利用できる値 |
+| --- | --- | --- |
+| WWIVの記事本文ヘッダー | ui/wwiv/ja/reader/article-header.txt | READ_SCOPE_BOARD、ITEM_ID、ROW_AUTHOR、ITEM_TITLE |
+| VSの新着巡回開始 | ui/vs/ja/notices/scan-start.txt | CURRENT_BOARD、連続巡回中に真になる SCAN_AUTOMATIC |
+| 絵理香K版の電報受信 | ui/erika-k/ja/notices/incoming-telegram.txt | PEER_CONNECTION、PEER_NAME、TELEGRAM_TEXT。@BELL@ は受信者がベルを有効にしたときだけ鳴ります |
+
+チャットを使うMMM系UIでは、共通の chat/ 以下にある wire-in.txt（電報受信）、wire-out.txt（送信控え）、sysop-call.txt、speech.txt、joined.txt、left.txt を局用に編集できます。PEER_CONNECTION、PEER_NAME、PEER_LOGIN は相手の情報、TELEGRAM_TEXT は電文または発言です。絵理香K版の受信電報には上表の専用ファイルを使います。
+
+VSでは reader/article-header.txt に記事番号・投稿者・題名を、lists/news-target.txt に巡回対象の番号・名前を渡します。notices/news-order-saved.txt の IS_RELATED は関連記事順、notices/news-pointer.txt の SEQUENCE_AT は巡回位置、lists/batch-file.txt の ROW_TRANSFER_DONE はそのファイルの転送完了を表します。
+
+RTBBSの詳細入会フォームは prompts/registration-field.txt の ITEM_TITLE に項目名を渡します。設定画面の D は menus/settings-summary.txt を表示します。LANGUAGE、LINE_EDITOR、MENU_MODE、PAGER_ENABLED、TERM_COLUMNS、TERM_ROWS、REPORT_TIMEZONE、TRANSFER_PROTOCOL、EDITOR_NUMBERS で現在の設定を表示できます。
+
+RTBBS の GATHER 編集案内、ファイル変更結果、SIGOP 割当行、一括コピー完了通知は、局固有の `ui/rtbbs/<言語>/messages.txt` で変更できます。例えば `GUIDE_RT_GATHER_EDIT` が入力開始、`GUIDE_RT_GATHER_INVALID` が入力エラー、`GUIDE_RT_FILE_DESCRIPTION` が説明変更の結果です。会員一覧と個別照会は `reports/member-row.txt` を共有します。`reports/audit-{heading,row,footer}.txt` は管理操作履歴、`reports/role-{admin,member,guest}.txt` は `ADMIN` の案内です。履歴には許可された行だけが渡されます。
+
+WWIVと絵理香K版は、各UIの言語ディレクトリにある reports/usertable-row.txt で接続履歴の1行を設定します。WWIVの L は当日の接続時刻（REPORT_DATE）、会員番号（REPORT_MEMBER）、接続方式（REPORT_TRANSPORT）、接続秒数（REPORT_SECONDS）を表示します。絵理香K版の V は回線番号（REPORT_CONNECTION）、接続・終了日時（REPORT_DATE、REPORT_LOGOUT）、接続方式を表示します。接続中は REPORT_ONLINE が真になり、終了日時の標準表示は「-」です。ログイン時の前回アクセスは notices/previous-access.txt の PREVIOUS_LOGIN、局のお知らせは systemnews.txt で変更できます。
+
+RTBBS の局別設定では、各言語の `ui/rtbbs/<言語>/chat/` に `wire-in.txt`（私信受信）、`wire-out.txt`（送信控え）、`sysop-call.txt`、`speech.txt`、`joined.txt`、`left.txt` を置けます。相手の回線番号・名前・ログイン名は `PEER_CONNECTION`、`PEER_NAME`、`PEER_LOGIN`、本文は `TELEGRAM_TEXT` です。受信設定とミュート一覧は `private-reception.txt`、`muted.txt`、`settings-end.txt` で編集できます。呼び出し・強制退出の結果は `call-result.txt` と `removal-result.txt` の `LIST_ROW_COUNT` が対象接続数です。メモ入力は `memo-prompt.txt`、相手切断時の通知は言語別 `messages.txt` の `GUIDE_RT_TALK_GONE` で設定できます。
+
+RTBBS の標準起動でも、局別の `ui/rtbbs/<言語>/menus/` に同名ファイルを置くと入力案内を変更できます。記事編集は `article-edit.txt`、`article-owner.txt`、`article-title.txt`、取消確認は `article-withdraw.txt`、切断確認は `exit-confirm.txt` です。新着の日付入力は掲示板の `news-date.txt` とメールの `mail-date.txt` で個別に設定できます。設定の停止行数は `page-rows.txt`、設定の `2` とメインの `X` の案内は言語別 `messages.txt` の `GUIDE_RT_ESC_GUIDE` と `GUIDE_RT_GATEWAY_GUIDE` です。
+
+RTBBS のページ停止時に表示する Enter・Q・OFF の案内は `menus/article-more.txt` です。一覧や編集中のプレビューでも同じファイルを使います。
+
+RTBBS メインの `V` は `notices/runtime-version.txt` の `ITEM_TITLE` に本体の版名を渡します。ラインエディタの `E1` などで置き換え前に表示する行は `editor/existing-line.txt` の `ROW_NUMBER` と `ROW_DESCRIPTION` で編集できます。行本文や電文内のマクロ記号は文字として表示します。
+
+絵理香K版のボード選択直後の表示は `notices/board-selected.txt`、ASET の巡回対象一覧の各行は `lists/scan-order-row.txt` で設定します。どちらも `ITEM_ID` がボード番号、`ITEM_TITLE` がボード名です。
+
+MMM系の共通表示には `notices/signed-in.txt`（会員名）、`notices/post-saved.txt`（保存した記事番号）、`notices/mail-suggested-title.txt`（題名候補）、`notices/protocol-selected.txt`（転送方式）、`menus/terminal-summary.txt`（言語と端末サイズ）があります。巡回基準の表示は `notices/scan-sequence.txt` で設定します。KTBBS は読書中の `#` の件数を `notices/visible-articles.txt`、メインの `Y` の版表示を `notices/runtime-version.txt` から読み込みます。
+
+MMM・MASHの pfile が表示する使用量と上限は、共通の notices/personal-file-usage.txt の ITEM_SIZE と LIST_SIZE_LIMIT です。NET-COCKの VERSION とVSの I・_ は、各UIの notices/runtime-version.txt で表示を変更できます。ITEM_TITLE で実行中の本体の版名を表示できます。
+
+一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
+
 ## FreeBSD rc.dの省略時既定値
 
 以下はサービス起動スクリプトの既定値です。配布設定ファイルやrc.confに値があればそれが優先されます。空欄は未指定です。`%%PREFIX%%` は通常 `/usr/local`、`%%DATADIR%%` は通常 `/usr/local/share/liner-notes` です。
@@ -421,3 +498,39 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 同じOSユーザーで直接起動する従来型Door、任意のゲーム、外部consumerの一律適用は未検証です。
 
 一般Door隔離は、root管理の `door-isolation.json` に `"route": "shared"` と `catalog` を指定して、BBSと起動サービスで同じ `doors.conf` を使用します。`broker_config` は一般Doorの構成に含めません。[設定例とサービス有効化](external-games.md#shared-door-isolation)
+
+局固有の panels/ は同じUI・言語の配布メニューより優先する。同じ局固有ディレクトリに対応する自由形式の menus/ と枠付きの panels/ が両方ある場合は menus/ を使う。MMMのメールと保管庫では60桁未満用のパネルも個別に編集できる。
+
+全端末UIの接続中の案内は、局固有表示ディレクトリの `common/<言語>/notices/` に置けます。無入力の予告と切断は `idle-warning.txt` と `idle-closed.txt`、接続期限の予告と猶予は `time-warning.txt` と `time-grace.txt`、Doorの開始案内は `door-start.txt` です。RTBBS独自の戻り方の説明を変更する例は `ui/rtbbs/ja/notices/door-start.txt` です。これらの案内は色なしのテキストで表示します。MMM系エディタの番号付き追加入力は `common/<言語>/prompts/editor-next-line.txt` で編集できます。`${ROW_NUMBER}` は次の入力行番号です。UI選択結果は言語別の `messages.txt` の `GUIDE_UI_*` 項目で変更できます。
+
+`CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
+
+RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
+
+端末で制御記号が見えるときは、通常のコマンド入力で `THEME ANSI OFF` を実行します。全10 UIでこの接続のテンプレートから色、太字、カーソル制御を除き、NET-COCKの画面消去も抑えます。`THEME ANSI` で状態を確認し、`THEME ANSI RESET` で局とUIの設定に戻します。局が許可していない色を有効にする操作はありません。UIや言語を切り替えても停止は続き、再接続すると解除されます。電報ベルや外部ゲームの出力は対象外です。
+
+色だけを消して強調を残すときは `THEME monochrome` を使います。`THEME SAVE` が保存するのは配色だけです。局側の `--display-ansi` は標準リソースの自動検出時にも適用されます。旧形式の局ファイルには従来の表示規則が適用されます。
+
+全端末UIで `THEME LIST` の一覧と配色の入力エラーは `common/<言語>/messages.txt` の `THEME_LIST`、`THEME_ERROR`、表示言語の一覧は `LANGUAGE_LIST` で変更できます。標準起動でもパッケージ付属のカタログを読み込みます。局独自の変更は局用ディレクトリに置いてください。
+
+RTBBSの旧形式メニューでは `[ADMIN_MENU]` の位置に、管理者には `ui/rtbbs/<言語>/menus/login-admin.txt`、担当SIGOPには `menus/sigop-hint.txt` の案内を挿入します。印がない場合は末尾に表示します。旧形式のメニュー本文に書かれたマクロ風の文字列はそのまま表示されます。
+
+RTBBSの管理者用回線一覧は `common/<言語>/lists/admin-connections-heading.txt`、`admin-connection-row.txt`、`admin-connections-footer.txt` で編集できます。ボードの運用設定は `reader/board-options.txt` が担当します。対象番号、並び順、記事数・バイト数上限、ログ保持件数、ボード種別、パスワード設定の有無を表示できます。
+
+Door開始、転送後の登録進捗、接続期限・無入力の通知は各UIの言語設定に従います。局と配布標準の双方から描画できない場合は短い障害通知を表示し、起動済みのゲーム・転送・タイマーの処理を継続します。
+
+共通TOPICの操作エラーは `common/<言語>/messages.txt` の `GUIDE_TOPIC_*` で変更できます。他会員の伝言を削除しようとした場合と、指定した伝言が存在しない場合は同じ `GUIDE_TOPIC_MISSING` を使います。
+
+RTBBSの分野別HELPは `ui/rtbbs/<言語>/help/` に置きます。未知の項目は `unknown.txt` で案内します。既存の `--help-dir` を指定した局では、局固有の新形式HELP、指定した旧HELPの順に使います。旧HELPの本文はそのまま表示します。本文入力中の行番号は `prompts/editor-next-line.txt`、ラインエディタのコマンド案内は `menus/editor-prompt.txt` で変更できます。
+
+MMMのUI選択パネルの候補番号は `ui/mmm/<言語>/panels/selector-key.txt` で編集できます。`${ROW_NUMBER}` が現在の選択番号です。表示は1行、48バイト以内で指定します。
+
+RTBBSのHELP索引末尾は `GUIDE_RT_SIGOP_HELP_LINK`、履歴の空欄・不明な日付・操作者は `GUIDE_RT_HISTORY_EMPTY`、`GUIDE_RT_HISTORY_UNKNOWN_DATE`、`GUIDE_RT_HISTORY_UNKNOWN_ACTOR` で設定できます。保管庫の監査操作名も `ui/rtbbs/<言語>/messages.txt` の `GUIDE_RT_HISTORY_*` にあります。履歴ラベルは短い一行の文字列を指定してください。
+
+MASHの `$` とWWIVの `C` で電文を省略した場合は `GUIDE_SYSOP_CALL_DEFAULT` を使用します。チャットの入力制限に収まる一行の電文を指定してください。MMM系の保管庫の削除結果は `GUIDE_FILE_REMOVED`、設定表示は `GUIDE_FILE_BOARD_SETTINGS` と `GUIDE_FILE_BOARD_OPTIONS` です。共通設定は `common/<言語>/messages.txt`、UI別の上書きは `ui/<UI>/<言語>/messages.txt` に置きます。
+
+RTBBSの管理者ログイン直後のコマンド一覧は `ui/rtbbs/<言語>/menus/login-admin.txt` で編集できます。管理者だけに表示されます。ページ表示中のHELPを `Q` または `/CANCEL` で閉じたときの文面は `GUIDE_RT_HELP_CLOSED`、SYSOP宛メールの編集中に `/SAVE` を選んだときの案内は `GUIDE_RT_SYSOP_MAIL_NO_DRAFT` です。どちらも `ui/rtbbs/<言語>/messages.txt` で上書きできます。
+
+管理者の一斉告知、停止予告、取消、停止開始は `common/<言語>/messages.txt` の `GUIDE_ADMIN_NOTICE`、`GUIDE_SHUTDOWN_NOTICE`、`GUIDE_SHUTDOWN_CANCELLED`、`GUIDE_SHUTDOWN_STOPPING` で設定できます。告知本文は `${NOTICE_TEXT}`、予告秒数は `${NOTICE_SECONDS}` で挿入します。RTBBSの未読・着信件数は `${NOTICE_COUNT}`、未読を含むボード数は `${UNREAD_BOARDS}`、保存下書きの版は `${DRAFT_REVISION}` です。これらの文面、SYSOP宛メールの案内、巡回の終了・中止・次ページなしの案内は `ui/rtbbs/<言語>/messages.txt` にあります。
+
+端末UIの文字コード通知は言語別の `messages.txt` で編集できます。`GUIDE_CHARSET_RESTORED` はログインやログアウトで通信文字コードが切り替わったとき、`GUIDE_CHARSET_RESTORE_FAILED` は復元に失敗したとき、`GUIDE_CHARSET_RETRY` は入力行の変換に失敗して再入力を求めるときの文面です。`${CHARSET_NAME}` は復元先または再入力時の文字コード名です。成功通知は切替後の文字コード、失敗通知は現在の文字コードで送ります。秘密入力中にも表示するため、3通知は色なしで、会員名・入力内容は展開しません。

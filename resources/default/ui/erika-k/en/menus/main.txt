@@ -1,0 +1,10 @@
+@IF TITLE_EMPHASIS@@BOLD@@ELSE@@STYLE TITLE@@ENDIF@Liner Notes | ERIKA-K style@RESET@
+  1  BM    Boards / forums@IF HAS_VAULT@@COL 34@  2  FM    File library@ENDIF@
+@IF HAS_MAIL@  3  MAIL  Mail
+@ENDIF@@IF HAS_CHAT@  4  C     Telegram / chat
+@ENDIF@  6  MODE  Settings@IF HAS_MAIL@@COL 34@  7        Mail to SYSOP@ENDIF@
+  9  BYE   Disconnect
+
+  A        Unread tour@COL 34@  ASET     Tour order
+  MA       Board map@COL 34@  T        Unread index
+  V        Access log@COL 34@  H        Command help

@@ -562,6 +562,51 @@ MemberOutcome member_core_ui_save(const MemberActor *actor,const char *name) {
     if(!name || (*name && !ui_profile_valid(name)))return MEMBER_CORE_INVALID;
     return member_settings_repository_ui_save(actor->user,name)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
 }
+MemberOutcome member_core_language_get(const MemberActor *actor,char out[LOCALE_TAG_SIZE]) {
+    if(!out)return MEMBER_CORE_INVALID;
+    *out=0;
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    return member_settings_repository_language_get(actor->user,out)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_language_save(const MemberActor *actor,const char *tag) {
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    if(!locale_tag_valid(tag))return MEMBER_CORE_INVALID;
+    return member_settings_repository_language_save(actor->user,tag)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_theme_get(const MemberActor *actor,DisplayTheme *out) {
+    if(!out)return MEMBER_CORE_INVALID;
+    *out=DISPLAY_THEME_UNSET;
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    return member_settings_repository_theme_get(actor->user,out)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_theme_save(const MemberActor *actor,DisplayTheme theme) {
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    if(theme!=DISPLAY_THEME_UNSET && !display_theme_valid(theme))return MEMBER_CORE_INVALID;
+    return member_settings_repository_theme_save(actor->user,theme)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_charset_get(const MemberActor *actor,TerminalEncoding *out) {
+    if(!out)return MEMBER_CORE_INVALID;
+    *out=CHARSET_UNSET;
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    return member_settings_repository_charset_get(actor->user,out)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
+MemberOutcome member_core_charset_save(const MemberActor *actor,TerminalEncoding encoding) {
+    MemberOutcome result=settings_authorize(actor);
+    if(result!=MEMBER_CORE_OK)return result;
+    if(encoding!=CHARSET_UNSET && !terminal_encoding_valid(encoding))return MEMBER_CORE_INVALID;
+    return member_settings_repository_charset_save(actor->user,encoding)?MEMBER_CORE_OK:MEMBER_CORE_SETTINGS_STORAGE;
+}
+
 MemberOutcome member_core_menu_get(const MemberActor *actor,MemberMenuMode *out) {
     if(!out)return MEMBER_CORE_INVALID;
     *out=0;MemberOutcome result=settings_authorize(actor);if(result!=MEMBER_CORE_OK)return result;

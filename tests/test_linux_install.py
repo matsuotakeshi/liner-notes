@@ -9,7 +9,25 @@ with tempfile.TemporaryDirectory(prefix='install-linux-') as tmp:
     installer.install(str(stage),'/usr/local',sys.executable)
     assets=[stage/'etc/liner-notes/liner-notes.env',stage/'usr/local/share/liner-notes/banner.txt',stage/'usr/local/share/liner-notes/help/ja/read.txt',stage/'usr/local/lib/systemd/system/liner-notes.service']
     for p in assets:p.write_text('local customization\n')
+    display=stage/'usr/local/share/liner-notes/display'
+    local=stage/'etc/liner-notes/display-local/ui/rtbbs/en/menus/main.txt'
+    assert not local.parent.exists()
+    local.parent.mkdir(parents=True)
+    local.write_bytes(b'operator display\n')
+    (display/'ui/rtbbs/en/menus/main.txt').write_bytes(b'old package display\n')
     installer.install(str(stage),'/usr/local',sys.executable)
+    assert local.read_bytes()==b'operator display\n'
+    source=ROOT/'resources/default'
+    assert {p.relative_to(display) for p in display.rglob('*.txt')} == {
+        p.relative_to(source) for p in source.rglob('*.txt')}
+    for p in display.rglob('*.txt'):
+        assert p.read_bytes()==(source/p.relative_to(display)).read_bytes()
+        assert p.stat().st_mode&0o777==0o644
+    assert '--display-dir /usr/local/share/liner-notes/display' in assets[0].with_suffix('.env.sample').read_text()
+    assert '--display-dir' not in assets[0].read_text()
+    subprocess.run([stage/'usr/local/sbin/liner-notes', '--check-display-resources',
+                    '--display-dir', display, '--display-local-dir', stage/'etc/liner-notes/display-local'],
+                   check=True, capture_output=True, timeout=10)
     for p in assets:
         assert p.read_text()=='local customization\n'
         assert p.with_name(p.name+'.sample').read_text()!='local customization\n'

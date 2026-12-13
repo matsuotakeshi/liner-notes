@@ -1,0 +1,3 @@
+FILESIN パス: 子階層も表示。ZUPLOADIN パス|説明: 登録。+ 次ページ。
+@IF LIST_HAS_MORE@+: 次ページ /
+@ENDIF@

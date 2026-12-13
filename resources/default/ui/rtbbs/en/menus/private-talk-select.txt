@@ -1,0 +1,1 @@
+Talk target connection number (W lists participants; // cancels)> @IF IS_MEMBER@@ENDIF@

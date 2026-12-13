@@ -34,6 +34,8 @@ def interrupt(c,sender,source,name,*,spool,cut=1400000):
    remaining=deadline-time.monotonic()
    assert remaining>0,f'receiver did not stage {staged_name} before disconnect'
    time.sleep(min(.05,remaining))
+  work=partials[0].parents[1]
+  assert len(list(work.glob('liner-zmodem-log-*')))==1, 'receiver journal not scoped to pending transfer'
   c.close()  # Actual TCP interruption while the runtime helper owns the wire.
  finally:
   left.close();proc.terminate();proc.wait(timeout=5)
@@ -59,6 +61,12 @@ def wait_for_partials(spool,names,timeout=30):
   assert remaining>0, f'interrupted upload cleanup timed out after {timeout}s: expected={expected}, observed={sizes}, state={state}'
   time.sleep(min(.1,remaining))
 
+def assert_empty(spool):
+ entries=spool_contents(spool)
+ # Report categories only. Do not print filenames or transfer metadata.
+ assert not entries, [next((kind for kind in ('pending-','retained-','liner-zmodem-log-')
+                            if path.name.startswith(kind)), 'other') for path in entries]
+
 def run(binary,ctl,receiver,sender):
  binary,ctl,receiver,sender=[str(pathlib.Path(x).resolve()) for x in (binary,ctl,receiver,sender)]
  root=pathlib.Path(__file__).resolve().parents[1]
@@ -79,14 +87,14 @@ def run(binary,ctl,receiver,sender):
    c.cmd('ZUPLOADBATCH open|batch description',b'16 GiB total.\r\n')
    code,out,err=transfer(c,sender,['--']+list(payloads),source);assert code==0 and b'Uploaded 2 files' in out,(code,out,err)
    for ident,body in enumerate(payloads.values(),1):assert api.info(ident)==(len(body),hashlib.sha256(body).hexdigest())
-   assert not spool_contents(spool)
+   assert_empty(spool)
    api.protocol.send('FILE 1');rows=[]
    while True:
     row=api.protocol.line();rows.append(row)
     if row==b'END FILE':break
    assert any(b'open' in row for row in rows) and any(b'batch description' in row for row in rows),rows
    # This check fails before receiving or reserving a private-board file.
-   c.cmd('ZUPLOADBATCH private|denied',b'16 GiB total.\r\n');assert b'failed or cancelled' in c.until();assert not spool_contents(spool)
+   c.cmd('ZUPLOADBATCH private|denied',b'16 GiB total.\r\n');assert b'failed or cancelled' in c.until();assert_empty(spool)
    payload=bytes(range(256))*8192;name='resume.bin';(source/name).write_bytes(payload)
    c.cmd('ZUPLOADIN open|resume description',b'1 GiB.\r\n');interrupt(c,sender,source,name,spool=spool)
    pending=wait_for_partials(spool,[name]);assert len(pending)==1 and 1024<pending[0].stat().st_size<len(payload)
@@ -100,7 +108,7 @@ def run(binary,ctl,receiver,sender):
    assert code==0 and b'published' in out,(code,out,err)
    assert api.info(3)==(len(payload),hashlib.sha256(payload).hexdigest())
    assert sent[0]<len(payload),(retained,sent[0],len(payload))
-   assert not spool_contents(spool)
+   assert_empty(spool)
    # Batch retry includes the completed first file and interrupted second file.
    c.cmd('ZUPLOADBATCH open|resume batch',b'16 GiB total.\r\n');interrupt(c,sender,source,['one.bin',name],spool=spool)
    assert len(wait_for_partials(spool,['one.bin',name]))==2
@@ -109,7 +117,7 @@ def run(binary,ctl,receiver,sender):
    code,out,err=transfer(c,sender,['--','one.bin',name],source);assert code==0 and b'Uploaded 2 files' in out,(code,out,err)
    assert api.info(4)==(len(payloads['one.bin']),hashlib.sha256(payloads['one.bin']).hexdigest())
    assert api.info(5)==(len(payload),hashlib.sha256(payload).hexdigest())
-   assert not spool_contents(spool)
+   assert_empty(spool)
    # Receiver preserves its own partial and requests resumption from the sender.
    (target/name).write_bytes(payload[:1048576]);c.cmd('ZDOWNLOAD 3',b'1 GiB.\r\n')
    code,out,err=transfer(c,receiver,['--resume','--resume'],target)
@@ -142,7 +150,7 @@ def run(binary,ctl,receiver,sender):
    private_api=MailConnector('127.0.0.1',s.port,'alice',PASSWORD)
    try:assert private_api.info(1)==(len(private),hashlib.sha256(private).hexdigest())
    finally:private_api.close()
-   assert not spool_contents(spool)
+   assert_empty(spool)
    print(f'PASS: real Telnet batch upload/board ACL/description; TCP cut retained {retained} bytes; resumed upload wire {sent[0]} < full payload {len(payload)}; SHA-256 matches; batch/download/private-mail resume ({retained_private} private bytes retained), path rejection and changed-prefix restart')
   finally:c.close();api.close();s.close()
 if __name__=='__main__':run(*sys.argv[1:])

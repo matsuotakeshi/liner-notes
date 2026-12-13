@@ -1,0 +1,9 @@
+  /ES            Save and send@COL 40:74@/EX  End line entry
+  /LI            List text@COL 40:74@/ABT  Discard
+  /CLR           Clear text
+  /RL text       Replace last line
+  /SU/old/new/   Substitute on last line
+  /HELP          Editor help@COL 40:74@/ADD  Continue entry
+  /DRAFT         Save draft
+@IF EDITOR_HAS_ATTACHMENTS@  attach ID / detach ID   Manage attachment
+@ENDIF@

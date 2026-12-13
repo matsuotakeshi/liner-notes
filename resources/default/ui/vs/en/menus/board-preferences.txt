@@ -1,0 +1,4 @@
+VS | Board preferences
+N NUMBER   Number order
+N RELATED  Related order
+Q          Return

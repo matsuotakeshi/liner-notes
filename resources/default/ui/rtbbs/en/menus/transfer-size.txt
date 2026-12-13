@@ -1,0 +1,1 @@
+File size in bytes (0..1073741824) > @IF HAS_VAULT@@ENDIF@

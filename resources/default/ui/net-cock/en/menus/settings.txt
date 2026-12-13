@@ -1,0 +1,8 @@
+Member
+${NET_UREAD}.  UREAD    Member information
+${NET_UWRITE}.  UWRITE   Edit member information
+${NET_IDLIST}.  IDLIST   Member list
+${NET_USTAT}.  USTAT    Usage
+${NET_MODE}.  MODE     Terminal settings
+${NET_PASS}.  PASS     Change password
+0.  Back

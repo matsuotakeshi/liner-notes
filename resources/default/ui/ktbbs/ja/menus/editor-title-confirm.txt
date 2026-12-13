@@ -1,0 +1,1 @@
+この題名で進みますか Y / N / 0 > @IF IS_MEMBER@@ENDIF@

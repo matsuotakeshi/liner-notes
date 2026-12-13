@@ -1,0 +1,3 @@
+bbs / mail / filer / setup / pprof / whoami / who / map / manual / cmdlst
+others / readnews [-n] / new [-n] / talk [-n] / chat / off / bye / sets / ! / $$ / version
+open / go / post / pfile / regsign / games (Liner Notes) / ui / COMMAND -?

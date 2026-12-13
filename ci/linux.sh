@@ -2,6 +2,9 @@
 set -euo pipefail
 cat /etc/os-release
 dnf install -y clang gcc make openssl-devel sqlite-devel libssh-devel openssh-clients python3.11 python3.11-pip tar gzip procps-ng shadow-utils systemd telnet
+# gconv plug-ins must match the glibc ABI selected by the build dependencies.
+glibc_version=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' glibc)
+dnf install -y "glibc-gconv-extra-${glibc_version}"
 useradd --create-home bbstest
 mkdir /home/bbstest/source
 tar -C /source --exclude=.git --exclude=build -cf - . | tar -C /home/bbstest/source -xf -
@@ -36,6 +39,7 @@ runuser -u bbstest -- bash -c '
   .web-venv/bin/pip install -r webui/requirements.txt -r link-requirements.txt -r tests/ssh-requirements.txt
   .web-venv/bin/python tests/test_ssh_sources.py
   .web-venv/bin/python tests/test_freebsd_door_rc.py
+  export LINER_NOTES_REQUIRE_CHARSETS=1
   .web-venv/bin/python tests/test_ssh_transport.py ./runtime
   make PYTHON="$PWD/.web-venv/bin/python" test-doctor
   make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-stage73 test-stage74
@@ -50,6 +54,7 @@ runuser -u bbstest -- bash -c '
     exit 1
   fi
   LINER_TEST_ZMODEM_SSH=1 make CC=clang PYTHON="$PWD/.web-venv/bin/python" SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 test-zmodem LRZ=/home/bbstest/lrzsz-check/local/bin/lrz LSZ=/home/bbstest/lrzsz-check/local/bin/lsz
+  .web-venv/bin/python tests/test_zmodem_soak.py /home/bbstest/lrzsz-check/local/bin/lrz /home/bbstest/lrzsz-check/local/bin/lsz
   # Match native Linux stack limits; Docker may inherit an unlimited stack.
   ulimit -s 8192
   make CC=clang PYTHON=python3.11 SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 check test-stage67 test-stage68 test-stage69 test-stage70

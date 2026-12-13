@@ -1,0 +1,2 @@
+
+ファイル #${TRANSFER_NUMBER} の送信が完了しました（${TRANSFER_BYTES}バイト）。

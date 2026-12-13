@@ -1,0 +1,1 @@
+Member ${ITEM_ID}: level ${MEMBER_LEVEL}, groups ${ROW_GROUP}, status @IF MEMBER_PENDING@pending@ELSE@@IF MEMBER_SUSPENDED@suspended@ELSE@active@ENDIF@@ENDIF@

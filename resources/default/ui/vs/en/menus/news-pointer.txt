@@ -1,0 +1,5 @@
+VS | News pointer
+  T    Oldest@COL 31@B    Newest
+  D    Choose date@COL 31@L    Previous login
+  #    Current position@COL 31@Q    Return
+@IF READ_HAS_SCOPE@Scope: @IF SCAN_SUBTREE@tree@ELSE@board@ENDIF@ #${READ_SCOPE_BOARD}@ELSE@Scope: all boards@ENDIF@

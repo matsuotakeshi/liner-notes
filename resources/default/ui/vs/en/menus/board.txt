@@ -1,0 +1,15 @@
+VS | Message board
+  N               Step through news
+  NA              Read all news
+  R [ID]          Start reading
+  W               New message
+  P               News pointer
+  H               Help
+  #               Board information
+  A ON|OFF        Subscribe
+  L               List or find titles
+  .               Message tree
+  Q               Main menu
+L [ID], L DATE, L BY, L TITLE, L BASE
+@IF HAS_CHILD_BOARDS@  *               Child boards
+@ENDIF@

@@ -140,6 +140,7 @@ static void board_policy_execute(const BoardRequest *q,uint32_t b,BoardResult *r
     if(q->action=='A') {
         BoardAccessPage page;result=catalog_access_page(&actor,b,q->cursor,&page);
         if(result!=CATALOG_CORE_OK) { board_policy_result(result,r);return; }
+        OPERATION_PAGE(r,BOARD_ACCESS,board_access,page);
         size_t used=(size_t)snprintf(r->text,sizeof(r->text),"BOARDACCESS %u\r\n",b);
         for(unsigned i=0;i<page.count;i++) {
             const BoardAccessRecord *row=&page.rows[i];
@@ -152,6 +153,11 @@ static void board_policy_execute(const BoardRequest *q,uint32_t b,BoardResult *r
         if(!*q->body) {
             BoardPolicySettings settings;result=catalog_policy_get(&actor,b,&settings);
             if(result!=CATALOG_CORE_OK) { board_policy_result(result,r);return; }
+            if(r->structured) {
+                r->page.kind=OPERATION_PAGE_BOARD_OPTIONS;
+                r->page.data.board_options.board=b;
+                r->page.data.board_options.settings=settings;
+            }
             snprintf(r->text,sizeof(r->text),"BOARDOPTIONS %u %s ORDER %u ARTICLES %u BYTES %llu LOG %u PASSWORD %s\r\n",
                      b,settings.menu?"MENU":"BOARD",settings.order,settings.max_articles,
                      (unsigned long long)settings.max_bytes,settings.log_keep,settings.password_set?"ON":"OFF");return;

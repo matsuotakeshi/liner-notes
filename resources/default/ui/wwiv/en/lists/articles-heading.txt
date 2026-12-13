@@ -1,0 +1,3 @@
+WWIV | Message titles
+@IF LIST_HAS_ROWS@@ELSE@No titles on this page.
+@ENDIF@

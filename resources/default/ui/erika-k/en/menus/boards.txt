@@ -1,0 +1,9 @@
+  Number          Select board / forum
+  BJ #ID          Open by board ID
+  T / 00 / 0      Unread on selected board
+  Enter           Parent menu
+  /               Main menu
+  H / ?           Help
+@IF HAS_PARENT@BX: parent board index
+@ENDIF@@IF HAS_MORE_ENTRIES@MORE: next boards
+@ENDIF@

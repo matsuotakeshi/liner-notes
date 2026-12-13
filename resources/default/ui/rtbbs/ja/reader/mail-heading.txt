@@ -1,0 +1,2 @@
+メール ${ITEM_ID}  差出人:${ROW_AUTHOR} 宛先:${ROW_RECIPIENT} 既読:${ROW_READ_VALUE} 返信元:${ROW_PARENT_ID}
+題名: ${ITEM_TITLE}

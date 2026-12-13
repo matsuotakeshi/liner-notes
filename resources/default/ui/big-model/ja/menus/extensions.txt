@@ -1,0 +1,7 @@
+BIG-Model | Liner Notes拡張
+@RULE@
+TALK   一行会議@COL 16:33@| GAMES  ゲーム
+DRAFT  下書き@COL 16:33@| 0      戻る
+@IF IS_ADMIN@MANAGE  管理
+@ELSE@@IF IS_SIGOP@MANAGE  管理
+@ENDIF@@ENDIF@

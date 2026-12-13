@@ -1,0 +1,13 @@
+
+# Operation notices
+GUIDE_BIG_EMPTY_PAGE=No visible articles on this page.
+GUIDE_BIG_EXPLORE=BIG-Model | Unread exploration
+GUIDE_BIG_HEADLINES=BIG-Model | New headlines
+GUIDE_BIG_NEXT_PAGE=L shows the next page.
+GUIDE_BIG_PAGE_UNAVAILABLE=Article page unavailable.
+GUIDE_BIG_RESERVED=This original service is unavailable.
+GUIDE_BIG_ROOT=BIG-Model | Root SIG
+GUIDE_BIG_SCAN_ALL=All accessible SIGs
+GUIDE_BIG_SCAN_BOARD=Current board
+GUIDE_BIG_SCAN_PAUSE=Q: suspend / N resume at BIG>
+GUIDE_BIG_SCAN_TREE=Current SIG and its boards

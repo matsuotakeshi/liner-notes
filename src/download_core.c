@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <time.h>
 #define TICKETS 1024
-typedef struct { char token[33],subject[80],protocol[12];uint32_t file,size,received;uint64_t at;unsigned char hash[32]; } Ticket;
+typedef struct { char token[33],subject[80],protocol[12];uint32_t file,size,received;uint64_t at;unsigned char hash[32];int recorded; } Ticket;
 static Ticket tickets[TICKETS];
 static int (*current_guard)(void *);static void *guard_context;
 void downloads_guard(int (*guard)(void *),void *context) { current_guard=guard;guard_context=context; }
@@ -86,9 +86,15 @@ DownloadOutcome download_core_finish(Vault *v,const Principal *p,const char *tok
     status=current(v,p,t);if(status!=DOWNLOAD_OK)return status;
     if(!digest->valid || memcmp(digest->bytes,t->hash,32) || t->received!=t->size)return DOWNLOAD_INVALID;
     if(current_guard && !current_guard(guard_context))return DOWNLOAD_DENIED;
-    DownloadReceipt receipt={0};receipt.file=t->file;receipt.size=t->size;
-    strcpy(receipt.subject,p->subject);strcpy(receipt.token,t->token);strcpy(receipt.protocol,t->protocol);
-    if(!download_repository_commit(v,&receipt))return DOWNLOAD_STORAGE;
+    /* A retention failure leaves the durable receipt intact. Retry only the
+     * cleanup, even if another request has since rotated the history. */
+    if(!t->recorded) {
+        DownloadReceipt receipt={0};receipt.file=t->file;receipt.size=t->size;
+        strcpy(receipt.subject,p->subject);strcpy(receipt.token,t->token);strcpy(receipt.protocol,t->protocol);
+        if(!download_repository_append(&receipt))return DOWNLOAD_STORAGE;
+        t->recorded=1;
+    }
+    if(!downloads_prune(v))return DOWNLOAD_STORAGE;
     out->file=t->file;memset(t,0,sizeof(*t));return DOWNLOAD_OK;
 }
 DownloadOutcome download_core_abort(const Principal *p,const char *token) {

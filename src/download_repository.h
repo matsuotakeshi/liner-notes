@@ -14,7 +14,7 @@ void download_repository_close(void);
 int download_repository_ready(void);
 size_t download_repository_count(void);
 int download_repository_get(size_t,DownloadReceipt *);
-/* Existing append/apply/prune sequence; failure may follow a committed append.
- * Caller must not claim rollback or clear the ticket on such a failure. */
-int download_repository_commit(Vault *,const DownloadReceipt *);
+/* The serialized worker marks its ticket recorded as soon as append succeeds.
+ * Retention is a separate operation and cannot roll back the receipt. */
+int download_repository_append(const DownloadReceipt *);
 #endif

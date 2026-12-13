@@ -1,0 +1,6 @@
+端末／会員設定
+  LANG TAG         表示言語@COL 40:79@  SIZE COLS ROWS   端末サイズ
+  PAGER ON|OFF     ページ停止@COL 40:79@  ANSI ON|OFF      ANSI見出し
+  MENU FULL|QUIET  メニュー表示量@COL 40:79@  SAVE / LOAD      端末設定保存／読込
+  PROF             プロフィール@COL 40:79@  PASS             パスワード
+  PROTOCOL         転送方式@COL 40:79@  CALL / /         電報設定／主メニュー

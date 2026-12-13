@@ -45,7 +45,7 @@ static int features_import(const char *base) {
         sqlite3_stmt *attach=feature_stmt("ATTACH DATABASE ? AS legacy");if(!attach)return 0;sqlite3_bind_text(attach,1,path,-1,SQLITE_STATIC);int ok=sqlite3_step(attach)==SQLITE_DONE;sqlite3_finalize(attach);if(!ok)return 0;
     }
     if(!feature_exec("BEGIN IMMEDIATE"))return 0;
-    const char *tables[]={"board_deletions","ui_preferences","menu_preferences","guest_boards","news_scoped","news","delegated","group_moves","applications","link_articles","mmm_board_labels","mmm_scanlist","mmm_scan_rules","big_model_scanlist","wwiv_scanlist","erika_scanlist","mmm_signatures","conference_rooms","conference_lines","conference_read","topic_lines","topic_read","wani_board_views","wani_subscriptions","net_cock_mode","net_cock_subscriptions"};int ok=1;
+    const char *tables[]={"board_deletions","ui_preferences","display_languages","terminal_charsets","menu_preferences","guest_boards","news_scoped","news","delegated","group_moves","applications","link_articles","mmm_board_labels","mmm_scanlist","mmm_scan_rules","big_model_scanlist","wwiv_scanlist","erika_scanlist","mmm_signatures","conference_rooms","conference_lines","conference_read","topic_lines","topic_read","wani_board_views","wani_subscriptions","net_cock_mode","net_cock_subscriptions"};int ok=1;
     for(unsigned i=0;legacy && ok && i<sizeof(tables)/sizeof(*tables);i++) {
         sqlite3_stmt *q=feature_stmt("SELECT 1 FROM legacy.sqlite_master WHERE type='table' AND name=?");if(!q) { ok=0;break; }sqlite3_bind_text(q,1,tables[i],-1,SQLITE_STATIC);int present=sqlite3_step(q)==SQLITE_ROW;sqlite3_finalize(q);
         if(present) { char command[256];snprintf(command,sizeof(command),"INSERT OR IGNORE INTO %s SELECT * FROM legacy.%s",tables[i],tables[i]);ok=feature_exec(command); }
@@ -64,7 +64,7 @@ static int features_open(const char *base) {
     if(!storage_database() && chmod(path,0600))return 0;
 #endif
     sqlite3_busy_timeout(features_db,5000);
-    return feature_exec(storage_database()?"PRAGMA journal_mode=WAL":"PRAGMA journal_mode=DELETE") && feature_exec("PRAGMA synchronous=FULL;CREATE TABLE IF NOT EXISTS board_deletions(board INTEGER PRIMARY KEY,actor INTEGER,depth INTEGER,done INTEGER);CREATE TABLE IF NOT EXISTS menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE IF NOT EXISTS guest_boards(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE IF NOT EXISTS news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));CREATE TABLE IF NOT EXISTS news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE IF NOT EXISTS delegated(board INTEGER,gid INTEGER,PRIMARY KEY(board,gid));CREATE TABLE IF NOT EXISTS group_moves(board INTEGER PRIMARY KEY,actor INTEGER,source INTEGER,destination INTEGER,done INTEGER);CREATE TABLE IF NOT EXISTS applications(user INTEGER,field TEXT,value TEXT,PRIMARY KEY(user,field));") && feature_exec(UI_PREFERENCE_SCHEMA) && feature_exec(MMM_NOTES_SCHEMA) && feature_exec(WANI_SETTINGS_SCHEMA) && feature_exec(NET_COCK_SCHEMA) && feature_exec(LINK_ARTICLES_SCHEMA) && conference_schema(features_db) && features_import(base) && catalog_group_repository_recover() && delete_recover();
+    return feature_exec(storage_database()?"PRAGMA journal_mode=WAL":"PRAGMA journal_mode=DELETE") && feature_exec("PRAGMA synchronous=FULL;CREATE TABLE IF NOT EXISTS board_deletions(board INTEGER PRIMARY KEY,actor INTEGER,depth INTEGER,done INTEGER);CREATE TABLE IF NOT EXISTS menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE IF NOT EXISTS guest_boards(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE IF NOT EXISTS news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));CREATE TABLE IF NOT EXISTS news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE IF NOT EXISTS delegated(board INTEGER,gid INTEGER,PRIMARY KEY(board,gid));CREATE TABLE IF NOT EXISTS group_moves(board INTEGER PRIMARY KEY,actor INTEGER,source INTEGER,destination INTEGER,done INTEGER);CREATE TABLE IF NOT EXISTS applications(user INTEGER,field TEXT,value TEXT,PRIMARY KEY(user,field));") && feature_exec(UI_PREFERENCE_SCHEMA) && feature_exec(MEMBER_LOCALE_SCHEMA) && feature_exec(MEMBER_THEME_SCHEMA) && feature_exec(MEMBER_CHARSET_SCHEMA) && feature_exec(MMM_NOTES_SCHEMA) && feature_exec(WANI_SETTINGS_SCHEMA) && feature_exec(NET_COCK_SCHEMA) && feature_exec(LINK_ARTICLES_SCHEMA) && conference_schema(features_db) && features_import(base) && catalog_group_repository_recover() && delete_recover();
 }
 int application_repository_load(uint32_t user,ApplicationNotes *out) {
     if(!out)return 0;
@@ -131,10 +131,15 @@ static void catalog_group_execute(const BoardRequest *q,BoardResult *r) {
     CatalogGroupOutcome result=q->action=='G'?catalog_group_delegate(&actor,q->number,q->cursor):
         catalog_group_move(&actor,q->number,q->cursor,q->audit_actor,&change);
     if(result!=GROUP_CORE_OK) { catalog_group_result(result,r);return; }
-    if(q->action=='G') { strcpy(r->text,"SIGOP GROUP SAVED\r\n");return; }
+    if(q->action=='G') {
+        r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP,q->number,q->cursor};
+        strcpy(r->text,"SIGOP GROUP SAVED\r\n");return;
+    }
     for(uint32_t u=1;u<=change.through;u++)vault_worker_account(u,moderation_epoch(u));
     r->all_accounts_changed=1;r->board_refresh=1;r->password_changed=1;
-    r->account_epoch=change.actor_epoch;strcpy(r->text,"BOARD GROUP MOVED\r\n");
+    r->account_epoch=change.actor_epoch;
+    r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP,q->number,q->audit_actor};
+    strcpy(r->text,"BOARD GROUP MOVED\r\n");
 }
 static void article_management_result(ArticleOutcome result,BoardResult *r) {
     switch(result) {
@@ -216,7 +221,11 @@ static void advanced_execute(const BoardRequest *q,BoardResult *r) {
         ApplicationNoteField field=!strcmp(q->title,"FROMBBS")?APPLICATION_FROM_BBS:
                                    !strcmp(q->title,"SYSOPNOTE")?APPLICATION_SYSOP_NOTE:(ApplicationNoteField)-1;
         MemberOutcome result=member_core_application_set(&actor,q->number,field,q->body);
-        if(result!=MEMBER_CORE_OK)member_result(result,r);else strcpy(r->text,"APPLICATION SAVED\r\n");
+        if(result!=MEMBER_CORE_OK)member_result(result,r);
+        else {
+            r->setting_display=(SettingDisplayResult){SETTING_DISPLAY_APPLICATION,q->number,0};
+            strcpy(r->text,"APPLICATION SAVED\r\n");
+        }
         return;
     }
 invalid:(r->feedback.failed=1,strcpy(r->text,"ERR command\r\n"));return;

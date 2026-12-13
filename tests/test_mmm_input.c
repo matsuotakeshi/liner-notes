@@ -20,7 +20,8 @@ int main(void) {
     assert(wire.command==MASH_WIRE && !strcmp(wire.argument,"12 Keep My Case"));
     assert(mash_parse("!uname -a").command==MASH_UNKNOWN);
     assert(mash_parse("SETUP -?").command==MASH_SETUP);
-    assert(!strcmp(mash_parse("  readnews -?").usage,"readnews [-n]"));
+    MashInput news=mash_parse("  readnews -?");
+    assert(news.command==MASH_NEWS && !strcmp(news.argument,"-?"));
     assert(mash_parse("readnew -n").command==MASH_UNKNOWN);
     assert(!strcmp(mash_menu_command(0,3),"setup"));
     assert(!strcmp(mash_menu_command(0,12),"readnews -n"));

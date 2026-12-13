@@ -1,0 +1,12 @@
+KTBBS | ファイル
+[一覧・検索]
+  L                一覧@COL 40:79@  S                検索
+  N                新着ファイル@COL 40:79@  H                案内
+  0                戻る
+
+[転送方式]
+  X                XMODEM@COL 40:79@  Y                YMODEM
+  Z                ZMODEM@COL 40:79@  M                M-LINK
+
+[送受信]
+  D                取得@COL 40:79@  U                登録

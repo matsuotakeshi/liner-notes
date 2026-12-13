@@ -13,6 +13,7 @@
 #include "session_internal.h"
 #include "registration_policy.h"
 #include "menu.h"
+#include "session_display.h"
 #include "chat.h"
 #include "date_filter.h"
 #include <stdio.h>
@@ -20,6 +21,8 @@
 #include <stdlib.h>
 #include <limits.h>
 #include <openssl/crypto.h>
+
+static const char *const protocol_names[]={"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};
 
 static void classic_run(Session *s,const char *text);
 static void classic_ask(Session *s,int input,MessageId message);
@@ -31,7 +34,31 @@ static void classic_run(Session *s,const char *text) {
 }
 
 static void classic_ask(Session *s,int input,MessageId message) {
-    rtbbs(s)->presentation.classic_input=input;session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
+    static const DisplayScreen screens[]={
+        [CI_HEADER]=DISPLAY_EDIT_ARTICLE_HEADER, [CI_OWNER]=DISPLAY_EDIT_ARTICLE_OWNER,
+        [CI_TITLE]=DISPLAY_EDIT_ARTICLE_TITLE, [CI_WITHDRAW]=DISPLAY_WITHDRAW_CONFIRM,
+        [CI_EXIT]=DISPLAY_EXIT_CONFIRM, [CI_DATE]=DISPLAY_DIALOG_NEWS_DATE,
+        [CI_AUTHOR]=DISPLAY_DIALOG_AUTHOR, [CI_HANDLE]=DISPLAY_DIALOG_HANDLE,
+        [CI_PROFILE]=DISPLAY_DIALOG_PROFILE, [CI_MEMO]=DISPLAY_DIALOG_MEMO,
+        [CI_EDITOR]=DISPLAY_DIALOG_EDITOR_MODE, [CI_MENUMODE]=DISPLAY_DIALOG_MENU_MODE,
+        [CI_ROWS]=DISPLAY_DIALOG_PAGE_ROWS
+    };
+    rtbbs(s)->presentation.classic_input=input;
+    const DisplayScreen screen=(unsigned)input<sizeof(screens)/sizeof(*screens)?screens[input]:DISPLAY_BANNER;
+    const int article=screen==DISPLAY_EDIT_ARTICLE_HEADER || screen==DISPLAY_EDIT_ARTICLE_OWNER ||
+                      screen==DISPLAY_EDIT_ARTICLE_TITLE || screen==DISPLAY_WITHDRAW_CONFIRM;
+    const DisplayListRow row={.id=rtbbs(s)->presentation.classic_id};
+    const DisplayMenuView view={.row=article?&row:NULL};
+    if(session_rtbbs_display_available(s)) {
+        if(screen==DISPLAY_DIALOG_NEWS_DATE && rtbbs(s)->mail_state.mail_mode &&
+           session_display_emit(s,DISPLAY_RTBBS_MAIL_DATE))return;
+        if(screen && session_display_emit_menu(s,screen,&view))return;
+        rtbbs(s)->presentation.classic_input=0;
+        session_display_unavailable(s);
+        session_impl_prompt(s);
+        return;
+    }
+    session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,message));
 }
 
 static void classic_read(Session *s,int descending,uint32_t distance,int repeat) {
@@ -44,12 +71,15 @@ static void classic_read(Session *s,int descending,uint32_t distance,int repeat)
     ReaderPosition next=rtbbs(s)->mail_state.mail_mode?mail_navigation_move(&rtbbs(s)->mail_state.mail,move,descending,distance):reader_move(move,current,descending,distance);
     q.cursor=next.cursor;
     if(!q.cursor) { session_impl_emit(s,"SCAN END\r\n");session_impl_prompt(s);return; }
-    rtbbs(s)->presentation.classic_direction=descending;session_impl_submit(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }
+    rtbbs(s)->presentation.classic_direction=descending;session_rtbbs_submit_scan(s,&q);if(s->core.pending) { rtbbs(s)->reading.scan=q;rtbbs(s)->reading.reader.active=1; }
 }
 
 static void profile_fields(Session *s,int search) {
-    char text[96];for(unsigned i=0;i<profile_form_count(search);i++) { snprintf(text,sizeof(text),"%u: %s\r\n",i+1,profile_form_field(i));session_impl_queue_text(s,text); }
-    rtbbs(s)->presentation.classic_input=search?CI_SEARCH_FIELD:CI_PROF_FIELD;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"項目番号 (0:戻る) > ":"Field (0:back) > ");
+    for(unsigned i=0;i<profile_form_count(search);i++) {
+        DisplayListRow row={.number=i+1,.title=profile_form_field(i)};
+        session_display_menu_or_notice(s,DISPLAY_PROFILE_FIELD_ROW,&(DisplayMenuView){.row=&row});
+    }
+    rtbbs(s)->presentation.classic_input=search?CI_SEARCH_FIELD:CI_PROF_FIELD;session_display_menu_or_notice(s,DISPLAY_PROFILE_FIELD_INPUT,NULL);
 }
 
 int session_impl_classic_input(Session *s,const char *line) {
@@ -58,7 +88,7 @@ int session_impl_classic_input(Session *s,const char *line) {
     if(!strcmp(line,"/CANCEL")) { rtbbs(s)->files.batch_screen=0;rtbbs(s)->files.file_selected=0;rtbbs(s)->reading.profile_walk.active=0;session_impl_emit(s,"CANCELLED\r\n");session_impl_prompt(s);return 1; }
     if(mode==CI_PROF_TARGET) {
         const char *end;uint32_t target=0;
-        if(*line && (!session_impl_number_arg(line,&target,&end) || *end)) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > ");return 1; }
+        if(*line && (!session_impl_number_arg(line,&target,&end) || *end)) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_display_menu_or_notice(s,DISPLAY_PROFILE_TARGET_INPUT,NULL);return 1; }
         profile_form_target(&rtbbs(s)->reading.profile_form,target);profile_fields(s,0);return 1;
     }
     if(mode==CI_PROF_NEXT) {
@@ -70,8 +100,8 @@ int session_impl_classic_input(Session *s,const char *line) {
     }
     if(mode==CI_FILE_ACTION) {
         if(!strcmp(line,"0")) { rtbbs(s)->files.file_selected=0;session_impl_prompt(s);return 1; }
-        if(!strcmp(line,"E")) { rtbbs(s)->presentation.classic_input=CI_FILE_DESC;session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"説明 > ":"Description > ");return 1; }
-        if(!strcmp(line,"K")) { rtbbs(s)->presentation.classic_input=CI_FILE_DELETE;session_impl_queue_text(s,"DELETE? Y/N > ");return 1; }
+        if(!strcmp(line,"E")) { session_rtbbs_file_prompt(s,CI_FILE_DESC);return 1; }
+        if(!strcmp(line,"K")) { session_rtbbs_file_prompt(s,CI_FILE_DELETE);return 1; }
         if(!strcmp(line,"B"))snprintf(text,sizeof(text),"BATCH ADD %u",rtbbs(s)->files.file_selected);
         else if(!strcmp(line,"T"))snprintf(text,sizeof(text),"FILETYPE %u",rtbbs(s)->files.file_selected);
         else { const char *keys="SCXYGZM";const char *key=strchr(keys,*line);if(!*line || line[1] || !key) { rtbbs(s)->presentation.classic_input=CI_FILE_ACTION;session_impl_prompt(s);return 1; }
@@ -84,7 +114,7 @@ int session_impl_classic_input(Session *s,const char *line) {
         if(!strcmp(line,"0")) { session_impl_prompt(s);return 1; }uint32_t field;const char *end;
         if(!session_impl_number_arg(line,&field,&end) || *end || !profile_form_select(&rtbbs(s)->reading.profile_form,mode==CI_SEARCH_FIELD,field)) { profile_fields(s,mode==CI_SEARCH_FIELD);return 1; }
         rtbbs(s)->presentation.classic_input=mode==CI_SEARCH_FIELD?CI_SEARCH_VALUE:CI_PROF_VALUE;
-        session_impl_queue_text(s,rtbbs(s)->presentation.ui.language==LANGUAGE_JA?"内容 > ":"Value > ");return 1;
+        session_display_menu_or_notice(s,DISPLAY_PROFILE_VALUE_INPUT,NULL);return 1;
     }
     if(mode==CI_PROF_VALUE || mode==CI_SEARCH_VALUE) {
         ProfileFormRequest request=profile_form_request(&rtbbs(s)->reading.profile_form,mode==CI_SEARCH_VALUE);
@@ -95,32 +125,31 @@ int session_impl_classic_input(Session *s,const char *line) {
     }
     if(mode==CI_BATCH_CLEAR) { if(!strcmp(line,"Y") || !strcmp(line,"y"))classic_run(s,"BATCH CLEAR");else session_impl_prompt(s);return 1; }
     if(mode==CI_PROTOCOL || mode==CI_SEND_PROTOCOL) {
-        const char *names[]={"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};
         char protocol[32];snprintf(protocol,sizeof(protocol),"%s",line);for(char *p=protocol;*p;p++)if(*p>='a' && *p<='z')*p-=32;
-        if(*line) { unsigned selected=8;for(unsigned i=0;i<8;i++)if(!strcmp(protocol,names[i]) || (line[0]=='1'+(int)i && !line[1]))selected=i;
-            if(selected==8 || (s->connection.upload_batch && (selected==1 || selected>=5))) { classic_ask(s,mode,MSG_TRANSFER_PROTOCOL);return 1; }s->connection.transfer_protocol=selected; }
-        if(s->connection.upload_batch && (s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5)) { classic_ask(s,mode,MSG_TRANSFER_PROTOCOL);return 1; }
+        if(*line) { unsigned selected=8;for(unsigned i=0;i<8;i++)if(!strcmp(protocol,protocol_names[i]) || (line[0]=='1'+(int)i && !line[1]))selected=i;
+            if(selected==8 || (s->connection.upload_batch && (selected==1 || selected>=5))) { session_rtbbs_file_prompt(s,mode);return 1; }s->connection.transfer_protocol=selected; }
+        if(s->connection.upload_batch && (s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5)) { session_rtbbs_file_prompt(s,mode);return 1; }
         if(mode==CI_SEND_PROTOCOL) { classic_run(s,"BATCH SEND");return 1; }
-        classic_ask(s,CI_UPLOAD,MSG_CLASSIC_UPLOAD);return 1;
+        session_rtbbs_file_prompt(s,CI_UPLOAD);return 1;
     }
     if(mode==CI_FILENAME) {
-        if(!*line || strlen(line)>100 || strpbrk(line,"/\\:|") || !session_impl_safe_text(line) || !strcmp(line,".") || !strcmp(line,"..")) { classic_ask(s,CI_FILENAME,MSG_TRANSFER_FILENAME);return 1; }
-        strcpy(s->connection.upload_filename,line);classic_ask(s,CI_FILESIZE,MSG_TRANSFER_SIZE);return 1;
+        if(!*line || strlen(line)>100 || strpbrk(line,"/\\:|") || !session_impl_safe_text(line) || !strcmp(line,".") || !strcmp(line,"..")) { session_rtbbs_file_prompt(s,CI_FILENAME);return 1; }
+        strcpy(s->connection.upload_filename,line);session_rtbbs_file_prompt(s,CI_FILESIZE);return 1;
     }
     if(mode==CI_FILESIZE) {
-        uint32_t bytes;const char *tail;if((!strcmp(line,"0")?(bytes=0,tail=line+1,0):!session_impl_number_arg(line,&bytes,&tail)) || *tail || bytes>ln_limit("FILE",1073741824u)) { classic_ask(s,CI_FILESIZE,MSG_TRANSFER_SIZE);return 1; }
+        uint32_t bytes;const char *tail;if((!strcmp(line,"0")?(bytes=0,tail=line+1,0):!session_impl_number_arg(line,&bytes,&tail)) || *tail || bytes>ln_limit("FILE",1073741824u)) { session_rtbbs_file_prompt(s,CI_FILESIZE);return 1; }
         snprintf(text,sizeof(text),"UPLOAD %s|%s|%u|%s",vault_navigation_path(&rtbbs(s)->files.vault),s->connection.upload_filename,bytes,s->connection.upload_description);classic_run(s,text);return 1;
     }
     if(mode==CI_BATCH) {
-        if(!strcmp(line,"1"))classic_ask(s,CI_BATCH_ADD,MSG_TRANSFER_ID);
-        else if(!strcmp(line,"2"))classic_ask(s,CI_BATCH_REMOVE,MSG_TRANSFER_ID);
-        else if(!strcmp(line,"3"))classic_ask(s,CI_BATCH_MATCH,MSG_TRANSFER_MATCH);
+        if(!strcmp(line,"1"))session_rtbbs_file_prompt(s,CI_BATCH_ADD);
+        else if(!strcmp(line,"2"))session_rtbbs_file_prompt(s,CI_BATCH_REMOVE);
+        else if(!strcmp(line,"3"))session_rtbbs_file_prompt(s,CI_BATCH_MATCH);
         else if(!strcmp(line,"4") || !strcmp(line,"L"))classic_run(s,"BATCH LIST");
-        else if(!strcmp(line,"5") || !strcmp(line,"C")) { rtbbs(s)->presentation.classic_input=CI_BATCH_CLEAR;session_impl_queue_text(s,"CLEAR? Y/N > "); }
-        else if(!strcmp(line,"6") || !strcmp(line,"D")) { s->connection.upload_batch=1;classic_ask(s,CI_SEND_PROTOCOL,MSG_TRANSFER_PROTOCOL); }
-        else if(!strcmp(line,"M")) { rtbbs(s)->presentation.classic_input=CI_BATCH_COPY;session_impl_queue_text(s,"Destination board (Enter:current) > "); }
+        else if(!strcmp(line,"5") || !strcmp(line,"C")) session_rtbbs_file_prompt(s,CI_BATCH_CLEAR);
+        else if(!strcmp(line,"6") || !strcmp(line,"D")) { s->connection.upload_batch=1;session_rtbbs_file_prompt(s,CI_SEND_PROTOCOL); }
+        else if(!strcmp(line,"M")) session_rtbbs_file_prompt(s,CI_BATCH_COPY);
         else if(!strcmp(line,"0")) { rtbbs(s)->files.batch_screen=0;session_impl_prompt(s); }
-        else classic_ask(s,CI_BATCH,MSG_TRANSFER_BATCH);
+        else session_rtbbs_file_prompt(s,CI_BATCH);
         return 1;
     }
     if(mode==CI_BATCH_ADD || mode==CI_BATCH_REMOVE || mode==CI_BATCH_MATCH) {
@@ -148,9 +177,9 @@ int session_impl_classic_input(Session *s,const char *line) {
     } else if(mode==CI_FILEINFO)snprintf(text,sizeof(text),"FILEBOARDINFO %s",*line?line:"-");
     else if(mode==CI_DOWNLOAD)snprintf(text,sizeof(text),"DOWNLOAD %s",line);
     else if(mode==CI_UPLOAD) {
-        if(strlen(line)>240 || !session_impl_safe_text(line) || strchr(line,'|')) { classic_ask(s,CI_UPLOAD,MSG_CLASSIC_UPLOAD);return 1; }
+        if(strlen(line)>240 || !session_impl_safe_text(line) || strchr(line,'|')) { session_rtbbs_file_prompt(s,CI_UPLOAD);return 1; }
         strcpy(s->connection.upload_description,line);
-        if(s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5) { classic_ask(s,CI_FILENAME,MSG_TRANSFER_FILENAME);return 1; }
+        if(s->connection.transfer_protocol==1 || s->connection.transfer_protocol>=5) { session_rtbbs_file_prompt(s,CI_FILENAME);return 1; }
         snprintf(text,sizeof(text),"%s %s|%s",s->connection.upload_batch?"UPLOADBATCH":"UPLOAD",vault_navigation_path(&rtbbs(s)->files.vault),line);
     }
     else if(mode==CI_AUTHOR)snprintf(text,sizeof(text),"FIND HERE %s *",line);
@@ -187,7 +216,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         if(!strcmp(line,"REGISTER") || !strcmp(line,"LOGIN")) {
             if(s->core.user)session_impl_emit(s,"ERR logout first\r\n");
             else if(!s->core.member_mode)session_impl_emit(s,"ERR members disabled\r\n");
-            else if(*line=='R' && members_auto_ids()) { classic_run(s,"REGISTER auto");return 1; }
+            else if(*line=='R' && (members_auto_ids() || members_registration_mode()==2)) session_rtbbs_command(s,"REGISTER");
             else rtbbs(s)->presentation.ui.input=*line=='R'?UI_REGISTER:UI_LOGIN;
             session_impl_prompt(s);return 1;
         }
@@ -224,11 +253,11 @@ int session_impl_classic_commands(Session *s,const char *line) {
         return 0;
     }
     if(rtbbs(s)->files.vault_mode) {
-        if(!strcmp(line,"N")) { classic_ask(s,CI_DATE,MSG_CLASSIC_DATE);return 1; }
-        if(!strcmp(line,"B")) { rtbbs(s)->files.batch_screen=1;rtbbs(s)->files.file_selected=0;classic_ask(s,CI_BATCH,MSG_TRANSFER_BATCH);return 1; }
+        if(!strcmp(line,"N")) { session_rtbbs_file_prompt(s,CI_DATE);return 1; }
+        if(!strcmp(line,"B")) { rtbbs(s)->files.batch_screen=1;rtbbs(s)->files.file_selected=0;session_rtbbs_file_prompt(s,CI_BATCH);return 1; }
         if(!strcmp(line,"I")) { char info[80];snprintf(info,sizeof(info),"FILEBOARDINFO %s",vault_navigation_path(&rtbbs(s)->files.vault));classic_run(s,info);return 1; }
-        if(!strcmp(line,"D")) { classic_ask(s,CI_DOWNLOAD,MSG_CLASSIC_DOWNLOAD);return 1; }
-        if(!strcmp(line,"U") || !strcmp(line,"UB")) { s->connection.upload_batch=!strcmp(line,"UB");classic_ask(s,CI_PROTOCOL,MSG_TRANSFER_PROTOCOL);return 1; }
+        if(!strcmp(line,"D")) { session_rtbbs_file_prompt(s,CI_DOWNLOAD);return 1; }
+        if(!strcmp(line,"U") || !strcmp(line,"UB")) { s->connection.upload_batch=!strcmp(line,"UB");session_rtbbs_file_prompt(s,CI_PROTOCOL);return 1; }
         if(!strcmp(line,"0") || !strcmp(line,"EXIT"))rtbbs(s)->presentation.classic_area=CM_MAIN;
         return 0;
     }
@@ -238,7 +267,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         if(!strcmp(line,"1")) { classic_ask(s,CI_EDITOR,MSG_CLASSIC_EDITOR);return 1; }
         if(!strcmp(line,"3")) { classic_ask(s,CI_MENUMODE,MSG_CLASSIC_MENUMODE);return 1; }
         if(!strcmp(line,"4")) { classic_ask(s,CI_ROWS,MSG_CLASSIC_ROWS);return 1; }
-        if(!strcmp(line,"2")) { session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_NO_ESC));session_impl_prompt(s);return 1; }
+        if(!strcmp(line,"2")) { session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_ESC_GUIDE,NULL);session_impl_prompt(s);return 1; }
     }
     if(!strcmp(line,"0")) {
         if(rtbbs(s)->presentation.classic_area==CM_BOARD && rtbbs(s)->presentation.ui.view==UI_ARTICLE)classic_run(s,"LIST");
@@ -286,9 +315,14 @@ int session_impl_classic_commands(Session *s,const char *line) {
         case 'T':action="TALK";break;case 'U':action="PROFILES";break;case 'W':action="ONLINE";break;
         case '\\':classic_ask(s,CI_MEMO,MSG_CLASSIC_MEMO);return 1;
         case '#':action="ACCOUNT";break;
-        case 'S':session_impl_queue_text(s,*site_text(0)?site_text(0):ui_text(&rtbbs(s)->presentation.ui,MSG_SITE_EMPTY));session_impl_prompt(s);return 1;
-        case 'V':session_impl_queue_text(s,LINER_VERSION_TEXT "\r\n");session_impl_prompt(s);return 1;
-        case 'X':session_impl_queue_text(s,ui_text(&rtbbs(s)->presentation.ui,MSG_CLASSIC_NO_GATEWAY));session_impl_prompt(s);return 1;
+        case 'S':
+            session_display_station(s,DISPLAY_SYSINFO,site_text(0));
+            session_impl_prompt(s);return 1;
+        case 'V':
+            session_display_menu_or_notice(s,DISPLAY_RUNTIME_VERSION,
+                &(DisplayMenuView){.row=&(DisplayListRow){.title=LINER_VERSION_TEXT}});
+            session_impl_prompt(s);return 1;
+        case 'X':session_display_menu_or_notice(s,DISPLAY_GUIDE_RT_GATEWAY_GUIDE,NULL);session_impl_prompt(s);return 1;
         }
     } else if(rtbbs(s)->presentation.classic_area==CM_BOARD) {
         switch(key) {
@@ -303,8 +337,17 @@ int session_impl_classic_commands(Session *s,const char *line) {
     } else if(rtbbs(s)->presentation.classic_area==CM_SETTINGS) {
         switch(key) {
         case 'D': {
-            char settings[512];snprintf(settings,sizeof(settings),"SETTINGS\r\nLANG %s / EDITOR %s / MENUMODE %s\r\nPAGER %s / SIZE %u x %u / TIMEZONE %s\r\nPROTOCOL %s / LINE NUMBERS %s\r\n",language_code(rtbbs(s)->presentation.ui.language),rtbbs(s)->editor.editor_line?"LINE":"BETA",rtbbs(s)->presentation.menu_mode==0?"BEGINNER":rtbbs(s)->presentation.menu_mode==2?"EXPERT":"STANDARD",rtbbs(s)->presentation.pager_enabled?"ON":"OFF",s->connection.columns,s->connection.rows,date_zone(),(const char *[]){"ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"}[s->connection.transfer_protocol],rtbbs(s)->editor.editor_numbers?"ON":"OFF");
-            session_impl_queue_text(s,settings);session_impl_show_menu(s,1);session_impl_prompt(s);return 1;
+            const unsigned index=s->connection.transfer_protocol;
+            const DisplayTransferView transfer={.protocol=index<sizeof(protocol_names)/sizeof(*protocol_names)?
+                                                          protocol_names[index]:NULL};
+            const DisplayMenuView view={
+                .menu_mode=rtbbs(s)->presentation.menu_mode==0?"BEGINNER":rtbbs(s)->presentation.menu_mode==2?"EXPERT":"STANDARD",
+                .line_editor=rtbbs(s)->editor.editor_line,.editor_numbers=rtbbs(s)->editor.editor_numbers,
+                .pager_enabled=rtbbs(s)->presentation.pager_enabled,.list={.timezone=date_zone()},
+                .term_columns=s->connection.columns,.term_rows=s->connection.rows,.transfer=&transfer
+            };
+            session_display_menu_or_notice(s,DISPLAY_RT_SETTINGS_SUMMARY,&view);
+            session_impl_show_menu(s,1);session_impl_prompt(s);return 1;
         }
         case 'P':action="PASSWD";break;
         case 'H':classic_ask(s,CI_HANDLE,MSG_CLASSIC_HANDLE);return 1;
@@ -313,7 +356,7 @@ int session_impl_classic_commands(Session *s,const char *line) {
         switch(key) {
         case 'L':action="PROFILES";break;case 'P':classic_ask(s,CI_PROFILE,MSG_CLASSIC_PROFILE);return 1;
         case 'S':profile_fields(s,1);return 1;
-        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(s->core.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_impl_queue_text(s,"Member ID (Enter:self) > "); }else profile_fields(s,0);return 1;
+        case 'W':action="BIOEDIT";break;case 'E':profile_form_target(&rtbbs(s)->reading.profile_form,0);if(s->core.admin) { rtbbs(s)->presentation.classic_input=CI_PROF_TARGET;session_display_menu_or_notice(s,DISPLAY_PROFILE_TARGET_INPUT,NULL); }else profile_fields(s,0);return 1;
         }
     }
     if(action)classic_run(s,action);

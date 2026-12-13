@@ -1,0 +1,4 @@
+NET-COCK | ログイン
+ID           会員IDでログイン
+@IF REGISTRATION_CLOSED@現在、入会受付を停止しています。@ELSE@@IF AUTO_ID@JOIN    入会@ELSE@JOIN name    入会@ENDIF@@ENDIF@
+?            操作案内

@@ -1,0 +1,1 @@
+書込 (Y/N/T/E/C/Q)> @IF IS_MEMBER@@ENDIF@

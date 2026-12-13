@@ -1,0 +1,4 @@
+  NUM             Select
+  L               More SIGs
+  0               Up or back
+  /               Main menu

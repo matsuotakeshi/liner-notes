@@ -1,0 +1,3 @@
+MMM / チャット
+/who~接続一覧~/wire ID TEXT~個別送信
+/leave~退出~?~ヘルプ

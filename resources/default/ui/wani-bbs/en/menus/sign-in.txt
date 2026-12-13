@@ -1,0 +1,2 @@
+WANI-BBS
+@IF REGISTRATION_CLOSED@LOGIN ID  Registration is closed.@ELSE@@IF AUTO_ID@  login ID     Sign in@COL 34@  register  Apply@ELSE@  login ID     Sign in@COL 34@  register ID  Apply@ENDIF@@ENDIF@

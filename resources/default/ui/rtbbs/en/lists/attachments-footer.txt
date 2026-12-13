@@ -1,0 +1,1 @@
+Next: MAIL FILES ${LIST_NEXT} (0 means end).

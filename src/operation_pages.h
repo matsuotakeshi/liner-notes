@@ -1,6 +1,7 @@
 #ifndef OPERATION_PAGES_H
 #define OPERATION_PAGES_H
 #include "article_core.h"
+#include "catalog_types.h"
 #include "mail_core.h"
 #include "member_core.h"
 #include "vault_query_core.h"
@@ -15,9 +16,14 @@
 typedef struct { unsigned count,next; ActivityGather rows[4]; } OperationGatherPage;
 #define OPERATION_FILE_TEXT_BYTES (VAULT_CHUNK * 8)
 typedef struct {
-    uint32_t id,next; size_t size;
+    uint32_t id,offset,next; size_t size;
     char text[OPERATION_FILE_TEXT_BYTES];
 } OperationFileText;
+typedef struct {
+    MailDraft draft;
+    /* Slots follow draft.attachments.ids. Zero ID means unavailable. */
+    MailFileInfo files[MAIL_ATTACH_MAX];
+} OperationMailDraft;
 /* Bounded, owned results copied only after Core authorization. No display-text
  * parsing, pointers into repositories, or extra unbounded body allocation. */
 typedef enum { OPERATION_PAGE_NONE,
@@ -51,10 +57,21 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_USERSTATS,
     OPERATION_PAGE_USERTABLE,
     OPERATION_PAGE_CONFERENCE,
-    OPERATION_PAGE_MMM_SCANLIST
+    OPERATION_PAGE_MMM_SCANLIST,
+    OPERATION_PAGE_FILE_BOARD_INFO,
+    OPERATION_PAGE_MAIL_DRAFT,
+    OPERATION_PAGE_BOARD_HISTORY,
+    OPERATION_PAGE_BOARD_SETTINGS,
+    OPERATION_PAGE_BOARD_ACCESS,
+    OPERATION_PAGE_BOARD_ROLES,
+    OPERATION_PAGE_MEMBER_DETAIL,
+    OPERATION_PAGE_BOARD_OPTIONS
 } OperationPageKind;
+/* Retain the successful vault selection alongside its authorized page. */
+typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
 typedef struct {
     OperationPageKind kind;
+    struct { VaultListingKind kind; char argument[130]; } vault;
     union {
         ArticlePage articles;
         ArticleTreePage tree;
@@ -64,6 +81,13 @@ typedef struct {
         ArticleAuditPage article_audit;
         MailPage mail;
         MailFilePage mail_files;
+        OperationMailDraft mail_draft;
+        CatalogRoles board_roles;
+        MemberSummary member;
+        CatalogConfig board_settings;
+        struct { uint32_t board;BoardPolicySettings settings; } board_options;
+        CatalogHistory board_history;
+        BoardAccessPage board_access;
         MemberPage members;
         MemberProfilePage profiles;
         MemberProfile profile;
@@ -71,6 +95,7 @@ typedef struct {
         VaultQueryDetail file_detail;
         OperationFileText file_text;
         VaultQueryBoards file_boards;
+        struct { VaultBoard board; int extended; } file_board_info;
         VaultQueryCategories file_categories;
         VaultQueryChildren file_children;
         VaultQueryAudit file_audit;

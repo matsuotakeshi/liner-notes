@@ -1,0 +1,67 @@
+#ifndef LINER_SESSION_DISPLAY_H
+#define LINER_SESSION_DISPLAY_H
+
+#include "session_ui.h"
+#include "ui.h"
+#include "display_resources.h"
+
+/* Configure once from Runtime before the event loop. */
+int session_display_configure(const SessionUiConfig *,const char *,const char *);
+void session_display_configure_stock(const char *program,int ansi);
+int session_display_prefer_panel(const Session *,DisplayScreen menu,DisplayScreen panel);
+int session_display_activity_page(Session *,const OperationPage *);
+int session_display_emit(Session *,DisplayScreen);
+void session_display_station(Session *,DisplayScreen,const char *legacy);
+int session_display_rtbbs_reply(void *,MessageId,const UiReplyData *,char *,size_t);
+void session_display_unavailable(Session *);
+void session_display_registration(Session *,const RegistrationReceipt *);
+void session_display_wrapped_menu(Session *,DisplayScreen,const DisplayMenuView *);
+void session_display_menu_or_notice(Session *,DisplayScreen,const DisplayMenuView *);
+int session_display_emit_menu(Session *,DisplayScreen,const DisplayMenuView *);
+int session_display_emit_doors(Session *,const DoorListing *,int with_heading);
+int session_display_emit_peers(Session *,const ChatPresenceRow *,size_t count,int numbered);
+int session_display_emit_admin_connections(Session *,const ConnectionSummary *,size_t count);
+void session_rtbbs_simple_notice(Session *,DisplayScreen,MessageId);
+int session_display_announcement(const Session *,MessageId,uint32_t,const char *,char *,size_t);
+int session_display_render_chat_event(Session *,const ChatEvent *,char *,size_t);
+int session_display_render_charset_notice(const Session *,DisplayScreen,const char *codec,char *,size_t);
+int session_display_terminal_notice(const Session *,SessionNotice,unsigned,uint64_t,uint64_t,char *,size_t);
+int session_display_runtime_notice(const Session *,SessionNotice,char *,size_t);
+int session_display_render_transfer(const Session *,DisplayScreen,const DisplayTransferView *,char *,size_t);
+int session_display_emit_transfer(Session *,DisplayScreen,const DisplayTransferView *);
+int session_display_transfer_progress(const Session *,unsigned percent,uint64_t bytes,uint64_t total,char *,size_t);
+DisplayScreen session_display_transfer_error(int recovery);
+
+enum { DISPLAY_LIST_MAX=8, DISPLAY_DIRECTORY_MAX=15 };
+typedef enum {
+    DISPLAY_BOARD_ROWS, DISPLAY_ARTICLE_ROWS, DISPLAY_TREE_ROWS, DISPLAY_SCAN_ROWS,
+    DISPLAY_MAIL_ROWS, DISPLAY_ATTACHMENT_ROWS, DISPLAY_FILE_ROWS, DISPLAY_DIRECTORY_ROWS,
+    DISPLAY_VAULT_BOARD_ROWS, DISPLAY_VAULT_CATEGORY_ROWS, DISPLAY_VAULT_EVENT_ROWS,
+    DISPLAY_BOARD_ACCESS_ROWS, DISPLAY_BOARD_HISTORY_ROWS, DISPLAY_ACTIVITY_LOG_ROWS, DISPLAY_ACTIVITY_TABLE_ROWS,
+    DISPLAY_DOWNLOAD_HISTORY_ROWS, DISPLAY_DOWNLOAD_STATS_ROWS, DISPLAY_MEMBER_ROWS, DISPLAY_AUDIT_ROWS
+} DisplayListKind;
+int session_display_render_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t,
+                                int ansi,char *,size_t);
+int session_display_emit_list(Session *,DisplayListKind,DisplayListView,const DisplayListRow *,size_t);
+int session_display_emit_boards(Session *,const ArticleBoardsPage *,uint32_t parent,int map);
+int session_display_render_menu(Session *,DisplayScreen,const DisplayMenuView *,int ansi,char *,size_t);
+void session_display_mail_rows(const MailPage *,DisplayListRow [DISPLAY_LIST_MAX]);
+void session_display_attachment_rows(const MailFilePage *,DisplayListRow [DISPLAY_LIST_MAX]);
+void session_display_vault_rows(const VaultQueryFiles *,DisplayListRow [DISPLAY_LIST_MAX]);
+int session_display_vault_detail(Session *,const VaultQueryDetail *,int ansi,char *,size_t);
+int session_display_render(Session *,DisplayScreen,int ansi,char *,size_t);
+int session_display_label(const Session *,DisplayScreen,char *,size_t);
+int session_display_render_help(Session *,DisplayScreen,int have_legacy,int explicit_legacy,int ansi,char *,size_t);
+int session_display_default_language(const char *,Language *,int allow_fallback);
+void session_display_init_language(Session *);
+void session_display_init_theme(Session *);
+void session_display_restore_theme(Session *,DisplayTheme);
+int session_display_default_theme(const char *);
+int session_display_theme_command(Session *,const char *);
+int session_display_choose_language(Session *,const char *,Language *);
+const char *session_display_language(const Session *,Language);
+int session_display_language_list(Session *,const char *);
+int session_display_language_save(Session *,const char *,Language);
+void session_display_restore_language(Session *,const char *,Language *);
+
+#endif

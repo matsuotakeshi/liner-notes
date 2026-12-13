@@ -1,0 +1,1 @@
+個別 #${TALK_TARGET}> @IF IS_MEMBER@@ENDIF@

@@ -1,0 +1,4 @@
+KTBBS | 端末設定
+  I                設定表示@COL 40:79@  lang TAG         表示言語
+  size COLS ROWS   端末サイズ@COL 40:79@  pager on|off     ページ停止
+  save             保存@COL 40:79@  0                戻る

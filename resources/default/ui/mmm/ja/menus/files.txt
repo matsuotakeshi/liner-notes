@@ -1,0 +1,11 @@
+MMM / ファイル保管庫
+  list             ファイル一覧@COL 40:79@  get ID           取得
+  dirs             ディレクトリ@COL 40:79@  put [text]       登録
+  cd PATH          移動@COL 40:79@  resume           転送再開
+  find PATTERN     検索@COL 40:79@  putbatch         一括登録
+  info ID          詳細@COL 40:79@  protocol [name]  転送方式
+  text ID          本文@COL 40:79@  unlock           ロック解除
+
+  add ID           一括に追加@COL 40:79@  batch            一括取得
+  clear            対象を消去@COL 40:79@  more             次ページ
+  .                上へ

@@ -1,0 +1,1 @@
+Clear buffer? [Y]/N (N appends) > @IF IS_MEMBER@@ENDIF@

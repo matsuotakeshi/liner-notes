@@ -74,7 +74,7 @@ def run(binary):
             os.chdir(old)
         print('PASS: default menus directory and backwards-compatible fallback when absent')
         # Optional RTBBS sections use the selected language, are loaded once,
-        # and fall back to compiled guidance when missing.
+        # and fall back to the standard legacy section when missing.
         en.write_bytes(b'Main external\n')
         section=folder/'settings-en.txt';section.write_bytes(b'Custom INSTALL 100%\n')
         s=Server(binary,p/'data',menu=True,menu_dir=folder,language='en');a=Menu(s.port)

@@ -1,0 +1,8 @@
+MMM / 通信環境設定
+size COL ROW~端末サイズ~profile [USER]~プロフィール
+lang ja|en~言語~set FIELD VALUE~項目変更
+save~保存~find TEXT~会員検索
+load~読込~ingroup GROUP~グループ検索
+-
+findfield FIELD TEXT~項目で検索~privacy FIELD MODE~公開範囲
+.~上へ~/~主メニュー

@@ -71,6 +71,47 @@ int main(void) {
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
+    sql(MEMBER_LOCALE_SCHEMA);
+    char tag[LOCALE_TAG_SIZE];
+    assert(member_settings_repository_language_get(1,tag) && !*tag);
+    assert(member_settings_repository_language_save(1,"de-AT"));
+    assert(!member_settings_repository_language_save(1,"de-at"));
+    assert(!member_settings_repository_language_save(1,"../en"));
+    assert(!member_settings_repository_language_save(0,"ja"));
+    assert(member_settings_repository_language_get(1,tag) && !strcmp(tag,"de-AT"));
+    assert(member_settings_repository_language_get(2,tag) && !*tag);
+
+    sql(MEMBER_CHARSET_SCHEMA);
+    TerminalEncoding encoding;
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
+    assert(member_settings_repository_charset_save(1,CHARSET_CP932));
+    assert(member_settings_repository_charset_save(2,CHARSET_UTF8));
+    assert(!member_settings_repository_charset_save(0,CHARSET_EUC_JP));
+    assert(!member_settings_repository_charset_save(1,CHARSET_COUNT));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
+    assert(member_settings_repository_charset_get(2,&encoding) && encoding==CHARSET_UTF8);
+    sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_charset_save(1,CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
+    sql("PRAGMA query_only=OFF");
+    assert(member_settings_repository_charset_save(1,CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
+
+    sql(MEMBER_THEME_SCHEMA);
+    DisplayTheme theme;
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_MONOCHROME));
+    assert(member_settings_repository_theme_save(2,DISPLAY_THEME_DEFAULT));
+    assert(!member_settings_repository_theme_save(0,DISPLAY_THEME_CONTRAST));
+    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_COUNT));
+    sql("PRAGMA query_only=ON");
+    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_MONOCHROME);
+    sql("PRAGMA query_only=OFF");
+    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_get(2,&theme) && theme==DISPLAY_THEME_DEFAULT);
+
     char profile[32];assert(member_settings_repository_ui_get(1,profile) && !*profile);
     assert(member_settings_repository_ui_save(1,"future-ui"));
     assert(member_settings_repository_ui_get(1,profile) && !strcmp(profile,"future-ui"));

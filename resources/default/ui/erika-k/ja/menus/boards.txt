@@ -1,0 +1,9 @@
+  Number          ボード／フォーラム選択
+  BJ #ID          永続ボードIDで開く
+  T / 00 / 0      選択中ボードの未読
+  Enter           上位へ
+  /               主メニュー
+  H / ?           ヘルプ
+@IF HAS_PARENT@BX: 親ボードの記事一覧
+@ENDIF@@IF HAS_MORE_ENTRIES@MORE: 次のボード一覧
+@ENDIF@

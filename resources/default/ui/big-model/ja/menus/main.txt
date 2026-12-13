@@ -1,0 +1,13 @@
+@STYLE TITLE@BIG-Model | 主メニュー@RESET@
+======================================
+  [B]  掲示板・SIG@IF HAS_CHAT@@COL 34@  [C]  チャット@ENDIF@
+  [E]  終了@COL 34@  [H]  ヘルプ
+@IF HAS_MAIL@  [M]  メールボックス@ENDIF@@COL 34@  [N]  新着記事探索
+  [O]  新着見出し@IF HAS_VAULT@@COL 34@  [P]  ファイル保管庫@ENDIF@
+@IF HAS_CHAT@  [T]  電報@ENDIF@@COL 34@  [U]  端末環境設定
+  [W]  接続者一覧@COL 34@  [X]  全SIG探索
+
+======================================
+Liner Notes拡張
+  +         拡張メニュー@COL 34@  TOPIC 短文伝言板
+  N resume  中断した探索を再開

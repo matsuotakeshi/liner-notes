@@ -1,0 +1,1 @@
+[続:Enter/止:Q/OFF]> @IF IS_MEMBER@@ENDIF@

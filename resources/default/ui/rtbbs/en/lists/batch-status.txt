@@ -1,0 +1,1 @@
+Selected ${LIST_ROW_COUNT} files: ${LIST_QUERY}
