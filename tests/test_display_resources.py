@@ -18,7 +18,7 @@ from test_board import Server, post
 from test_mail import listing as raw_mail, send as send_mail
 from test_mail_resources import MailConnector, files as raw_mail_files
 from test_members import PASSWORD, auth
-from test_runtime import Client as Raw
+from test_runtime import Client as Raw, test_wait_timeout
 from test_telnet import Client
 from test_terminal_menu_layout import cell_count, resize
 
@@ -553,10 +553,20 @@ def check_rtbbs_audit_and_scan(root):
     with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
                         menu=True, language="en", options=options)) as server, \
             closing(Client(server.port)) as reader, closing(Client(server.port)) as admin:
-        for client, user in ((reader, "reader"), (admin, "owner")):
+        # Finish negotiation on both peers before starting a secret dialogue.
+        for client in (reader, admin):
             client.until()
-            client.cmd("LOGIN " + user, b"> ")
-            client.cmd(password)
+        for client, user in ((reader, "reader"), (admin, "owner")):
+            client.cmd("LOGIN " + user, b"Password (8-128 bytes)> ")
+            previous = client.sock.gettimeout()
+            try:
+                client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 10))
+                result = client.cmd(password)
+            except TimeoutError:
+                raise AssertionError(f"audit login timeout, received={len(client.buf)}, state={client.state}") from None
+            finally:
+                client.sock.settimeout(previous)
+            assert b"[" + user.encode() + b" | " in result and password.encode() not in client.wire
         mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
         first = reader.cmd("MAIL SCAN ASC", mail)
         assert f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first, first
