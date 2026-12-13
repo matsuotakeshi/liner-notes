@@ -491,7 +491,10 @@ class Backend:
         # Same real runtime/clients/scenarios as the hosted fixture; only its
         # launch transport changes from Popen to a fresh confined systemd unit.
         port = self.fixture.port('liner_notes_port_t')
+        # systemd starts the runtime in the private data directory. Bind the
+        # fixture's labelled, read-only display tree for the post-Door menu.
         args = [binary, *kw['options'], '--menu', '--telnet', '--lang', kw['language'],
+                '--display-dir', str(self.base/'resources/default'),
                 str(port), str(store), str(kw['members'])]
         process = self.unit('bbs', args, 'liner_notes_t', directory=Path(store).parent)
         self.fixture.ready(port)

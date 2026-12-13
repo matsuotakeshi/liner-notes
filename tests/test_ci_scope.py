@@ -301,6 +301,8 @@ class WorkflowTests(unittest.TestCase):
         code = step['run'].split("python3 - <<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
         body = ast.parse(code).body
         scope = next(node for node in body if isinstance(node, ast.With))
+        self.assertEqual(ast.unparse(body[body.index(scope)-1]),
+                         "require_trusted_main(os.environ, os.environ['GITHUB_SHA'], head)")
         self.assertEqual(ast.unparse(scope.items[0].context_expr), "vm_scope('debian13')")
         self.assertIn('ci/debian-apparmor-acceptance.sh', ast.unparse(scope))
 

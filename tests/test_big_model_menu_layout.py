@@ -27,6 +27,15 @@ def login(stack, server, name, width=80, rows=24, language="en"):
     return client
 
 
+def toggle_expert(client):
+    # Saving the member setting is asynchronous. Do not repeat the toggle on
+    # timeout: the first write may already have committed.
+    try:
+        client.cmd("1", b"SETUP> ")
+    except TimeoutError:
+        raise AssertionError(f"expert toggle timeout, received={len(client.buf)}, state={client.state}") from None
+
+
 def run(binary, output, baseline):
     records = []
     with tempfile.TemporaryDirectory(prefix="ln-big-model-menu-") as temporary:
@@ -119,12 +128,12 @@ def run(binary, output, baseline):
                         capture("extensions", client.cmd("+", b"LINER> "))
                         client.cmd("0", MAIN)
                         client.cmd("U", b"SETUP> ")
-                        client.cmd("1", b"SETUP> ")
+                        toggle_expert(client)
                         quiet = capture("expert", client.cmd("0", MAIN))
                         assert b"BIG-Model |" not in quiet, quiet
                         capture("expert-help", client.cmd("H", MAIN))
                         client.cmd("U", b"SETUP> ")
-                        client.cmd("1", b"SETUP> ")
+                        toggle_expert(client)
 
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf8")

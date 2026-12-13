@@ -32,7 +32,7 @@ from check_display_payload import check_payload
 from freebsd_upgrade_root import write_door_fixture
 from freebsd_jail_samples import package_directories, rollback_samples
 from freebsd_jail_state import HOMES, private_state, fresh_install, directory_info
-from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin
+from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin, restore_fixture_ownership
 
 PHASE = 'admission'
 
@@ -405,8 +405,9 @@ print(json.dumps(result))
         PHASE = 'old-recovery'
         shutil.move(data, '/ci/new-data-retained')
         shutil.copytree(restored, data)
-        for item in [data, *data.rglob('*')]:
-            os.chown(item, account.pw_uid, account.pw_gid)
+        # Logical backup carries file contents. Preserve the administrator's
+        # secret owner separately; never hand the root-owned fixture to the BBS.
+        restore_fixture_ownership(data, (account.pw_uid, account.pw_gid), before_files)
         restore_old_package(pkg, metadata['version'], profile['old_version'])
         assert command([pkg, 'query', '%v', 'liner-notes']) == profile['old_version']
         service_check()

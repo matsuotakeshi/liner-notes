@@ -16,6 +16,18 @@ services=importlib.util.module_from_spec(spec);spec.loader.exec_module(services)
 
 
 class Units(unittest.TestCase):
+    def test_post_door_prompts_use_public_tree_outside_private_working_directory(self):
+        backend = Mock()
+        backend.base = Path('/fixture')
+        backend.fixture.port.return_value = 2023
+        data = backend.base/'data'
+        services.Backend.server(backend, str(backend.base/'runtime'), data/'notes',
+                                members=data/'members', language='en', options=[])
+        args = backend.unit.call_args.args[1]
+        self.assertEqual(backend.unit.call_args.kwargs['directory'], data)
+        self.assertEqual(Path(args[args.index('--display-dir')+1]), backend.base/'resources/default')
+        self.assertEqual(backend.unit.call_args.args[2], 'liner_notes_t')
+
     def test_native_vm_refuses_existing_inactive_identity(self):
         identity=Mock(BBS=20,BROKER=30,GAME=40,SLOT1=50,SLOT2=51)
         pwd=Mock();pwd.getpwuid.return_value=object()

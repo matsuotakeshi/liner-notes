@@ -1,5 +1,6 @@
 """Narrow DAC handling for disposable FreeBSD package fixtures only."""
 from pathlib import Path
+import os
 import stat
 
 
@@ -34,3 +35,13 @@ def repair_legacy_sbin(root):
     if mode not in (0o755, 0o555):
         raise ValueError('Unexpected public fixture directory mode')
     return []
+
+
+def restore_fixture_ownership(data, service_ids, protected):
+    """Reapply the pinned pre-upgrade owner of each protected fixture in this tree."""
+    for item in [data, *data.rglob('*')]:
+        mode = item.lstat().st_mode
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+            raise ValueError('Non-regular entry in restored fixture')
+        ids = protected[str(item)][:2] if str(item) in protected else service_ids
+        os.chown(item, *ids, follow_symlinks=False)
