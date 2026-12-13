@@ -37,7 +37,7 @@ LN-SV-035,ドキュメント,3局CDの旧計画と運用実績の記載差,P3,OP
 LN-SV-036,CI/CD,署名方式と候補のハッシュ照合,P1,RESOLVED,RESOLVED,署名manifestで候補と計画を照合。個々のRPMへの署名と同じものではない,,#6 #12 #246 #247 #287 #302,#2,,ci/deploy_release.py
 LN-SV-037,運用・配備,3局への承認付き段階更新,P1,RESOLVED,RESOLVED,単局・全局スコープとplan/applyジョブがあり、12月の公開runにapply成功あり。個々の障害経路の実証は別,,#1 #26 #215 #216 #228 #247 #302,#2,,.github/workflows/production-staged-update.yml
 LN-SV-038,バックアップ・復旧,ホストごとの旧版更新・非互換時の復元,P1,PARTIAL,TEST_PENDING,公開v0.77からの3保存方式をFreeBSD 15の旧pkg展開物とDebian 13・Rocky 10の試験用改訂で照合。,統合後のFreeBSD実pkg取引とLinuxのサービス・MAC適用下の復元を開始版・候補SHA・パッケージ別に照合する。,#11 #13 #26 #217 #246 #284 #286 #303,#2,e7af787 bca156c cd2cfef 43e8120 9f9c694 fca874f 28cd003,tests/test_installed_upgrade.py
-LN-SV-039,運用・配備,専用権限とGitHub Environmentの現行設定,P2,UNKNOWN,UNKNOWN,コード上の承認と対象照合を確認。公開run成功から現在の全ホストのsudo設定や全Environmentの実際値までは確認できない,既存の権限監査の証跡を管理者が照合。稼働局の変更・接続は別承認,#12 #26 #215 #216 #302,#2,,CI_CD.md
+LN-SV-039,運用・配備,専用権限とGitHub Environmentの現行設定,P2,UNKNOWN,UNKNOWN,2026年12月13日、GitHubの両環境はmain限定、必須承認者はオーナーのみ、管理者バイパス無効と確認。3局の実効権限は未確認。,GitHub側は確認済み。3局の配備専用アカウント、鍵の用途分離、実効sudo権限、固定ヘルパーの保護を監査記録で照合。本番照会は別承認。,#12 #26 #215 #216 #302 #303,#2,85c7e97,docs/development/core/PARTIAL_ACCEPTANCE.md
 LN-SV-040,局間通信,共有ボードの更新時プロトコル互換とヘルスチェック,P2,PARTIAL,TEST_PENDING,v0.77と開発版の隔離2局でプロトコル2の双方向投稿、返信、取り下げ、停止中の投稿と再同期を確認。,統合後に候補の対象版・プロトコル・局別の復旧試験と送受信記録を照合する。,#19 #26 #219 #228 #229 #303,#2,7e91f08 d8b30f2,tests/test_previous_release.py
 LN-SV-041,Solaris,SMFのOS再起動後の自動起動,P2,TEST_PENDING,TEST_PENDING,試験用FMRIのライフサイクルを検証。実際のOS再起動は未検証と現行マニュアルに明記,許可された隔離環境で再起動後の起動順・待受・設定保持を確認,#56 #181 #201,,,docs/manual/install-solaris.md
 LN-SV-042,Solaris,一般Door共通UIDの正式対応,P2,DEFERRED,DEFERRED,Solarisの一般Doorは従来方式。認証付きDoorの隔離試験とは異なる,共通UIDで他ゲームを巻き込まない回収が証明された時に見直す,#183 #253,,,docs/manual/external-games.md
@@ -61,11 +61,11 @@ LN-SV-059,局間通信,共有リンク履歴の物理回収,P2,RESOLVED,RESOLVED
 LN-SV-060,局間通信,新規局の署名付きスナップショット,P2,RESOLVED,RESOLVED,検証付きの初期取込と署名対象の切り分けが現行仕様にある,,,,,docs/manual/link-operations.md
 LN-SV-061,RTBBS,旧ゲートウェイ・DOS ESCモード,P3,OBSOLETE,OBSOLETE,旧接続先への中継とDOS ESCを互換対象にする合意は見つからない,,#116 #130 #131,,,src/locales/en.def
 LN-SV-062,MASH,公開局メニューの局固有11番とGateway,P3,OBSOLETE,OBSOLETE,11番は局固有で、網羅すべき共通サービスとは確定しない,,#211,,,docs/development/core/MASH_UI.md
-LN-SV-063,KTBBS,原版Door・一行会議との操作互換,P2,UNKNOWN,UNKNOWN,共通のDoor・一行会議に入口があるが原版との操作一致は未確認,比較できる原典または実端末ログを入手して範囲を限定する,#214 #254,,,docs/development/core/KTBBS_UI.md
-LN-SV-064,BIG-Model,BigMAP・旧クライアントの通信互換,P2,UNKNOWN,UNKNOWN,現行のTelnet UIと旧バイト列の互換を同一視できない,実例の入力・応答を比較し、確認できた組合せだけに絞る,#220 #256,,,docs/development/core/BIG_MODEL_UI.md
+LN-SV-063,KTBBS,原版Door・一行会議との操作互換,P2,UNKNOWN,DEFERRED,原版資料の収集を保留。現行のDoor・一行会議はLiner Notes拡張。,標準配布の説明か版を特定できる操作記録が得られたら、局独自の追加と分けて入口から復帰まで照合。,#214 #254 #303,,85c7e97,docs/development/core/KTBBS_UI.md
+LN-SV-064,BIG-Model,BigMAP・旧クライアントの通信互換,P2,UNKNOWN,DEFERRED,BigMAP等の旧クライアントと実行環境の確保を保留。現行Telnet画面だけでは通信互換を判定しない。,版と条件の分かる通信記録で送受信を比較。PC-98版自体は動作可能な実機か検証済みのエミュレータを確保してから照合。,#220 #256 #303,,85c7e97,docs/development/core/BIG_MODEL_UI.md
 LN-SV-065,BIG-Model,旧アンケート・SIG付属サービス,P2,DEFERRED,DEFERRED,SIG・電報・探索表はあるが原作の専用質問等を提供しない,各サービスの要否・保存方式を決めてから受付・表示を追加する,#220 #256,,,docs/development/core/BIG_MODEL_UI.md
 LN-SV-066,WANI-BBS,ノート開放・閉鎖と作成者限定の書き込み,P2,DEFERRED,DEFERRED,条件をローカルとリンクの双方で強制できるまで入口は保留,両経路で同じ許可と拒否になること,#221 #257,,,docs/development/core/WANI_BBS_UI.md
-LN-SV-067,WANI-BBS,DOS/V巡回の無停止出力・旧端末互換,P2,UNKNOWN,UNKNOWN,現在のfast系は新着一覧に入る。旧クライアントとの同等性は未検証,既読ポインタと出力中断を原典資料と照合する,#221 #257,,,docs/development/core/WANI_BBS_UI.md
+LN-SV-067,WANI-BBS,DOS/V巡回の無停止出力・旧端末互換,P2,UNKNOWN,RESOLVED,適用範囲を確定。DOS/V版CONTの無停止出力は非対応。現行は新着一覧で停止し、中断・再巡回・個別既読と基準更新をTelnetで確認。旧クライアント自体は未検証。,,#221 #257 #303,,0e89620 85c7e97,docs/development/core/WANI_BBS_REFERENCE.md
 LN-SV-068,NET-COCK,RNALLの旧メール管理・複数宛先,P2,DEFERRED,DEFERRED,記事連続表示とMREADはある。一括削除・旧配送状態は別,必要性の合意と、明示的な削除確認・宛先保護を必須とする,#224 #258,,,docs/development/core/NET_COCK_UI.md
 LN-SV-069,NET-COCK,チャットCSETと回線別表示,P2,DEFERRED,DEFERRED,番号を残し未対応と表示する。表示される項目数だけで機能実装済みとは言えない,原典・互換実装の差を確認して共通チャットの役割と分ける,#224 #258,,,src/session_net_cock.c
 LN-SV-070,VS,一行ボードとニュースポインタ,P2,DEFERRED,DEFERRED,一行会議とTOPICは使えるがVS固有ボードの購読・新着ではない,新しいボード種別、ACL、ニュースポインタの受入条件を合意する,#225 #226 #259,,,docs/development/core/VS_UI.md
@@ -83,5 +83,5 @@ LN-SV-081,絵理香K,JUNKの原版互換,P2,DEFERRED,DEFERRED,記録が不足し
 LN-SV-082,絵理香K,全員宛電報,P2,DEFERRED,DEFERRED,個別電報と受信拒否は実装済み。一斉配送は保留,受信拒否、上限、送信頻度を共通Coreで定義する,#272,,,src/session_erika_k.c
 LN-SV-083,絵理香K,複数リアルタイムチャット室,P2,DEFERRED,DEFERRED,既定室だけを提示。一行会議の部屋は目的が異なる,定員・入退室・配送・会話の分離を共通Coreで確認する,#272,,,docs/development/core/ERIKA_K_UI.md
 LN-SV-084,絵理香K,旧ASETの自動運転マクロ,P2,DEFERRED,DEFERRED,対象ボードの巡回設定はあるが不明な旧マクロは採用しない,原典の書式が判明してから互換性を再評価,#272,,,src/session_erika_k.c
-LN-SV-085,絵理香K,原典固有のエディタと旧版コマンド引数,P2,UNKNOWN,UNKNOWN,標準エディタで補完。原版資料を取得できるまで互換性は未確定,実ログの編集手順を確認し、現行HELPで独自補完を区別する,#272,,,docs/development/core/ERIKA_K_UI.md
+LN-SV-085,絵理香K,原典固有のエディタと旧版コマンド引数,P2,UNKNOWN,DEFERRED,原版資料の収集を保留。現行は標準エディタで補完。,Ver1.93の正式マニュアルか操作記録が得られたら、編集・保存・破棄と旧版コマンド引数を照合。,#272 #303,,85c7e97,docs/development/core/ERIKA_K_UI.md
 LN-SV-086,会員登録,局の自動採番と全UIの入会案内・発行ID通知,P1,IN_PROGRESS,TEST_PENDING,全10 UIとWebで自動発行を案内。承認前の拒否、承認後のMMM・MASH再ログイン、復元時の採番継続を確認。,統合後の各OSで確認。FreeBSD 15はv0.77実pkgの3段階の記録が必要。保存失敗の注入と実媒体障害は区別する。,#303,,2ec5ba0 301a9ea 0755195 43e8120 9f9c694,tests/test_automatic_registration.py
