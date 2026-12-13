@@ -46,6 +46,18 @@ Linuxの旧版試験は `report.json` の `registration` に `seed`、`upgrade`�
 
 成功時のみ `previous-release-debian13` または `previous-release-rocky10` の `report.json` に両版のハッシュ、実行番号、試行番号、対象イメージを残す。増分再利用時には新しい試験証跡を発行しない。試験専用改訂を配布候補に混ぜない。systemd稼働中の更新、MACの強制適用、正式採番した配布物での受入、更新済みDBの旧版による直接利用や本番復旧を保証しない。
 
+### FreeBSD 15 amd64の復元と局別設定（008 / 038 / 086）
+
+| 実行場所 | 入力と操作 | 確認できる範囲 |
+|---|---|---|
+| PRのFreeBSD 15ゲスト | Ubuntu上でv0.77の署名、SHA、チェックサムとpkgを照合。ゲストの一般利用者がABIと個別ハッシュを確認し、本体・DB変換ツール・保守スクリプト計7点だけを取り出す | 旧版で退避、開発版で復元、旧版で原本から別領域へ再復元。`previous-release-freebsd15-payload/report.json` の `source_sha` は検証したマージコミット。`package_install=false` で、pkgの取引やrc起動の証跡には使わない |
+| 統合後の隔離jail | レビュー済みmainと一致する準備ツールの `--baseline 0.77 --stage` で別のテンプレートを用意。既存の有効テンプレートは置換しない。検証機での選択・実行は別工程 | 旧版導入済み、候補更新・再導入後、旧版復旧後の各段階でインストール済みコマンドを使う。`previous_source_sha`、`previous_package_sha256`、候補SHA・pkgハッシュ、`registration` を照合。他の開始版では `registration` がnullのため、この3段階の合格に数えない |
+
+両経路でファイル、SQLite、構造化SQLiteの各方式に合成した試験データを用いる。
+承認前の拒否、記事・返信・私信、承認後のMMM・MASHログイン、採番継続、切り戻し後の承認待ちと原本保持を確認する。
+`station_display` は別の一時局で日本語RTBBS入力案内と英語MMMメニューをTelnetで実際に読めた場合だけ記録する。
+jailではさらに更新前に配置した局別2ファイルの所有者・モード・ハッシュを検査する。実局のファイルや会員情報は使用しない。
+
 ## 認証付きDoor（020 / 047）
 
 | 要求 | 判定に使用する記録 | 保証範囲の限界 |

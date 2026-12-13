@@ -23,8 +23,8 @@
 | LN-SV-008 | P1 | 試験待ち | [全UI・全階層の外部化とパッケージ更新](../../../docs/development/core/DISPLAY_MENU_INVENTORY.md) | 統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。 |
 | LN-SV-009 | P1 | 試験待ち | [採番mainでの17環境通し受入](../../../ci/native_receipts.py) | 次の実際の採番mainで17環境の対象区分・同一SHA・集約結果を保存する。 |
 | LN-SV-010 | P1 | 試験待ち | [増分成果物を実際に再利用した通し証跡](../../../tests/test_ci_scope.py) | 条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。 |
-| LN-SV-038 | P1 | 部分対応 | [ホストごとの旧版更新・非互換時の復元](../../../tests/test_installed_upgrade.py) | 実際の開始版・候補・対象別の復元記録を照合。FreeBSDの現行候補は統合後の隔離試験で確認する。 |
-| LN-SV-086 | P1 | 試験待ち | [局の自動採番と全UIの入会案内・発行ID通知](../../../tests/test_automatic_registration.py) | 統合後の各OSで確認。保存失敗の注入と実媒体障害は区別する。 |
+| LN-SV-038 | P1 | 部分対応 | [ホストごとの旧版更新・非互換時の復元](../../../tests/test_installed_upgrade.py) | 統合後のFreeBSD 15隔離jailでv0.77実pkgと候補の取引・原本復元を確認し、各対象で開始版と候補SHAを照合する。 |
+| LN-SV-086 | P1 | 試験待ち | [局の自動採番と全UIの入会案内・発行ID通知](../../../tests/test_automatic_registration.py) | 統合後の各OSで確認。FreeBSD 15はv0.77実pkgの3段階の記録が必要。保存失敗の注入と実媒体障害は区別する。 |
 | LN-SV-015 | P2 | 試験待ち | [openSUSE i586の0.76.4からの更新](../../../docs/manual/install-linux.md) | 旧版を正規導入した隔離スナップショットを用意できた時に更新する |
 | LN-SV-016 | P2 | 試験待ち | [Debian 12・UbuntuのAppArmor実サービス受入](../../../docs/manual/install-linux.md) | OSごとにprofile/実PIDのEnforce、許可と監査付き拒否を配布物で確認 |
 | LN-SV-020 | P2 | 部分対応 | [Solaris認証付きDoorの検証範囲と提供状態](../../../ci/solaris_door_bbs_acceptance.py) | 現行版の5ケース、通常配布での導入・起動・復旧を個別に確認する。 |

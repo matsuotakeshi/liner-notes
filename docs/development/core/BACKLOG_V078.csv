@@ -6,7 +6,7 @@ LN-SV-004,巡回,MMMの探索表・巡回オプション,P2,RESOLVED,RESOLVED,�
 LN-SV-005,全端末UI,MASH独立プロファイルと将来候補3 UIの登録,P3,RESOLVED,RESOLVED,全て独立識別子で登録。Issue冒頭のMASH未チェック・3 UIの将来表記は0.75当時の記録,,#211 #220 #271 #272,#54,,src/session_ui.c
 LN-SV-006,WebUI,専用フォームと文字コマンドの境界,P2,PARTIAL,RESOLVED,Webの登録済み操作・権限・対応機能と通常・互換時の経路を表と照合。端末専用操作を明記。全操作のブラウザー実行は含まない。,,#191 #192 #205 #206 #207 #208 #209 #210 #265 #303,#54,32ae58a,tests/test_web_form_routes.py
 LN-SV-007,端末表示,全UIの配色と端末能力,P2,IN_PROGRESS,RESOLVED,10 UIで日英、4幅、5設定の配色・装飾を確認。旧局メニューと標準画面を区別。,,#245 #271 #303,,4e2b7f8 2275d60,tests/test_terminal_appearance.py
-LN-SV-008,国際化,全UI・全階層の外部化とパッケージ更新,P1,IN_PROGRESS,TEST_PENDING,全階層を照合。Debian 13・Rocky 10の公開旧版からの更新と復旧で局別設定を保持。,統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。,#303,,88378dc 068de3f cd2cfef,docs/development/core/DISPLAY_MENU_INVENTORY.md
+LN-SV-008,国際化,全UI・全階層の外部化とパッケージ更新,P1,IN_PROGRESS,TEST_PENDING,全階層を照合。Debian 13・Rocky 10の公開旧版からの更新と復旧で局別設定を保持。FreeBSD 15に日本語RTBBS・英語MMMの局別表示検査を追加。,統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。,#303,,88378dc 068de3f cd2cfef 9f9c694,docs/development/core/DISPLAY_MENU_INVENTORY.md
 LN-SV-009,CI/CD,採番mainでの17環境通し受入,P1,TEST_PENDING,TEST_PENDING,採番時の対象環境と検査区分を照合。通常マージやPRの成功は代用しない。,次の実際の採番mainで17環境の対象区分・同一SHA・集約結果を保存する。,#293 #294 #296 #299 #301 #303,,8729032,ci/native_receipts.py
 LN-SV-010,CI/CD,増分成果物を実際に再利用した通し証跡,P1,TEST_PENDING,TEST_PENDING,再利用元の実行とビルド入力を検査。実際の増分採用を判定する証跡は別。,条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。,#293 #296 #297 #301 #303,,8729032,tests/test_ci_scope.py
 LN-SV-011,CI/CD,旧CI重複抑制PRの代替実装,P3,RESOLVED,RESOLVED,#64のクローズコメントが代替#65を明記。現行はスコープ判定も使用,,#64 #65,,,.github/workflows/ci-scope-checks.yml
@@ -36,7 +36,7 @@ LN-SV-034,WebUI,端末互換・Door・OS保守をWebフォームへ一律移植,
 LN-SV-035,ドキュメント,3局CDの旧計画と運用実績の記載差,P3,OPEN,RESOLVED,3局CDの旧計画から承認付きの現行手順へ案内。旧Issueの時点を区別。,,#1 #26 #215 #216 #302 #303,#2,2ae8950,docs/development/release-ci/README.md
 LN-SV-036,CI/CD,署名方式と候補のハッシュ照合,P1,RESOLVED,RESOLVED,署名manifestで候補と計画を照合。個々のRPMへの署名と同じものではない,,#6 #12 #246 #247 #287 #302,#2,,ci/deploy_release.py
 LN-SV-037,運用・配備,3局への承認付き段階更新,P1,RESOLVED,RESOLVED,単局・全局スコープとplan/applyジョブがあり、12月の公開runにapply成功あり。個々の障害経路の実証は別,,#1 #26 #215 #216 #228 #247 #302,#2,,.github/workflows/production-staged-update.yml
-LN-SV-038,バックアップ・復旧,ホストごとの旧版更新・非互換時の復元,P1,PARTIAL,PARTIAL,公開v0.77と試験改訂でDebian 13・Rocky 10の3保存方式を往復。更新前退避物は旧版で別領域へ復元。,実際の開始版・候補・対象別の復元記録を照合。FreeBSDの現行候補は統合後の隔離試験で確認する。,#11 #13 #26 #217 #246 #284 #286 #303,#2,e7af787 bca156c cd2cfef 43e8120,tests/test_installed_upgrade.py
+LN-SV-038,バックアップ・復旧,ホストごとの旧版更新・非互換時の復元,P1,PARTIAL,PARTIAL,公開v0.77からDebian 13・Rocky 10の3保存方式を往復。FreeBSD 15にも旧pkg展開物と実pkgの復元検査を分けて追加。,統合後のFreeBSD 15隔離jailでv0.77実pkgと候補の取引・原本復元を確認し、各対象で開始版と候補SHAを照合する。,#11 #13 #26 #217 #246 #284 #286 #303,#2,e7af787 bca156c cd2cfef 43e8120 9f9c694,tests/test_installed_upgrade.py
 LN-SV-039,運用・配備,専用権限とGitHub Environmentの現行設定,P2,UNKNOWN,UNKNOWN,コード上の承認と対象照合を確認。公開run成功から現在の全ホストのsudo設定や全Environmentの実際値までは確認できない,既存の権限監査の証跡を管理者が照合。稼働局の変更・接続は別承認,#12 #26 #215 #216 #302,#2,,CI_CD.md
 LN-SV-040,局間通信,共有ボードの更新時プロトコル互換とヘルスチェック,P2,PARTIAL,TEST_PENDING,v0.77と開発版の隔離2局でプロトコル2の双方向投稿、返信、取り下げ、停止中の投稿と再同期を確認。,統合後に候補の対象版・プロトコル・局別の復旧試験と送受信記録を照合する。,#19 #26 #219 #228 #229 #303,#2,7e91f08 d8b30f2,tests/test_previous_release.py
 LN-SV-041,Solaris,SMFのOS再起動後の自動起動,P2,TEST_PENDING,TEST_PENDING,試験用FMRIのライフサイクルを検証。実際のOS再起動は未検証と現行マニュアルに明記,許可された隔離環境で再起動後の起動順・待受・設定保持を確認,#56 #181 #201,,,docs/manual/install-solaris.md
@@ -84,4 +84,4 @@ LN-SV-082,絵理香K,全員宛電報,P2,DEFERRED,DEFERRED,個別電報と受信�
 LN-SV-083,絵理香K,複数リアルタイムチャット室,P2,DEFERRED,DEFERRED,既定室だけを提示。一行会議の部屋は目的が異なる,定員・入退室・配送・会話の分離を共通Coreで確認する,#272,,,docs/development/core/ERIKA_K_UI.md
 LN-SV-084,絵理香K,旧ASETの自動運転マクロ,P2,DEFERRED,DEFERRED,対象ボードの巡回設定はあるが不明な旧マクロは採用しない,原典の書式が判明してから互換性を再評価,#272,,,src/session_erika_k.c
 LN-SV-085,絵理香K,原典固有のエディタと旧版コマンド引数,P2,UNKNOWN,UNKNOWN,標準エディタで補完。原版資料を取得できるまで互換性は未確定,実ログの編集手順を確認し、現行HELPで独自補完を区別する,#272,,,docs/development/core/ERIKA_K_UI.md
-LN-SV-086,会員登録,局の自動採番と全UIの入会案内・発行ID通知,P1,IN_PROGRESS,TEST_PENDING,全10 UIとWebで自動発行を案内。承認前の拒否、承認後のMMM・MASH再ログイン、復元時の採番継続を確認。,統合後の各OSで確認。保存失敗の注入と実媒体障害は区別する。,#303,,2ec5ba0 301a9ea 0755195 43e8120,tests/test_automatic_registration.py
+LN-SV-086,会員登録,局の自動採番と全UIの入会案内・発行ID通知,P1,IN_PROGRESS,TEST_PENDING,全10 UIとWebで自動発行を案内。承認前の拒否、承認後のMMM・MASH再ログイン、復元時の採番継続を確認。,統合後の各OSで確認。FreeBSD 15はv0.77実pkgの3段階の記録が必要。保存失敗の注入と実媒体障害は区別する。,#303,,2ec5ba0 301a9ea 0755195 43e8120 9f9c694,tests/test_automatic_registration.py
