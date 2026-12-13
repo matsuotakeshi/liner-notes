@@ -53,7 +53,11 @@ def processes(uid, terminate=False, sig=None):
                     # or an unreadable status must still fail closed.
                     (entry/'status').stat()
                 raise
-            status = (entry/'status').read_text()
+            # CPython's automatic buffering probes the file with TCGETS.
+            # A procfs status file is never a terminal. One AVC per process
+            # on every cleanup pass can stall the isolated worker on Rocky.
+            with (entry/'status').open('r', buffering=8192) as stream:
+                status = stream.read()
             values = next(line for line in status.splitlines() if line.startswith('Uid:')).split()[1:]
             if uid not in map(int, values):
                 continue

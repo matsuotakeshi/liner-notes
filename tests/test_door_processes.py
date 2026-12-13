@@ -19,6 +19,33 @@ import door_broker
 
 
 class Backend(unittest.TestCase):
+    def test_linux_procfs_uses_explicit_buffering_and_rechecks_uid(self):
+        # Default buffering probes whether the process status file is a TTY.
+        # Exercise the real file and keep the pidfd release/error checks.
+        original = Path.open
+        def checked(path, *args, **kw):
+            if path.name == 'status':
+                self.assertGreater(kw.get('buffering', -1), 1)
+            return original(path, *args, **kw)
+        with tempfile.TemporaryDirectory() as name:
+            entry = Path(name) / '123'
+            entry.mkdir()
+            status = entry / 'status'
+            with patch.object(dp.sys, 'platform', 'linux'), patch.object(dp.Path, 'open', checked), \
+                 patch.object(dp.Path, 'iterdir', return_value=[entry]), \
+                 patch.object(dp.os, 'pidfd_open', return_value=9876, create=True), \
+                 patch.object(dp.os, 'close') as close:
+                for state, expected in [('S', True), ('Z', False)]:
+                    with original(status, 'w') as out:
+                        out.write('Uid:\t5\t5\t65004\t5\nState:\t'+state+'\n')
+                    self.assertEqual(dp.processes(65004, sig=9), expected)
+                    self.assertFalse(dp.processes(65005, sig=9))
+                with patch.object(dp.Path, 'open', side_effect=PermissionError):
+                    with self.assertRaises(PermissionError):
+                        dp.processes(65004, sig=9)
+                self.assertEqual(close.call_count, 5)
+                close.assert_called_with(9876)
+
     def test_linux_pidfd_einval_requires_confirmed_disappearance(self):
         with tempfile.TemporaryDirectory() as directory:
             entry=Path(directory)/'123';entry.mkdir()
