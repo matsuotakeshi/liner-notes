@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'ci'))
-from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin
+from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin, restore_fixture_ownership
 from freebsd_jail_samples import (
     check_other_owners, package_directories, rollback_samples, validate_retained_tree,
 )
@@ -19,6 +19,24 @@ from freebsd_jail_samples import (
 
 @unittest.skipUnless(os.name == 'posix', 'POSIX modes run on hosted Linux')
 class DisplayPermissions(unittest.TestCase):
+    def test_restore_preserves_secret_owner_without_following_links(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)/'station'
+            data.mkdir()
+            secret, board = data/'private-key-fixture', data/'notes'
+            secret.touch(mode=0o600)
+            board.touch()
+            before = {str(secret): (0, 64964, 0o600, 'digest')}
+            with patch('freebsd_fixture_permissions.os.chown') as chown:
+                restore_fixture_ownership(data, (64964, 64964), before)
+                chown.assert_any_call(secret, 0, 64964, follow_symlinks=False)
+                chown.assert_any_call(board, 64964, 64964, follow_symlinks=False)
+                self.assertEqual(chown.call_count, 3)
+                (data/'indirect').symlink_to(secret)
+                with self.assertRaises(ValueError):
+                    restore_fixture_ownership(data, (64964, 64964), before)
+
     def test_private_bootstrap_umask(self):
         sys.path.insert(0, str(ROOT/'scripts'))
         from previous_freebsd_package import display_fixture
