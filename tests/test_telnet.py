@@ -6,6 +6,7 @@ import tempfile
 import time
 import threading
 from test_board import Server
+from test_runtime import test_wait_timeout
 
 IAC=255
 
@@ -96,9 +97,13 @@ def run(binary):
             a.send(b'\xff'); start=time.monotonic(); assert b'PONG' in b.cmd('PING'); assert time.monotonic()-start<1
             a.send(b'\xf1PING\n'); assert b'PONG' in a.until()
             a.cmd('LOGOUT'); time.sleep(1.1)
-            a.cmd('LOGIN alice',b'> ')
+            # Wait for the complete prompt before testing password editing.
+            previous_timeout = a.sock.gettimeout()
+            a.sock.settimeout(test_wait_timeout('LINER_TEST_AUTH_TIMEOUT', 10))
+            a.cmd('LOGIN alice', b'Password (8-128 bytes)> ')
             a.send(b'pipeline-secret-872X\x7f1\r\n')
             response=a.until(); assert b'Logged in as alice' in response
+            a.sock.settimeout(previous_timeout)
             assert b'pipeline-secret' not in a.wire
             print('PASS: fragmented Telnet/IAC, negotiation, echo, UTF-8 erase, EC/EL, CRLF/CRNUL/LF and subnegotiation filtering')
             print('PASS: pipelined and edited passwords never echoed; real register/login/post/read/language operations')

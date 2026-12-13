@@ -97,7 +97,8 @@ def read(c, number):
 
 def reject_store(binary, path, check_bytes=True):
     before = path.read_bytes() if check_bytes else None
-    p = subprocess.run([binary, '0', str(path)], capture_output=True, timeout=5)
+    p = subprocess.run([binary, '0', str(path)], capture_output=True,
+                       timeout=test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5))
     assert p.returncode != 0 and (b'board:' in p.stderr or (not check_bytes and b'catalog:' in p.stderr)), (p.returncode, p.stderr)
     if check_bytes:
         assert path.read_bytes() == before, 'rejected store was modified'
