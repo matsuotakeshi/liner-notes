@@ -287,7 +287,16 @@ def test_runtime(target, compiler):
     run(sys.executable, 'tests/test_ssh_transport.py', './runtime')
     engines = (Path.home() / 'liner-notes-deps/lrzsz-0.13.1/local/bin'
                if target != 'freebsd14-i386' else Path('/usr/local/bin'))
-    run(*make, 'test-zmodem', 'LRZ=' + str(engines / 'lrz'), 'LSZ=' + str(engines / 'lsz'))
+    transfer = (*make, 'test-zmodem', 'LRZ=' + str(engines / 'lrz'), 'LSZ=' + str(engines / 'lsz'))
+    if target == 'opensuse-i586':
+        # The oversize rejection test uses a 1 GiB + 1 KiB payload. The
+        # guest's /tmp can be a smaller tmpfs shared with live SQLite files.
+        with tempfile.TemporaryDirectory(prefix='z-', dir=Path.home() / 'ci') as scratch:
+            if shutil.disk_usage(scratch).free < 2 * 1024**3:
+                raise RuntimeError('ZMODEM test workspace needs 2 GiB free')
+            run(*transfer, env=dict(os.environ, TMPDIR=scratch))
+    else:
+        run(*transfer)
 
 
 def main():
