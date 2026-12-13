@@ -52,8 +52,15 @@ jobs:
             make CC=cc PYTHON=python3.11 SQLITE_CFLAGS=-I/usr/local/include 'SQLITE_LIBS=-L/usr/local/lib -lsqlite3' check
             python3.11 -B ci/previous_freebsd_package.py rehearse previous-freebsd
             CHECK
+            # Keep login-shell output out of the machine-readable receipt.
+            # Only the unprivileged account reads the PR-controlled build tree.
             mkdir previous-result
-            su -l linerci -c "/bin/cat '$work/source/previous-freebsd/guest.json'" > previous-result/guest.json
+            cd previous-result
+            install -o linerci -g linerci -m 0644 /dev/null guest.json
+            su linerci -c "/bin/cp '$work/source/previous-freebsd/guest.json' ./guest.json"
+            test -s guest.json
+            python3.11 -I -B -c 'import json; json.load(open("guest.json", encoding="utf8"))'
+            cd ..
       - name: Require complete FreeBSD v0.77 recovery evidence
         run: /usr/bin/python3 -B ci/previous_freebsd_package.py finalize previous-result
       - uses: actions/upload-artifact@v4
