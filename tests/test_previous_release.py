@@ -35,9 +35,12 @@ def hashes(root):
     return {str(p.relative_to(root)): digest(p) for p in root.rglob("*") if p.is_file()}
 
 
+INSTALLED = (Path("/usr"), Path("/usr/local"))
+
+
 def maintenance(release, *args):
-    if release == Path("/usr"):
-        subprocess.run(["/usr/bin/liner-notes-admin", *map(str, args)], check=True,
+    if release in INSTALLED:
+        subprocess.run([release / "bin/liner-notes-admin", *map(str, args)], check=True,
                        timeout=90, stdout=subprocess.DEVNULL)
         return
     subprocess.run([sys.executable, "-B", str(release / "scripts/maintenance.py"), *map(str, args)],
@@ -46,7 +49,7 @@ def maintenance(release, *args):
 
 
 def runtime(release):
-    return str(release / ("sbin/liner-notes" if release == Path("/usr") else "runtime"))
+    return str(release / ("sbin/liner-notes" if release in INSTALLED else "runtime"))
 
 
 def storage(data, mode):
@@ -118,9 +121,10 @@ def check_pending(server, operator):
 
 def check_approved_ui(release, data, mode, ui):
     options = ["--ui-policy", "MEMBERS", *storage(data, mode)]
-    if release == Path("/usr"):
-        options.extend(["--display-dir", "/usr/share/liner-notes/display",
-                        "--display-local-dir", "/etc/liner-notes/display-local"])
+    if release in INSTALLED:
+        etc = Path("/etc") if release == Path("/usr") else release / "etc"
+        options.extend(["--display-dir", str(release / "share/liner-notes/display"),
+                        "--display-local-dir", str(etc / "liner-notes/display-local")])
     approved_login(runtime(release), data / "notes", data / "members", options, ui, APPLICANT_PASSWORD.encode())
     print("PASS approved login", mode, ui, flush=True)
 

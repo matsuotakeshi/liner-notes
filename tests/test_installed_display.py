@@ -5,7 +5,9 @@ import os
 from pathlib import Path
 import secrets
 import tempfile
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_board import Server
 from test_runtime import Client as Raw, test_wait_timeout
 from test_telnet import Client
@@ -57,7 +59,7 @@ def approve(root, binary, options, operator_secret, applicant_secret):
 def exercise(binary, display, local, x86):
     if not __debug__ or not os.geteuid():
         raise RuntimeError("Run installed display checks as the non-root fixture account")
-    # The existing x86 transaction fixtures preserve a Japanese prompt and
+    # FreeBSD 15 and the x86 transaction fixtures preserve a Japanese prompt and
     # an English MMM menu. The other package fixtures override English RTBBS.
     language = "ja" if x86 else "en"
     menu_ui = "mmm" if x86 else "rtbbs"
@@ -119,6 +121,6 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("display", type=Path)
     parser.add_argument("local", type=Path)
-    parser.add_argument("--x86-fixture", action="store_true")
+    parser.add_argument("--x86-fixture", "--ja-mmm-fixture", action="store_true")
     args = parser.parse_args()
     exercise(args.binary, args.display, args.local, args.x86_fixture)

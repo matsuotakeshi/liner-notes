@@ -1,4 +1,4 @@
-"""Run a disposable package transition from the pinned public v0.77 release."""
+"""Verify public v0.77 packages and run disposable Linux package transitions."""
 import argparse
 import hashlib
 import json
@@ -35,7 +35,7 @@ def fingerprint(path):
 
 
 def baseline(platform, root, fetch=download):
-    require(platform in ("debian13", "rocky10"), "Unknown target")
+    require(platform in ("debian13", "rocky10", "freebsd15"), "Unknown target")
     for name, pin in (("SHA256SUMS", SUMS), ("DEPLOYMENT-MANIFEST.json", MANIFEST)):
         fetch(root / name, 65536)
         require(fingerprint(root / name)["sha256"] == pin, "Unexpected " + name)
@@ -45,7 +45,8 @@ def baseline(platform, root, fetch=download):
     checks = dict(line.split("  ", 1)[::-1] for line in
                   (root / "SHA256SUMS").read_text(encoding="utf8").splitlines())
     expected = {}
-    for name in PACKAGES:
+    names = ("liner-notes",) if platform == "freebsd15" else PACKAGES
+    for name in names:
         info = document["platforms"][platform][name]
         expected[info["filename"]] = {k: info[k] for k in ("sha256", "size")}
     if platform == "debian13":
