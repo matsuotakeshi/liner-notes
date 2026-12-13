@@ -5,6 +5,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import platform
 from pathlib import Path
 import shutil
 import tempfile
@@ -53,22 +54,27 @@ def exercise(slot, root, args):
         expected[name] = payload(src / name, args.size)
     batches = 0
     start = None
+    longest_ns = 0
 
     def check():
         if failed.is_set():
             raise RuntimeError("another transfer failed")
-        if start is not None and time.monotonic() > start + args.seconds + args.grace:
+        if start is not None and time.monotonic_ns() > start + (args.seconds + args.grace) * 10**9:
             raise TimeoutError("ZMODEM run exceeded completion allowance")
 
     def receive(fd):
-        nonlocal start
+        nonlocal start, opened
         if start is None:
-            # Every first sender has been started by peer() before releasing receivers.
+            # peer() already started this sender. Start duration clocks only
+            # once all pairs have recorded readiness on the same monotonic clock.
+            opened = time.monotonic_ns()
             ready.wait(timeout=30)
-            start = time.monotonic()
+            start = time.monotonic_ns()
         return engine.receive_many(dst, fd, fd, check)
 
+    opened = None
     while True:
+        began = time.monotonic_ns()
         check()
         received = peer(args.sender, ["--", *expected], src, receive)
         verify(received, expected, args.size)
@@ -76,10 +82,26 @@ def exercise(slot, root, args):
             path.unlink()
         check()
         batches += 1
-        elapsed = time.monotonic() - start
-        if elapsed >= args.seconds:
-            return {"worker": slot, "batches": batches, "seconds": round(elapsed, 3),
+        end = time.monotonic_ns()
+        longest_ns = max(longest_ns, end - max(start, began))
+        if end - start >= args.seconds * 10**9:
+            return {"worker": slot, "batches": batches, "seconds": round((end - start) / 1e9, 3),
+                    "opened_ns": opened, "end_ns": end, "longest_batch_ns": longest_ns,
                     "verified_bytes": args.size * args.files * batches}
+
+
+def summarize(results, args):
+    if sorted(r["worker"] for r in results) != list(range(args.parallel)):
+        raise ValueError("missing or duplicate transfer worker")
+    overlap = min(r["end_ns"] for r in results) - max(r["opened_ns"] for r in results)
+    if overlap < args.seconds * 10**9:
+        raise ValueError("insufficient common transfer interval")
+    for r in results:
+        if r["batches"] < args.min_batches or r["verified_bytes"] != r["batches"] * args.files * args.size:
+            raise ValueError("incomplete transfer counts")
+    batches = sum(r["batches"] for r in results)
+    return {"overlap_ns": overlap, "batches": batches, "verified_files": batches * args.files,
+            "verified_bytes": sum(r["verified_bytes"] for r in results)}
 
 
 def worker(slot, root, args):
@@ -98,6 +120,7 @@ def main():
     parser.add_argument("--parallel", type=int, default=2)
     parser.add_argument("--seconds", type=int, default=2)
     parser.add_argument("--grace", type=int, default=300, help="extra seconds for final batch")
+    parser.add_argument("--min-batches", type=int, default=1)
     parser.add_argument("--files", type=int, default=2)
     parser.add_argument("--bytes", type=int, dest="size", default=65536)
     args = parser.parse_args()
@@ -106,6 +129,8 @@ def main():
                                ("bytes", args.size, MAX_BYTES)):
         if not 1 <= value <= limit:
             parser.error(f"--{name} must be 1..{limit}")
+    if args.min_batches < 1:
+        parser.error("--min-batches must be positive")
     batch_size = args.files * args.size
     if batch_size > MAX_BATCH_BYTES:
         parser.error("batch exceeds configured byte limit")
@@ -121,7 +146,13 @@ def main():
             results = [task.result() for task in tasks]
     print(json.dumps({"test": "zmodem-soak", "result": "PASS", "parallel": args.parallel,
                       "seconds": args.seconds, "grace": args.grace, "bytes_per_file": args.size,
-                      "files_per_batch": args.files, "digest": "sha256", "workers": results}))
+                      "files_per_batch": args.files, "digest": "sha256", "workers": results,
+                      "min_batches": args.min_batches, "system": platform.platform(),
+                      "source_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
+                      "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+                      "engine_sha256": {key: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                                        for key, path in (("lrz", args.receiver), ("lsz", args.sender))},
+                      **summarize(results, args)}))
 
 
 if __name__ == "__main__":

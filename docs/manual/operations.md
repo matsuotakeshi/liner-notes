@@ -44,6 +44,14 @@ python3 tests/test_zmodem_soak.py /path/to/lrz /path/to/lsz --parallel 2 --secon
 
 開始前に並列数、継続秒数、バッチ件数、1ファイルのバイト数を決め、専用の一時領域に送受信合計と余裕を確保します。`--grace` は終了時に進行中のバッチを検証する猶予秒数です。各組でファイル名、容量、SHA-256がすべて一致した場合に、実測秒数・完了バッチ数・検証バイト数をJSONで出力します。対象コミット、OSとエンジンの版とともに保存してください。
 
+同時転送数と一括件数の上限で試す例です。1ファイルは64 KiBです。隔離した検証機で負荷と空き容量を確認してから実行します。
+
+```sh
+python3 tests/test_zmodem_soak.py /path/to/lrz /path/to/lsz --parallel 24 --seconds 900 --files 16 --bytes 65536 --min-batches 2
+```
+
+`--min-batches` は各組が継続時間内と最後の転送で完了すべき最低バッチ数です。既定値は1です。`overlap_ns` は全組が揃ってから最初の組が終了するまでの共通区間をナノ秒で示し、照合と次の送受信の準備も含みます。`verified_files` と `verified_bytes` は全組の照合済み合計です。最大容量の検証には対象局の上限と空き容量に合わせて別途ファイルサイズを指定します。
+
 この試験では合成データとローカルのソケットを使います。通常CIの短い並列試験が成功しても、対象局の最大規模での長時間運転、実回線、BBSへの同時接続や公開処理の受入は別途必要です。
 
 SolarisでDoorを設定した場合、`liner-notes-doctor --check-doors`は小さい排他helperの配置・所有者・mode・実行権と親ディレクトリを検査します。helper自体は起動せず、Door未使用時には必須扱いしません。詳しくは[Solarisの導入](install-solaris.md)を参照してください。

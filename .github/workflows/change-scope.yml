@@ -8,6 +8,9 @@ on:
       numbered_release:
         description: Whether the release version changed in the comparison
         value: ${{ jobs.scope.outputs.numbered_release }}
+      transfer_soak:
+        description: Require the sustained concurrent transfer check
+        value: ${{ jobs.scope.outputs.transfer_soak }}
       domain:
         description: An isolated platform dependency or full
         value: ${{ jobs.scope.outputs.domain }}
@@ -20,6 +23,7 @@ jobs:
     outputs:
       build: ${{ steps.classify.outputs.build }}
       numbered_release: ${{ steps.classify.outputs.numbered_release }}
+      transfer_soak: ${{ steps.classify.outputs.transfer_soak }}
       domain: ${{ steps.classify.outputs.domain }}
     steps:
       - uses: actions/checkout@v4

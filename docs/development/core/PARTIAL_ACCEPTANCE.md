@@ -54,3 +54,9 @@ Linuxの旧版試験は `report.json` の `registration` に `seed`、`upgrade`�
 | Solarisの拒否と復旧 | [旧4ケース](../solaris/evidence/door-acceptance-ee0c398-20261124.txt) と [当時のSMF](../solaris/evidence/door-main-smf-20261124.txt) を区別。現行の `ci/solaris_door_bbs_acceptance.py` は通常終了、切断、チケット保留、Broker停止、再起動後の再認証と監督停止・マウント解除を要求 | 隔離試験用。新5ケースの実機結果、正式パッケージでの導入・起動・復旧は旧証跡から認定しない |
 
 実ゲームの受入では対象OS、BBSのSHA、ゲームの版、接続方式、起動経路、本人の復帰・再接続、拒否と実行枠回収を記録する。AREA-PC88ロビーの認証付き経路と単独版、StarRoute Traders、JNetHack、The Clans等の一般Doorは別々に扱う。本変更だけで実ゲームの現行版受入やLN-38全体の完了とは判定しない。
+
+## ZMODEMの継続転送（LN-SV-056）
+
+Linux compatibility の `zmodem-soak` は、転送関連コード・試験や対象ワークフローの変更、採番、手動実行、比較不能時に追加する。既存のRocky Linux 9の短時間試験は継続する。文書のみの変更では起動しない。
+
+GitHub-hosted Ubuntuで固定版lrzszを検証して構築し、[運用手順](../../manual/operations.md)の24組、各16ファイル、64 KiB、900秒、最低2バッチの条件を使う。各組で受信した全件のファイル名・容量・SHA-256を検査し、全組の稼働区間が900秒以上重なることを単調時計で確認する。`zmodem-soak` 成果物のJSONに対象SHA（PRは検証用マージ）、実行番号・試行、OS、バイナリのハッシュ、組別・全体の完了量を保存する。試験は実エンジン間のローカル通信であり、BBSの接続・転送枠の割当、最大バイト数、実回線、他OSの受入を含まない。
