@@ -38,6 +38,8 @@ class Paced(Telnet):
             if delay > 0 and self.failed.wait(delay):
                 raise AssertionError('another transfer failed')
         super().send(data)
+        if self.start is not None:
+            self.last_send = time.monotonic()
 
 
 def run(binary, ctl, receiver, sender):
@@ -98,13 +100,18 @@ def run(binary, ctl, receiver, sender):
                     c.receive()
                 barrier.wait()
                 c.count, c.size, c.failed = 0, expected[i][0], failed
+                if i == 0:
+                    print('All 24 receivers ready', file=sys.stderr, flush=True)
                 c.start = time.monotonic()
                 code, out, _ = transfer(c, sender, ['--', names[i]+'.bin'], path,
                                         deadline_seconds=1500)
-                end = time.monotonic()
+                published = time.monotonic()
                 start, c.start = c.start, None
                 assert code == 0 and b'published' in out and b'PONG' in c.cmd('PING')
-                return start, end
+                # Never count post-wire hashing or publication as traffic.
+                print(f'slot {i}: wire={c.last_send-start:.1f}s '
+                      f'publication={published-c.last_send:.1f}s', file=sys.stderr, flush=True)
+                return start, c.last_send, published
             except BaseException:
                 failed.set()
                 barrier.abort()
@@ -115,7 +122,7 @@ def run(binary, ctl, receiver, sender):
         try:
             with ThreadPoolExecutor(max_workers=SLOTS) as pool:
                 intervals = list(pool.map(upload, range(SLOTS)))
-            overlap = min(end for _, end in intervals) - max(start for start, _ in intervals)
+            overlap = min(end for _, end, _ in intervals) - max(start for start, _, _ in intervals)
             assert overlap >= INTERVAL
             api = LineConnector('127.0.0.1', server.port, names[0], PASSWORD)
             try:
@@ -128,6 +135,7 @@ def run(binary, ctl, receiver, sender):
         print(json.dumps(dict(source_sha=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'],
                               attempt=os.environ['GITHUB_RUN_ATTEMPT'], runtime_sha256=digest(Path(binary)),
                               slots=SLOTS, overlap_seconds=overlap, max_file_bytes=MAXIMUM,
+                              publication_seconds=[p-end for _, end, p in intervals],
                               verified_files=expected, telnet=True, spool_empty=True)))
 
 

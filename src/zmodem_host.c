@@ -9,6 +9,7 @@
 #ifdef _WIN32
 struct ZHost { int unused; };
 int zhost_pending(void) { return 0; }
+int zhost_control_fd(const ZHost *h) { (void)h;return -1; }
 int zhost_supported(const char *p) { (void)p;return 0; }
 ZHost *zhost_start(const char *p,int r,unsigned i,const char *u,const char *t,unsigned port,uint64_t n,unsigned protocol) { (void)protocol;(void)p;(void)r;(void)i;(void)u;(void)t;(void)port;(void)n;return NULL; }
 int zhost_room(ZHost *h) { (void)h;return 0; }
@@ -38,11 +39,16 @@ struct ZHost {
     pid_t pid;int wire,control,waiting,done,eof,exited,status,recovery;
     uint64_t started,size;unsigned id;
     unsigned char input[8192];size_t input_size;
+    char buffered[1100];size_t cursor,available;
     char command[1100],answer[4096];size_t command_size,answer_size;
 };
 static struct { pid_t pid;uint64_t at; } retired[ZMODEM_MAX];
 static unsigned active;
 int zhost_pending(void) { return active!=0; }
+int zhost_control_fd(const ZHost *h) {
+    if(!h || h->waiting || h->control_eof || (h->done && !h->personal))return -1;
+    return h->control;
+}
 static uint64_t clock_now;
 static int nonblock(int fd) { int f=fcntl(fd,F_GETFL);return f<0 || fcntl(fd,F_SETFL,f|O_NONBLOCK)<0; }
 static int again(void) { return errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR; }
@@ -160,9 +166,17 @@ int zhost_pump(ZHost *h,int (*write_bytes)(void *,const unsigned char *,size_t),
     if(n>0) { h->started=now;if(!write_bytes(context,data,(size_t)n))return -1; }
     else if(!n)h->eof=1;else if(!again())return -1;
     h->wire_drained=n<=0;
-    if(!h->waiting && (!h->done || h->personal) && !h->control_eof) {
-        for(int budget=0;budget<1100;budget++) {
-            char ch;ssize_t k=read(h->control,&ch,1);if(k<0) { if(!again())return -1;break; }if(!k) { h->control_eof=1;break; }
+    if(zhost_control_fd(h)>=0) {
+        /* Keep one record per pump and preserve any following records. A
+         * split line still passes through the same size and byte checks. */
+        for(size_t budget=0;budget<sizeof(h->command);budget++) {
+            if(h->cursor==h->available) {
+                ssize_t k=read(h->control,h->buffered,sizeof(h->buffered));
+                if(k<0) { if(!again())return -1;break; }
+                if(!k) { h->control_eof=1;break; }
+                h->cursor=0;h->available=(size_t)k;
+            }
+            char ch=h->buffered[h->cursor++];
             if(h->done)return -1;
             if(ch=='\n') {
                 h->command[h->command_size]=0;

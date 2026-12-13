@@ -857,7 +857,8 @@ int main(int argc,char **argv) {
             }
         }
         doors_reap();
-        pollfd_t fds[CONNECTION_MAX+3]; int map[CONNECTION_MAX+3]; unsigned count=1;
+        enum { POLL_CAP=CONNECTION_MAX+3+ZMODEM_MAX };
+        pollfd_t fds[POLL_CAP]; int map[POLL_CAP]; unsigned count=1;
         memset(fds,0,sizeof(fds));
         fds[0].fd=listener; fds[0].events=POLLIN;
         if(ssh_server) { fds[count].fd=ln_ssh_listener(ssh_server);fds[count].events=POLLIN;map[count++]=-2; }
@@ -923,7 +924,16 @@ int main(int argc,char **argv) {
             /* A paused SSH reader has had no opportunity to consume its buffer.
              * Apply the usual limit after control processing resumes dispatch. */
             if(c->used==CAP && !c->ssh_input_held && !s->connection.zmodem) { drop(c);continue; }
-            if(s->connection.zmodem)timeout=1;
+            if(s->connection.zmodem) {
+                if(timeout>1)timeout=1;
+                /* Wake for requests between chunks. Only the next pump may
+                 * consume them, and only one helper per transfer is active. */
+                int control=zhost_control_fd(c->zhost);
+                if(control>=0) {
+                    fds[count].fd=control;fds[count].events=POLLIN;
+                    map[count++]=-3;
+                }
+            }
             if(session_ready(s) && c->queued<=OUT_CAP/2 && c->used) timeout=0;
             if(s->core.wake && s->core.wake>now && s->core.wake-now<(uint64_t)timeout) timeout=(int)(s->core.wake-now);
             fds[count].fd=c->fd;
