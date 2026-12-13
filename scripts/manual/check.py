@@ -17,6 +17,41 @@ class Page(HTMLParser):
         for key in ('href','src'):
             if a.get(key):self.links.append(a[key])
 
+def check_captures(source, bundle, references, fail):
+    """Match the current manual's actual screenshots to their recorded origins."""
+    manifest = 'ui-capture-provenance.json'
+    if (not (source / manifest).is_file() or not (bundle / manifest).is_file()
+            or sha(source / manifest) != sha(bundle / manifest)):
+        fail('Missing or stale capture inventory in bundle')
+        return
+    doc = json.loads((source / manifest).read_bytes())
+    active = {}
+    # Previous editions may describe different images with the same filenames.
+    groups = [doc] + [group for name, group in doc.items()
+                      if name.endswith('_capture')]
+    for group in groups:
+        # Some historical screenshots have only a known publication commit.
+        commit = group.get('source_commit', group.get('published_commit', ''))
+        if not isinstance(commit, str) or not re.fullmatch('[0-9a-f]{40}', commit) or not group.get('method'):
+            fail('Missing screenshot origin or capture method')
+        for name, digest in group['images'].items():
+            if name in active:
+                fail('Duplicate screenshot origin: ' + name)
+            active[name] = digest
+    if not active:
+        fail('Empty screenshot inventory')
+    for folder in (source, bundle):
+        actual = {path.name for path in folder.glob('ui-*.png')}
+        for name in sorted(actual ^ active.keys()):
+            fail('Screenshot inventory mismatch: ' + name)
+        for name in sorted(actual & active.keys()):
+            if sha(folder / name) != active[name]:
+                fail('Screenshot digest mismatch: ' + name)
+    for name in sorted(active.keys() ^ references):
+        fail('Screenshot reference mismatch: ' + name)
+    return len(active)
+
+
 def check(out):
     errors=[];m=json.loads((DOC/'manifest.json').read_text(encoding='utf8'));book=out/'manual'
     fail=lambda text:errors.append(text)
@@ -54,6 +89,8 @@ def check(out):
         p=ROOT/name
         if not p.exists() or sha(p)!=digest:fail('Source changed: review manual and refresh source-lock: '+name)
     allpages={p.resolve():Page(p.read_text(encoding='utf8')) for p in out.rglob('*.html')}
+    screenshot_refs=set()
+    assets=(out/'assets').resolve()
     linkcount=0
     for p,parsed in allpages.items():
         if parsed.duplicates:fail(str(p)+': duplicate IDs '+str(parsed.duplicates))
@@ -61,6 +98,8 @@ def check(out):
             u=urlsplit(href)
             if u.scheme or u.netloc:continue
             q=(p.parent/unquote(u.path)).resolve() if u.path else p
+            if q.parent == assets and q.match('ui-*.png'):
+                screenshot_refs.add(q.name)
             if q.is_dir():q=q/'index.html'
             linkcount+=1
             if not q.is_relative_to(out.resolve()):fail(str(p)+': link escapes bundle '+href)
@@ -106,7 +145,8 @@ def check(out):
     lock=json.loads((out/'bundle-hashes.json').read_text(encoding='utf8'))
     actual={p.relative_to(out).as_posix():sha(p) for p in out.rglob('*') if p.is_file() and p.name!='bundle-hashes.json'}
     if actual!=lock:fail('Bundle hashes differ')
-    report=dict(ok=not errors,version=m['version'],revision=m['revision'],canonical_pages=len(m['pages']),chapters=7,html_pages=len(allpages),local_links_checked=linkcount,legacy_urls=len(redirects),legacy_anchor_entries=legacy_anchor_entries,legacy_target_fragments_checked=fragments,search_sections=len(entries),markdown_html_parity=True if not errors else None,errors=errors)
+    captures=check_captures(DOC/'assets',out/'assets',screenshot_refs,fail)
+    report=dict(ui_screenshots=captures,ok=not errors,version=m['version'],revision=m['revision'],canonical_pages=len(m['pages']),chapters=7,html_pages=len(allpages),local_links_checked=linkcount,legacy_urls=len(redirects),legacy_anchor_entries=legacy_anchor_entries,legacy_target_fragments_checked=fragments,search_sections=len(entries),markdown_html_parity=True if not errors else None,errors=errors)
     report['bundle_hashes_sha256']=sha(out/'bundle-hashes.json')
     print(json.dumps(report,ensure_ascii=False,indent=2))
     return report

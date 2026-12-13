@@ -124,20 +124,38 @@ HTTP受信とBBS登録は別段階です。最終の登録完了まで確認し�
 
 記事、メール、ファイル、個人設定の操作は対応するフォームを使います。BBS本体の対応状況によっては、同じフォームから互換コマンドを送ります。端末UI固有の短縮キーや行エディタ、Door内の操作は端末画面で行ってください。チャットルームの専用表示は対応する本体で入室中にだけ利用できます。パスワードは専用の入力欄で入力します。
 
-## WebUIの画面例（v0.76）
-
-FreeBSDの隔離された検証環境でv0.76を起動し、試用会員でログインした画面です。記事は検証用に投稿したものです。ブラウザーの実表示を撮影しています。表示は設定や権限により変わります。
-
-![WebUIホーム画面](../assets/ui-web-home-ja.png)
-
-![WebUIの記事本文と操作](../assets/ui-web-article-ja.png)
-
-英語表示でも同じ検証環境のホーム画面と記事を確認できます。
-
-![WebUI home in English](../assets/ui-web-home-en.png)
-
-![WebUI article in English](../assets/ui-web-article-en.png)
-
 ## 入会時のID
 
-[会員登録](accounts.md)では自由IDの局だけ希望IDを指定します。自動発行の局で表示されたIDは、承認待ちでも控えておいてください。詳細申請では案内に沿って項目を入力し、確認の後にパスワードを設定します。登録未完了で確保済みのIDが表示された場合は、再度登録せずSYSOPに連絡します。
+[会員登録](accounts.md)で希望IDを入力するのは自由IDの局だけです。以下は自動発行・詳細申請・承認制の局の例です。日本語と英語の画面にはそれぞれ別の試用アカウントを使っています。
+
+1. 「会員登録」を選びます。局がIDを発行すると表示されたら、希望IDを入れずに進みます。
+2. 申請項目を入力し、内容を確認してからパスワードを設定します。
+3. 受付後に太字の会員IDを控えます。承認後にこのIDでログインしてください。登録未完了でIDの確保が通知された場合は、再申請せずSYSOPに連絡します。
+
+![自動発行の案内と会員登録ボタン](../assets/ui-web-register-ja.png)
+
+![申請受付後に控える会員ID](../assets/ui-web-pending-ja.png)
+
+Choose **Register**, review the application and set your password. If the site assigns IDs, keep the ID shown on the receipt. Wait for SYSOP approval before signing in.
+
+![Automatic ID assignment before registration](../assets/ui-web-register-en.png)
+
+![Assigned ID while waiting for approval](../assets/ui-web-pending-en.png)
+
+## WebUIの画面例
+
+このページの画面は本体表示が0.77の開発版で撮影しました。ホームと記事は検証用の管理者アカウントで開いています。一般会員には管理者専用の操作は表示されません。
+
+ホームでは親ボードと子ボードを名前で見分けられます。画面上部の「ログアウト」でゲスト画面へ戻ります。
+
+![ホームのボード一覧とログアウト](../assets/ui-web-home-ja.png)
+
+記事の下にある「返信ツリー」で前後のやり取りを確認できます。ボードへ戻るには「一覧へ戻る」を選びます。
+
+![記事本文と返信・移動の操作](../assets/ui-web-article-ja.png)
+
+Select a board on the home screen. Use **Reply tree** below an article to see related replies, **Back to list** to return to the board and **Sign out** to end your session.
+
+![WebUI home and sign out](../assets/ui-web-home-en.png)
+
+![Article navigation and reply tree](../assets/ui-web-article-en.png)

@@ -2187,6 +2187,10 @@ bin/liner-notes-serial
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-article-ja.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-home-en.png
 %%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-home-ja.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-pending-en.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-pending-ja.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-register-en.png
+%%PORTDOCS%%%%DOCSDIR%%/assets/ui-web-register-ja.png
 %%PORTDOCS%%%%DOCSDIR%%/bundle-hashes.json
 %%PORTDOCS%%%%DOCSDIR%%/index.html
 %%PORTDOCS%%%%DOCSDIR%%/manual/accounts.html

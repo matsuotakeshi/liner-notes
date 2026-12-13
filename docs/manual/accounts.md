@@ -18,6 +18,37 @@ RTBBSの標準主メニューでは `A` で入会を開始できます。登録�
 
 登録時に `ERR application storage; account 名前 reserved` が出た場合は、会員名が確保され、申請項目の一部が保存されている可能性があります。登録を繰り返さず、表示された会員名とエラーを管理者へ知らせてください。この応答ではログインは完了していません。
 
+## 自動発行の局で入会する
+
+ログイン前の入力は画面によって異なります。自動発行の場合は入会の操作だけで進み、パスワードは別に入力してください。
+
+| 端末UI | 入会時の入力 |
+|---|---|
+| RTBBS・KTBBS・BIG-Model・VS・WWIV | `REGISTER` |
+| MMM・MASH・WANI-BBS | `register` |
+| NET-COCK | `JOIN` |
+| 絵理香K版 | `0` |
+
+以下はMMMの簡易申請で承認を待つ場合の画面です。入力したパスワードは表示されません。例の `ln00004` の代わりに、自分の画面に表示されたIDを控えてください。
+
+```text
+LOGIN>> register
+会員IDは局が自動発行します。
+Password>
+申請を受け付けました。会員ID ln00004 を控えてください。SYSOP承認後にログインできます。
+```
+
+On an automatic-ID site, use the command for your interface without a requested ID. In this MMM example, keep the issued ID and wait for approval before signing in.
+
+```text
+LOGIN>> register
+Your login ID will be assigned automatically.
+Password>
+Application received. Keep your ID ln00004. You can log in after SYSOP approval.
+```
+
+ブラウザーからの申請は[WebUIの入会画面](web-users.md)を参照してください。
+
 ## パスワード・退会・終了
 
 `PASSWD` で現在のパスワード、新しいパスワード、確認を入力します。変更後は同じ会員の他の接続が失効する場合があります。忘れた場合は管理者に再設定を依頼します。

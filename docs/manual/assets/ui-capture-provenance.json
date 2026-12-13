@@ -23,15 +23,30 @@
     "ui-vs-ja.png": "e1f91392656944698fd1723047d78ad17a3cc617b19a7d575384c8bc11ca97e6"
   },
   "webui_capture": {
-    "environment": "isolated FreeBSD fixture; disposable account and article",
-    "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
-    "method": "Chrome full-page screenshots",
+    "product": "Liner notes 0.77 (development build, PR #303)",
+    "source_commit": "d81129479b6fa226ea540c66463aa5ce1c8bc2e5",
+    "environment": "isolated browser test with synthetic accounts",
+    "method": "Browser screenshots; no credential input captured",
     "language": "ja and en",
+    "roles": {
+      "home": "admin",
+      "article": "admin",
+      "register": "guest",
+      "pending": "applicant"
+    },
+    "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034341",
+    "attempt": 1,
+    "artifact_id": 16650546619,
+    "artifact_sha256": "ebd9f9acbe534fd73983bd6295c530865c61285d7a0b47df967484d825320314",
     "images": {
-      "ui-web-home-ja.png": "9f1ca18bb40a3baef7a982a8d993fc492c639f715fc151a2efc47951474b3303",
-      "ui-web-article-ja.png": "e888e39a8333e12e85e200b817447c971e2a925125e9780139f7fa679ab79b85",
-      "ui-web-home-en.png": "c69a455d657c3abf8d08637e72fd2be2b1270f462fd7dfbd1efb5c2320d61b3c",
-      "ui-web-article-en.png": "1ed2b476a18a98fd7d8bd7df9c9df98aba90a5ef4f7152d6a2db0b84d96eb2f0"
+      "ui-web-home-ja.png": "5db5497df27044f5cad80b110f9844c5fe8af988f43a8fb8499fce4a6b4bac07",
+      "ui-web-article-ja.png": "0711c5b15f0a2545271d22d3601aa24d398ff14d6511124693349216fe1b4912",
+      "ui-web-register-ja.png": "8a78663619c4efdcd3739ee1af234b9ce5b534c73a44e04f4c95b3bcdacbc303",
+      "ui-web-pending-ja.png": "52350c236be1aa354062e2ee60378b18beef07f433c9fffc8a105e380e752537",
+      "ui-web-home-en.png": "1f1048609f495f504bcd9ad242ef1c59019fb2a740635d22e1efe4db25549e7a",
+      "ui-web-article-en.png": "faddb036ebd58a54ba618983fb8d69af236e95ce29842b2e4c21d0bfe01c8fcc",
+      "ui-web-register-en.png": "5854eaee975a47176b3691d201d5d15f427a006d48834c9a5431b246b9d9b6e0",
+      "ui-web-pending-en.png": "28a93d8ed43e5cea0016aadf98039f6fae185a42164feb2ada1747bf097fdda6"
     }
   },
   "article_capture": {
@@ -103,6 +118,42 @@
         "ui-vs-en.png": "81a3e14df51636c0bc92812266d43aa623b5f61a6fe0171de1eeb04cee943c66",
         "ui-vs-articles-en.png": "e242d3bed394315d6b4ef49a4fa08a8d9714339eb84261604a4621dcfb6fc8f0"
       }
+    },
+    "webui_076": {
+      "environment": "isolated FreeBSD fixture; disposable account and article",
+      "source_commit": "66b157e7b76a9e0be23fd870de63adc5afbddc58",
+      "method": "Chrome full-page screenshots",
+      "language": "ja and en",
+      "images": {
+        "ui-web-home-ja.png": "9f1ca18bb40a3baef7a982a8d993fc492c639f715fc151a2efc47951474b3303",
+        "ui-web-article-ja.png": "e888e39a8333e12e85e200b817447c971e2a925125e9780139f7fa679ab79b85",
+        "ui-web-home-en.png": "c69a455d657c3abf8d08637e72fd2be2b1270f462fd7dfbd1efb5c2320d61b3c",
+        "ui-web-article-en.png": "1ed2b476a18a98fd7d8bd7df9c9df98aba90a5ef4f7152d6a2db0b84d96eb2f0"
+      },
+      "product": "Liner Notes v0.76",
+      "published_commit": "fca874fefdff427e255c7f14127dbcc3f0ae9f97"
+    }
+  },
+  "wwiv_capture": {
+    "published_commit": "76bdfe40ad6aaec1294b3a00971c729ad9a02380",
+    "method": "80-column Telnet output; exact runtime commit not recorded",
+    "images": {
+      "ui-wwiv-bbs-en.png": "b91e3fbfddb271c6a43e194bd70774c07d861b67888198f097babbe0e2e1c000",
+      "ui-wwiv-bbs-ja.png": "ca419186b1a8496f99ebed48a0101c9dda4b014118b79778e99a1b5d7e8d9673",
+      "ui-wwiv-pds-en.png": "9fc74fac8daa9c370da017af9341f6b243db439471dad6f449c60269403868f2",
+      "ui-wwiv-pds-ja.png": "003db4b98ca46e1f6eddd9e76f44b7204dcc96b3f7b8beb572cce7e2157a1205"
+    }
+  },
+  "erika_k_capture": {
+    "published_commit": "e506a828b37518f3d8e7a6b0297a3847b23f2476",
+    "method": "80-column Telnet output; exact runtime commit not recorded",
+    "images": {
+      "ui-erika-k-append-en.png": "cee52ab5503e358aa22db783a0042cea453c0596b4cfb289756bf9cbeb2d9003",
+      "ui-erika-k-append-ja.png": "d58358ee36c7e25b88a594b2d6eed4e2b6fd1504bb93cb485d0e72f50cc95895",
+      "ui-erika-k-call-en.png": "163c825c20267573bc59eb26e3ca5d5e0363c6df8d4f9bbacd814f78ea462b15",
+      "ui-erika-k-call-ja.png": "752ac437ecfe543555fc209d265885611707eda4f1bc6b149a434681ff89e8f4",
+      "ui-erika-k-main-en.png": "fbb1f69312f56f72852bcd0826a6a2dada2c089a757e4551963945e391e87ae7",
+      "ui-erika-k-main-ja.png": "d759938a99c300931b63b6a0486c6d8c451e435a05b36b511ba58101c7a4521f"
     }
   }
 }
