@@ -59,8 +59,8 @@ def summary(rows):
         "解消済みは行の要件に限る。リリースや本番反映は含まない。"
         "部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。"
         "どちらも未完了として追跡する。"
-        "証跡不足は未実装と断定できない項目。延期分の着手時期は未定。"
-        "詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。", "",
+        "証跡不足は未実装と断定できない項目。延期は今回の正式対応から外した項目で、解消済みには含めない。"
+        "証跡の集め方と判定の詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。", "",
         "| 判定 | 調査時 | 現在 | P0 | P1 | P2 | P3 |", "|---|---:|---:|---:|---:|---:|---:|",
     ]
     for status, name in STATES.items():
@@ -73,9 +73,14 @@ def summary(rows):
         ("実装・提供範囲が残る項目", [r for r in rows if r["現在"] in {"OPEN", "PARTIAL", "IN_PROGRESS"}]),
         ("試験・レビュー待ちの項目", [r for r in rows if r["現在"] == "TEST_PENDING"]),
         ("証跡の追加が必要な項目", [r for r in rows if r["現在"] == "UNKNOWN"]),
+        ("延期した項目と再開条件", [r for r in rows if r["現在"] == "DEFERRED"]),
         ("今回の調査後に解消した項目", [r for r in rows if r["現在"] == "RESOLVED" and r["調査時"] not in CLOSED]),
     ]:
-        lines.extend(["", "## " + title, "", "| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |",
+        lines.extend(["", "## " + title, ""])
+        if not group:
+            lines.append("該当なし。")
+            continue
+        lines.extend(["| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |",
                       "|---|---|---|---|---|"])
         for r in sorted(group, key=lambda r: r["優先度"]):
             reason = r["確認内容"] if r["現在"] in CLOSED else r["次の確認"]

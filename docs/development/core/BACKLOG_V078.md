@@ -2,25 +2,23 @@
 
 [全件CSV](BACKLOG_V078.csv) の調査IDは固定。2026年12月11日の [main](https://github.com/matsuotakeshi/liner-notes/commit/b5726018b1d3c25df2cc4f8a7ae9d626584a3ec8) を基準にした85件と、翌日の追加要件086を含む。調査時の判定を残し、[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の開発版での判定を併記する。優先度は調査時の提案を維持した。
 
-解消済みは行の要件に限る。リリースや本番反映は含まない。部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。どちらも未完了として追跡する。証跡不足は未実装と断定できない項目。延期分の着手時期は未定。詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。
+解消済みは行の要件に限る。リリースや本番反映は含まない。部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。どちらも未完了として追跡する。証跡不足は未実装と断定できない項目。延期は今回の正式対応から外した項目で、解消済みには含めない。証跡の集め方と判定の詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。
 
 | 判定 | 調査時 | 現在 | P0 | P1 | P2 | P3 |
 |---|---:|---:|---:|---:|---:|---:|
 | 未解消 | 3 | 0 | 0 | 0 | 0 | 0 |
 | 開発中 | 3 | 0 | 0 | 0 | 0 | 0 |
-| 部分対応 | 12 | 1 | 0 | 0 | 1 | 0 |
+| 部分対応 | 12 | 0 | 0 | 0 | 0 | 0 |
 | 試験待ち | 8 | 14 | 0 | 5 | 8 | 1 |
 | 証跡不足 | 5 | 5 | 0 | 0 | 5 | 0 |
-| 延期 | 22 | 22 | 0 | 0 | 22 | 0 |
+| 延期 | 22 | 23 | 0 | 0 | 23 | 0 |
 | 解消済み | 27 | 38 | 0 | 11 | 23 | 4 |
 | 対応不要 | 6 | 6 | 0 | 0 | 0 | 6 |
 | 合計 | 86 | 86 | 0 | 16 | 59 | 11 |
 
 ## 実装・提供範囲が残る項目
 
-| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |
-|---|---|---|---|---|
-| LN-SV-020 | P2 | 部分対応 | [Solaris認証付きDoorの検証範囲と提供状態](../../../ci/solaris_door_bbs_acceptance.py) | 隔離実機でBroker復旧を含む5ケースと後始末を確認。通常配布の可否と導入・SMF起動・復旧は別に判定。 |
+該当なし。
 
 ## 試験・レビュー待ちの項目
 
@@ -35,7 +33,7 @@
 | LN-SV-016 | P2 | 試験待ち | [Debian 12・UbuntuのAppArmor実サービス受入](../../../docs/manual/install-linux.md) | OSごとにprofile/実PIDのEnforce、許可と監査付き拒否を配布物で確認 |
 | LN-SV-040 | P2 | 試験待ち | [共有ボードの更新時プロトコル互換とヘルスチェック](../../../tests/test_previous_release.py) | 統合後に候補の対象版・プロトコル・局別の復旧試験と送受信記録を照合する。 |
 | LN-SV-041 | P2 | 試験待ち | [SMFのOS再起動後の自動起動](../../../docs/manual/install-solaris.md) | 許可された隔離環境で再起動後の起動順・待受・設定保持を確認 |
-| LN-SV-047 | P2 | 試験待ち | [独立レビュー・実ゲームを含むLN-38全体の完了判定](../../../docs/development/core/PARTIAL_ACCEPTANCE.md) | 現行SHAの独立レビューとOS別の実ゲーム受入を確認。Solarisの提供範囲は020、一般Doorの2作品は057を参照。 |
+| LN-SV-047 | P2 | 試験待ち | [独立レビュー・実ゲームを含むLN-38全体の完了判定](../../../docs/development/core/PARTIAL_ACCEPTANCE.md) | 現行SHAの独立レビューとFreeBSD・Rocky Linux・Debianでの実ゲーム受入を確認。Solarisは020再開時に扱う。一般Doorの2作品は057を参照。 |
 | LN-SV-055 | P2 | 試験待ち | [物理Hayesモデムの実回線試験](../../../scripts/serial_connector.py) | 実機を使う局が対象機種・回線・発着信・切断証跡を記録する |
 | LN-SV-056 | P2 | 試験待ち | [最大転送規模での長時間運転](../../../tests/test_zmodem_soak.py) | 局ごとの容量・継続時間を定め、BBS経由での転送枠と最大容量を含む長時間試験を別に確認する。 |
 | LN-SV-057 | P2 | 試験待ち | [JNetHack・The Clansの共通UIDでの実ゲーム受入](../../../docs/manual/external-games.md) | 各ゲームについて既存セーブを含む隔離導入・終了・再開を実アプリで記録 |
@@ -50,6 +48,34 @@
 | LN-SV-064 | P2 | 証跡不足 | [BigMAP・旧クライアントの通信互換](../../../docs/development/core/BIG_MODEL_UI.md) | 実例の入力・応答を比較し、確認できた組合せだけに絞る |
 | LN-SV-067 | P2 | 証跡不足 | [DOS/V巡回の無停止出力・旧端末互換](../../../docs/development/core/WANI_BBS_UI.md) | 既読ポインタと出力中断を原典資料と照合する |
 | LN-SV-085 | P2 | 証跡不足 | [原典固有のエディタと旧版コマンド引数](../../../docs/development/core/ERIKA_K_UI.md) | 実ログの編集手順を確認し、現行HELPで独自補完を区別する |
+
+## 延期した項目と再開条件
+
+| ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |
+|---|---|---|---|---|
+| LN-SV-020 | P2 | 延期 | [Solaris認証付きDoorの検証範囲と提供状態](../../../ci/solaris_door_bbs_acceptance.py) | 正式対応を再開する際に、隔離実機でBroker復旧を含む5ケースと後始末、配布物からの導入・SMF起動・復旧、実ゲームを段階別に確認。 |
+| LN-SV-026 | P2 | 延期 | [FidoNet外部連携](../../../docs/manual) | 対象ボード・権限・再送・重複排除を合意してから着手 |
+| LN-SV-042 | P2 | 延期 | [一般Door共通UIDの正式対応](../../../docs/manual/external-games.md) | 共通UIDで他ゲームを巻き込まない回収が証明された時に見直す |
+| LN-SV-043 | P2 | 延期 | [FreeBSD i386の2038年境界](../../../scripts/x86_ports_acceptance.py) | 次の対応ABIで時刻幅を再検証し、旧ABIの制約を案内 |
+| LN-SV-065 | P2 | 延期 | [旧アンケート・SIG付属サービス](../../../docs/development/core/BIG_MODEL_UI.md) | 各サービスの要否・保存方式を決めてから受付・表示を追加する |
+| LN-SV-066 | P2 | 延期 | [ノート開放・閉鎖と作成者限定の書き込み](../../../docs/development/core/WANI_BBS_UI.md) | 両経路で同じ許可と拒否になること |
+| LN-SV-068 | P2 | 延期 | [RNALLの旧メール管理・複数宛先](../../../docs/development/core/NET_COCK_UI.md) | 必要性の合意と、明示的な削除確認・宛先保護を必須とする |
+| LN-SV-069 | P2 | 延期 | [チャットCSETと回線別表示](../../../src/session_net_cock.c) | 原典・互換実装の差を確認して共通チャットの役割と分ける |
+| LN-SV-070 | P2 | 延期 | [一行ボードとニュースポインタ](../../../docs/development/core/VS_UI.md) | 新しいボード種別、ACL、ニュースポインタの受入条件を合意する |
+| LN-SV-071 | P2 | 延期 | [ジャンプレスJ/DJ](../../../src/session_vs.c) | 原典の関連関係を確認し他UIでの返信保存と整合させる |
+| LN-SV-072 | P2 | 延期 | [PDS巡回対象のディレクトリ選択](../../../docs/development/core/WWIV_UI.md) | 対象設定を保存し、ACL外ファイルを含めない巡回を検証 |
+| LN-SV-073 | P2 | 延期 | [投票・アンケート](../../../docs/development/core/WWIV_UI.md) | 投票を提供するかを判断し、二重投票・権限の扱いを定める |
+| LN-SV-074 | P2 | 延期 | [BBS名簿の登録・一覧](../../../docs/development/core/WWIV_UI.md) | 局情報の登録・公開範囲を合意する |
+| LN-SV-075 | P2 | 延期 | [Auto-Msg](../../../docs/development/core/WWIV_UI.md) | 掲示範囲・更新権限とコマンドを決める |
+| LN-SV-076 | P2 | 延期 | [操作マクロ](../../../docs/development/core/WWIV_UI.md) | 入力で許す操作と上限を確定する |
+| LN-SV-077 | P2 | 延期 | [公開ファイル機能](../../../docs/development/core/WWIV_UI.md) | 保管庫との区別・閲覧権限を決定する |
+| LN-SV-078 | P2 | 延期 | [自分の記事の一括削除](../../../docs/development/core/WWIV_UI.md) | 対象プレビュー・明示確認・各記事の権限を合意する |
+| LN-SV-079 | P2 | 延期 | [同報メール](../../../docs/development/core/WWIV_UI.md) | 宛先制限・取消・一部失敗時の扱いを定義する |
+| LN-SV-080 | P2 | 延期 | [PDSアーカイブ内容表示](../../../docs/development/core/WWIV_UI.md) | 対応形式・表示上限・安全な閲覧条件を決める |
+| LN-SV-081 | P2 | 延期 | [JUNKの原版互換](../../../src/session_erika_k.c) | 追加史料で保存形式・既読・参加条件を確定する |
+| LN-SV-082 | P2 | 延期 | [全員宛電報](../../../src/session_erika_k.c) | 受信拒否、上限、送信頻度を共通Coreで定義する |
+| LN-SV-083 | P2 | 延期 | [複数リアルタイムチャット室](../../../docs/development/core/ERIKA_K_UI.md) | 定員・入退室・配送・会話の分離を共通Coreで確認する |
+| LN-SV-084 | P2 | 延期 | [旧ASETの自動運転マクロ](../../../src/session_erika_k.c) | 原典の書式が判明してから互換性を再評価 |
 
 ## 今回の調査後に解消した項目
 

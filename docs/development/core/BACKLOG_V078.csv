@@ -18,7 +18,7 @@ LN-SV-016,プロセス分離,Debian 12・UbuntuのAppArmor実サービス受入,
 LN-SV-017,パッケージ,FreeBSD 14 i386のリンク依存の配布条件,P2,RESOLVED,RESOLVED,版・取得元・ハッシュを照合する限定受入を収録。一般的な全Ports構成への保証ではない,,#273 #279 #285,,,scripts/x86_ports_acceptance.py
 LN-SV-018,パッケージ,Debian 12 i386のAPTとサービスの正式受入,P2,RESOLVED,RESOLVED,0.77候補用の機械可読な受入証跡と検証経路がある,,#273 #277 #278 #285,,,scripts/x86_service_acceptance.py
 LN-SV-019,SSH,内蔵SSHの実装と端末サイズ伝達,P2,RESOLVED,RESOLVED,libsshによる実装とOS別の検証経路、サイズ通知に対する修正を確認,,#132 #152 #153 #283,,,tests/test_ssh_transport.py
-LN-SV-020,Door,Solaris認証付きDoorの検証範囲と提供状態,P2,PARTIAL,PARTIAL,Solarisの開発用ステージングと旧4ケースの実機記録あり。通常配布は未提供。,隔離実機でBroker復旧を含む5ケースと後始末を確認。通常配布の可否と導入・SMF起動・復旧は別に判定。,#154 #158 #164 #170 #175 #181 #183 #201 #303,,571e1a2 28cd003,ci/solaris_door_bbs_acceptance.py
+LN-SV-020,Door,Solaris認証付きDoorの検証範囲と提供状態,P2,PARTIAL,DEFERRED,v0.78での正式対応を延期。通常Doorは維持。認証付きDoorは開発用の隔離試験に限定し、旧4ケースの実機記録を保持。,正式対応を再開する際に、隔離実機でBroker復旧を含む5ケースと後始末、配布物からの導入・SMF起動・復旧、実ゲームを段階別に確認。,#154 #158 #164 #170 #175 #181 #183 #201 #303,,571e1a2 28cd003 3ce7ca6,ci/solaris_door_bbs_acceptance.py
 LN-SV-021,Door,一般Door共通UIDとAREA専用経路の分離,P1,RESOLVED,RESOLVED,共通UIDと認証枠を分離。一般Door間の隔離は意図した保証外,,#231 #249 #250 #251 #253,,,scripts/door_isolation.py
 LN-SV-022,AREA-PC88,実ゲーム4人と256枠の容量の区別,P2,RESOLVED,RESOLVED,Liner側で専用枠数を設定する実装・引継ぎを確認。ゲーム内部と私有リポジトリの最新負荷実績は本調査の判定外,,#249 #250 #251,,,docs/development/DOOR_FREEBSD_CAPACITY_DESIGN.md
 LN-SV-023,ファイル転送,ZMODEMの中断データ保持と再開,P1,RESOLVED,RESOLVED,中断データを保持し、受信ログも対象のロック内で回収。Debian 12 i386の再開・一括・添付を確認。,,#46 #86 #167 #275 #276 #303,,3dc3393,tests/test_zmodem_cleanup_wait.py
@@ -45,7 +45,7 @@ LN-SV-043,32bit・日時,FreeBSD i386の2038年境界,P2,DEFERRED,DEFERRED,ABI�
 LN-SV-044,OpenBSD,i386本体ビルドと正式パッケージ対応の区別,P2,PARTIAL,RESOLVED,OpenBSD i386のC11・ABI検査と本体の過去の試験を区別。正式パッケージは対象外。,,#299 #300 #303,,571e1a2,ci/native_receipts.py
 LN-SV-045,プロセス分離,Rocky配布SELinux RPMとDebian 13実サービスの受入,P1,RESOLVED,RESOLVED,後続で実RPMとDebian用制約下の試験が入った。異なるOSや未審査の#303にその証跡を流用しない,,#24 #28 #235 #237 #238 #241 #243 #244 #287,,,tests/test_selinux_release_upgrade.py
 LN-SV-046,Door認証,Brokerの起動履歴容量と他会員の受付,P1,RESOLVED,RESOLVED,過去の独立レビューは問題を記録。後続#153・#154が受付と再送枠を修正。古いレビュー所見をそのまま未修正と数えない,,#135 #138 #152 #153 #154,,,scripts/door_broker_core.py
-LN-SV-047,Door認証,独立レビュー・実ゲームを含むLN-38全体の完了判定,P2,PARTIAL,TEST_PENDING,Broker・隔離・専用経路を実装。旧独立レビュー、模擬ゲーム、実ゲームの受入範囲を分離。,現行SHAの独立レビューとOS別の実ゲーム受入を確認。Solarisの提供範囲は020、一般Doorの2作品は057を参照。,#135 #139 #152 #153 #183 #249 #251 #253 #303,,571e1a2 28cd003,docs/development/core/PARTIAL_ACCEPTANCE.md
+LN-SV-047,Door認証,独立レビュー・実ゲームを含むLN-38全体の完了判定,P2,PARTIAL,TEST_PENDING,Broker・隔離・専用経路を実装。旧独立レビュー、模擬ゲーム、実ゲームの受入範囲を分離。,現行SHAの独立レビューとFreeBSD・Rocky Linux・Debianでの実ゲーム受入を確認。Solarisは020再開時に扱う。一般Doorの2作品は057を参照。,#135 #139 #152 #153 #183 #249 #251 #253 #303,,571e1a2 28cd003 3ce7ca6,docs/development/core/PARTIAL_ACCEPTANCE.md
 LN-SV-048,管理ツール,doctorの原本非変更診断とOS差,P2,PARTIAL,RESOLVED,doctorの機能照会でOSとステージ別の検査範囲を明示。照会結果と実際の診断結果を区別。,,#25 #48 #55 #151 #280 #303,,275e300,tests/test_doctor.py
 LN-SV-049,ドキュメント,端末とWebの実画面の撮影版,P3,PARTIAL,TEST_PENDING,端末120件・Web 8件を照合。入会例とWeb実画面を更新し、掲載画像52枚の検査を追加。,公開候補で操作が変わったページの画像を言語・権限別に比較。WWIVと絵理香K版の旧10枚は掲載コミットのみ確定。,#230 #248 #261 #271 #272 #303,,32ae58a a3044e1 0755195 deb814b 28cd003,docs/manual/assets/ui-capture-provenance.json
 LN-SV-050,CI/CD,開発資料が展開先に混ざる集約失敗,P2,RESOLVED,RESOLVED,#289でRunnerの作業先を分離。#301以降の通常7環境・集約ゲートの成功を確認,,#288 #289 #290 #301,,,.github/workflows/multi-os-ci.yml
