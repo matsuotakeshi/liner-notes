@@ -4,6 +4,37 @@
 
 2026-12-11 の調査台帳で PARTIAL とした12件を対象に、開発版で変更した点と、判定に必要な証跡を整理する。元の調査結果は保存する。CIの緑色の表示だけで別のOS、別の版、別のゲームの動作を保証しない。
 
+## 部分対応4件の再照合（2026年12月13日）
+
+対応範囲に未提供の機能が残る場合は「部分対応」、実装・手順があり、候補版での動作確認や第三者の確認が残る場合は「試験待ち」とする。下表の4件はいずれも未完了。初回の調査IDと優先度は維持する。
+
+| ID | 確認済みの範囲 | 次の判断と完了に必要なもの |
+|---|---|---|
+| 020 | Solarisの開発用ステージングと隔離試験。旧4ケースの実機記録あり | 部分対応。5ケースの現行実機記録と通常配布の可否を分ける。通常配布は未提供。一般Doorの共通UID対応は042 |
+| 038 | 旧版退避、候補での復元、旧版での原本復元に対応する検査を実装。下表の開始版で確認 | 試験待ち。配布候補と開始版の組み合わせごとに、パッケージと復元の記録が一致するまで未確認を維持 |
+| 047 | Broker・隔離・専用経路を実装。過去の独立レビューと模擬試験は個別に記録 | 試験待ち。対象SHAを記した独立レビューとOS別の実ゲーム受入が必要。020と057は参照し、同じ試験を重複計上しない |
+| 049 | 全UIの入会操作、日英の受付例とWeb実画面を反映。掲載画像の参照・出典・ハッシュを検査 | 試験待ち。公開候補で文言、ボタン、操作が変わったページを現物と照合し、差がある画像だけ再取得 |
+
+### 038の開始版別の記録
+
+[PR先頭 fca874f](https://github.com/matsuotakeshi/liner-notes/commit/fca874fefdff427e255c7f14127dbcc3f0ae9f97) で検査した試験用マージは `d81129479b6fa226ea540c66463aa5ce1c8bc2e5`、開始版は公開v0.77（`2cff97172faaf45931c9a89f301352737923158c`）。以下は全て試行1。各記録で対象SHAと3保存方式の結果を照合した。
+
+| 対象 | 検査に使用したもの | この結果で確認できないもの |
+|---|---|---|
+| [FreeBSD 15.1-RELEASE-p6 amd64](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034326/artifacts/16651006410) | 旧pkgの展開物とPRビルド。日本語RTBBSと英語MMMの局別表示も確認 | 実pkgの取引。統合後に同じ開始版の隔離jailで更新・旧版復旧を確認。試験用改訂 `revision_only_fixture=true` は正式候補から除外 |
+| [Debian 13 amd64](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034357/artifacts/16650112157) | 公開DEB 4点と試験用改訂を使うコンテナ | 正式候補のサービス起動、AppArmor強制下の更新・復旧 |
+| [Rocky Linux 10 x86_64](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034353/artifacts/16651025516) | 公開RPM 3点と試験用改訂を使うコンテナ | 正式候補のサービス起動、独立採番のSELinux RPMを含む強制下の更新・復旧 |
+| [旧版と候補のソースビルド](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034341/artifacts/16650132081) | 退避・復元と混在版の局間連携 | OS別の配布物やサービスの復元 |
+
+配布候補では対象別に開始版、旧パッケージと候補のSHA-256、候補のソースSHA、実行・試行番号、復元先、復元後の整合性とサービス起動結果を突き合わせる。異なる開始版には流用しない。
+`ci/deploy_release.py` の `rehearsal_coverage` はLinuxの試験用改訂を正式な復元記録に昇格させない。実局の開始版と稼働確認は本調査の範囲外。
+
+### 049の画像と操作説明
+
+- [端末出力](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034336/artifacts/16651035079) と [Web実画面](https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034341/artifacts/16650546619) は038と同じ試験用マージ。端末120件とWeb 8件の撮影記録・言語・権限・ハッシュを照合。前者の入会操作とMMMの受付例を[登録手順](../../manual/accounts.md)、後者を[Web操作](../../manual/web-users.md)に反映。過去版は[旧画面](https://github.com/matsuotakeshi/liner-notes/tree/fca874fefdff427e255c7f14127dbcc3f0ae9f97/docs/manual/assets)と照合できる。
+- [掲載画像の記録](../../manual/assets/ui-capture-provenance.json) は端末44枚とWeb 8枚。端末のうちWWIV 4枚と絵理香K版6枚は掲載コミットにある画像とバイト一致。撮影時の実行SHAは未確認のため `published_commit` で区別する。過去の画像を今回の撮影件数には加えない。
+- 公開前に変更されたページを言語・画面・利用権限別に対照する。画像の差し替え時は出典、SHA-256、追加ファイルのPorts一覧を更新する。`scripts/manual/check.py` が掲載画像の過不足、二重登録、ハッシュと参照を検査する。画像と実際の操作が一致するかは別に確認する。
+
 ## 操作とデータ
 
 | LN-SV | 操作・合格条件 | 照合先 |
@@ -66,6 +97,16 @@ jailではさらに更新前に配置した局別2ファイルの所有者・モ
 | FreeBSDの起動と専用経路 | `ci/freebsd_upgrade_jail.py` が通常と `--dedicated` を実行し `door_checks` に区別して記録 | 隔離jail内の模擬ゲーム。実ロビーでの同時出撃を含まない |
 | RockyのEnforcing、DebianのEnforce | `ci/selinux_door_services.py` の模擬サーバー、`ci/apparmor_workloads.py` の `area_probe` は別に判定 | 後者は実際のAREA-PC88を使った該当実行の証跡が必要。他のゲームには適用しない |
 | Solarisの拒否と復旧 | [旧4ケース](../solaris/evidence/door-acceptance-ee0c398-20261124.txt) と [当時のSMF](../solaris/evidence/door-main-smf-20261124.txt) を区別。現行の `ci/solaris_door_bbs_acceptance.py` は通常終了、切断、チケット保留、Broker停止、再起動後の再認証と監督停止・マウント解除を要求 | 隔離試験用。新5ケースの実機結果、正式パッケージでの導入・起動・復旧は旧証跡から認定しない |
+
+[旧設計の後続事項](../DOOR_BROKER.md) の実装者レビューと、PR #153 の `6d58303` を対象とした独立レビューは別の記録。指摘された受付履歴の容量は046で追跡済み。
+現在の対象版については以下をひとまとめに合格とせず、各行の証跡を照合する。
+
+| 対象 | 次に必要な記録 |
+|---|---|
+| 020 Solaris 11.4 | `quit`、`disconnect`、`withheld`、`broker-down`、`broker-recovered` の順序、監督停止とマウント解除を含む隔離実行結果。通常配布に進む場合は、配布物からの導入・SMF起動・再起動・復旧を別に確認 |
+| 047 FreeBSD | 実ロビーへのTelnet・SSH入場、本人への紐付け、共同出撃、切断後の再接続と枠回収。模擬ゲームや旧版の限定試験と分ける |
+| 047 Rocky Linux・Debian | 実際のゲームと対象OSごとに、適用中のMAC、起動・終了、拒否と復帰を照合。別OSの結果を転記しない |
+| 047 現行版レビュー | 対象SHA、独立した確認者、レビュー対象、各所見への対応と再確認を記録。以前の組合せに対する私有の試験資料やソースは公開しない |
 
 実ゲームの受入では対象OS、BBSのSHA、ゲームの版、接続方式、起動経路、本人の復帰・再接続、拒否と実行枠回収を記録する。AREA-PC88ロビーの認証付き経路と単独版、StarRoute Traders、JNetHack、The Clans等の一般Doorは別々に扱う。本変更だけで実ゲームの現行版受入やLN-38全体の完了とは判定しない。
 
