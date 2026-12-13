@@ -66,7 +66,13 @@ def display_fixture(local):
     prompt = local / "ui/rtbbs/ja/menus/password-prompt.txt"
     menu = local / "ui/mmm/en/menus/main.txt"
     for path, text in ((prompt, "局用パスワード> "), (menu, "Station MMM menu\n")):
+        # jexec inherits the privileged helper's private umask. Make only
+        # our new, non-secret overrides traversable by the service account.
         path.parent.mkdir(parents=True)
+        directory = path.parent
+        while directory != local.parent:
+            directory.chmod(0o755)
+            directory = directory.parent
         with path.open("xb") as stream:
             stream.write(text.encode("utf8"))
         path.chmod(0o644)

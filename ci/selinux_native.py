@@ -642,7 +642,11 @@ def main():
         config = fixture.text('doors.conf', f'1|0|30|{game}|{games}|MAC probe|dorinfo1:1\n', 'liner_notes_etc_t')
         accounts = fixture.text('link-accounts', '1 3\n', 'liner_notes_etc_t')
         port = fixture.port('liner_notes_port_t')
+        display = fixture.path/'display'
+        copy_public_code(ROOT/'resources/default', display)
+        fixture.label(display, 'liner_notes_ro_t', True)
         args = ['--telnet', '--menu', '--lang', 'en', '--doors', str(config),
+                '--display-dir', str(display),
                 '--ssh-port', str(ssh['port']), '--ssh-host-key', str(ssh['host']),
                 '--ssh-member-keys', str(ssh['keys']),
                 '--link-accounts', str(accounts),
