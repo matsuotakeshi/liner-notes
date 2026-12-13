@@ -1,3 +1,9 @@
+liner-notes (0.78-1) UNRELEASED; urgency=medium
+
+  * Package terminal resources, encoding selection and automatic membership ID notices.
+
+ -- Liner Notes contributors <34602508+matsuotakeshi@users.noreply.github.com>  Sun, 13 Dec 2026 14:00:00 +0900
+
 liner-notes (0.77-1) UNRELEASED; urgency=medium
 
   * Prepare the 0.77 candidate with terminal UI, storage and service audit fixes.

@@ -4,7 +4,7 @@
 %global __provides_exclude ^group[(]liner_notes_link[)]$
 
 Name:           liner-notes
-Version:        0.77
+Version:        0.78
 Release:        2.suse
 Summary:        Liner Notes multi-user bulletin board system
 License:        GPL-3.0-only

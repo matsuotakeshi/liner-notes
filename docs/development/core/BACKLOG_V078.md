@@ -9,9 +9,9 @@
 | 未解消 | 3 | 0 | 0 | 0 | 0 | 0 |
 | 開発中 | 3 | 0 | 0 | 0 | 0 | 0 |
 | 部分対応 | 12 | 0 | 0 | 0 | 0 | 0 |
-| 試験待ち | 8 | 14 | 0 | 5 | 8 | 1 |
+| 試験待ち | 8 | 11 | 0 | 4 | 6 | 1 |
 | 証跡不足 | 5 | 0 | 0 | 0 | 0 | 0 |
-| 延期 | 22 | 26 | 0 | 0 | 26 | 0 |
+| 延期 | 22 | 29 | 0 | 1 | 28 | 0 |
 | 解消済み | 27 | 40 | 0 | 11 | 25 | 4 |
 | 対応不要 | 6 | 6 | 0 | 0 | 0 | 6 |
 | 合計 | 86 | 86 | 0 | 16 | 59 | 11 |
@@ -26,15 +26,12 @@
 |---|---|---|---|---|
 | LN-SV-008 | P1 | 試験待ち | [全UI・全階層の外部化とパッケージ更新](../../../docs/development/core/DISPLAY_MENU_INVENTORY.md) | 統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。 |
 | LN-SV-009 | P1 | 試験待ち | [採番mainでの17環境通し受入](../../../ci/native_receipts.py) | 次の実際の採番mainで17環境の対象区分・同一SHA・集約結果を保存する。 |
-| LN-SV-010 | P1 | 試験待ち | [増分成果物を実際に再利用した通し証跡](../../../tests/test_ci_scope.py) | 条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。 |
 | LN-SV-038 | P1 | 試験待ち | [ホストごとの旧版更新・非互換時の復元](../../../tests/test_installed_upgrade.py) | 統合後のFreeBSD実pkg取引とLinuxのサービス・MAC適用下の復元を開始版・候補SHA・パッケージ別に照合する。 |
 | LN-SV-086 | P1 | 試験待ち | [局の自動採番と全UIの入会案内・発行ID通知](../../../tests/test_automatic_registration.py) | 統合後の各OSで確認。FreeBSD 15はv0.77実pkgの3段階の記録が必要。保存失敗の注入と実媒体障害は区別する。 |
-| LN-SV-015 | P2 | 試験待ち | [openSUSE i586の0.76.4からの更新](../../../docs/manual/install-linux.md) | 旧版を正規導入した隔離スナップショットを用意できた時に更新する |
 | LN-SV-016 | P2 | 試験待ち | [Debian 12・UbuntuのAppArmor実サービス受入](../../../docs/manual/install-linux.md) | OSごとにprofile/実PIDのEnforce、許可と監査付き拒否を配布物で確認 |
 | LN-SV-040 | P2 | 試験待ち | [共有ボードの更新時プロトコル互換とヘルスチェック](../../../tests/test_previous_release.py) | 統合後に候補の対象版・プロトコル・局別の復旧試験と送受信記録を照合する。 |
 | LN-SV-041 | P2 | 試験待ち | [SMFのOS再起動後の自動起動](../../../docs/manual/install-solaris.md) | 許可された隔離環境で再起動後の起動順・待受・設定保持を確認 |
 | LN-SV-047 | P2 | 試験待ち | [独立レビュー・実ゲームを含むLN-38全体の完了判定](../../../docs/development/core/PARTIAL_ACCEPTANCE.md) | 現行SHAの独立レビューとFreeBSD・Rocky Linux・Debianでの実ゲーム受入を確認。Solarisは020再開時に扱う。一般Doorの2作品は057を参照。 |
-| LN-SV-055 | P2 | 試験待ち | [物理Hayesモデムの実回線試験](../../../scripts/serial_connector.py) | 実機を使う局が対象機種・回線・発着信・切断証跡を記録する |
 | LN-SV-056 | P2 | 試験待ち | [最大転送規模での長時間運転](../../../tests/test_zmodem_soak.py) | 局ごとの容量・継続時間を定め、BBS経由での転送枠と最大容量を含む長時間試験を別に確認する。 |
 | LN-SV-057 | P2 | 試験待ち | [JNetHack・The Clansの共通UIDでの実ゲーム受入](../../../docs/manual/external-games.md) | 各ゲームについて既存セーブを含む隔離導入・終了・再開を実アプリで記録 |
 | LN-SV-049 | P3 | 試験待ち | [端末とWebの実画面の撮影版](../../../docs/manual/assets/ui-capture-provenance.json) | 公開候補で操作が変わったページの画像を言語・権限別に比較。WWIVと絵理香K版の旧10枚は掲載コミットのみ確定。 |
@@ -47,10 +44,13 @@
 
 | ID | 優先度 | 状態 | 照合先 | 判定理由・次の確認 |
 |---|---|---|---|---|
+| LN-SV-010 | P1 | 延期 | [増分成果物を実際に再利用した通し証跡](../../../tests/test_ci_scope.py) | 別管理。条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。 |
+| LN-SV-015 | P2 | 延期 | [openSUSE i586の0.76.4からの更新](../../../docs/manual/install-linux.md) | 別管理。旧版を正規導入した隔離スナップショットを用意できた時に更新する |
 | LN-SV-020 | P2 | 延期 | [Solaris認証付きDoorの検証範囲と提供状態](../../../ci/solaris_door_bbs_acceptance.py) | 正式対応を再開する際に、隔離実機でBroker復旧を含む5ケースと後始末、配布物からの導入・SMF起動・復旧、実ゲームを段階別に確認。 |
 | LN-SV-026 | P2 | 延期 | [FidoNet外部連携](../../../docs/manual) | 対象ボード・権限・再送・重複排除を合意してから着手 |
 | LN-SV-042 | P2 | 延期 | [一般Door共通UIDの正式対応](../../../docs/manual/external-games.md) | 共通UIDで他ゲームを巻き込まない回収が証明された時に見直す |
 | LN-SV-043 | P2 | 延期 | [FreeBSD i386の2038年境界](../../../scripts/x86_ports_acceptance.py) | 次の対応ABIで時刻幅を再検証し、旧ABIの制約を案内 |
+| LN-SV-055 | P2 | 延期 | [物理Hayesモデムの実回線試験](../../../scripts/serial_connector.py) | 別管理。実機を使う局が対象機種・回線・発着信・切断証跡を記録する |
 | LN-SV-063 | P2 | 延期 | [原版Door・一行会議との操作互換](../../../docs/development/core/KTBBS_UI.md) | 標準配布の説明か版を特定できる操作記録が得られたら、局独自の追加と分けて入口から復帰まで照合。 |
 | LN-SV-064 | P2 | 延期 | [BigMAP・旧クライアントの通信互換](../../../docs/development/core/BIG_MODEL_UI.md) | 版と条件の分かる通信記録で送受信を比較。PC-98版自体は動作可能な実機か検証済みのエミュレータを確保してから照合。 |
 | LN-SV-065 | P2 | 延期 | [旧アンケート・SIG付属サービス](../../../docs/development/core/BIG_MODEL_UI.md) | 各サービスの要否・保存方式を決めてから受付・表示を追加する |
