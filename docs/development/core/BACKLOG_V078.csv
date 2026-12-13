@@ -1,0 +1,87 @@
+﻿調査ID,対象機能,課題名,優先度,調査時,現在,確認内容,次の確認,関連PR,関連Issue,追加コミット,照合先
+LN-SV-001,ダウンロード履歴,完了記録と保持期間整理の冪等性,P1,OPEN,RESOLVED,履歴確定後は整理だけを再試行。再起動後の同じ受領情報も再加算しない。過去の重複は変更しない。,,#104 #105 #106 #303,,8a0dfd5,tests/test_download_store.c
+LN-SV-002,MMM・転送,パーソナルファイルへの直接バイナリ受信,P2,PARTIAL,RESOLVED,MMM・MASHの -bin と -get で10 KiBまで全バイトを往復。上限超過時に旧内容を保持。-b はテキストを維持。,,#187 #189 #303,#54,55e19d3,tests/test_zmodem_menu.py
+LN-SV-003,一行会議,MMM・RTBBSの会議と既読管理,P2,RESOLVED,RESOLVED,共有Core、会員・部屋ごとの既読と複数UIの入口が入った。旧版の席・施錠は別契約,,#112 #187 #188 #205,#54,,src/conference_core.c
+LN-SV-004,巡回,MMMの探索表・巡回オプション,P2,RESOLVED,RESOLVED,後続で開く対象と巡回オプションを追加。旧版の完全互換までは要求しない,,#185 #186 #187,#54,,docs/development/core/MMM_UI.md
+LN-SV-005,全端末UI,MASH独立プロファイルと将来候補3 UIの登録,P3,RESOLVED,RESOLVED,全て独立識別子で登録。Issue冒頭のMASH未チェック・3 UIの将来表記は0.75当時の記録,,#211 #220 #271 #272,#54,,src/session_ui.c
+LN-SV-006,WebUI,専用フォームと文字コマンドの境界,P2,PARTIAL,RESOLVED,Webの登録済み操作・権限・対応機能と通常・互換時の経路を表と照合。端末専用操作を明記。全操作のブラウザー実行は含まない。,,#191 #192 #205 #206 #207 #208 #209 #210 #265 #303,#54,32ae58a,tests/test_web_form_routes.py
+LN-SV-007,端末表示,全UIの配色と端末能力,P2,IN_PROGRESS,RESOLVED,10 UIで日英、4幅、5設定の配色・装飾を確認。旧局メニューと標準画面を区別。,,#245 #271 #303,,4e2b7f8 2275d60,tests/test_terminal_appearance.py
+LN-SV-008,国際化,全UI・全階層の外部化とパッケージ更新,P1,IN_PROGRESS,TEST_PENDING,全階層を照合。Debian 13・Rocky 10の公開旧版からの更新と復旧で局別設定を保持。,統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。,#303,,88378dc 068de3f cd2cfef,docs/development/core/DISPLAY_MENU_INVENTORY.md
+LN-SV-009,CI/CD,採番mainでの17環境通し受入,P1,TEST_PENDING,TEST_PENDING,採番時の対象環境と検査区分を照合。通常マージやPRの成功は代用しない。,次の実際の採番mainで17環境の対象区分・同一SHA・集約結果を保存する。,#293 #294 #296 #299 #301 #303,,8729032,ci/native_receipts.py
+LN-SV-010,CI/CD,増分成果物を実際に再利用した通し証跡,P1,TEST_PENDING,TEST_PENDING,再利用元の実行とビルド入力を検査。実際の増分採用を判定する証跡は別。,条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。,#293 #296 #297 #301 #303,,8729032,tests/test_ci_scope.py
+LN-SV-011,CI/CD,旧CI重複抑制PRの代替実装,P3,RESOLVED,RESOLVED,#64のクローズコメントが代替#65を明記。現行はスコープ判定も使用,,#64 #65,,,.github/workflows/ci-scope-checks.yml
+LN-SV-012,ドキュメント,0.76.2専用の端末キャプチャ差し替え,P3,OBSOLETE,OBSOLETE,旧版向け#248は見送り。0.76.4用の刷新を#261で採用。Web画像は撮影版が別,,#248 #261,,,docs/manual
+LN-SV-013,CI/CD,閉鎖したVMリース案の継承,P2,RESOLVED,RESOLVED,#267の親機排他と後続の並列化で同じ目的を扱う。開発案と本番の採用実装は別,,#266 #267 #292,,,CI_CD.md
+LN-SV-014,CI/CD,閉鎖した採番CI試作の本線への継承,P2,RESOLVED,RESOLVED,#296が採番選択、#297が条件付き再利用を実装。実運用の通し証跡は別行,,#293 #296 #297 #299,,,CI_CD.md
+LN-SV-015,パッケージ,openSUSE i586の0.76.4からの更新,P2,TEST_PENDING,TEST_PENDING,新規・同版再導入・削除後復元は記録済み。旧版導入済みスナップショットがなく版間更新は持ち越し,旧版を正規導入した隔離スナップショットを用意できた時に更新する,#273 #282 #285,,,docs/manual/install-linux.md
+LN-SV-016,プロセス分離,Debian 12・UbuntuのAppArmor実サービス受入,P2,TEST_PENDING,TEST_PENDING,Debian 12 i386のサービス受入とAppArmor Enforceは別。Ubuntuも同一DEBの導入保証はない,OSごとにprofile/実PIDのEnforce、許可と監査付き拒否を配布物で確認,#235 #237 #243 #244 #285,,,docs/manual/install-linux.md
+LN-SV-017,パッケージ,FreeBSD 14 i386のリンク依存の配布条件,P2,RESOLVED,RESOLVED,版・取得元・ハッシュを照合する限定受入を収録。一般的な全Ports構成への保証ではない,,#273 #279 #285,,,scripts/x86_ports_acceptance.py
+LN-SV-018,パッケージ,Debian 12 i386のAPTとサービスの正式受入,P2,RESOLVED,RESOLVED,0.77候補用の機械可読な受入証跡と検証経路がある,,#273 #277 #278 #285,,,scripts/x86_service_acceptance.py
+LN-SV-019,SSH,内蔵SSHの実装と端末サイズ伝達,P2,RESOLVED,RESOLVED,libsshによる実装とOS別の検証経路、サイズ通知に対する修正を確認,,#132 #152 #153 #283,,,tests/test_ssh_transport.py
+LN-SV-020,Door,Solaris認証付きDoorの検証範囲と提供状態,P2,PARTIAL,PARTIAL,Solarisの隔離環境での過去の受入と現行の5ケースを分離。,現行版の5ケース、通常配布での導入・起動・復旧を個別に確認する。,#154 #158 #164 #170 #175 #181 #183 #201 #303,,571e1a2,ci/solaris_door_bbs_acceptance.py
+LN-SV-021,Door,一般Door共通UIDとAREA専用経路の分離,P1,RESOLVED,RESOLVED,共通UIDと認証枠を分離。一般Door間の隔離は意図した保証外,,#231 #249 #250 #251 #253,,,scripts/door_isolation.py
+LN-SV-022,AREA-PC88,実ゲーム4人と256枠の容量の区別,P2,RESOLVED,RESOLVED,Liner側で専用枠数を設定する実装・引継ぎを確認。ゲーム内部と私有リポジトリの最新負荷実績は本調査の判定外,,#249 #250 #251,,,docs/development/DOOR_FREEBSD_CAPACITY_DESIGN.md
+LN-SV-023,ファイル転送,ZMODEMの中断データ保持と再開,P1,RESOLVED,RESOLVED,中断データを保持し、受信ログも対象のロック内で回収。Debian 12 i386の再開・一括・添付を確認。,,#46 #86 #167 #275 #276 #303,,3dc3393,tests/test_zmodem_cleanup_wait.py
+LN-SV-024,データベース,SQLiteの構造化保存と旧データ移行,P1,RESOLVED,RESOLVED,正規化された保存・変換検査が実装済み。すべての障害条件を網羅したという判定は含まない,,#134 #151 #281,,,src/storage_normalized.inc
+LN-SV-025,共有掲示板,子・孫・連結ボードの発見と可視範囲,P1,RESOLVED,RESOLVED,共通の探索とUI別の入口を追加。後発2 UIも同じデータを参照,,#19 #264 #268 #271 #272,,,docs/development/core/BOARD_DISCOVERY.md
+LN-SV-026,局間通信,FidoNet外部連携,P2,DEFERRED,DEFERRED,Issue #200が将来候補として範囲未決定を明記。Liner局間同期は既存実装,対象ボード・権限・再送・重複排除を合意してから着手,,#200,,docs/manual
+LN-SV-027,保管庫,ボード設定と保持期間整理の部分成功,P2,PARTIAL,RESOLVED,ボード設定確定後の履歴整理失敗を区別。保存値を確認し整理だけを再実行する手順を記載。,,#106 #303,,4d49dd2,docs/development/core/VAULT_MANAGEMENT.md
+LN-SV-028,保管庫,コピー付随情報・削除後の実体の整合性,P2,PARTIAL,RESOLVED,登録前の失効時に複製を回収。削除中断や再起動後の突合・復旧を試験。複数処理を一括確定する保証は含まない。,,#106 #303,,59d1030,tests/test_vault_core.c
+LN-SV-029,アクセス権・ゲスト,ゲストの閲覧とボード別投稿,P2,RESOLVED,RESOLVED,ポリシーと投稿時の共通検証あり。旧局の固定ゲスト資格情報は要求されていない,,#19 #71 #268,#54,,src/article_core.c
+LN-SV-030,認証・会員,パスワード変更と会員情報のCore境界,P1,RESOLVED,RESOLVED,会員処理と認証、プロフィール更新のCore化および境界試験を確認,,#75 #80 #81 #88 #89 #210 #262 #281,#54,,src/member_core.c
+LN-SV-031,セッション・Core API,UI切替中の状態所有と操作結果の帰属,P1,RESOLVED,RESOLVED,独立アダプターと型付き操作、境界・寿命試験がある。全実行経路の形式証明ではない,,#112 #262 #281,#54,,src/session_ui.c
+LN-SV-032,メール・エディタ,メール・添付・下書きと本文編集の共通化,P2,RESOLVED,RESOLVED,用途別CoreとWebの操作入口がある。旧ホスト独自の編集操作は別項目,,#91 #92 #94 #95 #96 #192 #209,#54,,src/mail_core.c
+LN-SV-033,SSH・Telnet,旧クライアントと暗号化方式を区別,P3,OBSOLETE,OBSOLETE,内蔵SSHを提供。従来Telnetが平文であることをSSH未実装とは扱わない,,#132 #152,,,docs/development/ssh/SSH_TRANSPORT.md
+LN-SV-034,WebUI,端末互換・Door・OS保守をWebフォームへ一律移植,P3,OBSOLETE,OBSOLETE,旧エディタのキーやDoor画面は補助端末、バックアップや鍵作成は管理ツールという明示仕様,,#191 #192 #205 #209 #210,#54,,docs/manual/web-users.md
+LN-SV-035,ドキュメント,3局CDの旧計画と運用実績の記載差,P3,OPEN,RESOLVED,3局CDの旧計画から承認付きの現行手順へ案内。旧Issueの時点を区別。,,#1 #26 #215 #216 #302 #303,#2,2ae8950,docs/development/release-ci/README.md
+LN-SV-036,CI/CD,署名方式と候補のハッシュ照合,P1,RESOLVED,RESOLVED,署名manifestで候補と計画を照合。個々のRPMへの署名と同じものではない,,#6 #12 #246 #247 #287 #302,#2,,ci/deploy_release.py
+LN-SV-037,運用・配備,3局への承認付き段階更新,P1,RESOLVED,RESOLVED,単局・全局スコープとplan/applyジョブがあり、12月の公開runにapply成功あり。個々の障害経路の実証は別,,#1 #26 #215 #216 #228 #247 #302,#2,,.github/workflows/production-staged-update.yml
+LN-SV-038,バックアップ・復旧,ホストごとの旧版更新・非互換時の復元,P1,PARTIAL,PARTIAL,公開v0.77と試験改訂でDebian 13・Rocky 10の3保存方式を往復。更新前退避物は旧版で別領域へ復元。,実際の開始版・候補・対象別の復元記録を照合。FreeBSDの現行候補は統合後の隔離試験で確認する。,#11 #13 #26 #217 #246 #284 #286 #303,#2,e7af787 bca156c cd2cfef 43e8120,tests/test_installed_upgrade.py
+LN-SV-039,運用・配備,専用権限とGitHub Environmentの現行設定,P2,UNKNOWN,UNKNOWN,コード上の承認と対象照合を確認。公開run成功から現在の全ホストのsudo設定や全Environmentの実際値までは確認できない,既存の権限監査の証跡を管理者が照合。稼働局の変更・接続は別承認,#12 #26 #215 #216 #302,#2,,CI_CD.md
+LN-SV-040,局間通信,共有ボードの更新時プロトコル互換とヘルスチェック,P2,PARTIAL,TEST_PENDING,v0.77と開発版の隔離2局でプロトコル2の双方向投稿、返信、取り下げ、停止中の投稿と再同期を確認。,統合後に候補の対象版・プロトコル・局別の復旧試験と送受信記録を照合する。,#19 #26 #219 #228 #229 #303,#2,7e91f08 d8b30f2,tests/test_previous_release.py
+LN-SV-041,Solaris,SMFのOS再起動後の自動起動,P2,TEST_PENDING,TEST_PENDING,試験用FMRIのライフサイクルを検証。実際のOS再起動は未検証と現行マニュアルに明記,許可された隔離環境で再起動後の起動順・待受・設定保持を確認,#56 #181 #201,,,docs/manual/install-solaris.md
+LN-SV-042,Solaris,一般Door共通UIDの正式対応,P2,DEFERRED,DEFERRED,Solarisの一般Doorは従来方式。認証付きDoorの隔離試験とは異なる,共通UIDで他ゲームを巻き込まない回収が証明された時に見直す,#183 #253,,,docs/manual/external-games.md
+LN-SV-043,32bit・日時,FreeBSD i386の2038年境界,P2,DEFERRED,DEFERRED,ABI検査を実装。FreeBSD 14 i386の32bit time_tはOS由来であり本体IDを縮小する理由にならない,次の対応ABIで時刻幅を再検証し、旧ABIの制約を案内,#273 #279 #285,,,scripts/x86_ports_acceptance.py
+LN-SV-044,OpenBSD,i386本体ビルドと正式パッケージ対応の区別,P2,PARTIAL,RESOLVED,OpenBSD i386のC11・ABI検査と本体の過去の試験を区別。正式パッケージは対象外。,,#299 #300 #303,,571e1a2,ci/native_receipts.py
+LN-SV-045,プロセス分離,Rocky配布SELinux RPMとDebian 13実サービスの受入,P1,RESOLVED,RESOLVED,後続で実RPMとDebian用制約下の試験が入った。異なるOSや未審査の#303にその証跡を流用しない,,#24 #28 #235 #237 #238 #241 #243 #244 #287,,,tests/test_selinux_release_upgrade.py
+LN-SV-046,Door認証,Brokerの起動履歴容量と他会員の受付,P1,RESOLVED,RESOLVED,過去の独立レビューは問題を記録。後続#153・#154が受付と再送枠を修正。古いレビュー所見をそのまま未修正と数えない,,#135 #138 #152 #153 #154,,,scripts/door_broker_core.py
+LN-SV-047,Door認証,独立レビュー・実ゲームを含むLN-38全体の完了判定,P2,PARTIAL,PARTIAL,専用ロビーと一般Door、模擬ゲームと実ゲームの証跡を分離。,現行版の独立レビューとOSごとの実ゲーム受入を照合。一般Doorの2作品は057で追跡。,#135 #139 #152 #153 #183 #249 #251 #253 #303,,571e1a2,docs/development/core/PARTIAL_ACCEPTANCE.md
+LN-SV-048,管理ツール,doctorの原本非変更診断とOS差,P2,PARTIAL,RESOLVED,doctorの機能照会でOSとステージ別の検査範囲を明示。照会結果と実際の診断結果を区別。,,#25 #48 #55 #151 #280 #303,,275e300,tests/test_doctor.py
+LN-SV-049,ドキュメント,端末とWebの実画面の撮影版,P3,PARTIAL,PARTIAL,日英の端末10 UIとWebの主画面・申請画面に撮影版、権限、ハッシュを記録。,公開時に差のある操作ページと撮影版を照合し、必要な画像だけを更新する。,#230 #248 #261 #271 #272 #303,,32ae58a a3044e1 0755195,tests/capture_inventory.py
+LN-SV-050,CI/CD,開発資料が展開先に混ざる集約失敗,P2,RESOLVED,RESOLVED,#289でRunnerの作業先を分離。#301以降の通常7環境・集約ゲートの成功を確認,,#288 #289 #290 #301,,,.github/workflows/multi-os-ci.yml
+LN-SV-051,CI/CD,Windows側のPOSIX条件付きSKIP,P3,OBSOLETE,OBSOLETE,Unixモード・ロックなどはWindowsで条件除外。これは各機能が全OSで失敗するという記録ではない,,#38 #40 #49 #52 #55 #156 #290,,,tests/test_freebsd_upgrade_boundary.py
+LN-SV-052,CI/CD,採番前のVM登録とFreeBSD 14 i386の起動試験,P2,RESOLVED,RESOLVED,初期Draftには登録待ちがあった。後続のネイティブ7環境の該当ジョブとx86受入で稼働を確認,,#269 #270 #273 #285 #299,,,CI_CD.md
+LN-SV-053,CI/CD,本番Release選択時の重複適用防止と監査記録,P2,PARTIAL,RESOLVED,隔離試験で同一計画の再送と途中失敗後の再試行を区別。完了局の再適用を防ぎ失敗局で止める。実局への適用は含まない。,,#12 #26 #247 #302 #303,#2,2ae8950,tests/test_deployment.py
+LN-SV-054,ドキュメント,FidoNetを計画から除外とする旧案内,P3,OPEN,RESOLVED,FidoNetを将来候補と明記。機能の追加判断は026に集約。,,#303,#200,2ae8950,docs/manual/links.md
+LN-SV-055,外部接続,物理Hayesモデムの実回線試験,P2,TEST_PENDING,TEST_PENDING,0.73では疑似端末を検証。mainでも物理モデムは設置先の個別確認事項,実機を使う局が対象機種・回線・発着信・切断証跡を記録する,,,,scripts/serial_connector.py
+LN-SV-056,ファイル転送,最大転送規模での長時間運転,P2,TEST_PENDING,TEST_PENDING,24組・各16ファイル・64 KiBの実エンジン試験を追加。最低900秒の共通区間と組別完了量を記録。,局ごとの容量・継続時間を定め、BBS経由での転送枠と最大容量を含む長時間試験を別に確認する。,#303,,b80e70e 4d27db6,tests/test_zmodem_soak.py
+LN-SV-057,Door,JNetHack・The Clansの共通UIDでの実ゲーム受入,P2,TEST_PENDING,TEST_PENDING,0.76.3のReleaseは両ゲームを未検証と明記。隔離機構のfixture成功は実ゲームの成功とは別。後続で両方を確認した公開記録を特定できず,各ゲームについて既存セーブを含む隔離導入・終了・再開を実アプリで記録,#253,,,docs/manual/external-games.md
+LN-SV-058,局間通信,通信TLS鍵の自動更新,P2,RESOLVED,RESOLVED,0.74以降の通信証明書の更新を確認。長期署名鍵の自動交換は意図的に提供しない,,,,,docs/manual/link-operations.md
+LN-SV-059,局間通信,共有リンク履歴の物理回収,P2,RESOLVED,RESOLVED,署名済みチェックポイント反映後の回収を実装。BBS本体の本文やバックアップは異なる保管領域,,,,,scripts/link_store.py
+LN-SV-060,局間通信,新規局の署名付きスナップショット,P2,RESOLVED,RESOLVED,検証付きの初期取込と署名対象の切り分けが現行仕様にある,,,,,docs/manual/link-operations.md
+LN-SV-061,RTBBS,旧ゲートウェイ・DOS ESCモード,P3,OBSOLETE,OBSOLETE,旧接続先への中継とDOS ESCを互換対象にする合意は見つからない,,#116 #130 #131,,,src/locales/en.def
+LN-SV-062,MASH,公開局メニューの局固有11番とGateway,P3,OBSOLETE,OBSOLETE,11番は局固有で、網羅すべき共通サービスとは確定しない,,#211,,,docs/development/core/MASH_UI.md
+LN-SV-063,KTBBS,原版Door・一行会議との操作互換,P2,UNKNOWN,UNKNOWN,共通のDoor・一行会議に入口があるが原版との操作一致は未確認,比較できる原典または実端末ログを入手して範囲を限定する,#214 #254,,,docs/development/core/KTBBS_UI.md
+LN-SV-064,BIG-Model,BigMAP・旧クライアントの通信互換,P2,UNKNOWN,UNKNOWN,現行のTelnet UIと旧バイト列の互換を同一視できない,実例の入力・応答を比較し、確認できた組合せだけに絞る,#220 #256,,,docs/development/core/BIG_MODEL_UI.md
+LN-SV-065,BIG-Model,旧アンケート・SIG付属サービス,P2,DEFERRED,DEFERRED,SIG・電報・探索表はあるが原作の専用質問等を提供しない,各サービスの要否・保存方式を決めてから受付・表示を追加する,#220 #256,,,docs/development/core/BIG_MODEL_UI.md
+LN-SV-066,WANI-BBS,ノート開放・閉鎖と作成者限定の書き込み,P2,DEFERRED,DEFERRED,条件をローカルとリンクの双方で強制できるまで入口は保留,両経路で同じ許可と拒否になること,#221 #257,,,docs/development/core/WANI_BBS_UI.md
+LN-SV-067,WANI-BBS,DOS/V巡回の無停止出力・旧端末互換,P2,UNKNOWN,UNKNOWN,現在のfast系は新着一覧に入る。旧クライアントとの同等性は未検証,既読ポインタと出力中断を原典資料と照合する,#221 #257,,,docs/development/core/WANI_BBS_UI.md
+LN-SV-068,NET-COCK,RNALLの旧メール管理・複数宛先,P2,DEFERRED,DEFERRED,記事連続表示とMREADはある。一括削除・旧配送状態は別,必要性の合意と、明示的な削除確認・宛先保護を必須とする,#224 #258,,,docs/development/core/NET_COCK_UI.md
+LN-SV-069,NET-COCK,チャットCSETと回線別表示,P2,DEFERRED,DEFERRED,番号を残し未対応と表示する。表示される項目数だけで機能実装済みとは言えない,原典・互換実装の差を確認して共通チャットの役割と分ける,#224 #258,,,src/session_net_cock.c
+LN-SV-070,VS,一行ボードとニュースポインタ,P2,DEFERRED,DEFERRED,一行会議とTOPICは使えるがVS固有ボードの購読・新着ではない,新しいボード種別、ACL、ニュースポインタの受入条件を合意する,#225 #226 #259,,,docs/development/core/VS_UI.md
+LN-SV-071,VS,ジャンプレスJ/DJ,P2,DEFERRED,DEFERRED,操作を明示的に利用不可とする。通常の返信は利用可能,原典の関連関係を確認し他UIでの返信保存と整合させる,#225 #259,,,src/session_vs.c
+LN-SV-072,WWIV,PDS巡回対象のディレクトリ選択,P2,DEFERRED,DEFERRED,現在の基準日時とディレクトリで絞る。ディレクトリ購読設定は未搭載,対象設定を保存し、ACL外ファイルを含めない巡回を検証,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-073,WWIV,投票・アンケート,P2,DEFERRED,DEFERRED,原典のVは初期開発で後続指定,投票を提供するかを判断し、二重投票・権限の扱いを定める,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-074,WWIV,BBS名簿の登録・一覧,P2,DEFERRED,DEFERRED,ローカル会員名簿とは別の原典機能,局情報の登録・公開範囲を合意する,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-075,WWIV,Auto-Msg,P2,DEFERRED,DEFERRED,WWIV独自の機能候補として保留,掲示範囲・更新権限とコマンドを決める,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-076,WWIV,操作マクロ,P2,DEFERRED,DEFERRED,旧クライアント操作のマクロは将来候補。表示リソースのマクロとは用途が異なる,入力で許す操作と上限を確定する,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-077,WWIV,公開ファイル機能,P2,DEFERRED,DEFERRED,既存PDSの転送は利用可能。旧Gの意味を一律に移植していない,保管庫との区別・閲覧権限を決定する,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-078,WWIV,自分の記事の一括削除,P2,DEFERRED,DEFERRED,J/Zの一括処理は初期範囲外,対象プレビュー・明示確認・各記事の権限を合意する,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-079,WWIV,同報メール,P2,DEFERRED,DEFERRED,通常メールは実装済み。複数宛先の業務処理は後続,宛先制限・取消・一部失敗時の扱いを定義する,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-080,WWIV,PDSアーカイブ内容表示,P2,DEFERRED,DEFERRED,通常のファイル情報とアーカイブ内部の一覧は別,対応形式・表示上限・安全な閲覧条件を決める,#271,,,docs/development/core/WWIV_UI.md
+LN-SV-081,絵理香K,JUNKの原版互換,P2,DEFERRED,DEFERRED,記録が不足し、TOPIC・会議等で代替実装しない方針,追加史料で保存形式・既読・参加条件を確定する,#272,,,src/session_erika_k.c
+LN-SV-082,絵理香K,全員宛電報,P2,DEFERRED,DEFERRED,個別電報と受信拒否は実装済み。一斉配送は保留,受信拒否、上限、送信頻度を共通Coreで定義する,#272,,,src/session_erika_k.c
+LN-SV-083,絵理香K,複数リアルタイムチャット室,P2,DEFERRED,DEFERRED,既定室だけを提示。一行会議の部屋は目的が異なる,定員・入退室・配送・会話の分離を共通Coreで確認する,#272,,,docs/development/core/ERIKA_K_UI.md
+LN-SV-084,絵理香K,旧ASETの自動運転マクロ,P2,DEFERRED,DEFERRED,対象ボードの巡回設定はあるが不明な旧マクロは採用しない,原典の書式が判明してから互換性を再評価,#272,,,src/session_erika_k.c
+LN-SV-085,絵理香K,原典固有のエディタと旧版コマンド引数,P2,UNKNOWN,UNKNOWN,標準エディタで補完。原版資料を取得できるまで互換性は未確定,実ログの編集手順を確認し、現行HELPで独自補完を区別する,#272,,,docs/development/core/ERIKA_K_UI.md
+LN-SV-086,会員登録,局の自動採番と全UIの入会案内・発行ID通知,P1,IN_PROGRESS,TEST_PENDING,全10 UIとWebで自動発行を案内。承認前の拒否、承認後のMMM・MASH再ログイン、復元時の採番継続を確認。,統合後の各OSで確認。保存失敗の注入と実媒体障害は区別する。,#303,,2ec5ba0 301a9ea 0755195 43e8120,tests/test_automatic_registration.py
