@@ -17,6 +17,28 @@ from freebsd_jail_samples import (
 )
 
 
+@unittest.skipUnless(os.name == 'posix', 'POSIX modes run on hosted Linux')
+class DisplayPermissions(unittest.TestCase):
+    def test_private_bootstrap_umask(self):
+        sys.path.insert(0, str(ROOT/'scripts'))
+        from previous_freebsd_package import display_fixture
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            local = root/'display-local'
+            previous = os.umask(0o077)
+            try:
+                files = display_fixture(local)
+            finally:
+                os.umask(previous)
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+            for path in files:
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+                for parent in path.parents:
+                    if parent == root:
+                        break
+                    self.assertEqual(stat.S_IMODE(parent.stat().st_mode), 0o755)
+
+
 class RollbackSamples(unittest.TestCase):
     @staticmethod
     def manifest(samples):

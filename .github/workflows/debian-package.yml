@@ -172,7 +172,7 @@ jobs:
             echo 'reused=true' >> "$GITHUB_OUTPUT"
             echo "Reused a verified package with matching source and environment inputs." >> "$GITHUB_STEP_SUMMARY"
           else
-            /usr/bin/python3 -B ci/previous_linux_packages.py debian13 "$image" "$SOURCE_DIR" "$rehearsal"
+            /usr/bin/python3 -B ci/previous_linux_packages.py debian13 "$image" "$SOURCE_DIR" "$rehearsal" --candidate "$out"
             echo "rehearsal=$rehearsal/report.json" >> "$GITHUB_OUTPUT"
           fi
       - name: Record previous release transaction (no packages or station data)

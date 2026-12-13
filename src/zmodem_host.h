@@ -10,6 +10,8 @@ static inline int zhost_personal_receive(int mode) {
 typedef struct ZHost ZHost;
 /* Separate byte channel and restricted authenticated control channel. */
 int zhost_pending(void);
+/* Borrowed read readiness only. The pump still owns both helper sockets. */
+int zhost_control_fd(const ZHost *);
 int zhost_supported(const char *helper);
 ZHost *zhost_start(const char *helper,int receive,unsigned id,const char *user,const char *text,unsigned port,uint64_t now,unsigned protocol);
 int zhost_room(ZHost *);

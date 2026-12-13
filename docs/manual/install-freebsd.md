@@ -10,7 +10,7 @@ FreeBSD 14 i386のシステム時刻型 `time_t` は符号付き32ビットで�
 
 v0.77の局間リンクを検証した構成は、FreeBSD 14.5-RELEASE-p5と以下の3つのPorts製pkgです。正式公開後、同じ配布セットの `x86-acceptance/freebsd14-i386/X86-ACCEPTANCE.json` で `release_scope` が `link-with-tested-ports` であることを確認してください。バイナリは `link_dependencies.packages` の `binary_path` にあり、`source_url` はビルドに使ったFreeBSD Portsのソースを指します。
 
-v0.77の配布物 `liner-notes-v0.77-x86-conditions.zip` に、以下の3ファイルと `SHA256SUMS`、OS別の受入票が入っています。
+v0.78で32bit版を利用する際は、同版の `liner-notes-v0.78-x86-conditions.zip` に以下の3ファイルと `SHA256SUMS`、OS別の受入票が揃っているかを確認します。旧版の試験結果を流用しません。
 
 | pkg名 | 検証した版 | 配布セットの `freebsd14-i386/ports-packages/` 内のファイル |
 |---|---|---|
@@ -84,32 +84,32 @@ test -f /usr/ports/Mk/bsd.port.mk && echo 'ports framework OK'
 <a id="install-package"></a>
 ## 配布物とportsのインストール
 
-以下は **v0.77の正式公開後** に実行する手順です。公開された配布セットに対象ABIの成果物が含まれることを確認してください。Portsの版は **0.77** です。空の作業ディレクトリで配布物とチェックサムを取得し、照合します。[GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases)
+以下は **v0.78の正式公開後** に実行する手順です。公開された配布セットに対象ABIの成果物が含まれることを確認してください。Portsの版は **0.78** です。空の作業ディレクトリで配布物とチェックサムを取得し、照合します。[GitHub Releases](https://github.com/matsuotakeshi/liner-notes/releases)
 
 途中でエラーが出たら、その手順を解決してから次へ進みます。以下では `$()` を使うため、rootのログインシェルがcsh/tcshの場合も、最初に `sh` を起動してください。
 
 ```sh
 /bin/sh
-LN_WORK=$(mktemp -d /root/liner-notes-0.77.XXXXXXXX)
+LN_WORK=$(mktemp -d /root/liner-notes-0.78.XXXXXXXX)
 cd "$LN_WORK"
 (
   set -eu
-  fetch -o liner-notes-ports-0.77.tar.gz https://github.com/matsuotakeshi/liner-notes/releases/download/v0.77/liner-notes-ports-0.77.tar.gz
-  fetch -o SHA256SUMS https://github.com/matsuotakeshi/liner-notes/releases/download/v0.77/SHA256SUMS
-  LN_EXPECTED=$(awk '$2 == "liner-notes-ports-0.77.tar.gz" {print $1}' SHA256SUMS)
+  fetch -o liner-notes-ports-0.78.tar.gz https://github.com/matsuotakeshi/liner-notes/releases/download/v0.78/liner-notes-ports-0.78.tar.gz
+  fetch -o SHA256SUMS https://github.com/matsuotakeshi/liner-notes/releases/download/v0.78/SHA256SUMS
+  LN_EXPECTED=$(awk '$2 == "liner-notes-ports-0.78.tar.gz" {print $1}' SHA256SUMS)
   test -n "$LN_EXPECTED"
-  test "$(sha256 -q liner-notes-ports-0.77.tar.gz)" = "$LN_EXPECTED"
+  test "$(sha256 -q liner-notes-ports-0.78.tar.gz)" = "$LN_EXPECTED"
   echo 'SHA256 OK'
-  tar -xzf liner-notes-ports-0.77.tar.gz
+  tar -xzf liner-notes-ports-0.78.tar.gz
 )
 ```
 
 `SHA256 OK`と展開成功を確認したら進みます。ファイルをWindowsから転送した場合も、同じ `SHA256SUMS` で照合します。接続し直した場合は、作業先へ `cd` し直してください。`pwd`の出力も控えておくと便利です。
 
 ```sh
-cd "$LN_WORK/liner-notes-ports-0.77"
+cd "$LN_WORK/liner-notes-ports-0.78"
 pwd
-ls comms/liner-notes/Makefile distfiles/liner-notes-0.77.tar.gz
+ls comms/liner-notes/Makefile distfiles/liner-notes-0.78.tar.gz
 ```
 
 配布物には `comms/liner-notes`、ソースを収めた `distfiles`、マニュアル、検証記録があります。
@@ -143,7 +143,7 @@ Web不要なら `OPTIONS_SET="DOCS ZMODEM" OPTIONS_UNSET=WEBUI` を指定しま�
 
 ```sh
 pkg install python312 py312-sqlite3 py312-aiohttp py312-cryptography sqlite3
-pkg add packages/liner-notes-0.77.pkg
+pkg add packages/liner-notes-0.78.pkg
 pkg info liner-notes
 ```
 

@@ -9,7 +9,7 @@ on:
       - "tests/test_x86_*acceptance.py"
       - "tests/test_x86_release_notes.py"
       - ".github/workflows/x86-evidence.yml"
-      - "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md"
+      - "docs/development/release-ci/RELEASE-NOTES-v*-x86.md"
       - "ci/release_admission.py"
       - "tests/test_release_admission.py"
       - ".github/workflows/production-release-preflight.yml"

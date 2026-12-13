@@ -170,7 +170,8 @@ def debian_trials(folder, cert, metadata):
     prior = cert["previous_source_sha"]
     require(re.fullmatch("[a-f0-9]{40}", prior) and prior != metadata["source_sha"], "invalid prior Debian source")
     old = cert["previous_version"]
-    require(old.startswith("0.76.4-") and metadata["version"].startswith("0.77-"), "unexpected Debian upgrade")
+    require((old.split("-", 1)[0], metadata["version"].split("-", 1)[0]) in
+            (("0.76.4", "0.77"), ("0.77", "0.78")), "unexpected Debian upgrade")
     previous_packages = {}
     for name in ("fresh", "upgrade"):
         stages = list(DEB_STAGES)
@@ -214,8 +215,9 @@ def suse_trials(folder, cert, candidate):
     lines = trace.read_text(encoding="utf-8").splitlines()
     fields(cert, serial_checkpoints_sha256=digest(trace), checkpoints=SUSE_STEPS)
     require(all(lines.count(k) == count for k, count in SUSE_STEPS.items()), "openSUSE systemd checkpoints differ")
-    require(candidate["version"].split("-", 1)[0] == "0.77" and "source SHA: " + candidate["source_sha"] in lines and
-            "0.76.4 to 0.77 upgrade: unverified; no previously installed baseline" in lines,
+    release = candidate["version"].split("-", 1)[0]
+    require(release in ("0.77", "0.78") and "source SHA: " + candidate["source_sha"] in lines and
+            f"0.76.4 to {release} upgrade: unverified; no previously installed baseline" in lines,
             "openSUSE trial lacks its source or its unverified upgrade declaration")
     version = [line for line in lines if re.fullmatch(r'VERSION_ID="20\d{6}"', line)]
     require(len(version) == 1 and version[0] in cert["guest_environment"]
@@ -227,8 +229,10 @@ def suse_trials(folder, cert, candidate):
 
 
 def freebsd_trials(folder, service, metadata, candidate, package):
+    previous = {"0.77": "0.76.4", "0.78": "0.77"}.get(metadata["version"])
+    require(previous is not None, "unsupported FreeBSD release")
     fields(service, target="freebsd14-i386", source_sha=metadata["source_sha"], abi="FreeBSD:14:i386",
-           userland=candidate["os_version"], candidate_version=metadata["version"], prior_version="0.76.4",
+           userland=candidate["os_version"], candidate_version=metadata["version"], prior_version=previous,
            candidate_artifact_digest=package["sha256"], candidate_pkg_sha256=metadata["packages"]["liner-notes"]["sha256"])
     for key in ("prior_was_i386_candidate", "clean_candidate_pkg_add_then_login_post_read", "services_via_packaged_rc",
                 "runtime_nonroot", "roles_distinct", "private_directory_modes_passed", "pkg_add_upgrade_delete_reinstall",

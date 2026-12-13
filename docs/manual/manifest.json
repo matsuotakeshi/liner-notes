@@ -1,7 +1,7 @@
 {
-  "version": "0.77",
-  "revision": "2026-12-07",
-  "source_commit": "v0.77",
+  "version": "0.78",
+  "revision": "2026-12-13",
+  "source_commit": "v0.78",
   "chapters": [
     "Liner Notesの概要",
     "インストールと更新",
@@ -67,7 +67,7 @@
         "scripts/verify_release_set.py",
         "tests/test_release_manifest.py",
         "tests/test_verify_release_set.py",
-        "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md",
+        "docs/development/release-ci/RELEASE-NOTES-v0.78-x86.md",
         "scripts/x86_service_acceptance.py"
       ]
     },
@@ -109,7 +109,7 @@
         "UPGRADING.md",
         "RPM.md",
         "DATABASE_STRUCTURED.md",
-        "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md",
+        "docs/development/release-ci/RELEASE-NOTES-v0.78-x86.md",
         "scripts/verify_release_set.py"
       ]
     },

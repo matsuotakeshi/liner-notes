@@ -10,7 +10,7 @@ from test_telnet import Client as Telnet
 from transfer_connectors import LineConnector
 
 
-def transfer(c,executable,args,directory,base_options=None,prompt=b'] > ',deadline_seconds=40,send_rate=None,escape_iac=True):
+def transfer(c,executable,args,directory,base_options=None,prompt=b'] > ',deadline_seconds=40,send_rate=None,escape_iac=True,publication_seconds=None):
     def send(data):
         c.send(data.replace(b'\xff',b'\xff\xff') if escape_iac else data)
     wire_start=len(c.wire)  # Exclude login traffic from synthetic failure evidence.
@@ -51,6 +51,19 @@ def transfer(c,executable,args,directory,base_options=None,prompt=b'] > ',deadli
         c.buf=bytes(pending)+c.buf
         error=proc.stderr.read()
         try:
+            # A successful peer exit precedes hashing, publishing and the
+            # terminal reply. Bound that separate phase even with progress.
+            if isinstance(c,Telnet):
+                previous=c.sock.gettimeout()
+                finish=time.monotonic()+(deadline_seconds if publication_seconds is None else publication_seconds)
+                try:
+                    while prompt not in c.buf:
+                        remaining=finish-time.monotonic()
+                        if remaining<=0:raise TimeoutError('publication deadline')
+                        c.sock.settimeout(min(remaining,120))
+                        c.receive()
+                finally:
+                    c.sock.settimeout(previous)
             output=c.until(prompt)
         except (TimeoutError,AssertionError) as failure:
             raise AssertionError(('BBS response missing after transfer',proc.returncode,

@@ -69,7 +69,33 @@ static void queued_receipt(const char *path,const char *last,int exit_code,int e
     zhost_stop(host);
     assert(!zhost_pending());
 }
+static void control_chunks(void) {
+    int ctl[2],wire[2];
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,ctl));
+    assert(!socketpair(AF_UNIX,SOCK_STREAM,0,wire));
+    assert(!nonblock(ctl[0]) && !nonblock(wire[0]));
+    ZHost h={0};
+    h.control=ctl[0];h.wire=wire[0];h.exited=1;h.started=now();
+    assert(zhost_control_fd(NULL)==-1 && zhost_control_fd(&h)==ctl[0]);
+    assert(write(ctl[1],"AD",2)==2);
+    assert(!zhost_pump(&h,sink,NULL,now()) && !zhost_request(&h));
+    const char next[]="MIN\nADMIN\nBAD\001\n";
+    assert(write(ctl[1],next,sizeof(next)-1)==(ssize_t)sizeof(next)-1);
+    for(int i=0;i<2;i++) {
+        assert(!zhost_pump(&h,sink,NULL,now()));
+        assert(zhost_request(&h) && !strcmp(zhost_request(&h),"ADMIN"));
+        assert(zhost_control_fd(&h)==-1);
+        zhost_submitted(&h);
+        assert(!zhost_pump(&h,sink,NULL,now()) && !zhost_request(&h));
+        assert(zhost_answer(&h,"OK\n"));
+        assert(zhost_control_fd(&h)==ctl[0]);
+    }
+    assert(zhost_pump(&h,sink,NULL,now())==-1);
+    close(ctl[0]);close(ctl[1]);close(wire[0]);close(wire[1]);
+}
+
 int main(void) {
+    control_chunks();
     char path[]="/tmp/liner-zhost-XXXXXX";int fd=mkstemp(path);assert(fd>=0);
     const char code[]="#!/bin/sh\nexec sleep 30\n";assert(write(fd,code,sizeof(code)-1)==sizeof(code)-1);assert(!fchmod(fd,0700));close(fd);
     for(int round=0;round<2;round++) {

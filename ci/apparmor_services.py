@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/'tests'), str(ROOT/'scripts')]
 from ci import apparmor_root as aa
 from ci.apparmor_workloads import area_probe, maintenance_probe, resume_probe, verify_restored, web_write_probe
-from ci.selinux_native import bbs_probe, core_arguments, link_probe, transfer_probe
+from ci.selinux_native import bbs_probe, core_arguments, link_probe, transfer_probe, copy_public_code
 from ci.selinux_ssh import probe as ssh_probe
 
 PROFILES = ROOT/'linux/apparmor'
@@ -451,7 +451,10 @@ def acceptance(fixture, binary, receiver, sender):
     shutil.copyfile(ROOT/'webui/bbs_transport.py', scripts/'bbs_transport.py')
     executable = copy(binary, root/'usr/sbin/liner-notes')
     core = fixture.layout('var/lib/liner-notes', 0o700, fixture.bbs)
-    listener = ['--bind', '127.0.0.1', '--telnet', '--menu', '--lang', 'en']
+    display = scripts.parent/'display'
+    copy_public_code(ROOT/'resources/default', display)
+    listener = ['--bind', '127.0.0.1', '--telnet', '--menu', '--lang', 'en',
+                '--display-dir', str(display)]
     key, client, members = key_setup(fixture)
     ssh_port, port = fixture.port(), fixture.port()
     vault = core/'vault'
@@ -513,7 +516,7 @@ def acceptance(fixture, binary, receiver, sender):
     try:
         fixture.stop(live)
         restored = maintenance_probe(fixture, ROOT, core, copy)
-        restored_args = ['--bind', '127.0.0.1', '--telnet', '--menu', '--lang', 'en',
+        restored_args = [*listener,
                          '--vault-dir', str(restored/'vault'), '--database-structured',
                          str(restored/'liner.sqlite'), str(port), str(restored/'notes.dat'),
                          str(restored/'members.dat')]

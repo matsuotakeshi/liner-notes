@@ -92,8 +92,20 @@ def run(binary):
         s=Server(binary,data,members=members,admins=admins,menu=True,telnet=True,language='en')
         a,b=Telnet(s.port),Telnet(s.port)
         try:
+            # Complete both option exchanges before either session starts chat.
+            # Never treat an unrelated menu prompt as a request for the secret.
+            for c in (a,b):
+                assert b'CHAT' in c.until()
             for c,name in ((a,'alice'),(b,'bob')):
-                assert b'CHAT' in c.until();c.cmd('LOGIN '+name,b'> ');c.cmd(PASSWORD);c.cmd('LANG en')
+                c.cmd('LOGIN '+name,b'Password (8-128 bytes)> ')
+                try:
+                    result=c.cmd(PASSWORD)
+                except TimeoutError:
+                    raise AssertionError(f'Telnet login timeout for {name}, '
+                                         f'received={len(c.buf)} bytes, state={c.state}') from None
+                assert b'['+name.encode()+b' | ' in result
+                assert PASSWORD.encode() not in c.wire
+                c.cmd('LANG en')
                 assert b'CHAT enters' in c.cmd('HELP CHAT')
                 c.cmd('CHAT',b'Chat> ')
             a.until(b'Chat> ')

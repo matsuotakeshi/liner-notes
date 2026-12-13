@@ -51,6 +51,42 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: docker run --rm -v "$PWD:/source:ro" "$IMAGE" bash /source/ci/linux.sh
 
+  zmodem-bbs-soak:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' && needs.changes.outputs.transfer_soak != 'false' }}
+    runs-on: ubuntu-24.04
+    # 15 min of simultaneous traffic, then durable vault publication,
+    # independent readback, diagnostics and evidence upload.
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: build/lrzsz-source
+          key: lrzsz-source-0.13.1-112f91059fbd118e016d800c1a5c5a1702e965d8b9bfbda6015e44e20bfb93c9
+      - name: Build the pinned transfer engines
+        run: |
+          python3 scripts/build-lrzsz.py --download-archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+          python3 scripts/build-lrzsz.py "$RUNNER_TEMP/lrzsz" --archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+      - name: Check independent transfer and ordinary vault capacity
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pthread -ffunction-sections -fdata-sections -Isrc tests/test_vault_queue.c -Wl,--gc-sections -lcrypto -o "$RUNNER_TEMP/vault-queue"
+          "$RUNNER_TEMP/vault-queue"
+      - name: Verify 24 simultaneous BBS transfers and a 1 GiB file over Telnet
+        run: |
+          set -euo pipefail
+          make -j2 CC=clang SQLITE_CFLAGS= SQLITE_LIBS=-lsqlite3 runtime vaultctl
+          bin="$RUNNER_TEMP/lrzsz/local/bin"
+          python3 tests/test_zmodem_bbs_soak.py ./runtime ./vaultctl "$bin/lrz" "$bin/lsz" | tee bbs-soak.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zmodem-bbs-soak
+          path: bbs-soak.json
+          if-no-files-found: error
+          retention-days: 30
+
   zmodem-soak:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' && needs.changes.outputs.transfer_soak != 'false' }}

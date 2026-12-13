@@ -9,9 +9,9 @@ Rocky Linux 10.2ではRPM、Rocky Linux 9ではソース構築の手順を選び
 - Debian 12 i386は `dpkg --print-architecture` が `i386` の環境です。`dpkg-deb --info` で `~deb12_i386.deb` の本体と、同じ版の `~deb12_all.deb` の追加パッケージを確認し、必要な本体・Web・リンクを `apt install ./ファイル名.deb` に明示します。任意のAppArmor追加DEBには4.0以上が必要です。Debian 12標準の3.0.8では導入できません。
 - openSUSE Tumbleweed i586は `rpm -qpi` で `.suse.i586.rpm` の本体と、同じ版の `.suse.noarch.rpm` の追加パッケージを確認し、`zypper install ./ファイル名.rpm` で導入します。検証されたTumbleweedスナップショットは配布証跡を参照します。
 
-v0.77のDebian 12 i386では、本体・Web・局間リンクの3サービスが対象です。Bookworm標準のAppArmorで追加ポリシーをEnforceする構成は未検証です。配布用の証跡は `x86-acceptance/debian12-i386/X86-ACCEPTANCE.json` です。
+v0.78候補のDebian 12 i386では、本体・Web・局間リンクの3サービスが対象です。Bookworm標準のAppArmorで追加ポリシーをEnforceする構成は未検証です。配布用の証跡は `x86-acceptance/debian12-i386/X86-ACCEPTANCE.json` です。
 
-openSUSE Tumbleweed i586のv0.77は新規導入向けです。同じ版の再導入、削除後の再導入、設定と保存データの読み戻しを確認しています。v0.76.4からの更新は未検証です。AppArmorは追加RPMの導入までを確認しています。配布セットの `x86-acceptance/opensuse-tumbleweed-i586/X86-ACCEPTANCE.json` にビルド時のスナップショットとサービス試験時のスナップショットが記録されます。
+openSUSE Tumbleweed i586のv0.78候補は新規導入向けです。同じ版の再導入、削除後の再導入、設定と保存データの読み戻しは同版の受入票で確認してください。v0.76.4からの更新は未検証です。v0.77からの更新やAppArmorの強制適用もこの試験範囲に含みません。配布セットの `x86-acceptance/opensuse-tumbleweed-i586/X86-ACCEPTANCE.json` にビルド時のスナップショットとサービス試験時のスナップショットが記録されます。
 
 更新は同じ配布先のパッケージを使い、起動と再起動は管理者が行います。削除後に再導入する場合は、データとローカル設定の所在を確認してからサービスを起動します。検証中の候補と正式版は、配布セットの検証結果で判別してください。
 
@@ -41,15 +41,15 @@ RPMはサービスアカウントを作りますが、サービスの有効化�
 
 ## 新規導入
 
-以下は **v0.77の正式公開後** に、配布セットのRocky Linux用RPMとチェックサムを確認してから実行する例です。依存パッケージを解決できる状態で、必要なRPMだけ指定します。
+以下は **v0.78の正式公開後** に、配布セットのRocky Linux用RPMとチェックサムを確認してから実行する例です。依存パッケージを解決できる状態で、必要なRPMだけ指定します。
 Web用`python3-aiohttp`は検証機ではEPELから、`python3-cryptography`はbaseosから導入しました。
 RPMスクリプトでpipや外部ネットワークからライブラリを取得することはありません。
 
 ```sh
-dnf install ./liner-notes-0.77-*.x86_64.rpm
+dnf install ./liner-notes-0.78-*.x86_64.rpm
 # 必要な場合のみ追加する（debuginfo/debugsourceは通常不要）。
-dnf install ./liner-notes-web-0.77-*.x86_64.rpm
-dnf install ./liner-notes-link-0.77-*.x86_64.rpm
+dnf install ./liner-notes-web-0.78-*.x86_64.rpm
+dnf install ./liner-notes-link-0.78-*.x86_64.rpm
 
 systemctl start liner-notes
 systemctl status liner-notes
@@ -83,13 +83,13 @@ SELinuxを無効にして解決する手順は採用しません。なお本体�
 0.75の標準配布セットへの追加ではなく、[Rocky SELinux policyの成果物](https://github.com/matsuotakeshi/liner-notes/actions/runs/45773929619/artifacts/15095585628)として提供します。
 専用ドメインの動作検証とラベルの扱いは[SELinuxの運用](security.md)を参照してください。
 
-v0.77候補の追加RPMは `liner-notes-selinux-0.3.1-2.el10.noarch.rpm` です。Rocky 10.2の最低基準は `selinux-policy-targeted 42.1.18-4.el10_2.4` です。事前に `rpm -q selinux-policy-targeted` と `getenforce` を確認してください。旧v0.76.4の配布ポリシーはこの10.2基準で登録に失敗します。10.2の新規導入は新RPMを直接使用し、正常導入済みの旧版からの更新はRocky 10.3で検証します。
+v0.78候補の追加RPMは `liner-notes-selinux-0.3.1-2.el10.noarch.rpm` です。Rocky 10.2の最低基準は `selinux-policy-targeted 42.1.18-4.el10_2.4` です。事前に `rpm -q selinux-policy-targeted` と `getenforce` を確認してください。旧v0.76.4の配布ポリシーはこの10.2基準で登録に失敗します。10.2の新規導入は新RPMを直接使用し、正常導入済みの旧版からの更新はRocky 10.3で検証します。
 
 正式候補のRelease Setに含まれる `freebsd15`・`rocky10`・`debian13` 候補は従来どおりです。
 任意RPMは `rocky10-selinux/` へ分け、独立した `RELEASE-MANIFEST.json`、`SHA256SUMS`、
 `BUILD-INFO.txt`とともに確認します。manifestの版は実RPMのVERSION-RELEASEです。
 検査ではRPMヘッダーの名前・版・noarch属性、ファイルサイズ・SHA-256、全候補の
-ソースSHAを照合します。RPMを実行・導入する検査ではありません。v0.77の照合では、配布RPM内のモジュールと実機受入記録、旧版更新記録を突き合わせます。任意RPMを確認する環境には
+ソースSHAを照合します。RPMを実行・導入する検査ではありません。v0.78の照合では、配布RPM内のモジュールと実機受入記録、旧版更新記録を突き合わせます。任意RPMを確認する環境には
 `rpm`とlibarchiveの`bsdtar`が必要です。既存3OSだけの検査には必要ありません。
 
 ```sh
@@ -125,11 +125,11 @@ GitHub ActionsのRelease Set Verificationは、同じmainコミットで成功�
 
 ## ビルド
 
-タグ `v0.77` を指定する例は正式公開後に実行します。管理者で依存パッケージを導入します。Python 3.11はOS標準Pythonを置換せず、明示的に指定します。
+タグ `v0.78` を指定する例は正式公開後に実行します。管理者で依存パッケージを導入します。Python 3.11はOS標準Pythonを置換せず、明示的に指定します。
 
 ```sh
 sudo dnf install clang gcc make openssl-devel sqlite-devel python3.11 git tar gzip telnet
-git clone --branch v0.77 https://github.com/matsuotakeshi/liner-notes.git
+git clone --branch v0.78 https://github.com/matsuotakeshi/liner-notes.git
 cd liner-notes
 make CC=clang PYTHON=python3.11
 ```

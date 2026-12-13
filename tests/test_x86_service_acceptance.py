@@ -167,8 +167,11 @@ class AcceptanceTest(unittest.TestCase):
             self.collect()
 
     def test_debian_requires_separate_older_release_and_successful_restore(self):
-        new = "0.77-1~deb12"
-        old = "0.76.4-1~deb12"
+        for old, new in (("0.76.4-1~deb12", "0.77-1~deb12"), ("0.77-1~deb12", "0.78-1~deb12")):
+            with self.subTest(candidate=new):
+                self.check_debian_upgrade(old, new)
+
+    def check_debian_upgrade(self, old, new):
         metadata = dict(self.metadata, platform="debian12-i386", version=new, packages=packages("debian12-i386",new))
         cert = {"previous_version": old, "previous_source_sha": OLD_SHA, "supported_package_lifecycle": list(audit.SERVICES),
                 "trials": {}}
@@ -191,6 +194,8 @@ class AcceptanceTest(unittest.TestCase):
                 rec["log_sha256"],"pid1":rec["guest_systemd_record"],"policy_apt_solver_denials":rec["bookworm_policy_denials"]}
         scope = audit.debian_trials(self.trials, cert, metadata)
         self.assertIn("not-supported", scope["apparmor"])
+        with self.assertRaises(ValueError):
+            audit.debian_trials(self.trials, dict(cert, previous_version=new), metadata)
         rec["stages_passed"].remove("logical-restore-and-readback")
         dump(path, rec)
         cert["trials"]["upgrade"]["receipt_sha256"] = audit.digest(path)
@@ -228,6 +233,12 @@ class AcceptanceTest(unittest.TestCase):
         dump(path, link)
         scope = audit.freebsd_trials(self.trials, service, metadata, candidate, package)
         self.assertEqual(scope["upgrade_from"], "0.76.4")
+        new = dict(metadata, version="0.78")
+        receipt = dict(service, candidate_version="0.78")
+        with self.assertRaises(ValueError):
+            audit.freebsd_trials(self.trials, receipt, new, candidate, package)
+        receipt["prior_version"] = "0.77"
+        self.assertEqual(audit.freebsd_trials(self.trials, receipt, new, candidate, package)["upgrade_from"], "0.77")
         self.assertEqual(scope["elf32_sha256"], link["freebsd_i386"]["runtime_sha256"])
         link["linux_amd64"]["outage_resync_confirmed"] = False
         dump(path, link)

@@ -8,12 +8,12 @@ LN-SV-006,WebUI,専用フォームと文字コマンドの境界,P2,PARTIAL,RESO
 LN-SV-007,端末表示,全UIの配色と端末能力,P2,IN_PROGRESS,RESOLVED,10 UIで日英、4幅、5設定の配色・装飾を確認。旧局メニューと標準画面を区別。,,#245 #271 #303,,4e2b7f8 2275d60,tests/test_terminal_appearance.py
 LN-SV-008,国際化,全UI・全階層の外部化とパッケージ更新,P1,IN_PROGRESS,TEST_PENDING,全階層を照合。Debian 13・Rocky 10の公開旧版からの更新と復旧で局別設定を保持。FreeBSD 15に日本語RTBBS・英語MMMの局別表示検査を追加。,統合後の同一SHAで残る配布対象の標準一式・局別差分・復旧を照合する。,#303,,88378dc 068de3f cd2cfef 9f9c694,docs/development/core/DISPLAY_MENU_INVENTORY.md
 LN-SV-009,CI/CD,採番mainでの17環境通し受入,P1,TEST_PENDING,TEST_PENDING,採番時の対象環境と検査区分を照合。通常マージやPRの成功は代用しない。,次の実際の採番mainで17環境の対象区分・同一SHA・集約結果を保存する。,#293 #294 #296 #299 #301 #303,,8729032,ci/native_receipts.py
-LN-SV-010,CI/CD,増分成果物を実際に再利用した通し証跡,P1,TEST_PENDING,TEST_PENDING,再利用元の実行とビルド入力を検査。実際の増分採用を判定する証跡は別。,条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。,#293 #296 #297 #301 #303,,8729032,tests/test_ci_scope.py
+LN-SV-010,CI/CD,増分成果物を実際に再利用した通し証跡,P1,TEST_PENDING,DEFERRED,再利用元の実行とビルド入力を検査。実際の増分採用を判定する証跡は別。,別管理。条件を満たす自然なマージで再利用元と評価先のSHA・試行・ダイジェストを候補に照合する。,#293 #296 #297 #301 #303,,8729032 339ea21,tests/test_ci_scope.py
 LN-SV-011,CI/CD,旧CI重複抑制PRの代替実装,P3,RESOLVED,RESOLVED,#64のクローズコメントが代替#65を明記。現行はスコープ判定も使用,,#64 #65,,,.github/workflows/ci-scope-checks.yml
 LN-SV-012,ドキュメント,0.76.2専用の端末キャプチャ差し替え,P3,OBSOLETE,OBSOLETE,旧版向け#248は見送り。0.76.4用の刷新を#261で採用。Web画像は撮影版が別,,#248 #261,,,docs/manual
 LN-SV-013,CI/CD,閉鎖したVMリース案の継承,P2,RESOLVED,RESOLVED,#267の親機排他と後続の並列化で同じ目的を扱う。開発案と本番の採用実装は別,,#266 #267 #292,,,CI_CD.md
 LN-SV-014,CI/CD,閉鎖した採番CI試作の本線への継承,P2,RESOLVED,RESOLVED,#296が採番選択、#297が条件付き再利用を実装。実運用の通し証跡は別行,,#293 #296 #297 #299,,,CI_CD.md
-LN-SV-015,パッケージ,openSUSE i586の0.76.4からの更新,P2,TEST_PENDING,TEST_PENDING,新規・同版再導入・削除後復元は記録済み。旧版導入済みスナップショットがなく版間更新は持ち越し,旧版を正規導入した隔離スナップショットを用意できた時に更新する,#273 #282 #285,,,docs/manual/install-linux.md
+LN-SV-015,パッケージ,openSUSE i586の0.76.4からの更新,P2,TEST_PENDING,DEFERRED,新規・同版再導入・削除後復元は記録済み。旧版導入済みスナップショットがなく版間更新は持ち越し,別管理。旧版を正規導入した隔離スナップショットを用意できた時に更新する,#273 #282 #285,,339ea21,docs/manual/install-linux.md
 LN-SV-016,プロセス分離,Debian 12・UbuntuのAppArmor実サービス受入,P2,TEST_PENDING,TEST_PENDING,Debian 12 i386のサービス受入とAppArmor Enforceは別。Ubuntuも同一DEBの導入保証はない,OSごとにprofile/実PIDのEnforce、許可と監査付き拒否を配布物で確認,#235 #237 #243 #244 #285,,,docs/manual/install-linux.md
 LN-SV-017,パッケージ,FreeBSD 14 i386のリンク依存の配布条件,P2,RESOLVED,RESOLVED,版・取得元・ハッシュを照合する限定受入を収録。一般的な全Ports構成への保証ではない,,#273 #279 #285,,,scripts/x86_ports_acceptance.py
 LN-SV-018,パッケージ,Debian 12 i386のAPTとサービスの正式受入,P2,RESOLVED,RESOLVED,0.77候補用の機械可読な受入証跡と検証経路がある,,#273 #277 #278 #285,,,scripts/x86_service_acceptance.py
@@ -53,7 +53,7 @@ LN-SV-051,CI/CD,Windows側のPOSIX条件付きSKIP,P3,OBSOLETE,OBSOLETE,Unixモ�
 LN-SV-052,CI/CD,採番前のVM登録とFreeBSD 14 i386の起動試験,P2,RESOLVED,RESOLVED,初期Draftには登録待ちがあった。後続のネイティブ7環境の該当ジョブとx86受入で稼働を確認,,#269 #270 #273 #285 #299,,,CI_CD.md
 LN-SV-053,CI/CD,本番Release選択時の重複適用防止と監査記録,P2,PARTIAL,RESOLVED,隔離試験で同一計画の再送と途中失敗後の再試行を区別。完了局の再適用を防ぎ失敗局で止める。実局への適用は含まない。,,#12 #26 #247 #302 #303,#2,2ae8950,tests/test_deployment.py
 LN-SV-054,ドキュメント,FidoNetを計画から除外とする旧案内,P3,OPEN,RESOLVED,FidoNetを将来候補と明記。機能の追加判断は026に集約。,,#303,#200,2ae8950,docs/manual/links.md
-LN-SV-055,外部接続,物理Hayesモデムの実回線試験,P2,TEST_PENDING,TEST_PENDING,0.73では疑似端末を検証。mainでも物理モデムは設置先の個別確認事項,実機を使う局が対象機種・回線・発着信・切断証跡を記録する,,,,scripts/serial_connector.py
+LN-SV-055,外部接続,物理Hayesモデムの実回線試験,P2,TEST_PENDING,DEFERRED,0.73では疑似端末を検証。mainでも物理モデムは設置先の個別確認事項,別管理。実機を使う局が対象機種・回線・発着信・切断証跡を記録する,,,339ea21,scripts/serial_connector.py
 LN-SV-056,ファイル転送,最大転送規模での長時間運転,P2,TEST_PENDING,TEST_PENDING,24組・各16ファイル・64 KiBの実エンジン試験を追加。最低900秒の共通区間と組別完了量を記録。,局ごとの容量・継続時間を定め、BBS経由での転送枠と最大容量を含む長時間試験を別に確認する。,#303,,b80e70e 4d27db6,tests/test_zmodem_soak.py
 LN-SV-057,Door,JNetHack・The Clansの共通UIDでの実ゲーム受入,P2,TEST_PENDING,TEST_PENDING,0.76.3のReleaseは両ゲームを未検証と明記。隔離機構のfixture成功は実ゲームの成功とは別。後続で両方を確認した公開記録を特定できず,各ゲームについて既存セーブを含む隔離導入・終了・再開を実アプリで記録,#253,,,docs/manual/external-games.md
 LN-SV-058,局間通信,通信TLS鍵の自動更新,P2,RESOLVED,RESOLVED,0.74以降の通信証明書の更新を確認。長期署名鍵の自動交換は意図的に提供しない,,,,,docs/manual/link-operations.md

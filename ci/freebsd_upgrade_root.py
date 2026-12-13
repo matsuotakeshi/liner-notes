@@ -31,7 +31,7 @@ DIAGNOSTIC = None
 PHASE = "admission"
 JAIL_FAILURE = None
 PHASES = {"admission", "source", "artifact", "clone", "jail-create", "jail-execute", "cleanup", "host-inventory"}
-JAIL_PHASES = {"admission", "seed-data", "old-services", "backup-restore", "package-update", "new-services", "link", "old-recovery", "final-inventory"}
+JAIL_PHASES = {"admission", "seed-data", "old-services", "backup-restore", "package-update", "forced-reinstall", "new-services", "link", "old-recovery", "final-inventory"}
 
 
 def public_failure(error, phase, child=None):
