@@ -5,6 +5,7 @@
   open -x       New or index
   seqset        Sequence position
   fastread / fast / cont   Read aliases
+  cont waits for an article number.
 
 In traversal
   Q  Next, keep update@COL 35@q  Next, no update

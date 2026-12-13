@@ -5,6 +5,7 @@
   open -x       新着または索引
   seqset        シーケンサを確認
   fastread / fast / cont   read の別名
+  cont も一覧で停止。番号で本文を読む
 
 巡回中
   Q  更新を保って次へ@COL 35@q  更新せず次へ
