@@ -215,7 +215,7 @@ jobs:
           optional_args=()
           if [[ "$REQUIRE_SELINUX" == true || "$policy_result" == success ]]; then
             fetch_platform "rocky10-selinux" "selinux.yml" "liner-notes-selinux-policy"
-            if [[ "$(jq -er '.version' candidates/freebsd15/RELEASE-MANIFEST.json)" == "0.77" ]]; then
+            if [[ "$(jq -er '.version' candidates/freebsd15/RELEASE-MANIFEST.json)" =~ ^0[.]7[78]$ ]]; then
               gh run download "$fetched_run_id" --name selinux-native-acceptance --dir "$RUNNER_TEMP/release-selinux-native"
               cmp "$RUNNER_TEMP/release-selinux-native/SELINUX-ACCEPTANCE.json" candidates/rocky10-selinux/SELINUX-ACCEPTANCE.json
             fi
@@ -244,7 +244,8 @@ jobs:
             fetch_platform "opensuse-tumbleweed-i586" "x86-package.yml" "liner-notes-opensuse-i586-packages" "$x86_run"
             test "$x86_package_run" = "$fetched_run_id"
             optional_args+=(--require-x86)
-            if [[ "$(jq -r '.version' candidates/freebsd14-i386/RELEASE-MANIFEST.json)" == "0.77" ]]; then
+            release=$(jq -er '.version' candidates/freebsd14-i386/RELEASE-MANIFEST.json)
+            if [[ "$release" =~ ^0[.]7[78]$ ]]; then
               fetch_platform x86-evidence x86-evidence.yml liner-notes-x86-service-evidence
               api="repos/$GITHUB_REPOSITORY/actions"
               mkdir -p official
@@ -267,7 +268,8 @@ jobs:
                     download_archive "liner-notes-$short-installed-link" "$dest/X86-LINK.zip" ;;
                 esac
               done
-              cp docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md candidates/
+              cp "docs/development/release-ci/RELEASE-NOTES-v$release-x86.md" candidates/
+              echo "release=$release" >> "$GITHUB_OUTPUT"
               echo 'x86_notes=true' >> "$GITHUB_OUTPUT"
               optional_args+=(--x86-evidence candidates/x86-evidence --x86-records x86-acceptance)
             fi
@@ -286,9 +288,9 @@ jobs:
         if: ${{ steps.audit.outputs.x86_notes == 'true' }}
         run: |
           python3 scripts/x86_release_conditions.py --release-set RELEASE-SET.json --source-sha "$GITHUB_SHA" \
-            --evidence candidates/x86-evidence --notes candidates/RELEASE-NOTES-v0.77-x86.md \
-            --receipts x86-acceptance --output liner-notes-v0.77-x86-conditions.zip
-          sha256sum liner-notes-v0.77-x86-conditions.zip > x86-conditions.sha256
+            --evidence candidates/x86-evidence --notes candidates/RELEASE-NOTES-v${{ steps.audit.outputs.release }}-x86.md \
+            --receipts x86-acceptance --output liner-notes-v${{ steps.audit.outputs.release }}-x86-conditions.zip
+          sha256sum liner-notes-v${{ steps.audit.outputs.release }}-x86-conditions.zip > x86-conditions.sha256
       - name: Save verified release-set receipt (no packages are deployed)
         if: ${{ steps.audit.outputs.incremental == 'false' }}
         uses: actions/upload-artifact@v4
@@ -318,7 +320,7 @@ jobs:
         with:
           name: liner-notes-x86-release-conditions
           path: |
-            liner-notes-v0.77-x86-conditions.zip
+            liner-notes-v${{ steps.audit.outputs.release }}-x86-conditions.zip
             x86-conditions.sha256
           if-no-files-found: error
           retention-days: 30

@@ -1,4 +1,4 @@
-"""Build the public companion ZIP from an already verified v0.77 release set."""
+"""Build the public companion ZIP from an already verified release set."""
 import argparse
 import hashlib
 import json
@@ -7,17 +7,17 @@ import zipfile
 from pathlib import Path
 
 from x86_ports_acceptance import PLATFORM, PORTS, release_filename
-from x86_release_notes import RELEASE_NOTES_FILENAME, verify_release_notes
+from x86_release_notes import NOTE_PINS, verify_release_notes
 from verify_release_set import X86_PLATFORMS
 
 
 def build_conditions(summary, source_sha, evidence, notes, receipts, output):
-    if summary.get("version") != "0.77" or summary.get("source_sha") != source_sha:
+    if summary.get("version") not in NOTE_PINS or summary.get("source_sha") != source_sha:
         raise ValueError("Wrong release set")
-    public_notes = verify_release_notes(notes, "0.77")
+    public_notes = verify_release_notes(notes, summary["version"])
     if summary.get("release_notes") != public_notes:
         raise ValueError("Release notes differ from verified manifest")
-    files = {RELEASE_NOTES_FILENAME: (notes, public_notes["sha256"])}
+    files = {public_notes["filename"]: (notes, public_notes["sha256"])}
     for platform in X86_PLATFORMS:
         row = summary["components"][platform]
         path = f"x86-acceptance/{platform}/X86-ACCEPTANCE.json"

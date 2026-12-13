@@ -64,11 +64,24 @@ class ReleaseNotesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differ"):
                 verify_release_notes(path, "0.77")
 
+    def test_v078_notes_are_pinned_separately(self):
+        candidate = OFFICIAL.with_name("RELEASE-NOTES-v0.78-x86.md")
+        self.assertEqual(verify_release_notes(candidate, "0.78")["version"], "0.78")
+        with self.assertRaises(ValueError):
+            verify_release_notes(candidate, "0.77")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / candidate.name
+            copy.write_bytes(OFFICIAL.read_bytes())
+            with self.assertRaisesRegex(ValueError, "differ"):
+                verify_release_notes(copy, "0.78")
+
     def test_wrong_version_name_or_missing_attachment(self):
-        for version in ("0.76.4", "0.77.1", "0.78"):
+        for version in ("0.76.4", "0.77.1", "0.79"):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, "version"):
                 verify_release_notes(OFFICIAL, version)
         with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                verify_release_notes(OFFICIAL, "0.78")
             wrong = Path(tmp) / "RELEASE-NOTES-v0.76-x86.md"
             wrong.write_bytes(OFFICIAL.read_bytes())
             for invalid in (wrong, Path(tmp) / OFFICIAL.name, Path(tmp)):

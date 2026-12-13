@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from release_manifest import verify
-from x86_release_notes import RELEASE_NOTES_FILENAME, verify_release_notes
+from x86_release_notes import NOTE_PINS, verify_release_notes
 
 PLATFORMS = ("freebsd15", "rocky10", "debian13")
 APPARMOR_PLATFORM = "debian13-apparmor"
@@ -129,7 +129,7 @@ def selinux_receipt(folder, filename, expected):
 
 def verify_v077_selinux(folder, source_sha, metadata):
     if metadata["version"] != V077_POLICY_VERSION:
-        raise ValueError("Unexpected SELinux candidate policy version for v0.77")
+        raise ValueError("Unexpected SELinux candidate policy version for v0.77/v0.78")
     package = metadata["packages"]["liner-notes-selinux"]
     policy_digest = rpm_policy_sha256(folder / package["filename"])
     native, native_digest = selinux_receipt(folder, "SELINUX-ACCEPTANCE.json", {
@@ -175,12 +175,12 @@ def verify_x86(folder, platform, source_sha, version, evidence=None, notes=None)
     build = check_build_info(folder, source_sha)
     if (build.get("platform"), build.get("architecture"), build.get("version")) != (platform, architecture, metadata["version"]):
         raise ValueError("32-bit build provenance differs from candidate: " + platform)
-    if version == "0.77":
+    if version in NOTE_PINS:
         from x86_ports_acceptance import verify_ports_dependencies
         from x86_service_acceptance import collect_acceptance
 
         if evidence is None or notes is None:
-            raise ValueError("v0.77 requires the original service evidence and public release notes")
+            raise ValueError("This version requires the original service evidence and public release notes")
         service_folder = evidence / platform
         if service_folder.is_symlink() or not service_folder.is_dir():
             raise ValueError("Missing or unsafe service evidence: " + platform)
@@ -322,7 +322,7 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
             "source_sha": source_sha, "version": metadata["version"],
             "packages": metadata["packages"],
         }
-        if summary["version"] == "0.77":
+        if summary["version"] in ("0.77", "0.78"):
             acceptance = verify_v077_selinux(component, source_sha, metadata)
             summary["components"]["rocky10-selinux"]["acceptance"] = acceptance
     elif require_selinux:
@@ -343,17 +343,17 @@ def verify_set(root, source_sha, require_selinux=False, *, require_solaris=False
     solaris = base / SOLARIS_PLATFORM
     if require_solaris or solaris.exists() or solaris.is_symlink():
         summary["components"][SOLARIS_PLATFORM] = verify_solaris(solaris, source_sha, summary["version"])
-    if x86_evidence is not None and (not require_x86 or summary["version"] != "0.77"):
-        raise ValueError("Supplementary evidence requires the v0.77 32-bit release set")
+    if x86_evidence is not None and (not require_x86 or summary["version"] not in NOTE_PINS):
+        raise ValueError("Supplementary evidence requires a conditional 32-bit release set")
     if require_x86:
         notes = None
-        if summary["version"] == "0.77":
+        if summary["version"] in NOTE_PINS:
             if x86_evidence is None:
-                raise ValueError("v0.77 requires original 32-bit service evidence")
+                raise ValueError("This version requires original 32-bit service evidence")
             x86_evidence = Path(x86_evidence)
             if x86_evidence.is_symlink() or not x86_evidence.is_dir():
                 raise ValueError("Invalid 32-bit evidence root")
-            notes = verify_release_notes(base / RELEASE_NOTES_FILENAME, summary["version"])
+            notes = verify_release_notes(base / NOTE_PINS[summary["version"]][0], summary["version"])
             summary["release_notes"] = notes
         for platform in X86_PLATFORMS:
             summary["components"][platform] = verify_x86(
@@ -393,7 +393,7 @@ def main():
                    help="Require the optional AppArmor DEB matching the Debian candidate")
     p.add_argument("--require-x86", action="store_true",
                    help="Include all three exact-SHA 32-bit candidates with complete acceptance")
-    p.add_argument("--x86-evidence", type=Path, help="Authenticated supporting evidence for v0.77")
+    p.add_argument("--x86-evidence", type=Path, help="Authenticated supporting evidence for v0.77/v0.78")
     p.add_argument("--x86-records", type=Path, help="New output directory for the three verified receipts")
     args = p.parse_args()
     if args.x86_records and not args.x86_evidence:

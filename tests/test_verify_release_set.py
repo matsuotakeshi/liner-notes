@@ -313,10 +313,18 @@ class ReleaseSetTests(unittest.TestCase):
     @patch.object(release_manifest.subprocess, "run", return_value=SimpleNamespace(
         returncode=0, stdout="liner-notes-selinux|0.3.1-2.el10|noarch"))
     def test_v077_selinux_requires_both_acceptances_bound_to_rpm_and_payload(self, query, payload):
+        for version in ("0.77", "0.78"):
+            with self.subTest(version=version):
+                payload.return_value = "c" * 64
+                self.check_policy_gate(version, payload)
+
+    def check_policy_gate(self, version, payload):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
             for platform in SPECS:
-                fixture(root, platform, product_version="0.77")
+                fixture(root, platform, product_version=version)
+            with self.assertRaisesRegex(ValueError, "requires original"):
+                verify_set(root, SHA, require_x86=True)
             self.assertEqual(verify_set(root, SHA)["components"], {})
             folder = self.optional_fixture(root, version="0.3.1-2.el10")
             rpm = next(folder.glob("*.rpm"))

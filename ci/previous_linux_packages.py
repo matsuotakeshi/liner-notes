@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -80,30 +81,52 @@ def registration_evidence(output):
     return evidence
 
 
+def rehearse(args, old, packages):
+    output = subprocess.check_output([
+        "docker", "run", "--rm",
+        "-v", f"{args.source}:/build/liner-notes:ro", "-w", "/build/liner-notes",
+        "-v", f"{old}:/out:ro", "-v", f"{packages}:/next:ro",
+        "-e", "CI_PREVIOUS_PACKAGE=1", args.image,
+        "bash", "ci/test-previous-linux.sh", args.platform,
+    ])
+    return registration_evidence(output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("debian13", "rocky10"))
     parser.add_argument("image")
     parser.add_argument("source", type=Path)
     parser.add_argument("work", type=Path)
+    parser.add_argument("--candidate", type=Path)
     args = parser.parse_args()
     old, new = args.work / "old", args.work / "next"
     old.mkdir()
     original = baseline(args.platform, old)
     candidate = {path.name: fingerprint(path) for path in new.iterdir()}
     require(len(original) == len(candidate), "Incomplete upgrade revision")
-    output = subprocess.check_output([
-        "docker", "run", "--rm",
-        "-v", f"{args.source}:/build/liner-notes:ro", "-w", "/build/liner-notes",
-        "-v", f"{old}:/out:ro", "-v", f"{new}:/next:ro",
-        "-e", "CI_PREVIOUS_PACKAGE=1", args.image,
-        "bash", "ci/test-previous-linux.sh", args.platform,
-    ])
-    evidence = registration_evidence(output)
+    evidence = rehearse(args, old, new)
+    distribution = None
+    if args.candidate:
+        # Keep the revision-only rehearsal. Exercise the actual packages in
+        # another clean container, never mixing them with the revision fixture.
+        files = args.work / "distribution"
+        files.mkdir()
+        suffix = "*.deb" if args.platform == "debian13" else "*.rpm"
+        sources = list(args.candidate.glob(suffix))
+        if args.platform == "debian13":
+            sources.extend((args.candidate / "apparmor").glob(suffix))
+        for source in sources:
+            fingerprint(source)
+            with source.open("rb") as src, (files / source.name).open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+        distribution = {path.name: fingerprint(path) for path in files.iterdir()}
+        require(len(distribution) == len(original), "Incomplete distribution candidate")
+        require(rehearse(args, old, files) == evidence, "Distribution registration differs")
     report = dict(scope="disposable-package-rehearsal", platform=args.platform, image=args.image,
                   previous_sha=SOURCE, release="v0.77", manifest=MANIFEST, sums=SUMS,
                   previous=original, candidate_sha=os.environ["GITHUB_SHA"],
-                  test_revision=candidate, run_id=os.environ["GITHUB_RUN_ID"],
+                  distribution=distribution, test_revision=candidate, run_id=os.environ["GITHUB_RUN_ID"],
                   attempt=os.environ["GITHUB_RUN_ATTEMPT"], systemd=False,
                   storage=list(evidence["upgrade"]), registration=evidence, upgrade=True,
                   local_overrides=True, rollback_from_previous_backup=True)
