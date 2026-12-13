@@ -51,6 +51,19 @@ def transfer(c,executable,args,directory,base_options=None,prompt=b'] > ',deadli
         c.buf=bytes(pending)+c.buf
         error=proc.stderr.read()
         try:
+            # A successful peer exit precedes hashing, publishing and the
+            # terminal reply. Bound that separate phase even with progress.
+            if isinstance(c,Telnet):
+                previous=c.sock.gettimeout()
+                finish=time.monotonic()+deadline_seconds
+                try:
+                    while prompt not in c.buf:
+                        remaining=finish-time.monotonic()
+                        if remaining<=0:raise TimeoutError('publication deadline')
+                        c.sock.settimeout(remaining)
+                        c.receive()
+                finally:
+                    c.sock.settimeout(previous)
             output=c.until(prompt)
         except (TimeoutError,AssertionError) as failure:
             raise AssertionError(('BBS response missing after transfer',proc.returncode,

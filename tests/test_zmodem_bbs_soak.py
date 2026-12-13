@@ -83,7 +83,8 @@ def run(binary, ctl, receiver, sender):
             try:
                 c.until()
                 c.cmd('LOGIN '+names[i], b'Password (8-128 bytes)> ')
-                assert b'Logged in as ' in c.cmd(PASSWORD)
+                assert b'['+names[i].encode()+b' | ' in c.cmd(PASSWORD)
+                c.cmd('LANG en')
                 assert b'Vault (' in c.cmd('VAULT')
                 barrier.wait()
                 c.cmd('U', b'> ')

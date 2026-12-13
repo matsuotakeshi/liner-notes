@@ -103,7 +103,7 @@ def run(binary):
                 except TimeoutError:
                     raise AssertionError(f'Telnet login timeout for {name}, '
                                          f'received={len(c.buf)} bytes, state={c.state}') from None
-                assert b'Logged in as '+name.encode() in result
+                assert b'['+name.encode()+b' | ' in result
                 assert PASSWORD.encode() not in c.wire
                 c.cmd('LANG en')
                 assert b'CHAT enters' in c.cmd('HELP CHAT')
