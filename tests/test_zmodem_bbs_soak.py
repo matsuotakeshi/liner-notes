@@ -108,7 +108,9 @@ def run(binary, ctl, receiver, sender):
                                         publication_seconds=2700 if expected[i][0] == MAXIMUM else 1500)
                 published = time.monotonic()
                 start, c.start = c.start, None
-                assert code == 0 and b'published' in out and b'PONG' in c.cmd('PING')
+                assert code == 0, (i, 'sender', code)
+                assert b'published' in out, (i, 'publication not confirmed')
+                assert b'PONG' in c.cmd('PING'), (i, 'session failed after publication')
                 # Never count post-wire hashing or publication as traffic.
                 print(f'slot {i}: wire={c.last_send-start:.1f}s '
                       f'publication={published-c.last_send:.1f}s', file=sys.stderr, flush=True)

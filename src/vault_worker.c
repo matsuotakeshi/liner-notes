@@ -24,7 +24,12 @@ static pthread_t worker;
 #define WAKE() pthread_cond_signal(&condition)
 #define WAIT() pthread_cond_wait(&condition,&mutex)
 #endif
-#define JOBS 16
+/* A helper has at most one outstanding authenticated request. Keep its
+ * capacity separate: a full transfer fleet must neither starve its own
+ * publishers nor exhaust the ordinary vault queue. All jobs still share
+ * ticket ordering, revocation checks and the same worker. */
+#define ORDINARY_JOBS 16
+#define JOBS (ORDINARY_JOBS + ZMODEM_MAX)
 typedef struct { int state; uint64_t ticket; BoardRequest request; BoardResult result; Principal principal; } Job;
 static Job jobs[JOBS];
 static struct { unsigned long id; int active; } sessions[CONNECTION_MAX];
@@ -97,7 +102,9 @@ int vault_worker_submit(const BoardRequest *q,const Principal *p) {
     if(!running || !q->user || q->user>MEMBER_MAX)return 0;
     LOCK();
     if(epochs[q->user]<q->user_epoch)epochs[q->user]=q->user_epoch;
-    for(int i=0;i<JOBS;i++)if(!jobs[i].state) {
+    const int first=q->zcontrol?ORDINARY_JOBS:0;
+    const int limit=q->zcontrol?JOBS:ORDINARY_JOBS;
+    for(int i=first;i<limit;i++)if(!jobs[i].state) {
         Job *j=&jobs[i];j->request=*q;j->principal=*p;
         if(!valid_locked(j)) { UNLOCK();return 0; }
         j->ticket=next_ticket++;j->state=1;WAKE();UNLOCK();return 1;

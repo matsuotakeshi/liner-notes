@@ -70,6 +70,10 @@ jobs:
         run: |
           python3 scripts/build-lrzsz.py --download-archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
           python3 scripts/build-lrzsz.py "$RUNNER_TEMP/lrzsz" --archive build/lrzsz-source/lrzsz-0.13.1.tar.gz
+      - name: Check independent transfer and ordinary vault capacity
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -pthread -ffunction-sections -fdata-sections -Isrc tests/test_vault_queue.c -Wl,--gc-sections -lcrypto -o "$RUNNER_TEMP/vault-queue"
+          "$RUNNER_TEMP/vault-queue"
       - name: Verify 24 simultaneous BBS transfers and a 1 GiB file over Telnet
         run: |
           set -euo pipefail
