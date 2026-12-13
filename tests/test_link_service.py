@@ -6,8 +6,6 @@ from test_board import Server
 from webui.bridge import Bridge,response_data
 import link_transport as tls
 
-def port():
- with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
 
 async def exercise(binary,p,*,peer_binary=None,link_cli=None,peer_script=None):
  service=[str(link_cli)] if link_cli is not None else [sys.executable,str(ROOT/'scripts/link_service.py')]
@@ -17,7 +15,7 @@ async def exercise(binary,p,*,peer_binary=None,link_cli=None,peer_script=None):
  services=[service,service if peer_script is None else [sys.executable,'-E',str(peer_script)]]
  binaries=(binary,binary if peer_binary is None else peer_binary)
  servers=[];users=[];processes=[None,None];logs=[];configs=[];dirs=[]
- board=hashlib.sha256(b'link service test').hexdigest();ports=[port(),port()]
+ board=hashlib.sha256(b'link service test').hexdigest();reservations=[]
  async def wait_for(test,seconds=45):
   deadline=time.monotonic()+seconds
   while time.monotonic()<deadline:
@@ -47,6 +45,15 @@ async def exercise(binary,p,*,peer_binary=None,link_cli=None,peer_script=None):
   await users[0].command('WITHDRAW 1 CONFIRM')
   await post(users[0],'live parent','parent to withdraw')
   await post(users[0],'old reply','retained reply',2)
+  # Keep both ephemeral ports bound while creating the configurations.
+  # An early close allowed Solaris to reuse the port for the second peer
+  # or for one of the BBS listeners during setup.
+  for _ in range(2):
+   reservation=socket.socket()
+   reservations.append(reservation)
+   reservation.bind(('127.0.0.1',0))
+  ports=[sock.getsockname()[1] for sock in reservations]
+  assert len(set(ports))==2
   for i,d in enumerate(dirs):
    cfg=d/'link.toml';configs.append(cfg);other=dirs[1-i];q=lambda x:json.dumps(str(x))
    cfg.write_text(f'''[node]
@@ -73,6 +80,8 @@ host = "127.0.0.1"
 port = {ports[1-i]}
 ''',encoding='utf8')
    subprocess.run([*services[i],'check','--config',str(cfg)],check=True,capture_output=True)
+  for i,reservation in enumerate(reservations):
+   reservation.close()
    start(i)
   async def has_reply():
    r=response_data((await users[1].command('READ 3'))['text']).get('article',{})
@@ -194,6 +203,7 @@ port = {ports[1-i]}
    print('PASS peer upgrade: persistent node, withdrawal, catch-up and return reply')
   return checks
  finally:
+  for reservation in reservations:reservation.close()
   for i in range(2):stop(i)
   for log in logs:log.close()
   if sys.exc_info()[0]:
