@@ -312,7 +312,7 @@
   "src/download.h": "2126783c6fd29fa62829b679f1b8d407060fd300e7eb2d664469ddd86ed50938",
   "src/transfer_line.h": "e7a0b55658b668b497b94d374beb3f7ae967e2bbbbec33c89d87f957edb83194",
   "src/vault_bridge.h": "802e1819133e1187fad2c0d9eb1c4b5e6e8ab45650330ab00e96bf0c108efec9",
-  "src/vault_worker.c": "57be0a6d979d83e7c5c264fb748ab80ce80eeec8c681086aa8f0c62051121d1b",
+  "src/vault_worker.c": "9d39ecd1b1b60ed2958a617ed52c55d8b9c247261a60f26a1e1e8059886e3124",
   "src/session_core.c": "8805cfcf6f0322286b3898ad3385cfe60fec12b71545f8c1f3fc62de8cf14318",
   "src/session_core.h": "051904ca35ab6c5e1b6e3502d373395055e72f638a2e7b1885a2e5527bd478c4",
   "src/session_state.h": "aad5c2c6928774b27c111dacd4eed5e3f41f6ffb8ce3c13118aff94238b0727e",
