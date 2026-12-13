@@ -34,7 +34,7 @@ jobs:
           from native_ci import require_trusted_main, vm_scope
 
           head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          require_trusted_main(os.environ, os.environ["GITHUB_SHA"], head, "debian13")
+          require_trusted_main(os.environ, os.environ["GITHUB_SHA"], head)
           with vm_scope("debian13"):
               subprocess.run(["bash", "ci/debian-apparmor-acceptance.sh"], check=True, timeout=900)
           PY
