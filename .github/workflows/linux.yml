@@ -55,7 +55,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' && needs.changes.outputs.transfer_soak != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # 15 min of simultaneous traffic, then durable vault publication,
+    # independent readback, diagnostics and evidence upload.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with:

@@ -104,7 +104,8 @@ def run(binary, ctl, receiver, sender):
                     print('All 24 receivers ready', file=sys.stderr, flush=True)
                 c.start = time.monotonic()
                 code, out, _ = transfer(c, sender, ['--', names[i]+'.bin'], path,
-                                        deadline_seconds=1500)
+                                        deadline_seconds=1500,
+                                        publication_seconds=2700 if expected[i][0] == MAXIMUM else 1500)
                 published = time.monotonic()
                 start, c.start = c.start, None
                 assert code == 0 and b'published' in out and b'PONG' in c.cmd('PING')
