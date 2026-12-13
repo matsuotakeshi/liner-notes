@@ -57,7 +57,8 @@ def summary(rows):
         "[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の開発版での判定を併記する。"
         "優先度は調査時の提案を維持した。", "",
         "解消済みは行の要件に限る。リリースや本番反映は含まない。"
-        "試験待ちには採番・統合後や実機でのみ確認できる項目を含めた。"
+        "部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。"
+        "どちらも未完了として追跡する。"
         "証跡不足は未実装と断定できない項目。延期分の着手時期は未定。"
         "詳細は[受入範囲](PARTIAL_ACCEPTANCE.md)と[画面棚卸し](DISPLAY_MENU_INVENTORY.md)を参照。", "",
         "| 判定 | 調査時 | 現在 | P0 | P1 | P2 | P3 |", "|---|---:|---:|---:|---:|---:|---:|",
@@ -69,7 +70,8 @@ def summary(rows):
     lines.append(f"| 合計 | {len(rows)} | {len(rows)} | " +
                  " | ".join(str(sum(r["優先度"] == p for r in rows)) for p in PRIORITIES) + " |")
     for title, group in [
-        ("対応・試験を続ける項目", [r for r in rows if r["現在"] in {"OPEN", "PARTIAL", "IN_PROGRESS", "TEST_PENDING"}]),
+        ("実装・提供範囲が残る項目", [r for r in rows if r["現在"] in {"OPEN", "PARTIAL", "IN_PROGRESS"}]),
+        ("試験・レビュー待ちの項目", [r for r in rows if r["現在"] == "TEST_PENDING"]),
         ("証跡の追加が必要な項目", [r for r in rows if r["現在"] == "UNKNOWN"]),
         ("今回の調査後に解消した項目", [r for r in rows if r["現在"] == "RESOLVED" and r["調査時"] not in CLOSED]),
     ]:
