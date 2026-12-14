@@ -17,8 +17,7 @@ def catalog(root):
             continue
         if not stat.S_ISREG(mode):
             raise ValueError(f"Unexpected display entry: {path}")
-        if path.suffix == ".txt":
-            files[path.relative_to(root)] = hashlib.sha256(path.read_bytes()).hexdigest()
+        files[path.relative_to(root)] = hashlib.sha256(path.read_bytes()).hexdigest()
     return files
 
 

@@ -33,6 +33,15 @@ class DisplayPayload(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'main.txt'):
                 check_payload(installed, standard=reference)
             check_payload(installed, removed=True)
+            stale = installed / 'main.txt.old'
+            stale.write_bytes(b'previous menu')
+            with self.assertRaisesRegex(ValueError, 'retained'):
+                check_payload(installed, removed=True)
+            (installed / path).write_bytes((reference / path).read_bytes())
+            with self.assertRaisesRegex(ValueError, 'main.txt.old'):
+                check_payload(installed, standard=reference)
+            stale.unlink()
+            (installed / path).unlink()
             if sys.platform != 'win32':
                 (installed / path).symlink_to(reference / path)
                 with self.assertRaisesRegex(ValueError, 'Unexpected display entry'):

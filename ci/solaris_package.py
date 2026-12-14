@@ -101,18 +101,31 @@ def build():
         raise ValueError("Missing standard authentication prompt in the installed package")
     local_prompt = display_local / relative_prompt
     local_prompt.write_bytes(b"Solaris fixture password prompt> ")
-    run([str(runtime), "--check-display-resources", "--display-dir", str(display),
-         "--display-local-dir", str(display_local), "--lang", "en"])
-    run([sys.executable, "-B", "tests/test_installed_display.py",
-         str(runtime), str(display), str(display_local)])
     settings.write_text("local configuration", encoding="ascii")
-    run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
-    check_payload(display, removed=True)
-    if (runtime.exists() or (display / "ui/rtbbs/en/menus/main.txt").exists()
-            or default_prompt.exists() or local_prompt.read_bytes() != b"Solaris fixture password prompt> "
-            or local_menu.read_bytes() != b"Solaris fixture station menu\n"
-            or settings.read_text(encoding="ascii") != "local configuration"):
-        raise ValueError("IPS uninstall did not preserve the expected package/configuration boundary")
+    retained = {path: path.read_bytes() for path in (local_menu, local_prompt, settings)}
+
+    def check_local():
+        for path, original in retained.items():
+            if path.is_symlink() or path.read_bytes() != original:
+                raise ValueError(f"IPS changed a station setting: {path.name}")
+
+    # Verify the same image through removal and reinstallation. Reading back
+    # the markers alone cannot tell whether the runtime still selects them.
+    for attempt in range(2):
+        if attempt:
+            run(["pkg", "-R", str(image), "install", f"pkg://{PUBLISHER}/{NAME}@{version}"])
+        check_local()
+        check_payload(display)
+        for language in ("ja", "en"):
+            run([str(runtime), "--check-display-resources", "--display-dir", str(display),
+                 "--display-local-dir", str(display_local), "--lang", language])
+        run([sys.executable, "-B", "tests/test_installed_display.py",
+             str(runtime), str(display), str(display_local)])
+        run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
+        check_payload(display, removed=True)
+        check_local()
+        if runtime.exists() or default_prompt.exists() or (display / "ui/rtbbs/en/menus/main.txt").exists():
+            raise ValueError("IPS uninstall retained a packaged runtime or display file")
     receipt = {"source_sha": sha, "version": version, "archive": ARCHIVE,
                "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                "acceptance": "passed"}
