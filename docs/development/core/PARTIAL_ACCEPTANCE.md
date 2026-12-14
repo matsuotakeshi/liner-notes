@@ -27,7 +27,9 @@
 - 008では標準ディレクトリに残った拡張子の異なるファイルも検査する。IPSでは同じ版の再導入後にも標準一式と局別設定のバイト列、日英の構文、Telnetでの局別表示を確認する。
 - 038・086では旧版に戻した試験局で、未承認の2番に続き3番を登録し、別プロセスからの再ログインと2番の拒否を検査する。更新側とは別の資格情報を用い、更新側の2つの停止済みデータと退避ファイルが変わっていないことも要求する。旧証跡だけではこの追加条件は満たさない。
 - **追加試験の実行結果**　隔離Alpine Linux 3.22.6 x86_64でv0.77と変更後のソース（登録 38c8f111dc9e、復旧 e797d3f05336）を別々にビルド。非rootで `make test-registration-profiles` の日英10 UIの即時登録と承認待ち40通り、`tests/test_previous_release.py` の3保存方式すべてが成功。`tests/test_installed_display.py` で英語RTBBSと日本語入力案内→英語MMMの局別表示、承認前の拒否、承認後のMMM・MASH、3番の発行と登録停止後の再ログインが成功。日本語入力案内は初回に試験用ファイル末尾のLFを含めて待ち、時間切れ。`ci/x86_display_fixture.sh` と同じ末尾改行なしで再試験した。 OSのパッケージ取引はこの試験に含めない。
-- **049**　[端末120件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143911430) と [Web 8件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143951078) を照合。英語の記事画面に日本語の歓迎通知が残った。修正前にEdgeで再現し、修正後は同じ通知を日本語→英語→日本語と切り替え、会員名保持と自動消去を確認した。ローカルはAPI応答を模擬。実Coreとの接続はブラウザー結合試験で別に検査する。WWIV・絵理香K版の旧画像10枚の撮影版は引き続き不明。
+- **049**　[端末120件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143911430) と [Web 8件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143951078) を照合。英語の記事画面に日本語の歓迎通知が残った。修正前にEdgeで再現し、修正後は同じ通知を日本語→英語→日本語と切り替え、会員名保持と自動消去を確認した。ローカルはAPI応答を模擬。[PR #308の実Core接続試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069650/artifacts/16706950166)も成功。Web 8枚のSHA-256を確認し、英語ホーム・記事の歓迎通知が英語、日本語ホームが日本語であることを目視で照合。差分のある3枚をマニュアルに反映した。WWIV・絵理香K版の旧画像10枚の撮影版は引き続き不明。
+
+[PR #308](https://github.com/matsuotakeshi/liner-notes/pull/308) の先頭 8189240e1a98、試験用マージ `5e9294afd268cf4ebc823637fbe174a650a0c3ea` で、[ソースビルド](https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069650/artifacts/16706268134)・[Debian 13](https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069683/artifacts/16706720344)・[Rocky 10](https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069630/artifacts/16705988946) の3方式すべてに復旧時の追加3条件が揃った。[FreeBSD 15.1-RELEASE-p6](https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069679/artifacts/16706023675) も同じ3方式で追加条件と局別表示に合格。FreeBSDは旧pkgの展開物とPRビルド（package_install=false）、Linuxの2試験はコンテナで実施。実機でのMAC強制下の切戻し、統合後の正式候補とは区別する。
 
 ### その他の判定
 

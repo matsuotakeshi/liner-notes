@@ -28,7 +28,7 @@
 | LN-SV-038 | P1 | 試験待ち | [ホストごとの旧版更新・非互換時の復元](../../../tests/test_installed_upgrade.py) | Linuxの実サービスとMACを同時に適用した更新・旧版復元が必要。復旧後の採番・再起動と両版の不変性も配布候補で再確認。 |
 | LN-SV-086 | P1 | 試験待ち | [局の自動採番と全UIの入会案内・発行ID通知](../../../tests/test_automatic_registration.py) | 統合後の各OSで登録と再接続を確認。配布候補の復旧後に採番継続・再ログイン・未承認拒否を再照合。故障注入と実媒体障害は区別する。 |
 | LN-SV-016 | P2 | 試験待ち | [Debian 12・UbuntuのAppArmor実サービス受入](../../../docs/manual/install-linux.md) | Debian 12の対象構文と配布範囲を整理し、対応環境で実PIDのEnforce、許可と監査付き拒否を確認する。 |
-| LN-SV-049 | P3 | 試験待ち | [端末とWebの実画面の撮影版](../../../docs/manual/assets/ui-capture-provenance.json) | 修正版のWeb実画面を候補で再照合。WWIVと絵理香K版の旧10枚は掲載コミットのみ確定。 |
+| LN-SV-049 | P3 | 試験待ち | [端末とWebの実画面の撮影版](../../../docs/manual/assets/ui-capture-provenance.json) | 統合後の候補で再照合。WWIVと絵理香K版の旧10枚は掲載コミットのみ確定。 |
 
 ## 証跡の追加が必要な項目
 
