@@ -54,7 +54,7 @@ def summary(rows):
         "[全件CSV](BACKLOG_V078.csv) の調査IDは固定。2026年12月11日の "
         "[main](https://github.com/matsuotakeshi/liner-notes/commit/b5726018b1d3c25df2cc4f8a7ae9d626584a3ec8) "
         "を基準にした85件と、翌日の追加要件086を含む。調査時の判定を残し、"
-        "[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の開発版での判定を併記する。"
+        "[#303](https://github.com/matsuotakeshi/liner-notes/pull/303) の統合後の判定を併記する。"
         "優先度は調査時の提案を維持した。", "",
         "解消済みは行の要件に限る。リリースや本番反映は含まない。"
         "部分対応は実装・提供範囲が残る項目。試験待ちは実装済みで候補版の試験・独立レビュー・実画面照合などが残る項目。"

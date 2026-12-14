@@ -4,6 +4,8 @@ WebUIは同じ会員としてBBSへ接続します。管理者への自動昇格
 直接書き込みはしません。ボタンの表示に加え、BBSが実行時に権限を確認します。
 ボードの投稿・メール・ファイル操作は、利用前にログインの必要性を案内します。
 
+ログイン直後に表示言語を切り替えると、表示中の歓迎通知も同じ言語に変わります。会員名はそのままです。
+
 ログイン後は画面上部の「ログアウト」から接続を終了し、ゲスト画面に戻れます。新規会員登録でパスワードなどの入力に誤りがあれば、登録ダイアログ内に修正箇所が表示されます。
 
 | 機能 | Web画面での操作 |
@@ -153,6 +155,8 @@ Choose **Register**, review the application and set your password. If the site a
 記事の下にある「返信ツリー」で前後のやり取りを確認できます。ボードへ戻るには「一覧へ戻る」を選びます。
 
 ![記事本文と返信・移動の操作](../assets/ui-web-article-ja.png)
+
+If you switch languages while the welcome notice is visible, its greeting changes and your login name stays the same.
 
 Select a board on the home screen. Use **Reply tree** below an article to see related replies, **Back to list** to return to the board and **Sign out** to end your session.
 

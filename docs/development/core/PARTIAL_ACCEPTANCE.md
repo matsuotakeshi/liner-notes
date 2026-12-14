@@ -4,6 +4,44 @@
 
 2026-12-11 の調査台帳で PARTIAL とした12件を対象に、開発版で変更した点と、判定に必要な証跡を整理する。元の調査結果は保存する。CIの緑色の表示だけで別のOS、別の版、別のゲームの動作を保証しない。
 
+## 0.78統合後の受入記録（2026年12月14日）
+
+[採番時の650be60af3b6](https://github.com/matsuotakeshi/liner-notes/pull/304) と [配布候補79785d267da3](https://github.com/matsuotakeshi/liner-notes/commit/79785d267da37b86c66367a97a6945f945d672fc) を区別する。以下は当該版の結果。後続の変更を含む配布物には再試験が必要。
+
+### 008・038・086の配布候補
+
+- **008**　[Release Set](https://github.com/matsuotakeshi/liner-notes/actions/runs/49167695057) の本体7点を展開。[照合記録](../../../evidence/releases/v0.78/79785d267da3/display-payload-008.json)の各パッケージのSHA-256を確認し、標準表示の相対パスとファイルごとのSHA-256を同じコミットの `resources/default` と比較した。各1,963件が一致し、局別領域に配布ファイルはなかった。記録の `catalog` は相対パス順に「SHA-256小文字、空白2個、相対パス、LF」を連結したUTF-8のSHA-256。展開検査だけでは導入後の動作は判断できない。
+- **038**　開始版は公開v0.77（`2cff97172faaf45931c9a89f301352737923158c`）。[更新・復旧の照合記録](../../../evidence/releases/v0.78/79785d267da3/upgrade-038-086.json) は各工程の試験記録から抽出。表の上3行で使った計8点のSHA-256が候補ZIPと一致した。Linuxは `distribution` を照合した。試験用改訂のハッシュは含めない。
+- **086**　上3環境の各3方式（journal、SQLite、構造化保存）で更新前の承認待ち・ログイン拒否、更新後の承認・MMMログイン・次ID・プロフィール復元・審査権限・MASHログイン、旧版復旧後の承認待ち・拒否と原本不変を照合した。旧版には更新前のバックアップを別領域に復元する。実媒体故障は未検証。
+
+| 環境 | 確認範囲 | 残る条件 |
+|---|---|---|
+| [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/49151079566) | 隔離jailで実pkgの更新、局別表示・アカウント所有者保持と旧版復旧。試験改訂フラグは偽 | 追加した復旧後の再採番検査を統合後に実施 |
+| [Debian 13](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143911370) | DEB 4点。追加ポリシーを含む更新と旧版復旧。[別のAppArmor受入](https://github.com/matsuotakeshi/liner-notes/actions/runs/49150631906)で8役割のファイル境界を確認 | systemd・AppArmor強制下での一連の復旧 |
+| [Rocky Linux 10](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143911387) | RPM 3点の更新と旧版復旧。[別のSELinux試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143964444)でポリシーRPMとEnforcing下のバックアップ・復元を確認 | systemd・SELinux強制下での旧版を含む一連の復旧 |
+| [32bit版](https://github.com/matsuotakeshi/liner-notes/actions/runs/49150615640) | [実サービスの記録](https://github.com/matsuotakeshi/liner-notes/actions/runs/49161988790)で局別設定保持。FreeBSD 14 i386・Debian 12 i386で更新、openSUSE i586で新規導入と同一版再導入 | 旧版への切戻しは別。openSUSEの旧版更新は015 |
+| [Solaris 11.4](https://github.com/matsuotakeshi/liner-notes/actions/runs/49150640827) | IPS代替イメージで導入・削除と局設定保持 | 同じイメージでの再導入と局別表示の再読を追加。統合後に実機確認 |
+
+### 追加試験と判定条件
+
+- 008では標準ディレクトリに残った拡張子の異なるファイルも検査する。IPSでは同じ版の再導入後にも標準一式と局別設定のバイト列、日英の構文、Telnetでの局別表示を確認する。
+- 038・086では旧版に戻した試験局で、未承認の2番に続き3番を登録し、別プロセスからの再ログインと2番の拒否を検査する。更新側とは別の資格情報を用い、更新側の2つの停止済みデータと退避ファイルが変わっていないことも要求する。旧証跡だけではこの追加条件は満たさない。
+- **追加試験の実行結果**　隔離Alpine Linux 3.22.6 x86_64でv0.77と変更後のソース（登録 38c8f111dc9e、復旧 e797d3f05336）を別々にビルド。非rootで `make test-registration-profiles` の日英10 UIの即時登録と承認待ち40通り、`tests/test_previous_release.py` の3保存方式すべてが成功。`tests/test_installed_display.py` で英語RTBBSと日本語入力案内→英語MMMの局別表示、承認前の拒否、承認後のMMM・MASH、3番の発行と登録停止後の再ログインが成功。日本語入力案内は初回に試験用ファイル末尾のLFを含めて待ち、時間切れ。`ci/x86_display_fixture.sh` と同じ末尾改行なしで再試験した。 OSのパッケージ取引はこの試験に含めない。
+- **049**　[端末120件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143911430) と [Web 8件](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143951078) を照合。英語の記事画面に日本語の歓迎通知が残った。修正前にEdgeで再現し、修正後は同じ通知を日本語→英語→日本語と切り替え、会員名保持と自動消去を確認した。ローカルはAPI応答を模擬。実Coreとの接続はブラウザー結合試験で別に検査する。WWIV・絵理香K版の旧画像10枚の撮影版は引き続き不明。
+
+### その他の判定
+
+| ID | 根拠と範囲 |
+|---|---|
+| 009 | [採番時の試行2](https://github.com/matsuotakeshi/liner-notes/actions/runs/49088725647/attempts/2) と [候補](https://github.com/matsuotakeshi/liner-notes/actions/runs/49162038796) の各17環境が成功。通常6、32bit 3、コンパイラ確認8。最後の8環境は全機能の試験を含まない |
+| 016 | Debian 12の標準パーサー3.0.8が `attach_disconnected.path` を受理せず、Ubuntuは8件の構文確認のみ。実プロセスへの強制は未確認 |
+| 040 | [隔離局間の連結](https://github.com/matsuotakeshi/liner-notes/actions/runs/49143951078) でv0.77と候補のプロトコル2、双方向投稿・返信・取り下げ、再起動後の追いつきと更新後の返信を確認 |
+| 041 | [採番時の隔離SolarisのOS再起動](../../../evidence/releases/v0.78/650be60af3b6/solaris-boot-041.json) で起動時刻が変化。ネットワーク・ローカルファイルシステムの後に試験FMRIが起動し、設定保持・記事再読・試験登録削除を確認。通常のIPS試験は再起動しない |
+| 056 | [採番時のTelnet実転送](https://github.com/matsuotakeshi/liner-notes/actions/runs/49088725650) で24枠が915.029秒重複。1 GiB 1件と8 MiB 23件、ハッシュ一致と残留なしを確認。全枠1 GiBは未実施 |
+| 047・057 | FreeBSD 15で実AREA-PC88単独版の保存・再開、実ロビー4会員と一般Door試験枠2つの共存、部分退出と障害時の代替起動禁止を確認。残る実ゲームの確認は別途承認後の本番運用に延期。JNetHackとThe Clansは各作品で既存セーブの再開・保存・終了を確認する。独立レビューは別に追跡。本番試験は未実施 |
+
+以下は過去の判定と試験方法を残したもの。現在の状態は[台帳](BACKLOG_V078.md)を参照。
+
 ## 直前まで部分対応だった4件の再照合（2026年12月13日）
 
 対応範囲に未提供の機能が残る場合は「部分対応」、実装・手順があり、候補版での動作確認や第三者の確認が残る場合は「試験待ち」とする。下表のうち020はv0.78での正式対応を延期し、他の3件は試験待ちとした。いずれも解消済みには数えない。初回の調査IDと優先度は維持する。
