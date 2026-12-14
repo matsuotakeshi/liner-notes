@@ -23,8 +23,8 @@
     "ui-vs-ja.png": "e1f91392656944698fd1723047d78ad17a3cc617b19a7d575384c8bc11ca97e6"
   },
   "webui_capture": {
-    "product": "Liner notes 0.77 (development build, PR #303)",
-    "source_commit": "d81129479b6fa226ea540c66463aa5ce1c8bc2e5",
+    "product": "Liner notes 0.78 (PR #308)",
+    "source_commit": "5e9294afd268cf4ebc823637fbe174a650a0c3ea",
     "environment": "isolated browser test with synthetic accounts",
     "method": "Browser screenshots; no credential input captured",
     "language": "ja and en",
@@ -34,17 +34,17 @@
       "register": "guest",
       "pending": "applicant"
     },
-    "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034341",
+    "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49186069650",
     "attempt": 1,
-    "artifact_id": 16650546619,
-    "artifact_sha256": "ebd9f9acbe534fd73983bd6295c530865c61285d7a0b47df967484d825320314",
+    "artifact_id": 16706950166,
+    "artifact_sha256": "677f3fc188c293180afade0492dc93b8c86adabbc1b0adcc4c8ec87bdef8b4c3",
     "images": {
-      "ui-web-home-ja.png": "5db5497df27044f5cad80b110f9844c5fe8af988f43a8fb8499fce4a6b4bac07",
+      "ui-web-home-ja.png": "922a37c0c561bc0fd0a6c4598b74728e357ee204ce3ce3e0378999fb17e4a95d",
       "ui-web-article-ja.png": "0711c5b15f0a2545271d22d3601aa24d398ff14d6511124693349216fe1b4912",
       "ui-web-register-ja.png": "8a78663619c4efdcd3739ee1af234b9ce5b534c73a44e04f4c95b3bcdacbc303",
       "ui-web-pending-ja.png": "52350c236be1aa354062e2ee60378b18beef07f433c9fffc8a105e380e752537",
-      "ui-web-home-en.png": "1f1048609f495f504bcd9ad242ef1c59019fb2a740635d22e1efe4db25549e7a",
-      "ui-web-article-en.png": "faddb036ebd58a54ba618983fb8d69af236e95ce29842b2e4c21d0bfe01c8fcc",
+      "ui-web-home-en.png": "2c5734869e0f6e93365a8bf141acd683c39e0864e6a284ca5090da5da7230ae7",
+      "ui-web-article-en.png": "e562b89e5031ce7c2a913a1396d345015ad0e919f436b61b0a01d7ccfefcb143",
       "ui-web-register-en.png": "5854eaee975a47176b3691d201d5d15f427a006d48834c9a5431b246b9d9b6e0",
       "ui-web-pending-en.png": "28a93d8ed43e5cea0016aadf98039f6fae185a42164feb2ada1747bf097fdda6"
     }
@@ -132,6 +132,34 @@
       },
       "product": "Liner Notes v0.76",
       "published_commit": "fca874fefdff427e255c7f14127dbcc3f0ae9f97"
+    },
+    "webui_pr303": {
+      "product": "Liner notes 0.77 (development build, PR #303)",
+      "source_commit": "d81129479b6fa226ea540c66463aa5ce1c8bc2e5",
+      "environment": "isolated browser test with synthetic accounts",
+      "method": "Browser screenshots; no credential input captured",
+      "language": "ja and en",
+      "roles": {
+        "home": "admin",
+        "article": "admin",
+        "register": "guest",
+        "pending": "applicant"
+      },
+      "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49053034341",
+      "attempt": 1,
+      "artifact_id": 16650546619,
+      "artifact_sha256": "ebd9f9acbe534fd73983bd6295c530865c61285d7a0b47df967484d825320314",
+      "images": {
+        "ui-web-home-ja.png": "5db5497df27044f5cad80b110f9844c5fe8af988f43a8fb8499fce4a6b4bac07",
+        "ui-web-article-ja.png": "0711c5b15f0a2545271d22d3601aa24d398ff14d6511124693349216fe1b4912",
+        "ui-web-register-ja.png": "8a78663619c4efdcd3739ee1af234b9ce5b534c73a44e04f4c95b3bcdacbc303",
+        "ui-web-pending-ja.png": "52350c236be1aa354062e2ee60378b18beef07f433c9fffc8a105e380e752537",
+        "ui-web-home-en.png": "1f1048609f495f504bcd9ad242ef1c59019fb2a740635d22e1efe4db25549e7a",
+        "ui-web-article-en.png": "faddb036ebd58a54ba618983fb8d69af236e95ce29842b2e4c21d0bfe01c8fcc",
+        "ui-web-register-en.png": "5854eaee975a47176b3691d201d5d15f427a006d48834c9a5431b246b9d9b6e0",
+        "ui-web-pending-en.png": "28a93d8ed43e5cea0016aadf98039f6fae185a42164feb2ada1747bf097fdda6"
+      },
+      "published_commit": "79785d267da37b86c66367a97a6945f945d672fc"
     }
   },
   "wwiv_capture": {

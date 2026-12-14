@@ -1,0 +1,78 @@
+{
+  "platforms": {
+    "debian13": {
+      "artifact": 16689043098,
+      "candidate_sha256": {
+        "liner-notes-apparmor_0.78-1_all.deb": "b9289b075a121be0718c916e03992943e74617a3a7206d1d01b50a0789139705",
+        "liner-notes-link_0.78-1_all.deb": "0aa57da1484981f4fd5459d26e8cba22a378bec3312f4cebdb61e8427ce81b0f",
+        "liner-notes-web_0.78-1_all.deb": "32dec5d5a1697424bcb528945f7c9542348a6a59ee9d5131af521eba7487bea4",
+        "liner-notes_0.78-1_amd64.deb": "0cffb8266ace359325082397e25d17d7e0c03e7a72e80cc16ceeba17b5c95abd"
+      },
+      "digest": "sha256:a0c28482faf07b436fdc7d1fd0c1db21fa7811cd279c4417a2849400caac3878",
+      "environment": "container without systemd",
+      "previous_sha256": {
+        "liner-notes-apparmor_0.77-1_all.deb": "b717ffc410fcf424ce69383fe2c83ee678e2b5bc98273369ba6e51eb7befe2a2",
+        "liner-notes-link_0.77-1_all.deb": "3b9ddf2f54c8ef7a1f87277ff56d35029e9fb352ef77dc79fb9bf56dcbb20e51",
+        "liner-notes-web_0.77-1_all.deb": "927b859bf95e10002a424b474f723f6c092a4cca0b2fb1e4fb51dfb0ad5b81cc",
+        "liner-notes_0.77-1_amd64.deb": "5b79eb6ea04463120d03e15dbd40415695dbb840391272eb96c2aaddd873bd12"
+      },
+      "run": 49143911370
+    },
+    "freebsd15": {
+      "artifact": 16692412297,
+      "candidate_sha256": {
+        "liner-notes-0.78.pkg": "761e43c197305f226145c052c6dd8019251b88f7d11c3c1a769d94db47e5ba2c"
+      },
+      "digest": "sha256:a14613a589254283bbe69a1449bc4b257f6a6b06c27f0124060f0092f8fe25fb",
+      "environment": "jail",
+      "previous_sha256": {
+        "liner-notes": "82826d496a8830f349dc3572b97582bd2004091697d609c6dab2c65dbe5f32f7"
+      },
+      "run": 49151079566
+    },
+    "rocky10": {
+      "artifact": 16688713700,
+      "candidate_sha256": {
+        "liner-notes-0.78-1.el10.x86_64.rpm": "fc6395ed2042388e7d4c08e039136541c056d0760acf5f3590dc38131cf3a48a",
+        "liner-notes-link-0.78-1.el10.x86_64.rpm": "333bb6a9d5abc2b5c692ea906398a577e4b2316a027ba1c073e774a6130bd733",
+        "liner-notes-web-0.78-1.el10.x86_64.rpm": "8a6e8f12d34390b127ac8c18bda5e2f0d139a574fb9998509ce5d96ecb5d1915"
+      },
+      "digest": "sha256:02cf913de31d51513d5436b914a8d8051ba57ddb7e9c1bd4ce491fdab7b4c744",
+      "environment": "container without systemd",
+      "previous_sha256": {
+        "liner-notes-0.77-1.el10.x86_64.rpm": "6a2385ec771ab004a8303623408499686330060b0dd4dd95185ac9df0149a81d",
+        "liner-notes-link-0.77-1.el10.x86_64.rpm": "0d38879d3f229eeef8f1586b3a9bd2ebcbe6038655736292bc20192fde5b4654",
+        "liner-notes-web-0.77-1.el10.x86_64.rpm": "589331b08afa5a989b76daf5e27077b83ea8b67c7a8696eb902ef48d7bb85cc3"
+      },
+      "run": 49143911387
+    }
+  },
+  "previous_sha": "2cff97172faaf45931c9a89f301352737923158c",
+  "registration_checks_per_store": {
+    "rollback": [
+      "pending",
+      "login_denied",
+      "original_unchanged"
+    ],
+    "seed": [
+      "pending",
+      "login_denied"
+    ],
+    "upgrade": [
+      "pending",
+      "login_denied",
+      "approved",
+      "mmm",
+      "next_id",
+      "restored_profile",
+      "review_denied",
+      "mash"
+    ]
+  },
+  "source_sha": "79785d267da37b86c66367a97a6945f945d672fc",
+  "storage": [
+    "journal",
+    "sqlite",
+    "structured"
+  ]
+}

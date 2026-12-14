@@ -119,8 +119,9 @@ and clear; SMF log entries; and cleanup removing registration. CI's attempt to s
 the unchanged start method must be denied. The installed fixed manifest and both
 scripts must exactly match the current reviewed main sources.
 
-Enabled state surviving service restart/crash is **not an OS boot test**. No host
-reboot is performed. Full boot behavior remains unverified. A surviving stale
+Enabled state surviving service restart/crash is **not an OS boot test**. Routine CI does
+not reboot the host. A separate isolated OS reboot at 650be60af3b6 verified
+the test FMRI and article readback (see [041](../core/PARTIAL_ACCEPTANCE.md)). A surviving stale
 registration is refused on the next run and requires specific investigation; the
 test never adopts an unexplained pre-existing service. A selection file left after
 CI SIGKILL is privately archived only after the root helper owns a fresh disabled

@@ -1,0 +1,27 @@
+{
+  "sha": "650be60af3b6869e0a23c8e3facfea8ededb5161",
+  "before": {
+    "boot": 1797188330,
+    "services": {
+      "svc:/system/filesystem/local:default": "1797188373.301808000",
+      "svc:/milestone/network:default": "1797188364.337261000",
+      "svc:/application/liner-notes-ci:default": "1797188470.765472000"
+    }
+  },
+  "after": {
+    "boot": 1797188544,
+    "services": {
+      "svc:/system/filesystem/local:default": "1797188579.503437000",
+      "svc:/milestone/network:default": "1797188574.057193000",
+      "svc:/application/liner-notes-ci:default": "1797188584.808265000"
+    }
+  },
+  "fmri": "svc:/application/liner-notes-ci:default",
+  "method": {
+    "solaris_smf_control.py": "7c790b566e197c12c4e49d3b35f5990cfa86a027e19e8c07649ab5b5ee317cfb",
+    "solaris_smf_method.py": "0ef0d00f08680356e7b419706c8312467cf1c92af0fc63b4539f651a34954d42",
+    "liner-notes-ci.xml": "653e112a0ea26f0421c81e4530e1d56d1f51e0657e586f79755770d1e0f15fb6"
+  },
+  "article_readback": true,
+  "registration_removed": true
+}

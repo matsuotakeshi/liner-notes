@@ -15,6 +15,22 @@ if(captures)fs.mkdirSync(captures,{recursive:true});
   await page.locator('#dialog input[name=password]').fill('browser-test-password');
   await page.locator('#dialog button[type=submit]').click();
   await page.locator('#dialog').waitFor({state:'hidden'});
+  // Exercise the same live notification before its normal expiry. The
+  // language control translates synchronously, then reloads the page data.
+  const greeting=page.locator('#toasts .toast').filter({hasText:'alice'});
+  await greeting.waitFor();
+  for(const [before,after,label] of [
+   ['ようこそ、alice','Welcome, alice',/Boards/],
+   ['Welcome, alice','ようこそ、alice',/掲示板/],
+  ]){
+   const texts=await greeting.evaluate(node=>{
+    const initial=node.textContent;
+    document.querySelector('#language').click();
+    return [initial,node.textContent,node.isConnected];
+   });
+   assert.deepEqual(texts,[before,after,true]);
+   await page.locator('#navigation').getByRole('button',{name:label}).waitFor();
+  }
   async function request(route,payload){return page.evaluate(async({route,payload})=>{
    const session=await (await fetch('/notes/api/session')).json();
    const r=await fetch('/notes/api/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf},body:JSON.stringify(payload)});

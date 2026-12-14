@@ -197,11 +197,21 @@ def upgrade(release, work, mode):
         with closing(Client(server.port)) as other:
             auth(other, "ln00003")
     check_approved_ui(release, restored, mode, "mash")
+    # Package replacement runs between these stages. Keep a fingerprint of
+    # both stopped candidate stations and their backup outside the stations.
+    (work / "candidate.json").write_text(json.dumps(candidate_snapshot(work)), encoding="ascii")
+
+
+def candidate_snapshot(work):
+    return {name: hashes(work / name) for name in ("updated", "restored")} | {
+        "backup": digest(work / "after.tar.gz")}
 
 
 def check_rollback(previous, work, mode, frozen, saved, sidecars):
     source, before, rollback = work / "old", work / "before.tar.gz", work / "rollback"
     assert digest(before) == frozen and hashes(source) == saved
+    candidate = json.loads((work / "candidate.json").read_bytes())
+    assert candidate_snapshot(work) == candidate
     restore(previous, before, mode, rollback)
     with station(previous, rollback, mode, review=True) as (server, client):
         original_content(client)
@@ -210,12 +220,23 @@ def check_rollback(previous, work, mode, frozen, saved, sidecars):
         # New records must not have leaked into the rollback copy.
         assert post(client, "rollback", "restored prior state", 1) == 3
         assert send(client, "ln00001", "rollback", "prior mailbox") == 2
+    # On this independent synthetic copy only, the next ID must be 3:
+    # 2 is still pending and 3 from the upgraded station must not exist.
+    # Distinct credentials rule out accidentally authenticating the new user.
+    rollback_password = PASSWORD + "-rollback"
+    with station(previous, rollback, mode) as (_, client):
+        auth(client, "ln00003", create=True, password=rollback_password)
+    with station(previous, rollback, mode, review=True) as (server, client):
+        auth(client, "ln00003", password=rollback_password)
+        pending_login(server.port, APPLICANT_PASSWORD.encode())
+    assert candidate_snapshot(work) == candidate
     assert digest(before) == frozen and hashes(source) == saved
     print("PASS previous release", mode, "ID, articles, replies, mail, upgrade, restore and rollback", flush=True)
     return dict(storage=mode, original_unchanged=True, previous_sidecars=sidecars,
                 candidate_unchanged=True, login=True, articles=True, mail=True,
                 next_id=True, candidate_restore=True, previous_restore=True,
-                pending_preserved=True, approved_logins=["mmm", "mash"], rollback_pending=True)
+                pending_preserved=True, approved_logins=["mmm", "mash"], rollback_pending=True,
+                rollback_next_id=True, rollback_relogin=True)
 
 
 def rehearsal(previous, work, mode):

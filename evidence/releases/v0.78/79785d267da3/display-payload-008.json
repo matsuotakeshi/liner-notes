@@ -1,0 +1,34 @@
+{
+  "sha": "79785d267da37b86c66367a97a6945f945d672fc",
+  "catalog": "aec6206d63f1d56d20e84c1e3ef2b82bc4f37fed1a1ca9b39f65aa76d3cf642b",
+  "checks": {
+    "debian12-i386": {
+      "sha256": "00e74803087440ee42b8ace7522e6e7957167e5bf1206eda3b4b662e8e2377c5",
+      "files": 1963
+    },
+    "debian13": {
+      "sha256": "0cffb8266ace359325082397e25d17d7e0c03e7a72e80cc16ceeba17b5c95abd",
+      "files": 1963
+    },
+    "freebsd14-i386": {
+      "sha256": "6b37c8d94c638a537e7653361d1931ce53d79a7676d609a016fcf0727b6597eb",
+      "files": 1963
+    },
+    "freebsd15": {
+      "sha256": "761e43c197305f226145c052c6dd8019251b88f7d11c3c1a769d94db47e5ba2c",
+      "files": 1963
+    },
+    "opensuse-tumbleweed-i586": {
+      "sha256": "4f3586b898440490b65342c2b422ecb6fb294a8f6074509ec1cb8914b58bcc18",
+      "files": 1963
+    },
+    "rocky10": {
+      "sha256": "fc6395ed2042388e7d4c08e039136541c056d0760acf5f3590dc38131cf3a48a",
+      "files": 1963
+    },
+    "solaris11.4-amd64": {
+      "sha256": "fbce0f225345cd85a39334a941df6dfed63ea29e25b9cbba43f016ade15b68d8",
+      "files": 1963
+    }
+  }
+}

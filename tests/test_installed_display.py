@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_board import Server
+from test_members import auth
 from test_runtime import Client as Raw, test_wait_timeout
 from test_telnet import Client
 
@@ -111,6 +112,16 @@ def exercise(binary, display, local, x86):
                 if applicant in result or b"Keep your ID ln00002" not in result or b"Logged in as" in result:
                     raise AssertionError("Missing or incorrect pending receipt")
         approve(root, binary, options, secret, applicant)
+        # The allocator must continue after both an immediate registration and
+        # an approval, even across independent installed runtime processes.
+        next_secret = secrets.token_hex(16)
+        for create in (True, False):
+            mode = "open" if create else "closed"
+            with closing(Server(str(binary), root / "board", members=root / "members",
+                                bind="127.0.0.1", options=[*options, "--registration", mode])) as server:
+                with closing(Raw(server.port)) as client:
+                    auth(client, "ln00003", create=create, password=next_secret)
+    print("PASS installed allocator: next ID and restart with registration closed")
     print("PASS installed approval: pending rejected, approved login after restart in MMM and MASH")
     print(f"PASS installed Telnet: {language} station prompt, registration, restart, "
           f"{menu_ui} station menu, approval receipt")

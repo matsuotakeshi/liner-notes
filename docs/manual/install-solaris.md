@@ -67,7 +67,7 @@ online状態を確認し、待受ポートとBBSへの実接続も確かめま�
 停止・再起動、実行中プロセスの異常終了からの自動復旧、不正な起動設定による
 maintenance状態と設定修正後の復帰、試験用登録の削除を確認しました。
 試験は固定のFMRIに限定し、BBSと起動メソッドは非rootのCIユーザーの `basic`
-権限で実行します。OS再起動後の自動起動は未検証です。
+権限で実行します。0.78の採番時には隔離検証機でOSも再起動し、試験用FMRIがローカルファイルシステムとネットワークの準備後に自動起動すること、設定の保持と記事の再読を確認しました。
 [0.75のSolaris Native CI](https://github.com/matsuotakeshi/liner-notes/actions/runs/45760676614)
 
 Doorを有効にするときは同じビルドの排他helperを本体と一緒に配置してください。ビルド領域では本体と同じディレクトリ、導入後は本体から見た`../libexec/liner-notes-door-lock`を使用します。PATHやデータディレクトリから探しません。所有者がrootまたは実行ユーザーでない、他者が書き込める、setuid/setgid付き、実行できないhelperは拒否します。実体の親ディレクトリも所有者と書込権を検査します（root所有のstickyな一時ディレクトリだけは例外）。`liner-notes-doctor --check-doors`でも、SolarisでDoorを設定している場合に配置・権限を読み取り専用で診断します。欠落・不正時はDoor設定を持つ本体の起動を拒否します。
@@ -88,6 +88,8 @@ Doorを有効にするときは同じビルドの排他helperを本体と一緒�
 Solaris IPSの実機試験では、Solaris 11.4 CBE x86-64の隔離イメージでアーカイブの
 導入と削除、導入済みBBSでの記事操作、管理ツール起動、SMF定義の構文、削除時の
 外部設定保持を確認しました。[IPS実機試験](https://github.com/matsuotakeshi/liner-notes/actions/runs/45790433525)
+
+同じ版を再導入したら、局別メニューとパスワード入力案内を日英の標準リソースと照合し、実際に接続して局別の表示が選択されることを確認してください。
 
 ### GitHub ReleasesにIPSアーカイブがある版の導入
 
@@ -136,7 +138,7 @@ telnet 127.0.0.1 2222
 
 ## 現在の制約
 
-- CIは限定ヘルパーを通じて試験用FMRIだけを管理します。OS再起動後の自動起動と、本番構成での導入・更新・復元は未検証です。FreeBSDのrc.dやLinuxのsystemdの手順をそのまま使用しないでください。
+- CIは限定ヘルパーを通じて試験用FMRIだけを管理します。通常CIではOSを再起動しません。本番構成での導入・再起動・更新・復元は未検証です。FreeBSDのrc.dやLinuxのsystemdの手順をそのまま使用しないでください。
 - COM・モデムコネクタはFreeBSD/Linux向けです。Solaris対応はありません。
 - FreeBSD pkg、RPM、DEBをSolarisへ導入できるという意味ではありません。
 
