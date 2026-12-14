@@ -47,7 +47,7 @@ def signup(server, command, gate, marker, capture=None):
         return response
 
 
-def profiles(binary, root, language, output):
+def profiles(binary, root, language, output, display=None):
     ja = language == "ja"
     for number, (ui, (command, gate)) in enumerate(UI.items(), 1):
         for approval in (False, True):
@@ -60,6 +60,8 @@ def profiles(binary, root, language, output):
             if ja:
                 target = ("会員ID " if approval else "会員IDは ").encode()
             options = AUTO + ["--registration", mode]
+            if display is not None:
+                options.extend(["--display-dir", str(display)])
             capture = output / f"{ui}-{language}-{mode}.txt" if output else None
             with closing(terminal(binary, root, ui, options, language)) as server:
                 result = signup(server, command, gate, target + login, capture)
@@ -170,13 +172,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("runtime", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--profiles-only", action="store_true",
+                        help="Exercise open/approval receipts for every UI with the standard display tree")
     args = parser.parse_args()
     runtime = str(args.runtime.resolve())
     if args.output:
         args.output.mkdir(parents=True, exist_ok=True)
     for lang in ("en", "ja"):
         with tempfile.TemporaryDirectory() as folder:
-            profiles(runtime, Path(folder), lang, args.output)
+            display = Path(__file__).resolve().parents[1] / "resources/default" if args.profiles_only else None
+            profiles(runtime, Path(folder), lang, args.output, display)
+    if args.profiles_only:
+        raise SystemExit(0)
     for check in (station_guides, lifecycle):
         with tempfile.TemporaryDirectory() as folder:
             check(runtime, Path(folder))

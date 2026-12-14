@@ -744,6 +744,11 @@ test-board-reachability: runtime
 	$(PYTHON) tests/test_board_reachability.py ./runtime --display-resources
 check: test-board-reachability
 
+.PHONY: test-registration-profiles
+test-registration-profiles: runtime
+	$(PYTHON) tests/test_automatic_registration.py ./runtime --profiles-only
+check: test-registration-profiles
+
 .PHONY: test-terminal-menu-layout
 test-terminal-menu-layout: runtime vaultctl
 	$(PYTHON) tests/test_terminal_menu_layout.py ./runtime
