@@ -68,7 +68,8 @@ def registration_evidence(output):
         "seed": ["pending", "login_denied"],
         "upgrade": ["pending", "login_denied", "approved", "mmm", "next_id",
                     "restored_profile", "review_denied", "mash"],
-        "rollback": ["pending", "login_denied", "original_unchanged"],
+        "rollback": ["pending", "login_denied", "original_unchanged",
+                     "rollback_next_id", "rollback_relogin", "candidate_unchanged"],
     }
     lines = output.splitlines()
     require(len(lines) == len(required), "Incomplete package rehearsal")

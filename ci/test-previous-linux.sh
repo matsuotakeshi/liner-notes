@@ -47,6 +47,11 @@ check_installed() {
 check_installed "${old[@]}"
 sha256sum /usr/sbin/liner-notes /usr/sbin/liner-notes-web /usr/bin/liner-notes-link \
   /usr/bin/liner-notes-admin /usr/bin/liner-notes-dbconvert > /tmp/baseline.sha256
+# The previous service definitions must also return intact. These containers
+# have no systemd manager, so this does not claim an active MAC profile.
+unit_dir=/usr/lib/systemd/system
+sha256sum "$unit_dir"/liner-notes{,-web,-link}.service \
+  /usr/share/liner-notes/door-services/liner-notes-door-{broker,isolation}.service >> /tmp/baseline.sha256
 display_local=/etc/liner-notes/display-local
 menus=$display_local/ui/rtbbs/en/menus
 install -d "$menus"

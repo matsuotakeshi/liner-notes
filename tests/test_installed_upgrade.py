@@ -27,7 +27,8 @@ def stage(action, mode, root, release):
                       "restored_profile", "review_denied", "mash"]
         else:
             check_rollback(release, work, mode, **state)
-            checks = ["pending", "login_denied", "original_unchanged"]
+            checks = ["pending", "login_denied", "original_unchanged",
+                      "rollback_next_id", "rollback_relogin", "candidate_unchanged"]
     print("Installed station PASS", action, mode, flush=True)
     return checks
 

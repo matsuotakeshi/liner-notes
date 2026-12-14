@@ -23,7 +23,8 @@ class RegistrationEvidence(unittest.TestCase):
                 ("seed", ["pending", "login_denied"]),
                 ("upgrade", ["pending", "login_denied", "approved", "mmm", "next_id",
                              "restored_profile", "review_denied", "mash"]),
-                ("rollback", ["pending", "login_denied", "original_unchanged"]),
+                ("rollback", ["pending", "login_denied", "original_unchanged",
+                              "rollback_next_id", "rollback_relogin", "candidate_unchanged"]),
             )
         ]
 
@@ -38,6 +39,14 @@ class RegistrationEvidence(unittest.TestCase):
         for records in ([a, b], [a, b, b], [b, a, c], [a, b, c, c]):
             with self.assertRaises(ValueError):
                 self.parse(records)
+
+    def test_missing_rollback_proof(self):
+        for mode in self.rows[2]["checks"]:
+            for required in ("rollback_next_id", "rollback_relogin", "candidate_unchanged"):
+                records = json.loads(json.dumps(self.rows))
+                records[2]["checks"][mode].remove(required)
+                with self.subTest(mode=mode, required=required), self.assertRaises(ValueError):
+                    self.parse(records)
 
     def test_missing_storage(self):
         del self.rows[1]["checks"]["structured"]
