@@ -1,0 +1,86 @@
+#include "mmm_input.h"
+#include <assert.h>
+#include <stddef.h>
+#include <string.h>
+
+#ifdef NDEBUG
+#error "Numeric contract checks require assertions"
+#endif
+
+/**
+ * @brief Pin both the success flag and writes made before rejecting trailing text.
+ * @note The sentinel distinguishes rejected prefixes from a valid prefix plus junk.
+ */
+static void check_numbers(void) {
+    static const struct {
+        const char *text;
+        int accepted;
+        uint32_t value;
+    } cases[] = {
+        {"0001", 1, 1},
+        {"", 0, 99},
+        {"0", 0, 99},
+        {"000", 0, 99},
+        {" 1", 0, 99},
+        {"-1", 0, 99},
+        {"+1", 0, 99},
+        {"12x", 0, 12},
+        {"12 ", 0, 12},
+        {"4294967295", 1, UINT32_MAX},
+        {"4294967295x", 0, UINT32_MAX},
+        {"4294967296", 0, 99},
+        {"18446744073709551616", 0, 99},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        uint32_t value = 99;
+        int accepted = mmm_number(cases[i].text, &value);
+        assert(accepted == cases[i].accepted);
+        assert(value == cases[i].value);
+    }
+}
+
+/**
+ * @brief Check the borrowed tail and endpoints even when a range is rejected.
+ * @note An absent numeric prefix leaves the default range and the original tail.
+ */
+static void check_ranges(void) {
+    static const struct {
+        const char *text;
+        uint32_t lines;
+        int accepted;
+        uint32_t first;
+        uint32_t last;
+        int complement;
+        size_t offset;
+    } cases[] = {
+        {"", 3, 1, 1, 3, 0, 0},
+        {"12x", 20, 1, 12, 12, 0, 2},
+        {"! 2 , $ word new", 3, 1, 2, 3, 1, 8},
+        {",2\tend", 3, 1, 1, 2, 0, 3},
+        {"2,", 3, 1, 2, 3, 0, 2},
+        {"3,2", 3, 0, 3, 2, 0, 3},
+        {"4x", 3, 0, 4, 4, 0, 1},
+        {"$", 0, 0, 0, 0, 0, 1},
+        {"4294967295!", UINT32_MAX, 1, UINT32_MAX, UINT32_MAX, 0, 10},
+        {"4294967296", 3, 1, 1, 3, 0, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        uint32_t first = 99;
+        uint32_t last = 99;
+        int complement = -1;
+        const char *tail = NULL;
+        int accepted = mmm_range(cases[i].text, cases[i].lines, &first, &last, &complement, &tail);
+        assert(accepted == cases[i].accepted);
+        assert(first == cases[i].first);
+        assert(last == cases[i].last);
+        assert(complement == cases[i].complement);
+        assert(cases[i].offset <= strlen(cases[i].text));
+        assert(tail == cases[i].text + cases[i].offset);
+    }
+}
+
+int main(void) {
+    check_numbers();
+    check_ranges();
+    return 0;
+}
