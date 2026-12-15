@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 
 from test_board import Server
+from test_board_reachability import login
 from test_members import PASSWORD, auth
 from test_runtime import Client as Raw, test_wait_timeout
 from test_stage58 import cmd
@@ -70,6 +71,42 @@ def profiles(binary, root, language, output, display=None):
                     assert ("申請を受け付けました".encode() if ja else b"Application received") in result
                     assert ("登録完了".encode() if ja else b"Registration complete") not in result
     print("PASS ten UIs: no requested ID, open and pending receipts", language)
+
+
+def verify_approvals(binary, root, language, display):
+    """Use the actual pending accounts, then reconnect after a process restart."""
+    admins = root / "admins"
+    admins.write_text("1\n", encoding="ascii")
+    catalog = root / "catalog"
+    catalog.write_text("1|0|all|member|General\n", encoding="ascii")
+    for number, ui in enumerate(UI, 1):
+        member = 2 * number
+        name = f"ln{member:05d}"
+        print("Approval and reconnect:", ui, language, name, flush=True)
+        with closing(Server(binary, root / "board", members=root / "members",
+                            admins=admins, bind="127.0.0.1", language="en",
+                            options=[*AUTO, "--registration", "approval"])) as server:
+            with closing(Raw(server.port)) as admin, closing(Raw(server.port)) as pending:
+                auth(admin, "ln00001")
+                pending.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
+                assert cmd(pending, "LOGIN " + name) == b"PASSWORD"
+                assert cmd(pending, PASSWORD) == b"ERR authentication"
+                assert cmd(admin, f"APPROVE {member}").startswith(f"RIGHTS {member} ".encode())
+
+        # Use a known board title for the WWIV prompt. Registration is now
+        # closed, so a login cannot silently create another account.
+        options = [*AUTO, "--registration", "closed", "--ui-default", ui, "--ui-allow", ui]
+        if display is not None:
+            options.extend(["--display-dir", str(display)])
+        with closing(Server(binary, root / "board", members=root / "members", catalog=catalog,
+                            telnet=True, menu=True, language="en", options=options)) as server:
+            with closing(Client(server.port)) as client:
+                client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
+                login(client, ui, name)
+                if ui == "rtbbs":  # Same input prompt before and after login.
+                    assert b"Logged in as " + name.encode() in client.wire
+                assert PASSWORD.encode() not in client.wire
+    print("PASS ten UIs: pending login denied, approved, restarted, reconnected", language)
 
 
 def station_guides(binary, root):
@@ -169,11 +206,13 @@ def lifecycle(binary, root):
 
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Registration checks require Python assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("runtime", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--profiles-only", action="store_true",
-                        help="Exercise open/approval receipts for every UI with the standard display tree")
+                        help="Exercise open/approval receipts and reconnection for every UI with the standard display tree")
     args = parser.parse_args()
     runtime = str(args.runtime.resolve())
     if args.output:
@@ -182,6 +221,7 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory() as folder:
             display = Path(__file__).resolve().parents[1] / "resources/default" if args.profiles_only else None
             profiles(runtime, Path(folder), lang, args.output, display)
+            verify_approvals(runtime, Path(folder), lang, display)
     if args.profiles_only:
         raise SystemExit(0)
     for check in (station_guides, lifecycle):

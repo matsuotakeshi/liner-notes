@@ -1,0 +1,305 @@
+{
+  "source_sha": "a2a5cd0907d5abcb6910ca8ce4848d11a75727c6",
+  "release_id": 481499418,
+  "release_assets_verified": 41,
+  "sha256sums": "11eb6da224605a39e824ef560822155cb88d80eca51616fe4e059780a510666b",
+  "packages": {
+    "liner-notes-0.78-1.el10.x86_64.rpm": "a0efa1ec43a56d2dd7bc79fd4c83ee10b0e530fe54cc409806912ed0cfb48679",
+    "liner-notes-0.78-2.suse.i586.rpm": "4a1087c959a8ad27442e9528bda5f71c36359380cd0a24a0fba552333e637f5a",
+    "liner-notes-0.78-freebsd14-i386.pkg": "5f91769f3ac6842f9fda77bb8fea3ada47e1b336269765846e72787263305f72",
+    "liner-notes-0.78-manual-20261213.zip": "edfe1951c147cd547b90922622b41ce16d3185387450dcd288fae2e33d636e15",
+    "liner-notes-0.78.pkg": "41ff84c1578eb44bfbc2c0eb14906506e5df917039487d205cdb318d0103bfb8",
+    "liner-notes-apparmor-0.78-2.suse.noarch.rpm": "384a200582dfa228a4c47c3a6aee410918653dfdb8eec5933728a9c66ac917b4",
+    "liner-notes-apparmor_0.78-1.deb12_all.deb": "dab14e95d83e75a4a8249d14268314a77ed5c87eb02c506143893a2e54ed8b23",
+    "liner-notes-apparmor_0.78-1_all.deb": "9e3f24bb6214b2efb22bc822bbb47d319a0fc3132e5ee24c8e6d792bf7a6466e",
+    "liner-notes-link-0.78-1.el10.x86_64.rpm": "c6a5bd4f444041a9d12776110616e277797f92c34bf99ef0e8189ba05645dee8",
+    "liner-notes-link-0.78-2.suse.noarch.rpm": "865cd7f082cdcafdccfde928f649646d5b0bf8906c10b99cebd0b7df46d9c398",
+    "liner-notes-link_0.78-1.deb12_all.deb": "f431dd36efd5cb669f6f0202f84344c98b0294d4140a3f0206df84d8fd736399",
+    "liner-notes-link_0.78-1_all.deb": "6935a8bb9519d180614c81b05392946e02f63dd85bdf75fcc0b5bf72d00780c9",
+    "liner-notes-selinux-0.3.1-2.el10.noarch.rpm": "cecb69fba103021fd1e35a53d90e5047e195cc9b0c2870985752a2d6bc7a476f",
+    "liner-notes-solaris11.4-amd64.p5p": "80e79b01f717763cab48df671709586eba41d8a311db18eea8a8a6c7699179f0",
+    "liner-notes-v0.78-x86-conditions.zip": "4db710438205f83f8dfe64efca29bc6a7a05cfd64172d8e7b28a78d95bdb3dec",
+    "liner-notes-web-0.78-1.el10.x86_64.rpm": "fc842bbb76f0f308d2c0231d7f57e5d9ecb0baa38940af63b580279efc5fc535",
+    "liner-notes-web-0.78-2.suse.noarch.rpm": "121a5d2d231470795377f83dfbd29d753d641cfe200bb526ef53e9a1037ee31e",
+    "liner-notes-web_0.78-1.deb12_all.deb": "de625a23edf21b2a97a064c6e35f11a8e1735d5eca993b4c65021c345bfb5b0e",
+    "liner-notes-web_0.78-1_all.deb": "5f3fc8b8909fdc7e4d3c2752a5b653a09a2b1e160de7556c32f678e2dfa5d44d",
+    "liner-notes_0.78-1.deb12_i386.deb": "75d1a0001cd11f2aab806aa7c40b1f3abc0fe79ca63a86dbdc301dff4339ef3d",
+    "liner-notes_0.78-1_amd64.deb": "e1235b7cd59c2f1037f8bdfe8d5e5b94877701462eaf4eee8d525eb4c077ee73"
+  },
+  "actions": {
+    "liner-notes-solaris-ips-diagnostics": {
+      "run_id": 49238116770,
+      "artifact_id": 16727718597,
+      "sha256": "49d1904939dc61df557f56d829badf00ef94b93ab3f7701c5c83a1cd3fa434c2"
+    },
+    "previous-release-debian13": {
+      "run_id": 49192090844,
+      "artifact_id": 16708502657,
+      "sha256": "a12751edc2a7d25dbf546b7ee5acd78d4b78b00aae85712d15b8672d8e77f3a6"
+    },
+    "previous-release-rocky10": {
+      "run_id": 49192090791,
+      "artifact_id": 16708353254,
+      "sha256": "4aeabe9ab9d32657add6e8769183460db664ffa8983c38290cfed8ce694ebe52"
+    },
+    "liner-notes-freebsd-upgrade": {
+      "run_id": 49192446204,
+      "artifact_id": 16709802054,
+      "sha256": "4916b4a6ac566b42667050eceff9323897dfa327654bbcee944ddb90f88cee88"
+    },
+    "debian-apparmor-evidence": {
+      "run_id": 49237707316,
+      "artifact_id": 16727742525,
+      "sha256": "72eed9052da20623655151740d508a9cccc8bc6401e35ab339db093588c034bc"
+    },
+    "native-ci-os-debian12": {
+      "run_id": 49251728600,
+      "artifact_id": 16737157099,
+      "sha256": "99859903ea7ec396458d85b932acea640f4bb8bef3725e7410b0702b7a647a73"
+    },
+    "native-ci-os-debian12-i386": {
+      "run_id": 49251728600,
+      "artifact_id": 16740805988,
+      "sha256": "9f31248e42a5b2e4895f41e62792ebcefd5f9ae2fe011ea87417bc2bcb2c06e0"
+    },
+    "native-ci-os-debian13": {
+      "run_id": 49251728600,
+      "artifact_id": 16734188592,
+      "sha256": "072a53ccc294c9bd369a50dfd7ab9c7185740351e376396722c51e3549da1e65"
+    },
+    "native-ci-os-freebsd": {
+      "run_id": 49251728600,
+      "artifact_id": 16734801936,
+      "sha256": "864ca557950f93310d0e2a7aa4aef97197c131b0aa17b7df18992e2709327ddc"
+    },
+    "native-ci-os-freebsd14-i386": {
+      "run_id": 49251728600,
+      "artifact_id": 16735847086,
+      "sha256": "f2c89af470a7ff302011d86e3d4e1764d31b06e0de4de0417400b2e0d3af0f23"
+    },
+    "native-ci-os-opensuse-i586": {
+      "run_id": 49251728600,
+      "artifact_id": 16736782997,
+      "sha256": "ea4559417d5b4733bf99404171395b32f3e64d22c0f32ce821864af889b4f0e7"
+    },
+    "native-ci-os-rocky": {
+      "run_id": 49251728600,
+      "artifact_id": 16739980908,
+      "sha256": "43db7dd34c22c933d6067125d717314df163e3dcadba589837be7383b9439315"
+    },
+    "native-ci-os-solaris": {
+      "run_id": 49251728600,
+      "artifact_id": 16736844424,
+      "sha256": "b32c4c69fd761eeb4d19508be88776918e5e46c8a47cc040f66108940ee093c5"
+    },
+    "native-ci-os-ubuntu": {
+      "run_id": 49251728600,
+      "artifact_id": 16739565667,
+      "sha256": "80c405bddb3681c88aaa12f042fa6b16f0de6479bc99fb3d8c27c9f6c604adce"
+    },
+    "terminal-menu-captures": {
+      "run_id": 49192090909,
+      "artifact_id": 16708951873,
+      "sha256": "f0c95ce28647fdbf504b6b0835edee605464190a7b25853bb4d6bb6db58c0eea"
+    },
+    "web-screen-captures": {
+      "run_id": 49430196699,
+      "artifact_id": 16828332481,
+      "sha256": "001d0fd13bc0ec23f38412fa11919eecd17183b1d7e3177670e08b6ddc5923d2"
+    }
+  },
+  "008": {
+    "installed_telnet_pass_lines": [
+      145,
+      210
+    ],
+    "uninstall_lines": [
+      147,
+      212
+    ],
+    "display_tree": "aec6206d63f1d56d20e84c1e3ef2b82bc4f37fed1a1ca9b39f65aa76d3cf642b",
+    "debian12-i386": {
+      "scope": "bookworm-standard-services",
+      "os": "Debian GNU/Linux 12 (bookworm) (12)",
+      "checks": {
+        "cross-arch-link": "passed",
+        "dependencies": "passed",
+        "elf32": "passed",
+        "make-check": "passed",
+        "reinstall": "passed",
+        "remove": "passed",
+        "restore": "passed",
+        "service-lifecycle": "passed",
+        "sqlite-roundtrip": "passed",
+        "upgrade": "passed"
+      }
+    },
+    "freebsd14-i386": {
+      "scope": "link-with-tested-ports",
+      "os": "14.5-RELEASE-p5",
+      "checks": {
+        "cross-arch-link": "passed",
+        "dependencies": "passed",
+        "elf32": "passed",
+        "make-check": "passed",
+        "reinstall": "passed",
+        "remove": "passed",
+        "restore": "passed",
+        "service-lifecycle": "passed",
+        "sqlite-roundtrip": "passed",
+        "upgrade": "passed"
+      }
+    },
+    "opensuse-tumbleweed-i586": {
+      "scope": "fresh-install-only",
+      "os": "openSUSE Tumbleweed (20261203)",
+      "checks": {
+        "cross-arch-link": "passed",
+        "dependencies": "passed",
+        "elf32": "passed",
+        "make-check": "passed",
+        "reinstall": "passed",
+        "remove": "passed",
+        "restore": "passed",
+        "service-lifecycle": "passed",
+        "sqlite-roundtrip": "passed",
+        "upgrade": "unverified"
+      }
+    }
+  },
+  "038/086": {
+    "previous_sha": "2cff97172faaf45931c9a89f301352737923158c",
+    "required_stages": {
+      "seed": [
+        "pending",
+        "login_denied"
+      ],
+      "upgrade": [
+        "pending",
+        "login_denied",
+        "approved",
+        "mmm",
+        "next_id",
+        "restored_profile",
+        "review_denied",
+        "mash"
+      ],
+      "rollback": [
+        "pending",
+        "login_denied",
+        "original_unchanged",
+        "rollback_next_id",
+        "rollback_relogin",
+        "candidate_unchanged"
+      ]
+    },
+    "previous-release-debian13": {
+      "storage": [
+        "journal",
+        "sqlite",
+        "structured"
+      ],
+      "service": "no systemd"
+    },
+    "previous-release-rocky10": {
+      "storage": [
+        "journal",
+        "sqlite",
+        "structured"
+      ],
+      "service": "no systemd"
+    },
+    "liner-notes-freebsd-upgrade": {
+      "storage": [
+        "journal",
+        "sqlite",
+        "structured"
+      ],
+      "service": "rc.d"
+    }
+  },
+  "016": {
+    "kernel": "6.12.118+deb13-amd64",
+    "parser": "AppArmor parser version 4.1.0",
+    "roles": [
+      "liner-notes",
+      "liner-notes-admin",
+      "liner-notes-door",
+      "liner-notes-door-broker",
+      "liner-notes-door-launcher",
+      "liner-notes-link",
+      "liner-notes-transfer",
+      "liner-notes-web"
+    ],
+    "coverage": "probe processes only"
+  },
+  "086": {
+    "debian12": "receipts en+ja",
+    "debian12-i386": "receipts en+ja",
+    "debian13": "receipts en+ja",
+    "freebsd": "receipts en+ja",
+    "freebsd14-i386": "receipts en+ja",
+    "opensuse-i586": "receipts en+ja",
+    "rocky": "receipts en+ja",
+    "solaris": "receipts en+ja",
+    "ubuntu": "receipts en+ja"
+  },
+  "049": {
+    "terminal-menu-captures": {
+      "count": 120,
+      "inventory_sha256": "8dc47a93a2e439b9568691e34762e997107f1597faeb3b9f8ec0bd9ba1036419",
+      "previous_sha": "d6684d19180a4d302140beda7a6c8cbc8fa11899",
+      "previous_run_id": 49055993123,
+      "dates_only": 8
+    },
+    "terminal_text_sources": {
+      "erika-k/erika-k-append-en-80x24.txt": "b2225791e886928ee3dd934bdee408eb20cfb0c62f8c0c3ddfe645a3f8a0502c",
+      "erika-k/erika-k-append-ja-80x24.txt": "99a7e29ac783ab700199b6bb3eb29682685f610189a8e5401fb11bbb480c846a",
+      "erika-k/erika-k-call-en-80x24.txt": "a80986a543d4ccf5aa469291bcbb21365970a460089d3654b2ecbedddf7f1aba",
+      "erika-k/erika-k-call-ja-80x24.txt": "29243d8a815025baff4f1ef217dec6345a9ae45214746410a0773c4187f2a33e",
+      "erika-k/erika-k-main-en-80x24.txt": "dce30b0d4f5bdb3b577a4e8792b5cd39370ff1ce56b94d0f92ffb59d77e9690b",
+      "erika-k/erika-k-main-ja-80x24.txt": "522954e0120e848bb1ee12fc39cfddff7c393d2d85d4fb02542503503c6a5447",
+      "wwiv/wwiv-bbs-en-80x24.txt": "a42abbc716c4391c9b6144dd3cd3793313d52bf4ef9c4868e316eeea45efb7e3",
+      "wwiv/wwiv-bbs-ja-80x24.txt": "c439b3e22c0160acd1820c30851a807ed3669113ef5329131e2d02f8aa753646",
+      "wwiv/wwiv-pds-en-80x24.txt": "95652656f4fbc2bdfc0e423998a537d8815a09a4aae314f119ad150b787cdad5",
+      "wwiv/wwiv-pds-ja-80x24.txt": "3e30279a52c9f86f340a63086495dd14e2796d28418bc30285bfe66aca3724ff"
+    },
+    "web-screen-captures": {
+      "count": 8,
+      "inventory_sha256": "fd2c0dff04079a484e839c7361ed86eb8ccd8175985d389b71162123c2d3ed9f",
+      "pixel_difference_bounds": {
+        "home-ja.png": [
+          354,
+          113,
+          363,
+          121
+        ],
+        "home-en.png": [
+          359,
+          113,
+          367,
+          121
+        ],
+        "article-en.png": [
+          17,
+          110,
+          214,
+          147
+        ]
+      }
+    }
+  },
+  "supplemental_registration": {
+    "runtime_source_sha": "a2a5cd0907d5abcb6910ca8ce4848d11a75727c6",
+    "os": "Alpine Linux 3.22.6 x86_64 (offline QEMU, TCG)",
+    "test_sha256": "65208094467a37c7f0345e17cddc157927b7ec3f97d27831c494232f1737bae2",
+    "console_sha256": "3123ea04cca675cf4b037fc6fc179f94a4fd5e3f0a22193d706962e9150997d7",
+    "lines": [
+      "PASS ten UIs: no requested ID, open and pending receipts en",
+      "PASS ten UIs: pending login denied, approved, restarted, reconnected en",
+      "PASS ten UIs: no requested ID, open and pending receipts ja",
+      "PASS ten UIs: pending login denied, approved, restarted, reconnected ja",
+      "CHECK_STATUS=0"
+    ]
+  }
+}
