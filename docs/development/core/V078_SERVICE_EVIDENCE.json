@@ -1,0 +1,590 @@
+{
+  "release_sha": "a2a5cd0907d5abcb6910ca8ce4848d11a75727c6",
+  "previous_sha": "2cff97172faaf45931c9a89f301352737923158c",
+  "test_date_jst": "2026-12-15",
+  "scope": "Isolated systemd tests using published runtime payloads. Package manager upgrades and native CI are separate.",
+  "tests": {
+    "016": {
+      "roles": {
+        "liner-notes-door-broker": 1,
+        "liner-notes-door-launcher": 1,
+        "liner-notes": 3,
+        "liner-notes-transfer": 3,
+        "liner-notes-door": 2,
+        "liner-notes-link": 1,
+        "liner-notes-web": 1,
+        "liner-notes-admin": 1
+      },
+      "services": [
+        "transfer",
+        "transfer-resume",
+        "door",
+        "ssh",
+        "link",
+        "web-write",
+        "backup-restore"
+      ],
+      "raw_sha256": "b3f9e0678ebd1286db037bde81bcf1dfdaf782ecd95f072e29afbbbb8a1f8c52",
+      "profile_inventory_restored": true,
+      "rejection": {
+        "pid": 1555,
+        "dac_readable": true,
+        "profile": "ln-aa-services-f547bf0894-liner-notes",
+        "audit_count": 1,
+        "denied_mask": "r",
+        "target": "synthetic link-secrets/limits.conf",
+        "exit_status": 2
+      },
+      "profile_observations": [
+        "liner-notes-door-broker: ln-aa-services-a17707014d-liner-notes-door-broker (enforce), NoNewPrivs=1",
+        "liner-notes-door-launcher: ln-aa-services-a17707014d-liner-notes-door-launcher (enforce), NoNewPrivs=1",
+        "liner-notes: ln-aa-services-a17707014d-liner-notes (enforce), NoNewPrivs=1",
+        "liner-notes: ln-aa-services-a17707014d-liner-notes (enforce), NoNewPrivs=1",
+        "liner-notes-transfer: ln-aa-services-a17707014d-liner-notes//&ln-aa-services-a17707014d-liner-notes-transfer (enforce), NoNewPrivs=1",
+        "liner-notes-transfer: ln-aa-services-a17707014d-liner-notes//&ln-aa-services-a17707014d-liner-notes-transfer (enforce), NoNewPrivs=1",
+        "liner-notes-transfer: ln-aa-services-a17707014d-liner-notes//&ln-aa-services-a17707014d-liner-notes-transfer (enforce), NoNewPrivs=1",
+        "liner-notes-door: ln-aa-services-a17707014d-liner-notes-door//&ln-aa-services-a17707014d-liner-notes-door-launcher (enforce), NoNewPrivs=1",
+        "liner-notes-door: ln-aa-services-a17707014d-liner-notes-door//&ln-aa-services-a17707014d-liner-notes-door-launcher (enforce), NoNewPrivs=1",
+        "liner-notes-link: ln-aa-services-a17707014d-liner-notes-link (enforce), NoNewPrivs=1",
+        "liner-notes-web: ln-aa-services-a17707014d-liner-notes-web (enforce), NoNewPrivs=1",
+        "liner-notes-admin: ln-aa-services-a17707014d-liner-notes-admin (enforce), NoNewPrivs=1",
+        "liner-notes: ln-aa-services-a17707014d-liner-notes (enforce), NoNewPrivs=1"
+      ]
+    },
+    "debian13": {
+      "os": [
+        "Debian GNU/Linux 13 (trixie)",
+        "6.12.118+deb13-amd64"
+      ],
+      "038": {
+        "process_count": 30,
+        "runtime_sha256": [
+          [
+            "prev",
+            "0354b4184c133ba6915c7f72fbc0537e4cb41db8f68084276859f9dc99bdff54"
+          ],
+          [
+            "next",
+            "0da68ec9652b5ce5112c03a29f0ec3cdd88358b0875732316569375b2320cabb"
+          ],
+          [
+            "prev",
+            "0354b4184c133ba6915c7f72fbc0537e4cb41db8f68084276859f9dc99bdff54"
+          ]
+        ],
+        "state_restored": true,
+        "receipt_sha256": "dd65a258cc36f97509593e7d88f40207b31372dae98f11bc1bad429196144ecb",
+        "initial_and_restored_state_sha256": "d6a9669567ad3719b6e8be5c4dcae34cf1d3ec7e18aac8f32685fb0237bba45a",
+        "storage": {
+          "journal": {
+            "before": "84d8011e86a430015e009986ecb1fe0595c5047905adfb7e007b85eb2818b451",
+            "pending_refused": true,
+            "candidate": "fc5884ed01d4a9d5ea31249d90d3c1cf482bb57ee5e055a2b9b546a73bc82da6",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "84d8011e86a430015e009986ecb1fe0595c5047905adfb7e007b85eb2818b451",
+            "candidate_after": "fc5884ed01d4a9d5ea31249d90d3c1cf482bb57ee5e055a2b9b546a73bc82da6",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          },
+          "sqlite": {
+            "before": "1d75d0e112b4b21693d2cebfc95699eeb5776ec4dd76ec8728dd5359870d5c46",
+            "pending_refused": true,
+            "candidate": "007580730a5fa65e04dd18fd66f6c76f473cc2296e2b0715cb3c1bde0335c418",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "1d75d0e112b4b21693d2cebfc95699eeb5776ec4dd76ec8728dd5359870d5c46",
+            "candidate_after": "007580730a5fa65e04dd18fd66f6c76f473cc2296e2b0715cb3c1bde0335c418",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          },
+          "structured": {
+            "before": "399cbaafda8aef303b45fbf9a98a256b4ec6db76d9d6c815d864e4b012114ec0",
+            "pending_refused": true,
+            "candidate": "ddb985d47500f869d83f7b95b0c2e6a240dc17bb77a01d8e0874549e88ae5e93",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "399cbaafda8aef303b45fbf9a98a256b4ec6db76d9d6c815d864e4b012114ec0",
+            "candidate_after": "ddb985d47500f869d83f7b95b0c2e6a240dc17bb77a01d8e0874549e88ae5e93",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          }
+        }
+      },
+      "086": {
+        "process_count": 80,
+        "runtime_sha256": [
+          [
+            "next",
+            "0da68ec9652b5ce5112c03a29f0ec3cdd88358b0875732316569375b2320cabb"
+          ]
+        ],
+        "state_restored": true,
+        "receipt_sha256": "2a254e0f0533a297a898b5a6229d382e1f66b0b867d047dbc95bcc6bac16077b",
+        "initial_and_restored_state_sha256": "d6a9669567ad3719b6e8be5c4dcae34cf1d3ec7e18aac8f32685fb0237bba45a",
+        "passed": 20,
+        "cases": [
+          {
+            "lang": "en",
+            "ui": "rtbbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "mmm",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "mash",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "ktbbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "big-model",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "wani-bbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "net-cock",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "vs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "wwiv",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "en",
+            "ui": "erika-k",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "rtbbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "mmm",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "mash",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "ktbbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "big-model",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "wani-bbs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "net-cock",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "vs",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "wwiv",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          },
+          {
+            "lang": "ja",
+            "ui": "erika-k",
+            "open": true,
+            "application": true,
+            "denied": true,
+            "approved": true,
+            "reconnected": true
+          }
+        ]
+      }
+    },
+    "rocky": {
+      "os": [
+        "Rocky Linux 10.2 (Red Quartz)",
+        "6.12.0-211.67.1.el10_2.x86_64"
+      ],
+      "038": {
+        "process_count": 30,
+        "runtime_sha256": [
+          [
+            "prev",
+            "549d216ba615d79488487ae0f1e37bc350baa679276a7152ee6816ed68e222f7"
+          ],
+          [
+            "next",
+            "5de071b2e3bc5cd16795b012ba472d9d37b44e40e03dbe407a3c703295d33a46"
+          ],
+          [
+            "prev",
+            "549d216ba615d79488487ae0f1e37bc350baa679276a7152ee6816ed68e222f7"
+          ]
+        ],
+        "state_restored": true,
+        "receipt_sha256": "cf7e161492323aed66e39799957c9fec5775ffabfda78ae2b5d5313fe60cd5dc",
+        "initial_and_restored_state_sha256": "ae2fdb5f7a2b355c19c84670d518c3720210e576dee39c69984170e23a50ea02",
+        "storage": {
+          "journal": {
+            "before": "153163ac5fb5147b17b5e4cd7361a030ce482f80c63f46f4275be5bcda5ff7b6",
+            "pending_refused": true,
+            "candidate": "2b402ff15c9069654e274bc8a1ef8ef654a648388c03be12b3a84c5354f2dce6",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "153163ac5fb5147b17b5e4cd7361a030ce482f80c63f46f4275be5bcda5ff7b6",
+            "candidate_after": "2b402ff15c9069654e274bc8a1ef8ef654a648388c03be12b3a84c5354f2dce6",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          },
+          "sqlite": {
+            "before": "8da2c84dd76d92621999542a8b4e47b3e5f1ebf01f400dd4af3d6b3c7921f9cb",
+            "pending_refused": true,
+            "candidate": "de1ffb1c8dc5aa46c3d9a1fa0ce004d0d9f647b79654eb60666c1f10f32261ac",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "8da2c84dd76d92621999542a8b4e47b3e5f1ebf01f400dd4af3d6b3c7921f9cb",
+            "candidate_after": "de1ffb1c8dc5aa46c3d9a1fa0ce004d0d9f647b79654eb60666c1f10f32261ac",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          },
+          "structured": {
+            "before": "66fe5e61448165dd84e9399074f3a058a5e0120edc444328fce3dbb211b55a44",
+            "pending_refused": true,
+            "candidate": "9693a87e2e850c06964b1caf89c51b1f09b4094582085c71a894f3c65339278a",
+            "upgrade_next_id": "ln00003",
+            "approved": [
+              "mmm",
+              "mash"
+            ],
+            "relogin": true,
+            "previous_after": "66fe5e61448165dd84e9399074f3a058a5e0120edc444328fce3dbb211b55a44",
+            "candidate_after": "9693a87e2e850c06964b1caf89c51b1f09b4094582085c71a894f3c65339278a",
+            "rollback_next_id": "ln00003",
+            "rollback_relogin": true,
+            "rollback_pending": true
+          }
+        }
+      }
+    }
+  },
+  "packages": {
+    "0.77/liner-notes_0.77-1_amd64.deb": "5b79eb6ea04463120d03e15dbd40415695dbb840391272eb96c2aaddd873bd12",
+    "0.77/liner-notes-0.77-1.el10.x86_64.rpm": "6a2385ec771ab004a8303623408499686330060b0dd4dd95185ac9df0149a81d",
+    "0.77/liner-notes-selinux-0.3.1-2.el10.noarch.rpm": "d3e63d34c16ab16190c3b1adb0795384d479dfabdc37291f3c67aebff5a42ea0",
+    "0.78/liner-notes_0.78-1_amd64.deb": "e1235b7cd59c2f1037f8bdfe8d5e5b94877701462eaf4eee8d525eb4c077ee73",
+    "0.78/liner-notes-0.78-1.el10.x86_64.rpm": "a0efa1ec43a56d2dd7bc79fd4c83ee10b0e530fe54cc409806912ed0cfb48679",
+    "0.78/liner-notes-selinux-0.3.1-2.el10.noarch.rpm": "cecb69fba103021fd1e35a53d90e5047e195cc9b0c2870985752a2d6bc7a476f"
+  },
+  "receipts": {
+    "debian13-038": {
+      "columns": [
+        "mode",
+        "dir",
+        "ui",
+        "pid",
+        "label",
+        "no_new_privileges"
+      ],
+      "rows": [
+        ["journal", "old", "raw", 962, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "old", "raw", 1019, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "old", "raw", 1154, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "old", "raw", 1221, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "old", "raw", 1344, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "old", "raw", 1395, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "updated", "raw", 1633, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "updated", "mmm", 1681, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "updated", "raw", 1735, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "restored", "raw", 1846, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "restored", "mash", 1894, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "updated", "raw", 1975, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "updated", "mmm", 2020, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "updated", "raw", 2074, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "restored", "raw", 2173, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "restored", "mash", 2218, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "updated", "raw", 2300, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "updated", "mmm", 2345, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "updated", "raw", 2399, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "restored", "raw", 2499, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "restored", "mash", 2547, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "rollback", "raw", 2681, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "rollback", "raw", 2723, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["journal", "rollback", "raw", 2765, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "rollback", "raw", 2879, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "rollback", "raw", 2921, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["sqlite", "rollback", "raw", 2963, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "rollback", "raw", 3078, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "rollback", "raw", 3120, "ln-aa-services-f547bf0894-liner-notes (enforce)", true],
+        ["structured", "rollback", "raw", 3162, "ln-aa-services-f547bf0894-liner-notes (enforce)", true]
+      ]
+    },
+    "debian13-086": {
+      "columns": [
+        "mode",
+        "dir",
+        "ui",
+        "lang",
+        "policy",
+        "pid",
+        "label",
+        "no_new_privileges"
+      ],
+      "rows": [
+        ["journal", "en", "rtbbs", "en", "open", 1011, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "rtbbs", "en", "approval", 1086, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 1143, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "rtbbs", "en", "closed", 1188, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mmm", "en", "open", 1260, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mmm", "en", "approval", 1317, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 1374, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mmm", "en", "closed", 1419, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mash", "en", "open", 1476, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mash", "en", "approval", 1533, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 1590, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "mash", "en", "closed", 1635, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "ktbbs", "en", "open", 1692, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "ktbbs", "en", "approval", 1749, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 1806, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "ktbbs", "en", "closed", 1851, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "big-model", "en", "open", 1908, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "big-model", "en", "approval", 1965, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 2022, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "big-model", "en", "closed", 2069, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wani-bbs", "en", "open", 2126, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wani-bbs", "en", "approval", 2183, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 2240, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wani-bbs", "en", "closed", 2285, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "net-cock", "en", "open", 2342, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "net-cock", "en", "approval", 2399, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 2456, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "net-cock", "en", "closed", 2501, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "vs", "en", "open", 2558, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "vs", "en", "approval", 2615, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 2672, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "vs", "en", "closed", 2717, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wwiv", "en", "open", 2774, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wwiv", "en", "approval", 2831, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 2888, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "wwiv", "en", "closed", 2933, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "erika-k", "en", "open", 2990, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "erika-k", "en", "approval", 3047, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "raw", "en", "approval", 3104, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "en", "erika-k", "en", "closed", 3149, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "rtbbs", "ja", "open", 3217, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "rtbbs", "ja", "approval", 3289, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 3349, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "rtbbs", "en", "closed", 3394, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mmm", "ja", "open", 3451, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mmm", "ja", "approval", 3508, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 3565, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mmm", "en", "closed", 3610, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mash", "ja", "open", 3667, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mash", "ja", "approval", 3724, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 3781, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "mash", "en", "closed", 3826, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "ktbbs", "ja", "open", 3883, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "ktbbs", "ja", "approval", 3940, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 3997, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "ktbbs", "en", "closed", 4042, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "big-model", "ja", "open", 4099, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "big-model", "ja", "approval", 4156, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 4213, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "big-model", "en", "closed", 4258, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wani-bbs", "ja", "open", 4315, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wani-bbs", "ja", "approval", 4372, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 4429, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wani-bbs", "en", "closed", 4474, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "net-cock", "ja", "open", 4531, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "net-cock", "ja", "approval", 4588, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 4645, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "net-cock", "en", "closed", 4690, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "vs", "ja", "open", 4747, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "vs", "ja", "approval", 4804, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 4861, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "vs", "en", "closed", 4906, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wwiv", "ja", "open", 4963, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wwiv", "ja", "approval", 5020, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 5080, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "wwiv", "en", "closed", 5125, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "erika-k", "ja", "open", 5182, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "erika-k", "ja", "approval", 5239, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "raw", "en", "approval", 5296, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true],
+        ["journal", "ja", "erika-k", "en", "closed", 5341, "ln-aa-services-9b356a5bdd-liner-notes (enforce)", true]
+      ]
+    },
+    "rocky-038": {
+      "columns": [
+        "mode",
+        "dir",
+        "ui",
+        "pid",
+        "label",
+        "no_new_privileges"
+      ],
+      "rows": [
+        ["journal", "old", "raw", 2111, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "old", "raw", 2207, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "old", "raw", 2517, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "old", "raw", 2610, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "old", "raw", 2887, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "old", "raw", 2977, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "updated", "raw", 3350, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "updated", "mmm", 3446, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "updated", "raw", 3550, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "restored", "raw", 3827, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "restored", "mash", 3911, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "updated", "raw", 4094, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "updated", "mmm", 4179, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "updated", "raw", 4267, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "restored", "raw", 4511, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "restored", "mash", 4595, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "updated", "raw", 4779, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "updated", "mmm", 4863, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "updated", "raw", 4951, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "restored", "raw", 5196, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "restored", "mash", 5280, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "rollback", "raw", 5596, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "rollback", "raw", 5677, "system_u:system_r:liner_notes_t:s0", true],
+        ["journal", "rollback", "raw", 5758, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "rollback", "raw", 6036, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "rollback", "raw", 6118, "system_u:system_r:liner_notes_t:s0", true],
+        ["sqlite", "rollback", "raw", 6199, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "rollback", "raw", 6480, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "rollback", "raw", 6561, "system_u:system_r:liner_notes_t:s0", true],
+        ["structured", "rollback", "raw", 6644, "system_u:system_r:liner_notes_t:s0", true]
+      ]
+    }
+  }
+}

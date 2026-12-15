@@ -3,7 +3,7 @@
 2026-12-15 に [v0.78](https://github.com/matsuotakeshi/liner-notes/releases/tag/v0.78)
 と main の先頭がともに `a2a5cd0907d5abcb6910ca8ce4848d11a75727c6` であることを確認した。
 [台帳](BACKLOG_V078.md) の試験待ち5件を、このコミットを基準に再判定した。
-**016・038・086 が未完了のため、v0.79 の規約導入と比較基準の確定を保留する。**
+**086 が試験待ちのため、v0.79 の規約導入と比較基準の確定を保留する。**
 この記録で公開タグ・配布物を変更しない。
 
 ## 照合方法
@@ -33,7 +33,7 @@
   openSUSE Tumbleweed 20261203 i586 は新規導入の範囲で、旧版更新は015で別管理。
   これらを Solaris と同じ局別画面試験としては数えない。
 
-## 016　AppArmor　試験待ち
+## 016　AppArmor　解消
 
 [配布対象](../../manual/install-linux.md) は Debian 13 amd64。
 Debian 12 の標準 parser 3.0.8 は `attach_disconnected.path` を受理せず、Ubuntu は構文確認まで。
@@ -41,11 +41,18 @@ Debian 12 の標準 parser 3.0.8 は `attach_disconnected.path` を受理せず�
 
 [Debian 13 の enforce.json](https://github.com/matsuotakeshi/liner-notes/actions/runs/49237707316/artifacts/16727742525)
 は kernel 6.12.118+deb13-amd64、parser 4.1.0。8役割の検査用プロセスでファイル境界を確認した。
-[実サービス試験](../APPARMOR.md) は別工程。レビュー済み main の隔離環境で
-`ci/apparmor_services.py` を使い、実PIDごとのラベル、Enforce、許可操作、拒否操作と監査記録の対応を確認する。
-転送とDoorの複合ラベル、試験終了後の後始末も記録する。
 
-## 038　旧版更新と復旧　試験待ち
+追加の[実サービス試験](../APPARMOR.md)では公開 DEB の実行ファイルと同じソース版の
+`ci/apparmor_services.py` を使った。[追加証跡](V078_SERVICE_EVIDENCE.json) の
+`tests.016` に本体、Web、リンク、管理、転送、Door、Broker、Launcher の実プロセスで検査した
+Enforce と NoNewPrivs=1 を記録した。転送と Door は複合ラベルも確認。
+SSH、Web 書き込み、ZMODEM 往復・中断再開、リンク、試験用 Door、バックアップ復元の7系統に合格した。
+
+別の拒否試験では、通常のファイル権限で読める合成データを本体から読み出せないことを確認した。
+カーネルの DENIED 1件で PID 1555、プロファイル、対象ファイル、読取マスクが一致し、本体は終了コード2で停止した。
+8役割の境界検査と本体の実サービスでの拒否は別の証跡。終了後のプロファイル一覧は試験前と一致した。
+
+## 038　旧版更新と復旧　解消
 
 基点は v0.77 `2cff97172faaf45931c9a89f301352737923158c`。
 [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/49192446204/artifacts/16709802054) の
@@ -58,9 +65,16 @@ Debian 12 の標準 parser 3.0.8 は `attach_disconnected.path` を受理せず�
 
 FreeBSD は隔離jailの実サービス。両 Linux は `systemd: false` のコンテナでの成功。
 Rocky の公開 `SELINUX-ACCEPTANCE.json` にあるポリシーRPMの Enforcing 試験も別実行。
-残るのは各 Linux の隔離環境で、実サービスを強制ポリシー下で起動し、同じ一連の手順を通すこと。
-旧版で未承認会員を用意し、停止・バックアップ、更新・承認と採番、再起動、旧版への別領域復元と再採番・再ログインを行う。
-各段階の PID・ポリシー・起動状態、設定と原本の前後ハッシュ、合成データの検査結果を保存する。本番の更新実績は代用しない。
+
+追加試験では Debian 13 amd64 の AppArmor Enforce と Rocky 10.2 x86_64 の SELinux Enforcing の下で、
+公開 DEB・RPM の実行ファイルを一時 systemd サービスとして起動した。ホストの既設パッケージは更新していない。
+[追加証跡](V078_SERVICE_EVIDENCE.json) の `tests.debian13.038` と `tests.rocky.038` に版ごとの実行ファイルのハッシュ、
+`receipts` に各OSで30回ずつの起動時に照合した PID、強制ラベル、NoNewPrivs を記録した。
+
+両OSで3保存方式すべてについて、旧版で記事・返信・メールと未承認会員を用意した。
+承認前の拒否、停止、バックアップ、新版への復元、承認、採番、再起動と再ログインを確認した。
+別領域に旧版で復元し、未承認状態と再ログインを再検査。両経路で次のIDは `ln00003` となり、
+旧版・新版の原本とバックアップの前後ハッシュ、試験前後のサービス・ポリシー状態は一致した。
 
 ## 049　掲載画面　解消
 
@@ -77,6 +91,11 @@ Rocky の公開 `SELINUX-ACCEPTANCE.json` にあるポリシーRPMの Enforcing 
   操作、ボタン、英語の歓迎通知は一致した。掲載版の撮影元は保持した。
 
 ## 086　自動採番と再接続
+
+[公開版の実サービス補足試験](V078_SERVICE_EVIDENCE.json) では Debian 13 の AppArmor Enforce 下で
+10 UI × 日英の各組み合わせについて即時・申請の発行ID通知、承認前拒否、承認、再起動後の再ログインを確認した。
+入会画面は日英、再ログイン時は英語を使用した。計80回の起動記録は `receipts.debian13-086` を参照。
+この結果は [#309](https://github.com/matsuotakeshi/liner-notes/pull/309) 統合後の Native CI と区別する。
 
 [Native CI](https://github.com/matsuotakeshi/liner-notes/actions/runs/49251728600) の成功した9環境のログで
 `PASS ten UIs: no requested ID, open and pending receipts` を日英とも確認した。
