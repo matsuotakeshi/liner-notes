@@ -1,0 +1,103 @@
+# v0.79 工程A　規約の導入と変更前の計測
+
+## 比較基準
+
+2026年12月15日、[公開版 v0.78](https://github.com/matsuotakeshi/liner-notes/releases/tag/v0.78)
+のタグは `a2a5cd0907d5abcb6910ca8ce4848d11a75727c6` のまま。
+[受入記録](../core/V078_FINAL_ACCEPTANCE.md) と [台帳](../core/BACKLOG_V078.md) で
+008・016・038・049・086 を照合し、全86件中49件解消、6件対応不要、31件延期、試験待ち0件を確認した。
+#309 の試験対象から [#310](https://github.com/matsuotakeshi/liner-notes/pull/310) で変わったのは
+台帳・検証記録・変更履歴の6ファイル。アプリ、テスト、依存関係に差分はない。
+
+v0.79 では #310 統合後の検証済み main
+[`6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c`](https://github.com/matsuotakeshi/liner-notes/commit/6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c)
+を固定する。[Native CI](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551149040)
+は FreeBSD 15、Rocky 10、Debian 13、Solaris 11.4、FreeBSD 14 i386、Debian 12 i386、
+openSUSE i586 と最終判定が成功。[Linux](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551149038)
+では条件付きの ZMODEM 長時間試験2件は対象外。
+[FreeBSD](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551148986)、
+[RPM](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551149041)、
+[DEB](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551149002)、
+[マニュアル](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551148984)、
+[導入診断](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551148942)、
+[配備前の安全性検査](https://github.com/matsuotakeshi/liner-notes/actions/runs/49551148921)も成功。
+[試行1の証跡](native.json) は7環境の個別 ZIP と各ログの SHA-256、日英での入会通知と
+承認後再接続の成功行。各 results.json の SHA、対象、試験種別、成功、リース返却を照合した。
+ZIP 内の NATIVE_STEP とコンパイル行を参照する。コンパイラと全依存版の固定、同じ初期データでの
+比較は工程Bで追加する。採番、Release Set、本番での検証は含まない。
+
+## 手元での再現とCI
+
+[規約](../../../CODING_STYLE.md) と [ツールの固定版](../../../scripts/quality/requirements.txt)
+を参照。通常のビルド・導入には追加依存なし。開発用に履歴付きのクローンと仮想環境を用意する。
+作業コピーで追加したファイルは先に Git の追跡対象にする。既存ファイルは作業中の内容を読む。
+
+```sh
+git cat-file -e 6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c^{commit}
+python3 -m venv build/quality-env
+build/quality-env/bin/python -m pip install --only-binary=:all: -r scripts/quality/requirements.txt
+make quality-baseline PYTHON=build/quality-env/bin/python
+```
+
+Windows では仮想環境の Scripts/python.exe で `-B scripts/quality/test_quality.py` と
+`-B scripts/quality/audit.py` を順に実行できる。初回は Windows x64、CPython 3.14.7 で計測。
+GitHub-hosted の Linux compatibility では共通の範囲判定がビルドを要求した場合に同じ検査を実施する。
+`build/quality/` を `quality-baseline-<SHA>` として保存する。PR の SHA はテスト用マージコミットの場合がある。
+
+- `revisions.txt` は基準と検査した HEAD。手元の未コミット差分は HEAD に含まれない。
+- `baseline/` は git archive で読んだ固定版、`candidate/` は git ls-files の各ファイル。
+  各々の `files.csv` に対象、理由、ビルドとの対応、行数を記録する。Makefile、引用形式の include、
+  テスト・CI からのファイル名参照を順に分類する。参照だけで実行を保証しない。
+- `functions.csv` は C 関数本体の開始行、物理行数、最大の制御構造の深さ。else if は同じ段で数える。
+  `headers.csv` は文書化候補。マクロを展開しないため、コンパイラや Doxygen と照合する前の概数である。
+- `warnings.csv` は規則と位置、`format.csv` は整形差分または解析保留、`counts.json` は全体集計。
+  [初回集計](../../../scripts/quality/baseline.json) が再現できなければ失敗する。固定値の更新は根拠をレビューする。
+- `new.csv` は基準にない指摘。警告はパス・規則・メッセージ・該当行の SHA-256 と重複数、
+  書式はファイルと整形器で比較する。警告の行移動だけでは増加しない。同一行内容での入れ替わりや、
+  既に書式差分があるファイル内の追加の崩れはこの比較だけでは識別できず、変更行のレビューが必要。
+  新規指摘、解析対象の欠落、ツール異常は失敗。検査は一時コピーを使い、ソースを変更しない。
+
+## 初回計測と例外
+
+3,626 ファイル中、規約対象965件は適合性未確認。対象外2,661件の内訳は、表示資源2,036、
+記録87、外部配布8、生成物1、文書・設定・素材529。ファイル別の分類は上記 CSV で再生成できる。
+対象外は機械整形による破損を防ぐため。配布元・生成元や用途が変われば再判定する。
+`src/storage_normalized_fields.inc` は `python3 scripts/normalized_fields.py --check` で検査する。
+手書きの取込断片16件と `src/display_guides.def` を含める。拡張子なしの起動処理は先頭行も調べる。
+
+- C 系363件、関数3,164件。80行超68件、深さ3段超106件。対象全体の1,000行超11件には
+  FreeBSD のファイル一覧もある。規模だけで分割を決めない。最初に runtime.c の main、
+  board.c の execute、session_mmm.c の result の責務と失敗時の戻り先を確認する。
+- ヘッダ候補は関数宣言1,314、typedef 388、マクロ219、列挙値1,886、名前付き構造体定義1。
+  無名型、条件付き定義、内部API、重複、ガードを含むため文書の欠落件数とは区別する。
+- 波括弧の検討箇所7,989。C 構文木で不確定な箇所20件は OS 別の関数先頭と
+  MESSAGE・DISPLAY_GUIDE のマクロ取込周辺。前処理後の解析で再確認する。
+- Ruff 10,940件。うち tests/test_web_blocks.py の39行目と webui/app.py の770行目は
+  セミコロンに続く match への代入で Ruff の解析が停止する。CPython 3.14.7 の compile は成功。
+  2件は整形成功に含めず、整形前の独立した変更で再試験する。
+- clang-format 355件、Ruff format 464件が差分あり。現段階では一括書き換えを行わない。
+
+## 工程別の判定
+
+| ID | 状態 | 根拠または次の確認 |
+|---|---|---|
+| 79-01 | 規約導入 | 規約原本、AGENTS、CONTRIBUTING、対象別台帳 |
+| 79-02 | 計測中 | C・Python の読み取り専用比較。機械整形は工程Cの独立PR |
+| 79-03 | 未確認 | 外部名を保つ命名変更 |
+| 79-04 | 計測中 | 制御の深さと波括弧。短絡・副作用は工程Bから検証 |
+| 79-05 | 計測中 | 規模超過ごとに分割または維持理由を記録 |
+| 79-06 | 未確認 | 共通規則とUI固有の呼び出し順序の照合 |
+| 79-07 | 未確認 | OS条件、動的な登録、互換経路を含む参照確認 |
+| 79-08 | 計測中 | ヘッダ宣言と重要な内部関数の契約の精査 |
+| 79-09 | 未確認 | 所有権・部分失敗・切断時の解放 |
+| 79-10 | 未確認 | 失敗時の戻り値、出力、永続化への影響 |
+| 79-11 | 継続 | 既存セッション境界試験の整形耐性と禁止依存の反例 |
+| 79-12 | 一部計測 | Ruff と構文木。ビルド条件別の clang-tidy・Cppcheck 等は未実施 |
+| 79-13 | 導入中 | 基準比較と異常系標本。全言語の厳密検査は未完了 |
+| 79-14 | 未実施 | Doxygen XML・HTML、Graphviz と宣言一覧の照合 |
+| 79-15 | 未実施 | 同一の隔離データを複製し、全UI・永続化・通信・復旧を前後比較 |
+
+工程Bでは固定SHAと変更前のソースで操作試験を先に通す。コンパイラ・依存版・ビルド引数、
+入力、出力、終了値、永続化後の値を保存する。日時や一時パスの例外は個別に理由と変換方法を記録する。
+空白や制御文字を一括除去しない。工程Cの整形と工程Dの構造変更を同じPRに含めない。
+実害のある不具合は再現試験を添えて独立した修正に分ける。

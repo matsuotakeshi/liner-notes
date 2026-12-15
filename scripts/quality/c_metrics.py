@@ -1,0 +1,96 @@
+"""Measure C source trees without evaluating macros or compiling test programs."""
+
+from tree_sitter import Language, Parser, Query, QueryCursor
+import tree_sitter_c
+
+C = Language(tree_sitter_c.language())
+SYMBOLS = Query(
+    C,
+    """
+    (function_definition) @function
+    (declaration) @declaration
+    (type_definition declarator: (_) @typedef)
+    (preproc_def name: (identifier) @macro)
+    (preproc_function_def name: (identifier) @macro)
+    (enumerator name: (identifier) @enum_value)
+    (struct_specifier name: (type_identifier) @struct body: (field_declaration_list))
+    (enum_specifier name: (type_identifier) @enum body: (enumerator_list))
+    (ERROR) @parse_error
+""",
+)
+CONTROLS = {"if_statement", "for_statement", "while_statement", "do_statement", "switch_statement"}
+
+
+def control_metrics(body):
+    """Measure control depth and record missing blocks, counting else-if as one level."""
+    pending = [(body, 0)]
+    maximum = 0
+    missing = []
+    while pending:
+        node, depth = pending.pop()
+        if node.type in CONTROLS:
+            depth += 1
+            maximum = max(maximum, depth)
+            statement = node.child_by_field_name(
+                "consequence" if node.type == "if_statement" else "body"
+            )
+            if statement and statement.type != "compound_statement":
+                missing.append(node.start_point.row + 1)
+        if node.type == "else_clause":
+            arm = next((n for n in node.named_children if n.type != "comment"), None)
+            if arm and arm.type == "if_statement":
+                depth -= 1
+            elif arm and arm.type != "compound_statement":
+                missing.append(node.start_point.row + 1)
+        pending.extend((child, depth) for child in node.named_children)
+    return maximum, missing
+
+
+def declared_name(node):
+    while node and node.type not in {"identifier", "type_identifier"}:
+        if node.type == "parenthesized_declarator" and node.named_children:
+            node = node.named_children[0]
+        else:
+            node = node.child_by_field_name("declarator")
+    return node.text.decode("utf-8") if node else "<unresolved>"
+
+
+def header_symbols(nodes):
+    for kind in ("typedef", "macro", "enum_value", "struct", "enum"):
+        for node in nodes.get(kind, []):
+            yield kind, node.start_point.row + 1, declared_name(node)
+    for decl in nodes.get("declaration", []):
+        for item in decl.children_by_field_name("declarator"):
+            # A pointer return type wraps the function, unlike a function pointer variable.
+            while item and item.type == "pointer_declarator":
+                item = item.child_by_field_name("declarator")
+            if item and item.type == "function_declarator":
+                symbol = item.child_by_field_name("declarator")
+                if symbol and symbol.type == "identifier":
+                    yield "prototype", symbol.start_point.row + 1, declared_name(symbol)
+
+
+def measure(parser, source, header):
+    tree = parser.parse(source)
+    nodes = QueryCursor(SYMBOLS).captures(tree.root_node)
+    functions = []
+    warnings = []
+    for node in sorted(nodes.get("function", []), key=lambda n: n.start_byte):
+        body = node.child_by_field_name("body")
+        if body is None:
+            raise ValueError("Function has no body")
+        line = body.start_point.row + 1
+        size = body.end_point.row + 2 - line
+        depth, missing = control_metrics(body)
+        functions.append((declared_name(node), line, size, depth))
+        warnings.extend(("C-block", number) for number in missing)
+    errors = sorted(n.start_point.row + 1 for n in nodes.get("parse_error", []))
+    warnings.extend(("C-parse", number) for number in errors)
+    if tree.root_node.has_error and not errors:
+        warnings.append(("C-incomplete", 1))
+    declarations = sorted(header_symbols(nodes)) if header else []
+    return functions, declarations, warnings
+
+
+def new_parser():
+    return Parser(C)

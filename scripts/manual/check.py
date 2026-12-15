@@ -73,8 +73,12 @@ def check(out):
     if inventories.exists():
         inventory=json.loads(inventories.read_text(encoding='utf8'))
         known={x['source'] for x in inventory['documents']}
+        root_only = {'README.md', 'CHANGELOG.md', 'AGENTS.md', 'CODING_STYLE.md'}
         for p in ROOT.glob('*.md'):
-            if p.name not in known and p.name not in ('README.md','CHANGELOG.md','AGENTS.md'):fail('Unclassified root document: '+p.name)
+            if p.name not in known and p.name not in root_only:
+                fail('Unclassified root document: ' + p.name)
+        if any(p.stem.lower() == 'coding_style' for p in out.rglob('*')):
+            fail('Development standard found in public manual')
         for d in inventory['documents']:
             if not d['destinations']:fail('Missing document destination: '+d['source'])
             original=ROOT/d['archive']

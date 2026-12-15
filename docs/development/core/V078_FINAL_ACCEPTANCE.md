@@ -6,7 +6,8 @@
 公開版の証跡に加え、再接続の試験を追加した [#309](https://github.com/matsuotakeshi/liner-notes/pull/309) の
 統合後の [main](https://github.com/matsuotakeshi/liner-notes/commit/a6d6936e6c31eafe73c9e6cb3f033e1574f8004b) も検証した。
 **必須の試験待ちは0件。全86件の内訳は解消済み49件、対応不要6件、延期31件。**
-v0.79 の挙動比較の基準は、検証した `a6d6936e6c31eafe73c9e6cb3f033e1574f8004b` とする。
+入会試験の対象は `a6d6936e6c31eafe73c9e6cb3f033e1574f8004b`。受入記録の統合後に検証した
+[v0.79 の比較基準](../quality/V079_BASELINE.md) と区別する。
 この記録で公開タグ・配布物を変更しない。
 
 ## 照合方法

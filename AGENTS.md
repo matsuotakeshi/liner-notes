@@ -1,3 +1,10 @@
+# Coding standard
+
+Follow [CODING_STYLE.md](CODING_STYLE.md) for maintained code and tests.
+Keep mechanical formatting separate from behavior tests and structural changes.
+Do not reformat vendored files, generated code or byte-sensitive resources.
+Record scope, verification and justified exceptions under docs/development/.
+
 # Documentation policy
 
 For every change to Liner Notes, follow `docs/CONTRIBUTING.md`.

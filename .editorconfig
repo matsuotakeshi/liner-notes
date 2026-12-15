@@ -1,0 +1,25 @@
+root = true
+
+[*.{c,h,inc,py,sh}]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+indent_size = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{js,cjs,css,html,yml,yaml}]
+indent_style = space
+indent_size = 2
+end_of_line = lf
+
+[{Makefile,debian/rules}]
+indent_style = tab
+
+[{third_party/**,webui/static/xterm*,src/storage_normalized_fields.inc}]
+charset = unset
+end_of_line = unset
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
