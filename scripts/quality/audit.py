@@ -1,0 +1,193 @@
+"""Collect reproducible pre-format measurements and reject newly introduced diagnostics."""
+
+from collections import Counter
+import csv
+import hashlib
+from importlib.metadata import version
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+from c_metrics import measure, new_parser
+from formatting import executable, measure_format
+from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory
+
+BASE = "6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OUTPUT = ROOT / "build" / "quality"
+
+
+def dependencies():
+    for line in (HERE / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        package, pin = line.split("==")
+        if version(package) != pin:
+            raise RuntimeError(f"Expected {line}, found {version(package)}")
+
+
+def reference():
+    """Read the exact reviewed tree into memory. No checkout or branch update."""
+    blob = subprocess.check_output(["git", "archive", "--format=zip", BASE], cwd=ROOT)
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        if archive.comment.decode("ascii") != BASE:
+            raise ValueError("Missing or wrong baseline revision")
+        return {f.filename: archive.read(f) for f in archive.infolist() if not f.is_dir()}
+
+
+def python_warnings(directory, names):
+    """Use explicit files and the pinned rules in both trees. Exit 2 is a tool failure."""
+    tool = executable("ruff")
+    for start in range(0, len(names), 60):
+        batch = names[start : start + 60]
+        result = subprocess.run(
+            [
+                tool,
+                "check",
+                "--no-cache",
+                "--no-fix",
+                "--config",
+                HERE / "ruff.toml",
+                "--output-format=json",
+                "--",
+                *batch,
+            ],
+            cwd=directory,
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+        if result.returncode not in {0, 1}:
+            raise RuntimeError(f"Ruff failed with status {result.returncode}")
+        reports = json.loads(result.stdout)
+        if not isinstance(reports, list) or bool(reports) != bool(result.returncode):
+            raise ValueError("Inconsistent Ruff output")
+        for item in reports:
+            path = Path(item["filename"]).relative_to(directory).as_posix()
+            if path not in batch or item["code"] == "E902":
+                raise ValueError(f"Bad Ruff input: {path}")
+            yield path, item["location"]["row"], item["code"], item["message"]
+
+
+def write_table(directory, name, fields, rows):
+    with (directory / name).open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(fields.split())
+        writer.writerows(rows)
+
+
+def collect(files, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    direct, included, probes = build_inputs(files)
+    parser = new_parser()
+    functions, declarations, warnings, scope = [], [], [], []
+    kinds = Counter()
+    c_names, python = [], []
+    for name, data in sorted(files.items()):
+        kind = classify(Path(name), data[:160].split(b"\n", 1)[0])
+        kinds[kind] += 1
+        reason = EXCLUSIONS.get(kind, "")
+        lines = (
+            data.count(b"\n") + int(bool(data) and not data.endswith(b"\n")) if not reason else None
+        )
+        usage = ""
+        if name in direct:
+            usage = "Makefile"
+        elif name in included:
+            usage = "include"
+        elif name in probes:
+            usage = "test/CI reference"
+        elif kind in C_INPUTS:
+            usage = "check manually"
+        state = "対象外" if reason else "未確認"
+        scope.append((name, kind, state, reason, usage, lines))
+        if kind == "python":
+            python.append(name)
+        elif kind in C_INPUTS:
+            c_names.append(name)
+            stats, docs, problems = measure(parser, data, kind == "header")
+            functions.extend((name, *entry) for entry in stats)
+            declarations.extend((name, *entry) for entry in docs)
+            warnings.extend((name, row, code, "") for code, row in problems)
+    if not functions or not python or not declarations or not direct:
+        raise ValueError("Empty C, Python, header or build inventory")
+    with tempfile.TemporaryDirectory() as temp:
+        scratch = Path(temp).resolve()
+        for name in python + c_names:
+            target = scratch / name
+            if not target.resolve().is_relative_to(scratch):
+                raise ValueError(name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(files[name])
+        warnings.extend(python_warnings(scratch, python))
+        changes = list(measure_format(scratch, ROOT, c_names, python, warnings))
+    summary = summarize(scope, kinds, functions, declarations, warnings)
+    summary["format"] = Counter(tool for _, tool in changes)
+    write_table(directory, "format.csv", "path issue", changes)
+    write_table(directory, "files.csv", "path kind review reason build lines", scope)
+    write_table(directory, "functions.csv", "path function body_line lines depth", functions)
+    write_table(directory, "headers.csv", "path kind line declaration", declarations)
+    write_table(directory, "warnings.csv", "path line rule message", sorted(warnings))
+    (directory / "counts.json").write_text(
+        json.dumps(summary, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+    )
+    return fingerprints(files, warnings) + [((name, tool, "", ""), 1) for name, tool in changes]
+
+
+def summarize(scope, kinds, functions, declarations, warnings):
+    return {
+        "tracked": len(scope),
+        "excluded": sum(kinds[k] for k in EXCLUSIONS),
+        "kinds": kinds,
+        "rules": Counter(row[2] for row in warnings),
+        "files_over_1000": sum((entry[-1] or 0) > 1000 for entry in scope),
+        "functions": len(functions),
+        "functions_over_80": sum(entry[-2] > 80 for entry in functions),
+        "depth_over_3": sum(entry[-1] > 3 for entry in functions),
+        "header_candidates": Counter(entry[1] for entry in declarations),
+    }
+
+
+def fingerprints(files, warnings):
+    """Match diagnostics by path, rule, message, source line and multiplicity, not totals."""
+    entries = []
+    lines = {}
+    for path, line, rule, message in warnings:
+        if path not in lines:
+            lines[path] = files[path].split(b"\n")
+        digest = hashlib.sha256(lines[path][line - 1]).hexdigest()
+        entries.append(((path, rule, message, digest), line))
+    return entries
+
+
+def additions(before, after):
+    allowance = Counter(key for key, _ in before)
+    for key, line in after:
+        if allowance[key]:
+            allowance[key] -= 1
+        else:
+            yield key[0], line, key[1]
+
+
+def main():
+    dependencies()
+    before = collect(reference(), OUTPUT / "baseline")
+    expected = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
+    observed = json.loads((OUTPUT / "baseline/counts.json").read_text(encoding="utf-8"))
+    if observed != expected:
+        raise ValueError("Baseline changed: inspect scope, versions and diagnostics")
+    after = collect(inventory(ROOT), OUTPUT / "candidate")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii")
+    new = list(additions(before, after))
+    write_table(OUTPUT, "new.csv", "path line rule", new)
+    print(f"Baseline {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}")
+    for path, line, code in new[:40]:
+        print(f"{path}:{line}: {code}")
+    return int(bool(new))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

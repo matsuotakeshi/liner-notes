@@ -1,0 +1,117 @@
+"""Classify the Git inventory before applying any language tools."""
+
+from pathlib import Path
+import re
+import subprocess
+
+LANGUAGES = {
+    ".c": "c",
+    ".h": "header",
+    ".inc": "fragment",
+    ".def": "definitions",
+    ".py": "python",
+    ".js": "javascript",
+    ".cjs": "javascript",
+    ".sh": "shell",
+    ".css": "css",
+    ".html": "html",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".spec": "rpm",
+    ".te": "selinux",
+    ".fc": "selinux",
+    ".service": "systemd",
+}
+C_INPUTS = {"c", "header", "fragment", "definitions"}
+EXCLUSIONS = {
+    "vendor": "別配布物。依存更新時に再確認",
+    "generated": "生成物。normalized_fields.py と生成元を検査",
+    "resource": "表示・翻訳の空白とバイト列を維持。資源検査で照合",
+    "record": "保存済みの証跡。再整形で記録を変えない",
+    "data": "設定・文書・素材。形式変更時に再分類",
+}
+
+
+def classify(path, first_line):
+    """Return the language or the reason this path is outside mechanical review."""
+    name = path.as_posix()
+    if name.startswith(("third_party/", "webui/static/xterm")):
+        return "vendor"
+    if name == "src/storage_normalized_fields.inc":
+        return "generated"
+    if name.startswith(("resources/", "help/", "menus/", "src/locales/", "webui/messages/")):
+        return "resource"
+    if name.startswith("evidence/"):
+        return "record"
+    if path.name == "Makefile" or name == "debian/rules" or path.suffix == ".mk":
+        return "make"
+    if path.suffix in LANGUAGES:
+        return LANGUAGES[path.suffix]
+    if first_line.startswith(b"#!"):
+        if b"python" in first_line:
+            return "python"
+        if re.search(rb"(?:/|\s)(?:ba|da|k)?sh\b", first_line):
+            return "shell"
+        raise ValueError(f"Unclassified interpreter: {name}")
+    if name.startswith("linux/apparmor/"):
+        return "apparmor"
+    if name.startswith("solaris/") and path.suffix == ".xml":
+        return "smf"
+    if path.suffix in {".md", ".txt", ".json", ".csv", ".log", ".tsv", ".png", ".toml", ".conf"}:
+        return "data"
+    if name.startswith("debian/") or name.startswith("ports/"):
+        return "package"
+    if name in {
+        ".editorconfig",
+        ".clang-format",
+        ".clang-format-ignore",
+        ".gitattributes",
+        ".gitignore",
+        ".github/ssh/production_config",
+        ".github/ssh/production_known_hosts",
+        "LICENSE",
+        "docs/manual/LICENSE",
+        "liner_notes.rc.conf.example",
+        "linux/liner-notes.env",
+    }:
+        return "data"
+    raise ValueError(f"Review new file type before extending scope: {name}")
+
+
+def inventory(root):
+    """Use only tracked files. Do not follow a link outside the source tree."""
+    listing = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+    files = {}
+    for name in listing.decode("utf-8").split("\0"):
+        if not name:
+            continue
+        path = root / name
+        if not path.resolve(strict=True).is_relative_to(root) or path.is_symlink():
+            raise ValueError(f"Unsupported link: {name}")
+        files[name] = path.read_bytes()
+    if not files or "Makefile" not in files:
+        raise ValueError("Missing repository inventory or Makefile")
+    return files
+
+
+def build_inputs(files):
+    """Separate Makefile references from quoted includes. Never infer reachability from a suffix."""
+    make = files["Makefile"].decode("utf-8")
+    inputs = set(re.findall(r"\b(?:src|tests|solaris)/[\w./-]+\.(?:c|h|inc|def)\b", make))
+    included = set()
+    for name, data in files.items():
+        if Path(name).suffix not in {".h", ".c", ".inc", ".def"}:
+            continue
+        for ref in re.findall(rb'^\s*#\s*include\s*"([^"]+)"', data, re.MULTILINE):
+            target = ref.decode("utf-8")
+            for path in (Path(name).parent / target, Path("src") / target):
+                if path.as_posix() in files:
+                    included.add(path.as_posix())
+                    break
+    # Test probes can be built by the CI workflow or by Python fixtures alone.
+    probes = set()
+    for name, data in files.items():
+        if name.endswith((".py", ".yml", ".sh")):
+            for target in re.findall(rb"\b[\w-]+\.c\b", data):
+                probes.add("tests/" + target.decode("ascii"))
+    return inputs, included, probes

@@ -860,3 +860,9 @@ test-terminal-codec: tests/test_terminal_charset.c $(TERMINAL_SOURCES) $(TERMINA
 
 test-terminal-charset: runtime
 	$(PYTHON) tests/test_terminal_charset.py ./runtime
+
+# Development only. Keep the pinned tools out of all, check and install.
+.PHONY: quality-baseline
+quality-baseline:
+	$(PYTHON) -B scripts/quality/test_quality.py
+	$(PYTHON) -B scripts/quality/audit.py

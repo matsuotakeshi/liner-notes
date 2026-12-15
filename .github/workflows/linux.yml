@@ -236,3 +236,27 @@ jobs:
             --property=NoNewPrivileges=yes --property=ReadOnlyPaths=/sys/fs/cgroup \
             --property=ReadWritePaths=/sys/fs/cgroup/system.slice/liner-shared-door-ci.service \
             --setenv=LINER_DOOR_DISPOSABLE_TEST=1 /usr/bin/python3 "$PWD/tests/test_shared_door_native.py"
+
+  quality-baseline:
+    needs: changes
+    if: ${{ needs.changes.outputs.build == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install isolated development tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/quality"
+          "$RUNNER_TEMP/quality/bin/python" -m pip install --only-binary=:all: -r scripts/quality/requirements.txt
+      - name: Compare maintained code with the verified baseline
+        run: |
+          make quality-baseline PYTHON="$RUNNER_TEMP/quality/bin/python"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-baseline-${{ github.sha }}
+          path: build/quality/
+          if-no-files-found: error

@@ -1,0 +1,60 @@
+{
+  "depth_over_3": 106,
+  "excluded": 2661,
+  "files_over_1000": 11,
+  "format": {
+    "clang-format": 355,
+    "ruff-format": 464,
+    "ruff-parse-blocked": 2
+  },
+  "functions": 3164,
+  "functions_over_80": 68,
+  "header_candidates": {
+    "enum_value": 1886,
+    "macro": 219,
+    "prototype": 1314,
+    "struct": 1,
+    "typedef": 388
+  },
+  "kinds": {
+    "apparmor": 16,
+    "c": 204,
+    "css": 3,
+    "data": 529,
+    "definitions": 1,
+    "fragment": 16,
+    "generated": 1,
+    "header": 142,
+    "html": 2,
+    "javascript": 8,
+    "make": 3,
+    "package": 14,
+    "python": 468,
+    "record": 87,
+    "resource": 2036,
+    "rpm": 3,
+    "selinux": 2,
+    "shell": 36,
+    "smf": 2,
+    "systemd": 5,
+    "vendor": 8,
+    "yaml": 40
+  },
+  "rules": {
+    "C-block": 7989,
+    "C-parse": 20,
+    "E401": 187,
+    "E402": 253,
+    "E701": 2921,
+    "E702": 7401,
+    "E721": 6,
+    "E731": 16,
+    "E741": 4,
+    "F401": 137,
+    "F402": 1,
+    "F811": 1,
+    "F841": 11,
+    "invalid-syntax": 2
+  },
+  "tracked": 3626
+}
