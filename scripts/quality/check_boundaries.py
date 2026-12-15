@@ -58,12 +58,19 @@ SPECIMENS = (
 
 def populate(root, files):
     for name, data in files.items():
-        if name == "Makefile" or name.startswith("src/"):
+        if name.startswith(("src/", "resources/default/")) or name in (
+            "Makefile",
+            "ports/comms/liner-notes/files/liner_notes.in",
+            "scripts/ssh-key-fingerprint.py",
+            "docs/development/core/DISPLAY_MENU_RESOURCES.tsv",
+            "tests/ssh_openssh.py",
+            "tests/ssh_screen.py",
+        ):
             path = root / name
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(data)
-    (root / "tests").mkdir()
-    shutil.copyfile(ROOT / TEST, root / TEST)
+    for test in (TEST, "tests/test_ssh_sources.py", "tests/display_menu_inventory.py"):
+        shutil.copyfile(ROOT / test, root / test)
 
 
 def reformat_copy(root):
@@ -105,6 +112,39 @@ def expect_rejection(root, source, case, extra):
         path.write_bytes(original)
 
 
+def check_registries(root):
+    """A layout edit must not alter packaged screen discovery or static SSH checks."""
+    cases = (
+        (
+            ["tests/display_menu_inventory.py", "--check"],
+            "session_ui.c",
+            b"session_ui_rtbbs(",
+            b"session_ui_missing(",
+            "registered UI and packaged UI directories disagree",
+        ),
+        (
+            ["tests/test_ssh_sources.py", "SshSources"],
+            "runtime.c",
+            b"OPENSSL_cleanse",
+            b"missing_cleanse",
+            "FAIL: test_authentication_uses_worker",
+        ),
+    )
+    for args, filename, needle, replacement, expected in cases:
+        command = [sys.executable, "-B", *args]
+        subprocess.run(command, cwd=root, check=True, timeout=60)
+        source = root / "src" / filename
+        original = source.read_bytes()
+        try:
+            source.write_bytes(original.replace(needle, replacement))
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=60)
+            if result.returncode != 1 or expected.encode() not in result.stderr:
+                raise AssertionError(f"Did not detect changed {filename}")
+        finally:
+            source.write_bytes(original)
+    print("PASS inventory and SSH checks rejected altered source")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -113,6 +153,7 @@ def main():
             if stage == "formatted":
                 reformat_copy(root)
             subprocess.run([sys.executable, "-B", TEST], cwd=root, check=True, timeout=90)
+            check_registries(root)
             for specimen in SPECIMENS:
                 expect_rejection(root, *specimen)
             print(f"{stage}: rejected {len(SPECIMENS)} forbidden paths")

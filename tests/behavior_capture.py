@@ -83,6 +83,7 @@ def storage(root, mode):
         assert read(client, 1) == (0, "Base", "First\r\n.本文\r\n")
         assert unread(client) == [1]
         assert "配達確認".encode() in mail_read(client, 1)
+        assert cmd(client, "0") == b"MAIL CLOSED"
         assert post(client, "Reply", "Reply text", 1) == 2
         assert post(client, "Nested", "Nested text", 2) == 3
         mark(client, 2)
@@ -96,6 +97,7 @@ def storage(root, mode):
         with closing(Raw(server.port)) as author:
             auth(author, "alice")
             assert b"READ 1" in mail_read(author, 1)
+            assert cmd(author, "0") == b"MAIL CLOSED"
             assert unread(author, 1) == [1, 2, 3]
     assert server.proc.returncode == 0
     return dict(
