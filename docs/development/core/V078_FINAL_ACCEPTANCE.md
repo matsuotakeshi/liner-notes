@@ -1,9 +1,12 @@
 # v0.78 公開版の受入再照合
 
-2026-12-15 に [v0.78](https://github.com/matsuotakeshi/liner-notes/releases/tag/v0.78)
+2026-12-15 の再照合開始時点（#309 統合前）に [v0.78](https://github.com/matsuotakeshi/liner-notes/releases/tag/v0.78)
 と main の先頭がともに `a2a5cd0907d5abcb6910ca8ce4848d11a75727c6` であることを確認した。
 [台帳](BACKLOG_V078.md) の試験待ち5件を、このコミットを基準に再判定した。
-**086 が試験待ちのため、v0.79 の規約導入と比較基準の確定を保留する。**
+公開版の証跡に加え、再接続の試験を追加した [#309](https://github.com/matsuotakeshi/liner-notes/pull/309) の
+統合後の [main](https://github.com/matsuotakeshi/liner-notes/commit/a6d6936e6c31eafe73c9e6cb3f033e1574f8004b) も検証した。
+**必須の試験待ちは0件。全86件の内訳は解消済み49件、対応不要6件、延期31件。**
+v0.79 の挙動比較の基準は、検証した `a6d6936e6c31eafe73c9e6cb3f033e1574f8004b` とする。
 この記録で公開タグ・配布物を変更しない。
 
 ## 照合方法
@@ -90,7 +93,7 @@ Rocky の公開 `SELINUX-ACCEPTANCE.json` にあるポリシーRPMの Enforcing 
   も8件のハッシュを照合。掲載画像と5枚が同一。ホーム日英は日付の数字、英語記事は左上の局名表示領域内だけに画素差があり、
   操作、ボタン、英語の歓迎通知は一致した。掲載版の撮影元は保持した。
 
-## 086　自動採番と再接続
+## 086　自動採番と再接続　解消
 
 [公開版の実サービス補足試験](V078_SERVICE_EVIDENCE.json) では Debian 13 の AppArmor Enforce 下で
 10 UI × 日英の各組み合わせについて即時・申請の発行ID通知、承認前拒否、承認、再起動後の再ログインを確認した。
@@ -113,9 +116,33 @@ Rocky の公開 `SELINUX-ACCEPTANCE.json` にあるポリシーRPMの Enforcing 
    接続時は共通の英語プロンプトを指定し、各UIの認証後画面を確認する。RTBBSは未認証時も同じプロンプトのため、通知のIDも確認する。
 
 40件の受付と20件の拒否・承認・再接続が成功した。実行記録の抜粋は照合記録の `supplemental_registration` に収録した。
-公開時の9環境ではこの追加手順を実行していない。**各OSの再接続試験は試験待ち**。
-統合後にレビュー済み main で `make test-registration-profiles` を含む通常の Native CI を実施し、
-上記ログに加えて `PASS ten UIs: pending login denied, approved, restarted, reconnected` の en・ja 両行を環境別に確認する。
+公開時の9環境ではこの追加手順を実行していない。
+
+### #309 統合後の再検証
+
+同じ main SHA で [通常CI](https://github.com/matsuotakeshi/liner-notes/actions/runs/49462266411) と
+[全構成CI](https://github.com/matsuotakeshi/liner-notes/actions/runs/49534009447) の最終ゲートが成功した。
+通常CIは第4試行で成功。FreeBSD 15 の実行枠取得待ち、FreeBSD 14 i386 のプロセス終了待ち、両環境の
+応答待ちで先行試行が失敗した。検証機のストレージ移設後は、試験条件・SHAを変えずに個別再実行と全構成の両方で成功した。
+タイムアウトの原因は断定していない。
+
+| 対象 | 通常CI | 全構成CI |
+|---|---|---|
+| FreeBSD 15、Rocky 10、Debian 13、Solaris 11.4 | 合格 | 合格 |
+| FreeBSD 14 i386、Debian 12 i386、openSUSE i586 | 合格 | 合格 |
+| Debian 12 amd64、Ubuntu | 対象外 | 合格 |
+| その他8環境 | 対象外 | コンパイラ・ABIの検査のみ |
+
+[再接続の照合記録](V078_REGISTRATION_EVIDENCE.json) で、各OSの成果物ID、ZIPとログのSHA-256、
+成功行の番号を追跡できる。対象の `native-ci-os-<target>` を取得し、`results.json` の
+SHA、対象OS、試験種別、成功、リース返却を確認する。`<target>.log` で通知の成功行と
+`PASS ten UIs: pending login denied, approved, restarted, reconnected` のそれぞれに
+`en` と `ja` があることを確認した。全構成の集約結果は `ci/native_receipts.py` の
+`verify_release` で照合した。手動実行であり、採番や配布物の公開は含まない。
+
+9環境それぞれで、全10 UI × 入会時の2言語 × 即時登録・承認制の通知40件と、
+承認制20件の拒否・承認・再起動後の再ログインを確認した。通常CIとの重複は数えない。
+旧版復元後の次番号の検査は038の3環境・3保存方式に限る。
 
 ## 延期31件の再確認
 

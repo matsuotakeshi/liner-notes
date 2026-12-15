@@ -1,0 +1,241 @@
+{
+  "source_sha": "a6d6936e6c31eafe73c9e6cb3f033e1574f8004b",
+  "coverage": "Immediate and pending ID notices, rejection before approval, approval, restart and Telnet login in ten UIs. Registration in en and ja, reconnect in en.",
+  "merge": {
+    "run": 49462266411,
+    "checks": {
+      "freebsd": {
+        "artifact_id": 16873516174,
+        "sha256": "e12ddc68a3b6a368c636de6b0e2572fb1fb82284e45417612ac0850d0f9f06f3",
+        "log_sha256": "774a4c3182ef6c6cbf7d987bf58612c457a7361cdeceb0d6f8f6d64059dec648",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1061,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1093,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1072,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1104
+        },
+        "tests_finished_utc": "2026-12-15T11:32:32.522269+00:00",
+        "lease_release": "confirmed"
+      },
+      "rocky": {
+        "artifact_id": 16845835867,
+        "sha256": "f924741215749c645a7168cc95b5d1be635d87fdff4f95687c91979eb62ce811",
+        "log_sha256": "1cf18e5c47bab1eea4c8c68f89172293680d0cf7f58b4858f21ee532bed36d5b",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1082,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1114,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1093,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1125
+        },
+        "tests_finished_utc": "2026-12-15T05:01:12.607486+00:00",
+        "lease_release": "confirmed"
+      },
+      "debian13": {
+        "artifact_id": 16844783495,
+        "sha256": "20b75125d5059eab2d9b4d65693bd88d6438c3e7d84244950a7d93a66c3b306c",
+        "log_sha256": "d5d7cf6c82b15577a138ea6d34feb00735233ebfdca9ba9e6dd3bdeb5df6f3c4",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1071,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1103,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1082,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1114
+        },
+        "tests_finished_utc": "2026-12-15T04:52:57.247217+00:00",
+        "lease_release": "confirmed"
+      },
+      "solaris": {
+        "artifact_id": 16847281183,
+        "sha256": "93727681b27b5669a633b692e1caa59c18aa81d83ad805092016754bfe8446e4",
+        "log_sha256": "cf5108c33f5cd8ca1609351d952537aa6451d7e744079c92d882373b15f18ddd",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1187,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1219,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1198,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1230
+        },
+        "tests_finished_utc": "2026-12-15T05:23:17.591835+00:00",
+        "lease_release": "confirmed"
+      },
+      "freebsd14-i386": {
+        "artifact_id": 16876296866,
+        "sha256": "082f13f3a56f9080efcaa2d2fd3ac9e618e232e488441b25453e5253f907c8a3",
+        "log_sha256": "1d566a04da7a55bf64b89054542f51863cb4efa0330728e8ea13ba8f4ad72c42",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1083,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1115,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1094,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1126
+        },
+        "tests_finished_utc": "2026-12-15T11:53:02.314434+00:00",
+        "lease_release": "confirmed"
+      },
+      "debian12-i386": {
+        "artifact_id": 16847165981,
+        "sha256": "70f489e827736e8a9f081fe7cfa76fe11c5af4affeadafaeff68b208125c5744",
+        "log_sha256": "41f6d405d1c7eb33e28eddab0f320c1890de4f6093a1dd1e5fc2cb13d381da59",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1074,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1106,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1085,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1117
+        },
+        "tests_finished_utc": "2026-12-15T05:20:47.701596+00:00",
+        "lease_release": "confirmed"
+      },
+      "opensuse-i586": {
+        "artifact_id": 16846072276,
+        "sha256": "b2478045d4f1f26314e4ae5b56ee9b09d87f03b85d8dbabc7949934df2183d07",
+        "log_sha256": "9a909acb70b0584b39a16a95468324de9f92ce11085033320c3db75dc4f24aa6",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1086,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1118,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1097,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1129
+        },
+        "tests_finished_utc": "2026-12-15T05:19:51.458304+00:00",
+        "lease_release": "confirmed"
+      }
+    }
+  },
+  "full": {
+    "run": 49534009447,
+    "checks": {
+      "freebsd": {
+        "artifact_id": 16877923442,
+        "sha256": "804f5f59207b1c3a99d3499cbf22cfb1a784b59d65e13dd55256c7a15ab1039d",
+        "log_sha256": "406f764e6e7a32b304267b8b25a1b791b952ccd2a681a923feb94672cd7bf87c",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1061,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1093,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1072,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1104
+        },
+        "tests_finished_utc": "2026-12-15T12:06:33.441812+00:00",
+        "lease_release": "confirmed"
+      },
+      "rocky": {
+        "artifact_id": 16877674388,
+        "sha256": "c5040404e666bd870510a961907d291b7bd0d63b4fefa975a20551d8cd04130e",
+        "log_sha256": "6fd1e90d5ede3eecb5adbe6a9b1862bbb88de2baa112c417cadf1654816b2c51",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1082,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1114,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1093,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1125
+        },
+        "tests_finished_utc": "2026-12-15T12:12:04.750395+00:00",
+        "lease_release": "confirmed"
+      },
+      "debian13": {
+        "artifact_id": 16875869434,
+        "sha256": "0b0ab1a0249aa31e073f95964071569837e02dcb77f2117d5831ee3f449c3d6c",
+        "log_sha256": "992f7ca7976514299d5033c95cae8734859e31fd953d29ce07dbf2048c828192",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1071,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1103,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1082,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1114
+        },
+        "tests_finished_utc": "2026-12-15T12:07:09.044358+00:00",
+        "lease_release": "confirmed"
+      },
+      "solaris": {
+        "artifact_id": 16880671594,
+        "sha256": "ff22df775e494027b7eb2404432d65431201b1c7749d058edb35bd76e53eda3a",
+        "log_sha256": "fe8c2132ebb20266a226c01ce403b7e58304d4da2862ff96ffee2f5899d2e8ac",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1187,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1219,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1198,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1230
+        },
+        "tests_finished_utc": "2026-12-15T12:39:55.531609+00:00",
+        "lease_release": "confirmed"
+      },
+      "freebsd14-i386": {
+        "artifact_id": 16880027188,
+        "sha256": "9262d14251e7e9330b459aaa47052d8a588b4d95408a2f97e109e417319102be",
+        "log_sha256": "2ffdb319561d5f4ae56862859c5d1232730df48c1d106e5993b5d3664447e53d",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1083,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1115,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1094,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1126
+        },
+        "tests_finished_utc": "2026-12-15T12:29:28.639096+00:00",
+        "lease_release": "confirmed"
+      },
+      "debian12-i386": {
+        "artifact_id": 16879483115,
+        "sha256": "768c5c16d858a727df46aa802481660387ecb0c6c6e2f97186f497a1a9ec386d",
+        "log_sha256": "74033473e2f993a94342dd44df9e8b6268b65516cb654e0fe4cb221411ae16f6",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1074,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1106,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1085,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1117
+        },
+        "tests_finished_utc": "2026-12-15T12:33:38.031179+00:00",
+        "lease_release": "confirmed"
+      },
+      "opensuse-i586": {
+        "artifact_id": 16879823139,
+        "sha256": "09546a042e2cb43749c51857fdb871d1e6f7c70732581f964b900d45a0a78d78",
+        "log_sha256": "0967e4279bb6799b65595e6fe8ff5b484f7b9667890aab234572db9a4e46e55a",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1087,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1119,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1098,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1130
+        },
+        "tests_finished_utc": "2026-12-15T12:36:12.554150+00:00",
+        "lease_release": "confirmed"
+      },
+      "debian12": {
+        "artifact_id": 16880678574,
+        "sha256": "96b3df32193ef246f4d33091ae212f03598e9485bdc6f6769f462faf4169c302",
+        "log_sha256": "cad1f61b99e1d5bb8e8206b715be5fe9bf3986cc40c05f794e59af268da718b6",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1070,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1102,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1081,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1113
+        },
+        "tests_finished_utc": "2026-12-15T12:48:37.530651+00:00",
+        "lease_release": "confirmed"
+      },
+      "ubuntu": {
+        "artifact_id": 16880877309,
+        "sha256": "f066f4ff39ec3cc4f907ed04d7af448007584e654323918c8bee6c168fc0cbbf",
+        "log_sha256": "a300d8e0330379407aedd5ef2cb4a10f3d1436389b16fd69fcf2361b6db62ac2",
+        "lines": {
+          "PASS ten UIs: no requested ID, open and pending receipts en": 1078,
+          "PASS ten UIs: no requested ID, open and pending receipts ja": 1110,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected en": 1089,
+          "PASS ten UIs: pending login denied, approved, restarted, reconnected ja": 1121
+        },
+        "tests_finished_utc": "2026-12-15T12:45:30.472694+00:00",
+        "lease_release": "confirmed"
+      }
+    }
+  },
+  "gate": {
+    "event": "workflow_dispatch",
+    "numbered_push": false,
+    "run_id": 49534009447,
+    "aggregate_attempt": 1,
+    "domain": "full"
+  },
+  "fleet_id": 16881621174,
+  "fleet_sha256": "ffba5b93bb7ad1d1f4a2044a0c55b358235cbed5739921e00bae8fe6cc48ffad",
+  "compiler_only": [
+    "freebsd14",
+    "netbsd",
+    "netbsd11-i386",
+    "openbsd8",
+    "openbsd8-i386",
+    "ubuntu22",
+    "ubuntu24",
+    "ubuntu26"
+  ]
+}
