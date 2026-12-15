@@ -160,28 +160,60 @@
         "ui-web-pending-en.png": "28a93d8ed43e5cea0016aadf98039f6fae185a42164feb2ada1747bf097fdda6"
       },
       "published_commit": "79785d267da37b86c66367a97a6945f945d672fc"
+    },
+    "wwiv_legacy": {
+      "published_commit": "76bdfe40ad6aaec1294b3a00971c729ad9a02380",
+      "method": "80-column Telnet output; exact runtime commit not recorded",
+      "images": {
+        "ui-wwiv-bbs-en.png": "b91e3fbfddb271c6a43e194bd70774c07d861b67888198f097babbe0e2e1c000",
+        "ui-wwiv-bbs-ja.png": "ca419186b1a8496f99ebed48a0101c9dda4b014118b79778e99a1b5d7e8d9673",
+        "ui-wwiv-pds-en.png": "9fc74fac8daa9c370da017af9341f6b243db439471dad6f449c60269403868f2",
+        "ui-wwiv-pds-ja.png": "003db4b98ca46e1f6eddd9e76f44b7204dcc96b3f7b8beb572cce7e2157a1205"
+      }
+    },
+    "erika_k_legacy": {
+      "published_commit": "e506a828b37518f3d8e7a6b0297a3847b23f2476",
+      "method": "80-column Telnet output; exact runtime commit not recorded",
+      "images": {
+        "ui-erika-k-append-en.png": "cee52ab5503e358aa22db783a0042cea453c0596b4cfb289756bf9cbeb2d9003",
+        "ui-erika-k-append-ja.png": "d58358ee36c7e25b88a594b2d6eed4e2b6fd1504bb93cb485d0e72f50cc95895",
+        "ui-erika-k-call-en.png": "163c825c20267573bc59eb26e3ca5d5e0363c6df8d4f9bbacd814f78ea462b15",
+        "ui-erika-k-call-ja.png": "752ac437ecfe543555fc209d265885611707eda4f1bc6b149a434681ff89e8f4",
+        "ui-erika-k-main-en.png": "fbb1f69312f56f72852bcd0826a6a2dada2c089a757e4551963945e391e87ae7",
+        "ui-erika-k-main-ja.png": "d759938a99c300931b63b6a0486c6d8c451e435a05b36b511ba58101c7a4521f"
+      }
     }
   },
   "wwiv_capture": {
-    "published_commit": "76bdfe40ad6aaec1294b3a00971c729ad9a02380",
-    "method": "80-column Telnet output; exact runtime commit not recorded",
+    "product": "Liner notes 0.78",
+    "source_commit": "a2a5cd0907d5abcb6910ca8ce4848d11a75727c6",
+    "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49192090909",
+    "attempt": 1,
+    "artifact_id": 16708951873,
+    "artifact_sha256": "f0c95ce28647fdbf504b6b0835edee605464190a7b25853bb4d6bb6db58c0eea",
+    "method": "Actual 80x24 Telnet text rendered in Edge with MS Gothic, 24px / 28px. Omit the initial echoed command or empty line, then take up to 24 rows. No content edits.",
     "images": {
-      "ui-wwiv-bbs-en.png": "b91e3fbfddb271c6a43e194bd70774c07d861b67888198f097babbe0e2e1c000",
-      "ui-wwiv-bbs-ja.png": "ca419186b1a8496f99ebed48a0101c9dda4b014118b79778e99a1b5d7e8d9673",
-      "ui-wwiv-pds-en.png": "9fc74fac8daa9c370da017af9341f6b243db439471dad6f449c60269403868f2",
-      "ui-wwiv-pds-ja.png": "003db4b98ca46e1f6eddd9e76f44b7204dcc96b3f7b8beb572cce7e2157a1205"
+      "ui-wwiv-bbs-en.png": "601bed666b7d30d472dcce768cfe8df65d25d6628fa46f5b551843138338dca0",
+      "ui-wwiv-bbs-ja.png": "e9d6c0f34c38043c6b117f0de71cd3dccf0483be8f8f3f9b5c85feac674d49e7",
+      "ui-wwiv-pds-en.png": "ff0f175e7a21eae41addb3e09cb118d07f8c5d923a39b39e02ce0cad4e72910c",
+      "ui-wwiv-pds-ja.png": "30fb6b032e3a2b878e8691144cabce9bf27d92c5c8724be2e6236d08b6504f50"
     }
   },
   "erika_k_capture": {
-    "published_commit": "e506a828b37518f3d8e7a6b0297a3847b23f2476",
-    "method": "80-column Telnet output; exact runtime commit not recorded",
+    "product": "Liner notes 0.78",
+    "source_commit": "a2a5cd0907d5abcb6910ca8ce4848d11a75727c6",
+    "ci_run": "https://github.com/matsuotakeshi/liner-notes/actions/runs/49192090909",
+    "attempt": 1,
+    "artifact_id": 16708951873,
+    "artifact_sha256": "f0c95ce28647fdbf504b6b0835edee605464190a7b25853bb4d6bb6db58c0eea",
+    "method": "Actual 80x24 Telnet text rendered in Edge with MS Gothic, 24px / 28px. Omit the initial echoed command or empty line, then take up to 24 rows. No content edits.",
     "images": {
-      "ui-erika-k-append-en.png": "cee52ab5503e358aa22db783a0042cea453c0596b4cfb289756bf9cbeb2d9003",
-      "ui-erika-k-append-ja.png": "d58358ee36c7e25b88a594b2d6eed4e2b6fd1504bb93cb485d0e72f50cc95895",
-      "ui-erika-k-call-en.png": "163c825c20267573bc59eb26e3ca5d5e0363c6df8d4f9bbacd814f78ea462b15",
-      "ui-erika-k-call-ja.png": "752ac437ecfe543555fc209d265885611707eda4f1bc6b149a434681ff89e8f4",
-      "ui-erika-k-main-en.png": "fbb1f69312f56f72852bcd0826a6a2dada2c089a757e4551963945e391e87ae7",
-      "ui-erika-k-main-ja.png": "d759938a99c300931b63b6a0486c6d8c451e435a05b36b511ba58101c7a4521f"
+      "ui-erika-k-append-en.png": "65aa85643ffe7bf0c6946c0dcd64e5e56ce54caa601812a00fca084fe97e7d35",
+      "ui-erika-k-append-ja.png": "5fc9659cda08d101a2406012f481ff77011c98b0d053820e0aff0fc7736206ab",
+      "ui-erika-k-call-en.png": "345a8571c000929f7b4fdbac6816d3d814997c65b77fab5eb876fd1b553329aa",
+      "ui-erika-k-call-ja.png": "24e59032ae36dd0ded3db664b974d2b6cbd887273bf822eb31a4c5844e73392a",
+      "ui-erika-k-main-en.png": "67eae174e7c3e2196deb8efbdfaf4022752cd13131e1441ece35ab465ad62d20",
+      "ui-erika-k-main-ja.png": "f6a3968ce7bf5b267f7d1a79626440ec49232da2228c7f3828f333addc170a77"
     }
   }
 }
