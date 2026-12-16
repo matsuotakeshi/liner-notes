@@ -1,5 +1,6 @@
 """Hosted checks of the privileged jail helper; no jail/SSH/root calls."""
 
+import ast
 import hashlib
 import io
 import json
@@ -204,11 +205,24 @@ class Boundary(unittest.TestCase):
         self.assertIn('StrictHostKeyChecking=yes', workflow)
         self.assertIn('sudo -n /usr/local/libexec/liner-notes-freebsd-upgrade-ci', workflow)
         helper = (ROOT / 'ci/freebsd_upgrade_root.py').read_text()
-        self.assertIn("'vnet', 'persist'", helper)
-        self.assertIn("'allow.mount=0'", helper)
-        self.assertNotIn("'reboot'", helper)
-        self.assertNotIn("'pkg', 'upgrade'", helper)  # only jail executes package changes
+        tree = ast.parse(helper)
+        commands = [
+            [arg.value if isinstance(arg, ast.Constant) else None for arg in node.args]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == 'command'
+        ]
+        jail = [args for args in commands if args[:2] == ['/usr/sbin/jail', '-c']]
+        self.assertTrue(jail)
+        for args in jail:
+            self.assertIn(('vnet', 'persist'), list(zip(args, args[1:])))
+            self.assertIn('allow.mount=0', args)
+        normalized = ast.unparse(tree)
+        self.assertNotIn("'reboot'", normalized)
+        self.assertNotIn("'pkg', 'upgrade'", normalized)  # only jail executes package changes
         fixture = (ROOT / 'ci/freebsd_upgrade_jail.py').read_text()
+        fixture = ast.unparse(ast.parse(fixture))
         self.assertIn("'security.jail.jailed'", fixture)
         self.assertIn("shutil.move(data, '/ci/new-data-retained')", fixture)
 
