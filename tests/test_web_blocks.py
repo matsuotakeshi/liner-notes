@@ -36,7 +36,8 @@ async def run(server):
         assert f'RECEIVED {ident} 65537' in (await a.command(f'FILEPUTBLOCK {ident} 65536 '+enc(data[-1:])))['text']
         assert 'UPLOADED' in (await a.command(f'FILEFINISH {ident}'))['text']
         opened=await b.command(f'FILEOPEN {ident}');ticket=opened['text'].split()[1]
-        fetched=await b.command(f'FILEFETCHBLOCK {ticket} 0');match=re.search(r'DOWNLOADDATA 0 65536 (\S+)',fetched['text']);assert match and base64.b64decode(match[1])==data[:65536]
+        fetched=await b.command(f'FILEFETCHBLOCK {ticket} 0')
+        match=re.search(r'DOWNLOADDATA 0 65536 (\S+)',fetched['text']);assert match and base64.b64decode(match[1])==data[:65536]
         assert 'ERR vault syntax' in (await b.command(f'FILEDONE {ticket} {digest}'))['text']
         await a.command(f'FILEHIDE {ident} CONFIRM')
         assert 'DOWNLOADDATA' not in (await b.command(f'FILEFETCHBLOCK {ticket} 65536'))['text']
