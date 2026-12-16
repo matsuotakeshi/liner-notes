@@ -5,10 +5,14 @@
 #include <stdint.h>
 
 typedef struct {
-    char title[81], body[CONTENT_BODY + 1], undo_title[81], undo_body[CONTENT_BODY + 1];
+    char title[EDITOR_TITLE + 1];
+    char body[CONTENT_BODY + 1];
+    char undo_title[EDITOR_TITLE + 1];
+    char undo_body[CONTENT_BODY + 1];
     int undo;
 } Fixture;
-static Fixture fixture, before;
+static Fixture fixture;
+static Fixture before;
 static EditorDocument d = {fixture.title, fixture.body, fixture.undo_title, fixture.undo_body,
                            &fixture.undo};
 static void reset(void) {
@@ -16,8 +20,9 @@ static void reset(void) {
     strcpy(fixture.title, "original");
 }
 static void clean(const char *s, size_t n) {
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         assert(s[i] == 0);
+    }
 }
 static void reject(EditorOperation op, uint32_t first, uint32_t last, const char *text,
                    EditorOutcome error) {
@@ -35,7 +40,7 @@ static void lines_and_undo(void) {
     assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK && !fixture.undo);
     assert(!strcmp(d.body, "first\r\nmiddle\r\n"));
     clean(d.undo_body, CONTENT_BODY + 1);
-    clean(d.undo_title, 81);
+    clean(d.undo_title, sizeof(fixture.undo_title));
     reject(EDITOR_UNDO, 0, 0, NULL, EDITOR_NO_UNDO);
     assert(editor_apply(&d, EDITOR_REPLACE, 1, 0, "changed") == EDITOR_OK);
     before = fixture;
@@ -61,9 +66,9 @@ static void title_and_clear(void) {
     assert(!memcmp(&fixture, &before, sizeof(fixture)));
     reject(EDITOR_SET_TITLE, 0, 0, "", EDITOR_TITLE_INVALID);
     reject(EDITOR_SET_TITLE, 0, 0, "bad\t", EDITOR_TITLE_INVALID);
-    char too_long[82];
-    memset(too_long, 'a', 81);
-    too_long[81] = 0;
+    char too_long[EDITOR_TITLE + 2];
+    memset(too_long, 'a', EDITOR_TITLE + 1);
+    too_long[EDITOR_TITLE + 1] = 0;
     reject(EDITOR_SET_TITLE, 0, 0, too_long, EDITOR_TITLE_INVALID);
     assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK && !strcmp(d.title, "original") &&
            !strcmp(d.body, "one\r\n"));
@@ -104,8 +109,9 @@ static void bounds_and_capacity(void) {
     assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK &&
            strlen(d.body) == CONTENT_BODY);
     reset();
-    for (size_t i = 0; i < CONTENT_BODY; i += 2)
+    for (size_t i = 0; i < CONTENT_BODY; i += 2) {
         memcpy(d.body + i, "\r\n", 2);
+    }
     assert(editor_inspect(&d, &info) == EDITOR_OK && info.lines == CONTENT_BODY / 2);
     assert(editor_apply(&d, EDITOR_DELETE, 1, CONTENT_BODY / 2, NULL) == EDITOR_OK && !*d.body);
     assert(editor_apply(&d, EDITOR_APPEND_LINE, 0, 0, "日本語") == EDITOR_OK);
