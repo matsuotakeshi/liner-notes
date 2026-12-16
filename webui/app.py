@@ -767,7 +767,8 @@ def create_app(config):
                             return web.json_response({'id':ident,'size':total,'sha256':digest.hexdigest(),'already_committed':True})
                         status['sent']=upload_state['received']
                     else:
-                        result=await session.bridge.exchange(start);match=re.search(r'^UPLOAD (\d+)\r?$',result['text'],re.M)
+                        result=await session.bridge.exchange(start)
+                        match=re.search(r'^UPLOAD (\d+)\r?$',result['text'],re.M)
                         if not match:raise BridgeError(result['text'].strip())
                         ident=int(match[1])
                     status['id']=ident;status['phase']='sending'

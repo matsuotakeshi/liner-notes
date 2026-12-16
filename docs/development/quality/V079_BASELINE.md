@@ -74,7 +74,7 @@ GitHub-hosted の Linux compatibility では共通の範囲判定がビルドを
   MESSAGE・DISPLAY_GUIDE のマクロ取込周辺。前処理後の解析で再確認する。
 - Ruff 10,940件。うち tests/test_web_blocks.py の39行目と webui/app.py の770行目は
   セミコロンに続く match への代入で Ruff の解析が停止する。CPython 3.14.7 の compile は成功。
-  2件は整形成功に含めず、整形前の独立した変更で再試験する。
+  2件は当初の整形成功数に含めない。[工程Cの準備と再試験](V079_FORMAT.md) を参照。
 - clang-format 355件、Ruff format 464件が差分あり。現段階では一括書き換えを行わない。
 
 ## 工程別の判定

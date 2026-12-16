@@ -14,6 +14,7 @@ import zipfile
 
 from c_metrics import measure, new_parser
 from formatting import executable, measure_format
+from format_sources import check_equivalence, formatted
 from scope import C_INPUTS, EXCLUSIONS, build_inputs, classify, inventory
 
 BASE = "6b1cfc71ee8fc246dbc6a823a2e11473c60fc03c"
@@ -171,19 +172,61 @@ def additions(before, after):
             yield key[0], line, key[1]
 
 
+def prepare_reference(original):
+    """Only the fixed historical copy contains these two Ruff parse barriers."""
+    prepared = original.copy()
+    for path, line in (("tests/test_web_blocks.py", 39), ("webui/app.py", 770)):
+        lines = original[path].splitlines(keepends=True)
+        statement = lines[line - 1]
+        if statement.count(b";match=re.search(") != 1:
+            raise ValueError(f"Unexpected reference at {path}:{line}")
+        indent = statement[: len(statement) - len(statement.lstrip())]
+        lines[line - 1] = statement.replace(b";match=", b"\n" + indent + b"match=")
+        result = b"".join(lines)
+        check_equivalence(path, original[path], result, "python")
+        prepared[path] = result
+    return prepared
+
+
+def comparison_reference(prepared, changes, after):
+    """Use exactly one baseline per file. Never pool raw and formatted allowances."""
+    pending = {
+        key[0]
+        for key, _ in after
+        if key[1] in {"clang-format", "ruff-format", "ruff-parse-blocked"}
+    }
+    return prepared | {name: data for name, data in changes.items() if name not in pending}
+
+
 def main():
     dependencies()
-    before = collect(reference(), OUTPUT / "baseline")
+    fixed = reference()
+    collect(fixed, OUTPUT / "baseline")
     expected = json.loads((HERE / "baseline.json").read_text(encoding="utf-8"))
     observed = json.loads((OUTPUT / "baseline/counts.json").read_text(encoding="utf-8"))
     if observed != expected:
         raise ValueError("Baseline changed: inspect scope, versions and diagnostics")
     after = collect(inventory(ROOT), OUTPUT / "candidate")
+    prepared = prepare_reference(fixed)
+    changes = formatted(prepared)
+    reference_files = comparison_reference(prepared, changes, after)
+    before = collect(reference_files, OUTPUT / "comparison")
+    write_table(
+        OUTPUT,
+        "format-reference.csv",
+        "path representation",
+        [
+            (name, "formatted" if reference_files[name] == data else "original")
+            for name, data in sorted(changes.items())
+        ],
+    )
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     (OUTPUT / "revisions.txt").write_text(f"{BASE}\n{revision}\n", encoding="ascii")
     new = list(additions(before, after))
     write_table(OUTPUT, "new.csv", "path line rule", new)
-    print(f"Baseline {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}")
+    print(
+        f"Comparison from {BASE}: {len(before)} diagnostics; current {len(after)}, new {len(new)}"
+    )
     for path, line, code in new[:40]:
         print(f"{path}:{line}: {code}")
     return int(bool(new))
