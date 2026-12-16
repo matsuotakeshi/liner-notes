@@ -1,0 +1,183 @@
+"""Compare behavior against the reviewed pre-format release in private temporary roots."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+from audit import BASE, OUTPUT, ROOT, reference
+from scope import inventory
+
+DRIVER = ROOT / "tests/behavior_capture.py"
+BUILD = ["make", "-j2", "CC=clang", "SQLITE_CFLAGS=", "SQLITE_LIBS=-lsqlite3", "runtime"]
+NUMBER = [
+    "clang",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Isrc",
+    "tests/test_mmm_numbers.c",
+    "src/mmm_input.c",
+    "-o",
+    "numbers",
+]
+
+
+def materialize(directory, files):
+    for name, data in files.items():
+        path = directory / name
+        if not path.resolve().is_relative_to(directory):
+            raise ValueError(f"Unsafe path {name}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def run(root, args):
+    subprocess.run(args, cwd=root, check=True, timeout=300)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def manifest(folder):
+    return {
+        path.relative_to(folder).as_posix(): digest(path.read_bytes())
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+def compare(before, after):
+    """Report only the affected observation, never user text or credentials."""
+    if not before:
+        raise ValueError("No observations")
+    for name in sorted(before.keys() | after.keys()):
+        if before.get(name) != after.get(name):
+            raise ValueError(f"Different or missing observation: {name}")
+
+
+def test_detector():
+    line = b"MENU  \x1b[0m\r\n"
+    for value in (line.replace(b"  ", b" "), line.replace(b"\r", b""), line.replace(b"\x1b", b"")):
+        try:
+            compare({"menu": digest(line)}, {"menu": digest(value)})
+        except ValueError:
+            continue
+        raise AssertionError("Lost significant terminal bytes")
+
+
+def build(root, files):
+    materialize(root, files)
+    test = "tests/test_mmm_numbers.c"
+    shutil.copyfile(ROOT / test, root / test)
+    run(root, BUILD)
+    run(root, NUMBER)
+    run(root, ["./numbers"])
+
+
+def reject_numeric_mutation(root):
+    """Prove that a change to a rejected input's output alone breaks the numeric contract."""
+    src = (root / "src/mmm_input.c").read_bytes()
+    line = b"return end && !*end;"
+    if src.count(line) != 1:
+        raise ValueError("Expected exactly one numeric result in the fixed reference")
+    (root / "changed.c").write_bytes(src.replace(line, b"if(end && *end){ *out=99; } " + line))
+    run(root, ["changed.c" if arg == "src/mmm_input.c" else arg for arg in NUMBER])
+    result = subprocess.run(["./numbers"], cwd=root, capture_output=True, timeout=10)
+    if result.returncode != -signal.SIGABRT or b"value == cases[i].value" not in result.stderr:
+        raise AssertionError("Missing rejection of altered output on failure")
+    print("PASS altered numeric output rejected")
+
+
+def observe(root, seed, output):
+    run(
+        root,
+        [sys.executable, "-B", DRIVER, "capture", seed, root.parent / f"{root.name}-work", output],
+    )
+    result = manifest(output)
+    expected = {".txt": 40, ".bin": 180, ".json": 3}
+    if (
+        len(result) != sum(expected.values())
+        or any(
+            sum(name.endswith(ext) for name in result) != count for ext, count in expected.items()
+        )
+        or digest(b"") in result.values()
+    ):
+        raise ValueError("Missing or empty capture")
+    run(
+        root,
+        [
+            sys.executable,
+            "-B",
+            "tests/test_board_reachability.py",
+            "./runtime",
+            "--display-resources",
+        ],
+    )
+    return result
+
+
+def metadata():
+    commands = {
+        "head": ["git", "rev-parse", "HEAD"],
+        "compiler": ["clang", "--version"],
+        "sqlite": ["pkg-config", "--modversion", "sqlite3"],
+        "openssl": ["pkg-config", "--modversion", "openssl"],
+    }
+    details = {
+        key: subprocess.check_output(command, cwd=ROOT, text=True).splitlines()[0]
+        for key, command in commands.items()
+    }
+    return dict(
+        details,
+        reference=BASE,
+        python=sys.version,
+        build=BUILD,
+        numeric=NUMBER,
+        driver=digest(DRIVER.read_bytes()),
+        clock="UTC",
+        locale="C.UTF-8",
+    )
+
+
+def check_pair(tmp, report):
+    previous, current, seed = (tmp / name for name in ("previous", "current", "seed"))
+    build(previous, reference())
+    reject_numeric_mutation(previous)
+    build(current, inventory(ROOT))
+    run(previous, [sys.executable, "-B", DRIVER, "seed", seed])
+    initial = manifest(seed)
+    for root in (previous, current):
+        print(f"Comparing {root.name}", flush=True)
+        observed = observe(root, seed, tmp / f"{root.name}-output")
+        compare(initial, manifest(seed))
+        report[root.name] = observed
+    compare(report["previous"], report["current"])
+
+
+def main():
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+        raise RuntimeError("Run with assertions enabled")
+    os.environ.update(TZ="UTC", LC_ALL="C.UTF-8")
+    test_detector()
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    report = metadata()
+    report["matched"] = False
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            check_pair(Path(tmp).resolve(), report)
+        report["matched"] = True
+    finally:
+        (OUTPUT / "behavior.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print("PASS 223 identical observations across ten terminal UIs and three storage modes")
+
+
+if __name__ == "__main__":
+    main()

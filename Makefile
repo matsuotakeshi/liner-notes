@@ -226,7 +226,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-terminal-codec
 	rm -f test-display-template test-display-template.exe
-	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
+	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
 	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
@@ -765,6 +765,12 @@ test-mmm-traversal: runtime
 	$(PYTHON) tests/test_mmm_traversal.py ./runtime
 check: test-mmm-traversal
 
+.PHONY: test-mmm-numbers
+test-mmm-numbers: tests/test_mmm_numbers.c src/mmm_input.c src/mmm_input.h src/mmm_notes.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mmm_numbers.c src/mmm_input.c $(LDLIBS) -o test-mmm-numbers
+	./test-mmm-numbers
+check: test-mmm-numbers
+
 .PHONY: test-mmm-input
 test-mmm-input: tests/test_mmm_input.c src/mmm_input.c src/mmm_input.h src/mmm_notes.h src/editor_core.c $(TERMINAL_SOURCES) $(TERMINAL_HEADERS) src/telnet.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mmm_input.c src/mmm_input.c src/editor_core.c $(TERMINAL_SOURCES) src/telnet.c -lcrypto $(LDLIBS) $(ICONV_LIBS) -o test-mmm-input
@@ -866,3 +872,8 @@ test-terminal-charset: runtime
 quality-baseline:
 	$(PYTHON) -B scripts/quality/test_quality.py
 	$(PYTHON) -B scripts/quality/audit.py
+
+.PHONY: behavior-check
+behavior-check:
+	$(PYTHON) -B scripts/quality/check_boundaries.py
+	$(PYTHON) -B scripts/quality/check_behavior.py

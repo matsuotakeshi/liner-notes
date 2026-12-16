@@ -254,6 +254,10 @@ jobs:
       - name: Compare maintained code with the verified baseline
         run: |
           make quality-baseline PYTHON="$RUNNER_TEMP/quality/bin/python"
+      - name: Check formatted boundary fixtures and compare runtime behavior
+        run: |
+          ulimit -c 0
+          make behavior-check PYTHON="$RUNNER_TEMP/quality/bin/python"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

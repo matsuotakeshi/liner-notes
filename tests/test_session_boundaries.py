@@ -18,10 +18,22 @@ PRIVATE_HEADERS = {
 } | {p.name for pattern in ('*_repository.h', '*_store.h') for p in SRC.glob(pattern)}
 LIFECYCLE = {'session.c', 'session_ui.c'}
 
+def tokens(text):
+    """Normalize C token spacing only. Never apply to terminal output or literals."""
+    words = re.findall(r"\w+|->|==|!=|[^\s]", code(text))
+    return " ".join(words)
+
+
+def included_headers(text, quoted_only=False):
+    opening = '"' if quoted_only else '["<]'
+    names = re.findall(r'^\s*#\s*include\s*' + opening + r'([^>"]+)[>"]', text, re.M)
+    return [Path(name).as_posix() for name in names]
+
+
 @lru_cache(maxsize=None)
 def includes(path):
-    return re.findall(r'^\s*#\s*include\s*["<]([^>"]+)[>"]',
-                      path.read_text(encoding='utf-8'), re.M)
+    return included_headers(path.read_text(encoding="utf-8"))
+
 
 def reachable(unit):
     paths, pending = {}, [(unit.name,)]
@@ -34,15 +46,36 @@ def reachable(unit):
                     pending.append(paths[name])
     return paths
 
+def make_lines():
+    """Join continued source lists, prerequisites and recipes before checking words."""
+    make = (ROOT / "Makefile").read_text(encoding="utf-8")
+    return re.sub(r"\\\n[ \t]*", " ", make).splitlines()
+
+
 def session_units():
-    make = (ROOT / 'Makefile').read_text(encoding='utf-8')
-    return [ROOT / name for name in
-            re.search(r'^SESSION_SOURCES= (.+)$', make, re.M).group(1).split()]
+    lists = [
+        match[1].split()
+        for line in make_lines()
+        if (match := re.match(r"^SESSION_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
+    ]
+    if len(lists) != 1 or not lists[0]:
+        raise AssertionError("Expected one nonempty SESSION_SOURCES assignment")
+    return [ROOT / name for name in lists[0]]
+
+
+def compile_recipe(target):
+    for line in make_lines():
+        if not line.startswith("\t"):
+            continue
+        words = line.split("#", 1)[0].split()
+        if words and words[0] == "$(CC)" and ("-o", target) in zip(words, words[1:]):
+            return words
+    raise AssertionError(f"Missing compile recipe for {target}")
+
 
 class SessionBoundaries(unittest.TestCase):
     def test_all_adapters_are_separate_build_inputs(self):
-        make = (ROOT/'Makefile').read_text(encoding='utf-8')
-        sources = re.search(r'^SESSION_SOURCES= (.+)$', make, re.M).group(1).split()
+        sources = [path.relative_to(ROOT).as_posix() for path in session_units()]
         expected = {'src/session.c'} | {
             p.relative_to(ROOT).as_posix() for p in SRC.glob('session_*.c')
             if not p.name.endswith('_core.c')
@@ -53,10 +86,13 @@ class SessionBoundaries(unittest.TestCase):
         self.assertEqual(set(sources), expected)
         self.assertEqual(len(sources),len(set(sources)))
         for target in ('runtime', 'test-adapters'):
-            rule = next(line for line in make.splitlines() if line.startswith(target+':') and '$(SESSION_SOURCES)' in line)
-            self.assertIn('$(SESSION_SOURCES)', rule)
-            recipe = next(line for line in make.splitlines() if line.startswith('\t$(CC)') and ' -o '+target in line)
-            self.assertIn('$(SESSION_SOURCES)', recipe)
+            prerequisites = [
+                line.split("#", 1)[0].partition(":")[2].split()
+                for line in make_lines()
+                if re.match(rf"^{re.escape(target)}\s*:", line)
+            ]
+            self.assertTrue(any("$(SESSION_SOURCES)" in rule for rule in prerequisites), target)
+            self.assertIn("$(SESSION_SOURCES)", compile_recipe(target))
         for name in sources:
             text = (ROOT/name).read_text(encoding='utf-8')
             self.assertFalse(re.search(r'^\s*#\s*include\s+"[^"]+\.(?:c|inc)"',text,re.M),name)
@@ -107,7 +143,7 @@ class SessionBoundaries(unittest.TestCase):
         for p in (ROOT/'src').glob('*'):
             if p.suffix not in ('.h','.c','.inc'):continue
             text = p.read_text(encoding='utf-8')
-            if '#include "session_internal.h"' in text:
+            if "session_internal.h" in included_headers(text):
                 self.assertTrue(p.name=='session.c' or (p.name.startswith('session_') and not p.name.endswith('_core.c')),p.name)
             if p.name!='session.c' and (p.name.startswith('session_') and p.suffix=='.c'):
                 self.assertNotRegex(code(text),r'\bboard_submit\s*\(')
@@ -116,72 +152,86 @@ class SessionBoundaries(unittest.TestCase):
     def test_core_policy_has_no_adapter_or_io_dependencies(self):
         for name in ('session_policy_core.c','session_policy_core.h'):
             text=(ROOT/'src'/name).read_text(encoding='utf-8')
-            quoted=re.findall(r'#include "([^"]+)"',text)
+            quoted = included_headers(text, quoted_only=True)
             self.assertTrue(set(quoted)<= {'session_policy_core.h'},name)
             self.assertNotRegex(code(text),r'\b(?:Session|BoardRequest|Ui|socket|connect|fopen|sqlite3_open|board_submit)\b')
 
     def test_control_effects_do_not_parse_display_payload(self):
         for p in (ROOT/'src').glob('session*.c'):
             text=p.read_text(encoding='utf-8')
-            self.assertNotRegex(text,r'(?:strn?cmp|strstr|sscanf|check_traversal_response|list_continuation_parse|batch_response_ids|vault_children_response)\([^;\n]*completion->text')
+            self.assertNotRegex(
+                tokens(text),
+                r"\b(?:strn?cmp|strstr|sscanf|check_traversal_response|list_continuation_parse|"
+                r"batch_response_ids|vault_children_response) \([^;]*\bcompletion -> text\b",
+                p.name,
+            )
 
     def test_operation_boundary_is_ui_independent(self):
         for name in ('session_core.h','session_core.c'):
             text=(ROOT/'src'/name).read_text(encoding='utf-8')
-            self.assertNotRegex(text,r'#include "(?:ui|session|session_state|session_internal)\.h"')
+            self.assertFalse(
+                {"ui.h", "session.h", "session_state.h", "session_internal.h"}
+                .intersection(included_headers(text))
+            )
             self.assertNotRegex(code(text),r'\b(?:Session|Ui|ui_format|session_line|board_submit)\b')
         text=(ROOT/'src/session.h').read_text(encoding='utf-8')
-        self.assertIn('SessionCore core;',text)
+        self.assertIn(tokens("SessionCore core;"), tokens(text))
         self.assertNotIn('session_state.h',text)
-        self.assertNotIn('SessionAuth auth;',text)
-        self.assertNotIn('SessionEditor editor;',text)
-        self.assertIn('SessionUiBinding ui_binding;',text)
+        self.assertNotIn(tokens("SessionAuth auth;"), tokens(text))
+        self.assertNotIn(tokens("SessionEditor editor;"), tokens(text))
+        self.assertIn(tokens("SessionUiBinding ui_binding;"), tokens(text))
         state=(ROOT/'src/session_state.h').read_text(encoding='utf-8')
-        self.assertIn('SessionAuth auth;',state)
-        self.assertIn('SessionEditor editor;',state)
+        self.assertIn(tokens("SessionAuth auth;"), tokens(state))
+        self.assertIn(tokens("SessionEditor editor;"), tokens(state))
         self.assertNotIn('union',code(text))
 
     def test_core_contract_does_not_expose_worker_lifecycle(self):
         header=(ROOT/'src/session_core.h').read_text(encoding='utf-8')
-        self.assertNotIn('#include "board.h"',header)
-        self.assertIn('#include "operation.h"',header)
+        self.assertNotIn("board.h", included_headers(header))
+        self.assertIn("operation.h", included_headers(header))
         contract=(ROOT/'src/operation.h').read_text(encoding='utf-8')
         self.assertNotRegex(code(contract),r'\bboard_(?:start|stop|submit|poll)\b')
         for p in (ROOT/'src').glob('session*.c'):
             if p.name=='session_core.c':continue
             text=code(p.read_text(encoding='utf-8'))
-            self.assertNotRegex(text,r'->core\.(?:user|user_epoch|board|current|member_level|admin|sigop|pending)\s*=(?!=)',p.name)
-            self.assertNotRegex(text,r'->core\.(?:board_grants|vault_grants)\[[^]]+\]\s*=',p.name)
+            self.assertNotRegex(
+                text,
+                r"->\s*core\s*\.\s*(?:user|user_epoch|board|current|member_level|admin|sigop|pending)"
+                r"\s*=(?!=)",
+                p.name,
+            )
+            self.assertNotRegex(
+                text, r"->\s*core\s*\.\s*(?:board_grants|vault_grants)\s*\[[^]]+\]\s*=(?!=)", p.name
+            )
 
     def test_ui_result_dispatch_is_after_core_receive(self):
-        dispatcher=(ROOT/'src/session_ui.c').read_text(encoding='utf-8').split('void session_result(',1)[1].split('void session_impl_emit(',1)[0]
-        self.assertLess(dispatcher.index('session_core_matches'),dispatcher.index('->keep_position'))
-        self.assertLess(dispatcher.index('session_core_receive'),dispatcher.index('->result(s,'))
+        source = tokens((SRC / "session_ui.c").read_text(encoding="utf-8"))
+        dispatcher = source.split("void session_result (", 1)[1].split("void session_impl_emit (", 1)[0]
+        self.assertLess(dispatcher.index("session_core_matches"), dispatcher.index("-> keep_position"))
+        self.assertLess(dispatcher.index("session_core_receive"), dispatcher.index("-> result ( s ,"))
         for p in (ROOT/'src').glob('session*.c'):
             if p.name in ('session_core.c','session_ui.c'):continue
             self.assertNotRegex(code(p.read_text(encoding='utf-8')),r'\bsession_core_(?:complete|complete_mode|receive)\s*\(',p.name)
         session=(ROOT/'src/session.c').read_text(encoding='utf-8')
-        self.assertIn('s->ui_binding.active->line(s,line,size)',session)
+        self.assertIn(tokens("s->ui_binding.active->line(s,line,size)"), tokens(session))
         self.assertNotIn('session_impl_normalize_command',session)
-        make=(ROOT/'Makefile').read_text(encoding='utf-8')
-        recipe=next(line for line in make.splitlines() if line.startswith('\t$(CC)') and ' -o test-adapters' in line)
-        self.assertIn('tests/test_session_ui.c',recipe)
+        self.assertIn("tests/test_session_ui.c", compile_recipe("test-adapters"))
 
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
         for name in ('runtime.c','session.c','session_ui.c'):
             text=code((ROOT/'src'/name).read_text(encoding='utf-8'))
             self.assertNotRegex(text,r'\brtbbs(?:_const)?\s*\(',name)
-            self.assertNotRegex(text,r'(?:->|\.)(?:presentation|conversation|editor|reading|mail_state|files)\b',name)
+            self.assertNotRegex(text,r'(?:->|\.)\s*(?:presentation|conversation|editor|reading|mail_state|files)\b',name)
             self.assertNotRegex(text,r'\bui_(?:text|format|prompt)\s*\(',name)
         # Both registration and room entry use the common event router.
         for name in ('session_ui.c','session_chat.c'):
             text=(ROOT/'src'/name).read_text(encoding='utf-8')
-            self.assertNotIn(',session_impl_chat_event,s,',text)
-            self.assertIn('session_chat_event,s,',text)
+            self.assertNotIn(", session_impl_chat_event , s ,", tokens(text))
+            self.assertIn("session_chat_event , s ,", tokens(text))
 
     def test_worker_audit_does_not_infer_events_from_display(self):
         text=(ROOT/'src/board.c').read_text(encoding='utf-8')
-        self.assertNotRegex(text,r'(?:strn?cmp|strstr|sscanf)\(rs->text')
-        self.assertIn('rs->feedback.article_access',text)
+        self.assertNotRegex(tokens(text), r"\b(?:strn?cmp|strstr|sscanf) \( rs -> text\b")
+        self.assertIn("rs -> feedback . article_access", tokens(text))
 
 if __name__=='__main__':unittest.main()
