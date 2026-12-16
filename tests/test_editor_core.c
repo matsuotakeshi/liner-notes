@@ -177,7 +177,72 @@ static void blank_lines_are_one_edit(void) {
     assert(editor_remove_blank_lines(&d) == EDITOR_INVALID && !strcmp(d.body, "bad\n"));
 }
 
+static void operation_precedence(void) {
+    reset();
+    strcpy(d.body, "first\r\nsecond\r\n");
+    assert(editor_apply(&d, EDITOR_SET_TITLE, 0, 0, "changed") == EDITOR_OK);
+    reject(EDITOR_INSERT, 4, 0, NULL, EDITOR_LINE);
+    reject(EDITOR_REPLACE, 0, 0, "\t", EDITOR_LINE);
+    reject(EDITOR_QUOTE, 2, UINT32_MAX, NULL, EDITOR_LINE);
+    reject(EDITOR_APPEND_BLOCK, 0, 0, NULL, EDITOR_INVALID);
+    reject((EditorOperation)99, 1, 1, "line", EDITOR_INVALID);
+    assert(editor_apply(&d, EDITOR_REPLACE, 2, UINT32_MAX, "last") == EDITOR_OK);
+    assert(!strcmp(d.body, "first\r\nlast\r\n"));
+    assert(editor_apply(&d, EDITOR_APPEND_LINE, UINT32_MAX, 1, "") == EDITOR_OK);
+    assert(!strcmp(d.body, "first\r\nlast\r\n\r\n"));
+
+    /* Undo validates the saved copy even when the live body is not readable. */
+    strcpy(d.body, "broken\n");
+    reject(EDITOR_SET_TITLE, 0, 0, NULL, EDITOR_INVALID);
+    assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
+    assert(!strcmp(d.body, "first\r\nlast\r\n"));
+    assert(!strcmp(d.title, "changed") && !fixture.undo);
+    clean(d.undo_body, sizeof(fixture.undo_body));
+    clean(d.undo_title, sizeof(fixture.undo_title));
+}
+
+static void import_and_quote_limits(void) {
+    reset();
+    memset(d.body, 'a', CONTENT_BODY - 4);
+    memcpy(d.body + CONTENT_BODY - 4, "\r\n", 3);
+    reject(EDITOR_APPEND_BLOCK, 0, 0, "bad", EDITOR_LIMIT);
+    assert(editor_apply(&d, EDITOR_QUOTE, 1, 1, NULL) == EDITOR_OK);
+    assert(strlen(d.body) == CONTENT_BODY && !strncmp(d.body, "> ", 2));
+    assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
+    assert(editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, "\r\n") == EDITOR_OK);
+    assert(strlen(d.body) == CONTENT_BODY);
+    /* A valid empty import replaces the saved edit, unlike an identical replacement. */
+    assert(editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, "") == EDITOR_OK);
+    assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
+    assert(strlen(d.body) == CONTENT_BODY);
+    reject(EDITOR_UNDO, 0, 0, NULL, EDITOR_NO_UNDO);
+}
+
+static void transform_rollback(void) {
+    reset();
+    strcpy(d.body, "a\r\naba\r\na\r\n");
+    assert(editor_apply(&d, EDITOR_SET_TITLE, 0, 0, "new") == EDITOR_OK);
+    before = fixture;
+    assert(editor_transform(&d, 0, 1, 0, "", NULL) == EDITOR_LINE);
+    assert(editor_transform(&d, 1, 2, 0, "a", NULL) == EDITOR_CONTROL);
+    assert(editor_transform(&d, 1, 3, 0, "x", "y") == EDITOR_OK);
+    static char large[CONTENT_BODY + 1];
+    memset(large, 'z', CONTENT_BODY);
+    assert(editor_transform(&d, 2, 2, 0, "a", large) == EDITOR_LIMIT);
+    assert(!memcmp(&before, &fixture, sizeof(fixture)));
+    assert(editor_transform(&d, 2, 2, 1, "a", "abc") == EDITOR_OK);
+    assert(!strcmp(d.body, "abc\r\naba\r\nabc\r\n"));
+    assert(editor_apply(&d, EDITOR_UNDO, 0, 0, NULL) == EDITOR_OK);
+    assert(!strcmp(d.body, "a\r\naba\r\na\r\n"));
+    assert(editor_transform(&d, 2, 2, 1, NULL, NULL) == EDITOR_OK);
+    assert(!strcmp(d.body, "aba\r\n"));
+    clean(d.body + 5, sizeof(fixture.body) - 5);
+}
+
 int main(void) {
+    operation_precedence();
+    import_and_quote_limits();
+    transform_rollback();
     blank_lines_are_one_edit();
     lines_and_undo();
     title_and_clear();
@@ -185,7 +250,6 @@ int main(void) {
     bounds_and_capacity();
     spans_and_search();
     malformed_and_isolation();
-    puts(
-        "PASS: 6 editor Core groups (mutation/undo, title/clear, quote/import, capacity, search, isolation)");
+    puts("PASS: editor Core (edits, ranges, undo, capacity, search, isolation, rollback)");
     return 0;
 }

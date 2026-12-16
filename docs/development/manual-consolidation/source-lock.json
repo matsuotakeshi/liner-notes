@@ -252,7 +252,7 @@
   "src/editor_view.c": "ced264462447c81761f9bf6173effca1cea306fb740d754cb664a733708e0306",
   "src/editor_view.h": "f5f2a884f50242b073c8c5102a02d930fc00ba916a7137048fcc0fb60945190a",
   "tests/test_editor_interface.c": "c7704abb4b5f349d6ffa0e212d886988f8bcf9e1a2cbc546ddad061cd1097eaa",
-  "tests/test_editor_core.c": "74ada4e50270d9c73dbc173bec87e2637eecbae78b9f864201d54849aaf9b99a",
+  "tests/test_editor_core.c": "5189761da4fd59913a220d634c0827874a7cdc389e770a3c09dfc89578974535",
   "src/batch_core.c": "bfb68edff0c90d318be319b4a0fe2760b9dd5e568e7a697df684015f28e771a9",
   "src/batch_core.h": "6b150a481551caf41751c29d85ac81778f48f64f4f07c4eca68a36278fe8335e",
   "src/batch_protocol.c": "c0877f7c62023d9e7cdb5f446ed151bfb37c0387231de2a293fc53df234dfa7b",
