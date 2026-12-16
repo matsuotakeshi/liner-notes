@@ -871,9 +871,18 @@ test-terminal-charset: runtime
 .PHONY: quality-baseline
 quality-baseline:
 	$(PYTHON) -B scripts/quality/test_quality.py
+	$(PYTHON) -B scripts/quality/test_format_sources.py
 	$(PYTHON) -B scripts/quality/audit.py
 
 .PHONY: behavior-check
 behavior-check:
 	$(PYTHON) -B scripts/quality/check_boundaries.py
 	$(PYTHON) -B scripts/quality/check_behavior.py
+
+# Explicit development commands. Compare in scratch space before touching tracked files.
+.PHONY: format format-check
+format:
+	$(PYTHON) -B scripts/quality/format_sources.py --write
+
+format-check:
+	$(PYTHON) -B scripts/quality/format_sources.py
