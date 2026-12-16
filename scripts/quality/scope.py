@@ -67,6 +67,7 @@ def classify(path, first_line):
         ".clang-format-ignore",
         ".gitattributes",
         ".gitignore",
+        ".git-blame-ignore-revs",
         ".github/ssh/production_config",
         ".github/ssh/production_known_hosts",
         "LICENSE",
