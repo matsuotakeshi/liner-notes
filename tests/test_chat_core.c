@@ -11,16 +11,21 @@ typedef struct {
 typedef struct {
     ChatEvent last;
     unsigned writes;
-    int fail, enabled;
+    int fail;
+    int enabled;
     Sink *observe;
     unsigned before;
 } Store;
-static ChatCore first, second;
-static Sink alice, bob, carol;
+static ChatCore first;
+static ChatCore second;
+static Sink alice;
+static Sink bob;
+static Sink carol;
 static int notify(void *context, const ChatEvent *event) {
     Sink *sink = context;
-    if (sink->reject)
+    if (sink->reject) {
         return 0;
+    }
     assert(sink->count < 512);
     sink->events[sink->count++] = *event;
     return 1;
@@ -28,8 +33,9 @@ static int notify(void *context, const ChatEvent *event) {
 static int save(void *context, const ChatEvent *event) {
     Store *store = context;
     assert(event->kind == 'S');
-    if (store->observe)
+    if (store->observe) {
         assert(store->observe->count == store->before); /* durable before delivery */
+    }
     store->writes++;
     store->last = *event;
     return !store->fail;
@@ -151,8 +157,9 @@ static void privacy_and_preferences(void) {
     assert(store.writes == 1);
     assert(chat_core_private(&first, 1, 2, "private shares rate", 2600) == -1);
     assert(chat_core_private(&first, 2, 1, "independent sender", 2600) == 1);
-    for (unsigned i = 0; i < first.history_count; i++)
+    for (unsigned i = 0; i < first.history_count; i++) {
         assert(first.history[i].kind != 'I' && first.history[i].kind != 'O');
+    }
     chat_core_leave(&first, 1);
     assert(chat_core_target(&first, 1, 2)); /* outside room still registered */
     chat_core_disconnect(&first, 2);
@@ -185,18 +192,17 @@ static void presence_and_call(void) {
     assert(alice.count == 1 && alice.events[0].kind == 'X');
 }
 static void presence_snapshots(void) {
-    ChatCore core = {0};
+    reset();
     ChatPreferences prefs = {0};
-    Sink a = {0}, b = {0};
-    assert(chat_core_join(&core, 7, 1, "alice", "Alice", notify, &a));
-    assert(chat_core_register(&core, 9, 2, "bob", "Bob", notify, &b, &prefs));
-    assert(chat_core_memo(&core, 9, "memo"));
+    assert(chat_core_join(&first, 7, 1, "alice", "Alice", notify, &alice));
+    assert(chat_core_register(&first, 9, 2, "bob", "Bob", notify, &bob, &prefs));
+    assert(chat_core_memo(&first, 9, "memo"));
     ChatPresence presence;
-    assert(!chat_core_presence(&core, 7, 2, 0, &presence) && !presence.count);
-    assert(!chat_core_presence(&core, 9, 2, 1, &presence) && !presence.count);
-    assert(chat_core_presence(&core, 7, 1, 1, &presence) && presence.count == 1);
+    assert(!chat_core_presence(&first, 7, 2, 0, &presence) && !presence.count);
+    assert(!chat_core_presence(&first, 9, 2, 1, &presence) && !presence.count);
+    assert(chat_core_presence(&first, 7, 1, 1, &presence) && presence.count == 1);
     assert(presence.rows[0].connection == 7 && !strcmp(presence.rows[0].login, "alice"));
-    assert(chat_core_presence(&core, 7, 1, 0, &presence) && presence.count == 2);
+    assert(chat_core_presence(&first, 7, 1, 0, &presence) && presence.count == 2);
     assert(!strcmp(presence.rows[1].memo, "memo"));
 }
 
