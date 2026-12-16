@@ -37,3 +37,5 @@
 /test-storage-relations.exe
 /test-storage-normalized
 /test-storage-normalized.exe
+
+/scripts/quality/web/node_modules/
