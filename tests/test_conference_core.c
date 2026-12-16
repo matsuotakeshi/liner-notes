@@ -30,11 +30,104 @@ static ConferenceReply request(sqlite3 *db, uint32_t user, ConferenceAction acti
     return out;
 }
 
-int main(void) {
+static sqlite3 *open_database(void) {
     sqlite3 *db = NULL;
     assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
     assert(sqlite3_exec(db, "PRAGMA foreign_keys=ON", NULL, NULL, NULL) == SQLITE_OK);
     assert(conference_schema(db) && conference_schema(db));
+    return db;
+}
+
+static void page_boundaries(void) {
+    sqlite3 *db = open_database();
+    for (unsigned i = 2; i <= CONFERENCE_PAGE; i++) {
+        request(db, 1, CONFERENCE_CREATE, i, 0, "Room", CONFERENCE_OK);
+    }
+    ConferenceReply page = request(db, 1, CONFERENCE_LIST, 0, 0, NULL, CONFERENCE_OK);
+    assert(page.count == CONFERENCE_PAGE && !page.next && !page.position);
+    request(db, 1, CONFERENCE_CREATE, CONFERENCE_ROOMS, 0, "Last", CONFERENCE_OK);
+    page = request(db, 1, CONFERENCE_LIST, 0, 0, NULL, CONFERENCE_OK);
+    assert(page.count == CONFERENCE_PAGE && page.next == CONFERENCE_PAGE && !page.position);
+    page = request(db, 1, CONFERENCE_LIST, 0, page.next, NULL, CONFERENCE_OK);
+    assert(page.count == 1 && page.rows.rooms[0].id == CONFERENCE_ROOMS && !page.next);
+
+    for (unsigned i = 1; i <= CONFERENCE_PAGE + 2; i++) {
+        request(db, 2, TOPIC_POST, 0, 0, "Entry", CONFERENCE_OK);
+    }
+    request(db, 2, TOPIC_DELETE, 0, 2, NULL, CONFERENCE_OK);
+    page = request(db, 1, TOPIC_REVERSE, 0, 0, NULL, CONFERENCE_OK);
+    assert(page.count == CONFERENCE_PAGE && page.position == 3 && page.next == 3);
+    for (unsigned i = 0; i < page.count; i++) {
+        const ConferenceLine *line = &page.rows.lines[i];
+        assert(line->id == CONFERENCE_PAGE + 2 - i && line->room == 0 && line->user == 2);
+        assert(!strcmp(line->name, "Bob") && !strcmp(line->text, "Entry"));
+    }
+    page = request(db, 1, TOPIC_REVERSE, 0, page.next, NULL, CONFERENCE_OK);
+    assert(page.count == 1 && page.position == 1 && !page.next);
+    page = request(db, 1, TOPIC_UNREAD, 0, 0, NULL, CONFERENCE_OK);
+    assert(page.count == CONFERENCE_PAGE && page.next == CONFERENCE_PAGE + 1);
+    request(db, 1, TOPIC_SEEN, 0, 2, NULL, CONFERENCE_OK);
+    page = request(db, 1, TOPIC_UNREAD, 0, 0, NULL, CONFERENCE_OK);
+    assert(page.count == CONFERENCE_PAGE && page.rows.lines[0].id == 3 && !page.next);
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
+static void page_failure(sqlite3 *db, ConferenceAction action, uint32_t room) {
+    ConferenceReply page = request(db, 1, action, room, 0, NULL, CONFERENCE_STORAGE);
+    assert(!page.room && !page.rows.lines[0].id && !page.rows.lines[0].text[0]);
+    assert(sqlite3_next_stmt(db, NULL) == NULL);
+}
+
+static void partial_pages_are_discarded(void) {
+    sqlite3 *db = open_database();
+    request(db, 1, TOPIC_POST, 0, 0, "valid", CONFERENCE_OK);
+    request(db, 1, CONFERENCE_POST, 1, 0, "valid", CONFERENCE_OK);
+    assert(sqlite3_exec(db,
+                        "INSERT INTO topic_lines VALUES(2,1,'Alice',0,' ',0);"
+                        "INSERT INTO conference_lines VALUES(2,1,1,'Alice',0,' ');"
+                        "INSERT INTO conference_rooms VALUES(2,' ');",
+                        NULL, NULL, NULL) == SQLITE_OK);
+    page_failure(db, TOPIC_HISTORY, 0);
+    page_failure(db, CONFERENCE_HISTORY, 1);
+    ConferenceReply rooms = request(db, 1, CONFERENCE_LIST, 0, 0, NULL, CONFERENCE_STORAGE);
+    assert(!rooms.rows.rooms[0].id && !rooms.rows.rooms[0].title[0]);
+    assert(sqlite3_next_stmt(db, NULL) == NULL);
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
+static ConferenceStatus blank_name(void *context, const ConferenceActor *actor,
+                                   ConferenceIdentity *out) {
+    ConferenceStatus status = identity(context, actor, out);
+    out->name[0] = 0;
+    return status;
+}
+
+static void validation_order(void) {
+    sqlite3 *db = open_database();
+    ConferenceActor actor = {41, 2, 1, 3};
+    ConferenceReply reply;
+    ConferenceRequest post = {.action = CONFERENCE_POST, .room = 1};
+    assert(conference_run(db, blank_name, NULL, &actor, &post, &reply) == CONFERENCE_STORAGE);
+    post.action = TOPIC_POST;
+    post.room = 0;
+    assert(conference_run(db, blank_name, NULL, &actor, &post, &reply) == CONFERENCE_INVALID);
+    strcpy(post.text, "valid");
+    assert(conference_run(db, blank_name, NULL, &actor, &post, &reply) == CONFERENCE_STORAGE);
+    request(NULL, 3, TOPIC_HISTORY, 1, 0, NULL, CONFERENCE_DENIED);
+    request(NULL, 1, TOPIC_HISTORY, 1, 0, NULL, CONFERENCE_STORAGE);
+    request(db, 1, TOPIC_HISTORY, 1, 0, NULL, CONFERENCE_INVALID);
+    request(db, 1, CONFERENCE_SEEN, 1, 0, NULL, CONFERENCE_INVALID);
+    request(db, 1, TOPIC_SEEN, 0, 0, NULL, CONFERENCE_INVALID);
+    request(db, 1, TOPIC_SEEN, 0, CONFERENCE_LAST_ID, NULL, CONFERENCE_MISSING);
+    request(db, 1, CONFERENCE_UNREAD, 0, CONFERENCE_LAST_ID + 1, NULL, CONFERENCE_INVALID);
+    assert(sqlite3_close(db) == SQLITE_OK);
+}
+
+int main(void) {
+    page_boundaries();
+    partial_pages_are_discarded();
+    validation_order();
+    sqlite3 *db = open_database();
     assert(request(db, 1, CONFERENCE_LIST, 0, 0, NULL, CONFERENCE_OK).count == 1);
     request(db, 0, CONFERENCE_LIST, 0, 0, NULL, CONFERENCE_LOGIN);
     request(db, 3, CONFERENCE_UNREAD, 0, 0, NULL, CONFERENCE_DENIED);
