@@ -225,7 +225,131 @@ static void bound_telegram(void) {
     assert(carol.count == 1 && !strcmp(carol.events[0].text, "deliver"));
 }
 
+static void text_boundaries(void) {
+    static const char *const valid[] = {" ",
+                                        "~",
+                                        "\xc2\xa0",
+                                        "\xdf\xbf",
+                                        "\xe0\xa0\x80",
+                                        "\xed\x9f\xbf",
+                                        "\xee\x80\x80",
+                                        "\xf0\x90\x80\x80",
+                                        "\xf4\x8f\xbf\xbf",
+                                        "a日本語"};
+    static const char *const invalid[] = {"",
+                                          "\x1f",
+                                          "\x7f",
+                                          "\xc2\x80",
+                                          "\xc2\x9f",
+                                          "\x80",
+                                          "\xc0\xaf",
+                                          "\xc1\xbf",
+                                          "\xc2",
+                                          "\xe0\x9f\xbf",
+                                          "\xed\xa0\x80",
+                                          "\xed\xbf\xbf",
+                                          "\xef\xbf",
+                                          "\xf0\x8f\xbf\xbf",
+                                          "\xf0\x90\x80",
+                                          "\xf4\x90\x80\x80",
+                                          "\xf5\x80\x80\x80",
+                                          "a\xe1\x80!",
+                                          "\xf0\x90!\x80",
+                                          "ok\x1b"};
+    for (size_t i = 0; i < sizeof(valid) / sizeof(valid[0]); i++) {
+        assert(chat_core_text_valid(valid[i]));
+    }
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(!chat_core_text_valid(invalid[i]));
+    }
+    char text[CHAT_TEXT + 2];
+    memset(text, 'a', sizeof(text));
+    memcpy(text + CHAT_TEXT - 3, "語", 4);
+    assert(chat_core_text_valid(text));
+    text[CHAT_TEXT] = 'b';
+    text[CHAT_TEXT + 1] = 0;
+    assert(!chat_core_text_valid(text));
+}
+
+static void last_leave_and_replay(void) {
+    reset();
+    Store store = {.enabled = 1};
+    first.persistence = (ChatPersistence){&store, save, enabled};
+    ChatPreferences prefs = {0};
+    assert(chat_core_register(&first, 3, 3, "carol", "Carol", notify, &carol, &prefs));
+    assert(chat_core_join(&first, 1, 1, "alice", "Alice", notify, &alice));
+    assert(chat_core_say(&first, 1, "first", 0) == 1);
+    assert(chat_core_mute(&first, 3, "alice", 1));
+    prefs.revision = 1;
+    strcpy(prefs.muted[0], "alice");
+    assert(chat_core_join_config(&first, 3, 3, "carol", "Carol", notify, &carol, &prefs));
+    assert(carol.count == 2 && carol.events[0].kind == 'J' && carol.events[0].replay);
+    assert(carol.events[1].kind == 'J' && !carol.events[1].replay);
+    assert(chat_core_say(&first, 1, "second", 500) == 1 && carol.count == 2);
+    chat_core_leave(&first, 1);
+    assert(first.history_count == 5 && carol.count == 3 && carol.events[2].kind == 'L');
+    assert(!chat_core_target(&first, 3, 1));
+    chat_core_leave(&first, 3);
+    assert(carol.count == 4 && carol.events[3].kind == 'L');
+    assert(first.history_count == 2 && store.writes == 2);
+    assert(!strcmp(first.history[0].text, "first") && !strcmp(first.history[1].text, "second"));
+    for (unsigned i = first.history_count; i < CHAT_HISTORY; i++) {
+        assert(!first.history[i].kind && !first.history[i].text[0]);
+    }
+    assert(chat_core_join(&first, 2, 2, "bob", "Bob", notify, &bob));
+    assert(chat_core_target(&first, 2, 3));
+    assert(bob.count == 3 && bob.events[0].replay && bob.events[1].replay);
+    assert(!strcmp(bob.events[0].text, "first") && !strcmp(bob.events[1].text, "second"));
+    store.enabled = 0;
+    chat_core_disconnect(&first, 2);
+    assert(!first.history_count && carol.count == 5 && carol.events[4].kind == 'L');
+}
+
+static void live_history_capacity(void) {
+    reset();
+    assert(chat_core_join(&first, 1, 1, "alice", "Alice", notify, &alice));
+    for (unsigned i = 0; i < CHAT_HISTORY + 2; i++) {
+        char text[32];
+        snprintf(text, sizeof(text), "%u", i);
+        assert(chat_core_say(&first, 1, text, 500u * i) == 1);
+    }
+    assert(first.history_count == CHAT_HISTORY && !strcmp(first.history[0].text, "2"));
+    assert(chat_core_join(&first, 2, 2, "bob", "Bob", notify, &bob));
+    assert(bob.count == CHAT_HISTORY + 1 && bob.events[CHAT_HISTORY].kind == 'J');
+    for (unsigned i = 0; i < CHAT_HISTORY; i++) {
+        char expected[32];
+        snprintf(expected, sizeof(expected), "%u", i + 2);
+        assert(bob.events[i].kind == 'S' && bob.events[i].replay);
+        assert(!strcmp(bob.events[i].text, expected));
+    }
+}
+
+static void delivery_precedence(void) {
+    reset();
+    assert(chat_core_join(&first, 1, 1, "alice", "Alice", notify, &alice));
+    assert(chat_core_join(&first, 2, 2, "bob", "Bob", notify, &bob));
+    uint64_t generation = chat_core_target_generation(&first, 1, 2);
+    assert(generation);
+    assert(chat_core_say(&first, 1, "public", 1000) == 1);
+    assert(chat_core_receive(&first, 2, 0));
+    assert(chat_core_private_scoped(&first, 1, 2, 0, "", 1001) == -2);
+    assert(chat_core_private_scoped(&first, 1, 2, generation, "", 1001) == -3);
+    assert(chat_core_receive(&first, 2, 1));
+    assert(chat_core_private(&first, 1, 2, "", 1001) == 0);
+    assert(chat_core_private(&first, 1, 2, "private", 1499) == -1);
+    assert(chat_core_private(&first, 1, 2, "private", 1500) == 1);
+    assert(chat_core_say(&first, 1, "public", 1999) == -1);
+    assert(chat_core_say(&first, 1, "public", 2000) == 1);
+    assert(chat_core_call(&first, 1, "no admin", 2000) == 0);
+    assert(chat_core_call(&first, 1, "retry", 31999) == -1);
+    assert(chat_core_call(&first, 1, "retry", 32000) == 0);
+}
+
 int main(void) {
+    text_boundaries();
+    last_leave_and_replay();
+    live_history_capacity();
+    delivery_precedence();
     bound_telegram();
     presence_snapshots();
     isolation();
