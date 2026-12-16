@@ -2,6 +2,8 @@
 
 ## 開発中
 
+- 開発用の整形対象にJavaScript・HTML・CSSを追加し、画面と端末領域の整形前後を比較する検査を導入しました。C・Pythonの一括整形は Git の行履歴から除外できます。
+
 - 開発用の `make format` と `make format-check` を追加し、C・Pythonの整形結果と再実行時の差分を検査できるようにしました。
 - 開発用に、全10端末UIと3保存方式を基準版と照合する `make behavior-check` を追加し、MMMの数値入力とセッション境界の回帰試験を拡充しました。
 - 開発用のコーディング規約と、検証済み基準からの新規指摘を検出する `make quality-baseline` を追加しました。

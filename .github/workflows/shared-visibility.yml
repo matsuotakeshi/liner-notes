@@ -79,6 +79,9 @@ jobs:
           npm install --no-save --prefix "$RUNNER_TEMP/browser" playwright@1.56.1
           export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
           "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          npm ci --prefix scripts/quality/web --ignore-scripts --no-fund
+          python -B scripts/quality/test_web_format.py
+          node scripts/quality/web/test.cjs
           python tests/web_browser_fixture.py ./runtime ./vaultctl 18889 > build/browser-fixture.log 2>&1 &
           fixture=$!
           trap 'kill "$fixture"; wait "$fixture" || true' EXIT

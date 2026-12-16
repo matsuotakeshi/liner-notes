@@ -1,0 +1,11 @@
+{
+  "name": "liner-notes-web-quality",
+  "private": true,
+  "devDependencies": {
+    "css-tree": "3.2.1",
+    "eslint": "10.17.0",
+    "espree": "11.2.0",
+    "parse5": "7.3.0",
+    "prettier": "3.10.3"
+  }
+}

@@ -1,6 +1,7 @@
-"""Format maintained C and Python only, after two identical passes on private copies."""
+"""Format maintained C, Python and Web sources, after two identical passes on private copies."""
 
 import ast
+import json
 import re
 from pathlib import Path
 import subprocess
@@ -108,6 +109,36 @@ def formatted(files):
     return changes
 
 
+def web_changes(files):
+    """Only publish validated output for the same tracked Web inventory."""
+    languages = {"javascript", "html", "css"}
+    selected = {
+        name: classify(Path(name), data[:160].split(b"\n", 1)[0]) for name, data in files.items()
+    }
+    inputs = {
+        name: files[name].decode("utf-8") for name, kind in selected.items() if kind in languages
+    }
+    if not languages.issubset(selected.values()):
+        raise ValueError("Missing Web inputs")
+    result = subprocess.run(
+        ["node", str(ROOT / "scripts/quality/web/format.cjs")],
+        input=json.dumps(inputs).encode("utf-8"),
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=90,
+    )
+    outputs = json.loads(result.stdout.decode("utf-8"))
+    if not isinstance(outputs, dict) or outputs.keys() != inputs.keys():
+        raise ValueError("Incomplete Web formatter result")
+    changes = {}
+    for name, value in outputs.items():
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Empty Web output: {name}")
+        if value != inputs[name]:
+            changes[name] = value.encode("utf-8")
+    return changes
+
+
 def publish(root, files, changes):
     """Avoid clobbering concurrent edits or writing through links. Preserve executable modes."""
     for name in changes:
@@ -132,6 +163,7 @@ def main():
     dependencies()
     files = inventory(ROOT)
     changes = formatted(files)
+    changes.update(web_changes(files))
     for name in sorted(changes):
         print(name)
     print(f"{len(changes)} files differ, second pass clean")
