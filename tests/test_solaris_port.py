@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Hosted-only Solaris build/CI contracts. Does not contact a VM."""
+import ast
 from pathlib import Path
 import importlib.util
 from contextlib import redirect_stdout
@@ -126,8 +127,20 @@ class SolarisContracts(unittest.TestCase):
         self.assertIn('test-stage70-scale: all generate-structured',makefile)
         self.assertIn('tests/test_stage70_scale.py ./runtime ./generate-structured',makefile)
         script=(ROOT/'tests/test_stage70_scale.py').read_text()
-        self.assertNotIn("['cc'",script)
-        self.assertIn("subprocess.run([generator,",script)
+        tree = ast.parse(script)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.List, ast.Tuple)) and node.elts:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant):
+                    self.assertNotEqual(first.value, 'cc')
+        self.assertTrue(any(
+            isinstance(call, ast.Call) and ast.unparse(call.func) == 'subprocess.run'
+            and call.args and isinstance(call.args[0], ast.List)
+            and len(call.args[0].elts) > 1
+            and isinstance(call.args[0].elts[0], ast.Name)
+            and call.args[0].elts[0].id == 'generator'
+            for call in ast.walk(tree)
+        ))
 
     def test_missing_tool_is_explicit_and_never_installs(self):
         with patch.object(solaris_ci.shutil, "which", return_value=None):
