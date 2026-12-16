@@ -1,4 +1,5 @@
 """Verify NET-COCK menu routes and capture the real Telnet byte stream."""
+
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -19,46 +20,83 @@ def capture(binary, destination, baseline):
     for language in ("en", "ja"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            notes, members, catalog, admins, vault = [root / n for n in
-                ("notes", "members", "catalog", "admins", "vault")]
-            catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n"
-                               "3|1|g1|g1|Restricted fixture\n", encoding="ascii")
+            notes, members, catalog, admins, vault = [
+                root / n for n in ("notes", "members", "catalog", "admins", "vault")
+            ]
+            catalog.write_text(
+                "1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted fixture\n",
+                encoding="ascii",
+            )
             data = ["--database-structured", str(root / "state.sqlite")]
             payload = root / "file"
             payload.write_bytes(b"Fixture payload\n")
-            subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
-            subprocess.run([binary.with_name("vaultctl"), "import", vault, payload,
-                            "DEMO.TXT", "Test file"], check=True, capture_output=True)
+            subprocess.run(
+                [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+            )
+            subprocess.run(
+                [binary.with_name("vaultctl"), "import", vault, payload, "DEMO.TXT", "Test file"],
+                check=True,
+                capture_output=True,
+            )
             legacy = root / "legacy"
             (legacy / "vault").mkdir(parents=True)
             (vault / "index.dat").rename(legacy / "vault" / "index.dat")
-            subprocess.run([binary.with_name("dbconvert"), data[1], legacy],
-                           input="vault/index.dat\n", text=True, check=True, capture_output=True)
-            with closing(Server(str(binary), notes, members=members, catalog=catalog,
-                                options=data)) as seed:
+            subprocess.run(
+                [binary.with_name("dbconvert"), data[1], legacy],
+                input="vault/index.dat\n",
+                text=True,
+                check=True,
+                capture_output=True,
+            )
+            with closing(
+                Server(str(binary), notes, members=members, catalog=catalog, options=data)
+            ) as seed:
                 for user in ("alice", "bob", "observer"):
                     with closing(Raw(seed.port)) as raw:
                         auth(raw, user, True)
             admins.write_text("1\n", encoding="ascii")
-            write = (b"Write (Y/N/T/E/C/Q)> " if language == "en"
-                     else "書込 (Y/N/T/E/C/Q)> ".encode())
-            with closing(Server(str(binary), notes, members=members, catalog=catalog,
-                                admins=admins, vault=vault, telnet=True, menu=True,
-                                language=language, options=data + PROFILE)) as server, \
-                    closing(Client(server.port)) as observer:
+            write = (
+                b"Write (Y/N/T/E/C/Q)> " if language == "en" else "書込 (Y/N/T/E/C/Q)> ".encode()
+            )
+            with (
+                closing(
+                    Server(
+                        str(binary),
+                        notes,
+                        members=members,
+                        catalog=catalog,
+                        admins=admins,
+                        vault=vault,
+                        telnet=True,
+                        menu=True,
+                        language=language,
+                        options=data + PROFILE,
+                    )
+                ) as server,
+                closing(Client(server.port)) as observer,
+            ):
                 observer.until(b"ID> ")
                 observer.cmd("LOGIN observer", b"Password> ")
                 observer.cmd(PASSWORD, MENU)
                 for width in (40, 60, 80, 120):
                     for role, user in (("admin", "alice"), ("member", "bob")):
                         with closing(Client(server.port)) as client:
+
                             def save(name, payload, check=True):
                                 output = payload.decode("utf-8")
                                 assert PASSWORD not in output
                                 if not baseline and check:
                                     assert max(map(cell_count, output.splitlines())) <= width, (
-                                        language, width, role, name, output)
-                                (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(payload)
+                                        language,
+                                        width,
+                                        role,
+                                        name,
+                                        output,
+                                    )
+                                (destination / f"{name}-{language}-{width}-{role}.raw").write_bytes(
+                                    payload
+                                )
+
                             client.until(b"ID> ")
                             resize(client, width, 24)
                             save("prelogin", client.cmd("?", b"ID> "))
@@ -68,7 +106,9 @@ def capture(binary, destination, baseline):
                             save("main", main)
                             if not baseline:
                                 numbers = re.findall(rb"(?m)^(\d+)\.", main)
-                                assert list(map(int, numbers)) == list(range(1, 10 if role == "admin" else 7))
+                                assert list(map(int, numbers)) == list(
+                                    range(1, 10 if role == "admin" else 7)
+                                )
                             save("member", client.cmd("1", MENU))
                             client.cmd("0", MENU)
                             save("boards", client.cmd("2", MENU))
@@ -94,7 +134,10 @@ def capture(binary, destination, baseline):
                             confirmation = client.cmd(".", write)
                             save("write", confirmation)
                             if not baseline:
-                                assert b"Y / Enter" in confirmation and b"Fixture body" not in confirmation
+                                assert (
+                                    b"Y / Enter" in confirmation
+                                    and b"Fixture body" not in confirmation
+                                )
                             client.cmd("N", READ)
                             client.cmd("Q", MENU)
                             save("mail-menu", client.cmd("3", MENU))
@@ -123,6 +166,7 @@ def capture(binary, destination, baseline):
                                 assert not re.search(rb"(?m)^MREAD +M ", commands), commands
                             client.cmd("M MENU", MENU)
                             print(language, width, role, flush=True)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

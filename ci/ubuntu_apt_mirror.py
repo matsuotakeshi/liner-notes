@@ -1,4 +1,5 @@
 """Use an alternate Ubuntu mirror on disposable GitHub-hosted amd64 runners."""
+
 import os
 from pathlib import Path
 import platform
@@ -27,7 +28,8 @@ def rewrite_sources(text):
         for uri in uris:
             uri = uri.rstrip('/')
             if uri not in KNOWN and not re.fullmatch(
-                    r'https?://(?:[a-z0-9.-]+\.)?(?:archive|security)\.ubuntu\.com/ubuntu', uri):
+                r'https?://(?:[a-z0-9.-]+\.)?(?:archive|security)\.ubuntu\.com/ubuntu', uri
+            ):
                 raise ValueError('Unrecognized Ubuntu source; leaving configuration unchanged')
         count += 1
         return 'URIs: ' + MIRROR
@@ -39,10 +41,13 @@ def rewrite_sources(text):
 
 
 def check_environment(env, release, machine):
-    if (env.get('GITHUB_ACTIONS') != 'true' or
-            env.get('RUNNER_ENVIRONMENT') != 'github-hosted' or
-            release.get('ID') != 'ubuntu' or release.get('VERSION_ID') != '24.04' or
-            machine != 'x86_64'):
+    if (
+        env.get('GITHUB_ACTIONS') != 'true'
+        or env.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+        or release.get('ID') != 'ubuntu'
+        or release.get('VERSION_ID') != '24.04'
+        or machine != 'x86_64'
+    ):
         raise ValueError('Alternate mirror is restricted to GitHub-hosted Ubuntu 24.04 amd64')
 
 

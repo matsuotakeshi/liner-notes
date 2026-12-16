@@ -1,4 +1,5 @@
 """Server harness failures retain evidence without weakening acceptance gates."""
+
 import io
 import os
 from pathlib import Path
@@ -54,7 +55,10 @@ class DiagnosticsTests(unittest.TestCase):
             with patch.dict(os.environ, {'LINER_TEST_AUTH_TIMEOUT': value}):
                 self.assertEqual(test_wait_timeout('LINER_TEST_AUTH_TIMEOUT', 10), float(value))
         for value in ('0', '-1', '121', 'inf', 'nan', 'invalid'):
-            with patch.dict(os.environ, {'LINER_TEST_AUTH_TIMEOUT': value}), self.assertRaises(ValueError):
+            with (
+                patch.dict(os.environ, {'LINER_TEST_AUTH_TIMEOUT': value}),
+                self.assertRaises(ValueError),
+            ):
                 test_wait_timeout('LINER_TEST_AUTH_TIMEOUT', 10)
 
     def test_auth_uses_override_and_still_requires_login_response(self):
@@ -85,10 +89,12 @@ class DiagnosticsTests(unittest.TestCase):
         server.proc.kill.assert_not_called()
 
     def start_failure(self, child, thread=ImmediateThread):
-        with patch.object(test_board.subprocess, 'Popen', return_value=child), \
-             patch.object(test_board.threading, 'Thread', thread), \
-             patch.dict(os.environ, {'LINER_TEST_START_TIMEOUT': '5'}), \
-             self.assertRaises(AssertionError) as failure:
+        with (
+            patch.object(test_board.subprocess, 'Popen', return_value=child),
+            patch.object(test_board.threading, 'Thread', thread),
+            patch.dict(os.environ, {'LINER_TEST_START_TIMEOUT': '5'}),
+            self.assertRaises(AssertionError) as failure,
+        ):
             test_board.Server('unused-runtime', Path('unused-store'))
         message = failure.exception.args[0]
         self.assertEqual(message[0], 'startup')
@@ -98,9 +104,14 @@ class DiagnosticsTests(unittest.TestCase):
         child = process(stderr='board: corrupt synthetic store\n', code=23)
         lines, evidence = self.start_failure(child)
         self.assertEqual(lines, [''])
-        self.assertEqual(evidence, {'exit_before_cleanup': 23,
-                                   'exit_after_cleanup': 23,
-                                   'stderr': 'board: corrupt synthetic store\n'})
+        self.assertEqual(
+            evidence,
+            {
+                'exit_before_cleanup': 23,
+                'exit_after_cleanup': 23,
+                'stderr': 'board: corrupt synthetic store\n',
+            },
+        )
         child.kill.assert_not_called()
         child.wait.assert_called_once_with()
 
@@ -147,9 +158,12 @@ class DiagnosticsTests(unittest.TestCase):
         child.wait.side_effect = [timeout, -9]
         server = object.__new__(test_board.Server)
         server.proc, server.expected_errors = child, []
-        with patch.object(test_board.subprocess, 'run', return_value=ps_result,
-                          side_effect=ps_error) as snapshot, \
-             self.assertRaises(AssertionError) as failure:
+        with (
+            patch.object(
+                test_board.subprocess, 'run', return_value=ps_result, side_effect=ps_error
+            ) as snapshot,
+            self.assertRaises(AssertionError) as failure,
+        ):
             server.close()
         self.assertIs(failure.exception.__cause__, timeout)
         self.assertEqual(child.wait.call_args_list[0].kwargs, {'timeout': wait})
@@ -157,15 +171,21 @@ class DiagnosticsTests(unittest.TestCase):
         child.kill.assert_called_once_with()
         snapshot.assert_called_once_with(
             ['ps', '-o', 'stat=,rss=,etime=', '-p', '1234'],
-            capture_output=True, text=True, timeout=2, check=False)
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
         message = failure.exception.args[0]
         self.assertEqual(message[0], f'shutdown exceeded {wait} seconds after terminate')
         return dict(zip(message[1::2], message[2::2]))
 
     def test_shutdown_timeout_remains_failure_with_process_snapshot(self):
         evidence = self.shutdown_failure(SimpleNamespace(stdout=' S 4096 00:05\n'))
-        self.assertEqual(evidence, {'ps': 'S 4096 00:05', 'exit_after_kill': -9,
-                                   'stderr': 'synthetic shutdown failure\n'})
+        self.assertEqual(
+            evidence,
+            {'ps': 'S 4096 00:05', 'exit_after_kill': -9, 'stderr': 'synthetic shutdown failure\n'},
+        )
 
     def test_missing_ps_does_not_hide_shutdown_failure(self):
         evidence = self.shutdown_failure(ps_error=FileNotFoundError('ps'))
@@ -180,10 +200,12 @@ class DiagnosticsTests(unittest.TestCase):
         server = object.__new__(test_board.Server)
         server.proc = process(stderr='expected audit\n', code=0)
         server.expected_errors = []
+
         def validate(errors):
             server.proc.terminate.assert_called_once_with()
             server.proc.wait.assert_called_once_with(timeout=5)
             self.assertEqual(errors, 'expected audit\n')
+
         check = Mock(side_effect=validate)
         server.close(error_check=check)
         check.assert_called_once_with('expected audit\n')

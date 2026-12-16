@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the shipped unit in a disposable GitHub-hosted Linux runner."""
+
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT/'scripts'))
+sys.path.insert(0, str(ROOT / 'scripts'))
 from link_transport import generate
 
 
@@ -27,35 +28,38 @@ def port():
 
 
 def run():
-    if (os.geteuid() != 0 or os.environ.get('GITHUB_ACTIONS') != 'true'
-            or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'):
+    if (
+        os.geteuid() != 0
+        or os.environ.get('GITHUB_ACTIONS') != 'true'
+        or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
+    ):
         raise SystemExit('This test requires the disposable hosted runner')
 
     account = pwd.getpwnam('nobody')
     with tempfile.TemporaryDirectory(prefix='ln-link-ci-', dir='/var/lib') as tmp:
         directory = Path(tmp)
         directory.chmod(0o755)
-        state = directory/'state'
+        state = directory / 'state'
         state.mkdir(mode=0o700)
-        code = directory/'scripts'
-        shutil.copytree(ROOT/'scripts', code)
-        shutil.copyfile(ROOT/'webui/bbs_transport.py', code/'bbs_transport.py')
+        code = directory / 'scripts'
+        shutil.copytree(ROOT / 'scripts', code)
+        shutil.copyfile(ROOT / 'webui/bbs_transport.py', code / 'bbs_transport.py')
 
-        identity = state/'identity'
+        identity = state / 'identity'
         own = generate(identity, 'Hosted CI node')
-        peer = state/'peer'
+        peer = state / 'peer'
         generate(peer, 'Hosted CI offline peer')
-        secret = state/'password'
+        secret = state / 'password'
         secret.write_text('disposable-unregistered-link-member\n')
         secret.chmod(0o600)
-        cfg = directory/'link.toml'
-        identifier = '1'*64
+        cfg = directory / 'link.toml'
+        identifier = '1' * 64
         unit = directory.name + '.service'
         runtime = '/run/' + directory.name
-        socket_path = Path(runtime)/'control.sock'
+        socket_path = Path(runtime) / 'control.sock'
         cfg.write_text(f'''[node]
 identity = "{identity}"
-database = "{state/'events.sqlite'}"
+database = "{state / 'events.sqlite'}"
 port = {port()}
 control_socket = "{socket_path}"
 [bbs]
@@ -66,10 +70,10 @@ password_file = "{secret}"
 id = "{identifier}"
 local = 1
 [[origins]]
-certificate = "{peer/'identity.crt'}"
+certificate = "{peer / 'identity.crt'}"
 boards = ["{identifier}"]
 [[peers]]
-certificate = "{peer/'identity.crt'}"
+certificate = "{peer / 'identity.crt'}"
 boards = ["{identifier}"]
 host = "127.0.0.1"
 port = {port()}
@@ -79,14 +83,18 @@ port = {port()}
 
         # Exercise the packaged unit directly with fixture-only paths and NSS
         # identities. Keep its hardening, dependency and restart settings.
-        text = (ROOT/'linux/liner-notes-link.service').read_text()
+        text = (ROOT / 'linux/liner-notes-link.service').read_text()
         text = text.replace('User=liner_notes_link', 'User=nobody')
         text = text.replace('Group=liner_notes_linkctl', f'Group={account.pw_gid}')
-        text = text.replace('/usr/bin/liner-notes-link', f'{sys.executable} -B {code/"link_service.py"}')
+        text = text.replace(
+            '/usr/bin/liner-notes-link', f'{sys.executable} -B {code / "link_service.py"}'
+        )
         text = text.replace('/etc/liner-notes/link.toml', str(cfg))
-        text = text.replace('RuntimeDirectory=liner-notes-link', 'RuntimeDirectory='+directory.name)
+        text = text.replace(
+            'RuntimeDirectory=liner-notes-link', 'RuntimeDirectory=' + directory.name
+        )
         text = text.replace('/var/lib/liner-notes-link /run/liner-notes-link', f'{state} {runtime}')
-        config = Path('/run/systemd/system')/unit
+        config = Path('/run/systemd/system') / unit
 
         def ready(previous=None):
             end = time.monotonic() + 30
@@ -105,7 +113,7 @@ port = {port()}
                     assert reply['node'] == own
                     assert Path(f'/proc/{pid}').stat().st_uid == account.pw_uid
                     return pid
-                time.sleep(.2)
+                time.sleep(0.2)
             raise AssertionError('Hosted systemd link fixture did not start')
 
         try:
@@ -113,7 +121,9 @@ port = {port()}
                 stream.write(text)
             command('systemctl', 'daemon-reload')
             command('systemd-analyze', 'verify', config)
-            assert command('systemctl', 'show', unit, '-p', 'UnitFileState', '--value') == 'disabled'
+            assert (
+                command('systemctl', 'show', unit, '-p', 'UnitFileState', '--value') == 'disabled'
+            )
             assert command('systemctl', 'show', unit, '-p', 'ActiveState', '--value') == 'inactive'
             command('systemctl', 'start', unit)
             first = ready()
@@ -127,8 +137,10 @@ port = {port()}
             assert command('systemctl', 'show', unit, '-p', 'ActiveState', '--value') == 'inactive'
             assert command('systemctl', 'show', unit, '-p', 'MainPID', '--value') == '0'
             assert not socket_path.exists()
-            assert (state/'events.sqlite').is_file()
-            print('PASS packaged systemd link unit syntax, opt-in lifecycle, crash restart, dedicated account and node identity')
+            assert (state / 'events.sqlite').is_file()
+            print(
+                'PASS packaged systemd link unit syntax, opt-in lifecycle, crash restart, dedicated account and node identity'
+            )
         except Exception:
             print(command('journalctl', '--no-pager', '-u', unit, '-n', '100'), file=sys.stderr)
             raise

@@ -1,4 +1,5 @@
 """Vault query Core through real identity/ACL/RAW adapters and both stores."""
+
 from contextlib import closing
 from pathlib import Path
 import subprocess
@@ -51,20 +52,44 @@ def run(binary, ctl, sqlite):
         source.write_bytes(b'query fixture')
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         for number in range(1, 13):
-            subprocess.run([ctl, 'import', str(vault), str(source),
-                            f'file{number:02}.LZH', f'description {number:02}'],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [
+                    ctl,
+                    'import',
+                    str(vault),
+                    str(source),
+                    f'file{number:02}.LZH',
+                    f'description {number:02}',
+                ],
+                check=True,
+                capture_output=True,
+            )
 
         def start():
-            return Server(binary, root / 'notes', members=root / 'members', vault=vault,
-                          language='en', admins=admins if admins.exists() else None,
-                          options=['--database', str(root / 'store.sqlite')] if sqlite else [])
+            return Server(
+                binary,
+                root / 'notes',
+                members=root / 'members',
+                vault=vault,
+                language='en',
+                admins=admins if admins.exists() else None,
+                options=['--database', str(root / 'store.sqlite')] if sqlite else [],
+            )
 
-        with closing(start()) as server, closing(Client(server.port)) as a, closing(Client(server.port)) as b:
+        with (
+            closing(start()) as server,
+            closing(Client(server.port)) as a,
+            closing(Client(server.port)) as b,
+        ):
             auth(a, 'alice', True)
             auth(b, 'bob', True)
         admins.write_text('1\n', encoding='ascii')
-        with closing(start()) as server, closing(Client(server.port)) as a, closing(Client(server.port)) as b, closing(Client(server.port)) as guest:
+        with (
+            closing(start()) as server,
+            closing(Client(server.port)) as a,
+            closing(Client(server.port)) as b,
+            closing(Client(server.port)) as guest,
+        ):
             auth(a, 'alice')
             auth(b, 'bob')
             expect(guest, 'FILES', b'ERR login required')
@@ -114,8 +139,10 @@ def run(binary, ctl, sqlite):
             assert ids(pages(b, 'FILES', 'FILES {}')) == list(range(4, 13))
             expect(b, 'FILE 1', b'ERR no file')
             expect(b, 'FILESEARCH pub|*', b'ERR vault denied')
-    print('PASS: vault queries, identity/ACL/privacy, continuation, batch scope, restart; ' +
-          ('SQLite' if sqlite else 'journals'))
+    print(
+        'PASS: vault queries, identity/ACL/privacy, continuation, batch scope, restart; '
+        + ('SQLite' if sqlite else 'journals')
+    )
 
 
 if __name__ == '__main__':

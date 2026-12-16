@@ -5,156 +5,195 @@
 #include <string.h>
 
 void mmm_conference_menu(Session *s) {
-    const DisplayMenuView view={.conference_room=mmm_view(s)->conference_room};
-    session_display_menu_or_notice(s,DISPLAY_TALK_MENU,&view);
+    const DisplayMenuView view = {.conference_room = mmm_view(s)->conference_room};
+    session_display_menu_or_notice(s, DISPLAY_TALK_MENU, &view);
 }
 
-static int submit(Session *s,ConferenceAction action,uint32_t room,uint32_t cursor,const char *text) {
-    OperationRequest *q=mmm_request(s,BOARD_CONFERENCE);
-    if(!q)return 0;
-    q->conference.action=action;q->conference.room=room;q->conference.cursor=cursor;
-    if(text) {
-        size_t size=strlen(text);
-        if(size>CONFERENCE_TEXT) {
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_INPUT_LIMIT,NULL);
+static int submit(Session *s, ConferenceAction action, uint32_t room, uint32_t cursor,
+                  const char *text) {
+    OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
+    if (!q)
+        return 0;
+    q->conference.action = action;
+    q->conference.room = room;
+    q->conference.cursor = cursor;
+    if (text) {
+        size_t size = strlen(text);
+        if (size > CONFERENCE_TEXT) {
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_INPUT_LIMIT, NULL);
             /* mmm_submit owns the request only once submitted. */
-            free(q);return 0;
+            free(q);
+            return 0;
         }
-        memcpy(q->conference.text,text,size+1);
+        memcpy(q->conference.text, text, size + 1);
     }
-    return mmm_submit(s,q,JOB_CONFERENCE);
+    return mmm_submit(s, q, JOB_CONFERENCE);
 }
 
-static void read_page(Session *s,ConferenceAction action,uint32_t scope,int automatic) {
-    MmmUi *m=mmm_state(s);
-    m->conference_mark=m->conference_next=0;
-    m->conference_action=action;m->conference_scope=scope;
-    int accepted=submit(s,action,scope,0,NULL);
-    m->conference_automatic=automatic && accepted;
+static void read_page(Session *s, ConferenceAction action, uint32_t scope, int automatic) {
+    MmmUi *m = mmm_state(s);
+    m->conference_mark = m->conference_next = 0;
+    m->conference_action = action;
+    m->conference_scope = scope;
+    int accepted = submit(s, action, scope, 0, NULL);
+    m->conference_automatic = automatic && accepted;
 }
 
-void mmm_conference_enter(Session *s,const char *arg) {
-    if(*arg && strcmp(arg,"-n") && strcmp(arg,"-c")) { mmm_bad_service_command(s);return; }
-    MmmUi *m=mmm_state(s);
-    m->screen=TALK_SCREEN;m->conference_room=0;
-    if(!strcmp(arg,"-n"))read_page(s,CONFERENCE_UNREAD,0,1);
+void mmm_conference_enter(Session *s, const char *arg) {
+    if (*arg && strcmp(arg, "-n") && strcmp(arg, "-c")) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    MmmUi *m = mmm_state(s);
+    m->screen = TALK_SCREEN;
+    m->conference_room = 0;
+    if (!strcmp(arg, "-n"))
+        read_page(s, CONFERENCE_UNREAD, 0, 1);
     else {
         mmm_conference_menu(s);
-        if(!*arg)read_page(s,CONFERENCE_LIST,0,0);
+        if (!*arg)
+            read_page(s, CONFERENCE_LIST, 0, 0);
     }
 }
 
 static char *verb(char *line) {
-    while(*line && *line!=' ' && *line!='\t') {
-        if(*line>='A' && *line<='Z')*line=(char)(*line+'a'-'A');
+    while (*line && *line != ' ' && *line != '\t') {
+        if (*line >= 'A' && *line <= 'Z')
+            *line = (char)(*line + 'a' - 'A');
         line++;
     }
-    if(*line)*line++=0;
-    while(*line==' ' || *line=='\t')line++;
+    if (*line)
+        *line++ = 0;
+    while (*line == ' ' || *line == '\t')
+        line++;
     return line;
 }
 
-static void leave_room(Session *s,int exit) {
-    MmmUi *m=mmm_state(s);
-    m->conference_room=m->conference_mark=m->conference_next=0;
-    m->conference_automatic=0;
-    m->screen=exit?MAIN_SCREEN:TALK_SCREEN;
-    mmm_menu(s,1);
+static void leave_room(Session *s, int exit) {
+    MmmUi *m = mmm_state(s);
+    m->conference_room = m->conference_mark = m->conference_next = 0;
+    m->conference_automatic = 0;
+    m->screen = exit ? MAIN_SCREEN : TALK_SCREEN;
+    mmm_menu(s, 1);
 }
 
-int mmm_conference_line(Session *s,char *line) {
-    MmmUi *m=mmm_state(s);
-    if(m->conference_room && *line && *line!='/' && *line!='\\') {
-        if(m->conference_automatic)
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_SCAN_WAIT,NULL);
-        else submit(s,CONFERENCE_POST,m->conference_room,0,line);
+int mmm_conference_line(Session *s, char *line) {
+    MmmUi *m = mmm_state(s);
+    if (m->conference_room && *line && *line != '/' && *line != '\\') {
+        if (m->conference_automatic)
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_SCAN_WAIT, NULL);
+        else
+            submit(s, CONFERENCE_POST, m->conference_room, 0, line);
         return 1;
     }
-    if(*line=='/' || *line=='\\')line++;
-    char *arg=verb(line);
+    if (*line == '/' || *line == '\\')
+        line++;
+    char *arg = verb(line);
     uint32_t room;
-    if(!*arg && (!strcmp(line,"q") || !strcmp(line,"quit") || !strcmp(line,".")))leave_room(s,1);
-    else if(!*arg && m->conference_room && (!strcmp(line,"l") || !strcmp(line,"leave")))leave_room(s,0);
-    else if(m->conference_automatic)
-        session_display_menu_or_notice(s,DISPLAY_CONFERENCE_SCAN_RUNNING,NULL);
-    else if(!*arg && (!*line || !strcmp(line,"?")))mmm_conference_menu(s);
-    else if(!*arg && (!strcmp(line,"r") || !strcmp(line,"report") || !strcmp(line,"ra") || !strcmp(line,"scan")))
-        read_page(s,m->conference_room?CONFERENCE_HISTORY:CONFERENCE_LIST,m->conference_room,0);
-    else if(!*arg && (!strcmp(line,"n") || !strcmp(line,"new")))read_page(s,CONFERENCE_UNREAD,m->conference_room,1);
-    else if(!*arg && !strcmp(line,"more") && m->conference_next)
-        submit(s,m->conference_action,m->conference_scope,m->conference_next,NULL);
-    else if(!*arg && !strcmp(line,"a") && m->conference_mark)
-        submit(s,CONFERENCE_SEEN,m->conference_scope,m->conference_mark,NULL);
-    else if(!*arg && !strcmp(line,"position") && m->conference_room)
-        submit(s,CONFERENCE_POSITION,m->conference_room,0,NULL);
-    else if(!m->conference_room &&
-        ((!*arg && mmm_number(line,&room)) ||
-         ((!strcmp(line,"e") || !strcmp(line,"enter") || !strcmp(line,"look")) && mmm_number(arg,&room)))) {
-        m->conference_room=room;
-        read_page(s,CONFERENCE_HISTORY,room,0);
-    } else mmm_bad_service_command(s);
+    if (!*arg && (!strcmp(line, "q") || !strcmp(line, "quit") || !strcmp(line, ".")))
+        leave_room(s, 1);
+    else if (!*arg && m->conference_room && (!strcmp(line, "l") || !strcmp(line, "leave")))
+        leave_room(s, 0);
+    else if (m->conference_automatic)
+        session_display_menu_or_notice(s, DISPLAY_CONFERENCE_SCAN_RUNNING, NULL);
+    else if (!*arg && (!*line || !strcmp(line, "?")))
+        mmm_conference_menu(s);
+    else if (!*arg && (!strcmp(line, "r") || !strcmp(line, "report") || !strcmp(line, "ra") ||
+                       !strcmp(line, "scan")))
+        read_page(s, m->conference_room ? CONFERENCE_HISTORY : CONFERENCE_LIST, m->conference_room,
+                  0);
+    else if (!*arg && (!strcmp(line, "n") || !strcmp(line, "new")))
+        read_page(s, CONFERENCE_UNREAD, m->conference_room, 1);
+    else if (!*arg && !strcmp(line, "more") && m->conference_next)
+        submit(s, m->conference_action, m->conference_scope, m->conference_next, NULL);
+    else if (!*arg && !strcmp(line, "a") && m->conference_mark)
+        submit(s, CONFERENCE_SEEN, m->conference_scope, m->conference_mark, NULL);
+    else if (!*arg && !strcmp(line, "position") && m->conference_room)
+        submit(s, CONFERENCE_POSITION, m->conference_room, 0, NULL);
+    else if (!m->conference_room &&
+             ((!*arg && mmm_number(line, &room)) ||
+              ((!strcmp(line, "e") || !strcmp(line, "enter") || !strcmp(line, "look")) &&
+               mmm_number(arg, &room)))) {
+        m->conference_room = room;
+        read_page(s, CONFERENCE_HISTORY, room, 0);
+    } else
+        mmm_bad_service_command(s);
     return 1;
 }
 
-void mmm_conference_result(Session *s,const ConferenceReply *page) {
-    MmmUi *m=mmm_state(s);
-    if(page->status!=CONFERENCE_OK) {
-        m->conference_automatic=0;
-        if(page->action==CONFERENCE_HISTORY && (page->status==CONFERENCE_MISSING || page->status==CONFERENCE_INVALID))
-            m->conference_room=0;
-        if(page->status==CONFERENCE_LOGIN || page->status==CONFERENCE_EXPIRED || page->status==CONFERENCE_DENIED)
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_ACCESS_DENIED,NULL);
-        else if(page->status==CONFERENCE_MISSING)
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_NOT_FOUND,NULL);
-        else if(page->status==CONFERENCE_INVALID)
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_INVALID_INPUT,NULL);
-        else session_display_menu_or_notice(s,DISPLAY_CONFERENCE_STORAGE_ERROR,NULL);
+void mmm_conference_result(Session *s, const ConferenceReply *page) {
+    MmmUi *m = mmm_state(s);
+    if (page->status != CONFERENCE_OK) {
+        m->conference_automatic = 0;
+        if (page->action == CONFERENCE_HISTORY &&
+            (page->status == CONFERENCE_MISSING || page->status == CONFERENCE_INVALID))
+            m->conference_room = 0;
+        if (page->status == CONFERENCE_LOGIN || page->status == CONFERENCE_EXPIRED ||
+            page->status == CONFERENCE_DENIED)
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_ACCESS_DENIED, NULL);
+        else if (page->status == CONFERENCE_MISSING)
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_NOT_FOUND, NULL);
+        else if (page->status == CONFERENCE_INVALID)
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_INVALID_INPUT, NULL);
+        else
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_STORAGE_ERROR, NULL);
         return;
     }
-    switch(page->action) {
+    switch (page->action) {
     case CONFERENCE_POST:
     case CONFERENCE_SEEN:
     case CONFERENCE_POSITION: {
-        const int posted=page->action==CONFERENCE_POST;
-        const DisplayListRow row={.id=page->position};
-        session_display_menu_or_notice(s,posted?DISPLAY_CONFERENCE_POSTED:DISPLAY_CONFERENCE_SEEN,
-                                      &(DisplayMenuView){.row=&row,.conference_room=m->conference_room});
-        if(page->action==CONFERENCE_SEEN)m->conference_mark=0;
+        const int posted = page->action == CONFERENCE_POST;
+        const DisplayListRow row = {.id = page->position};
+        session_display_menu_or_notice(
+            s, posted ? DISPLAY_CONFERENCE_POSTED : DISPLAY_CONFERENCE_SEEN,
+            &(DisplayMenuView){.row = &row, .conference_room = m->conference_room});
+        if (page->action == CONFERENCE_SEEN)
+            m->conference_mark = 0;
         break;
     }
     case CONFERENCE_LIST:
-        m->conference_next=page->next;
-        for(unsigned i=0;i<page->count;i++) {
-            const ConferenceRoom *row=&page->rows.rooms[i];
-            const DisplayListRow view={.id=row->id,.title=row->title};
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_ROOM_ROW,&(DisplayMenuView){.row=&view});
+        m->conference_next = page->next;
+        for (unsigned i = 0; i < page->count; i++) {
+            const ConferenceRoom *row = &page->rows.rooms[i];
+            const DisplayListRow view = {.id = row->id, .title = row->title};
+            session_display_menu_or_notice(s, DISPLAY_CONFERENCE_ROOM_ROW,
+                                           &(DisplayMenuView){.row = &view});
         }
-        if(page->next && !session_display_emit(s,DISPLAY_CONFERENCE_ROOMS_MORE))
-            session_display_menu_or_notice(s,DISPLAY_DIALOG_MORE_ROOMS,NULL);
+        if (page->next && !session_display_emit(s, DISPLAY_CONFERENCE_ROOMS_MORE))
+            session_display_menu_or_notice(s, DISPLAY_DIALOG_MORE_ROOMS, NULL);
         break;
     default:
-        m->conference_next=page->next;
-        for(unsigned i=0;i<page->count;i++) {
-            const ConferenceLine *row=&page->rows.lines[i];
-            char stamp[32];snprintf(stamp,sizeof(stamp),"%llu",(unsigned long long)row->time);
-            const DisplayListRow view={.id=row->id,.date=stamp,.author=row->name,.title=row->text};
-            session_display_menu_or_notice(s,DISPLAY_CONFERENCE_LINE_ROW,
-                                          &(DisplayMenuView){.row=&view,.conference_room=row->room});
+        m->conference_next = page->next;
+        for (unsigned i = 0; i < page->count; i++) {
+            const ConferenceLine *row = &page->rows.lines[i];
+            char stamp[32];
+            snprintf(stamp, sizeof(stamp), "%llu", (unsigned long long)row->time);
+            const DisplayListRow view = {
+                .id = row->id, .date = stamp, .author = row->name, .title = row->text};
+            session_display_menu_or_notice(
+                s, DISPLAY_CONFERENCE_LINE_ROW,
+                &(DisplayMenuView){.row = &view, .conference_room = row->room});
         }
-        if(page->action==CONFERENCE_UNREAD && page->count)m->conference_mark=page->position;
-        if(!m->conference_automatic && page->next && !session_display_emit(s,DISPLAY_CONFERENCE_LINES_MORE))
-            session_display_menu_or_notice(s,DISPLAY_DIALOG_MORE_CONFERENCE_LINES,NULL);
-        if(!page->count && !m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_EMPTY))
-            session_display_menu_or_notice(s,DISPLAY_DIALOG_EMPTY_CONFERENCE,NULL);
+        if (page->action == CONFERENCE_UNREAD && page->count)
+            m->conference_mark = page->position;
+        if (!m->conference_automatic && page->next &&
+            !session_display_emit(s, DISPLAY_CONFERENCE_LINES_MORE))
+            session_display_menu_or_notice(s, DISPLAY_DIALOG_MORE_CONFERENCE_LINES, NULL);
+        if (!page->count && !m->conference_mark &&
+            !session_display_emit(s, DISPLAY_CONFERENCE_EMPTY))
+            session_display_menu_or_notice(s, DISPLAY_DIALOG_EMPTY_CONFERENCE, NULL);
         break;
     }
 }
 
 void mmm_conference_tick(Session *s) {
-    MmmUi *m=mmm_state(s);
-    if(m->conference_next && submit(s,CONFERENCE_UNREAD,m->conference_scope,m->conference_next,NULL))return;
-    m->conference_automatic=0;
-    if(m->conference_mark && !session_display_emit(s,DISPLAY_CONFERENCE_MARK_HINT))
-        session_display_menu_or_notice(s,DISPLAY_DIALOG_CONFERENCE_ACK,NULL);
+    MmmUi *m = mmm_state(s);
+    if (m->conference_next &&
+        submit(s, CONFERENCE_UNREAD, m->conference_scope, m->conference_next, NULL))
+        return;
+    m->conference_automatic = 0;
+    if (m->conference_mark && !session_display_emit(s, DISPLAY_CONFERENCE_MARK_HINT))
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_CONFERENCE_ACK, NULL);
     mmm_prompt(s);
 }

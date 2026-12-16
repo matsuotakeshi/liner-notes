@@ -1,4 +1,5 @@
 """Authentication boundary over real sockets, journal and authoritative SQLite."""
+
 from contextlib import closing
 from pathlib import Path
 import sys
@@ -27,9 +28,14 @@ def scenario(binary, sqlite):
         options = ["--database", str(root / "store.sqlite")] if sqlite else []
 
         def start(extra=()):
-            return Server(binary, root / "notes", members=root / "members",
-                          admins=admins if admins.exists() else None, language="en",
-                          options=options + list(extra))
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                admins=admins if admins.exists() else None,
+                language="en",
+                options=options + list(extra),
+            )
 
         with closing(start()) as server:
             with closing(Client(server.port)) as admin:
@@ -51,7 +57,10 @@ def scenario(binary, sqlite):
                 with closing(Client(server.port)) as alice:
                     auth(alice, "alice")
                     assert cmd(alice, "PAGER") == b"PAGER ON"
-                    assert read(alice, article)[1:] == ("authentication persistence", "preserved body\r\n")
+                    assert read(alice, article)[1:] == (
+                        "authentication persistence",
+                        "preserved body\r\n",
+                    )
                 assert cmd(admin, "SUSPEND 2") == b"SUSPENDED 2"
                 rejected(server, "alice")
                 assert cmd(admin, "RESUME 2") == b"RESUMED 2"
@@ -82,7 +91,10 @@ def scenario(binary, sqlite):
             auth(client, "closed", True)
             # Closed registration did not reserve an ID; persisted approval did.
             assert cmd(client, "RIGHTS") == b"RIGHTS 4 LEVEL 2 GROUPS - STATUS active"
-        print("PASS: authentication, approval, suspension, bootstrap, restart", "SQLite" if sqlite else "journal")
+        print(
+            "PASS: authentication, approval, suspension, bootstrap, restart",
+            "SQLite" if sqlite else "journal",
+        )
 
 
 if __name__ == "__main__":

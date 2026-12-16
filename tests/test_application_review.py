@@ -1,4 +1,5 @@
 """Application Core boundary through real sockets and persisted private notes."""
+
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -14,9 +15,22 @@ from test_stage64_details import until
 
 def apply(client, ident):
     client.send(b"REGISTER\n")
-    fields = ["Jane Doe", "Kana", "Private Street", "012345", "2000-02-29",
-              "X68000", "Handle", "Tokyo", "Coder", "Music",
-              "https://example.org", "Contact", "Other BBS", "Private note"]
+    fields = [
+        "Jane Doe",
+        "Kana",
+        "Private Street",
+        "012345",
+        "2000-02-29",
+        "X68000",
+        "Handle",
+        "Tokyo",
+        "Coder",
+        "Music",
+        "https://example.org",
+        "Contact",
+        "Other BBS",
+        "Private note",
+    ]
     for value in fields:
         until(client, b": ")
         client.send((value + "\n").encode())
@@ -40,12 +54,22 @@ def run(binary):
         finally:
             server.close()
         admins.write_text("1\n", encoding="utf-8")
-        options = ["--registration", "approval", "--id-mode", "auto",
-                   "--registration-form", "detailed"]
+        options = [
+            "--registration",
+            "approval",
+            "--id-mode",
+            "auto",
+            "--registration-form",
+            "detailed",
+        ]
         kwargs = dict(members=members, admins=admins, language="en", options=options)
         server = Server(binary, board, **kwargs)
         try:
-            with closing(Client(server.port)) as admin, closing(Client(server.port)) as viewer, closing(Client(server.port)) as guest:
+            with (
+                closing(Client(server.port)) as admin,
+                closing(Client(server.port)) as viewer,
+                closing(Client(server.port)) as guest,
+            ):
                 auth(admin, "admin")
                 auth(viewer, "viewer")
                 apply(guest, 3)
@@ -55,8 +79,13 @@ def run(binary):
                 for command in ("APPLICATION 3", "APPLICATIONSET 3 SYSOPNOTE forbidden"):
                     assert cmd(viewer, command) == b"ERR admin required"
                 details = rows(admin, "APPLICATION 3", b"END APPLICATION")
-                for expected in (b"REALNAME Jane Doe", b"ADDRESS Private Street",
-                                 b"BIRTHDAY 2000-02-29", b"FROMBBS Other BBS", b"SYSOPNOTE Private note"):
+                for expected in (
+                    b"REALNAME Jane Doe",
+                    b"ADDRESS Private Street",
+                    b"BIRTHDAY 2000-02-29",
+                    b"FROMBBS Other BBS",
+                    b"SYSOPNOTE Private note",
+                ):
                     assert expected in details, details
                 assert cmd(admin, "APPLICATIONSET 3 MACHINE FreeBSD") == b"PROFILE SAVED"
                 assert cmd(admin, "APPLICATIONSET 3 FROMBBS " + "x" * 320) == b"APPLICATION SAVED"
@@ -73,8 +102,10 @@ def run(binary):
 
                 # Deterministic fixture fault: a rejected SQLite write must not
                 # acknowledge success or replace previously persisted notes.
-                sql("CREATE TRIGGER reject_note BEFORE UPDATE ON applications "
-                    "WHEN NEW.user=3 BEGIN SELECT RAISE(ABORT,'fixture write failure'); END")
+                sql(
+                    "CREATE TRIGGER reject_note BEFORE UPDATE ON applications "
+                    "WHEN NEW.user=3 BEGIN SELECT RAISE(ABORT,'fixture write failure'); END"
+                )
                 assert cmd(admin, "APPLICATIONSET 3 FROMBBS rejected") == b"ERR settings storage"
                 sql("DROP TRIGGER reject_note")
                 assert b"FROMBBS " + b"x" * 320 in rows(admin, "APPLICATION 3", b"END APPLICATION")
@@ -84,7 +115,10 @@ def run(binary):
                 assert cmd(admin, "APPLICATION 3") == b"ERR settings storage"
                 assert cmd(admin, "PING") == b"PONG"
                 sql("DELETE FROM applications WHERE user=3 AND field='UNKNOWN'")
-                sql("UPDATE applications SET value=? WHERE user=3 AND field='SYSOPNOTE'", ("z" * 321,))
+                sql(
+                    "UPDATE applications SET value=? WHERE user=3 AND field='SYSOPNOTE'",
+                    ("z" * 321,),
+                )
                 assert cmd(admin, "APPLICATION 3") == b"ERR settings storage"
                 assert cmd(admin, "PING") == b"PONG"
                 sql("UPDATE applications SET value='' WHERE user=3 AND field='SYSOPNOTE'")
@@ -111,7 +145,9 @@ def run(binary):
                 assert cmd(admin, "APPLICATIONSET 4 FROMBBS denied") == b"ERR command"
         finally:
             server.close()
-    print("PASS application review: private fields, ACL, notes, persistence, lifecycle and SQLite faults")
+    print(
+        "PASS application review: private fields, ACL, notes, persistence, lifecycle and SQLite faults"
+    )
 
 
 if __name__ == "__main__":

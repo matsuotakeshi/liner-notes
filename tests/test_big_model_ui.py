@@ -1,4 +1,5 @@
 """BIG-Model flat views over the same SQLite data as the two HyperNotes profiles."""
+
 from contextlib import ExitStack, closing
 from pathlib import Path
 import re
@@ -17,8 +18,14 @@ MAIN = b"BIG> "
 BOARD = b"BOARD> "
 INDEX = b"LIST> "
 ARTICLE = b"ARTICLE> "
-PROFILES = ["--ui-default", "big-model", "--ui-policy", "MEMBERS",
-            "--ui-allow", "rtbbs,mmm,mash,ktbbs,big-model"]
+PROFILES = [
+    "--ui-default",
+    "big-model",
+    "--ui-policy",
+    "MEMBERS",
+    "--ui-allow",
+    "rtbbs,mmm,mash,ktbbs,big-model",
+]
 
 
 def select(client, name, prompt):
@@ -31,40 +38,62 @@ def ids(page):
 
 
 def run(binary, vaultctl, dbconvert):
-    binary, vaultctl, dbconvert = (str(Path(item).resolve()) for item in (binary, vaultctl, dbconvert))
+    binary, vaultctl, dbconvert = (
+        str(Path(item).resolve()) for item in (binary, vaultctl, dbconvert)
+    )
     with tempfile.TemporaryDirectory(prefix="ln-big-model-") as tmp:
         root = Path(tmp).resolve()
         notes, members = root / "notes", root / "members"
         catalog, admins = root / "catalog", root / "admins"
-        catalog.write_text("1|0|all|member|Lobby\n2|1|all|member|Workshop\n"
-                           "3|1|g1|g1|Private SIG\n", encoding="utf8")
+        catalog.write_text(
+            "1|0|all|member|Lobby\n2|1|all|member|Workshop\n3|1|g1|g1|Private SIG\n",
+            encoding="utf8",
+        )
         db = root / "data.sqlite"
         database = ["--database-structured", str(db)]
         vault, file = root / "vault", root / "payload"
         file.write_bytes(b"BIG Model fixture\n")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import", vault, file, "BIG.TXT", "fixture"], check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "import", vault, file, "BIG.TXT", "fixture"], check=True, capture_output=True
+        )
         legacy = root / "legacy"
         (legacy / "vault").mkdir(parents=True)
         (vault / "index.dat").rename(legacy / "vault" / "index.dat")
         subprocess.run([dbconvert, db, legacy], input="vault/index.dat\n", text=True, check=True)
         helper = root / "transfer-helper"
-        helper.write_text('#!/bin/sh\nprintf "HELPER %s %s\\n" "$1" "$2"\nprintf "DONE OK 1 18\\n" >&3\n')
+        helper.write_text(
+            '#!/bin/sh\nprintf "HELPER %s %s\\n" "$1" "$2"\nprintf "DONE OK 1 18\\n" >&3\n'
+        )
         helper.chmod(0o700)
         game, doors = root / "game", root / "doors"
-        game.write_text("#!/bin/sh\nprintf 'GAME USER=%s\\nGAME> ' \"$LINER_USER\"\nread -r answer\n")
+        game.write_text(
+            "#!/bin/sh\nprintf 'GAME USER=%s\\nGAME> ' \"$LINER_USER\"\nread -r answer\n"
+        )
         game.chmod(0o700)
         doors.write_text(f"1|0|30|{game}|{root}|BIG Model Door fixture\n")
-        with closing(Server(binary, notes, members=members, catalog=catalog, options=database)) as seed:
+        with closing(
+            Server(binary, notes, members=members, catalog=catalog, options=database)
+        ) as seed:
             for name in ("alice", "bob"):
                 with closing(Raw(seed.port)) as raw:
                     auth(raw, name, True)
         admins.write_text("1\n", encoding="ascii")
 
         def start():
-            return Server(binary, notes, members=members, catalog=catalog, admins=admins,
-                          telnet=True, menu=True, language="en", vault=vault, zhelper=helper,
-                          options=database + PROFILES + ["--doors", str(doors)])
+            return Server(
+                binary,
+                notes,
+                members=members,
+                catalog=catalog,
+                admins=admins,
+                telnet=True,
+                menu=True,
+                language="en",
+                vault=vault,
+                zhelper=helper,
+                options=database + PROFILES + ["--doors", str(doors)],
+            )
 
         def login(stack, server, name):
             client = stack.enter_context(closing(Client(server.port)))
@@ -198,7 +227,9 @@ def run(binary, vaultctl, dbconvert):
             alice.cmd("U", b"SETUP> ")
             assert b"#2  Workshop" in alice.cmd("7", b"SETUP> ")
 
-    print("PASS BIG-Model: flat/HyperNotes roundtrip, hierarchy and ACL, private mail and telegram, exploration and restart")
+    print(
+        "PASS BIG-Model: flat/HyperNotes roundtrip, hierarchy and ACL, private mail and telegram, exploration and restart"
+    )
 
 
 def post_mail(client):

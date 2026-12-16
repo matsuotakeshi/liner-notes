@@ -29,23 +29,32 @@ def save_response(stream, directory, sha, status):
             if line.startswith(RPM_MARKER):
                 if encoded is not None or len(line) > 2 * RPM_LIMIT:
                     raise ValueError("Invalid Rocky RPM transport")
-                encoded = line[len(RPM_MARKER):].rstrip(b"\r\n")
+                encoded = line[len(RPM_MARKER) :].rstrip(b"\r\n")
             else:
                 log.write(line)
                 last_line = line
     status.check_returncode()
     receipt = json.loads(last_line)
-    if (not encoded or receipt["source_sha"] != sha or receipt["enforcing"] is not True
-            or receipt["acceptance"] != "success"):
+    if (
+        not encoded
+        or receipt["source_sha"] != sha
+        or receipt["enforcing"] is not True
+        or receipt["acceptance"] != "success"
+    ):
         raise ValueError("Missing exact-main Enforcing package receipt")
     version = receipt["policy_version"]
     filename = receipt["rpm_filename"]
-    if (not re.fullmatch(r"[0-9][A-Za-z0-9.+~_-]*\.el10", version)
-            or filename != f"liner-notes-selinux-{version}.noarch.rpm"):
+    if (
+        not re.fullmatch(r"[0-9][A-Za-z0-9.+~_-]*\.el10", version)
+        or filename != f"liner-notes-selinux-{version}.noarch.rpm"
+    ):
         raise ValueError("Unexpected Rocky policy package identity")
     rpm = base64.b64decode(encoded, validate=True)
-    if (not 0 < len(rpm) <= RPM_LIMIT or len(rpm) != receipt["rpm_size"]
-            or hashlib.sha256(rpm).hexdigest() != receipt["rpm_sha256"]):
+    if (
+        not 0 < len(rpm) <= RPM_LIMIT
+        or len(rpm) != receipt["rpm_size"]
+        or hashlib.sha256(rpm).hexdigest() != receipt["rpm_sha256"]
+    ):
         raise ValueError("Transported RPM does not match the tested RPM")
     candidate = directory / "candidate"
     candidate.mkdir(mode=0o700)
@@ -59,22 +68,30 @@ def save_response(stream, directory, sha, status):
 def run_rocky(sha, directory):
     host, key = TARGETS["rocky"]
     ssh = ["ssh", *ssh_options(key), host]
-    expected = [hashlib.sha256((ROOT / source).read_bytes()).hexdigest() + "  " + path
-                for path, source in HELPERS.items()]
+    expected = [
+        hashlib.sha256((ROOT / source).read_bytes()).hexdigest() + "  " + path
+        for path, source in HELPERS.items()
+    ]
     directory.mkdir(mode=0o700)
     with vm_scope("rocky"), tempfile.TemporaryFile() as response:
         with (directory / "rocky.txt").open("xb") as log:
             checksum = subprocess.run(
                 [*ssh, "sha256sum " + " ".join(HELPERS)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
-                check=True, timeout=60,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                check=True,
+                timeout=60,
             )
             if checksum.stdout.decode("ascii").splitlines() != expected:
                 raise ValueError("Rocky CI SELinux helper differs from the reviewed source")
         status = subprocess.run(
             [*ssh, f"sudo -n /usr/local/libexec/liner-notes-ci-selinux {sha}"],
-            stdin=subprocess.DEVNULL, stdout=response, stderr=subprocess.STDOUT,
-            check=False, timeout=1800,
+            stdin=subprocess.DEVNULL,
+            stdout=response,
+            stderr=subprocess.STDOUT,
+            check=False,
+            timeout=1800,
         )
         response.seek(0)
         save_response(response, directory, sha, status)

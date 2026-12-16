@@ -8,91 +8,177 @@
 #include <sqlite3.h>
 #include <openssl/evp.h>
 typedef struct Store {
-    sqlite3 *db;sqlite3_int64 id,row_at,length;int kind;size_t row_bytes;unsigned char *row_cache;
+    sqlite3 *db;
+    sqlite3_int64 id, row_at, length;
+    int kind;
+    size_t row_bytes;
+    unsigned char *row_cache;
 } Store;
-static int sql(sqlite3 *db,const char *text) { return sqlite3_exec(db,text,NULL,NULL,NULL)==SQLITE_OK; }
+static int sql(sqlite3 *db, const char *text) {
+    return sqlite3_exec(db, text, NULL, NULL, NULL) == SQLITE_OK;
+}
 #define BLOCK 4096
 #include "storage_records.inc"
-static int scalar(sqlite3 *db,const char *text) {
-    sqlite3_stmt *q=NULL;assert(sqlite3_prepare_v2(db,text,-1,&q,NULL)==SQLITE_OK);
-    assert(sqlite3_step(q)==SQLITE_ROW);int n=sqlite3_column_int(q,0);sqlite3_finalize(q);return n;
+static int scalar(sqlite3 *db, const char *text) {
+    sqlite3_stmt *q = NULL;
+    assert(sqlite3_prepare_v2(db, text, -1, &q, NULL) == SQLITE_OK);
+    assert(sqlite3_step(q) == SQLITE_ROW);
+    int n = sqlite3_column_int(q, 0);
+    sqlite3_finalize(q);
+    return n;
 }
 static void record_boundaries(void) {
-    unsigned char header[128]={0};
-    rput(header+12,1024);assert(row_size(1,header)==1168);
-    rput(header+12,1025);assert(!row_size(1,header));
-    rput(header,0x80000001u);assert(row_size(1,header)==1169);
-    header[0]='S';rput(header+32,1024);assert(row_size(2,header)==1152);
-    rput(header+32,1025);assert(!row_size(2,header));
-    header[0]='s';assert(row_size(2,header)==1153);
-    header[0]='D';rput(header+24,1024);assert(row_size(3,header)==1152);
-    rput(header+24,1025);assert(!row_size(3,header));
-    header[0]='d';assert(row_size(3,header)==1141);
+    unsigned char header[128] = {0};
+    rput(header + 12, 1024);
+    assert(row_size(1, header) == 1168);
+    rput(header + 12, 1025);
+    assert(!row_size(1, header));
+    rput(header, 0x80000001u);
+    assert(row_size(1, header) == 1169);
+    header[0] = 'S';
+    rput(header + 32, 1024);
+    assert(row_size(2, header) == 1152);
+    rput(header + 32, 1025);
+    assert(!row_size(2, header));
+    header[0] = 's';
+    assert(row_size(2, header) == 1153);
+    header[0] = 'D';
+    rput(header + 24, 1024);
+    assert(row_size(3, header) == 1152);
+    rput(header + 24, 1025);
+    assert(!row_size(3, header));
+    header[0] = 'd';
+    assert(row_size(3, header) == 1141);
 }
 
 static void final_partial_block(void) {
-    unsigned char cached[BLOCK-1],out[BLOCK];
-    memset(cached,'z',sizeof(cached));
-    Store s={.length=INT64_MAX,.row_at=INT64_MAX-(BLOCK-1),
-             .row_cache=cached,.row_bytes=sizeof(cached)};
-    assert(row_block(&s,INT64_MAX/BLOCK,out));
-    assert(!memcmp(out,cached,sizeof(cached)) && out[BLOCK-1]==0);
+    unsigned char cached[BLOCK - 1], out[BLOCK];
+    memset(cached, 'z', sizeof(cached));
+    Store s = {.length = INT64_MAX,
+               .row_at = INT64_MAX - (BLOCK - 1),
+               .row_cache = cached,
+               .row_bytes = sizeof(cached)};
+    assert(row_block(&s, INT64_MAX / BLOCK, out));
+    assert(!memcmp(out, cached, sizeof(cached)) && out[BLOCK - 1] == 0);
 }
 
 static const char *output_prefix;
 static void exercise(int version) {
-    sqlite3 *db=NULL;assert(sqlite3_open(":memory:",&db)==SQLITE_OK);storage_version=version;structured_requested=1;
-    assert(sql(db,"PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
-    assert(row_schema(db));assert(sql(db,"INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
-    Store store={.db=db,.id=1,.kind=2};assert(row_kind(&store)==2);
-    sqlite3_int64 at=8;
-    for(unsigned count=0;count<=16;count++) {
-        unsigned char r[256]={0};size_t n=128+5+4*count;r[0]=count>1?'u':count?'t':'s';r[2]=count>1?(unsigned char)count:0;
-        rput(r+8,100+count);rput(r+12,1);rput(r+16,2);rput(r+20,1);rput(r+24,7);rput(r+28,5);rput(r+32,5);rput(r+36,1720000000);
-        memcpy(r+44,"title",5);memcpy(r+124,"hello",5);
-        for(unsigned i=0;i<count;i++)rput(r+129+4*i,200+i);
-        rput(r+n-4,event_sum(r,n));assert(row_size(2,r)==n);
-        assert(sql(db,"BEGIN IMMEDIATE"));assert(row_insert(&store,at,r,n));assert(sql(db,"COMMIT"));
-        store.row_bytes=0;assert(row_load(&store,at));assert(store.row_bytes==n && !memcmp(store.row_cache,r,n));at+=(sqlite3_int64)n;
+    sqlite3 *db = NULL;
+    assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    storage_version = version;
+    structured_requested = 1;
+    assert(sql(
+        db,
+        "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
+    assert(row_schema(db));
+    assert(sql(db, "INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
+    Store store = {.db = db, .id = 1, .kind = 2};
+    assert(row_kind(&store) == 2);
+    sqlite3_int64 at = 8;
+    for (unsigned count = 0; count <= 16; count++) {
+        unsigned char r[256] = {0};
+        size_t n = 128 + 5 + 4 * count;
+        r[0] = count > 1 ? 'u' : count ? 't' : 's';
+        r[2] = count > 1 ? (unsigned char)count : 0;
+        rput(r + 8, 100 + count);
+        rput(r + 12, 1);
+        rput(r + 16, 2);
+        rput(r + 20, 1);
+        rput(r + 24, 7);
+        rput(r + 28, 5);
+        rput(r + 32, 5);
+        rput(r + 36, 1720000000);
+        memcpy(r + 44, "title", 5);
+        memcpy(r + 124, "hello", 5);
+        for (unsigned i = 0; i < count; i++)
+            rput(r + 129 + 4 * i, 200 + i);
+        rput(r + n - 4, event_sum(r, n));
+        assert(row_size(2, r) == n);
+        assert(sql(db, "BEGIN IMMEDIATE"));
+        assert(row_insert(&store, at, r, n));
+        assert(sql(db, "COMMIT"));
+        store.row_bytes = 0;
+        assert(row_load(&store, at));
+        assert(store.row_bytes == n && !memcmp(store.row_cache, r, n));
+        at += (sqlite3_int64)n;
     }
-    store.length=at;unsigned char block[BLOCK];assert(row_block(&store,0,block));assert(!memcmp(block,"LNMAIL01",8));
-    assert(!strcmp(event_magics[0],"LNPROF01"));
-    if(output_prefix) {
-        char path[4096];assert(snprintf(path,sizeof(path),"%s%d.sqlite",output_prefix,version)<(int)sizeof(path));
-        assert(sql(db,"CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);"));
-        char query[100];snprintf(query,sizeof(query),"INSERT INTO storage_meta VALUES(1,%d)",version);assert(sql(db,query));
-        sqlite3 *target=NULL;assert(sqlite3_open(path,&target)==SQLITE_OK);
-        sqlite3_backup *copy=sqlite3_backup_init(target,"main",db,"main");assert(copy);
-        assert(sqlite3_backup_step(copy,-1)==SQLITE_DONE);assert(sqlite3_backup_finish(copy)==SQLITE_OK);sqlite3_close(target);
+    store.length = at;
+    unsigned char block[BLOCK];
+    assert(row_block(&store, 0, block));
+    assert(!memcmp(block, "LNMAIL01", 8));
+    assert(!strcmp(event_magics[0], "LNPROF01"));
+    if (output_prefix) {
+        char path[4096];
+        assert(snprintf(path, sizeof(path), "%s%d.sqlite", output_prefix, version) <
+               (int)sizeof(path));
+        assert(sql(db, "CREATE TABLE storage_meta(id INTEGER PRIMARY KEY,version INTEGER);"));
+        char query[100];
+        snprintf(query, sizeof(query), "INSERT INTO storage_meta VALUES(1,%d)", version);
+        assert(sql(db, query));
+        sqlite3 *target = NULL;
+        assert(sqlite3_open(path, &target) == SQLITE_OK);
+        sqlite3_backup *copy = sqlite3_backup_init(target, "main", db, "main");
+        assert(copy);
+        assert(sqlite3_backup_step(copy, -1) == SQLITE_DONE);
+        assert(sqlite3_backup_finish(copy) == SQLITE_OK);
+        sqlite3_close(target);
     }
-    if(version<4) {
-        assert(sql(db,"BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
-        store.row_bytes=0;
-        assert(row_load(&store,8));
-        assert(!row_load(&store,141) && !store.row_bytes);
-        assert(row_load(&store,8) && rget(store.row_cache+8)==100);
-        assert(sql(db,"ROLLBACK"));
+    if (version < 4) {
+        assert(sql(
+            db,
+            "BEGIN;UPDATE mail_records SET attributes=substr(attributes,1,48) WHERE offset=141"));
+        store.row_bytes = 0;
+        assert(row_load(&store, 8));
+        assert(!row_load(&store, 141) && !store.row_bytes);
+        assert(row_load(&store, 8) && rget(store.row_cache + 8) == 100);
+        assert(sql(db, "ROLLBACK"));
     }
-    if(version>=4) {
-        assert(scalar(db,"SELECT count(*) FROM mail_attachments")==136);
-        assert(scalar(db,version>=5?"SELECT count(*) FROM mail_records WHERE length(attributes)!=0":"SELECT count(*) FROM mail_records WHERE length(attributes)!=48")==0);
-        assert(!sql(db,"INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
-        assert(!sql(db,"INSERT INTO mail_attachments VALUES(1,8,16,1)"));
-        assert(!sql(db,"INSERT INTO mail_attachments VALUES(1,8,0,0)"));
+    if (version >= 4) {
+        assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 136);
+        assert(scalar(db, version >= 5
+                              ? "SELECT count(*) FROM mail_records WHERE length(attributes)!=0"
+                              : "SELECT count(*) FROM mail_records WHERE length(attributes)!=48") ==
+               0);
+        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
+        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
+        assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
         /* An interrupted transaction must not leave a parent or attachment. */
-        unsigned char r[132]={0};r[0]='t';rput(r+8,999);rput(r+124,5);
-        assert(sql(db,"CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));
-        assert(!row_insert(&store,at,r,sizeof(r)));assert(sql(db,"ROLLBACK;DROP TRIGGER disk_full"));
-        assert(scalar(db,"SELECT count(*) FROM mail_records WHERE record_id=999")==0);
+        unsigned char r[132] = {0};
+        r[0] = 't';
+        rput(r + 8, 999);
+        rput(r + 124, 5);
+        assert(sql(
+            db,
+            "CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));
+        assert(!row_insert(&store, at, r, sizeof(r)));
+        assert(sql(db, "ROLLBACK;DROP TRIGGER disk_full"));
+        assert(scalar(db, "SELECT count(*) FROM mail_records WHERE record_id=999") == 0);
         /* Missing/extra relationships must fail closed, even with valid SQL. */
-        assert(sql(db,"INSERT INTO mail_attachments VALUES(1,8,0,1)"));store.row_bytes=0;assert(!row_load(&store,8));
-        assert(sql(db,"DELETE FROM mail_attachments WHERE offset=8;DELETE FROM mail_attachments WHERE offset=141"));
-        store.row_bytes=0;assert(!row_load(&store,141));
-        assert(sql(db,"DELETE FROM streams WHERE id=1"));assert(scalar(db,"SELECT count(*) FROM mail_attachments")==0);
+        assert(sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,1)"));
+        store.row_bytes = 0;
+        assert(!row_load(&store, 8));
+        assert(sql(
+            db,
+            "DELETE FROM mail_attachments WHERE offset=8;DELETE FROM mail_attachments WHERE offset=141"));
+        store.row_bytes = 0;
+        assert(!row_load(&store, 141));
+        assert(sql(db, "DELETE FROM streams WHERE id=1"));
+        assert(scalar(db, "SELECT count(*) FROM mail_attachments") == 0);
     }
-    free(store.row_cache);sqlite3_close(db);
+    free(store.row_cache);
+    sqlite3_close(db);
 }
-int main(int argc,char **argv) {
-    if(argc==2)output_prefix=argv[1];
-    record_boundaries();final_partial_block();exercise(2);exercise(3);exercise(4);exercise(5);puts("PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");return 0;
+int main(int argc, char **argv) {
+    if (argc == 2)
+        output_prefix = argv[1];
+    record_boundaries();
+    final_partial_block();
+    exercise(2);
+    exercise(3);
+    exercise(4);
+    exercise(5);
+    puts(
+        "PASS schema 2/3/4/5 mail codec: 0..16 attachments, byte-exact roundtrip, constraints, rollback, corruption, cascade");
+    return 0;
 }

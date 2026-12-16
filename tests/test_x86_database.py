@@ -1,4 +1,5 @@
 """Transfer a logical SQLite backup through two native runtime architectures."""
+
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -41,7 +42,9 @@ def exercise(runtime, phase, input_archive, result):
         if phase != 'seed':
             verify_db(db)
         options = ['--database-structured', str(db)]
-        with closing(Server(str(runtime), root / 'notes', members=root / 'members', options=options)) as server:
+        with closing(
+            Server(str(runtime), root / 'notes', members=root / 'members', options=options)
+        ) as server:
             with closing(Client(server.port)) as client:
                 auth(client, 'test-abi', phase == 'seed')
                 if phase == 'seed':
@@ -60,7 +63,18 @@ def exercise(runtime, phase, input_archive, result):
                         assert b'Mail from 32-bit' in read_mail(client, 2)
         verify_db(db)
         if result:
-            admin('db-backup', '--root', root, '--database', db, '--board', 'notes', '--members', 'members', result)
+            admin(
+                'db-backup',
+                '--root',
+                root,
+                '--database',
+                db,
+                '--board',
+                'notes',
+                '--members',
+                'members',
+                result,
+            )
     print(f'PASS: Liner Notes SQLite {phase} on {8 * expected_width}-bit')
 
 
@@ -71,6 +85,8 @@ if __name__ == '__main__':
     parser.add_argument('--input', type=lambda p: Path(p).resolve(strict=True))
     parser.add_argument('--output', type=lambda p: Path(p).resolve())
     args = parser.parse_args()
-    if (args.input is None) != (args.phase == 'seed') or (args.output is None) != (args.phase == 'verify'):
+    if (args.input is None) != (args.phase == 'seed') or (args.output is None) != (
+        args.phase == 'verify'
+    ):
         parser.error('seed needs --output, update needs --input and --output, verify needs --input')
     exercise(args.runtime, args.phase, args.input, args.output)

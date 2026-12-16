@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Hosted disposable runner only: restore and boot the actual BBS as nobody."""
+
 import hashlib
 import os
 from pathlib import Path
@@ -26,7 +27,13 @@ with tempfile.TemporaryDirectory(prefix='liner-cd-restore-ci-', dir='/var/tmp') 
     data.mkdir()
     (data / 'catalog').write_text('1|0|all|member|Restore test\n')
     options = ['--database-structured', str(data / 'liner.sqlite')]
-    server = Server(str(binary), data / 'notes', members=data / 'members', catalog=data / 'catalog', options=options)
+    server = Server(
+        str(binary),
+        data / 'notes',
+        members=data / 'members',
+        catalog=data / 'catalog',
+        options=options,
+    )
     clients = [Client(server.port) for _ in range(3)]
     try:
         for client, name in zip(clients, ('alice', 'bob', 'carol')):
@@ -37,29 +44,59 @@ with tempfile.TemporaryDirectory(prefix='liner-cd-restore-ci-', dir='/var/tmp') 
         for client in clients:
             client.close()
         server.close()
-    before = {str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest() for p in data.rglob('*') if p.is_file()}
+    before = {
+        str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in data.rglob('*')
+        if p.is_file()
+    }
     restored = base / 'restored'
     destination = restored / str(data).lstrip('/')
     destination.parent.mkdir(parents=True)
     shutil.copytree(data, destination)
+
     def login(name):
-        return [{'expect': 'RTBBS-PROBE '}, {'send': 'LOGIN ' + name + '\n', 'expect': 'PASSWORD'},
-                {'send': PASSWORD + '\n', 'expect': 'LOGGED IN ' + name}]
-    profile = {'run_user': 'nobody', 'executable': str(binary), 'data_root': str(data),
-               'structured': True, 'database': str(data / 'liner.sqlite'), 'board': str(data / 'notes'),
-               'members': str(data / 'members'), 'catalog': str(data / 'catalog'),
-               'probes': {
-                   'login': {'exchanges': login('alice')},
-                   'article': {'exchanges': login('bob') + [{'send': 'READ 1\n', 'expect': 'restore article body'}]},
-                   'mail': {'exchanges': login('carol') + [{'send': 'MAIL READ 1\n', 'expect': 'restore mail body'}]}}}
+        return [
+            {'expect': 'RTBBS-PROBE '},
+            {'send': 'LOGIN ' + name + '\n', 'expect': 'PASSWORD'},
+            {'send': PASSWORD + '\n', 'expect': 'LOGGED IN ' + name},
+        ]
+
+    profile = {
+        'run_user': 'nobody',
+        'executable': str(binary),
+        'data_root': str(data),
+        'structured': True,
+        'database': str(data / 'liner.sqlite'),
+        'board': str(data / 'notes'),
+        'members': str(data / 'members'),
+        'catalog': str(data / 'catalog'),
+        'probes': {
+            'login': {'exchanges': login('alice')},
+            'article': {
+                'exchanges': login('bob') + [{'send': 'READ 1\n', 'expect': 'restore article body'}]
+            },
+            'mail': {
+                'exchanges': login('carol')
+                + [{'send': 'MAIL READ 1\n', 'expect': 'restore mail body'}]
+            },
+        },
+    }
     verify_application(restored, profile, trusted)
-    after = {str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest() for p in data.rglob('*') if p.is_file()}
+    after = {
+        str(p.relative_to(data)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in data.rglob('*')
+        if p.is_file()
+    }
     assert before == after, 'Live source changed during restored application verification'
-print('PASS actual runtime restored copy: unprivileged login/article/mail; original hashes unchanged')
+print(
+    'PASS actual runtime restored copy: unprivileged login/article/mail; original hashes unchanged'
+)
 
 with tempfile.TemporaryDirectory(prefix='liner-cd-telnet-ci-', dir='/var/tmp') as temporary:
     data = Path(temporary)
-    server = Server(str(binary), data/'notes', members=data/'members', telnet=True, menu=True, language='en')
+    server = Server(
+        str(binary), data / 'notes', members=data / 'members', telnet=True, menu=True, language='en'
+    )
     try:
         client = TelnetClient(server.port)
         try:
@@ -68,10 +105,22 @@ with tempfile.TemporaryDirectory(prefix='liner-cd-telnet-ci-', dir='/var/tmp') a
             assert b'Logged in as deployprobe' in client.cmd(PASSWORD)
         finally:
             client.close()
-        health_probes({'login': {'host': '127.0.0.1', 'port': server.port, 'transport': 'telnet',
-            'exchanges': [{'expect': '] > '}, {'send': 'LOGIN deployprobe\r\n', 'expect': 'Password (8-128 bytes)> '},
-                          {'send': PASSWORD+'\r\n', 'expect': 'Logged in as deployprobe'},
-                          {'expect': '] > '}, {'send': 'PING\r\n', 'expect': 'PONG'}]}})
+        health_probes(
+            {
+                'login': {
+                    'host': '127.0.0.1',
+                    'port': server.port,
+                    'transport': 'telnet',
+                    'exchanges': [
+                        {'expect': '] > '},
+                        {'send': 'LOGIN deployprobe\r\n', 'expect': 'Password (8-128 bytes)> '},
+                        {'send': PASSWORD + '\r\n', 'expect': 'Logged in as deployprobe'},
+                        {'expect': '] > '},
+                        {'send': 'PING\r\n', 'expect': 'PONG'},
+                    ],
+                }
+            }
+        )
     finally:
         server.close()
 print('PASS actual runtime Telnet health probe: server echo negotiation and authenticated PING')

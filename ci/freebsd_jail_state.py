@@ -1,4 +1,5 @@
 """State-directory acceptance in the offline FreeBSD package upgrade jail."""
+
 import os
 from pathlib import Path
 import pwd
@@ -15,9 +16,13 @@ ACCOUNTS = {
     'liner_notes_link': (64966, 'liner_notes_linkctl'),
 }
 HOMES = {'/var/db/liner-notes': 'liner_notes', '/var/db/liner-notes-web': 'liner_notes_web'}
-PRIVATE = {**HOMES, '/var/db/liner-notes/spool': 'liner_notes',
-           '/var/db/liner-notes-web/spool': 'liner_notes_web',
-           '/var/db/liner-notes-link': 'liner_notes_link', '/var/log/liner-notes': 'liner_notes'}
+PRIVATE = {
+    **HOMES,
+    '/var/db/liner-notes/spool': 'liner_notes',
+    '/var/db/liner-notes-web/spool': 'liner_notes_web',
+    '/var/db/liner-notes-link': 'liner_notes_link',
+    '/var/log/liner-notes': 'liner_notes',
+}
 
 
 def directory_info(path):
@@ -38,7 +43,11 @@ def private_state(command, directories, *, seed_operator=False):
         owner = pwd.getpwnam(user)
         mode = stat.S_IMODE(info.st_mode)
         assert (info.st_uid, info.st_gid) == (owner.pw_uid, owner.pw_gid), (
-            name, info.st_uid, info.st_gid, mode)
+            name,
+            info.st_uid,
+            info.st_gid,
+            mode,
+        )
         prior_modes[name] = f'{mode:04o}'
         if seed_operator and mode == 0o755 and name in HOMES:
             path.chmod(0o700)
@@ -46,21 +55,33 @@ def private_state(command, directories, *, seed_operator=False):
         assert stat.S_IMODE(info.st_mode) == 0o700, (name, oct(info.st_mode))
         command(['/bin/test', '-x', name], user=owner)
     # A foreign service must receive EACCES from the kernel, including any ACL.
-    check = ("import os,sys\nfor name in sys.argv[1:]:\n"
-             " try: os.chdir(name)\n except PermissionError: continue\n"
-             " raise SystemExit('Foreign service entered '+name)")
+    check = (
+        "import os,sys\nfor name in sys.argv[1:]:\n"
+        " try: os.chdir(name)\n except PermissionError: continue\n"
+        " raise SystemExit('Foreign service entered '+name)"
+    )
     for other in set(directories.values()):
-        command([sys.executable, '-I', '-c', check,
-                 *(name for name, owner in directories.items() if owner != other)],
-                user=pwd.getpwnam(other))
+        command(
+            [
+                sys.executable,
+                '-I',
+                '-c',
+                check,
+                *(name for name, owner in directories.items() if owner != other),
+            ],
+            user=pwd.getpwnam(other),
+        )
     return prior_modes
 
 
 def require_stopped(command, uids):
-    processes = command(['/bin/ps', '-ax', '-o', 'uid=', '-o', 'ruid=', '-o', 'svuid=']).splitlines()
-    assert processes and all(len(line.split()) == 3 and
-                             not uids.intersection(map(int, line.split()))
-                             for line in processes), 'A fixture service still has a live process'
+    processes = command(
+        ['/bin/ps', '-ax', '-o', 'uid=', '-o', 'ruid=', '-o', 'svuid=']
+    ).splitlines()
+    assert processes and all(
+        len(line.split()) == 3 and not uids.intersection(map(int, line.split()))
+        for line in processes
+    ), 'A fixture service still has a live process'
 
 
 def fresh_install(pkg, candidate, version, command, install_argv, edits, samples, directories):
@@ -78,12 +99,18 @@ def fresh_install(pkg, candidate, version, command, install_argv, edits, samples
         assert pwd.getpwuid(uid).pw_name == name and grp.getgrgid(uid).gr_name == group
         assert set(grp.getgrnam(group).gr_mem) <= ACCOUNTS.keys()
         accounts[name] = uid
-    assert all(user.pw_gid not in accounts.values() or user.pw_name in accounts
-               for user in pwd.getpwall())
+    assert all(
+        user.pw_gid not in accounts.values() or user.pw_name in accounts for user in pwd.getpwall()
+    )
     uids = set(accounts.values())
     require_stopped(command, uids)
-    paths = (*HOMES, '/var/db/liner-notes-link', '/var/log/liner-notes',
-             '/usr/local/etc/liner-notes', '/usr/local/share/liner-notes')
+    paths = (
+        *HOMES,
+        '/var/db/liner-notes-link',
+        '/var/log/liner-notes',
+        '/usr/local/etc/liner-notes',
+        '/usr/local/share/liner-notes',
+    )
     for name in paths:
         path = Path(name)
         directory_info(path.parent)

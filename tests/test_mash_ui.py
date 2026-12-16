@@ -28,25 +28,46 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix="ln-mash-") as tmp, ExitStack() as stack:
         root = Path(tmp)
         catalog = root / "catalog"
-        catalog.write_text("1|0|all|member|Public\n2|1|g1|g1|Private title\n"
-                           "3|0|all|member|Topics\n", encoding="utf-8")
+        catalog.write_text(
+            "1|0|all|member|Public\n2|1|g1|g1|Private title\n3|0|all|member|Topics\n",
+            encoding="utf-8",
+        )
         runtime = str(Path(binary).resolve())
         notes, members = root / "notes", root / "members"
         storage = ["--database-structured", str(root / "data.db")]
         # Start without an administrator list and register Alice first (ID 1).
-        with closing(Server(runtime, notes, members=members, catalog=catalog, options=storage)) as seed:
+        with closing(
+            Server(runtime, notes, members=members, catalog=catalog, options=storage)
+        ) as seed:
             for name in ("alice", "bob"):
                 with closing(Raw(seed.port)) as client:
                     auth(client, name, create=True, password=SECRET)
 
         admins = root / "admins"
         admins.write_text("1\n", encoding="ascii")
-        server = stack.enter_context(closing(Server(
-            runtime, notes, members=members, admins=admins, catalog=catalog,
-            telnet=True, menu=True, language="en",
-            options=storage + ["--ui-default", "mash", "--ui-allow", "rtbbs,mmm,mash",
-                               "--ui-policy", "MEMBERS"],
-        )))
+        server = stack.enter_context(
+            closing(
+                Server(
+                    runtime,
+                    notes,
+                    members=members,
+                    admins=admins,
+                    catalog=catalog,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=storage
+                    + [
+                        "--ui-default",
+                        "mash",
+                        "--ui-allow",
+                        "rtbbs,mmm,mash",
+                        "--ui-policy",
+                        "MEMBERS",
+                    ],
+                )
+            )
+        )
 
         def connect(name):
             client = stack.enter_context(closing(Client(server.port)))
@@ -152,9 +173,10 @@ def run(binary):
         disconnected(mash)
         again, _ = connect("alice")
         assert b"MASH original" not in again.cmd("pfile -t", MAIN)
-        print("PASS: MASH numbering, command usage, ACL, telegram, news, PLINK, shared MMM state and UI isolation")
+        print(
+            "PASS: MASH numbering, command usage, ACL, telegram, news, PLINK, shared MMM state and UI isolation"
+        )
 
 
 if __name__ == "__main__":
     run(sys.argv[1])
-

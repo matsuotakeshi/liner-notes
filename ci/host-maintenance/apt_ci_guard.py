@@ -24,8 +24,15 @@ def systemctl(*args):
 
 
 def active_units():
-    output = systemctl("list-units", "--type=service", "--state=running",
-                       "--plain", "--no-legend", "actions.runner.*.service", BROKER)
+    output = systemctl(
+        "list-units",
+        "--type=service",
+        "--state=running",
+        "--plain",
+        "--no-legend",
+        "actions.runner.*.service",
+        BROKER,
+    )
     units = [line.split()[0] for line in output.splitlines() if line.strip()]
     if BROKER not in units:
         raise Busy("the VM broker is unavailable")
@@ -47,8 +54,9 @@ def active_guests():
 
 
 def require_idle():
-    worker = subprocess.run(["/usr/bin/pgrep", "-x", "Runner.Worker"],
-                            stdout=subprocess.DEVNULL, timeout=10)
+    worker = subprocess.run(
+        ["/usr/bin/pgrep", "-x", "Runner.Worker"], stdout=subprocess.DEVNULL, timeout=10
+    )
     if worker.returncode == 0:
         raise Busy("a runner worker is active")
     if worker.returncode != 1:
@@ -57,7 +65,8 @@ def require_idle():
     if any(path for pattern in claims for path in FLEET.glob(pattern)):
         raise Busy("a VM lease or unresolved claim exists")
     connections = subprocess.check_output(
-        ["/usr/bin/ss", "-xH", "state", "established"], text=True, timeout=10)
+        ["/usr/bin/ss", "-xH", "state", "established"], text=True, timeout=10
+    )
     if "/run/ci-vm-platform/" in connections:
         raise Busy("a VM broker client is connected")
     if active_guests() != 0:
@@ -70,8 +79,7 @@ def dpkg_state():
 
 
 def wait_for_broker():
-    sockets = [Path("/run/ci-vm-platform") / (name + ".sock")
-               for name in ("job", "lease", "scope")]
+    sockets = [Path("/run/ci-vm-platform") / (name + ".sock") for name in ("job", "lease", "scope")]
     deadline = time.monotonic() + 20
     while not all(path.is_socket() for path in sockets):
         if time.monotonic() >= deadline:
@@ -108,8 +116,7 @@ def leave():
         return
     state = json.loads(STATE.read_text(encoding="ascii"))
     units = state["units"]
-    if (not units or units[0] != BROKER
-            or not all(RUNNER.fullmatch(unit) for unit in units[1:])):
+    if not units or units[0] != BROKER or not all(RUNNER.fullmatch(unit) for unit in units[1:]):
         raise RuntimeError("invalid maintenance state")
     try:
         if state["entered"] and state["dpkg"] != dpkg_state():
@@ -140,7 +147,7 @@ def leave():
 
 def main():
     try:
-        action, = sys.argv[1:]
+        (action,) = sys.argv[1:]
         {"enter": enter, "leave": leave}[action]()
     except Busy as error:
         print(f"Unattended upgrade deferred: {error}", flush=True)

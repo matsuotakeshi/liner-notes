@@ -1,4 +1,5 @@
 """HTTP lifetime and storage-failure contracts with one isolated in-memory BBS."""
+
 import asyncio
 import base64
 from http.cookies import SimpleCookie
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import ClientTimeout, WSServerHandshakeError, WSMsgType, web
 from aiohttp.test_utils import TestClient, TestServer
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from webui.app import create_app, MAX_EVENT_STREAMS
 from webui.bbs_transport import Bridge
@@ -21,41 +23,60 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.bridge = Bridge('unused', 1)
         self.bridge.state = dict(user=0)
-        cfg = {'web': {'origin':'http://example.test', 'secure_cookies':False,
-                       'spool':tmp.name, 'link_control_socket':str(Path(tmp.name)/'control.sock')}, 'bbs':{'host':'unused', 'port':1}}
+        cfg = {
+            'web': {
+                'origin': 'http://example.test',
+                'secure_cookies': False,
+                'spool': tmp.name,
+                'link_control_socket': str(Path(tmp.name) / 'control.sock'),
+            },
+            'bbs': {'host': 'unused', 'port': 1},
+        }
         self.app = create_app(cfg)
         self.request_arrived = asyncio.Event()
+
         @web.middleware
         async def note_arrival(request, handler):
             if request.method == 'GET' and request.path.endswith('/api/session'):
                 self.request_arrived.set()
             return await handler(request)
+
         self.app.middlewares.insert(0, note_arrival)
-        self.client = TestClient(TestServer(self.app), timeout=ClientTimeout(total=8), headers={'Host':'example.test', 'Origin':'http://example.test'})
+        self.client = TestClient(
+            TestServer(self.app),
+            timeout=ClientTimeout(total=8),
+            headers={'Host': 'example.test', 'Origin': 'http://example.test'},
+        )
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
         with patch.object(Bridge, 'open', AsyncMock(return_value=self.bridge)):
             r = await self.client.post('/notes/api/session', json={})
         self.assertEqual(r.status, 200)
-        self.cookie = next(iter(r.cookies.values())).OutputString().split(';',1)[0]
+        self.cookie = next(iter(r.cookies.values())).OutputString().split(';', 1)[0]
         self.csrf = (await r.json())['csrf']
-        self.headers = {'Cookie':self.cookie, 'X-CSRF-Token':self.csrf}
+        self.headers = {'Cookie': self.cookie, 'X-CSRF-Token': self.csrf}
 
     async def auth(self):
-        return await self.client.post('/notes/api/auth', headers=self.headers,
-                                      json={'login':'alice','password':'fixture-password'})
+        return await self.client.post(
+            '/notes/api/auth',
+            headers=self.headers,
+            json={'login': 'alice', 'password': 'fixture-password'},
+        )
 
     async def test_registration_validation_reports_the_field_without_contacting_the_bbs(self):
         self.bridge.exchange = AsyncMock()
         for login, password, code in (
             ('Alice', 'fixture-password', 'invalid_login'),
             ('alice', '短い', 'invalid_password'),
-            ('alice', 'a'*129, 'invalid_password'),
+            ('alice', 'a' * 129, 'invalid_password'),
             ('alice', 'cannot\nregister', 'invalid_password'),
         ):
             with self.subTest(code=code):
-                response = await self.client.post('/notes/api/auth', headers=self.headers,
-                                                  json={'login':login,'password':password,'register':True})
+                response = await self.client.post(
+                    '/notes/api/auth',
+                    headers=self.headers,
+                    json={'login': login, 'password': password, 'register': True},
+                )
                 self.assertEqual(response.status, 409)
                 payload = await response.json()
                 self.assertEqual(payload['code'], code)
@@ -70,7 +91,8 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
                 self.bridge.state.update(user=1, username='alice', secret=0, password_mode=0)
             elif command == 'GAMES' and game_error:
                 raise ConnectionError('fixture')
-            return {'state':dict(self.bridge.state),'text':''}
+            return {'state': dict(self.bridge.state), 'text': ''}
+
         self.bridge.exchange = exchange
 
     async def test_link_control_checks_current_member_at_handoff(self):
@@ -79,7 +101,11 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         self.bridge.state.update(user=1, admin=1)
         reader = Mock(readline=AsyncMock(return_value=b'{"ok":true}\n'))
         writer = Mock(drain=AsyncMock(), wait_closed=AsyncMock())
-        with patch('webui.app.asyncio.open_unix_connection', AsyncMock(return_value=(reader, writer)), create=True):
+        with patch(
+            'webui.app.asyncio.open_unix_connection',
+            AsyncMock(return_value=(reader, writer)),
+            create=True,
+        ):
             self.bridge.exchange = AsyncMock()
             reply = await self.client.get('/notes/api/link', headers=self.headers)
             self.assertEqual(reply.status, 200)
@@ -89,17 +115,23 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
             async def retire(command):
                 self.assertEqual(command, 'PING')
                 self.app['sessions'].pop(ident)
+
             self.bridge.exchange = retire
-            reply = await self.client.post('/notes/api/link', headers=self.headers,
-                                           json={'action':'pause', 'peer':'a'*64})
+            reply = await self.client.post(
+                '/notes/api/link', headers=self.headers, json={'action': 'pause', 'peer': 'a' * 64}
+            )
             self.assertEqual(reply.status, 401)
             writer.write.assert_not_called()
             writer.close.assert_called_once()
 
     async def test_notification_stream_slots_are_reusable(self):
         async def subscribe():
-            return await self.client.ws_connect('/notes/api/events', headers=self.headers,
-                                                protocols=('liner-notes-v1','csrf.'+self.csrf))
+            return await self.client.ws_connect(
+                '/notes/api/events',
+                headers=self.headers,
+                protocols=('liner-notes-v1', 'csrf.' + self.csrf),
+            )
+
         for _ in range(MAX_EVENT_STREAMS):
             stream = await subscribe()
             self.addAsyncCleanup(stream.close)
@@ -112,13 +144,21 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
 
     async def test_dialogue_completion_replaces_cookie_and_ends_old_subscription(self):
         self.install_dialogue()
-        ws = await self.client.ws_connect('/notes/api/events', headers=self.headers,
-                                     protocols=('liner-notes-v1', 'csrf.' + self.csrf))
+        ws = await self.client.ws_connect(
+            '/notes/api/events',
+            headers=self.headers,
+            protocols=('liner-notes-v1', 'csrf.' + self.csrf),
+        )
         self.addAsyncCleanup(ws.close)
-        prompt = await self.client.post('/notes/api/input', headers=self.headers, json={'line':'LOGIN alice'})
+        prompt = await self.client.post(
+            '/notes/api/input', headers=self.headers, json={'line': 'LOGIN alice'}
+        )
         challenge = (await prompt.json())['secret_challenge']
-        reply = await self.client.post('/notes/api/secret', headers=self.headers,
-                                       json={'challenge':challenge,'password':'fixture-password'})
+        reply = await self.client.post(
+            '/notes/api/secret',
+            headers=self.headers,
+            json={'challenge': challenge, 'password': 'fixture-password'},
+        )
         self.assertEqual(reply.status, 200)
         self.assertNotEqual((await reply.json())['csrf'], self.csrf)
         self.assertTrue(reply.cookies)
@@ -132,30 +172,39 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
         _, session = next(iter(self.app['sessions'].items()))
         session.member = 1
         self.bridge.state.update(user=1)
-        stream = await self.client.ws_connect('/notes/api/events', headers=self.headers,
-                                              protocols=('liner-notes-v1','csrf.'+self.csrf))
+        stream = await self.client.ws_connect(
+            '/notes/api/events',
+            headers=self.headers,
+            protocols=('liner-notes-v1', 'csrf.' + self.csrf),
+        )
         self.addAsyncCleanup(stream.close)
         self.assertEqual(session.event_streams, 1)
         self.bridge.state.update(user=0)
         info = await self.client.get('/notes/api/session', headers=self.headers)
         self.assertEqual(info.status, 401)
-        self.assertIn((await asyncio.wait_for(stream.receive(), 3)).type, (WSMsgType.CLOSE, WSMsgType.CLOSED))
+        self.assertIn(
+            (await asyncio.wait_for(stream.receive(), 3)).type, (WSMsgType.CLOSE, WSMsgType.CLOSED)
+        )
         self.assertEqual(session.event_streams, 0)
 
     async def test_inflight_guest_request_keeps_its_original_identity(self):
         self.install_dialogue()
         exchange = self.bridge.exchange
         fetching_games, release = asyncio.Event(), asyncio.Event()
+
         async def gated(command):
             if command == 'GAMES':
                 fetching_games.set()
                 await release.wait()
             return await exchange(command)
+
         self.bridge.exchange = gated
         signing_in = asyncio.create_task(self.auth())
         try:
             await asyncio.wait_for(fetching_games.wait(), 3)
-            guest_info = asyncio.ensure_future(self.client.get('/notes/api/session', headers=self.headers))
+            guest_info = asyncio.ensure_future(
+                self.client.get('/notes/api/session', headers=self.headers)
+            )
             await asyncio.wait_for(self.request_arrived.wait(), 3)
         finally:
             release.set()
@@ -172,14 +221,20 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
     async def test_interactive_logout_retires_the_member_connection(self):
         self.install_dialogue()
         reply = await self.auth()
-        headers = {'Cookie':next(iter(reply.cookies.values())).OutputString().split(';',1)[0],
-                   'X-CSRF-Token':(await reply.json())['csrf']}
+        headers = {
+            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
+            'X-CSRF-Token': (await reply.json())['csrf'],
+        }
+
         async def sign_out(command):
             self.assertEqual(command, 'LOGOUT')
             self.bridge.state.update(user=0, username='')
-            return {'state':dict(self.bridge.state), 'text':'Logged out'}
+            return {'state': dict(self.bridge.state), 'text': 'Logged out'}
+
         self.bridge.exchange = sign_out
-        result = await self.client.post('/notes/api/input', headers=headers, json={'line':'LOGOUT'})
+        result = await self.client.post(
+            '/notes/api/input', headers=headers, json={'line': 'LOGOUT'}
+        )
         self.assertEqual(result.status, 200)
         self.assertFalse((await result.json())['state']['user'])
         self.assertFalse(self.app['sessions'])
@@ -188,9 +243,11 @@ class TestSessionLifetime(unittest.IsolatedAsyncioTestCase):
     async def test_spool_failure_releases_admission(self):
         self.install_dialogue()
         reply = await self.auth()
-        headers = {'Cookie':next(iter(reply.cookies.values())).OutputString().split(';',1)[0],
-                   'X-CSRF-Token':(await reply.json())['csrf'],
-                   'X-File-Name':base64.b64encode(b'note.txt').decode()}
+        headers = {
+            'Cookie': next(iter(reply.cookies.values())).OutputString().split(';', 1)[0],
+            'X-CSRF-Token': (await reply.json())['csrf'],
+            'X-File-Name': base64.b64encode(b'note.txt').decode(),
+        }
         with patch('webui.app.tempfile.mkstemp', side_effect=OSError('fixture: spool unavailable')):
             failed = await self.client.post('/notes/api/upload', headers=headers, data=b'hello')
         self.assertEqual(failed.status, 500)

@@ -3,5 +3,5 @@
 #include <stdint.h>
 /* Immutable station settings; domain operations still authorize each request. */
 int board_feature_enabled(const char *name);
-int board_link_enabled(uint32_t board,uint32_t user);
+int board_link_enabled(uint32_t board, uint32_t user);
 #endif

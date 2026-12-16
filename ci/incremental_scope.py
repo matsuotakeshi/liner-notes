@@ -1,10 +1,19 @@
 """Scope only changes with an isolated platform dependency."""
 
 DOMAINS = {
-    'debian': ('debian/', 'linux/deb/', 'linux/apparmor/',
-               'ci/test-debian-package-upgrade.sh', '.github/workflows/debian-package.yml'),
-    'rocky': ('linux/rpm/liner-notes.spec', 'linux/selinux/',
-              'ci/test-rocky-package-upgrade.sh', '.github/workflows/rocky-package.yml'),
+    'debian': (
+        'debian/',
+        'linux/deb/',
+        'linux/apparmor/',
+        'ci/test-debian-package-upgrade.sh',
+        '.github/workflows/debian-package.yml',
+    ),
+    'rocky': (
+        'linux/rpm/liner-notes.spec',
+        'linux/selinux/',
+        'ci/test-rocky-package-upgrade.sh',
+        '.github/workflows/rocky-package.yml',
+    ),
     'freebsd': ('ports/comms/liner-notes/',),
     'solaris': ('solaris/',),
     'opensuse': ('linux/rpm/liner-notes-suse.spec',),
@@ -22,8 +31,9 @@ PACKAGE_PEER = {'debian13': 'rocky', 'rocky10': 'debian'}
 
 
 def in_domain(path, domain):
-    return any(path.startswith(rule) if rule.endswith('/') else path == rule
-               for rule in DOMAINS[domain])
+    return any(
+        path.startswith(rule) if rule.endswith('/') else path == rule for rule in DOMAINS[domain]
+    )
 
 
 def change_domain(paths):

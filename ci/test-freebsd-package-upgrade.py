@@ -5,6 +5,7 @@ Runs unprivileged on the existing CI host. Package maintainer scripts/triggers
 and account/ownership changes are DISABLED; the resulting evidence is partial.
 Host service configuration is never loaded (LINER_NOTES_RC_CONF is mandatory).
 """
+
 import hashlib
 import json
 import os
@@ -33,7 +34,12 @@ from package_menu_flow import readback, restore_command
 
 assert sys.platform.startswith('freebsd') and os.geteuid() != 0
 assert os.environ.get('LINER_FREEBSD_PACKAGE_CI') == '1'
-work, package, stage, sha = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), sys.argv[4]
+work, package, stage, sha = (
+    Path(sys.argv[1]).resolve(),
+    Path(sys.argv[2]).resolve(),
+    Path(sys.argv[3]).resolve(),
+    sys.argv[4],
+)
 assert str(work).startswith(str(Path.home() / 'ci' / 'freebsd-pkg-'))
 assert package.is_relative_to(work) and stage.is_relative_to(work)
 PKG = '/usr/local/sbin/pkg'
@@ -41,7 +47,9 @@ env = dict(os.environ, INSTALL_AS_USER='yes', LC_ALL='C')
 
 
 def command(argv, *, env=env):
-    result = subprocess.run(list(map(str, argv)), env=env, capture_output=True, text=True, timeout=180)
+    result = subprocess.run(
+        list(map(str, argv)), env=env, capture_output=True, text=True, timeout=180
+    )
     assert result.returncode == 0, (argv, result.stdout, result.stderr)
     return result.stdout.strip()
 
@@ -64,7 +72,17 @@ with fixture_directory(work) as base:
     # pkg's base-provider scan is rootdir-relative. Real files (including ELF
     # NEEDED closure such as libc -> libsys) are required, not invented records.
     libraries = seed_libraries(root, metadata.get('shlibs_required'))
-    common = [PKG, '-r', str(root), '-o', 'RUN_SCRIPTS=false', '-o', 'PKG_ENABLE_PLUGINS=false', '-o', 'PKG_TRIGGERS_ENABLE=false']
+    common = [
+        PKG,
+        '-r',
+        str(root),
+        '-o',
+        'RUN_SCRIPTS=false',
+        '-o',
+        'PKG_ENABLE_PLUGINS=false',
+        '-o',
+        'PKG_TRIGGERS_ENABLE=false',
+    ]
     command([*common, 'add', '-f', str(package)])
     binary = root / 'usr/local/sbin/liner-notes'
     rc = root / 'usr/local/etc/rc.d/liner_notes'
@@ -72,8 +90,13 @@ with fixture_directory(work) as base:
     data = root / 'var/db/liner-notes'
     data.mkdir(parents=True, exist_ok=True)
     (data / 'catalog.dat').write_text('1|0|all|member|Package update test\n')
-    source = Server(str(binary), data / 'notes.dat', members=data / 'members.dat', catalog=data / 'catalog.dat',
-                    options=['--database-structured', str(data / 'liner.sqlite')])
+    source = Server(
+        str(binary),
+        data / 'notes.dat',
+        members=data / 'members.dat',
+        catalog=data / 'catalog.dat',
+        options=['--database-structured', str(data / 'liner.sqlite')],
+    )
     client = RawClient(source.port)
     try:
         auth(client, 'deployprobe', True)
@@ -92,14 +115,24 @@ with fixture_directory(work) as base:
     config = base / 'service.conf'
     asset = root / 'usr/local/share/liner-notes'
     settings = {
-        'liner_notes_enable': 'YES', 'liner_notes_home': str(data), 'liner_notes_data_dir': str(data),
-        'liner_notes_program': str(binary), 'liner_notes_menu_dir': str(asset / 'menus'),
-        'liner_notes_help_dir': str(asset / 'help'), 'liner_notes_run_user': pwd.getpwuid(os.getuid()).pw_name,
-        'liner_notes_bind': '127.0.0.1', 'liner_notes_port': str(port), 'liner_notes_language': 'en',
-        'liner_notes_pidfile': str(base / 'supervisor.pid'), 'liner_notes_child_pidfile': str(base / 'child.pid'),
-        'liner_notes_log_dir': str(base), 'liner_notes_logfile': str(base / 'daemon.log'),
-        'liner_notes_database': str(data / 'liner.sqlite'), 'liner_notes_database_mode': 'structured',
-        'liner_notes_catalog': str(data / 'catalog.dat'), 'liner_notes_login_text_dir': str(asset),
+        'liner_notes_enable': 'YES',
+        'liner_notes_home': str(data),
+        'liner_notes_data_dir': str(data),
+        'liner_notes_program': str(binary),
+        'liner_notes_menu_dir': str(asset / 'menus'),
+        'liner_notes_help_dir': str(asset / 'help'),
+        'liner_notes_run_user': pwd.getpwuid(os.getuid()).pw_name,
+        'liner_notes_bind': '127.0.0.1',
+        'liner_notes_port': str(port),
+        'liner_notes_language': 'en',
+        'liner_notes_pidfile': str(base / 'supervisor.pid'),
+        'liner_notes_child_pidfile': str(base / 'child.pid'),
+        'liner_notes_log_dir': str(base),
+        'liner_notes_logfile': str(base / 'daemon.log'),
+        'liner_notes_database': str(data / 'liner.sqlite'),
+        'liner_notes_database_mode': 'structured',
+        'liner_notes_catalog': str(data / 'catalog.dat'),
+        'liner_notes_login_text_dir': str(asset),
     }
     display = asset / 'display'
     display_local = root / 'usr/local/etc/liner-notes/display-local'
@@ -111,29 +144,64 @@ with fixture_directory(work) as base:
     original_prompt = default_prompt.read_bytes()
     local_prompt = display_local / relative_prompt
     local_prompt.write_bytes(b'FreeBSD fixture password prompt> ')
+
     def check_display():
         check_payload(display)
         assert local_menu.read_bytes() == b'FreeBSD fixture station menu\n'
         assert local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
         assert default_prompt.read_bytes() == original_prompt
-        command([str(binary), '--check-display-resources', '--display-dir', str(display),
-                 '--display-local-dir', str(display_local), '--lang', 'en'])
-        command([sys.executable, '-B', str(ROOT / 'tests/test_installed_display.py'),
-                 str(binary), str(display), str(display_local)])
+        command(
+            [
+                str(binary),
+                '--check-display-resources',
+                '--display-dir',
+                str(display),
+                '--display-local-dir',
+                str(display_local),
+                '--lang',
+                'en',
+            ]
+        )
+        command(
+            [
+                sys.executable,
+                '-B',
+                str(ROOT / 'tests/test_installed_display.py'),
+                str(binary),
+                str(display),
+                str(display_local),
+            ]
+        )
+
     check_display()
     settings.update(prepare_assets(root))
     config.write_text(''.join(k + '=' + shlex.quote(v) + '\n' for k, v in settings.items()))
     rc_env = dict(env, LINER_NOTES_RC_CONF=str(config))
     lifecycle = RcFixture(rc, rc_env, base, work / 'artifacts', sha)
+
     def service_check(phase):
         with lifecycle.running(phase):
             readback(port)
+
     service_check('initial')
     # Reuse the shipped logical backup/restore implementation.
     backup = base / 'bbs-backup.tar.gz'
     admin = [sys.executable, ROOT / 'scripts/maintenance.py']
-    command([*admin, 'db-backup', '--root', data, '--database', data / 'liner.sqlite',
-             '--board', 'notes.dat', '--members', 'members.dat', backup])
+    command(
+        [
+            *admin,
+            'db-backup',
+            '--root',
+            data,
+            '--database',
+            data / 'liner.sqlite',
+            '--board',
+            'notes.dat',
+            '--members',
+            'members.dat',
+            backup,
+        ]
+    )
     restored = base / 'restored'
     command(restore_command(backup, restored, root / 'usr/local/bin'))
     assert (restored / 'liner.sqlite').is_file()
@@ -145,14 +213,28 @@ with fixture_directory(work) as base:
     command([PKG, 'create', '-M', manifest, '-r', stage, '-o', repo])
     new_package = next(repo.glob('liner-notes-*.pkg'))
     (repo / 'repos').mkdir()
-    (repo / 'repos/release.conf').write_text('liner_notes_release: { url: "file://' + str(repo) + '", enabled: yes, signature_type: "none" }\n')
+    (repo / 'repos/release.conf').write_text(
+        'liner_notes_release: { url: "file://'
+        + str(repo)
+        + '", enabled: yes, signature_type: "none" }\n'
+    )
     command([PKG, 'repo', repo])
-    repo_args = ['-o', 'REPOS_DIR=' + str(repo / 'repos'), '-o', 'PKG_CACHEDIR=' + str(repo / 'cache')]
+    repo_args = [
+        '-o',
+        'REPOS_DIR=' + str(repo / 'repos'),
+        '-o',
+        'PKG_CACHEDIR=' + str(repo / 'cache'),
+    ]
     command([*common, *repo_args, 'update', '-f', '-r', 'liner_notes_release'])
     default_prompt.write_bytes(b'Previous package display marker\n')
-    for argv in package_commands('freebsd15', {'liner-notes': {'filename': new_package.name}}, repo):
+    for argv in package_commands(
+        'freebsd15', {'liner-notes': {'filename': new_package.name}}, repo
+    ):
         command([*common, *argv[1:]])
-    assert command([*common, 'query', '%v %o', 'liner-notes']) == metadata['version'] + ' comms/liner-notes'
+    assert (
+        command([*common, 'query', '%v %o', 'liner-notes'])
+        == metadata['version'] + ' comms/liner-notes'
+    )
     assert custom.read_text() == '# retained custom setting\n'
     assert marker.read_text().startswith('synthetic key fixture')
     check_display()
@@ -168,7 +250,10 @@ with fixture_directory(work) as base:
         command([*common, 'delete', '-y', 'liner-notes'])
         assert custom.read_text() == '# retained custom setting\n' and marker.is_file()
         assert (data / 'liner.sqlite').is_file()
-        assert local_menu.is_file() and local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        assert (
+            local_menu.is_file()
+            and local_prompt.read_bytes() == b'FreeBSD fixture password prompt> '
+        )
         check_payload(display, removed=True)
         assert not (display / 'ui/rtbbs/en/menus/main.txt').exists() and not default_prompt.exists()
         command([*common, 'add', str(package)])
@@ -176,12 +261,27 @@ with fixture_directory(work) as base:
         service_check('reinstalled')
     verify_libraries(root, libraries)
 assert command([PKG, 'query', '%n %v %o']) == host_before
-(work / 'artifacts/FREEBSD-ACTUAL-UPGRADE.json').write_text(json.dumps({
-    'source_sha': sha, 'actual_package_payload_upgrade': True, 'isolated_rc_lifecycle': True,
-    'login_article_mail_preserved': True, 'logical_backup_restore': True, 'old_package_recovery': True,
-    'host_packages_unchanged': True, 'maintainer_scripts_executed': False, 'account_ownership_verified': False,
-    'host_libraries_unchanged': True, 'fixture_libraries': libraries,
-    **({'private_root_remove_reinstall': True} if remove_reinstall else {}),
-    'full_service_update_verified': False
-}, indent=2) + '\n')
-print('PASS actual FreeBSD package/rootdir rc update/recovery; maintainer/account tests remain separate')
+(work / 'artifacts/FREEBSD-ACTUAL-UPGRADE.json').write_text(
+    json.dumps(
+        {
+            'source_sha': sha,
+            'actual_package_payload_upgrade': True,
+            'isolated_rc_lifecycle': True,
+            'login_article_mail_preserved': True,
+            'logical_backup_restore': True,
+            'old_package_recovery': True,
+            'host_packages_unchanged': True,
+            'maintainer_scripts_executed': False,
+            'account_ownership_verified': False,
+            'host_libraries_unchanged': True,
+            'fixture_libraries': libraries,
+            **({'private_root_remove_reinstall': True} if remove_reinstall else {}),
+            'full_service_update_verified': False,
+        },
+        indent=2,
+    )
+    + '\n'
+)
+print(
+    'PASS actual FreeBSD package/rootdir rc update/recovery; maintainer/account tests remain separate'
+)

@@ -4,5 +4,5 @@
 extern unsigned gather_limit;
 int activity_open(const char *base);
 void activity_close(void);
-void activity_execute(const BoardRequest *,BoardResult *);
+void activity_execute(const BoardRequest *, BoardResult *);
 #endif

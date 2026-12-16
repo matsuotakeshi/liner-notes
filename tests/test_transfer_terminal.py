@@ -1,4 +1,5 @@
 """Exact terminal restoration after a configured PTY enters raw mode."""
+
 import os
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ from transfer_terminal_fixture import terminal_baseline, assert_timeout_cleanup
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from zmodem_connector import raw_terminal
+
 if os.name == 'posix':
     import pty
     import termios
@@ -19,7 +21,8 @@ class TerminalTests(unittest.TestCase):
         self.before = terminal_baseline(self.slave)
 
     def tearDown(self):
-        os.close(self.master); os.close(self.slave)
+        os.close(self.master)
+        os.close(self.slave)
 
     def test_raw_normal_and_exception_restore_all_attributes(self):
         with raw_terminal(self.slave):
@@ -35,7 +38,8 @@ class TerminalTests(unittest.TestCase):
             assert_timeout_cleanup(self.slave, self.before, 4)
 
     def test_changed_local_flag_is_rejected(self):
-        changed = termios.tcgetattr(self.slave); changed[3] ^= termios.ECHO
+        changed = termios.tcgetattr(self.slave)
+        changed[3] ^= termios.ECHO
         termios.tcsetattr(self.slave, termios.TCSANOW, changed)
         with self.assertRaises(AssertionError):
             assert_timeout_cleanup(self.slave, self.before, 1)

@@ -1,5 +1,6 @@
 #!/usr/bin/python3.13 -I
 """Privileged, fixed-target SMF test lease. Installed only after explicit approval."""
+
 import hashlib
 import json
 import os
@@ -36,9 +37,14 @@ def trusted(path):
 
 def command(args, check=True):
     # Never inherit command-search paths, Python overrides, locale or caller env.
-    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
-                            text=True, timeout=35,
-                            env={"PATH": "/usr/bin:/usr/sbin", "LC_ALL": "C"})
+    result = subprocess.run(
+        args,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=35,
+        env={"PATH": "/usr/bin:/usr/sbin", "LC_ALL": "C"},
+    )
     if check and result.returncode:
         raise RuntimeError("Fixed SMF command failed: " + args[0])
     return result
@@ -58,15 +64,19 @@ def exists():
 
 
 def status():
-    return {"state": command([SVCS, "-H", "-o", "state", FMRI]).stdout.strip(),
-            "enabled": command([SVCPROP, "-p", "general/enabled", FMRI]).stdout.strip()}
+    return {
+        "state": command([SVCS, "-H", "-o", "state", FMRI]).stdout.strip(),
+        "enabled": command([SVCPROP, "-p", "general/enabled", FMRI]).stdout.strip(),
+    }
 
 
 def act(action):
-    mapping = {"enable": [SVCADM, "enable", FMRI],
-               "disable": [SVCADM, "disable", FMRI],
-               "restart": [SVCADM, "restart", FMRI],
-               "clear": [SVCADM, "clear", FMRI]}
+    mapping = {
+        "enable": [SVCADM, "enable", FMRI],
+        "disable": [SVCADM, "disable", FMRI],
+        "restart": [SVCADM, "restart", FMRI],
+        "clear": [SVCADM, "clear", FMRI],
+    }
     if action == "status":
         return status()
     if action == "ping":
@@ -124,7 +134,12 @@ def serve(fd=0, clock=time.monotonic):
     try:
         created = True  # also clean a partially completed import, under our lease
         command([SVCCFG, "import", str(MANIFEST)])
-        send({"ready": FMRI, "helper_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()})
+        send(
+            {
+                "ready": FMRI,
+                "helper_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            }
+        )
         deadline, heartbeat = clock() + 600, clock() + 30
         pending = b""
         while clock() < deadline and clock() < heartbeat:
@@ -159,9 +174,14 @@ def serve(fd=0, clock=time.monotonic):
 
 def main():
     import fcntl
-    if (sys.argv[1:] != ["session"] or sys.platform != "sunos5"
-            or os.geteuid() != 0 or os.environ.get("SUDO_USER") != "ci-test"
-            or socket.gethostname() != "solaris-ci"):
+
+    if (
+        sys.argv[1:] != ["session"]
+        or sys.platform != "sunos5"
+        or os.geteuid() != 0
+        or os.environ.get("SUDO_USER") != "ci-test"
+        or socket.gethostname() != "solaris-ci"
+    ):
         raise ValueError("Fixed Solaris CI session only")
     trusted(Path(__file__).resolve())
     trusted(MANIFEST)
@@ -170,7 +190,9 @@ def main():
     with LOCK.open("r+") as lock:
         fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-            signal.signal(sig, lambda *_: (_ for _ in ()).throw(InterruptedError("SMF session cancelled")))
+            signal.signal(
+                sig, lambda *_: (_ for _ in ()).throw(InterruptedError("SMF session cancelled"))
+            )
         serve()
 
 

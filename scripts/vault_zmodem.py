@@ -3,6 +3,7 @@
 The C BBS and its stores are accessed only through a normal member connection.
 The ZMODEM process receives no BBS password, socket or store directory.
 """
+
 import argparse
 import copy
 import getpass
@@ -16,11 +17,18 @@ import sys
 import tempfile
 from posix_locks import file_lock, namespace_lock
 
-from transfer_connectors import LineConnector, download_begin, download_read, download_done, download_abort
+from transfer_connectors import (
+    LineConnector,
+    download_begin,
+    download_read,
+    download_done,
+    download_abort,
+)
 from zmodem_connector import ZmodemProcess, TransferFailure, safe_name, MAX_BYTES
 
-_spec = importlib.util.spec_from_file_location('zmodem_upload_workflow',
-        pathlib.Path(__file__).with_name('vault-upload.py'))
+_spec = importlib.util.spec_from_file_location(
+    'zmodem_upload_workflow', pathlib.Path(__file__).with_name('vault-upload.py')
+)
 _upload = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_upload)
 
@@ -37,17 +45,21 @@ def check_member(connection):
         raise TransferFailure('Active member login required')
 
 
-def receive(connection, engine, host, port, user, spool_root, input_fd=0, output_fd=1,
-            description=''):
+def receive(
+    connection, engine, host, port, user, spool_root, input_fd=0, output_fd=1, description=''
+):
     """One ZMODEM session -> private file -> normal resumable upload workflow.
 
     Nothing is reserved/published until the complete ZMODEM session succeeds.
     If publication is uncertain, retain source and the existing recovery state.
     """
     _upload.metadata('received.bin', description)
+
     def authorize():
         check_member(connection)
-        if hasattr(connection,'check_upload'):connection.check_upload()
+        if hasattr(connection, 'check_upload'):
+            connection.check_upload()
+
     authorize()
     work = pathlib.Path(tempfile.mkdtemp(prefix='liner-zmodem-', dir=spool_root))
     data = work / 'data'
@@ -57,18 +69,35 @@ def receive(connection, engine, host, port, user, spool_root, input_fd=0, output
         source = engine.receive(data, input_fd, output_fd, authorize)
         _upload.metadata(source.name, description)
         source.chmod(0o600)
+
         # Borrow the authenticated connection, preserving its revocation epoch.
         # Never reconnect automatically with an old password after suspension.
         class Borrowed:
-            name = getattr(connection,'name','line-v1')
+            name = getattr(connection, 'name', 'line-v1')
+
             def __new__(cls, *_):
                 class Lease:
-                    def __getattr__(self, key): return getattr(connection, key)
-                    def close(self): pass
+                    def __getattr__(self, key):
+                        return getattr(connection, key)
+
+                    def close(self):
+                        pass
+
                 return Lease()
+
         try:
-            return _upload.upload(host, port, user, '', source, work / 'upload.json',
-                                  description=description, category=getattr(connection,'upload_category',''), connector_factory=Borrowed, progress=getattr(connection,'registration_progress',None))
+            return _upload.upload(
+                host,
+                port,
+                user,
+                '',
+                source,
+                work / 'upload.json',
+                description=description,
+                category=getattr(connection, 'upload_category', ''),
+                connector_factory=Borrowed,
+                progress=getattr(connection, 'registration_progress', None),
+            )
         except (OSError, ValueError) as error:
             keep = True
             raise PublicationFailure(work) from error
@@ -77,8 +106,19 @@ def receive(connection, engine, host, port, user, spool_root, input_fd=0, output
             shutil.rmtree(work)
 
 
-def runtime_receive(connection,engine,host,port,user,spool_root,input_fd=0,output_fd=1,
-                    description='',batch=False,resume=False):
+def runtime_receive(
+    connection,
+    engine,
+    host,
+    port,
+    user,
+    spool_root,
+    input_fd=0,
+    output_fd=1,
+    description='',
+    batch=False,
+    resume=False,
+):
     """One resumable transfer per endpoint/member/namespace/board; no credentials.
 
     Single-file interrupted wire transfers can resume. Batches are fully staged
@@ -86,66 +126,102 @@ def runtime_receive(connection,engine,host,port,user,spool_root,input_fd=0,outpu
     A fresh upload archives an interrupted wire transfer instead of blocking all
     later ZUPLOADs. Uncertain publication still requires an explicit resume.
     """
-    import json,stat
-    from zmodem_connector import staged_file,staged_files
-    _upload.metadata('received.bin',description if description is not None else '')
-    category=getattr(connection,'upload_category','')
-    identity=[host,port,user,getattr(connection,'name','line-v1'),category]
-    if getattr(connection,'transfer_protocol','z')!='z':identity.append(connection.transfer_protocol)
-    key=hashlib.sha256(json.dumps(identity).encode()).hexdigest()
-    work=pathlib.Path(spool_root)/('pending-'+key)
+    import json, stat
+    from zmodem_connector import staged_file, staged_files
+
+    _upload.metadata('received.bin', description if description is not None else '')
+    category = getattr(connection, 'upload_category', '')
+    identity = [host, port, user, getattr(connection, 'name', 'line-v1'), category]
+    if getattr(connection, 'transfer_protocol', 'z') != 'z':
+        identity.append(connection.transfer_protocol)
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    work = pathlib.Path(spool_root) / ('pending-' + key)
+
     def authorize():
         check_member(connection)
-        if hasattr(connection,'check_upload'):connection.check_upload()
+        if hasattr(connection, 'check_upload'):
+            connection.check_upload()
+
     authorize()
-    fresh=False;lockfd=None
+    fresh = False
+    lockfd = None
     # Serialize namespace changes only, not the transfer itself. Locking the
     # spool directory retains native flock; Solaris uses one persistent
     # namespace lock file and a separate record-lock holder.
-    rootlease=namespace_lock(spool_root)
+    rootlease = namespace_lock(spool_root)
     try:
-        try:work.mkdir(mode=0o700);fresh=True
-        except FileExistsError:pass
-        if work.is_symlink() or not work.is_dir() or work.stat().st_uid!=os.getuid() or work.stat().st_mode&0o077:
+        try:
+            work.mkdir(mode=0o700)
+            fresh = True
+        except FileExistsError:
+            pass
+        if (
+            work.is_symlink()
+            or not work.is_dir()
+            or work.stat().st_uid != os.getuid()
+            or work.stat().st_mode & 0o077
+        ):
             raise TransferFailure('Invalid private resume directory')
-        lockfd=file_lock(work/'lock')
+        lockfd = file_lock(work / 'lock')
         # Also respects older helpers which lock only the pending directory.
         if not fresh and not resume:
-            meta=work/'transfer.json'
-            if meta.is_symlink() or meta.stat().st_size>8192:raise TransferFailure('Invalid resume metadata')
-            saved=json.loads(meta.read_text(encoding='utf-8'))
-            if not isinstance(saved,dict) or saved.get('identity')!=identity:
+            meta = work / 'transfer.json'
+            if meta.is_symlink() or meta.stat().st_size > 8192:
+                raise TransferFailure('Invalid resume metadata')
+            saved = json.loads(meta.read_text(encoding='utf-8'))
+            if not isinstance(saved, dict) or saved.get('identity') != identity:
                 raise TransferFailure('Resume identity mismatch')
             if saved.get('received') is not False:
                 # Never abandon receipts for data which may already be public.
                 raise PublicationFailure(work)
-            retained=pathlib.Path(tempfile.mkdtemp(prefix='retained-'+key+'-',dir=spool_root))
-            os.rename(work,retained)
+            retained = pathlib.Path(
+                tempfile.mkdtemp(prefix='retained-' + key + '-', dir=spool_root)
+            )
+            os.rename(work, retained)
             _upload.sync_directory(pathlib.Path(spool_root))
-            lockfd.close();lockfd=None
-            work.mkdir(mode=0o700);fresh=True
-            lockfd=file_lock(work/'lock')
+            lockfd.close()
+            lockfd = None
+            work.mkdir(mode=0o700)
+            fresh = True
+            lockfd = file_lock(work / 'lock')
     except BaseException:
-        if lockfd is not None:lockfd.close()
+        if lockfd is not None:
+            lockfd.close()
         raise
     finally:
         rootlease.close()
-    keep=True
+    keep = True
     try:
-        meta=work/'transfer.json';data=work/'data'
+        meta = work / 'transfer.json'
+        data = work / 'data'
         if fresh:
-            if resume:keep=False;raise TransferFailure('No interrupted transfer', 'NO_PENDING')
+            if resume:
+                keep = False
+                raise TransferFailure('No interrupted transfer', 'NO_PENDING')
             data.mkdir(mode=0o700)
-            saved={'identity':identity,'description':description,'batch':batch,'received':False}
-            meta.write_text(json.dumps(saved),encoding='utf-8');meta.chmod(0o600)
+            saved = {
+                'identity': identity,
+                'description': description,
+                'batch': batch,
+                'received': False,
+            }
+            meta.write_text(json.dumps(saved), encoding='utf-8')
+            meta.chmod(0o600)
         else:
-            if meta.is_symlink() or meta.stat().st_size>8192:raise TransferFailure('Invalid resume metadata')
-            saved=json.loads(meta.read_text(encoding='utf-8'))
-            if saved['identity']!=identity or (description is not None and saved['description']!=description) or saved['batch']!=batch:raise TransferFailure('Resume metadata mismatch', 'MISMATCH')
-            description=saved['description']
-            _upload.metadata('received.bin',description)
-            batch=saved['batch']
-        if data.is_symlink() or not data.is_dir():raise TransferFailure('Invalid staging directory')
+            if meta.is_symlink() or meta.stat().st_size > 8192:
+                raise TransferFailure('Invalid resume metadata')
+            saved = json.loads(meta.read_text(encoding='utf-8'))
+            if (
+                saved['identity'] != identity
+                or (description is not None and saved['description'] != description)
+                or saved['batch'] != batch
+            ):
+                raise TransferFailure('Resume metadata mismatch', 'MISMATCH')
+            description = saved['description']
+            _upload.metadata('received.bin', description)
+            batch = saved['batch']
+        if data.is_symlink() or not data.is_dir():
+            raise TransferFailure('Invalid staging directory')
         if not saved['received']:
             # A disconnected helper may die before TemporaryDirectory exits.
             # Keep this attempt's journal with its locked transfer, outside
@@ -156,63 +232,98 @@ def runtime_receive(connection,engine,host,port,user,spool_root,input_fd=0,outpu
                 engine.scratch_directory = work.resolve()
             try:
                 if batch:
-                    sources=(engine.receive_many_resume if resume else engine.receive_many)(data,input_fd,output_fd,authorize)
+                    sources = (engine.receive_many_resume if resume else engine.receive_many)(
+                        data, input_fd, output_fd, authorize
+                    )
                 else:
-                    source=(engine.receive_resume if resume else engine.receive)(data,input_fd,output_fd,authorize)
-                    sources=[source]
-            except (OSError,ValueError):
+                    source = (engine.receive_resume if resume else engine.receive)(
+                        data, input_fd, output_fd, authorize
+                    )
+                    sources = [source]
+            except (OSError, ValueError):
                 # Retain valid partials only. A later receive must acknowledge
                 # every retained file before the batch can be published.
                 try:
-                    partials=staged_files(data) if batch else [staged_file(data)]
-                    keep=any(path is not None and path.stat().st_size>0 for path in partials)
-                except (OSError,ValueError):keep=False
-                if getattr(connection,'transfer_protocol','z')!='z':keep=False
+                    partials = staged_files(data) if batch else [staged_file(data)]
+                    keep = any(path is not None and path.stat().st_size > 0 for path in partials)
+                except (OSError, ValueError):
+                    keep = False
+                if getattr(connection, 'transfer_protocol', 'z') != 'z':
+                    keep = False
                 raise
-            manifest={}
+            manifest = {}
             for source in sources:
                 with source.open('rb') as stream:
-                    digest=hashlib.file_digest(stream,'sha256').hexdigest();os.fsync(stream.fileno())
-                manifest[source.name]=[source.stat().st_size,digest]
-            saved['manifest']=manifest;saved['received']=True
-            temporary=work/'transfer.tmp';temporary.write_text(json.dumps(saved),encoding='utf-8')
-            with temporary.open('rb') as file:os.fsync(file.fileno())
-            os.replace(temporary,meta);_upload.sync_directory(work)
-        sources=staged_files(data,required=True) if batch else [staged_file(data,required=True)]
+                    digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+                    os.fsync(stream.fileno())
+                manifest[source.name] = [source.stat().st_size, digest]
+            saved['manifest'] = manifest
+            saved['received'] = True
+            temporary = work / 'transfer.tmp'
+            temporary.write_text(json.dumps(saved), encoding='utf-8')
+            with temporary.open('rb') as file:
+                os.fsync(file.fileno())
+            os.replace(temporary, meta)
+            _upload.sync_directory(work)
+        sources = staged_files(data, required=True) if batch else [staged_file(data, required=True)]
+
         class Borrowed:
-            name=getattr(connection,'name','line-v1')
-            def __new__(cls,*_):
+            name = getattr(connection, 'name', 'line-v1')
+
+            def __new__(cls, *_):
                 class Lease:
-                    def __getattr__(self,key):return getattr(connection,key)
-                    def close(self):pass
+                    def __getattr__(self, key):
+                        return getattr(connection, key)
+
+                    def close(self):
+                        pass
+
                 return Lease()
-        if set(saved['manifest'])!={source.name for source in sources}:raise TransferFailure('Staged file set changed')
+
+        if set(saved['manifest']) != {source.name for source in sources}:
+            raise TransferFailure('Staged file set changed')
         for source in sources:
-            with source.open('rb') as stream:digest=hashlib.file_digest(stream,'sha256').hexdigest()
-            if saved['manifest'][source.name]!=[source.stat().st_size,digest]:raise TransferFailure('Staged contents changed')
-        receipts=[]
+            with source.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            if saved['manifest'][source.name] != [source.stat().st_size, digest]:
+                raise TransferFailure('Staged contents changed')
+        receipts = []
         for source in sources:
-            authorize();state=work/(hashlib.sha256(source.name.encode()).hexdigest()+'.json')
+            authorize()
+            state = work / (hashlib.sha256(source.name.encode()).hexdigest() + '.json')
             try:
-                receipt=_upload.upload(host,port,user,'',source,state,resume=state.exists(),
-                    description=description,category=category,connector_factory=Borrowed,progress=getattr(connection,'registration_progress',None))
+                receipt = _upload.upload(
+                    host,
+                    port,
+                    user,
+                    '',
+                    source,
+                    state,
+                    resume=state.exists(),
+                    description=description,
+                    category=category,
+                    connector_factory=Borrowed,
+                    progress=getattr(connection, 'registration_progress', None),
+                )
                 receipts.append(receipt)
-            except (OSError,ValueError) as error:raise PublicationFailure(work) from error
-        keep=False
-        return (len(receipts),sum(r[1] for r in receipts),'') if batch else receipts[0]
+            except (OSError, ValueError) as error:
+                raise PublicationFailure(work) from error
+        keep = False
+        return (len(receipts), sum(r[1] for r in receipts), '') if batch else receipts[0]
     finally:
-        if not keep:shutil.rmtree(work)
+        if not keep:
+            shutil.rmtree(work)
         lockfd.close()
 
 
 def send(connection, engine, ident, spool_root, input_fd=0, output_fd=1, name=None):
     """Verify the entire immutable snapshot before exposing it to the terminal."""
-    if not 1 <= ident <= 0x7ffffffe:
+    if not 1 <= ident <= 0x7FFFFFFE:
         raise TransferFailure('Invalid file ID')
     name = safe_name(name or f'file-{ident}.bin')
     check_member(connection)
     try:
-        size, expected = download_begin(connection,ident)
+        size, expected = download_begin(connection, ident)
         if not 0 <= size <= MAX_BYTES:
             raise TransferFailure('File exceeds 256 MiB')
         with tempfile.TemporaryDirectory(prefix='liner-zmodem-', dir=spool_root) as directory:
@@ -222,7 +333,7 @@ def send(connection, engine, ident, spool_root, input_fd=0, output_fd=1, name=No
             with path.open('xb') as target:
                 os.chmod(path, 0o600)
                 while offset < size:
-                    chunk = download_read(connection,ident,offset)
+                    chunk = download_read(connection, ident, offset)
                     if not chunk or offset + len(chunk) > size:
                         raise TransferFailure('Invalid source chunk')
                     target.write(chunk)
@@ -232,15 +343,17 @@ def send(connection, engine, ident, spool_root, input_fd=0, output_fd=1, name=No
                 os.fsync(target.fileno())
             if digest.hexdigest() != expected:
                 raise TransferFailure('SHA-256 mismatch')
+
             def authorize():
                 # Also detect withdrawal of the file, not only account revocation.
                 if connection.info(ident) != (size, expected):
                     raise TransferFailure('File metadata changed')
+
             engine.send(path, input_fd, output_fd, authorize)
-            download_done(connection,ident)
+            download_done(connection, ident)
             return size, expected
     finally:
-        download_abort(connection,ident)
+        download_abort(connection, ident)
 
 
 MESSAGES = {
@@ -290,10 +403,14 @@ def main():
         p.error('password FD must be >= 3; stdin/stdout carry ZMODEM')
     connection = None
     old_handlers = {}
+
     def interrupted(signum, frame):
         raise TransferFailure('Transfer interrupted')
+
     try:
-        for sig in [getattr(signal, key) for key in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, key)]:
+        for sig in [
+            getattr(signal, key) for key in ('SIGINT', 'SIGTERM', 'SIGHUP') if hasattr(signal, key)
+        ]:
             old_handlers[sig] = signal.signal(sig, interrupted)
         engine = ZmodemProcess(args.receiver, args.sender, args.timeout)
         engine.executable(args.receiver if args.action == 'receive' else args.sender)
@@ -309,8 +426,15 @@ def main():
         connection.protocol.sock.settimeout(3)
         print(msg['ready'], file=sys.stderr, flush=True)
         if args.action == 'receive':
-            result = receive(connection, engine, args.host, args.port, args.user,
-                             args.spool_root, description=args.description)
+            result = receive(
+                connection,
+                engine,
+                args.host,
+                args.port,
+                args.user,
+                args.spool_root,
+                description=args.description,
+            )
             print(msg['published'].format(*result), file=sys.stderr)
         else:
             result = send(connection, engine, args.id, args.spool_root, name=args.name)

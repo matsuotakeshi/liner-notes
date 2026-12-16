@@ -1,4 +1,5 @@
 """Bounded diagnostics and cleanup for the synthetic, private rc fixture."""
+
 from contextlib import contextmanager
 import json
 import os
@@ -19,7 +20,9 @@ def fixture_directory(work):
         yield directory
     finally:
         if (directory / ".cleanup-failed").exists():
-            print("Private fixture retained after incomplete cleanup: " + str(directory), flush=True)
+            print(
+                "Private fixture retained after incomplete cleanup: " + str(directory), flush=True
+            )
         else:
             shutil.rmtree(directory)
 
@@ -31,11 +34,20 @@ def save_failure(log, artifacts, phase, reason, source_sha, rc_output=""):
     output.mkdir(exist_ok=True)
     data = b""
     try:
-        fd = os.open(log, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+        fd = os.open(
+            log,
+            os.O_RDONLY
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_BINARY", 0),
+        )
         with os.fdopen(fd, "rb") as stream:
             st = os.fstat(stream.fileno())
-            if (not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or
-                    (hasattr(os, "geteuid") and st.st_uid != os.geteuid())):
+            if (
+                not stat.S_ISREG(st.st_mode)
+                or st.st_nlink != 1
+                or (hasattr(os, "geteuid") and st.st_uid != os.geteuid())
+            ):
                 raise ValueError("Fixture log is not regular")
             stream.seek(max(0, st.st_size - LIMIT))
             data = stream.read(LIMIT)
@@ -44,9 +56,19 @@ def save_failure(log, artifacts, phase, reason, source_sha, rc_output=""):
     destination = output / ("FREEBSD-RC-FAILURE-" + phase + ".json")
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf8") as stream:
-        json.dump({"source_sha": source_sha, "phase": phase, "reason": reason, "log_limit": LIMIT,
-                   "daemon_log_tail": data.decode("utf8", errors="replace"),
-                   "private_rc_output_tail": rc_output.encode("utf8")[-LIMIT:].decode("utf8", errors="replace")}, stream)
+        json.dump(
+            {
+                "source_sha": source_sha,
+                "phase": phase,
+                "reason": reason,
+                "log_limit": LIMIT,
+                "daemon_log_tail": data.decode("utf8", errors="replace"),
+                "private_rc_output_tail": rc_output.encode("utf8")[-LIMIT:].decode(
+                    "utf8", errors="replace"
+                ),
+            },
+            stream,
+        )
         stream.write("\n")
     return destination
 
@@ -63,11 +85,22 @@ class RcFixture:
     def command(self, action):
         def capture(stdout, stderr):
             def text(value):
-                return value.decode("utf8", errors="replace") if isinstance(value, bytes) else (value or "")
+                return (
+                    value.decode("utf8", errors="replace")
+                    if isinstance(value, bytes)
+                    else (value or "")
+                )
+
             self.output = (self.output + action + "\n" + text(stdout) + text(stderr))[-LIMIT:]
+
         try:
-            result = self.run(["/bin/sh", self.rc, action], env=self.env,
-                              capture_output=True, text=True, timeout=40)
+            result = self.run(
+                ["/bin/sh", self.rc, action],
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=40,
+            )
         except subprocess.TimeoutExpired as error:
             capture(error.stdout, error.stderr)
             raise
@@ -129,4 +162,11 @@ class RcFixture:
             finally:
                 if problem is not None or self.cleanup_failed:
                     reason = "cleanup-failed" if self.cleanup_failed else type(problem).__name__
-                    save_failure(self.base / "daemon.log", self.artifacts, phase, reason, self.source_sha, self.output)
+                    save_failure(
+                        self.base / "daemon.log",
+                        self.artifacts,
+                        phase,
+                        reason,
+                        self.source_sha,
+                        self.output,
+                    )

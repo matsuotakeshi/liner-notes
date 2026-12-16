@@ -1,4 +1,5 @@
 """Public text defaults for rootless pkg tests; never execute @sample scripts."""
+
 from pathlib import Path
 import re
 
@@ -11,15 +12,22 @@ PUBLIC_TEXT = re.compile(
 
 def text_samples():
     paths = []
-    for line in (ROOT / "ports/comms/liner-notes/pkg-plist").read_text(encoding="utf8").splitlines():
+    for line in (
+        (ROOT / "ports/comms/liner-notes/pkg-plist").read_text(encoding="utf8").splitlines()
+    ):
         prefix = "@sample %%DATADIR%%/"
         if not line.startswith(prefix):
             continue
-        value = line[len(prefix):]
+        value = line[len(prefix) :]
         if not value.endswith(".sample") or not PUBLIC_TEXT.fullmatch(value[:-7]):
             raise ValueError("Unexpected public package sample")
         paths.append(value[:-7])
-    if len(paths) != len(set(paths)) or not {"menus/ja.txt", "menus/en.txt", "help/ja/index.txt", "help/en/index.txt"} <= set(paths):
+    if len(paths) != len(set(paths)) or not {
+        "menus/ja.txt",
+        "menus/en.txt",
+        "help/ja/index.txt",
+        "help/en/index.txt",
+    } <= set(paths):
         raise ValueError("Missing or duplicate required package text samples")
     return paths
 
@@ -36,7 +44,11 @@ def prepare_assets(root):
         for directory in sample.parents:
             if directory == root:
                 break
-            if directory.is_symlink() or not directory.is_dir() or not directory.resolve().is_relative_to(root):
+            if (
+                directory.is_symlink()
+                or not directory.is_dir()
+                or not directory.resolve().is_relative_to(root)
+            ):
                 raise ValueError("Unsafe private fixture assets")
         if target.is_symlink() or sample.is_symlink() or not sample.is_file():
             raise ValueError("Unsafe or missing public package sample")
@@ -52,7 +64,11 @@ def prepare_assets(root):
             stream.write(sample.read_bytes())
     # Empty rc variables receive host defaults through :=. Even optional paths
     # must explicitly name the private fixture's assets.
-    return {key: str(assets / name) for key, name in (
-        ("liner_notes_banner", "banner.txt"),
-        ("liner_notes_sysinfo", "sysinfo.txt"),
-        ("liner_notes_goodbye", "goodbye.txt"))}
+    return {
+        key: str(assets / name)
+        for key, name in (
+            ("liner_notes_banner", "banner.txt"),
+            ("liner_notes_sysinfo", "sysinfo.txt"),
+            ("liner_notes_goodbye", "goodbye.txt"),
+        )
+    }

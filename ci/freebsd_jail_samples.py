@@ -1,4 +1,5 @@
 """Identify configuration and help files a pkg downgrade can leave unregistered."""
+
 import hashlib
 import stat
 from itertools import chain
@@ -11,7 +12,10 @@ ROOTS = (PurePosixPath('/usr/local/etc/liner-notes'), PurePosixPath('/usr/local/
 def sample_files(manifest):
     """Read one-argument Ports @sample declarations in the two application trees."""
     if (manifest['name'], manifest['origin'], manifest['prefix']) != (
-            'liner-notes', 'comms/liner-notes', '/usr/local'):
+        'liner-notes',
+        'comms/liner-notes',
+        '/usr/local',
+    ):
         raise ValueError('Unexpected fixture package')
     files = manifest['files']
     result = {}
@@ -69,12 +73,19 @@ def validate_retained_tree(path, edits, samples, directories):
     for item in chain((path,), path.rglob('*')):
         info = item.lstat()
         if stat.S_ISDIR(info.st_mode):
-            if (PurePosixPath(item.as_posix()) not in directories or
-                    info.st_uid != 0 or info.st_mode & 0o022):
+            if (
+                PurePosixPath(item.as_posix()) not in directories
+                or info.st_uid != 0
+                or info.st_mode & 0o022
+            ):
                 raise ValueError('Unsafe retained configuration directory')
             continue
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
-                info.st_uid != 0 or info.st_mode & 0o7022):
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_uid != 0
+            or info.st_mode & 0o7022
+        ):
             raise ValueError('Unsafe retained configuration file')
         name = str(item)
         if name in edits:

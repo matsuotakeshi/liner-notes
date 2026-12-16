@@ -1,4 +1,5 @@
 """Read-only checks of installed display resources in disposable package tests."""
+
 import argparse
 import hashlib
 from pathlib import Path

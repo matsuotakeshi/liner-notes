@@ -1,4 +1,5 @@
 """Read-only verification of backup copies and configured local health probes."""
+
 import hashlib
 import contextlib
 import json
@@ -25,9 +26,16 @@ def private_database_snapshot(source):
     """
     source = Path(source)
     paths = [source, Path(str(source) + '-wal'), Path(str(source) + '-journal')]
+
     def identity(info):
-        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-                info.st_ctime_ns if os.name != 'nt' else None)
+        return (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns if os.name != 'nt' else None,
+        )
+
     def metadata():
         values = {}
         for path in paths:
@@ -36,20 +44,26 @@ def private_database_snapshot(source):
             except FileNotFoundError:
                 values[path] = None
                 continue
-            require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
-                    'Unsafe database snapshot source')
+            require(
+                stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'Unsafe database snapshot source'
+            )
             values[path] = identity(info)
         return values
+
     before = metadata()
     require(before[source] is not None, 'Database snapshot source is missing')
-    require(before[paths[2]] is None or before[paths[2]][2] == 0,
-            'Stopped database has a rollback journal; recovery must be planned')
+    require(
+        before[paths[2]] is None or before[paths[2]][2] == 0,
+        'Stopped database has a rollback journal; recovery must be planned',
+    )
     total = sum(item[2] for item in before.values() if item)
     deadline = time.monotonic() + 120
     with tempfile.TemporaryDirectory(prefix='liner-restore-sql-') as temporary:
         os.chmod(temporary, 0o700)
-        require(shutil.disk_usage(temporary).free >= total * 2 + 16 * 1024**2,
-                'Insufficient space for private database verification')
+        require(
+            shutil.disk_usage(temporary).free >= total * 2 + 16 * 1024**2,
+            'Insufficient space for private database verification',
+        )
         copy = Path(temporary) / 'database.sqlite'
         for path in paths[:2]:
             if before[path] is None:
@@ -57,14 +71,21 @@ def private_database_snapshot(source):
             flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
             with os.fdopen(os.open(path, flags), 'rb') as incoming:
                 info = os.fstat(incoming.fileno())
-                require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and identity(info) == before[path],
-                        'Database changed before private copy')
+                require(
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 1
+                    and identity(info) == before[path],
+                    'Database changed before private copy',
+                )
                 destination = copy if path == source else Path(str(copy) + '-wal')
                 with destination.open('xb') as outgoing:
                     os.chmod(destination, 0o600)
                     remaining = before[path][2]
                     while remaining:
-                        require(time.monotonic() < deadline, 'Database snapshot exceeded its time budget')
+                        require(
+                            time.monotonic() < deadline,
+                            'Database snapshot exceeded its time budget',
+                        )
                         block = incoming.read(min(remaining, 1024 * 1024))
                         require(block, 'Database changed during private copy')
                         outgoing.write(block)
@@ -75,10 +96,14 @@ def private_database_snapshot(source):
 
 
 def snapshot_rows(source, query):
-    require(isinstance(query, str) and query.lstrip().upper().startswith('SELECT '),
-            'Restore verification requires SELECT')
+    require(
+        isinstance(query, str) and query.lstrip().upper().startswith('SELECT '),
+        'Restore verification requires SELECT',
+    )
     with private_database_snapshot(source) as (copy, deadline):
-        with contextlib.closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
+        with contextlib.closing(
+            sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
+        ) as db:
             db.execute('PRAGMA query_only=ON')
             db.execute('PRAGMA trusted_schema=OFF')
             db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
@@ -94,14 +119,22 @@ def backup_database_snapshot(source, destination):
     """
     destination = Path(destination).absolute()
     with private_database_snapshot(source) as (copy, deadline):
-        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        fd = os.open(
+            destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600
+        )
         os.close(fd)
+
         def progress(status, remaining, total):
             require(time.monotonic() < deadline, 'Database backup exceeded its time budget')
-        with contextlib.closing(sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)) as incoming:
+
+        with contextlib.closing(
+            sqlite3.connect(copy.as_uri() + '?mode=ro', uri=True, timeout=0)
+        ) as incoming:
             incoming.execute('PRAGMA query_only=ON')
             incoming.execute('PRAGMA trusted_schema=OFF')
-            with contextlib.closing(sqlite3.connect(destination.as_uri() + '?mode=rw', uri=True, timeout=0)) as outgoing:
+            with contextlib.closing(
+                sqlite3.connect(destination.as_uri() + '?mode=rw', uri=True, timeout=0)
+            ) as outgoing:
                 incoming.backup(outgoing, pages=256, progress=progress, sleep=0.01)
 
 
@@ -113,31 +146,48 @@ def verify_restored(restored, roots, checks):
         for path in files:
             if path.is_symlink():
                 target = restored / str(path).lstrip('/')
-                require(target.is_symlink() and target.readlink() == path.readlink(), 'Restored symlink differs')
+                require(
+                    target.is_symlink() and target.readlink() == path.readlink(),
+                    'Restored symlink differs',
+                )
             elif path.is_file():
                 target = restored / str(path).lstrip('/')
-                require(target.is_file() and not target.is_symlink() and digest_file(path) == digest_file(target), 'Restored data differs from stopped source')
+                require(
+                    target.is_file()
+                    and not target.is_symlink()
+                    and digest_file(path) == digest_file(target),
+                    'Restored data differs from stopped source',
+                )
     for check in checks:
         source = Path(check['path'])
-        require(source.is_absolute() and any(source.is_relative_to(Path(root)) for root in roots), 'Database check is outside backup inventory')
+        require(
+            source.is_absolute() and any(source.is_relative_to(Path(root)) for root in roots),
+            'Database check is outside backup inventory',
+        )
         copy = restored / str(source).lstrip('/')
-        require(snapshot_rows(source, check['query']) == snapshot_rows(copy, check['query']),
-                'Restored application records differ')
+        require(
+            snapshot_rows(source, check['query']) == snapshot_rows(copy, check['query']),
+            'Restored application records differ',
+        )
 
 
 def link_status_probe(probe, readiness_seconds):
     require(set(probe) == {'transport', 'socket', 'node'}, 'Invalid link status probe')
     path = Path(probe['socket'])
-    require(path.is_absolute() and re.fullmatch(r'[0-9a-f]{64}', probe['node']),
-            'Link status requires an absolute socket and pinned node identity')
+    require(
+        path.is_absolute() and re.fullmatch(r'[0-9a-f]{64}', probe['node']),
+        'Link status requires an absolute socket and pinned node identity',
+    )
     deadline = time.monotonic() + readiness_seconds
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
         stream.settimeout(2)
         while True:
             try:
                 info = path.lstat()
-                require(stat.S_ISSOCK(info.st_mode) and info.st_uid != 0,
-                        'Link control path must be a service-owned socket')
+                require(
+                    stat.S_ISSOCK(info.st_mode) and info.st_uid != 0,
+                    'Link control path must be a service-owned socket',
+                )
                 stream.connect(str(path))
                 break
             except (FileNotFoundError, ConnectionRefusedError):
@@ -149,9 +199,14 @@ def link_status_probe(probe, readiness_seconds):
             line = response.readline(65537)
         require(len(line) <= 65536 and line.endswith(b'\n'), 'Invalid link status response')
         status = json.loads(line)
-        require(isinstance(status, dict) and 'error' not in status and status.get('node') == probe['node']
-                and type(status.get('protocol')) is int and status['protocol'] > 0,
-                'Link status does not match the configured node')
+        require(
+            isinstance(status, dict)
+            and 'error' not in status
+            and status.get('node') == probe['node']
+            and type(status.get('protocol')) is int
+            and status['protocol'] > 0,
+            'Link status does not match the configured node',
+        )
 
 
 def health_probes(probes, readiness_seconds=30):
@@ -167,7 +222,10 @@ def health_probes(probes, readiness_seconds=30):
             link_status_probe(probe, readiness_seconds)
             continue
         require(probe['host'] in ('127.0.0.1', '::1'), 'Health probes must stay on this host')
-        require(type(probe['port']) is int and 0 < probe['port'] < 65536 and probe['exchanges'], 'Invalid health probe')
+        require(
+            type(probe['port']) is int and 0 < probe['port'] < 65536 and probe['exchanges'],
+            'Invalid health probe',
+        )
         transport = probe.get('transport', 'raw')
         require(transport in ('raw', 'telnet'), 'Invalid health probe transport')
         deadline = time.monotonic() + readiness_seconds
@@ -184,6 +242,7 @@ def health_probes(probes, readiness_seconds=30):
             protocol = None
             if transport == 'telnet':
                 from transfer_connectors import Protocol
+
                 protocol = Protocol(probe['host'], probe['port'], connection=stream)
             received = protocol.buf if protocol else bytearray()
             for exchange in probe['exchanges']:
@@ -193,14 +252,20 @@ def health_probes(probes, readiness_seconds=30):
                         # The BBS closes password mode unless the client
                         # accepts server echo. Do not send credentials if
                         # that negotiation did not happen or was revoked.
-                        require(protocol.remote_echo, 'Telnet health probe has not accepted server echo')
+                        require(
+                            protocol.remote_echo, 'Telnet health probe has not accepted server echo'
+                        )
                         protocol.send_bytes(payload)
                     else:
                         stream.sendall(payload)
                 expected = exchange['expect'].encode('utf-8')
                 require(expected, 'Health check expectation must not be empty')
                 deadline = time.monotonic() + 10
-                while expected not in received and len(received) < 1024 * 1024 and time.monotonic() < deadline:
+                while (
+                    expected not in received
+                    and len(received) < 1024 * 1024
+                    and time.monotonic() < deadline
+                ):
                     if protocol:
                         protocol.receive()
                     else:
@@ -220,6 +285,7 @@ def verify_application(restored, profile, trusted):
     checks restoration before update; it does not prove a future DB migration.
     """
     import pwd
+
     user = pwd.getpwnam(profile['run_user'])
     require(user.pw_uid != 0, 'Restore application must run unprivileged')
     executable = trusted(profile['executable'])
@@ -240,30 +306,62 @@ def verify_application(restored, profile, trusted):
                 catalog = data / original.relative_to(source_root)
             else:
                 copied_config = restored / str(original).lstrip('/')
-                require(copied_config.is_file() and not copied_config.is_symlink(), 'Catalog was not included in the verified backup')
+                require(
+                    copied_config.is_file() and not copied_config.is_symlink(),
+                    'Catalog was not included in the verified backup',
+                )
                 catalog = temporary / 'catalog.conf'
                 shutil.copyfile(copied_config, catalog)
         for path in [temporary, *temporary.rglob('*')]:
-            require(not path.is_symlink() or path.resolve().is_relative_to(temporary), 'Restored application has an escaping symlink')
+            require(
+                not path.is_symlink() or path.resolve().is_relative_to(temporary),
+                'Restored application has an escaping symlink',
+            )
             os.chown(path, user.pw_uid, user.pw_gid, follow_symlinks=False)
+
         def mapped(value):
             original = Path(value)
-            require(original.is_relative_to(source_root), 'Application restore field references a live/external path')
+            require(
+                original.is_relative_to(source_root),
+                'Application restore field references a live/external path',
+            )
             return str(data / original.relative_to(source_root))
+
         with socket.socket() as reservation:
             reservation.bind(('127.0.0.1', 0))
             port = reservation.getsockname()[1]
-        argv = [str(executable), '--bind', '127.0.0.1',
-                '--database-structured' if profile['structured'] else '--database', mapped(profile['database']),
-                str(port), mapped(profile['board']), mapped(profile['members'])]
+        argv = [
+            str(executable),
+            '--bind',
+            '127.0.0.1',
+            '--database-structured' if profile['structured'] else '--database',
+            mapped(profile['database']),
+            str(port),
+            mapped(profile['board']),
+            mapped(profile['members']),
+        ]
         if catalog is not None:
             argv.append(str(catalog))
-        process = subprocess.Popen(argv, cwd=data, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, start_new_session=True,
-                                   user=user.pw_uid, group=user.pw_gid, extra_groups=[],
-                                   env={'PATH': '/usr/bin:/bin:/usr/local/bin', 'HOME': str(data), 'LC_ALL': 'C'})
-        require({'login', 'article', 'mail'} <= set(profile['probes']), 'Restore application probes are incomplete')
-        probes = {name: dict(probe, host='127.0.0.1', port=port) for name, probe in profile['probes'].items()}
+        process = subprocess.Popen(
+            argv,
+            cwd=data,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            user=user.pw_uid,
+            group=user.pw_gid,
+            extra_groups=[],
+            env={'PATH': '/usr/bin:/bin:/usr/local/bin', 'HOME': str(data), 'LC_ALL': 'C'},
+        )
+        require(
+            {'login', 'article', 'mail'} <= set(profile['probes']),
+            'Restore application probes are incomplete',
+        )
+        probes = {
+            name: dict(probe, host='127.0.0.1', port=port)
+            for name, probe in profile['probes'].items()
+        }
         health_probes(probes)
         require(process.poll() is None, 'Restored application terminated unexpectedly')
     finally:

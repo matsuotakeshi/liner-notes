@@ -118,12 +118,25 @@ def launch_reserved(root_fd, slot, state_dir, helper, columns, rows, open_broker
                 status, child_status = _directional_channel(state_dir)
                 parent.callback(os.close, status)
                 inherited.callback(os.close, child_status)
-                argv = ("/usr/bin/ctrun", "-l", "contract", "-o", "noorphan",
-                        str(executable), str(slot.uid), str(root_fd), str(slave),
-                        str(ticket), str(child_status))
+                argv = (
+                    "/usr/bin/ctrun",
+                    "-l",
+                    "contract",
+                    "-o",
+                    "noorphan",
+                    str(executable),
+                    str(slot.uid),
+                    str(root_fd),
+                    str(slave),
+                    str(ticket),
+                    str(child_status),
+                )
                 holder = subprocess.Popen(
-                    argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL, env=_ENV,
+                    argv,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=_ENV,
                     pass_fds=(root_fd, slave, ticket, child_status),
                 )
             _await_prepared(status, holder)

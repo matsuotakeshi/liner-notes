@@ -5,6 +5,7 @@ The authenticated GitHub API responses are passed as local JSON documents.
 This only checks workflow provenance and an existing release-set receipt; it
 does not sign artifacts, verify backups, or authorize a production deployment.
 """
+
 import argparse
 import json
 import re
@@ -48,7 +49,9 @@ def latest_successful_run(document, source_sha, event, label):
         if not isinstance(run, dict):
             raise ValueError(f"{label}: malformed run")
         if (run.get("head_sha"), run.get("head_branch"), run.get("event")) != (
-            source_sha, "main", event
+            source_sha,
+            "main",
+            event,
         ):
             continue
         if not all(positive_integer(run.get(key)) for key in ("id", "run_number", "run_attempt")):
@@ -68,9 +71,7 @@ def verify_gates(source_sha, documents):
         raise ValueError("Missing or extra admission gate")
     successful = {}
     for name, event in GATES:
-        successful[name] = latest_successful_run(
-            documents[name], source_sha, event, name
-        )
+        successful[name] = latest_successful_run(documents[name], source_sha, event, name)
     return successful
 
 
@@ -81,20 +82,23 @@ def verify_receipt(document, run_id, source_sha):
     if not isinstance(document, dict) or not isinstance(document.get("artifacts"), list):
         raise ValueError("Invalid artifact list API response")
     matching = [
-        artifact for artifact in document["artifacts"]
+        artifact
+        for artifact in document["artifacts"]
         if isinstance(artifact, dict) and artifact.get("name") == RECEIPT_NAME
     ]
     if len(matching) != 1:
         raise ValueError("Missing or duplicate release-set receipt artifact")
     artifact = matching[0]
     origin = artifact.get("workflow_run")
-    if (artifact.get("expired") is not False
-            or not positive_integer(artifact.get("id"))
-            or not positive_integer(artifact.get("size_in_bytes"))
-            or not isinstance(origin, dict)
-            or origin.get("id") != run_id
-            or origin.get("head_sha") != source_sha
-            or origin.get("head_branch") != "main"):
+    if (
+        artifact.get("expired") is not False
+        or not positive_integer(artifact.get("id"))
+        or not positive_integer(artifact.get("size_in_bytes"))
+        or not isinstance(origin, dict)
+        or origin.get("id") != run_id
+        or origin.get("head_sha") != source_sha
+        or origin.get("head_branch") != "main"
+    ):
         raise ValueError("Release-set receipt does not match the successful main run")
     return artifact["id"]
 
@@ -113,9 +117,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         if args.command == "gates":
-            documents = {
-                name: read_json(getattr(args, f"{name}_json")) for name, _ in GATES
-            }
+            documents = {name: read_json(getattr(args, f"{name}_json")) for name, _ in GATES}
             runs = verify_gates(args.source_sha, documents)
             # Only the run ID is emitted for the workflow's next API request.
             print(runs["release_set"])

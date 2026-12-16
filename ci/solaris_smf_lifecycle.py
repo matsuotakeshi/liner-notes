@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Main-only native SMF acceptance, under native_remote's existing host lease."""
+
 import hashlib
 import json
 import os
@@ -22,11 +23,15 @@ AREA = Path("/export/home/ci-test/ci/liner-notes-smf")
 
 class Session:
     def __init__(self):
-        self.child = subprocess.Popen(["/usr/bin/sudo", "-n", str(CONTROL), "session"],
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      # Separate from the build group: EOF on this
-                                      # private pipe cleans SMF even if CI is killed.
-                                      start_new_session=True, close_fds=True)
+        self.child = subprocess.Popen(
+            ["/usr/bin/sudo", "-n", str(CONTROL), "session"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            # Separate from the build group: EOF on this
+            # private pipe cleans SMF even if CI is killed.
+            start_new_session=True,
+            close_fds=True,
+        )
         self.pending = b""
 
     def read(self):
@@ -84,21 +89,29 @@ def connection_diagnostics(session, port, error):
         except Exception as exc:
             evidence[action + "_error"] = type(exc).__name__
     try:
-        result = subprocess.run(["/usr/bin/netstat", "-an", "-f", "inet"],
-                                capture_output=True, text=True, timeout=5, check=False)
+        result = subprocess.run(
+            ["/usr/bin/netstat", "-an", "-f", "inet"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
         local = re.compile(r"(?<![\d.])127\.0\.0\.1\." + str(port) + r"(?!\d)")
         evidence["netstat_returncode"] = result.returncode
-        evidence["loopback_sockets"] = [line[:512] for line in result.stdout.splitlines()
-                                        if local.search(line)][:32]
+        evidence["loopback_sockets"] = [
+            line[:512] for line in result.stdout.splitlines() if local.search(line)
+        ][:32]
     except (OSError, UnicodeError, subprocess.SubprocessError) as exc:
         evidence["netstat_error"] = type(exc).__name__
     print("SMF_CONNECT_DIAGNOSTIC " + json.dumps(evidence), flush=True)
 
 
 def verify_install():
-    expected = {"solaris_smf_control.py": (ROOT / "ci/solaris_smf_control.py").read_bytes(),
-                "solaris_smf_method.py": (ROOT / "ci/solaris_smf_method.py").read_bytes(),
-                "liner-notes-ci.xml": manifest()}
+    expected = {
+        "solaris_smf_control.py": (ROOT / "ci/solaris_smf_control.py").read_bytes(),
+        "solaris_smf_method.py": (ROOT / "ci/solaris_smf_method.py").read_bytes(),
+        "liner-notes-ci.xml": manifest(),
+    }
     for name, value in expected.items():
         if (CONTROL.parent / name).read_bytes() != value:
             raise ValueError("Installed fixed SMF fixture differs from reviewed source: " + name)
@@ -125,14 +138,31 @@ def run():
         port = probe.getsockname()[1]
     pidfile = work / "runtime.pid"
     launcher = work / "launch.py"
-    launcher.write_text("#!" + sys.executable + "\nimport os\nfrom pathlib import Path\n" +
-                        "pidfile = Path(" + repr(str(pidfile)) + ")\n" +
-                        "temporary = pidfile.with_suffix('.new')\n" +
-                        "temporary.write_text(str(os.getpid()))\n" +
-                        "os.replace(temporary, pidfile)\n" +
-                        "os.execv(" + repr(str(ROOT / "runtime")) + ", " +
-                        repr([str(ROOT / "runtime"), "--bind", "127.0.0.1", str(port),
-                              str(data / "notes.dat"), str(data / "members.dat")]) + ")\n")
+    launcher.write_text(
+        "#!"
+        + sys.executable
+        + "\nimport os\nfrom pathlib import Path\n"
+        + "pidfile = Path("
+        + repr(str(pidfile))
+        + ")\n"
+        + "temporary = pidfile.with_suffix('.new')\n"
+        + "temporary.write_text(str(os.getpid()))\n"
+        + "os.replace(temporary, pidfile)\n"
+        + "os.execv("
+        + repr(str(ROOT / "runtime"))
+        + ", "
+        + repr(
+            [
+                str(ROOT / "runtime"),
+                "--bind",
+                "127.0.0.1",
+                str(port),
+                str(data / "notes.dat"),
+                str(data / "members.dat"),
+            ]
+        )
+        + ")\n"
+    )
     launcher.chmod(0o700)
     config = work / "launch.json"
     settings = {"program": str(launcher), "working_directory": str(data), "arguments": ["smf-test"]}
@@ -142,13 +172,21 @@ def run():
     try:
         session = Session()
         hello = session.read()
-        assert hello == {"ready": FMRI, "helper_sha256": hashlib.sha256(CONTROL.read_bytes()).hexdigest()}
+        assert hello == {
+            "ready": FMRI,
+            "helper_sha256": hashlib.sha256(CONTROL.read_bytes()).hexdigest(),
+        }
         # The privileged lease has finished any prior owned service before it
         # reports ready. Recover only our private selection left by CI SIGKILL.
         if selection.exists() or selection.is_symlink():
             info = selection.lstat()
-            if (selection.is_symlink() or not selection.is_file() or info.st_uid != os.geteuid()
-                    or info.st_mode & 0o077 or info.st_size > 65536):
+            if (
+                selection.is_symlink()
+                or not selection.is_file()
+                or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077
+                or info.st_size > 65536
+            ):
                 raise ValueError("Unsafe prior SMF selection")
             (work / "previous-selection.json").write_bytes(selection.read_bytes())
             (work / "previous-selection.json").chmod(0o600)
@@ -162,6 +200,7 @@ def run():
         from test_runtime import Client
         from test_members import auth
         from test_board import post, read
+
         def ping(create=False):
             deadline = time.monotonic() + 30
             while True:
@@ -170,12 +209,14 @@ def run():
                     break
                 except OSError as error:
                     if isinstance(error, ConnectionRefusedError) and time.monotonic() < deadline:
-                        session.request("ping"); time.sleep(0.2)
+                        session.request("ping")
+                        time.sleep(0.2)
                         continue
                     connection_diagnostics(session, port, error)
                     raise
             try:
-                client.send(b"PING\n"); client.expect(b"PONG")
+                client.send(b"PING\n")
+                client.expect(b"PONG")
                 auth(client, "smfprobe", create)
                 if create:
                     assert post(client, "SMF retained title", "SMF retained body") == 1
@@ -183,30 +224,37 @@ def run():
                     assert "SMF retained body" in read(client, 1)[2]
             finally:
                 client.close()
+
         ping(create=True)
         # The service cannot grant CI permission to replace its root-owned
         # method/credential metadata. Attempt an unchanged method value only.
         method = "/usr/bin/python3.13 -I /opt/liner-notes-ci/solaris_smf_method.py"
-        denied = subprocess.run(["/usr/sbin/svccfg", "-s", FMRI, "setprop", "start/exec", "=",
-                                 "astring:", method], capture_output=True)
+        denied = subprocess.run(
+            ["/usr/sbin/svccfg", "-s", FMRI, "setprop", "start/exec", "=", "astring:", method],
+            capture_output=True,
+        )
         assert denied.returncode != 0, "CI unexpectedly has SMF method modification rights"
         first = int(pidfile.read_text())
         session.request("restart")
         wait_state(session, "online")
         deadline = time.monotonic() + 30
         while int(pidfile.read_text()) == first and time.monotonic() < deadline:
-            session.request("ping"); time.sleep(0.2)
+            session.request("ping")
+            time.sleep(0.2)
         assert int(pidfile.read_text()) != first
         ping()
         # Kill only the current synthetic runtime; SMF must recover its contract.
         crashed = int(pidfile.read_text())
-        owner = subprocess.check_output(["/usr/bin/ps", "-p", str(crashed), "-o", "uid="], text=True).strip()
+        owner = subprocess.check_output(
+            ["/usr/bin/ps", "-p", str(crashed), "-o", "uid="], text=True
+        ).strip()
         executable = Path("/proc") / str(crashed) / "path/a.out"
         assert int(owner) == os.geteuid() and executable.resolve() == (ROOT / "runtime").resolve()
         os.kill(crashed, signal.SIGKILL)
         deadline = time.monotonic() + 45
         while int(pidfile.read_text()) == crashed and time.monotonic() < deadline:
-            session.request("ping"); time.sleep(0.2)
+            session.request("ping")
+            time.sleep(0.2)
         assert int(pidfile.read_text()) != crashed
         assert wait_state(session, "online")["enabled"] == "true"
         ping()
@@ -230,7 +278,9 @@ def run():
         if selected:
             selection.unlink()
     assert not exists(), "SMF fixture registration was not removed"
-    print("PASS SMF: private registration/start/stop/restart, crash recovery, retained enable state, maintenance recovery and cleanup; OS boot not tested")
+    print(
+        "PASS SMF: private registration/start/stop/restart, crash recovery, retained enable state, maintenance recovery and cleanup; OS boot not tested"
+    )
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """No SSH or package manager access: isolated files/SQLite/transport fixtures."""
+
 import contextlib
 import copy
 import datetime
@@ -27,20 +28,58 @@ from deploy_transaction import apply_host, atomic_json, rollout
 from deploy_backup_store import receive
 from deploy_restore import health_probes
 from deploy_storage import DeploymentStorage, StorageError, require_space
-from deploy_release import successful_execution, latest_full_run, trusted_release_ancestor, fresh_connectivity, main as controller_main, record_target, transport
-from deploy_host import (Host, backup_storage, check_debian_archive, command as host_command, package_identity_matches,
-                         preflight_debian_upgrade, validate_backup_inventory,
-                         validate_link_processes, verify_local_archive)
+from deploy_release import (
+    successful_execution,
+    latest_full_run,
+    trusted_release_ancestor,
+    fresh_connectivity,
+    main as controller_main,
+    record_target,
+    transport,
+)
+from deploy_host import (
+    Host,
+    backup_storage,
+    check_debian_archive,
+    command as host_command,
+    package_identity_matches,
+    preflight_debian_upgrade,
+    validate_backup_inventory,
+    validate_link_processes,
+    verify_local_archive,
+)
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat, NoEncryption
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    PrivateFormat,
+    PublicFormat,
+    NoEncryption,
+)
 
 
 def release():
-    packages = lambda extension: {n: {'filename': n + '-0.75-1.' + extension, 'sha256': 'a' * 64, 'size': 1, 'version': '0.75-1'}
-                                  for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')}
-    return {'schema': 1, 'source_sha': 'b' * 40, 'version': '0.75', 'tag': 'v0.75', 'release_id': 123,
-            'rollback_compatible': False, 'platforms': {'freebsd15': {'liner-notes': packages('pkg')['liner-notes']},
-                                                      'rocky10': packages('rpm'), 'debian13': packages('deb')}}
+    packages = lambda extension: {
+        n: {
+            'filename': n + '-0.75-1.' + extension,
+            'sha256': 'a' * 64,
+            'size': 1,
+            'version': '0.75-1',
+        }
+        for n in ('liner-notes', 'liner-notes-web', 'liner-notes-link')
+    }
+    return {
+        'schema': 1,
+        'source_sha': 'b' * 40,
+        'version': '0.75',
+        'tag': 'v0.75',
+        'release_id': 123,
+        'rollback_compatible': False,
+        'platforms': {
+            'freebsd15': {'liner-notes': packages('pkg')['liner-notes']},
+            'rocky10': packages('rpm'),
+            'debian13': packages('deb'),
+        },
+    }
 
 
 class Fixture:
@@ -49,6 +88,7 @@ class Fixture:
     Exercises state recovery and failure ordering without claiming production
     services or native package scripts ran inside this hosted unit test.
     """
+
     def __init__(self, path, target, failure=None):
         self.path, self.target, self.failure = path, target, failure
         path.mkdir()
@@ -65,8 +105,17 @@ class Fixture:
         if self.failure == name:
             raise ValueError('injected failure containing SECRET')
         if filename:
-            subprocess.run([sys.executable, '-c', 'from pathlib import Path; import sys; Path(sys.argv[1]).write_text(sys.argv[2])',
-                            str(self.path / filename), content], check=True, capture_output=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    '-c',
+                    'from pathlib import Path; import sys; Path(sys.argv[1]).write_text(sys.argv[2])',
+                    str(self.path / filename),
+                    content,
+                ],
+                check=True,
+                capture_output=True,
+            )
 
     def lock(self):
         return contextlib.nullcontext()
@@ -98,11 +147,17 @@ class Fixture:
         with contextlib.closing(sqlite3.connect(self.path / 'data.sqlite')) as source:
             with contextlib.closing(sqlite3.connect(self.path / 'restored.sqlite')) as destination:
                 source.backup(destination)
-                assert destination.execute('SELECT body FROM articles').fetchall() == [('retained article',)]
+                assert destination.execute('SELECT body FROM articles').fetchall() == [
+                    ('retained article',)
+                ]
         data = (self.path / 'restored.sqlite').read_bytes()
         sink = self.path / 'offhost'
         sink.mkdir(mode=0o700)
-        meta = {'id': self.target + '-' + identity, 'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
+        meta = {
+            'id': self.target + '-' + identity,
+            'sha256': hashlib.sha256(data).hexdigest(),
+            'size': len(data),
+        }
         receive(meta, io.BytesIO(data), sink)
         return dict(meta, restored=True, off_host_verified=True)
 
@@ -126,60 +181,99 @@ class Deployment(unittest.TestCase):
         self.auth = policy.authorization(self.doc, 100, 2, 34602508)
 
     def fixtures(self, failure=None):
-        return {target: Fixture(self.base / str(i), target, failure if i == 1 else None) for i, target in enumerate(policy.TARGETS)}
+        return {
+            target: Fixture(self.base / str(i), target, failure if i == 1 else None)
+            for i, target in enumerate(policy.TARGETS)
+        }
 
     def test_telnet_health_probe_negotiates_fragmented_echo_and_fails_closed(self):
-        probe = {'login': {'host': '127.0.0.1', 'port': 2222, 'transport': 'telnet',
-                          'exchanges': [{'expect': 'banner'}, {'send': 'LOGIN fixture\r\n', 'expect': 'password'},
-                                        {'send': 'fixture-secret\r\n', 'expect': 'success'}]}}
+        probe = {
+            'login': {
+                'host': '127.0.0.1',
+                'port': 2222,
+                'transport': 'telnet',
+                'exchanges': [
+                    {'expect': 'banner'},
+                    {'send': 'LOGIN fixture\r\n', 'expect': 'password'},
+                    {'send': 'fixture-secret\r\n', 'expect': 'success'},
+                ],
+            }
+        }
         stream = MagicMock()
         stream.__enter__.return_value = stream
         stream.recv.side_effect = [b'\xff', b'\xfb', b'\x01banner', b'password', b'success']
         with patch('deploy_restore.socket.create_connection', return_value=stream):
             health_probes(probe)
-        self.assertEqual([call.args[0] for call in stream.sendall.call_args_list],
-                         [b'\xff\xfd\x01', b'LOGIN fixture\r\n', b'fixture-secret\r\n'])
+        self.assertEqual(
+            [call.args[0] for call in stream.sendall.call_args_list],
+            [b'\xff\xfd\x01', b'LOGIN fixture\r\n', b'fixture-secret\r\n'],
+        )
 
         for chunks in ([b'banner'], [b'\xff\xfb\x01banner', b'\xff\xfc\x01password']):
             stream.reset_mock()
             stream.recv.side_effect = chunks
-            with patch('deploy_restore.socket.create_connection', return_value=stream), \
-                 self.assertRaisesRegex(ValueError, 'has not accepted server echo'):
+            with (
+                patch('deploy_restore.socket.create_connection', return_value=stream),
+                self.assertRaisesRegex(ValueError, 'has not accepted server echo'),
+            ):
                 health_probes(probe)
-            self.assertNotIn(b'fixture-secret\r\n', [call.args[0] for call in stream.sendall.call_args_list])
+            self.assertNotIn(
+                b'fixture-secret\r\n', [call.args[0] for call in stream.sendall.call_args_list]
+            )
 
     def test_complete_three_node_sequence_and_repeated_apply(self):
         hosts = self.fixtures()
         order = []
+
         def apply(target, doc, auth):
             order.append(target)
             return apply_host(doc, auth, target, hosts[target])
+
         result = rollout(self.doc, self.auth, apply, dry_run=False)
         self.assertEqual(order, list(policy.TARGETS))
         self.assertTrue(all(r['result'] == 'healthy' for r in result))
-        repeated = rollout(self.doc, policy.authorization(self.doc, 101, 1, 34602508), apply, dry_run=False)
+        repeated = rollout(
+            self.doc, policy.authorization(self.doc, 101, 1, 34602508), apply, dry_run=False
+        )
         self.assertTrue(all(h.calls.count('install') == 1 for h in hosts.values()))
-        self.assertTrue(all(r['approval']['run_id'] == 101 and r['original_approval']['run_id'] == 100 for r in repeated))
+        self.assertTrue(
+            all(
+                r['approval']['run_id'] == 101 and r['original_approval']['run_id'] == 100
+                for r in repeated
+            )
+        )
 
     def test_first_transport_failure_is_persisted_without_contacting_later_hosts(self):
         results, contacted = [], []
         output = self.base / 'audit.json'
+
         def invoke():
             raise RuntimeError('SECRET transport credential text')
+
         def apply(target, doc, approval):
             contacted.append(target)
-            return record_target(target, doc, invoke, results, lambda: output.write_text(json.dumps(results)))
+            return record_target(
+                target, doc, invoke, results, lambda: output.write_text(json.dumps(results))
+            )
+
         with self.assertRaises(ValueError):
             rollout(self.doc, self.auth, apply, dry_run=False)
         self.assertEqual(contacted, [policy.TARGETS[0]])
-        self.assertEqual(json.loads(output.read_text())[0]['result'], 'transport-or-admission-failed')
+        self.assertEqual(
+            json.loads(output.read_text())[0]['result'], 'transport-or-admission-failed'
+        )
         self.assertNotIn('SECRET', output.read_text())
 
     def test_failed_repeated_health_never_returns_old_success_audit(self):
         host = self.fixtures()[policy.TARGETS[0]]
-        old = {'result': 'healthy', 'source_sha': self.doc['source_sha'], 'target': policy.TARGETS[0],
-               'manifest_sha256': hashlib.sha256(policy.canonical(self.doc)).hexdigest(),
-               'approval': {'run_id': 99}, 'finished_at': 'earlier'}
+        old = {
+            'result': 'healthy',
+            'source_sha': self.doc['source_sha'],
+            'target': policy.TARGETS[0],
+            'manifest_sha256': hashlib.sha256(policy.canonical(self.doc)).hexdigest(),
+            'approval': {'run_id': 99},
+            'finished_at': 'earlier',
+        }
         host.save_state('', old)
         with patch.object(host, 'health', side_effect=ValueError('SECRET failure')):
             with self.assertRaises(ValueError):
@@ -193,14 +287,27 @@ class Deployment(unittest.TestCase):
 
     def test_admission_failure_still_emits_redacted_identity_audit(self):
         output = self.base / 'audit.json'
-        with patch.dict(os.environ, {'GITHUB_REPOSITORY': 'untrusted/repo', 'GITHUB_SHA': self.doc['source_sha'],
-                                     'GITHUB_RUN_ID': '100', 'GITHUB_RUN_ATTEMPT': '2'}), \
-             patch.object(sys, 'argv', ['deploy_release.py', '--release-id', '123', '--output', str(output)]), \
-             self.assertRaises(ValueError):
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    'GITHUB_REPOSITORY': 'untrusted/repo',
+                    'GITHUB_SHA': self.doc['source_sha'],
+                    'GITHUB_RUN_ID': '100',
+                    'GITHUB_RUN_ATTEMPT': '2',
+                },
+            ),
+            patch.object(
+                sys, 'argv', ['deploy_release.py', '--release-id', '123', '--output', str(output)]
+            ),
+            self.assertRaises(ValueError),
+        ):
             controller_main()
         result = json.loads(output.read_text())
         self.assertEqual(result['controller_sha'], self.doc['source_sha'])
-        self.assertNotIn('source_sha', result)  # unverified release identity is unknown at this point
+        self.assertNotIn(
+            'source_sha', result
+        )  # unverified release identity is unknown at this point
         self.assertEqual(result['result'], 'rejected-or-stopped')
         self.assertEqual(result['run_attempt'], '2')
 
@@ -210,8 +317,10 @@ class Deployment(unittest.TestCase):
 
     def test_midway_failure_stops_later_hosts_and_requires_planned_restore(self):
         hosts = self.fixtures('health-after')
+
         def apply(target, doc, auth):
             return apply_host(doc, auth, target, hosts[target])
+
         with self.assertRaises(ValueError):
             rollout(self.doc, self.auth, apply, dry_run=False)
         self.assertEqual(hosts[policy.TARGETS[2]].calls, [])
@@ -255,33 +364,58 @@ class Deployment(unittest.TestCase):
 
     def test_debian_depends_must_already_be_installed_before_service_stop(self):
         packages = {'liner-notes': {'filename': 'candidate.deb', 'version': '0.75-1'}}
-        good = ('Inst liner-notes [0.74-1] (0.75-1 local-deb [amd64])\n'
-                'Conf liner-notes (0.75-1 local-deb [amd64])')
+        good = (
+            'Inst liner-notes [0.74-1] (0.75-1 local-deb [amd64])\n'
+            'Conf liner-notes (0.75-1 local-deb [amd64])'
+        )
         with patch('deploy_host.command', return_value=good) as simulate:
             preflight_debian_upgrade(self.base, packages)
-            self.assertEqual(simulate.call_args.args[0],
-                ['/usr/bin/apt-get', '--simulate', '--no-install-recommends', '--no-remove',
-                 'install', str(self.base/'candidate.deb')])
-        for invalid in ('Inst libssh-4:amd64 (0.11.5 Debian [amd64])\n'+good,
-                        good+'\nConf unrelated (1.0 Debian [amd64])',
-                        good+'\nRemv unrelated [1.0]', good.replace('0.75-1', '0.75-2'),
-                        '0 upgraded, 0 newly installed, 0 to remove'):
-            with self.subTest(plan=invalid), patch('deploy_host.command', return_value=invalid), self.assertRaises(ValueError):
+            self.assertEqual(
+                simulate.call_args.args[0],
+                [
+                    '/usr/bin/apt-get',
+                    '--simulate',
+                    '--no-install-recommends',
+                    '--no-remove',
+                    'install',
+                    str(self.base / 'candidate.deb'),
+                ],
+            )
+        for invalid in (
+            'Inst libssh-4:amd64 (0.11.5 Debian [amd64])\n' + good,
+            good + '\nConf unrelated (1.0 Debian [amd64])',
+            good + '\nRemv unrelated [1.0]',
+            good.replace('0.75-1', '0.75-2'),
+            '0 upgraded, 0 newly installed, 0 to remove',
+        ):
+            with (
+                self.subTest(plan=invalid),
+                patch('deploy_host.command', return_value=invalid),
+                self.assertRaises(ValueError),
+            ):
                 preflight_debian_upgrade(self.base, packages)
 
     def test_local_backup_is_explicit_and_unverified_archive_blocks_install(self):
         self.assertEqual(backup_storage({'backup_sink': {}}), 'off-host')
         self.assertEqual(backup_storage({'backup_storage': 'local'}), 'local')
-        for profile in ({}, {'backup_storage': 'local', 'backup_sink': {}},
-                        {'backup_storage': 'nfs', 'backup_sink': {}}):
+        for profile in (
+            {},
+            {'backup_storage': 'local', 'backup_sink': {}},
+            {'backup_storage': 'nfs', 'backup_sink': {}},
+        ):
             with self.assertRaises(ValueError):
                 backup_storage(profile)
 
         target = policy.TARGETS[0]
         for index, (restored, verified) in enumerate(((True, True), (False, True), (True, False))):
             host = Fixture(self.base / str(index), target)
-            receipt = {'id': 'backup-test', 'sha256': '1' * 64, 'storage': 'local',
-                       'restored': restored, 'local_verified': verified}
+            receipt = {
+                'id': 'backup-test',
+                'sha256': '1' * 64,
+                'storage': 'local',
+                'restored': restored,
+                'local_verified': verified,
+            }
             with patch.object(host, 'backup', return_value=receipt):
                 if restored and verified:
                     state = apply_host(self.doc, self.auth, target, host)
@@ -304,17 +438,25 @@ class Deployment(unittest.TestCase):
             db.execute('CREATE TABLE articles (body TEXT)')
             db.execute("INSERT INTO articles VALUES ('retained article')")
             db.commit()
-        host.profile = {'target': host.target, 'backup_roots': {'data': [str(data)]},
-                        'database_checks': [{'path': str(data), 'query': 'SELECT body FROM articles'}],
-                        'restore_application': {'data_root': str(data.parent)}}
+        host.profile = {
+            'target': host.target,
+            'backup_roots': {'data': [str(data)]},
+            'database_checks': [{'path': str(data), 'query': 'SELECT body FROM articles'}],
+            'restore_application': {'data_root': str(data.parent)},
+        }
         host.storage = DeploymentStorage(host.root, host.profile)
         host.package_bytes = 0
         identity = policy.transaction_id(self.doc)
         previous_umask = os.umask(0o077)
         self.addCleanup(os.umask, previous_umask)
-        with patch('deploy_host.trusted', side_effect=Path), \
-             patch('deploy_restore.verify_application') as restore, \
-             patch('deploy_host.machine_identity', side_effect=AssertionError('network backup selected')):
+        with (
+            patch('deploy_host.trusted', side_effect=Path),
+            patch('deploy_restore.verify_application') as restore,
+            patch(
+                'deploy_host.machine_identity',
+                side_effect=AssertionError('network backup selected'),
+            ),
+        ):
             result = host.backup(identity)
             restore.assert_called_once()
             self.assertEqual(result['archive'], identity + '.tar.gz')
@@ -345,7 +487,13 @@ class Deployment(unittest.TestCase):
 
     def test_interrupted_state_cannot_be_reapplied(self):
         host = Fixture(self.base / 'host', policy.TARGETS[0])
-        host.save_state('', {'manifest_sha256': hashlib.sha256(policy.canonical(self.doc)).hexdigest(), 'result': 'installed'})
+        host.save_state(
+            '',
+            {
+                'manifest_sha256': hashlib.sha256(policy.canonical(self.doc)).hexdigest(),
+                'result': 'installed',
+            },
+        )
         with self.assertRaises(ValueError):
             apply_host(self.doc, self.auth, policy.TARGETS[0], host)
         self.assertEqual(host.calls, [])
@@ -360,14 +508,23 @@ class Deployment(unittest.TestCase):
                 self.fail('A different release bypassed unresolved recovery')
 
     def test_approval_binding_rejects_tampering_expiry_and_new_sha(self):
-        for field, value in [('source_sha', 'c' * 40), ('release_id', 124), ('targets', list(reversed(policy.TARGETS))), ('manifest_sha256', 'd' * 64)]:
+        for field, value in [
+            ('source_sha', 'c' * 40),
+            ('release_id', 124),
+            ('targets', list(reversed(policy.TARGETS))),
+            ('manifest_sha256', 'd' * 64),
+        ]:
             changed = dict(self.auth, **{field: value})
             with self.subTest(field=field), self.assertRaises(ValueError):
                 policy.validate_authorization(changed, self.doc, policy.TARGETS[0])
         with self.assertRaises(ValueError):
-            policy.validate_authorization(self.auth, self.doc, policy.TARGETS[0], now=self.auth['expires_at'])
+            policy.validate_authorization(
+                self.auth, self.doc, policy.TARGETS[0], now=self.auth['expires_at']
+            )
         with self.assertRaises(ValueError):
-            policy.validate_authorization(self.auth, dict(self.doc, source_sha='f' * 40), policy.TARGETS[0])
+            policy.validate_authorization(
+                self.auth, dict(self.doc, source_sha='f' * 40), policy.TARGETS[0]
+            )
 
     def test_signatures_reject_changed_artifact_or_another_key(self):
         key = Ed25519PrivateKey.generate()
@@ -380,24 +537,66 @@ class Deployment(unittest.TestCase):
             policy.verify(envelope, public)
 
     def test_environment_review_requires_exact_current_attempt(self):
-        env = {'id': 7, 'name': 'production-release', 'protection_rules': [{'type': 'required_reviewers', 'reviewers': [{'type': 'User', 'reviewer': {'id': 34602508}}]}], 'deployment_branch_policy': {'custom_branch_policies': True}}
+        env = {
+            'id': 7,
+            'name': 'production-release',
+            'protection_rules': [
+                {
+                    'type': 'required_reviewers',
+                    'reviewers': [{'type': 'User', 'reviewer': {'id': 34602508}}],
+                }
+            ],
+            'deployment_branch_policy': {'custom_branch_policies': True},
+        }
         branches = {'branch_policies': [{'name': 'main', 'type': 'branch'}]}
-        approval = {'state': 'approved', 'environments': [{'id': 7}], 'user': {'id': 34602508}, 'comment': policy.approval_phrase(self.doc, 100, 2)}
-        self.assertEqual(policy.validate_environment(env, branches, [approval], self.doc, 100, 2), 34602508)
-        for reviews, attempt in [([], 2), ([approval], 3), ([dict(approval, comment='approved')], 2), ([dict(approval, user={'id': 1})], 2)]:
+        approval = {
+            'state': 'approved',
+            'environments': [{'id': 7}],
+            'user': {'id': 34602508},
+            'comment': policy.approval_phrase(self.doc, 100, 2),
+        }
+        self.assertEqual(
+            policy.validate_environment(env, branches, [approval], self.doc, 100, 2), 34602508
+        )
+        for reviews, attempt in [
+            ([], 2),
+            ([approval], 3),
+            ([dict(approval, comment='approved')], 2),
+            ([dict(approval, user={'id': 1})], 2),
+        ]:
             with self.assertRaises(ValueError):
                 policy.validate_environment(env, branches, reviews, self.doc, 100, attempt)
         with self.assertRaises(ValueError):
-            policy.validate_environment(env, {'branch_policies': [{'name': '*'}]}, [approval], self.doc, 100, 2)
+            policy.validate_environment(
+                env, {'branch_policies': [{'name': '*'}]}, [approval], self.doc, 100, 2
+            )
 
     def test_pem_reformatting_is_not_a_separate_approval_key(self):
-        key = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-        self.assertEqual(policy.public_key_identity(key), policy.public_key_identity(key.replace(b'\n', b'\r\n')))
-        other = Ed25519PrivateKey.generate().public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        key = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        )
+        self.assertEqual(
+            policy.public_key_identity(key), policy.public_key_identity(key.replace(b'\n', b'\r\n'))
+        )
+        other = (
+            Ed25519PrivateKey.generate()
+            .public_key()
+            .public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        )
         self.assertNotEqual(policy.public_key_identity(key), policy.public_key_identity(other))
 
     def test_skipped_successful_workflow_does_not_count_as_test(self):
-        jobs = {'total_count': 1, 'jobs': [{'conclusion': 'success', 'steps': [{'name': 'actual test', 'conclusion': 'skipped'}]}]}
+        jobs = {
+            'total_count': 1,
+            'jobs': [
+                {
+                    'conclusion': 'success',
+                    'steps': [{'name': 'actual test', 'conclusion': 'skipped'}],
+                }
+            ],
+        }
         with self.assertRaises(ValueError):
             successful_execution(jobs, 'actual test')
         jobs['jobs'][0]['steps'][0]['conclusion'] = 'success'
@@ -407,41 +606,96 @@ class Deployment(unittest.TestCase):
 
     def test_solaris_daily_evidence_keeps_exact_sha_and_latest_result(self):
         from deploy_release import GATES
+
         event = GATES['solaris'][1]
         self.assertEqual(event, 'schedule')
-        base = {'id': 1, 'run_number': 1, 'run_attempt': 1, 'head_branch': 'main',
-                'head_sha': self.doc['source_sha'], 'status': 'completed', 'conclusion': 'success', 'event': 'push'}
+        base = {
+            'id': 1,
+            'run_number': 1,
+            'run_attempt': 1,
+            'head_branch': 'main',
+            'head_sha': self.doc['source_sha'],
+            'status': 'completed',
+            'conclusion': 'success',
+            'event': 'push',
+        }
         for kind in ('push', 'schedule', 'workflow_dispatch'):
             run = dict(base, event=kind)
-            self.assertEqual(latest_full_run({'workflow_runs': [run]}, self.doc['source_sha'], event, 'solaris'), 1)
+            self.assertEqual(
+                latest_full_run({'workflow_runs': [run]}, self.doc['source_sha'], event, 'solaris'),
+                1,
+            )
         scheduled = dict(base, id=2, run_number=2, event='schedule')
         for state in ({'conclusion': 'failure'}, {'status': 'in_progress', 'conclusion': None}):
             with self.subTest(state=state), self.assertRaises(ValueError):
-                latest_full_run({'workflow_runs': [base, dict(scheduled, **state)]}, self.doc['source_sha'], event, 'solaris')
-        for state in ({'head_sha': 'f' * 40}, {'head_branch': 'feature'}, {'event': 'pull_request'}):
+                latest_full_run(
+                    {'workflow_runs': [base, dict(scheduled, **state)]},
+                    self.doc['source_sha'],
+                    event,
+                    'solaris',
+                )
+        for state in (
+            {'head_sha': 'f' * 40},
+            {'head_branch': 'feature'},
+            {'event': 'pull_request'},
+        ):
             with self.subTest(state=state), self.assertRaises(ValueError):
-                latest_full_run({'workflow_runs': [dict(scheduled, **state)]}, self.doc['source_sha'], event, 'solaris')
+                latest_full_run(
+                    {'workflow_runs': [dict(scheduled, **state)]},
+                    self.doc['source_sha'],
+                    event,
+                    'solaris',
+                )
 
     def test_manual_full_run_allowed_but_new_failed_attempt_cannot_be_hidden(self):
-        base = {'id': 1, 'run_number': 1, 'run_attempt': 1, 'head_branch': 'main',
-                'head_sha': self.doc['source_sha'], 'status': 'completed', 'conclusion': 'success', 'event': 'push'}
+        base = {
+            'id': 1,
+            'run_number': 1,
+            'run_attempt': 1,
+            'head_branch': 'main',
+            'head_sha': self.doc['source_sha'],
+            'status': 'completed',
+            'conclusion': 'success',
+            'event': 'push',
+        }
         manual = dict(base, id=2, run_number=2, event='workflow_dispatch')
-        self.assertEqual(latest_full_run({'workflow_runs': [base, manual]}, self.doc['source_sha'], 'push', 'test'), 2)
+        self.assertEqual(
+            latest_full_run(
+                {'workflow_runs': [base, manual]}, self.doc['source_sha'], 'push', 'test'
+            ),
+            2,
+        )
         failed = dict(manual, run_attempt=2, conclusion='failure')
         with self.assertRaises(ValueError):
-            latest_full_run({'workflow_runs': [base, failed]}, self.doc['source_sha'], 'push', 'test')
+            latest_full_run(
+                {'workflow_runs': [base, failed]}, self.doc['source_sha'], 'push', 'test'
+            )
         with self.assertRaises(ValueError):
-            latest_full_run({'workflow_runs': [dict(manual, head_branch='feature')]}, self.doc['source_sha'], 'push', 'test')
+            latest_full_run(
+                {'workflow_runs': [dict(manual, head_branch='feature')]},
+                self.doc['source_sha'],
+                'push',
+                'test',
+            )
 
     def test_later_main_controller_requires_release_ancestry(self):
         release_sha, controller_sha = 'a' * 40, 'b' * 40
-        comparison = {'status': 'ahead', 'base_commit': {'sha': release_sha},
-                      'merge_base_commit': {'sha': release_sha}}
-        with patch('deploy_release.api', side_effect=[{'object': {'sha': controller_sha}}, comparison]):
+        comparison = {
+            'status': 'ahead',
+            'base_commit': {'sha': release_sha},
+            'merge_base_commit': {'sha': release_sha},
+        }
+        with patch(
+            'deploy_release.api', side_effect=[{'object': {'sha': controller_sha}}, comparison]
+        ):
             trusted_release_ancestor(release_sha, controller_sha)
-        for changed in (dict(comparison, status='diverged'),
-                        dict(comparison, merge_base_commit={'sha': 'c' * 40})):
-            with patch('deploy_release.api', side_effect=[{'object': {'sha': controller_sha}}, changed]):
+        for changed in (
+            dict(comparison, status='diverged'),
+            dict(comparison, merge_base_commit={'sha': 'c' * 40}),
+        ):
+            with patch(
+                'deploy_release.api', side_effect=[{'object': {'sha': controller_sha}}, changed]
+            ):
                 with self.assertRaises(ValueError):
                     trusted_release_ancestor(release_sha, controller_sha)
         with patch('deploy_release.api', return_value={'object': {'sha': 'c' * 40}}):
@@ -451,8 +705,22 @@ class Deployment(unittest.TestCase):
     def test_production_preflight_requires_recent_executed_step(self):
         now = datetime.datetime(2026, 11, 9, tzinfo=datetime.timezone.utc)
         for seconds, accepted in [(0, True), (3600, True), (3601, False), (-1, False)]:
-            jobs = {'jobs': [{'conclusion': 'success', 'steps': [{'name': 'Verify production SSH access',
-                'conclusion': 'success', 'completed_at': (now-datetime.timedelta(seconds=seconds)).isoformat()}]}]}
+            jobs = {
+                'jobs': [
+                    {
+                        'conclusion': 'success',
+                        'steps': [
+                            {
+                                'name': 'Verify production SSH access',
+                                'conclusion': 'success',
+                                'completed_at': (
+                                    now - datetime.timedelta(seconds=seconds)
+                                ).isoformat(),
+                            }
+                        ],
+                    }
+                ]
+            }
             if accepted:
                 fresh_connectivity(jobs, now)
             else:
@@ -473,10 +741,12 @@ class Deployment(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     policy.service_command(platform, forbidden, 'stop')
             with self.assertRaises(ValueError):
-                policy.package_commands(platform, {'apache24': {'filename': 'apache.pkg'}}, self.base)
+                policy.package_commands(
+                    platform, {'apache24': {'filename': 'apache.pkg'}}, self.base
+                )
 
     def test_backup_inventory_requires_explicit_feature_coverage(self):
-        profile = json.loads((ROOT/'ci/deploy-host.example.json').read_text())
+        profile = json.loads((ROOT / 'ci/deploy-host.example.json').read_text())
         validate_backup_inventory(profile, 'freebsd15')
 
         for feature in ('binaries', 'web', 'link', 'vault'):
@@ -497,8 +767,11 @@ class Deployment(unittest.TestCase):
     def test_unmanaged_link_is_rejected_before_service_stop(self):
         process = '64964 /usr/local/bin/python3.12 -B /usr/local/share/liner-notes/scripts/link_service.py serve --config /etc/fixture.toml'
         validate_link_processes(process, True, {64964})
-        for managed, owners, text in [(False, {64964}, process), (True, {64963}, process),
-                                     (True, {0}, process.replace('64964 ', '0 ', 1))]:
+        for managed, owners, text in [
+            (False, {64964}, process),
+            (True, {64963}, process),
+            (True, {0}, process.replace('64964 ', '0 ', 1)),
+        ]:
             with self.assertRaises(ValueError):
                 validate_link_processes(text, managed, owners)
         validate_link_processes('80 /usr/local/sbin/httpd -D FOREGROUND', False, set())
@@ -511,15 +784,20 @@ class Deployment(unittest.TestCase):
             platform = policy.PLATFORMS[target]
             services = policy.SERVICES[platform]
             profile = {
-                'target': target, 'state_directory': '/private-state',
+                'target': target,
+                'state_directory': '/private-state',
                 'services': [services[0], services[2]],
                 'quiescence_users': ['liner_notes', 'liner_link'],
                 'backup_roots': {'doors': []},
                 'probes': {k: {} for k in ('login', 'article', 'mail', 'link')},
                 'backup_storage': 'local',
             }
-            with self.subTest(target=target), patch('deploy_host.trusted', return_value=directory), \
-                    patch('deploy_host.validate_backup_inventory'), patch('deploy_host.COMMAND_LOG', None):
+            with (
+                self.subTest(target=target),
+                patch('deploy_host.trusted', return_value=directory),
+                patch('deploy_host.validate_backup_inventory'),
+                patch('deploy_host.COMMAND_LOG', None),
+            ):
                 Host(profile)
                 profile['quiescence_users'] = ['liner_notes']
                 with self.assertRaisesRegex(ValueError, 'Known service owner missing'):
@@ -531,7 +809,10 @@ class Deployment(unittest.TestCase):
         host.profile = {'services': ['liner_notes'], 'quiescence_users': ['liner_notes']}
         process = '1007 /usr/local/bin/python3.12 /usr/local/share/liner-notes/scripts/link_service.py serve'
         users = SimpleNamespace(getpwnam=lambda name: SimpleNamespace(pw_uid=995))
-        with patch.dict(sys.modules, {'pwd': users}), patch('deploy_host.command', return_value=process) as ps:
+        with (
+            patch.dict(sys.modules, {'pwd': users}),
+            patch('deploy_host.command', return_value=process) as ps,
+        ):
             with self.assertRaisesRegex(ValueError, 'no managed stop/backup owner'):
                 host.check_service_inventory()
         ps.assert_called_once_with(['/bin/ps', '-ax', '-o', 'uid=', '-o', 'command='])
@@ -542,6 +823,7 @@ class Deployment(unittest.TestCase):
         host.platform = 'rocky10'
         host.profile = {'services': ['liner-notes.service'], 'quiescence_users': ['liner_notes']}
         commands = []
+
         def status(argv, **kwargs):
             commands.append(argv)
             self.assertNotIn('stop', argv)
@@ -552,7 +834,11 @@ class Deployment(unittest.TestCase):
             if 'is-active' in argv:
                 return 0, 'active'
             self.fail('Unexpected service operation')
-        with patch('pwd.getpwnam', return_value=SimpleNamespace(pw_uid=1001)), patch('deploy_host.command', side_effect=status):
+
+        with (
+            patch('pwd.getpwnam', return_value=SimpleNamespace(pw_uid=1001)),
+            patch('deploy_host.command', side_effect=status),
+        ):
             with self.assertRaisesRegex(ValueError, 'Omitted BBS service'):
                 host.check_service_inventory()
         self.assertEqual(commands[-1][-1], 'liner-notes-web.service')
@@ -560,7 +846,9 @@ class Deployment(unittest.TestCase):
     def test_installed_inventory_preserves_multiple_kernel_versions(self):
         host = object.__new__(Host)
         host.platform = 'rocky10'
-        output = 'kernel-core\t6.12.1\tx86_64\nkernel-core\t6.12.2\tx86_64\nliner-notes\t0.75-1\tx86_64'
+        output = (
+            'kernel-core\t6.12.1\tx86_64\nkernel-core\t6.12.2\tx86_64\nliner-notes\t0.75-1\tx86_64'
+        )
         with patch('deploy_host.command', return_value=output):
             inventory = host.inventory()
         self.assertEqual(len(inventory), 3)
@@ -575,11 +863,18 @@ class Deployment(unittest.TestCase):
         self.assertIn('liner-notes-apparmor', inventory)
         self.assertNotIn('liner-notes-web', inventory)
         self.assertEqual(len(inventory), 3)
-        with patch('deploy_host.command', return_value='liner-notes\t0.76.4-1\tunpacked'), self.assertRaises(ValueError):
+        with (
+            patch('deploy_host.command', return_value='liner-notes\t0.76.4-1\tunpacked'),
+            self.assertRaises(ValueError),
+        ):
             host.inventory()
 
     def test_debian_archive_platform(self):
-        for name, arch in [('liner-notes', 'amd64'), ('liner-notes-web', 'all'), ('liner-notes-link', 'all')]:
+        for name, arch in [
+            ('liner-notes', 'amd64'),
+            ('liner-notes-web', 'all'),
+            ('liner-notes-link', 'all'),
+        ]:
             metadata = f'Package: {name}\nVersion: 0.77-1\nArchitecture: '
             check_debian_archive(name, '0.77-1', metadata + arch)
             with self.assertRaises(ValueError):
@@ -587,14 +882,27 @@ class Deployment(unittest.TestCase):
 
     def test_rocky_identity_uses_signed_rpm_filename(self):
         package = dict(filename='liner-notes-0.75-1.el10.x86_64.rpm', version='0.75-1')
-        self.assertTrue(package_identity_matches('rocky10', 'liner-notes', ['0.75-1.el10', 'x86_64'], package))
-        for identity in (['0.75-1', 'x86_64'], ['0.75-1.el9', 'x86_64'],
-                         ['0.75-1.el10', 'aarch64'], ['0.75-2.el10', 'x86_64']):
+        self.assertTrue(
+            package_identity_matches('rocky10', 'liner-notes', ['0.75-1.el10', 'x86_64'], package)
+        )
+        for identity in (
+            ['0.75-1', 'x86_64'],
+            ['0.75-1.el9', 'x86_64'],
+            ['0.75-1.el10', 'aarch64'],
+            ['0.75-2.el10', 'x86_64'],
+        ):
             with self.subTest(identity=identity):
-                self.assertFalse(package_identity_matches('rocky10', 'liner-notes', identity, package))
-        policy_package = dict(filename='liner-notes-selinux-0.1.0-1.el10.noarch.rpm', version='0.1.0-1.el10')
-        self.assertTrue(package_identity_matches('rocky10', 'liner-notes-selinux',
-                                                 ['0.1.0-1.el10', 'noarch'], policy_package))
+                self.assertFalse(
+                    package_identity_matches('rocky10', 'liner-notes', identity, package)
+                )
+        policy_package = dict(
+            filename='liner-notes-selinux-0.1.0-1.el10.noarch.rpm', version='0.1.0-1.el10'
+        )
+        self.assertTrue(
+            package_identity_matches(
+                'rocky10', 'liner-notes-selinux', ['0.1.0-1.el10', 'noarch'], policy_package
+            )
+        )
 
     def test_package_policy_requires_complete_set_and_provenance_version(self):
         policy.validate_release(self.doc)
@@ -605,7 +913,10 @@ class Deployment(unittest.TestCase):
 
         optional = copy.deepcopy(self.doc)
         optional['platforms']['rocky10']['liner-notes-selinux'] = dict(
-            optional['platforms']['rocky10']['liner-notes'], filename='liner-notes-selinux-0.1.0-1.el10.noarch.rpm', version='0.1.0-1.el10')
+            optional['platforms']['rocky10']['liner-notes'],
+            filename='liner-notes-selinux-0.1.0-1.el10.noarch.rpm',
+            version='0.1.0-1.el10',
+        )
         policy.validate_release(optional)
         changed = copy.deepcopy(self.doc)
         changed['platforms']['freebsd15']['liner-notes']['version'] = '0.74.1'
@@ -615,15 +926,20 @@ class Deployment(unittest.TestCase):
     def test_missing_installed_component_is_rejected_before_package_access(self):
         host = object.__new__(Host)
         host.platform = 'rocky10'
-        host.root = self.base/'component-state'
+        host.root = self.base / 'component-state'
         host.root.mkdir()
-        host.profile = {'incoming_directory': str(self.base/'incoming')}
-        host.inventory = lambda: {'liner-notes': ['0.74.1', 'x86_64'], 'liner-notes-selinux': ['0.1.0-1.el10', 'noarch']}
+        host.profile = {'incoming_directory': str(self.base / 'incoming')}
+        host.inventory = lambda: {
+            'liner-notes': ['0.74.1', 'x86_64'],
+            'liner-notes-selinux': ['0.1.0-1.el10', 'noarch'],
+        }
         with patch('deploy_host.command', side_effect=AssertionError('Unexpected OS operation')):
             with self.assertRaisesRegex(ValueError, 'omits an installed BBS component'):
                 host.preflight(self.doc)
 
-    @unittest.skipUnless(os.name == 'posix', 'POSIX O_NOFOLLOW package-copy guard is exercised on hosted Linux')
+    @unittest.skipUnless(
+        os.name == 'posix', 'POSIX O_NOFOLLOW package-copy guard is exercised on hosted Linux'
+    )
     def test_real_adapter_rejects_package_hash_before_any_package_command(self):
         host = object.__new__(Host)
         host.root = self.base / 'state'
@@ -637,7 +953,10 @@ class Deployment(unittest.TestCase):
         host.storage = MagicMock()
         host.backup_roots = lambda: []
         host.inventory = lambda: {'liner-notes': ['0.74.1-1', 'x86_64']}
-        with patch('deploy_host.command', side_effect=AssertionError('package command ran before hash verification')):
+        with patch(
+            'deploy_host.command',
+            side_effect=AssertionError('package command ran before hash verification'),
+        ):
             with self.assertRaisesRegex(ValueError, 'integrity mismatch'):
                 host.preflight(self.doc)
 
@@ -648,7 +967,9 @@ class Deployment(unittest.TestCase):
             with self.assertRaises(StorageError):
                 apply_host(self.doc, self.auth, target, host)
         state = host.load_state('')
-        self.assertEqual((state['result'], state['reason']), ('preflight-failed', 'storage-budget-exceeded'))
+        self.assertEqual(
+            (state['result'], state['reason']), ('preflight-failed', 'storage-budget-exceeded')
+        )
         self.assertNotIn('private capacity detail', json.dumps(state))
 
     def test_disk_budget_adds_simultaneous_writes_on_shared_filesystem(self):
@@ -660,8 +981,10 @@ class Deployment(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'Private modes and POSIX work-directory cleanup')
     def test_generations_preserve_fallback_and_failed_artifacts(self):
         target = policy.TARGETS[0]
-        storage = DeploymentStorage(self.base, {'target': target, 'backup_retention': {
-            'keep_generations': 2, 'max_bytes': 24}})
+        storage = DeploymentStorage(
+            self.base,
+            {'target': target, 'backup_retention': {'keep_generations': 2, 'max_bytes': 24}},
+        )
         records = {}
         for number in range(1, 5):
             identity = f'{number}-' + 'a' * 40
@@ -672,13 +995,19 @@ class Deployment(unittest.TestCase):
             work.mkdir(mode=0o700)
             (work / 'copied-data').write_bytes(b'scratch')
             records[identity] = {
-                'target': target, 'source_sha': 'a' * 40, 'backup_storage': 'local',
+                'target': target,
+                'source_sha': 'a' * 40,
+                'backup_storage': 'local',
                 'result': 'healthy' if number <= 3 else 'planned-restore-required',
-                'backup_id': target + '-' + identity, 'backup_sha256': 'b' * 64,
-                'backup_archive': filename, 'finished_at': f'2026-01-0{number}T00:00:00+00:00',
+                'backup_id': target + '-' + identity,
+                'backup_sha256': 'b' * 64,
+                'backup_archive': filename,
+                'finished_at': f'2026-01-0{number}T00:00:00+00:00',
             }
         storage.reconcile(records)
-        self.assertEqual([p.name for p in self.base.glob('*-restore')], ['4-' + 'a' * 40 + '-restore'])
+        self.assertEqual(
+            [p.name for p in self.base.glob('*-restore')], ['4-' + 'a' * 40 + '-restore']
+        )
         with self.assertRaises(StorageError):
             storage.prune(records, incoming=15)
         self.assertEqual(len(list(self.base.glob('*.tar*'))), 4)
@@ -695,13 +1024,17 @@ class Deployment(unittest.TestCase):
             log.chmod(0o600)
             storage.compress_evidence()
             self.assertFalse(log.exists())
-            archived, = (self.base / 'archived').glob('commands-*.jsonl.gz')
+            (archived,) = (self.base / 'archived').glob('commands-*.jsonl.gz')
             self.assertEqual(archived.stat().st_mode & 0o777, 0o600)
             self.assertEqual(gzip.decompress(archived.read_bytes()), evidence)
 
     def test_controller_cleans_only_manifest_listed_uploads_after_terminal_report(self):
         target = policy.TARGETS[0]
-        terminal = {'target': target, 'source_sha': self.doc['source_sha'], 'result': 'planned-restore-required'}
+        terminal = {
+            'target': target,
+            'source_sha': self.doc['source_sha'],
+            'result': 'planned-restore-required',
+        }
         calls = []
 
         def remote(argv, **kwargs):
@@ -709,7 +1042,10 @@ class Deployment(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps(terminal).encode())
 
         with patch('deploy_release.subprocess.run', side_effect=remote):
-            self.assertEqual(transport(target, {'document': self.doc}, {}, self.base, self.base/'key'), terminal)
+            self.assertEqual(
+                transport(target, {'document': self.doc}, {}, self.base, self.base / 'key'),
+                terminal,
+            )
         self.assertIn('df -Pk', calls[0][-1])
         self.assertIn('rm -f', calls[-1][-1])
         self.assertIn('rmdir', calls[-1][-1])
@@ -718,14 +1054,18 @@ class Deployment(unittest.TestCase):
         with patch('deploy_release.subprocess.run', side_effect=remote):
             terminal.clear()
             with self.assertRaises(ValueError):
-                transport(target, {'document': self.doc}, {}, self.base, self.base/'key')
+                transport(target, {'document': self.doc}, {}, self.base, self.base / 'key')
         self.assertNotIn('rm -f', calls[-1][-1])
 
     def test_offhost_sink_rejects_corruption_and_accepts_exact_retry(self):
         root = self.base / 'sink'
         root.mkdir(mode=0o700)
         payload = b'isolated backup data'
-        meta = {'id': policy.TARGETS[0] + '-' + policy.transaction_id(self.doc), 'sha256': hashlib.sha256(payload).hexdigest(), 'size': len(payload)}
+        meta = {
+            'id': policy.TARGETS[0] + '-' + policy.transaction_id(self.doc),
+            'sha256': hashlib.sha256(payload).hexdigest(),
+            'size': len(payload),
+        }
         receive(meta, io.BytesIO(payload), root)
         receive(meta, io.BytesIO(payload), root)
         with self.assertRaises(ValueError):
@@ -736,9 +1076,9 @@ class Deployment(unittest.TestCase):
     def test_real_install_adapter_scopes_public_umask_to_package_children(self):
         previous = os.umask(0o077)
         try:
-            private = self.base/'adapter-private'
+            private = self.base / 'adapter-private'
             private.mkdir()
-            configuration = private/'operator.conf'
+            configuration = private / 'operator.conf'
             configuration.write_bytes(b'preserve private configuration')
             for platform in ('freebsd15', 'rocky10', 'debian13'):
                 host = object.__new__(Host)
@@ -751,22 +1091,31 @@ class Deployment(unittest.TestCase):
                 host.packages = {'liner-notes': package}
                 host.before = {'liner-notes': ['0.74.1'], 'unrelated': ['1.0']}
                 host.inventory = lambda: {'liner-notes': identity, 'unrelated': ['1.0']}
-                destination = private/platform
-                program = ('from pathlib import Path; import sys; '
-                           'p=Path(sys.argv[1]); p.mkdir(); (p/"payload").write_bytes(b"package")')
+                destination = private / platform
+                program = (
+                    'from pathlib import Path; import sys; '
+                    'p=Path(sys.argv[1]); p.mkdir(); (p/"payload").write_bytes(b"package")'
+                )
                 # Substitute only the package executable. Exercise the actual
                 # Host.install -> command -> subprocess path and permissions.
-                with patch('deploy_host.package_commands', return_value=[
-                        [sys.executable, '-c', program, str(destination)]]):
+                with patch(
+                    'deploy_host.package_commands',
+                    return_value=[[sys.executable, '-c', program, str(destination)]],
+                ):
                     host.install(self.doc)
                 self.assertEqual(destination.stat().st_mode & 0o777, 0o755)
-                self.assertEqual((destination/'payload').stat().st_mode & 0o777, 0o644)
-            private_child = private/'non-package-output'
-            host_command([sys.executable, '-c',
-                          'from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b"private")',
-                          str(private_child)])
+                self.assertEqual((destination / 'payload').stat().st_mode & 0o777, 0o644)
+            private_child = private / 'non-package-output'
+            host_command(
+                [
+                    sys.executable,
+                    '-c',
+                    'from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b"private")',
+                    str(private_child),
+                ]
+            )
             self.assertEqual(private_child.stat().st_mode & 0o777, 0o600)
-            following = private/'parent-output'
+            following = private / 'parent-output'
             following.write_bytes(b'private')
             self.assertEqual(following.stat().st_mode & 0o777, 0o600)
             self.assertEqual(private.stat().st_mode & 0o777, 0o700)
@@ -776,7 +1125,9 @@ class Deployment(unittest.TestCase):
         finally:
             os.umask(previous)
 
-    @unittest.skipUnless(os.name == 'posix' and hasattr(socket, 'AF_UNIX'), 'POSIX link control socket')
+    @unittest.skipUnless(
+        os.name == 'posix' and hasattr(socket, 'AF_UNIX'), 'POSIX link control socket'
+    )
     def test_link_health_probe_uses_fixed_status_request_and_checks_identity(self):
         node = 'a' * 64
         path = self.base / 'link.sock'
@@ -797,15 +1148,19 @@ class Deployment(unittest.TestCase):
                     client, _ = server.accept()
                     with client, client.makefile('rwb') as stream:
                         requests.append(json.loads(stream.readline()))
-                        stream.write(json.dumps({'node': reported_node, 'protocol': 2}).encode() + b'\n')
+                        stream.write(
+                            json.dumps({'node': reported_node, 'protocol': 2}).encode() + b'\n'
+                        )
                         stream.flush()
 
                 thread = threading.Thread(target=serve)
                 thread.start()
                 # The socket in CI can be root-owned. Production requires the unprivileged owner.
                 info = path.lstat()
-                with patch('deploy_restore.Path.lstat',
-                           return_value=SimpleNamespace(st_mode=info.st_mode, st_uid=1000)):
+                with patch(
+                    'deploy_restore.Path.lstat',
+                    return_value=SimpleNamespace(st_mode=info.st_mode, st_uid=1000),
+                ):
                     if reported_node == node:
                         health_probes({'link': probe}, readiness_seconds=0)
                     else:
@@ -819,14 +1174,27 @@ class Deployment(unittest.TestCase):
         with socket.socket() as server:
             server.bind(('127.0.0.1', 0))
             server.listen()
+
             def serve():
                 connection, _ = server.accept()
                 with connection:
                     self.assertEqual(connection.recv(1024), b'READ 1\n')
                     connection.sendall(b'retained article\nNEXT PROMPT\n')
+
             thread = threading.Thread(target=serve)
             thread.start()
-            health_probes({'article': {'host': '127.0.0.1', 'port': server.getsockname()[1], 'exchanges': [{'send': 'READ 1\n', 'expect': 'retained article'}, {'expect': 'NEXT PROMPT'}]}})
+            health_probes(
+                {
+                    'article': {
+                        'host': '127.0.0.1',
+                        'port': server.getsockname()[1],
+                        'exchanges': [
+                            {'send': 'READ 1\n', 'expect': 'retained article'},
+                            {'expect': 'NEXT PROMPT'},
+                        ],
+                    }
+                }
+            )
             thread.join(5)
             self.assertFalse(thread.is_alive())
 

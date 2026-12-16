@@ -1,4 +1,5 @@
 """Real profile service boundaries: visibility, paging, admin edits and restart."""
+
 import pathlib
 import sys
 import tempfile
@@ -21,7 +22,7 @@ def run(binary):
     binary = str(pathlib.Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='profile-service-') as tmp:
         p = pathlib.Path(tmp)
-        board, members, admins = p/'board', p/'members', p/'admins'
+        board, members, admins = p / 'board', p / 'members', p / 'admins'
         server = Server(binary, board, members=members)
         try:
             for name in ('admin', 'author', 'viewer', *(f'user{i}' for i in range(9))):
@@ -50,7 +51,10 @@ def run(binary):
             visible = profile(v, 'PROFILE author')
             assert visible[0] == b'PROFILE 2 author'
             assert b'BIRTHDAY 01-02' in visible
-            assert not any(b'secret-person' in line or b'2000-01-02' in line or b'shared needle' in line for line in visible)
+            assert not any(
+                b'secret-person' in line or b'2000-01-02' in line or b'shared needle' in line
+                for line in visible
+            )
             assert b'REALNAME secret-person' in profile(c, 'PROFILE')
             assert b'REALNAME secret-person' in profile(a, 'PROFILEID 2')
             assert cmd(v, 'PROFILE Author') == b'ERR profile unavailable'
@@ -68,26 +72,32 @@ def run(binary):
             assert cmd(a, 'MEMBERPROFILE 10 INTERESTS needle') == b'PROFILE SAVED'
             second = rows(v, f'PROFILESFROM {cursor} needle')
             assert identifiers(second) == [11, 12] and second[-1] == b'END NEXT 0', second
-            assert 10 in identifiers(rows(v, 'PROFILES needle')) or 10 in identifiers(rows(v, 'PROFILESFROM 10 needle'))
+            assert 10 in identifiers(rows(v, 'PROFILES needle')) or 10 in identifiers(
+                rows(v, 'PROFILESFROM 10 needle')
+            )
             assert cmd(a, 'GROUP 4 100').startswith(b'RIGHTS 4 ')
             assert cmd(a, 'GROUP 12 100').startswith(b'RIGHTS 12 ')
             assert identifiers(rows(v, 'PROFILEFIND GROUP 100')) == [4, 12]
-            journal = pathlib.Path(str(members)+'.profile')
+            journal = pathlib.Path(str(members) + '.profile')
             size = journal.stat().st_size
             assert cmd(v, 'MEMBERPROFILE 2 REALNAME forged') == b'ERR profile permission or value'
-            assert cmd(a, 'MEMBERPROFILE 9999 REALNAME missing') == b'ERR profile permission or value'
-            assert cmd(a, 'MEMBERPROFILE 2 BIRTHDAY 1900-02-29') == b'ERR profile permission or value'
+            assert (
+                cmd(a, 'MEMBERPROFILE 9999 REALNAME missing') == b'ERR profile permission or value'
+            )
+            assert (
+                cmd(a, 'MEMBERPROFILE 2 BIRTHDAY 1900-02-29') == b'ERR profile permission or value'
+            )
             assert journal.stat().st_size == size
             assert b'REALNAME secret-person' in profile(c, 'PROFILE')
             lines = [f'Line {i} mixed case' for i in range(24)]
             assert cmd(c, 'BIOEDIT') == b'DOCUMENT EDIT'
             for line in lines:
-                c.send((line+'\n').encode())
+                c.send((line + '\n').encode())
             assert cmd(c, '/save') == b'PROFILE SAVED'
-            expected = ('\r\n'.join(lines)+'\r\n').encode()
+            expected = ('\r\n'.join(lines) + '\r\n').encode()
             data = profile(v, 'PROFILEID 2')
             marker = data.index(f'PROFILEBODY {len(expected)}'.encode())
-            assert data[marker+1:marker+1+len(lines)] == [line.encode() for line in lines]
+            assert data[marker + 1 : marker + 1 + len(lines)] == [line.encode() for line in lines]
             assert cmd(a, 'SUSPEND 2') == b'SUSPENDED 2'
             assert cmd(v, 'PROFILE author') == b'ERR profile unavailable'
             assert not identifiers(rows(v, 'PROFILES author'))

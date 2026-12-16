@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Create/verify release-candidate SHA256 manifests. Never deploy or modify hosts."""
+
 import argparse
 import hashlib
 import json
@@ -14,7 +15,9 @@ PLATFORMS = {
         "liner-notes-web": r"liner-notes-web_[0-9][A-Za-z0-9.+~:-]*_all\.deb",
         "liner-notes-link": r"liner-notes-link_[0-9][A-Za-z0-9.+~:-]*_all\.deb",
     },
-    "debian13-apparmor": {"liner-notes-apparmor": r"liner-notes-apparmor_[0-9][A-Za-z0-9.+~:-]*_all\.deb"},
+    "debian13-apparmor": {
+        "liner-notes-apparmor": r"liner-notes-apparmor_[0-9][A-Za-z0-9.+~:-]*_all\.deb"
+    },
     "rocky10": {
         "liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*\.x86_64\.rpm",
         "liner-notes-web": r"liner-notes-web-[0-9][A-Za-z0-9.+~:-]*\.x86_64\.rpm",
@@ -24,16 +27,22 @@ PLATFORMS = {
     "freebsd14-i386": {"liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*-freebsd14-i386\.pkg"},
     "debian12-i386": {
         "liner-notes": r"liner-notes_[0-9][A-Za-z0-9.+~:-]*~deb12_i386\.deb",
-        **{f"liner-notes-{role}": rf"liner-notes-{role}_[0-9][A-Za-z0-9.+~:-]*~deb12_all\.deb"
-           for role in ("web", "link", "apparmor")},
+        **{
+            f"liner-notes-{role}": rf"liner-notes-{role}_[0-9][A-Za-z0-9.+~:-]*~deb12_all\.deb"
+            for role in ("web", "link", "apparmor")
+        },
     },
     "opensuse-tumbleweed-i586": {
         "liner-notes": r"liner-notes-[0-9][A-Za-z0-9.+~:-]*\.suse\.i586\.rpm",
-        **{f"liner-notes-{role}": rf"liner-notes-{role}-[0-9][A-Za-z0-9.+~:-]*\.suse\.noarch\.rpm"
-           for role in ("web", "link", "apparmor")},
+        **{
+            f"liner-notes-{role}": rf"liner-notes-{role}-[0-9][A-Za-z0-9.+~:-]*\.suse\.noarch\.rpm"
+            for role in ("web", "link", "apparmor")
+        },
     },
     # A separate optional component, not a fourth required operating system.
-    "rocky10-selinux": {"liner-notes-selinux": r"liner-notes-selinux-[0-9][A-Za-z0-9.+~:-]*\.noarch\.rpm"},
+    "rocky10-selinux": {
+        "liner-notes-selinux": r"liner-notes-selinux-[0-9][A-Za-z0-9.+~:-]*\.noarch\.rpm"
+    },
 }
 
 
@@ -46,21 +55,41 @@ def sha256(path):
 
 
 def artifact(root, filename):
-    if not isinstance(filename, str) or filename != Path(filename).name or filename in ("", ".", ".."):
+    if (
+        not isinstance(filename, str)
+        or filename != Path(filename).name
+        or filename in ("", ".", "..")
+    ):
         raise ValueError("Invalid artifact filename")
     path = root / filename
-    if path.is_symlink() or not path.is_file() or path.parent.resolve() != root or not path.stat().st_size:
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.parent.resolve() != root
+        or not path.stat().st_size
+    ):
         raise ValueError("Missing, empty or unsafe artifact " + filename)
     return path
 
 
 def schema(doc):
-    if not isinstance(doc, dict) or set(doc) != {"schema", "platform", "version", "source_sha", "packages"}:
+    if not isinstance(doc, dict) or set(doc) != {
+        "schema",
+        "platform",
+        "version",
+        "source_sha",
+        "packages",
+    }:
         raise ValueError("Invalid manifest schema")
     if type(doc["schema"]) is not int or doc["schema"] != SCHEMA:
         raise ValueError("Unsupported release manifest version")
     platform, version, source = doc["platform"], doc["version"], doc["source_sha"]
-    if not isinstance(platform, str) or platform not in PLATFORMS or not isinstance(version, str) or not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]*", version):
+    if (
+        not isinstance(platform, str)
+        or platform not in PLATFORMS
+        or not isinstance(version, str)
+        or not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]*", version)
+    ):
         raise ValueError("Invalid platform or package version")
     if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("Invalid full source SHA")
@@ -104,11 +133,19 @@ def verify_component_rpm(doc, root):
         raise ValueError("Policy RPM filename and version differ")
     path = artifact(root, filename)
     try:
-        result = subprocess.run(["rpm", "-qp", "--qf", "%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}", str(path)],
-                                capture_output=True, text=True, check=False, timeout=30)
+        result = subprocess.run(
+            ["rpm", "-qp", "--qf", "%{NAME}|%{VERSION}-%{RELEASE}|%{ARCH}", str(path)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("RPM metadata inspection is unavailable") from error
-    if result.returncode != 0 or result.stdout.strip() != "liner-notes-selinux|" + doc["version"] + "|noarch":
+    if (
+        result.returncode != 0
+        or result.stdout.strip() != "liner-notes-selinux|" + doc["version"] + "|noarch"
+    ):
         raise ValueError("Policy RPM name, version or architecture differs from manifest")
 
 
@@ -128,8 +165,13 @@ def create(args):
     for name, filename in sorted(names.items()):
         path = artifact(root, filename)
         packages[name] = {"filename": filename, "size": path.stat().st_size, "sha256": sha256(path)}
-    doc = {"schema": SCHEMA, "platform": args.platform, "version": args.version,
-           "source_sha": args.source_sha, "packages": packages}
+    doc = {
+        "schema": SCHEMA,
+        "platform": args.platform,
+        "version": args.version,
+        "source_sha": args.source_sha,
+        "packages": packages,
+    }
     schema(doc)
     verify_component_rpm(doc, root)
     output = root / "RELEASE-MANIFEST.json"

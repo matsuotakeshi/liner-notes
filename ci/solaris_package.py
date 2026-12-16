@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build and smoke-test a Solaris IPS package in a private alternate image."""
+
 import hashlib
 import json
 import os
@@ -51,6 +52,7 @@ def build():
     if platform.system() != "SunOS" or os.geteuid() == 0:
         raise ValueError("Use the non-root Solaris test account")
     from native_remote import verify_os
+
     verify_os("solaris")
     manifest_info = json.loads((ROOT / "docs/manual/manifest.json").read_text(encoding="utf8"))
     version = manifest_info["version"]
@@ -64,7 +66,16 @@ def build():
     archive = work / ARCHIVE
 
     run(configure_build() + ["-j2", "all"])
-    run([sys.executable, "scripts/install-solaris.py", "--destdir", str(stage), "--python", sys.executable])
+    run(
+        [
+            sys.executable,
+            "scripts/install-solaris.py",
+            "--destdir",
+            str(stage),
+            "--python",
+            sys.executable,
+        ]
+    )
     # Keep the live configuration tree completely outside package ownership.
     # IPS can salvage local files if it removes the directory containing them.
     defaults = stage / "opt/liner-notes/share/liner-notes/config"
@@ -83,7 +94,10 @@ def build():
     installed = image / "opt/liner-notes"
     runtime = installed / "sbin/liner-notes"
     settings = image / "etc/liner-notes/solaris.json"
-    if settings.parent.exists() or not (installed / "share/liner-notes/config/solaris.json.sample").is_file():
+    if (
+        settings.parent.exists()
+        or not (installed / "share/liner-notes/config/solaris.json.sample").is_file()
+    ):
         raise ValueError("Found active configuration in the installed package")
     run(["/usr/sbin/svccfg", "validate", str(installed / "share/smf/liner-notes.xml")])
     run([sys.executable, "tests/test_runtime.py", str(runtime)])
@@ -117,18 +131,44 @@ def build():
         check_local()
         check_payload(display)
         for language in ("ja", "en"):
-            run([str(runtime), "--check-display-resources", "--display-dir", str(display),
-                 "--display-local-dir", str(display_local), "--lang", language])
-        run([sys.executable, "-B", "tests/test_installed_display.py",
-             str(runtime), str(display), str(display_local)])
+            run(
+                [
+                    str(runtime),
+                    "--check-display-resources",
+                    "--display-dir",
+                    str(display),
+                    "--display-local-dir",
+                    str(display_local),
+                    "--lang",
+                    language,
+                ]
+            )
+        run(
+            [
+                sys.executable,
+                "-B",
+                "tests/test_installed_display.py",
+                str(runtime),
+                str(display),
+                str(display_local),
+            ]
+        )
         run(["pkg", "-R", str(image), "uninstall", f"pkg://{PUBLISHER}/{NAME}"])
         check_payload(display, removed=True)
         check_local()
-        if runtime.exists() or default_prompt.exists() or (display / "ui/rtbbs/en/menus/main.txt").exists():
+        if (
+            runtime.exists()
+            or default_prompt.exists()
+            or (display / "ui/rtbbs/en/menus/main.txt").exists()
+        ):
             raise ValueError("IPS uninstall retained a packaged runtime or display file")
-    receipt = {"source_sha": sha, "version": version, "archive": ARCHIVE,
-               "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
-               "acceptance": "passed"}
+    receipt = {
+        "source_sha": sha,
+        "version": version,
+        "archive": ARCHIVE,
+        "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+        "acceptance": "passed",
+    }
     (work / RECEIPT).write_text(json.dumps(receipt, indent=2) + "\n", encoding="ascii")
 
 

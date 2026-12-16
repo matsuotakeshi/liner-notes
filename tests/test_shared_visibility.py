@@ -3,6 +3,7 @@
 All runtimes/listeners/databases are temporary and loopback-only. No home or
 production server is contacted. Signatures use ephemeral Ed25519 keys.
 """
+
 import asyncio
 import hashlib
 import json
@@ -30,7 +31,9 @@ async def exercise(binary, root):
     keys = [Ed25519PrivateKey.generate() for _ in range(3)]
     ids = [identity(k.public_key()) for k in keys]
     board = hashlib.sha256(b'visibility-board').hexdigest()
-    origins = {n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)}
+    origins = {
+        n: dict(public=public_bytes(k.public_key()), boards={board}) for n, k in zip(ids, keys)
+    }
     servers, cores, clients, stores, directories = [], [], [], [], []
     ring = [(0, 1), (1, 2), (2, 0)]
     star = [(0, 1), (1, 0), (0, 2), (2, 0)]
@@ -55,6 +58,7 @@ async def exercise(binary, root):
             await b.literal(title + '-body')
         text = await command(b, '.', 'SAVED ')
         import re
+
         return int(re.search(r'SAVED (\d+)', text)[1])
 
     async def deliver(edges, reverse=False):
@@ -82,9 +86,17 @@ async def exercise(binary, root):
             assert not response_data(text).get('article'), text
             await command(b, f'REPLY {number} forbidden', 'ERR article hidden')
             await command(b, f'GET {number}', 'ERR no article')
-        for query in ('LIST', 'NOTES', 'TREE 1', 'SEARCH needle',
-                      'FIND HERE * needle', 'FIND SUBTREE * needle', 'FIND ALL * needle',
-                      'UNREAD', 'NEWS ALL 2000-01-01'):
+        for query in (
+            'LIST',
+            'NOTES',
+            'TREE 1',
+            'SEARCH needle',
+            'FIND HERE * needle',
+            'FIND SUBTREE * needle',
+            'FIND ALL * needle',
+            'UNREAD',
+            'NEWS ALL 2000-01-01',
+        ):
             text = await command(b, query)
             assert 'needle-' not in text, (query, text)
         await cores[node].select(2)
@@ -94,28 +106,49 @@ async def exercise(binary, root):
 
     try:
         for i in range(3):
-            d = root / str(i); d.mkdir(); directories.append(d)
-            seed = Server(binary, d/'notes', members=d/'members', telnet=True)
+            d = root / str(i)
+            d.mkdir()
+            directories.append(d)
+            seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
             for name in names:
                 b = await Bridge('127.0.0.1', seed.port).open()
                 await command(b, 'REGISTER ' + name)
                 await command(b, password)
                 await b.close()
             seed.close()
-            (d/'admins').write_text('2\n')
-            (d/'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
-            (d/'accounts').write_text('2 1\n')
-            (d/'secret').write_text(password+'\n'); (d/'secret').chmod(0o600)
-            server = Server(binary, d/'notes', members=d/'members', catalog=d/'catalog',
-                            admins=d/'admins', telnet=True, options=['--link-accounts', str(d/'accounts')])
+            (d / 'admins').write_text('2\n')
+            (d / 'catalog').write_text('1|0|all|member|Forum\n2|1|all|member|Shared\n')
+            (d / 'accounts').write_text('2 1\n')
+            (d / 'secret').write_text(password + '\n')
+            (d / 'secret').chmod(0o600)
+            server = Server(
+                binary,
+                d / 'notes',
+                members=d / 'members',
+                catalog=d / 'catalog',
+                admins=d / 'admins',
+                telnet=True,
+                options=['--link-accounts', str(d / 'accounts')],
+            )
             servers.append(server)
             admin = await connect(server, 'admin')
             await command(admin, 'SIGOP 1 3', 'SIGOP SET')
             clients.append({'admin': admin})
             for name in ('sigop', 'alice', 'other'):
                 clients[i][name] = await connect(server, name)
-            cores.append(await Core(dict(port=server.port, login='link', password_file=str(d/'secret'))).open())
-            stores.append(Store(d/'link.sqlite', keys[i], origins, {n: v for n, v in origins.items() if n != ids[i]}))
+            cores.append(
+                await Core(
+                    dict(port=server.port, login='link', password_file=str(d / 'secret'))
+                ).open()
+            )
+            stores.append(
+                Store(
+                    d / 'link.sqlite',
+                    keys[i],
+                    origins,
+                    {n: v for n, v in origins.items() if n != ids[i]},
+                )
+            )
 
         assert await post(0, 'needle-root') == 1
         await sync(ring)
@@ -131,20 +164,42 @@ async def exercise(binary, root):
         for role in ('admin', 'sigop'):
             await command(clients[1][role], 'WITHDRAW 1 CONFIRM', 'ERR imported article; use HIDE')
         await command(clients[1]['sigop'], 'HIDE 1', 'HIDDEN SAVED 1')
-        before = stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
+        before = (
+            stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
+        )
         await sync(star)
-        assert stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone() == before
+        assert (
+            stores[1].db.execute('SELECT count(*) FROM events WHERE origin=?', (ids[1],)).fetchone()
+            == before
+        )
         await concealed(1, (1, 2, 3))
         # Persist local-only moderation across an unclean runtime restart.
-        for client in clients[1].values(): await client.close()
-        await cores[1].close();servers[1].close(crash=True)
-        d=directories[1]
-        servers[1]=Server(binary,d/'notes',members=d/'members',catalog=d/'catalog',admins=d/'admins',telnet=True,options=['--link-accounts',str(d/'accounts')])
-        cores[1]=await Core(dict(port=servers[1].port,login='link',password_file=str(d/'secret'))).open()
-        clients[1]={name:await connect(servers[1],name) for name in ('admin','sigop','alice','other')}
+        for client in clients[1].values():
+            await client.close()
+        await cores[1].close()
+        servers[1].close(crash=True)
+        d = directories[1]
+        servers[1] = Server(
+            binary,
+            d / 'notes',
+            members=d / 'members',
+            catalog=d / 'catalog',
+            admins=d / 'admins',
+            telnet=True,
+            options=['--link-accounts', str(d / 'accounts')],
+        )
+        cores[1] = await Core(
+            dict(port=servers[1].port, login='link', password_file=str(d / 'secret'))
+        ).open()
+        clients[1] = {
+            name: await connect(servers[1], name) for name in ('admin', 'sigop', 'alice', 'other')
+        }
         await concealed(1, (1, 2, 3))
         for i in (0, 2):
-            assert response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent'] == 2
+            assert (
+                response_data(await command(clients[i]['alice'], 'READ 3'))['article']['parent']
+                == 2
+            )
         # A reply arriving below a locally hidden parent must still be stored.
         assert await post(0, 'needle-late', 3) == 4
         await sync(ring)
@@ -153,22 +208,38 @@ async def exercise(binary, root):
         assert response_data(await command(clients[1]['alice'], 'READ 4'))['article']['parent'] == 3
 
         # HTTP uses the same core decision, including the administrator view.
-        listener=socket.socket();listener.bind(('127.0.0.1',0))
-        port=listener.getsockname()[1];origin=f'http://127.0.0.1:{port}'
-        app = create_app({'web': {'origin': origin, 'secure_cookies': False,
-                                 'spool': str(root/'spool'), 'messages': str(ROOT/'webui/messages')},
-                          'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True}})
-        runner = web.AppRunner(app); await runner.setup()
-        site = web.SockSite(runner, listener); await site.start()
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+        origin = f'http://127.0.0.1:{port}'
+        app = create_app(
+            {
+                'web': {
+                    'origin': origin,
+                    'secure_cookies': False,
+                    'spool': str(root / 'spool'),
+                    'messages': str(ROOT / 'webui/messages'),
+                },
+                'bbs': {'host': '127.0.0.1', 'port': servers[1].port, 'telnet': True},
+            }
+        )
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.SockSite(runner, listener)
+        await site.start()
         try:
-            async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}) as http:
+            async with aiohttp.ClientSession(
+                cookie_jar=aiohttp.CookieJar(unsafe=True), headers={'Origin': origin}
+            ) as http:
                 base = f'http://127.0.0.1:{port}/notes/api/'
+
                 async def request(route, payload):
-                    async with http.post(base+route, json=payload) as r:
+                    async with http.post(base + route, json=payload) as r:
                         assert r.status == 200, await r.text()
                         data = await r.json()
                         http.headers['X-CSRF-Token'] = data['csrf']
                         return data
+
                 await request('session', {})
                 await request('auth', dict(login='other', password=password))
                 await request('input', dict(line='BOARD 2'))
@@ -179,7 +250,9 @@ async def exercise(binary, root):
                 await sync(star, reverse=True)
                 for payload in (dict(kind='read', id=3), dict(kind='notes')):
                     result = await request('query', payload)
-                    assert 'needle' not in json.dumps(result['data']) and not result['data'].get('article'), result
+                    assert 'needle' not in json.dumps(result['data']) and not result['data'].get(
+                        'article'
+                    ), result
                 result = await request('input', dict(line='FIND ALL * needle'))
                 assert 'needle-' not in json.dumps(result['data']), result
         finally:
@@ -193,7 +266,7 @@ async def exercise(binary, root):
             await command(clients[i]['admin'], 'INSPECT 3', 'needle-grandchild-body')
         # Local author and origin administrator retain their own authority.
         for role in ('alice', 'admin'):
-            number = await post(0, 'withdraw-test-'+role)
+            number = await post(0, 'withdraw-test-' + role)
             await sync(ring)
             await command(clients[0][role], f'WITHDRAW {number} CONFIRM', 'WITHDRAW SAVED')
             await sync(ring)
@@ -202,10 +275,12 @@ async def exercise(binary, root):
 
         # Long-disconnected/new participant: reversed signed checkpoints, old
         # replay, missing parents, durable deferred events, and local restart.
-        old_events = [json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')]
-        foreign = next(e['event'] for e in old_events if e['event']['origin']==ids[0])
+        old_events = [
+            json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events')
+        ]
+        foreign = next(e['event'] for e in old_events if e['event']['origin'] == ids[0])
         try:
-            stores[1].sign(dict(foreign,kind='withdraw',revision=99,title='',body=''))
+            stores[1].sign(dict(foreign, kind='withdraw', revision=99, title='', body=''))
         except ValueError as error:
             assert 'impersonate' in str(error)
         else:
@@ -215,36 +290,67 @@ async def exercise(binary, root):
         await sync(star)
         for store in stores:
             store.compact()
-        d = root/'new'; d.mkdir()
-        seed = Server(binary, d/'notes', members=d/'members', telnet=True)
+        d = root / 'new'
+        d.mkdir()
+        seed = Server(binary, d / 'notes', members=d / 'members', telnet=True)
         b = await Bridge('127.0.0.1', seed.port).open()
-        await command(b, 'REGISTER link'); await command(b, password); await b.close(); seed.close()
-        (d/'accounts').write_text('2 1\n'); (d/'secret').write_text(password+'\n')
-        key = Ed25519PrivateKey.generate(); node = identity(key.public_key())
-        new_origins = dict(origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})})
-        fresh = Store(d/'link.sqlite', key, new_origins, origins)
-        new_server = Server(binary, d/'notes', members=d/'members', catalog=directories[0]/'catalog',
-                            telnet=True, options=['--link-accounts', str(d/'accounts')])
-        probe = await Core(dict(port=new_server.port, login='link', password_file=str(d/'secret'))).open()
+        await command(b, 'REGISTER link')
+        await command(b, password)
+        await b.close()
+        seed.close()
+        (d / 'accounts').write_text('2 1\n')
+        (d / 'secret').write_text(password + '\n')
+        key = Ed25519PrivateKey.generate()
+        node = identity(key.public_key())
+        new_origins = dict(
+            origins, **{node: dict(public=public_bytes(key.public_key()), boards={board})}
+        )
+        fresh = Store(d / 'link.sqlite', key, new_origins, origins)
+        new_server = Server(
+            binary,
+            d / 'notes',
+            members=d / 'members',
+            catalog=directories[0] / 'catalog',
+            telnet=True,
+            options=['--link-accounts', str(d / 'accounts')],
+        )
+        probe = await Core(
+            dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
+        ).open()
         try:
-            envelopes = [json.loads(row[0]) for row in stores[0].db.execute('SELECT envelope FROM events ORDER BY seq')]
+            envelopes = [
+                json.loads(row[0])
+                for row in stores[0].db.execute('SELECT envelope FROM events ORDER BY seq')
+            ]
             for envelope in reversed(envelopes):
                 fresh.accept(envelope, ids[0])
             # Exercise the actual portable snapshot importer, retaining the
             # reversed arrival order and resetting application receipts.
-            assert snapshot(fresh,d/'snapshot')==6
+            assert snapshot(fresh, d / 'snapshot') == 6
             fresh.close()
-            assert bootstrap(d/'snapshot',d/'boot.sqlite',key,new_origins,origins)==6
-            fresh=Store(d/'boot.sqlite',key,new_origins,origins)
+            assert bootstrap(d / 'snapshot', d / 'boot.sqlite', key, new_origins, origins) == 6
+            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
             await apply_pending(fresh, probe, {board: 2})
-            await probe.close(); new_server.close(); fresh.close()
-            fresh = Store(d/'boot.sqlite', key, new_origins, origins)
-            new_server = Server(binary, d/'notes', members=d/'members', catalog=directories[0]/'catalog',
-                                telnet=True, options=['--link-accounts', str(d/'accounts')])
-            probe = await Core(dict(port=new_server.port, login='link', password_file=str(d/'secret'))).open()
+            await probe.close()
+            new_server.close()
+            fresh.close()
+            fresh = Store(d / 'boot.sqlite', key, new_origins, origins)
+            new_server = Server(
+                binary,
+                d / 'notes',
+                members=d / 'members',
+                catalog=directories[0] / 'catalog',
+                telnet=True,
+                options=['--link-accounts', str(d / 'accounts')],
+            )
+            probe = await Core(
+                dict(port=new_server.port, login='link', password_file=str(d / 'secret'))
+            ).open()
             for _ in range(8):
                 await apply_pending(fresh, probe, {board: 2})
-            assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone()==(0,), list(fresh.db.execute('SELECT * FROM retry'))
+            assert fresh.db.execute('SELECT count(*) FROM events WHERE applied=0').fetchone() == (
+                0,
+            ), list(fresh.db.execute('SELECT * FROM retry'))
             for envelope in old_events:
                 assert fresh.accept(envelope, ids[0]) is False
             await probe.select(2)
@@ -256,20 +362,36 @@ async def exercise(binary, root):
             by_key = {(item['origin'], item['article']): item for item in items}
             source_items = await cores[0].page(1)
             from link_bbs import article_key
-            source_identity = {item['id']: (ids[0], article_key(ids[0], board, item['id'])) if item['origin']=='-' else (item['origin'], item['article']) for item in source_items}
+
+            source_identity = {
+                item['id']: (ids[0], article_key(ids[0], board, item['id']))
+                if item['origin'] == '-'
+                else (item['origin'], item['article'])
+                for item in source_items
+            }
             for item in source_items:
                 copied = by_key[source_identity[item['id']]]
-                assert copied['parent'] == (by_key[source_identity[item['parent']]]['id'] if item['parent'] else 0)
+                assert copied['parent'] == (
+                    by_key[source_identity[item['parent']]]['id'] if item['parent'] else 0
+                )
         finally:
-            await probe.close(); new_server.close(); fresh.close()
-        print('PASS mixed-origin 4-level star/ring; origin author/admin/inherited SIGOP; receiver local hide; HTTP redaction; delayed reply; reversed checkpoints; replay and restart')
+            await probe.close()
+            new_server.close()
+            fresh.close()
+        print(
+            'PASS mixed-origin 4-level star/ring; origin author/admin/inherited SIGOP; receiver local hide; HTTP redaction; delayed reply; reversed checkpoints; replay and restart'
+        )
     finally:
         for group in clients:
-            for b in group.values(): await b.close()
-        for core in cores: await core.close()
+            for b in group.values():
+                await b.close()
+        for core in cores:
+            await core.close()
         for server in servers:
-            if server.proc.poll() is None: server.close()
-        for store in stores: store.close()
+            if server.proc.poll() is None:
+                server.close()
+        for store in stores:
+            store.close()
 
 
 if __name__ == '__main__':

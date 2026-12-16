@@ -1,4 +1,5 @@
 """Capture real terminal menus with matching Telnet dimensions and synthetic data."""
+
 import argparse
 from contextlib import closing
 import json
@@ -16,8 +17,14 @@ from test_runtime import Client as Raw
 from test_telnet import Client
 
 PROFILES = {
-    "rtbbs": b"] > ", "mmm": b"MAIN>> ", "mash": b"MAIN>> ", "ktbbs": b"MAIN> ",
-    "big-model": b"BIG> ", "wani-bbs": b"/> ", "net-cock": b"Menu> ", "vs": b"VS> ",
+    "rtbbs": b"] > ",
+    "mmm": b"MAIN>> ",
+    "mash": b"MAIN>> ",
+    "ktbbs": b"MAIN> ",
+    "big-model": b"BIG> ",
+    "wani-bbs": b"/> ",
+    "net-cock": b"Menu> ",
+    "vs": b"VS> ",
 }
 RESIZES = ((40, 24), (60, 24), (80, 24), (100, 30), (120, 40))
 TITLES = {
@@ -44,8 +51,11 @@ SGR = re.compile(r"\x1b\[[0-9:;]*m")
 
 
 def cell_count(text):
-    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
-               for ch in SGR.sub("", text) if not unicodedata.combining(ch))
+    return sum(
+        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        for ch in SGR.sub("", text)
+        if not unicodedata.combining(ch)
+    )
 
 
 def resize(client, width, height):
@@ -59,12 +69,22 @@ def run(binary, menu_dir, output=None, *, baseline=False):
             with tempfile.TemporaryDirectory(prefix="ln-terminal-menu-") as scratch:
                 root = Path(scratch)
                 vault = root / "vault"
-                subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
+                subprocess.run(
+                    [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+                )
                 options = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
 
                 def start(**kwargs):
-                    return Server(str(binary), root / "notes", members=root / "members",
-                                  language=language, menu_dir=menu_dir, vault=vault, options=options, **kwargs)
+                    return Server(
+                        str(binary),
+                        root / "notes",
+                        members=root / "members",
+                        language=language,
+                        menu_dir=menu_dir,
+                        vault=vault,
+                        options=options,
+                        **kwargs,
+                    )
 
                 def record(name, payload, title=None):
                     screen = payload.decode("utf-8")
@@ -74,9 +94,14 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         start = screen.rfind("\n", 0, title_at) + 1
                         assert PASSWORD not in screen[:start]
                         screen = screen[start:]
-                    screen = "\r\n".join(line for line in screen.split("\r\n")
-                                           if not any(message in line for message in (
-                                               "UI preference saved.", "UIの希望設定を保存しました。")))
+                    screen = "\r\n".join(
+                        line
+                        for line in screen.split("\r\n")
+                        if not any(
+                            message in line
+                            for message in ("UI preference saved.", "UIの希望設定を保存しました。")
+                        )
+                    )
                     assert PASSWORD not in screen
                     widths = [cell_count(line) for line in screen.splitlines()]
                     separators = []
@@ -89,56 +114,95 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                         assert lines[0].strip() == title, (name, width, screen)
                         assert lines[1].startswith(KTBBS_HEADINGS[name][index]), screen
                         assert "\x1b" not in screen, (name, screen)
-                        separators = [[cell_count(line[:i]) + 1 for i, char in enumerate(line) if char == "|"]
-                                      for line in lines[2:] if " | " in line]
+                        separators = [
+                            [cell_count(line[:i]) + 1 for i, char in enumerate(line) if char == "|"]
+                            for line in lines[2:]
+                            if " | " in line
+                        ]
                         if width >= 80:
-                            assert separators and all(row == [26, 53] for row in separators), (name, screen)
+                            assert separators and all(row == [26, 53] for row in separators), (
+                                name,
+                                screen,
+                            )
                         if width == 40:
                             assert all(len(row) < 2 for row in separators), (name, screen)
                     if not baseline and name in MMM_FRAMED:
                         lines = screen.splitlines()
-                        borders = [i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)]
+                        borders = [
+                            i for i, line in enumerate(lines) if re.fullmatch(r"\+-+\+", line)
+                        ]
                         assert len(borders) == 2 and "\x1b" not in screen, (name, screen)
                         frame = min(width - 1, 76)
                         top, bottom = borders
                         assert widths[top] == widths[bottom] == frame, (name, width, screen)
-                        assert all(line.startswith("| ") and line.endswith(" |") and cell_count(line) == frame
-                                   for line in lines[top + 1:bottom]), (name, width, screen)
+                        assert all(
+                            line.startswith("| ")
+                            and line.endswith(" |")
+                            and cell_count(line) == frame
+                            for line in lines[top + 1 : bottom]
+                        ), (name, width, screen)
                         if name == "mmm" and width >= 80:
-                            cells = lines[top + 1:top + 5]
-                            assert all(f"[{i}]" in cells[i-1] and f"({cmd})" in cells[i-1]
-                                       for i, cmd in enumerate(("mail", "notes", "filer", "chat"), 1))
-                            assert all(f"[{i}]" in cells[i-5] and f"({cmd})" in cells[i-5]
-                                       for i, cmd in enumerate(("term", "games", "off"), 5))
+                            cells = lines[top + 1 : top + 5]
+                            assert all(
+                                f"[{i}]" in cells[i - 1] and f"({cmd})" in cells[i - 1]
+                                for i, cmd in enumerate(("mail", "notes", "filer", "chat"), 1)
+                            )
+                            assert all(
+                                f"[{i}]" in cells[i - 5] and f"({cmd})" in cells[i - 5]
+                                for i, cmd in enumerate(("term", "games", "off"), 5)
+                            )
                         assert max(widths) <= width, (name, width, screen)
                         if width in (40, 80) and name in MMM_PRIMARY:
                             assert len(widths) <= height, (name, width, screen)
                     if output:
                         stem = f"{name}-{language}-{width}x{height}"
                         (output / f"{stem}.raw").write_bytes(screen.encode("utf-8"))
-                        records.append({"name": name, "language": language, "columns": width, "rows": height,
-                                        "max_width": max(widths), "lines": len(widths),
-                                        "section_dividers": separators})
+                        records.append(
+                            {
+                                "name": name,
+                                "language": language,
+                                "columns": width,
+                                "rows": height,
+                                "max_width": max(widths),
+                                "lines": len(widths),
+                                "section_dividers": separators,
+                            }
+                        )
 
                 with closing(start()) as server, closing(Raw(server.port)) as raw:
                     auth(raw, "visitor", True)
                 time.sleep(1.05)
-                with closing(start(menu=True, telnet=True)) as server, closing(Client(server.port)) as client:
+                with (
+                    closing(start(menu=True, telnet=True)) as server,
+                    closing(Client(server.port)) as client,
+                ):
                     first = PROFILES["rtbbs"]
                     client.until(first)
                     resize(client, width, height)
                     client.cmd("LOGIN visitor", b"> ")
                     client.cmd(PASSWORD, first)
                     record("rtbbs", client.cmd("MENU", first))
-                    saved = ("UI preference saved." if language == "en" else "UIの希望設定を保存しました。").encode()
+                    saved = (
+                        "UI preference saved."
+                        if language == "en"
+                        else "UIの希望設定を保存しました。"
+                    ).encode()
                     for profile, prompt in tuple(PROFILES.items())[1:]:
                         payload = client.cmd(f"UI {profile}", saved) + client.until(prompt)
                         titles = TITLES.get(profile)
-                        record(profile, payload, titles[index] if titles and (not baseline or profile != "mmm") else None)
+                        record(
+                            profile,
+                            payload,
+                            titles[index]
+                            if titles and (not baseline or profile != "mmm")
+                            else None,
+                        )
                         if profile == "mmm":
                             for command, screen, sub_prompt in (
-                                ("1", "mail", b"MAIL>> "), ("2", "notes", b"NOTES>> "),
-                                ("3", "filer", b"FILER>> "), ("5", "settings", b"TERM>> ")
+                                ("1", "mail", b"MAIL>> "),
+                                ("2", "notes", b"NOTES>> "),
+                                ("3", "filer", b"FILER>> "),
+                                ("5", "settings", b"TERM>> "),
                             ):
                                 record(f"mmm-{screen}", client.cmd(command, sub_prompt))
                                 client.cmd(".", prompt)
@@ -154,18 +218,29 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             client.cmd("UI CANCEL", prompt)
                         if profile == "ktbbs":
                             client.cmd("R 1", b"READ> ")
-                            record("ktbbs-read", client.cmd("?", b"READ> "),
-                                   TITLES["ktbbs-read"][index])
+                            record(
+                                "ktbbs-read",
+                                client.cmd("?", b"READ> "),
+                                TITLES["ktbbs-read"][index],
+                            )
                             client.cmd("0", prompt)
-                            client.cmd("F", b"File board (" if language == "en" else "保管庫 (".encode())
+                            client.cmd(
+                                "F", b"File board (" if language == "en" else "保管庫 (".encode()
+                            )
                             client.until(b"> ")
                             client.cmd("", b"FILE> ")
-                            record("ktbbs-files", client.cmd("?", b"FILE> "),
-                                   TITLES["ktbbs-files"][index])
+                            record(
+                                "ktbbs-files",
+                                client.cmd("?", b"FILE> "),
+                                TITLES["ktbbs-files"][index],
+                            )
                             client.cmd("0", prompt)
                             client.cmd("C", b"CHAT> ")
-                            record("ktbbs-chat", client.cmd("?", b"CHAT> "),
-                                   TITLES["ktbbs-chat"][index])
+                            record(
+                                "ktbbs-chat",
+                                client.cmd("?", b"CHAT> "),
+                                TITLES["ktbbs-chat"][index],
+                            )
                             client.cmd("//", prompt)
     if output:
         (output / "screens.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
@@ -175,7 +250,9 @@ def run(binary, menu_dir, output=None, *, baseline=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=lambda value: Path(value).resolve())
-    parser.add_argument("--menu-dir", type=lambda value: Path(value).resolve(), default=Path("menus").resolve())
+    parser.add_argument(
+        "--menu-dir", type=lambda value: Path(value).resolve(), default=Path("menus").resolve()
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--baseline", action="store_true")
     args = parser.parse_args()

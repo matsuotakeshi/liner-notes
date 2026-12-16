@@ -26,8 +26,9 @@ def worker_fixture(path):
             connection.sendall(b"stopped\n")
 
     supervisor.serve_launch = observe
-    supervisor.run_supervisor(dict(socket=path, socket_gid=os.getgid(),
-                                   bbs_uid=os.geteuid(), slots=[{}]))
+    supervisor.run_supervisor(
+        dict(socket=path, socket_gid=os.getgid(), bbs_uid=os.geteuid(), slots=[{}])
+    )
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX process and Unix socket")
@@ -41,24 +42,50 @@ class SolarisSupervisor(unittest.TestCase):
             helper.touch(mode=0o700)
             endpoint = area / "socket"
             document = area / "isolation.json"
-            broker = dict(bbs_uid=61002, broker_uid=61003, socket=str(area / "broker"),
-                          door_uids=[61001, 61005], consumers={61004: [1]})
-            slots = [dict(door=1, uid=uid, level=0, seconds=30,
-                          root=str(area / ("root-" + str(uid))), helper=str(helper))
-                     for uid in broker["door_uids"]]
-            policy = dict(bbs_uid=61002, socket=str(endpoint), socket_gid=61002,
-                          broker_config=str(area / "broker.json"), state_dir=str(state), slots=slots)
-            with (patch.object(supervisor, "secure_path", side_effect=lambda path, *_,
-                               **options: Path(path)),
-                  patch.object(supervisor, "broker_configuration", return_value=broker)):
+            broker = dict(
+                bbs_uid=61002,
+                broker_uid=61003,
+                socket=str(area / "broker"),
+                door_uids=[61001, 61005],
+                consumers={61004: [1]},
+            )
+            slots = [
+                dict(
+                    door=1,
+                    uid=uid,
+                    level=0,
+                    seconds=30,
+                    root=str(area / ("root-" + str(uid))),
+                    helper=str(helper),
+                )
+                for uid in broker["door_uids"]
+            ]
+            policy = dict(
+                bbs_uid=61002,
+                socket=str(endpoint),
+                socket_gid=61002,
+                broker_config=str(area / "broker.json"),
+                state_dir=str(state),
+                slots=slots,
+            )
+            with (
+                patch.object(
+                    supervisor, "secure_path", side_effect=lambda path, *_, **options: Path(path)
+                ),
+                patch.object(supervisor, "broker_configuration", return_value=broker),
+            ):
                 document.write_text(json.dumps(policy))
                 self.assertEqual(supervisor.read_policy(document)["broker_uid"], 61003)
                 for invalid in (
                     dict(policy, bbs_uid=61006),
                     dict(policy, socket=broker["socket"]),
                     dict(policy, slots=[slots[0], dict(slots[1], uid=slots[0]["uid"])]),
-                    dict(policy, slots=[slots[0], dict(slots[1], root=slots[0]["root"] + "/under")]),
-                    dict(policy, slots=[slots[0], dict(slots[1], helper=slots[0]["root"] + "/door")]),
+                    dict(
+                        policy, slots=[slots[0], dict(slots[1], root=slots[0]["root"] + "/under")]
+                    ),
+                    dict(
+                        policy, slots=[slots[0], dict(slots[1], helper=slots[0]["root"] + "/door")]
+                    ),
                     dict(policy, slots=[dict(slots[0], door=2), slots[1]]),
                 ):
                     document.write_text(json.dumps(invalid))
@@ -68,11 +95,13 @@ class SolarisSupervisor(unittest.TestCase):
     def test_listener_stops_and_waits_for_real_worker(self):
         with tempfile.TemporaryDirectory(prefix="ln-sup-", dir="/tmp") as scratch:
             endpoint = Path(scratch) / "door.sock"
-            with subprocess.Popen([sys.executable, __file__, "--fixture", str(endpoint)],
-                                  stderr=subprocess.PIPE) as parent:
+            with subprocess.Popen(
+                [sys.executable, __file__, "--fixture", str(endpoint)], stderr=subprocess.PIPE
+            ) as parent:
                 try:
                     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                         import time
+
                         until = time.monotonic() + 5
                         while True:
                             try:

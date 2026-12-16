@@ -1,4 +1,5 @@
 """Socket regression for owned attachment views and private common-buffer import."""
+
 from contextlib import ExitStack, closing
 import hashlib
 from pathlib import Path
@@ -55,9 +56,16 @@ def run(binary):
         root = Path(folder)
         admins = root / "admins"
         options = ["--disable", "vault", "--database", str(root / "liner.sqlite")]
+
         def server():
-            return Server(binary, root / "notes", members=root / "members",
-                          admins=admins if admins.exists() else None, options=options)
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                admins=admins if admins.exists() else None,
+                options=options,
+            )
+
         with closing(server()) as s, ExitStack() as stack:
             for name in ("alice", "bob", "carol"):
                 c = stack.enter_context(closing(Client(s.port)))
@@ -70,13 +78,17 @@ def run(binary):
             a, b, c = [stack.enter_context(closing(Client(s.port))) for _ in range(3)]
             for client, name in ((a, "alice"), (b, "bob"), (c, "carol")):
                 auth(client, name)
-            ca, cb, cc = [stack.enter_context(closing(MailConnector("127.0.0.1", s.port, name, PASSWORD)))
-                          for name in ("alice", "bob", "carol")]
+            ca, cb, cc = [
+                stack.enter_context(closing(MailConnector("127.0.0.1", s.port, name, PASSWORD)))
+                for name in ("alice", "bob", "carol")
+            ]
+
             def upload(connector, name):
                 ident = connector.begin(len(payload), digest, name, "private")
                 connector.write(ident, 0, payload)
                 connector.finish(ident)
                 return ident
+
             owned = []
             for i in range(10):
                 owned.append(upload(ca, f"alice-{i}.bin"))
@@ -132,8 +144,12 @@ def run(binary):
             command(b, "MAIL DELETE 1", b"MAIL DELETE CONFIRM")
             command(b, "Y", b"MAIL DELETED 1")
             assert cmd(b, "MAIL GET 1") == b"MAIL ERROR unavailable"
-            assert not any(f"MAILFILE {ident} ".encode() in row for row in files(a) for ident in owned[:2])
-    print("PASS attachment owner pagination, recipient/admin ACL, draft/read metadata, buffer import and restart")
+            assert not any(
+                f"MAILFILE {ident} ".encode() in row for row in files(a) for ident in owned[:2]
+            )
+    print(
+        "PASS attachment owner pagination, recipient/admin ACL, draft/read metadata, buffer import and restart"
+    )
 
 
 if __name__ == "__main__":

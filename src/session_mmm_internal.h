@@ -8,38 +8,160 @@
 #include "notification_core.h"
 
 typedef enum {
-    MAIN_SCREEN, NOTES_SCREEN, BOARD_SCREEN, INDEX_SCREEN, OPEN_SCREEN, MAIL_SCREEN,
-    FILER_SCREEN, CHAT_SCREEN, TERM_SCREEN, GAMES_SCREEN, NEW_SCREEN, MANAGE_SCREEN, TALK_SCREEN,
-    MASH_OTHERS_SCREEN, KTBBS_ENTER_SCREEN, KTBBS_EXT_SCREEN, BIG_MODEL_EXT_SCREEN
+    MAIN_SCREEN,
+    NOTES_SCREEN,
+    BOARD_SCREEN,
+    INDEX_SCREEN,
+    OPEN_SCREEN,
+    MAIL_SCREEN,
+    FILER_SCREEN,
+    CHAT_SCREEN,
+    TERM_SCREEN,
+    GAMES_SCREEN,
+    NEW_SCREEN,
+    MANAGE_SCREEN,
+    TALK_SCREEN,
+    MASH_OTHERS_SCREEN,
+    KTBBS_ENTER_SCREEN,
+    KTBBS_EXT_SCREEN,
+    BIG_MODEL_EXT_SCREEN
 } MmmScreen;
 typedef enum {
-    INPUT_NONE, INPUT_LOGIN, INPUT_PASSWORD, INPUT_BOARD_PASSWORD, INPUT_TITLE,
-    INPUT_BODY, INPUT_EDITOR, INPUT_NOTE, INPUT_RESPONSE, INPUT_FIND, INPUT_FILE_PASSWORD, INPUT_KTBBS_CONFIRM
+    INPUT_NONE,
+    INPUT_LOGIN,
+    INPUT_PASSWORD,
+    INPUT_BOARD_PASSWORD,
+    INPUT_TITLE,
+    INPUT_BODY,
+    INPUT_EDITOR,
+    INPUT_NOTE,
+    INPUT_RESPONSE,
+    INPUT_FIND,
+    INPUT_FILE_PASSWORD,
+    INPUT_KTBBS_CONFIRM
 } MmmPrompt;
 typedef enum {
-    JOB_NONE, JOB_AUTH, JOB_BOARDS, JOB_NAMED, JOB_BOARD, JOB_UNLOCK, JOB_INDEX,
-    JOB_BROWSE, JOB_READ, JOB_SEEN, JOB_PREPARE, JOB_POST, JOB_MAIL, JOB_FILES,
-    JOB_FILE_UNLOCK, JOB_FILE_ADD, JOB_CHAT, JOB_PREF, JOB_PROFILE, JOB_GAME, JOB_TRANSFER,
-    JOB_MAIL_BATCH, JOB_SEQUENCE, JOB_NEW_BEGIN, JOB_NEW_PAGE, JOB_NEW_READ, JOB_OFF,
-    JOB_SCANLIST, JOB_SCANLIST_SAVE, JOB_LABEL, JOB_OPEN_WINDOW, JOB_OPEN_PAGE, JOB_OPEN_READ,
-    JOB_NOTE_DRAFT, JOB_NOTE_DRAFT_SAVE, JOB_NOTE_DRAFT_STATUS, JOB_NOTE_DRAFT_DROP, JOB_NOTE_CHANGE,
-    JOB_NOTE_DRAFT_DROPPED, JOB_STREAM_READ, JOB_STREAM_SEEN, JOB_MANAGE, JOB_PFILE_APPEND, JOB_PFILE_MAIL, JOB_SIGNATURE, JOB_SIGNATURE_EDIT, JOB_SIGNATURE_SAVE,
-    JOB_CONFERENCE, JOB_KTBBS_FIND, JOB_KTBBS_STATUS, JOB_BIG_MODEL_PAGE, JOB_BIG_MODEL_WINDOW, JOB_BIG_MODEL_DESTINATIONS,
-    JOB_BIG_MODEL_LIST, JOB_BIG_MODEL_LIST_SAVE, JOB_BIG_MODEL_PASSWORD, JOB_BIG_MODEL_MENU,
-    JOB_WANI_MODE, JOB_WANI_CONFIG, JOB_WANI_RESOLVE, JOB_WANI_PAGE, JOB_WANI_WINDOW,
-    JOB_WANI_SCAN, JOB_WANI_PERSONAL, JOB_WANI_PASSWORD, JOB_WANI_TOPIC, JOB_WANI_SIGNATURE,
-    JOB_NET_PAGE, JOB_NET_HEADER, JOB_NET_BODY, JOB_NET_SEEN, JOB_NET_OPERATION, JOB_NET_PEERS,
-    JOB_NET_TOPIC, JOB_NET_DRAFT, JOB_NET_FIND, JOB_NET_DRAFT_SAVE,
-    JOB_VS_PAGE, JOB_VS_BODY, JOB_VS_MARK, JOB_VS_SETTING, JOB_VS_LOOKUP, JOB_VS_TOPIC,
-    JOB_WWIV_SETTING, JOB_WWIV_SCAN_BOARDS, JOB_WWIV_TITLES, JOB_WWIV_NEXT,
-    JOB_WWIV_BODY, JOB_WWIV_SEEN, JOB_WWIV_SYSOP_MAIL, JOB_WWIV_ACTIVITY,
-    JOB_ERIKA_SETTINGS, JOB_ERIKA_INDEX, JOB_ERIKA_SCAN_BOARDS, JOB_ERIKA_SCAN_INDEX,
-    JOB_ERIKA_APPEND_PAGE, JOB_ERIKA_BODY, JOB_ERIKA_SEEN, JOB_ERIKA_ACTIVITY, JOB_ERIKA_SYSOP_MAIL
+    JOB_NONE,
+    JOB_AUTH,
+    JOB_BOARDS,
+    JOB_NAMED,
+    JOB_BOARD,
+    JOB_UNLOCK,
+    JOB_INDEX,
+    JOB_BROWSE,
+    JOB_READ,
+    JOB_SEEN,
+    JOB_PREPARE,
+    JOB_POST,
+    JOB_MAIL,
+    JOB_FILES,
+    JOB_FILE_UNLOCK,
+    JOB_FILE_ADD,
+    JOB_CHAT,
+    JOB_PREF,
+    JOB_PROFILE,
+    JOB_GAME,
+    JOB_TRANSFER,
+    JOB_MAIL_BATCH,
+    JOB_SEQUENCE,
+    JOB_NEW_BEGIN,
+    JOB_NEW_PAGE,
+    JOB_NEW_READ,
+    JOB_OFF,
+    JOB_SCANLIST,
+    JOB_SCANLIST_SAVE,
+    JOB_LABEL,
+    JOB_OPEN_WINDOW,
+    JOB_OPEN_PAGE,
+    JOB_OPEN_READ,
+    JOB_NOTE_DRAFT,
+    JOB_NOTE_DRAFT_SAVE,
+    JOB_NOTE_DRAFT_STATUS,
+    JOB_NOTE_DRAFT_DROP,
+    JOB_NOTE_CHANGE,
+    JOB_NOTE_DRAFT_DROPPED,
+    JOB_STREAM_READ,
+    JOB_STREAM_SEEN,
+    JOB_MANAGE,
+    JOB_PFILE_APPEND,
+    JOB_PFILE_MAIL,
+    JOB_SIGNATURE,
+    JOB_SIGNATURE_EDIT,
+    JOB_SIGNATURE_SAVE,
+    JOB_CONFERENCE,
+    JOB_KTBBS_FIND,
+    JOB_KTBBS_STATUS,
+    JOB_BIG_MODEL_PAGE,
+    JOB_BIG_MODEL_WINDOW,
+    JOB_BIG_MODEL_DESTINATIONS,
+    JOB_BIG_MODEL_LIST,
+    JOB_BIG_MODEL_LIST_SAVE,
+    JOB_BIG_MODEL_PASSWORD,
+    JOB_BIG_MODEL_MENU,
+    JOB_WANI_MODE,
+    JOB_WANI_CONFIG,
+    JOB_WANI_RESOLVE,
+    JOB_WANI_PAGE,
+    JOB_WANI_WINDOW,
+    JOB_WANI_SCAN,
+    JOB_WANI_PERSONAL,
+    JOB_WANI_PASSWORD,
+    JOB_WANI_TOPIC,
+    JOB_WANI_SIGNATURE,
+    JOB_NET_PAGE,
+    JOB_NET_HEADER,
+    JOB_NET_BODY,
+    JOB_NET_SEEN,
+    JOB_NET_OPERATION,
+    JOB_NET_PEERS,
+    JOB_NET_TOPIC,
+    JOB_NET_DRAFT,
+    JOB_NET_FIND,
+    JOB_NET_DRAFT_SAVE,
+    JOB_VS_PAGE,
+    JOB_VS_BODY,
+    JOB_VS_MARK,
+    JOB_VS_SETTING,
+    JOB_VS_LOOKUP,
+    JOB_VS_TOPIC,
+    JOB_WWIV_SETTING,
+    JOB_WWIV_SCAN_BOARDS,
+    JOB_WWIV_TITLES,
+    JOB_WWIV_NEXT,
+    JOB_WWIV_BODY,
+    JOB_WWIV_SEEN,
+    JOB_WWIV_SYSOP_MAIL,
+    JOB_WWIV_ACTIVITY,
+    JOB_ERIKA_SETTINGS,
+    JOB_ERIKA_INDEX,
+    JOB_ERIKA_SCAN_BOARDS,
+    JOB_ERIKA_SCAN_INDEX,
+    JOB_ERIKA_APPEND_PAGE,
+    JOB_ERIKA_BODY,
+    JOB_ERIKA_SEEN,
+    JOB_ERIKA_ACTIVITY,
+    JOB_ERIKA_SYSOP_MAIL
 } MmmJob;
-typedef enum { OPEN_BOARD_MENU, OPEN_INDEX, OPEN_BASE, OPEN_POST, OPEN_NEW, OPEN_NEW_OR_INDEX } MmmBoardAction;
-typedef enum { BROWSE_READ, BROWSE_INDEX, BROWSE_EXACT, BROWSE_RESPONSE, BROWSE_TITLES, BROWSE_FLAT_LIST, BROWSE_KTBBS_TITLE, BROWSE_FLAT_BODY } MmmBrowse;
+typedef enum {
+    OPEN_BOARD_MENU,
+    OPEN_INDEX,
+    OPEN_BASE,
+    OPEN_POST,
+    OPEN_NEW,
+    OPEN_NEW_OR_INDEX
+} MmmBoardAction;
+typedef enum {
+    BROWSE_READ,
+    BROWSE_INDEX,
+    BROWSE_EXACT,
+    BROWSE_RESPONSE,
+    BROWSE_TITLES,
+    BROWSE_FLAT_LIST,
+    BROWSE_KTBBS_TITLE,
+    BROWSE_FLAT_BODY
+} MmmBrowse;
 
-enum { MMM_PFILE_MAX=10240 };
+enum { MMM_PFILE_MAX = 10240 };
 typedef struct {
     Language language;
     MmmScreen screen;
@@ -53,7 +175,7 @@ typedef struct {
     unsigned depth;
     uint32_t board_target, lock, target, next, page_start, rows[8];
     unsigned row_count;
-    int board_has_children,listed_groups;
+    int board_has_children, listed_groups;
     uint32_t note_parent;
     int topics;
     uint32_t root, article, reply_number, browse_root, number_seen, search_next;
@@ -63,9 +185,9 @@ typedef struct {
     int numbered, undo, pfile_editing, signature_editing;
     /* Zero denotes a text document. A binary file may itself be empty. */
     size_t binary_size_plus_one;
-    char pfile[MMM_PFILE_MAX+1];
+    char pfile[MMM_PFILE_MAX + 1];
     unsigned first_digit;
-    char title[81], undo_title[81], body[CONTENT_BODY+1], undo_body[CONTENT_BODY+1];
+    char title[81], undo_title[81], body[CONTENT_BODY + 1], undo_body[CONTENT_BODY + 1];
     uint32_t mail_to, mail_parent, mail_revision, service_next, file_text_id;
     MailAttachments attachments;
     MailListMode mail_mode;
@@ -86,96 +208,114 @@ typedef struct {
     unsigned stream_at;
     uint32_t stream_next;
     int scan_custom, scan_had_match, scan_index;
-    unsigned scan_count,scan_at;
-    uint32_t scan_boards[MMM_SCAN_MAX],open_board;
+    unsigned scan_count, scan_at;
+    uint32_t scan_boards[MMM_SCAN_MAX], open_board;
     MmmScanMode scan_modes[MMM_SCAN_MAX];
     ConferenceAction conference_action;
-    uint32_t conference_room,conference_scope,conference_next,conference_mark;
+    uint32_t conference_room, conference_scope, conference_next, conference_mark;
     int conference_automatic;
 } MmmUi;
 
 MmmUi *mmm_state(Session *s);
 const MmmUi *mmm_view(const Session *s);
-const char *mmm_local(const Session *s,const char *en,const char *ja);
+const char *mmm_local(const Session *s, const char *en, const char *ja);
 void mmm_prompt(Session *s);
-void mmm_menu(Session *s,int requested);
-OperationRequest *mmm_request(Session *s,char op);
-int mmm_submit(Session *s,OperationRequest *q,MmmJob job);
+void mmm_menu(Session *s, int requested);
+OperationRequest *mmm_request(Session *s, char op);
+int mmm_submit(Session *s, OperationRequest *q, MmmJob job);
 void mmm_clear_composition(MmmUi *m);
-void mmm_pfile_receive(Session *s,const char *bytes);
-void mmm_pfile_append(Session *s,const char *text,size_t size);
-int mmm_ui_text_valid(const char *text,size_t limit);
+void mmm_pfile_receive(Session *s, const char *bytes);
+void mmm_pfile_append(Session *s, const char *text, size_t size);
+int mmm_ui_text_valid(const char *text, size_t limit);
 void mmm_bad_service_command(Session *s);
-void mmm_simple_operation(Session *s,char op,int action,uint32_t number,MmmJob job);
-void mmm_mail_list(Session *s,MailListMode mode,uint32_t cursor);
-void mmm_file_enter(Session *s,const char *path);
-void mmm_profile(Session *s,const char *arg);
+void mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);
+void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
+void mmm_file_enter(Session *s, const char *path);
+void mmm_profile(Session *s, const char *arg);
 void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *);
-void mmm_area_prompt(Session *,MmmScreen);
-int mmm_custom_submenu(Session *,MmmScreen);
-int mmm_display_submenu(Session *,DisplayScreen,const DisplayMenuView *);
-void mmm_chat_submit(Session *,int action,unsigned long target,uint64_t generation,const char *text);
-void mmm_sysop_call(Session *,const char *);
-void mmm_chat_request(Session *s,int action,unsigned long target,const char *text);
-void mmm_games(Session *s,uint32_t id);
-void mmm_new_page(Session *s,uint32_t cursor);
+void mmm_area_prompt(Session *, MmmScreen);
+int mmm_custom_submenu(Session *, MmmScreen);
+int mmm_display_submenu(Session *, DisplayScreen, const DisplayMenuView *);
+void mmm_chat_submit(Session *, int action, unsigned long target, uint64_t generation,
+                     const char *text);
+void mmm_sysop_call(Session *, const char *);
+void mmm_chat_request(Session *s, int action, unsigned long target, const char *text);
+void mmm_games(Session *s, uint32_t id);
+void mmm_new_page(Session *s, uint32_t cursor);
 void mmm_next_scan_board(Session *s);
 void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);
-void mmm_open_page(Session *s,uint32_t cursor);
-void mmm_off(Session *s,int skip);
-int mmm_service_line(Session *s,char *text);
-void mmm_manage_result(Session *,const char *);
+void mmm_open_page(Session *s, uint32_t cursor);
+void mmm_off(Session *s, int skip);
+int mmm_service_line(Session *s, char *text);
+void mmm_manage_result(Session *, const char *);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
 DisplayScreen mmm_native_panel(const Session *);
 int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
-void mmm_ui_choice_panel(Session *,const char *const *,unsigned);
-void mmm_conference_enter(Session *,const char *);
-int mmm_conference_line(Session *,char *);
-void mmm_conference_result(Session *,const ConferenceReply *);
+void mmm_ui_choice_panel(Session *, const char *const *, unsigned);
+void mmm_conference_enter(Session *, const char *);
+int mmm_conference_line(Session *, char *);
+void mmm_conference_result(Session *, const ConferenceReply *);
 void mmm_conference_menu(Session *);
 void mmm_conference_tick(Session *);
-void mmm_mail_result(Session *s,const OperationResult *r,SessionResultView projection);
-void mmm_mail_batch_result(Session *s,const OperationFeedback *feedback);
-void mmm_file_result(Session *s,const OperationResult *r,const OperationPage *page,int add);
-int mmm_chat_event(Session *s,const ChatEvent *e);
-void mmm_chat_result(Session *s,const OperationResult *r,uint64_t now);
-void mmm_load_preferences(Session *s,const OperationResult *r);
+void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView projection);
+void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback);
+void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *page, int add);
+int mmm_chat_event(Session *s, const ChatEvent *e);
+void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now);
+void mmm_load_preferences(Session *s, const OperationResult *r);
 void mmm_settings_summary(Session *s);
-void mmm_render_profile(Session *s,const OperationPage *page);
-void mmm_door_result(Session *s,const OperationResult *r,const OperationPage *page);
-void mmm_render_news(Session *s,const ArticlePage *page);
+void mmm_render_profile(Session *s, const OperationPage *page);
+void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *page);
+void mmm_render_news(Session *s, const ArticlePage *page);
 /* Shared typed terminal actions. Each profile owns its input grammar. */
-void mmm_ui_boards(Session *,uint32_t);
-void mmm_ui_shared_command(Session *,char *);
-void mmm_ui_editor(Session *,char *);
-void mmm_ui_enter_board(Session *,const char *,MmmBoardAction);
-void mmm_ui_read_article(Session *,uint32_t);
-void mmm_ui_browse(Session *,MmmBrowse,uint32_t,uint32_t,int,int);
-void mmm_ui_prepare_post(Session *,uint32_t);
-void mmm_ui_auth_start(Session *,const char *,AuthenticationMode);
-void mmm_ui_choose_profile(Session *,char *);
-void mmm_ui_note_draft_command(Session *,const char *);
+void mmm_ui_boards(Session *, uint32_t);
+void mmm_ui_shared_command(Session *, char *);
+void mmm_ui_editor(Session *, char *);
+void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
+void mmm_ui_read_article(Session *, uint32_t);
+void mmm_ui_browse(Session *, MmmBrowse, uint32_t, uint32_t, int, int);
+void mmm_ui_prepare_post(Session *, uint32_t);
+void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
+void mmm_ui_choose_profile(Session *, char *);
+void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);
-void mmm_ui_subboards(Session *,uint32_t);
-int mmm_ui_mail_command(Session *,const char *,char *);
-int mmm_ui_filer_command(Session *,const char *,char *);
-int mmm_ui_term_command(Session *,char *,char *);
-int mmm_ui_manage_command(Session *,const char *,char *);
-int mmm_ui_transfer_protocol(Session *,const char *);
-void mmm_ui_file_page(Session *,uint32_t);
-void mmm_ui_transfer(Session *,int,uint32_t,const char *,int);
-void mmm_ui_profile_search(Session *,uint32_t);
+void mmm_ui_subboards(Session *, uint32_t);
+int mmm_ui_mail_command(Session *, const char *, char *);
+int mmm_ui_filer_command(Session *, const char *, char *);
+int mmm_ui_term_command(Session *, char *, char *);
+int mmm_ui_manage_command(Session *, const char *, char *);
+int mmm_ui_transfer_protocol(Session *, const char *);
+void mmm_ui_file_page(Session *, uint32_t);
+void mmm_ui_transfer(Session *, int, uint32_t, const char *, int);
+void mmm_ui_profile_search(Session *, uint32_t);
 
 typedef enum {
-    KT_READY, KT_ARTICLE_BOARD, KT_FILE_BOARD, KT_LIST_START, KT_READ_START, KT_READ_ID,
-    KT_REPLY_ID, KT_SEARCH_KIND, KT_SEARCH_TEXT, KT_NEWS_DATE, KT_MAIL_LIST,
-    KT_MAIL_TO, KT_FILE_TEXT, KT_FILE_ID, KT_FILE_UPLOAD, KT_TELEGRAM_TO, KT_TELEGRAM_TEXT,
-    KT_DELETE_ID, KT_DELETE_CONFIRM, KT_MAIL_DELETE_CONFIRM, KT_FILE_NEWS
+    KT_READY,
+    KT_ARTICLE_BOARD,
+    KT_FILE_BOARD,
+    KT_LIST_START,
+    KT_READ_START,
+    KT_READ_ID,
+    KT_REPLY_ID,
+    KT_SEARCH_KIND,
+    KT_SEARCH_TEXT,
+    KT_NEWS_DATE,
+    KT_MAIL_LIST,
+    KT_MAIL_TO,
+    KT_FILE_TEXT,
+    KT_FILE_ID,
+    KT_FILE_UPLOAD,
+    KT_TELEGRAM_TO,
+    KT_TELEGRAM_TEXT,
+    KT_DELETE_ID,
+    KT_DELETE_CONFIRM,
+    KT_MAIL_DELETE_CONFIRM,
+    KT_FILE_NEWS
 } KtbbsQuestion;
 typedef struct {
     MmmUi shared;
@@ -196,21 +336,21 @@ typedef struct {
 } KtbbsUi;
 
 static inline int ktbbs_active(const Session *s) {
-    return s->ui_binding.active==session_ui_ktbbs();
+    return s->ui_binding.active == session_ui_ktbbs();
 }
-void ktbbs_line(Session *,char *);
+void ktbbs_line(Session *, char *);
 int ktbbs_keys(const Session *);
-void ktbbs_key(Session *,unsigned char);
+void ktbbs_key(Session *, unsigned char);
 int ktbbs_prompt(Session *);
-void ktbbs_menu(Session *,int);
-int ktbbs_editor_line(Session *,char **);
+void ktbbs_menu(Session *, int);
+int ktbbs_editor_line(Session *, char **);
 int ktbbs_board_ready(Session *);
-void ktbbs_render_articles(Session *,const ArticlePage *,int);
-void ktbbs_mail_page(Session *,const MailPage *);
-void ktbbs_mail_read(Session *,uint32_t);
-void ktbbs_remember_file_children(Session *,const VaultQueryChildren *);
-int mmm_render_vault_files(Session *,const VaultQueryFiles *);
-void ktbbs_help(Session *,const char *);
-int ktbbs_page_article(Session *,const OperationContent *,const char *);
+void ktbbs_render_articles(Session *, const ArticlePage *, int);
+void ktbbs_mail_page(Session *, const MailPage *);
+void ktbbs_mail_read(Session *, uint32_t);
+void ktbbs_remember_file_children(Session *, const VaultQueryChildren *);
+int mmm_render_vault_files(Session *, const VaultQueryFiles *);
+void ktbbs_help(Session *, const char *);
+int ktbbs_page_article(Session *, const OperationContent *, const char *);
 void ktbbs_clear_page(Session *);
 #endif

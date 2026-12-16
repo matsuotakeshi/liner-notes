@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """SMF contract start method; JSON arguments are never interpreted by a shell."""
+
 import argparse
 import json
 import os
@@ -25,8 +26,12 @@ def settings(path):
         if not isinstance(value, str) or not value.startswith("/") or "\0" in value:
             raise ValueError("Program and working directory must be absolute paths")
     args = config["arguments"]
-    if not isinstance(args, list) or not args or len(args) > 512 or any(
-            not isinstance(arg, str) or "\0" in arg or len(arg) > 4096 for arg in args):
+    if (
+        not isinstance(args, list)
+        or not args
+        or len(args) > 512
+        or any(not isinstance(arg, str) or "\0" in arg or len(arg) > 4096 for arg in args)
+    ):
         raise ValueError("Arguments must be a nonempty array of bounded strings")
     if not os.path.isfile(config["program"]) or not os.access(config["program"], os.X_OK):
         raise ValueError("Configured program is not executable")
@@ -39,9 +44,12 @@ def start(config):
     os.umask(0o077)
     # Remain in the SMF-created process contract. Do not create a new contract,
     # detach to another service, or use a global PID/name based stop command.
-    child = subprocess.Popen([config["program"], *config["arguments"]],
-                             cwd=config["working_directory"], stdin=subprocess.DEVNULL,
-                             close_fds=True)
+    child = subprocess.Popen(
+        [config["program"], *config["arguments"]],
+        cwd=config["working_directory"],
+        stdin=subprocess.DEVNULL,
+        close_fds=True,
+    )
     # Preserve stdout/stderr for SMF's service log. Catch immediate exec/bind
     # failures; continued lifetime/recovery belongs to svc.startd's contract.
     time.sleep(1)

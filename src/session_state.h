@@ -54,8 +54,8 @@ typedef struct {
     BoardRequest draft;
     uint32_t draft_revision;
     int undo_available;
-    char undo_title[BOARD_TITLE+1];
-    char undo_body[BOARD_BODY+1];
+    char undo_title[BOARD_TITLE + 1];
+    char undo_body[BOARD_BODY + 1];
 } SessionEditor;
 typedef struct {
     ProfileForm profile_form;
@@ -103,7 +103,7 @@ typedef struct {
     int talk_lost;
     unsigned long talk_target;
     unsigned long reply_target;
-    uint64_t talk_generation,reply_generation;
+    uint64_t talk_generation, reply_generation;
 } SessionConversation;
 /* Private RTBBS interaction state. Core and transports do not include this header. */
 typedef struct {

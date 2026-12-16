@@ -1,4 +1,5 @@
 """The stopped station must remain unchanged, including SQLite WAL sidecars."""
+
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -49,13 +50,22 @@ class BackupSnapshot(unittest.TestCase):
 
     def test_committed_wal_without_shared_memory(self):
         # Stop after COMMIT without a checkpoint. No process holds the file.
-        subprocess.run([sys.executable, "-c", """
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
 import os, sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.execute("UPDATE ui_preferences SET profile='mmm'")
 db.commit()
 os._exit(0)
-""", str(self.db)], check=True, timeout=20)
+""",
+                str(self.db),
+            ],
+            check=True,
+            timeout=20,
+        )
         self.assertGreater(Path(str(self.db) + "-wal").stat().st_size, 0)
         Path(str(self.db) + "-shm").unlink(missing_ok=True)
         self.check_export("mmm")
@@ -71,7 +81,9 @@ os._exit(0)
 
     def test_write_failure_removes_snapshot_and_releases_lock(self):
         before = self.files()
-        with patch.object(tools.shutil, "copyfileobj", side_effect=OSError("fixture write failure")):
+        with patch.object(
+            tools.shutil, "copyfileobj", side_effect=OSError("fixture write failure")
+        ):
             with self.assertRaises(OSError):
                 tools.export_instance(self.source, self.db, "notes", self.out)
         self.assertFalse(self.out.exists())

@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Exact-main, Debian test-host-only AppArmor file-boundary acceptance."""
+
 import argparse
 import errno
 import json
@@ -62,22 +63,46 @@ int main(int argc, char **argv) {
 
 
 def run(*args, timeout=30):
-    return subprocess.run([str(a) for a in args], env=ENV, stdin=subprocess.DEVNULL,
-                          check=True, capture_output=True, text=True, timeout=timeout).stdout
+    return subprocess.run(
+        [str(a) for a in args],
+        env=ENV,
+        stdin=subprocess.DEVNULL,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    ).stdout
 
 
 def get(url, limit):
     # Bound the connect and transfer budgets across address candidates. curl's
     # dual-stack fallback keeps an unreachable IPv6 route from delaying every file.
-    return run('/usr/bin/curl', '-q', '--silent', '--show-error', '--fail',
-               '--proto', '=https', '--connect-timeout', '5', '--max-time', '15',
-               '--max-filesize', str(limit), '--user-agent', 'liner-notes-apparmor-ci',
-               '--', url, timeout=20)
+    return run(
+        '/usr/bin/curl',
+        '-q',
+        '--silent',
+        '--show-error',
+        '--fail',
+        '--proto',
+        '=https',
+        '--connect-timeout',
+        '5',
+        '--max-time',
+        '15',
+        '--max-filesize',
+        str(limit),
+        '--user-agent',
+        'liner-notes-apparmor-ci',
+        '--',
+        url,
+        timeout=20,
+    )
 
 
 def head():
-    return json.loads(get('https://api.github.com/repos/' + REPO +
-                          '/git/ref/heads/main', 65536))['object']['sha']
+    return json.loads(get('https://api.github.com/repos/' + REPO + '/git/ref/heads/main', 65536))[
+        'object'
+    ]['sha']
 
 
 def trusted_base():
@@ -90,16 +115,27 @@ def trusted_base():
 
 def assemble(source, names, root, probe):
     """Retarget only project-owned data paths and profile names to the test tree."""
-    text = '\n'.join(re.sub(r'(?m)^(?:abi .*|include <tunables/global>|'
-                            r'  include if exists <local/.*>)\n', '', content)
-                     for content in source)
-    text = re.sub(r'(?m)^(  (?:audit deny )?)(/(?:etc|var/lib|var/log|run)/liner-notes[^ ,]*)',
-                  lambda m: m[1] + root.as_posix() + m[2], text)
-    text = re.sub(r'(?m)(^profile |-> |peer=)(liner-notes[a-z-]*)(?=[ ,])',
-                  lambda m: m[1] + names[m[2]], text)
-    text = text.replace('  include <abstractions/base>\n',
-                        '  include <abstractions/base>\n'
-                        f'  {probe} mr,\n  /proc/[0-9]*/attr/current r,\n')
+    text = '\n'.join(
+        re.sub(
+            r'(?m)^(?:abi .*|include <tunables/global>|'
+            r'  include if exists <local/.*>)\n',
+            '',
+            content,
+        )
+        for content in source
+    )
+    text = re.sub(
+        r'(?m)^(  (?:audit deny )?)(/(?:etc|var/lib|var/log|run)/liner-notes[^ ,]*)',
+        lambda m: m[1] + root.as_posix() + m[2],
+        text,
+    )
+    text = re.sub(
+        r'(?m)(^profile |-> |peer=)(liner-notes[a-z-]*)(?=[ ,])', lambda m: m[1] + names[m[2]], text
+    )
+    text = text.replace(
+        '  include <abstractions/base>\n',
+        f'  include <abstractions/base>\n  {probe} mr,\n  /proc/[0-9]*/attr/current r,\n',
+    )
     return 'abi <abi/3.0>,\ninclude <tunables/global>\n' + text
 
 
@@ -118,13 +154,28 @@ def fixture(root, probe):
 
 
 def probe_run(profile, unit, probe, operation, target, result):
-    opts = ['--property=User=nobody', '--property=NoNewPrivileges=yes',
-            '--property=RuntimeMaxSec=10']
+    opts = [
+        '--property=User=nobody',
+        '--property=NoNewPrivileges=yes',
+        '--property=RuntimeMaxSec=10',
+    ]
     if profile:
         opts += ['--property=AssertSecurity=apparmor', '--property=AppArmorProfile=' + profile]
     label = profile + ' (enforce)' if profile else 'unconfined'
-    stdout = run('/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--pipe',
-                 '--unit=' + unit, *opts, '--', probe, label, operation, target)
+    stdout = run(
+        '/usr/bin/systemd-run',
+        '--quiet',
+        '--wait',
+        '--collect',
+        '--pipe',
+        '--unit=' + unit,
+        *opts,
+        '--',
+        probe,
+        label,
+        operation,
+        target,
+    )
     if stdout.strip() != result:
         raise ValueError(f'{unit} {operation}: expected {result}, got {stdout.strip()!r}')
 
@@ -157,21 +208,25 @@ def main():
     os.environ.clear()
     os.environ.update(ENV)
     os.umask(0o022)
-    if (os.geteuid() or '10.0.0.59' not in run('/usr/bin/hostname', '-I').split()
-            or not re.search(r'^ID=debian$', Path('/etc/os-release').read_text(), re.M)
-            or not re.search(r'^VERSION_ID="?13"?$', Path('/etc/os-release').read_text(), re.M)):
+    if (
+        os.geteuid()
+        or '10.0.0.59' not in run('/usr/bin/hostname', '-I').split()
+        or not re.search(r'^ID=debian$', Path('/etc/os-release').read_text(), re.M)
+        or not re.search(r'^VERSION_ID="?13"?$', Path('/etc/os-release').read_text(), re.M)
+    ):
         raise ValueError('Designated Debian 13 acceptance host required')
     if Path('/sys/module/apparmor/parameters/enabled').read_text().strip() != 'Y':
         raise ValueError('Existing enabled AppArmor kernel required')
     if args.sha != head():
         raise ValueError('Expected the current reviewed main SHA')
+
     def stop(signum, _frame):
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     trusted_base()
-    with (BASE/'lock').open('a') as lock:
+    with (BASE / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         root = Path(tempfile.mkdtemp(prefix='ln-aa-', dir=BASE))
         # Only remove the isolated tree after successful policy teardown.
@@ -187,34 +242,43 @@ def audited_denial(profile, unit, probe, mode, target):
         since = int(time.time())
         probe_run(profile, f'{unit}-{attempt}', probe, mode, target, 'DENIED')
         for _ in range(4):
-            journal = run('/usr/bin/journalctl', '-k', '--since=@' + str(since),
-                          '--no-pager', '-o', 'cat')
-            if any('apparmor="DENIED"' in line and f'profile="{profile}"' in line
-                   and f'name="{target}"' in line
-                   and re.search(r'denied_mask="[^"]*' + mode, line)
-                   for line in journal.splitlines()):
+            journal = run(
+                '/usr/bin/journalctl', '-k', '--since=@' + str(since), '--no-pager', '-o', 'cat'
+            )
+            if any(
+                'apparmor="DENIED"' in line
+                and f'profile="{profile}"' in line
+                and f'name="{target}"' in line
+                and re.search(r'denied_mask="[^"]*' + mode, line)
+                for line in journal.splitlines()
+            ):
                 return
-            time.sleep(.25)
+            time.sleep(0.25)
     raise ValueError('Missing kernel AppArmor denial evidence for ' + profile)
 
 
 def accept(root, sha):
     prefix = 'ln-aa-ci-' + secrets.token_hex(6)
     names = {role: prefix + '-' + role for role in CASES}
-    if any(name in (SECURITY/'profiles').read_text() for name in names.values()):
+    if any(name in (SECURITY / 'profiles').read_text() for name in names.values()):
         raise ValueError('Fixture profile already loaded')
     base = 'https://raw.githubusercontent.com/' + REPO + '/' + sha + '/linux/apparmor/'
     source = [get(base + 'profiles/' + name, 16384) for name in CASES]
-    abstraction = root/'abstractions'
+    abstraction = root / 'abstractions'
     abstraction.mkdir(mode=0o755)
-    (abstraction/'liner-notes-python').write_text(get(base + 'abstractions/liner-notes-python', 16384))
-    probe = root/'probe'
+    (abstraction / 'liner-notes-python').write_text(
+        get(base + 'abstractions/liner-notes-python', 16384)
+    )
+    probe = root / 'probe'
     fixture(root, probe)
-    for i, (operation, path) in enumerate(sorted({
-        ('r', allowed) for allowed, *_ in CASES.values()
-    } | {entry for _, *denied in CASES.values() for entry in denied})):
-        probe_run(None, prefix + '-dac-' + str(i), probe, operation, root/path, 'ALLOWED')
-    policy = root/'policy'
+    for i, (operation, path) in enumerate(
+        sorted(
+            {('r', allowed) for allowed, *_ in CASES.values()}
+            | {entry for _, *denied in CASES.values() for entry in denied}
+        )
+    ):
+        probe_run(None, prefix + '-dac-' + str(i), probe, operation, root / path, 'ALLOWED')
+    policy = root / 'policy'
     policy.write_text(assemble(source, names, root, probe), encoding='utf8')
     loader = ('/usr/sbin/apparmor_parser', '-K', '-I', root, '-I', '/etc/apparmor.d')
     run(*loader, '-Q', policy)
@@ -222,24 +286,32 @@ def accept(root, sha):
         raise ValueError('main advanced before policy load')
     try:
         run(*loader, '-a', policy)
-        loaded = set((SECURITY/'profiles').read_text().splitlines())
+        loaded = set((SECURITY / 'profiles').read_text().splitlines())
         for role, (allowed, *denied) in CASES.items():
             name = names[role]
             if name + ' (enforce)' not in loaded:
                 raise ValueError('Missing Enforce label for ' + name)
-            probe_run(name, name + '-read', probe, 'r', root/allowed, 'ALLOWED')
+            probe_run(name, name + '-read', probe, 'r', root / allowed, 'ALLOWED')
             for i, (operation, path) in enumerate(denied):
-                audited_denial(name, name + '-deny-' + str(i), probe, operation, root/path)
-        features = SECURITY/'features'
-        print(json.dumps({'source_sha': sha, 'apparmor_file_boundaries_verified': True,
-                          'roles': sorted(CASES), 'kernel': os.uname().release,
-                          'lsm': Path('/sys/kernel/security/lsm').read_text().strip(),
-                          'unix_feature_advertised': (features/'network/af_unix').exists(),
-                          'network_feature_advertised': (features/'network/af_mask').exists(),
-                          'parser': run('/usr/sbin/apparmor_parser', '--version').splitlines()[0]}))
+                audited_denial(name, name + '-deny-' + str(i), probe, operation, root / path)
+        features = SECURITY / 'features'
+        print(
+            json.dumps(
+                {
+                    'source_sha': sha,
+                    'apparmor_file_boundaries_verified': True,
+                    'roles': sorted(CASES),
+                    'kernel': os.uname().release,
+                    'lsm': Path('/sys/kernel/security/lsm').read_text().strip(),
+                    'unix_feature_advertised': (features / 'network/af_unix').exists(),
+                    'network_feature_advertised': (features / 'network/af_mask').exists(),
+                    'parser': run('/usr/sbin/apparmor_parser', '--version').splitlines()[0],
+                }
+            )
+        )
     finally:
         ensure_no_processes(set(names.values()))
-        loaded = (SECURITY/'profiles').read_text()
+        loaded = (SECURITY / 'profiles').read_text()
         if any(name in loaded for name in names.values()):
             run(*loader, '-R', policy)
 

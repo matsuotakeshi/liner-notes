@@ -1,4 +1,5 @@
 from preference_assertions import assert_preferences_only
+
 """Unified history remains durable, authorized and stable across both journals."""
 import os
 import pathlib
@@ -17,7 +18,7 @@ from test_ui import Menu
 def checksum(row):
     h = 2166136261
     for b in row[:508]:
-        h = ((h ^ b) * 16777619) & 0xffffffff
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
     struct.pack_into('<I', row, 508, h)
 
 
@@ -34,7 +35,10 @@ def run(binary):
                 auth(client, name, True)
             assert post(b, 'original secret', 'secret body') == 1
         finally:
-            a.close(); b.close(); c.close(); s.close()
+            a.close()
+            b.close()
+            c.close()
+            s.close()
         admins.write_text('1\n3\n')
         config.write_text('1|0|all|member|Public\n2|0|u3|u3|Private\n')
         args = dict(members=users, admins=admins, catalog=config)
@@ -68,15 +72,24 @@ def run(binary):
             expect(a, 'RESUME 2', 'RESUMED 2')
             assert history(a, f'AUDIT {cursor}') == tail
         finally:
-            a.close(); b.close(); c.close(); s.close()
-        assert extra.stat().st_size == 8 + 7 * 512  # HANDLE now lives in the separate profile journal
-        snapshot = {f: f.read_bytes() for f in (data, users, extra, p / 'board.moderation', p / 'users.profile')}
+            a.close()
+            b.close()
+            c.close()
+            s.close()
+        assert (
+            extra.stat().st_size == 8 + 7 * 512
+        )  # HANDLE now lives in the separate profile journal
+        snapshot = {
+            f: f.read_bytes()
+            for f in (data, users, extra, p / 'board.moderation', p / 'users.profile')
+        }
         s = Server(binary, data, **args, menu=True)
         a = Menu(s.port)
         try:
             assert 'AUDIT 操作履歴' not in a.until()
             assert '管理者権限が必要' in a.cmd('AUDIT REFRESH')
-            a.cmd('LOGIN alice', '> '); a.cmd(PASSWORD)
+            a.cmd('LOGIN alice', '> ')
+            a.cmd(PASSWORD)
             assert 'AUDIT 操作履歴' in a.cmd('MENU')
             view = a.cmd('AUDIT REFRESH')
             assert 'AUDIT REFRESH: 最新の履歴' in view
@@ -90,17 +103,22 @@ def run(binary):
             assert 'Withdraw article' in view and 'Change article title' in view
             assert '#1 ' in a.cmd('+')
         finally:
-            a.close(); s.close()
-        assert all(f.read_bytes() == original for f, original in snapshot.items() if f!=users)
-        assert_preferences_only(snapshot[users],users.read_bytes())
-        print('PASS: mixed history order, actors, UTC, ACLs, restart, stable cursors, localized UI and no title/body disclosure')
+            a.close()
+            s.close()
+        assert all(f.read_bytes() == original for f, original in snapshot.items() if f != users)
+        assert_preferences_only(snapshot[users], users.read_bytes())
+        print(
+            'PASS: mixed history order, actors, UTC, ACLs, restart, stable cursors, localized UI and no title/body disclosure'
+        )
 
         # Older records have no timestamp or cross-journal ordering information.
         legacy = bytearray(snapshot[extra])
         for start in range(8, len(legacy), 512):
-            row = bytearray(legacy[start:start+512])
-            row[1] = 0; row[340:352] = bytes(12); checksum(row)
-            legacy[start:start+512] = row
+            row = bytearray(legacy[start : start + 512])
+            row[1] = 0
+            row[340:352] = bytes(12)
+            checksum(row)
+            legacy[start : start + 512] = row
         extra.write_bytes(legacy)
         s = Server(binary, data, **args)
         a = Client(s.port)
@@ -114,7 +132,8 @@ def run(binary):
             expect(a, 'RETITLE 3 newer', 'RETITLED 3')
             assert history(a)[0][0][0] == 18
         finally:
-            a.close(); s.close()
+            a.close()
+            s.close()
         s = Server(binary, data, **args)
         a = Client(s.port)
         try:
@@ -127,14 +146,22 @@ def run(binary):
                 expect(a, 'READ 3', 'ERR extras storage')
                 expect(a, 'PING', 'PONG')
         finally:
-            a.close(); s.close()
-        print('PASS: legacy undated records, append after history reads and restart; POSIX read failure closes board access')
+            a.close()
+            s.close()
+        print(
+            'PASS: legacy undated records, append after history reads and restart; POSIX read failure closes board access'
+        )
 
         # A valid checksum must not allow an impossible moderation anchor.
-        bad = bytearray(snapshot[extra]); row = bytearray(bad[8:520])
-        struct.pack_into('<I', row, 348, 999999); checksum(row); bad[8:520] = row
+        bad = bytearray(snapshot[extra])
+        row = bytearray(bad[8:520])
+        struct.pack_into('<I', row, 348, 999999)
+        checksum(row)
+        bad[8:520] = row
         extra.write_bytes(bad)
-        result = subprocess.run([binary, '0', str(data), str(users), str(config)], capture_output=True, timeout=10)
+        result = subprocess.run(
+            [binary, '0', str(data), str(users), str(config)], capture_output=True, timeout=10
+        )
         assert result.returncode and b'extras:' in result.stderr and extra.read_bytes() == bad
         print('PASS: invalid history metadata rejected without rewriting the journal')
 

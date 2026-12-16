@@ -2,6 +2,7 @@
 
 Run in existing Hosted Linux CI with libssh enabled. No LAN or production access.
 """
+
 from pathlib import Path
 import hashlib
 import os
@@ -37,7 +38,7 @@ def reject(fn):
 def closed(transport, reason, seconds=6):
     deadline = time.monotonic() + seconds
     while transport.is_active() and time.monotonic() < deadline:
-        time.sleep(.03)
+        time.sleep(0.03)
     assert not transport.is_active(), reason
 
 
@@ -63,41 +64,47 @@ def check_socket_flags(pid, ports):
     """Inspect established local BBS sockets and listeners in the Linux test runtime."""
     proc = Path('/proc') / str(pid)
     endpoints = {}
-    for row in (proc/'net/tcp').read_text().splitlines()[1:]:
+    for row in (proc / 'net/tcp').read_text().splitlines()[1:]:
         fields = row.split()
         port = int(fields[1].split(':')[1], 16)
         if port in ports and fields[3] in ('01', '0A'):
             endpoints[f'socket:[{fields[9]}]'] = (port, fields[3])
     checked = set()
-    for descriptor in (proc/'fd').iterdir():
+    for descriptor in (proc / 'fd').iterdir():
         try:
             target = os.readlink(descriptor)
         except FileNotFoundError:
             continue  # Other runtime workers can close unrelated files during the scan.
         if target in endpoints:
-            info = (proc/'fdinfo'/descriptor.name).read_text()
+            info = (proc / 'fdinfo' / descriptor.name).read_text()
             flags = int(re.search(r'^flags:\s+([0-7]+)$', info, re.M)[1], 8)
             assert flags & os.O_CLOEXEC, ('socket must close on exec', descriptor.name)
             checked.add(endpoints[target])
-    assert checked == {(port,state) for port in ports for state in ('01','0A')}, checked
+    assert checked == {(port, state) for port in ports for state in ('01', '0A')}, checked
 
 
 def run(binary):
     binary = str(Path(binary).resolve())
     with tempfile.TemporaryDirectory(prefix='ln-ssh-') as tmp:
         root = Path(tmp)
-        host = root/'host'
+        host = root / 'host'
         subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(host)], check=True)
         key = paramiko.RSAKey.generate(2048)
         wrong_key = paramiko.RSAKey.generate(2048)
-        private = root/'client-key'
-        key.write_private_key_file(str(private)); private.chmod(0o600)
-        keys = root/'member-keys'
+        private = root / 'client-key'
+        key.write_private_key_file(str(private))
+        private.chmod(0o600)
+        keys = root / 'member-keys'
         fingerprint = hashlib.sha256(key.asbytes()).hexdigest()
-        keys.write_text(f'1 {fingerprint}\n'); keys.chmod(0o600)
-        admins = root/'admins'; admins.write_text('1\n')
-        game = root/'game'
-        game.write_text('#!'+sys.executable+'''\nimport os,sys
+        keys.write_text(f'1 {fingerprint}\n')
+        keys.chmod(0o600)
+        admins = root / 'admins'
+        admins.write_text('1\n')
+        game = root / 'game'
+        game.write_text(
+            '#!'
+            + sys.executable
+            + '''\nimport os,sys
 print('SSH_DOOR_USER='+os.environ['LINER_USER'],flush=True)
 print('SSH_DOOR_PID='+str(os.getpid()),flush=True)
 print('DOOR> ',end='',flush=True)
@@ -108,26 +115,58 @@ for line in sys.stdin:
     tag = line.strip().partition(' ')[2]
     print('%s: PTY %d %d'%(tag,w,h),flush=True)
     print('DOOR> ',end='',flush=True)
-'''); game.chmod(0o700)
-        doors = root/'doors'
+'''
+        )
+        game.chmod(0o700)
+        doors = root / 'doors'
         doors.write_text(f'1|0|30|{game}|{root}|SSH PTY test\n2|0|1|{game}|{root}|Timeout test\n')
-        seed = Server(binary, root/'notes', members=root/'members')
+        seed = Server(binary, root / 'notes', members=root / 'members')
         for name in ('alice', 'bob'):
-            c = Raw(seed.port); auth(c, name, True); c.close()
+            c = Raw(seed.port)
+            auth(c, name, True)
+            c.close()
         seed.close()
         ssh_port = port()
-        options = ['--ssh-port', str(ssh_port), '--ssh-host-key', str(host),
-                   '--ssh-member-keys', str(keys), '--ssh-timeout', '3',
-                   '--ssh-attempts', '4', '--doors', str(doors),
-                   '--ui-policy', 'MEMBERS', '--ui-allow', 'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs,wwiv,erika-k']
-        vault = root/'vault'
-        subprocess.run([str(Path(binary).with_name("vaultctl")), "init", str(vault)], check=True, capture_output=True)
-        server = Server(binary, root/'notes', members=root/'members', admins=admins,
-                        telnet=True, menu=True, language='en', vault=vault, options=options)
+        options = [
+            '--ssh-port',
+            str(ssh_port),
+            '--ssh-host-key',
+            str(host),
+            '--ssh-member-keys',
+            str(keys),
+            '--ssh-timeout',
+            '3',
+            '--ssh-attempts',
+            '4',
+            '--doors',
+            str(doors),
+            '--ui-policy',
+            'MEMBERS',
+            '--ui-allow',
+            'rtbbs,mmm,mash,ktbbs,big-model,net-cock,vs,wwiv,erika-k',
+        ]
+        vault = root / 'vault'
+        subprocess.run(
+            [str(Path(binary).with_name("vaultctl")), "init", str(vault)],
+            check=True,
+            capture_output=True,
+        )
+        server = Server(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            admins=admins,
+            telnet=True,
+            menu=True,
+            language='en',
+            vault=vault,
+            options=options,
+        )
         transports = []
 
         def connect(name='alice', password=PASSWORD, public=None):
-            t = loopback_transport(ssh_port); transports.append(t)
+            t = loopback_transport(ssh_port)
+            transports.append(t)
             t.start_client(timeout=10)
             # Verify the dedicated host key, never trust arbitrary remote hosts.
             expected = (host.with_suffix('.pub')).read_text().split()[1]
@@ -140,8 +179,12 @@ for line in sys.stdin:
             return t
 
         def screen(t, marker=b'] > '):
-            ch = t.open_session(timeout=10); ch.get_pty(term='xterm', width=80, height=24); ch.invoke_shell()
-            s = Screen(ch); s.until(marker); return s
+            ch = t.open_session(timeout=10)
+            ch.get_pty(term='xterm', width=80, height=24)
+            ch.invoke_shell()
+            s = Screen(ch)
+            s.until(marker)
+            return s
 
         telnet = Telnet(server.port)
         try:
@@ -150,12 +193,14 @@ for line in sys.stdin:
             reject(lambda: connect(name='missing'))
             reject(lambda: connect(public=wrong_key))
             reject(lambda: connect(name='bob', public=key))
-            a = screen(connect()); b = screen(connect('bob')); k = screen(connect(public=key))
+            a = screen(connect())
+            b = screen(connect('bob'))
+            k = screen(connect(public=key))
             assert b'PONG' in a.cmd('PING')
             assert b'PONG' in b.cmd('PING')
             assert b'PONG' in telnet.cmd('PING')
             if sys.platform.startswith('linux'):
-                check_socket_flags(server.proc.pid, {server.port,ssh_port})
+                check_socket_flags(server.proc.pid, {server.port, ssh_port})
             assert '日本語'.encode() in a.cmd('ECHO 日本語')
             choices = a.cmd('CHARSET LIST')
             if os.environ.get('LINER_NOTES_REQUIRE_CHARSETS'):
@@ -203,18 +248,38 @@ for line in sys.stdin:
             print('PASS SSH password/key account binding, UTF-8 and Telnet coexistence')
 
             # Restrictions apply after valid auth, not merely to anonymous clients.
-            for request in ('exec', 'sftp', 'scp', 'x11', 'no-pty-shell', 'zero-pty', 'oversize-pty'):
-                t = connect(); ch = t.open_session(timeout=10)
-                if request == 'exec': reject(lambda: ch.exec_command('id'))
-                elif request == 'sftp': reject(lambda: ch.invoke_subsystem('sftp'))
-                elif request == 'scp': reject(lambda: ch.exec_command('scp -t /tmp/ln-forbidden'))
-                elif request == 'x11': reject(lambda: ch.request_x11(auth_cookie='00'*16))
-                elif request == 'zero-pty': reject(lambda: ch.get_pty(width=0, height=24))
-                elif request == 'oversize-pty': reject(lambda: ch.get_pty(width=65536, height=24))
-                else: reject(ch.invoke_shell)
+            for request in (
+                'exec',
+                'sftp',
+                'scp',
+                'x11',
+                'no-pty-shell',
+                'zero-pty',
+                'oversize-pty',
+            ):
+                t = connect()
+                ch = t.open_session(timeout=10)
+                if request == 'exec':
+                    reject(lambda: ch.exec_command('id'))
+                elif request == 'sftp':
+                    reject(lambda: ch.invoke_subsystem('sftp'))
+                elif request == 'scp':
+                    reject(lambda: ch.exec_command('scp -t /tmp/ln-forbidden'))
+                elif request == 'x11':
+                    reject(lambda: ch.request_x11(auth_cookie='00' * 16))
+                elif request == 'zero-pty':
+                    reject(lambda: ch.get_pty(width=0, height=24))
+                elif request == 'oversize-pty':
+                    reject(lambda: ch.get_pty(width=65536, height=24))
+                else:
+                    reject(ch.invoke_shell)
                 t.close()
             t = connect()
-            reject(lambda: t.open_channel('direct-tcpip', ('127.0.0.1', server.port), ('127.0.0.1', 1234)))
+            reject(
+                lambda: t.open_channel(
+                    'direct-tcpip', ('127.0.0.1', server.port), ('127.0.0.1', 1234)
+                )
+            )
             reject(lambda: t.request_port_forward('127.0.0.1', 0))
             s = screen(t)
             reject(lambda: t.open_session(timeout=5))
@@ -225,22 +290,44 @@ for line in sys.stdin:
                 idle = connect()
                 if phase != 'authenticated':
                     idle_channel = idle.open_session(timeout=10)
-                    if phase == 'pty': idle_channel.get_pty(width=80, height=24)
-                closed(idle, 'SSH startup deadline bypassed at '+phase)
+                    if phase == 'pty':
+                        idle_channel.get_pty(width=80, height=24)
+                closed(idle, 'SSH startup deadline bypassed at ' + phase)
                 assert b'PONG' in telnet.cmd('PING')
             print('PASS authenticated/channel/PTY startup deadlines; Telnet remains responsive')
 
             # Actual OpenSSH client interoperability and no command execution.
-            common = ['ssh', '-F', '/dev/null', '-p', str(ssh_port), '-i', str(private),
-                      '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
-                      '-o', 'StrictHostKeyChecking=yes', '-o', f'UserKnownHostsFile={root/"known_hosts"}']
-            (root/'known_hosts').write_text(f'[127.0.0.1]:{ssh_port} '+host.with_suffix('.pub').read_text())
-            result = subprocess.run(common+['alice@127.0.0.1', 'id'], capture_output=True, timeout=12)
-            exec_diagnostics = {'returncode': result.returncode, 'stderr': result.stderr[-4096:],
-                                'stdout': result.stdout[-1500:]}
+            common = [
+                'ssh',
+                '-F',
+                '/dev/null',
+                '-p',
+                str(ssh_port),
+                '-i',
+                str(private),
+                '-o',
+                'IdentitiesOnly=yes',
+                '-o',
+                'BatchMode=yes',
+                '-o',
+                'StrictHostKeyChecking=yes',
+                '-o',
+                f'UserKnownHostsFile={root / "known_hosts"}',
+            ]
+            (root / 'known_hosts').write_text(
+                f'[127.0.0.1]:{ssh_port} ' + host.with_suffix('.pub').read_text()
+            )
+            result = subprocess.run(
+                common + ['alice@127.0.0.1', 'id'], capture_output=True, timeout=12
+            )
+            exec_diagnostics = {
+                'returncode': result.returncode,
+                'stderr': result.stderr[-4096:],
+                'stdout': result.stdout[-1500:],
+            }
             print('OpenSSH exec-denial diagnostics:', exec_diagnostics, flush=True)
             assert result.returncode != 0 and b'uid=' not in result.stdout, exec_diagnostics
-            pty_ping(common+['-tt', 'alice@127.0.0.1'])
+            pty_ping(common + ['-tt', 'alice@127.0.0.1'])
             print('PASS OpenSSH via 80x24 PTY: BBS prompt and PING')
 
             # PTY is supplied by existing Door machinery, including live resizing.
@@ -250,14 +337,19 @@ for line in sys.stdin:
             assert b'Back to BBS' in a.cmd('quit')
             a.cmd('DOOR 1', b'DOOR> ')
             assert b'Back to BBS' in a.cmd('crash')
-            a.cmd('DOOR 2', b'DOOR> '); assert b'Back to BBS' in a.until()
+            a.cmd('DOOR 2', b'DOOR> ')
+            assert b'Back to BBS' in a.until()
             output = b.cmd('DOOR 1', b'DOOR> ')
-            pid = int(re.search(rb'SSH_DOOR_PID=(\d+)', output)[1]); b.channel.get_transport().close()
+            pid = int(re.search(rb'SSH_DOOR_PID=(\d+)', output)[1])
+            b.channel.get_transport().close()
             for _ in range(50):
-                try: os.kill(pid, 0)
-                except ProcessLookupError: break
-                time.sleep(.1)
-            else: raise AssertionError('Door survived SSH disconnect')
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError('Door survived SSH disconnect')
             print('PASS Door return, crash, timeout, resize and disconnect cleanup')
 
             # Core revocation must stop an already authenticated SSH Door too,
@@ -268,30 +360,37 @@ for line in sys.stdin:
             a.cmd('SUSPEND 2')
             closed(victim.channel.get_transport(), 'suspended SSH Door stayed connected')
             for _ in range(50):
-                try: os.kill(revoked_pid, 0)
-                except ProcessLookupError: break
-                time.sleep(.1)
-            else: raise AssertionError('Door survived account suspension')
+                try:
+                    os.kill(revoked_pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError('Door survived account suspension')
             reject(lambda: connect('bob'))
             a.cmd('RESUME 2')
             assert b'PONG' in screen(connect('bob')).cmd('PING')
             keys.write_text('')
             reject(lambda: connect(public=key))
-            keys.write_text(f'1 {fingerprint}\n'); keys.chmod(0o666)
+            keys.write_text(f'1 {fingerprint}\n')
+            keys.chmod(0o666)
             reject(lambda: connect(public=key))
             keys.chmod(0o600)
             assert b'PONG' in screen(connect()).cmd('PING')
             # Partial handshake has a finite deadline and cannot starve Telnet.
             with socket.create_connection(('127.0.0.1', ssh_port), timeout=8) as stalled:
                 time.sleep(3.3)
-                while stalled.recv(8192): pass
+                while stalled.recv(8192):
+                    pass
             assert b'PONG' in telnet.cmd('PING')
-            limited = loopback_transport(ssh_port); transports.append(limited)
+            limited = loopback_transport(ssh_port)
+            transports.append(limited)
             limited.start_client(timeout=10)
             for _ in range(5):
                 reject(lambda: limited.auth_password('alice', 'wrong-password'))
-            deadline = time.monotonic()+3
-            while limited.is_active() and time.monotonic()<deadline: time.sleep(.05)
+            deadline = time.monotonic() + 3
+            while limited.is_active() and time.monotonic() < deadline:
+                time.sleep(0.05)
             assert not limited.is_active(), 'authentication attempts were not bounded'
             print('PASS key removal/unsafe permissions, handshake deadline and attempt limit')
 
@@ -403,36 +502,55 @@ for line in sys.stdin:
             print('PASS SSH shared articles and UI selection, including WWIV and Erika-K')
         finally:
             telnet.close()
-            for t in transports: t.close()
+            for t in transports:
+                t.close()
             server.proc.terminate()
             _, errors = server.proc.communicate(timeout=10)
             assert server.proc.returncode == 0, errors
             assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
             assert all(line.startswith('SSH auth ') for line in errors.splitlines()), errors
         # New connection records keep the existing durable USERLOG format readable.
-        again = Server(binary, root/'notes', members=root/'members')
-        c = Raw(again.port); auth(c, 'alice'); c.send(b'PING\n'); c.expect(b'PONG'); c.close(); again.close()
+        again = Server(binary, root / 'notes', members=root / 'members')
+        c = Raw(again.port)
+        auth(c, 'alice')
+        c.send(b'PING\n')
+        c.expect(b'PONG')
+        c.close()
+        again.close()
         # A small configured cap is shared by Telnet and SSH, including clients
         # that disconnect mid-handshake. No host-wide connection flood is used.
-        limits = root/'limits'; limits.write_text('connections=4\n')
-        server = Server(binary, root/'notes', members=root/'members', telnet=True,
-                        menu=True, language='en', admins=admins, options=options+['--limits', str(limits)])
-        transports = []; telnet = Telnet(server.port)
+        limits = root / 'limits'
+        limits.write_text('connections=4\n')
+        server = Server(
+            binary,
+            root / 'notes',
+            members=root / 'members',
+            telnet=True,
+            menu=True,
+            language='en',
+            admins=admins,
+            options=options + ['--limits', str(limits)],
+        )
+        transports = []
+        telnet = Telnet(server.port)
         try:
             telnet.until()
             survivors = [screen(connect()) for _ in range(3)]
-            assert survivors[0].cmd('CONNECTIONS').count(b'  Connected ')==4
+            assert survivors[0].cmd('CONNECTIONS').count(b'  Connected ') == 4
             reject(connect)
             assert b'PONG' in telnet.cmd('PING')
-            for survivor in survivors: assert b'PONG' in survivor.cmd('PING')
+            for survivor in survivors:
+                assert b'PONG' in survivor.cmd('PING')
             survivors.pop().channel.get_transport().close()
+
             def wait_count(count):
                 # Observe close processing on a surviving authenticated channel,
                 # without racing connection retries or changing the limit.
-                deadline = time.monotonic()+6
-                while survivors[0].cmd('CONNECTIONS').count(b'  Connected ')!=count:
-                    assert time.monotonic()<deadline, 'SSH connection slot was not released'
-                    time.sleep(.03)
+                deadline = time.monotonic() + 6
+                while survivors[0].cmd('CONNECTIONS').count(b'  Connected ') != count:
+                    assert time.monotonic() < deadline, 'SSH connection slot was not released'
+                    time.sleep(0.03)
+
             wait_count(3)
             for _ in range(3):
                 with socket.create_connection(('127.0.0.1', ssh_port), timeout=6) as aborted:
@@ -444,9 +562,11 @@ for line in sys.stdin:
             print('PASS shared four-connection cap, aborted handshakes and SSH slot reuse')
         finally:
             telnet.close()
-            for t in transports:t.close()
-            server.proc.terminate();_, errors = server.proc.communicate(timeout=10)
-            assert server.proc.returncode==0, errors
+            for t in transports:
+                t.close()
+            server.proc.terminate()
+            _, errors = server.proc.communicate(timeout=10)
+            assert server.proc.returncode == 0, errors
             assert PASSWORD not in errors and fingerprint not in errors, 'credential leaked'
     print('SSH integration passed')
 

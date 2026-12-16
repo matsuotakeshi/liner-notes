@@ -1,4 +1,5 @@
 """Disk budgets and retention for a root-private deployment state directory."""
+
 import datetime
 import gzip
 import hashlib
@@ -48,15 +49,25 @@ class DeploymentStorage:
         self.target = profile['target']
         self.profile = profile
         config = profile.get('backup_retention', {})
-        require(isinstance(config, dict) and set(config) <= {'keep_generations', 'max_bytes', 'reserve_bytes'},
-                'Invalid deployment backup retention settings')
+        require(
+            isinstance(config, dict)
+            and set(config) <= {'keep_generations', 'max_bytes', 'reserve_bytes'},
+            'Invalid deployment backup retention settings',
+        )
         self.keep = config.get('keep_generations', 2)
         self.limit = config.get('max_bytes')
         self.reserve = config.get('reserve_bytes', 128 * MIB)
-        require(type(self.keep) is int and self.keep >= 1, 'At least one backup generation is required')
-        require('max_bytes' not in config or (type(self.limit) is int and self.limit > 0),
-                'Backup max_bytes must be a positive integer')
-        require(type(self.reserve) is int and self.reserve >= 0, 'Backup reserve_bytes must be a nonnegative integer')
+        require(
+            type(self.keep) is int and self.keep >= 1, 'At least one backup generation is required'
+        )
+        require(
+            'max_bytes' not in config or (type(self.limit) is int and self.limit > 0),
+            'Backup max_bytes must be a positive integer',
+        )
+        require(
+            type(self.reserve) is int and self.reserve >= 0,
+            'Backup reserve_bytes must be a nonnegative integer',
+        )
 
     def artifacts(self, identity, suffix):
         require(IDENTITY.fullmatch(identity), 'Invalid storage transaction identity')
@@ -65,14 +76,20 @@ class DeploymentStorage:
     def archive_path(self, identity, state):
         path = self.artifacts(identity, '.tar')
         filename = state.get('backup_archive', path.name)
-        require(filename in (path.name, path.name + '.gz'), 'Unexpected deployment archive filename')
+        require(
+            filename in (path.name, path.name + '.gz'), 'Unexpected deployment archive filename'
+        )
         return self.root / filename
 
     def regular_archive(self, path):
         info = path.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
-                and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1,
-                'Unsafe deployment backup archive')
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.geteuid()
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_nlink == 1,
+            'Unsafe deployment backup archive',
+        )
         return info.st_size
 
     def remove_scratch(self, identity, suffix):
@@ -81,17 +98,27 @@ class DeploymentStorage:
             info = path.lstat()
         except FileNotFoundError:
             return
-        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
-                and not info.st_mode & 0o077 and info.st_dev == self.root.stat().st_dev
-                and not os.path.ismount(path), 'Unsafe deployment work directory')
-        require(shutil.rmtree.avoids_symlink_attacks, 'Safe deployment work-directory removal is unavailable')
+        require(
+            stat.S_ISDIR(info.st_mode)
+            and info.st_uid == os.geteuid()
+            and not info.st_mode & 0o077
+            and info.st_dev == self.root.stat().st_dev
+            and not os.path.ismount(path),
+            'Unsafe deployment work directory',
+        )
+        require(
+            shutil.rmtree.avoids_symlink_attacks,
+            'Safe deployment work-directory removal is unavailable',
+        )
         # Never descend into another mounted filesystem within a restore tree.
         for folder, dirs, _ in os.walk(path, followlinks=False):
             for name in dirs:
                 child = Path(folder) / name
                 if not child.is_symlink():
-                    require(child.stat().st_dev == info.st_dev and not os.path.ismount(child),
-                            'Mounted filesystem in deployment work directory')
+                    require(
+                        child.stat().st_dev == info.st_dev and not os.path.ismount(child),
+                        'Mounted filesystem in deployment work directory',
+                    )
         shutil.rmtree(path)
 
     def reconcile(self, records):
@@ -112,19 +139,28 @@ class DeploymentStorage:
         if not os.path.lexists(log):
             return
         original = log.lstat()
-        require(stat.S_ISREG(original.st_mode) and original.st_uid == os.geteuid()
-                and original.st_nlink == 1 and not original.st_mode & 0o077,
-                'Unsafe deployment command log')
+        require(
+            stat.S_ISREG(original.st_mode)
+            and original.st_uid == os.geteuid()
+            and original.st_nlink == 1
+            and not original.st_mode & 0o077,
+            'Unsafe deployment command log',
+        )
         if not original.st_size:
             return
 
         history = self.root / 'archived'
         history.mkdir(mode=0o700, exist_ok=True)
         info = history.lstat()
-        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
-                'Unsafe deployment archive history')
+        require(
+            stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
+            'Unsafe deployment archive history',
+        )
         with tempfile.NamedTemporaryFile(prefix='.commands-', dir=history) as pending:
-            with log.open('rb') as source, gzip.GzipFile(filename='', mode='wb', fileobj=pending, mtime=0) as output:
+            with (
+                log.open('rb') as source,
+                gzip.GzipFile(filename='', mode='wb', fileobj=pending, mtime=0) as output,
+            ):
                 shutil.copyfileobj(source, output)
             pending.flush()
             os.fsync(pending.fileno())
@@ -133,11 +169,17 @@ class DeploymentStorage:
             dest = history / f'commands-{checksum}.jsonl.gz'
             saved = dest if os.path.lexists(dest) else Path(pending.name)
             info = saved.lstat()
-            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077,
-                    'Unsafe compressed deployment evidence')
+            require(
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.geteuid()
+                and not info.st_mode & 0o077,
+                'Unsafe compressed deployment evidence',
+            )
             with gzip.open(saved, 'rb') as compressed:
-                require(hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
-                        'Compressed deployment evidence did not verify')
+                require(
+                    hashlib.file_digest(compressed, 'sha256').hexdigest() == checksum,
+                    'Compressed deployment evidence did not verify',
+                )
             if saved != dest:
                 os.link(pending.name, dest)
             fd = os.open(history, os.O_RDONLY | os.O_DIRECTORY)
@@ -149,21 +191,32 @@ class DeploymentStorage:
         def fingerprint(info):
             return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
-        require(fingerprint(log.lstat()) == fingerprint(original), 'Deployment log changed during rotation')
+        require(
+            fingerprint(log.lstat()) == fingerprint(original),
+            'Deployment log changed during rotation',
+        )
         log.unlink()
 
     def verified(self, identity, state):
-        return (IDENTITY.fullmatch(identity) and state.get('target') == self.target
-                and identity.endswith('-' + state.get('source_sha', ''))
-                and state.get('result') == 'healthy' and state.get('backup_storage') in ('local', 'off-host')
-                and state.get('backup_id') == self.target + '-' + identity
-                and isinstance(state.get('backup_sha256'), str) and HEX64.fullmatch(state['backup_sha256']))
+        return (
+            IDENTITY.fullmatch(identity)
+            and state.get('target') == self.target
+            and identity.endswith('-' + state.get('source_sha', ''))
+            and state.get('result') == 'healthy'
+            and state.get('backup_storage') in ('local', 'off-host')
+            and state.get('backup_id') == self.target + '-' + identity
+            and isinstance(state.get('backup_sha256'), str)
+            and HEX64.fullmatch(state['backup_sha256'])
+        )
 
     def archives(self):
         """Include failed/orphaned backups and operator archives in the quota."""
+
         def is_archive(path):
-            return any(path.name.endswith(ext) and IDENTITY.fullmatch(path.name[:-len(ext)])
-                       for ext in ('.tar', '.tar.gz'))
+            return any(
+                path.name.endswith(ext) and IDENTITY.fullmatch(path.name[: -len(ext)])
+                for ext in ('.tar', '.tar.gz')
+            )
 
         def walk(directory):
             for path in directory.iterdir():
@@ -198,16 +251,18 @@ class DeploymentStorage:
         newest_first = [p for _, p in sorted(managed, reverse=True)]
         # Even with keep_generations=1, an existing newest backup survives until
         # the new generation and successful deployment have both been verified.
-        victims = newest_first[self.keep:]
+        victims = newest_first[self.keep :]
         remaining = sum(archives.values()) + incoming - sum(archives[p] for p in victims)
         if self.limit is not None:
-            for path in reversed(newest_first[1:self.keep]):
+            for path in reversed(newest_first[1 : self.keep]):
                 if remaining <= self.limit:
                     break
                 victims.append(path)
                 remaining -= archives[path]
             if remaining > self.limit:
-                raise StorageError('Backup capacity limit cannot accommodate the verified fallback and deployment')
+                raise StorageError(
+                    'Backup capacity limit cannot accommodate the verified fallback and deployment'
+                )
         for path in victims:
             self.regular_archive(path)
             path.unlink()
@@ -216,15 +271,32 @@ class DeploymentStorage:
         app = tree_budget(Path(self.profile['restore_application']['data_root']))
         # Database snapshots are sequential. Budget the largest configured DB and
         # its rollback/WAL side files on the filesystem used by tempfile.
-        check_bytes = max((sum(tree_budget(p) for p in (
-            Path(item['path']), Path(item['path'] + '-wal'), Path(item['path'] + '-journal'))
-            if p.exists()) for item in self.profile['database_checks']), default=0)
-        needs = [(self.root, 2 * archive_bytes + (0 if staged else package_bytes)),
-                 (Path('/var/tmp'), app),
-                 (Path(tempfile.gettempdir()), 2 * check_bytes + 16 * MIB),
-                 (Path('/usr/local' if self.target == 'srv.ysni.org' else '/usr'), package_bytes),
-                 (Path('/var'), package_bytes)]
+        check_bytes = max(
+            (
+                sum(
+                    tree_budget(p)
+                    for p in (
+                        Path(item['path']),
+                        Path(item['path'] + '-wal'),
+                        Path(item['path'] + '-journal'),
+                    )
+                    if p.exists()
+                )
+                for item in self.profile['database_checks']
+            ),
+            default=0,
+        )
+        needs = [
+            (self.root, 2 * archive_bytes + (0 if staged else package_bytes)),
+            (Path('/var/tmp'), app),
+            (Path(tempfile.gettempdir()), 2 * check_bytes + 16 * MIB),
+            (Path('/usr/local' if self.target == 'srv.ysni.org' else '/usr'), package_bytes),
+            (Path('/var'), package_bytes),
+        ]
         require_space(needs, self.reserve)
-        if self.limit is not None and sum(size for _, size in self.archives()) + archive_bytes > self.limit:
+        if (
+            self.limit is not None
+            and sum(size for _, size in self.archives()) + archive_bytes > self.limit
+        ):
             raise StorageError('Backup capacity limit exceeded before archive creation')
         return archive_bytes

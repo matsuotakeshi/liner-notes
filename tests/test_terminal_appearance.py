@@ -1,4 +1,5 @@
 """Verify terminal appearance without using a separate runtime per UI or palette."""
+
 from contextlib import closing
 from pathlib import Path
 import sys
@@ -30,17 +31,40 @@ def register(client, user, width):
 
 def matrix(binary, root, language, width):
     defaults = Path(__file__).resolve().parents[1] / "resources/default"
-    options = ["--display-dir", str(defaults), "--display-ansi",
-               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROMPTS)]
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-ansi",
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        ",".join(PROMPTS),
+    ]
     index = int(language == "ja")
     saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
     reference = {}
-    with closing(Server(binary, root / "board", members=root / "members", menu=True,
-                        telnet=True, language=language, options=options)) as server, \
-            closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                binary,
+                root / "board",
+                members=root / "members",
+                menu=True,
+                telnet=True,
+                language=language,
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         register(client, "menuuser", width)
-        for command, color in (("default", 36), ("contrast", 97), ("ansi off", None),
-                               ("ANSI RESET", 97), ("monochrome", None)):
+        for command, color in (
+            ("default", 36),
+            ("contrast", 97),
+            ("ansi off", None),
+            ("ANSI RESET", 97),
+            ("monochrome", None),
+        ):
             if reference:
                 client.cmd("UI rtbbs")
             # UI selection and preference persistence may each emit a prompt.
@@ -53,12 +77,16 @@ def matrix(binary, root, language, width):
                 client.cmd("THEME " + command)
             for ui, prompt in PROMPTS.items():
                 if ui == "rtbbs":
-                    screen = (client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()).decode()
+                    screen = (
+                        client.cmd("MENU", HEADINGS[ui][index].encode()) + client.until()
+                    ).decode()
                 else:
                     screen = (client.cmd("UI " + ui, saved) + client.until(prompt)).decode()
                     if ui == "wwiv":
                         # WWIV may suppress the automatic menu on re-entry.
-                        screen = (client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)).decode()
+                        screen = (
+                            client.cmd("?", HEADINGS[ui][index].encode()) + client.until(prompt)
+                        ).decode()
                 title = HEADINGS[ui][index]
                 case = (ui, command, language, width)
                 if color:
@@ -67,7 +95,7 @@ def matrix(binary, root, language, width):
                     assert "\x1b" not in screen, (case, screen)
                 plain = SGR.sub("", screen)
                 assert title in plain, (case, plain)
-                menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1:]
+                menu = plain[plain.rfind("\n", 0, plain.index(title)) + 1 :]
                 assert all(cell_count(line) <= width for line in menu.splitlines()), (case, menu)
                 assert reference.setdefault(ui, menu) == menu, (case, menu, reference[ui])
                 if ui == "net-cock" and command == "ansi off":
@@ -78,10 +106,21 @@ def matrix(binary, root, language, width):
 
 def stock(binary, root):
     # Automatic resource discovery must obey the switch, independently per client.
-    with closing(Server(binary, root / "board", members=root / "members", menu=True,
-                        telnet=True, language="en", options=["--display-ansi", "--ui-policy",
-                                                            "MEMBERS", "--ui-allow", "rtbbs,mash"])) as server, \
-            closing(Client(server.port)) as first, closing(Client(server.port)) as other:
+    with (
+        closing(
+            Server(
+                binary,
+                root / "board",
+                members=root / "members",
+                menu=True,
+                telnet=True,
+                language="en",
+                options=["--display-ansi", "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mash"],
+            )
+        ) as server,
+        closing(Client(server.port)) as first,
+        closing(Client(server.port)) as other,
+    ):
         register(first, "readerone", 80)
         register(other, "readertwo", 80)
         assert b"ANSI OFF" in first.cmd("THEME ANSI OFF")

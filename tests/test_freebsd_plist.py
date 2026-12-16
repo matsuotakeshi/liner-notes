@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Match staged manual, HELP, scripts and services against pkg-plist."""
+
 from pathlib import Path
 import re
-import sys,tempfile
+import sys, tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PLIST = ROOT / "ports/comms/liner-notes/pkg-plist"
@@ -16,16 +17,21 @@ def check_help_samples(content):
     prefix = "@sample %%DATADIR%%/help/"
     recipes = {
         f"{prefix}{lang}/{topic}.txt.sample"
-        for lang in languages[1].split() for topic in topics[1].split()
+        for lang in languages[1].split()
+        for topic in topics[1].split()
     }
     sources = {
         f"{prefix}{lang}/{path.name}.sample"
-        for lang in ("ja", "en") for path in (ROOT / "help" / lang).glob("*.txt")
+        for lang in ("ja", "en")
+        for path in (ROOT / "help" / lang).glob("*.txt")
     }
     listed = {line for line in content if line.startswith(prefix)}
     for label, entries in (("install recipe", recipes), ("pkg-plist", listed)):
-        assert entries == sources, (f"FreeBSD HELP {label} mismatch",
-                                    sorted(sources - entries), sorted(entries - sources))
+        assert entries == sources, (
+            f"FreeBSD HELP {label} mismatch",
+            sorted(sources - entries),
+            sorted(entries - sources),
+        )
     return len(sources)
 
 
@@ -34,7 +40,7 @@ def check_private_state_directories(content):
     uid_file = PLIST.parent / "files/UIDs"
     accounts = [line.split(":") for line in uid_file.read_text(encoding="utf-8").splitlines()]
     for user in ("liner_notes", "liner_notes_web", "liner_notes_link"):
-        account, = [fields for fields in accounts if fields[0] == user]
+        (account,) = [fields for fields in accounts if fields[0] == user]
         assert account[8] == "/nonexistent", f"{user}: state must not be created as a passwd home"
 
     for user, option, state in (
@@ -57,46 +63,60 @@ def main():
     content = PLIST.read_text(encoding="utf-8").splitlines()
     help_count = check_help_samples(content)
     display = ROOT / "resources/default"
-    expected_display = {f"%%DATADIR%%/display/{p.relative_to(display).as_posix()}"
-                        for p in display.rglob("*.txt")}
+    expected_display = {
+        f"%%DATADIR%%/display/{p.relative_to(display).as_posix()}" for p in display.rglob("*.txt")
+    }
     actual_display = {line for line in content if "%%DATADIR%%/display/" in line}
-    assert expected_display and actual_display == expected_display, (expected_display - actual_display,
-                                                                    actual_display - expected_display)
+    assert expected_display and actual_display == expected_display, (
+        expected_display - actual_display,
+        actual_display - expected_display,
+    )
     assert not any("/display-local/" in line for line in content)
     check_private_state_directories(content)
-    assert any(line.startswith('%%LINK%%@postexec ') and
-               'install -d -m 0700 -o liner_notes_link -g liner_notes_linkctl /var/db/liner-notes-link' in line
-               for line in content), 'Missing private link-state directory setup'
-    sys.path.insert(0,str(ROOT/'scripts/manual'))
+    assert any(
+        line.startswith('%%LINK%%@postexec ')
+        and 'install -d -m 0700 -o liner_notes_link -g liner_notes_linkctl /var/db/liner-notes-link'
+        in line
+        for line in content
+    ), 'Missing private link-state directory setup'
+    sys.path.insert(0, str(ROOT / 'scripts/manual'))
     from build import build
+
     with tempfile.TemporaryDirectory(prefix='manual-plist-') as tmp:
-        book=Path(tmp)/'book';build(book)
-        expected = {f"%%PORTDOCS%%%%DOCSDIR%%/{p.relative_to(book).as_posix()}"
-                    for p in book.rglob('*') if p.is_file()}
-    expected.update({
-        f"%%DATADIR%%/scripts/{p.name}"
-        for p in (ROOT / "scripts").glob("*.py") if p.is_file()
-    })
-    for role in ('broker','isolation'):
-        name='liner_notes_door_'+role
-        template = ROOT/'ports/comms/liner-notes/files'/(name+'.in')
+        book = Path(tmp) / 'book'
+        build(book)
+        expected = {
+            f"%%PORTDOCS%%%%DOCSDIR%%/{p.relative_to(book).as_posix()}"
+            for p in book.rglob('*')
+            if p.is_file()
+        }
+    expected.update(
+        {f"%%DATADIR%%/scripts/{p.name}" for p in (ROOT / "scripts").glob("*.py") if p.is_file()}
+    )
+    for role in ('broker', 'isolation'):
+        name = 'liner_notes_door_' + role
+        template = ROOT / 'ports/comms/liner-notes/files' / (name + '.in')
         assert template.is_file()
-        sample = '%%DATADIR%%/door-services/freebsd/'+name
-        active = 'etc/rc.d/'+name
+        sample = '%%DATADIR%%/door-services/freebsd/' + name
+        active = 'etc/rc.d/' + name
         expected.add(f'@sample(root,wheel,0755) {sample} {active}')
         assert active not in content, 'The package must preserve a manually installed rc.d'
-        assert ': ${'+name+'_enable:=NO}' in template.read_text(encoding='utf-8')
-        assert not any(line.startswith(('@preexec ', '@postexec ')) and name in line
-                       for line in content), 'The package must not start the service'
+        assert ': ${' + name + '_enable:=NO}' in template.read_text(encoding='utf-8')
+        assert not any(
+            line.startswith(('@preexec ', '@postexec ')) and name in line for line in content
+        ), 'The package must not start the service'
     actual = set(content)
     missing = sorted(expected - actual)
-    extra=sorted(x for x in actual-expected if x.startswith('%%PORTDOCS%%'))
-    if extra:raise AssertionError(('Unexpected published documentation',extra))
+    extra = sorted(x for x in actual - expected if x.startswith('%%PORTDOCS%%'))
+    if extra:
+        raise AssertionError(('Unexpected published documentation', extra))
     if missing:
         for entry in missing:
             print(f"UNLISTED FreeBSD stage file: {entry}", file=sys.stderr)
         raise SystemExit(1)
-    print(f"PASS: pkg-plist covers {len(expected)} staged manual/script/service files and {help_count} HELP samples")
+    print(
+        f"PASS: pkg-plist covers {len(expected)} staged manual/script/service files and {help_count} HELP samples"
+    )
 
 
 if __name__ == "__main__":

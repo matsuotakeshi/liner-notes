@@ -1,4 +1,5 @@
 """Run the OpenSSH smoke test on a real local terminal, with bounded diagnostics."""
+
 import os
 import subprocess
 import tempfile
@@ -26,8 +27,14 @@ def pty_ping(command, timeout=12):
             assert os.isatty(slave) and termios.tcgetwinsize(slave) == (24, 80)
             # stdin/stdout are a terminal, stderr remains separately readable.
             # Avoid preexec_fn: the SSH test already has Paramiko threads.
-            child = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=errors,
-                                     start_new_session=True, env={**os.environ, 'TERM': 'xterm'})
+            child = subprocess.Popen(
+                command,
+                stdin=slave,
+                stdout=slave,
+                stderr=errors,
+                start_new_session=True,
+                env={**os.environ, 'TERM': 'xterm'},
+            )
             os.close(slave)
             slave = None
 
@@ -78,11 +85,15 @@ def pty_ping(command, timeout=12):
             os.close(master)
             errors.seek(0, os.SEEK_END)
             errors.seek(max(0, errors.tell() - 4096))
-            diagnostics = {'phase': phase, 'error': failure,
-                           'exit_before_cleanup': before_cleanup,
-                           'returncode': child.returncode if child else None,
-                           'cleanup': cleanup, 'stderr': errors.read(),
-                           'terminal_tail': output[-1500:]}
+            diagnostics = {
+                'phase': phase,
+                'error': failure,
+                'exit_before_cleanup': before_cleanup,
+                'returncode': child.returncode if child else None,
+                'cleanup': cleanup,
+                'stderr': errors.read(),
+                'terminal_tail': output[-1500:],
+            }
             print('OpenSSH PTY diagnostics:', diagnostics, flush=True)
     assert failure is None, diagnostics
     return diagnostics

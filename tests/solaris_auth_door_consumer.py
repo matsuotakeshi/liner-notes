@@ -17,7 +17,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel")
     parser.add_argument("broker")
-    parser.add_argument("--withhold", action="store_true", help="acknowledge the game without consuming the ticket")
+    parser.add_argument(
+        "--withhold", action="store_true", help="acknowledge the game without consuming the ticket"
+    )
     args = parser.parse_args()
     if sys.platform != "sunos5" or os.getuid() != 61004 or os.geteuid() != 61004:
         parser.error("The disposable Solaris consumer UID is required")
@@ -36,8 +38,13 @@ def main():
             if not re.fullmatch(rb"[0-9a-f]{64}\n", raw):
                 raise ValueError("Unexpected fixture credential frame")
             if not args.withhold:
-                lease = DoorAuthorization(args.broker, bbs="solaris-fixture", door=3,
-                                          ticket=raw[:-1].decode("ascii"), broker_uid=61003)
+                lease = DoorAuthorization(
+                    args.broker,
+                    bbs="solaris-fixture",
+                    door=3,
+                    ticket=raw[:-1].decode("ascii"),
+                    broker_uid=61003,
+                )
                 if lease.authorize(1)["member"] != 1:
                     raise ValueError("Unexpected fixture member")
                 print("LEASE LIVE", flush=True)

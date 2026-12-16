@@ -7,118 +7,192 @@
 #include <stdio.h>
 #include <string.h>
 static unsigned keep_limit;
-static int policy_ok=1;
-int vault_log_policy(Vault *v,uint32_t id,unsigned *board,unsigned *limit) {
-    (void)v;*board=id==1?0:1;*limit=keep_limit;return policy_ok;
+static int policy_ok = 1;
+int vault_log_policy(Vault *v, uint32_t id, unsigned *board, unsigned *limit) {
+    (void)v;
+    *board = id == 1 ? 0 : 1;
+    *limit = keep_limit;
+    return policy_ok;
 }
 /* Real Core and journal. Only the public vault metadata and retention policy
  * are fixtures. A zero-length file needs no fetch before completion. */
-static int readable=1;
-uint32_t vault_last_id(Vault *v) { (void)v;return 2; }
-VaultResult vault_info(Vault *v,const Principal *p,uint32_t id,VaultEntry *e) {
-    (void)v;(void)p;assert(id==2);
-    if(!readable)return VAULT_DENIED;
-    memset(e,0,sizeof(*e));e->id=id;e->sha256[0]=7;return VAULT_OK;
+static int readable = 1;
+uint32_t vault_last_id(Vault *v) {
+    (void)v;
+    return 2;
 }
-VaultResult vault_read_block(Vault *v,const Principal *p,uint32_t id,uint32_t offset,
-                             unsigned char *data,size_t capacity,size_t *got) {
-    (void)v;(void)p;(void)id;(void)offset;(void)data;(void)capacity;(void)got;
+VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *e) {
+    (void)v;
+    (void)p;
+    assert(id == 2);
+    if (!readable)
+        return VAULT_DENIED;
+    memset(e, 0, sizeof(*e));
+    e->id = id;
+    e->sha256[0] = 7;
+    return VAULT_OK;
+}
+VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
+                             unsigned char *data, size_t capacity, size_t *got) {
+    (void)v;
+    (void)p;
+    (void)id;
+    (void)offset;
+    (void)data;
+    (void)capacity;
+    (void)got;
     return VAULT_INVALID;
 }
-static void retry_completion(const char *directory,int restart_before_retry) {
-    Principal owner={.subject="member:1",.capabilities=CAP_VAULT_READ};
-    Principal other={.subject="member:2",.capabilities=CAP_VAULT_READ};
+static void retry_completion(const char *directory, int restart_before_retry) {
+    Principal owner = {.subject = "member:1", .capabilities = CAP_VAULT_READ};
+    Principal other = {.subject = "member:2", .capabilities = CAP_VAULT_READ};
     DownloadOpened ticket;
     DownloadCompleted done;
-    DownloadDigest digest={.valid=1};
+    DownloadDigest digest = {.valid = 1};
     assert(downloads_open(directory));
-    uint64_t before=downloads_count(2);
-    assert(download_core_open(NULL,&owner,2,DOWNLOAD_LINE,&ticket)==DOWNLOAD_OK);
-    memcpy(digest.bytes,ticket.sha256,sizeof(digest.bytes));
-    policy_ok=0;
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_STORAGE && !done.file);
-    assert(downloads_count(2)==before+1);
-    assert(download_core_finish(NULL,&other,ticket.token,&digest,&done)==DOWNLOAD_TICKET);
-    readable=0;
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_DENIED);
-    readable=1;
+    uint64_t before = downloads_count(2);
+    assert(download_core_open(NULL, &owner, 2, DOWNLOAD_LINE, &ticket) == DOWNLOAD_OK);
+    memcpy(digest.bytes, ticket.sha256, sizeof(digest.bytes));
+    policy_ok = 0;
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_STORAGE &&
+           !done.file);
+    assert(downloads_count(2) == before + 1);
+    assert(download_core_finish(NULL, &other, ticket.token, &digest, &done) == DOWNLOAD_TICKET);
+    readable = 0;
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_DENIED);
+    readable = 1;
     digest.bytes[0]++;
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_INVALID);
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_INVALID);
     digest.bytes[0]--;
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_STORAGE && !done.file);
-    assert(downloads_count(2)==before+1);
-    policy_ok=1;
-    if(restart_before_retry) { downloads_close();assert(downloads_open(directory)); }
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_OK && done.file==2);
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_OK && done.file==2);
-    assert(downloads_count(2)==before+1);
-    downloads_close();assert(downloads_open(directory));
-    assert(download_core_finish(NULL,&owner,ticket.token,&digest,&done)==DOWNLOAD_OK && done.file==2);
-    unsigned matches=0;
-    for(size_t i=0;i<download_repository_count();i++) {
-        DownloadReceipt row;assert(download_repository_get(i,&row));
-        if(!strcmp(row.token,ticket.token))matches++;
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_STORAGE &&
+           !done.file);
+    assert(downloads_count(2) == before + 1);
+    policy_ok = 1;
+    if (restart_before_retry) {
+        downloads_close();
+        assert(downloads_open(directory));
     }
-    assert(matches==1 && downloads_count(2)==before+1);
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_OK &&
+           done.file == 2);
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_OK &&
+           done.file == 2);
+    assert(downloads_count(2) == before + 1);
+    downloads_close();
+    assert(downloads_open(directory));
+    assert(download_core_finish(NULL, &owner, ticket.token, &digest, &done) == DOWNLOAD_OK &&
+           done.file == 2);
+    unsigned matches = 0;
+    for (size_t i = 0; i < download_repository_count(); i++) {
+        DownloadReceipt row;
+        assert(download_repository_get(i, &row));
+        if (!strcmp(row.token, ticket.token))
+            matches++;
+    }
+    assert(matches == 1 && downloads_count(2) == before + 1);
     downloads_close();
 }
 
-static DownloadReceipt receipt(unsigned number,uint32_t file,const char *protocol) {
-    DownloadReceipt r={0};r.file=file;r.size=123;strcpy(r.subject,"member:1");
-    snprintf(r.token,sizeof(r.token),"%032x",number);strcpy(r.protocol,protocol);return r;
+static DownloadReceipt receipt(unsigned number, uint32_t file, const char *protocol) {
+    DownloadReceipt r = {0};
+    r.file = file;
+    r.size = 123;
+    strcpy(r.subject, "member:1");
+    snprintf(r.token, sizeof(r.token), "%032x", number);
+    strcpy(r.protocol, protocol);
+    return r;
 }
-int main(int argc,char **argv) {
-    assert(argc==2 || argc==3);
+int main(int argc, char **argv) {
+    assert(argc == 2 || argc == 3);
 #ifndef _WIN32
-    if(argc==3)assert(storage_init(argv[2]));
+    if (argc == 3)
+        assert(storage_init(argv[2]));
 #endif
-    char path[4096];assert(snprintf(path,sizeof(path),"%s/downloads.dat",argv[1])>0);
+    char path[4096];
+    assert(snprintf(path, sizeof(path), "%s/downloads.dat", argv[1]) > 0);
     /* Real legacy D row, before transfer protocol was recorded. */
-    Durable old={-1,0,0};assert(dj_open(&old,path,"LNDOWN01",NULL,NULL));
-    DurableRow legacy={0};legacy.kind='D';legacy.target=1;
-    strcpy(legacy.text,"member:1 00000000000000000000000000000001 123");
-    assert(dj_append(&old,&legacy));dj_close(&old);
+    Durable old = {-1, 0, 0};
+    assert(dj_open(&old, path, "LNDOWN01", NULL, NULL));
+    DurableRow legacy = {0};
+    legacy.kind = 'D';
+    legacy.target = 1;
+    strcpy(legacy.text, "member:1 00000000000000000000000000000001 123");
+    assert(dj_append(&old, &legacy));
+    dj_close(&old);
     assert(download_repository_open(argv[1]) && download_repository_ready());
-    DownloadReceipt row;assert(download_repository_get(0,&row));
-    assert(!strcmp(row.protocol,"UNKNOWN") && row.file==1 && downloads_count(1)==1);
-    const char *protocols[]={"LINE","ZMODEM","XMODEM","YMODEM","YMODEM-G","MLINK","TEXT","XMODEM-SUM","XMODEM-1K"};
-    for(unsigned i=0;i<9;i++) { row=receipt(i+2,1,protocols[i]);assert(download_repository_append(&row) && downloads_prune(NULL)); }
-    row=receipt(11,2,"LINE");assert(download_repository_append(&row) && downloads_prune(NULL));
-    assert(download_repository_count()==11 && downloads_count(1)==10 && downloads_count(2)==1);
-    download_repository_close();assert(!download_repository_ready());
+    DownloadReceipt row;
+    assert(download_repository_get(0, &row));
+    assert(!strcmp(row.protocol, "UNKNOWN") && row.file == 1 && downloads_count(1) == 1);
+    const char *protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
+                               "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    for (unsigned i = 0; i < 9; i++) {
+        row = receipt(i + 2, 1, protocols[i]);
+        assert(download_repository_append(&row) && downloads_prune(NULL));
+    }
+    row = receipt(11, 2, "LINE");
+    assert(download_repository_append(&row) && downloads_prune(NULL));
+    assert(download_repository_count() == 11 && downloads_count(1) == 10 &&
+           downloads_count(2) == 1);
+    download_repository_close();
+    assert(!download_repository_ready());
     assert(download_repository_open(argv[1]));
-    for(unsigned i=0;i<9;i++) { assert(download_repository_get(i+1,&row));assert(!strcmp(row.protocol,protocols[i])); }
-    assert(downloads_count(1)==10 && downloads_count(2)==1);
+    for (unsigned i = 0; i < 9; i++) {
+        assert(download_repository_get(i + 1, &row));
+        assert(!strcmp(row.protocol, protocols[i]));
+    }
+    assert(downloads_count(1) == 10 && downloads_count(2) == 1);
     puts("PASS: legacy D/new d journal replay, all protocols, cumulative totals and restart");
 
-    keep_limit=2;assert(downloads_prune(NULL));
-    assert(download_repository_count()==3 && downloads_count(1)==10 && downloads_count(2)==1);
-    assert(download_repository_get(0,&row) && !strcmp(row.protocol,"XMODEM-SUM"));
-    assert(download_repository_get(1,&row) && !strcmp(row.protocol,"XMODEM-1K"));
-    assert(download_repository_get(2,&row) && row.file==2);
+    keep_limit = 2;
+    assert(downloads_prune(NULL));
+    assert(download_repository_count() == 3 && downloads_count(1) == 10 && downloads_count(2) == 1);
+    assert(download_repository_get(0, &row) && !strcmp(row.protocol, "XMODEM-SUM"));
+    assert(download_repository_get(1, &row) && !strcmp(row.protocol, "XMODEM-1K"));
+    assert(download_repository_get(2, &row) && row.file == 2);
     download_repository_close();
 #ifndef _WIN32
-    if(argc==3) { storage_shutdown();assert(storage_init(argv[2])); }
+    if (argc == 3) {
+        storage_shutdown();
+        assert(storage_init(argv[2]));
+    }
 #endif
     assert(download_repository_open(argv[1]));
-    assert(download_repository_count()==3 && downloads_count(1)==10 && downloads_count(2)==1);
-    assert(downloads_prune(NULL));assert(download_repository_count()==3);
-    puts("PASS: actual retention replacement, S summaries, per-board windows, cumulative totals after reopen");
+    assert(download_repository_count() == 3 && downloads_count(1) == 10 && downloads_count(2) == 1);
+    assert(downloads_prune(NULL));
+    assert(download_repository_count() == 3);
+    puts(
+        "PASS: actual retention replacement, S summaries, per-board windows, cumulative totals after reopen");
 
     /* Preserve the existing partial-commit boundary. A failed prune can follow
      * a durable receipt. It is not a rollback and must not be reported as one. */
-    policy_ok=0;row=receipt(12,2,"TEXT");assert(download_repository_append(&row));assert(!downloads_prune(NULL));
-    assert(downloads_count(2)==2);download_repository_close();policy_ok=1;
-    assert(download_repository_open(argv[1]));assert(downloads_count(2)==2);download_repository_close();
-    retry_completion(argv[1],0);
-    retry_completion(argv[1],1);
+    policy_ok = 0;
+    row = receipt(12, 2, "TEXT");
+    assert(download_repository_append(&row));
+    assert(!downloads_prune(NULL));
+    assert(downloads_count(2) == 2);
+    download_repository_close();
+    policy_ok = 1;
+    assert(download_repository_open(argv[1]));
+    assert(downloads_count(2) == 2);
+    download_repository_close();
+    retry_completion(argv[1], 0);
+    retry_completion(argv[1], 1);
     puts("PASS: failed retention, live retry, restart and replay count the same receipt once");
-    int fd=DJ_OPEN(path);assert(fd>=0);long long before=(long long)DJ_SEEK(fd,0,SEEK_END);assert(before>8);
-    assert(DJ_WRITE(fd,"bad",3)==3);assert(!DJ_SYNC(fd));assert(!DJ_CLOSE(fd));
-    assert(!download_repository_open(argv[1]));download_repository_close();
-    fd=DJ_OPEN(path);assert(fd>=0 && (long long)DJ_SEEK(fd,0,SEEK_END)==before+3);assert(!DJ_CLOSE(fd));
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0);
+    long long before = (long long)DJ_SEEK(fd, 0, SEEK_END);
+    assert(before > 8);
+    assert(DJ_WRITE(fd, "bad", 3) == 3);
+    assert(!DJ_SYNC(fd));
+    assert(!DJ_CLOSE(fd));
+    assert(!download_repository_open(argv[1]));
+    download_repository_close();
+    fd = DJ_OPEN(path);
+    assert(fd >= 0 && (long long)DJ_SEEK(fd, 0, SEEK_END) == before + 3);
+    assert(!DJ_CLOSE(fd));
 #ifndef _WIN32
     storage_shutdown();
 #endif
-    puts("PASS: failed prune after committed receipt, restart consistency and damaged-tail refusal without truncation");return 0;
+    puts(
+        "PASS: failed prune after committed receipt, restart consistency and damaged-tail refusal without truncation");
+    return 0;
 }

@@ -1,4 +1,5 @@
 """WWIV PDS over a real Telnet connection and the existing lrzsz helper."""
+
 from contextlib import closing
 from pathlib import Path
 import re
@@ -30,8 +31,20 @@ def run(binary, vaultctl, receiver, sender):
         helper = root / "helper"
         repository = Path(__file__).resolve().parents[1]
         script = repository / "scripts/zmodem_host.py"
-        command = shlex.join([sys.executable, str(script), "--receiver", str(receiver),
-                              "--sender", str(sender), "--spool-root", str(spool), "--timeout", "5"])
+        command = shlex.join(
+            [
+                sys.executable,
+                str(script),
+                "--receiver",
+                str(receiver),
+                "--sender",
+                str(sender),
+                "--spool-root",
+                str(spool),
+                "--timeout",
+                "5",
+            ]
+        )
         helper.write_text(f'#!/bin/sh\nexec {command} -- "$@"\n', encoding="utf-8")
         helper.chmod(0o700)
 
@@ -39,9 +52,19 @@ def run(binary, vaultctl, receiver, sender):
             with closing(Raw(seed.port)) as raw:
                 auth(raw, "wwiver", True)
 
-        with closing(Server(str(binary), notes, members=members, vault=vault, zhelper=helper,
-                            telnet=True, menu=True, language="en",
-                            options=[*OPTIONS, "--display-dir", str(repository / "resources/default")])) as server:
+        with closing(
+            Server(
+                str(binary),
+                notes,
+                members=members,
+                vault=vault,
+                zhelper=helper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=[*OPTIONS, "--display-dir", str(repository / "resources/default")],
+            )
+        ) as server:
             with closing(Client(server.port)) as client:
                 login(client, "wwiver")
                 client.cmd("T", PDS)
@@ -59,7 +82,9 @@ def run(binary, vaultctl, receiver, sender):
                 ident = int(match[1])
                 client.cmd("D " + str(ident), b"Protocol (or Q)> ")
                 client.cmd("Z", b"1 GiB.\r\n")
-                code, out, error = transfer(client, str(receiver), ["--restricted"], target, prompt=PDS)
+                code, out, error = transfer(
+                    client, str(receiver), ["--restricted"], target, prompt=PDS
+                )
                 assert code == 0 and b"Transfer complete:" in out, (code, out, error)
                 assert (target / name).read_bytes() == payload
                 (target / name).unlink()
@@ -75,13 +100,16 @@ def run(binary, vaultctl, receiver, sender):
                 assert b"pending" in client.cmd("L", BATCH)
 
                 client.cmd("O", b"16 GiB total.\r\n")
-                code, out, error = transfer(client, str(receiver), ["--restricted"], target,
-                                            prompt=b"Transfer complete:")
+                code, out, error = transfer(
+                    client, str(receiver), ["--restricted"], target, prompt=b"Transfer complete:"
+                )
                 assert code == 0 and (target / name).read_bytes() == payload, (code, out, error)
                 assert (target / extra).read_bytes() == (source / extra).read_bytes()
                 while client.sock.recv(8192):
                     pass  # The socket timeout bounds the wait for the expected disconnect.
-    print("PASS WWIV PDS real ZMODEM upload/download, cancelled batch, batch bytes and success-only disconnect")
+    print(
+        "PASS WWIV PDS real ZMODEM upload/download, cancelled batch, batch bytes and success-only disconnect"
+    )
 
 
 if __name__ == "__main__":

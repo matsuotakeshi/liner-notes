@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fetch the published v0.76.4 policy RPM for the disposable upgrade test."""
+
 import argparse
 import hashlib
 from pathlib import Path

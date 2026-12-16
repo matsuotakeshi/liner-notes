@@ -1,4 +1,5 @@
 """WANI-BBS on the shared Telnet listener and SQLite store."""
+
 from contextlib import ExitStack, closing
 from pathlib import Path
 import re
@@ -18,8 +19,14 @@ INDEX = b"/board/1 index> "
 PAGES = b"/board/1 pages> "
 READ = b"/board/1 read> "
 EDITOR = b"Editor> "
-PROFILE = ["--ui-default", "wani-bbs", "--ui-policy", "MEMBERS",
-           "--ui-allow", "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs"]
+PROFILE = [
+    "--ui-default",
+    "wani-bbs",
+    "--ui-policy",
+    "MEMBERS",
+    "--ui-allow",
+    "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs",
+]
 
 
 def post(client, title, body, prompt, command="w"):
@@ -37,8 +44,10 @@ def run(binary):
         root = Path(tmp)
         notes, members = root / "notes", root / "members"
         catalog, admins = root / "catalog", root / "admins"
-        catalog.write_text("1|0|all|member|Workshop\n2|1|g1|g1|Private\n3|0|all|member|Library\n"
-                           "4|1|all|member|Shared board\n")
+        catalog.write_text(
+            "1|0|all|member|Workshop\n2|1|g1|g1|Private\n3|0|all|member|Library\n"
+            "4|1|all|member|Shared board\n"
+        )
         db = ["--database-structured", str(root / "data.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for name in ("alice", "bob"):
@@ -51,9 +60,17 @@ def run(binary):
         doors.write_text(f"1|0|30|{game}|{root}|WANI fixture\n")
 
         def start():
-            return Server(binary, notes, members=members, catalog=catalog, admins=admins,
-                          telnet=True, menu=True, language="en",
-                          options=db + PROFILE + ["--doors", str(doors)])
+            return Server(
+                binary,
+                notes,
+                members=members,
+                catalog=catalog,
+                admins=admins,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=db + PROFILE + ["--doors", str(doors)],
+            )
 
         def login(stack, server, name):
             client = stack.enter_context(closing(Client(server.port)))
@@ -67,7 +84,11 @@ def run(binary):
             server = stack.enter_context(closing(start()))
             alice, bob = (login(stack, server, name) for name in ("alice", "bob"))
             board_list = alice.cmd("b", b"/board> ")
-            assert b"Workshop" in board_list and b"Library" in board_list and b"Private" not in board_list
+            assert (
+                b"Workshop" in board_list
+                and b"Library" in board_list
+                and b"Private" not in board_list
+            )
             assert b"Shared board" not in board_list, board_list
             parent = alice.cmd("1", BOARD)
             assert re.search(rb"(?m)^\s*b\s+Child boards\b", parent), parent
@@ -158,7 +179,9 @@ def run(binary):
             alice.cmd("layout 1 mnotes", BOARD)
             assert b"Note #2" in alice.cmd("l", INDEX)
             assert b"without pages" in alice.cmd("2", READ)
-    print("PASS WANI-BBS directory, flat and multi-notes, MMM interoperability, Topic, Door and restart")
+    print(
+        "PASS WANI-BBS directory, flat and multi-notes, MMM interoperability, Topic, Door and restart"
+    )
 
 
 def traversal(binary):
@@ -176,8 +199,20 @@ def traversal(binary):
                     auth(client, name, True)
         admins = root / "admins"
         admins.write_text("1\n", encoding="ascii")
-        server = stack.enter_context(closing(Server(
-            binary, root / "notes", **opts, admins=admins, telnet=True, menu=True, language="en", options=db + PROFILE)))
+        server = stack.enter_context(
+            closing(
+                Server(
+                    binary,
+                    root / "notes",
+                    **opts,
+                    admins=admins,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=db + PROFILE,
+                )
+            )
+        )
 
         def login(name):
             client = stack.enter_context(closing(Client(server.port)))
@@ -257,16 +292,33 @@ def vault_roundtrip(binary):
         payload.write_bytes(data)
         vaultctl = binary.with_name("vaultctl")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import", vault, payload, "WANI.TXT", "program description"],
-                       check=True, capture_output=True)
-        helper.write_text("#!/bin/sh\nprintf 'HELPER %s %s\\n' \"$1\" \"$2\"\nprintf 'DONE OK 1 "
-                          + str(len(data)) + "\\n' >&3\n")
+        subprocess.run(
+            [vaultctl, "import", vault, payload, "WANI.TXT", "program description"],
+            check=True,
+            capture_output=True,
+        )
+        helper.write_text(
+            "#!/bin/sh\nprintf 'HELPER %s %s\\n' \"$1\" \"$2\"\nprintf 'DONE OK 1 "
+            + str(len(data))
+            + "\\n' >&3\n"
+        )
         helper.chmod(0o700)
         with closing(Server(str(binary), root / "notes", members=root / "members")) as active:
             with closing(Raw(active.port)) as raw:
                 auth(raw, "reader", True)
-        with closing(Server(str(binary), root / "notes", members=root / "members", vault=vault, zhelper=helper,
-                            telnet=True, menu=True, language="en", options=PROFILE)) as active:
+        with closing(
+            Server(
+                str(binary),
+                root / "notes",
+                members=root / "members",
+                vault=vault,
+                zhelper=helper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=PROFILE,
+            )
+        ) as active:
             with closing(Client(active.port)) as client:
                 client.until(b"Login> ")
                 client.cmd("login reader", b"Password> ")

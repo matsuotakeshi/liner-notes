@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Build and accept the distributable SELinux RPM on the designated Rocky 10.2 guest."""
+
 import argparse
 import base64
 from contextlib import contextmanager
@@ -23,11 +24,16 @@ PP = Path('/usr/share/selinux/packages/liner_notes.pp')
 LABEL_TOOL = Path('/usr/sbin/liner-notes-selinux')
 LICENSE_DIR = Path('/usr/share/licenses') / NAME
 # Both scriptlet generations may restore the labels of these installed entrypoints.
-ENTRYPOINTS = (Path('/usr/sbin/liner-notes'), Path('/usr/sbin/liner-notes-web'),
-               *(Path('/usr/bin') / ('liner-notes-' + s) for s in
-                 ('link', 'admin', 'memberctl', 'vaultctl', 'dbconvert', 'zmodem')),
-               *(Path('/usr/libexec/liner-notes') / s for s in ('door-broker', 'door-isolation')))
-PAYLOAD_PATHS = {PP, LABEL_TOOL, LICENSE_DIR, LICENSE_DIR/'LICENSE'}
+ENTRYPOINTS = (
+    Path('/usr/sbin/liner-notes'),
+    Path('/usr/sbin/liner-notes-web'),
+    *(
+        Path('/usr/bin') / ('liner-notes-' + s)
+        for s in ('link', 'admin', 'memberctl', 'vaultctl', 'dbconvert', 'zmodem')
+    ),
+    *(Path('/usr/libexec/liner-notes') / s for s in ('door-broker', 'door-isolation')),
+)
+PAYLOAD_PATHS = {PP, LABEL_TOOL, LICENSE_DIR, LICENSE_DIR / 'LICENSE'}
 LIMIT = 2 * 1024 * 1024
 RPM = '/usr/bin/rpm'
 MODULE = '/usr/sbin/semodule'
@@ -42,12 +48,20 @@ class RpmScriptletError(RuntimeError):
 def run_policy_rpm(environment, *args):
     # RPM 4 can return zero after %post or %postun fails. Its scriptlet
     # diagnostics use the caller's locale; check both output streams in C.
-    result = subprocess.run([RPM, *args], capture_output=True,
-                            encoding='utf-8', errors='replace', timeout=300,
-                            env={**environment, 'LC_ALL': 'C'})
+    result = subprocess.run(
+        [RPM, *args],
+        capture_output=True,
+        encoding='utf-8',
+        errors='replace',
+        timeout=300,
+        env={**environment, 'LC_ALL': 'C'},
+    )
     result.check_returncode()
-    if re.search(r'\bscriptlet failed\b|\bfailed to exec(?:ute)? scriptlet\b',
-                 result.stderr + '\n' + result.stdout, re.IGNORECASE):
+    if re.search(
+        r'\bscriptlet failed\b|\bfailed to exec(?:ute)? scriptlet\b',
+        result.stderr + '\n' + result.stdout,
+        re.IGNORECASE,
+    ):
         raise RpmScriptletError('RPM reported a failed scriptlet during ' + args[0])
 
 
@@ -68,8 +82,11 @@ def sha256(path):
 
 
 def policy_modules(api):
-    return [line.split() for line in api.installed_modules().splitlines()
-            if len(line.split()) >= 2 and line.split()[1] == 'liner_notes']
+    return [
+        line.split()
+        for line in api.installed_modules().splitlines()
+        if len(line.split()) >= 2 and line.split()[1] == 'liner_notes'
+    ]
 
 
 def installed(api):
@@ -102,10 +119,19 @@ class Entrypoint(NamedTuple):
 def fingerprint(path):
     """Contents and metadata of a root-owned, non-writable packaged entrypoint."""
     info = path.lstat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o6022):
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o6022:
         raise ValueError('Unsafe canonical Liner Notes entrypoint: ' + str(path))
-    return Entrypoint(info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
-                      info.st_mtime_ns, info.st_size, os.getxattr(path, 'security.selinux'), sha256(path))
+    return Entrypoint(
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_uid,
+        info.st_gid,
+        info.st_mtime_ns,
+        info.st_size,
+        os.getxattr(path, 'security.selinux'),
+        sha256(path),
+    )
 
 
 def original_entrypoints(api):
@@ -114,7 +140,11 @@ def original_entrypoints(api):
         if not os.path.lexists(path):
             continue
         owners = api.command(RPM, '-qf', '--qf', '%{NAME}\n', path).stdout.splitlines()
-        if len(owners) != 1 or owners[0] not in {'liner-notes', 'liner-notes-web', 'liner-notes-link'}:
+        if len(owners) != 1 or owners[0] not in {
+            'liner-notes',
+            'liner-notes-web',
+            'liner-notes-link',
+        }:
             raise ValueError('Unknown owner of canonical entrypoint: ' + str(path))
         existing[path] = fingerprint(path)
     return existing
@@ -128,7 +158,7 @@ def protected_entrypoints(api, work):
     new_namespace = False
     libc = ctypes.CDLL(None, use_errno=True)
     clone_newns = 0x00020000
-    copies = work/'entrypoint-masks'
+    copies = work / 'entrypoint-masks'
     try:
         if libc.unshare(clone_newns) != 0:
             raise OSError(ctypes.get_errno(), 'Cannot isolate the RPM scriptlet mount namespace')
@@ -138,7 +168,7 @@ def protected_entrypoints(api, work):
         for index, (path, before) in enumerate(originals.items()):
             if fingerprint(path) != before:
                 raise ValueError('Canonical entrypoint changed before masking')
-            copy = copies/str(index)
+            copy = copies / str(index)
             shutil.copyfile(path, copy)
             os.chown(copy, before.uid, before.gid)
             copy.chmod(stat.S_IMODE(before.mode))
@@ -147,7 +177,10 @@ def protected_entrypoints(api, work):
                 raise ValueError('Private entrypoint copy differs')
             api.command('/usr/bin/mount', '--bind', copy, path)
             masked = path.stat()
-            if not path.samefile(copy) or (masked.st_dev, masked.st_ino) == (before.device, before.inode):
+            if not path.samefile(copy) or (masked.st_dev, masked.st_ino) == (
+                before.device,
+                before.inode,
+            ):
                 raise ValueError('Private entrypoint mount was not established')
         yield
     finally:
@@ -164,11 +197,16 @@ def protected_entrypoints(api, work):
 
 
 def baseline(api):
-    os_release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines()
-                      if '=' in line)
-    if (os_release.get('ID', '').strip('"') != 'rocky' or
-            os_release.get('VERSION_ID', '').strip('"') != '10.2' or
-            '10.0.0.51' not in api.command('/usr/bin/hostname', '-I').stdout.split()):
+    os_release = dict(
+        line.split('=', 1)
+        for line in Path('/etc/os-release').read_text().splitlines()
+        if '=' in line
+    )
+    if (
+        os_release.get('ID', '').strip('"') != 'rocky'
+        or os_release.get('VERSION_ID', '').strip('"') != '10.2'
+        or '10.0.0.51' not in api.command('/usr/bin/hostname', '-I').stdout.split()
+    ):
         raise ValueError('Designated Rocky 10.2 build guest required')
     for role in ('targeted', 'devel'):
         package = 'selinux-policy-' + role
@@ -179,22 +217,31 @@ def baseline(api):
 
 
 def build(api, source, work):
-    policy = source/'linux/selinux'
-    top = work/'rpmbuild'
+    policy = source / 'linux/selinux'
+    top = work / 'rpmbuild'
     for sub in ('BUILD', 'BUILDROOT', 'RPMS', 'SOURCES', 'SPECS', 'SRPMS'):
-        (top/sub).mkdir(parents=True)
+        (top / sub).mkdir(parents=True)
     for item in ('liner_notes.te', 'liner_notes.fc', 'selinux_labels.py'):
-        shutil.copyfile(policy/item, top/'SOURCES'/item)
-    shutil.copyfile(source/'LICENSE', top/'SOURCES/LICENSE')
-    api.command('/usr/bin/rpmbuild', '-bb', '--define', '_topdir ' + str(top),
-                str(policy/'liner-notes-selinux.spec'), timeout=450)
-    rpm, = (top/'RPMS').glob('*/*.rpm')
+        shutil.copyfile(policy / item, top / 'SOURCES' / item)
+    shutil.copyfile(source / 'LICENSE', top / 'SOURCES/LICENSE')
+    api.command(
+        '/usr/bin/rpmbuild',
+        '-bb',
+        '--define',
+        '_topdir ' + str(top),
+        str(policy / 'liner-notes-selinux.spec'),
+        timeout=450,
+    )
+    (rpm,) = (top / 'RPMS').glob('*/*.rpm')
     if rpm.is_symlink() or not 0 < rpm.stat().st_size <= LIMIT:
         raise ValueError('Unexpected candidate RPM file')
     version = api.command(RPM, '-qp', '--qf', '%{VERSION}-%{RELEASE}', rpm).stdout
     identity = api.command(RPM, '-qp', '--qf', NEVRA, rpm).stdout
-    if (not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+-[0-9]+\.el10', version)
-            or identity != f'{NAME}-{version}.noarch' or rpm.name != identity+'.rpm'):
+    if (
+        not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+-[0-9]+\.el10', version)
+        or identity != f'{NAME}-{version}.noarch'
+        or rpm.name != identity + '.rpm'
+    ):
         raise ValueError('Unexpected candidate package identity')
     if api.command(RPM, '-qp', '--qf', '%{FILEDIGESTALGO}', rpm).stdout != '8':
         raise ValueError('SHA-256 RPM file digests required')
@@ -209,7 +256,9 @@ def build(api, source, work):
         if path in records or path not in PAYLOAD_PATHS:
             raise ValueError('Unexpected RPM payload path')
         records[path] = digest
-    if not {PP, LABEL_TOOL, LICENSE_DIR/'LICENSE'} <= records.keys() or not re.fullmatch('[0-9a-f]{64}',records[PP]):
+    if not {PP, LABEL_TOOL, LICENSE_DIR / 'LICENSE'} <= records.keys() or not re.fullmatch(
+        '[0-9a-f]{64}', records[PP]
+    ):
         raise ValueError('Incomplete candidate RPM payload')
     return rpm, version, identity, records[PP]
 
@@ -219,7 +268,7 @@ def loaded_digest(api, work):
         raise ValueError('Expected exactly one active HLL module at priority 200')
     with tempfile.TemporaryDirectory(dir=work) as export:
         api.command(MODULE, '-X', '200', '--hll', '--extract', 'liner_notes', cwd=export)
-        return sha256(Path(export)/'liner_notes.pp')
+        return sha256(Path(export) / 'liner_notes.pp')
 
 
 def verify_rpm_header(api, rpm):
@@ -230,9 +279,16 @@ def verify_rpm_header(api, rpm):
 
 
 def verify_installed(api, work, rpm, identity, pp_digest):
-    if (installed(api) != {identity} or PP.is_symlink() or not PP.is_file()
-            or sha256(PP) != pp_digest or loaded_digest(api, work) != pp_digest):
-        raise ValueError('Installed RPM, on-disk policy or active module differs from the candidate')
+    if (
+        installed(api) != {identity}
+        or PP.is_symlink()
+        or not PP.is_file()
+        or sha256(PP) != pp_digest
+        or loaded_digest(api, work) != pp_digest
+    ):
+        raise ValueError(
+            'Installed RPM, on-disk policy or active module differs from the candidate'
+        )
     verify_rpm_header(api, rpm)
     api.command(RPM, '-V', NAME)
     if api.command('/usr/sbin/getenforce').stdout.strip() != 'Enforcing':
@@ -270,12 +326,24 @@ def cleanup(api, work, rpm, identity, pp_digest):
 
 
 def service_checks(api, source, work):
-    log = work/'acceptance.log'
+    log = work / 'acceptance.log'
     try:
         with log.open('x', encoding='utf8') as stream:
-            subprocess.run(['/usr/bin/python3', '-I', str(source/'ci/selinux_native.py'),
-                            '--designated-ci-vm'], check=True, cwd=source, env=api.ENV, timeout=1200,
-                           stdout=stream, stderr=subprocess.STDOUT, text=True)
+            subprocess.run(
+                [
+                    '/usr/bin/python3',
+                    '-I',
+                    str(source / 'ci/selinux_native.py'),
+                    '--designated-ci-vm',
+                ],
+                check=True,
+                cwd=source,
+                env=api.ENV,
+                timeout=1200,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
     finally:
         if log.exists():
             print(log.read_text(encoding='utf8', errors='replace'), flush=True)
@@ -292,16 +360,25 @@ def checked_workloads(log):
     if len(reports) != 1:
         raise ValueError('Expected one real Enforcing workload report')
     entries = reports[0]
-    required = {'bbs': ('Telnet/articles/mail/SQLite restart',), 'web': ('HTTP login/article','original-data MAC denial'),
-                'ssh': ('password/key','exec denial','key-label MAC denial'),
-                'link': ('signed TLS import/export',), 'transfer': ('real ZMODEM upload/download byte equality',),
-                'admin': ('logical backup','structured restore'), 'door': ('PTY/normal/abnormal/disconnect/MAC denial',),
-                'door_broker': ('Enforcing identity/lifecycle/revocation/PTY/persistence/crash refusal',)}
+    required = {
+        'bbs': ('Telnet/articles/mail/SQLite restart',),
+        'web': ('HTTP login/article', 'original-data MAC denial'),
+        'ssh': ('password/key', 'exec denial', 'key-label MAC denial'),
+        'link': ('signed TLS import/export',),
+        'transfer': ('real ZMODEM upload/download byte equality',),
+        'admin': ('logical backup', 'structured restore'),
+        'door': ('PTY/normal/abnormal/disconnect/MAC denial',),
+        'door_broker': ('Enforcing identity/lifecycle/revocation/PTY/persistence/crash refusal',),
+    }
     for key, phrases in required.items():
-        if not any(isinstance(row.get(key), str) and all(p in row[key] for p in phrases) for row in entries):
+        if not any(
+            isinstance(row.get(key), str) and all(p in row[key] for p in phrases) for row in entries
+        ):
             raise ValueError('Missing Enforcing workload proof: ' + key)
-    return {'allow_checks':['bbs','ssh','web','link','transfer','backup-restore','door-broker'],
-            'deny_checks':['web-bbs-data','door-bbs-data','door-ssh-key','ssh-exec']}
+    return {
+        'allow_checks': ['bbs', 'ssh', 'web', 'link', 'transfer', 'backup-restore', 'door-broker'],
+        'deny_checks': ['web-bbs-data', 'door-bbs-data', 'door-ssh-key', 'ssh-exec'],
+    }
 
 
 def accept(api, sha, source, work, rpm, identity, pp_digest):
@@ -322,8 +399,15 @@ def accept(api, sha, source, work, rpm, identity, pp_digest):
         clean_target(api)
     finally:
         cleanup(api, work, rpm, identity, pp_digest)
-    return {**checks, 'rpm_sha256':tested_rpm, 'fresh_install':True, 'rpm_reinstall':True,
-            'rpm_removed':True, 'enforcing':True, 'acceptance':'success'}
+    return {
+        **checks,
+        'rpm_sha256': tested_rpm,
+        'fresh_install': True,
+        'rpm_reinstall': True,
+        'rpm_removed': True,
+        'enforcing': True,
+        'acceptance': 'success',
+    }
 
 
 def main():
@@ -342,38 +426,60 @@ def main():
         raise ValueError('Only current reviewed main is accepted')
     import fcntl
     import pwd
+
     account = pwd.getpwnam('liner_notes_ci')
     caller = pwd.getpwnam('ci-test')
-    api.validate_account(account, caller, os.getgrouplist(account.pw_name, account.pw_gid),
-                         os.getgrouplist(caller.pw_name, caller.pw_gid))
+    api.validate_account(
+        account,
+        caller,
+        os.getgrouplist(account.pw_name, account.pw_gid),
+        os.getgrouplist(caller.pw_name, caller.pw_gid),
+    )
     api.safe_base()
-    with (api.BASE/'lock').open('a') as lock:
+    with (api.BASE / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         clean_target(api)
-        for path in ('/usr/bin/rpmbuild', '/usr/share/selinux/devel/Makefile', '/usr/bin/gcc', '/usr/bin/make'):
+        for path in (
+            '/usr/bin/rpmbuild',
+            '/usr/share/selinux/devel/Makefile',
+            '/usr/bin/gcc',
+            '/usr/bin/make',
+        ):
             if not Path(path).is_file():
                 raise ValueError('Missing build prerequisite: ' + path)
-        for variants in (('lrz','rz'),('lsz','sz')):
+        for variants in (('lrz', 'rz'), ('lsz', 'sz')):
             if not any(shutil.which(name, path=api.ENV['PATH']) for name in variants):
                 raise ValueError('Real lrzsz required')
         api.command('/usr/bin/python3', '-I', '-c', 'import aiohttp,cryptography')
         work = Path(tempfile.mkdtemp(prefix=sha[:12] + '-', dir=api.BASE))
-        source = work/'source'
+        source = work / 'source'
         source.mkdir(mode=0o700)
-        content = api.get(f'https://codeload.github.com/{api.REPOSITORY}/tar.gz/{sha}',128*1024*1024)
+        content = api.get(
+            f'https://codeload.github.com/{api.REPOSITORY}/tar.gz/{sha}', 128 * 1024 * 1024
+        )
         api.extract(content, source, sha)
-        if (sha256(Path(__file__)) != sha256(source/'ci/selinux_rpm_root.py')
-                or sha256(ACQUISITION) != sha256(source/'ci/selinux_root.py')):
+        if sha256(Path(__file__)) != sha256(source / 'ci/selinux_rpm_root.py') or sha256(
+            ACQUISITION
+        ) != sha256(source / 'ci/selinux_root.py'):
             raise ValueError('Installed helpers differ from the reviewed commit')
-        print(api.command('/usr/bin/make','-j2','all',cwd=source,timeout=600).stdout,flush=True)
+        print(
+            api.command('/usr/bin/make', '-j2', 'all', cwd=source, timeout=600).stdout, flush=True
+        )
         rpm, version, identity, digest = build(api, source, work)
         with protected_entrypoints(api, work):
             result = accept(api, sha, source, work, rpm, identity, digest)
-        result.update(source_sha=sha, archive_sha256=hashlib.sha256(content).hexdigest(),
-                      policy_sha256=digest, runtime_sha256=sha256(source/'runtime'),
-                      rpm_filename=rpm.name, rpm_size=rpm.stat().st_size, policy_version=version,
-                      baseline_policy_nevra='selinux-policy-targeted-'+BASE_EVR, rocky_version='10.2',
-                      host_entrypoints_preserved=True)
+        result.update(
+            source_sha=sha,
+            archive_sha256=hashlib.sha256(content).hexdigest(),
+            policy_sha256=digest,
+            runtime_sha256=sha256(source / 'runtime'),
+            rpm_filename=rpm.name,
+            rpm_size=rpm.stat().st_size,
+            policy_version=version,
+            baseline_policy_nevra='selinux-policy-targeted-' + BASE_EVR,
+            rocky_version='10.2',
+            host_entrypoints_preserved=True,
+        )
         if sha != api.current_main():
             raise ValueError('Main advanced before the candidate handoff')
         print('LINER_SELINUX_RPM ' + base64.b64encode(rpm.read_bytes()).decode('ascii'), flush=True)

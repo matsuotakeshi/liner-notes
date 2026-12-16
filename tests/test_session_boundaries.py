@@ -1,22 +1,35 @@
 """Architecture checks supplement executable Session regressions; no OS contacts."""
+
 from functools import lru_cache
 from pathlib import Path
 import re
 import unittest
+
 ROOT = Path(__file__).resolve().parents[1]
+
 
 def code(text):
     return re.sub(r'/\*[\s\S]*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', ' ', text)
+
 
 SRC = ROOT / 'src'
 # The queue implementation and the persistence interfaces sit behind the
 # operation port. A presentation header must not re-export their declarations.
 PRIVATE_HEADERS = {
-    'board.h', 'members.h', 'catalog.h', 'vault.h', 'userlog.h', 'activity.h',
-    'db_index.h', 'storage_sqlite.h', 'sqlite3.h', 'vault_bridge.h',
+    'board.h',
+    'members.h',
+    'catalog.h',
+    'vault.h',
+    'userlog.h',
+    'activity.h',
+    'db_index.h',
+    'storage_sqlite.h',
+    'sqlite3.h',
+    'vault_bridge.h',
     'store_limits.h',
 } | {p.name for pattern in ('*_repository.h', '*_store.h') for p in SRC.glob(pattern)}
 LIFECYCLE = {'session.c', 'session_ui.c'}
+
 
 def tokens(text):
     """Normalize C token spacing only. Never apply to terminal output or literals."""
@@ -45,6 +58,7 @@ def reachable(unit):
                 if (SRC / name).is_file():
                     pending.append(paths[name])
     return paths
+
 
 def make_lines():
     """Join continued source lists, prerequisites and recipes before checking words."""
@@ -76,15 +90,22 @@ def compile_recipe(target):
 class SessionBoundaries(unittest.TestCase):
     def test_all_adapters_are_separate_build_inputs(self):
         sources = [path.relative_to(ROOT).as_posix() for path in session_units()]
-        expected = {'src/session.c'} | {
-            p.relative_to(ROOT).as_posix() for p in SRC.glob('session_*.c')
-            if not p.name.endswith('_core.c')
-        } | {
-            p.relative_to(ROOT).as_posix() for p in SRC.glob('*_input.c')
-            if p.name != 'classic_input.c'  # transport-independent helper also used in policy tests
-        }
+        expected = (
+            {'src/session.c'}
+            | {
+                p.relative_to(ROOT).as_posix()
+                for p in SRC.glob('session_*.c')
+                if not p.name.endswith('_core.c')
+            }
+            | {
+                p.relative_to(ROOT).as_posix()
+                for p in SRC.glob('*_input.c')
+                if p.name
+                != 'classic_input.c'  # transport-independent helper also used in policy tests
+            }
+        )
         self.assertEqual(set(sources), expected)
-        self.assertEqual(len(sources),len(set(sources)))
+        self.assertEqual(len(sources), len(set(sources)))
         for target in ('runtime', 'test-adapters'):
             prerequisites = [
                 line.split("#", 1)[0].partition(":")[2].split()
@@ -94,8 +115,8 @@ class SessionBoundaries(unittest.TestCase):
             self.assertTrue(any("$(SESSION_SOURCES)" in rule for rule in prerequisites), target)
             self.assertIn("$(SESSION_SOURCES)", compile_recipe(target))
         for name in sources:
-            text = (ROOT/name).read_text(encoding='utf-8')
-            self.assertFalse(re.search(r'^\s*#\s*include\s+"[^"]+\.(?:c|inc)"',text,re.M),name)
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertFalse(re.search(r'^\s*#\s*include\s+"[^"]+\.(?:c|inc)"', text, re.M), name)
 
     def test_adapter_include_graph_and_calls_stay_above_storage(self):
         # Match actual declared names too: a local forward declaration must not
@@ -104,16 +125,23 @@ class SessionBoundaries(unittest.TestCase):
         for name in PRIVATE_HEADERS:
             header = SRC / name
             if header.is_file():
-                private.update(re.findall(r'^\s*(?:[A-Za-z_]\w*\s+)+(?:\*\s*)?([a-z]\w*)\s*\([^(){};]*\)\s*;',
-                                          code(header.read_text(encoding='utf-8')), re.M))
+                private.update(
+                    re.findall(
+                        r'^\s*(?:[A-Za-z_]\w*\s+)+(?:\*\s*)?([a-z]\w*)\s*\([^(){};]*\)\s*;',
+                        code(header.read_text(encoding='utf-8')),
+                        re.M,
+                    )
+                )
         private.difference_update({'if', 'while', 'for', 'sizeof', 'return'})
         for unit in session_units():
             routes = reachable(unit)
             allowed_headers = {'board.h'} if unit.name in LIFECYCLE else set()
             for name in PRIVATE_HEADERS.intersection(routes) - allowed_headers:
                 self.fail(' -> '.join(routes[name]))
-            allowed_calls = {'session.c': {'board_submit', 'board_conference_session'},
-                             'session_ui.c': {'board_conference_session'}}.get(unit.name, set())
+            allowed_calls = {
+                'session.c': {'board_submit', 'board_conference_session'},
+                'session_ui.c': {'board_conference_session'},
+            }.get(unit.name, set())
             body = code(unit.read_text(encoding='utf-8'))
             calls = set(re.findall(r'\b\w+\b', body))
             disallowed = (private & calls) - allowed_calls
@@ -140,25 +168,33 @@ class SessionBoundaries(unittest.TestCase):
             self.assertFalse(forbidden.intersection(routes), (filename, routes))
 
     def test_private_interface_stays_inside_adapters(self):
-        for p in (ROOT/'src').glob('*'):
-            if p.suffix not in ('.h','.c','.inc'):continue
+        for p in (ROOT / 'src').glob('*'):
+            if p.suffix not in ('.h', '.c', '.inc'):
+                continue
             text = p.read_text(encoding='utf-8')
             if "session_internal.h" in included_headers(text):
-                self.assertTrue(p.name=='session.c' or (p.name.startswith('session_') and not p.name.endswith('_core.c')),p.name)
-            if p.name!='session.c' and (p.name.startswith('session_') and p.suffix=='.c'):
-                self.assertNotRegex(code(text),r'\bboard_submit\s*\(')
-        self.assertNotIn('session_internal', (ROOT/'src/session.h').read_text(encoding='utf-8'))
+                self.assertTrue(
+                    p.name == 'session.c'
+                    or (p.name.startswith('session_') and not p.name.endswith('_core.c')),
+                    p.name,
+                )
+            if p.name != 'session.c' and (p.name.startswith('session_') and p.suffix == '.c'):
+                self.assertNotRegex(code(text), r'\bboard_submit\s*\(')
+        self.assertNotIn('session_internal', (ROOT / 'src/session.h').read_text(encoding='utf-8'))
 
     def test_core_policy_has_no_adapter_or_io_dependencies(self):
-        for name in ('session_policy_core.c','session_policy_core.h'):
-            text=(ROOT/'src'/name).read_text(encoding='utf-8')
+        for name in ('session_policy_core.c', 'session_policy_core.h'):
+            text = (ROOT / 'src' / name).read_text(encoding='utf-8')
             quoted = included_headers(text, quoted_only=True)
-            self.assertTrue(set(quoted)<= {'session_policy_core.h'},name)
-            self.assertNotRegex(code(text),r'\b(?:Session|BoardRequest|Ui|socket|connect|fopen|sqlite3_open|board_submit)\b')
+            self.assertTrue(set(quoted) <= {'session_policy_core.h'}, name)
+            self.assertNotRegex(
+                code(text),
+                r'\b(?:Session|BoardRequest|Ui|socket|connect|fopen|sqlite3_open|board_submit)\b',
+            )
 
     def test_control_effects_do_not_parse_display_payload(self):
-        for p in (ROOT/'src').glob('session*.c'):
-            text=p.read_text(encoding='utf-8')
+        for p in (ROOT / 'src').glob('session*.c'):
+            text = p.read_text(encoding='utf-8')
             self.assertNotRegex(
                 tokens(text),
                 r"\b(?:strn?cmp|strstr|sscanf|check_traversal_response|list_continuation_parse|"
@@ -167,33 +203,37 @@ class SessionBoundaries(unittest.TestCase):
             )
 
     def test_operation_boundary_is_ui_independent(self):
-        for name in ('session_core.h','session_core.c'):
-            text=(ROOT/'src'/name).read_text(encoding='utf-8')
+        for name in ('session_core.h', 'session_core.c'):
+            text = (ROOT / 'src' / name).read_text(encoding='utf-8')
             self.assertFalse(
-                {"ui.h", "session.h", "session_state.h", "session_internal.h"}
-                .intersection(included_headers(text))
+                {"ui.h", "session.h", "session_state.h", "session_internal.h"}.intersection(
+                    included_headers(text)
+                )
             )
-            self.assertNotRegex(code(text),r'\b(?:Session|Ui|ui_format|session_line|board_submit)\b')
-        text=(ROOT/'src/session.h').read_text(encoding='utf-8')
+            self.assertNotRegex(
+                code(text), r'\b(?:Session|Ui|ui_format|session_line|board_submit)\b'
+            )
+        text = (ROOT / 'src/session.h').read_text(encoding='utf-8')
         self.assertIn(tokens("SessionCore core;"), tokens(text))
-        self.assertNotIn('session_state.h',text)
+        self.assertNotIn('session_state.h', text)
         self.assertNotIn(tokens("SessionAuth auth;"), tokens(text))
         self.assertNotIn(tokens("SessionEditor editor;"), tokens(text))
         self.assertIn(tokens("SessionUiBinding ui_binding;"), tokens(text))
-        state=(ROOT/'src/session_state.h').read_text(encoding='utf-8')
+        state = (ROOT / 'src/session_state.h').read_text(encoding='utf-8')
         self.assertIn(tokens("SessionAuth auth;"), tokens(state))
         self.assertIn(tokens("SessionEditor editor;"), tokens(state))
-        self.assertNotIn('union',code(text))
+        self.assertNotIn('union', code(text))
 
     def test_core_contract_does_not_expose_worker_lifecycle(self):
-        header=(ROOT/'src/session_core.h').read_text(encoding='utf-8')
+        header = (ROOT / 'src/session_core.h').read_text(encoding='utf-8')
         self.assertNotIn("board.h", included_headers(header))
         self.assertIn("operation.h", included_headers(header))
-        contract=(ROOT/'src/operation.h').read_text(encoding='utf-8')
-        self.assertNotRegex(code(contract),r'\bboard_(?:start|stop|submit|poll)\b')
-        for p in (ROOT/'src').glob('session*.c'):
-            if p.name=='session_core.c':continue
-            text=code(p.read_text(encoding='utf-8'))
+        contract = (ROOT / 'src/operation.h').read_text(encoding='utf-8')
+        self.assertNotRegex(code(contract), r'\bboard_(?:start|stop|submit|poll)\b')
+        for p in (ROOT / 'src').glob('session*.c'):
+            if p.name == 'session_core.c':
+                continue
+            text = code(p.read_text(encoding='utf-8'))
             self.assertNotRegex(
                 text,
                 r"->\s*core\s*\.\s*(?:user|user_epoch|board|current|member_level|admin|sigop|pending)"
@@ -206,32 +246,49 @@ class SessionBoundaries(unittest.TestCase):
 
     def test_ui_result_dispatch_is_after_core_receive(self):
         source = tokens((SRC / "session_ui.c").read_text(encoding="utf-8"))
-        dispatcher = source.split("void session_result (", 1)[1].split("void session_impl_emit (", 1)[0]
-        self.assertLess(dispatcher.index("session_core_matches"), dispatcher.index("-> keep_position"))
-        self.assertLess(dispatcher.index("session_core_receive"), dispatcher.index("-> result ( s ,"))
-        for p in (ROOT/'src').glob('session*.c'):
-            if p.name in ('session_core.c','session_ui.c'):continue
-            self.assertNotRegex(code(p.read_text(encoding='utf-8')),r'\bsession_core_(?:complete|complete_mode|receive)\s*\(',p.name)
-        session=(ROOT/'src/session.c').read_text(encoding='utf-8')
+        dispatcher = source.split("void session_result (", 1)[1].split(
+            "void session_impl_emit (", 1
+        )[0]
+        self.assertLess(
+            dispatcher.index("session_core_matches"), dispatcher.index("-> keep_position")
+        )
+        self.assertLess(
+            dispatcher.index("session_core_receive"), dispatcher.index("-> result ( s ,")
+        )
+        for p in (ROOT / 'src').glob('session*.c'):
+            if p.name in ('session_core.c', 'session_ui.c'):
+                continue
+            self.assertNotRegex(
+                code(p.read_text(encoding='utf-8')),
+                r'\bsession_core_(?:complete|complete_mode|receive)\s*\(',
+                p.name,
+            )
+        session = (ROOT / 'src/session.c').read_text(encoding='utf-8')
         self.assertIn(tokens("s->ui_binding.active->line(s,line,size)"), tokens(session))
-        self.assertNotIn('session_impl_normalize_command',session)
+        self.assertNotIn('session_impl_normalize_command', session)
         self.assertIn("tests/test_session_ui.c", compile_recipe("test-adapters"))
 
     def test_runtime_and_dispatcher_cannot_access_rtbbs_state(self):
-        for name in ('runtime.c','session.c','session_ui.c'):
-            text=code((ROOT/'src'/name).read_text(encoding='utf-8'))
-            self.assertNotRegex(text,r'\brtbbs(?:_const)?\s*\(',name)
-            self.assertNotRegex(text,r'(?:->|\.)\s*(?:presentation|conversation|editor|reading|mail_state|files)\b',name)
-            self.assertNotRegex(text,r'\bui_(?:text|format|prompt)\s*\(',name)
+        for name in ('runtime.c', 'session.c', 'session_ui.c'):
+            text = code((ROOT / 'src' / name).read_text(encoding='utf-8'))
+            self.assertNotRegex(text, r'\brtbbs(?:_const)?\s*\(', name)
+            self.assertNotRegex(
+                text,
+                r'(?:->|\.)\s*(?:presentation|conversation|editor|reading|mail_state|files)\b',
+                name,
+            )
+            self.assertNotRegex(text, r'\bui_(?:text|format|prompt)\s*\(', name)
         # Both registration and room entry use the common event router.
-        for name in ('session_ui.c','session_chat.c'):
-            text=(ROOT/'src'/name).read_text(encoding='utf-8')
+        for name in ('session_ui.c', 'session_chat.c'):
+            text = (ROOT / 'src' / name).read_text(encoding='utf-8')
             self.assertNotIn(", session_impl_chat_event , s ,", tokens(text))
             self.assertIn("session_chat_event , s ,", tokens(text))
 
     def test_worker_audit_does_not_infer_events_from_display(self):
-        text=(ROOT/'src/board.c').read_text(encoding='utf-8')
+        text = (ROOT / 'src/board.c').read_text(encoding='utf-8')
         self.assertNotRegex(tokens(text), r"\b(?:strn?cmp|strstr|sscanf) \( rs -> text\b")
         self.assertIn("rs -> feedback . article_access", tokens(text))
 
-if __name__=='__main__':unittest.main()
+
+if __name__ == '__main__':
+    unittest.main()

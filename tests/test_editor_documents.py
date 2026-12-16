@@ -1,4 +1,5 @@
 """Real-socket document and article import regression against an isolated SQLite DB."""
+
 from contextlib import closing, ExitStack
 from pathlib import Path
 import sys
@@ -23,10 +24,17 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix="editor-documents-") as directory:
         root = Path(directory)
         admins = root / "admins"
+
         def start():
-            return Server(binary, root / "notes", members=root / "members",
-                          admins=admins if admins.exists() else None, language="en",
-                          options=["--database", str(root / "liner.sqlite")])
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                admins=admins if admins.exists() else None,
+                language="en",
+                options=["--database", str(root / "liner.sqlite")],
+            )
+
         with closing(start()) as server:
             for name in ("admin", "alice", "bob"):
                 with closing(Client(server.port)) as client:
@@ -38,7 +46,9 @@ def run(binary):
                 auth(client, name)
             assert cmd(guest, "BUFFER") == b"ERR login required"
             assert cmd(guest, "BIOEDIT") == b"ERR login required"
-            assert cmd(a, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
+            assert (
+                cmd(a, "BOARDSET 2|1|all|u1|Read only|Import without posting") == b"BOARD UPDATED 2"
+            )
             assert cmd(a, "BOARD 2").startswith(b"BOARD 2")
             parent = post(a, "parent", "Imported parent body")
             child = post(a, "child", "Imported child body", parent)
@@ -50,7 +60,7 @@ def run(binary):
             assert b"Imported parent body" not in preview(c)
             assert cmd(b, "BIOEDIT") == b"DOCUMENT EDIT"
             for n in range(20):
-                b.send((f"Biography line {n} " + "x"*50 + "\n").encode())
+                b.send((f"Biography line {n} " + "x" * 50 + "\n").encode())
             assert cmd(b, "/SAVE") == b"PROFILE SAVED"
             assert b"Biography line 19" in preview(b, "BIOEDIT")
             assert b"Imported parent body" in preview(b)
@@ -76,7 +86,7 @@ def run(binary):
             # Transfer the current editor body without ending that editor.
             assert cmd(b, "BUFFER CLEAR") == b"PROFILE SAVED"
             assert cmd(b, "BUFFER") == b"DOCUMENT EDIT"
-            b.send(b"New shared Japanese "+"日本語".encode()+b"\n")
+            b.send(b"New shared Japanese " + "日本語".encode() + b"\n")
             assert cmd(b, "/TOBUFFER") == b"PROFILE SAVED"
             assert cmd(b, "/CANCEL") == b"CANCELLED"
             assert "日本語".encode() in preview(b)
@@ -106,7 +116,9 @@ def run(binary):
             assert cmd(b, "BUFFER CLEAR") == b"PROFILE SAVED"
             assert b"Private imported mail" not in preview(b)
             assert b"Biography line 19" in preview(b, "BIOEDIT")
-    print("PASS editor documents: private buffer/bio, read-only imports, hidden descendants, drafts and restart")
+    print(
+        "PASS editor documents: private buffer/bio, read-only imports, hidden descendants, drafts and restart"
+    )
 
 
 if __name__ == "__main__":

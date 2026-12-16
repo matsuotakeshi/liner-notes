@@ -1,4 +1,5 @@
 """Shared MMM/RTBBS line conference on real connections and a durable SQLite DB."""
+
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, ExitStack
 from pathlib import Path
@@ -46,12 +47,28 @@ def run(binary):
         (root / "admins").write_text("1\n", encoding="ascii")
 
         def start(data=root, default="rtbbs"):
-            return Server(binary, data/"notes", members=data/"members", admins=data/"admins",
-                          telnet=True, menu=True, language="en",
-                          options=["--database-structured", str(data/"liner.sqlite"),
-                                   "--ui-policy", "MEMBERS", "--ui-default", default, "--ui-allow", "rtbbs,mmm"])
+            return Server(
+                binary,
+                data / "notes",
+                members=data / "members",
+                admins=data / "admins",
+                telnet=True,
+                menu=True,
+                language="en",
+                options=[
+                    "--database-structured",
+                    str(data / "liner.sqlite"),
+                    "--ui-policy",
+                    "MEMBERS",
+                    "--ui-default",
+                    default,
+                    "--ui-allow",
+                    "rtbbs,mmm",
+                ],
+            )
 
         with closing(start()) as server, ExitStack() as clients:
+
             def connect(name=None):
                 client = clients.enter_context(closing(Client(server.port)))
                 if name:
@@ -61,9 +78,13 @@ def run(binary):
             anonymous = connect()
             anonymous.until(PROMPT)
             assert b"Log in to use the line conference." in anonymous.cmd("LINECONF")
-            assert b"Log in to use the line conference." in anonymous.cmd("LINECONF POST 1 anonymous")
+            assert b"Log in to use the line conference." in anonymous.cmd(
+                "LINECONF POST 1 anonymous"
+            )
             anonymous.cmd("LANG ja")
-            assert "一行会議を利用するにはログインしてください。".encode() in anonymous.cmd("LINECONF")
+            assert "一行会議を利用するにはログインしてください。".encode() in anonymous.cmd(
+                "LINECONF"
+            )
             guest = connect("guest")
             assert b"Line conference access denied." in guest.cmd("LINECONF")
             assert b"Line conference access denied." in guest.cmd("LINECONF POST 1 guest")
@@ -101,23 +122,28 @@ def run(binary):
                 one = workers.submit(alice.cmd, "LINECONF POST 1 concurrent Alice")
                 two = workers.submit(bob2.cmd, "LINECONF POST 1 concurrent Bob")
                 results = [one.result(), two.result()]
-                assert sum(b"CONFERENCE SAVED 3" in result for result in results)==1
-                assert sum(b"CONFERENCE SAVED 4" in result for result in results)==1
+                assert sum(b"CONFERENCE SAVED 3" in result for result in results) == 1
+                assert sum(b"CONFERENCE SAVED 4" in result for result in results) == 1
             assert b"CONFERENCE POSITION 1 4" in bob2.cmd("LINECONF SEEN 1 4")
             assert b"CONFERENCE POSITION 1 4" in bob.cmd("LINECONF SEEN 1 1")
             history = bob.cmd("LINECONF HISTORY 1")
-            assert history.count(b"concurrent Alice")==1 and history.count(b"concurrent Bob")==1
+            assert history.count(b"concurrent Alice") == 1 and history.count(b"concurrent Bob") == 1
 
             # Explicit failure must surface to the client without incrementing IDs.
-            assert b"Check the LINECONF command." in bob.cmd("LINECONF POST 1 " + "x"*513)
-            with closing(sqlite3.connect(root/"liner.sqlite")) as db, db:
-                db.execute("CREATE TRIGGER fail_conference BEFORE INSERT ON conference_lines "
-                           "BEGIN SELECT RAISE(ABORT,'test write failure'); END;")
+            assert b"Check the LINECONF command." in bob.cmd("LINECONF POST 1 " + "x" * 513)
+            with closing(sqlite3.connect(root / "liner.sqlite")) as db, db:
+                db.execute(
+                    "CREATE TRIGGER fail_conference BEFORE INSERT ON conference_lines "
+                    "BEGIN SELECT RAISE(ABORT,'test write failure'); END;"
+                )
             try:
                 answer = bob.cmd("LINECONF POST 1 not durable")
-                assert b"The line conference storage operation failed." in answer and b"SAVED" not in answer
+                assert (
+                    b"The line conference storage operation failed." in answer
+                    and b"SAVED" not in answer
+                )
             finally:
-                with closing(sqlite3.connect(root/"liner.sqlite")) as db, db:
+                with closing(sqlite3.connect(root / "liner.sqlite")) as db, db:
                     db.execute("DROP TRIGGER fail_conference")
             assert b"not durable" not in alice.cmd("LINECONF HISTORY 1")
 
@@ -156,17 +182,37 @@ def run(binary):
         if os.name == "posix":
             archive = scratch / "backup.tar.gz"
             restored = scratch / "restored"
-            subprocess.run([sys.executable, str(TOOL), "db-backup",
-                            "--root", str(root), "--database", str(root/"liner.sqlite"),
-                            "--board", "notes", "--members", "members", str(archive)], check=True, capture_output=True)
-            subprocess.run([sys.executable, str(TOOL), "db-restore", str(archive), str(restored)],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "db-backup",
+                    "--root",
+                    str(root),
+                    "--database",
+                    str(root / "liner.sqlite"),
+                    "--board",
+                    "notes",
+                    "--members",
+                    "members",
+                    str(archive),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                [sys.executable, str(TOOL), "db-restore", str(archive), str(restored)],
+                check=True,
+                capture_output=True,
+            )
             with closing(start(restored)) as server, closing(Client(server.port)) as client:
                 login(client, "alice")
                 assert b"CONFERENCE POSITION 2 2" in client.cmd("LINECONF POSITION 2")
                 assert b"RTBBS line: Case Preserved" in client.cmd("LINECONF HISTORY 2")
                 assert b"CONFERENCE SAVED 5" in client.cmd("LINECONF POST 2 after restore")
-        print("PASS MMM/RTBBS shared line conference: both directions, isolated read state, concurrent writes, denial, restart and backup")
+        print(
+            "PASS MMM/RTBBS shared line conference: both directions, isolated read state, concurrent writes, denial, restart and backup"
+        )
 
 
 if __name__ == "__main__":

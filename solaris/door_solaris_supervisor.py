@@ -27,7 +27,12 @@ def read_policy(path):
         raise ValueError("Solaris Door policy size")
     policy = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(policy, dict) or set(policy) != {
-        "bbs_uid", "socket", "socket_gid", "broker_config", "state_dir", "slots",
+        "bbs_uid",
+        "socket",
+        "socket_gid",
+        "broker_config",
+        "state_dir",
+        "slots",
     }:
         raise ValueError("Solaris Door policy fields")
 
@@ -36,9 +41,13 @@ def read_policy(path):
         raise ValueError("Solaris Door BBS identity")
     positive(policy["socket_gid"], 2**31 - 1)
     endpoint = Path(policy["socket"])
-    if (str(endpoint) != policy["socket"] or ".." in endpoint.parts
-            or endpoint.name in ("", ".") or len(os.fsencode(endpoint)) >= 100
-            or endpoint == Path(broker["socket"])):
+    if (
+        str(endpoint) != policy["socket"]
+        or ".." in endpoint.parts
+        or endpoint.name in ("", ".")
+        or len(os.fsencode(endpoint)) >= 100
+        or endpoint == Path(broker["socket"])
+    ):
         raise ValueError("Solaris Door socket")
     secure_path(endpoint.parent, 0, directory=True)
     state = secure_path(policy["state_dir"], 0, directory=True)
@@ -52,22 +61,37 @@ def read_policy(path):
     approved_doors = {door for doors in broker["consumers"].values() for door in doors}
     for slot in slots:
         if not isinstance(slot, dict) or set(slot) != {
-            "door", "uid", "level", "seconds", "root", "helper",
+            "door",
+            "uid",
+            "level",
+            "seconds",
+            "root",
+            "helper",
         }:
             raise ValueError("Solaris Door slot fields")
         door = positive(slot["door"], 86400)
         uid = positive(slot["uid"], 2**31 - 1)
         positive(slot["seconds"], 3600)
-        if door not in approved_doors or type(slot["level"]) is not int or not 0 <= slot["level"] <= 5:
+        if (
+            door not in approved_doors
+            or type(slot["level"]) is not int
+            or not 0 <= slot["level"] <= 5
+        ):
             raise ValueError("Solaris Door slot policy")
         root = secure_path(slot["root"], 0, directory=True)
         helper = secure_path(slot["helper"], 0)
-        if (str(root) != slot["root"] or ".." in root.parts
-                or uid in used or root in roots or state.is_relative_to(root)
-                or root.is_relative_to(state) or endpoint.is_relative_to(root)
-                or Path(broker["socket"]).is_relative_to(root)
-                or any(root.is_relative_to(other) or other.is_relative_to(root) for other in roots)
-                or not os.access(helper, os.X_OK)):
+        if (
+            str(root) != slot["root"]
+            or ".." in root.parts
+            or uid in used
+            or root in roots
+            or state.is_relative_to(root)
+            or root.is_relative_to(state)
+            or endpoint.is_relative_to(root)
+            or Path(broker["socket"]).is_relative_to(root)
+            or any(root.is_relative_to(other) or other.is_relative_to(root) for other in roots)
+            or not os.access(helper, os.X_OK)
+        ):
             raise ValueError("Solaris Door slot paths or UID")
         used.add(uid)
         roots.add(root)
@@ -124,8 +148,15 @@ def run_supervisor(policy, ready=None):
                 if connection is not None:
                     with connection:
                         if not stopping:
-                            start_worker(policy, connection, listener, watch, alive, children,
-                                         handler=serve_launch)
+                            start_worker(
+                                policy,
+                                connection,
+                                listener,
+                                watch,
+                                alive,
+                                children,
+                                handler=serve_launch,
+                            )
         finally:
             listener.close()
             # Signal EOF before reaping. The socket pathname remains reserved until
@@ -179,6 +210,7 @@ def main():
         if sys.platform != "sunos5" or os.getuid() != 0 or os.geteuid() != 0:
             raise ValueError("Solaris root supervisor required")
         import resource
+
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
         policy = read_policy(args.config)
         if args.action == "check":
@@ -193,8 +225,10 @@ def main():
                 raise ValueError("Solaris Door SMF context")
             start_smf(policy)
     except (OSError, ValueError, TypeError, KeyError):
-        print("Solaris Door supervisor rejected startup or readiness; check policy and service logs.",
-              file=sys.stderr)
+        print(
+            "Solaris Door supervisor rejected startup or readiness; check policy and service logs.",
+            file=sys.stderr,
+        )
         return 95
     return 0
 

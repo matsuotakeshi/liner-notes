@@ -1,4 +1,5 @@
 """One installed-menu readback contract shared by hosted and native pkg tests."""
+
 from pathlib import Path
 import sys
 from test_telnet import Client
@@ -9,8 +10,15 @@ MAIL_PROMPT = b"0 exit)> "
 
 
 def restore_command(archive, destination, tools_dir):
-    return [sys.executable, str(Path(__file__).resolve().parents[1] / "scripts/maintenance.py"),
-            "db-restore", "--tools-dir", str(tools_dir), str(archive), str(destination)]
+    return [
+        sys.executable,
+        str(Path(__file__).resolve().parents[1] / "scripts/maintenance.py"),
+        "db-restore",
+        "--tools-dir",
+        str(tools_dir),
+        str(archive),
+        str(destination),
+    ]
 
 
 def readback(port, after=None):
@@ -42,7 +50,11 @@ def readback(port, after=None):
             after(client)
         return responses
     except Exception as error:
-        raise AssertionError("Installed-menu readback failed at " + phase +
-                             "; received tail=" + repr(client.buf[-4096:])) from error
+        raise AssertionError(
+            "Installed-menu readback failed at "
+            + phase
+            + "; received tail="
+            + repr(client.buf[-4096:])
+        ) from error
     finally:
         client.close()

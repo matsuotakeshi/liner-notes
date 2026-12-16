@@ -1,4 +1,5 @@
 """Exercise the real scanner with a synthetic value in an offline, transient Git repo."""
+
 import hashlib
 import json
 from pathlib import Path
@@ -12,10 +13,16 @@ CHECK = Path(__file__).resolve().parents[1] / "ci" / "scan_git_history.py"
 
 
 def expect(repo, tool, status):
-    result = subprocess.run([sys.executable, str(CHECK), "--gitleaks", tool, "--repo", str(repo)],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    summary = re.fullmatch(rb"reachable=(\d+) scanned=(\d+) detections=(\d+) source_digests=(\d+) "
-                           rb"historical=(\d+) unreviewed=(\d+)\s*", result.stdout)
+    result = subprocess.run(
+        [sys.executable, str(CHECK), "--gitleaks", tool, "--repo", str(repo)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    summary = re.fullmatch(
+        rb"reachable=(\d+) scanned=(\d+) detections=(\d+) source_digests=(\d+) "
+        rb"historical=(\d+) unreviewed=(\d+)\s*",
+        result.stdout,
+    )
     if result.returncode != status or summary is None or result.stderr:
         raise AssertionError("unexpected scanner exit or output format")
     return tuple(map(int, summary.groups()))
@@ -24,10 +31,27 @@ def expect(repo, tool, status):
 def main(tool):
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
+
         def git(*args):
-            subprocess.run(["git", "-C", str(repo), "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
-                            "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(repo),
+                    "-c",
+                    "user.name=CI",
+                    "-c",
+                    "user.email=ci@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.autocrlf=false",
+                    *args,
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
         def commit(message):
             git("add", ".")

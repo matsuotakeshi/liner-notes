@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PR-safe synthetic coverage for the production admission gate; no SSH."""
+
 import sys
 import unittest
 from pathlib import Path
@@ -11,20 +12,29 @@ SHA = "a" * 40
 OTHER = "b" * 40
 
 
-def run(number=1, event="push", sha=SHA, branch="main", conclusion="success",
-        status="completed", attempt=1):
+def run(
+    number=1,
+    event="push",
+    sha=SHA,
+    branch="main",
+    conclusion="success",
+    status="completed",
+    attempt=1,
+):
     return dict(
-        id=number + 1000, run_number=number, run_attempt=attempt,
-        event=event, head_sha=sha, head_branch=branch, conclusion=conclusion,
+        id=number + 1000,
+        run_number=number,
+        run_attempt=attempt,
+        event=event,
+        head_sha=sha,
+        head_branch=branch,
+        conclusion=conclusion,
         status=status,
     )
 
 
 def fixture():
-    return {
-        name: {"workflow_runs": [run(i + 1, event)]}
-        for i, (name, event) in enumerate(GATES)
-    }
+    return {name: {"workflow_runs": [run(i + 1, event)]} for i, (name, event) in enumerate(GATES)}
 
 
 def receipt(run_id=1005, sha=SHA, expired=False, count=1, size=941):
@@ -32,7 +42,9 @@ def receipt(run_id=1005, sha=SHA, expired=False, count=1, size=941):
         "artifacts": [
             dict(
                 name="liner-notes-release-set-receipt",
-                id=2000 + i, expired=expired, size_in_bytes=size,
+                id=2000 + i,
+                expired=expired,
+                size_in_bytes=size,
                 workflow_run={"id": run_id, "head_sha": sha, "head_branch": "main"},
             )
             for i in range(count)
@@ -114,8 +126,9 @@ class AdmissionTests(unittest.TestCase):
             verify_gates(SHA, {"native": fixture()["native"]})
 
     def test_production_ssh_secrets_are_guarded_by_main_branch(self):
-        workflow = (Path(__file__).resolve().parents[1] /
-                    ".github/workflows/production-ssh-smoke.yml").read_text(encoding="utf-8")
+        workflow = (
+            Path(__file__).resolve().parents[1] / ".github/workflows/production-ssh-smoke.yml"
+        ).read_text(encoding="utf-8")
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
         self.assertNotIn("host=%s", workflow)
         self.assertIn("ci/production-os-check.sh", workflow)

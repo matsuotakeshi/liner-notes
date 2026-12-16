@@ -4,6 +4,7 @@ Solaris' Python flock emulation is process-owned and cannot lock directories.
 Keep existing flock behavior elsewhere. The fixed Solaris namespace file is
 infrastructure, never a transfer payload, and must not be unlinked while in use.
 """
+
 import errno
 import os
 from pathlib import Path
@@ -78,17 +79,34 @@ def _record_lease(fd, nonblocking):
     try:
         answer, ack = os.pipe()
     except BaseException:
-        os.close(watch); os.close(lease)
+        os.close(watch)
+        os.close(lease)
         raise
     child = None
     try:
         child = subprocess.Popen(
-            [sys.executable, '-I', '-B', str(Path(__file__).resolve()), '--hold',
-             str(fd), str(watch), str(ack), str(int(nonblocking))],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            close_fds=True, pass_fds=(fd, watch, ack), start_new_session=True)
-        os.close(watch); watch = None
-        os.close(ack); ack = None
+            [
+                sys.executable,
+                '-I',
+                '-B',
+                str(Path(__file__).resolve()),
+                '--hold',
+                str(fd),
+                str(watch),
+                str(ack),
+                str(int(nonblocking)),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            pass_fds=(fd, watch, ack),
+            start_new_session=True,
+        )
+        os.close(watch)
+        watch = None
+        os.close(ack)
+        ack = None
         data = b''
         while len(data) < 4:
             part = os.read(answer, 4 - len(data))
@@ -107,7 +125,8 @@ def _record_lease(fd, nonblocking):
             try:
                 child.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                child.kill(); child.wait()
+                child.kill()
+                child.wait()
         raise
     finally:
         for end in (watch, answer, ack):
@@ -135,8 +154,12 @@ def file_lock(path, *, create=True, nonblocking=True):
 
 def _private_file(fd):
     info = os.fstat(fd)
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077
-            or (os.geteuid() != 0 and info.st_uid != os.geteuid())):
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or info.st_mode & 0o077
+        or (os.geteuid() != 0 and info.st_uid != os.geteuid())
+    ):
         raise ValueError('Unsafe private lock file')
 
 
@@ -150,8 +173,7 @@ def namespace_lock(root):
         info = os.fstat(fd)
         if info.st_mode & 0o022 or (os.geteuid() != 0 and info.st_uid != os.geteuid()):
             raise ValueError('Unsafe spool namespace directory')
-        lock = os.open(NAMESPACE_FILE, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW,
-                       0o600, dir_fd=fd)
+        lock = os.open(NAMESPACE_FILE, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=fd)
         try:
             _private_file(lock)
             if os.fstat(lock).st_size:
@@ -174,7 +196,12 @@ def _hold(fd, watch, answer, nonblocking):
                 break
             except OSError as error:
                 if error.errno not in (errno.EAGAIN, errno.EACCES) or nonblocking:
-                    os.write(answer, struct.pack('!I', errno.EAGAIN if error.errno == errno.EACCES else error.errno))
+                    os.write(
+                        answer,
+                        struct.pack(
+                            '!I', errno.EAGAIN if error.errno == errno.EACCES else error.errno
+                        ),
+                    )
                     return
                 ready, _, _ = select.select([watch], [], [], 0.1)
                 if ready and not os.read(watch, 1):

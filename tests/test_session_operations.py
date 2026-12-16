@@ -1,4 +1,5 @@
 """Separate-process restart regression using one isolated real store."""
+
 from pathlib import Path
 import re
 import subprocess
@@ -11,11 +12,16 @@ def run_phase(binary, directory, phase, ids=()):
     try:
         result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired as error:
-        print(f'SESSION-API harness timeout phase={phase} (120 seconds)', file=sys.stderr, flush=True)
+        print(
+            f'SESSION-API harness timeout phase={phase} (120 seconds)', file=sys.stderr, flush=True
+        )
         for output in (error.stdout, error.stderr):
             if output:
-                print(output.decode(errors='replace') if isinstance(output, bytes) else output,
-                      file=sys.stderr, flush=True)
+                print(
+                    output.decode(errors='replace') if isinstance(output, bytes) else output,
+                    file=sys.stderr,
+                    flush=True,
+                )
         raise
     # C diagnostics include only phase/operation/result IDs, never request payloads.
     if result.stdout:
@@ -30,7 +36,7 @@ def run_phase(binary, directory, phase, ids=()):
 def run_checks(binary, directory):
     seeded = run_phase(binary, directory, 'seed')
     rows = re.findall(r'^SESSION_FIXTURE ([1-9][0-9]*) ([1-9][0-9]*)$', seeded, re.M)
-    if len(rows) != 1 or any(int(value) > 0xffffffff for value in rows[0]):
+    if len(rows) != 1 or any(int(value) > 0xFFFFFFFF for value in rows[0]):
         raise RuntimeError('SESSION-API seed did not provide one valid article/mail identity pair')
     # run_phase waits for the seed process to exit successfully before starting
     # a fresh process. No worker globals or in-memory indexes can survive.

@@ -60,7 +60,7 @@ class OwnedLifecycle(unittest.TestCase):
                 os.close(reader)
 
     @contextmanager
-    def fixture(self, *, boundary_error=None, close_error=None, ticket="a"*64):
+    def fixture(self, *, boundary_error=None, close_error=None, ticket="a" * 64):
         log = Mock()
         holder = log.spawn.return_value
         holder.poll.return_value = None
@@ -79,14 +79,18 @@ class OwnedLifecycle(unittest.TestCase):
 
         log.slot.stop_and_release.side_effect = clear_after_stop
         with ExitStack() as patches:
-            patches.enter_context(patch.object(lifecycle, "secure_path", return_value=Path("/helper")))
+            patches.enter_context(
+                patch.object(lifecycle, "secure_path", return_value=Path("/helper"))
+            )
             patches.enter_context(patch.object(lifecycle, "admit", admitted))
-            patches.enter_context(patch.object(lifecycle, "_directional_channel", side_effect=[(16,17),(18,19)]))
+            patches.enter_context(
+                patch.object(lifecycle, "_directional_channel", side_effect=[(16, 17), (18, 19)])
+            )
             patches.enter_context(patch.object(lifecycle, "_await_prepared", log.await_prepared))
             patches.enter_context(patch.object(lifecycle.subprocess, "Popen", log.spawn))
             patches.enter_context(patch.object(lifecycle.os, "write", return_value=65))
             patches.enter_context(patch.object(lifecycle.os, "close"))
-            patches.enter_context(patch("pty.openpty", return_value=(14,15)))
+            patches.enter_context(patch("pty.openpty", return_value=(14, 15)))
             patches.enter_context(patch("fcntl.ioctl"))
             yield log
 
@@ -101,12 +105,15 @@ class OwnedLifecycle(unittest.TestCase):
                 log.issuer.close.assert_not_called()
             args, options = log.spawn.call_args
             self.assertEqual(args[0][:5], ("/usr/bin/ctrun", "-l", "contract", "-o", "noorphan"))
-            self.assertEqual(options["pass_fds"], (11,15,16,19))
-            self.assertNotIn("a"*64, repr(log.spawn.call_args))
-            self.assertLess(log.mock_calls.index(call.issuer.close()),
-                            log.mock_calls.index(call.spawn().kill()))
-            self.assertLess(log.mock_calls.index(call.spawn().wait(timeout=5)),
-                            log.mock_calls.index(call.released()))
+            self.assertEqual(options["pass_fds"], (11, 15, 16, 19))
+            self.assertNotIn("a" * 64, repr(log.spawn.call_args))
+            self.assertLess(
+                log.mock_calls.index(call.issuer.close()), log.mock_calls.index(call.spawn().kill())
+            )
+            self.assertLess(
+                log.mock_calls.index(call.spawn().wait(timeout=5)),
+                log.mock_calls.index(call.released()),
+            )
 
     def test_failed_prepare_stops_before_returning_the_pty(self):
         with self.fixture(boundary_error=TimeoutError) as log:
