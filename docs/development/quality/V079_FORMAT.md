@@ -1,21 +1,22 @@
 # v0.79 工程C　C・Pythonの機械整形
 
 79-02・79-13 のうち、[工程A](V079_BASELINE.md) でバージョンを固定した
-clang-format 21.1.8 と Ruff 0.15.12 の範囲。出発点は工程Bの
+clang-format 21.1.8 と Ruff 0.15.12、[Web整形手順](V079_WEB_FORMAT.md) の範囲。出発点は工程Bの
 `385b3027c3b6aa7ce465a67371741cb1ca3bd47b`。
 一括整形の前提を整える変更と、実際に一括整形を行う変更は別々にレビューする。
 
 ## 準備
 
 [工程Bの環境](V079_BEHAVIOR.md) と同じ仮想環境を指定する。
-通常ビルド、起動、インストールでは追加ツールを要求しない。
+整形には Node.js 22.13 以降の22系または24系を用意する。通常ビルド、起動、インストールでは追加ツールを要求しない。
 
 ```sh
+npm ci --prefix scripts/quality/web --ignore-scripts
 make quality-baseline PYTHON=/tmp/ln-quality/bin/python
 make format-check PYTHON=/tmp/ln-quality/bin/python
 ```
 
-`format-check` は読み取り専用。未整形のファイルを列挙して終了値1を返す。
+`format-check` は読み取り専用。未整形のファイルを列挙して非ゼロで終了する。
 適用時だけ、作業ツリーがクリーンであることを確認して次を実行する。
 
 ```sh
@@ -35,7 +36,7 @@ make behavior-check PYTHON=/tmp/ln-quality/bin/python
 - この照合では条件付きコンパイル、文字列化、OSごとの実行結果まで保証できない。
   手元の差分確認、PRのコンパイル・実通信、統合後の Native CI を別に行う。
   マニュアルが参照している入力のハッシュは照合の上、整形だけのコミットと分けて記録する。
-  整形だけの確定コミットを統合後の別PRで `.git-blame-ignore-revs` に登録する。
+  PR #314 の統合後に履歴上で確認した整形コミット `c90a6567495134833447f921f0dad420d38f8f32` だけを `.git-blame-ignore-revs` に登録した。マージ、検査修正、参照ハッシュの更新は除外しない。`git blame --ignore-revs-file .git-blame-ignore-revs -- src/doors.c` で利用できる。
 - JavaScript・HTML・CSS は DOM と空白の確認を含む別の整形単位で扱う。
   シェル、Make、CI設定などの検査も本コマンドの合格件数に含めない。
 
