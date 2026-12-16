@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Actual pkg/account/service acceptance; refuses to execute outside its jail."""
+
 import asyncio
 import hashlib
 import json
@@ -32,16 +33,26 @@ from check_display_payload import check_payload
 from freebsd_upgrade_root import write_door_fixture
 from freebsd_jail_samples import package_directories, rollback_samples
 from freebsd_jail_state import HOMES, private_state, fresh_install, directory_info
-from freebsd_fixture_permissions import package_install_argv, repair_legacy_sbin, restore_fixture_ownership
+from freebsd_fixture_permissions import (
+    package_install_argv,
+    repair_legacy_sbin,
+    restore_fixture_ownership,
+)
 
 PHASE = 'admission'
 
-ENV = {'PATH': '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin', 'LC_ALL': 'C', 'HOME': '/root'}
+ENV = {
+    'PATH': '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin',
+    'LC_ALL': 'C',
+    'HOME': '/root',
+}
 
 
 def command(argv, *, env=ENV, timeout=180, user=None):
     extra = {} if user is None else {'user': user.pw_uid, 'group': user.pw_gid, 'extra_groups': []}
-    result = subprocess.run(list(map(str, argv)), env=env, capture_output=True, text=True, timeout=timeout, **extra)
+    result = subprocess.run(
+        list(map(str, argv)), env=env, capture_output=True, text=True, timeout=timeout, **extra
+    )
     if result.returncode:
         Path('/ci/failure.log').write_text(result.stdout + result.stderr)
         raise AssertionError('Isolated command failed: ' + str(argv[0]))
@@ -53,7 +64,8 @@ def index_local_repository(pkg, directory, name):
     configs = directory / 'repos'
     configs.mkdir()
     (configs / 'local.conf').write_text(
-        f'{name}: {{ url: "{directory.as_uri()}", enabled: yes, signature_type: "none" }}\n')
+        f'{name}: {{ url: "{directory.as_uri()}", enabled: yes, signature_type: "none" }}\n'
+    )
     command([pkg, 'repo', directory])
     client = [pkg, '-o', f'REPOS_DIR={configs}', '-o', f'PKG_CACHEDIR={directory}/cache']
     command([*client, 'update', '-f', '-r', name])
@@ -63,10 +75,12 @@ def index_local_repository(pkg, directory, name):
 def check_downgrade_plan(preview, installed, previous):
     lines = [line.strip() for line in preview.stdout.splitlines()]
     # pkg may exit 1 for a dry run which finds work. Require the exact plan.
-    if (preview.returncode not in (0, 1)
-            or not any(line.startswith('The following 1 package(s) will be affected') for line in lines)
-            or 'Number of packages to be downgraded: 1' not in lines
-            or f'liner-notes: {installed} -> {previous}' not in lines):
+    if (
+        preview.returncode not in (0, 1)
+        or not any(line.startswith('The following 1 package(s) will be affected') for line in lines)
+        or 'Number of packages to be downgraded: 1' not in lines
+        or f'liner-notes: {installed} -> {previous}' not in lines
+    ):
         raise ValueError('Expected a single liner-notes downgrade to the fixture version')
 
 
@@ -78,8 +92,9 @@ def restore_old_package(pkg, installed, previous):
     shutil.copy2('/ci/old.pkg', repo / (pinned + '.pkg'))
     client = index_local_repository(pkg, repo, 'restore_only')
     target = ['-U', '-r', 'restore_only', pinned]
-    preview = subprocess.run([*client, 'install', '-fn', *target], env=ENV,
-                             capture_output=True, text=True, timeout=60)
+    preview = subprocess.run(
+        [*client, 'install', '-fn', *target], env=ENV, capture_output=True, text=True, timeout=60
+    )
     check_downgrade_plan(preview, installed, previous)
     command(package_install_argv([*client, 'install', '-fy', *target]))
 
@@ -102,7 +117,9 @@ def link_service_check():
     metadata = state.lstat()
     mode = stat.S_IMODE(metadata.st_mode)
     assert stat.S_ISDIR(metadata.st_mode) and (metadata.st_uid, metadata.st_gid, mode) == (
-        account.pw_uid, group.gr_gid, 0o700
+        account.pw_uid,
+        group.gr_gid,
+        0o700,
     ), f'Link state directory: uid={metadata.st_uid} gid={metadata.st_gid} mode={mode:04o}'
     rc = Path('/usr/local/etc/rc.d/liner_notes_link')
     vendor = Path('/usr/local/share/liner-notes/liner_notes_link.sample')
@@ -110,20 +127,20 @@ def link_service_check():
     assert 'liner_notes_link_enable="NO"' in command([rc, 'rcvar']).splitlines()
     with tempfile.TemporaryDirectory(prefix='link-rc-', dir=state) as temp:
         directory = Path(temp)
-        identity = directory/'identity'
+        identity = directory / 'identity'
         node = link_transport.generate(identity, 'FreeBSD CI node')
-        peer = directory/'peer'
+        peer = directory / 'peer'
         link_transport.generate(peer, 'FreeBSD CI offline peer')
-        secret = directory/'password'
+        secret = directory / 'password'
         secret.write_text('disposable-unregistered-link-member\n')
         secret.chmod(0o600)
-        cfg = directory/'link.toml'
+        cfg = directory / 'link.toml'
         use_port = free_port()
         bbs_port = free_port()
         peer_port = free_port()
         cfg.write_text(f"""[node]
 identity = "{identity}"
-database = "{directory/'events.sqlite'}"
+database = "{directory / 'events.sqlite'}"
 port = {use_port}
 control_socket = "/var/run/liner-notes-link/control.sock"
 [bbs]
@@ -131,14 +148,14 @@ port = {bbs_port}
 login = "fixturelink"
 password_file = "{secret}"
 [[boards]]
-id = "{'1'*64}"
+id = "{'1' * 64}"
 local = 1
 [[origins]]
-certificate = "{peer/'identity.crt'}"
-boards = ["{'1'*64}"]
+certificate = "{peer / 'identity.crt'}"
+boards = ["{'1' * 64}"]
 [[peers]]
-certificate = "{peer/'identity.crt'}"
-boards = ["{'1'*64}"]
+certificate = "{peer / 'identity.crt'}"
+boards = ["{'1' * 64}"]
 host = "127.0.0.1"
 port = {peer_port}
 """)
@@ -154,17 +171,21 @@ port = {peer_port}
                 if pidfile.is_file() and control_path.is_socket():
                     pid = pidfile.read_text().strip()
                     if not pid or pid == previous:
-                        time.sleep(.1)
+                        time.sleep(0.1)
                         continue
                     result = json.loads(command([wrapper, 'status', '--config', cfg], user=account))
                     assert result['node'] == node
                     # On FreeBSD an equals sign consumes the rest of an -o argument as a header.
-                    children = command(['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=',
-                                        '-o', 'uid=']).splitlines()
-                    child, = [p for p, ppid, uid in map(str.split, children)
-                              if ppid == pid and int(uid) == account.pw_uid]
+                    children = command(
+                        ['/bin/ps', '-ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'uid=']
+                    ).splitlines()
+                    (child,) = [
+                        p
+                        for p, ppid, uid in map(str.split, children)
+                        if ppid == pid and int(uid) == account.pw_uid
+                    ]
                     return pid, child
-                time.sleep(.1)
+                time.sleep(0.1)
             raise AssertionError('Packaged link rc.d did not become ready')
 
         command([wrapper, 'check', '--config', cfg], user=account)
@@ -172,8 +193,9 @@ port = {peer_port}
             command([rc, 'onestart'], timeout=15)
             pid, child = ready()
             assert pid in command([rc, 'onestatus'])
-            duplicate = subprocess.run([rc, 'onestart'], env=ENV,
-                                       capture_output=True, text=True, timeout=15)
+            duplicate = subprocess.run(
+                [rc, 'onestart'], env=ENV, capture_output=True, text=True, timeout=15
+            )
             assert duplicate.returncode == 1 and pid in duplicate.stderr
             assert ready() == (pid, child)
             command([rc, 'onerestart'], timeout=90)
@@ -183,10 +205,13 @@ port = {peer_port}
             command([rc, 'onestop'], timeout=70)
         assert not pidfile.exists() and not control_path.exists()
         for dead_pid in (restarted, new_child):
-            assert subprocess.run(['/bin/ps', '-p', dead_pid], env=ENV, capture_output=True).returncode != 0
-        assert json.loads(command([wrapper, 'status', '--config', cfg], user=account))['node'] == node
-
-
+            assert (
+                subprocess.run(['/bin/ps', '-p', dead_pid], env=ENV, capture_output=True).returncode
+                != 0
+            )
+        assert (
+            json.loads(command([wrapper, 'status', '--config', cfg], user=account))['node'] == node
+        )
 
 
 def main():
@@ -201,7 +226,10 @@ def main():
     profile = json.loads(Path('/ci/template.json').read_text())
     pkg = '/usr/local/sbin/pkg'
     before = command([pkg, 'query', '%n %v %o']).splitlines()
-    assert command([pkg, 'query', '%v %o', 'liner-notes']) == profile['old_version'] + ' comms/liner-notes'
+    assert (
+        command([pkg, 'query', '%v %o', 'liner-notes'])
+        == profile['old_version'] + ' comms/liner-notes'
+    )
     public_directory_repairs = repair_legacy_sbin(Path('/'))
     account = pwd.getpwnam('liner_notes')
     web_account = pwd.getpwnam('liner_notes_web')
@@ -229,14 +257,25 @@ def main():
             directory.mkdir(mode=0o700)
             os.chown(directory, account.pw_uid, account.pw_gid)
         env = dict(ENV, HOME=str(directory), PYTHONUTF8='1', LINER_TEST_AUTH_TIMEOUT='30')
-        stages.append(command([sys.executable, '-I', '-B', ROOT/'tests/test_installed_upgrade.py', action],
-                              env=env, user=account, timeout=240))
+        stages.append(
+            command(
+                [sys.executable, '-I', '-B', ROOT / 'tests/test_installed_upgrade.py', action],
+                env=env,
+                user=account,
+                timeout=240,
+            )
+        )
 
     PHASE = 'seed-data'
     registration_stage('seed')
     (data / 'catalog.dat').write_text('1|0|all|member|Deployment acceptance\n')
-    source = Server(binary, data / 'notes.dat', members=data / 'members.dat', catalog=data / 'catalog.dat',
-                    options=['--database-structured', str(data / 'liner.sqlite')])
+    source = Server(
+        binary,
+        data / 'notes.dat',
+        members=data / 'members.dat',
+        catalog=data / 'catalog.dat',
+        options=['--database-structured', str(data / 'liner.sqlite')],
+    )
     client = Client(source.port)
     try:
         auth(client, 'deployprobe', True)
@@ -269,8 +308,12 @@ def main():
         for path in (marker, web_marker, custom, banner, prompt, menu):
             info = path.lstat()
             assert stat.S_ISREG(info.st_mode)
-            result[str(path)] = (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode),
-                                 hashlib.sha256(path.read_bytes()).hexdigest())
+            result[str(path)] = (
+                info.st_uid,
+                info.st_gid,
+                stat.S_IMODE(info.st_mode),
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+            )
         return result
 
     before_files = protected_files()
@@ -281,20 +324,39 @@ def main():
             current = pwd.getpwnam(name)
             assert (current.pw_uid, current.pw_gid, current.pw_dir) == fields
         return private_state(command, HOMES)
+
     port = free_port()
     asset = Path('/usr/local/share/liner-notes')
     config = Path('/ci/service.conf')
-    values = {'enable': 'YES', 'home': str(data), 'data_dir': str(data), 'program': binary,
-              'run_user': 'liner_notes', 'bind': '127.0.0.1', 'port': str(port), 'language': 'en',
-              'menu_dir': str(asset/'menus'), 'help_dir': str(asset/'help'), 'banner': '', 'sysinfo': '',
-              'goodbye': '', 'login_text_dir': str(asset), 'database': str(data/'liner.sqlite'),
-              'database_mode': 'structured', 'catalog': str(data/'catalog.dat'),
-              'pidfile': '/var/run/liner-ci.pid', 'child_pidfile': '/var/run/liner-ci-child.pid',
-              'log_dir': '/var/log/liner-notes', 'logfile': '/var/log/liner-notes/acceptance.log'}
+    values = {
+        'enable': 'YES',
+        'home': str(data),
+        'data_dir': str(data),
+        'program': binary,
+        'run_user': 'liner_notes',
+        'bind': '127.0.0.1',
+        'port': str(port),
+        'language': 'en',
+        'menu_dir': str(asset / 'menus'),
+        'help_dir': str(asset / 'help'),
+        'banner': '',
+        'sysinfo': '',
+        'goodbye': '',
+        'login_text_dir': str(asset),
+        'database': str(data / 'liner.sqlite'),
+        'database_mode': 'structured',
+        'catalog': str(data / 'catalog.dat'),
+        'pidfile': '/var/run/liner-ci.pid',
+        'child_pidfile': '/var/run/liner-ci-child.pid',
+        'log_dir': '/var/log/liner-notes',
+        'logfile': '/var/log/liner-notes/acceptance.log',
+    }
     doors = Path('/ci/doors.conf')
     write_door_fixture(doors)
     values['doors'] = str(doors)
-    config.write_text(''.join('liner_notes_' + k + '=' + shlex.quote(v) + '\n' for k, v in values.items()))
+    config.write_text(
+        ''.join('liner_notes_' + k + '=' + shlex.quote(v) + '\n' for k, v in values.items())
+    )
     rc = '/usr/local/etc/rc.d/liner_notes'
     rc_env = dict(ENV, LINER_NOTES_RC_CONF=str(config))
     running = False
@@ -306,9 +368,11 @@ def main():
         command(['/bin/sh', rc, 'status'], env=rc_env)
         pid = Path('/var/run/liner-ci-child.pid').read_text().strip()
         assert int(command(['/bin/ps', '-o', 'uid=', '-p', pid])) == account.pw_uid
+
         def additional_checks(client):
             assert b'Back to BBS' in client.cmd('DOOR 1')
             web_check(port, web_account)
+
         try:
             readback(port, after=additional_checks)
         finally:
@@ -320,25 +384,57 @@ def main():
         service_check()
         PHASE = 'backup-restore'
         backup = Path('/ci/pre-update.tar.gz')
-        command([sys.executable, ROOT/'scripts/maintenance.py', 'db-backup', '--root', data,
-                 '--database', data/'liner.sqlite', '--board', 'notes.dat', '--members', 'members.dat', backup])
+        command(
+            [
+                sys.executable,
+                ROOT / 'scripts/maintenance.py',
+                'db-backup',
+                '--root',
+                data,
+                '--database',
+                data / 'liner.sqlite',
+                '--board',
+                'notes.dat',
+                '--members',
+                'members.dat',
+                backup,
+            ]
+        )
         restored = Path('/ci/restored')
         command(restore_command(backup, restored, '/usr/local/bin'))
         restore_tree = Path('/ci/restore-tree')
-        restored_data = restore_tree/'var/db/liner-notes'
+        restored_data = restore_tree / 'var/db/liner-notes'
         restored_data.parent.mkdir(parents=True)
         shutil.copytree(restored, restored_data)
-        login = [{'expect': 'RTBBS-PROBE '}, {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
-                 {'send': PASSWORD+'\n', 'expect': 'LOGGED IN deployprobe'}]
-        restore_profile = {'run_user': 'liner_notes', 'executable': binary, 'data_root': str(data),
-                           'structured': True, 'database': str(data/'liner.sqlite'), 'board': str(data/'notes.dat'),
-                           'members': str(data/'members.dat'), 'catalog': str(data/'catalog.dat'), 'probes': {
-                               'login': {'exchanges': login},
-                               'article': {'exchanges': login+[{'send': 'READ 1\n', 'expect': 'package update article body'}]},
-                               'mail': {'exchanges': login+[{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]}}}
+        login = [
+            {'expect': 'RTBBS-PROBE '},
+            {'send': 'LOGIN deployprobe\n', 'expect': 'PASSWORD'},
+            {'send': PASSWORD + '\n', 'expect': 'LOGGED IN deployprobe'},
+        ]
+        restore_profile = {
+            'run_user': 'liner_notes',
+            'executable': binary,
+            'data_root': str(data),
+            'structured': True,
+            'database': str(data / 'liner.sqlite'),
+            'board': str(data / 'notes.dat'),
+            'members': str(data / 'members.dat'),
+            'catalog': str(data / 'catalog.dat'),
+            'probes': {
+                'login': {'exchanges': login},
+                'article': {
+                    'exchanges': login
+                    + [{'send': 'READ 1\n', 'expect': 'package update article body'}]
+                },
+                'mail': {
+                    'exchanges': login
+                    + [{'send': 'MAIL READ 1\n', 'expect': 'package update mail body'}]
+                },
+            },
+        }
         verify_application(restore_tree, restore_profile, trusted)
         PHASE = 'package-update'
-        candidate = Path('/ci/packages')/manifest['packages']['liner-notes']['filename']
+        candidate = Path('/ci/packages') / manifest['packages']['liner-notes']['filename']
         metadata = json.loads(command(['/usr/bin/tar', '-xOf', candidate, '+MANIFEST']))
         assert metadata['name'] == 'liner-notes' and metadata['origin'] == 'comms/liner-notes'
         # A same-version development candidate still exercises a genuine pkg
@@ -356,12 +452,16 @@ def main():
             manifest_path.write_text(json.dumps(metadata))
             command([pkg, 'create', '-M', manifest_path, '-r', payload, '-o', repo])
         else:
-            shutil.copy2(candidate, repo/candidate.name)
+            shutil.copy2(candidate, repo / candidate.name)
         package = next(repo.glob('*.pkg'))
         common = index_local_repository(pkg, repo, 'liner_notes_release')
-        preview = command([*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes'])
+        preview = command(
+            [*common, 'upgrade', '-n', '-U', '-r', 'liner_notes_release', 'liner-notes']
+        )
         assert 'UPGRADED' in preview and 'INSTALLED' not in preview and 'REMOVED' not in preview
-        for argv in package_commands('freebsd15', {'liner-notes': {'filename': package.name}}, repo):
+        for argv in package_commands(
+            'freebsd15', {'liner-notes': {'filename': package.name}}, repo
+        ):
             command(package_install_argv(argv))
             verify_retained_state()
             command(package_install_argv(argv))  # ordinary CD retry still tested
@@ -370,15 +470,41 @@ def main():
         PHASE = 'forced-reinstall'
         command(package_install_argv([pkg, 'add', '-f', package]))
         retained_modes = verify_retained_state()
-        assert command([pkg, 'query', '%v %o', 'liner-notes']) == metadata['version']+' comms/liner-notes'
+        assert (
+            command([pkg, 'query', '%v %o', 'liner-notes'])
+            == metadata['version'] + ' comms/liner-notes'
+        )
         check_payload(display)
-        command([binary, '--check-display-resources', '--display-dir', display,
-                 '--display-local-dir', display_local, '--lang', 'ja'], user=account)
+        command(
+            [
+                binary,
+                '--check-display-resources',
+                '--display-dir',
+                display,
+                '--display-local-dir',
+                display_local,
+                '--lang',
+                'ja',
+            ],
+            user=account,
+        )
         PHASE = 'new-services'
         registration_stage('upgrade')
-        command([sys.executable, '-I', '-B', ROOT/'tests/test_installed_display.py',
-                 binary, display, display_local, '--ja-mmm-fixture'],
-                env=dict(ENV, HOME=str(data), LINER_TEST_AUTH_TIMEOUT='30'), user=account, timeout=180)
+        command(
+            [
+                sys.executable,
+                '-I',
+                '-B',
+                ROOT / 'tests/test_installed_display.py',
+                binary,
+                display,
+                display_local,
+                '--ja-mmm-fixture',
+            ],
+            env=dict(ENV, HOME=str(data), LINER_TEST_AUTH_TIMEOUT='30'),
+            user=account,
+            timeout=180,
+        )
         service_check()
         PHASE = 'link'
         link_service_check()
@@ -397,8 +523,11 @@ print(json.dumps(result))
         link_output = command([sys.executable, '-I', link_check], user=account, timeout=300)
         link_checks = json.loads(link_output.splitlines()[-1])
         # Trusted main only, within this existing disposable VNET jail.
-        command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary], timeout=180)
-        command([sys.executable, ROOT/'tests/test_door_broker_linux.py', binary, '--dedicated'], timeout=90)
+        command([sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary], timeout=180)
+        command(
+            [sys.executable, ROOT / 'tests/test_door_broker_linux.py', binary, '--dedicated'],
+            timeout=90,
+        )
         # Planned recovery, not automatic rollback: restore the stopped DB copy
         # together with the old package, never run an old binary on an unknown
         # new DB schema. No pkg-delete/pkg-add pair is used.
@@ -413,44 +542,90 @@ print(json.dumps(result))
         service_check()
         verify_retained_state()
         registration_stage('rollback')
-        registration = registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
+        registration = (
+            registration_evidence('\n'.join(stages)) if profile['old_version'] == '0.77' else None
+        )
         PHASE = 'final-inventory'
         after = command([pkg, 'query', '%n %v %o']).splitlines()
-        assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(x for x in after if not x.startswith('liner-notes '))
+        assert sorted(x for x in before if not x.startswith('liner-notes ')) == sorted(
+            x for x in after if not x.startswith('liner-notes ')
+        )
         # The original rollback and inventory checks precede a separate clean
         # installation, using the original artifact even for a revision-only update.
         PHASE = 'fresh-install'
         old_metadata = json.loads(command(['/usr/bin/tar', '-xOf', '/ci/old.pkg', '+MANIFEST']))
-        samples = rollback_samples(old_metadata, metadata, lambda member: subprocess.check_output(
-            ['/usr/bin/tar', '-xOf', str(candidate), member], env=ENV, timeout=60))
+        samples = rollback_samples(
+            old_metadata,
+            metadata,
+            lambda member: subprocess.check_output(
+                ['/usr/bin/tar', '-xOf', str(candidate), member], env=ENV, timeout=60
+            ),
+        )
         edits = {str(path): before_files[str(path)] for path in (custom, banner, prompt, menu)}
         directories = package_directories(old_metadata, metadata)
         # Admit only the fixed fixture's parents. validate_retained_tree
         # still checks every entry, owner, mode, content and link count.
-        directories.update(parent for path in (prompt, menu) for parent in path.parents
-                           if parent == display_local or display_local in parent.parents)
-        fresh_modes = fresh_install(pkg, candidate, candidate_version, command,
-                                    package_install_argv, edits, samples, directories)
+        directories.update(
+            parent
+            for path in (prompt, menu)
+            for parent in path.parents
+            if parent == display_local or display_local in parent.parents
+        )
+        fresh_modes = fresh_install(
+            pkg,
+            candidate,
+            candidate_version,
+            command,
+            package_install_argv,
+            edits,
+            samples,
+            directories,
+        )
         check_payload(display)
         assert sorted(command([pkg, 'query', '%n %v %o']).splitlines()) == sorted(
-            [x for x in before if not x.startswith('liner-notes ')] +
-            ['liner-notes ' + candidate_version + ' comms/liner-notes'])
-        Path('/ci/result.json').write_text(json.dumps({
-            'source_sha': sha, 'full_service_update_verified': True, 'backup_restore_verified': True,
-            'registration': registration, 'previous_package_sha256': profile['old_package_sha256'],
-            'config_data_retained': True, 'unrelated_services_untouched': True,
-            'station_display': True, 'display_override_retained': True, 'standard_display_verified': True,
-            'old_package_restoration_verified': True, 'maintainer_scripts_executed': True,
-            'account_ownership_verified': True, 'web_installed_service_verified': True,
-            'door_checks': {'fixture': 'synthetic', 'broker': True, 'dedicated_route': True},
-            'link_checks': link_checks,
-            'link_installed_daemon_verified': True, 'link_rc_verified': True, 'door_pty_verified': True,
-            'fixture_public_directory_repairs': public_directory_repairs,
-            'old_fixture_home_modes_before_operator_setup': original_modes,
-            'update_and_forced_reinstall_private_homes': retained_modes,
-            'fresh_private_directory_modes': fresh_modes, 'fresh_foreign_uid_traversal_denied': True,
-            'revision_only_fixture': revision_only, 'previous_version': profile['old_version'],
-            'candidate_version': metadata['version'], 'previous_source_sha': profile['old_release_source_sha']}, indent=2)+'\n')
+            [x for x in before if not x.startswith('liner-notes ')]
+            + ['liner-notes ' + candidate_version + ' comms/liner-notes']
+        )
+        Path('/ci/result.json').write_text(
+            json.dumps(
+                {
+                    'source_sha': sha,
+                    'full_service_update_verified': True,
+                    'backup_restore_verified': True,
+                    'registration': registration,
+                    'previous_package_sha256': profile['old_package_sha256'],
+                    'config_data_retained': True,
+                    'unrelated_services_untouched': True,
+                    'station_display': True,
+                    'display_override_retained': True,
+                    'standard_display_verified': True,
+                    'old_package_restoration_verified': True,
+                    'maintainer_scripts_executed': True,
+                    'account_ownership_verified': True,
+                    'web_installed_service_verified': True,
+                    'door_checks': {
+                        'fixture': 'synthetic',
+                        'broker': True,
+                        'dedicated_route': True,
+                    },
+                    'link_checks': link_checks,
+                    'link_installed_daemon_verified': True,
+                    'link_rc_verified': True,
+                    'door_pty_verified': True,
+                    'fixture_public_directory_repairs': public_directory_repairs,
+                    'old_fixture_home_modes_before_operator_setup': original_modes,
+                    'update_and_forced_reinstall_private_homes': retained_modes,
+                    'fresh_private_directory_modes': fresh_modes,
+                    'fresh_foreign_uid_traversal_denied': True,
+                    'revision_only_fixture': revision_only,
+                    'previous_version': profile['old_version'],
+                    'candidate_version': metadata['version'],
+                    'previous_source_sha': profile['old_release_source_sha'],
+                },
+                indent=2,
+            )
+            + '\n'
+        )
     finally:
         if running:
             command(['/bin/sh', rc, 'stop'], env=rc_env)
@@ -460,11 +635,11 @@ def web_check(bbs_port, account):
     with tempfile.TemporaryDirectory(prefix='jail-web-') as temporary:
         base = Path(temporary)
         base.chmod(0o755)
-        spool = base/'spool'
+        spool = base / 'spool'
         spool.mkdir()
         os.chown(spool, account.pw_uid, account.pw_gid)
         port = free_port()
-        config = base/'web.toml'
+        config = base / 'web.toml'
         config.write_text(f'''[web]
 listen="127.0.0.1"
 port={port}
@@ -479,9 +654,11 @@ port={bbs_port}
 telnet=true
 ''')
         config.chmod(0o644)
-        conf = base/'rc.conf'
-        conf.write_text('liner_notes_web_enable=YES\nliner_notes_web_user=liner_notes_web\n'
-                        f'liner_notes_web_config={config}\nliner_notes_web_pidfile={base}/web.pid\nliner_notes_web_log={base}/web.log\n')
+        conf = base / 'rc.conf'
+        conf.write_text(
+            'liner_notes_web_enable=YES\nliner_notes_web_user=liner_notes_web\n'
+            f'liner_notes_web_config={config}\nliner_notes_web_pidfile={base}/web.pid\nliner_notes_web_log={base}/web.log\n'
+        )
         rc_env = dict(ENV, LINER_NOTES_WEB_RC_CONF=str(conf))
         rc = '/usr/local/etc/rc.d/liner_notes_web'
         try:
@@ -489,13 +666,15 @@ telnet=true
             command(['/bin/sh', rc, 'status'], env=rc_env)
             for attempt in range(50):
                 try:
-                    with urllib.request.urlopen(f'http://127.0.0.1:{port}/notes/api/messages?lang=en', timeout=1) as response:
+                    with urllib.request.urlopen(
+                        f'http://127.0.0.1:{port}/notes/api/messages?lang=en', timeout=1
+                    ) as response:
                         assert json.load(response)['name'] == 'Liner notes'
                     break
                 except OSError:
                     if attempt == 49:
                         raise
-                    time.sleep(.1)
+                    time.sleep(0.1)
         finally:
             command(['/bin/sh', rc, 'stop'], env=rc_env)
 
@@ -505,5 +684,7 @@ if __name__ == '__main__':
         main()
     except Exception as error:
         # Root consumes only an allowlisted phase/type; private trace stays in jail.
-        Path('/ci/failure.json').write_text(json.dumps({'phase': PHASE, 'type': type(error).__name__}))
+        Path('/ci/failure.json').write_text(
+            json.dumps({'phase': PHASE, 'type': type(error).__name__})
+        )
         raise

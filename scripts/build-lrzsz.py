@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build the pinned external ZMODEM engine into a NEW private directory (no root)."""
+
 import argparse
 import hashlib
 import json
@@ -53,7 +54,12 @@ def download_archive():
             with opener.open(URL, timeout=30) as response:
                 data = response.read(MAX_ARCHIVE + 1)
             return verify_archive(data)
-        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.IncompleteRead,
+        ) as error:
             # Do not retry integrity failures, invalid certificates or permanent
             # HTTP errors. Every successful retrieval still uses the fixed hash.
             reason = getattr(error, 'reason', error)
@@ -66,8 +72,11 @@ def download_archive():
             if attempt + 1 == ATTEMPTS:
                 raise
             delay = RETRY_DELAYS[attempt]
-            print(f'Archive retrieval failed ({type(error).__name__}); retry {attempt + 2}/{ATTEMPTS} in {delay}s',
-                  file=sys.stderr, flush=True)
+            print(
+                f'Archive retrieval failed ({type(error).__name__}); retry {attempt + 2}/{ATTEMPTS} in {delay}s',
+                file=sys.stderr,
+                flush=True,
+            )
             time.sleep(delay)
 
 
@@ -83,7 +92,9 @@ def ensure_archive(path):
     fd, temporary = tempfile.mkstemp(prefix='.lrzsz-download-', dir=path.parent)
     try:
         with os.fdopen(fd, 'wb') as stream:
-            stream.write(data); stream.flush(); os.fsync(stream.fileno())
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         os.chmod(temporary, 0o644)  # Readable by the non-root container test user.
         try:
             os.link(temporary, path)  # Atomic publication, refuses overwrite.
@@ -101,18 +112,30 @@ def build_commands(prefix, system, compiler=None, make=None):
     compiler = compiler or ('gcc' if solaris else 'cc')
     make = make or ('gmake' if solaris else 'make')
     cflags = '-O2'
-    if system.startswith('freebsd'): cflags += ' -U_POSIX_C_SOURCE'
-    elif system.startswith('linux'): cflags += ' -D_DEFAULT_SOURCE'
-    elif solaris: cflags += ' -m64 -D__EXTENSIONS__=1'
-    return [['./configure', 'CC=' + compiler, 'CFLAGS=' + cflags, f'--prefix={prefix}'],
-            [make, '-j2'], [make, 'install']]
+    if system.startswith('freebsd'):
+        cflags += ' -U_POSIX_C_SOURCE'
+    elif system.startswith('linux'):
+        cflags += ' -D_DEFAULT_SOURCE'
+    elif solaris:
+        cflags += ' -m64 -D__EXTENSIONS__=1'
+    return [
+        ['./configure', 'CC=' + compiler, 'CFLAGS=' + cflags, f'--prefix={prefix}'],
+        [make, '-j2'],
+        [make, 'install'],
+    ]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', nargs='?', help='New directory for source, build log and local installation')
-    parser.add_argument('--download-archive', help='Fetch or verify a pinned source archive without building')
-    parser.add_argument('--archive', help='Optional pre-downloaded official archive; hash is still checked')
+    parser.add_argument(
+        'directory', nargs='?', help='New directory for source, build log and local installation'
+    )
+    parser.add_argument(
+        '--download-archive', help='Fetch or verify a pinned source archive without building'
+    )
+    parser.add_argument(
+        '--archive', help='Optional pre-downloaded official archive; hash is still checked'
+    )
     parser.add_argument('--cc', help='C compiler for this isolated build')
     parser.add_argument('--make', help='Make implementation for this isolated build')
     args = parser.parse_args()
@@ -121,40 +144,66 @@ def main():
             parser.error('--download-archive cannot be combined with build arguments')
         ensure_archive(args.download_archive)
         return
-    if not args.directory: parser.error('directory is required for a build')
-    if os.name != 'posix': parser.error('Build on FreeBSD or another POSIX host')
+    if not args.directory:
+        parser.error('directory is required for a build')
+    if os.name != 'posix':
+        parser.error('Build on FreeBSD or another POSIX host')
     root = pathlib.Path(args.directory).absolute()
     root.mkdir(parents=True, mode=0o700)  # No existing directory is overwritten.
-    archive = root/'lrzsz-0.13.1.tar.gz'
+    archive = root / 'lrzsz-0.13.1.tar.gz'
     data = read_archive(args.archive) if args.archive else download_archive()
     archive.write_bytes(data)
     with tarfile.open(archive) as bundle:
         # Explicit regular-file extraction: never create archive symlinks/devices.
         for item in bundle.getmembers():
             path = pathlib.PurePosixPath(item.name)
-            if path.is_absolute() or '..' in path.parts or not path.parts or path.parts[0]!='lrzsz-0.13.1':
+            if (
+                path.is_absolute()
+                or '..' in path.parts
+                or not path.parts
+                or path.parts[0] != 'lrzsz-0.13.1'
+            ):
                 raise ValueError('Unexpected archive path')
             destination = root.joinpath(*path.parts)
-            if item.isdir(): destination.mkdir(parents=True,exist_ok=True)
+            if item.isdir():
+                destination.mkdir(parents=True, exist_ok=True)
             elif item.isfile():
-                destination.parent.mkdir(parents=True,exist_ok=True)
+                destination.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.extractfile(item) as source, destination.open('xb') as target:
-                    while chunk:=source.read(65536):target.write(chunk)
+                    while chunk := source.read(65536):
+                        target.write(chunk)
                 destination.chmod(0o755 if item.mode & 0o111 else 0o644)
                 # Keep generated configure/Makefile.in newer than their inputs.
                 # Resetting every mtime to extraction time spuriously requires
                 # the release author's Autoconf/Automake on a clean Linux host.
-                os.utime(destination,(item.mtime,item.mtime),follow_symlinks=False)
-            else: raise ValueError('Unexpected non-regular archive entry')
+                os.utime(destination, (item.mtime, item.mtime), follow_symlinks=False)
+            else:
+                raise ValueError('Unexpected non-regular archive entry')
     # LP64: ~unsigned-long sets the upper 32 bits, but ZCRC is a 32-bit wire value.
     # Preserve the pristine downloaded archive and record the exact local patch.
-    source=root/'lrzsz-0.13.1/src/lrz.c';original=source.read_text()
-    start=original.index('do_crc_check(FILE *f,');end=original.index('\n}',start)
-    region=original[start:end]
-    if region.count('crc = ~crc;')!=1:raise ValueError('Unexpected CRC implementation')
-    changed=original[:start]+region.replace('crc = ~crc;','crc = (~crc) & 0xffffffffUL;')+original[end:]
+    source = root / 'lrzsz-0.13.1/src/lrz.c'
+    original = source.read_text()
+    start = original.index('do_crc_check(FILE *f,')
+    end = original.index('\n}', start)
+    region = original[start:end]
+    if region.count('crc = ~crc;') != 1:
+        raise ValueError('Unexpected CRC implementation')
+    changed = (
+        original[:start]
+        + region.replace('crc = ~crc;', 'crc = (~crc) & 0xffffffffUL;')
+        + original[end:]
+    )
     source.write_text(changed)
-    (root/'liner-notes-crc32.patch').write_text(''.join(difflib.unified_diff(original.splitlines(True),changed.splitlines(True),fromfile='a/src/lrz.c',tofile='b/src/lrz.c')))
+    (root / 'liner-notes-crc32.patch').write_text(
+        ''.join(
+            difflib.unified_diff(
+                original.splitlines(True),
+                changed.splitlines(True),
+                fromfile='a/src/lrz.c',
+                tofile='b/src/lrz.c',
+            )
+        )
+    )
     # Keep the upstream strict diagnostics enabled on ILP32.
     # The readline argument is size_t. zgethdr enters ST_GARBAGE, which
     # initializes these values on its first pass, but GCC cannot prove that.
@@ -162,13 +211,18 @@ def main():
     compatibility = (
         ('zreadline.c', (('timeout=%u/10s  readnum=%lu', 'timeout=%u/10s  readnum=%zu'),)),
         ('lsz.c', (('Rxbuflen=%u blklen=%lu', 'Rxbuflen=%u blklen=%zu'),)),
-        ('zm.c', (('zsdat32: %lu %s', 'zsdat32: %zu %s'),
-                  ('int c, cancount;', 'int c = ERROR, cancount = 5;'),
-                  ('static inline void \nzsendline(int c)', 'static void\nzsendline(int c)'))),
+        (
+            'zm.c',
+            (
+                ('zsdat32: %lu %s', 'zsdat32: %zu %s'),
+                ('int c, cancount;', 'int c = ERROR, cancount = 5;'),
+                ('static inline void \nzsendline(int c)', 'static void\nzsendline(int c)'),
+            ),
+        ),
     )
     diffs = []
     for filename, edits in compatibility:
-        source = root/'lrzsz-0.13.1/src'/filename
+        source = root / 'lrzsz-0.13.1/src' / filename
         original = source.read_text()
         changed = original
         for old, new in edits:
@@ -176,24 +230,40 @@ def main():
                 raise ValueError('Unexpected portability patch context: ' + filename)
             changed = changed.replace(old, new)
         source.write_text(changed)
-        diffs.extend(difflib.unified_diff(original.splitlines(True), changed.splitlines(True),
-                                         fromfile='a/src/'+filename, tofile='b/src/'+filename))
-    (root/'liner-notes-ilp32.patch').write_text(''.join(diffs))
-    prefix=root/'local'
+        diffs.extend(
+            difflib.unified_diff(
+                original.splitlines(True),
+                changed.splitlines(True),
+                fromfile='a/src/' + filename,
+                tofile='b/src/' + filename,
+            )
+        )
+    (root / 'liner-notes-ilp32.patch').write_text(''.join(diffs))
+    prefix = root / 'local'
     commands = build_commands(prefix, sys.platform, args.cc, args.make)
     if struct.calcsize('P') == 4:
         # Build/install the upstream lrz/lsz package targets. Its independent
         # developer simulators are noinst programs and are never distributed.
         for command in commands[1:]:
             command.append('noinst_PROGRAMS=')
-    with (root/'build.txt').open('w') as log:
-        log.write(f'Source: {URL}\nSHA256: {SHA256}\n');log.flush()
+    with (root / 'build.txt').open('w') as log:
+        log.write(f'Source: {URL}\nSHA256: {SHA256}\n')
+        log.flush()
         for command in commands:
-            subprocess.run(command,cwd=root/'lrzsz-0.13.1',stdout=log,stderr=subprocess.STDOUT,check=True)
-    receiver=prefix/'bin/lrz'
-    (prefix/'bin/lrz.liner-notes-resume.json').write_text(json.dumps({'patch':'crc32-lp64-v1','sha256':hashlib.sha256(receiver.read_bytes()).hexdigest()})+'\n')
-    for program in ('lrz','lsz'):subprocess.run([str(prefix/'bin'/program),'--version'],check=True)
+            subprocess.run(
+                command, cwd=root / 'lrzsz-0.13.1', stdout=log, stderr=subprocess.STDOUT, check=True
+            )
+    receiver = prefix / 'bin/lrz'
+    (prefix / 'bin/lrz.liner-notes-resume.json').write_text(
+        json.dumps(
+            {'patch': 'crc32-lp64-v1', 'sha256': hashlib.sha256(receiver.read_bytes()).hexdigest()}
+        )
+        + '\n'
+    )
+    for program in ('lrz', 'lsz'):
+        subprocess.run([str(prefix / 'bin' / program), '--version'], check=True)
     print(f'Installed to {prefix}; upstream license/source retained in {root}/lrzsz-0.13.1')
 
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    main()

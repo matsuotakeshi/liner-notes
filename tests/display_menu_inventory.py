@@ -1,4 +1,5 @@
 """List the installed ja/en terminal display definitions and their source references."""
+
 import argparse
 import csv
 import io
@@ -19,8 +20,10 @@ def read(path):
 def guide_names():
     definitions = read(SRC / "display_guides.def")
     names = re.findall(r"^DISPLAY_GUIDE\((\w+)\)$", definitions, re.M)
-    names += [("RT_" if kind == "ERROR" else "RT_RESULT_") + name
-              for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", definitions, re.M)]
+    names += [
+        ("RT_" if kind == "ERROR" else "RT_RESULT_") + name
+        for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", definitions, re.M)
+    ]
     return {"GUIDE_" + name for name in names}
 
 
@@ -46,13 +49,17 @@ def registrations():
     messages += sorted(guide_names())
     rt_errors = shipped(DEFAULTS / "ui/rtbbs/en")
     for name in messages:
-        screens["DISPLAY_" + name] = ("errors.txt#" if "errors.txt#" + name in rt_errors else "messages.txt#") + name
+        screens["DISPLAY_" + name] = (
+            "errors.txt#" if "errors.txt#" + name in rt_errors else "messages.txt#"
+        ) + name
     enum = re.split(r"\btypedef\s+enum\s*\{", read(SRC / "display_resources.h"), maxsplit=1)[1]
     enum = re.split(r"#\s*define\s+DISPLAY_GUIDE\b", enum, maxsplit=1)[0]
     declared = set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", enum))
     declared.update("DISPLAY_" + name for name in messages if name.startswith("GUIDE_"))
     if declared != set(screens):
-        raise ValueError("display enum and resource registry disagree: " + str(sorted(declared ^ set(screens))))
+        raise ValueError(
+            "display enum and resource registry disagree: " + str(sorted(declared ^ set(screens)))
+        )
     return profiles, screens
 
 
@@ -61,8 +68,11 @@ def shipped(directory):
     for path in directory.rglob("*.txt"):
         key = path.relative_to(directory).as_posix()
         if key in ("errors.txt", "messages.txt"):
-            entries.update(key + "#" + line.partition("=")[0] for line in read(path).splitlines()
-                           if line.strip() and not line.lstrip().startswith("#"))
+            entries.update(
+                key + "#" + line.partition("=")[0]
+                for line in read(path).splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            )
         else:
             entries.add(key)
     return entries
@@ -85,7 +95,9 @@ def report():
             continue
         for symbol in set(re.findall(r"\bDISPLAY_[A-Z0-9_]+\b", read(path))):
             refs[symbol].add(path.name)
-    for kind, name in re.findall(r"^RT_(ERROR|RESULT)\((\w+)\)$", read(SRC / "display_guides.def"), re.M):
+    for kind, name in re.findall(
+        r"^RT_(ERROR|RESULT)\((\w+)\)$", read(SRC / "display_guides.def"), re.M
+    ):
         symbol = ("DISPLAY_GUIDE_RT_" if kind == "ERROR" else "DISPLAY_GUIDE_RT_RESULT_") + name
         refs[symbol].add("session_display.c")
     # The session chooses the starting ID from the local hour at login.
@@ -93,15 +105,18 @@ def report():
         refs[f"DISPLAY_GREETING_{hour:02}"].update(refs["DISPLAY_GREETING_00"])
     scopes = {"common": DEFAULTS / "common"}
     scopes.update({name: DEFAULTS / "ui" / name for name in profiles})
-    catalogs = {(name, lang): shipped(root / lang) for name, root in scopes.items()
-                for lang in ("ja", "en")}
+    catalogs = {
+        (name, lang): shipped(root / lang) for name, root in scopes.items() for lang in ("ja", "en")
+    }
     unregistered = set.union(*catalogs.values()) - set(screens.values())
     if unregistered:
         raise ValueError("unregistered packaged resources: " + ", ".join(sorted(unregistered)))
 
     output = io.StringIO()
     writer = csv.writer(output, delimiter="\t", lineterminator="\n")
-    writer.writerow(["表示ID", "相対パスまたはカタログ項目", "Cの直接参照（定義表を除く）", *profiles])
+    writer.writerow(
+        ["表示ID", "相対パスまたはカタログ項目", "Cの直接参照（定義表を除く）", *profiles]
+    )
     for symbol, key in sorted(screens.items(), key=lambda item: (item[1], item[0])):
         cells = []
         for name in profiles:
@@ -134,6 +149,8 @@ if __name__ == "__main__":
     contents = report()
     if args.check:
         if contents != read(REPORT):
-            raise SystemExit("Display inventory differs. Run python3 tests/display_menu_inventory.py")
+            raise SystemExit(
+                "Display inventory differs. Run python3 tests/display_menu_inventory.py"
+            )
     else:
         REPORT.write_bytes(contents.encode("utf-8"))

@@ -1,4 +1,5 @@
 """Capture BIG-Model's menus over Telnet in a disposable BBS."""
+
 import argparse
 from contextlib import ExitStack, closing
 import json
@@ -33,7 +34,9 @@ def toggle_expert(client):
     try:
         client.cmd("1", b"SETUP> ")
     except TimeoutError:
-        raise AssertionError(f"expert toggle timeout, received={len(client.buf)}, state={client.state}") from None
+        raise AssertionError(
+            f"expert toggle timeout, received={len(client.buf)}, state={client.state}"
+        ) from None
 
 
 def run(binary, output, baseline):
@@ -41,17 +44,35 @@ def run(binary, output, baseline):
     with tempfile.TemporaryDirectory(prefix="ln-big-model-menu-") as temporary:
         root = Path(temporary)
         catalog, admins, vault = (root / name for name in ("catalog", "admins", "vault"))
-        catalog.write_text("1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n"
-                           "3|1|g1|g1|Hidden SIG\n", encoding="utf8")
-        subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
+        catalog.write_text(
+            "1|0|all|member|Lobby / ロビー\n2|1|all|member|Workshop / 工作室\n"
+            "3|1|g1|g1|Hidden SIG\n",
+            encoding="utf8",
+        )
+        subprocess.run(
+            [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+        )
 
         def server(language="en", interactive=True):
-            return Server(str(binary), root / "notes", members=root / "members", catalog=catalog,
-                          admins=admins if admins.exists() else None, vault=vault,
-                          language=language, menu=interactive, telnet=interactive,
-                          options=["--ui-default", "big-model" if interactive else "rtbbs",
-                                   "--ui-policy", "MEMBERS",
-                                   "--ui-allow", "rtbbs,big-model,mmm"])
+            return Server(
+                str(binary),
+                root / "notes",
+                members=root / "members",
+                catalog=catalog,
+                admins=admins if admins.exists() else None,
+                vault=vault,
+                language=language,
+                menu=interactive,
+                telnet=interactive,
+                options=[
+                    "--ui-default",
+                    "big-model" if interactive else "rtbbs",
+                    "--ui-policy",
+                    "MEMBERS",
+                    "--ui-allow",
+                    "rtbbs,big-model,mmm",
+                ],
+            )
 
         with closing(server(interactive=False)) as raw_server:
             for name in ("moderator", "writer"):
@@ -65,8 +86,12 @@ def run(binary, output, baseline):
             writer.cmd("B", b"SIG> ")
             writer.cmd("1", BOARD)
             writer.cmd("W", b"Title> ")
-            post(writer, "Field notes / 日本語の件名と長い題名".encode(),
-                 b"Example body with separate paragraph.", BOARD)
+            post(
+                writer,
+                "Field notes / 日本語の件名と長い題名".encode(),
+                b"Example body with separate paragraph.",
+                BOARD,
+            )
         time.sleep(1.05)
 
         for language in ("en", "ja"):
@@ -74,32 +99,57 @@ def run(binary, output, baseline):
                 with ExitStack() as stack:
                     bbs = stack.enter_context(closing(server(language)))
                     # Both accounts remain online throughout the pair of captures.
-                    peers = {name: login(stack, bbs, name, width, rows, language)
-                             for name in ("moderator", "writer")}
+                    peers = {
+                        name: login(stack, bbs, name, width, rows, language)
+                        for name in ("moderator", "writer")
+                    }
                     for name, client in peers.items():
                         other = "writer" if name == "moderator" else "moderator"
 
                         def capture(scene, payload):
                             screen = payload.decode("utf-8")
-                            assert PASSWORD not in screen and "Hidden SIG" not in screen, (scene, screen)
+                            assert PASSWORD not in screen and "Hidden SIG" not in screen, (
+                                scene,
+                                screen,
+                            )
                             widths = [cell_count(row) for row in screen.splitlines()]
-                            if not baseline and scene in ("main", "list", "article", "news", "telegram"):
+                            if not baseline and scene in (
+                                "main",
+                                "list",
+                                "article",
+                                "news",
+                                "telegram",
+                            ):
                                 assert max(widths) <= width, (scene, width, screen)
                             if not baseline and scene == "main":
                                 lines = screen.splitlines()
-                                borders = [i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)]
+                                borders = [
+                                    i for i, line in enumerate(lines) if re.fullmatch(r"=+", line)
+                                ]
                                 assert len(borders) == 2, screen
                                 top, bottom = borders
-                                assert all(w == min(74, width - 1) for w in widths[top:bottom+1]), screen
-                                keys = [re.findall(r"\[([A-Z])\]", row) for row in lines[top+1:bottom]]
+                                assert all(
+                                    w == min(74, width - 1) for w in widths[top : bottom + 1]
+                                ), screen
+                                keys = [
+                                    re.findall(r"\[([A-Z])\]", row)
+                                    for row in lines[top + 1 : bottom]
+                                ]
                                 if width >= 80:
-                                    assert keys == [list("BMT"), list("CNU"), list("EOW"), list("HPX")], screen
+                                    assert keys == [
+                                        list("BMT"),
+                                        list("CNU"),
+                                        list("EOW"),
+                                        list("HPX"),
+                                    ], screen
                             if not baseline and scene == "extensions":
                                 assert ("MANAGE" in screen) == (name == "moderator"), screen
                             if output:
                                 path = f"{scene}-{language}-{width}x{rows}-{name}.raw"
                                 (output / path).write_bytes(payload)
-                                records.append({"screen": path, "max_width": max(widths), "lines": len(widths)})
+                                records.append(
+                                    {"screen": path, "max_width": max(widths), "lines": len(widths)}
+                                )
                             return payload
 
                         capture("main", client.cmd("?", MAIN))
@@ -114,7 +164,11 @@ def run(binary, output, baseline):
                         client.cmd("P", b"FILES> ")
                         capture("files", client.cmd("?", b"FILES> "))
                         client.cmd("0", MAIN)
-                        task = b"Task number (0 cancels) > " if language == "en" else "送り先タスク番号 (0 中止) > ".encode()
+                        task = (
+                            b"Task number (0 cancels) > "
+                            if language == "en"
+                            else "送り先タスク番号 (0 中止) > ".encode()
+                        )
                         assert other.encode() in capture("telegram", client.cmd("T", task))
                         client.cmd("0", MAIN)
                         assert other.encode() in capture("connections", client.cmd("W", MAIN))

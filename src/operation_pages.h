@@ -13,10 +13,14 @@
 #include "download_core.h"
 #include "app_limits.h"
 #include "userlog_types.h"
-typedef struct { unsigned count,next; ActivityGather rows[4]; } OperationGatherPage;
+typedef struct {
+    unsigned count, next;
+    ActivityGather rows[4];
+} OperationGatherPage;
 #define OPERATION_FILE_TEXT_BYTES (VAULT_CHUNK * 8)
 typedef struct {
-    uint32_t id,offset,next; size_t size;
+    uint32_t id, offset, next;
+    size_t size;
     char text[OPERATION_FILE_TEXT_BYTES];
 } OperationFileText;
 typedef struct {
@@ -26,7 +30,8 @@ typedef struct {
 } OperationMailDraft;
 /* Bounded, owned results copied only after Core authorization. No display-text
  * parsing, pointers into repositories, or extra unbounded body allocation. */
-typedef enum { OPERATION_PAGE_NONE,
+typedef enum {
+    OPERATION_PAGE_NONE,
     OPERATION_PAGE_ARTICLES,
     OPERATION_PAGE_TREE,
     OPERATION_PAGE_NOTES,
@@ -68,10 +73,18 @@ typedef enum { OPERATION_PAGE_NONE,
     OPERATION_PAGE_BOARD_OPTIONS
 } OperationPageKind;
 /* Retain the successful vault selection alongside its authorized page. */
-typedef enum { VAULT_LIST_ALL, VAULT_LIST_SEARCH, VAULT_LIST_SCOPE, VAULT_LIST_NEWS } VaultListingKind;
+typedef enum {
+    VAULT_LIST_ALL,
+    VAULT_LIST_SEARCH,
+    VAULT_LIST_SCOPE,
+    VAULT_LIST_NEWS
+} VaultListingKind;
 typedef struct {
     OperationPageKind kind;
-    struct { VaultListingKind kind; char argument[130]; } vault;
+    struct {
+        VaultListingKind kind;
+        char argument[130];
+    } vault;
     union {
         ArticlePage articles;
         ArticleTreePage tree;
@@ -85,7 +98,10 @@ typedef struct {
         CatalogRoles board_roles;
         MemberSummary member;
         CatalogConfig board_settings;
-        struct { uint32_t board;BoardPolicySettings settings; } board_options;
+        struct {
+            uint32_t board;
+            BoardPolicySettings settings;
+        } board_options;
         CatalogHistory board_history;
         BoardAccessPage board_access;
         MemberPage members;
@@ -95,7 +111,10 @@ typedef struct {
         VaultQueryDetail file_detail;
         OperationFileText file_text;
         VaultQueryBoards file_boards;
-        struct { VaultBoard board; int extended; } file_board_info;
+        struct {
+            VaultBoard board;
+            int extended;
+        } file_board_info;
         VaultQueryCategories file_categories;
         VaultQueryChildren file_children;
         VaultQueryAudit file_audit;
@@ -108,14 +127,20 @@ typedef struct {
         VaultUpload upload;
         UserlogReport userlog;
         UserlogSessionPage usertable;
-        struct { size_t count; ConnectionSummary rows[CONNECTION_MAX]; } connections;
+        struct {
+            size_t count;
+            ConnectionSummary rows[CONNECTION_MAX];
+        } connections;
         MmmScanList mmm_scanlist;
         ConferenceReply conference;
     } data;
 } OperationPage;
 /* Producer adapters opt in through the request, preserving legacy output. */
-#define OPERATION_PAGE(result,tag,member,value) do { \
-    if((result)->structured) { (result)->page.kind=OPERATION_PAGE_##tag; \
-        (result)->page.data.member=(value); } \
-} while(0)
+#define OPERATION_PAGE(result, tag, member, value)                                                 \
+    do {                                                                                           \
+        if ((result)->structured) {                                                                \
+            (result)->page.kind = OPERATION_PAGE_##tag;                                            \
+            (result)->page.data.member = (value);                                                  \
+        }                                                                                          \
+    } while (0)
 #endif

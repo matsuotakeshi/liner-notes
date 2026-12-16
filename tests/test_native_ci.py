@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """PR-safe native orchestration tests. No LAN keys, SSH or production access."""
+
 import hashlib
 from contextlib import contextmanager
 import io
@@ -22,11 +23,29 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ci"))
-from native_ci import all_passed, parse_result, remote_directory_command, require_trusted_main, run_parallel, ssh_options, supervise, validate_remote_directory
+from native_ci import (
+    all_passed,
+    parse_result,
+    remote_directory_command,
+    require_trusted_main,
+    run_parallel,
+    ssh_options,
+    supervise,
+    validate_remote_directory,
+)
 import native_ci
 import native_remote
 from native_receipts import release_gate
-from native_receipts import coverage_summary, BASE_TARGETS, SUITES, collect, deploy_receipt, matrix_for, suites_for, verify_release
+from native_receipts import (
+    coverage_summary,
+    BASE_TARGETS,
+    SUITES,
+    collect,
+    deploy_receipt,
+    matrix_for,
+    suites_for,
+    verify_release,
+)
 import x86_package
 import test_x86_installed_link as installed_link
 from native_remote import RESULT, commands_for, host_lock, unpack
@@ -44,11 +63,21 @@ class PolicyTests(unittest.TestCase):
                 folder = root / ("native-ci-os-" + target)
                 folder.mkdir()
                 row = dict(target=target, source_sha=SHA, suite=suite, status="passed")
-                evidence = dict(ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row])
+                evidence = dict(
+                    ok=True, targets=[target], source_sha=SHA, suite=suite, results=[row]
+                )
                 (folder / "results.json").write_text(json.dumps(evidence), encoding="utf8")
-            env = dict(os.environ, GITHUB_EVENT_NAME="push", NUMBERED_RELEASE="true",
-                       GITHUB_RUN_ID="301", GITHUB_RUN_ATTEMPT="2", GITHUB_STEP_SUMMARY=str(root / "summary"))
-            subprocess.run([*tool, "collect", root, SHA, "release"], env=env, check=True, capture_output=True)
+            env = dict(
+                os.environ,
+                GITHUB_EVENT_NAME="push",
+                NUMBERED_RELEASE="true",
+                GITHUB_RUN_ID="301",
+                GITHUB_RUN_ATTEMPT="2",
+                GITHUB_STEP_SUMMARY=str(root / "summary"),
+            )
+            subprocess.run(
+                [*tool, "collect", root, SHA, "release"], env=env, check=True, capture_output=True
+            )
             receipt = root / "release-fleet.json"
             self.assertIn("17 targets", (root / "summary").read_text(encoding="utf8"))
             self.assertTrue(json.loads(receipt.read_text(encoding="utf8"))["gate"]["numbered_push"])
@@ -58,10 +87,11 @@ class PolicyTests(unittest.TestCase):
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn(b"does not match the selected run", rejected.stderr)
 
-
     def test_release_fleet_is_bound_to_the_selected_aggregation(self):
-        rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-                for target, suite in suites_for("release").items()}
+        rows = {
+            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+            for target, suite in suites_for("release").items()
+        }
         self.assertEqual(len(rows), 17)
         gate = release_gate("push", "true", 301, 2)
         receipt = dict(profile="release", source_sha=SHA, results=rows, gate=gate)
@@ -72,18 +102,29 @@ class PolicyTests(unittest.TestCase):
         for event in ("push", "pull_request"):
             with self.assertRaises(ValueError):
                 release_gate(event, "false", 301, 2)
-        for bad in (None, manual, dict(gate, aggregate_attempt=1), dict(gate, run_id=302),
-                    dict(gate, numbered_push=False), dict(gate, run_id=True), dict(gate, domain="debian")):
+        for bad in (
+            None,
+            manual,
+            dict(gate, aggregate_attempt=1),
+            dict(gate, run_id=302),
+            dict(gate, numbered_push=False),
+            dict(gate, run_id=True),
+            dict(gate, domain="debian"),
+        ):
             with self.subTest(gate=bad), self.assertRaises(ValueError):
                 verify_release(dict(receipt, gate=bad), SHA, run_id=301, attempt=2)
         with self.assertRaises(ValueError):
-            verify_release({k: v for k, v in receipt.items() if k != "gate"}, SHA, run_id=301, attempt=2)
+            verify_release(
+                {k: v for k, v in receipt.items() if k != "gate"}, SHA, run_id=301, attempt=2
+            )
 
     def test_release_response_distinguishes_disconnect_invalid_and_rejection(self):
         native_ci.verify_release_response(b'{"released":true}\n')
-        for response, message in ((b'', 'closed without a response'),
-                                  (b'not-json\n', 'invalid coordinator response'),
-                                  (b'{"released":false}\n', 'coordinator rejected release')):
+        for response, message in (
+            (b'', 'closed without a response'),
+            (b'not-json\n', 'invalid coordinator response'),
+            (b'{"released":false}\n', 'coordinator rejected release'),
+        ):
             with self.subTest(response=response), self.assertRaisesRegex(RuntimeError, message):
                 native_ci.verify_release_response(response)
 
@@ -95,9 +136,17 @@ class PolicyTests(unittest.TestCase):
             raise RuntimeError('coordinator closed without a response')
 
         for native_status in ('passed', 'failed'):
-            native = {'target': 'freebsd', 'status': native_status, 'source_sha': SHA,
-                      'tests_started_at': '2026-12-08T00:00:00Z', 'error': 'native detail'}
-            with self.subTest(native_status=native_status), patch.object(native_ci, 'vm_scope', scope):
+            native = {
+                'target': 'freebsd',
+                'status': native_status,
+                'source_sha': SHA,
+                'tests_started_at': '2026-12-08T00:00:00Z',
+                'error': 'native detail',
+            }
+            with (
+                self.subTest(native_status=native_status),
+                patch.object(native_ci, 'vm_scope', scope),
+            ):
                 result = native_ci.run_scoped('freebsd', lambda target: native.copy())
             self.assertEqual(result['status'], 'failed')
             self.assertEqual(result['native_status'], native_status)
@@ -111,8 +160,11 @@ class PolicyTests(unittest.TestCase):
         def scope(target):
             self.assertEqual(target, 'opensuse-i386')
             yield
+
         with patch.object(native_ci, 'vm_scope', scope):
-            result = native_ci.run_scoped('opensuse-i586', lambda target: {'target': target, 'status': 'passed'})
+            result = native_ci.run_scoped(
+                'opensuse-i586', lambda target: {'target': target, 'status': 'passed'}
+            )
         self.assertEqual(result['lease_release'], 'confirmed')
         with patch.object(native_ci, 'vm_scope', side_effect=OSError('unavailable')):
             result = native_ci.run_scoped('freebsd', lambda target: self.fail('must not execute'))
@@ -122,6 +174,7 @@ class PolicyTests(unittest.TestCase):
     def test_freebsd_candidate_dependency_inventory(self):
         python = '/usr/local/bin/python3.12'
         for userland, patch_number in (('14.5-RELEASE-p4', 4), ('14.5-RELEASE', None)):
+
             def system_output(*args):
                 if args == ('freebsd-version', '-u'):
                     return userland
@@ -135,39 +188,63 @@ class PolicyTests(unittest.TestCase):
                     return 'fixture'
                 self.fail(args)
 
-            with self.subTest(userland=userland), patch.object(x86_package, 'platform') as host, \
-                    patch.object(x86_package, 'struct') as abi, \
-                    patch.object(x86_package.shutil, 'which', return_value=None), \
-                    patch.object(x86_package, 'output', side_effect=system_output), patch('builtins.print'):
+            with (
+                self.subTest(userland=userland),
+                patch.object(x86_package, 'platform') as host,
+                patch.object(x86_package, 'struct') as abi,
+                patch.object(x86_package.shutil, 'which', return_value=None),
+                patch.object(x86_package, 'output', side_effect=system_output),
+                patch('builtins.print'),
+            ):
                 abi.calcsize.return_value = 4
                 host.system.return_value = 'FreeBSD'
                 host.machine.return_value = 'i386'
                 host.release.return_value = '14.5-RELEASE'
                 info, _ = x86_package.inventory('freebsd14-i386')
-                self.assertEqual(info['freebsd_base'], dict(userland=userland, patch_suffix=patch_number,
-                                                            openssl='OpenSSL base fixture'))
-                self.assertEqual(info['link_python_tls'], dict(interpreter=python, source='ports_configuration',
-                                                               openssl='OpenSSL Python fixture'))
+                self.assertEqual(
+                    info['freebsd_base'],
+                    dict(
+                        userland=userland, patch_suffix=patch_number, openssl='OpenSSL base fixture'
+                    ),
+                )
+                self.assertEqual(
+                    info['link_python_tls'],
+                    dict(
+                        interpreter=python,
+                        source='ports_configuration',
+                        openssl='OpenSSL Python fixture',
+                    ),
+                )
                 self.assertNotIn('openssl', info['libraries'])
 
     def test_freebsd_link_tls_uses_packaged_interpreter_and_reports_unavailable(self):
         python = '/usr/local/bin/python3.13'
         launcher = f'#!/bin/sh\nexec "{python}" -B "/data/scripts/link_service.py" "$@"\n'
         for command, interpreter, tls in (
-                (launcher, python, 'OpenSSL package fixture'),
-                (launcher, python, None),
-                ('#!/bin/sh\nexec /unrecognized "$@"\n', None, None)):
+            (launcher, python, 'OpenSSL package fixture'),
+            (launcher, python, None),
+            ('#!/bin/sh\nexec /unrecognized "$@"\n', None, None),
+        ):
+
             def probe(*args):
                 if args[0] == 'tar':
                     return command
-                self.assertEqual(args, (python, '-I', '-B', '-c', 'import ssl; print(ssl.OPENSSL_VERSION)'))
+                self.assertEqual(
+                    args, (python, '-I', '-B', '-c', 'import ssl; print(ssl.OPENSSL_VERSION)')
+                )
                 if tls is None:
                     raise subprocess.CalledProcessError(1, args)
                 return tls
 
-            with self.subTest(interpreter=interpreter, tls=tls), patch.object(x86_package, 'output', side_effect=probe) as invoke:
+            with (
+                self.subTest(interpreter=interpreter, tls=tls),
+                patch.object(x86_package, 'output', side_effect=probe) as invoke,
+            ):
                 evidence = x86_package.freebsd_packaged_link_tls(Path('test.pkg'))
-                self.assertEqual(evidence, dict(interpreter=interpreter, source='packaged_link_launcher', openssl=tls))
+                self.assertEqual(
+                    evidence,
+                    dict(interpreter=interpreter, source='packaged_link_launcher', openssl=tls),
+                )
                 self.assertEqual(invoke.call_count, 2 if interpreter else 1)
 
     def test_installed_link_peer_requires_same_source_and_digest(self):
@@ -186,15 +263,21 @@ class PolicyTests(unittest.TestCase):
                 installed_link.verify_peer(root, SHA)
 
     def test_installed_x86_link_uses_same_run_packages_and_partial_evidence(self):
-        workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))
+        workflow = yaml.safe_load(
+            (ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8')
+        )
         for name, target in [('debian', 'debian12-i386'), ('opensuse', 'opensuse-i586')]:
             job = workflow['jobs'][name + '-transactions']
             self.assertEqual(job['needs'], 'packages')
             self.assertEqual(job['runs-on'], 'ubuntu-24.04')
             steps = job['steps']
-            downloads = [i['with'] for i in steps if i.get('uses') == 'actions/download-artifact@v4']
-            self.assertEqual({i['name'] for i in downloads},
-                             {'liner-notes-' + target + '-packages', 'liner-notes-x86-amd64-fixture'})
+            downloads = [
+                i['with'] for i in steps if i.get('uses') == 'actions/download-artifact@v4'
+            ]
+            self.assertEqual(
+                {i['name'] for i in downloads},
+                {'liner-notes-' + target + '-packages', 'liner-notes-x86-amd64-fixture'},
+            )
             self.assertFalse(any('run-id' in i for i in downloads))
             uploads = [i['with'] for i in steps if i.get('uses') == 'actions/upload-artifact@v4']
             self.assertEqual(len(uploads), 1)
@@ -202,44 +285,74 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(uploads[0]['if-no-files-found'], 'error')
 
     def test_x86_workflow_is_manual_and_never_changes_default_targets(self):
-        workflow = yaml.safe_load((ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8'))
+        workflow = yaml.safe_load(
+            (ROOT / '.github/workflows/x86-package.yml').read_text(encoding='utf8')
+        )
         events = workflow.get('on', workflow.get(True))
         self.assertEqual(set(events), {'workflow_dispatch'})
         inputs = events['workflow_dispatch']['inputs']
         self.assertEqual(inputs['target']['options'], ['all', *native_remote.X86_TARGETS])
         self.assertEqual(native_ci.DEFAULT_TARGETS, ('freebsd', 'rocky', 'debian13'))
         self.assertIn("github.ref == 'refs/heads/main'", workflow['jobs']['packages']['if'])
-        runner = next(step for step in workflow['jobs']['packages']['steps'] if step.get('name') == 'Run on each selected guest')
+        runner = next(
+            step
+            for step in workflow['jobs']['packages']['steps']
+            if step.get('name') == 'Run on each selected guest'
+        )
         self.assertEqual(runner['env']['CI_VM_SCOPES'], '1')
         self.assertEqual(native_ci.TARGETS['opensuse-i586'][0], 'ci-test@10.0.0.68')
         for target in native_remote.X86_TARGETS:
             self.assertNotIn(target, native_ci.DEFAULT_TARGETS)
-            command = ['native_ci.py', '--target', target, '--suite', 'x86-package', '--output', '/never']
-            with patch.object(sys, 'argv', command), patch.dict(os.environ, {'GITHUB_EVENT_NAME': 'push', 'CI_VM_SCOPES': '1'}, clear=True):
+            command = [
+                'native_ci.py',
+                '--target',
+                target,
+                '--suite',
+                'x86-package',
+                '--output',
+                '/never',
+            ]
+            with (
+                patch.object(sys, 'argv', command),
+                patch.dict(
+                    os.environ, {'GITHUB_EVENT_NAME': 'push', 'CI_VM_SCOPES': '1'}, clear=True
+                ),
+            ):
                 with self.assertRaises(SystemExit) as rejected:
                     native_ci.main()
                 self.assertEqual(rejected.exception.code, 2)
 
     def test_matrix_and_receipts_require_all_seven_exact_commit_suites(self):
-        workflow = yaml.load((ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader)
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/multi-os-ci.yml").read_text(), Loader=yaml.BaseLoader
+        )
         strategy = workflow["jobs"]["native"]["strategy"]
         self.assertEqual(strategy["max-parallel"], "4")
         self.assertEqual(strategy["matrix"], "${{ fromJSON(needs.plan.outputs.matrix) }}")
-        self.assertEqual({entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES)
-        fleet = yaml.load((ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(
+            {entry["target"]: entry["suite"] for entry in matrix_for("merge")["include"]}, SUITES
+        )
+        fleet = yaml.load(
+            (ROOT / ".github/workflows/ci-vm-fleet.yml").read_text(), Loader=yaml.BaseLoader
+        )
         registered = set(fleet["on"]["workflow_dispatch"]["inputs"]["target"]["options"]) - {"all"}
         release = suites_for("release")
         self.assertEqual(release["openbsd8-i386"], "compiler-smoke")
         self.assertNotIn("openbsd8-i386", suites_for("merge"))
         self.assertEqual((set(release) - {"opensuse-i586"}) | {"opensuse-i386"}, registered)
-        rows = {target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
-                for target, suite in release.items()}
+        rows = {
+            target: dict(target=target, suite=suite, source_sha=SHA, status="passed")
+            for target, suite in release.items()
+        }
         evidence = dict(profile="release", source_sha=SHA, results=rows)
         verify_release(evidence, SHA)
         summary = coverage_summary(rows)
-        self.assertIn("openbsd8-i386 | compiler-smoke | compiler/ABI only; no runtime or package acceptance", summary)
+        self.assertIn(
+            "openbsd8-i386 | compiler-smoke | compiler/ABI only; no runtime or package acceptance",
+            summary,
+        )
         self.assertIn("debian12-i386 | x86-core | 32-bit core", summary)
-        self.assertEqual(len(summary.splitlines()), len(release)+2)
+        self.assertEqual(len(summary.splitlines()), len(release) + 2)
         rows.pop("netbsd11-i386")
         with self.assertRaisesRegex(ValueError, "incomplete"):
             verify_release(evidence, SHA)
@@ -249,7 +362,9 @@ class PolicyTests(unittest.TestCase):
                 folder = root / f"native-ci-os-{target}"
                 folder.mkdir()
                 result = dict(target=target, suite=suite, source_sha=SHA, status="passed")
-                receipt = dict(ok=True, suite=suite, source_sha=SHA, targets=[target], results=[result])
+                receipt = dict(
+                    ok=True, suite=suite, source_sha=SHA, targets=[target], results=[result]
+                )
                 (folder / "results.json").write_text(json.dumps(receipt))
             self.assertEqual(deploy_receipt(collect(root, SHA), SHA)["targets"], list(BASE_TARGETS))
             with self.assertRaisesRegex(ValueError, "Invalid native evidence"):
@@ -263,14 +378,28 @@ class PolicyTests(unittest.TestCase):
         path = ROOT / ".github/workflows/multi-os-ci.yml"
         workflow = yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
         steps = workflow["jobs"]["release-gate"]["steps"]
-        download = next(step for step in steps if step.get("uses") == "actions/download-artifact@v4")
-        verify = next(step for step in steps if "ci/native_receipts.py collect" in step.get("run", ""))
-        uploads = [step["with"]["path"] for step in steps if step.get("uses") == "actions/upload-artifact@v4"]
+        download = next(
+            step for step in steps if step.get("uses") == "actions/download-artifact@v4"
+        )
+        verify = next(
+            step for step in steps if "ci/native_receipts.py collect" in step.get("run", "")
+        )
+        uploads = [
+            step["with"]["path"]
+            for step in steps
+            if step.get("uses") == "actions/upload-artifact@v4"
+        ]
         root = "${{ runner.temp }}/native-gate-evidence"
         self.assertEqual(download["with"]["path"], root)
         self.assertIn('"$RUNNER_TEMP/native-gate-evidence"', verify["run"])
-        self.assertEqual(uploads, [root + "/results.json", root + "/incremental-results.json",
-                                   root + "/release-fleet.json"])
+        self.assertEqual(
+            uploads,
+            [
+                root + "/results.json",
+                root + "/incremental-results.json",
+                root + "/release-fleet.json",
+            ],
+        )
 
     def test_scope_releases_guest_when_suite_raises(self):
         with patch.object(native_ci, "socket") as sockets:
@@ -281,7 +410,7 @@ class PolicyTests(unittest.TestCase):
                 with native_ci.vm_scope("rocky"):
                     raise ValueError("suite failed")
             messages = [json.loads(call.args[0]) for call in conn.sendall.call_args_list]
-            self.assertEqual(messages, [{"target":"rocky", "handoff":True}, {"done":True}])
+            self.assertEqual(messages, [{"target": "rocky", "handoff": True}, {"done": True}])
 
     def test_core_worker_budgets_allow_for_slower_guests(self):
         for target, suite, limit in (
@@ -292,25 +421,34 @@ class PolicyTests(unittest.TestCase):
             ("debian", "core", 4500),
         ):
             command = ["native_remote.py", "worker", target, SHA, "--suite", suite]
-            for options, expected in (([], limit), (["--timeout", "60"], 60),
-                                      (["--timeout", str(limit + 1)], None)):
-                with self.subTest(target=target, suite=suite, options=options), \
-                     patch.object(sys, "argv", command + options), \
-                     patch.object(native_remote, "worker") as worker, \
-                     patch("sys.stdout", new_callable=io.StringIO):
+            for options, expected in (
+                ([], limit),
+                (["--timeout", "60"], 60),
+                (["--timeout", str(limit + 1)], None),
+            ):
+                with (
+                    self.subTest(target=target, suite=suite, options=options),
+                    patch.object(sys, "argv", command + options),
+                    patch.object(native_remote, "worker") as worker,
+                    patch("sys.stdout", new_callable=io.StringIO),
+                ):
                     self.assertEqual(native_remote.main(), int(expected is None))
                     if expected is None:
                         worker.assert_not_called()
                     else:
-                        worker.assert_called_once_with(target, SHA, expected, 45, suite, telnet_start_timeout=None)
+                        worker.assert_called_once_with(
+                            target, SHA, expected, 45, suite, telnet_start_timeout=None
+                        )
 
     def test_native_sets_bounded_io_waits(self):
         child = Mock()
         child.poll.return_value = 0
         for arguments, startup_wait in (({}, "10"), ({"telnet_start_timeout": 30}, "30")):
-            with self.subTest(arguments=arguments), \
-                 patch.object(native_remote.subprocess, "Popen", return_value=child) as spawn, \
-                 patch.object(native_remote, "heartbeat"):
+            with (
+                self.subTest(arguments=arguments),
+                patch.object(native_remote.subprocess, "Popen", return_value=child) as spawn,
+                patch.object(native_remote, "heartbeat"),
+            ):
                 native_remote.run_commands([["test-only"]], 0, **arguments)
                 env = spawn.call_args.kwargs["env"]
                 self.assertEqual(env["LINER_TEST_START_TIMEOUT"], "180")
@@ -320,55 +458,97 @@ class PolicyTests(unittest.TestCase):
 
     def test_only_debian_core_defaults_to_thirty_seconds_for_telnet_startup(self):
         for target, suite, override, expected in (
-            ("debian", "core", None, 30), ("debian", "core", 15, 15),
-            ("debian", "ssh", None, 10), ("freebsd", "core", None, 10),
-            ("rocky", "core", None, 10), ("solaris", "core", None, 10),
+            ("debian", "core", None, 30),
+            ("debian", "core", 15, 15),
+            ("debian", "ssh", None, 10),
+            ("freebsd", "core", None, 10),
+            ("rocky", "core", None, 10),
+            ("solaris", "core", None, 10),
         ):
             with self.subTest(target=target, suite=suite, override=override):
-                self.assertEqual(native_remote.effective_telnet_start_timeout(target, suite, override), expected)
-        workflow = yaml.load((ROOT / ".github/workflows/debian-build-test.yml").read_text(encoding="utf8"),
-                             Loader=yaml.BaseLoader)
-        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["telnet_start_timeout_seconds"]["default"],
-                         "30")
+                self.assertEqual(
+                    native_remote.effective_telnet_start_timeout(target, suite, override), expected
+                )
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/debian-build-test.yml").read_text(encoding="utf8"),
+            Loader=yaml.BaseLoader,
+        )
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["telnet_start_timeout_seconds"][
+                "default"
+            ],
+            "30",
+        )
 
     def test_remote_only_accepts_bounded_debian_core_telnet_overrides(self):
         for target, suite, seconds, allowed in (
-            ("debian", "core", 30, True), ("debian", "core", 120, True),
-            ("debian", "core", 9, False), ("debian", "core", 121, False),
-            ("debian", "ssh", 30, False), ("freebsd", "core", 30, False),
+            ("debian", "core", 30, True),
+            ("debian", "core", 120, True),
+            ("debian", "core", 9, False),
+            ("debian", "core", 121, False),
+            ("debian", "ssh", 30, False),
+            ("freebsd", "core", 30, False),
         ):
-            args = ["native_remote.py", "worker", target, SHA, "--suite", suite,
-                    "--telnet-start-timeout", str(seconds)]
-            with self.subTest(args=args), patch.object(sys, "argv", args), \
-                 patch.object(native_remote, "worker") as worker, \
-                 patch("sys.stdout", new_callable=io.StringIO):
+            args = [
+                "native_remote.py",
+                "worker",
+                target,
+                SHA,
+                "--suite",
+                suite,
+                "--telnet-start-timeout",
+                str(seconds),
+            ]
+            with (
+                self.subTest(args=args),
+                patch.object(sys, "argv", args),
+                patch.object(native_remote, "worker") as worker,
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
                 self.assertEqual(native_remote.main(), 0 if allowed else 1)
                 if allowed:
-                    worker.assert_called_once_with(target, SHA, 4500, 45, suite,
-                                                   telnet_start_timeout=seconds)
+                    worker.assert_called_once_with(
+                        target, SHA, 4500, 45, suite, telnet_start_timeout=seconds
+                    )
                 else:
                     worker.assert_not_called()
 
     def test_coordinator_rejects_telnet_override_on_automatic_ci(self):
-        args = ["native_ci.py", "--target", "debian", "--output", "unused",
-                "--telnet-start-timeout", "30"]
-        with patch.object(sys, "argv", args), patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}), \
-             patch("sys.stderr", new_callable=io.StringIO) as stderr, self.assertRaises(SystemExit):
+        args = [
+            "native_ci.py",
+            "--target",
+            "debian",
+            "--output",
+            "unused",
+            "--telnet-start-timeout",
+            "30",
+        ]
+        with (
+            patch.object(sys, "argv", args),
+            patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push"}),
+            patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            self.assertRaises(SystemExit),
+        ):
             native_ci.main()
         self.assertIn("requires a manual workflow", stderr.getvalue())
 
-
     def test_only_exact_trusted_main_can_reach_ssh(self):
-        env = dict(GITHUB_REF="refs/heads/main", GITHUB_EVENT_NAME="push",
-                   GITHUB_REPOSITORY="matsuotakeshi/liner-notes", GITHUB_SHA=SHA)
+        env = dict(
+            GITHUB_REF="refs/heads/main",
+            GITHUB_EVENT_NAME="push",
+            GITHUB_REPOSITORY="matsuotakeshi/liner-notes",
+            GITHUB_SHA=SHA,
+        )
         require_trusted_main(env, SHA, SHA)
         require_trusted_main(dict(env, GITHUB_EVENT_NAME="workflow_dispatch"), SHA, SHA)
-        for key, bad in (("GITHUB_REF", "refs/pull/1/merge"),
-                         ("GITHUB_EVENT_NAME", "pull_request"),
-                         ("GITHUB_EVENT_NAME", "pull_request_target"),
-                         ("GITHUB_EVENT_NAME", "schedule"),
-                         ("GITHUB_REPOSITORY", "someone/fork"),
-                         ("GITHUB_SHA", "b" * 40)):
+        for key, bad in (
+            ("GITHUB_REF", "refs/pull/1/merge"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("GITHUB_EVENT_NAME", "pull_request_target"),
+            ("GITHUB_EVENT_NAME", "schedule"),
+            ("GITHUB_REPOSITORY", "someone/fork"),
+            ("GITHUB_SHA", "b" * 40),
+        ):
             with self.subTest(key=key, bad=bad), self.assertRaises(ValueError):
                 require_trusted_main(dict(env, **{key: bad}), SHA, SHA)
         with self.assertRaises(ValueError):
@@ -384,8 +564,9 @@ class PolicyTests(unittest.TestCase):
             env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
             paths = []
             for _ in range(2):
-                result = subprocess.run([sys.executable, *args[1:]], env=env,
-                                        capture_output=True, text=True, check=True)
+                result = subprocess.run(
+                    [sys.executable, *args[1:]], env=env, capture_output=True, text=True, check=True
+                )
                 path = Path(result.stdout.strip())
                 self.assertTrue(path.is_dir())
                 self.assertEqual(path.parent, home / "ci")
@@ -399,8 +580,12 @@ class PolicyTests(unittest.TestCase):
 
     def test_directory_command_preserves_other_os_and_rejects_injection(self):
         for target in ("freebsd", "rocky", "debian"):
-            self.assertEqual(remote_directory_command(target, "python3"),
-                             'umask 077; mkdir -p "$HOME/ci" && mktemp -d "$HOME/ci/native-' + target + '-XXXXXXXX"')
+            self.assertEqual(
+                remote_directory_command(target, "python3"),
+                'umask 077; mkdir -p "$HOME/ci" && mktemp -d "$HOME/ci/native-'
+                + target
+                + '-XXXXXXXX"',
+            )
         for python in ("python3", "/tmp/python3", "/usr/bin/python3;id", "/usr/bin/python3\n"):
             with self.subTest(python=python), self.assertRaises(ValueError):
                 remote_directory_command("solaris", python)
@@ -415,12 +600,20 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(validate_remote_directory(target, path), path)
             with self.assertRaises(ValueError):
                 validate_remote_directory(target, path + "_")
-        for path in (good + "/child", good + ";id", good + "\nextra",
-                     good + "\n", good.replace("ci-test", ".."),
-                     good.replace("native-solaris", "native-rocky"),
-                     good + "$(id)", good + " `id`", "relative/" + good,
-                     "/export/home/ci-test/ci/native-solaris-", good + ".",
-                     "/export/home/ci-test/ci/native-solaris-XXm6u.Fb"):
+        for path in (
+            good + "/child",
+            good + ";id",
+            good + "\nextra",
+            good + "\n",
+            good.replace("ci-test", ".."),
+            good.replace("native-solaris", "native-rocky"),
+            good + "$(id)",
+            good + " `id`",
+            "relative/" + good,
+            "/export/home/ci-test/ci/native-solaris-",
+            good + ".",
+            "/export/home/ci-test/ci/native-solaris-XXm6u.Fb",
+        ):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 validate_remote_directory("solaris", path)
         with self.assertRaises(ValueError):
@@ -428,13 +621,19 @@ class PolicyTests(unittest.TestCase):
 
     def test_host_keys_and_dedicated_keys_are_mandatory(self):
         options = ssh_options("/known/key")
-        for value in ("/known/key", "IdentitiesOnly=yes", "BatchMode=yes",
-                      "PasswordAuthentication=no", "StrictHostKeyChecking=yes"):
+        for value in (
+            "/known/key",
+            "IdentitiesOnly=yes",
+            "BatchMode=yes",
+            "PasswordAuthentication=no",
+            "StrictHostKeyChecking=yes",
+        ):
             self.assertIn(value, options)
 
     def test_solaris_package_scope(self):
-        self.assertEqual(commands_for("solaris", "package"),
-                         [[sys.executable, "ci/solaris_package.py"]])
+        self.assertEqual(
+            commands_for("solaris", "package"), [[sys.executable, "ci/solaris_package.py"]]
+        )
         with self.assertRaises(ValueError):
             commands_for("freebsd", "package")
         workflow = yaml.safe_load((ROOT / ".github/workflows/solaris-package.yml").read_text())
@@ -458,7 +657,9 @@ class PolicyTests(unittest.TestCase):
             self.assertIn("set name=variant.arch value=i386", lines)
             sample = "opt/liner-notes/share/liner-notes/config/solaris.json.sample"
             self.assertIn(f"file {sample} path={sample} owner=root group=bin mode=0644", lines)
-            self.assertFalse(any(line.startswith(("dir path=etc ", "dir path=opt ")) for line in lines))
+            self.assertFalse(
+                any(line.startswith(("dir path=etc ", "dir path=opt ")) for line in lines)
+            )
             (settings / "invalid filename").touch()
             with self.assertRaisesRegex(ValueError, "Unsafe IPS payload path"):
                 write_manifest(stage, output, "0.75", SHA)
@@ -467,7 +668,9 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(commands_for("freebsd"), [["make", "-j2"], ["make", "check"]])
         for target in ("rocky", "debian"):
             flags = ["CC=clang", "PYTHON=python3", "SQLITE_CFLAGS=", "SQLITE_LIBS=-lsqlite3"]
-            self.assertEqual(commands_for(target), [["make", "-j2", *flags], ["make", *flags, "check"]])
+            self.assertEqual(
+                commands_for(target), [["make", "-j2", *flags], ["make", *flags, "check"]]
+            )
 
     def test_parallel_tasks_overlap_and_failure_does_not_skip_other_hosts(self):
         barrier = threading.Barrier(3)
@@ -487,9 +690,13 @@ class PolicyTests(unittest.TestCase):
         targets = ["freebsd", "rocky", "debian"]
         results = run_parallel(targets, task)
         self.assertEqual(set(intervals), set(targets))
-        self.assertLess(max(x[0] for x in intervals.values()), min(x[1] for x in intervals.values()))
-        self.assertEqual({row["target"]: row["status"] for row in results},
-                         {"freebsd": "passed", "rocky": "failed", "debian": "passed"})
+        self.assertLess(
+            max(x[0] for x in intervals.values()), min(x[1] for x in intervals.values())
+        )
+        self.assertEqual(
+            {row["target"]: row["status"] for row in results},
+            {"freebsd": "passed", "rocky": "failed", "debian": "passed"},
+        )
         self.assertFalse(all_passed(results, targets, SHA))
 
     def test_gate_rejects_missing_duplicate_failed_cancelled_and_wrong_sha(self):
@@ -498,7 +705,12 @@ class PolicyTests(unittest.TestCase):
         self.assertTrue(all_passed(good, targets, SHA))
         for bad in (good[:-1], good + [good[0]], [good[0], good[0], good[2]]):
             self.assertFalse(all_passed(bad, targets, SHA))
-        for patch in ({"status": "failed"}, {"status": "cancelled"}, {"status": "skipped"}, {"source_sha": "b" * 40}):
+        for patch in (
+            {"status": "failed"},
+            {"status": "cancelled"},
+            {"status": "skipped"},
+            {"source_sha": "b" * 40},
+        ):
             self.assertFalse(all_passed([dict(good[0], **patch), *good[1:]], targets, SHA))
 
     def test_worker_receipt_must_match_exact_os_commit_and_success(self):
@@ -508,19 +720,32 @@ class PolicyTests(unittest.TestCase):
             line = RESULT + json.dumps(record) + "\n"
             log.write_text("test output\n" + line)
             parse_result(log, "freebsd", SHA)
-            for contents in ("", line + line, line.replace(SHA, "b" * 40),
-                             line.replace("freebsd", "debian"), line.replace("passed", "failed")):
+            for contents in (
+                "",
+                line + line,
+                line.replace(SHA, "b" * 40),
+                line.replace("freebsd", "debian"),
+                line.replace("passed", "failed"),
+            ):
                 log.write_text(contents)
                 with self.assertRaises((ValueError, RuntimeError)):
                     parse_result(log, "freebsd", SHA)
 
     def test_workflows_keep_lan_on_main_and_share_exclusion(self):
         folder = ROOT / ".github/workflows"
-        names = ["multi-os-ci.yml", "freebsd-build-test.yml", "rocky-build-test.yml", "debian-build-test.yml"]
+        names = [
+            "multi-os-ci.yml",
+            "freebsd-build-test.yml",
+            "rocky-build-test.yml",
+            "debian-build-test.yml",
+        ]
         for name in names:
             doc = yaml.load((folder / name).read_text(), Loader=yaml.BaseLoader)
             self.assertNotIn("pull_request", doc["on"])
-            self.assertEqual(doc["concurrency"], dict(group="liner-notes-native-hosts", **{"cancel-in-progress": "false"}))
+            self.assertEqual(
+                doc["concurrency"],
+                dict(group="liner-notes-native-hosts", **{"cancel-in-progress": "false"}),
+            )
             job = doc["jobs"]["native" if name == names[0] else "test"]
             self.assertIn("github.ref == 'refs/heads/main'", job["if"])
             self.assertIn("github.repository == 'matsuotakeshi/liner-notes'", job["if"])
@@ -572,7 +797,9 @@ class ArchiveTests(unittest.TestCase):
                     unpack(folder, digest, SHA)
 
 
-@unittest.skipUnless(os.name == "posix", "Native worker uses POSIX process groups and select on pipes")
+@unittest.skipUnless(
+    os.name == "posix", "Native worker uses POSIX process groups and select on pipes"
+)
 class ProcessTests(unittest.TestCase):
     def test_same_host_lock_rejects_overlap_and_releases_after_failure(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -586,10 +813,25 @@ class ProcessTests(unittest.TestCase):
                 pass
 
     def launch(self, commands, timeout=8, lease=2):
-        code = ("import sys,json; sys.path.insert(0,sys.argv[1]); from native_remote import run_commands; "
-                "run_commands(json.loads(sys.argv[2]),0,float(sys.argv[3]),float(sys.argv[4]))")
-        return subprocess.Popen([sys.executable, "-u", "-c", code, str(ROOT / "ci"), json.dumps(commands), str(timeout), str(lease)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        code = (
+            "import sys,json; sys.path.insert(0,sys.argv[1]); from native_remote import run_commands; "
+            "run_commands(json.loads(sys.argv[2]),0,float(sys.argv[3]),float(sys.argv[4]))"
+        )
+        return subprocess.Popen(
+            [
+                sys.executable,
+                "-u",
+                "-c",
+                code,
+                str(ROOT / "ci"),
+                json.dumps(commands),
+                str(timeout),
+                str(lease),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
 
     def finish(self, process, expected):
         try:
@@ -608,7 +850,10 @@ class ProcessTests(unittest.TestCase):
                 pass
 
     def test_success_failure_and_split_heartbeat(self):
-        for command, expected in (("import time; time.sleep(.5)", True), ("raise SystemExit(7)", False)):
+        for command, expected in (
+            ("import time; time.sleep(.5)", True),
+            ("raise SystemExit(7)", False),
+        ):
             process = self.launch([[sys.executable, "-c", command]])
             process.stdin.write(b"al")
             process.stdin.flush()
@@ -628,9 +873,11 @@ class ProcessTests(unittest.TestCase):
     def test_disconnect_reaps_child_process_group(self):
         with tempfile.TemporaryDirectory() as folder:
             marker = Path(folder) / "child.pid"
-            code = ("import subprocess,sys,time; from pathlib import Path; "
-                    "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
-                    "Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(30)")
+            code = (
+                "import subprocess,sys,time; from pathlib import Path; "
+                "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
+                "Path(sys.argv[1]).write_text(str(p.pid)); time.sleep(30)"
+            )
             process = self.launch([[sys.executable, "-c", code, str(marker)]])
             process.stdin.write(b"alive\n")
             process.stdin.flush()
@@ -641,7 +888,9 @@ class ProcessTests(unittest.TestCase):
             child = int(marker.read_text())
             process.stdin.close()
             self.assertIn("Runner disconnected", self.finish(process, False))
-            status = subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True).stdout.strip()
+            status = subprocess.run(
+                ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
+            ).stdout.strip()
             self.assertTrue(not status or status.startswith("Z"), "Child still running: " + status)
 
     def test_runner_cancellation_closes_worker_input(self):
@@ -651,7 +900,11 @@ class ProcessTests(unittest.TestCase):
             timer = threading.Timer(0.5, stopped.set)
             timer.start()
             # A synthetic SSH command which exits after the supervisor closes stdin.
-            command = [sys.executable, "-c", "import sys; sys.stdin.read(); print('EOF cleanup complete')"]
+            command = [
+                sys.executable,
+                "-c",
+                "import sys; sys.stdin.read(); print('EOF cleanup complete')",
+            ]
             try:
                 with log.open("wb") as stream, self.assertRaisesRegex(RuntimeError, "cancelled"):
                     supervise(command, stream, stopped)

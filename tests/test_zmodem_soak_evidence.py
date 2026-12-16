@@ -1,4 +1,5 @@
 """Check that uneven, missing or short worker runs cannot count as a pass."""
+
 from types import SimpleNamespace
 import unittest
 
@@ -8,12 +9,22 @@ from test_zmodem_soak import summarize
 class SoakEvidence(unittest.TestCase):
     def setUp(self):
         self.args = SimpleNamespace(seconds=2, parallel=2, min_batches=2, files=16, size=1024)
-        self.rows = [dict(worker=i, opened_ns=i, end_ns=2_000_000_001 + i,
-                          batches=i + 2, verified_bytes=(i + 2) * 16384) for i in range(2)]
+        self.rows = [
+            dict(
+                worker=i,
+                opened_ns=i,
+                end_ns=2_000_000_001 + i,
+                batches=i + 2,
+                verified_bytes=(i + 2) * 16384,
+            )
+            for i in range(2)
+        ]
 
     def test_shared_interval_and_totals(self):
-        self.assertEqual(summarize(self.rows, self.args),
-                         dict(overlap_ns=2_000_000_000, batches=5, verified_files=80, verified_bytes=81920))
+        self.assertEqual(
+            summarize(self.rows, self.args),
+            dict(overlap_ns=2_000_000_000, batches=5, verified_files=80, verified_bytes=81920),
+        )
 
     def test_individual_durations_do_not_prove_overlap(self):
         self.rows[1].update(opened_ns=2)

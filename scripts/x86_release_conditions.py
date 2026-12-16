@@ -1,4 +1,5 @@
 """Build the public companion ZIP from an already verified release set."""
+
 import argparse
 import hashlib
 import json
@@ -32,7 +33,9 @@ def build_conditions(summary, source_sha, evidence, notes, receipts, output):
         if item["binary_path"] != path or (evidence / path).stat().st_size != item["size"]:
             raise ValueError("Unexpected Ports package path or size")
         files[path] = (evidence / path, item["sha256"])
-    sums = "".join(f"{digest}  {name}\n" for name, (_, digest) in sorted(files.items())).encode("ascii")
+    sums = "".join(f"{digest}  {name}\n" for name, (_, digest) in sorted(files.items())).encode(
+        "ascii"
+    )
     # Verify the bytes inside the archive that the operator will actually attach.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         archive = Path(tmp) / "bundle.zip"
@@ -63,5 +66,11 @@ if __name__ == "__main__":
     parser.add_argument("--receipts", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    build_conditions(json.loads(args.release_set.read_text(encoding="utf-8")), args.source_sha,
-                     args.evidence, args.notes, args.receipts, args.output)
+    build_conditions(
+        json.loads(args.release_set.read_text(encoding="utf-8")),
+        args.source_sha,
+        args.evidence,
+        args.notes,
+        args.receipts,
+        args.output,
+    )

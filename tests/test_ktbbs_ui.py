@@ -1,4 +1,5 @@
 """Real Telnet: KTBBS navigation, shared identities and durable data."""
+
 from contextlib import ExitStack, closing
 from pathlib import Path
 import re
@@ -39,7 +40,9 @@ def write(client, title, body, stop):
 
 
 def run(binary, vaultctl, dbconvert):
-    binary, vaultctl, dbconvert = (str(Path(item).resolve()) for item in (binary, vaultctl, dbconvert))
+    binary, vaultctl, dbconvert = (
+        str(Path(item).resolve()) for item in (binary, vaultctl, dbconvert)
+    )
     with tempfile.TemporaryDirectory(prefix="ln-ktbbs-") as tmp, ExitStack() as stack:
         path = Path(tmp).resolve()
         database_path = path / "data.sqlite"
@@ -47,34 +50,69 @@ def run(binary, vaultctl, dbconvert):
         catalog = path / "catalog"
         catalog.write_text("1|0|all|member|Lobby\n2|0|g1|g1|Restricted board\n")
         game = path / "game"
-        game.write_text(f"#!{sys.executable}\nimport os\nprint('DOOR USER='+os.environ['LINER_USER'],flush=True)\ninput('GAME> ')\n")
+        game.write_text(
+            f"#!{sys.executable}\nimport os\nprint('DOOR USER='+os.environ['LINER_USER'],flush=True)\ninput('GAME> ')\n"
+        )
         game.chmod(0o700)
         doors = path / "doors"
         doors.write_text(f"1|0|30|{game}|{path}|KTBBS Door fixture\n")
         vault, data = path / "vault", path / "payload"
         data.write_bytes(b"KTBBS data\n")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import", vault, data, "Fixture.txt", "test fixture"], check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "import", vault, data, "Fixture.txt", "test fixture"],
+            check=True,
+            capture_output=True,
+        )
         # Import the populated legacy index before starting the structured server.
         legacy = path / "legacy"
         (legacy / "vault").mkdir(parents=True)
         (vault / "index.dat").rename(legacy / "vault" / "index.dat")
-        subprocess.run([dbconvert, database_path, legacy], input="vault/index.dat\n", text=True, check=True)
+        subprocess.run(
+            [dbconvert, database_path, legacy], input="vault/index.dat\n", text=True, check=True
+        )
         helper = path / "transfer-helper"
-        helper.write_text('#!/bin/sh\nprintf "HELPER %s %s\\n" "$1" "$2"\nprintf "DONE OK 1 11\\n" >&3\n')
+        helper.write_text(
+            '#!/bin/sh\nprintf "HELPER %s %s\\n" "$1" "$2"\nprintf "DONE OK 1 11\\n" >&3\n'
+        )
         helper.chmod(0o700)
         notes, members = path / "notes", path / "members"
-        with closing(Server(binary, notes, members=members, catalog=catalog, options=database)) as seed:
+        with closing(
+            Server(binary, notes, members=members, catalog=catalog, options=database)
+        ) as seed:
             for name in ("alice", "bob"):
                 with closing(Raw(seed.port)) as raw:
                     auth(raw, name, True)
         admins = path / "admins"
         admins.write_text("1\n")
-        server = stack.enter_context(closing(Server(
-            binary, notes, members=members, catalog=catalog, telnet=True, menu=True,
-            language="en", admins=admins, vault=vault, zhelper=helper, options=database + ["--doors", str(doors), "--ui-default", "ktbbs",
-                                                "--ui-allow", "rtbbs,mmm,mash,ktbbs", "--ui-policy", "MEMBERS"],
-        )))
+        server = stack.enter_context(
+            closing(
+                Server(
+                    binary,
+                    notes,
+                    members=members,
+                    catalog=catalog,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    admins=admins,
+                    vault=vault,
+                    zhelper=helper,
+                    options=database
+                    + [
+                        "--doors",
+                        str(doors),
+                        "--ui-default",
+                        "ktbbs",
+                        "--ui-allow",
+                        "rtbbs,mmm,mash,ktbbs",
+                        "--ui-policy",
+                        "MEMBERS",
+                    ],
+                )
+            )
+        )
+
         def login(name):
             client = stack.enter_context(closing(Client(server.port)))
             greeting = client.until(ID)
@@ -82,7 +120,11 @@ def run(binary, vaultctl, dbconvert):
             assert b"unavailable" in client.cmd("UI rtbbs", ID)
             client.cmd(name, b"Password> ")
             response = client.cmd(PASSWORD, MAIN)
-            assert b"KTBBS | Main" in response and b"R  Read" in response and PASSWORD.encode() not in response, response
+            assert (
+                b"KTBBS | Main" in response
+                and b"R  Read" in response
+                and PASSWORD.encode() not in response
+            ), response
             return client
 
         alice, bob = login("alice"), login("bob")
@@ -124,6 +166,7 @@ def run(binary, vaultctl, dbconvert):
         bob.until(b"MAIN>> ")
         bob.cmd("post #1", TITLE)
         from test_mmm_ui import post
+
         post(bob, b"MMM original", b"Body through MMM", b"NOTES>> ")
         bob.cmd("/", b"MAIN>> ")
 
@@ -202,7 +245,9 @@ def run(binary, vaultctl, dbconvert):
         denied = restored.cmd(f"I {post_id}", READ)
         assert b"Body through KTBBS" not in denied and b"KTBBS original" not in denied, denied
 
-    print("PASS KTBBS: Telnet login and ACL, board numbering, article/reply, shared mail, chat, Door, saved UI and RAW")
+    print(
+        "PASS KTBBS: Telnet login and ACL, board numbering, article/reply, shared mail, chat, Door, saved UI and RAW"
+    )
 
 
 if __name__ == "__main__":

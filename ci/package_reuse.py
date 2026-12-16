@@ -1,4 +1,5 @@
 """Measure Linux package inputs and carry forward authenticated CI candidates."""
+
 import argparse
 import hashlib
 import json
@@ -46,7 +47,9 @@ def fingerprint(value):
 
 def stage(platform, output):
     """Build from the actual tracked projection plus generated manual files."""
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
+    tracked = (
+        subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").split("\0")
+    )
     included = [name for name in tracked if name and not in_domain(name, PACKAGE_PEER[platform])]
     output.mkdir()
     for name in included:
@@ -55,8 +58,14 @@ def stage(platform, output):
         shutil.copy2(ROOT / name, destination, follow_symlinks=False)
     shutil.copytree(ROOT / "docs/book", output / "docs/book", symlinks=True)
     if platform == "rocky10":
-        manual_files = [p.relative_to(output).as_posix() for p in (output / "docs/book").rglob("*") if p.is_file()]
-        (output / "SOURCE-MANIFEST").write_text("\n".join(sorted(included + manual_files)) + "\n", encoding="utf-8")
+        manual_files = [
+            p.relative_to(output).as_posix()
+            for p in (output / "docs/book").rglob("*")
+            if p.is_file()
+        ]
+        (output / "SOURCE-MANIFEST").write_text(
+            "\n".join(sorted(included + manual_files)) + "\n", encoding="utf-8"
+        )
 
 
 def source_fingerprint(root):
@@ -79,7 +88,9 @@ def repository_fingerprint(platform):
         paths = [p for p in root.iterdir() if p.is_file() and p.name != "lock"]
     else:
         root = Path("/var/cache")
-        paths = [path for folder in ("dnf", "libdnf5") for path in (root / folder).rglob("repomd.xml")]
+        paths = [
+            path for folder in ("dnf", "libdnf5") for path in (root / folder).rglob("repomd.xml")
+        ]
     if not paths:
         raise ValueError("No dependency repository snapshot")
     return fingerprint({p.relative_to(root).as_posix(): file_hash(p) for p in paths})
@@ -96,18 +107,34 @@ def snapshot(platform, root, image, output):
         raise ValueError("No installed dependency inventory")
     repository = repository_fingerprint(platform)
     source = source_fingerprint(root)
-    key = fingerprint(("linux-package-inputs-v1", platform, image, os.uname().machine,
-                       os.uname().release, installed, repository, source))
+    key = fingerprint(
+        (
+            "linux-package-inputs-v1",
+            platform,
+            image,
+            os.uname().machine,
+            os.uname().release,
+            installed,
+            repository,
+            source,
+        )
+    )
     write_json(output, {"key": key, "repository": repository})
 
 
 def attest(platform, output):
     inputs = read_json(output / ".inputs.json")
     if inputs["repository"] == repository_fingerprint(platform):
-        write_json(output / "BUILD-INPUTS.json", {
-            "schema": 1, "platform": platform, "source_sha": os.environ["SOURCE_SHA"],
-            "run_attempt": int(os.environ["RUN_ATTEMPT"]), "input_sha256": inputs["key"],
-        })
+        write_json(
+            output / "BUILD-INPUTS.json",
+            {
+                "schema": 1,
+                "platform": platform,
+                "source_sha": os.environ["SOURCE_SHA"],
+                "run_attempt": int(os.environ["RUN_ATTEMPT"]),
+                "input_sha256": inputs["key"],
+            },
+        )
 
 
 def api(path, stdout=None):
@@ -121,13 +148,20 @@ def api(path, stdout=None):
 
 
 def trusted_run(run, workflow_id, sha):
-    return (run.get("workflow_id") == workflow_id and run.get("head_sha") == sha
-            and run.get("head_branch") == "main" and run.get("event") in {"push", "workflow_dispatch"}
-            and run.get("repository", {}).get("id") == REPOSITORY_ID
-            and run.get("head_repository", {}).get("id") == REPOSITORY_ID
-            and run.get("status") == "completed" and run.get("conclusion") == "success"
-            and type(run.get("id")) is int and run["id"] > 0
-            and type(run.get("run_attempt")) is int and run["run_attempt"] > 0)
+    return (
+        run.get("workflow_id") == workflow_id
+        and run.get("head_sha") == sha
+        and run.get("head_branch") == "main"
+        and run.get("event") in {"push", "workflow_dispatch"}
+        and run.get("repository", {}).get("id") == REPOSITORY_ID
+        and run.get("head_repository", {}).get("id") == REPOSITORY_ID
+        and run.get("status") == "completed"
+        and run.get("conclusion") == "success"
+        and type(run.get("id")) is int
+        and run["id"] > 0
+        and type(run.get("run_attempt")) is int
+        and run["run_attempt"] > 0
+    )
 
 
 def workflow_id(workflow):
@@ -139,8 +173,9 @@ def latest_run(workflow, sha):
         raise ValueError("Invalid comparison revision")
     identity = workflow_id(workflow)
     listing = api(f"actions/workflows/{workflow}/runs?branch=main&head_sha={sha}&per_page=100")
-    candidates = [run for run in listing["workflow_runs"]
-                  if run.get("event") in {"push", "workflow_dispatch"}]
+    candidates = [
+        run for run in listing["workflow_runs"] if run.get("event") in {"push", "workflow_dispatch"}
+    ]
     if not candidates or listing["total_count"] > 100:
         raise ValueError("No complete prior run evidence")
     run = max(candidates, key=lambda r: (r["run_number"], r["run_attempt"], r["id"]))
@@ -158,12 +193,16 @@ def artifact_for(run, name):
         raise ValueError("Ambiguous candidate artifact")
     item = artifacts[0]
     link = item["workflow_run"]
-    if (item["expired"] is not False or not isinstance(item["id"], int)
-            or not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("digest") or "")
-            or not 0 < item["size_in_bytes"] <= MAX_ARCHIVE
-            or (link.get("id"), link.get("head_sha"), link.get("head_branch")) !=
-               (run["id"], run["head_sha"], "main")
-            or link.get("repository_id") != REPOSITORY_ID or link.get("head_repository_id") != REPOSITORY_ID):
+    if (
+        item["expired"] is not False
+        or not isinstance(item["id"], int)
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", item.get("digest") or "")
+        or not 0 < item["size_in_bytes"] <= MAX_ARCHIVE
+        or (link.get("id"), link.get("head_sha"), link.get("head_branch"))
+        != (run["id"], run["head_sha"], "main")
+        or link.get("repository_id") != REPOSITORY_ID
+        or link.get("head_repository_id") != REPOSITORY_ID
+    ):
         raise ValueError("Missing trusted artifact provenance")
     return item
 
@@ -182,13 +221,18 @@ def extract_artifact(item, output):
         archive.seek(0)
         with zipfile.ZipFile(archive) as bundle:
             entries = bundle.infolist()
-            if (len(entries) > 32 or sum(e.file_size for e in entries) > MAX_ARCHIVE
-                    or len({e.filename.casefold() for e in entries}) != len(entries)):
+            if (
+                len(entries) > 32
+                or sum(e.file_size for e in entries) > MAX_ARCHIVE
+                or len({e.filename.casefold() for e in entries}) != len(entries)
+            ):
                 raise ValueError("Unexpected package archive membership")
             for entry in entries:
-                if (not re.fullmatch(r"[A-Za-z0-9_.+~-]+", entry.filename)
-                        or entry.filename in {".", ".."}
-                        or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)):
+                if (
+                    not re.fullmatch(r"[A-Za-z0-9_.+~-]+", entry.filename)
+                    or entry.filename in {".", ".."}
+                    or stat.S_IFMT(entry.external_attr >> 16) not in (0, stat.S_IFREG)
+                ):
                     raise ValueError("Unsafe package archive entry")
                 with bundle.open(entry) as src, (output / entry.filename).open("xb") as dest:
                     shutil.copyfileobj(src, dest)
@@ -197,8 +241,11 @@ def extract_artifact(item, output):
 def verify_package(folder, platform, sha):
     sys.path.insert(0, str(ROOT / "scripts"))
     from verify_release_set import check_build_info, check_sha256sums, verify
+
     manifest = folder / "RELEASE-MANIFEST.json"
-    doc = verify(SimpleNamespace(manifest=manifest, source_sha=sha, platform=platform, version=None))
+    doc = verify(
+        SimpleNamespace(manifest=manifest, source_sha=sha, platform=platform, version=None)
+    )
     check_sha256sums(folder, doc)
     check_build_info(folder, sha)
     return doc
@@ -210,11 +257,24 @@ def original(run, platform, output):
     sha = run["head_sha"]
     verify_package(output, platform, sha)
     attest = read_json(output / "BUILD-INPUTS.json")
-    if (attest.get("schema"), attest.get("platform"), attest.get("source_sha"), attest.get("run_attempt")) != (
-            1, platform, sha, run["run_attempt"]) or not DIGEST.fullmatch(attest.get("input_sha256", "")):
+    if (
+        attest.get("schema"),
+        attest.get("platform"),
+        attest.get("source_sha"),
+        attest.get("run_attempt"),
+    ) != (1, platform, sha, run["run_attempt"]) or not DIGEST.fullmatch(
+        attest.get("input_sha256", "")
+    ):
         raise ValueError("Original package input receipt is invalid")
-    return dict(platform=platform, source_sha=sha, run_id=run["id"], run_attempt=run["run_attempt"],
-                artifact_id=item["id"], artifact_digest=item["digest"], input_sha256=attest["input_sha256"])
+    return dict(
+        platform=platform,
+        source_sha=sha,
+        run_id=run["id"],
+        run_attempt=run["run_attempt"],
+        artifact_id=item["id"],
+        artifact_digest=item["digest"],
+        input_sha256=attest["input_sha256"],
+    )
 
 
 def load_pointer(run, platform):
@@ -232,17 +292,27 @@ def load_pointer(run, platform):
         raise FileNotFoundError("A later package attempt rebuilt the candidate")
     if record.get("evaluation_input_sha256") != record["origin"]["input_sha256"]:
         raise ValueError("Missing or inconsistent re-evaluated build inputs")
-    return record["origin"], dict(platform=platform, source_sha=run["head_sha"],
-                                  run_id=run["id"], run_attempt=attempt,
-                                  artifact_id=pointer["id"], artifact_digest=pointer["digest"],
-                                  input_sha256=record["evaluation_input_sha256"])
+    return record["origin"], dict(
+        platform=platform,
+        source_sha=run["head_sha"],
+        run_id=run["id"],
+        run_attempt=attempt,
+        artifact_id=pointer["id"],
+        artifact_digest=pointer["digest"],
+        input_sha256=record["evaluation_input_sha256"],
+    )
 
 
 def verified_origin(record, platform, output, sha):
     origin_sha = record["source_sha"]
-    if (not SHA.fullmatch(origin_sha) or not SHA.fullmatch(sha) or
-            type(record["run_id"]) is not int or
-            subprocess.run(["git", "merge-base", "--is-ancestor", origin_sha, sha], cwd=ROOT).returncode):
+    if (
+        not SHA.fullmatch(origin_sha)
+        or not SHA.fullmatch(sha)
+        or type(record["run_id"]) is not int
+        or subprocess.run(
+            ["git", "merge-base", "--is-ancestor", origin_sha, sha], cwd=ROOT
+        ).returncode
+    ):
         raise ValueError("Candidate origin is not an ancestor")
     run = latest_run(WORKFLOWS[platform], origin_sha)
     if run["id"] != record["run_id"] or original(run, platform, output) != record:
@@ -260,7 +330,9 @@ def previous(platform, base, sha, output):
             origin, _ = load_pointer(run, platform)
             record = verified_origin(origin, platform, root, sha)
         else:
-            if subprocess.run(["git", "merge-base", "--is-ancestor", base, sha], cwd=ROOT).returncode:
+            if subprocess.run(
+                ["git", "merge-base", "--is-ancestor", base, sha], cwd=ROOT
+            ).returncode:
                 raise ValueError("Comparison base is not an ancestor")
     write_json(output, record)
 
@@ -270,9 +342,16 @@ def reuse(platform, previous_path, output):
     measured = read_json(output / ".inputs.json")["key"]
     if candidate["platform"] != platform or candidate["input_sha256"] != measured:
         raise ValueError("Package build or dependency inputs changed")
-    write_json(output / "REUSED.json", dict(platform=platform, evaluation_sha=os.environ["SOURCE_SHA"],
-                                           evaluation_attempt=int(os.environ["RUN_ATTEMPT"]),
-                                           evaluation_input_sha256=measured, origin=candidate))
+    write_json(
+        output / "REUSED.json",
+        dict(
+            platform=platform,
+            evaluation_sha=os.environ["SOURCE_SHA"],
+            evaluation_attempt=int(os.environ["RUN_ATTEMPT"]),
+            evaluation_input_sha256=measured,
+            origin=candidate,
+        ),
+    )
 
 
 def collect(platform, sha, output):
@@ -314,12 +393,21 @@ def main():
             if param == "platform":
                 command.add_argument(param, choices=WORKFLOWS)
             else:
-                command.add_argument(param, type=Path if param in {"root", "output", "previous_path"} else str)
+                command.add_argument(
+                    param, type=Path if param in {"root", "output", "previous_path"} else str
+                )
     args = vars(parser.parse_args())
     operation = args.pop("command")
     try:
         globals()[operation.replace("-", "_")](**args)
-    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+        zipfile.BadZipFile,
+    ) as exc:
         parser.exit(1, f"{operation}: {exc}\n")
 
 

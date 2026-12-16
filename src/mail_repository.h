@@ -6,5 +6,5 @@
 int mail_repository_enabled(void);
 /* Consume the borrowed body synchronously; write only this user's common
  * buffer. Do not retain it or call mailbox functions that invalidate caches. */
-int mail_repository_buffer_save(uint32_t user,const char *body);
+int mail_repository_buffer_save(uint32_t user, const char *body);
 #endif

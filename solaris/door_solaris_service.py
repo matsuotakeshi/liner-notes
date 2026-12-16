@@ -46,7 +46,9 @@ def wait_for_consumer(watch, deadline):
         if remaining <= 0:
             raise TimeoutError("Solaris Door consumer readiness deadline")
         reply = read_line(issuer, timeout=min(3, remaining))
-        status = reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+        status = (
+            reply.get("result") if isinstance(reply, dict) and reply.get("ok") is True else None
+        )
         if not isinstance(status, dict) or type(status.get("consumed")) is not bool:
             raise OSError("Solaris Door Broker did not confirm readiness")
         if status["consumed"] and time.monotonic() < deadline and not watch.ended(0):
@@ -62,7 +64,8 @@ def select_slot(config, request, reservations):
             continue
         try:
             root_fd, lease = reservations.enter_context(
-                admit(slot["root"], config["state_dir"], slot["uid"]))
+                admit(slot["root"], config["state_dir"], slot["uid"])
+            )
         except SlotBusy:
             continue
         return slot, root_fd, lease
@@ -83,9 +86,17 @@ def serve_launch(config, connection, parent_watch=None):
         with ExitStack() as reservations:
             slot, root_fd, lease = select_slot(config, request, reservations)
             phase = "launch"
-            door = reservations.enter_context(launch_reserved(
-                root_fd, lease, config["state_dir"], slot["helper"],
-                request["columns"], request["rows"], lambda: broker_open(config, request, slot)))
+            door = reservations.enter_context(
+                launch_reserved(
+                    root_fd,
+                    lease,
+                    config["state_dir"],
+                    slot["helper"],
+                    request["columns"],
+                    request["rows"],
+                    lambda: broker_open(config, request, slot),
+                )
+            )
             watch = DoorWatch(door, connection, parent_watch)
             phase = "broker"
             wait_for_consumer(watch, deadline)

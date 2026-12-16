@@ -1,5 +1,6 @@
 #!/usr/local/bin/python3.12 -I
 """First installation only; equal bytes/modes are idempotent, changes refused."""
+
 import importlib.util
 import os
 from pathlib import Path
@@ -20,7 +21,9 @@ def directory(path, mode):
     if path.exists() or path.is_symlink():
         trusted(path)
         if not path.is_dir() or stat.S_IMODE(path.stat().st_mode) != mode:
-            raise ValueError('Existing directory mode/type differs; initial setup will not change it')
+            raise ValueError(
+                'Existing directory mode/type differs; initial setup will not change it'
+            )
     else:
         trusted(path.parent)
         path.mkdir(mode=mode)
@@ -30,8 +33,14 @@ def directory(path, mode):
 def install_file(path, content, mode):
     if path.exists() or path.is_symlink():
         trusted(path)
-        if not path.is_file() or stat.S_IMODE(path.stat().st_mode) != mode or path.read_bytes() != content:
-            raise ValueError('Existing helper differs; replacement requires separate reviewed approval')
+        if (
+            not path.is_file()
+            or stat.S_IMODE(path.stat().st_mode) != mode
+            or path.read_bytes() != content
+        ):
+            raise ValueError(
+                'Existing helper differs; replacement requires separate reviewed approval'
+            )
         return False
     trusted(path.parent)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
@@ -50,10 +59,15 @@ def main():
         raise ValueError('Exact reviewed main SHA required')
     sha = sys.argv[1]
     source = Path(__file__).resolve().parents[1]
-    names = ('freebsd_upgrade_root.py', 'selinux_root.py', 'install_freebsd_upgrade_helper.py', 'install-freebsd-upgrade-helper.sh')
+    names = (
+        'freebsd_upgrade_root.py',
+        'selinux_root.py',
+        'install_freebsd_upgrade_helper.py',
+        'install-freebsd-upgrade-helper.sh',
+    )
     for name in names:
-        trusted(source/'ci'/name)
-    spec = importlib.util.spec_from_file_location('root_source', source/'ci/selinux_root.py')
+        trusted(source / 'ci' / name)
+    spec = importlib.util.spec_from_file_location('root_source', source / 'ci/selinux_root.py')
     acquisition = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(acquisition)
     os.environ.clear()
@@ -65,22 +79,42 @@ def main():
         raise ValueError('Main advanced; review current source before setup')
     with tempfile.TemporaryDirectory(prefix='liner-helper-reviewed-', dir='/var/tmp') as temporary:
         verified = Path(temporary)
-        acquisition.extract(acquisition.get('https://codeload.github.com/'+acquisition.REPOSITORY+'/tar.gz/'+sha, 128*1024**2), verified, sha)
+        acquisition.extract(
+            acquisition.get(
+                'https://codeload.github.com/' + acquisition.REPOSITORY + '/tar.gz/' + sha,
+                128 * 1024**2,
+            ),
+            verified,
+            sha,
+        )
         for name in names:
-            if (verified/'ci'/name).read_bytes() != (source/'ci'/name).read_bytes():
+            if (verified / 'ci' / name).read_bytes() != (source / 'ci' / name).read_bytes():
                 raise ValueError('Setup source differs from reviewed main')
         if acquisition.current_main() != sha:
             raise ValueError('Main advanced before installation')
         # Prevalidate every existing object before the first mutation. Initial
         # setup cannot silently replace an older root helper or adjust modes.
-        targets = [(Path('/usr/local/libexec/liner-notes-freebsd-upgrade-ci'), 'freebsd_upgrade_root.py', 0o755),
-                   (Path('/usr/local/libexec/liner-notes-ci/selinux_root.py'), 'selinux_root.py', 0o644)]
+        targets = [
+            (
+                Path('/usr/local/libexec/liner-notes-freebsd-upgrade-ci'),
+                'freebsd_upgrade_root.py',
+                0o755,
+            ),
+            (Path('/usr/local/libexec/liner-notes-ci/selinux_root.py'), 'selinux_root.py', 0o644),
+        ]
         for path, name, mode in targets:
             if path.exists() or path.is_symlink():
                 trusted(path)
-                if not path.is_file() or stat.S_IMODE(path.stat().st_mode) != mode or path.read_bytes() != (verified/'ci'/name).read_bytes():
+                if (
+                    not path.is_file()
+                    or stat.S_IMODE(path.stat().st_mode) != mode
+                    or path.read_bytes() != (verified / 'ci' / name).read_bytes()
+                ):
                     raise ValueError('Existing root helper/module differs; no files were replaced')
-        directories = [(Path('/usr/local/libexec/liner-notes-ci'), 0o755), (Path('/var/db/liner-notes-ci'), 0o700)]
+        directories = [
+            (Path('/usr/local/libexec/liner-notes-ci'), 0o755),
+            (Path('/var/db/liner-notes-ci'), 0o700),
+        ]
         for path, mode in directories:
             if path.exists() or path.is_symlink():
                 trusted(path)
@@ -91,7 +125,7 @@ def main():
         for path, mode in directories:
             directory(path, mode)
         for path, name, mode in targets:
-            install_file(path, (verified/'ci'/name).read_bytes(), mode)
+            install_file(path, (verified / 'ci' / name).read_bytes(), mode)
     print('Initial helpers verified/installed only; no sudo rule, package or service was changed.')
 
 

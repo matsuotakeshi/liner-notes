@@ -12,18 +12,18 @@
  * returns 0 on failure. No OS handles, Telnet commands or HTTP frames here. */
 typedef struct {
     void *context;
-    int (*write)(void *context,const char *text,size_t size);
+    int (*write)(void *context, const char *text, size_t size);
     unsigned (*online)(void *context);
     /* Optional for buffered transports; NULL means synchronous delivery. */
     int (*drained)(void *context);
 } SessionIO;
 typedef struct {
     SessionIO io;
-    unsigned columns,rows;
+    unsigned columns, rows;
     char display_language[DISPLAY_LANGUAGE_SIZE];
     DisplayTheme display_theme;
     int suppress_ansi;
-    void (*restore_charset)(void *context,TerminalEncoding saved);
+    void (*restore_charset)(void *context, TerminalEncoding saved);
     uint64_t session_limit_at; /* Monotonic milliseconds; zero means unlimited. */
     int door;
     char upload_description[241];
@@ -42,13 +42,13 @@ typedef struct {
     int binary_menu;
     ConnectorReader binary_reader;
     RegistrationReceipt connector_registration;
-    char connector_token[65],connector_view_nonce[33];
+    char connector_token[65], connector_view_nonce[33];
     char connector_update_nonce[33];
     CheckTraversal connector_check;
     int connector_check_request;
     int connector_chat_view;
-    int connector_batch_update,connector_menu_mode;
-    uint32_t connector_check_user,connector_check_epoch;
+    int connector_batch_update, connector_menu_mode;
+    uint32_t connector_check_user, connector_check_epoch;
     int connector_finish_editor;
     int legacy_connector;
     int connector_literal;
@@ -59,16 +59,18 @@ struct Session {
     SessionCore core;
     SessionConnection connection;
 };
-int session_init_ui(Session *,SessionIO,unsigned long id,int slot,int boards,int members,int menu,Language,const SessionUiConfig *);
-void session_init(Session *,SessionIO,unsigned long id,int slot,int boards,int members,int menu,Language);
-void session_dimensions(Session *,unsigned columns,unsigned rows);
+int session_init_ui(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
+                    int menu, Language, const SessionUiConfig *);
+void session_init(Session *, SessionIO, unsigned long id, int slot, int boards, int members,
+                  int menu, Language);
+void session_dimensions(Session *, unsigned columns, unsigned rows);
 void session_abort(Session *);
 int session_logout(Session *);
-SessionOperationStatus session_submit(Session *,OperationRequest *);
-void session_notify(Session *,MessageId,uint32_t,const char *);
-int session_topic_command(Session *,char *);
-int session_topic_result(Session *,const OperationResult *);
-int session_notice(const Session *,SessionNotice,unsigned,uint64_t,uint64_t,char *,size_t);
+SessionOperationStatus session_submit(Session *, OperationRequest *);
+void session_notify(Session *, MessageId, uint32_t, const char *);
+int session_topic_command(Session *, char *);
+int session_topic_result(Session *, const OperationResult *);
+int session_notice(const Session *, SessionNotice, unsigned, uint64_t, uint64_t, char *, size_t);
 void session_door_finish(Session *);
 void session_scan_stop(Session *);
 void session_scan_pause(Session *);
@@ -78,32 +80,33 @@ void session_board_refresh(Session *);
 void session_access_refresh(Session *);
 int session_auto_read(const Session *);
 void session_chat_kick(Session *);
-int session_chat_event(void *,const ChatEvent *);
+int session_chat_event(void *, const ChatEvent *);
 void session_revoke(Session *);
 uint64_t session_ui_signature(const Session *);
 /* NULL queries eligibility only. Otherwise zero/fill a caller-owned request.
  * Runtime allocates/enqueues it; Member Core still authorizes the saved epoch. */
-int session_disconnect_preferences(const Session *,BoardRequest *);
+int session_disconnect_preferences(const Session *, BoardRequest *);
 void session_dispose(Session *);
 int session_ready(const Session *);
 int session_secret(const Session *);
-int session_uppercase(const Session *,const char *,size_t);
+int session_uppercase(const Session *, const char *, size_t);
 /* Caller retains a line while not ready; one accepted line per scheduler turn.
  * Secret input must not be echoed by adapters. Lines exclude CR/LF. */
-int session_line(Session *,const char *text,size_t size,uint64_t now);
+int session_line(Session *, const char *text, size_t size, uint64_t now);
 int session_keys(const Session *);
-void session_key(Session *,unsigned char,uint64_t now);
-void session_announce(Session *,const char *);
+void session_key(Session *, unsigned char, uint64_t now);
+void session_announce(Session *, const char *);
 /* Advance the clock and enforce transport deadlines while automatic reading waits. */
-void session_tick_deadlines(Session *,uint64_t now);
-void session_tick(Session *,uint64_t now);
+void session_tick_deadlines(Session *, uint64_t now);
+void session_tick(Session *, uint64_t now);
 /* Runtime validates session/slot/transfer generation before delivering receipts. */
-void session_transfer_receipt(Session *,uint32_t);
-const char *session_personal_source(const Session *,unsigned long,uint32_t,uint32_t,size_t *);
-int session_personal_received(Session *,unsigned long session,uint32_t user,uint32_t epoch,const char *,size_t);
-void session_zmodem_finish(Session *,int success,unsigned id,uint64_t size,int recovery);
-void session_mail_arrived(Session *,uint32_t recipient);
-void session_mail_notify(Session *,uint32_t user,int deny,uint32_t revision);
-int session_binary_byte(Session *,unsigned char,uint64_t now);
-void session_result(Session *,const BoardResult *,uint64_t now);
+void session_transfer_receipt(Session *, uint32_t);
+const char *session_personal_source(const Session *, unsigned long, uint32_t, uint32_t, size_t *);
+int session_personal_received(Session *, unsigned long session, uint32_t user, uint32_t epoch,
+                              const char *, size_t);
+void session_zmodem_finish(Session *, int success, unsigned id, uint64_t size, int recovery);
+void session_mail_arrived(Session *, uint32_t recipient);
+void session_mail_notify(Session *, uint32_t user, int deny, uint32_t revision);
+int session_binary_byte(Session *, unsigned char, uint64_t now);
+void session_result(Session *, const BoardResult *, uint64_t now);
 #endif

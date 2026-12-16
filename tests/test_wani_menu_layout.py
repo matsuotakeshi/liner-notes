@@ -1,4 +1,5 @@
 """Capture WANI-BBS menus on real Telnet connections with disposable data."""
+
 import argparse
 from contextlib import ExitStack, closing
 import json
@@ -20,14 +21,27 @@ def capture(binary, output, baseline):
     with tempfile.TemporaryDirectory(prefix="ln-wani-menus-") as temporary:
         root = Path(temporary)
         catalog, admins, vault = (root / name for name in ("catalog", "admins", "vault"))
-        catalog.write_text("1|0|all|member|Notes / ノート\n2|0|all|member|Flat / 掲示板\n"
-                           "3|1|g1|g1|Hidden Board\n", encoding="utf8")
-        subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
+        catalog.write_text(
+            "1|0|all|member|Notes / ノート\n2|0|all|member|Flat / 掲示板\n3|1|g1|g1|Hidden Board\n",
+            encoding="utf8",
+        )
+        subprocess.run(
+            [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+        )
 
         def server(language="en", interactive=True):
-            return Server(str(binary), root / "notes", members=root / "members", catalog=catalog,
-                          admins=admins if admins.exists() else None, vault=vault, language=language,
-                          options=PROFILE if interactive else [], telnet=interactive, menu=interactive)
+            return Server(
+                str(binary),
+                root / "notes",
+                members=root / "members",
+                catalog=catalog,
+                admins=admins if admins.exists() else None,
+                vault=vault,
+                language=language,
+                options=PROFILE if interactive else [],
+                telnet=interactive,
+                menu=interactive,
+            )
 
         def login(stack, active, name, lang="en", width=80, rows=24):
             client = stack.enter_context(closing(Client(active.port)))
@@ -60,10 +74,10 @@ def capture(binary, output, baseline):
         time.sleep(1.05)
 
         for lang in ("en", "ja"):
-            for width, rows in ((40,24), (60,24), (80,24), (120,40)):
+            for width, rows in ((40, 24), (60, 24), (80, 24), (120, 40)):
                 with ExitStack() as stack:
                     active = stack.enter_context(closing(server(lang)))
-                    for role in ("moderator","writer"):
+                    for role in ("moderator", "writer"):
                         client, response = login(stack, active, role, lang, width, rows)
 
                         def save(name, result):
@@ -85,14 +99,22 @@ def capture(binary, output, baseline):
                         save("root", client.cmd("?", MAIN))
                         save("directory", client.cmd("b", b"/board> "))
                         save("notes-board", client.cmd("1", BOARD))
-                        assert (b"Note #1" if baseline or lang=="en" else "ノート #1".encode()) in save("note-index", client.cmd("l", INDEX))
+                        assert (
+                            b"Note #1" if baseline or lang == "en" else "ノート #1".encode()
+                        ) in save("note-index", client.cmd("l", INDEX))
                         assert b"Cover fixture" in save("cover", client.cmd("1", READ))
-                        assert (b"Page 1  #" if baseline or lang=="en" else "ページ 1  #".encode()) in save("pages", client.cmd(".", PAGES))
+                        assert (
+                            b"Page 1  #" if baseline or lang == "en" else "ページ 1  #".encode()
+                        ) in save("pages", client.cmd(".", PAGES))
                         assert b"Page fixture" in save("page-body", client.cmd("1", READ))
                         client.cmd("cd /", MAIN)
                         save("flat-board", client.cmd("board #2", b"/board/2> "))
-                        assert (b"Article #" if baseline or lang=="en" else "記事 #".encode()) in save("articles", client.cmd("l", b"/board/2 index> "))
-                        assert b"Article fixture" in save("article-body", client.cmd("3", b"/board/2 read> "))
+                        assert (
+                            b"Article #" if baseline or lang == "en" else "記事 #".encode()
+                        ) in save("articles", client.cmd("l", b"/board/2 index> "))
+                        assert b"Article fixture" in save(
+                            "article-body", client.cmd("3", b"/board/2 read> ")
+                        )
                         client.cmd("cd /", MAIN)
                         client.cmd("mail", b"/system/mail> ")
                         save("mail", client.cmd("?", b"/system/mail> "))

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Trusted native CI worker; standard-library only on FreeBSD and Linux."""
+
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -37,7 +38,9 @@ def effective_telnet_start_timeout(target, suite, seconds):
 
 
 def validate_telnet_start_timeout(target, suite, seconds):
-    if seconds is not None and (target not in DEBIAN_VERSIONS or suite != "core" or not 10 <= seconds <= 120):
+    if seconds is not None and (
+        target not in DEBIAN_VERSIONS or suite != "core" or not 10 <= seconds <= 120
+    ):
         raise ValueError("Telnet startup override requires Debian core and 10 to 120 seconds")
 
 
@@ -45,7 +48,11 @@ def unpack(directory, digest, sha):
     directory = Path(directory)
     archive = directory / "source.tar.gz"
     with archive.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(stream.read()).hexdigest()
+        actual = (
+            hashlib.file_digest(stream, "sha256").hexdigest()
+            if hasattr(hashlib, "file_digest")
+            else hashlib.sha256(stream.read()).hexdigest()
+        )
     if actual != digest or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Source archive checksum or commit is invalid")
     destination = directory / "source"
@@ -75,8 +82,10 @@ def commands_for(target, suite="core"):
     if suite != "core":
         raise ValueError("Unknown native suite")
     if target == "solaris":
-        return [[sys.executable, "ci/solaris_ci.py", "inventory"],
-                [sys.executable, "ci/solaris_ci.py", "test"]]
+        return [
+            [sys.executable, "ci/solaris_ci.py", "inventory"],
+            [sys.executable, "ci/solaris_ci.py", "test"],
+        ]
     if target == "freebsd":
         return [["make", "-j2"], ["make", "check"]]
     flags = ["CC=clang", "PYTHON=python3", "SQLITE_CFLAGS=", "SQLITE_LIBS=-lsqlite3"]
@@ -85,15 +94,22 @@ def commands_for(target, suite="core"):
 
 def verify_os(target):
     if target == "solaris":
-        if (platform.system() != "SunOS" or platform.release() != "5.11"
-                or platform.machine() not in ("i86pc", "i386", "amd64", "x86_64")
-                or "11.4" not in Path("/etc/release").read_text()):
+        if (
+            platform.system() != "SunOS"
+            or platform.release() != "5.11"
+            or platform.machine() not in ("i86pc", "i386", "amd64", "x86_64")
+            or "11.4" not in Path("/etc/release").read_text()
+        ):
             raise ValueError("Expected Oracle Solaris 11.4 x86-64")
     elif target == "freebsd":
         if platform.system() != "FreeBSD":
             raise ValueError("Expected FreeBSD")
     else:
-        values = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
+        values = dict(
+            line.split("=", 1)
+            for line in Path("/etc/os-release").read_text().splitlines()
+            if "=" in line
+        )
         version = DEBIAN_VERSIONS.get(target)
         expected_id = "debian" if version else target
         if platform.system() != "Linux" or values.get("ID", "").strip('"') != expected_id:
@@ -139,17 +155,35 @@ def heartbeat(heartbeat_fd, state, lease, stopped):
         raise RuntimeError("Runner heartbeat expired")
 
 
-def run_commands(commands, heartbeat_fd, timeout=DEFAULT_SUITE_TIMEOUT, lease=45,
-                 stopped=lambda: False, heartbeat_state=None, *, telnet_start_timeout=10):
+def run_commands(
+    commands,
+    heartbeat_fd,
+    timeout=DEFAULT_SUITE_TIMEOUT,
+    lease=45,
+    stopped=lambda: False,
+    heartbeat_state=None,
+    *,
+    telnet_start_timeout=10,
+):
     """EOF, lost heartbeat, cancellation and timeouts all fail closed."""
     deadline = time.monotonic() + timeout
-    state = heartbeat_state if heartbeat_state is not None else {'last': time.monotonic(), 'pending': b''}
-    env = dict(os.environ, LINER_TEST_START_TIMEOUT="180",
-               LINER_TEST_AUTH_TIMEOUT="30", LINER_TEST_STOP_TIMEOUT="30",
-               LINER_TEST_TELNET_START_TIMEOUT=str(telnet_start_timeout))
+    state = (
+        heartbeat_state
+        if heartbeat_state is not None
+        else {'last': time.monotonic(), 'pending': b''}
+    )
+    env = dict(
+        os.environ,
+        LINER_TEST_START_TIMEOUT="180",
+        LINER_TEST_AUTH_TIMEOUT="30",
+        LINER_TEST_STOP_TIMEOUT="30",
+        LINER_TEST_TELNET_START_TIMEOUT=str(telnet_start_timeout),
+    )
     for command in commands:
         print("NATIVE_STEP " + json.dumps(command), flush=True)
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, env=env, start_new_session=True)
+        process = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, env=env, start_new_session=True
+        )
         try:
             while True:
                 now = time.monotonic()
@@ -171,6 +205,7 @@ def run_commands(commands, heartbeat_fd, timeout=DEFAULT_SUITE_TIMEOUT, lease=45
 @contextmanager
 def host_lock(path, heartbeat_fd=None, timeout=1200, lease=45, stopped=lambda: False):
     import fcntl
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
@@ -209,7 +244,9 @@ def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=No
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, cancel)
     deadline = time.monotonic() + timeout
-    with host_lock(lock_path, sys.stdin.fileno(), min(1200, timeout), lease, lambda: cancelled) as state:
+    with host_lock(
+        lock_path, sys.stdin.fileno(), min(1200, timeout), lease, lambda: cancelled
+    ) as state:
         # All single-OS and parallel entry points share this per-host lock.
         print(platform.platform(), flush=True)
         if x86:
@@ -223,9 +260,17 @@ def worker(target, sha, timeout, lease, suite="core", *, telnet_start_timeout=No
                 subprocess.run(command, check=True, timeout=15)
         if not x86:
             commands = commands_for(target, suite)
-        run_commands(commands, sys.stdin.fileno(),
-                     max(0, deadline-time.monotonic()), lease, lambda: cancelled, state,
-                     telnet_start_timeout=effective_telnet_start_timeout(target, suite, telnet_start_timeout))
+        run_commands(
+            commands,
+            sys.stdin.fileno(),
+            max(0, deadline - time.monotonic()),
+            lease,
+            lambda: cancelled,
+            state,
+            telnet_start_timeout=effective_telnet_start_timeout(
+                target, suite, telnet_start_timeout
+            ),
+        )
 
 
 def main():
@@ -236,7 +281,9 @@ def main():
     bootstrap.add_argument("digest")
     bootstrap.add_argument("sha")
     run = sub.add_parser("worker")
-    run.add_argument("target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris", *X86_TARGETS])
+    run.add_argument(
+        "target", choices=["freebsd", "rocky", *DEBIAN_VERSIONS, "ubuntu", "solaris", *X86_TARGETS]
+    )
     run.add_argument("sha")
     run.add_argument("--suite", choices=("core", "ssh", "package", *X86_SUITES), default="core")
     run.add_argument("--timeout", type=int)
@@ -246,15 +293,30 @@ def main():
     if args.mode == "unpack":
         unpack(args.directory, args.digest, args.sha)
         return 0
-    result = {"target": args.target, "source_sha": args.sha, "suite": args.suite, "status": "failed"}
+    result = {
+        "target": args.target,
+        "source_sha": args.sha,
+        "suite": args.suite,
+        "status": "failed",
+    }
     try:
         limit = suite_timeout(args.target, args.suite)
         timeout = limit if args.timeout is None else args.timeout
-        if not re.fullmatch(r"[0-9a-f]{40}", args.sha) or not 1 <= args.lease <= 300 or not 1 <= timeout <= limit:
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", args.sha)
+            or not 1 <= args.lease <= 300
+            or not 1 <= timeout <= limit
+        ):
             raise ValueError("Invalid worker limits or commit")
         validate_telnet_start_timeout(args.target, args.suite, args.telnet_start_timeout)
-        worker(args.target, args.sha, timeout, args.lease, args.suite,
-               telnet_start_timeout=args.telnet_start_timeout)
+        worker(
+            args.target,
+            args.sha,
+            timeout,
+            args.lease,
+            args.suite,
+            telnet_start_timeout=args.telnet_start_timeout,
+        )
         result["status"] = "passed"
     except Exception as error:
         result["error"] = str(error)

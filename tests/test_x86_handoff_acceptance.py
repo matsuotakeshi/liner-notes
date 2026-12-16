@@ -1,4 +1,5 @@
 """The trusted-parent handoff copies only the administrator's explicit release inputs."""
+
 import stat
 import sys
 import tempfile
@@ -24,23 +25,37 @@ class HandoffTests(unittest.TestCase):
 
             def fixture(path):
                 info = lstat(path)
-                return SimpleNamespace(st_mode=info.st_mode & ~0o022, st_uid=0, st_size=info.st_size, st_nlink=1)
+                return SimpleNamespace(
+                    st_mode=info.st_mode & ~0o022, st_uid=0, st_size=info.st_size, st_nlink=1
+                )
 
-            with (patch.object(handoff, "INBOX", root / "inbox"),
-                  patch.object(handoff, "LOCAL_FILES", {"freebsd14-i386": ["SERVICES.json"]})):
+            with (
+                patch.object(handoff, "INBOX", root / "inbox"),
+                patch.object(handoff, "LOCAL_FILES", {"freebsd14-i386": ["SERVICES.json"]}),
+            ):
                 with patch.object(Path, "lstat", fixture):
                     handoff.collect(sha, root / "output")
                 files = list((root / "output").rglob("*.json"))
                 self.assertEqual(len(files), 1)
                 self.assertEqual(files[0].read_text(), "sample")
                 self.assertFalse((files[0].parent / "not-for-publication.txt").exists())
-                for attr, value in (("st_uid", 12345), ("st_nlink", 2), ("st_mode", stat.S_IFREG | 0o666)):
+                for attr, value in (
+                    ("st_uid", 12345),
+                    ("st_nlink", 2),
+                    ("st_mode", stat.S_IFREG | 0o666),
+                ):
+
                     def unsafe(path):
                         result = fixture(path)
                         if path.name == "SERVICES.json":
                             setattr(result, attr, value)
                         return result
-                    with self.subTest(attr=attr), patch.object(Path, "lstat", unsafe), self.assertRaises(ValueError):
+
+                    with (
+                        self.subTest(attr=attr),
+                        patch.object(Path, "lstat", unsafe),
+                        self.assertRaises(ValueError),
+                    ):
                         handoff.collect(sha, root / attr)
                 with self.assertRaises(ValueError):
                     handoff.collect("../bad", root / "wrong-sha")

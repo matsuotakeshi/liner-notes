@@ -4,6 +4,7 @@
 Install with a forced SSH command or a wrapper permitting this program only;
 its private directory is fixed, never supplied by the client.
 """
+
 import hashlib
 import json
 import os
@@ -18,13 +19,27 @@ STORE = Path('/var/lib/liner-notes-release-backups')
 
 def receive(meta, stream, root=STORE):
     require(set(meta) == {'id', 'sha256', 'size'}, 'Invalid backup metadata')
-    require(any(re.fullmatch(re.escape(target) + r'-[1-9][0-9]*-[0-9a-f]{40}', meta['id']) for target in TARGETS)
-            and HEX64.fullmatch(meta['sha256']), 'Invalid backup identity')
+    require(
+        any(
+            re.fullmatch(re.escape(target) + r'-[1-9][0-9]*-[0-9a-f]{40}', meta['id'])
+            for target in TARGETS
+        )
+        and HEX64.fullmatch(meta['sha256']),
+        'Invalid backup identity',
+    )
     require(type(meta['size']) is int and 0 < meta['size'] <= 16 * 1024**4, 'Invalid backup size')
-    require(root.is_dir() and not root.is_symlink() and not root.stat().st_mode & 0o077, 'Backup directory must be private')
+    require(
+        root.is_dir() and not root.is_symlink() and not root.stat().st_mode & 0o077,
+        'Backup directory must be private',
+    )
     target = root / (meta['id'] + '.tar')
     if target.exists():
-        require(not target.is_symlink() and target.stat().st_size == meta['size'] and digest_file(target) == meta['sha256'], 'Backup identity already has different content')
+        require(
+            not target.is_symlink()
+            and target.stat().st_size == meta['size']
+            and digest_file(target) == meta['sha256'],
+            'Backup identity already has different content',
+        )
         # Consume and verify retries too; never return success for unrelated data.
     temporary = root / (meta['id'] + '.incoming')
     digest, count = hashlib.sha256(), 0
@@ -43,7 +58,10 @@ def receive(meta, stream, root=STORE):
                 output.write(data)
             output.flush()
             os.fsync(output.fileno())
-        require(count == meta['size'] and digest.hexdigest() == meta['sha256'], 'Backup transfer checksum mismatch')
+        require(
+            count == meta['size'] and digest.hexdigest() == meta['sha256'],
+            'Backup transfer checksum mismatch',
+        )
         if target.exists():
             temporary.unlink()
         else:
@@ -61,7 +79,10 @@ if __name__ == '__main__':
         args = sys.argv[1:]
         if os.environ.get('SSH_ORIGINAL_COMMAND'):
             original = shlex.split(os.environ['SSH_ORIGINAL_COMMAND'])
-            require(len(original) == 2 and original[0] == '/usr/local/libexec/liner-notes-backup-store', 'Only the backup receiver is allowed')
+            require(
+                len(original) == 2 and original[0] == '/usr/local/libexec/liner-notes-backup-store',
+                'Only the backup receiver is allowed',
+            )
             require(not args, 'Forced-command receiver takes no process arguments')
             args = original[1:]
         require(len(args) == 1, 'One metadata argument required')

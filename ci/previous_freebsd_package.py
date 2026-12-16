@@ -1,4 +1,5 @@
 """Rehearse FreeBSD v0.77 payload -> PR build -> v0.77 on throwaway data."""
+
 import argparse
 import hashlib
 import json
@@ -10,7 +11,14 @@ import subprocess
 import sys
 import tempfile
 
-from previous_linux_packages import MANIFEST, SOURCE, SUMS, baseline, fingerprint, registration_evidence
+from previous_linux_packages import (
+    MANIFEST,
+    SOURCE,
+    SUMS,
+    baseline,
+    fingerprint,
+    registration_evidence,
+)
 from deploy_policy import require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,10 +41,16 @@ PAYLOAD = {
 
 def verify_package(path, profile=None):
     if profile is not None:
-        require(profile["old_version"] == "0.77" and profile["old_release_source_sha"] == SOURCE
-                and profile["old_package_sha256"] == PACKAGE_HASH, "Wrong FreeBSD baseline")
-    require(fingerprint(path) == {"size": PACKAGE_SIZE, "sha256": PACKAGE_HASH},
-            "FreeBSD pkg differs from the signed release")
+        require(
+            profile["old_version"] == "0.77"
+            and profile["old_release_source_sha"] == SOURCE
+            and profile["old_package_sha256"] == PACKAGE_HASH,
+            "Wrong FreeBSD baseline",
+        )
+    require(
+        fingerprint(path) == {"size": PACKAGE_SIZE, "sha256": PACKAGE_HASH},
+        "FreeBSD pkg differs from the signed release",
+    )
 
 
 def unpack(package, directory):
@@ -48,14 +62,20 @@ def unpack(package, directory):
         return subprocess.check_output(["tar", "-xOf", str(package), member], timeout=30)
 
     meta = json.loads(content("+MANIFEST"))
-    require((meta["name"], meta["origin"], meta["version"], meta["abi"]) ==
-            ("liner-notes", "comms/liner-notes", "0.77", ABI), "Unexpected FreeBSD pkg identity")
+    require(
+        (meta["name"], meta["origin"], meta["version"], meta["abi"])
+        == ("liner-notes", "comms/liner-notes", "0.77", ABI),
+        "Unexpected FreeBSD pkg identity",
+    )
     files = {"runtime": "sbin/liner-notes", "dbconvert": "bin/liner-notes-dbconvert"}
     (directory / "scripts").mkdir()
     for name, digest in PAYLOAD.items():
         member = "/usr/local/" + files.get(name, "share/liner-notes/" + name)
         data = content(member)
-        require(member in meta["files"] and hashlib.sha256(data).hexdigest() == digest, "Bad pkg payload " + name)
+        require(
+            member in meta["files"] and hashlib.sha256(data).hexdigest() == digest,
+            "Bad pkg payload " + name,
+        )
         path = directory / name
         with path.open("xb") as stream:
             stream.write(data)
@@ -80,45 +100,85 @@ def display_fixture(local):
 
 
 def rehearse(folder):
-    require(__debug__ and os.geteuid() != 0 and sys.platform.startswith("freebsd")
-            and platform.release().startswith("15.") and platform.machine() == "amd64",
-            "Expected an unprivileged FreeBSD 15 amd64 guest")
+    require(
+        __debug__
+        and os.geteuid() != 0
+        and sys.platform.startswith("freebsd")
+        and platform.release().startswith("15.")
+        and platform.machine() == "amd64",
+        "Expected an unprivileged FreeBSD 15 amd64 guest",
+    )
     sys.path.insert(0, str(ROOT / "tests"))
     from test_installed_upgrade import receipt
     from test_installed_display import exercise
+
     with tempfile.TemporaryDirectory(prefix="previous-pkg-") as tmp:
         previous = Path(tmp)
         unpack(folder / PACKAGE, previous)
-        binaries = {group: {name: fingerprint(build / name)["sha256"] for name in ("runtime", "dbconvert")}
-                    for group, build in (("old", previous), ("new", ROOT))}
-        require(binaries["old"]["runtime"] != binaries["new"]["runtime"], "Expected separate builds")
-        receipts = [receipt(action, previous, release) for action, release in
-                    (("seed", previous), ("upgrade", ROOT), ("rollback", previous))]
+        binaries = {
+            group: {name: fingerprint(build / name)["sha256"] for name in ("runtime", "dbconvert")}
+            for group, build in (("old", previous), ("new", ROOT))
+        }
+        require(
+            binaries["old"]["runtime"] != binaries["new"]["runtime"], "Expected separate builds"
+        )
+        receipts = [
+            receipt(action, previous, release)
+            for action, release in (("seed", previous), ("upgrade", ROOT), ("rollback", previous))
+        ]
         registration_evidence("\n".join(receipts))
         local = previous / "display-local"
         display_fixture(local)
         exercise(ROOT / "runtime", ROOT / "resources/default", local, True)
-    report = dict(release=platform.release(), binaries=binaries, receipts=receipts, station_display=True)
+    report = dict(
+        release=platform.release(), binaries=binaries, receipts=receipts, station_display=True
+    )
     with (folder / "guest.json").open("x", encoding="utf8") as output:
         json.dump(report, output)
     print("PASS FreeBSD 15 v0.77 payload, candidate build and rollback across all three stores")
 
 
 def finalize(guest):
-    require(set(guest) == {"release", "binaries", "receipts", "station_display"} and guest["station_display"] is True and
-            re.fullmatch(r"15\.[0-9]+-[A-Za-z0-9_.-]+", guest["release"]), "Unexpected guest")
+    require(
+        set(guest) == {"release", "binaries", "receipts", "station_display"}
+        and guest["station_display"] is True
+        and re.fullmatch(r"15\.[0-9]+-[A-Za-z0-9_.-]+", guest["release"]),
+        "Unexpected guest",
+    )
     bins = guest["binaries"]
-    require(set(bins) == {"old", "new"} and all(set(item) == {"runtime", "dbconvert"}
-            and all(re.fullmatch("[0-9a-f]{64}", value) for value in item.values()) for item in bins.values())
-            and all(value == PAYLOAD[key] for key, value in bins["old"].items())
-            and bins["old"]["runtime"] != bins["new"]["runtime"], "Unexpected build identity")
-    require(isinstance(guest["receipts"], list) and len(guest["receipts"]) == 3, "Incomplete guest stages")
+    require(
+        set(bins) == {"old", "new"}
+        and all(
+            set(item) == {"runtime", "dbconvert"}
+            and all(re.fullmatch("[0-9a-f]{64}", value) for value in item.values())
+            for item in bins.values()
+        )
+        and all(value == PAYLOAD[key] for key, value in bins["old"].items())
+        and bins["old"]["runtime"] != bins["new"]["runtime"],
+        "Unexpected build identity",
+    )
+    require(
+        isinstance(guest["receipts"], list) and len(guest["receipts"]) == 3,
+        "Incomplete guest stages",
+    )
     checks = registration_evidence("\n".join(guest["receipts"]))
-    return dict(scope="freebsd-payload-to-source", package_install=False, abi=ABI, os=guest["release"],
-                previous_sha=SOURCE, previous_version="0.77", previous_package_sha256=PACKAGE_HASH,
-                manifest=MANIFEST, sums=SUMS, source_sha=os.environ["GITHUB_SHA"],
-                run_id=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
-                binaries=bins, registration=checks, station_display=True)
+    return dict(
+        scope="freebsd-payload-to-source",
+        package_install=False,
+        abi=ABI,
+        os=guest["release"],
+        previous_sha=SOURCE,
+        previous_version="0.77",
+        previous_package_sha256=PACKAGE_HASH,
+        manifest=MANIFEST,
+        sums=SUMS,
+        source_sha=os.environ["GITHUB_SHA"],
+        run_id=os.environ["GITHUB_RUN_ID"],
+        attempt=os.environ["GITHUB_RUN_ATTEMPT"],
+        binaries=bins,
+        registration=checks,
+        station_display=True,
+    )
 
 
 if __name__ == "__main__":
@@ -128,8 +188,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "fetch":
         args.folder.mkdir()
-        require(baseline("freebsd15", args.folder) ==
-                {PACKAGE: {"size": PACKAGE_SIZE, "sha256": PACKAGE_HASH}}, "Unexpected v0.77 package")
+        require(
+            baseline("freebsd15", args.folder)
+            == {PACKAGE: {"size": PACKAGE_SIZE, "sha256": PACKAGE_HASH}},
+            "Unexpected v0.77 package",
+        )
     elif args.action == "rehearse":
         rehearse(args.folder)
     else:

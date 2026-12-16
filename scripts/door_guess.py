@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A stdio-only native door example; no BBS database access."""
+
 import os, secrets
+
 print("Liner notes: number guessing (1..100)", flush=True)
 print("Hello, " + os.environ.get("LINER_USER", "player") + ". Q returns to the BBS.", flush=True)
 answer = secrets.randbelow(100) + 1

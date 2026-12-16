@@ -1,4 +1,5 @@
 """Conditional release notes must be the complete published document."""
+
 import hashlib
 import tempfile
 import unittest
@@ -46,7 +47,9 @@ class ReleaseNotesTests(unittest.TestCase):
     def test_edited_hidden_stale_or_contradictory_text_is_rejected(self):
         original = OFFICIAL.read_text(encoding="utf-8")
         cases = {
-            "changes meaning with same byte length": original.replace("更新は未検証", "更新は検証済"),
+            "changes meaning with same byte length": original.replace(
+                "更新は未検証", "更新は検証済"
+            ),
             "hidden": "<!--\n" + original + "-->\n",
             "contradictory": original + "\n旧版からの更新も検証済みです。\n",
             "old version": original.replace("v0.77", "v0.76"),

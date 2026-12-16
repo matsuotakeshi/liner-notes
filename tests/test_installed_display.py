@@ -1,4 +1,5 @@
 """Exercise installed standard and station resources over disposable loopback Telnet."""
+
 import argparse
 from contextlib import closing
 import os
@@ -27,8 +28,18 @@ def approved_login(binary, board, members, options, ui, secret):
     # A new process per UI, with no operator configuration. Closing registration
     # must not lock out a previously approved account.
     args = [*options, "--ui-default", ui, "--ui-allow", ui, "--registration", "closed"]
-    with closing(Server(str(binary), board, members=members, bind="127.0.0.1",
-                        options=args, telnet=True, menu=True, language="en")) as server:
+    with closing(
+        Server(
+            str(binary),
+            board,
+            members=members,
+            bind="127.0.0.1",
+            options=args,
+            telnet=True,
+            menu=True,
+            language="en",
+        )
+    ) as server:
         with closing(Client(server.port)) as client:
             client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
             client.until(b"LOGIN>> ")
@@ -41,8 +52,16 @@ def approved_login(binary, board, members, options, ui, secret):
 def approve(root, binary, options, operator_secret, applicant_secret):
     admins = root / "admins"
     admins.write_text("1\n", encoding="ascii")
-    with closing(Server(str(binary), root / "board", members=root / "members", admins=admins,
-                        bind="127.0.0.1", options=[*options, "--registration", "approval"])) as server:
+    with closing(
+        Server(
+            str(binary),
+            root / "board",
+            members=root / "members",
+            admins=admins,
+            bind="127.0.0.1",
+            options=[*options, "--registration", "approval"],
+        )
+    ) as server:
         pending_login(server.port, applicant_secret)
         with closing(Raw(server.port)) as operator:
             operator.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 15))
@@ -73,25 +92,53 @@ def exercise(binary, display, local, x86):
     if menu == (display / f"ui/{menu_ui}/en/menus/main.txt").read_bytes().rstrip():
         raise ValueError("Menu marker indistinguishable from the default")
     binary, display, local = (path.resolve(strict=True) for path in (binary, display, local))
-    options = ["--display-dir", str(display), "--display-local-dir", str(local),
-               "--id-mode", "auto", "--id-prefix", "ln", "--id-digits", "5", "--ui-policy", "MEMBERS"]
+    options = [
+        "--display-dir",
+        str(display),
+        "--display-local-dir",
+        str(local),
+        "--id-mode",
+        "auto",
+        "--id-prefix",
+        "ln",
+        "--id-digits",
+        "5",
+        "--ui-policy",
+        "MEMBERS",
+    ]
     secret = secrets.token_hex(16).encode()
     applicant = secrets.token_hex(16).encode()
     with tempfile.TemporaryDirectory(prefix="ln-installed-display-") as tmp:
         root = Path(tmp)
 
         def station(lang, registration):
-            return Server(str(binary), root / "board", members=root / "members", language=lang,
-                          menu=True, telnet=True, bind="127.0.0.1",
-                          options=[*options, "--ui-allow", "rtbbs,mmm", "--ui-default", "rtbbs",
-                                   "--registration", registration])
+            return Server(
+                str(binary),
+                root / "board",
+                members=root / "members",
+                language=lang,
+                menu=True,
+                telnet=True,
+                bind="127.0.0.1",
+                options=[
+                    *options,
+                    "--ui-allow",
+                    "rtbbs,mmm",
+                    "--ui-default",
+                    "rtbbs",
+                    "--registration",
+                    registration,
+                ],
+            )
 
         with closing(station(language, "open")) as server, closing(Client(server.port)) as client:
             client.until()
             intro = client.cmd("REGISTER", prompt)
             if ("自動発行".encode() if x86 else b"assigned automatically") not in intro:
                 raise AssertionError("Missing automatic registration guide")
-            receipt = client.cmd(secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001")
+            receipt = client.cmd(
+                secret, ("会員IDは ".encode() if x86 else b"Your ID is ") + b"ln00001"
+            )
             if secret in receipt + client.until():
                 raise AssertionError("Secret appeared in the registration output")
 
@@ -109,7 +156,11 @@ def exercise(binary, display, local, x86):
                 client.until()
                 client.cmd("REGISTER", b"> " if x86 else prompt)
                 result = client.cmd(applicant)
-                if applicant in result or b"Keep your ID ln00002" not in result or b"Logged in as" in result:
+                if (
+                    applicant in result
+                    or b"Keep your ID ln00002" not in result
+                    or b"Logged in as" in result
+                ):
                     raise AssertionError("Missing or incorrect pending receipt")
         approve(root, binary, options, secret, applicant)
         # The allocator must continue after both an immediate registration and
@@ -117,14 +168,23 @@ def exercise(binary, display, local, x86):
         next_secret = secrets.token_hex(16)
         for create in (True, False):
             mode = "open" if create else "closed"
-            with closing(Server(str(binary), root / "board", members=root / "members",
-                                bind="127.0.0.1", options=[*options, "--registration", mode])) as server:
+            with closing(
+                Server(
+                    str(binary),
+                    root / "board",
+                    members=root / "members",
+                    bind="127.0.0.1",
+                    options=[*options, "--registration", mode],
+                )
+            ) as server:
                 with closing(Raw(server.port)) as client:
                     auth(client, "ln00003", create=create, password=next_secret)
     print("PASS installed allocator: next ID and restart with registration closed")
     print("PASS installed approval: pending rejected, approved login after restart in MMM and MASH")
-    print(f"PASS installed Telnet: {language} station prompt, registration, restart, "
-          f"{menu_ui} station menu, approval receipt")
+    print(
+        f"PASS installed Telnet: {language} station prompt, registration, restart, "
+        f"{menu_ui} station menu, approval receipt"
+    )
 
 
 if __name__ == "__main__":

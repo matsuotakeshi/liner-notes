@@ -1,4 +1,5 @@
 """Small boundary/packaging checks; real encrypted connections are tested separately."""
+
 from pathlib import Path
 import base64
 import importlib.util
@@ -12,8 +13,11 @@ from ssh_openssh import pty_ping
 from test_session_boundaries import tokens
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('fingerprint', ROOT/'scripts/ssh-key-fingerprint.py')
-fingerprint = importlib.util.module_from_spec(spec); spec.loader.exec_module(fingerprint)
+spec = importlib.util.spec_from_file_location(
+    'fingerprint', ROOT / 'scripts/ssh-key-fingerprint.py'
+)
+fingerprint = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fingerprint)
 
 
 class ScriptedChannel:
@@ -35,10 +39,14 @@ class ScriptedChannel:
 
 
 class SshScreenTests(unittest.TestCase):
-    notice = (b'\r\n1 new mail message(s) arrived. Use MAIL to check your mailbox.\r\n'
-              b'MAIN [bob | Board 1 | Article 0] > ')
-    mail = (b'MAIL READ 1\r\nMail 1  From:alice To:bob Read:1 Reply-to:0\r\n'
-            b'Subject: ssh-mail\r\nprivate SSH mail\r\nEnd mail\r\n')
+    notice = (
+        b'\r\n1 new mail message(s) arrived. Use MAIL to check your mailbox.\r\n'
+        b'MAIN [bob | Board 1 | Article 0] > '
+    )
+    mail = (
+        b'MAIL READ 1\r\nMail 1  From:alice To:bob Read:1 Reply-to:0\r\n'
+        b'Subject: ssh-mail\r\nprivate SSH mail\r\nEnd mail\r\n'
+    )
 
     def test_mail_response_after_unsolicited_main_prompt(self):
         wire = self.notice + self.mail + MAIL_PROMPT
@@ -90,8 +98,13 @@ time.sleep(30)
 
     def test_early_exit_reports_error_and_exit_status(self):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(AssertionError) as error:
-            pty_ping([sys.executable, '-c',
-                      "import sys; sys.stderr.write('synthetic OpenSSH error'); sys.exit(42)"])
+            pty_ping(
+                [
+                    sys.executable,
+                    '-c',
+                    "import sys; sys.stderr.write('synthetic OpenSSH error'); sys.exit(42)",
+                ]
+            )
         message = str(error.exception)
         self.assertIn('synthetic OpenSSH error', message)
         self.assertIn("'returncode': 42", message)
@@ -109,22 +122,31 @@ time.sleep(30)
 class SshSources(unittest.TestCase):
     def test_fingerprint_bound_to_numeric_member(self):
         name = b'ssh-ed25519'
-        blob = len(name).to_bytes(4, 'big')+name+(32).to_bytes(4, 'big')+bytes(32)
-        public = 'ssh-ed25519 '+base64.b64encode(blob).decode()
+        blob = len(name).to_bytes(4, 'big') + name + (32).to_bytes(4, 'big') + bytes(32)
+        public = 'ssh-ed25519 ' + base64.b64encode(blob).decode()
         self.assertTrue(fingerprint.row(42, public).startswith('42 '))
-        for member, text in [(0, public), (1000000, public), (1, 'from="*" '+public),
-                             (1, 'ssh-ed25519 !!!!'), (1, 'ssh-rsa '+public.split()[1])]:
+        for member, text in [
+            (0, public),
+            (1000000, public),
+            (1, 'from="*" ' + public),
+            (1, 'ssh-ed25519 !!!!'),
+            (1, 'ssh-rsa ' + public.split()[1]),
+        ]:
             with self.assertRaises((ValueError, UnicodeError)):
                 fingerprint.row(member, text)
 
     def test_authentication_uses_worker_not_ui_or_private_member_data(self):
-        runtime = (ROOT/'src/runtime.c').read_text(encoding='utf-8')
-        body = tokens(runtime).split('static int ssh_authenticate (', 1)[1].split('static unsigned online', 1)[0]
+        runtime = (ROOT / 'src/runtime.c').read_text(encoding='utf-8')
+        body = (
+            tokens(runtime)
+            .split('static int ssh_authenticate (', 1)[1]
+            .split('static unsigned online', 1)[0]
+        )
         self.assertIn('session_submit (', body)
         self.assertIn(tokens('OPENSSL_cleanse(q,sizeof(*q))'), body)
         self.assertNotIn('members_auth', body)
         self.assertNotIn('session_line', body)
-        transport = tokens((ROOT/'src/ssh_transport.c').read_text(encoding='utf-8'))
+        transport = tokens((ROOT / 'src/ssh_transport.c').read_text(encoding='utf-8'))
         self.assertIn('SSH_PUBLICKEY_STATE_VALID', transport)
         self.assertIn(tokens('s->authenticated &&'), transport)
         self.assertNotIn('system (', transport)
@@ -132,11 +154,11 @@ class SshSources(unittest.TestCase):
         self.assertNotIn('members_', transport)
 
     def test_not_an_os_shell_and_disabled_by_default(self):
-        runtime = (ROOT/'src/runtime.c').read_text(encoding='utf-8')
+        runtime = (ROOT / 'src/runtime.c').read_text(encoding='utf-8')
         config = tokens(runtime).split('LnSshConfig ssh_config =', 1)[1].split(';', 1)[0]
         self.assertNotIn('. port =', config)
-        self.assertIn('SSH_AUTH_METHOD_PASSWORD', (ROOT/'src/ssh_transport.c').read_text())
-        rc = (ROOT/'ports/comms/liner-notes/files/liner_notes.in').read_text()
+        self.assertIn('SSH_AUTH_METHOD_PASSWORD', (ROOT / 'src/ssh_transport.c').read_text())
+        rc = (ROOT / 'ports/comms/liner-notes/files/liner_notes.in').read_text()
         self.assertIn(': ${liner_notes_ssh_port:=0}', rc)
         self.assertIn('--ssh-host-key "$liner_notes_ssh_host_key"', rc)
 

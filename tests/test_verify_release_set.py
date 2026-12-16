@@ -1,4 +1,5 @@
 """Cross-OS release-candidate set regression tests using synthetic artifacts."""
+
 import hashlib
 import io
 import os
@@ -14,7 +15,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from release_manifest import create
-from verify_release_set import APPARMOR_PLATFORM, SOLARIS_ARCHIVE, SOLARIS_PLATFORM, X86_CHECKS, X86_PLATFORMS, verify_set
+from verify_release_set import (
+    APPARMOR_PLATFORM,
+    SOLARIS_ARCHIVE,
+    SOLARIS_PLATFORM,
+    X86_CHECKS,
+    X86_PLATFORMS,
+    verify_set,
+)
 import release_manifest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
@@ -40,16 +48,29 @@ def fixture(root, platform, source_sha=SHA, product_version="0.74"):
     folder = root / platform
     folder.mkdir()
     version = product_version if platform == "freebsd15" else product_version + "-1"
-    packages = {name: filename.replace("0.74", product_version) for name, filename in SPECS[platform].items()}
+    packages = {
+        name: filename.replace("0.74", product_version)
+        for name, filename in SPECS[platform].items()
+    }
     sums = []
     for name, filename in packages.items():
         data = (platform + "-" + name).encode()
         (folder / filename).write_bytes(data)
-        sums.append(hashlib.sha256(data).hexdigest() + "  " +
-                    ("./" if platform != "freebsd15" else "") + filename)
-    create(SimpleNamespace(platform=platform, source_sha=source_sha,
-                           version=version, directory=str(folder),
-                           package=[name + "=" + filename for name, filename in packages.items()]))
+        sums.append(
+            hashlib.sha256(data).hexdigest()
+            + "  "
+            + ("./" if platform != "freebsd15" else "")
+            + filename
+        )
+    create(
+        SimpleNamespace(
+            platform=platform,
+            source_sha=source_sha,
+            version=version,
+            directory=str(folder),
+            package=[name + "=" + filename for name, filename in packages.items()],
+        )
+    )
     (folder / "SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="ascii")
     info = "source_sha=" + source_sha + "\n"
     if platform == "freebsd15":
@@ -67,13 +88,31 @@ class ReleaseSetTests(unittest.TestCase):
             fixture(root, 'freebsd15')
             fixture(root, 'rocky10')
             debian = fixture(root, 'debian13', source_sha=older)
-            proof = {'platform': 'debian13', 'source_sha': older, 'input_sha256': 'd' * 64,
-                     'run_id': 10, 'run_attempt': 1, 'artifact_id': 20, 'artifact_digest': 'sha256:' + 'e' * 64}
+            proof = {
+                'platform': 'debian13',
+                'source_sha': older,
+                'input_sha256': 'd' * 64,
+                'run_id': 10,
+                'run_attempt': 1,
+                'artifact_id': 20,
+                'artifact_digest': 'sha256:' + 'e' * 64,
+            }
             (debian / 'VERIFIED-ORIGIN.json').write_text(json.dumps(proof), encoding='utf-8')
-            evaluation = dict(proof, source_sha=SHA, run_id=11, run_attempt=2, artifact_id=21,
-                              artifact_digest='sha256:' + 'f' * 64)
-            inputs = dict(schema=1, platform='debian13', source_sha=older,
-                          run_attempt=1, input_sha256='d' * 64)
+            evaluation = dict(
+                proof,
+                source_sha=SHA,
+                run_id=11,
+                run_attempt=2,
+                artifact_id=21,
+                artifact_digest='sha256:' + 'f' * 64,
+            )
+            inputs = dict(
+                schema=1,
+                platform='debian13',
+                source_sha=older,
+                run_attempt=1,
+                input_sha256='d' * 64,
+            )
             package_reuse.write_json(debian / 'BUILD-INPUTS.json', inputs)
             with self.assertRaisesRegex(ValueError, 'Missing or unsafe'):
                 verify_set(root, SHA, incremental=True)
@@ -86,12 +125,32 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertEqual(summary['platforms']['debian13']['origin'], proof)
             self.assertEqual(summary['platforms']['debian13']['evaluation'], evaluation)
             for name, original, changes in (
-                    ('VERIFIED-ORIGIN.json', proof, [dict(run_id=True), dict(artifact_digest='invalid'),
-                                                    dict(run_attempt=2)]),
-                    ('REUSE-EVALUATION.json', evaluation, [dict(source_sha=older), dict(artifact_id=20),
-                                                          dict(input_sha256='c' * 64), dict(run_id=10)]),
-                    ('BUILD-INPUTS.json', inputs, [dict(schema=True), dict(run_attempt=True),
-                                                  dict(platform='rocky10'), dict(input_sha256='e' * 64)])):
+                (
+                    'VERIFIED-ORIGIN.json',
+                    proof,
+                    [dict(run_id=True), dict(artifact_digest='invalid'), dict(run_attempt=2)],
+                ),
+                (
+                    'REUSE-EVALUATION.json',
+                    evaluation,
+                    [
+                        dict(source_sha=older),
+                        dict(artifact_id=20),
+                        dict(input_sha256='c' * 64),
+                        dict(run_id=10),
+                    ],
+                ),
+                (
+                    'BUILD-INPUTS.json',
+                    inputs,
+                    [
+                        dict(schema=True),
+                        dict(run_attempt=True),
+                        dict(platform='rocky10'),
+                        dict(input_sha256='e' * 64),
+                    ],
+                ),
+            ):
                 for change in changes:
                     package_reuse.write_json(debian / name, dict(original, **change))
                     with self.subTest(file=name, change=change), self.assertRaises(ValueError):
@@ -106,10 +165,19 @@ class ReleaseSetTests(unittest.TestCase):
         platform = 'debian13'
         origin_sha = 'b' * 40
         account = {'id': package_reuse.REPOSITORY_ID}
-        old_run = {'id': 10, 'head_sha': origin_sha, 'run_attempt': 1, 'run_number': 10,
-                   'workflow_id': 5, 'head_branch': 'main', 'event': 'push',
-                   'repository': account, 'head_repository': account,
-                   'status': 'completed', 'conclusion': 'success'}
+        old_run = {
+            'id': 10,
+            'head_sha': origin_sha,
+            'run_attempt': 1,
+            'run_number': 10,
+            'workflow_id': 5,
+            'head_branch': 'main',
+            'event': 'push',
+            'repository': account,
+            'head_repository': account,
+            'status': 'completed',
+            'conclusion': 'success',
+        }
         current = dict(old_run, id=11, head_sha=SHA, run_number=11)
 
         def archive(run, name, artifact_id, files):
@@ -119,10 +187,18 @@ class ReleaseSetTests(unittest.TestCase):
                     bundle.write(path, path.name)
             data = memory.getvalue()
             artifacts[run['id']] = {
-                'name': name, 'id': artifact_id, 'expired': False, 'size_in_bytes': len(data),
+                'name': name,
+                'id': artifact_id,
+                'expired': False,
+                'size_in_bytes': len(data),
                 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
-                'workflow_run': {'id': run['id'], 'head_sha': run['head_sha'], 'head_branch': 'main',
-                                 'repository_id': account['id'], 'head_repository_id': account['id']},
+                'workflow_run': {
+                    'id': run['id'],
+                    'head_sha': run['head_sha'],
+                    'head_branch': 'main',
+                    'repository_id': account['id'],
+                    'head_repository_id': account['id'],
+                },
             }
             archives[artifact_id] = data
 
@@ -142,17 +218,27 @@ class ReleaseSetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = fixture(root, platform, source_sha=origin_sha)
-            package_reuse.write_json(source / 'BUILD-INPUTS.json', {
-                'schema': 1, 'platform': platform, 'source_sha': origin_sha,
-                'run_attempt': 1, 'input_sha256': 'c' * 64,
-            })
+            package_reuse.write_json(
+                source / 'BUILD-INPUTS.json',
+                {
+                    'schema': 1,
+                    'platform': platform,
+                    'source_sha': origin_sha,
+                    'run_attempt': 1,
+                    'input_sha256': 'c' * 64,
+                },
+            )
             archive(old_run, 'liner-notes-debian13-packages', 20, source.iterdir())
             candidate = root / 'candidate'
             candidate.mkdir()
             package_reuse.write_json(candidate / '.inputs.json', {'key': 'c' * 64})
-            with patch.object(package_reuse, 'api', side_effect=github), \
-                 patch.object(package_reuse.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
-                 patch.dict(os.environ, SOURCE_SHA=SHA, RUN_ATTEMPT='1'):
+            with (
+                patch.object(package_reuse, 'api', side_effect=github),
+                patch.object(
+                    package_reuse.subprocess, 'run', return_value=SimpleNamespace(returncode=0)
+                ),
+                patch.dict(os.environ, SOURCE_SHA=SHA, RUN_ATTEMPT='1'),
+            ):
                 package_reuse.previous(platform, origin_sha, SHA, root / 'reference.json')
                 package_reuse.reuse(platform, root / 'reference.json', candidate)
                 archive(current, 'incremental-origin-debian13', 21, [candidate / 'REUSED.json'])
@@ -191,8 +277,16 @@ class ReleaseSetTests(unittest.TestCase):
                 folder.mkdir()
                 version, architecture, operating_system = {
                     'freebsd14-i386': ('0.74', 'i386', '14.5-RELEASE'),
-                    'debian12-i386': ('0.74-1~deb12', 'i386', 'Debian GNU/Linux 12 (bookworm) (12)'),
-                    'opensuse-tumbleweed-i586': ('0.74-1.suse', 'i586', 'openSUSE Tumbleweed (20261204)'),
+                    'debian12-i386': (
+                        '0.74-1~deb12',
+                        'i386',
+                        'Debian GNU/Linux 12 (bookworm) (12)',
+                    ),
+                    'opensuse-tumbleweed-i586': (
+                        '0.74-1.suse',
+                        'i586',
+                        'openSUSE Tumbleweed (20261204)',
+                    ),
                 }[target]
                 names, sums, hashes = [], [], {}
                 for name in release_manifest.PLATFORMS[target]:
@@ -208,17 +302,35 @@ class ReleaseSetTests(unittest.TestCase):
                     names.append(f'{name}={filename}')
                     hashes[name] = hashlib.sha256(data).hexdigest()
                     sums.append(f'{hashes[name]}  {filename}\n')
-                create(SimpleNamespace(platform=target, source_sha=SHA, version=version,
-                                       directory=str(folder), package=names))
+                create(
+                    SimpleNamespace(
+                        platform=target,
+                        source_sha=SHA,
+                        version=version,
+                        directory=str(folder),
+                        package=names,
+                    )
+                )
                 (folder / 'SHA256SUMS').write_text(''.join(sums), encoding='ascii')
                 (folder / 'BUILD-INFO.txt').write_text(
-                    f'source_sha={SHA}\nplatform={target}\narchitecture={architecture}\nversion={version}\n', encoding='ascii')
+                    f'source_sha={SHA}\nplatform={target}\narchitecture={architecture}\nversion={version}\n',
+                    encoding='ascii',
+                )
                 receipt = folder / 'X86-ACCEPTANCE.json'
-                record = {'schema': 1, 'source_sha': SHA, 'platform': target, 'version': version,
-                          'packages': hashes, 'checks': dict.fromkeys(X86_CHECKS, 'passed'),
-                          'architecture': architecture, 'os_version': operating_system}
+                record = {
+                    'schema': 1,
+                    'source_sha': SHA,
+                    'platform': target,
+                    'version': version,
+                    'packages': hashes,
+                    'checks': dict.fromkeys(X86_CHECKS, 'passed'),
+                    'architecture': architecture,
+                    'os_version': operating_system,
+                }
                 receipt.write_text(json.dumps(record), encoding='ascii')
-            self.assertEqual(set(verify_set(root, SHA, require_x86=True)['components']), set(X86_PLATFORMS))
+            self.assertEqual(
+                set(verify_set(root, SHA, require_x86=True)['components']), set(X86_PLATFORMS)
+            )
             record['checks']['remove'] = 'pending'
             receipt.write_text(json.dumps(record), encoding='ascii')
             with self.assertRaisesRegex(ValueError, '32-bit acceptance is incomplete'):
@@ -241,10 +353,17 @@ class ReleaseSetTests(unittest.TestCase):
             checksum = hashlib.sha256(package.read_bytes()).hexdigest()
             (folder / "BUILD-INFO.txt").write_text(f"source_sha={SHA}\n", encoding="ascii")
             (folder / "SHA256SUMS").write_text(f"{checksum}  ./{name}\n", encoding="ascii")
-            args = SimpleNamespace(platform=APPARMOR_PLATFORM, version="0.74-1", source_sha=SHA,
-                                   directory=str(folder), package=["liner-notes-apparmor=" + name])
+            args = SimpleNamespace(
+                platform=APPARMOR_PLATFORM,
+                version="0.74-1",
+                source_sha=SHA,
+                directory=str(folder),
+                package=["liner-notes-apparmor=" + name],
+            )
             create(args)
-            component = verify_set(root, SHA, require_apparmor=True)["components"][APPARMOR_PLATFORM]
+            component = verify_set(root, SHA, require_apparmor=True)["components"][
+                APPARMOR_PLATFORM
+            ]
             self.assertEqual(component["version"], "0.74-1")
             self.assertEqual(component["packages"]["liner-notes-apparmor"]["sha256"], checksum)
             manifest = folder / "RELEASE-MANIFEST.json"
@@ -275,19 +394,30 @@ class ReleaseSetTests(unittest.TestCase):
             archive.write_bytes(payload)
             receipt = folder / "SOLARIS-PACKAGE.json"
             digest = hashlib.sha256(payload).hexdigest()
-            record = {"source_sha": SHA, "version": "0.74", "archive": SOLARIS_ARCHIVE,
-                      "sha256": digest, "acceptance": "passed"}
+            record = {
+                "source_sha": SHA,
+                "version": "0.74",
+                "archive": SOLARIS_ARCHIVE,
+                "sha256": digest,
+                "acceptance": "passed",
+            }
             receipt.write_text(json.dumps(record))
             result = verify_set(root, SHA, require_solaris=True)
             self.assertEqual(set(result["platforms"]), set(SPECS))
             component = result["components"][SOLARIS_PLATFORM]
             self.assertEqual(component["source_sha"], SHA)
             self.assertEqual(component["version"], "0.74")
-            self.assertEqual(component["packages"]["liner-notes"],
-                             {"filename": SOLARIS_ARCHIVE, "sha256": digest})
+            self.assertEqual(
+                component["packages"]["liner-notes"],
+                {"filename": SOLARIS_ARCHIVE, "sha256": digest},
+            )
 
-            for key, value in (("source_sha", "b"*40), ("version", "0.75"),
-                               ("archive", "../" + SOLARIS_ARCHIVE), ("acceptance", "failed")):
+            for key, value in (
+                ("source_sha", "b" * 40),
+                ("version", "0.75"),
+                ("archive", "../" + SOLARIS_ARCHIVE),
+                ("acceptance", "failed"),
+            ):
                 with self.subTest(key=key):
                     receipt.write_text(json.dumps(record | {key: value}))
                     with self.assertRaisesRegex(ValueError, "Solaris IPS receipt"):
@@ -303,15 +433,29 @@ class ReleaseSetTests(unittest.TestCase):
         filename = f"liner-notes-selinux-{version}.noarch.rpm"
         data = b"synthetic policy; tests mock only the RPM header reader"
         (folder / filename).write_bytes(data)
-        create(SimpleNamespace(platform="rocky10-selinux", source_sha=source_sha, version=version,
-                               directory=str(folder), package=["liner-notes-selinux=" + filename]))
-        (folder / "SHA256SUMS").write_text(hashlib.sha256(data).hexdigest()+"  "+filename+"\n")
-        (folder / "BUILD-INFO.txt").write_text("source_sha="+source_sha+"\n")
+        create(
+            SimpleNamespace(
+                platform="rocky10-selinux",
+                source_sha=source_sha,
+                version=version,
+                directory=str(folder),
+                package=["liner-notes-selinux=" + filename],
+            )
+        )
+        (folder / "SHA256SUMS").write_text(
+            hashlib.sha256(data).hexdigest() + "  " + filename + "\n"
+        )
+        (folder / "BUILD-INFO.txt").write_text("source_sha=" + source_sha + "\n")
         return folder
 
     @patch("verify_release_set.rpm_policy_sha256", return_value="c" * 64)
-    @patch.object(release_manifest.subprocess, "run", return_value=SimpleNamespace(
-        returncode=0, stdout="liner-notes-selinux|0.3.1-2.el10|noarch"))
+    @patch.object(
+        release_manifest.subprocess,
+        "run",
+        return_value=SimpleNamespace(
+            returncode=0, stdout="liner-notes-selinux|0.3.1-2.el10|noarch"
+        ),
+    )
     def test_v077_selinux_requires_both_acceptances_bound_to_rpm_and_payload(self, query, payload):
         for version in ("0.77", "0.78"):
             with self.subTest(version=version):
@@ -331,43 +475,101 @@ class ReleaseSetTests(unittest.TestCase):
             rpm_sha = hashlib.sha256(rpm.read_bytes()).hexdigest()
             native_path = folder / "SELINUX-ACCEPTANCE.json"
             upgrade_path = folder / "SELINUX-UPGRADE.json"
-            native = dict(source_sha=SHA, rocky_version="10.2", acceptance="success", enforcing=True,
-                          fresh_install=True, rpm_reinstall=True, rpm_removed=True, rpm_filename=rpm.name,
-                          host_entrypoints_preserved=True,
-                          rpm_sha256=rpm_sha, rpm_size=rpm.stat().st_size, policy_version="0.3.1-2.el10",
-                          policy_sha256="c" * 64, archive_sha256="d" * 64, runtime_sha256="e" * 64,
-                          baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
-                          allow_checks=["bbs", "ssh", "web", "link", "transfer", "backup-restore", "door-broker"],
-                          deny_checks=["web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"])
-            upgrade = dict(source_sha=SHA, rocky_version="10.3", upgrade=True, previous_tag="v0.76.4",
-                           previous_version="0.3.1-1.el10",
-                           previous_rpm_sha256="596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9",
-                           previous_policy_sha256="0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1",
-                           candidate_version="0.3.1-2.el10", candidate_rpm_sha256=rpm_sha,
-                           candidate_policy_sha256="c" * 64,
-                           base_policy_nevra="selinux-policy-targeted-43.1.12-1.el10.noarch")
+            native = dict(
+                source_sha=SHA,
+                rocky_version="10.2",
+                acceptance="success",
+                enforcing=True,
+                fresh_install=True,
+                rpm_reinstall=True,
+                rpm_removed=True,
+                rpm_filename=rpm.name,
+                host_entrypoints_preserved=True,
+                rpm_sha256=rpm_sha,
+                rpm_size=rpm.stat().st_size,
+                policy_version="0.3.1-2.el10",
+                policy_sha256="c" * 64,
+                archive_sha256="d" * 64,
+                runtime_sha256="e" * 64,
+                baseline_policy_nevra="selinux-policy-targeted-42.1.18-4.el10_2.4.noarch",
+                allow_checks=[
+                    "bbs",
+                    "ssh",
+                    "web",
+                    "link",
+                    "transfer",
+                    "backup-restore",
+                    "door-broker",
+                ],
+                deny_checks=["web-bbs-data", "door-bbs-data", "door-ssh-key", "ssh-exec"],
+            )
+            upgrade = dict(
+                source_sha=SHA,
+                rocky_version="10.3",
+                upgrade=True,
+                previous_tag="v0.76.4",
+                previous_version="0.3.1-1.el10",
+                previous_rpm_sha256="596a869775196f65dd17e9c2506791e71db090e1a36b6e828d74aca40960a6e9",
+                previous_policy_sha256="0585e1a07161c71cd9586611fa7e9f7ce3250c46c319e4cb261c01f90bee94e1",
+                candidate_version="0.3.1-2.el10",
+                candidate_rpm_sha256=rpm_sha,
+                candidate_policy_sha256="c" * 64,
+                base_policy_nevra="selinux-policy-targeted-43.1.12-1.el10.noarch",
+            )
             for target, record in ((native_path, native), (upgrade_path, upgrade)):
                 with self.assertRaisesRegex(ValueError, "Missing or unsafe SELinux receipt"):
                     verify_set(root, SHA)
                 target.write_text(json.dumps(record), encoding="ascii")
-            accepted = verify_set(root, SHA, require_selinux=True)["components"]["rocky10-selinux"]["acceptance"]
-            for key, target, record in (("native", native_path, native), ("upgrade", upgrade_path, upgrade)):
+            accepted = verify_set(root, SHA, require_selinux=True)["components"]["rocky10-selinux"][
+                "acceptance"
+            ]
+            for key, target, record in (
+                ("native", native_path, native),
+                ("upgrade", upgrade_path, upgrade),
+            ):
                 self.assertEqual(accepted[key], record)
-                self.assertEqual(accepted[key + "_receipt_sha256"], hashlib.sha256(target.read_bytes()).hexdigest())
+                self.assertEqual(
+                    accepted[key + "_receipt_sha256"],
+                    hashlib.sha256(target.read_bytes()).hexdigest(),
+                )
             payload.assert_called_with(rpm)
-            bad_native = {"source_sha": "f" * 40, "enforcing": 1, "acceptance": "failed",
-                          "rocky_version": "10.3", "fresh_install": False, "rpm_reinstall": False,
-                          "host_entrypoints_preserved": False, "rpm_removed": False, "rpm_filename": "other.rpm", "rpm_sha256": "d" * 64,
-                          "rpm_size": 0, "policy_version": "0.3.1-1.el10", "policy_sha256": "e" * 64,
-                          "archive_sha256": "", "runtime_sha256": None,
-                          "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",
-                          "allow_checks": native["allow_checks"][1:], "deny_checks": native["deny_checks"][1:]}
-            bad_upgrade = {"source_sha": "f" * 40, "rocky_version": "10.2", "upgrade": 1, "previous_tag": "",
-                           "previous_version": "0.3.1-2.el10", "previous_rpm_sha256": "f" * 64,
-                           "previous_policy_sha256": "d" * 64,
-                           "candidate_version": "0.3.1-1.el10", "candidate_rpm_sha256": "b" * 64,
-                           "candidate_policy_sha256": "d" * 64, "base_policy_nevra": "unknown"}
-            for target, good, bad in ((native_path, native, bad_native), (upgrade_path, upgrade, bad_upgrade)):
+            bad_native = {
+                "source_sha": "f" * 40,
+                "enforcing": 1,
+                "acceptance": "failed",
+                "rocky_version": "10.3",
+                "fresh_install": False,
+                "rpm_reinstall": False,
+                "host_entrypoints_preserved": False,
+                "rpm_removed": False,
+                "rpm_filename": "other.rpm",
+                "rpm_sha256": "d" * 64,
+                "rpm_size": 0,
+                "policy_version": "0.3.1-1.el10",
+                "policy_sha256": "e" * 64,
+                "archive_sha256": "",
+                "runtime_sha256": None,
+                "baseline_policy_nevra": "selinux-policy-targeted-43.1.12-1.el10.noarch",
+                "allow_checks": native["allow_checks"][1:],
+                "deny_checks": native["deny_checks"][1:],
+            }
+            bad_upgrade = {
+                "source_sha": "f" * 40,
+                "rocky_version": "10.2",
+                "upgrade": 1,
+                "previous_tag": "",
+                "previous_version": "0.3.1-2.el10",
+                "previous_rpm_sha256": "f" * 64,
+                "previous_policy_sha256": "d" * 64,
+                "candidate_version": "0.3.1-1.el10",
+                "candidate_rpm_sha256": "b" * 64,
+                "candidate_policy_sha256": "d" * 64,
+                "base_policy_nevra": "unknown",
+            }
+            for target, good, bad in (
+                (native_path, native, bad_native),
+                (upgrade_path, upgrade, bad_upgrade),
+            ):
                 for field, value in bad.items():
                     with self.subTest(receipt=target.name, field=field):
                         target.write_text(json.dumps(good | {field: value}), encoding="ascii")
@@ -386,14 +588,30 @@ class ReleaseSetTests(unittest.TestCase):
             self.assertEqual(verify_set(root, SHA)["components"], {})
             with self.assertRaisesRegex(ValueError, "Required SELinux"):
                 verify_set(root, SHA, require_selinux=True)
-            result = subprocess.run([sys.executable, "-B", str(Path(__file__).resolve().parents[1] /
-                                     "scripts/verify_release_set.py"), "--root", str(root),
-                                     "--source-sha", SHA, "--require-selinux"], capture_output=True, text=True)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(Path(__file__).resolve().parents[1] / "scripts/verify_release_set.py"),
+                    "--root",
+                    str(root),
+                    "--source-sha",
+                    SHA,
+                    "--require-selinux",
+                ],
+                capture_output=True,
+                text=True,
+            )
             self.assertEqual(result.returncode, 1)
             self.assertIn("Required SELinux", result.stderr)
 
-    @patch.object(release_manifest.subprocess, "run", return_value=SimpleNamespace(
-        returncode=0, stdout="liner-notes-selinux|0.1.0-1.el10|noarch"))
+    @patch.object(
+        release_manifest.subprocess,
+        "run",
+        return_value=SimpleNamespace(
+            returncode=0, stdout="liner-notes-selinux|0.1.0-1.el10|noarch"
+        ),
+    )
     def test_optional_policy_keeps_its_own_version_and_exact_sha(self, query):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)
@@ -414,8 +632,13 @@ class ReleaseSetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Source revision"):
                 verify_set(root, SHA)
 
-    @patch.object(release_manifest.subprocess, "run", return_value=SimpleNamespace(
-        returncode=0, stdout="liner-notes-selinux|0.1.0-1.el10|noarch"))
+    @patch.object(
+        release_manifest.subprocess,
+        "run",
+        return_value=SimpleNamespace(
+            returncode=0, stdout="liner-notes-selinux|0.1.0-1.el10|noarch"
+        ),
+    )
     def test_optional_policy_rejects_hash_build_info_or_version_tampering(self, query):
         for tampering in ("hash", "build", "version", "missing"):
             with self.subTest(tampering=tampering), tempfile.TemporaryDirectory() as path:
@@ -426,10 +649,11 @@ class ReleaseSetTests(unittest.TestCase):
                 if tampering == "hash":
                     next(folder.glob("*.rpm")).write_bytes(b"changed")
                 elif tampering == "build":
-                    (folder / "BUILD-INFO.txt").write_text("source_sha="+"b"*40+"\n")
+                    (folder / "BUILD-INFO.txt").write_text("source_sha=" + "b" * 40 + "\n")
                 elif tampering == "version":
                     manifest = folder / "RELEASE-MANIFEST.json"
-                    doc = json.loads(manifest.read_text());doc["version"]="0.1.1-1.el10"
+                    doc = json.loads(manifest.read_text())
+                    doc["version"] = "0.1.1-1.el10"
                     manifest.write_text(json.dumps(doc))
                 else:
                     next(folder.glob("*.rpm")).unlink()
@@ -454,8 +678,11 @@ class ReleaseSetTests(unittest.TestCase):
                 data["version"] = data["version"].replace("0.74", "0.75")
                 manifest.write_text(json.dumps(data), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "filename and manifest version"):
-                    release_manifest.verify(SimpleNamespace(
-                        manifest=manifest, platform=platform, source_sha=SHA, version=None))
+                    release_manifest.verify(
+                        SimpleNamespace(
+                            manifest=manifest, platform=platform, source_sha=SHA, version=None
+                        )
+                    )
 
     def test_mismatched_source_sha(self):
         with tempfile.TemporaryDirectory() as path:
@@ -507,6 +734,7 @@ class ReleaseSetTests(unittest.TestCase):
                 fixture(root, platform)
             folder = root / "freebsd15"
             import json
+
             manifest = folder / "RELEASE-MANIFEST.json"
             data = json.loads(manifest.read_text())
             data["version"] = "0.75"

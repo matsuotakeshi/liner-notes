@@ -1,4 +1,5 @@
 """Protocol-independent publication/recovery policies, no ZMODEM installation."""
+
 import hashlib
 import json
 import pathlib
@@ -32,50 +33,69 @@ def spool_contents(root):
 
 class Member:
     chunk_size = 257
+
     def __init__(self):
         self.protocol = self
         self.data = bytearray()
         self.started = False
         self.suspended = False
         self.lost_commit = False
+
     def request(self, command, predicate):
-        if self.suspended: raise ValueError('revoked')
+        if self.suspended:
+            raise ValueError('revoked')
         assert command == 'ADMIN'
         return b'ROLE member'
+
     def begin(self, size, digest, name, description):
         self.request('ADMIN', None)
         self.started = True
         self.expected = size, digest
         return 1
-    def status(self, ident): return 'ACTIVE', len(self.data), *self.expected
+
+    def status(self, ident):
+        return 'ACTIVE', len(self.data), *self.expected
+
     def write(self, ident, offset, data):
         assert offset == len(self.data)
         self.data.extend(data)
         return len(self.data)
+
     def finish(self, ident):
         assert self.info(ident) == self.expected
-        if self.lost_commit: raise OSError('lost receipt')
+        if self.lost_commit:
+            raise OSError('lost receipt')
         return self.expected
-    def info(self, ident): return len(self.data), hashlib.sha256(self.data).hexdigest()
-    def read(self, ident, offset): return bytes(self.data[offset:offset+768])
+
+    def info(self, ident):
+        return len(self.data), hashlib.sha256(self.data).hexdigest()
+
+    def read(self, ident, offset):
+        return bytes(self.data[offset : offset + 768])
 
 
 class Engine:
-    def __init__(self, payload): self.payload = payload
+    def __init__(self, payload):
+        self.payload = payload
+
     def receive(self, directory, input_fd, output_fd, authorize):
         authorize()
         path = directory / 'sample.bin'
         path.write_bytes(self.payload)
         return path
+
     def send(self, path, input_fd, output_fd, authorize):
         authorize()
         assert path.read_bytes() == self.payload
 
 
 def fails(call, kind=ValueError):
-    try: call()
-    except kind: pass
-    else: raise AssertionError('Unexpected success')
+    try:
+        call()
+    except kind:
+        pass
+    else:
+        raise AssertionError('Unexpected success')
 
 
 def run():
@@ -88,40 +108,51 @@ def run():
         assert not list(p.iterdir())
         assert gateway.send(member, Engine(payload), 1, p) == result[1:]
         assert not list(p.iterdir())
-        member = Member(); member.suspended = True
+        member = Member()
+        member.suspended = True
         fails(lambda: gateway.receive(member, Engine(payload), 'localhost', 1, 'alice', p))
         assert not member.started and not list(p.iterdir())
+
         class Cancelled(Engine):
             def receive(self, directory, *args):
-                (directory/'partial').write_bytes(b'partial')
+                (directory / 'partial').write_bytes(b'partial')
                 raise TransferFailure('cancelled')
+
         member = Member()
         fails(lambda: gateway.receive(member, Cancelled(payload), 'localhost', 1, 'alice', p))
         assert not member.started and not list(p.iterdir())
         member.lost_commit = True
-        try: gateway.receive(member, Engine(payload), 'localhost', 1, 'alice', p)
+        try:
+            gateway.receive(member, Engine(payload), 'localhost', 1, 'alice', p)
         except gateway.PublicationFailure as error:
-            state = json.loads((error.directory/'upload.json').read_text())
+            state = json.loads((error.directory / 'upload.json').read_text())
             assert state['id'] == 1 and state['phase'] == 'active'
             assert state['connector'] == 'line-v1' and 'password' not in state
             assert pathlib.Path(state['source']).read_bytes() == payload
-        else: raise AssertionError('Lost commit was acknowledged')
+        else:
+            raise AssertionError('Lost commit was acknowledged')
         for name in ('../x', '/tmp/x', '.hidden', 'a\\b', 'a:b', 'x\x1b[2J', '\udcff'):
             fails(lambda: safe_name(name))
-        isolated = p/'inspection'; isolated.mkdir()
-        (isolated/'one').write_bytes(b'')
-        (isolated/'two').write_bytes(b'')
+        isolated = p / 'inspection'
+        isolated.mkdir()
+        (isolated / 'one').write_bytes(b'')
+        (isolated / 'two').write_bytes(b'')
         fails(lambda: staged_file(isolated))
         assert gateway.MESSAGES['en'].keys() == gateway.MESSAGES['ja'].keys()
-    print('PASS: replaceable ZMODEM engine, hash verification, no publication after cancellation/revocation, lost commit recovery and bilingual messages')
+    print(
+        'PASS: replaceable ZMODEM engine, hash verification, no publication after cancellation/revocation, lost commit recovery and bilingual messages'
+    )
 
 
 def test_personal_content():
-    exact = (b'a'*78+b'\r\n')*128
+    exact = (b'a' * 78 + b'\r\n') * 128
     assert normalize_personal_text(exact) == exact
     assert normalize_personal_text(b'') == b''
-    assert normalize_personal_text(b'\xef\xbb\xbf'+ '一行\n二行\r三行'.encode()) == '一行\r\n二行\r\n三行\r\n'.encode()
-    for data in (exact+b'x', b'\n'*5121, b'\x00', b'\xc0\xaf', b'\x1b[2J', b'\xc2\x9b2J'):
+    assert (
+        normalize_personal_text(b'\xef\xbb\xbf' + '一行\n二行\r三行'.encode())
+        == '一行\r\n二行\r\n三行\r\n'.encode()
+    )
+    for data in (exact + b'x', b'\n' * 5121, b'\x00', b'\xc0\xaf', b'\x1b[2J', b'\xc2\x9b2J'):
         try:
             normalize_personal_text(data)
         except ValueError:
@@ -133,8 +164,8 @@ def test_personal_spool():
     with tempfile.TemporaryDirectory(prefix='personal-spool-') as temporary:
         root = pathlib.Path(temporary)
         with personal_stage(root, 7, 12) as (data, _):
-            (data/'in.txt').write_text('temporary', encoding='utf-8')
-            row, = manage(root, 'list')
+            (data / 'in.txt').write_text('temporary', encoding='utf-8')
+            (row,) = manage(root, 'list')
             assert row['phase'] == 'active'
             try:
                 manage(root, 'remove', data.parent.name, True)
@@ -145,7 +176,11 @@ def test_personal_spool():
         assert not spool_contents(root)
         # Stop a helper without executing its finally block. The external
         # receiver inherits the lease, so the staged file stays active.
-        proc = subprocess.Popen([sys.executable, '-c', '''
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                '-c',
+                '''
 from pathlib import Path
 import os, subprocess, sys
 from transfer_spool import personal_stage
@@ -156,24 +191,29 @@ with personal_stage(sys.argv[1], 8, 13) as (data, lease):
     (data/'in.txt').write_text('interrupted')
     print(child.pid, flush=True)
     os._exit(0)
-''', str(root)], env={**os.environ, 'PYTHONPATH': str(pathlib.Path(gateway.__file__).parent)},
-                                stdout=subprocess.PIPE, text=True)
+''',
+                str(root),
+            ],
+            env={**os.environ, 'PYTHONPATH': str(pathlib.Path(gateway.__file__).parent)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
         with proc.stdout:
             int(proc.stdout.readline())
         assert proc.wait(timeout=5) == 0
-        row, = manage(root, 'list')
-        assert row['phase']=='active'
-        (root/'stop').touch()
-        deadline = time.monotonic()+5
-        while time.monotonic()<deadline:
-            row, = manage(root, 'list')
-            if row['phase']=='interrupted':
+        (row,) = manage(root, 'list')
+        assert row['phase'] == 'active'
+        (root / 'stop').touch()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            (row,) = manage(root, 'list')
+            if row['phase'] == 'interrupted':
                 break
-            time.sleep(.02)
-        assert row['phase']=='interrupted'
+            time.sleep(0.02)
+        assert row['phase'] == 'interrupted'
         assert not manage(root, 'remove', row['id'])['applied']
         assert manage(root, 'remove', row['id'], True)['applied']
-        (root/'stop').unlink()
+        (root / 'stop').unlink()
         assert not spool_contents(root)
 
 

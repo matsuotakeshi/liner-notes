@@ -1,4 +1,5 @@
 """Narrow DAC handling for disposable FreeBSD package fixtures only."""
+
 from pathlib import Path
 import os
 import stat
@@ -10,8 +11,7 @@ def package_install_argv(argv):
     Callers supply reviewed pkg commands, never an untrusted shell string.
     The parent process and subsequent fixture data retain their private mask.
     """
-    return ['/bin/sh', '-c', 'umask 022; exec "$@"',
-            'liner-notes-package-install', *map(str, argv)]
+    return ['/bin/sh', '-c', 'umask 022; exec "$@"', 'liner-notes-package-install', *map(str, argv)]
 
 
 def repair_legacy_sbin(root):
@@ -23,7 +23,7 @@ def repair_legacy_sbin(root):
     root = Path(root)
     if not root.is_absolute():
         raise ValueError('Absolute jail root required')
-    directories = [root, root/'usr', root/'usr/local', root/'usr/local/sbin']
+    directories = [root, root / 'usr', root / 'usr/local', root / 'usr/local/sbin']
     for directory in directories:
         info = directory.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:

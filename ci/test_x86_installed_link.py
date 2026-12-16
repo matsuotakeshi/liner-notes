@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the installed Linux ELF32 package with its ELF64 peer in a disposable CI container."""
+
 import argparse
 import json
 import os
@@ -19,24 +20,38 @@ LINK = Path('/usr/bin/liner-notes-link')
 
 def verify_peer(fixture, source):
     peer = fixture / 'x86-amd64-runtime'
-    if ((fixture / 'x86-amd64-runtime.source-sha').read_text().strip() != source
-            or (fixture / 'x86-amd64-runtime.sha256').read_text().split()
-            != [sha256(peer), peer.name]):
+    if (fixture / 'x86-amd64-runtime.source-sha').read_text().strip() != source or (
+        fixture / 'x86-amd64-runtime.sha256'
+    ).read_text().split() != [sha256(peer), peer.name]:
         raise ValueError('The ELF64 peer does not match the source SHA or its build digest')
     return peer
 
 
 def exercise(target, source):
-    if (not Path('/.dockerenv').is_file() or os.geteuid() != 0 or Path('/run/systemd/system').exists()
-            or os.environ.get('LINER_DISPOSABLE_X86_' + ('DEBIAN' if target == 'debian12-i386' else 'SUSE')) != '1'):
+    if (
+        not Path('/.dockerenv').is_file()
+        or os.geteuid() != 0
+        or Path('/run/systemd/system').exists()
+        or os.environ.get(
+            'LINER_DISPOSABLE_X86_' + ('DEBIAN' if target == 'debian12-i386' else 'SUSE')
+        )
+        != '1'
+    ):
         raise ValueError('A dedicated disposable x86 package container is required')
     release = platform.freedesktop_os_release()
     if target == 'debian12-i386':
-        if (release.get('ID'), release.get('VERSION_ID'), output('dpkg', '--print-architecture')) != ('debian', '12', 'i386'):
+        if (
+            release.get('ID'),
+            release.get('VERSION_ID'),
+            output('dpkg', '--print-architecture'),
+        ) != ('debian', '12', 'i386'):
             raise ValueError('Expected Debian 12 i386')
         query = ['dpkg-query', '-W', '-f=${Version}']
     else:
-        if release.get('ID') != 'opensuse-tumbleweed' or output('rpm', '-q', '--qf', '%{ARCH}', 'liner-notes') != 'i586':
+        if (
+            release.get('ID') != 'opensuse-tumbleweed'
+            or output('rpm', '-q', '--qf', '%{ARCH}', 'liner-notes') != 'i586'
+        ):
             raise ValueError('Expected openSUSE Tumbleweed i586')
         query = ['rpm', '-q', '--qf', '%{VERSION}-%{RELEASE}']
     candidates = Path('/candidates')
@@ -56,15 +71,39 @@ def exercise(target, source):
         local.chmod(0o555)
         Path(tmp).chmod(0o755)
         # Both stations and both TLS daemons run without OS privileges.
-        subprocess.run([sys.executable, '-B', str(ROOT / 'tests/test_link_service.py'), str(RUNTIME),
-                        '--amd64-peer', str(local), '--link-cli', str(LINK)],
-                       user=account.pw_uid, group=account.pw_gid, extra_groups=[],
-                       env=dict(os.environ, HOME='/tmp'), check=True)
-    record = dict(schema=1, platform=manifest['platform'], source_sha=source, version=manifest['version'],
-                  packages={k: manifest['packages'][k]['sha256'] for k in ('liner-notes', 'liner-notes-link')},
-                  native_os_version=native['os_version'], link_test_os_version=release['PRETTY_NAME'],
-                  link_test_os_id=release['VERSION_ID'], elf32_sha256=sha256(RUNTIME), elf64_sha256=sha256(peer),
-                  link_cli=str(LINK), checks={'cross-arch-link': 'passed'})
+        subprocess.run(
+            [
+                sys.executable,
+                '-B',
+                str(ROOT / 'tests/test_link_service.py'),
+                str(RUNTIME),
+                '--amd64-peer',
+                str(local),
+                '--link-cli',
+                str(LINK),
+            ],
+            user=account.pw_uid,
+            group=account.pw_gid,
+            extra_groups=[],
+            env=dict(os.environ, HOME='/tmp'),
+            check=True,
+        )
+    record = dict(
+        schema=1,
+        platform=manifest['platform'],
+        source_sha=source,
+        version=manifest['version'],
+        packages={
+            k: manifest['packages'][k]['sha256'] for k in ('liner-notes', 'liner-notes-link')
+        },
+        native_os_version=native['os_version'],
+        link_test_os_version=release['PRETTY_NAME'],
+        link_test_os_id=release['VERSION_ID'],
+        elf32_sha256=sha256(RUNTIME),
+        elf64_sha256=sha256(peer),
+        link_cli=str(LINK),
+        checks={'cross-arch-link': 'passed'},
+    )
     Path('/evidence/X86-LINK.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf8')
 
 

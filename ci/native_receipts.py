@@ -1,4 +1,5 @@
 """Validate independent native CI results and collect the deployment receipt."""
+
 import argparse
 import json
 import os
@@ -15,8 +16,19 @@ SUITES = {
 
 EXTRA_RELEASE_SUITES = {
     **dict.fromkeys(("debian12", "ubuntu"), "core"),
-    **dict.fromkeys(("freebsd14", "netbsd", "netbsd11-i386", "ubuntu22",
-                    "ubuntu24", "ubuntu26", "openbsd8", "openbsd8-i386"), "compiler-smoke"),
+    **dict.fromkeys(
+        (
+            "freebsd14",
+            "netbsd",
+            "netbsd11-i386",
+            "ubuntu22",
+            "ubuntu24",
+            "ubuntu26",
+            "openbsd8",
+            "openbsd8-i386",
+        ),
+        "compiler-smoke",
+    ),
 }
 
 
@@ -38,8 +50,12 @@ def selected_suites(profile, domain):
 
 
 def matrix_for(profile, domain="full"):
-    return {"include": [{"target": target, "suite": suite}
-                        for target, suite in selected_suites(profile, domain).items()]}
+    return {
+        "include": [
+            {"target": target, "suite": suite}
+            for target, suite in selected_suites(profile, domain).items()
+        ]
+    }
 
 
 def collect(root, sha, profile="merge", domain="full"):
@@ -51,13 +67,22 @@ def collect(root, sha, profile="merge", domain="full"):
     for target, suite in suites.items():
         receipt = json.loads((root / f"native-ci-os-{target}" / "results.json").read_text())
         rows = receipt.get("results")
-        if (receipt.get("ok") is not True or receipt.get("suite") != suite
-                or receipt.get("source_sha") != sha or receipt.get("targets") != [target]
-                or not isinstance(rows, list) or len(rows) != 1):
+        if (
+            receipt.get("ok") is not True
+            or receipt.get("suite") != suite
+            or receipt.get("source_sha") != sha
+            or receipt.get("targets") != [target]
+            or not isinstance(rows, list)
+            or len(rows) != 1
+        ):
             raise ValueError(f"Invalid native evidence for {target}")
         row = rows[0]
         if (row.get("target"), row.get("suite"), row.get("source_sha"), row.get("status")) != (
-                target, suite, sha, "passed"):
+            target,
+            suite,
+            sha,
+            "passed",
+        ):
             raise ValueError(f"Mismatched native evidence for {target}")
         results[target] = row
 
@@ -70,17 +95,24 @@ def coverage_summary(results):
     lines = ["OS | Executed suite | Scope of this receipt", "--- | --- | ---"]
     for target, row in results.items():
         suite = row["suite"]
-        coverage = {"compiler-smoke": "compiler/ABI only; no runtime or package acceptance",
-                    "core": "core; package lifecycle requires separate evidence",
-                    "x86-core": "32-bit core; package lifecycle requires separate evidence"}[suite]
+        coverage = {
+            "compiler-smoke": "compiler/ABI only; no runtime or package acceptance",
+            "core": "core; package lifecycle requires separate evidence",
+            "x86-core": "32-bit core; package lifecycle requires separate evidence",
+        }[suite]
         lines.append(f"{target} | {suite} | {coverage}")
     return "\n".join(lines)
 
 
 def deploy_receipt(results, sha):
     # Keep the existing exact-SHA deployment verifier's three-OS contract.
-    return {"ok": True, "suite": "core", "source_sha": sha, "targets": list(BASE_TARGETS),
-            "results": [results[target] for target in BASE_TARGETS]}
+    return {
+        "ok": True,
+        "suite": "core",
+        "source_sha": sha,
+        "targets": list(BASE_TARGETS),
+        "results": [results[target] for target in BASE_TARGETS],
+    }
 
 
 def release_gate(event, numbered, run_id, attempt):
@@ -89,8 +121,13 @@ def release_gate(event, numbered, run_id, attempt):
         raise ValueError("Unexpected release profile selection")
     if any(type(n) is not int or n < 1 for n in (run_id, attempt)):
         raise ValueError("Invalid native aggregation run or attempt")
-    return {"event": event, "numbered_push": event == "push", "run_id": run_id,
-            "aggregate_attempt": attempt, "domain": "full"}
+    return {
+        "event": event,
+        "numbered_push": event == "push",
+        "run_id": run_id,
+        "aggregate_attempt": attempt,
+        "domain": "full",
+    }
 
 
 def verify_release(receipt, sha, *, run_id=None, attempt=None):
@@ -101,10 +138,15 @@ def verify_release(receipt, sha, *, run_id=None, attempt=None):
         gate = receipt.get("gate")
         if not isinstance(gate, dict):
             raise ValueError("Missing native release gate")
-        expected_gate = release_gate(gate.get("event"), "true", gate.get("run_id"), gate.get("aggregate_attempt"))
-        if (type(gate.get("numbered_push")) is not bool or gate != expected_gate or
-                (run_id is not None and run_id != gate["run_id"]) or
-                (attempt is not None and attempt != gate["aggregate_attempt"])):
+        expected_gate = release_gate(
+            gate.get("event"), "true", gate.get("run_id"), gate.get("aggregate_attempt")
+        )
+        if (
+            type(gate.get("numbered_push")) is not bool
+            or gate != expected_gate
+            or (run_id is not None and run_id != gate["run_id"])
+            or (attempt is not None and attempt != gate["aggregate_attempt"])
+        ):
             raise ValueError("Native release gate does not match the selected run")
     results = receipt.get("results")
     if not isinstance(results, dict) or set(results) != set(expected):
@@ -112,7 +154,11 @@ def verify_release(receipt, sha, *, run_id=None, attempt=None):
     for target, suite in expected.items():
         row = results[target]
         if (row.get("target"), row.get("suite"), row.get("source_sha"), row.get("status")) != (
-                target, suite, sha, "passed"):
+            target,
+            suite,
+            sha,
+            "passed",
+        ):
             raise ValueError(f"Invalid release fleet evidence for {target}")
 
 
@@ -134,8 +180,12 @@ def main():
     smoke = commands.add_parser("record-compiler-smoke")
     smoke.add_argument("root", type=Path)
     smoke.add_argument("sha")
-    smoke.add_argument("target", choices=[target for target, suite in EXTRA_RELEASE_SUITES.items()
-                                         if suite == "compiler-smoke"])
+    smoke.add_argument(
+        "target",
+        choices=[
+            target for target, suite in EXTRA_RELEASE_SUITES.items() if suite == "compiler-smoke"
+        ],
+    )
     verify = commands.add_parser("verify-release")
     verify.add_argument("receipt", type=Path)
     verify.add_argument("sha")
@@ -150,30 +200,59 @@ def main():
         if args.domain == "full":
             write_json(args.root / "results.json", deploy_receipt(results, args.sha))
         else:
-            write_json(args.root / "incremental-results.json", {
-                "source_sha": args.sha, "profile": args.profile, "domain": args.domain,
-                "results": results,
-                "outside_scope": sorted(set(SUITES) - set(results)),
-            })
+            write_json(
+                args.root / "incremental-results.json",
+                {
+                    "source_sha": args.sha,
+                    "profile": args.profile,
+                    "domain": args.domain,
+                    "results": results,
+                    "outside_scope": sorted(set(SUITES) - set(results)),
+                },
+            )
         if args.profile == "release":
-            gate = release_gate(os.environ["GITHUB_EVENT_NAME"], os.getenv("NUMBERED_RELEASE"),
-                                int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
+            gate = release_gate(
+                os.environ["GITHUB_EVENT_NAME"],
+                os.getenv("NUMBERED_RELEASE"),
+                int(os.environ["GITHUB_RUN_ID"]),
+                int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            )
             fleet = {"profile": "release", "source_sha": args.sha, "results": results, "gate": gate}
-            verify_release(fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"])
+            verify_release(
+                fleet, args.sha, run_id=gate["run_id"], attempt=gate["aggregate_attempt"]
+            )
             write_json(args.root / "release-fleet.json", fleet)
             if os.getenv("GITHUB_STEP_SUMMARY"):
                 with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-                    print(f"Release profile ({gate['event']}, {len(results)} targets) at `{args.sha}`\n", file=out)
+                    print(
+                        f"Release profile ({gate['event']}, {len(results)} targets) at `{args.sha}`\n",
+                        file=out,
+                    )
                     print(coverage_summary(results), file=out)
     elif args.command == "record-compiler-smoke":
-        row = {"target": args.target, "suite": "compiler-smoke", "source_sha": args.sha, "status": "passed"}
-        write_json(args.root / "results.json", {"ok": True, "suite": row["suite"], "source_sha": args.sha,
-                                               "targets": [args.target], "results": [row]})
+        row = {
+            "target": args.target,
+            "suite": "compiler-smoke",
+            "source_sha": args.sha,
+            "status": "passed",
+        }
+        write_json(
+            args.root / "results.json",
+            {
+                "ok": True,
+                "suite": row["suite"],
+                "source_sha": args.sha,
+                "targets": [args.target],
+                "results": [row],
+            },
+        )
     else:
         fleet = json.loads(args.receipt.read_text(encoding="utf8"))
         verify_release(fleet, args.sha, run_id=args.run_id, attempt=args.attempt)
-        print(f"PASS {len(fleet['results'])} release targets, {fleet['gate']['event']} "
-              f"run {args.run_id}/{args.attempt} at {args.sha}")
+        print(
+            f"PASS {len(fleet['results'])} release targets, {fleet['gate']['event']} "
+            f"run {args.run_id}/{args.attempt} at {args.sha}"
+        )
 
 
 if __name__ == "__main__":

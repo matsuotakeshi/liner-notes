@@ -1,4 +1,5 @@
 """Real Telnet clients share flat and HyperNotes views through the board worker."""
+
 from contextlib import ExitStack, closing
 from pathlib import Path
 import os
@@ -17,8 +18,14 @@ MENU = b"Menu> "
 COMMAND = b"> "
 READ = b"Read> "
 WRITE = b"Write (Y/N/T/E/C/Q)> "
-PROFILE = ["--ui-default", "net-cock", "--ui-policy", "MEMBERS",
-           "--ui-allow", "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock"]
+PROFILE = [
+    "--ui-default",
+    "net-cock",
+    "--ui-policy",
+    "MEMBERS",
+    "--ui-allow",
+    "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock",
+]
 
 
 def post(client, command, title, body, prompt=READ, confirmation="Y"):
@@ -42,21 +49,42 @@ def run(binary, vaultctl, dbconvert):
     binary, vaultctl, dbconvert = (str(Path(p).resolve()) for p in (binary, vaultctl, dbconvert))
     with tempfile.TemporaryDirectory(prefix="ln-net-cock-") as tmp:
         root = Path(tmp)
-        notes, members, catalog, admins = (root / name for name in ("notes", "members", "catalog", "admins"))
-        catalog.write_text("1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted\n"
-                           "4|2|all|member|Shared board\n5|2|g1|g1|Private child\n", encoding="utf8")
+        notes, members, catalog, admins = (
+            root / name for name in ("notes", "members", "catalog", "admins")
+        )
+        catalog.write_text(
+            "1|0|all|member|Free\n2|1|all|member|Lab\n3|1|g1|g1|Restricted\n"
+            "4|2|all|member|Shared board\n5|2|g1|g1|Private child\n",
+            encoding="utf8",
+        )
         db = ["--database-structured", str(root / "state.sqlite")]
         vault, payload = root / "vault", root / "payload"
         payload.write_bytes(b"File body\n")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import", vault, payload, "DEMO.TXT", "PDS example"], check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "import", vault, payload, "DEMO.TXT", "PDS example"],
+            check=True,
+            capture_output=True,
+        )
         legacy = root / "legacy"
         (legacy / "vault").mkdir(parents=True)
         (vault / "index.dat").rename(legacy / "vault" / "index.dat")
         subprocess.run([dbconvert, db[1], legacy], input="vault/index.dat\n", text=True, check=True)
+
         def start(*display_options, zhelper=None):
-            return Server(binary, notes, members=members, catalog=catalog, admins=admins, vault=vault,
-                          zhelper=zhelper, telnet=True, menu=True, language="en", options=db + PROFILE + ["--doors", str(doors), *display_options])
+            return Server(
+                binary,
+                notes,
+                members=members,
+                catalog=catalog,
+                admins=admins,
+                vault=vault,
+                zhelper=zhelper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=db + PROFILE + ["--doors", str(doors), *display_options],
+            )
 
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for user in ("alice", "bob"):
@@ -73,7 +101,9 @@ def run(binary, vaultctl, dbconvert):
             client.until(b"ID> ")
             client.cmd("LOGIN " + user, b"Password> ")
             response = client.cmd(PASSWORD, prompt)
-            assert PASSWORD.encode() not in response and (expected is None or expected in response), response
+            assert PASSWORD.encode() not in response and (
+                expected is None or expected in response
+            ), response
             return client
 
         with ExitStack() as stack:
@@ -159,10 +189,12 @@ def run(binary, vaultctl, dbconvert):
             assert b"Private mail" in inbox and b"Second mail" in inbox, inbox
             # A mail-arrival notice can redraw the prompt. Wait for the
             # response header before treating the next prompt as completion.
-            for command, number, expected in (("T", 1, b"Private body"),
-                                               ("N", 2, b"Second body"),
-                                               ("B", 1, b"Private body"),
-                                               ("E", 2, b"Second body")):
+            for command, number, expected in (
+                ("T", 1, b"Private body"),
+                ("N", 2, b"Second body"),
+                ("B", 1, b"Private body"),
+                ("E", 2, b"Second body"),
+            ):
                 response = bob.cmd(command, f"Mail #{number} ".encode()) + bob.until(b"Mail> ")
                 assert expected in response, response
             bob.cmd("Q", MENU)
@@ -206,17 +238,21 @@ def run(binary, vaultctl, dbconvert):
         local = root / "display-local"
         localized = local / "ui" / "net-cock" / "en" / "menus"
         localized.mkdir(parents=True)
-        for screen, prompt in (("editor-confirm-prompt", "Choose action> "),
-                               ("write-preview-heading", "Subject: ${ITEM_TITLE}\n"),
-                               ("article-title", "Rename subject> "),
-                               ("editor-prompt", "Change body> "),
-                               ("file-batch-prompt", "Queue> ")):
+        for screen, prompt in (
+            ("editor-confirm-prompt", "Choose action> "),
+            ("write-preview-heading", "Subject: ${ITEM_TITLE}\n"),
+            ("article-title", "Rename subject> "),
+            ("editor-prompt", "Change body> "),
+            ("file-batch-prompt", "Queue> "),
+        ):
             (localized / (screen + ".txt")).write_text(prompt, encoding="utf-8")
         notices = localized.parent / "notices"
         notices.mkdir()
-        for name, text in (("login-detail", "Session fixture for ${USER_NAME}: ${CURRENT_LOGIN}"),
-                           ("transfer-complete", "Confirmed fixture ${TRANSFER_NUMBER} ${TRANSFER_BYTES}"),
-                           ("transfer-failed", "Failed receipt fixture")):
+        for name, text in (
+            ("login-detail", "Session fixture for ${USER_NAME}: ${CURRENT_LOGIN}"),
+            ("transfer-complete", "Confirmed fixture ${TRANSFER_NUMBER} ${TRANSFER_BYTES}"),
+            ("transfer-failed", "Failed receipt fixture"),
+        ):
             (notices / (name + ".txt")).write_text(text + "\n", encoding="utf-8")
         helper = root / "transfer-helper"
         helper.write_text('#!/bin/sh\nprintf "DONE OK 1 12\\n" >&3\n', encoding="utf-8")
@@ -224,11 +260,22 @@ def run(binary, vaultctl, dbconvert):
         lists = localized.parent / "lists"
         lists.mkdir()
         (lists / "batch-status-row.txt").write_text(
-            "Queue item ${ITEM_ID}: @IF ROW_TRANSFER_DONE@sent@ELSE@waiting@ENDIF@\n", encoding="utf-8")
+            "Queue item ${ITEM_ID}: @IF ROW_TRANSFER_DONE@sent@ELSE@waiting@ENDIF@\n",
+            encoding="utf-8",
+        )
         defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
         with ExitStack() as stack:
-            server = stack.enter_context(closing(start("--display-dir", str(defaults),
-                                                       "--display-local-dir", str(local), zhelper=helper if os.name=="posix" else None)))
+            server = stack.enter_context(
+                closing(
+                    start(
+                        "--display-dir",
+                        str(defaults),
+                        "--display-local-dir",
+                        str(local),
+                        zhelper=helper if os.name == "posix" else None,
+                    )
+                )
+            )
             alice = login(stack, server, "alice", COMMAND, b"Session fixture for alice:")
             bob = login(stack, server, "bob")
             assert b"ADMIN " in alice.cmd("EXCOM", COMMAND)
@@ -244,7 +291,9 @@ def run(binary, vaultctl, dbconvert):
             alice.cmd("E", b"Change body> ")
             alice.cmd("w", b"Choose action> ")
             preview = alice.cmd("C", b"Choose action> ")
-            assert b"Subject: New subject\r\n" in preview and b"Literal ${ITEM_ID}" in preview, preview
+            assert b"Subject: New subject\r\n" in preview and b"Literal ${ITEM_ID}" in preview, (
+                preview
+            )
             alice.cmd("N", READ)
             alice.cmd("Q", COMMAND)
             alice.cmd("PDS", b"PDS> ")
@@ -257,8 +306,12 @@ def run(binary, vaultctl, dbconvert):
                 assert b"Confirmed fixture 1 12" in success, success
                 helper.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
                 failure = alice.cmd("Z 1", b"PDS> ")
-                assert b"Failed receipt fixture" in failure and b"Confirmed fixture" not in failure, failure
-    print("PASS NET-COCK through Telnet: menus, flat/HyperNotes, P/F, U/I, Topic, Mail, PDS, Door and settings persistence")
+                assert (
+                    b"Failed receipt fixture" in failure and b"Confirmed fixture" not in failure
+                ), failure
+    print(
+        "PASS NET-COCK through Telnet: menus, flat/HyperNotes, P/F, U/I, Topic, Mail, PDS, Door and settings persistence"
+    )
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Exercise the installed programs on either side of real package transactions."""
+
 from contextlib import redirect_stdout
 import json
 import os
@@ -23,12 +24,26 @@ def stage(action, mode, root, release):
         assert hashes(work / "old") == state["saved"]
         if action == "upgrade":
             upgrade(release, work, mode)
-            checks = ["pending", "login_denied", "approved", "mmm", "next_id",
-                      "restored_profile", "review_denied", "mash"]
+            checks = [
+                "pending",
+                "login_denied",
+                "approved",
+                "mmm",
+                "next_id",
+                "restored_profile",
+                "review_denied",
+                "mash",
+            ]
         else:
             check_rollback(release, work, mode, **state)
-            checks = ["pending", "login_denied", "original_unchanged",
-                      "rollback_next_id", "rollback_relogin", "candidate_unchanged"]
+            checks = [
+                "pending",
+                "login_denied",
+                "original_unchanged",
+                "rollback_next_id",
+                "rollback_relogin",
+                "candidate_unchanged",
+            ]
     print("Installed station PASS", action, mode, flush=True)
     return checks
 
@@ -46,9 +61,14 @@ if __name__ == "__main__":
         raise SystemExit("Expected a single rehearsal stage")
     if sys.platform.startswith("freebsd"):
         import subprocess
-        if (not sys.flags.isolated or Path(__file__).resolve() != Path("/ci/source/tests/test_installed_upgrade.py")
-                or subprocess.check_output(["/sbin/sysctl", "-n", "security.jail.jailed"]).strip() != b"1"
-                or subprocess.check_output(["/bin/hostname"]).strip() != b"liner-ci.invalid"):
+
+        if (
+            not sys.flags.isolated
+            or Path(__file__).resolve() != Path("/ci/source/tests/test_installed_upgrade.py")
+            or subprocess.check_output(["/sbin/sysctl", "-n", "security.jail.jailed"]).strip()
+            != b"1"
+            or subprocess.check_output(["/bin/hostname"]).strip() != b"liner-ci.invalid"
+        ):
             raise SystemExit("Expected the disposable FreeBSD upgrade jail")
         root, prefix = Path("/ci/registration"), Path("/usr/local")
     elif Path("/.dockerenv").is_file() and os.environ.get("CI_PREVIOUS_PACKAGE") == "1":

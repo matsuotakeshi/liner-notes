@@ -1,4 +1,5 @@
 """Vault mutation services through real identities, worker ACLs and both stores."""
+
 from contextlib import closing, ExitStack
 from pathlib import Path
 import hashlib
@@ -10,6 +11,7 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_stage58 import cmd, receive, counts
 from test_vault_query_core import expect, rows, pages
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from transfer_connectors import LineConnector
 
@@ -29,13 +31,22 @@ def run(binary, ctl, sqlite):
         source.write_bytes(payload)
         subprocess.run([ctl, 'init', str(vault)], check=True, capture_output=True)
         for n in (1, 2):
-            subprocess.run([ctl, 'import', str(vault), str(source), f'file{n}.txt', 'original'],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [ctl, 'import', str(vault), str(source), f'file{n}.txt', 'original'],
+                check=True,
+                capture_output=True,
+            )
 
         def start():
-            return Server(binary, root / 'notes', members=root / 'members', vault=vault,
-                          language='en', admins=admins if admins.exists() else None,
-                          options=['--database', str(root / 'store.sqlite')] if sqlite else [])
+            return Server(
+                binary,
+                root / 'notes',
+                members=root / 'members',
+                vault=vault,
+                language='en',
+                admins=admins if admins.exists() else None,
+                options=['--database', str(root / 'store.sqlite')] if sqlite else [],
+            )
 
         with closing(start()) as server:
             for name in ('admin', 'sigop', 'owner', 'reader'):
@@ -43,7 +54,9 @@ def run(binary, ctl, sqlite):
                     auth(c, name, True)
         admins.write_text('1\n', encoding='ascii')
         with closing(start()) as server, ExitStack() as stack:
-            a, g, o, b, guest = [stack.enter_context(closing(Client(server.port))) for _ in range(5)]
+            a, g, o, b, guest = [
+                stack.enter_context(closing(Client(server.port))) for _ in range(5)
+            ]
             for client, name in ((a, 'admin'), (g, 'sigop'), (o, 'owner'), (b, 'reader')):
                 auth(client, name)
             expect(guest, 'FILEDESC 1 forbidden', b'ERR login required')
@@ -55,8 +68,13 @@ def run(binary, ctl, sqlite):
             expect(a, 'FILEBOARDSIGOP parent|2', b'FILEBOARD UPDATED')
             expect(o, 'FILEDESC 1 owner description', b'FILE EDITED 1')
             expect(o, 'FILEASCII 1 ON', b'FILE ATTRIBUTE CHANGED 1')
-            for command in ('FILERENAME 1 forbidden', 'FILEOWNER 1 4', 'FILEHIDE 1 CONFIRM',
-                            'FILERESTORE 1 CONFIRM', 'FILECOPY 1 parent/target'):
+            for command in (
+                'FILERENAME 1 forbidden',
+                'FILEOWNER 1 4',
+                'FILEHIDE 1 CONFIRM',
+                'FILERESTORE 1 CONFIRM',
+                'FILECOPY 1 parent/target',
+            ):
                 expect(o, command, b'ERR vault denied')
             expect(b, 'FILEDESC 1 forbidden', b'ERR vault denied')
             expect(b, 'FILEDELETE 1 CONFIRM', b'ERR vault denied')
@@ -66,8 +84,17 @@ def run(binary, ctl, sqlite):
             expect(g, 'FILECOPY 2 parent/target', b'ERR vault denied')
             expect(g, 'FILECOPY 1 parent/target', b'FILE COPIED 1 3')
             detail = rows(o, 'FILE 3', b'END FILE')
-            assert all(row in detail for row in (b'NAME renamed.txt', b'DESCRIPTION owner description',
-                       b'PUBLISHER legacy-member:3', b'CATEGORY parent/target', b'ASCII ON', b'PROTOCOL COPY')), detail
+            assert all(
+                row in detail
+                for row in (
+                    b'NAME renamed.txt',
+                    b'DESCRIPTION owner description',
+                    b'PUBLISHER legacy-member:3',
+                    b'CATEGORY parent/target',
+                    b'ASCII ON',
+                    b'PROTOCOL COPY',
+                )
+            ), detail
             assert (vault / '00000003.bin').read_bytes() == payload
             expect(g, 'FILECATEGORY 3 other', b'ERR vault denied')
             expect(g, 'FILECATEGORY 3 parent/child', b'FILE CATEGORY 3')
@@ -88,7 +115,11 @@ def run(binary, ctl, sqlite):
             g.send(b'First guide line\nSecond guide line\n')
             expect(g, '/save', b'FILEBOARD UPDATED')
             info = b'\n'.join(rows(o, 'FILEBOARDINFO parent/child', b'END FILEBOARD'))
-            assert b'Child title' in info and b'First guide line' in info and b'Second guide line' in info
+            assert (
+                b'Child title' in info
+                and b'First guide line' in info
+                and b'Second guide line' in info
+            )
             with closing(LineConnector('127.0.0.1', server.port, 'reader', PASSWORD)) as api:
                 for _ in range(2):
                     receive(api, 1)
@@ -117,8 +148,15 @@ def run(binary, ctl, sqlite):
             expect(b, 'FILEAUDIT', b'ERR vault denied')
             audit = pages(a, 'FILEAUDIT', 'FILEAUDIT {}')
             assert any(b' N\t' in row for row in audit if row.startswith(b'VEVENT ')), audit
-            assert hashlib.sha256((vault / '00000001.bin').read_bytes()).digest() == hashlib.sha256(payload).digest()
-        with closing(start()) as server, closing(Client(server.port)) as a, closing(Client(server.port)) as o:
+            assert (
+                hashlib.sha256((vault / '00000001.bin').read_bytes()).digest()
+                == hashlib.sha256(payload).digest()
+            )
+        with (
+            closing(start()) as server,
+            closing(Client(server.port)) as a,
+            closing(Client(server.port)) as o,
+        ):
             auth(a, 'admin')
             auth(o, 'owner')
             detail = rows(o, 'FILE 1', b'END FILE')
@@ -127,8 +165,10 @@ def run(binary, ctl, sqlite):
             assert counts(a) == 2
             assert sum(row.startswith(b'DOWNLOADROW ') for row in rows(a, 'FILEHISTORY 1')) == 1
             assert b'PROTOCOL COPY' in rows(o, 'FILE 4', b'END FILE')
-    print('PASS: vault management, owner/inherited SIGOP/revocation, copy/reclaim, guide/password, retention/restart; ' +
-          ('SQLite' if sqlite else 'journals'))
+    print(
+        'PASS: vault management, owner/inherited SIGOP/revocation, copy/reclaim, guide/password, retention/restart; '
+        + ('SQLite' if sqlite else 'journals')
+    )
 
 
 if __name__ == '__main__':

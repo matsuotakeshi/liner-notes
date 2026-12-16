@@ -4,13 +4,20 @@ The host adapter owns privileged operations. Neither state nor a previous green
 run grants permission: admission and authorization are checked before every run.
 Failed/interrupted transactions require planned recovery, never binary rollback.
 """
+
 import datetime
 import hashlib
 import json
 import os
 from pathlib import Path
 
-from deploy_policy import canonical, deployment_targets, require, transaction_id, validate_authorization
+from deploy_policy import (
+    canonical,
+    deployment_targets,
+    require,
+    transaction_id,
+    validate_authorization,
+)
 from deploy_storage import StorageError
 
 
@@ -48,28 +55,55 @@ def apply_host(release, authorization, target, adapter):
     with adapter.lock():
         old = adapter.load_state(identity)
         if old:
-            require(old['manifest_sha256'] == fingerprint, 'Release identity already used with different content')
-            require(old['result'] == 'healthy', 'Interrupted or failed deployment: planned restore/recovery required')
+            require(
+                old['manifest_sha256'] == fingerprint,
+                'Release identity already used with different content',
+            )
+            require(
+                old['result'] == 'healthy',
+                'Interrupted or failed deployment: planned restore/recovery required',
+            )
             now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            repeated = dict(old, repeated=True, original_approval=old['approval'],
-                            approval=dict(run_id=authorization['run_id'], run_attempt=authorization['run_attempt'],
-                                          actor_id=authorization['actor_id']),
-                            original_finished_at=old.get('finished_at'), started_at=now, finished_at=now)
+            repeated = dict(
+                old,
+                repeated=True,
+                original_approval=old['approval'],
+                approval=dict(
+                    run_id=authorization['run_id'],
+                    run_attempt=authorization['run_attempt'],
+                    actor_id=authorization['actor_id'],
+                ),
+                original_finished_at=old.get('finished_at'),
+                started_at=now,
+                finished_at=now,
+            )
             try:
                 adapter.health(release)
             except Exception:
-                repeated.update(result='health-recheck-failed', reason='host-health-verification-failed',
-                                finished_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+                repeated.update(
+                    result='health-recheck-failed',
+                    reason='host-health-verification-failed',
+                    finished_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                )
                 adapter.save_state(identity, repeated)
                 raise
             finish_storage(adapter, identity, repeated)
             return repeated
-        state = dict(schema=1, release=release['tag'], source_sha=release['source_sha'],
-                     target=target, manifest_sha256=fingerprint,
-                     approval=dict(run_id=authorization['run_id'], run_attempt=authorization['run_attempt'],
-                                   actor_id=authorization['actor_id']),
-                     started_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                     result='preflight', backup_id=None)
+        state = dict(
+            schema=1,
+            release=release['tag'],
+            source_sha=release['source_sha'],
+            target=target,
+            manifest_sha256=fingerprint,
+            approval=dict(
+                run_id=authorization['run_id'],
+                run_attempt=authorization['run_attempt'],
+                actor_id=authorization['actor_id'],
+            ),
+            started_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            result='preflight',
+            backup_id=None,
+        )
         adapter.save_state(identity, state)
         stopped = False
         try:
@@ -86,9 +120,12 @@ def apply_host(release, authorization, target, adapter):
             backup = adapter.backup(identity)
             storage = backup.get('storage', 'off-host')
             verification = {'local': 'local_verified', 'off-host': 'off_host_verified'}
-            require(backup.get('restored') is True and storage in verification
-                    and backup.get(verification[storage]) is True,
-                    'A verified backup and isolated restore are required')
+            require(
+                backup.get('restored') is True
+                and storage in verification
+                and backup.get(verification[storage]) is True,
+                'A verified backup and isolated restore are required',
+            )
             state['backup_id'] = backup['id']
             state['backup_sha256'] = backup['sha256']
             state['backup_storage'] = storage
@@ -106,7 +143,11 @@ def apply_host(release, authorization, target, adapter):
             # Exception details can contain credentials/paths from packages.
             # Preserve private host logs; export only the closed reason code.
             state['result'] = 'planned-restore-required' if stopped else 'preflight-failed'
-            state['reason'] = 'storage-budget-exceeded' if isinstance(error, StorageError) else 'host-operation-failed'
+            state['reason'] = (
+                'storage-budget-exceeded'
+                if isinstance(error, StorageError)
+                else 'host-operation-failed'
+            )
             state['finished_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
             if stopped:
                 try:
@@ -137,7 +178,11 @@ def rollout(release, authorization, apply, *, dry_run=True):
             results.append({'target': target, 'result': 'plan-only'})
             continue
         result = apply(target, release, authorization)
-        require(result.get('target') == target and result.get('source_sha') == release['source_sha']
-                and result.get('result') == 'healthy', 'Target failed; later targets were not contacted')
+        require(
+            result.get('target') == target
+            and result.get('source_sha') == release['source_sha']
+            and result.get('result') == 'healthy',
+            'Target failed; later targets were not contacted',
+        )
         results.append(result)
     return results

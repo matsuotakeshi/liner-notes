@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check external resources over real Telnet sessions and the RAW boundary."""
+
 from contextlib import ExitStack, closing
 import hashlib
 import os
@@ -34,8 +35,10 @@ def put(root, rel, data):
 
 def validate(options):
     return subprocess.run(
-        [runtime, "--check-display-resources", *options], capture_output=True,
-        check=False, timeout=10,
+        [runtime, "--check-display-resources", *options],
+        capture_output=True,
+        check=False,
+        timeout=10,
     )
 
 
@@ -50,12 +53,15 @@ def read_until(sock, marker):
 
 def connect(args, interactive=True):
     with subprocess.Popen(
-        [runtime, *args, "0"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        [runtime, *args, "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     ) as server:
         try:
             ready = server.stdout.readline().decode().strip().split()
             assert ready[:2] == ["LISTEN", "127.0.0.1"], (
-                ready, server.stderr.read() if server.poll() is not None else b""
+                ready,
+                server.stderr.read() if server.poll() is not None else b"",
             )
             with socket.create_connection(("127.0.0.1", int(ready[2])), timeout=5) as sock:
                 if interactive:
@@ -70,10 +76,30 @@ def connect(args, interactive=True):
             server.wait(timeout=5)
 
 
-PROFILES = ("rtbbs", "mmm", "mash", "ktbbs", "big-model", "wani-bbs",
-            "net-cock", "vs", "wwiv", "erika-k")
-PROMPTS = (b"] > ", b"MAIN>> ", b"MAIN>> ", b"MAIN> ", b"BIG> ", b"/> ",
-           b"Menu> ", b"VS> ", b"][General]: ", b"MAIN> ")
+PROFILES = (
+    "rtbbs",
+    "mmm",
+    "mash",
+    "ktbbs",
+    "big-model",
+    "wani-bbs",
+    "net-cock",
+    "vs",
+    "wwiv",
+    "erika-k",
+)
+PROMPTS = (
+    b"] > ",
+    b"MAIN>> ",
+    b"MAIN>> ",
+    b"MAIN> ",
+    b"BIG> ",
+    b"/> ",
+    b"Menu> ",
+    b"VS> ",
+    b"][General]: ",
+    b"MAIN> ",
+)
 
 
 # Commands and markers are clients' existing routes, including NET-COCK's numbered
@@ -82,11 +108,25 @@ SUBMENUS = {
     "mmm": (
         ("mail", b"MAIL>> ", ".", "MMM / Mail", "MMM / メール", "killmail ID confirm"),
         ("filer", b"FILER>> ", ".", "MMM / File library", "MMM / ファイル保管庫", "putbatch"),
-        ("term", b"TERM>> ", ".", "MMM / Terminal settings", "MMM / 通信環境設定", "privacy FIELD MODE"),
+        (
+            "term",
+            b"TERM>> ",
+            ".",
+            "MMM / Terminal settings",
+            "MMM / 通信環境設定",
+            "privacy FIELD MODE",
+        ),
     ),
     "mash": (
         ("1", b"MAIL>> ", ".", "MASH | Mail", "MASH | メール", "killmail ID confirm"),
-        ("5", b"FILER>> ", ".", "MASH | File library", "MASH | ファイル保管庫", "put [description]"),
+        (
+            "5",
+            b"FILER>> ",
+            ".",
+            "MASH | File library",
+            "MASH | ファイル保管庫",
+            "put [description]",
+        ),
         ("3", b"TERM>> ", ".", "MASH | Personal settings", "MASH | 個人設定", "ingroup GROUP"),
     ),
     "ktbbs": (
@@ -96,12 +136,40 @@ SUBMENUS = {
     ),
     "big-model": (
         ("M", b"MAIL> ", "0", "BIG-Model | Mailbox", "BIG-Model | メールボックス", "K NUM confirm"),
-        ("P", b"FILES> ", "0", "BIG-Model | Program library", "BIG-Model | ファイル保管庫", "U [DESC]"),
-        ("U", b"SETUP> ", "0", "BIG-Model | Terminal settings", "BIG-Model | 端末環境設定", "10 PROTOCOL"),
+        (
+            "P",
+            b"FILES> ",
+            "0",
+            "BIG-Model | Program library",
+            "BIG-Model | ファイル保管庫",
+            "U [DESC]",
+        ),
+        (
+            "U",
+            b"SETUP> ",
+            "0",
+            "BIG-Model | Terminal settings",
+            "BIG-Model | 端末環境設定",
+            "10 PROTOCOL",
+        ),
     ),
     "wani-bbs": (
-        ("mail", b"/system/mail> ", "cd /", "WANI-BBS | /system/mail", "WANI-BBS | /system/mail", "D ID confirm"),
-        ("cd /pool/UTILITY", b"/pool/UTILITY> ", "cd /", "WANI-BBS | /pool", "WANI-BBS | /pool", "w DESC"),
+        (
+            "mail",
+            b"/system/mail> ",
+            "cd /",
+            "WANI-BBS | /system/mail",
+            "WANI-BBS | /system/mail",
+            "D ID confirm",
+        ),
+        (
+            "cd /pool/UTILITY",
+            b"/pool/UTILITY> ",
+            "cd /",
+            "WANI-BBS | /pool",
+            "WANI-BBS | /pool",
+            "w DESC",
+        ),
         ("s", b"/system> ", "cd /", "WANI-BBS | /system", "WANI-BBS | /system", "subscriptions"),
     ),
     "net-cock": (
@@ -117,7 +185,14 @@ SUBMENUS = {
     "wwiv": (
         ("M", b"Mail: ", "Q", "WWIV | Incoming mail", "WWIV | 受信メール", "A"),
         ("T", b"(0)-(/): ", "Q", "WWIV / Liner Notes  [PDS]", "WWIV / Liner Notes  [PDS]", "X"),
-        ("D", b"TERM>> ", "Q", "WWIV | Terminal and environment", "WWIV | 端末・利用環境", "SCANSET RESET"),
+        (
+            "D",
+            b"TERM>> ",
+            "Q",
+            "WWIV | Terminal and environment",
+            "WWIV | 端末・利用環境",
+            "SCANSET RESET",
+        ),
     ),
     "erika-k": (
         ("MAIL", b"MAIL> ", "/", "Electronic mail", "電子メール", "MX / UNREAD"),
@@ -129,12 +204,15 @@ SUBMENUS = {
 
 def check_submenus(client, name, main, language, width, admin, binary, mail_id):
     for screen, (command, prompt, back, en, ja, key) in zip(
-            ("mail", "files", "settings"), SUBMENUS[name]):
+        ("mail", "files", "settings"), SUBMENUS[name]
+    ):
         try:
             client.cmd(command, prompt)
             body = client.cmd("?", prompt).decode("utf-8")
         except TimeoutError as error:
-            raise AssertionError(f"{name} {screen} menu did not reach {prompt!r} after {command!r}") from error
+            raise AssertionError(
+                f"{name} {screen} menu did not reach {prompt!r} after {command!r}"
+            ) from error
         assert (en if language == "en" else ja) in body and key in body, (name, screen, body)
         assert "@IF" not in body and "@COL" not in body, (name, screen, body)
         assert all(cell_count(line) <= width for line in body.splitlines()), (name, width, body)
@@ -154,7 +232,9 @@ def check_submenus(client, name, main, language, width, admin, binary, mail_id):
         if name == "wwiv" and screen == "files":
             assert ("U [description]" in body) == binary and ("R ID " in body) == admin, body
             batch = client.cmd("X", b"Batch: ").decode("utf-8")
-            assert ("WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送") in batch, batch
+            assert (
+                "WWIV | Batch transfer" if language == "en" else "WWIV | バッチ転送"
+            ) in batch, batch
             assert ("PROTOCOL name" in batch) == binary and "Q " in batch, batch
             client.cmd("Q", prompt)
         client.cmd(back, main)
@@ -167,12 +247,25 @@ def check_submenus(client, name, main, language, width, admin, binary, mail_id):
 
 def check_submenu_charset(root):
     options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
-    with closing(Server(runtime, root / "board", members=root / "members", telnet=True,
-                        menu=True, language="ja", options=options)) as server, \
-            closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                root / "board",
+                members=root / "members",
+                telnet=True,
+                menu=True,
+                language="ja",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         choices = client.cmd("CHARSET LIST")
-        codec = next((name for name in ("CP932", "Shift_JIS", "EUC-JP") if name.encode() in choices), None)
+        codec = next(
+            (name for name in ("CP932", "Shift_JIS", "EUC-JP") if name.encode() in choices), None
+        )
         if not codec:
             print("UNAVAILABLE: Japanese legacy charset for external submenu")
             return
@@ -190,26 +283,57 @@ def check_submenu_charset(root):
 
 def check_board_and_reader_overrides(root):
     catalog = root / "catalog"
-    put(root, "catalog", "1|0|all|member|General\n2|1|all|member|Public child\n"
-        "3|1|g7|g7|Hidden child\n")
+    put(
+        root,
+        "catalog",
+        "1|0|all|member|General\n2|1|all|member|Public child\n3|1|g7|g7|Hidden child\n",
+    )
     title = "Fixture @BOLD@ ${ITEM_ID}"
     password = "reader-test-only-8721"
-    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog)) as server, \
-            closing(Raw(server.port)) as client:
+    with (
+        closing(
+            Server(runtime, root / "board", members=root / "members", catalog=catalog)
+        ) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "reader", create=True, password=password)
         article = post(client, title, "Visible article body")
     local = root / "local"
     put(local, "ui/mmm/ja/menus/board-enter-heading.txt", "移動先: ${ITEM_TITLE}\n")
     put(local, "ui/mmm/ja/lists/board-row.txt", "選択 ${ROW_NUMBER} / #${ITEM_ID} ${ITEM_TITLE}\n")
     put(local, "ui/wwiv/ja/lists/article-row.txt", "題名 ${ITEM_ID:04}  ${ITEM_TITLE}\n")
-    put(local, "ui/wwiv/ja/reader/article-header.txt",
-        "記事 ${ITEM_ID} / 掲示板 ${READ_SCOPE_BOARD} / ${ROW_AUTHOR}\n${ITEM_TITLE}\n")
+    put(
+        local,
+        "ui/wwiv/ja/reader/article-header.txt",
+        "記事 ${ITEM_ID} / 掲示板 ${READ_SCOPE_BOARD} / ${ROW_AUTHOR}\n${ITEM_TITLE}\n",
+    )
     put(local, "ui/wwiv/ja/menus/reader.txt", "登録済みの読書画面\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
-               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,wwiv"]
-    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog,
-                        telnet=True, menu=True, language="ja", options=options)) as server, \
-            closing(Client(server.port)) as client:
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--display-ansi",
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mmm,wwiv",
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                root / "board",
+                members=root / "members",
+                catalog=catalog,
+                telnet=True,
+                menu=True,
+                language="ja",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         resize(client, 40, 24)
         client.cmd("LOGIN reader", b"> ")
@@ -222,33 +346,50 @@ def check_board_and_reader_overrides(root):
         parent = client.cmd("1", b"NOTES>> ")
         assert "移動先: General".encode() in parent and "子ボード".encode() in parent, parent
         children = client.cmd("3", b"NOTES>> ")
-        assert "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children, children
+        assert (
+            "選択 1 / #2 Public child".encode() in children and b"Hidden child" not in children
+        ), children
         client.cmd("/", b"MAIN>> ")
         client.cmd("UI wwiv", saved)
         client.until(b"][General]: ")
         titles = client.cmd("ST", b"Read: ")
-        assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, titles
+        assert f"題名 {article:04}  {title}\r\n".encode() in titles and b"\x1b" not in titles, (
+            titles
+        )
         assert "登録済みの読書画面".encode() in client.cmd("?", b"Read: ")
         opened = client.cmd(str(article), b"Read: ")
         expected = f"記事 {article} / 掲示板 1 / reader\r\n{title}\r\n".encode()
-        assert expected in opened and b"Visible article body" in opened and b"\x1b" not in opened, opened
+        assert expected in opened and b"Visible article body" in opened and b"\x1b" not in opened, (
+            opened
+        )
 
 
 def check_special_lists(root):
     catalog = root / "catalog"
-    put(root, "catalog", "1|0|all|member|General\n2|1|all|member|Public child\n"
-        "3|1|g7|g7|Hidden child\n")
+    put(
+        root,
+        "catalog",
+        "1|0|all|member|General\n2|1|all|member|Public child\n3|1|g7|g7|Hidden child\n",
+    )
     password = "reader-test-only-8721"
-    with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog)) as server, \
-            closing(Raw(server.port)) as client:
+    with (
+        closing(
+            Server(runtime, root / "board", members=root / "members", catalog=catalog)
+        ) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "reader", create=True, password=password)
         article = post(client, "List fixture", "Visible article body")
         reply = post(client, "Reply fixture", "Visible reply body", article)
         client.send(b"BOARDS\r\n")
         client.expect(b"BOARDS")
         general, child = client.line(), client.line()
-        assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), general
-        assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), child
+        assert general.startswith(b"#1 parent=0 depth=0 ") and general.endswith(b" General"), (
+            general
+        )
+        assert child.startswith(b"  #2 parent=1 depth=1 ") and child.endswith(b" Public child"), (
+            child
+        )
         client.expect(b"END NEXT 0")
         client.send(f"TREE {article}\r\n".encode())
         client.expect(f"TREE {article}".encode())
@@ -258,26 +399,67 @@ def check_special_lists(root):
 
     local = root / "local"
     put(local, "ui/rtbbs/en/lists/board-row.txt", "Slot ${ITEM_ID}: ${ITEM_TITLE}\n")
-    put(local, "ui/rtbbs/en/lists/tree-row.txt", "Branch ${ITEM_ID} at ${ROW_DEPTH}: ${ITEM_TITLE}\n")
-    put(local, "ui/big-model/en/lists/article-row.txt",
-        "Entry ${ROW_NUMBER_TEXT} ${ROW_CLOCK} ${ITEM_TITLE}\n")
-    put(local, "ui/erika-k/en/reader/append-heading.txt",
-        "@IF ROW_IS_APPEND@Appendix@ELSE@Base@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(
+        local,
+        "ui/rtbbs/en/lists/tree-row.txt",
+        "Branch ${ITEM_ID} at ${ROW_DEPTH}: ${ITEM_TITLE}\n",
+    )
+    put(
+        local,
+        "ui/big-model/en/lists/article-row.txt",
+        "Entry ${ROW_NUMBER_TEXT} ${ROW_CLOCK} ${ITEM_TITLE}\n",
+    )
+    put(
+        local,
+        "ui/erika-k/en/reader/append-heading.txt",
+        "@IF ROW_IS_APPEND@Appendix@ELSE@Base@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n",
+    )
     put(local, "ui/erika-k/en/reader/append-end.txt", "Appendix listing finished\n")
-    put(local, "common/en/lists/scan-row.txt", "Scan ${ROW_NUMBER} on ${ITEM_BOARD}: ${ITEM_TITLE}\n")
+    put(
+        local,
+        "common/en/lists/scan-row.txt",
+        "Scan ${ROW_NUMBER} on ${ITEM_BOARD}: ${ITEM_TITLE}\n",
+    )
     put(local, "ui/ktbbs/en/menus/enter.txt", "Local write menu: M, W, R, 0\n")
     put(local, "ui/ktbbs/en/menus/enter-prompt.txt", "Local write> ")
     put(local, "ui/ktbbs/en/menus/article-board.txt", "Select local board> ")
     put(local, "ui/big-model/en/menus/news-date.txt", "Local baseline date> ")
-    put(local, "ui/big-model/en/lists/subscription-row.txt", "Scan target #${ITEM_ID}: ${ITEM_TITLE}\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
+    put(
+        local,
+        "ui/big-model/en/lists/subscription-row.txt",
+        "Scan target #${ITEM_ID}: ${ITEM_TITLE}\n",
+    )
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+    ]
 
-    for profile, gate, main in (("rtbbs", b"] > ", b"] > "), ("big-model", b"ID > ", b"BIG> "),
-                                ("ktbbs", b"User ID > ", b"MAIN> "), ("erika-k", b"ID> ", b"MAIN> "), ("mmm", b"LOGIN>> ", b"MAIN>> ")):
-        with closing(Server(runtime, root / "board", members=root / "members", catalog=catalog,
-                            telnet=True, menu=True, language="en",
-                            options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
-                closing(Client(server.port)) as client:
+    for profile, gate, main in (
+        ("rtbbs", b"] > ", b"] > "),
+        ("big-model", b"ID > ", b"BIG> "),
+        ("ktbbs", b"User ID > ", b"MAIN> "),
+        ("erika-k", b"ID> ", b"MAIN> "),
+        ("mmm", b"LOGIN>> ", b"MAIN>> "),
+    ):
+        with (
+            closing(
+                Server(
+                    runtime,
+                    root / "board",
+                    members=root / "members",
+                    catalog=catalog,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=[*options, "--ui-default", profile, "--ui-allow", profile],
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             client.until(gate)
             client.cmd("LOGIN reader", b"> ")
             client.cmd(password, main)
@@ -299,13 +481,17 @@ def check_special_lists(root):
                 client.cmd("B", b"SIG> ")
                 client.cmd("1", b"BOARD> ")
                 page = client.cmd("R", b"LIST> ")
-                assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), page
+                assert re.search(rb"Entry %05d \d{2}:\d{2}:\d{2} List fixture" % article, page), (
+                    page
+                )
                 assert b"Visible article body" in client.cmd(f"R {article}", b"ARTICLE> ")
                 client.cmd("/", main)
                 client.cmd("U", b"SETUP> ")
                 client.cmd("6 #2 #1", b"SETUP> ")
                 targets = client.cmd("7", b"SETUP> ")
-                assert targets.index(b"Scan target #2: Public child") < targets.index(b"Scan target #1: General")
+                assert targets.index(b"Scan target #2: Public child") < targets.index(
+                    b"Scan target #1: General"
+                )
                 assert b"Hidden child" not in targets
                 client.cmd("6 RESET", b"SETUP> ")
                 client.cmd("5", b"Local baseline date> ")
@@ -315,8 +501,12 @@ def check_special_lists(root):
                 assert b"BIG-Model | New headlines" in scan and b"Entry " in scan, scan
             elif profile == "erika-k":
                 page = client.cmd(f"BR {article}", b"APPEND> ")
-                assert page.index(f"Base {article} List fixture".encode()) < page.index(b"Visible article body"), page
-                assert page.index(f"Appendix {reply} Reply fixture".encode()) < page.index(b"Visible reply body"), page
+                assert page.index(f"Base {article} List fixture".encode()) < page.index(
+                    b"Visible article body"
+                ), page
+                assert page.index(f"Appendix {reply} Reply fixture".encode()) < page.index(
+                    b"Visible reply body"
+                ), page
                 assert b"Appendix listing finished" in page, page
             else:
                 page = client.cmd("new", b"NEW>> ")
@@ -329,33 +519,54 @@ def check_service_lists(root):
     source = root / "payload"
     source.write_bytes(b"local resource fixture\n")
     vaultctl = Path(runtime).with_name("vaultctl")
-    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
-                 ("board-set", vault, "UTILITY", "all", "member"),
-                 ("board-set", vault, "PRIVATE", "g7", "g7"),
-                 ("import-in", vault, "UTILITY", source, "Guide.txt", "Utility documentation")):
+    for args in (
+        ("init", vault),
+        ("board-set", vault, "-", "all", "member"),
+        ("board-set", vault, "UTILITY", "all", "member"),
+        ("board-set", vault, "PRIVATE", "g7", "g7"),
+        ("import-in", vault, "UTILITY", source, "Guide.txt", "Utility documentation"),
+    ):
         subprocess.run([vaultctl, *args], check=True, capture_output=True)
     for i in range(9):
-        subprocess.run([vaultctl, "board-set", vault, f"DIR{i}", "all", "member"],
-                       check=True, capture_output=True)
-    subprocess.run([vaultctl, "import-in", vault, "DIR8", source, "Last.txt", "Last directory guide"],
-                   check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "board-set", vault, f"DIR{i}", "all", "member"],
+            check=True,
+            capture_output=True,
+        )
+    subprocess.run(
+        [vaultctl, "import-in", vault, "DIR8", source, "Last.txt", "Last directory guide"],
+        check=True,
+        capture_output=True,
+    )
     for i in range(9):
-        subprocess.run([vaultctl, "import-in", vault, "UTILITY", source, f"Extra{i}.txt", "extra"],
-                       check=True, capture_output=True)
-    subprocess.run([vaultctl, "import-in", vault, "PRIVATE", source, "Hidden-Extra.txt", "private"],
-                   check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "import-in", vault, "UTILITY", source, f"Extra{i}.txt", "extra"],
+            check=True,
+            capture_output=True,
+        )
+    subprocess.run(
+        [vaultctl, "import-in", vault, "PRIVATE", source, "Hidden-Extra.txt", "private"],
+        check=True,
+        capture_output=True,
+    )
     password = "services-only-8732"
     body = b"attachment data"
     digest = hashlib.sha256(body).hexdigest()
     board, members = root / "board", root / "members"
-    with closing(Server(runtime, board, members=members)) as server, \
-            closing(Raw(server.port)) as author, closing(Raw(server.port)) as reader:
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as author,
+        closing(Raw(server.port)) as reader,
+    ):
         auth(author, "author", create=True, password=password)
         auth(reader, "reader", create=True, password=password)
         article = post(author, "Cover fixture", "Body from cover")
         post(author, "Nested page", "Body from page", article)
         owner = []
-        for user, names in (("reader", [f"owned-{i}.bin" for i in range(9)]), ("author", ["foreign.bin"])):
+        for user, names in (
+            ("reader", [f"owned-{i}.bin" for i in range(9)]),
+            ("author", ["foreign.bin"]),
+        ):
             with closing(MailConnector("127.0.0.1", server.port, user, password)) as client:
                 for name in names:
                     fid = client.begin(len(body), digest, name, "")
@@ -370,7 +581,8 @@ def check_service_lists(root):
         author.send(f"/ATTACH {attachment}\r\n".encode())
         author.expect(f"MAIL ATTACHMENT {attachment}".encode())
         mail_text = "Body from author @BOLD@ ${ITEM_ID}\r\n" + "".join(
-            f"Mail line {line}\r\n" for line in range(1, 19))
+            f"Mail line {line}\r\n" for line in range(1, 19)
+        )
         author.send(mail_text.encode() + b".\r\n")
         sent = author.line()
         assert sent.startswith(b"MAIL SENT "), sent
@@ -380,20 +592,40 @@ def check_service_lists(root):
         assert len(raw_mail_files(reader)) == len(owner)
 
     local = root / "local"
-    put(local, "common/en/lists/mail-row.txt",
-        "Inbox ${ITEM_ID}: ${ROW_AUTHOR} -> ${ROW_RECIPIENT} ${ITEM_TITLE}\n")
+    put(
+        local,
+        "common/en/lists/mail-row.txt",
+        "Inbox ${ITEM_ID}: ${ROW_AUTHOR} -> ${ROW_RECIPIENT} ${ITEM_TITLE}\n",
+    )
     put(local, "common/en/reader/mail-heading.txt", "Opened mail ${ITEM_ID}\n")
-    put(local, "common/en/lists/attachment-row.txt", "Owned ${ITEM_ID} / ${ITEM_SIZE} ${ITEM_TITLE}\n")
+    put(
+        local,
+        "common/en/lists/attachment-row.txt",
+        "Owned ${ITEM_ID} / ${ITEM_SIZE} ${ITEM_TITLE}\n",
+    )
     put(local, "common/en/lists/attachments-footer.txt", "Next attachment cursor ${LIST_NEXT}\n")
     put(local, "common/en/lists/directory-row.txt", "Directory ${ITEM_TITLE}\n")
-    put(local, "common/en/lists/file-row.txt", "Vault file ${ITEM_ID}: ${ITEM_TITLE} / ${ROW_DESCRIPTION}\n")
-    put(local, "ui/wani-bbs/en/lists/articles-heading.txt",
-        "@IF HAS_LIST_PARENT@Pages for ${LIST_PARENT}@ELSE@Notebook index@ENDIF@\n")
-    put(local, "ui/wani-bbs/en/lists/article-row.txt",
-        "@IF HAS_LIST_PARENT@Position ${ROW_NUMBER} / @ENDIF@Article ${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(
+        local,
+        "common/en/lists/file-row.txt",
+        "Vault file ${ITEM_ID}: ${ITEM_TITLE} / ${ROW_DESCRIPTION}\n",
+    )
+    put(
+        local,
+        "ui/wani-bbs/en/lists/articles-heading.txt",
+        "@IF HAS_LIST_PARENT@Pages for ${LIST_PARENT}@ELSE@Notebook index@ENDIF@\n",
+    )
+    put(
+        local,
+        "ui/wani-bbs/en/lists/article-row.txt",
+        "@IF HAS_LIST_PARENT@Position ${ROW_NUMBER} / @ENDIF@Article ${ITEM_ID}: ${ITEM_TITLE}\n",
+    )
     put(local, "ui/wani-bbs/en/reader/index-end.txt", "End of selection\n")
-    put(local, "ui/wani-bbs/en/reader/article-heading.txt",
-        "@IF IS_FLAT@Flat@ELSE@@IF IS_PAGES@Page@ELSE@Cover@ENDIF@@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n")
+    put(
+        local,
+        "ui/wani-bbs/en/reader/article-heading.txt",
+        "@IF IS_FLAT@Flat@ELSE@@IF IS_PAGES@Page@ELSE@Cover@ENDIF@@ENDIF@ ${ITEM_ID} ${ITEM_TITLE}\n",
+    )
     put(local, "common/en/files/detail.txt", "Detail ${ITEM_ID}: ${ROW_DESCRIPTION}\n")
     put(local, "ui/rtbbs/en/lists/mail-row.txt", "RT mail ${ITEM_ID}: ${ITEM_TITLE}\n")
     put(local, "ui/rtbbs/en/reader/mail-heading.txt", "RT opened ${ITEM_ID}\n")
@@ -401,14 +633,35 @@ def check_service_lists(root):
     put(local, "ui/rtbbs/en/lists/attachment-row.txt", "RT owned ${ITEM_ID}: ${ITEM_TITLE}\n")
     put(local, "ui/rtbbs/en/lists/file-row.txt", "RT file ${ITEM_ID}: ${ITEM_TITLE}\n")
     put(local, "ui/rtbbs/en/lists/directory-row.txt", "RT child ${ROW_NUMBER}: ${ITEM_TITLE}\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
-    for profile, gate, main in (("rtbbs", b"] > ", b"] > "),
-                                ("mmm", b"LOGIN>> ", b"MAIN>> "),
-                                ("wani-bbs", b"Login> ", b"/> "),
-                                ("wwiv", b"WWIV Login: ", b"[1][General]: ")):
-        with closing(Server(runtime, board, members=members, vault=vault, telnet=True, menu=True,
-                            language="en", options=[*options, "--ui-default", profile, "--ui-allow", profile])) as server, \
-                closing(Client(server.port)) as client:
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+    ]
+    for profile, gate, main in (
+        ("rtbbs", b"] > ", b"] > "),
+        ("mmm", b"LOGIN>> ", b"MAIN>> "),
+        ("wani-bbs", b"Login> ", b"/> "),
+        ("wwiv", b"WWIV Login: ", b"[1][General]: "),
+    ):
+        with (
+            closing(
+                Server(
+                    runtime,
+                    board,
+                    members=members,
+                    vault=vault,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=[*options, "--ui-default", profile, "--ui-allow", profile],
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             client.until(gate)
             client.cmd("LOGIN reader", b"> " if profile == "rtbbs" else b"Password> ")
             client.cmd(password, main)
@@ -416,49 +669,83 @@ def check_service_lists(root):
                 mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
                 vault_menu = b"DIR/CD/number select/+/0 parent] > "
                 inbox = client.cmd("MAIL", mail)
-                assert f"RT mail {mid}: Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox and b"Owner-only mail" not in inbox, inbox
+                assert (
+                    f"RT mail {mid}: Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox
+                    and b"Owner-only mail" not in inbox
+                ), inbox
                 opened = client.cmd(f"READ {mid}", mail)
-                assert f"RT opened {mid}".encode() in opened and b"Body from author @BOLD@ ${ITEM_ID}" in opened and b"End mail" in opened, opened
+                assert (
+                    f"RT opened {mid}".encode() in opened
+                    and b"Body from author @BOLD@ ${ITEM_ID}" in opened
+                    and b"End mail" in opened
+                ), opened
                 assert f"Delivered {attachment}: foreign.bin".encode() in opened, opened
                 files = client.cmd("FILES", mail)
-                assert len(re.findall(rb"(?m)^RT owned ", files)) == 8 and b"foreign.bin" not in files, files
+                assert (
+                    len(re.findall(rb"(?m)^RT owned ", files)) == 8 and b"foreign.bin" not in files
+                ), files
                 cursor = re.search(rb"Next: MAIL FILES (\d+)", files)
                 assert cursor and int(cursor[1]), files
                 tail = client.cmd(b"FILES " + cursor[1], mail)
-                assert f"RT owned {owner[-1]}: owned-8.bin".encode() in tail and b"Next: MAIL FILES 0" in tail, tail
+                assert (
+                    f"RT owned {owner[-1]}: owned-8.bin".encode() in tail
+                    and b"Next: MAIL FILES 0" in tail
+                ), tail
                 client.cmd("0", main)
                 resize(client, 80, 12)
                 client.cmd("PAGER ON", main)
                 first_page = client.cmd(f"MAIL READ {mid}", b"[Enter/Q/OFF]> ")
-                assert f"RT opened {mid}".encode() in first_page and b"Mail line 18" not in first_page, first_page
+                assert (
+                    f"RT opened {mid}".encode() in first_page and b"Mail line 18" not in first_page
+                ), first_page
                 remaining = client.cmd("OFF", mail)
                 assert b"Mail line 18" in remaining and b"End mail" in remaining, remaining
                 client.cmd("0", main)
                 client.cmd("PAGER OFF", main)
                 resize(client, 80, 24)
                 prompt = client.cmd("VAULT", vault_menu)
-                assert b"Vault (L list/U upload/D download/" in prompt and b"B batch/N date/I info/" in prompt, prompt
+                assert (
+                    b"Vault (L list/U upload/D download/" in prompt
+                    and b"B batch/N date/I info/" in prompt
+                ), prompt
                 first = client.cmd("FILESEARCH Extra", vault_menu)
                 assert first.count(b"RT file ") == 8 and b"Vault search: Extra" in first, first
                 second = client.cmd("+", vault_menu)
-                assert b"Vault search: Extra" in second and b"Extra8.txt" in second and b"Hidden-Extra.txt" not in first + second, second
+                assert (
+                    b"Vault search: Extra" in second
+                    and b"Extra8.txt" in second
+                    and b"Hidden-Extra.txt" not in first + second
+                ), second
                 detail = client.cmd("FILE 1", vault_menu)
-                assert b"Utility documentation" in detail and hashlib.sha256(source.read_bytes()).hexdigest().encode() in detail, detail
+                assert (
+                    b"Utility documentation" in detail
+                    and hashlib.sha256(source.read_bytes()).hexdigest().encode() in detail
+                ), detail
                 dirs = client.cmd("DIR", vault_menu)
                 selection = re.search(rb"(?m)^RT child (\d+): UTILITY", dirs)
                 assert selection and b"PRIVATE" not in dirs, dirs
                 client.cmd(selection[1], vault_menu)
                 scope = client.cmd("L", vault_menu)
-                assert b"Category: UTILITY" in scope and b"Guide.txt" in scope and b"Last.txt" not in scope, scope
+                assert (
+                    b"Category: UTILITY" in scope
+                    and b"Guide.txt" in scope
+                    and b"Last.txt" not in scope
+                ), scope
             elif profile == "mmm":
                 mail, filer = b"MAIL>> ", b"FILER>> "
                 inbox = client.cmd("mail", mail)
-                assert f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox, inbox
+                assert (
+                    f"Inbox {mid}: author -> reader Subject @BOLD@ ${{ITEM_ID}}".encode() in inbox
+                ), inbox
                 assert b"Owner-only mail" not in inbox and b"\x1b" not in inbox, inbox
                 opened = client.cmd(f"read {mid}", mail)
-                assert f"Opened mail {mid}".encode() in opened and b"Body from author" in opened, opened
+                assert f"Opened mail {mid}".encode() in opened and b"Body from author" in opened, (
+                    opened
+                )
                 files = client.cmd("files", mail)
-                assert len(re.findall(rb"(?m)^Owned ", files)) == 8 and b"foreign.bin" not in files, files
+                assert (
+                    len(re.findall(rb"(?m)^Owned ", files)) == 8 and b"foreign.bin" not in files
+                ), files
                 cursor = re.search(rb"Next attachment cursor (\d+)", files)
                 assert cursor, files
                 last = client.cmd(b"files " + cursor[1], mail)
@@ -476,11 +763,20 @@ def check_service_lists(root):
             elif profile == "wani-bbs":
                 client.cmd("b General", b"/board/1> ")
                 index = client.cmd("l", b"/board/1 index> ")
-                assert b"Notebook index" in index and f"Article {article}: Cover fixture".encode() in index, index
+                assert (
+                    b"Notebook index" in index
+                    and f"Article {article}: Cover fixture".encode() in index
+                ), index
                 cover = client.cmd(str(article), b"/board/1 read> ")
-                assert f"Cover {article} Cover fixture".encode() in cover and b"Body from cover" in cover, cover
+                assert (
+                    f"Cover {article} Cover fixture".encode() in cover
+                    and b"Body from cover" in cover
+                ), cover
                 pages = client.cmd(".", b"/board/1 pages> ")
-                assert f"Pages for {article}".encode() in pages and b"Position 1 / Article 2: Nested page" in pages, pages
+                assert (
+                    f"Pages for {article}".encode() in pages
+                    and b"Position 1 / Article 2: Nested page" in pages
+                ), pages
                 assert b"End of selection" in client.cmd("more", b"/board/1 pages> ")
                 page = client.cmd("1", b"/board/1 read> ")
                 assert b"Page 2 Nested page" in page and b"Body from page" in page, page
@@ -496,7 +792,11 @@ def check_service_lists(root):
                 selected = b"(" + number[1] + b")-(DIR8): "
                 client.cmd(number[1], selected)
                 listing = client.cmd("L", selected)
-                assert b"WWIV | PDS files" in listing and b"Last.txt" in listing and b"Last directory guide" in listing, listing
+                assert (
+                    b"WWIV | PDS files" in listing
+                    and b"Last.txt" in listing
+                    and b"Last directory guide" in listing
+                ), listing
 
 
 def check_rtbbs_audit_and_scan(root):
@@ -505,21 +805,31 @@ def check_rtbbs_audit_and_scan(root):
     source.write_bytes(b"catalog fixture\n")
     vaultctl = Path(runtime).with_name("vaultctl")
     subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-    subprocess.run([vaultctl, "board-set", vault, "-", "all", "member"], check=True, capture_output=True)
+    subprocess.run(
+        [vaultctl, "board-set", vault, "-", "all", "member"], check=True, capture_output=True
+    )
     for i in range(11):
         path = f"BOX{i}"
         access = "g7" if i == 10 else "all"
-        subprocess.run([vaultctl, "board-set", vault, path, access, "member"], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import-in", vault, path, source, f"box-{i}.txt", "fixture"],
-                       check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "board-set", vault, path, access, "member"], check=True, capture_output=True
+        )
+        subprocess.run(
+            [vaultctl, "import-in", vault, path, source, f"box-{i}.txt", "fixture"],
+            check=True,
+            capture_output=True,
+        )
     password = "rtbbs-lists-only-7742"
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("owner", "reader"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True, password=password)
     put(root, "admins", "1\n")
-    with closing(Server(runtime, board, members=members, admins=admins, vault=vault)) as server, \
-            closing(Raw(server.port)) as admin, closing(Raw(server.port)) as reader:
+    with (
+        closing(Server(runtime, board, members=members, admins=admins, vault=vault)) as server,
+        closing(Raw(server.port)) as admin,
+        closing(Raw(server.port)) as reader,
+    ):
         auth(admin, "owner", password=password)
         auth(reader, "reader", password=password)
         send_mail(admin, "owner", "hidden before", "first private body")
@@ -541,18 +851,42 @@ def check_rtbbs_audit_and_scan(root):
     local = root / "local"
     directory = "ui/rtbbs/en"
     put(local, f"{directory}/lists/file-boards-row.txt", "Board ${ITEM_TITLE}\n")
-    put(local, f"{directory}/lists/file-categories-row.txt", "Category ${ITEM_TITLE}: ${ROW_FILE_COUNT}\n")
-    put(local, f"{directory}/lists/file-audit-row.txt",
-        "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n")
+    put(
+        local,
+        f"{directory}/lists/file-categories-row.txt",
+        "Category ${ITEM_TITLE}: ${ROW_FILE_COUNT}\n",
+    )
+    put(
+        local,
+        f"{directory}/lists/file-audit-row.txt",
+        "Audit event ${ROW_NUMBER} ${ROW_ACTION_LABEL} [${ROW_BEFORE} -> ${ROW_AFTER}]\n",
+    )
     put(local, f"{directory}/reader/mail-heading.txt", "Scan mail ${ITEM_ID} ${ITEM_TITLE}\n")
-    put(local, f"{directory}/messages.txt",
+    put(
+        local,
+        f"{directory}/messages.txt",
         "GUIDE_RT_SCAN_STOP=Custom scan stop\nGUIDE_RT_NO_PAGE=Custom final page\n"
-        "GUIDE_RT_HISTORY_VCATEGORY=Moved\nGUIDE_RT_HISTORY_VEDIT=Edited\nGUIDE_RT_HISTORY_EMPTY=unset\n")
+        "GUIDE_RT_HISTORY_VCATEGORY=Moved\nGUIDE_RT_HISTORY_VEDIT=Edited\nGUIDE_RT_HISTORY_EMPTY=unset\n",
+    )
     put(local, f"{directory}/reader/mail-scan-end.txt", "Scan finished by template\n")
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
-                        menu=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as reader, closing(Client(server.port)) as admin:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                vault=vault,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as reader,
+        closing(Client(server.port)) as admin,
+    ):
         # Finish negotiation on both peers before starting a secret dialogue.
         for client in (reader, admin):
             client.until()
@@ -563,34 +897,50 @@ def check_rtbbs_audit_and_scan(root):
                 client.sock.settimeout(test_wait_timeout("LINER_TEST_AUTH_TIMEOUT", 10))
                 result = client.cmd(password)
             except TimeoutError:
-                raise AssertionError(f"audit login timeout, received={len(client.buf)}, state={client.state}") from None
+                raise AssertionError(
+                    f"audit login timeout, received={len(client.buf)}, state={client.state}"
+                ) from None
             finally:
                 client.sock.settimeout(previous)
             assert b"[" + user.encode() + b" | " in result and password.encode() not in client.wire
         mail = b"Mail (L list/N date/T newest/E send/R reply/K delete/number/+/0 exit)> "
         first = reader.cmd("MAIL SCAN ASC", mail)
-        assert f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first, first
+        assert (
+            f"Scan mail {first_id} first visible".encode() in first and b"scan body one" in first
+        ), first
         assert b"Custom scan stop" in reader.cmd("STOP", mail)
         reader.cmd("MAIL SCAN ASC", mail)
         repeat = reader.cmd("L", mail)
         assert f"Scan mail {first_id} first visible".encode() in repeat, repeat
         second = reader.cmd("CONTINUE", mail)
-        assert f"Scan mail {last_id} second visible".encode() in second and b"scan body two" in second, second
+        assert (
+            f"Scan mail {last_id} second visible".encode() in second and b"scan body two" in second
+        ), second
         end = reader.cmd("CONTINUE", mail)
-        assert b"Scan finished by template" in end and b"private body" not in first + repeat + second + end, end
+        assert (
+            b"Scan finished by template" in end
+            and b"private body" not in first + repeat + second + end
+        ), end
         reader.cmd("MAIL SCAN DESC", mail)
         automatic = reader.cmd("F", mail)
         assert f"Scan mail {first_id} first visible".encode() in automatic, automatic
-        assert b"Scan finished by template" in automatic and b"private body" not in automatic, automatic
+        assert b"Scan finished by template" in automatic and b"private body" not in automatic, (
+            automatic
+        )
         reader.cmd("0")
         boards = reader.cmd("FILEBOARDS") + reader.cmd("+")
-        assert b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards, boards
+        assert (
+            b"Board BOX0" in boards and b"Board BOX9" in boards and b"Board BOX10" not in boards
+        ), boards
         assert b"Custom final page" in reader.cmd("+")
         categories = reader.cmd("FILECATEGORIES") + reader.cmd("+")
         assert b"Category BOX1: 2" in categories and b"Category BOX9: 1" in categories, categories
         assert b"Category BOX10:" not in categories, categories
         denied = reader.cmd("FILEAUDIT")
-        assert b"Audit event" not in denied and b"You do not have permission for this vault operation." in denied, denied
+        assert (
+            b"Audit event" not in denied
+            and b"You do not have permission for this vault operation." in denied
+        ), denied
         report = admin.cmd("FILEAUDIT")
         ids = re.findall(rb"(?m)^Audit event (\d+) ", report)
         assert ids, report
@@ -611,8 +961,11 @@ def check_admin_display(root):
     vault, source = root / "vault", root / "payload"
     source.write_bytes(b"vault menu fixture\n")
     vaultctl = Path(runtime).with_name("vaultctl")
-    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
-                 ("import-in", vault, "-", source, "vault-menu.txt", "old description")):
+    for args in (
+        ("init", vault),
+        ("board-set", vault, "-", "all", "member"),
+        ("import-in", vault, "-", source, "vault-menu.txt", "old description"),
+    ):
         subprocess.run([vaultctl, *args], check=True, capture_output=True)
     password = "rtbbs-admin-display-7401"
     with closing(Server(runtime, board, members=members)) as server:
@@ -620,38 +973,59 @@ def check_admin_display(root):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True, password=password)
                 if name == "sysmenu":
-                    article = post(client, "Moderation fixture", "This article must survive cancellation.")
+                    article = post(
+                        client, "Moderation fixture", "This article must survive cancellation."
+                    )
     put(root, "admins", "1\n")
 
     local = root / "local"
     prefix = "ui/rtbbs/en"
     put(local, f"{prefix}/lists/admin-connections-heading.txt", "Active circuits\n")
-    put(local, f"{prefix}/lists/admin-connection-row.txt",
-        "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN} ${ADMIN_CONNECTION_TRANSPORT}\n")
+    put(
+        local,
+        f"{prefix}/lists/admin-connection-row.txt",
+        "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN} ${ADMIN_CONNECTION_TRANSPORT}\n",
+    )
     put(local, f"{prefix}/lists/admin-connections-footer.txt", "End circuits\n")
     put(local, f"{prefix}/menus/file-board-guide-edit.txt", "Local board guide editor\n")
     put(local, f"{prefix}/help/admin-connections.txt", "Local connection help\n")
     put(local, f"{prefix}/help/admin-files.txt", "Local vault administrator help\n")
     put(local, f"{prefix}/menus/admin-disconnect-confirm.txt", "Confirm circuit ${ADMIN_TARGET}\n")
-    put(local, f"{prefix}/menus/admin-shutdown-confirm.txt", "Confirm shutdown with SHUTDOWN NOW CONFIRM\n")
+    put(
+        local,
+        f"{prefix}/menus/admin-shutdown-confirm.txt",
+        "Confirm shutdown with SHUTDOWN NOW CONFIRM\n",
+    )
     put(local, f"{prefix}/menus/article-edit.txt", "Edit article #${ITEM_ID}> ")
     put(local, f"{prefix}/menus/article-title.txt", "Title for #${ITEM_ID}> ")
     put(local, f"{prefix}/menus/article-owner.txt", "Author for #${ITEM_ID}> ")
     put(local, f"{prefix}/menus/article-withdraw.txt", "Withdraw #${ITEM_ID}> ")
-    put(local, f"{prefix}/menus/admin-control-result.txt",
+    put(
+        local,
+        f"{prefix}/menus/admin-control-result.txt",
         "@IF ADMIN_DISCONNECTED@Circuit ${ADMIN_TARGET} disconnected\n@ENDIF@"
         "@IF ADMIN_SHUTDOWN_SCHEDULED@Shutdown armed ${ADMIN_TARGET}\n@ENDIF@"
-        "@IF ADMIN_SHUTDOWN_CANCELLED@Shutdown cleared\n@ENDIF@")
-    put(local, f"{prefix}/menus/vault-board-settings.txt",
-        "Local board ${VAULT_BOARD_PATH}: ${VAULT_BOARD_READ} ${VAULT_BOARD_UPLOAD}\nName ${VAULT_BOARD_NAME}\n")
-    put(local, f"{prefix}/menus/vault-board-options.txt",
-        "Local board order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
-    put(local, f"{prefix}/messages.txt",
+        "@IF ADMIN_SHUTDOWN_CANCELLED@Shutdown cleared\n@ENDIF@",
+    )
+    put(
+        local,
+        f"{prefix}/menus/vault-board-settings.txt",
+        "Local board ${VAULT_BOARD_PATH}: ${VAULT_BOARD_READ} ${VAULT_BOARD_UPLOAD}\nName ${VAULT_BOARD_NAME}\n",
+    )
+    put(
+        local,
+        f"{prefix}/menus/vault-board-options.txt",
+        "Local board order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n",
+    )
+    put(
+        local,
+        f"{prefix}/messages.txt",
         "GUIDE_RT_GATHER_EDIT=Fixture Gather edit\nGUIDE_RT_GATHER_INVALID=Fixture invalid line\n"
         "GUIDE_RT_FILE_TEXT_HEADING=Preview ${ITEM_ID} from ${ROW_NUMBER}\n"
         "GUIDE_RT_FILE_DESCRIPTION=Edited fixture ${ITEM_ID}\n"
         "GUIDE_RT_SIGOP_ROW=Assignment ${ITEM_ID}/${ROW_PARENT_ID}\n"
-        "GUIDE_RT_ERR_VAULT_SYNTAX=Fixture vault syntax\n")
+        "GUIDE_RT_ERR_VAULT_SYNTAX=Fixture vault syntax\n",
+    )
     put(local, f"{prefix}/reports/member-row.txt", "Member fixture ${ITEM_ID}/${ROW_AUTHOR}\n")
     put(local, f"{prefix}/reports/audit-row.txt", "Audit fixture ${ROW_NUMBER}/${ROW_AUTHOR}\n")
     put(local, f"{prefix}/menus/vault-board-updated.txt", "Local board saved\n")
@@ -662,25 +1036,50 @@ def check_admin_display(root):
     put(root, helper.name, "#!/bin/sh\nexec sleep 30\n")
     helper.chmod(0o700)
     put(local, f"{prefix}/lists/batch-status.txt", "Queue size ${LIST_ROW_COUNT} (${LIST_QUERY})\n")
-    put(local, f"{prefix}/lists/batch-status-row.txt",
-        "${ITEM_ID}@IF ROW_TRANSFER_DONE@ confirmed@ELSE@ pending@ENDIF@\n")
+    put(
+        local,
+        f"{prefix}/lists/batch-status-row.txt",
+        "${ITEM_ID}@IF ROW_TRANSFER_DONE@ confirmed@ELSE@ pending@ENDIF@\n",
+    )
     prompts = {
-        "file-action": b"File actions > ", "file-description": b"Edit description > ",
-        "file-delete": b"Confirm file removal > ", "file-batch": b"Batch actions > ",
-        "batch-file-id": b"Choose file ID > ", "batch-match": b"Choose pattern > ",
-        "batch-clear": b"Confirm batch clear > ", "batch-copy": b"Copy board > ",
-        "vault-prompt": b"Local vault > ", "vault-date": b"Choose local date > ",
-        "vault-download": b"Choose download > ", "vault-upload": b"Describe upload > ",
-        "transfer-protocol": b"Choose protocol > ", "transfer-filename": b"Upload name > ",
+        "file-action": b"File actions > ",
+        "file-description": b"Edit description > ",
+        "file-delete": b"Confirm file removal > ",
+        "file-batch": b"Batch actions > ",
+        "batch-file-id": b"Choose file ID > ",
+        "batch-match": b"Choose pattern > ",
+        "batch-clear": b"Confirm batch clear > ",
+        "batch-copy": b"Copy board > ",
+        "vault-prompt": b"Local vault > ",
+        "vault-date": b"Choose local date > ",
+        "vault-download": b"Choose download > ",
+        "vault-upload": b"Describe upload > ",
+        "transfer-protocol": b"Choose protocol > ",
+        "transfer-filename": b"Upload name > ",
         "transfer-size": b"Upload size > ",
     }
     for name, prompt in prompts.items():
         put(local, f"{prefix}/menus/{name}.txt", prompt)
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi"]
-    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
-                        menu=True, language="en", zhelper=helper, options=options)) as server, \
-            closing(Client(server.port)) as admin, closing(Client(server.port)) as member, \
-            closing(Client(server.port)) as raw:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                vault=vault,
+                telnet=True,
+                menu=True,
+                language="en",
+                zhelper=helper,
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as admin,
+        closing(Client(server.port)) as member,
+        closing(Client(server.port)) as raw,
+    ):
         for client, name in ((admin, "sysmenu"), (member, "viewer")):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
@@ -738,7 +1137,9 @@ def check_admin_display(root):
         admin.cmd("SHUTDOWN CANCEL", b"Shutdown cleared\r\n")
         admin.until()
         denied = member.cmd("CONNECTIONS")
-        assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, denied
+        assert b"Administrator privileges are required." in denied and b"Circuit " not in denied, (
+            denied
+        )
         raw.until()
         raw.cmd("RAW", b"RAW\r\n")
         raw.cmd("LOGIN sysmenu", b"PASSWORD\r\n")
@@ -755,10 +1156,15 @@ def check_admin_display(root):
         assert b"Local board saved" in admin.cmd("FILEBOARDNAME -|Literal ${USER_NAME}")
         settings = admin.cmd("FILEBOARDINFO -")
         assert b"Local board -: all member\r\n" in settings, settings
-        assert b"Name Literal ${USER_NAME}\r\n" in settings and b"Local board order 7, keep 13" in settings, settings
+        assert (
+            b"Name Literal ${USER_NAME}\r\n" in settings
+            and b"Local board order 7, keep 13" in settings
+        ), settings
         setting = raw.cmd("FILEBOARDINFO -", b"END FILEBOARD\r\n")
         assert b"FILEBOARDSETTING -|all|member\r\n" in setting
-        assert b"OPTIONS BOARD 7 13 PASSWORD OFF" in setting and b"Local board " not in setting, setting
+        assert b"OPTIONS BOARD 7 13 PASSWORD OFF" in setting and b"Local board " not in setting, (
+            setting
+        )
         password_screen = admin.cmd("FILEBOARDPASS -", b"Choose a vault password\r\n")
         assert b"\x1b[2J" not in password_screen
         admin.cmd("/CANCEL")
@@ -814,9 +1220,22 @@ def check_admin_display(root):
         transfer = admin.cmd("ZUPLOAD", b"Local transfer ready\r\n")
         assert b"\x1b[2J" not in transfer, transfer
 
-    with closing(Server(runtime, board, members=members, admins=admins, vault=vault, telnet=True,
-                        menu=True, language="ja", options=["--display-dir", str(defaults)])) as server, \
-            closing(Client(server.port)) as admin:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                vault=vault,
+                telnet=True,
+                menu=True,
+                language="ja",
+                options=["--display-dir", str(defaults)],
+            )
+        ) as server,
+        closing(Client(server.port)) as admin,
+    ):
         admin.until()
         admin.cmd("LOGIN sysmenu", b"> ")
         admin.cmd(password)
@@ -825,8 +1244,6 @@ def check_admin_display(root):
         assert "保管庫".encode() in vault_menu, vault_menu
         menu = admin.cmd("B", b" > ")
         assert "BATCH 1:追加".encode() in menu, menu
-
-
 
 
 def check_themes_and_submenus(root):
@@ -844,43 +1261,96 @@ def check_themes_and_submenus(root):
     put(local, "themes/default/palette.txt", "TITLE=35\n")
     put(local, "themes/contrast/palette.txt", "TITLE=92\n")
     put(local, "languages.txt", "de-AT\n")
-    put(local, "common/de/messages.txt",
+    put(
+        local,
+        "common/de/messages.txt",
         "LANGUAGE_CHANGED=Locale ${LANGUAGE}\nLANGUAGE_SAVED=Saved locale ${SAVED_LANGUAGE}\n"
-        "ERROR_ADMIN=Administrator access denied by Core\nTHEME_SELECTED=Palette ${THEME}\n")
-    put(local, "ui/rtbbs/en/menus/main.txt", "@STYLE TITLE@Styled main@RESET@ @FG:RED@Literal red@RESET@\n")
-    put(local, "ui/rtbbs/de/menus/main.txt", "@STYLE TITLE@Deutsches Menue@RESET@ @FG:RED@Literal red@RESET@\n")
+        "ERROR_ADMIN=Administrator access denied by Core\nTHEME_SELECTED=Palette ${THEME}\n",
+    )
+    put(
+        local,
+        "ui/rtbbs/en/menus/main.txt",
+        "@STYLE TITLE@Styled main@RESET@ @FG:RED@Literal red@RESET@\n",
+    )
+    put(
+        local,
+        "ui/rtbbs/de/menus/main.txt",
+        "@STYLE TITLE@Deutsches Menue@RESET@ @FG:RED@Literal red@RESET@\n",
+    )
     for topic in ("members", "boards", "storage"):
         put(local, f"ui/rtbbs/en/help/admin-{topic}.txt", f"Operator help {topic}\n")
     put(local, "ui/wani-bbs/en/help/traversal.txt", "Local traversal instructions\n")
     put(local, "ui/wani-bbs/en/help/topic.txt", "Local topic help\n")
     put(local, "ui/wani-bbs/en/menus/topic-text.txt", "Local topic text> ")
     put(local, "ui/wani-bbs/en/lists/topic-row.txt", "Notice ${ITEM_ID}: ${ROW_AUTHOR}\n")
-    put(local, "ui/vs/en/reader/article-header.txt", "Article fixture #${ITEM_ID} by ${ROW_AUTHOR}\n")
+    put(
+        local,
+        "ui/vs/en/reader/article-header.txt",
+        "Article fixture #${ITEM_ID} by ${ROW_AUTHOR}\n",
+    )
     put(local, "ui/vs/en/notices/news-pointer.txt", "Pointer fixture ${SEQUENCE_AT}\n")
-    put(local, "ui/vs/en/menus/news-reader.txt",
+    put(
+        local,
+        "ui/vs/en/menus/news-reader.txt",
         "Local news @IF NEWS_SELECT_BOARD@board@ELSE@reader@ENDIF@\n"
-        "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@")
-    put(local, "ui/vs/en/notices/scan-start.txt",
-        "@IF SCAN_AUTOMATIC@Continuous@ELSE@Manual@ENDIF@ fixture: ${CURRENT_BOARD}\n")
-    put(local, "ui/vs/en/menus/news-order.txt",
-        "@IF IS_RELATED@Related news@ELSE@Numbered news@ENDIF@\n")
-    put(local, "ui/mmm/en/menus/management.txt",
-        "Local management\n@IF IS_ADMIN@Local member administration\n@ENDIF@")
-    put(local, "ui/vs/en/menus/news-pointer.txt",
-        "Local pointer @IF READ_HAS_SCOPE@#${READ_SCOPE_BOARD}@ELSE@all boards@ENDIF@\n")
-    for resource, prompt in (("read-start-prompt", "Local read ID> "),
-                             ("reader-prompt", "Local article> "),
-                             ("editor-prompt", "Local editor> "),
-                             ("editor-confirm-prompt", "Local submit> ")):
+        "@IF NEWS_CAN_RESPOND@Local response options\n@ENDIF@",
+    )
+    put(
+        local,
+        "ui/vs/en/notices/scan-start.txt",
+        "@IF SCAN_AUTOMATIC@Continuous@ELSE@Manual@ENDIF@ fixture: ${CURRENT_BOARD}\n",
+    )
+    put(
+        local,
+        "ui/vs/en/menus/news-order.txt",
+        "@IF IS_RELATED@Related news@ELSE@Numbered news@ENDIF@\n",
+    )
+    put(
+        local,
+        "ui/mmm/en/menus/management.txt",
+        "Local management\n@IF IS_ADMIN@Local member administration\n@ENDIF@",
+    )
+    put(
+        local,
+        "ui/vs/en/menus/news-pointer.txt",
+        "Local pointer @IF READ_HAS_SCOPE@#${READ_SCOPE_BOARD}@ELSE@all boards@ENDIF@\n",
+    )
+    for resource, prompt in (
+        ("read-start-prompt", "Local read ID> "),
+        ("reader-prompt", "Local article> "),
+        ("editor-prompt", "Local editor> "),
+        ("editor-confirm-prompt", "Local submit> "),
+    ):
         put(local, f"ui/vs/en/menus/{resource}.txt", prompt)
     put(local, "ui/vs/en/menus/editor.txt", "Local editor commands\n")
     put(local, "ui/vs/en/menus/editor-confirm.txt", "Local edit confirmation\n")
     base = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    options = [*base, "--display-ansi", "--display-theme", "contrast", "--ui-policy", "MEMBERS",
-               "--ui-allow", "rtbbs,mmm,wani-bbs,vs"]
-    with closing(Server(runtime, notes, members=members, admins=admins, menu=True,
-                        telnet=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as admin, closing(Client(server.port)) as reader:
+    options = [
+        *base,
+        "--display-ansi",
+        "--display-theme",
+        "contrast",
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mmm,wani-bbs,vs",
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                notes,
+                members=members,
+                admins=admins,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as admin,
+        closing(Client(server.port)) as reader,
+    ):
         for client, name in ((admin, "operator"), (reader, "reader")):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
@@ -908,12 +1378,16 @@ def check_themes_and_submenus(root):
         admin.cmd("UI mmm", b"UI preference saved.")
         admin.until(b"MAIN>> ")
         admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
-        assert b"Local management" in admin_view and b"Local member administration" in admin_view, admin_view
+        assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
+            admin_view
+        )
         admin.cmd(".", b"MAIN>> ")
         reader.cmd("UI mmm", b"UI preference saved.")
         reader.until(b"MAIN>> ")
         denied = reader.cmd("LN MANAGE", b"MAIN>> ")
-        assert b"Local management" not in denied and b"Local member administration" not in denied, denied
+        assert b"Local management" not in denied and b"Local member administration" not in denied, (
+            denied
+        )
 
         admin.cmd("UI wani-bbs", b"UI preference saved.")
         wani = b"/> "
@@ -924,7 +1398,9 @@ def check_themes_and_submenus(root):
         admin.cmd("topic -w", b"Local topic text> ")
         admin.cmd("THEME monochrome", wani)
         display = admin.cmd("topic all", wani)
-        assert b"Notice " in display and b"operator" in display and b"THEME monochrome" in display, display
+        assert (
+            b"Notice " in display and b"operator" in display and b"THEME monochrome" in display
+        ), display
         assert b"THEME contrast" in admin.cmd("THEME", wani)
 
         admin.cmd("UI vs", b"UI preference saved.")
@@ -934,11 +1410,17 @@ def check_themes_and_submenus(root):
         time.sleep(1)
         start = admin.cmd("N", b"News board> ")
         assert b"Manual fixture: " in start, start
-        assert b"Local news board" in start and b"Numbered news" in start and b"Local response options" not in start, start
+        assert (
+            b"Local news board" in start
+            and b"Numbered news" in start
+            and b"Local response options" not in start
+        ), start
         opened = admin.cmd("", b"News> ")
         assert b"Article fixture #1 by " in opened and b"News body" in opened, opened
         help_screen = admin.cmd("H", b"News> ")
-        assert b"Local news reader" in help_screen and b"Local response options" in help_screen, help_screen
+        assert b"Local news reader" in help_screen and b"Local response options" in help_screen, (
+            help_screen
+        )
         admin.cmd("Q", main)
         assert b"Local pointer all boards" in admin.cmd("P", b"Pointer> ")
         assert b"Pointer fixture " in admin.cmd("#", b"Pointer> ")
@@ -965,7 +1447,9 @@ def check_themes_and_submenus(root):
     assert invalid.returncode == 2 and b"palette.txt:2: duplicate" in invalid.stderr, invalid
     put(local, "themes/contrast/palette.txt", "TITLE=52\n")
     invalid = validate(base)
-    assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, invalid
+    assert invalid.returncode == 2 and b"palette.txt:1: expected foreground" in invalid.stderr, (
+        invalid
+    )
 
 
 def check_saved_theme(root):
@@ -990,8 +1474,17 @@ def check_saved_theme(root):
             raise
 
     def start():
-        return closing(Server(runtime, notes, members=members, menu=True, telnet=True,
-                              language="en", options=options))
+        return closing(
+            Server(
+                runtime,
+                notes,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        )
 
     with start() as server:
         with closing(Client(server.port)) as guest:
@@ -1020,13 +1513,19 @@ def check_transfer_notices(root):
     vaultctl = Path(runtime).with_name("vaultctl")
     subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
     password = "display-transfer-test-5527"
-    with closing(Server(runtime, notes, members=members)) as server, closing(Raw(server.port)) as client:
+    with (
+        closing(Server(runtime, notes, members=members)) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "notices", create=True, password=password)
 
     # Exercise the actual runtime control and Telnet boundaries with synthetic receipts.
     # Byte-for-byte file transfers and real resume state are tested by test-zmodem.
     helper = root / "helper"
-    put(root, helper.name, r"""#!/bin/sh
+    put(
+        root,
+        helper.name,
+        r"""#!/bin/sh
 case "$1" in
 receive-resume)
     case "$4" in
@@ -1056,7 +1555,8 @@ send-pfile-bin)
     printf 'DONE OK 0 6\n' >&3 ;;
 *) printf 'DONE FAIL\n' >&3 ;;
 esac
-""")
+""",
+    )
     helper.chmod(0o700)
 
     local = root / "local"
@@ -1076,26 +1576,51 @@ esac
     }
     for name, template in resources.items():
         put(local, f"ui/rtbbs/en/notices/{name}.txt", template)
-    put(local, "ui/mmm/en/notices/transfer-personal-received.txt", resources["transfer-personal-received"])
+    put(
+        local,
+        "ui/mmm/en/notices/transfer-personal-received.txt",
+        resources["transfer-personal-received"],
+    )
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi"]
-    with closing(Server(runtime, notes, members=members, vault=vault, zhelper=helper, telnet=True,
-                        menu=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as client:
-        server.expected_errors = ["ZMODEM failure: " + reason for reason in ("NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT")]
+    with (
+        closing(
+            Server(
+                runtime,
+                notes,
+                members=members,
+                vault=vault,
+                zhelper=helper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
+        server.expected_errors = [
+            "ZMODEM failure: " + reason
+            for reason in ("NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT")
+        ]
         server.expected_errors.append("ZMODEM recovery: fixture")
         client.until()
         client.cmd("LOGIN notices", b"> ")
         client.cmd(password)
         client.cmd("ZUPLOAD complete", b"1 GiB.\r\n")
         screen = client.until()
-        assert (b"FIXTURE-WIRE-DRAINED\r\nPublish 2147483648/4294967296 at 50%\r\n"
-                b"Published 41 bytes=4294967296\r\n") in screen, screen
+        assert (
+            b"FIXTURE-WIRE-DRAINED\r\nPublish 2147483648/4294967296 at 50%\r\n"
+            b"Published 41 bytes=4294967296\r\n"
+        ) in screen, screen
         assert b"\x1b[2J" not in screen, screen
         for result in ("missing", "mismatch", "receiver", "timeout"):
             client.cmd(f"ZRESUME -|{result}", b"1 GiB.\r\n")
             screen = client.until()
             assert f"Resume fixture {result}\r\n".encode() in screen, screen
-        for reason, expected in (("unknown", b"Publication uncertain fixture"), ("failed", b"Unconfirmed fixture")):
+        for reason, expected in (
+            ("unknown", b"Publication uncertain fixture"),
+            ("failed", b"Unconfirmed fixture"),
+        ):
             client.cmd(f"ZUPLOAD {reason}", b"1 GiB.\r\n")
             assert expected in client.until()
         client.cmd("PROTOCOL XMODEM")
@@ -1108,10 +1633,30 @@ esac
         legacy = client.cmd("BATCH invalid", b"Maximum 16 files.\r\n")
         assert b"Local batch guidance" not in legacy, legacy
 
-    with closing(Server(runtime, notes, members=members, vault=vault, zhelper=helper, telnet=True,
-                        menu=True, language="en",
-                        options=[*options, "--ui-policy", "FIXED", "--ui-default", "mmm", "--ui-allow", "mmm"])) as server, \
-            closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                notes,
+                members=members,
+                vault=vault,
+                zhelper=helper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=[
+                    *options,
+                    "--ui-policy",
+                    "FIXED",
+                    "--ui-default",
+                    "mmm",
+                    "--ui-allow",
+                    "mmm",
+                ],
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until(b"LOGIN>> ")
         client.cmd("LOGIN notices", b"Password> ")
         main = b"MAIN>> "
@@ -1137,13 +1682,38 @@ def check_incoming_telegram(root):
         for name in ("alice", "bob"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True)
-    put(local, "ui/erika-k/en/notices/incoming-telegram.txt",
-        "Delivery #${PEER_CONNECTION:02} from ${PEER_NAME}: ${TELEGRAM_TEXT}@BELL@\n")
-    options = ["--ui-policy", "FIXED", "--ui-default", "erika-k", "--ui-allow", "erika-k",
-               "--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
-                        language="en", options=options)) as server, \
-            closing(Client(server.port)) as alice, closing(Client(server.port)) as bob:
+    put(
+        local,
+        "ui/erika-k/en/notices/incoming-telegram.txt",
+        "Delivery #${PEER_CONNECTION:02} from ${PEER_NAME}: ${TELEGRAM_TEXT}@BELL@\n",
+    )
+    options = [
+        "--ui-policy",
+        "FIXED",
+        "--ui-default",
+        "erika-k",
+        "--ui-allow",
+        "erika-k",
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as alice,
+        closing(Client(server.port)) as bob,
+    ):
         login(alice, "alice")
         login(bob, "bob")
         dest = peer_id(alice.cmd("4", CALL), "bob")
@@ -1158,7 +1728,7 @@ def check_incoming_telegram(root):
             assert received.count(b"\a") == len(bell), received
             bob.until(CALL)
             if not bell:
-                time.sleep(.5)
+                time.sleep(0.5)
 
 
 def check_connection_lists(root):
@@ -1193,22 +1763,53 @@ def check_connection_lists(root):
     put(local, "ui/erika-k/en/menus/chat.txt", "Local chat room 0\n")
     put(local, "common/en/chat/speech.txt", "Spoke ${PEER_NAME}: ${TELEGRAM_TEXT}\n")
     put(local, "common/en/lists/online-row.txt", "Shared online ${PEER_LOGIN}\n")
-    put(local, "ui/big-model/en/lists/peer-row.txt",
-        "@IF PEER_ACCEPTS_TELEGRAM@Task ${PEER_NUMBER}@ELSE@Closed@ENDIF@ ${PEER_LOGIN}\n")
+    put(
+        local,
+        "ui/big-model/en/lists/peer-row.txt",
+        "@IF PEER_ACCEPTS_TELEGRAM@Task ${PEER_NUMBER}@ELSE@Closed@ENDIF@ ${PEER_LOGIN}\n",
+    )
     for profile in ("vs", "net-cock"):
-        put(local, f"ui/{profile}/en/lists/peer-row.txt",
-            "Station ${PEER_CONNECTION} ${PEER_LOGIN}@IF PEER_ACCEPTS_TELEGRAM@@ELSE@ refused@ENDIF@\n")
-    put(local, "ui/erika-k/en/lists/peer-row.txt", "Line ${PEER_CONNECTION} ${PEER_LOGIN} ${PEER_MEMO}\n")
+        put(
+            local,
+            f"ui/{profile}/en/lists/peer-row.txt",
+            "Station ${PEER_CONNECTION} ${PEER_LOGIN}@IF PEER_ACCEPTS_TELEGRAM@@ELSE@ refused@ENDIF@\n",
+        )
+    put(
+        local,
+        "ui/erika-k/en/lists/peer-row.txt",
+        "Line ${PEER_CONNECTION} ${PEER_LOGIN} ${PEER_MEMO}\n",
+    )
     put(local, "ui/erika-k/en/menus/telegram.txt", "Local telegram menu\n")
     put(local, "ui/erika-k/en/menus/chat-room.txt", "Local room picker\n")
     put(local, "ui/erika-k/en/menus/chat-room-prompt.txt", "Local room> ")
     put(local, "ui/ktbbs/en/menus/telegram-recipient.txt", "Local connection number> ")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
-               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm,ktbbs,big-model,vs,net-cock,erika-k"]
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--display-ansi",
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mmm,ktbbs,big-model,vs,net-cock,erika-k",
+    ]
     with ExitStack() as stack:
-        server = stack.enter_context(closing(Server(runtime, board, members=members, telnet=True,
-                                                   menu=True, language="en", options=options)))
+        server = stack.enter_context(
+            closing(
+                Server(
+                    runtime,
+                    board,
+                    members=members,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=options,
+                )
+            )
+        )
         peers = {}
+
         def peer(name):
             client = stack.enter_context(closing(Client(server.port)))
             hello = client.until()
@@ -1217,6 +1818,7 @@ def check_connection_lists(root):
             client.cmd("LOGIN " + name, b"PASSWORD\r\n")
             client.cmd(password, f"LOGGED IN {name}\r\n".encode())
             return client
+
         refusing = peer("refusing")
         refusing.cmd("CHAT", b"CHAT OPEN\r\n")
         status = refusing.cmd("/TALK OFF", b"CHAT END\r\n")
@@ -1234,7 +1836,9 @@ def check_connection_lists(root):
         assert b"RT version Liner notes " in viewer.cmd("V")
         online = viewer.cmd("ONLINE")
         assert f"Online {receiver}: ".encode() + memo in online and b"\x1b" not in online, online
-        assert online.count(b"Online peer") == len(extras) and b"Online roster finished" in online, online
+        assert (
+            online.count(b"Online peer") == len(extras) and b"Online roster finished" in online
+        ), online
         raw = ready.cmd("ONLINE", b"CHAT END\r\n")
         assert b"CHAT WHO " in raw and memo in raw and b"Online roster finished" not in raw, raw
         entry = viewer.cmd("CHAT", b"Local chat> ")
@@ -1258,6 +1862,7 @@ def check_connection_lists(root):
         def ui(profile, prompt):
             viewer.cmd("UI " + profile, b"UI preference saved.")
             viewer.until(prompt)
+
         ui("ktbbs", b"MAIN> ")
         viewer.cmd("T", b"Local connection number> ")
         viewer.cmd("0", b"MAIN> ")
@@ -1271,7 +1876,7 @@ def check_connection_lists(root):
             assert paired == (width == 80) and b"/wire ID TEXT" in entry, entry
             assert all(cell_count(line.decode("utf-8")) <= width for line in commands), entry
             if width == 80:
-                time.sleep(.55)  # TALK and room speech share the sender interval.
+                time.sleep(0.55)  # TALK and room speech share the sender interval.
                 payload = b"@BOLD@ ${PEER_NAME}"
                 said = viewer.cmd(payload, b"CHAT>> ")
                 assert b"Spoke viewer: " + payload in said, said
@@ -1284,7 +1889,7 @@ def check_connection_lists(root):
         viewer.cmd("1", b"Local telegram> ")
         assert b"Telegram exceeds limit fixture" in viewer.cmd("X" * 22, b"Local telegram> ")
         # The same connection keeps its chat send interval across UI switches.
-        time.sleep(.55)
+        time.sleep(0.55)
         viewer.cmd("roster delivery", b"BIG> ")
         ready.until(b"CHAT PRIVATE FROM ")
         assert b"roster delivery" in ready.until(b"\r\n")
@@ -1320,41 +1925,78 @@ def check_connection_lists(root):
 def check_auth_resources(root):
     board, members = root / "notes", root / "members"
     password = "render-auth-test-only-7218"
-    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as raw:
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as raw,
+    ):
         auth(raw, "member", create=True, password=password)
 
     local = root / "local"
-    put(local, "ui/rtbbs/en/prompts/rt-location.txt",
-        "Local location ${PROMPT_AREA} [@IF HAS_PROMPT_USER@${PROMPT_USER}@ELSE@guest@ENDIF@] > ")
-    put(local, "ui/rtbbs/en/menus/password-prompt.txt",
-        "@CLEAR@@BOLD@Local password ${USER_NAME}/${CONNECTION_NO}> @RESET@")
+    put(
+        local,
+        "ui/rtbbs/en/prompts/rt-location.txt",
+        "Local location ${PROMPT_AREA} [@IF HAS_PROMPT_USER@${PROMPT_USER}@ELSE@guest@ENDIF@] > ",
+    )
+    put(
+        local,
+        "ui/rtbbs/en/menus/password-prompt.txt",
+        "@CLEAR@@BOLD@Local password ${USER_NAME}/${CONNECTION_NO}> @RESET@",
+    )
     put(local, "ui/rtbbs/en/notices/password-enter.txt", "Local password instructions\n")
     put(local, "ui/rtbbs/en/notices/password-current.txt", "Local current-password instructions\n")
     put(local, "ui/rtbbs/en/notices/password-new.txt", "Local new-password instructions\n")
     put(local, "ui/rtbbs/en/notices/input-cancelled.txt", "Local cancellation notice\n")
     put(local, "ui/rtbbs/en/prompts/registration-field.txt", "Apply [${ITEM_TITLE}]> ")
-    put(local, "ui/rtbbs/en/menus/settings-summary.txt",
-        "Settings fixture ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS} / ${TRANSFER_PROTOCOL}\n")
+    put(
+        local,
+        "ui/rtbbs/en/menus/settings-summary.txt",
+        "Settings fixture ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS} / ${TRANSFER_PROTOCOL}\n",
+    )
     put(local, "ui/mmm/en/menus/password-prompt.txt", "Local MMM password> ")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--display-ansi",
-               "--ui-policy", "ALL", "--ui-allow", "rtbbs,mmm"]
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--display-ansi",
+        "--ui-policy",
+        "ALL",
+        "--ui-allow",
+        "rtbbs,mmm",
+    ]
     prompt = b"Local password /0> "
-    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
-                        language="en", options=options)) as server, \
-            closing(Client(server.port)) as client, closing(Client(server.port)) as raw, \
-            closing(Client(server.port)) as mmm:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+        closing(Client(server.port)) as raw,
+        closing(Client(server.port)) as mmm,
+    ):
         assert b"Local location MAIN [guest] > " in client.until()
         entry = client.cmd("LOGIN member", prompt)
         assert b"Local password instructions" in entry and b"\x1b[" not in entry, entry
         signed_in = client.cmd(password)
-        assert b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in, signed_in
+        assert (
+            b"Local location MAIN [member] > " in signed_in and password.encode() not in signed_in
+        ), signed_in
         client.cmd("I")
         resize(client, 60, 24)
         assert b"Settings fixture en 60x24 / " in client.cmd("D")
         client.cmd("MENU")
         time.sleep(1.05)  # The existing credential throttle applies after login.
         current = client.cmd("PASSWD", prompt)
-        assert b"Local current-password instructions" in current and b"member/0" not in current, current
+        assert b"Local current-password instructions" in current and b"member/0" not in current, (
+            current
+        )
         new = client.cmd(password, prompt)
         assert b"Local new-password instructions" in new and b"\x1b[" not in new, new
         assert b"Local cancellation notice" in client.cmd("/CANCEL")
@@ -1371,10 +2013,23 @@ def check_auth_resources(root):
         mmm.cmd("login member", b"Local MMM password> ")
         assert password.encode() not in mmm.cmd(password, b"MAIN>> ")
 
-
-    form = [*options, "--registration", "approval", "--id-mode", "auto", "--registration-form", "detailed"]
-    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
-                        language="en", options=form)) as server, closing(Client(server.port)) as applicant:
+    form = [
+        *options,
+        "--registration",
+        "approval",
+        "--id-mode",
+        "auto",
+        "--registration-form",
+        "detailed",
+    ]
+    with (
+        closing(
+            Server(
+                runtime, board, members=members, menu=True, telnet=True, language="en", options=form
+            )
+        ) as server,
+        closing(Client(server.port)) as applicant,
+    ):
         applicant.until()
         applicant.cmd("REGISTER", b"Apply [REALNAME]> ")
         applicant.cmd("", b"Apply [KANA]> ")
@@ -1397,8 +2052,14 @@ def check_menu_recovery(root):
 
     put(old_menus, "en.txt", "Site main menu\n")
     put(old_menus, "ja.txt", "Site main menu\n")
-    with closing(Server(runtime, root / "notes", menu=True, telnet=True, language="en",
-                        menu_dir=old_menus)) as server, closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime, root / "notes", menu=True, telnet=True, language="en", menu_dir=old_menus
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         assert b"Site main menu" in client.until()
         assert b"INSTALL Settings" in client.cmd("I")
 
@@ -1407,8 +2068,19 @@ def check_menu_recovery(root):
     previous = Path.cwd()
     try:
         os.chdir(work)
-        with closing(Server(runtime, root / "notes", menu=True, telnet=True, language="en",
-                            menu_dir=old_menus)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(
+                    runtime,
+                    root / "notes",
+                    menu=True,
+                    telnet=True,
+                    language="en",
+                    menu_dir=old_menus,
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             assert b"Site main menu" in client.until()
             settings = client.cmd("I")
             assert b"Language, paging and preferences" in settings, settings
@@ -1420,14 +2092,28 @@ def check_charset_resources(root):
     local = root / "local"
     put(local, "common/en/menus/charset-help.txt", "Active codec: ${CHARSET_NAME}\n")
     put(local, "common/en/menus/charset-list.txt", "Codecs: ${CHARSET_LIST}\n")
-    put(local, "common/en/messages.txt",
+    put(
+        local,
+        "common/en/messages.txt",
         "GUIDE_CHARSET_INVALID=Codec rejected\nGUIDE_CHARSET_LOGIN=Sign in to save\n"
         "GUIDE_CHARSET_SELECTED=Using ${CHARSET_NAME}\nGUIDE_CHARSET_SAVED=Codec saved\n"
-        "GUIDE_CHARSET_RESET=Codec preference cleared\n")
+        "GUIDE_CHARSET_RESET=Codec preference cleared\n",
+    )
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with closing(Server(runtime, root / "board", members=root / "members",
-                        menu=True, telnet=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                root / "board",
+                members=root / "members",
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         assert b"Active codec: UTF-8" in client.cmd("CHARSET")
         assert b"Codecs: UTF-8" in client.cmd("CHARSET LIST")
@@ -1445,10 +2131,13 @@ def check_rtbbs_reply_resources(root):
         site, board, members = (root / lang / name for name in ("site", "board", "members"))
         prefix = f"ui/rtbbs/{lang}"
         put(site, prefix + "/errors.txt", f"GUIDE_RT_ERR_WAIT=Wait range {lang}\n")
-        put(site, prefix + "/messages.txt",
+        put(
+            site,
+            prefix + "/messages.txt",
             f"ERROR_ADMIN=Operator required {lang}\n"
             f"GUIDE_RT_RESULT_PAGER_SIZE=Resized {lang}\n"
-            f"GUIDE_RT_RESULT_AUTHOR_CHANGED=New owner ${{ROW_PARENT_ID}} / article ${{ITEM_ID}} {lang}\n")
+            f"GUIDE_RT_RESULT_AUTHOR_CHANGED=New owner ${{ROW_PARENT_ID}} / article ${{ITEM_ID}} {lang}\n",
+        )
         with closing(Server(runtime, board, members=members)) as seed:
             for name in ("operator", "reader"):
                 with closing(Raw(seed.port)) as raw:
@@ -1457,8 +2146,18 @@ def check_rtbbs_reply_resources(root):
                         article = post(raw, "Authorship", "Original text.")
         put(root / lang, "admins", "1\n")
         options = ["--display-local-dir", str(site)]
-        with closing(Server(runtime, board, members=members, admins=root / lang / "admins",
-                            language=lang, menu=True, telnet=True, options=options)) as server:
+        with closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=root / lang / "admins",
+                language=lang,
+                menu=True,
+                telnet=True,
+                options=options,
+            )
+        ) as server:
             for name in ("operator", "reader"):
                 with closing(Client(server.port)) as client:
                     client.until()
@@ -1471,7 +2170,9 @@ def check_rtbbs_reply_resources(root):
                     if name == "operator":
                         assert marker in result, result
                     else:
-                        assert f"Operator required {lang}".encode() in result and marker not in result, result
+                        assert (
+                            f"Operator required {lang}".encode() in result and marker not in result
+                        ), result
             with closing(Client(server.port)) as raw:
                 raw.until()
                 raw.cmd("RAW", b"RAW\r\n")
@@ -1493,38 +2194,58 @@ def check_rtbbs_three_notices(root):
             for name in ("operator", "reader", "delegate"):
                 with closing(Raw(server.port)) as member:
                     auth(member, name, create=True)
-        with closing(Server(runtime, board, members=members, admins=admins)) as seed, \
-                closing(Raw(seed.port)) as admin:
+        with (
+            closing(Server(runtime, board, members=members, admins=admins)) as seed,
+            closing(Raw(seed.port)) as admin,
+        ):
             auth(admin, "operator")
             admin.send(b"SIGOP 1 3\n")
             admin.expect(b"SIGOP SET 1 3")
         directory = f"ui/rtbbs/{lang}"
         put(local, directory + "/menus/login-admin.txt", f"Operator commands {lang}\n")
-        put(local, directory + "/messages.txt", f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
+        put(
+            local,
+            directory + "/messages.txt",
+            f"GUIDE_RT_HELP_CLOSED=Closed {lang}\n"
             f"GUIDE_RT_SIGOP_HELP_LINK=Delegated help {lang}\n"
             f"GUIDE_RT_SYSOP_MAIL_NO_DRAFT=Cannot save {lang}\n"
             f"GUIDE_RT_LOGIN_UNREAD=Boards ${{UNREAD_BOARDS}} articles ${{NOTICE_COUNT}} {lang}\n"
             f"GUIDE_RT_MAIL_NOTICE=Mailbox ${{NOTICE_COUNT}} {lang}\n"
             f"GUIDE_RT_SYSOP_MAIL_EDIT=Writing {lang}\n"
             f"GUIDE_RT_SYSOP_MAIL_SENT=Sent {lang}\n"
-            f"GUIDE_RT_SYSOP_MAIL_RATE=Please wait {lang}\n")
+            f"GUIDE_RT_SYSOP_MAIL_RATE=Please wait {lang}\n",
+        )
         put(local, directory + "/menus/editor-body-prompt.txt", "Body fixture> ")
         put(local, directory + "/menus/article-more.txt", "Continue fixture> ")
         put(local, directory + "/help/read.txt", "Read fixture\n" * 24)
-        with closing(Server(runtime, board, members=members, admins=admins, menu=True,
-                            telnet=True, language=lang, options=options)) as server:
+        with closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                menu=True,
+                telnet=True,
+                language=lang,
+                options=options,
+            )
+        ) as server:
             for name in ("operator", "reader", "delegate"):
                 with closing(Client(server.port)) as client:
                     marker = f"Operator commands {lang}".encode()
                     assert marker not in client.until()
                     client.cmd("LOGIN " + name, b"> ")
                     login = client.cmd(PASSWORD)
-                    assert name.encode() in login and ((marker in login) == (name == "operator")), login
+                    assert name.encode() in login and ((marker in login) == (name == "operator")), (
+                        login
+                    )
                     assert f"Boards 0 articles 0 {lang}".encode() in login, login
                     assert f"Mailbox 0 {lang}".encode() in login, login
                     client.cmd("PAGER OFF")
                     help_index = client.cmd("HELP")
-                    assert (f"Delegated help {lang}".encode() in help_index) == (name in ("operator", "delegate")), help_index
+                    assert (f"Delegated help {lang}".encode() in help_index) == (
+                        name in ("operator", "delegate")
+                    ), help_index
                     if name != "reader":
                         continue
                     client.cmd("PAGER SIZE 80 7")
@@ -1542,7 +2263,9 @@ def check_rtbbs_three_notices(root):
                     client.until()
                     reply = client.cmd("SYSOPMAIL second")
                     assert f"Please wait {lang}".encode() in reply, reply
-    print("PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages")
+    print(
+        "PASS: RTBBS administrator login, HELP dismissal and SYSOPMAIL draft refusal in both languages"
+    )
 
 
 def check_call_and_vault_notices(root):
@@ -1550,22 +2273,51 @@ def check_call_and_vault_notices(root):
     put(root, "admins", "1\n")
     put(root, "payload", "Test payload\n")
     put(local, "ui/mash/en/messages.txt", "GUIDE_SYSOP_CALL_DEFAULT=Help at the desk\n")
-    put(local, "common/en/messages.txt", "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\n"
+    put(
+        local,
+        "common/en/messages.txt",
+        "GUIDE_FILE_REMOVED=Removed file #${ITEM_ID}\n"
         "GUIDE_FILE_BOARD_SETTINGS=Library ${VAULT_BOARD_PATH} [${VAULT_BOARD_READ}]\n"
-        "GUIDE_FILE_BOARD_OPTIONS=Order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n")
+        "GUIDE_FILE_BOARD_OPTIONS=Order ${VAULT_BOARD_ORDER}, keep ${VAULT_BOARD_KEEP}\n",
+    )
     vaultctl = Path(runtime).with_name("vaultctl")
-    for args in (("init", vault), ("board-set", vault, "-", "all", "member"),
-                 ("import", vault, root / "payload", "sample.txt", "fixture")):
+    for args in (
+        ("init", vault),
+        ("board-set", vault, "-", "all", "member"),
+        ("import", vault, root / "payload", "sample.txt", "fixture"),
+    ):
         subprocess.run([vaultctl, *args], check=True, capture_output=True)
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "caller"):
             with closing(Raw(server.port)) as member:
                 auth(member, name, create=True)
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
-               "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mash,ktbbs,erika-k"]
-    with closing(Server(runtime, board, members=members, admins=root / "admins", vault=vault,
-                        menu=True, telnet=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as operator, closing(Client(server.port)) as caller:
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mash,ktbbs,erika-k",
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=root / "admins",
+                vault=vault,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as operator,
+        closing(Client(server.port)) as caller,
+    ):
         for client, name in ((operator, "operator"), (caller, "caller")):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
@@ -1598,21 +2350,47 @@ def check_call_and_vault_notices(root):
 
 
 def check_admin_broadcasts(root):
-    local, board, members, admins = (root / name for name in ("local", "board", "members", "admins"))
+    local, board, members, admins = (
+        root / name for name in ("local", "board", "members", "admins")
+    )
     put(root, "admins", "1\n")
-    put(local, "common/en/messages.txt",
+    put(
+        local,
+        "common/en/messages.txt",
         "GUIDE_ADMIN_NOTICE=Bulletin ${UI_NAME}: ${NOTICE_TEXT}\n"
         "GUIDE_SHUTDOWN_NOTICE=${NOTICE_TEXT} in ${NOTICE_SECONDS} seconds\n"
-        "GUIDE_SHUTDOWN_CANCELLED=Schedule cleared ${UI_NAME}\n")
+        "GUIDE_SHUTDOWN_CANCELLED=Schedule cleared ${UI_NAME}\n",
+    )
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "reader"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True)
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
-               "--ui-policy", "MEMBERS", "--ui-allow", ",".join(PROFILES)]
-    with closing(Server(runtime, board, members=members, admins=admins, menu=True,
-                        telnet=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as operator, closing(Client(server.port)) as reader:
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        ",".join(PROFILES),
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as operator,
+        closing(Client(server.port)) as reader,
+    ):
         for client, name in ((operator, "operator"), (reader, "reader")):
             client.until()
             client.cmd("LOGIN " + name, b"> ")
@@ -1627,20 +2405,37 @@ def check_admin_broadcasts(root):
             reader.until(b"maintenance in 90 seconds\r\n")
             operator.cmd("SHUTDOWN CANCEL")
             reader.until(f"Schedule cleared {name}\r\n".encode())
-    print("PASS: authorized broadcasts, scheduled shutdown and cancellation across ten terminal UIs")
+    print(
+        "PASS: authorized broadcasts, scheduled shutdown and cancellation across ten terminal UIs"
+    )
 
 
 def check_charset_transport_notices(root):
     local = root / "local"
-    put(local, "common/en/messages.txt",
+    put(
+        local,
+        "common/en/messages.txt",
         "GUIDE_CHARSET_RESTORED=@BOLD@復元 ${CHARSET_NAME}@RESET@|${USER_NAME}|\n"
         "GUIDE_CHARSET_RESTORE_FAILED=復元失敗 ${CHARSET_NAME}\n"
-        "GUIDE_CHARSET_RETRY=再入力 ${CHARSET_NAME}|${USER_NAME}|\n")
+        "GUIDE_CHARSET_RETRY=再入力 ${CHARSET_NAME}|${USER_NAME}|\n",
+    )
 
     def start():
-        return Server(runtime, root / "board", members=root / "members", menu=True,
-                      telnet=True, language="en", options=["--display-dir", str(defaults),
-                      "--display-local-dir", str(local), "--display-ansi"])
+        return Server(
+            runtime,
+            root / "board",
+            members=root / "members",
+            menu=True,
+            telnet=True,
+            language="en",
+            options=[
+                "--display-dir",
+                str(defaults),
+                "--display-local-dir",
+                str(local),
+                "--display-ansi",
+            ],
+        )
 
     password = "codec-restore-test-8721"
     encodings = ("CP932", "Shift_JIS", "EUC-JP")
@@ -1685,8 +2480,13 @@ def check_charset_transport_notices(root):
     if unavailable:
         # Model a saved preference imported from a station with a different iconv.
         with closing(sqlite3.connect(root / "board.features.sqlite")) as db, db:
-            assert db.execute("UPDATE terminal_charsets SET encoding=? WHERE user=1",
-                              (encodings.index(unavailable) + 1,)).rowcount == 1
+            assert (
+                db.execute(
+                    "UPDATE terminal_charsets SET encoding=? WHERE user=1",
+                    (encodings.index(unavailable) + 1,),
+                ).rowcount
+                == 1
+            )
         with closing(start()) as server, closing(Client(server.port)) as client:
             client.until()
             client.cmd("LOGIN reader", b"> ")
@@ -1707,22 +2507,44 @@ def check_stock_settings_and_role_guides(root):
     for lang in ("ja", "en"):
         catalog = stock / f"common/{lang}/messages.txt"
         text = catalog.read_text(encoding="utf-8")
-        for key, value in (("THEME_LIST", "Color choices"), ("THEME_ERROR", "Unknown color"),
-                           ("LANGUAGE_LIST", "Locales ${LANGUAGE_LIST}")):
+        for key, value in (
+            ("THEME_LIST", "Color choices"),
+            ("THEME_ERROR", "Unknown color"),
+            ("LANGUAGE_LIST", "Locales ${LANGUAGE_LIST}"),
+        ):
             text, changes = re.subn(rf"^{key}=.*$", f"{key}={value} {lang}", text, flags=re.M)
             assert changes == 1, (key, lang)
         catalog.write_text(text, encoding="utf-8")
         board, members = root / ("board-" + lang), root / ("members-" + lang)
         options = ["--ui-policy", "ALL", "--ui-allow", ",".join(PROFILES)]
-        with closing(Server(str(installed), board, members=members, telnet=True, menu=True,
-                            language=lang, options=options)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(
+                    str(installed),
+                    board,
+                    members=members,
+                    telnet=True,
+                    menu=True,
+                    language=lang,
+                    options=options,
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             client.until()
             client.send(f"REGISTER visitor\r\n{PASSWORD}\r\n".encode())
             client.until()
             assert f"Locales ja en {lang}".encode() in client.cmd("LANG LIST")
             for name, prompt in zip(PROFILES, PROMPTS):
                 if name != "rtbbs":
-                    client.cmd(f"UI {name}", ("UIの希望設定を保存しました。" if lang == "ja" else "UI preference saved.").encode())
+                    client.cmd(
+                        f"UI {name}",
+                        (
+                            "UIの希望設定を保存しました。"
+                            if lang == "ja"
+                            else "UI preference saved."
+                        ).encode(),
+                    )
                     client.until(prompt)
                 assert f"Color choices {lang}".encode() in client.cmd("THEME LIST", prompt), name
                 assert f"Unknown color {lang}".encode() in client.cmd("THEME unknown", prompt), name
@@ -1747,8 +2569,18 @@ def check_stock_settings_and_role_guides(root):
         put(legacy, lang + ".txt", "Start ${USER_NAME}\n[ADMIN_MENU]\nFinish\n[ADMIN_MENU]\n")
     put(stock, "ui/rtbbs/en/menus/login-admin.txt", "Operator guide\n")
     put(stock, "ui/rtbbs/en/menus/sigop-hint.txt", "Moderator guide\n")
-    with closing(Server(str(installed), board, members=members, admins=admins, menu_dir=legacy,
-                        telnet=True, menu=True, language="en")) as server:
+    with closing(
+        Server(
+            str(installed),
+            board,
+            members=members,
+            admins=admins,
+            menu_dir=legacy,
+            telnet=True,
+            menu=True,
+            language="en",
+        )
+    ) as server:
         for name in ("operator", "delegate", "reader"):
             with closing(Client(server.port)) as client:
                 guest = client.until()
@@ -1787,8 +2619,20 @@ def check_installed_help_and_selector(root):
             put(stock, rt + "prompts/editor-next-line.txt", "Line ${ROW_NUMBER}: ")
             put(stock, rt + "menus/editor-body-prompt.txt", "Text> ")
             put(stock, f"ui/mmm/{lang}/panels/selector-key.txt", "(${ROW_NUMBER})")
-            with closing(Server(str(exe), board, members=members, menu=True, telnet=True,
-                                language=lang, options=options)) as server, closing(Client(server.port)) as client:
+            with (
+                closing(
+                    Server(
+                        str(exe),
+                        board,
+                        members=members,
+                        menu=True,
+                        telnet=True,
+                        language=lang,
+                        options=options,
+                    )
+                ) as server,
+                closing(Client(server.port)) as client,
+            ):
                 client.until()
                 assert f"Installed {lang} reading guide".encode() in client.cmd("HELP READ")
                 assert f"Installed {lang} topic index hint".encode() in client.cmd("HELP invalid")
@@ -1810,11 +2654,17 @@ def check_installed_help_and_selector(root):
                 assert re.search(rb"\| +\(2\) +mmm +\|", choices), choices
                 client.cmd("UI 1", b"] > ")
         (stock / "ui/rtbbs/en/help/read.txt").unlink()
-        with closing(Server(str(exe), board, members=members, menu=True, language="en",
-                            telnet=True)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(str(exe), board, members=members, menu=True, language="en", telnet=True)
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             client.until()
             reply = client.cmd("HELP READ")
-            assert b"menu file unavailable" in reply and b"RTBBS-style boards and reading" not in reply, reply
+            assert (
+                b"menu file unavailable" in reply and b"RTBBS-style boards and reading" not in reply
+            ), reply
     finally:
         os.chdir(previous)
 
@@ -1838,16 +2688,39 @@ def check_legacy_admin_reports(root):
             # Remove every fallback for the row, leaving a valid heading/footer.
             for row in stock.glob("**/lists/admin-connection-row.txt"):
                 row.unlink()
-            for file in ("reader/board-options.txt", "reader/board-settings.txt", "notices/member-rights.txt"):
+            for file in (
+                "reader/board-options.txt",
+                "reader/board-settings.txt",
+                "notices/member-rights.txt",
+            ):
                 (stock / directory / file).unlink()
         else:
-            put(stock, "common/en/lists/admin-connection-row.txt", "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN}\n")
-            put(stock, directory + "/reader/board-options.txt",
+            put(
+                stock,
+                "common/en/lists/admin-connection-row.txt",
+                "Circuit ${ADMIN_CONNECTION_ID} ${ADMIN_CONNECTION_LOGIN}\n",
+            )
+            put(
+                stock,
+                directory + "/reader/board-options.txt",
                 "Policy ${ITEM_ID}: ${BOARD_ORDER} ${BOARD_MAX_ARTICLES} ${BOARD_MAX_BYTES} ${BOARD_LOG_KEEP} "
-                "@IF BOARD_MENU@menu@ELSE@board@ENDIF@ @IF BOARD_PASSWORD_SET@locked@ELSE@open@ENDIF@\n")
-        with closing(Server(str(exe), board, members=members, admins=admins, menu=True,
-                            telnet=True, language="en")) as server, closing(Client(server.port)) as admin, \
-                closing(Client(server.port)) as reader:
+                "@IF BOARD_MENU@menu@ELSE@board@ENDIF@ @IF BOARD_PASSWORD_SET@locked@ELSE@open@ENDIF@\n",
+            )
+        with (
+            closing(
+                Server(
+                    str(exe),
+                    board,
+                    members=members,
+                    admins=admins,
+                    menu=True,
+                    telnet=True,
+                    language="en",
+                )
+            ) as server,
+            closing(Client(server.port)) as admin,
+            closing(Client(server.port)) as reader,
+        ):
             for client, name in ((admin, "operator"), (reader, "reader")):
                 client.until()
                 client.cmd("LOGIN " + name, b"> ")
@@ -1857,16 +2730,32 @@ def check_legacy_admin_reports(root):
             info = admin.cmd("BOARDINFO 1")
             rights = admin.cmd("RIGHTS 2")
             if missing:
-                assert all(notice in page for page in (report, policy, info, rights)), (report, policy, info, rights)
+                assert all(notice in page for page in (report, policy, info, rights)), (
+                    report,
+                    policy,
+                    info,
+                    rights,
+                )
                 assert b"All connections" not in report and b"CONNECTION " not in report, report
                 assert b"Board options:" not in policy and b"Member 2: level" not in rights
             else:
-                assert b"All connections" in report and b"Circuit " in report and b" reader" in report, report
-                assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), policy
-                assert b"ID|parent|read|write|title|description" in info and b"1|0|" in info and b"Member 2:" in rights, (info, rights)
+                assert (
+                    b"All connections" in report and b"Circuit " in report and b" reader" in report
+                ), report
+                assert re.search(rb"Policy 1: [0-9]+ [0-9]+ [0-9]+ [0-9]+ board open", policy), (
+                    policy
+                )
+                assert (
+                    b"ID|parent|read|write|title|description" in info
+                    and b"1|0|" in info
+                    and b"Member 2:" in rights
+                ), (info, rights)
             assert b"Circuit " not in reader.cmd("CONNECTIONS")
             assert b"Policy 1:" not in reader.cmd("BOARDOPTIONS 1")
-        with closing(Server(str(exe), board, members=members, admins=admins)) as server, closing(Raw(server.port)) as raw:
+        with (
+            closing(Server(str(exe), board, members=members, admins=admins)) as server,
+            closing(Raw(server.port)) as raw,
+        ):
             auth(raw, "operator")
             raw.send(b"BOARDOPTIONS 1\n")
             assert raw.line().startswith(b"BOARDOPTIONS 1 BOARD ORDER ")
@@ -1876,11 +2765,26 @@ def check_runtime_guides(root):
     local = root / "local"
     put(local, "common/en/notices/idle-closed.txt", "Local idle limit reached.\n")
     put(local, "common/en/messages.txt", "GUIDE_UI_DENIED=Local UI restriction.\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
-               "--ui-policy", "FIXED", "--ui-default", "rtbbs", "--ui-allow", "rtbbs",
-               "--idle-seconds", "4"]
-    with closing(Server(runtime, root / "board", menu=True, telnet=True, language="en",
-                        options=options)) as server, closing(Client(server.port)) as client:
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+        "--ui-default",
+        "rtbbs",
+        "--ui-allow",
+        "rtbbs",
+        "--idle-seconds",
+        "4",
+    ]
+    with (
+        closing(
+            Server(runtime, root / "board", menu=True, telnet=True, language="en", options=options)
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         assert b"Local UI restriction." in client.cmd("UI mmm")
         client.until(b"Local idle limit reached.\r\n")
@@ -1894,22 +2798,47 @@ def check_door_menus(root):
     put(root, "doors.conf", f"7|0|60|{game}|{root}|{title}\n8|5|60|{game}|{root}|Private Door\n")
     doors = ["--doors", str(root / "doors.conf")]
     password = "door-list-test-8721"
-    with closing(Server(runtime, root / "board", members=root / "members", options=doors)) as server, \
-            closing(Raw(server.port)) as client:
+    with (
+        closing(Server(runtime, root / "board", members=root / "members", options=doors)) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "doorreader", create=True, password=password)
         client.send(b"GAMES\n")
         assert [client.line(), client.line(), client.line()] == [
-            b"GAMES", f"GAME 7 60 {title}".encode(), b"END GAMES",
+            b"GAMES",
+            f"GAME 7 60 {title}".encode(),
+            b"END GAMES",
         ]
 
     local = root / "local"
     put(local, "ui/rtbbs/en/menus/game-row.txt", "Door ${DOOR_ID:02}  ${DOOR_TITLE}\n")
     put(local, "common/en/menus/game-row.txt", "Application ${DOOR_ID:02}  ${DOOR_TITLE}\n")
-    options = [*doors, "--display-dir", str(defaults), "--display-local-dir", str(local),
-               "--display-ansi", "--ui-policy", "MEMBERS", "--ui-allow", "rtbbs,mmm"]
-    with closing(Server(runtime, root / "board", members=root / "members",
-                        telnet=True, menu=True, language="en", options=options)) as server, \
-            closing(Client(server.port)) as client:
+    options = [
+        *doors,
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--display-ansi",
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mmm",
+    ]
+    with (
+        closing(
+            Server(
+                runtime,
+                root / "board",
+                members=root / "members",
+                telnet=True,
+                menu=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         client.cmd("LOGIN doorreader", b"> ")
         client.cmd(password)
@@ -1936,7 +2865,9 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
             if submenus:
                 with closing(Raw(server.port)) as client:
                     auth(client, "fixture", create=True)
-                    mail_id = send_mail(client, "menuuser", "Submenu acceptance", "Body from fixture")
+                    mail_id = send_mail(
+                        client, "menuuser", "Submenu acceptance", "Body from fixture"
+                    )
     if admins:
         put(root, "admins", "1\n")
     if submenus:
@@ -1944,16 +2875,26 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
         vaultctl = Path(runtime).with_name("vaultctl")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
         for path in ("-", "UTILITY"):
-            subprocess.run([vaultctl, "board-set", vault, path, "all", "member"],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [vaultctl, "board-set", vault, path, "all", "member"],
+                check=True,
+                capture_output=True,
+            )
         if admin:
             # Offer transfer commands without starting the helper or a transfer.
             zhelper = root / "zhelper"
             put(root, "zhelper", "#!/bin/sh\nexit 1\n")
             zhelper.chmod(0o700)
     flags = ["--disable", "mail", "--disable", "chat", "--disable", "vault"] if disabled else []
-    options = ["--display-dir", str(defaults), "--ui-policy", "MEMBERS",
-               "--ui-allow", ",".join(PROFILES), *flags]
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        ",".join(PROFILES),
+        *flags,
+    ]
     for level in range(6):
         options.extend(("--level-seconds", f"{level}:1200"))
     titles = (
@@ -1969,10 +2910,23 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
     )
     index = int(language == "ja")
     saved = ("UI preference saved.", "UIの希望設定を保存しました。")[index].encode()
-    with closing(Server(runtime, root / "board", members=root / "members", admins=admins,
-                        vault=vault, zhelper=zhelper, telnet=True, menu=True,
-                        language=language, options=options)) as server, \
-            closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                root / "board",
+                members=root / "members",
+                admins=admins,
+                vault=vault,
+                zhelper=zhelper,
+                telnet=True,
+                menu=True,
+                language=language,
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         resize(client, width, 24)
         action = "LOGIN" if (admin or submenus) else "REGISTER"
@@ -1983,7 +2937,7 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
             screen = response.decode("utf-8")
             title = heading[index]
             assert title in screen, (name, screen)
-            body = screen[screen.index(title):]
+            body = screen[screen.index(title) :]
             lines = body.splitlines()
             assert all(cell_count(line) <= width for line in lines), (name, width, body)
             if width >= 80:
@@ -1994,7 +2948,7 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
                 row = next(line for line in lines if item in line)
                 mail = ("M  Mail", "M  メール")[index]
                 if width >= 80:
-                    assert cell_count(row[:row.index(mail)]) == 54, body
+                    assert cell_count(row[: row.index(mail)]) == 54, body
                 else:
                     assert mail not in row and any(mail in line for line in lines), body
             if name == "net-cock":
@@ -2008,8 +2962,11 @@ def check_standard_menus(root, language, width, admin=False, disabled=False, sub
             if name == "wwiv":
                 time_label = ("Time Left", "残り時間")[index]
                 assert bool(re.search(rf"{time_label}  \d\d:\d\d:\d\d", body)) != admin, body
-                for item in (("Enter PDS", "PDSシステムへ移動"),
-                             ("Incoming mail", "着信メール"), ("Call SYSOP", "SYSOP呼び出し")):
+                for item in (
+                    ("Enter PDS", "PDSシステムへ移動"),
+                    ("Incoming mail", "着信メール"),
+                    ("Call SYSOP", "SYSOP呼び出し"),
+                ):
                     assert (item[index] in body) != disabled, body
             if name == "erika-k":
                 for code in ("2  FM", "3  MAIL", "4  C"):
@@ -2032,12 +2989,18 @@ def check_help_and_conference(root):
     put(local, "ui/rtbbs/en/help/editor.txt", "Local editor reference\n")
     put(local, "ui/rtbbs/en/help/admin.txt", "Staff help fixture\n")
     put(local, "common/en/messages.txt", "GUIDE_TOPIC_MISSING=No such visible topic.\n")
-    put(local, "ui/mmm/en/menus/talk.txt",
+    put(
+        local,
+        "ui/mmm/en/menus/talk.txt",
         "@IF IN_CONFERENCE_ROOM@Inside conference ${CONFERENCE_ROOM}"
-        "@ELSE@Choose conference@ENDIF@\n")
+        "@ELSE@Choose conference@ENDIF@\n",
+    )
     put(local, "common/en/lists/conference-room-row.txt", "Room ${ITEM_ID}: ${ITEM_TITLE}\n")
-    put(local, "common/en/lists/conference-line-row.txt",
-        "Room ${CONFERENCE_ROOM} #${ITEM_ID}: ${ITEM_TITLE}\n")
+    put(
+        local,
+        "common/en/lists/conference-line-row.txt",
+        "Room ${CONFERENCE_ROOM} #${ITEM_ID}: ${ITEM_TITLE}\n",
+    )
     put(local, "ui/vs/en/menus/direct-write.txt", "Local direct writing\n")
     put(local, "ui/vs/en/help/direct-write.txt", "Local direct writing syntax\n")
     put(local, "ui/net-cock/en/help/command-mode.txt", "Local command reference\n")
@@ -2058,21 +3021,37 @@ def check_help_and_conference(root):
     }
     for path, data in editor_views.items():
         put(local, "ui/rtbbs/en/" + path, data)
-    put(local, "common/en/menus/talk-prompt.txt",
-        "@IF IN_CONFERENCE_ROOM@Discussion ${CONFERENCE_ROOM}> @ELSE@Rooms> @ENDIF@")
+    put(
+        local,
+        "common/en/menus/talk-prompt.txt",
+        "@IF IN_CONFERENCE_ROOM@Discussion ${CONFERENCE_ROOM}> @ELSE@Rooms> @ENDIF@",
+    )
     put(local, "common/en/notices/conference-not-found.txt", "Unknown room fixture\n")
     put(local, "common/en/notices/conference-input-limit.txt", "Line too long fixture\n")
     put(local, "ui/vs/en/menus/direct-board-prompt.txt", "Choose target board> ")
     put(local, "ui/vs/en/menus/direct-reply-prompt.txt", "Choose reply parent> ")
     put(local, "ui/mash/en/menus/online.txt", "Local online menu\n")
     put(local, "ui/mash/en/menus/online-prompt.txt", "Local online> ")
-    assert validate(["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode == 0
+    assert (
+        validate(["--display-dir", str(standard), "--display-local-dir", str(local)]).returncode
+        == 0
+    )
 
     board, members = root / "board", root / "members"
-    options = ["--database-structured", str(root / "liner.sqlite"),
-               "--help-dir", str(legacy), "--display-dir", str(standard),
-               "--display-local-dir", str(local), "--ui-policy", "MEMBERS",
-               "--ui-allow", "rtbbs,mmm,vs,net-cock,mash"]
+    options = [
+        "--database-structured",
+        str(root / "liner.sqlite"),
+        "--help-dir",
+        str(legacy),
+        "--display-dir",
+        str(standard),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "MEMBERS",
+        "--ui-allow",
+        "rtbbs,mmm,vs,net-cock,mash",
+    ]
     with closing(Server(runtime, board, members=members, language="en", options=options)) as server:
         with closing(Raw(server.port)) as raw:
             auth(raw, "reader", True)
@@ -2080,8 +3059,20 @@ def check_help_and_conference(root):
             raw.expect(b"Legacy read @UNKNOWN@ ${USER_NAME}")
             raw.expect(b"END HELP")
 
-    with closing(Server(runtime, board, members=members, menu=True, telnet=True,
-                        language="en", options=options)) as server, closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         client.cmd("LOGIN reader", b"> ")
         client.cmd(PASSWORD)
@@ -2091,7 +3082,10 @@ def check_help_and_conference(root):
         assert b"Legacy unread @UNKNOWN@ ${USER_NAME}" in unread, unread
         assert b"Local chat reference" in client.cmd("HELP TALK")
         hidden = client.cmd("HELP ADMIN")
-        assert b"Administrator privileges are required." in hidden and b"Staff help fixture" not in hidden, hidden
+        assert (
+            b"Administrator privileges are required." in hidden
+            and b"Staff help fixture" not in hidden
+        ), hidden
         client.cmd("CHAT", b"Chat> ")
         assert b"Local chat reference" in client.cmd("/HELP", b"Chat> ")
         client.cmd("//")
@@ -2101,7 +3095,10 @@ def check_help_and_conference(root):
         assert b"Fixture line editor" in client.cmd("/EDITOR LINE", editor_prompt)
         initial = client.cmd("/M", editor_prompt)
         toggled = client.cmd("/M", editor_prompt)
-        assert {re.search(rb"Fixture numbers (on|off)", out)[1] for out in (initial, toggled)} == {b"on", b"off"}
+        assert {re.search(rb"Fixture numbers (on|off)", out)[1] for out in (initial, toggled)} == {
+            b"on",
+            b"off",
+        }
         client.cmd("\\", b"Fixture memo> ")
         client.cmd("/CANCEL", editor_prompt)
         client.cmd("0", b"cancel > ")
@@ -2162,11 +3159,15 @@ def check_help_and_conference(root):
         client.until(b"Menu> ")
         client.cmd("MODE COMMAND", b"> ")
         assert b"Local command reference" in client.cmd("?", b"> ")
-    print("PASS: HELP and RAW compatibility, editor dialogs, conference, VS, MASH and NET-COCK overrides")
+    print(
+        "PASS: HELP and RAW compatibility, editor dialogs, conference, VS, MASH and NET-COCK overrides"
+    )
 
 
 def check_mail_admin_and_stock(root):
-    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
+    board, members, admins, local = (
+        root / name for name in ("board", "members", "admins", "local")
+    )
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "recipient", "viewer"):
             with closing(Raw(server.port)) as client:
@@ -2174,8 +3175,11 @@ def check_mail_admin_and_stock(root):
         payload = b"private draft attachment"
         digest = hashlib.sha256(payload).hexdigest()
         uploads = []
-        for user, name in (("operator", "draft-owned.bin"), ("operator", "discard.bin"),
-                           ("viewer", "viewer-owned.bin")):
+        for user, name in (
+            ("operator", "draft-owned.bin"),
+            ("operator", "discard.bin"),
+            ("viewer", "viewer-owned.bin"),
+        ):
             with closing(MailConnector("127.0.0.1", server.port, user, PASSWORD)) as transfer:
                 ident = transfer.begin(len(payload), digest, name, "")
                 transfer.write(ident, 0, payload)
@@ -2183,8 +3187,11 @@ def check_mail_admin_and_stock(root):
                 uploads.append(ident)
         owned, discard, foreign = uploads
     put(root, "admins", "1\n")
-    with closing(Server(runtime, board, members=members, admins=admins,
-                        options=["--registration", "approval"])) as server:
+    with closing(
+        Server(
+            runtime, board, members=members, admins=admins, options=["--registration", "approval"]
+        )
+    ) as server:
         with closing(Raw(server.port)) as pending:
             pending.sock.settimeout(20)
             pending.send(b"REGISTER waiting\n")
@@ -2224,8 +3231,22 @@ def check_mail_admin_and_stock(root):
     for path, data in assets.items():
         put(local, "ui/rtbbs/en/" + path, data)
     options = ["--display-dir", str(defaults), "--display-local-dir", str(local)]
-    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
-                        language="en", options=options)) as server, ExitStack() as clients:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                admins=admins,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=options,
+            )
+        ) as server,
+        ExitStack() as clients,
+    ):
+
         def login(name):
             client = clients.enter_context(closing(Client(server.port)))
             client.until()
@@ -2235,21 +3256,34 @@ def check_mail_admin_and_stock(root):
 
         admin, viewer = login("operator"), login("viewer")
         applicants = admin.cmd("APPLICATIONS")
-        assert b"Applications fixture" in applicants and b"Applicant 4: waiting" in applicants, applicants
+        assert b"Applications fixture" in applicants and b"Applicant 4: waiting" in applicants, (
+            applicants
+        )
         denied = viewer.cmd("APPLICATIONS")
-        assert b"Administrator privileges are required." in denied and b"waiting" not in denied, denied
+        assert b"Administrator privileges are required." in denied and b"waiting" not in denied, (
+            denied
+        )
         denied = viewer.cmd("LEVEL 2 5")
-        assert b"Administrator privileges are required." in denied and b"Rights fixture" not in denied, denied
+        assert (
+            b"Administrator privileges are required." in denied and b"Rights fixture" not in denied
+        ), denied
         assert b"Rights fixture 2 level 4 group -" in admin.cmd("LEVEL 2 4")
         assert b"Rights fixture 2 level 4 group 7" in admin.cmd("GROUP 2 7")
         assert b"Suspended fixture 2" in admin.cmd("SUSPEND 2")
         assert b"Resumed fixture 2" in admin.cmd("RESUME 2")
-        assert b"Updated review 4" in admin.cmd("APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}")
+        assert b"Updated review 4" in admin.cmd(
+            "APPLICATIONSET 4 SYSOPNOTE Private @BOLD@ ${ITEM_ID}"
+        )
         assert b"Updated profile 4" in admin.cmd("APPLICATIONSET 4 MACHINE Fixture")
         detail = admin.cmd("APPLICATION 4")
-        assert b"Review 4: waiting" in detail and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail, detail
+        assert (
+            b"Review 4: waiting" in detail
+            and b"Field SYSOPNOTE= Private @BOLD@ ${ITEM_ID}" in detail
+        ), detail
         denied = viewer.cmd("APPLICATION 4")
-        assert b"Administrator privileges are required." in denied and b"Private" not in denied, denied
+        assert b"Administrator privileges are required." in denied and b"Private" not in denied, (
+            denied
+        )
         assert b"Updated catalog 2" in admin.cmd("BOARDSET 2|1|all|member|Review board|Fixture")
         assert b"Catalog 2/1 Review board all member" in admin.cmd("BOARDINFO 2")
         assert b"Updated SIGOP 2/2" in admin.cmd("SIGOP 2 2")
@@ -2270,18 +3304,27 @@ def check_mail_admin_and_stock(root):
         admin.cmd(f"/ATTACH {owned}", b"Body > ")
         admin.cmd("Message body fixture", b"Body > ")
         preview = admin.cmd("/PREVIEW", b"Body > ")
-        assert f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview, preview
+        assert (
+            f"Attached fixture {owned}".encode() in preview and b"Message body fixture" in preview
+        ), preview
         assert b"Mail draft saved" in admin.cmd("/SAVE", mailbox)
         draft = admin.cmd("DRAFT", mailbox)
-        assert b"recipient Private fixture" in draft and f"Draft file {owned}: draft-owned.bin".encode() in draft, draft
+        assert (
+            b"recipient Private fixture" in draft
+            and f"Draft file {owned}: draft-owned.bin".encode() in draft
+        ), draft
         denied = viewer.cmd("MAIL DRAFT", mailbox)
         assert b"Mail unavailable fixture" in denied and b"draft-owned.bin" not in denied, denied
-        assert f"Dropped fixture {discard}".encode() in admin.cmd(f"DROP {discard} CONFIRM", mailbox)
+        assert f"Dropped fixture {discard}".encode() in admin.cmd(
+            f"DROP {discard} CONFIRM", mailbox
+        )
         resume = admin.cmd("RESUME", b"Body > ")
         assert f"Draft file {owned}: draft-owned.bin".encode() in resume, resume
         assert b"Sent fixture #1" in admin.cmd(".", mailbox)
         denied = viewer.cmd("MAIL READ 1", mailbox)
-        assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, denied
+        assert b"Mail unavailable fixture" in denied and b"Message body fixture" not in denied, (
+            denied
+        )
         admin.cmd("DELETE 1", b"Delete fixture #1> ")
         no = admin.cmd("N", mailbox)
         assert b"Removed mail fixture" not in no, no
@@ -2309,12 +3352,27 @@ def check_mail_admin_and_stock(root):
     shutil.copytree(defaults, stock)
     online = "ui/mash/en/menus/online.txt"
     put(stock, online, "Installed online menu\n")
-    install_options = ["--ui-policy", "FIXED", "--ui-default", "mash", "--ui-allow", "mash",
-                       "--display-local-dir", str(local)]
+    install_options = [
+        "--ui-policy",
+        "FIXED",
+        "--ui-default",
+        "mash",
+        "--ui-allow",
+        "mash",
+        "--display-local-dir",
+        str(local),
+    ]
 
     def mash_menu():
-        server = Server(str(installed), board, members=members, menu=True,
-                        telnet=True, language="en", options=install_options)
+        server = Server(
+            str(installed),
+            board,
+            members=members,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=install_options,
+        )
         try:
             with closing(Client(server.port)) as client:
                 client.until(b"LOGIN>> ")
@@ -2329,15 +3387,34 @@ def check_mail_admin_and_stock(root):
     # Without --display-dir the classic dialogs must also come from the staged
     # package. Give the two date prompts different labels to catch a mix-up.
     menus = "ui/rtbbs/en/menus"
-    for path, label in (("page-rows", "Stock rows> "), ("news-date", "Board date> "),
-                        ("mail-date", "Mail date> "), ("exit-confirm", "Stock disconnect> ")):
+    for path, label in (
+        ("page-rows", "Stock rows> "),
+        ("news-date", "Board date> "),
+        ("mail-date", "Mail date> "),
+        ("exit-confirm", "Stock disconnect> "),
+    ):
         put(stock, f"{menus}/{path}.txt", label)
     rt_local = root / "classic-site"
-    put(rt_local, "ui/rtbbs/en/messages.txt",
-        "GUIDE_RT_ESC_GUIDE=Fixture terminal guide\nGUIDE_RT_GATEWAY_GUIDE=Fixture gateway guide\n")
+    put(
+        rt_local,
+        "ui/rtbbs/en/messages.txt",
+        "GUIDE_RT_ESC_GUIDE=Fixture terminal guide\nGUIDE_RT_GATEWAY_GUIDE=Fixture gateway guide\n",
+    )
     rt_options = ["--display-local-dir", str(rt_local)]
-    with closing(Server(str(installed), board, members=members, menu=True, telnet=True,
-                        language="en", options=rt_options)) as server, closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                str(installed),
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=rt_options,
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         client.cmd("LOGIN operator", b"> ")
         client.cmd(PASSWORD)
@@ -2358,8 +3435,12 @@ def check_mail_admin_and_stock(root):
         client.cmd("O", b"Stock disconnect> ")
         client.cmd("N")
     (stock / menus / "exit-confirm.txt").unlink()
-    with closing(Server(str(installed), board, members=members, menu=True, telnet=True,
-                        language="en")) as server, closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(str(installed), board, members=members, menu=True, telnet=True, language="en")
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         assert b"menu file unavailable" in client.cmd("O")
         # A missing confirmation must leave the next command at the main menu.
@@ -2368,29 +3449,62 @@ def check_mail_admin_and_stock(root):
     assert b"Installed online menu" in mash_menu()
     (stock / online).unlink()
     assert b"menu file unavailable" in mash_menu()
-    print("PASS: RTBBS mail and member dialogs, RAW parity, installed stock menu and missing menu recovery")
+    print(
+        "PASS: RTBBS mail and member dialogs, RAW parity, installed stock menu and missing menu recovery"
+    )
 
 
 def check_numbered_categories_and_reports(root):
-    board, members, admins, local = (root / name for name in ("board", "members", "admins", "local"))
+    board, members, admins, local = (
+        root / name for name in ("board", "members", "admins", "local")
+    )
     with closing(Server(runtime, board, members=members)) as server:
         for name in ("operator", "viewer"):
             with closing(Raw(server.port)) as client:
                 auth(client, name, create=True)
     put(root, "admins", "1\n")
-    put(local, "ui/net-cock/en/menus/main.txt",
-        "Chat ${NET_CHAT}; Join ${NET_JOIN}; Off ${NET_OFF}\n")
-    put(local, "ui/net-cock/en/menus/category-boards.txt",
-        "${NET_RNALL}. Continuous mode\n${NET_BREAD}. Choose board\n0. Back\n")
+    put(
+        local,
+        "ui/net-cock/en/menus/main.txt",
+        "Chat ${NET_CHAT}; Join ${NET_JOIN}; Off ${NET_OFF}\n",
+    )
+    put(
+        local,
+        "ui/net-cock/en/menus/category-boards.txt",
+        "${NET_RNALL}. Continuous mode\n${NET_BREAD}. Choose board\n0. Back\n",
+    )
     put(local, "ui/rtbbs/en/reports/board-history-heading.txt", "Settings journal fixture\n")
-    put(local, "ui/rtbbs/en/reports/board-history-row.txt",
-        "#${ITEM_ID} by ${ROW_PARENT_ID} ${ROW_DATE} ${ROW_DESCRIPTION}\n")
-    put(local, "ui/rtbbs/en/reports/board-history-footer.txt",
-        "@IF LIST_HAS_MORE@Continue ${LIST_NEXT}@ELSE@Journal end@ENDIF@\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local),
-               "--ui-policy", "FIXED", "--ui-default"]
-    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
-                        language="en", options=[*options, "net-cock", "--ui-allow", "net-cock"])) as server:
+    put(
+        local,
+        "ui/rtbbs/en/reports/board-history-row.txt",
+        "#${ITEM_ID} by ${ROW_PARENT_ID} ${ROW_DATE} ${ROW_DESCRIPTION}\n",
+    )
+    put(
+        local,
+        "ui/rtbbs/en/reports/board-history-footer.txt",
+        "@IF LIST_HAS_MORE@Continue ${LIST_NEXT}@ELSE@Journal end@ENDIF@\n",
+    )
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+        "--ui-default",
+    ]
+    with closing(
+        Server(
+            runtime,
+            board,
+            members=members,
+            admins=admins,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=[*options, "net-cock", "--ui-allow", "net-cock"],
+        )
+    ) as server:
         for name, chat, join, off in (("operator", 6, 7, 9), ("viewer", 4, 5, 6)):
             with closing(Client(server.port)) as client:
                 client.until(b"ID> ")
@@ -2398,20 +3512,28 @@ def check_numbered_categories_and_reports(root):
                 client.cmd("LOGIN " + name, b"Password> ")
                 client.cmd(PASSWORD, b"Menu> ")
                 assert f"Chat {chat}; Join {join}; Off {off}".encode() in client.cmd("?", b"Menu> ")
-                for number, entry in ((1, b"3.  IDLIST"), (2, b"6. Continuous mode"),
-                                      (3, b"4.  MBSET"), (chat, b"2.  LLIST"),
-                                      (join, b"2.  NEWMEM")):
+                for number, entry in (
+                    (1, b"3.  IDLIST"),
+                    (2, b"6. Continuous mode"),
+                    (3, b"4.  MBSET"),
+                    (chat, b"2.  LLIST"),
+                    (join, b"2.  NEWMEM"),
+                ):
                     category = client.cmd(str(number), b"Menu> ")
                     assert entry in category, (name, number, category)
                     if number == 2:
-                        assert category.index(b"6. Continuous mode") < category.index(b"1. Choose board")
+                        assert category.index(b"6. Continuous mode") < category.index(
+                            b"1. Choose board"
+                        )
                         client.cmd("1", b"Board> ")
                         client.cmd("Q", b"Menu> ")
                         client.cmd("2", b"Menu> ")
                     client.cmd("0", b"Menu> ")
 
-    with closing(Server(runtime, board, members=members, admins=admins)) as server, \
-            closing(Raw(server.port)) as raw:
+    with (
+        closing(Server(runtime, board, members=members, admins=admins)) as server,
+        closing(Raw(server.port)) as raw,
+    ):
         auth(raw, "operator")
         for change in range(1, 10):
             raw.send(f"BOARDSET 2|1|all|member|Review {change}|Fixture\n".encode())
@@ -2419,11 +3541,23 @@ def check_numbered_categories_and_reports(root):
         raw.send(b"BOARDLOG\n")
         raw.expect(b"BOARDLOG")
         rows = [raw.line() for _ in range(8)]
-        assert rows[0].startswith(b"BOARDCHANGE 9 1 ") and rows[0].endswith(b"Review 9|Fixture"), rows
+        assert rows[0].startswith(b"BOARDCHANGE 9 1 ") and rows[0].endswith(b"Review 9|Fixture"), (
+            rows
+        )
         raw.expect(b"END NEXT 2")
 
-    with closing(Server(runtime, board, members=members, admins=admins, menu=True, telnet=True,
-                        language="en", options=[*options, "rtbbs", "--ui-allow", "rtbbs"])) as server:
+    with closing(
+        Server(
+            runtime,
+            board,
+            members=members,
+            admins=admins,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=[*options, "rtbbs", "--ui-allow", "rtbbs"],
+        )
+    ) as server:
         for name in ("operator", "viewer"):
             with closing(Client(server.port)) as client:
                 client.until()
@@ -2431,18 +3565,23 @@ def check_numbered_categories_and_reports(root):
                 client.cmd(PASSWORD)
                 journal = client.cmd("BOARDLOG")
                 if name == "operator":
-                    assert b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal, journal
+                    assert (
+                        b"Settings journal fixture" in journal and b"Review 9|Fixture" in journal
+                    ), journal
                     assert b"Continue 2" in journal and b"Review 1|Fixture" not in journal, journal
                     rest = client.cmd("+")
                     assert b"Review 1|Fixture" in rest and b"Journal end" in rest, rest
                 else:
                     assert b"Administrator privileges are required." in journal, journal
-                    assert b"Settings journal fixture" not in journal and b"Review" not in journal, journal
+                    assert (
+                        b"Settings journal fixture" not in journal and b"Review" not in journal
+                    ), journal
 
 
 def check_activity_and_reading(root):
-    board, members, catalog, admins, local = (root / name for name in
-                                             ("board", "members", "catalog", "admins", "local"))
+    board, members, catalog, admins, local = (
+        root / name for name in ("board", "members", "catalog", "admins", "local")
+    )
     put(root, "catalog", "1|0|all|member|Workshop\n")
     with closing(Server(runtime, board, members=members, catalog=catalog)) as server:
         for name in ("operator", "viewer", "delegate"):
@@ -2462,6 +3601,7 @@ def check_activity_and_reading(root):
             client.send(b"BOARDOPTIONS 1 BOARD 1 0 0 12\n")
             assert client.line() == b"BOARD OPTIONS SAVED"
             from test_board import read
+
             for _ in range(9):
                 read(client, 1)
     assets = {
@@ -2471,12 +3611,10 @@ def check_activity_and_reading(root):
         "ktbbs/en/notices/visible-articles.txt": "Available articles ${LIST_ROW_COUNT}\n",
         "ktbbs/en/notices/runtime-version.txt": "Station version ${ITEM_TITLE}\n",
         "ktbbs/en/menus/terminal-summary.txt": "Terminal ${LANGUAGE} ${TERM_COLUMNS}x${TERM_ROWS}\n",
-        "wwiv/en/reports/usertable-row.txt":
-            "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
+        "wwiv/en/reports/usertable-row.txt": "Today member ${REPORT_MEMBER} at ${REPORT_DATE} via ${REPORT_TRANSPORT} for ${REPORT_SECONDS}s\n",
         "erika-k/en/notices/previous-access.txt": "Last visit ${PREVIOUS_LOGIN}\n",
         "erika-k/en/systemnews.txt": "Station bulletin fixture\n",
-        "erika-k/en/reports/usertable-row.txt":
-            "Visit #${REPORT_CONNECTION} from ${REPORT_DATE} to ${REPORT_LOGOUT} via ${REPORT_TRANSPORT}\n",
+        "erika-k/en/reports/usertable-row.txt": "Visit #${REPORT_CONNECTION} from ${REPORT_DATE} to ${REPORT_LOGOUT} via ${REPORT_TRANSPORT}\n",
         "net-cock/en/notices/runtime-version.txt": "NET version fixture ${ITEM_TITLE}\n",
         "vs/en/notices/runtime-version.txt": "VS info fixture ${ITEM_TITLE}\n",
         "mmm/en/notices/personal-file-usage.txt": "Used ${ITEM_SIZE} of ${LIST_SIZE_LIMIT} bytes\n",
@@ -2492,18 +3630,16 @@ def check_activity_and_reading(root):
         "rtbbs/en/reports/userlog-row.txt": "Event ${REPORT_EVENT}, member ${REPORT_MEMBER}\n",
         "rtbbs/en/reports/usertable-heading.txt": "Session report ${REPORT_TIMEZONE}\n",
         "rtbbs/en/reports/usertable-row.txt": "Session ${REPORT_CONNECTION}, member ${REPORT_MEMBER} "
-                                            "@IF REPORT_ONLINE@live@ELSE@${REPORT_LOGOUT}@ENDIF@\n",
+        "@IF REPORT_ONLINE@live@ELSE@${REPORT_LOGOUT}@ENDIF@\n",
         "rtbbs/en/reports/connection-footer.txt": "@IF LIST_HAS_MORE@More fixture ${LIST_NEXT}"
-                                                 "@ELSE@End fixture@ENDIF@\n",
+        "@ELSE@End fixture@ENDIF@\n",
         "rtbbs/en/reports/userstats.txt": "Usage for ${REPORT_MEMBER}: ${REPORT_COUNT} logins\n",
-        "net-cock/en/reader/article-heading.txt":
-            "Header ${ITEM_ID}: ${ITEM_TITLE} by ${ROW_AUTHOR} (${ITEM_SIZE} bytes)\n",
+        "net-cock/en/reader/article-heading.txt": "Header ${ITEM_ID}: ${ITEM_TITLE} by ${ROW_AUTHOR} (${ITEM_SIZE} bytes)\n",
         "net-cock/en/lists/subscriptions-heading.txt": "NET subscriptions fixture\n",
         "net-cock/en/lists/subscription-row.txt": "Target ${ITEM_ID}: ${ITEM_TITLE}\n",
         "net-cock/en/reader/news-board.txt": "Scanning ${SCAN_POSITION}/${SCAN_TOTAL} #${ITEM_ID}\n",
-        "wani-bbs/en/menus/directory-prompt.txt":
-            "Location ${DIRECTORY_PATH}@IF IS_READING@ read@ENDIF@@IF IS_PAGES@ pages@ENDIF@"
-            "@IF IS_DIRECTORY_INDEX@ index@ENDIF@> @IF IS_MEMBER@@ENDIF@",
+        "wani-bbs/en/menus/directory-prompt.txt": "Location ${DIRECTORY_PATH}@IF IS_READING@ read@ENDIF@@IF IS_PAGES@ pages@ENDIF@"
+        "@IF IS_DIRECTORY_INDEX@ index@ENDIF@> @IF IS_MEMBER@@ENDIF@",
         "wani-bbs/en/notices/management-failed.txt": "Management command unavailable fixture\n",
         "wani-bbs/en/notices/management-denied.txt": "Management restricted fixture\n",
         "wani-bbs/en/reports/management-line.txt": "Report ${MANAGEMENT_LINE}@IF MANAGEMENT_LINE_END@\n@ENDIF@",
@@ -2513,16 +3649,37 @@ def check_activity_and_reading(root):
         "wani-bbs/en/lists/subscription-row.txt": "Subscribed fixture ${ITEM_ID} ${ITEM_TITLE}\n",
         "wani-bbs/en/notices/personal-file-replaced.txt": "Saved excerpt fixture\n",
         "wani-bbs/en/notices/personal-file-size.txt": "Excerpt bytes ${ITEM_SIZE}"
-                                                      "@IF LIST_DETAIL@ of ${LIST_SIZE_LIMIT}@ENDIF@\n",
+        "@IF LIST_DETAIL@ of ${LIST_SIZE_LIMIT}@ENDIF@\n",
     }
     for path, content in assets.items():
         put(local, "ui/" + path, content)
 
-    put(local, "common/en/reports/userstats.txt", "Account ${REPORT_MEMBER} has ${REPORT_COUNT} logins\n")
-    options = ["--display-dir", str(defaults), "--display-local-dir", str(local), "--ui-policy", "FIXED"]
+    put(
+        local,
+        "common/en/reports/userstats.txt",
+        "Account ${REPORT_MEMBER} has ${REPORT_COUNT} logins\n",
+    )
+    options = [
+        "--display-dir",
+        str(defaults),
+        "--display-local-dir",
+        str(local),
+        "--ui-policy",
+        "FIXED",
+    ]
+
     def terminal(ui):
-        return Server(runtime, board, members=members, catalog=catalog, admins=admins, menu=True,
-                      telnet=True, language="en", options=[*options, "--ui-default", ui, "--ui-allow", ui])
+        return Server(
+            runtime,
+            board,
+            members=members,
+            catalog=catalog,
+            admins=admins,
+            menu=True,
+            telnet=True,
+            language="en",
+            options=[*options, "--ui-default", ui, "--ui-allow", ui],
+        )
 
     with closing(terminal("rtbbs")) as server:
         for name, member in (("operator", 1), ("viewer", 2)):
@@ -2532,24 +3689,36 @@ def check_activity_and_reading(root):
                 client.cmd(PASSWORD)
                 access = client.cmd("BOARDACCESS 1")
                 if member == 1:
-                    assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, access
+                    assert b"Board access fixture 1" in access and b"Access 1 by 1" in access, (
+                        access
+                    )
                     assert b"Access 1 by 1" in client.cmd("+")
                 else:
-                    assert b"Administrator privileges are required." in access and b"fixture" not in access, access
+                    assert (
+                        b"Administrator privileges are required." in access
+                        and b"fixture" not in access
+                    ), access
                 log = client.cmd("USERLOG")
                 assert b"Event report fixture" in log and f", member {member}".encode() in log, log
                 sessions = client.cmd("USERTABLE")
-                assert b"Session report" in sessions and f", member {member} live".encode() in sessions, sessions
+                assert (
+                    b"Session report" in sessions and f", member {member} live".encode() in sessions
+                ), sessions
                 usage = client.cmd("USERSTATS")
                 assert f"Usage for {member}: ".encode() in usage and b" logins" in usage, usage
                 if member == 1:
-                    for command, marker in (("USERLOG ALL", b"Event "), ("USERTABLE ALL", b"Session ")):
+                    for command, marker in (
+                        ("USERLOG ALL", b"Event "),
+                        ("USERTABLE ALL", b"Session "),
+                    ):
                         first = client.cmd(command)
                         assert re.search(rb"More fixture [1-9]\d*", first), first
                         next_page = client.cmd("+")
                         entries = rb"(?m)^" + marker + rb"(\d+), member"
                         assert re.search(entries, next_page), next_page
-                        assert not (set(re.findall(entries, first)) & set(re.findall(entries, next_page)))
+                        assert not (
+                            set(re.findall(entries, first)) & set(re.findall(entries, next_page))
+                        )
                     assert b"Usage for 0:" in client.cmd("USERSTATS ALL")
                 else:
                     for command in ("USERLOG", "USERTABLE", "USERSTATS"):
@@ -2561,13 +3730,16 @@ def check_activity_and_reading(root):
     # WWIV's L uses today's session page. Ordinary members see their own rows,
     # and SYSOP's L + continues the all-member page.
     from test_wwiv_ui import login as wwiv_login
+
     wwiv_prompt = b"][Workshop]: "
     with closing(terminal("wwiv")) as server:
         for name in ("viewer", "operator"):
             with closing(Client(server.port)) as client:
                 wwiv_login(client, name, wwiv_prompt)
                 page = client.cmd("L", wwiv_prompt)
-                rows = re.findall(rb"(?m)^Today member (\d+) at \d\d:\d\d:\d\d via \w+ for \d+s", page)
+                rows = re.findall(
+                    rb"(?m)^Today member (\d+) at \d\d:\d\d:\d\d via \w+ for \d+s", page
+                )
                 if name == "viewer":
                     assert set(rows) == {b"2"}, page
                 else:
@@ -2575,6 +3747,7 @@ def check_activity_and_reading(root):
                     assert b"Today member " in client.cmd("L +", wwiv_prompt)
 
     from test_erika_k_ui import login as erika_login
+
     with closing(terminal("erika-k")) as server, closing(Client(server.port)) as client:
         _, welcome = erika_login(client, "operator")
         assert re.search(rb"Last visit \d{4}/\d\d/\d\d \d\d:\d\d", welcome), welcome
@@ -2620,7 +3793,9 @@ def check_activity_and_reading(root):
         client.cmd("1", b"Board> ")
         client.cmd("1", b"Read> ")
         header = client.cmd("1", b"Read> ")
-        assert b"Header 1: Workshop article by operator" in header and b"A line to save." not in header, header
+        assert (
+            b"Header 1: Workshop article by operator" in header and b"A line to save." not in header
+        ), header
         client.cmd("Q", b"Menu> ")
         assert b"Mode saved fixture" in client.cmd("MODE COMMAND", b"> ")
         assert b"Mode usage fixture" in client.cmd("MODE", b"> ")
@@ -2632,7 +3807,9 @@ def check_activity_and_reading(root):
         assert b"Message 1 by viewer: Literal ${USER_NAME}" in topic, topic
         client.cmd("BSET 1 Y", b"> ")
         subscriptions = client.cmd("BSET LIST", b"> ")
-        assert b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
+        assert (
+            b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
+        )
         scan = client.cmd("RNALL N", b"> ")
         assert b"Scanning 1/1 #1" in scan and b"A line to save." in scan, scan
 
@@ -2648,13 +3825,17 @@ def check_activity_and_reading(root):
         saved = client.cmd("W", b"/> ")
         assert b"Signature saved." in saved, saved
         enabled = client.cmd("signature -a", b"/> ")
-        assert b"Automatic signature fixture" in enabled and b"Signature ${USER_NAME}" in enabled, enabled
+        assert b"Automatic signature fixture" in enabled and b"Signature ${USER_NAME}" in enabled, (
+            enabled
+        )
         secret = client.cmd("passwd", b"[]> ")
         assert b"Current fixture []> " in secret and b"viewer" not in secret, secret
         client.cmd(PASSWORD, b"New password> ")
         client.cmd("temporary-value-123", b"Confirm password> ")
         rejected = client.cmd("different-value-456", b"/> ")
-        assert b"Change rejected fixture" in rejected and b"different-value-456" not in rejected, rejected
+        assert b"Change rejected fixture" in rejected and b"different-value-456" not in rejected, (
+            rejected
+        )
         for old, new in ((PASSWORD, "temporary-value-123"), ("temporary-value-123", PASSWORD)):
             # SessionCore throttles credential changes for one second after login or a change.
             time.sleep(1.1)
@@ -2680,10 +3861,12 @@ def check_activity_and_reading(root):
         admin.until(b"Login> ")
         admin.cmd("login operator", b"Password> ")
         admin.cmd(PASSWORD, b"/> ")
-        management=admin.cmd("manage", b"/system/manage> ")
-        assert b"approve USER" in management and b"Location /system/manage> " in management,management
-        info=admin.cmd("info 1", b"/system/manage> ")
-        assert b"Report " in info and b"Workshop" in info,info
+        management = admin.cmd("manage", b"/system/manage> ")
+        assert b"approve USER" in management and b"Location /system/manage> " in management, (
+            management
+        )
+        info = admin.cmd("info 1", b"/system/manage> ")
+        assert b"Report " in info and b"Workshop" in info, info
 
     with closing(terminal("wani-bbs")) as server, closing(Client(server.port)) as delegate:
         delegate.until(b"Login> ")
@@ -2693,16 +3876,24 @@ def check_activity_and_reading(root):
         menu = delegate.cmd("manage", b"/system/manage> ")
         assert b"inspect NOTE" in menu and b"approve USER" not in menu, menu
         denied = delegate.cmd("member 1", b"/system/manage> ")
-        assert b"Management command unavailable fixture" in denied and b"Report " not in denied, denied
+        assert b"Management command unavailable fixture" in denied and b"Report " not in denied, (
+            denied
+        )
 
 
 runtime = str(Path(sys.argv[1]).resolve())
 defaults = Path(__file__).resolve().parents[1] / "resources" / "default"
+
+
 # Check the shipped notice translations at each scope, including dialogs
 # reached only by particular UI modes.
 def notice_keys(path):
-    return {line.partition("=")[0] for line in path.read_text(encoding="utf-8").splitlines()
-            if line.startswith("GUIDE_")}
+    return {
+        line.partition("=")[0]
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.startswith("GUIDE_")
+    }
+
 
 guide_ids = guide_names()
 seen = set()
@@ -2716,23 +3907,52 @@ assert guide_ids == seen, sorted(guide_ids ^ seen)
 
 def check_custom_panels(root):
     board, members, site = root / "board", root / "members", root / "site"
-    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as raw:
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as raw,
+    ):
         auth(raw, "visitor", True)
-    profiles = (("mmm", "main", b"MAIN>> "), ("ktbbs", "kt-main", b"MAIN> "),
-                ("big-model", "big-main", b"BIG> "))
+    profiles = (
+        ("mmm", "main", b"MAIN>> "),
+        ("ktbbs", "kt-main", b"MAIN> "),
+        ("big-model", "big-main", b"BIG> "),
+    )
     for profile, panel, _ in profiles:
         items = "-~Actions\n" if profile == "ktbbs" else ""
         put(site, f"ui/{profile}/en/panels/{panel}.txt", f"Local {profile}\n{items}H~Commands\n")
-    put(site, "ui/mmm/en/lists/topic-entry.txt",
-        "Local topic #${ITEM_ID} from ${ROW_AUTHOR}: ${ROW_DESCRIPTION}\n")
+    put(
+        site,
+        "ui/mmm/en/lists/topic-entry.txt",
+        "Local topic #${ITEM_ID} from ${ROW_AUTHOR}: ${ROW_DESCRIPTION}\n",
+    )
     put(site, "ui/mmm/en/panels/mail.txt", "Site mailbox\nL~Messages\n")
     for use_standard in (False, True):
-        options = ["--display-local-dir", str(site), "--ui-policy", "MEMBERS",
-                   "--ui-default", "rtbbs", "--ui-allow", "rtbbs,mmm,ktbbs,big-model"]
+        options = [
+            "--display-local-dir",
+            str(site),
+            "--ui-policy",
+            "MEMBERS",
+            "--ui-default",
+            "rtbbs",
+            "--ui-allow",
+            "rtbbs,mmm,ktbbs,big-model",
+        ]
         if use_standard:
             options.extend(["--display-dir", str(defaults)])
-        with closing(Server(runtime, board, members=members, telnet=True, menu=True,
-                            language="en", options=options)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(
+                    runtime,
+                    board,
+                    members=members,
+                    telnet=True,
+                    menu=True,
+                    language="en",
+                    options=options,
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             client.until()
             resize(client, 80, 24)
             client.cmd("LOGIN visitor", b"> ")
@@ -2770,15 +3990,33 @@ def check_classic_reading_guides(root):
     }
     for name, text in assets.items():
         put(local, "ui/rtbbs/en/" + name + ".txt", text + "\n")
-    put(local, "ui/rtbbs/en/messages.txt",
+    put(
+        local,
+        "ui/rtbbs/en/messages.txt",
         "GUIDE_RT_RESULT_LIST=Article count: ${LIST_QUERY}\n"
         "GUIDE_RT_RESULT_LIST_ROW=Number ${ITEM_ID}: ${ITEM_TITLE}\n"
-        "GUIDE_RT_RESULT_BYE=Signed off\n")
-    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as client:
+        "GUIDE_RT_RESULT_BYE=Signed off\n",
+    )
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "reader", create=True)
         number = post(client, "Title ${ITEM_ID}", "Literal @RESET@ ${ROW_AUTHOR}")
-    with closing(Server(runtime, board, members=members, menu=True, telnet=True, language="en",
-                        options=["--display-local-dir", str(local)])) as server, closing(Client(server.port)) as client:
+    with (
+        closing(
+            Server(
+                runtime,
+                board,
+                members=members,
+                menu=True,
+                telnet=True,
+                language="en",
+                options=["--display-local-dir", str(local)],
+            )
+        ) as server,
+        closing(Client(server.port)) as client,
+    ):
         client.until()
         client.cmd("LOGIN reader", b"> ")
         assert b"Signed in as reader" in client.cmd(PASSWORD)
@@ -2790,11 +4028,17 @@ def check_classic_reading_guides(root):
         assert b"Note 1: Title ${ITEM_ID} (0 replies)" in notes, notes
         article = client.cmd(f"READ {number}")
         assert b"Article 1 by reader: Title ${ITEM_ID}" in article, article
-        assert b"Literal @RESET@ ${ROW_AUTHOR}" in article and b"End of article 1" in article, article
+        assert b"Literal @RESET@ ${ROW_AUTHOR}" in article and b"End of article 1" in article, (
+            article
+        )
         client.cmd("POST Draft title", b"Body > ")
         client.cmd("Unpublished ${ITEM_ID}", b"Body > ")
         preview = client.cmd("/PREVIEW", b"Body > ")
-        assert b"Preview: Draft title" in preview and b"Unpublished ${ITEM_ID}" in preview and b"Back to draft" in preview, preview
+        assert (
+            b"Preview: Draft title" in preview
+            and b"Unpublished ${ITEM_ID}" in preview
+            and b"Back to draft" in preview
+        ), preview
         lines = client.cmd("/LINES", b"Body > ")
         assert b"Draft editing commands" in lines, lines
         client.cmd("/CANCEL")
@@ -2809,22 +4053,52 @@ def check_station_text(root):
     names = ("banner", "welcome", "systemnews", "birthday", "sysinfo", "goodbye")
     board, members, legacy = (root / name for name in ("board", "members", "legacy"))
     legacy.mkdir()
-    options = ["--banner", str(legacy / "banner.txt"), "--login-text-dir", str(legacy),
-               "--sysinfo", str(legacy / "sysinfo.txt"), "--goodbye", str(legacy / "goodbye.txt")]
+    options = [
+        "--banner",
+        str(legacy / "banner.txt"),
+        "--login-text-dir",
+        str(legacy),
+        "--sysinfo",
+        str(legacy / "sysinfo.txt"),
+        "--goodbye",
+        str(legacy / "goodbye.txt"),
+    ]
     with closing(Server(runtime, board, members=members)) as server:
         for user in ("readeren", "readerja"):
             with closing(Raw(server.port)) as client:
                 auth(client, user, create=True)
-                client.send(("PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n").encode())
+                client.send(
+                    (
+                        "PROFILESET BIRTHDAY 2000-" + time.strftime("%m-%d", time.gmtime()) + "\n"
+                    ).encode()
+                )
                 client.expect(b"PROFILE SAVED")
 
     def stock(lang):
-        return {name: (defaults / "common" / lang / (name + ".txt")).read_text(encoding="utf-8")
-                .strip().replace("${BBS_NAME}", "Liner Notes BBS").encode() for name in names}
+        return {
+            name: (defaults / "common" / lang / (name + ".txt"))
+            .read_text(encoding="utf-8")
+            .strip()
+            .replace("${BBS_NAME}", "Liner Notes BBS")
+            .encode()
+            for name in names
+        }
 
     def visit(lang, expected, extra=()):
-        with closing(Server(runtime, board, members=members, menu=True, telnet=True, language=lang,
-                            options=[*options, *extra])) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(
+                    runtime,
+                    board,
+                    members=members,
+                    menu=True,
+                    telnet=True,
+                    language=lang,
+                    options=[*options, *extra],
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             first = client.until()
             client.cmd("LOGIN reader" + lang, b"> ")
             logged_in = client.cmd(PASSWORD)
@@ -2847,22 +4121,45 @@ def check_station_text(root):
     local = root / "local"
     for name in names:
         put(local, "common/en/" + name + ".txt", "custom " + name + " ${BBS_NAME}\n")
-    visit("en", {name: ("custom " + name + " Liner Notes BBS").encode() for name in names},
-          ["--display-local-dir", str(local)])
+    visit(
+        "en",
+        {name: ("custom " + name + " Liner Notes BBS").encode() for name in names},
+        ["--display-local-dir", str(local)],
+    )
     for name in names:
         put(legacy, name + ".txt", b"")
-    visit("en", {name: stock("en")[name] if name in ("birthday", "sysinfo") else b"" for name in names})
+    visit(
+        "en",
+        {name: stock("en")[name] if name in ("birthday", "sysinfo") else b"" for name in names},
+    )
 
 
 def check_hourly_greetings(root):
-    board, members, legacy, local = (root / name for name in ("board", "members", "legacy", "local"))
-    with closing(Server(runtime, board, members=members)) as server, closing(Raw(server.port)) as client:
+    board, members, legacy, local = (
+        root / name for name in ("board", "members", "legacy", "local")
+    )
+    with (
+        closing(Server(runtime, board, members=members)) as server,
+        closing(Raw(server.port)) as client,
+    ):
         auth(client, "morning", create=True)
 
     def visit(language, *extra):
         options = ["--login-text-dir", str(legacy), "--timezone", "UTC", *extra]
-        with closing(Server(runtime, board, members=members, menu=True, telnet=True,
-                            language=language, options=options)) as server, closing(Client(server.port)) as client:
+        with (
+            closing(
+                Server(
+                    runtime,
+                    board,
+                    members=members,
+                    menu=True,
+                    telnet=True,
+                    language=language,
+                    options=options,
+                )
+            ) as server,
+            closing(Client(server.port)) as client,
+        ):
             before = client.until() + client.cmd("LOGIN morning", b"> ")
             assert b"Hour fixture" not in before and b"Legacy hour" not in before, before
             return client.cmd(PASSWORD)
@@ -2879,7 +4176,9 @@ def check_hourly_greetings(root):
     assert packet.count(b"Hour fixture morning\r\n") == 1 and literal not in packet, packet
     put(local, "ui/rtbbs/en/greeting-01.txt", "Hour fixture UI ${USER_NAME}\n")
     packet = visit("en", *options)
-    assert b"Hour fixture UI morning\r\n" in packet and b"Hour fixture morning" not in packet, packet
+    assert b"Hour fixture UI morning\r\n" in packet and b"Hour fixture morning" not in packet, (
+        packet
+    )
 
     def expected(language, hour):
         start = 6 if 6 <= hour < 12 else 12 if 12 <= hour < 18 else 18
@@ -3014,7 +4313,9 @@ with tempfile.TemporaryDirectory(prefix="ln-display-standard-") as folder:
     root = Path(folder)
     for language in ("en", "ja"):
         for width in (40, 60, 80, 120):
-            check_standard_menus(root / f"{language}-{width}", language, width, submenus=width in (40, 80))
+            check_standard_menus(
+                root / f"{language}-{width}", language, width, submenus=width in (40, 80)
+            )
         check_standard_menus(root / f"{language}-admin", language, 80, admin=True, submenus=True)
         check_standard_menus(root / f"{language}-disabled", language, 40, disabled=True)
 
@@ -3027,9 +4328,12 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     put(local, "common/ja/banner.txt", "local common Japanese\n")
     put(local, "ui/ktbbs/ja/banner.txt", "different UI\n")
     put(local, "ui/rtbbs/en/menus/main.txt", "English fallback menu\n")
-    put(local, "ui/rtbbs/ja/menus/main.txt",
+    put(
+        local,
+        "ui/rtbbs/ja/menus/main.txt",
         "@FG:+CYAN@RTBBS ${BBS_NAME} ${CONNECTION_NO:03}@RESET@\n"
-        "@IF IS_ADMIN@admin@ELSE@public@ENDIF@\n")
+        "@IF IS_ADMIN@admin@ELSE@public@ENDIF@\n",
+    )
     put(root, "legacy.txt", "legacy @IF DO_NOT_PARSE@ ${LITERAL}\n")
     options = ["--display-dir", str(standard), "--display-local-dir", str(local)]
     interactive = ["--menu", "--telnet", "--banner", str(root / "legacy.txt")]
@@ -3055,10 +4359,20 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     ja = connect([*options, *interactive])
     assert b"English fallback menu" in ja and b"different UI" not in ja, ja
 
-    put(local, "ui/rtbbs/en/systemnews.txt",
-        "@IF IS_MEMBER@Signed in as ${USER_NAME}@ELSE@Guest news@ENDIF@\n")
-    server = Server(runtime, root / "board", members=root / "members",
-                    telnet=True, menu=True, language="en", options=options)
+    put(
+        local,
+        "ui/rtbbs/en/systemnews.txt",
+        "@IF IS_MEMBER@Signed in as ${USER_NAME}@ELSE@Guest news@ENDIF@\n",
+    )
+    server = Server(
+        runtime,
+        root / "board",
+        members=root / "members",
+        telnet=True,
+        menu=True,
+        language="en",
+        options=options,
+    )
     client = Client(server.port)
     try:
         assert b"Guest news" in client.until()
@@ -3072,13 +4386,26 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
 
     profiles, prompts = PROFILES, PROMPTS
     for name in profiles:
-        put(local, f"ui/{name}/en/menus/main.txt",
-            f"Custom menu [{name}] @IF HAS_MAIL@mail-enabled@ELSE@mail-disabled@ENDIF@\n")
-    put(local, "common/en/menus/ui-selection.txt",
-        "Chooser: ${UI_NAME} / ${UI_POLICY} / ${DEFAULT_UI}\n")
+        put(
+            local,
+            f"ui/{name}/en/menus/main.txt",
+            f"Custom menu [{name}] @IF HAS_MAIL@mail-enabled@ELSE@mail-disabled@ENDIF@\n",
+        )
+    put(
+        local,
+        "common/en/menus/ui-selection.txt",
+        "Chooser: ${UI_NAME} / ${UI_POLICY} / ${DEFAULT_UI}\n",
+    )
     switch = ["--ui-policy", "MEMBERS", "--ui-allow", ",".join(profiles)]
-    server = Server(runtime, root / "board", members=root / "members", telnet=True,
-                    menu=True, language="en", options=[*options, *switch, "--disable", "mail"])
+    server = Server(
+        runtime,
+        root / "board",
+        members=root / "members",
+        telnet=True,
+        menu=True,
+        language="en",
+        options=[*options, *switch, "--disable", "mail"],
+    )
     client = Client(server.port)
     try:
         client.until()
@@ -3099,8 +4426,11 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
 
     put(local, "languages.txt", "de-AT\n")
     put(local, "common/de/banner.txt", "Parent language banner\n")
-    put(local, "common/de/messages.txt",
-        "LANGUAGE_CHANGED=Selected ${LANGUAGE}\nLANGUAGE_ERROR=Unavailable language\n")
+    put(
+        local,
+        "common/de/messages.txt",
+        "LANGUAGE_CHANGED=Selected ${LANGUAGE}\nLANGUAGE_ERROR=Unavailable language\n",
+    )
     put(local, "ui/rtbbs/de-AT/menus/main.txt", "Austrian main ${LANGUAGE}\n")
     put(local, "ui/rtbbs/de-AT/menus/settings.txt", "Austrian settings\n")
     put(local, "ui/rtbbs/de/help/index.txt", "Parent help\n")
@@ -3108,12 +4438,20 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     put(local, "ui/mmm/de/menus/settings.txt", "MMM settings parent locale\n")
     at = connect([*options, *interactive, "--lang", "DE-at"])
     assert b"Parent language banner\r\n" in at and b"Austrian main de-AT\r\n" in at, at
-    invalid = subprocess.run([runtime, *options, "--lang", "../de", "0"],
-                             capture_output=True, timeout=5)
+    invalid = subprocess.run(
+        [runtime, *options, "--lang", "../de", "0"], capture_output=True, timeout=5
+    )
     assert invalid.returncode == 2 and b"invalid --lang" in invalid.stderr, invalid
 
-    server = Server(runtime, root / "locale-board", members=root / "locale-members",
-                    telnet=True, menu=True, language="en", options=[*options, *switch])
+    server = Server(
+        runtime,
+        root / "locale-board",
+        members=root / "locale-members",
+        telnet=True,
+        menu=True,
+        language="en",
+        options=[*options, *switch],
+    )
     client = Client(server.port)
     try:
         client.until()
@@ -3136,8 +4474,15 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
         client.close()
         server.close()
 
-    server = Server(runtime, root / "locale-board", members=root / "locale-members",
-                    telnet=True, menu=True, language="en", options=[*options, *switch])
+    server = Server(
+        runtime,
+        root / "locale-board",
+        members=root / "locale-members",
+        telnet=True,
+        menu=True,
+        language="en",
+        options=[*options, *switch],
+    )
     client = Client(server.port)
     try:
         client.until()
@@ -3155,8 +4500,12 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     put(local, "common/de/messages.txt", "LANGUAGE_CHANGED=value\nLANGUAGE_CHANGED=duplicate\n")
     rejected = validate(options)
     assert rejected.returncode == 2 and b"messages.txt:2: duplicate" in rejected.stderr, rejected
-    for key, template in (("ACTIVE", "no ID"), ("RESERVED", "$${ISSUED_ID}"),
-                          ("PENDING", "${ISSUED_ID:L3}"), ("ACTIVE", "@IF AUTO_ID@${ISSUED_ID}@ENDIF@")):
+    for key, template in (
+        ("ACTIVE", "no ID"),
+        ("RESERVED", "$${ISSUED_ID}"),
+        ("PENDING", "${ISSUED_ID:L3}"),
+        ("ACTIVE", "@IF AUTO_ID@${ISSUED_ID}@ENDIF@"),
+    ):
         put(local, "common/de/messages.txt", f"GUIDE_REG_{key}={template}\n")
         rejected = validate(options)
         assert rejected.returncode == 2 and b"messages.txt:1:" in rejected.stderr, rejected
@@ -3169,7 +4518,9 @@ with tempfile.TemporaryDirectory(prefix="ln-display-") as folder:
     assert rejected.returncode == 2 and b"banner.txt:2:" in rejected.stderr, rejected
     fallback = connect([*options, *interactive])
     assert b"standard UI Japanese\r\n" in fallback, fallback
-    assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, fallback
+    assert b"local UI Japanese" not in fallback and b"English fallback menu" not in fallback, (
+        fallback
+    )
     optional = connect([*options, *interactive, "--lang", "de-AT"])
     assert b"common English\r\n" in optional and b"Austrian main" not in optional, optional
     put(standard, "common/en/banner.txt", "@UNKNOWN@")

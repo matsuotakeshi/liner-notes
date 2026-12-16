@@ -1,4 +1,5 @@
 """Mail composition boundary: live recipient policy, restart and lower quotas."""
+
 from contextlib import closing
 from pathlib import Path
 import sys
@@ -80,7 +81,11 @@ def run(binary):
 
         server = Server(binary, board, **kwargs)
         try:
-            with closing(Client(server.port)) as alice, closing(Client(server.port)) as bob, closing(Client(server.port)) as admin:
+            with (
+                closing(Client(server.port)) as alice,
+                closing(Client(server.port)) as bob,
+                closing(Client(server.port)) as admin,
+            ):
                 auth(alice, "alice")
                 auth(bob, "bob")
                 auth(admin, "admin")
@@ -101,7 +106,9 @@ def run(binary):
                 assert cmd(bob, f"MAIL DRAFT DELETE {reply_revision}") == b"MAIL DRAFT DELETED"
         finally:
             server.close()
-    print("PASS mail Core integration: recipient state, persisted draft, quotas, private reply and cleanup")
+    print(
+        "PASS mail Core integration: recipient state, persisted draft, quotas, private reply and cleanup"
+    )
 
 
 if __name__ == "__main__":

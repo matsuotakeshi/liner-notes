@@ -11,350 +11,616 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct { SessionUiSnapshot view;unsigned events;char draft[32]; } State;
-static unsigned cleaned,discarded,revoked,delivered,requests;
+typedef struct {
+    SessionUiSnapshot view;
+    unsigned events;
+    char draft[32];
+} State;
+static unsigned cleaned, discarded, revoked, delivered, requests;
 static unsigned long registered_chat;
 static int registered_admin;
 /* No member repository in this harness. Use the default station policy. */
-int members_auto_ids(void) { return 0; }
-int members_registration_mode(void) { return 0; }
-static State *state(Session *s) { return s->ui_binding.state; }
-static SessionUiSnapshot snapshot(const Session *s) { return ((const State *)s->ui_binding.state)->view; }
-static void enter(Session *s,int initial,int menu,Language language) { (void)initial;state(s)->view.menu=menu;state(s)->view.language=language; }
-static void cleanup(Session *s,int reason,int notify) {
-    (void)notify;assert(s->ui_binding.state);
-    if(reason==2)discarded++;else if(reason==1) { assert(!s->core.user && s->core.closing);revoked++; }
-    cleaned++;memset(state(s),0,sizeof(State));
+int members_auto_ids(void) {
+    return 0;
 }
-static void simple(Session *s) { state(s)->events++; }
-static int ready(const Session *s) { return !snapshot(s).editing; }
-static void line(Session *s,char *text,size_t size) { assert(size==5 && !strcmp(text,"hello"));simple(s); }
-static int connector(Session *s,char *text,size_t size) { (void)s;(void)text;(void)size;return 0; }
-static int binary(Session *s,unsigned char byte,uint64_t now) { (void)byte;(void)now;simple(s);return 1; }
-static void prepare(Session *s,OperationRequest *q) { (void)q;simple(s); }
-static int prefs(const Session *s,OperationRequest *q) {
-    if(q) { memset(q,0,sizeof(*q));q->user=s->core.user;q->user_epoch=s->core.user_epoch; }
-    return s->core.user!=0;
+int members_registration_mode(void) {
+    return 0;
 }
-static uint64_t signature(const Session *s) { return ((const State *)s->ui_binding.state)->events; }
-static void text(Session *s,const char *value) { (void)value;simple(s); }
-static void menu(Session *s,int explicit_request) { (void)explicit_request;simple(s); }
-static void tick(Session *s,uint64_t now) { assert(s->core.now==now);simple(s); }
-static int upper(const Session *s,const char *text,size_t size) { (void)s;(void)text;(void)size;return 1; }
-static int keep(Session *s,const OperationResult *r) { (void)s;(void)r;return 0; }
-static void result(Session *s,const OperationResult *r,SessionResultView view,uint64_t now,int cancelled) {
-    (void)cancelled;assert(s->core.now==now && !s->core.pending);
-    if(r->auth>0)assert(s->core.user==(uint32_t)r->auth && s->core.user_epoch==r->user_epoch);
-    assert(view.status==SESSION_RESULT_OK);delivered++;
+static State *state(Session *s) {
+    return s->ui_binding.state;
 }
-static int chat_event(Session *s,const ChatEvent *event) { (void)event;simple(s);return 1; }
-static void notify(Session *s,MessageId id,uint32_t number,const char *body) { (void)id;(void)number;(void)body;simple(s); }
-static void arrived(Session *s,uint32_t user) { (void)user;simple(s); }
-static void mail_notify(Session *s,uint32_t user,int deny,uint32_t revision) { (void)user;(void)deny;(void)revision;simple(s); }
-static void finish(Session *s,int ok,unsigned id,uint64_t size,int recovery) {
-    (void)ok;(void)id;(void)size;(void)recovery;assert(!s->connection.zmodem && !s->connection.zmodem_start);simple(s);
+static SessionUiSnapshot snapshot(const Session *s) {
+    return ((const State *)s->ui_binding.state)->view;
 }
-static const char *test_source(const Session *s,size_t *size) {
-    (void)s;*size=3;return "a\0b";
+static void enter(Session *s, int initial, int menu, Language language) {
+    (void)initial;
+    state(s)->view.menu = menu;
+    state(s)->view.language = language;
 }
-static int receive_personal(Session *s,const char *text,size_t size) {
-    if(size>=sizeof(state(s)->draft))return 0;
-    memcpy(state(s)->draft,text,size);state(s)->draft[size]=0;return 1;
+static void cleanup(Session *s, int reason, int notify) {
+    (void)notify;
+    assert(s->ui_binding.state);
+    if (reason == 2)
+        discarded++;
+    else if (reason == 1) {
+        assert(!s->core.user && s->core.closing);
+        revoked++;
+    }
+    cleaned++;
+    memset(state(s), 0, sizeof(State));
 }
-static int notice(const Session *s,SessionNotice kind,unsigned number,uint64_t bytes,uint64_t total,char *out,size_t size) {
-    (void)s;(void)kind;(void)number;(void)bytes;(void)total;
-    if(size<5)return 0;
-    strcpy(out,"test");return 1;
+static void simple(Session *s) {
+    state(s)->events++;
 }
-static int write_bytes(void *context,const char *text,size_t size) { (void)context;(void)text;(void)size;return 1; }
+static int ready(const Session *s) {
+    return !snapshot(s).editing;
+}
+static void line(Session *s, char *text, size_t size) {
+    assert(size == 5 && !strcmp(text, "hello"));
+    simple(s);
+}
+static int connector(Session *s, char *text, size_t size) {
+    (void)s;
+    (void)text;
+    (void)size;
+    return 0;
+}
+static int binary(Session *s, unsigned char byte, uint64_t now) {
+    (void)byte;
+    (void)now;
+    simple(s);
+    return 1;
+}
+static void prepare(Session *s, OperationRequest *q) {
+    (void)q;
+    simple(s);
+}
+static int prefs(const Session *s, OperationRequest *q) {
+    if (q) {
+        memset(q, 0, sizeof(*q));
+        q->user = s->core.user;
+        q->user_epoch = s->core.user_epoch;
+    }
+    return s->core.user != 0;
+}
+static uint64_t signature(const Session *s) {
+    return ((const State *)s->ui_binding.state)->events;
+}
+static void text(Session *s, const char *value) {
+    (void)value;
+    simple(s);
+}
+static void menu(Session *s, int explicit_request) {
+    (void)explicit_request;
+    simple(s);
+}
+static void tick(Session *s, uint64_t now) {
+    assert(s->core.now == now);
+    simple(s);
+}
+static int upper(const Session *s, const char *text, size_t size) {
+    (void)s;
+    (void)text;
+    (void)size;
+    return 1;
+}
+static int keep(Session *s, const OperationResult *r) {
+    (void)s;
+    (void)r;
+    return 0;
+}
+static void result(Session *s, const OperationResult *r, SessionResultView view, uint64_t now,
+                   int cancelled) {
+    (void)cancelled;
+    assert(s->core.now == now && !s->core.pending);
+    if (r->auth > 0)
+        assert(s->core.user == (uint32_t)r->auth && s->core.user_epoch == r->user_epoch);
+    assert(view.status == SESSION_RESULT_OK);
+    delivered++;
+}
+static int chat_event(Session *s, const ChatEvent *event) {
+    (void)event;
+    simple(s);
+    return 1;
+}
+static void notify(Session *s, MessageId id, uint32_t number, const char *body) {
+    (void)id;
+    (void)number;
+    (void)body;
+    simple(s);
+}
+static void arrived(Session *s, uint32_t user) {
+    (void)user;
+    simple(s);
+}
+static void mail_notify(Session *s, uint32_t user, int deny, uint32_t revision) {
+    (void)user;
+    (void)deny;
+    (void)revision;
+    simple(s);
+}
+static void finish(Session *s, int ok, unsigned id, uint64_t size, int recovery) {
+    (void)ok;
+    (void)id;
+    (void)size;
+    (void)recovery;
+    assert(!s->connection.zmodem && !s->connection.zmodem_start);
+    simple(s);
+}
+static const char *test_source(const Session *s, size_t *size) {
+    (void)s;
+    *size = 3;
+    return "a\0b";
+}
+static int receive_personal(Session *s, const char *text, size_t size) {
+    if (size >= sizeof(state(s)->draft))
+        return 0;
+    memcpy(state(s)->draft, text, size);
+    state(s)->draft[size] = 0;
+    return 1;
+}
+static int notice(const Session *s, SessionNotice kind, unsigned number, uint64_t bytes,
+                  uint64_t total, char *out, size_t size) {
+    (void)s;
+    (void)kind;
+    (void)number;
+    (void)bytes;
+    (void)total;
+    if (size < 5)
+        return 0;
+    strcpy(out, "test");
+    return 1;
+}
+static int write_bytes(void *context, const char *text, size_t size) {
+    (void)context;
+    (void)text;
+    (void)size;
+    return 1;
+}
 /* Fake compiled default and worker queue replace only external ports. */
-static const SessionUiAdapter adapter={
-    .name="first",.state_size=sizeof(State),.snapshot=snapshot,.cleanup=cleanup,
-    .connector_line=connector,.binary_byte=binary,.prepare_request=prepare,.preferences=prefs,.signature=signature,
-    .scan_pause=simple,.scan_stop=simple,.board_refresh=simple,.access_refresh=simple,.chat_kick=simple,.chat_event=chat_event,
-    .announce=text,.notify=notify,.mail_arrived=arrived,.mail_notify=mail_notify,.transfer_receipt=arrived,.personal_source=test_source,.personal_receive=receive_personal,.transfer_finish=finish,
-    .notice=notice,.enter=enter,.leave=simple,.can_leave=ready,.line=line,.keep_position=keep,.result=result,
-    .emit=text,.prompt=simple,.menu=menu,.help=text,.uppercase=upper,.tick=tick,.door_finish=simple
-};
-const SessionUiAdapter *session_ui_rtbbs(void) { return &adapter; }
+static const SessionUiAdapter adapter = {.name = "first",
+                                         .state_size = sizeof(State),
+                                         .snapshot = snapshot,
+                                         .cleanup = cleanup,
+                                         .connector_line = connector,
+                                         .binary_byte = binary,
+                                         .prepare_request = prepare,
+                                         .preferences = prefs,
+                                         .signature = signature,
+                                         .scan_pause = simple,
+                                         .scan_stop = simple,
+                                         .board_refresh = simple,
+                                         .access_refresh = simple,
+                                         .chat_kick = simple,
+                                         .chat_event = chat_event,
+                                         .announce = text,
+                                         .notify = notify,
+                                         .mail_arrived = arrived,
+                                         .mail_notify = mail_notify,
+                                         .transfer_receipt = arrived,
+                                         .personal_source = test_source,
+                                         .personal_receive = receive_personal,
+                                         .transfer_finish = finish,
+                                         .notice = notice,
+                                         .enter = enter,
+                                         .leave = simple,
+                                         .can_leave = ready,
+                                         .line = line,
+                                         .keep_position = keep,
+                                         .result = result,
+                                         .emit = text,
+                                         .prompt = simple,
+                                         .menu = menu,
+                                         .help = text,
+                                         .uppercase = upper,
+                                         .tick = tick,
+                                         .door_finish = simple};
+const SessionUiAdapter *session_ui_rtbbs(void) {
+    return &adapter;
+}
 const SessionUiAdapter *session_ui_erika_k(void) {
     static SessionUiAdapter tenth;
-    tenth=adapter;tenth.name="erika-k";return &tenth;
+    tenth = adapter;
+    tenth.name = "erika-k";
+    return &tenth;
 }
 const SessionUiAdapter *session_ui_wwiv(void) {
     static SessionUiAdapter ninth;
-    ninth=adapter;ninth.name="wwiv";return &ninth;
+    ninth = adapter;
+    ninth.name = "wwiv";
+    return &ninth;
 }
 const SessionUiAdapter *session_ui_vs(void) {
     static SessionUiAdapter eighth;
-    eighth=adapter;eighth.name="vs";return &eighth;
+    eighth = adapter;
+    eighth.name = "vs";
+    return &eighth;
 }
 const SessionUiAdapter *session_ui_net_cock(void) {
     static SessionUiAdapter seventh;
-    seventh=adapter;seventh.name="net-cock";return &seventh;
+    seventh = adapter;
+    seventh.name = "net-cock";
+    return &seventh;
 }
 const SessionUiAdapter *session_ui_wani_bbs(void) {
     static SessionUiAdapter sixth;
-    sixth=adapter;sixth.name="wani-bbs";return &sixth;
+    sixth = adapter;
+    sixth.name = "wani-bbs";
+    return &sixth;
 }
 const SessionUiAdapter *session_ui_big_model(void) {
     static SessionUiAdapter fifth;
-    fifth=adapter;fifth.name="big-model";return &fifth;
+    fifth = adapter;
+    fifth.name = "big-model";
+    return &fifth;
 }
 const SessionUiAdapter *session_ui_ktbbs(void) {
     static SessionUiAdapter fourth;
-    fourth=adapter;fourth.name="ktbbs";return &fourth;
+    fourth = adapter;
+    fourth.name = "ktbbs";
+    return &fourth;
 }
 const SessionUiAdapter *session_ui_mash(void) {
     static SessionUiAdapter adapter;
-    adapter=*session_ui_mmm();
-    adapter.name="mash";
+    adapter = *session_ui_mmm();
+    adapter.name = "mash";
     return &adapter;
 }
 const SessionUiAdapter *session_ui_mmm(void) {
     static SessionUiAdapter second;
-    second=adapter;second.name="mmm";return &second;
+    second = adapter;
+    second.name = "mmm";
+    return &second;
 }
-int board_feature_enabled(const char *name) { return !strcmp(name,"chat"); }
-int chat_register(unsigned long connection,uint32_t user,const char *login,const char *name,
-                  ChatNotify notify,void *context,const ChatPreferences *preferences) {
-    Session *s=context;
-    assert(s->core.user==user && s->core.id==connection && notify==session_chat_event);
-    assert(!strcmp(login,s->core.username) && name && preferences);
-    registered_chat=connection;
+int board_feature_enabled(const char *name) {
+    return !strcmp(name, "chat");
+}
+int chat_register(unsigned long connection, uint32_t user, const char *login, const char *name,
+                  ChatNotify notify, void *context, const ChatPreferences *preferences) {
+    Session *s = context;
+    assert(s->core.user == user && s->core.id == connection && notify == session_chat_event);
+    assert(!strcmp(login, s->core.username) && name && preferences);
+    registered_chat = connection;
     return 1;
 }
-void chat_admin(unsigned long connection,int enabled) {
-    assert(registered_chat==connection);
-    registered_admin=enabled;
+void chat_admin(unsigned long connection, int enabled) {
+    assert(registered_chat == connection);
+    registered_admin = enabled;
 }
 void chat_disconnect(unsigned long connection) {
-    if(registered_chat==connection) { registered_chat=0;registered_admin=0; }
+    if (registered_chat == connection) {
+        registered_chat = 0;
+        registered_admin = 0;
+    }
 }
-void board_conference_session(int slot,unsigned long session,uint32_t user,uint32_t epoch) {
-    (void)slot;(void)session;(void)user;(void)epoch;
+void board_conference_session(int slot, unsigned long session, uint32_t user, uint32_t epoch) {
+    (void)slot;
+    (void)session;
+    (void)user;
+    (void)epoch;
 }
-int board_submit(const BoardRequest *q) { assert(q->user==12 && q->user_epoch==3 && q->session==77 && q->slot==2);requests++;return 1; }
+int board_submit(const BoardRequest *q) {
+    assert(q->user == 12 && q->user_epoch == 3 && q->session == 77 && q->slot == 2);
+    requests++;
+    return 1;
+}
 
-typedef struct { char text[2048];size_t length; } Captured;
-static int capture(void *context,const char *text,size_t size) {
-    Captured *output=context;
-    if(size>=sizeof(output->text)-output->length)return 0;
-    memcpy(output->text+output->length,text,size);
-    output->length+=size;output->text[output->length]=0;return 1;
+typedef struct {
+    char text[2048];
+    size_t length;
+} Captured;
+static int capture(void *context, const char *text, size_t size) {
+    Captured *output = context;
+    if (size >= sizeof(output->text) - output->length)
+        return 0;
+    memcpy(output->text + output->length, text, size);
+    output->length += size;
+    output->text[output->length] = 0;
+    return 1;
 }
 
 static void menu_layout(void) {
-    Captured output={0};
-    SessionIO io={.context=&output,.write=capture};
+    Captured output = {0};
+    SessionIO io = {.context = &output, .write = capture};
     Session s;
-    SessionUiConfig config=session_ui_default();
-    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
-    static const unsigned widths[]={40,60,80,100,120};
-    static const SessionMenuItem items[]={
-        {"inbox","Inbox","受信一覧"},{"read ID","Read message","本文を読む"},
-        {"notify","Mail notifications","メール受信通知"},{".","Back","戻る"}
-    };
-    for(size_t lang=0;lang<2;lang++) {
-        state(&s)->view.language=lang?LANGUAGE_JA:LANGUAGE_EN;
-        for(size_t i=0;i<sizeof(widths)/sizeof(widths[0]);i++) {
-            unsigned cols=widths[i];
-            output=(Captured){0};session_dimensions(&s,cols,24);
-            session_menu_heading(&s,"Mail","メール");
-            session_menu_items(&s,2,items,sizeof(items)/sizeof(items[0]));
-            assert(strstr(output.text,lang?"本文を読む":"Read message"));
-            unsigned lines=0;
-            for(char *p=output.text;*p;) {
-                char *end=strstr(p,"\r\n");assert(end);
-                *end=0;assert(terminal_text_width(p)<cols);lines++;
-                p=end+2;
+    SessionUiConfig config = session_ui_default();
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+    static const unsigned widths[] = {40, 60, 80, 100, 120};
+    static const SessionMenuItem items[] = {{"inbox", "Inbox", "受信一覧"},
+                                            {"read ID", "Read message", "本文を読む"},
+                                            {"notify", "Mail notifications", "メール受信通知"},
+                                            {".", "Back", "戻る"}};
+    for (size_t lang = 0; lang < 2; lang++) {
+        state(&s)->view.language = lang ? LANGUAGE_JA : LANGUAGE_EN;
+        for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+            unsigned cols = widths[i];
+            output = (Captured){0};
+            session_dimensions(&s, cols, 24);
+            session_menu_heading(&s, "Mail", "メール");
+            session_menu_items(&s, 2, items, sizeof(items) / sizeof(items[0]));
+            assert(strstr(output.text, lang ? "本文を読む" : "Read message"));
+            unsigned lines = 0;
+            for (char *p = output.text; *p;) {
+                char *end = strstr(p, "\r\n");
+                assert(end);
+                *end = 0;
+                assert(terminal_text_width(p) < cols);
+                lines++;
+                p = end + 2;
             }
-            assert(lines==(cols==40?6u:4u));
+            assert(lines == (cols == 40 ? 6u : 4u));
         }
     }
-    assert(terminal_text_width("\033[1m漢字\033[0mｶﾅか\xe3\x82\x99")==8);
-    output=(Captured){0};session_dimensions(&s,20,24);
-    session_menu_wrap(&s,"LOGIN / LOGOUT / ACCOUNT\r\n");
-    assert(!strcmp(output.text,"LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
+    assert(terminal_text_width("\033[1m漢字\033[0mｶﾅか\xe3\x82\x99") == 8);
+    output = (Captured){0};
+    session_dimensions(&s, 20, 24);
+    session_menu_wrap(&s, "LOGIN / LOGOUT / ACCOUNT\r\n");
+    assert(!strcmp(output.text, "LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
     session_dispose(&s);
 }
 
 static void registration_limits(SessionIO io) {
     Session s;
-    SessionUiConfig config=session_ui_default();
+    SessionUiConfig config = session_ui_default();
     SessionUiAdapter doubles[SESSION_UI_MAX];
-    char names[SESSION_UI_MAX][UI_PROFILE_NAME_MAX+1];
-    char allow[SESSION_UI_ALLOW_MAX+2];
-    for(unsigned i=0;i<SESSION_UI_MAX;i++) {
-        int length=snprintf(names[i],sizeof(names[i]),"test-profile-name-%013u",i);
-        assert(length==UI_PROFILE_NAME_MAX);
-        doubles[i]=adapter;
-        doubles[i].name=names[i];
-        config.adapters[i]=&doubles[i];
-        memcpy(allow+i*(UI_PROFILE_NAME_MAX+1),names[i],UI_PROFILE_NAME_MAX);
-        allow[i*(UI_PROFILE_NAME_MAX+1)+UI_PROFILE_NAME_MAX]=',';
+    char names[SESSION_UI_MAX][UI_PROFILE_NAME_MAX + 1];
+    char allow[SESSION_UI_ALLOW_MAX + 2];
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++) {
+        int length = snprintf(names[i], sizeof(names[i]), "test-profile-name-%013u", i);
+        assert(length == UI_PROFILE_NAME_MAX);
+        doubles[i] = adapter;
+        doubles[i].name = names[i];
+        config.adapters[i] = &doubles[i];
+        memcpy(allow + i * (UI_PROFILE_NAME_MAX + 1), names[i], UI_PROFILE_NAME_MAX);
+        allow[i * (UI_PROFILE_NAME_MAX + 1) + UI_PROFILE_NAME_MAX] = ',';
     }
-    allow[SESSION_UI_ALLOW_MAX]=0;
-    config.default_index=0;config.allowed=UINT32_C(0xffff);config.count=SESSION_UI_MAX;
-    assert(session_ui_configure(&config,"ALL",names[15],allow));
-    assert(config.default_index==15 && config.allowed==UINT32_C(0xffff));
-    Captured output={0};io.context=&output;io.write=capture;
-    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
+    allow[SESSION_UI_ALLOW_MAX] = 0;
+    config.default_index = 0;
+    config.allowed = UINT32_C(0xffff);
+    config.count = SESSION_UI_MAX;
+    assert(session_ui_configure(&config, "ALL", names[15], allow));
+    assert(config.default_index == 15 && config.allowed == UINT32_C(0xffff));
+    Captured output = {0};
+    io.context = &output;
+    io.write = capture;
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     assert(s.ui_binding.states[15] && !s.ui_binding.states[8]);
-    session_ui_list_choices(&s,1);
-    char last[64];snprintf(last,sizeof(last),"16. %s",names[15]);
-    assert(strstr(output.text,last));
-    assert(!strcmp(session_ui_choice_name(&s,"16"),names[15]));
-    assert(!strcmp(session_ui_choice_name(&s,"17"),"17"));
-    s.ui_binding.config.policy=SESSION_UI_FIXED;
-    output=(Captured){0};session_ui_list_choices(&s,1);
-    assert(!strstr(output.text,last) && !strstr(output.text,"UI RESET"));
-    s.ui_binding.config.policy=SESSION_UI_ALL;
-    for(unsigned i=0;i<SESSION_UI_MAX;i++)
-        assert(session_ui_select(&s,names[i])==SESSION_UI_SELECTED);
+    session_ui_list_choices(&s, 1);
+    char last[64];
+    snprintf(last, sizeof(last), "16. %s", names[15]);
+    assert(strstr(output.text, last));
+    assert(!strcmp(session_ui_choice_name(&s, "16"), names[15]));
+    assert(!strcmp(session_ui_choice_name(&s, "17"), "17"));
+    s.ui_binding.config.policy = SESSION_UI_FIXED;
+    output = (Captured){0};
+    session_ui_list_choices(&s, 1);
+    assert(!strstr(output.text, last) && !strstr(output.text, "UI RESET"));
+    s.ui_binding.config.policy = SESSION_UI_ALL;
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+        assert(session_ui_select(&s, names[i]) == SESSION_UI_SELECTED);
     session_dispose(&s);
-    for(unsigned i=0;i<SESSION_UI_MAX;i++)assert(!s.ui_binding.states[i]);
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+        assert(!s.ui_binding.states[i]);
 
-    config.default_index=0;
-    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
-    OperationResult *completion=calloc(1,sizeof(*completion));
+    config.default_index = 0;
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+    OperationResult *completion = calloc(1, sizeof(*completion));
     assert(completion);
-    completion->session=77;completion->slot=2;completion->auth=12;completion->user_epoch=3;
-    strcpy(completion->ui_profile,names[15]);
-    session_result(&s,completion,100);
-    assert(!strcmp(session_ui_name(&s),names[15]));
-    assert(session_ui_save_choice(&s,names[15]));
-    completion->auth=0;completion->feedback.ui_profile_saved=1;
-    session_result(&s,completion,101);
-    assert(!strcmp(s.ui_binding.preferred,names[15]));
-    free(completion);session_dispose(&s);
+    completion->session = 77;
+    completion->slot = 2;
+    completion->auth = 12;
+    completion->user_epoch = 3;
+    strcpy(completion->ui_profile, names[15]);
+    session_result(&s, completion, 100);
+    assert(!strcmp(session_ui_name(&s), names[15]));
+    assert(session_ui_save_choice(&s, names[15]));
+    completion->auth = 0;
+    completion->feedback.ui_profile_saved = 1;
+    session_result(&s, completion, 101);
+    assert(!strcmp(s.ui_binding.preferred, names[15]));
+    free(completion);
+    session_dispose(&s);
 
-    assert(!session_ui_configure(&config,"ALL",names[15],names[0]));
-    allow[SESSION_UI_ALLOW_MAX]='x';allow[SESSION_UI_ALLOW_MAX+1]=0;
-    assert(!session_ui_configure(&config,"ALL",names[15],allow));
-    config.count=17;assert(!session_ui_config_valid(&config));
-    assert(!session_ui_configure(&config,"ALL",names[0],names[0]));
-    config.count=9;config.allowed=UINT32_C(0x101);config.default_index=8;
+    assert(!session_ui_configure(&config, "ALL", names[15], names[0]));
+    allow[SESSION_UI_ALLOW_MAX] = 'x';
+    allow[SESSION_UI_ALLOW_MAX + 1] = 0;
+    assert(!session_ui_configure(&config, "ALL", names[15], allow));
+    config.count = 17;
+    assert(!session_ui_config_valid(&config));
+    assert(!session_ui_configure(&config, "ALL", names[0], names[0]));
+    config.count = 9;
+    config.allowed = UINT32_C(0x101);
+    config.default_index = 8;
     assert(session_ui_config_valid(&config));
-    config.allowed|=UINT32_C(0x200);assert(!session_ui_config_valid(&config));
-    config.count=SESSION_UI_MAX;config.default_index=0;config.allowed=1;
-    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
-    assert(session_ui_select(&s,names[15])==SESSION_UI_DENIED);
-    State *original=state(&s);
-    s.ui_binding.config.allowed|=UINT32_C(0x8000);
-    doubles[15].state_size=SIZE_MAX;
-    assert(session_ui_select(&s,names[15])==SESSION_UI_INVALID);
-    assert(state(&s)==original && !s.ui_binding.states[15] && !strcmp(session_ui_name(&s),names[0]));
+    config.allowed |= UINT32_C(0x200);
+    assert(!session_ui_config_valid(&config));
+    config.count = SESSION_UI_MAX;
+    config.default_index = 0;
+    config.allowed = 1;
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+    assert(session_ui_select(&s, names[15]) == SESSION_UI_DENIED);
+    State *original = state(&s);
+    s.ui_binding.config.allowed |= UINT32_C(0x8000);
+    doubles[15].state_size = SIZE_MAX;
+    assert(session_ui_select(&s, names[15]) == SESSION_UI_INVALID);
+    assert(state(&s) == original && !s.ui_binding.states[15] &&
+           !strcmp(session_ui_name(&s), names[0]));
     session_dispose(&s);
 }
 
-int main(int argc,char **argv) {
-    assert(argc>0);
-    session_display_configure_stock(argv[0],0);
-    Session s;SessionIO io={NULL,write_bytes,NULL,NULL};
-    SessionUiAdapter other=adapter;other.name="second";
-    SessionUiConfig config=session_ui_default();
-    assert(config.count==10 && config.adapters[8]==session_ui_wwiv() && config.adapters[9]==session_ui_erika_k());
-    config.adapters[1]=&other;config.count=2;config.allowed=3;config.policy=SESSION_UI_ALL;
-    SessionUiConfig parsed=config;
-    assert(session_ui_configure(&parsed,"MEMBERS","second","first,second"));
-    assert(parsed.policy==SESSION_UI_MEMBERS && parsed.default_index==1 && parsed.allowed==3);
-    assert(!session_ui_configure(&parsed,"ALL","first","second"));
-    assert(!session_ui_configure(&parsed,"ALL","first","first,first"));
-    assert(!session_ui_configure(&parsed,"ALL","first","first,"));
-    assert(!session_ui_configure(&parsed,"ALL","missing","first"));
-    assert(!session_ui_configure(&parsed,"ALL","first","mmm"));
-    assert(parsed.policy==SESSION_UI_MEMBERS && parsed.default_index==1);
-    assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
-    assert(sizeof(State)<128 && s.ui_binding.state && !s.ui_binding.states[1]);
-    State *first=state(&s);strcpy(first->draft,"private to first");
-    assert(session_ui_choose(&s,"second")==SESSION_UI_SELECTED && state(&s)!=first && !state(&s)->draft[0]);
-    assert(snapshot(&s).menu && snapshot(&s).language==LANGUAGE_EN);
-    strcpy(state(&s)->draft,"private to second");
-    assert(session_ui_select(&s,"first")==SESSION_UI_SELECTED && state(&s)==first && !strcmp(first->draft,"private to first"));
-    assert(session_ui_select(&s,"second")==SESSION_UI_SELECTED && !strcmp(state(&s)->draft,"private to second"));
-    s.core.user=12;s.core.user_epoch=3;
-    ChatEvent event={0};unsigned before=state(&s)->events,old=first->events;
-    assert(session_chat_event(&s,&event));assert(state(&s)->events==before+1 && first->events==old);
-    state(&s)->view.secret=1;assert(session_secret(&s) && !session_uppercase(&s,"x",1));
-    assert(session_ui_select(&s,"first")==SESSION_UI_BUSY);state(&s)->view.secret=0;
-    state(&s)->view.editing=1;assert(session_ui_select(&s,"first")==SESSION_UI_BUSY);state(&s)->view.editing=0;
-    before=state(&s)->events;
-    session_scan_pause(&s);session_scan_stop(&s);session_board_refresh(&s);session_access_refresh(&s);
-    session_announce(&s,"hello");session_notify(&s,MSG_ADMIN_NOTICE,0,"hello");session_mail_arrived(&s,12);
-    session_mail_notify(&s,12,0,1);s.connection.zmodem_receive=2;session_transfer_receipt(&s,17);session_tick(&s,50);
-    assert(session_line(&s,"hello",5,51));session_door_finish(&s);
-    s.connection.zmodem=s.connection.zmodem_start=1;session_zmodem_finish(&s,1,4,8,0);
-    assert(state(&s)->events==before+13 && first->events==old);
-    s.connection.zmodem=1;s.connection.zmodem_receive=ZHOST_RECEIVE_PERSONAL;
-    assert(session_ui_select(&s,"first")==SESSION_UI_BUSY);
-    assert(!session_personal_received(&s,76,12,3,"old session",11));
-    assert(!session_personal_received(&s,77,12,2,"old epoch",9));
-    assert(!session_personal_received(&s,77,11,3,"other member",12));
-    assert(!strcmp(state(&s)->draft,"private to second"));
-    assert(session_personal_received(&s,77,12,3,"new personal file",17));
-    session_zmodem_finish(&s,1,0,0,0);
-    assert(!session_personal_received(&s,77,12,3,"late",4));
-    assert(!strcmp(state(&s)->draft,"new personal file"));
-    s.connection.zmodem=1;s.connection.zmodem_receive=ZHOST_SEND_BINARY;
+int main(int argc, char **argv) {
+    assert(argc > 0);
+    session_display_configure_stock(argv[0], 0);
+    Session s;
+    SessionIO io = {NULL, write_bytes, NULL, NULL};
+    SessionUiAdapter other = adapter;
+    other.name = "second";
+    SessionUiConfig config = session_ui_default();
+    assert(config.count == 10 && config.adapters[8] == session_ui_wwiv() &&
+           config.adapters[9] == session_ui_erika_k());
+    config.adapters[1] = &other;
+    config.count = 2;
+    config.allowed = 3;
+    config.policy = SESSION_UI_ALL;
+    SessionUiConfig parsed = config;
+    assert(session_ui_configure(&parsed, "MEMBERS", "second", "first,second"));
+    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1 && parsed.allowed == 3);
+    assert(!session_ui_configure(&parsed, "ALL", "first", "second"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "first,first"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "first,"));
+    assert(!session_ui_configure(&parsed, "ALL", "missing", "first"));
+    assert(!session_ui_configure(&parsed, "ALL", "first", "mmm"));
+    assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1);
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+    assert(sizeof(State) < 128 && s.ui_binding.state && !s.ui_binding.states[1]);
+    State *first = state(&s);
+    strcpy(first->draft, "private to first");
+    assert(session_ui_choose(&s, "second") == SESSION_UI_SELECTED && state(&s) != first &&
+           !state(&s)->draft[0]);
+    assert(snapshot(&s).menu && snapshot(&s).language == LANGUAGE_EN);
+    strcpy(state(&s)->draft, "private to second");
+    assert(session_ui_select(&s, "first") == SESSION_UI_SELECTED && state(&s) == first &&
+           !strcmp(first->draft, "private to first"));
+    assert(session_ui_select(&s, "second") == SESSION_UI_SELECTED &&
+           !strcmp(state(&s)->draft, "private to second"));
+    s.core.user = 12;
+    s.core.user_epoch = 3;
+    ChatEvent event = {0};
+    unsigned before = state(&s)->events, old = first->events;
+    assert(session_chat_event(&s, &event));
+    assert(state(&s)->events == before + 1 && first->events == old);
+    state(&s)->view.secret = 1;
+    assert(session_secret(&s) && !session_uppercase(&s, "x", 1));
+    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
+    state(&s)->view.secret = 0;
+    state(&s)->view.editing = 1;
+    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
+    state(&s)->view.editing = 0;
+    before = state(&s)->events;
+    session_scan_pause(&s);
+    session_scan_stop(&s);
+    session_board_refresh(&s);
+    session_access_refresh(&s);
+    session_announce(&s, "hello");
+    session_notify(&s, MSG_ADMIN_NOTICE, 0, "hello");
+    session_mail_arrived(&s, 12);
+    session_mail_notify(&s, 12, 0, 1);
+    s.connection.zmodem_receive = 2;
+    session_transfer_receipt(&s, 17);
+    session_tick(&s, 50);
+    assert(session_line(&s, "hello", 5, 51));
+    session_door_finish(&s);
+    s.connection.zmodem = s.connection.zmodem_start = 1;
+    session_zmodem_finish(&s, 1, 4, 8, 0);
+    assert(state(&s)->events == before + 13 && first->events == old);
+    s.connection.zmodem = 1;
+    s.connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+    assert(session_ui_select(&s, "first") == SESSION_UI_BUSY);
+    assert(!session_personal_received(&s, 76, 12, 3, "old session", 11));
+    assert(!session_personal_received(&s, 77, 12, 2, "old epoch", 9));
+    assert(!session_personal_received(&s, 77, 11, 3, "other member", 12));
+    assert(!strcmp(state(&s)->draft, "private to second"));
+    assert(session_personal_received(&s, 77, 12, 3, "new personal file", 17));
+    session_zmodem_finish(&s, 1, 0, 0, 0);
+    assert(!session_personal_received(&s, 77, 12, 3, "late", 4));
+    assert(!strcmp(state(&s)->draft, "new personal file"));
+    s.connection.zmodem = 1;
+    s.connection.zmodem_receive = ZHOST_SEND_BINARY;
     size_t length;
-    assert(!session_personal_received(&s,77,12,3,"overwrite",9));
-    assert(!session_personal_source(&s,76,12,3,&length));
-    assert(!session_personal_source(&s,77,11,3,&length));
-    assert(!session_personal_source(&s,77,12,2,&length));
-    const char *source=session_personal_source(&s,77,12,3,&length);
-    assert(source && length==3 && !memcmp(source,"a\0b",3));
-    s.connection.zmodem=0;
-    assert(!session_personal_source(&s,77,12,3,&length));
-    char out[32];assert(session_notice(&s,SESSION_NOTICE_DOOR,0,0,0,out,sizeof(out)) && !strcmp(out,"test"));
-    OperationRequest *q=calloc(1,sizeof(*q));OperationResult *r=calloc(1,sizeof(*r));assert(q && r);
-    assert(session_disconnect_preferences(&s,q) && q->user==12 && q->user_epoch==3);
-    q->user=999;q->user_epoch=999;q->op='P';assert(session_submit(&s,q)==SESSION_OPERATION_ACCEPTED && requests==1);
-    r->session=78;r->slot=2;r->auth=9;r->user_epoch=4;r->chat_admin=1;
-    session_result(&s,r,52);assert(!delivered && s.core.user==12 && s.ui_binding.states[0]);
-    r->session=77;session_result(&s,r,53);assert(delivered==1 && s.core.user==9 && !s.ui_binding.states[0] && discarded==1);
-    assert(registered_chat==77 && registered_admin);
-    assert(session_ui_select(&s,"first")==SESSION_UI_SELECTED && !state(&s)->draft[0]);
-    strcpy(state(&s)->draft,"active member draft");
-    s.ui_binding.restore_pending=1;
-    s.connection.connector_check=(CheckTraversal){.active=1,.finished=1,.board=1,.until=1234};
-    s.connection.connector_check_user=s.core.user;
-    s.connection.connector_check_epoch=s.core.user_epoch;
-    assert(session_logout(&s) && !s.core.user && !s.ui_binding.states[1] && discarded==2);
+    assert(!session_personal_received(&s, 77, 12, 3, "overwrite", 9));
+    assert(!session_personal_source(&s, 76, 12, 3, &length));
+    assert(!session_personal_source(&s, 77, 11, 3, &length));
+    assert(!session_personal_source(&s, 77, 12, 2, &length));
+    const char *source = session_personal_source(&s, 77, 12, 3, &length);
+    assert(source && length == 3 && !memcmp(source, "a\0b", 3));
+    s.connection.zmodem = 0;
+    assert(!session_personal_source(&s, 77, 12, 3, &length));
+    char out[32];
+    assert(session_notice(&s, SESSION_NOTICE_DOOR, 0, 0, 0, out, sizeof(out)) &&
+           !strcmp(out, "test"));
+    OperationRequest *q = calloc(1, sizeof(*q));
+    OperationResult *r = calloc(1, sizeof(*r));
+    assert(q && r);
+    assert(session_disconnect_preferences(&s, q) && q->user == 12 && q->user_epoch == 3);
+    q->user = 999;
+    q->user_epoch = 999;
+    q->op = 'P';
+    assert(session_submit(&s, q) == SESSION_OPERATION_ACCEPTED && requests == 1);
+    r->session = 78;
+    r->slot = 2;
+    r->auth = 9;
+    r->user_epoch = 4;
+    r->chat_admin = 1;
+    session_result(&s, r, 52);
+    assert(!delivered && s.core.user == 12 && s.ui_binding.states[0]);
+    r->session = 77;
+    session_result(&s, r, 53);
+    assert(delivered == 1 && s.core.user == 9 && !s.ui_binding.states[0] && discarded == 1);
+    assert(registered_chat == 77 && registered_admin);
+    assert(session_ui_select(&s, "first") == SESSION_UI_SELECTED && !state(&s)->draft[0]);
+    strcpy(state(&s)->draft, "active member draft");
+    s.ui_binding.restore_pending = 1;
+    s.connection.connector_check =
+        (CheckTraversal){.active = 1, .finished = 1, .board = 1, .until = 1234};
+    s.connection.connector_check_user = s.core.user;
+    s.connection.connector_check_epoch = s.core.user_epoch;
+    assert(session_logout(&s) && !s.core.user && !s.ui_binding.states[1] && discarded == 2);
     assert(!*state(&s)->draft && !registered_chat && !registered_admin);
     assert(!s.connection.connector_check.active && !s.connection.connector_check.finished &&
            !s.connection.connector_check.until && !s.connection.connector_check_user &&
            !s.connection.connector_check_epoch);
-    assert(!s.ui_binding.restore_pending && !s.ui_binding.preferred[0] && !s.ui_binding.explicit_choice);
-    assert(!session_chat_event(&s,&event));
-    assert(session_ui_select(&s,"second")==SESSION_UI_SELECTED);
-    s.core.user=9;session_revoke(&s);assert(!s.core.user && s.core.closing && !s.ui_binding.states[0] && revoked==1);
-    session_dispose(&s);assert(!s.ui_binding.state && !s.ui_binding.active && cleaned==6);
-    for(unsigned i=0;i<SESSION_UI_MAX;i++)assert(!s.ui_binding.states[i]);
-    session_dispose(&s);assert(cleaned==6); /* idempotent teardown */
-    config.count=0;assert(!session_init_ui(&s,io,78,0,1,1,1,LANGUAGE_EN,&config));
-    assert(!s.core.active && !session_disconnect_preferences(&s,q));session_dispose(&s);
-    config.count=2;
-    for(unsigned mode=0;mode<5;mode++) {
-        config.policy=mode==2?SESSION_UI_FIXED:SESSION_UI_MEMBERS;
-        config.allowed=mode==3?1:3;
-        assert(session_init_ui(&s,io,77,2,1,1,1,LANGUAGE_EN,&config));
-        if(mode==4) { s.ui_binding.config.policy=SESSION_UI_ALL;assert(session_ui_choose(&s,"first")==SESSION_UI_UNCHANGED); }
-        memset(r,0,sizeof(*r));r->session=77;r->slot=2;r->auth=12;r->user_epoch=3;
-        strcpy(r->ui_profile,mode==1?"missing":"second");
-        session_result(&s,r,100);
-        assert(!strcmp(session_ui_name(&s),mode==0?"second":"first"));
-        assert(!strcmp(s.ui_binding.preferred,r->ui_profile)); /* restriction does not erase preference */
-        if(mode==0) {
-            assert(session_ui_save_choice(&s,"second") && s.core.pending);
-            r->auth=0;r->feedback.ui_profile_saved=1;session_result(&s,r,101);
-            assert(!s.core.pending && !strcmp(s.ui_binding.preferred,"second"));
+    assert(!s.ui_binding.restore_pending && !s.ui_binding.preferred[0] &&
+           !s.ui_binding.explicit_choice);
+    assert(!session_chat_event(&s, &event));
+    assert(session_ui_select(&s, "second") == SESSION_UI_SELECTED);
+    s.core.user = 9;
+    session_revoke(&s);
+    assert(!s.core.user && s.core.closing && !s.ui_binding.states[0] && revoked == 1);
+    session_dispose(&s);
+    assert(!s.ui_binding.state && !s.ui_binding.active && cleaned == 6);
+    for (unsigned i = 0; i < SESSION_UI_MAX; i++)
+        assert(!s.ui_binding.states[i]);
+    session_dispose(&s);
+    assert(cleaned == 6); /* idempotent teardown */
+    config.count = 0;
+    assert(!session_init_ui(&s, io, 78, 0, 1, 1, 1, LANGUAGE_EN, &config));
+    assert(!s.core.active && !session_disconnect_preferences(&s, q));
+    session_dispose(&s);
+    config.count = 2;
+    for (unsigned mode = 0; mode < 5; mode++) {
+        config.policy = mode == 2 ? SESSION_UI_FIXED : SESSION_UI_MEMBERS;
+        config.allowed = mode == 3 ? 1 : 3;
+        assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+        if (mode == 4) {
+            s.ui_binding.config.policy = SESSION_UI_ALL;
+            assert(session_ui_choose(&s, "first") == SESSION_UI_UNCHANGED);
+        }
+        memset(r, 0, sizeof(*r));
+        r->session = 77;
+        r->slot = 2;
+        r->auth = 12;
+        r->user_epoch = 3;
+        strcpy(r->ui_profile, mode == 1 ? "missing" : "second");
+        session_result(&s, r, 100);
+        assert(!strcmp(session_ui_name(&s), mode == 0 ? "second" : "first"));
+        assert(!strcmp(s.ui_binding.preferred,
+                       r->ui_profile)); /* restriction does not erase preference */
+        if (mode == 0) {
+            assert(session_ui_save_choice(&s, "second") && s.core.pending);
+            r->auth = 0;
+            r->feedback.ui_profile_saved = 1;
+            session_result(&s, r, 101);
+            assert(!s.core.pending && !strcmp(s.ui_binding.preferred, "second"));
         }
         session_chat_kick(&s);
-        assert(s.core.closing && !registered_chat && !session_core_matches(&s.core,r));
+        assert(s.core.closing && !registered_chat && !session_core_matches(&s.core, r));
         session_dispose(&s);
     }
     registration_limits(io);
     menu_layout();
-    free(q);free(r);puts("PASS: opaque UI ownership, independent routing, identity invalidation, teardown and typed Core operations");return 0;
+    free(q);
+    free(r);
+    puts(
+        "PASS: opaque UI ownership, independent routing, identity invalidation, teardown and typed Core operations");
+    return 0;
 }

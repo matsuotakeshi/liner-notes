@@ -3,6 +3,7 @@
 The supervising caller owns the stop operation. A crashed supervisor's durable
 reservation is deliberately retained even when a later UID snapshot is empty.
 """
+
 import os
 from pathlib import Path
 import re
@@ -36,7 +37,7 @@ def snapshot_contains(output, uid):
         if state == 'Z':
             # ps can print '?' for the saved UID of a zombie.
             continue
-        ids = (effective,real,saved)
+        ids = (effective, real, saved)
         if '-' in ids or '?' in ids:
             raise OSError('Solaris live UID not visible')
         if str(uid) in ids:
@@ -45,11 +46,17 @@ def snapshot_contains(output, uid):
 
 
 def _active(uid):
-    result = subprocess.run(_PS,capture_output=True,text=True,timeout=5,check=True,
-                            env={'PATH':'/usr/bin:/usr/sbin','LC_ALL':'C'})
+    result = subprocess.run(
+        _PS,
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=True,
+        env={'PATH': '/usr/bin:/usr/sbin', 'LC_ALL': 'C'},
+    )
     if result.stderr:
         raise OSError('Solaris UID snapshot reported an error')
-    return snapshot_contains(result.stdout,uid)
+    return snapshot_contains(result.stdout, uid)
 
 
 class Reservation:
@@ -74,37 +81,42 @@ class Reservation:
             if remaining <= 0:
                 raise SlotBusy('A process still holds the Solaris slot UID')
             time.sleep(min(remaining, 0.05))
-        os.ftruncate(self._lease.fd,0)
+        os.ftruncate(self._lease.fd, 0)
         os.fsync(self._lease.fd)
         self.close()
 
 
 def reserve(state_dir, uid):
-    if not sys.platform.startswith('sunos') or os.getuid()!=0 or os.geteuid()!=0:
+    if not sys.platform.startswith('sunos') or os.getuid() != 0 or os.geteuid() != 0:
         raise OSError('Solaris root supervisor required')
-    if type(uid) is not int or not 0<uid<2**31:
+    if type(uid) is not int or not 0 < uid < 2**31:
         raise ValueError('Invalid Solaris slot UID')
-    directory = secure_path(Path(state_dir),0,directory=True)
-    dir_fd = os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    directory = secure_path(Path(state_dir), 0, directory=True)
+    dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     lease = None
     try:
-        if os.fstat(dir_fd).st_mode&0o077:
+        if os.fstat(dir_fd).st_mode & 0o077:
             raise ValueError('Private Solaris slot directory required')
         try:
-            lease = file_lock(directory/('slot-'+str(uid)))
+            lease = file_lock(directory / ('slot-' + str(uid)))
         except BlockingIOError as error:
             raise SlotBusy('Solaris slot already locked') from error
         info = os.fstat(lease.fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=0 or info.st_nlink!=1 or info.st_mode&0o077:
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0
+            or info.st_nlink != 1
+            or info.st_mode & 0o077
+        ):
             raise ValueError('Unsafe Solaris slot file')
         if info.st_size or _active(uid):
             raise SlotBusy('Solaris slot requires cleanup')
         marker = b'BUSY\n'
-        if os.write(lease.fd,marker)!=len(marker):
+        if os.write(lease.fd, marker) != len(marker):
             raise OSError('Incomplete Solaris slot reservation')
         os.fsync(lease.fd)
         os.fsync(dir_fd)
-        result = Reservation(lease,uid)
+        result = Reservation(lease, uid)
         lease = None
         return result
     finally:

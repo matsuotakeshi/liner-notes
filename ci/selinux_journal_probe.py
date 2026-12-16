@@ -1,4 +1,5 @@
 """CI-only probe: report a fixed stderr write, never requests or environment."""
+
 import argparse
 import json
 import os
@@ -25,16 +26,18 @@ def main():
     parser.add_argument('--result', required=True)
     args = parser.parse_args()
     stopping = False
+
     def stop(signum, frame):
         nonlocal stopping
         stopping = True
+
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     record(args.result)
     # Keep a MainPID for the existing domain check; the fixture stops this unit.
     until = time.monotonic() + 30
     while not stopping and time.monotonic() < until:
-        time.sleep(.05)
+        time.sleep(0.05)
 
 
 if __name__ == '__main__':

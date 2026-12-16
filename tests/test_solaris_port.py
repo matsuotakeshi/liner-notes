@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Hosted-only Solaris build/CI contracts. Does not contact a VM."""
+
 from pathlib import Path
 import importlib.util
 from contextlib import redirect_stdout
@@ -27,9 +28,12 @@ class SolarisContracts(unittest.TestCase):
     def test_command_duration_and_failure_propagation(self):
         for error in (None, subprocess.CalledProcessError(1, 'gmake')):
             output = StringIO()
-            with self.subTest(error=error), redirect_stdout(output), \
-                 patch.object(solaris_ci.subprocess, 'run', side_effect=error), \
-                 patch('time.monotonic', side_effect=[10, 12.5]):
+            with (
+                self.subTest(error=error),
+                redirect_stdout(output),
+                patch.object(solaris_ci.subprocess, 'run', side_effect=error),
+                patch('time.monotonic', side_effect=[10, 12.5]),
+            ):
                 if error:
                     with self.assertRaises(subprocess.CalledProcessError):
                         solaris_ci.run(['gmake', 'test-doors'])
@@ -40,8 +44,10 @@ class SolarisContracts(unittest.TestCase):
 
     def test_native_compiler_is_available_to_board_fault_helper(self):
         flags = ["gmake", "CC=/usr/gcc/15/bin/gcc", "CPPFLAGS=-D__EXTENSIONS__=1"]
-        with patch.object(solaris_ci, "build_arguments", return_value=flags), \
-             patch.dict(os.environ, {"CC": "cc"}):
+        with (
+            patch.object(solaris_ci, "build_arguments", return_value=flags),
+            patch.dict(os.environ, {"CC": "cc"}),
+        ):
             self.assertEqual(solaris_ci.configure_build(), flags)
             # The board fault subprocess reads CC from the test environment.
             self.assertEqual(os.environ["CC"], "/usr/gcc/15/bin/gcc")
@@ -53,11 +59,17 @@ class SolarisContracts(unittest.TestCase):
         # FreeBSD's fcntl.h requires the default BSD-visible namespace for flock.
         preamble = (ROOT / "src/door_lock.c").read_text().split('#include "door_lock.h"', 1)[0]
         compiler = shutil.which("cc") or shutil.which("gcc")
-        for platform, flags in (("FreeBSD", ["-D__FreeBSD__=1"]),
-                                ("Linux", []), ("Solaris", ["-D__sun=1"])):
+        for platform, flags in (
+            ("FreeBSD", ["-D__FreeBSD__=1"]),
+            ("Linux", []),
+            ("Solaris", ["-D__sun=1"]),
+        ):
             with self.subTest(platform=platform):
-                macros = subprocess.check_output([compiler, "-E", "-dM", "-x", "c", "-U__FreeBSD__", "-U__sun", *flags, "-"],
-                                                 input=preamble, text=True)
+                macros = subprocess.check_output(
+                    [compiler, "-E", "-dM", "-x", "c", "-U__FreeBSD__", "-U__sun", *flags, "-"],
+                    input=preamble,
+                    text=True,
+                )
                 if platform == "FreeBSD":
                     self.assertNotIn("#define _XOPEN_SOURCE", macros)
                     self.assertNotIn("#define _POSIX_C_SOURCE", macros)
@@ -70,17 +82,25 @@ class SolarisContracts(unittest.TestCase):
         self.assertEqual(native_ci.DEFAULT_TARGETS, ("freebsd", "rocky", "debian13"))
         self.assertEqual(native_ci.TARGETS["debian"], native_ci.TARGETS["debian13"])
         self.assertTrue({"debian12", "ubuntu"}.issubset(native_ci.TARGETS))
-        self.assertEqual(native_ci.TARGETS["solaris"],
-                         ("ci-test@10.0.0.52", "/home/ci/.ssh/id_ed25519_solaris_ci"))
-        self.assertEqual(native_remote.commands_for("solaris"),
-                         [[sys.executable, "ci/solaris_ci.py", "inventory"],
-                          [sys.executable, "ci/solaris_ci.py", "test"]])
+        self.assertEqual(
+            native_ci.TARGETS["solaris"],
+            ("ci-test@10.0.0.52", "/home/ci/.ssh/id_ed25519_solaris_ci"),
+        )
+        self.assertEqual(
+            native_remote.commands_for("solaris"),
+            [
+                [sys.executable, "ci/solaris_ci.py", "inventory"],
+                [sys.executable, "ci/solaris_ci.py", "test"],
+            ],
+        )
 
     def test_solaris_version_and_architecture_gate(self):
-        with patch.object(native_remote.platform, "system", return_value="SunOS"), \
-             patch.object(native_remote.platform, "release", return_value="5.11"), \
-             patch.object(native_remote.platform, "machine", return_value="i86pc"), \
-             patch.object(Path, "read_text", return_value="Oracle Solaris 11.4 CBE"):
+        with (
+            patch.object(native_remote.platform, "system", return_value="SunOS"),
+            patch.object(native_remote.platform, "release", return_value="5.11"),
+            patch.object(native_remote.platform, "machine", return_value="i86pc"),
+            patch.object(Path, "read_text", return_value="Oracle Solaris 11.4 CBE"),
+        ):
             native_remote.verify_os("solaris")
             with patch.object(native_remote.platform, "machine", return_value="sun4v"):
                 with self.assertRaises(ValueError):
@@ -104,14 +124,18 @@ class SolarisContracts(unittest.TestCase):
         doc = yaml.safe_load((ROOT / ".github/workflows/solaris-build-test.yml").read_text())
         triggers = doc.get("on", doc.get(True))
         self.assertEqual(set(triggers), {"workflow_dispatch"})
-        self.assertEqual(doc["concurrency"], {"group": "liner-notes-native-solaris", "cancel-in-progress": False})
+        self.assertEqual(
+            doc["concurrency"], {"group": "liner-notes-native-solaris", "cancel-in-progress": False}
+        )
         self.assertIn("--target solaris", doc["jobs"]["test"]["steps"][1]["run"])
 
     def test_build_uses_native_libc_pty_and_socket_libraries(self):
-        with patch.object(solaris_ci, "find_tool", side_effect=["/usr/bin/gmake", "/usr/bin/gcc"]), \
-             patch.object(solaris_ci.shutil, "which", return_value=None), \
-             patch.object(Path, "glob", return_value=[]), \
-             patch.object(Path, "is_file", return_value=False):
+        with (
+            patch.object(solaris_ci, "find_tool", side_effect=["/usr/bin/gmake", "/usr/bin/gcc"]),
+            patch.object(solaris_ci.shutil, "which", return_value=None),
+            patch.object(Path, "glob", return_value=[]),
+            patch.object(Path, "is_file", return_value=False),
+        ):
             args = solaris_ci.build_arguments()
         self.assertIn("PTY_LIBS=", args)
         self.assertIn("LDLIBS=-lsocket -lnsl", args)
@@ -119,15 +143,25 @@ class SolarisContracts(unittest.TestCase):
         self.assertNotIn("-Wno-error", " ".join(args))
 
     def test_structured_scale_generator_uses_the_selected_make_toolchain(self):
-        makefile=(ROOT/'Makefile').read_text()
-        recipe=makefile.split('generate-structured: tests/generate_structured.c',1)[1].split('\n\n',1)[0]
-        for flag in ('$(CC)','$(CPPFLAGS)','$(CFLAGS)','$(LDFLAGS)','$(SQLITE_CFLAGS)','$(SQLITE_LIBS)','$(LDLIBS)'):
-            self.assertIn(flag,recipe)
-        self.assertIn('test-stage70-scale: all generate-structured',makefile)
-        self.assertIn('tests/test_stage70_scale.py ./runtime ./generate-structured',makefile)
-        script=(ROOT/'tests/test_stage70_scale.py').read_text()
-        self.assertNotIn("['cc'",script)
-        self.assertIn("subprocess.run([generator,",script)
+        makefile = (ROOT / 'Makefile').read_text()
+        recipe = makefile.split('generate-structured: tests/generate_structured.c', 1)[1].split(
+            '\n\n', 1
+        )[0]
+        for flag in (
+            '$(CC)',
+            '$(CPPFLAGS)',
+            '$(CFLAGS)',
+            '$(LDFLAGS)',
+            '$(SQLITE_CFLAGS)',
+            '$(SQLITE_LIBS)',
+            '$(LDLIBS)',
+        ):
+            self.assertIn(flag, recipe)
+        self.assertIn('test-stage70-scale: all generate-structured', makefile)
+        self.assertIn('tests/test_stage70_scale.py ./runtime ./generate-structured', makefile)
+        script = (ROOT / 'tests/test_stage70_scale.py').read_text()
+        self.assertNotIn("['cc'", script)
+        self.assertIn("subprocess.run([generator,", script)
 
     def test_missing_tool_is_explicit_and_never_installs(self):
         with patch.object(solaris_ci.shutil, "which", return_value=None):
@@ -137,14 +171,21 @@ class SolarisContracts(unittest.TestCase):
     def test_private_lrzsz_build_preserves_existing_os_defaults(self):
         for system, flag in (("freebsd15", "-U_POSIX_C_SOURCE"), ("linux", "-D_DEFAULT_SOURCE")):
             commands = build_lrzsz.build_commands("/private/local", system)
-            self.assertEqual(commands, [
-                ["./configure", "CC=cc", "CFLAGS=-O2 " + flag, "--prefix=/private/local"],
-                ["make", "-j2"], ["make", "install"]])
+            self.assertEqual(
+                commands,
+                [
+                    ["./configure", "CC=cc", "CFLAGS=-O2 " + flag, "--prefix=/private/local"],
+                    ["make", "-j2"],
+                    ["make", "install"],
+                ],
+            )
         commands = build_lrzsz.build_commands("/private/local", "sunos5")
         self.assertIn("CC=gcc", commands[0])
         self.assertIn("CFLAGS=-O2 -m64 -D__EXTENSIONS__=1", commands[0])
         self.assertEqual(commands[1:], [["gmake", "-j2"], ["gmake", "install"]])
-        explicit = build_lrzsz.build_commands("/private/local", "sunos5", "/usr/bin/gcc", "/usr/bin/gmake")
+        explicit = build_lrzsz.build_commands(
+            "/private/local", "sunos5", "/usr/bin/gcc", "/usr/bin/gmake"
+        )
         self.assertIn("CC=/usr/bin/gcc", explicit[0])
         self.assertEqual(explicit[1], ["/usr/bin/gmake", "-j2"])
 

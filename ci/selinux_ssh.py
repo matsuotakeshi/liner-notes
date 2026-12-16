@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """SSH Enforcing fixture. Client checks are also run in Hosted CI without MAC."""
+
 import argparse
 import hashlib
 import os
@@ -42,8 +43,20 @@ def prepare_client():
         raise ValueError('Refuse to reuse an old SSH client environment')
     subprocess.run([sys.executable, '-m', 'venv', str(env)], check=True, timeout=60)
     python = env / 'bin/python'
-    subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', '--no-cache-dir',
-                    '-r', str(ROOT / 'tests/ssh-requirements.txt')], check=True, timeout=300)
+    subprocess.run(
+        [
+            str(python),
+            '-m',
+            'pip',
+            'install',
+            '--disable-pip-version-check',
+            '--no-cache-dir',
+            '-r',
+            str(ROOT / 'tests/ssh-requirements.txt'),
+        ],
+        check=True,
+        timeout=300,
+    )
     return python
 
 
@@ -52,13 +65,18 @@ def key_fixture(fixture):
     # Root-generated fixture keys, never installed or reused as production keys.
     host, client = directory / 'host', fixture.path / 'ssh-client'
     for key in (host, client):
-        subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True, timeout=15)
+        subprocess.run(
+            ['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(key)], check=True, timeout=15
+        )
     host.chmod(0o600)
     os.chown(host, fixture.account.pw_uid, fixture.account.pw_gid)
     fixture.label(directory, 'liner_notes_ssh_secret_t', True)
     import base64
+
     blob = base64.b64decode(client.with_suffix('.pub').read_text().split()[1])
-    keys = fixture.text('ssh-members', '1 ' + hashlib.sha256(blob).hexdigest() + '\n', 'liner_notes_etc_t')
+    keys = fixture.text(
+        'ssh-members', '1 ' + hashlib.sha256(blob).hexdigest() + '\n', 'liner_notes_etc_t'
+    )
     keys.chmod(0o600)
     os.chown(keys, fixture.account.pw_uid, fixture.account.pw_gid)
     # World-readable canary proves MAC denial independently of Unix mode 0600.
@@ -74,6 +92,7 @@ def key_fixture(fixture):
 def probe(port, host, private, *, door=False):
     import paramiko
     from ssh_screen import Screen, MAIL_PROMPT, loopback_transport
+
     expected = Path(str(host) + '.pub').read_text().split()[1]
     key = paramiko.Ed25519Key.from_private_key_file(str(private))
 
@@ -151,6 +170,7 @@ def probe(port, host, private, *, door=False):
                 assert b'DENIED' in result, 'Door must reach its MAC rejection probe'
                 import re
                 from test_door_resize import gone
+
                 pid = int(re.search(rb'CONFINED (\d+) DENIED', result)[1])
                 if keypress is not None:
                     assert b'Back to BBS' in screen.cmd(keypress)

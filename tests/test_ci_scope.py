@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real Git histories and workflow contracts for documentation-only CI."""
+
 import ast
 import hashlib
 import io
@@ -37,7 +38,11 @@ class HistoryTests(unittest.TestCase):
         self.base = self.commit()
 
     def git(self, *args):
-        return subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE).decode().strip()
+        return (
+            subprocess.check_output(['git', '-C', str(self.repo), *args], stderr=subprocess.PIPE)
+            .decode()
+            .strip()
+        )
 
     def write(self, path, text):
         p = self.repo / path
@@ -50,7 +55,12 @@ class HistoryTests(unittest.TestCase):
         return self.git('rev-parse', 'HEAD')
 
     def push(self, base=None, head=None, ref='refs/heads/main'):
-        return classify(self.repo, 'push', {'before': base or self.base, 'after': head or self.git('rev-parse', 'HEAD')}, ref)
+        return classify(
+            self.repo,
+            'push',
+            {'before': base or self.base, 'after': head or self.git('rev-parse', 'HEAD')},
+            ref,
+        )
 
     def test_documentation_and_help_only(self):
         self.write('README.md', 'intro')
@@ -68,7 +78,10 @@ class HistoryTests(unittest.TestCase):
         self.write('docs/guide.md', 'last commit is documentation only')
         head = self.commit()
         event = {'pull_request': {'base': {'sha': self.base}, 'head': {'sha': head}}}
-        for result in (self.push(), classify(self.repo, 'pull_request', event, 'refs/pull/1/merge')):
+        for result in (
+            self.push(),
+            classify(self.repo, 'pull_request', event, 'refs/pull/1/merge'),
+        ):
             self.assertIs(result['numbered_release'], True)
             self.assertTrue(result['build'])
             self.assertEqual(result['reason'], 'numbered-release')
@@ -93,7 +106,10 @@ class HistoryTests(unittest.TestCase):
         self.write('linux/rpm/liner-notes.spec', 'rocky build')
         self.commit()
         self.write('docs/book/index.html', 'manual')
-        with tempfile.TemporaryDirectory() as folder, patch.object(package_reuse, 'ROOT', self.repo):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(package_reuse, 'ROOT', self.repo),
+        ):
             root = Path(folder)
             package_reuse.stage('rocky10', root / 'rpm-before')
             package_reuse.stage('debian13', root / 'deb-before')
@@ -103,10 +119,14 @@ class HistoryTests(unittest.TestCase):
             package_reuse.stage('debian13', root / 'deb-after')
             self.assertFalse((root / 'rpm-before/debian/rules').exists())
             self.assertFalse((root / 'deb-before/linux/rpm/liner-notes.spec').exists())
-            self.assertEqual(package_reuse.source_fingerprint(root / 'rpm-before'),
-                             package_reuse.source_fingerprint(root / 'rpm-after'))
-            self.assertNotEqual(package_reuse.source_fingerprint(root / 'deb-before'),
-                                package_reuse.source_fingerprint(root / 'deb-after'))
+            self.assertEqual(
+                package_reuse.source_fingerprint(root / 'rpm-before'),
+                package_reuse.source_fingerprint(root / 'rpm-after'),
+            )
+            self.assertNotEqual(
+                package_reuse.source_fingerprint(root / 'deb-before'),
+                package_reuse.source_fingerprint(root / 'deb-after'),
+            )
 
     def test_invalid_version_change_does_not_select_a_profile(self):
         self.write('docs/manual/manifest.json', '{"version": "invalid"}')
@@ -116,10 +136,21 @@ class HistoryTests(unittest.TestCase):
         self.assertIsNone(result['numbered_release'])
 
     def test_allowlist_does_not_cover_code_configuration_or_unknown_files(self):
-        for path in ['docs/tool.py', 'scripts/manual/build.py', 'src/README.md', 'Makefile',
-                     'limits.conf', 'banner.txt', 'webui/templates/index.html',
-                     '.github/workflows/linux.yml', 'ci/change_scope.py', 'tests/test_ci_scope.py',
-                     'docs/manual/settings.conf', 'docs/manual/unknown.json', '../README.md']:
+        for path in [
+            'docs/tool.py',
+            'scripts/manual/build.py',
+            'src/README.md',
+            'Makefile',
+            'limits.conf',
+            'banner.txt',
+            'webui/templates/index.html',
+            '.github/workflows/linux.yml',
+            'ci/change_scope.py',
+            'tests/test_ci_scope.py',
+            'docs/manual/settings.conf',
+            'docs/manual/unknown.json',
+            '../README.md',
+        ]:
             with self.subTest(path=path):
                 self.assertFalse(documentation(path))
 
@@ -241,13 +272,20 @@ class ReuseTests(unittest.TestCase):
             with zipfile.ZipFile(data, 'w') as bundle:
                 bundle.writestr(entry, '{}')
             payload = data.getvalue()
-            item = {'id': 25, 'size_in_bytes': len(payload),
-                    'digest': 'sha256:' + hashlib.sha256(payload).hexdigest()}
+            item = {
+                'id': 25,
+                'size_in_bytes': len(payload),
+                'digest': 'sha256:' + hashlib.sha256(payload).hexdigest(),
+            }
             with self.subTest(entry=entry), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                with patch.object(package_reuse, 'api', side_effect=lambda path, stdout: stdout.write(payload)):
+                with patch.object(
+                    package_reuse, 'api', side_effect=lambda path, stdout: stdout.write(payload)
+                ):
                     with self.assertRaisesRegex(ValueError, 'digest mismatch'):
-                        package_reuse.extract_artifact(dict(item, digest='sha256:' + 'a' * 64), root)
+                        package_reuse.extract_artifact(
+                            dict(item, digest='sha256:' + 'a' * 64), root
+                        )
                     self.assertFalse(list(root.iterdir()))
                     if entry.startswith('..'):
                         with self.assertRaisesRegex(ValueError, 'Unsafe'):
@@ -258,7 +296,9 @@ class ReuseTests(unittest.TestCase):
 
 
 def workflow(name):
-    return yaml.load((ROOT / '.github/workflows' / name).read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+    return yaml.load(
+        (ROOT / '.github/workflows' / name).read_text(encoding='utf-8'), Loader=yaml.BaseLoader
+    )
 
 
 class WorkflowTests(unittest.TestCase):
@@ -271,10 +311,14 @@ class WorkflowTests(unittest.TestCase):
     def test_deployment_dependencies_keep_their_expected_events(self):
         # Read the real admission table without importing deployment code or using the network.
         module = ast.parse((ROOT / 'ci/deploy_release.py').read_text(encoding='utf-8'))
-        gates = next(ast.literal_eval(node.value) for node in module.body
-                     if isinstance(node, ast.Assign)
-                     and any(isinstance(target, ast.Name) and target.id == 'GATES'
-                             for target in node.targets))
+        gates = next(
+            ast.literal_eval(node.value)
+            for node in module.body
+            if isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id == 'GATES' for target in node.targets
+            )
+        )
         for name, event, step, _artifact in gates.values():
             with self.subTest(workflow=name):
                 definition = workflow(name)
@@ -287,8 +331,11 @@ class WorkflowTests(unittest.TestCase):
                 if event == 'push':
                     self.assertIn('main', triggers[event]['branches'])
                 if step is not None:
-                    names = [s.get('name', '') for job in definition['jobs'].values()
-                             for s in job.get('steps', [])]
+                    names = [
+                        s.get('name', '')
+                        for job in definition['jobs'].values()
+                        for s in job.get('steps', [])
+                    ]
                     if name == 'production-ssh-smoke.yml':
                         # This workflow selects its full or per-host label at runtime.
                         self.assertTrue(any(repr(step) in value for value in names))
@@ -301,8 +348,10 @@ class WorkflowTests(unittest.TestCase):
         code = step['run'].split("python3 - <<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
         body = ast.parse(code).body
         scope = next(node for node in body if isinstance(node, ast.With))
-        self.assertEqual(ast.unparse(body[body.index(scope)-1]),
-                         "require_trusted_main(os.environ, os.environ['GITHUB_SHA'], head)")
+        self.assertEqual(
+            ast.unparse(body[body.index(scope) - 1]),
+            "require_trusted_main(os.environ, os.environ['GITHUB_SHA'], head)",
+        )
         self.assertEqual(ast.unparse(scope.items[0].context_expr), "vm_scope('debian13')")
         self.assertIn('ci/debian-apparmor-acceptance.sh', ast.unparse(scope))
 
@@ -310,8 +359,9 @@ class WorkflowTests(unittest.TestCase):
         triggers = workflow('manual.yml')['on']
         self.assertIn('pull_request', triggers)
         self.assertIn('workflow_dispatch', triggers)
-        self.assertEqual(triggers['push'], {
-            'branches': ['main', 'linux-support', 'release/**'], 'tags': ['*']})
+        self.assertEqual(
+            triggers['push'], {'branches': ['main', 'linux-support', 'release/**'], 'tags': ['*']}
+        )
 
     def test_package_source_checks_keep_lightweight_and_gate_real_build(self):
         doc = workflow('freebsd-package-lint.yml')
@@ -324,7 +374,9 @@ class WorkflowTests(unittest.TestCase):
         readback = steps['Verify real installed-menu package readback']
         self.assertEqual(readback['if'], "${{ needs.changes.outputs.build == 'true' }}")
         self.assertIn('runtime dbconvert', readback['run'])
-        self.assertIn('python3 tests/test_package_menu_flow.py ./runtime ./dbconvert', readback['run'])
+        self.assertIn(
+            'python3 tests/test_package_menu_flow.py ./runtime ./dbconvert', readback['run']
+        )
 
     @unittest.skipUnless(os.name == 'posix', 'Workflow gates use bash on GitHub-hosted Linux')
     def test_required_gates_execute_fail_closed(self):
@@ -346,9 +398,17 @@ class WorkflowTests(unittest.TestCase):
                 ]:
                     with self.subTest(name=name, scope=scope, build=build, native=native):
                         plan = 'skipped' if build == 'false' else 'success'
-                        env = dict(os.environ, SCOPE_RESULT=scope, BUILD=build, PLAN_RESULT=plan, NATIVE_RESULT=native,
-                                   GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'))
-                        run = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True)
+                        env = dict(
+                            os.environ,
+                            SCOPE_RESULT=scope,
+                            BUILD=build,
+                            PLAN_RESULT=plan,
+                            NATIVE_RESULT=native,
+                            GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'),
+                        )
+                        run = subprocess.run(
+                            ['bash', '-e', '-c', script], env=env, capture_output=True
+                        )
                         self.assertEqual(run.returncode == 0, ok, run.stderr)
 
     @unittest.skipUnless(os.name == 'posix', 'The planner runs in bash on GitHub-hosted Linux')
@@ -365,23 +425,37 @@ class WorkflowTests(unittest.TestCase):
             ]:
                 with self.subTest(event=event, numbered=numbered, requested=requested):
                     output.unlink(missing_ok=True)
-                    env = dict(os.environ, GITHUB_EVENT_NAME=event, NUMBERED_RELEASE=numbered,
-                               REQUESTED_PROFILE=requested, GITHUB_OUTPUT=str(output),
-                               GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'))
-                    run = subprocess.run(['bash', '-c', plan], cwd=ROOT, env=env, capture_output=True)
+                    env = dict(
+                        os.environ,
+                        GITHUB_EVENT_NAME=event,
+                        NUMBERED_RELEASE=numbered,
+                        REQUESTED_PROFILE=requested,
+                        GITHUB_OUTPUT=str(output),
+                        GITHUB_STEP_SUMMARY=str(Path(folder) / 'summary'),
+                    )
+                    run = subprocess.run(
+                        ['bash', '-c', plan], cwd=ROOT, env=env, capture_output=True
+                    )
                     if expected is None:
                         self.assertNotEqual(run.returncode, 0)
                         self.assertFalse(output.exists())
                     else:
                         self.assertEqual(run.returncode, 0, run.stderr)
-                        fields = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                        fields = dict(
+                            line.split('=', 1) for line in output.read_text().splitlines()
+                        )
                         self.assertEqual(fields['profile'], expected)
                         self.assertEqual(len(json.loads(fields['matrix'])['include']), count)
 
     def test_all_automatic_builds_share_the_classifier(self):
-        for name, job in [('linux.yml', 'linux'), ('rocky-package.yml', 'build-rpm'),
-                          ('debian-package.yml', 'build-deb'), ('freebsd-package.yml', 'package'),
-                          ('multi-os-ci.yml', 'native'), ('shared-visibility.yml', 'integration')]:
+        for name, job in [
+            ('linux.yml', 'linux'),
+            ('rocky-package.yml', 'build-rpm'),
+            ('debian-package.yml', 'build-deb'),
+            ('freebsd-package.yml', 'package'),
+            ('multi-os-ci.yml', 'native'),
+            ('shared-visibility.yml', 'integration'),
+        ]:
             doc = workflow(name)
             self.assertEqual(doc['jobs']['changes']['uses'], './.github/workflows/change-scope.yml')
             dependencies = ['changes', 'plan'] if name == 'multi-os-ci.yml' else 'changes'
@@ -397,8 +471,10 @@ class WorkflowTests(unittest.TestCase):
                 if 'self-hosted' in job.get('runs-on', []):
                     with self.subTest(workflow=path.name, job=name):
                         guard = job.get('if', '').removeprefix('${{').removesuffix('}}').strip()
-                        self.assertIn("github.ref == 'refs/heads/main'",
-                                      [part.strip() for part in guard.split('&&')])
+                        self.assertIn(
+                            "github.ref == 'refs/heads/main'",
+                            [part.strip() for part in guard.split('&&')],
+                        )
                         self.assertNotIn('||', guard)
 
     def test_required_rocky_context_fails_on_scope_failure(self):
@@ -419,20 +495,39 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(required("src/session_ui.c", numbered=True))
         self.assertTrue(required(numbered=None))
         self.assertTrue(required())
-        for path in ("tests/test_zmodem.py", "scripts/build-lrzsz.py", "scripts/transfer_spool.py",
-                     "src/zhost.c", ".github/workflows/linux.yml", "ci/change_scope.py"):
+        for path in (
+            "tests/test_zmodem.py",
+            "scripts/build-lrzsz.py",
+            "scripts/transfer_spool.py",
+            "src/zhost.c",
+            ".github/workflows/linux.yml",
+            "ci/change_scope.py",
+        ):
             self.assertTrue(required(path), path)
         job = workflow("linux.yml")["jobs"]["zmodem-soak"]
         self.assertIn("needs.changes.outputs.transfer_soak != 'false'", job["if"])
-        self.assertEqual(workflow("change-scope.yml")["jobs"]["scope"]["outputs"]["transfer_soak"],
-                         "${{ steps.classify.outputs.transfer_soak }}")
+        self.assertEqual(
+            workflow("change-scope.yml")["jobs"]["scope"]["outputs"]["transfer_soak"],
+            "${{ steps.classify.outputs.transfer_soak }}",
+        )
 
     def test_pr_only_cancellation_preserves_main_evidence(self):
-        for name in ('linux.yml', 'rocky-package.yml', 'debian-package.yml',
-                     'shared-visibility.yml', 'deployment-safety.yml', 'manual.yml'):
+        for name in (
+            'linux.yml',
+            'rocky-package.yml',
+            'debian-package.yml',
+            'shared-visibility.yml',
+            'deployment-safety.yml',
+            'manual.yml',
+        ):
             concurrency = workflow(name)['concurrency']
-            self.assertEqual(concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}")
-            self.assertEqual(concurrency['group'], '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}')
+            self.assertEqual(
+                concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}"
+            )
+            self.assertEqual(
+                concurrency['group'],
+                '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
+            )
 
     def test_manual_still_runs_and_release_set_uses_same_run_receipt(self):
         self.assertIn('manual', workflow('manual.yml')['jobs'])
@@ -445,17 +540,37 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("needs.changes.outputs.build == 'true'", verify['if'])
         self.assertIn("receipt['numbered_release']", steps[1]['run'])
         audit = next(s for s in verify['steps'] if s.get('id') == 'audit')
-        self.assertIn("needs.changes.outputs.numbered_release == 'true'", audit['env']['REQUIRE_FLEET'])
+        self.assertIn(
+            "needs.changes.outputs.numbered_release == 'true'", audit['env']['REQUIRE_FLEET']
+        )
         self.assertIn('"Multi-OS Native CI (auto)"', audit['run'])
-        self.assertIn('verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"', audit['run'])
+        self.assertIn(
+            'verify-release candidates/release-fleet/release-fleet.json "$SOURCE_SHA"', audit['run']
+        )
 
-    @unittest.skipUnless(os.name == 'posix' and shutil.which('jq'), 'Release collection uses Bash and jq')
+    @unittest.skipUnless(
+        os.name == 'posix' and shutil.which('jq'), 'Release collection uses Bash and jq'
+    )
     def test_release_fleet_lookup_accepts_automatic_and_manual_release_runs(self):
         sha = 'a' * 40
-        auto = dict(head_sha=sha, head_branch='main', event='push', display_title='Multi-OS Native CI (auto)',
-                    id=11, run_number=11, run_attempt=1, conclusion='success')
-        manual = dict(auto, event='workflow_dispatch', display_title='Multi-OS Native CI (release)',
-                      id=12, run_number=12, conclusion='failure')
+        auto = dict(
+            head_sha=sha,
+            head_branch='main',
+            event='push',
+            display_title='Multi-OS Native CI (auto)',
+            id=11,
+            run_number=11,
+            run_attempt=1,
+            conclusion='success',
+        )
+        manual = dict(
+            auto,
+            event='workflow_dispatch',
+            display_title='Multi-OS Native CI (release)',
+            id=12,
+            run_number=12,
+            conclusion='failure',
+        )
         non_release = dict(manual, display_title='Multi-OS Native CI (merge)', id=13, run_number=13)
         other_sha = dict(auto, head_sha='b' * 40, id=14, run_number=14)
         lookup = (
@@ -467,15 +582,23 @@ class WorkflowTests(unittest.TestCase):
             ([auto, manual, non_release], '12 failure 1'),
         ]:
             with self.subTest(expected=expected):
-                env = dict(os.environ, SOURCE_SHA=sha, GITHUB_REPOSITORY='example/project',
-                           RUNS=json.dumps({'workflow_runs': runs}))
-                result = subprocess.check_output(['bash', '-c', lookup], cwd=ROOT, env=env, text=True)
+                env = dict(
+                    os.environ,
+                    SOURCE_SHA=sha,
+                    GITHUB_REPOSITORY='example/project',
+                    RUNS=json.dumps({'workflow_runs': runs}),
+                )
+                result = subprocess.check_output(
+                    ['bash', '-c', lookup], cwd=ROOT, env=env, text=True
+                )
                 self.assertEqual(result.strip(), expected)
 
     def test_native_skips_only_when_scope_succeeds_and_explicitly_says_false(self):
         job = workflow('multi-os-ci.yml')['jobs']['release-gate']
         self.assertEqual(job['needs'], ['changes', 'plan', 'native'])
-        verify = next(s for s in job['steps'] if s.get('name', '').startswith('Verify all OS receipts'))
+        verify = next(
+            s for s in job['steps'] if s.get('name', '').startswith('Verify all OS receipts')
+        )
         self.assertEqual(verify['env']['PROFILE'], "${{ needs.plan.outputs.profile }}")
         self.assertEqual(job['steps'][-1]['if'], "${{ needs.plan.outputs.profile == 'release' }}")
         script = job['steps'][0]['run']

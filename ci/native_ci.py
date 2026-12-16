@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run unchanged native suites concurrently through the existing CI SSH keys."""
+
 import argparse
 import base64
 from contextlib import contextmanager
@@ -19,7 +20,15 @@ import tarfile
 import threading
 import time
 
-from native_remote import DEBIAN_VERSIONS, RESULT, X86_SUITES, X86_TARGETS, effective_telnet_start_timeout, suite_timeout, validate_telnet_start_timeout
+from native_remote import (
+    DEBIAN_VERSIONS,
+    RESULT,
+    X86_SUITES,
+    X86_TARGETS,
+    effective_telnet_start_timeout,
+    suite_timeout,
+    validate_telnet_start_timeout,
+)
 from solaris_package import ARCHIVE as SOLARIS_ARCHIVE, RECEIPT as SOLARIS_RECEIPT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,43 +52,67 @@ def timestamp():
 
 
 def require_trusted_main(env, sha, head):
-    if (env.get("GITHUB_REF") != "refs/heads/main"
-            or env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch")
-            or env.get("GITHUB_REPOSITORY") != "matsuotakeshi/liner-notes"
-            or not re.fullmatch(r"[0-9a-f]{40}", sha) or sha != head
-            or env.get("GITHUB_SHA") != sha):
+    if (
+        env.get("GITHUB_REF") != "refs/heads/main"
+        or env.get("GITHUB_EVENT_NAME") not in ("push", "workflow_dispatch")
+        or env.get("GITHUB_REPOSITORY") != "matsuotakeshi/liner-notes"
+        or not re.fullmatch(r"[0-9a-f]{40}", sha)
+        or sha != head
+        or env.get("GITHUB_SHA") != sha
+    ):
         raise ValueError("Native SSH is allowed only for the exact trusted main checkout")
 
 
 def historical_solaris_source(controller_sha, source_sha):
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise ValueError("Historical Solaris source must be an exact commit SHA")
-    if subprocess.run(["git", "merge-base", "--is-ancestor", source_sha, controller_sha],
-                      cwd=ROOT, check=False).returncode:
+    if subprocess.run(
+        ["git", "merge-base", "--is-ancestor", source_sha, controller_sha], cwd=ROOT, check=False
+    ).returncode:
         raise ValueError("Historical Solaris source is outside the reviewed main history")
     return source_sha
 
 
 def ssh_options(key):
-    return ["-i", key, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-            "-o", "PasswordAuthentication=no", "-o", "StrictHostKeyChecking=yes",
-            "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10",
-            "-o", "ServerAliveCountMax=3"]
+    return [
+        "-i",
+        key,
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "PasswordAuthentication=no",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
+    ]
 
 
 def run_setup(command, log, cancelled, capture=False, timeout=60):
     if cancelled.is_set():
         raise RuntimeError("Run cancelled before source transfer")
-    result = subprocess.run(command, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE if capture else log, stderr=log, timeout=timeout)
+    result = subprocess.run(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if capture else log,
+        stderr=log,
+        timeout=timeout,
+    )
     if result.returncode:
         raise RuntimeError("Source transfer/setup failed: " + str(result.returncode))
     return result.stdout.decode("utf8").strip() if capture else None
 
 
 def supervise(command, log, cancelled, timeout=3400):
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=log,
-                               start_new_session=True)
+    process = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=log, stderr=log, start_new_session=True
+    )
     deadline = time.monotonic() + timeout
     next_heartbeat = 0.0
     try:
@@ -115,8 +148,12 @@ def parse_result(log_path, target, sha, suite="core"):
     records = []
     for line in log_path.read_text(encoding="utf8", errors="replace").splitlines():
         if line.startswith(RESULT):
-            records.append(json.loads(line[len(RESULT):]))
-    if len(records) != 1 or records[0].get("target") != target or records[0].get("source_sha") != sha:
+            records.append(json.loads(line[len(RESULT) :]))
+    if (
+        len(records) != 1
+        or records[0].get("target") != target
+        or records[0].get("source_sha") != sha
+    ):
         raise ValueError("Missing, duplicate or mismatched native result")
     if records[0].get("suite", "core") != suite:
         raise ValueError("Mismatched native suite")
@@ -133,10 +170,12 @@ def remote_directory_command(target, python):
         # Solaris mktemp can emit dots, rejected by both the transfer guard
         # and the installed SMF method. Use the already-probed Python instead;
         # mkdtemp creates an exclusive private directory, without relaxing guards.
-        code = ('import os, tempfile; '
-                'base = os.path.join(os.path.expanduser("~"), "ci"); '
-                'os.makedirs(base, mode=0o700, exist_ok=True); '
-                'print(tempfile.mkdtemp(prefix="native-solaris-", dir=base))')
+        code = (
+            'import os, tempfile; '
+            'base = os.path.join(os.path.expanduser("~"), "ci"); '
+            'os.makedirs(base, mode=0o700, exist_ok=True); '
+            'print(tempfile.mkdtemp(prefix="native-solaris-", dir=base))'
+        )
         return "umask 077; " + shlex.quote(python) + " -c " + shlex.quote(code)
     return 'umask 077; mkdir -p "$HOME/ci" && mktemp -d "$HOME/ci/native-' + target + '-XXXXXXXX"'
 
@@ -147,8 +186,9 @@ def validate_remote_directory(target, directory):
     if target not in TARGETS:
         raise ValueError("Unknown native target")
     suffix = r"[A-Za-z0-9_]+" if target == "solaris" else r"[A-Za-z0-9]+"
-    if (not re.fullmatch(r"/[A-Za-z0-9_./-]+/ci/native-" + target + "-" + suffix, directory)
-            or ".." in directory.split("/")):
+    if not re.fullmatch(
+        r"/[A-Za-z0-9_./-]+/ci/native-" + target + "-" + suffix, directory
+    ) or ".." in directory.split("/"):
         raise ValueError("Unexpected remote directory")
     return directory
 
@@ -162,14 +202,20 @@ def copy_offline_ssh_wheels(host, key, directory, log, cancelled):
     for line in lock.read_text(encoding="ascii").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
-        match = re.fullmatch(r"(invoke|paramiko)==([0-9]+(?:\.[0-9]+){2}) --hash=sha256:([0-9a-f]{64})", line)
+        match = re.fullmatch(
+            r"(invoke|paramiko)==([0-9]+(?:\.[0-9]+){2}) --hash=sha256:([0-9a-f]{64})", line
+        )
         if not match or match[1] in expected:
             raise ValueError("Invalid offline SSH wheel lock")
         expected[match[1]] = (f"{match[1]}-{match[2]}-py3-none-any.whl", match[3])
     if expected.keys() != {"invoke", "paramiko"}:
         raise ValueError("Incomplete offline SSH wheel lock")
-    if (dest.is_symlink() or dest.parent.is_symlink() or not dest.is_dir()
-            or {path.name for path in dest.iterdir()} != {name for name, _ in expected.values()}):
+    if (
+        dest.is_symlink()
+        or dest.parent.is_symlink()
+        or not dest.is_dir()
+        or {path.name for path in dest.iterdir()} != {name for name, _ in expected.values()}
+    ):
         raise ValueError("Expected exactly two same-run portable SSH wheels")
     wheels = []
     for filename, digest in sorted(expected.values()):
@@ -186,10 +232,18 @@ def copy_offline_ssh_wheels(host, key, directory, log, cancelled):
     run_setup(["scp", *ssh_options(key), *wheels, host + ":" + directory + "/"], log, cancelled)
 
 
-def execute_target(target, archive, digest, sha, output, cancelled, suite="core", *, telnet_start_timeout=None):
+def execute_target(
+    target, archive, digest, sha, output, cancelled, suite="core", *, telnet_start_timeout=None
+):
     started = time.monotonic()
-    result = {"target": target, "source_sha": sha, "archive_sha256": digest, "suite": suite,
-              "status": "failed", "started_at": timestamp()}
+    result = {
+        "target": target,
+        "source_sha": sha,
+        "archive_sha256": digest,
+        "suite": suite,
+        "status": "failed",
+        "started_at": timestamp(),
+    }
     host, key = TARGETS[target]
     ssh = ["ssh", *ssh_options(key), host]
     log_path = output / (target + ".log")
@@ -200,40 +254,71 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
                 raise ValueError("Configured CI SSH key is unavailable")
             python = "python3"
             if target in X86_TARGETS:
-                run_setup(ssh + ["uname -a; getconf LONG_BIT; "
-                                 "test ! -r /etc/os-release || cat /etc/os-release; "
-                                 "for x in cc clang gcc python3 pkg dpkg rpm zypper; do command -v \"$x\" || :; done"],
-                          log, cancelled)
+                run_setup(
+                    ssh
+                    + [
+                        "uname -a; getconf LONG_BIT; "
+                        "test ! -r /etc/os-release || cat /etc/os-release; "
+                        "for x in cc clang gcc python3 pkg dpkg rpm zypper; do command -v \"$x\" || :; done"
+                    ],
+                    log,
+                    cancelled,
+                )
             if target == "solaris":
                 inventory = "uname -a; /usr/bin/isainfo -kv; cat /etc/release; command -v python3 gmake gcc clang pkg-config; true"
                 run_setup(ssh + ["/bin/sh -c " + shlex.quote(inventory)], log, cancelled)
                 # Use an existing interpreter only. Never install/update the VM.
-                probe = ("for p in /usr/bin/python3.13 /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.9 /usr/bin/python3; do "
-                         "if test -x \"$p\" && \"$p\" -c 'import sys;sys.exit(sys.version_info < (3,9))'; then printf '%s\\n' \"$p\"; exit 0; fi; done; exit 1")
-                python = run_setup(ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True)
+                probe = (
+                    "for p in /usr/bin/python3.13 /usr/bin/python3.12 /usr/bin/python3.11 /usr/bin/python3.9 /usr/bin/python3; do "
+                    "if test -x \"$p\" && \"$p\" -c 'import sys;sys.exit(sys.version_info < (3,9))'; then printf '%s\\n' \"$p\"; exit 0; fi; done; exit 1"
+                )
+                python = run_setup(
+                    ssh + ["/bin/sh -c " + shlex.quote(probe)], log, cancelled, capture=True
+                )
                 if not re.fullmatch(r"/usr/bin/python3(?:\.[0-9]+)?", python):
                     raise ValueError("No existing Solaris Python >=3.9 interpreter found")
-            directory = run_setup(ssh + [remote_directory_command(target, python)],
-                                  log, cancelled, capture=True)
+            directory = run_setup(
+                ssh + [remote_directory_command(target, python)], log, cancelled, capture=True
+            )
             validate_remote_directory(target, directory)
             result["remote_directory"] = directory
-            run_setup(["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"], log, cancelled)
+            run_setup(
+                ["scp", *ssh_options(key), str(archive), host + ":" + directory + "/source.tar.gz"],
+                log,
+                cancelled,
+            )
             if suite == "ssh" and target in ("freebsd", "solaris"):
                 copy_offline_ssh_wheels(host, key, directory, log, cancelled)
             if suite == "x86-package":
-                run_setup(["scp", *ssh_options(key), str(ROOT / "build/x86-amd64-backup.tar.gz"),
-                           host + ":" + directory + "/x86-amd64-backup.tar.gz"], log, cancelled)
+                run_setup(
+                    [
+                        "scp",
+                        *ssh_options(key),
+                        str(ROOT / "build/x86-amd64-backup.tar.gz"),
+                        host + ":" + directory + "/x86-amd64-backup.tar.gz",
+                    ],
+                    log,
+                    cancelled,
+                )
             bootstrap = (ROOT / "ci/native_remote.py").read_text(encoding="utf8")
             # Single-line command works with existing sh/csh login shells alike.
             encoded = base64.b64encode(bootstrap.encode("utf8")).decode("ascii")
             loader = 'import base64;exec(base64.b64decode("' + encoded + '"))'
-            run_setup(ssh + [shlex.join([python, "-c", loader, "unpack", directory, digest, sha])], log, cancelled)
+            run_setup(
+                ssh + [shlex.join([python, "-c", loader, "unpack", directory, digest, sha])],
+                log,
+                cancelled,
+            )
             worker_args = [python, "ci/native_remote.py", "worker", target, sha, "--suite", suite]
             if telnet_start_timeout is not None:
                 worker_args += ["--telnet-start-timeout", str(telnet_start_timeout)]
             if target in DEBIAN_VERSIONS and suite == "core":
-                result["telnet_start_timeout_seconds"] = effective_telnet_start_timeout(target, suite, telnet_start_timeout)
-            command = "cd " + shlex.quote(directory + "/source") + " && exec " + shlex.join(worker_args)
+                result["telnet_start_timeout_seconds"] = effective_telnet_start_timeout(
+                    target, suite, telnet_start_timeout
+                )
+            command = (
+                "cd " + shlex.quote(directory + "/source") + " && exec " + shlex.join(worker_args)
+            )
             result["tests_started_at"] = timestamp()
             # Give Solaris core extra time to report results and clean up after its deadline.
             remote_timeout = suite_timeout(target, suite)
@@ -246,19 +331,42 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             parse_result(log_path, target, sha, suite)
             if suite == "package":
                 package_dir = directory + "/source/build/solaris-package/"
-                run_setup(["scp", *ssh_options(key),
-                           host + ":" + package_dir + SOLARIS_ARCHIVE,
-                           host + ":" + package_dir + SOLARIS_RECEIPT, str(output)], log, cancelled)
+                run_setup(
+                    [
+                        "scp",
+                        *ssh_options(key),
+                        host + ":" + package_dir + SOLARIS_ARCHIVE,
+                        host + ":" + package_dir + SOLARIS_RECEIPT,
+                        str(output),
+                    ],
+                    log,
+                    cancelled,
+                )
                 receipt = json.loads((output / SOLARIS_RECEIPT).read_text(encoding="ascii"))
-                if (receipt.get("source_sha") != sha or receipt.get("acceptance") != "passed"
-                        or receipt.get("archive") != SOLARIS_ARCHIVE
-                        or receipt.get("sha256") != hashlib.sha256((output / SOLARIS_ARCHIVE).read_bytes()).hexdigest()):
+                if (
+                    receipt.get("source_sha") != sha
+                    or receipt.get("acceptance") != "passed"
+                    or receipt.get("archive") != SOLARIS_ARCHIVE
+                    or receipt.get("sha256")
+                    != hashlib.sha256((output / SOLARIS_ARCHIVE).read_bytes()).hexdigest()
+                ):
                     raise ValueError("Invalid Solaris package receipt or archive")
             elif suite == "x86-package":
                 from x86_package import verify_candidate
+
                 candidate = output / target
-                run_setup(["scp", *ssh_options(key), "-r", host + ":" + directory + "/x86-packages",
-                           str(candidate)], log, cancelled, timeout=180)
+                run_setup(
+                    [
+                        "scp",
+                        *ssh_options(key),
+                        "-r",
+                        host + ":" + directory + "/x86-packages",
+                        str(candidate),
+                    ],
+                    log,
+                    cancelled,
+                    timeout=180,
+                )
                 verify_candidate(candidate, target, sha)
             result["status"] = "passed"
         except Exception as error:
@@ -266,7 +374,9 @@ def execute_target(target, archive, digest, sha, output, cancelled, suite="core"
             result["error"] = str(error)
             log.write(("\nCI_ERROR " + str(error) + "\n").encode("utf8"))
     result.update(finished_at=timestamp(), duration_seconds=round(time.monotonic() - started, 3))
-    print(target + ": " + result["status"] + " (" + str(result["duration_seconds"]) + "s)", flush=True)
+    print(
+        target + ": " + result["status"] + " (" + str(result["duration_seconds"]) + "s)", flush=True
+    )
     return result
 
 
@@ -334,21 +444,38 @@ def run_scoped(target, task):
 
 
 def all_passed(results, targets, sha, suite="core"):
-    return (len(results) == len(targets) and {r.get("target") for r in results} == set(targets)
-            and all(r.get("status") == "passed" and r.get("source_sha") == sha and r.get("suite", "core") == suite for r in results))
+    return (
+        len(results) == len(targets)
+        and {r.get("target") for r in results} == set(targets)
+        and all(
+            r.get("status") == "passed"
+            and r.get("source_sha") == sha
+            and r.get("suite", "core") == suite
+            for r in results
+        )
+    )
 
 
 def source_archive(archive, sha, suite):
     if suite != "x86-package":
-        subprocess.run(["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha], cwd=ROOT, check=True)
+        subprocess.run(
+            ["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha],
+            cwd=ROOT,
+            check=True,
+        )
         return
     if not (ROOT / "docs/book/index.html").is_file():
         raise ValueError("Build and verify the canonical manual before packaging")
     seed = ROOT / "build/x86-amd64-backup.tar.gz"
     if seed.is_symlink() or not seed.is_file():
         raise ValueError("Missing same-run amd64 SQLite backup fixture")
-    with subprocess.Popen(["git", "archive", "--format=tar", sha], cwd=ROOT, stdout=subprocess.PIPE) as git:
-        with tarfile.open(fileobj=git.stdout, mode="r|") as src, tarfile.open(archive, mode="w:gz") as dst:
+    with subprocess.Popen(
+        ["git", "archive", "--format=tar", sha], cwd=ROOT, stdout=subprocess.PIPE
+    ) as git:
+        with (
+            tarfile.open(fileobj=git.stdout, mode="r|") as src,
+            tarfile.open(archive, mode="w:gz") as dst,
+        ):
             for member in src:
                 dst.addfile(member, src.extractfile(member) if member.isfile() else None)
             dst.add(ROOT / "docs/book", arcname="docs/book")
@@ -371,24 +498,44 @@ def main():
         parser.error("OS and native suite are incompatible")
     if x86 and os.environ.get("CI_VM_SCOPES") != "1":
         parser.error("32-bit suites require the CI VM coordinator")
-    if args.suite in ("x86-package", "x86-inventory") and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+    if (
+        args.suite in ("x86-package", "x86-inventory")
+        and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+    ):
         parser.error("32-bit packaging and inventory require a manual run")
     try:
         validate_telnet_start_timeout(args.target, args.suite, args.telnet_start_timeout)
     except ValueError as error:
         parser.error(str(error))
-    if args.telnet_start_timeout is not None and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+    if (
+        args.telnet_start_timeout is not None
+        and os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+    ):
         parser.error("Telnet startup override requires a manual workflow")
     controller_sha = os.environ.get("GITHUB_SHA", "")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     require_trusted_main(os.environ, controller_sha, head)
     sha = controller_sha
     if args.published_solaris_source is not None:
-        if (args.target, args.suite, os.environ.get("GITHUB_EVENT_NAME")) != ("solaris", "core", "workflow_dispatch"):
+        if (args.target, args.suite, os.environ.get("GITHUB_EVENT_NAME")) != (
+            "solaris",
+            "core",
+            "workflow_dispatch",
+        ):
             parser.error("Published source is supported only by manual Solaris core acceptance")
         sha = historical_solaris_source(controller_sha, args.published_solaris_source)
-    if subprocess.check_output(["git", "diff", "HEAD", "--", "ci/native_ci.py", "ci/native_remote.py",
-                                "ci/native-ssh-wheel-requirements.txt"], cwd=ROOT):
+    if subprocess.check_output(
+        [
+            "git",
+            "diff",
+            "HEAD",
+            "--",
+            "ci/native_ci.py",
+            "ci/native_remote.py",
+            "ci/native-ssh-wheel-requirements.txt",
+        ],
+        cwd=ROOT,
+    ):
         raise ValueError("Native supervisor differs from committed source")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -398,11 +545,22 @@ def main():
     cancelled = threading.Event()
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, lambda signum, frame: cancelled.set())
-    targets = list(X86_TARGETS if x86 else DEFAULT_TARGETS) if args.target == "all" else [args.target]
+    targets = (
+        list(X86_TARGETS if x86 else DEFAULT_TARGETS) if args.target == "all" else [args.target]
+    )
     started = time.monotonic()
+
     def native(target):
-        return execute_target(target, archive, digest, sha, output, cancelled, args.suite,
-                              telnet_start_timeout=args.telnet_start_timeout)
+        return execute_target(
+            target,
+            archive,
+            digest,
+            sha,
+            output,
+            cancelled,
+            args.suite,
+            telnet_start_timeout=args.telnet_start_timeout,
+        )
 
     if os.environ.get("CI_VM_SCOPES") == "1":
         results = []
@@ -413,17 +571,34 @@ def main():
     else:
         results = run_parallel(targets, native)
     ok = all_passed(results, targets, sha, args.suite) and not cancelled.is_set()
-    report = {"suite": args.suite, "source_sha": sha, "archive_sha256": digest, "ok": ok,
-              "targets": targets, "duration_seconds": round(time.monotonic() - started, 3), "results": results}
+    report = {
+        "suite": args.suite,
+        "source_sha": sha,
+        "archive_sha256": digest,
+        "ok": ok,
+        "targets": targets,
+        "duration_seconds": round(time.monotonic() - started, 3),
+        "results": results,
+    }
     if args.published_solaris_source is not None:
         report["controller_sha"] = controller_sha
     (output / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf8") as stream:
-            stream.write("## Native CI: " + sha + "\n\n| OS | Result | Seconds |\n| --- | --- | --- |\n")
+            stream.write(
+                "## Native CI: " + sha + "\n\n| OS | Result | Seconds |\n| --- | --- | --- |\n"
+            )
             for row in results:
-                stream.write("| " + row["target"] + " | " + row["status"] + " | " + str(row.get("duration_seconds", "-")) + " |\n")
+                stream.write(
+                    "| "
+                    + row["target"]
+                    + " | "
+                    + row["status"]
+                    + " | "
+                    + str(row.get("duration_seconds", "-"))
+                    + " |\n"
+                )
             stream.write("\nElapsed time: " + str(report["duration_seconds"]) + " seconds.\n")
     print(json.dumps(report), flush=True)
     return 0 if ok else 1

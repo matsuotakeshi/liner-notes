@@ -1,4 +1,5 @@
 """LN-SV-056: exercise all BBS transfer slots, including the 1 GiB file limit."""
+
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -11,8 +12,16 @@ import tempfile
 import threading
 import time
 
-from test_zmodem_menu import (Client, LineConnector, PASSWORD, Server, Telnet,
-                              auth, spool_contents, transfer)
+from test_zmodem_menu import (
+    Client,
+    LineConnector,
+    PASSWORD,
+    Server,
+    Telnet,
+    auth,
+    spool_contents,
+    transfer,
+)
 
 SLOTS = 24
 INTERVAL = 900
@@ -26,6 +35,7 @@ def digest(path):
 
 class Paced(Telnet):
     """Limit only lsz traffic. Keep Telnet negotiation and login unmodified."""
+
     start = None
 
     def send(self, data):
@@ -46,14 +56,24 @@ def run(binary, ctl, receiver, sender):
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='zslots-') as tmp:
         path = Path(tmp)
-        vault, members, data = path/'vault', path/'members', path/'bbs'
-        spool = path/'spool'
+        vault, members, data = path / 'vault', path / 'members', path / 'bbs'
+        spool = path / 'spool'
         spool.mkdir(mode=0o700)
         subprocess.run([ctl, 'init', vault], check=True, capture_output=True)
-        helper = path/'helper'
-        cmd = [sys.executable, str(root/'scripts/zmodem_host.py'), '--receiver', receiver,
-               '--sender', sender, '--spool-root', str(spool), '--timeout', '1500']
-        helper.write_text('#!/bin/sh\nexec '+shlex.join(cmd)+' -- "$@"\n')
+        helper = path / 'helper'
+        cmd = [
+            sys.executable,
+            str(root / 'scripts/zmodem_host.py'),
+            '--receiver',
+            receiver,
+            '--sender',
+            sender,
+            '--spool-root',
+            str(spool),
+            '--timeout',
+            '1500',
+        ]
+        helper.write_text('#!/bin/sh\nexec ' + shlex.join(cmd) + ' -- "$@"\n')
         helper.chmod(0o700)
         names = [f'probe{i:02}' for i in range(SLOTS)]
         seed = Server(binary, data, members=members, vault=vault)
@@ -65,9 +85,9 @@ def run(binary, ctl, receiver, sender):
                     auth(user, name, True)
                 finally:
                     user.close()
-                file = path/(name+'.bin')
-                size = MAXIMUM if i == 0 else 8*1024**2
-                block = bytes([65+i])*65536
+                file = path / (name + '.bin')
+                size = MAXIMUM if i == 0 else 8 * 1024**2
+                block = bytes([65 + i]) * 65536
                 with file.open('xb') as stream:
                     for _ in range(size // len(block)):
                         stream.write(block)
@@ -75,8 +95,17 @@ def run(binary, ctl, receiver, sender):
         finally:
             seed.close()
 
-        server = Server(binary, data, members=members, vault=vault, zhelper=helper,
-                        menu=True, telnet=True, language='en', options=['--idle-seconds', '1800'])
+        server = Server(
+            binary,
+            data,
+            members=members,
+            vault=vault,
+            zhelper=helper,
+            menu=True,
+            telnet=True,
+            language='en',
+            options=['--idle-seconds', '1800'],
+        )
         barrier = threading.Barrier(SLOTS, timeout=120)
         failed = threading.Event()
 
@@ -84,8 +113,8 @@ def run(binary, ctl, receiver, sender):
             c = Paced(server.port)
             try:
                 c.until()
-                c.cmd('LOGIN '+names[i], b'Password (8-128 bytes)> ')
-                assert b'['+names[i].encode()+b' | ' in c.cmd(PASSWORD)
+                c.cmd('LOGIN ' + names[i], b'Password (8-128 bytes)> ')
+                assert b'[' + names[i].encode() + b' | ' in c.cmd(PASSWORD)
                 c.cmd('LANG en')
                 assert b'Vault (' in c.cmd('VAULT')
                 barrier.wait()
@@ -103,17 +132,26 @@ def run(binary, ctl, receiver, sender):
                 if i == 0:
                     print('All 24 receivers ready', file=sys.stderr, flush=True)
                 c.start = time.monotonic()
-                code, out, _ = transfer(c, sender, ['--', names[i]+'.bin'], path,
-                                        deadline_seconds=1500,
-                                        publication_seconds=2700 if expected[i][0] == MAXIMUM else 1500)
+                code, out, _ = transfer(
+                    c,
+                    sender,
+                    ['--', names[i] + '.bin'],
+                    path,
+                    deadline_seconds=1500,
+                    publication_seconds=2700 if expected[i][0] == MAXIMUM else 1500,
+                )
                 published = time.monotonic()
                 start, c.start = c.start, None
                 assert code == 0, (i, 'sender', code)
                 assert b'published' in out, (i, 'publication not confirmed')
                 assert b'PONG' in c.cmd('PING'), (i, 'session failed after publication')
                 # Never count post-wire hashing or publication as traffic.
-                print(f'slot {i}: wire={c.last_send-start:.1f}s '
-                      f'publication={published-c.last_send:.1f}s', file=sys.stderr, flush=True)
+                print(
+                    f'slot {i}: wire={c.last_send - start:.1f}s '
+                    f'publication={published - c.last_send:.1f}s',
+                    file=sys.stderr,
+                    flush=True,
+                )
                 return start, c.last_send, published
             except BaseException:
                 failed.set()
@@ -129,17 +167,29 @@ def run(binary, ctl, receiver, sender):
             assert overlap >= INTERVAL
             api = LineConnector('127.0.0.1', server.port, names[0], PASSWORD)
             try:
-                assert sorted(api.info(n+1) for n in range(SLOTS)) == sorted(expected)
+                assert sorted(api.info(n + 1) for n in range(SLOTS)) == sorted(expected)
             finally:
                 api.close()
             assert not spool_contents(spool)
         finally:
             server.close()
-        print(json.dumps(dict(source_sha=os.environ['GITHUB_SHA'], run_id=os.environ['GITHUB_RUN_ID'],
-                              attempt=os.environ['GITHUB_RUN_ATTEMPT'], runtime_sha256=digest(Path(binary)),
-                              slots=SLOTS, overlap_seconds=overlap, max_file_bytes=MAXIMUM,
-                              publication_seconds=[p-end for _, end, p in intervals],
-                              verified_files=expected, telnet=True, spool_empty=True)))
+        print(
+            json.dumps(
+                dict(
+                    source_sha=os.environ['GITHUB_SHA'],
+                    run_id=os.environ['GITHUB_RUN_ID'],
+                    attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+                    runtime_sha256=digest(Path(binary)),
+                    slots=SLOTS,
+                    overlap_seconds=overlap,
+                    max_file_bytes=MAXIMUM,
+                    publication_seconds=[p - end for _, end, p in intervals],
+                    verified_files=expected,
+                    telnet=True,
+                    spool_empty=True,
+                )
+            )
+        )
 
 
 if __name__ == '__main__':

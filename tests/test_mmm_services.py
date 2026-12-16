@@ -1,4 +1,5 @@
 """Second MMM terminal slice over real Telnet sockets and persistent stores."""
+
 from contextlib import closing
 import os
 from pathlib import Path
@@ -35,26 +36,52 @@ def run(binary, vaultctl, profile="mmm"):
         source = root / "source"
         source.write_bytes(b"MMM fixture\n")
         subprocess.run([vaultctl, "init", vault], check=True, capture_output=True)
-        subprocess.run([vaultctl, "import", vault, source, "Manual.txt", "fixture"],
-                       check=True, capture_output=True)
+        subprocess.run(
+            [vaultctl, "import", vault, source, "Manual.txt", "fixture"],
+            check=True,
+            capture_output=True,
+        )
         game = root / "game"
-        game.write_text('#!/bin/sh\nprintf "GAME_USER=%s:%s\\n" "$LINER_USER_ID" "$LINER_USER"\n'
-                        'IFS= read -r reply\nprintf "ANSWER=%s\\n" "$reply"\n', encoding="utf-8")
+        game.write_text(
+            '#!/bin/sh\nprintf "GAME_USER=%s:%s\\n" "$LINER_USER_ID" "$LINER_USER"\n'
+            'IFS= read -r reply\nprintf "ANSWER=%s\\n" "$reply"\n',
+            encoding="utf-8",
+        )
         game.chmod(0o700)
         doors = root / "doors"
-        doors.write_text(f"1|0|10|{game}|{root}|Fixture game\n2|5|10|{game}|{root}|Restricted\n",
-                         encoding="utf-8")
+        doors.write_text(
+            f"1|0|10|{game}|{root}|Fixture game\n2|5|10|{game}|{root}|Restricted\n",
+            encoding="utf-8",
+        )
         helper = root / "transfer-helper"
-        helper.write_text('#!/bin/sh\nprintf "HELPER=%s:%s:%s\\n" "$1" "$2" "$3"\n'
-                          'printf "DONE OK 1 12\\n" >&3\n', encoding="utf-8")
+        helper.write_text(
+            '#!/bin/sh\nprintf "HELPER=%s:%s:%s\\n" "$1" "$2" "$3"\nprintf "DONE OK 1 12\\n" >&3\n',
+            encoding="utf-8",
+        )
         helper.chmod(0o700)
         database = root / "bbs.sqlite"
 
         def start():
-            return Server(binary, root / "notes", members=root / "members", vault=vault,
-                          zhelper=helper, telnet=True, menu=True, language="en",
-                          options=["--database", str(database), "--doors", str(doors),
-                                   "--ui-default", profile, "--ui-allow", "rtbbs," + profile])
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                vault=vault,
+                zhelper=helper,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=[
+                    "--database",
+                    str(database),
+                    "--doors",
+                    str(doors),
+                    "--ui-default",
+                    profile,
+                    "--ui-allow",
+                    "rtbbs," + profile,
+                ],
+            )
 
         def checkpoints():
             with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
@@ -81,7 +108,9 @@ def run(binary, vaultctl, profile="mmm"):
                 alice.cmd(".", b"Editor>> ")
                 assert b"Mail draft saved" in alice.cmd("s", b"Editor>> ")
                 alice.cmd("q", MAIL)
-                assert b"private text" in alice.cmd("resume", b"Editor>> ") + alice.cmd("p", b"Editor>> ")
+                assert b"private text" in alice.cmd("resume", b"Editor>> ") + alice.cmd(
+                    "p", b"Editor>> "
+                )
                 assert b"Mail sent" in alice.cmd("w", MAIL)
                 assert b"MMM mail" in alice.cmd("sent", MAIL)
                 assert b"MMM mail" in bob.cmd("1", MAIL)
@@ -111,7 +140,10 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"File selected" in alice.cmd("add 1", FILER)
                 if os.name == "posix":
                     transferred = alice.cmd("get 1", FILER)
-                    assert b"HELPER=send:1:alice" in transferred and b"Transfer complete" in transferred
+                    assert (
+                        b"HELPER=send:1:alice" in transferred
+                        and b"Transfer complete" in transferred
+                    )
                 assert b"Protocol: xmodem-1k" in alice.cmd("protocol xmodem-1k", FILER)
                 assert b"one file" in alice.cmd("batch", FILER)
                 assert b"requires ZMODEM" in alice.cmd("resume", FILER)
@@ -119,7 +151,7 @@ def run(binary, vaultctl, profile="mmm"):
                 alice.cmd(".", MAIN)
 
                 alice.cmd("chat", CHAT)
-                bob.cmd("c" if profile=="mash" else "4", CHAT)
+                bob.cmd("c" if profile == "mash" else "4", CHAT)
                 assert b"hello room" in alice.cmd("hello room", CHAT)
                 assert b"alice: hello room" in bob.until(CHAT)
                 # Public and private messages share a per-connection rate limit.
@@ -149,9 +181,9 @@ def run(binary, vaultctl, profile="mmm"):
                 assert b"LANG ja  SIZE 100 30" in alice.cmd("save", TERM)
                 alice.cmd(".", MAIN)
 
-                if profile=="mash":
+                if profile == "mash":
                     bob.cmd("6", b"OTHERS>> ")
-                listing = bob.cmd("4" if profile=="mash" else "6", GAMES)
+                listing = bob.cmd("4" if profile == "mash" else "6", GAMES)
                 assert b"Fixture game" in listing and b"Restricted" not in listing
                 if os.name == "posix" and os.geteuid() != 0:
                     assert b"Unknown game number" in bob.cmd("99", GAMES)
@@ -187,7 +219,9 @@ def run(binary, vaultctl, profile="mmm"):
             alice.cmd(".", MAIN)
             assert b"Sequencer: 0" in alice.cmd("setsequencer reset", MAIN)
             assert checkpoints() == saved
-        print(f"PASS: {profile} mail drafts, filer, transfer handoff, chat, settings, Door and sequencer restart")
+        print(
+            f"PASS: {profile} mail drafts, filer, transfer handoff, chat, settings, Door and sequencer restart"
+        )
 
 
 if __name__ == "__main__":

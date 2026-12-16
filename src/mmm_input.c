@@ -5,209 +5,278 @@ static const struct {
     const char *name;
     MmmCommand command;
     int auth;
-} commands[] = {
-    {"login",MMM_LOGIN,0},
-    {"register",MMM_REGISTER,0},
-    {"off",MMM_OFF,0},
-    {"ui",MMM_UI,0},
-    {"logout",MMM_LOGOUT,1},
-    {"notes",MMM_NOTES,1},
-    {"go",MMM_GO,1},
-    {"open",MMM_OPEN,1},
-    {"post",MMM_POST,1},
-    {"mail",MMM_MAIL,1},
-    {"filer",MMM_FILER,1},
-    {"chat",MMM_CHAT,1},
-    {"term",MMM_TERM,1},
-    {"profile",MMM_PROFILE,1},
-    {"games",MMM_GAMES,1},
-    {"new",MMM_NEW,1},
-    {"setsequencer",MMM_SEQUENCER,1},
-    {"scanlist",MMM_SCANLIST,1},
-    {"boardlabel",MMM_BOARDLABEL,1},
-    {"draft",MMM_DRAFT,1},
-    {"retitle",MMM_RETITLE,1},
-    {"withdraw",MMM_WITHDRAW,1},
-    {"manage",MMM_MANAGE,1},
-    {"pfile",MMM_PFILE,1},
-    {"regsign",MMM_SIGNATURE,1},
-    {"talk",MMM_TALK,1}
-};
+} commands[] = {{"login", MMM_LOGIN, 0},
+                {"register", MMM_REGISTER, 0},
+                {"off", MMM_OFF, 0},
+                {"ui", MMM_UI, 0},
+                {"logout", MMM_LOGOUT, 1},
+                {"notes", MMM_NOTES, 1},
+                {"go", MMM_GO, 1},
+                {"open", MMM_OPEN, 1},
+                {"post", MMM_POST, 1},
+                {"mail", MMM_MAIL, 1},
+                {"filer", MMM_FILER, 1},
+                {"chat", MMM_CHAT, 1},
+                {"term", MMM_TERM, 1},
+                {"profile", MMM_PROFILE, 1},
+                {"games", MMM_GAMES, 1},
+                {"new", MMM_NEW, 1},
+                {"setsequencer", MMM_SEQUENCER, 1},
+                {"scanlist", MMM_SCANLIST, 1},
+                {"boardlabel", MMM_BOARDLABEL, 1},
+                {"draft", MMM_DRAFT, 1},
+                {"retitle", MMM_RETITLE, 1},
+                {"withdraw", MMM_WITHDRAW, 1},
+                {"manage", MMM_MANAGE, 1},
+                {"pfile", MMM_PFILE, 1},
+                {"regsign", MMM_SIGNATURE, 1},
+                {"talk", MMM_TALK, 1}};
 
-static int space(char ch) { return ch==' ' || ch=='\t'; }
-static char fold(char ch) { return ch>='A' && ch<='Z'?(char)(ch+'a'-'A'):ch; }
+static int space(char ch) {
+    return ch == ' ' || ch == '\t';
+}
+static char fold(char ch) {
+    return ch >= 'A' && ch <= 'Z' ? (char)(ch + 'a' - 'A') : ch;
+}
 
 MashInput mash_parse(const char *line) {
-    static const struct { const char *name; MashCommand command; } commands[]={
-        {"bbs",MASH_BBS}, {"setup",MASH_SETUP},
-        {"pprof",MASH_PROFILES}, {"whoami",MASH_MY_PROFILE},
-        {"who",MASH_WHO}, {"w",MASH_WHO},
-        {"map",MASH_MAP}, {"manual",MASH_MANUAL},
-        {"cmdlst",MASH_COMMANDS}, {"others",MASH_OTHERS},
-        {"readnews",MASH_NEWS},
-        {"sets",MASH_SEQUENCER}, {"bye",MASH_BYE},
-        {"!",MASH_WIRE}, {"$",MASH_SYSOP},
-        {"version",MASH_VERSION}, {"v",MASH_VERSION},
-        {"c",MASH_CHAT}
-    };
-    while(space(*line))line++;
-    const char *end=line;
-    while(*end && !space(*end))end++;
-    const char *arg=end;
-    while(space(*arg))arg++;
-    for(unsigned i=0;i<sizeof(commands)/sizeof(*commands);i++) {
-        const char *name=commands[i].name;
-        if((size_t)(end-line)!=strlen(name))continue;
-        const char *p=line;
-        while(p!=end && fold(*p)==*name) { p++;name++; }
-        if(p==end)return (MashInput){commands[i].command,arg};
+    static const struct {
+        const char *name;
+        MashCommand command;
+    } commands[] = {{"bbs", MASH_BBS},           {"setup", MASH_SETUP},   {"pprof", MASH_PROFILES},
+                    {"whoami", MASH_MY_PROFILE}, {"who", MASH_WHO},       {"w", MASH_WHO},
+                    {"map", MASH_MAP},           {"manual", MASH_MANUAL}, {"cmdlst", MASH_COMMANDS},
+                    {"others", MASH_OTHERS},     {"readnews", MASH_NEWS}, {"sets", MASH_SEQUENCER},
+                    {"bye", MASH_BYE},           {"!", MASH_WIRE},        {"$", MASH_SYSOP},
+                    {"version", MASH_VERSION},   {"v", MASH_VERSION},     {"c", MASH_CHAT}};
+    while (space(*line))
+        line++;
+    const char *end = line;
+    while (*end && !space(*end))
+        end++;
+    const char *arg = end;
+    while (space(*arg))
+        arg++;
+    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        const char *name = commands[i].name;
+        if ((size_t)(end - line) != strlen(name))
+            continue;
+        const char *p = line;
+        while (p != end && fold(*p) == *name) {
+            p++;
+            name++;
+        }
+        if (p == end)
+            return (MashInput){commands[i].command, arg};
     }
     return (MashInput){0};
 }
 
-const char *mash_menu_command(int others,uint32_t n) {
-    static const char *const main[]={NULL,"mail","bbs","setup","pprof","filer",
-        "others","off","whoami","manual","map",NULL,"readnews -n","new -n","talk -n"};
-    static const char *const online[]={NULL,"who","chat","talk","games"};
-    if(others)return n<sizeof(online)/sizeof(*online)?online[n]:NULL;
-    return n<sizeof(main)/sizeof(*main)?main[n]:NULL;
+const char *mash_menu_command(int others, uint32_t n) {
+    static const char *const main[] = {NULL,    "mail",   "bbs",         "setup",  "pprof",
+                                       "filer", "others", "off",         "whoami", "manual",
+                                       "map",   NULL,     "readnews -n", "new -n", "talk -n"};
+    static const char *const online[] = {NULL, "who", "chat", "talk", "games"};
+    if (others)
+        return n < sizeof(online) / sizeof(*online) ? online[n] : NULL;
+    return n < sizeof(main) / sizeof(*main) ? main[n] : NULL;
 }
 
 static const char *number(const char *p, uint32_t *out) {
-    uint32_t n=0;
-    if(*p<'0' || *p>'9')return NULL;
-    for(;*p>='0' && *p<='9';p++) {
-        unsigned digit=(unsigned)(*p-'0');
-        if(n>(UINT32_MAX-digit)/10)return NULL;
-        n=n*10+digit;
+    uint32_t n = 0;
+    if (*p < '0' || *p > '9')
+        return NULL;
+    for (; *p >= '0' && *p <= '9'; p++) {
+        unsigned digit = (unsigned)(*p - '0');
+        if (n > (UINT32_MAX - digit) / 10)
+            return NULL;
+        n = n * 10 + digit;
     }
-    if(!n)return NULL;
-    *out=n;
+    if (!n)
+        return NULL;
+    *out = n;
     return p;
 }
 
 int mmm_number(const char *text, uint32_t *out) {
-    const char *end=number(text,out);
+    const char *end = number(text, out);
     return end && !*end;
 }
 
 static char *split_word(char *text) {
-    while(*text && !space(*text))text++;
-    if(*text)*text++=0;
-    while(space(*text))text++;
+    while (*text && !space(*text))
+        text++;
+    if (*text)
+        *text++ = 0;
+    while (space(*text))
+        text++;
     return text;
 }
 
-int mmm_open_parse(char *arg,MmmOpen *out) {
-    *out=(MmmOpen){.mode=MMM_OPEN_INDEX};
-    while(*arg=='-') {
-        char *next=split_word(arg);
-        if(!arg[1])return 0;
-        switch(fold(arg[1])) {
-        case 'i': if(arg[2])return 0;break;
-        case 'n': if(arg[2] || out->continuous)return 0;out->continuous=1;break;
-        case 'a': if(arg[2] || out->all)return 0;out->all=1;break;
-        case 's': case 'x':
-            if(arg[2] || out->mode!=MMM_OPEN_INDEX)return 0;
-            out->mode=fold(arg[1])=='s'?MMM_OPEN_NEW:MMM_OPEN_NEW_OR_INDEX;
+int mmm_open_parse(char *arg, MmmOpen *out) {
+    *out = (MmmOpen){.mode = MMM_OPEN_INDEX};
+    while (*arg == '-') {
+        char *next = split_word(arg);
+        if (!arg[1])
+            return 0;
+        switch (fold(arg[1])) {
+        case 'i':
+            if (arg[2])
+                return 0;
+            break;
+        case 'n':
+            if (arg[2] || out->continuous)
+                return 0;
+            out->continuous = 1;
+            break;
+        case 'a':
+            if (arg[2] || out->all)
+                return 0;
+            out->all = 1;
+            break;
+        case 's':
+        case 'x':
+            if (arg[2] || out->mode != MMM_OPEN_INDEX)
+                return 0;
+            out->mode = fold(arg[1]) == 's' ? MMM_OPEN_NEW : MMM_OPEN_NEW_OR_INDEX;
             break;
         case 'b':
-            if(out->mode!=MMM_OPEN_INDEX || !mmm_number(arg+2,&out->article))return 0;
-            out->mode=MMM_OPEN_ARTICLE;
+            if (out->mode != MMM_OPEN_INDEX || !mmm_number(arg + 2, &out->article))
+                return 0;
+            out->mode = MMM_OPEN_ARTICLE;
             break;
-        default: return 0;
+        default:
+            return 0;
         }
-        arg=next;
+        arg = next;
     }
-    out->board=arg;
-    return (!out->all || out->continuous) && (!out->continuous || out->mode==MMM_OPEN_INDEX);
+    out->board = arg;
+    return (!out->all || out->continuous) && (!out->continuous || out->mode == MMM_OPEN_INDEX);
 }
 
-int mmm_scanlist_parse(char *arg,MmmScanTargets *out) {
-    memset(out,0,sizeof(*out));
-    while(space(*arg))arg++;
-    while(*arg) {
-        if(out->count==MMM_SCAN_MAX)return 0;
-        char *next=split_word(arg);
-        MmmScanMode mode=MMM_SCAN_NEW;
-        if(!strcmp(arg,"-i") || !strcmp(arg,"-s") || !strcmp(arg,"-x")) {
-            mode=arg[1]=='i'?MMM_SCAN_INDEX:arg[1]=='x'?MMM_SCAN_FALLBACK:MMM_SCAN_NEW;
-            if(!*next)return 0;
-            arg=next;next=split_word(arg);
+int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
+    memset(out, 0, sizeof(*out));
+    while (space(*arg))
+        arg++;
+    while (*arg) {
+        if (out->count == MMM_SCAN_MAX)
+            return 0;
+        char *next = split_word(arg);
+        MmmScanMode mode = MMM_SCAN_NEW;
+        if (!strcmp(arg, "-i") || !strcmp(arg, "-s") || !strcmp(arg, "-x")) {
+            mode = arg[1] == 'i'   ? MMM_SCAN_INDEX
+                   : arg[1] == 'x' ? MMM_SCAN_FALLBACK
+                                   : MMM_SCAN_NEW;
+            if (!*next)
+                return 0;
+            arg = next;
+            next = split_word(arg);
         }
-        MmmBoardTarget *target=&out->targets[out->count++];
-        target->mode=mode;
-        if(*arg=='!') { if(mode!=MMM_SCAN_NEW)return 0;target->exclude=1;arg++; }
-        if(*arg=='*' && !arg[1])strcpy(target->label,"*");
-        else if(*arg=='@') {
-            size_t n=strlen(arg+1);
-            if(!n || n>MMM_LABEL_MAX)return 0;
-            memcpy(target->label,arg+1,n+1);
-        } else if(!mmm_number(*arg=='#'?arg+1:arg,&target->board))return 0;
-        arg=next;
+        MmmBoardTarget *target = &out->targets[out->count++];
+        target->mode = mode;
+        if (*arg == '!') {
+            if (mode != MMM_SCAN_NEW)
+                return 0;
+            target->exclude = 1;
+            arg++;
+        }
+        if (*arg == '*' && !arg[1])
+            strcpy(target->label, "*");
+        else if (*arg == '@') {
+            size_t n = strlen(arg + 1);
+            if (!n || n > MMM_LABEL_MAX)
+                return 0;
+            memcpy(target->label, arg + 1, n + 1);
+        } else if (!mmm_number(*arg == '#' ? arg + 1 : arg, &target->board))
+            return 0;
+        arg = next;
     }
-    return out->count!=0;
+    return out->count != 0;
 }
 
 MmmInput mmm_parse(char *line, int authenticated) {
-    while(space(*line))line++;
-    size_t n=strlen(line);
-    while(n && space(line[n-1]))line[--n]=0;
-    if(!n)return (MmmInput){.command=MMM_MENU};
-    if(n==1) {
-        if(*line=='/')return (MmmInput){.command=MMM_HOME};
-        if(*line=='.')return (MmmInput){.command=MMM_UP};
-        if(*line=='?')return (MmmInput){.command=MMM_HELP};
+    while (space(*line))
+        line++;
+    size_t n = strlen(line);
+    while (n && space(line[n - 1]))
+        line[--n] = 0;
+    if (!n)
+        return (MmmInput){.command = MMM_MENU};
+    if (n == 1) {
+        if (*line == '/')
+            return (MmmInput){.command = MMM_HOME};
+        if (*line == '.')
+            return (MmmInput){.command = MMM_UP};
+        if (*line == '?')
+            return (MmmInput){.command = MMM_HELP};
     }
     uint32_t selection;
-    if(mmm_number(line,&selection))return (MmmInput){.command=MMM_NUMBER,.number=selection};
-    char *argument=line;
-    while(*argument && !space(*argument)) {
-        *argument=fold(*argument);
+    if (mmm_number(line, &selection))
+        return (MmmInput){.command = MMM_NUMBER, .number = selection};
+    char *argument = line;
+    while (*argument && !space(*argument)) {
+        *argument = fold(*argument);
         argument++;
     }
-    size_t length=(size_t)(argument-line);
-    if(*argument)*argument++=0;
-    while(space(*argument))argument++;
-    MmmCommand match=MMM_UNKNOWN;
-    for(size_t i=0;i<sizeof(commands)/sizeof(commands[0]);i++) {
-        if(commands[i].auth && !authenticated)continue;
-        if(strncmp(line,commands[i].name,length))continue;
-        if(!commands[i].name[length]) {
-            match=commands[i].command;
+    size_t length = (size_t)(argument - line);
+    if (*argument)
+        *argument++ = 0;
+    while (space(*argument))
+        argument++;
+    MmmCommand match = MMM_UNKNOWN;
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (commands[i].auth && !authenticated)
+            continue;
+        if (strncmp(line, commands[i].name, length))
+            continue;
+        if (!commands[i].name[length]) {
+            match = commands[i].command;
             break;
         }
-        match=match==MMM_UNKNOWN?commands[i].command:MMM_AMBIGUOUS;
+        match = match == MMM_UNKNOWN ? commands[i].command : MMM_AMBIGUOUS;
     }
-    return (MmmInput){.command=match,.argument=argument,.usage=!strcmp(argument,"-?")};
+    return (MmmInput){.command = match, .argument = argument, .usage = !strcmp(argument, "-?")};
 }
 
 static const char *endpoint(const char *p, uint32_t lines, uint32_t *value) {
-    if(*p=='$') { *value=lines;return p+1; }
-    return number(p,value);
+    if (*p == '$') {
+        *value = lines;
+        return p + 1;
+    }
+    return number(p, value);
 }
 
-int mmm_range(const char *text,uint32_t lines,uint32_t *first,uint32_t *last,
-              int *complement,const char **tail) {
-    const char *p=text;
-    while(space(*p))p++;
-    *complement=*p=='!';
-    if(*complement) { p++;while(space(*p))p++; }
-    *first=1;*last=lines;
-    const char *end=endpoint(p,lines,first);
-    if(end) {
-        p=end;
-        while(space(*p))p++;
-        *last=*first;
-    }
-    if(*p==',') {
+int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,
+              const char **tail) {
+    const char *p = text;
+    while (space(*p))
         p++;
-        while(space(*p))p++;
-        *last=lines;
-        end=endpoint(p,lines,last);
-        if(end)p=end;
+    *complement = *p == '!';
+    if (*complement) {
+        p++;
+        while (space(*p))
+            p++;
     }
-    while(space(*p))p++;
-    *tail=p;
-    return lines && *first && *first<=*last && *last<=lines;
+    *first = 1;
+    *last = lines;
+    const char *end = endpoint(p, lines, first);
+    if (end) {
+        p = end;
+        while (space(*p))
+            p++;
+        *last = *first;
+    }
+    if (*p == ',') {
+        p++;
+        while (space(*p))
+            p++;
+        *last = lines;
+        end = endpoint(p, lines, last);
+        if (end)
+            p = end;
+    }
+    while (space(*p))
+        p++;
+    *tail = p;
+    return lines && *first && *first <= *last && *last <= lines;
 }

@@ -1,4 +1,5 @@
 """Shared article/mail editor operations and durable drafts over real sockets."""
+
 from contextlib import closing
 from pathlib import Path
 import sys
@@ -18,9 +19,15 @@ def scenario(binary, sqlite):
         options = ["--database", str(root / "store.sqlite")] if sqlite else []
 
         def start():
-            return Server(binary, root / "notes", members=root / "members", language="en", options=options)
+            return Server(
+                binary, root / "notes", members=root / "members", language="en", options=options
+            )
 
-        with closing(start()) as server, closing(Client(server.port)) as a, closing(Client(server.port)) as b:
+        with (
+            closing(start()) as server,
+            closing(Client(server.port)) as a,
+            closing(Client(server.port)) as b,
+        ):
             auth(a, "alice", True)
             auth(b, "bob", True)
             assert cmd(a, "POST original").startswith(b"EDIT ")
@@ -60,7 +67,11 @@ def scenario(binary, sqlite):
             assert preview(a)[2] == b"private\r\nsecond\r\n"
             assert cmd(a, "/REPLACE 2 changed") == b"DRAFT LINE REPLACED"
             assert cmd(a, "/SAVE").startswith(b"MAIL DRAFT SAVED")
-        with closing(start()) as server, closing(Client(server.port)) as a, closing(Client(server.port)) as b:
+        with (
+            closing(start()) as server,
+            closing(Client(server.port)) as a,
+            closing(Client(server.port)) as b,
+        ):
             auth(a, "alice")
             auth(b, "bob")
             assert cmd(a, "RESUME").startswith(b"DRAFT RESUMED")
@@ -74,7 +85,10 @@ def scenario(binary, sqlite):
             assert cmd(a, ".") == b"MAIL SENT 1"
             message = read_mail(b, 1)
             assert b"private" in message and b"changed" in message and b"middle" not in message
-        print("PASS: editor article/mail mutations, search, undo isolation and restart", "SQLite" if sqlite else "journal")
+        print(
+            "PASS: editor article/mail mutations, search, undo isolation and restart",
+            "SQLite" if sqlite else "journal",
+        )
 
 
 if __name__ == "__main__":

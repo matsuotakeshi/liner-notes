@@ -7,7 +7,7 @@
 typedef struct {
     AuthenticationForm form;
     AuthenticationField fields[AUTH_FORM_FIELDS];
-    char text[AUTH_FORM_BYTES+1];
+    char text[AUTH_FORM_BYTES + 1];
 } AuthenticationDecodedForm;
-void authentication_form_decode(const char *,AuthenticationDecodedForm *);
+void authentication_form_decode(const char *, AuthenticationDecodedForm *);
 #endif

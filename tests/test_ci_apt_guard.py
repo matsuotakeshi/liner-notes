@@ -46,26 +46,39 @@ class AptMaintenanceTests(unittest.TestCase):
         with self.assertRaises(guard.Busy):
             guard.enter()
         guard.leave()
-        self.assertEqual(self.systemctl.call_args_list, [
-            call("freeze", *UNITS), *(call("thaw", unit) for unit in UNITS),
-        ])
+        self.assertEqual(
+            self.systemctl.call_args_list,
+            [
+                call("freeze", *UNITS),
+                *(call("thaw", unit) for unit in UNITS),
+            ],
+        )
         self.assertFalse(self.state.exists())
 
     def test_no_package_change_thaws_without_restart(self):
         self.enter_idle()
         guard.leave()
-        self.assertEqual(self.systemctl.call_args_list, [
-            call("freeze", *UNITS), *(call("thaw", unit) for unit in UNITS),
-        ])
+        self.assertEqual(
+            self.systemctl.call_args_list,
+            [
+                call("freeze", *UNITS),
+                *(call("thaw", unit) for unit in UNITS),
+            ],
+        )
 
     def test_package_upgrade_restarts_broker_before_runners(self):
         self.enter_idle()
         self.dpkg.return_value = [1, 4, 3]
         self.freezer.return_value = "running"
         guard.leave()
-        self.assertEqual(self.systemctl.call_args_list, [
-            call("freeze", *UNITS), call("restart", UNITS[0]), call("restart", UNITS[1]),
-        ])
+        self.assertEqual(
+            self.systemctl.call_args_list,
+            [
+                call("freeze", *UNITS),
+                call("restart", UNITS[0]),
+                call("restart", UNITS[1]),
+            ],
+        )
         self.wait_for_broker.assert_called_once()
         self.assertFalse(self.state.exists())
 
@@ -75,8 +88,7 @@ class AptMaintenanceTests(unittest.TestCase):
         self.systemctl.side_effect = [RuntimeError("restart failed"), None, None]
         with self.assertRaisesRegex(RuntimeError, "restart failed"):
             guard.leave()
-        self.assertEqual(self.systemctl.call_args_list[-2:],
-                         [call("thaw", unit) for unit in UNITS])
+        self.assertEqual(self.systemctl.call_args_list[-2:], [call("thaw", unit) for unit in UNITS])
         self.assertFalse(self.state.exists())
 
     def test_active_work_at_cleanup_skips_restart(self):
@@ -84,9 +96,13 @@ class AptMaintenanceTests(unittest.TestCase):
         self.dpkg.return_value = [1, 4, 3]
         self.idle.side_effect = guard.Busy("active CI")
         guard.leave()
-        self.assertEqual(self.systemctl.call_args_list, [
-            call("freeze", *UNITS), *(call("thaw", unit) for unit in UNITS),
-        ])
+        self.assertEqual(
+            self.systemctl.call_args_list,
+            [
+                call("freeze", *UNITS),
+                *(call("thaw", unit) for unit in UNITS),
+            ],
+        )
 
 
 if __name__ == "__main__":

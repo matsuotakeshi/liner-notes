@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the actual service identity capabilities in an openSUSE RPM set."""
+
 from pathlib import Path
 import subprocess
 import sys
@@ -34,7 +35,9 @@ def verify(paths):
             providers[name] = package
         required.update(identities(path, "REQUIRENAME"))
     if providers != OWNERS:
-        raise ValueError(f"Unexpected RPM service identity providers: {providers}, expected {OWNERS}")
+        raise ValueError(
+            f"Unexpected RPM service identity providers: {providers}, expected {OWNERS}"
+        )
     missing = required.difference(providers)
     if missing:
         raise ValueError(f"Unsatisfied RPM service identities: {sorted(missing)}")

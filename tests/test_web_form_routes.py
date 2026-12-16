@@ -1,4 +1,5 @@
 """Run every registered form through the real handlers with a recording bridge."""
+
 import asyncio
 import csv
 import json
@@ -40,19 +41,28 @@ class Recorder:
 
 
 async def verify(root):
-    with (ROOT/'docs/development/core/WEB_FORM_ROUTES.tsv').open(encoding='utf-8') as source:
+    with (ROOT / 'docs/development/core/WEB_FORM_ROUTES.tsv').open(encoding='utf-8') as source:
         rows = list(csv.DictReader(source, delimiter='\t'))
     assert sorted(row['action'] for row in rows) == sorted(COMMANDS)
     capabilities = {row['capability']: 1 for row in rows if row['capability'] != '-'}
     bridge = Recorder()
-    site = app.create_app({'web': dict(origin='https://example.invalid', spool=str(root)),
-                           'bbs': dict(host='127.0.0.1', port=12345)})
-    routes = {route.resource.canonical: route.handler for route in site.router.routes()
-              if route.method == 'POST'}
+    site = app.create_app(
+        {
+            'web': dict(origin='https://example.invalid', spool=str(root)),
+            'bbs': dict(host='127.0.0.1', port=12345),
+        }
+    )
+    routes = {
+        route.resource.canonical: route.handler
+        for route in site.router.routes()
+        if route.method == 'POST'
+    }
     with patch.object(app, 'Bridge', return_value=bridge):
         session = await routes['/notes/api/session'](SimpleNamespace(cookies={}))
-    request = SimpleNamespace(cookies={k: v.value for k, v in session.cookies.items()},
-                              headers={'X-CSRF-Token': json.loads(session.body)['csrf']})
+    request = SimpleNamespace(
+        cookies={k: v.value for k, v in session.cookies.items()},
+        headers={'X-CSRF-Token': json.loads(session.body)['csrf']},
+    )
 
     async def expect(key, route, confirmed=True):
         bridge.calls.clear()
@@ -67,7 +77,11 @@ async def verify(root):
                 raise
             assert not bridge.calls, key
         else:
-            assert len(bridge.calls) == 1 and bridge.calls[0][0] == route, (key, route, bridge.calls)
+            assert len(bridge.calls) == 1 and bridge.calls[0][0] == route, (
+                key,
+                route,
+                bridge.calls,
+            )
             if route == 'update':
                 assert bridge.calls[0][1] == key
 

@@ -7,182 +7,214 @@ static sqlite3 *features_db;
 static int features_broken;
 #include "member_settings_store.inc"
 #include "mmm_notes_store.inc"
-static void sql(const char *text) { assert(sqlite3_exec(features_db,text,NULL,NULL,NULL)==SQLITE_OK); }
+static void sql(const char *text) {
+    assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
+}
 
 static void mmm_names_and_order(void) {
     sql(MMM_NOTES_SCHEMA);
-    char label[MMM_LABEL_MAX+1];uint32_t board;
-    assert(mmm_notes_label_get(2,label) && !*label);
-    assert(mmm_notes_label_save(2,"audio")==1);
-    assert(mmm_notes_label_save(3,"retro")==1);
-    assert(mmm_notes_label_save(3,"audio")==-1);
-    assert(mmm_notes_label_get(3,label) && !strcmp(label,"retro"));
-    assert(mmm_notes_label_lookup("audio",&board) && board==2);
-    assert(mmm_notes_label_save(2,"")==1);
-    assert(mmm_notes_label_lookup("audio",&board) && !board);
+    char label[MMM_LABEL_MAX + 1];
+    uint32_t board;
+    assert(mmm_notes_label_get(2, label) && !*label);
+    assert(mmm_notes_label_save(2, "audio") == 1);
+    assert(mmm_notes_label_save(3, "retro") == 1);
+    assert(mmm_notes_label_save(3, "audio") == -1);
+    assert(mmm_notes_label_get(3, label) && !strcmp(label, "retro"));
+    assert(mmm_notes_label_lookup("audio", &board) && board == 2);
+    assert(mmm_notes_label_save(2, "") == 1);
+    assert(mmm_notes_label_lookup("audio", &board) && !board);
 
-    uint32_t boards[MMM_SCAN_MAX];unsigned count=99;
-    const uint32_t preferred[]={8,3,6},duplicate[]={2,2};
-    MmmScanTargets rules={.count=2,.targets={{.label="a*",.mode=MMM_SCAN_FALLBACK},{.board=9,.exclude=1}}};
-    assert(mmm_notes_scanlist_replace(1,preferred,3,&rules));
-    assert(!mmm_notes_scanlist_replace(1,duplicate,2,NULL));
-    assert(mmm_notes_scanlist_load(1,boards,&count) && count==3 &&
-           !memcmp(boards,preferred,sizeof(preferred)));
-    assert(mmm_notes_scanlist_load(2,boards,&count) && !count);
-    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,preferred,3));
-    assert(!flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,duplicate,2));
-    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3 && !memcmp(boards,preferred,sizeof(preferred)));
-    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,2,boards,&count) && !count);
-    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && !count);
-    assert(flat_scanlist_replace(FLAT_SCAN_WWIV,1,preferred+1,1));
-    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && count==1 && boards[0]==preferred[1]);
-    assert(flat_scanlist_load(FLAT_SCAN_ERIKA,1,boards,&count) && !count);
-    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA,1,preferred,1));
-    assert(flat_scanlist_load(FLAT_SCAN_ERIKA,1,boards,&count) && count==1 && boards[0]==preferred[0]);
-    assert(flat_scanlist_load(FLAT_SCAN_WWIV,1,boards,&count) && count==1 && boards[0]==preferred[1]);
-    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3);
+    uint32_t boards[MMM_SCAN_MAX];
+    unsigned count = 99;
+    const uint32_t preferred[] = {8, 3, 6}, duplicate[] = {2, 2};
+    MmmScanTargets rules = {
+        .count = 2,
+        .targets = {{.label = "a*", .mode = MMM_SCAN_FALLBACK}, {.board = 9, .exclude = 1}}};
+    assert(mmm_notes_scanlist_replace(1, preferred, 3, &rules));
+    assert(!mmm_notes_scanlist_replace(1, duplicate, 2, NULL));
+    assert(mmm_notes_scanlist_load(1, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    assert(mmm_notes_scanlist_load(2, boards, &count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL, 1, preferred, 3));
+    assert(!flat_scanlist_replace(FLAT_SCAN_BIG_MODEL, 1, duplicate, 2));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 1, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 2, boards, &count) && !count);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, 1, boards, &count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, 1, preferred + 1, 1));
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[1]);
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && !count);
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA, 1, preferred, 1));
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[0]);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[1]);
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 1, boards, &count) && count == 3);
 
     sql("PRAGMA query_only=ON");
-    assert(!mmm_notes_scanlist_replace(1,NULL,0,NULL));
-    assert(mmm_notes_scanlist_load(1,boards,&count) && count==3);
+    assert(!mmm_notes_scanlist_replace(1, NULL, 0, NULL));
+    assert(mmm_notes_scanlist_load(1, boards, &count) && count == 3);
     sql("PRAGMA query_only=OFF");
     MmmScanTargets restored;
-    assert(mmm_notes_scan_rules_load(1,&restored) && restored.count==2);
-    assert(!strcmp(restored.targets[0].label,"a*") && restored.targets[0].mode==MMM_SCAN_FALLBACK);
-    assert(restored.targets[1].board==9 && restored.targets[1].exclude);
-    assert(mmm_notes_scan_rules_load(2,&restored) && !restored.count);
-    assert(mmm_notes_scanlist_replace(1,NULL,0,NULL));
-    assert(mmm_notes_scan_rules_load(1,&restored) && !restored.count);
-    MmmSignature signature={.body="Tester\r\n",.automatic=1},loaded;
-    assert(mmm_signature_store(1,&signature));
-    assert(mmm_signature_load(1,&loaded) && loaded.automatic && !strcmp(loaded.body,signature.body));
-    assert(mmm_signature_load(2,&loaded) && !loaded.automatic && !*loaded.body);
-    assert(mmm_signature_store(1,&loaded));
-    assert(mmm_signature_load(1,&loaded) && !*loaded.body);
-    assert(mmm_notes_scanlist_load(1,boards,&count) && !count);
-    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && count==3);
-    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL,1,NULL,0));
-    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL,1,boards,&count) && !count);
+    assert(mmm_notes_scan_rules_load(1, &restored) && restored.count == 2);
+    assert(!strcmp(restored.targets[0].label, "a*") &&
+           restored.targets[0].mode == MMM_SCAN_FALLBACK);
+    assert(restored.targets[1].board == 9 && restored.targets[1].exclude);
+    assert(mmm_notes_scan_rules_load(2, &restored) && !restored.count);
+    assert(mmm_notes_scanlist_replace(1, NULL, 0, NULL));
+    assert(mmm_notes_scan_rules_load(1, &restored) && !restored.count);
+    MmmSignature signature = {.body = "Tester\r\n", .automatic = 1}, loaded;
+    assert(mmm_signature_store(1, &signature));
+    assert(mmm_signature_load(1, &loaded) && loaded.automatic &&
+           !strcmp(loaded.body, signature.body));
+    assert(mmm_signature_load(2, &loaded) && !loaded.automatic && !*loaded.body);
+    assert(mmm_signature_store(1, &loaded));
+    assert(mmm_signature_load(1, &loaded) && !*loaded.body);
+    assert(mmm_notes_scanlist_load(1, boards, &count) && !count);
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 1, boards, &count) && count == 3);
+    assert(flat_scanlist_replace(FLAT_SCAN_BIG_MODEL, 1, NULL, 0));
+    assert(flat_scanlist_load(FLAT_SCAN_BIG_MODEL, 1, boards, &count) && !count);
     puts("PASS: unique MMM aliases, isolated MMM/BIG-Model scan order, atomic rollback and reset");
 }
 
 int main(void) {
-    assert(sqlite3_open(":memory:",&features_db)==SQLITE_OK);
+    assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     sql("CREATE TABLE menu_preferences(id INTEGER PRIMARY KEY,value INTEGER);CREATE TABLE news(user INTEGER,kind INTEGER,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind));CREATE TABLE news_scoped(user INTEGER,kind INTEGER,scope TEXT,stamp INTEGER NOT NULL,PRIMARY KEY(user,kind,scope));");
     sql(UI_PREFERENCE_SCHEMA);
     mmm_names_and_order();
     sql(MEMBER_LOCALE_SCHEMA);
     char tag[LOCALE_TAG_SIZE];
-    assert(member_settings_repository_language_get(1,tag) && !*tag);
-    assert(member_settings_repository_language_save(1,"de-AT"));
-    assert(!member_settings_repository_language_save(1,"de-at"));
-    assert(!member_settings_repository_language_save(1,"../en"));
-    assert(!member_settings_repository_language_save(0,"ja"));
-    assert(member_settings_repository_language_get(1,tag) && !strcmp(tag,"de-AT"));
-    assert(member_settings_repository_language_get(2,tag) && !*tag);
+    assert(member_settings_repository_language_get(1, tag) && !*tag);
+    assert(member_settings_repository_language_save(1, "de-AT"));
+    assert(!member_settings_repository_language_save(1, "de-at"));
+    assert(!member_settings_repository_language_save(1, "../en"));
+    assert(!member_settings_repository_language_save(0, "ja"));
+    assert(member_settings_repository_language_get(1, tag) && !strcmp(tag, "de-AT"));
+    assert(member_settings_repository_language_get(2, tag) && !*tag);
 
     sql(MEMBER_CHARSET_SCHEMA);
     TerminalEncoding encoding;
-    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
-    assert(member_settings_repository_charset_save(1,CHARSET_CP932));
-    assert(member_settings_repository_charset_save(2,CHARSET_UTF8));
-    assert(!member_settings_repository_charset_save(0,CHARSET_EUC_JP));
-    assert(!member_settings_repository_charset_save(1,CHARSET_COUNT));
-    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
-    assert(member_settings_repository_charset_get(2,&encoding) && encoding==CHARSET_UTF8);
+    assert(member_settings_repository_charset_get(1, &encoding) && encoding == CHARSET_UNSET);
+    assert(member_settings_repository_charset_save(1, CHARSET_CP932));
+    assert(member_settings_repository_charset_save(2, CHARSET_UTF8));
+    assert(!member_settings_repository_charset_save(0, CHARSET_EUC_JP));
+    assert(!member_settings_repository_charset_save(1, CHARSET_COUNT));
+    assert(member_settings_repository_charset_get(1, &encoding) && encoding == CHARSET_CP932);
+    assert(member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UTF8);
     sql("PRAGMA query_only=ON");
-    assert(!member_settings_repository_charset_save(1,CHARSET_UNSET));
-    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_CP932);
+    assert(!member_settings_repository_charset_save(1, CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1, &encoding) && encoding == CHARSET_CP932);
     sql("PRAGMA query_only=OFF");
-    assert(member_settings_repository_charset_save(1,CHARSET_UNSET));
-    assert(member_settings_repository_charset_get(1,&encoding) && encoding==CHARSET_UNSET);
+    assert(member_settings_repository_charset_save(1, CHARSET_UNSET));
+    assert(member_settings_repository_charset_get(1, &encoding) && encoding == CHARSET_UNSET);
 
     sql(MEMBER_THEME_SCHEMA);
     DisplayTheme theme;
-    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
-    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_MONOCHROME));
-    assert(member_settings_repository_theme_save(2,DISPLAY_THEME_DEFAULT));
-    assert(!member_settings_repository_theme_save(0,DISPLAY_THEME_CONTRAST));
-    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_COUNT));
+    assert(member_settings_repository_theme_get(1, &theme) && theme == DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_save(1, DISPLAY_THEME_MONOCHROME));
+    assert(member_settings_repository_theme_save(2, DISPLAY_THEME_DEFAULT));
+    assert(!member_settings_repository_theme_save(0, DISPLAY_THEME_CONTRAST));
+    assert(!member_settings_repository_theme_save(1, DISPLAY_THEME_COUNT));
     sql("PRAGMA query_only=ON");
-    assert(!member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
-    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_MONOCHROME);
+    assert(!member_settings_repository_theme_save(1, DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1, &theme) && theme == DISPLAY_THEME_MONOCHROME);
     sql("PRAGMA query_only=OFF");
-    assert(member_settings_repository_theme_save(1,DISPLAY_THEME_UNSET));
-    assert(member_settings_repository_theme_get(1,&theme) && theme==DISPLAY_THEME_UNSET);
-    assert(member_settings_repository_theme_get(2,&theme) && theme==DISPLAY_THEME_DEFAULT);
+    assert(member_settings_repository_theme_save(1, DISPLAY_THEME_UNSET));
+    assert(member_settings_repository_theme_get(1, &theme) && theme == DISPLAY_THEME_UNSET);
+    assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
 
-    char profile[32];assert(member_settings_repository_ui_get(1,profile) && !*profile);
-    assert(member_settings_repository_ui_save(1,"future-ui"));
-    assert(member_settings_repository_ui_get(1,profile) && !strcmp(profile,"future-ui"));
-    sql("BEGIN");assert(member_settings_repository_ui_save(1,"rtbbs"));sql("ROLLBACK");
-    assert(member_settings_repository_ui_get(1,profile) && !strcmp(profile,"future-ui"));
-    assert(!member_settings_repository_ui_save(1,"INVALID UI"));
-    assert(!member_settings_repository_ui_save(0,"rtbbs"));
-    assert(member_settings_repository_ui_save(1,""));
-    assert(member_settings_repository_ui_get(1,profile) && !*profile);
-    unsigned mode=99;uint64_t stamp=99;
-    assert(member_settings_repository_menu_get(1,&mode) && mode==1);
-    assert(member_settings_repository_check_get(1,0,"",&stamp) && !stamp);
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && !stamp);
-    for(unsigned i=0;i<3;i++) {
-        assert(member_settings_repository_menu_save(1,i));assert(member_settings_repository_menu_get(1,&mode) && mode==i);
-        assert(member_settings_repository_check_save(1,i,"",100+i));
+    char profile[32];
+    assert(member_settings_repository_ui_get(1, profile) && !*profile);
+    assert(member_settings_repository_ui_save(1, "future-ui"));
+    assert(member_settings_repository_ui_get(1, profile) && !strcmp(profile, "future-ui"));
+    sql("BEGIN");
+    assert(member_settings_repository_ui_save(1, "rtbbs"));
+    sql("ROLLBACK");
+    assert(member_settings_repository_ui_get(1, profile) && !strcmp(profile, "future-ui"));
+    assert(!member_settings_repository_ui_save(1, "INVALID UI"));
+    assert(!member_settings_repository_ui_save(0, "rtbbs"));
+    assert(member_settings_repository_ui_save(1, ""));
+    assert(member_settings_repository_ui_get(1, profile) && !*profile);
+    unsigned mode = 99;
+    uint64_t stamp = 99;
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 1);
+    assert(member_settings_repository_check_get(1, 0, "", &stamp) && !stamp);
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
+    for (unsigned i = 0; i < 3; i++) {
+        assert(member_settings_repository_menu_save(1, i));
+        assert(member_settings_repository_menu_get(1, &mode) && mode == i);
+        assert(member_settings_repository_check_save(1, i, "", 100 + i));
     }
-    assert(member_settings_repository_menu_get(2,&mode) && mode==1);
-    assert(member_settings_repository_check_save(1,0,"2:0",200));
-    assert(member_settings_repository_check_save(1,0,"2:2",300));
-    assert(member_settings_repository_check_save(1,2,"quote'path",400));
-    assert(member_settings_repository_check_get(1,2,"quote'path",&stamp) && stamp==400);
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && stamp==200);
-    assert(member_settings_repository_check_get(1,0,"2:2",&stamp) && stamp==300);
-    assert(member_settings_repository_check_get(1,0,"",&stamp) && stamp==100);
-    assert(member_settings_repository_check_get(2,0,"2:0",&stamp) && !stamp);
-    assert(member_settings_repository_check_get(1,1,"",&stamp) && stamp==101);
-    assert(member_settings_repository_check_get(1,3,"",&stamp) && !stamp);
-    assert(member_settings_repository_check_save(1,3,"",600));
-    assert(member_settings_repository_check_save(1,3,"",590));
-    assert(member_settings_repository_check_get(1,3,"",&stamp) && stamp==600);
-    assert(member_settings_repository_check_get(1,0,"",&stamp) && stamp==100);
-    assert(member_settings_repository_check_get(2,3,"",&stamp) && !stamp);
-    assert(!member_settings_repository_check_save(1,3,"2:0",610));
-    assert(member_settings_repository_sequencer_set(1,3,50));
-    assert(member_settings_repository_check_get(1,3,"",&stamp) && stamp==50);
-    assert(member_settings_repository_check_get(1,0,"",&stamp) && stamp==100);
-    puts("PASS: existing schema/defaults, menu modes, per-user/kind/scope isolation and bound SQL text");
-    assert(member_settings_repository_check_save(1,0,"2:0",199));
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && stamp==200);
-    assert(member_settings_repository_check_save(1,0,"2:0",200));
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && stamp==200);
-    assert(member_settings_repository_check_save(1,0,"",INT64_MAX));
-    assert(member_settings_repository_check_get(1,0,"",&stamp) && stamp==INT64_MAX);
-    assert(!member_settings_repository_check_save(1,0,"",UINT64_MAX));
-    sql("BEGIN");assert(member_settings_repository_menu_save(1,0));assert(member_settings_repository_check_save(1,0,"2:0",500));sql("ROLLBACK");
-    assert(member_settings_repository_menu_get(1,&mode) && mode==2);
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && stamp==200);
+    assert(member_settings_repository_menu_get(2, &mode) && mode == 1);
+    assert(member_settings_repository_check_save(1, 0, "2:0", 200));
+    assert(member_settings_repository_check_save(1, 0, "2:2", 300));
+    assert(member_settings_repository_check_save(1, 2, "quote'path", 400));
+    assert(member_settings_repository_check_get(1, 2, "quote'path", &stamp) && stamp == 400);
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
+    assert(member_settings_repository_check_get(1, 0, "2:2", &stamp) && stamp == 300);
+    assert(member_settings_repository_check_get(1, 0, "", &stamp) && stamp == 100);
+    assert(member_settings_repository_check_get(2, 0, "2:0", &stamp) && !stamp);
+    assert(member_settings_repository_check_get(1, 1, "", &stamp) && stamp == 101);
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && !stamp);
+    assert(member_settings_repository_check_save(1, 3, "", 600));
+    assert(member_settings_repository_check_save(1, 3, "", 590));
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 600);
+    assert(member_settings_repository_check_get(1, 0, "", &stamp) && stamp == 100);
+    assert(member_settings_repository_check_get(2, 3, "", &stamp) && !stamp);
+    assert(!member_settings_repository_check_save(1, 3, "2:0", 610));
+    assert(member_settings_repository_sequencer_set(1, 3, 50));
+    assert(member_settings_repository_check_get(1, 3, "", &stamp) && stamp == 50);
+    assert(member_settings_repository_check_get(1, 0, "", &stamp) && stamp == 100);
+    puts(
+        "PASS: existing schema/defaults, menu modes, per-user/kind/scope isolation and bound SQL text");
+    assert(member_settings_repository_check_save(1, 0, "2:0", 199));
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
+    assert(member_settings_repository_check_save(1, 0, "2:0", 200));
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
+    assert(member_settings_repository_check_save(1, 0, "", INT64_MAX));
+    assert(member_settings_repository_check_get(1, 0, "", &stamp) && stamp == INT64_MAX);
+    assert(!member_settings_repository_check_save(1, 0, "", UINT64_MAX));
+    sql("BEGIN");
+    assert(member_settings_repository_menu_save(1, 0));
+    assert(member_settings_repository_check_save(1, 0, "2:0", 500));
+    sql("ROLLBACK");
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
     puts("PASS: monotonic/idempotent commits, SQLite integer bounds and rollback preservation");
     sql("PRAGMA query_only=ON");
-    assert(!member_settings_repository_menu_save(1,0));assert(!member_settings_repository_check_save(1,0,"2:0",600));
-    assert(member_settings_repository_menu_get(1,&mode) && mode==2);
-    assert(member_settings_repository_check_get(1,0,"2:0",&stamp) && stamp==200);
+    assert(!member_settings_repository_menu_save(1, 0));
+    assert(!member_settings_repository_check_save(1, 0, "2:0", 600));
+    assert(member_settings_repository_menu_get(1, &mode) && mode == 2);
+    assert(member_settings_repository_check_get(1, 0, "2:0", &stamp) && stamp == 200);
     sql("PRAGMA query_only=OFF");
-    const char *bad[]={"-1","'broken'","1.5","NULL"};
-    for(unsigned i=0;i<4;i++) {
-        char command[256];snprintf(command,sizeof(command),"UPDATE menu_preferences SET value=%s",bad[i]);sql(command);
-        mode=99;assert(!member_settings_repository_menu_get(1,&mode) && !mode);
-        if(i<3) {
-            snprintf(command,sizeof(command),"UPDATE news_scoped SET stamp=%s",bad[i]);sql(command);
-            stamp=99;assert(!member_settings_repository_check_get(1,0,"2:0",&stamp) && !stamp);
+    const char *bad[] = {"-1", "'broken'", "1.5", "NULL"};
+    for (unsigned i = 0; i < 4; i++) {
+        char command[256];
+        snprintf(command, sizeof(command), "UPDATE menu_preferences SET value=%s", bad[i]);
+        sql(command);
+        mode = 99;
+        assert(!member_settings_repository_menu_get(1, &mode) && !mode);
+        if (i < 3) {
+            snprintf(command, sizeof(command), "UPDATE news_scoped SET stamp=%s", bad[i]);
+            sql(command);
+            stamp = 99;
+            assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
         }
     }
     sql("DROP TABLE news;DROP TABLE menu_preferences");
-    stamp=99;assert(!member_settings_repository_check_get(1,0,"",&stamp) && !stamp);
-    mode=99;assert(!member_settings_repository_menu_get(1,&mode) && !mode);
-    features_broken=1;assert(!member_settings_repository_ready());
-    assert(!member_settings_repository_check_get(1,0,"2:0",&stamp) && !stamp);
-    assert(sqlite3_next_stmt(features_db,NULL)==NULL);
-    assert(sqlite3_close(features_db)==SQLITE_OK);features_db=NULL;
+    stamp = 99;
+    assert(!member_settings_repository_check_get(1, 0, "", &stamp) && !stamp);
+    mode = 99;
+    assert(!member_settings_repository_menu_get(1, &mode) && !mode);
+    features_broken = 1;
     assert(!member_settings_repository_ready());
-    puts("PASS: read-only writes rejected; malformed/missing/failed reads never become defaults; statements finalized");
+    assert(!member_settings_repository_check_get(1, 0, "2:0", &stamp) && !stamp);
+    assert(sqlite3_next_stmt(features_db, NULL) == NULL);
+    assert(sqlite3_close(features_db) == SQLITE_OK);
+    features_db = NULL;
+    assert(!member_settings_repository_ready());
+    puts(
+        "PASS: read-only writes rejected; malformed/missing/failed reads never become defaults; statements finalized");
     return 0;
 }

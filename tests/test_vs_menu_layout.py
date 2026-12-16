@@ -1,4 +1,5 @@
 """Capture VS menus and article screens from real Telnet sessions."""
+
 import argparse
 import re
 from contextlib import closing
@@ -20,29 +21,56 @@ def capture(binary, output, baseline):
     for language in ("en", "ja"):
         with tempfile.TemporaryDirectory(prefix="ln-vs-layout-") as temp:
             root = Path(temp)
-            notes, members, catalog, admins, vault = (root / name for name in (
-                "notes", "members", "catalog", "admins", "vault"))
+            notes, members, catalog, admins, vault = (
+                root / name for name in ("notes", "members", "catalog", "admins", "vault")
+            )
             db = ["--database-structured", str(root / "state.sqlite")]
-            catalog.write_text("1|0|all|member|General\n2|1|all|member|Lab\n"
-                               "3|1|g1|g1|Restricted fixture\n", encoding="ascii")
+            catalog.write_text(
+                "1|0|all|member|General\n2|1|all|member|Lab\n3|1|g1|g1|Restricted fixture\n",
+                encoding="ascii",
+            )
             source = root / "payload"
             source.write_bytes(b"Sample file\n")
-            subprocess.run([binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True)
-            subprocess.run([binary.with_name("vaultctl"), "import", vault, source, "DEMO.TXT", "Test file"],
-                           check=True, capture_output=True)
+            subprocess.run(
+                [binary.with_name("vaultctl"), "init", vault], check=True, capture_output=True
+            )
+            subprocess.run(
+                [binary.with_name("vaultctl"), "import", vault, source, "DEMO.TXT", "Test file"],
+                check=True,
+                capture_output=True,
+            )
             legacy = root / "legacy"
             (legacy / "vault").mkdir(parents=True)
             (vault / "index.dat").rename(legacy / "vault" / "index.dat")
-            subprocess.run([binary.with_name("dbconvert"), db[1], legacy], input="vault/index.dat\n",
-                           text=True, check=True, capture_output=True)
-            with closing(Server(str(binary), notes, members=members, catalog=catalog, options=db)) as server:
+            subprocess.run(
+                [binary.with_name("dbconvert"), db[1], legacy],
+                input="vault/index.dat\n",
+                text=True,
+                check=True,
+                capture_output=True,
+            )
+            with closing(
+                Server(str(binary), notes, members=members, catalog=catalog, options=db)
+            ) as server:
                 for user in ("alice", "bob", "observer"):
                     with closing(Raw(server.port)) as raw:
                         auth(raw, user, True)
             admins.write_text("1\n", encoding="ascii")
-            with closing(Server(str(binary), notes, members=members, catalog=catalog, admins=admins,
-                                vault=vault, telnet=True, menu=True, language=language,
-                                options=db + OPTIONS)) as server:
+            with closing(
+                Server(
+                    str(binary),
+                    notes,
+                    members=members,
+                    catalog=catalog,
+                    admins=admins,
+                    vault=vault,
+                    telnet=True,
+                    menu=True,
+                    language=language,
+                    options=db + OPTIONS,
+                )
+            ) as server:
+
                 def login(client, user):
                     client.until(b"VS ID> ")
                     client.cmd("LOGIN " + user, b"Password> ")
@@ -59,7 +87,10 @@ def capture(binary, output, baseline):
                 with closing(Client(server.port)) as writer:
                     login(writer, "alice")
                     for command, body in (
-                        ("D;W;#1;A long subject for narrow terminals and article-list wrapping;Y", "First body"),
+                        (
+                            "D;W;#1;A long subject for narrow terminals and article-list wrapping;Y",
+                            "First body",
+                        ),
                         ("D;W;#1;Second base;Y", "Second body"),
                         ("D;R;#1;1;A first reply;Y", "Reply one"),
                         ("D;R;#1;3;Nested reply;Y", "Reply to the reply"),
@@ -83,21 +114,44 @@ def capture(binary, output, baseline):
                                     decoded = frame.decode("utf-8")
                                     assert PASSWORD not in decoded
                                     if not baseline and check:
-                                        assert max(map(cell_count, decoded.splitlines())) <= width, (
-                                            name, language, width, role, decoded)
-                                    (output / f"{name}-{language}-{width}-{role}.raw").write_bytes(frame)
+                                        assert (
+                                            max(map(cell_count, decoded.splitlines())) <= width
+                                        ), (name, language, width, role, decoded)
+                                    (output / f"{name}-{language}-{width}-{role}.raw").write_bytes(
+                                        frame
+                                    )
 
                                 main = client.cmd("H", MAIN)
                                 save("main", main)
                                 if not baseline:
-                                    sections = (("News and files", "Communication", "User", "Boards and mail",
-                                                 "Information", "Commands") if language == "en" else
-                                                ("ニュース・新着", "通信", "ユーザー", "ボード・メール", "情報", "その他"))
-                                    positions = [main.index(title.encode("utf-8")) for title in sections]
+                                    sections = (
+                                        (
+                                            "News and files",
+                                            "Communication",
+                                            "User",
+                                            "Boards and mail",
+                                            "Information",
+                                            "Commands",
+                                        )
+                                        if language == "en"
+                                        else (
+                                            "ニュース・新着",
+                                            "通信",
+                                            "ユーザー",
+                                            "ボード・メール",
+                                            "情報",
+                                            "その他",
+                                        )
+                                    )
+                                    positions = [
+                                        main.index(title.encode("utf-8")) for title in sections
+                                    ]
                                     assert positions == sorted(positions), main
                                     assert (b"MANAGE" in main) == (role == "admin")
                                     if width == 80:
-                                        assert any(line.count(b" | ") == 2 for line in main.splitlines()), main
+                                        assert any(
+                                            line.count(b" | ") == 2 for line in main.splitlines()
+                                        ), main
                                 client.cmd("X", MAIN)
                                 assert b"VS | " not in client.cmd("", MAIN)
                                 save("quiet-help", client.cmd("H", MAIN))

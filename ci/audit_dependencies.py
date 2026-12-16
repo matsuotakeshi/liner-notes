@@ -1,4 +1,5 @@
 """Check shipped Web assets and query OSV for exact npm/PyPI versions."""
+
 import argparse
 import hashlib
 import json
@@ -9,7 +10,11 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = {
-    "@xterm/xterm": {"lib/xterm.js": "xterm.js", "css/xterm.css": "xterm.css", "LICENSE": "xterm-LICENSE"},
+    "@xterm/xterm": {
+        "lib/xterm.js": "xterm.js",
+        "css/xterm.css": "xterm.css",
+        "LICENSE": "xterm-LICENSE",
+    },
     "@xterm/addon-fit": {"lib/addon-fit.js": "xterm-fit.js", "LICENSE": "xterm-fit-LICENSE"},
 }
 
@@ -43,10 +48,15 @@ def bundled_versions():
 
 
 def advisory_check(versions):
-    queries = [{"package": {"ecosystem": ecosystem, "name": name}, "version": version}
-               for ecosystem, name, version in versions]
-    request = Request("https://api.osv.dev/v1/querybatch", json.dumps({"queries": queries}).encode(),
-                      headers={"Content-Type": "application/json"})
+    queries = [
+        {"package": {"ecosystem": ecosystem, "name": name}, "version": version}
+        for ecosystem, name, version in versions
+    ]
+    request = Request(
+        "https://api.osv.dev/v1/querybatch",
+        json.dumps({"queries": queries}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
     with urlopen(request, timeout=45) as response:
         results = json.load(response)["results"]
     if not isinstance(results, list) or len(results) != len(versions):
@@ -64,15 +74,19 @@ def advisory_check(versions):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pip-report", type=Path, help="Also check all resolved versions against OSV")
+    parser.add_argument(
+        "--pip-report", type=Path, help="Also check all resolved versions against OSV"
+    )
     args = parser.parse_args()
     components = bundled_versions()
     if args.pip_report:
         report = json.loads(args.pip_report.read_text(encoding="utf-8"))
         if report.get("version") != "1" or not report.get("install"):
             raise ValueError("Missing pip resolution data")
-        components.extend(("PyPI", item["metadata"]["name"], item["metadata"]["version"])
-                          for item in report["install"])
+        components.extend(
+            ("PyPI", item["metadata"]["name"], item["metadata"]["version"])
+            for item in report["install"]
+        )
         advisory_check(components)
     else:
         print("Verified archives and shipped assets:", ", ".join(name for _, name, _ in components))

@@ -1,4 +1,5 @@
 """VS Telnet acceptance for direct writes, traversal and shared replies."""
+
 from contextlib import ExitStack, closing
 from pathlib import Path
 import re
@@ -17,8 +18,14 @@ BOARD = b"Message> "
 READ = b"Read> "
 NEWS = b"News> "
 POINTER = b"Pointer> "
-OPTIONS = ["--ui-default", "vs", "--ui-policy", "MEMBERS",
-           "--ui-allow", "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs"]
+OPTIONS = [
+    "--ui-default",
+    "vs",
+    "--ui-policy",
+    "MEMBERS",
+    "--ui-allow",
+    "rtbbs,mmm,mash,ktbbs,big-model,wani-bbs,net-cock,vs",
+]
 
 
 def message_ids(page):
@@ -35,8 +42,11 @@ def run(binary):
     with tempfile.TemporaryDirectory(prefix="ln-vs-") as tmp:
         root = Path(tmp)
         notes, members, catalog = (root / name for name in ("notes", "members", "catalog"))
-        catalog.write_text("1|0|all|member|Free\n2|0|g1|g1|Restricted\n"
-                           "3|1|all|member|Shared board\n4|1|g1|g1|Private child\n", encoding="ascii")
+        catalog.write_text(
+            "1|0|all|member|Free\n2|0|g1|g1|Restricted\n"
+            "3|1|all|member|Shared board\n4|1|g1|g1|Private child\n",
+            encoding="ascii",
+        )
         db = ["--database-structured", str(root / "state.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as seed:
             for user in ("alice", "bob"):
@@ -44,8 +54,16 @@ def run(binary):
                     auth(raw, user, True)
 
         def start():
-            return Server(binary, notes, members=members, catalog=catalog,
-                          telnet=True, menu=True, language="en", options=db + OPTIONS)
+            return Server(
+                binary,
+                notes,
+                members=members,
+                catalog=catalog,
+                telnet=True,
+                menu=True,
+                language="en",
+                options=db + OPTIONS,
+            )
 
         def login(stack, server, user):
             client = stack.enter_context(closing(Client(server.port)))
@@ -72,7 +90,13 @@ def run(binary):
             post(alice, "D;R;#1;2;Reply to second;Y", 4, "Reply two")
             post(alice, "D;R;#1;3;Nested reply;Y", 5, "Nested body")
             assert b"Jump replies are unavailable" in alice.cmd("D;J;#1;3;Y;W;#1;Oops;Y", BOARD)
-            assert re.findall(rb"(?m)^#([0-9]+) ", alice.cmd("L 1", BOARD)) == [b"1", b"2", b"3", b"4", b"5"]
+            assert re.findall(rb"(?m)^#([0-9]+) ", alice.cmd("L 1", BOARD)) == [
+                b"1",
+                b"2",
+                b"3",
+                b"4",
+                b"5",
+            ]
             assert message_ids(alice.cmd("R 3", READ)) == [3]
             assert message_ids(alice.cmd("S", b"Related> ")) == [1]
             assert message_ids(alice.cmd("", b"Related> ")) == [3]
@@ -85,7 +109,13 @@ def run(binary):
             # The active timestamp second stays outside the traversal snapshot.
             time.sleep(1)
             continuous = alice.cmd("ＮＡ", MAIN)
-            assert b"Continuous news: " in continuous and message_ids(continuous) == [1, 2, 3, 4, 5], continuous
+            assert b"Continuous news: " in continuous and message_ids(continuous) == [
+                1,
+                2,
+                3,
+                4,
+                5,
+            ], continuous
             alice.cmd("P T", POINTER)
             alice.cmd("Q", MAIN)
             alice.cmd("U", b"User> ")

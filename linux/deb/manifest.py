@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
 """Generate complete, disjoint Debian package file manifests from a staging tree."""
+
 from pathlib import Path
 import sys
 
 PACKAGES = ("liner-notes", "liner-notes-web", "liner-notes-link")
 REQUIRED = {
     "liner-notes": ("usr/sbin/liner-notes", "usr/lib/systemd/system/liner-notes.service"),
-    "liner-notes-web": ("usr/sbin/liner-notes-web", "usr/lib/systemd/system/liner-notes-web.service"),
-    "liner-notes-link": ("usr/bin/liner-notes-link", "usr/lib/systemd/system/liner-notes-link.service"),
+    "liner-notes-web": (
+        "usr/sbin/liner-notes-web",
+        "usr/lib/systemd/system/liner-notes-web.service",
+    ),
+    "liner-notes-link": (
+        "usr/bin/liner-notes-link",
+        "usr/lib/systemd/system/liner-notes-link.service",
+    ),
 }
 
 
 def owner(path):
     if path.startswith(("etc/liner-notes/web/", "usr/share/liner-notes/web/")) or path in (
-        "usr/sbin/liner-notes-web", "usr/lib/systemd/system/liner-notes-web.service"
+        "usr/sbin/liner-notes-web",
+        "usr/lib/systemd/system/liner-notes-web.service",
     ):
         return "liner-notes-web"
     if path in ("usr/bin/liner-notes-link", "usr/lib/systemd/system/liner-notes-link.service"):

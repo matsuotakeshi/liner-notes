@@ -1,4 +1,5 @@
 """Synthetic header fixtures supplement real i586 RPM transaction checks."""
+
 from pathlib import Path
 import subprocess
 import sys
@@ -12,8 +13,9 @@ import opensuse_rpm_identities as ids
 class IdentityTests(unittest.TestCase):
     def setUp(self):
         self.files = list(dict.fromkeys(ids.OWNERS.values())) + ["liner-notes-apparmor"]
-        self.provided = {pkg: [cap for cap, owner in ids.OWNERS.items() if owner == pkg]
-                         for pkg in self.files}
+        self.provided = {
+            pkg: [cap for cap, owner in ids.OWNERS.items() if owner == pkg] for pkg in self.files
+        }
         self.required = {pkg: [] for pkg in self.files}
         self.required["liner-notes-link"] = ["group(liner_notes_linkctl)"]
 
@@ -47,7 +49,10 @@ class IdentityTests(unittest.TestCase):
 
     def test_rpm_query_failure_is_not_an_empty_list(self):
         error = subprocess.CalledProcessError(1, ["rpm"])
-        with patch.object(ids.subprocess, "check_output", side_effect=error), self.assertRaises(type(error)):
+        with (
+            patch.object(ids.subprocess, "check_output", side_effect=error),
+            self.assertRaises(type(error)),
+        ):
             ids.identities(Path("test.rpm"), "REQUIRENAME")
 
 

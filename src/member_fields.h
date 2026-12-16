@@ -6,7 +6,10 @@
 #define PROFILE_BUFFER 13
 const char *profile_key(unsigned);
 int profile_field(const char *);
-int profile_text_valid(unsigned,const char *);
+int profile_text_valid(unsigned, const char *);
 typedef enum { APPLICATION_FROM_BBS, APPLICATION_SYSOP_NOTE } ApplicationNoteField;
-typedef struct { unsigned char present[2]; char values[2][321]; } ApplicationNotes;
+typedef struct {
+    unsigned char present[2];
+    char values[2][321];
+} ApplicationNotes;
 #endif

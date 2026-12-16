@@ -1,4 +1,5 @@
 """Verify the signed-link receipt against packaged payloads without running any ELF."""
+
 import hashlib
 import io
 import json
@@ -12,9 +13,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from x86_ports_acceptance import (ABI, BBS_RUNTIME, MEMBERS, PLATFORM, PORTS, PORTS_COMMIT,
-                                  RUST_MODULE, SSL_MODULE, TLS, release_filename,
-                                  verify_ports_dependencies)
+from x86_ports_acceptance import (
+    ABI,
+    BBS_RUNTIME,
+    MEMBERS,
+    PLATFORM,
+    PORTS,
+    PORTS_COMMIT,
+    RUST_MODULE,
+    SSL_MODULE,
+    TLS,
+    release_filename,
+    verify_ports_dependencies,
+)
 
 SHA = "c" * 40
 ELF = bytes.fromhex("7f454c4601010109000000000000000003000300")
@@ -34,35 +45,80 @@ class PortsAcceptanceTests(unittest.TestCase):
         self.binaries = self.root / "ports-packages"
         self.binaries.mkdir(parents=True)
         self.bbs = self.root.parent / "liner-notes-0.77-freebsd14-i386.pkg"
-        self.build = {"source_sha": SHA, "ports_commit": PORTS_COMMIT, "ssl_default": "openssl",
-                      "freebsd_abi": ABI, "lease_released": True, "packages": {}}
+        self.build = {
+            "source_sha": SHA,
+            "ports_commit": PORTS_COMMIT,
+            "ssl_default": "openssl",
+            "freebsd_abi": ABI,
+            "lease_released": True,
+            "packages": {},
+        }
         tls = "OpenSSL 3.5.10 1 Dec 2026"
-        self.runtime = {"ports_commit": PORTS_COMMIT, "source_sha": SHA, "daemon_pid": 53, "daemon_uid": 1001,
-                        "python": "3.12.16", "cryptography": "50.0.2", "python_ssl": tls,
-                        "cryptography_openssl": tls, "python_ssl_api": [3, 5, 0, 10, 0],
-                        "python_ssl_runtime": [3, 5, 0, 10, 0], "cryptography_openssl_number": "0x305000a0",
-                        "procstat_libraries": sorted(TLS), "module_ldd": {
-                            RUST_MODULE: ["/usr/local/lib/libcrypto.so.17"], SSL_MODULE: sorted(TLS)},
-                        "verified_package_files": {}, "package_archives": {}}
+        self.runtime = {
+            "ports_commit": PORTS_COMMIT,
+            "source_sha": SHA,
+            "daemon_pid": 53,
+            "daemon_uid": 1001,
+            "python": "3.12.16",
+            "cryptography": "50.0.2",
+            "python_ssl": tls,
+            "cryptography_openssl": tls,
+            "python_ssl_api": [3, 5, 0, 10, 0],
+            "python_ssl_runtime": [3, 5, 0, 10, 0],
+            "cryptography_openssl_number": "0x305000a0",
+            "procstat_libraries": sorted(TLS),
+            "module_ldd": {
+                RUST_MODULE: ["/usr/local/lib/libcrypto.so.17"],
+                SSL_MODULE: sorted(TLS),
+            },
+            "verified_package_files": {},
+            "package_archives": {},
+        }
         peer = {"source_sha": SHA, "peer_certificate_pinned": True, "separate_daemon": True}
-        self.link = {"source_sha": SHA, "cleanup": True,
-                     "freebsd_i386": dict(peer, machine="i386", os="FreeBSD 14.5-RELEASE-p5", elf_class=1,
-                                          python_pointer_bits=32, ports_openssl=self.runtime,
-                                          signed_reply_from_amd64=True, post_while_peer_stopped_then_reply=True,
-                                          independently_verified_ed25519_peer_events=2),
-                     "linux_amd64": dict(peer, machine="x86_64", elf_class=2, python_pointer_bits=64,
-                                         signed_parent_from_i386=True, outage_resync_confirmed=True,
-                                         independently_verified_ed25519_peer_events=4)}
+        self.link = {
+            "source_sha": SHA,
+            "cleanup": True,
+            "freebsd_i386": dict(
+                peer,
+                machine="i386",
+                os="FreeBSD 14.5-RELEASE-p5",
+                elf_class=1,
+                python_pointer_bits=32,
+                ports_openssl=self.runtime,
+                signed_reply_from_amd64=True,
+                post_while_peer_stopped_then_reply=True,
+                independently_verified_ed25519_peer_events=2,
+            ),
+            "linux_amd64": dict(
+                peer,
+                machine="x86_64",
+                elf_class=2,
+                python_pointer_bits=64,
+                signed_parent_from_i386=True,
+                outage_resync_confirmed=True,
+                independently_verified_ed25519_peer_events=4,
+            ),
+        }
         for name in MEMBERS:
             self.make_package(name)
         self.bbs_digest = self.runtime["package_archives"]["liner-notes"]["sha256"]
 
     def make_package(self, name, *, abi=ABI, manifest_version=None, binary=ELF):
         version, origin = PORTS.get(name, ("0.77", "comms/liner-notes"))
-        needs = {"openssl": [], "python312": ["openssl"], "py312-cryptography": ["python312", "openssl"]}
+        needs = {
+            "openssl": [],
+            "python312": ["openssl"],
+            "py312-cryptography": ["python312", "openssl"],
+        }
         deps = {n: {"version": PORTS[n][0], "origin": PORTS[n][1]} for n in needs.get(name, ())}
-        meta = {"name": name, "version": manifest_version or version, "origin": origin,
-                "abi": abi, "arch": "freebsd:14:x86:32", "deps": deps}
+        meta = {
+            "name": name,
+            "version": manifest_version or version,
+            "origin": origin,
+            "abi": abi,
+            "arch": "freebsd:14:x86:32",
+            "deps": deps,
+        }
         path = self.bbs if name == "liner-notes" else self.binaries / release_filename(name)
         with tarfile.open(path, "w:xz") as archive:
             add_bytes(archive, "+COMPACT_MANIFEST", json.dumps(meta).encode())
@@ -71,12 +127,19 @@ class PortsAcceptanceTests(unittest.TestCase):
                 add_bytes(archive, member, content)
                 digest = hashlib.sha256(content).hexdigest()
                 self.runtime["verified_package_files"][member] = {
-                    "owner_pkg": f"{name}-{version}", "sha256": digest, "mapped_in_daemon": name != "liner-notes"}
+                    "owner_pkg": f"{name}-{version}",
+                    "sha256": digest,
+                    "mapped_in_daemon": name != "liner-notes",
+                }
                 if member == BBS_RUNTIME:
                     self.link["freebsd_i386"]["runtime_sha256"] = digest
-        item = {"filename": self.bbs.name if name == "liner-notes" else name + ".pkg",
-                "version": version, "origin": origin, "size": path.stat().st_size,
-                "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        item = {
+            "filename": self.bbs.name if name == "liner-notes" else name + ".pkg",
+            "version": version,
+            "origin": origin,
+            "size": path.stat().st_size,
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
         self.runtime["package_archives"][name] = item
         if name in PORTS:
             self.build["packages"][name] = dict(item, dependencies=sorted(deps))
@@ -91,15 +154,22 @@ class PortsAcceptanceTests(unittest.TestCase):
         self.assertEqual(summary["packages"].keys(), PORTS.keys())
         self.assertEqual(summary["bbs_pkg_sha256"], self.bbs_digest)
         for name, package in summary["packages"].items():
-            self.assertEqual((self.root.parent / package["binary_path"]).read_bytes(),
-                             (self.binaries / release_filename(name)).read_bytes())
+            self.assertEqual(
+                (self.root.parent / package["binary_path"]).read_bytes(),
+                (self.binaries / release_filename(name)).read_bytes(),
+            )
             self.assertIn(PORTS_COMMIT, package["source_url"])
             self.assertEqual(package["sha256"], self.build["packages"][name]["sha256"])
 
     def test_other_source_or_ports_revision_rejected(self):
-        for obj, key in ((self.link, "source_sha"), (self.link["linux_amd64"], "source_sha"),
-                         (self.runtime, "source_sha"), (self.build, "source_sha"),
-                         (self.runtime, "ports_commit"), (self.build, "ports_commit")):
+        for obj, key in (
+            (self.link, "source_sha"),
+            (self.link["linux_amd64"], "source_sha"),
+            (self.runtime, "source_sha"),
+            (self.build, "source_sha"),
+            (self.runtime, "ports_commit"),
+            (self.build, "ports_commit"),
+        ):
             with self.subTest(key=key):
                 saved, obj[key] = obj[key], "7" * 40
                 with self.assertRaises(ValueError):
@@ -131,14 +201,20 @@ class PortsAcceptanceTests(unittest.TestCase):
                     plain.addfile(member, archive.extractfile(member))
             compressed = subprocess.check_output(["zstd", "-qc"], input=buffer.getvalue())
         path.write_bytes(compressed)
-        for item in (self.build["packages"]["python312"], self.runtime["package_archives"]["python312"]):
+        for item in (
+            self.build["packages"]["python312"],
+            self.runtime["package_archives"]["python312"],
+        ):
             item.update(size=len(compressed), sha256=hashlib.sha256(compressed).hexdigest())
         with patch.object(sys, "version_info", (3, 12)):
             self.assertEqual(self.verify()["packages"]["python312"]["size"], len(compressed))
 
     def test_wrong_inner_version_abi_and_elf_rejected_even_with_agreeing_receipts(self):
-        for kwargs in ({"manifest_version": "3.0.22"}, {"abi": "FreeBSD:14:amd64"},
-                       {"binary": ELF[:4] + b"\x02" + ELF[5:]}):
+        for kwargs in (
+            {"manifest_version": "3.0.22"},
+            {"abi": "FreeBSD:14:amd64"},
+            {"binary": ELF[:4] + b"\x02" + ELF[5:]},
+        ):
             with self.subTest(kwargs=kwargs):
                 self.make_package("openssl", **kwargs)
                 with self.assertRaises(ValueError):
@@ -146,8 +222,11 @@ class PortsAcceptanceTests(unittest.TestCase):
 
     def test_mapping_owner_and_contents_verified_individually(self):
         measured = self.runtime["verified_package_files"][SSL_MODULE]
-        for key, value in (("mapped_in_daemon", False), ("owner_pkg", "python312-3.12.16"),
-                           ("sha256", "e" * 64)):
+        for key, value in (
+            ("mapped_in_daemon", False),
+            ("owner_pkg", "python312-3.12.16"),
+            ("sha256", "e" * 64),
+        ):
             with self.subTest(key=key):
                 saved, measured[key] = measured[key], value
                 with self.assertRaisesRegex(ValueError, "live owner, digest or mapping"):

@@ -1,5 +1,6 @@
 #!/usr/bin/python3.13 -I
 """Fixed SMF method, always executed as the nonprivileged ci-test account."""
+
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ AREA = Path("/export/home/ci-test/ci/liner-notes-smf")
 
 def selection():
     import pwd
+
     uid = pwd.getpwnam("ci-test").pw_uid
     if os.geteuid() != uid or os.geteuid() == 0:
         raise ValueError("Nonprivileged CI method required")
@@ -30,8 +32,10 @@ def selection():
     root = Path(data["source"])
     if not re.fullmatch(r"/export/home/ci-test/ci/native-solaris-[A-Za-z0-9_]+/source", str(root)):
         raise ValueError("Independent native CI source required")
-    if (not re.fullmatch(r"[0-9a-f]{40}", data["sha"])
-            or (root / ".ci-source-sha").read_text().strip() != data["sha"]):
+    if (
+        not re.fullmatch(r"[0-9a-f]{40}", data["sha"])
+        or (root / ".ci-source-sha").read_text().strip() != data["sha"]
+    ):
         raise ValueError("Exact native source marker required")
     config = Path(data["config"])
     if config.parent != root / "build/smf-lifecycle" or config.name != "launch.json":
@@ -44,8 +48,10 @@ def main():
         root, config = selection()
         # The product's real start method is exercised unchanged. Its children
         # remain in this SMF contract; neither wrapper creates a new session.
-        return subprocess.run([sys.executable, "-I", str(root / "scripts/solaris_service.py"),
-                               "start", str(config)], close_fds=True).returncode
+        return subprocess.run(
+            [sys.executable, "-I", str(root / "scripts/solaris_service.py"), "start", str(config)],
+            close_fds=True,
+        ).returncode
     except Exception as error:
         print("SMF CI method rejected: " + type(error).__name__, file=sys.stderr)
         return 95

@@ -1,4 +1,5 @@
 """Verify the public notes accompanying the conditional x86 release set."""
+
 import hashlib
 from pathlib import Path
 
@@ -12,8 +13,11 @@ _NOTES_SHA256 = "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed6
 
 NOTE_PINS = {
     "0.77": (RELEASE_NOTES_FILENAME, _NOTES_SIZE, _NOTES_SHA256),
-    "0.78": ("RELEASE-NOTES-v0.78-x86.md", 1597,
-             "718b1cb7ec98afa0520e5a6dd20a3042545faac07f5f4a7acdc343cedeeaf184"),
+    "0.78": (
+        "RELEASE-NOTES-v0.78-x86.md",
+        1597,
+        "718b1cb7ec98afa0520e5a6dd20a3042545faac07f5f4a7acdc343cedeeaf184",
+    ),
 }
 
 

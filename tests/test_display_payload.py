@@ -1,4 +1,5 @@
 """Negative cases for the read-only package display inventory."""
+
 from pathlib import Path
 import sys
 import tempfile

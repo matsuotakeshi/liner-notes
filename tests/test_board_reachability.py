@@ -1,4 +1,5 @@
 """Ten real Telnet board selectors over a common, isolated SQLite catalog."""
+
 import asyncio
 from contextlib import closing
 from pathlib import Path
@@ -134,10 +135,12 @@ def flat(client, profile, admin):
         client.cmd("R", chooser)
     first = client.cmd("B" if is_rtbbs else "?", chooser)
     second = client.cmd("+" if is_rtbbs else "L", chooser)
+
     def flat_ids(output):
         if is_rtbbs:
             return row_ids(output, True)
         return [int(n) for n in re.findall(rb"(?m)^#([0-9]+)  ", output)]
+
     assert flat_ids(first) + flat_ids(second) == VISIBLE, (first, second)
     assert all(name not in first + second for name in PRIVATE)
     assert (first + second).count(b"Common") == 2
@@ -190,15 +193,18 @@ async def web_connector(server, message):
 def run(binary, display=False):
     with tempfile.TemporaryDirectory(prefix="ln-board-reach-") as tmp:
         root = Path(tmp)
-        notes, members, catalog, admins, accounts = (root / name for name in
-            ("notes", "members", "catalog", "admins", "link-accounts"))
+        notes, members, catalog, admins, accounts = (
+            root / name for name in ("notes", "members", "catalog", "admins", "link-accounts")
+        )
         catalog.write_text(
             "1|0|all|member|General\n2|1|all|member|Shared board\n3|1|g1|g1|Restricted child\n"
             "4|1|all|member|Public parent\n5|1|all|member|Common\n6|0|all|member|Other\n"
             "7|6|all|member|Common\n8|0|g1|g1|Hidden parent\n9|5|all|member|Deep\n"
             "10|4|g1|g1|Restricted grandchild\n11|9|all|member|Leaf\n12|0|all|member|Empty\n"
             "13|8|all|member|Delegated child\n14|0|all|member|Page one\n15|0|all|member|Page two\n"
-            "16|0|all|member|Page three\n", encoding="utf-8")
+            "16|0|all|member|Page three\n",
+            encoding="utf-8",
+        )
         db = ["--database-structured", str(root / "state.sqlite")]
         with closing(Server(binary, notes, members=members, catalog=catalog, options=db)) as server:
             for user in ("admin", "reader", "link", "delegate", "japanese"):
@@ -206,15 +212,29 @@ def run(binary, display=False):
                     auth(client, user, True)
         admins.write_text("1\n", encoding="ascii")
         accounts.write_text("3 2\n", encoding="ascii")
-        options = db + ["--link-accounts", str(accounts), "--ui-policy", "MEMBERS",
-                        "--ui-allow", ",".join((*FLAT, *HIERARCHICAL))]
+        options = db + [
+            "--link-accounts",
+            str(accounts),
+            "--ui-policy",
+            "MEMBERS",
+            "--ui-allow",
+            ",".join((*FLAT, *HIERARCHICAL)),
+        ]
 
         def start(profile, language="en"):
             resources = Path(__file__).resolve().parents[1] / "resources" / "default"
             presentation = ["--display-dir", str(resources)] if display else []
-            return Server(binary, notes, members=members, catalog=catalog, admins=admins,
-                          telnet=True, menu=True, language=language,
-                          options=options + ["--ui-default", profile] + presentation)
+            return Server(
+                binary,
+                notes,
+                members=members,
+                catalog=catalog,
+                admins=admins,
+                telnet=True,
+                menu=True,
+                language=language,
+                options=options + ["--ui-default", profile] + presentation,
+            )
 
         def raw_login(server, profile, user):
             client = Client(server.port)
@@ -226,8 +246,9 @@ def run(binary, display=False):
 
         # Populate in RAW so the exact same articles and replies are seen by
         # the flat and hierarchical selectors, including across restarts.
-        with closing(Server(binary, notes, members=members, catalog=catalog, admins=admins,
-                            options=options)) as server:
+        with closing(
+            Server(binary, notes, members=members, catalog=catalog, admins=admins, options=options)
+        ) as server:
             with closing(Raw(server.port)) as client:
                 auth(client, "admin")
                 raw_command(client, "SIGOP 13 4", b"SIGOP SET 13 4")
@@ -243,7 +264,9 @@ def run(binary, display=False):
                     main = LOGIN["wwiv"][1]
                     first = client.cmd("*", main)
                     second = client.cmd("MORE", main)
-                    assert [int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)] == VISIBLE
+                    assert [
+                        int(n) for n in re.findall(rb"(?m)^ *(\d+) : ", first + second)
+                    ] == VISIBLE
                     assert all(name not in first + second for name in PRIVATE)
                     assert (first + second).count(b"Common") == 2
                     client.cmd("2", b"[2][Shared board]: ")
@@ -278,7 +301,9 @@ def run(binary, display=False):
             assert "子ボード".encode() in parent, parent
         with closing(start("rtbbs")) as server:
             asyncio.run(web_connector(server, message))
-        print("PASS: ten Telnet selectors, RAW/Web connectors, delegated discovery and UI switching")
+        print(
+            "PASS: ten Telnet selectors, RAW/Web connectors, delegated discovery and UI switching"
+        )
 
 
 if __name__ == "__main__":

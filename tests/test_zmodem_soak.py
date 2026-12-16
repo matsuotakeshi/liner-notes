@@ -1,4 +1,5 @@
 """Exercise concurrent real ZMODEM peers with isolated synthetic batches."""
+
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 import hashlib
@@ -38,7 +39,8 @@ def verify(received, expected, size):
     for path in received:
         with path.open("rb") as source:
             if os.fstat(source.fileno()).st_size != size or (
-                    hashlib.file_digest(source, "sha256").digest() != expected[path.name]):
+                hashlib.file_digest(source, "sha256").digest() != expected[path.name]
+            ):
                 raise ValueError("ZMODEM payload mismatch")
 
 
@@ -85,9 +87,15 @@ def exercise(slot, root, args):
         end = time.monotonic_ns()
         longest_ns = max(longest_ns, end - max(start, began))
         if end - start >= args.seconds * 10**9:
-            return {"worker": slot, "batches": batches, "seconds": round((end - start) / 1e9, 3),
-                    "opened_ns": opened, "end_ns": end, "longest_batch_ns": longest_ns,
-                    "verified_bytes": args.size * args.files * batches}
+            return {
+                "worker": slot,
+                "batches": batches,
+                "seconds": round((end - start) / 1e9, 3),
+                "opened_ns": opened,
+                "end_ns": end,
+                "longest_batch_ns": longest_ns,
+                "verified_bytes": args.size * args.files * batches,
+            }
 
 
 def summarize(results, args):
@@ -97,11 +105,18 @@ def summarize(results, args):
     if overlap < args.seconds * 10**9:
         raise ValueError("insufficient common transfer interval")
     for r in results:
-        if r["batches"] < args.min_batches or r["verified_bytes"] != r["batches"] * args.files * args.size:
+        if (
+            r["batches"] < args.min_batches
+            or r["verified_bytes"] != r["batches"] * args.files * args.size
+        ):
             raise ValueError("incomplete transfer counts")
     batches = sum(r["batches"] for r in results)
-    return {"overlap_ns": overlap, "batches": batches, "verified_files": batches * args.files,
-            "verified_bytes": sum(r["verified_bytes"] for r in results)}
+    return {
+        "overlap_ns": overlap,
+        "batches": batches,
+        "verified_files": batches * args.files,
+        "verified_bytes": sum(r["verified_bytes"] for r in results),
+    }
 
 
 def worker(slot, root, args):
@@ -124,9 +139,13 @@ def main():
     parser.add_argument("--files", type=int, default=2)
     parser.add_argument("--bytes", type=int, dest="size", default=65536)
     args = parser.parse_args()
-    for name, value, limit in (("parallel", args.parallel, 32), ("seconds", args.seconds, 86400),
-                               ("grace", args.grace, 3600), ("files", args.files, MAX_BATCH_FILES),
-                               ("bytes", args.size, MAX_BYTES)):
+    for name, value, limit in (
+        ("parallel", args.parallel, 32),
+        ("seconds", args.seconds, 86400),
+        ("grace", args.grace, 3600),
+        ("files", args.files, MAX_BATCH_FILES),
+        ("bytes", args.size, MAX_BYTES),
+    ):
         if not 1 <= value <= limit:
             parser.error(f"--{name} must be 1..{limit}")
     if args.min_batches < 1:
@@ -138,21 +157,43 @@ def main():
     args.sender = str(args.sender.resolve(strict=True))
     ctx = multiprocessing.get_context("spawn")
     with tempfile.TemporaryDirectory(prefix="ln-zmodem-soak-") as scratch:
-        if shutil.disk_usage(scratch).free < 2 * args.parallel * batch_size + 64 * 1024 ** 2:
+        if shutil.disk_usage(scratch).free < 2 * args.parallel * batch_size + 64 * 1024**2:
             parser.error("insufficient scratch space for concurrent senders and receivers")
-        with ProcessPoolExecutor(args.parallel, mp_context=ctx, initializer=setup,
-                                 initargs=(ctx.Barrier(args.parallel), ctx.Event())) as pool:
-            tasks = [pool.submit(worker, slot, Path(scratch), args) for slot in range(args.parallel)]
+        with ProcessPoolExecutor(
+            args.parallel,
+            mp_context=ctx,
+            initializer=setup,
+            initargs=(ctx.Barrier(args.parallel), ctx.Event()),
+        ) as pool:
+            tasks = [
+                pool.submit(worker, slot, Path(scratch), args) for slot in range(args.parallel)
+            ]
             results = [task.result() for task in tasks]
-    print(json.dumps({"test": "zmodem-soak", "result": "PASS", "parallel": args.parallel,
-                      "seconds": args.seconds, "grace": args.grace, "bytes_per_file": args.size,
-                      "files_per_batch": args.files, "digest": "sha256", "workers": results,
-                      "min_batches": args.min_batches, "system": platform.platform(),
-                      "source_sha": os.environ.get("GITHUB_SHA"), "run_id": os.environ.get("GITHUB_RUN_ID"),
-                      "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-                      "engine_sha256": {key: hashlib.sha256(Path(path).read_bytes()).hexdigest()
-                                        for key, path in (("lrz", args.receiver), ("lsz", args.sender))},
-                      **summarize(results, args)}))
+    print(
+        json.dumps(
+            {
+                "test": "zmodem-soak",
+                "result": "PASS",
+                "parallel": args.parallel,
+                "seconds": args.seconds,
+                "grace": args.grace,
+                "bytes_per_file": args.size,
+                "files_per_batch": args.files,
+                "digest": "sha256",
+                "workers": results,
+                "min_batches": args.min_batches,
+                "system": platform.platform(),
+                "source_sha": os.environ.get("GITHUB_SHA"),
+                "run_id": os.environ.get("GITHUB_RUN_ID"),
+                "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+                "engine_sha256": {
+                    key: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+                    for key, path in (("lrz", args.receiver), ("lsz", args.sender))
+                },
+                **summarize(results, args),
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

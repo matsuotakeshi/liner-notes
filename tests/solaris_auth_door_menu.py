@@ -16,7 +16,10 @@ from test_telnet import Client
 
 def accept(runtime, endpoint, mode):
     root = Path(endpoint).parent
-    if not re.fullmatch(r"/var/db/ln-door-bbs-[a-zA-Z0-9_]+", str(root)) or endpoint.name != "isolation":
+    if (
+        not re.fullmatch(r"/var/db/ln-door-bbs-[a-zA-Z0-9_]+", str(root))
+        or endpoint.name != "isolation"
+    ):
         raise ValueError("Use the disposable Solaris Door fixture endpoint")
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
@@ -28,9 +31,16 @@ def accept(runtime, endpoint, mode):
         previous = Path.cwd()
         os.chdir(area)
         try:
-            server = Server(str(runtime), area / "notes", members=area / "members", menu=True,
-                            telnet=True, language="en", bind="127.0.0.1",
-                            options=["--doors", str(doors), "--door-isolation-socket", str(endpoint)])
+            server = Server(
+                str(runtime),
+                area / "notes",
+                members=area / "members",
+                menu=True,
+                telnet=True,
+                language="en",
+                bind="127.0.0.1",
+                options=["--doors", str(doors), "--door-isolation-socket", str(endpoint)],
+            )
             try:
                 client = Client(server.port)
                 # The configured readiness deadline is 8 seconds.
