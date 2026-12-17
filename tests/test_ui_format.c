@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "menu.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -143,7 +144,23 @@ static void compatibility(Language language) {
     assert(ui.view == UI_HOME && !ui.next);
 }
 
+/* Older files may omit the insertion point or contain it twice. */
+static void role_hints(void) {
+    assert(menu_load("tests/fixtures/ui-format", 1));
+    Ui ui = {.language = LANGUAGE_EN};
+    assert(!strcmp(ui_menu(&ui, 0, "hint\r\n"), "start\r\nhint\r\nend\r\n"));
+    assert(!strcmp(ui_menu(&ui, 1, "hint\r\n"), "start\r\nadmin\r\nhint\r\nend\r\n"));
+    ui.language = LANGUAGE_JA;
+    assert(!strcmp(ui_menu(&ui, 0, "hint\r\n"), "start\r\nend\r\nhint\r\n"));
+    static char too_large[16385];
+    memset(too_large, 'x', sizeof(too_large) - 1);
+    assert(!ui_menu(&ui, 1, too_large));
+    ui.language = LANGUAGE_EN;
+    assert(!ui_menu(&ui, 1, too_large));
+}
+
 int main(void) {
+    role_hints();
     for (int language = 0; language < LANGUAGE_COUNT; language++) {
         article_and_preview(language);
         lists(language);
