@@ -3139,7 +3139,98 @@ static void theme_preferences(void) {
     puts("PASS: own theme settings, validation, revoked sessions and failed writes");
 }
 
+static void directory_lookahead(void) {
+    MemberActor actor = reset();
+    MemberPage page;
+    assert(member_core_list(NULL, 0, &page) == MEMBER_CORE_ADMIN_REQUIRED);
+    assert(member_core_applications(NULL, 0, &page) == MEMBER_CORE_LOGIN_REQUIRED);
+    for (unsigned id = 2; id <= 14; id++) {
+        pending[id] = 1;
+    }
+    retired[12] = 1;
+    pending[13] = 0;
+    assert(member_core_list(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.rows[7].id == 11 && page.next == 12);
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_OK);
+    assert(page.count == 8 && page.rows[7].id == 11 && page.next == 14);
+    assert(member_core_applications(&actor, page.next, &page) == MEMBER_CORE_OK);
+    assert(page.count == 1 && page.rows[0].id == 14 && !page.next);
+    read_failure = 13;
+    assert(member_core_applications(&actor, 2, &page) == MEMBER_CORE_STORAGE);
+    cleared(&page, sizeof(page));
+    puts("PASS: page lookahead across gaps and pending lookup failure");
+}
+
+static void profile_query_precedence(void) {
+    MemberActor actor = reset();
+    actor.user = 4;
+    members_rtbbs_policy = 1;
+    MemberProfilePage page;
+    MemberProfileQuery query = {MEMBER_PROFILE_GROUP, 0, 101, 0, 1, NULL};
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_PROFILE_TEXT);
+    assert(!delegation_checks);
+    query.group = 100;
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_PROFILE_SEARCH_DENIED);
+    assert(delegation_checks == CATALOG_MAX && !count_calls);
+    actor.user = 2;
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_PROFILE_TEXT);
+    assert(delegation_checks == CATALOG_MAX + 3 && !count_calls);
+    query.text = "*";
+    group_words[2][3] = 8;
+    assert(member_core_profile_search(&actor, &query, &page) == MEMBER_CORE_OK);
+    assert(page.count == 1 && page.next == 3 && !present[3]);
+    puts("PASS: profile scope, delegation and text order and unscanned cursor");
+}
+
+static void rights_change_during_traversal(void) {
+    MemberActor sysop = reset();
+    MemberActor reader = {2, epoch};
+    MemberCheckWindow window;
+    MemberChange change;
+    assert(member_core_check_begin(&reader, MEMBER_CHECK_MAIL, "", &window) == MEMBER_CORE_OK);
+    assert(member_core_level(&sysop, reader.user, 2, &change) == MEMBER_CORE_OK);
+    cleared(&change, sizeof(change));
+    assert(member_core_check_commit(&reader, MEMBER_CHECK_MAIL, "", 123) == MEMBER_CORE_OK);
+    assert(member_core_group(&sysop, 0, reader.user, 100, 1, &change) == MEMBER_CORE_OK);
+    assert(change.user == reader.user && change.epoch == epoch + 1 && credential_changes == 1);
+    settings_ready = 0;
+    assert(member_core_check_commit(&reader, MEMBER_CHECK_MAIL, "", window.until) ==
+           MEMBER_CORE_REVOKED);
+    assert(member_core_menu_save(&reader, MEMBER_MENU_EXPERT) == MEMBER_CORE_REVOKED);
+    reader.epoch = change.epoch;
+    assert(member_core_menu_save(&reader, MEMBER_MENU_EXPERT) == MEMBER_CORE_SETTINGS_STORAGE);
+    assert(settings_writes == 1 && settings_stamp == 123);
+    puts("PASS: unchanged level preserves traversal, changed group revokes stale writes");
+}
+
+static void checkpoint_scope_matrix(void) {
+    MemberActor actor = reset();
+    MemberCheckWindow window;
+    for (MemberCheckKind kind = MEMBER_CHECK_ARTICLES; kind < MEMBER_CHECK_KIND_COUNT; kind++) {
+        assert(member_core_check_begin(&actor, kind, "", &window) == MEMBER_CORE_OK);
+        int scoped =
+            kind == MEMBER_CHECK_FILES || kind == MEMBER_CHECK_ARTICLES || kind == MEMBER_CHECK_VS;
+        MemberOutcome expected = scoped ? MEMBER_CORE_OK : MEMBER_CORE_INVALID;
+        assert(member_core_check_begin(&actor, kind, "1024:2", &window) == expected);
+        assert(member_core_check_commit(&actor, kind, "1024:2", 500) == expected);
+        expected = kind == MEMBER_CHECK_FILES ? MEMBER_CORE_OK : MEMBER_CORE_INVALID;
+        assert(member_core_check_begin(&actor, kind, "tools", &window) == expected);
+        expected = kind >= MEMBER_CHECK_MMM ? MEMBER_CORE_OK : MEMBER_CORE_INVALID;
+        assert(member_core_sequencer_set(&actor, kind, 200) == expected);
+    }
+    settings_clock_ok = 0;
+    assert(member_core_check_commit(&actor, MEMBER_CHECK_VS, "", UINT64_MAX) ==
+           MEMBER_CORE_INVALID);
+    assert(member_core_sequencer_set(&actor, MEMBER_CHECK_VS, UINT64_MAX) ==
+           MEMBER_CORE_SETTINGS_STORAGE);
+    puts("PASS: checkpoint scope and rewind matrix including VS and clock error precedence");
+}
+
 int main(void) {
+    directory_lookahead();
+    profile_query_precedence();
+    rights_change_during_traversal();
+    checkpoint_scope_matrix();
     charset_preferences();
     theme_preferences();
     checkpoint_windows();
