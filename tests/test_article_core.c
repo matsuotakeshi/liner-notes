@@ -3036,7 +3036,96 @@ static void management_tests(void) {
     puts("PASS: management rejects stale/guest/suspended actors and broken stores before mutation");
 }
 
+static void thread_access_tests(void) {
+    ArticleActor actor = notes_reset(4);
+    ArticlePage page;
+    page_items[1].child = 2;
+    page_items[2].parent = page_items[2].root = 1;
+    assert(article_append_page(NULL, 2, 1, 0, &page) == ARTICLE_OK && page.count == 2);
+    assert(article_vs_thread(NULL, 2, 1, 0, 0, 0, 0, &page) == ARTICLE_LOGIN_REQUIRED);
+    page_cleared(&page);
+    assert(article_browse_board(NULL, 2, 0, 0, &page) == ARTICLE_LOGIN_REQUIRED);
+    page_cleared(&page);
+
+    locked = 1;
+    grants[2] = grant_revision;
+    assert(article_append_page(&actor, 2, 1, 0, &page) == ARTICLE_OK && page.count == 2);
+    assert(!context);
+    assert(article_append_page(NULL, 2, 1, 0, &page) == ARTICLE_BOARD_DENIED);
+    page_cleared(&page);
+    grant_revision++;
+    assert(article_vs_thread(&actor, 2, 1, 0, 0, 0, 0, &page) == ARTICLE_BOARD_DENIED);
+    page_cleared(&page);
+    actor.epoch--;
+    assert(article_append_page(&actor, 2, 1, 0, &page) == ARTICLE_REVOKED);
+    page_cleared(&page);
+    assert(!seen_calls && !mark_calls && !body_reads);
+    puts("PASS: guest append, member-only thread and per-call board grants");
+}
+
+static void sparse_thread_tests(void) {
+    ArticleActor actor = notes_reset(260);
+    ArticlePage page;
+    page_items[1].child = 257;
+    page_items[257].parent = page_items[257].root = 1;
+    page_items[260].parent = 257;
+    page_items[260].root = 1;
+    assert(article_append_page(&actor, 2, 1, 0, &page) == ARTICLE_OK);
+    assert(page.count == 1 && page.rows[0].id == 1 && page.next == 257);
+    assert(article_append_page(&actor, 2, 1, page.next, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 257 && page.rows[1].id == 260 && !page.next);
+    assert(article_vs_thread(&actor, 2, 1, UINT32_MAX, 1, 1257, 1260, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 260 && page.rows[1].id == 257 && page.next == 4);
+    assert(article_vs_thread(&actor, 2, 1, page.next, 1, 1257, 1260, &page) == ARTICLE_OK);
+    assert(!page.count && !page.next);
+    visibility_error = 260;
+    assert(article_append_page(&actor, 2, 1, 257, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    assert(!mark_calls && !body_reads);
+    puts("PASS: sparse nested thread continuation, inclusive VS window and late failure");
+}
+
+static void page_cursor_tests(void) {
+    ArticleActor actor = page_reset(11);
+    ArticlePage page;
+    page_hidden[6] = 1;
+    page_items[7].board = 3;
+    assert(article_list(&actor, 2, 0, &page) == ARTICLE_OK);
+    assert(page.count == 5 && page.total == 9 && page.next == 8);
+    assert(article_search(&actor, 2, 0, "row", &page) == ARTICLE_OK);
+    assert(page.count == 8 && !page.total && page.next == 11);
+    indexed = 1;
+    candidates[2] = candidates[6] = candidates[7] = candidates[10] = 1;
+    body_error = 10;
+    assert(article_search(&actor, 2, 0, "ordinary", &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    assert(body_probes[2] == 1 && !body_probes[6] && !body_probes[7] && body_probes[10] == 1);
+    assert(!mark_calls && !seen_calls);
+    puts("PASS: list and search cursor semantics and authorization before body lookup");
+}
+
+static void audit_filter_order_tests(void) {
+    ArticleActor actor = audit_reset();
+    ArticleAuditPage page;
+    audit_rows[10].kind = '?';
+    audit_admin = 0;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_OK);
+    assert(page.count == 4 && !page.next && !context);
+    audit_admin = 1;
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_EXTRAS_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    audit_rows[10].kind = 'T';
+    audit_rows[7].kind = '?';
+    assert(article_audit(&actor, 2, 0, 0, 0, NULL, &page) == ARTICLE_MODERATION_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    puts("PASS: audit filtering precedes action decoding and distinguishes failing stores");
+}
+
 int main(void) {
+    thread_access_tests();
+    sparse_thread_tests();
+    page_cursor_tests();
+    audit_filter_order_tests();
     import_tests();
     ArticleActor actor = reset();
     denied(article_withdraw(NULL, 2, 7, 1), ARTICLE_LOGIN_REQUIRED);
