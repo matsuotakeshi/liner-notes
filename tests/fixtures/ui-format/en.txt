@@ -1,0 +1,7 @@
+start
+[ADMIN]
+admin
+[/ADMIN]
+[ADMIN_MENU]
+[ADMIN_MENU]
+end

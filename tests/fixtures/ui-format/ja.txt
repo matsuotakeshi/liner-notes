@@ -1,0 +1,5 @@
+start
+[ADMIN]
+admin
+[/ADMIN]
+end
