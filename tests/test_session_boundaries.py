@@ -160,7 +160,7 @@ class SessionBoundaries(unittest.TestCase):
                     self.fail(' -> '.join(route))
 
     def test_display_renderer_cannot_reach_application_interfaces(self):
-        for filename in ('display_resources.c', 'display_template.c'):
+        for filename in ('display_resources.c', 'display_fields.c', 'display_template.c'):
             routes = reachable(SRC / filename)
             forbidden = PRIVATE_HEADERS | {
                 name for name in routes if name.startswith(('session', 'operation'))

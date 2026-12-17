@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "display_resources.h"
+#include "display_fields.h"
 #include "terminal_pager.h"
 #include <ctype.h>
 #include <errno.h>
@@ -14,28 +15,7 @@
 #include <unistd.h>
 #endif
 
-#include "net_cock_input.h"
-static const struct {
-    NetCommand command;
-    const char *name;
-} net_number_fields[] = {
-    {NC_UREAD, "NET_UREAD"},   {NC_BREAD, "NET_BREAD"},   {NC_MREAD, "NET_MREAD"},
-    {NC_MODE, "NET_MODE"},     {NC_ADMIN, "NET_ADMIN"},   {NC_CHAT, "NET_CHAT"},
-    {NC_JOIN, "NET_JOIN"},     {NC_REPORT, "NET_REPORT"}, {NC_OFF, "NET_OFF"},
-    {NC_UWRITE, "NET_UWRITE"}, {NC_IDLIST, "NET_IDLIST"}, {NC_USTAT, "NET_USTAT"},
-    {NC_PASS, "NET_PASS"},     {NC_BWRITE, "NET_BWRITE"}, {NC_BATCH, "NET_BATCH"},
-    {NC_BSET, "NET_BSET"},     {NC_RALL, "NET_RALL"},     {NC_RNALL, "NET_RNALL"},
-    {NC_PMOVE, "NET_PMOVE"},   {NC_EXCOM, "NET_EXCOM"},   {NC_MWRITE, "NET_MWRITE"},
-    {NC_MCHECK, "NET_MCHECK"}, {NC_MBSET, "NET_MBSET"},   {NC_LLIST, "NET_LLIST"},
-    {NC_TSET, "NET_TSET"},     {NC_CSET, "NET_CSET"},     {NC_ACCESS, "NET_ACCESS"},
-    {NC_NEWMEM, "NET_NEWMEM"},
-};
-enum {
-    NET_FIELD_START = 251,
-    FIELD_COUNT = NET_FIELD_START + sizeof(net_number_fields) / sizeof(net_number_fields[0]),
-    MAX_UIS = 16,
-    MAX_CATALOG_BYTES = 1024 * 1024
-};
+enum { MAX_UIS = 16, MAX_CATALOG_BYTES = 1024 * 1024 };
 
 typedef struct {
     char *source;
@@ -779,460 +759,6 @@ static int ui_name(const char *name) {
     return n && n <= 31 && strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-") == n;
 }
 
-static void fields(const DisplayContext *view, DisplayValue values[FIELD_COUNT]) {
-    values[0] = (DisplayValue){"BBS_NAME", DISPLAY_TEXT, {.text = "Liner Notes BBS"}};
-    values[1] = (DisplayValue){"USER_NAME", DISPLAY_TEXT, {.text = view->user}};
-    values[2] = (DisplayValue){"CONNECTION_NO", DISPLAY_NUMBER, {.number = view->connection}};
-    values[3] = (DisplayValue){"IS_MEMBER", DISPLAY_FLAG, {.flag = view->member}};
-    values[4] = (DisplayValue){"IS_ADMIN", DISPLAY_FLAG, {.flag = view->admin}};
-    values[5] = (DisplayValue){"IS_SIGOP", DISPLAY_FLAG, {.flag = view->sigop}};
-    values[6] = (DisplayValue){"HAS_MAIL", DISPLAY_FLAG, {.flag = view->mail}};
-    values[7] = (DisplayValue){"HAS_CHAT", DISPLAY_FLAG, {.flag = view->chat}};
-    values[8] = (DisplayValue){"HAS_VAULT", DISPLAY_FLAG, {.flag = view->vault}};
-    values[9] = (DisplayValue){"LANGUAGE", DISPLAY_TEXT, {.text = view->language}};
-    values[10] =
-        (DisplayValue){"HAS_BINARY_TRANSFER", DISPLAY_FLAG, {.flag = view->binary_transfer}};
-    values[11] = (DisplayValue){"MAIL_READING", DISPLAY_FLAG, {.flag = view->menu.mail_reading}};
-    values[12] = (DisplayValue){"MAIL_SENT", DISPLAY_FLAG, {.flag = view->menu.mail_sent}};
-    const char *path = view->menu.file_path;
-    values[13] = (DisplayValue){"HAS_FILE_PATH", DISPLAY_FLAG, {.flag = path && *path}};
-    values[14] = (DisplayValue){"FILE_PATH", DISPLAY_TEXT, {.text = path}};
-    const DoorSummary *door = view->menu.door;
-    values[15] = (DisplayValue){"DOOR_ID", DISPLAY_NUMBER, {.number = door ? door->id : 0}};
-    values[16] = (DisplayValue){"DOOR_TITLE", DISPLAY_TEXT, {.text = door ? door->title : NULL}};
-    values[17] =
-        (DisplayValue){"DOOR_SECONDS", DISPLAY_NUMBER, {.number = door ? door->seconds : 0}};
-    const DisplayReadingView *reading = &view->menu.reading;
-    values[18] = (DisplayValue){"CURRENT_BOARD", DISPLAY_TEXT, {.text = reading->title}};
-    values[19] = (DisplayValue){
-        "HAS_CURRENT_BOARD", DISPLAY_FLAG, {.flag = reading->title && *reading->title}};
-    values[20] = (DisplayValue){"HAS_CHILD_BOARDS", DISPLAY_FLAG, {.flag = reading->children}};
-    values[21] = (DisplayValue){"HAS_MORE_ENTRIES", DISPLAY_FLAG, {.flag = reading->more}};
-    values[22] = (DisplayValue){"HAS_PARENT", DISPLAY_FLAG, {.flag = reading->parent}};
-    values[23] = (DisplayValue){"IS_FLAT", DISPLAY_FLAG, {.flag = reading->flat}};
-    values[24] = (DisplayValue){"IS_READING", DISPLAY_FLAG, {.flag = reading->body}};
-    values[25] = (DisplayValue){"IS_PAGES", DISPLAY_FLAG, {.flag = reading->pages}};
-    values[26] = (DisplayValue){"IS_TOURING", DISPLAY_FLAG, {.flag = reading->touring}};
-    values[27] = (DisplayValue){"IS_RELATED", DISPLAY_FLAG, {.flag = reading->related}};
-    values[28] = (DisplayValue){"IS_ALL_BOARDS", DISPLAY_FLAG, {.flag = reading->all_boards}};
-    const DisplayListView *list = &view->menu.list;
-    const DisplayListRow *row = view->menu.row;
-    const ArticleBoardRow *board = row ? row->board : NULL;
-    const ArticleSummary *article = row ? row->article : NULL;
-    values[29] = (DisplayValue){"LIST_PARENT", DISPLAY_NUMBER, {.number = list->parent}};
-    values[30] = (DisplayValue){"HAS_LIST_PARENT", DISPLAY_FLAG, {.flag = list->parent != 0}};
-    values[31] = (DisplayValue){"LIST_HAS_ROWS", DISPLAY_FLAG, {.flag = view->menu.row_count != 0}};
-    values[32] = (DisplayValue){"LIST_HAS_MORE", DISPLAY_FLAG, {.flag = list->next != 0}};
-    values[33] = (DisplayValue){"LIST_IS_MAP", DISPLAY_FLAG, {.flag = list->map}};
-    values[34] = (DisplayValue){"LIST_IS_UNREAD", DISPLAY_FLAG, {.flag = list->unread_only}};
-    values[35] = (DisplayValue){"LIST_TITLES_ONLY", DISPLAY_FLAG, {.flag = list->titles_only}};
-    values[36] = (DisplayValue){"LIST_CAN_CONTINUE", DISPLAY_FLAG, {.flag = list->continuation}};
-    values[37] = (DisplayValue){"ROW_NUMBER", DISPLAY_NUMBER, {.number = row ? row->number : 0}};
-    values[38] = (DisplayValue){"ITEM_ID",
-                                DISPLAY_NUMBER,
-                                {.number = board     ? board->id
-                                           : article ? article->id
-                                           : row     ? row->id
-                                                     : 0}};
-    const char *title = row && row->title ? row->title
-                        : board           ? board->title
-                        : article         ? article->title
-                                          : NULL;
-    values[39] = (DisplayValue){"ITEM_TITLE", DISPLAY_TEXT, {.text = title}};
-    values[40] =
-        (DisplayValue){"ROW_HAS_CHILDREN", DISPLAY_FLAG, {.flag = board && board->has_children}};
-    values[41] = (DisplayValue){
-        "ROW_HAS_UNREAD_COUNT", DISPLAY_FLAG, {.flag = board && board->unread_known}};
-    values[42] =
-        (DisplayValue){"ROW_UNREAD_COUNT", DISPLAY_NUMBER, {.number = board ? board->unread : 0}};
-    values[43] = (DisplayValue){"ROW_UNREAD", DISPLAY_FLAG, {.flag = row && row->unread}};
-    values[44] = (DisplayValue){"ROW_OWN", DISPLAY_FLAG, {.flag = row && row->own}};
-    values[45] = (DisplayValue){"ROW_AUTHOR", DISPLAY_TEXT, {.text = row ? row->author : NULL}};
-    values[46] = (DisplayValue){"ROW_DATE", DISPLAY_TEXT, {.text = row ? row->date : NULL}};
-    values[47] = (DisplayValue){"ROW_REPLIES", DISPLAY_NUMBER, {.number = row ? row->replies : 0}};
-    values[48] = (DisplayValue){"ROW_GROUP", DISPLAY_TEXT, {.text = row ? row->group : NULL}};
-    values[49] = (DisplayValue){"ROW_INDENT", DISPLAY_TEXT, {.text = row ? row->indent : NULL}};
-    values[50] = (DisplayValue){
-        "ROW_HAS_AUTHOR", DISPLAY_FLAG, {.flag = row && row->author && *row->author}};
-    values[51] =
-        (DisplayValue){"ROW_HAS_PARENT", DISPLAY_FLAG, {.flag = article && article->parent}};
-    values[52] = (DisplayValue){"LIST_IS_FLAT", DISPLAY_FLAG, {.flag = list->flat}};
-    values[53] = (DisplayValue){
-        "ROW_WRITABLE", DISPLAY_FLAG, {.flag = board ? board->writable : row && row->writable}};
-    values[54] = (DisplayValue){"ROW_DEPTH", DISPLAY_NUMBER, {.number = row ? row->depth : 0}};
-    values[55] = (DisplayValue){"ROW_DEEP", DISPLAY_FLAG, {.flag = row && row->depth > 12}};
-    values[56] =
-        (DisplayValue){"ITEM_BOARD", DISPLAY_NUMBER, {.number = article ? article->board : 0}};
-    values[57] =
-        (DisplayValue){"ROW_NUMBER_TEXT", DISPLAY_TEXT, {.text = row ? row->number_text : NULL}};
-    values[58] = (DisplayValue){"ROW_CLOCK", DISPLAY_TEXT, {.text = row ? row->clock : NULL}};
-    values[59] =
-        (DisplayValue){"ROW_FULL_AUTHOR", DISPLAY_TEXT, {.text = row ? row->full_author : NULL}};
-    values[60] =
-        (DisplayValue){"ROW_HAS_FULL_AUTHOR", DISPLAY_FLAG, {.flag = row && row->full_author}};
-    values[61] = (DisplayValue){"ROW_TRUNCATED", DISPLAY_FLAG, {.flag = row && row->truncated}};
-    values[62] = (DisplayValue){"ROW_IS_APPEND", DISPLAY_FLAG, {.flag = row && row->append}};
-    values[63] = (DisplayValue){"LIST_COMPACT", DISPLAY_FLAG, {.flag = list->compact}};
-    values[64] = (DisplayValue){"LIST_DETAIL", DISPLAY_FLAG, {.flag = list->details}};
-    values[65] =
-        (DisplayValue){"LIST_COLUMN_PADDING", DISPLAY_TEXT, {.text = list->column_padding}};
-    values[66] =
-        (DisplayValue){"LIST_SENDER_PADDING", DISPLAY_TEXT, {.text = list->sender_padding}};
-    values[67] = (DisplayValue){"LIST_IS_SCAN", DISPLAY_FLAG, {.flag = list->scan}};
-    values[68] = (DisplayValue){"SCAN_ALL", DISPLAY_FLAG, {.flag = list->scan_all}};
-    values[69] = (DisplayValue){"SCAN_SUBTREE", DISPLAY_FLAG, {.flag = list->scan_subtree}};
-    values[70] = (DisplayValue){"SCAN_HAS_PROGRESS", DISPLAY_FLAG, {.flag = list->scan_total != 0}};
-    values[71] = (DisplayValue){"SCAN_POSITION", DISPLAY_NUMBER, {.number = list->scan_position}};
-    values[72] = (DisplayValue){"SCAN_TOTAL", DISPLAY_NUMBER, {.number = list->scan_total}};
-    values[73] = (DisplayValue){"ITEM_SIZE", DISPLAY_NUMBER, {.number = row ? row->size : 0}};
-    values[74] =
-        (DisplayValue){"ROW_RECIPIENT", DISPLAY_TEXT, {.text = row ? row->recipient : NULL}};
-    values[75] =
-        (DisplayValue){"ROW_DESCRIPTION", DISPLAY_TEXT, {.text = row ? row->description : NULL}};
-    values[76] = (DisplayValue){"LIST_NEXT", DISPLAY_NUMBER, {.number = list->next}};
-    values[77] = (DisplayValue){"ROW_HAS_NUMBER", DISPLAY_FLAG, {.flag = row && row->number != 0}};
-    values[78] = (DisplayValue){"HAS_FILE_LOCATION", DISPLAY_FLAG, {.flag = path != NULL}};
-    values[79] = (DisplayValue){"LIST_QUERY", DISPLAY_TEXT, {.text = list->query}};
-    values[80] =
-        (DisplayValue){"LIST_UNREAD_COUNT", DISPLAY_NUMBER, {.number = list->unread_count}};
-    values[81] = (DisplayValue){"LIST_SEARCH", DISPLAY_FLAG, {.flag = list->search}};
-    values[82] = (DisplayValue){"LIST_SCOPED", DISPLAY_FLAG, {.flag = list->scoped}};
-    values[83] = (DisplayValue){"LIST_NEWS", DISPLAY_FLAG, {.flag = list->news}};
-    values[84] = (DisplayValue){"ROW_READ_VALUE", DISPLAY_NUMBER, {.number = row && !row->unread}};
-    values[85] = (DisplayValue){"ROW_ACTIVE", DISPLAY_FLAG, {.flag = row && row->active}};
-    values[86] = (DisplayValue){"ROW_ASCII", DISPLAY_FLAG, {.flag = row && row->ascii}};
-    values[87] =
-        (DisplayValue){"ROW_DOWNLOADS", DISPLAY_NUMBER, {.number = row ? row->downloads : 0}};
-    values[88] = (DisplayValue){"ROW_CATEGORY", DISPLAY_TEXT, {.text = row ? row->category : NULL}};
-    values[89] = (DisplayValue){"ROW_PROTOCOL", DISPLAY_TEXT, {.text = row ? row->protocol : NULL}};
-    values[90] = (DisplayValue){"ROW_SHA256", DISPLAY_TEXT, {.text = row ? row->sha256 : NULL}};
-    values[91] = (DisplayValue){"ROW_PARENT_ID", DISPLAY_NUMBER, {.number = row ? row->parent : 0}};
-    values[92] = (DisplayValue){
-        "ROW_HAS_PROTOCOL", DISPLAY_FLAG, {.flag = row && row->protocol && *row->protocol}};
-    values[93] =
-        (DisplayValue){"ROW_ACTION_LABEL", DISPLAY_TEXT, {.text = row ? row->action_label : NULL}};
-    values[94] = (DisplayValue){"ROW_BEFORE", DISPLAY_TEXT, {.text = row ? row->before : NULL}};
-    values[95] = (DisplayValue){"ROW_AFTER", DISPLAY_TEXT, {.text = row ? row->after : NULL}};
-    values[96] = (DisplayValue){
-        "ROW_CATEGORY_CHANGED", DISPLAY_FLAG, {.flag = row && row->category_changed}};
-    values[97] = (DisplayValue){
-        "ROW_PROTOCOL_CHANGED", DISPLAY_FLAG, {.flag = row && row->protocol_changed}};
-    values[98] =
-        (DisplayValue){"ROW_FILE_COUNT", DISPLAY_NUMBER, {.number = row ? row->file_count : 0}};
-    values[99] = (DisplayValue){"ROW_HAS_DESCRIPTION",
-                                DISPLAY_FLAG,
-                                {.flag = row && row->description && *row->description}};
-    const DisplayPeerView *peer = view->menu.peer;
-    const char *login = peer ? peer->login : NULL;
-    static const char padding[] = "            ";
-    unsigned width = login ? terminal_text_width(login) : 0;
-    values[100] =
-        (DisplayValue){"PEER_CONNECTION", DISPLAY_NUMBER, {.number = peer ? peer->connection : 0}};
-    values[101] =
-        (DisplayValue){"PEER_NUMBER", DISPLAY_NUMBER, {.number = peer ? peer->number : 0}};
-    values[102] = (DisplayValue){"PEER_LOGIN", DISPLAY_TEXT, {.text = login}};
-    values[103] = (DisplayValue){"PEER_NAME", DISPLAY_TEXT, {.text = peer ? peer->name : NULL}};
-    values[104] = (DisplayValue){"PEER_MEMO", DISPLAY_TEXT, {.text = peer ? peer->memo : NULL}};
-    values[105] =
-        (DisplayValue){"PEER_HAS_MEMO", DISPLAY_FLAG, {.flag = peer && peer->memo && *peer->memo}};
-    values[106] = (DisplayValue){
-        "PEER_ACCEPTS_TELEGRAM", DISPLAY_FLAG, {.flag = peer && peer->accepts_telegram}};
-    values[107] = (DisplayValue){"PEER_IN_CHAT", DISPLAY_FLAG, {.flag = peer && peer->in_chat}};
-    values[108] = (DisplayValue){
-        "PEER_LOGIN_PAD", DISPLAY_TEXT, {.text = padding + (width < 12 ? width : 12)}};
-    values[109] =
-        (DisplayValue){"HAS_PEER_CHOICES", DISPLAY_FLAG, {.flag = view->menu.peer_choices}};
-    const ConnectionSummary *connection = view->admin ? view->menu.admin_connection : NULL;
-    static const char *const modes[] = {"BBS",    "EDITOR", "CHAT", "AUTH",
-                                        "BINARY", "ZMODEM", "DOOR"};
-    const char *mode = connection && (unsigned)connection->mode < sizeof(modes) / sizeof(*modes)
-                           ? modes[connection->mode]
-                           : NULL;
-    const char *transport = connection ? (connection->telnet == 2 ? "SSH"
-                                          : connection->telnet    ? "TELNET"
-                                                                  : "RAW")
-                                       : NULL;
-    values[110] = (DisplayValue){
-        "ADMIN_CONNECTION_ID", DISPLAY_NUMBER, {.number = connection ? connection->id : 0}};
-    values[111] = (DisplayValue){
-        "ADMIN_CONNECTION_LOGIN", DISPLAY_TEXT, {.text = connection ? connection->login : NULL}};
-    values[112] = (DisplayValue){"ADMIN_CONNECTION_STATE", DISPLAY_TEXT, {.text = mode}};
-    values[113] = (DisplayValue){"ADMIN_CONNECTION_TRANSPORT", DISPLAY_TEXT, {.text = transport}};
-    values[114] = (DisplayValue){
-        "ADMIN_CONNECTION_PEER",
-        DISPLAY_TEXT,
-        {.text = connection ? (*connection->peer ? connection->peer : "unknown") : NULL}};
-    values[115] = (DisplayValue){"ADMIN_CONNECTION_SECONDS",
-                                 DISPLAY_NUMBER,
-                                 {.number = connection ? connection->elapsed : 0}};
-    values[116] = (DisplayValue){
-        "ADMIN_CONNECTION_IDLE", DISPLAY_NUMBER, {.number = connection ? connection->idle : 0}};
-    values[117] = (DisplayValue){
-        "ADMIN_CONNECTION_RX", DISPLAY_NUMBER, {.number = connection ? connection->rx : 0}};
-    values[118] = (DisplayValue){
-        "ADMIN_CONNECTION_TX", DISPLAY_NUMBER, {.number = connection ? connection->tx : 0}};
-    values[119] = (DisplayValue){
-        "ADMIN_CONNECTION_QUEUED", DISPLAY_NUMBER, {.number = connection ? connection->queued : 0}};
-    values[120] = (DisplayValue){"ADMIN_CONNECTION_COLUMNS",
-                                 DISPLAY_NUMBER,
-                                 {.number = connection ? connection->columns : 0}};
-    values[121] = (DisplayValue){
-        "ADMIN_CONNECTION_ROWS", DISPLAY_NUMBER, {.number = connection ? connection->rows : 0}};
-    values[122] = (DisplayValue){
-        "ADMIN_TARGET", DISPLAY_NUMBER, {.number = view->admin ? view->menu.admin_target : 0}};
-    values[123] = (DisplayValue){"ADMIN_DISCONNECTED",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->admin && view->menu.admin_action == 'K'}};
-    values[124] = (DisplayValue){"ADMIN_SHUTDOWN_SCHEDULED",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->admin && view->menu.admin_action == 'S'}};
-    values[125] = (DisplayValue){"ADMIN_SHUTDOWN_CANCELLED",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->admin && view->menu.admin_action == 'C'}};
-    const VaultBoard *file_board = view->menu.vault_board;
-    values[126] =
-        (DisplayValue){"VAULT_BOARD_PATH",
-                       DISPLAY_TEXT,
-                       {.text = file_board ? (*file_board->name ? file_board->name : "-") : NULL}};
-    values[127] = (DisplayValue){
-        "VAULT_BOARD_READ", DISPLAY_TEXT, {.text = file_board ? file_board->read : NULL}};
-    values[128] = (DisplayValue){
-        "VAULT_BOARD_UPLOAD", DISPLAY_TEXT, {.text = file_board ? file_board->upload : NULL}};
-    values[129] = (DisplayValue){
-        "VAULT_BOARD_NAME", DISPLAY_TEXT, {.text = file_board ? file_board->display : NULL}};
-    values[130] = (DisplayValue){
-        "VAULT_BOARD_SIGOP",
-        DISPLAY_TEXT,
-        {.text = file_board ? (*file_board->sigop ? file_board->sigop : "-") : NULL}};
-    values[131] = (DisplayValue){
-        "VAULT_BOARD_ORDER", DISPLAY_NUMBER, {.number = file_board ? file_board->order : 0}};
-    values[132] = (DisplayValue){
-        "VAULT_BOARD_KEEP", DISPLAY_NUMBER, {.number = file_board ? file_board->keep : 0}};
-    values[133] = (DisplayValue){
-        "VAULT_BOARD_IS_MENU", DISPLAY_FLAG, {.flag = file_board && file_board->menu}};
-    values[134] = (DisplayValue){
-        "VAULT_BOARD_LOCKED", DISPLAY_FLAG, {.flag = file_board && file_board->locked}};
-    values[135] = (DisplayValue){
-        "VAULT_BOARD_EXTENDED", DISPLAY_FLAG, {.flag = view->menu.vault_board_extended}};
-    values[136] =
-        (DisplayValue){"LIST_ROW_COUNT", DISPLAY_NUMBER, {.number = view->menu.row_count}};
-    values[137] =
-        (DisplayValue){"ROW_TRANSFER_DONE", DISPLAY_FLAG, {.flag = row && row->transfer_done}};
-    values[138] = (DisplayValue){"ROW_COPY_DONE", DISPLAY_FLAG, {.flag = row && row->copy_done}};
-    const DisplayTransferView *transfer = view->menu.transfer;
-    values[139] = (DisplayValue){
-        "TRANSFER_PROTOCOL", DISPLAY_TEXT, {.text = transfer ? transfer->protocol : NULL}};
-    values[140] = (DisplayValue){
-        "TRANSFER_NUMBER", DISPLAY_NUMBER, {.number = transfer ? transfer->number : 0}};
-    values[141] = (DisplayValue){
-        "TRANSFER_BYTES", DISPLAY_NUMBER, {.number = transfer ? transfer->bytes : 0}};
-    values[142] = (DisplayValue){
-        "TRANSFER_TOTAL_BYTES", DISPLAY_NUMBER, {.number = transfer ? transfer->total : 0}};
-    values[143] = (DisplayValue){
-        "TRANSFER_PERCENT", DISPLAY_NUMBER, {.number = transfer ? transfer->percent : 0}};
-    values[144] = (DisplayValue){"LANGUAGE_LIST", DISPLAY_TEXT, {.text = view->menu.language_list}};
-    values[145] =
-        (DisplayValue){"SAVED_LANGUAGE", DISPLAY_TEXT, {.text = view->menu.saved_language}};
-    values[146] = (DisplayValue){"THEME", DISPLAY_TEXT, {.text = display_theme_name(view->theme)}};
-    values[147] = (DisplayValue){"NEWS_SELECT_BOARD", DISPLAY_FLAG, {.flag = reading->news_start}};
-    values[148] =
-        (DisplayValue){"NEWS_CAN_RESPOND", DISPLAY_FLAG, {.flag = reading->news_response}};
-    values[149] =
-        (DisplayValue){"NEWS_HAS_PREVIOUS", DISPLAY_FLAG, {.flag = reading->news_previous}};
-    values[150] = (DisplayValue){"NEWS_HAS_BASE", DISPLAY_FLAG, {.flag = reading->news_base}};
-    values[151] = (DisplayValue){"TALK_TARGET", DISPLAY_NUMBER, {.number = view->menu.talk_target}};
-    values[152] =
-        (DisplayValue){"EDITOR_CAN_DRAFT", DISPLAY_FLAG, {.flag = view->menu.editor_draft}};
-    values[153] =
-        (DisplayValue){"EDITOR_CAN_IMPORT", DISPLAY_FLAG, {.flag = view->menu.editor_import}};
-    values[154] = (DisplayValue){
-        "EDITOR_HAS_ATTACHMENTS", DISPLAY_FLAG, {.flag = view->menu.editor_attachments}};
-    values[155] =
-        (DisplayValue){"READ_SCOPE_BOARD", DISPLAY_NUMBER, {.number = reading->scope_board}};
-    values[156] =
-        (DisplayValue){"READ_HAS_SCOPE", DISPLAY_FLAG, {.flag = reading->scope_board != 0}};
-    values[157] =
-        (DisplayValue){"CONFERENCE_ROOM", DISPLAY_NUMBER, {.number = view->menu.conference_room}};
-    values[158] = (DisplayValue){
-        "IN_CONFERENCE_ROOM", DISPLAY_FLAG, {.flag = view->menu.conference_room != 0}};
-    const MemberRights *rights = view->menu.rights;
-    values[159] = (DisplayValue){"MAIL_NOTIFY_ON", DISPLAY_FLAG, {.flag = view->menu.mail_notify}};
-    values[160] = (DisplayValue){
-        "MEMBER_LEVEL", DISPLAY_NUMBER, {.number = rights ? (unsigned)rights->level : 0}};
-    values[161] = (DisplayValue){"MEMBER_PENDING",
-                                 DISPLAY_FLAG,
-                                 {.flag = row && row->member
-                                              ? row->member->state == MEMBER_STATE_PENDING
-                                              : rights && rights->state == MEMBER_STATE_PENDING}};
-    values[162] = (DisplayValue){"MEMBER_SUSPENDED",
-                                 DISPLAY_FLAG,
-                                 {.flag = row && row->member
-                                              ? row->member->state == MEMBER_STATE_SUSPENDED
-                                              : rights && rights->state == MEMBER_STATE_SUSPENDED}};
-    values[163] = (DisplayValue){
-        "APPLICATION_REJECTED", DISPLAY_FLAG, {.flag = view->menu.member_removal == 1}};
-    values[164] = (DisplayValue){
-        "APPLICATION_REMOVED", DISPLAY_FLAG, {.flag = view->menu.member_removal == 2}};
-    values[165] =
-        (DisplayValue){"MEMBER_RETIRED", DISPLAY_FLAG, {.flag = view->menu.member_removal == 3}};
-    values[166] =
-        (DisplayValue){"MEMBER_DELETED", DISPLAY_FLAG, {.flag = view->menu.member_removal == 4}};
-    values[167] = (DisplayValue){"WIDE_MENU", DISPLAY_FLAG, {.flag = view->caps.width >= 79}};
-    values[168] =
-        (DisplayValue){"EDITOR_NUMBERS", DISPLAY_FLAG, {.flag = view->menu.editor_numbers}};
-    const DisplayActivityView *activity = row ? row->activity : NULL;
-    values[169] = (DisplayValue){"REPORT_TIMEZONE", DISPLAY_TEXT, {.text = list->timezone}};
-    values[170] =
-        (DisplayValue){"REPORT_EVENT", DISPLAY_NUMBER, {.number = activity ? activity->id : 0}};
-    values[171] = (DisplayValue){
-        "REPORT_CONNECTION", DISPLAY_NUMBER, {.number = activity ? activity->connection : 0}};
-    values[172] = (DisplayValue){
-        "REPORT_MEMBER", DISPLAY_NUMBER, {.number = activity ? activity->member : 0}};
-    values[173] = (DisplayValue){
-        "REPORT_SECONDS", DISPLAY_NUMBER, {.number = activity ? activity->seconds : 0}};
-    values[174] =
-        (DisplayValue){"REPORT_COUNT", DISPLAY_NUMBER, {.number = activity ? activity->count : 0}};
-    values[175] =
-        (DisplayValue){"REPORT_DATE", DISPLAY_TEXT, {.text = activity ? activity->date : NULL}};
-    values[176] =
-        (DisplayValue){"REPORT_LOGOUT", DISPLAY_TEXT, {.text = activity ? activity->logout : NULL}};
-    values[177] = (DisplayValue){
-        "REPORT_TRANSPORT", DISPLAY_TEXT, {.text = activity ? activity->transport : NULL}};
-    values[178] =
-        (DisplayValue){"REPORT_ONLINE", DISPLAY_FLAG, {.flag = activity && activity->online}};
-    values[179] = (DisplayValue){
-        "REPORT_IS_CONNECT", DISPLAY_FLAG, {.flag = activity && activity->event == 'C'}};
-    values[180] = (DisplayValue){
-        "REPORT_IS_LOGIN", DISPLAY_FLAG, {.flag = activity && activity->event == 'L'}};
-    values[181] = (DisplayValue){
-        "REPORT_IS_LOGOUT", DISPLAY_FLAG, {.flag = activity && activity->event == 'O'}};
-    values[182] = (DisplayValue){
-        "REPORT_IS_CRASH", DISPLAY_FLAG, {.flag = activity && activity->event == 'X'}};
-    values[183] = (DisplayValue){"SEQUENCE_AT", DISPLAY_NUMBER, {.number = reading->sequence_at}};
-    values[184] = (DisplayValue){"LIST_SIZE_LIMIT", DISPLAY_NUMBER, {.number = list->size_limit}};
-    values[185] =
-        (DisplayValue){"PREVIOUS_LOGIN", DISPLAY_TEXT, {.text = view->menu.previous_login}};
-    values[186] = (DisplayValue){"CURRENT_LOGIN", DISPLAY_TEXT, {.text = view->menu.current_login}};
-    values[187] = (DisplayValue){"HAS_UNREAD_MAIL", DISPLAY_FLAG, {.flag = view->menu.unread_mail}};
-    values[188] =
-        (DisplayValue){"DIRECTORY_PATH", DISPLAY_TEXT, {.text = view->menu.directory_path}};
-    values[189] =
-        (DisplayValue){"IS_DIRECTORY_INDEX", DISPLAY_FLAG, {.flag = view->menu.directory_index}};
-    values[190] =
-        (DisplayValue){"MANAGEMENT_LINE", DISPLAY_TEXT, {.text = view->menu.management_line}};
-    values[191] = (DisplayValue){
-        "MANAGEMENT_LINE_END", DISPLAY_FLAG, {.flag = view->menu.management_line_end}};
-    values[192] =
-        (DisplayValue){"DOWNLOAD_SEQUENCE", DISPLAY_NUMBER, {.number = row ? row->sequence : 0}};
-    values[193] = (DisplayValue){"UI_NAME", DISPLAY_TEXT, {.text = view->ui}};
-    values[194] = (DisplayValue){"UI_POLICY", DISPLAY_TEXT, {.text = view->menu.ui_policy}};
-    values[195] = (DisplayValue){"DEFAULT_UI", DISPLAY_TEXT, {.text = view->menu.default_ui}};
-    values[196] =
-        (DisplayValue){"CAN_MANAGE_MENU", DISPLAY_FLAG, {.flag = view->admin || view->sigop}};
-    values[197] = (DisplayValue){"CAN_CHOOSE_UI", DISPLAY_FLAG, {.flag = view->menu.ui_choice}};
-    values[198] =
-        (DisplayValue){"TITLE_EMPHASIS", DISPLAY_FLAG, {.flag = view->menu.title_emphasis}};
-    values[199] = (DisplayValue){"PROMPT_AREA", DISPLAY_TEXT, {.text = view->menu.prompt_area}};
-    values[200] = (DisplayValue){"PROMPT_USER", DISPLAY_TEXT, {.text = view->menu.prompt_user}};
-    values[201] = (DisplayValue){"HAS_PROMPT_USER",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->menu.prompt_user && *view->menu.prompt_user}};
-    values[202] =
-        (DisplayValue){"PROMPT_BOARD_ID", DISPLAY_NUMBER, {.number = view->menu.prompt_board_id}};
-    values[203] =
-        (DisplayValue){"PROMPT_BOARD_NAME", DISPLAY_TEXT, {.text = view->menu.prompt_board}};
-    values[204] = (DisplayValue){"HAS_PROMPT_BOARD",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->menu.prompt_board && *view->menu.prompt_board}};
-    values[205] = (DisplayValue){
-        "PROMPT_ARTICLE_ID", DISPLAY_NUMBER, {.number = view->menu.prompt_article_id}};
-    values[206] = (DisplayValue){"HAS_PROMPT_AREA",
-                                 DISPLAY_FLAG,
-                                 {.flag = view->menu.prompt_area && *view->menu.prompt_area}};
-    values[207] = (DisplayValue){"ARTICLE_ROOT_ID", DISPLAY_NUMBER, {.number = reading->root_id}};
-    values[208] =
-        (DisplayValue){"HAS_REPLY_PARENT", DISPLAY_FLAG, {.flag = row && row->parent != 0}};
-    values[209] = (DisplayValue){"SCAN_LABEL", DISPLAY_TEXT, {.text = reading->scan_label}};
-    values[210] = (DisplayValue){
-        "HAS_SCAN_LABEL", DISPLAY_FLAG, {.flag = reading->scan_label && *reading->scan_label}};
-    values[211] = (DisplayValue){"SCAN_INDEX_MODE", DISPLAY_FLAG, {.flag = reading->scan_index}};
-    values[212] =
-        (DisplayValue){"SCAN_FALLBACK_MODE", DISPLAY_FLAG, {.flag = reading->scan_fallback}};
-    values[213] =
-        (DisplayValue){"SESSION_SEQUENCE", DISPLAY_FLAG, {.flag = reading->session_sequence}};
-    values[214] = (DisplayValue){"SCAN_AUTOMATIC", DISPLAY_FLAG, {.flag = reading->automatic}};
-    values[215] = (DisplayValue){"TELEGRAM_TEXT", DISPLAY_TEXT, {.text = view->menu.telegram_text}};
-    values[216] = (DisplayValue){"LINE_EDITOR", DISPLAY_FLAG, {.flag = view->menu.line_editor}};
-    values[217] = (DisplayValue){"MENU_MODE", DISPLAY_TEXT, {.text = view->menu.menu_mode}};
-    values[218] = (DisplayValue){"PAGER_ENABLED", DISPLAY_FLAG, {.flag = view->menu.pager_enabled}};
-    values[219] =
-        (DisplayValue){"TERM_COLUMNS", DISPLAY_NUMBER, {.number = view->menu.term_columns}};
-    values[220] = (DisplayValue){"TERM_ROWS", DISPLAY_NUMBER, {.number = view->menu.term_rows}};
-    const ArticleAuditRow *audit = row ? row->audit : NULL;
-    values[221] =
-        (DisplayValue){"AUDIT_FILTER_BY_ACTOR", DISPLAY_FLAG, {.flag = list->audit_actor != 0}};
-    values[222] =
-        (DisplayValue){"AUDIT_FILTER_ACTOR", DISPLAY_NUMBER, {.number = list->audit_actor}};
-    values[223] =
-        (DisplayValue){"ROW_HAS_DATE", DISPLAY_FLAG, {.flag = row && row->date && *row->date}};
-    values[224] =
-        (DisplayValue){"AUDIT_ACTOR", DISPLAY_NUMBER, {.number = audit ? audit->actor : 0}};
-    values[225] =
-        (DisplayValue){"AUDIT_BOARD", DISPLAY_NUMBER, {.number = audit ? audit->board : 0}};
-    values[226] = (DisplayValue){"AUDIT_ON_BOARD", DISPLAY_FLAG, {.flag = audit && audit->board}};
-    values[227] = (DisplayValue){
-        "AUDIT_HIDE", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_HIDE}};
-    values[228] = (DisplayValue){
-        "AUDIT_RESTORE", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_RESTORE}};
-    values[229] = (DisplayValue){
-        "AUDIT_WITHDRAW", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_WITHDRAW}};
-    values[230] = (DisplayValue){
-        "AUDIT_RETITLE", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_RETITLE}};
-    values[231] = (DisplayValue){
-        "AUDIT_AUTHOR", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_AUTHOR}};
-    values[232] = (DisplayValue){"AUDIT_CHAT_KICK",
-                                 DISPLAY_FLAG,
-                                 {.flag = audit && audit->action == ARTICLE_AUDIT_CHAT_KICK}};
-    values[233] = (DisplayValue){
-        "AUDIT_SUSPEND", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_SUSPEND}};
-    values[234] = (DisplayValue){
-        "AUDIT_RESUME", DISPLAY_FLAG, {.flag = audit && audit->action == ARTICLE_AUDIT_RESUME}};
-    values[235] = (DisplayValue){"CHARSET_NAME", DISPLAY_TEXT, {.text = view->menu.charset_name}};
-    values[236] = (DisplayValue){"CHARSET_LIST", DISPLAY_TEXT, {.text = view->menu.charset_list}};
-    values[237] = (DisplayValue){"NOTICE_TEXT", DISPLAY_TEXT, {.text = view->menu.notice_text}};
-    values[238] =
-        (DisplayValue){"NOTICE_SECONDS", DISPLAY_NUMBER, {.number = view->menu.notice_seconds}};
-    values[239] =
-        (DisplayValue){"NOTICE_COUNT", DISPLAY_NUMBER, {.number = view->menu.notice_count}};
-    values[240] =
-        (DisplayValue){"UNREAD_BOARDS", DISPLAY_NUMBER, {.number = view->menu.unread_boards}};
-    values[241] =
-        (DisplayValue){"DRAFT_REVISION", DISPLAY_NUMBER, {.number = view->menu.draft_revision}};
-    const BoardPolicySettings *options = view->menu.board_options;
-    values[242] = (DisplayValue){"BOARD_MENU", DISPLAY_FLAG, {.flag = options ? options->menu : 0}};
-    values[243] =
-        (DisplayValue){"BOARD_ORDER", DISPLAY_NUMBER, {.number = options ? options->order : 0}};
-    values[244] = (DisplayValue){
-        "BOARD_MAX_ARTICLES", DISPLAY_NUMBER, {.number = options ? options->max_articles : 0}};
-    values[245] = (DisplayValue){
-        "BOARD_MAX_BYTES", DISPLAY_NUMBER, {.number = options ? options->max_bytes : 0}};
-    values[246] = (DisplayValue){
-        "BOARD_LOG_KEEP", DISPLAY_NUMBER, {.number = options ? options->log_keep : 0}};
-    values[247] = (DisplayValue){
-        "BOARD_PASSWORD_SET", DISPLAY_FLAG, {.flag = options ? options->password_set : 0}};
-    values[248] = (DisplayValue){"AUTO_ID", DISPLAY_FLAG, {.flag = view->automatic_id}};
-    values[249] =
-        (DisplayValue){"REGISTRATION_CLOSED", DISPLAY_FLAG, {.flag = view->registration_closed}};
-    values[250] = (DisplayValue){"ISSUED_ID", DISPLAY_TEXT, {.text = view->menu.issued_id}};
-    for (size_t i = 0; i < sizeof(net_number_fields) / sizeof(net_number_fields[0]); i++) {
-        const unsigned char *numbers = view->menu.net_numbers;
-        values[NET_FIELD_START + i] =
-            (DisplayValue){net_number_fields[i].name,
-                           DISPLAY_NUMBER,
-                           {.number = numbers ? numbers[net_number_fields[i].command] : 0}};
-    }
-}
-
 void display_resources_free(DisplayResources *catalog) {
     if (!catalog)
         return;
@@ -1489,15 +1015,16 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
 static int store_template(DisplayResources *catalog, DisplayResource *item, const char *root,
                           const char *relative, const char *bytes, size_t length, unsigned line,
                           int message, DisplayScreen screen) {
-    DisplayValue schema[FIELD_COUNT];
-    fields(&(DisplayContext){0}, schema);
+    DisplayValue schema[DISPLAY_FIELD_COUNT];
+    display_fields(&(DisplayContext){0}, schema);
     DisplayError error;
     const char *required =
         (screen == DISPLAY_GUIDE_REG_ACTIVE || screen == DISPLAY_GUIDE_REG_PENDING ||
          screen == DISPLAY_GUIDE_REG_RESERVED)
             ? "ISSUED_ID"
             : NULL;
-    if (!display_template_validate_required(bytes, length, schema, FIELD_COUNT, required, &error))
+    if (!display_template_validate_required(bytes, length, schema, DISPLAY_FIELD_COUNT, required,
+                                            &error))
         return resource_error(root, relative, line + error.line - 1, error.message);
     size_t size = length + 1 + (size_t)message;
     if (size > MAX_CATALOG_BYTES - catalog->bytes)
@@ -1556,9 +1083,18 @@ static int valid_panel(const char *root, const char *path, const char *data, siz
     return 1;
 }
 
-static int load_resource(DisplayResources *catalog, const char *root, const char *directory,
-                         size_t layer, size_t ui, size_t lang, DisplayScreen screen, int stock_only,
+typedef struct {
+    const char *root;
+    size_t layer, ui;
+    int stock_only;
+} ResourceSource;
+
+static int load_resource(DisplayResources *catalog, const ResourceSource *source,
+                         const char *directory, size_t lang, DisplayScreen screen,
                          const char *catalog_file) {
+    const char *root = source->root;
+    size_t layer = source->layer, ui = source->ui;
+    int stock_only = source->stock_only;
     int messages = files[screen] == NULL;
     char relative[128], bytes[DISPLAY_SOURCE_MAX + 1];
     int n = snprintf(relative, sizeof(relative), "%s/%s/%s", directory,
@@ -1688,17 +1224,264 @@ static int shared_area_prompt(DisplayScreen screen) {
            screen == DISPLAY_ID_PROMPT;
 }
 
+static int stock_ktbbs(DisplayScreen screen) {
+    return screen == DISPLAY_KT_ARTICLE_COUNT || shared_area_prompt(screen) ||
+           screen == DISPLAY_UI_HELP_DETAILS ||
+           (screen >= DISPLAY_PANEL_KT_MAIN && screen <= DISPLAY_PANEL_KT_CHAT) ||
+           (screen >= DISPLAY_KT_ARTICLE_BOARD && screen <= DISPLAY_KT_FILE_NEWS) ||
+           screen == DISPLAY_DIALOG_NEWS_DATE || screen == DISPLAY_DIALOG_MAIL_TO ||
+           screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_WITHDRAW_CONFIRM ||
+           screen == DISPLAY_EDITOR_TITLE_CONFIRM || screen == DISPLAY_EDITOR_BODY_PROMPT ||
+           screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_DIALOG_NEWS_CONTINUE ||
+           screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_KT_ENTER_PROMPT ||
+           screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_KT_ENTER_MENU ||
+           screen == DISPLAY_EXTENSIONS_MENU || screen == DISPLAY_NEWS_MENU ||
+           screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_KT_TITLE_CHOICE ||
+           screen == DISPLAY_KT_TRANSFER_DIRECTION || screen == DISPLAY_KT_DATE_FORMAT ||
+           screen == DISPLAY_KT_FILE_DATE_REQUIRED || screen == DISPLAY_KT_MAIL_END ||
+           screen == DISPLAY_KT_ARTICLE_END || screen == DISPLAY_KT_FIRST_ARTICLE ||
+           screen == DISPLAY_KT_MAIL_SCOPE_HELP;
+}
+
+static int stock_big_model(DisplayScreen screen) {
+    return shared_area_prompt(screen) || screen == DISPLAY_PANEL_BIG_MAIN ||
+           screen == DISPLAY_PANEL_BIG_SETTINGS || screen == DISPLAY_UI_HELP_DETAILS ||
+           screen == DISPLAY_BIG_MAIN_GUIDE || screen == DISPLAY_BIG_SETTINGS_GUIDE ||
+           screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_BOARD_LIST ||
+           screen == DISPLAY_BOARD_MENU || screen == DISPLAY_READER_MENU ||
+           screen == DISPLAY_NEWS_MENU || screen == DISPLAY_MAIL_MENU ||
+           screen == DISPLAY_FILES_MENU || screen == DISPLAY_CHAT_MENU ||
+           screen == DISPLAY_GAMES_MENU || screen == DISPLAY_BIG_TELEGRAM_RECIPIENT ||
+           screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_AUTH_PASSWORD_CURRENT ||
+           screen == DISPLAY_AUTH_PASSWORD_NEW || screen == DISPLAY_AUTH_PASSWORD_CONFIRM ||
+           screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED || screen == DISPLAY_DIALOG_NEWS_DATE ||
+           screen == DISPLAY_BIG_TELEGRAM_LIMIT || screen == DISPLAY_BIG_SCAN_DEFAULT ||
+           screen == DISPLAY_BIG_SCAN_EMPTY || screen == DISPLAY_BIG_READ_FIRST ||
+           screen == DISPLAY_BIG_READ_LAST || screen == DISPLAY_BIG_LIST_END ||
+           screen == DISPLAY_SUBSCRIPTION_ROW || screen == DISPLAY_PEERS_HEADING ||
+           screen == DISPLAY_PEER_ROW || screen == DISPLAY_PEERS_FOOTER ||
+           screen == DISPLAY_EXTENSIONS_MENU;
+}
+
+static int stock_mmm(DisplayScreen screen) {
+    return panel_definition(screen) || screen == DISPLAY_MMM_SELECTOR_KEY ||
+           screen == DISPLAY_MMM_SETTINGS_HELP || screen == DISPLAY_TALK_MENU ||
+           screen == DISPLAY_ARTICLE_INDEX_MENU || screen == DISPLAY_READER_MENU ||
+           screen == DISPLAY_NEWS_MENU;
+}
+
+static int stock_mash(DisplayScreen screen) {
+    return screen == DISPLAY_MASH_COMMAND_LIST || screen == DISPLAY_MAIN_MENU ||
+           screen == DISPLAY_BOARD_LIST || screen == DISPLAY_BOARD_MENU ||
+           screen == DISPLAY_ARTICLE_INDEX_MENU || screen == DISPLAY_READER_MENU ||
+           screen == DISPLAY_MAIL_MENU || screen == DISPLAY_FILES_MENU ||
+           screen == DISPLAY_CHAT_MENU || screen == DISPLAY_SETTINGS_MENU ||
+           screen == DISPLAY_GAMES_MENU || screen == DISPLAY_MASH_ONLINE_MENU ||
+           screen == DISPLAY_MASH_ONLINE_PROMPT || screen == DISPLAY_NEWS_MENU;
+}
+
+static int stock_rtbbs(DisplayScreen screen) {
+    return screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_EDITOR_NEXT_LINE ||
+           screen == DISPLAY_RTBBS_HELP_UNKNOWN || screen == DISPLAY_HELP_INDEX ||
+           screen == DISPLAY_HELP_SIGOP ||
+           (screen >= DISPLAY_HELP_READ && screen <= DISPLAY_HELP_EDITOR) ||
+           (screen >= DISPLAY_HELP_ADMIN_CONNECTIONS && screen <= DISPLAY_HELP_ADMIN_STORAGE) ||
+           screen == DISPLAY_VAULT_SETTINGS || screen == DISPLAY_VAULT_OPTIONS ||
+           screen == DISPLAY_ADMIN_CONTROL_RESULT ||
+           (screen >= DISPLAY_BOARD_OPTIONS_SAVED && screen <= DISPLAY_BOARD_TREE_DELETED) ||
+           (screen >= DISPLAY_RTBBS_MEMBER_RIGHTS && screen <= DISPLAY_RTBBS_MEMBER_REMOVED) ||
+           (screen >= DISPLAY_RTBBS_APPLICATION_DETAIL && screen <= DISPLAY_RTBBS_BOARD_OPTIONS) ||
+           screen == DISPLAY_SCAN_CONTINUE || screen == DISPLAY_MAIL_SCAN_END ||
+           (screen >= DISPLAY_VAULT_AUDIT_HEADING && screen <= DISPLAY_VAULT_AUDIT_FOOTER) ||
+           (screen >= DISPLAY_EDIT_ARTICLE_HEADER && screen <= DISPLAY_DIALOG_PAGE_ROWS) ||
+           (screen >= DISPLAY_RTBBS_APPLICATIONS_HEADING &&
+            screen <= DISPLAY_RTBBS_APPLICATIONS_FOOTER) ||
+           screen == DISPLAY_RTBBS_MAIL_DATE || screen == DISPLAY_READER_MORE ||
+           (screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
+           (screen >= DISPLAY_RT_CHAT_RECEIVE && screen <= DISPLAY_RT_EDITOR_EXISTING_LINE) ||
+           screen == DISPLAY_ONLINE_ROW || screen == DISPLAY_ONLINE_END ||
+           screen == DISPLAY_RUNTIME_VERSION || screen == DISPLAY_CHAT_PROMPT ||
+           (screen >= DISPLAY_TALK_SELECT && screen <= DISPLAY_TALK_OPEN) ||
+           screen == DISPLAY_REGISTER_FIELD || screen == DISPLAY_RT_SETTINGS_SUMMARY ||
+           (screen >= DISPLAY_RT_CHECK_MANUAL && screen <= DISPLAY_RT_VCATEGORIES_HINT) ||
+           (screen >= DISPLAY_RT_INPUT_LOCATION && screen <= DISPLAY_RT_PREVIEW_END_TEXT) ||
+           screen == DISPLAY_EDITOR_BODY_PROMPT || screen == DISPLAY_AUTH_APPLICATION_CONFIRM ||
+           screen == DISPLAY_AUTH_APPLICATION_REVIEW || screen == DISPLAY_CHAT_EXIT ||
+           screen == DISPLAY_CHAT_MENU || screen == DISPLAY_EDITOR_RECEIVE_COMPLETE ||
+           screen == DISPLAY_EDITOR_SEARCH_PROMPT || screen == DISPLAY_RTBBS_MAIL_CLOSED ||
+           screen == DISPLAY_TALK_END || screen == DISPLAY_TALK_OUTSIDE_END ||
+           (screen >= DISPLAY_PROFILE_FIELD_INPUT && screen <= DISPLAY_PROFILE_FIELD_ROW) ||
+           screen == DISPLAY_AUTH_PASSWORD_PROMPT || screen == DISPLAY_FILE_ACTION ||
+           screen == DISPLAY_FILE_DESCRIPTION || screen == DISPLAY_FILE_DELETE ||
+           screen == DISPLAY_FILE_BATCH_MENU || screen == DISPLAY_BATCH_FILE_ID ||
+           screen == DISPLAY_BATCH_MATCH || screen == DISPLAY_BATCH_CLEAR ||
+           screen == DISPLAY_BATCH_COPY || screen == DISPLAY_VAULT_DATE ||
+           screen == DISPLAY_VAULT_DOWNLOAD || screen == DISPLAY_VAULT_UPLOAD ||
+           screen == DISPLAY_TRANSFER_PROTOCOL || screen == DISPLAY_TRANSFER_FILENAME ||
+           screen == DISPLAY_TRANSFER_SIZE || screen == DISPLAY_VAULT_PROMPT ||
+           screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_GATHER_MORE ||
+           screen == DISPLAY_GATHER_PROMPT || screen == DISPLAY_FILE_BOARD_GUIDE_EDIT ||
+           screen == DISPLAY_BATCH_STATUS || screen == DISPLAY_BATCH_STATUS_ROW ||
+           screen == DISPLAY_TRANSFER_BATCH_ERROR || screen == DISPLAY_TRANSFER_BATCH_COMPLETE ||
+           screen == DISPLAY_VAULT_UPDATED ||
+           (screen >= DISPLAY_RTBBS_FILE_COPIED && screen <= DISPLAY_RT_MENU_SIGOP_HINT) ||
+           (screen >= DISPLAY_DOWNLOAD_HISTORY_HEADING && screen <= DISPLAY_DOWNLOAD_FOOTER) ||
+           (screen >= DISPLAY_ACTIVITY_LOG_HEADING && screen <= DISPLAY_ACTIVITY_STATS) ||
+           screen == DISPLAY_BOARD_HISTORY_HEADING || screen == DISPLAY_BOARD_HISTORY_ROW ||
+           screen == DISPLAY_EDITOR_CONFIRM_PROMPT || screen == DISPLAY_EDITOR_CLEAR_BUFFER ||
+           screen == DISPLAY_EDITOR_RECEIVE_QUIET || screen == DISPLAY_EDITOR_RECEIVE_EDIT ||
+           screen == DISPLAY_EDITOR_SEARCH_MATCHES || screen == DISPLAY_BOARD_HISTORY_FOOTER ||
+           screen == DISPLAY_EDITOR_MODE_LINE || screen == DISPLAY_EDITOR_MODE_BETA ||
+           screen == DISPLAY_EDITOR_NUMBERING || screen == DISPLAY_EDITOR_MEMO_PROMPT ||
+           screen == DISPLAY_EDITOR_RETRY_CONFIRM || screen == DISPLAY_RTBBS_MAIL_ATTACHED;
+}
+
+static int stock_erika_k(DisplayScreen screen) {
+    return screen == DISPLAY_ERIKA_BOARD_SELECTED || screen == DISPLAY_ERIKA_SCAN_ROW ||
+           screen == DISPLAY_ACTIVITY_TABLE_ROW || screen == DISPLAY_ERIKA_PREVIOUS_ACCESS ||
+           screen == DISPLAY_ERIKA_INCOMING_TELEGRAM ||
+           screen == DISPLAY_HEADING_ERIKA_K_ACCESS_LOG || screen == DISPLAY_MAIN_MENU ||
+           screen == DISPLAY_APPEND_PROMPT || screen == DISPLAY_ARTICLE_INDEX_MENU ||
+           screen == DISPLAY_ARTICLE_INDEX_PROMPT || screen == DISPLAY_AUTH_PASSWORD_CONFIRM ||
+           screen == DISPLAY_AUTH_PASSWORD_CURRENT || screen == DISPLAY_AUTH_PASSWORD_NEW ||
+           screen == DISPLAY_AUTH_PASSWORD_PROMPT || screen == DISPLAY_BOARD_AREA_PROMPT ||
+           screen == DISPLAY_BOARD_LIST || screen == DISPLAY_BOARD_MENU ||
+           screen == DISPLAY_BOARD_SELECT_PROMPT || screen == DISPLAY_CHAT_MENU ||
+           screen == DISPLAY_CHAT_PROMPT || screen == DISPLAY_CHAT_ROOM_MENU ||
+           screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_DELETE_CONFIRM ||
+           screen == DISPLAY_DIALOG_CHAT_ROOM || screen == DISPLAY_DIALOG_MAIL_TO ||
+           screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_EDITOR_BODY_PROMPT ||
+           screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_EDITOR_PROMPT ||
+           screen == DISPLAY_EDITOR_TITLE_PROMPT || screen == DISPLAY_FILES_MENU ||
+           screen == DISPLAY_GAMES_MENU || screen == DISPLAY_GAME_PROMPT ||
+           screen == DISPLAY_ID_PROMPT || screen == DISPLAY_MAIL_MENU ||
+           screen == DISPLAY_MAIL_PROMPT || screen == DISPLAY_MAIN_PROMPT ||
+           screen == DISPLAY_MANAGE_PROMPT || screen == DISPLAY_READER_MENU ||
+           screen == DISPLAY_READER_PROMPT || screen == DISPLAY_REGISTER_ID_PROMPT ||
+           screen == DISPLAY_REGISTRATION_HINT || screen == DISPLAY_SETTINGS_MENU ||
+           screen == DISPLAY_SETTINGS_PROMPT || screen == DISPLAY_SIGN_IN_MENU ||
+           screen == DISPLAY_TELEGRAM_MENU || screen == DISPLAY_TELEGRAM_PROMPT ||
+           screen == DISPLAY_UI_HELP_DETAILS || screen == DISPLAY_VAULT_PROMPT;
+}
+
+static int stock_wwiv(DisplayScreen screen) {
+    return screen == DISPLAY_ACTIVITY_TABLE_ROW || screen == DISPLAY_ARTICLE_BODY_HEADER ||
+           screen == DISPLAY_WWIV_BATCH_ROW || screen == DISPLAY_WWIV_BATCH_TOTAL ||
+           screen == DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
+           screen == DISPLAY_WWIV_TIME_LEFT || screen == DISPLAY_MAIN_MENU ||
+           screen == DISPLAY_MAIN_PROMPT || screen == DISPLAY_VAULT_PROMPT ||
+           screen == DISPLAY_AUTH_PASSWORD_CONFIRM || screen == DISPLAY_AUTH_PASSWORD_CURRENT ||
+           screen == DISPLAY_AUTH_PASSWORD_NEW || screen == DISPLAY_CHAT_MENU ||
+           screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_DIALOG_MAIL_TO ||
+           screen == DISPLAY_DIALOG_NEWS_DATE || screen == DISPLAY_EDITOR_BODY_PROMPT ||
+           screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_EDITOR_PROMPT ||
+           screen == DISPLAY_FILES_MENU || screen == DISPLAY_FILE_BATCH_MENU ||
+           screen == DISPLAY_FILE_BATCH_PROMPT || screen == DISPLAY_FILE_ID_PROMPT ||
+           screen == DISPLAY_GAMES_MENU || screen == DISPLAY_ID_PROMPT ||
+           screen == DISPLAY_MAIL_MENU || screen == DISPLAY_MAIL_PROMPT ||
+           screen == DISPLAY_PROTOCOL_CHOICES || screen == DISPLAY_PROTOCOL_PROMPT ||
+           screen == DISPLAY_READER_MENU || screen == DISPLAY_READER_MORE ||
+           screen == DISPLAY_READER_PROMPT || screen == DISPLAY_READ_START_PROMPT ||
+           screen == DISPLAY_SETTINGS_MENU || screen == DISPLAY_SIGN_IN_MENU ||
+           screen == DISPLAY_XMODEM_UPLOAD_HINT;
+}
+
+static int stock_wani_bbs(DisplayScreen screen) {
+    return screen == DISPLAY_EDITOR_CANCEL_PROMPT || screen == DISPLAY_EDITOR_PROMPT ||
+           screen == DISPLAY_ID_PROMPT ||
+           (screen >= DISPLAY_WANI_SIGNATURE_INSERT_FAILED &&
+            screen <= DISPLAY_WANI_SIGNATURE_MANUAL) ||
+           (screen >= DISPLAY_AUTH_PASSWORD_CURRENT && screen <= DISPLAY_AUTH_PASSWORD_CONFIRM) ||
+           screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
+           screen == DISPLAY_AUTH_PASSWORD_CHANGED ||
+           (screen >= DISPLAY_ARTICLE_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
+           screen == DISPLAY_READER_HEADING ||
+           (screen >= DISPLAY_WANI_TOPIC_HEADING && screen <= DISPLAY_WANI_TOPIC_NUMBER) ||
+           (screen >= DISPLAY_WANI_INDEX_END && screen <= DISPLAY_WANI_MANAGE_FAILED) ||
+           (screen >= DISPLAY_WANI_SEQUENCE_POSITION &&
+            screen <= DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
+           screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_MAIN_MENU ||
+           screen == DISPLAY_BOARD_LIST || screen == DISPLAY_FILES_MENU ||
+           screen == DISPLAY_MAIL_MENU || screen == DISPLAY_SETTINGS_MENU ||
+           screen == DISPLAY_CHAT_MENU || screen == DISPLAY_GAMES_MENU ||
+           screen == DISPLAY_WANI_TRAVERSAL_HELP || screen == DISPLAY_WANI_TOPIC_HELP ||
+           screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_BOARD_MENU;
+}
+
+static int stock_net_cock(DisplayScreen screen) {
+    return screen == DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD ||
+           screen == DISPLAY_HEADING_NET_COCK_INBOX ||
+           screen == DISPLAY_HEADING_NET_COCK_SENT_MAIL ||
+           (screen >= DISPLAY_NET_EMPTY_PEERS && screen <= DISPLAY_ID_PROMPT) ||
+           screen == DISPLAY_NET_TOPIC_ROW || screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
+           (screen >= DISPLAY_AUTH_PASSWORD_CURRENT && screen <= DISPLAY_AUTH_PASSWORD_CONFIRM) ||
+           screen == DISPLAY_NET_LOGIN_DETAIL ||
+           (screen >= DISPLAY_NET_SCAN_BOARD && screen <= DISPLAY_NET_EXTENSIONS) ||
+           screen == DISPLAY_EDITOR_CONFIRM_PROMPT || screen == DISPLAY_EDITOR_PROMPT ||
+           screen == DISPLAY_EDITOR_BODY_PROMPT || screen == DISPLAY_EDIT_ARTICLE_TITLE ||
+           screen == DISPLAY_DIALOG_MAIL_TO || screen == DISPLAY_FILE_DESCRIPTION ||
+           screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_FILE_BATCH_PROMPT ||
+           screen == DISPLAY_READER_PROMPT || screen == DISPLAY_MAIL_PROMPT ||
+           screen == DISPLAY_VAULT_PROMPT || screen == DISPLAY_CHAT_PROMPT ||
+           screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_BATCH_STATUS ||
+           screen == DISPLAY_BATCH_STATUS_ROW || screen == DISPLAY_READER_HEADING ||
+           screen == DISPLAY_SUBSCRIPTION_ROW || screen == DISPLAY_BOARD_LIST_HEADING ||
+           screen == DISPLAY_BOARD_LIST_ROW ||
+           (screen >= DISPLAY_ARTICLE_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
+           screen == DISPLAY_NET_COMMAND_HELP || screen == DISPLAY_MAIN_MENU ||
+           screen == DISPLAY_NET_BOARDS_CATEGORY || screen == DISPLAY_NET_MAIL_CATEGORY ||
+           screen == DISPLAY_NET_CHAT_CATEGORY || screen == DISPLAY_NET_REGISTRATION_CATEGORY ||
+           screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_BOARD_LIST ||
+           screen == DISPLAY_READER_MENU || screen == DISPLAY_MAIL_MENU ||
+           screen == DISPLAY_FILES_MENU || screen == DISPLAY_CHAT_MENU ||
+           screen == DISPLAY_GAMES_MENU || screen == DISPLAY_SETTINGS_MENU ||
+           screen == DISPLAY_FILE_BATCH_MENU || screen == DISPLAY_EDITOR_CONFIRM;
+}
+
+static int stock_vs(DisplayScreen screen) {
+    return (screen >= DISPLAY_VS_SCAN_TARGET_ROW && screen <= DISPLAY_VS_BATCH_FILE) ||
+           screen == DISPLAY_ARTICLE_BODY_HEADER || screen == DISPLAY_VS_SCAN_START ||
+           screen == DISPLAY_VS_NEWS_ORDER || screen == DISPLAY_BOARD_AREA_PROMPT ||
+           screen == DISPLAY_BOARD_SELECT_PROMPT || screen == DISPLAY_CHAT_PROMPT ||
+           screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_EDITOR_CONFIRM_PROMPT ||
+           screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_FILE_BATCH_PROMPT ||
+           screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_ID_PROMPT ||
+           screen == DISPLAY_MAIL_PROMPT || screen == DISPLAY_MAIN_PROMPT ||
+           screen == DISPLAY_MANAGE_PROMPT || screen == DISPLAY_READER_PROMPT ||
+           screen == DISPLAY_READ_START_PROMPT || screen == DISPLAY_UI_HELP_DETAILS ||
+           screen == DISPLAY_VAULT_PROMPT || screen == DISPLAY_VS_DIRECT_PROMPT ||
+           screen == DISPLAY_VS_FINDER_PROMPT || screen == DISPLAY_VS_NEWS_PROMPT ||
+           screen == DISPLAY_VS_POINTER_DATE_PROMPT || screen == DISPLAY_VS_POINTER_PROMPT ||
+           screen == DISPLAY_VS_POST_BOARD_PROMPT || screen == DISPLAY_VS_POST_PARENT_PROMPT ||
+           screen == DISPLAY_VS_PREFERENCES_PROMPT || screen == DISPLAY_VS_USER_PROMPT ||
+           screen == DISPLAY_MAIN_MENU || screen == DISPLAY_BOARD_LIST ||
+           screen == DISPLAY_BOARD_MENU || screen == DISPLAY_READER_MENU ||
+           screen == DISPLAY_MAIL_MENU || screen == DISPLAY_FILES_MENU ||
+           screen == DISPLAY_CHAT_MENU || screen == DISPLAY_GAMES_MENU ||
+           screen == DISPLAY_SETTINGS_MENU || screen == DISPLAY_EDITOR_HELP ||
+           screen == DISPLAY_EDITOR_CONFIRM || screen == DISPLAY_VS_NEWS_MENU ||
+           screen == DISPLAY_VS_POINTER || screen == DISPLAY_VS_POINTER_DATE ||
+           screen == DISPLAY_VS_DIRECT_MENU || screen == DISPLAY_VS_DIRECT_HELP ||
+           screen == DISPLAY_VS_BOARD_PREFS || screen == DISPLAY_VS_FILE_FINDER ||
+           screen == DISPLAY_FILE_BATCH_MENU;
+}
+
+/* These rules restrict the automatic stock catalog only. Configured
+ * directories can supply any known screen, including a UI-specific override. */
 static int stock_menu(const char *ui, DisplayScreen screen) {
     if (!strcmp(ui, "common") &&
         (screen == DISPLAY_ACTIVITY_LOG_HEADING || screen == DISPLAY_ACTIVITY_LOG_ROW ||
          screen == DISPLAY_ACTIVITY_STATS || screen == DISPLAY_ACTIVITY_FOOTER ||
-         screen == DISPLAY_GUIDE_RT_HISTORY_EMPTY))
+         screen == DISPLAY_GUIDE_RT_HISTORY_EMPTY)) {
         return 1;
-    if (screen == DISPLAY_MANAGE_RESULT)
+    }
+    if (screen == DISPLAY_MANAGE_RESULT) {
         return !strcmp(ui, "common") || !strcmp(ui, "wani-bbs");
-    if (screen <= DISPLAY_SYSINFO)
+    }
+    if (screen <= DISPLAY_SYSINFO) {
         return !strcmp(ui, "common");
-    if (!strcmp(ui, "common"))
+    }
+    if (!strcmp(ui, "common")) {
         return (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED &&
                 screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE) ||
                screen == DISPLAY_PANEL_MANAGEMENT ||
@@ -1706,257 +1489,116 @@ static int stock_menu(const char *ui, DisplayScreen screen) {
                screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_AUTH_PASSWORD_PROMPT ||
                (screen >= DISPLAY_UI_HINT && screen <= DISPLAY_LN_VAULT) ||
                screen == DISPLAY_TALK_MENU || screen == DISPLAY_BOARD_LIST_FOOTER;
-    if (!strcmp(ui, "ktbbs"))
-        return screen == DISPLAY_KT_ARTICLE_COUNT || shared_area_prompt(screen) ||
-               screen == DISPLAY_UI_HELP_DETAILS ||
-               (screen >= DISPLAY_PANEL_KT_MAIN && screen <= DISPLAY_PANEL_KT_CHAT) ||
-               (screen >= DISPLAY_KT_ARTICLE_BOARD && screen <= DISPLAY_KT_FILE_NEWS) ||
-               screen == DISPLAY_DIALOG_NEWS_DATE || screen == DISPLAY_DIALOG_MAIL_TO ||
-               screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_WITHDRAW_CONFIRM ||
-               screen == DISPLAY_EDITOR_TITLE_CONFIRM || screen == DISPLAY_EDITOR_BODY_PROMPT ||
-               screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_DIALOG_NEWS_CONTINUE ||
-               screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_KT_ENTER_PROMPT ||
-               screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_KT_ENTER_MENU ||
-               screen == DISPLAY_EXTENSIONS_MENU || screen == DISPLAY_NEWS_MENU ||
-               screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_KT_TITLE_CHOICE ||
-               screen == DISPLAY_KT_TRANSFER_DIRECTION || screen == DISPLAY_KT_DATE_FORMAT ||
-               screen == DISPLAY_KT_FILE_DATE_REQUIRED || screen == DISPLAY_KT_MAIL_END ||
-               screen == DISPLAY_KT_ARTICLE_END || screen == DISPLAY_KT_FIRST_ARTICLE ||
-               screen == DISPLAY_KT_MAIL_SCOPE_HELP;
-    if (!strcmp(ui, "big-model"))
-        return shared_area_prompt(screen) || screen == DISPLAY_PANEL_BIG_MAIN ||
-               screen == DISPLAY_PANEL_BIG_SETTINGS || screen == DISPLAY_UI_HELP_DETAILS ||
-               screen == DISPLAY_BIG_MAIN_GUIDE || screen == DISPLAY_BIG_SETTINGS_GUIDE ||
-               screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_BOARD_LIST ||
-               screen == DISPLAY_BOARD_MENU || screen == DISPLAY_READER_MENU ||
-               screen == DISPLAY_NEWS_MENU || screen == DISPLAY_MAIL_MENU ||
-               screen == DISPLAY_FILES_MENU || screen == DISPLAY_CHAT_MENU ||
-               screen == DISPLAY_GAMES_MENU || screen == DISPLAY_BIG_TELEGRAM_RECIPIENT ||
-               screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_AUTH_PASSWORD_CURRENT ||
-               screen == DISPLAY_AUTH_PASSWORD_NEW || screen == DISPLAY_AUTH_PASSWORD_CONFIRM ||
-               screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
-               screen == DISPLAY_DIALOG_NEWS_DATE || screen == DISPLAY_BIG_TELEGRAM_LIMIT ||
-               screen == DISPLAY_BIG_SCAN_DEFAULT || screen == DISPLAY_BIG_SCAN_EMPTY ||
-               screen == DISPLAY_BIG_READ_FIRST || screen == DISPLAY_BIG_READ_LAST ||
-               screen == DISPLAY_BIG_LIST_END || screen == DISPLAY_SUBSCRIPTION_ROW ||
-               screen == DISPLAY_PEERS_HEADING || screen == DISPLAY_PEER_ROW ||
-               screen == DISPLAY_PEERS_FOOTER || screen == DISPLAY_EXTENSIONS_MENU;
-    if (!strcmp(ui, "mmm"))
-        return panel_definition(screen) || screen == DISPLAY_MMM_SELECTOR_KEY ||
-               screen == DISPLAY_MMM_SETTINGS_HELP || screen == DISPLAY_TALK_MENU ||
-               screen == DISPLAY_ARTICLE_INDEX_MENU || screen == DISPLAY_READER_MENU ||
-               screen == DISPLAY_NEWS_MENU;
-    if (!strcmp(ui, "mash"))
-        return screen == DISPLAY_MASH_COMMAND_LIST || screen == DISPLAY_MAIN_MENU ||
-               screen == DISPLAY_BOARD_LIST || screen == DISPLAY_BOARD_MENU ||
-               screen == DISPLAY_ARTICLE_INDEX_MENU || screen == DISPLAY_READER_MENU ||
-               screen == DISPLAY_MAIL_MENU || screen == DISPLAY_FILES_MENU ||
-               screen == DISPLAY_CHAT_MENU || screen == DISPLAY_SETTINGS_MENU ||
-               screen == DISPLAY_GAMES_MENU || screen == DISPLAY_MASH_ONLINE_MENU ||
-               screen == DISPLAY_MASH_ONLINE_PROMPT || screen == DISPLAY_NEWS_MENU;
-    if (!strcmp(ui, "rtbbs"))
-        return screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_EDITOR_NEXT_LINE ||
-               screen == DISPLAY_RTBBS_HELP_UNKNOWN || screen == DISPLAY_HELP_INDEX ||
-               screen == DISPLAY_HELP_SIGOP ||
-               (screen >= DISPLAY_HELP_READ && screen <= DISPLAY_HELP_EDITOR) ||
-               (screen >= DISPLAY_HELP_ADMIN_CONNECTIONS && screen <= DISPLAY_HELP_ADMIN_STORAGE) ||
-               screen == DISPLAY_VAULT_SETTINGS || screen == DISPLAY_VAULT_OPTIONS ||
-               screen == DISPLAY_ADMIN_CONTROL_RESULT ||
-               (screen >= DISPLAY_BOARD_OPTIONS_SAVED && screen <= DISPLAY_BOARD_TREE_DELETED) ||
-               (screen >= DISPLAY_RTBBS_MEMBER_RIGHTS && screen <= DISPLAY_RTBBS_MEMBER_REMOVED) ||
-               (screen >= DISPLAY_RTBBS_APPLICATION_DETAIL &&
-                screen <= DISPLAY_RTBBS_BOARD_OPTIONS) ||
-               screen == DISPLAY_SCAN_CONTINUE || screen == DISPLAY_MAIL_SCAN_END ||
-               (screen >= DISPLAY_VAULT_AUDIT_HEADING && screen <= DISPLAY_VAULT_AUDIT_FOOTER) ||
-               (screen >= DISPLAY_EDIT_ARTICLE_HEADER && screen <= DISPLAY_DIALOG_PAGE_ROWS) ||
-               (screen >= DISPLAY_RTBBS_APPLICATIONS_HEADING &&
-                screen <= DISPLAY_RTBBS_APPLICATIONS_FOOTER) ||
-               screen == DISPLAY_RTBBS_MAIL_DATE || screen == DISPLAY_READER_MORE ||
-               (screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
-               (screen >= DISPLAY_RT_CHAT_RECEIVE && screen <= DISPLAY_RT_EDITOR_EXISTING_LINE) ||
-               screen == DISPLAY_ONLINE_ROW || screen == DISPLAY_ONLINE_END ||
-               screen == DISPLAY_RUNTIME_VERSION || screen == DISPLAY_CHAT_PROMPT ||
-               (screen >= DISPLAY_TALK_SELECT && screen <= DISPLAY_TALK_OPEN) ||
-               screen == DISPLAY_REGISTER_FIELD || screen == DISPLAY_RT_SETTINGS_SUMMARY ||
-               (screen >= DISPLAY_RT_CHECK_MANUAL && screen <= DISPLAY_RT_VCATEGORIES_HINT) ||
-               (screen >= DISPLAY_RT_INPUT_LOCATION && screen <= DISPLAY_RT_PREVIEW_END_TEXT) ||
-               screen == DISPLAY_EDITOR_BODY_PROMPT || screen == DISPLAY_AUTH_APPLICATION_CONFIRM ||
-               screen == DISPLAY_AUTH_APPLICATION_REVIEW || screen == DISPLAY_CHAT_EXIT ||
-               screen == DISPLAY_CHAT_MENU || screen == DISPLAY_EDITOR_RECEIVE_COMPLETE ||
-               screen == DISPLAY_EDITOR_SEARCH_PROMPT || screen == DISPLAY_RTBBS_MAIL_CLOSED ||
-               screen == DISPLAY_TALK_END || screen == DISPLAY_TALK_OUTSIDE_END ||
-               (screen >= DISPLAY_PROFILE_FIELD_INPUT && screen <= DISPLAY_PROFILE_FIELD_ROW) ||
-               screen == DISPLAY_AUTH_PASSWORD_PROMPT || screen == DISPLAY_FILE_ACTION ||
-               screen == DISPLAY_FILE_DESCRIPTION || screen == DISPLAY_FILE_DELETE ||
-               screen == DISPLAY_FILE_BATCH_MENU || screen == DISPLAY_BATCH_FILE_ID ||
-               screen == DISPLAY_BATCH_MATCH || screen == DISPLAY_BATCH_CLEAR ||
-               screen == DISPLAY_BATCH_COPY || screen == DISPLAY_VAULT_DATE ||
-               screen == DISPLAY_VAULT_DOWNLOAD || screen == DISPLAY_VAULT_UPLOAD ||
-               screen == DISPLAY_TRANSFER_PROTOCOL || screen == DISPLAY_TRANSFER_FILENAME ||
-               screen == DISPLAY_TRANSFER_SIZE || screen == DISPLAY_VAULT_PROMPT ||
-               screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_GATHER_MORE ||
-               screen == DISPLAY_GATHER_PROMPT || screen == DISPLAY_FILE_BOARD_GUIDE_EDIT ||
-               screen == DISPLAY_BATCH_STATUS || screen == DISPLAY_BATCH_STATUS_ROW ||
-               screen == DISPLAY_TRANSFER_BATCH_ERROR ||
-               screen == DISPLAY_TRANSFER_BATCH_COMPLETE || screen == DISPLAY_VAULT_UPDATED ||
-               (screen >= DISPLAY_RTBBS_FILE_COPIED && screen <= DISPLAY_RT_MENU_SIGOP_HINT) ||
-               (screen >= DISPLAY_DOWNLOAD_HISTORY_HEADING && screen <= DISPLAY_DOWNLOAD_FOOTER) ||
-               (screen >= DISPLAY_ACTIVITY_LOG_HEADING && screen <= DISPLAY_ACTIVITY_STATS) ||
-               screen == DISPLAY_BOARD_HISTORY_HEADING || screen == DISPLAY_BOARD_HISTORY_ROW ||
-               screen == DISPLAY_EDITOR_CONFIRM_PROMPT || screen == DISPLAY_EDITOR_CLEAR_BUFFER ||
-               screen == DISPLAY_EDITOR_RECEIVE_QUIET || screen == DISPLAY_EDITOR_RECEIVE_EDIT ||
-               screen == DISPLAY_EDITOR_SEARCH_MATCHES || screen == DISPLAY_BOARD_HISTORY_FOOTER ||
-               screen == DISPLAY_EDITOR_MODE_LINE || screen == DISPLAY_EDITOR_MODE_BETA ||
-               screen == DISPLAY_EDITOR_NUMBERING || screen == DISPLAY_EDITOR_MEMO_PROMPT ||
-               screen == DISPLAY_EDITOR_RETRY_CONFIRM || screen == DISPLAY_RTBBS_MAIL_ATTACHED;
-    if (!strcmp(ui, "erika-k"))
-        return screen == DISPLAY_ERIKA_BOARD_SELECTED || screen == DISPLAY_ERIKA_SCAN_ROW ||
-               screen == DISPLAY_ACTIVITY_TABLE_ROW || screen == DISPLAY_ERIKA_PREVIOUS_ACCESS ||
-               screen == DISPLAY_ERIKA_INCOMING_TELEGRAM ||
-               screen == DISPLAY_HEADING_ERIKA_K_ACCESS_LOG || screen == DISPLAY_MAIN_MENU ||
-               screen == DISPLAY_APPEND_PROMPT || screen == DISPLAY_ARTICLE_INDEX_MENU ||
-               screen == DISPLAY_ARTICLE_INDEX_PROMPT || screen == DISPLAY_AUTH_PASSWORD_CONFIRM ||
-               screen == DISPLAY_AUTH_PASSWORD_CURRENT || screen == DISPLAY_AUTH_PASSWORD_NEW ||
-               screen == DISPLAY_AUTH_PASSWORD_PROMPT || screen == DISPLAY_BOARD_AREA_PROMPT ||
-               screen == DISPLAY_BOARD_LIST || screen == DISPLAY_BOARD_MENU ||
-               screen == DISPLAY_BOARD_SELECT_PROMPT || screen == DISPLAY_CHAT_MENU ||
-               screen == DISPLAY_CHAT_PROMPT || screen == DISPLAY_CHAT_ROOM_MENU ||
-               screen == DISPLAY_CONFERENCE_PROMPT || screen == DISPLAY_DELETE_CONFIRM ||
-               screen == DISPLAY_DIALOG_CHAT_ROOM || screen == DISPLAY_DIALOG_MAIL_TO ||
-               screen == DISPLAY_DIALOG_TELEGRAM_TEXT || screen == DISPLAY_EDITOR_BODY_PROMPT ||
-               screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_EDITOR_PROMPT ||
-               screen == DISPLAY_EDITOR_TITLE_PROMPT || screen == DISPLAY_FILES_MENU ||
-               screen == DISPLAY_GAMES_MENU || screen == DISPLAY_GAME_PROMPT ||
-               screen == DISPLAY_ID_PROMPT || screen == DISPLAY_MAIL_MENU ||
-               screen == DISPLAY_MAIL_PROMPT || screen == DISPLAY_MAIN_PROMPT ||
-               screen == DISPLAY_MANAGE_PROMPT || screen == DISPLAY_READER_MENU ||
-               screen == DISPLAY_READER_PROMPT || screen == DISPLAY_REGISTER_ID_PROMPT ||
-               screen == DISPLAY_REGISTRATION_HINT || screen == DISPLAY_SETTINGS_MENU ||
-               screen == DISPLAY_SETTINGS_PROMPT || screen == DISPLAY_SIGN_IN_MENU ||
-               screen == DISPLAY_TELEGRAM_MENU || screen == DISPLAY_TELEGRAM_PROMPT ||
-               screen == DISPLAY_UI_HELP_DETAILS || screen == DISPLAY_VAULT_PROMPT;
-    if (!strcmp(ui, "wwiv"))
-        return screen == DISPLAY_ACTIVITY_TABLE_ROW || screen == DISPLAY_ARTICLE_BODY_HEADER ||
-               screen == DISPLAY_WWIV_BATCH_ROW || screen == DISPLAY_WWIV_BATCH_TOTAL ||
-               screen == DISPLAY_HEADING_WWIV_WWIV_TODAY_S_CONNECTIONS ||
-               screen == DISPLAY_WWIV_TIME_LEFT || screen == DISPLAY_MAIN_MENU ||
-               screen == DISPLAY_MAIN_PROMPT || screen == DISPLAY_VAULT_PROMPT ||
-               screen == DISPLAY_AUTH_PASSWORD_CONFIRM || screen == DISPLAY_AUTH_PASSWORD_CURRENT ||
-               screen == DISPLAY_AUTH_PASSWORD_NEW || screen == DISPLAY_CHAT_MENU ||
-               screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_DIALOG_MAIL_TO ||
-               screen == DISPLAY_DIALOG_NEWS_DATE || screen == DISPLAY_EDITOR_BODY_PROMPT ||
-               screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_EDITOR_PROMPT ||
-               screen == DISPLAY_FILES_MENU || screen == DISPLAY_FILE_BATCH_MENU ||
-               screen == DISPLAY_FILE_BATCH_PROMPT || screen == DISPLAY_FILE_ID_PROMPT ||
-               screen == DISPLAY_GAMES_MENU || screen == DISPLAY_ID_PROMPT ||
-               screen == DISPLAY_MAIL_MENU || screen == DISPLAY_MAIL_PROMPT ||
-               screen == DISPLAY_PROTOCOL_CHOICES || screen == DISPLAY_PROTOCOL_PROMPT ||
-               screen == DISPLAY_READER_MENU || screen == DISPLAY_READER_MORE ||
-               screen == DISPLAY_READER_PROMPT || screen == DISPLAY_READ_START_PROMPT ||
-               screen == DISPLAY_SETTINGS_MENU || screen == DISPLAY_SIGN_IN_MENU ||
-               screen == DISPLAY_XMODEM_UPLOAD_HINT;
-    if (!strcmp(ui, "wani-bbs"))
-        return screen == DISPLAY_EDITOR_CANCEL_PROMPT || screen == DISPLAY_EDITOR_PROMPT ||
-               screen == DISPLAY_ID_PROMPT ||
-               (screen >= DISPLAY_WANI_SIGNATURE_INSERT_FAILED &&
-                screen <= DISPLAY_WANI_SIGNATURE_MANUAL) ||
-               (screen >= DISPLAY_AUTH_PASSWORD_CURRENT &&
-                screen <= DISPLAY_AUTH_PASSWORD_CONFIRM) ||
-               screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
-               screen == DISPLAY_AUTH_PASSWORD_CHANGED ||
-               (screen >= DISPLAY_ARTICLE_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
-               screen == DISPLAY_READER_HEADING ||
-               (screen >= DISPLAY_WANI_TOPIC_HEADING && screen <= DISPLAY_WANI_TOPIC_NUMBER) ||
-               (screen >= DISPLAY_WANI_INDEX_END && screen <= DISPLAY_WANI_MANAGE_FAILED) ||
-               (screen >= DISPLAY_WANI_SEQUENCE_POSITION &&
-                screen <= DISPLAY_WANI_PERSONAL_INSERT_ERROR) ||
-               screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_MAIN_MENU ||
-               screen == DISPLAY_BOARD_LIST || screen == DISPLAY_FILES_MENU ||
-               screen == DISPLAY_MAIL_MENU || screen == DISPLAY_SETTINGS_MENU ||
-               screen == DISPLAY_CHAT_MENU || screen == DISPLAY_GAMES_MENU ||
-               screen == DISPLAY_WANI_TRAVERSAL_HELP || screen == DISPLAY_WANI_TOPIC_HELP ||
-               screen == DISPLAY_EDITOR_HELP || screen == DISPLAY_BOARD_MENU;
-    if (!strcmp(ui, "net-cock"))
-        return screen == DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD ||
-               screen == DISPLAY_HEADING_NET_COCK_INBOX ||
-               screen == DISPLAY_HEADING_NET_COCK_SENT_MAIL ||
-               (screen >= DISPLAY_NET_EMPTY_PEERS && screen <= DISPLAY_ID_PROMPT) ||
-               screen == DISPLAY_NET_TOPIC_ROW || screen == DISPLAY_AUTH_PASSWORD_CHANGE_FAILED ||
-               (screen >= DISPLAY_AUTH_PASSWORD_CURRENT &&
-                screen <= DISPLAY_AUTH_PASSWORD_CONFIRM) ||
-               screen == DISPLAY_NET_LOGIN_DETAIL ||
-               (screen >= DISPLAY_NET_SCAN_BOARD && screen <= DISPLAY_NET_EXTENSIONS) ||
-               screen == DISPLAY_EDITOR_CONFIRM_PROMPT || screen == DISPLAY_EDITOR_PROMPT ||
-               screen == DISPLAY_EDITOR_BODY_PROMPT || screen == DISPLAY_EDIT_ARTICLE_TITLE ||
-               screen == DISPLAY_DIALOG_MAIL_TO || screen == DISPLAY_FILE_DESCRIPTION ||
-               screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_FILE_BATCH_PROMPT ||
-               screen == DISPLAY_READER_PROMPT || screen == DISPLAY_MAIL_PROMPT ||
-               screen == DISPLAY_VAULT_PROMPT || screen == DISPLAY_CHAT_PROMPT ||
-               screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_BATCH_STATUS ||
-               screen == DISPLAY_BATCH_STATUS_ROW || screen == DISPLAY_READER_HEADING ||
-               screen == DISPLAY_SUBSCRIPTION_ROW || screen == DISPLAY_BOARD_LIST_HEADING ||
-               screen == DISPLAY_BOARD_LIST_ROW ||
-               (screen >= DISPLAY_ARTICLE_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
-               screen == DISPLAY_NET_COMMAND_HELP || screen == DISPLAY_MAIN_MENU ||
-               screen == DISPLAY_NET_BOARDS_CATEGORY || screen == DISPLAY_NET_MAIL_CATEGORY ||
-               screen == DISPLAY_NET_CHAT_CATEGORY || screen == DISPLAY_NET_REGISTRATION_CATEGORY ||
-               screen == DISPLAY_SIGN_IN_MENU || screen == DISPLAY_BOARD_LIST ||
-               screen == DISPLAY_READER_MENU || screen == DISPLAY_MAIL_MENU ||
-               screen == DISPLAY_FILES_MENU || screen == DISPLAY_CHAT_MENU ||
-               screen == DISPLAY_GAMES_MENU || screen == DISPLAY_SETTINGS_MENU ||
-               screen == DISPLAY_FILE_BATCH_MENU || screen == DISPLAY_EDITOR_CONFIRM;
-    return !strcmp(ui, "vs") &&
-           ((screen >= DISPLAY_VS_SCAN_TARGET_ROW && screen <= DISPLAY_VS_BATCH_FILE) ||
-            screen == DISPLAY_ARTICLE_BODY_HEADER || screen == DISPLAY_VS_SCAN_START ||
-            screen == DISPLAY_VS_NEWS_ORDER || screen == DISPLAY_BOARD_AREA_PROMPT ||
-            screen == DISPLAY_BOARD_SELECT_PROMPT || screen == DISPLAY_CHAT_PROMPT ||
-            screen == DISPLAY_DELETE_CONFIRM || screen == DISPLAY_EDITOR_CONFIRM_PROMPT ||
-            screen == DISPLAY_EDITOR_PROMPT || screen == DISPLAY_FILE_BATCH_PROMPT ||
-            screen == DISPLAY_GAME_PROMPT || screen == DISPLAY_ID_PROMPT ||
-            screen == DISPLAY_MAIL_PROMPT || screen == DISPLAY_MAIN_PROMPT ||
-            screen == DISPLAY_MANAGE_PROMPT || screen == DISPLAY_READER_PROMPT ||
-            screen == DISPLAY_READ_START_PROMPT || screen == DISPLAY_UI_HELP_DETAILS ||
-            screen == DISPLAY_VAULT_PROMPT || screen == DISPLAY_VS_DIRECT_PROMPT ||
-            screen == DISPLAY_VS_FINDER_PROMPT || screen == DISPLAY_VS_NEWS_PROMPT ||
-            screen == DISPLAY_VS_POINTER_DATE_PROMPT || screen == DISPLAY_VS_POINTER_PROMPT ||
-            screen == DISPLAY_VS_POST_BOARD_PROMPT || screen == DISPLAY_VS_POST_PARENT_PROMPT ||
-            screen == DISPLAY_VS_PREFERENCES_PROMPT || screen == DISPLAY_VS_USER_PROMPT ||
-            screen == DISPLAY_MAIN_MENU || screen == DISPLAY_BOARD_LIST ||
-            screen == DISPLAY_BOARD_MENU || screen == DISPLAY_READER_MENU ||
-            screen == DISPLAY_MAIL_MENU || screen == DISPLAY_FILES_MENU ||
-            screen == DISPLAY_CHAT_MENU || screen == DISPLAY_GAMES_MENU ||
-            screen == DISPLAY_SETTINGS_MENU || screen == DISPLAY_EDITOR_HELP ||
-            screen == DISPLAY_EDITOR_CONFIRM || screen == DISPLAY_VS_NEWS_MENU ||
-            screen == DISPLAY_VS_POINTER || screen == DISPLAY_VS_POINTER_DATE ||
-            screen == DISPLAY_VS_DIRECT_MENU || screen == DISPLAY_VS_DIRECT_HELP ||
-            screen == DISPLAY_VS_BOARD_PREFS || screen == DISPLAY_VS_FILE_FINDER ||
-            screen == DISPLAY_FILE_BATCH_MENU);
+    }
+    if (!strcmp(ui, "ktbbs")) {
+        return stock_ktbbs(screen);
+    }
+    if (!strcmp(ui, "big-model")) {
+        return stock_big_model(screen);
+    }
+    if (!strcmp(ui, "mmm")) {
+        return stock_mmm(screen);
+    }
+    if (!strcmp(ui, "mash")) {
+        return stock_mash(screen);
+    }
+    if (!strcmp(ui, "rtbbs")) {
+        return stock_rtbbs(screen);
+    }
+    if (!strcmp(ui, "erika-k")) {
+        return stock_erika_k(screen);
+    }
+    if (!strcmp(ui, "wwiv")) {
+        return stock_wwiv(screen);
+    }
+    if (!strcmp(ui, "wani-bbs")) {
+        return stock_wani_bbs(screen);
+    }
+    if (!strcmp(ui, "net-cock")) {
+        return stock_net_cock(screen);
+    }
+    if (!strcmp(ui, "vs")) {
+        return stock_vs(screen);
+    }
+    return 0;
 }
 
+/* Shared defaults fill an absent UI slot only. Never substitute a common
+ * file for an invalid override, or skip the RTBBS error catalog. */
+static int load_screen(DisplayResources *catalog, const ResourceSource *source,
+                       const char *directory, size_t lang, DisplayScreen screen) {
+    size_t ui = source->ui;
+    int common = ui == catalog->ui_count;
+    const char *name = common ? "common" : catalog->uis[ui];
+    int shared = source->stock_only && !common && shared_stock_menu(name, screen);
+    if (source->stock_only && screen != DISPLAY_LANGUAGE_CHANGED && !shared &&
+        !stock_menu(name, screen)) {
+        return 1;
+    }
+    if (!load_resource(catalog, source, directory, lang, screen, "messages.txt")) {
+        return 0;
+    }
+    if (screen == DISPLAY_LANGUAGE_CHANGED && !strcmp(name, "rtbbs") &&
+        !load_resource(catalog, source, directory, lang, screen, "errors.txt")) {
+        return 0;
+    }
+    if (shared && !slot(catalog, source->layer, ui, lang, screen)->source) {
+        return load_resource(catalog, source, "common", lang, screen, "messages.txt");
+    }
+    return 1;
+}
+
+static int load_ui(DisplayResources *catalog, const ResourceSource *source) {
+    char directory[40];
+    if (source->ui == catalog->ui_count) {
+        strcpy(directory, "common");
+    } else {
+        snprintf(directory, sizeof(directory), "ui/%s", catalog->uis[source->ui]);
+    }
+    for (size_t lang = 0; lang < catalog->language_count; lang++) {
+        /* The final screen loads all message IDs from a single file. */
+        for (DisplayScreen screen = 0; screen <= DISPLAY_LANGUAGE_CHANGED; screen++) {
+            if (!load_screen(catalog, source, directory, lang, screen)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/* Build a complete replacement before freeing the previously active catalog. */
 static int load_catalog(DisplayResources **out, const char *standard, const char *local,
                         const char *const *uis, size_t ui_count, int stock_only) {
-    if (ui_count > MAX_UIS)
+    if (ui_count > MAX_UIS) {
         return 0;
-    if (standard && !valid_root(standard))
+    }
+    if (standard && !valid_root(standard)) {
         return resource_error(standard, ".", 1, "resource directory is missing or unsafe");
-    if (local && !valid_root(local))
+    }
+    if (local && !valid_root(local)) {
         return resource_error(local, ".", 1, "resource directory is missing or unsafe");
-    for (size_t i = 0; i < ui_count; i++)
-        if (!ui_name(uis[i]))
+    }
+    for (size_t i = 0; i < ui_count; i++) {
+        if (!ui_name(uis[i])) {
             return 0;
+        }
+    }
     DisplayResources *next = calloc(1, sizeof(*next));
-    if (!next)
+    if (!next) {
         return 0;
+    }
     next->ui_count = ui_count;
-    for (size_t i = 0; i < ui_count; i++)
+    for (size_t i = 0; i < ui_count; i++) {
         next->uis[i] = uis[i];
+    }
     const char *roots[] = {standard, local};
     next->palettes[DISPLAY_THEME_DEFAULT] = (DisplayPalette){.foreground = {36, 33, 31}};
     next->palettes[DISPLAY_THEME_CONTRAST] = (DisplayPalette){.foreground = {97, 96, 93}};
     next->palettes[DISPLAY_THEME_MONOCHROME] = (DisplayPalette){.monochrome = 1};
     for (size_t layer = 0; !stock_only && layer < 2; layer++) {
-        if (!roots[layer])
+        if (!roots[layer]) {
             continue;
+        }
         if (!load_palette(&next->palettes[DISPLAY_THEME_DEFAULT], roots[layer],
                           "themes/default/palette.txt") ||
             !load_palette(&next->palettes[DISPLAY_THEME_CONTRAST], roots[layer],
@@ -1967,11 +1609,12 @@ static int load_catalog(DisplayResources **out, const char *standard, const char
     }
     add_language(next, "ja", 1);
     add_language(next, "en", 1);
-    for (size_t layer = 0; !stock_only && layer < 2; layer++)
+    for (size_t layer = 0; !stock_only && layer < 2; layer++) {
         if (roots[layer] && !load_languages(next, roots[layer])) {
             display_resources_free(next);
             return 0;
         }
+    }
     size_t count = 2 * (ui_count + 1) * next->language_count * DISPLAY_SCREEN_COUNT;
     next->site = calloc(count, sizeof(*next->site));
     if (!next->site) {
@@ -1979,33 +1622,16 @@ static int load_catalog(DisplayResources **out, const char *standard, const char
         return 0;
     }
     for (size_t layer = 0; layer < 2; layer++) {
-        if (!roots[layer])
+        if (!roots[layer]) {
             continue;
+        }
         for (size_t ui = 0; ui <= ui_count; ui++) {
-            char directory[40];
-            if (ui == ui_count)
-                strcpy(directory, "common");
-            else
-                snprintf(directory, sizeof(directory), "ui/%s", uis[ui]);
-            for (size_t lang = 0; lang < next->language_count; lang++)
-                for (DisplayScreen screen = 0; screen <= DISPLAY_LANGUAGE_CHANGED; screen++) {
-                    const char *name = ui == ui_count ? "common" : uis[ui];
-                    int shared = stock_only && ui < ui_count && shared_stock_menu(name, screen);
-                    if (stock_only && screen != DISPLAY_LANGUAGE_CHANGED && !shared &&
-                        !stock_menu(name, screen))
-                        continue;
-                    if (!load_resource(next, roots[layer], directory, layer, ui, lang, screen,
-                                       stock_only, "messages.txt") ||
-                        (screen == DISPLAY_LANGUAGE_CHANGED && !strcmp(name, "rtbbs") &&
-                         !load_resource(next, roots[layer], directory, layer, ui, lang, screen,
-                                        stock_only, "errors.txt")) ||
-                        (shared && !slot(next, layer, ui, lang, screen)->source &&
-                         !load_resource(next, roots[layer], "common", layer, ui, lang, screen,
-                                        stock_only, "messages.txt"))) {
-                        display_resources_free(next);
-                        return 0;
-                    }
-                }
+            const ResourceSource source = {
+                .root = roots[layer], .layer = layer, .ui = ui, .stock_only = stock_only};
+            if (!load_ui(next, &source)) {
+                display_resources_free(next);
+                return 0;
+            }
         }
     }
     display_resources_free(*out);
@@ -2126,14 +1752,14 @@ int display_resources_render(const DisplayResources *catalog, DisplayScreen scre
         resolve(catalog, screen, DISPLAY_SCREEN_COUNT, ui, view->language, view->local_only, NULL);
     if (!item)
         return 0;
-    DisplayValue values[FIELD_COUNT];
-    fields(view, values);
+    DisplayValue values[DISPLAY_FIELD_COUNT];
+    display_fields(view, values);
     DisplayCapabilities caps = view->caps;
     if (panel_definition(screen) || screen == DISPLAY_MMM_SELECTOR_KEY)
         caps = (DisplayCapabilities){0};
     unsigned theme = (unsigned)view->theme;
     caps.palette =
         &catalog->palettes[display_theme_valid(view->theme) ? theme : DISPLAY_THEME_DEFAULT];
-    return display_template_render(item->source, item->length, values, FIELD_COUNT, caps, out,
-                                   capacity, NULL);
+    return display_template_render(item->source, item->length, values, DISPLAY_FIELD_COUNT, caps,
+                                   out, capacity, NULL);
 }
