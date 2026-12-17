@@ -24,7 +24,9 @@ static int retention_failed;
 static VaultResult outcome;
 static VaultResult log_result;
 static char events[16];
-static const unsigned char sample[] = {'a', 0xe3, 0x81, 0x82, 0x1b, 0xc0, 0x80, '\n'};
+static const unsigned char sample[] = {'a',  0xe3, 0x81, 0x82, 0x1b, 0xc0, 0x80, '\n', 0xe0, 0x80,
+                                       0x89, 0xf0, 0x80, 0x80, 0x8d, 0xed, 0xa0, 0x80, 0xf4, 0x90,
+                                       0x80, 0x80, '\t', '\r', 0xf0, 0x9f, 0x98, 0x80, 0xe3, 0x81};
 static unsigned reads;
 
 static void event(char c) {
@@ -492,9 +494,14 @@ static void queries(void) {
 static void text_and_reports(void) {
     command(VAULT_CMD_TEXT, "0", 1);
     assert(reads == 2 && reply.page.kind == OPERATION_PAGE_FILE_TEXT);
-    assert(!strcmp(reply.text, "FILETEXT 7 0\r\na\xe3\x81\x82???\n\r\nEND TEXT NEXT 0\r\n"));
-    assert(reply.page.data.file_text.size == 8 &&
-           !memcmp(reply.page.data.file_text.text, "a\xe3\x81\x82???\n", 8));
+    /* Keep literal whitespace, replace overlong encodings of TAB and CR,
+     * a surrogate, out-of-range code point and the two truncated bytes. */
+    const char expected[] = "a\xe3\x81\x82???\n????\t\r\xf0\x9f\x98\x80??";
+    char line[128];
+    snprintf(line, sizeof(line), "FILETEXT 7 0\r\n%s\r\nEND TEXT NEXT 0\r\n", expected);
+    assert(!strcmp(reply.text, line));
+    assert(reply.page.data.file_text.size == sizeof(expected) - 1);
+    assert(!memcmp(reply.page.data.file_text.text, expected, sizeof(expected) - 1));
     read_error = 2;
     command(VAULT_CMD_TEXT, "0", 1);
     failed("ERR vault busy\r\n");
