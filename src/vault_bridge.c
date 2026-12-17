@@ -277,7 +277,8 @@ static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     }
 }
 
-/** NULL scope means all permitted categories. An explicit "-" selects only the root. */
+/** NULL means no scope. "-" identifies the root. The query service decides
+ * whether to include descendants (search) or require an exact board (batch). */
 typedef struct {
     char path[VAULT_CATEGORY_BYTES + 1];
     const char *scope;
