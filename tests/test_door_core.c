@@ -178,11 +178,32 @@ static void loading(void) {
     assert(!door_config_read(&catalog, NULL, paths, &checks));
     assert(!catalog.count);
 }
+static void area_selector(void) {
+    static const unsigned char greeting[] =
+        "\r\nAREA-WEB/1 SELECT\r\nEnter: terminal / Web: automatic frontend selection\r\n";
+    static const unsigned char ordinary[] = "\r\nWelcome\r\nAREA-WEB/1 SELECT\r\n";
+    static const unsigned char wrong_line_end[] = "\nAREA-WEB/1 SELECT\n";
+    const size_t prefix_length = sizeof("\r\nAREA-WEB/1 SELECT\r\n") - 1;
+    size_t matched = 0;
+    for (size_t i = 0; i < prefix_length; ++i) {
+        assert(door_protocol_area_selector(greeting + i, 1, &matched) == (i + 1 == prefix_length));
+    }
+    matched = 0;
+    assert(door_protocol_area_selector(greeting, sizeof(greeting) - 1, &matched) == 1);
+    assert(matched == prefix_length);
+    matched = 0;
+    assert(door_protocol_area_selector(ordinary, 2, &matched) == 0);
+    assert(door_protocol_area_selector(ordinary + 2, sizeof(ordinary) - 3, &matched) == -1);
+    matched = 0;
+    assert(door_protocol_area_selector(wrong_line_end, sizeof(wrong_line_end) - 1, &matched) == -1);
+}
+
 int main(void) {
     configuration();
     selection();
     dedicated_route();
     loading();
+    area_selector();
     puts(
         "PASS Door core: config validation, fail-closed load, filtered snapshots, launch admission, bounded protocol");
     return 0;

@@ -80,9 +80,28 @@ for line in sys.stdin:
             + ' size\n printf "STTY> "\ndone\n'
         )
         shell.chmod(0o700)
+        selector = root / 'frontend-selector'
+        selector.write_text(
+            '#!'
+            + sys.executable
+            + '''\nimport os
+import tty
+
+tty.setraw(0)
+os.write(1, b"\\r\\nAREA-WEB/1 SELECT\\r\\n")
+if os.read(0, 1) != b"\\r":
+    raise SystemExit(1)
+os.write(1, b"CUI> ")
+if os.read(0, 1) != b"x":
+    raise SystemExit(1)
+os.write(1, b"INPUT OK\\r\\n")
+'''
+        )
+        selector.chmod(0o700)
         config = root / 'doors.conf'
         config.write_text(
-            f'1|0|30|{game}|{root}|Resize probe\n2|0|30|{shell}|{root}|Independent stty\n3|0|1|{game}|{root}|Timeout probe\n'
+            f'1|0|30|{game}|{root}|Resize probe\n2|0|30|{shell}|{root}|Independent stty\n'
+            f'3|0|1|{game}|{root}|Timeout probe\n26|0|30|{selector}|{root}|Selector probe\n'
         )
         server = Server(
             binary,
@@ -207,8 +226,15 @@ for line in sys.stdin:
             assert b'STTY_SIZE 35 104' in output, output
             b.send(b'quit\r\n')
             returned(b)
+            for launch in ('26', 'DOOR 26'):
+                if launch == '26':
+                    b.cmd('GAME', b'0:main] > ')
+                assert b'AREA-WEB/1 SELECT' in b.cmd(launch, b'CUI> ')
+                b.send(b'x')
+                assert b'INPUT OK' in b.until(b'INPUT OK')
+                returned(b)
             print(
-                'PASS live Door NAWS: existing 20..240 x 5..100 policy, missing/zero/invalid/duplicate/fragmented/refused notifications, SIGWINCH, identity/environment, independent sessions, quit/reentry/crash/escape/disconnect/timeout, BBS return, independent stty PTY app'
+                'PASS live Door NAWS: existing 20..240 x 5..100 policy, missing/zero/invalid/duplicate/fragmented/refused notifications, SIGWINCH, identity/environment, independent sessions, quit/reentry/crash/escape/disconnect/timeout, BBS return, independent stty PTY app, automatic Telnet CUI selection'
             )
         finally:
             for c in clients:

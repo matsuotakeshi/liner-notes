@@ -47,6 +47,8 @@ struct Door {
     uint64_t until, stop_until;
     unsigned char input[8192];
     size_t used;
+    size_t selector_matched;
+    int terminal_select;
     struct Door *next;
 };
 #include "door_isolation.inc"
@@ -195,7 +197,7 @@ void doors_list(unsigned level, char *out, size_t size) {
 }
 Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, unsigned columns,
                  unsigned rows, uint64_t now, unsigned long session, uint32_t epoch,
-                 DoorRequestError *error) {
+                 int terminal_select, DoorRequestError *error) {
     *error = DOOR_REQUEST_START_FAILED;
     if (!user || geteuid() == 0) {
         door_launch_diagnostic("identity", 0);
@@ -218,11 +220,15 @@ Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, u
         Door *door = isolated_start(g, level, user, name, columns, rows, now, session, epoch);
         if (!door && errno == EBUSY)
             *error = DOOR_REQUEST_FULL;
+        if (door) {
+            door->terminal_select = terminal_select && id == 26;
+        }
         return door;
     }
     Door *d = calloc(1, sizeof(*d));
     if (!d)
         return NULL;
+    d->terminal_select = terminal_select && id == 26;
     d->lock = -1;
     d->fd = -1;
     d->remote = -1;
@@ -337,6 +343,7 @@ int door_input(Door *d, unsigned char c) {
     }
     if (!door_room(d))
         return 0;
+    d->terminal_select = 0;
     d->after_cr = c == '\r';
     d->input[d->used++] = c;
     return 1;
@@ -356,6 +363,17 @@ int door_pump(Door *d, int (*write_bytes)(void *, const unsigned char *, size_t)
     unsigned char buffer[4096];
     ssize_t n = read(d->fd, buffer, sizeof(buffer));
     if (n > 0) {
+        if (d->terminal_select) {
+            int selector = door_protocol_area_selector(buffer, (size_t)n, &d->selector_matched);
+            if (selector) {
+                d->terminal_select = 0;
+            }
+            if (selector > 0) {
+                /* The selector has enabled raw input. Queue the choice without
+                 * changing CR/LF handling for the caller's next keystroke. */
+                d->input[d->used++] = '\r';
+            }
+        }
         if (!write_bytes(context, buffer, (size_t)n))
             return -1;
         return 0;
@@ -419,10 +437,12 @@ void doors_listing(unsigned level, DoorListing *listing) {
     listing->count = 0;
 }
 Door *door_start(unsigned i, unsigned l, uint32_t u, const char *s, unsigned c, unsigned r,
-                 uint64_t t, unsigned long session, uint32_t epoch, DoorRequestError *error) {
+                 uint64_t t, unsigned long session, uint32_t epoch, int terminal_select,
+                 DoorRequestError *error) {
     *error = DOOR_REQUEST_START_FAILED;
     (void)session;
     (void)epoch;
+    (void)terminal_select;
     (void)i;
     (void)l;
     (void)u;

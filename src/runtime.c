@@ -294,9 +294,11 @@ static void service_result(BoardResult *r) {
             (r->feedback.failed = 1, strcpy(r->text, "ERR game unavailable\r\n"));
             return;
         }
+        int terminal_select = c->terminal.mode == TERMINAL_TELNET && !c->ssh &&
+                              !s->connection.legacy_connector && !*s->connection.connector_token;
         c->door = door_start(r->service_number, r->service_next, s->core.user, s->core.username,
                              s->connection.columns, s->connection.rows, now_ms(), s->core.id,
-                             s->core.user_epoch, &r->feedback.door_error);
+                             s->core.user_epoch, terminal_select, &r->feedback.door_error);
         if (!c->door) {
             r->feedback.failed = 1;
             strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL

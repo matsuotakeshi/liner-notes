@@ -2,6 +2,8 @@
 
 ## 開発中
 
+- TelnetからDoor 26のAREA-PC88を起動すると、追加のEnter入力なしでCUIロビーに進みます。Webでは引き続きWeb画面が自動で開きます。
+
 - 開発用の整形対象にJavaScript・HTML・CSSを追加し、画面と端末領域の整形前後を比較する検査を導入しました。C・Pythonの一括整形は Git の行履歴から除外できます。
 
 - 開発用の `make format` と `make format-check` を追加し、C・Pythonの整形結果と再実行時の差分を検査できるようにしました。
