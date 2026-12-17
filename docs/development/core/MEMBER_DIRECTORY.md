@@ -48,13 +48,14 @@ scan; pages remain compatible with the existing cursor convention.
 
 board.c formats the same ROLE/MEMBERS/MEMBER replies and error messages. Its old
 list/status admin check moves into Core, so future adapters cannot omit it.
-Suspension/resume mutation checks remain in board.c. The existing legacy identity
+Suspension and resume now pass through member_core_suspend. See
+[the suspension contract](MEMBER_SUSPENSION.md). The existing legacy identity
 provider for vault/chat is unchanged; broader identity unification is deferred.
 
-Makefile compiles member_core.c into runtime and test-adapters, includes the new
-header dependency, runs test-member-core under make check and removes its binary
-under make clean. Packages keep the same installed paths and interfaces. No
-workflow, VM, package dependency or configuration is changed.
+The [v0.79 account modules](../quality/V079_MEMBER.md) share one public header.
+Makefile uses MEMBER_CORE_SOURCES for runtime, test-adapters and test-member-core.
+The directory and pending applications share eligible-ID lookahead. Profile
+search returns the next unscanned ID. Installed paths and interfaces are unchanged.
 
 ## Validation and documentation
 
