@@ -169,16 +169,17 @@ static int board_report(const Ui *u, const char *wire, UiOutput *t) {
     return 0;
 }
 
+static const char *next_report_line(const char *line) {
+    const char *end = strstr(line, "\r\n");
+    return end ? end + 2 : NULL;
+}
+
 static int access_report(const Ui *u, const char *wire, UiOutput *t) {
     unsigned id;
     char stamp[40];
     if (sscanf(wire, "BOARDACCESS %u", &id) == 1) {
         ui_append(t, ui_text(u, MSG_BOARD_ACCESS), id);
-        const char *p = strstr(wire, "\r\n");
-        if (p) {
-            p += 2;
-        }
-        while (p && *p) {
+        for (const char *p = next_report_line(wire); p && *p; p = next_report_line(p)) {
             unsigned row, article, actor;
             char action;
             unsigned long long when;
@@ -191,10 +192,6 @@ static int access_report(const Ui *u, const char *wire, UiOutput *t) {
             }
             if (sscanf(p, "END NEXT %u", &id) == 1 && id) {
                 report_next(t, u, id);
-            }
-            p = strstr(p, "\r\n");
-            if (p) {
-                p += 2;
             }
         }
         return 1;
@@ -263,11 +260,7 @@ static int activity_report(const Ui *u, const char *wire, UiOutput *t) {
                 ? "接続  会員  ログイン / 終了 (%s)  秒数  回数  接続方式\r\n"
                 : "Connection / member / login / logout (%s) / seconds / count / transport\r\n",
             date_zone());
-        const char *p = strstr(wire, "\r\n");
-        if (p) {
-            p += 2;
-        }
-        while (p && *p) {
+        for (const char *p = next_report_line(wire); p && *p; p = next_report_line(p)) {
             unsigned long long login, logout, seconds, count;
             char transport[12], start[40], end[40];
             if (sscanf(p, "SESSIONROW %u %u %llu %llu %llu %llu %11s", &connection, &user, &login,
@@ -282,10 +275,6 @@ static int activity_report(const Ui *u, const char *wire, UiOutput *t) {
             }
             if (sscanf(p, "END NEXT %u", &id) == 1 && id) {
                 report_next(t, u, id);
-            }
-            p = strstr(p, "\r\n");
-            if (p) {
-                p += 2;
             }
         }
         return 1;
@@ -312,8 +301,7 @@ static int history_report(const Ui *u, const char *wire, UiOutput *t) {
         return 0;
     }
     ui_append(t, "%s", ui_text(u, header));
-    const char *p = strstr(wire, "\r\n");
-    while (p && *(p += 2)) {
+    for (const char *p = next_report_line(wire); p && *p; p = next_report_line(p)) {
         char row[1200];
         size_t n = strcspn(p, "\r\n");
         if (n >= sizeof(row)) {
@@ -348,7 +336,6 @@ static int history_report(const Ui *u, const char *wire, UiOutput *t) {
                 ui_reply(t, u, MSG_REPORT_END, 0, 0);
             }
         }
-        p = strstr(p, "\r\n");
     }
     return 1;
 }

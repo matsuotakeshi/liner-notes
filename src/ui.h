@@ -38,7 +38,14 @@ typedef struct {
     const char *title, *author, *query, *date, *unread;
     int footer;
 } UiReplyData;
+/* The callback borrows data and its strings only for this invocation.
+ * On success it writes a NUL-terminated string within the supplied capacity.
+ * Returning zero stops rendering without a compatibility retry. */
 typedef int (*UiReplyRenderer)(void *, MessageId, const UiReplyData *, char *, size_t);
+/* Both formatters consume a complete NUL-terminated response. Return 1
+ * for success (including verbatim unknown responses), 0 on output failure
+ * or rejected input. On failure discard the output. Navigation state may
+ * already reflect a recognized heading or a continuation cursor. */
 int ui_format(Ui *ui, const char *wire, char *out, size_t size);
 int ui_format_with_renderer(Ui *ui, const char *wire, char *out, size_t size, UiReplyRenderer,
                             void *context);

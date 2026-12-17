@@ -161,6 +161,8 @@ class SessionBoundaries(unittest.TestCase):
 
     def test_display_renderer_cannot_reach_application_interfaces(self):
         renderers = {path.name for path in SRC.glob('display_*.c')}
+        renderers.update(path.name for path in SRC.glob('ui_*.c'))
+        renderers.add('ui.c')
         self.assertTrue({'display_resources.c', 'display_template.c'} <= renderers)
         for filename in sorted(renderers):
             routes = reachable(SRC / filename)

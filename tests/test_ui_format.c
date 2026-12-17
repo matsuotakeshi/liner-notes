@@ -108,6 +108,20 @@ static void files_and_reports(Language language) {
     assert(strstr(out, "text\r\nEND TEXT NEXT 2\r\nend\r\n"));
 }
 
+static void member_rows(Language language) {
+    Ui ui = {.language = language};
+    const char *statuses[] = {"pending", "suspended", "active"};
+    for (size_t i = 0; i < sizeof(statuses) / sizeof(*statuses); i++) {
+        char row[80], list[160], one[512], many[2048];
+        snprintf(row, sizeof(row), "MEMBER 5 Test %s\r\n", statuses[i]);
+        snprintf(list, sizeof(list), "MEMBERS\r\n%sEND NEXT 3\r\n", row);
+        assert(ui_format(&ui, row, one, sizeof(one)));
+        assert(ui_format(&ui, list, many, sizeof(many)));
+        assert(strstr(one, "Test") && strstr(many, one));
+        assert(ui.view == UI_MEMBERS && ui.next == 3);
+    }
+}
+
 static void compatibility(Language language) {
     Ui ui = {.language = language, .view = UI_ARTICLE, .next = 3};
     char out[2048];
@@ -134,6 +148,7 @@ int main(void) {
         article_and_preview(language);
         lists(language);
         files_and_reports(language);
+        member_rows(language);
         compatibility(language);
     }
     return 0;

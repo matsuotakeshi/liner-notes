@@ -20,6 +20,7 @@ void ui_guide(UiOutput *out, const Ui *ui, MessageId message);
 
 /* Return nonzero for a recognized response. The caller reads out->ok for
  * output success. The wire string and its first line are borrowed. */
+int ui_format_member_row(const Ui *ui, const char *row, UiOutput *out);
 int ui_format_report(const Ui *ui, const char *wire, UiOutput *out);
 int ui_format_list(Ui *ui, const char *first, const char *wire, UiOutput *out);
 

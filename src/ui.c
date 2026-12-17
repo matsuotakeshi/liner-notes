@@ -6,11 +6,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
-#include <stdlib.h>
 
 const char *ui_text(const Ui *u, MessageId id) {
     return message_text(u->language, id);
 }
+
 void ui_append(UiOutput *t, const char *format, ...) {
     if (!t->ok) {
         return;
@@ -25,6 +25,7 @@ void ui_append(UiOutput *t, const char *format, ...) {
     }
     t->used += (size_t)n;
 }
+
 /* The terminal renderer consumes a complete catalog line. Standalone and
  * connector adapters retain their compiled compatibility presentation. */
 int ui_render_reply(UiOutput *t, MessageId message, const UiReplyData *data) {
@@ -41,6 +42,7 @@ int ui_render_reply(UiOutput *t, MessageId message, const UiReplyData *data) {
     }
     return 1;
 }
+
 void ui_reply(UiOutput *t, const Ui *ui, MessageId message, uint32_t item, uint32_t related) {
     const char *stock = ui_text(ui, message);
     if (t->render && stock[0] == '\r') {
@@ -55,6 +57,7 @@ void ui_reply(UiOutput *t, const Ui *ui, MessageId message, uint32_t item, uint3
         ui_append(t, "\r\n");
     }
 }
+
 void ui_guide(UiOutput *t, const Ui *ui, MessageId message) {
     if (!ui_render_reply(t, message, &(UiReplyData){0})) {
         ui_append(t, "%s", ui_text(ui, message));
@@ -111,6 +114,7 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
     text[used] = 0;
     return text;
 }
+
 void ui_prompt(const Ui *u, uint32_t board, uint32_t article, const char *name, int editing,
                int password, char *out, size_t size) {
     if (password) {
@@ -334,7 +338,7 @@ static int invalid_response(UiOutput *t) {
     return 1;
 }
 
-static int format_notice(Ui *u, const char *first, UiOutput *t) {
+static int format_notice(const Ui *u, const char *first, UiOutput *t) {
     if (!strncmp(first, "ERR ", 4)) {
         if (!format_error(t, u, first)) {
             ui_append(t, "\r\n%s\r\n", first);
@@ -360,7 +364,7 @@ static int format_notice(Ui *u, const char *first, UiOutput *t) {
     return 0;
 }
 
-static int format_service(Ui *u, const char *first, const char *wire, UiOutput *t) {
+static int format_service(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned service_id;
     if (sscanf(first, "FILE DELETED %u", &service_id) == 1) {
         ui_reply(t, u, MSG_FILE_DELETED, service_id, 0);
@@ -410,7 +414,7 @@ static int format_service(Ui *u, const char *first, const char *wire, UiOutput *
     return 0;
 }
 
-static int format_member(Ui *u, const char *first, const char *wire, UiOutput *t) {
+static int format_member(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned removed_member, removed_kind;
     if (sscanf(first, "MEMBER REMOVED %u KIND %u", &removed_member, &removed_kind) == 2) {
         ui_append(t,
@@ -468,46 +472,45 @@ static int format_moderation(Ui *u, const char *first, UiOutput *t) {
         ui_append(t, "%s", ui_text(u, MSG_NEXTBOARD_NONE));
         return 1;
     }
-    unsigned ext_id = 0, ext_parent = 0;
-    if (sscanf(first, "WITHDRAW CONFIRM %u", &ext_id) == 1) {
-        if (!ui_render_reply(t, MSG_WITHDRAW_CONFIRM, &(UiReplyData){.item = ext_id})) {
-            ui_append(t, ui_text(u, MSG_WITHDRAW_CONFIRM), ext_id, ext_id);
+    unsigned id = 0, parent = 0;
+    if (sscanf(first, "WITHDRAW CONFIRM %u", &id) == 1) {
+        if (!ui_render_reply(t, MSG_WITHDRAW_CONFIRM, &(UiReplyData){.item = id})) {
+            ui_append(t, ui_text(u, MSG_WITHDRAW_CONFIRM), id, id);
         }
         return 1;
     }
-    if (sscanf(first, "WITHDRAW SAVED %u", &ext_id) == 1) {
-        ui_reply(t, u, MSG_WITHDRAW_SAVED, ext_id, 0);
+    if (sscanf(first, "WITHDRAW SAVED %u", &id) == 1) {
+        ui_reply(t, u, MSG_WITHDRAW_SAVED, id, 0);
         return 1;
     }
-    if (sscanf(first, "RETITLED %u", &ext_id) == 1) {
-        ui_reply(t, u, MSG_RETITLED, ext_id, 0);
+    if (sscanf(first, "RETITLED %u", &id) == 1) {
+        ui_reply(t, u, MSG_RETITLED, id, 0);
         return 1;
     }
     if (!strcmp(first, "SCAN END")) {
         ui_append(t, "%s", ui_text(u, MSG_SCAN_END));
         return 1;
     }
-    if (sscanf(first, "WITHDRAWN %u PARENT %u", &ext_id, &ext_parent) == 2) {
+    if (sscanf(first, "WITHDRAWN %u PARENT %u", &id, &parent) == 2) {
         u->view = UI_ARTICLE;
         u->next = 0;
-        ui_append(t, ui_text(u, MSG_WITHDRAWN), ext_id, ext_parent);
+        ui_append(t, ui_text(u, MSG_WITHDRAWN), id, parent);
         return 1;
     }
     return 0;
 }
 
-static int format_profile(Ui *u, const char *first, const char *wire, UiOutput *t) {
-    unsigned ext_id;
-    int ext_used = 0;
+static int format_profile(const Ui *u, const char *first, const char *wire, UiOutput *t) {
+    unsigned id;
+    int used = 0;
     if (!strcmp(first, "PROFILE SAVED")) {
         ui_reply(t, u, MSG_PROFILE_SAVED, 0, 0);
         return 1;
     }
-    if (sscanf(first, "INFO %u %n", &ext_id, &ext_used) == 1 && ext_used) {
+    if (sscanf(first, "INFO %u %n", &id, &used) == 1 && used) {
         const char *desc = strstr(wire, "\r\nDESCRIPTION ");
         desc = desc ? desc + 14 : "";
-        ui_append(t, ui_text(u, MSG_INFO), ext_id, first + ext_used, (int)strcspn(desc, "\r\n"),
-                  desc);
+        ui_append(t, ui_text(u, MSG_INFO), id, first + used, (int)strcspn(desc, "\r\n"), desc);
         const char *body = strstr(desc, "\r\n");
         if (body) {
             body += 2;
@@ -518,13 +521,13 @@ static int format_profile(Ui *u, const char *first, const char *wire, UiOutput *
         }
         return 1;
     }
-    ext_used = 0;
-    if (sscanf(first, "PROFILE %u %n", &ext_id, &ext_used) == 1 && ext_used) {
+    used = 0;
+    if (sscanf(first, "PROFILE %u %n", &id, &used) == 1 && used) {
         const char *handle = strstr(wire, "\r\nHANDLE "), *bio = strstr(wire, "\r\nBIO ");
         handle = handle ? handle + 9 : "";
         bio = bio ? bio + 6 : "";
-        ui_append(t, ui_text(u, MSG_PROFILE), ext_id, first + ext_used,
-                  (int)strcspn(handle, "\r\n"), handle, (int)strcspn(bio, "\r\n"), bio);
+        ui_append(t, ui_text(u, MSG_PROFILE), id, first + used, (int)strcspn(handle, "\r\n"),
+                  handle, (int)strcspn(bio, "\r\n"), bio);
         static const char *keys[] = {"LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE", "CONTACT"};
         static const MessageId labels[] = {MSG_PROFILE_LOCATION, MSG_PROFILE_OCCUPATION,
                                            MSG_PROFILE_INTERESTS, MSG_PROFILE_WEBSITE,
@@ -563,7 +566,7 @@ static int format_profile(Ui *u, const char *first, const char *wire, UiOutput *
     return 0;
 }
 
-static int format_draft(Ui *u, const char *first, const char *wire, UiOutput *t) {
+static int format_draft(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned revision = 0;
     if (sscanf(first, "DRAFT STORED %u", &revision) == 1) {
         ui_reply(t, u, MSG_DRAFT_STORED, revision, 0);
@@ -621,16 +624,47 @@ static int format_draft(Ui *u, const char *first, const char *wire, UiOutput *t)
     return 0;
 }
 
-static int format_article(Ui *u, const char *first, const char *wire, UiOutput *t) {
-    unsigned id = 0, parent = 0;
+/* Member details and paged member lists share the same status labels. */
+int ui_format_member_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id;
     char author[33], status[16];
-    if (sscanf(first, "MEMBER %u %32s %15s", &id, author, status) == 3) {
-        ui_append(t, ui_text(u, MSG_MEMBER_ROW), id, author,
-                  ui_text(u, !strcmp(status, "pending")     ? MSG_RIGHTS_PENDING
-                             : !strcmp(status, "suspended") ? MSG_MEMBER_SUSPENDED
-                                                            : MSG_MEMBER_ACTIVE));
-        return 1;
+    if (sscanf(row, "MEMBER %u %32s %15s", &id, author, status) != 3) {
+        return 0;
     }
+    MessageId state = !strcmp(status, "pending")     ? MSG_RIGHTS_PENDING
+                      : !strcmp(status, "suspended") ? MSG_MEMBER_SUSPENDED
+                                                     : MSG_MEMBER_ACTIVE;
+    ui_append(t, ui_text(u, MSG_MEMBER_ROW), id, author, ui_text(u, state));
+    return 1;
+}
+
+typedef struct {
+    const char *title, *body;
+    size_t title_len, body_len;
+} ArticleText;
+
+/* Borrow slices of the response. BODY counts bytes and excludes any
+ * trailing protocol data. Validate both slices before changing navigation. */
+static int article_text(const char *wire, ArticleText *text) {
+    const char *title = strstr(wire, "\r\nTITLE ");
+    const char *body = strstr(wire, "\r\nBODY ");
+    size_t length;
+    if (!title || !body || sscanf(body, "\r\nBODY %zu", &length) != 1) {
+        return 0;
+    }
+    body = strstr(body + 2, "\r\n");
+    if (!body || length > CONTENT_BODY || strlen(body + 2) < length) {
+        return 0;
+    }
+    title += 8;
+    *text = (ArticleText){
+        .title = title, .body = body + 2, .title_len = strcspn(title, "\r\n"), .body_len = length};
+    return 1;
+}
+
+static int format_article(Ui *u, const char *first, const char *wire, UiOutput *t) {
+    unsigned id = 0, parent;
+    char author[33];
     if (sscanf(first, "HIDDEN %u PARENT %u", &id, &parent) == 2) {
         u->view = UI_ARTICLE;
         u->next = 0;
@@ -638,64 +672,41 @@ static int format_article(Ui *u, const char *first, const char *wire, UiOutput *
         return 1;
     }
     int preview = sscanf(first, "PREVIEW PARENT %u AUTHOR %32s", &parent, author) == 2;
-    if (preview || sscanf(first, "ARTICLE %u PARENT %u AUTHOR %32s", &id, &parent, author) == 3) {
-        const char *title = strstr(wire, "\r\nTITLE "), *body = strstr(wire, "\r\nBODY ");
-        if (!title || !body) {
-            return invalid_response(t);
-        }
-        title += 8;
-        size_t title_len = strcspn(title, "\r\n"), body_len = 0;
-        if (sscanf(body, "\r\nBODY %zu", &body_len) != 1) {
-            return invalid_response(t);
-        }
-        body = strstr(body + 2, "\r\n");
-        if (!body || body_len > CONTENT_BODY) {
-            return invalid_response(t);
-        }
-        body += 2;
-        if (strlen(body) < body_len) {
-            return invalid_response(t);
-        }
-        if (t->render) {
-            char heading[UI_FIRST_LINE];
-            if (title_len >= sizeof(heading)) {
-                return invalid_response(t);
-            }
-            memcpy(heading, title, title_len);
-            heading[title_len] = 0;
-            if (!preview) {
-                u->view = UI_ARTICLE;
-                u->next = 0;
-                if (strstr(first, " HIDDEN 1")) {
-                    ui_reply(t, u, MSG_INSPECT_HIDDEN, 0, 0);
-                }
-            }
-            MessageId message = preview ? MSG_PREVIEW : MSG_ARTICLE;
-            UiReplyData data = {.item = id, .related = parent, .title = heading, .author = author};
-            ui_render_reply(t, message, &data);
-            ui_append(t, "%.*s", (int)body_len, body);
-            data.footer = 1;
-            ui_render_reply(t, message, &data);
-            return 1;
-        }
-        if (preview) {
-            ui_append(t, ui_text(u, MSG_PREVIEW), parent, author, (int)title_len, title,
-                      (int)body_len, body);
-            return 1;
-        }
+    if (!preview && sscanf(first, "ARTICLE %u PARENT %u AUTHOR %32s", &id, &parent, author) != 3) {
+        return 0;
+    }
+    ArticleText text;
+    char heading[UI_FIRST_LINE];
+    if (!article_text(wire, &text) || (t->render && text.title_len >= sizeof(heading))) {
+        return invalid_response(t);
+    }
+    if (!preview) {
         u->view = UI_ARTICLE;
         u->next = 0;
         if (strstr(first, " HIDDEN 1")) {
             ui_reply(t, u, MSG_INSPECT_HIDDEN, 0, 0);
         }
-        ui_append(t, ui_text(u, MSG_ARTICLE), id, parent, author, (int)title_len, title,
-                  (int)body_len, body);
-        return 1;
     }
-    return 0;
+    if (t->render) {
+        memcpy(heading, text.title, text.title_len);
+        heading[text.title_len] = 0;
+        MessageId message = preview ? MSG_PREVIEW : MSG_ARTICLE;
+        UiReplyData data = {.item = id, .related = parent, .title = heading, .author = author};
+        ui_render_reply(t, message, &data);
+        ui_append(t, "%.*s", (int)text.body_len, text.body);
+        data.footer = 1;
+        ui_render_reply(t, message, &data);
+    } else if (preview) {
+        ui_append(t, ui_text(u, MSG_PREVIEW), parent, author, (int)text.title_len, text.title,
+                  (int)text.body_len, text.body);
+    } else {
+        ui_append(t, ui_text(u, MSG_ARTICLE), id, parent, author, (int)text.title_len, text.title,
+                  (int)text.body_len, text.body);
+    }
+    return 1;
 }
 
-static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) {
+static int format_preferences(const Ui *u, const char *first, UiOutput *t) {
     char pref_action[16], pref_lang[3], pref_pager[4];
     if (!strcmp(first, "PREFS NONE")) {
         ui_reply(t, u, MSG_PREFS_NONE, 0, 0);
@@ -708,6 +719,10 @@ static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) 
         ui_append(t, ui_text(u, label), pref_lang, pref_pager);
         return 1;
     }
+    return 0;
+}
+
+static int format_file(Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned file_id, file_size;
     char file_hash[65];
     if (sscanf(first, "FILE EDITED %u", &file_id) == 1) {
@@ -815,7 +830,7 @@ static int format_session(Ui *u, const char *first, UiOutput *t) {
     return 1;
 }
 
-static void format_status(Ui *u, const char *first, const char *wire, UiOutput *t) {
+static void format_status(const Ui *u, const char *first, const char *wire, UiOutput *t) {
     unsigned id;
     char author[33];
     if (!strcmp(first, "DRAFT LINE INSERTED")) {
@@ -878,7 +893,8 @@ int ui_format_with_renderer(Ui *u, const char *wire, char *out, size_t size, UiR
     if (format_notice(u, first, &t) || ui_format_report(u, wire, &t) ||
         format_service(u, first, wire, &t) || format_member(u, first, wire, &t) ||
         format_moderation(u, first, &t) || format_profile(u, first, wire, &t) ||
-        format_draft(u, first, wire, &t) || format_article(u, first, wire, &t) ||
+        format_draft(u, first, wire, &t) || ui_format_member_row(u, first, &t) ||
+        format_article(u, first, wire, &t) || format_preferences(u, first, &t) ||
         format_file(u, first, wire, &t) || ui_format_list(u, first, wire, &t) ||
         format_session(u, first, &t)) {
         return t.ok;

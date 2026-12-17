@@ -13,28 +13,28 @@ static void query_heading(UiOutput *t, const Ui *ui, MessageId message, const ch
 }
 
 static int file_heading(Ui *u, const char *first, UiOutput *t) {
-
     if (!strcmp(first, "FILES")) {
         u->view = UI_FILES;
         u->file_mode = 0;
         ui_reply(t, u, MSG_FILES, 0, 0);
         return 1;
     }
-    if (!strncmp(first, "FILESEARCH ", 11) || !strncmp(first, "FILESIN ", 8) ||
-        !strncmp(first, "FILENEWS ", 9)) {
+    static const struct {
+        const char *prefix;
+        int mode;
+        MessageId message;
+    } queries[] = {{"FILESEARCH ", 1, MSG_FILE_SEARCH},
+                   {"FILESIN ", 2, MSG_FILE_IN},
+                   {"FILENEWS ", 3, MSG_FILE_NEWS}};
+    for (size_t i = 0; i < sizeof(queries) / sizeof(*queries); i++) {
+        size_t length = strlen(queries[i].prefix);
+        if (strncmp(first, queries[i].prefix, length)) {
+            continue;
+        }
         u->view = UI_FILES;
-        u->file_mode = !strncmp(first, "FILENEWS ", 9)      ? 3
-                       : !strncmp(first, "FILESEARCH ", 11) ? 1
-                                                            : 2;
-        snprintf(u->file_query, sizeof(u->file_query), "%.129s",
-                 first + (u->file_mode == 3   ? 9
-                          : u->file_mode == 1 ? 11
-                                              : 8));
-        query_heading(t, u,
-                      u->file_mode == 3   ? MSG_FILE_NEWS
-                      : u->file_mode == 1 ? MSG_FILE_SEARCH
-                                          : MSG_FILE_IN,
-                      u->file_query);
+        u->file_mode = queries[i].mode;
+        snprintf(u->file_query, sizeof(u->file_query), "%.129s", first + length);
+        query_heading(t, u, queries[i].message, u->file_query);
         return 1;
     }
     if (!strcmp(first, "FILEAUDIT")) {
@@ -56,7 +56,6 @@ static int file_heading(Ui *u, const char *first, UiOutput *t) {
 }
 
 static int search_heading(Ui *u, const char *first, UiOutput *t) {
-
     if (!strncmp(first, "NEWS ", 5)) {
         u->view = UI_NEWS;
         snprintf(u->find_query, sizeof(u->find_query), "%.159s", first + 5);
@@ -210,19 +209,15 @@ static RowResult search_row(const Ui *u, const char *row, UiOutput *t) {
     return ROW_UNKNOWN;
 }
 
-static RowResult member_row(const Ui *u, const char *row, UiOutput *t) {
-    unsigned id, parent, depth, actor, target, board;
+static RowResult member_or_audit_row(const Ui *u, const char *row, UiOutput *t) {
+    unsigned id, actor, target, board;
     int used = 0;
-    char date[40], name[33], action[16], author[33], status[16];
+    char date[40], name[33], action[16];
     if (u->view == UI_PROFILES && sscanf(row, "%u %32s %n", &id, name, &used) == 2 && used) {
         if (!ui_render_reply(t, MSG_PROFILE_ROW,
                              &(UiReplyData){.item = id, .author = name, .title = row + used})) {
             ui_append(t, ui_text(u, MSG_PROFILE_ROW), id, name, row + used);
         }
-        return ROW_SHOWN;
-    }
-    if (sscanf(row, "WITHDRAWN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
-        ui_append(t, ui_text(u, MSG_WITHDRAWN), id, parent);
         return ROW_SHOWN;
     }
     if (u->view == UI_AUDIT && sscanf(row, "EVENT %u %39s %u %32s %15s %u %u", &id, date, &actor,
@@ -245,11 +240,7 @@ static RowResult member_row(const Ui *u, const char *row, UiOutput *t) {
         }
         return ROW_SHOWN;
     }
-    if (u->view == UI_MEMBERS && sscanf(row, "MEMBER %u %32s %15s", &id, author, status) == 3) {
-        ui_append(t, ui_text(u, MSG_MEMBER_ROW), id, author,
-                  ui_text(u, !strcmp(status, "pending")     ? MSG_RIGHTS_PENDING
-                             : !strcmp(status, "suspended") ? MSG_MEMBER_SUSPENDED
-                                                            : MSG_MEMBER_ACTIVE));
+    if (u->view == UI_MEMBERS && ui_format_member_row(u, row, t)) {
         return ROW_SHOWN;
     }
     return ROW_UNKNOWN;
@@ -259,6 +250,10 @@ static RowResult article_row(const Ui *u, const char *row, UiOutput *t) {
     unsigned id, parent, depth, count, latest;
     int used = 0;
     char field[40], unread[16];
+    if (sscanf(row, "WITHDRAWN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
+        ui_append(t, ui_text(u, MSG_WITHDRAWN), id, parent);
+        return ROW_SHOWN;
+    }
     if (sscanf(row, "HIDDEN %u PARENT %u DEPTH %u", &id, &parent, &depth) == 3) {
         ui_append(t, ui_text(u, MSG_HIDDEN_ROW),
                   (int)(u->view == UI_TREE ? (depth > 12 ? 24 : depth * 2) : 0), "", id, parent);
@@ -324,7 +319,7 @@ static int list_row(const Ui *u, const char *row, UiOutput *t) {
     if (result != ROW_UNKNOWN) {
         return result == ROW_SHOWN;
     }
-    if (search_row(u, row, t) == ROW_SHOWN || member_row(u, row, t) == ROW_SHOWN ||
+    if (search_row(u, row, t) == ROW_SHOWN || member_or_audit_row(u, row, t) == ROW_SHOWN ||
         article_row(u, row, t) == ROW_SHOWN) {
         return 1;
     }
