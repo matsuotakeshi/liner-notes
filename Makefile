@@ -229,6 +229,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
+	rm -f test-ui-format test-ui-format.exe
 	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
 	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
@@ -863,6 +864,13 @@ check: test-erika-k
 test-display-template: tests/test_display_template.c src/display_template.c src/display_template.h src/terminal_pager.c src/terminal_pager.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_display_template.c src/display_template.c src/terminal_pager.c -o test-display-template
 	./test-display-template
+
+.PHONY: test-ui-format
+test-ui-format: tests/test_ui_format.c src/ui.c src/ui.h src/messages.c src/menu.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_ui_format.c src/ui.c src/messages.c src/menu.c -o test-ui-format
+	./test-ui-format
+
+check: test-ui-format
 
 .PHONY: test-display-template test-display-catalog
 
