@@ -39,8 +39,9 @@ def registrations():
     installed = {p.name for p in (DEFAULTS / "ui").iterdir() if p.is_dir()}
     if set(profiles) != installed or len(profiles) != len(installed):
         raise ValueError("registered UI and packaged UI directories disagree")
-    source = read(SRC / "display_registry.inc")
-    table = re.split(r"\bfiles\s*\[\s*DISPLAY_SCREEN_COUNT\s*\]\s*=\s*\{", source, maxsplit=1)[1]
+    source = read(SRC / "display_resources.c")
+    registry = read(SRC / "display_registry.inc")
+    table = re.split(r"\bfiles\s*\[\s*DISPLAY_SCREEN_COUNT\s*\]\s*=\s*\{", registry, maxsplit=1)[1]
     table = re.split(r"\}\s*;", table, maxsplit=1)[0]
     screens = dict(re.findall(r'\[\s*(DISPLAY_\w+)\s*\]\s*=\s*"([^"]+)"', table))
     names = re.split(r"\bmessage_names\s*\[\s*\]\s*=\s*\{", source, maxsplit=1)[1]

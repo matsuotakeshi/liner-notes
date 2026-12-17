@@ -675,16 +675,3 @@ static const char *const files[DISPLAY_SCREEN_COUNT] = {
     [DISPLAY_ONLINE_END] = "lists/online-end.txt",
     [DISPLAY_TELEGRAM_MENU] = "menus/telegram.txt",
     [DISPLAY_CHAT_ROOM_MENU] = "menus/chat-room.txt"};
-
-static const char *const message_names[] = {
-    "LANGUAGE_CHANGED",    "LANGUAGE_ERROR", "LANGUAGE_LIST",  "LANGUAGE_SAVED",
-    "LANGUAGE_SAVE_ERROR", "LANGUAGE_LOGIN", "THEME_SELECTED", "THEME_LIST",
-    "THEME_ERROR",         "THEME_SAVED",    "THEME_RESET",    "THEME_SAVE_ERROR",
-    "ERROR_COMMAND",       "ERROR_LOGIN",    "ERROR_ADMIN",    "ERROR_FEATURE",
-#define DISPLAY_GUIDE(name) "GUIDE_" #name,
-#include "display_guides.def"
-#undef DISPLAY_GUIDE
-};
-_Static_assert(DISPLAY_SCREEN_COUNT - DISPLAY_LANGUAGE_CHANGED ==
-                   sizeof(message_names) / sizeof(*message_names),
-               "Message IDs must match their display screens");

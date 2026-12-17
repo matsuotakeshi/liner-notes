@@ -34,8 +34,21 @@ struct DisplayResources {
     DisplayResource *site;
 };
 
-/* Private, immutable screen paths and message IDs in DisplayScreen order. */
+/* Private, immutable screen paths in DisplayScreen order. */
 #include "display_registry.inc"
+
+static const char *const message_names[] = {
+    "LANGUAGE_CHANGED",    "LANGUAGE_ERROR", "LANGUAGE_LIST",  "LANGUAGE_SAVED",
+    "LANGUAGE_SAVE_ERROR", "LANGUAGE_LOGIN", "THEME_SELECTED", "THEME_LIST",
+    "THEME_ERROR",         "THEME_SAVED",    "THEME_RESET",    "THEME_SAVE_ERROR",
+    "ERROR_COMMAND",       "ERROR_LOGIN",    "ERROR_ADMIN",    "ERROR_FEATURE",
+#define DISPLAY_GUIDE(name) "GUIDE_" #name,
+#include "display_guides.def"
+#undef DISPLAY_GUIDE
+};
+_Static_assert(DISPLAY_SCREEN_COUNT - DISPLAY_LANGUAGE_CHANGED ==
+                   sizeof(message_names) / sizeof(*message_names),
+               "Message IDs must match their display screens");
 
 static const char *const theme_names[] = {[DISPLAY_THEME_DEFAULT] = "default",
                                           [DISPLAY_THEME_CONTRAST] = "contrast",
@@ -263,27 +276,29 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
         size_t n = line_length(bytes + pos, length - pos);
-        if (n && bytes[pos] != '#') {
-            char code[DISPLAY_LANGUAGE_SIZE];
-            if (!locale_tag_normalize(bytes + pos, n, code))
-                return resource_error(root, file, line, "invalid language tag");
-            size_t index = language_index(catalog, code);
-            if (index >= DISPLAY_LANGUAGE_MAX)
-                return resource_error(root, file, line, "too many languages");
-            uint32_t bit = (uint32_t)1 << index;
-            if (seen & bit)
-                return resource_error(root, file, line, "duplicate language tag");
-            seen |= bit;
-            if (!add_language(catalog, code, 1))
-                return resource_error(root, file, line, "too many languages");
-            char *parent;
-            while ((parent = strrchr(code, '-'))) {
-                *parent = 0;
-                if (!add_language(catalog, code, 0))
-                    return resource_error(root, file, line, "too many languages and parents");
-            }
+        const char *tag = bytes + pos;
+        pos += next_line(tag, n, length - pos);
+        if (!n || *tag == '#') {
+            continue;
         }
-        pos += next_line(bytes + pos, n, length - pos);
+        char code[DISPLAY_LANGUAGE_SIZE];
+        if (!locale_tag_normalize(tag, n, code))
+            return resource_error(root, file, line, "invalid language tag");
+        size_t index = language_index(catalog, code);
+        if (index >= DISPLAY_LANGUAGE_MAX)
+            return resource_error(root, file, line, "too many languages");
+        uint32_t bit = (uint32_t)1 << index;
+        if (seen & bit)
+            return resource_error(root, file, line, "duplicate language tag");
+        seen |= bit;
+        if (!add_language(catalog, code, 1))
+            return resource_error(root, file, line, "too many languages");
+        char *parent;
+        while ((parent = strrchr(code, '-'))) {
+            *parent = 0;
+            if (!add_language(catalog, code, 0))
+                return resource_error(root, file, line, "too many languages and parents");
+        }
     }
     return 1;
 }
@@ -360,36 +375,45 @@ static int panel_definition(DisplayScreen screen) {
 }
 
 /* Only fixed display text and boolean conditions may form cells. */
+static int valid_panel_row(const char *root, const char *path, const char *row, size_t n,
+                           unsigned line) {
+    size_t separators = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (row[i] == '$' && i + 1 < n && row[i + 1] == '{')
+            return resource_error(root, path, line,
+                                  "panel rows accept flags, not value interpolation");
+        if (row[i] == '@') {
+            const char *end = memchr(row + i + 1, '@', n - i - 1);
+            if (!end)
+                return resource_error(root, path, line, "unterminated panel condition");
+            size_t len = (size_t)(end - (row + i + 1));
+            if (!(len >= 3 && !memcmp(row + i + 1, "IF ", 3)) &&
+                !(len == 4 && !memcmp(row + i + 1, "ELSE", 4)) &&
+                !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5)))
+                return resource_error(root, path, line, "expected IF, ELSE or ENDIF");
+            i = (size_t)(end - row);
+        } else if (row[i] == '~')
+            separators++;
+    }
+    if (line == 1 && (!n || n > 160 || separators))
+        return resource_error(root, path, line, "invalid panel heading");
+    if (line > 1 && n && !(n == 1 && row[0] == '-') && separators != 1 && separators != 3)
+        return resource_error(root, path, line, "expected one or two key~label pairs");
+    return 1;
+}
+
 static int valid_panel(const char *root, const char *path, const char *data, size_t size) {
     if (!size)
         return resource_error(root, path, 1, "missing panel heading");
     unsigned line = 1;
     for (size_t pos = 0; pos < size; line++) {
         const char *row = data + pos;
-        size_t n = line_length(row, size - pos), separators = 0;
+        size_t n = line_length(row, size - pos);
         if (line > 48)
             return resource_error(root, path, line, "too many panel rows");
-        for (size_t i = 0; i < n; i++) {
-            if (row[i] == '$' && i + 1 < n && row[i + 1] == '{')
-                return resource_error(root, path, line,
-                                      "panel rows accept flags, not value interpolation");
-            if (row[i] == '@') {
-                const char *end = memchr(row + i + 1, '@', n - i - 1);
-                if (!end)
-                    return resource_error(root, path, line, "unterminated panel condition");
-                size_t len = (size_t)(end - (row + i + 1));
-                if (!(len >= 3 && !memcmp(row + i + 1, "IF ", 3)) &&
-                    !(len == 4 && !memcmp(row + i + 1, "ELSE", 4)) &&
-                    !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5)))
-                    return resource_error(root, path, line, "expected IF, ELSE or ENDIF");
-                i = (size_t)(end - row);
-            } else if (row[i] == '~')
-                separators++;
+        if (!valid_panel_row(root, path, row, n, line)) {
+            return 0;
         }
-        if (line == 1 && (!n || n > 160 || separators))
-            return resource_error(root, path, line, "invalid panel heading");
-        if (line > 1 && n && !(n == 1 && row[0] == '-') && separators != 1 && separators != 3)
-            return resource_error(root, path, line, "expected one or two key~label pairs");
         pos += next_line(row, n, size - pos);
     }
     return 1;
@@ -400,6 +424,15 @@ typedef struct {
     size_t layer, ui;
     int stock_only;
 } ResourceSource;
+
+static DisplayScreen message_screen(const char *key, size_t length) {
+    for (size_t id = 0; id < sizeof(message_names) / sizeof(*message_names); id++) {
+        if (strlen(message_names[id]) == length && !memcmp(message_names[id], key, length)) {
+            return (DisplayScreen)(DISPLAY_LANGUAGE_CHANGED + id);
+        }
+    }
+    return DISPLAY_SCREEN_COUNT;
+}
 
 static int load_resource(DisplayResources *catalog, const ResourceSource *source,
                          const char *directory, size_t lang, DisplayScreen screen,
@@ -435,16 +468,11 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
             const char *separator = memchr(row, '=', size);
             if (!separator)
                 return resource_error(root, relative, line, "expected MESSAGE_ID=template");
-            size_t key_length = (size_t)(separator - row), id = 0;
-            while (id < sizeof(message_names) / sizeof(*message_names)) {
-                if (strlen(message_names[id]) == key_length &&
-                    !memcmp(message_names[id], row, key_length))
-                    break;
-                id++;
-            }
-            if (id == sizeof(message_names) / sizeof(*message_names))
+            size_t key_length = (size_t)(separator - row);
+            DisplayScreen which = message_screen(row, key_length);
+            if (which == DISPLAY_SCREEN_COUNT) {
                 return resource_error(root, relative, line, "unknown message ID");
-            DisplayScreen which = (DisplayScreen)(DISPLAY_LANGUAGE_CHANGED + id);
+            }
             if (stock_only && which >= DISPLAY_ERROR_COMMAND && which <= DISPLAY_ERROR_FEATURE) {
                 pos += next_line(row, size, length - pos);
                 continue;
@@ -997,6 +1025,29 @@ static const DisplayResource *greeting_at(const DisplayResource *day, unsigned h
 
 /* A structured panel and its free-form menu are two representations of the
  * same screen. Prefer the free-form menu at equal language and scope. */
+static const DisplayResource *resolve_at(const DisplayResources *catalog, DisplayScreen screen,
+                                         DisplayScreen alternate, size_t layer, size_t ui,
+                                         size_t index, int *selected_alternate) {
+    if (screen >= DISPLAY_GREETING_00 && screen <= DISPLAY_GREETING_23) {
+        const DisplayResource *day = slot(catalog, layer, ui, index, DISPLAY_GREETING_00);
+        return greeting_at(day, (unsigned)(screen - DISPLAY_GREETING_00));
+    }
+    const DisplayResource *primary = slot(catalog, layer, ui, index, screen);
+    if (primary->source) {
+        return primary;
+    }
+    if (layer == 1 && alternate != DISPLAY_SCREEN_COUNT) {
+        const DisplayResource *other = slot(catalog, layer, ui, index, alternate);
+        if (other->source) {
+            *selected_alternate = 1;
+            return other;
+        }
+    }
+    return NULL;
+}
+
+/* Search UI then common, local before standard, before falling back to
+ * the parent language and finally English. */
 static const DisplayResource *resolve(const DisplayResources *catalog, DisplayScreen screen,
                                       DisplayScreen alternate, size_t ui, const char *language,
                                       int local_only, int *selected_alternate) {
@@ -1006,30 +1057,15 @@ static const DisplayResource *resolve(const DisplayResources *catalog, DisplaySc
     for (;;) {
         size_t index = language_index(catalog, code), common = catalog->ui_count;
         const size_t scopes[] = {ui, common};
-        for (size_t scope = 0; scope < 2; scope++) {
-            for (int layer = 1; layer >= local_only; layer--) {
-                if (screen >= DISPLAY_GREETING_00 && screen <= DISPLAY_GREETING_23) {
-                    const DisplayResource *day =
-                        slot(catalog, (size_t)layer, scopes[scope], index, DISPLAY_GREETING_00);
-                    const DisplayResource *greeting =
-                        greeting_at(day, (unsigned)(screen - DISPLAY_GREETING_00));
-                    if (greeting)
-                        return greeting;
-                    continue;
-                }
-                const DisplayResource *primary =
-                    slot(catalog, (size_t)layer, scopes[scope], index, screen);
-                if (primary->source)
-                    return primary;
-                if (layer == 1 && alternate != DISPLAY_SCREEN_COUNT) {
-                    const DisplayResource *other =
-                        slot(catalog, (size_t)layer, scopes[scope], index, alternate);
-                    if (other->source) {
-                        *selected_alternate = 1;
-                        return other;
-                    }
-                }
+        const DisplayResource *item = NULL;
+        for (size_t scope = 0; scope < 2 && !item; scope++) {
+            for (int layer = 1; layer >= local_only && !item; layer--) {
+                item = resolve_at(catalog, screen, alternate, (size_t)layer, scopes[scope], index,
+                                  selected_alternate);
             }
+        }
+        if (item) {
+            return item;
         }
         char *parent = strrchr(code, '-');
         if (parent)
