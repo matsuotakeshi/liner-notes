@@ -3,32 +3,47 @@
 #include "download.h"
 #include <openssl/rand.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
-#define TICKETS 1024
+
+#define TICKET_CAPACITY 1024
+#define SUBJECT_TICKET_LIMIT 16
+#define TICKET_LIFETIME_SECONDS 3600
+#define HISTORY_SCAN_LIMIT 256
+
 typedef struct {
-    char token[33], subject[80], protocol[12];
-    uint32_t file, size, received;
-    uint64_t at;
+    char token[33];
+    char subject[80];
+    char protocol[12];
+    uint32_t file;
+    uint32_t size;
+    uint32_t received;
+    uint64_t opened_at;
     unsigned char hash[32];
     int recorded;
 } Ticket;
-static Ticket tickets[TICKETS];
+
+static Ticket tickets[TICKET_CAPACITY];
 static int (*current_guard)(void *);
 static void *guard_context;
+
 void downloads_guard(int (*guard)(void *), void *context) {
     current_guard = guard;
     guard_context = context;
 }
+
 int downloads_open(const char *directory) {
     memset(tickets, 0, sizeof(tickets));
     return download_repository_open(directory);
 }
+
 void downloads_close(void) {
     download_repository_close();
     memset(tickets, 0, sizeof(tickets));
 }
-static DownloadOutcome result(VaultResult r) {
-    switch (r) {
+
+static DownloadOutcome vault_outcome(VaultResult result) {
+    switch (result) {
     case VAULT_OK:
         return DOWNLOAD_OK;
     case VAULT_DENIED:
@@ -43,235 +58,343 @@ static DownloadOutcome result(VaultResult r) {
         return DOWNLOAD_NOT_FOUND;
     }
 }
-static int principal_valid(const Principal *p) {
-    return p && *p->subject && memchr(p->subject, 0, sizeof(p->subject));
+
+static int principal_valid(const Principal *principal) {
+    return principal && *principal->subject &&
+           memchr(principal->subject, 0, sizeof(principal->subject));
 }
-DownloadOutcome download_core_access(const Principal *p) {
-    if (!download_repository_ready())
+
+DownloadOutcome download_core_access(const Principal *principal) {
+    if (!download_repository_ready()) {
         return DOWNLOAD_STORAGE;
-    return principal_valid(p) && (p->capabilities & CAP_VAULT_READ) ? DOWNLOAD_OK : DOWNLOAD_DENIED;
+    }
+    return principal_valid(principal) && (principal->capabilities & CAP_VAULT_READ)
+               ? DOWNLOAD_OK
+               : DOWNLOAD_DENIED;
 }
-static Ticket *find(const Principal *p, const char *token) {
+
+/** Keep tickets at exactly one hour and when the wall clock moves backwards. */
+static void expire_tickets(void) {
     uint64_t now = (uint64_t)time(NULL);
-    for (unsigned i = 0; i < TICKETS; i++)
-        if (tickets[i].file && now >= tickets[i].at && now - tickets[i].at > 3600)
-            memset(&tickets[i], 0, sizeof(tickets[i]));
-    for (unsigned i = 0; i < TICKETS; i++)
-        if (tickets[i].file && !strcmp(tickets[i].token, token) &&
-            !strcmp(tickets[i].subject, p->subject))
-            return &tickets[i];
+    for (size_t i = 0; i < TICKET_CAPACITY; i++) {
+        Ticket *ticket = &tickets[i];
+        if (ticket->file && now >= ticket->opened_at &&
+            now - ticket->opened_at > TICKET_LIFETIME_SECONDS) {
+            memset(ticket, 0, sizeof(*ticket));
+        }
+    }
+}
+
+/** Borrow a live slot for this serialized request only, after expiring all owners' tickets. */
+static Ticket *find_ticket(const Principal *principal, const char *token) {
+    expire_tickets();
+    for (size_t i = 0; i < TICKET_CAPACITY; i++) {
+        Ticket *ticket = &tickets[i];
+        if (ticket->file && !strcmp(ticket->token, token) &&
+            !strcmp(ticket->subject, principal->subject)) {
+            return ticket;
+        }
+    }
     return NULL;
 }
 
-DownloadOutcome download_core_open(Vault *v, const Principal *p, uint32_t id,
-                                   DownloadProtocol protocol, DownloadOpened *out) {
-    if (!out)
-        return DOWNLOAD_INVALID;
-    memset(out, 0, sizeof(*out));
-    DownloadOutcome status = download_core_access(p);
-    if (status != DOWNLOAD_OK)
-        return status;
-    const char *protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
-                               "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
-    if (!id || id > VAULT_ID_MAX || (unsigned)protocol >= sizeof(protocols) / sizeof(*protocols))
-        return DOWNLOAD_INVALID;
-    VaultEntry e;
-    status = result(vault_info(v, p, id, &e));
-    if (status != DOWNLOAD_OK)
-        return status;
-    (void)find(p, "");
-    Ticket *t = NULL;
+/** Return an unclaimed slot without consuming quota. A failed RNG call must leave it free. */
+static Ticket *available_ticket(const Principal *principal) {
+    expire_tickets();
+    Ticket *available = NULL;
     unsigned owned = 0;
-    for (unsigned i = 0; i < TICKETS; i++) {
-        if (!tickets[i].file && !t)
-            t = &tickets[i];
-        if (tickets[i].file && !strcmp(tickets[i].subject, p->subject))
+    for (size_t i = 0; i < TICKET_CAPACITY; i++) {
+        if (!tickets[i].file) {
+            if (!available) {
+                available = &tickets[i];
+            }
+        } else if (!strcmp(tickets[i].subject, principal->subject)) {
             owned++;
+        }
     }
-    if (!t || owned >= 16)
+    return owned < SUBJECT_TICKET_LIMIT ? available : NULL;
+}
+
+DownloadOutcome download_core_open(Vault *vault, const Principal *principal, uint32_t id,
+                                   DownloadProtocol protocol, DownloadOpened *out) {
+    if (!out) {
+        return DOWNLOAD_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    DownloadOutcome status = download_core_access(principal);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    static const char *const protocols[] = {"LINE",  "ZMODEM", "XMODEM",     "YMODEM",   "YMODEM-G",
+                                            "MLINK", "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    if (!id || id > VAULT_ID_MAX || (unsigned)protocol >= sizeof(protocols) / sizeof(*protocols)) {
+        return DOWNLOAD_INVALID;
+    }
+    VaultEntry entry;
+    status = vault_outcome(vault_info(vault, principal, id, &entry));
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    Ticket *ticket = available_ticket(principal);
+    if (!ticket) {
         return DOWNLOAD_BUSY;
+    }
     unsigned char random[16];
-    if (RAND_bytes(random, sizeof(random)) != 1)
+    if (RAND_bytes(random, sizeof(random)) != 1) {
         return DOWNLOAD_STORAGE;
-    memset(t, 0, sizeof(*t));
-    for (unsigned i = 0; i < 16; i++)
-        snprintf(t->token + i * 2, 3, "%02x", random[i]);
-    strcpy(t->protocol, protocols[protocol]);
-    strcpy(t->subject, p->subject);
-    t->file = id;
-    t->size = e.size;
-    t->at = (uint64_t)time(NULL);
-    memcpy(t->hash, e.sha256, 32);
-    strcpy(out->token, t->token);
-    out->size = e.size;
-    memcpy(out->sha256, e.sha256, 32);
+    }
+    memset(ticket, 0, sizeof(*ticket));
+    for (size_t i = 0; i < sizeof(random); i++) {
+        snprintf(ticket->token + i * 2, 3, "%02x", random[i]);
+    }
+    strcpy(ticket->protocol, protocols[protocol]);
+    strcpy(ticket->subject, principal->subject);
+    ticket->file = id;
+    ticket->size = entry.size;
+    ticket->opened_at = (uint64_t)time(NULL);
+    memcpy(ticket->hash, entry.sha256, sizeof(ticket->hash));
+    strcpy(out->token, ticket->token);
+    out->size = entry.size;
+    memcpy(out->sha256, entry.sha256, sizeof(out->sha256));
     return DOWNLOAD_OK;
 }
-static DownloadOutcome current(Vault *v, const Principal *p, const Ticket *t) {
-    VaultEntry e;
-    DownloadOutcome status = result(vault_info(v, p, t->file, &e));
-    if (status != DOWNLOAD_OK)
+
+static DownloadOutcome check_current_file(Vault *vault, const Principal *principal,
+                                          const Ticket *ticket) {
+    VaultEntry entry;
+    DownloadOutcome status = vault_outcome(vault_info(vault, principal, ticket->file, &entry));
+    if (status != DOWNLOAD_OK) {
         return status;
-    return e.size == t->size && !memcmp(e.sha256, t->hash, 32) ? DOWNLOAD_OK : DOWNLOAD_NOT_FOUND;
+    }
+    return entry.size == ticket->size && !memcmp(entry.sha256, ticket->hash, sizeof(ticket->hash))
+               ? DOWNLOAD_OK
+               : DOWNLOAD_NOT_FOUND;
 }
-DownloadOutcome download_core_fetch(Vault *v, const Principal *p, const char *token,
+
+DownloadOutcome download_core_fetch(Vault *vault, const Principal *principal, const char *token,
                                     uint32_t offset, size_t capacity, DownloadBlock *out) {
-    if (!out)
+    if (!out) {
         return DOWNLOAD_INVALID;
+    }
     memset(out, 0, sizeof(*out));
-    DownloadOutcome status = download_core_access(p);
-    if (status != DOWNLOAD_OK)
+    DownloadOutcome status = download_core_access(principal);
+    if (status != DOWNLOAD_OK) {
         return status;
-    if (!download_token_valid(token) || (capacity != VAULT_CHUNK && capacity != VAULT_BLOCK))
+    }
+    if (!download_token_valid(token) || (capacity != VAULT_CHUNK && capacity != VAULT_BLOCK)) {
         return DOWNLOAD_INVALID;
-    Ticket *t = find(p, token);
-    if (!t)
+    }
+    Ticket *ticket = find_ticket(principal, token);
+    if (!ticket) {
         return DOWNLOAD_TICKET;
-    status = current(v, p, t);
-    if (status != DOWNLOAD_OK)
+    }
+    status = check_current_file(vault, principal, ticket);
+    if (status != DOWNLOAD_OK) {
         return status;
-    if (offset > t->received)
+    }
+    if (offset > ticket->received) {
         return DOWNLOAD_INVALID;
-    size_t got = 0;
-    status = result(vault_read_block(v, p, t->file, offset, out->bytes, capacity, &got));
+    }
+    size_t bytes_read = 0;
+    status = vault_outcome(vault_read_block(vault, principal, ticket->file, offset, out->bytes,
+                                            capacity, &bytes_read));
     if (status != DOWNLOAD_OK) {
         memset(out, 0, sizeof(*out));
         return status;
     }
-    if (offset + got > t->received)
-        t->received = offset + (uint32_t)got;
+    if (offset + bytes_read > ticket->received) {
+        ticket->received = offset + (uint32_t)bytes_read;
+    }
     out->offset = offset;
-    out->size = got;
+    out->size = bytes_read;
     return DOWNLOAD_OK;
 }
-DownloadOutcome download_core_finish(Vault *v, const Principal *p, const char *token,
-                                     const DownloadDigest *digest, DownloadCompleted *out) {
-    if (!out)
-        return DOWNLOAD_INVALID;
-    memset(out, 0, sizeof(*out));
-    DownloadOutcome status = download_core_access(p);
-    if (status != DOWNLOAD_OK)
-        return status;
-    if (!download_token_valid(token) || !digest)
-        return DOWNLOAD_INVALID;
-    Ticket *t = find(p, token);
-    if (!t) {
-        for (size_t i = download_repository_count(); i > 0; i--) {
-            DownloadReceipt r;
-            if (!download_repository_get(i - 1, &r))
-                return DOWNLOAD_STORAGE;
-            if (!strcmp(r.token, token) && !strcmp(r.subject, p->subject)) {
-                VaultEntry e;
-                if (!digest->valid || vault_info(v, p, r.file, &e) != VAULT_OK ||
-                    memcmp(digest->bytes, e.sha256, 32))
-                    break;
-                out->file = r.file;
-                return DOWNLOAD_OK;
-            }
-        }
-        return DOWNLOAD_TICKET;
-    }
-    status = current(v, p, t);
-    if (status != DOWNLOAD_OK)
-        return status;
-    if (!digest->valid || memcmp(digest->bytes, t->hash, 32) || t->received != t->size)
-        return DOWNLOAD_INVALID;
-    if (current_guard && !current_guard(guard_context))
-        return DOWNLOAD_DENIED;
-    /* A retention failure leaves the durable receipt intact. Retry only the
-     * cleanup, even if another request has since rotated the history. */
-    if (!t->recorded) {
-        DownloadReceipt receipt = {0};
-        receipt.file = t->file;
-        receipt.size = t->size;
-        strcpy(receipt.subject, p->subject);
-        strcpy(receipt.token, t->token);
-        strcpy(receipt.protocol, t->protocol);
-        if (!download_repository_append(&receipt))
+
+/**
+ * A receipt can confirm a retry even after restart. Stop at the newest matching receipt.
+ * A journal read failure is a storage error. A file that cannot be verified is indistinguishable
+ * from an unknown ticket on this compatibility path.
+ */
+static DownloadOutcome replay_receipt(Vault *vault, const Principal *principal, const char *token,
+                                      const DownloadDigest *digest, DownloadCompleted *out) {
+    for (size_t i = download_repository_count(); i > 0; i--) {
+        DownloadReceipt receipt;
+        if (!download_repository_get(i - 1, &receipt)) {
             return DOWNLOAD_STORAGE;
-        t->recorded = 1;
+        }
+        if (strcmp(receipt.token, token) || strcmp(receipt.subject, principal->subject)) {
+            continue;
+        }
+        VaultEntry entry;
+        if (!digest->valid || vault_info(vault, principal, receipt.file, &entry) != VAULT_OK ||
+            memcmp(digest->bytes, entry.sha256, sizeof(digest->bytes))) {
+            return DOWNLOAD_TICKET;
+        }
+        out->file = receipt.file;
+        return DOWNLOAD_OK;
     }
-    if (!downloads_prune(v))
-        return DOWNLOAD_STORAGE;
-    out->file = t->file;
-    memset(t, 0, sizeof(*t));
-    return DOWNLOAD_OK;
+    return DOWNLOAD_TICKET;
 }
-DownloadOutcome download_core_abort(const Principal *p, const char *token) {
-    DownloadOutcome status = download_core_access(p);
-    if (status != DOWNLOAD_OK)
-        return status;
-    if (!download_token_valid(token))
-        return DOWNLOAD_INVALID;
-    Ticket *t = find(p, token);
-    if (t)
-        memset(t, 0, sizeof(*t));
-    return DOWNLOAD_OK;
+
+/**
+ * @pre The worker checked the live ticket, full digest and guard on this attempt.
+ * @post Once append succeeds, even failed retention leaves the ticket marked recorded.
+ *       On retry the live ticket remains authoritative even if history has rotated.
+ */
+static DownloadOutcome record_completion(Vault *vault, const Principal *principal, Ticket *ticket) {
+    if (!ticket->recorded) {
+        DownloadReceipt receipt = {.file = ticket->file, .size = ticket->size};
+        strcpy(receipt.subject, principal->subject);
+        strcpy(receipt.token, ticket->token);
+        strcpy(receipt.protocol, ticket->protocol);
+        if (!download_repository_append(&receipt)) {
+            return DOWNLOAD_STORAGE;
+        }
+        ticket->recorded = 1;
+    }
+    return downloads_prune(vault) ? DOWNLOAD_OK : DOWNLOAD_STORAGE;
 }
-DownloadOutcome download_core_history(const Principal *p, uint32_t file, uint32_t cursor,
-                                      DownloadHistory *out) {
-    if (!out)
+
+DownloadOutcome download_core_finish(Vault *vault, const Principal *principal, const char *token,
+                                     const DownloadDigest *digest, DownloadCompleted *out) {
+    if (!out) {
         return DOWNLOAD_INVALID;
+    }
     memset(out, 0, sizeof(*out));
-    if (!download_repository_ready())
-        return DOWNLOAD_STORAGE;
-    if (file > VAULT_ID_MAX)
+    DownloadOutcome status = download_core_access(principal);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    if (!download_token_valid(token) || !digest) {
         return DOWNLOAD_INVALID;
-    if (!principal_valid(p) || !(p->capabilities & CAP_VAULT_MANAGE))
+    }
+    Ticket *ticket = find_ticket(principal, token);
+    if (!ticket) {
+        return replay_receipt(vault, principal, token, digest, out);
+    }
+    status = check_current_file(vault, principal, ticket);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    if (!digest->valid || memcmp(digest->bytes, ticket->hash, sizeof(ticket->hash)) ||
+        ticket->received != ticket->size) {
+        return DOWNLOAD_INVALID;
+    }
+    if (current_guard && !current_guard(guard_context)) {
         return DOWNLOAD_DENIED;
-    size_t count = download_repository_count(), index = cursor ? cursor - 1 : count;
-    if (index > count)
+    }
+    status = record_completion(vault, principal, ticket);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    out->file = ticket->file;
+    memset(ticket, 0, sizeof(*ticket));
+    return DOWNLOAD_OK;
+}
+
+DownloadOutcome download_core_abort(const Principal *principal, const char *token) {
+    DownloadOutcome status = download_core_access(principal);
+    if (status != DOWNLOAD_OK) {
+        return status;
+    }
+    if (!download_token_valid(token)) {
         return DOWNLOAD_INVALID;
+    }
+    Ticket *ticket = find_ticket(principal, token);
+    if (ticket) {
+        memset(ticket, 0, sizeof(*ticket));
+    }
+    return DOWNLOAD_OK;
+}
+
+DownloadOutcome download_core_history(const Principal *principal, uint32_t file, uint32_t cursor,
+                                      DownloadHistory *out) {
+    if (!out) {
+        return DOWNLOAD_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!download_repository_ready()) {
+        return DOWNLOAD_STORAGE;
+    }
+    if (file > VAULT_ID_MAX) {
+        return DOWNLOAD_INVALID;
+    }
+    if (!principal_valid(principal) || !(principal->capabilities & CAP_VAULT_MANAGE)) {
+        return DOWNLOAD_DENIED;
+    }
+    size_t count = download_repository_count();
+    size_t index = cursor ? cursor - 1 : count;
+    if (index > count) {
+        return DOWNLOAD_INVALID;
+    }
     DownloadHistory page = {0};
     unsigned scanned = 0;
-    while (index && page.count < 8 && scanned++ < 256) {
-        DownloadReceipt r;
-        if (!download_repository_get(--index, &r))
+    while (index && page.count < sizeof(page.rows) / sizeof(page.rows[0]) &&
+           scanned < HISTORY_SCAN_LIMIT) {
+        scanned++;
+        DownloadReceipt receipt;
+        if (!download_repository_get(--index, &receipt)) {
             return DOWNLOAD_STORAGE;
-        if (file && r.file != file)
+        }
+        if (file && receipt.file != file) {
             continue;
+        }
         DownloadHistoryRow *row = &page.rows[page.count++];
         row->sequence = index + 1;
-        row->file = r.file;
-        row->size = r.size;
-        row->at = r.at;
-        strcpy(row->subject, r.subject);
-        strcpy(row->protocol, r.protocol);
+        row->file = receipt.file;
+        row->size = receipt.size;
+        row->at = receipt.at;
+        strcpy(row->subject, receipt.subject);
+        strcpy(row->protocol, receipt.protocol);
     }
     page.next = index ? index + 1 : 0;
     *out = page;
     return DOWNLOAD_OK;
 }
-DownloadOutcome download_core_stats(Vault *v, const Principal *p, uint32_t file, uint32_t cursor,
-                                    DownloadStats *out) {
-    if (!out)
+
+DownloadOutcome download_core_stats(Vault *vault, const Principal *principal, uint32_t file,
+                                    uint32_t cursor, DownloadStats *out) {
+    if (!out) {
         return DOWNLOAD_INVALID;
+    }
     memset(out, 0, sizeof(*out));
-    if (!download_repository_ready())
+    if (!download_repository_ready()) {
         return DOWNLOAD_STORAGE;
-    if (file > VAULT_ID_MAX)
+    }
+    if (file > VAULT_ID_MAX) {
         return DOWNLOAD_INVALID;
-    if (!principal_valid(p))
+    }
+    if (!principal_valid(principal)) {
         return DOWNLOAD_DENIED;
-    uint32_t first = file ? file : cursor ? cursor : 1;
-    if (first > VAULT_ID_MAX)
+    }
+    uint32_t first = file ? file : cursor;
+    if (!first) {
+        first = 1;
+    }
+    if (first > VAULT_ID_MAX) {
         return DOWNLOAD_INVALID;
+    }
     DownloadStats page = {0};
+    /* Look past the eighth row for the next visible file, including any lookup error. */
     uint32_t i = first;
-    for (; i <= vault_last_id(v) && (!file || i == file); i++) {
-        VaultEntry e;
-        VaultResult vr = vault_info(v, p, i, &e);
-        if (vr != VAULT_OK && vr != VAULT_NOT_FOUND && vr != VAULT_DENIED)
-            return result(vr);
-        if (vr != VAULT_OK && (!(p->capabilities & CAP_VAULT_MANAGE) || !downloads_count(i)))
+    for (; i <= vault_last_id(vault) && (!file || i == file); i++) {
+        VaultEntry entry;
+        VaultResult visibility = vault_info(vault, principal, i, &entry);
+        if (visibility != VAULT_OK && visibility != VAULT_NOT_FOUND && visibility != VAULT_DENIED) {
+            return vault_outcome(visibility);
+        }
+        if (visibility != VAULT_OK &&
+            (!(principal->capabilities & CAP_VAULT_MANAGE) || !downloads_count(i))) {
             continue;
-        if (page.count == 8)
+        }
+        if (page.count == sizeof(page.rows) / sizeof(page.rows[0])) {
             break;
+        }
         DownloadCount *row = &page.rows[page.count++];
         row->file = i;
         row->count = downloads_count(i);
     }
-    page.next = !file && i <= vault_last_id(v) ? i : 0;
+    page.next = !file && i <= vault_last_id(vault) ? i : 0;
     *out = page;
     return DOWNLOAD_OK;
 }

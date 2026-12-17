@@ -5,11 +5,21 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-static int ready = 1, random_ok = 1, guard_ok = 1, write_ok = 1, deny, read_failure;
-static uint32_t size = 3, last_id = 12, error_file;
+static int ready = 1;
+static int random_ok = 1;
+static int guard_ok = 1;
+static int write_ok = 1;
+static int deny;
+static int read_failure;
+static uint32_t size = 3;
+static uint32_t last_id = 12;
+static uint32_t error_file;
 static unsigned char hash_byte = 7;
 static time_t now = 1000;
-static unsigned random_counter, commits;
+static unsigned random_counter;
+static unsigned commits;
+static unsigned prune_calls;
+static int prune_ok;
 static DownloadReceipt receipts[1024];
 static size_t receipt_count;
 static size_t bad_index = SIZE_MAX;
@@ -18,71 +28,92 @@ static Principal alice = {.subject = "member:1", .capabilities = CAP_VAULT_READ}
 static Principal bob = {.subject = "member:2", .capabilities = CAP_VAULT_READ};
 static Principal admin = {.subject = "member:3", .capabilities = CAP_VAULT_READ | CAP_VAULT_MANAGE};
 time_t time(time_t *out) {
-    if (out)
+    if (out) {
         *out = now;
+    }
     return now;
 }
+
 int RAND_bytes(unsigned char *p, int n) {
-    if (!random_ok)
+    if (!random_ok) {
         return 0;
+    }
     memset(p, 0, (size_t)n);
     unsigned value = ++random_counter;
-    for (int i = 0; i < n && i < 4; i++)
+    for (int i = 0; i < n && i < 4; i++) {
         p[i] = (unsigned char)(value >> (8 * i));
+    }
     return 1;
 }
+
 int download_repository_ready(void) {
     return ready;
 }
+
 int download_repository_open(const char *directory) {
     (void)directory;
     ready = 1;
     return 1;
 }
+
 void download_repository_close(void) {
     ready = 0;
     receipt_count = 0;
 }
+
 size_t download_repository_count(void) {
     return receipt_count;
 }
+
 int download_repository_get(size_t index, DownloadReceipt *out) {
-    if (index >= receipt_count || index == bad_index)
+    if (index >= receipt_count || index == bad_index) {
         return 0;
+    }
     *out = receipts[index];
     return 1;
 }
+
 int downloads_prune(Vault *v) {
     assert(v == vault);
-    return 1;
+    prune_calls++;
+    return prune_ok;
 }
+
 int download_repository_append(const DownloadReceipt *r) {
     commits++;
-    if (!write_ok)
+    if (!write_ok) {
         return 0;
+    }
     assert(receipt_count < 1024);
     receipts[receipt_count++] = *r;
     return 1;
 }
+
 uint64_t downloads_count(uint32_t id) {
     uint64_t n = 0;
-    for (size_t i = 0; i < receipt_count; i++)
-        if (receipts[i].file == id)
+    for (size_t i = 0; i < receipt_count; i++) {
+        if (receipts[i].file == id) {
             n++;
+        }
+    }
     return n;
 }
+
 uint32_t vault_last_id(Vault *v) {
     assert(v == vault);
     return last_id;
 }
 VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
     assert(v == vault);
-    if (id == error_file)
+    if (id == error_file) {
         return VAULT_STORAGE;
-    if (deny || !(p->capabilities & CAP_VAULT_READ) || id == 2)
+    }
+    if (deny || !(p->capabilities & CAP_VAULT_READ) || id == 2) {
         return VAULT_DENIED;
-    if (id > last_id)
+    }
+    if (id > last_id) {
         return VAULT_NOT_FOUND;
+    }
     memset(out, 0, sizeof(*out));
     out->id = id;
     out->size = size;
@@ -93,34 +124,44 @@ VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t
                              unsigned char *out, size_t capacity, size_t *got) {
     VaultEntry e;
     VaultResult r = vault_info(v, p, id, &e);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     if (read_failure) {
         out[0] = '!';
         return VAULT_STORAGE;
     }
     *got = size - offset;
-    if (*got > capacity)
+    if (*got > capacity) {
         *got = capacity;
-    for (size_t i = 0; i < *got; i++)
+    }
+    for (size_t i = 0; i < *got; i++) {
         out[i] = (unsigned char)('A' + (offset + i) % 26);
+    }
     return VAULT_OK;
 }
+
 void vault_hex(const unsigned char digest[32], char out[65]) {
-    for (unsigned i = 0; i < 32; i++)
+    for (unsigned i = 0; i < 32; i++) {
         snprintf(out + i * 2, 3, "%02x", digest[i]);
+    }
 }
+
 static int guard(void *ctx) {
     assert(ctx == &guard_ok);
     return guard_ok;
 }
+
 static int zero(const void *p, size_t n) {
     const unsigned char *s = p;
-    for (size_t i = 0; i < n; i++)
-        if (s[i])
+    for (size_t i = 0; i < n; i++) {
+        if (s[i]) {
             return 0;
+        }
+    }
     return 1;
 }
+
 static void reset(void) {
     downloads_close();
     assert(downloads_open("ignored"));
@@ -132,26 +173,82 @@ static void reset(void) {
     error_file = 0;
     hash_byte = 7;
     now = 1000;
-    commits = 0;
+    commits = prune_calls = 0;
+    prune_ok = 1;
     bad_index = SIZE_MAX;
 }
+
 static DownloadOpened open_file(Principal *p) {
     DownloadOpened out;
     assert(download_core_open(vault, p, 1, DOWNLOAD_ZMODEM, &out) == DOWNLOAD_OK);
     return out;
 }
+
 static DownloadDigest digest_of(const DownloadOpened *o) {
     DownloadDigest d = {.valid = 1};
     memcpy(d.bytes, o->sha256, 32);
     return d;
 }
-int main(void) {
+
+static void test_live_retry_after_rotation(void) {
+    reset();
+    size = 0;
+    DownloadOpened opened = open_file(&alice);
+    DownloadDigest digest = digest_of(&opened);
+    DownloadCompleted done;
+    prune_ok = 0;
+    memset(&done, 0xff, sizeof(done));
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_STORAGE);
+    assert(zero(&done, sizeof(done)) && receipt_count == 1 && commits == 1 && prune_calls == 1);
+
+    /* Another operation has retired this receipt. Only the live ticket knows it was written. */
+    receipt_count = 0;
+    prune_ok = 1;
+    guard_ok = 0;
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_DENIED);
+    guard_ok = 1;
+    hash_byte++;
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_NOT_FOUND);
+    hash_byte--;
+    assert(commits == 1 && prune_calls == 1);
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_OK);
+    assert(done.file == 1 && commits == 1 && prune_calls == 2 && receipt_count == 0);
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_TICKET);
+    assert(zero(&done, sizeof(done)));
+}
+
+static void test_receipt_replay(void) {
+    reset();
+    size = 0;
+    DownloadOpened first = open_file(&alice);
+    DownloadOpened second = open_file(&bob);
+    DownloadDigest digest = digest_of(&first);
+    DownloadCompleted done;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_OK);
+    assert(download_core_finish(vault, &bob, second.token, &digest, &done) == DOWNLOAD_OK);
+
+    /* Search newest first. A read failure cannot be treated as a missing ticket. */
+    bad_index = 1;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_STORAGE);
+    assert(zero(&done, sizeof(done)));
+    bad_index = 0;
+    assert(download_core_finish(vault, &bob, second.token, &digest, &done) == DOWNLOAD_OK);
+    bad_index = SIZE_MAX;
+    error_file = 1;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_TICKET);
+    error_file = 0;
+    digest.bytes[0]++;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_TICKET);
+    digest.bytes[0]--;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_OK);
+    assert(done.file == 1 && commits == 2 && prune_calls == 2);
+}
+
+static void test_access_and_completion(void) {
     reset();
     DownloadOpened opened;
     DownloadCompleted done;
     DownloadBlock data;
-    DownloadHistory history;
-    DownloadStats stats;
     ready = 0;
     assert(download_core_open(vault, &alice, 1, DOWNLOAD_LINE, &opened) == DOWNLOAD_STORAGE &&
            zero(&opened, sizeof(opened)));
@@ -212,24 +309,29 @@ int main(void) {
     assert(!strcmp(receipts[0].protocol, "ZMODEM"));
     puts(
         "PASS: resolved identity/ACL, partial/replayed reads, current metadata, guard and commit failure, duplicate receipt");
+}
 
+static void test_lifetime_and_quota(void) {
     reset();
-    opened = open_file(&alice);
+    DownloadBlock data;
+    DownloadCompleted done;
+    DownloadOpened opened = open_file(&alice);
     assert(download_core_abort(&bob, opened.token) == DOWNLOAD_OK);
     assert(download_core_fetch(vault, &alice, opened.token, 0, VAULT_CHUNK, &data) == DOWNLOAD_OK);
     assert(download_core_abort(&alice, opened.token) == DOWNLOAD_OK);
     assert(download_core_abort(&alice, opened.token) == DOWNLOAD_OK);
     assert(download_core_fetch(vault, &alice, opened.token, 0, VAULT_CHUNK, &data) ==
            DOWNLOAD_TICKET);
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 16; i++) {
         opened = open_file(&alice);
+    }
     assert(download_core_open(vault, &alice, 1, DOWNLOAD_LINE, &opened) == DOWNLOAD_BUSY);
     (void)open_file(&bob);
     now = 4600;
     assert(download_core_open(vault, &alice, 1, DOWNLOAD_LINE, &opened) == DOWNLOAD_BUSY);
     now = 4601;
     opened = open_file(&alice);
-    digest = digest_of(&opened);
+    DownloadDigest digest = digest_of(&opened);
     assert(download_core_fetch(vault, &alice, opened.token, 0, VAULT_CHUNK, &data) == DOWNLOAD_OK);
     downloads_close();
     assert(downloads_open("ignored"));
@@ -243,17 +345,22 @@ int main(void) {
     for (int u = 0; u < 64; u++) {
         Principal user = alice;
         snprintf(user.subject, sizeof(user.subject), "user:%d", u);
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 16; i++) {
             (void)open_file(&user);
+        }
     }
     assert(download_core_open(vault, &alice, 1, DOWNLOAD_LINE, &opened) == DOWNLOAD_BUSY);
     puts(
         "PASS: subject-scoped idempotent abort, per-subject/global quotas, exact expiry, restart tickets and empty file");
+}
 
+static void test_block_boundary(void) {
     reset();
     size = VAULT_BLOCK + 1;
-    opened = open_file(&alice);
-    digest = digest_of(&opened);
+    DownloadCompleted done;
+    DownloadBlock data;
+    DownloadOpened opened = open_file(&alice);
+    DownloadDigest digest = digest_of(&opened);
     assert(download_core_fetch(vault, &alice, opened.token, 0, VAULT_BLOCK, &data) == DOWNLOAD_OK &&
            data.size == VAULT_BLOCK);
     assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_INVALID);
@@ -262,8 +369,12 @@ int main(void) {
            data.size == 1);
     assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_OK);
     puts("PASS: full 64KiB block and final partial block completion boundary");
+}
 
+static void test_history_and_stats(void) {
     reset();
+    DownloadHistory history;
+    DownloadStats stats;
     receipt_count = 260;
     for (size_t i = 0; i < receipt_count; i++) {
         DownloadReceipt *r = &receipts[i];
@@ -301,9 +412,14 @@ int main(void) {
     error_file = 0;
     puts(
         "PASS: private history, filtered scan continuation, stable order, visible counts and no partial results on failure");
+}
 
+static void test_command_responses(void) {
     reset();
-    char output[100000], command[160], hash[65];
+    Principal nobody = {0};
+    char output[100000];
+    char command[160];
+    char hash[65];
     assert(!downloads_command(vault, &alice, "UNRELATED", "LINE", output, sizeof(output)));
     assert(
         downloads_command(vault, &alice, "FILEOPEN 1 trailing", "LINE", output, sizeof(output)) &&
@@ -341,5 +457,16 @@ int main(void) {
     assert(!strcmp(output, "ERR vault denied\r\n"));
     puts(
         "PASS: actual legacy parser/formatter, base64 block/EOF, report markers and error precedence");
+}
+
+int main(void) {
+    test_live_retry_after_rotation();
+    test_receipt_replay();
+    puts("PASS: live retry after rotation, guard and file recheck, newest-first receipt replay");
+    test_access_and_completion();
+    test_lifetime_and_quota();
+    test_block_boundary();
+    test_history_and_stats();
+    test_command_responses();
     return 0;
 }
