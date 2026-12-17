@@ -1,8 +1,23 @@
 #include "display_resources.h"
+#include "display_fields.h"
 #include "net_cock_input.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+/* A missing or reused slot must not silently change macro lookup. */
+static void check_schema(void) {
+    DisplayValue schema[DISPLAY_FIELD_COUNT] = {0};
+    display_fields(&(DisplayContext){0}, schema);
+    for (size_t i = 0; i < DISPLAY_FIELD_COUNT; i++) {
+        assert(schema[i].name && *schema[i].name);
+        assert(schema[i].type == DISPLAY_TEXT || schema[i].type == DISPLAY_NUMBER ||
+               schema[i].type == DISPLAY_FLAG);
+        for (size_t j = 0; j < i; j++) {
+            assert(strcmp(schema[i].name, schema[j].name) != 0);
+        }
+    }
+}
 
 static void check_stock(void) {
     static const struct {
@@ -68,6 +83,8 @@ static void check_fields(void) {
     view.admin = 1;
     row.board = &board;
     check_banner(catalog, &view, "11|board|45|CHAT|SSH|example|4294967297|21|ln00042\r\n");
+    /* An invalid replacement must leave the complete previous catalog usable. */
+    assert(!display_resources_load(&catalog, NULL, "tests/fixtures/display-invalid", uis, 1));
     row.title = "@RESET@${USER_NAME}";
     view.admin = 0;
     check_banner(catalog, &view, "11|@RESET@${USER_NAME}|0||||0|21|ln00042\r\n");
@@ -75,6 +92,7 @@ static void check_fields(void) {
 }
 
 int main(void) {
+    check_schema();
     check_stock();
     check_fields();
     return 0;
