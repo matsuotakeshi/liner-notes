@@ -1,0 +1,131 @@
+/* Pin complete CONNECTOR VIEW frames before splitting the Web renderer. */
+#include "session_internal.h"
+#include "content_limits.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    unsigned writes;
+    const char *expected;
+} Frame;
+
+static int check_frame(void *context, const char *text, size_t size) {
+    Frame *frame = context;
+    assert(frame->expected && !frame->writes);
+    assert(size == strlen(frame->expected));
+    assert(memcmp(text, frame->expected, size) == 0);
+    frame->writes++;
+    return 1;
+}
+
+/** A missing expected frame means the operation must abort without writing. */
+static void expect_frame(OperationResult *result, SessionResultView view, int check,
+                         const char *expected) {
+    Session *session = calloc(1, sizeof(*session));
+    assert(session);
+    Frame frame = {.expected = expected};
+    session->core.active = 1;
+    session->connection.io = (SessionIO){.write = check_frame, .context = &frame};
+    strcpy(session->connection.connector_view_nonce, "42");
+    session->connection.connector_check_request = check;
+    session->connection.connector_check.active = check;
+    assert(session_impl_web_view_result(session, result, view));
+    assert(frame.writes == (expected != NULL));
+    assert(session->core.active == (expected != NULL));
+    assert(!session->connection.connector_check_request);
+    assert(!session->connection.connector_view_nonce[0]);
+    assert(!session_impl_web_view_result(session, result, view));
+    free(session);
+}
+
+static void board_pages(OperationResult *result) {
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    page->kind = OPERATION_PAGE_BOARDS;
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":0,\"boards\":[]}}\r\n");
+    page->data.boards.next = 8;
+    page->data.boards.count = 2;
+    ArticleBoardRow *row = page->data.boards.rows;
+    row[0].id = 1;
+    row[0].writable = 1;
+    row[0].unread = 7;
+    strcpy(row[0].title, "A\"B\\C");
+    row[1].id = 5;
+    row[1].parent = 1;
+    row[1].depth = 1;
+    row[1].unread_known = 1;
+    strcpy(row[1].title, "掲示板");
+    expect_frame(result, view, 1,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":8,\"boards\":["
+                 "{\"id\":\"1\",\"parent\":\"0\",\"depth\":\"0\",\"write\":\"yes\","
+                 "\"unread\":\"-\",\"title\":\"A\\\"B\\\\C\"},"
+                 "{\"id\":\"5\",\"parent\":\"1\",\"depth\":\"1\",\"write\":\"no\","
+                 "\"unread\":\"0\",\"title\":\"掲示板\"}],"
+                 "\"check\":{\"active\":true,\"finished\":false}}}\r\n");
+}
+
+static void file_pages(OperationResult *result) {
+    OperationPage *page = &result->page;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = page};
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_DOWNLOAD_STATS;
+    page->data.download_stats.count = 1;
+    page->data.download_stats.next = 3;
+    page->data.download_stats.rows[0].file = 13;
+    page->data.download_stats.rows[0].count = UINT64_C(4294967301);
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":3,\"report\":{"
+                 "\"kind\":\"table\",\"title\":\"FILESTATS\",\"columns\":[\"file\",\"downloads\"],"
+                 "\"rows\":[[\"13\",\"4294967301\"]],\"next\":3}}}\r\n");
+    memset(page, 0, sizeof(*page));
+    page->kind = OPERATION_PAGE_FILE_TEXT;
+    page->data.file_text.id = 5;
+    page->data.file_text.size = 4;
+    memcpy(page->data.file_text.text, "a\0\nbX", 5);
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"next\":0,"
+                 "\"file_text\":{\"id\":5,\"body\":\"a\\u0000\\u000ab\"}}}\r\n");
+}
+
+static void content_frames(OperationResult *result) {
+    OperationContent *content = &result->content;
+    SessionResultView view = {
+        .status = SESSION_RESULT_OK, .content = content, .body = "a\tb", .sequence_next = 9};
+    content->id = 4;
+    content->kind = 1;
+    content->size = 3;
+    content->state = ARTICLE_VISIBLE;
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"article\":{\"id\":4,\"parent\":0,"
+                 "\"meta\":\"AUTHOR guest\",\"author\":\"guest\",\"title\":\"\","
+                 "\"body\":\"a\\u0009b\"},\"next\":9}}\r\n");
+    content->state = ARTICLE_CONCEALED;
+    strcpy(result->text, "unavailable\r\n");
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"unavailable\\u000d\\u000a\",\"data\":{}}\r\n");
+    content->kind = 2;
+    content->state = 1;
+    content->file_count = 1;
+    content->files[0].id = 3;
+    strcpy(content->files[0].name, "x.txt");
+    view.sequence_next = 0;
+    expect_frame(result, view, 0,
+                 "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"message\":{\"id\":4,\"parent\":0,"
+                 "\"read\":1,\"sender\":\"\",\"recipient\":\"\",\"attachments\":["
+                 "{\"id\":3,\"size\":0,\"name\":\"x.txt\"}],\"title\":\"\","
+                 "\"body\":\"a\\u0009b\"}}}\r\n");
+    content->size = CONTENT_BODY + 1;
+    expect_frame(result, view, 0, NULL);
+}
+
+void web_view_test(void) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    assert(result);
+    board_pages(result);
+    file_pages(result);
+    memset(result, 0, sizeof(*result));
+    content_frames(result);
+    free(result);
+}
