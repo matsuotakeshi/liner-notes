@@ -13,6 +13,14 @@
 #include <string.h>
 #include <openssl/crypto.h>
 
+enum {
+    VIEW_BASE_BYTES = 32768,
+    VIEW_REPORT_BYTES = 98304,
+    JSON_ESCAPE_BYTES = 6, /* A control byte becomes a six-byte Unicode escape. */
+    PROFILE_REQUIRED_FIELDS = 7
+};
+
+/** The first formatting failure is sticky. Never enqueue a partial frame. */
 typedef struct {
     char *text;
     size_t capacity;
@@ -54,6 +62,30 @@ static void quoted(ViewOutput *out, const char *str, size_t size) {
 
 static void string(ViewOutput *out, const char *str) {
     quoted(out, str, strlen(str));
+}
+
+/** On success the caller must finish the frame even if a later append fails. */
+static int start_frame(ViewOutput *out, size_t capacity, const char *nonce, const char *text) {
+    *out = (ViewOutput){.text = malloc(capacity), .capacity = capacity};
+    if (!out->text) {
+        return 0;
+    }
+    append(out, "CONNECTOR VIEW %s {\"text\":", nonce);
+    string(out, text);
+    append(out, ",\"data\":{");
+    return 1;
+}
+
+/** Close data and the outer object. The queue consumes text synchronously. */
+static void finish_frame(Session *s, ViewOutput *out) {
+    append(out, "}}\r\n");
+    if (out->failed) {
+        session_abort(s);
+    } else {
+        session_impl_queue_text(s, out->text);
+    }
+    OPENSSL_cleanse(out->text, out->used);
+    free(out->text);
 }
 
 static void count_text(ViewOutput *out, int known, uint32_t count) {
@@ -383,11 +415,9 @@ static void render_files(ViewOutput *out, const VaultQueryFiles *page) {
 }
 
 static void render_usertable(ViewOutput *out, const UserlogSessionPage *page_data) {
-    append(out,
-           "\"next\":%u,\"report\":{\"kind\":\"table\",\"title\":\"USERTABLE\",\"columns\":["
-           "\"connection\",\"user\",\"login_at\",\"logout_at\","
-           "\"seconds\",\"logins\",\"transport\"],\"rows\":[",
-           page_data->next);
+    begin_table(
+        out, page_data->next, "USERTABLE",
+        "\"connection\",\"user\",\"login_at\",\"logout_at\",\"seconds\",\"logins\",\"transport\"");
     for (unsigned i = 0; i < page_data->count; i++) {
         const UserlogSessionRow *row = &page_data->rows[i];
         append(out, "%s[\"%u\",\"%u\",\"%llu\",\"%llu\",\"%llu\",\"%llu\",", i ? "," : "",
@@ -397,11 +427,10 @@ static void render_usertable(ViewOutput *out, const UserlogSessionPage *page_dat
         string(out, row->transport);
         append(out, "]");
     }
-    append(out, "],\"next\":%u}", page_data->next);
+    end_table(out, page_data->next);
 }
 
 static void render_userstats(ViewOutput *out, const UserlogReport *r) {
-
     append(out,
            "\"report\":{\"kind\":\"table\",\"title\":\"USERSTATS\",\"columns\":["
            "\"user\",\"logins\",\"seconds\",\"timestamp\"],"
@@ -411,18 +440,15 @@ static void render_userstats(ViewOutput *out, const UserlogReport *r) {
 }
 
 static void render_userlog(ViewOutput *out, const UserlogReport *r) {
-
-    append(out,
-           "\"next\":%u,\"report\":{\"kind\":\"table\",\"title\":\"USERLOG\",\"columns\":["
-           "\"id\",\"connection\",\"user\",\"event\",\"timestamp\",\"seconds\"],\"rows\":[",
-           r->next);
+    begin_table(out, r->next, "USERLOG",
+                "\"id\",\"connection\",\"user\",\"event\",\"timestamp\",\"seconds\"");
     for (unsigned i = 0; i < r->count; i++) {
         const UserlogRow *row = &r->rows[i];
         append(out, "%s[\"%u\",\"%u\",\"%u\",\"%c\",\"%llu\",\"%llu\"]", i ? "," : "", row->id,
                row->connection, row->user, row->kind, (unsigned long long)row->at,
                (unsigned long long)row->seconds);
     }
-    append(out, "],\"next\":%u}", r->next);
+    end_table(out, r->next);
 }
 
 static void render_upload(ViewOutput *out, const VaultUpload *r) {
@@ -534,7 +560,7 @@ static void render_profile(ViewOutput *out, const MemberProfile *p) {
     append(out, ",\"fields\":{");
     for (unsigned i = 0; i < PROFILE_FIELDS; i++) {
         const char *value = member_profile_value(p, i);
-        if (i >= 7 && !*value) {
+        if (i >= PROFILE_REQUIRED_FIELDS && !*value) {
             continue;
         }
         if (i) {
@@ -639,6 +665,17 @@ static void render_page(ViewOutput *out, const OperationPage *page) {
     }
 }
 
+static void render_attachments(ViewOutput *out, const OperationContent *content) {
+    append(out, ",\"attachments\":[");
+    for (unsigned i = 0; i < content->file_count; i++) {
+        const MailFileInfo *file = &content->files[i];
+        append(out, "%s{\"id\":%u,\"size\":%u,\"name\":", i ? "," : "", file->id, file->size);
+        string(out, file->name);
+        append(out, "}");
+    }
+    append(out, "]");
+}
+
 static void render_content(ViewOutput *out, const OperationContent *r, const char *body) {
     if (r->kind == 1) {
         char meta[48];
@@ -653,14 +690,7 @@ static void render_content(ViewOutput *out, const OperationContent *r, const cha
         string(out, r->author);
         append(out, ",\"recipient\":");
         string(out, r->recipient_name);
-        append(out, ",\"attachments\":[");
-        for (unsigned i = 0; i < r->file_count; i++) {
-            const MailFileInfo *file = &r->files[i];
-            append(out, "%s{\"id\":%u,\"size\":%u,\"name\":", i ? "," : "", file->id, file->size);
-            string(out, file->name);
-            append(out, "}");
-        }
-        append(out, "]");
+        render_attachments(out, r);
     }
     append(out, ",\"title\":");
     string(out, r->title);
@@ -676,29 +706,26 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         session_abort(s);
         return;
     }
-    size_t capacity = 32768 + 6 * body;
+    size_t capacity = VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * body;
     if (view.page && view.page->kind == OPERATION_PAGE_FILE_TEXT) {
-        capacity += 6 * view.page->data.file_text.size;
+        capacity += JSON_ESCAPE_BYTES * view.page->data.file_text.size;
     }
     if (view.page && view.page->kind == OPERATION_PAGE_CONNECTIONS) {
-        capacity += 32768;
+        capacity += VIEW_BASE_BYTES;
     }
     if (view.page && view.page->kind == OPERATION_PAGE_GATHER) {
-        capacity += 6 * sizeof(view.page->data.gather);
+        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.gather);
     }
     if (view.page && view.page->kind == OPERATION_PAGE_APPLICATION) {
-        capacity += 6 * sizeof(view.page->data.application);
-    }
-    ViewOutput out = {.text = malloc(capacity), .capacity = capacity};
-    if (!out.text) {
-        session_abort(s);
-        return;
+        capacity += JSON_ESCAPE_BYTES * sizeof(view.page->data.application);
     }
     int content =
         view.content && (view.content->kind == 2 || view.content->state == ARTICLE_VISIBLE);
-    append(&out, "CONNECTOR VIEW %s {\"text\":", nonce);
-    string(&out, (content || view.page) ? "" : text);
-    append(&out, ",\"data\":{");
+    ViewOutput out;
+    if (!start_frame(&out, capacity, nonce, content || view.page ? "" : text)) {
+        session_abort(s);
+        return;
+    }
     if (content) {
         render_content(&out, view.content, view.body);
         if (view.sequence_next) {
@@ -711,41 +738,23 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}", content || view.page ? "," : "",
                check->active ? "true" : "false", check->finished ? "true" : "false");
     }
-    append(&out, "}}\r\n");
-    if (out.failed) {
-        session_abort(s);
-    } else {
-        session_impl_queue_text(s, out.text);
-    }
-    OPENSSL_cleanse(out.text, out.used);
-    free(out.text);
+    finish_frame(s, &out);
 }
 
-/* Write the same VIEW envelope for session-owned snapshots. Keep report rows as
- * strings to preserve complete IDs and match the report renderer contract. */
+/** Session snapshots have no outer next field, unlike paginated reports. */
 static int report_start(ViewOutput *out, const char *nonce, const char *title,
                         const char *columns) {
-    out->capacity = 98304;
-    out->text = malloc(out->capacity);
-    if (!out->text) {
+    if (!start_frame(out, VIEW_REPORT_BYTES, nonce, "")) {
         return 0;
     }
-    append(out,
-           "CONNECTOR VIEW %s {\"text\":\"\",\"data\":{\"report\":{"
-           "\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
-           nonce, title, columns);
+    append(out, "\"report\":{\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
+           title, columns);
     return 1;
 }
 
 static void report_end(Session *s, ViewOutput *out) {
-    append(out, "],\"next\":0}}}\r\n");
-    if (out->failed) {
-        session_abort(s);
-    } else {
-        session_impl_queue_text(s, out->text);
-    }
-    OPENSSL_cleanse(out->text, out->used);
-    free(out->text);
+    end_table(out, 0);
+    finish_frame(s, out);
 }
 
 void session_web_batch_report(Session *s, const char *nonce) {
@@ -818,29 +827,16 @@ void session_web_draft_report(Session *s, const char *nonce, const OperationResu
         session_abort(s);
         return;
     }
-    ViewOutput out = {.capacity = 32768 + 6 * size};
-    out.text = malloc(out.capacity);
-    if (!out.text) {
+    ViewOutput out;
+    if (!start_frame(&out, VIEW_BASE_BYTES + JSON_ESCAPE_BYTES * size, nonce, "")) {
         session_abort(s);
         return;
     }
-    append(&out, "CONNECTOR VIEW %s {\"text\":\"\",\"data\":{\"draft\":{\"title\":", nonce);
+    append(&out, "\"draft\":{\"title\":");
     string(&out, r->draft_title);
     append(&out, ",\"body\":");
     quoted(&out, r->draft_body, size);
-    append(&out, ",\"attachments\":[");
-    for (unsigned i = 0; i < r->content.file_count; i++) {
-        const MailFileInfo *file = &r->content.files[i];
-        append(&out, "%s{\"id\":%u,\"size\":%u,\"name\":", i ? "," : "", file->id, file->size);
-        string(&out, file->name);
-        append(&out, "}");
-    }
-    append(&out, "]}}}\r\n");
-    if (out.failed) {
-        session_abort(s);
-    } else {
-        session_impl_queue_text(s, out.text);
-    }
-    OPENSSL_cleanse(out.text, out.used);
-    free(out.text);
+    render_attachments(&out, &r->content);
+    append(&out, "}");
+    finish_frame(s, &out);
 }

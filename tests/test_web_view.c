@@ -24,7 +24,9 @@ static int check_frame(void *context, const char *text, size_t size) {
 static void expect_frame(OperationResult *result, SessionResultView view, int check,
                          const char *expected) {
     Session *session = calloc(1, sizeof(*session));
-    assert(session);
+    if (!session) {
+        abort();
+    }
     Frame frame = {.expected = expected};
     session->core.active = 1;
     session->connection.io = (SessionIO){.write = check_frame, .context = &frame};
@@ -124,7 +126,9 @@ static void content_frames(OperationResult *result) {
 static void snapshot_frames(OperationResult *result) {
     Session *session = calloc(1, sizeof(*session));
     SessionRtbbsState *state = calloc(1, sizeof(*state));
-    assert(session && state);
+    if (!session || !state) {
+        abort();
+    }
     session->ui_binding.state = state;
     session->core.active = 1;
     Frame frame = {.expected =
@@ -164,7 +168,9 @@ static void snapshot_frames(OperationResult *result) {
 
 void web_view_test(void) {
     OperationResult *result = calloc(1, sizeof(*result));
-    assert(result);
+    if (!result) {
+        abort();
+    }
     board_pages(result);
     file_pages(result);
     memset(result, 0, sizeof(*result));
