@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "cb47a6edec67c3ea42fcb4277cb642b3d74d529f41e4997bfe1322b9f8257844",
+  "Makefile": "a08f80d6e37ac45198039413cbc4b9e4cd8c19406556d701308531140e07c62e",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -146,8 +146,8 @@
   "ci/solaris_smf_lifecycle.py": "238fcb05ff58af716053dcfb1af379ceaaab8a4128f2deaeee56f918bde4a8e9",
   "ci/prepare_solaris_smf.py": "347a027bee175bd76ff1afe94c9d5157dcac41850540b477dacb16780cae5b0a",
   "tests/test_solaris_smf_ci.py": "b32dd9e18a0215f755a6227f8c032fb4b05337863cd6bfa50ef4911c91c8ded3",
-  "src/article_core.c": "e697afcf474145aa4c87f653f54b48c719cfc149f7d1d7a129aed614cab58f10",
-  "src/article_core.h": "be1f0a27f8f7d89375de57597276bfcef8910dae65d915880dc8e20a37db22ae",
+  "src/article_core.c": "9fe81a30bbec1411b32100d1104f2267d3d3e8754ef062c28f258ef87775f068",
+  "src/article_core.h": "868282c4678ad1bbac0f497f47737bbd92da15d032aca23bc2ed9c3ae9a5988c",
   "src/article_repository.h": "2a1d706e50caa20507eb45b89619f05a8422d4479c858bb9cab6b07493c1ec88",
   "src/member_core.c": "a8cc3c679cf03ae0da5d0203637e2ae068156f31afea4bd3a9884259063b9058",
   "src/member_core.h": "87e1329ec29e316073059cad0e5cee77e4ede084c0a3bb50ba951ad26c6f8981",
@@ -446,5 +446,10 @@
   "docs/development/release-ci/RELEASE-NOTES-v0.78-x86.md": "718b1cb7ec98afa0520e5a6dd20a3042545faac07f5f4a7acdc343cedeeaf184",
   "docs/development/release-ci/RELEASE-NOTES-v0.77-x86.md": "b06227c0755afc442365454604e945c644b6918df256c1eed3b4d4837346ed63",
   "scripts/x86_ports_acceptance.py": "6ee94c0135717b13758577437087962bdb6e581e9277d685e9a869381ccf660b",
-  "scripts/x86_service_acceptance.py": "6f47cd8dd8268ab584e40beef0ce72d1e5cb40aa4080ae5a1bcb45735cf13b8f"
+  "scripts/x86_service_acceptance.py": "6f47cd8dd8268ab584e40beef0ce72d1e5cb40aa4080ae5a1bcb45735cf13b8f",
+  "src/article_post_core.c": "6e5b01d6e19b89a4bb9b15eda498af6bbbe4d4d3ebdb4c96b9b4373fcbadb59e",
+  "src/article_board_core.c": "6387a2dab7ac4d649a4417ceb3c7d39fc3d082f17e3f53ef35a3c96e2f9e0b0c",
+  "src/article_moderation_core.c": "87b01f9d2b69f6c1243981e74bce7859fe6344ab6f30753457c6dc90b2f96b2d",
+  "src/article_page_core.c": "8baddad90f5cfdc74af7c7f3a8b3427423b7e5f20dcd67f0b668334874afecf5",
+  "src/article_core_internal.h": "102952605b8528f06523c61f02cf650c308bbaafb1fb19162d21392da41185f1"
 }
