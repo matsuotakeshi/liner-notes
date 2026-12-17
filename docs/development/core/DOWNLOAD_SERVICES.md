@@ -78,10 +78,12 @@ Historical duplicates are not rewritten.
 ## Validation and limits
 
 - `make test-download-core`: real Core + legacy adapter with mocked vault/store,
-  clock and entropy. Five groups cover denial and zeroed results, partial/replayed
+  clock and entropy. Six groups cover denial and zeroed results, partial/replayed
   reads, ACL/content change, final guard/storage failure, duplicate completion,
   cross-subject requests, abort, quotas/expiry/restart, 64KiB boundary, filtered
   history pagination, visibility/counts, error precedence and exact Base64/markers.
+  The [v0.79 comparison](../quality/V079_DOWNLOAD.md) also covers retries after rotation
+  and journal errors during newest-first replay.
 - `make test-download-store`: real Core, journal and retention with vault fixtures. Four
   groups cover old/new protocol replay, per-board retention/S summaries, totals
   after restart, committed-receipt/prune failure, live retry and retry across restart, damaged-tail refusal without
@@ -92,6 +94,8 @@ Historical duplicates are not rewritten.
   identity/ACL changes, abort/incomplete/complete/duplicate requests, receipt
   replay, history pagination and retention/totals across restart, with both file
   and SQLite storage. Existing stage58 and Web block tests remain enabled.
+
+## Historical verification for the original increment
 
 Local Windows GCC: five Core/adapter and three real-file groups pass; new Python
 fixtures compile. Adapter/Core/store/bridge syntax passes with declaration-only
