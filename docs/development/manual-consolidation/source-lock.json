@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "424af92e18dbc2e4f4e2a7bb4336d0191dcc89e3e264a3c8b0214dc4289de1bf",
+  "Makefile": "6ba22eca11494270f9791e9ecf3bdfdccec50884d2c5d5d56487a4c80c6e8246",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -232,7 +232,7 @@
   "src/connection_protocol.h": "9140f7e17af046b6a1e74cb31247cbbddd18a5d54ab5c9271e17d4e1cc5a7561",
   "tests/test_connection_core.c": "f28376b529928728b9423e9b0510740f605303c639d3e27ed8ba90fa922b6ca0",
   "tests/test_stage57.py": "bf2c650b2179a4701afc75b98d90697f5fb6c458f9df2e6718324f0eacef678e",
-  "tests/test_adapters.c": "5bf7f70252cfaf422faf4193c152f192567af6cc4ae085307e2285a24729a8d5",
+  "tests/test_adapters.c": "dcfe4b6e46dfed5bf3dff56db41bc001dd8da70b6831d686021db20292153ebb",
   "src/notification_core.c": "27a229ea66f51a81dcbf6f3fc7f3f318a68443042795deb515cc8b5f61cda988",
   "src/notification_core.h": "558ebd1500d09600e2dabeb178775252e14e84a2ab635b7a32c8fe1e35edc0b9",
   "tests/test_notification_core.c": "5a1a4cbbfbeb63ed1eb9f81667ef41d4f8db5621aebdbe5b34c9a1afff3bffe7",
@@ -403,7 +403,7 @@
   "src/zmodem_host.c": "69e9dc5d2d5baa00586c56c3dce0d32bbfc59d5bb8cf175ba26a4c9e464fd515",
   "src/zmodem_host.h": "c8c14d96fec370a304290e24fa59de730589b7f833d7ab921a6b9cefbc5faed3",
   "src/session_web_update.c": "301be589c57a310e29c4e1ea171fd12cad21b4f55e5dd5590f59b6f1536df7c7",
-  "src/session_web_view.c": "3089783741207db760f1e20c379c166ec17c039b2818307d067748ca9176d751",
+  "src/session_web_view.c": "9b423441b0d62b21937c787d72ba7a4a90853ceee2e49de0fcda927a320e9532",
   "tests/test_web_connector.py": "4b4f337e01da026f8cf2d58c729a543899d0982de5ec3155119293c0227396c9",
   "tests/test_web_http.py": "e80c6bd778033461921622b507208a73b557ec0dc9f237f2fac38c436bf7ef37",
   "ci/solaris_package.py": "fcceaf9c4ae3ec7ea076d4ef1c37cdcb531a27dfe47bd40e99ea2abc2d391739",
@@ -462,5 +462,8 @@
   "src/ui_reports.c": "af0562249515c662a9ebdd9167e0bc846f0faae3a3ab3117a7248185004c40e0",
   "src/session_web_response.c": "0dc76dd788cac32732d4432fa4b237ac96816328221f34cd639b1360eacd0659",
   "src/session_web_response.h": "291174aa0651c477333cab89865330de2b2ae4af468efb690546de5b58c76a3f",
-  "tests/test_web_view.c": "13c422afcb68479541b692a16d4c91b1838afb0267e2263bea43b16abc343750"
+  "tests/test_web_view.c": "13c422afcb68479541b692a16d4c91b1838afb0267e2263bea43b16abc343750",
+  "src/session_web_request.c": "f899c65c63ac9d591185c56ecec3afd5d1053e70c9310f455f8d63fd7ea2b642",
+  "src/session_web_request.h": "078cfd795e8412f8a0ddf2b3024d4cd2985cb9e049bad4257bbaef072eba3ec7",
+  "tests/test_web_request.c": "2add299dac96cfc4076070d6bc9b4f6a95e28101c25497181005cfd48dc3d394"
 }
