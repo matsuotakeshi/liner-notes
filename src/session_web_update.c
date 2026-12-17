@@ -161,194 +161,248 @@ static int switch_value(const char *value) {
     return -1;
 }
 
-/* Named form operations are mapped to the same worker requests as the terminal
- * UI. Target numbers are arguments only. Actor, epoch and grants come from Core. */
-static int action(OperationRequest *q, const char *kind, uint32_t id, uint32_t arg, int confirmed) {
-    const struct {
-        const char *name;
-        char op;
-        int action, confirm, secondary;
-        size_t limit;
-    } actions[] = {
-        {"board.seen", 's', 0, 0, 0, 0},
-        {"board.unseen", 'u', 0, 0, 0, 0},
-        {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
-        {"board.withdraw", 'Z', 1, 1, 0, 0},
-        {"board.draft_delete", 'X', 0, 1, 0, 0},
-        {"board.get", '(', 'G', 0, 0, 0},
-        {"admin.hide", 'h', 0, 1, 0, 0},
-        {"admin.restore", 'r', 0, 1, 0, 0},
-        {"admin.author", '}', 'o', 1, 1, 0},
-        {"admin.move", '(', 'M', 1, 1, 0},
-        {"admin.move_branch", '(', 'B', 1, 1, 0},
-        {"admin.board_delete", '(', 'D', 1, 0, 0},
-        {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
-        {"admin.board_guest", '}', 'p', 0, 0, 3},
-        {"admin.sigop_group", '}', 'G', 1, 1, 0},
-        {"admin.board_set", '!', 'b', 0, 0, 1023},
-        {"admin.board_options", '(', 'O', 0, 0, 120},
-        {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
-        {"admin.board_group", '}', 'g', 1, 1, 3},
-        {"admin.sigop", '!', 's', 1, 0, 10},
-        {"admin.approve", '%', 'A', 1, 0, 0},
-        {"admin.level", '%', 'L', 1, 0, 1},
-        {"admin.group", '%', 'G', 0, 1, 0},
-        {"admin.ungroup", '%', 'D', 1, 1, 0},
-        {"admin.group_move", ')', 'G', 1, 1, 0},
-        {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
-        {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
-        {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
-        {"admin.suspend", 'x', 0, 1, 0, 0},
-        {"admin.resume", 'y', 0, 1, 0, 0},
-        {"mail.delete", 'm', 'D', 1, 0, 0},
-        {"mail.draft_delete", 'm', 'C', 1, 0, 0},
-        {"mail.get", '}', 'M', 0, 0, 0},
-        {"mail.drop", 'm', 'X', 1, 0, 0},
-        {"mail.notify", 'm', 'U', 0, 0, 3},
-        {"file.desc", 'Y', VAULT_CMD_DESCRIPTION, 0, 0, 240},
-        {"file.rename", 'Y', VAULT_CMD_RENAME, 0, 0, 100},
-        {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, 48},
-        {"file.ascii", 'Y', VAULT_CMD_ASCII, 0, 0, 3},
-        {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, 48},
-        {"file.delete", 'Y', VAULT_CMD_DELETE, 1, 0, 0},
-        {"file.hide", 'Y', VAULT_CMD_HIDE, 1, 0, 0},
-        {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
-        {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
-        {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, 80},
-        {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
-        {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
-        {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
-        {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
-        {"profile.set", ')', 'F', 0, 0, 320},
-        {"profile.visibility", ')', 'V', 0, 0, 8},
-        {"admin.profile", ')', 'A', 0, 0, 320},
-        {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
-        {"admin.application_set", '}', 'a', 0, 0, 320},
-        {"settings.buffer_clear", ')', 'C', 1, 0, 0},
-        {"settings.save", 'V', 1, 0, 0, 0},
-    };
-    for (size_t i = 0; i < sizeof(actions) / sizeof(*actions); i++) {
-        if (strcmp(kind, actions[i].name))
-            continue;
-        size_t size = strlen(q->body);
-        if (size > actions[i].limit || !text_valid(q->body, 0) || confirmed != actions[i].confirm ||
-            (!!arg != actions[i].secondary))
-            return 0;
-        q->op = actions[i].op;
-        q->action = actions[i].action;
-        q->number = id;
-        q->cursor = arg;
-        if (q->op == 'Y' &&
-            (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_OPTIONS ||
-             q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_BOARDSIGOP)) {
-            size_t prefix = strlen(q->title);
-            if (id || !prefix || prefix > 48 || strchr(q->title, '|') || !text_valid(q->title, 0))
-                return 0;
-            if (q->action == VAULT_CMD_BOARDSIGOP)
-                return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
-            memmove(q->body + prefix + 1, q->body, size + 1);
-            memcpy(q->body, q->title, prefix);
-            q->body[prefix] = '|';
-            return 1;
+/* Target numbers are arguments only. Actor, epoch and grants come from Core. */
+typedef struct {
+    const char *name;
+    char op;
+    int action;
+    int confirm;
+    int secondary;
+    size_t limit;
+} WebAction;
+
+enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5, WEB_PATH_MAX = 48 };
+
+static const WebAction actions[] = {
+    {"board.seen", 's', 0, 0, 0, 0},
+    {"board.unseen", 'u', 0, 0, 0, 0},
+    {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
+    {"board.withdraw", 'Z', 1, 1, 0, 0},
+    {"board.draft_delete", 'X', 0, 1, 0, 0},
+    {"board.get", '(', 'G', 0, 0, 0},
+    {"admin.hide", 'h', 0, 1, 0, 0},
+    {"admin.restore", 'r', 0, 1, 0, 0},
+    {"admin.author", '}', 'o', 1, 1, 0},
+    {"admin.move", '(', 'M', 1, 1, 0},
+    {"admin.move_branch", '(', 'B', 1, 1, 0},
+    {"admin.board_delete", '(', 'D', 1, 0, 0},
+    {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
+    {"admin.board_guest", '}', 'p', 0, 0, 3},
+    {"admin.sigop_group", '}', 'G', 1, 1, 0},
+    {"admin.board_set", '!', 'b', 0, 0, 1023},
+    {"admin.board_options", '(', 'O', 0, 0, 120},
+    {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
+    {"admin.board_group", '}', 'g', 1, 1, 3},
+    {"admin.sigop", '!', 's', 1, 0, 10},
+    {"admin.approve", '%', 'A', 1, 0, 0},
+    {"admin.level", '%', 'L', 1, 0, 1},
+    {"admin.group", '%', 'G', 0, 1, 0},
+    {"admin.ungroup", '%', 'D', 1, 1, 0},
+    {"admin.group_move", ')', 'G', 1, 1, 0},
+    {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
+    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
+    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
+    {"admin.suspend", 'x', 0, 1, 0, 0},
+    {"admin.resume", 'y', 0, 1, 0, 0},
+    {"mail.delete", 'm', 'D', 1, 0, 0},
+    {"mail.draft_delete", 'm', 'C', 1, 0, 0},
+    {"mail.get", '}', 'M', 0, 0, 0},
+    {"mail.drop", 'm', 'X', 1, 0, 0},
+    {"mail.notify", 'm', 'U', 0, 0, 3},
+    {"file.desc", 'Y', VAULT_CMD_DESCRIPTION, 0, 0, 240},
+    {"file.rename", 'Y', VAULT_CMD_RENAME, 0, 0, 100},
+    {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, 48},
+    {"file.ascii", 'Y', VAULT_CMD_ASCII, 0, 0, 3},
+    {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, 48},
+    {"file.delete", 'Y', VAULT_CMD_DELETE, 1, 0, 0},
+    {"file.hide", 'Y', VAULT_CMD_HIDE, 1, 0, 0},
+    {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
+    {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
+    {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, 80},
+    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
+    {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
+    {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
+    {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
+    {"profile.set", ')', 'F', 0, 0, 320},
+    {"profile.visibility", ')', 'V', 0, 0, 8},
+    {"admin.profile", ')', 'A', 0, 0, 320},
+    {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
+    {"admin.application_set", '}', 'a', 0, 0, 320},
+    {"settings.buffer_clear", ')', 'C', 1, 0, 0},
+    {"settings.save", 'V', 1, 0, 0, 0},
+};
+
+/** Pack a previously bounded path and value using the worker's path|value format. */
+static void prefix_path(OperationRequest *q, const char *path, size_t length, size_t size) {
+    memmove(q->body + length + 1, q->body, size + 1);
+    memcpy(q->body, path, length);
+    q->body[length] = '|';
+}
+
+static int vault_board_action(OperationRequest *q, size_t size) {
+    size_t prefix = strlen(q->title);
+    if (q->number || !prefix || prefix > WEB_PATH_MAX || strchr(q->title, '|') ||
+        !text_valid(q->title, 0)) {
+        return 0;
+    }
+    if (q->action == VAULT_CMD_BOARDSIGOP) {
+        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+    }
+    prefix_path(q, q->title, prefix, size);
+    return 1;
+}
+
+/** Resolve profile fields separately from application-only notes. Only keys are folded. */
+static int profile_action(OperationRequest *q, uint32_t id) {
+    int application = q->op == '}';
+    int needs_member = application || q->action == 'A';
+    if (needs_member != !!id || id > MEMBER_MAX) {
+        return 0;
+    }
+    for (char *p = q->title; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') {
+            *p -= 'a' - 'A';
         }
-        if ((q->op == ')' && strchr("FVA", q->action)) || (q->op == '}' && q->action == 'a')) {
-            if (q->op == '}' && (!id || id > MEMBER_MAX))
-                return 0;
-            if (q->op == ')' && ((q->action == 'A') != !!id || (id && id > MEMBER_MAX)))
-                return 0;
-            for (char *p = q->title; *p; p++)
-                if (*p >= 'a' && *p <= 'z')
-                    *p -= 32;
-            int field = profile_field(q->title);
-            if (q->op == '}') {
-                if (field < 0)
-                    return !strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE");
-                q->op = ')';
-                q->action = 'A';
-            }
-            if (field < 0)
-                return 0;
-            q->number = (uint32_t)field;
-            q->cursor = id;
-            if (q->action == 'V') {
-                if (!strcmp(q->body, "PRIVATE"))
-                    q->cursor = 0;
-                else if (!strcmp(q->body, "MEMBERS"))
-                    q->cursor = 1;
-                else if (!strcmp(q->body, "MONTHDAY"))
-                    q->cursor = 2;
-                else
-                    return 0;
-            }
-            return 1;
-        }
-        if (*q->title)
-            return 0;
-        if (q->op == '!' && q->action == 'b')
-            return !id && size != 0;
-        if (q->op == 'Y' && q->action == VAULT_CMD_BOARDSET)
-            return !id && size != 0;
-        if (q->op == 'V' || (q->op == ')' && q->action == 'C') ||
-            (q->op == 'Z' && q->action == 8) || (q->op == 'm' && q->action == 'U')) {
-            if (id)
-                return 0;
-        } else if (!id ||
-                   (id > CONTENT_ID_MAX && q->op != 'X' && !(q->op == 'm' && q->action == 'C')))
-            return 0;
-        if (strchr("%xy{", q->op) && id > MEMBER_MAX)
-            return 0;
-        if ((q->op == '%' && strchr("GD", q->action) && arg > 100) ||
-            (q->op == '}' && q->action == 'G' && arg > 100) ||
-            (q->op == ')' && q->action == 'G' && (id > 100 || arg > 100)))
-            return 0;
-        if (q->op == '%' && q->action == 'L') {
-            if (!number(q->body, &q->cursor) || q->cursor > 5)
-                return 0;
-        }
-        if (q->op == '}' && q->action == 'p') {
-            int on = switch_value(q->body);
-            if (on < 0)
-                return 0;
-            q->cursor = (uint32_t)on;
-        }
-        if (q->op == '}' && q->action == 'g' &&
-            (arg > 100 || !number(q->body, &q->audit_actor) || !q->audit_actor ||
-             q->audit_actor > 100))
-            return 0;
-        if (q->op == '!' && q->action == 's' &&
-            (!number(q->body, &q->cursor) || q->cursor > MEMBER_MAX))
-            return 0;
-        if (q->op == 'Y' && !size &&
-            (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
-             q->action == VAULT_CMD_RENAME))
-            return 0;
-        if (q->op == 'X')
-            q->cursor = id;
-        if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
-            q->number = q->board;
-            q->cursor = id;
-            q->audit_article = arg;
-        }
-        if (q->op == 'm' && q->action == 'C')
-            q->mail_revision = id;
-        if (q->op == 'm' && q->action == 'U') {
-            int on = switch_value(q->body);
-            if (on < 0)
-                return 0;
-            q->number = on ? 1 : 2;
-        }
-        if (q->op == 'Z') {
-            if (q->action == 1)
-                q->cursor = 1;
-            else {
-                if (q->action == 2 && !size)
-                    return 0;
-                strcpy(q->title, q->body);
-            }
-        }
+    }
+    int field = profile_field(q->title);
+    if (field < 0) {
+        return application && (!strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE"));
+    }
+    if (application) {
+        q->op = ')';
+        q->action = 'A';
+    }
+    q->number = (uint32_t)field;
+    q->cursor = id;
+    if (q->action != 'V') {
         return 1;
     }
-    return 0;
+    if (!strcmp(q->body, "PRIVATE")) {
+        q->cursor = 0;
+    } else if (!strcmp(q->body, "MEMBERS")) {
+        q->cursor = 1;
+    } else if (!strcmp(q->body, "MONTHDAY")) {
+        q->cursor = 2;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
+static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t arg) {
+    if (q->op == 'V' || (q->op == ')' && q->action == 'C') || (q->op == 'Z' && q->action == 8) ||
+        (q->op == 'm' && q->action == 'U')) {
+        return !id;
+    }
+    int revision = q->op == 'X' || (q->op == 'm' && q->action == 'C');
+    if (!id || (!revision && id > CONTENT_ID_MAX)) {
+        return 0;
+    }
+    if (strchr("%xy{", q->op) && id > MEMBER_MAX) {
+        return 0;
+    }
+    if (q->op == ')' && q->action == 'G') {
+        return id <= WEB_GROUP_MAX && arg <= WEB_GROUP_MAX;
+    }
+    if ((q->op == '%' && strchr("GD", q->action)) || (q->op == '}' && q->action == 'G')) {
+        return arg <= WEB_GROUP_MAX;
+    }
+    return 1;
+}
+
+static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
+    if (q->op == '%' && q->action == 'L') {
+        return number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
+    }
+    if (q->op == '}' && q->action == 'p') {
+        int on = switch_value(q->body);
+        if (on < 0) {
+            return 0;
+        }
+        q->cursor = (uint32_t)on;
+    }
+    if (q->op == '}' && q->action == 'g') {
+        return arg <= WEB_GROUP_MAX && number(q->body, &q->audit_actor) && q->audit_actor &&
+               q->audit_actor <= WEB_GROUP_MAX;
+    }
+    if (q->op == '!' && q->action == 's') {
+        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+    }
+    if (q->op == 'Y' && !size &&
+        (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
+         q->action == VAULT_CMD_RENAME)) {
+        return 0;
+    }
+    if (q->op == 'X') {
+        q->cursor = id;
+    }
+    if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
+        q->number = q->board;
+        q->cursor = id;
+        q->audit_article = arg;
+    }
+    if (q->op == 'm' && q->action == 'C') {
+        q->mail_revision = id;
+    }
+    if (q->op == 'm' && q->action == 'U') {
+        int on = switch_value(q->body);
+        if (on < 0) {
+            return 0;
+        }
+        q->number = on ? 1 : 2;
+    }
+    if (q->op == 'Z') {
+        if (q->action == 1) {
+            q->cursor = 1;
+        } else {
+            if (q->action == 2 && !size) {
+                return 0;
+            }
+            strcpy(q->title, q->body);
+        }
+    }
+    return 1;
+}
+
+static const WebAction *lookup_action(const char *kind) {
+    for (size_t i = 0; i < sizeof(actions) / sizeof(*actions); i++) {
+        if (!strcmp(kind, actions[i].name)) {
+            return &actions[i];
+        }
+    }
+    return NULL;
+}
+
+static int form_action(OperationRequest *q, const char *kind, uint32_t id, uint32_t arg,
+                       int confirmed) {
+    const WebAction *form = lookup_action(kind);
+    if (!form) {
+        return 0;
+    }
+    size_t size = strlen(q->body);
+    if (size > form->limit || !text_valid(q->body, 0) || confirmed != form->confirm ||
+        !!arg != form->secondary) {
+        return 0;
+    }
+    q->op = form->op;
+    q->action = form->action;
+    q->number = id;
+    q->cursor = arg;
+    if (q->op == 'Y' && (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_OPTIONS ||
+                         q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_BOARDSIGOP)) {
+        return vault_board_action(q, size);
+    }
+    if ((q->op == ')' && strchr("FVA", q->action)) || (q->op == '}' && q->action == 'a')) {
+        return profile_action(q, id);
+    }
+    if (*q->title) {
+        return 0;
+    }
+    if ((q->op == '!' && q->action == 'b') || (q->op == 'Y' && q->action == VAULT_CMD_BOARDSET)) {
+        return !id && size != 0;
+    }
+    return action_target_valid(q, id, arg) && action_value(q, id, arg, size);
 }
 
 static int article(OperationRequest *q, uint32_t board, uint32_t parent, uint32_t revision,
@@ -672,7 +726,7 @@ void session_impl_web_update(Session *s, char *payload) {
             goto finish;
     } else if (strchr(kind, '.')) {
         if (board || *q->username || q->mail_attachments.count ||
-            !action(q, kind, id, arg, (int)flag))
+            !form_action(q, kind, id, arg, (int)flag))
             goto finish;
     } else if (arg || (strcmp(kind, "mail") && *q->username) ||
                !compose(s, q, kind, board, id, (int)flag))
