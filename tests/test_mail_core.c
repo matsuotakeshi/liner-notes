@@ -24,6 +24,7 @@ static char letter_bodies[32][128];
 static unsigned marks, search_calls;
 static uint32_t body_fail_id, get_fail_id, total_override;
 static int search_backwards;
+static int fail_after_mark;
 static MailAttachments committed_attachments;
 static MailWrite input;
 static unsigned file_reads, buffer_writes;
@@ -59,6 +60,7 @@ static void reset(void) {
     blocked[4] = blocked[5] = blocked[6] = 1;
     marks = search_calls = body_fail_id = get_fail_id = total_override = 0;
     search_backwards = 0;
+    fail_after_mark = 0;
     memset(letter_bodies, 0, sizeof(letter_bodies));
     memset(drafts, 0, sizeof(drafts));
     memset(letters, 0, sizeof(letters));
@@ -170,6 +172,9 @@ int mailbox_mark(uint32_t id, uint32_t user) {
             (letters[i].recipient == user || letters[i].sender == user)) {
             if (letters[i].recipient == user)
                 letters[i].read = 1;
+            if (fail_after_mark) {
+                get_fail_id = id;
+            }
             memset(&cache, 0, sizeof(cache));
             return 1;
         }
@@ -1117,7 +1122,79 @@ static void delivery_authority(void) {
     assert(!writes);
     puts("PASS delivery, notice and transfer actor/epoch/health gates independent of UI");
 }
+static void retraction_rules(void) {
+    reset();
+    assert(mail_core_retract(&admin, 10) == MAIL_CORE_UNAVAILABLE);
+    assert(mail_core_retract(&alice, 10) == MAIL_CORE_UNAVAILABLE);
+    letters[0].read = 1;
+    assert(mail_core_retract(&bob, 10) == MAIL_CORE_UNAVAILABLE);
+    assert(!writes && !cleanup && !letters[0].deleted);
+    assert(mail_core_delete(&alice, 10) == MAIL_CORE_OK);
+    assert(writes == 1 && cleanup == 1 && letters[0].deleted);
+
+    reset();
+    failure = 1;
+    assert(mail_core_retract(&bob, 10) == MAIL_CORE_STORAGE);
+    assert(writes == 1 && !cleanup && !letters[0].deleted);
+    failure = 0;
+    assert(mail_core_retract(&bob, 10) == MAIL_CORE_OK);
+    assert(letters[0].deleted && cleanup == 1 && last_user == bob.user);
+    assert(mail_core_retract(&bob, 10) == MAIL_CORE_UNAVAILABLE);
+    assert(writes == 2 && cleanup == 1);
+    puts("PASS only an unread sender copy can be retracted, cleanup follows successful removal");
+}
+
+static void search_lookahead(void) {
+    read_fixture();
+    MailQuery query = {.mode = MAIL_LIST_SEARCH, .query = "Needle"};
+    MailPage page;
+    letters[8].deleted = 1;
+    strcpy(letter_bodies[11], "Needle");
+    body_fail_id = 20;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_BODY_STORAGE);
+    assert(zero(&page, sizeof(page)) && !marks);
+    mail_error = 0;
+    body_fail_id = 0;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_OK);
+    assert(page.count == 8 && page.rows[7].id == 16 && page.next == 19);
+    query.cursor = page.next;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_OK);
+    assert(page.count == 1 && page.rows[0].id == 20 && !page.next);
+    query.cursor = 0;
+    letters[11].deleted = 1;
+    assert(mail_core_list(&alice, &query, &page) == MAIL_CORE_OK);
+    assert(page.count == 8 && !page.next && !marks);
+    puts(
+        "PASS search lookahead crosses deleted and nonmatching mail without publishing partial rows");
+}
+
+static void read_commit_boundary(void) {
+    read_fixture();
+    MailRead out;
+    char body[9];
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, 8) == MAIL_CORE_UNAVAILABLE);
+    assert(!marks && !letters[0].read && !body_reads);
+    fail_after_mark = 1;
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) ==
+           MAIL_CORE_STORAGE);
+    assert(marks == 1 && letters[0].read && !body_reads);
+    assert(zero(&out, sizeof(out)) && zero(body, sizeof(body)));
+
+    read_fixture();
+    get_fail_id = 3;
+    assert(mail_core_read(&alice, MAIL_READ_SEQUENCE, 3, 0, &out, body, sizeof(body)) ==
+           MAIL_CORE_STORAGE);
+    assert(!marks && !body_reads && zero(&out, sizeof(out)));
+    read_fixture();
+    assert(mail_core_read(&alice, MAIL_READ_ID, 2, 0, &out, body, sizeof(body)) == MAIL_CORE_OK);
+    assert(out.message.read && !strcmp(body, "Needle\r\n"));
+    puts("PASS read buffer, failed cache refresh after mark and sequence lookup errors");
+}
+
 int main(void) {
+    retraction_rules();
+    search_lookahead();
+    read_commit_boundary();
     authority();
     health();
     prepare();
