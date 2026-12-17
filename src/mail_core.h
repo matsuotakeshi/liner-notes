@@ -7,12 +7,20 @@
 #include "mail_files.h"
 #include "transfer.h"
 
-/* Internal single-worker API. Actor is supplied by the trusted session, never
+/** @file
+ * Internal single-worker API. Actor is supplied by the trusted session, never
  * by a client as an authorization flag. No retained pointers or shared outputs;
- * input/output memory must not overlap. No administrator override of ownership. */
+ * input/output memory must not overlap. No administrator override of ownership.
+ * The caller supplies the current actor on each request and owns all result storage.
+ * All arguments are borrowed for the duration of the call. A failed request clears
+ * supplied outputs, except for the explicit transfer status described below.
+ */
+
 typedef struct {
-    uint32_t user, epoch;
+    uint32_t user;
+    uint32_t epoch;
 } MailActor;
+
 typedef enum {
     MAIL_CORE_OK,
     MAIL_CORE_LOGIN_REQUIRED,
@@ -27,104 +35,257 @@ typedef enum {
     MAIL_CORE_BUFFER_STORAGE,
     MAIL_CORE_SYSOP_UNAVAILABLE
 } MailOutcome;
+
 typedef struct {
-    uint32_t id, recipient;
+    uint32_t id;
+    uint32_t recipient;
 } MailDelivery;
+
 typedef struct {
     unsigned unread;
     uint32_t draft_revision;
 } MailNotice;
-/* Only this send entry permits explicit {0,0} guest identity. The recipient is
- * selected internally (lowest eligible administrator ID); no caller override,
- * attachments, reply or draft consumption. Delivery is published after commit. */
-MailOutcome mail_core_sysop_send(const MailActor *, const char *title, const char *body,
+
+/**
+ * @brief Deliver to the lowest eligible administrator ID without changing a draft.
+ * @param[in] actor Trusted member or explicit guest {0,0}. Only this entry permits guests.
+ * @param[in] title Nonempty subject, at most 80 bytes.
+ * @param[in] body Nonempty text within the station limit.
+ * @param[out] out Delivery identifiers, published only after commit.
+ * @return MAIL_CORE_OK, an admission or write error, or MAIL_CORE_SYSOP_UNAVAILABLE.
+ */
+MailOutcome mail_core_sysop_send(const MailActor *actor, const char *title, const char *body,
                                  MailDelivery *out);
-/* Login is not failed if optional notices cannot be loaded; caller decides
- * presentation. Disabled/broken/revoked outcomes always leave zero notices. */
-MailOutcome mail_core_notice(const MailActor *, MailNotice *out);
-/* No client Principal/permissions are accepted. Reauthorize every chunk and
- * finish. MAIL_CORE_OK means evaluated, not necessarily transferred: inspect
- * the VaultResult too. Failed replies are cleared, including partial payloads.
- * All inputs/outputs must be distinct, valid-sized objects. */
-MailOutcome mail_core_transfer(const MailActor *, const TransferRequest *, TransferReply *,
-                               VaultResult *);
+
+/**
+ * @brief Fetch optional login notices without reading message bodies or marking mail.
+ * @param[in] actor Trusted member identity.
+ * @param[out] out Unread count and draft revision. Both are zero on failure.
+ * @return MAIL_CORE_OK or an admission or storage error. The caller decides login presentation.
+ */
+MailOutcome mail_core_notice(const MailActor *actor, MailNotice *out);
+
+/**
+ * @brief Reauthorize every private transfer request, including each block and finish.
+ * @param[in] actor Trusted member identity.
+ * @param[in] request Typed request. No public category or client capabilities are accepted.
+ * @param[out] out Reply with no partial payload on failure.
+ * @param[out] status VAULT_DENIED before admission, VAULT_INVALID on malformed input, or backend
+ *         result.
+ * @return MAIL_CORE_OK means evaluated. Check status separately. A Core failure prevents transfer.
+ */
+MailOutcome mail_core_transfer(const MailActor *actor, const TransferRequest *request,
+                               TransferReply *out, VaultResult *status);
+
 typedef struct {
-    uint32_t to, parent;
+    uint32_t to;
+    uint32_t parent;
     char title[81];
 } MailCompose;
+
 typedef struct {
-    uint32_t revision, to, parent;
-    char recipient[33], title[81];
+    uint32_t revision;
+    uint32_t to;
+    uint32_t parent;
+    char recipient[33];
+    char title[81];
     MailAttachments attachments;
 } MailDraft;
+
 typedef struct {
-    uint32_t to, parent, revision;
-    const char *title, *body;
+    uint32_t to;
+    uint32_t parent;
+    uint32_t revision;
+    const char *title;
+    const char *body;
     MailAttachments attachments;
 } MailWrite;
-/* reply=0 resolves login; otherwise reply must be an incoming mail owned by
- * actor. Empty title inherits the reply subject. Does not mark mail read. */
-MailOutcome mail_core_prepare(const MailActor *, const char *login, uint32_t reply,
+
+/**
+ * @brief Resolve a new recipient or an incoming reply without marking the source read.
+ * @param[in] actor Trusted member identity.
+ * @param[in] login Recipient login for new mail. Ignored for replies.
+ * @param[in] reply Incoming message ID or zero for new mail.
+ * @param[in] title Subject up to 80 bytes. An empty reply subject inherits the original.
+ * @param[out] out Resolved recipient, parent and subject.
+ * @return MAIL_CORE_OK, MAIL_CORE_UNAVAILABLE for an ineligible target, or an admission/storage
+ *         error.
+ */
+MailOutcome mail_core_prepare(const MailActor *actor, const char *login, uint32_t reply,
                               const char *title, MailCompose *out);
-/* Metadata remains available for cleaning up an unusable draft. Resume also
- * rechecks recipient and reply eligibility and copies body to caller storage.
- * Body is not loaded for metadata-only requests. All outputs clear on failure. */
-MailOutcome mail_core_draft_get(const MailActor *, int resume, MailDraft *out, char *body,
+
+/**
+ * @brief Copy draft metadata for inspection or revalidate the recipient and parent on resume.
+ * @param[in] actor Trusted member identity.
+ * @param[in] resume Zero for metadata only, one to resume.
+ * @param[out] out Metadata and attachment selection.
+ * @param[out] body Writable text buffer, optional for metadata only.
+ * @param[in] capacity Buffer bytes including the terminator.
+ * @return MAIL_CORE_OK or an error. Metadata-only requests never load the body.
+ */
+MailOutcome mail_core_draft_get(const MailActor *actor, int resume, MailDraft *out, char *body,
                                 size_t capacity);
-MailOutcome mail_core_draft_save(const MailActor *, const MailWrite *, uint32_t *revision);
-MailOutcome mail_core_draft_delete(const MailActor *, uint32_t revision);
-MailOutcome mail_core_send(const MailActor *, const MailWrite *, uint32_t *id);
-MailOutcome mail_core_retract(const MailActor *, uint32_t id);
-MailOutcome mail_core_delete(const MailActor *, uint32_t id);
-/* Selection is ephemeral. Add validates ownership, detach/clear may remove
- * stale selections. Save/send revalidate every selected attachment. */
-MailOutcome mail_core_attachment_select(const MailActor *, const MailAttachments *, uint32_t id,
-                                        int detach, MailAttachments *out);
-MailOutcome mail_core_attachment_drop(const MailActor *, uint32_t id);
-/* Worker-owned metadata, rechecking identity/feature on each entry. Listing is
- * owner-only, info is owner or a live message participant (never admin bypass).
- * Cursor is inclusive, unlike MailQuery. Active uploads keep the legacy '-' name. */
-MailOutcome mail_core_files(const MailActor *, uint32_t cursor, MailFilePage *out);
-MailOutcome mail_core_attachment_info(const MailActor *, uint32_t id, MailFileInfo *out);
-/* Return message attachment IDs in stored order, without marking read or
- * inspecting blob availability. Transfer reauthorizes each file on execution. */
-MailOutcome mail_core_attachment_batch(const MailActor *, uint32_t mail, MailAttachments *out);
-/* Copy participant-visible body to the actor's persistent common buffer.
- * Does not mark read, alter mail/drafts or require attachment ownership. */
-MailOutcome mail_core_import(const MailActor *, uint32_t mail);
+
+/**
+ * @brief Save a draft after rechecking attachment ownership, then clean up unused files.
+ * @param[in] actor Trusted member identity.
+ * @param[in] input Draft fields and expected revision. Recipient eligibility is rechecked on
+ *         resume.
+ * @param[out] revision Saved revision, zero on failure.
+ * @return MAIL_CORE_OK or an admission, content, revision or storage error.
+ */
+MailOutcome mail_core_draft_save(const MailActor *actor, const MailWrite *input,
+                                 uint32_t *revision);
+
+/**
+ * @brief Delete the current draft and clean up unused files only on success.
+ * @param[in] actor Trusted member identity.
+ * @param[in] revision Expected draft revision.
+ * @return MAIL_CORE_OK or an admission, revision or storage error.
+ */
+MailOutcome mail_core_draft_delete(const MailActor *actor, uint32_t revision);
+
+/**
+ * @brief Revalidate attachments and recipient before committing delivery.
+ * @param[in] actor Trusted member identity.
+ * @param[in] input Message fields, reply parent and draft revision for the mailbox transaction.
+ * @param[out] id Committed delivery ID, zero on failure.
+ * @return MAIL_CORE_OK after delivery and cleanup, otherwise an admission, content or store error.
+ */
+MailOutcome mail_core_send(const MailActor *actor, const MailWrite *input, uint32_t *id);
+
+/**
+ * @brief Withdraw unread outgoing mail using the shared deletion record.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id Message ID. Only its sender can retract it before it is marked read.
+ * @return MAIL_CORE_OK on removal. Ineligible mail is unavailable. Storage errors skip cleanup.
+ */
+MailOutcome mail_core_retract(const MailActor *actor, uint32_t id);
+
+/**
+ * @brief Delete participant-visible mail and clean up unused attachments.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id Message ID visible to the sender or recipient, including read mail.
+ * @return MAIL_CORE_OK on removal, otherwise an admission, visibility or storage error.
+ */
+MailOutcome mail_core_delete(const MailActor *actor, uint32_t id);
+
+/**
+ * @brief Edit a transient selection without changing the stored draft.
+ * @param[in] actor Trusted member identity.
+ * @param[in] current Previous selection, distinct from out.
+ * @param[in] id Owned file to add, zero to clear when adding, or ID to detach.
+ * @param[in] detach One to remove even a stale selection, zero to add or clear.
+ * @param[out] out New selection. Save and send recheck ownership.
+ * @return MAIL_CORE_OK, MAIL_CORE_UNAVAILABLE on invalid selection, or an admission error.
+ */
+MailOutcome mail_core_attachment_select(const MailActor *actor, const MailAttachments *current,
+                                        uint32_t id, int detach, MailAttachments *out);
+
+/**
+ * @brief Request removal of an attachment owned by the actor.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id File ID to drop.
+ * @return MAIL_CORE_OK on removal, MAIL_CORE_UNAVAILABLE on refusal, or an admission error.
+ */
+MailOutcome mail_core_attachment_drop(const MailActor *actor, uint32_t id);
+
+/**
+ * @brief List only the actor's uploads, including active uploads under the legacy dash name.
+ * @param[in] actor Trusted member identity.
+ * @param[in] cursor Inclusive file position, unlike the exclusive message cursor.
+ * @param[out] out Up to eight owned rows and continuation metadata.
+ * @return MAIL_CORE_OK or an admission or metadata error. Partial pages are discarded.
+ */
+MailOutcome mail_core_files(const MailActor *actor, uint32_t cursor, MailFilePage *out);
+
+/**
+ * @brief Resolve metadata for an owner or a participant in a live message.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id Nonzero attachment ID.
+ * @param[out] out Owned copy of file metadata.
+ * @return MAIL_CORE_OK or an admission, visibility or metadata error.
+ */
+MailOutcome mail_core_attachment_info(const MailActor *actor, uint32_t id, MailFileInfo *out);
+
+/**
+ * @brief Copy attachment IDs in stored order without marking mail or reading blobs.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id Participant-visible message ID.
+ * @param[out] out Batch selection. The transfer path reauthorizes each file.
+ * @return MAIL_CORE_OK, MAIL_CORE_UNAVAILABLE if absent or empty, or an admission/storage error.
+ */
+MailOutcome mail_core_attachment_batch(const MailActor *actor, uint32_t id, MailAttachments *out);
+
+/**
+ * @brief Replace the persistent common buffer with a visible body without marking or editing mail.
+ * @param[in] actor Trusted member identity.
+ * @param[in] id Participant-visible message ID. Attachment ownership is not required.
+ * @return MAIL_CORE_OK, an admission or lookup error, MAIL_CORE_BODY_STORAGE or
+ *         MAIL_CORE_BUFFER_STORAGE.
+ */
+MailOutcome mail_core_import(const MailActor *actor, uint32_t id);
 
 /* Owned read models. Names are copied, sender=0 renders as guest. Read/list
  * authorization is participant-only, including for administrators. */
+
 typedef struct {
-    uint32_t id, sender, recipient, parent;
+    uint32_t id;
+    uint32_t sender;
+    uint32_t recipient;
+    uint32_t parent;
     uint64_t time;
     int read;
-    char from[33], to[33], title[81];
+    char from[33];
+    char to[33];
+    char title[81];
 } MailSummary;
+
 typedef struct {
     MailListMode mode;
-    uint32_t cursor;       /* exclusive; next is the last ID before the next match */
-    const char *query;     /* nonempty <=80 bytes for SEARCH; ignored otherwise */
-    uint64_t since, until; /* NEWS: inclusive bounds; until=0 means no upper bound */
+    uint32_t cursor;   /* exclusive; next is the last ID before the next match */
+    const char *query; /* nonempty <=80 bytes for SEARCH; ignored otherwise */
+    uint64_t since;
+    uint64_t until; /* NEWS: inclusive bounds; until=0 means no upper bound */
 } MailQuery;
+
 typedef struct {
-    unsigned count, unread;
+    unsigned count;
+    unsigned unread;
     uint32_t next;
     MailSummary rows[8];
 } MailPage;
-MailOutcome mail_core_list(const MailActor *, const MailQuery *, MailPage *out);
+
+/**
+ * @brief List participant-visible summaries without marking messages. Search is case-sensitive.
+ * @param[in] actor Trusted member identity.
+ * @param[in] query Listing mode and exclusive cursor, with optional search or news criteria.
+ * @param[out] out Up to eight summaries plus total unread. Next precedes the next matching ID.
+ * @return MAIL_CORE_OK or an error. Even a failed lookahead discards the entire page.
+ */
+MailOutcome mail_core_list(const MailActor *actor, const MailQuery *query, MailPage *out);
+
 typedef enum { MAIL_READ_ID, MAIL_READ_UNREAD, MAIL_READ_LATEST, MAIL_READ_SEQUENCE } MailReadMode;
+
 typedef struct {
     MailSummary message;
     MailAttachments attachments;
     uint32_t next;
     int sequence; /* success + sequence + message.id=0 means end, not denial */
 } MailRead;
-/* ID uses start; SEQUENCE uses inclusive start and direction. Descending starts
- * beyond the store clamp to its last ID; start=0 ends the sequence. Read marks
- * recipient mail before loading the body, preserving durable existing ordering.
- * A later body failure can therefore leave mail read, but exposes no payload.
- * List/search never marks mail. All failed outputs/body buffers are cleared. */
-MailOutcome mail_core_read(const MailActor *, MailReadMode, uint32_t start, int descending,
-                           MailRead *out, char *body, size_t capacity);
+
+/**
+ * @brief Read one message, marking incoming mail before loading the body.
+ * @param[in] actor Trusted member identity.
+ * @param[in] mode ID, first unread, latest visible, or inclusive sequence.
+ * @param[in] start ID or sequence position. Zero ends a sequence. Other modes ignore this field.
+ * @param[in] descending Zero or one. Only descending sequence starts are clamped to the last ID.
+ * @param[out] out Copied message and continuation. A successful sequence with ID zero means end.
+ * @param[out] body Writable buffer for the NUL-terminated body.
+ * @param[in] capacity Available bytes including the terminator.
+ * @return MAIL_CORE_OK or an admission, lookup, size or storage error.
+ * @warning A refresh or body failure may leave the durable mark set but returns no payload.
+ */
+MailOutcome mail_core_read(const MailActor *actor, MailReadMode mode, uint32_t start,
+                           int descending, MailRead *out, char *body, size_t capacity);
 #endif
