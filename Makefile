@@ -228,6 +228,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
+	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
 	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
@@ -862,13 +863,17 @@ test-display-template: tests/test_display_template.c src/display_template.c src/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_display_template.c src/display_template.c src/terminal_pager.c -o test-display-template
 	./test-display-template
 
-.PHONY: test-display-template
+.PHONY: test-display-template test-display-catalog
+
+test-display-catalog: tests/test_display_catalog.c $(DISPLAY_SOURCES) src/terminal_pager.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_display_catalog.c $(DISPLAY_SOURCES) src/terminal_pager.c -o test-display-catalog
+	./test-display-catalog
 test-display-resources: runtime vaultctl
 	$(PYTHON) tests/display_menu_inventory.py --check
 	$(PYTHON) tests/test_display_resources.py ./runtime
 
 .PHONY: test-display-resources
-check: test-display-template test-display-resources test-terminal-codec test-terminal-charset
+check: test-display-template test-display-catalog test-display-resources test-terminal-codec test-terminal-charset
 
 .PHONY: test-terminal-codec test-terminal-charset
 test-terminal-codec: tests/test_terminal_charset.c $(TERMINAL_SOURCES) $(TERMINAL_HEADERS) src/telnet.c src/telnet.h
