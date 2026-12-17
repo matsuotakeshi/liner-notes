@@ -6,7 +6,7 @@ MEMBER_CORE_SOURCES= src/member_core.c src/member_profile_core.c src/member_sett
 SESSION_SOURCES= src/session_display.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
 
 CONNECTION_PROTOCOL_SOURCE= src/connection_protocol.c
-DISPLAY_SOURCES= src/display_resources.c src/display_template.c
+DISPLAY_SOURCES= src/display_resources.c src/display_fields.c src/display_template.c
 CC?=cc
 PYTHON?=python3
 PREFIX?=/usr/local
@@ -26,7 +26,8 @@ SSH_LIBS?=
 all: runtime vaultctl memberctl dbconvert liner-notes-door-lock
 
 runtime test-adapters test-member-core test-member-settings-store: src/locale_tag.h src/display_theme.h
-runtime test-adapters: src/display_guides.def src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
+runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/display_fields.h src/display_registry.inc src/display_guides.def
+runtime test-adapters: src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
 
 liner-notes-door-lock: src/door_lock_helper.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/door_lock_helper.c -o liner-notes-door-lock
@@ -228,6 +229,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
+	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
 	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
@@ -862,13 +864,17 @@ test-display-template: tests/test_display_template.c src/display_template.c src/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_display_template.c src/display_template.c src/terminal_pager.c -o test-display-template
 	./test-display-template
 
-.PHONY: test-display-template
+.PHONY: test-display-template test-display-catalog
+
+test-display-catalog: tests/test_display_catalog.c $(DISPLAY_SOURCES) src/terminal_pager.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_display_catalog.c $(DISPLAY_SOURCES) src/terminal_pager.c -o test-display-catalog
+	./test-display-catalog
 test-display-resources: runtime vaultctl
 	$(PYTHON) tests/display_menu_inventory.py --check
 	$(PYTHON) tests/test_display_resources.py ./runtime
 
 .PHONY: test-display-resources
-check: test-display-template test-display-resources test-terminal-codec test-terminal-charset
+check: test-display-template test-display-catalog test-display-resources test-terminal-codec test-terminal-charset
 
 .PHONY: test-terminal-codec test-terminal-charset
 test-terminal-codec: tests/test_terminal_charset.c $(TERMINAL_SOURCES) $(TERMINAL_HEADERS) src/telnet.c src/telnet.h
