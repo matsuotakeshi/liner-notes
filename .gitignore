@@ -29,6 +29,8 @@
 /test-terminal-codec
 /test-terminal-codec.exe
 /test-article-core
+/test-vault-bridge
+/test-vault-bridge.exe
 /test-member-core
 
 /test-mail-core
