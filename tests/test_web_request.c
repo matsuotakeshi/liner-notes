@@ -156,6 +156,27 @@ static void rejected_views(OperationRequest *q) {
     }
 }
 
+/** A family prefix or a fixed view with extra operands is never sufficient. */
+static void exact_names(OperationRequest *q) {
+    static const char *const names[] = {
+        "profile_other", "applicationx", "user",          "conf_",      "topic_",    "file_",
+        "mail_inboxx",   "chat_roomx",   "article_prevx", "batch_list", "check_next"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        memset(q, 0, sizeof(*q));
+        assert(!session_web_request(q, names[i], 0, 0, ""));
+        memset(q, 0, sizeof(*q));
+        assert(!session_web_request(q, names[i], 1, 0, ""));
+    }
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "profile_unknown", 0, 0, "*"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "mail_draft", 1, 0, ""));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "article_child", 1, 0, "extra"));
+    memset(q, 0, sizeof(*q));
+    assert(!session_web_request(q, "chat_room", 1, 0, ""));
+}
+
 static void fields(OperationRequest *q) {
     memset(q, 0, sizeof(*q));
     assert(session_web_request(q, "article_scan", 2, 0, "DESC SUBTREE Name Mixed Case"));
@@ -206,7 +227,7 @@ static void lengths(OperationRequest *q) {
     } cases[] = {{"profile_login", 32}, {"file_children", 48}, {"files", 48},
                  {"article_audit", 32}, {"mail_search", 80},   {"file_search", 80},
                  {"profiles", 80}};
-    char arg[82];
+    char arg[BOARD_TITLE + 2];
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         memset(arg, 'x', sizeof(arg));
         arg[cases[i].limit + 1] = 0;
@@ -228,6 +249,7 @@ void web_request_test(void) {
     }
     accepted_views(q);
     rejected_views(q);
+    exact_names(q);
     fields(q);
     lengths(q);
     free(q);
