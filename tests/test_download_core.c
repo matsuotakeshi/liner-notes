@@ -9,7 +9,8 @@ static int ready = 1, random_ok = 1, guard_ok = 1, write_ok = 1, deny, read_fail
 static uint32_t size = 3, last_id = 12, error_file;
 static unsigned char hash_byte = 7;
 static time_t now = 1000;
-static unsigned random_counter, commits;
+static unsigned random_counter, commits, prune_calls;
+static int prune_ok;
 static DownloadReceipt receipts[1024];
 static size_t receipt_count;
 static size_t bad_index = SIZE_MAX;
@@ -54,7 +55,8 @@ int download_repository_get(size_t index, DownloadReceipt *out) {
 }
 int downloads_prune(Vault *v) {
     assert(v == vault);
-    return 1;
+    prune_calls++;
+    return prune_ok;
 }
 int download_repository_append(const DownloadReceipt *r) {
     commits++;
@@ -132,7 +134,8 @@ static void reset(void) {
     error_file = 0;
     hash_byte = 7;
     now = 1000;
-    commits = 0;
+    commits = prune_calls = 0;
+    prune_ok = 1;
     bad_index = SIZE_MAX;
 }
 static DownloadOpened open_file(Principal *p) {
@@ -145,7 +148,64 @@ static DownloadDigest digest_of(const DownloadOpened *o) {
     memcpy(d.bytes, o->sha256, 32);
     return d;
 }
+static void test_live_retry_after_rotation(void) {
+    reset();
+    size = 0;
+    DownloadOpened opened = open_file(&alice);
+    DownloadDigest digest = digest_of(&opened);
+    DownloadCompleted done;
+    prune_ok = 0;
+    memset(&done, 0xff, sizeof(done));
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_STORAGE);
+    assert(zero(&done, sizeof(done)) && receipt_count == 1 && commits == 1 && prune_calls == 1);
+
+    /* Another operation has retired this receipt. Only the live ticket knows it was written. */
+    receipt_count = 0;
+    prune_ok = 1;
+    guard_ok = 0;
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_DENIED);
+    guard_ok = 1;
+    hash_byte++;
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_NOT_FOUND);
+    hash_byte--;
+    assert(commits == 1 && prune_calls == 1);
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_OK);
+    assert(done.file == 1 && commits == 1 && prune_calls == 2 && receipt_count == 0);
+    assert(download_core_finish(vault, &alice, opened.token, &digest, &done) == DOWNLOAD_TICKET);
+    assert(zero(&done, sizeof(done)));
+}
+
+static void test_receipt_replay(void) {
+    reset();
+    size = 0;
+    DownloadOpened first = open_file(&alice);
+    DownloadOpened second = open_file(&bob);
+    DownloadDigest digest = digest_of(&first);
+    DownloadCompleted done;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_OK);
+    assert(download_core_finish(vault, &bob, second.token, &digest, &done) == DOWNLOAD_OK);
+
+    /* Search newest first. A read failure cannot be treated as a missing ticket. */
+    bad_index = 1;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_STORAGE);
+    assert(zero(&done, sizeof(done)));
+    bad_index = 0;
+    assert(download_core_finish(vault, &bob, second.token, &digest, &done) == DOWNLOAD_OK);
+    bad_index = SIZE_MAX;
+    error_file = 1;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_TICKET);
+    error_file = 0;
+    digest.bytes[0]++;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_TICKET);
+    digest.bytes[0]--;
+    assert(download_core_finish(vault, &alice, first.token, &digest, &done) == DOWNLOAD_OK);
+    assert(done.file == 1 && commits == 2 && prune_calls == 2);
+}
+
 int main(void) {
+    test_live_retry_after_rotation();
+    test_receipt_replay();
+    puts("PASS: live retry after rotation, guard and file recheck, newest-first receipt replay");
     reset();
     DownloadOpened opened;
     DownloadCompleted done;
