@@ -51,6 +51,8 @@ int ui_format_with_renderer(Ui *ui, const char *wire, char *out, size_t size, Ui
                             void *context);
 void ui_prompt(const Ui *ui, uint32_t board, uint32_t article, const char *name, int editing,
                int password, char *out, size_t size);
+/* Borrowed output is overwritten by the next call. Missing templates and
+ * role hints too large for the compatibility buffer return NULL. */
 const char *ui_menu(const Ui *ui, int admin, const char *role_hints);
 const char *ui_text(const Ui *ui, MessageId id);
 const char *ui_vault_action_label(const Ui *, char action);

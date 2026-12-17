@@ -64,6 +64,17 @@ void ui_guide(UiOutput *t, const Ui *ui, MessageId message) {
     }
 }
 
+/* A role hint must fit completely, including the final menu terminator. */
+static int append_role_hints(char *text, size_t capacity, size_t *used, const char *hints) {
+    size_t length = strlen(hints);
+    if (length >= capacity - *used) {
+        return 0;
+    }
+    memcpy(text + *used, hints, length);
+    *used += length;
+    return 1;
+}
+
 const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
     const char *source = menu_text(u->language);
     if (!source) {
@@ -76,15 +87,10 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
         const char *end = strchr(p, '\n');
         size_t n = end ? (size_t)(end + 1 - p) : strlen(p);
         if (!strncmp(p, "[ADMIN_MENU]", 12)) {
-            if (!placed) {
-                size_t length = strlen(role_hints);
-                if (length >= sizeof(text) - used) {
-                    return NULL;
-                }
-                memcpy(text + used, role_hints, length);
-                used += length;
-                placed = 1;
+            if (!placed && !append_role_hints(text, sizeof(text), &used, role_hints)) {
+                return NULL;
             }
+            placed = 1;
         } else if (!strncmp(p, "[ADMIN]\r\n", 9) || !strncmp(p, "[ADMIN]\n", 8)) {
             admin_block = 1;
         } else if (!strncmp(p, "[/ADMIN]", 8)) {
@@ -103,13 +109,8 @@ const char *ui_menu(const Ui *u, int admin, const char *role_hints) {
         }
         p += n;
     }
-    if (!placed) {
-        size_t length = strlen(role_hints);
-        if (length >= sizeof(text) - used) {
-            return NULL;
-        }
-        memcpy(text + used, role_hints, length);
-        used += length;
+    if (!placed && !append_role_hints(text, sizeof(text), &used, role_hints)) {
+        return NULL;
     }
     text[used] = 0;
     return text;
@@ -446,25 +447,25 @@ static int format_member(const Ui *u, const char *first, const char *wire, UiOut
         ui_append(t, ui_text(u, MSG_RIGHTS), rights_id, level, groups, state);
         return 1;
     }
-    if (!strcmp(first, "APPLICATIONS")) {
-        ui_append(t, "%s", ui_text(u, MSG_APPLICATIONS));
-        const char *row = strstr(wire, "\r\n");
-        while (row && *(row += 2)) {
-            unsigned id;
-            char name[33];
-            if (sscanf(row, "APPLICATION %u %32s", &id, name) == 2) {
-                ui_append(t, ui_text(u, MSG_APPLICATION_ROW), id, name);
-            } else if (sscanf(row, "END NEXT %u", &id) == 1) {
-                if (id) {
-                    ui_reply(t, u, MSG_APPLICATION_NEXT, id, 0);
-                }
-                break;
-            }
-            row = strstr(row, "\r\n");
-        }
-        return 1;
+    if (strcmp(first, "APPLICATIONS")) {
+        return 0;
     }
-    return 0;
+    ui_append(t, "%s", ui_text(u, MSG_APPLICATIONS));
+    const char *row = strstr(wire, "\r\n");
+    while (row && *(row += 2)) {
+        unsigned id;
+        char name[33];
+        if (sscanf(row, "APPLICATION %u %32s", &id, name) == 2) {
+            ui_append(t, ui_text(u, MSG_APPLICATION_ROW), id, name);
+        } else if (sscanf(row, "END NEXT %u", &id) == 1) {
+            if (id) {
+                ui_reply(t, u, MSG_APPLICATION_NEXT, id, 0);
+            }
+            break;
+        }
+        row = strstr(row, "\r\n");
+    }
+    return 1;
 }
 
 static int format_moderation(Ui *u, const char *first, UiOutput *t) {
@@ -585,43 +586,43 @@ static int format_draft(const Ui *u, const char *first, const char *wire, UiOutp
         return 1;
     }
     unsigned draft_count = 0;
-    if (sscanf(first, "DRAFT LINES %u", &draft_count) == 1) {
-        ui_reply(t, u, MSG_DRAFT_LINES, draft_count, 0);
-        const char *p = strstr(wire, "\r\n");
-        if (!p) {
-            return invalid_response(t);
-        }
-        p += 2;
-        while (*p) {
-            size_t len = strcspn(p, "\r\n");
-            if (len == 9 && !strncmp(p, "END DRAFT", 9)) {
-                break;
-            }
-            if (len >= 6 && !strncmp(p, "TITLE ", 6)) {
-                char title[UI_FIRST_LINE];
-                if (len - 6 >= sizeof(title)) {
-                    return invalid_response(t);
-                }
-                memcpy(title, p + 6, len - 6);
-                title[len - 6] = 0;
-                if (!ui_render_reply(t, MSG_DRAFT_TITLE, &(UiReplyData){.title = title})) {
-                    ui_append(t, ui_text(u, MSG_DRAFT_TITLE), (int)(len - 6), p + 6);
-                }
-            } else if (len >= 5 && !strncmp(p, "LINE ", 5)) {
-                ui_append(t, "%.*s\r\n", (int)(len - 5), p + 5);
-            }
-            p += len;
-            if (*p == '\r') {
-                p++;
-            }
-            if (*p == '\n') {
-                p++;
-            }
-        }
-        ui_guide(t, u, MSG_DRAFT_HINT);
-        return 1;
+    if (sscanf(first, "DRAFT LINES %u", &draft_count) != 1) {
+        return 0;
     }
-    return 0;
+    ui_reply(t, u, MSG_DRAFT_LINES, draft_count, 0);
+    const char *p = strstr(wire, "\r\n");
+    if (!p) {
+        return invalid_response(t);
+    }
+    p += 2;
+    while (*p) {
+        size_t len = strcspn(p, "\r\n");
+        if (len == 9 && !strncmp(p, "END DRAFT", 9)) {
+            break;
+        }
+        if (len >= 6 && !strncmp(p, "TITLE ", 6)) {
+            char title[UI_FIRST_LINE];
+            if (len - 6 >= sizeof(title)) {
+                return invalid_response(t);
+            }
+            memcpy(title, p + 6, len - 6);
+            title[len - 6] = 0;
+            if (!ui_render_reply(t, MSG_DRAFT_TITLE, &(UiReplyData){.title = title})) {
+                ui_append(t, ui_text(u, MSG_DRAFT_TITLE), (int)(len - 6), p + 6);
+            }
+        } else if (len >= 5 && !strncmp(p, "LINE ", 5)) {
+            ui_append(t, "%.*s\r\n", (int)(len - 5), p + 5);
+        }
+        p += len;
+        if (*p == '\r') {
+            p++;
+        }
+        if (*p == '\n') {
+            p++;
+        }
+    }
+    ui_guide(t, u, MSG_DRAFT_HINT);
+    return 1;
 }
 
 /* Member details and paged member lists share the same status labels. */
