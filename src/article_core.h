@@ -4,7 +4,9 @@
 #include <stddef.h>
 
 /** @file
- * Internal, worker-thread-only API, not a wire protocol. The trusted session
+ * @brief Worker-only article requests, board access and moderation.
+ *
+ * These types are internal to the server. The trusted session
  * supplies its authenticated member/epoch and board-password grants. The Core
  * rechecks identity, current ACLs and provenance for each operation. No caller
  * supplied owner/admin/visible flag is accepted. Pointers are borrowed for the
@@ -14,6 +16,7 @@ typedef struct {
     const uint32_t *board_grants;
 } ArticleActor;
 
+/** Operation status. Only ARTICLE_OK publishes a completed result. */
 typedef enum {
     ARTICLE_OK,
     ARTICLE_CONFIRM,
@@ -47,7 +50,7 @@ typedef enum {
     ARTICLE_INVALID_DRAFT,
     ARTICLE_LEGACY_BODY,
     ARTICLE_POST_UNAVAILABLE,
-    ARTICLE_POST_UNCERTAIN,
+    ARTICLE_POST_UNCERTAIN, /**< Append not acknowledged. Check storage before retrying. */
     ARTICLE_DRAFT_CONFLICT,
     ARTICLE_MANAGEMENT_INVALID,
     ARTICLE_CATALOG_STORAGE,
@@ -61,6 +64,7 @@ typedef enum {
  * out_id is zero on failure; acknowledged IDs follow durable store publication.
  * No implicit SEEN, session selection or draft deletion. Worker-thread only. */
 ArticleOutcome article_prepare_post(const ArticleActor *actor, uint32_t board, uint32_t parent);
+/** Repeat admission and publish the committed ID in out_id. Failures return zero in out_id. */
 ArticleOutcome article_post(const ArticleActor *actor, uint32_t board, uint32_t parent,
                             const char *guest_name, const char *title, const char *body,
                             uint32_t *out_id);
@@ -78,12 +82,16 @@ typedef struct {
     uint32_t board, parent, revision;
     char title[81];
 } ArticleDraftView;
+/** Read only the revision of the current member's draft. Zero means absent. */
 ArticleOutcome article_draft_status(const ArticleActor *actor, uint32_t *revision);
+/** Copy a readable and writable draft into caller buffers. See ArticleDraftView. */
 ArticleOutcome article_draft_resume(const ArticleActor *actor, ArticleDraftView *out, char *body,
                                     size_t capacity);
+/** Save only at the expected revision. The supplied body may be empty. */
 ArticleOutcome article_draft_save(const ArticleActor *actor, uint32_t board, uint32_t parent,
                                   const char *title, const char *body, uint32_t expected,
                                   uint32_t *revision);
+/** Remove the caller's own draft at the expected revision, even after loss of board access. */
 ArticleOutcome article_draft_remove(const ArticleActor *actor, uint32_t expected,
                                     uint32_t *revision);
 
@@ -97,6 +105,7 @@ typedef struct {
     int menu, has_children;
     char title[81];
 } ArticleBoardEntry;
+/** Resolve the requested board or password challenge without changing selection. */
 ArticleOutcome article_enter_board(const ArticleActor *actor, uint32_t board,
                                    ArticleBoardEntry *out);
 /** INFO requires current read access, including all password grants. Caller owns
@@ -107,6 +116,7 @@ typedef struct {
     size_t information_size;
     char title[81], description[321];
 } ArticleBoardInfo;
+/** Copy accessible board information into the caller's bounded buffer. */
 ArticleOutcome article_board_info(const ArticleActor *actor, uint32_t board, ArticleBoardInfo *out,
                                   char *information, size_t capacity);
 
@@ -138,6 +148,7 @@ typedef struct {
     unsigned count;
     ArticleAuditRow rows[8];
 } ArticleAuditPage;
+/** Filter the combined history using current authority. Errors discard the whole page. */
 ArticleOutcome article_audit(const ArticleActor *actor, uint32_t current_board, uint32_t start,
                              uint32_t article, uint32_t actor_id, const char *actor_name,
                              ArticleAuditPage *out);
@@ -153,17 +164,24 @@ typedef struct {
     uint32_t previous, previous_epoch, current, current_epoch;
     int changed;
 } ArticleRoleChange;
+/** Journal the new author before publishing the change on the actual target board. */
 ArticleOutcome article_author_set(const ArticleActor *actor, uint32_t id, uint32_t target);
+/** Save the board guest policy before making it visible. */
 ArticleOutcome article_guest_set(const ArticleActor *actor, uint32_t board, unsigned enabled);
+/** Check delegation authority and return owned epoch changes. A zero target removes the role. */
 ArticleOutcome article_sigop_set(const ArticleActor *actor, uint32_t board, uint32_t target,
                                  ArticleRoleChange *out);
 
+/** Require management authority to withdraw an article that has replies. */
 ArticleOutcome article_net_withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                     int confirmed);
+/** For non-managers restrict changes to the latest article. NULL title requests withdrawal. */
 ArticleOutcome article_wani_change(const ArticleActor *actor, uint32_t board, uint32_t id,
                                    int confirmed, const char *title);
+/** Require confirmation before journaling a local withdrawal. Imported articles are excluded. */
 ArticleOutcome article_withdraw(const ArticleActor *actor, uint32_t board, uint32_t id,
                                 int confirmed);
+/** Check ownership or management and posting permission. Journal before changing the title. */
 ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32_t id,
                                const char *title);
 /** Local moderation only: current board manager AND read access required.
@@ -171,6 +189,7 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
  * Restore clears this article's local flag, never an ancestor's or origin's
  * withdrawal. No extras/link event is emitted by either operation. */
 ArticleOutcome article_hide(const ArticleActor *actor, uint32_t board, uint32_t id);
+/** Recheck management and read access before reversing a hide. */
 ArticleOutcome article_restore(const ArticleActor *actor, uint32_t board, uint32_t id);
 /** A structured read result owns its metadata; body storage belongs to the
  * caller. Hidden/withdrawn results contain only IDs and state, never title,
@@ -196,6 +215,7 @@ typedef struct {
 /** Metadata-only read, constrained to the selected board. No body or read mark. */
 ArticleOutcome article_header(const ArticleActor *actor, uint32_t board, uint32_t id,
                               ArticleView *out);
+/** Read into caller storage. Inspection does not bypass board access. See ArticleViewState. */
 ArticleOutcome article_read(const ArticleActor *actor, uint32_t id, int inspect, ArticleView *out,
                             char *body, size_t capacity);
 /** Owned, bounded current-board pages. No body/hidden metadata is returned.
@@ -221,11 +241,12 @@ typedef struct {
     unsigned count, unread_mask;
     ArticleSummary rows[8];
 } ArticlePage;
-/** LIST returns five visible rows, total visible count and next visible ID.
+/** LIST returns up to five visible rows, total visible count and next visible ID.
  * SEARCH returns up to eight rows, no total and the first unscanned ID.
  * Both clear partial output on failure. A zero next cursor means end. */
 ArticleOutcome article_list(const ArticleActor *actor, uint32_t board, uint32_t start,
                             ArticlePage *out);
+/** Check visibility before looking in a body. An empty page can still have a continuation. */
 ArticleOutcome article_search(const ArticleActor *actor, uint32_t board, uint32_t start,
                               const char *query, ArticlePage *out);
 /** Member-only thread in either direction. A nonzero until enables the
@@ -241,6 +262,7 @@ ArticleOutcome article_append_page(const ArticleActor *actor, uint32_t board, ui
  * A missing or empty query lists all visible titles. Does not mark articles. */
 ArticleOutcome article_board_titles(const ArticleActor *actor, uint32_t board, uint32_t start,
                                     const char *query, ArticlePage *out);
+/** Return member-only flat summaries in the requested direction without changing read state. */
 ArticleOutcome article_browse_board(const ArticleActor *actor, uint32_t board, uint32_t start,
                                     int descending, ArticlePage *out);
 
@@ -253,6 +275,7 @@ typedef enum { ARTICLE_HERE, ARTICLE_ALL, ARTICLE_SUBTREE } ArticleScope;
 ArticleOutcome article_news_filtered(const ArticleActor *actor, uint32_t board, ArticleScope scope,
                                      uint32_t start, uint64_t since, uint64_t until, int unread,
                                      ArticlePage *out);
+/** Use the same time and scope rules as article_news_filtered without testing read state. */
 ArticleOutcome article_news(const ArticleActor *actor, uint32_t board, ArticleScope scope,
                             uint32_t start, uint64_t since, uint64_t until, ArticlePage *out);
 /** Borrowed exact-author/literal-query filter. "*" means any author/no term.
@@ -273,10 +296,13 @@ typedef struct {
     ArticleSummary article;
     uint32_t next;
 } ArticleScan;
+/** Return a page of authorized matches using the borrowed ArticleFilter. */
 ArticleOutcome article_find(const ArticleActor *actor, const ArticleFilter *filter, uint32_t start,
                             ArticlePage *out);
+/** Scan strictly before or after current. A zero result ID means no visible neighbour. */
 ArticleOutcome article_flat_neighbour(const ArticleActor *actor, uint32_t board, uint32_t current,
                                       int backwards, ArticleSummary *out);
+/** Return the first visible match from the inclusive start without changing read state. */
 ArticleOutcome article_scan(const ArticleActor *actor, const ArticleFilter *filter, uint32_t start,
                             int descending, ArticleScan *out);
 /** Whole thread containing article, in existing depth-first order. start=0
@@ -293,6 +319,7 @@ typedef struct {
     unsigned count;
     ArticleTreeRow rows[8];
 } ArticleTreePage;
+/** Resolve the root and walk the thread in depth-first order. No read marks. */
 ArticleOutcome article_tree(const ArticleActor *actor, uint32_t board, uint32_t target,
                             uint32_t start, ArticleTreePage *out);
 /** Authenticated member's own read state. No target-member override; only
@@ -311,6 +338,7 @@ typedef struct {
     unsigned count;
     ArticleUnreadRow rows[8];
 } ArticleUnreadPage;
+/** List unread articles of the current member without acknowledging them. */
 ArticleOutcome article_unread(const ArticleActor *actor, uint32_t board, uint32_t thread,
                               uint32_t start, ArticleUnreadPage *out);
 /** Root threads, ascending IDs, inclusive start (0=1), up to 5 rows.
@@ -331,8 +359,10 @@ typedef struct {
     int unread_known;
     ArticleNoteRow rows[5];
 } ArticleNotesPage;
+/** Restrict the member's unread root index to a time window. */
 ArticleOutcome article_notes_window(const ArticleActor *actor, uint32_t board, uint32_t start,
                                     uint64_t since, uint64_t until, ArticleNotesPage *out);
+/** Return root summaries with visible reply counts. Unread-only mode requires membership. */
 ArticleOutcome article_notes(const ArticleActor *actor, uint32_t board, uint32_t start,
                              int unread_only, ArticleNotesPage *out);
 /** Bounded forward/backward scan of roots or replies in posting order.
@@ -357,18 +387,23 @@ typedef struct {
     unsigned count;
     ArticleBoardRow rows[8];
 } ArticleBoardsPage;
+/** List visible titles. Read permission is checked separately for unread counts. */
 ArticleOutcome article_boards(const ArticleActor *actor, uint32_t start, int children_only,
                               ArticleBoardsPage *out);
+/** Skip current and wrap once. A zero ID means no other readable board with unread articles. */
 ArticleOutcome article_next_board(const ArticleActor *actor, uint32_t current,
                                   ArticleBoardRow *out);
 /** Terminal discovery uses effective visibility, including public titles that
  * require a separate board password. Tree roots also include boards visible
  * to a delegated SIGOP whose real parent is private. */
 typedef enum { ARTICLE_BOARD_TREE, ARTICLE_BOARD_FLAT } ArticleBoardList;
+/** Return the visible flat list or tree for the member without changing board selection. */
 ArticleOutcome article_board_catalog(const ArticleActor *actor, ArticleBoardList mode,
                                      uint32_t parent, uint32_t start, ArticleBoardsPage *out);
+/** Resolve a unique visible title with ASCII case folding. Ambiguity is an invalid query. */
 ArticleOutcome article_board_named_folded(const ArticleActor *actor, const char *title,
                                           uint32_t *id);
+/** Resolve a unique visible title by exact comparison. The result grants no read permission. */
 ArticleOutcome article_board_named(const ArticleActor *actor, const char *title, uint32_t *id);
 
 /** Import a visible article from the current board into the actor's own common

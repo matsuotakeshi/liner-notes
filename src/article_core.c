@@ -212,7 +212,8 @@ static ArticleOutcome tree_articles(const ArticleActor *actor, uint32_t board, u
     if (!article_repository_find(target, &article) || article.board != board) {
         return ARTICLE_NOT_FOUND;
     }
-    uint32_t root = article.root, id = start ? start : root;
+    uint32_t root = article.root;
+    uint32_t id = start ? start : root;
     if (!root || root > count) {
         return ARTICLE_STORAGE;
     }

@@ -240,8 +240,9 @@ static ArticleOutcome board_catalog(const ArticleActor *actor, ArticleBoardList 
     if (start && (start > CATALOG_MAX || !catalog_exists(start))) {
         return ARTICLE_BOARD_DENIED;
     }
-    unsigned char visible[CATALOG_MAX + 1] = {0}, children[CATALOG_MAX + 1] = {0},
-                                        visited[CATALOG_MAX + 1] = {0};
+    unsigned char visible[CATALOG_MAX + 1] = {0};
+    unsigned char children[CATALOG_MAX + 1] = {0};
+    unsigned char visited[CATALOG_MAX + 1] = {0};
     for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
         visible[id] = !!catalog_visible(id, actor->user);
     }
