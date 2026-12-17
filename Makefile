@@ -226,6 +226,7 @@ test-legacy-transfers: runtime vaultctl
 	$(PYTHON) tests/test_stage61_transfer_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 
 clean:
+	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
 	rm -f test-display-template test-display-template.exe
 	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
@@ -481,6 +482,13 @@ test-vault-query-core: tests/test_vault_query_core.c src/vault_query_core.c src/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_query_core.c src/vault_query_core.c -o test-vault-query-core
 	./test-vault-query-core
 check: test-vault-query-core
+
+# Worker adapter contracts for both structured replies and the legacy wire format.
+.PHONY: test-vault-bridge
+test-vault-bridge: tests/test_vault_bridge.c src/vault_bridge.c src/vault_bridge.h src/vault_commands.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_bridge.c src/vault_bridge.c -o test-vault-bridge
+	./test-vault-bridge
+check: test-vault-bridge
 
 # Vault mutations and board-management services.
 runtime test-adapters: src/vault_management_core.h
