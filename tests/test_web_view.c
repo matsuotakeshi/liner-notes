@@ -1,5 +1,6 @@
-/* Pin complete CONNECTOR VIEW frames before splitting the Web renderer. */
+/* Pin complete CONNECTOR VIEW frames and failure paths. */
 #include "session_internal.h"
+#include "session_web_response.h"
 #include "content_limits.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -120,6 +121,47 @@ static void content_frames(OperationResult *result) {
     expect_frame(result, view, 0, NULL);
 }
 
+static void snapshot_frames(OperationResult *result) {
+    Session *session = calloc(1, sizeof(*session));
+    SessionRtbbsState *state = calloc(1, sizeof(*state));
+    assert(session && state);
+    session->ui_binding.state = state;
+    session->core.active = 1;
+    Frame frame = {.expected =
+                       "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"draft\":{\"title\":\"new\","
+                       "\"body\":\"line\\u000a\",\"attachments\":[{\"id\":3,\"size\":0,"
+                       "\"name\":\"x.txt\"}]}}}\r\n"};
+    session->connection.io = (SessionIO){.write = check_frame, .context = &frame};
+    strcpy(result->draft_title, "new");
+    strcpy(result->draft_body, "line\n");
+    result->content.file_count = 1;
+    result->content.files[0].id = 3;
+    strcpy(result->content.files[0].name, "x.txt");
+    session_web_draft_report(session, "42", result);
+    assert(frame.writes == 1 && session->core.active);
+
+    frame = (Frame){.expected =
+                        "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{\"kind\":\"table\","
+                        "\"title\":\"BATCH\",\"columns\":[\"file\",\"status\",\"copied\"],"
+                        "\"rows\":[[\"5\",\"DONE\",\"PENDING\"]],\"next\":0}}}\r\n"};
+    state->files.batch.count = 1;
+    state->files.batch.ids[0] = 5;
+    state->files.batch.done[0] = 1;
+    session_web_batch_report(session, "42");
+    assert(frame.writes == 1 && session->core.active);
+
+    frame = (Frame){.expected =
+                        "CONNECTOR VIEW 42 {\"text\":\"\",\"data\":{\"report\":{\"kind\":\"table\","
+                        "\"title\":\"TALK\",\"columns\":[\"setting\",\"value\"],"
+                        "\"rows\":[[\"receive\",\"OFF\"],[\"muted\",\"case\"]],\"next\":0}}}\r\n"};
+    result->chat_preferences.deny = 1;
+    strcpy(result->chat_preferences.muted[1], "case");
+    session_web_chat_report(session, "42", result, 1);
+    assert(frame.writes == 1 && session->core.active);
+    free(state);
+    free(session);
+}
+
 void web_view_test(void) {
     OperationResult *result = calloc(1, sizeof(*result));
     assert(result);
@@ -127,5 +169,10 @@ void web_view_test(void) {
     file_pages(result);
     memset(result, 0, sizeof(*result));
     content_frames(result);
+    memset(result, 0, sizeof(*result));
+    snapshot_frames(result);
+    /* Escaped error text exceeds the frame even though its input fits. */
+    memset(result->text, 1, 6000);
+    expect_frame(result, (SessionResultView){.status = SESSION_RESULT_FAILED}, 0, NULL);
     free(result);
 }
