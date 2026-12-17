@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_web_response.h"
+#include "session_web_request.h"
 #include "session_internal.h"
 #include "app_limits.h"
 #include "date_filter.h"
@@ -270,8 +271,8 @@ static int additional_request(OperationRequest *q, const char *kind, uint32_t id
     return 1;
 }
 
-static int request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
-                   const char *path) {
+int session_web_request(OperationRequest *q, const char *kind, uint32_t id, uint32_t cursor,
+                        const char *path) {
     if (additional_request(q, kind, id, cursor, path))
         return 1;
     if (!strcmp(kind, "files")) {
@@ -476,7 +477,7 @@ void session_impl_web_view(Session *s, const char *payload) {
         return;
     }
     if (id > CONTENT_ID_MAX || cursor > CONTENT_ID_MAX ||
-        !request(q, kind, (uint32_t)id, (uint32_t)cursor, path)) {
+        !session_web_request(q, kind, (uint32_t)id, (uint32_t)cursor, path)) {
         free(q);
         reply(s, nonce, "ERR connector view syntax\r\n", empty);
         return;
