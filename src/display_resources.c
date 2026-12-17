@@ -85,12 +85,14 @@ static int ui_name(const char *name) {
 }
 
 void display_resources_free(DisplayResources *catalog) {
-    if (!catalog)
+    if (!catalog) {
         return;
+    }
     if (catalog->site) {
         size_t count = 2 * (catalog->ui_count + 1) * catalog->language_count * DISPLAY_SCREEN_COUNT;
-        for (size_t i = 0; i < count; i++)
+        for (size_t i = 0; i < count; i++) {
             free(catalog->site[i].source);
+        }
         free(catalog->site);
     }
     free(catalog);
@@ -109,8 +111,9 @@ static int valid_root(const char *root) {
            !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
 #else
     int fd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
+    }
     close(fd);
     return 1;
 #endif
@@ -122,8 +125,9 @@ static int read_resource(const char *root, const char *relative, char *bytes, si
      * or other reparse points, and rely on the administrator-controlled tree. */
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s/%s", root, relative);
-    if (n < 0 || (size_t)n >= sizeof(path))
+    if (n < 0 || (size_t)n >= sizeof(path)) {
         return -1;
+    }
     for (char *p = path + strlen(root);;) {
         char old = *p;
         *p = 0;
@@ -133,27 +137,33 @@ static int read_resource(const char *root, const char *relative, char *bytes, si
             DWORD error = GetLastError();
             return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? 0 : -1;
         }
-        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) || !!(attrs & FILE_ATTRIBUTE_DIRECTORY) != !!old)
+        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            !!(attrs & FILE_ATTRIBUTE_DIRECTORY) != !!old) {
             return -1;
-        if (!old)
+        }
+        if (!old) {
             break;
+        }
         char *next = strchr(p + 1, '/');
         p = next ? next : path + n;
     }
     FILE *input = fopen(path, "rb");
-    if (!input)
+    if (!input) {
         return -1;
+    }
     *size = fread(bytes, 1, DISPLAY_SOURCE_MAX + 1, input);
     int error = ferror(input);
-    if (fclose(input))
+    if (fclose(input)) {
         error = 1;
+    }
     return error ? -1 : 1;
 }
 #else
 static int read_resource(const char *root, const char *relative, char *bytes, size_t *size) {
     int parent = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-    if (parent < 0)
+    if (parent < 0) {
         return errno == ENOENT ? 0 : -1;
+    }
     const char *p = relative;
     const char *slash;
     while ((slash = strchr(p, '/'))) {
@@ -168,16 +178,18 @@ static int read_resource(const char *root, const char *relative, char *bytes, si
         int child = openat(parent, directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
         int error = errno;
         close(parent);
-        if (child < 0)
+        if (child < 0) {
             return error == ENOENT ? 0 : -1;
+        }
         parent = child;
         p = slash + 1;
     }
     int fd = openat(parent, p, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     int error = errno;
     close(parent);
-    if (fd < 0)
+    if (fd < 0) {
         return error == ENOENT ? 0 : -1;
+    }
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > DISPLAY_SOURCE_MAX) {
         close(fd);
@@ -190,29 +202,33 @@ static int read_resource(const char *root, const char *relative, char *bytes, si
     }
     *size = fread(bytes, 1, DISPLAY_SOURCE_MAX + 1, input);
     error = ferror(input);
-    if (fclose(input))
+    if (fclose(input)) {
         error = 1;
+    }
     return error ? -1 : 1;
 }
 #endif
 
 static size_t language_index(const DisplayResources *catalog, const char *code) {
     size_t i = 0;
-    while (i < catalog->language_count && strcmp(catalog->languages[i].code, code))
+    while (i < catalog->language_count && strcmp(catalog->languages[i].code, code)) {
         i++;
+    }
     return i;
 }
 
 static int add_language(DisplayResources *catalog, const char *code, int selectable) {
     size_t index = language_index(catalog, code);
     if (index == catalog->language_count) {
-        if (index == DISPLAY_LANGUAGE_MAX)
+        if (index == DISPLAY_LANGUAGE_MAX) {
             return 0;
+        }
         strcpy(catalog->languages[index].code, code);
         catalog->language_count++;
     }
-    if (selectable)
+    if (selectable) {
         catalog->languages[index].selectable = 1;
+    }
     return 1;
 }
 
@@ -223,14 +239,17 @@ int display_language_tag(const char *tag, char code[DISPLAY_LANGUAGE_SIZE]) {
 int display_language_select(const DisplayResources *catalog, const char *tag,
                             char code[DISPLAY_LANGUAGE_SIZE]) {
     char normalized[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_tag(tag, normalized))
+    if (!display_language_tag(tag, normalized)) {
         return 0;
+    }
     if (strcmp(normalized, "ja") && strcmp(normalized, "en")) {
-        if (!catalog)
+        if (!catalog) {
             return 0;
+        }
         size_t index = language_index(catalog, normalized);
-        if (index == catalog->language_count || !catalog->languages[index].selectable)
+        if (index == catalog->language_count || !catalog->languages[index].selectable) {
             return 0;
+        }
     }
     strcpy(code, normalized);
     return 1;
@@ -244,22 +263,26 @@ size_t display_language_list(const DisplayResources *catalog,
         return 2;
     }
     size_t count = 0;
-    for (size_t i = 0; i < catalog->language_count; i++)
-        if (catalog->languages[i].selectable)
+    for (size_t i = 0; i < catalog->language_count; i++) {
+        if (catalog->languages[i].selectable) {
             codes[count++] = catalog->languages[i].code;
+        }
+    }
     return count;
 }
 
 static size_t line_length(const char *p, size_t remaining) {
     size_t n = 0;
-    while (n < remaining && p[n] != '\n' && p[n] != '\r')
+    while (n < remaining && p[n] != '\n' && p[n] != '\r') {
         n++;
+    }
     return n;
 }
 
 static size_t next_line(const char *p, size_t n, size_t remaining) {
-    if (n == remaining)
+    if (n == remaining) {
         return n;
+    }
     return n + (p[n] == '\r' && n + 1 < remaining && p[n + 1] == '\n' ? 2 : 1);
 }
 
@@ -268,10 +291,12 @@ static int load_languages(DisplayResources *catalog, const char *root) {
     size_t length = 0;
     const char *file = "languages.txt";
     int result = read_resource(root, file, bytes, &length);
-    if (result < 0 || length > DISPLAY_SOURCE_MAX)
+    if (result < 0 || length > DISPLAY_SOURCE_MAX) {
         return resource_error(root, file, 1, "unreadable, oversized or unsafe file");
-    if (!result)
+    }
+    if (!result) {
         return 1;
+    }
     uint32_t seen = 0;
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
@@ -282,22 +307,27 @@ static int load_languages(DisplayResources *catalog, const char *root) {
             continue;
         }
         char code[DISPLAY_LANGUAGE_SIZE];
-        if (!locale_tag_normalize(tag, n, code))
+        if (!locale_tag_normalize(tag, n, code)) {
             return resource_error(root, file, line, "invalid language tag");
+        }
         size_t index = language_index(catalog, code);
-        if (index >= DISPLAY_LANGUAGE_MAX)
+        if (index >= DISPLAY_LANGUAGE_MAX) {
             return resource_error(root, file, line, "too many languages");
+        }
         uint32_t bit = (uint32_t)1 << index;
-        if (seen & bit)
+        if (seen & bit) {
             return resource_error(root, file, line, "duplicate language tag");
+        }
         seen |= bit;
-        if (!add_language(catalog, code, 1))
+        if (!add_language(catalog, code, 1)) {
             return resource_error(root, file, line, "too many languages");
+        }
         char *parent;
         while ((parent = strrchr(code, '-'))) {
             *parent = 0;
-            if (!add_language(catalog, code, 0))
+            if (!add_language(catalog, code, 0)) {
                 return resource_error(root, file, line, "too many languages and parents");
+            }
         }
     }
     return 1;
@@ -307,10 +337,12 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
     char bytes[DISPLAY_SOURCE_MAX + 1];
     size_t length = 0;
     int read = read_resource(root, relative, bytes, &length);
-    if (read < 0 || length > 256)
+    if (read < 0 || length > 256) {
         return resource_error(root, relative, 1, "unreadable, oversized or unsafe palette");
-    if (!read)
+    }
+    if (!read) {
         return 1;
+    }
     unsigned seen = 0, line = 1;
     for (size_t pos = 0; pos < length; line++) {
         const char *row = bytes + pos;
@@ -318,20 +350,24 @@ static int load_palette(DisplayPalette *palette, const char *root, const char *r
         if (size && *row != '#') {
             const char *sep = memchr(row, '=', size);
             int role = sep ? display_style_role(row, (size_t)(sep - row)) : -1;
-            if (role < 0)
+            if (role < 0) {
                 return resource_error(root, relative, line, "unknown palette role");
+            }
             unsigned bit = 1u << role;
-            if (seen & bit)
+            if (seen & bit) {
                 return resource_error(root, relative, line, "duplicate palette role");
+            }
             seen |= bit;
             size_t digits = (size_t)(row + size - sep - 1);
             unsigned code = 0;
-            if (digits == 2 && sep[1] >= '0' && sep[1] <= '9' && sep[2] >= '0' && sep[2] <= '9')
+            if (digits == 2 && sep[1] >= '0' && sep[1] <= '9' && sep[2] >= '0' && sep[2] <= '9') {
                 code = (unsigned)(sep[1] - '0') * 10 + (unsigned)(sep[2] - '0');
+            }
             if (!((digits == 1 && sep[1] == '0') || (code >= 30 && code <= 37) ||
-                  (code >= 90 && code <= 97)))
+                  (code >= 90 && code <= 97))) {
                 return resource_error(root, relative, line,
                                       "expected foreground SGR 0, 30..37 or 90..97");
+            }
             palette->foreground[role] = (unsigned char)code;
         }
         pos += next_line(row, size, length - pos);
@@ -351,17 +387,21 @@ static int store_template(DisplayResources *catalog, DisplayResource *item, cons
             ? "ISSUED_ID"
             : NULL;
     if (!display_template_validate_required(bytes, length, schema, DISPLAY_FIELD_COUNT, required,
-                                            &error))
+                                            &error)) {
         return resource_error(root, relative, line + error.line - 1, error.message);
+    }
     size_t size = length + 1 + (size_t)message;
-    if (size > MAX_CATALOG_BYTES - catalog->bytes)
+    if (size > MAX_CATALOG_BYTES - catalog->bytes) {
         return resource_error(root, relative, line, "combined resource size limit exceeded");
+    }
     item->source = malloc(size);
-    if (!item->source)
+    if (!item->source) {
         return resource_error(root, relative, line, "could not allocate resource");
+    }
     memcpy(item->source, bytes, length);
-    if (message)
+    if (message) {
         item->source[length++] = '\n';
+    }
     item->source[length] = 0;
     item->length = length;
     catalog->bytes += size;
@@ -379,38 +419,46 @@ static int valid_panel_row(const char *root, const char *path, const char *row, 
                            unsigned line) {
     size_t separators = 0;
     for (size_t i = 0; i < n; i++) {
-        if (row[i] == '$' && i + 1 < n && row[i + 1] == '{')
+        if (row[i] == '$' && i + 1 < n && row[i + 1] == '{') {
             return resource_error(root, path, line,
                                   "panel rows accept flags, not value interpolation");
+        }
         if (row[i] == '@') {
             const char *end = memchr(row + i + 1, '@', n - i - 1);
-            if (!end)
+            if (!end) {
                 return resource_error(root, path, line, "unterminated panel condition");
+            }
             size_t len = (size_t)(end - (row + i + 1));
             if (!(len >= 3 && !memcmp(row + i + 1, "IF ", 3)) &&
                 !(len == 4 && !memcmp(row + i + 1, "ELSE", 4)) &&
-                !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5)))
+                !(len == 5 && !memcmp(row + i + 1, "ENDIF", 5))) {
                 return resource_error(root, path, line, "expected IF, ELSE or ENDIF");
+            }
             i = (size_t)(end - row);
-        } else if (row[i] == '~')
+        } else if (row[i] == '~') {
             separators++;
+        }
     }
-    if (line == 1 && (!n || n > 160 || separators))
+    if (line == 1 && (!n || n > 160 || separators)) {
         return resource_error(root, path, line, "invalid panel heading");
-    if (line > 1 && n && !(n == 1 && row[0] == '-') && separators != 1 && separators != 3)
+    }
+    if (line > 1 && n && !(n == 1 && row[0] == '-') && separators != 1 && separators != 3) {
         return resource_error(root, path, line, "expected one or two key~label pairs");
+    }
     return 1;
 }
 
 static int valid_panel(const char *root, const char *path, const char *data, size_t size) {
-    if (!size)
+    if (!size) {
         return resource_error(root, path, 1, "missing panel heading");
+    }
     unsigned line = 1;
     for (size_t pos = 0; pos < size; line++) {
         const char *row = data + pos;
         size_t n = line_length(row, size - pos);
-        if (line > 48)
+        if (line > 48) {
             return resource_error(root, path, line, "too many panel rows");
+        }
         if (!valid_panel_row(root, path, row, n, line)) {
             return 0;
         }
@@ -444,30 +492,37 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
     char relative[128], bytes[DISPLAY_SOURCE_MAX + 1];
     int n = snprintf(relative, sizeof(relative), "%s/%s/%s", directory,
                      catalog->languages[lang].code, messages ? catalog_file : files[screen]);
-    if (n < 0 || (size_t)n >= sizeof(relative))
+    if (n < 0 || (size_t)n >= sizeof(relative)) {
         return 0;
+    }
     size_t length = 0;
     int read = read_resource(root, relative, bytes, &length);
-    if (read < 0 || length > DISPLAY_SOURCE_MAX)
+    if (read < 0 || length > DISPLAY_SOURCE_MAX) {
         return resource_error(root, relative, 1, "unreadable, oversized or unsafe file");
-    if (!read)
+    }
+    if (!read) {
         return 1;
+    }
     if (screen >= DISPLAY_GREETING_00 && screen <= DISPLAY_GREETING_23 &&
-        (!length || (length == 3 && !memcmp(bytes, "\xef\xbb\xbf", 3))))
+        (!length || (length == 3 && !memcmp(bytes, "\xef\xbb\xbf", 3)))) {
         return 1;
-    if (panel_definition(screen) && !valid_panel(root, relative, bytes, length))
+    }
+    if (panel_definition(screen) && !valid_panel(root, relative, bytes, length)) {
         return 0;
-    if (!messages)
+    }
+    if (!messages) {
         return store_template(catalog, slot(catalog, layer, ui, lang, screen), root, relative,
                               bytes, length, 1, 0, screen);
+    }
     unsigned line = 1;
     for (size_t pos = 0; pos < length; line++) {
         const char *row = bytes + pos;
         size_t size = line_length(row, length - pos);
         if (size && *row != '#') {
             const char *separator = memchr(row, '=', size);
-            if (!separator)
+            if (!separator) {
                 return resource_error(root, relative, line, "expected MESSAGE_ID=template");
+            }
             size_t key_length = (size_t)(separator - row);
             DisplayScreen which = message_screen(row, key_length);
             if (which == DISPLAY_SCREEN_COUNT) {
@@ -478,11 +533,13 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
                 continue;
             }
             DisplayResource *item = slot(catalog, layer, ui, lang, which);
-            if (item->source)
+            if (item->source) {
                 return resource_error(root, relative, line, "duplicate message ID");
+            }
             if (!store_template(catalog, item, root, relative, separator + 1, size - key_length - 1,
-                                line, 1, which))
+                                line, 1, which)) {
                 return 0;
+            }
         }
         pos += next_line(row, size, length - pos);
     }
@@ -493,62 +550,81 @@ static int load_resource(DisplayResources *catalog, const ResourceSource *source
  * explicit display directory. Other adapters retain their own stock policy. */
 static int shared_stock_menu(const char *ui, DisplayScreen screen) {
     if (strcmp(ui, "rtbbs") && ((screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
-                                screen == DISPLAY_ONLINE_ROW))
+                                screen == DISPLAY_ONLINE_ROW)) {
         return 1;
+    }
     if ((screen >= DISPLAY_NOTE_CONTENT_HEADING && screen <= DISPLAY_SCAN_SEQUENCE_NOTICE) ||
-        (screen == DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui, "wwiv")))
+        (screen == DISPLAY_SCAN_BOARD_TARGET && !strcmp(ui, "wwiv"))) {
         return 1;
+    }
     if (screen == DISPLAY_CHARSET_HELP || screen == DISPLAY_CHARSET_LIST ||
-        screen == DISPLAY_TRANSFER_PROGRESS || screen == DISPLAY_TRANSFER_UNAVAILABLE)
+        screen == DISPLAY_TRANSFER_PROGRESS || screen == DISPLAY_TRANSFER_UNAVAILABLE) {
         return 1;
-    if (screen >= DISPLAY_ADMIN_CONNECTIONS_HEADING && screen <= DISPLAY_ADMIN_CONNECTIONS_FOOTER)
+    }
+    if (screen >= DISPLAY_ADMIN_CONNECTIONS_HEADING && screen <= DISPLAY_ADMIN_CONNECTIONS_FOOTER) {
         return !strcmp(ui, "rtbbs");
-    if (screen == DISPLAY_NET_PREVIEW_HEADING)
+    }
+    if (screen == DISPLAY_NET_PREVIEW_HEADING) {
         return !strcmp(ui, "net-cock");
+    }
     if ((screen == DISPLAY_EDITOR_NEXT_LINE || screen == DISPLAY_BOARD_ENTER_HEADING) &&
-        strcmp(ui, "rtbbs"))
+        strcmp(ui, "rtbbs")) {
         return 1;
-    if (screen >= DISPLAY_SESSION_DOOR && screen <= DISPLAY_SESSION_IDLE_CLOSED)
+    }
+    if (screen >= DISPLAY_SESSION_DOOR && screen <= DISPLAY_SESSION_IDLE_CLOSED) {
         return 1;
+    }
     if (screen == DISPLAY_GAME_ROW || screen == DISPLAY_GAME_EMPTY ||
-        (screen >= DISPLAY_PROFILE_MEMBER_ROW && screen <= DISPLAY_TOPIC_NEXT_ALL))
+        (screen >= DISPLAY_PROFILE_MEMBER_ROW && screen <= DISPLAY_TOPIC_NEXT_ALL)) {
         return 1;
+    }
     if (strcmp(ui, "rtbbs") &&
         ((screen >= DISPLAY_BOARD_LIST_HEADING && screen <= DISPLAY_ARTICLE_LIST_FOOTER) ||
-         (screen >= DISPLAY_FILES_HEADING && screen <= DISPLAY_DIRECTORIES_FOOTER)))
+         (screen >= DISPLAY_FILES_HEADING && screen <= DISPLAY_DIRECTORIES_FOOTER))) {
         return 1;
+    }
     if ((!strcmp(ui, "vs") || !strcmp(ui, "net-cock") || !strcmp(ui, "erika-k")) &&
-        screen >= DISPLAY_PEERS_HEADING && screen <= DISPLAY_PEERS_FOOTER)
+        screen >= DISPLAY_PEERS_HEADING && screen <= DISPLAY_PEERS_FOOTER) {
         return 1;
+    }
     if (strcmp(ui, "rtbbs") &&
         ((screen >= DISPLAY_CONFERENCE_INPUT_LIMIT && screen <= DISPLAY_CONFERENCE_STORAGE_ERROR) ||
-         (screen >= DISPLAY_TRANSFER_COMPLETE && screen <= DISPLAY_TRANSFER_PERSONAL_FAILED)))
+         (screen >= DISPLAY_TRANSFER_COMPLETE && screen <= DISPLAY_TRANSFER_PERSONAL_FAILED))) {
         return 1;
+    }
     if (strcmp(ui, "rtbbs") &&
         ((screen >= DISPLAY_CONFERENCE_ROOM_ROW && screen <= DISPLAY_CONFERENCE_SEEN) ||
          (screen >= DISPLAY_SCAN_HEADING && screen <= DISPLAY_SCAN_FOOTER) ||
          (screen >= DISPLAY_MAIL_LIST_HEADING && screen <= DISPLAY_MAIL_FILES_FOOTER) ||
          screen == DISPLAY_MAIL_LIST_FOOTER || screen == DISPLAY_MAIL_MESSAGE_ATTACHMENT ||
-         screen == DISPLAY_FILE_DETAIL))
+         screen == DISPLAY_FILE_DETAIL)) {
         return 1;
+    }
     if (!strcmp(ui, "erika-k") &&
-        (screen == DISPLAY_APPEND_HEADING || screen == DISPLAY_APPEND_END))
+        (screen == DISPLAY_APPEND_HEADING || screen == DISPLAY_APPEND_END)) {
         return 1;
-    if (screen >= DISPLAY_MMM_SIGNED_IN && screen <= DISPLAY_MMM_TERMINAL_SIZE)
+    }
+    if (screen >= DISPLAY_MMM_SIGNED_IN && screen <= DISPLAY_MMM_TERMINAL_SIZE) {
         return strcmp(ui, "rtbbs") != 0;
-    if (screen == DISPLAY_PERSONAL_FILE_USAGE)
+    }
+    if (screen == DISPLAY_PERSONAL_FILE_USAGE) {
         return !strcmp(ui, "mmm") || !strcmp(ui, "mash");
-    if (screen == DISPLAY_RUNTIME_VERSION)
+    }
+    if (screen == DISPLAY_RUNTIME_VERSION) {
         return !strcmp(ui, "wwiv") || !strcmp(ui, "mash") || !strcmp(ui, "net-cock") ||
                !strcmp(ui, "vs") || !strcmp(ui, "ktbbs");
-    if (screen == DISPLAY_MANAGEMENT_MENU)
+    }
+    if (screen == DISPLAY_MANAGEMENT_MENU) {
         return strcmp(ui, "mmm") != 0;
-    if (screen == DISPLAY_AUTH_PASSWORD_RETRY)
+    }
+    if (screen == DISPLAY_AUTH_PASSWORD_RETRY) {
         return !strcmp(ui, "wani-bbs") || !strcmp(ui, "net-cock");
+    }
     if (strcmp(ui, "rtbbs") &&
         ((screen >= DISPLAY_TRANSFER_READY && screen <= DISPLAY_TRANSFER_BATCH_RECEIVE_READY) ||
-         screen == DISPLAY_TRANSFER_PERSONAL_READY))
+         screen == DISPLAY_TRANSFER_PERSONAL_READY)) {
         return 1;
+    }
     return !strcmp(ui, "net-cock") && screen >= DISPLAY_TRANSFER_COMPLETE &&
            screen <= DISPLAY_TRANSFER_BATCH_COMPLETE;
 }
@@ -995,20 +1071,24 @@ int display_resources_load_stock(DisplayResources **out, const char *program) {
     const char *slash = strrchr(program, '/');
 #ifdef _WIN32
     const char *backslash = strrchr(program, '\\');
-    if (backslash && (!slash || backslash > slash))
+    if (backslash && (!slash || backslash > slash)) {
         slash = backslash;
+    }
 #endif
     if (slash && (size_t)(slash - program) < sizeof(root)) {
         for (size_t i = 0; i < sizeof(adjacent) / sizeof(*adjacent); i++) {
             int len = snprintf(root, sizeof(root), "%.*s/%s", (int)(slash - program), program,
                                adjacent[i]);
-            if (len >= 0 && (size_t)len < sizeof(root) && valid_root(root))
+            if (len >= 0 && (size_t)len < sizeof(root) && valid_root(root)) {
                 return load_catalog(out, root, NULL, uis, sizeof(uis) / sizeof(*uis), 1);
+            }
         }
     }
-    for (size_t i = 0; i < sizeof(installed) / sizeof(*installed); i++)
-        if (valid_root(installed[i]))
+    for (size_t i = 0; i < sizeof(installed) / sizeof(*installed); i++) {
+        if (valid_root(installed[i])) {
             return load_catalog(out, installed[i], NULL, uis, sizeof(uis) / sizeof(*uis), 1);
+        }
+    }
     return 0;
 }
 
@@ -1017,8 +1097,9 @@ int display_resources_load_stock(DisplayResources **out, const char *program) {
 static const DisplayResource *greeting_at(const DisplayResource *day, unsigned hour) {
     for (unsigned offset = 0; offset < 24; offset++) {
         const DisplayResource *candidate = &day[(hour + 24 - offset) % 24];
-        if (candidate->length)
+        if (candidate->length) {
             return candidate;
+        }
     }
     return NULL;
 }
@@ -1052,8 +1133,9 @@ static const DisplayResource *resolve(const DisplayResources *catalog, DisplaySc
                                       DisplayScreen alternate, size_t ui, const char *language,
                                       int local_only, int *selected_alternate) {
     char code[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_select(catalog, language, code))
+    if (!display_language_select(catalog, language, code)) {
         strcpy(code, "en");
+    }
     for (;;) {
         size_t index = language_index(catalog, code), common = catalog->ui_count;
         const size_t scopes[] = {ui, common};
@@ -1068,22 +1150,25 @@ static const DisplayResource *resolve(const DisplayResources *catalog, DisplaySc
             return item;
         }
         char *parent = strrchr(code, '-');
-        if (parent)
+        if (parent) {
             *parent = 0;
-        else if (strcmp(code, "en"))
+        } else if (strcmp(code, "en")) {
             strcpy(code, "en");
-        else
+        } else {
             return NULL;
+        }
     }
 }
 
 int display_resources_prefer_panel(const DisplayResources *catalog, DisplayScreen menu,
                                    DisplayScreen panel, const char *profile, const char *language) {
-    if (!catalog || !panel_definition(panel))
+    if (!catalog || !panel_definition(panel)) {
         return 0;
+    }
     size_t ui = 0;
-    while (ui < catalog->ui_count && strcmp(catalog->uis[ui], profile))
+    while (ui < catalog->ui_count && strcmp(catalog->uis[ui], profile)) {
         ui++;
+    }
     int preferred = 0;
     resolve(catalog, menu, panel, ui, language, 0, &preferred);
     return preferred;
@@ -1091,20 +1176,24 @@ int display_resources_prefer_panel(const DisplayResources *catalog, DisplayScree
 
 int display_resources_render(const DisplayResources *catalog, DisplayScreen screen,
                              const DisplayContext *view, char *out, size_t capacity) {
-    if (!catalog || screen < 0 || screen >= DISPLAY_SCREEN_COUNT)
+    if (!catalog || screen < 0 || screen >= DISPLAY_SCREEN_COUNT) {
         return 0;
+    }
     size_t ui = 0;
-    while (ui < catalog->ui_count && strcmp(catalog->uis[ui], view->ui))
+    while (ui < catalog->ui_count && strcmp(catalog->uis[ui], view->ui)) {
         ui++;
+    }
     const DisplayResource *item =
         resolve(catalog, screen, DISPLAY_SCREEN_COUNT, ui, view->language, view->local_only, NULL);
-    if (!item)
+    if (!item) {
         return 0;
+    }
     DisplayValue values[DISPLAY_FIELD_COUNT];
     display_fields(view, values);
     DisplayCapabilities caps = view->caps;
-    if (panel_definition(screen) || screen == DISPLAY_MMM_SELECTOR_KEY)
+    if (panel_definition(screen) || screen == DISPLAY_MMM_SELECTOR_KEY) {
         caps = (DisplayCapabilities){0};
+    }
     unsigned theme = (unsigned)view->theme;
     caps.palette =
         &catalog->palettes[display_theme_valid(view->theme) ? theme : DISPLAY_THEME_DEFAULT];
