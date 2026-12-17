@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "372b9110fb80b1de83be47127aaa1dfee61ffe63b456355f651beaaad865470c",
+  "Makefile": "1b7a9de11014eba2363ed143bb58d1289271ebd606d7a8e5247dbabae892a482",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -288,7 +288,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "4366b8f71f355f4b4e0c5586ee20e161fa1c97d724f721a5e4ba5db97f7c0dfb",
-  "tests/test_session_boundaries.py": "0ff7c17d0e0ff7734929ab362139fdc3e4cdc1758f0a8bfbb1f1ef6aa5418005",
+  "tests/test_session_boundaries.py": "422e1c8e0a284e1e0ad9afac4fd936d8a756333948ea1dbad356d9f4c1450013",
   "src/session_auth.c": "f41bd1fb0c60c470b76674adb6045fdae98eae951a304db59276d56e16d9ca05",
   "src/session_board.c": "69154fc5b94c35620748a9f69a2a08a0c3c16fafcc7b1d32a4e40d7737e16154",
   "src/session_chat.c": "4f1601933aed2499a6766fa68d344ea38c8fcb34adf969511f22355219ea01d1",
@@ -451,5 +451,9 @@
   "src/article_board_core.c": "6387a2dab7ac4d649a4417ceb3c7d39fc3d082f17e3f53ef35a3c96e2f9e0b0c",
   "src/article_moderation_core.c": "87b01f9d2b69f6c1243981e74bce7859fe6344ab6f30753457c6dc90b2f96b2d",
   "src/article_page_core.c": "8baddad90f5cfdc74af7c7f3a8b3427423b7e5f20dcd67f0b668334874afecf5",
-  "src/article_core_internal.h": "102952605b8528f06523c61f02cf650c308bbaafb1fb19162d21392da41185f1"
+  "src/article_core_internal.h": "102952605b8528f06523c61f02cf650c308bbaafb1fb19162d21392da41185f1",
+  "src/display_resources.c": "c8b5ce3c78cc1a48b4f3a54b88ea43b576cf4c21e701a2382bfb98b98161e0ac",
+  "src/display_fields.c": "63b19432b118a4b16704c0a669e0d4628b9839e1938ab7d280aefd6a3f4342bf",
+  "src/display_fields.h": "27c64aca0a404244e1b91e637613c411f92dc31f501c87baa58209f91bcc5dbb",
+  "src/display_registry.inc": "bfa8a9c330a6190fc3bbb552642c0e9d531bc96d6ede073582eebcbc4032a475"
 }
