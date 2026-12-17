@@ -29,3 +29,17 @@ full:
     memset(out, 0, size);
     return 0;
 }
+
+int door_protocol_area_selector(const unsigned char *bytes, size_t length, size_t *matched) {
+    static const char prefix[] = "\r\nAREA-WEB/1 SELECT\r\n";
+    const size_t prefix_length = sizeof(prefix) - 1;
+    size_t remaining = prefix_length - *matched;
+    if (length > remaining) {
+        length = remaining;
+    }
+    if (memcmp(bytes, prefix + *matched, length)) {
+        return -1;
+    }
+    *matched += length;
+    return *matched == prefix_length;
+}

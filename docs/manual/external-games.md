@@ -272,6 +272,7 @@ service liner_notes start && service liner_notes status
 ```
 
 隔離環境で再起動後も状態を確認します。端末から既存の21番を起動・終了し、26番では認証済みのテスト会員2人で同時に接続します。
+Telnetでは、GAMEメニューから26番を選ぶか `DOOR 26` を実行すると、AREAの選択表示に続いてCUIのロビーが開きます。選択表示での追加のEnterは不要です。Webは引き続き自動でWeb画面を開きます。
 TelnetとSSHでGAMEへの復帰、端末サイズ変更、3人目の拒否、既存テストパイロットの再接続、サービス停止後の21番の動作を確認します。
 26番で失敗した場合は、サービスの `status`、`/var/log/liner_notes_door_broker.log`、
 `/var/log/liner_notes_door_area.log`、ゲームサーバーのログを確認します。
