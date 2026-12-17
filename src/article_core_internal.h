@@ -1,0 +1,78 @@
+#ifndef LINER_ARTICLE_CORE_INTERNAL_H
+#define LINER_ARTICLE_CORE_INTERNAL_H
+#include "article_core.h"
+#include "catalog.h"
+
+/** Guest eligibility only. Board and content permissions still apply per operation. */
+typedef enum { ARTICLE_MEMBER_ONLY, ARTICLE_ALLOW_GUEST } ArticleAccess;
+
+enum { ARTICLE_SCAN_LIMIT = 256, ARTICLE_TITLE_BYTES = 80, ARTICLE_NAME_BYTES = 32 };
+
+/**
+ * @brief Check stores in the legacy error order, then revalidate session identity.
+ * @param[in] actor Borrowed for this call. NULL or zero user denotes a guest.
+ * @return First storage failure, revocation, or ARTICLE_OK. Guests have no epoch.
+ * @note Use article_check_actor or article_check_board to enforce guest eligibility.
+ */
+ArticleOutcome article_identity_status(const ArticleActor *actor);
+
+/**
+ * @param[in] actor Borrowed identity, possibly NULL.
+ * @param[in] access Whether a guest can attempt this operation.
+ * @return First storage failure, login requirement, revocation, or ARTICLE_OK.
+ */
+static inline ArticleOutcome article_check_actor(const ArticleActor *actor, ArticleAccess access) {
+    ArticleOutcome result = article_identity_status(actor);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    if (access == ARTICLE_MEMBER_ONLY && (!actor || !actor->user)) {
+        return ARTICLE_LOGIN_REQUIRED;
+    }
+    return ARTICLE_OK;
+}
+
+/**
+ * @brief Check identity and then board read access within the active policy context.
+ * @param[in] actor Borrowed session identity, possibly NULL for a guest.
+ * @param[in] access Guest eligibility for the current operation.
+ * @param[in] board Requested board ID.
+ * @return Actor check result, ARTICLE_BOARD_DENIED, or ARTICLE_OK.
+ * @note Operations that conceal an inaccessible ID as NOT_FOUND must check it separately.
+ */
+static inline ArticleOutcome article_check_board(const ArticleActor *actor, ArticleAccess access,
+                                                 uint32_t board) {
+    ArticleOutcome result = article_check_actor(actor, access);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    return catalog_read(board, actor ? actor->user : 0) ? ARTICLE_OK : ARTICLE_BOARD_DENIED;
+}
+
+/** Return zero for NULL and limit + 1 for overlong text. Limits are bounded byte counts. */
+static inline size_t article_text_length(const char *text, size_t limit) {
+    if (!text) {
+        return 0;
+    }
+    size_t length = 0;
+    while (length <= limit && text[length]) {
+        length++;
+    }
+    return length;
+}
+
+/** Nonempty title, name or search term with a byte limit and no ASCII controls. */
+static inline int article_plain_text(const char *text, size_t max) {
+    if (!text || !*text) {
+        return 0;
+    }
+    size_t n = 0;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (++n > max || *p < 32 || *p == 127) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+#endif
