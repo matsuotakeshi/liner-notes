@@ -3,72 +3,128 @@
 #include <stdint.h>
 typedef struct sqlite3 sqlite3;
 
-enum { CONFERENCE_ROOMS = 1500, CONFERENCE_PAGE = 8, CONFERENCE_TEXT = 512 };
+/** @brief Persistent room range and fixed capacities of a reply and a UTF-8 message. */
+enum {
+    CONFERENCE_ROOMS = 1500, /**< Highest valid room number. */
+    CONFERENCE_PAGE = 8,     /**< Maximum number of rows returned per call. */
+    CONFERENCE_TEXT = 512    /**< Message bytes excluding the NUL terminator. */
+};
+/** @brief Largest stored line ID and accepted cursor, inclusive. */
 #define CONFERENCE_LAST_ID 2147483646u
+
+/** @brief Keep room and TOPIC action ranges contiguous for dispatch. */
 typedef enum {
-    CONFERENCE_LIST,
-    CONFERENCE_HISTORY,
-    CONFERENCE_UNREAD,
-    CONFERENCE_POST,
-    CONFERENCE_POSITION,
-    CONFERENCE_SEEN,
-    CONFERENCE_CREATE,
-    TOPIC_HISTORY,
-    TOPIC_UNREAD,
-    TOPIC_REVERSE,
-    TOPIC_POST,
-    TOPIC_DELETE,
-    TOPIC_SEEN
+    CONFERENCE_LIST,     /**< Page through rooms by ascending ID. */
+    CONFERENCE_HISTORY,  /**< Page through one room without advancing its marker. */
+    CONFERENCE_UNREAD,   /**< List unread lines in one room or across rooms. */
+    CONFERENCE_POST,     /**< Post one line to an existing room. */
+    CONFERENCE_POSITION, /**< Fetch one room's saved read marker. */
+    CONFERENCE_SEEN,     /**< Advance markers through the given line, never backwards. */
+    CONFERENCE_CREATE,   /**< Create a numbered room as an administrator. */
+    TOPIC_HISTORY,       /**< List visible TOPIC entries in ascending order. */
+    TOPIC_UNREAD,        /**< List visible entries after the member's TOPIC marker. */
+    TOPIC_REVERSE,       /**< Page from newer entries to older ones. */
+    TOPIC_POST,          /**< Post a TOPIC entry. */
+    TOPIC_DELETE,        /**< Clear content as author or administrator, retaining the ID. */
+    TOPIC_SEEN           /**< Advance the independent TOPIC marker. */
 } ConferenceAction;
+
+/** @brief Result shared by identity resolution and the requested operation. */
 typedef enum {
-    CONFERENCE_OK,
-    CONFERENCE_LOGIN,
-    CONFERENCE_EXPIRED,
-    CONFERENCE_DENIED,
-    CONFERENCE_INVALID,
-    CONFERENCE_MISSING,
-    CONFERENCE_EXISTS,
-    CONFERENCE_STORAGE
+    CONFERENCE_OK,      /**< Operation succeeded, possibly with no rows. */
+    CONFERENCE_LOGIN,   /**< No authenticated member. */
+    CONFERENCE_EXPIRED, /**< Invalid session or stale identity. */
+    CONFERENCE_DENIED,  /**< Guest or insufficient authority. */
+    CONFERENCE_INVALID, /**< Invalid action, parameters or message. */
+    CONFERENCE_MISSING, /**< No matching target, including an unauthorized deletion. */
+    CONFERENCE_EXISTS,  /**< The requested room number is taken. */
+    CONFERENCE_STORAGE  /**< Unavailable database, invalid stored data or write failure. */
 } ConferenceStatus;
+
+/** @brief Identity claims to be rechecked by the session owner on every call. */
 typedef struct {
-    unsigned long session;
-    int slot;
-    uint32_t user, epoch;
+    unsigned long session; /**< Nonzero connection identifier. */
+    int slot;              /**< Nonnegative session slot. */
+    uint32_t user;         /**< Nonzero member number. */
+    uint32_t epoch;        /**< Authentication generation supplied by the session. */
 } ConferenceActor;
+
+/** @brief Trusted snapshot, copied for this request only. */
 typedef struct {
-    char name[81];
-    int administrator, guest;
+    char name[81];     /**< Display name, up to 80 UTF-8 bytes plus NUL. */
+    int administrator; /**< One for an administrator, zero otherwise. */
+    int guest;         /**< Nonzero blocks both room and TOPIC operations. */
 } ConferenceIdentity;
-typedef ConferenceStatus (*ConferenceResolve)(void *, const ConferenceActor *,
-                                              ConferenceIdentity *);
+
+/**
+ * @brief Revalidate the member and session before accessing stored data.
+ * @param[in] context Borrowed resolver state, possibly NULL.
+ * @param[in] actor Borrowed claims to verify.
+ * @param[out] identity Zero-initialized destination for the current identity.
+ * @return CONFERENCE_OK on success or the status to propagate without executing the request.
+ */
+typedef ConferenceStatus (*ConferenceResolve)(void *context, const ConferenceActor *actor,
+                                              ConferenceIdentity *identity);
+
+/** @brief Caller-owned operation, with no borrowed strings. */
 typedef struct {
-    ConferenceAction action;
-    uint32_t room, cursor;
-    char text[CONFERENCE_TEXT + 1];
+    ConferenceAction action; /**< Determines which fields are used. */
+    uint32_t room;   /**< Zero for TOPIC, optional for room listing, all rooms for unread/seen. */
+    uint32_t cursor; /**< Exclusive page boundary (zero starts), or exact ID for seen/delete. */
+    char text[CONFERENCE_TEXT + 1]; /**< NUL-terminated body or room title (up to 80 bytes). */
 } ConferenceRequest;
+
+/** @brief One copied line in a room or on TOPIC. */
 typedef struct {
-    uint32_t id, room, user;
-    uint64_t time;
-    char name[81], text[CONFERENCE_TEXT + 1];
+    uint32_t id;                    /**< Persistent ID in this stream. */
+    uint32_t room;                  /**< Room number, zero for TOPIC. */
+    uint32_t user;                  /**< Posting member. */
+    uint64_t time;                  /**< Posting timestamp in seconds since the Unix epoch. */
+    char name[81];                  /**< Display name at posting. */
+    char text[CONFERENCE_TEXT + 1]; /**< UTF-8 text including a trailing NUL. */
 } ConferenceLine;
+
+/** @brief Copied room directory entry. */
 typedef struct {
-    uint32_t id;
-    char title[81];
+    uint32_t id;    /**< Room number starting at one. */
+    char title[81]; /**< NUL-terminated UTF-8 title. */
 } ConferenceRoom;
+
+/** @brief Fully owned result. No field refers to SQLite-owned memory. */
 typedef struct {
-    ConferenceStatus status;
-    ConferenceAction action;
-    uint32_t room, position, next;
-    unsigned count;
+    ConferenceStatus status; /**< Same as the return value. */
+    ConferenceAction action; /**< Requested operation, zero if no request was supplied. */
+    uint32_t room;           /**< Requested room on success, zero for TOPIC. */
+    uint32_t position;       /**< Last returned line, post ID, marker or affected ID by action. */
+    uint32_t next;           /**< Exclusive continuation cursor, zero if no more rows. */
+    unsigned count;          /**< Valid entries in rows, at most CONFERENCE_PAGE. */
     union {
-        ConferenceRoom rooms[CONFERENCE_PAGE];
-        ConferenceLine lines[CONFERENCE_PAGE];
-    } rows;
+        ConferenceRoom rooms[CONFERENCE_PAGE]; /**< Room directory only. */
+        ConferenceLine lines[CONFERENCE_PAGE]; /**< Room and TOPIC messages. */
+    } rows;                                    /**< Select the array according to action. */
 } ConferenceReply;
 
-/* Owner-thread only. Identity resolution is required for every call. A zero
- * cursor starts a page, and a zero room means all rooms only for unread/seen. */
-int conference_schema(sqlite3 *);
-ConferenceStatus conference_run(sqlite3 *, ConferenceResolve, void *, const ConferenceActor *,
-                                const ConferenceRequest *, ConferenceReply *);
+/**
+ * @brief Create missing conference and TOPIC tables and seed the default room.
+ * @param[in,out] db Open SQLite handle, retained by the caller on the owner thread.
+ * @retval 1 All statements completed.
+ * @retval 0 SQLite failed. Earlier statements may already have taken effect.
+ */
+int conference_schema(sqlite3 *db);
+
+/**
+ * @brief Execute one operation synchronously on the owner thread.
+ * @param[in,out] db Borrowed SQLite handle or NULL for unavailable storage.
+ * @param[in] resolve Session resolver. A missing resolver rejects the operation.
+ * @param[in] context Borrowed resolver state, possibly NULL.
+ * @param[in] actor Borrowed session claims, NULL when not logged in.
+ * @param[in] request Borrowed operation, NULL is invalid.
+ * @param[out] reply Required independent storage. On error only action and status survive.
+ * @return The resolved ConferenceStatus. Only CONFERENCE_OK supplies usable result data.
+ * @note The caller owns any enclosing transaction. An error does not imply rollback.
+ * @callgraph
+ */
+ConferenceStatus conference_run(sqlite3 *db, ConferenceResolve resolve, void *context,
+                                const ConferenceActor *actor, const ConferenceRequest *request,
+                                ConferenceReply *reply);
 #endif
