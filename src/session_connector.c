@@ -22,10 +22,6 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
-static ClassicInput classic_input_state(const Session *s);
-static void connector_transfer(Session *s, const char *line);
-static void connector_link(Session *s, char *line);
-
 int session_impl_binary_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
     if (completion->binary_enter) {
@@ -88,16 +84,28 @@ static void connector_transfer(Session *s, const char *line) {
     if (!strncmp(line, "MFILE", 5)) {
         q.op = BOARD_MAIL_TRANSFER;
         line++;
-    } else
+    } else {
         q.op = '$';
+    }
     snprintf(q.body, sizeof(q.body), "%s", line);
     session_impl_submit(s, &q);
 }
 
+static int link_available(const Session *s) {
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    return s->core.user && !ui->editor.editing && !session_secret(s) &&
+           !ui->conversation.chatting && !ui->conversation.gather.mode &&
+           board_link_enabled(s->core.board, s->core.user);
+}
+
+static int transfer_available(const Session *s) {
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    return s->core.user && (!ui->editor.editing || ui->editor.draft.op == 'm') &&
+           !ui->auth.password_mode && !ui->conversation.chatting && !ui->conversation.gather.mode;
+}
+
 static void connector_link(Session *s, char *line) {
-    if (!s->core.user || rtbbs(s)->editor.editing || session_secret(s) ||
-        rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.gather.mode ||
-        !board_link_enabled(s->core.board, s->core.user)) {
+    if (!link_available(s)) {
         session_impl_queue_text(s, "ERR link denied\r\n");
         return;
     }
@@ -123,12 +131,180 @@ static void connector_link(Session *s, char *line) {
     session_impl_submit(s, &q);
 }
 
+static void mail_transfer(Session *s, const char *command) {
+    if (!transfer_available(s) || strncmp(command, "MFILE", 5) ||
+        !transfer_line_command(command + 1)) {
+        session_impl_queue_text(s, "ERR vault syntax\r\n");
+        return;
+    }
+    connector_transfer(s, command);
+}
+
+static int block_length(const char *payload, uint32_t *bytes) {
+    const char *end;
+    return session_impl_number_arg(payload, bytes, &end) && !*end && *bytes;
+}
+
+/** UPDATE cannot replace another block. Invalid framing terminates this connection. */
+static void begin_update(Session *s, const char *payload) {
+    ConnectorBlock *block = &s->connection.connector_block;
+    uint32_t bytes;
+    if (block->data || rtbbs(s)->presentation.ui.enabled || !block_length(payload, &bytes) ||
+        connector_block_begin(block, CONNECTOR_UPDATE_BLOCK, bytes, s->core.now) < 1) {
+        session_abort(s);
+    }
+}
+
+/** File and link headers discard the previous block even on a recoverable syntax error. */
+static void begin_transfer(Session *s, const ConnectorEnvelope *envelope) {
+    ConnectorBlock *block = &s->connection.connector_block;
+    connector_block_clear(block);
+    int is_link = envelope->kind == CONNECTOR_LINKBLOCK;
+    uint32_t maximum = is_link ? CONNECTOR_LINK_BLOCK_MAX : CONNECTOR_FILE_BLOCK_MAX;
+    uint32_t bytes;
+    int available = is_link ? link_available(s) : transfer_available(s);
+    if (!available || !block_length(envelope->payload, &bytes) || bytes > maximum) {
+        session_impl_queue_text(s, is_link ? "ERR link syntax\r\n" : "ERR vault syntax\r\n");
+        return;
+    }
+    ConnectorBlockKind kind = is_link ? CONNECTOR_LINK_BLOCK : CONNECTOR_FILE_BLOCK;
+    if (connector_block_begin(block, kind, bytes, s->core.now) < 1) {
+        session_abort(s);
+    }
+}
+
+/** Detach before dispatch so the command can observe an idle receiver. The UPDATE
+ * parser modifies the buffer, so wipe the original byte count before releasing it. */
+static void finish_block(Session *s, ConnectorBlock *block) {
+    size_t bytes = block->size;
+    ConnectorBlockKind kind;
+    char *command = connector_block_take(block, &kind);
+    if (!command) {
+        session_abort(s);
+        return;
+    }
+    if (kind == CONNECTOR_LINK_BLOCK && !strncmp(command, "LINKAPPLY ", 10)) {
+        connector_link(s, command);
+    } else if (kind == CONNECTOR_FILE_BLOCK &&
+               ((!rtbbs(s)->editor.editing && !strncmp(command, "FILEPUTBLOCK ", 13)) ||
+                !strncmp(command, "MFILEPUTBLOCK ", 14))) {
+        connector_transfer(s, command);
+    } else if (kind == CONNECTOR_UPDATE_BLOCK) {
+        session_impl_web_update(s, command);
+        OPENSSL_cleanse(command, bytes);
+    } else {
+        session_impl_queue_text(s, "ERR vault syntax\r\n");
+    }
+    free(command);
+}
+
+static void receive_data(Session *s, const ConnectorEnvelope *envelope) {
+    ConnectorBlock *block = &s->connection.connector_block;
+    int received = connector_block_append(block, envelope->payload, envelope->size);
+    if (received < 0) {
+        session_impl_queue_text(s, "ERR vault syntax\r\n");
+    } else if (received > 0) {
+        finish_block(s, block);
+    }
+}
+
+/** Protocol 1 represents simultaneous input states by the first active prompt. */
+static int sync_input(const SessionRtbbsState *ui) {
+    if (ui->auth.application.step) {
+        return ui->auth.application.step;
+    }
+    if (ui->presentation.classic_input) {
+        return ui->presentation.classic_input;
+    }
+    if (ui->conversation.memo_input) {
+        return ui->conversation.memo_input;
+    }
+    if (ui->mail_state.mail_input) {
+        return ui->mail_state.mail_input;
+    }
+    return ui->conversation.talk_select;
+}
+
+/** A formatted SYNC consumes the registration receipt once, without logging the user in. */
+static void sync_state(Session *s, const char *nonce) {
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    char out[2048];
+    ConnectorState state = {.registration = &s->connection.connector_registration,
+                            .automatic_id = members_auto_ids(),
+                            .registration_closed = members_registration_mode() == 2,
+                            .detailed = members_detailed_form(),
+                            .connection = s->core.id,
+                            .user = s->core.user,
+                            .username = s->core.user ? s->core.username : "",
+                            .input_limit = (unsigned)ln_limit("INPUT", INPUT_LINE_MAX),
+                            .board = s->core.board,
+                            .article = s->core.current,
+                            .admin = !!s->core.admin,
+                            .sigop = !!s->core.sigop,
+                            .level = s->core.member_level,
+                            .editing = ui->editor.editing,
+                            .editor_kind = (unsigned char)ui->editor.draft.op,
+                            .secret = session_secret(s),
+                            .password_mode = ui->auth.password_mode,
+                            .mail = ui->mail_state.mail_mode,
+                            .mail_current = ui->mail_state.mail.current,
+                            .chat = ui->conversation.chatting,
+                            .talk = ui->conversation.outside_talk,
+                            .pager = !!ui->presentation.page[0],
+                            .gather = ui->conversation.gather.mode,
+                            .input = sync_input(ui),
+                            .confirmation = ui->mail_state.mail.delete_id,
+                            .binary = s->connection.binary,
+                            .door = s->connection.door,
+                            .members = s->core.member_mode,
+                            .feature_mail = board_feature_enabled("mail"),
+                            .feature_chat = board_feature_enabled("chat"),
+                            .feature_vault = board_feature_enabled("vault")};
+    if (!connector_state_format(&state, nonce, out, sizeof(out))) {
+        session_abort(s);
+        return;
+    }
+    s->connection.connector_registration = (RegistrationReceipt){0};
+    session_impl_queue_text(s, out);
+}
+
+static int literal_available(const SessionRtbbsState *ui) {
+    return ui->editor.editing && !ui->auth.password_mode && !ui->conversation.chatting;
+}
+
+/** Recheck editor state at the time the line arrives. A failed append consumes the marker. */
+static int consume_literal(Session *s, const char *line) {
+    if (!s->connection.connector_literal) {
+        return 0;
+    }
+    s->connection.connector_literal = 0;
+    if (!literal_available(rtbbs_const(s))) {
+        session_impl_queue_text(s, "ERR connector editor state\r\n");
+    } else if (!session_impl_safe_text(line)) {
+        session_impl_queue_text(s, "ERR control character\r\n");
+    } else if (session_impl_edit_apply(s, EDITOR_APPEND_LINE, 0, 0, line) != EDITOR_OK) {
+        session_impl_queue_text(s, "ERR body limit\r\n");
+    }
+    return 1;
+}
+
+static int open_connector(Session *s, const char *token) {
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    if (ui->presentation.ui.enabled || ui->editor.editing || ui->conversation.chatting ||
+        ui->auth.password_mode) {
+        return 0;
+    }
+    memcpy(s->connection.connector_token, token, 64);
+    s->connection.connector_token[64] = 0;
+    session_impl_queue_text(s, "CONNECTOR READY 1\r\n");
+    return 1;
+}
+
 int session_impl_connector_line(Session *s, char *line, size_t size) {
     ConnectorEnvelope envelope = connector_envelope(line, size, s->connection.connector_token);
-    if (s->connection.connector_block.data &&
-        s->connection.connector_block.kind == CONNECTOR_UPDATE_BLOCK &&
-        envelope.kind != CONNECTOR_DATA) {
-        connector_block_clear(&s->connection.connector_block);
+    ConnectorBlock *block = &s->connection.connector_block;
+    if (block->data && block->kind == CONNECTOR_UPDATE_BLOCK && envelope.kind != CONNECTOR_DATA) {
+        connector_block_clear(block);
         session_abort(s);
         return 1;
     }
@@ -136,167 +312,44 @@ int session_impl_connector_line(Session *s, char *line, size_t size) {
         connector_link(s, line);
         return 1;
     }
-    if (envelope.kind == CONNECTOR_VIEW) {
+
+    switch (envelope.kind) {
+    case CONNECTOR_VIEW:
         session_impl_web_view(s, envelope.payload);
         return 1;
-    }
-    if (envelope.kind == CONNECTOR_UPDATE) {
-        const char *end;
-        uint32_t n;
-        if (s->connection.connector_block.data || rtbbs(s)->presentation.ui.enabled ||
-            !session_impl_number_arg(envelope.payload, &n, &end) || *end ||
-            connector_block_begin(&s->connection.connector_block, CONNECTOR_UPDATE_BLOCK, n,
-                                  s->core.now) < 1)
-            session_abort(s);
+    case CONNECTOR_UPDATE:
+        begin_update(s, envelope.payload);
         return 1;
-    }
-    if (envelope.kind == CONNECTOR_LINKBLOCK) {
-        const char *end;
-        uint32_t n;
-        connector_block_clear(&s->connection.connector_block);
-        if (!s->core.user || rtbbs(s)->editor.editing || session_secret(s) ||
-            rtbbs(s)->conversation.chatting || rtbbs(s)->conversation.gather.mode ||
-            !board_link_enabled(s->core.board, s->core.user) ||
-            !session_impl_number_arg(envelope.payload, &n, &end) || *end || !n ||
-            n > CONNECTOR_LINK_BLOCK_MAX) {
-            session_impl_queue_text(s, "ERR link syntax\r\n");
+    case CONNECTOR_LINKBLOCK:
+    case CONNECTOR_BLOCK:
+        begin_transfer(s, &envelope);
+        return 1;
+    case CONNECTOR_TRANSFER:
+        mail_transfer(s, envelope.payload);
+        return 1;
+    case CONNECTOR_DATA:
+        receive_data(s, &envelope);
+        return 1;
+    case CONNECTOR_SYNC:
+        sync_state(s, envelope.payload);
+        return 1;
+    case CONNECTOR_LITERAL:
+        if (literal_available(rtbbs_const(s))) {
+            s->connection.connector_literal = 1;
+            session_impl_queue_text(s, "CONNECTOR LITERAL READY\r\n");
             return 1;
         }
-        if (connector_block_begin(&s->connection.connector_block, CONNECTOR_LINK_BLOCK, n,
-                                  s->core.now) < 1)
-            session_abort(s);
-        return 1;
-    }
-    if (envelope.kind == CONNECTOR_TRANSFER) {
-        const char *cmd = envelope.payload;
-        if (s->core.user && !rtbbs(s)->auth.password_mode && !rtbbs(s)->conversation.chatting &&
-            !rtbbs(s)->conversation.gather.mode &&
-            (!rtbbs(s)->editor.editing || rtbbs(s)->editor.draft.op == 'm') &&
-            !strncmp(cmd, "MFILE", 5) && transfer_line_command(cmd + 1))
-            connector_transfer(s, cmd);
-        else
-            session_impl_queue_text(s, "ERR vault syntax\r\n");
-        return 1;
-    }
-    if (envelope.kind == CONNECTOR_BLOCK) {
-        const char *end;
-        uint32_t n;
-        connector_block_clear(&s->connection.connector_block);
-        if (!s->core.user || (rtbbs(s)->editor.editing && rtbbs(s)->editor.draft.op != 'm') ||
-            rtbbs(s)->auth.password_mode || rtbbs(s)->conversation.chatting ||
-            rtbbs(s)->conversation.gather.mode ||
-            !session_impl_number_arg(envelope.payload, &n, &end) || *end || !n ||
-            n > CONNECTOR_FILE_BLOCK_MAX) {
-            session_impl_queue_text(s, "ERR vault syntax\r\n");
+        break;
+    case CONNECTOR_OPEN:
+        if (open_connector(s, envelope.payload)) {
             return 1;
         }
-        if (connector_block_begin(&s->connection.connector_block, CONNECTOR_FILE_BLOCK, n,
-                                  s->core.now) < 1)
-            session_abort(s);
-        return 1;
+        break;
+    case CONNECTOR_NONE:
+        break;
     }
-    if (envelope.kind == CONNECTOR_DATA) {
-        size_t n = envelope.size;
-        int received = connector_block_append(&s->connection.connector_block, envelope.payload, n);
-        if (received < 0) {
-            session_impl_queue_text(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        if (received > 0) {
-            size_t size = s->connection.connector_block.size;
-            ConnectorBlockKind kind;
-            char *session_impl_command =
-                connector_block_take(&s->connection.connector_block, &kind);
-            if (kind == CONNECTOR_LINK_BLOCK && !strncmp(session_impl_command, "LINKAPPLY ", 10))
-                connector_link(s, session_impl_command);
-            else if (kind == CONNECTOR_FILE_BLOCK &&
-                     ((!rtbbs(s)->editor.editing &&
-                       !strncmp(session_impl_command, "FILEPUTBLOCK ", 13)) ||
-                      !strncmp(session_impl_command, "MFILEPUTBLOCK ", 14)))
-                connector_transfer(s, session_impl_command);
-            else if (kind == CONNECTOR_UPDATE_BLOCK) {
-                session_impl_web_update(s, session_impl_command);
-                OPENSSL_cleanse(session_impl_command, size);
-            } else
-                session_impl_queue_text(s, "ERR vault syntax\r\n");
-            free(session_impl_command);
-        }
-        return 1;
-    }
-    if (envelope.kind == CONNECTOR_LITERAL && rtbbs(s)->editor.editing &&
-        !rtbbs(s)->auth.password_mode && !rtbbs(s)->conversation.chatting) {
-        s->connection.connector_literal = 1;
-        session_impl_queue_text(s, "CONNECTOR LITERAL READY\r\n");
-        return 1;
-    }
-    if (!rtbbs(s)->presentation.ui.enabled && !rtbbs(s)->editor.editing &&
-        !rtbbs(s)->conversation.chatting && !rtbbs(s)->auth.password_mode &&
-        envelope.kind == CONNECTOR_OPEN) {
-        memcpy(s->connection.connector_token, envelope.payload, 64);
-        s->connection.connector_token[64] = 0;
-        session_impl_queue_text(s, "CONNECTOR READY 1\r\n");
-        return 1;
-    }
-    if (envelope.kind == CONNECTOR_SYNC) {
-        char out[2048];
-        ConnectorState state = {
-            .registration = &s->connection.connector_registration,
-            .automatic_id = members_auto_ids(),
-            .registration_closed = members_registration_mode() == 2,
-            .detailed = members_detailed_form(),
-            .connection = s->core.id,
-            .user = s->core.user,
-            .username = s->core.user ? s->core.username : "",
-            .input_limit = (unsigned)ln_limit("INPUT", INPUT_LINE_MAX),
-            .board = s->core.board,
-            .article = s->core.current,
-            .admin = !!s->core.admin,
-            .sigop = !!s->core.sigop,
-            .level = s->core.member_level,
-            .editing = rtbbs(s)->editor.editing,
-            .editor_kind = (unsigned char)rtbbs(s)->editor.draft.op,
-            .secret = session_secret(s),
-            .password_mode = rtbbs(s)->auth.password_mode,
-            .mail = rtbbs(s)->mail_state.mail_mode,
-            .mail_current = rtbbs(s)->mail_state.mail.current,
-            .chat = rtbbs(s)->conversation.chatting,
-            .talk = rtbbs(s)->conversation.outside_talk,
-            .pager = !!rtbbs(s)->presentation.page[0],
-            .gather = rtbbs(s)->conversation.gather.mode,
-            .input = rtbbs(s)->auth.application.step        ? rtbbs(s)->auth.application.step
-                     : rtbbs(s)->presentation.classic_input ? rtbbs(s)->presentation.classic_input
-                     : rtbbs(s)->conversation.memo_input    ? rtbbs(s)->conversation.memo_input
-                     : rtbbs(s)->mail_state.mail_input      ? rtbbs(s)->mail_state.mail_input
-                                                            : rtbbs(s)->conversation.talk_select,
-            .confirmation = rtbbs(s)->mail_state.mail.delete_id,
-            .binary = s->connection.binary,
-            .door = s->connection.door,
-            .members = s->core.member_mode,
-            .feature_mail = board_feature_enabled("mail"),
-            .feature_chat = board_feature_enabled("chat"),
-            .feature_vault = board_feature_enabled("vault")};
-        if (!connector_state_format(&state, envelope.payload, out, sizeof(out))) {
-            session_abort(s);
-            return 1;
-        }
-        s->connection.connector_registration = (RegistrationReceipt){0};
-        session_impl_queue_text(s, out);
-        return 1;
-    }
-    if (s->connection.connector_literal) {
-        s->connection.connector_literal = 0;
-        if (!rtbbs(s)->editor.editing || rtbbs(s)->auth.password_mode ||
-            rtbbs(s)->conversation.chatting)
-            session_impl_queue_text(s, "ERR connector editor state\r\n");
-        else if (!session_impl_safe_text(line))
-            session_impl_queue_text(s, "ERR control character\r\n");
-        else {
-            if (session_impl_edit_apply(s, EDITOR_APPEND_LINE, 0, 0, line) != EDITOR_OK)
-                session_impl_queue_text(s, "ERR body limit\r\n");
-        }
-        return 1;
-    }
-    return 0;
+    /* Protocol commands take precedence over pending editor text. */
+    return consume_literal(s, line);
 }
 
 int session_rtbbs_binary_byte(Session *s, unsigned char byte, uint64_t now) {
