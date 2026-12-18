@@ -25,7 +25,7 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 |---|---|
 | FILEOWNER 番号 会員番号 | 登録者変更 |
 | FILERENAME 番号 名前 | 登録名変更。IDと実体は維持 |
-| FILEDESC 番号 説明 | 説明変更 |
+| FILEDESC 番号 説明 | 説明変更。RTBBSで番号だけを指定すると、既存の説明を消去します |
 | FILEASCII 番号 ON/OFF | 端末で直接表示するテキスト属性 |
 | FILECATEGORY 番号 パス | 分類変更 |
 | FILEHIDE 番号 CONFIRM | 公開を停止 |

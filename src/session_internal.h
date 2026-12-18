@@ -214,9 +214,36 @@ int session_impl_transfer_command(Session *s, char *line);
 int session_impl_mail_batch_command(Session *s, char *line);
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_transfer_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Handle RTBBS vault queries and changes at their place in the command chain.
+ * @param s Session receiving the request or syntax error.
+ * @param line Borrowed NUL-terminated command, unchanged on return.
+ * @return 1 for a recognized command including rejection, 0 to continue dispatch.
+ */
 int session_impl_vault_command(Session *s, char *line);
+/**
+ * @brief Update the visible directory choices and cursor.
+ * @param s Session owning the RTBBS interaction.
+ * @param completion Borrowed worker result, valid for this call.
+ * @param now Session tick, unused by this handler.
+ * @return 1 for a directory listing, 0 for other results.
+ */
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Handle the current batch copy receipt and request the next item on success.
+ * @param s Session owning the RTBBS interaction.
+ * @param completion Borrowed worker result, valid for this call.
+ * @param now Session tick, unused by this handler.
+ * @return 1 during a batch copy, 0 otherwise.
+ */
 int session_impl_batch_copy_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Handle file receipts, match results and board guide editor transitions.
+ * @param s Session owning the RTBBS interaction.
+ * @param completion Borrowed worker result, valid for this call.
+ * @param now Session tick, unused by this handler.
+ * @return 1 if handled, 0 to continue dispatch even if the editor was reset.
+ */
 int session_impl_vault_edit_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_door_command(Session *s, char *line);
 /**
