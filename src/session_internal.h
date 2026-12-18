@@ -196,9 +196,27 @@ int session_impl_conference_command(Session *, char *);
 int session_impl_conference_result(Session *, const OperationResult *);
 const char *session_impl_conference_error(ConferenceStatus);
 void session_impl_gather_input(Session *s, const char *line);
-int session_impl_mail_result(Session *, const BoardResult *, SessionResultView);
+/**
+ * @brief Apply a validated mail completion to the waiting RTBBS interaction.
+ * @param s Session owning the mail navigation and editor.
+ * @param completion Borrowed completion, valid during this call.
+ * @param result Borrowed display view of the same completion.
+ * @return Nonzero if a pending mail interaction consumed the result.
+ */
+int session_impl_mail_result(Session *s, const BoardResult *completion, SessionResultView result);
 MailSessionEvent session_impl_mail_event(int action);
+/**
+ * @brief Set mail operation and display scope, then submit through the session.
+ * @param s Session owning the pending operation.
+ * @param q Writable request borrowed for this call. The worker checks authorization.
+ */
 void session_impl_mail_submit(Session *s, BoardRequest *q);
+/**
+ * @brief Route a line through the active RTBBS mail interaction.
+ * @param s Session owning the interaction.
+ * @param line Borrowed NUL-terminated command or answer. No pointer is retained.
+ * @return Nonzero for consumed lines, including rejected commands and prompts.
+ */
 int session_impl_mail_command(Session *s, char *line);
 void session_impl_web_view(Session *, const char *);
 int session_impl_web_idle(Session *, int editing, int chatting);
