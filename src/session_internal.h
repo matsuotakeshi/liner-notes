@@ -169,6 +169,11 @@ int session_impl_vault_children_result(Session *s, const BoardResult *completion
 int session_impl_batch_copy_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_vault_edit_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_door_command(Session *s, char *line);
+/**
+ * @brief Dispatch one normalized RTBBS line according to the current interaction.
+ * @param s Session owning the active adapter. UI selection can replace its state.
+ * @param line Borrowed writable NUL-terminated input, valid only for this call.
+ */
 void session_impl_command(Session *s, char *line);
 void session_rtbbs_command(Session *s, char *line);
 int session_impl_message_result(Session *s, const BoardResult *completion, uint64_t now);
