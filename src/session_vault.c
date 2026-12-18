@@ -249,129 +249,151 @@ static int render_children(Session *s, const OperationPage *page) {
     return session_display_emit_list(s, DISPLAY_DIRECTORY_ROWS, view, rows, children->count);
 }
 
-int session_impl_vault_command(Session *s, char *line) {
-    if (!strcmp(line, "FILES") || !strncmp(line, "FILES ", 6) || !strncmp(line, "FILE ", 5) ||
-        !strncmp(line, "FILEDESC ", 9) || !strncmp(line, "FILERESTORE ", 12) ||
-        !strncmp(line, "FILENEWS ", 9) || !strncmp(line, "FILENEWSFROM ", 13) ||
-        !strncmp(line, "FILEDELETE ", 11) || !strncmp(line, "FILEHIDE ", 9) ||
-        !strncmp(line, "FILESEARCH ", 11) || !strncmp(line, "FILESEARCHFROM ", 15) ||
-        !strncmp(line, "FILESIN ", 8) || !strncmp(line, "FILESINFROM ", 12) ||
-        !strncmp(line, "FILECATEGORY ", 13) || !strcmp(line, "FILECATEGORIES") ||
-        !strncmp(line, "FILECATEGORIES ", 15) || !strcmp(line, "FILEBOARDS") ||
-        !strncmp(line, "FILEBOARDS ", 11) || !strcmp(line, "FILEAUDIT") ||
-        !strncmp(line, "FILEAUDIT ", 10)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
+typedef enum {
+    VAULT_OPTIONAL_NUMBER,
+    VAULT_NUMBER,
+    VAULT_CONFIRM,
+    VAULT_DESCRIPTION,
+    VAULT_TEXT,
+    VAULT_NUMBER_TEXT
+} VaultArguments;
+
+typedef struct {
+    const char *name;
+    int action;
+    VaultArguments arguments;
+    int display;
+} VaultCommand;
+
+/* A bare name belongs to this handler only for the four optional cursors.
+ * An explicit space always starts an argument, even when followed by NUL. */
+static const VaultCommand *vault_command(const char *line, const char **argument) {
+    static const VaultCommand commands[] = {
+        {"FILES", VAULT_CMD_LIST, VAULT_OPTIONAL_NUMBER, 1},
+        {"FILEBOARDS", VAULT_CMD_BOARDS, VAULT_OPTIONAL_NUMBER, 1},
+        {"FILECATEGORIES", VAULT_CMD_CATEGORIES, VAULT_OPTIONAL_NUMBER, 1},
+        {"FILEAUDIT", VAULT_CMD_AUDIT, VAULT_OPTIONAL_NUMBER, 1},
+        {"FILE", VAULT_CMD_INFO, VAULT_NUMBER, 1},
+        {"FILENEWS", VAULT_CMD_NEWS, VAULT_TEXT, 1},
+        {"FILENEWSFROM", VAULT_CMD_NEWS, VAULT_NUMBER_TEXT, 1},
+        {"FILESEARCH", VAULT_CMD_SEARCH, VAULT_TEXT, 1},
+        {"FILESEARCHFROM", VAULT_CMD_SEARCH, VAULT_NUMBER_TEXT, 1},
+        {"FILESIN", VAULT_CMD_IN, VAULT_TEXT, 1},
+        {"FILESINFROM", VAULT_CMD_IN, VAULT_NUMBER_TEXT, 1},
+        {"FILECATEGORY", VAULT_CMD_CATEGORY, VAULT_NUMBER_TEXT, 0},
+        {"FILEDESC", VAULT_CMD_DESCRIPTION, VAULT_DESCRIPTION, 0},
+        {"FILEHIDE", VAULT_CMD_HIDE, VAULT_CONFIRM, 0},
+        {"FILERESTORE", VAULT_CMD_RESTORE, VAULT_CONFIRM, 0},
+        {"FILEDELETE", VAULT_CMD_DELETE, VAULT_CONFIRM, 0},
+    };
+    if (strncmp(line, "FILE", 4)) {
+        return NULL;
+    }
+    const char *space = strchr(line, ' ');
+    size_t length = space ? (size_t)(space - line) : strlen(line);
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        const VaultCommand *command = &commands[i];
+        if (!space && command->arguments != VAULT_OPTIONAL_NUMBER) {
+            continue;
         }
-        BoardRequest q = {0};
-        q.op = 'Y';
-        const char *tail = NULL, *argument = NULL;
-        if (!strncmp(line, "FILEDELETE ", 11)) {
-            q.action = VAULT_CMD_DELETE;
-            if (!session_impl_number_arg(line + 11, &q.number, &tail) || strcmp(tail, " CONFIRM"))
-                goto vault_syntax;
-        } else if (!strncmp(line, "FILEDESC ", 9)) {
-            q.action = VAULT_CMD_DESCRIPTION;
-            if (!session_impl_number_arg(line + 9, &q.number, &tail) || (*tail && *tail != ' '))
-                goto vault_syntax;
-            const char *text = *tail ? tail + 1 : "";
-            if (strlen(text) > 240 || (*text && !session_impl_safe_text(text)))
-                goto vault_syntax;
-            strcpy(q.body, text);
-        } else if (!strncmp(line, "FILERESTORE ", 12)) {
-            q.action = VAULT_CMD_RESTORE;
-            if (!session_impl_number_arg(line + 12, &q.number, &tail) || strcmp(tail, " CONFIRM"))
-                goto vault_syntax;
-        } else if (!strncmp(line, "FILENEWS", 8)) {
-            q.action = VAULT_CMD_NEWS;
-            if (!strncmp(line + 8, "FROM ", 5)) {
-                if (!session_impl_number_arg(line + 13, &q.number, &tail) || *tail != ' ')
-                    goto vault_syntax;
-                argument = tail + 1;
-            } else
-                argument = line + 9;
-        } else if (!strncmp(line, "FILESEARCH", 10) || !strncmp(line, "FILESIN", 7)) {
-            int search = !strncmp(line, "FILESEARCH", 10), length = search ? 10 : 7;
-            q.action = search ? VAULT_CMD_SEARCH : VAULT_CMD_IN;
-            if (!strncmp(line + length, "FROM ", 5)) {
-                if (!session_impl_number_arg(line + length + 5, &q.number, &tail) || *tail != ' ')
-                    goto vault_syntax;
-                argument = tail + 1;
-            } else
-                argument = line + length + 1;
-        } else if (!strncmp(line, "FILECATEGORY ", 13)) {
-            q.action = VAULT_CMD_CATEGORY;
-            if (!session_impl_number_arg(line + 13, &q.number, &tail) || *tail != ' ')
-                goto vault_syntax;
-            argument = tail + 1;
-        } else if (!strncmp(line, "FILEBOARDS", 10)) {
-            q.action = VAULT_CMD_BOARDS;
-            if (line[10] && (!session_impl_number_arg(line + 11, &q.number, &tail) || *tail))
-                goto vault_syntax;
-        } else if (!strncmp(line, "FILECATEGORIES", 14) || !strncmp(line, "FILEAUDIT", 9) ||
-                   !strncmp(line, "FILES", 5)) {
-            int length = !strncmp(line, "FILECATEGORIES", 14) ? 14
-                         : !strncmp(line, "FILEAUDIT", 9)     ? 9
-                                                              : 5;
-            q.action = length == 14  ? VAULT_CMD_CATEGORIES
-                       : length == 9 ? VAULT_CMD_AUDIT
-                                     : VAULT_CMD_LIST;
-            if (line[length] &&
-                (!session_impl_number_arg(line + length + 1, &q.number, &tail) || *tail))
-                goto vault_syntax;
-        } else if (!strncmp(line, "FILEHIDE ", 9)) {
-            q.action = VAULT_CMD_HIDE;
-            if (!session_impl_number_arg(line + 9, &q.number, &tail) || strcmp(tail, " CONFIRM"))
-                goto vault_syntax;
-        } else {
-            q.action = VAULT_CMD_INFO;
-            if (!session_impl_number_arg(line + 5, &q.number, &tail) || *tail)
-                goto vault_syntax;
+        if (strlen(command->name) == length && !memcmp(line, command->name, length)) {
+            *argument = space ? space + 1 : NULL;
+            return command;
         }
-        if (q.number > (q.action == VAULT_CMD_AUDIT ? VAULT_ID_MAX : VAULT_ID_MAX))
-            goto vault_syntax;
-        if (argument) {
-            if (!*argument ||
-                strlen(argument) >
-                    ((q.action == VAULT_CMD_SEARCH || q.action == VAULT_CMD_NEWS) ? 129u : 48u) ||
-                !session_impl_safe_text(argument))
-                goto vault_syntax;
-            if (q.action == VAULT_CMD_SEARCH || q.action == VAULT_CMD_NEWS)
-                strcpy(q.body, argument);
-            else
-                strcpy(q.title, argument);
-        }
-        if (q.action == VAULT_CMD_LIST || q.action == VAULT_CMD_SEARCH ||
-            q.action == VAULT_CMD_IN || q.action == VAULT_CMD_NEWS || q.action == VAULT_CMD_INFO ||
-            q.action == VAULT_CMD_BOARDS || q.action == VAULT_CMD_CATEGORIES ||
-            q.action == VAULT_CMD_AUDIT)
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
-        return 1;
-    vault_syntax:
-        session_impl_emit(s, "ERR vault syntax\r\n");
+    }
+    return NULL;
+}
+
+static int parse_vault_text(BoardRequest *q, const char *text) {
+    int query = q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS;
+    size_t limit = query ? 129u : VAULT_CATEGORY_BYTES;
+    if (!*text || strlen(text) > limit || !session_impl_safe_text(text)) {
+        return 0;
+    }
+    strcpy(query ? q->body : q->title, text);
+    return 1;
+}
+
+static int parse_vault_description(BoardRequest *q, const char *tail) {
+    if (!*tail) {
         return 1;
     }
+    if (*tail != ' ') {
+        return 0;
+    }
+    const char *text = tail + 1;
+    if (strlen(text) > 240 || (*text && !session_impl_safe_text(text))) {
+        return 0;
+    }
+    strcpy(q->body, text);
+    return 1;
+}
 
-    return 0;
+static int parse_vault_arguments(BoardRequest *q, VaultArguments kind, const char *argument) {
+    if (!argument) {
+        return kind == VAULT_OPTIONAL_NUMBER;
+    }
+    if (kind == VAULT_TEXT) {
+        return parse_vault_text(q, argument);
+    }
+    const char *tail = NULL;
+    if (!session_impl_number_arg(argument, &q->number, &tail) || q->number > VAULT_ID_MAX) {
+        return 0;
+    }
+    switch (kind) {
+    case VAULT_OPTIONAL_NUMBER:
+    case VAULT_NUMBER:
+        return !*tail;
+    case VAULT_CONFIRM:
+        return !strcmp(tail, " CONFIRM");
+    case VAULT_DESCRIPTION:
+        return parse_vault_description(q, tail);
+    case VAULT_NUMBER_TEXT:
+        return *tail == ' ' && parse_vault_text(q, tail + 1);
+    default:
+        return 0;
+    }
+}
+
+int session_impl_vault_command(Session *s, char *line) {
+    const char *argument = NULL;
+    const VaultCommand *command = vault_command(line, &argument);
+    if (!command) {
+        return 0;
+    }
+    if (!s->core.board_enabled) {
+        session_impl_emit(s, "ERR no board\r\n");
+        return 1;
+    }
+    BoardRequest q = {.op = 'Y', .action = command->action};
+    if (!parse_vault_arguments(&q, command->arguments, argument)) {
+        session_impl_emit(s, "ERR vault syntax\r\n");
+    } else if (command->display) {
+        session_rtbbs_submit_display(s, &q);
+    } else {
+        session_impl_submit(s, &q);
+    }
+    return 1;
 }
 
 int session_impl_vault_children_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (completion->feedback.file_children) {
-        vault_children_begin(&rtbbs(s)->files.vault);
-        for (unsigned i = 0; i < completion->feedback.child_count && i < 16; i++)
-            vault_children_row(&rtbbs(s)->files.vault, i + 1, completion->feedback.children[i]);
-        rtbbs(s)->files.vault.next = completion->feedback.child_next;
-        if (!render_children(s, &completion->page))
-            session_impl_queue_text(s, completion->text);
-        session_impl_prompt(s);
-        return 1;
+    const OperationFeedback *feedback = &completion->feedback;
+    if (!feedback->file_children) {
+        return 0;
     }
-
-    return 0;
+    VaultNavigation *vault = &rtbbs(s)->files.vault;
+    vault_children_begin(vault);
+    size_t capacity = sizeof(feedback->children) / sizeof(feedback->children[0]);
+    for (unsigned i = 0; i < feedback->child_count && i < capacity; i++) {
+        vault_children_row(vault, i + 1, feedback->children[i]);
+    }
+    vault->next = feedback->child_next;
+    if (!render_children(s, &completion->page)) {
+        session_impl_queue_text(s, completion->text);
+    }
+    session_impl_prompt(s);
+    return 1;
 }
 
 static int copy_receipt(Session *s, const OperationFeedback *feedback) {
@@ -385,109 +407,123 @@ static int copy_receipt(Session *s, const OperationFeedback *feedback) {
 
 int session_impl_batch_copy_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (rtbbs(s)->files.batch_copying) {
-        if (!copy_receipt(s, &completion->feedback))
-            session_impl_queue_text(s, completion->text);
-        if (!completion->feedback.file_copied) {
-            rtbbs(s)->files.batch_copying = 0;
-            session_impl_prompt(s);
-            return 1;
-        }
-        uint32_t next = batch_copy_complete(&rtbbs(s)->files.batch);
-        if (next) {
-            BoardRequest q = {0};
-            q.op = 'Y';
-            q.action = VAULT_CMD_COPY;
-            q.number = next;
-            strcpy(q.body, rtbbs(s)->files.batch.copy_path);
-            session_impl_submit(s, &q);
-        } else {
-            rtbbs(s)->files.batch_copying = 0;
-            session_impl_prompt(s);
-        }
+    SessionFiles *files = &rtbbs(s)->files;
+    if (!files->batch_copying) {
+        return 0;
+    }
+    if (!copy_receipt(s, &completion->feedback)) {
+        session_impl_queue_text(s, completion->text);
+    }
+    /* Keep the current item retryable on failure. */
+    uint32_t next = completion->feedback.file_copied ? batch_copy_complete(&files->batch) : 0;
+    if (!next) {
+        files->batch_copying = 0;
+        session_impl_prompt(s);
         return 1;
     }
+    BoardRequest q = {.op = 'Y', .action = VAULT_CMD_COPY, .number = next};
+    strcpy(q.body, files->batch.copy_path);
+    session_impl_submit(s, &q);
+    return 1;
+}
 
-    return 0;
+static void change_receipt(Session *s, const OperationFeedback *feedback) {
+    static const DisplayScreen receipts[] = {
+        [VAULT_CMD_DESCRIPTION] = DISPLAY_GUIDE_RT_FILE_DESCRIPTION,
+        [VAULT_CMD_RENAME] = DISPLAY_GUIDE_RT_FILE_RENAME,
+        [VAULT_CMD_OWNER] = DISPLAY_GUIDE_RT_FILE_OWNER,
+        [VAULT_CMD_ASCII] = DISPLAY_GUIDE_RT_FILE_ASCII,
+        [VAULT_CMD_CATEGORY] = DISPLAY_GUIDE_RT_FILE_CATEGORY,
+        [VAULT_CMD_HIDE] = DISPLAY_GUIDE_RT_FILE_HIDE,
+        [VAULT_CMD_RESTORE] = DISPLAY_GUIDE_RT_FILE_RESTORE,
+        [VAULT_CMD_DELETE] = DISPLAY_GUIDE_RT_FILE_DELETE,
+    };
+    unsigned action = (unsigned)feedback->changed_file_action;
+    const DisplayListRow row = {.id = feedback->changed_file_id};
+    if (action < sizeof(receipts) / sizeof(*receipts) && receipts[action]) {
+        session_display_menu_or_notice(s, receipts[action], &(DisplayMenuView){.row = &row});
+    } else {
+        session_display_unavailable(s);
+    }
+}
+
+static void show_batch_match(Session *s, const OperationFeedback *feedback) {
+    BatchIds selected = {.count = feedback->count};
+    memcpy(selected.ids, feedback->ids, sizeof(selected.ids));
+    batch_replace(&rtbbs(s)->files.batch, &selected);
+    char ids[192], text[384];
+    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
+        session_abort(s);
+        return;
+    }
+    if (!session_rtbbs_batch_display(s, ids, 0)) {
+        snprintf(text, sizeof(text),
+                 rtbbs(s)->presentation.ui.enabled
+                     ? ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_LIST)
+                     : "BATCH %u %s\r\n",
+                 rtbbs(s)->files.batch.count, *ids ? ids : "-");
+        session_impl_queue_text(s, text);
+    }
+    session_impl_prompt(s);
+}
+
+static void edit_board_guide(Session *s, const BoardResult *completion) {
+    SessionEditor *editor = &rtbbs(s)->editor;
+    memset(&editor->draft, 0, sizeof(editor->draft));
+    editor->draft.op = 'Y';
+    editor->draft.action = VAULT_CMD_BOARDGUIDE;
+    snprintf(editor->draft.title, sizeof(editor->draft.title), "%s", completion->draft_title);
+    snprintf(editor->draft.body, sizeof(editor->draft.body), "%s", completion->draft_body);
+    if (session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, DISPLAY_FILE_BOARD_GUIDE_EDIT, NULL);
+    } else {
+        session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
+                                       ? "ファイルボード案内文を編集します。/SAVE で保存。\r\n"
+                                       : "Edit file-board guide. /SAVE to save.\r\n");
+    }
+    editor->editing = 1;
+    editor->editor_input = 0;
+    editor->editor_at = 1;
+    session_impl_undo_clear(s);
+}
+
+static void finish_vault_edit(SessionEditor *editor) {
+    if (!editor->editing || editor->draft.op != 'Y') {
+        return;
+    }
+    editor->editing = 0;
+    editor->editor_upload = 0;
+    editor->editor_confirm = 0;
+    editor->editor_upload_question = 0;
+    memset(&editor->draft, 0, sizeof(editor->draft));
 }
 
 int session_impl_vault_edit_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (completion->feedback.changed_file_action && session_rtbbs_display_available(s)) {
-        static const DisplayScreen receipts[] = {
-            [VAULT_CMD_DESCRIPTION] = DISPLAY_GUIDE_RT_FILE_DESCRIPTION,
-            [VAULT_CMD_RENAME] = DISPLAY_GUIDE_RT_FILE_RENAME,
-            [VAULT_CMD_OWNER] = DISPLAY_GUIDE_RT_FILE_OWNER,
-            [VAULT_CMD_ASCII] = DISPLAY_GUIDE_RT_FILE_ASCII,
-            [VAULT_CMD_CATEGORY] = DISPLAY_GUIDE_RT_FILE_CATEGORY,
-            [VAULT_CMD_HIDE] = DISPLAY_GUIDE_RT_FILE_HIDE,
-            [VAULT_CMD_RESTORE] = DISPLAY_GUIDE_RT_FILE_RESTORE,
-            [VAULT_CMD_DELETE] = DISPLAY_GUIDE_RT_FILE_DELETE,
-        };
-        unsigned action = (unsigned)completion->feedback.changed_file_action;
-        const DisplayListRow row = {.id = completion->feedback.changed_file_id};
-        if (action < sizeof(receipts) / sizeof(*receipts) && receipts[action])
-            session_display_menu_or_notice(s, receipts[action], &(DisplayMenuView){.row = &row});
-        else
-            session_display_unavailable(s);
+    const OperationFeedback *feedback = &completion->feedback;
+    if (feedback->changed_file_action && session_rtbbs_display_available(s)) {
+        change_receipt(s, feedback);
         session_impl_prompt(s);
         return 1;
     }
-    if (copy_receipt(s, &completion->feedback)) {
+    if (copy_receipt(s, feedback)) {
         session_impl_prompt(s);
         return 1;
     }
-    if (completion->feedback.batch_match) {
-        BatchIds selected = {.count = completion->feedback.count};
-        memcpy(selected.ids, completion->feedback.ids, sizeof(selected.ids));
-        batch_replace(&rtbbs(s)->files.batch, &selected);
-        char ids[192], text[384];
-        if (!batch_format_ids(&selected, ids, sizeof(ids))) {
-            session_abort(s);
-            return 1;
-        }
-        if (!session_rtbbs_batch_display(s, ids, 0)) {
-            snprintf(text, sizeof(text),
-                     rtbbs(s)->presentation.ui.enabled
-                         ? ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_LIST)
-                         : "BATCH %u %s\r\n",
-                     rtbbs(s)->files.batch.count, *ids ? ids : "-");
-            session_impl_queue_text(s, text);
-        }
+    if (feedback->batch_match) {
+        show_batch_match(s, feedback);
+        return 1;
+    }
+    if (feedback->file_guide) {
+        edit_board_guide(s, completion);
         session_impl_prompt(s);
         return 1;
     }
-    if (completion->feedback.file_guide) {
-        memset(&rtbbs(s)->editor.draft, 0, sizeof(rtbbs(s)->editor.draft));
-        rtbbs(s)->editor.draft.op = 'Y';
-        rtbbs(s)->editor.draft.action = VAULT_CMD_BOARDGUIDE;
-        snprintf(rtbbs(s)->editor.draft.title, sizeof(rtbbs(s)->editor.draft.title), "%s",
-                 completion->draft_title);
-        snprintf(rtbbs(s)->editor.draft.body, sizeof(rtbbs(s)->editor.draft.body), "%s",
-                 completion->draft_body);
-        if (session_rtbbs_display_available(s))
-            session_display_menu_or_notice(s, DISPLAY_FILE_BOARD_GUIDE_EDIT, NULL);
-        else
-            session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                                           ? "ファイルボード案内文を編集します。/SAVE で保存。\r\n"
-                                           : "Edit file-board guide. /SAVE to save.\r\n");
-        rtbbs(s)->editor.editing = 1;
-        rtbbs(s)->editor.editor_input = 0;
-        rtbbs(s)->editor.editor_at = 1;
-        session_impl_undo_clear(s);
-        session_impl_prompt(s);
-        return 1;
+    /* Finishing an edit alone leaves the worker's normal reply to the caller. */
+    if (feedback->file_updated) {
+        finish_vault_edit(&rtbbs(s)->editor);
     }
-
-    if (rtbbs(s)->editor.editing && rtbbs(s)->editor.draft.op == 'Y' &&
-        completion->feedback.file_updated) {
-        rtbbs(s)->editor.editing = 0;
-        rtbbs(s)->editor.editor_upload = rtbbs(s)->editor.editor_confirm =
-            rtbbs(s)->editor.editor_upload_question = 0;
-        memset(&rtbbs(s)->editor.draft, 0, sizeof(rtbbs(s)->editor.draft));
-    }
-
-    if (completion->feedback.file_board_updated && session_rtbbs_display_available(s)) {
+    if (feedback->file_board_updated && session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_VAULT_UPDATED, NULL);
         session_impl_prompt(s);
         return 1;
