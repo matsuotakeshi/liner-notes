@@ -226,11 +226,29 @@ int session_impl_door_command(Session *s, char *line);
  */
 void session_impl_command(Session *s, char *line);
 void session_rtbbs_command(Session *s, char *line);
+/**
+ * @brief Apply a validated Gather or SYSOP mail response once.
+ * @param s Session owning the interaction and draft.
+ * @param completion Borrowed result valid for this call.
+ * @param now Current session time in milliseconds.
+ * @return Nonzero when a pending interaction consumed this result.
+ */
 int session_impl_message_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Route a service command without executing administrative actions locally.
+ * @param s Session owning the interaction and draft.
+ * @param line Borrowed command, valid only for this call.
+ * @return Nonzero if consumed, including invalid arguments and confirmation prompts.
+ */
 int session_impl_service_command(Session *s, char *line);
 int session_impl_conference_command(Session *, char *);
 int session_impl_conference_result(Session *, const OperationResult *);
 const char *session_impl_conference_error(ConferenceStatus);
+/**
+ * @brief Apply a Gather answer through the existing message flow.
+ * @param s Session owning the interaction and draft.
+ * @param line Borrowed input separate from the session draft. No reference is retained.
+ */
 void session_impl_gather_input(Session *s, const char *line);
 /**
  * @brief Apply a validated mail completion to the waiting RTBBS interaction.
