@@ -146,7 +146,7 @@ static void web_block(Session *s) {
     char header[128];
     snprintf(header, sizeof(header), UPDATE_LINE "%zu", strlen(NONCE) + strlen(tail));
     expect(s, header, "");
-    expect(s, DATA_LINE NONCE, "");
+    expect(s, "CONNECTOR DATA " MARKER " " NONCE, "");
     assert(!rtbbs(s)->presentation.pager_enabled);
     Response reply;
     char last[128];
