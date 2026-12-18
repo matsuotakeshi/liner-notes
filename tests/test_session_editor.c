@@ -73,6 +73,9 @@ static void line_editing(Session *s) {
     assert(e->editor_input);
     enter(s, "");
     assert(!e->editor_input && e->undo_available);
+    enter(s, "S1");
+    result = enter(s, "/CANCEL");
+    assert(strstr(result.output, "Matches: 0") && e->editing && !e->editor_input);
     enter(s, "E1");
     enter(s, "W");
     assert(!e->editor_input && !strcmp(e->draft.body, "W\r\nMiXeD MiXeD\r\n"));
@@ -150,6 +153,40 @@ static void submission(Session *s) {
     enter(s, "/CANCEL");
 }
 
+static void document_destinations(Session *s) {
+    SessionEditor *e = &rtbbs(s)->editor;
+    e->editing = 1;
+    e->draft.op = 'Y';
+    strcpy(e->draft.title, "BIO");
+    enter(s, "Profile");
+    EditorTrace trace = enter(s, ".");
+    assert(trace.op == 'Y' && !strcmp(trace.body, "BIO|Profile\r\n"));
+    assert(!strcmp(e->draft.body, "Profile\r\n"));
+    enter(s, "/CANCEL");
+
+    e->editing = 1;
+    e->draft.op = '?';
+    enter(s, "Message");
+    assert(!enter(s, "/SAVE").op && e->editing);
+    trace = enter(s, ".");
+    assert(trace.op == '?' && !rtbbs(s)->conversation.sysop_mail.pending);
+    enter(s, "/CANCEL");
+
+    e->editing = 1;
+    e->draft.op = ')';
+    assert(enter(s, ".").op == ')');
+    enter(s, "/CANCEL");
+
+    e->editing = e->editor_line = 1;
+    e->draft.op = 'P';
+    enter(s, "0");
+    trace = enter(s, "/MEMO MiXeD");
+    assert(trace.op == '&' && trace.action == 'M' && !strcmp(trace.body, "MiXeD"));
+    assert(e->editor_confirm && e->editing);
+    enter(s, "0");
+    assert(!e->editing);
+}
+
 void session_editor_test(void) {
     static const SessionUiAdapter observer = {.prepare_request = capture, .emit = emit};
     Session *s = calloc(1, sizeof(*s));
@@ -169,6 +206,7 @@ void session_editor_test(void) {
     line_editing(s);
     receive_text(s);
     submission(s);
+    document_destinations(s);
     free(state);
     free(s);
 }

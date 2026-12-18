@@ -110,7 +110,21 @@ void session_impl_load_article_draft(Session *, const OperationResult *);
 void session_impl_load_mail_draft(Session *, const OperationResult *);
 int session_impl_password_prompt_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_account_flags_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Handle editor memo, shortcut and buffer input before password routing.
+ * @param s Session owning the active draft and prompt state.
+ * @param input Pointer to a borrowed NUL-terminated line. May point into scratch on return.
+ * @param scratch Caller storage of INPUT_LINE_MAX + 2 bytes, valid through editor dispatch.
+ * @return 1 if consumed, 0 to continue dispatch using the resulting line.
+ */
 int session_impl_editor_preinput(Session *s, char **input, char *scratch);
+/**
+ * @brief Route an RTBBS editor command or text to the current draft.
+ * @param s Session owning the document, undo data and pending operation.
+ * @param line Borrowed NUL-terminated input, unchanged on return.
+ * @return 0 outside the editor, 1 for all handled input including rejected operations.
+ *         A handled input does not imply that the worker has committed a change.
+ */
 int session_impl_editor_input(Session *s, char *line);
 int session_impl_editor_mode_command(Session *s, char *line);
 int session_impl_draft_command(Session *s, char *line);
