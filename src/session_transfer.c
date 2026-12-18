@@ -59,123 +59,192 @@ void session_rtbbs_transfer_unavailable(Session *s) {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE));
 }
 
+/* Keep the mode numbers consumed by the runtime and transfer completion handlers. */
+typedef enum {
+    VAULT_DOWNLOAD = 0,
+    VAULT_UPLOAD = 1,
+    VAULT_SEND_BATCH = 2,
+    VAULT_UPLOAD_IN = 3,
+    MAIL_UPLOAD = 4,
+    MAIL_DOWNLOAD = 5,
+    VAULT_UPLOAD_BATCH = 6,
+    VAULT_RESUME = 7,
+    MAIL_RESUME = 8,
+    VAULT_RESUME_BATCH = 9,
+    MAIL_SEND_BATCH = 10,
+    MAIL_UPLOAD_BATCH = 11,
+    MAIL_RESUME_BATCH = 12
+} TransferMode;
+
+static int transfer_available(Session *s) {
+    if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
+        session_rtbbs_transfer_unavailable(s);
+        return 0;
+    }
+    return 1;
+}
+
+/** Arm only the command path. A rejected request has no completion to disarm it. */
+static void submit_start(Session *s, TransferMode mode, uint32_t id, int mail) {
+    BoardRequest request = {0};
+    request.op = '@';
+    request.action = mail;
+    s->connection.zmodem_receive = mode;
+    s->connection.zmodem_id = id;
+    s->connection.zmodem_start = 1;
+    session_impl_submit(s, &request);
+    if (!s->core.pending) {
+        s->connection.zmodem_start = 0;
+    }
+}
+
+static void batch_error(Session *s) {
+    if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_ERROR, NULL)) {
+        session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR));
+    }
+}
+
+static void batch_match(Session *s, const char *pattern) {
+    if (!*pattern || strlen(pattern) > 80 || !session_impl_safe_text(pattern)) {
+        batch_error(s);
+        return;
+    }
+    BoardRequest request = {0};
+    request.op = 'Y';
+    request.action = VAULT_CMD_MATCH;
+    snprintf(request.body, sizeof(request.body), "%s|%s",
+             vault_navigation_path(&rtbbs(s)->files.vault), pattern);
+    session_impl_submit(s, &request);
+}
+
+static void batch_copy(Session *s, const char *path) {
+    uint32_t next;
+    int state = batch_copy_begin(&rtbbs(s)->files.batch, path, &next);
+    if (state < 0) {
+        batch_error(s);
+        return;
+    }
+    if (!state) {
+        if (session_rtbbs_display_available(s)) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_BATCH_COPY_COMPLETE, NULL);
+        } else {
+            session_impl_emit(s, "BATCH COPY COMPLETE\r\n");
+        }
+        return;
+    }
+    BoardRequest request = {0};
+    request.op = 'Y';
+    request.action = VAULT_CMD_COPY;
+    request.number = next;
+    strcpy(request.body, path);
+    session_impl_submit(s, &request);
+    rtbbs(s)->files.batch_copying = s->core.pending;
+}
+
+static void batch_send(Session *s) {
+    const BatchSelection *batch = &rtbbs(s)->files.batch;
+    if (!batch->count) {
+        batch_error(s);
+        return;
+    }
+    if (!transfer_available(s)) {
+        return;
+    }
+    BatchIds remaining = batch_ids(batch, 1);
+    SessionConnection *connection = &s->connection;
+    if (!batch_format_ids(&remaining, connection->zmodem_text, sizeof(connection->zmodem_text))) {
+        batch_error(s);
+        return;
+    }
+    if (!remaining.count) {
+        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_COMPLETE, NULL)) {
+            session_impl_emit(s, "BATCH COMPLETE\r\n");
+        }
+        return;
+    }
+    connection->zmodem_protocol = connection->transfer_protocol;
+    if (connection->zmodem_protocol == 1 || connection->zmodem_protocol >= 5) {
+        batch_error(s);
+        return;
+    }
+    submit_start(s, VAULT_SEND_BATCH, remaining.count, 0);
+}
+
+static int batch_select(BatchSelection *batch, const char *line) {
+    if (!strcmp(line, "BATCH") || !strcmp(line, "BATCH LIST")) {
+        return 1;
+    }
+    if (!strcmp(line, "BATCH CLEAR")) {
+        batch_reset(batch);
+        return 1;
+    }
+    int add = !strncmp(line, "BATCH ADD ", 10);
+    if (!add && strncmp(line, "BATCH REMOVE ", 13)) {
+        return 0;
+    }
+    const char *tail;
+    uint32_t id;
+    if (!session_impl_number_arg(line + (add ? 10 : 13), &id, &tail) || *tail ||
+        id > VAULT_ID_MAX) {
+        return 0;
+    }
+    if (add) {
+        return batch_add(batch, id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
+    }
+    batch_remove(batch, id);
+    return 1;
+}
+
+static void batch_list(Session *s) {
+    const SessionRtbbsState *ui = rtbbs_const(s);
+    const BatchSelection *batch = &ui->files.batch;
+    char ids[192];
+    BatchIds selected = batch_ids(batch, 0);
+    if (!batch_format_ids(&selected, ids, sizeof(ids))) {
+        batch_error(s);
+        return;
+    }
+    if (session_rtbbs_batch_display(s, ids, 1)) {
+        return;
+    }
+    char text[384];
+    snprintf(text, sizeof(text),
+             ui->presentation.ui.enabled ? ui_text(&ui->presentation.ui, MSG_BATCH_LIST)
+                                         : "BATCH %u %s\r\n",
+             batch->count, *ids ? ids : "-");
+    session_impl_queue_text(s, text);
+    for (unsigned i = 0; i < batch->count; i++) {
+        snprintf(text, sizeof(text), "BATCH FILE %u %s\r\n", batch->ids[i],
+                 batch->done[i] ? "DONE" : "PENDING");
+        session_impl_queue_text(s, text);
+        if (batch->copied[i]) {
+            snprintf(text, sizeof(text), "BATCH COPY %u DONE\r\n", batch->ids[i]);
+            session_impl_queue_text(s, text);
+        }
+    }
+}
+
+static void batch_command(Session *s, const char *line) {
+    if (!s->core.user) {
+        session_impl_emit(s, "ERR login required\r\n");
+    } else if (!board_feature_enabled("vault")) {
+        session_impl_emit(s, "ERR feature disabled\r\n");
+    } else if (!strncmp(line, "BATCH MATCH ", 12)) {
+        batch_match(s, line + 12);
+    } else if (!strncmp(line, "BATCH COPY ", 11)) {
+        batch_copy(s, line + 11);
+    } else if (!strcmp(line, "BATCH SEND")) {
+        batch_send(s);
+    } else if (batch_select(&rtbbs(s)->files.batch, line)) {
+        batch_list(s);
+    } else {
+        batch_error(s);
+    }
+}
+
 int session_impl_transfer_command(Session *s, char *line) {
     if (!strcmp(line, "BATCH") || !strncmp(line, "BATCH ", 6)) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        if (!board_feature_enabled("vault")) {
-            session_impl_emit(s, "ERR feature disabled\r\n");
-            return 1;
-        }
-        if (!strncmp(line, "BATCH MATCH ", 12)) {
-            if (!line[12] || strlen(line + 12) > 80 || !session_impl_safe_text(line + 12))
-                goto batch_error;
-            BoardRequest q = {0};
-            q.op = 'Y';
-            q.action = VAULT_CMD_MATCH;
-            snprintf(q.body, sizeof(q.body), "%s|%s", vault_navigation_path(&rtbbs(s)->files.vault),
-                     line + 12);
-            session_impl_submit(s, &q);
-            return 1;
-        }
-        if (!strncmp(line, "BATCH COPY ", 11)) {
-            const char *path = line + 11;
-            if (!*path || strlen(path) > 48 || !session_impl_safe_text(path) ||
-                !rtbbs(s)->files.batch.count)
-                goto batch_error;
-            uint32_t next;
-            int state = batch_copy_begin(&rtbbs(s)->files.batch, path, &next);
-            if (state < 0)
-                goto batch_error;
-            if (!state) {
-                if (session_rtbbs_display_available(s))
-                    session_display_menu_or_notice(s, DISPLAY_GUIDE_RT_BATCH_COPY_COMPLETE, NULL);
-                else
-                    session_impl_emit(s, "BATCH COPY COMPLETE\r\n");
-                return 1;
-            }
-            BoardRequest q = {0};
-            q.op = 'Y';
-            q.action = VAULT_CMD_COPY;
-            q.number = next;
-            strcpy(q.body, path);
-            session_impl_submit(s, &q);
-            rtbbs(s)->files.batch_copying = s->core.pending;
-            return 1;
-        }
-        if (!strcmp(line, "BATCH CLEAR"))
-            batch_reset(&rtbbs(s)->files.batch);
-        else if (!strncmp(line, "BATCH ADD ", 10) || !strncmp(line, "BATCH REMOVE ", 13)) {
-            int add = !strncmp(line, "BATCH ADD ", 10);
-            const char *tail;
-            uint32_t id;
-            if (!session_impl_number_arg(line + (add ? 10 : 13), &id, &tail) || *tail ||
-                id > VAULT_ID_MAX)
-                goto batch_error;
-            if (add) {
-                if (!batch_add(&rtbbs(s)->files.batch, id, ln_limit("BATCH_FILES", BATCH_CAPACITY)))
-                    goto batch_error;
-            } else
-                batch_remove(&rtbbs(s)->files.batch, id);
-        } else if (!strcmp(line, "BATCH SEND")) {
-            if (!rtbbs(s)->files.batch.count)
-                goto batch_error;
-            if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
-                session_rtbbs_transfer_unavailable(s);
-                return 1;
-            }
-            BatchIds remaining = batch_ids(&rtbbs(s)->files.batch, 1);
-            unsigned pending = remaining.count;
-            if (!batch_format_ids(&remaining, s->connection.zmodem_text,
-                                  sizeof(s->connection.zmodem_text)))
-                goto batch_error;
-            if (!pending) {
-                if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_COMPLETE, NULL))
-                    session_impl_emit(s, "BATCH COMPLETE\r\n");
-                return 1;
-            }
-            s->connection.zmodem_protocol = s->connection.transfer_protocol;
-            if (s->connection.zmodem_protocol == 1 || s->connection.zmodem_protocol >= 5)
-                goto batch_error;
-            s->connection.zmodem_receive = 2;
-            s->connection.zmodem_id = pending;
-            s->connection.zmodem_start = 1;
-            BoardRequest q = {0};
-            q.op = '@';
-            session_impl_submit(s, &q);
-            if (!s->core.pending)
-                s->connection.zmodem_start = 0;
-            return 1;
-        } else if (strcmp(line, "BATCH") && strcmp(line, "BATCH LIST"))
-            goto batch_error;
-        char text[384], ids[192];
-        BatchIds selected = batch_ids(&rtbbs(s)->files.batch, 0);
-        if (!batch_format_ids(&selected, ids, sizeof(ids)))
-            goto batch_error;
-        if (session_rtbbs_batch_display(s, ids, 1))
-            return 1;
-        snprintf(text, sizeof(text),
-                 rtbbs(s)->presentation.ui.enabled
-                     ? ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_LIST)
-                     : "BATCH %u %s\r\n",
-                 rtbbs(s)->files.batch.count, *ids ? ids : "-");
-        session_impl_queue_text(s, text);
-        for (unsigned i = 0; i < rtbbs(s)->files.batch.count; i++) {
-            snprintf(text, sizeof(text), "BATCH FILE %u %s\r\n", rtbbs(s)->files.batch.ids[i],
-                     rtbbs(s)->files.batch.done[i] ? "DONE" : "PENDING");
-            session_impl_queue_text(s, text);
-            if (rtbbs(s)->files.batch.copied[i]) {
-                snprintf(text, sizeof(text), "BATCH COPY %u DONE\r\n",
-                         rtbbs(s)->files.batch.ids[i]);
-                session_impl_queue_text(s, text);
-            }
-        }
-        return 1;
-    batch_error:
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_BATCH_ERROR, NULL))
-            session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, MSG_BATCH_ERROR));
+        batch_command(s, line);
         return 1;
     }
     if (!strcmp(line, "ZMAILRESUME") || !strncmp(line, "ZMAILRESUME ", 12) ||
