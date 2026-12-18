@@ -161,194 +161,248 @@ static int switch_value(const char *value) {
     return -1;
 }
 
-/* Named form operations are mapped to the same worker requests as the terminal
- * UI. Target numbers are arguments only. Actor, epoch and grants come from Core. */
-static int action(OperationRequest *q, const char *kind, uint32_t id, uint32_t arg, int confirmed) {
-    const struct {
-        const char *name;
-        char op;
-        int action, confirm, secondary;
-        size_t limit;
-    } actions[] = {
-        {"board.seen", 's', 0, 0, 0, 0},
-        {"board.unseen", 'u', 0, 0, 0, 0},
-        {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
-        {"board.withdraw", 'Z', 1, 1, 0, 0},
-        {"board.draft_delete", 'X', 0, 1, 0, 0},
-        {"board.get", '(', 'G', 0, 0, 0},
-        {"admin.hide", 'h', 0, 1, 0, 0},
-        {"admin.restore", 'r', 0, 1, 0, 0},
-        {"admin.author", '}', 'o', 1, 1, 0},
-        {"admin.move", '(', 'M', 1, 1, 0},
-        {"admin.move_branch", '(', 'B', 1, 1, 0},
-        {"admin.board_delete", '(', 'D', 1, 0, 0},
-        {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
-        {"admin.board_guest", '}', 'p', 0, 0, 3},
-        {"admin.sigop_group", '}', 'G', 1, 1, 0},
-        {"admin.board_set", '!', 'b', 0, 0, 1023},
-        {"admin.board_options", '(', 'O', 0, 0, 120},
-        {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
-        {"admin.board_group", '}', 'g', 1, 1, 3},
-        {"admin.sigop", '!', 's', 1, 0, 10},
-        {"admin.approve", '%', 'A', 1, 0, 0},
-        {"admin.level", '%', 'L', 1, 0, 1},
-        {"admin.group", '%', 'G', 0, 1, 0},
-        {"admin.ungroup", '%', 'D', 1, 1, 0},
-        {"admin.group_move", ')', 'G', 1, 1, 0},
-        {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
-        {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
-        {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
-        {"admin.suspend", 'x', 0, 1, 0, 0},
-        {"admin.resume", 'y', 0, 1, 0, 0},
-        {"mail.delete", 'm', 'D', 1, 0, 0},
-        {"mail.draft_delete", 'm', 'C', 1, 0, 0},
-        {"mail.get", '}', 'M', 0, 0, 0},
-        {"mail.drop", 'm', 'X', 1, 0, 0},
-        {"mail.notify", 'm', 'U', 0, 0, 3},
-        {"file.desc", 'Y', VAULT_CMD_DESCRIPTION, 0, 0, 240},
-        {"file.rename", 'Y', VAULT_CMD_RENAME, 0, 0, 100},
-        {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, 48},
-        {"file.ascii", 'Y', VAULT_CMD_ASCII, 0, 0, 3},
-        {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, 48},
-        {"file.delete", 'Y', VAULT_CMD_DELETE, 1, 0, 0},
-        {"file.hide", 'Y', VAULT_CMD_HIDE, 1, 0, 0},
-        {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
-        {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
-        {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, 80},
-        {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
-        {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
-        {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
-        {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
-        {"profile.set", ')', 'F', 0, 0, 320},
-        {"profile.visibility", ')', 'V', 0, 0, 8},
-        {"admin.profile", ')', 'A', 0, 0, 320},
-        {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
-        {"admin.application_set", '}', 'a', 0, 0, 320},
-        {"settings.buffer_clear", ')', 'C', 1, 0, 0},
-        {"settings.save", 'V', 1, 0, 0, 0},
-    };
-    for (size_t i = 0; i < sizeof(actions) / sizeof(*actions); i++) {
-        if (strcmp(kind, actions[i].name))
-            continue;
-        size_t size = strlen(q->body);
-        if (size > actions[i].limit || !text_valid(q->body, 0) || confirmed != actions[i].confirm ||
-            (!!arg != actions[i].secondary))
-            return 0;
-        q->op = actions[i].op;
-        q->action = actions[i].action;
-        q->number = id;
-        q->cursor = arg;
-        if (q->op == 'Y' &&
-            (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_OPTIONS ||
-             q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_BOARDSIGOP)) {
-            size_t prefix = strlen(q->title);
-            if (id || !prefix || prefix > 48 || strchr(q->title, '|') || !text_valid(q->title, 0))
-                return 0;
-            if (q->action == VAULT_CMD_BOARDSIGOP)
-                return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
-            memmove(q->body + prefix + 1, q->body, size + 1);
-            memcpy(q->body, q->title, prefix);
-            q->body[prefix] = '|';
-            return 1;
+/* Target numbers are arguments only. Actor, epoch and grants come from Core. */
+typedef struct {
+    const char *name;
+    char op;
+    int action;
+    int confirm;
+    int secondary;
+    size_t limit;
+} WebAction;
+
+enum { WEB_GROUP_MAX = 100, WEB_LEVEL_MAX = 5, WEB_PATH_MAX = 48 };
+
+static const WebAction actions[] = {
+    {"board.seen", 's', 0, 0, 0, 0},
+    {"board.unseen", 'u', 0, 0, 0, 0},
+    {"board.retitle", 'Z', 2, 0, 0, BOARD_TITLE},
+    {"board.withdraw", 'Z', 1, 1, 0, 0},
+    {"board.draft_delete", 'X', 0, 1, 0, 0},
+    {"board.get", '(', 'G', 0, 0, 0},
+    {"admin.hide", 'h', 0, 1, 0, 0},
+    {"admin.restore", 'r', 0, 1, 0, 0},
+    {"admin.author", '}', 'o', 1, 1, 0},
+    {"admin.move", '(', 'M', 1, 1, 0},
+    {"admin.move_branch", '(', 'B', 1, 1, 0},
+    {"admin.board_delete", '(', 'D', 1, 0, 0},
+    {"admin.board_delete_tree", '}', 'D', 1, 0, 0},
+    {"admin.board_guest", '}', 'p', 0, 0, 3},
+    {"admin.sigop_group", '}', 'G', 1, 1, 0},
+    {"admin.board_set", '!', 'b', 0, 0, 1023},
+    {"admin.board_options", '(', 'O', 0, 0, 120},
+    {"admin.board_pass_clear", '(', 'C', 1, 0, 0},
+    {"admin.board_group", '}', 'g', 1, 1, 3},
+    {"admin.sigop", '!', 's', 1, 0, 10},
+    {"admin.approve", '%', 'A', 1, 0, 0},
+    {"admin.level", '%', 'L', 1, 0, 1},
+    {"admin.group", '%', 'G', 0, 1, 0},
+    {"admin.ungroup", '%', 'D', 1, 1, 0},
+    {"admin.group_move", ')', 'G', 1, 1, 0},
+    {"admin.reject", BOARD_MEMBER_LIFECYCLE, 1, 1, 0, 0},
+    {"admin.application_delete", BOARD_MEMBER_LIFECYCLE, 2, 1, 0, 0},
+    {"admin.delete_user", BOARD_MEMBER_LIFECYCLE, 4, 1, 0, 0},
+    {"admin.suspend", 'x', 0, 1, 0, 0},
+    {"admin.resume", 'y', 0, 1, 0, 0},
+    {"mail.delete", 'm', 'D', 1, 0, 0},
+    {"mail.draft_delete", 'm', 'C', 1, 0, 0},
+    {"mail.get", '}', 'M', 0, 0, 0},
+    {"mail.drop", 'm', 'X', 1, 0, 0},
+    {"mail.notify", 'm', 'U', 0, 0, 3},
+    {"file.desc", 'Y', VAULT_CMD_DESCRIPTION, 0, 0, 240},
+    {"file.rename", 'Y', VAULT_CMD_RENAME, 0, 0, 100},
+    {"file.category", 'Y', VAULT_CMD_CATEGORY, 0, 0, 48},
+    {"file.ascii", 'Y', VAULT_CMD_ASCII, 0, 0, 3},
+    {"file.copy", 'Y', VAULT_CMD_COPY, 0, 0, 48},
+    {"file.delete", 'Y', VAULT_CMD_DELETE, 1, 0, 0},
+    {"file.hide", 'Y', VAULT_CMD_HIDE, 1, 0, 0},
+    {"file.restore", 'Y', VAULT_CMD_RESTORE, 1, 0, 0},
+    {"admin.file_owner", 'Y', VAULT_CMD_OWNER, 1, 1, 0},
+    {"admin.file_name", 'Y', VAULT_CMD_BOARDNAME, 0, 0, 80},
+    {"admin.file_board", 'Y', VAULT_CMD_BOARDSET, 0, 0, 255},
+    {"admin.file_options", 'Y', VAULT_CMD_OPTIONS, 0, 0, 110},
+    {"admin.file_pass_clear", 'Y', VAULT_CMD_PASSWORD, 1, 0, 0},
+    {"admin.file_sigop", 'Y', VAULT_CMD_BOARDSIGOP, 1, 0, 10},
+    {"profile.set", ')', 'F', 0, 0, 320},
+    {"profile.visibility", ')', 'V', 0, 0, 8},
+    {"admin.profile", ')', 'A', 0, 0, 320},
+    {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
+    {"admin.application_set", '}', 'a', 0, 0, 320},
+    {"settings.buffer_clear", ')', 'C', 1, 0, 0},
+    {"settings.save", 'V', 1, 0, 0, 0},
+};
+
+/** Pack a previously bounded path and value using the worker's path|value format. */
+static void prefix_path(OperationRequest *q, const char *path, size_t length, size_t size) {
+    memmove(q->body + length + 1, q->body, size + 1);
+    memcpy(q->body, path, length);
+    q->body[length] = '|';
+}
+
+static int vault_board_action(OperationRequest *q, size_t size) {
+    size_t prefix = strlen(q->title);
+    if (q->number || !prefix || prefix > WEB_PATH_MAX || strchr(q->title, '|') ||
+        !text_valid(q->title, 0)) {
+        return 0;
+    }
+    if (q->action == VAULT_CMD_BOARDSIGOP) {
+        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+    }
+    prefix_path(q, q->title, prefix, size);
+    return 1;
+}
+
+/** Resolve profile fields separately from application-only notes. Only keys are folded. */
+static int profile_action(OperationRequest *q, uint32_t id) {
+    int application = q->op == '}';
+    int needs_member = application || q->action == 'A';
+    if (needs_member != !!id || id > MEMBER_MAX) {
+        return 0;
+    }
+    for (char *p = q->title; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') {
+            *p -= 'a' - 'A';
         }
-        if ((q->op == ')' && strchr("FVA", q->action)) || (q->op == '}' && q->action == 'a')) {
-            if (q->op == '}' && (!id || id > MEMBER_MAX))
-                return 0;
-            if (q->op == ')' && ((q->action == 'A') != !!id || (id && id > MEMBER_MAX)))
-                return 0;
-            for (char *p = q->title; *p; p++)
-                if (*p >= 'a' && *p <= 'z')
-                    *p -= 32;
-            int field = profile_field(q->title);
-            if (q->op == '}') {
-                if (field < 0)
-                    return !strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE");
-                q->op = ')';
-                q->action = 'A';
-            }
-            if (field < 0)
-                return 0;
-            q->number = (uint32_t)field;
-            q->cursor = id;
-            if (q->action == 'V') {
-                if (!strcmp(q->body, "PRIVATE"))
-                    q->cursor = 0;
-                else if (!strcmp(q->body, "MEMBERS"))
-                    q->cursor = 1;
-                else if (!strcmp(q->body, "MONTHDAY"))
-                    q->cursor = 2;
-                else
-                    return 0;
-            }
-            return 1;
-        }
-        if (*q->title)
-            return 0;
-        if (q->op == '!' && q->action == 'b')
-            return !id && size != 0;
-        if (q->op == 'Y' && q->action == VAULT_CMD_BOARDSET)
-            return !id && size != 0;
-        if (q->op == 'V' || (q->op == ')' && q->action == 'C') ||
-            (q->op == 'Z' && q->action == 8) || (q->op == 'm' && q->action == 'U')) {
-            if (id)
-                return 0;
-        } else if (!id ||
-                   (id > CONTENT_ID_MAX && q->op != 'X' && !(q->op == 'm' && q->action == 'C')))
-            return 0;
-        if (strchr("%xy{", q->op) && id > MEMBER_MAX)
-            return 0;
-        if ((q->op == '%' && strchr("GD", q->action) && arg > 100) ||
-            (q->op == '}' && q->action == 'G' && arg > 100) ||
-            (q->op == ')' && q->action == 'G' && (id > 100 || arg > 100)))
-            return 0;
-        if (q->op == '%' && q->action == 'L') {
-            if (!number(q->body, &q->cursor) || q->cursor > 5)
-                return 0;
-        }
-        if (q->op == '}' && q->action == 'p') {
-            int on = switch_value(q->body);
-            if (on < 0)
-                return 0;
-            q->cursor = (uint32_t)on;
-        }
-        if (q->op == '}' && q->action == 'g' &&
-            (arg > 100 || !number(q->body, &q->audit_actor) || !q->audit_actor ||
-             q->audit_actor > 100))
-            return 0;
-        if (q->op == '!' && q->action == 's' &&
-            (!number(q->body, &q->cursor) || q->cursor > MEMBER_MAX))
-            return 0;
-        if (q->op == 'Y' && !size &&
-            (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
-             q->action == VAULT_CMD_RENAME))
-            return 0;
-        if (q->op == 'X')
-            q->cursor = id;
-        if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
-            q->number = q->board;
-            q->cursor = id;
-            q->audit_article = arg;
-        }
-        if (q->op == 'm' && q->action == 'C')
-            q->mail_revision = id;
-        if (q->op == 'm' && q->action == 'U') {
-            int on = switch_value(q->body);
-            if (on < 0)
-                return 0;
-            q->number = on ? 1 : 2;
-        }
-        if (q->op == 'Z') {
-            if (q->action == 1)
-                q->cursor = 1;
-            else {
-                if (q->action == 2 && !size)
-                    return 0;
-                strcpy(q->title, q->body);
-            }
-        }
+    }
+    int field = profile_field(q->title);
+    if (field < 0) {
+        return application && (!strcmp(q->title, "FROMBBS") || !strcmp(q->title, "SYSOPNOTE"));
+    }
+    if (application) {
+        q->op = ')';
+        q->action = 'A';
+    }
+    q->number = (uint32_t)field;
+    q->cursor = id;
+    if (q->action != 'V') {
         return 1;
     }
-    return 0;
+    if (!strcmp(q->body, "PRIVATE")) {
+        q->cursor = 0;
+    } else if (!strcmp(q->body, "MEMBERS")) {
+        q->cursor = 1;
+    } else if (!strcmp(q->body, "MONTHDAY")) {
+        q->cursor = 2;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
+static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t arg) {
+    if (q->op == 'V' || (q->op == ')' && q->action == 'C') || (q->op == 'Z' && q->action == 8) ||
+        (q->op == 'm' && q->action == 'U')) {
+        return !id;
+    }
+    int revision = q->op == 'X' || (q->op == 'm' && q->action == 'C');
+    if (!id || (!revision && id > CONTENT_ID_MAX)) {
+        return 0;
+    }
+    if (strchr("%xy{", q->op) && id > MEMBER_MAX) {
+        return 0;
+    }
+    if (q->op == ')' && q->action == 'G') {
+        return id <= WEB_GROUP_MAX && arg <= WEB_GROUP_MAX;
+    }
+    if ((q->op == '%' && strchr("GD", q->action)) || (q->op == '}' && q->action == 'G')) {
+        return arg <= WEB_GROUP_MAX;
+    }
+    return 1;
+}
+
+static int action_value(OperationRequest *q, uint32_t id, uint32_t arg, size_t size) {
+    if (q->op == '%' && q->action == 'L') {
+        return number(q->body, &q->cursor) && q->cursor <= WEB_LEVEL_MAX;
+    }
+    if (q->op == '}' && q->action == 'p') {
+        int on = switch_value(q->body);
+        if (on < 0) {
+            return 0;
+        }
+        q->cursor = (uint32_t)on;
+    }
+    if (q->op == '}' && q->action == 'g') {
+        return arg <= WEB_GROUP_MAX && number(q->body, &q->audit_actor) && q->audit_actor &&
+               q->audit_actor <= WEB_GROUP_MAX;
+    }
+    if (q->op == '!' && q->action == 's') {
+        return number(q->body, &q->cursor) && q->cursor <= MEMBER_MAX;
+    }
+    if (q->op == 'Y' && !size &&
+        (q->action == VAULT_CMD_CATEGORY || q->action == VAULT_CMD_COPY ||
+         q->action == VAULT_CMD_RENAME)) {
+        return 0;
+    }
+    if (q->op == 'X') {
+        q->cursor = id;
+    }
+    if (q->op == '(' && (q->action == 'M' || q->action == 'B')) {
+        q->number = q->board;
+        q->cursor = id;
+        q->audit_article = arg;
+    }
+    if (q->op == 'm' && q->action == 'C') {
+        q->mail_revision = id;
+    }
+    if (q->op == 'm' && q->action == 'U') {
+        int on = switch_value(q->body);
+        if (on < 0) {
+            return 0;
+        }
+        q->number = on ? 1 : 2;
+    }
+    if (q->op == 'Z') {
+        if (q->action == 1) {
+            q->cursor = 1;
+        } else {
+            if (q->action == 2 && !size) {
+                return 0;
+            }
+            strcpy(q->title, q->body);
+        }
+    }
+    return 1;
+}
+
+static const WebAction *lookup_action(const char *kind) {
+    for (size_t i = 0; i < sizeof(actions) / sizeof(*actions); i++) {
+        if (!strcmp(kind, actions[i].name)) {
+            return &actions[i];
+        }
+    }
+    return NULL;
+}
+
+static int form_action(OperationRequest *q, const char *kind, uint32_t id, uint32_t arg,
+                       int confirmed) {
+    const WebAction *form = lookup_action(kind);
+    if (!form) {
+        return 0;
+    }
+    size_t size = strlen(q->body);
+    if (size > form->limit || !text_valid(q->body, 0) || confirmed != form->confirm ||
+        !!arg != form->secondary) {
+        return 0;
+    }
+    q->op = form->op;
+    q->action = form->action;
+    q->number = id;
+    q->cursor = arg;
+    if (q->op == 'Y' && (q->action == VAULT_CMD_BOARDNAME || q->action == VAULT_CMD_OPTIONS ||
+                         q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_BOARDSIGOP)) {
+        return vault_board_action(q, size);
+    }
+    if ((q->op == ')' && strchr("FVA", q->action)) || (q->op == '}' && q->action == 'a')) {
+        return profile_action(q, id);
+    }
+    if (*q->title) {
+        return 0;
+    }
+    if ((q->op == '!' && q->action == 'b') || (q->op == 'Y' && q->action == VAULT_CMD_BOARDSET)) {
+        return !id && size != 0;
+    }
+    return action_target_valid(q, id, arg) && action_value(q, id, arg, size);
 }
 
 static int article(OperationRequest *q, uint32_t board, uint32_t parent, uint32_t revision,
@@ -473,243 +527,375 @@ static int local_setting(Session *s, const char *kind, uint32_t id, uint32_t arg
     return 0;
 }
 
-void session_impl_web_update(Session *s, char *payload) {
-    enum { NONCE, KIND, BOARD, ID, ARG, FLAG, ITEMS, NAME, TITLE, BODY, FIELDS };
-    char *value[FIELDS] = {payload};
+/** A single dispatch borrows fields from the mutable input frame. Only the nonce is
+ * copied to the session, and only after the queue has accepted the request. */
+typedef struct {
+    const char *nonce;
+    const char *kind;
+    uint32_t board;
+    uint32_t id;
+    uint32_t arg;
+    uint32_t flag;
+    int editing;
+    int chat_pref;
+    int batch_update;
+    int menu_mode;
+} WebUpdate;
+
+typedef enum {
+    UPDATE_INVALID,
+    UPDATE_SUBMIT,
+    UPDATE_LOGIN,
+    UPDATE_DISABLED,
+    UPDATE_LOST,
+    UPDATE_BATCH_CHANGED,
+    UPDATE_COPY_COMPLETE,
+    UPDATE_PREFERENCES
+} UpdateResult;
+
+enum {
+    WEB_NONCE,
+    WEB_KIND,
+    WEB_BOARD,
+    WEB_ID,
+    WEB_ARG,
+    WEB_FLAG,
+    WEB_ITEMS,
+    WEB_NAME,
+    WEB_TITLE,
+    WEB_BODY,
+    WEB_FIELDS
+};
+
+/** A malformed nonce cannot be echoed. For other errors reply once using the validated nonce.
+ * Check session availability before interpreting the operation fields. */
+static int parse_frame(Session *s, char **value, WebUpdate *update) {
+    char *payload = value[WEB_NONCE];
     char *end = strchr(payload, '|');
     if (!end || end - payload != 32 || strspn(payload, "0123456789abcdef") != 32) {
         session_abort(s);
-        return;
+        return 0;
     }
-    for (unsigned i = 1; i < FIELDS; i++) {
+    for (unsigned i = 1; i < WEB_FIELDS; i++) {
         end = strchr(value[i - 1], '|');
         if (!end) {
-            update_reply(s, value[NONCE], "ERR connector update syntax\r\n", 0, 0, 0, 0);
-            return;
+            update_reply(s, value[WEB_NONCE], "ERR connector update syntax\r\n", 0, 0, 0, 0);
+            return 0;
         }
         *end = 0;
         value[i] = end + 1;
     }
-    const char *nonce = value[NONCE], *kind = value[KIND];
-    int editing = !strcmp(kind, "editing"), chatting = !strcmp(kind, "chat_send");
-    int chat_pref =
+    const char *kind = value[WEB_KIND];
+    update->nonce = value[WEB_NONCE];
+    update->kind = kind;
+    update->editing = !strcmp(kind, "editing");
+    update->chat_pref =
         !strcmp(kind, "chat.receive") || !strcmp(kind, "chat.mute") || !strcmp(kind, "chat.unmute");
-    if (!session_impl_web_idle(s, editing,
-                               chatting || (chat_pref && rtbbs_const(s)->conversation.chatting))) {
-        update_reply(s, nonce, "ERR connector busy\r\n", 0, 0, 0, 0);
-        return;
+    int chatting =
+        !strcmp(kind, "chat_send") || (update->chat_pref && rtbbs_const(s)->conversation.chatting);
+    if (!session_impl_web_idle(s, update->editing, chatting)) {
+        update_reply(s, update->nonce, "ERR connector busy\r\n", 0, 0, 0, 0);
+        return 0;
     }
-    OperationRequest *q = calloc(1, sizeof(*q));
-    if (!q) {
-        update_reply(s, nonce, "ERR board busy\r\n", 0, 0, 0, 0);
-        return;
+    return 1;
+}
+
+static int decode_update(WebUpdate *update, char **value, OperationRequest *q) {
+    return number(value[WEB_BOARD], &update->board) &&
+           update->board < sizeof(q->board_grants) / sizeof(*q->board_grants) &&
+           number(value[WEB_ID], &update->id) && number(value[WEB_ARG], &update->arg) &&
+           number(value[WEB_FLAG], &update->flag) && update->flag <= 1 &&
+           attachments(value[WEB_ITEMS], &q->mail_attachments) &&
+           decode(value[WEB_NAME], q->username, sizeof(q->username)) &&
+           decode(value[WEB_TITLE], q->title, sizeof(q->title)) &&
+           decode(value[WEB_BODY], q->body, sizeof(q->body));
+}
+
+static UpdateResult chat_update(const Session *s, OperationRequest *q, const WebUpdate *u) {
+    if (u->board || u->id || u->arg || u->flag || *q->title || *q->username ||
+        q->mail_attachments.count) {
+        return UPDATE_INVALID;
     }
-    uint32_t board, id, arg, flag;
-    int batch_update = WEB_BATCH_NONE, menu_mode = -1;
-    const char *error = "ERR connector update syntax\r\n";
-    q->board = s->core.board;
-    if (!number(value[BOARD], &board) ||
-        board >= sizeof(q->board_grants) / sizeof(*q->board_grants) || !number(value[ID], &id) ||
-        !number(value[ARG], &arg) || !number(value[FLAG], &flag) || flag > 1 ||
-        !attachments(value[ITEMS], &q->mail_attachments) ||
-        !decode(value[NAME], q->username, sizeof(q->username)) ||
-        !decode(value[TITLE], q->title, sizeof(q->title)) ||
-        !decode(value[BODY], q->body, sizeof(q->body)))
-        goto finish;
-    if (chatting) {
-        const SessionConversation *conversation = &rtbbs(s)->conversation;
-        if (board || id || arg || flag || *q->title || *q->username || q->mail_attachments.count ||
-            !chat_text_valid(q->body))
-            goto finish;
-        if (conversation->talk_lost || (conversation->outside_talk && !conversation->talk_target)) {
-            error = "CHAT ERROR target\r\n";
-            goto finish;
+    q->op = '&';
+    if (!u->chat_pref) {
+        if (!chat_text_valid(q->body)) {
+            return UPDATE_INVALID;
         }
-        q->op = '&';
+        const SessionConversation *conversation = &rtbbs_const(s)->conversation;
+        if (conversation->talk_lost || (conversation->outside_talk && !conversation->talk_target)) {
+            return UPDATE_LOST;
+        }
         q->chat_target = conversation->talk_target;
         q->chat_generation = conversation->talk_generation;
         q->action = q->chat_target ? 'D' : 'S';
-    } else if (!strcmp(kind, "admin.disconnect") || !strcmp(kind, "admin.announce") ||
-               !strcmp(kind, "admin.shutdown") || !strcmp(kind, "admin.shutdown_cancel") ||
-               !strcmp(kind, "admin.shutdown_now")) {
-        if (board || arg || !flag || *q->username || *q->title || q->mail_attachments.count)
-            goto finish;
-        q->op = '!';
-        q->number = id;
-        if (!strcmp(kind, "admin.disconnect")) {
-            if (!id || *q->body)
-                goto finish;
-            q->action = 'K';
-        } else if (!strcmp(kind, "admin.announce")) {
-            if (id || !chat_text_valid(q->body))
-                goto finish;
-            q->action = 'A';
-        } else if (!strcmp(kind, "admin.shutdown")) {
-            if (!id || id > 86400 || !chat_text_valid(q->body))
-                goto finish;
-            q->action = 'S';
-        } else {
-            if (id || *q->body)
-                goto finish;
-            q->action = !strcmp(kind, "admin.shutdown_cancel") ? 'C' : 'S';
+        return UPDATE_SUBMIT;
+    }
+    q->action = 'p';
+    if (!strcmp(u->kind, "chat.receive")) {
+        int on = switch_value(q->body);
+        if (on < 0) {
+            return UPDATE_INVALID;
         }
-    } else if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
-        if (board || !id || id > VAULT_ID_MAX || arg || !flag || *q->username || *q->title ||
-            *q->body || q->mail_attachments.count)
-            goto finish;
+        q->number = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
+        q->body[0] = 0;
+    } else {
+        if (!*q->body || strlen(q->body) > 32 || !text_valid(q->body, 0)) {
+            return UPDATE_INVALID;
+        }
+        q->number = !strcmp(u->kind, "chat.mute") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE;
+    }
+    return UPDATE_SUBMIT;
+}
+
+static UpdateResult admin_update(OperationRequest *q, const WebUpdate *u) {
+    if (u->board || u->arg || !u->flag || *q->username || *q->title || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    q->op = '!';
+    q->number = u->id;
+    if (!strcmp(u->kind, "admin.disconnect")) {
+        if (!u->id || *q->body) {
+            return UPDATE_INVALID;
+        }
+        q->action = 'K';
+    } else if (!strcmp(u->kind, "admin.announce")) {
+        if (u->id || !chat_text_valid(q->body)) {
+            return UPDATE_INVALID;
+        }
+        q->action = 'A';
+    } else if (!strcmp(u->kind, "admin.shutdown")) {
+        if (!u->id || u->id > 86400 || !chat_text_valid(q->body)) {
+            return UPDATE_INVALID;
+        }
+        q->action = 'S';
+    } else if (!strcmp(u->kind, "admin.shutdown_cancel") ||
+               !strcmp(u->kind, "admin.shutdown_now")) {
+        if (u->id || *q->body) {
+            return UPDATE_INVALID;
+        }
+        q->action = !strcmp(u->kind, "admin.shutdown_cancel") ? 'C' : 'S';
+    } else {
+        return UPDATE_INVALID;
+    }
+    return UPDATE_SUBMIT;
+}
+
+static UpdateResult batch_update(Session *s, OperationRequest *q, WebUpdate *u) {
+    if (!s->core.user) {
+        return UPDATE_LOGIN;
+    }
+    if (!board_feature_enabled("vault")) {
+        return UPDATE_DISABLED;
+    }
+    if (u->board || u->arg || *q->username || q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    const char *op = u->kind + strlen("file.batch_");
+    if (!strcmp(op, "match")) {
+        size_t path = strlen(q->title);
+        size_t pattern = strlen(q->body);
+        if (u->id || u->flag || !path || path > WEB_PATH_MAX || !pattern || pattern > BOARD_TITLE ||
+            strchr(q->title, '|') || strchr(q->body, '|') || !text_valid(q->title, 0) ||
+            !text_valid(q->body, 0)) {
+            return UPDATE_INVALID;
+        }
+        prefix_path(q, q->title, path, pattern);
+        q->op = 'Y';
+        q->action = VAULT_CMD_MATCH;
+        u->batch_update = WEB_BATCH_MATCH;
+        return UPDATE_SUBMIT;
+    }
+    if (!strcmp(op, "copy")) {
+        if (u->id || !u->flag || *q->title || !text_valid(q->body, 0) || !batch->count) {
+            return UPDATE_INVALID;
+        }
+        uint32_t next;
+        int copying = batch_copy_begin(batch, q->body, &next);
+        if (copying <= 0) {
+            return copying < 0 ? UPDATE_INVALID : UPDATE_COPY_COMPLETE;
+        }
+        q->op = 'Y';
+        q->action = VAULT_CMD_COPY;
+        q->number = next;
+        u->batch_update = WEB_BATCH_COPY;
+        return UPDATE_SUBMIT;
+    }
+    if (u->flag || *q->body || *q->title) {
+        return UPDATE_INVALID;
+    }
+    if (!strcmp(op, "clear") && !u->id) {
+        batch_reset(batch);
+    } else if (!strcmp(op, "remove") && u->id && u->id <= VAULT_ID_MAX) {
+        batch_remove(batch, u->id);
+    } else if (!strcmp(op, "add") && u->id && u->id <= VAULT_ID_MAX) {
+        if (!batch_add(batch, u->id, ln_limit("BATCH_FILES", BATCH_CAPACITY))) {
+            return UPDATE_INVALID;
+        }
+    } else {
+        return UPDATE_INVALID;
+    }
+    return UPDATE_BATCH_CHANGED;
+}
+
+static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
+    if (u->board || u->id || u->arg || u->flag || *q->username || *q->title ||
+        q->mail_attachments.count) {
+        return UPDATE_INVALID;
+    }
+    if (!strcmp(u->kind, "settings.load")) {
+        if (*q->body) {
+            return UPDATE_INVALID;
+        }
+        q->op = 'V';
+        q->number = 2;
+        return UPDATE_SUBMIT;
+    }
+    int mode = !strcmp(q->body, "BEGINNER")   ? 0
+               : !strcmp(q->body, "STANDARD") ? 1
+               : !strcmp(q->body, "EXPERT")   ? 2
+                                              : -1;
+    if (mode < 0) {
+        return UPDATE_INVALID;
+    }
+    q->op = '}';
+    q->action = 'v';
+    q->number = (uint32_t)mode;
+    u->menu_mode = mode;
+    return UPDATE_SUBMIT;
+}
+
+static UpdateResult prepare_update(Session *s, OperationRequest *q, WebUpdate *u) {
+    const char *kind = u->kind;
+    if (!strcmp(kind, "chat_send") || u->chat_pref) {
+        return chat_update(s, q, u);
+    }
+    if (!strcmp(kind, "admin.disconnect") || !strcmp(kind, "admin.announce") ||
+        !strcmp(kind, "admin.shutdown") || !strcmp(kind, "admin.shutdown_cancel") ||
+        !strcmp(kind, "admin.shutdown_now")) {
+        return admin_update(q, u);
+    }
+    if (!strcmp(kind, "file.upload_cancel") || !strcmp(kind, "mail.upload_cancel")) {
+        if (u->board || !u->id || u->id > VAULT_ID_MAX || u->arg || !u->flag || *q->username ||
+            *q->title || *q->body || q->mail_attachments.count) {
+            return UPDATE_INVALID;
+        }
         q->op = !strcmp(kind, "mail.upload_cancel") ? BOARD_MAIL_TRANSFER : '^';
         q->action = 'C';
-        q->number = id;
-    } else if (chat_pref) {
-        if (board || id || arg || flag || *q->title || *q->username || q->mail_attachments.count)
-            goto finish;
-        q->op = '&';
-        q->action = 'p';
-        if (!strcmp(kind, "chat.receive")) {
-            int on = switch_value(q->body);
-            if (on < 0)
-                goto finish;
-            q->number = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
-            q->body[0] = 0;
-        } else {
-            if (!*q->body || strlen(q->body) > 32 || !text_valid(q->body, 0))
-                goto finish;
-            q->number = !strcmp(kind, "chat.mute") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE;
-        }
-    } else if (!strncmp(kind, "file.batch_", 11)) {
+        q->number = u->id;
+        return UPDATE_SUBMIT;
+    }
+    if (!strncmp(kind, "file.batch_", strlen("file.batch_"))) {
+        return batch_update(s, q, u);
+    }
+    if (!strcmp(kind, "settings.lang") || !strcmp(kind, "settings.pager") ||
+        !strcmp(kind, "settings.dimensions") || !strcmp(kind, "settings.editor") ||
+        !strcmp(kind, "settings.checkmode") || !strcmp(kind, "settings.protocol")) {
         if (!s->core.user) {
-            error = "ERR login required\r\n";
-            goto finish;
+            return UPDATE_LOGIN;
         }
-        if (!board_feature_enabled("vault")) {
-            error = "ERR feature disabled\r\n";
-            goto finish;
+        if (u->board || u->flag || *q->username || *q->title || q->mail_attachments.count ||
+            !local_setting(s, kind, u->id, u->arg, q->body)) {
+            return UPDATE_INVALID;
         }
-        if (board || arg || *q->username || q->mail_attachments.count)
-            goto finish;
-        BatchSelection *batch = &rtbbs(s)->files.batch;
-        const char *op = kind + 11;
-        if (!strcmp(op, "match")) {
-            size_t path = strlen(q->title), pattern = strlen(q->body);
-            if (id || flag || !path || path > 48 || !pattern || pattern > 80 ||
-                strchr(q->title, '|') || strchr(q->body, '|') || !text_valid(q->title, 0) ||
-                !text_valid(q->body, 0))
-                goto finish;
-            memmove(q->body + path + 1, q->body, pattern + 1);
-            memcpy(q->body, q->title, path);
-            q->body[path] = '|';
-            q->op = 'Y';
-            q->action = VAULT_CMD_MATCH;
-            batch_update = WEB_BATCH_MATCH;
-        } else if (!strcmp(op, "copy")) {
-            if (id || !flag || *q->title || !text_valid(q->body, 0) || !batch->count)
-                goto finish;
-            uint32_t next;
-            int copying = batch_copy_begin(batch, q->body, &next);
-            if (copying < 0)
-                goto finish;
-            if (!copying) {
-                update_reply(s, nonce, "BATCH COPY COMPLETE\r\n", 1, 0, 0, 0);
-                error = NULL;
-                goto finish;
-            }
-            q->op = 'Y';
-            q->action = VAULT_CMD_COPY;
-            q->number = next;
-            batch_update = WEB_BATCH_COPY;
-        } else {
-            if (flag || *q->body || *q->title)
-                goto finish;
-            if (!strcmp(op, "clear") && !id)
-                batch_reset(batch);
-            else if (!strcmp(op, "remove") && id && id <= VAULT_ID_MAX)
-                batch_remove(batch, id);
-            else if (!strcmp(op, "add") && id && id <= VAULT_ID_MAX) {
-                if (!batch_add(batch, id, ln_limit("BATCH_FILES", BATCH_CAPACITY)))
-                    goto finish;
-            } else
-                goto finish;
-            update_reply(s, nonce, "BATCH UPDATED\r\n", 1, 0, 0, 0);
-            error = NULL;
-            goto finish;
+        return UPDATE_PREFERENCES;
+    }
+    if (!strcmp(kind, "settings.load") || !strcmp(kind, "settings.menu")) {
+        return settings_update(q, u);
+    }
+    if (!strncmp(kind, "conference.", 11) || !strncmp(kind, "topic.", 6)) {
+        if (u->board || u->flag || *q->title || *q->username || q->mail_attachments.count ||
+            !conference_action(q, kind, u->id, u->arg)) {
+            return UPDATE_INVALID;
         }
-    } else if (!strcmp(kind, "settings.lang") || !strcmp(kind, "settings.pager") ||
-               !strcmp(kind, "settings.dimensions") || !strcmp(kind, "settings.editor") ||
-               !strcmp(kind, "settings.checkmode") || !strcmp(kind, "settings.protocol")) {
-        if (!s->core.user) {
-            error = "ERR login required\r\n";
-            goto finish;
-        }
-        if (board || flag || *q->username || *q->title || q->mail_attachments.count ||
-            !local_setting(s, kind, id, arg, q->body))
-            goto finish;
-        update_reply(s, nonce, "PREFERENCES UPDATED\r\n", 1, 0, 0, 0);
-        error = NULL;
-        goto finish;
-    } else if (!strcmp(kind, "settings.load") || !strcmp(kind, "settings.menu")) {
-        if (board || id || arg || flag || *q->username || *q->title || q->mail_attachments.count)
-            goto finish;
-        if (!strcmp(kind, "settings.load")) {
-            if (*q->body)
-                goto finish;
-            q->op = 'V';
-            q->number = 2;
-        } else {
-            int mode = !strcmp(q->body, "BEGINNER")   ? 0
-                       : !strcmp(q->body, "STANDARD") ? 1
-                       : !strcmp(q->body, "EXPERT")   ? 2
-                                                      : -1;
-            if (mode < 0)
-                goto finish;
-            q->op = '}';
-            q->action = 'v';
-            q->number = (uint32_t)mode;
-            menu_mode = mode;
-        }
-    } else if (!strncmp(kind, "conference.", 11) || !strncmp(kind, "topic.", 6)) {
-        if (board || flag || *q->title || *q->username || q->mail_attachments.count ||
-            !conference_action(q, kind, id, arg))
-            goto finish;
     } else if (strchr(kind, '.')) {
-        if (board || *q->username || q->mail_attachments.count ||
-            !action(q, kind, id, arg, (int)flag))
-            goto finish;
-    } else if (arg || (strcmp(kind, "mail") && *q->username) ||
-               !compose(s, q, kind, board, id, (int)flag))
-        goto finish;
+        if (u->board || *q->username || q->mail_attachments.count ||
+            !form_action(q, kind, u->id, u->arg, (int)u->flag)) {
+            return UPDATE_INVALID;
+        }
+    } else if (u->arg || (strcmp(kind, "mail") && *q->username) ||
+               !compose(s, q, kind, u->board, u->id, (int)u->flag)) {
+        return UPDATE_INVALID;
+    }
+    return UPDATE_SUBMIT;
+}
+
+/** Only an accepted submission owns a nonce or changes pending editor/menu state. */
+static const char *submit_update(Session *s, OperationRequest *q, const WebUpdate *u) {
     if (!s->core.user && q->op != 'P' && q->op != '?') {
-        error = "ERR login required\r\n";
-        goto finish;
+        return "ERR login required\r\n";
     }
     if (q->op == '?' && !sysop_mail_ready(&rtbbs(s)->conversation.sysop_mail, s->core.now)) {
-        error = "ERR try later\r\n";
-        goto finish;
+        return "ERR try later\r\n";
     }
     if (!s->core.board_enabled && (q->op == 'P' || q->op == 'w' || strchr("suZhrY(", q->op))) {
-        error = "ERR no board\r\n";
-        goto finish;
+        return "ERR no board\r\n";
     }
-    if (!strcmp(kind, "settings.save")) {
+    if (!strcmp(u->kind, "settings.save")) {
         q->number = 1;
         session_impl_preferences_request(s, q);
     }
     SessionOperationStatus status = session_submit(s, q);
-    if (status == SESSION_OPERATION_ACCEPTED) {
-        memcpy(s->connection.connector_update_nonce, nonce, 33);
-        s->connection.connector_finish_editor = editing;
-        s->connection.connector_batch_update = batch_update;
-        s->connection.connector_menu_mode = menu_mode;
-        if (q->op == '?')
-            sysop_mail_submitted(&rtbbs(s)->conversation.sysop_mail, 1);
-        error = NULL;
-    } else
-        error = status == SESSION_OPERATION_LOGIN_REQUIRED ? "ERR login required\r\n"
-                                                           : "ERR board busy\r\n";
-finish:
+    if (status != SESSION_OPERATION_ACCEPTED) {
+        return status == SESSION_OPERATION_LOGIN_REQUIRED ? "ERR login required\r\n"
+                                                          : "ERR board busy\r\n";
+    }
+    memcpy(s->connection.connector_update_nonce, u->nonce,
+           sizeof(s->connection.connector_update_nonce));
+    s->connection.connector_finish_editor = u->editing;
+    s->connection.connector_batch_update = u->batch_update;
+    s->connection.connector_menu_mode = u->menu_mode;
+    if (q->op == '?') {
+        sysop_mail_submitted(&rtbbs(s)->conversation.sysop_mail, 1);
+    }
+    return NULL;
+}
+
+/** Local successes reply immediately. Return errors for delivery after request cleanup. */
+static const char *dispatch_update(Session *s, OperationRequest *q, WebUpdate *u) {
+    switch (prepare_update(s, q, u)) {
+    case UPDATE_SUBMIT:
+        return submit_update(s, q, u);
+    case UPDATE_LOGIN:
+        return "ERR login required\r\n";
+    case UPDATE_DISABLED:
+        return "ERR feature disabled\r\n";
+    case UPDATE_LOST:
+        return "CHAT ERROR target\r\n";
+    case UPDATE_BATCH_CHANGED:
+        update_reply(s, u->nonce, "BATCH UPDATED\r\n", 1, 0, 0, 0);
+        return NULL;
+    case UPDATE_COPY_COMPLETE:
+        update_reply(s, u->nonce, "BATCH COPY COMPLETE\r\n", 1, 0, 0, 0);
+        return NULL;
+    case UPDATE_PREFERENCES:
+        update_reply(s, u->nonce, "PREFERENCES UPDATED\r\n", 1, 0, 0, 0);
+        return NULL;
+    case UPDATE_INVALID:
+    default:
+        return "ERR connector update syntax\r\n";
+    }
+}
+
+void session_impl_web_update(Session *s, char *payload) {
+    WebUpdate update = {.menu_mode = -1};
+    char *value[WEB_FIELDS] = {payload};
+    if (!parse_frame(s, value, &update)) {
+        return;
+    }
+    OperationRequest *q = calloc(1, sizeof(*q));
+    if (!q) {
+        update_reply(s, update.nonce, "ERR board busy\r\n", 0, 0, 0, 0);
+        return;
+    }
+    q->board = s->core.board;
+    int valid = decode_update(&update, value, q);
+    const char *error = valid ? dispatch_update(s, q, &update) : "ERR connector update syntax\r\n";
     OPENSSL_cleanse(q, sizeof(*q));
     free(q);
-    if (error)
-        update_reply(s, nonce, error, 0, 0, 0, 0);
+    if (error) {
+        update_reply(s, update.nonce, error, 0, 0, 0, 0);
+    }
 }
 
 int session_impl_web_update_result(Session *s, const OperationResult *r, SessionResultView result) {

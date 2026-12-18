@@ -1,0 +1,227 @@
+/* CONNECTOR UPDATE frames stop at a busy queue. No worker or live account is needed. */
+#include "session_internal.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define NONCE "0123456789abcdef0123456789abcdef"
+#define SYNTAX "ERR connector update syntax\r\n"
+#define BUSY "ERR board busy\r\n"
+#define LOGIN "ERR login required\r\n"
+
+typedef struct {
+    char data[512];
+    unsigned writes;
+} Reply;
+
+static int capture_reply(void *context, const char *text, size_t size) {
+    Reply *reply = context;
+    assert(!reply->writes && size < sizeof(reply->data));
+    memcpy(reply->data, text, size);
+    reply->data[size] = 0;
+    reply->writes++;
+    return 1;
+}
+
+/** Compare the whole envelope and the hex-encoded message, including CRLF. */
+static void check_reply(const Reply *reply, int ok, const char *message) {
+    char expected[sizeof(reply->data)];
+    int header = snprintf(expected, sizeof(expected), "CONNECTOR UPDATE " NONCE " %d 0 0 0 ", ok);
+    assert(header > 0 && (size_t)header + 2 * strlen(message) + 3 <= sizeof(expected));
+    size_t used = (size_t)header;
+    for (const unsigned char *p = (const unsigned char *)message; *p; p++) {
+        snprintf(expected + used, 3, "%02x", (unsigned)*p);
+        used += 2;
+    }
+    memcpy(expected + used, "\r\n", 3);
+    assert(reply->writes == 1 && !strcmp(reply->data, expected));
+}
+
+static void send_update(Session *s, const char *fields, int ok, const char *message) {
+    char payload[1024];
+    int length = snprintf(payload, sizeof(payload), NONCE "|%s", fields);
+    assert(length > 0 && (size_t)length < sizeof(payload));
+    Reply reply = {0};
+    s->connection.io = (SessionIO){.write = capture_reply, .context = &reply};
+    session_impl_web_update(s, payload);
+    s->connection.io = (SessionIO){0};
+    check_reply(&reply, ok, message);
+    assert(s->core.active && s->core.pending);
+    assert(!s->connection.connector_update_nonce[0]);
+    assert(s->connection.connector_menu_mode == -1);
+    assert(!s->connection.connector_finish_editor && !s->connection.connector_batch_update);
+}
+
+static void invalid_frames(Session *s) {
+    static const char *const invalid[] = {
+        "board.seen|0|1",
+        "board.seen|1025|1|0|0||||",
+        "board.seen|0|4294967296|0|0||||",
+        "board.seen|0|1|0|2||||",
+        "board.seen|0|1|0|0|1|||",
+        "board.seen|0|1|0|0||61||",
+        "board.seen|0|1|0|0|||61|",
+        "board.retitle|0|1|0|0||||",
+        "board.retitle|0|1|0|0||||0",
+        "board.retitle|0|1|0|0||||00",
+        "board.retitle|0|1|0|0||||GG",
+        "board.retitle|0|1|0|0||||FF",
+        "board.retitle|0|1|0|0||||610d0a",
+        "board.retitle|0|1|0|0||||c080",
+        "board.retitle|0|1|0|0||||e381",
+        "board.retitle|0|1|0|0||||eda080",
+        "board.retitle|0|1|0|0||||f4908080",
+        "article|1|0|0|0|||41|42",
+        "mail|0|0|0|0|2,2|61|41|420d0a",
+        "mail|0|0|0|0|2,|61|41|420d0a",
+        "admin.level|0|1|0|1||||36",
+        "admin.move|0|1|0|1||||",
+        "admin.group|0|1|101|0||||",
+        "admin.group_move|0|101|1|1||||",
+        "admin.board_group|0|1|2|1||||30",
+        "admin.file_name|0|0|0|0|||617c62|41",
+        "admin.application_set|0|1|0|0|||626164|41",
+        "profile.visibility|0|0|0|0|||62696f|78",
+        "file.rename|0|1|0|0||||",
+        "file.batch_match|0|0|0|0|||617c62|2a",
+        "mail.notify|0|0|0|0||||6f6e",
+        "topic.post|0|2|0|0||||61",
+        "conference.create|0|0|0|0||||61",
+        "settings.menu|0|0|0|0||||42",
+        "settings.unknown|0|0|0|0||||",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        send_update(s, invalid[i], 0, SYNTAX);
+    }
+}
+
+static void confirmation(Session *s) {
+    static const char *const names[] = {
+        "board.withdraw",  "board.draft_delete", "admin.hide",
+        "admin.restore",   "admin.approve",      "admin.reject",
+        "admin.suspend",   "admin.delete_user",  "admin.board_delete_tree",
+        "mail.delete",     "mail.drop",          "file.delete",
+        "file.restore",    "file.upload_cancel", "mail.upload_cancel",
+        "admin.disconnect"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+        for (int confirmed = 0; confirmed <= 1; confirmed++) {
+            char fields[128];
+            int n = snprintf(fields, sizeof(fields), "%s|0|2|0|%d||||", names[i], confirmed);
+            assert(n > 0 && (size_t)n < sizeof(fields));
+            send_update(s, fields, 0, confirmed ? BUSY : SYNTAX);
+        }
+    }
+    send_update(s, "admin.shutdown|0|86400|0|1||||41", 0, BUSY);
+    send_update(s, "admin.shutdown|0|86401|0|1||||41", 0, SYNTAX);
+    send_update(s, "admin.shutdown_now|0|0|0|0||||", 0, SYNTAX);
+    send_update(s, "admin.shutdown_now|0|0|0|1||||", 0, BUSY);
+    send_update(s, "board.seen|0|2|0|1||||", 0, SYNTAX);
+}
+
+static void state_checks(Session *s) {
+    s->connection.door = 1;
+    send_update(s, "board.seen|0|1|0|0||||", 0, "ERR connector busy\r\n");
+    s->connection.door = 0;
+    s->core.user = 0;
+    send_update(s, "file.batch_add|0|3|0|0||||", 0, LOGIN);
+    send_update(s, "settings.pager|0|0|0|0||||4f4e", 0, LOGIN);
+    send_update(s, "mail.delete|0|1|0|1||||", 0, LOGIN);
+    assert(!rtbbs(s)->presentation.pager_enabled && !rtbbs(s)->files.batch.count);
+    s->core.user = 4;
+    s->core.board_enabled = 0;
+    send_update(s, "board.seen|0|1|0|0||||", 0, "ERR no board\r\n");
+    send_update(s, "mail.delete|0|1|0|1||||", 0, BUSY);
+    s->core.board_enabled = 1;
+    send_update(s, "settings.pager|0|0|0|0||||4f4e", 1, "PREFERENCES UPDATED\r\n");
+    send_update(s, "settings.pager|0|0|0|0||||78", 0, SYNTAX);
+    assert(rtbbs(s)->presentation.pager_enabled);
+    send_update(s, "settings.menu|0|0|0|0||||455850455254", 0, BUSY);
+    assert(!rtbbs(s)->presentation.menu_mode);
+    send_update(s, "file.batch_add|0|3|0|0||||", 1, "BATCH UPDATED\r\n");
+    assert(rtbbs(s)->files.batch.count == 1 && rtbbs(s)->files.batch.ids[0] == 3);
+    send_update(s, "file.batch_clear|0|0|0|1||||", 0, SYNTAX);
+    assert(rtbbs(s)->files.batch.count == 1);
+    send_update(s, "file.batch_clear|0|0|0|0||||", 1, "BATCH UPDATED\r\n");
+    assert(!rtbbs(s)->files.batch.count);
+    rtbbs(s)->conversation.chatting = 1;
+    rtbbs(s)->conversation.talk_lost = 1;
+    send_update(s, "chat_send|0|0|0|0||||61", 0, "CHAT ERROR target\r\n");
+    rtbbs(s)->conversation.talk_lost = 0;
+    send_update(s, "chat_send|0|0|0|0||||61", 0, BUSY);
+    rtbbs(s)->conversation.chatting = 0;
+}
+
+/** Keep the menu unchanged on rejection and consume each completion only once. */
+static void menu_completion(Session *s) {
+    OperationResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    for (int success = 0; success <= 1; success++) {
+        Reply reply = {0};
+        s->connection.io = (SessionIO){.context = &reply, .write = capture_reply};
+        s->connection.connector_menu_mode = 2;
+        strcpy(s->connection.connector_update_nonce, NONCE);
+        SessionResultView view = {.status = success ? SESSION_RESULT_OK : SESSION_RESULT_FAILED};
+        assert(session_impl_web_update_result(s, result, view));
+        assert(s->connection.connector_menu_mode == -1 && !s->connection.connector_update_nonce[0]);
+        assert(rtbbs(s)->presentation.menu_mode == (success ? 2 : 0));
+        assert(!session_impl_web_update_result(s, result, view));
+        check_reply(&reply, success, "");
+        s->connection.io = (SessionIO){0};
+    }
+    free(result);
+}
+
+static void accepted_frames(Session *s) {
+    static const char *const fields[] = {
+        "admin.move|0|1|2|1||||",
+        "admin.level|0|1|0|1||||35",
+        "admin.application_set|0|1|0|0|||66726f6d626273|41",
+        "admin.application_set|0|1|0|0|||68616e646c65|41",
+        "admin.file_name|0|0|0|0|||646f6373|41",
+        "admin.file_sigop|0|0|0|1|||646f6373|31",
+        "admin.board_group|0|1|2|1||||33",
+        "board.retitle|0|1|0|0||||e38182",
+        "board.draft_delete|0|4294967295|0|1||||",
+        "mail.draft_delete|0|4294967295|0|1||||",
+        "mail.notify|0|0|0|0||||4f4646",
+        "file.batch_match|0|0|0|0|||646f6373|2a",
+        "profile.visibility|0|0|0|0|||62696f|50524956415445",
+        "topic.post|0|0|0|0||||61",
+        "conference.post|0|1|0|0||||61",
+        "article|1|0|0|0|||41|420d0a",
+        "mail|0|0|0|0|1,2|61|41|420d0a",
+        "chat.receive|0|0|0|0||||4f4e",
+        "chat.mute|0|0|0|0||||61",
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); i++) {
+        send_update(s, fields[i], 0, BUSY);
+    }
+}
+
+void web_update_test(void) {
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *ui = calloc(1, sizeof(*ui));
+    if (!s || !ui) {
+        abort();
+    }
+    s->ui_binding.state = ui;
+    s->connection.connector_menu_mode = -1;
+    s->core.active = 1;
+    s->core.pending = 1;
+    s->core.user = 4;
+    s->core.board_enabled = 1;
+    s->core.board = 2;
+    invalid_frames(s);
+    accepted_frames(s);
+    confirmation(s);
+    state_checks(s);
+    menu_completion(s);
+    char malformed[] = "wrong|board.seen|0|1|0|0||||";
+    session_impl_web_update(s, malformed);
+    assert(!s->core.active && s->core.closing);
+    free(ui);
+    free(s);
+}
