@@ -159,6 +159,10 @@ class TransferRelay:
                 )
             except BlockingIOError:
                 continue
+            except ConnectionResetError as error:
+                if fd != self.input:
+                    raise
+                raise TransferFailure('Peer disconnected') from error
             if fd == co:
                 if not data:
                     self.eof = True
@@ -174,6 +178,10 @@ class TransferRelay:
                 n = os.write(fd, buffer)
             except BlockingIOError:
                 continue
+            except ConnectionResetError as error:
+                if fd != self.output:
+                    raise
+                raise TransferFailure('Peer disconnected') from error
             except BrokenPipeError:
                 if fd == ci:
                     buffer.clear()
