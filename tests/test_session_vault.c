@@ -1,0 +1,176 @@
+/* Inspect RTBBS vault requests before the busy session rejects submission. */
+#include "session_internal.h"
+#include "vault_commands.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int op;
+    int action;
+    int structured;
+    uint32_t number;
+    char title[BOARD_TITLE + 1];
+    char body[1024];
+    unsigned prompts;
+} VaultTrace;
+
+static int write_text(void *context, const char *text, size_t length) {
+    (void)context;
+    (void)text;
+    (void)length;
+    return 1;
+}
+
+static void emit(Session *s, const char *text) {
+    session_impl_queue_text(s, text);
+}
+
+static void prompt(Session *s) {
+    VaultTrace *trace = s->connection.io.context;
+    trace->prompts++;
+}
+
+static void capture(Session *s, OperationRequest *q) {
+    VaultTrace *trace = s->connection.io.context;
+    assert(!trace->op);
+    trace->op = q->op;
+    trace->action = q->action;
+    trace->structured = s->core.structured;
+    trace->number = q->number;
+    assert(strlen(q->body) < sizeof(trace->body) && strlen(q->title) < sizeof(trace->title));
+    strcpy(trace->title, q->title);
+    strcpy(trace->body, q->body);
+}
+
+static VaultTrace enter(Session *s, const char *text, int handled) {
+    VaultTrace trace = {0};
+    char line[1200];
+    assert(strlen(text) < sizeof(line));
+    strcpy(line, text);
+    s->connection.io.context = &trace;
+    assert(session_impl_vault_command(s, line) == handled);
+    assert(!s->core.structured && !s->core.pending && !strcmp(text, line));
+    s->connection.io.context = NULL;
+    return trace;
+}
+
+static void queries(Session *s) {
+    rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!enter(s, "FILE", 0).op && !enter(s, "FILESTATS 1", 0).op);
+    assert(!enter(s, "FILESEARCHFROM", 0).op && !enter(s, "FILESX", 0).op);
+    assert(!enter(s, "FILES ", 1).op && !enter(s, "FILE 0", 1).op);
+    assert(!enter(s, "FILEAUDIT 2147483647", 1).op);
+    VaultTrace trace = enter(s, "FILES", 1);
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_LIST && !trace.number && trace.structured);
+    assert(enter(s, "FILE 2147483646", 1).action == VAULT_CMD_INFO);
+    assert(enter(s, "FILEAUDIT", 1).action == VAULT_CMD_AUDIT);
+    assert(enter(s, "FILEBOARDS 5", 1).action == VAULT_CMD_BOARDS);
+    assert(enter(s, "FILECATEGORIES", 1).action == VAULT_CMD_CATEGORIES);
+    assert(!enter(s, "FILEBOARDS 5 ", 1).op);
+    trace = enter(s, "FILESEARCHFROM 3  Keyword", 1);
+    assert(trace.action == VAULT_CMD_SEARCH && trace.number == 3 &&
+           !strcmp(trace.body, " Keyword"));
+    trace = enter(s, "FILESINFROM 4 Archive", 1);
+    assert(trace.action == VAULT_CMD_IN && trace.number == 4 && !strcmp(trace.title, "Archive"));
+    trace = enter(s, "FILENEWSFROM 9 2026-12-18", 1);
+    assert(trace.action == VAULT_CMD_NEWS && trace.number == 9 &&
+           !strcmp(trace.body, "2026-12-18"));
+    assert(!enter(s, "FILENEWSFROM 9 ", 1).op && !enter(s, "FILESEARCH Bad\tText", 1).op);
+    s->connection.legacy_connector = 1;
+    assert(!enter(s, "FILES 5", 1).structured);
+    s->connection.legacy_connector = 0;
+    s->core.board_enabled = 0;
+    assert(!enter(s, "FILES", 1).op && !enter(s, "FILEDELETE 3 CONFIRM", 1).op);
+    s->core.board_enabled = 1;
+}
+
+static void changes(Session *s) {
+    assert(!enter(s, "FILEDELETE 3", 1).op && !enter(s, "FILEDELETE 3 CONFIRM ", 1).op);
+    assert(!enter(s, "FILEHIDE 3  CONFIRM", 1).op && !enter(s, "FILERESTORE 3 confirm", 1).op);
+    VaultTrace trace = enter(s, "FILEDELETE 3 CONFIRM", 1);
+    assert(trace.action == VAULT_CMD_DELETE && !trace.structured && trace.number == 3);
+    assert(enter(s, "FILEHIDE 3 CONFIRM", 1).action == VAULT_CMD_HIDE);
+    assert(enter(s, "FILERESTORE 3 CONFIRM", 1).action == VAULT_CMD_RESTORE);
+    trace = enter(s, "FILECATEGORY 7 New Group", 1);
+    assert(trace.action == VAULT_CMD_CATEGORY && !strcmp(trace.title, "New Group"));
+    assert(!enter(s, "FILECATEGORY 7", 1).op);
+    trace = enter(s, "FILEDESC 7", 1);
+    assert(trace.action == VAULT_CMD_DESCRIPTION && !*trace.body);
+    assert(!enter(s, "FILEDESC 7X", 1).op);
+    char line[260] = "FILEDESC 7 ";
+    size_t start = strlen(line);
+    memset(line + start, 'a', 241);
+    assert(!enter(s, line, 1).op);
+    line[start + 240] = 0;
+    assert(strlen(enter(s, line, 1).body) == 240);
+    rtbbs(s)->presentation.ui.enabled = 0;
+}
+
+static void receipts(Session *s) {
+    BoardResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    VaultTrace trace = {0};
+    s->connection.io.context = &trace;
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    result->feedback.batch_match = 1;
+    result->feedback.count = 2;
+    result->feedback.ids[0] = 7;
+    result->feedback.ids[1] = 9;
+    assert(session_impl_vault_edit_result(s, result, 0));
+    result->feedback.batch_match = 0;
+    uint32_t next = 0;
+    assert(batch_copy_begin(batch, "dest", &next) == 1 && next == 7);
+    assert(!session_impl_batch_copy_result(s, result, 0));
+    rtbbs(s)->files.batch_copying = 1;
+    assert(session_impl_batch_copy_result(s, result, 0));
+    assert(!batch->copied[0] && !rtbbs(s)->files.batch_copying && trace.prompts == 2);
+    assert(batch_copy_begin(batch, "dest", &next) == 1 && next == 7);
+    rtbbs(s)->files.batch_copying = 1;
+    result->feedback.file_copied = 1;
+    assert(session_impl_batch_copy_result(s, result, 0));
+    assert(trace.action == VAULT_CMD_COPY && trace.number == 9 && !strcmp(trace.body, "dest"));
+    assert(batch->copied[0] && !batch->copied[1] && trace.prompts == 2);
+    assert(session_impl_batch_copy_result(s, result, 0));
+    assert(batch->copied[1] && !rtbbs(s)->files.batch_copying && trace.prompts == 3);
+    result->feedback.file_copied = 0;
+    result->feedback.file_guide = 1;
+    strcpy(result->draft_title, "Title");
+    strcpy(result->draft_body, "Guide");
+    assert(session_impl_vault_edit_result(s, result, 0));
+    SessionEditor *editor = &rtbbs(s)->editor;
+    assert(editor->editing && editor->draft.action == VAULT_CMD_BOARDGUIDE &&
+           editor->editor_at == 1);
+    assert(!strcmp(editor->draft.body, "Guide") && !strcmp(editor->draft.title, "Title"));
+    result->feedback.file_guide = 0;
+    assert(!session_impl_vault_edit_result(s, result, 0) && editor->editing);
+    result->feedback.file_updated = 1;
+    assert(!session_impl_vault_edit_result(s, result, 0));
+    assert(!editor->editing && !*editor->draft.body && trace.prompts == 4);
+    s->connection.io.context = NULL;
+    free(result);
+}
+
+void session_vault_test(void) {
+    static const SessionUiAdapter observer = {
+        .name = "rtbbs", .prepare_request = capture, .emit = emit, .prompt = prompt};
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *state = calloc(1, sizeof(*state));
+    if (!s || !state) {
+        abort();
+    }
+    s->ui_binding.state = state;
+    s->ui_binding.active = &observer;
+    s->connection.io.write = write_text;
+    s->core.active = 1;
+    s->core.user = 3;
+    s->core.board_enabled = 1;
+    s->core.wake = 1;
+    queries(s);
+    changes(s);
+    receipts(s);
+    free(state);
+    free(s);
+}
