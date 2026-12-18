@@ -211,6 +211,12 @@ int session_impl_audit_arguments(const char *args, BoardRequest *q);
 void session_impl_audit_command(const Ui *ui, uint32_t cursor, char *out, size_t size);
 int session_impl_safe_text(const char *p);
 int session_impl_find_arguments(const char *arg, BoardRequest *q);
+/**
+ * @brief Route RTBBS extended commands in their original priority order.
+ * @param s Session owning navigation, transfer and pending request state.
+ * @param line Borrowed NUL-terminated input, unchanged on return.
+ * @return 1 for a handled command including a rejection, 0 to continue dispatch.
+ */
 int session_impl_extended_command(Session *s, char *line);
 int session_impl_classic_input(Session *s, const char *line);
 int session_impl_classic_commands(Session *s, const char *line);
