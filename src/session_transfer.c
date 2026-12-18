@@ -242,211 +242,212 @@ static void batch_command(Session *s, const char *line) {
     }
 }
 
+enum {
+    TRANSFER_NAME_MAX = 80,
+    TRANSFER_DESCRIPTION_MAX = 240,
+    TRANSFER_PATH_TEXT_MAX = BATCH_PATH_MAX + 1 + TRANSFER_DESCRIPTION_MAX,
+    TRANSFER_MAIL_TEXT_MAX = 512
+};
+_Static_assert(sizeof(((SessionConnection *)0)->zmodem_text) > TRANSFER_MAIL_TEXT_MAX,
+               "transfer argument must fit with terminator");
+
+typedef struct {
+    const char *name;
+    TransferMode mode;
+    int requires_space;
+} TransferCommand;
+
+static const TransferCommand direct_commands[] = {
+    {"ZMAILRESUME", MAIL_RESUME, 0},         {"ZMAILUPLOAD", MAIL_UPLOAD, 0},
+    {"ZMAILDOWNLOAD", MAIL_DOWNLOAD, 1},     {"ZUPLOADBATCHRESUME", VAULT_RESUME_BATCH, 0},
+    {"ZUPLOADBATCH", VAULT_UPLOAD_BATCH, 0}, {"ZRESUME", VAULT_RESUME, 0},
+    {"ZUPLOADIN", VAULT_UPLOAD_IN, 1},       {"ZUPLOAD", VAULT_UPLOAD, 0},
+    {"ZDOWNLOAD", VAULT_DOWNLOAD, 1},
+};
+
+static const TransferCommand mail_batch_commands[] = {
+    {"ZMAILUPLOADBATCH", MAIL_UPLOAD_BATCH, 0},
+    {"ZMAILRESUMEBATCH", MAIL_RESUME_BATCH, 0},
+};
+
+/** Preserve a missing argument as NULL. A trailing space supplies an explicit empty argument. */
+static const TransferCommand *find_transfer(const TransferCommand *commands, size_t count,
+                                            const char *line, const char **argument) {
+    const char *space = strchr(line, ' ');
+    size_t length = space ? (size_t)(space - line) : strlen(line);
+    for (size_t i = 0; i < count; i++) {
+        if (!space && commands[i].requires_space) {
+            continue;
+        }
+        if (strlen(commands[i].name) == length && !memcmp(line, commands[i].name, length)) {
+            *argument = space ? space + 1 : NULL;
+            return &commands[i];
+        }
+    }
+    return NULL;
+}
+
+static int download_argument(const char *argument, uint32_t *id, const char **name) {
+    const char *tail;
+    if (!session_impl_number_arg(argument, id, &tail) || *id > VAULT_ID_MAX ||
+        (*tail && *tail != ' ')) {
+        return 0;
+    }
+    *name = *tail ? tail + 1 : "";
+    return 1;
+}
+
+/** Only ZUPLOADIN imposes a separate description limit. Resume and batch commands
+ * bound the path and the combined argument, including the optional separator. */
+static int vault_argument(const char *text, TransferMode mode) {
+    size_t path = strcspn(text, "|");
+    if (!path || path > BATCH_PATH_MAX) {
+        return 0;
+    }
+    return mode != VAULT_UPLOAD_IN || !text[path] ||
+           strlen(text + path + 1) <= TRANSFER_DESCRIPTION_MAX;
+}
+
+typedef struct {
+    const char *text;
+    uint32_t id;
+    int mail;
+} TransferArguments;
+
+/** Borrow the argument or current vault path only until start_command copies it. */
+static int parse_arguments(const Session *s, TransferMode mode, const char *argument,
+                           TransferArguments *out) {
+    const char *text = argument ? argument : "";
+    size_t limit = TRANSFER_NAME_MAX;
+    uint32_t id = 0;
+    int mail = 0;
+    switch (mode) {
+    case VAULT_DOWNLOAD:
+    case MAIL_DOWNLOAD:
+        if (!download_argument(text, &id, &text)) {
+            return 0;
+        }
+        mail = mode == MAIL_DOWNLOAD;
+        limit = mail ? TRANSFER_MAIL_TEXT_MAX : TRANSFER_NAME_MAX;
+        break;
+    case VAULT_UPLOAD_IN:
+    case VAULT_UPLOAD_BATCH:
+    case VAULT_RESUME:
+    case VAULT_RESUME_BATCH:
+        if (!argument) {
+            text = mode == VAULT_UPLOAD_BATCH ? "-"
+                                              : vault_navigation_path(&rtbbs_const(s)->files.vault);
+        }
+        if (!vault_argument(text, mode)) {
+            return 0;
+        }
+        limit = TRANSFER_PATH_TEXT_MAX;
+        break;
+    case MAIL_UPLOAD:
+    case MAIL_RESUME:
+        mail = 1;
+        limit = TRANSFER_MAIL_TEXT_MAX;
+        break;
+    case MAIL_UPLOAD_BATCH:
+    case MAIL_RESUME_BATCH:
+        mail = 1;
+        break;
+    case VAULT_UPLOAD:
+        break;
+    default:
+        return 0;
+    }
+    if (strlen(text) > limit || !session_impl_safe_text(text)) {
+        return 0;
+    }
+    *out = (TransferArguments){.text = text, .id = id, .mail = mail};
+    return 1;
+}
+
+static void start_command(Session *s, TransferMode mode, const char *argument) {
+    if (!s->core.user) {
+        session_impl_emit(s, "ERR login required\r\n");
+        return;
+    }
+    if (!transfer_available(s)) {
+        return;
+    }
+    TransferArguments args;
+    if (!parse_arguments(s, mode, argument, &args)) {
+        int mail_batch = mode == MAIL_UPLOAD_BATCH || mode == MAIL_RESUME_BATCH;
+        session_impl_emit(s, mail_batch ? "ERR command\r\n" : "ERR vault syntax\r\n");
+        return;
+    }
+    s->connection.zmodem_protocol = 0;
+    strcpy(s->connection.zmodem_text, args.text);
+    submit_start(s, mode, args.id, args.mail);
+}
+
+static void binary_command(Session *s) {
+    if (!s->connection.binary_allowed) {
+        session_impl_emit(s, "ERR binary negotiation\r\n");
+        return;
+    }
+    if (!s->core.board_enabled || !s->core.user) {
+        session_impl_emit(s, "ERR login required\r\n");
+        return;
+    }
+    BoardRequest request = {0};
+    request.op = '@';
+    session_impl_submit(s, &request);
+}
+
+static int raw_command(Session *s, const char *line) {
+    int mail = !strncmp(line, "MFILE", 5);
+    if (!mail && !transfer_line_command(line)) {
+        return 0;
+    }
+    if (!mail && !s->core.board_enabled) {
+        session_impl_emit(s, "ERR no board\r\n");
+        return 1;
+    }
+    if (rtbbs(s)->presentation.ui.enabled) {
+        session_impl_emit(s, "ERR vault client\r\n");
+        return 1;
+    }
+    BoardRequest request = {0};
+    request.op = mail ? BOARD_MAIL_TRANSFER : '$';
+    snprintf(request.body, sizeof(request.body), "%s", mail ? line + 1 : line);
+    session_impl_submit(s, &request);
+    return 1;
+}
+
 int session_impl_transfer_command(Session *s, char *line) {
     if (!strcmp(line, "BATCH") || !strncmp(line, "BATCH ", 6)) {
         batch_command(s, line);
         return 1;
     }
-    if (!strcmp(line, "ZMAILRESUME") || !strncmp(line, "ZMAILRESUME ", 12) ||
-        !strcmp(line, "ZMAILUPLOAD") || !strncmp(line, "ZMAILUPLOAD ", 12) ||
-        !strncmp(line, "ZMAILDOWNLOAD ", 14)) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
+    if (*line == 'Z') {
+        const char *argument;
+        const TransferCommand *command = find_transfer(
+            direct_commands, sizeof(direct_commands) / sizeof(*direct_commands), line, &argument);
+        if (command) {
+            start_command(s, command->mode, argument);
             return 1;
         }
-        if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
-            session_rtbbs_transfer_unavailable(s);
-            return 1;
-        }
-        const char *arg = "", *tail;
-        uint32_t id = 0;
-        int resume = !strncmp(line, "ZMAILRESUME", 11);
-        int receive = resume || !strncmp(line, "ZMAILUPLOAD", 11);
-        if (receive)
-            arg = line[11] ? line + 12 : "";
-        else {
-            if (!session_impl_number_arg(line + 14, &id, &tail) || id > VAULT_ID_MAX ||
-                (*tail && *tail != ' ')) {
-                session_impl_emit(s, "ERR vault syntax\r\n");
-                return 1;
-            }
-            arg = *tail ? tail + 1 : "";
-        }
-        if (strlen(arg) > 512 || (*arg && !session_impl_safe_text(arg))) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        s->connection.zmodem_protocol = 0;
-        s->connection.zmodem_receive = resume ? 8 : receive ? 4 : 5;
-        s->connection.zmodem_id = id;
-        strcpy(s->connection.zmodem_text, arg);
-        s->connection.zmodem_start = 1;
-        BoardRequest q = {0};
-        q.op = '@';
-        q.action = 1;
-        session_impl_submit(s, &q);
-        if (!s->core.pending)
-            s->connection.zmodem_start = 0;
-        return 1;
-    }
-    if (!strncmp(line, "ZUPLOADBATCHRESUME ", 19) || !strcmp(line, "ZUPLOADBATCHRESUME") ||
-        !strncmp(line, "ZUPLOADBATCH ", 13) || !strcmp(line, "ZUPLOADBATCH") ||
-        !strncmp(line, "ZRESUME ", 8) || !strcmp(line, "ZRESUME")) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
-            session_rtbbs_transfer_unavailable(s);
-            return 1;
-        }
-        int batch_resume = !strncmp(line, "ZUPLOADBATCHRESUME", 18);
-        int resume = !strncmp(line, "ZRESUME", 7);
-        size_t prefix = batch_resume ? 18 : resume ? 7 : 12;
-        const char *arg =
-            line[prefix]
-                ? line + prefix + 1
-                : ((resume || batch_resume) ? vault_navigation_path(&rtbbs(s)->files.vault) : "-");
-        size_t n = strcspn(arg, "|");
-        if (!n || n > 48 || strlen(arg) > 289 || !session_impl_safe_text(arg)) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        s->connection.zmodem_protocol = 0;
-        s->connection.zmodem_receive = batch_resume ? 9 : resume ? 7 : 6;
-        s->connection.zmodem_id = 0;
-        strcpy(s->connection.zmodem_text, arg);
-        s->connection.zmodem_start = 1;
-        BoardRequest q = {0};
-        q.op = '@';
-        session_impl_submit(s, &q);
-        if (!s->core.pending)
-            s->connection.zmodem_start = 0;
-        return 1;
-    }
-    if (!strncmp(line, "ZUPLOADIN ", 10) || !strcmp(line, "ZUPLOAD") ||
-        !strncmp(line, "ZUPLOAD ", 8) || !strncmp(line, "ZDOWNLOAD ", 10)) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
-            session_rtbbs_transfer_unavailable(s);
-            return 1;
-        }
-        const char *arg = "";
-        uint32_t id = 0;
-        int receive = !strncmp(line, "ZUPLOAD", 7);
-        if (!strncmp(line, "ZUPLOADIN ", 10)) {
-            receive = 3;
-            arg = line + 10;
-            size_t n = strcspn(arg, "|");
-            if (!n || n > 48 || (arg[n] && strlen(arg + n + 1) > 240)) {
-                session_impl_emit(s, "ERR vault syntax\r\n");
-                return 1;
-            }
-        } else if (receive)
-            arg = line[7] ? line + 8 : "";
-        else {
-            const char *tail;
-            if (!session_impl_number_arg(line + 10, &id, &tail) || id > VAULT_ID_MAX ||
-                (*tail && *tail != ' ')) {
-                session_impl_emit(s, "ERR vault syntax\r\n");
-                return 1;
-            }
-            arg = *tail ? tail + 1 : "";
-        }
-        if (strlen(arg) > (receive == 3 ? 289u : 80u) || (*arg && !session_impl_safe_text(arg))) {
-            session_impl_emit(s, "ERR vault syntax\r\n");
-            return 1;
-        }
-        s->connection.zmodem_protocol = 0;
-        s->connection.zmodem_receive = receive;
-        s->connection.zmodem_id = id;
-        strcpy(s->connection.zmodem_text, arg);
-        s->connection.zmodem_start = 1;
-        BoardRequest q = {0};
-        q.op = '@';
-        session_impl_submit(s, &q);
-        if (!s->core.pending)
-            s->connection.zmodem_start = 0;
-        return 1;
     }
     if (!strcmp(line, "TRANSFER BINARY")) {
-        if (!s->connection.binary_allowed) {
-            session_impl_emit(s, "ERR binary negotiation\r\n");
-            return 1;
-        }
-        if (!s->core.board_enabled || !s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = '@';
-        session_impl_submit(s, &q);
+        binary_command(s);
         return 1;
     }
-    if (!strncmp(line, "MFILE", 5)) {
-        if (rtbbs(s)->presentation.ui.enabled) {
-            session_impl_emit(s, "ERR vault client\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = BOARD_MAIL_TRANSFER;
-        snprintf(q.body, sizeof(q.body), "%s", line + 1);
-        session_impl_submit(s, &q);
-        return 1;
-    }
-    if (transfer_line_command(line)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        if (rtbbs(s)->presentation.ui.enabled) {
-            session_impl_emit(s, "ERR vault client\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = '$';
-        snprintf(q.body, sizeof(q.body), "%s", line);
-        session_impl_submit(s, &q);
-        return 1;
-    }
-
-    return 0;
+    return raw_command(s, line);
 }
 
 int session_impl_mail_batch_command(Session *s, char *line) {
-    if (!strcmp(line, "ZMAILUPLOADBATCH") || !strncmp(line, "ZMAILUPLOADBATCH ", 17) ||
-        !strcmp(line, "ZMAILRESUMEBATCH") || !strncmp(line, "ZMAILRESUMEBATCH ", 17)) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        if (!s->connection.zmodem_available || !s->connection.binary_allowed) {
-            session_rtbbs_transfer_unavailable(s);
-            return 1;
-        }
-        const char *description = line[16] ? line + 17 : "";
-        if (strlen(description) > 80 || (*description && !session_impl_safe_text(description))) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        s->connection.zmodem_protocol = 0;
-        s->connection.zmodem_receive = line[5] == 'R' ? 12 : 11;
-        s->connection.zmodem_id = 0;
-        snprintf(s->connection.zmodem_text, sizeof(s->connection.zmodem_text), "%s", description);
-        s->connection.zmodem_start = 1;
-        BoardRequest q = {0};
-        q.op = '@';
-        q.action = 1;
-        session_impl_submit(s, &q);
-        if (!s->core.pending)
-            s->connection.zmodem_start = 0;
-        return 1;
+    const char *argument;
+    const TransferCommand *command =
+        find_transfer(mail_batch_commands,
+                      sizeof(mail_batch_commands) / sizeof(*mail_batch_commands), line, &argument);
+    if (!command) {
+        return 0;
     }
-
-    return 0;
+    start_command(s, command->mode, argument);
+    return 1;
 }
 
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now) {
@@ -456,7 +457,7 @@ int session_impl_mail_batch_result(Session *s, const BoardResult *completion, ui
         memcpy(ids.ids, completion->feedback.ids, sizeof(ids.ids));
         if (ids.count &&
             batch_format_ids(&ids, s->connection.zmodem_text, sizeof(s->connection.zmodem_text))) {
-            s->connection.zmodem_receive = 10;
+            s->connection.zmodem_receive = MAIL_SEND_BATCH;
             s->connection.zmodem_protocol = rtbbs(s)->mail_state.mail_batch_protocol;
             s->connection.zmodem_id = 0;
             s->connection.zmodem_start = 1;
@@ -477,8 +478,9 @@ int session_impl_transfer_result(Session *s, const BoardResult *completion, uint
         s->connection.zmodem_start = 0;
         if (completion->binary_enter) {
             int mode = s->connection.zmodem_receive;
-            int uploading = mode == 6 || mode == 9 || mode == 11 || mode == 12;
-            int downloading = mode == 2 || mode == 10;
+            int uploading = mode == VAULT_UPLOAD_BATCH || mode == VAULT_RESUME_BATCH ||
+                            mode == MAIL_UPLOAD_BATCH || mode == MAIL_RESUME_BATCH;
+            int downloading = mode == VAULT_SEND_BATCH || mode == MAIL_SEND_BATCH;
             int other = s->connection.zmodem_protocol != 0;
             DisplayScreen screen = other         ? DISPLAY_TRANSFER_READY
                                    : uploading   ? DISPLAY_TRANSFER_BATCH_RECEIVE_READY

@@ -148,7 +148,19 @@ void session_rtbbs_submit_scan(Session *, BoardRequest *);
 void session_rtbbs_scan_end(Session *);
 void session_impl_check_page(Session *s);
 void session_impl_profile_continue(Session *s);
+/**
+ * @brief Handle batch, direct transfer or RAW file input in the RTBBS command chain.
+ * @param s Session owning the selection, transfer settings and pending operation.
+ * @param line Borrowed NUL-terminated input, unchanged on return.
+ * @return 1 for a handled command including a rejection, 0 to continue dispatch.
+ */
 int session_impl_transfer_command(Session *s, char *line);
+/**
+ * @brief Handle mail batch uploads at their later position in the command chain.
+ * @param s Session receiving the validated transfer settings.
+ * @param line Borrowed NUL-terminated input, unchanged on return.
+ * @return 1 for a handled command including a rejection, 0 for other input.
+ */
 int session_impl_mail_batch_command(Session *s, char *line);
 int session_impl_mail_batch_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_transfer_result(Session *s, const BoardResult *completion, uint64_t now);
