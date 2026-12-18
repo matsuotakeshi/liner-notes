@@ -81,6 +81,7 @@ test: test-userlog test-chat runtime vaultctl test-adapters test-vault-core test
 	$(PYTHON) tests/test_binary_transfer.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_vault_worker.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_transfer_workflows.py
+	$(PYTHON) tests/test_zmodem_relay.py
 	$(PYTHON) tests/test_zmodem_workflows.py
 	$(PYTHON) tests/test_zmodem_recovery.py
 	$(PYTHON) tests/test_chat.py ./runtime
