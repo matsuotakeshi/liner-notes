@@ -92,6 +92,29 @@ static void commands(Session *s) {
     assert(say.action == 'S' && !strcmp(say.body, "/LEAVE"));
 }
 
+static void target_result(Session *s, uint64_t generation, int accepted) {
+    BoardResult *result = calloc(1, sizeof(*result));
+    if (!result) {
+        abort();
+    }
+    ChatTrace trace = {0};
+    s->connection.io.context = &trace;
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    result->chat_action = 'T';
+    result->chat_target = 23;
+    result->chat_generation = generation;
+    chat->chat_pending = 1;
+    assert(session_impl_chat_result(s, result, 1000));
+    assert(!chat->chat_pending && !session_impl_chat_result(s, result, 1000));
+    if (accepted) {
+        assert(!chat->talk_lost && chat->talk_target == 23 && chat->talk_generation == generation);
+    } else {
+        assert(chat->talk_lost && !chat->talk_target);
+    }
+    s->connection.io.context = NULL;
+    free(result);
+}
+
 static void private_targets(Session *s) {
     ChatPreferences settings = {0};
     assert(chat_register(21, 1, "first", "First", notify, NULL, &settings));
@@ -107,9 +130,9 @@ static void private_targets(Session *s) {
     assert(enter(s, "W").action == 'O' && chat->talk_select);
     assert(!enter(s, "invalid").action && chat->talk_select);
     assert(enter(s, "23").action == 'T' && !chat->talk_select);
-    chat->talk_lost = 0;
-    chat->reply_target = chat->talk_target = 23;
-    chat->reply_generation = chat->talk_generation = generation;
+    target_result(s, generation, 1);
+    chat->reply_target = 23;
+    chat->reply_generation = generation;
     chat_disconnect(23);
     assert(chat_register(23, 3, "third", "Third", notify, NULL, &settings));
     assert(chat_target_generation(21, 23) != generation);
@@ -118,6 +141,9 @@ static void private_targets(Session *s) {
     assert(chat_private_scoped(21, 23, generation, trace.body, 1000) == -2);
     assert(enter(s, "/REPLY").generation == generation);
     assert(!enter(s, "//").action && chat->chatting && !chat->talk_target);
+    target_result(s, generation, 0);
+    assert(!enter(s, "Private").action);
+    assert(!enter(s, "/END").action);
     assert(enter(s, "Public").action == 'S');
     chat->outside_talk = 1;
     assert(!enter(s, "Private").action);
