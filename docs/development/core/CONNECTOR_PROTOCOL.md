@@ -1,7 +1,6 @@
 # Connector protocol boundary (LN-23/24)
 
-This unreleased refactor builds on connector buffer/binary Core and extracts the
-remaining negotiated-line adapter from Session. The Web connector now also
+Session routes negotiated lines through the RTBBS connector adapter. The Web connector
 negotiates `core_views: 1` for typed reads. Older peers continue using the
 legacy RAW view requests.
 
@@ -64,13 +63,15 @@ write side effect. Older runtimes omit the capability and the Web entry stays hi
 
 ## Responsibilities and lifetime
 
-- `connector_protocol.h/.c` recognizes OPEN/SYNC/LITERAL/BLOCK/LINKBLOCK/DATA/TRANSFER
+- `connector_protocol.h/.c` recognizes OPEN/SYNC/LITERAL/BLOCK/LINKBLOCK/DATA/TRANSFER/VIEW/UPDATE
   envelopes, decodes LINK requests into `LinkWireRequest`, and serializes a
   `ConnectorState` snapshot. It depends on C/OpenSSL and existing ID limits, not
   Session, UI, workers, storage or authentication.
-- `session.c` owns the marker, selects the current state, checks negotiation and
-  authentication/editor/password/chat/gather restrictions and link membership,
-  and maps a parsed request into BoardRequest. Board/Link Core continues to check
+- `session.c` terminates the borrowed line and offers it to the active adapter before
+  terminal command parsing. `session_connector.c` checks negotiation, session state,
+  editor, password, chat, gather and link restrictions. It routes Web reads and
+  completed updates to the Web adapters and maps link requests to BoardRequest.
+  Board/Link Core continues to check
   authorization, ACL, origin and event semantics. Parsing grants no authority.
 - Envelopes borrow bytes from the input until modified. The marker is absent or
   exactly 64 bytes plus NUL. Envelope identification uses the explicit length;
@@ -102,6 +103,14 @@ inspect secret/editor state without consuming user content; the next literal
 line rechecks editor eligibility. A wrong marker does not authorize a connector
 request. Recognizing a marker alone is not authentication.
 
+A file or link block header clears any earlier file or link block before checking
+the replacement. A bad header of these types returns a syntax error. UPDATE cannot
+replace a block. An invalid UPDATE length or any non-DATA line during an UPDATE
+aborts the session. A DATA overflow clears the block and reports a vault syntax
+error. On completion the adapter detaches the buffer before dispatch, wipes UPDATE
+bytes using the original length, and frees the buffer. SYNC consumes a registration
+receipt once after formatting, without granting login.
+
 ## Validation
 
 `make test-connector-protocol` checks every envelope, missing/wrong markers,
@@ -109,7 +118,9 @@ truncation, nonce/case rejection, every LINK action, ID/time bounds, malformed
 Base64, forbidden controls/NULs, Japanese metadata, exact 256KiB body capacity,
 failed-result clearing and byte-exact state JSON including output size bounds.
 `make test-adapters` adds Session-level unauthenticated LINK/BLOCK rejection,
-SYNC during secret input and LITERAL state revalidation.
+SYNC during secret input and LITERAL state revalidation. The [dispatch regression
+tests](../quality/V079_CONNECTOR.md) also exercise interrupted blocks, split Web
+updates, input priority and one-shot registration receipts.
 
 The new direct target is part of existing `make check`. Existing WebUI connector,
 block transfer, binary transfer and Link integration tests remain enabled. Local

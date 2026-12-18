@@ -177,6 +177,13 @@ const char *session_impl_chat_delivery(Session *, const OperationResult *, uint6
 int session_impl_web_view_result(Session *, const OperationResult *, SessionResultView);
 int session_impl_binary_result(Session *s, const BoardResult *completion, uint64_t now);
 void session_impl_normalize_command(Session *s, char *line, size_t size);
+/**
+ * @brief Dispatch one connector line before the terminal command parser.
+ * @param s Session owning the negotiated marker, pending block and editor state.
+ * @param line Mutable, NUL-terminated input borrowed during the call. Link parsing may split it.
+ * @param size Byte count excluding the terminator.
+ * @return 1 if consumed (including errors and disconnects), 0 for normal terminal input.
+ */
 int session_impl_connector_line(Session *s, char *line, size_t size);
 void session_impl_binary_frame(Session *s, unsigned char kind, const void *data, size_t size);
 void session_impl_queue_text(Session *s, const char *text);
