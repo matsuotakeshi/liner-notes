@@ -70,6 +70,7 @@ void web_update_test(void);
 void session_connector_test(void);
 void session_transfer_test(void);
 void session_extended_test(void);
+void session_menu_test(void);
 int session_operations_test(const char *directory, int verify, uint32_t article, uint32_t mail);
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--session-seed"))
@@ -91,6 +92,7 @@ int main(int argc, char **argv) {
     session_connector_test();
     session_transfer_test();
     session_extended_test();
+    session_menu_test();
     /* Runtime report failures must use the requested language, not raw ERR text. */
     for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
         Ui ui = {.language = (Language)lang, .enabled = 1};
