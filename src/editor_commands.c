@@ -57,6 +57,18 @@ DraftCommand editor_draft_command(const char *line) {
     q.text = !remove && *tail ? tail + 1 : "";
     return q;
 }
+
+LineCommand editor_search_command(uint32_t count, uint32_t first, uint32_t last,
+                                  const char *query) {
+    LineCommand command = {.first = first, .last = last};
+    if (!query || !first || first > last || last > count) {
+        return command;
+    }
+    command.kind = LINE_SEARCH;
+    command.query = query + strspn(query, " ");
+    return command;
+}
+
 LineCommand editor_line_command(const char *line, uint32_t count, uint32_t current) {
     LineCommand q = {0};
     const char *tail;
@@ -99,13 +111,7 @@ LineCommand editor_line_command(const char *line, uint32_t count, uint32_t curre
             if (*query && *query != ' ')
                 return q;
         }
-        if (!q.first || q.first > q.last || q.last > count)
-            return q;
-        while (*query == ' ')
-            query++;
-        q.kind = LINE_SEARCH;
-        q.query = query;
-        return q;
+        return editor_search_command(count, q.first, q.last, query);
     }
     if (!key || !strchr("LEIDQ", key)) {
         q.kind = LINE_HELP;
