@@ -375,7 +375,7 @@ void session_impl_command(Session *s, char *line) {
                      vault_navigation_path(&rtbbs(s)->files.vault));
         else if (!strcmp(line, "U") || !strncmp(line, "U ", 2))
             snprintf(mapped, sizeof(mapped), "UPLOAD %s|%s",
-                     vault_navigation_path(&rtbbs(s)->files.vault), line + 2);
+                     vault_navigation_path(&rtbbs(s)->files.vault), line[1] ? line + 2 : "");
         else if (!strncmp(line, "D ", 2))
             snprintf(mapped, sizeof(mapped), "DOWNLOAD %s", line + 2);
         else if (!strncmp(line, "N ", 2))

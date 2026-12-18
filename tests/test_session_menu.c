@@ -1,0 +1,154 @@
+/* Observe command routing before a busy session can enqueue an operation. */
+#include "session_internal.h"
+#include "vault_commands.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    unsigned prompts, menus;
+    int op, action, structured;
+    uint32_t number, cursor;
+    char reply[256], title[81], body[81];
+} MenuTrace;
+
+static void capture_menu_request(Session *s, OperationRequest *q) {
+    MenuTrace *trace = s->connection.io.context;
+    assert(!trace->op);
+    trace->op = q->op;
+    trace->action = q->action;
+    trace->number = q->number;
+    trace->cursor = q->cursor;
+    trace->structured = s->core.structured;
+    assert(strlen(q->title) < sizeof(trace->title) && strlen(q->body) < sizeof(trace->body));
+    strcpy(trace->title, q->title);
+    strcpy(trace->body, q->body);
+}
+
+static void emit_menu(Session *s, const char *text) {
+    MenuTrace *trace = s->connection.io.context;
+    assert(strlen(trace->reply) + strlen(text) < sizeof(trace->reply));
+    strcat(trace->reply, text);
+}
+
+static void count_prompt(Session *s) {
+    MenuTrace *trace = s->connection.io.context;
+    trace->prompts++;
+}
+
+static void count_menu(Session *s, int explicit_request) {
+    MenuTrace *trace = s->connection.io.context;
+    assert(explicit_request);
+    trace->menus++;
+}
+
+static MenuTrace enter_line(Session *s, const char *input) {
+    MenuTrace trace = {0};
+    s->connection.io.context = &trace;
+    /* Detect any accidental use of bytes after the terminating NUL. */
+    char line[96];
+    assert(strlen(input) + 8 < sizeof(line));
+    strcpy(line, input);
+    strcpy(line + strlen(input) + 1, "unused");
+    session_impl_command(s, line);
+    assert(!s->core.pending);
+    s->connection.io.context = NULL;
+    return trace;
+}
+
+static void test_reader_menu(Session *s) {
+    SessionRtbbsState *state = rtbbs(s);
+    state->reading.reader.active = 1;
+    state->reading.check.active = 1;
+    state->reading.scan.op = 'Z';
+    s->core.current = 12;
+    MenuTrace trace = enter_line(s, "-2");
+    assert(trace.op == 'Z' && trace.cursor == 10 && state->reading.scan.descending);
+    assert(!trace.prompts);
+    trace = enter_line(s, "+0");
+    assert(trace.prompts == 1 && !strcmp(trace.reply, "ERR relative distance\r\n"));
+    assert(state->reading.reader.active && state->reading.scan.cursor == 10);
+    trace = enter_line(s, "F");
+    assert(state->reading.reader.automatic && !trace.prompts);
+    trace = enter_line(s, "STOP");
+    assert(!state->reading.reader.active && !state->reading.reader.automatic);
+    assert(!trace.op && trace.prompts == 1);
+    strcpy(state->presentation.page, "remaining text");
+    state->reading.reader.active = 1;
+    trace = enter_line(s, "Q");
+    assert(!state->reading.reader.active && !state->reading.check.active);
+    assert(!state->presentation.page[0] && !strcmp(trace.reply, "CANCELLED\r\n"));
+}
+
+static void test_game_menu(Session *s) {
+    SessionRtbbsState *state = rtbbs(s);
+    state->presentation.ui.enabled = 1;
+    state->mail_state.mail_mode = 1;
+    MenuTrace trace = enter_line(s, "GAMES");
+    assert(state->presentation.game_menu && !state->mail_state.mail_mode);
+    assert(trace.op == '}' && trace.action == 'J' && !trace.number);
+    assert(trace.structured && !s->core.structured);
+    trace = enter_line(s, "26");
+    assert(trace.action == 'J' && trace.number == 26 && !trace.structured);
+    trace = enter_line(s, "0");
+    assert(!state->presentation.game_menu && trace.menus == 1 && trace.prompts == 1);
+}
+
+static void test_menu_input(Session *s) {
+    Ui *ui = &rtbbs(s)->presentation.ui;
+    ui->language = LANGUAGE_EN;
+    ui->input = UI_POST;
+    MenuTrace trace = enter_line(s, "/CANCEL");
+    assert(!ui->input && !strcmp(trace.reply, "CANCELLED\r\n"));
+    ui->input = UI_SEARCH_INPUT;
+    trace = enter_line(s, "MENU");
+    assert(trace.menus == 1 && !ui->input && ui->enabled && ui->language == LANGUAGE_EN);
+}
+
+static void test_vault_menu(Session *s) {
+    SessionFiles *files = &rtbbs(s)->files;
+    rtbbs(s)->presentation.ui.enabled = 0;
+    files->vault_mode = 1;
+    strcpy(files->vault.path, "main/sub");
+    MenuTrace trace = enter_line(s, "CD ..");
+    assert(trace.action == VAULT_CMD_BOARDINFO && !strcmp(trace.title, "main"));
+    trace = enter_line(s, "DIR");
+    assert(trace.action == VAULT_CMD_CHILDREN && !strcmp(trace.body, "main/sub"));
+    vault_children_begin(&files->vault);
+    vault_children_row(&files->vault, 1, "main/sub/dir");
+    trace = enter_line(s, "1");
+    assert(trace.action == VAULT_CMD_BOARDINFO && !strcmp(trace.title, "main/sub/dir"));
+    trace = enter_line(s, "2");
+    assert(!trace.op && !strcmp(trace.reply, "ERR board number\r\n"));
+    files->vault.next = 8;
+    trace = enter_line(s, "+");
+    assert(trace.action == VAULT_CMD_CHILDREN && trace.number == 8 && !trace.prompts);
+    trace = enter_line(s, "U Case");
+    assert(trace.op == '@' && !strcmp(s->connection.zmodem_text, "main/sub|Case"));
+    trace = enter_line(s, "U");
+    assert(trace.op == '@' && !strcmp(s->connection.zmodem_text, "main/sub|"));
+}
+
+void session_menu_test(void) {
+    static const SessionUiAdapter observer = {.prepare_request = capture_menu_request,
+                                              .emit = emit_menu,
+                                              .prompt = count_prompt,
+                                              .menu = count_menu};
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *ui = calloc(1, sizeof(*ui));
+    if (!s || !ui) {
+        abort();
+    }
+    s->ui_binding.state = ui;
+    s->ui_binding.active = &observer;
+    s->core.active = s->core.board_enabled = 1;
+    s->core.user = 1;
+    s->core.wake = 1;
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    test_reader_menu(s);
+    test_game_menu(s);
+    test_menu_input(s);
+    test_vault_menu(s);
+    free(ui);
+    free(s);
+}
