@@ -1,0 +1,158 @@
+/* Exercise RTBBS command recognition without enqueueing a worker operation. */
+#include "session_internal.h"
+#include "vault_commands.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    OperationRequest request;
+    char reply[256];
+} ExtendedTrace;
+
+static void observe_extended(Session *s, OperationRequest *request) {
+    ExtendedTrace *trace = s->connection.io.context;
+    assert(!trace->request.op);
+    trace->request = *request;
+}
+
+static void capture_extended(Session *s, const char *text) {
+    ExtendedTrace *trace = s->connection.io.context;
+    assert(strlen(trace->reply) + strlen(text) < sizeof(trace->reply));
+    strcat(trace->reply, text);
+}
+
+/** A NULL response means the command must pass to the next handler untouched. */
+static const OperationRequest *issue(Session *s, const char *command, const char *reply) {
+    ExtendedTrace *trace = s->connection.io.context;
+    memset(trace, 0, sizeof(*trace));
+    char line[512];
+    assert(strlen(command) < sizeof(line));
+    strcpy(line, command);
+    int handled = session_impl_extended_command(s, line);
+    assert(handled == (reply != NULL));
+    assert(!strcmp(line, command));
+    assert(!strcmp(trace->reply, reply ? reply : ""));
+    assert(!s->core.pending);
+    return &trace->request;
+}
+
+static void expect_reply(Session *s, const char *command, const char *reply) {
+    const OperationRequest *q = issue(s, command, reply);
+    assert(!q->op);
+}
+
+static const OperationRequest *expect_request(Session *s, const char *command, int op, int action) {
+    const OperationRequest *q = issue(s, command, "ERR board busy\r\n");
+    assert(q->op == op && q->action == action);
+    return q;
+}
+
+static void test_extended_vault(Session *s) {
+    VaultNavigation *vault = &rtbbs(s)->files.vault;
+    strcpy(vault->path, "local");
+    const OperationRequest *q = expect_request(s, "FILECHILDREN", 'Y', VAULT_CMD_CHILDREN);
+    assert(!strcmp(q->body, "local"));
+    q = expect_request(s, "FILEBOARD", 'Y', VAULT_CMD_BOARDINFO);
+    assert(!strcmp(q->title, "-") && !vault->selecting && !strcmp(vault->path, "local"));
+    expect_reply(s, "FILEBOARD ", "ERR vault syntax\r\n");
+    expect_reply(s, "FILEBOARDPASS local NONE", "ERR command\r\n");
+    q = expect_request(s, "FILEBOARDPASS local NONE CONFIRM", 'Y', VAULT_CMD_PASSWORD);
+    assert(!strcmp(q->body, "local|"));
+    q = expect_request(s, "FILEASCII 5 yes", 'Y', VAULT_CMD_ASCII);
+    assert(q->number == 5 && !strcmp(q->body, "YES"));
+    q = expect_request(s, "FILETYPE 5 3", 'Y', VAULT_CMD_TEXT);
+    assert(q->number == 5 && q->cursor == 3 && !strcmp(q->body, "3"));
+    expect_reply(s, "FILECOPY 1 bad\tname", "ERR file copy\r\n");
+    expect_reply(s, "FILETYPE 5 3 extra", "ERR vault syntax\r\n");
+}
+
+static void test_extended_transfer(Session *s) {
+    expect_reply(s, "PROTOCOL XMODEM", "PROTOCOL XMODEM\r\n");
+    expect_reply(s, "PROTOCOL X", "ERR command\r\n");
+    expect_reply(s, "PROTOCOL", "PROTOCOL XMODEM\r\n");
+    expect_reply(s, "MAILUPLOADBATCH", "ERR this protocol transfers one file at a time\r\n");
+    expect_reply(s, "MAILDOWNLOADALLX", NULL);
+    expect_reply(s, "UPLOADBATCH item", "ERR vault syntax\r\n");
+    expect_reply(s, "PROTOCOL YMODEM", "PROTOCOL YMODEM\r\n");
+    expect_request(s, "UPLOADBATCH Mixed Case", '@', 0);
+    assert(!s->connection.zmodem_start && s->connection.zmodem_receive == 6);
+    assert(!strcmp(s->connection.zmodem_text, "Mixed Case"));
+    s->core.user = 0;
+    expect_reply(s, "DOWNLOAD bad", "ERR login required\r\n");
+    expect_reply(s, "HANDLE name", NULL);
+    s->core.user = 1;
+}
+
+static void test_extended_members(Session *s) {
+    expect_reply(s, "BOARDGROUP 1 2 3", "ERR command\r\n");
+    const OperationRequest *q = expect_request(s, "BOARDGROUP 1 2 3 CONFIRM", '}', 'g');
+    assert(q->number == 1 && q->cursor == 2 && q->audit_actor == 3);
+    expect_request(s, "SIGOPGROUP 1 2", '}', 'G');
+    expect_reply(s, "SIGOPGROUP 1 2 CONFIRM", "ERR command\r\n");
+    expect_request(s, "APPLICATION 4", '}', 'A');
+    q = expect_request(s, "APPLICATIONSET 4 LOCATION Tokyo", ')', 'A');
+    assert(q->cursor == 4 && !strcmp(q->body, "Tokyo"));
+    expect_request(s, "APPLICATIONSET 4 CUSTOM note", '}', 'a');
+    expect_request(s, "MEMBERPROFILE 4 location Tokyo", ')', 'A');
+    expect_reply(s, "GROUPMOVE 1 2", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILEVIS location MEMBERS", ')', 'V');
+    assert(q->cursor == 1);
+    expect_reply(s, "PROFILEFIND GROUP 101", "ERR profile text\r\n");
+    q = expect_request(s, "PROFILEFIND group 7", 'Z', 10);
+    assert(q->scope == 100 && q->number == 7);
+    q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
+    assert(q->scope == 100 && q->number == 7 && q->cursor == 2);
+    expect_reply(s, "PROFILES ", "ERR extended syntax\r\n");
+    q = expect_request(s, "PROFILESFROM 2 *", 'Z', 10);
+    assert(!q->scope && !q->number);
+    expect_request(s, "LOCATION Home", 'Z', 12);
+    expect_reply(s, "LOCATIONX", NULL);
+}
+
+static void test_extended_reading(Session *s) {
+    s->core.board = 12;
+    expect_reply(s, "CHECKMODE AUTO", "CHECKMODE AUTO\r\n");
+    assert(rtbbs(s)->reading.check.automatic);
+    const OperationRequest *q = expect_request(s, "CHECK ARTICLES SUBTREE", '}', 'N');
+    assert(!strcmp(q->title, "12:2"));
+    expect_reply(s, "CHECK DONE", "ERR finish CHECK NEXT first\r\n");
+    rtbbs(s)->reading.check.active = 2;
+    rtbbs(s)->reading.check.finished = 1;
+    q = expect_request(s, "CHECK DONE", '}', 'n');
+    assert(q->number == 1 && !rtbbs(s)->reading.check.committing);
+    q = expect_request(s, "SCAN DESC HERE * needle", 'Z', 4);
+    assert(q->descending && q->cursor == UINT32_MAX && !rtbbs(s)->reading.reader.active);
+    q = expect_request(s, "NEWSFROM 2 ALL 2024-02-29", 'Z', 11);
+    assert(q->scope == 1 && q->cursor == 2);
+    assert(expect_request(s, "WITHDRAW 3 CONFIRM", 'Z', 1)->cursor == 1);
+    s->core.board_enabled = 0;
+    expect_reply(s, "NEWS 2023-02-29", "ERR extended syntax\r\n");
+    expect_reply(s, "INFO 4", "ERR no board\r\n");
+    expect_reply(s, "INFOX", NULL);
+}
+
+void session_extended_test(void) {
+    static const SessionUiAdapter observer = {.prepare_request = observe_extended,
+                                              .emit = capture_extended};
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *ui = calloc(1, sizeof(*ui));
+    ExtendedTrace *trace = calloc(1, sizeof(*trace));
+    if (!s || !ui || !trace) {
+        abort();
+    }
+    s->ui_binding.state = ui;
+    s->ui_binding.active = &observer;
+    s->connection.io.context = trace;
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    s->core.user = s->core.active = s->core.board_enabled = 1;
+    /* Reject requests only after the adapter has observed the prepared arguments. */
+    s->core.wake = 1;
+    test_extended_vault(s);
+    test_extended_transfer(s);
+    test_extended_members(s);
+    test_extended_reading(s);
+    free(trace);
+    free(ui);
+    free(s);
+}
