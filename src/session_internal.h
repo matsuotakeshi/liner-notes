@@ -137,12 +137,23 @@ unsigned session_impl_editor_count(const Session *s);
 int session_impl_board_options(Session *s, char *line);
 int session_impl_board_structure_command(Session *s, char *line);
 int session_impl_board_unlock_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Route RTBBS conversation commands outside the chat input loop.
+ * @param s Session owning the conversation, target and connection generation.
+ * @param line Borrowed NUL-terminated input. No pointer is retained.
+ * @return Nonzero for consumed lines, including rejected commands.
+ */
 int session_impl_conversation_command(Session *s, char *line);
 int session_impl_status_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_chat_event(void *context, const ChatEvent *e);
 int session_impl_talk_number(const char *text, unsigned long *id);
 void session_impl_session_status(Session *s);
+/**
+ * @brief Handle one memo, room or private conversation line.
+ * @param s Session owning the conversation, target and connection generation.
+ * @param line Borrowed NUL-terminated input. No pointer is retained.
+ */
 void session_impl_chat_input(Session *s, char *line);
 int session_impl_member_rights_command(Session *s, char *line);
 int session_impl_member_directory_command(Session *s, char *line);

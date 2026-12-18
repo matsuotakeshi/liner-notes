@@ -31,71 +31,82 @@ static void chat_prompt(Session *s);
 static void chat_error(Session *s, MessageId id, const char *raw);
 static void talk_start(Session *s, unsigned long target, uint64_t generation);
 
+enum { CHAT_MEMO_BYTES = 80 };
+typedef enum { CHAT_NO_REPROMPT, CHAT_REPROMPT } ChatBusyPrompt;
+
+static void chat_submit(Session *s, BoardRequest *request, ChatBusyPrompt on_busy) {
+    request->op = '&';
+    session_impl_submit(s, request);
+    rtbbs(s)->conversation.chat_pending = s->core.pending;
+    if (!s->core.pending && on_busy == CHAT_REPROMPT) {
+        chat_prompt(s);
+    }
+}
+
+static int chat_field_valid(const char *text, size_t limit) {
+    return strlen(text) <= limit && (!*text || session_impl_safe_text(text));
+}
+
+static void chat_contact(Session *s, const char *line) {
+    BoardRequest q = {0};
+    q.action = *line == 'M' ? 'M' : 'C';
+    const char *text = line[4] ? line + 5 : "";
+    if (!line[4] && q.action == 'C') {
+        text = "SYSOP";
+    }
+    if (!chat_field_valid(text, q.action == 'M' ? CHAT_MEMO_BYTES : CHAT_TEXT)) {
+        session_impl_emit(s, "ERR command\r\n");
+        return;
+    }
+    strcpy(q.body, text);
+    chat_submit(s, &q, CHAT_NO_REPROMPT);
+}
+
+static void chat_enter(Session *s, const char *line) {
+    if (!board_feature_enabled("chat")) {
+        session_impl_emit(s, "ERR feature disabled\r\n");
+        return;
+    }
+    int join = !strcmp(line, "CHAT");
+    if (!s->core.user || (join && !s->core.member_mode)) {
+        session_impl_emit(s, "ERR login required\r\n");
+        return;
+    }
+    BoardRequest q = {0};
+    q.action = 'V';
+    if (join) {
+        q.action = 'J';
+    } else if (!strcmp(line, "ONLINE")) {
+        q.action = 'O';
+    } else if (!strcmp(line, "/REPLY")) {
+        const SessionConversation *chat = &rtbbs_const(s)->conversation;
+        if (!chat->reply_target) {
+            chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
+            return;
+        }
+        q.chat_target = chat->reply_target;
+        q.chat_generation = chat->reply_generation;
+    } else if (!strncmp(line, "TALK ", 5)) {
+        if (!session_impl_talk_number(line + 5, &q.chat_target)) {
+            session_impl_emit(s, "ERR command\r\n");
+            return;
+        }
+        q.chat_generation = chat_target_generation(s->core.id, q.chat_target);
+    }
+    chat_submit(s, &q, CHAT_NO_REPROMPT);
+}
+
 int session_impl_conversation_command(Session *s, char *line) {
     if (!strcmp(line, "TALK") || !strncmp(line, "TALK ", 5) || !strcmp(line, "/REPLY") ||
-        !strcmp(line, "ONLINE")) {
-        if (!board_feature_enabled("chat")) {
-            session_impl_emit(s, "ERR feature disabled\r\n");
-            return 1;
-        }
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = !strcmp(line, "ONLINE") ? 'O' : 'V';
-        if (!strcmp(line, "/REPLY")) {
-            if (!rtbbs(s)->conversation.reply_target) {
-                chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
-                return 1;
-            }
-            q.chat_target = rtbbs(s)->conversation.reply_target;
-            q.chat_generation = rtbbs(s)->conversation.reply_generation;
-        } else if (!strncmp(line, "TALK ", 5) &&
-                   !session_impl_talk_number(line + 5, &q.chat_target)) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        } else if (q.chat_target)
-            q.chat_generation = chat_target_generation(s->core.id, q.chat_target);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        return 1;
+        !strcmp(line, "ONLINE") || !strcmp(line, "CHAT")) {
+        chat_enter(s, line);
+    } else if (!strcmp(line, "MEMO") || !strncmp(line, "MEMO ", 5) || !strcmp(line, "CALL") ||
+               !strncmp(line, "CALL ", 5)) {
+        chat_contact(s, line);
+    } else {
+        return 0;
     }
-    if (!strcmp(line, "MEMO") || !strncmp(line, "MEMO ", 5) || !strcmp(line, "CALL") ||
-        !strncmp(line, "CALL ", 5)) {
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = *line == 'M' ? 'M' : 'C';
-        const char *text = line[4] ? line + 5 : q.action == 'C' ? "SYSOP" : "";
-        if (strlen(text) > (q.action == 'M' ? 80u : 512u) ||
-            (*text && !session_impl_safe_text(text))) {
-            session_impl_emit(s, "ERR command\r\n");
-            return 1;
-        }
-        strcpy(q.body, text);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        return 1;
-    }
-    if (!strcmp(line, "CHAT")) {
-        if (!board_feature_enabled("chat")) {
-            session_impl_emit(s, "ERR feature disabled\r\n");
-            return 1;
-        }
-        if (!s->core.user || !s->core.member_mode) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = 'J';
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        return 1;
-    }
-
-    return 0;
+    return 1;
 }
 
 int session_impl_status_result(Session *s, const BoardResult *completion, uint64_t now) {
@@ -423,17 +434,13 @@ int session_impl_talk_number(const char *text, unsigned long *id) {
 
 static void talk_start(Session *s, unsigned long target, uint64_t generation) {
     BoardRequest q = {0};
-    q.op = '&';
     q.action = 'T';
     q.chat_target = target;
     q.chat_generation = generation;
     /* A failed selection must never turn subsequent private text into public text. */
     rtbbs(s)->conversation.talk_select = 0;
     rtbbs(s)->conversation.talk_lost = 1;
-    session_impl_submit(s, &q);
-    rtbbs(s)->conversation.chat_pending = s->core.pending;
-    if (!s->core.pending)
-        chat_prompt(s);
+    chat_submit(s, &q, CHAT_REPROMPT);
 }
 
 void session_impl_session_status(Session *s) {
@@ -468,212 +475,207 @@ void session_impl_session_status(Session *s) {
     rtbbs(s)->conversation.status_pending = s->core.pending;
 }
 
-void session_impl_chat_input(Session *s, char *line) {
-    if (rtbbs(s)->conversation.memo_input) {
-        rtbbs(s)->conversation.memo_input = 0;
-        if (!strcmp(line, "/CANCEL")) {
-            session_impl_emit(s, "CANCELLED\r\n");
-            chat_prompt(s);
-            return;
-        }
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = 'M';
-        if (strlen(line) > 80 || (*line && !session_impl_safe_text(line))) {
-            chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
-            return;
-        }
-        strcpy(q.body, line);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        return;
-    }
-    if (!strcmp(line, "\\") || !strcmp(line, "``")) {
-        rtbbs(s)->conversation.memo_input = 1;
-        if (session_rtbbs_display_available(s))
-            session_display_menu_or_notice(s, DISPLAY_RT_CHAT_MEMO_PROMPT, NULL);
-        else
-            session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                                           ? "接続者メモ (80バイト以内): "
-                                           : "Connection memo (up to 80 bytes): ");
-        return;
-    }
-    if (!strcmp(line, "#")) {
-        session_impl_session_status(s);
-        return;
-    }
-    if (!strcmp(line, "D") || !strcmp(line, "d") || !strcmp(line, "#")) {
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = *line == '#' ? 'O' : 'C';
-        if (q.action == 'C')
-            strcpy(q.body, "SYSOP");
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        return;
-    }
-
-    if (!strncmp(line, "/KICK ", 6)) {
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = 'K';
-        snprintf(q.body, sizeof(q.body), "%s", line + 6);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        if (!s->core.pending)
-            chat_prompt(s);
-        return;
-    }
-    if (!strcmp(line, "/TALK ON") || !strcmp(line, "/TALK OFF") || !strcmp(line, "/MUTES") ||
-        !strncmp(line, "/MUTE ", 6) || !strncmp(line, "/UNMUTE ", 8)) {
-        BoardRequest q = {0};
-        q.op = '&';
-        q.action = 'P';
-        snprintf(q.body, sizeof(q.body), "%s", line);
-        session_impl_submit(s, &q);
-        rtbbs(s)->conversation.chat_pending = s->core.pending;
-        if (!s->core.pending)
-            chat_prompt(s);
-        return;
-    }
-    if (rtbbs(s)->conversation.outside_talk &&
-        ((!*line && rtbbs(s)->conversation.talk_select) || !strcmp(line, "//") ||
-         !strcmp(line, "/END") || !strcmp(line, "/LEAVE") || !strcmp(line, "/QUIT"))) {
-        rtbbs(s)->conversation.outside_talk = 0;
-        rtbbs(s)->conversation.chatting = 0;
-        rtbbs(s)->conversation.talk_target = 0;
-        rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-        rtbbs(s)->conversation.talk_once = rtbbs(s)->conversation.talk_return_editor = 0;
-        if (session_rtbbs_display_available(s))
-            session_display_menu_or_notice(s, DISPLAY_TALK_OUTSIDE_END, NULL);
-        else
-            session_impl_queue_text(s,
-                                    rtbbs(s)->presentation.ui.enabled
-                                        ? ui_text(&rtbbs(s)->presentation.ui, MSG_TALK_OUTSIDE_END)
-                                        : "TALK CLOSED\r\n");
-        if (!strcmp(line, "/QUIT"))
-            session_rtbbs_command(s, "QUIT");
-        else
-            session_impl_prompt(s);
-        return;
-    }
-    if ((!strcmp(line, "//") || !strcmp(line, "/END")) &&
-        (rtbbs(s)->conversation.talk_target || rtbbs(s)->conversation.talk_select ||
-         rtbbs(s)->conversation.talk_lost)) {
-        rtbbs(s)->conversation.talk_target = 0;
-        rtbbs(s)->conversation.talk_select = 0;
-        rtbbs(s)->conversation.talk_lost = 0;
-        if (session_rtbbs_display_available(s))
-            session_display_menu_or_notice(s, DISPLAY_TALK_END, NULL);
-        else
-            session_impl_queue_text(s, rtbbs(s)->presentation.ui.enabled
-                                           ? ui_text(&rtbbs(s)->presentation.ui, MSG_TALK_END)
-                                           : "CHAT TALK CLOSED\r\n");
+static void chat_memo_answer(Session *s, const char *line) {
+    rtbbs(s)->conversation.memo_input = 0;
+    if (!strcmp(line, "/CANCEL")) {
+        session_impl_emit(s, "CANCELLED\r\n");
         chat_prompt(s);
         return;
     }
-    if (!strcmp(line, "T") || !strcmp(line, "t") || !strcmp(line, "/TALK")) {
-        rtbbs(s)->conversation.talk_once = !rtbbs(s)->conversation.outside_talk && *line != '/';
-        rtbbs(s)->conversation.talk_select = 1;
-        chat_prompt(s);
-        return;
-    }
-    if (!strcmp(line, "/REPLY")) {
-        talk_start(s, rtbbs(s)->conversation.reply_target, rtbbs(s)->conversation.reply_generation);
-        return;
-    }
-    if (!strncmp(line, "T ", 2) || !strncmp(line, "t ", 2) || !strncmp(line, "/TALK ", 6)) {
-        unsigned long target;
-        if (!session_impl_talk_number(line + (*line == '/' ? 6 : 2), &target)) {
-            rtbbs(s)->conversation.talk_lost = 1;
-            chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
-            return;
-        }
-        rtbbs(s)->conversation.talk_once = !rtbbs(s)->conversation.outside_talk && *line != '/';
-        talk_start(s, target, chat_target_generation(s->core.id, target));
-        return;
-    }
-    if (!strcmp(line, "//") || !strcmp(line, "/LEAVE") || !strcmp(line, "/QUIT")) {
-        int quit = !strcmp(line, "/QUIT");
-        rtbbs(s)->conversation.talk_target = rtbbs(s)->conversation.reply_target = 0;
-        rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-        rtbbs(s)->conversation.chatting = 0;
-        chat_leave(s->core.id);
-        if (session_rtbbs_display_available(s))
-            session_display_menu_or_notice(s, DISPLAY_CHAT_EXIT, NULL);
-        else
-            session_impl_queue_text(s, rtbbs(s)->presentation.ui.enabled
-                                           ? ui_text(&rtbbs(s)->presentation.ui, MSG_CHAT_EXIT)
-                                           : "CHAT CLOSED\r\n");
-        if (quit) {
-            session_rtbbs_command(s, "QUIT");
-            return;
-        }
-        if (rtbbs(s)->presentation.ui.enabled)
-            session_impl_show_menu(s, 1);
-        session_impl_prompt(s);
-        return;
-    }
-    if (!strcmp(line, "?") || !strcmp(line, "/HELP")) {
-        session_rtbbs_help_inline(s, "CHAT", 1);
-        chat_prompt(s);
-        return;
-    }
-    if (!strncmp(line, "/LANG ", 6)) {
-        Language language;
-        if (language_parse(line + 6, &language))
-            rtbbs(s)->presentation.ui.language = language;
-        else {
-            chat_error(s, MSG_CHAT_COMMAND, "CHAT ERROR command\r\n");
-            return;
-        }
-        chat_prompt(s);
-        return;
-    }
-    if (!*line) {
-        chat_prompt(s);
+    if (!chat_field_valid(line, CHAT_MEMO_BYTES)) {
+        chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
         return;
     }
     BoardRequest q = {0};
-    q.op = '&';
-    q.action = 'S';
-    if (!strcmp(line, "W") || !strcmp(line, "w") || !strcmp(line, "/WHO"))
-        q.action = 'O';
-    else {
-        if (rtbbs(s)->conversation.talk_select) {
-            unsigned long target;
-            if (!session_impl_talk_number(line, &target)) {
-                chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
-                return;
-            }
-            talk_start(s, target, chat_target_generation(s->core.id, target));
-            return;
-        }
-        if (rtbbs(s)->conversation.talk_lost ||
-            (rtbbs(s)->conversation.outside_talk && !rtbbs(s)->conversation.talk_target)) {
-            chat_error(s, MSG_TALK_GONE, "CHAT ERROR target\r\n");
-            return;
-        }
-        const char *text = !strncmp(line, "/SAY ", 5) ? line + 5 : line;
-        if (text == line && *line == '/') {
-            chat_error(s, MSG_CHAT_COMMAND, "CHAT ERROR command\r\n");
-            return;
-        }
-        if (!chat_text_valid(text)) {
-            chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
-            return;
-        }
-        strcpy(q.body, text);
-        if (rtbbs(s)->conversation.talk_target) {
-            q.action = 'D';
-            q.chat_target = rtbbs(s)->conversation.talk_target;
-            q.chat_generation = rtbbs(s)->conversation.talk_generation;
-        }
+    q.action = 'M';
+    strcpy(q.body, line);
+    chat_submit(s, &q, CHAT_NO_REPROMPT);
+}
+
+static void chat_memo_prompt(Session *s) {
+    rtbbs(s)->conversation.memo_input = 1;
+    if (session_rtbbs_display_available(s))
+        session_display_menu_or_notice(s, DISPLAY_RT_CHAT_MEMO_PROMPT, NULL);
+    else
+        session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
+                                       ? "接続者メモ (80バイト以内): "
+                                       : "Connection memo (up to 80 bytes): ");
+}
+
+static void chat_control(Session *s, int action, const char *body, ChatBusyPrompt on_busy) {
+    BoardRequest q = {0};
+    q.action = action;
+    snprintf(q.body, sizeof(q.body), "%s", body);
+    chat_submit(s, &q, on_busy);
+}
+
+static void chat_close_notice(Session *s, DisplayScreen screen, MessageId message,
+                              const char *raw) {
+    const Ui *ui = &rtbbs_const(s)->presentation.ui;
+    if (session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, screen, NULL);
+    } else {
+        session_impl_queue_text(s, ui->enabled ? ui_text(ui, message) : raw);
     }
-    session_impl_submit(s, &q);
-    rtbbs(s)->conversation.chat_pending = s->core.pending;
-    if (!s->core.pending)
+}
+
+static void talk_clear_target(SessionConversation *chat) {
+    chat->talk_target = 0;
+    chat->talk_select = 0;
+    chat->talk_lost = 0;
+}
+
+static void talk_close_outside(Session *s, int quit) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    talk_clear_target(chat);
+    chat->outside_talk = 0;
+    chat->chatting = 0;
+    chat->talk_once = 0;
+    chat->talk_return_editor = 0;
+    chat_close_notice(s, DISPLAY_TALK_OUTSIDE_END, MSG_TALK_OUTSIDE_END, "TALK CLOSED\r\n");
+    if (quit) {
+        session_rtbbs_command(s, "QUIT");
+    } else {
+        session_impl_prompt(s);
+    }
+}
+
+static void chat_close_room(Session *s, int quit) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    talk_clear_target(chat);
+    chat->reply_target = 0;
+    chat->chatting = 0;
+    chat_leave(s->core.id);
+    chat_close_notice(s, DISPLAY_CHAT_EXIT, MSG_CHAT_EXIT, "CHAT CLOSED\r\n");
+    if (quit) {
+        session_rtbbs_command(s, "QUIT");
+        return;
+    }
+    if (rtbbs(s)->presentation.ui.enabled) {
+        session_impl_show_menu(s, 1);
+    }
+    session_impl_prompt(s);
+}
+
+/* In the room, // closes a private conversation before it can leave the room. */
+static int chat_exit_command(Session *s, const char *line) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    int quit = !strcmp(line, "/QUIT");
+    int slash = !strcmp(line, "//");
+    int end = slash || !strcmp(line, "/END");
+    int leave = slash || quit || !strcmp(line, "/LEAVE");
+    if (chat->outside_talk && (end || leave || (!*line && chat->talk_select))) {
+        talk_close_outside(s, quit);
+    } else if (end && (chat->talk_target || chat->talk_select || chat->talk_lost)) {
+        talk_clear_target(chat);
+        chat_close_notice(s, DISPLAY_TALK_END, MSG_TALK_END, "CHAT TALK CLOSED\r\n");
         chat_prompt(s);
+    } else if (leave) {
+        chat_close_room(s, quit);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static int talk_command(Session *s, const char *line) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    if (!strcmp(line, "T") || !strcmp(line, "t") || !strcmp(line, "/TALK")) {
+        chat->talk_once = !chat->outside_talk && *line != '/';
+        chat->talk_select = 1;
+        chat_prompt(s);
+    } else if (!strcmp(line, "/REPLY")) {
+        talk_start(s, chat->reply_target, chat->reply_generation);
+    } else if (!strncmp(line, "T ", 2) || !strncmp(line, "t ", 2) || !strncmp(line, "/TALK ", 6)) {
+        unsigned long target;
+        if (!session_impl_talk_number(line + (*line == '/' ? 6 : 2), &target)) {
+            chat->talk_lost = 1;
+            chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
+            return 1;
+        }
+        chat->talk_once = !chat->outside_talk && *line != '/';
+        talk_start(s, target, chat_target_generation(s->core.id, target));
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void chat_language(Session *s, const char *code) {
+    Language language;
+    if (!language_parse(code, &language)) {
+        chat_error(s, MSG_CHAT_COMMAND, "CHAT ERROR command\r\n");
+        return;
+    }
+    rtbbs(s)->presentation.ui.language = language;
+    chat_prompt(s);
+}
+
+static void chat_send_text(Session *s, const char *line) {
+    const SessionConversation *chat = &rtbbs_const(s)->conversation;
+    if (chat->talk_lost || (chat->outside_talk && !chat->talk_target)) {
+        chat_error(s, MSG_TALK_GONE, "CHAT ERROR target\r\n");
+        return;
+    }
+    const char *text = !strncmp(line, "/SAY ", 5) ? line + 5 : line;
+    if (text == line && *line == '/') {
+        chat_error(s, MSG_CHAT_COMMAND, "CHAT ERROR command\r\n");
+        return;
+    }
+    if (!chat_text_valid(text)) {
+        chat_error(s, MSG_CHAT_INVALID, "CHAT ERROR text\r\n");
+        return;
+    }
+    BoardRequest q = {0};
+    q.action = 'S';
+    strcpy(q.body, text);
+    if (chat->talk_target) {
+        q.action = 'D';
+        q.chat_target = chat->talk_target;
+        q.chat_generation = chat->talk_generation;
+    }
+    chat_submit(s, &q, CHAT_REPROMPT);
+}
+
+static void talk_target_answer(Session *s, const char *line) {
+    unsigned long target;
+    if (!session_impl_talk_number(line, &target)) {
+        chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
+        return;
+    }
+    talk_start(s, target, chat_target_generation(s->core.id, target));
+}
+
+void session_impl_chat_input(Session *s, char *line) {
+    if (rtbbs(s)->conversation.memo_input) {
+        chat_memo_answer(s, line);
+    } else if (!strcmp(line, "\\") || !strcmp(line, "``")) {
+        chat_memo_prompt(s);
+    } else if (!strcmp(line, "#")) {
+        session_impl_session_status(s);
+    } else if (!strcmp(line, "D") || !strcmp(line, "d")) {
+        chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
+    } else if (!strncmp(line, "/KICK ", 6)) {
+        chat_control(s, 'K', line + 6, CHAT_REPROMPT);
+    } else if (!strcmp(line, "/TALK ON") || !strcmp(line, "/TALK OFF") || !strcmp(line, "/MUTES") ||
+               !strncmp(line, "/MUTE ", 6) || !strncmp(line, "/UNMUTE ", 8)) {
+        chat_control(s, 'P', line, CHAT_REPROMPT);
+    } else if (chat_exit_command(s, line) || talk_command(s, line)) {
+        return;
+    } else if (!strcmp(line, "?") || !strcmp(line, "/HELP")) {
+        session_rtbbs_help_inline(s, "CHAT", 1);
+        chat_prompt(s);
+    } else if (!strncmp(line, "/LANG ", 6)) {
+        chat_language(s, line + 6);
+    } else if (!*line) {
+        chat_prompt(s);
+    } else if (!strcmp(line, "W") || !strcmp(line, "w") || !strcmp(line, "/WHO")) {
+        chat_control(s, 'O', "", CHAT_REPROMPT);
+    } else if (rtbbs(s)->conversation.talk_select) {
+        talk_target_answer(s, line);
+    } else {
+        chat_send_text(s, line);
+    }
 }
 
 void session_rtbbs_chat_kick(Session *s) {
