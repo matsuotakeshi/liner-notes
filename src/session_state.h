@@ -41,6 +41,15 @@ typedef struct {
     char page[CONTENT_DISPLAY];
     PreferenceLifecycle preferences;
 } SessionPresentation;
+
+/* RTBBS line editor states. Keep the stored int and existing numeric values. */
+enum {
+    RT_EDITOR_IDLE = 0,
+    RT_EDITOR_APPEND = 1,
+    RT_EDITOR_REPLACE = 2,
+    RT_EDITOR_INSERT = 3,
+    RT_EDITOR_QUERY = 4
+};
 typedef struct {
     int editor_upload_question;
     int editing;

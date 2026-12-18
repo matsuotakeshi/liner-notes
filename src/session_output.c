@@ -561,7 +561,7 @@ static void rtbbs_terminal_input_prompt(Session *s) {
 void session_rtbbs_prompt(Session *s) {
     if (rtbbs(s)->reading.reader.automatic || s->connection.door ||
         rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step ||
-        (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input == 4))
+        (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input == RT_EDITOR_QUERY))
         return;
     if (!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary &&
         rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending &&

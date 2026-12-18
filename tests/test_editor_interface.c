@@ -126,6 +126,18 @@ static int write_line(void *context, const char *text) {
     s->used += n;
     return 1;
 }
+static void search_answers(void) {
+    const char input[] = "   MiXeD";
+    LineCommand q = editor_search_command(4, 2, 4, input);
+    assert(q.kind == LINE_SEARCH && q.first == 2 && q.last == 4 && q.query == input + 3);
+    assert(editor_search_command(3, 2, 4, input).kind == LINE_INVALID);
+    assert(editor_search_command(4, 0, 1, input).kind == LINE_INVALID);
+    assert(editor_search_command(4, 3, 2, input).kind == LINE_INVALID);
+    assert(editor_search_command(4, 1, 1, NULL).kind == LINE_INVALID);
+    q = editor_search_command(4, 2, 4, "   ");
+    assert(q.kind == LINE_SEARCH && !*q.query);
+}
+
 static void views(void) {
     memset(&f, 0, sizeof(f));
     strcpy(f.title, "Mixed");
@@ -215,6 +227,7 @@ static void maximum(void) {
 int main(void) {
     draft_commands();
     line_commands();
+    search_answers();
     views();
     maximum();
     puts(

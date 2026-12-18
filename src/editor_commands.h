@@ -31,6 +31,16 @@ typedef struct {
     uint32_t first, last;
     const char *query;
 } LineCommand;
+/**
+ * @brief Validate the same inclusive range for inline and prompted searches.
+ * @param count Current number of lines, rechecked when answering a prompt.
+ * @param first First line, numbered from one.
+ * @param last Last line, numbered from one.
+ * @param query Borrowed NUL-terminated text, or NULL for invalid input.
+ * @return LINE_SEARCH with a borrowed query after leading spaces, or LINE_INVALID.
+ *         An empty search string asks the caller to prompt for a query.
+ */
+LineCommand editor_search_command(uint32_t count, uint32_t first, uint32_t last, const char *query);
 /* Handles idle line-editor commands only, after interactive confirmation,
  * slash-command and input-mode routing. count is from editor_inspect(). */
 LineCommand editor_line_command(const char *, uint32_t count, uint32_t current);
