@@ -150,8 +150,26 @@ int session_impl_preference_command(Session *s, char *line);
 int session_impl_menu_settings_command(Session *s, char *line);
 PreferenceValues session_impl_session_preferences(const Session *s);
 void session_impl_preferences_request(const Session *s, BoardRequest *q);
+/**
+ * @brief Parse an article search and optional continuation cursor.
+ * @param s Session owning the interaction and current selection.
+ * @param line Borrowed NUL-terminated input. No pointer is retained.
+ * @return Nonzero if consumed, including invalid arguments to a recognized command.
+ */
 int session_impl_search_command(Session *s, char *line);
+/**
+ * @brief Route an audit query to the worker for authorization.
+ * @param s Session owning the interaction and current selection.
+ * @param line Borrowed NUL-terminated input. No pointer is retained.
+ * @return Nonzero if consumed, including invalid arguments to a recognized command.
+ */
 int session_impl_audit_request(Session *s, char *line);
+/**
+ * @brief Route RTBBS reading, navigation and composition input.
+ * @param s Session owning the interaction and current selection.
+ * @param line Borrowed NUL-terminated input. No pointer is retained.
+ * @return Nonzero if consumed, including invalid arguments to a recognized command.
+ */
 int session_impl_article_command(Session *s, char *line);
 int session_impl_traversal_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_profile_walk_result(Session *s, const BoardResult *completion, uint64_t now);

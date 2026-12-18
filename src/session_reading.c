@@ -22,246 +22,253 @@
 #include <limits.h>
 #include <openssl/crypto.h>
 
-int session_impl_search_command(Session *s, char *line) {
-    if (!strcmp(line, "SEARCH") || !strncmp(line, "SEARCH ", 7) || !strcmp(line, "SEARCHFROM") ||
-        !strncmp(line, "SEARCHFROM ", 11)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = 'f';
-        const char *query = "";
-        if (!strncmp(line, "SEARCHFROM", 10)) {
-            const char *tail;
-            if (!line[10] || !session_impl_number_arg(line + 11, &q.cursor, &tail) ||
-                *tail != ' ') {
-                session_impl_emit(s, "ERR search cursor\r\n");
-                return 1;
-            }
-            query = tail + 1;
-        } else if (line[6])
-            query = line + 7;
-        if (!*query || strlen(query) > 80 || !session_impl_safe_text(query)) {
-            session_impl_emit(s, "ERR search query\r\n");
-            return 1;
-        }
-        strcpy(q.title, query);
-        session_impl_submit(s, &q);
+/* Match the whole command. A trailing space introduces an empty argument. */
+static int reading_command(const char *line, const char *command) {
+    size_t length = strlen(command);
+    return !strncmp(line, command, length) && (!line[length] || line[length] == ' ');
+}
+
+static const char *reading_argument(const char *line) {
+    const char *space = strchr(line, ' ');
+    return space ? space + 1 : NULL;
+}
+
+static int reading_board_enabled(Session *s) {
+    if (s->core.board_enabled) {
         return 1;
     }
-
+    session_impl_emit(s, "ERR no board\r\n");
     return 0;
+}
+
+static int reading_logged_in(Session *s) {
+    if (s->core.user) {
+        return 1;
+    }
+    session_impl_emit(s, "ERR login required\r\n");
+    return 0;
+}
+
+int session_impl_search_command(Session *s, char *line) {
+    int from = reading_command(line, "SEARCHFROM");
+    if (!from && !reading_command(line, "SEARCH")) {
+        return 0;
+    }
+    if (!reading_board_enabled(s)) {
+        return 1;
+    }
+    BoardRequest q = {0};
+    q.op = 'f';
+    const char *query = reading_argument(line);
+    if (from) {
+        const char *tail;
+        if (!query || !session_impl_number_arg(query, &q.cursor, &tail) || *tail != ' ') {
+            session_impl_emit(s, "ERR search cursor\r\n");
+            return 1;
+        }
+        query = tail + 1;
+    }
+    if (!query || !*query || strlen(query) > BOARD_TITLE || !session_impl_safe_text(query)) {
+        session_impl_emit(s, "ERR search query\r\n");
+        return 1;
+    }
+    strcpy(q.title, query);
+    session_impl_submit(s, &q);
+    return 1;
 }
 
 int session_impl_audit_request(Session *s, char *line) {
-    if (!strcmp(line, "AUDIT") || !strncmp(line, "AUDIT ", 6)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = 'A';
-        if (line[5] && !session_impl_audit_arguments(line + 6, &q)) {
-            session_impl_emit(s, "ERR audit cursor\r\n");
-            return 1;
-        }
-        session_rtbbs_submit_display(s, &q);
+    if (!reading_command(line, "AUDIT")) {
+        return 0;
+    }
+    if (!reading_board_enabled(s)) {
         return 1;
     }
+    BoardRequest q = {0};
+    q.op = 'A';
+    const char *args = reading_argument(line);
+    if (args && !session_impl_audit_arguments(args, &q)) {
+        session_impl_emit(s, "ERR audit cursor\r\n");
+        return 1;
+    }
+    session_rtbbs_submit_display(s, &q);
+    return 1;
+}
 
-    return 0;
+/* Only UNREAD accepts a literal zero before an optional continuation cursor. */
+static int reading_position(const char *arg, uint32_t *number, uint32_t *cursor, int allow_zero) {
+    if (!arg) {
+        return 1;
+    }
+    const char *tail;
+    if (allow_zero && arg[0] == '0' && (!arg[1] || arg[1] == ' ')) {
+        *number = 0;
+        tail = arg + 1;
+    } else if (!session_impl_number_arg(arg, number, &tail)) {
+        return 0;
+    }
+    if (!*tail) {
+        return 1;
+    }
+    return cursor && *tail == ' ' && session_impl_number_arg(tail + 1, cursor, &tail) && !*tail;
+}
+
+static void reading_boards(Session *s, const char *line) {
+    if (!reading_board_enabled(s)) {
+        return;
+    }
+    BoardRequest q = {0};
+    if (!strcmp(line, "NEXTBOARD")) {
+        if (reading_logged_in(s)) {
+            q.op = 'J';
+            session_impl_submit(s, &q);
+        }
+        return;
+    }
+    q.number = 1;
+    if (!reading_position(reading_argument(line), &q.number, NULL, 0)) {
+        session_impl_emit(s, "ERR board number\r\n");
+        return;
+    }
+    if (reading_command(line, "BOARDS")) {
+        q.op = 'b';
+        if (session_rtbbs_display_available(s)) {
+            q.action = 'T';
+        }
+        session_rtbbs_submit_display(s, &q);
+    } else {
+        q.op = 'j';
+        session_impl_submit(s, &q);
+    }
+}
+
+static void reading_marks(Session *s, const char *line) {
+    if (!reading_logged_in(s)) {
+        return;
+    }
+    BoardRequest q = {0};
+    int unread = reading_command(line, "UNREAD");
+    if (unread) {
+        q.op = 'v';
+    } else if (reading_command(line, "NEW")) {
+        q.op = 'n';
+    } else {
+        q.op = reading_command(line, "UNSEEN") ? 'u' : 's';
+        q.number = s->core.current;
+    }
+    if (!reading_position(reading_argument(line), &q.number, unread ? &q.cursor : NULL, unread)) {
+        session_impl_emit(s, "ERR article number\r\n");
+        return;
+    }
+    session_impl_submit(s, &q);
+}
+
+static void reading_list(Session *s, const char *line) {
+    if (!reading_board_enabled(s)) {
+        return;
+    }
+    BoardRequest q = {0};
+    q.number = 1;
+    const char *arg = reading_argument(line);
+    if (reading_command(line, "NOTES")) {
+        q.op = 'O';
+        if (arg && reading_command(arg, "UNREAD")) {
+            if (!reading_logged_in(s)) {
+                return;
+            }
+            q.notes_unread = 1;
+            arg = reading_argument(arg);
+        }
+    } else {
+        q.op = line[0] == 'L' ? 'L' : 'R';
+    }
+    if (!reading_position(arg, &q.number, NULL, 0)) {
+        session_impl_emit(s, "ERR article number\r\n");
+        return;
+    }
+    session_impl_submit(s, &q);
+}
+
+static void reading_move(Session *s, const char *line) {
+    if (!reading_board_enabled(s)) {
+        return;
+    }
+    BoardRequest q = {0};
+    q.number = s->core.current;
+    if (reading_command(line, "TREE")) {
+        q.op = 'T';
+        if (!reading_position(reading_argument(line), &q.number, &q.cursor, 0)) {
+            session_impl_emit(s, "ERR tree syntax\r\n");
+            return;
+        }
+        session_rtbbs_submit_display(s, &q);
+        return;
+    }
+    if (!strcmp(line, "PARENT")) {
+        q.op = 'U';
+    } else if (!strcmp(line, "CHILD")) {
+        q.op = 'C';
+    } else {
+        q.op = !strcmp(line, "NEXT") ? 'N' : 'B';
+        q.scope = session_rtbbs_display_available(s);
+    }
+    session_impl_submit(s, &q);
+}
+
+static void reading_compose(Session *s, const char *line) {
+    if (!reading_board_enabled(s)) {
+        return;
+    }
+    SessionEditor *editor = &rtbbs(s)->editor;
+    memset(&editor->draft, 0, sizeof(editor->draft));
+    editor->draft_revision = 0;
+    session_impl_undo_clear(s);
+    const char *title = line + 5;
+    if (!strncmp(line, "RESPOND ", 8)) {
+        if (!s->core.current) {
+            session_impl_emit(s, "ERR no current article\r\n");
+            return;
+        }
+        editor->draft.number = s->core.current;
+        title = line + 8;
+    } else if (!strncmp(line, "REPLY ", 6)) {
+        if (!session_impl_number_arg(line + 6, &editor->draft.number, &title) || *title != ' ') {
+            session_impl_emit(s, "ERR reply syntax\r\n");
+            return;
+        }
+        title++;
+    }
+    if (!*title || strlen(title) > BOARD_TITLE || !session_impl_safe_text(title)) {
+        session_impl_emit(s, "ERR title 1..80 bytes, no controls\r\n");
+        return;
+    }
+    strcpy(editor->draft.title, title);
+    editor->draft.op = 'e';
+    session_impl_submit(s, &editor->draft);
 }
 
 int session_impl_article_command(Session *s, char *line) {
-    if (!strcmp(line, "NEXTBOARD")) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = 'J';
-        session_impl_submit(s, &q);
-    } else if (!strcmp(line, "BOARDS") || !strncmp(line, "BOARDS ", 7) ||
-               !strncmp(line, "BOARD ", 6)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = !strncmp(line, "BOARDS", 6) ? 'b' : 'j';
-        q.number = 1;
-        const char *arg = q.op == 'b' ? (line[6] ? line + 7 : NULL) : line + 6;
-        if (arg) {
-            const char *tail;
-            if (!session_impl_number_arg(arg, &q.number, &tail) || *tail) {
-                session_impl_emit(s, "ERR board number\r\n");
-                return 1;
-            }
-        }
-        if (q.op == 'b' && rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector &&
-            !*s->connection.connector_token)
-            q.action = 'T';
-        if (q.op == 'b')
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
-    } else if (!strcmp(line, "SEEN") || !strncmp(line, "SEEN ", 5) || !strcmp(line, "UNSEEN") ||
-               !strncmp(line, "UNSEEN ", 7) || !strcmp(line, "UNREAD") ||
-               !strncmp(line, "UNREAD ", 7) || !strcmp(line, "NEW") || !strncmp(line, "NEW ", 4)) {
-        if (!s->core.user) {
-            session_impl_emit(s, "ERR login required\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        const char *arg = NULL;
-        if (!strncmp(line, "UNREAD", 6)) {
-            q.op = 'v';
-            if (line[6])
-                arg = line + 7;
-        } else if (!strncmp(line, "NEW", 3)) {
-            q.op = 'n';
-            if (line[3])
-                arg = line + 4;
-        } else if (!strncmp(line, "UNSEEN", 6)) {
-            q.op = 'u';
-            q.number = s->core.current;
-            if (line[6])
-                arg = line + 7;
-        } else {
-            q.op = 's';
-            q.number = s->core.current;
-            if (line[4])
-                arg = line + 5;
-        }
-        if (arg) {
-            const char *tail;
-            if (q.op == 'v' && arg[0] == '0' && (!arg[1] || arg[1] == ' ')) {
-                q.number = 0;
-                tail = arg + 1;
-            } else if (!session_impl_number_arg(arg, &q.number, &tail)) {
-                session_impl_emit(s, "ERR article number\r\n");
-                return 1;
-            }
-            if (*tail && (q.op != 'v' || *tail != ' ' ||
-                          !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail)) {
-                session_impl_emit(s, "ERR article number\r\n");
-                return 1;
-            }
-        }
-        session_impl_submit(s, &q);
-    } else if (!strcmp(line, "HELP") || !strncmp(line, "HELP ", 5)) {
-        session_impl_show_help(s, line[4] ? line + 5 : "");
+    if (!strcmp(line, "NEXTBOARD") || reading_command(line, "BOARDS") ||
+        !strncmp(line, "BOARD ", 6)) {
+        reading_boards(s, line);
+    } else if (reading_command(line, "SEEN") || reading_command(line, "UNSEEN") ||
+               reading_command(line, "UNREAD") || reading_command(line, "NEW")) {
+        reading_marks(s, line);
+    } else if (reading_command(line, "HELP")) {
+        const char *topic = reading_argument(line);
+        session_impl_show_help(s, topic ? topic : "");
     } else if (!strcmp(line, "PARENT") || !strcmp(line, "CHILD") || !strcmp(line, "NEXT") ||
-               !strcmp(line, "PREV") || !strcmp(line, "NOTES") || !strncmp(line, "NOTES ", 6) ||
-               !strcmp(line, "TREE") || !strncmp(line, "TREE ", 5)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.number = s->core.current;
-        if (!strncmp(line, "NOTES", 5)) {
-            q.op = 'O';
-            q.number = 1;
-            const char *arg = line[5] ? line + 6 : NULL;
-            if (arg && (!strcmp(arg, "UNREAD") || !strncmp(arg, "UNREAD ", 7))) {
-                if (!s->core.user) {
-                    session_impl_emit(s, "ERR login required\r\n");
-                    return 1;
-                }
-                q.notes_unread = 1;
-                arg = arg[6] ? arg + 7 : NULL;
-            }
-            if (arg) {
-                const char *tail;
-                if (!session_impl_number_arg(arg, &q.number, &tail) || *tail) {
-                    session_impl_emit(s, "ERR article number\r\n");
-                    return 1;
-                }
-            }
-        } else if (!strncmp(line, "TREE", 4)) {
-            q.op = 'T';
-            if (line[4]) {
-                const char *tail;
-                if (!session_impl_number_arg(line + 5, &q.number, &tail)) {
-                    session_impl_emit(s, "ERR tree syntax\r\n");
-                    return 1;
-                }
-                if (*tail && (*tail != ' ' ||
-                              !session_impl_number_arg(tail + 1, &q.cursor, &tail) || *tail)) {
-                    session_impl_emit(s, "ERR tree syntax\r\n");
-                    return 1;
-                }
-            }
-        } else {
-            q.op = !strcmp(line, "PARENT")  ? 'U'
-                   : !strcmp(line, "CHILD") ? 'C'
-                   : !strcmp(line, "NEXT")  ? 'N'
-                                            : 'B';
-            if (rtbbs(s)->presentation.ui.enabled && !s->connection.legacy_connector &&
-                !*s->connection.connector_token)
-                q.scope = q.op == 'N' || q.op == 'B';
-        }
-        if (q.op == 'T')
-            session_rtbbs_submit_display(s, &q);
-        else
-            session_impl_submit(s, &q);
+               !strcmp(line, "PREV") || reading_command(line, "TREE")) {
+        reading_move(s, line);
     } else if (!strncmp(line, "POST ", 5) || !strncmp(line, "REPLY ", 6) ||
                !strncmp(line, "RESPOND ", 8)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        memset(&rtbbs(s)->editor.draft, 0, sizeof(rtbbs(s)->editor.draft));
-        rtbbs(s)->editor.draft_revision = 0;
-        session_impl_undo_clear(s);
-        const char *title = line + 5;
-        if (!strncmp(line, "RESPOND ", 8)) {
-            if (!s->core.current) {
-                session_impl_emit(s, "ERR no current article\r\n");
-                return 1;
-            }
-            rtbbs(s)->editor.draft.number = s->core.current;
-            title = line + 8;
-        }
-        if (!strncmp(line, "REPLY ", 6)) {
-            if (!session_impl_number_arg(line + 6, &rtbbs(s)->editor.draft.number, &title) ||
-                *title != ' ') {
-                session_impl_emit(s, "ERR reply syntax\r\n");
-                return 1;
-            }
-            title++;
-        }
-        if (!*title || strlen(title) > BOARD_TITLE || !session_impl_safe_text(title)) {
-            session_impl_emit(s, "ERR title 1..80 bytes, no controls\r\n");
-            return 1;
-        }
-        strcpy(rtbbs(s)->editor.draft.title, title);
-        rtbbs(s)->editor.draft.op = 'e';
-        session_impl_submit(s, &rtbbs(s)->editor.draft);
-    } else if (!strcmp(line, "LIST") || !strncmp(line, "LIST ", 5) || !strncmp(line, "READ ", 5)) {
-        if (!s->core.board_enabled) {
-            session_impl_emit(s, "ERR no board\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = line[0] == 'L' ? 'L' : 'R';
-        q.number = 1;
-        if (strcmp(line, "LIST")) {
-            const char *tail;
-            if (!session_impl_number_arg(line + 5, &q.number, &tail) || *tail) {
-                session_impl_emit(s, "ERR article number\r\n");
-                return 1;
-            }
-        }
-        session_impl_submit(s, &q);
-    } else
+        reading_compose(s, line);
+    } else if (reading_command(line, "NOTES") || reading_command(line, "LIST") ||
+               !strncmp(line, "READ ", 5)) {
+        reading_list(s, line);
+    } else {
         return 0;
+    }
     return 1;
 }
 
