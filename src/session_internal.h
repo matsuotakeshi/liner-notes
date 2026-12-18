@@ -145,6 +145,13 @@ int session_impl_board_unlock_result(Session *s, const BoardResult *completion, 
  */
 int session_impl_conversation_command(Session *s, char *line);
 int session_impl_status_result(Session *s, const BoardResult *completion, uint64_t now);
+/**
+ * @brief Consume an awaited RTBBS chat completion once.
+ * @param s Session owning the validated operation and conversation.
+ * @param completion Borrowed result valid during this call.
+ * @param now Current session time in milliseconds.
+ * @return Nonzero if the session was awaiting a chat result.
+ */
 int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now);
 int session_impl_chat_event(void *context, const ChatEvent *e);
 int session_impl_talk_number(const char *text, unsigned long *id);

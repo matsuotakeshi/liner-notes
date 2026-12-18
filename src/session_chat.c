@@ -169,128 +169,175 @@ const char *session_impl_chat_delivery(Session *s, const OperationResult *r, uin
     return status < 0 ? "CHAT ERROR rate\r\n" : "CHAT ERROR text\r\n";
 }
 
-int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now) {
-    (void)now;
-    if (rtbbs(s)->conversation.chat_pending) {
-        rtbbs(s)->conversation.chat_pending = 0;
-        if (!completion->chat_action) {
-            if (rtbbs(s)->conversation.chatting) {
-                rtbbs(s)->conversation.chatting = 0;
-                chat_leave(s->core.id);
-            }
-            session_impl_emit(s, completion->text);
-            session_impl_prompt(s);
-            return 1;
-        }
-        if (completion->chat_action == 'M') {
-            int ok = chat_memo(s->core.id, completion->text);
-            if (ok)
-                chat_notice(s, DISPLAY_GUIDE_RT_MEMO_SAVED, "MEMO SAVED\r\n");
-            else
-                session_impl_queue_text(s, "ERR command\r\n");
-            session_impl_prompt(s);
-        } else if (completion->chat_action == 'C') {
-            int count = chat_call(s->core.id, completion->text, now);
-            if (count < 0)
-                chat_notice(s, DISPLAY_GUIDE_RT_SYSOP_RATE, "CALL ERROR rate\r\n");
-            else if (session_rtbbs_display_available(s))
-                session_display_menu_or_notice(s, DISPLAY_RT_CALL_RESULT,
-                                               &(DisplayMenuView){.row_count = (unsigned)count});
-            else {
-                char text[64];
-                snprintf(text, sizeof(text), "CALL DELIVERED %u\r\n", (unsigned)count);
-                session_impl_queue_text(s, text);
-            }
-            session_impl_prompt(s);
-        } else if (completion->chat_action == 'V') {
-            rtbbs(s)->conversation.chatting = 1;
-            rtbbs(s)->conversation.outside_talk = 1;
-            rtbbs(s)->conversation.talk_lost = 0;
-            rtbbs(s)->conversation.talk_target = 0;
-            rtbbs(s)->conversation.talk_select = 1;
-            session_impl_page_clear(s);
-            rtbbs(s)->reading.reader.active = 0;
-            if (completion->chat_target)
-                talk_start(s, completion->chat_target, completion->chat_generation);
-            else
-                chat_prompt(s);
-        } else if (completion->chat_action == 'O') {
-            if (session_rtbbs_display_available(s))
-                session_display_emit(s, DISPLAY_ONLINE_HEADING);
-            chat_online(s->core.id);
-        } else if (completion->chat_action == 'J') {
-            rtbbs(s)->conversation.outside_talk = 0;
-            rtbbs(s)->conversation.talk_target = rtbbs(s)->conversation.reply_target = 0;
-            rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
-            rtbbs(s)->conversation.chatting = 1;
-            session_impl_page_clear(s);
-            rtbbs(s)->reading.reader.active = 0;
-            if (session_rtbbs_display_available(s))
-                session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
-            else
-                session_impl_queue_text(s, rtbbs(s)->presentation.ui.enabled
-                                               ? ui_text(&rtbbs(s)->presentation.ui, MSG_CHAT_ENTER)
-                                               : "CHAT OPEN\r\n");
-            if (!chat_join_config(s->core.id, s->core.user, completion->chat_login,
-                                  completion->chat_name, session_chat_event, s,
-                                  &completion->chat_preferences)) {
-                rtbbs(s)->conversation.chatting = 0;
-                chat_error(s, MSG_CHAT_FULL, "CHAT ERROR full\r\n");
-                session_impl_prompt(s);
-            }
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == 'K') {
-            if (session_rtbbs_display_available(s)) {
-                const DisplayPeerView peer = {.login = completion->chat_login};
-                const DisplayMenuView view = {.peer = &peer,
-                                              .row_count = completion->chat_kick_count};
-                session_display_menu_or_notice(s, DISPLAY_RT_KICK_RESULT, &view);
-            } else {
-                char text[256];
-                snprintf(text, sizeof(text), "CHAT KICK %s %u\r\n", completion->chat_login,
-                         completion->chat_kick_count);
-                session_impl_queue_text(s, text);
-            }
-            chat_prompt(s);
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == '!') {
-            session_impl_emit(s, completion->text);
-            chat_prompt(s);
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == 'P') {
-            chat_settings(s->core.id);
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == 'E') {
-            chat_error(s, MSG_TALK_MUTE_ERROR, "CHAT ERROR mute\r\n");
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == 'T') {
-            if (completion->chat_generation &&
-                completion->chat_generation ==
-                    chat_target_generation(s->core.id, completion->chat_target)) {
-                rtbbs(s)->conversation.talk_generation = completion->chat_generation;
-                rtbbs(s)->conversation.talk_target = completion->chat_target;
-                rtbbs(s)->conversation.talk_lost = 0;
-                const DisplayMenuView view = {.talk_target = rtbbs(s)->conversation.talk_target};
-                if (session_rtbbs_display_available(s))
-                    session_display_menu_or_notice(s, DISPLAY_TALK_OPEN, &view);
-                else {
-                    char text[64];
-                    snprintf(text, sizeof(text), "CHAT TALK OPEN %lu\r\n", view.talk_target);
-                    session_impl_queue_text(s, text);
-                }
-                chat_prompt(s);
-            } else {
-                rtbbs(s)->conversation.talk_lost = 1;
-                chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
-            }
-        } else if (rtbbs(s)->conversation.chatting && completion->chat_action == 'W')
-            chat_who(s->core.id);
-        else if (rtbbs(s)->conversation.chatting &&
-                 (completion->chat_action == 'S' || completion->chat_action == 'D')) {
-            MessageId message;
-            const char *error = session_impl_chat_delivery(s, completion, now, &message);
-            if (error)
-                chat_error(s, message, error);
-        }
-        return 1;
+static void chat_call_result(Session *s, const BoardResult *completion, uint64_t now) {
+    int count = chat_call(s->core.id, completion->text, now);
+    if (count < 0) {
+        chat_notice(s, DISPLAY_GUIDE_RT_SYSOP_RATE, "CALL ERROR rate\r\n");
+    } else if (session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, DISPLAY_RT_CALL_RESULT,
+                                       &(DisplayMenuView){.row_count = (unsigned)count});
+    } else {
+        char text[64];
+        snprintf(text, sizeof(text), "CALL DELIVERED %u\r\n", (unsigned)count);
+        session_impl_queue_text(s, text);
     }
+    session_impl_prompt(s);
+}
 
-    return 0;
+static void talk_enter_outside(Session *s, const BoardResult *completion) {
+    rtbbs(s)->conversation.chatting = 1;
+    rtbbs(s)->conversation.outside_talk = 1;
+    rtbbs(s)->conversation.talk_lost = 0;
+    rtbbs(s)->conversation.talk_target = 0;
+    rtbbs(s)->conversation.talk_select = 1;
+    session_impl_page_clear(s);
+    rtbbs(s)->reading.reader.active = 0;
+    if (completion->chat_target) {
+        talk_start(s, completion->chat_target, completion->chat_generation);
+    } else {
+        chat_prompt(s);
+    }
+}
+
+static void chat_join_result(Session *s, const BoardResult *completion) {
+    rtbbs(s)->conversation.outside_talk = 0;
+    rtbbs(s)->conversation.talk_target = rtbbs(s)->conversation.reply_target = 0;
+    rtbbs(s)->conversation.talk_select = rtbbs(s)->conversation.talk_lost = 0;
+    rtbbs(s)->conversation.chatting = 1;
+    session_impl_page_clear(s);
+    rtbbs(s)->reading.reader.active = 0;
+    if (session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, DISPLAY_CHAT_MENU, NULL);
+    } else {
+        session_impl_queue_text(s, rtbbs(s)->presentation.ui.enabled
+                                       ? ui_text(&rtbbs(s)->presentation.ui, MSG_CHAT_ENTER)
+                                       : "CHAT OPEN\r\n");
+    }
+    if (!chat_join_config(s->core.id, s->core.user, completion->chat_login, completion->chat_name,
+                          session_chat_event, s, &completion->chat_preferences)) {
+        rtbbs(s)->conversation.chatting = 0;
+        chat_error(s, MSG_CHAT_FULL, "CHAT ERROR full\r\n");
+        session_impl_prompt(s);
+    }
+}
+
+static void chat_kick_result(Session *s, const BoardResult *completion) {
+    if (session_rtbbs_display_available(s)) {
+        const DisplayPeerView peer = {.login = completion->chat_login};
+        const DisplayMenuView view = {.peer = &peer, .row_count = completion->chat_kick_count};
+        session_display_menu_or_notice(s, DISPLAY_RT_KICK_RESULT, &view);
+    } else {
+        char text[256];
+        snprintf(text, sizeof(text), "CHAT KICK %s %u\r\n", completion->chat_login,
+                 completion->chat_kick_count);
+        session_impl_queue_text(s, text);
+    }
+    chat_prompt(s);
+}
+
+static void talk_target_result(Session *s, const BoardResult *completion) {
+    /* The connection number can be reused while the selection is pending. */
+    if (!completion->chat_generation ||
+        completion->chat_generation !=
+            chat_target_generation(s->core.id, completion->chat_target)) {
+        rtbbs(s)->conversation.talk_lost = 1;
+        chat_error(s, MSG_TALK_INVALID, "CHAT ERROR target\r\n");
+        return;
+    }
+    rtbbs(s)->conversation.talk_generation = completion->chat_generation;
+    rtbbs(s)->conversation.talk_target = completion->chat_target;
+    rtbbs(s)->conversation.talk_lost = 0;
+    const DisplayMenuView view = {.talk_target = rtbbs(s)->conversation.talk_target};
+    if (session_rtbbs_display_available(s)) {
+        session_display_menu_or_notice(s, DISPLAY_TALK_OPEN, &view);
+    } else {
+        char text[64];
+        snprintf(text, sizeof(text), "CHAT TALK OPEN %lu\r\n", view.talk_target);
+        session_impl_queue_text(s, text);
+    }
+    chat_prompt(s);
+}
+
+static void chat_room_result(Session *s, const BoardResult *completion, uint64_t now) {
+    switch (completion->chat_action) {
+    case 'K':
+        chat_kick_result(s, completion);
+        break;
+    case '!':
+        session_impl_emit(s, completion->text);
+        chat_prompt(s);
+        break;
+    case 'P':
+        chat_settings(s->core.id);
+        break;
+    case 'E':
+        chat_error(s, MSG_TALK_MUTE_ERROR, "CHAT ERROR mute\r\n");
+        break;
+    case 'T':
+        talk_target_result(s, completion);
+        break;
+    case 'W':
+        chat_who(s->core.id);
+        break;
+    case 'S':
+    case 'D': {
+        MessageId message;
+        const char *error = session_impl_chat_delivery(s, completion, now, &message);
+        if (error) {
+            chat_error(s, message, error);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+int session_impl_chat_result(Session *s, const BoardResult *completion, uint64_t now) {
+    SessionConversation *chat = &rtbbs(s)->conversation;
+    if (!chat->chat_pending) {
+        return 0;
+    }
+    chat->chat_pending = 0;
+    switch (completion->chat_action) {
+    case 0:
+        if (chat->chatting) {
+            chat->chatting = 0;
+            chat_leave(s->core.id);
+        }
+        session_impl_emit(s, completion->text);
+        session_impl_prompt(s);
+        break;
+    case 'M':
+        if (chat_memo(s->core.id, completion->text)) {
+            chat_notice(s, DISPLAY_GUIDE_RT_MEMO_SAVED, "MEMO SAVED\r\n");
+        } else {
+            session_impl_queue_text(s, "ERR command\r\n");
+        }
+        session_impl_prompt(s);
+        break;
+    case 'C':
+        chat_call_result(s, completion, now);
+        break;
+    case 'V':
+        talk_enter_outside(s, completion);
+        break;
+    case 'O':
+        if (session_rtbbs_display_available(s)) {
+            session_display_emit(s, DISPLAY_ONLINE_HEADING);
+        }
+        chat_online(s->core.id);
+        break;
+    case 'J':
+        chat_join_result(s, completion);
+        break;
+    default:
+        if (chat->chatting) {
+            chat_room_result(s, completion, now);
+        }
+        break;
+    }
+    return 1;
 }
 
 static void chat_prompt(Session *s) {
