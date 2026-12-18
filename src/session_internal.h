@@ -20,6 +20,14 @@ static inline const SessionRtbbsState *rtbbs_const(const Session *s) {
 #include "chat.h"
 
 /* RTBBS implementation callbacks; shared entry points dispatch through session_ui. */
+/**
+ * @brief Route one RTBBS result after the shared receiver has applied Core effects.
+ * @param s Session owning the live presentation state.
+ * @param completion Worker result borrowed for this call.
+ * @param view Borrowed view including the receiver's disposition and optional page.
+ * @param now Session tick forwarded to the active interaction.
+ * @param cancelled Request a scan stop notice for a result still eligible for display.
+ */
 void session_rtbbs_result(Session *, const OperationResult *, SessionResultView, uint64_t, int);
 void session_rtbbs_tick(Session *, uint64_t);
 void session_rtbbs_emit(Session *, const char *);
