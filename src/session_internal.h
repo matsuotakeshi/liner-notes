@@ -223,7 +223,19 @@ int session_impl_find_arguments(const char *arg, BoardRequest *q);
  * @return 1 for a handled command including a rejection, 0 to continue dispatch.
  */
 int session_impl_extended_command(Session *s, char *line);
+/**
+ * @brief Consume a pending RTBBS dialogue, including cancellation and retry.
+ * @param s Session owning the dialogue and its navigation state.
+ * @param line Borrowed NUL-terminated answer, unchanged on return.
+ * @return 1 when a dialogue was active, 0 otherwise.
+ */
 int session_impl_classic_input(Session *s, const char *line);
+/**
+ * @brief Handle an RTBBS dialogue or a command in the current screen.
+ * @param s Session owning the screen, reader and pending request state.
+ * @param line Borrowed NUL-terminated input, unchanged on return.
+ * @return 1 if consumed, 0 to continue dispatch even after a screen change.
+ */
 int session_impl_classic_commands(Session *s, const char *line);
 void session_impl_selection_reset(Session *s);
 void session_impl_submit(Session *s, BoardRequest *q);
