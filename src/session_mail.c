@@ -37,22 +37,25 @@ void session_rtbbs_mail_prompt(Session *s) {
         message = MSG_MAIL_CONFIRM;
     }
     if (!session_rtbbs_display_available(s) ||
-        !session_display_emit_menu(s, screen, &(DisplayMenuView){.row = &row}))
+        !session_display_emit_menu(s, screen, &(DisplayMenuView){.row = &row})) {
         session_impl_queue_text(s, ui_text(&rtbbs(s)->presentation.ui, message));
+    }
 }
 
 static int render_mail_notice(Session *s, const BoardResult *r, SessionResultView result) {
-    if (!session_rtbbs_display_available(s))
+    if (!session_rtbbs_display_available(s)) {
         return 0;
+    }
     DisplayScreen screen;
     DisplayListRow row = {.id = r->mail_id};
-    if (r->mail_outcome == MAIL_CORE_STORAGE)
+    if (r->mail_outcome == MAIL_CORE_STORAGE) {
         screen = DISPLAY_RTBBS_MAIL_STORAGE;
-    else if (r->mail_outcome == MAIL_CORE_UNAVAILABLE)
+    } else if (r->mail_outcome == MAIL_CORE_UNAVAILABLE) {
         screen = DISPLAY_RTBBS_MAIL_UNAVAILABLE;
-    else {
-        if (result.status != SESSION_RESULT_OK)
+    } else {
+        if (result.status != SESSION_RESULT_OK) {
             return 0;
+        }
         switch (r->mail_action) {
         case 'B':
         case 'Q':
@@ -111,8 +114,9 @@ static int render_mail_message(Session *s, SessionResultView result, int paginat
     const OperationContent *item = result.content;
     if (!item || item->kind != 2 || !result.attachments || !result.body ||
         item->size > CONTENT_BODY || item->file_count > MAIL_ATTACH_MAX ||
-        item->file_count != result.attachments->count)
+        item->file_count != result.attachments->count) {
         return 0;
+    }
     char header[DISPLAY_OUTPUT_MAX], footer[DISPLAY_OUTPUT_MAX];
     size_t used = 0;
     for (unsigned i = 0; i < item->file_count; i++) {
@@ -120,8 +124,9 @@ static int render_mail_message(Session *s, SessionResultView result, int paginat
         const DisplayListRow row = {.id = file->id, .size = file->size, .title = file->name};
         if (!session_display_render_menu(s, DISPLAY_MAIL_MESSAGE_ATTACHMENT,
                                          &(DisplayMenuView){.row = &row}, !paginate, header + used,
-                                         sizeof(header) - used))
+                                         sizeof(header) - used)) {
             return 0;
+        }
         used += strlen(header + used);
     }
     const DisplayListRow row = {.id = item->id,
@@ -132,17 +137,20 @@ static int render_mail_message(Session *s, SessionResultView result, int paginat
                                 .unread = !item->state};
     if (!session_display_render_menu(s, DISPLAY_MAIL_MESSAGE_HEADING,
                                      &(DisplayMenuView){.row = &row}, !paginate, header + used,
-                                     sizeof(header) - used))
+                                     sizeof(header) - used)) {
         return 0;
+    }
     if (!session_display_render_menu(s, DISPLAY_MAIL_MESSAGE_END, NULL, !paginate, footer,
-                                     sizeof(footer)))
+                                     sizeof(footer))) {
         return 0;
+    }
     if (paginate) {
         char *page = rtbbs(s)->presentation.page;
         used += strlen(header + used);
         size_t tail = strlen(footer);
-        if (used + item->size + tail >= sizeof(rtbbs(s)->presentation.page))
+        if (used + item->size + tail >= sizeof(rtbbs(s)->presentation.page)) {
             return 0;
+        }
         memcpy(page, header, used);
         memcpy(page + used, result.body, item->size);
         memcpy(page + used + item->size, footer, tail + 1);
@@ -157,17 +165,20 @@ static int render_mail_message(Session *s, SessionResultView result, int paginat
 }
 
 int session_rtbbs_mail_scan_display(Session *s, SessionResultView result) {
-    if (!session_rtbbs_display_available(s) || result.status != SESSION_RESULT_OK)
+    if (!session_rtbbs_display_available(s) || result.status != SESSION_RESULT_OK) {
         return 0;
-    if (result.content)
+    }
+    if (result.content) {
         return render_mail_message(s, result, 0);
+    }
     session_rtbbs_scan_end(s);
     return 1;
 }
 
 static int render_mail_draft(Session *s, const OperationMailDraft *page) {
-    if (page->draft.attachments.count > MAIL_ATTACH_MAX)
+    if (page->draft.attachments.count > MAIL_ATTACH_MAX) {
         return 0;
+    }
     char text[DISPLAY_OUTPUT_MAX];
     size_t used = 0;
     for (unsigned i = 0; i < page->draft.attachments.count; i++) {
@@ -176,8 +187,9 @@ static int render_mail_draft(Session *s, const OperationMailDraft *page) {
         const DisplayScreen screen =
             file->id ? DISPLAY_RTBBS_MAIL_DRAFT_ATTACHMENT : DISPLAY_RTBBS_MAIL_ATTACHMENT_MISSING;
         if (!session_display_render_menu(s, screen, &(DisplayMenuView){.row = &row}, 1, text + used,
-                                         sizeof(text) - used))
+                                         sizeof(text) - used)) {
             return 0;
+        }
         used += strlen(text + used);
     }
     const DisplayListRow row = {.id = page->draft.revision,
@@ -186,18 +198,21 @@ static int render_mail_draft(Session *s, const OperationMailDraft *page) {
                                 .title = page->draft.title};
     if (!session_display_render_menu(s, DISPLAY_RTBBS_MAIL_DRAFT_DETAIL,
                                      &(DisplayMenuView){.row = &row}, 1, text + used,
-                                     sizeof(text) - used))
+                                     sizeof(text) - used)) {
         return 0;
+    }
     session_impl_queue_text(s, text);
     return 1;
 }
 
 static int render_mail(Session *s, SessionResultView result, int paginate) {
-    if (!session_rtbbs_display_available(s) || result.status != SESSION_RESULT_OK)
+    if (!session_rtbbs_display_available(s) || result.status != SESSION_RESULT_OK) {
         return 0;
+    }
     const OperationPage *page = result.page;
-    if (!page)
+    if (!page) {
         return render_mail_message(s, result, paginate);
+    }
     char text[DISPLAY_OUTPUT_MAX];
     int rendered;
     if (page->kind == OPERATION_PAGE_MAIL) {
@@ -220,12 +235,14 @@ static int render_mail(Session *s, SessionResultView result, int paginate) {
         session_display_attachment_rows(data, rows);
         rendered = session_display_render_list(s, DISPLAY_ATTACHMENT_ROWS, view, rows, data->count,
                                                !paginate, text, sizeof(text));
-    } else if (page->kind == OPERATION_PAGE_MAIL_DRAFT)
+    } else if (page->kind == OPERATION_PAGE_MAIL_DRAFT) {
         return render_mail_draft(s, &page->data.mail_draft);
-    else
+    } else {
         return 0;
-    if (rendered)
+    }
+    if (rendered) {
         session_rtbbs_queue_display(s, text, paginate);
+    }
     return rendered;
 }
 
