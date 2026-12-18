@@ -1,0 +1,221 @@
+/* Inspect the prepared request before the busy Session Core rejects submission. */
+#include "session_internal.h"
+#include "vault_commands.h"
+#include "vault_types.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    int op;
+    int action;
+    uint32_t number;
+    char body[128];
+    char output[1024];
+} TransferTrace;
+
+static void observe_request(Session *s, OperationRequest *request) {
+    TransferTrace *trace = s->connection.io.context;
+    assert(!trace->op && strlen(request->body) < sizeof(trace->body));
+    trace->op = request->op;
+    trace->action = request->action;
+    trace->number = request->number;
+    strcpy(trace->body, request->body);
+}
+
+static int capture_transfer(void *context, const char *data, size_t bytes) {
+    TransferTrace *trace = context;
+    size_t used = strlen(trace->output);
+    assert(bytes < sizeof(trace->output) - used);
+    memcpy(trace->output + used, data, bytes);
+    trace->output[used + bytes] = 0;
+    return 1;
+}
+
+static void emit_transfer(Session *s, const char *message) {
+    session_impl_queue_text(s, message);
+}
+
+enum { ROUTE_UNHANDLED, ROUTE_TRANSFER, ROUTE_MAIL_BATCH };
+
+/** The two handlers have different positions in the terminal command chain. */
+static TransferTrace run_command(Session *s, const char *command, int handler) {
+    char line[640];
+    assert(strlen(command) < sizeof(line));
+    strcpy(line, command);
+    TransferTrace trace = {0};
+    s->connection.io = (SessionIO){.write = capture_transfer, .context = &trace};
+    int result = ROUTE_UNHANDLED;
+    if (session_impl_transfer_command(s, line)) {
+        result = ROUTE_TRANSFER;
+    } else if (session_impl_mail_batch_command(s, line)) {
+        result = ROUTE_MAIL_BATCH;
+    }
+    s->connection.io = (SessionIO){0};
+    assert(result == handler && !s->core.pending && !s->connection.zmodem_start);
+    if (trace.op) {
+        assert(!strcmp(trace.output, "ERR board busy\r\n"));
+    }
+    return trace;
+}
+
+static void start_commands(Session *s) {
+    static const struct {
+        const char *command;
+        int handler;
+        int mode;
+        uint32_t id;
+        const char *text;
+        int mail;
+    } cases[] = {
+        {"ZDOWNLOAD 2147483646 Alt Name", ROUTE_TRANSFER, 0, VAULT_ID_MAX, "Alt Name", 0},
+        {"ZUPLOAD", ROUTE_TRANSFER, 1, 0, "", 0},
+        {"ZUPLOAD  name", ROUTE_TRANSFER, 1, 0, " name", 0},
+        {"ZUPLOADIN games|Title", ROUTE_TRANSFER, 3, 0, "games|Title", 0},
+        {"ZMAILUPLOAD photo", ROUTE_TRANSFER, 4, 0, "photo", 1},
+        {"ZMAILDOWNLOAD 12", ROUTE_TRANSFER, 5, 12, "", 1},
+        {"ZUPLOADBATCH", ROUTE_TRANSFER, 6, 0, "-", 0},
+        {"ZRESUME", ROUTE_TRANSFER, 7, 0, "docs", 0},
+        {"ZMAILRESUME", ROUTE_TRANSFER, 8, 0, "", 1},
+        {"ZUPLOADBATCHRESUME", ROUTE_TRANSFER, 9, 0, "docs", 0},
+        {"ZUPLOADBATCHRESUME games|File", ROUTE_TRANSFER, 9, 0, "games|File", 0},
+        {"ZMAILUPLOADBATCH data", ROUTE_MAIL_BATCH, 11, 0, "data", 1},
+        {"ZMAILRESUMEBATCH", ROUTE_MAIL_BATCH, 12, 0, "", 1},
+    };
+    strcpy(rtbbs(s)->files.vault.path, "docs");
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        s->connection.zmodem_protocol = 3;
+        TransferTrace trace = run_command(s, cases[i].command, cases[i].handler);
+        assert(trace.op == '@' && trace.action == cases[i].mail);
+        assert(!s->connection.zmodem_protocol && s->connection.zmodem_receive == cases[i].mode);
+        assert(s->connection.zmodem_id == cases[i].id);
+        assert(!strcmp(s->connection.zmodem_text, cases[i].text));
+    }
+}
+
+static void argument_limits(Session *s) {
+    static const struct {
+        const char *prefix;
+        size_t limit;
+        int handler;
+    } cases[] = {
+        {"ZUPLOAD ", 80, ROUTE_TRANSFER},         {"ZDOWNLOAD 1 ", 80, ROUTE_TRANSFER},
+        {"ZMAILUPLOAD ", 512, ROUTE_TRANSFER},    {"ZMAILDOWNLOAD 5 ", 512, ROUTE_TRANSFER},
+        {"ZUPLOADIN ", 48, ROUTE_TRANSFER},       {"ZUPLOADIN a|", 240, ROUTE_TRANSFER},
+        {"ZUPLOADBATCH a|", 287, ROUTE_TRANSFER}, {"ZMAILRESUMEBATCH ", 80, ROUTE_MAIL_BATCH},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        char line[640];
+        size_t prefix = strlen(cases[i].prefix);
+        size_t end = prefix + cases[i].limit;
+        assert(end + 1 < sizeof(line));
+        strcpy(line, cases[i].prefix);
+        memset(line + prefix, 'x', cases[i].limit);
+        line[end] = 0;
+        assert(run_command(s, line, cases[i].handler).op == '@');
+        line[end] = 'y';
+        line[end + 1] = 0;
+        TransferTrace trace = run_command(s, line, cases[i].handler);
+        assert(!trace.op);
+        const char *error =
+            cases[i].handler == ROUTE_MAIL_BATCH ? "ERR command\r\n" : "ERR vault syntax\r\n";
+        assert(!strcmp(trace.output, error));
+    }
+}
+
+static void rejection(Session *s) {
+    static const char *const other[] = {"ZDOWNLOAD", "ZMAILDOWNLOAD",     "ZUPLOADIN",
+                                        "ZUPLOADx",  "ZMAILRESUMEBATCHx", "BATCHX",
+                                        "FILEGETx"};
+    for (size_t i = 0; i < sizeof(other) / sizeof(*other); i++) {
+        TransferTrace trace = run_command(s, other[i], ROUTE_UNHANDLED);
+        assert(!trace.op && !trace.output[0]);
+    }
+    static const char *const invalid[] = {
+        "ZDOWNLOAD 0",      "ZDOWNLOAD 1a",     "ZDOWNLOAD 2147483647",
+        "ZMAILDOWNLOAD  1", "ZUPLOADIN |title", "ZUPLOAD bad\tname",
+        "ZUPLOADBATCH ",    "ZRESUME ",         "ZUPLOADBATCHRESUME |bad"};
+    strcpy(s->connection.zmodem_text, "unchanged");
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        TransferTrace trace = run_command(s, invalid[i], ROUTE_TRANSFER);
+        assert(!trace.op && !strcmp(trace.output, "ERR vault syntax\r\n"));
+        assert(!strcmp(s->connection.zmodem_text, "unchanged"));
+    }
+    s->connection.binary_allowed = 0;
+    s->core.user = 0;
+    assert(!strcmp(run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER).output,
+                   "ERR binary negotiation\r\n"));
+    assert(!strcmp(run_command(s, "ZDOWNLOAD 0", ROUTE_TRANSFER).output, "ERR login required\r\n"));
+    assert(!strcmp(run_command(s, "ZMAILUPLOADBATCH", ROUTE_MAIL_BATCH).output,
+                   "ERR login required\r\n"));
+    s->core.user = 1;
+    TransferTrace trace = run_command(s, "ZUPLOAD", ROUTE_TRANSFER);
+    assert(!trace.op &&
+           !strcmp(trace.output, ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE)));
+    s->connection.binary_allowed = 1;
+}
+
+static void batch_commands(Session *s) {
+    BatchSelection *batch = &rtbbs(s)->files.batch;
+    TransferTrace trace = run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
+    assert(!strcmp(trace.output, "BATCH 1 7\r\nBATCH FILE 7 PENDING\r\n"));
+    run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
+    run_command(s, "BATCH ADD 3", ROUTE_TRANSFER);
+    assert(batch->count == 2);
+    batch_downloaded(batch, 7);
+    trace = run_command(s, "BATCH MATCH *.txt", ROUTE_TRANSFER);
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_MATCH && !strcmp(trace.body, "docs|*.txt"));
+    trace = run_command(s, "BATCH COPY other", ROUTE_TRANSFER);
+    assert(trace.op == 'Y' && trace.action == VAULT_CMD_COPY && trace.number == 7);
+    assert(!rtbbs(s)->files.batch_copying && !strcmp(trace.body, "other"));
+    s->connection.transfer_protocol = 1;
+    assert(!run_command(s, "BATCH SEND", ROUTE_TRANSFER).op);
+    s->connection.transfer_protocol = 2;
+    trace = run_command(s, "BATCH SEND", ROUTE_TRANSFER);
+    assert(trace.op == '@' && !trace.action && s->connection.zmodem_receive == 2);
+    assert(s->connection.zmodem_id == 1 && !strcmp(s->connection.zmodem_text, "3"));
+    batch_downloaded(batch, 3);
+    assert(!strcmp(run_command(s, "BATCH SEND", ROUTE_TRANSFER).output, "BATCH COMPLETE\r\n"));
+    run_command(s, "BATCH REMOVE 7", ROUTE_TRANSFER);
+    assert(batch->count == 1 && batch->ids[0] == 3 && batch->done[0]);
+    assert(!strcmp(run_command(s, "BATCH CLEAR", ROUTE_TRANSFER).output, "BATCH 0 -\r\n"));
+}
+
+static void raw_commands(Session *s) {
+    assert(run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER).op == '@');
+    TransferTrace trace = run_command(s, "FILEGET 4", ROUTE_TRANSFER);
+    assert(trace.op == '$' && !strcmp(trace.body, "FILEGET 4"));
+    s->core.board_enabled = 0;
+    trace = run_command(s, "MFILEGET 4", ROUTE_TRANSFER);
+    assert(trace.op == BOARD_MAIL_TRANSFER && !strcmp(trace.body, "FILEGET 4"));
+    assert(!strcmp(run_command(s, "FILEGET 4", ROUTE_TRANSFER).output, "ERR no board\r\n"));
+    rtbbs(s)->presentation.ui.enabled = 1;
+    assert(!strcmp(run_command(s, "MFILEGET 4", ROUTE_TRANSFER).output, "ERR vault client\r\n"));
+}
+
+void session_transfer_test(void) {
+    static const SessionUiAdapter observer = {.prepare_request = observe_request,
+                                              .emit = emit_transfer};
+    Session *s = calloc(1, sizeof(*s));
+    SessionRtbbsState *ui = calloc(1, sizeof(*ui));
+    if (!s || !ui) {
+        abort();
+    }
+    s->ui_binding.state = ui;
+    s->ui_binding.active = &observer;
+    s->core.active = s->core.board_enabled = 1;
+    s->core.user = 1;
+    /* Keep pending clear but reject enqueue, so a failed start must disarm the transfer. */
+    s->core.wake = 1;
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    s->connection.connector_token[0] = 'a';
+    ui->presentation.ui.language = LANGUAGE_EN;
+    start_commands(s);
+    argument_limits(s);
+    rejection(s);
+    batch_commands(s);
+    raw_commands(s);
+    free(ui);
+    free(s);
+}
