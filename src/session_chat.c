@@ -541,12 +541,13 @@ static void chat_memo_answer(Session *s, const char *line) {
 
 static void chat_memo_prompt(Session *s) {
     rtbbs(s)->conversation.memo_input = 1;
-    if (session_rtbbs_display_available(s))
+    if (session_rtbbs_display_available(s)) {
         session_display_menu_or_notice(s, DISPLAY_RT_CHAT_MEMO_PROMPT, NULL);
-    else
+    } else {
         session_impl_queue_text(s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
                                        ? "接続者メモ (80バイト以内): "
                                        : "Connection memo (up to 80 bytes): ");
+    }
 }
 
 static void chat_control(Session *s, int action, const char *body, ChatBusyPrompt on_busy) {
