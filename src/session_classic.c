@@ -112,6 +112,16 @@ static void profile_fields(Session *s, int search) {
     session_display_menu_or_notice(s, DISPLAY_PROFILE_FIELD_INPUT, NULL);
 }
 
+/* Only paging and file size admit a literal zero. IDs stay strictly positive. */
+static int classic_count(const char *line, uint32_t *value) {
+    if (!strcmp(line, "0")) {
+        *value = 0;
+        return 1;
+    }
+    const char *tail;
+    return session_impl_number_arg(line, value, &tail) && !*tail;
+}
+
 int session_impl_classic_input(Session *s, const char *line) {
     int mode = rtbbs(s)->presentation.classic_input;
     if (!mode)
@@ -279,10 +289,7 @@ int session_impl_classic_input(Session *s, const char *line) {
     }
     if (mode == CI_FILESIZE) {
         uint32_t bytes;
-        const char *tail;
-        if ((!strcmp(line, "0") ? (bytes = 0, tail = line + 1, 0)
-                                : !session_impl_number_arg(line, &bytes, &tail)) ||
-            *tail || bytes > ln_limit("FILE", 1073741824u)) {
+        if (!classic_count(line, &bytes) || bytes > ln_limit("FILE", 1073741824u)) {
             session_rtbbs_file_prompt(s, CI_FILESIZE);
             return 1;
         }
@@ -415,9 +422,7 @@ int session_impl_classic_input(Session *s, const char *line) {
         snprintf(text, sizeof(text), "%s %s", mode == CI_EDITOR ? "EDITOR" : "MENUMODE", value);
     } else if (mode == CI_ROWS) {
         uint32_t rows;
-        const char *tail;
-        if (!session_impl_number_arg(line, &rows, &tail) || *tail ||
-            (rows && (rows < 5 || rows > 97))) {
+        if (!classic_count(line, &rows) || (rows && (rows < 5 || rows > 97))) {
             session_impl_emit(s, "ERR rows 0 or 5..97\r\n");
             session_impl_prompt(s);
             return 1;
