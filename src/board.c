@@ -3667,25 +3667,31 @@ static void *work(void *unused)
 int board_start(const char *path, const char *members, const char *catalog) {
     return board_start_config(path, members, catalog, NULL);
 }
-int board_start_config(const char *path, const char *members, const char *catalog,
-                       const char *admins) {
+
+static int check_board_sidecars(const char *path) {
     /* A stage60 store must not silently lose protection or moves when a sidecar
      * was omitted from a backup/restore. Check before dj_open can create it. */
     char marker[8];
     int needs_sidecars = storage_probe(path, marker, 8) && !memcmp(marker, "RTBOARD5", 8);
-    if (needs_sidecars) {
-        const char *suffixes[] = {".boardpolicy", ".boardmoves", ".boardaccess"};
-        for (unsigned i = 0; i < 3; i++) {
-            char required[4096];
-            struct stat st;
-            int n = snprintf(required, sizeof(required), "%s%s", path, suffixes[i]);
-            if (n <= 0 || (size_t)n >= sizeof(required) || storage_stat(required, &st) ||
-                !S_ISREG(st.st_mode) || st.st_size < 8) {
-                fprintf(stderr, "board policy: missing required stage60 sidecar\n");
-                return 0;
-            }
+    if (!needs_sidecars) {
+        return 1;
+    }
+    const char *suffixes[] = {".boardpolicy", ".boardmoves", ".boardaccess"};
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+        char required[4096];
+        struct stat st;
+        int n = snprintf(required, sizeof(required), "%s%s", path, suffixes[i]);
+        if (n <= 0 || (size_t)n >= sizeof(required) || storage_stat(required, &st) ||
+            !S_ISREG(st.st_mode) || st.st_size < 8) {
+            fprintf(stderr, "board policy: missing required stage60 sidecar\n");
+            return 0;
         }
     }
+    return 1;
+}
+
+static int open_member_catalog(const char *path, const char *members, const char *catalog,
+                               const char *admins) {
     if (members && !members_open(members)) {
         fprintf(stderr, "members: cannot open/lock/validate journal\n");
         return 0;
@@ -3705,40 +3711,60 @@ int board_start_config(const char *path, const char *members, const char *catalo
         members_close();
         return 0;
     }
-    char side[4096];
-    int side_size = snprintf(side, sizeof(side), "%s.boardmoves", path);
-    if (!policy_open(path) || side_size <= 0 || (size_t)side_size >= sizeof(side) ||
+    return 1;
+}
+
+static int open_board_journals(const char *path, char *side, size_t capacity) {
+    int side_size = snprintf(side, capacity, "%s.boardmoves", path);
+    if (!policy_open(path) || side_size <= 0 || (size_t)side_size >= capacity ||
         !dj_open(&move_journal, side, "LNBMOV01", move_load, NULL)) {
         fprintf(stderr, "board policy: cannot open/lock/validate\n");
-        members_close();
         return 0;
     }
-    side_size = snprintf(side, sizeof(side), "%s.boardaccess", path);
-    if (side_size <= 0 || (size_t)side_size >= sizeof(side) ||
+    side_size = snprintf(side, capacity, "%s.boardaccess", path);
+    if (side_size <= 0 || (size_t)side_size >= capacity ||
         !dj_open(&access_journal, side, "LNBACC01", access_load, NULL)) {
         fprintf(stderr, "board access: cannot open/lock/validate\n");
+        return 0;
+    }
+    return 1;
+}
+
+static int check_board_history(void) {
+    for (uint32_t b = 1; b <= CATALOG_MAX; b++) {
+        if (catalog_exists(b) && catalog_parent(b) && !catalog_exists(catalog_parent(b))) {
+            fprintf(stderr, "catalog: deleted parent\n");
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < access_count; i++) {
+        if (!article_was_on(access_at((uint32_t)i)->article, access_at((uint32_t)i)->board)) {
+            fprintf(stderr, "board access: unknown article/location\n");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int open_article_store(const char *path) {
+    char side[sizeof(access_path)];
+    if (!open_board_journals(path, side, sizeof(side))) {
         members_close();
         return 0;
     }
     db_open_cached(&article_db, path, "article-index", sizeof(Article));
     if (!open_store(path)) {
         fprintf(stderr, "board: cannot open/lock/validate store; original bytes retained\n");
-        if (store >= 0)
+        if (store >= 0) {
             CLOSE(store);
+        }
         store = -1;
         members_close();
         return 0;
     }
-    for (uint32_t b = 1; b <= CATALOG_MAX; b++)
-        if (catalog_exists(b) && catalog_parent(b) && !catalog_exists(catalog_parent(b))) {
-            fprintf(stderr, "catalog: deleted parent\n");
-            return 0;
-        }
-    for (size_t i = 0; i < access_count; i++)
-        if (!article_was_on(access_at((uint32_t)i)->article, access_at((uint32_t)i)->board)) {
-            fprintf(stderr, "board access: unknown article/location\n");
-            return 0;
-        }
+    if (!check_board_history()) {
+        return 0;
+    }
     strcpy(access_path, side);
     if (!moderation_open(path, article_count, board_of, article_was_on)) {
         fprintf(stderr, "moderation: cannot open/lock/validate journal; original bytes retained\n");
@@ -3755,27 +3781,42 @@ int board_start_config(const char *path, const char *members, const char *catalo
         members_close();
         return 0;
     }
-    for (uint32_t i = 1; i <= article_count; i++)
+    return 1;
+}
+
+static void rebuild_article_metadata(void) {
+    for (uint32_t i = 1; i <= article_count; i++) {
         if (*extras_title(i)) {
             strcpy(article_at(i - 1)->title, extras_title(i));
             db_search_title(&article_db, i, extras_title(i));
         }
-    for (uint32_t i = 1; i <= article_count; i++)
-        if (*extras_author(i))
-            strcpy(article_at(i - 1)->author, extras_author(i));
-    for (uint32_t i = 0; i < article_count; i++) {
-        uint32_t user = user_named((*article_at(i)).author);
-        if (user)
-            user_posts[user]++;
     }
+    for (uint32_t i = 1; i <= article_count; i++) {
+        if (*extras_author(i)) {
+            strcpy(article_at(i - 1)->author, extras_author(i));
+        }
+    }
+    for (uint32_t i = 0; i < article_count; i++) {
+        uint32_t user = user_named(article_at(i)->author);
+        if (user) {
+            user_posts[user]++;
+        }
+    }
+}
+
+static void close_article_stores(void) {
+    extras_close();
+    moderation_close();
+    members_close();
+    CLOSE(store);
+    store = -1;
+}
+
+static int open_board_services(const char *path, const char *members) {
     mail_files_config(members);
     if (!mailbox_open(members)) {
         fprintf(stderr, "mailbox: cannot open/lock/validate journal\n");
-        extras_close();
-        moderation_close();
-        members_close();
-        CLOSE(store);
-        store = -1;
+        close_article_stores();
         return 0;
     }
     if (!profile_store_open(members)) {
@@ -3790,27 +3831,32 @@ int board_start_config(const char *path, const char *members, const char *catalo
         fprintf(stderr, "link: configuration or recovery failed\n");
         return 0;
     }
-    for (uint32_t b = 1; b <= CATALOG_MAX; b++)
+    for (uint32_t b = 1; b <= CATALOG_MAX; b++) {
         catalog_guest(b, (int)feature_setting("guest_boards", b));
+    }
     if (!activity_open(path)) {
         fprintf(stderr, "activity: cannot open/lock/validate journal\n");
         mailbox_close();
-        extras_close();
-        moderation_close();
-        members_close();
-        CLOSE(store);
-        store = -1;
+        close_article_stores();
         return 0;
     }
     if (!access_prune(1)) {
         fprintf(stderr, "board access: retention failed\n");
         return 0;
     }
-    for (uint32_t id = 1; id <= article_count; id++)
-        if (*extras_title(id))
-            strcpy((*article_at(id - 1)).title, extras_title(id));
-    if (!completion_open())
+    /* Preserve the title refresh after settings recovery and access-log retention. */
+    for (uint32_t id = 1; id <= article_count; id++) {
+        if (*extras_title(id)) {
+            strcpy(article_at(id - 1)->title, extras_title(id));
+        }
+    }
+    return 1;
+}
+
+static int start_board_worker(void) {
+    if (!completion_open()) {
         return 0;
+    }
     memset(conference_sessions, 0, sizeof(conference_sessions));
 #ifdef _WIN32
     InitializeCriticalSection(&mutex);
@@ -3819,11 +3865,7 @@ int board_start_config(const char *path, const char *members, const char *catalo
     if (!worker) {
         mail_files_close();
         mailbox_close();
-        extras_close();
-        moderation_close();
-        members_close();
-        CLOSE(store);
-        store = -1;
+        close_article_stores();
         DeleteCriticalSection(&mutex);
         return 0;
     }
@@ -3837,14 +3879,23 @@ int board_start_config(const char *path, const char *members, const char *catalo
         completion_close();
         mail_files_close();
         mailbox_close();
-        extras_close();
-        moderation_close();
-        members_close();
-        CLOSE(store);
-        store = -1;
+        close_article_stores();
         return 0;
     }
 #endif
+    return 1;
+}
+
+int board_start_config(const char *path, const char *members, const char *catalog,
+                       const char *admins) {
+    if (!check_board_sidecars(path) || !open_member_catalog(path, members, catalog, admins) ||
+        !open_article_store(path)) {
+        return 0;
+    }
+    rebuild_article_metadata();
+    if (!open_board_services(path, members) || !start_board_worker()) {
+        return 0;
+    }
     if (!vault_worker_start()) {
         running = 1;
         board_stop();
@@ -3853,6 +3904,7 @@ int board_start_config(const char *path, const char *members, const char *catalo
     running = 1;
     return 1;
 }
+
 int board_save_disconnect(const BoardRequest *q) {
     if (!running || !q->user) {
         return 1;
