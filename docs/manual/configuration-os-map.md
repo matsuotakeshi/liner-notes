@@ -1,6 +1,6 @@
-# FreeBSD・Linux設定対応表
+# FreeBSD・Linux・Solaris 設定対応表
 
-この表はv0.76.1のFreeBSD `liner_notes.in` とLinux `liner-notes.service`・`liner-notes.env` の対応です。rc.dの省略時既定値であり、配布設定ファイルや管理者のrc.confの値は異なる場合があります。`%%PREFIX%%` と `%%DATADIR%%` はインストール時に展開されます。空値は未指定を表します。Linuxのオプションは既存の `LINER_NOTES_OPTIONS` に追加し、PORTとデータパスより前に置きます。
+この表は v0.78 の FreeBSD `liner_notes.in` の全74設定と、Linux・Solarisの本体起動オプションの対応です。rc.dの省略時既定値であり、配布設定ファイルや管理者のrc.confの値は異なる場合があります。`%%PREFIX%%` と `%%DATADIR%%` はインストール時に展開されます。空値は未指定を表します。Linuxは既存の `LINER_NOTES_OPTIONS` に対応オプションを追加し、PORTとデータパスより前に置きます。Solarisは同じオプションと値を `/etc/liner-notes/solaris.json` の `arguments` 配列に別々の文字列としてPORTより前に入れます。サービス管理用・FreeBSD専用の行は表中に明記します。
 
 | FreeBSD変数 | 用途 | rc.d省略時 | Linuxの対応 |
 |---|---|---|---|
@@ -25,6 +25,11 @@
 | `liner_notes_ssh_attempts` | 認証試行回数 | `6` | --ssh-attempts |
 | `liner_notes_ssh_timeout` | SSH認証時間 | `60` | --ssh-timeout |
 | `liner_notes_language` | 表示言語 | `ja` | --lang |
+| `liner_notes_display_dir` | 配布された画面定義の置き場所 | `未指定` | `--display-dir` |
+| `liner_notes_display_local_dir` | 局独自の画面定義を優先する場所 | `未指定` | `--display-local-dir` |
+| `liner_notes_display_ansi` | 画面定義でANSI表示を使う | `NO` | `YES`時 `--display-ansi` |
+| `liner_notes_display_theme` | 色のテーマ（default / contrast / monochrome） | `default` | `--display-theme` |
+| `liner_notes_charset` | 接続時の端末文字コード | `未指定` | `--charset` |
 | `liner_notes_database` | SQLiteデータベース | `未指定` | --database または --database-structured |
 | `liner_notes_database_mode` | SQLite保存方式 | `blocks` | --database / --database-structured |
 | `liner_notes_limits` | 上限設定ファイル | `未指定` | --limits |
@@ -36,6 +41,8 @@
 | `liner_notes_logfile` | 監督ログ | `${liner_notes_log_dir}/daemon.log` | unitのStandardOutput / StandardError |
 | `liner_notes_doors` | Door定義 | `未指定` | --doors |
 | `liner_notes_door_isolation_socket`（v0.76.1） | 全Doorの隔離ソケット | `未指定` | --door-isolation-socket |
+| `liner_notes_areapc88_enable` | AREA-PC88専用Door経路を使う | `NO` | FreeBSD専用。一般Door隔離とは別の構成が必要 |
+| `liner_notes_areapc88_isolation_socket` | AREA-PC88専用隔離サービスのソケット | `/var/run/liner-notes-area/control.sock` | FreeBSD専用。`--areapc88-isolation-socket` を指定。一般Doorのソケットと別にする |
 | `liner_notes_link_accounts` | リンク専用会員定義 | `未指定` | --link-accounts |
 | `liner_notes_admins` | 管理者一覧 | `未指定` | --admins |
 | `liner_notes_catalog` | ボード定義 | `未指定` | MEMBERSの次の位置引数 |
@@ -77,6 +84,36 @@
 FreeBSDの配布設定は `/usr/local/etc/liner-notes/liner_notes.conf`、上書きは `/etc/rc.conf` です。設定は管理者のみが編集し、変更後は `service liner_notes restart`、`service liner_notes status` で確認します。ログは設定した出力先も確認してください。rc.confはシェル設定です。
 
 Linuxでは `/etc/liner-notes/liner-notes.env` の既存の `LINER_NOTES_OPTIONS` を保持して編集し、`sudo systemctl restart liner-notes`、`sudo systemctl status liner-notes` で確認します。EnvironmentFileはシェルスクリプトではありません。シェルの変数展開やコマンド置換を利用しません。unit自体を変更した場合は `sudo systemctl daemon-reload` を実行します。unitの `User`、`Group`、`WorkingDirectory`、`ReadWritePaths` と保管先・ログ先の権限を揃えます。
+
+配布 `liner_notes.conf` の末尾にコメントで示された `liner_notes_door_area_enable` はAREA-PC88の別サービス側の有効化例で、本体の `liner_notes` rc.d が扱う74項目には含まれません。導入した対応サービスとその設定を確認してから指定します。
+
+## Solaris の設定方法
+
+Solarisでは `rc.conf` やLinuxの `liner-notes.env` は使いません。SMFが読む `/etc/liner-notes/solaris.json` を編集します。`program` は実行ファイルの絶対パス、`working_directory` は作業ディレクトリ、`arguments` は起動引数の配列です。設定例は配布版の `.sample` から用意し、既存のファイルがあれば上書きしません。設定ファイルはサービスユーザーが読める通常ファイルとし、グループ・その他への書き込みを許可しません。
+
+例えば日本語とタイムゾーンを指定するには、既存の `arguments` 配列にある同じ項目を探して値を変更します。これは配列の一部分です。残りの値やポート・データのパスを消さないでください。
+
+```json
+"--lang", "ja", "--timezone", "Asia/Tokyo"
+```
+
+引数は必ずそれぞれ別の文字列です。`--lang ja` を一つの文字列にしません。`program`、`working_directory` と、末尾のポート・記事・会員データの指定は保持します。JSON全体を編集した後、SMFサービスユーザーから読み取り検査し、登録済みサービスを再起動します。
+
+```sh
+sudo -u liner_notes /opt/liner-notes/libexec/liner-notes-smf check /etc/liner-notes/solaris.json
+sudo svcadm restart svc:/application/liner-notes:default
+svcs -xv svc:/application/liner-notes:default
+```
+
+起動後の変更は再起動後に反映されます。導入形態・PREFIX・サービスFMRIが異なる場合は実際の値を使います。SMF未登録の場合は[導入手順](install-solaris.md)を先に確認してください。
+
+## Linux の環境変数と共通起動引数
+
+`LINER_NOTES_OPTIONS` は本体への引数全体です。末尾の `PORT BOARD_FILE MEMBERS_FILE [CATALOG_FILE]` と、すでに指定しているオプションを残してください。`LINER_NOTES_LRZ` / `LINER_NOTES_LSZ` はZMODEM用の実行ファイル、`LINER_NOTES_RESUME_RECEIPT` は再開検査の記録先、`LINER_NOTES_SPOOL_ROOT` は転送用の一時領域です。これらは本体の引数ではなく転送ヘルパーが参照します。
+
+上表のLinux列はSolarisでも同じ本体オプションを表します。Linuxの `systemctl`、サービスユーザー、作業・ログ・状態ディレクトリとPID管理はsystemd側の設定で、SolarisではそれぞれSMFのmethod credential、JSONの `working_directory`・引数、SMFのサービス管理に対応します。FreeBSDの監督ログやPIDファイルをJSONに転記する必要はありません。
+
+上表以外の本体引数として、`--telnet` はTelnetプロトコル、`--menu` はメニュー方式を有効にします。`--disable chat|mail|vault` は指定した機能を無効化します。`--check-display-resources` は画面資源の点検用で、通常の常駐起動とは区別します。`--database` と `--database-structured` は保存形式が異なるため、既存データへの切替は移行手順が必要です。
 
 ## 値・前提・依存関係
 
@@ -124,7 +161,7 @@ LinuxでMMMを既定とするには `--ui-default mmm`、固定は `--ui-policy 
 | BBS間リンク | `liner_notes_link_accounts` | `--link-accounts` | 専用会員、接続先・署名鍵・TLS・個別サービス設定。[リンク](links.md) / [管理](link-operations.md) |
 | WebUI | 別サービス・Web設定 | 別service・Web設定 | BBSへの接続とApache・TLSの準備。[Web](web-server.md) |
 
-この表と例はv0.76.1のソース・配布設定と照合した文書です。環境ごとの設定変更・接続・サービス再起動が成功することを保証するものではありません。実行前にバックアップし、各OSの導入ページに従って検証してください。
+この表は v0.78 の起動スクリプトにある74項目と照合しています。パッケージや既存局の実際の設定値が優先される場合があります。環境ごとの設定変更・接続・サービス再起動が成功することを保証するものではありません。実行前にバックアップし、各OSの導入ページに従って検証してください。
 
 ## v0.76.1のBBS間リンク配布
 

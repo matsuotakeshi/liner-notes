@@ -1,6 +1,6 @@
 # 設定ファイルと配布設定値
 
-全rc.conf変数とLinuxの対応は[FreeBSD・Linux設定対応表](configuration-os-map.md)を参照してください。
+全rc.conf変数とLinux・Solarisの対応は[FreeBSD・Linux・Solaris設定対応表](configuration-os-map.md)を参照してください。
 
 <a id="config-reference"></a>
 
