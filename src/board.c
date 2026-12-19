@@ -8,6 +8,7 @@
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_article.h"
+#include "board_traversal.h"
 #include "article_core.h"
 #include "catalog_policy_core.h"
 #include "catalog_group_core.h"
@@ -22,7 +23,6 @@
 #include "mail_core.h"
 #include "mail_repository.h"
 #include "article_repository.h"
-#include "date_filter.h"
 #include "vault_bridge.h"
 #include "vault_worker.h"
 #include "wwiv_core.h"
@@ -593,266 +593,6 @@ static int extra_text(const char *text, size_t max, int empty) {
         if (*p < 32 || *p == 127)
             return 0;
     return 1;
-}
-
-static void note_signature(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
-    ArticleOutcome result;
-    MmmSignature signature;
-    result = q->action == 'G' ? mmm_signature_set(actor, q->scope, q->body, &signature)
-                              : mmm_signature_get(actor, &signature);
-    if (result != ARTICLE_OK) {
-        board_post_result(result, r);
-    } else {
-        r->service_number = (uint32_t)signature.automatic;
-        strcpy(r->draft_body, signature.body);
-    }
-}
-
-/* Lowercase actions use BIG-Model's flat list, never the MMM list. */
-static void note_scanlist(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
-    MmmScanList list;
-    ArticleOutcome result = q->action == 'c' || q->action == 'd'
-                                ? flat_scanlist(actor, FLAT_SCAN_BIG_MODEL, &list)
-                                : mmm_note_scanlist(actor, &list);
-    if (result != ARTICLE_OK) {
-        board_post_result(result, r);
-    } else {
-        OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-    }
-}
-
-/* Return the window even if loading its optional list subsequently fails. */
-static void begin_note_check(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
-    MemberActor member = {q->user, q->user_epoch};
-    MemberCheckWindow window;
-    MemberCheckKind kind = q->action == 'C' ? MEMBER_CHECK_MMM : MEMBER_CHECK_ARTICLES;
-    MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
-        return;
-    }
-    r->since = window.since;
-    r->until = window.until;
-    if (q->scope) {
-        note_scanlist(q, r, actor);
-    }
-}
-
-static void save_note_checkpoint(const BoardRequest *q, BoardResult *r) {
-    MemberActor member = {q->user, q->user_epoch};
-    MemberOutcome status = q->action == 'T'
-                               ? member_core_mmm_set(&member, q->until)
-                               : member_core_check_commit(&member, MEMBER_CHECK_MMM, "", q->until);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
-        return;
-    }
-    r->feedback.checkpoint_saved = 1;
-    r->since = q->until;
-}
-
-/* Ordered scans may skip a board that became unreadable. The skip flag is
- * number for filtered news, scope for ordered news and notes, absent for F. */
-static ArticleOutcome note_articles(const BoardRequest *q, BoardResult *r,
-                                    const ArticleActor *actor) {
-    ArticlePage page;
-    ArticleOutcome result;
-    int skip_denied;
-    switch (q->action) {
-    case 'n':
-        skip_denied = q->number != 0;
-        result = article_news_filtered(actor, q->board, (ArticleScope)q->scope, q->cursor, q->since,
-                                       q->until, q->notes_unread, &page);
-        break;
-    case 'S':
-        skip_denied = q->scope != 0;
-        result = article_news_filtered(actor, q->number, q->number ? ARTICLE_HERE : ARTICLE_ALL,
-                                       q->cursor, q->since, q->until, q->notes_unread, &page);
-        break;
-    case 'F':
-        skip_denied = 0;
-        result = article_browse_board(actor, q->board, q->cursor, q->descending, &page);
-        break;
-    default:
-        skip_denied = q->scope != 0;
-        result = article_browse_notes(actor, q->board, q->number, q->cursor, q->descending,
-                                      q->notes_unread, *q->title ? q->title : NULL, &page);
-        break;
-    }
-    if (result == ARTICLE_BOARD_DENIED && skip_denied) {
-        result = ARTICLE_OK;
-    }
-    if (result == ARTICLE_OK) {
-        OPERATION_PAGE(r, ARTICLES, articles, page);
-    }
-    return result;
-}
-
-static void note_view(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome result;
-    switch (q->action) {
-    case 'g':
-    case 'G':
-        note_signature(q, r, &actor);
-        return;
-    case 'C':
-    case 'c':
-        begin_note_check(q, r, &actor);
-        return;
-    case 'K':
-    case 'T':
-        save_note_checkpoint(q, r);
-        return;
-    case 'D':
-    case 'd':
-        note_scanlist(q, r, &actor);
-        return;
-    case 'W':
-        result = mmm_note_scanlist_save(&actor, &q->mmm_scanlist);
-        break;
-    case 'w':
-        result = flat_scanlist_save(&actor, FLAT_SCAN_BIG_MODEL, &q->mmm_scanlist);
-        break;
-    case 'B': {
-        ArticleBoardsPage page;
-        result = article_board_catalog(&actor, q->scope ? ARTICLE_BOARD_FLAT : ARTICLE_BOARD_TREE,
-                                       q->number, q->cursor, &page);
-        if (result == ARTICLE_OK) {
-            OPERATION_PAGE(r, BOARDS, boards, page);
-        }
-        break;
-    }
-    case 'N': {
-        uint32_t id;
-        result = q->title[0] == '@' ? mmm_note_label_resolve(&actor, q->title + 1, &id)
-                                    : article_board_named(&actor, q->title, &id);
-        if (result == ARTICLE_OK) {
-            r->service_number = id;
-        }
-        break;
-    }
-    case 'L': {
-        char label[MMM_LABEL_MAX + 1];
-        result = mmm_note_label(&actor, q->number, q->scope ? q->title : NULL, label);
-        if (result == ARTICLE_OK) {
-            r->service_number = q->number;
-            strcpy(r->service_text, label);
-            snprintf(r->text, sizeof(r->text), "BOARDLABEL %u %s\r\n", q->number,
-                     *label ? label : "NONE");
-        }
-        break;
-    }
-    default:
-        result = note_articles(q, r, &actor);
-        break;
-    }
-    if (result != ARTICLE_OK) {
-        board_post_result(result, r);
-    }
-}
-
-/* Menu flags and the PDS date use separate sequencer keys.
- * Echo the new value only after the member service has saved it. */
-static void wwiv_setting_result(const BoardRequest *q, BoardResult *r) {
-    MemberActor member = {q->user, q->user_epoch};
-    MemberCheckWindow window;
-    MemberOutcome status = MEMBER_CORE_INVALID;
-    uint64_t value;
-    switch (q->action) {
-    case WWIV_MENU_GET:
-    case WWIV_FILE_DATE_GET:
-        status = member_core_check_begin(
-            &member, q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU : MEMBER_CHECK_WWIV_FILES,
-            "", &window);
-        if (status == MEMBER_CORE_OK) {
-            r->since = window.since;
-        }
-        break;
-    case WWIV_MENU_SET:
-        if (q->number <= 3) {
-            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
-            if (status == MEMBER_CORE_OK) {
-                r->since = q->number;
-            }
-        }
-        break;
-    case WWIV_FILE_DATE_SET:
-        if (date_filter(q->title, &value)) {
-            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
-            if (status == MEMBER_CORE_OK) {
-                r->since = value;
-            }
-        }
-        break;
-    default:
-        break;
-    }
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
-    }
-}
-
-static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    if (q->action == WWIV_TITLES) {
-        ArticlePage page;
-        ArticleOutcome result = article_board_titles(&actor, q->board, q->cursor, q->title, &page);
-        if (result != ARTICLE_OK) {
-            board_post_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, ARTICLES, articles, page);
-    } else if (q->action == WWIV_SCANLIST_GET || q->action == WWIV_SCANLIST_SAVE) {
-        MmmScanList list;
-        ArticleOutcome result = q->action == WWIV_SCANLIST_GET
-                                    ? flat_scanlist(&actor, FLAT_SCAN_WWIV, &list)
-                                    : flat_scanlist_save(&actor, FLAT_SCAN_WWIV, &q->mmm_scanlist);
-        if (result != ARTICLE_OK) {
-            board_post_result(result, r);
-        } else if (q->action == WWIV_SCANLIST_GET) {
-            OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-        }
-    } else {
-        wwiv_setting_result(q, r);
-    }
-    r->service_action = q->action;
-}
-
-static void erika_execute(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome status = ARTICLE_OK;
-    r->service_action = q->action;
-    if (q->action == ERIKA_APPEND_PAGE) {
-        ArticlePage page;
-        status = article_append_page(&actor, q->board, q->number, q->cursor, &page);
-        if (status == ARTICLE_OK)
-            OPERATION_PAGE(r, ARTICLES, articles, page);
-    } else if (q->action == ERIKA_SCAN_LOAD) {
-        MmmScanList list;
-        status = flat_scanlist(&actor, FLAT_SCAN_ERIKA, &list);
-        if (status == ARTICLE_OK)
-            OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-    } else if (q->action == ERIKA_SCAN_SAVE) {
-        status = flat_scanlist_save(&actor, FLAT_SCAN_ERIKA, &q->mmm_scanlist);
-    } else {
-        MemberActor member = {q->user, q->user_epoch};
-        MemberOutcome outcome = MEMBER_CORE_INVALID;
-        if (q->action == ERIKA_MODE_LOAD) {
-            MemberCheckWindow window;
-            outcome = member_core_check_begin(&member, MEMBER_CHECK_ERIKA_MODE, "", &window);
-            if (outcome == MEMBER_CORE_OK)
-                r->service_number = (uint32_t)(window.since & ERIKA_MODE_MASK);
-        } else if (q->action == ERIKA_MODE_SAVE && q->number <= ERIKA_MODE_MASK) {
-            outcome = member_core_sequencer_set(&member, MEMBER_CHECK_ERIKA_MODE, q->number);
-            if (outcome == MEMBER_CORE_OK)
-                r->service_number = q->number;
-        }
-        if (outcome != MEMBER_CORE_OK)
-            board_member_result(outcome, r);
-    }
-    if (status != ARTICLE_OK)
-        board_post_result(status, r);
 }
 
 static void show_profile(const BoardRequest *q, BoardResult *r) {
@@ -1483,13 +1223,13 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
         advanced_execute(q, r);
         break;
     case BOARD_WWIV:
-        wwiv_execute(q, r);
+        board_wwiv_execute(q, r);
         break;
     case BOARD_ERIKA:
-        erika_execute(q, r);
+        board_erika_execute(q, r);
         break;
     case BOARD_NOTE_VIEW:
-        note_view(q, r);
+        board_note_execute(q, r);
         break;
     case BOARD_VS:
         vs_operation(q, r);
