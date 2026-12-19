@@ -687,136 +687,193 @@ static int read_record(void *data, size_t n) {
     }
     return (int)done;
 }
-static int open_store(const char *path) {
+#ifndef _WIN32
+/* Persist creation of the directory entry before accepting any posts. */
+static int sync_store_parent(const char *path) {
+    char *dir = strdup(path);
+    if (!dir) {
+        return 0;
+    }
+    char *slash = strrchr(dir, '/');
+    if (slash) {
+        if (slash == dir) {
+            slash[1] = 0;
+        } else {
+            *slash = 0;
+        }
+    } else {
+        free(dir);
+        dir = strdup(".");
+        if (!dir) {
+            return 0;
+        }
+    }
+    int d = open(dir, O_RDONLY);
+    free(dir);
+    if (d < 0) {
+        return 0;
+    }
+    int sync_result = storage_sync(d);
+    storage_close(d);
+    return sync_result == 0;
+}
+#endif
+
+/* The caller owns the store descriptor even if the lock or sync fails. */
+static int lock_article_store(const char *path) {
 #ifdef _WIN32
     store = _open(path, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE);
     OVERLAPPED ov = {0};
-    if (store < 0)
+    if (store < 0) {
         return 0;
+    }
     if (!LockFileEx((HANDLE)_get_osfhandle(store),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov))
+                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
         return 0;
+    }
+    return 1;
 #else
     store = storage_open(path, O_RDWR | O_CREAT, 0600);
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
-    if (store < 0 || storage_lock(store, &lock))
+    if (store < 0 || storage_lock(store, &lock)) {
         return 0;
-    /* Make creation's directory entry durable before accepting posts. */
-    char *dir = strdup(path);
-    if (!dir)
-        return 0;
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else {
-        free(dir);
-        dir = strdup(".");
-        if (!dir)
-            return 0;
     }
-    int d = open(dir, O_RDONLY);
-    free(dir);
-    if (d < 0)
-        return 0;
-    int sync_result = storage_sync(d);
-    storage_close(d);
-    if (sync_result)
-        return 0;
+    return sync_store_parent(path);
 #endif
+}
+
+/* A cache miss permits replay. Invalid metadata after a hit must fail startup. */
+static int load_article_cache(const char *path) {
     uint32_t meta[3];
     char overlay[4096];
     snprintf(overlay, sizeof(overlay), "%s.extras", path);
     int extra_fd = storage_open(overlay, O_RDONLY, 0);
     int sources[] = {store, move_journal.fd, extra_fd};
     int cached = extra_fd >= 0 && db_cache_load(&article_db, sources, 3, meta, sizeof(meta));
-    if (extra_fd >= 0)
+    if (extra_fd >= 0) {
         CLOSE(extra_fd);
+    }
     if (cached) {
         article_count = meta[0];
         version = (int)meta[1];
         format5 = (int)meta[2];
         move_replayed = move_count;
-        if (article_count > CONTENT_ID_MAX || version < 1 || version > 4 || format5 > 1)
-            return 0;
-        for (uint32_t i = 0; i < article_count; i++)
-            if (!catalog_known(article_at(i)->board))
-                return 0;
-        return 1;
     }
+    return cached;
+}
+
+static int known_article_boards(void) {
+    for (uint32_t i = 0; i < article_count; i++) {
+        if (!catalog_known(article_at(i)->board)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* RTBOARD5 uses the version 4 record layout and a separate format flag. */
+static int read_store_header(unsigned char *raw) {
+    version = 4;
+    format5 = 0;
+    int n = read_record(raw, 8);
+    if (n == 0) {
+        if (!write_all("RTBOARD4", 8) || SYNC(store)) {
+            return 0;
+        }
+    } else if (n == 8 && !memcmp(raw, "RTBOARD1", 8)) {
+        version = 1;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD2", 8)) {
+        version = 2;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD3", 8)) {
+        version = 3;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD5", 8)) {
+        format5 = 1;
+    } else if (n != 8 || memcmp(raw, "RTBOARD4", 8)) {
+        return 0;
+    }
+    return 1;
+}
+
+/* The first 16 bytes are already in raw. Validate the remainder before
+ * indexing, then apply moves at this article ID before reading the next. */
+static int replay_article(unsigned char *raw) {
+    uint32_t encoded = get32(raw), parent = get32(raw + 4), tl = get32(raw + 8),
+             bl = get32(raw + 12);
+    int compact = (encoded & 0x80000000u) != 0;
+    uint32_t id = encoded & 0x7fffffffu;
+    if ((compact && version != 4) || bl > (compact ? BOARD_BODY : 1024u)) {
+        return 0;
+    }
+    size_t base = compact ? 100 + bl : RECORD_SIZE;
+    size_t record_size =
+        base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
+    if (read_record(raw + 16, record_size - 16) != (int)record_size - 16) {
+        return 0;
+    }
+    if (id != article_count + 1 || parent >= id || tl == 0 || tl > BOARD_TITLE || bl == 0 ||
+        bl > BOARD_BODY || checksum(raw, record_size - 4) != get32(raw + record_size - 4) ||
+        memchr(raw + 16, 0, tl) || memchr(raw + 16 + BOARD_TITLE, 0, bl)) {
+        return 0;
+    }
+    Article *a = article_at(article_count++);
+    a->parent = parent;
+    memcpy(a->title, raw + 16, tl);
+    a->body_size = bl;
+    a->body_offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - record_size + 96;
+    if (version >= 2) {
+        a->created = get32(raw + base - 4) | ((uint64_t)get32(raw + base) << 32);
+        if (a->created > 253402300799ULL) {
+            return 0;
+        }
+    }
+    if (version >= 3) {
+        memcpy(a->author, raw + base + 4, 32);
+    }
+    a->board = version == 4 ? get32(raw + base + 36) : 1;
+    a->origin = a->board;
+    if (!catalog_known(a->board) || (a->parent && article_at(a->parent - 1)->board != a->board)) {
+        return 0;
+    }
+    db_search_set(&article_db, article_count, a->title, (const char *)raw + 96, bl);
+    index_article(article_count);
+    return moves_at(article_count);
+}
+
+static int rebuild_article_index(void) {
     db_reset(&article_db);
     db_search_open(&article_db);
     db_exec(
         &article_db,
         "DROP TABLE IF EXISTS locations;CREATE TABLE locations(id INTEGER,board INTEGER,PRIMARY KEY(id,board));");
-    version = 4;
-    format5 = 0;
     unsigned char raw[RECORD_MAX];
-    int n = read_record(raw, 8);
-    if (n == 0) {
-        if (!write_all("RTBOARD4", 8) || SYNC(store))
-            return 0;
-    } else if (n == 8 && !memcmp(raw, "RTBOARD1", 8))
-        version = 1;
-    else if (n == 8 && !memcmp(raw, "RTBOARD2", 8))
-        version = 2;
-    else if (n == 8 && !memcmp(raw, "RTBOARD3", 8))
-        version = 3;
-    else if (n == 8 && !memcmp(raw, "RTBOARD5", 8))
-        format5 = 1;
-    else if (n != 8 || memcmp(raw, "RTBOARD4", 8))
+    if (!read_store_header(raw)) {
         return 0;
-    while ((n = read_record(raw, 16)) != 0) {
-        if (n != 16 || article_count >= CONTENT_ID_MAX)
-            return 0;
-        uint32_t encoded = get32(raw), parent = get32(raw + 4), tl = get32(raw + 8),
-                 bl = get32(raw + 12);
-        int compact = (encoded & 0x80000000u) != 0;
-        uint32_t id = encoded & 0x7fffffffu;
-        if ((compact && version != 4) || bl > (compact ? BOARD_BODY : 1024u))
-            return 0;
-        size_t base = compact ? 100 + bl : RECORD_SIZE;
-        size_t record_size =
-            base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
-        if (read_record(raw + 16, record_size - 16) != (int)record_size - 16)
-            return 0;
-        if (id != article_count + 1 || parent >= id || tl == 0 || tl > BOARD_TITLE || bl == 0 ||
-            bl > BOARD_BODY || checksum(raw, record_size - 4) != get32(raw + record_size - 4) ||
-            memchr(raw + 16, 0, tl) || memchr(raw + 16 + BOARD_TITLE, 0, bl))
-            return 0;
-        Article *a = &(*article_at(article_count++));
-        a->parent = parent;
-        memcpy(a->title, raw + 16, tl);
-        a->body_size = bl;
-        a->body_offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - record_size + 96;
-        if (version >= 2) {
-            a->created = get32(raw + base - 4) | ((uint64_t)get32(raw + base) << 32);
-            if (a->created > 253402300799ULL)
-                return 0;
-        }
-        if (version >= 3)
-            memcpy(a->author, raw + base + 4, 32);
-        a->board = version == 4 ? get32(raw + base + 36) : 1;
-        a->origin = a->board;
-        if (!catalog_known(a->board) ||
-            (a->parent && (*article_at(a->parent - 1)).board != a->board))
-            return 0;
-        db_search_set(&article_db, article_count, a->title, (const char *)raw + 96, bl);
-        index_article(article_count);
-        if (!moves_at(article_count))
-            return 0;
     }
-    if (move_replayed != move_count)
-        return 0;
-    for (uint32_t i = 0; i < article_count; i++)
-        if (!catalog_known((*article_at(i)).board))
+    int n;
+    while ((n = read_record(raw, 16)) != 0) {
+        if (n != 16 || article_count >= CONTENT_ID_MAX || !replay_article(raw)) {
             return 0;
-    return 1;
+        }
+    }
+    return move_replayed == move_count;
 }
+
+static int open_store(const char *path) {
+    if (!lock_article_store(path)) {
+        return 0;
+    }
+    if (load_article_cache(path)) {
+        if (article_count > CONTENT_ID_MAX || version < 1 || version > 4 || format5 > 1) {
+            return 0;
+        }
+    } else if (!rebuild_article_index()) {
+        return 0;
+    }
+    return known_article_boards();
+}
+
 static uint32_t user_named(const char *name) {
     return members_find(name);
 }
