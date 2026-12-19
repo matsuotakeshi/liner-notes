@@ -1079,6 +1079,27 @@ static int request_since(const BoardRequest *q, uint64_t *since) {
     return date_filter(q->title, since);
 }
 
+/* Existing Z request numbers. Keep the profile field mapping independent of dispatch order. */
+enum {
+    EXTRA_WITHDRAW = 1,
+    EXTRA_RETITLE = 2,
+    EXTRA_FIND = 3,
+    EXTRA_SCAN = 4,
+    EXTRA_DIRECT = 5,
+    EXTRA_BOARD_INFO = 6,
+    EXTRA_PROFILE = 7,
+    EXTRA_HANDLE = 8,
+    EXTRA_BIO = 9,
+    EXTRA_PROFILES = 10,
+    EXTRA_NEWS = 11,
+    EXTRA_LOCATION = 12,
+    EXTRA_OCCUPATION = 13,
+    EXTRA_INTERESTS = 14,
+    EXTRA_WEBSITE = 15,
+    EXTRA_CONTACT = 16,
+    EXTRA_AUTHOR_PROFILE = 17
+};
+
 /* Keep the legacy error vocabulary for WITHDRAW and RETITLE. */
 static const char *article_change_error(ArticleOutcome result) {
     switch (result) {
@@ -1150,12 +1171,13 @@ static const char *article_change_error(ArticleOutcome result) {
 
 static void change_article(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome result = q->action == 1
+    ArticleOutcome result = q->action == EXTRA_WITHDRAW
                                 ? article_withdraw(&actor, q->board, q->number, q->cursor == 1)
                                 : article_retitle(&actor, q->board, q->number, q->title);
     if (result == ARTICLE_OK) {
         snprintf(r->text, sizeof(r->text),
-                 q->action == 1 ? "WITHDRAW SAVED %u\r\n" : "RETITLED %u\r\n", q->number);
+                 q->action == EXTRA_WITHDRAW ? "WITHDRAW SAVED %u\r\n" : "RETITLED %u\r\n",
+                 q->number);
     } else if (result == ARTICLE_CONFIRM) {
         snprintf(r->text, sizeof(r->text), "WITHDRAW CONFIRM %u\r\n", q->number);
     } else {
@@ -1180,7 +1202,7 @@ static void article_query_error(BoardResult *r, ArticleOutcome result, const cha
         break;
     case ARTICLE_INVALID_QUERY:
     case ARTICLE_INVALID_CURSOR:
-        (r->feedback.failed = 1, strcpy(r->text, syntax));
+        fail_request(r, syntax);
         break;
     case ARTICLE_MEMBER_STORAGE:
         fail_request(r, "ERR member storage unavailable\r\n");
@@ -1204,7 +1226,7 @@ static void finish_article_query(const BoardRequest *q, BoardResult *r, const Ar
     OPERATION_PAGE(r, ARTICLES, articles, *page);
     const char *scope = q->scope == ARTICLE_SUBTREE ? "SUBTREE" : q->scope ? "ALL" : "HERE";
     size_t pos;
-    if (q->action == 11) {
+    if (q->action == EXTRA_NEWS) {
         pos = (size_t)snprintf(r->text, sizeof(r->text), "NEWS %s %s\r\n", scope, q->title);
     } else {
         pos = (size_t)snprintf(r->text, sizeof(r->text), "FIND %s %s %s\r\n", scope, q->username,
@@ -1241,14 +1263,14 @@ static void find_articles(const BoardRequest *q, BoardResult *r) {
     ArticleFilter filter = {q->board, (ArticleScope)q->scope, q->username, q->title};
     ArticlePage page;
     ArticleScan scan;
-    ArticleOutcome result = q->action == 4
+    ArticleOutcome result = q->action == EXTRA_SCAN
                                 ? article_scan(&actor, &filter, q->cursor, q->descending, &scan)
                                 : article_find(&actor, &filter, q->cursor, &page);
     if (result != ARTICLE_OK) {
         article_query_error(r, result, "ERR find syntax\r\n");
         return;
     }
-    if (q->action == 4) {
+    if (q->action == EXTRA_SCAN) {
         r->sequence = 1;
         if (scan.article.id) {
             display_article(q, scan.article.id, r, 0);
@@ -1293,7 +1315,7 @@ static void show_board_info(const BoardRequest *q, BoardResult *r) {
 static void show_profile(const BoardRequest *q, BoardResult *r) {
     uint32_t target = q->number;
     const char *login = *q->username ? q->username : NULL;
-    if (q->action == 17) {
+    if (q->action == EXTRA_AUTHOR_PROFILE) {
         if (!q->number || q->number > article_count || unavailable(q->number) ||
             !catalog_read(board_of(q->number), q->user)) {
             fail_request(r, "ERR no article\r\n");
@@ -1331,10 +1353,9 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
     snprintf(r->text + used, sizeof(r->text) - used, "END PROFILE\r\n");
 }
 
-static void save_profile_field(const BoardRequest *q, BoardResult *r) {
-    const char *text = q->action == 8 ? q->title : q->body;
-    unsigned field = q->action == 8 ? 0 : q->action == 9 ? 1 : (unsigned)q->action - 10;
-    if (!extra_text(text, q->action == 8 ? 80 : 320, 1)) {
+static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned field) {
+    const char *text = q->action == EXTRA_HANDLE ? q->title : q->body;
+    if (!extra_text(text, q->action == EXTRA_HANDLE ? 80 : 320, 1)) {
         fail_request(r, "ERR profile text\r\n");
         return;
     }
@@ -1394,21 +1415,21 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
 
 static void extra_execute(const BoardRequest *q, BoardResult *r) {
     switch (q->action) {
-    case 1:
-    case 2:
+    case EXTRA_WITHDRAW:
+    case EXTRA_RETITLE:
         change_article(q, r);
         return;
-    case 3:
-    case 4:
+    case EXTRA_FIND:
+    case EXTRA_SCAN:
         find_articles(q, r);
         return;
-    case 5:
+    case EXTRA_DIRECT:
         read_direct_article(q, r);
         return;
-    case 6:
+    case EXTRA_BOARD_INFO:
         show_board_info(q, r);
         return;
-    case 11:
+    case EXTRA_NEWS:
         list_article_news(q, r);
         return;
     }
@@ -1418,20 +1439,22 @@ static void extra_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     switch (q->action) {
-    case 7:
-    case 17:
+    case EXTRA_PROFILE:
+    case EXTRA_AUTHOR_PROFILE:
         show_profile(q, r);
         return;
-    case 8:
-    case 9:
-    case 12:
-    case 13:
-    case 14:
-    case 15:
-    case 16:
-        save_profile_field(q, r);
+    case EXTRA_HANDLE:
+    case EXTRA_BIO:
+        save_profile_field(q, r, q->action - EXTRA_HANDLE);
         return;
-    case 10:
+    case EXTRA_LOCATION:
+    case EXTRA_OCCUPATION:
+    case EXTRA_INTERESTS:
+    case EXTRA_WEBSITE:
+    case EXTRA_CONTACT:
+        save_profile_field(q, r, 2 + q->action - EXTRA_LOCATION);
+        return;
+    case EXTRA_PROFILES:
         find_profiles(q, r);
         return;
     default:
