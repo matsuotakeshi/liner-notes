@@ -53,6 +53,54 @@ static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char
             name, r->feedback.failed, r->selected, r->mail_id);
     fflush(stderr);
 }
+/* Send competing failure conditions through the queue to pin the first
+ * rejection and ensure that a reused result cannot expose an earlier page. */
+static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardResult *r) {
+    SessionCore actor = {.active = 1, .id = 902, .slot = 2, .structured = 1, .now = 1000};
+    static const struct {
+        char op;
+        uint32_t board;
+        uint32_t number;
+        const char *error;
+    } denied[] = {
+        {'h', 0, 1, "ERR admin required\r\n"},
+        {'R', 0, 1, "ERR board unavailable\r\n"},
+        {'R', 1, 0, "ERR no article\r\n"},
+        {'N', 1, 0, "ERR no current article\r\n"},
+        {'m', 0, 1, "ERR login required\r\n"},
+        {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
+        {'V', 0, 7, "ERR login required\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(denied) / sizeof(*denied); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = denied[i].op;
+        q->board = denied[i].board;
+        actor.user = q->board ? member->user : 0;
+        actor.user_epoch = q->board ? member->user_epoch : 0;
+        q->number = denied[i].number;
+        exchange(&actor, q, r, "dispatch-denied");
+        assert(r->feedback.failed && !r->revoked && !strcmp(r->text, denied[i].error));
+        assert(r->page.kind == OPERATION_PAGE_NONE && !r->content.kind && !r->selected);
+        assert(!r->mail_id && !r->binary_enter && !r->draft_body[0]);
+    }
+
+    actor.user = member->user;
+    actor.user_epoch = member->user_epoch;
+    memset(q, 0, sizeof(*q));
+    q->op = 'V';
+    q->number = 7;
+    exchange(&actor, q, r, "invalid-preferences");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR preferences\r\n"));
+    assert(!r->feedback.preferences_saved);
+
+    actor.user_epoch ^= 1u;
+    q->number = BOARD_PREF_SAVE_THEME;
+    exchange(&actor, q, r, "stale-theme-request");
+    assert(r->revoked && r->feedback.failed && r->feedback.display_theme_reply);
+    assert(!strcmp(r->text, "ERR session revoked\r\n") && !r->feedback.preferences_saved);
+    assert(!r->account_user && !r->mail_id && !r->selected);
+}
+
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
                             uint32_t expected_mail) {
     phase = verify ? "verify" : "seed";
@@ -179,6 +227,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "legacy-list");
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
+    dispatch_denials(&s, q, r);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
     memset(q, 0, sizeof(*q));
