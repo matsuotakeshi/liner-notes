@@ -216,6 +216,60 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     assert(!r->direct && !r->content.kind && !r->draft_body[0]);
 }
 
+/* A reply is reachable through its thread and must not leak through another root. */
+static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t root) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'P';
+    q->board = 1;
+    q->number = root;
+    strcpy(q->title, "API reply");
+    strcpy(q->body, "reply body\r\n");
+    exchange(s, q, r, "post-reply");
+    assert(!r->feedback.failed && r->selected && r->selected != root);
+    uint32_t reply = r->selected;
+
+    q->op = 'C';
+    exchange(s, q, r, "read-child");
+    assert(!r->feedback.failed && r->content.id == reply && r->content.parent == root);
+    assert(r->feedback.article_access == 'R' && r->feedback.article_access_id == reply);
+    q->op = 'U';
+    q->number = reply;
+    exchange(s, q, r, "read-parent");
+    assert(!r->feedback.failed && r->content.id == root && !r->content.parent);
+
+    q->op = 'Z';
+    q->action = 5;
+    q->scope = 2;
+    q->cursor = reply;
+    exchange(s, q, r, "reply-outside-root");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
+    assert(!r->direct && !r->content.kind && !r->draft_body[0]);
+    q->cursor = root;
+    exchange(s, q, r, "reply-in-root");
+    assert(!r->feedback.failed && r->direct && r->board == 1 && r->content.id == reply);
+    assert(r->content.parent == root && strstr(r->draft_body, "reply body"));
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'T';
+    q->board = 1;
+    q->number = root;
+    exchange(s, q, r, "reply-tree");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_TREE);
+    const ArticleTreePage *tree = &r->page.data.tree;
+    assert(tree->root == root && tree->count == 2);
+    assert(tree->rows[0].summary.id == root && tree->rows[1].summary.id == reply);
+    assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
+
+    q->op = 'O';
+    q->number = 0;
+    exchange(s, q, r, "reply-notes");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_NOTES);
+    const ArticleNotesPage *notes = &r->page.data.notes;
+    assert(notes->count == 1 && notes->rows[0].summary.id == root);
+    assert(notes->rows[0].replies == 1 && notes->rows[0].latest == reply);
+    assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
+}
+
 /* A stale editor must neither delete the newer revision nor expose its body. */
 static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
     memset(q, 0, sizeof(*q));
@@ -541,6 +595,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
            !strstr(r->draft_body, "private body"));
     mail_requests(&s, q, r, mail);
     mail_draft_requests(&s, q, r);
+    reply_requests(&s, q, r, article);
     check_worker_order(&s, q, r);
     stage("stop");
     board_stop();
