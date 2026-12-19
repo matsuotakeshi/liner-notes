@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_core.h"
 #include "board.h"
+#include "wwiv_core.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +105,30 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(r->revoked && r->feedback.failed && r->feedback.display_theme_reply);
     assert(!strcmp(r->text, "ERR session revoked\r\n") && !r->feedback.preferences_saved);
     assert(!r->account_user && !r->mail_id && !r->selected);
+}
+
+static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_WWIV;
+    q->action = WWIV_MENU_SET;
+    q->number = 3;
+    exchange(s, q, r, "wwiv-menu-upper-bound");
+    assert(!r->feedback.failed && r->service_action == WWIV_MENU_SET && r->since == 3);
+
+    q->number = 4;
+    exchange(s, q, r, "wwiv-menu-out-of-range");
+    assert(r->feedback.failed && r->service_action == WWIV_MENU_SET);
+
+    q->action = WWIV_FILE_DATE_SET;
+    strcpy(q->title, "invalid-date");
+    exchange(s, q, r, "wwiv-invalid-file-date");
+    assert(r->feedback.failed && r->service_action == WWIV_FILE_DATE_SET);
+
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_WWIV;
+    q->action = WWIV_MENU_GET;
+    exchange(s, q, r, "wwiv-menu-preserved");
+    assert(!r->feedback.failed && r->service_action == WWIV_MENU_GET && r->since == 3);
 }
 
 static void note_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
@@ -408,6 +433,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "legacy-list");
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
+    wwiv_settings(&s, q, r);
     note_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     dispatch_denials(&s, q, r);
