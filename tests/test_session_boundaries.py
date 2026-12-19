@@ -20,6 +20,7 @@ PRIVATE_HEADERS = {
     'board_request.h',
     'board_mail.h',
     'board_article.h',
+    'board_traversal.h',
     'members.h',
     'catalog.h',
     'vault.h',
@@ -166,6 +167,7 @@ class SessionBoundaries(unittest.TestCase):
                     'board_request.h',
                     'board_mail.h',
                     'board_article.h',
+                    'board_traversal.h',
                 ):
                     self.fail(' -> '.join(route))
 
@@ -308,7 +310,7 @@ class SessionBoundaries(unittest.TestCase):
             for name in match[1].split()
         ]
         expected = {'src/board.c'}
-        for module in ('board_request.c', 'board_mail.c', 'board_article.c'):
+        for module in ('board_request.c', 'board_mail.c', 'board_article.c', 'board_traversal.c'):
             if (SRC / module).is_file():
                 expected.add('src/' + module)
         if sources or len(expected) > 1:
