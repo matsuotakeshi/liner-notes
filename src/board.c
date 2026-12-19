@@ -1046,6 +1046,47 @@ static void note_view(const BoardRequest *q, BoardResult *r) {
     }
 }
 
+/* Menu flags and the PDS date use separate sequencer keys.
+ * Echo the new value only after the member service has saved it. */
+static void wwiv_setting_result(const BoardRequest *q, BoardResult *r) {
+    MemberActor member = {q->user, q->user_epoch};
+    MemberCheckWindow window;
+    MemberOutcome status = MEMBER_CORE_INVALID;
+    uint64_t value;
+    switch (q->action) {
+    case WWIV_MENU_GET:
+    case WWIV_FILE_DATE_GET:
+        status = member_core_check_begin(
+            &member, q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU : MEMBER_CHECK_WWIV_FILES,
+            "", &window);
+        if (status == MEMBER_CORE_OK) {
+            r->since = window.since;
+        }
+        break;
+    case WWIV_MENU_SET:
+        if (q->number <= 3) {
+            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
+            if (status == MEMBER_CORE_OK) {
+                r->since = q->number;
+            }
+        }
+        break;
+    case WWIV_FILE_DATE_SET:
+        if (date_filter(q->title, &value)) {
+            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
+            if (status == MEMBER_CORE_OK) {
+                r->since = value;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    if (status != MEMBER_CORE_OK) {
+        member_result(status, r);
+    }
+}
+
 static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
     if (q->action == WWIV_TITLES) {
@@ -1061,44 +1102,13 @@ static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
         ArticleOutcome result = q->action == WWIV_SCANLIST_GET
                                     ? flat_scanlist(&actor, FLAT_SCAN_WWIV, &list)
                                     : flat_scanlist_save(&actor, FLAT_SCAN_WWIV, &q->mmm_scanlist);
-        if (result != ARTICLE_OK)
+        if (result != ARTICLE_OK) {
             post_result(result, r);
-        else if (q->action == WWIV_SCANLIST_GET)
+        } else if (q->action == WWIV_SCANLIST_GET) {
             OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-    } else {
-        MemberActor member = {q->user, q->user_epoch};
-        MemberCheckWindow window;
-        MemberOutcome status = MEMBER_CORE_INVALID;
-        uint64_t value;
-        switch (q->action) {
-        case WWIV_MENU_GET:
-        case WWIV_FILE_DATE_GET:
-            status = member_core_check_begin(&member,
-                                             q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU
-                                                                        : MEMBER_CHECK_WWIV_FILES,
-                                             "", &window);
-            if (status == MEMBER_CORE_OK)
-                r->since = window.since;
-            break;
-        case WWIV_MENU_SET:
-            if (q->number <= 3) {
-                status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
-                if (status == MEMBER_CORE_OK)
-                    r->since = q->number;
-            }
-            break;
-        case WWIV_FILE_DATE_SET:
-            if (date_filter(q->title, &value)) {
-                status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
-                if (status == MEMBER_CORE_OK)
-                    r->since = value;
-            }
-            break;
-        default:
-            break;
         }
-        if (status != MEMBER_CORE_OK)
-            member_result(status, r);
+    } else {
+        wwiv_setting_result(q, r);
     }
     r->service_action = q->action;
 }
