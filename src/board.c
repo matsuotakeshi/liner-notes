@@ -1059,380 +1059,386 @@ static void erika_execute(const BoardRequest *q, BoardResult *r) {
         post_result(status, r);
 }
 
-static void extra_execute(const BoardRequest *q, BoardResult *r) {
-    if (q->action == 1 || q->action == 2) {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleOutcome result = q->action == 1
-                                    ? article_withdraw(&actor, q->board, q->number, q->cursor == 1)
-                                    : article_retitle(&actor, q->board, q->number, q->title);
-        /* Legacy protocol adapter: Core returns status, never terminal text. */
-        switch (result) {
-        case ARTICLE_OK:
-            snprintf(r->text, sizeof(r->text),
-                     q->action == 1 ? "WITHDRAW SAVED %u\r\n" : "RETITLED %u\r\n", q->number);
-            break;
-        case ARTICLE_CONFIRM:
-            snprintf(r->text, sizeof(r->text), "WITHDRAW CONFIRM %u\r\n", q->number);
-            break;
-        case ARTICLE_LOGIN_REQUIRED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            break;
-        case ARTICLE_REVOKED:
+static void fail_request(BoardResult *r, const char *message) {
+    r->feedback.failed = 1;
+    snprintf(r->text, sizeof(r->text), "%s", message);
+}
+
+static void end_listing(BoardResult *r, size_t used, uint32_t next) {
+    r->feedback.page_found = 1;
+    r->feedback.page_next = next;
+    snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
+}
+
+/* Explicit ranges are already timestamps. Only legacy requests supply a date to parse. */
+static int request_since(const BoardRequest *q, uint64_t *since) {
+    if (q->until) {
+        *since = q->since;
+        return 1;
+    }
+    return date_filter(q->title, since);
+}
+
+/* Keep the legacy error vocabulary for WITHDRAW and RETITLE. */
+static const char *article_change_error(ArticleOutcome result) {
+    switch (result) {
+    case ARTICLE_OK:
+    case ARTICLE_CONFIRM:
+        return NULL;
+    case ARTICLE_LOGIN_REQUIRED:
+        return "ERR login required\r\n";
+    case ARTICLE_REVOKED:
+        return "ERR session revoked\r\n";
+    case ARTICLE_MEMBER_STORAGE:
+        return "ERR member storage unavailable\r\n";
+    case ARTICLE_MODERATION_STORAGE:
+        return "ERR moderation storage unavailable\r\n";
+    case ARTICLE_POLICY_STORAGE:
+        return "ERR board policy storage\r\n";
+    case ARTICLE_EXTRAS_STORAGE:
+        return "ERR extras storage\r\n";
+    case ARTICLE_NOT_FOUND:
+        return "ERR no article\r\n";
+    case ARTICLE_OWNER_REQUIRED:
+        return "ERR article owner\r\n";
+    case ARTICLE_IMPORTED:
+        return "ERR imported article; use HIDE for local moderation\r\n";
+    case ARTICLE_LINK_STORAGE:
+        return "ERR link storage; restart inspection required\r\n";
+    case ARTICLE_HIDDEN:
+        return "ERR article hidden\r\n";
+    case ARTICLE_POSTING_DENIED:
+        return "ERR posting denied\r\n";
+    case ARTICLE_INVALID_TITLE:
+        return "ERR title 1..80 bytes, no controls\r\n";
+    case ARTICLE_STORAGE:
+    case ARTICLE_BUFFER_TOO_SMALL:
+    case ARTICLE_INVALID_READ:
+    case ARTICLE_LEGACY_BOARDS:
+    case ARTICLE_LEGACY_MEMBERS:
+    case ARTICLE_BODY_LIMIT:
+    case ARTICLE_FULL:
+    case ARTICLE_INVALID_DRAFT:
+    case ARTICLE_LEGACY_BODY:
+    case ARTICLE_POST_UNAVAILABLE:
+    case ARTICLE_POST_UNCERTAIN:
+    case ARTICLE_DRAFT_CONFLICT:
+        return "ERR article storage\r\n";
+    case ARTICLE_ADMIN_REQUIRED:
+        return "ERR admin required\r\n";
+    case ARTICLE_WITHDRAWN_TARGET:
+        return "ERR article withdrawn\r\n";
+    case ARTICLE_MODERATION_WRITE:
+        return "ERR moderation storage uncertain\r\n";
+    case ARTICLE_BOARD_DENIED:
+        return "ERR board unavailable\r\n";
+    case ARTICLE_INVALID_QUERY:
+        return "ERR search query\r\n";
+    case ARTICLE_INVALID_CURSOR:
+        return "ERR search cursor\r\n";
+    case ARTICLE_READ_STATE_STORAGE:
+        return "ERR read-state storage\r\n";
+    case ARTICLE_MANAGEMENT_INVALID:
+        return "ERR command\r\n";
+    case ARTICLE_CATALOG_STORAGE:
+        return "ERR catalog storage\r\n";
+    case ARTICLE_SETTINGS_STORAGE:
+        return "ERR settings storage\r\n";
+    }
+    return NULL;
+}
+
+static void change_article(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome result = q->action == 1
+                                ? article_withdraw(&actor, q->board, q->number, q->cursor == 1)
+                                : article_retitle(&actor, q->board, q->number, q->title);
+    if (result == ARTICLE_OK) {
+        snprintf(r->text, sizeof(r->text),
+                 q->action == 1 ? "WITHDRAW SAVED %u\r\n" : "RETITLED %u\r\n", q->number);
+    } else if (result == ARTICLE_CONFIRM) {
+        snprintf(r->text, sizeof(r->text), "WITHDRAW CONFIRM %u\r\n", q->number);
+    } else {
+        const char *error = article_change_error(result);
+        if (result == ARTICLE_REVOKED) {
             r->revoked = 1;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-            break;
-        case ARTICLE_MEMBER_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-            break;
-        case ARTICLE_MODERATION_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-            break;
-        case ARTICLE_POLICY_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-            break;
-        case ARTICLE_EXTRAS_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-            break;
-        case ARTICLE_NOT_FOUND:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-            break;
-        case ARTICLE_OWNER_REQUIRED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR article owner\r\n"));
-            break;
-        case ARTICLE_IMPORTED:
-            (r->feedback.failed = 1,
-             strcpy(r->text, "ERR imported article; use HIDE for local moderation\r\n"));
-            break;
-        case ARTICLE_LINK_STORAGE:
-            (r->feedback.failed = 1,
-             strcpy(r->text, "ERR link storage; restart inspection required\r\n"));
-            break;
-        case ARTICLE_HIDDEN:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR article hidden\r\n"));
-            break;
-        case ARTICLE_POSTING_DENIED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR posting denied\r\n"));
-            break;
-        case ARTICLE_INVALID_TITLE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR title 1..80 bytes, no controls\r\n"));
-            break;
-        case ARTICLE_STORAGE:
-        case ARTICLE_BUFFER_TOO_SMALL:
-        case ARTICLE_INVALID_READ:
-        case ARTICLE_LEGACY_BOARDS:
-        case ARTICLE_LEGACY_MEMBERS:
-        case ARTICLE_BODY_LIMIT:
-        case ARTICLE_FULL:
-        case ARTICLE_INVALID_DRAFT:
-        case ARTICLE_LEGACY_BODY:
-        case ARTICLE_POST_UNAVAILABLE:
-        case ARTICLE_POST_UNCERTAIN:
-        case ARTICLE_DRAFT_CONFLICT:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-            break;
-        case ARTICLE_ADMIN_REQUIRED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-            break;
-        case ARTICLE_WITHDRAWN_TARGET:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR article withdrawn\r\n"));
-            break;
-        case ARTICLE_MODERATION_WRITE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage uncertain\r\n"));
-            break;
-        case ARTICLE_BOARD_DENIED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-            break;
-        case ARTICLE_INVALID_QUERY:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR search query\r\n"));
-            break;
-        case ARTICLE_INVALID_CURSOR:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR search cursor\r\n"));
-            break;
-        case ARTICLE_READ_STATE_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR read-state storage\r\n"));
-            break;
-        case ARTICLE_MANAGEMENT_INVALID:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR command\r\n"));
-            break;
-        case ARTICLE_CATALOG_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR catalog storage\r\n"));
-            break;
-        case ARTICLE_SETTINGS_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR settings storage\r\n"));
-            break;
         }
-        return;
+        if (error) {
+            fail_request(r, error);
+        }
     }
+}
+
+static void article_query_error(BoardResult *r, ArticleOutcome result, const char *syntax) {
+    switch (result) {
+    case ARTICLE_REVOKED:
+        r->revoked = 1;
+        fail_request(r, "ERR session revoked\r\n");
+        break;
+    case ARTICLE_BOARD_DENIED:
+        fail_request(r, "ERR board unavailable\r\n");
+        break;
+    case ARTICLE_INVALID_QUERY:
+    case ARTICLE_INVALID_CURSOR:
+        (r->feedback.failed = 1, strcpy(r->text, syntax));
+        break;
+    case ARTICLE_MEMBER_STORAGE:
+        fail_request(r, "ERR member storage unavailable\r\n");
+        break;
+    case ARTICLE_MODERATION_STORAGE:
+        fail_request(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case ARTICLE_POLICY_STORAGE:
+        fail_request(r, "ERR board policy storage\r\n");
+        break;
+    case ARTICLE_EXTRAS_STORAGE:
+        fail_request(r, "ERR extras storage\r\n");
+        break;
+    default:
+        fail_request(r, "ERR article storage\r\n");
+        break;
+    }
+}
+
+static void finish_article_query(const BoardRequest *q, BoardResult *r, const ArticlePage *page) {
+    OPERATION_PAGE(r, ARTICLES, articles, *page);
+    const char *scope = q->scope == ARTICLE_SUBTREE ? "SUBTREE" : q->scope ? "ALL" : "HERE";
+    size_t pos;
     if (q->action == 11) {
-        uint64_t since;
-        if ((q->until ? (since = q->since, 0) : !date_filter(q->title, &since)) ||
-            q->cursor > CONTENT_ID_MAX + 1 || (q->scope < 0 || q->scope > 2)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR extended syntax\r\n"));
-            return;
-        }
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticlePage page;
-        ArticleOutcome result = article_news(&actor, q->board, (ArticleScope)q->scope, q->cursor,
-                                             since, q->until, &page);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-                break;
-            case ARTICLE_BOARD_DENIED:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-                break;
-            case ARTICLE_INVALID_QUERY:
-            case ARTICLE_INVALID_CURSOR:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR extended syntax\r\n"));
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-                break;
-            default:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-                break;
-            }
-            return;
-        }
-        OPERATION_PAGE(r, ARTICLES, articles, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "NEWS %s %s\r\n",
-                                      q->scope == 2 ? "SUBTREE"
-                                      : q->scope    ? "ALL"
-                                                    : "HERE",
-                                      q->title);
-        for (unsigned i = 0; i < page.count; i++) {
-            const ArticleSummary *row = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %u %u %s\r\n",
-                                    row->id, row->board, row->parent, row->title);
-        }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
+        pos = (size_t)snprintf(r->text, sizeof(r->text), "NEWS %s %s\r\n", scope, q->title);
+    } else {
+        pos = (size_t)snprintf(r->text, sizeof(r->text), "FIND %s %s %s\r\n", scope, q->username,
+                               q->title);
+    }
+    for (unsigned i = 0; i < page->count; i++) {
+        const ArticleSummary *row = &page->rows[i];
+        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %u %u %s\r\n", row->id,
+                                row->board, row->parent, row->title);
+    }
+    end_listing(r, pos, page->next);
+}
+
+static void list_article_news(const BoardRequest *q, BoardResult *r) {
+    uint64_t since;
+    if (!request_since(q, &since) || q->cursor > CONTENT_ID_MAX + 1 ||
+        (q->scope < 0 || q->scope > 2)) {
+        fail_request(r, "ERR extended syntax\r\n");
         return;
     }
-    if (q->action == 3 || q->action == 4) {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleFilter filter = {q->board, (ArticleScope)q->scope, q->username, q->title};
-        ArticlePage page;
-        ArticleScan scan;
-        ArticleOutcome result = q->action == 4
-                                    ? article_scan(&actor, &filter, q->cursor, q->descending, &scan)
-                                    : article_find(&actor, &filter, q->cursor, &page);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-                break;
-            case ARTICLE_BOARD_DENIED:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-                break;
-            case ARTICLE_INVALID_QUERY:
-            case ARTICLE_INVALID_CURSOR:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR find syntax\r\n"));
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-                break;
-            default:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-                break;
-            }
-            return;
-        }
-        if (q->action == 4) {
-            r->sequence = 1;
-            if (scan.article.id) {
-                display_article(q, scan.article.id, r, 0);
-                r->board = scan.article.board;
-                r->direct = 1;
-                r->sequence_next = scan.next;
-                return;
-            }
-            strcpy(r->text, "SCAN END\r\n");
-            return;
-        }
-        OPERATION_PAGE(r, ARTICLES, articles, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "FIND %s %s %s\r\n",
-                                      q->scope == 2 ? "SUBTREE"
-                                      : q->scope    ? "ALL"
-                                                    : "HERE",
-                                      q->username, q->title);
-        for (unsigned i = 0; i < page.count; i++) {
-            const ArticleSummary *row = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %u %u %s\r\n",
-                                    row->id, row->board, row->parent, row->title);
-        }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticlePage page;
+    ArticleOutcome result =
+        article_news(&actor, q->board, (ArticleScope)q->scope, q->cursor, since, q->until, &page);
+    if (result != ARTICLE_OK) {
+        article_query_error(r, result, "ERR extended syntax\r\n");
         return;
     }
-    if (q->action == 5) {
-        if (!q->number || q->number > article_count ||
-            (q->scope && (*article_at(q->number - 1)).board != q->board) ||
-            (q->scope == 2 && (*article_at(q->number - 1)).root != q->cursor) ||
-            !catalog_read((*article_at(q->number - 1)).board, q->user)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
+    finish_article_query(q, r, &page);
+}
+
+static void find_articles(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleFilter filter = {q->board, (ArticleScope)q->scope, q->username, q->title};
+    ArticlePage page;
+    ArticleScan scan;
+    ArticleOutcome result = q->action == 4
+                                ? article_scan(&actor, &filter, q->cursor, q->descending, &scan)
+                                : article_find(&actor, &filter, q->cursor, &page);
+    if (result != ARTICLE_OK) {
+        article_query_error(r, result, "ERR find syntax\r\n");
+        return;
+    }
+    if (q->action == 4) {
+        r->sequence = 1;
+        if (scan.article.id) {
+            display_article(q, scan.article.id, r, 0);
+            r->board = scan.article.board;
+            r->direct = 1;
+            r->sequence_next = scan.next;
             return;
         }
-        display_article(q, q->number, r, 0);
-        r->board = (*article_at(q->number - 1)).board;
-        r->direct = 1;
+        strcpy(r->text, "SCAN END\r\n");
         return;
     }
-    if (q->action == 6) {
-        uint32_t b = q->number ? q->number : q->board;
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleBoardInfo info;
-        char information[BOARD_INFO_MAX + 1];
-        ArticleOutcome result =
-            article_board_info(&actor, b, &info, information, sizeof(information));
-        if (result != ARTICLE_OK) {
-            post_result(result, r);
+    finish_article_query(q, r, &page);
+}
+
+static void read_direct_article(const BoardRequest *q, BoardResult *r) {
+    if (!q->number || q->number > article_count ||
+        (q->scope && article_at(q->number - 1)->board != q->board) ||
+        (q->scope == 2 && article_at(q->number - 1)->root != q->cursor) ||
+        !catalog_read(article_at(q->number - 1)->board, q->user)) {
+        fail_request(r, "ERR no article\r\n");
+        return;
+    }
+    display_article(q, q->number, r, 0);
+    r->board = article_at(q->number - 1)->board;
+    r->direct = 1;
+}
+
+static void show_board_info(const BoardRequest *q, BoardResult *r) {
+    uint32_t b = q->number ? q->number : q->board;
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleBoardInfo info;
+    char information[BOARD_INFO_MAX + 1];
+    ArticleOutcome result = article_board_info(&actor, b, &info, information, sizeof(information));
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+        return;
+    }
+    snprintf(r->text, sizeof(r->text), "INFO %u %s\r\nDESCRIPTION %s\r\n%sEND INFO\r\n", info.id,
+             info.title, info.description, information);
+}
+
+static void show_profile(const BoardRequest *q, BoardResult *r) {
+    uint32_t target = q->number;
+    const char *login = *q->username ? q->username : NULL;
+    if (q->action == 17) {
+        if (!q->number || q->number > article_count || unavailable(q->number) ||
+            !catalog_read(board_of(q->number), q->user)) {
+            fail_request(r, "ERR no article\r\n");
             return;
         }
-        snprintf(r->text, sizeof(r->text), "INFO %u %s\r\nDESCRIPTION %s\r\n%sEND INFO\r\n",
-                 info.id, info.title, info.description, information);
+        target = 0;
+        login = article_at(q->number - 1)->author;
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberProfile profile;
+    MemberOutcome result = member_core_profile_get(&actor, target, login, &profile);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
         return;
     }
-    if (!q->user) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-        return;
-    }
-    if (q->action == 7 || q->action == 17) {
-        uint32_t target = q->number;
-        const char *login = *q->username ? q->username : NULL;
-        if (q->action == 17) {
-            if (!q->number || q->number > article_count || unavailable(q->number) ||
-                !catalog_read(board_of(q->number), q->user)) {
-                (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-                return;
-            }
-            target = 0;
-            login = article_at(q->number - 1)->author;
+    OPERATION_PAGE(r, PROFILE, profile, profile);
+    size_t used =
+        (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user, profile.name);
+    for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
+        const char *value = member_profile_value(&profile, field);
+        if (field >= 7 && !*value) {
+            continue;
         }
-        MemberActor actor = {q->user, q->user_epoch};
+        if (field == 1 && strchr(value, '\n')) {
+            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "BIO \r\n");
+        } else {
+            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s\r\n",
+                                     profile_key(field), value);
+        }
+    }
+    if (strchr(profile.bio, '\n')) {
+        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "PROFILEBODY %zu\r\n%s",
+                                 strlen(profile.bio), profile.bio);
+    }
+    snprintf(r->text + used, sizeof(r->text) - used, "END PROFILE\r\n");
+}
+
+static void save_profile_field(const BoardRequest *q, BoardResult *r) {
+    const char *text = q->action == 8 ? q->title : q->body;
+    unsigned field = q->action == 8 ? 0 : q->action == 9 ? 1 : (unsigned)q->action - 10;
+    if (!extra_text(text, q->action == 8 ? 80 : 320, 1)) {
+        fail_request(r, "ERR profile text\r\n");
+        return;
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome result = member_core_profile_set(&actor, field, text);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result, r);
+        return;
+    }
+    strcpy(r->text, "PROFILE SAVED\r\n");
+}
+
+static void find_profiles(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberProfilePage page;
+    MemberProfileQuery query = {q->scope == 100 ? MEMBER_PROFILE_GROUP
+                                : q->scope      ? MEMBER_PROFILE_FIELD
+                                                : MEMBER_PROFILE_ALL,
+                                q->scope ? q->scope - 1 : 0,
+                                q->number,
+                                q->cursor,
+                                q->notes_unread ? 1u : 8u,
+                                q->title};
+    MemberOutcome result = member_core_profile_search(&actor, &query, &page);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    OPERATION_PAGE(r, PROFILES, profiles, page);
+    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILES %s\r\n", q->title);
+    if (q->notes_unread && page.count) {
         MemberProfile profile;
-        MemberOutcome result = member_core_profile_get(&actor, target, login, &profile);
+        result = member_core_profile_get(&actor, page.rows[0].user, NULL, &profile);
         if (result != MEMBER_CORE_OK) {
             member_result(result, r);
             return;
         }
         OPERATION_PAGE(r, PROFILE, profile, profile);
-        size_t used = (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user,
-                                       profile.name);
+        pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user,
+                               profile.name);
         for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
             const char *value = member_profile_value(&profile, field);
-            if (field >= 7 && !*value)
-                continue;
-            if (field == 1 && strchr(value, '\n'))
-                used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "BIO \r\n");
-            else
-                used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s\r\n",
-                                         profile_key(field), value);
-        }
-        if (strchr(profile.bio, '\n'))
-            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used,
-                                     "PROFILEBODY %zu\r\n%s", strlen(profile.bio), profile.bio);
-        snprintf(r->text + used, sizeof(r->text) - used, "END PROFILE\r\n");
-        return;
-    }
-    if (q->action >= 12 && q->action <= 16) {
-        if (!extra_text(q->body, 320, 1)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR profile text\r\n"));
-            return;
-        }
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome result = member_core_profile_set(&actor, (unsigned)q->action - 10, q->body);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result,
-                          r);
-            return;
-        }
-        strcpy(r->text, "PROFILE SAVED\r\n");
-        return;
-    }
-    if (q->action == 8 || q->action == 9) {
-        const char *text = q->action == 8 ? q->title : q->body;
-        if (!extra_text(text, q->action == 8 ? 80 : 320, 1)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR profile text\r\n"));
-            return;
-        }
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome result = member_core_profile_set(&actor, q->action == 8 ? 0 : 1, text);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result,
-                          r);
-            return;
-        }
-        strcpy(r->text, "PROFILE SAVED\r\n");
-        return;
-    }
-    if (q->action == 10) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberProfilePage page;
-        MemberProfileQuery query = {q->scope == 100 ? MEMBER_PROFILE_GROUP
-                                    : q->scope      ? MEMBER_PROFILE_FIELD
-                                                    : MEMBER_PROFILE_ALL,
-                                    q->scope ? q->scope - 1 : 0,
-                                    q->number,
-                                    q->cursor,
-                                    q->notes_unread ? 1u : 8u,
-                                    q->title};
-        MemberOutcome result = member_core_profile_search(&actor, &query, &page);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, PROFILES, profiles, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILES %s\r\n", q->title);
-        if (q->notes_unread && page.count) {
-            MemberProfile profile;
-            result = member_core_profile_get(&actor, page.rows[0].user, NULL, &profile);
-            if (result != MEMBER_CORE_OK) {
-                member_result(result, r);
-                return;
+            if (*value) {
+                pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%s %s\r\n",
+                                        profile_key(field), value);
             }
-            OPERATION_PAGE(r, PROFILE, profile, profile);
-            pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user,
-                                   profile.name);
-            for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
-                const char *value = member_profile_value(&profile, field);
-                if (*value)
-                    pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%s %s\r\n",
-                                            profile_key(field), value);
-            }
-        } else
-            for (unsigned i = 0; i < page.count; i++) {
-                const MemberProfileRow *row = &page.rows[i];
-                pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %s %s\r\n",
-                                        row->user, row->name, row->handle);
-            }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
-        return;
+        }
+    } else {
+        for (unsigned i = 0; i < page.count; i++) {
+            const MemberProfileRow *row = &page.rows[i];
+            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %s %s\r\n", row->user,
+                                    row->name, row->handle);
+        }
     }
-    (r->feedback.failed = 1, strcpy(r->text, "ERR command\r\n"));
+    end_listing(r, pos, page.next);
 }
+
+static void extra_execute(const BoardRequest *q, BoardResult *r) {
+    switch (q->action) {
+    case 1:
+    case 2:
+        change_article(q, r);
+        return;
+    case 3:
+    case 4:
+        find_articles(q, r);
+        return;
+    case 5:
+        read_direct_article(q, r);
+        return;
+    case 6:
+        show_board_info(q, r);
+        return;
+    case 11:
+        list_article_news(q, r);
+        return;
+    }
+    /* Profile requests and unknown actions require login at this point. */
+    if (!q->user) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    switch (q->action) {
+    case 7:
+    case 17:
+        show_profile(q, r);
+        return;
+    case 8:
+    case 9:
+    case 12:
+    case 13:
+    case 14:
+    case 15:
+    case 16:
+        save_profile_field(q, r);
+        return;
+    case 10:
+        find_profiles(q, r);
+        return;
+    default:
+        fail_request(r, "ERR command\r\n");
+    }
+}
+
 static const char *mail_text(const BoardRequest *q, MessageId id, const char *raw) {
     return q->scope ? message_text(q->scope == 2 ? LANGUAGE_EN : LANGUAGE_JA, id) : raw;
 }
@@ -2327,17 +2333,6 @@ static void authentication_execute(const BoardRequest *q, BoardResult *r) {
         (r->feedback.failed = 1, strcpy(r->text, "ERR authentication\r\n"));
         break;
     }
-}
-
-static void fail_request(BoardResult *r, const char *message) {
-    r->feedback.failed = 1;
-    snprintf(r->text, sizeof(r->text), "%s", message);
-}
-
-static void end_listing(BoardResult *r, size_t used, uint32_t next) {
-    r->feedback.page_found = 1;
-    r->feedback.page_next = next;
-    snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
 }
 
 /* Binary mail uses the mail switch. Personal transfers do not require the vault. */
