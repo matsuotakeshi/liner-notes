@@ -687,136 +687,193 @@ static int read_record(void *data, size_t n) {
     }
     return (int)done;
 }
-static int open_store(const char *path) {
+#ifndef _WIN32
+/* Persist creation of the directory entry before accepting any posts. */
+static int sync_store_parent(const char *path) {
+    char *dir = strdup(path);
+    if (!dir) {
+        return 0;
+    }
+    char *slash = strrchr(dir, '/');
+    if (slash) {
+        if (slash == dir) {
+            slash[1] = 0;
+        } else {
+            *slash = 0;
+        }
+    } else {
+        free(dir);
+        dir = strdup(".");
+        if (!dir) {
+            return 0;
+        }
+    }
+    int d = open(dir, O_RDONLY);
+    free(dir);
+    if (d < 0) {
+        return 0;
+    }
+    int sync_result = storage_sync(d);
+    storage_close(d);
+    return sync_result == 0;
+}
+#endif
+
+/* The caller owns the store descriptor even if the lock or sync fails. */
+static int lock_article_store(const char *path) {
 #ifdef _WIN32
     store = _open(path, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE);
     OVERLAPPED ov = {0};
-    if (store < 0)
+    if (store < 0) {
         return 0;
+    }
     if (!LockFileEx((HANDLE)_get_osfhandle(store),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov))
+                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
         return 0;
+    }
+    return 1;
 #else
     store = storage_open(path, O_RDWR | O_CREAT, 0600);
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
-    if (store < 0 || storage_lock(store, &lock))
+    if (store < 0 || storage_lock(store, &lock)) {
         return 0;
-    /* Make creation's directory entry durable before accepting posts. */
-    char *dir = strdup(path);
-    if (!dir)
-        return 0;
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else {
-        free(dir);
-        dir = strdup(".");
-        if (!dir)
-            return 0;
     }
-    int d = open(dir, O_RDONLY);
-    free(dir);
-    if (d < 0)
-        return 0;
-    int sync_result = storage_sync(d);
-    storage_close(d);
-    if (sync_result)
-        return 0;
+    return sync_store_parent(path);
 #endif
+}
+
+/* A cache miss permits replay. Invalid metadata after a hit must fail startup. */
+static int load_article_cache(const char *path) {
     uint32_t meta[3];
     char overlay[4096];
     snprintf(overlay, sizeof(overlay), "%s.extras", path);
     int extra_fd = storage_open(overlay, O_RDONLY, 0);
     int sources[] = {store, move_journal.fd, extra_fd};
     int cached = extra_fd >= 0 && db_cache_load(&article_db, sources, 3, meta, sizeof(meta));
-    if (extra_fd >= 0)
+    if (extra_fd >= 0) {
         CLOSE(extra_fd);
+    }
     if (cached) {
         article_count = meta[0];
         version = (int)meta[1];
         format5 = (int)meta[2];
         move_replayed = move_count;
-        if (article_count > CONTENT_ID_MAX || version < 1 || version > 4 || format5 > 1)
-            return 0;
-        for (uint32_t i = 0; i < article_count; i++)
-            if (!catalog_known(article_at(i)->board))
-                return 0;
-        return 1;
     }
+    return cached;
+}
+
+static int known_article_boards(void) {
+    for (uint32_t i = 0; i < article_count; i++) {
+        if (!catalog_known(article_at(i)->board)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* RTBOARD5 uses the version 4 record layout and a separate format flag. */
+static int read_store_header(unsigned char *raw) {
+    version = 4;
+    format5 = 0;
+    int n = read_record(raw, 8);
+    if (n == 0) {
+        if (!write_all("RTBOARD4", 8) || SYNC(store)) {
+            return 0;
+        }
+    } else if (n == 8 && !memcmp(raw, "RTBOARD1", 8)) {
+        version = 1;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD2", 8)) {
+        version = 2;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD3", 8)) {
+        version = 3;
+    } else if (n == 8 && !memcmp(raw, "RTBOARD5", 8)) {
+        format5 = 1;
+    } else if (n != 8 || memcmp(raw, "RTBOARD4", 8)) {
+        return 0;
+    }
+    return 1;
+}
+
+/* The first 16 bytes are already in raw. Validate the remainder before
+ * indexing, then apply moves at this article ID before reading the next. */
+static int replay_article(unsigned char *raw) {
+    uint32_t encoded = get32(raw), parent = get32(raw + 4), tl = get32(raw + 8),
+             bl = get32(raw + 12);
+    int compact = (encoded & 0x80000000u) != 0;
+    uint32_t id = encoded & 0x7fffffffu;
+    if ((compact && version != 4) || bl > (compact ? BOARD_BODY : 1024u)) {
+        return 0;
+    }
+    size_t base = compact ? 100 + bl : RECORD_SIZE;
+    size_t record_size =
+        base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
+    if (read_record(raw + 16, record_size - 16) != (int)record_size - 16) {
+        return 0;
+    }
+    if (id != article_count + 1 || parent >= id || tl == 0 || tl > BOARD_TITLE || bl == 0 ||
+        bl > BOARD_BODY || checksum(raw, record_size - 4) != get32(raw + record_size - 4) ||
+        memchr(raw + 16, 0, tl) || memchr(raw + 16 + BOARD_TITLE, 0, bl)) {
+        return 0;
+    }
+    Article *a = article_at(article_count++);
+    a->parent = parent;
+    memcpy(a->title, raw + 16, tl);
+    a->body_size = bl;
+    a->body_offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - record_size + 96;
+    if (version >= 2) {
+        a->created = get32(raw + base - 4) | ((uint64_t)get32(raw + base) << 32);
+        if (a->created > 253402300799ULL) {
+            return 0;
+        }
+    }
+    if (version >= 3) {
+        memcpy(a->author, raw + base + 4, 32);
+    }
+    a->board = version == 4 ? get32(raw + base + 36) : 1;
+    a->origin = a->board;
+    if (!catalog_known(a->board) || (a->parent && article_at(a->parent - 1)->board != a->board)) {
+        return 0;
+    }
+    db_search_set(&article_db, article_count, a->title, (const char *)raw + 96, bl);
+    index_article(article_count);
+    return moves_at(article_count);
+}
+
+static int rebuild_article_index(void) {
     db_reset(&article_db);
     db_search_open(&article_db);
     db_exec(
         &article_db,
         "DROP TABLE IF EXISTS locations;CREATE TABLE locations(id INTEGER,board INTEGER,PRIMARY KEY(id,board));");
-    version = 4;
-    format5 = 0;
     unsigned char raw[RECORD_MAX];
-    int n = read_record(raw, 8);
-    if (n == 0) {
-        if (!write_all("RTBOARD4", 8) || SYNC(store))
-            return 0;
-    } else if (n == 8 && !memcmp(raw, "RTBOARD1", 8))
-        version = 1;
-    else if (n == 8 && !memcmp(raw, "RTBOARD2", 8))
-        version = 2;
-    else if (n == 8 && !memcmp(raw, "RTBOARD3", 8))
-        version = 3;
-    else if (n == 8 && !memcmp(raw, "RTBOARD5", 8))
-        format5 = 1;
-    else if (n != 8 || memcmp(raw, "RTBOARD4", 8))
+    if (!read_store_header(raw)) {
         return 0;
-    while ((n = read_record(raw, 16)) != 0) {
-        if (n != 16 || article_count >= CONTENT_ID_MAX)
-            return 0;
-        uint32_t encoded = get32(raw), parent = get32(raw + 4), tl = get32(raw + 8),
-                 bl = get32(raw + 12);
-        int compact = (encoded & 0x80000000u) != 0;
-        uint32_t id = encoded & 0x7fffffffu;
-        if ((compact && version != 4) || bl > (compact ? BOARD_BODY : 1024u))
-            return 0;
-        size_t base = compact ? 100 + bl : RECORD_SIZE;
-        size_t record_size =
-            base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
-        if (read_record(raw + 16, record_size - 16) != (int)record_size - 16)
-            return 0;
-        if (id != article_count + 1 || parent >= id || tl == 0 || tl > BOARD_TITLE || bl == 0 ||
-            bl > BOARD_BODY || checksum(raw, record_size - 4) != get32(raw + record_size - 4) ||
-            memchr(raw + 16, 0, tl) || memchr(raw + 16 + BOARD_TITLE, 0, bl))
-            return 0;
-        Article *a = &(*article_at(article_count++));
-        a->parent = parent;
-        memcpy(a->title, raw + 16, tl);
-        a->body_size = bl;
-        a->body_offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - record_size + 96;
-        if (version >= 2) {
-            a->created = get32(raw + base - 4) | ((uint64_t)get32(raw + base) << 32);
-            if (a->created > 253402300799ULL)
-                return 0;
-        }
-        if (version >= 3)
-            memcpy(a->author, raw + base + 4, 32);
-        a->board = version == 4 ? get32(raw + base + 36) : 1;
-        a->origin = a->board;
-        if (!catalog_known(a->board) ||
-            (a->parent && (*article_at(a->parent - 1)).board != a->board))
-            return 0;
-        db_search_set(&article_db, article_count, a->title, (const char *)raw + 96, bl);
-        index_article(article_count);
-        if (!moves_at(article_count))
-            return 0;
     }
-    if (move_replayed != move_count)
-        return 0;
-    for (uint32_t i = 0; i < article_count; i++)
-        if (!catalog_known((*article_at(i)).board))
+    int n;
+    while ((n = read_record(raw, 16)) != 0) {
+        if (n != 16 || article_count >= CONTENT_ID_MAX || !replay_article(raw)) {
             return 0;
-    return 1;
+        }
+    }
+    return move_replayed == move_count;
 }
+
+static int open_store(const char *path) {
+    if (!lock_article_store(path)) {
+        return 0;
+    }
+    if (load_article_cache(path)) {
+        if (article_count > CONTENT_ID_MAX || version < 1 || version > 4 || format5 > 1) {
+            return 0;
+        }
+    } else if (!rebuild_article_index()) {
+        return 0;
+    }
+    return known_article_boards();
+}
+
 static uint32_t user_named(const char *name) {
     return members_find(name);
 }
@@ -832,113 +889,144 @@ static int extra_text(const char *text, size_t max, int empty) {
 static void post_result(ArticleOutcome result, BoardResult *r);
 
 static void member_result(MemberOutcome result, BoardResult *r);
+static void note_signature(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    ArticleOutcome result;
+    MmmSignature signature;
+    result = q->action == 'G' ? mmm_signature_set(actor, q->scope, q->body, &signature)
+                              : mmm_signature_get(actor, &signature);
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+    } else {
+        r->service_number = (uint32_t)signature.automatic;
+        strcpy(r->draft_body, signature.body);
+    }
+}
+
+/* Lowercase actions use BIG-Model's flat list, never the MMM list. */
+static void note_scanlist(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    MmmScanList list;
+    ArticleOutcome result = q->action == 'c' || q->action == 'd'
+                                ? flat_scanlist(actor, FLAT_SCAN_BIG_MODEL, &list)
+                                : mmm_note_scanlist(actor, &list);
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+    } else {
+        OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
+    }
+}
+
+/* Return the window even if loading its optional list subsequently fails. */
+static void begin_note_check(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
+    MemberActor member = {q->user, q->user_epoch};
+    MemberCheckWindow window;
+    MemberCheckKind kind = q->action == 'C' ? MEMBER_CHECK_MMM : MEMBER_CHECK_ARTICLES;
+    MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
+    if (status != MEMBER_CORE_OK) {
+        member_result(status, r);
+        return;
+    }
+    r->since = window.since;
+    r->until = window.until;
+    if (q->scope) {
+        note_scanlist(q, r, actor);
+    }
+}
+
+static void save_note_checkpoint(const BoardRequest *q, BoardResult *r) {
+    MemberActor member = {q->user, q->user_epoch};
+    MemberOutcome status = q->action == 'T'
+                               ? member_core_mmm_set(&member, q->until)
+                               : member_core_check_commit(&member, MEMBER_CHECK_MMM, "", q->until);
+    if (status != MEMBER_CORE_OK) {
+        member_result(status, r);
+        return;
+    }
+    r->feedback.checkpoint_saved = 1;
+    r->since = q->until;
+}
+
+/* Ordered scans may skip a board that became unreadable. The skip flag is
+ * number for filtered news, scope for ordered news and notes, absent for F. */
+static ArticleOutcome note_articles(const BoardRequest *q, BoardResult *r,
+                                    const ArticleActor *actor) {
+    ArticlePage page;
+    ArticleOutcome result;
+    int skip_denied;
+    switch (q->action) {
+    case 'n':
+        skip_denied = q->number != 0;
+        result = article_news_filtered(actor, q->board, (ArticleScope)q->scope, q->cursor, q->since,
+                                       q->until, q->notes_unread, &page);
+        break;
+    case 'S':
+        skip_denied = q->scope != 0;
+        result = article_news_filtered(actor, q->number, q->number ? ARTICLE_HERE : ARTICLE_ALL,
+                                       q->cursor, q->since, q->until, q->notes_unread, &page);
+        break;
+    case 'F':
+        skip_denied = 0;
+        result = article_browse_board(actor, q->board, q->cursor, q->descending, &page);
+        break;
+    default:
+        skip_denied = q->scope != 0;
+        result = article_browse_notes(actor, q->board, q->number, q->cursor, q->descending,
+                                      q->notes_unread, *q->title ? q->title : NULL, &page);
+        break;
+    }
+    if (result == ARTICLE_BOARD_DENIED && skip_denied) {
+        result = ARTICLE_OK;
+    }
+    if (result == ARTICLE_OK) {
+        OPERATION_PAGE(r, ARTICLES, articles, page);
+    }
+    return result;
+}
+
 static void note_view(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
     ArticleOutcome result;
-    if (q->action == 'g' || q->action == 'G') {
-        MmmSignature signature;
-        result = q->action == 'G' ? mmm_signature_set(&actor, q->scope, q->body, &signature)
-                                  : mmm_signature_get(&actor, &signature);
-        if (result != ARTICLE_OK)
-            post_result(result, r);
-        else {
-            r->service_number = (uint32_t)signature.automatic;
-            strcpy(r->draft_body, signature.body);
-        }
+    switch (q->action) {
+    case 'g':
+    case 'G':
+        note_signature(q, r, &actor);
         return;
-    }
-    if (q->action == 'C' || q->action == 'K' || q->action == 'T') {
-        MemberActor member = {q->user, q->user_epoch};
-        MemberCheckWindow window;
-        MemberOutcome status =
-            q->action == 'C'   ? member_core_check_begin(&member, MEMBER_CHECK_MMM, "", &window)
-            : q->action == 'T' ? member_core_mmm_set(&member, q->until)
-                               : member_core_check_commit(&member, MEMBER_CHECK_MMM, "", q->until);
-        if (status != MEMBER_CORE_OK)
-            member_result(status, r);
-        else if (q->action == 'C') {
-            r->since = window.since;
-            r->until = window.until;
-            if (q->scope) {
-                MmmScanList page;
-                result = mmm_note_scanlist(&actor, &page);
-                if (result != ARTICLE_OK)
-                    post_result(result, r);
-                else
-                    OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, page);
-            }
-        } else {
-            r->feedback.checkpoint_saved = 1;
-            r->since = q->until;
-        }
+    case 'C':
+    case 'c':
+        begin_note_check(q, r, &actor);
         return;
-    }
-    if (q->action == 'c') {
-        MemberActor member = {q->user, q->user_epoch};
-        MemberCheckWindow window;
-        MemberOutcome status = member_core_check_begin(&member, MEMBER_CHECK_ARTICLES, "", &window);
-        if (status != MEMBER_CORE_OK)
-            member_result(status, r);
-        else {
-            r->since = window.since;
-            r->until = window.until;
-            if (q->scope) {
-                MmmScanList list;
-                result = flat_scanlist(&actor, FLAT_SCAN_BIG_MODEL, &list);
-                if (result != ARTICLE_OK)
-                    post_result(result, r);
-                else
-                    OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-            }
-        }
+    case 'K':
+    case 'T':
+        save_note_checkpoint(q, r);
         return;
-    }
-    if (q->action == 'd' || q->action == 'w') {
-        MmmScanList list;
-        result = q->action == 'd'
-                     ? flat_scanlist(&actor, FLAT_SCAN_BIG_MODEL, &list)
-                     : flat_scanlist_save(&actor, FLAT_SCAN_BIG_MODEL, &q->mmm_scanlist);
-        if (result != ARTICLE_OK)
-            post_result(result, r);
-        else if (q->action == 'd')
-            OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
+    case 'D':
+    case 'd':
+        note_scanlist(q, r, &actor);
         return;
-    }
-    if (q->action == 'n') {
-        ArticlePage page;
-        result = article_news_filtered(&actor, q->board, (ArticleScope)q->scope, q->cursor,
-                                       q->since, q->until, q->notes_unread, &page);
-        if (result == ARTICLE_BOARD_DENIED && q->number)
-            result = ARTICLE_OK;
-        if (result == ARTICLE_OK)
-            OPERATION_PAGE(r, ARTICLES, articles, page);
-    } else if (q->action == 'S') {
-        ArticlePage page;
-        result = article_news_filtered(&actor, q->number, q->number ? ARTICLE_HERE : ARTICLE_ALL,
-                                       q->cursor, q->since, q->until, q->notes_unread, &page);
-        /* An entry can become unreadable halfway through an ordered scan. */
-        if (result == ARTICLE_BOARD_DENIED && q->scope)
-            result = ARTICLE_OK;
-        if (result == ARTICLE_OK)
-            OPERATION_PAGE(r, ARTICLES, articles, page);
-    } else if (q->action == 'F') {
-        ArticlePage page;
-        result = article_browse_board(&actor, q->board, q->cursor, q->descending, &page);
-        if (result == ARTICLE_OK)
-            OPERATION_PAGE(r, ARTICLES, articles, page);
-    } else if (q->action == 'B') {
+    case 'W':
+        result = mmm_note_scanlist_save(&actor, &q->mmm_scanlist);
+        break;
+    case 'w':
+        result = flat_scanlist_save(&actor, FLAT_SCAN_BIG_MODEL, &q->mmm_scanlist);
+        break;
+    case 'B': {
         ArticleBoardsPage page;
         result = article_board_catalog(&actor, q->scope ? ARTICLE_BOARD_FLAT : ARTICLE_BOARD_TREE,
                                        q->number, q->cursor, &page);
-        if (result == ARTICLE_OK)
+        if (result == ARTICLE_OK) {
             OPERATION_PAGE(r, BOARDS, boards, page);
-    } else if (q->action == 'N') {
+        }
+        break;
+    }
+    case 'N': {
         uint32_t id;
         result = q->title[0] == '@' ? mmm_note_label_resolve(&actor, q->title + 1, &id)
                                     : article_board_named(&actor, q->title, &id);
-        if (result == ARTICLE_OK)
+        if (result == ARTICLE_OK) {
             r->service_number = id;
-    } else if (q->action == 'L') {
+        }
+        break;
+    }
+    case 'L': {
         char label[MMM_LABEL_MAX + 1];
         result = mmm_note_label(&actor, q->number, q->scope ? q->title : NULL, label);
         if (result == ARTICLE_OK) {
@@ -947,24 +1035,56 @@ static void note_view(const BoardRequest *q, BoardResult *r) {
             snprintf(r->text, sizeof(r->text), "BOARDLABEL %u %s\r\n", q->number,
                      *label ? label : "NONE");
         }
-    } else if (q->action == 'D') {
-        MmmScanList page;
-        result = mmm_note_scanlist(&actor, &page);
-        if (result == ARTICLE_OK)
-            OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, page);
-    } else if (q->action == 'W') {
-        result = mmm_note_scanlist_save(&actor, &q->mmm_scanlist);
-    } else {
-        ArticlePage page;
-        result = article_browse_notes(&actor, q->board, q->number, q->cursor, q->descending,
-                                      q->notes_unread, *q->title ? q->title : NULL, &page);
-        if (result == ARTICLE_BOARD_DENIED && q->scope)
-            result = ARTICLE_OK;
-        if (result == ARTICLE_OK)
-            OPERATION_PAGE(r, ARTICLES, articles, page);
+        break;
     }
-    if (result != ARTICLE_OK)
+    default:
+        result = note_articles(q, r, &actor);
+        break;
+    }
+    if (result != ARTICLE_OK) {
         post_result(result, r);
+    }
+}
+
+/* Menu flags and the PDS date use separate sequencer keys.
+ * Echo the new value only after the member service has saved it. */
+static void wwiv_setting_result(const BoardRequest *q, BoardResult *r) {
+    MemberActor member = {q->user, q->user_epoch};
+    MemberCheckWindow window;
+    MemberOutcome status = MEMBER_CORE_INVALID;
+    uint64_t value;
+    switch (q->action) {
+    case WWIV_MENU_GET:
+    case WWIV_FILE_DATE_GET:
+        status = member_core_check_begin(
+            &member, q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU : MEMBER_CHECK_WWIV_FILES,
+            "", &window);
+        if (status == MEMBER_CORE_OK) {
+            r->since = window.since;
+        }
+        break;
+    case WWIV_MENU_SET:
+        if (q->number <= 3) {
+            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
+            if (status == MEMBER_CORE_OK) {
+                r->since = q->number;
+            }
+        }
+        break;
+    case WWIV_FILE_DATE_SET:
+        if (date_filter(q->title, &value)) {
+            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
+            if (status == MEMBER_CORE_OK) {
+                r->since = value;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    if (status != MEMBER_CORE_OK) {
+        member_result(status, r);
+    }
 }
 
 static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
@@ -982,44 +1102,13 @@ static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
         ArticleOutcome result = q->action == WWIV_SCANLIST_GET
                                     ? flat_scanlist(&actor, FLAT_SCAN_WWIV, &list)
                                     : flat_scanlist_save(&actor, FLAT_SCAN_WWIV, &q->mmm_scanlist);
-        if (result != ARTICLE_OK)
+        if (result != ARTICLE_OK) {
             post_result(result, r);
-        else if (q->action == WWIV_SCANLIST_GET)
+        } else if (q->action == WWIV_SCANLIST_GET) {
             OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
-    } else {
-        MemberActor member = {q->user, q->user_epoch};
-        MemberCheckWindow window;
-        MemberOutcome status = MEMBER_CORE_INVALID;
-        uint64_t value;
-        switch (q->action) {
-        case WWIV_MENU_GET:
-        case WWIV_FILE_DATE_GET:
-            status = member_core_check_begin(&member,
-                                             q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU
-                                                                        : MEMBER_CHECK_WWIV_FILES,
-                                             "", &window);
-            if (status == MEMBER_CORE_OK)
-                r->since = window.since;
-            break;
-        case WWIV_MENU_SET:
-            if (q->number <= 3) {
-                status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
-                if (status == MEMBER_CORE_OK)
-                    r->since = q->number;
-            }
-            break;
-        case WWIV_FILE_DATE_SET:
-            if (date_filter(q->title, &value)) {
-                status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
-                if (status == MEMBER_CORE_OK)
-                    r->since = value;
-            }
-            break;
-        default:
-            break;
         }
-        if (status != MEMBER_CORE_OK)
-            member_result(status, r);
+    } else {
+        wwiv_setting_result(q, r);
     }
     r->service_action = q->action;
 }
@@ -2310,6 +2399,106 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
         }
     }
 }
+/* Preserve an allocated ID on partial failure. Only session setup may
+ * promote the receipt from reserved to active. */
+static void initial_registration_receipt(RegistrationReceipt *receipt,
+                                         AuthenticationOutcome outcome, const char *account_name) {
+    receipt->automatic = members_auto_ids();
+    strcpy(receipt->login, account_name);
+    if (*receipt->login) {
+        receipt->status = outcome == AUTH_APPLICATION_PENDING ? REG_PENDING : REG_RESERVED;
+    } else if (outcome == AUTH_REGISTRATION_CLOSED) {
+        receipt->status = REG_CLOSED;
+    } else if (outcome == AUTH_APPLICATION_INVALID) {
+        receipt->status = REG_INVALID;
+    } else if (outcome == AUTH_REJECTED) {
+        receipt->status = REG_REJECTED;
+    } else {
+        receipt->status = REG_STORAGE;
+    }
+}
+
+/* UI lookup is required. The other preferences have independent defaults. */
+static void authenticated_session_result(const AuthenticationSession *a, AuthenticationMode mode,
+                                         BoardResult *r) {
+    MemberActor actor = {a->user, a->epoch};
+    MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
+    if (preference != MEMBER_CORE_OK) {
+        member_result(preference, r);
+        return;
+    }
+    if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK) {
+        r->display_language[0] = 0;
+    }
+    if (member_core_theme_get(&actor, &r->saved_theme) != MEMBER_CORE_OK) {
+        r->saved_theme = DISPLAY_THEME_UNSET;
+    }
+    if (member_core_charset_get(&actor, &r->saved_charset) != MEMBER_CORE_OK) {
+        r->saved_charset = CHARSET_UNSET;
+    }
+    if (mode == AUTH_REGISTER) {
+        r->registration.status = REG_ACTIVE;
+    }
+    r->auth = (int)a->user;
+    r->user_epoch = a->epoch;
+    r->mail_notice = a->mail_unread;
+    r->mail_draft_notice = a->mail_draft;
+    r->mail_notify_user = a->user;
+    r->mail_notify_deny = a->mail_deny;
+    r->mail_notify_revision = a->mail_revision;
+    r->chat_admin = a->admin;
+    r->chat_user = a->user;
+    r->chat_preferences = a->chat;
+    strcpy(r->chat_login, a->login);
+    strcpy(r->chat_name, a->handle);
+    r->menu_mode = a->menu_mode;
+    r->preferences = a->preferences;
+    r->language = a->language;
+    r->pager = a->pager;
+    r->saved_draft_notice = a->saved_draft;
+    r->unread_articles_notice = a->unread_articles;
+    r->unread_boards_notice = a->unread_boards;
+    r->birthday = a->birthday;
+    snprintf(r->text, sizeof(r->text), "LOGGED IN %s\r\n", a->login);
+}
+
+/* Keep the legacy distinction between an authentication failure (-1)
+ * and a storage failure that leaves the session identity untouched (0). */
+static void authentication_failure(AuthenticationOutcome outcome, const char *account_name,
+                                   BoardResult *r) {
+    switch (outcome) {
+    case AUTH_APPLICATION_STORAGE:
+        r->feedback.failed = 1;
+        snprintf(r->text, sizeof(r->text), "ERR application storage; account %s reserved\r\n",
+                 account_name);
+        break;
+    case AUTH_REGISTRATION_CLOSED:
+        fail_request(r, "ERR registration closed\r\n");
+        break;
+    case AUTH_APPLICATION_INVALID:
+        fail_request(r, "ERR application values\r\n");
+        break;
+    case AUTH_MODERATION_STORAGE:
+        fail_request(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case AUTH_BOARD_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR board policy storage\r\n");
+        break;
+    case AUTH_EXTRAS_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR extras storage\r\n");
+        break;
+    case AUTH_MEMBER_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR member storage unavailable\r\n");
+        break;
+    default:
+        fail_request(r, "ERR authentication\r\n");
+        break;
+    }
+}
+
 static void authentication_execute(const BoardRequest *q, BoardResult *r) {
     AuthenticationDecodedForm decoded;
     AuthenticationRequest request = {.mode = q->op == BOARD_SSH_KEY ? AUTH_SSH_KEY
@@ -2325,96 +2514,22 @@ static void authentication_execute(const BoardRequest *q, BoardResult *r) {
     AuthenticationOutcome outcome = authentication_core(&request, &result);
     if (request.mode == AUTH_REGISTER) {
         OPENSSL_cleanse(&decoded, sizeof(decoded));
-        RegistrationReceipt *receipt = &r->registration;
-        receipt->automatic = members_auto_ids();
-        strcpy(receipt->login, result.account_name);
-        /* Only publish ACTIVE after all session setup below has succeeded. */
-        if (*receipt->login)
-            receipt->status = outcome == AUTH_APPLICATION_PENDING ? REG_PENDING : REG_RESERVED;
-        else if (outcome == AUTH_REGISTRATION_CLOSED)
-            receipt->status = REG_CLOSED;
-        else if (outcome == AUTH_APPLICATION_INVALID)
-            receipt->status = REG_INVALID;
-        else if (outcome == AUTH_REJECTED)
-            receipt->status = REG_REJECTED;
-        else
-            receipt->status = REG_STORAGE;
+        initial_registration_receipt(&r->registration, outcome, result.account_name);
     }
     r->auth = -1;
     switch (outcome) {
-    case AUTHENTICATED: {
-        const AuthenticationSession *a = &result.session;
-        MemberActor actor = {a->user, a->epoch};
-        MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
-        if (preference != MEMBER_CORE_OK) {
-            member_result(preference, r);
-            return;
-        }
-        if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK)
-            r->display_language[0] = 0;
-        if (member_core_theme_get(&actor, &r->saved_theme) != MEMBER_CORE_OK)
-            r->saved_theme = DISPLAY_THEME_UNSET;
-        if (member_core_charset_get(&actor, &r->saved_charset) != MEMBER_CORE_OK)
-            r->saved_charset = CHARSET_UNSET;
-        if (request.mode == AUTH_REGISTER)
-            r->registration.status = REG_ACTIVE;
-        r->auth = (int)a->user;
-        r->user_epoch = a->epoch;
-        r->mail_notice = a->mail_unread;
-        r->mail_draft_notice = a->mail_draft;
-        r->mail_notify_user = a->user;
-        r->mail_notify_deny = a->mail_deny;
-        r->mail_notify_revision = a->mail_revision;
-        r->chat_admin = a->admin;
-        r->chat_user = a->user;
-        r->chat_preferences = a->chat;
-        strcpy(r->chat_login, a->login);
-        strcpy(r->chat_name, a->handle);
-        r->menu_mode = a->menu_mode;
-        r->preferences = a->preferences;
-        r->language = a->language;
-        r->pager = a->pager;
-        r->saved_draft_notice = a->saved_draft;
-        r->unread_articles_notice = a->unread_articles;
-        r->unread_boards_notice = a->unread_boards;
-        r->birthday = a->birthday;
-        snprintf(r->text, sizeof(r->text), "LOGGED IN %s\r\n", a->login);
+    case AUTHENTICATED:
+        authenticated_session_result(&result.session, request.mode, r);
         break;
-    }
     case AUTH_APPLICATION_PENDING:
-        if (result.automatic_id)
+        if (result.automatic_id) {
             snprintf(r->text, sizeof(r->text), "APPLICATION SAVED %s\r\n", result.account_name);
-        else
+        } else {
             strcpy(r->text, "APPLICATION SAVED\r\n");
-        break;
-    case AUTH_APPLICATION_STORAGE:
-        (r->feedback.failed = 1,
-         snprintf(r->text, sizeof(r->text), "ERR application storage; account %s reserved\r\n",
-                  result.account_name));
-        break;
-    case AUTH_REGISTRATION_CLOSED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR registration closed\r\n"));
-        break;
-    case AUTH_APPLICATION_INVALID:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR application values\r\n"));
-        break;
-    case AUTH_MODERATION_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-        break;
-    case AUTH_BOARD_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-        break;
-    case AUTH_EXTRAS_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-        break;
-    case AUTH_MEMBER_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
+        }
         break;
     default:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR authentication\r\n"));
+        authentication_failure(outcome, result.account_name, r);
         break;
     }
 }
