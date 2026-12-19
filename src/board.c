@@ -1606,6 +1606,284 @@ static const char *body_with_signature(const BoardRequest *q, BoardResult *r) {
     return r->draft_body;
 }
 
+static void write_mail(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    uint32_t id = q->number;
+    /* Lowercase requests resolve the recipient before sending or saving. */
+    int prepare = q->action == 's' || q->action == 'w';
+    int send = q->action == 'S' || q->action == 's';
+    if (strlen(q->body) > ln_limit("BODY", BOARD_BODY)) {
+        fail_request(r, "ERR body limit\r\n");
+        return;
+    }
+    MailCompose target = {.to = q->number, .parent = q->cursor};
+    if (prepare) {
+        MailOutcome result = mail_core_prepare(actor, q->username, q->number, q->title, &target);
+        if (result != MAIL_CORE_OK) {
+            mail_result(q, result, r);
+            return;
+        }
+    }
+    const char *body = send ? body_with_signature(q, r) : q->body;
+    if (!body) {
+        return;
+    }
+    MailWrite input = {.to = target.to,
+                       .parent = target.parent,
+                       .revision = q->mail_revision,
+                       .title = prepare ? target.title : q->title,
+                       .body = body,
+                       .attachments = q->mail_attachments};
+    MailOutcome result = send ? mail_core_send(actor, &input, &id)
+                              : mail_core_draft_save(actor, &input, &r->mail_revision);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    if (send) {
+        r->mail_delivery = target.to;
+        r->mail_id = id;
+        snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_SENT, "MAIL SENT %u\r\n"), id);
+    } else {
+        strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_SAVED, "MAIL DRAFT SAVED\r\n"));
+    }
+}
+
+static void select_mail_attachment(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    uint32_t id = q->number;
+    MailOutcome result = mail_core_attachment_select(actor, &q->mail_attachments, id, !!q->cursor,
+                                                     &r->mail_attachments);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    r->mail_attachment = id;
+    r->mail_to = q->user;
+    r->mail_detached = q->cursor != 0;
+    snprintf(r->text, sizeof(r->text),
+             q->cursor
+                 ? mail_text(q, MSG_MAIL_ATTACHMENT_DETACHED, "MAIL ATTACHMENT DETACHED %u\r\n")
+                 : mail_text(q, MSG_MAIL_ATTACHMENT_SET, "MAIL ATTACHMENT %u\r\n"),
+             id);
+}
+
+static void list_mail_files(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    MailFilePage page;
+    MailOutcome result = mail_core_files(actor, q->cursor, &page);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    OPERATION_PAGE(r, MAIL_FILES, mail_files, page);
+    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "%s",
+                                mail_text(q, MSG_MAIL_FILES, "MAIL FILES\r\n"));
+    for (unsigned i = 0; i < page.count; i++) {
+        const MailFileInfo *file = &page.rows[i];
+        const char *state = file->active ? mail_text(q, MSG_MAIL_FILE_ACTIVE, "ACTIVE")
+                                         : mail_text(q, MSG_MAIL_FILE_READY, "READY");
+        n += (size_t)snprintf(
+            r->text + n, sizeof(r->text) - n,
+            mail_text(q, MSG_MAIL_FILE_ROW, "MAILFILE %u SIZE %u STATE %s NAME %s\r\n"), file->id,
+            file->size, state, file->name);
+    }
+    r->mail_next = page.next;
+    snprintf(r->text + n, sizeof(r->text) - n,
+             mail_text(q, MSG_MAIL_FILES_END, "END MAILFILES NEXT %u\r\n"), page.next);
+}
+
+static void drop_mail_attachment(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    uint32_t id = q->number;
+    MailOutcome result = mail_core_attachment_drop(actor, id);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    r->mail_attachment = id;
+    snprintf(r->text, sizeof(r->text),
+             mail_text(q, MSG_MAIL_ATTACHMENT_DROPPED, "MAIL ATTACHMENT REMOVED %u\r\n"), id);
+    return;
+}
+
+static void execute_mail_notification(const BoardRequest *q, BoardResult *r) {
+    if (q->number > 2) {
+        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
+        return;
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberMailNotify notification;
+    MemberNotifyAction action = q->number == 0   ? MEMBER_NOTIFY_QUERY
+                                : q->number == 1 ? MEMBER_NOTIFY_ON
+                                                 : MEMBER_NOTIFY_OFF;
+    MemberOutcome result = member_core_mail_notify(&actor, action, &notification);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        r->mail_action = 0;
+        return;
+    }
+    r->mail_notify_user = notification.user;
+    r->mail_notify_deny = notification.deny;
+    r->mail_notify_revision = notification.revision;
+    snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_NOTIFY, "MAIL NOTIFY %s\r\n"),
+             r->mail_notify_deny ? "OFF" : "ON");
+}
+
+static void load_mail_draft(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    MailDraft draft;
+    int resume = q->action == 'O';
+    MailOutcome result =
+        mail_core_draft_get(actor, resume, &draft, r->draft_body, sizeof(r->draft_body));
+    if (result != MAIL_CORE_OK) {
+        if (resume && mailbox_broken()) {
+            body_read_failed = 1;
+        }
+        mail_result(q, result, r);
+        return;
+    }
+    r->mail_revision = draft.revision;
+    r->mail_attachments = draft.attachments;
+    if (resume) {
+        r->mail_to = draft.to;
+        r->mail_parent = draft.parent;
+        strcpy(r->draft_title, draft.title);
+    }
+    OperationMailDraft detail = {.draft = draft};
+    size_t offset = 0;
+    for (unsigned i = 0; i < draft.attachments.count; i++) {
+        offset +=
+            mail_attachment_text(q, draft.attachments.ids[i], r->text + offset,
+                                 sizeof(r->text) - offset, q->structured ? &detail.files[i] : NULL);
+    }
+    OPERATION_PAGE(r, MAIL_DRAFT, mail_draft, detail);
+    snprintf(r->text + offset, sizeof(r->text) - offset,
+             mail_text(q, MSG_MAIL_DRAFT_INFO, "MAIL DRAFT %u TO %s REPLY %u TITLE %s\r\n"),
+             draft.revision, draft.recipient, draft.parent, draft.title);
+}
+
+static void delete_mail_draft(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    MailOutcome result = mail_core_draft_delete(actor, q->mail_revision);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_DELETED, "MAIL DRAFT DELETED\r\n"));
+}
+
+static void prepare_mail_editor(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    MailCompose compose;
+    MailOutcome result =
+        mail_core_prepare(actor, q->username, q->action == 'Q' ? q->number : 0, q->title, &compose);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    r->mail_to = compose.to;
+    r->mail_parent = compose.parent;
+    strcpy(r->draft_title, compose.title);
+    snprintf(r->text, sizeof(r->text), "%s",
+             mail_text(q, MSG_MAIL_EDIT, "MAIL EDIT end with . or /CANCEL\r\n"));
+}
+
+static void list_mail_messages(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    uint64_t since = 0;
+    if (q->number == MAIL_LIST_NEWS && !request_since(q, &since)) {
+        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
+        return;
+    }
+    MailQuery query = {(MailListMode)q->number, q->cursor, q->title, since, q->until};
+    MailPage page;
+    MailOutcome result = mail_core_list(actor, &query, &page);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    OPERATION_PAGE(r, MAIL, mail, page);
+    size_t pos =
+        (size_t)snprintf(r->text, sizeof(r->text),
+                         mail_text(q, MSG_MAIL_LIST, "MAIL LIST UNREAD %u\r\n"), page.unread);
+    if (q->number == MAIL_LIST_SEARCH) {
+        pos = (size_t)snprintf(r->text, sizeof(r->text),
+                               mail_text(q, MSG_MAIL_SEARCH, "MAIL SEARCH %s UNREAD %u\r\n"),
+                               q->title, page.unread);
+    }
+    for (unsigned i = 0; i < page.count; i++) {
+        const MailSummary *m = &page.rows[i];
+        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
+                                mail_text(q, MSG_MAIL_ROW, "MAIL ROW %u %s %s %u %s\r\n"), m->id,
+                                m->from, m->to, (unsigned)m->read, m->title);
+    }
+    r->mail_next = page.next;
+    snprintf(r->text + pos, sizeof(r->text) - pos,
+             mail_text(q, MSG_MAIL_END, "MAIL END NEXT %u\r\n"), r->mail_next);
+    r->feedback.page_found = 1;
+    r->feedback.page_next = r->mail_next;
+}
+
+static void read_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    MailReadMode mode = q->action == 'R'   ? MAIL_READ_ID
+                        : q->action == 'N' ? MAIL_READ_UNREAD
+                        : q->action == 'T' ? MAIL_READ_LATEST
+                                           : MAIL_READ_SEQUENCE;
+    MailRead item;
+    MailOutcome result =
+        mail_core_read(actor, mode, q->action == 'f' ? q->cursor : q->number, !!q->descending,
+                       &item, r->draft_body, sizeof(r->draft_body));
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    r->sequence = item.sequence;
+    r->sequence_next = item.next;
+    if (item.sequence && !item.message.id) {
+        strcpy(r->text, "MAIL SCAN END\r\n");
+        return;
+    }
+    if (q->action == 'f') {
+        r->mail_action = 'R';
+    }
+    r->mail_id = item.message.id;
+    const MailSummary *m = &item.message;
+    if (q->structured && m->id) {
+        r->content.kind = 2;
+        r->content.state = m->read;
+        r->content.id = m->id;
+        r->content.parent = m->parent;
+        r->content.sender = m->sender;
+        r->content.recipient = m->recipient;
+        r->content.at = m->time;
+        r->content.size = strlen(r->draft_body);
+        snprintf(r->content.author, sizeof(r->content.author), "%s", m->from);
+        snprintf(r->content.recipient_name, sizeof(r->content.recipient_name), "%s", m->to);
+        snprintf(r->content.title, sizeof(r->content.title), "%s", m->title);
+        r->mail_attachments = item.attachments;
+    }
+    size_t offset = 0;
+    for (unsigned i = 0; i < item.attachments.count; i++) {
+        MailFileInfo info = {0};
+        offset += mail_attachment_text(q, item.attachments.ids[i], r->text + offset,
+                                       sizeof(r->text) - offset, q->structured ? &info : NULL);
+        if (info.id && r->content.file_count < MAIL_ATTACH_MAX) {
+            r->content.files[r->content.file_count++] = info;
+        }
+    }
+    snprintf(
+        r->text + offset, sizeof(r->text) - offset,
+        mail_text(
+            q, MSG_MAIL_ITEM,
+            "MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),
+        m->id, m->from, m->to, (unsigned)m->read, m->parent, m->title, r->draft_body);
+}
+
+static void remove_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
+    uint32_t id = q->number;
+    MailOutcome result =
+        q->action == 'K' ? mail_core_retract(actor, id) : mail_core_delete(actor, id);
+    if (result != MAIL_CORE_OK) {
+        mail_result(q, result, r);
+        return;
+    }
+    r->mail_deleted = id;
+    snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_DELETED, "MAIL DELETED %u\r\n"), id);
+}
+
 static void mail_execute(const BoardRequest *q, BoardResult *r) {
     /* Preserve the completion kind even on quota refusal so a failed send
      * returns to the editor with its unsent text and draft revision intact. */
@@ -1615,274 +1893,56 @@ static void mail_execute(const BoardRequest *q, BoardResult *r) {
         mail_result(q, MAIL_CORE_STORAGE, r);
         return;
     }
-    uint32_t id = q->number;
-    if (q->mail_attachments.count > MAIL_ATTACH_MAX)
-        goto unavailable;
+    if (q->mail_attachments.count > MAIL_ATTACH_MAX) {
+        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
+        return;
+    }
     if (strchr("SWsw", q->action) && q->action) {
-        int prepare = q->action == 's' || q->action == 'w';
-        int send = q->action == 'S' || q->action == 's';
-        if (strlen(q->body) > ln_limit("BODY", BOARD_BODY)) {
-            r->feedback.failed = 1;
-            strcpy(r->text, "ERR body limit\r\n");
-            return;
-        }
-        MailCompose target = {.to = q->number, .parent = q->cursor};
-        if (prepare) {
-            MailOutcome result =
-                mail_core_prepare(&actor, q->username, q->number, q->title, &target);
-            if (result != MAIL_CORE_OK) {
-                mail_result(q, result, r);
-                return;
-            }
-        }
-        const char *body = send ? body_with_signature(q, r) : q->body;
-        if (!body)
-            return;
-        MailWrite input = {
-            target.to, target.parent,      q->mail_revision, prepare ? target.title : q->title,
-            body,      q->mail_attachments};
-        MailOutcome result = send ? mail_core_send(&actor, &input, &id)
-                                  : mail_core_draft_save(&actor, &input, &r->mail_revision);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        if (send) {
-            r->mail_delivery = target.to;
-            r->mail_id = id;
-            snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_SENT, "MAIL SENT %u\r\n"), id);
-        } else
-            strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_SAVED, "MAIL DRAFT SAVED\r\n"));
+        write_mail(q, r, &actor);
         return;
     }
-    if (q->action == 'A') {
-        MailOutcome result = mail_core_attachment_select(&actor, &q->mail_attachments, id,
-                                                         !!q->cursor, &r->mail_attachments);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        r->mail_attachment = id;
-        r->mail_to = q->user;
-        r->mail_detached = q->cursor != 0;
-        snprintf(r->text, sizeof(r->text),
-                 q->cursor
-                     ? mail_text(q, MSG_MAIL_ATTACHMENT_DETACHED, "MAIL ATTACHMENT DETACHED %u\r\n")
-                     : mail_text(q, MSG_MAIL_ATTACHMENT_SET, "MAIL ATTACHMENT %u\r\n"),
-                 id);
+    switch (q->action) {
+    case 'A':
+        select_mail_attachment(q, r, &actor);
         return;
-    }
-    if (q->action == 'I') {
-        MailFilePage page;
-        MailOutcome result = mail_core_files(&actor, q->cursor, &page);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        OPERATION_PAGE(r, MAIL_FILES, mail_files, page);
-        size_t n = (size_t)snprintf(r->text, sizeof(r->text), "%s",
-                                    mail_text(q, MSG_MAIL_FILES, "MAIL FILES\r\n"));
-        for (unsigned i = 0; i < page.count; i++) {
-            const MailFileInfo *file = &page.rows[i];
-            const char *state = file->active ? mail_text(q, MSG_MAIL_FILE_ACTIVE, "ACTIVE")
-                                             : mail_text(q, MSG_MAIL_FILE_READY, "READY");
-            n += (size_t)snprintf(
-                r->text + n, sizeof(r->text) - n,
-                mail_text(q, MSG_MAIL_FILE_ROW, "MAILFILE %u SIZE %u STATE %s NAME %s\r\n"),
-                file->id, file->size, state, file->name);
-        }
-        r->mail_next = page.next;
-        snprintf(r->text + n, sizeof(r->text) - n,
-                 mail_text(q, MSG_MAIL_FILES_END, "END MAILFILES NEXT %u\r\n"), page.next);
+    case 'I':
+        list_mail_files(q, r, &actor);
         return;
-    }
-    if (q->action == 'X') {
-        MailOutcome result = mail_core_attachment_drop(&actor, id);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        r->mail_attachment = id;
-        snprintf(r->text, sizeof(r->text),
-                 mail_text(q, MSG_MAIL_ATTACHMENT_DROPPED, "MAIL ATTACHMENT REMOVED %u\r\n"), id);
+    case 'X':
+        drop_mail_attachment(q, r, &actor);
         return;
-    }
-    if (q->action == 'U') {
-        if (q->number > 2)
-            goto unavailable;
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberMailNotify notification;
-        MemberNotifyAction action = q->number == 0   ? MEMBER_NOTIFY_QUERY
-                                    : q->number == 1 ? MEMBER_NOTIFY_ON
-                                                     : MEMBER_NOTIFY_OFF;
-        MemberOutcome result = member_core_mail_notify(&actor, action, &notification);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            r->mail_action = 0;
-            return;
-        }
-        r->mail_notify_user = notification.user;
-        r->mail_notify_deny = notification.deny;
-        r->mail_notify_revision = notification.revision;
-        snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_NOTIFY, "MAIL NOTIFY %s\r\n"),
-                 r->mail_notify_deny ? "OFF" : "ON");
+    case 'U':
+        execute_mail_notification(q, r);
         return;
-    }
-    if (q->action == 'F' || q->action == 'O') {
-        MailDraft draft;
-        int resume = q->action == 'O';
-        MailOutcome result =
-            mail_core_draft_get(&actor, resume, &draft, r->draft_body, sizeof(r->draft_body));
-        if (result != MAIL_CORE_OK) {
-            if (resume && mailbox_broken())
-                body_read_failed = 1;
-            mail_result(q, result, r);
-            return;
-        }
-        r->mail_revision = draft.revision;
-        r->mail_attachments = draft.attachments;
-        if (resume) {
-            r->mail_to = draft.to;
-            r->mail_parent = draft.parent;
-            strcpy(r->draft_title, draft.title);
-        }
-        OperationMailDraft detail = {.draft = draft};
-        size_t offset = 0;
-        for (unsigned i = 0; i < draft.attachments.count; i++)
-            offset += mail_attachment_text(q, draft.attachments.ids[i], r->text + offset,
-                                           sizeof(r->text) - offset,
-                                           q->structured ? &detail.files[i] : NULL);
-        OPERATION_PAGE(r, MAIL_DRAFT, mail_draft, detail);
-        snprintf(r->text + offset, sizeof(r->text) - offset,
-                 mail_text(q, MSG_MAIL_DRAFT_INFO, "MAIL DRAFT %u TO %s REPLY %u TITLE %s\r\n"),
-                 draft.revision, draft.recipient, draft.parent, draft.title);
+    case 'F':
+    case 'O':
+        load_mail_draft(q, r, &actor);
         return;
-    }
-    if (q->action == 'C') {
-        MailOutcome result = mail_core_draft_delete(&actor, q->mail_revision);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_DELETED, "MAIL DRAFT DELETED\r\n"));
+    case 'C':
+        delete_mail_draft(q, r, &actor);
         return;
-    }
-    if (q->action == 'B' || q->action == 'Q') {
-        MailCompose compose;
-        MailOutcome result =
-            mail_core_prepare(&actor, q->username, q->action == 'Q' ? id : 0, q->title, &compose);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        r->mail_to = compose.to;
-        r->mail_parent = compose.parent;
-        strcpy(r->draft_title, compose.title);
-        snprintf(r->text, sizeof(r->text), "%s",
-                 mail_text(q, MSG_MAIL_EDIT, "MAIL EDIT end with . or /CANCEL\r\n"));
+    case 'B':
+    case 'Q':
+        prepare_mail_editor(q, r, &actor);
         return;
-    }
-    if (q->action == 'L') {
-        uint64_t since = 0;
-        if (q->number == 5 && (q->until ? (since = q->since, 0) : !date_filter(q->title, &since)))
-            goto unavailable;
-        MailQuery query = {(MailListMode)q->number, q->cursor, q->title, since, q->until};
-        MailPage page;
-        MailOutcome result = mail_core_list(&actor, &query, &page);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        OPERATION_PAGE(r, MAIL, mail, page);
-        size_t pos =
-            (size_t)snprintf(r->text, sizeof(r->text),
-                             mail_text(q, MSG_MAIL_LIST, "MAIL LIST UNREAD %u\r\n"), page.unread);
-        if (q->number == 4)
-            pos = (size_t)snprintf(r->text, sizeof(r->text),
-                                   mail_text(q, MSG_MAIL_SEARCH, "MAIL SEARCH %s UNREAD %u\r\n"),
-                                   q->title, page.unread);
-        for (unsigned i = 0; i < page.count; i++) {
-            const MailSummary *m = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                    mail_text(q, MSG_MAIL_ROW, "MAIL ROW %u %s %s %u %s\r\n"),
-                                    m->id, m->from, m->to, (unsigned)m->read, m->title);
-        }
-        r->mail_next = page.next;
-        snprintf(r->text + pos, sizeof(r->text) - pos,
-                 mail_text(q, MSG_MAIL_END, "MAIL END NEXT %u\r\n"), r->mail_next);
-        r->feedback.page_found = 1;
-        r->feedback.page_next = r->mail_next;
+    case 'L':
+        list_mail_messages(q, r, &actor);
         return;
-    }
-    if (q->action == 'R' || q->action == 'N' || q->action == 'T' || q->action == 'f') {
-        MailReadMode mode = q->action == 'R'   ? MAIL_READ_ID
-                            : q->action == 'N' ? MAIL_READ_UNREAD
-                            : q->action == 'T' ? MAIL_READ_LATEST
-                                               : MAIL_READ_SEQUENCE;
-        MailRead item;
-        MailOutcome result =
-            mail_core_read(&actor, mode, q->action == 'f' ? q->cursor : id, !!q->descending, &item,
-                           r->draft_body, sizeof(r->draft_body));
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        r->sequence = item.sequence;
-        r->sequence_next = item.next;
-        if (item.sequence && !item.message.id) {
-            strcpy(r->text, "MAIL SCAN END\r\n");
-            return;
-        }
-        if (q->action == 'f')
-            r->mail_action = 'R';
-        r->mail_id = item.message.id;
-        const MailSummary *m = &item.message;
-        if (q->structured && m->id) {
-            r->content.kind = 2;
-            r->content.state = m->read;
-            r->content.id = m->id;
-            r->content.parent = m->parent;
-            r->content.sender = m->sender;
-            r->content.recipient = m->recipient;
-            r->content.at = m->time;
-            r->content.size = strlen(r->draft_body);
-            snprintf(r->content.author, sizeof(r->content.author), "%s", m->from);
-            snprintf(r->content.recipient_name, sizeof(r->content.recipient_name), "%s", m->to);
-            snprintf(r->content.title, sizeof(r->content.title), "%s", m->title);
-            r->mail_attachments = item.attachments;
-        }
-        size_t offset = 0;
-        for (unsigned i = 0; i < item.attachments.count; i++) {
-            MailFileInfo info = {0};
-            offset += mail_attachment_text(q, item.attachments.ids[i], r->text + offset,
-                                           sizeof(r->text) - offset, q->structured ? &info : NULL);
-            if (info.id && r->content.file_count < MAIL_ATTACH_MAX)
-                r->content.files[r->content.file_count++] = info;
-        }
-        snprintf(
-            r->text + offset, sizeof(r->text) - offset,
-            mail_text(
-                q, MSG_MAIL_ITEM,
-                "MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),
-            m->id, m->from, m->to, (unsigned)m->read, m->parent, m->title, r->draft_body);
+    case 'R':
+    case 'N':
+    case 'T':
+    case 'f':
+        read_mail_message(q, r, &actor);
         return;
-    }
-    if (q->action == 'D' || q->action == 'K') {
-        MailOutcome result =
-            q->action == 'K' ? mail_core_retract(&actor, id) : mail_core_delete(&actor, id);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        r->mail_deleted = id;
-        snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_DELETED, "MAIL DELETED %u\r\n"),
-                 id);
+    case 'D':
+    case 'K':
+        remove_mail_message(q, r, &actor);
         return;
+    default:
+        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
     }
-unavailable:
-    mail_result(q, MAIL_CORE_UNAVAILABLE, r);
-    return;
 }
+
 #include "link_schema.h"
 #include "features64.inc"
 
