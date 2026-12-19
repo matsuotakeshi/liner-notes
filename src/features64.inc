@@ -437,7 +437,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
         MailActor actor = {q->user, q->user_epoch};
         MailOutcome result = mail_core_import(&actor, q->number);
         if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
+            board_mail_failure(q, result, r);
             return;
         }
         strcpy(r->text, "MAIL IMPORTED TO BUFFER\r\n");
@@ -452,7 +452,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
             return;
         }
         if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
+            board_mail_failure(q, result, r);
             return;
         }
         r->feedback.mail_batch = 1;
