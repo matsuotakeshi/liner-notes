@@ -77,6 +77,7 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
         {'m', 0, 1, "ERR login required\r\n"},
         {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
         {'Z', 0, 0, "ERR login required\r\n"},
+        {'&', 0, 0, "ERR login required\r\n"},
         {')', 0, 0, "ERR login required\r\n"},
         {'%', 0, 0, "ERR login required\r\n"},
         {'l', 0, 0, "ERR admin required\r\n"},
@@ -188,6 +189,70 @@ static void member_preferences(SessionCore *s, BoardRequest *q, BoardResult *r, 
     exchange(s, q, r, "profile-by-login");
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
     assert(!strcmp(r->page.data.profile.handle, "Test Handle"));
+}
+
+/* Legacy P reports invalid commands as chat actions. Typed p uses a failed result. */
+static void chat_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = '&';
+    q->action = 'P';
+    strcpy(q->body, "/TALK OFF");
+    exchange(s, q, r, "chat-receive-off");
+    assert(!r->feedback.failed && r->chat_action == 'P' && r->chat_preferences.deny);
+    uint32_t revision = r->chat_preferences.revision;
+    assert(revision && r->chat_user == s->user);
+    assert(!strcmp(r->chat_login, "apiuser") && !strcmp(r->chat_name, "Test Handle"));
+
+    strcpy(q->body, "/TALK OFF extra");
+    exchange(s, q, r, "chat-invalid-command");
+    assert(!r->feedback.failed && r->chat_action == 'E' && !r->chat_user);
+    strcpy(q->body, "/MUTE apiuser");
+    exchange(s, q, r, "chat-reject-self-mute");
+    assert(!r->feedback.failed && r->chat_action == 'E' && !r->chat_user);
+
+    q->action = 'p';
+    q->number = CHAT_PREF_UNMUTE + 1;
+    exchange(s, q, r, "chat-invalid-setting");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR command\r\n"));
+    assert(!r->chat_action && !r->chat_user);
+    q->number = CHAT_PREF_MUTE;
+    strcpy(q->body, "apiuser");
+    exchange(s, q, r, "chat-reject-typed-self-mute");
+    assert(r->feedback.failed && !r->chat_action && !r->chat_user);
+
+    q->action = 'K';
+    exchange(s, q, r, "chat-reject-member-kick");
+    assert(r->feedback.failed && r->chat_action == '!' && !r->chat_kick_user);
+    assert(!strcmp(r->text, "ERR admin required\r\n"));
+
+    /* Ordinary text resembling a preference command must remain a message. */
+    q->action = 'D';
+    q->chat_target = 77;
+    q->chat_generation = UINT64_C(4294967311);
+    strcpy(q->body, "/TALK ON");
+    exchange(s, q, r, "chat-private-target");
+    assert(!r->feedback.failed && r->chat_action == 'D' && !strcmp(r->text, q->body));
+    assert(r->chat_target == q->chat_target && r->chat_generation == q->chat_generation);
+    assert(r->chat_preferences.deny && r->chat_preferences.revision == revision);
+}
+
+static void chat_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = '&';
+    q->action = 'p';
+    q->number = CHAT_PREF_QUERY;
+    exchange(s, q, r, "chat-query-after-restart");
+    assert(!r->feedback.failed && r->chat_preferences.deny);
+    uint32_t revision = r->chat_preferences.revision;
+    q->number = CHAT_PREF_RECEIVE_ON;
+    exchange(s, q, r, "chat-typed-receive-on");
+    assert(!r->feedback.failed && r->chat_action == 'p' && !r->chat_preferences.deny);
+    assert(r->chat_preferences.revision == revision + 1);
+    q->action = 'P';
+    strcpy(q->body, "/MUTES");
+    exchange(s, q, r, "chat-legacy-query");
+    assert(!r->feedback.failed && r->chat_action == 'P' && !r->chat_preferences.deny);
+    assert(r->chat_preferences.revision == revision + 1);
 }
 
 static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
@@ -642,6 +707,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         check_scanlists(&s, q, r, RETAINED_LISTS);
         erika_settings(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
+        chat_after_restart(&s, q, r);
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -752,6 +818,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     extended_article_requests(&s, q, r, article);
     profile_requests(&s, q, r, article);
     member_preferences(&s, q, r, 0);
+    chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
