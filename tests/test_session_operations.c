@@ -3,6 +3,7 @@
 #include "session_core.h"
 #include "board.h"
 #include "wwiv_core.h"
+#include "erika_k_core.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,6 +130,92 @@ static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
     q->action = WWIV_MENU_GET;
     exchange(s, q, r, "wwiv-menu-preserved");
     assert(!r->feedback.failed && r->service_action == WWIV_MENU_GET && r->since == 3);
+}
+
+/* The same account uses four independent scan lists, even on a one-board system. */
+enum { SCAN_MMM, SCAN_BIG_MODEL, SCAN_WWIV, SCAN_ERIKA };
+enum { RETAINED_LISTS = (1u << SCAN_MMM) | (1u << SCAN_WWIV) };
+typedef struct {
+    char op;
+    int load, save;
+    const char *name;
+} ScanCommands;
+
+static const ScanCommands scan_commands[] = {
+    [SCAN_MMM] = {BOARD_NOTE_VIEW, 'D', 'W', "mmm-list"},
+    [SCAN_BIG_MODEL] = {BOARD_NOTE_VIEW, 'd', 'w', "big-model-list"},
+    [SCAN_WWIV] = {BOARD_WWIV, WWIV_SCANLIST_GET, WWIV_SCANLIST_SAVE, "wwiv-list"},
+    [SCAN_ERIKA] = {BOARD_ERIKA, ERIKA_SCAN_LOAD, ERIKA_SCAN_SAVE, "erika-list"},
+};
+
+static void check_scanlists(SessionCore *s, BoardRequest *q, BoardResult *r, unsigned saved) {
+    for (size_t i = 0; i < sizeof(scan_commands) / sizeof(*scan_commands); i++) {
+        const ScanCommands *cmd = &scan_commands[i];
+        memset(q, 0, sizeof(*q));
+        q->op = cmd->op;
+        q->action = cmd->load;
+        exchange(s, q, r, cmd->name);
+        assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_MMM_SCANLIST);
+        const MmmScanList *list = &r->page.data.mmm_scanlist;
+        if (saved & (1u << i)) {
+            assert(list->custom && list->count == 1 && list->rows[0].board == 1);
+        } else {
+            assert(!list->custom && !list->count);
+        }
+    }
+}
+
+static void change_scanlists(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    check_scanlists(s, q, r, 0);
+    unsigned saved = 0;
+    for (size_t i = 0; i < sizeof(scan_commands) / sizeof(*scan_commands); i++) {
+        const ScanCommands *cmd = &scan_commands[i];
+        memset(q, 0, sizeof(*q));
+        q->op = cmd->op;
+        q->action = cmd->save;
+        q->mmm_scanlist.count = 1;
+        q->mmm_scanlist.targets[0].board = 1;
+        exchange(s, q, r, "save-scanlist");
+        assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_NONE);
+
+        q->mmm_scanlist.count = 2;
+        q->mmm_scanlist.targets[1].board = 1;
+        exchange(s, q, r, "reject-duplicate-board");
+        assert(r->feedback.failed && r->page.kind == OPERATION_PAGE_NONE);
+        saved |= 1u << i;
+        check_scanlists(s, q, r, saved);
+    }
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_ERIKA;
+    q->action = ERIKA_SCAN_SAVE;
+    exchange(s, q, r, "reset-erika-list");
+    assert(!r->feedback.failed);
+    q->op = BOARD_NOTE_VIEW;
+    q->action = 'w';
+    exchange(s, q, r, "reset-big-model-list");
+    assert(!r->feedback.failed);
+}
+
+static void erika_settings(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_ERIKA;
+    if (!verify) {
+        q->action = ERIKA_MODE_SAVE;
+        q->number = ERIKA_MODE_MASK;
+        exchange(s, q, r, "erika-mode-save");
+        assert(!r->feedback.failed && r->service_number == ERIKA_MODE_MASK);
+        q->number = ERIKA_MODE_MASK + 1;
+        exchange(s, q, r, "erika-mode-invalid");
+        assert(r->feedback.failed && !r->service_number && r->service_action == ERIKA_MODE_SAVE);
+    }
+    q->action = ERIKA_MODE_LOAD;
+    q->number = 0;
+    exchange(s, q, r, "erika-mode-load");
+    assert(!r->feedback.failed && r->service_number == ERIKA_MODE_MASK);
+    q->op = BOARD_WWIV;
+    q->action = WWIV_MENU_GET;
+    exchange(s, q, r, "wwiv-menu-independent");
+    assert(!r->feedback.failed && r->since == 3);
 }
 
 static void note_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
@@ -438,6 +525,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         assert(r->preferences && r->language == 1 && r->pager == 1);
         assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
         stage("disconnect-preferences-restored");
+        check_scanlists(&s, q, r, RETAINED_LISTS);
+        erika_settings(&s, q, r, 1);
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -596,6 +685,9 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     mail_requests(&s, q, r, mail);
     mail_draft_requests(&s, q, r);
     reply_requests(&s, q, r, article);
+    change_scanlists(&s, q, r);
+    check_scanlists(&s, q, r, RETAINED_LISTS);
+    erika_settings(&s, q, r, 0);
     check_worker_order(&s, q, r);
     stage("stop");
     board_stop();
