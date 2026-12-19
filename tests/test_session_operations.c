@@ -106,6 +106,48 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(!r->account_user && !r->mail_id && !r->selected);
 }
 
+static void note_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_NOTE_VIEW;
+    q->board = 1;
+    strcpy(q->title, "API");
+    exchange(s, q, r, "note-roots");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES);
+    assert(r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
+
+    q->number = article;
+    exchange(s, q, r, "note-no-replies");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES);
+    assert(r->page.data.articles.count == 0);
+
+    q->number = article + 1;
+    exchange(s, q, r, "note-missing-root");
+    assert(r->feedback.failed && r->page.kind == OPERATION_PAGE_NONE);
+
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_NOTE_VIEW;
+    q->board = 1;
+    q->action = 'F';
+    exchange(s, q, r, "note-flat");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES);
+    assert(r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
+
+    /* Opening a window must not advance either UI's checkpoint. */
+    const char actions[] = {'C', 'c'};
+    for (size_t i = 0; i < sizeof(actions); i++) {
+        q->action = actions[i];
+        q->scope = 1;
+        exchange(s, q, r, i ? "flat-window-list" : "mmm-window-list");
+        assert(!r->feedback.failed && !r->feedback.checkpoint_saved);
+        assert(r->page.kind == OPERATION_PAGE_MMM_SCANLIST);
+        uint64_t since = r->since;
+        q->scope = 0;
+        exchange(s, q, r, i ? "flat-window" : "mmm-window");
+        assert(!r->feedback.failed && !r->feedback.checkpoint_saved);
+        assert(r->page.kind == OPERATION_PAGE_NONE && r->since == since);
+    }
+}
+
 static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
                                       uint32_t article) {
     memset(q, 0, sizeof(*q));
@@ -256,6 +298,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         strcpy(q->password, "api-test-password");
         exchange(&s, q, r, "login-after-restart");
         assert(!r->feedback.failed && r->auth > 0);
+        assert(r->registration.status == REG_NONE && !r->registration.login[0]);
+        assert(!strcmp(s.username, "apiuser") && s.user_epoch == r->user_epoch);
         assert(r->preferences && r->language == 1 && r->pager == 1);
         assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
         stage("disconnect-preferences-restored");
@@ -288,6 +332,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     strcpy(q->password, "api-test-password");
     exchange(&s, q, r, "register");
     assert(r->auth > 0 && s.user > 0);
+    assert(r->registration.status == REG_ACTIVE && !strcmp(r->registration.login, "apiuser"));
+    assert(r->user_epoch == s.user_epoch && !strcmp(r->chat_login, s.username));
     memset(q, 0, sizeof(*q));
     q->op = 'P';
     q->board = 1;
@@ -362,6 +408,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "legacy-list");
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
+    note_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     dispatch_denials(&s, q, r);
     SessionCore guest = {

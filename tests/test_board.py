@@ -275,6 +275,10 @@ def run(binary):
         partial = root / 'partial.dat'
         partial.write_bytes(original[:-10])
         reject_store(binary, partial)
+        for length in (7, 8 + 15):
+            short = root / f'short-{length}.dat'
+            short.write_bytes(original[:length])
+            reject_store(binary, short)
         version = root / 'version.dat'
         version.write_bytes(b'RTBOARD9' + original[8:])
         reject_store(binary, version)
