@@ -5,6 +5,8 @@
 #include "activity.h"
 /* Stage 2: single-owner board store, bounded asynchronous request queue. */
 #include "board.h"
+#include "board_request.h"
+#include "board_mail.h"
 #include "article_core.h"
 #include "catalog_policy_core.h"
 #include "catalog_group_core.h"
@@ -18,7 +20,6 @@
 #include "authentication_repository.h"
 #include "mail_core.h"
 #include "mail_repository.h"
-#include "transfer_line.h"
 #include "article_repository.h"
 #include "date_filter.h"
 #include "vault_bridge.h"
@@ -36,7 +37,6 @@
 #include "mailbox.h"
 #include "chat_core.h"
 #include "mail_files.h"
-#include "messages.h"
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 #include <stdio.h>
@@ -886,16 +886,14 @@ static int extra_text(const char *text, size_t max, int empty) {
             return 0;
     return 1;
 }
-static void post_result(ArticleOutcome result, BoardResult *r);
 
-static void member_result(MemberOutcome result, BoardResult *r);
 static void note_signature(const BoardRequest *q, BoardResult *r, const ArticleActor *actor) {
     ArticleOutcome result;
     MmmSignature signature;
     result = q->action == 'G' ? mmm_signature_set(actor, q->scope, q->body, &signature)
                               : mmm_signature_get(actor, &signature);
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
     } else {
         r->service_number = (uint32_t)signature.automatic;
         strcpy(r->draft_body, signature.body);
@@ -909,7 +907,7 @@ static void note_scanlist(const BoardRequest *q, BoardResult *r, const ArticleAc
                                 ? flat_scanlist(actor, FLAT_SCAN_BIG_MODEL, &list)
                                 : mmm_note_scanlist(actor, &list);
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
     } else {
         OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
     }
@@ -922,7 +920,7 @@ static void begin_note_check(const BoardRequest *q, BoardResult *r, const Articl
     MemberCheckKind kind = q->action == 'C' ? MEMBER_CHECK_MMM : MEMBER_CHECK_ARTICLES;
     MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
     if (status != MEMBER_CORE_OK) {
-        member_result(status, r);
+        board_member_result(status, r);
         return;
     }
     r->since = window.since;
@@ -938,7 +936,7 @@ static void save_note_checkpoint(const BoardRequest *q, BoardResult *r) {
                                ? member_core_mmm_set(&member, q->until)
                                : member_core_check_commit(&member, MEMBER_CHECK_MMM, "", q->until);
     if (status != MEMBER_CORE_OK) {
-        member_result(status, r);
+        board_member_result(status, r);
         return;
     }
     r->feedback.checkpoint_saved = 1;
@@ -1042,7 +1040,7 @@ static void note_view(const BoardRequest *q, BoardResult *r) {
         break;
     }
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
     }
 }
 
@@ -1083,7 +1081,7 @@ static void wwiv_setting_result(const BoardRequest *q, BoardResult *r) {
         break;
     }
     if (status != MEMBER_CORE_OK) {
-        member_result(status, r);
+        board_member_result(status, r);
     }
 }
 
@@ -1093,7 +1091,7 @@ static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
         ArticlePage page;
         ArticleOutcome result = article_board_titles(&actor, q->board, q->cursor, q->title, &page);
         if (result != ARTICLE_OK) {
-            post_result(result, r);
+            board_post_result(result, r);
             return;
         }
         OPERATION_PAGE(r, ARTICLES, articles, page);
@@ -1103,7 +1101,7 @@ static void wwiv_execute(const BoardRequest *q, BoardResult *r) {
                                     ? flat_scanlist(&actor, FLAT_SCAN_WWIV, &list)
                                     : flat_scanlist_save(&actor, FLAT_SCAN_WWIV, &q->mmm_scanlist);
         if (result != ARTICLE_OK) {
-            post_result(result, r);
+            board_post_result(result, r);
         } else if (q->action == WWIV_SCANLIST_GET) {
             OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
         }
@@ -1143,30 +1141,16 @@ static void erika_execute(const BoardRequest *q, BoardResult *r) {
                 r->service_number = q->number;
         }
         if (outcome != MEMBER_CORE_OK)
-            member_result(outcome, r);
+            board_member_result(outcome, r);
     }
     if (status != ARTICLE_OK)
-        post_result(status, r);
-}
-
-static void fail_request(BoardResult *r, const char *message) {
-    r->feedback.failed = 1;
-    snprintf(r->text, sizeof(r->text), "%s", message);
+        board_post_result(status, r);
 }
 
 static void end_listing(BoardResult *r, size_t used, uint32_t next) {
     r->feedback.page_found = 1;
     r->feedback.page_next = next;
     snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
-}
-
-/* Explicit ranges are already timestamps. Only legacy requests supply a date to parse. */
-static int request_since(const BoardRequest *q, uint64_t *since) {
-    if (q->until) {
-        *since = q->since;
-        return 1;
-    }
-    return date_filter(q->title, since);
 }
 
 /* Existing Z request numbers. Keep the profile field mapping independent of dispatch order. */
@@ -1276,7 +1260,7 @@ static void change_article(const BoardRequest *q, BoardResult *r) {
             r->revoked = 1;
         }
         if (error) {
-            fail_request(r, error);
+            board_fail(r, error);
         }
     }
 }
@@ -1285,29 +1269,29 @@ static void article_query_error(BoardResult *r, ArticleOutcome result, const cha
     switch (result) {
     case ARTICLE_REVOKED:
         r->revoked = 1;
-        fail_request(r, "ERR session revoked\r\n");
+        board_fail(r, "ERR session revoked\r\n");
         break;
     case ARTICLE_BOARD_DENIED:
-        fail_request(r, "ERR board unavailable\r\n");
+        board_fail(r, "ERR board unavailable\r\n");
         break;
     case ARTICLE_INVALID_QUERY:
     case ARTICLE_INVALID_CURSOR:
-        fail_request(r, syntax);
+        board_fail(r, syntax);
         break;
     case ARTICLE_MEMBER_STORAGE:
-        fail_request(r, "ERR member storage unavailable\r\n");
+        board_fail(r, "ERR member storage unavailable\r\n");
         break;
     case ARTICLE_MODERATION_STORAGE:
-        fail_request(r, "ERR moderation storage unavailable\r\n");
+        board_fail(r, "ERR moderation storage unavailable\r\n");
         break;
     case ARTICLE_POLICY_STORAGE:
-        fail_request(r, "ERR board policy storage\r\n");
+        board_fail(r, "ERR board policy storage\r\n");
         break;
     case ARTICLE_EXTRAS_STORAGE:
-        fail_request(r, "ERR extras storage\r\n");
+        board_fail(r, "ERR extras storage\r\n");
         break;
     default:
-        fail_request(r, "ERR article storage\r\n");
+        board_fail(r, "ERR article storage\r\n");
         break;
     }
 }
@@ -1332,9 +1316,9 @@ static void finish_article_query(const BoardRequest *q, BoardResult *r, const Ar
 
 static void list_article_news(const BoardRequest *q, BoardResult *r) {
     uint64_t since;
-    if (!request_since(q, &since) || q->cursor > CONTENT_ID_MAX + 1 ||
+    if (!board_request_since(q, &since) || q->cursor > CONTENT_ID_MAX + 1 ||
         (q->scope < 0 || q->scope > 2)) {
-        fail_request(r, "ERR extended syntax\r\n");
+        board_fail(r, "ERR extended syntax\r\n");
         return;
     }
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
@@ -1380,7 +1364,7 @@ static void read_direct_article(const BoardRequest *q, BoardResult *r) {
         (q->scope && article_at(q->number - 1)->board != q->board) ||
         (q->scope == 2 && article_at(q->number - 1)->root != q->cursor) ||
         !catalog_read(article_at(q->number - 1)->board, q->user)) {
-        fail_request(r, "ERR no article\r\n");
+        board_fail(r, "ERR no article\r\n");
         return;
     }
     display_article(q, q->number, r, 0);
@@ -1395,7 +1379,7 @@ static void show_board_info(const BoardRequest *q, BoardResult *r) {
     char information[BOARD_INFO_MAX + 1];
     ArticleOutcome result = article_board_info(&actor, b, &info, information, sizeof(information));
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
         return;
     }
     snprintf(r->text, sizeof(r->text), "INFO %u %s\r\nDESCRIPTION %s\r\n%sEND INFO\r\n", info.id,
@@ -1408,7 +1392,7 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
     if (q->action == EXTRA_AUTHOR_PROFILE) {
         if (!q->number || q->number > article_count || unavailable(q->number) ||
             !catalog_read(board_of(q->number), q->user)) {
-            fail_request(r, "ERR no article\r\n");
+            board_fail(r, "ERR no article\r\n");
             return;
         }
         target = 0;
@@ -1418,7 +1402,7 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
     MemberProfile profile;
     MemberOutcome result = member_core_profile_get(&actor, target, login, &profile);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     OPERATION_PAGE(r, PROFILE, profile, profile);
@@ -1446,13 +1430,14 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
 static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned field) {
     const char *text = q->action == EXTRA_HANDLE ? q->title : q->body;
     if (!extra_text(text, q->action == EXTRA_HANDLE ? 80 : 320, 1)) {
-        fail_request(r, "ERR profile text\r\n");
+        board_fail(r, "ERR profile text\r\n");
         return;
     }
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome result = member_core_profile_set(&actor, field, text);
     if (result != MEMBER_CORE_OK) {
-        member_result(result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result, r);
+        board_member_result(
+            result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result, r);
         return;
     }
     strcpy(r->text, "PROFILE SAVED\r\n");
@@ -1471,7 +1456,7 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
                                 q->title};
     MemberOutcome result = member_core_profile_search(&actor, &query, &page);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     OPERATION_PAGE(r, PROFILES, profiles, page);
@@ -1480,7 +1465,7 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
         MemberProfile profile;
         result = member_core_profile_get(&actor, page.rows[0].user, NULL, &profile);
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         OPERATION_PAGE(r, PROFILE, profile, profile);
@@ -1525,7 +1510,7 @@ static void extra_execute(const BoardRequest *q, BoardResult *r) {
     }
     /* Profile requests and unknown actions require login at this point. */
     if (!q->user) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
     switch (q->action) {
@@ -1548,512 +1533,15 @@ static void extra_execute(const BoardRequest *q, BoardResult *r) {
         find_profiles(q, r);
         return;
     default:
-        fail_request(r, "ERR command\r\n");
+        board_fail(r, "ERR command\r\n");
     }
 }
 
-static const char *mail_text(const BoardRequest *q, MessageId id, const char *raw) {
-    return q->scope ? message_text(q->scope == 2 ? LANGUAGE_EN : LANGUAGE_JA, id) : raw;
-}
 int mail_repository_enabled(void) {
     return board_feature_enabled("mail");
 }
 int mail_repository_buffer_save(uint32_t user, const char *body) {
     return profile_set(user, PROFILE_BUFFER, body) == 1;
-}
-static size_t mail_attachment_text(const BoardRequest *q, uint32_t id, char *out, size_t size,
-                                   MailFileInfo *view) {
-    MailActor actor = {q->user, q->user_epoch};
-    MailFileInfo info;
-    if (mail_core_attachment_info(&actor, id, &info) != MAIL_CORE_OK)
-        return (size_t)snprintf(
-            out, size, "%s",
-            mail_text(q, MSG_MAIL_ATTACHMENT_MISSING, "MAIL ATTACHMENT unavailable\r\n"));
-    if (view)
-        *view = info;
-    return (size_t)snprintf(
-        out, size, mail_text(q, MSG_MAIL_ATTACHMENT_INFO, "MAIL ATTACHMENT %u SIZE %u NAME %s\r\n"),
-        info.id, info.size, info.name);
-}
-static void mail_result(const BoardRequest *q, MailOutcome result, BoardResult *r) {
-    r->feedback.failed = 1;
-    r->mail_outcome = result;
-    switch (result) {
-    case MAIL_CORE_LOGIN_REQUIRED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-        break;
-    case MAIL_CORE_REVOKED:
-        r->revoked = 1;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-        break;
-    case MAIL_CORE_MEMBER_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-        break;
-    case MAIL_CORE_MODERATION_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-        break;
-    case MAIL_CORE_DISABLED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR feature disabled\r\n"));
-        break;
-    case MAIL_CORE_BODY_LIMIT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR body limit\r\n"));
-        break;
-    case MAIL_CORE_SYSOP_UNAVAILABLE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR SYSOP unavailable\r\n"));
-        break;
-    case MAIL_CORE_BUFFER_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR storage unavailable\r\n"));
-        break;
-    case MAIL_CORE_BODY_STORAGE:
-        body_read_failed = 1;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR storage unavailable\r\n"));
-        break;
-    case MAIL_CORE_STORAGE:
-        snprintf(r->text, sizeof(r->text), "%s",
-                 mail_text(q, MSG_MAIL_STORAGE, "MAIL ERROR storage\r\n"));
-        break;
-    default:
-        snprintf(r->text, sizeof(r->text), "%s",
-                 mail_text(q, MSG_MAIL_UNAVAILABLE, "MAIL ERROR unavailable\r\n"));
-        break;
-    }
-}
-typedef struct {
-    MailActor actor;
-    MailOutcome outcome;
-} MailTransferContext;
-static VaultResult mail_transfer_request(void *context, const Principal *unused,
-                                         const TransferRequest *q, TransferReply *reply) {
-    (void)unused;
-    MailTransferContext *c = context;
-    VaultResult status = VAULT_DENIED;
-    c->outcome = mail_core_transfer(&c->actor, q, reply, &status);
-    return status;
-}
-static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
-    MailTransferContext context = {{q->user, q->user_epoch}, MAIL_CORE_OK};
-    if (q->action == 'S' || q->action == 'C') {
-        TransferRequest request = {
-            .operation = q->action == 'S' ? TRANSFER_STATUS : TRANSFER_CANCEL, .id = q->number};
-        TransferReply reply;
-        VaultResult status;
-        MailOutcome result = mail_core_transfer(&context.actor, &request, &reply, &status);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-        if (status != VAULT_OK) {
-            r->feedback.failed = 1;
-            strcpy(r->text, status == VAULT_DENIED      ? "ERR vault denied\r\n"
-                            : status == VAULT_BUSY      ? "ERR vault busy\r\n"
-                            : status == VAULT_NOT_FOUND ? "ERR no file\r\n"
-                            : status == VAULT_INVALID   ? "ERR vault syntax\r\n"
-                                                        : "ERR vault storage\r\n");
-            return;
-        }
-        if (q->action == 'S') {
-            OPERATION_PAGE(r, UPLOAD, upload, reply.upload);
-        } else
-            snprintf(r->text, sizeof(r->text), "UPLOAD CANCELLED %u\r\n", q->number);
-        return;
-    }
-    if (!strncmp(q->body, "FILE ", 5)) {
-        char *end;
-        unsigned long id = strtoul(q->body + 5, &end, 10);
-        if (end == q->body + 5 || *end || !id || id > VAULT_ID_MAX) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no file\r\n"));
-            return;
-        }
-        TransferRequest request = {.operation = TRANSFER_INFO, .id = (uint32_t)id};
-        TransferReply reply;
-        VaultResult status;
-        MailOutcome result = mail_core_transfer(&context.actor, &request, &reply, &status);
-        if (result != MAIL_CORE_OK) {
-            if (result == MAIL_CORE_STORAGE)
-                (r->feedback.failed = 1, strcpy(r->text, "ERR no file\r\n"));
-            else
-                mail_result(q, result, r);
-            return;
-        }
-        if (status != VAULT_OK) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no file\r\n"));
-            return;
-        }
-        const VaultEntry *e = &reply.entry;
-        char hash[65];
-        vault_hex(e->sha256, hash);
-        snprintf(r->text, sizeof(r->text),
-                 "FILE %u %u %s\r\nNAME %s\r\nDESCRIPTION %s\r\nEND FILE\r\n", e->id, e->size, hash,
-                 e->name, e->description);
-        return;
-    }
-    TransferBackend backend = {&context, mail_transfer_request};
-    r->feedback.failed =
-        transfer_line_result(backend, NULL, q->body, r->text, sizeof(r->text), NULL) != VAULT_OK;
-    if (context.outcome == MAIL_CORE_STORAGE)
-        (r->feedback.failed = 1, strcpy(r->text, "ERR vault storage\r\n"));
-    else if (context.outcome != MAIL_CORE_OK)
-        mail_result(q, context.outcome, r);
-}
-/* The request opts in. The worker loads only the authenticated actor's
- * current signature and validates the combined body before any durable write. */
-static const char *body_with_signature(const BoardRequest *q, BoardResult *r) {
-    if (!q->append_signature || !*q->body)
-        return q->body;
-    MmmSignature signature;
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome status = mmm_signature_get(&actor, &signature);
-    if (status != ARTICLE_OK) {
-        post_result(status, r);
-        return NULL;
-    }
-    if (!signature.automatic)
-        return q->body;
-    size_t body = strlen(q->body), suffix = strlen(signature.body);
-    if (body + suffix > ln_limit("BODY", BOARD_BODY)) {
-        post_result(ARTICLE_BODY_LIMIT, r);
-        return NULL;
-    }
-    memcpy(r->draft_body, q->body, body);
-    memcpy(r->draft_body + body, signature.body, suffix + 1);
-    return r->draft_body;
-}
-
-static void write_mail(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint32_t id = q->number;
-    /* Lowercase requests resolve the recipient before sending or saving. */
-    int prepare = q->action == 's' || q->action == 'w';
-    int send = q->action == 'S' || q->action == 's';
-    if (strlen(q->body) > ln_limit("BODY", BOARD_BODY)) {
-        fail_request(r, "ERR body limit\r\n");
-        return;
-    }
-    MailCompose target = {.to = q->number, .parent = q->cursor};
-    if (prepare) {
-        MailOutcome result = mail_core_prepare(actor, q->username, q->number, q->title, &target);
-        if (result != MAIL_CORE_OK) {
-            mail_result(q, result, r);
-            return;
-        }
-    }
-    const char *body = send ? body_with_signature(q, r) : q->body;
-    if (!body) {
-        return;
-    }
-    MailWrite input = {.to = target.to,
-                       .parent = target.parent,
-                       .revision = q->mail_revision,
-                       .title = prepare ? target.title : q->title,
-                       .body = body,
-                       .attachments = q->mail_attachments};
-    MailOutcome result = send ? mail_core_send(actor, &input, &id)
-                              : mail_core_draft_save(actor, &input, &r->mail_revision);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    if (send) {
-        r->mail_delivery = target.to;
-        r->mail_id = id;
-        snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_SENT, "MAIL SENT %u\r\n"), id);
-    } else {
-        strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_SAVED, "MAIL DRAFT SAVED\r\n"));
-    }
-}
-
-static void select_mail_attachment(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint32_t id = q->number;
-    MailOutcome result = mail_core_attachment_select(actor, &q->mail_attachments, id, !!q->cursor,
-                                                     &r->mail_attachments);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    r->mail_attachment = id;
-    r->mail_to = q->user;
-    r->mail_detached = q->cursor != 0;
-    snprintf(r->text, sizeof(r->text),
-             q->cursor
-                 ? mail_text(q, MSG_MAIL_ATTACHMENT_DETACHED, "MAIL ATTACHMENT DETACHED %u\r\n")
-                 : mail_text(q, MSG_MAIL_ATTACHMENT_SET, "MAIL ATTACHMENT %u\r\n"),
-             id);
-}
-
-static void list_mail_files(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailFilePage page;
-    MailOutcome result = mail_core_files(actor, q->cursor, &page);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    OPERATION_PAGE(r, MAIL_FILES, mail_files, page);
-    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "%s",
-                                mail_text(q, MSG_MAIL_FILES, "MAIL FILES\r\n"));
-    for (unsigned i = 0; i < page.count; i++) {
-        const MailFileInfo *file = &page.rows[i];
-        const char *state = file->active ? mail_text(q, MSG_MAIL_FILE_ACTIVE, "ACTIVE")
-                                         : mail_text(q, MSG_MAIL_FILE_READY, "READY");
-        n += (size_t)snprintf(
-            r->text + n, sizeof(r->text) - n,
-            mail_text(q, MSG_MAIL_FILE_ROW, "MAILFILE %u SIZE %u STATE %s NAME %s\r\n"), file->id,
-            file->size, state, file->name);
-    }
-    r->mail_next = page.next;
-    snprintf(r->text + n, sizeof(r->text) - n,
-             mail_text(q, MSG_MAIL_FILES_END, "END MAILFILES NEXT %u\r\n"), page.next);
-}
-
-static void drop_mail_attachment(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint32_t id = q->number;
-    MailOutcome result = mail_core_attachment_drop(actor, id);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    r->mail_attachment = id;
-    snprintf(r->text, sizeof(r->text),
-             mail_text(q, MSG_MAIL_ATTACHMENT_DROPPED, "MAIL ATTACHMENT REMOVED %u\r\n"), id);
-    return;
-}
-
-static void execute_mail_notification(const BoardRequest *q, BoardResult *r) {
-    if (q->number > 2) {
-        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
-        return;
-    }
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberMailNotify notification;
-    MemberNotifyAction action = q->number == 0   ? MEMBER_NOTIFY_QUERY
-                                : q->number == 1 ? MEMBER_NOTIFY_ON
-                                                 : MEMBER_NOTIFY_OFF;
-    MemberOutcome result = member_core_mail_notify(&actor, action, &notification);
-    if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
-        r->mail_action = 0;
-        return;
-    }
-    r->mail_notify_user = notification.user;
-    r->mail_notify_deny = notification.deny;
-    r->mail_notify_revision = notification.revision;
-    snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_NOTIFY, "MAIL NOTIFY %s\r\n"),
-             r->mail_notify_deny ? "OFF" : "ON");
-}
-
-static void load_mail_draft(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailDraft draft;
-    int resume = q->action == 'O';
-    MailOutcome result =
-        mail_core_draft_get(actor, resume, &draft, r->draft_body, sizeof(r->draft_body));
-    if (result != MAIL_CORE_OK) {
-        if (resume && mailbox_broken()) {
-            body_read_failed = 1;
-        }
-        mail_result(q, result, r);
-        return;
-    }
-    r->mail_revision = draft.revision;
-    r->mail_attachments = draft.attachments;
-    if (resume) {
-        r->mail_to = draft.to;
-        r->mail_parent = draft.parent;
-        strcpy(r->draft_title, draft.title);
-    }
-    OperationMailDraft detail = {.draft = draft};
-    size_t offset = 0;
-    for (unsigned i = 0; i < draft.attachments.count; i++) {
-        offset +=
-            mail_attachment_text(q, draft.attachments.ids[i], r->text + offset,
-                                 sizeof(r->text) - offset, q->structured ? &detail.files[i] : NULL);
-    }
-    OPERATION_PAGE(r, MAIL_DRAFT, mail_draft, detail);
-    snprintf(r->text + offset, sizeof(r->text) - offset,
-             mail_text(q, MSG_MAIL_DRAFT_INFO, "MAIL DRAFT %u TO %s REPLY %u TITLE %s\r\n"),
-             draft.revision, draft.recipient, draft.parent, draft.title);
-}
-
-static void delete_mail_draft(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailOutcome result = mail_core_draft_delete(actor, q->mail_revision);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    strcpy(r->text, mail_text(q, MSG_MAIL_DRAFT_DELETED, "MAIL DRAFT DELETED\r\n"));
-}
-
-static void prepare_mail_editor(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailCompose compose;
-    MailOutcome result =
-        mail_core_prepare(actor, q->username, q->action == 'Q' ? q->number : 0, q->title, &compose);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    r->mail_to = compose.to;
-    r->mail_parent = compose.parent;
-    strcpy(r->draft_title, compose.title);
-    snprintf(r->text, sizeof(r->text), "%s",
-             mail_text(q, MSG_MAIL_EDIT, "MAIL EDIT end with . or /CANCEL\r\n"));
-}
-
-static void list_mail_messages(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint64_t since = 0;
-    if (q->number == MAIL_LIST_NEWS && !request_since(q, &since)) {
-        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
-        return;
-    }
-    MailQuery query = {(MailListMode)q->number, q->cursor, q->title, since, q->until};
-    MailPage page;
-    MailOutcome result = mail_core_list(actor, &query, &page);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    OPERATION_PAGE(r, MAIL, mail, page);
-    size_t pos =
-        (size_t)snprintf(r->text, sizeof(r->text),
-                         mail_text(q, MSG_MAIL_LIST, "MAIL LIST UNREAD %u\r\n"), page.unread);
-    if (q->number == MAIL_LIST_SEARCH) {
-        pos = (size_t)snprintf(r->text, sizeof(r->text),
-                               mail_text(q, MSG_MAIL_SEARCH, "MAIL SEARCH %s UNREAD %u\r\n"),
-                               q->title, page.unread);
-    }
-    for (unsigned i = 0; i < page.count; i++) {
-        const MailSummary *m = &page.rows[i];
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                mail_text(q, MSG_MAIL_ROW, "MAIL ROW %u %s %s %u %s\r\n"), m->id,
-                                m->from, m->to, (unsigned)m->read, m->title);
-    }
-    r->mail_next = page.next;
-    snprintf(r->text + pos, sizeof(r->text) - pos,
-             mail_text(q, MSG_MAIL_END, "MAIL END NEXT %u\r\n"), r->mail_next);
-    r->feedback.page_found = 1;
-    r->feedback.page_next = r->mail_next;
-}
-
-static void read_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailReadMode mode = q->action == 'R'   ? MAIL_READ_ID
-                        : q->action == 'N' ? MAIL_READ_UNREAD
-                        : q->action == 'T' ? MAIL_READ_LATEST
-                                           : MAIL_READ_SEQUENCE;
-    MailRead item;
-    MailOutcome result =
-        mail_core_read(actor, mode, q->action == 'f' ? q->cursor : q->number, !!q->descending,
-                       &item, r->draft_body, sizeof(r->draft_body));
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    r->sequence = item.sequence;
-    r->sequence_next = item.next;
-    if (item.sequence && !item.message.id) {
-        strcpy(r->text, "MAIL SCAN END\r\n");
-        return;
-    }
-    if (q->action == 'f') {
-        r->mail_action = 'R';
-    }
-    r->mail_id = item.message.id;
-    const MailSummary *m = &item.message;
-    if (q->structured && m->id) {
-        r->content.kind = 2;
-        r->content.state = m->read;
-        r->content.id = m->id;
-        r->content.parent = m->parent;
-        r->content.sender = m->sender;
-        r->content.recipient = m->recipient;
-        r->content.at = m->time;
-        r->content.size = strlen(r->draft_body);
-        snprintf(r->content.author, sizeof(r->content.author), "%s", m->from);
-        snprintf(r->content.recipient_name, sizeof(r->content.recipient_name), "%s", m->to);
-        snprintf(r->content.title, sizeof(r->content.title), "%s", m->title);
-        r->mail_attachments = item.attachments;
-    }
-    size_t offset = 0;
-    for (unsigned i = 0; i < item.attachments.count; i++) {
-        MailFileInfo info = {0};
-        offset += mail_attachment_text(q, item.attachments.ids[i], r->text + offset,
-                                       sizeof(r->text) - offset, q->structured ? &info : NULL);
-        if (info.id && r->content.file_count < MAIL_ATTACH_MAX) {
-            r->content.files[r->content.file_count++] = info;
-        }
-    }
-    snprintf(
-        r->text + offset, sizeof(r->text) - offset,
-        mail_text(
-            q, MSG_MAIL_ITEM,
-            "MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),
-        m->id, m->from, m->to, (unsigned)m->read, m->parent, m->title, r->draft_body);
-}
-
-static void remove_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint32_t id = q->number;
-    MailOutcome result =
-        q->action == 'K' ? mail_core_retract(actor, id) : mail_core_delete(actor, id);
-    if (result != MAIL_CORE_OK) {
-        mail_result(q, result, r);
-        return;
-    }
-    r->mail_deleted = id;
-    snprintf(r->text, sizeof(r->text), mail_text(q, MSG_MAIL_DELETED, "MAIL DELETED %u\r\n"), id);
-}
-
-static void mail_execute(const BoardRequest *q, BoardResult *r) {
-    /* Preserve the completion kind even on quota refusal so a failed send
-     * returns to the editor with its unsent text and draft revision intact. */
-    r->mail_action = q->action;
-    MailActor actor = {q->user, q->user_epoch};
-    if (mailbox_broken()) {
-        mail_result(q, MAIL_CORE_STORAGE, r);
-        return;
-    }
-    if (q->mail_attachments.count > MAIL_ATTACH_MAX) {
-        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
-        return;
-    }
-    if (strchr("SWsw", q->action) && q->action) {
-        write_mail(q, r, &actor);
-        return;
-    }
-    switch (q->action) {
-    case 'A':
-        select_mail_attachment(q, r, &actor);
-        return;
-    case 'I':
-        list_mail_files(q, r, &actor);
-        return;
-    case 'X':
-        drop_mail_attachment(q, r, &actor);
-        return;
-    case 'U':
-        execute_mail_notification(q, r);
-        return;
-    case 'F':
-    case 'O':
-        load_mail_draft(q, r, &actor);
-        return;
-    case 'C':
-        delete_mail_draft(q, r, &actor);
-        return;
-    case 'B':
-    case 'Q':
-        prepare_mail_editor(q, r, &actor);
-        return;
-    case 'L':
-        list_mail_messages(q, r, &actor);
-        return;
-    case 'R':
-    case 'N':
-    case 'T':
-    case 'f':
-        read_mail_message(q, r, &actor);
-        return;
-    case 'D':
-    case 'K':
-        remove_mail_message(q, r, &actor);
-        return;
-    default:
-        mail_result(q, MAIL_CORE_UNAVAILABLE, r);
-    }
 }
 
 #include "link_schema.h"
@@ -2181,83 +1669,6 @@ int article_repository_append(uint32_t board, uint32_t parent, uint32_t user, co
     return append_article_record(board, parent, user, author, title, body, 0, 0, id);
 }
 
-static void post_result(ArticleOutcome result, BoardResult *r) {
-    switch (result) {
-    case ARTICLE_REVOKED:
-        r->revoked = 1;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-        break;
-    case ARTICLE_LOGIN_REQUIRED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-        break;
-    case ARTICLE_ADMIN_REQUIRED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-        break;
-    case ARTICLE_INVALID_QUERY:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR command\r\n"));
-        break;
-    case ARTICLE_SETTINGS_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR settings storage\r\n"));
-        break;
-    case ARTICLE_BOARD_DENIED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-        break;
-    case ARTICLE_POSTING_DENIED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR posting denied\r\n"));
-        break;
-    case ARTICLE_NOT_FOUND:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR no parent\r\n"));
-        break;
-    case ARTICLE_HIDDEN:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR article hidden\r\n"));
-        break;
-    case ARTICLE_MEMBER_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-        break;
-    case ARTICLE_MODERATION_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-        break;
-    case ARTICLE_POLICY_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-        break;
-    case ARTICLE_EXTRAS_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-        break;
-    case ARTICLE_LEGACY_BOARDS:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR multiple boards need RTBOARD4\r\n"));
-        break;
-    case ARTICLE_LEGACY_MEMBERS:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member posting needs RTBOARD3\r\n"));
-        break;
-    case ARTICLE_BODY_LIMIT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR body limit\r\n"));
-        break;
-    case ARTICLE_FULL:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board full\r\n"));
-        break;
-    case ARTICLE_INVALID_DRAFT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR draft\r\n"));
-        break;
-    case ARTICLE_DRAFT_CONFLICT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR draft conflict\r\n"));
-        break;
-    case ARTICLE_LEGACY_BODY:
-        (r->feedback.failed = 1,
-         strcpy(r->text, "ERR legacy board capacity; compact to RTBOARD4 first\r\n"));
-        break;
-    case ARTICLE_POST_UNAVAILABLE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR storage unavailable\r\n"));
-        break;
-    case ARTICLE_POST_UNCERTAIN:
-        (r->feedback.failed = 1,
-         strcpy(r->text, "ERR storage uncertain; restart inspection required\r\n"));
-        break;
-    default:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-        break;
-    }
-}
-
 LinkOutcome link_repository_post(const LinkActor *actor, const LinkEvent *event, const char *alias,
                                  int validate_only, uint32_t *id) {
     *id = 0;
@@ -2313,72 +1724,6 @@ static void member_rights_result(BoardResult *r, const MemberRights *rights) {
                                                        : "active");
 }
 
-static void member_result(MemberOutcome result, BoardResult *r) {
-    switch (result) {
-    case MEMBER_CORE_REVOKED:
-        r->revoked = 1;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-        break;
-    case MEMBER_CORE_ADMIN_REQUIRED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-        break;
-    case MEMBER_CORE_NOT_FOUND:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR no member\r\n"));
-        break;
-    case MEMBER_CORE_LOGIN_REQUIRED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-        break;
-    case MEMBER_CORE_RIGHTS_INVALID:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR rights syntax\r\n"));
-        break;
-    case MEMBER_CORE_PREFERENCES:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR preferences\r\n"));
-        break;
-    case MEMBER_CORE_PROFILE_TEXT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR profile text\r\n"));
-        break;
-    case MEMBER_CORE_PROFILE_UNAVAILABLE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR profile unavailable\r\n"));
-        break;
-    case MEMBER_CORE_PROFILE_SEARCH_DENIED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR profile search permission\r\n"));
-        break;
-    case MEMBER_CORE_APPLICATION_INVALID:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR command\r\n"));
-        break;
-    case MEMBER_CORE_SETTINGS_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR settings storage\r\n"));
-        break;
-    case MEMBER_CORE_PROFILE_EDIT:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR profile permission or value\r\n"));
-        break;
-    case MEMBER_CORE_PROFILE_ADMINISTRATOR:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR profile administrator required\r\n"));
-        break;
-    case MEMBER_CORE_PASSWORD:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR password change\r\n"));
-        break;
-    case MEMBER_CORE_STATE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member state\r\n"));
-        break;
-    case MEMBER_CORE_PROTECTED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR protected member\r\n"));
-        break;
-    case MEMBER_CORE_EXTRAS_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-        break;
-    case MEMBER_CORE_MODERATION_UNCERTAIN:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage uncertain\r\n"));
-        break;
-    case MEMBER_CORE_MODERATION_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-        break;
-    default:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-        break;
-    }
-}
-
 int authentication_repository_healthy(void) {
     return !features_broken && !policy_broken() && !move_journal.broken && !access_journal.broken;
 }
@@ -2424,7 +1769,7 @@ static void authenticated_session_result(const AuthenticationSession *a, Authent
     MemberActor actor = {a->user, a->epoch};
     MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
     if (preference != MEMBER_CORE_OK) {
-        member_result(preference, r);
+        board_member_result(preference, r);
         return;
     }
     if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK) {
@@ -2473,28 +1818,28 @@ static void authentication_failure(AuthenticationOutcome outcome, const char *ac
                  account_name);
         break;
     case AUTH_REGISTRATION_CLOSED:
-        fail_request(r, "ERR registration closed\r\n");
+        board_fail(r, "ERR registration closed\r\n");
         break;
     case AUTH_APPLICATION_INVALID:
-        fail_request(r, "ERR application values\r\n");
+        board_fail(r, "ERR application values\r\n");
         break;
     case AUTH_MODERATION_STORAGE:
-        fail_request(r, "ERR moderation storage unavailable\r\n");
+        board_fail(r, "ERR moderation storage unavailable\r\n");
         break;
     case AUTH_BOARD_STORAGE:
         r->auth = 0;
-        fail_request(r, "ERR board policy storage\r\n");
+        board_fail(r, "ERR board policy storage\r\n");
         break;
     case AUTH_EXTRAS_STORAGE:
         r->auth = 0;
-        fail_request(r, "ERR extras storage\r\n");
+        board_fail(r, "ERR extras storage\r\n");
         break;
     case AUTH_MEMBER_STORAGE:
         r->auth = 0;
-        fail_request(r, "ERR member storage unavailable\r\n");
+        board_fail(r, "ERR member storage unavailable\r\n");
         break;
     default:
-        fail_request(r, "ERR authentication\r\n");
+        board_fail(r, "ERR authentication\r\n");
         break;
     }
 }
@@ -2551,19 +1896,19 @@ static int request_feature_enabled(const BoardRequest *q) {
 
 static int request_available(const BoardRequest *q, BoardResult *r) {
     if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
-        fail_request(r, "ERR board policy storage\r\n");
+        board_fail(r, "ERR board policy storage\r\n");
         return 0;
     }
     if (extras_broken() || profile_store_broken()) {
-        fail_request(r, "ERR extras storage\r\n");
+        board_fail(r, "ERR extras storage\r\n");
         return 0;
     }
     if (members_broken()) {
-        fail_request(r, "ERR member storage unavailable\r\n");
+        board_fail(r, "ERR member storage unavailable\r\n");
         return 0;
     }
     if (!request_feature_enabled(q)) {
-        fail_request(r, "ERR feature disabled\r\n");
+        board_fail(r, "ERR feature disabled\r\n");
         return 0;
     }
     return 1;
@@ -2574,7 +1919,7 @@ static void remove_member(const BoardRequest *q, BoardResult *r) {
     MemberChange change;
     MemberOutcome result = member_core_remove(&actor, q->number, (unsigned)q->action, &change);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     r->account_user = change.user;
@@ -2584,30 +1929,12 @@ static void remove_member(const BoardRequest *q, BoardResult *r) {
     snprintf(r->text, sizeof(r->text), "MEMBER REMOVED %u KIND %d\r\n", change.user, q->action);
 }
 
-static void send_sysop_mail(const BoardRequest *q, BoardResult *r) {
-    MailActor actor = {q->user, q->user_epoch};
-    MailDelivery delivery;
-    MailOutcome result = mail_core_sysop_send(&actor, q->title, q->body, &delivery);
-    if (result != MAIL_CORE_OK) {
-        if (result == MAIL_CORE_STORAGE || result == MAIL_CORE_UNAVAILABLE) {
-            fail_request(r, "ERR mail storage or limit\r\n");
-        } else {
-            mail_result(q, result, r);
-        }
-        return;
-    }
-    r->service_action = 'M';
-    r->mail_delivery = delivery.recipient;
-    r->mail_id = delivery.id;
-    snprintf(r->text, sizeof(r->text), "SYSOP MAIL SENT %u\r\n", delivery.id);
-}
-
 static void list_applications(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberPage page;
     MemberOutcome outcome = member_core_applications(&actor, q->cursor, &page);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     OPERATION_PAGE(r, MEMBERS, members, page);
@@ -2627,7 +1954,7 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
         MemberRights rights;
         MemberOutcome outcome = member_core_rights(&actor, target, &rights);
         if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
+            board_member_result(outcome, r);
             return;
         }
         member_rights_result(r, &rights);
@@ -2650,22 +1977,22 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
                 member_core_group(&actor, q->board, target, q->cursor, q->action == 'G', &change);
         }
         if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
+            board_member_result(outcome, r);
             return;
         }
         r->account_user = change.user;
         r->account_epoch = change.epoch;
     } else {
         if (!members_name(q->user)) {
-            fail_request(r, "ERR login required\r\n");
+            board_fail(r, "ERR login required\r\n");
             return;
         }
         if (!moderation_admin(q->user)) {
-            fail_request(r, "ERR admin required\r\n");
+            board_fail(r, "ERR admin required\r\n");
             return;
         }
         if (!members_active(target)) {
-            fail_request(r, "ERR no member\r\n");
+            board_fail(r, "ERR no member\r\n");
             return;
         }
     }
@@ -2685,7 +2012,7 @@ static void report_role(const BoardRequest *q, BoardResult *r) {
     MemberRole role;
     MemberOutcome result = member_core_role(&actor, &role);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     r->feedback.reported_role = role;
@@ -2736,7 +2063,7 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
         if (q->action != 'M') {
             return 0;
         }
-        send_sysop_mail(q, r);
+        board_mail_sysop(q, r);
         break;
     case '!':
         activity_execute(q, r);
@@ -2755,14 +2082,10 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
 
 static void execute_mail_request(const BoardRequest *q, BoardResult *r) {
     if (!members_name(q->user)) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
-    if (q->op == BOARD_MAIL_TRANSFER) {
-        mail_transfer_execute(q, r);
-    } else {
-        mail_execute(q, r);
-    }
+    board_mail_execute(q, r);
 }
 
 static void kick_chat_member(const BoardRequest *q, BoardResult *r) {
@@ -2772,9 +2095,9 @@ static void kick_chat_member(const BoardRequest *q, BoardResult *r) {
     if (result != MEMBER_CORE_OK) {
         r->chat_action = '!';
         if (result == MEMBER_CORE_NOT_FOUND) {
-            fail_request(r, "ERR member not found\r\n");
+            board_fail(r, "ERR member not found\r\n");
         } else {
-            member_result(result, r);
+            board_member_result(result, r);
         }
         return;
     }
@@ -2788,7 +2111,7 @@ static void execute_chat_request(const BoardRequest *q, BoardResult *r) {
     Principal p = {0};
     IdentityProvider identity = identity_legacy_provider();
     if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
     if (q->action == 'K') {
@@ -2799,7 +2122,7 @@ static void execute_chat_request(const BoardRequest *q, BoardResult *r) {
     const char *login = NULL;
     if (q->action == 'p') {
         if (q->number > CHAT_PREF_UNMUTE) {
-            fail_request(r, "ERR command\r\n");
+            board_fail(r, "ERR command\r\n");
             return;
         }
         action = (ChatPreferenceAction)q->number;
@@ -2831,7 +2154,7 @@ static void execute_chat_request(const BoardRequest *q, BoardResult *r) {
         if (result == MEMBER_CORE_INVALID && q->action != 'p') {
             r->chat_action = 'E';
         } else {
-            member_result(result, r);
+            board_member_result(result, r);
         }
         return;
     }
@@ -2849,7 +2172,7 @@ static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
     Principal p = {0};
     IdentityProvider identity = identity_legacy_provider();
     if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
     memcpy(p.vault_grants, q->vault_grants, sizeof(p.vault_grants));
@@ -2862,12 +2185,12 @@ static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
         Principal target = {0};
         if (q->cursor &&
             !identity.resolve(identity.context, q->cursor, moderation_epoch(q->cursor), &target)) {
-            fail_request(r, "ERR no member\r\n");
+            board_fail(r, "ERR no member\r\n");
             return;
         }
         if (q->action == VAULT_CMD_OWNER) {
             if (!q->cursor) {
-                fail_request(r, "ERR no member\r\n");
+                board_fail(r, "ERR no member\r\n");
                 return;
             }
             strcpy(copy.body, target.subject);
@@ -2878,7 +2201,7 @@ static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
     if (vault_worker_submit(&copy, &p)) {
         r->deferred = 1;
     } else {
-        fail_request(r, "ERR vault busy\r\n");
+        board_fail(r, "ERR vault busy\r\n");
     }
 }
 
@@ -2887,7 +2210,7 @@ static void move_member_group(const BoardRequest *q, BoardResult *r) {
     MemberGroupMove change;
     MemberOutcome outcome = member_core_group_move(&actor, q->number, q->cursor, &change);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     for (uint32_t u = 1; u <= change.through; u++) {
@@ -2908,13 +2231,14 @@ static void edit_member_profile(const BoardRequest *q, BoardResult *r) {
         r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE, q->cursor, 0};
         strcpy(r->text, "PROFILE SAVED\r\n");
     } else {
-        member_result(result == MEMBER_CORE_EXTRAS_STORAGE ? MEMBER_CORE_PROFILE_EDIT : result, r);
+        board_member_result(
+            result == MEMBER_CORE_EXTRAS_STORAGE ? MEMBER_CORE_PROFILE_EDIT : result, r);
     }
 }
 
 static void execute_profile(const BoardRequest *q, BoardResult *r) {
     if (!q->user) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
     if (q->action == 'G') {
@@ -2932,7 +2256,7 @@ static void execute_profile(const BoardRequest *q, BoardResult *r) {
         MemberOutcome result =
             member_core_document_get(&actor, kind, r->draft_body, sizeof(r->draft_body));
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         r->service_action = q->action == 'I' ? '8' : '9';
@@ -2949,7 +2273,7 @@ static void execute_profile(const BoardRequest *q, BoardResult *r) {
                   &actor, q->action == 'B' ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER, q->body)
             : member_core_profile_set(&actor, q->number, q->body);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     if (q->action == 'V') {
@@ -2978,7 +2302,7 @@ static void execute_draft(const BoardRequest *q, BoardResult *r) {
         result = article_draft_resume(&actor, &draft, r->draft_body, sizeof(r->draft_body));
     }
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
         return;
     }
     if (q->op == 'X') {
@@ -3010,7 +2334,7 @@ static void save_charset(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     r->saved_charset = q->charset;
@@ -3022,7 +2346,7 @@ static void save_theme(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_theme_save(&actor, q->display_theme);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     r->saved_theme = q->display_theme;
@@ -3034,7 +2358,7 @@ static void save_language(const BoardRequest *q, BoardResult *r) {
     r->feedback.display_language_reply = 1;
     MemberOutcome outcome = member_core_language_save(&actor, q->title);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     snprintf(r->display_language, sizeof(r->display_language), "%.*s",
@@ -3048,7 +2372,7 @@ static void execute_ui_preference(const BoardRequest *q, BoardResult *r) {
     outcome = q->number == 4 ? member_core_ui_save(&actor, q->title)
                              : member_core_ui_get(&actor, r->ui_profile);
     if (outcome != MEMBER_CORE_OK) {
-        member_result(outcome, r);
+        board_member_result(outcome, r);
         return;
     }
     if (q->number == 4) {
@@ -3061,12 +2385,12 @@ static void execute_ui_preference(const BoardRequest *q, BoardResult *r) {
 
 static void execute_member_preferences(const BoardRequest *q, BoardResult *r) {
     if (!q->user) {
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         return;
     }
     if (q->number > 2 || (q->number == 1 && (q->cursor > 1 || q->title[0] < '0' ||
                                              q->title[0] > '1' || q->title[1]))) {
-        fail_request(r, "ERR preferences\r\n");
+        board_fail(r, "ERR preferences\r\n");
         return;
     }
     MemberActor actor = {q->user, q->user_epoch};
@@ -3081,7 +2405,7 @@ static void execute_member_preferences(const BoardRequest *q, BoardResult *r) {
         result = member_core_preferences(&actor, &preferences);
     }
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     OPERATION_PAGE(r, PREFERENCES, preferences, preferences);
@@ -3093,7 +2417,7 @@ static void execute_member_preferences(const BoardRequest *q, BoardResult *r) {
         MemberMenuMode menu_mode;
         result = member_core_menu_get(&actor, &menu_mode);
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         r->preferences = 1;
@@ -3131,7 +2455,7 @@ static void reset_member_password(const BoardRequest *q, BoardResult *r) {
     if (!q->action) {
         MemberOutcome result = member_core_reset_check(&actor, q->number);
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         r->service_action = 'p';
@@ -3141,7 +2465,7 @@ static void reset_member_password(const BoardRequest *q, BoardResult *r) {
     }
     MemberOutcome result = member_core_reset_password(&actor, q->number, q->new_password, &change);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     r->account_user = change.user;
@@ -3154,7 +2478,7 @@ static void change_member_password(const BoardRequest *q, BoardResult *r) {
     MemberChange change;
     MemberOutcome result = member_core_password(&actor, q->password, q->new_password, &change);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     r->password_changed = 1;
@@ -3170,13 +2494,13 @@ static void list_article_audit(const BoardRequest *q, BoardResult *r) {
                                           q->audit_actor, q->title, &page);
     if (result != ARTICLE_OK) {
         if (result == ARTICLE_INVALID_QUERY) {
-            fail_request(r, "ERR audit filter\r\n");
+            board_fail(r, "ERR audit filter\r\n");
         } else if (result == ARTICLE_INVALID_CURSOR) {
-            fail_request(r, "ERR audit cursor\r\n");
+            board_fail(r, "ERR audit cursor\r\n");
         } else if (result == ARTICLE_ADMIN_REQUIRED) {
-            fail_request(r, "ERR admin required\r\n");
+            board_fail(r, "ERR admin required\r\n");
         } else {
-            post_result(result, r);
+            board_post_result(result, r);
         }
         return;
     }
@@ -3210,7 +2534,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
         MemberSummary member;
         result = member_core_get(&actor, q->number, &member);
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         OPERATION_PAGE(r, MEMBER_DETAIL, member, member);
@@ -3221,7 +2545,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
     MemberPage page;
     result = member_core_list(&actor, q->number, &page);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     OPERATION_PAGE(r, MEMBERS, members, page);
@@ -3239,7 +2563,7 @@ static void set_member_suspension(const BoardRequest *q, BoardResult *r) {
     MemberChange change;
     MemberOutcome result = member_core_suspend(&actor, q->number, q->op == 'x', &change);
     if (result != MEMBER_CORE_OK) {
-        member_result(result, r);
+        board_member_result(result, r);
         return;
     }
     r->account_user = change.user;
@@ -3252,32 +2576,32 @@ static void set_member_suspension(const BoardRequest *q, BoardResult *r) {
 static void board_list_error(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_LOGIN_REQUIRED:
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         break;
     case ARTICLE_REVOKED:
         r->revoked = 1;
-        fail_request(r, "ERR session revoked\r\n");
+        board_fail(r, "ERR session revoked\r\n");
         break;
     case ARTICLE_BOARD_DENIED:
-        fail_request(r, "ERR board unavailable\r\n");
+        board_fail(r, "ERR board unavailable\r\n");
         break;
     case ARTICLE_MEMBER_STORAGE:
-        fail_request(r, "ERR member storage unavailable\r\n");
+        board_fail(r, "ERR member storage unavailable\r\n");
         break;
     case ARTICLE_MODERATION_STORAGE:
-        fail_request(r, "ERR moderation storage unavailable\r\n");
+        board_fail(r, "ERR moderation storage unavailable\r\n");
         break;
     case ARTICLE_POLICY_STORAGE:
-        fail_request(r, "ERR board policy storage\r\n");
+        board_fail(r, "ERR board policy storage\r\n");
         break;
     case ARTICLE_EXTRAS_STORAGE:
-        fail_request(r, "ERR extras storage\r\n");
+        board_fail(r, "ERR extras storage\r\n");
         break;
     case ARTICLE_READ_STATE_STORAGE:
-        fail_request(r, "ERR read-state storage\r\n");
+        board_fail(r, "ERR read-state storage\r\n");
         break;
     default:
-        fail_request(r, "ERR article storage\r\n");
+        board_fail(r, "ERR article storage\r\n");
         break;
     }
 }
@@ -3333,11 +2657,11 @@ static void enter_board(const BoardRequest *q, BoardResult *r) {
     ArticleBoardEntry entry;
     ArticleOutcome result = article_enter_board(&actor, q->number, &entry);
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
         return;
     }
     if (entry.password_board && q->action == 't') {
-        fail_request(r, "ERR try later\r\n");
+        board_fail(r, "ERR try later\r\n");
     } else if (entry.password_board) {
         r->service_action = '1';
         r->service_number = entry.id;
@@ -3358,7 +2682,7 @@ static void enter_board(const BoardRequest *q, BoardResult *r) {
 
 static void execute_post(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    const char *body = q->op == 'P' ? body_with_signature(q, r) : q->body;
+    const char *body = q->op == 'P' ? board_signed_body(q, r) : q->body;
     if (!body) {
         return;
     }
@@ -3366,7 +2690,7 @@ static void execute_post(const BoardRequest *q, BoardResult *r) {
                                          : article_post(&actor, q->board, q->number, q->username,
                                                         q->title, body, &r->selected);
     if (result != ARTICLE_OK) {
-        post_result(result, r);
+        board_post_result(result, r);
         return;
     }
     if (q->op == 'P') {
@@ -3387,7 +2711,7 @@ static void execute_post(const BoardRequest *q, BoardResult *r) {
 
 static void moderate_article(const BoardRequest *q, BoardResult *r) {
     if (!on_board(q->number, q->board)) {
-        fail_request(r, "ERR no article\r\n");
+        board_fail(r, "ERR no article\r\n");
         return;
     }
     if (q->op == 'i') {
@@ -3403,42 +2727,42 @@ static void moderate_article(const BoardRequest *q, BoardResult *r) {
                  q->number);
         break;
     case ARTICLE_LOGIN_REQUIRED:
-        fail_request(r, "ERR login required\r\n");
+        board_fail(r, "ERR login required\r\n");
         break;
     case ARTICLE_REVOKED:
         r->revoked = 1;
-        fail_request(r, "ERR session revoked\r\n");
+        board_fail(r, "ERR session revoked\r\n");
         break;
     case ARTICLE_ADMIN_REQUIRED:
-        fail_request(r, "ERR admin required\r\n");
+        board_fail(r, "ERR admin required\r\n");
         break;
     case ARTICLE_MEMBER_STORAGE:
-        fail_request(r, "ERR member storage unavailable\r\n");
+        board_fail(r, "ERR member storage unavailable\r\n");
         break;
     case ARTICLE_MODERATION_STORAGE:
-        fail_request(r, "ERR moderation storage unavailable\r\n");
+        board_fail(r, "ERR moderation storage unavailable\r\n");
         break;
     case ARTICLE_POLICY_STORAGE:
-        fail_request(r, "ERR board policy storage\r\n");
+        board_fail(r, "ERR board policy storage\r\n");
         break;
     case ARTICLE_EXTRAS_STORAGE:
-        fail_request(r, "ERR extras storage\r\n");
+        board_fail(r, "ERR extras storage\r\n");
         break;
     case ARTICLE_NOT_FOUND:
-        fail_request(r, "ERR no article\r\n");
+        board_fail(r, "ERR no article\r\n");
         break;
     case ARTICLE_WITHDRAWN_TARGET:
-        fail_request(r, "ERR article withdrawn\r\n");
+        board_fail(r, "ERR article withdrawn\r\n");
         break;
     default:
-        fail_request(r, "ERR moderation storage uncertain\r\n");
+        board_fail(r, "ERR moderation storage uncertain\r\n");
         break;
     }
 }
 
 static void navigate_article(const BoardRequest *q, BoardResult *r) {
     if (!q->number || q->number > article_count) {
-        fail_request(r, "ERR no current article\r\n");
+        board_fail(r, "ERR no current article\r\n");
         return;
     }
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
@@ -3455,34 +2779,34 @@ static void navigate_article(const BoardRequest *q, BoardResult *r) {
         switch (result) {
         case ARTICLE_REVOKED:
             r->revoked = 1;
-            fail_request(r, "ERR session revoked\r\n");
+            board_fail(r, "ERR session revoked\r\n");
             break;
         case ARTICLE_BOARD_DENIED:
-            fail_request(r, "ERR board unavailable\r\n");
+            board_fail(r, "ERR board unavailable\r\n");
             break;
         case ARTICLE_NOT_FOUND:
-            fail_request(r, "ERR no article\r\n");
+            board_fail(r, "ERR no article\r\n");
             break;
         case ARTICLE_MEMBER_STORAGE:
-            fail_request(r, "ERR member storage unavailable\r\n");
+            board_fail(r, "ERR member storage unavailable\r\n");
             break;
         case ARTICLE_MODERATION_STORAGE:
-            fail_request(r, "ERR moderation storage unavailable\r\n");
+            board_fail(r, "ERR moderation storage unavailable\r\n");
             break;
         case ARTICLE_POLICY_STORAGE:
-            fail_request(r, "ERR board policy storage\r\n");
+            board_fail(r, "ERR board policy storage\r\n");
             break;
         case ARTICLE_EXTRAS_STORAGE:
-            fail_request(r, "ERR extras storage\r\n");
+            board_fail(r, "ERR extras storage\r\n");
             break;
         default:
-            fail_request(r, "ERR article storage\r\n");
+            board_fail(r, "ERR article storage\r\n");
             break;
         }
         return;
     }
     if (!target.id) {
-        fail_request(r, "ERR no neighbour\r\n");
+        board_fail(r, "ERR no neighbour\r\n");
         return;
     }
     display_article(q, target.id, r, 0);
@@ -3490,7 +2814,7 @@ static void navigate_article(const BoardRequest *q, BoardResult *r) {
 
 static void dispatch_article(const BoardRequest *q, BoardResult *r) {
     if (!catalog_read(q->board, q->user)) {
-        fail_request(r, "ERR board unavailable\r\n");
+        board_fail(r, "ERR board unavailable\r\n");
         return;
     }
     if (q->op == 'f') {
@@ -3502,7 +2826,7 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (q->number && strchr("RUCNBTsunvhri", q->op) && !on_board(q->number, q->board)) {
-        fail_request(r, "ERR no article\r\n");
+        board_fail(r, "ERR no article\r\n");
         return;
     }
     if (strchr("hri", q->op)) {
@@ -3510,7 +2834,7 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (q->number && strchr("su", q->op) && unavailable(q->number)) {
-        fail_request(r, "ERR article hidden\r\n");
+        board_fail(r, "ERR article hidden\r\n");
         return;
     }
     if (q->op == 's' || q->op == 'u' || q->op == 'v' || q->op == 'n') {
@@ -3519,7 +2843,7 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
     }
     if (q->op == 'R') {
         if (q->number == 0 || q->number > article_count) {
-            fail_request(r, "ERR no article\r\n");
+            board_fail(r, "ERR no article\r\n");
             return;
         }
         display_article(q, q->number, r, 0);
@@ -3616,18 +2940,18 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     }
     if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
         r->revoked = 1;
-        fail_request(r, "ERR session revoked\r\n");
+        board_fail(r, "ERR session revoked\r\n");
         return;
     }
     if (dispatch_service(q, r)) {
         return;
     }
     if (strchr("hri", q->op) && !catalog_manage(q->board, q->user)) {
-        fail_request(r, "ERR admin required\r\n");
+        board_fail(r, "ERR admin required\r\n");
         return;
     }
     if (moderation_broken()) {
-        fail_request(r, "ERR moderation storage unavailable\r\n");
+        board_fail(r, "ERR moderation storage unavailable\r\n");
         return;
     }
     dispatch_operation(q, r);
@@ -3676,7 +3000,7 @@ static void discard_failed_body(BoardResult *r, uint32_t board) {
     r->session = session;
     r->slot = slot;
     r->board = board;
-    fail_request(r, "ERR storage unavailable\r\n");
+    board_fail(r, "ERR storage unavailable\r\n");
 }
 
 static void record_job_access(const BoardRequest *q, BoardResult *r) {
@@ -3695,7 +3019,7 @@ static void record_job_access(const BoardRequest *q, BoardResult *r) {
             memset(&r->content, 0, sizeof(r->content));
             memset(&r->page, 0, sizeof(r->page));
             OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));
-            fail_request(r, "ERR board access storage\r\n");
+            board_fail(r, "ERR board access storage\r\n");
         }
     }
     if (access_changed) {
@@ -3725,7 +3049,9 @@ static void complete_job_identity(const BoardRequest *q, BoardResult *r) {
 static void process_board_job(BoardRequest *q, BoardResult *r) {
     body_read_failed = 0;
     execute(q, r);
-    if (body_read_failed) {
+    /* Mail reports body failures on this job and never writes the article
+     * store's private failure flag. Neither path may publish partial data. */
+    if (body_read_failed || r->mail_outcome == MAIL_CORE_BODY_STORAGE) {
         discard_failed_body(r, q->board);
     }
     r->ssh_auth_request = q->ssh_auth_request;

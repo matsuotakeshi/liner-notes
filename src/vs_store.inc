@@ -38,14 +38,14 @@ static void vs_operation(const BoardRequest *q, BoardResult *r) {
         if (result == ARTICLE_OK)
             OPERATION_PAGE(r, ARTICLES, articles, page);
         else
-            post_result(result, r);
+            board_post_result(result, r);
         return;
     }
     MemberActor own = {q->user, q->user_epoch};
     MemberCheckWindow window;
     MemberOutcome valid = member_core_check_begin(&own, MEMBER_CHECK_VS, "", &window);
     if (valid != MEMBER_CORE_OK) {
-        member_result(valid, r);
+        board_member_result(valid, r);
         return;
     }
     if (q->action == VS_MODE_GET) {
@@ -74,7 +74,7 @@ static void vs_operation(const BoardRequest *q, BoardResult *r) {
                 (result == ARTICLE_OK && (entry.password_board || entry.menu)))
                 continue;
             if (result != ARTICLE_OK) {
-                post_result(result, r);
+                board_post_result(result, r);
                 return;
             }
             char key[24];
@@ -102,7 +102,7 @@ static void vs_operation(const BoardRequest *q, BoardResult *r) {
         ArticleBoardEntry entry;
         result = article_enter_board(&actor, board, &entry);
         if (result != ARTICLE_OK || entry.password_board) {
-            post_result(result == ARTICLE_OK ? ARTICLE_BOARD_DENIED : result, r);
+            board_post_result(result == ARTICLE_OK ? ARTICLE_BOARD_DENIED : result, r);
             return;
         }
     }

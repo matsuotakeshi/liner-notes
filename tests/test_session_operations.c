@@ -216,6 +216,62 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     assert(!r->direct && !r->content.kind && !r->draft_body[0]);
 }
 
+/* A stale editor must neither delete the newer revision nor expose its body. */
+static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'w';
+    strcpy(q->username, "apiuser");
+    strcpy(q->title, "draft title");
+    strcpy(q->body, "first draft\r\n");
+    exchange(s, q, r, "mail-draft-by-login");
+    assert(!r->feedback.failed && r->mail_revision && !r->mail_id && !r->mail_delivery);
+    uint32_t first = r->mail_revision;
+
+    q->action = 'W';
+    q->number = s->user;
+    q->mail_revision = first;
+    strcpy(q->body, "revised draft\r\n");
+    exchange(s, q, r, "mail-draft-by-id");
+    assert(!r->feedback.failed && r->mail_revision && r->mail_revision != first);
+    uint32_t revised = r->mail_revision;
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'C';
+    q->mail_revision = first;
+    exchange(s, q, r, "mail-draft-stale-delete");
+    assert(r->feedback.failed && r->mail_action == 'C' && !r->draft_body[0]);
+
+    q->mail_revision = 0;
+    q->action = 'F';
+    exchange(s, q, r, "mail-draft-metadata");
+    assert(!r->feedback.failed && r->mail_revision == revised && !r->draft_body[0]);
+    assert(r->page.kind == OPERATION_PAGE_MAIL_DRAFT);
+    assert(r->page.data.mail_draft.draft.to == s->user);
+
+    q->action = 'O';
+    exchange(s, q, r, "mail-draft-resume");
+    assert(!r->feedback.failed && r->mail_revision == revised && r->mail_to == s->user);
+    assert(!strcmp(r->draft_title, "draft title") && !strcmp(r->draft_body, "revised draft\r\n"));
+
+    q->action = 'C';
+    q->mail_revision = revised;
+    exchange(s, q, r, "mail-draft-delete");
+    assert(!r->feedback.failed && !r->draft_body[0]);
+    q->action = 'O';
+    exchange(s, q, r, "mail-draft-gone");
+    assert(r->feedback.failed && !r->draft_body[0] && !r->mail_revision);
+    assert(r->page.kind == OPERATION_PAGE_NONE);
+
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_MAIL_TRANSFER;
+    strcpy(q->body, "FILE 0");
+    exchange(s, q, r, "mail-invalid-file");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
+    assert(!r->binary_enter && !r->mail_id && r->page.kind == OPERATION_PAGE_NONE);
+}
+
 static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
     memset(q, 0, sizeof(*q));
     q->op = 'm';
@@ -484,6 +540,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
            !strstr(r->draft_body, "private body"));
     mail_requests(&s, q, r, mail);
+    mail_draft_requests(&s, q, r);
     check_worker_order(&s, q, r);
     stage("stop");
     board_stop();

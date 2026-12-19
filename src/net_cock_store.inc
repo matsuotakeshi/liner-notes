@@ -29,19 +29,19 @@ static void net_cock_operation(const BoardRequest *q, BoardResult *r) {
         } else if (outcome == ARTICLE_OK)
             outcome = ARTICLE_NOT_FOUND;
         if (outcome != ARTICLE_OK)
-            post_result(outcome, r);
+            board_post_result(outcome, r);
         return;
     }
     if (q->action == NET_LOOKUP) {
         outcome = article_board_named_folded(&actor, q->title, &r->service_number);
         if (outcome != ARTICLE_OK)
-            post_result(outcome, r);
+            board_post_result(outcome, r);
         return;
     }
     if (q->action == NET_WITHDRAW) {
         outcome = article_net_withdraw(&actor, q->board, q->number, q->cursor == 1);
         if (outcome != ARTICLE_OK)
-            post_result(outcome, r);
+            board_post_result(outcome, r);
         return;
     }
     MemberActor own = {q->user, q->user_epoch};
@@ -50,7 +50,7 @@ static void net_cock_operation(const BoardRequest *q, BoardResult *r) {
                                ? member_core_sequencer_set(&own, MEMBER_CHECK_NET_COCK, q->until)
                                : member_core_check_begin(&own, MEMBER_CHECK_NET_COCK, "", &window);
     if (member != MEMBER_CORE_OK) {
-        member_result(member, r);
+        board_member_result(member, r);
         return;
     }
     if (q->action == NET_MOVE)
@@ -58,7 +58,7 @@ static void net_cock_operation(const BoardRequest *q, BoardResult *r) {
     if (q->action == NET_SCAN_COMMIT) {
         member = member_core_check_commit(&own, MEMBER_CHECK_NET_COCK, "", q->until);
         if (member != MEMBER_CORE_OK)
-            member_result(member, r);
+            board_member_result(member, r);
         return;
     }
     if (q->action == NET_SCAN_WINDOW) {
@@ -85,7 +85,7 @@ static void net_cock_operation(const BoardRequest *q, BoardResult *r) {
         ArticleBoardEntry entry;
         outcome = article_enter_board(&actor, q->number, &entry);
         if (outcome != ARTICLE_OK || entry.password_board || entry.menu) {
-            post_result(outcome == ARTICLE_OK ? ARTICLE_BOARD_DENIED : outcome, r);
+            board_post_result(outcome == ARTICLE_OK ? ARTICLE_BOARD_DENIED : outcome, r);
             return;
         }
         s = feature_stmt(
@@ -117,7 +117,7 @@ static void net_cock_operation(const BoardRequest *q, BoardResult *r) {
                 (outcome == ARTICLE_OK && (entry.password_board || entry.menu)))
                 continue;
             if (outcome != ARTICLE_OK) {
-                post_result(outcome, r);
+                board_post_result(outcome, r);
                 return;
             }
             break;

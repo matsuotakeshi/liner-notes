@@ -17,6 +17,8 @@ SRC = ROOT / 'src'
 # operation port. A presentation header must not re-export their declarations.
 PRIVATE_HEADERS = {
     'board.h',
+    'board_request.h',
+    'board_mail.h',
     'members.h',
     'catalog.h',
     'vault.h',
@@ -156,7 +158,13 @@ class SessionBoundaries(unittest.TestCase):
             for name, route in routes.items():
                 adapter = name.startswith('session_') and name.endswith('.h')
                 adapter = adapter and name not in ('session_core.h', 'session_policy_core.h')
-                if adapter or name in ('ui.h', 'session.h', 'messages.h'):
+                if adapter or name in (
+                    'ui.h',
+                    'session.h',
+                    'messages.h',
+                    'board_request.h',
+                    'board_mail.h',
+                ):
                     self.fail(' -> '.join(route))
 
     def test_display_renderer_cannot_reach_application_interfaces(self):
@@ -289,9 +297,26 @@ class SessionBoundaries(unittest.TestCase):
             self.assertIn("session_chat_event , s ,", tokens(text))
 
     def test_worker_audit_does_not_infer_events_from_display(self):
-        text = (ROOT / 'src/board.c').read_text(encoding='utf-8')
-        worker = tokens(text)
-        self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b")
+        # The quality baseline predates the split. Policy journal records also
+        # have a text field, but are storage inputs, not worker completions.
+        sources = [
+            name
+            for line in make_lines()
+            if (match := re.match(r"^BOARD_WORKER_SOURCES\s*=\s*(.+)$", line.split("#", 1)[0]))
+            for name in match[1].split()
+        ]
+        expected = {'src/board.c'}
+        for module in ('board_request.c', 'board_mail.c'):
+            if (SRC / module).is_file():
+                expected.add('src/' + module)
+        if sources or len(expected) > 1:
+            self.assertTrue(expected.issubset(sources))
+            for target in ('runtime', 'test-adapters'):
+                self.assertIn('$(BOARD_WORKER_SOURCES)', compile_recipe(target))
+        for path in sorted({ROOT / name for name in sources} | {SRC / 'board.c'}):
+            worker = tokens(path.read_text(encoding='utf-8'))
+            self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b", path.name)
+        worker = tokens((SRC / 'board.c').read_text(encoding='utf-8'))
         self.assertRegex(
             worker,
             r"\baccess_record \( (\w+) -> feedback \. article_access , "
