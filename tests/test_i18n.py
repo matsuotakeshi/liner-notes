@@ -43,7 +43,8 @@ def catalogs():
         for p in (ROOT / 'src').glob('session_*.c')
         if not p.name.endswith('_core.c') and p.name != 'session_classic.c'
     )
-    for name in ['runtime.c', 'board.c'] + session_sources:
+    worker_sources = ['board.c'] + sorted(p.name for p in (ROOT / 'src').glob('board_*.c'))
+    for name in ['runtime.c'] + worker_sources + session_sources:
         source = (ROOT / 'src' / name).read_text(encoding='utf-8')
         errors = set(re.findall(r'"(ERR [^"\\]+)', source))
         missing = {error for error in errors if '"' + error + '"' not in ui}

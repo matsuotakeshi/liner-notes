@@ -385,7 +385,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
         if (result == MEMBER_CORE_INVALID)
             goto invalid;
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         r->service_number = q->number;
@@ -417,7 +417,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
         if (result == MEMBER_CORE_INVALID)
             goto invalid;
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         if (q->action == 'N') {
@@ -481,7 +481,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
         MemberApplication application;
         MemberOutcome result = member_core_application_get(&actor, q->number, &application);
         if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
+            board_member_result(result, r);
             return;
         }
         OPERATION_PAGE(r, APPLICATION, application, application);
@@ -505,7 +505,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
                                                                       : (ApplicationNoteField)-1;
         MemberOutcome result = member_core_application_set(&actor, q->number, field, q->body);
         if (result != MEMBER_CORE_OK)
-            member_result(result, r);
+            board_member_result(result, r);
         else {
             r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_APPLICATION, q->number, 0};
             strcpy(r->text, "APPLICATION SAVED\r\n");

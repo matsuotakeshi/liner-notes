@@ -30,7 +30,7 @@ static int wani_pattern(const char *patterns, const char *name, uint32_t id) {
 static void wani_queries(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
     if (!q->user) {
-        post_result(ARTICLE_LOGIN_REQUIRED, r);
+        board_post_result(ARTICLE_LOGIN_REQUIRED, r);
         return;
     }
     if (q->action == WANI_BROWSE) {
@@ -59,7 +59,7 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
                                            q->cursor, q->descending, q->notes_unread,
                                            *q->title ? q->title : NULL, &page);
         if (outcome != ARTICLE_OK)
-            post_result(outcome, r);
+            board_post_result(outcome, r);
         else
             OPERATION_PAGE(r, ARTICLES, articles, page);
         return;
@@ -74,7 +74,7 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
         if (outcome == ARTICLE_BOARD_DENIED)
             continue;
         if (outcome != ARTICLE_OK) {
-            post_result(outcome, r);
+            board_post_result(outcome, r);
             return;
         }
         if (q->action == WANI_RESOLVE) {
@@ -95,7 +95,7 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
         } else if (!entry.menu && !entry.password_board &&
                    (!*q->title || wani_pattern(q->title, entry.title, id))) {
             if (list.count == MMM_SCAN_MAX) {
-                post_result(ARTICLE_INVALID_QUERY, r);
+                board_post_result(ARTICLE_INVALID_QUERY, r);
                 return;
             }
             MmmScanBoard *row = &list.rows[list.count++];
@@ -107,7 +107,7 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
         if (prefix)
             r->service_number = prefix;
         else
-            post_result(ARTICLE_BOARD_DENIED, r);
+            board_post_result(ARTICLE_BOARD_DENIED, r);
     } else
         OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
 }
@@ -122,7 +122,7 @@ static void wani_configure(const BoardRequest *q, BoardResult *r) {
         ArticleOutcome outcome = article_wani_change(&article, q->board, q->number, q->cursor == 1,
                                                      q->action == WANI_RETITLE ? q->title : NULL);
         if (outcome != ARTICLE_OK)
-            post_result(outcome, r);
+            board_post_result(outcome, r);
         return;
     }
     CatalogActor manager = {q->user, q->user_epoch};
@@ -138,7 +138,7 @@ static void wani_configure(const BoardRequest *q, BoardResult *r) {
         if (result == ARTICLE_OK && (entry.password_board || entry.menu))
             result = ARTICLE_BOARD_DENIED;
         if (result != ARTICLE_OK) {
-            post_result(result, r);
+            board_post_result(result, r);
             return;
         }
     }
@@ -235,7 +235,7 @@ static void wani_configure(const BoardRequest *q, BoardResult *r) {
         else
             outcome = member_core_check_commit(&member, MEMBER_CHECK_WANI, "", q->until);
         if (outcome != MEMBER_CORE_OK)
-            member_result(outcome, r);
+            board_member_result(outcome, r);
         return;
     }
     if (sqlite3_finalize(s) != SQLITE_OK || !ok)
