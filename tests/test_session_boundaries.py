@@ -290,8 +290,13 @@ class SessionBoundaries(unittest.TestCase):
 
     def test_worker_audit_does_not_infer_events_from_display(self):
         text = (ROOT / 'src/board.c').read_text(encoding='utf-8')
-        self.assertNotRegex(tokens(text), r"\b(?:strn?cmp|strstr|sscanf) \( rs -> text\b")
-        self.assertIn("rs -> feedback . article_access", tokens(text))
+        worker = tokens(text)
+        self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b")
+        self.assertRegex(
+            worker,
+            r"\baccess_record \( (\w+) -> feedback \. article_access , "
+            r"\1 -> feedback \. article_access_id , \w+ -> user \)",
+        )
 
 
 if __name__ == '__main__':
