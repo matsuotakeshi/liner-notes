@@ -76,6 +76,10 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
         {'N', 1, 0, "ERR no current article\r\n"},
         {'m', 0, 1, "ERR login required\r\n"},
         {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
+        {'Z', 0, 0, "ERR login required\r\n"},
+        {')', 0, 0, "ERR login required\r\n"},
+        {'%', 0, 0, "ERR login required\r\n"},
+        {'l', 0, 0, "ERR admin required\r\n"},
         {'V', 0, 7, "ERR login required\r\n"},
     };
     for (size_t i = 0; i < sizeof(denied) / sizeof(*denied); i++) {
@@ -106,6 +110,84 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(r->revoked && r->feedback.failed && r->feedback.display_theme_reply);
     assert(!strcmp(r->text, "ERR session revoked\r\n") && !r->feedback.preferences_saved);
     assert(!r->account_user && !r->mail_id && !r->selected);
+}
+
+/* Both Z profile paths must report the saved handle without changing the login. */
+static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 8;
+    strcpy(q->title, "Test Handle");
+    exchange(s, q, r, "profile-save-handle");
+    assert(!r->feedback.failed && !strcmp(r->text, "PROFILE SAVED\r\n"));
+    strcpy(q->title, "invalid\nhandle");
+    exchange(s, q, r, "profile-reject-multiline-handle");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR profile text\r\n"));
+
+    memset(q, 0, sizeof(*q));
+    q->op = ')';
+    q->action = 'V';
+    exchange(s, q, r, "profile-reject-private-handle");
+    assert(r->feedback.failed && !r->board_refresh);
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 17;
+    q->number = article;
+    exchange(s, q, r, "profile-by-article");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
+    const MemberProfile *profile = &r->page.data.profile;
+    assert(profile->user == s->user && !strcmp(profile->handle, "Test Handle"));
+    assert(!strcmp(profile->name, "apiuser") && !strcmp(s->username, "apiuser"));
+    q->number = article + 1;
+    exchange(s, q, r, "profile-missing-article");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
+    assert(r->page.kind == OPERATION_PAGE_NONE && !r->selected && !r->draft_body[0]);
+
+    q->action = 10;
+    q->number = 0;
+    strcpy(q->title, "Test Handle");
+    exchange(s, q, r, "profile-search-list");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILES);
+    assert(r->page.data.profiles.count == 1 && r->page.data.profiles.rows[0].user == s->user);
+    assert(r->feedback.page_found && !r->feedback.page_next);
+    q->notes_unread = 1;
+    exchange(s, q, r, "profile-search-detail");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
+    assert(r->page.data.profile.user == s->user && strstr(r->text, "END NEXT 0\r\n"));
+}
+
+static void member_preferences(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
+    memset(q, 0, sizeof(*q));
+    q->op = '%';
+    exchange(s, q, r, "own-rights");
+    assert(!r->feedback.failed && r->member_display == MEMBER_DISPLAY_RIGHTS);
+    assert(r->member_rights.user == s->user && r->member_rights.state == MEMBER_STATE_ACTIVE);
+
+    q->op = 'V';
+    if (!verify) {
+        q->number = 4;
+        strcpy(q->title, "wwiv");
+        exchange(s, q, r, "ui-preference-save");
+        assert(!r->feedback.failed && r->feedback.ui_profile_saved);
+        assert(!strcmp(r->ui_profile, "wwiv"));
+        strcpy(q->title, "not valid");
+        exchange(s, q, r, "ui-preference-rejected");
+        assert(r->feedback.failed && !r->feedback.ui_profile_saved && !r->ui_profile[0]);
+    }
+    q->number = 3;
+    q->title[0] = 0;
+    exchange(s, q, r, "ui-preference-preserved");
+    assert(!r->feedback.failed && !r->feedback.ui_profile_saved);
+    assert(!strcmp(r->ui_profile, "wwiv") && !strcmp(r->text, "UI PREF STORED wwiv\r\n"));
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 7;
+    strcpy(q->username, "apiuser");
+    exchange(s, q, r, "profile-by-login");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
+    assert(!strcmp(r->page.data.profile.handle, "Test Handle"));
 }
 
 static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
@@ -527,6 +609,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         stage("disconnect-preferences-restored");
         check_scanlists(&s, q, r, RETAINED_LISTS);
         erika_settings(&s, q, r, 1);
+        member_preferences(&s, q, r, 1);
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -635,6 +718,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     wwiv_settings(&s, q, r);
     note_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
+    profile_requests(&s, q, r, article);
+    member_preferences(&s, q, r, 0);
     dispatch_denials(&s, q, r);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
