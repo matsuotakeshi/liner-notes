@@ -101,6 +101,85 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(!r->account_user && !r->mail_id && !r->selected);
 }
 
+static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                      uint32_t article) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->board = 1;
+    q->action = 11;
+    strcpy(q->title, "invalid-date");
+    exchange(s, q, r, "news-invalid-date");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR extended syntax\r\n"));
+    assert(!r->feedback.page_found && r->page.kind == OPERATION_PAGE_NONE);
+
+    /* An explicit time range takes precedence over the legacy date string. */
+    q->since = 1;
+    q->until = UINT64_MAX;
+    exchange(s, q, r, "news-explicit-range");
+    assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
+    assert(r->page.kind == OPERATION_PAGE_ARTICLES && r->page.data.articles.count == 1);
+    assert(r->page.data.articles.rows[0].id == article && strstr(r->text, "END NEXT 0\r\n"));
+
+    q->since = 0;
+    q->until = 0;
+    q->action = 4;
+    strcpy(q->title, "API");
+    exchange(s, q, r, "scan-empty-author");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR find syntax\r\n"));
+    assert(!r->sequence && !r->feedback.page_found);
+    strcpy(q->username, "*");
+    exchange(s, q, r, "scan-first-match");
+    assert(!r->feedback.failed && r->sequence && r->direct && r->board == 1);
+    assert(r->content.kind == 1 && r->content.id == article);
+    q->cursor = article + 1;
+    exchange(s, q, r, "scan-complete");
+    assert(!r->feedback.failed && r->sequence && !r->direct && !r->content.kind);
+    assert(!strcmp(r->text, "SCAN END\r\n"));
+
+    q->action = 5;
+    q->scope = 2;
+    q->number = article;
+    exchange(s, q, r, "direct-wrong-root");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
+    assert(!r->direct && !r->content.kind && !r->draft_body[0]);
+}
+
+static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'L';
+    q->number = MAIL_LIST_NEWS;
+    strcpy(q->title, "invalid-date");
+    exchange(s, q, r, "mail-invalid-date");
+    assert(r->feedback.failed && r->mail_action == 'L' && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->feedback.page_found && r->page.kind == OPERATION_PAGE_NONE);
+    q->since = 1;
+    q->until = UINT64_MAX;
+    exchange(s, q, r, "mail-explicit-range");
+    assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
+    assert(r->page.kind == OPERATION_PAGE_MAIL && r->page.data.mail.count == 1);
+    assert(r->page.data.mail.rows[0].id == mail);
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'f';
+    q->cursor = mail;
+    exchange(s, q, r, "mail-sequence-read");
+    assert(!r->feedback.failed && r->sequence && r->mail_action == 'R');
+    assert(r->mail_id == mail && r->content.id == mail && strstr(r->draft_body, "private body"));
+    q->cursor = mail + 1;
+    exchange(s, q, r, "mail-sequence-end");
+    assert(!r->feedback.failed && r->sequence && r->mail_action == 'f');
+    assert(!r->mail_id && !r->content.kind && !r->draft_body[0]);
+    assert(!strcmp(r->text, "MAIL SCAN END\r\n"));
+
+    q->action = 'S';
+    q->mail_attachments.count = MAIL_ATTACH_MAX + 1;
+    exchange(s, q, r, "send-too-many-attachments");
+    assert(r->feedback.failed && r->mail_action == 'S' && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->mail_id && !r->mail_delivery);
+}
+
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
                             uint32_t expected_mail) {
     phase = verify ? "verify" : "seed";
@@ -227,6 +306,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "legacy-list");
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
+    extended_article_requests(&s, q, r, article);
     dispatch_denials(&s, q, r);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
@@ -274,6 +354,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(denied.status == SESSION_RESULT_FAILED && !denied.content && !denied.body);
     assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
            !strstr(r->draft_body, "private body"));
+    mail_requests(&s, q, r, mail);
     stage("stop");
     board_stop();
     stage("stopped");
