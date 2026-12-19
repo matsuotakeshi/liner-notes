@@ -19,14 +19,8 @@ static void stage(const char *name) {
     fprintf(stderr, "SESSION-API %s %s\n", phase, name);
     fflush(stderr);
 }
-static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char *name) {
-    stage(name);
-    SessionOperationStatus accepted =
-        session_core_submit(s, q, (SessionOperationPort){NULL, enqueue});
-    if (accepted != SESSION_OPERATION_ACCEPTED)
-        fprintf(stderr, "SESSION-API submit rejected status=%d op=%d action=%d\n", (int)accepted,
-                (int)q->op, q->action);
-    assert(accepted == SESSION_OPERATION_ACCEPTED);
+static void wait_for_result(const BoardRequest *q, BoardResult *r, const char *name,
+                            const SessionCore *s) {
     time_t until = time(NULL) + 30;
     while (!board_poll(r)) {
         if (time(NULL) >= until) {
@@ -44,6 +38,17 @@ static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char
         nanosleep(&delay, NULL);
 #endif
     }
+}
+
+static void exchange(SessionCore *s, BoardRequest *q, BoardResult *r, const char *name) {
+    stage(name);
+    SessionOperationStatus accepted =
+        session_core_submit(s, q, (SessionOperationPort){NULL, enqueue});
+    if (accepted != SESSION_OPERATION_ACCEPTED)
+        fprintf(stderr, "SESSION-API submit rejected status=%d op=%d action=%d\n", (int)accepted,
+                (int)q->op, q->action);
+    assert(accepted == SESSION_OPERATION_ACCEPTED);
+    wait_for_result(q, r, name, s);
     if (r->session != s->id || r->slot != s->slot)
         fprintf(stderr, "SESSION-API mismatched completion phase=%s step=%s\n", phase, name);
     SessionResultView received = session_core_receive(s, r, s->now + 1000, 0);
@@ -180,6 +185,54 @@ static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint3
     assert(!r->mail_id && !r->mail_delivery);
 }
 
+/* The disconnect queue and ordinary jobs share a ticket sequence. Each read
+ * must observe the preceding save even if no result has been polled yet. */
+static void disconnect_save(const SessionCore *s, BoardRequest *q, unsigned columns) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'V';
+    q->user = s->user;
+    q->user_epoch = s->user_epoch;
+    q->number = 1;
+    q->cursor = 1;
+    strcpy(q->title, "1");
+    q->scope = 1;
+    q->audit_article = columns;
+    q->audit_actor = 31;
+    q->ui_aux = 3;
+    assert(board_save_disconnect(q));
+}
+
+static void check_worker_order(const SessionCore *s, BoardRequest *q, BoardResult *r) {
+    enum { READS = 4 };
+    int seen[READS] = {0};
+    stage("interleaved-preferences");
+    for (int i = 0; i < READS; i++) {
+        disconnect_save(s, q, 90u + i);
+        memset(q, 0, sizeof(*q));
+        q->op = 'V';
+        q->number = 2;
+        q->user = s->user;
+        q->user_epoch = s->user_epoch;
+        q->session = 910u + i;
+        q->slot = i;
+        q->structured = 1;
+        q->zcontrol = i % 2;
+        assert(board_submit(q));
+    }
+    for (int i = 0; i < READS; i++) {
+        wait_for_result(q, r, "interleaved-preferences", s);
+        int slot = r->slot;
+        assert(slot >= 0 && slot < READS && !seen[slot]);
+        seen[slot] = 1;
+        assert(r->session == 910u + slot && r->zcontrol == slot % 2);
+        assert(!r->feedback.failed && r->preferences && r->page.kind == OPERATION_PAGE_PREFERENCES);
+        assert(r->columns == 90u + slot && r->rows == 31 && r->ui_aux == 3);
+    }
+    assert(!board_poll(r));
+    stage("save-before-stop");
+    disconnect_save(s, q, 119);
+}
+
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
                             uint32_t expected_mail) {
     phase = verify ? "verify" : "seed";
@@ -203,6 +256,9 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         strcpy(q->password, "api-test-password");
         exchange(&s, q, r, "login-after-restart");
         assert(!r->feedback.failed && r->auth > 0);
+        assert(r->preferences && r->language == 1 && r->pager == 1);
+        assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
+        stage("disconnect-preferences-restored");
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -355,8 +411,10 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
            !strstr(r->draft_body, "private body"));
     mail_requests(&s, q, r, mail);
+    check_worker_order(&s, q, r);
     stage("stop");
     board_stop();
+    assert(!board_submit(q) && !board_poll(r));
     stage("stopped");
     free(q);
     free(r);
