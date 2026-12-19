@@ -9,6 +9,30 @@
 #include "article_core.h"
 #include "member_core.h"
 
+/* Existing Z request numbers. Keep the profile field mapping independent of dispatch order. */
+enum {
+    EXTRA_WITHDRAW = 1,
+    EXTRA_RETITLE = 2,
+    EXTRA_FIND = 3,
+    EXTRA_SCAN = 4,
+    EXTRA_DIRECT = 5,
+    EXTRA_BOARD_INFO = 6,
+    EXTRA_PROFILE = 7,
+    EXTRA_HANDLE = 8,
+    EXTRA_BIO = 9,
+    EXTRA_PROFILES = 10,
+    EXTRA_NEWS = 11,
+    EXTRA_LOCATION = 12,
+    EXTRA_OCCUPATION = 13,
+    EXTRA_INTERESTS = 14,
+    EXTRA_WEBSITE = 15,
+    EXTRA_CONTACT = 16,
+    EXTRA_AUTHOR_PROFILE = 17
+};
+
+/** Finish a bounded worker page with the same cursor in both result formats. */
+void board_end_listing(BoardResult *result, size_t used, uint32_t next);
+
 /** Mark the job failed without discarding its other typed effects. */
 void board_fail(BoardResult *result, const char *message);
 /** Map rejected operations, including revocations, to legacy replies. */
