@@ -112,7 +112,7 @@ TTYが必要です。ラッパーはシェルエスケープと.telnetrcを無�
 
 ## 内蔵SSHとの区別
 
-0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
+v0.78の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
 BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
 FreeBSD portsでは `SSH` オプションで有効にします。同梱のFreeBSD pkgの構成は
 [FreeBSDへの導入](install-freebsd.md#install-package)を参照してください。RPMとDEBはlibsshを使って構築します。
@@ -124,3 +124,82 @@ CI自身はOSパッケージを追加・更新しません。試験用ライブ�
 省略したり、SSH対応済みと判定したりしません。
 
 開発用の `Embedded SSH Native Acceptance` では、Debian 12とUbuntuを個別に選択できます。既定の `all` はFreeBSD・Rocky Linux・Debian 13を検証します。
+
+
+## 内蔵SSHを有効にする
+
+内蔵SSHはBBS自身が待ち受ける別の入口です。既定の `ssh-port` は `0` で無効です。OSの `sshd`、OSログイン、既存のTelnetポートとは別に設定します。ログイン名とパスワードは**BBSの会員**のものを使います。SSH接続で利用できるのはBBS画面で、OSのシェルやSFTPではありません。
+
+### 1. ビルドと鍵を確認
+
+libssh対応でビルドした本体が必要です。v0.78の標準FreeBSD 15 amd64用pkgはSSHを含まない構成、FreeBSD 14 i386用pkgはSSHを含む構成です。手元のpkgは `pkg query '%Ok %Ov' liner-notes` で `SSH` を確認してください。Portsから構築する場合は既存の `OPTIONS_SET` に `SSH` を加え、他に必要なオプションを維持します。RPM・DEBはlibssh対応です。Solarisの標準配布パッケージには内蔵SSHが含まれないため、設定だけでONにはできません。Solarisで使う場合はlibssh対応の独立ビルドとテストが必要です。
+
+専用のSSHホスト鍵を用意します。以下は**まだ存在しない専用ディレクトリ**を使う例です。既存の鍵がある場合は再生成・上書きせず、それを安全に保管して使用してください。FreeBSDは通常 `/usr/local/etc/liner-notes`、Linux・Solarisは `/etc/liner-notes` です。実際のサービスユーザーや配置が異なる場合は読み替えます。
+
+```sh
+# FreeBSDの例。Linuxは親ディレクトリを /etc/liner-notes に変更
+sudo install -d -o liner_notes -g liner_notes -m 0700 /usr/local/etc/liner-notes/ssh-host-keys
+sudo -u liner_notes ssh-keygen -t ed25519 -N '' -f /usr/local/etc/liner-notes/ssh-host-keys/ssh_host_ed25519_key
+sudo -u liner_notes ssh-keygen -lf /usr/local/etc/liner-notes/ssh-host-keys/ssh_host_ed25519_key.pub
+```
+
+SolarisではOS付属の `install` のオプションが異なる場合があります。新規ディレクトリを `mkdir` で作り、`chown liner_notes:liner_notes` と `chmod 700` を行ってから、上記と同じ `ssh-keygen` を `/etc/liner-notes/ssh-host-keys` のパスで実行します。
+
+秘密鍵は通常ファイルで、所有者はrootまたはBBS実行ユーザー、グループ・その他の権限はなし、BBS実行ユーザーから読み取り可能である必要があります。ディレクトリも信頼できないユーザーが書き換えられないようにします。鍵の指紋を安全な経路で接続利用者に伝え、秘密鍵は非公開でバックアップします。既存のOS sshdの鍵は流用しません。同じ実行ユーザーで動く通常Doorからは鍵が読めるため、Doorの信頼と隔離も確認してください。
+
+### 2. 待受を設定
+
+次の例は**同じサーバー内からの試験用**です。`127.0.0.1` は外部から接続できません。TCP `2223` が空いていることを先に確認し、既存のBBS設定は保持します。
+
+FreeBSDでは `/etc/rc.conf` の同名行を編集します。無ければ追加します。
+
+```sh
+liner_notes_ssh_port="2223"
+liner_notes_ssh_bind="127.0.0.1"
+liner_notes_ssh_host_key="/usr/local/etc/liner-notes/ssh-host-keys/ssh_host_ed25519_key"
+```
+
+Linuxでは `/etc/liner-notes/liner-notes.env` の**既存の** `LINER_NOTES_OPTIONS` を編集し、Telnetのポート番号より前に次を追加します。行全体をこれだけに置き換えません。
+
+```text
+--ssh-port 2223 --ssh-bind 127.0.0.1 --ssh-host-key /etc/liner-notes/ssh-host-keys/ssh_host_ed25519_key
+```
+
+Solarisでは、libssh対応の本体を別途用意した場合に限り `/etc/liner-notes/solaris.json` の既存の `arguments` 配列で、Telnetのポートより前に次の要素を追加します。`program`・既存の引数・データパスは維持します。
+
+```json
+"--ssh-port", "2223", "--ssh-bind", "127.0.0.1", "--ssh-host-key", "/etc/liner-notes/ssh-host-keys/ssh_host_ed25519_key"
+```
+
+既定の認証試行数は6回、認証開始からシェル開始までの制限は60秒です。調整にはFreeBSDの `liner_notes_ssh_attempts` / `liner_notes_ssh_timeout`、または各OSの `--ssh-attempts` / `--ssh-timeout` を使います。範囲はそれぞれ1〜20回、1〜300秒です。公開鍵一覧は任意で、指定してもパスワード認証は無効になりません。[全設定の対応表](configuration-os-map.md)を参照してください。
+
+### 3. 設定確認と接続
+
+変更前の設定を保存し、利用者に影響しない時間に再起動します。Solarisは先にSMFの設定検査を行います。
+
+```sh
+# FreeBSD
+sudo service liner_notes restart
+sudo service liner_notes status
+sockstat -4l -P tcp -p 2223
+
+# Linux
+sudo systemctl restart liner-notes
+sudo systemctl status liner-notes
+ss -ltn 'sport = :2223'
+
+# Solaris（libssh対応本体と登録済みSMFを使用する場合）
+sudo -u liner_notes /opt/liner-notes/libexec/liner-notes-smf check /etc/liner-notes/solaris.json
+sudo svcadm restart svc:/application/liner-notes:default
+svcs -xv svc:/application/liner-notes:default
+```
+
+SSHクライアントから `ssh -tt -p 2223 BBS会員ID@127.0.0.1` で接続し、表示されたホスト鍵の指紋が先ほど確認したものと一致することを確認します。パスワードはBBS会員のものです。`127.0.0.1` の例はサーバー自身で接続する場合です。
+
+外部から接続する場合は、`ssh_bind` / `--ssh-bind` を対象のIPv4アドレスに変更し、別端末から確認します。`0.0.0.0` は全IPv4アドレスへの待受です。使用するファイアウォール・NATと、SELinuxやAppArmorを導入している場合のポート・鍵のアクセス許可を既存の運用に合わせて確認します。[セキュリティ設定](security.md)を参照してください。停止する場合はSSHポートを `0` に戻し、本体を再起動します。
+
+起動しない場合はサービスログでSSH対応ビルド、ポート競合、鍵の所有者・権限、設定の位置を確認します。既存のOS sshdやデータベースを初期化する必要はありません。
+
+### 公開鍵認証を追加する場合
+
+パスワード認証に加え、BBS会員番号と公開鍵の対応一覧を指定できます。会員の公開鍵から `python3 scripts/ssh-key-fingerprint.py 会員番号 公開鍵ファイル` で行を生成し、管理者が保護した一覧ファイルに保存します。FreeBSDは `liner_notes_ssh_member_keys`、Linux・Solarisは `--ssh-member-keys` で一覧の絶対パスを指定します。番号はOSのUIDではなくBBSの会員番号です。公開鍵そのものや秘密鍵、OpenSSHの `authorized_keys` 構文をそのまま一覧に書かないでください。ファイルの所有・書込権限に問題があると鍵認証は拒否されます。
