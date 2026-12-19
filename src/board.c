@@ -2329,6 +2329,1079 @@ static void authentication_execute(const BoardRequest *q, BoardResult *r) {
     }
 }
 
+static void fail_request(BoardResult *r, const char *message) {
+    r->feedback.failed = 1;
+    snprintf(r->text, sizeof(r->text), "%s", message);
+}
+
+static void end_listing(BoardResult *r, size_t used, uint32_t next) {
+    r->feedback.page_found = 1;
+    r->feedback.page_next = next;
+    snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
+}
+
+/* Binary mail uses the mail switch. Personal transfers do not require the vault. */
+static int request_feature_enabled(const BoardRequest *q) {
+    if (q->op == 'm' || q->op == BOARD_MAIL_TRANSFER ||
+        (q->op == '@' && q->action == BOARD_BINARY_MAIL)) {
+        return board_feature_enabled("mail");
+    }
+    if (q->op == '&') {
+        return board_feature_enabled("chat");
+    }
+    if (q->op == '@' && q->action == BOARD_BINARY_PERSONAL) {
+        return 1;
+    }
+    return !strchr("@Y$^", q->op) || board_feature_enabled("vault");
+}
+
+static int request_available(const BoardRequest *q, BoardResult *r) {
+    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
+        fail_request(r, "ERR board policy storage\r\n");
+        return 0;
+    }
+    if (extras_broken() || profile_store_broken()) {
+        fail_request(r, "ERR extras storage\r\n");
+        return 0;
+    }
+    if (members_broken()) {
+        fail_request(r, "ERR member storage unavailable\r\n");
+        return 0;
+    }
+    if (!request_feature_enabled(q)) {
+        fail_request(r, "ERR feature disabled\r\n");
+        return 0;
+    }
+    return 1;
+}
+
+static void remove_member(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChange change;
+    MemberOutcome result = member_core_remove(&actor, q->number, (unsigned)q->action, &change);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    r->account_user = change.user;
+    r->account_epoch = change.epoch;
+    r->member_display = MEMBER_DISPLAY_REMOVED;
+    r->member_removal = (unsigned)q->action;
+    snprintf(r->text, sizeof(r->text), "MEMBER REMOVED %u KIND %d\r\n", change.user, q->action);
+}
+
+static void send_sysop_mail(const BoardRequest *q, BoardResult *r) {
+    MailActor actor = {q->user, q->user_epoch};
+    MailDelivery delivery;
+    MailOutcome result = mail_core_sysop_send(&actor, q->title, q->body, &delivery);
+    if (result != MAIL_CORE_OK) {
+        if (result == MAIL_CORE_STORAGE || result == MAIL_CORE_UNAVAILABLE) {
+            fail_request(r, "ERR mail storage or limit\r\n");
+        } else {
+            mail_result(q, result, r);
+        }
+        return;
+    }
+    r->service_action = 'M';
+    r->mail_delivery = delivery.recipient;
+    r->mail_id = delivery.id;
+    snprintf(r->text, sizeof(r->text), "SYSOP MAIL SENT %u\r\n", delivery.id);
+}
+
+static void list_applications(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberPage page;
+    MemberOutcome outcome = member_core_applications(&actor, q->cursor, &page);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    OPERATION_PAGE(r, MEMBERS, members, page);
+    r->member_display = MEMBER_DISPLAY_APPLICATIONS;
+    size_t used = (size_t)snprintf(r->text, sizeof(r->text), "APPLICATIONS\r\n");
+    for (unsigned i = 0; i < page.count; i++) {
+        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "APPLICATION %u %s\r\n",
+                                 page.rows[i].id, page.rows[i].name);
+    }
+    end_listing(r, used, page.next);
+}
+
+static void execute_rights(const BoardRequest *q, BoardResult *r) {
+    uint32_t target = q->number ? q->number : q->user;
+    if (!q->action) {
+        MemberActor actor = {q->user, q->user_epoch};
+        MemberRights rights;
+        MemberOutcome outcome = member_core_rights(&actor, target, &rights);
+        if (outcome != MEMBER_CORE_OK) {
+            member_result(outcome, r);
+            return;
+        }
+        member_rights_result(r, &rights);
+        return;
+    }
+    if (q->action == 'P') {
+        list_applications(q, r);
+        return;
+    }
+    if (q->action == 'A' || q->action == 'L' || q->action == 'G' || q->action == 'D') {
+        MemberActor actor = {q->user, q->user_epoch};
+        MemberChange change;
+        MemberOutcome outcome;
+        if (q->action == 'A') {
+            outcome = member_core_approve(&actor, target, &change);
+        } else if (q->action == 'L') {
+            outcome = member_core_level(&actor, target, q->cursor, &change);
+        } else {
+            outcome =
+                member_core_group(&actor, q->board, target, q->cursor, q->action == 'G', &change);
+        }
+        if (outcome != MEMBER_CORE_OK) {
+            member_result(outcome, r);
+            return;
+        }
+        r->account_user = change.user;
+        r->account_epoch = change.epoch;
+    } else {
+        if (!members_name(q->user)) {
+            fail_request(r, "ERR login required\r\n");
+            return;
+        }
+        if (!moderation_admin(q->user)) {
+            fail_request(r, "ERR admin required\r\n");
+            return;
+        }
+        if (!members_active(target)) {
+            fail_request(r, "ERR no member\r\n");
+            return;
+        }
+    }
+    MemberRights rights = {.user = target,
+                           .level = members_level(target),
+                           .state = members_pending(target)        ? MEMBER_STATE_PENDING
+                                    : moderation_suspended(target) ? MEMBER_STATE_SUSPENDED
+                                                                   : MEMBER_STATE_ACTIVE};
+    for (unsigned i = 0; i < sizeof(rights.groups); i++) {
+        rights.groups[i] = members_in_group(target, i + 1) != 0;
+    }
+    member_rights_result(r, &rights);
+}
+
+static void report_role(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberRole role;
+    MemberOutcome result = member_core_role(&actor, &role);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    r->feedback.reported_role = role;
+    snprintf(r->text, sizeof(r->text), "ROLE %s\r\n",
+             role == MEMBER_ROLE_ADMIN    ? "admin"
+             : role == MEMBER_ROLE_MEMBER ? "member"
+                                          : "guest");
+}
+
+/* These services have their own checks. A rejected request is still handled
+ * and must never fall through to the board operations below. */
+static int dispatch_service(const BoardRequest *q, BoardResult *r) {
+    switch (q->op) {
+    case '}':
+        advanced_execute(q, r);
+        break;
+    case BOARD_WWIV:
+        wwiv_execute(q, r);
+        break;
+    case BOARD_ERIKA:
+        erika_execute(q, r);
+        break;
+    case BOARD_NOTE_VIEW:
+        note_view(q, r);
+        break;
+    case BOARD_VS:
+        vs_operation(q, r);
+        break;
+    case BOARD_NET_COCK:
+        net_cock_operation(q, r);
+        break;
+    case BOARD_WANI:
+        wani_configure(q, r);
+        break;
+    case BOARD_CONFERENCE:
+        conference_execute(q, r);
+        break;
+    case BOARD_LINK:
+        link_execute(q, r);
+        break;
+    case BOARD_MEMBER_LIFECYCLE:
+        remove_member(q, r);
+        break;
+    case '(':
+        board_features(q, r);
+        break;
+    case '?':
+        if (q->action != 'M') {
+            return 0;
+        }
+        send_sysop_mail(q, r);
+        break;
+    case '!':
+        activity_execute(q, r);
+        break;
+    case '%':
+        execute_rights(q, r);
+        break;
+    case 'z':
+        report_role(q, r);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static void execute_mail_request(const BoardRequest *q, BoardResult *r) {
+    if (!members_name(q->user)) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    if (q->op == BOARD_MAIL_TRANSFER) {
+        mail_transfer_execute(q, r);
+    } else {
+        mail_execute(q, r);
+    }
+}
+
+static void kick_chat_member(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChatKick removal;
+    MemberOutcome result = member_core_chat_kick(&actor, q->body, &removal);
+    if (result != MEMBER_CORE_OK) {
+        r->chat_action = '!';
+        if (result == MEMBER_CORE_NOT_FOUND) {
+            fail_request(r, "ERR member not found\r\n");
+        } else {
+            member_result(result, r);
+        }
+        return;
+    }
+    r->chat_action = 'K';
+    r->chat_kick_user = removal.user;
+    strcpy(r->chat_login, removal.name);
+    strcpy(r->text, removal.name);
+}
+
+static void execute_chat_request(const BoardRequest *q, BoardResult *r) {
+    Principal p = {0};
+    IdentityProvider identity = identity_legacy_provider();
+    if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    if (q->action == 'K') {
+        kick_chat_member(q, r);
+        return;
+    }
+    ChatPreferenceAction action = CHAT_PREF_QUERY;
+    const char *login = NULL;
+    if (q->action == 'p') {
+        if (q->number > CHAT_PREF_UNMUTE) {
+            fail_request(r, "ERR command\r\n");
+            return;
+        }
+        action = (ChatPreferenceAction)q->number;
+        if (action == CHAT_PREF_MUTE || action == CHAT_PREF_UNMUTE) {
+            login = q->body;
+        }
+    } else if (q->action == 'P') {
+        if (!strcmp(q->body, "/MUTES")) {
+            action = CHAT_PREF_QUERY;
+        } else if (!strcmp(q->body, "/TALK ON")) {
+            action = CHAT_PREF_RECEIVE_ON;
+        } else if (!strcmp(q->body, "/TALK OFF")) {
+            action = CHAT_PREF_RECEIVE_OFF;
+        } else if (!strncmp(q->body, "/MUTE ", 6)) {
+            action = CHAT_PREF_MUTE;
+            login = q->body + 6;
+        } else if (!strncmp(q->body, "/UNMUTE ", 8)) {
+            action = CHAT_PREF_UNMUTE;
+            login = q->body + 8;
+        } else {
+            r->chat_action = 'E';
+            return;
+        }
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome result =
+        member_core_chat_preferences(&actor, action, login, &r->chat_preferences);
+    if (result != MEMBER_CORE_OK) {
+        if (result == MEMBER_CORE_INVALID && q->action != 'p') {
+            r->chat_action = 'E';
+        } else {
+            member_result(result, r);
+        }
+        return;
+    }
+    r->chat_user = q->user;
+    r->chat_action = q->action;
+    r->chat_target = q->chat_target;
+    r->chat_generation = q->chat_generation;
+    snprintf(r->chat_login, sizeof(r->chat_login), "%s", members_name(q->user));
+    const char *name = profile_value(q->user, 0);
+    snprintf(r->chat_name, sizeof(r->chat_name), "%s", *name ? name : r->chat_login);
+    snprintf(r->text, sizeof(r->text), "%s", q->body);
+}
+
+static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
+    Principal p = {0};
+    IdentityProvider identity = identity_legacy_provider();
+    if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    memcpy(p.vault_grants, q->vault_grants, sizeof(p.vault_grants));
+    if (q->op == '@') {
+        r->binary_enter = 1;
+        return;
+    }
+    BoardRequest copy = *q;
+    if (q->op == 'Y' && (q->action == VAULT_CMD_OWNER || q->action == VAULT_CMD_BOARDSIGOP)) {
+        Principal target = {0};
+        if (q->cursor &&
+            !identity.resolve(identity.context, q->cursor, moderation_epoch(q->cursor), &target)) {
+            fail_request(r, "ERR no member\r\n");
+            return;
+        }
+        if (q->action == VAULT_CMD_OWNER) {
+            if (!q->cursor) {
+                fail_request(r, "ERR no member\r\n");
+                return;
+            }
+            strcpy(copy.body, target.subject);
+        } else {
+            snprintf(copy.body, sizeof(copy.body), "%s|%s", q->title, target.subject);
+        }
+    }
+    if (vault_worker_submit(&copy, &p)) {
+        r->deferred = 1;
+    } else {
+        fail_request(r, "ERR vault busy\r\n");
+    }
+}
+
+static void move_member_group(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberGroupMove change;
+    MemberOutcome outcome = member_core_group_move(&actor, q->number, q->cursor, &change);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    for (uint32_t u = 1; u <= change.through; u++) {
+        if (members_name(u)) {
+            vault_worker_account(u, moderation_epoch(u));
+        }
+    }
+    r->all_accounts_changed = 1;
+    r->password_changed = 1;
+    r->account_epoch = change.actor_epoch;
+    strcpy(r->text, "GROUP MOVED\r\n");
+}
+
+static void edit_member_profile(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome result = member_core_profile_admin_set(&actor, q->cursor, q->number, q->body);
+    if (result == MEMBER_CORE_OK) {
+        r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE, q->cursor, 0};
+        strcpy(r->text, "PROFILE SAVED\r\n");
+    } else {
+        member_result(result == MEMBER_CORE_EXTRAS_STORAGE ? MEMBER_CORE_PROFILE_EDIT : result, r);
+    }
+}
+
+static void execute_profile(const BoardRequest *q, BoardResult *r) {
+    if (!q->user) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    if (q->action == 'G') {
+        move_member_group(q, r);
+        return;
+    }
+    if (q->action == 'A') {
+        edit_member_profile(q, r);
+        return;
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    if (q->action == 'I' || q->action == 'E') {
+        MemberDocument kind =
+            q->action == 'I' && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
+        MemberOutcome result =
+            member_core_document_get(&actor, kind, r->draft_body, sizeof(r->draft_body));
+        if (result != MEMBER_CORE_OK) {
+            member_result(result, r);
+            return;
+        }
+        r->service_action = q->action == 'I' ? '8' : '9';
+        r->service_number = q->number;
+        if (q->action == 'I') {
+            strcpy(r->text, "DOCUMENT EDIT\r\n");
+        }
+        return;
+    }
+    MemberOutcome result =
+        q->action == 'V' ? member_core_profile_visibility(&actor, q->number, q->cursor)
+        : (q->action == 'B' || q->action == 'C')
+            ? member_core_document_save(
+                  &actor, q->action == 'B' ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER, q->body)
+            : member_core_profile_set(&actor, q->number, q->body);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    if (q->action == 'V') {
+        r->board_refresh = 1;
+    }
+    if (q->action == 'B' || q->action == 'C') {
+        r->service_action = '0';
+        r->service_number = q->scope ? 0 : 1;
+    }
+    strcpy(r->text, "PROFILE SAVED\r\n");
+}
+
+static void execute_draft(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleDraftView draft = {0};
+    uint32_t revision = 0;
+    ArticleOutcome result;
+    if (q->op == 'd') {
+        result = article_draft_status(&actor, &revision);
+    } else if (q->op == 'X') {
+        result = article_draft_remove(&actor, q->cursor, &revision);
+    } else if (q->op == 'w') {
+        result = article_draft_save(&actor, q->board, q->number, q->title, q->body, q->cursor,
+                                    &revision);
+    } else {
+        result = article_draft_resume(&actor, &draft, r->draft_body, sizeof(r->draft_body));
+    }
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+        return;
+    }
+    if (q->op == 'X') {
+        strcpy(r->text, "DRAFT REMOVED\r\n");
+    } else if (q->op == 'w') {
+        r->draft_revision = revision;
+        snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
+    } else if (q->op == 'd') {
+        r->draft_revision = revision;
+        if (revision) {
+            snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
+        } else {
+            strcpy(r->text, "DRAFT NONE\r\n");
+        }
+    } else if (!draft.revision) {
+        strcpy(r->text, "DRAFT NONE\r\n");
+    } else {
+        r->draft_loaded = 1;
+        r->draft_revision = draft.revision;
+        r->draft_parent = draft.parent;
+        r->board = draft.board;
+        r->editing = 1;
+        strcpy(r->draft_title, draft.title);
+        strcpy(r->text, "DRAFT RESUMED\r\n");
+    }
+}
+
+static void save_charset(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    r->saved_charset = q->charset;
+    strcpy(r->text,
+           q->charset == CHARSET_UNSET ? "CHARSET SAVED DEFAULT\r\n" : "CHARSET SAVED\r\n");
+}
+
+static void save_theme(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome outcome = member_core_theme_save(&actor, q->display_theme);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    r->saved_theme = q->display_theme;
+    strcpy(r->text, r->saved_theme == DISPLAY_THEME_UNSET ? "THEME RESET\r\n" : "THEME SAVED\r\n");
+}
+
+static void save_language(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    r->feedback.display_language_reply = 1;
+    MemberOutcome outcome = member_core_language_save(&actor, q->title);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    snprintf(r->display_language, sizeof(r->display_language), "%.*s",
+             (int)sizeof(r->display_language) - 1, q->title);
+    snprintf(r->text, sizeof(r->text), "LANG SAVED %s\r\n", q->title);
+}
+
+static void execute_ui_preference(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome outcome;
+    outcome = q->number == 4 ? member_core_ui_save(&actor, q->title)
+                             : member_core_ui_get(&actor, r->ui_profile);
+    if (outcome != MEMBER_CORE_OK) {
+        member_result(outcome, r);
+        return;
+    }
+    if (q->number == 4) {
+        strcpy(r->ui_profile, q->title);
+        r->feedback.ui_profile_saved = 1;
+    }
+    snprintf(r->text, sizeof(r->text), "UI PREF %s %s\r\n", q->number == 4 ? "SAVED" : "STORED",
+             *r->ui_profile ? r->ui_profile : "DEFAULT");
+}
+
+static void execute_member_preferences(const BoardRequest *q, BoardResult *r) {
+    if (!q->user) {
+        fail_request(r, "ERR login required\r\n");
+        return;
+    }
+    if (q->number > 2 || (q->number == 1 && (q->cursor > 1 || q->title[0] < '0' ||
+                                             q->title[0] > '1' || q->title[1]))) {
+        fail_request(r, "ERR preferences\r\n");
+        return;
+    }
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberPreferences preferences;
+    MemberOutcome result;
+    if (q->number == 1) {
+        MemberPreferences input = {0,        (int)q->cursor,   q->title[0] - '0',
+                                   q->scope, q->audit_article, q->audit_actor,
+                                   q->ui_aux};
+        result = member_core_save_preferences(&actor, &input, &preferences);
+    } else {
+        result = member_core_preferences(&actor, &preferences);
+    }
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    OPERATION_PAGE(r, PREFERENCES, preferences, preferences);
+    if (!preferences.present) {
+        strcpy(r->text, "PREFS NONE\r\n");
+        return;
+    }
+    if (q->number == 2) {
+        MemberMenuMode menu_mode;
+        result = member_core_menu_get(&actor, &menu_mode);
+        if (result != MEMBER_CORE_OK) {
+            member_result(result, r);
+            return;
+        }
+        r->preferences = 1;
+        r->menu_mode = (int)menu_mode;
+        r->language = preferences.language;
+        r->pager = preferences.pager;
+        r->editor_preference = preferences.editor;
+        r->columns = preferences.columns;
+        r->rows = preferences.rows;
+        r->ui_aux = preferences.aux;
+    }
+    r->feedback.preferences_saved = q->number == 1;
+    snprintf(r->text, sizeof(r->text), "PREFS %s %s %s\r\n",
+             q->number == 1   ? "SAVED"
+             : q->number == 2 ? "LOADED"
+                              : "STORED",
+             preferences.language ? "en" : "ja", preferences.pager ? "ON" : "OFF");
+}
+
+static void execute_preferences(const BoardRequest *q, BoardResult *r) {
+    if (r->feedback.display_theme_reply) {
+        save_theme(q, r);
+    } else if (q->number == 5) {
+        save_language(q, r);
+    } else if (q->number == 3 || q->number == 4) {
+        execute_ui_preference(q, r);
+    } else {
+        execute_member_preferences(q, r);
+    }
+}
+
+static void reset_member_password(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChange change;
+    if (!q->action) {
+        MemberOutcome result = member_core_reset_check(&actor, q->number);
+        if (result != MEMBER_CORE_OK) {
+            member_result(result, r);
+            return;
+        }
+        r->service_action = 'p';
+        r->service_number = q->number;
+        strcpy(r->text, "NEW PASSWORD\r\n");
+        return;
+    }
+    MemberOutcome result = member_core_reset_password(&actor, q->number, q->new_password, &change);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    r->account_user = change.user;
+    r->account_epoch = change.epoch;
+    snprintf(r->text, sizeof(r->text), "PASSWORD RESET %u\r\n", change.user);
+}
+
+static void change_member_password(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChange change;
+    MemberOutcome result = member_core_password(&actor, q->password, q->new_password, &change);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    r->password_changed = 1;
+    r->account_user = change.user;
+    r->account_epoch = change.epoch;
+    strcpy(r->text, "PASSWORD CHANGED\r\n");
+}
+
+static void list_article_audit(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleAuditPage page;
+    ArticleOutcome result = article_audit(&actor, q->board, q->number, q->audit_article,
+                                          q->audit_actor, q->title, &page);
+    if (result != ARTICLE_OK) {
+        if (result == ARTICLE_INVALID_QUERY) {
+            fail_request(r, "ERR audit filter\r\n");
+        } else if (result == ARTICLE_INVALID_CURSOR) {
+            fail_request(r, "ERR audit cursor\r\n");
+        } else if (result == ARTICLE_ADMIN_REQUIRED) {
+            fail_request(r, "ERR admin required\r\n");
+        } else {
+            post_result(result, r);
+        }
+        return;
+    }
+    OPERATION_PAGE(r, ARTICLE_AUDIT, article_audit, page);
+    size_t pos =
+        (size_t)(page.article || page.actor
+                     ? snprintf(r->text, sizeof(r->text), "AUDIT %u ARTICLE %u ACTORID %u\r\n",
+                                page.start, page.article, page.actor)
+                     : snprintf(r->text, sizeof(r->text), "AUDIT %u\r\n", page.start));
+    for (unsigned i = 0; i < page.count; i++) {
+        const ArticleAuditRow *row = &page.rows[i];
+        char date[32] = "unknown";
+        time_t stamp = (time_t)row->time;
+        struct tm *tm = row->time ? localtime(&stamp) : NULL;
+        if (tm) {
+            strftime(date, sizeof(date), date_pattern(), tm);
+        }
+        const char *actions[] = {"HIDE",   "RESTORE",   "WITHDRAW", "RETITLE",
+                                 "AUTHOR", "CHAT_KICK", "SUSPEND",  "RESUME"};
+        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
+                                "EVENT %u %s %u %s %s %u %u\r\n", row->sequence, date, row->actor,
+                                row->actor_name, actions[row->action], row->target, row->board);
+    }
+    end_listing(r, pos, page.next);
+}
+
+static void list_members(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome result;
+    if (q->op == 't') {
+        MemberSummary member;
+        result = member_core_get(&actor, q->number, &member);
+        if (result != MEMBER_CORE_OK) {
+            member_result(result, r);
+            return;
+        }
+        OPERATION_PAGE(r, MEMBER_DETAIL, member, member);
+        snprintf(r->text, sizeof(r->text), "MEMBER %u %s %s\r\n", member.id, member.name,
+                 member_state_text(member.state));
+        return;
+    }
+    MemberPage page;
+    result = member_core_list(&actor, q->number, &page);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    OPERATION_PAGE(r, MEMBERS, members, page);
+    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "MEMBERS\r\n");
+    for (unsigned i = 0; i < page.count; i++) {
+        const MemberSummary *member = &page.rows[i];
+        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "MEMBER %u %s %s\r\n",
+                                member->id, member->name, member_state_text(member->state));
+    }
+    end_listing(r, pos, page.next);
+}
+
+static void set_member_suspension(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChange change;
+    MemberOutcome result = member_core_suspend(&actor, q->number, q->op == 'x', &change);
+    if (result != MEMBER_CORE_OK) {
+        member_result(result, r);
+        return;
+    }
+    r->account_user = change.user;
+    r->account_epoch = change.epoch;
+    r->member_display = q->op == 'x' ? MEMBER_DISPLAY_SUSPENDED : MEMBER_DISPLAY_RESUMED;
+    snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'x' ? "SUSPENDED" : "RESUMED",
+             change.user);
+}
+
+static void board_list_error(ArticleOutcome result, BoardResult *r) {
+    switch (result) {
+    case ARTICLE_LOGIN_REQUIRED:
+        fail_request(r, "ERR login required\r\n");
+        break;
+    case ARTICLE_REVOKED:
+        r->revoked = 1;
+        fail_request(r, "ERR session revoked\r\n");
+        break;
+    case ARTICLE_BOARD_DENIED:
+        fail_request(r, "ERR board unavailable\r\n");
+        break;
+    case ARTICLE_MEMBER_STORAGE:
+        fail_request(r, "ERR member storage unavailable\r\n");
+        break;
+    case ARTICLE_MODERATION_STORAGE:
+        fail_request(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case ARTICLE_POLICY_STORAGE:
+        fail_request(r, "ERR board policy storage\r\n");
+        break;
+    case ARTICLE_EXTRAS_STORAGE:
+        fail_request(r, "ERR extras storage\r\n");
+        break;
+    case ARTICLE_READ_STATE_STORAGE:
+        fail_request(r, "ERR read-state storage\r\n");
+        break;
+    default:
+        fail_request(r, "ERR article storage\r\n");
+        break;
+    }
+}
+
+static void list_boards(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleBoardsPage page;
+    ArticleBoardRow next;
+    ArticleOutcome result = q->op == 'J'
+                                ? article_next_board(&actor, q->board, &next)
+                                : article_boards(&actor, q->number, q->action == 'C', &page);
+    if (result != ARTICLE_OK) {
+        board_list_error(result, r);
+        return;
+    }
+    if (q->op == 'J') {
+        if (!next.id) {
+            strcpy(r->text, "NEXTBOARD NONE\r\n");
+            return;
+        }
+        r->board = next.id;
+        snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", next.id, next.title);
+        return;
+    }
+    if (q->action == 'T') {
+        for (unsigned i = 0; i < page.count; i++) {
+            page.rows[i].parent = 0;
+            page.rows[i].depth = 0;
+        }
+    }
+    OPERATION_PAGE(r, BOARDS, boards, page);
+    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "BOARDS\r\n");
+    for (unsigned i = 0; i < page.count; i++) {
+        const ArticleBoardRow *row = &page.rows[i];
+        unsigned depth = row->depth;
+        unsigned indent = depth > 12 ? 24 : depth * 2;
+        char count[16];
+        if (row->unread_known) {
+            snprintf(count, sizeof(count), "%u", row->unread);
+        } else {
+            strcpy(count, "-");
+        }
+        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
+                                "%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
+                                (int)indent, "", row->id, row->parent, depth,
+                                row->writable ? "yes" : "no", count, row->title);
+    }
+    end_listing(r, pos, page.next);
+}
+
+static void enter_board(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleBoardEntry entry;
+    ArticleOutcome result = article_enter_board(&actor, q->number, &entry);
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+        return;
+    }
+    if (entry.password_board && q->action == 't') {
+        fail_request(r, "ERR try later\r\n");
+    } else if (entry.password_board) {
+        r->service_action = '1';
+        r->service_number = entry.id;
+        r->board_grant = entry.password_board;
+        strcpy(r->text, "BOARD PASSWORD\r\n");
+    } else {
+        r->board = entry.id;
+        r->board_has_children = entry.has_children;
+        if (entry.menu) {
+            r->service_action = '7';
+        }
+        if (q->structured) {
+            snprintf(r->service_text, sizeof(r->service_text), "%s", entry.title);
+        }
+        snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", entry.id, entry.title);
+    }
+}
+
+static void execute_post(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    const char *body = q->op == 'P' ? body_with_signature(q, r) : q->body;
+    if (!body) {
+        return;
+    }
+    ArticleOutcome result = q->op == 'e' ? article_prepare_post(&actor, q->board, q->number)
+                                         : article_post(&actor, q->board, q->number, q->username,
+                                                        q->title, body, &r->selected);
+    if (result != ARTICLE_OK) {
+        post_result(result, r);
+        return;
+    }
+    if (q->op == 'P') {
+        if (q->action == 'b') {
+            r->board = q->board;
+        }
+        r->feedback.article_access = 'P';
+        r->feedback.article_access_id = r->selected;
+        snprintf(r->text, sizeof(r->text), "SAVED %u\r\n", r->selected);
+    } else if (q->action == '?') {
+        r->service_action = 'E';
+        r->service_number = q->number ? 2 : 1;
+    } else {
+        r->editing = 1;
+        strcpy(r->text, "EDIT end with . or /CANCEL\r\n");
+    }
+}
+
+static void moderate_article(const BoardRequest *q, BoardResult *r) {
+    if (!on_board(q->number, q->board)) {
+        fail_request(r, "ERR no article\r\n");
+        return;
+    }
+    if (q->op == 'i') {
+        display_article(q, q->number, r, 1);
+        return;
+    }
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome result = q->op == 'h' ? article_hide(&actor, q->board, q->number)
+                                         : article_restore(&actor, q->board, q->number);
+    switch (result) {
+    case ARTICLE_OK:
+        snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'h' ? "HIDDEN SAVED" : "RESTORED",
+                 q->number);
+        break;
+    case ARTICLE_LOGIN_REQUIRED:
+        fail_request(r, "ERR login required\r\n");
+        break;
+    case ARTICLE_REVOKED:
+        r->revoked = 1;
+        fail_request(r, "ERR session revoked\r\n");
+        break;
+    case ARTICLE_ADMIN_REQUIRED:
+        fail_request(r, "ERR admin required\r\n");
+        break;
+    case ARTICLE_MEMBER_STORAGE:
+        fail_request(r, "ERR member storage unavailable\r\n");
+        break;
+    case ARTICLE_MODERATION_STORAGE:
+        fail_request(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case ARTICLE_POLICY_STORAGE:
+        fail_request(r, "ERR board policy storage\r\n");
+        break;
+    case ARTICLE_EXTRAS_STORAGE:
+        fail_request(r, "ERR extras storage\r\n");
+        break;
+    case ARTICLE_NOT_FOUND:
+        fail_request(r, "ERR no article\r\n");
+        break;
+    case ARTICLE_WITHDRAWN_TARGET:
+        fail_request(r, "ERR article withdrawn\r\n");
+        break;
+    default:
+        fail_request(r, "ERR moderation storage uncertain\r\n");
+        break;
+    }
+}
+
+static void navigate_article(const BoardRequest *q, BoardResult *r) {
+    if (!q->number || q->number > article_count) {
+        fail_request(r, "ERR no current article\r\n");
+        return;
+    }
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleSummary target;
+    ArticleDirection direction = q->op == 'U'   ? ARTICLE_PARENT
+                                 : q->op == 'C' ? ARTICLE_CHILD
+                                 : q->op == 'N' ? ARTICLE_NEXT
+                                                : ARTICLE_PREVIOUS;
+    ArticleOutcome result = q->scope && (direction == ARTICLE_NEXT || direction == ARTICLE_PREVIOUS)
+                                ? article_flat_neighbour(&actor, q->board, q->number,
+                                                         direction == ARTICLE_PREVIOUS, &target)
+                                : article_navigate(&actor, q->board, q->number, direction, &target);
+    if (result != ARTICLE_OK) {
+        switch (result) {
+        case ARTICLE_REVOKED:
+            r->revoked = 1;
+            fail_request(r, "ERR session revoked\r\n");
+            break;
+        case ARTICLE_BOARD_DENIED:
+            fail_request(r, "ERR board unavailable\r\n");
+            break;
+        case ARTICLE_NOT_FOUND:
+            fail_request(r, "ERR no article\r\n");
+            break;
+        case ARTICLE_MEMBER_STORAGE:
+            fail_request(r, "ERR member storage unavailable\r\n");
+            break;
+        case ARTICLE_MODERATION_STORAGE:
+            fail_request(r, "ERR moderation storage unavailable\r\n");
+            break;
+        case ARTICLE_POLICY_STORAGE:
+            fail_request(r, "ERR board policy storage\r\n");
+            break;
+        case ARTICLE_EXTRAS_STORAGE:
+            fail_request(r, "ERR extras storage\r\n");
+            break;
+        default:
+            fail_request(r, "ERR article storage\r\n");
+            break;
+        }
+        return;
+    }
+    if (!target.id) {
+        fail_request(r, "ERR no neighbour\r\n");
+        return;
+    }
+    display_article(q, target.id, r, 0);
+}
+
+static void dispatch_article(const BoardRequest *q, BoardResult *r) {
+    if (!catalog_read(q->board, q->user)) {
+        fail_request(r, "ERR board unavailable\r\n");
+        return;
+    }
+    if (q->op == 'f') {
+        display_article_page(q, r, 1);
+        return;
+    }
+    if (q->op == 'P' || q->op == 'e') {
+        execute_post(q, r);
+        return;
+    }
+    if (q->number && strchr("RUCNBTsunvhri", q->op) && !on_board(q->number, q->board)) {
+        fail_request(r, "ERR no article\r\n");
+        return;
+    }
+    if (strchr("hri", q->op)) {
+        moderate_article(q, r);
+        return;
+    }
+    if (q->number && strchr("su", q->op) && unavailable(q->number)) {
+        fail_request(r, "ERR article hidden\r\n");
+        return;
+    }
+    if (q->op == 's' || q->op == 'u' || q->op == 'v' || q->op == 'n') {
+        article_read_state(q, r);
+        return;
+    }
+    if (q->op == 'R') {
+        if (q->number == 0 || q->number > article_count) {
+            fail_request(r, "ERR no article\r\n");
+            return;
+        }
+        display_article(q, q->number, r, 0);
+    } else if (q->op == 'U' || q->op == 'C' || q->op == 'N' || q->op == 'B') {
+        navigate_article(q, r);
+    } else if (q->op == 'T') {
+        display_article_tree(q, r);
+    } else if (q->op == 'O') {
+        display_article_notes(q, r);
+    } else {
+        display_article_page(q, r, 0);
+    }
+}
+
+static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
+    switch (q->op) {
+    case BOARD_MAIL_TRANSFER:
+    case 'm':
+        execute_mail_request(q, r);
+        return;
+    case '&':
+        execute_chat_request(q, r);
+        return;
+    case '@':
+    case 'Y':
+    case '$':
+    case '^':
+        execute_vault_request(q, r);
+        return;
+    case ')':
+        execute_profile(q, r);
+        return;
+    case 'Z':
+        extra_execute(q, r);
+        return;
+    case 'd':
+    case 'w':
+    case 'o':
+    case 'X':
+        execute_draft(q, r);
+        return;
+    case BOARD_SAVE_CHARSET:
+        save_charset(q, r);
+        return;
+    case 'V':
+        execute_preferences(q, r);
+        return;
+    case '~':
+        reset_member_password(q, r);
+        return;
+    case 'k':
+        change_member_password(q, r);
+        return;
+    case 'A':
+        list_article_audit(q, r);
+        return;
+    case 'l':
+    case 't':
+        list_members(q, r);
+        return;
+    case 'x':
+    case 'y':
+        set_member_suspension(q, r);
+        return;
+    case 'b':
+    case 'J':
+        list_boards(q, r);
+        return;
+    case 'j':
+        enter_board(q, r);
+        return;
+    default:
+        dispatch_article(q, r);
+    }
+}
+
 static void execute(const BoardRequest *q, BoardResult *r) {
     memset(r, 0, sizeof(*r));
     r->structured = q->structured;
@@ -2339,47 +3412,8 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     r->feedback.charset_reply = q->op == BOARD_SAVE_CHARSET;
     r->feedback.display_theme_reply = q->op == 'V' && q->number == BOARD_PREF_SAVE_THEME;
     policy_context(q->board_grants);
-    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-        return;
-    }
-    r->deferred = 0;
-    r->binary_enter = 0;
-    r->binary_size = 0;
-    r->ui_profile[0] = 0;
-    r->display_language[0] = 0;
-    r->selected = 0;
-    r->auth = 0;
-    r->board = 0;
-    r->editing = 0;
-    r->user_epoch = 0;
-    r->account_user = 0;
-    r->account_epoch = 0;
-    r->revoked = 0;
-    r->password_changed = 0;
-    r->preferences = 0;
-    r->language = 0;
-    r->pager = 0;
-    r->draft_loaded = 0;
-    r->draft_revision = 0;
-    r->draft_parent = 0;
-    if (extras_broken() || profile_store_broken()) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-        return;
-    }
-    if (members_broken()) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-        return;
-    }
-    if (((q->op == 'm' || q->op == BOARD_MAIL_TRANSFER ||
-          (q->op == '@' && q->action == BOARD_BINARY_MAIL)) &&
-         !board_feature_enabled("mail")) ||
-        (q->op == '&' && !board_feature_enabled("chat")) ||
-        (strchr("@Y$^", q->op) &&
-         !(q->op == '@' &&
-           (q->action == BOARD_BINARY_MAIL || q->action == BOARD_BINARY_PERSONAL)) &&
-         !board_feature_enabled("vault"))) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR feature disabled\r\n"));
+    /* Reply routing is required even when storage or session validation fails. */
+    if (!request_available(q, r)) {
         return;
     }
     if (q->op == 'a' || q->op == 'g' || q->op == BOARD_SSH_KEY) {
@@ -2388,920 +3422,23 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     }
     if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
         r->revoked = 1;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
+        fail_request(r, "ERR session revoked\r\n");
         return;
     }
-    if (q->op == '}') {
-        advanced_execute(q, r);
-        return;
-    }
-    if (q->op == BOARD_WWIV) {
-        wwiv_execute(q, r);
-        return;
-    }
-    if (q->op == BOARD_ERIKA) {
-        erika_execute(q, r);
-        return;
-    }
-    if (q->op == BOARD_NOTE_VIEW) {
-        note_view(q, r);
-        return;
-    }
-    if (q->op == BOARD_VS) {
-        vs_operation(q, r);
-        return;
-    }
-    if (q->op == BOARD_NET_COCK) {
-        net_cock_operation(q, r);
-        return;
-    }
-    if (q->op == BOARD_WANI) {
-        wani_configure(q, r);
-        return;
-    }
-    if (q->op == BOARD_CONFERENCE) {
-        conference_execute(q, r);
-        return;
-    }
-    if (q->op == BOARD_LINK) {
-        link_execute(q, r);
-        return;
-    }
-    if (q->op == BOARD_MEMBER_LIFECYCLE) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberChange change;
-        MemberOutcome result = member_core_remove(&actor, q->number, (unsigned)q->action, &change);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        r->account_user = change.user;
-        r->account_epoch = change.epoch;
-        r->member_display = MEMBER_DISPLAY_REMOVED;
-        r->member_removal = (unsigned)q->action;
-        snprintf(r->text, sizeof(r->text), "MEMBER REMOVED %u KIND %d\r\n", change.user, q->action);
-        return;
-    }
-    if (q->op == '(') {
-        board_features(q, r);
-        return;
-    }
-    if (q->op == '?' && q->action == 'M') {
-        MailActor actor = {q->user, q->user_epoch};
-        MailDelivery delivery;
-        MailOutcome result = mail_core_sysop_send(&actor, q->title, q->body, &delivery);
-        if (result != MAIL_CORE_OK) {
-            if (result == MAIL_CORE_STORAGE || result == MAIL_CORE_UNAVAILABLE)
-                (r->feedback.failed = 1, strcpy(r->text, "ERR mail storage or limit\r\n"));
-            else
-                mail_result(q, result, r);
-            return;
-        }
-        r->service_action = 'M';
-        r->mail_delivery = delivery.recipient;
-        r->mail_id = delivery.id;
-        snprintf(r->text, sizeof(r->text), "SYSOP MAIL SENT %u\r\n", delivery.id);
-        return;
-    }
-    if (q->op == '!') {
-        activity_execute(q, r);
-        return;
-    }
-    if (q->op == '%') {
-        uint32_t target = q->number ? q->number : q->user;
-        if (!q->action) {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberRights rights;
-            MemberOutcome outcome = member_core_rights(&actor, target, &rights);
-            if (outcome != MEMBER_CORE_OK) {
-                member_result(outcome, r);
-                return;
-            }
-            member_rights_result(r, &rights);
-            return;
-        }
-        if (q->action == 'P') {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberPage page;
-            MemberOutcome outcome = member_core_applications(&actor, q->cursor, &page);
-            if (outcome != MEMBER_CORE_OK) {
-                member_result(outcome, r);
-                return;
-            }
-            OPERATION_PAGE(r, MEMBERS, members, page);
-            r->member_display = MEMBER_DISPLAY_APPLICATIONS;
-            size_t used = (size_t)snprintf(r->text, sizeof(r->text), "APPLICATIONS\r\n");
-            for (unsigned i = 0; i < page.count; i++)
-                used +=
-                    (size_t)snprintf(r->text + used, sizeof(r->text) - used,
-                                     "APPLICATION %u %s\r\n", page.rows[i].id, page.rows[i].name);
-            (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-             snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", page.next));
-            return;
-        }
-        if (q->action == 'A' || q->action == 'L' || q->action == 'G' || q->action == 'D') {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberChange change;
-            MemberOutcome outcome;
-            if (q->action == 'A')
-                outcome = member_core_approve(&actor, target, &change);
-            else if (q->action == 'L')
-                outcome = member_core_level(&actor, target, q->cursor, &change);
-            else
-                outcome = member_core_group(&actor, q->board, target, q->cursor, q->action == 'G',
-                                            &change);
-            if (outcome != MEMBER_CORE_OK) {
-                member_result(outcome, r);
-                return;
-            }
-            r->account_user = change.user;
-            r->account_epoch = change.epoch;
-        } else {
-            if (!members_name(q->user)) {
-                (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-                return;
-            }
-            if (!moderation_admin(q->user)) {
-                (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-                return;
-            }
-            if (!members_active(target)) {
-                (r->feedback.failed = 1, strcpy(r->text, "ERR no member\r\n"));
-                return;
-            }
-        }
-        MemberRights rights = {.user = target,
-                               .level = members_level(target),
-                               .state = members_pending(target)        ? MEMBER_STATE_PENDING
-                                        : moderation_suspended(target) ? MEMBER_STATE_SUSPENDED
-                                                                       : MEMBER_STATE_ACTIVE};
-        for (unsigned i = 0; i < sizeof(rights.groups); i++)
-            rights.groups[i] = members_in_group(target, i + 1) != 0;
-        member_rights_result(r, &rights);
-        return;
-    }
-    if (q->op == 'z') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberRole role;
-        MemberOutcome result = member_core_role(&actor, &role);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        r->feedback.reported_role = role;
-        snprintf(r->text, sizeof(r->text), "ROLE %s\r\n",
-                 role == MEMBER_ROLE_ADMIN    ? "admin"
-                 : role == MEMBER_ROLE_MEMBER ? "member"
-                                              : "guest");
+    if (dispatch_service(q, r)) {
         return;
     }
     if (strchr("hri", q->op) && !catalog_manage(q->board, q->user)) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
+        fail_request(r, "ERR admin required\r\n");
         return;
     }
     if (moderation_broken()) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
+        fail_request(r, "ERR moderation storage unavailable\r\n");
         return;
     }
-    if (q->op == BOARD_MAIL_TRANSFER) {
-        if (!members_name(q->user)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        mail_transfer_execute(q, r);
-        return;
-    }
-    if (q->op == 'm') {
-        if (!members_name(q->user)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        mail_execute(q, r);
-        return;
-    }
-    if (q->op == '&') {
-        Principal p = {0};
-        IdentityProvider identity = identity_legacy_provider();
-        if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        if (q->action == 'K') {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberChatKick removal;
-            MemberOutcome result = member_core_chat_kick(&actor, q->body, &removal);
-            if (result != MEMBER_CORE_OK) {
-                r->chat_action = '!';
-                if (result == MEMBER_CORE_NOT_FOUND)
-                    (r->feedback.failed = 1, strcpy(r->text, "ERR member not found\r\n"));
-                else
-                    member_result(result, r);
-                return;
-            }
-            r->chat_action = 'K';
-            r->chat_kick_user = removal.user;
-            strcpy(r->chat_login, removal.name);
-            strcpy(r->text, removal.name);
-            return;
-        }
-        ChatPreferenceAction action = CHAT_PREF_QUERY;
-        const char *login = NULL;
-        if (q->action == 'p') {
-            if (q->number > CHAT_PREF_UNMUTE) {
-                r->feedback.failed = 1;
-                strcpy(r->text, "ERR command\r\n");
-                return;
-            }
-            action = (ChatPreferenceAction)q->number;
-            if (action == CHAT_PREF_MUTE || action == CHAT_PREF_UNMUTE)
-                login = q->body;
-        } else if (q->action == 'P') {
-            if (!strcmp(q->body, "/MUTES"))
-                action = CHAT_PREF_QUERY;
-            else if (!strcmp(q->body, "/TALK ON"))
-                action = CHAT_PREF_RECEIVE_ON;
-            else if (!strcmp(q->body, "/TALK OFF"))
-                action = CHAT_PREF_RECEIVE_OFF;
-            else if (!strncmp(q->body, "/MUTE ", 6)) {
-                action = CHAT_PREF_MUTE;
-                login = q->body + 6;
-            } else if (!strncmp(q->body, "/UNMUTE ", 8)) {
-                action = CHAT_PREF_UNMUTE;
-                login = q->body + 8;
-            } else {
-                r->chat_action = 'E';
-                return;
-            }
-        }
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome result =
-            member_core_chat_preferences(&actor, action, login, &r->chat_preferences);
-        if (result != MEMBER_CORE_OK) {
-            if (result == MEMBER_CORE_INVALID && q->action != 'p')
-                r->chat_action = 'E';
-            else
-                member_result(result, r);
-            return;
-        }
-        r->chat_user = q->user;
-        r->chat_action = q->action;
-        r->chat_target = q->chat_target;
-        r->chat_generation = q->chat_generation;
-        snprintf(r->chat_login, sizeof(r->chat_login), "%s", members_name(q->user));
-        const char *name = profile_value(q->user, 0);
-        snprintf(r->chat_name, sizeof(r->chat_name), "%s", *name ? name : r->chat_login);
-        snprintf(r->text, sizeof(r->text), "%s", q->body);
-        return;
-    }
-    if (q->op == '@' || q->op == 'Y' || q->op == '$' || q->op == '^') {
-        Principal p = {0};
-        IdentityProvider identity = identity_legacy_provider();
-        if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        memcpy(p.vault_grants, q->vault_grants, sizeof(p.vault_grants));
-        if (q->op == '@') {
-            r->binary_enter = 1;
-            return;
-        }
-        BoardRequest copy = *q;
-        if (q->op == 'Y' && (q->action == VAULT_CMD_OWNER || q->action == VAULT_CMD_BOARDSIGOP)) {
-            Principal target = {0};
-            if (q->cursor && !identity.resolve(identity.context, q->cursor,
-                                               moderation_epoch(q->cursor), &target)) {
-                (r->feedback.failed = 1, strcpy(r->text, "ERR no member\r\n"));
-                return;
-            }
-            if (q->action == VAULT_CMD_OWNER) {
-                if (!q->cursor) {
-                    (r->feedback.failed = 1, strcpy(r->text, "ERR no member\r\n"));
-                    return;
-                }
-                strcpy(copy.body, target.subject);
-            } else
-                snprintf(copy.body, sizeof(copy.body), "%s|%s", q->title, target.subject);
-        }
-        if (vault_worker_submit(&copy, &p))
-            r->deferred = 1;
-        else
-            (r->feedback.failed = 1, strcpy(r->text, "ERR vault busy\r\n"));
-        return;
-    }
-    if (q->op == ')') {
-        if (!q->user) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        if (q->action == 'G') {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberGroupMove change;
-            MemberOutcome outcome = member_core_group_move(&actor, q->number, q->cursor, &change);
-            if (outcome != MEMBER_CORE_OK) {
-                member_result(outcome, r);
-                return;
-            }
-            for (uint32_t u = 1; u <= change.through; u++)
-                if (members_name(u))
-                    vault_worker_account(u, moderation_epoch(u));
-            r->all_accounts_changed = 1;
-            r->password_changed = 1;
-            r->account_epoch = change.actor_epoch;
-            strcpy(r->text, "GROUP MOVED\r\n");
-            return;
-        }
-        if (q->action == 'A') {
-            MemberActor actor = {q->user, q->user_epoch};
-            MemberOutcome result =
-                member_core_profile_admin_set(&actor, q->cursor, q->number, q->body);
-            if (result == MEMBER_CORE_OK) {
-                r->setting_display =
-                    (SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE, q->cursor, 0};
-                strcpy(r->text, "PROFILE SAVED\r\n");
-            } else
-                member_result(
-                    result == MEMBER_CORE_EXTRAS_STORAGE ? MEMBER_CORE_PROFILE_EDIT : result, r);
-            return;
-        }
-        MemberActor actor = {q->user, q->user_epoch};
-        if (q->action == 'I' || q->action == 'E') {
-            MemberDocument kind =
-                q->action == 'I' && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
-            MemberOutcome result =
-                member_core_document_get(&actor, kind, r->draft_body, sizeof(r->draft_body));
-            if (result != MEMBER_CORE_OK) {
-                member_result(result, r);
-                return;
-            }
-            r->service_action = q->action == 'I' ? '8' : '9';
-            r->service_number = q->number;
-            if (q->action == 'I')
-                strcpy(r->text, "DOCUMENT EDIT\r\n");
-            return;
-        }
-        MemberOutcome result =
-            q->action == 'V' ? member_core_profile_visibility(&actor, q->number, q->cursor)
-            : (q->action == 'B' || q->action == 'C')
-                ? member_core_document_save(
-                      &actor, q->action == 'B' ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER,
-                      q->body)
-                : member_core_profile_set(&actor, q->number, q->body);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        if (q->action == 'V')
-            r->board_refresh = 1;
-        if (q->action == 'B' || q->action == 'C') {
-            r->service_action = '0';
-            r->service_number = q->scope ? 0 : 1;
-        }
-        strcpy(r->text, "PROFILE SAVED\r\n");
-        return;
-    }
-    if (q->op == 'Z') {
-        extra_execute(q, r);
-        return;
-    }
-    if (q->op == 'd' || q->op == 'w' || q->op == 'o' || q->op == 'X') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleDraftView draft = {0};
-        uint32_t revision = 0;
-        ArticleOutcome result;
-        if (q->op == 'd')
-            result = article_draft_status(&actor, &revision);
-        else if (q->op == 'X')
-            result = article_draft_remove(&actor, q->cursor, &revision);
-        else if (q->op == 'w')
-            result = article_draft_save(&actor, q->board, q->number, q->title, q->body, q->cursor,
-                                        &revision);
-        else
-            result = article_draft_resume(&actor, &draft, r->draft_body, sizeof(r->draft_body));
-        if (result != ARTICLE_OK) {
-            post_result(result, r);
-            return;
-        }
-        if (q->op == 'X')
-            strcpy(r->text, "DRAFT REMOVED\r\n");
-        else if (q->op == 'w') {
-            r->draft_revision = revision;
-            snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
-        } else if (q->op == 'd') {
-            r->draft_revision = revision;
-            if (revision)
-                snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
-            else
-                strcpy(r->text, "DRAFT NONE\r\n");
-        } else if (!draft.revision)
-            strcpy(r->text, "DRAFT NONE\r\n");
-        else {
-            r->draft_loaded = 1;
-            r->draft_revision = draft.revision;
-            r->draft_parent = draft.parent;
-            r->board = draft.board;
-            r->editing = 1;
-            strcpy(r->draft_title, draft.title);
-            strcpy(r->text, "DRAFT RESUMED\r\n");
-        }
-        return;
-    }
-    if (q->op == BOARD_SAVE_CHARSET) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
-        if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
-            return;
-        }
-        r->saved_charset = q->charset;
-        strcpy(r->text,
-               q->charset == CHARSET_UNSET ? "CHARSET SAVED DEFAULT\r\n" : "CHARSET SAVED\r\n");
-        return;
-    }
-    if (r->feedback.display_theme_reply) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome outcome = member_core_theme_save(&actor, q->display_theme);
-        if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
-            return;
-        }
-        r->saved_theme = q->display_theme;
-        strcpy(r->text,
-               r->saved_theme == DISPLAY_THEME_UNSET ? "THEME RESET\r\n" : "THEME SAVED\r\n");
-        return;
-    }
-    if (q->op == 'V' && q->number == 5) {
-        MemberActor actor = {q->user, q->user_epoch};
-        r->feedback.display_language_reply = 1;
-        MemberOutcome outcome = member_core_language_save(&actor, q->title);
-        if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
-            return;
-        }
-        snprintf(r->display_language, sizeof(r->display_language), "%.*s",
-                 (int)sizeof(r->display_language) - 1, q->title);
-        snprintf(r->text, sizeof(r->text), "LANG SAVED %s\r\n", q->title);
-        return;
-    }
-    if (q->op == 'V' && (q->number == 3 || q->number == 4)) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome outcome;
-        outcome = q->number == 4 ? member_core_ui_save(&actor, q->title)
-                                 : member_core_ui_get(&actor, r->ui_profile);
-        if (outcome != MEMBER_CORE_OK) {
-            member_result(outcome, r);
-            return;
-        }
-        if (q->number == 4) {
-            strcpy(r->ui_profile, q->title);
-            r->feedback.ui_profile_saved = 1;
-        }
-        snprintf(r->text, sizeof(r->text), "UI PREF %s %s\r\n", q->number == 4 ? "SAVED" : "STORED",
-                 *r->ui_profile ? r->ui_profile : "DEFAULT");
-        return;
-    }
-    if (q->op == 'V') {
-        if (!q->user) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            return;
-        }
-        if (q->number > 2 || (q->number == 1 && (q->cursor > 1 || q->title[0] < '0' ||
-                                                 q->title[0] > '1' || q->title[1]))) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR preferences\r\n"));
-            return;
-        }
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberPreferences preferences;
-        MemberOutcome result;
-        if (q->number == 1) {
-            MemberPreferences input = {0,        (int)q->cursor,   q->title[0] - '0',
-                                       q->scope, q->audit_article, q->audit_actor,
-                                       q->ui_aux};
-            result = member_core_save_preferences(&actor, &input, &preferences);
-        } else
-            result = member_core_preferences(&actor, &preferences);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, PREFERENCES, preferences, preferences);
-        if (!preferences.present) {
-            strcpy(r->text, "PREFS NONE\r\n");
-            return;
-        }
-        if (q->number == 2) {
-            MemberMenuMode menu_mode;
-            result = member_core_menu_get(&actor, &menu_mode);
-            if (result != MEMBER_CORE_OK) {
-                member_result(result, r);
-                return;
-            }
-            r->preferences = 1;
-            r->menu_mode = (int)menu_mode;
-            r->language = preferences.language;
-            r->pager = preferences.pager;
-            r->editor_preference = preferences.editor;
-            r->columns = preferences.columns;
-            r->rows = preferences.rows;
-            r->ui_aux = preferences.aux;
-        }
-        r->feedback.preferences_saved = q->number == 1;
-        snprintf(r->text, sizeof(r->text), "PREFS %s %s %s\r\n",
-                 q->number == 1   ? "SAVED"
-                 : q->number == 2 ? "LOADED"
-                                  : "STORED",
-                 preferences.language ? "en" : "ja", preferences.pager ? "ON" : "OFF");
-        return;
-    }
-    if (q->op == '~') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberChange change;
-        if (!q->action) {
-            MemberOutcome result = member_core_reset_check(&actor, q->number);
-            if (result != MEMBER_CORE_OK) {
-                member_result(result, r);
-                return;
-            }
-            r->service_action = 'p';
-            r->service_number = q->number;
-            strcpy(r->text, "NEW PASSWORD\r\n");
-            return;
-        }
-        MemberOutcome result =
-            member_core_reset_password(&actor, q->number, q->new_password, &change);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        r->account_user = change.user;
-        r->account_epoch = change.epoch;
-        snprintf(r->text, sizeof(r->text), "PASSWORD RESET %u\r\n", change.user);
-        return;
-    }
-    if (q->op == 'k') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberChange change;
-        MemberOutcome result = member_core_password(&actor, q->password, q->new_password, &change);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        r->password_changed = 1;
-        r->account_user = change.user;
-        r->account_epoch = change.epoch;
-        strcpy(r->text, "PASSWORD CHANGED\r\n");
-        return;
-    }
-    if (q->op == 'A') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleAuditPage page;
-        ArticleOutcome result = article_audit(&actor, q->board, q->number, q->audit_article,
-                                              q->audit_actor, q->title, &page);
-        if (result != ARTICLE_OK) {
-            if (result == ARTICLE_INVALID_QUERY)
-                (r->feedback.failed = 1, strcpy(r->text, "ERR audit filter\r\n"));
-            else if (result == ARTICLE_INVALID_CURSOR)
-                (r->feedback.failed = 1, strcpy(r->text, "ERR audit cursor\r\n"));
-            else if (result == ARTICLE_ADMIN_REQUIRED)
-                (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-            else
-                post_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, ARTICLE_AUDIT, article_audit, page);
-        size_t pos =
-            (size_t)(page.article || page.actor
-                         ? snprintf(r->text, sizeof(r->text), "AUDIT %u ARTICLE %u ACTORID %u\r\n",
-                                    page.start, page.article, page.actor)
-                         : snprintf(r->text, sizeof(r->text), "AUDIT %u\r\n", page.start));
-        for (unsigned i = 0; i < page.count; i++) {
-            const ArticleAuditRow *row = &page.rows[i];
-            char date[32] = "unknown";
-            time_t stamp = (time_t)row->time;
-            struct tm *tm = row->time ? localtime(&stamp) : NULL;
-            if (tm)
-                strftime(date, sizeof(date), date_pattern(), tm);
-            const char *actions[] = {"HIDE",   "RESTORE",   "WITHDRAW", "RETITLE",
-                                     "AUTHOR", "CHAT_KICK", "SUSPEND",  "RESUME"};
-            pos +=
-                (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                 "EVENT %u %s %u %s %s %u %u\r\n", row->sequence, date, row->actor,
-                                 row->actor_name, actions[row->action], row->target, row->board);
-        }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
-        return;
-    }
-    if (q->op == 'l' || q->op == 't') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberOutcome result;
-        if (q->op == 't') {
-            MemberSummary member;
-            result = member_core_get(&actor, q->number, &member);
-            if (result != MEMBER_CORE_OK) {
-                member_result(result, r);
-                return;
-            }
-            OPERATION_PAGE(r, MEMBER_DETAIL, member, member);
-            snprintf(r->text, sizeof(r->text), "MEMBER %u %s %s\r\n", member.id, member.name,
-                     member_state_text(member.state));
-            return;
-        }
-        MemberPage page;
-        result = member_core_list(&actor, q->number, &page);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, MEMBERS, members, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "MEMBERS\r\n");
-        for (unsigned i = 0; i < page.count; i++) {
-            const MemberSummary *member = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "MEMBER %u %s %s\r\n",
-                                    member->id, member->name, member_state_text(member->state));
-        }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
-        return;
-    }
-    if (q->op == 'x' || q->op == 'y') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberChange change;
-        MemberOutcome result = member_core_suspend(&actor, q->number, q->op == 'x', &change);
-        if (result != MEMBER_CORE_OK) {
-            member_result(result, r);
-            return;
-        }
-        r->account_user = change.user;
-        r->account_epoch = change.epoch;
-        r->member_display = q->op == 'x' ? MEMBER_DISPLAY_SUSPENDED : MEMBER_DISPLAY_RESUMED;
-        snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'x' ? "SUSPENDED" : "RESUMED",
-                 change.user);
-        return;
-    }
-    if (q->op == 'b' || q->op == 'J') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleBoardsPage page;
-        ArticleBoardRow next;
-        ArticleOutcome result = q->op == 'J'
-                                    ? article_next_board(&actor, q->board, &next)
-                                    : article_boards(&actor, q->number, q->action == 'C', &page);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_LOGIN_REQUIRED:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-                break;
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-                break;
-            case ARTICLE_BOARD_DENIED:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-                break;
-            case ARTICLE_READ_STATE_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR read-state storage\r\n"));
-                break;
-            default:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-                break;
-            }
-            return;
-        }
-        if (q->op == 'J') {
-            if (!next.id) {
-                strcpy(r->text, "NEXTBOARD NONE\r\n");
-                return;
-            }
-            r->board = next.id;
-            snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", next.id, next.title);
-            return;
-        }
-        if (q->action == 'T')
-            for (unsigned i = 0; i < page.count; i++) {
-                page.rows[i].parent = 0;
-                page.rows[i].depth = 0;
-            }
-        OPERATION_PAGE(r, BOARDS, boards, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "BOARDS\r\n");
-        for (unsigned i = 0; i < page.count; i++) {
-            const ArticleBoardRow *row = &page.rows[i];
-            unsigned depth = row->depth;
-            unsigned indent = depth > 12 ? 24 : depth * 2;
-            char count[16];
-            if (row->unread_known)
-                snprintf(count, sizeof(count), "%u", row->unread);
-            else
-                strcpy(count, "-");
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                    "%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                                    (int)indent, "", row->id, row->parent, depth,
-                                    row->writable ? "yes" : "no", count, row->title);
-        }
-        (r->feedback.page_found = 1, r->feedback.page_next = page.next,
-         snprintf(r->text + pos, sizeof(r->text) - pos, "END NEXT %u\r\n", page.next));
-        return;
-    }
-    if (q->op == 'j') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleBoardEntry entry;
-        ArticleOutcome result = article_enter_board(&actor, q->number, &entry);
-        if (result != ARTICLE_OK) {
-            post_result(result, r);
-            return;
-        }
-        if (entry.password_board && q->action == 't')
-            (r->feedback.failed = 1, strcpy(r->text, "ERR try later\r\n"));
-        else if (entry.password_board) {
-            r->service_action = '1';
-            r->service_number = entry.id;
-            r->board_grant = entry.password_board;
-            strcpy(r->text, "BOARD PASSWORD\r\n");
-        } else {
-            r->board = entry.id;
-            r->board_has_children = entry.has_children;
-            if (entry.menu)
-                r->service_action = '7';
-            if (q->structured)
-                snprintf(r->service_text, sizeof(r->service_text), "%s", entry.title);
-            snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", entry.id, entry.title);
-        }
-        return;
-    }
-    if (!catalog_read(q->board, q->user)) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-        return;
-    }
-    if (q->op == 'f') {
-        display_article_page(q, r, 1);
-        return;
-    }
-    if (q->op == 'P' || q->op == 'e') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        const char *body = q->op == 'P' ? body_with_signature(q, r) : q->body;
-        if (!body)
-            return;
-        ArticleOutcome result = q->op == 'e'
-                                    ? article_prepare_post(&actor, q->board, q->number)
-                                    : article_post(&actor, q->board, q->number, q->username,
-                                                   q->title, body, &r->selected);
-        if (result != ARTICLE_OK) {
-            post_result(result, r);
-            return;
-        }
-        if (q->op == 'P') {
-            if (q->action == 'b')
-                r->board = q->board;
-            r->feedback.article_access = 'P';
-            r->feedback.article_access_id = r->selected;
-            snprintf(r->text, sizeof(r->text), "SAVED %u\r\n", r->selected);
-        } else if (q->action == '?') {
-            r->service_action = 'E';
-            r->service_number = q->number ? 2 : 1;
-        } else {
-            r->editing = 1;
-            strcpy(r->text, "EDIT end with . or /CANCEL\r\n");
-        }
-        return;
-    }
-    if (q->number && strchr("RUCNBTsunvhri", q->op) && !on_board(q->number, q->board)) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-        return;
-    }
-    if (strchr("hri", q->op)) {
-        if (!on_board(q->number, q->board)) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-            return;
-        }
-        if (q->op == 'i') {
-            display_article(q, q->number, r, 1);
-            return;
-        }
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleOutcome result = q->op == 'h' ? article_hide(&actor, q->board, q->number)
-                                             : article_restore(&actor, q->board, q->number);
-        switch (result) {
-        case ARTICLE_OK:
-            snprintf(r->text, sizeof(r->text), "%s %u\r\n",
-                     q->op == 'h' ? "HIDDEN SAVED" : "RESTORED", q->number);
-            break;
-        case ARTICLE_LOGIN_REQUIRED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR login required\r\n"));
-            break;
-        case ARTICLE_REVOKED:
-            r->revoked = 1;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-            break;
-        case ARTICLE_ADMIN_REQUIRED:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR admin required\r\n"));
-            break;
-        case ARTICLE_MEMBER_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-            break;
-        case ARTICLE_MODERATION_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-            break;
-        case ARTICLE_POLICY_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-            break;
-        case ARTICLE_EXTRAS_STORAGE:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-            break;
-        case ARTICLE_NOT_FOUND:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-            break;
-        case ARTICLE_WITHDRAWN_TARGET:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR article withdrawn\r\n"));
-            break;
-        default:
-            (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage uncertain\r\n"));
-            break;
-        }
-        return;
-    }
-    if (q->number && strchr("su", q->op) && unavailable(q->number)) {
-        (r->feedback.failed = 1, strcpy(r->text, "ERR article hidden\r\n"));
-        return;
-    }
-    if (q->op == 's' || q->op == 'u' || q->op == 'v' || q->op == 'n') {
-        article_read_state(q, r);
-        return;
-    }
-    if (q->op == 'R') {
-        if (q->number == 0 || q->number > article_count) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-            return;
-        }
-        display_article(q, q->number, r, 0);
-    } else if (q->op == 'U' || q->op == 'C' || q->op == 'N' || q->op == 'B') {
-        if (!q->number || q->number > article_count) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no current article\r\n"));
-            return;
-        }
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleSummary target;
-        ArticleDirection direction = q->op == 'U'   ? ARTICLE_PARENT
-                                     : q->op == 'C' ? ARTICLE_CHILD
-                                     : q->op == 'N' ? ARTICLE_NEXT
-                                                    : ARTICLE_PREVIOUS;
-        ArticleOutcome result =
-            q->scope && (direction == ARTICLE_NEXT || direction == ARTICLE_PREVIOUS)
-                ? article_flat_neighbour(&actor, q->board, q->number, direction == ARTICLE_PREVIOUS,
-                                         &target)
-                : article_navigate(&actor, q->board, q->number, direction, &target);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-                break;
-            case ARTICLE_BOARD_DENIED:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board unavailable\r\n"));
-                break;
-            case ARTICLE_NOT_FOUND:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR no article\r\n"));
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-                break;
-            default:
-                (r->feedback.failed = 1, strcpy(r->text, "ERR article storage\r\n"));
-                break;
-            }
-            return;
-        }
-        if (!target.id) {
-            (r->feedback.failed = 1, strcpy(r->text, "ERR no neighbour\r\n"));
-            return;
-        }
-        display_article(q, target.id, r, 0);
-    } else if (q->op == 'T') {
-        display_article_tree(q, r);
-    } else if (q->op == 'O') {
-        display_article_notes(q, r);
-    } else {
-        display_article_page(q, r, 0);
-    }
+    dispatch_operation(q, r);
 }
+
 #ifdef _WIN32
 static unsigned __stdcall work(void *unused)
 #else
