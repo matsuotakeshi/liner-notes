@@ -2389,6 +2389,106 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
         }
     }
 }
+/* Preserve an allocated ID on partial failure. Only session setup may
+ * promote the receipt from reserved to active. */
+static void initial_registration_receipt(RegistrationReceipt *receipt,
+                                         AuthenticationOutcome outcome, const char *account_name) {
+    receipt->automatic = members_auto_ids();
+    strcpy(receipt->login, account_name);
+    if (*receipt->login) {
+        receipt->status = outcome == AUTH_APPLICATION_PENDING ? REG_PENDING : REG_RESERVED;
+    } else if (outcome == AUTH_REGISTRATION_CLOSED) {
+        receipt->status = REG_CLOSED;
+    } else if (outcome == AUTH_APPLICATION_INVALID) {
+        receipt->status = REG_INVALID;
+    } else if (outcome == AUTH_REJECTED) {
+        receipt->status = REG_REJECTED;
+    } else {
+        receipt->status = REG_STORAGE;
+    }
+}
+
+/* UI lookup is required. The other preferences have independent defaults. */
+static void authenticated_session_result(const AuthenticationSession *a, AuthenticationMode mode,
+                                         BoardResult *r) {
+    MemberActor actor = {a->user, a->epoch};
+    MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
+    if (preference != MEMBER_CORE_OK) {
+        member_result(preference, r);
+        return;
+    }
+    if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK) {
+        r->display_language[0] = 0;
+    }
+    if (member_core_theme_get(&actor, &r->saved_theme) != MEMBER_CORE_OK) {
+        r->saved_theme = DISPLAY_THEME_UNSET;
+    }
+    if (member_core_charset_get(&actor, &r->saved_charset) != MEMBER_CORE_OK) {
+        r->saved_charset = CHARSET_UNSET;
+    }
+    if (mode == AUTH_REGISTER) {
+        r->registration.status = REG_ACTIVE;
+    }
+    r->auth = (int)a->user;
+    r->user_epoch = a->epoch;
+    r->mail_notice = a->mail_unread;
+    r->mail_draft_notice = a->mail_draft;
+    r->mail_notify_user = a->user;
+    r->mail_notify_deny = a->mail_deny;
+    r->mail_notify_revision = a->mail_revision;
+    r->chat_admin = a->admin;
+    r->chat_user = a->user;
+    r->chat_preferences = a->chat;
+    strcpy(r->chat_login, a->login);
+    strcpy(r->chat_name, a->handle);
+    r->menu_mode = a->menu_mode;
+    r->preferences = a->preferences;
+    r->language = a->language;
+    r->pager = a->pager;
+    r->saved_draft_notice = a->saved_draft;
+    r->unread_articles_notice = a->unread_articles;
+    r->unread_boards_notice = a->unread_boards;
+    r->birthday = a->birthday;
+    snprintf(r->text, sizeof(r->text), "LOGGED IN %s\r\n", a->login);
+}
+
+/* Keep the legacy distinction between an authentication failure (-1)
+ * and a storage failure that leaves the session identity untouched (0). */
+static void authentication_failure(AuthenticationOutcome outcome, const char *account_name,
+                                   BoardResult *r) {
+    switch (outcome) {
+    case AUTH_APPLICATION_STORAGE:
+        r->feedback.failed = 1;
+        snprintf(r->text, sizeof(r->text), "ERR application storage; account %s reserved\r\n",
+                 account_name);
+        break;
+    case AUTH_REGISTRATION_CLOSED:
+        fail_request(r, "ERR registration closed\r\n");
+        break;
+    case AUTH_APPLICATION_INVALID:
+        fail_request(r, "ERR application values\r\n");
+        break;
+    case AUTH_MODERATION_STORAGE:
+        fail_request(r, "ERR moderation storage unavailable\r\n");
+        break;
+    case AUTH_BOARD_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR board policy storage\r\n");
+        break;
+    case AUTH_EXTRAS_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR extras storage\r\n");
+        break;
+    case AUTH_MEMBER_STORAGE:
+        r->auth = 0;
+        fail_request(r, "ERR member storage unavailable\r\n");
+        break;
+    default:
+        fail_request(r, "ERR authentication\r\n");
+        break;
+    }
+}
+
 static void authentication_execute(const BoardRequest *q, BoardResult *r) {
     AuthenticationDecodedForm decoded;
     AuthenticationRequest request = {.mode = q->op == BOARD_SSH_KEY ? AUTH_SSH_KEY
@@ -2404,96 +2504,22 @@ static void authentication_execute(const BoardRequest *q, BoardResult *r) {
     AuthenticationOutcome outcome = authentication_core(&request, &result);
     if (request.mode == AUTH_REGISTER) {
         OPENSSL_cleanse(&decoded, sizeof(decoded));
-        RegistrationReceipt *receipt = &r->registration;
-        receipt->automatic = members_auto_ids();
-        strcpy(receipt->login, result.account_name);
-        /* Only publish ACTIVE after all session setup below has succeeded. */
-        if (*receipt->login)
-            receipt->status = outcome == AUTH_APPLICATION_PENDING ? REG_PENDING : REG_RESERVED;
-        else if (outcome == AUTH_REGISTRATION_CLOSED)
-            receipt->status = REG_CLOSED;
-        else if (outcome == AUTH_APPLICATION_INVALID)
-            receipt->status = REG_INVALID;
-        else if (outcome == AUTH_REJECTED)
-            receipt->status = REG_REJECTED;
-        else
-            receipt->status = REG_STORAGE;
+        initial_registration_receipt(&r->registration, outcome, result.account_name);
     }
     r->auth = -1;
     switch (outcome) {
-    case AUTHENTICATED: {
-        const AuthenticationSession *a = &result.session;
-        MemberActor actor = {a->user, a->epoch};
-        MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
-        if (preference != MEMBER_CORE_OK) {
-            member_result(preference, r);
-            return;
-        }
-        if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK)
-            r->display_language[0] = 0;
-        if (member_core_theme_get(&actor, &r->saved_theme) != MEMBER_CORE_OK)
-            r->saved_theme = DISPLAY_THEME_UNSET;
-        if (member_core_charset_get(&actor, &r->saved_charset) != MEMBER_CORE_OK)
-            r->saved_charset = CHARSET_UNSET;
-        if (request.mode == AUTH_REGISTER)
-            r->registration.status = REG_ACTIVE;
-        r->auth = (int)a->user;
-        r->user_epoch = a->epoch;
-        r->mail_notice = a->mail_unread;
-        r->mail_draft_notice = a->mail_draft;
-        r->mail_notify_user = a->user;
-        r->mail_notify_deny = a->mail_deny;
-        r->mail_notify_revision = a->mail_revision;
-        r->chat_admin = a->admin;
-        r->chat_user = a->user;
-        r->chat_preferences = a->chat;
-        strcpy(r->chat_login, a->login);
-        strcpy(r->chat_name, a->handle);
-        r->menu_mode = a->menu_mode;
-        r->preferences = a->preferences;
-        r->language = a->language;
-        r->pager = a->pager;
-        r->saved_draft_notice = a->saved_draft;
-        r->unread_articles_notice = a->unread_articles;
-        r->unread_boards_notice = a->unread_boards;
-        r->birthday = a->birthday;
-        snprintf(r->text, sizeof(r->text), "LOGGED IN %s\r\n", a->login);
+    case AUTHENTICATED:
+        authenticated_session_result(&result.session, request.mode, r);
         break;
-    }
     case AUTH_APPLICATION_PENDING:
-        if (result.automatic_id)
+        if (result.automatic_id) {
             snprintf(r->text, sizeof(r->text), "APPLICATION SAVED %s\r\n", result.account_name);
-        else
+        } else {
             strcpy(r->text, "APPLICATION SAVED\r\n");
-        break;
-    case AUTH_APPLICATION_STORAGE:
-        (r->feedback.failed = 1,
-         snprintf(r->text, sizeof(r->text), "ERR application storage; account %s reserved\r\n",
-                  result.account_name));
-        break;
-    case AUTH_REGISTRATION_CLOSED:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR registration closed\r\n"));
-        break;
-    case AUTH_APPLICATION_INVALID:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR application values\r\n"));
-        break;
-    case AUTH_MODERATION_STORAGE:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR moderation storage unavailable\r\n"));
-        break;
-    case AUTH_BOARD_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR board policy storage\r\n"));
-        break;
-    case AUTH_EXTRAS_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR extras storage\r\n"));
-        break;
-    case AUTH_MEMBER_STORAGE:
-        r->auth = 0;
-        (r->feedback.failed = 1, strcpy(r->text, "ERR member storage unavailable\r\n"));
+        }
         break;
     default:
-        (r->feedback.failed = 1, strcpy(r->text, "ERR authentication\r\n"));
+        authentication_failure(outcome, result.account_name, r);
         break;
     }
 }
