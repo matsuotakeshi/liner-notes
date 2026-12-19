@@ -10,6 +10,12 @@ void board_fail(BoardResult *r, const char *message) {
     snprintf(r->text, sizeof(r->text), "%s", message);
 }
 
+void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
+    r->feedback.page_found = 1;
+    r->feedback.page_next = next;
+    snprintf(r->text + used, sizeof(r->text) - used, "END NEXT %u\r\n", next);
+}
+
 void board_post_result(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_REVOKED:
