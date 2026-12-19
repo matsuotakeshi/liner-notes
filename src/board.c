@@ -177,8 +177,9 @@ typedef struct UiSave {
     BoardRequest request;
 } UiSave;
 static UiSave *ui_head, *ui_tail;
+typedef enum { JOB_FREE, JOB_PENDING, JOB_RUNNING, JOB_READY } BoardJobState;
 static struct {
-    int state;
+    BoardJobState state;
     uint64_t ticket;
     BoardRequest request;
     BoardResult result;
@@ -3517,6 +3518,109 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     dispatch_operation(q, r);
 }
 
+static int oldest_pending_job(void) {
+    int job = -1;
+    for (int i = 0; i < QUEUE; i++) {
+        if (jobs[i].state == JOB_PENDING && (job < 0 || jobs[i].ticket < jobs[job].ticket)) {
+            job = i;
+        }
+    }
+    return job;
+}
+
+static UiSave *take_disconnect_save(int job) {
+    if (!ui_head || (job >= 0 && ui_head->ticket >= jobs[job].ticket)) {
+        return NULL;
+    }
+    UiSave *save = ui_head;
+    ui_head = save->next;
+    if (!ui_head) {
+        ui_tail = NULL;
+    }
+    return save;
+}
+
+static void finish_disconnect_save(UiSave *save) {
+    BoardResult *result = calloc(1, sizeof(*result));
+    if (result) {
+        execute(&save->request, result);
+        if (!result->feedback.preferences_saved && !result->revoked) {
+            fprintf(stderr, "disconnect preferences: %s", result->text);
+        }
+        free(result);
+    } else {
+        fprintf(stderr, "disconnect preferences: allocation failed\n");
+    }
+    free(save);
+}
+
+static void discard_failed_body(BoardResult *r, uint32_t board) {
+    unsigned long session = r->session;
+    int slot = r->slot;
+    memset(r, 0, sizeof(*r));
+    r->session = session;
+    r->slot = slot;
+    r->board = board;
+    fail_request(r, "ERR storage unavailable\r\n");
+}
+
+static void record_job_access(const BoardRequest *q, BoardResult *r) {
+    if (r->service_action == '6') {
+        r->feedback.article_access = 'R';
+        r->feedback.article_access_id = q->number;
+    }
+    if (r->feedback.article_access_id &&
+        !access_record(r->feedback.article_access, r->feedback.article_access_id, q->user)) {
+        if (r->feedback.article_access == 'P') {
+            r->feedback.audit_failed = 1;
+            snprintf(r->text, sizeof(r->text), "POST SAVED LOG FAILED %u\r\n", r->selected);
+        } else {
+            r->service_action = 0;
+            r->selected = 0;
+            memset(&r->content, 0, sizeof(r->content));
+            memset(&r->page, 0, sizeof(r->page));
+            OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));
+            fail_request(r, "ERR board access storage\r\n");
+        }
+    }
+    if (access_changed) {
+        r->access_refresh = 1;
+        access_changed = 0;
+    }
+}
+
+static void complete_job_identity(const BoardRequest *q, BoardResult *r) {
+    uint32_t who = r->auth > 0 ? (uint32_t)r->auth : q->user;
+    r->member_level = members_level(who);
+    if (r->preferences && q->op != 'V') {
+        members_ui_preferences(who, &r->editor_preference, &r->columns, &r->rows, &r->ui_aux);
+    }
+    uint32_t board = q->role_board ? q->role_board : r->board ? r->board : q->board;
+    r->sigop = catalog_sigop(board, who);
+    if (r->account_user2) {
+        vault_worker_account(r->account_user2, r->account_epoch2);
+    }
+    if (r->account_user) {
+        vault_worker_account(r->account_user, r->account_epoch);
+    }
+    vault_worker_health(!members_broken() && !moderation_broken());
+}
+
+/* The worker owns the running slot until it publishes the result under the lock. */
+static void process_board_job(BoardRequest *q, BoardResult *r) {
+    body_read_failed = 0;
+    execute(q, r);
+    if (body_read_failed) {
+        discard_failed_body(r, q->board);
+    }
+    r->ssh_auth_request = q->ssh_auth_request;
+    r->zcontrol = q->zcontrol;
+    record_job_access(q, r);
+    complete_job_identity(q, r);
+    OPENSSL_cleanse(q->password, sizeof(q->password));
+    OPENSSL_cleanse(q->new_password, sizeof(q->new_password));
+}
+
 #ifdef _WIN32
 static unsigned __stdcall work(void *unused)
 #else
@@ -3526,95 +3630,31 @@ static void *work(void *unused)
     (void)unused;
     LOCK();
     for (;;) {
-        int job = -1;
-        for (int i = 0; i < QUEUE; i++)
-            if (jobs[i].state == 1 && (job < 0 || jobs[i].ticket < jobs[job].ticket))
-                job = i;
-        if (ui_head && (job < 0 || ui_head->ticket < jobs[job].ticket)) {
-            UiSave *save = ui_head;
-            ui_head = save->next;
-            if (!ui_head)
-                ui_tail = NULL;
+        /* Both queues use next_ticket. Select under the lock and drain before stopping. */
+        int job = oldest_pending_job();
+        UiSave *save = take_disconnect_save(job);
+        if (save) {
             UNLOCK();
-            BoardResult *result = calloc(1, sizeof(*result));
-            if (result) {
-                execute(&save->request, result);
-                if (!result->feedback.preferences_saved && !result->revoked)
-                    fprintf(stderr, "disconnect preferences: %s", result->text);
-                free(result);
-            } else
-                fprintf(stderr, "disconnect preferences: allocation failed\n");
-            free(save);
+            finish_disconnect_save(save);
             LOCK();
             continue;
         }
         if (job < 0) {
-            if (ending)
+            if (ending) {
                 break;
+            }
             WAIT();
             continue;
         }
-        jobs[job].state = 2;
+        jobs[job].state = JOB_RUNNING;
         UNLOCK();
-        body_read_failed = 0;
-        execute(&jobs[job].request, &jobs[job].result);
-        if (body_read_failed) {
-            BoardResult *r = &jobs[job].result;
-            unsigned long session = r->session;
-            int slot = r->slot;
-            memset(r, 0, sizeof(*r));
-            r->session = session;
-            r->slot = slot;
-            r->board = jobs[job].request.board;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR storage unavailable\r\n"));
-        }
-        BoardRequest *rq = &jobs[job].request;
-        BoardResult *rs = &jobs[job].result;
-        rs->ssh_auth_request = rq->ssh_auth_request;
-        rs->zcontrol = rq->zcontrol;
-        if (rs->service_action == '6') {
-            rs->feedback.article_access = 'R';
-            rs->feedback.article_access_id = rq->number;
-        }
-        if (rs->feedback.article_access_id &&
-            !access_record(rs->feedback.article_access, rs->feedback.article_access_id, rq->user)) {
-            if (rs->feedback.article_access == 'P') {
-                rs->feedback.audit_failed = 1;
-                snprintf(rs->text, sizeof(rs->text), "POST SAVED LOG FAILED %u\r\n", rs->selected);
-            } else {
-                rs->service_action = 0;
-                rs->selected = 0;
-                rs->feedback.failed = 1;
-                memset(&rs->content, 0, sizeof(rs->content));
-                memset(&rs->page, 0, sizeof(rs->page));
-                OPENSSL_cleanse(rs->draft_body, sizeof(rs->draft_body));
-                strcpy(rs->text, "ERR board access storage\r\n");
-            }
-        }
-        if (access_changed) {
-            rs->access_refresh = 1;
-            access_changed = 0;
-        }
-        rs->member_level = members_level(rs->auth > 0 ? (uint32_t)rs->auth : rq->user);
-        if (rs->preferences && rq->op != 'V')
-            members_ui_preferences(rs->auth > 0 ? (uint32_t)rs->auth : rq->user,
-                                   &rs->editor_preference, &rs->columns, &rs->rows, &rs->ui_aux);
-        uint32_t who = rs->auth > 0 ? (uint32_t)rs->auth : rq->user;
-        rs->sigop = catalog_sigop(rq->role_board ? rq->role_board
-                                  : rs->board    ? rs->board
-                                                 : rq->board,
-                                  who);
-        if (rs->account_user2)
-            vault_worker_account(rs->account_user2, rs->account_epoch2);
-        if (jobs[job].result.account_user)
-            vault_worker_account(jobs[job].result.account_user, jobs[job].result.account_epoch);
-        vault_worker_health(!members_broken() && !moderation_broken());
-        OPENSSL_cleanse(jobs[job].request.password, sizeof(jobs[job].request.password));
-        OPENSSL_cleanse(jobs[job].request.new_password, sizeof(jobs[job].request.new_password));
+        process_board_job(&jobs[job].request, &jobs[job].result);
         LOCK();
-        jobs[job].state = jobs[job].result.deferred ? 0 : 3;
-        if (jobs[job].state == 3)
+        /* A deferred request completes through the vault worker. */
+        jobs[job].state = jobs[job].result.deferred ? JOB_FREE : JOB_READY;
+        if (jobs[job].state == JOB_READY) {
             board_completion_notify();
+        }
     }
     UNLOCK();
 #ifdef _WIN32
@@ -3623,6 +3663,7 @@ static void *work(void *unused)
     return NULL;
 #endif
 }
+
 int board_start(const char *path, const char *members, const char *catalog) {
     return board_start_config(path, members, catalog, NULL);
 }
@@ -3813,50 +3854,57 @@ int board_start_config(const char *path, const char *members, const char *catalo
     return 1;
 }
 int board_save_disconnect(const BoardRequest *q) {
-    if (!running || !q->user)
+    if (!running || !q->user) {
         return 1;
+    }
     UiSave *save = calloc(1, sizeof(*save));
-    if (!save)
+    if (!save) {
         return 0;
+    }
     save->request = *q;
     LOCK();
     save->ticket = next_ticket++;
-    if (ui_tail)
+    if (ui_tail) {
         ui_tail->next = save;
-    else
+    } else {
         ui_head = save;
+    }
     ui_tail = save;
     WAKE();
     UNLOCK();
     return 1;
 }
 int board_submit(const BoardRequest *q) {
-    if (!running)
+    if (!running) {
         return 0;
+    }
     LOCK();
-    for (int i = 0; i < QUEUE; i++)
-        if (!jobs[i].state) {
+    for (int i = 0; i < QUEUE; i++) {
+        if (jobs[i].state == JOB_FREE) {
             jobs[i].request = *q;
-            jobs[i].state = 1;
+            jobs[i].state = JOB_PENDING;
             jobs[i].ticket = next_ticket++;
             WAKE();
             UNLOCK();
             return 1;
         }
+    }
     UNLOCK();
     return 0;
 }
 int board_poll(BoardResult *r) {
-    if (!running)
+    if (!running) {
         return 0;
+    }
     LOCK();
-    for (int i = 0; i < QUEUE; i++)
-        if (jobs[i].state == 3) {
+    for (int i = 0; i < QUEUE; i++) {
+        if (jobs[i].state == JOB_READY) {
             *r = jobs[i].result;
-            jobs[i].state = 0;
+            jobs[i].state = JOB_FREE;
             UNLOCK();
             return 1;
         }
+    }
     UNLOCK();
     return vault_worker_poll(r);
 }
