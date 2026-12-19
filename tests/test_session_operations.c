@@ -579,6 +579,34 @@ static void check_worker_order(const SessionCore *s, BoardRequest *q, BoardResul
     disconnect_save(s, q, 119);
 }
 
+/* Reuse the same result for all three failures and the subsequent login.
+ * The saved password must not work as a key fingerprint or a second registration. */
+static void rejected_credentials(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    static const struct {
+        char op;
+        const char *step;
+    } cases[] = {
+        {'a', "reject-wrong-password"},
+        {BOARD_SSH_KEY, "reject-password-as-key"},
+        {'g', "reject-duplicate-registration"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = cases[i].op;
+        q->ssh_auth_request = q->op == BOARD_SSH_KEY;
+        strcpy(q->username, "apiuser");
+        strcpy(q->password, q->op == 'a' ? "wrong-password" : "api-test-password");
+        exchange(s, q, r, cases[i].step);
+        assert(r->feedback.failed && r->auth == -1 && !r->revoked);
+        assert(!strcmp(r->text, "ERR authentication\r\n"));
+        assert(r->ssh_auth_request == q->ssh_auth_request);
+        assert(r->registration.status == (q->op == 'g' ? REG_REJECTED : REG_NONE));
+        assert(!r->registration.login[0] && !r->user_epoch && !r->ui_profile[0]);
+        assert(!r->chat_user && !r->chat_login[0] && !r->mail_notify_user);
+        assert(!s->user && !s->user_epoch && !s->username[0] && !s->pending);
+    }
+}
+
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
                             uint32_t expected_mail) {
     phase = verify ? "verify" : "seed";
@@ -597,11 +625,15 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(q && r);
     if (verify) {
         assert(expected_article && expected_mail);
+        rejected_credentials(&s, q, r);
+        memset(q, 0, sizeof(*q));
         q->op = 'a';
         strcpy(q->username, "apiuser");
         strcpy(q->password, "api-test-password");
         exchange(&s, q, r, "login-after-restart");
         assert(!r->feedback.failed && r->auth > 0);
+        assert(!r->ssh_auth_request && !strcmp(r->ui_profile, "wwiv"));
+        assert(s.user == r->chat_user && s.user == r->mail_notify_user);
         assert(r->registration.status == REG_NONE && !r->registration.login[0]);
         assert(!strcmp(s.username, "apiuser") && s.user_epoch == r->user_epoch);
         assert(r->preferences && r->language == 1 && r->pager == 1);

@@ -8,6 +8,7 @@
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_member.h"
+#include "board_authentication.h"
 #include "board_article.h"
 #include "board_traversal.h"
 #include "article_core.h"
@@ -18,8 +19,6 @@
 #include "member_core.h"
 #include "link_core.h"
 #include "link_repository.h"
-#include "authentication_core.h"
-#include "authentication_form.h"
 #include "authentication_repository.h"
 #include "mail_core.h"
 #include "mail_repository.h"
@@ -772,141 +771,6 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
         }
     }
 }
-/* Preserve an allocated ID on partial failure. Only session setup may
- * promote the receipt from reserved to active. */
-static void initial_registration_receipt(RegistrationReceipt *receipt,
-                                         AuthenticationOutcome outcome, const char *account_name) {
-    receipt->automatic = members_auto_ids();
-    strcpy(receipt->login, account_name);
-    if (*receipt->login) {
-        receipt->status = outcome == AUTH_APPLICATION_PENDING ? REG_PENDING : REG_RESERVED;
-    } else if (outcome == AUTH_REGISTRATION_CLOSED) {
-        receipt->status = REG_CLOSED;
-    } else if (outcome == AUTH_APPLICATION_INVALID) {
-        receipt->status = REG_INVALID;
-    } else if (outcome == AUTH_REJECTED) {
-        receipt->status = REG_REJECTED;
-    } else {
-        receipt->status = REG_STORAGE;
-    }
-}
-
-/* UI lookup is required. The other preferences have independent defaults. */
-static void authenticated_session_result(const AuthenticationSession *a, AuthenticationMode mode,
-                                         BoardResult *r) {
-    MemberActor actor = {a->user, a->epoch};
-    MemberOutcome preference = member_core_ui_get(&actor, r->ui_profile);
-    if (preference != MEMBER_CORE_OK) {
-        board_member_result(preference, r);
-        return;
-    }
-    if (member_core_language_get(&actor, r->display_language) != MEMBER_CORE_OK) {
-        r->display_language[0] = 0;
-    }
-    if (member_core_theme_get(&actor, &r->saved_theme) != MEMBER_CORE_OK) {
-        r->saved_theme = DISPLAY_THEME_UNSET;
-    }
-    if (member_core_charset_get(&actor, &r->saved_charset) != MEMBER_CORE_OK) {
-        r->saved_charset = CHARSET_UNSET;
-    }
-    if (mode == AUTH_REGISTER) {
-        r->registration.status = REG_ACTIVE;
-    }
-    r->auth = (int)a->user;
-    r->user_epoch = a->epoch;
-    r->mail_notice = a->mail_unread;
-    r->mail_draft_notice = a->mail_draft;
-    r->mail_notify_user = a->user;
-    r->mail_notify_deny = a->mail_deny;
-    r->mail_notify_revision = a->mail_revision;
-    r->chat_admin = a->admin;
-    r->chat_user = a->user;
-    r->chat_preferences = a->chat;
-    strcpy(r->chat_login, a->login);
-    strcpy(r->chat_name, a->handle);
-    r->menu_mode = a->menu_mode;
-    r->preferences = a->preferences;
-    r->language = a->language;
-    r->pager = a->pager;
-    r->saved_draft_notice = a->saved_draft;
-    r->unread_articles_notice = a->unread_articles;
-    r->unread_boards_notice = a->unread_boards;
-    r->birthday = a->birthday;
-    snprintf(r->text, sizeof(r->text), "LOGGED IN %s\r\n", a->login);
-}
-
-/* Keep the legacy distinction between an authentication failure (-1)
- * and a storage failure that leaves the session identity untouched (0). */
-static void authentication_failure(AuthenticationOutcome outcome, const char *account_name,
-                                   BoardResult *r) {
-    switch (outcome) {
-    case AUTH_APPLICATION_STORAGE:
-        r->feedback.failed = 1;
-        snprintf(r->text, sizeof(r->text), "ERR application storage; account %s reserved\r\n",
-                 account_name);
-        break;
-    case AUTH_REGISTRATION_CLOSED:
-        board_fail(r, "ERR registration closed\r\n");
-        break;
-    case AUTH_APPLICATION_INVALID:
-        board_fail(r, "ERR application values\r\n");
-        break;
-    case AUTH_MODERATION_STORAGE:
-        board_fail(r, "ERR moderation storage unavailable\r\n");
-        break;
-    case AUTH_BOARD_STORAGE:
-        r->auth = 0;
-        board_fail(r, "ERR board policy storage\r\n");
-        break;
-    case AUTH_EXTRAS_STORAGE:
-        r->auth = 0;
-        board_fail(r, "ERR extras storage\r\n");
-        break;
-    case AUTH_MEMBER_STORAGE:
-        r->auth = 0;
-        board_fail(r, "ERR member storage unavailable\r\n");
-        break;
-    default:
-        board_fail(r, "ERR authentication\r\n");
-        break;
-    }
-}
-
-static void authentication_execute(const BoardRequest *q, BoardResult *r) {
-    AuthenticationDecodedForm decoded;
-    AuthenticationRequest request = {.mode = q->op == BOARD_SSH_KEY ? AUTH_SSH_KEY
-                                             : q->op == 'g'         ? AUTH_REGISTER
-                                                                    : AUTH_LOGIN,
-                                     .login = q->username,
-                                     .password = q->password};
-    if (request.mode == AUTH_REGISTER) {
-        authentication_form_decode(q->body, &decoded);
-        request.form = &decoded.form;
-    }
-    AuthenticationResult result;
-    AuthenticationOutcome outcome = authentication_core(&request, &result);
-    if (request.mode == AUTH_REGISTER) {
-        OPENSSL_cleanse(&decoded, sizeof(decoded));
-        initial_registration_receipt(&r->registration, outcome, result.account_name);
-    }
-    r->auth = -1;
-    switch (outcome) {
-    case AUTHENTICATED:
-        authenticated_session_result(&result.session, request.mode, r);
-        break;
-    case AUTH_APPLICATION_PENDING:
-        if (result.automatic_id) {
-            snprintf(r->text, sizeof(r->text), "APPLICATION SAVED %s\r\n", result.account_name);
-        } else {
-            strcpy(r->text, "APPLICATION SAVED\r\n");
-        }
-        break;
-    default:
-        authentication_failure(outcome, result.account_name, r);
-        break;
-    }
-}
-
 /* Binary mail uses the mail switch. Personal transfers do not require the vault. */
 static int request_feature_enabled(const BoardRequest *q) {
     if (q->op == 'm' || q->op == BOARD_MAIL_TRANSFER ||
@@ -1207,8 +1071,7 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     if (!request_available(q, r)) {
         return;
     }
-    if (q->op == 'a' || q->op == 'g' || q->op == BOARD_SSH_KEY) {
-        authentication_execute(q, r);
+    if (board_authentication_execute(q, r)) {
         return;
     }
     if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
