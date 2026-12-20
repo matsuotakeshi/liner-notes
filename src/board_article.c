@@ -13,6 +13,11 @@
 #include <string.h>
 #include <time.h>
 
+/* The grants belong to this job. Core rechecks the actor and the target board. */
+static ArticleActor article_actor(const BoardRequest *q) {
+    return (ArticleActor){.user = q->user, .epoch = q->user_epoch, .board_grants = q->board_grants};
+}
+
 /* Membership alone never authorizes a read. The worker owns the snapshot. */
 static int article_on_board(uint32_t id, uint32_t board) {
     ArticleMetadata item;
@@ -20,7 +25,7 @@ static int article_on_board(uint32_t id, uint32_t board) {
 }
 
 static void display_article_page(const BoardRequest *q, BoardResult *r, int search) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticlePage page;
     ArticleOutcome result = search ? article_search(&actor, q->board, q->cursor, q->title, &page)
                                    : article_list(&actor, q->board, q->number, &page);
@@ -58,7 +63,7 @@ static void display_article_page(const BoardRequest *q, BoardResult *r, int sear
 }
 
 static void display_article_tree(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleTreePage page;
     ArticleOutcome result = article_tree(&actor, q->board, q->number, q->cursor, &page);
     if (result != ARTICLE_OK) {
@@ -96,7 +101,7 @@ static void display_article_tree(const BoardRequest *q, BoardResult *r) {
 }
 
 static void display_article_notes(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleNotesPage page;
     ArticleOutcome result = article_notes(&actor, q->board, q->number, q->notes_unread, &page);
     if (result != ARTICLE_OK) {
@@ -145,7 +150,7 @@ static void display_article_notes(const BoardRequest *q, BoardResult *r) {
 }
 
 static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, int inspect) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleView view;
     /* Reuse an existing worker-owned buffer; do not add a full-body allocation.
      * Consume the structured result now and clear scratch before queue delivery. */
@@ -205,7 +210,7 @@ static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, 
 }
 
 static void article_read_state(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleUnreadPage page;
     int mark = q->op == 's' || q->op == 'u';
     ArticleOutcome result = mark ? article_mark_seen(&actor, q->board, q->number, q->op == 's')
@@ -326,7 +331,7 @@ static const char *article_change_error(ArticleOutcome result) {
 }
 
 static void change_article(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleOutcome result = q->action == EXTRA_WITHDRAW
                                 ? article_withdraw(&actor, q->board, q->number, q->cursor == 1)
                                 : article_retitle(&actor, q->board, q->number, q->title);
@@ -392,7 +397,7 @@ static void list_article_news(const BoardRequest *q, BoardResult *r) {
         board_fail(r, "ERR extended syntax\r\n");
         return;
     }
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticlePage page;
     ArticleOutcome result =
         article_news(&actor, q->board, (ArticleScope)q->scope, q->cursor, since, q->until, &page);
@@ -404,7 +409,7 @@ static void list_article_news(const BoardRequest *q, BoardResult *r) {
 }
 
 static void find_articles(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleFilter filter = {q->board, (ArticleScope)q->scope, q->username, q->title};
     ArticlePage page;
     ArticleScan scan;
@@ -444,7 +449,7 @@ static void read_direct_article(const BoardRequest *q, BoardResult *r) {
 
 static void show_board_info(const BoardRequest *q, BoardResult *r) {
     uint32_t b = q->number ? q->number : q->board;
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleBoardInfo info;
     char information[BOARD_INFO_MAX + 1];
     ArticleOutcome result = article_board_info(&actor, b, &info, information, sizeof(information));
@@ -481,7 +486,7 @@ int board_article_extra(const BoardRequest *q, BoardResult *r) {
 }
 
 static void list_article_audit(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleAuditPage page;
     ArticleOutcome result = article_audit(&actor, q->board, q->number, q->audit_article,
                                           q->audit_actor, q->title, &page);
@@ -541,7 +546,7 @@ static void board_list_error(ArticleOutcome result, BoardResult *r) {
 }
 
 static void list_boards(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleBoardsPage page;
     ArticleBoardRow next;
     ArticleOutcome result = q->op == 'J'
@@ -587,7 +592,7 @@ static void list_boards(const BoardRequest *q, BoardResult *r) {
 }
 
 static void enter_board(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleBoardEntry entry;
     ArticleOutcome result = article_enter_board(&actor, q->number, &entry);
     if (result != ARTICLE_OK) {
@@ -614,8 +619,61 @@ static void enter_board(const BoardRequest *q, BoardResult *r) {
     }
 }
 
+/* Keep the storage revision returned on deletion private. A status query
+ * with no saved copy returns zero even when a previous copy was deleted. */
+static void draft_revision_request(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = article_actor(q);
+    uint32_t revision = 0;
+    ArticleOutcome result;
+    if (q->op == 'd') {
+        result = article_draft_status(&actor, &revision);
+    } else if (q->op == 'X') {
+        result = article_draft_remove(&actor, q->cursor, &revision);
+    } else {
+        result = article_draft_save(&actor, q->board, q->number, q->title, q->body, q->cursor,
+                                    &revision);
+    }
+    if (result != ARTICLE_OK) {
+        board_post_result(result, r);
+        return;
+    }
+    if (q->op == 'X') {
+        strcpy(r->text, "DRAFT REMOVED\r\n");
+        return;
+    }
+    r->draft_revision = revision;
+    if (q->op == 'd' && !revision) {
+        strcpy(r->text, "DRAFT NONE\r\n");
+        return;
+    }
+    snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
+}
+
+static void resume_draft(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = article_actor(q);
+    ArticleDraftView draft = {0};
+    ArticleOutcome result =
+        article_draft_resume(&actor, &draft, r->draft_body, sizeof(r->draft_body));
+    if (result != ARTICLE_OK) {
+        board_post_result(result, r);
+        return;
+    }
+    /* A saved draft can have an empty body. Only its revision signals presence. */
+    if (!draft.revision) {
+        strcpy(r->text, "DRAFT NONE\r\n");
+        return;
+    }
+    r->draft_loaded = 1;
+    r->draft_revision = draft.revision;
+    r->draft_parent = draft.parent;
+    r->board = draft.board;
+    r->editing = 1;
+    strcpy(r->draft_title, draft.title);
+    strcpy(r->text, "DRAFT RESUMED\r\n");
+}
+
 static void execute_post(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     const char *body = q->op == 'P' ? board_signed_body(q, r) : q->body;
     if (!body) {
         return;
@@ -652,7 +710,7 @@ static void moderate_article(const BoardRequest *q, BoardResult *r) {
         display_article(q, q->number, r, 1);
         return;
     }
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleOutcome result = q->op == 'h' ? article_hide(&actor, q->board, q->number)
                                          : article_restore(&actor, q->board, q->number);
     switch (result) {
@@ -686,7 +744,7 @@ static void navigate_article(const BoardRequest *q, BoardResult *r) {
         board_fail(r, "ERR no current article\r\n");
         return;
     }
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleActor actor = article_actor(q);
     ArticleSummary target;
     ArticleDirection direction = q->op == 'U'   ? ARTICLE_PARENT
                                  : q->op == 'C' ? ARTICLE_CHILD
@@ -779,6 +837,14 @@ void board_article_execute(const BoardRequest *q, BoardResult *r) {
         return;
     case 'j':
         enter_board(q, r);
+        return;
+    case 'd':
+    case 'w':
+    case 'X':
+        draft_revision_request(q, r);
+        return;
+    case 'o':
+        resume_draft(q, r);
         return;
     default:
         dispatch_article(q, r);

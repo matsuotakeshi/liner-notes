@@ -7,12 +7,15 @@
  */
 #include "operation.h"
 
-/** Handle board discovery, audit, posting, reading and moderation. */
-void board_article_execute(const BoardRequest *request, BoardResult *result);
+/** Handle board discovery, audit, posting, drafts, reading and moderation.
+ * Draft status and deletion are account operations. Resume checks the saved
+ * board and parent in Article Core, independent of the current board.
+ */
+void board_article_execute(const BoardRequest *q, BoardResult *r);
 
 /** Return 1 for an article action of Z, including a rejected request.
  * Return 0 without modifying the result for profile and unknown actions.
  */
-int board_article_extra(const BoardRequest *request, BoardResult *result);
+int board_article_extra(const BoardRequest *q, BoardResult *r);
 
 #endif
