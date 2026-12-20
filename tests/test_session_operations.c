@@ -77,6 +77,7 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
         {'m', 0, 1, "ERR login required\r\n"},
         {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
         {'Z', 0, 0, "ERR login required\r\n"},
+        {'o', 0, 0, "ERR login required\r\n"},
         {'&', 0, 0, "ERR login required\r\n"},
         {')', 0, 0, "ERR login required\r\n"},
         {'%', 0, 0, "ERR login required\r\n"},
@@ -504,6 +505,88 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
 }
 
+/* Two connections use the same member's draft. The stale writer must not
+ * replace or remove the copy that the other connection just saved. */
+static void article_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                   uint32_t parent) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'd';
+    exchange(s, q, r, "article-draft-empty");
+    assert(!r->feedback.failed && !r->draft_revision && !strcmp(r->text, "DRAFT NONE\r\n"));
+
+    q->op = 'w';
+    q->board = 1;
+    q->number = parent;
+    strcpy(q->title, "reply draft");
+    exchange(s, q, r, "article-draft-empty-body");
+    assert(!r->feedback.failed && r->draft_revision && !r->draft_loaded);
+    uint32_t first = r->draft_revision;
+
+    SessionCore other;
+    session_core_init(&other, 903, 3, 1, 1);
+    other.now = 1000;
+    memset(q, 0, sizeof(*q));
+    q->op = 'a';
+    strcpy(q->username, "apiuser");
+    strcpy(q->password, "api-test-password");
+    exchange(&other, q, r, "article-draft-second-login");
+    assert(!r->feedback.failed && other.user == s->user && r->saved_draft_notice == first);
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'o';
+    exchange(&other, q, r, "article-draft-resume-empty-body");
+    assert(!r->feedback.failed && r->draft_loaded && r->editing && !r->draft_body[0]);
+    assert(r->draft_revision == first && r->board == 1 && r->draft_parent == parent);
+
+    q->op = 'w';
+    q->board = r->board;
+    q->number = r->draft_parent;
+    q->cursor = first;
+    strcpy(q->title, "updated reply");
+    strcpy(q->body, "saved reply\r\n");
+    exchange(&other, q, r, "article-draft-revise");
+    assert(!r->feedback.failed && r->draft_revision > first && !r->draft_loaded);
+    uint32_t updated = r->draft_revision;
+    assert(session_core_logout(&other));
+
+    strcpy(q->body, "stale reply\r\n");
+    exchange(s, q, r, "article-draft-stale-save");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR draft conflict\r\n"));
+    assert(!r->draft_revision && !r->draft_loaded && !r->draft_body[0]);
+    q->op = 'X';
+    exchange(s, q, r, "article-draft-stale-delete");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR draft conflict\r\n"));
+    assert(!r->draft_revision && !r->editing);
+    q->op = 'd';
+    exchange(s, q, r, "article-draft-current");
+    assert(!r->feedback.failed && r->draft_revision == updated && !r->draft_body[0]);
+    char expected[64];
+    snprintf(expected, sizeof(expected), "DRAFT STORED %u\r\n", updated);
+    assert(!strcmp(r->text, expected));
+}
+
+static void article_draft_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                        uint32_t parent, uint32_t saved) {
+    assert(saved);
+    memset(q, 0, sizeof(*q));
+    q->op = 'o';
+    exchange(s, q, r, "article-draft-resume-after-restart");
+    assert(!r->feedback.failed && r->draft_loaded && r->editing && r->draft_revision == saved);
+    assert(r->board == 1 && r->draft_parent == parent && !strcmp(r->text, "DRAFT RESUMED\r\n"));
+    assert(!strcmp(r->draft_title, "updated reply") && !strcmp(r->draft_body, "saved reply\r\n"));
+
+    q->op = 'X';
+    q->cursor = saved;
+    exchange(s, q, r, "article-draft-delete");
+    assert(!r->feedback.failed && !strcmp(r->text, "DRAFT REMOVED\r\n"));
+    assert(!r->draft_revision && !r->draft_loaded && !r->draft_body[0]);
+    q->op = 'o';
+    exchange(s, q, r, "article-draft-gone");
+    assert(!r->feedback.failed && !strcmp(r->text, "DRAFT NONE\r\n"));
+    assert(!r->draft_revision && !r->draft_loaded && !r->editing);
+    assert(!r->draft_title[0] && !r->draft_body[0] && !r->draft_parent);
+}
+
 /* A stale editor must neither delete the newer revision nor expose its body. */
 static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
     memset(q, 0, sizeof(*q));
@@ -704,6 +787,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         assert(r->preferences && r->language == 1 && r->pager == 1);
         assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
         stage("disconnect-preferences-restored");
+        article_draft_after_restart(&s, q, r, expected_article, r->saved_draft_notice);
         check_scanlists(&s, q, r, RETAINED_LISTS);
         erika_settings(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
@@ -869,6 +953,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     mail_requests(&s, q, r, mail);
     mail_draft_requests(&s, q, r);
     reply_requests(&s, q, r, article);
+    article_draft_requests(&s, q, r, article);
     change_scanlists(&s, q, r);
     check_scanlists(&s, q, r, RETAINED_LISTS);
     erika_settings(&s, q, r, 0);
