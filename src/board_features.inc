@@ -43,24 +43,6 @@ static int move_load(void *unused, const DurableRow *r) {
     (*move_at((uint32_t)(move_count++))) = m;
     return 1;
 }
-static void index_article(uint32_t id);
-static void rebuild_links(uint32_t through) {
-    for (uint32_t i = 1; i <= through; i++) {
-        Article *a = article_at(i - 1);
-        a->root = a->depth = a->child = a->last_child = a->next = a->prev = a->replies = a->latest =
-            0;
-    }
-    for (uint32_t i = 1; i <= through; i++)
-        index_article(i);
-}
-static int in_branch(uint32_t id, uint32_t root) {
-    while (id >= root) {
-        if (id == root)
-            return 1;
-        id = article_at(id - 1)->parent;
-    }
-    return 0;
-}
 static int moves_at(uint32_t through) {
     while (move_replayed < move_count && (*move_at((uint32_t)(move_replayed))).through <= through) {
         BoardMove *m = &(*move_at((uint32_t)(move_replayed)));
@@ -68,7 +50,8 @@ static int moves_at(uint32_t through) {
             (*article_at(m->root - 1)).board != m->from)
             return 0;
         for (uint32_t i = m->root; i <= through; i++)
-            if (m->kind == 'S' ? in_branch(i, m->root) : article_at(i - 1)->root == m->root) {
+            if (m->kind == 'S' ? board_thread_contains(&threads, i, m->root)
+                               : article_at(i - 1)->root == m->root) {
                 if (article_at(i - 1)->board != m->from)
                     return 0;
                 article_at(i - 1)->board = m->to;
@@ -81,7 +64,7 @@ static int moves_at(uint32_t through) {
             }
         if (m->kind == 'S') {
             article_at(m->root - 1)->parent = 0;
-            rebuild_links(through);
+            board_thread_rebuild(&threads, through);
         }
         move_replayed++;
     }

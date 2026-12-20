@@ -8,6 +8,7 @@
 #include "board_worker.h"
 #include "board_dispatch.h"
 #include "board_record.h"
+#include "board_thread.h"
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_conference.h"
@@ -62,20 +63,17 @@
 uint32_t limit_articles, limit_mail, limit_user_posts;
 _Static_assert(BOARD_TITLE == BOARD_RECORD_TITLE, "article title width must match storage");
 _Static_assert(BOARD_BODY == CONTENT_BODY, "article body capacity must match storage");
-typedef struct {
-    uint32_t parent, root, depth, child, last_child, next, prev, replies, latest;
-    uint64_t created;
-    uint32_t board, origin;
-    char author[BOARD_RECORD_AUTHOR + 1];
-    char title[BOARD_TITLE + 1];
-    uint64_t body_offset;
-    uint32_t body_size;
-} Article;
 #include "db_index.h"
 static DbIndex article_db;
 static Article *article_at(uint64_t i) {
     return db_at(&article_db, i);
 }
+
+/* Thread links use persistent IDs. Only the store uses zero-based slots. */
+static Article *thread_article(uint32_t id) {
+    return article_at(id - 1);
+}
+static BoardThreadIndex threads = {.lookup = thread_article};
 static uint32_t user_posts[(MEMBER_MAX + 1)];
 static int version = 4, format5;
 static uint32_t article_count;
@@ -91,57 +89,18 @@ int board_worker_running(void) {
 static int on_board(uint32_t id, uint32_t board) {
     return id && id <= article_count && (*article_at(id - 1)).board == board;
 }
-static int unavailable(uint32_t id);
 static int link_imported(uint32_t id);
 static const char *article_body(const Article *);
 static int require_v5(void);
 #include "board_features.inc"
-/* Derived visibility only: never alter descendants or their signed provenance.
- * The board owner thread invalidates this cache on every relevant mutation.
- * Iterative memoization keeps deep threads linear, without recursion. */
-static unsigned char *visibility;
-static size_t visibility_capacity, visibility_moves;
-static uint32_t visibility_articles, visibility_moderation, visibility_extras;
 static int unavailable(uint32_t id) {
-    uint32_t moderation = moderation_count(), extras = extras_audit_count();
-    if (!id || id > article_count)
-        return 1;
-    if (!store_reserve((void **)&visibility, &visibility_capacity, (size_t)article_count + 1, 1)) {
+    int result = board_thread_unavailable(&threads, id, article_count, move_count);
+    if (result < 0) {
+        /* Discard the entire response if the visibility check could not complete. */
         body_read_failed = 1;
         return 1;
     }
-    if (visibility_articles != article_count || visibility_moderation != moderation ||
-        visibility_extras != extras || visibility_moves != move_count) {
-        memset(visibility, 0, (size_t)article_count + 1);
-        visibility_articles = article_count;
-        visibility_moderation = moderation;
-        visibility_extras = extras;
-        visibility_moves = move_count;
-    }
-    uint32_t at = id;
-    unsigned char state = 1;
-    while (at) {
-        if (at > article_count) {
-            state = 2;
-            break;
-        }
-        if (visibility[at]) {
-            state = visibility[at] == 1 ? 1 : 2;
-            break;
-        }
-        visibility[at] = 3;
-        if (moderation_hidden(at) || extras_removed(at)) {
-            state = 2;
-            break;
-        }
-        at = article_at(at - 1)->parent;
-    }
-    at = id;
-    while (at && at <= article_count && visibility[at] == 3) {
-        visibility[at] = state;
-        at = article_at(at - 1)->parent;
-    }
-    return state != 1;
+    return result;
 }
 
 int article_repository_find(uint32_t id, ArticleMetadata *out) {
@@ -174,37 +133,8 @@ void article_repository_title_changed(uint32_t id, const char *title) {
     db_search_title(&article_db, id, title);
 }
 
-static void index_article(uint32_t id) {
-    Article *a = &(*article_at(id - 1));
-    a->root = id;
-    a->latest = id;
-    if (a->parent) {
-        Article *p = &(*article_at(a->parent - 1));
-        a->root = p->root;
-        a->depth = p->depth + 1;
-        a->prev = p->last_child;
-        if (p->last_child)
-            (*article_at(p->last_child - 1)).next = id;
-        else
-            p->child = id;
-        p->last_child = id;
-        Article *root = &(*article_at(a->root - 1));
-        root->replies++;
-        root->latest = id;
-    }
-}
-static uint32_t tree_next(uint32_t id) {
-    if ((*article_at(id - 1)).child)
-        return (*article_at(id - 1)).child;
-    while (id) {
-        if ((*article_at(id - 1)).next)
-            return (*article_at(id - 1)).next;
-        id = (*article_at(id - 1)).parent;
-    }
-    return 0;
-}
 uint32_t article_repository_tree_next(uint32_t id) {
-    return tree_next(id);
+    return board_thread_next(&threads, id);
 }
 static uint32_t board_of(uint32_t id) {
     return id && id <= article_count ? (*article_at(id - 1)).board : 0;
@@ -430,7 +360,7 @@ static int replay_article(BoardRecordBuffer *buffer) {
         return 0;
     }
     db_search_set(&article_db, article_count, article->title, record.body, record.body_size);
-    index_article(article_count);
+    board_thread_append(&threads, article_count);
     return moves_at(article_count);
 }
 
@@ -517,7 +447,7 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
     if (user && !remote) {
         user_posts[user]++;
     }
-    index_article(article_count);
+    board_thread_append(&threads, article_count);
     *id = article_count;
     return 1;
 }
@@ -923,11 +853,7 @@ void board_stop(void) {
     }
     board_worker_join();
     vault_worker_stop();
-    free(visibility);
-    visibility = NULL;
-    visibility_capacity = 0;
-    visibility_articles = visibility_moderation = visibility_extras = 0;
-    visibility_moves = 0;
+    board_thread_clear(&threads);
     board_completion_close();
     if (!failed && !move_journal.broken) {
         uint32_t meta[] = {article_count, (uint32_t)version, (uint32_t)format5};
