@@ -19,6 +19,10 @@ refresh notifications and legacy protocol text. Core imports no Session,
 BoardRequest or terminal renderer. The internal capacity helper is not an
 ACL-authorized API for displaying another board's contents or usage.
 
+board_management.c passes typed requests to Core and renders outcomes.
+board_moves.c owns the move journal and queues validated events for replay
+by board_index.c at the original article count.
+
 Repository hooks copy only board/parent/root/body-size/removal metadata from the
 single-owner index, with no transient db_at pointers escaping. Core selects the
 move scope and checks quotas; it supplies one existing M/S journal event to the

@@ -19,9 +19,9 @@ password revision or cleartext secret is returned. Borrowed password inputs are
 never retained, copied to response objects or logged by Core.
 
 `board_policy_repository.h` contains the single-worker storage hooks implemented
-beside existing state in board_features.inc: format preparation, article presence,
-forced retention and copied access rows. The queue still owns lifecycle and writes;
-no new threads, locks, storage schema or data migration is introduced.
+by board_store.c (format preparation), board_moves.c (article presence and journal
+health) and board_access.c (forced retention and copied access rows). The existing
+queue serializes changes. No new threads, locks or storage schema are needed.
 
 The board adapter retains prompts, editor state, catalog refresh and legacy wire
 rendering. Input and output storage must not overlap. Snapshot/body/page outputs
