@@ -3,8 +3,9 @@
 #include "runtime_limits.h"
 #include "app_limits.h"
 #include "activity.h"
-/* Stage 2: single-owner board store, bounded asynchronous request queue. */
+/* Single-owner board store. The queue hands off one job at a time. */
 #include "board.h"
+#include "board_worker.h"
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_member.h"
@@ -49,30 +50,14 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
-#include <process.h>
-static CRITICAL_SECTION mutex;
-static CONDITION_VARIABLE condition;
-static HANDLE worker;
-#define LOCK() EnterCriticalSection(&mutex)
-#define UNLOCK() LeaveCriticalSection(&mutex)
-#define WAKE() WakeConditionVariable(&condition)
-#define WAIT() SleepConditionVariableCS(&condition, &mutex, INFINITE)
 #define SYNC(fd) _commit(fd)
 #define CLOSE(fd) _close(fd)
 #define READ(fd, b, n) _read(fd, b, (unsigned)(n))
 #define WRITE(fd, b, n) _write(fd, b, (unsigned)(n))
 #define SEEK(fd, n, w) _lseeki64(fd, n, w)
 #else
-#include <pthread.h>
 #include <unistd.h>
 #include <errno.h>
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-static pthread_t worker;
-#define LOCK() pthread_mutex_lock(&mutex)
-#define UNLOCK() pthread_mutex_unlock(&mutex)
-#define WAKE() pthread_cond_signal(&condition)
-#define WAIT() pthread_cond_wait(&condition, &mutex)
 #define SYNC(fd) storage_sync(fd)
 #define CLOSE(fd) storage_close(fd)
 #define READ(fd, b, n) storage_read(fd, b, n)
@@ -80,65 +65,7 @@ static pthread_t worker;
 #define SEEK(fd, n, w) storage_seek(fd, n, w)
 #endif
 #include "store_limits.h"
-/* Completion notifications wake the socket loop without busy polling. A full
- * pipe already represents pending work; notifications may safely coalesce. */
-#ifndef _WIN32
-static int completion_pipe[2] = {-1, -1};
-static void completion_close(void) {
-    for (unsigned i = 0; i < 2; i++)
-        if (completion_pipe[i] >= 0) {
-            close(completion_pipe[i]);
-            completion_pipe[i] = -1;
-        }
-}
-static int completion_open(void) {
-    if (pipe(completion_pipe))
-        return 0;
-    for (unsigned i = 0; i < 2; i++)
-        if (fcntl(completion_pipe[i], F_SETFL, O_NONBLOCK) ||
-            fcntl(completion_pipe[i], F_SETFD, FD_CLOEXEC)) {
-            completion_close();
-            return 0;
-        }
-    return 1;
-}
-int board_completion_fd(void) {
-    return completion_pipe[0];
-}
-void board_completion_notify(void) {
-    if (completion_pipe[1] >= 0) {
-        int saved = errno;
-        char byte = 1;
-        ssize_t n;
-        do {
-            n = write(completion_pipe[1], &byte, 1);
-        } while (n < 0 && errno == EINTR);
-        errno = saved;
-    }
-}
-void board_completion_drain(void) {
-    if (completion_pipe[0] >= 0) {
-        char bytes[128];
-        while (read(completion_pipe[0], bytes, sizeof(bytes)) > 0) {
-        }
-    }
-}
-#else
-static int completion_open(void) {
-    return 1;
-}
-static void completion_close(void) {
-}
-int board_completion_fd(void) {
-    return -1;
-}
-void board_completion_notify(void) {
-}
-void board_completion_drain(void) {
-}
-#endif
 uint32_t limit_articles, limit_mail, limit_user_posts;
-#define QUEUE 32
 /* Disk format: magic(8), then fixed-size records, explicit little endian.
    id,parent,title length,body length: 4 bytes each; title 80, body 1024,
    FNV-1a checksum 4. No compiler struct layout is written to disk. */
@@ -161,41 +88,15 @@ static Article *article_at(uint64_t i) {
 static uint32_t user_posts[(MEMBER_MAX + 1)];
 static int version = 4, format5;
 static uint32_t article_count;
-static int store = -1, failed, ending, running, body_read_failed;
-static ConferenceActor conference_sessions[CONNECTION_MAX];
+static int store = -1;
+static int failed;
+static int running;
+static int body_read_failed;
 
-void board_conference_session(int slot, unsigned long session, uint32_t user, uint32_t epoch) {
-    if (!running || slot < 0 || slot >= CONNECTION_MAX)
-        return;
-    LOCK();
-    conference_sessions[slot] = (ConferenceActor){session, slot, user, epoch};
-    UNLOCK();
+int board_worker_running(void) {
+    return running;
 }
 
-int board_conference_current(const ConferenceActor *actor) {
-    if (actor->slot < 0 || actor->slot >= CONNECTION_MAX) {
-        return 0;
-    }
-    LOCK();
-    ConferenceActor live = conference_sessions[actor->slot];
-    UNLOCK();
-    return live.session == actor->session && live.user == actor->user && live.epoch == actor->epoch;
-}
-
-typedef struct UiSave {
-    struct UiSave *next;
-    uint64_t ticket;
-    BoardRequest request;
-} UiSave;
-static UiSave *ui_head, *ui_tail;
-typedef enum { JOB_FREE, JOB_PENDING, JOB_RUNNING, JOB_READY } BoardJobState;
-static struct {
-    BoardJobState state;
-    uint64_t ticket;
-    BoardRequest request;
-    BoardResult result;
-} jobs[QUEUE];
-static uint64_t next_ticket;
 static int on_board(uint32_t id, uint32_t board) {
     return id && id <= article_count && (*article_at(id - 1)).board == board;
 }
@@ -887,32 +788,10 @@ static void execute(const BoardRequest *q, BoardResult *r) {
     dispatch_operation(q, r);
 }
 
-static int oldest_pending_job(void) {
-    int job = -1;
-    for (int i = 0; i < QUEUE; i++) {
-        if (jobs[i].state == JOB_PENDING && (job < 0 || jobs[i].ticket < jobs[job].ticket)) {
-            job = i;
-        }
-    }
-    return job;
-}
-
-static UiSave *take_disconnect_save(int job) {
-    if (!ui_head || (job >= 0 && ui_head->ticket >= jobs[job].ticket)) {
-        return NULL;
-    }
-    UiSave *save = ui_head;
-    ui_head = save->next;
-    if (!ui_head) {
-        ui_tail = NULL;
-    }
-    return save;
-}
-
-static void finish_disconnect_save(UiSave *save) {
+void board_process_disconnect(const BoardRequest *q) {
     BoardResult *result = calloc(1, sizeof(*result));
     if (result) {
-        execute(&save->request, result);
+        execute(q, result);
         if (!result->feedback.preferences_saved && !result->revoked) {
             fprintf(stderr, "disconnect preferences: %s", result->text);
         }
@@ -920,7 +799,6 @@ static void finish_disconnect_save(UiSave *save) {
     } else {
         fprintf(stderr, "disconnect preferences: allocation failed\n");
     }
-    free(save);
 }
 
 static void discard_failed_body(BoardResult *r, uint32_t board) {
@@ -976,7 +854,7 @@ static void complete_job_identity(const BoardRequest *q, BoardResult *r) {
 }
 
 /* The worker owns the running slot until it publishes the result under the lock. */
-static void process_board_job(BoardRequest *q, BoardResult *r) {
+void board_process_job(BoardRequest *q, BoardResult *r) {
     body_read_failed = 0;
     execute(q, r);
     /* Mail reports body failures on this job and never writes the article
@@ -990,49 +868,6 @@ static void process_board_job(BoardRequest *q, BoardResult *r) {
     complete_job_identity(q, r);
     OPENSSL_cleanse(q->password, sizeof(q->password));
     OPENSSL_cleanse(q->new_password, sizeof(q->new_password));
-}
-
-#ifdef _WIN32
-static unsigned __stdcall work(void *unused)
-#else
-static void *work(void *unused)
-#endif
-{
-    (void)unused;
-    LOCK();
-    for (;;) {
-        /* Both queues use next_ticket. Select under the lock and drain before stopping. */
-        int job = oldest_pending_job();
-        UiSave *save = take_disconnect_save(job);
-        if (save) {
-            UNLOCK();
-            finish_disconnect_save(save);
-            LOCK();
-            continue;
-        }
-        if (job < 0) {
-            if (ending) {
-                break;
-            }
-            WAIT();
-            continue;
-        }
-        jobs[job].state = JOB_RUNNING;
-        UNLOCK();
-        process_board_job(&jobs[job].request, &jobs[job].result);
-        LOCK();
-        /* A deferred request completes through the vault worker. */
-        jobs[job].state = jobs[job].result.deferred ? JOB_FREE : JOB_READY;
-        if (jobs[job].state == JOB_READY) {
-            board_completion_notify();
-        }
-    }
-    UNLOCK();
-#ifdef _WIN32
-    return 0;
-#else
-    return NULL;
-#endif
 }
 
 int board_start(const char *path, const char *members, const char *catalog) {
@@ -1224,39 +1059,6 @@ static int open_board_services(const char *path, const char *members) {
     return 1;
 }
 
-static int start_board_worker(void) {
-    if (!completion_open()) {
-        return 0;
-    }
-    memset(conference_sessions, 0, sizeof(conference_sessions));
-#ifdef _WIN32
-    InitializeCriticalSection(&mutex);
-    InitializeConditionVariable(&condition);
-    worker = (HANDLE)_beginthreadex(NULL, 32 * 1024 * 1024, work, NULL, 0, NULL);
-    if (!worker) {
-        mail_files_close();
-        mailbox_close();
-        close_article_stores();
-        DeleteCriticalSection(&mutex);
-        return 0;
-    }
-#else
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 32 * 1024 * 1024);
-    int created = pthread_create(&worker, &attr, work, NULL);
-    pthread_attr_destroy(&attr);
-    if (created) {
-        completion_close();
-        mail_files_close();
-        mailbox_close();
-        close_article_stores();
-        return 0;
-    }
-#endif
-    return 1;
-}
-
 int board_start_config(const char *path, const char *members, const char *catalog,
                        const char *admins) {
     if (!check_board_sidecars(path) || !open_member_catalog(path, members, catalog, admins) ||
@@ -1264,7 +1066,14 @@ int board_start_config(const char *path, const char *members, const char *catalo
         return 0;
     }
     rebuild_article_metadata();
-    if (!open_board_services(path, members) || !start_board_worker()) {
+    if (!open_board_services(path, members) || !board_completion_open()) {
+        return 0;
+    }
+    if (!board_worker_start()) {
+        board_completion_close();
+        mail_files_close();
+        mailbox_close();
+        close_article_stores();
         return 0;
     }
     if (!vault_worker_start()) {
@@ -1276,82 +1085,18 @@ int board_start_config(const char *path, const char *members, const char *catalo
     return 1;
 }
 
-int board_save_disconnect(const BoardRequest *q) {
-    if (!running || !q->user) {
-        return 1;
-    }
-    UiSave *save = calloc(1, sizeof(*save));
-    if (!save) {
-        return 0;
-    }
-    save->request = *q;
-    LOCK();
-    save->ticket = next_ticket++;
-    if (ui_tail) {
-        ui_tail->next = save;
-    } else {
-        ui_head = save;
-    }
-    ui_tail = save;
-    WAKE();
-    UNLOCK();
-    return 1;
-}
-int board_submit(const BoardRequest *q) {
-    if (!running) {
-        return 0;
-    }
-    LOCK();
-    for (int i = 0; i < QUEUE; i++) {
-        if (jobs[i].state == JOB_FREE) {
-            jobs[i].request = *q;
-            jobs[i].state = JOB_PENDING;
-            jobs[i].ticket = next_ticket++;
-            WAKE();
-            UNLOCK();
-            return 1;
-        }
-    }
-    UNLOCK();
-    return 0;
-}
-int board_poll(BoardResult *r) {
-    if (!running) {
-        return 0;
-    }
-    LOCK();
-    for (int i = 0; i < QUEUE; i++) {
-        if (jobs[i].state == JOB_READY) {
-            *r = jobs[i].result;
-            jobs[i].state = JOB_FREE;
-            UNLOCK();
-            return 1;
-        }
-    }
-    UNLOCK();
-    return vault_worker_poll(r);
-}
 void board_stop(void) {
-    if (!running)
+    if (!running) {
         return;
-    LOCK();
-    ending = 1;
-    WAKE();
-    UNLOCK();
-#ifdef _WIN32
-    WaitForSingleObject(worker, INFINITE);
-    CloseHandle(worker);
-    DeleteCriticalSection(&mutex);
-#else
-    pthread_join(worker, NULL);
-#endif
+    }
+    board_worker_join();
     vault_worker_stop();
     free(visibility);
     visibility = NULL;
     visibility_capacity = 0;
     visibility_articles = visibility_moderation = visibility_extras = 0;
     visibility_moves = 0;
-    completion_close();
+    board_completion_close();
     if (!failed && !move_journal.broken) {
         uint32_t meta[] = {article_count, (uint32_t)version, (uint32_t)format5};
         int sources[] = {store, move_journal.fd, extras_descriptor()};
