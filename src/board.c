@@ -900,50 +900,6 @@ static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-static void execute_draft(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleDraftView draft = {0};
-    uint32_t revision = 0;
-    ArticleOutcome result;
-    if (q->op == 'd') {
-        result = article_draft_status(&actor, &revision);
-    } else if (q->op == 'X') {
-        result = article_draft_remove(&actor, q->cursor, &revision);
-    } else if (q->op == 'w') {
-        result = article_draft_save(&actor, q->board, q->number, q->title, q->body, q->cursor,
-                                    &revision);
-    } else {
-        result = article_draft_resume(&actor, &draft, r->draft_body, sizeof(r->draft_body));
-    }
-    if (result != ARTICLE_OK) {
-        board_post_result(result, r);
-        return;
-    }
-    if (q->op == 'X') {
-        strcpy(r->text, "DRAFT REMOVED\r\n");
-    } else if (q->op == 'w') {
-        r->draft_revision = revision;
-        snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
-    } else if (q->op == 'd') {
-        r->draft_revision = revision;
-        if (revision) {
-            snprintf(r->text, sizeof(r->text), "DRAFT STORED %u\r\n", revision);
-        } else {
-            strcpy(r->text, "DRAFT NONE\r\n");
-        }
-    } else if (!draft.revision) {
-        strcpy(r->text, "DRAFT NONE\r\n");
-    } else {
-        r->draft_loaded = 1;
-        r->draft_revision = draft.revision;
-        r->draft_parent = draft.parent;
-        r->board = draft.board;
-        r->editing = 1;
-        strcpy(r->draft_title, draft.title);
-        strcpy(r->text, "DRAFT RESUMED\r\n");
-    }
-}
-
 static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
     case BOARD_MAIL_TRANSFER:
@@ -963,12 +919,6 @@ static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
         if (!board_article_extra(q, r)) {
             board_member_extra(q, r);
         }
-        return;
-    case 'd':
-    case 'w':
-    case 'o':
-    case 'X':
-        execute_draft(q, r);
         return;
     default:
         if (!board_member_execute(q, r)) {
