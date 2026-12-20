@@ -974,7 +974,7 @@
     },
     {
       "id": "configuration-os-map",
-      "title": "FreeBSD・Linux設定対応表",
+      "title": "FreeBSD・Linux・Solaris設定対応表",
       "chapter": 6,
       "sources": [
         "ports/comms/liner-notes/files/liner_notes.in",
