@@ -156,6 +156,11 @@ Solarisではリンクdaemonと排他保守に同じPOSIX記録ロックを使�
 
 `ERR link storage; restart inspection required` は、本体への反映完了を確認できない状態です。リンク側の未適用イベントや本体の発信元対応表を削除せず、本体とリンクのログ・保存領域・空き容量を確認してください。記事が一部保存済みの場合もあるため、別の発信元識別子や記事番号で作り直してはいけません。原因を解消し、バックアップを確保したうえで本体を再起動し、処理記録の回復成功を確認してからリンクを再試行します。起動時の回復にも失敗する場合は、その状態を保存して管理者が調査してください。
 
+本体は未完了の処理をローカル記事番号の小さい順に確認します。
+起動時に記事の照合で不一致があれば、そこで起動を中止します。
+それまでに完了した処理は保持され、後続の未処理分は残ります。
+完了印を手で付けたり、不一致の記録を飛ばしたりしないでください。
+
 ## English operations guide
 
 | Action | Rocky / Debian | FreeBSD (with packaged rc.d) |
@@ -168,6 +173,11 @@ Solarisではリンクdaemonと排他保守に同じPOSIX記録ロックを使�
 The service is opt-in. The service manager orders it after the BBS on joint startup. The link stays up when only the BBS is stopped. It stores signed incoming events and retries the BBS connection. Restarting the link on its own uses its existing identity and SQLite state. FreeBSD tracks the supervisor PID. Inspect both the supervisor and the link's operation with `liner-notes-link status --config CONF/link.toml` as the link OS user. Check the node fingerprint, peer last success/error and cursors, and the pending/deferred counters. A backlog during an outage should drain once service is restored.
 
 ### Migration, backup and troubleshooting
+
+On startup the BBS checks pending imports in ascending local article order.
+If an article fails verification, startup stops. Earlier completed imports stay
+committed and later records remain pending. Preserve the stores and logs for
+inspection. Do not skip the failed record or mark it complete by hand.
 
 - On Linux, inspect `systemctl show -p FragmentPath -p DropInPaths liner-notes-link` and `systemctl cat liner-notes-link`. An administrator unit under `/etc/systemd/system/` takes precedence. Back it up and compare it with the packaged definition under `/usr/lib/systemd/system/`. If retaining a pre-existing service account, set its `User` and `Group` with `systemctl edit liner-notes-link`. When changing `ExecStart`, clear it first with an empty assignment. During a planned migration, move the old unit into admin-only storage, reload the service manager, reenable only if previously enabled, then restart and verify the node and peers.
 - On FreeBSD, compare the live rc.d file with `/usr/local/share/liner-notes/liner_notes_link.sample`. The package preserves a manually installed rc.d. To migrate, stop using the old definition, back it up, and install the sample at `/usr/local/etc/rc.d/liner_notes_link` with mode 0555. Preserve the existing account with `liner_notes_link_run_user`, set `liner_notes_link_control_group` to the group authorized for socket access and use `liner_notes_link_config` for a custom config path. Keep the previous boot setting. To roll back, stop the link and restore the saved service definition and associated settings before restarting.

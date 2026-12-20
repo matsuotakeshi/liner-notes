@@ -887,7 +887,8 @@
         "link.example.toml",
         "src/link_core.c",
         "src/link_repository.h",
-        "src/board_link.inc",
+        "src/board_link.c",
+        "src/board_feature_store.h",
         "src/link_adapter.c",
         "src/link_adapter.h"
       ]
@@ -904,7 +905,8 @@
         "scripts/link_maintenance.py",
         "src/link_core.c",
         "src/link_repository.h",
-        "src/board_link.inc",
+        "src/board_link.c",
+        "src/board_feature_store.h",
         "src/link_adapter.c",
         "src/link_adapter.h"
       ]

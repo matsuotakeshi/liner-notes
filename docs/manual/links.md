@@ -196,4 +196,7 @@ Install the `liner-notes-link` package alongside the main RPM on Rocky 10 or the
 | `origins[].certificate`, `origins[].boards` | Public certificate and nonempty list of permitted configured board IDs for each signing origin. |
 | `peers[].certificate`, `peers[].boards`, `peers[].host`, `peers[].port` | At least one peer. Public certificate, board list and endpoint are required. Port defaults to 9044. Do not register the local identity as a peer. |
 
-`check` validates local configuration and key material. Confirm actual BBS login, mutual TLS and article exchange after startup. `serve` runs in the foreground for operator-managed installations. Only shared articles and their allowed changes are exchanged. Review existing board contents before sharing and agree on publication scope at all participating sites.
+`check` validates local configuration and key material. Confirm actual BBS login, mutual TLS and article exchange after startup. `serve` runs in the foreground for operator-managed installations. Only shared articles and their allowed changes are exchanged.
+The local connector retrieves up to 32 metadata entries per batch and reads live bodies
+individually. Hidden and withdrawn entries retain synchronization metadata such as
+article and parent IDs and author, with no title or body. Review existing board contents before sharing and agree on publication scope at all participating sites.

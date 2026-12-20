@@ -14,8 +14,10 @@ It does not implement SSH, Door authentication, MMM or a new link protocol.
   passes the authenticated actor and typed request to Core. It renders LINK
   ITEM/END/LOOKUP/APPLIED and maps errors without parsing the reply text.
   A formatting overflow still marks storage failed before rejecting the response.
-- `board_link.inc` and the import-post hook in `board_store.c`: owner-thread SQL,
-  article storage, allowlist, effective visibility, body reads and recovery.
+- `board_link.c` owns the account allowlist, article mappings and import recovery.
+  It prepares statements through the private `board_feature_store.h` interface.
+  The database connection and sticky failure state stay with the board owner.
+  `board_store.c` handles article storage, body reads and the import-post hook.
   Repository interfaces have no BoardRequest/BoardResult dependency.
 - `scripts/link_bbs.py` and the existing link service: peer/signature checks,
   local connector transport, queue/receipts, checkpoint/snapshot exchange.
@@ -58,6 +60,13 @@ Remote imports retain existing exemption from per-local-user post counts;
 global, board and body limits still apply. Hidden parents may receive imported
 children; effective visibility keeps those descendants hidden. No synthetic
 child deletion events, renumbering or schema changes are introduced.
+
+Recovery selects one pending row at a time in ascending local ID order and
+copies its fields before finalizing the statement. A new P/C/W intent with
+no appended article can be discarded only at the next ID. An existing article
+must belong to the recorded board. Verify immutable fields before changing a
+checkpoint title. Stop on the first error without completing any later row.
+See [ordered replay verification](../quality/V079_BOARD_LINK_STORE.md).
 
 SQL/body/recovery failure retains the existing sticky failure state and restart
 inspection error. Clearing an output is not a storage rollback. A committed

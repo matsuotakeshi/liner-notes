@@ -16,7 +16,7 @@ API. The canonical manual and Japanese/English HELP keep their current behavior.
 | `article_core.c` | Typed mutations, reads, current-board lists/search, thread trees/summaries and member-owned unread/read state; live identity/ACL checks, durable mutation order | Uses existing member/catalog/moderation/extras modules on the same worker |
 | `members.c`, `catalog.c`, `moderation.c`, `board_policy.c` | Membership, epochs, ACLs, inherited SIGOP roles, board grants | Existing process-global worker-owned state |
 | `mailbox.c`, `mail_files.c`, `chat.c`, vault modules | Mail, attachments, chat/talk, vault services | Their Session/Board command adapters remain unchanged |
-| `doors.c`, `board_link.inc`, `webui/bridge.py` | PTY Door management, signed article exchange, Web connector | Web still uses the legacy command bridge; no new auth transport |
+| `doors.c`, `board_link.c`, `webui/bridge.py` | PTY Door management, signed article exchange, Web connector | Web still uses the legacy command bridge; no new auth transport |
 | `storage_sqlite.c`, `db_index.h`, `extras.c` | Storage streams, article index, durable audit journal | No schema, persistence order, or data migration change |
 
 The extracted direction is legacy request adapter -> typed article Core ->
