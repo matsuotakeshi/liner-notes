@@ -2,6 +2,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_core.h"
 #include "board.h"
+#include "vault.h"
+#include "vault_bridge.h"
+#include "vault_worker.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
 #include <assert.h>
@@ -78,6 +81,10 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
         {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
         {'Z', 0, 0, "ERR login required\r\n"},
         {'o', 0, 0, "ERR login required\r\n"},
+        {'@', 0, 0, "ERR login required\r\n"},
+        {'Y', 0, 0, "ERR login required\r\n"},
+        {'$', 0, 0, "ERR login required\r\n"},
+        {'^', 0, 0, "ERR login required\r\n"},
         {'&', 0, 0, "ERR login required\r\n"},
         {')', 0, 0, "ERR login required\r\n"},
         {'%', 0, 0, "ERR login required\r\n"},
@@ -505,6 +512,58 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
 }
 
+/* Only a live session can enqueue vault work. Binary entry is a local
+ * acknowledgement, not a queued file operation. */
+static void vault_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = '@';
+    q->action = BOARD_BINARY_VAULT;
+    exchange(s, q, r, "vault-binary-entry");
+    assert(!r->feedback.failed && r->binary_enter && !r->deferred);
+
+    q->op = 'Y';
+    q->action = VAULT_CMD_OWNER;
+    q->number = 1;
+    strcpy(q->body, "unresolved");
+    exchange(s, q, r, "vault-owner-required");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no member\r\n"));
+    assert(!r->binary_enter && !r->feedback.file_updated);
+    q->cursor = UINT32_MAX;
+    exchange(s, q, r, "vault-owner-missing");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no member\r\n"));
+
+    vault_worker_session(s->slot, s->id, 1);
+    q->action = VAULT_CMD_BOARDSIGOP;
+    strcpy(q->title, "missing");
+    exchange(s, q, r, "vault-sigop-missing-member");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no member\r\n"));
+
+    /* An existing target and an explicit removal both reach the vault.
+     * This fixture has no board named "missing". */
+    q->cursor = s->user;
+    exchange(s, q, r, "vault-sigop-resolved");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
+    assert(!r->feedback.file_board_updated);
+    q->cursor = 0;
+    exchange(s, q, r, "vault-sigop-clear");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
+    assert(!r->feedback.file_board_updated);
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'Y';
+    q->action = VAULT_CMD_LIST;
+    exchange(s, q, r, "vault-empty-list");
+    assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
+    assert(r->page.kind == OPERATION_PAGE_FILES && !r->page.data.files.count);
+    assert(!strcmp(r->text, "FILES\r\nEND NEXT 0\r\n"));
+
+    vault_worker_session(s->slot, s->id + 1, 1);
+    exchange(s, q, r, "vault-reused-slot");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR vault busy\r\n"));
+    assert(!r->deferred && !r->feedback.page_found && r->page.kind == OPERATION_PAGE_NONE);
+    vault_worker_session(s->slot, s->id + 1, 0);
+}
+
 /* Two connections use the same member's draft. The stale writer must not
  * replace or remove the copy that the other connection just saved. */
 static void article_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
@@ -762,6 +821,12 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     snprintf(notes, sizeof(notes), "%s/notes", directory);
     snprintf(members, sizeof(members), "%s/members", directory);
     stage("start");
+    char vault[4096];
+    snprintf(vault, sizeof(vault), "%s/vault", directory);
+    if (!verify) {
+        assert(vault_init(vault) == VAULT_OK);
+    }
+    assert(vault_bridge_open(vault));
     assert(board_start(notes, members, NULL));
     stage("started");
     SessionCore s;
@@ -792,6 +857,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         erika_settings(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
         chat_after_restart(&s, q, r);
+        vault_requests(&s, q, r);
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -810,6 +876,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         assert(!s.user && !s.user_epoch && !s.username[0]);
         stage("stop");
         board_stop();
+        vault_bridge_close();
         stage("stopped");
         free(q);
         free(r);
@@ -904,6 +971,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     member_preferences(&s, q, r, 0);
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
+    vault_requests(&s, q, r);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
     memset(q, 0, sizeof(*q));
@@ -960,6 +1028,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     check_worker_order(&s, q, r);
     stage("stop");
     board_stop();
+    vault_bridge_close();
     assert(!board_submit(q) && !board_poll(r));
     stage("stopped");
     free(q);
