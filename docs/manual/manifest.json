@@ -971,6 +971,9 @@
       "sources": [
         "DATABASE_STRUCTURED.md",
         "src/storage_sqlite.c",
+        "src/board_feature_store.c",
+        "src/board_feature_store.h",
+        "tests/test_board_feature_store.c",
         "STAGE71.md",
         "STAGE73.md",
         "scripts/maintenance.py"
