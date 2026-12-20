@@ -21,6 +21,8 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 ## ファイル管理
 
+登録者を変更するには、`FILEOWNER 番号 会員番号` で変更先の会員番号を指定します。ボードの担当者を外す場合は `FILEBOARDSIGOP パス|NONE` を使います。登録者の変更には `NONE` を使えません。
+
 | 命令 | 用途 |
 |---|---|
 | FILEOWNER 番号 会員番号 | 登録者変更 |
