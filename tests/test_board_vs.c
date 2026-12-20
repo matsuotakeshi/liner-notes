@@ -8,7 +8,6 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "vs_store.inc"
 
 static BoardRequest request;
 static BoardResult result;
@@ -111,7 +110,7 @@ static int run(VsCoreAction action, uint32_t number, int scope, uint64_t stamp) 
     request.number = number;
     request.scope = scope;
     request.until = stamp;
-    vs_operation(&request, &result);
+    board_vs_execute(&request, &result);
     assert(result.service_action == (int)action);
     assert(!sqlite3_next_stmt(features_db, NULL));
     return !result.feedback.failed;

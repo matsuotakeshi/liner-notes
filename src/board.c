@@ -11,7 +11,6 @@
 #include "board_journal.h"
 #include "board_store.h"
 #include "board_index.h"
-#include "board_request.h"
 #include "board_access.h"
 #include "board_conference.h"
 #include "article_core.h"
@@ -84,18 +83,8 @@ int authentication_repository_healthy(void) {
     return board_policy_storage_healthy();
 }
 
-int board_store_service(const BoardRequest *q, BoardResult *r) {
-    switch (q->op) {
-    case BOARD_VS:
-        vs_operation(q, r);
-        break;
-    case BOARD_CONFERENCE:
-        board_conference_execute(features_db, q, r);
-        break;
-    default:
-        return 0;
-    }
-    return 1;
+void board_dispatch_conference(const BoardRequest *q, BoardResult *r) {
+    board_conference_execute(features_db, q, r);
 }
 
 int board_start(const char *path, const char *members, const char *catalog) {

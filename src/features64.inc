@@ -21,11 +21,9 @@ sqlite3_stmt *feature_stmt(const char *sql) {
     return s;
 }
 #include "member_settings_repository.h"
-#include "member_core.h"
 #include "ui_profile.h"
 #include "mmm_notes_repository.h"
 #include "board_subscriptions.h"
-#include "vs_store.inc"
 
 int board_topology_repository_ready(void) {
     return feature_ready();

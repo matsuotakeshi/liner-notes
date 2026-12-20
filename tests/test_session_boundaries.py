@@ -338,6 +338,8 @@ class SessionBoundaries(unittest.TestCase):
         for target, module in (
             ('catalog_group_store', 'catalog_group_store'),
             ('board_subscriptions', 'board_subscriptions'),
+            ('board_vs', 'board_vs'),
+            ('board_vs', 'member_settings_store'),
             ('member_settings_store', 'member_settings_store'),
             ('member_settings_store', 'mmm_notes_store'),
         ):
@@ -346,7 +348,8 @@ class SessionBoundaries(unittest.TestCase):
             recipe = compile_recipe('test-' + target.replace('_', '-'))
             self.assertEqual(recipe.count('src/' + module + '.c'), 1)
             test = includes(ROOT / f'tests/test_{target}.c')
-            for name in (module + '.inc', module + '.c'):
+            legacy = 'vs_store.inc' if module == 'board_vs' else module + '.inc'
+            for name in (legacy, module + '.c'):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
 
@@ -365,6 +368,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_mail.c',
             'board_article.c',
             'board_traversal.c',
+            'board_vs.c',
             'board_wani.c',
             'board_net_cock.c',
             'board_subscriptions.c',

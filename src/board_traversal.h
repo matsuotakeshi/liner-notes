@@ -23,4 +23,7 @@ void board_wani_execute(const BoardRequest *request, BoardResult *result);
 /** Handle BOARD_NET_COCK header reads, subscriptions, mode and scan windows. */
 void board_net_cock_execute(const BoardRequest *request, BoardResult *result);
 
+/** Handle BOARD_VS pages, target masks and per-board or global pointer updates. */
+void board_vs_execute(const BoardRequest *q, BoardResult *r);
+
 #endif

@@ -13,6 +13,7 @@
 #include "board_vault.h"
 #include "board_policy.h"
 #include "activity.h"
+#include "vs_core.h"
 #include "wani_core.h"
 #include "net_cock_core.h"
 #include "wwiv_core.h"
@@ -147,6 +148,12 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
     case BOARD_LINK:
         board_link_execute(q, r);
         break;
+    case BOARD_VS:
+        board_vs_execute(q, r);
+        break;
+    case BOARD_CONFERENCE:
+        board_dispatch_conference(q, r);
+        break;
     case BOARD_NET_COCK:
         board_net_cock_execute(q, r);
         break;
@@ -172,7 +179,7 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
         activity_execute(q, r);
         break;
     default:
-        return board_store_service(q, r) || board_member_service(q, r);
+        return board_member_service(q, r);
     }
     return 1;
 }

@@ -14,9 +14,8 @@ void board_dispatch_request(const BoardRequest *q, BoardResult *r);
 /** Check policy, feature and journal health without exposing store handles. */
 int board_policy_storage_healthy(void);
 
-/** Handle services tied to private board stores after session validation.
- * A rejected operation is handled. Return zero only for an unrelated operation.
- */
-int board_store_service(const BoardRequest *q, BoardResult *r);
+/** Pass a validated conference request to the adapter on the owner's connection.
+ * The dispatcher must not retain or expose the database handle. */
+void board_dispatch_conference(const BoardRequest *q, BoardResult *r);
 
 #endif
