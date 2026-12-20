@@ -2,6 +2,7 @@
 
 from contextlib import closing, ExitStack
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 from test_board import Server, post, read
@@ -68,6 +69,20 @@ def run(binary):
             expect(parent, "BOARDGUEST 3 ON", b"BOARD GUEST SAVED")
             expect(child, "BOARDGUEST 3 OFF", b"BOARD GUEST SAVED")
             expect(parent, "BOARDGUEST 3 ON", b"BOARD GUEST SAVED")
+            # Fail an authorized update. The stored permission must survive restart.
+            database = root / "notes.features.sqlite"
+            assert database.is_file()
+            with closing(sqlite3.connect(database)) as db:
+                db.execute(
+                    "CREATE TRIGGER deny_change BEFORE UPDATE ON guest_boards "
+                    "WHEN NEW.id=3 BEGIN SELECT RAISE(ABORT,'fixture'); END"
+                )
+                db.commit()
+                expect(writer, "BOARDGUEST 3 OFF", b"ERR admin required")
+                expect(child, "BOARDGUEST 3 OFF", b"ERR settings storage")
+                assert db.execute("SELECT value FROM guest_boards WHERE id=3").fetchone() == (1,)
+                db.execute("DROP TRIGGER deny_change")
+                db.commit()
             result = cmd(writer, "BOARD 3")
             assert result.startswith(b"BOARD 3"), result
             first = post(writer, "ownership original", "unchanged body")
@@ -127,6 +142,7 @@ def run(binary):
                 full(reader)
                 assert read(reader, first) == (0, "ownership original", "unchanged body\r\n")
                 assert read(reader, third) == (first, "available again", "new reply\r\n")
+    print("PASS: guest posting authority checked before failed write and prior value restored")
     print("PASS: author transfer after restart, released quota and durable reply")
     print("PASS: delegated board management, author quota/audit and restart persistence")
 

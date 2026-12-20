@@ -121,7 +121,24 @@ def run(binary):
                 )
                 assert cmd(admin, "APPLICATION 3") == b"ERR settings storage"
                 assert cmd(admin, "PING") == b"PONG"
-                sql("UPDATE applications SET value='' WHERE user=3 AND field='SYSOPNOTE'")
+                # Reject malformed rows as a whole without affecting another applicant.
+                for invalid in (None, b"not text", "before\x00after", "あ" * 107):
+                    sql(
+                        "UPDATE applications SET value=? WHERE user=3 AND field='SYSOPNOTE'",
+                        (invalid,),
+                    )
+                    assert cmd(admin, "APPLICATION 3") == b"ERR settings storage"
+                    assert cmd(viewer, "APPLICATION 3") == b"ERR admin required"
+                    other_notes = rows(admin, "APPLICATION 4", b"END APPLICATION")
+                    assert b"FROMBBS Other BBS" in other_notes
+                    assert b"SYSOPNOTE Private note" in other_notes
+
+                sql("DELETE FROM applications WHERE user=3 AND field='SYSOPNOTE'")
+                details = rows(admin, "APPLICATION 3", b"END APPLICATION")
+                assert b"FROMBBS " + b"x" * 320 in details
+                assert not any(row.startswith(b"SYSOPNOTE") for row in details)
+                assert cmd(admin, "APPLICATIONSET 3 SYSOPNOTE") == b"APPLICATION SAVED"
+                assert b"SYSOPNOTE " in rows(admin, "APPLICATION 3", b"END APPLICATION")
         finally:
             server.close()
 
@@ -145,6 +162,9 @@ def run(binary):
                 assert cmd(admin, "APPLICATIONSET 4 FROMBBS denied") == b"ERR command"
         finally:
             server.close()
+    print(
+        "PASS: malformed private notes isolated by applicant and absent notes distinct from empty"
+    )
     print(
         "PASS application review: private fields, ACL, notes, persistence, lifecycle and SQLite faults"
     )
