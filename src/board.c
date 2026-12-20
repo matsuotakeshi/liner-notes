@@ -9,6 +9,7 @@
 #include "board_mail.h"
 #include "board_member.h"
 #include "board_authentication.h"
+#include "board_chat.h"
 #include "board_article.h"
 #include "board_traversal.h"
 #include "article_core.h"
@@ -16,7 +17,6 @@
 #include "catalog_group_core.h"
 #include "board_topology_core.h"
 #include "board_topology_repository.h"
-#include "member_core.h"
 #include "link_core.h"
 #include "link_repository.h"
 #include "authentication_repository.h"
@@ -863,86 +863,6 @@ static void execute_mail_request(const BoardRequest *q, BoardResult *r) {
     board_mail_execute(q, r);
 }
 
-static void kick_chat_member(const BoardRequest *q, BoardResult *r) {
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberChatKick removal;
-    MemberOutcome result = member_core_chat_kick(&actor, q->body, &removal);
-    if (result != MEMBER_CORE_OK) {
-        r->chat_action = '!';
-        if (result == MEMBER_CORE_NOT_FOUND) {
-            board_fail(r, "ERR member not found\r\n");
-        } else {
-            board_member_result(result, r);
-        }
-        return;
-    }
-    r->chat_action = 'K';
-    r->chat_kick_user = removal.user;
-    strcpy(r->chat_login, removal.name);
-    strcpy(r->text, removal.name);
-}
-
-static void execute_chat_request(const BoardRequest *q, BoardResult *r) {
-    Principal p = {0};
-    IdentityProvider identity = identity_legacy_provider();
-    if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-        board_fail(r, "ERR login required\r\n");
-        return;
-    }
-    if (q->action == 'K') {
-        kick_chat_member(q, r);
-        return;
-    }
-    ChatPreferenceAction action = CHAT_PREF_QUERY;
-    const char *login = NULL;
-    if (q->action == 'p') {
-        if (q->number > CHAT_PREF_UNMUTE) {
-            board_fail(r, "ERR command\r\n");
-            return;
-        }
-        action = (ChatPreferenceAction)q->number;
-        if (action == CHAT_PREF_MUTE || action == CHAT_PREF_UNMUTE) {
-            login = q->body;
-        }
-    } else if (q->action == 'P') {
-        if (!strcmp(q->body, "/MUTES")) {
-            action = CHAT_PREF_QUERY;
-        } else if (!strcmp(q->body, "/TALK ON")) {
-            action = CHAT_PREF_RECEIVE_ON;
-        } else if (!strcmp(q->body, "/TALK OFF")) {
-            action = CHAT_PREF_RECEIVE_OFF;
-        } else if (!strncmp(q->body, "/MUTE ", 6)) {
-            action = CHAT_PREF_MUTE;
-            login = q->body + 6;
-        } else if (!strncmp(q->body, "/UNMUTE ", 8)) {
-            action = CHAT_PREF_UNMUTE;
-            login = q->body + 8;
-        } else {
-            r->chat_action = 'E';
-            return;
-        }
-    }
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberOutcome result =
-        member_core_chat_preferences(&actor, action, login, &r->chat_preferences);
-    if (result != MEMBER_CORE_OK) {
-        if (result == MEMBER_CORE_INVALID && q->action != 'p') {
-            r->chat_action = 'E';
-        } else {
-            board_member_result(result, r);
-        }
-        return;
-    }
-    r->chat_user = q->user;
-    r->chat_action = q->action;
-    r->chat_target = q->chat_target;
-    r->chat_generation = q->chat_generation;
-    snprintf(r->chat_login, sizeof(r->chat_login), "%s", members_name(q->user));
-    const char *name = profile_value(q->user, 0);
-    snprintf(r->chat_name, sizeof(r->chat_name), "%s", *name ? name : r->chat_login);
-    snprintf(r->text, sizeof(r->text), "%s", q->body);
-}
-
 static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
     Principal p = {0};
     IdentityProvider identity = identity_legacy_provider();
@@ -1031,7 +951,7 @@ static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
         execute_mail_request(q, r);
         return;
     case '&':
-        execute_chat_request(q, r);
+        board_chat_execute(q, r);
         return;
     case '@':
     case 'Y':
