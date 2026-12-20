@@ -512,6 +512,65 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
 }
 
+/* Exercise the real board queue. Never reuse the previous request's room,
+ * cursor or text when switching between a conference and TOPIC. */
+static const ConferenceReply *conference_exchange(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                                  ConferenceRequest request,
+                                                  ConferenceStatus expected, const char *name) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_CONFERENCE;
+    q->conference = request;
+    exchange(s, q, r, name);
+    assert(r->page.kind == OPERATION_PAGE_CONFERENCE);
+    const ConferenceReply *reply = &r->page.data.conference;
+    assert(reply->status == expected && reply->action == request.action);
+    assert(r->feedback.failed == (expected != CONFERENCE_OK));
+    if (expected != CONFERENCE_OK) {
+        assert(!reply->count && !reply->position && !reply->next && !reply->room);
+        assert(!reply->rows.lines[0].text[0]);
+    }
+    return reply;
+}
+
+static void conference_requests(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
+    ConferenceRequest post = {.action = CONFERENCE_POST, .room = 1, .text = "Room line"};
+    board_conference_session(s->slot, s->id + 1, s->user, s->user_epoch);
+    conference_exchange(s, q, r, post, CONFERENCE_EXPIRED, "conference-reused-slot");
+    board_conference_session(s->slot, s->id, s->user + 1, s->user_epoch);
+    conference_exchange(s, q, r, post, CONFERENCE_EXPIRED, "conference-other-member");
+    board_conference_session(s->slot, s->id, s->user, s->user_epoch + 1);
+    conference_exchange(s, q, r, post, CONFERENCE_EXPIRED, "conference-old-epoch");
+
+    board_conference_session(s->slot, s->id, s->user, s->user_epoch);
+    const ConferenceReply *reply;
+    if (!verify) {
+        reply = conference_exchange(s, q, r, post, CONFERENCE_OK, "conference-post");
+        assert(reply->position == 1);
+        ConferenceRequest topic = {.action = TOPIC_POST, .text = "Topic line"};
+        reply = conference_exchange(s, q, r, topic, CONFERENCE_OK, "conference-topic-post");
+        assert(reply->position == 1);
+        ConferenceRequest seen = {.action = CONFERENCE_SEEN, .room = 1, .cursor = 1};
+        reply = conference_exchange(s, q, r, seen, CONFERENCE_OK, "conference-mark-room");
+        assert(reply->position == 1);
+    }
+
+    /* The same line number in TOPIC must stay unread across a process restart. */
+    ConferenceRequest history = {.action = CONFERENCE_HISTORY, .room = 1};
+    reply = conference_exchange(s, q, r, history, CONFERENCE_OK, "conference-history");
+    assert(reply->count == 1 && reply->rows.lines[0].user == s->user);
+    assert(!strcmp(reply->rows.lines[0].text, "Room line"));
+    assert(!strcmp(reply->rows.lines[0].name, "Test Handle"));
+    ConferenceRequest unread = {.action = CONFERENCE_UNREAD, .room = 1};
+    reply = conference_exchange(s, q, r, unread, CONFERENCE_OK, "conference-unread");
+    assert(!reply->count);
+    ConferenceRequest topic_unread = {.action = TOPIC_UNREAD};
+    reply = conference_exchange(s, q, r, topic_unread, CONFERENCE_OK, "conference-topic-unread");
+    assert(reply->count == 1 && reply->rows.lines[0].id == 1);
+    assert(!strcmp(reply->rows.lines[0].text, "Topic line"));
+    board_conference_session(s->slot, 0, 0, 0);
+    conference_exchange(s, q, r, topic_unread, CONFERENCE_EXPIRED, "conference-disconnected");
+}
+
 /* Only a live session can enqueue vault work. Binary entry is a local
  * acknowledgement, not a queued file operation. */
 static void vault_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
@@ -858,6 +917,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         member_preferences(&s, q, r, 1);
         chat_after_restart(&s, q, r);
         vault_requests(&s, q, r);
+        conference_requests(&s, q, r, verify);
         memset(q, 0, sizeof(*q));
         q->op = 'R';
         q->board = 1;
@@ -972,6 +1032,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
     vault_requests(&s, q, r);
+    conference_requests(&s, q, r, verify);
     SessionCore guest = {
         .active = 1, .structured = 1, .id = 901, .slot = 1, .board = 1, .now = 1000};
     memset(q, 0, sizeof(*q));
