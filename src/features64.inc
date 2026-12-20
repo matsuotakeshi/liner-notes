@@ -2,6 +2,11 @@
  * Called only by the board owner; statements always bind user supplied values. */
 static sqlite3 *features_db;
 static int features_broken;
+
+int feature_ready(void) {
+    return features_db && !features_broken;
+}
+
 void feature_fail(void) {
     features_broken = 1;
 }
@@ -20,9 +25,9 @@ sqlite3_stmt *feature_stmt(const char *sql) {
 #include "wani_settings_store.inc"
 #include "net_cock_store.inc"
 #include "vs_store.inc"
-#include "catalog_group_store.inc"
+
 int board_topology_repository_ready(void) {
-    return features_db && !features_broken;
+    return feature_ready();
 }
 
 static int features_import(const char *base) {

@@ -7,6 +7,9 @@
  */
 #include <sqlite3.h>
 
+/** Return 1 only while the settings connection is open and healthy. */
+int feature_ready(void);
+
 /** Mark the open settings store unhealthy after an uncertain durable update
  * or failed lookup. The worker must not accept further dependent requests. */
 void feature_fail(void);

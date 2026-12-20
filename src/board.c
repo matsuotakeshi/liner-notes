@@ -16,7 +16,7 @@
 #include "board_conference.h"
 #include "article_core.h"
 #include "board_policy_repository.h"
-#include "catalog_group_core.h"
+#include "catalog_group_repository.h"
 #include "board_topology_repository.h"
 #include "board_feature_store.h"
 #include "link_repository.h"

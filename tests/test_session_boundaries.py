@@ -330,6 +330,17 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(", session_impl_chat_event , s ,", tokens(text))
             self.assertIn("session_chat_event , s ,", tokens(text))
 
+    def test_group_store_links_the_worker_implementation(self):
+        # Before extraction the baseline shared the repository through an include.
+        module = 'catalog_group_store.c'
+        if (SRC / module).is_file():
+            self.assertEqual(compile_recipe('test-catalog-group-store').count('src/' + module), 1)
+            worker = reachable(SRC / 'board.c')
+            test = includes(ROOT / 'tests/test_catalog_group_store.c')
+            for name in ('catalog_group_store.inc', module):
+                self.assertNotIn(name, worker)
+                self.assertNotIn(name, test)
+
     def test_worker_audit_does_not_infer_events_from_display(self):
         # The quality baseline predates the split. Policy journal records also
         # have a text field, but are storage inputs, not worker completions.
@@ -365,6 +376,7 @@ class SessionBoundaries(unittest.TestCase):
             'link_adapter.c',
             'board_link.c',
             'board_deletions.c',
+            'catalog_group_store.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)
