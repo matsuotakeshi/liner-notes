@@ -1,16 +1,6 @@
 #include "storage_sqlite.h"
 /* Included by board.c: state and journals stay on the single board worker. */
-typedef struct {
-    uint32_t root, from, to, through;
-    char kind;
-} BoardMove;
-static DbIndex moves_db, accesses_db;
-static BoardMove *move_at(uint32_t id) {
-    if (!moves_db.sql)
-        db_open(&moves_db, NULL, "", sizeof(BoardMove));
-    return db_at(&moves_db, id);
-}
-static size_t move_count, move_replayed;
+static DbIndex accesses_db;
 static Durable move_journal = {-1, 0, 0}, access_journal = {-1, 0, 0};
 typedef struct {
     uint32_t seq, board, article, user;
@@ -33,62 +23,14 @@ static int move_load(void *unused, const DurableRow *r) {
     if ((r->kind != 'M' && r->kind != 'S') || !members_name(r->actor) || !m.root ||
         sscanf(r->text, "%u %u %u%n", &m.from, &m.to, &m.through, &n) != 3 || r->text[n] ||
         !catalog_known(m.from) || !catalog_known(m.to) || m.from == m.to || m.root > m.through ||
-        m.through > CONTENT_ID_MAX ||
-        (move_count && (*move_at((uint32_t)(move_count - 1))).through > m.through))
+        m.through > CONTENT_ID_MAX) {
         return 0;
-    snprintf(canonical, sizeof(canonical), "%u %u %u", m.from, m.to, m.through);
-    if (strcmp(canonical, r->text))
-        return 0;
-
-    (*move_at((uint32_t)(move_count++))) = m;
-    return 1;
-}
-static int moves_at(uint32_t through) {
-    while (move_replayed < move_count && (*move_at((uint32_t)(move_replayed))).through <= through) {
-        BoardMove *m = &(*move_at((uint32_t)(move_replayed)));
-        if (m->through != through || (m->kind == 'M' && (*article_at(m->root - 1)).parent) ||
-            (*article_at(m->root - 1)).board != m->from)
-            return 0;
-        for (uint32_t i = m->root; i <= through; i++)
-            if (m->kind == 'S' ? board_thread_contains(&threads, i, m->root)
-                               : article_at(i - 1)->root == m->root) {
-                if (article_at(i - 1)->board != m->from)
-                    return 0;
-                article_at(i - 1)->board = m->to;
-                char sql[160];
-                snprintf(
-                    sql, sizeof(sql),
-                    "INSERT OR IGNORE INTO locations VALUES(%u,%u);INSERT OR IGNORE INTO locations VALUES(%u,%u)",
-                    i, m->from, i, m->to);
-                db_exec(&article_db, sql);
-            }
-        if (m->kind == 'S') {
-            article_at(m->root - 1)->parent = 0;
-            board_thread_rebuild(&threads, through);
-        }
-        move_replayed++;
     }
-    return 1;
-}
-static int article_was_on(uint32_t id, uint32_t b) {
-    if (!id || id > article_count)
+    snprintf(canonical, sizeof(canonical), "%u %u %u", m.from, m.to, m.through);
+    if (strcmp(canonical, r->text)) {
         return 0;
-    if ((*article_at(id - 1)).origin == b)
-        return 1;
-    for (size_t i = 0; i < move_count; i++)
-        if ((*move_at((uint32_t)(i))).through >= id &&
-            (*move_at((uint32_t)(i))).root == (*article_at(id - 1)).root &&
-            ((*move_at((uint32_t)(i))).from == b || (*move_at((uint32_t)(i))).to == b))
-            return 1;
-    sqlite3_stmt *s = NULL;
-    if (sqlite3_prepare_v2(article_db.sql, "SELECT 1 FROM locations WHERE id=? AND board=?", -1, &s,
-                           NULL) != SQLITE_OK)
-        return 0;
-    sqlite3_bind_int(s, 1, (int)id);
-    sqlite3_bind_int(s, 2, (int)b);
-    int found = sqlite3_step(s) == SQLITE_ROW;
-    sqlite3_finalize(s);
-    return found;
+    }
+    return board_index_queue_move(&m);
 }
 static int access_load(void *unused, const DurableRow *r) {
     (void)unused;
@@ -251,7 +193,7 @@ static int access_prune(int force) {
 #endif
 }
 static int access_record(char kind, uint32_t article, uint32_t user) {
-    uint32_t b = (*article_at(article - 1)).board;
+    uint32_t b = board_index_article(article)->board;
     if (!policy_log_keep(b))
         return 1;
 
@@ -273,9 +215,12 @@ int board_policy_repository_prepare(void) {
     return board_journal_require_v5(&journal);
 }
 int board_policy_repository_has_articles(uint32_t board) {
-    for (uint32_t i = 1; i <= article_count; i++)
-        if (on_board(i, board))
+    uint32_t count = article_repository_count();
+    for (uint32_t i = 1; i <= count; i++) {
+        if (on_board(i, board)) {
             return 1;
+        }
+    }
     return 0;
 }
 int board_policy_repository_prune(void) {
@@ -428,13 +373,15 @@ static void board_policy_execute(const BoardRequest *q, uint32_t b, BoardResult 
         board_policy_result(result, r);
 }
 uint32_t board_topology_repository_count(void) {
-    return article_count;
+    return article_repository_count();
 }
 int board_topology_repository_article(uint32_t id, BoardTopologyArticle *out) {
     memset(out, 0, sizeof(*out));
-    if (!id || id > article_count || board_policy_repository_broken() || extras_broken())
+    if (!id || id > article_repository_count() || board_policy_repository_broken() ||
+        extras_broken()) {
         return 0;
-    const Article *a = article_at(id - 1);
+    }
+    const Article *a = board_index_article(id);
     *out = (BoardTopologyArticle){a->board, a->parent, a->root, a->body_size, extras_removed(id)};
     return 1;
 }
@@ -447,14 +394,15 @@ int board_topology_repository_delete(uint32_t board, uint32_t actor) {
 }
 int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, uint32_t root,
                                    uint32_t through, int branch) {
-    if (through != article_count)
+    if (through != article_repository_count()) {
         return 0;
+    }
     DurableRow row = {0};
     row.kind = branch ? 'S' : 'M';
     row.actor = actor;
     row.target = root;
     snprintf(row.text, sizeof(row.text), "%u %u %u", from, to, through);
-    if (!dj_append(&move_journal, &row) || !move_load(NULL, &row) || !moves_at(through)) {
+    if (!dj_append(&move_journal, &row) || !move_load(NULL, &row) || !board_index_apply_moves()) {
         move_journal.broken = 1;
         return 0;
     }

@@ -9,7 +9,7 @@
 #include "board_dispatch.h"
 #include "board_record.h"
 #include "board_journal.h"
-#include "board_thread.h"
+#include "board_index.h"
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_conference.h"
@@ -46,30 +46,17 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
-#define CLOSE(fd) _close(fd)
 #else
 #include <unistd.h>
 #include <errno.h>
-#define CLOSE(fd) storage_close(fd)
 #endif
 #include "store_limits.h"
 uint32_t limit_articles, limit_mail, limit_user_posts;
 _Static_assert(BOARD_TITLE == BOARD_RECORD_TITLE, "article title width must match storage");
 _Static_assert(BOARD_BODY == CONTENT_BODY, "article body capacity must match storage");
 #include "db_index.h"
-static DbIndex article_db;
-static Article *article_at(uint64_t i) {
-    return db_at(&article_db, i);
-}
-
-/* Thread links use persistent IDs. Only the store uses zero-based slots. */
-static Article *thread_article(uint32_t id) {
-    return article_at(id - 1);
-}
-static BoardThreadIndex threads = {.lookup = thread_article};
 static uint32_t user_posts[(MEMBER_MAX + 1)];
 static BoardJournal journal = {.fd = -1, .version = 4};
-static uint32_t article_count;
 static int running;
 static int body_read_failed;
 
@@ -78,13 +65,13 @@ int board_worker_running(void) {
 }
 
 static int on_board(uint32_t id, uint32_t board) {
-    return id && id <= article_count && (*article_at(id - 1)).board == board;
+    return id && id <= article_repository_count() && board_index_article(id)->board == board;
 }
 static int link_imported(uint32_t id);
 static const char *article_body(const Article *);
 #include "board_features.inc"
 static int unavailable(uint32_t id) {
-    int result = board_thread_unavailable(&threads, id, article_count, move_count);
+    int result = board_index_unavailable(id);
     if (result < 0) {
         /* Discard the entire response if the visibility check could not complete. */
         body_read_failed = 1;
@@ -93,23 +80,6 @@ static int unavailable(uint32_t id) {
     return result;
 }
 
-int article_repository_find(uint32_t id, ArticleMetadata *out) {
-    if (!id || id > article_count)
-        return 0;
-    const Article *a = article_at(id - 1);
-    out->board = a->board;
-    out->parent = a->parent;
-    out->body_size = a->body_size;
-    out->root = a->root;
-    out->depth = a->depth;
-    out->created = a->created;
-    out->child = a->child;
-    out->next = a->next;
-    out->prev = a->prev;
-    memcpy(out->author, a->author, sizeof(out->author));
-    memcpy(out->title, a->title, sizeof(out->title));
-    return 1;
-}
 int article_repository_unavailable(uint32_t id) {
     int hidden = unavailable(id);
     return body_read_failed ? -1 : hidden;
@@ -117,18 +87,7 @@ int article_repository_unavailable(uint32_t id) {
 int article_repository_imported(uint32_t id) {
     return link_imported(id);
 }
-void article_repository_title_changed(uint32_t id, const char *title) {
-    Article *a = article_at(id - 1);
-    strcpy(a->title, title);
-    db_search_title(&article_db, id, title);
-}
 
-uint32_t article_repository_tree_next(uint32_t id) {
-    return board_thread_next(&threads, id);
-}
-static uint32_t board_of(uint32_t id) {
-    return id && id <= article_count ? (*article_at(id - 1)).board : 0;
-}
 static const char *article_body(const Article *a) {
     static char body[BOARD_BODY + 1];
     if (journal.failed ||
@@ -140,10 +99,10 @@ static const char *article_body(const Article *a) {
     return body;
 }
 int article_repository_body(uint32_t id, char *body, size_t capacity) {
-    if (!id || id > article_count || !body) {
+    if (!id || id > article_repository_count() || !body) {
         return 0;
     }
-    const Article *a = article_at(id - 1);
+    const Article *a = board_index_article(id);
     size_t length = a->body_size;
     if (capacity <= length) {
         return 0;
@@ -155,119 +114,16 @@ int article_repository_body(uint32_t id, char *body, size_t capacity) {
     memcpy(body, text, length + 1);
     return 1;
 }
-uint32_t article_repository_count(void) {
-    return article_count;
-}
-uint32_t article_repository_search_next(uint32_t start, const char *query) {
-    return db_search_next(&article_db, start, query, 0);
-}
-uint32_t article_repository_search_ordered(uint32_t start, const char *query, int descending) {
-    return db_search_next(&article_db, start, query, descending);
-}
+
 int article_repository_body_contains(uint32_t id, const char *query) {
-    if (!id || id > article_count) {
+    if (!id || id > article_repository_count()) {
         return -1;
     }
-    const char *body = article_body(article_at(id - 1));
+    const char *body = article_body(board_index_article(id));
     if (journal.failed || body_read_failed) {
         return -1;
     }
     return strstr(body, query) != NULL;
-}
-/* A cache miss permits replay. Invalid metadata after a hit must fail startup. */
-static int load_article_cache(const char *path) {
-    uint32_t meta[3];
-    char overlay[4096];
-    snprintf(overlay, sizeof(overlay), "%s.extras", path);
-    int extra_fd = storage_open(overlay, O_RDONLY, 0);
-    int sources[] = {journal.fd, move_journal.fd, extra_fd};
-    int cached = extra_fd >= 0 && db_cache_load(&article_db, sources, 3, meta, sizeof(meta));
-    if (extra_fd >= 0) {
-        CLOSE(extra_fd);
-    }
-    if (cached) {
-        article_count = meta[0];
-        journal.version = (int)meta[1];
-        journal.format5 = (int)meta[2];
-        move_replayed = move_count;
-    }
-    return cached;
-}
-
-static int known_article_boards(void) {
-    for (uint32_t i = 0; i < article_count; i++) {
-        if (!catalog_known(article_at(i)->board)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/* The index owns metadata only. Body bytes remain in the article store. */
-static Article *cache_article(const BoardRecord *record, uint64_t offset) {
-    Article *article = article_at(article_count++);
-    article->parent = record->parent;
-    memcpy(article->title, record->title, record->title_size);
-    article->title[record->title_size] = 0;
-    article->body_size = (uint32_t)record->body_size;
-    article->body_offset = offset + BOARD_RECORD_BODY_OFFSET;
-    article->created = record->created;
-    if (record->author_size) {
-        memcpy(article->author, record->author, record->author_size);
-    }
-    article->author[record->author_size] = 0;
-    article->board = record->board;
-    article->origin = record->board;
-    return article;
-}
-
-/* Apply moves at this ID before reading the next record. */
-static int replay_article(const BoardRecord *record, uint64_t offset) {
-    Article *article = cache_article(record, offset);
-    if (!catalog_known(article->board) ||
-        (article->parent && article_at(article->parent - 1)->board != article->board)) {
-        return 0;
-    }
-    db_search_set(&article_db, article_count, article->title, record->body, record->body_size);
-    board_thread_append(&threads, article_count);
-    return moves_at(article_count);
-}
-
-static int rebuild_article_index(void) {
-    db_reset(&article_db);
-    db_search_open(&article_db);
-    db_exec(
-        &article_db,
-        "DROP TABLE IF EXISTS locations;CREATE TABLE locations(id INTEGER,board INTEGER,PRIMARY KEY(id,board));");
-    if (!board_journal_header(&journal)) {
-        return 0;
-    }
-    BoardRecordBuffer buffer;
-    BoardRecord record;
-    uint64_t offset;
-    BoardJournalRead status;
-    while ((status = board_journal_next(&journal, article_count + 1, &buffer, &record, &offset)) ==
-           BOARD_JOURNAL_RECORD) {
-        if (!replay_article(&record, offset)) {
-            return 0;
-        }
-    }
-    return status == BOARD_JOURNAL_END && move_replayed == move_count;
-}
-
-static int open_store(const char *path) {
-    if (!board_journal_lock(&journal, path)) {
-        return 0;
-    }
-    if (load_article_cache(path)) {
-        if (article_count > CONTENT_ID_MAX || journal.version < 1 || journal.version > 4 ||
-            journal.format5 > 1) {
-            return 0;
-        }
-    } else if (!rebuild_article_index()) {
-        return 0;
-    }
-    return known_article_boards();
 }
 
 static uint32_t user_named(const char *name) {
@@ -289,7 +145,7 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
     *id = 0;
     time_t clock_now = time(NULL);
     BoardRecord record = {
-        .id = article_count + 1,
+        .id = article_repository_count() + 1,
         .parent = parent,
         .board = board,
         .title = title,
@@ -308,13 +164,11 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
     if (!board_journal_append(&journal, &record, &offset)) {
         return 0;
     }
-    Article *article = cache_article(&record, offset);
-    db_search_set(&article_db, article_count, article->title, body, record.body_size);
+    board_index_add(&record, offset);
     if (user && !remote) {
         user_posts[user]++;
     }
-    board_thread_append(&threads, article_count);
-    *id = article_count;
+    *id = record.id;
     return 1;
 }
 
@@ -352,13 +206,14 @@ LinkOutcome link_repository_post(const LinkActor *actor, const LinkEvent *event,
     if (journal.failed) {
         return LINK_POST_STORAGE;
     }
-    if (event->parent > article_count) {
+    uint32_t count = article_repository_count();
+    if (event->parent > count) {
         return LINK_POST_PARENT;
     }
     if (strlen(event->body) > ln_limit("BODY", BOARD_BODY)) {
         return LINK_POST_BODY;
     }
-    if (article_count >= CONTENT_ID_MAX || (limit_articles && article_count >= limit_articles)) {
+    if (count >= CONTENT_ID_MAX || (limit_articles && count >= limit_articles)) {
         return LINK_POST_FULL;
     }
     size_t tl = strlen(event->title), bl = strlen(event->body);
@@ -369,7 +224,7 @@ LinkOutcome link_repository_post(const LinkActor *actor, const LinkEvent *event,
         return LINK_POST_DRAFT;
     }
     if (validate_only) {
-        *id = article_count + 1;
+        *id = count + 1;
         return LINK_OK;
     }
     if (bl > 1024 && journal.version != 4) {
@@ -398,8 +253,9 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
     int readable[CATALOG_MAX + 1] = {0}, has_unread[CATALOG_MAX + 1] = {0};
     for (uint32_t b = 1; b <= CATALOG_MAX; b++)
         readable[b] = catalog_read(b, user);
-    for (uint32_t i = 1; i <= article_count; i++) {
-        uint32_t b = (*article_at(i - 1)).board;
+    uint32_t count = article_repository_count();
+    for (uint32_t i = 1; i <= count; i++) {
+        uint32_t b = board_index_article(i)->board;
         if (readable[b] && !unavailable(i) && !members_seen(user, i)) {
             (*articles)++;
             if (!has_unread[b]) {
@@ -560,7 +416,7 @@ static int check_board_history(void) {
         }
     }
     for (size_t i = 0; i < access_count; i++) {
-        if (!article_was_on(access_at((uint32_t)i)->article, access_at((uint32_t)i)->board)) {
+        if (!board_index_was_on(access_at((uint32_t)i)->article, access_at((uint32_t)i)->board)) {
             fprintf(stderr, "board access: unknown article/location\n");
             return 0;
         }
@@ -574,8 +430,7 @@ static int open_article_store(const char *path) {
         members_close();
         return 0;
     }
-    db_open_cached(&article_db, path, "article-index", sizeof(Article));
-    if (!open_store(path)) {
+    if (!board_index_open(path, &journal, move_journal.fd)) {
         fprintf(stderr, "board: cannot open/lock/validate store; original bytes retained\n");
         board_journal_close(&journal);
         members_close();
@@ -587,13 +442,14 @@ static int open_article_store(const char *path) {
         return 0;
     }
     strcpy(access_path, side);
-    if (!moderation_open(path, article_count, board_of, article_was_on)) {
+    uint32_t count = article_repository_count();
+    if (!moderation_open(path, count, board_index_board_of, board_index_was_on)) {
         fprintf(stderr, "moderation: cannot open/lock/validate journal; original bytes retained\n");
         board_journal_close(&journal);
         members_close();
         return 0;
     }
-    if (!extras_open(path, article_count)) {
+    if (!extras_open(path, count)) {
         fprintf(stderr, "extras: cannot open/lock/validate journal; original bytes retained\n");
         moderation_close();
         board_journal_close(&journal);
@@ -604,19 +460,21 @@ static int open_article_store(const char *path) {
 }
 
 static void rebuild_article_metadata(void) {
-    for (uint32_t i = 1; i <= article_count; i++) {
-        if (*extras_title(i)) {
-            strcpy(article_at(i - 1)->title, extras_title(i));
-            db_search_title(&article_db, i, extras_title(i));
+    uint32_t count = article_repository_count();
+    for (uint32_t id = 1; id <= count; id++) {
+        const char *title = extras_title(id);
+        if (*title) {
+            article_repository_title_changed(id, title);
         }
     }
-    for (uint32_t i = 1; i <= article_count; i++) {
-        if (*extras_author(i)) {
-            strcpy(article_at(i - 1)->author, extras_author(i));
+    for (uint32_t id = 1; id <= count; id++) {
+        const char *author = extras_author(id);
+        if (*author) {
+            strcpy(board_index_article(id)->author, author);
         }
     }
-    for (uint32_t i = 0; i < article_count; i++) {
-        uint32_t user = user_named(article_at(i)->author);
+    for (uint32_t id = 1; id <= count; id++) {
+        uint32_t user = user_named(board_index_article(id)->author);
         if (user) {
             user_posts[user]++;
         }
@@ -663,9 +521,10 @@ static int open_board_services(const char *path, const char *members) {
         return 0;
     }
     /* Preserve the title refresh after settings recovery and access-log retention. */
-    for (uint32_t id = 1; id <= article_count; id++) {
+    uint32_t count = article_repository_count();
+    for (uint32_t id = 1; id <= count; id++) {
         if (*extras_title(id)) {
-            strcpy(article_at(id - 1)->title, extras_title(id));
+            strcpy(board_index_article(id)->title, extras_title(id));
         }
     }
     return 1;
@@ -707,19 +566,14 @@ void board_stop(void) {
     }
     board_worker_join();
     vault_worker_stop();
-    board_thread_clear(&threads);
     board_completion_close();
     if (!journal.failed && !move_journal.broken) {
-        uint32_t meta[] = {article_count, (uint32_t)journal.version, (uint32_t)journal.format5};
-        int sources[] = {journal.fd, move_journal.fd, extras_descriptor()};
-        db_cache_store(&article_db, sources, 3, meta, sizeof(meta));
+        board_index_checkpoint(&journal, move_journal.fd, extras_descriptor());
     }
     policy_close();
     dj_close(&move_journal);
     dj_close(&access_journal);
-    db_close(&moves_db);
     db_close(&accesses_db);
-    move_count = move_replayed = 0;
     access_count = 0;
     sqlite3_close(features_db);
     features_db = NULL;
@@ -731,9 +585,8 @@ void board_stop(void) {
     extras_close();
     moderation_close();
     members_close();
-    db_close(&article_db);
+    board_index_close();
     board_journal_close(&journal);
     running = 0;
-    article_count = 0;
     memset(user_posts, 0, sizeof(user_posts));
 }

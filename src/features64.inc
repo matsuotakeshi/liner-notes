@@ -36,9 +36,12 @@ static int delete_recover(void) {
         sqlite3_finalize(s);
         if (b == 1 || !catalog_known(b))
             return 0;
-        for (uint32_t i = 1; i <= article_count; i++)
-            if (on_board(i, b) && !extras_removed(i) && !extras_set('D', i, actor, ""))
+        uint32_t count = article_repository_count();
+        for (uint32_t i = 1; i <= count; i++) {
+            if (on_board(i, b) && !extras_removed(i) && !extras_set('D', i, actor, "")) {
                 return 0;
+            }
+        }
         if (!policy_deleted(b) && !policy_delete(b, actor))
             return 0;
         s = feature_stmt("UPDATE board_deletions SET done=1 WHERE board=?");
@@ -266,7 +269,7 @@ int article_repository_guest_save(uint32_t board, unsigned enabled) {
     return features_db && !features_broken && feature_setting_save("guest_boards", board, enabled);
 }
 void article_repository_author_changed(uint32_t id, uint32_t user, const char *name) {
-    Article *a = article_at(id - 1);
+    Article *a = board_index_article(id);
     uint32_t old = user_named(a->author);
     strcpy(a->author, name);
     if (old && user_posts[old])

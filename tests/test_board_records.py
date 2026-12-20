@@ -129,17 +129,20 @@ def check_index_replay(binary, root):
             server.close()
         assert path.read_bytes() == original
 
-    # A matching checkpoint must be inspected. An unsupported version is not a miss.
-    with sqlite3.connect(index) as db:
-        (meta,) = db.execute("SELECT metadata FROM checkpoint WHERE id=1").fetchone()
-        assert struct.unpack("=III", meta) == (2, 4, 0)
-        db.execute(
-            "UPDATE checkpoint SET metadata=? WHERE id=1",
-            (struct.pack("=III", 2, 6, 0),),
-        )
-    db.close()
-    refused_start(binary, path, b"board: cannot open/lock/validate store")
-    assert path.read_bytes() == original
+    # Reject invalid metadata on a cache hit, including a flag that would narrow to -1.
+    expected = (2, 4, 0)
+    for version, flag in ((6, 0), (4, 0xFFFFFFFF)):
+        with sqlite3.connect(index) as db:
+            (meta,) = db.execute("SELECT metadata FROM checkpoint WHERE id=1").fetchone()
+            assert struct.unpack("=III", meta) == expected
+            expected = (2, version, flag)
+            db.execute(
+                "UPDATE checkpoint SET metadata=? WHERE id=1",
+                (struct.pack("=III", *expected),),
+            )
+        db.close()
+        refused_start(binary, path, b"board: cannot open/lock/validate store")
+        assert path.read_bytes() == original
 
     # The same size with different valid bytes must invalidate that checkpoint.
     changed = parent + record(4, 2, 1, b"Second", b"later\r\n", 43)
@@ -165,9 +168,7 @@ def check_index_replay(binary, root):
     finally:
         client.close()
         server.close()
-    print(
-        "PASS: article checkpoint validation, same-size replay, search and nested reply"
-    )
+    print("PASS: article checkpoint validation, same-size replay, search and nested reply")
 
 
 def check_sidecars(binary, root):

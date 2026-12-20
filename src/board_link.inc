@@ -78,10 +78,12 @@ int link_repository_recover(void) {
         snprintf(alias, sizeof(alias), "%s", sqlite3_column_text(s, 7));
         snprintf(expected_hash, sizeof(expected_hash), "%s", sqlite3_column_text(s, 8));
         sqlite3_finalize(s);
-        if (id > article_count) {
+        uint32_t count = article_repository_count();
+        if (id > count) {
             /* Intent committed but no article committed. Retry may recreate it. */
-            if (!strchr("PCW", *kind) || id != article_count + 1)
+            if (!strchr("PCW", *kind) || id != count + 1) {
                 return 0;
+            }
             sqlite3_stmt *d = feature_stmt("DELETE FROM link_articles WHERE local_id=? AND done=0");
             if (!d)
                 return 0;
@@ -94,7 +96,7 @@ int link_repository_recover(void) {
         }
         if (!id || !on_board(id, board))
             return 0;
-        Article *a = article_at(id - 1);
+        const Article *a = board_index_article(id);
         if (*kind == 'P') {
             char hash[65];
             const char *body = article_body(a);
@@ -110,8 +112,7 @@ int link_repository_recover(void) {
             if (ok && strcmp(a->title, title)) {
                 ok = extras_set('T', id, actor, title);
                 if (ok) {
-                    strcpy(a->title, title);
-                    db_search_title(&article_db, id, title);
+                    article_repository_title_changed(id, title);
                 }
             }
         } else if (*kind == 'T') {
@@ -120,8 +121,7 @@ int link_repository_recover(void) {
             else if (strcmp(a->title, title)) {
                 ok = extras_set('T', id, actor, title);
                 if (ok) {
-                    strcpy(a->title, title);
-                    db_search_title(&article_db, id, title);
+                    article_repository_title_changed(id, title);
                 }
             }
         } else if (*kind == 'D' || *kind == 'W') {
@@ -166,11 +166,14 @@ int link_repository_removed(uint32_t id) {
 }
 int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
     uint32_t id = start;
-    while (id <= article_count && !on_board(id, board))
+    uint32_t count = article_repository_count();
+    while (id <= count && !on_board(id, board)) {
         id++;
-    if (id > article_count)
+    }
+    if (id > count) {
         return 0;
-    Article *a = article_at(id - 1);
+    }
+    const Article *a = board_index_article(id);
     out->id = id;
     out->parent = a->parent;
     out->created = a->created;
@@ -195,7 +198,7 @@ int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
     return (rc != SQLITE_ROW && rc != SQLITE_DONE) || body_read_failed ? -1 : 1;
 }
 int link_repository_body(uint32_t id, char *out, size_t capacity, size_t *size) {
-    const char *body = article_body(article_at(id - 1));
+    const char *body = article_body(board_index_article(id));
     if (body_read_failed)
         return 0;
     *size = strlen(body);
@@ -224,7 +227,7 @@ int link_repository_lookup(uint32_t board, const char *origin, const char *key, 
 }
 int link_repository_matches(uint32_t id, const LinkEvent *event, const char *alias,
                             const char *hash) {
-    Article *a = article_at(id - 1);
+    const Article *a = board_index_article(id);
     char existing_hash[65];
     const char *body = article_body(a);
     if (body_read_failed)
