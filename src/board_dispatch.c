@@ -13,6 +13,8 @@
 #include "board_vault.h"
 #include "board_policy.h"
 #include "activity.h"
+#include "wani_core.h"
+#include "net_cock_core.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
 #include "catalog.h"
@@ -144,6 +146,12 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
         break;
     case BOARD_LINK:
         board_link_execute(q, r);
+        break;
+    case BOARD_NET_COCK:
+        board_net_cock_execute(q, r);
+        break;
+    case BOARD_WANI:
+        board_wani_execute(q, r);
         break;
     case BOARD_WWIV:
         board_wwiv_execute(q, r);

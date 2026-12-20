@@ -24,8 +24,7 @@ sqlite3_stmt *feature_stmt(const char *sql) {
 #include "member_core.h"
 #include "ui_profile.h"
 #include "mmm_notes_repository.h"
-#include "wani_settings_store.inc"
-#include "net_cock_store.inc"
+#include "board_subscriptions.h"
 #include "vs_store.inc"
 
 int board_topology_repository_ready(void) {

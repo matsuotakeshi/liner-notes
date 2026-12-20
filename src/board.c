@@ -89,12 +89,6 @@ int board_store_service(const BoardRequest *q, BoardResult *r) {
     case BOARD_VS:
         vs_operation(q, r);
         break;
-    case BOARD_NET_COCK:
-        net_cock_operation(q, r);
-        break;
-    case BOARD_WANI:
-        wani_configure(q, r);
-        break;
     case BOARD_CONFERENCE:
         board_conference_execute(features_db, q, r);
         break;

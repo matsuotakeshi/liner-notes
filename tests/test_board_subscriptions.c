@@ -1,0 +1,99 @@
+/* Use the worker's SQLite implementation with a changing Article Core view. */
+#include "board_subscriptions.h"
+#include "board_feature_fixture.inc"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static BoardResult result;
+static uint32_t denied;
+static uint32_t unavailable;
+static unsigned visits;
+static const uint32_t grants[] = {0};
+
+ArticleOutcome article_enter_board(const ArticleActor *actor, uint32_t board,
+                                   ArticleBoardEntry *out) {
+    assert(actor->epoch == 7 && actor->board_grants == grants);
+    visits++;
+    if (board == denied) {
+        return ARTICLE_BOARD_DENIED;
+    }
+    if (board == unavailable) {
+        return ARTICLE_STORAGE;
+    }
+    *out =
+        (ArticleBoardEntry){.id = board, .password_board = board == 4 ? 4 : 0, .menu = board == 5};
+    snprintf(out->title, sizeof(out->title), "Board %u", board);
+    return ARTICLE_OK;
+}
+
+static void reset_result(void) {
+    memset(&result, 0, sizeof(result));
+    result.structured = 1;
+    visits = 0;
+}
+
+static void verify_profile(BoardSubscriptionProfile profile) {
+    const ArticleActor actor = {1, 7, grants};
+    const ArticleActor other = {2, 7, grants};
+    const MmmScanList *list = &result.page.data.mmm_scanlist;
+    reset_result();
+    assert(board_subscription_list(profile, &actor, &result) && !visits);
+    assert(result.page.kind == OPERATION_PAGE_MMM_SCANLIST && list->custom && !list->count);
+    for (uint32_t b = 64; b; b--) {
+        assert(board_subscription_save(profile, 1, b, 1));
+    }
+    assert(board_subscription_save(profile, 1, 1, 1));
+    assert(!board_subscription_save(profile, 1, 65, 1));
+    assert(board_subscription_save(profile, 2, 65, 1));
+    reset_result();
+    assert(board_subscription_list(profile, &other, &result) && visits == 1);
+    assert(list->count == 1 && list->rows[0].board == 65);
+    denied = 2;
+    reset_result();
+    assert(board_subscription_list(profile, &actor, &result) && visits == 64);
+    assert(list->count == 61 && list->rows[0].board == 1 && list->rows[1].board == 3);
+    assert(!strcmp(list->rows[2].title, "Board 6") && list->rows[60].board == 64);
+    unavailable = 7;
+    reset_result();
+    assert(!board_subscription_list(profile, &actor, &result) && visits == 7);
+    assert(!result.page.kind && !list->count);
+    denied = 0;
+    unavailable = 0;
+    assert(feature_exec("PRAGMA query_only=ON"));
+    assert(!board_subscription_save(profile, 1, 1, 0));
+    assert(feature_exec("PRAGMA query_only=OFF"));
+    assert(board_subscription_save(profile, 1, 1, 0));
+    assert(board_subscription_save(profile, 1, 1, 0));
+    assert(board_subscription_save(profile, 1, 65, 1));
+    reset_result();
+    assert(board_subscription_list(profile, &actor, &result) && visits == 64);
+    assert(list->count == 62 && list->rows[0].board == 2 && list->rows[61].board == 65);
+    reset_result();
+    result.structured = 0;
+    assert(board_subscription_list(profile, &actor, &result) && visits == 64 && !result.page.kind);
+    assert(!sqlite3_next_stmt(features_db, NULL));
+}
+
+int main(void) {
+    assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
+    assert(feature_exec(WANI_SETTINGS_SCHEMA NET_COCK_SCHEMA));
+    verify_profile(SUBSCRIPTIONS_WANI);
+    verify_profile(SUBSCRIPTIONS_NET_COCK);
+    puts(
+        "PASS: separate WANI and NET-COCK limits, duplicate saves, live visibility and no partial pages");
+    ArticleBoardEntry entry = {.id = 65, .title = "Last"};
+    reset_result();
+    assert(board_subscription_status(1, 65, &entry, &result) && result.service_next);
+    assert(result.service_number == 65 && !strcmp(result.service_text, "Last"));
+    assert(board_subscription_save(SUBSCRIPTIONS_NET_COCK, 1, 65, 0));
+    assert(board_subscription_status(1, 65, &entry, &result) && !result.service_next);
+    assert(feature_exec("DROP TABLE net_cock_subscriptions"));
+    reset_result();
+    assert(!board_subscription_status(1, 65, &entry, &result) && !result.service_number);
+    assert(!board_subscription_save(SUBSCRIPTIONS_NET_COCK, 1, 1, 1));
+    assert(!sqlite3_next_stmt(features_db, NULL));
+    assert(sqlite3_close(features_db) == SQLITE_OK);
+    puts("PASS: NET-COCK subscription status and missing table failures");
+    return 0;
+}

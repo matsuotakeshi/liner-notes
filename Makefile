@@ -1,7 +1,7 @@
 TERMINAL_SOURCES=src/terminal.c src/terminal_charset.c
 TERMINAL_HEADERS=src/terminal.h src/terminal_charset.h src/terminal_encoding.h
 ICONV_LIBS?=
-BOARD_WORKER_SOURCES= src/board.c src/board_request.c src/board_mail.c src/board_article.c src/board_traversal.c src/board_member.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
+BOARD_WORKER_SOURCES= src/board.c src/board_request.c src/board_mail.c src/board_article.c src/board_traversal.c src/board_wani.c src/board_net_cock.c src/board_subscriptions.c src/board_member.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
 ARTICLE_CORE_SOURCES= src/article_core.c src/article_post_core.c src/article_board_core.c src/article_moderation_core.c src/article_page_core.c
 MEMBER_CORE_SOURCES= src/member_core.c src/member_profile_core.c src/member_settings_core.c
 SESSION_SOURCES= src/session_display.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_request.c src/session_web_response.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
@@ -232,6 +232,7 @@ test-legacy-transfers: runtime vaultctl
 	$(PYTHON) tests/test_stage61_transfer_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 
 clean:
+	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-link-adapter test-link-adapter.exe
@@ -447,6 +448,12 @@ test-catalog-policy-core: tests/test_catalog_policy_core.c src/catalog_policy_co
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_catalog_policy_core.c src/catalog_policy_core.c -o test-catalog-policy-core
 	./test-catalog-policy-core
 check: test-catalog-policy-core
+
+.PHONY: test-board-subscriptions
+test-board-subscriptions: tests/test_board_subscriptions.c tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_subscriptions.c src/board_subscriptions.c $(SQLITE_LIBS) -o test-board-subscriptions
+	./test-board-subscriptions
+check: test-board-subscriptions
 
 .PHONY: test-board-thread
 test-board-thread: tests/test_board_thread.c src/board_thread.c src/board_thread.h src/board_record.h src/content_limits.h src/store_limits.h src/extras.h src/moderation.h
@@ -684,7 +691,7 @@ check: test-session-core
 
 # Shared data contracts are independent of the worker lifecycle.
 runtime test-adapters test-session-core: src/operation.h src/operation_pages.h
-runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/vs_core.h src/vs_store.inc src/session_vs.h src/vs_input.h src/net_cock_core.h src/net_cock_store.inc src/session_net_cock.h src/net_cock_input.h src/wani_core.h src/wani_settings_store.inc src/session_wani_bbs.h src/wani_bbs_input.h src/session_big_model.h src/big_model_input.h src/session_mmm_internal.h src/mmm_notes.h src/mmm_notes_repository.h src/conference_core.h
+runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/vs_core.h src/vs_store.inc src/session_vs.h src/vs_input.h src/net_cock_core.h src/board_subscriptions.h src/session_net_cock.h src/net_cock_input.h src/wani_core.h src/session_wani_bbs.h src/wani_bbs_input.h src/session_big_model.h src/big_model_input.h src/session_mmm_internal.h src/mmm_notes.h src/mmm_notes_repository.h src/conference_core.h
 
 runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h
 

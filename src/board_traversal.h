@@ -17,4 +17,10 @@ void board_wwiv_execute(const BoardRequest *request, BoardResult *result);
 /** Handle BOARD_ERIKA, including append pages and the member's display mode. */
 void board_erika_execute(const BoardRequest *request, BoardResult *result);
 
+/** Handle BOARD_WANI queries, subscriptions, views and sequencer operations. */
+void board_wani_execute(const BoardRequest *request, BoardResult *result);
+
+/** Handle BOARD_NET_COCK header reads, subscriptions, mode and scan windows. */
+void board_net_cock_execute(const BoardRequest *request, BoardResult *result);
+
 #endif

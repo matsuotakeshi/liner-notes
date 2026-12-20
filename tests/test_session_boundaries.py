@@ -21,6 +21,7 @@ PRIVATE_HEADERS = {
     'board_mail.h',
     'board_article.h',
     'board_traversal.h',
+    'board_subscriptions.h',
     'board_member.h',
     'board_authentication.h',
     'board_chat.h',
@@ -183,6 +184,7 @@ class SessionBoundaries(unittest.TestCase):
                     'board_mail.h',
                     'board_article.h',
                     'board_traversal.h',
+                    'board_subscriptions.h',
                     'board_member.h',
                     'board_authentication.h',
                     'board_chat.h',
@@ -335,6 +337,7 @@ class SessionBoundaries(unittest.TestCase):
         worker = reachable(SRC / 'board.c')
         for target, module in (
             ('catalog_group_store', 'catalog_group_store'),
+            ('board_subscriptions', 'board_subscriptions'),
             ('member_settings_store', 'member_settings_store'),
             ('member_settings_store', 'mmm_notes_store'),
         ):
@@ -362,6 +365,9 @@ class SessionBoundaries(unittest.TestCase):
             'board_mail.c',
             'board_article.c',
             'board_traversal.c',
+            'board_wani.c',
+            'board_net_cock.c',
+            'board_subscriptions.c',
             'board_member.c',
             'board_authentication.c',
             'board_chat.c',
