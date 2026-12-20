@@ -36,6 +36,8 @@
 | チャット | `CHAT` で入室、`.L` は回線一覧、`.P 回線番号 本文` は個別送信、`.C 本文` はSYSOP呼び出し、`.S 回線番号`／`.O 回線番号` で受信ミュートを解除／設定し、`.Q` で退出します。 |
 | Liner Notes拡張 | `EXCOM` で `TOPIC`、`TALK`、`FIND`、`DRAFT`、`GAMES` 等の案内を確認できます。`ADMIN` と `UI` の案内は権限と局設定に従います。 |
 
+`BSET 2 Y` でボード2を購読し、`BSET 2 N` で解除します。`BSET LIST` は現在閲覧できる購読先をボード番号順に表示します。購読先は会員ごとに最大64ボードです。同じボードを再指定しても枠を重複して使いません。WANI-BBSの購読には影響しません。
+
 ## 関連する共通機能
 
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)

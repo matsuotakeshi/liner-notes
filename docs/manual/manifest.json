@@ -556,6 +556,11 @@
       "chapter": 3,
       "sources": [
         "src/session_wani_bbs.c",
+        "src/board_wani.c",
+        "src/board_subscriptions.c",
+        "src/board_subscriptions.h",
+        "tests/test_board_subscriptions.c",
+        "tests/test_net_cock_ui.py",
         "tests/test_ui_selection.py"
       ]
     },
@@ -565,6 +570,11 @@
       "chapter": 3,
       "sources": [
         "src/session_net_cock.c",
+        "src/board_net_cock.c",
+        "src/board_subscriptions.c",
+        "src/board_subscriptions.h",
+        "tests/test_board_subscriptions.c",
+        "tests/test_net_cock_ui.py",
         "tests/test_ui_selection.py"
       ]
     },
