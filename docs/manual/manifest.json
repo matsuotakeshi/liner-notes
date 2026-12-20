@@ -688,7 +688,8 @@
         "src/catalog_group_core.c",
         "src/catalog_group_core.h",
         "src/catalog_group_repository.h",
-        "src/catalog_group_store.inc"
+        "src/catalog_group_store.c",
+        "tests/test_catalog_group_store.c"
       ]
     },
     {
