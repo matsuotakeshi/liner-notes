@@ -363,6 +363,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_moves.c',
             'board_management.c',
             'link_adapter.c',
+            'board_link.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)

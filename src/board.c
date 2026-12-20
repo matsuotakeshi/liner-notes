@@ -20,7 +20,7 @@
 #include "catalog_group_core.h"
 #include "board_management.h"
 #include "board_topology_repository.h"
-#include "link_core.h"
+#include "board_feature_store.h"
 #include "link_repository.h"
 #include "authentication_repository.h"
 #include "mail_core.h"
@@ -61,10 +61,6 @@ int board_worker_running(void) {
     return running;
 }
 
-static int on_board(uint32_t id, uint32_t board) {
-    return id && id <= article_repository_count() && board_index_article(id)->board == board;
-}
-
 int mail_repository_enabled(void) {
     return board_feature_enabled("mail");
 }
@@ -83,7 +79,9 @@ int board_settings_healthy(void) {
     return !features_broken;
 }
 
-#include "board_link.inc"
+void link_repository_fail(void) {
+    features_broken = 1;
+}
 
 int board_policy_storage_healthy(void) {
     return !features_broken && !policy_broken() && !board_policy_repository_broken();
@@ -224,7 +222,7 @@ static int open_board_services(const char *path, const char *members) {
         fprintf(stderr, "settings database: cannot open/recover\n");
         return 0;
     }
-    if (!link_open()) {
+    if (!link_repository_open()) {
         fprintf(stderr, "link: configuration or recovery failed\n");
         return 0;
     }

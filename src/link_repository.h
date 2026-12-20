@@ -19,6 +19,12 @@ LinkOutcome link_repository_post(const LinkActor *, const LinkEvent *, const cha
                                  int validate_only, uint32_t *id);
 int link_repository_intent(const LinkActor *, const LinkEvent *, uint32_t id, const char *alias,
                            const char *hash);
+/** Validate configured accounts on startup, create the mapping table and
+ * replay pending imports. On failure the worker must not start. */
+int link_repository_open(void);
+
+/** Replay intents in local article order on the owning worker. Return zero at
+ * the first failure. Previously completed intents remain committed. */
 int link_repository_recover(void);
 /* SHA-256 content check is shared with recovery, not peer authentication. */
 int link_content_hash(const char *, char out[65]);

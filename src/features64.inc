@@ -2,10 +2,10 @@
  * Called only by the board owner; statements always bind user supplied values. */
 static sqlite3 *features_db;
 static int features_broken;
-static int feature_exec(const char *sql) {
+int feature_exec(const char *sql) {
     return sqlite3_exec(features_db, sql, NULL, NULL, NULL) == SQLITE_OK;
 }
-static sqlite3_stmt *feature_stmt(const char *sql) {
+sqlite3_stmt *feature_stmt(const char *sql) {
     sqlite3_stmt *s = NULL;
     if (sqlite3_prepare_v2(features_db, sql, -1, &s, NULL) != SQLITE_OK)
         return NULL;
@@ -38,7 +38,8 @@ static int delete_recover(void) {
             return 0;
         uint32_t count = article_repository_count();
         for (uint32_t i = 1; i <= count; i++) {
-            if (on_board(i, b) && !extras_removed(i) && !extras_set('D', i, actor, "")) {
+            if (board_index_board_of(i) == b && !extras_removed(i) &&
+                !extras_set('D', i, actor, "")) {
                 return 0;
             }
         }
