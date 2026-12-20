@@ -651,6 +651,9 @@
         "src/board_dispatch.c",
         "src/board_member.c",
         "src/board_member.h",
+        "src/application_repository.h",
+        "src/application_store.c",
+        "tests/test_application_review.py",
         "src/members.c"
       ]
     },
@@ -679,6 +682,7 @@
         "src/board_moves.h",
         "src/board_access.c",
         "src/board_store.c",
+        "tests/test_board_ownership.py",
         "src/board_index.c",
         "src/board_topology_core.c",
         "src/board_topology_core.h",

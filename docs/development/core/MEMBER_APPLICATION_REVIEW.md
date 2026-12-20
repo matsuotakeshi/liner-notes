@@ -19,8 +19,10 @@ regression coverage. It is not a new registration or approval policy.
   be reviewed or have notes changed through a previously authorized session.
 - APPLICATIONSET profile fields remain aliases for administrator profile editing,
   including after approval. They do not inherit the pending-only notes restriction.
-- The single board-store owner implements `application_repository_load/save` over
-  the existing applications table/connection. The repository is internal storage,
+- The worker links `application_store.c` to read and save private notes through
+  `board_feature_store.h` on the same connection. The two operations share the
+  field names. Each row must match a complete key and fit the destination
+  including its terminator. The repository is internal storage,
   not an authorization API for transports. No retained pointers, new connection,
   schema change, migration or added multi-request transaction is introduced.
 - Account registration keeps its existing validation/create/save sequence. Its
@@ -58,8 +60,8 @@ faults in disposable fixtures. Syntax is checked locally; execution is delegated
 to hosted CI and subsequent exact-main native CI, not claimed as a local pass.
 No full local or native suite is duplicated and no production data is used.
 
-The public manual stays on released 0.74.1. Its application workflow is clarified
-without advertising the unreleased implementation. Japanese/English administrator
-HELP remains compatible. Registration prompts, password authentication, profile
+The [v0.79 storage checks](../quality/V079_BOARD_APPLICATION_STORE.md) cover
+applicant isolation and invalid rows as well as absent and empty notes.
+Japanese/English administrator HELP remains compatible. Registration prompts, password authentication, profile
 store internals and other features64 operations remain outside this extraction.
 Core modularization as a whole is not complete.

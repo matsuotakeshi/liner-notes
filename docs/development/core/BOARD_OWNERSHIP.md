@@ -15,9 +15,11 @@ No UI, session, queue or transport types occur in their contracts.
   record is durable before the worker updates author metadata and both post counts.
   Imported articles retain their origin identity; this changes only their existing
   local displayed-author override, not origin ownership or link events.
-- BOARDGUEST validates management scope and the boolean value. Its repository hook
-  stores the existing guest_boards setting; only successful persistence publishes
-  catalog state. No ACL/password override or new settings schema is introduced.
+- BOARDGUEST validates management scope and the boolean value. In board_store.c,
+  the lookup and update use fixed SQL for guest_boards. A missing row disables
+  guest posting. A failed lookup also marks the settings store unhealthy.
+  Article Core publishes catalog state only after the write succeeds.
+  See the [storage checks](../quality/V079_BOARD_APPLICATION_STORE.md).
 - SIGOP requires administrator or an ancestor SIGOP, not merely the target's own
   direct SIGOP. Catalog retains its durable validation as a second boundary.
   Result values own previous/current member IDs and epochs. No-op assignments do
