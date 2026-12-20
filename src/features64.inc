@@ -20,8 +20,10 @@ sqlite3_stmt *feature_stmt(const char *sql) {
         return NULL;
     return s;
 }
-#include "member_settings_store.inc"
-#include "mmm_notes_store.inc"
+#include "member_settings_repository.h"
+#include "member_core.h"
+#include "ui_profile.h"
+#include "mmm_notes_repository.h"
 #include "wani_settings_store.inc"
 #include "net_cock_store.inc"
 #include "vs_store.inc"

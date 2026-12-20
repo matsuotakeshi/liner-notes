@@ -1,12 +1,12 @@
-/* Real SQLite checks for the exact implementation included in the board store. */
+/* Link the worker repositories against an isolated SQLite connection. */
+#include "member_settings_repository.h"
+#include "mmm_notes_repository.h"
+#include "ui_profile.h"
 #include <assert.h>
 #include <stdio.h>
-#include <stdint.h>
-#include <sqlite3.h>
-static sqlite3 *features_db;
-static int features_broken;
-#include "member_settings_store.inc"
-#include "mmm_notes_store.inc"
+#include <string.h>
+#include "board_feature_fixture.inc"
+
 static void sql(const char *text) {
     assert(sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK);
 }

@@ -330,14 +330,20 @@ class SessionBoundaries(unittest.TestCase):
             self.assertNotIn(", session_impl_chat_event , s ,", tokens(text))
             self.assertIn("session_chat_event , s ,", tokens(text))
 
-    def test_group_store_links_the_worker_implementation(self):
-        # Before extraction the baseline shared the repository through an include.
-        module = 'catalog_group_store.c'
-        if (SRC / module).is_file():
-            self.assertEqual(compile_recipe('test-catalog-group-store').count('src/' + module), 1)
-            worker = reachable(SRC / 'board.c')
-            test = includes(ROOT / 'tests/test_catalog_group_store.c')
-            for name in ('catalog_group_store.inc', module):
+    def test_sqlite_tests_link_the_worker_repositories(self):
+        # The historical baseline included the repositories in both targets.
+        worker = reachable(SRC / 'board.c')
+        for target, module in (
+            ('catalog_group_store', 'catalog_group_store'),
+            ('member_settings_store', 'member_settings_store'),
+            ('member_settings_store', 'mmm_notes_store'),
+        ):
+            if not (SRC / (module + '.c')).is_file():
+                continue
+            recipe = compile_recipe('test-' + target.replace('_', '-'))
+            self.assertEqual(recipe.count('src/' + module + '.c'), 1)
+            test = includes(ROOT / f'tests/test_{target}.c')
+            for name in (module + '.inc', module + '.c'):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
 
@@ -378,6 +384,8 @@ class SessionBoundaries(unittest.TestCase):
             'board_deletions.c',
             'catalog_group_store.c',
             'application_store.c',
+            'member_settings_store.c',
+            'mmm_notes_store.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)

@@ -1,6 +1,5 @@
 /* Link the production repository against an in-memory SQLite connection.
  * ACL/member journals are stubbed to isolate intent/transaction/replay order. */
-#include "board_feature_store.h"
 #include "catalog_group_repository.h"
 #include "catalog.h"
 #include "members.h"
@@ -8,25 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sqlite3.h>
-static sqlite3 *features_db;
-static int features_broken;
-
-int feature_ready(void) {
-    return features_db && !features_broken;
-}
-
-void feature_fail(void) {
-    features_broken = 1;
-}
-
-int feature_exec(const char *text) {
-    return sqlite3_exec(features_db, text, NULL, NULL, NULL) == SQLITE_OK;
-}
-
-sqlite3_stmt *feature_stmt(const char *text) {
-    sqlite3_stmt *s = NULL;
-    return sqlite3_prepare_v2(features_db, text, -1, &s, NULL) == SQLITE_OK ? s : NULL;
-}
+#include "board_feature_fixture.inc"
 
 static int acl_failure, member_failure, acl_done, member_done;
 static unsigned acl_calls, member_calls, acl_changes, member_changes;
