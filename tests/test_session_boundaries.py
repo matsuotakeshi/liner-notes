@@ -33,6 +33,7 @@ PRIVATE_HEADERS = {
     'board_journal.h',
     'board_index.h',
     'board_store.h',
+    'board_access.h',
     'members.h',
     'catalog.h',
     'vault.h',
@@ -192,6 +193,7 @@ class SessionBoundaries(unittest.TestCase):
                     'board_journal.h',
                     'board_index.h',
                     'board_store.h',
+                    'board_access.h',
                 ):
                     self.fail(' -> '.join(route))
 
@@ -352,6 +354,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_journal.c',
             'board_index.c',
             'board_store.c',
+            'board_job.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)
@@ -362,10 +365,14 @@ class SessionBoundaries(unittest.TestCase):
         for path in sorted({ROOT / name for name in sources} | {SRC / 'board.c'}):
             worker = tokens(path.read_text(encoding='utf-8'))
             self.assertNotRegex(worker, r"\b(?:strn?cmp|strstr|sscanf) \( \w+ -> text\b", path.name)
-        worker = tokens((SRC / 'board.c').read_text(encoding='utf-8'))
+        # Also run against the historical, unsplit quality baseline.
+        split = (SRC / 'board_job.c').is_file()
+        job = SRC / ('board_job.c' if split else 'board.c')
+        worker = tokens(job.read_text(encoding='utf-8'))
+        record = 'board_access_record' if split else 'access_record'
         self.assertRegex(
             worker,
-            r"\baccess_record \( (\w+) -> feedback \. article_access , "
+            rf"\b{record} \( (\w+) -> feedback \. article_access , "
             r"\1 -> feedback \. article_access_id , \w+ -> user \)",
         )
 

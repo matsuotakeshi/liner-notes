@@ -1,6 +1,7 @@
 /* Exercise the worker between dispatch and publication, including failed reads. */
 #include "board_worker.h"
 #include "board_dispatch.h"
+#include "board_access.h"
 #include "board_request.h"
 #include "board_store.h"
 #include "catalog.h"

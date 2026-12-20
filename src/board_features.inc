@@ -192,7 +192,13 @@ static int access_prune(int force) {
     return !error;
 #endif
 }
-static int access_record(char kind, uint32_t article, uint32_t user) {
+int board_access_take_refresh(void) {
+    int pending = access_changed;
+    access_changed = 0;
+    return pending;
+}
+
+int board_access_record(char kind, uint32_t article, uint32_t user) {
     uint32_t b = board_index_article(article)->board;
     if (!policy_log_keep(b))
         return 1;
