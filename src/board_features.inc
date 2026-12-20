@@ -211,9 +211,6 @@ static int access_record(char kind, uint32_t article, uint32_t user) {
 int board_policy_repository_broken(void) {
     return access_journal.broken || move_journal.broken;
 }
-int board_policy_repository_prepare(void) {
-    return board_journal_require_v5(&journal);
-}
 int board_policy_repository_has_articles(uint32_t board) {
     uint32_t count = article_repository_count();
     for (uint32_t i = 1; i <= count; i++) {
@@ -407,9 +404,6 @@ int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, u
         return 0;
     }
     return 1;
-}
-static int board_usage(uint32_t board, uint32_t extra_count, uint64_t extra_bytes) {
-    return board_topology_capacity(board, extra_count, extra_bytes) > 0;
 }
 static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
     const char *error = "ERR command\r\n";

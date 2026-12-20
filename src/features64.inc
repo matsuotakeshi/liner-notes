@@ -268,14 +268,6 @@ static int feature_setting_save(const char *table, uint32_t id, unsigned value) 
 int article_repository_guest_save(uint32_t board, unsigned enabled) {
     return features_db && !features_broken && feature_setting_save("guest_boards", board, enabled);
 }
-void article_repository_author_changed(uint32_t id, uint32_t user, const char *name) {
-    Article *a = board_index_article(id);
-    uint32_t old = user_named(a->author);
-    strcpy(a->author, name);
-    if (old && user_posts[old])
-        user_posts[old]--;
-    user_posts[user]++;
-}
 static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
     const char *error = "ERR command\r\n";
     switch (result) {

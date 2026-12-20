@@ -1,6 +1,6 @@
 /* Provenance, not the displayed author or current board, decides who may
  * originate a withdrawal. Include unfinished intents and fail closed. */
-static int link_imported(uint32_t id) {
+int article_repository_imported(uint32_t id) {
     sqlite3_stmt *s = feature_stmt("SELECT 1 FROM link_articles WHERE local_id=?");
     if (!s) {
         features_broken = 1;
@@ -9,10 +9,12 @@ static int link_imported(uint32_t id) {
     sqlite3_bind_int64(s, 1, id);
     int rc = sqlite3_step(s);
     sqlite3_finalize(s);
-    if (rc == SQLITE_ROW)
+    if (rc == SQLITE_ROW) {
         return 1;
-    if (rc == SQLITE_DONE)
+    }
+    if (rc == SQLITE_DONE) {
         return 0;
+    }
     features_broken = 1;
     return -1;
 }
@@ -26,13 +28,15 @@ int board_link_enabled(uint32_t board, uint32_t user) {
 int board_link_config(const char *path) {
     memset(link_users, 0, sizeof(link_users));
     FILE *f = fopen(path, "r");
-    if (!f)
+    if (!f) {
         return 0;
+    }
     char line[256];
     int ok = 1;
     while (fgets(line, sizeof(line), f)) {
-        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r')
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') {
             continue;
+        }
         unsigned board, user;
         char extra;
         if (sscanf(line, "%u %u %c", &board, &user, &extra) != 2 || !board || board > CATALOG_MAX ||
@@ -42,15 +46,17 @@ int board_link_config(const char *path) {
         }
         link_users[board] = user;
     }
-    if (ferror(f))
+    if (ferror(f)) {
         ok = 0;
+    }
     fclose(f);
     return ok;
 }
 static int link_done(uint32_t id) {
     sqlite3_stmt *s = feature_stmt("UPDATE link_articles SET done=1 WHERE local_id=?");
-    if (!s)
+    if (!s) {
         return 0;
+    }
     sqlite3_bind_int64(s, 1, id);
     int ok = sqlite3_step(s) == SQLITE_DONE;
     sqlite3_finalize(s);
@@ -60,8 +66,9 @@ int link_repository_recover(void) {
     for (;;) {
         sqlite3_stmt *s = feature_stmt(
             "SELECT local_id,kind,title,actor,board,parent,created,alias,body_hash FROM link_articles WHERE done=0 ORDER BY local_id LIMIT 1");
-        if (!s)
+        if (!s) {
             return 0;
+        }
         int rc = sqlite3_step(s), ok = 1;
         if (rc != SQLITE_ROW) {
             sqlite3_finalize(s);
@@ -85,75 +92,72 @@ int link_repository_recover(void) {
                 return 0;
             }
             sqlite3_stmt *d = feature_stmt("DELETE FROM link_articles WHERE local_id=? AND done=0");
-            if (!d)
+            if (!d) {
                 return 0;
+            }
             sqlite3_bind_int64(d, 1, id);
             ok = sqlite3_step(d) == SQLITE_DONE;
             sqlite3_finalize(d);
-            if (!ok)
+            if (!ok) {
                 return 0;
+            }
             continue;
         }
-        if (!id || !on_board(id, board))
+        if (!id || !on_board(id, board)) {
             return 0;
-        const Article *a = board_index_article(id);
+        }
         if (*kind == 'P') {
-            char hash[65];
-            const char *body = article_body(a);
-            ok = !body_read_failed && a->parent == parent && a->created == created &&
-                 !strcmp(a->author, alias) && !strcmp(a->title, title) &&
-                 link_content_hash(body, hash) && !strcmp(hash, expected_hash);
-        } else if (*kind == 'C') {
-            char hash[65];
-            const char *body = article_body(a);
-            ok = !body_read_failed && a->parent == parent && a->created == created &&
-                 !strcmp(a->author, alias) && link_content_hash(body, hash) &&
-                 !strcmp(hash, expected_hash) && !extras_removed(id);
-            if (ok && strcmp(a->title, title)) {
-                ok = extras_set('T', id, actor, title);
-                if (ok) {
-                    article_repository_title_changed(id, title);
-                }
+            ok = board_store_matches(id, parent, created, alias, title, expected_hash) == 1;
+        } else if (*kind == 'C' || *kind == 'T') {
+            /* A checkpoint can change the title only after matching the original body. */
+            if (*kind == 'C' &&
+                board_store_matches(id, parent, created, alias, NULL, expected_hash) != 1) {
+                return 0;
             }
-        } else if (*kind == 'T') {
-            if (extras_removed(id))
-                ok = 0;
-            else if (strcmp(a->title, title)) {
-                ok = extras_set('T', id, actor, title);
-                if (ok) {
-                    article_repository_title_changed(id, title);
+            if (extras_removed(id)) {
+                return 0;
+            }
+            if (strcmp(board_index_article(id)->title, title)) {
+                if (!extras_set('T', id, actor, title)) {
+                    return 0;
                 }
+                article_repository_title_changed(id, title);
             }
         } else if (*kind == 'D' || *kind == 'W') {
-            if (!extras_removed(id))
+            if (!extras_removed(id)) {
                 ok = extras_set('D', id, actor, "");
-        } else
-            ok = 0;
-        if (!ok || !link_done(id))
+            }
+        } else {
             return 0;
+        }
+        if (!ok || !link_done(id)) {
+            return 0;
+        }
     }
 }
 static int link_open(void) {
-    for (uint32_t b = 1; b <= CATALOG_MAX; b++)
-        if (link_users[b] && (!catalog_exists(b) || !members_name(link_users[b])))
+    for (uint32_t b = 1; b <= CATALOG_MAX; b++) {
+        if (link_users[b] && (!catalog_exists(b) || !members_name(link_users[b]))) {
             return 0;
+        }
+    }
     return feature_exec(LINK_ARTICLES_SCHEMA) && link_repository_recover();
 }
 
 LinkOutcome link_repository_health(void) {
-    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken)
+    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
         return LINK_BOARD_STORAGE;
-    if (extras_broken() || profile_store_broken())
+    }
+    if (extras_broken() || profile_store_broken()) {
         return LINK_EXTRAS_STORAGE;
-    if (members_broken())
+    }
+    if (members_broken()) {
         return LINK_MEMBER_STORAGE;
+    }
     return LINK_OK;
 }
 int link_repository_enabled(uint32_t board, uint32_t user) {
     return board_link_enabled(board, user);
-}
-int link_repository_version(void) {
-    return journal.version;
 }
 void link_repository_fail(void) {
     features_broken = 1;
@@ -177,7 +181,9 @@ int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
     out->id = id;
     out->parent = a->parent;
     out->created = a->created;
-    out->state = extras_removed(id) ? LINK_WITHDRAWN : unavailable(id) ? LINK_HIDDEN : LINK_LIVE;
+    out->state = extras_removed(id)                   ? LINK_WITHDRAWN
+                 : article_repository_unavailable(id) ? LINK_HIDDEN
+                                                      : LINK_LIVE;
     snprintf(out->author, sizeof(out->author), "%s", a->author);
     snprintf(out->title, sizeof(out->title), "%s", a->title);
     strcpy(out->origin, "-");
@@ -185,8 +191,9 @@ int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
     out->revision = 0;
     sqlite3_stmt *s = feature_stmt(
         "SELECT origin,article,revision FROM link_articles WHERE local_id=? AND done=1");
-    if (!s)
+    if (!s) {
         return -1;
+    }
     sqlite3_bind_int64(s, 1, id);
     int rc = sqlite3_step(s);
     if (rc == SQLITE_ROW) {
@@ -195,24 +202,15 @@ int link_repository_next(uint32_t board, uint32_t start, LinkItem *out) {
         out->revision = (uint32_t)sqlite3_column_int64(s, 2);
     }
     sqlite3_finalize(s);
-    return (rc != SQLITE_ROW && rc != SQLITE_DONE) || body_read_failed ? -1 : 1;
-}
-int link_repository_body(uint32_t id, char *out, size_t capacity, size_t *size) {
-    const char *body = article_body(board_index_article(id));
-    if (body_read_failed)
-        return 0;
-    *size = strlen(body);
-    if (*size >= capacity)
-        return 0;
-    memcpy(out, body, *size + 1);
-    return 1;
+    return (rc != SQLITE_ROW && rc != SQLITE_DONE) || board_store_read_failed() ? -1 : 1;
 }
 int link_repository_lookup(uint32_t board, const char *origin, const char *key, LinkReference *out,
                            int *done) {
     sqlite3_stmt *s = feature_stmt(
         "SELECT local_id,revision,done FROM link_articles WHERE board=? AND origin=? AND article=?");
-    if (!s)
+    if (!s) {
         return 0;
+    }
     sqlite3_bind_int64(s, 1, board);
     sqlite3_bind_text(s, 2, origin, -1, SQLITE_STATIC);
     sqlite3_bind_text(s, 3, key, -1, SQLITE_STATIC);
@@ -225,23 +223,13 @@ int link_repository_lookup(uint32_t board, const char *origin, const char *key, 
     sqlite3_finalize(s);
     return rc == SQLITE_ROW || rc == SQLITE_DONE;
 }
-int link_repository_matches(uint32_t id, const LinkEvent *event, const char *alias,
-                            const char *hash) {
-    const Article *a = board_index_article(id);
-    char existing_hash[65];
-    const char *body = article_body(a);
-    if (body_read_failed)
-        return -1;
-    return a->parent == event->parent && a->created == event->created &&
-           !strcmp(a->author, alias) && link_content_hash(body, existing_hash) &&
-           !strcmp(existing_hash, hash);
-}
 int link_repository_intent(const LinkActor *actor, const LinkEvent *event, uint32_t id,
                            const char *alias, const char *hash) {
     sqlite3_stmt *s = feature_stmt(
         "INSERT INTO link_articles VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?) ON CONFLICT(board,origin,article) DO UPDATE SET revision=excluded.revision,kind=excluded.kind,title=excluded.title,done=0,actor=excluded.actor");
-    if (!s)
+    if (!s) {
         return 0;
+    }
     char kind[2] = {event->kind, 0};
     sqlite3_bind_int64(s, 1, event->board);
     sqlite3_bind_text(s, 2, event->origin, -1, SQLITE_STATIC);
