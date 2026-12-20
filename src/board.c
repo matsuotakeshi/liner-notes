@@ -6,15 +6,10 @@
 /* Single-owner board store. The queue hands off one job at a time. */
 #include "board.h"
 #include "board_worker.h"
+#include "board_dispatch.h"
 #include "board_request.h"
 #include "board_mail.h"
-#include "board_member.h"
-#include "board_authentication.h"
-#include "board_chat.h"
-#include "board_vault.h"
 #include "board_conference.h"
-#include "board_article.h"
-#include "board_traversal.h"
 #include "article_core.h"
 #include "catalog_policy_core.h"
 #include "catalog_group_core.h"
@@ -27,8 +22,6 @@
 #include "mail_repository.h"
 #include "article_repository.h"
 #include "vault_worker.h"
-#include "wwiv_core.h"
-#include "erika_k_core.h"
 #include "members.h"
 #include "catalog.h"
 #include "board_policy.h"
@@ -613,9 +606,15 @@ LinkOutcome link_repository_post(const LinkActor *actor, const LinkEvent *event,
 }
 #include "board_link.inc"
 #include "link_adapter.inc"
-int authentication_repository_healthy(void) {
+
+int board_policy_storage_healthy(void) {
     return !features_broken && !policy_broken() && !move_journal.broken && !access_journal.broken;
 }
+
+int authentication_repository_healthy(void) {
+    return board_policy_storage_healthy();
+}
+
 void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_t *boards) {
     *articles = 0;
     *boards = 0;
@@ -633,56 +632,11 @@ void authentication_repository_unread(uint32_t user, uint32_t *articles, uint32_
         }
     }
 }
-/* Binary mail uses the mail switch. Personal transfers do not require the vault. */
-static int request_feature_enabled(const BoardRequest *q) {
-    if (q->op == 'm' || q->op == BOARD_MAIL_TRANSFER ||
-        (q->op == '@' && q->action == BOARD_BINARY_MAIL)) {
-        return board_feature_enabled("mail");
-    }
-    if (q->op == '&') {
-        return board_feature_enabled("chat");
-    }
-    if (q->op == '@' && q->action == BOARD_BINARY_PERSONAL) {
-        return 1;
-    }
-    return !strchr("@Y$^", q->op) || board_feature_enabled("vault");
-}
 
-static int request_available(const BoardRequest *q, BoardResult *r) {
-    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
-        board_fail(r, "ERR board policy storage\r\n");
-        return 0;
-    }
-    if (extras_broken() || profile_store_broken()) {
-        board_fail(r, "ERR extras storage\r\n");
-        return 0;
-    }
-    if (members_broken()) {
-        board_fail(r, "ERR member storage unavailable\r\n");
-        return 0;
-    }
-    if (!request_feature_enabled(q)) {
-        board_fail(r, "ERR feature disabled\r\n");
-        return 0;
-    }
-    return 1;
-}
-
-/* These services have their own checks. A rejected request is still handled
- * and must never fall through to the board operations below. */
-static int dispatch_service(const BoardRequest *q, BoardResult *r) {
+int board_store_service(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
     case '}':
         advanced_execute(q, r);
-        break;
-    case BOARD_WWIV:
-        board_wwiv_execute(q, r);
-        break;
-    case BOARD_ERIKA:
-        board_erika_execute(q, r);
-        break;
-    case BOARD_NOTE_VIEW:
-        board_note_execute(q, r);
         break;
     case BOARD_VS:
         vs_operation(q, r);
@@ -702,103 +656,10 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
     case '(':
         board_features(q, r);
         break;
-    case '?':
-        if (q->action != 'M') {
-            return 0;
-        }
-        board_mail_sysop(q, r);
-        break;
-    case '!':
-        activity_execute(q, r);
-        break;
     default:
-        return board_member_service(q, r);
+        return 0;
     }
     return 1;
-}
-
-static void execute_mail_request(const BoardRequest *q, BoardResult *r) {
-    if (!members_name(q->user)) {
-        board_fail(r, "ERR login required\r\n");
-        return;
-    }
-    board_mail_execute(q, r);
-}
-
-static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
-    switch (q->op) {
-    case BOARD_MAIL_TRANSFER:
-    case 'm':
-        execute_mail_request(q, r);
-        return;
-    case '&':
-        board_chat_execute(q, r);
-        return;
-    case '@':
-    case 'Y':
-    case '$':
-    case '^':
-        board_vault_execute(q, r);
-        return;
-    case 'Z':
-        if (!board_article_extra(q, r)) {
-            board_member_extra(q, r);
-        }
-        return;
-    default:
-        if (!board_member_execute(q, r)) {
-            board_article_execute(q, r);
-        }
-    }
-}
-
-static void execute(const BoardRequest *q, BoardResult *r) {
-    memset(r, 0, sizeof(*r));
-    r->structured = q->structured;
-    r->session = q->session;
-    r->slot = q->slot;
-    r->zcontrol = q->zcontrol;
-    r->saved_charset = CHARSET_UNSET;
-    r->feedback.charset_reply = q->op == BOARD_SAVE_CHARSET;
-    r->feedback.display_theme_reply = q->op == 'V' && q->number == BOARD_PREF_SAVE_THEME;
-    policy_context(q->board_grants);
-    /* Reply routing is required even when storage or session validation fails. */
-    if (!request_available(q, r)) {
-        return;
-    }
-    if (board_authentication_execute(q, r)) {
-        return;
-    }
-    if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
-        return;
-    }
-    if (dispatch_service(q, r)) {
-        return;
-    }
-    if (strchr("hri", q->op) && !catalog_manage(q->board, q->user)) {
-        board_fail(r, "ERR admin required\r\n");
-        return;
-    }
-    if (moderation_broken()) {
-        board_fail(r, "ERR moderation storage unavailable\r\n");
-        return;
-    }
-    dispatch_operation(q, r);
-}
-
-void board_process_disconnect(const BoardRequest *q) {
-    BoardResult *result = calloc(1, sizeof(*result));
-    if (result) {
-        execute(q, result);
-        if (!result->feedback.preferences_saved && !result->revoked) {
-            fprintf(stderr, "disconnect preferences: %s", result->text);
-        }
-        free(result);
-    } else {
-        fprintf(stderr, "disconnect preferences: allocation failed\n");
-    }
 }
 
 static void discard_failed_body(BoardResult *r, uint32_t board) {
@@ -856,7 +717,7 @@ static void complete_job_identity(const BoardRequest *q, BoardResult *r) {
 /* The worker owns the running slot until it publishes the result under the lock. */
 void board_process_job(BoardRequest *q, BoardResult *r) {
     body_read_failed = 0;
-    execute(q, r);
+    board_dispatch_request(q, r);
     /* Mail reports body failures on this job and never writes the article
      * store's private failure flag. Neither path may publish partial data. */
     if (body_read_failed || r->mail_outcome == MAIL_CORE_BODY_STORAGE) {
@@ -1124,23 +985,4 @@ void board_stop(void) {
     running = 0;
     article_count = 0;
     memset(user_posts, 0, sizeof(user_posts));
-}
-
-static unsigned disabled_features;
-static unsigned feature_bit(const char *name) {
-    return !strcmp(name, "chat")    ? 1u
-           : !strcmp(name, "mail")  ? 2u
-           : !strcmp(name, "vault") ? 4u
-                                    : 0u;
-}
-int board_disable_feature(const char *name) {
-    unsigned bit = feature_bit(name);
-    if (!bit)
-        return 0;
-    disabled_features |= bit;
-    return 1;
-}
-int board_feature_enabled(const char *name) {
-    unsigned bit = feature_bit(name);
-    return bit && !(disabled_features & bit);
 }
