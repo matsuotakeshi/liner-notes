@@ -19,7 +19,7 @@ implement SSH, an authentication Broker, UID isolation or MMM.
 - `doors.c`: owns the startup catalog and verifies filesystem type/executability.
   Retains PTY, environment, DORINFO1.DEF, slot locking, process groups, deadlines,
   resize, nonblocking IO and asynchronous child reaping. Windows stubs stay disabled.
-- `features64.inc`, `board.c`, `runtime.c`, `session.c`: existing authenticated
+- `board_dispatch.c`, `runtime.c`, `session.c`: existing authenticated
   worker request, epoch/revocation checks, session routing, menu and launch lifecycle.
 
 The core has no member store, session, UI, socket, SQL, fork or PTY dependency.
@@ -32,7 +32,7 @@ startup loading operations. No new persisted data or package settings are needed
 ## Trust boundary
 
 The worker checks broken member storage, suspension and current session epoch
-before `advanced_execute`; its existing login check precedes action J. The level
+before `dispatch_extended`; its existing login check precedes action J. The level
 comes from `members_level`, not the command input. The event loop checks connection
 slot/session identity, authenticated user, closing/binary state and an existing
 Door before launch. Launch selection repeats configured minimum-level checks and

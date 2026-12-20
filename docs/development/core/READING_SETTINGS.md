@@ -48,7 +48,9 @@ Explicit PREFS LOAD and CHECK return the existing settings-storage error.
 
 ## Preserved behavior and remaining boundaries
 
-board.c/features64.inc handle the existing command/completion fields and text.
+The board dispatcher checks login and routes menu and checkpoint requests
+to board_member.c, which sets the existing completion fields and text.
+The worker-owned settings store remains behind Member Core.
 Session keeps menu rendering, temporary guest mode, CHECK paging and the decision
 to commit only after traversal. New API results never grant content visibility.
 The existing Session behavior of applying a requested menu mode before its save

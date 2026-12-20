@@ -290,6 +290,8 @@
       "sources": [
         "MEMBER_MAIL.md",
         "MAIL_ATTACHMENTS.md",
+        "src/board_mail.c",
+        "src/board_mail.h",
         "help/ja/mail.txt",
         "src/session.c",
         "webui/app.py",
@@ -646,6 +648,9 @@
         "MEMBERS_ADMIN.md",
         "help/ja/adminmembers.txt",
         "STAGE69.md",
+        "src/board_dispatch.c",
+        "src/board_member.c",
+        "src/board_member.h",
         "src/members.c"
       ]
     },

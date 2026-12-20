@@ -45,7 +45,7 @@ path. Same-state requests return success with zero change, no new journal entry
 and no epoch increment. Failed writes publish no success/epoch notification.
 Self-changes invalidate the caller's old epoch as before.
 
-board.c delegates G/D, renders the same RIGHTS reply and forwards the result;
+board_member.c delegates G/D, renders the same RIGHTS reply and forwards the result;
 it no longer performs a second group write or epoch update. The obsolete
 features64.inc group_delegated helper is removed. Unrelated recovery code stays
 unchanged. Makefile adds catalog.h to the existing Member Core test dependencies.

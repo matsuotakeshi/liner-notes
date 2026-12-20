@@ -42,7 +42,7 @@ RTBBSでは `MAIL SEND` で宛先と題名を順に入力できます。宛先�
 
 WebUIではメール作成画面でファイルを選び、送信または下書き保存時にアップロードします。添付番号の手入力は不要です。保存済みの下書き添付は名前で確認できます。
 
-`ZMAILDOWNLOAD ファイル番号` は単体取得、`ZMAILDOWNLOADALL メール番号` はそのメールの一括取得です。同名ファイルには番号を前置して区別します。Zを付けない `MAILUPLOAD` / `MAILUPLOADBATCH` / `MAILDOWNLOAD` / `MAILDOWNLOADALL` はPROTOCOLで選んだ方式です。XMODEM・TEXTは単体のみで、アップロードに `名前|サイズ|説明` を指定します。
+`ZMAILDOWNLOAD ファイル番号` は単体取得、`ZMAILDOWNLOADALL メール番号` はそのメールの一括取得です。一括取得には添付のあるメールの番号を指定します。メールを参照できない場合や添付がない場合は転送を開始しません。同名ファイルには番号を前置して区別します。Zを付けない `MAILUPLOAD` / `MAILUPLOADBATCH` / `MAILDOWNLOAD` / `MAILDOWNLOADALL` はPROTOCOLで選んだ方式です。XMODEM・TEXTは単体のみで、アップロードに `名前|サイズ|説明` を指定します。
 
 中断した単体は `ZMAILRESUME 元の説明`、一括は `ZMAILRESUMEBATCH 説明`。元と同じファイル・内容・説明で再開してください。[転送と再開](transfers.md)も参照します。
 
