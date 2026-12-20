@@ -232,6 +232,7 @@ test-legacy-transfers: runtime vaultctl
 	$(PYTHON) tests/test_stage61_transfer_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 
 clean:
+	rm -f test-board-feature-store test-board-feature-store.exe
 	rm -f test-board-vs test-board-vs.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-board-thread test-board-thread.exe
@@ -449,6 +450,12 @@ test-catalog-policy-core: tests/test_catalog_policy_core.c src/catalog_policy_co
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_catalog_policy_core.c src/catalog_policy_core.c -o test-catalog-policy-core
 	./test-catalog-policy-core
 check: test-catalog-policy-core
+
+.PHONY: test-board-feature-store
+test-board-feature-store: tests/test_board_feature_store.c src/features64.inc src/board_feature_store.h src/board_topology_repository.h src/catalog_group_repository.h src/link_schema.h src/storage_sqlite.h src/member_settings_repository.h src/ui_profile.h src/mmm_notes_repository.h src/board_subscriptions.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_feature_store.c $(SQLITE_LIBS) -o test-board-feature-store
+	$(PYTHON) -c "import os, subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run([os.path.abspath('test-board-feature-store'), '--temporary-directory'], cwd=tmp.name, check=True); tmp.cleanup()"
+check: test-board-feature-store
 
 .PHONY: test-board-vs
 test-board-vs: tests/test_board_vs.c tests/board_feature_fixture.inc src/board_vs.c src/board_traversal.h src/board_request.h src/board_feature_store.h src/vs_core.h src/catalog.h src/article_core.h src/operation.h src/operation_pages.h src/member_core.h src/member_settings_store.c src/member_settings_repository.h src/ui_profile.h src/terminal_encoding.h src/display_theme.h src/locale_tag.h
