@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 
 from test_board import Server, post, read, reject_store
 from test_runtime import Client, test_wait_timeout
+from test_search import ids, results
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from notes_compact import sealed
@@ -110,6 +112,64 @@ def refused_start(binary, path, message):
     assert result.returncode != 0 and message in result.stderr, (path, result.stderr)
 
 
+def check_index_replay(binary, root):
+    path = root / "indexed"
+    index = root / "indexed.article-index.sqlite"
+    parent = b"RTBOARD4" + record(4, 1, 0, b"Root", b"base\r\n", 42)
+    original = parent + record(4, 2, 1, b"Before", b"first\r\n", 43)
+    path.write_bytes(original)
+    for _ in range(2):
+        server = Server(binary, path)
+        client = Client(server.port)
+        try:
+            assert read(client, 2) == (1, "Before", "first\r\n")
+            assert ids(results(client, "Before")) == [2]
+        finally:
+            client.close()
+            server.close()
+        assert path.read_bytes() == original
+
+    # A matching checkpoint must be inspected. An unsupported version is not a miss.
+    with sqlite3.connect(index) as db:
+        (meta,) = db.execute("SELECT metadata FROM checkpoint WHERE id=1").fetchone()
+        assert struct.unpack("=III", meta) == (2, 4, 0)
+        db.execute(
+            "UPDATE checkpoint SET metadata=? WHERE id=1",
+            (struct.pack("=III", 2, 6, 0),),
+        )
+    db.close()
+    refused_start(binary, path, b"board: cannot open/lock/validate store")
+    assert path.read_bytes() == original
+
+    # The same size with different valid bytes must invalidate that checkpoint.
+    changed = parent + record(4, 2, 1, b"Second", b"later\r\n", 43)
+    assert len(changed) == len(original)
+    path.write_bytes(changed)
+    server = Server(binary, path)
+    client = Client(server.port)
+    try:
+        assert read(client, 2) == (1, "Second", "later\r\n")
+        assert not results(client, "Before") and not results(client, "first")
+        assert ids(results(client, "Second")) == [2]
+        assert ids(results(client, "later")) == [2]
+        assert post(client, "Follow", "reply", 2) == 3
+    finally:
+        client.close()
+        server.close()
+    assert path.read_bytes().startswith(changed)
+    server = Server(binary, path)
+    client = Client(server.port)
+    try:
+        assert read(client, 3) == (2, "Follow", "reply\r\n")
+        assert ids(results(client, "Follow")) == [3]
+    finally:
+        client.close()
+        server.close()
+    print(
+        "PASS: article checkpoint validation, same-size replay, search and nested reply"
+    )
+
+
 def check_sidecars(binary, root):
     original = b"RTBOARD5" + record(4, 1, 0, b"Root", b"old\r\n", 42)
     journals = {
@@ -179,6 +239,7 @@ def run(binary):
         for version in range(1, 5):
             check_append(binary, root, version)
         check_rejection(binary, root)
+        check_index_replay(binary, root)
         check_sidecars(binary, root)
         if os.name == "posix":
             check_locked_store(binary, root)
