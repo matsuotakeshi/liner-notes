@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "89485782a8c75d08e09503f026d1742ad7dd22596dca966d44dbf4d3379399c7",
+  "Makefile": "694813324b23b28671f77bb1b057e3f037defa67262250d3d6d0b29dc7807b31",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -53,7 +53,7 @@
   "scripts/serial_connector.py": "775fdbf94b062286bfe0a142f0f15b68b92445a5990e6038869c2dbb583729f3",
   "scripts/transfer_spool.py": "a53f572b6211c8c98c82ac2d9add637f9f3a31ea9e71512deaf3473d54901d62",
   "scripts/vault_zmodem.py": "64a33bf229b7bf8f84151cd7416c43df8cb848b3b0ec8b3c8a1cbc6237b87560",
-  "src/board.c": "ff3a7fa1cb78f06219d19f8547b15a4ee84e28ef0107b774fbf3afdf4df54165",
+  "src/board.c": "e3e7e5b53bdf7bb3f287ca5eb67c4e91120f1a42df2d6a86d590a729ac135da3",
   "src/board_link.inc": "019ca080e97f57c6bf53303b6ad3ebca6fc687a72997f750032dd5b9d5f2e91f",
   "src/board_policy.c": "3362cd3bb0fbb610e01f78d0f6b9afeaa7389c7fcf7fed31c30232289a313502",
   "src/catalog.c": "0272a8c57734bf0d887a6d15c60b263fda3068293204b9a9d59050790dc898bb",
@@ -203,7 +203,6 @@
   "src/link_core.c": "a3d171ea17dc6fef94eeb4a862636f5756f978ce192636fb033f5a7e19a5e5f1",
   "src/link_core.h": "b288d63c3e17af67240f16896ce4b99b43b7da165885d65b99268767dfc1a857",
   "src/link_repository.h": "a96cf72841defd55a1eeddc34633f11d93909c4dd0a926828351d69008597fb5",
-  "src/link_adapter.inc": "94ba5f220441c88a65801bbc8bef85bf022aedbc6399e3b7bc56ba4c57406202",
   "help/en/admin.txt": "4cc0374cbe126f84a5cf08567361ff1b03fa2306f50c1a455f8edab08f1fa892",
   "src/editor_core.c": "2995cd9a4033423e31353618947631f8b549961a6cc92507af8736bb8e472d1e",
   "src/editor_core.h": "8a5e77dd59358ddc0a4a67d458f6023b36a56669614a4c37ed8cf5818c88cac3",
@@ -287,7 +286,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "4366b8f71f355f4b4e0c5586ee20e161fa1c97d724f721a5e4ba5db97f7c0dfb",
-  "tests/test_session_boundaries.py": "f61052f624c438d08b2568405f3cc5a694301c87b963b0e9c1b3b40934b1885f",
+  "tests/test_session_boundaries.py": "ebb036d0f055c481aba0432e515dbb36f0882d329d35cb32171a0c576971e957",
   "src/session_auth.c": "f41bd1fb0c60c470b76674adb6045fdae98eae951a304db59276d56e16d9ca05",
   "src/session_board.c": "69154fc5b94c35620748a9f69a2a08a0c3c16fafcc7b1d32a4e40d7737e16154",
   "src/session_chat.c": "8cd4486b107934b3bab992cbb7d4e65bb259a2cf861fe2ef70f0110ed48b2237",
@@ -504,7 +503,7 @@
   "src/board_worker.c": "b1b5a0aa8a031360e7f6731d3c6c975aac2c5419345b70f1c009c76b8391672b",
   "src/board_worker.h": "a1a9fd96b75a0e1a423c2f9714806d7f29980896f73eec7e44bdd3cd9f8a7714",
   "src/board_completion.c": "334c0eaef918ce647ed2a20b411e6f73ad35e6c288da9d0600d12b15bcb72810",
-  "src/board_dispatch.c": "a3cff87fa71a2b528e9bc2463eb6dc471e31e11c461be7bf5c0b9e6559c0fd91",
+  "src/board_dispatch.c": "d8e1c385bee5a0b10de2e77a26aede9333ebf77c105ce16cd74c5f985e077764",
   "src/board_dispatch.h": "1b430c4713ff873de73751d3f44448b0b37a9f48a22e9a88ba699f8a9b097bcc",
   "src/board_record.c": "34e559740cfbbfd597bc082f409b06b7a3f9e907d1bd7a365d4e71bc37a2ae8b",
   "src/board_record.h": "c41db670131e46c53648758690853905c5d2194744facf84bb9c4ecb2193c141",
@@ -529,5 +528,8 @@
   "src/board_moves.c": "65ce0d86258575f969d4bc0b2f65acb9c16c1a3c778b7c3fcebc423f57bb1882",
   "src/board_moves.h": "08a1cb75214879ccacefa1466a4d3b6d06fee8d94dae23f84373a7d907c8c6b5",
   "src/board_management.c": "2274fda18afdfe11dcdcc5f23fada588215ed88f2d049d6d19b90940783dfce1",
-  "src/board_management.h": "292275db83d151baf63537e68dfcca52a6cc254f6477afd9d9fd59be907e4291"
+  "src/board_management.h": "292275db83d151baf63537e68dfcca52a6cc254f6477afd9d9fd59be907e4291",
+  "src/link_adapter.c": "fa84f192d443ffdca750a270a3557dedabecc24dc014d81baecb8d47fec4fffa",
+  "src/link_adapter.h": "77aaccd71252d3a51a932f2fdddbcddcdcd884799afb03e4fae226fb497a753e",
+  "tests/test_link_adapter.c": "6993ffd3f209919c25084d92eec9ea93271f2f2c26059040ab67565bbb2c02f3"
 }

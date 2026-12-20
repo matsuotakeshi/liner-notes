@@ -888,7 +888,8 @@
         "src/link_core.c",
         "src/link_repository.h",
         "src/board_link.inc",
-        "src/link_adapter.inc"
+        "src/link_adapter.c",
+        "src/link_adapter.h"
       ]
     },
     {
@@ -904,7 +905,8 @@
         "src/link_core.c",
         "src/link_repository.h",
         "src/board_link.inc",
-        "src/link_adapter.inc"
+        "src/link_adapter.c",
+        "src/link_adapter.h"
       ]
     },
     {
