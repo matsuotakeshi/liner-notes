@@ -90,10 +90,55 @@ static int request_available(const BoardRequest *q, BoardResult *r) {
     return 1;
 }
 
+/* Extended operations share a login check, but not a uniform role or
+ * feature gate. In particular, a board manager may change guest posting. */
+static void dispatch_extended(const BoardRequest *q, BoardResult *r) {
+    if (!q->user) {
+        board_fail(r, "ERR login required\r\n");
+        return;
+    }
+    switch (q->action) {
+    case 'J':
+        r->service_action = 'J';
+        r->service_number = q->number;
+        r->service_next = (unsigned)members_level(q->user);
+        break;
+    case 'v':
+    case 'N':
+    case 'n':
+        board_member_settings(q, r);
+        break;
+    case 'M':
+    case 'B':
+        board_mail_resources(q, r);
+        break;
+    case 'p':
+    case 'o':
+    case 'D':
+    case 'G':
+    case 'g':
+        board_management_change(q, r);
+        break;
+    default:
+        /* The legacy administrator gate also precedes unknown-action errors. */
+        if (!moderation_admin(q->user)) {
+            board_fail(r, "ERR admin required\r\n");
+        } else if (q->action == 'A' || q->action == 'a') {
+            board_member_application(q, r);
+        } else {
+            board_fail(r, "ERR command\r\n");
+        }
+        break;
+    }
+}
+
 /* These services have their own checks. A rejected request is still handled
  * and must never fall through to the board operations below. */
 static int dispatch_service(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
+    case '}':
+        dispatch_extended(q, r);
+        break;
     case '(':
         board_management_execute(q, r);
         break;

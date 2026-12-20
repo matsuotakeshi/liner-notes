@@ -621,3 +621,85 @@ int board_member_execute(const BoardRequest *q, BoardResult *r) {
     }
     return 1;
 }
+
+void board_member_settings(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberCheckWindow window;
+    MemberOutcome result;
+    switch (q->action) {
+    case 'v':
+        result = member_core_menu_save(&actor, (MemberMenuMode)q->number);
+        break;
+    case 'N':
+        result = member_core_check_begin(&actor, (MemberCheckKind)q->number, q->title, &window);
+        break;
+    case 'n':
+        result = member_core_check_commit(&actor, (MemberCheckKind)q->number, q->title, q->until);
+        break;
+    default:
+        board_fail(r, "ERR command\r\n");
+        return;
+    }
+    if (result == MEMBER_CORE_INVALID) {
+        board_fail(r, "ERR command\r\n");
+    } else if (result != MEMBER_CORE_OK) {
+        board_member_result(result, r);
+    } else if (q->action == 'v') {
+        r->service_number = q->number;
+        strcpy(r->text, "MENU MODE SAVED\r\n");
+    } else if (q->action == 'N') {
+        r->service_action = 'n';
+        r->service_number = q->number;
+        r->since = window.since;
+        r->until = window.until;
+    } else {
+        r->feedback.checkpoint_saved = 1;
+        strcpy(r->text, "CHECKPOINT SAVED\r\n");
+    }
+}
+
+static void application_reply(const MemberApplication *data, BoardResult *r) {
+    OPERATION_PAGE(r, APPLICATION, application, *data);
+    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "APPLICATION %u %s\r\n",
+                                data->profile.user, data->profile.name);
+    for (unsigned f = 0; f < PROFILE_FIELDS; f++) {
+        n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, "%s %s\r\n", profile_key(f),
+                              member_profile_value(&data->profile, f));
+    }
+    const char *keys[] = {"FROMBBS", "SYSOPNOTE"};
+    for (unsigned f = 0; f < 2; f++) {
+        if (data->notes.present[f]) {
+            n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, "%s %s\r\n", keys[f],
+                                  data->notes.values[f]);
+        }
+    }
+    snprintf(r->text + n, sizeof(r->text) - n, "END APPLICATION\r\n");
+}
+
+void board_member_application(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
+    if (q->action == 'A') {
+        MemberApplication application;
+        MemberOutcome result = member_core_application_get(&actor, q->number, &application);
+        if (result != MEMBER_CORE_OK) {
+            board_member_result(result, r);
+            return;
+        }
+        application_reply(&application, r);
+        return;
+    }
+    if (q->action != 'a') {
+        board_fail(r, "ERR command\r\n");
+        return;
+    }
+    ApplicationNoteField field = !strcmp(q->title, "FROMBBS")     ? APPLICATION_FROM_BBS
+                                 : !strcmp(q->title, "SYSOPNOTE") ? APPLICATION_SYSOP_NOTE
+                                                                  : (ApplicationNoteField)-1;
+    MemberOutcome result = member_core_application_set(&actor, q->number, field, q->body);
+    if (result != MEMBER_CORE_OK) {
+        board_member_result(result, r);
+        return;
+    }
+    r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_APPLICATION, q->number, 0};
+    strcpy(r->text, "APPLICATION SAVED\r\n");
+}

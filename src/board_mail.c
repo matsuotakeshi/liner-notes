@@ -1,5 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_mail.h"
+#include "board_features.h"
+#include "mail_core.h"
 #include "board_request.h"
 #include "mailbox.h"
 #include "messages.h"
@@ -30,7 +32,7 @@ static size_t mail_attachment_text(const BoardRequest *q, uint32_t id, char *out
         info.id, info.size, info.name);
 }
 
-void board_mail_failure(const BoardRequest *q, MailOutcome result, BoardResult *r) {
+static void board_mail_failure(const BoardRequest *q, MailOutcome result, BoardResult *r) {
     r->mail_outcome = result;
     switch (result) {
     case MAIL_CORE_LOGIN_REQUIRED:
@@ -509,4 +511,43 @@ void board_mail_sysop(const BoardRequest *q, BoardResult *r) {
     r->mail_delivery = delivery.recipient;
     r->mail_id = delivery.id;
     snprintf(r->text, sizeof(r->text), "SYSOP MAIL SENT %u\r\n", delivery.id);
+}
+
+void board_mail_resources(const BoardRequest *q, BoardResult *r) {
+    MailActor actor = {q->user, q->user_epoch};
+    if (q->action == 'M') {
+        if (!board_feature_enabled("mail")) {
+            board_fail(r, "ERR command\r\n");
+            return;
+        }
+        MailOutcome result = mail_core_import(&actor, q->number);
+        if (result != MAIL_CORE_OK) {
+            board_mail_failure(q, result, r);
+            return;
+        }
+        strcpy(r->text, "MAIL IMPORTED TO BUFFER\r\n");
+        return;
+    }
+    if (q->action != 'B') {
+        board_fail(r, "ERR command\r\n");
+        return;
+    }
+    MailAttachments attachments;
+    MailOutcome result = mail_core_attachment_batch(&actor, q->number, &attachments);
+    if (result == MAIL_CORE_DISABLED) {
+        strcpy(r->text, "MAIL ERROR unavailable\r\n");
+        return;
+    }
+    if (result != MAIL_CORE_OK) {
+        board_mail_failure(q, result, r);
+        return;
+    }
+    r->feedback.mail_batch = 1;
+    r->feedback.count = attachments.count;
+    memcpy(r->feedback.ids, attachments.ids, attachments.count * sizeof(*attachments.ids));
+    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "MAILBATCH");
+    for (unsigned i = 0; i < attachments.count; i++) {
+        n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, " %u", attachments.ids[i]);
+    }
+    snprintf(r->text + n, sizeof(r->text) - n, "\r\n");
 }

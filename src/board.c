@@ -13,17 +13,14 @@
 #include "board_index.h"
 #include "board_request.h"
 #include "board_access.h"
-#include "board_mail.h"
 #include "board_conference.h"
 #include "article_core.h"
 #include "board_policy_repository.h"
 #include "catalog_group_core.h"
-#include "board_management.h"
 #include "board_topology_repository.h"
 #include "board_feature_store.h"
 #include "link_repository.h"
 #include "authentication_repository.h"
-#include "mail_core.h"
 #include "mail_repository.h"
 #include "article_repository.h"
 #include "vault_worker.h"
@@ -93,9 +90,6 @@ int authentication_repository_healthy(void) {
 
 int board_store_service(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
-    case '}':
-        advanced_execute(q, r);
-        break;
     case BOARD_VS:
         vs_operation(q, r);
         break;

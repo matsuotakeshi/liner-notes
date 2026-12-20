@@ -10,8 +10,7 @@
  * authority and supplies the typed outcome for the caller-owned result. */
 void board_management_execute(const BoardRequest *q, BoardResult *r);
 
-/** Handle a move or deletion. Only the explicit tree deletion route passes
- * cascade enabled. The caller retains both request and result. */
-void board_management_topology(const BoardRequest *q, uint32_t board, int cascade, BoardResult *r);
+/** Route guest posting, attribution, tree deletion and group changes to Core. */
+void board_management_change(const BoardRequest *q, BoardResult *r);
 
 #endif

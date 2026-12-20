@@ -20,4 +20,10 @@ void board_member_extra(const BoardRequest *q, BoardResult *r);
  */
 int board_member_execute(const BoardRequest *q, BoardResult *r);
 
+/** Save a menu mode or begin or commit an actor-owned reading window. */
+void board_member_settings(const BoardRequest *q, BoardResult *r);
+
+/** Read or annotate an application after the worker administrator gate. */
+void board_member_application(const BoardRequest *q, BoardResult *r);
+
 #endif

@@ -4,6 +4,8 @@
 #include "board_policy.h"
 #include "board_topology_core.h"
 #include "catalog.h"
+#include "catalog_group_core.h"
+#include "vault_worker.h"
 #include "catalog_policy_core.h"
 #include "moderation.h"
 #include <stdio.h>
@@ -197,7 +199,8 @@ static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
     board_fail(r, error);
 }
 
-void board_management_topology(const BoardRequest *q, uint32_t board, int cascade, BoardResult *r) {
+static void board_management_topology(const BoardRequest *q, uint32_t board, int cascade,
+                                      BoardResult *r) {
     CatalogActor actor = {q->user, q->user_epoch};
     BoardTopologyOutcome result =
         q->action == 'D'
@@ -265,4 +268,112 @@ void board_management_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     board_fail(r, "ERR command\r\n");
+}
+
+static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
+    const char *error = "ERR command\r\n";
+    switch (result) {
+    case GROUP_CORE_OK:
+        return;
+    case GROUP_CORE_ADMIN_REQUIRED:
+        error = "ERR admin required\r\n";
+        break;
+    case GROUP_CORE_REVOKED:
+        r->revoked = 1;
+        error = "ERR session revoked\r\n";
+        break;
+    case GROUP_CORE_MEMBER_STORAGE:
+        error = "ERR member storage unavailable\r\n";
+        break;
+    case GROUP_CORE_MODERATION_STORAGE:
+        error = "ERR moderation storage unavailable\r\n";
+        break;
+    case GROUP_CORE_POLICY_STORAGE:
+        error = "ERR board policy storage\r\n";
+        break;
+    case GROUP_CORE_CATALOG_STORAGE:
+        error = "ERR catalog storage\r\n";
+        break;
+    case GROUP_CORE_SETTINGS_STORAGE:
+        error = "ERR settings storage\r\n";
+        break;
+    case GROUP_CORE_INVALID:
+        break;
+    }
+    board_fail(r, error);
+}
+
+static void catalog_group_execute(const BoardRequest *q, BoardResult *r) {
+    CatalogActor actor = {q->user, q->user_epoch};
+    CatalogGroupChange change;
+    CatalogGroupOutcome result =
+        q->action == 'G'
+            ? catalog_group_delegate(&actor, q->number, q->cursor)
+            : catalog_group_move(&actor, q->number, q->cursor, q->audit_actor, &change);
+    if (result != GROUP_CORE_OK) {
+        catalog_group_result(result, r);
+        return;
+    }
+    if (q->action == 'G') {
+        r->setting_display =
+            (SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP, q->number, q->cursor};
+        strcpy(r->text, "SIGOP GROUP SAVED\r\n");
+        return;
+    }
+    for (uint32_t u = 1; u <= change.through; u++) {
+        vault_worker_account(u, moderation_epoch(u));
+    }
+    r->all_accounts_changed = 1;
+    r->board_refresh = 1;
+    r->password_changed = 1;
+    r->account_epoch = change.actor_epoch;
+    r->setting_display =
+        (SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP, q->number, q->audit_actor};
+    strcpy(r->text, "BOARD GROUP MOVED\r\n");
+}
+static void article_management_result(ArticleOutcome result, BoardResult *r) {
+    switch (result) {
+    case ARTICLE_REVOKED:
+    case ARTICLE_LOGIN_REQUIRED:
+    case ARTICLE_ADMIN_REQUIRED:
+    case ARTICLE_MEMBER_STORAGE:
+    case ARTICLE_MODERATION_STORAGE:
+    case ARTICLE_POLICY_STORAGE:
+    case ARTICLE_EXTRAS_STORAGE:
+    case ARTICLE_SETTINGS_STORAGE:
+        board_post_result(result, r);
+        break;
+    case ARTICLE_MANAGEMENT_INVALID:
+        board_fail(r, "ERR command\r\n");
+        break;
+    default:
+        board_fail(r, "ERR article storage\r\n");
+        break;
+    }
+}
+
+void board_management_change(const BoardRequest *q, BoardResult *r) {
+    if (q->action == 'D') {
+        board_management_topology(q, q->number, 1, r);
+        return;
+    }
+    if (q->action == 'G' || q->action == 'g') {
+        catalog_group_execute(q, r);
+        return;
+    }
+    if (q->action != 'p' && q->action != 'o') {
+        board_fail(r, "ERR command\r\n");
+        return;
+    }
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome result = q->action == 'p' ? article_guest_set(&actor, q->number, q->cursor)
+                                             : article_author_set(&actor, q->number, q->cursor);
+    if (result != ARTICLE_OK) {
+        article_management_result(result, r);
+    } else if (q->action == 'p') {
+        r->board_refresh = 1;
+        strcpy(r->text, "BOARD GUEST SAVED\r\n");
+    } else {
+        snprintf(r->text, sizeof(r->text), "AUTHOR CHANGED %u %u\r\n", q->number, q->cursor);
+    }
 }
