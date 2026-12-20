@@ -128,6 +128,7 @@ test: test-userlog test-chat runtime vaultctl test-adapters test-vault-core test
 	$(PYTHON) tests/test_daemon.py ./runtime
 	$(PYTHON) tests/test_board.py ./runtime
 	$(PYTHON) tests/test_notes.py ./runtime
+	$(PYTHON) tests/test_board_records.py ./runtime
 	$(PYTHON) tests/test_members.py ./runtime
 	$(PYTHON) tests/test_catalog.py ./runtime
 	$(PYTHON) tests/test_rights.py ./runtime
