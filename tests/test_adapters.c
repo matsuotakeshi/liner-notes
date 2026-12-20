@@ -80,7 +80,11 @@ void session_services_test(void);
 void session_vault_test(void);
 void session_results_test(void);
 int session_operations_test(const char *directory, int verify, uint32_t article, uint32_t mail);
+int session_disabled_test(const char *directory, const char *feature);
 int main(int argc, char **argv) {
+    if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
+        return session_disabled_test(argv[2], argv[3]);
+    }
     if (argc == 3 && !strcmp(argv[1], "--session-seed"))
         return session_operations_test(argv[2], 0, 0, 0);
     if (argc == 5 && !strcmp(argv[1], "--session-verify")) {

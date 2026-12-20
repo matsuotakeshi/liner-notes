@@ -22,7 +22,7 @@ class HarnessTests(unittest.TestCase):
     def test_fresh_process_receives_original_ids_and_store(self):
         with patch(
             'test_session_operations.subprocess.run',
-            side_effect=[self.result('SESSION_FIXTURE 123 456\n'), self.result()],
+            side_effect=[self.result('SESSION_FIXTURE 123 456\n')] + [self.result()] * 4,
         ) as run:
             run_checks('adapter', 'isolated store')
         self.assertEqual(
@@ -30,6 +30,9 @@ class HarnessTests(unittest.TestCase):
             [
                 ['adapter', '--session-seed', 'isolated store'],
                 ['adapter', '--session-verify', 'isolated store', '123', '456'],
+                ['adapter', '--session-disabled', 'isolated store', 'mail'],
+                ['adapter', '--session-disabled', 'isolated store', 'vault'],
+                ['adapter', '--session-disabled', 'isolated store', 'chat'],
             ],
         )
 
@@ -66,6 +69,15 @@ class HarnessTests(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, 'phase=verify exit=-6'):
                 run_checks('adapter', 'store')
+
+    def test_disabled_feature_failure_stops_remaining_runs(self):
+        with patch(
+            'test_session_operations.subprocess.run',
+            side_effect=[self.result('SESSION_FIXTURE 1 2\n'), self.result(), self.result(code=1)],
+        ) as run:
+            with self.assertRaisesRegex(RuntimeError, 'phase=disabled exit=1'):
+                run_checks('adapter', 'store')
+            self.assertEqual(run.call_count, 3)
 
     def test_timeout_preserves_last_operation_and_stops(self):
         with patch(

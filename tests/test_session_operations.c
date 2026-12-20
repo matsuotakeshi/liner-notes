@@ -931,6 +931,78 @@ static void rejected_credentials(SessionCore *s, BoardRequest *q, BoardResult *r
     }
 }
 
+/* Use a fresh process per switch. The station configuration is immutable
+ * once the worker starts. Check both denial priority and independent paths. */
+int session_disabled_test(const char *directory, const char *feature) {
+    phase = feature;
+    assert(!board_disable_feature("unknown"));
+    assert(board_disable_feature(feature));
+    assert(!board_feature_enabled(feature));
+    char notes[4096];
+    char members[4096];
+    snprintf(notes, sizeof(notes), "%s/notes", directory);
+    snprintf(members, sizeof(members), "%s/members", directory);
+    assert(board_start(notes, members, NULL));
+    SessionCore s;
+    session_core_init(&s, 905, 0, 1, 1);
+    s.structured = 1;
+    s.now = 1000;
+    BoardRequest *q = calloc(1, sizeof(*q));
+    BoardResult *r = calloc(1, sizeof(*r));
+    assert(q && r);
+    static const struct {
+        char op;
+        int action;
+        const char *gate;
+    } routes[] = {
+        {'m', 0, "mail"},
+        {BOARD_MAIL_TRANSFER, 0, "mail"},
+        {'@', BOARD_BINARY_MAIL, "mail"},
+        {'@', BOARD_BINARY_VAULT, "vault"},
+        {'Y', VAULT_CMD_LIST, "vault"},
+        {'$', 0, "vault"},
+        {'^', 0, "vault"},
+        {'&', 0, "chat"},
+    };
+    for (size_t i = 0; i < sizeof(routes) / sizeof(*routes); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = routes[i].op;
+        q->action = routes[i].action;
+        exchange(&s, q, r, "feature-guest");
+        int disabled = !strcmp(feature, routes[i].gate);
+        assert(r->feedback.failed && !r->binary_enter && !r->deferred);
+        assert(!strcmp(r->text, disabled ? "ERR feature disabled\r\n" : "ERR login required\r\n"));
+    }
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'a';
+    strcpy(q->username, "apiuser");
+    strcpy(q->password, "api-test-password");
+    exchange(&s, q, r, "feature-login");
+    assert(!r->feedback.failed && r->auth > 0);
+    static const char *const gates[] = {[BOARD_BINARY_VAULT] = "vault",
+                                        [BOARD_BINARY_MAIL] = "mail",
+                                        [BOARD_BINARY_PERSONAL] = NULL};
+    for (int action = BOARD_BINARY_VAULT; action <= BOARD_BINARY_PERSONAL; action++) {
+        memset(q, 0, sizeof(*q));
+        q->op = '@';
+        q->action = action;
+        exchange(&s, q, r, "feature-binary");
+        int disabled = gates[action] && !strcmp(gates[action], feature);
+        assert(r->binary_enter == !disabled && r->feedback.failed == disabled);
+        assert(!r->deferred && !r->revoked);
+        if (disabled) {
+            assert(!strcmp(r->text, "ERR feature disabled\r\n"));
+        }
+    }
+    assert(session_core_logout(&s));
+    board_stop();
+    free(q);
+    free(r);
+    stage("feature-verified");
+    return 0;
+}
+
 int session_operations_test(const char *directory, int verify, uint32_t expected_article,
                             uint32_t expected_mail) {
     phase = verify ? "verify" : "seed";
