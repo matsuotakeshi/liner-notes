@@ -33,8 +33,13 @@ AUTO/MANUAL selection, cancellation/disconnection and the pending commit. Other
 UIs must retain an equivalent trusted traversal state before requesting commit.
 
 `member_settings_repository.h` separates these operations from SQL. The existing
-board-owned SQLite connection is used by `member_settings_store.inc`; the same
-implementation is included by an isolated real-SQLite test. No additional
+board-owned SQLite connection serves `member_settings_store.c` for preferences and
+timestamps and `mmm_notes_store.c` for aliases, signatures, ordered lists and
+MMM rules. The SQLite tests link the same repositories as the worker.
+The list and rule writes share one savepoint. The flat profiles each retain
+their own table and do not touch MMM rules. Board selection and authorization
+remain in Core. See the [storage checks](../quality/V079_BOARD_SETTINGS.md).
+No additional
 connection, thread, database or schema is introduced. The three existing tables
 (`menu_preferences`, `news`, `news_scoped`) and keys remain unchanged.
 
