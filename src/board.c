@@ -11,6 +11,7 @@
 #include "board_authentication.h"
 #include "board_chat.h"
 #include "board_vault.h"
+#include "board_conference.h"
 #include "board_article.h"
 #include "board_traversal.h"
 #include "article_core.h"
@@ -27,7 +28,6 @@
 #include "vault_worker.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
-#include "identity_legacy.h"
 #include "members.h"
 #include "catalog.h"
 #include "board_policy.h"
@@ -36,7 +36,6 @@
 #include "extras.h"
 #include "profile_store.h"
 #include "mailbox.h"
-#include "chat_core.h"
 #include "mail_files.h"
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
@@ -172,6 +171,17 @@ void board_conference_session(int slot, unsigned long session, uint32_t user, ui
     conference_sessions[slot] = (ConferenceActor){session, slot, user, epoch};
     UNLOCK();
 }
+
+int board_conference_current(const ConferenceActor *actor) {
+    if (actor->slot < 0 || actor->slot >= CONNECTION_MAX) {
+        return 0;
+    }
+    LOCK();
+    ConferenceActor live = conference_sessions[actor->slot];
+    UNLOCK();
+    return live.session == actor->session && live.user == actor->user && live.epoch == actor->epoch;
+}
+
 typedef struct UiSave {
     struct UiSave *next;
     uint64_t ticket;
@@ -595,55 +605,6 @@ int mail_repository_buffer_save(uint32_t user, const char *body) {
 #include "link_schema.h"
 #include "features64.inc"
 
-static int conference_guest(const char *login) {
-    const char guest[] = "guest";
-    if (strlen(login) != sizeof(guest) - 1)
-        return 0;
-    for (unsigned i = 0; i < sizeof(guest) - 1; i++) {
-        unsigned char ch = (unsigned char)login[i];
-        if (ch >= 'A' && ch <= 'Z')
-            ch = (unsigned char)(ch + 'a' - 'A');
-        if (ch != (unsigned char)guest[i])
-            return 0;
-    }
-    return 1;
-}
-
-static ConferenceStatus conference_identity(void *unused, const ConferenceActor *actor,
-                                            ConferenceIdentity *who) {
-    (void)unused;
-    if (actor->slot < 0 || actor->slot >= CONNECTION_MAX)
-        return CONFERENCE_EXPIRED;
-    LOCK();
-    ConferenceActor live = conference_sessions[actor->slot];
-    UNLOCK();
-    if (live.session != actor->session || live.user != actor->user || live.epoch != actor->epoch)
-        return CONFERENCE_EXPIRED;
-
-    IdentityProvider auth = identity_legacy_provider();
-    Principal principal;
-    if (!auth.resolve(auth.context, actor->user, actor->epoch, &principal) ||
-        !members_active(actor->user) || members_pending(actor->user))
-        return CONFERENCE_EXPIRED;
-    const char *login = members_name(actor->user);
-    const char *name = profile_value(actor->user, 0);
-    if (strlen(name) > 80 || !chat_core_text_valid(name))
-        name = login;
-    snprintf(who->name, sizeof(who->name), "%s", name);
-    who->guest = conference_guest(login);
-    who->administrator = moderation_admin(actor->user);
-    return CONFERENCE_OK;
-}
-
-static void conference_execute(const BoardRequest *q, BoardResult *r) {
-    ConferenceActor actor = {q->session, q->slot, q->user, q->user_epoch};
-    r->page.kind = OPERATION_PAGE_CONFERENCE;
-    ConferenceStatus status = conference_run(features_db, conference_identity, NULL, &actor,
-                                             &q->conference, &r->page.data.conference);
-    if (status != CONFERENCE_OK)
-        r->feedback.failed = 1;
-}
-
 static int append_article_record(uint32_t board, uint32_t parent, uint32_t user, const char *author,
                                  const char *title, const char *body, int remote,
                                  uint64_t remote_stamp, uint32_t *id) {
@@ -832,7 +793,7 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
         wani_configure(q, r);
         break;
     case BOARD_CONFERENCE:
-        conference_execute(q, r);
+        board_conference_execute(features_db, q, r);
         break;
     case BOARD_LINK:
         link_execute(q, r);
