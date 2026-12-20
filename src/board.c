@@ -7,6 +7,7 @@
 #include "board.h"
 #include "board_worker.h"
 #include "board_dispatch.h"
+#include "board_record.h"
 #include "board_request.h"
 #include "board_mail.h"
 #include "board_conference.h"
@@ -59,16 +60,13 @@
 #endif
 #include "store_limits.h"
 uint32_t limit_articles, limit_mail, limit_user_posts;
-/* Disk format: magic(8), then fixed-size records, explicit little endian.
-   id,parent,title length,body length: 4 bytes each; title 80, body 1024,
-   FNV-1a checksum 4. No compiler struct layout is written to disk. */
-#define RECORD_SIZE (16 + BOARD_TITLE + 1024 + 4)
-#define RECORD_MAX (16 + BOARD_TITLE + BOARD_BODY + 48)
+_Static_assert(BOARD_TITLE == BOARD_RECORD_TITLE, "article title width must match storage");
+_Static_assert(BOARD_BODY == CONTENT_BODY, "article body capacity must match storage");
 typedef struct {
     uint32_t parent, root, depth, child, last_child, next, prev, replies, latest;
     uint64_t created;
     uint32_t board, origin;
-    char author[33];
+    char author[BOARD_RECORD_AUTHOR + 1];
     char title[BOARD_TITLE + 1];
     uint64_t body_offset;
     uint32_t body_size;
@@ -95,13 +93,6 @@ static int on_board(uint32_t id, uint32_t board) {
 }
 static int unavailable(uint32_t id);
 static int link_imported(uint32_t id);
-static uint32_t get32(const unsigned char *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++)
-        p[i] = (unsigned char)(n >> (8 * i));
-}
 static const char *article_body(const Article *);
 static int require_v5(void);
 #include "board_features.inc"
@@ -256,12 +247,6 @@ int article_repository_body_contains(uint32_t id, const char *query) {
         return -1;
     return strstr(body, query) != NULL;
 }
-static uint32_t checksum(const unsigned char *p, size_t n) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < n; i++)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
-}
 static int write_all(const void *data, size_t n) {
     const char *p = data;
     while (n) {
@@ -408,47 +393,43 @@ static int read_store_header(unsigned char *raw) {
     return 1;
 }
 
-/* The first 16 bytes are already in raw. Validate the remainder before
- * indexing, then apply moves at this article ID before reading the next. */
-static int replay_article(unsigned char *raw) {
-    uint32_t encoded = get32(raw), parent = get32(raw + 4), tl = get32(raw + 8),
-             bl = get32(raw + 12);
-    int compact = (encoded & 0x80000000u) != 0;
-    uint32_t id = encoded & 0x7fffffffu;
-    if ((compact && version != 4) || bl > (compact ? BOARD_BODY : 1024u)) {
+/* The index owns metadata only. Body bytes remain in the article store. */
+static Article *cache_article(const BoardRecord *record, uint64_t offset) {
+    Article *article = article_at(article_count++);
+    article->parent = record->parent;
+    memcpy(article->title, record->title, record->title_size);
+    article->title[record->title_size] = 0;
+    article->body_size = (uint32_t)record->body_size;
+    article->body_offset = offset + BOARD_RECORD_BODY_OFFSET;
+    article->created = record->created;
+    if (record->author_size) {
+        memcpy(article->author, record->author, record->author_size);
+    }
+    article->author[record->author_size] = 0;
+    article->board = record->board;
+    article->origin = record->board;
+    return article;
+}
+
+/* The prefix was read by the loop. Apply moves at this ID before reading the next. */
+static int replay_article(BoardRecordBuffer *buffer) {
+    size_t size = board_record_size(version, buffer);
+    if (!size) {
         return 0;
     }
-    size_t base = compact ? 100 + bl : RECORD_SIZE;
-    size_t record_size =
-        base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
-    if (read_record(raw + 16, record_size - 16) != (int)record_size - 16) {
+    size_t remaining = size - BOARD_RECORD_PREFIX;
+    BoardRecord record;
+    if (read_record(buffer->bytes + BOARD_RECORD_PREFIX, remaining) != (int)remaining ||
+        !board_record_decode(version, buffer, size, article_count + 1, &record)) {
         return 0;
     }
-    if (id != article_count + 1 || parent >= id || tl == 0 || tl > BOARD_TITLE || bl == 0 ||
-        bl > BOARD_BODY || checksum(raw, record_size - 4) != get32(raw + record_size - 4) ||
-        memchr(raw + 16, 0, tl) || memchr(raw + 16 + BOARD_TITLE, 0, bl)) {
+    uint64_t offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - size;
+    Article *article = cache_article(&record, offset);
+    if (!catalog_known(article->board) ||
+        (article->parent && article_at(article->parent - 1)->board != article->board)) {
         return 0;
     }
-    Article *a = article_at(article_count++);
-    a->parent = parent;
-    memcpy(a->title, raw + 16, tl);
-    a->body_size = bl;
-    a->body_offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - record_size + 96;
-    if (version >= 2) {
-        a->created = get32(raw + base - 4) | ((uint64_t)get32(raw + base) << 32);
-        if (a->created > 253402300799ULL) {
-            return 0;
-        }
-    }
-    if (version >= 3) {
-        memcpy(a->author, raw + base + 4, 32);
-    }
-    a->board = version == 4 ? get32(raw + base + 36) : 1;
-    a->origin = a->board;
-    if (!catalog_known(a->board) || (a->parent && article_at(a->parent - 1)->board != a->board)) {
-        return 0;
-    }
-    db_search_set(&article_db, article_count, a->title, (const char *)raw + 96, bl);
+    db_search_set(&article_db, article_count, article->title, record.body, record.body_size);
     index_article(article_count);
     return moves_at(article_count);
 }
@@ -459,13 +440,14 @@ static int rebuild_article_index(void) {
     db_exec(
         &article_db,
         "DROP TABLE IF EXISTS locations;CREATE TABLE locations(id INTEGER,board INTEGER,PRIMARY KEY(id,board));");
-    unsigned char raw[RECORD_MAX];
-    if (!read_store_header(raw)) {
+    BoardRecordBuffer buffer;
+    if (!read_store_header(buffer.bytes)) {
         return 0;
     }
     int n;
-    while ((n = read_record(raw, 16)) != 0) {
-        if (n != 16 || article_count >= CONTENT_ID_MAX || !replay_article(raw)) {
+    while ((n = read_record(buffer.bytes, BOARD_RECORD_PREFIX)) != 0) {
+        if (n != BOARD_RECORD_PREFIX || article_count >= CONTENT_ID_MAX ||
+            !replay_article(&buffer)) {
             return 0;
         }
     }
@@ -503,49 +485,38 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
                                  const char *title, const char *body, int remote,
                                  uint64_t remote_stamp, uint32_t *id) {
     *id = 0;
-    size_t tl = strlen(title), bl = strlen(body);
-    unsigned char raw[RECORD_MAX] = {0};
-    int compact = bl > 1024;
-    size_t base = compact ? 100 + bl : RECORD_SIZE;
-    size_t record_size =
-        base + (version >= 2 ? 8 : 0) + (version >= 3 ? 32 : 0) + (version == 4 ? 4 : 0);
     time_t clock_now = time(NULL);
-    uint64_t stamp = remote                          ? remote_stamp
-                     : version >= 2 && clock_now > 0 ? (uint64_t)clock_now
-                                                     : 0;
-    put32(raw, (article_count + 1) | (compact ? 0x80000000u : 0));
-    put32(raw + 4, parent);
-    put32(raw + 8, (uint32_t)tl);
-    put32(raw + 12, (uint32_t)bl);
-    memcpy(raw + 16, title, tl);
-    memcpy(raw + 16 + BOARD_TITLE, body, bl);
-    if (version >= 2) {
-        put32(raw + base - 4, (uint32_t)stamp);
-        put32(raw + base, (uint32_t)(stamp >> 32));
+    BoardRecord record = {
+        .id = article_count + 1,
+        .parent = parent,
+        .board = board,
+        .title = title,
+        .title_size = strlen(title),
+        .body = body,
+        .body_size = strlen(body),
+        .author = author,
+        .author_size = version >= 3 ? strlen(author) : 0,
+    };
+    if (remote) {
+        record.created = remote_stamp;
+    } else if (version >= 2 && clock_now > 0) {
+        record.created = (uint64_t)clock_now;
     }
-    if (version >= 3)
-        memcpy(raw + base + 4, author, strlen(author));
-    if (version == 4)
-        put32(raw + base + 36, board);
-    put32(raw + record_size - 4, checksum(raw, record_size - 4));
-    int64_t record_offset = SEEK(store, 0, SEEK_END);
-    if (record_offset < 0 || !write_all(raw, record_size) || SYNC(store)) {
+    BoardRecordBuffer buffer;
+    size_t size = board_record_encode(version, &record, &buffer);
+    if (!size) {
+        return 0;
+    }
+    int64_t offset = SEEK(store, 0, SEEK_END);
+    if (offset < 0 || !write_all(buffer.bytes, size) || SYNC(store)) {
         failed = 1;
         return 0;
     }
-    Article *a = &(*article_at(article_count++));
-    a->parent = parent;
-    strcpy(a->title, title);
-    a->body_size = (uint32_t)bl;
-    a->body_offset = (uint64_t)record_offset + 96;
-    if (version >= 3)
-        strcpy(a->author, author);
-    a->board = board;
-    a->origin = board;
-    a->created = stamp;
-    db_search_set(&article_db, article_count, a->title, body, bl);
-    if (user && !remote)
+    Article *article = cache_article(&record, (uint64_t)offset);
+    db_search_set(&article_db, article_count, article->title, body, record.body_size);
+    if (user && !remote) {
         user_posts[user]++;
+    }
     index_article(article_count);
     *id = article_count;
     return 1;
