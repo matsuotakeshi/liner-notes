@@ -43,7 +43,8 @@ async def exercise(binary, p):
                 d / 'notes',
                 members=d / 'members',
                 telnet=True,
-                options=['--link-accounts', str(d / 'accounts')],
+                options=['--link-accounts', str(d / 'accounts')]
+                + (['--max-user-posts', '1'] if i == 2 else []),
             )
             servers.append(server)
             core = await Core(
@@ -129,6 +130,23 @@ async def exercise(binary, p):
                 stores[i].db.execute('UPDATE events SET applied=0')
             await apply_pending(stores[i], cores[i], {board: 1})
             assert (dirs[i] / 'notes').stat().st_size == before
+        # Exercise the authenticated connector independently of peer synchronization.
+        # Remote articles must not use the connector account's single local post.
+        await cores[2].select(1)
+        remote = dict(
+            origin=ids[0],
+            article='e' * 64,
+            revision=1,
+            created=0x100000001,
+            kind='post',
+            author='remote',
+            title='remote title',
+            body='original payload\r\n',
+        )
+        assert await cores[2].apply(remote, 3) == 4
+        checkpoint = dict(remote, kind='checkpoint', title='latest title', revision=5)
+        assert await cores[2].apply(checkpoint, 3) == 4
+        await post(cores[2].bridge, 'local post', 'local payload')
         for i in range(3):
             await users[i].close()
             await cores[i].close()
@@ -151,6 +169,14 @@ async def exercise(binary, p):
             await cores[i].select(1)
             item = await cores[i].snapshot(3, True)
             assert item['id'] == 3 and len(item['body'].encode()) == 262144
+        item = await cores[2].snapshot(4, True)
+        assert item['parent'] == 3 and item['created'] == remote['created']
+        assert item['author'] == f'@{ids[0][:8]}:remote'
+        assert item['title'] == checkpoint['title'] and item['body'] == remote['body']
+        assert item['revision'] == 5
+        local = await cores[2].snapshot(5, True)
+        assert local['author'] == 'link' and local['body'] == 'local payload\r\n'
+        print('PASS: remote timestamp, checkpoint and independent local quota after restart')
         # An intent without a committed article is removed, never mistaken for a
         # later local article that happens to receive the reserved next number.
         await cores[1].close()
