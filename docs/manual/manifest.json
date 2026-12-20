@@ -584,6 +584,11 @@
       "chapter": 3,
       "sources": [
         "src/session_vs.c",
+        "src/board_vs.c",
+        "src/board_traversal.h",
+        "src/member_settings_store.c",
+        "tests/test_board_vs.c",
+        "tests/test_vs_ui.py",
         "tests/test_ui_selection.py"
       ]
     },
