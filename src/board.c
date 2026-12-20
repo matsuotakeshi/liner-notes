@@ -37,7 +37,7 @@
 #include "mailbox.h"
 #include "mail_files.h"
 #include <openssl/crypto.h>
-#include <openssl/rand.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +56,6 @@
 uint32_t limit_articles, limit_mail, limit_user_posts;
 _Static_assert(BOARD_TITLE == BOARD_RECORD_TITLE, "article title width must match storage");
 _Static_assert(BOARD_BODY == CONTENT_BODY, "article body capacity must match storage");
-#include "db_index.h"
 static int running;
 
 int board_worker_running(void) {
@@ -90,7 +89,7 @@ int board_settings_healthy(void) {
 #include "link_adapter.inc"
 
 int board_policy_storage_healthy(void) {
-    return !features_broken && !policy_broken() && !move_journal.broken && !access_journal.broken;
+    return !features_broken && !policy_broken() && !board_policy_repository_broken();
 }
 
 int authentication_repository_healthy(void) {
@@ -154,16 +153,15 @@ static int open_member_catalog(const char *path, const char *members, const char
     return 1;
 }
 
-static int open_board_journals(const char *path, char *side, size_t capacity) {
-    int side_size = snprintf(side, capacity, "%s.boardmoves", path);
-    if (!policy_open(path) || side_size <= 0 || (size_t)side_size >= capacity ||
+static int open_board_journals(const char *path) {
+    char side[4096];
+    int side_size = snprintf(side, sizeof(side), "%s.boardmoves", path);
+    if (!policy_open(path) || side_size <= 0 || (size_t)side_size >= sizeof(side) ||
         !dj_open(&move_journal, side, "LNBMOV01", move_load, NULL)) {
         fprintf(stderr, "board policy: cannot open/lock/validate\n");
         return 0;
     }
-    side_size = snprintf(side, capacity, "%s.boardaccess", path);
-    if (side_size <= 0 || (size_t)side_size >= capacity ||
-        !dj_open(&access_journal, side, "LNBACC01", access_load, NULL)) {
+    if (!board_access_open(path)) {
         fprintf(stderr, "board access: cannot open/lock/validate\n");
         return 0;
     }
@@ -177,18 +175,15 @@ static int check_board_history(void) {
             return 0;
         }
     }
-    for (size_t i = 0; i < access_count; i++) {
-        if (!board_index_was_on(access_at((uint32_t)i)->article, access_at((uint32_t)i)->board)) {
-            fprintf(stderr, "board access: unknown article/location\n");
-            return 0;
-        }
+    if (!board_access_validate_history()) {
+        fprintf(stderr, "board access: unknown article/location\n");
+        return 0;
     }
     return 1;
 }
 
 static int open_article_store(const char *path) {
-    char side[sizeof(access_path)];
-    if (!open_board_journals(path, side, sizeof(side))) {
+    if (!open_board_journals(path)) {
         members_close();
         return 0;
     }
@@ -202,7 +197,6 @@ static int open_article_store(const char *path) {
         members_close();
         return 0;
     }
-    strcpy(access_path, side);
     uint32_t count = article_repository_count();
     if (!moderation_open(path, count, board_index_board_of, board_index_was_on)) {
         fprintf(stderr, "moderation: cannot open/lock/validate journal; original bytes retained\n");
@@ -255,7 +249,7 @@ static int open_board_services(const char *path, const char *members) {
         close_article_stores();
         return 0;
     }
-    if (!access_prune(1)) {
+    if (!board_access_compact()) {
         fprintf(stderr, "board access: retention failed\n");
         return 0;
     }
@@ -305,9 +299,7 @@ void board_stop(void) {
     }
     policy_close();
     dj_close(&move_journal);
-    dj_close(&access_journal);
-    db_close(&accesses_db);
-    access_count = 0;
+    board_access_close();
     sqlite3_close(features_db);
     features_db = NULL;
     profile_store_close();

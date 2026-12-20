@@ -1,18 +1,6 @@
 #include "storage_sqlite.h"
 /* Included by board.c: state and journals stay on the single board worker. */
-static DbIndex accesses_db;
-static Durable move_journal = {-1, 0, 0}, access_journal = {-1, 0, 0};
-typedef struct {
-    uint32_t seq, board, article, user;
-    uint64_t at;
-    char kind;
-} Access;
-static Access *access_at(uint32_t id) {
-    if (!accesses_db.sql)
-        db_open(&accesses_db, NULL, "", sizeof(Access));
-    return db_at(&accesses_db, id);
-}
-static size_t access_count;
+static Durable move_journal = {-1, 0, 0};
 static int move_load(void *unused, const DurableRow *r) {
     (void)unused;
     BoardMove m = {0};
@@ -32,190 +20,9 @@ static int move_load(void *unused, const DurableRow *r) {
     }
     return board_index_queue_move(&m);
 }
-static int access_load(void *unused, const DurableRow *r) {
-    (void)unused;
-    uint32_t b;
-    int n = 0;
-    char canonical[20];
-    if ((r->kind != 'R' && r->kind != 'P') || r->actor > MEMBER_MAX || !r->target ||
-        sscanf(r->text, "%u%n", &b, &n) != 1 || r->text[n] || !catalog_known(b) ||
-        r->time > 253402300799ULL)
-        return 0;
-    snprintf(canonical, sizeof(canonical), "%u", b);
-    if (strcmp(canonical, r->text))
-        return 0;
 
-    (*access_at((uint32_t)(access_count++))) =
-        (Access){r->sequence, b, r->target, r->actor, r->time, r->kind};
-    return 1;
-}
-static char access_path[4096];
-static int access_changed;
-/* Publish a fully synced retained snapshot. State journals are never pruned.
- * The board-store lock excludes a second writer during replacement. */
-static int access_prune(int force) {
-    uint32_t counts[CATALOG_MAX + 1] = {0};
-    size_t kept = 0;
-    unsigned char *retain = calloc(access_count ? access_count : 1, 1);
-    if (!retain)
-        return 0;
-    for (size_t i = access_count; i > 0; i--) {
-        Access *a = &(*access_at((uint32_t)(i - 1)));
-        uint32_t keep = policy_deleted(a->board) ? 0 : policy_log_keep(a->board);
-        if (counts[a->board] < keep) {
-            counts[a->board]++;
-            retain[i - 1] = 1;
-            kept++;
-        }
-    }
-    if (kept == access_count || (!force && access_count - kept < 64)) {
-        free(retain);
-        return 1;
-    }
-    unsigned char random[8];
-    char temporary[4160], suffix[17];
-    if (RAND_bytes(random, sizeof(random)) != 1) {
-        free(retain);
-        return 0;
-    }
-    for (unsigned i = 0; i < 8; i++)
-        snprintf(suffix + i * 2, 3, "%02x", random[i]);
-    snprintf(temporary, sizeof(temporary), "%s.retaining-%s", access_path, suffix);
-#ifdef _WIN32
-    int fd = _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    int fd = open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
-    if (fd < 0) {
-        free(retain);
-        return 0;
-    }
-    Durable next = {fd, 0, 0};
-    int ok = 1;
-#ifdef _WIN32
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov))
-        ok = 0;
-#else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock))
-        ok = 0;
-#endif
-    unsigned char magic[] = "LNBACC01";
-    if (ok && dj_io(fd, magic, 8, 1) != 8)
-        ok = 0;
-    for (size_t i = 0; i < access_count && ok; i++)
-        if (retain[i]) {
-            Access *a = &(*access_at((uint32_t)(i)));
-            unsigned char row[DJ_ROW] = {0};
-            char board[20];
-            int n = snprintf(board, sizeof(board), "%u", a->board);
-            row[0] = (unsigned char)a->kind;
-            dj_put(row + 4, ++next.sequence);
-            dj_put(row + 8, a->user);
-            dj_put(row + 12, a->article);
-            dj_put(row + 16, (uint32_t)a->at);
-            dj_put(row + 20, (uint32_t)(a->at >> 32));
-            dj_put(row + 24, (uint32_t)n);
-            memcpy(row + 28, board, (size_t)n);
-            dj_put(row + DJ_ROW - 4, dj_sum(row));
-            if (dj_io(fd, row, DJ_ROW, 1) != DJ_ROW)
-                ok = 0;
-        }
-    if (ok && DJ_SYNC(fd))
-        ok = 0;
-    if (!ok) {
-        dj_close(&next);
-        free(retain);
-        return 0;
-    } /* Keep failed temp for inspection. */
-#ifdef _WIN32
-    /* Windows cannot replace an open CRT target. The main board lock is still held. */
-    dj_close(&access_journal);
-    dj_close(&next);
-    if (!MoveFileExA(temporary, access_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        free(retain);
-        access_journal.broken = 1;
-        return 0;
-    }
-    /* Reload exactly the new snapshot and reacquire its exclusive lock. */
-    access_count = 0;
-    free(retain);
-    access_changed = 1;
-    return dj_open(&access_journal, access_path, "LNBACC01", access_load, NULL);
-#else
-    if (storage_rename(temporary, access_path)) {
-        dj_close(&next);
-        free(retain);
-        return 0;
-    }
-    dj_close(&access_journal);
-    if (storage_database()) {
-        uint32_t sequence = next.sequence;
-        dj_close(&next);
-        next.fd = storage_open(access_path, O_RDWR, 0600);
-        next.sequence = sequence;
-        if (next.fd < 0) {
-            free(retain);
-            return 0;
-        }
-    }
-    access_journal = next;
-    size_t n = 0;
-    for (size_t i = 0; i < access_count; i++)
-        if (retain[i]) {
-            (*access_at((uint32_t)(n))) = (*access_at((uint32_t)(i)));
-            (*access_at((uint32_t)(n))).seq = (uint32_t)n + 1;
-            n++;
-        }
-    access_count = n;
-    free(retain);
-    access_changed = 1;
-    char directory[4096];
-    strcpy(directory, access_path);
-    char *slash = strrchr(directory, '/');
-    if (slash) {
-        if (slash == directory)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else
-        strcpy(directory, ".");
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0)
-        return 0;
-    int error = storage_sync(dir);
-    storage_close(dir);
-    return !error;
-#endif
-}
-int board_access_take_refresh(void) {
-    int pending = access_changed;
-    access_changed = 0;
-    return pending;
-}
-
-int board_access_record(char kind, uint32_t article, uint32_t user) {
-    uint32_t b = board_index_article(article)->board;
-    if (!policy_log_keep(b))
-        return 1;
-
-    DurableRow r = {0};
-    r.kind = kind;
-    r.target = article;
-    r.actor = user;
-    snprintf(r.text, sizeof(r.text), "%u", b);
-    if (!dj_append(&access_journal, &r) || !access_load(NULL, &r) || !access_prune(0)) {
-        access_journal.broken = 1;
-        return 0;
-    }
-    return 1;
-}
 int board_policy_repository_broken(void) {
-    return access_journal.broken || move_journal.broken;
+    return board_access_broken() || move_journal.broken;
 }
 int board_policy_repository_has_articles(uint32_t board) {
     uint32_t count = article_repository_count();
@@ -225,23 +32,6 @@ int board_policy_repository_has_articles(uint32_t board) {
         }
     }
     return 0;
-}
-int board_policy_repository_prune(void) {
-    if (access_prune(1))
-        return 1;
-    access_journal.broken = 1;
-    return 0;
-}
-uint32_t board_policy_repository_access_count(void) {
-    return (uint32_t)access_count;
-}
-int board_policy_repository_access_get(uint32_t index, BoardAccessRecord *out) {
-    memset(out, 0, sizeof(*out));
-    if (board_policy_repository_broken() || index >= access_count)
-        return 0;
-    const Access *row = access_at(index);
-    *out = (BoardAccessRecord){row->seq, row->board, row->article, row->user, row->at, row->kind};
-    return 1;
 }
 static void board_policy_result(CatalogOutcome result, BoardResult *r) {
     const char *error = "ERR board policy storage\r\n";
@@ -386,13 +176,6 @@ int board_topology_repository_article(uint32_t id, BoardTopologyArticle *out) {
     }
     const Article *a = board_index_article(id);
     *out = (BoardTopologyArticle){a->board, a->parent, a->root, a->body_size, extras_removed(id)};
-    return 1;
-}
-int board_topology_repository_delete(uint32_t board, uint32_t actor) {
-    if (!policy_delete(board, actor) || !access_prune(1)) {
-        access_journal.broken = 1;
-        return 0;
-    }
     return 1;
 }
 int board_topology_repository_move(uint32_t actor, uint32_t from, uint32_t to, uint32_t root,

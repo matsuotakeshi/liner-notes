@@ -81,7 +81,7 @@ int board_topology_repository_cascade(uint32_t actor, const BoardDeletion *plan,
         feature_exec("ROLLBACK");
         return 0;
     }
-    if (!delete_recover() || !access_prune(1)) {
+    if (!delete_recover() || !board_access_compact()) {
         features_broken = 1;
         return 0;
     }

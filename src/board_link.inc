@@ -145,7 +145,7 @@ static int link_open(void) {
 }
 
 LinkOutcome link_repository_health(void) {
-    if (features_broken || policy_broken() || move_journal.broken || access_journal.broken) {
+    if (!board_policy_storage_healthy()) {
         return LINK_BOARD_STORAGE;
     }
     if (extras_broken() || profile_store_broken()) {
