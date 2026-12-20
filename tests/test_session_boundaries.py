@@ -338,6 +338,7 @@ class SessionBoundaries(unittest.TestCase):
         for target, module in (
             ('catalog_group_store', 'catalog_group_store'),
             ('board_subscriptions', 'board_subscriptions'),
+            ('board_feature_store', 'board_feature_store'),
             ('board_vs', 'board_vs'),
             ('board_vs', 'member_settings_store'),
             ('member_settings_store', 'member_settings_store'),
@@ -348,7 +349,10 @@ class SessionBoundaries(unittest.TestCase):
             recipe = compile_recipe('test-' + target.replace('_', '-'))
             self.assertEqual(recipe.count('src/' + module + '.c'), 1)
             test = includes(ROOT / f'tests/test_{target}.c')
-            legacy = 'vs_store.inc' if module == 'board_vs' else module + '.inc'
+            legacy = {
+                'board_vs': 'vs_store.inc',
+                'board_feature_store': 'features64.inc',
+            }.get(module, module + '.inc')
             for name in (legacy, module + '.c'):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
@@ -368,6 +372,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_mail.c',
             'board_article.c',
             'board_traversal.c',
+            'board_feature_store.c',
             'board_vs.c',
             'board_wani.c',
             'board_net_cock.c',
@@ -401,6 +406,7 @@ class SessionBoundaries(unittest.TestCase):
                 expected.add('src/' + module)
         if sources or len(expected) > 1:
             self.assertTrue(expected.issubset(sources))
+            self.assertEqual(len(sources), len(set(sources)))
             for target in ('runtime', 'test-adapters'):
                 self.assertIn('$(BOARD_WORKER_SOURCES)', compile_recipe(target))
         for path in sorted({ROOT / name for name in sources} | {SRC / 'board.c'}):

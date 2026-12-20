@@ -3,7 +3,10 @@
 #include "board_feature_store.h"
 #include "board_topology_repository.h"
 #include "catalog_group_repository.h"
-#include "link_schema.h"
+#include "board_store.h"
+#include "board_conference.h"
+#include "board_dispatch.h"
+#include "link_repository.h"
 #include "storage_sqlite.h"
 #include <assert.h>
 #include <stdio.h>
@@ -12,12 +15,16 @@
 #include <unistd.h>
 #endif
 
-#include "features64.inc"
-
 static const char *database;
 static int recovery_step;
 static int refuse_step;
 static int expected_guests;
+static sqlite3 *schema_connection;
+
+void board_conference_execute(sqlite3 *db, const BoardRequest *q, BoardResult *r) {
+    assert(db == schema_connection);
+    assert(!q && !r);
+}
 
 const char *storage_database(void) {
     return database;
@@ -34,6 +41,7 @@ static int scalar(const char *sql) {
 
 int conference_schema(sqlite3 *db) {
     assert(db && recovery_step == 0);
+    schema_connection = db;
     assert(scalar("PRAGMA synchronous") == 2);
     assert(scalar("PRAGMA busy_timeout") == 5000);
     recovery_step = 1;
@@ -57,8 +65,9 @@ int board_topology_repository_recover(void) {
 }
 
 static void close_settings(void) {
-    assert(sqlite3_close(features_db) == SQLITE_OK);
-    features_db = NULL;
+    board_feature_store_close();
+    schema_connection = NULL;
+    board_dispatch_conference(NULL, NULL);
     assert(!feature_ready());
     recovery_step = 0;
 }
@@ -79,7 +88,8 @@ static void check_journal(const char *mode) {
 
 static void check_sidecar(void) {
     assert(!feature_ready());
-    assert(features_open("local"));
+    assert(board_feature_store_open("local"));
+    board_dispatch_conference(NULL, NULL);
     check_journal("delete");
     assert(scalar("SELECT count(*) FROM sqlite_master WHERE name='storage_imports'") == 0);
 #ifndef _WIN32
@@ -95,10 +105,10 @@ static void check_sidecar(void) {
 static void check_link_rejection(void) {
     database = "reject.sqlite";
     assert(symlink("local.features.sqlite", "symbolic.features.sqlite") == 0);
-    assert(!features_open("symbolic"));
+    assert(!board_feature_store_open("symbolic"));
     assert(!feature_ready() && recovery_step == 0);
     assert(link("local.features.sqlite", "hard.features.sqlite") == 0);
-    assert(!features_open("hard"));
+    assert(!board_feature_store_open("hard"));
     assert(recovery_step == 1);
     assert(scalar("SELECT count(*) FROM storage_imports") == 0);
     close_settings();
@@ -114,7 +124,7 @@ static void check_import(void) {
                                 "INSERT INTO guest_boards VALUES(1,0),(2,1);"
                                 "CREATE TABLE delegated(board);");
     /* A late table with incompatible columns must roll back the earlier copy. */
-    assert(!features_open("old"));
+    assert(!board_feature_store_open("old"));
     assert(recovery_step == 1);
     assert(scalar("SELECT count(*) FROM guest_boards") == 1);
     assert(scalar("SELECT count(*) FROM storage_imports") == 0);
@@ -124,7 +134,7 @@ static void check_import(void) {
                                 "CREATE TABLE net_cock_subscriptions(user,board);"
                                 "INSERT INTO net_cock_subscriptions VALUES(7,8)");
     expected_guests = 2;
-    assert(features_open("old"));
+    assert(board_feature_store_open("old"));
     check_journal("wal");
     assert(scalar("SELECT value FROM guest_boards WHERE id=1") == 9);
     assert(scalar("SELECT value FROM guest_boards WHERE id=2") == 1);
@@ -132,7 +142,7 @@ static void check_import(void) {
     close_settings();
 
     seed("old.features.sqlite", "INSERT INTO guest_boards VALUES(3,1)");
-    assert(features_open("old"));
+    assert(board_feature_store_open("old"));
     assert(recovery_step == 3);
     close_settings();
 }
@@ -141,16 +151,18 @@ static void check_recovery(void) {
     database = "empty.sqlite";
     expected_guests = 0;
     for (refuse_step = 1; refuse_step <= 3; refuse_step++) {
-        assert(!features_open("missing"));
+        assert(!board_feature_store_open("missing"));
         assert(recovery_step == refuse_step);
         close_settings();
     }
     refuse_step = 0;
     seed("missing.features.sqlite", "CREATE TABLE guest_boards(id,value);"
                                     "INSERT INTO guest_boards VALUES(4,1)");
-    assert(features_open("missing"));
+    assert(board_feature_store_open("missing"));
     assert(recovery_step == 3);
-    feature_fail();
+    assert(board_settings_healthy());
+    link_repository_fail();
+    assert(!board_settings_healthy());
     assert(!feature_ready() && !board_topology_repository_ready());
     close_settings();
 }
@@ -159,7 +171,9 @@ int main(int argc, char **argv) {
     if (argc != 2 || strcmp(argv[1], "--temporary-directory")) {
         return 1;
     }
+    assert(board_settings_healthy());
     check_sidecar();
+    assert(board_settings_healthy());
     puts("PASS: settings sidecar uses DELETE journaling without a shared import marker");
 #ifndef _WIN32
     check_link_rejection();
@@ -167,6 +181,7 @@ int main(int argc, char **argv) {
     check_import();
     puts("PASS: settings import rolls back partial copies, retains conflicts and runs once");
     check_recovery();
+    assert(!board_settings_healthy());
     puts("PASS: settings recovery stops at schema, group or topology failure in order");
     return 0;
 }

@@ -8,6 +8,14 @@
 #include <stddef.h>
 #include <sqlite3.h>
 
+/** Open settings for the borrowed board base path, import legacy settings once,
+ * then recover group moves before board deletions. Return 1 on success.
+ * Failure is fatal to startup. Do not admit jobs or retry in this process. */
+int board_feature_store_open(const char *base);
+
+/** Close the settings connection after workers stop. Does not clear a failure. */
+void board_feature_store_close(void);
+
 /** Return 1 only while the settings connection is open and healthy. */
 int feature_ready(void);
 

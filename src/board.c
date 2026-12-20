@@ -1,8 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-#include "storage_sqlite.h"
-#include "runtime_limits.h"
-#include "app_limits.h"
 #include "activity.h"
+#include "app_limits.h"
 /* Single-owner board store. The queue hands off one job at a time. */
 #include "board.h"
 #include "board_worker.h"
@@ -12,11 +10,7 @@
 #include "board_store.h"
 #include "board_index.h"
 #include "board_access.h"
-#include "board_conference.h"
-#include "article_core.h"
 #include "board_policy_repository.h"
-#include "catalog_group_repository.h"
-#include "board_topology_repository.h"
 #include "board_feature_store.h"
 #include "link_repository.h"
 #include "authentication_repository.h"
@@ -32,23 +26,14 @@
 #include "profile_store.h"
 #include "mailbox.h"
 #include "mail_files.h"
-#include <sqlite3.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdint.h>
-#include <time.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <io.h>
-#else
-#include <unistd.h>
-#include <errno.h>
-#endif
 #include "store_limits.h"
-uint32_t limit_articles, limit_mail, limit_user_posts;
+#include <stdint.h>
+#include <stdio.h>
+
+uint32_t limit_articles;
+uint32_t limit_mail;
+uint32_t limit_user_posts;
+
 _Static_assert(BOARD_TITLE == BOARD_RECORD_TITLE, "article title width must match storage");
 _Static_assert(BOARD_BODY == CONTENT_BODY, "article body capacity must match storage");
 static int running;
@@ -60,31 +45,17 @@ int board_worker_running(void) {
 int mail_repository_enabled(void) {
     return board_feature_enabled("mail");
 }
+
 int mail_repository_buffer_save(uint32_t user, const char *body) {
     return profile_set(user, PROFILE_BUFFER, body) == 1;
 }
 
-#include "link_schema.h"
-#include "features64.inc"
-
-int board_settings_healthy(void) {
-    return !features_broken;
-}
-
-void link_repository_fail(void) {
-    feature_fail();
-}
-
 int board_policy_storage_healthy(void) {
-    return !features_broken && !policy_broken() && !board_policy_repository_broken();
+    return board_settings_healthy() && !policy_broken() && !board_policy_repository_broken();
 }
 
 int authentication_repository_healthy(void) {
     return board_policy_storage_healthy();
-}
-
-void board_dispatch_conference(const BoardRequest *q, BoardResult *r) {
-    board_conference_execute(features_db, q, r);
 }
 
 int board_start(const char *path, const char *members, const char *catalog) {
@@ -191,7 +162,7 @@ static int open_board_services(const char *path, const char *members) {
         fprintf(stderr, "profile: cannot open/validate journal\n");
         return 0;
     }
-    if (!features_open(path)) {
+    if (!board_feature_store_open(path)) {
         fprintf(stderr, "settings database: cannot open/recover\n");
         return 0;
     }
@@ -260,8 +231,7 @@ void board_stop(void) {
     policy_close();
     board_moves_close();
     board_access_close();
-    sqlite3_close(features_db);
-    features_db = NULL;
+    board_feature_store_close();
     profile_store_close();
     catalog_close_changes();
     activity_close();
