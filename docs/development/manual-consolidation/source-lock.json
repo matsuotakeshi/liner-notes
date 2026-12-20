@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "ed1bd7549b9f672b85c6fd9fe2974eac3f739cb4b815df299c36366dd36415e2",
+  "Makefile": "b63d6e921d8b1e09e63d6f580abaa77d61f66cde04ce6dfb4f8a3b5288e816c6",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -53,7 +53,7 @@
   "scripts/serial_connector.py": "775fdbf94b062286bfe0a142f0f15b68b92445a5990e6038869c2dbb583729f3",
   "scripts/transfer_spool.py": "a53f572b6211c8c98c82ac2d9add637f9f3a31ea9e71512deaf3473d54901d62",
   "scripts/vault_zmodem.py": "64a33bf229b7bf8f84151cd7416c43df8cb848b3b0ec8b3c8a1cbc6237b87560",
-  "src/board.c": "4085afddc57077da220011a653063cb3163f2e55c2410c9c8ada7cbc35095c8e",
+  "src/board.c": "f21856eb1b86cd063b79918e65a59714fcd8936d3dcba589daf4d0d4bcdcb27c",
   "src/board_policy.c": "3362cd3bb0fbb610e01f78d0f6b9afeaa7389c7fcf7fed31c30232289a313502",
   "src/catalog.c": "0272a8c57734bf0d887a6d15c60b263fda3068293204b9a9d59050790dc898bb",
   "src/doors.c": "42aa80fefe5a45db4028d70b1bca9ab23aa5aba85564525648ecdb30c7ab23b7",
@@ -155,7 +155,7 @@
   "src/member_settings_core.c": "e58569d76a4a2310f6d0f67ca638d69cf6eb3a89c13c1b45fcac1ef1a0d79bf0",
   "src/members.h": "e27f84fd200ddec785cfdcf3f8b1fdaf470812fb69f44be58099c976eb1954be",
   "src/chat_preferences.h": "5c93921fe7d3c084a0b416b61a289265fd9776c8ef910bfeb5721b050ef8df58",
-  "src/features64.inc": "2496c21443d4e87873dd4162e88da4d1a6b328b1692fc11e3423a748c2e72f0a",
+  "src/features64.inc": "a703d4cdb8699a831cd5010f770adfc4713141a73e5e61b64a431ceca5aeccc5",
   "src/application_repository.h": "351f5607e9d53c8c0811f3495913de16fc256f9f11d8cbcbf7af19e92d4d8c64",
   "src/mail_core.c": "3b9701364f0f1708a0f7c9fb6052b0dfcb3f84f17dbe66d3df451b5ba9679e9d",
   "src/mail_core.h": "1e0a82ecf19b879857e6a962d09c801ff63e52d4a09d45ed50770d86802808bc",
@@ -173,7 +173,7 @@
   "src/board_policy_repository.h": "47cb03da7ff4b983917ca6e7ecb21baceb754a0190fd2de71508cc780819b247",
   "src/board_topology_core.c": "9de64af35a0b99e1ecf5bf3569cabfdd55cba189cc391fc69b44cbb5fa1f35c8",
   "src/board_topology_core.h": "d196e867ab3cbe07bffdb20df7efd955f191ff89f36a9f663cfb6230ed55065b",
-  "src/board_topology_repository.h": "2e2dd7f610017a41e6ced5d47734bbc4afa3afe72743cbf2215df4d124edd893",
+  "src/board_topology_repository.h": "21ce1944b226f18147cc8e657172b150eaec1ee5a0f6e780b3a21b9537be5fad",
   "src/catalog_group_core.c": "aa7577fcca9a0f3213d694dc70f7c76a9a1d37303c77ab78b9cd39b3bc2fd9e9",
   "src/catalog_group_core.h": "65d6ef643fb5b28982c11c0c8842d46b63e34e9794f80706ab1cf14a618cde94",
   "src/catalog_group_repository.h": "043b70af80ee400840266d55db25073f6c23e0070d3374795dd4f19babd1e703",
@@ -285,7 +285,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "4366b8f71f355f4b4e0c5586ee20e161fa1c97d724f721a5e4ba5db97f7c0dfb",
-  "tests/test_session_boundaries.py": "61ac465d27744d873c4f0071b44809019a75c3264387e8beb340994098ab4655",
+  "tests/test_session_boundaries.py": "e9972b8edf8f6616d2d389a57b8d4d252a1654b057314c94b68807960ecb2dcf",
   "src/session_auth.c": "f41bd1fb0c60c470b76674adb6045fdae98eae951a304db59276d56e16d9ca05",
   "src/session_board.c": "69154fc5b94c35620748a9f69a2a08a0c3c16fafcc7b1d32a4e40d7737e16154",
   "src/session_chat.c": "8cd4486b107934b3bab992cbb7d4e65bb259a2cf861fe2ef70f0110ed48b2237",
@@ -532,5 +532,7 @@
   "src/link_adapter.h": "77aaccd71252d3a51a932f2fdddbcddcdcd884799afb03e4fae226fb497a753e",
   "tests/test_link_adapter.c": "6993ffd3f209919c25084d92eec9ea93271f2f2c26059040ab67565bbb2c02f3",
   "src/board_link.c": "b789e632be1f582e354af8037818f5f990d44c0f6655030e2ec588ddc7939e3b",
-  "src/board_feature_store.h": "611281409644a76264e9575a7331ddcc00f3f6edaa05b9a32ea27652829c0224"
+  "src/board_feature_store.h": "666b4ffba7fd4331fe78476b7cc2ccde769cdf6f9b385bfe923928cbceccc15f",
+  "src/board_deletions.c": "4cc5ac6022e6e1590683decc12088c678c0af5c50f610cb493ede6ad1698341a",
+  "tests/test_stage65_delete_recovery.py": "7805aa10faa04a67ec343074e325da51042ac1d55b5948c796d714f758a75409"
 }

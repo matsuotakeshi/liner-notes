@@ -32,11 +32,16 @@ detach only the selected root; descendant parents, article IDs and remote
 provenance are not reassigned. All descendants are moved, including hidden and
 withdrawn ones; only non-withdrawn rows count against destination quota.
 
-Cascade Core snapshots the complete subtree and depths. The repository records
-that plan in the existing SQLite transaction before existing deepest-first
-`delete_recover` and access-log pruning. No new schema, transaction boundary,
-thread, transport or on-disk representation is introduced. The plan is bounded
-by CATALOG_MAX; capacity and move scans use bounded per-record metadata.
+Cascade Core snapshots the complete subtree and depths. `board_deletions.c`
+records the plan in one SQLite transaction. After commit it runs
+`board_topology_repository_recover` deepest first, breaking ties by ascending
+board ID. Each target is marked complete after article withdrawals and policy
+deletion. Recovery skips effects already recorded in the journals. Startup
+runs the same replay after group recovery, with access-log pruning later in
+startup. The live command prunes only after successful replay. See the
+[cascade verification record](../quality/V079_BOARD_DELETIONS.md).
+The plan is bounded by CATALOG_MAX. Capacity and move scans use bounded
+per-record metadata. Schema and transaction boundaries are unchanged.
 
 ## Ordering and failure behavior
 
