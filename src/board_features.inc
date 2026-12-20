@@ -270,7 +270,7 @@ int board_policy_repository_broken(void) {
     return access_journal.broken || move_journal.broken;
 }
 int board_policy_repository_prepare(void) {
-    return require_v5();
+    return board_journal_require_v5(&journal);
 }
 int board_policy_repository_has_articles(uint32_t board) {
     for (uint32_t i = 1; i <= article_count; i++)

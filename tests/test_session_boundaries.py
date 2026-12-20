@@ -30,6 +30,7 @@ PRIVATE_HEADERS = {
     'board_dispatch.h',
     'board_record.h',
     'board_thread.h',
+    'board_journal.h',
     'members.h',
     'catalog.h',
     'vault.h',
@@ -186,6 +187,7 @@ class SessionBoundaries(unittest.TestCase):
                     'board_dispatch.h',
                     'board_record.h',
                     'board_thread.h',
+                    'board_journal.h',
                 ):
                     self.fail(' -> '.join(route))
 
@@ -343,6 +345,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_dispatch.c',
             'board_record.c',
             'board_thread.c',
+            'board_journal.c',
         ):
             if (SRC / module).is_file():
                 expected.add('src/' + module)

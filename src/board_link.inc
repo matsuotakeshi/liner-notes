@@ -153,7 +153,7 @@ int link_repository_enabled(uint32_t board, uint32_t user) {
     return board_link_enabled(board, user);
 }
 int link_repository_version(void) {
-    return version;
+    return journal.version;
 }
 void link_repository_fail(void) {
     features_broken = 1;

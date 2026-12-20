@@ -3,7 +3,7 @@
 
 /** @file
  * @brief Private byte layout shared by article append and index replay.
- * RTBOARD5 keeps the version 4 layout. Store headers and I/O belong to board.c.
+ * RTBOARD5 keeps the version 4 layout. Store headers and I/O belong to board_journal.c.
  */
 #include "content_limits.h"
 #include <stddef.h>

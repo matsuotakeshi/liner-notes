@@ -8,6 +8,7 @@
 #include "board_worker.h"
 #include "board_dispatch.h"
 #include "board_record.h"
+#include "board_journal.h"
 #include "board_thread.h"
 #include "board_request.h"
 #include "board_mail.h"
@@ -45,19 +46,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
-#define SYNC(fd) _commit(fd)
 #define CLOSE(fd) _close(fd)
-#define READ(fd, b, n) _read(fd, b, (unsigned)(n))
-#define WRITE(fd, b, n) _write(fd, b, (unsigned)(n))
-#define SEEK(fd, n, w) _lseeki64(fd, n, w)
 #else
 #include <unistd.h>
 #include <errno.h>
-#define SYNC(fd) storage_sync(fd)
 #define CLOSE(fd) storage_close(fd)
-#define READ(fd, b, n) storage_read(fd, b, n)
-#define WRITE(fd, b, n) storage_write(fd, b, n)
-#define SEEK(fd, n, w) storage_seek(fd, n, w)
 #endif
 #include "store_limits.h"
 uint32_t limit_articles, limit_mail, limit_user_posts;
@@ -75,10 +68,8 @@ static Article *thread_article(uint32_t id) {
 }
 static BoardThreadIndex threads = {.lookup = thread_article};
 static uint32_t user_posts[(MEMBER_MAX + 1)];
-static int version = 4, format5;
+static BoardJournal journal = {.fd = -1, .version = 4};
 static uint32_t article_count;
-static int store = -1;
-static int failed;
 static int running;
 static int body_read_failed;
 
@@ -91,7 +82,6 @@ static int on_board(uint32_t id, uint32_t board) {
 }
 static int link_imported(uint32_t id);
 static const char *article_body(const Article *);
-static int require_v5(void);
 #include "board_features.inc"
 static int unavailable(uint32_t id) {
     int result = board_thread_unavailable(&threads, id, article_count, move_count);
@@ -141,22 +131,27 @@ static uint32_t board_of(uint32_t id) {
 }
 static const char *article_body(const Article *a) {
     static char body[BOARD_BODY + 1];
-    if (failed || !db_read_text(store, a->body_offset, a->body_size, body, sizeof(body))) {
-        failed = body_read_failed = 1;
+    if (journal.failed ||
+        !db_read_text(journal.fd, a->body_offset, a->body_size, body, sizeof(body))) {
+        journal.failed = 1;
+        body_read_failed = 1;
         return "";
     }
     return body;
 }
 int article_repository_body(uint32_t id, char *body, size_t capacity) {
-    if (!id || id > article_count || !body)
+    if (!id || id > article_count || !body) {
         return 0;
+    }
     const Article *a = article_at(id - 1);
     size_t length = a->body_size;
-    if (capacity <= length)
+    if (capacity <= length) {
         return 0;
+    }
     const char *text = article_body(a);
-    if (failed || body_read_failed)
+    if (journal.failed || body_read_failed) {
         return 0;
+    }
     memcpy(body, text, length + 1);
     return 1;
 }
@@ -170,122 +165,30 @@ uint32_t article_repository_search_ordered(uint32_t start, const char *query, in
     return db_search_next(&article_db, start, query, descending);
 }
 int article_repository_body_contains(uint32_t id, const char *query) {
-    if (!id || id > article_count)
+    if (!id || id > article_count) {
         return -1;
+    }
     const char *body = article_body(article_at(id - 1));
-    if (failed || body_read_failed)
+    if (journal.failed || body_read_failed) {
         return -1;
+    }
     return strstr(body, query) != NULL;
 }
-static int write_all(const void *data, size_t n) {
-    const char *p = data;
-    while (n) {
-        int k = (int)WRITE(store, p, n);
-        if (k <= 0)
-            return 0;
-        p += k;
-        n -= (size_t)k;
-    }
-    return 1;
-}
-static int require_v5(void) {
-    if (format5)
-        return 1;
-    if (version != 4 || failed)
-        return 0;
-    if (SEEK(store, 0, SEEK_SET) < 0 || !write_all("RTBOARD5", 8) || SYNC(store)) {
-        failed = 1;
-        return 0;
-    }
-    format5 = 1;
-    return 1;
-}
-/* Return length actually read, or -1. Short final records are never discarded. */
-static int read_record(void *data, size_t n) {
-    char *p = data;
-    size_t done = 0;
-    while (done < n) {
-        int k = (int)READ(store, p + done, n - done);
-        if (k < 0)
-            return -1;
-        if (k == 0)
-            break;
-        done += (size_t)k;
-    }
-    return (int)done;
-}
-#ifndef _WIN32
-/* Persist creation of the directory entry before accepting any posts. */
-static int sync_store_parent(const char *path) {
-    char *dir = strdup(path);
-    if (!dir) {
-        return 0;
-    }
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir) {
-            slash[1] = 0;
-        } else {
-            *slash = 0;
-        }
-    } else {
-        free(dir);
-        dir = strdup(".");
-        if (!dir) {
-            return 0;
-        }
-    }
-    int d = open(dir, O_RDONLY);
-    free(dir);
-    if (d < 0) {
-        return 0;
-    }
-    int sync_result = storage_sync(d);
-    storage_close(d);
-    return sync_result == 0;
-}
-#endif
-
-/* The caller owns the store descriptor even if the lock or sync fails. */
-static int lock_article_store(const char *path) {
-#ifdef _WIN32
-    store = _open(path, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE);
-    OVERLAPPED ov = {0};
-    if (store < 0) {
-        return 0;
-    }
-    if (!LockFileEx((HANDLE)_get_osfhandle(store),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
-        return 0;
-    }
-    return 1;
-#else
-    store = storage_open(path, O_RDWR | O_CREAT, 0600);
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (store < 0 || storage_lock(store, &lock)) {
-        return 0;
-    }
-    return sync_store_parent(path);
-#endif
-}
-
 /* A cache miss permits replay. Invalid metadata after a hit must fail startup. */
 static int load_article_cache(const char *path) {
     uint32_t meta[3];
     char overlay[4096];
     snprintf(overlay, sizeof(overlay), "%s.extras", path);
     int extra_fd = storage_open(overlay, O_RDONLY, 0);
-    int sources[] = {store, move_journal.fd, extra_fd};
+    int sources[] = {journal.fd, move_journal.fd, extra_fd};
     int cached = extra_fd >= 0 && db_cache_load(&article_db, sources, 3, meta, sizeof(meta));
     if (extra_fd >= 0) {
         CLOSE(extra_fd);
     }
     if (cached) {
         article_count = meta[0];
-        version = (int)meta[1];
-        format5 = (int)meta[2];
+        journal.version = (int)meta[1];
+        journal.format5 = (int)meta[2];
         move_replayed = move_count;
     }
     return cached;
@@ -296,29 +199,6 @@ static int known_article_boards(void) {
         if (!catalog_known(article_at(i)->board)) {
             return 0;
         }
-    }
-    return 1;
-}
-
-/* RTBOARD5 uses the version 4 record layout and a separate format flag. */
-static int read_store_header(unsigned char *raw) {
-    version = 4;
-    format5 = 0;
-    int n = read_record(raw, 8);
-    if (n == 0) {
-        if (!write_all("RTBOARD4", 8) || SYNC(store)) {
-            return 0;
-        }
-    } else if (n == 8 && !memcmp(raw, "RTBOARD1", 8)) {
-        version = 1;
-    } else if (n == 8 && !memcmp(raw, "RTBOARD2", 8)) {
-        version = 2;
-    } else if (n == 8 && !memcmp(raw, "RTBOARD3", 8)) {
-        version = 3;
-    } else if (n == 8 && !memcmp(raw, "RTBOARD5", 8)) {
-        format5 = 1;
-    } else if (n != 8 || memcmp(raw, "RTBOARD4", 8)) {
-        return 0;
     }
     return 1;
 }
@@ -341,25 +221,14 @@ static Article *cache_article(const BoardRecord *record, uint64_t offset) {
     return article;
 }
 
-/* The prefix was read by the loop. Apply moves at this ID before reading the next. */
-static int replay_article(BoardRecordBuffer *buffer) {
-    size_t size = board_record_size(version, buffer);
-    if (!size) {
-        return 0;
-    }
-    size_t remaining = size - BOARD_RECORD_PREFIX;
-    BoardRecord record;
-    if (read_record(buffer->bytes + BOARD_RECORD_PREFIX, remaining) != (int)remaining ||
-        !board_record_decode(version, buffer, size, article_count + 1, &record)) {
-        return 0;
-    }
-    uint64_t offset = (uint64_t)SEEK(store, 0, SEEK_CUR) - size;
-    Article *article = cache_article(&record, offset);
+/* Apply moves at this ID before reading the next record. */
+static int replay_article(const BoardRecord *record, uint64_t offset) {
+    Article *article = cache_article(record, offset);
     if (!catalog_known(article->board) ||
         (article->parent && article_at(article->parent - 1)->board != article->board)) {
         return 0;
     }
-    db_search_set(&article_db, article_count, article->title, record.body, record.body_size);
+    db_search_set(&article_db, article_count, article->title, record->body, record->body_size);
     board_thread_append(&threads, article_count);
     return moves_at(article_count);
 }
@@ -370,26 +239,29 @@ static int rebuild_article_index(void) {
     db_exec(
         &article_db,
         "DROP TABLE IF EXISTS locations;CREATE TABLE locations(id INTEGER,board INTEGER,PRIMARY KEY(id,board));");
-    BoardRecordBuffer buffer;
-    if (!read_store_header(buffer.bytes)) {
+    if (!board_journal_header(&journal)) {
         return 0;
     }
-    int n;
-    while ((n = read_record(buffer.bytes, BOARD_RECORD_PREFIX)) != 0) {
-        if (n != BOARD_RECORD_PREFIX || article_count >= CONTENT_ID_MAX ||
-            !replay_article(&buffer)) {
+    BoardRecordBuffer buffer;
+    BoardRecord record;
+    uint64_t offset;
+    BoardJournalRead status;
+    while ((status = board_journal_next(&journal, article_count + 1, &buffer, &record, &offset)) ==
+           BOARD_JOURNAL_RECORD) {
+        if (!replay_article(&record, offset)) {
             return 0;
         }
     }
-    return move_replayed == move_count;
+    return status == BOARD_JOURNAL_END && move_replayed == move_count;
 }
 
 static int open_store(const char *path) {
-    if (!lock_article_store(path)) {
+    if (!board_journal_lock(&journal, path)) {
         return 0;
     }
     if (load_article_cache(path)) {
-        if (article_count > CONTENT_ID_MAX || version < 1 || version > 4 || format5 > 1) {
+        if (article_count > CONTENT_ID_MAX || journal.version < 1 || journal.version > 4 ||
+            journal.format5 > 1) {
             return 0;
         }
     } else if (!rebuild_article_index()) {
@@ -425,24 +297,18 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
         .body = body,
         .body_size = strlen(body),
         .author = author,
-        .author_size = version >= 3 ? strlen(author) : 0,
+        .author_size = journal.version >= 3 ? strlen(author) : 0,
     };
     if (remote) {
         record.created = remote_stamp;
-    } else if (version >= 2 && clock_now > 0) {
+    } else if (journal.version >= 2 && clock_now > 0) {
         record.created = (uint64_t)clock_now;
     }
-    BoardRecordBuffer buffer;
-    size_t size = board_record_encode(version, &record, &buffer);
-    if (!size) {
+    uint64_t offset;
+    if (!board_journal_append(&journal, &record, &offset)) {
         return 0;
     }
-    int64_t offset = SEEK(store, 0, SEEK_END);
-    if (offset < 0 || !write_all(buffer.bytes, size) || SYNC(store)) {
-        failed = 1;
-        return 0;
-    }
-    Article *article = cache_article(&record, (uint64_t)offset);
+    Article *article = cache_article(&record, offset);
     db_search_set(&article_db, article_count, article->title, body, record.body_size);
     if (user && !remote) {
         user_posts[user]++;
@@ -453,11 +319,11 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
 }
 
 int article_repository_posting_policy(uint32_t board, uint32_t user, ArticlePostingPolicy *out) {
-    out->version = (unsigned)version;
+    out->version = (unsigned)journal.version;
     out->members_required = members_enabled();
     out->guest_allowed =
         !user && out->members_required ? (int)feature_setting("guest_boards", board) : 0;
-    out->storage_failed = failed;
+    out->storage_failed = journal.failed;
     out->total_limit = limit_articles;
     out->user_limit = limit_user_posts;
     out->user_posts = user ? user_posts[user] : 0;
@@ -477,32 +343,42 @@ LinkOutcome link_repository_post(const LinkActor *actor, const LinkEvent *event,
                                  int validate_only, uint32_t *id) {
     *id = 0;
     if (members_enabled() && !members_name(actor->user) &&
-        !feature_setting("guest_boards", event->board))
+        !feature_setting("guest_boards", event->board)) {
         return LINK_POST_LOGIN;
-    if (members_enabled() && version < 3)
+    }
+    if (members_enabled() && journal.version < 3) {
         return LINK_POST_VERSION;
-    if (failed)
+    }
+    if (journal.failed) {
         return LINK_POST_STORAGE;
-    if (event->parent > article_count)
+    }
+    if (event->parent > article_count) {
         return LINK_POST_PARENT;
-    if (strlen(event->body) > ln_limit("BODY", BOARD_BODY))
+    }
+    if (strlen(event->body) > ln_limit("BODY", BOARD_BODY)) {
         return LINK_POST_BODY;
-    if (article_count >= CONTENT_ID_MAX || (limit_articles && article_count >= limit_articles))
+    }
+    if (article_count >= CONTENT_ID_MAX || (limit_articles && article_count >= limit_articles)) {
         return LINK_POST_FULL;
+    }
     size_t tl = strlen(event->title), bl = strlen(event->body);
-    if (!board_usage(event->board, 1, bl))
+    if (!board_usage(event->board, 1, bl)) {
         return LINK_POST_FULL;
-    if (!tl || tl > BOARD_TITLE || !bl || bl > BOARD_BODY)
+    }
+    if (!tl || tl > BOARD_TITLE || !bl || bl > BOARD_BODY) {
         return LINK_POST_DRAFT;
+    }
     if (validate_only) {
         *id = article_count + 1;
         return LINK_OK;
     }
-    if (bl > 1024 && version != 4)
+    if (bl > 1024 && journal.version != 4) {
         return LINK_POST_CAPACITY;
+    }
     if (!append_article_record(event->board, event->parent, actor->user, alias, event->title,
-                               event->body, 1, event->created, id))
+                               event->body, 1, event->created, id)) {
         return LINK_POST_UNCERTAIN;
+    }
     return LINK_OK;
 }
 #include "board_link.inc"
@@ -636,28 +512,6 @@ int board_start(const char *path, const char *members, const char *catalog) {
     return board_start_config(path, members, catalog, NULL);
 }
 
-static int check_board_sidecars(const char *path) {
-    /* A stage60 store must not silently lose protection or moves when a sidecar
-     * was omitted from a backup/restore. Check before dj_open can create it. */
-    char marker[8];
-    int needs_sidecars = storage_probe(path, marker, 8) && !memcmp(marker, "RTBOARD5", 8);
-    if (!needs_sidecars) {
-        return 1;
-    }
-    const char *suffixes[] = {".boardpolicy", ".boardmoves", ".boardaccess"};
-    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-        char required[4096];
-        struct stat st;
-        int n = snprintf(required, sizeof(required), "%s%s", path, suffixes[i]);
-        if (n <= 0 || (size_t)n >= sizeof(required) || storage_stat(required, &st) ||
-            !S_ISREG(st.st_mode) || st.st_size < 8) {
-            fprintf(stderr, "board policy: missing required stage60 sidecar\n");
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static int open_member_catalog(const char *path, const char *members, const char *catalog,
                                const char *admins) {
     if (members && !members_open(members)) {
@@ -723,29 +577,26 @@ static int open_article_store(const char *path) {
     db_open_cached(&article_db, path, "article-index", sizeof(Article));
     if (!open_store(path)) {
         fprintf(stderr, "board: cannot open/lock/validate store; original bytes retained\n");
-        if (store >= 0) {
-            CLOSE(store);
-        }
-        store = -1;
+        board_journal_close(&journal);
         members_close();
         return 0;
     }
     if (!check_board_history()) {
+        board_journal_close(&journal);
+        members_close();
         return 0;
     }
     strcpy(access_path, side);
     if (!moderation_open(path, article_count, board_of, article_was_on)) {
         fprintf(stderr, "moderation: cannot open/lock/validate journal; original bytes retained\n");
-        CLOSE(store);
-        store = -1;
+        board_journal_close(&journal);
         members_close();
         return 0;
     }
     if (!extras_open(path, article_count)) {
         fprintf(stderr, "extras: cannot open/lock/validate journal; original bytes retained\n");
         moderation_close();
-        CLOSE(store);
-        store = -1;
+        board_journal_close(&journal);
         members_close();
         return 0;
     }
@@ -776,8 +627,7 @@ static void close_article_stores(void) {
     extras_close();
     moderation_close();
     members_close();
-    CLOSE(store);
-    store = -1;
+    board_journal_close(&journal);
 }
 
 static int open_board_services(const char *path, const char *members) {
@@ -823,8 +673,12 @@ static int open_board_services(const char *path, const char *members) {
 
 int board_start_config(const char *path, const char *members, const char *catalog,
                        const char *admins) {
-    if (!check_board_sidecars(path) || !open_member_catalog(path, members, catalog, admins) ||
-        !open_article_store(path)) {
+    /* Check before the journal open routines can create missing sidecars. */
+    if (!board_journal_sidecars_ready(path)) {
+        fprintf(stderr, "board policy: missing required stage60 sidecar\n");
+        return 0;
+    }
+    if (!open_member_catalog(path, members, catalog, admins) || !open_article_store(path)) {
         return 0;
     }
     rebuild_article_metadata();
@@ -855,9 +709,9 @@ void board_stop(void) {
     vault_worker_stop();
     board_thread_clear(&threads);
     board_completion_close();
-    if (!failed && !move_journal.broken) {
-        uint32_t meta[] = {article_count, (uint32_t)version, (uint32_t)format5};
-        int sources[] = {store, move_journal.fd, extras_descriptor()};
+    if (!journal.failed && !move_journal.broken) {
+        uint32_t meta[] = {article_count, (uint32_t)journal.version, (uint32_t)journal.format5};
+        int sources[] = {journal.fd, move_journal.fd, extras_descriptor()};
         db_cache_store(&article_db, sources, 3, meta, sizeof(meta));
     }
     policy_close();
@@ -878,7 +732,7 @@ void board_stop(void) {
     moderation_close();
     members_close();
     db_close(&article_db);
-    CLOSE(store);
+    board_journal_close(&journal);
     running = 0;
     article_count = 0;
     memset(user_posts, 0, sizeof(user_posts));
