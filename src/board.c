@@ -16,9 +16,9 @@
 #include "board_mail.h"
 #include "board_conference.h"
 #include "article_core.h"
-#include "catalog_policy_core.h"
+#include "board_policy_repository.h"
 #include "catalog_group_core.h"
-#include "board_topology_core.h"
+#include "board_management.h"
 #include "board_topology_repository.h"
 #include "link_core.h"
 #include "link_repository.h"
@@ -30,7 +30,7 @@
 #include "members.h"
 #include "catalog.h"
 #include "board_policy.h"
-#include "durable.h"
+#include "board_moves.h"
 #include "moderation.h"
 #include "extras.h"
 #include "profile_store.h"
@@ -65,7 +65,6 @@ int board_worker_running(void) {
 static int on_board(uint32_t id, uint32_t board) {
     return id && id <= article_repository_count() && board_index_article(id)->board == board;
 }
-#include "board_features.inc"
 
 int mail_repository_enabled(void) {
     return board_feature_enabled("mail");
@@ -116,9 +115,6 @@ int board_store_service(const BoardRequest *q, BoardResult *r) {
     case BOARD_LINK:
         link_execute(q, r);
         break;
-    case '(':
-        board_features(q, r);
-        break;
     default:
         return 0;
     }
@@ -154,10 +150,7 @@ static int open_member_catalog(const char *path, const char *members, const char
 }
 
 static int open_board_journals(const char *path) {
-    char side[4096];
-    int side_size = snprintf(side, sizeof(side), "%s.boardmoves", path);
-    if (!policy_open(path) || side_size <= 0 || (size_t)side_size >= sizeof(side) ||
-        !dj_open(&move_journal, side, "LNBMOV01", move_load, NULL)) {
+    if (!policy_open(path) || !board_moves_open(path)) {
         fprintf(stderr, "board policy: cannot open/lock/validate\n");
         return 0;
     }
@@ -187,7 +180,7 @@ static int open_article_store(const char *path) {
         members_close();
         return 0;
     }
-    if (!board_store_open(path, move_journal.fd)) {
+    if (!board_store_open(path, board_moves_descriptor())) {
         fprintf(stderr, "board: cannot open/lock/validate store; original bytes retained\n");
         members_close();
         return 0;
@@ -294,11 +287,12 @@ void board_stop(void) {
     board_worker_join();
     vault_worker_stop();
     board_completion_close();
-    if (!move_journal.broken) {
-        board_store_checkpoint(move_journal.fd);
+    int moves_fd = board_moves_descriptor();
+    if (moves_fd >= 0) {
+        board_store_checkpoint(moves_fd);
     }
     policy_close();
-    dj_close(&move_journal);
+    board_moves_close();
     board_access_close();
     sqlite3_close(features_db);
     features_db = NULL;

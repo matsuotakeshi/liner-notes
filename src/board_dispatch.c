@@ -7,6 +7,7 @@
 #include "board_authentication.h"
 #include "board_chat.h"
 #include "board_mail.h"
+#include "board_management.h"
 #include "board_member.h"
 #include "board_traversal.h"
 #include "board_vault.h"
@@ -92,6 +93,9 @@ static int request_available(const BoardRequest *q, BoardResult *r) {
  * and must never fall through to the board operations below. */
 static int dispatch_service(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
+    case '(':
+        board_management_execute(q, r);
+        break;
     case BOARD_WWIV:
         board_wwiv_execute(q, r);
         break;

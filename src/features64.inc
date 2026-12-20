@@ -460,7 +460,7 @@ static void advanced_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (q->action == 'D') {
-        board_topology_execute(q, q->number, 1, r);
+        board_management_topology(q, q->number, 1, r);
         return;
     }
     if (q->action == 'G' || q->action == 'g') {
