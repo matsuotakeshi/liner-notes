@@ -1,12 +1,14 @@
 """Independent RTBOARD fixtures for replay, append and failed startup."""
 
+import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 
 from test_board import Server, post, read, reject_store
-from test_runtime import Client
+from test_runtime import Client, test_wait_timeout
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from notes_compact import sealed
@@ -99,12 +101,87 @@ def check_rejection(binary, root):
         reject_store(binary, path)
 
 
+def refused_start(binary, path, message):
+    result = subprocess.run(
+        [binary, "0", str(path)],
+        capture_output=True,
+        timeout=test_wait_timeout("LINER_TEST_STOP_TIMEOUT", 5),
+    )
+    assert result.returncode != 0 and message in result.stderr, (path, result.stderr)
+
+
+def check_sidecars(binary, root):
+    original = b"RTBOARD5" + record(4, 1, 0, b"Root", b"old\r\n", 42)
+    journals = {
+        ".boardpolicy": b"LNBDP001",
+        ".boardmoves": b"LNBMOV01",
+        ".boardaccess": b"LNBACC01",
+    }
+    for suffix in journals:
+        for damage in ("missing", "short"):
+            path = root / (damage + suffix + "-board")
+            path.write_bytes(original)
+            for name, header in journals.items():
+                if name != suffix:
+                    Path(str(path) + name).write_bytes(header)
+                elif damage == "short":
+                    Path(str(path) + name).write_bytes(header[:-1])
+            refused_start(binary, path, b"board policy: missing required stage60 sidecar")
+            assert path.read_bytes() == original
+            for name, header in journals.items():
+                side = Path(str(path) + name)
+                if name == suffix and damage == "missing":
+                    assert not side.exists()
+                else:
+                    assert side.read_bytes() == (header[:-1] if name == suffix else header)
+
+    path = root / "complete"
+    path.write_bytes(original)
+    for name, header in journals.items():
+        Path(str(path) + name).write_bytes(header)
+    server = Server(binary, path)
+    client = Client(server.port)
+    try:
+        assert read(client, 1) == (0, "Root", "old\r\n")
+        assert post(client, "Reply", "new", 1) == 2
+    finally:
+        client.close()
+        server.close()
+    assert path.read_bytes().startswith(original)
+    print("PASS: RTBOARD5 required journals, six refused starts and intact append")
+
+
+def check_locked_store(binary, root):
+    import fcntl
+
+    path = root / "locked"
+    original = b"RTBOARD4" + record(4, 1, 0, b"Root", b"held\r\n", 1)
+    path.write_bytes(original)
+    with path.open("r+b") as owner:
+        # Closing any descriptor for this file in this process would release the lock.
+        fcntl.lockf(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        refused_start(binary, path, b"board: cannot open/lock/validate store")
+    assert path.read_bytes() == original
+    server = Server(binary, path)
+    client = Client(server.port)
+    try:
+        assert read(client, 1) == (0, "Root", "held\r\n")
+    finally:
+        client.close()
+        server.close()
+    assert path.read_bytes() == original
+    print("PASS: article writer lock refusal and reopen after release")
+
+
 def run(binary):
     with tempfile.TemporaryDirectory(prefix="board-records-") as directory:
         root = Path(directory)
         for version in range(1, 5):
             check_append(binary, root, version)
         check_rejection(binary, root)
+        check_sidecars(binary, root)
+        if os.name == "posix":
+            check_locked_store(binary, root)
     print("PASS: RTBOARD 1-4 byte layout, mixed replay and seven unchanged rejected stores")
 
 
