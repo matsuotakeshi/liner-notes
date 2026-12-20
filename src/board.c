@@ -10,6 +10,7 @@
 #include "board_member.h"
 #include "board_authentication.h"
 #include "board_chat.h"
+#include "board_vault.h"
 #include "board_article.h"
 #include "board_traversal.h"
 #include "article_core.h"
@@ -23,7 +24,6 @@
 #include "mail_core.h"
 #include "mail_repository.h"
 #include "article_repository.h"
-#include "vault_bridge.h"
 #include "vault_worker.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
@@ -863,43 +863,6 @@ static void execute_mail_request(const BoardRequest *q, BoardResult *r) {
     board_mail_execute(q, r);
 }
 
-static void execute_vault_request(const BoardRequest *q, BoardResult *r) {
-    Principal p = {0};
-    IdentityProvider identity = identity_legacy_provider();
-    if (!identity.resolve(identity.context, q->user, q->user_epoch, &p)) {
-        board_fail(r, "ERR login required\r\n");
-        return;
-    }
-    memcpy(p.vault_grants, q->vault_grants, sizeof(p.vault_grants));
-    if (q->op == '@') {
-        r->binary_enter = 1;
-        return;
-    }
-    BoardRequest copy = *q;
-    if (q->op == 'Y' && (q->action == VAULT_CMD_OWNER || q->action == VAULT_CMD_BOARDSIGOP)) {
-        Principal target = {0};
-        if (q->cursor &&
-            !identity.resolve(identity.context, q->cursor, moderation_epoch(q->cursor), &target)) {
-            board_fail(r, "ERR no member\r\n");
-            return;
-        }
-        if (q->action == VAULT_CMD_OWNER) {
-            if (!q->cursor) {
-                board_fail(r, "ERR no member\r\n");
-                return;
-            }
-            strcpy(copy.body, target.subject);
-        } else {
-            snprintf(copy.body, sizeof(copy.body), "%s|%s", q->title, target.subject);
-        }
-    }
-    if (vault_worker_submit(&copy, &p)) {
-        r->deferred = 1;
-    } else {
-        board_fail(r, "ERR vault busy\r\n");
-    }
-}
-
 static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
     case BOARD_MAIL_TRANSFER:
@@ -913,7 +876,7 @@ static void dispatch_operation(const BoardRequest *q, BoardResult *r) {
     case 'Y':
     case '$':
     case '^':
-        execute_vault_request(q, r);
+        board_vault_execute(q, r);
         return;
     case 'Z':
         if (!board_article_extra(q, r)) {

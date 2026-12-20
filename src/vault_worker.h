@@ -4,7 +4,8 @@
 #include "principal.h"
 int vault_worker_start(void);
 void vault_worker_stop(void);
-int vault_worker_submit(const BoardRequest *, const Principal *);
+/* Copies both inputs before returning. No caller-owned pointer is retained. */
+int vault_worker_submit(const BoardRequest *q, const Principal *p);
 int vault_worker_poll(BoardResult *);
 /* Runtime publishes connection lifetimes; board owner publishes revocation.
  * No member-store pointer or lock crosses into the I/O worker. */
