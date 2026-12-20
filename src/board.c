@@ -36,7 +36,6 @@
 #include "profile_store.h"
 #include "mailbox.h"
 #include "mail_files.h"
-#include <openssl/crypto.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,7 +84,6 @@ int board_settings_healthy(void) {
 }
 
 #include "board_link.inc"
-#include "link_adapter.inc"
 
 int board_policy_storage_healthy(void) {
     return !features_broken && !policy_broken() && !board_policy_repository_broken();
@@ -111,9 +109,6 @@ int board_store_service(const BoardRequest *q, BoardResult *r) {
         break;
     case BOARD_CONFERENCE:
         board_conference_execute(features_db, q, r);
-        break;
-    case BOARD_LINK:
-        link_execute(q, r);
         break;
     default:
         return 0;

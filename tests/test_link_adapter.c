@@ -1,11 +1,10 @@
 /* Exercise the worker-to-connector wire contract independently of admission and storage. */
-#include "operation.h"
+#include "link_adapter.h"
 #include "link_repository.h"
 #include <assert.h>
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
-#include "link_adapter.inc"
 
 static BoardRequest request;
 static BoardResult reply;
@@ -68,7 +67,7 @@ static void check_response(char action, LinkOutcome result, const char *expected
     request.action = action;
     outcome = result;
     calls = 0;
-    link_execute(&request, &reply);
+    board_link_execute(&request, &reply);
     assert(calls == 1);
     assert(!strcmp(reply.text, expected));
     assert(reply.feedback.failed == (result != LINK_OK));

@@ -17,6 +17,7 @@
 #include "erika_k_core.h"
 #include "catalog.h"
 #include "extras.h"
+#include "link_adapter.h"
 #include "members.h"
 #include "moderation.h"
 #include "profile_store.h"
@@ -95,6 +96,9 @@ static int dispatch_service(const BoardRequest *q, BoardResult *r) {
     switch (q->op) {
     case '(':
         board_management_execute(q, r);
+        break;
+    case BOARD_LINK:
+        board_link_execute(q, r);
         break;
     case BOARD_WWIV:
         board_wwiv_execute(q, r);
