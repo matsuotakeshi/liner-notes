@@ -234,6 +234,7 @@ test-legacy-transfers: runtime vaultctl
 clean:
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
+	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
 	rm -f test-ui-format test-ui-format.exe
@@ -534,6 +535,12 @@ test-link-core: tests/test_link_core.c src/link_core.c src/link_core.h src/link_
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_link_core.c src/link_core.c -lcrypto -o test-link-core
 	./test-link-core
 check: test-link-core
+
+.PHONY: test-link-adapter
+test-link-adapter: tests/test_link_adapter.c src/link_adapter.inc src/link_core.h src/link_repository.h src/operation.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_link_adapter.c -lcrypto -o test-link-adapter
+	./test-link-adapter
+check: test-link-adapter
 
 runtime test-adapters: src/editor_core.h
 .PHONY: test-editor-core
