@@ -124,6 +124,48 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(!r->account_user && !r->mail_id && !r->selected);
 }
 
+/* The extended service has a single login gate, then action-specific checks.
+ * Keep invalid input distinct from a denied administrative operation. */
+static void extended_requests(const SessionCore *member, BoardRequest *q, BoardResult *r) {
+    SessionCore actor = {.active = 1, .id = 903, .slot = 3, .structured = 1, .now = 1000};
+    for (const char *action = "JvNnMBpoDGgAa?"; *action; action++) {
+        memset(q, 0, sizeof(*q));
+        q->op = '}';
+        q->action = *action;
+        exchange(&actor, q, r, "extended-login");
+        assert(r->feedback.failed && !strcmp(r->text, "ERR login required\r\n"));
+        assert(!r->service_action && !r->board_refresh && !r->feedback.mail_batch);
+    }
+
+    actor.user = member->user;
+    actor.user_epoch = member->user_epoch;
+    memset(q, 0, sizeof(*q));
+    q->op = '}';
+    q->action = 'J';
+    q->number = 42;
+    exchange(&actor, q, r, "extended-door");
+    assert(!r->feedback.failed && r->service_action == 'J' && r->service_number == 42);
+
+    q->action = 'N';
+    q->number = 0;
+    exchange(&actor, q, r, "extended-window");
+    assert(!r->feedback.failed && r->service_action == 'n' && r->until);
+    assert(!r->feedback.checkpoint_saved && r->since <= r->until);
+
+    for (const char *action = "vNnpoDGgAa?"; *action; action++) {
+        memset(q, 0, sizeof(*q));
+        q->op = '}';
+        q->action = *action;
+        q->number = 999;
+        exchange(&actor, q, r, "extended-rejected");
+        const char *error = strchr("vNn", *action) ? "ERR command\r\n" : "ERR admin required\r\n";
+        assert(r->feedback.failed && !r->revoked && !strcmp(r->text, error));
+        assert(!r->service_action && !r->since && !r->until && !r->feedback.checkpoint_saved);
+        assert(!r->board_refresh && !r->all_accounts_changed &&
+               r->page.kind == OPERATION_PAGE_NONE);
+    }
+}
+
 /* Both Z profile paths must report the saved handle without changing the login. */
 static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
     memset(q, 0, sizeof(*q));
@@ -980,6 +1022,18 @@ int session_disabled_test(const char *directory, const char *feature) {
     strcpy(q->password, "api-test-password");
     exchange(&s, q, r, "feature-login");
     assert(!r->feedback.failed && r->auth > 0);
+    if (!strcmp(feature, "mail")) {
+        /* Legacy import and batch have different disabled replies. */
+        memset(q, 0, sizeof(*q));
+        q->op = '}';
+        q->action = 'M';
+        exchange(&s, q, r, "extended-import-disabled");
+        assert(r->feedback.failed && !strcmp(r->text, "ERR command\r\n"));
+        q->action = 'B';
+        exchange(&s, q, r, "extended-batch-disabled");
+        assert(!r->feedback.failed && !r->feedback.mail_batch && !r->feedback.count);
+        assert(!strcmp(r->text, "MAIL ERROR unavailable\r\n"));
+    }
     static const char *const gates[] = {[BOARD_BINARY_VAULT] = "vault",
                                         [BOARD_BINARY_MAIL] = "mail",
                                         [BOARD_BINARY_PERSONAL] = NULL};
@@ -1161,6 +1215,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     member_preferences(&s, q, r, 0);
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
+    extended_requests(&s, q, r);
     vault_requests(&s, q, r);
     conference_requests(&s, q, r, verify);
     SessionCore guest = {
