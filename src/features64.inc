@@ -2,6 +2,10 @@
  * Called only by the board owner; statements always bind user supplied values. */
 static sqlite3 *features_db;
 static int features_broken;
+void feature_fail(void) {
+    features_broken = 1;
+}
+
 int feature_exec(const char *sql) {
     return sqlite3_exec(features_db, sql, NULL, NULL, NULL) == SQLITE_OK;
 }
@@ -17,77 +21,10 @@ sqlite3_stmt *feature_stmt(const char *sql) {
 #include "net_cock_store.inc"
 #include "vs_store.inc"
 #include "catalog_group_store.inc"
-static int delete_recover(void) {
-    for (;;) {
-        sqlite3_stmt *s = feature_stmt(
-            "SELECT board,actor FROM board_deletions WHERE done=0 ORDER BY depth DESC,board LIMIT 1");
-        if (!s)
-            return 0;
-        int rc = sqlite3_step(s);
-        if (rc == SQLITE_DONE) {
-            sqlite3_finalize(s);
-            return 1;
-        }
-        if (rc != SQLITE_ROW) {
-            sqlite3_finalize(s);
-            return 0;
-        }
-        uint32_t b = (uint32_t)sqlite3_column_int(s, 0), actor = (uint32_t)sqlite3_column_int(s, 1);
-        sqlite3_finalize(s);
-        if (b == 1 || !catalog_known(b))
-            return 0;
-        uint32_t count = article_repository_count();
-        for (uint32_t i = 1; i <= count; i++) {
-            if (board_index_board_of(i) == b && !extras_removed(i) &&
-                !extras_set('D', i, actor, "")) {
-                return 0;
-            }
-        }
-        if (!policy_deleted(b) && !policy_delete(b, actor))
-            return 0;
-        s = feature_stmt("UPDATE board_deletions SET done=1 WHERE board=?");
-        if (!s)
-            return 0;
-        sqlite3_bind_int(s, 1, (int)b);
-        rc = sqlite3_step(s);
-        sqlite3_finalize(s);
-        if (rc != SQLITE_DONE)
-            return 0;
-    }
-}
 int board_topology_repository_ready(void) {
     return features_db && !features_broken;
 }
-int board_topology_repository_cascade(uint32_t actor, const BoardDeletion *plan, size_t count) {
-    if (!feature_exec("BEGIN IMMEDIATE"))
-        return 0;
-    for (size_t i = 0; i < count; i++) {
-        sqlite3_stmt *s = feature_stmt(
-            "INSERT INTO board_deletions VALUES(?,?,?,0) ON CONFLICT(board) DO UPDATE SET actor=excluded.actor,depth=excluded.depth,done=0");
-        if (!s) {
-            feature_exec("ROLLBACK");
-            return 0;
-        }
-        sqlite3_bind_int(s, 1, (int)plan[i].board);
-        sqlite3_bind_int(s, 2, (int)actor);
-        sqlite3_bind_int(s, 3, (int)plan[i].depth);
-        int ok = sqlite3_step(s) == SQLITE_DONE;
-        sqlite3_finalize(s);
-        if (!ok) {
-            feature_exec("ROLLBACK");
-            return 0;
-        }
-    }
-    if (!feature_exec("COMMIT")) {
-        feature_exec("ROLLBACK");
-        return 0;
-    }
-    if (!delete_recover() || !board_access_compact()) {
-        features_broken = 1;
-        return 0;
-    }
-    return 1;
-}
+
 static int features_import(const char *base) {
     if (!storage_database())
         return 1;
@@ -179,7 +116,7 @@ static int features_open(const char *base) {
            feature_exec(MMM_NOTES_SCHEMA) && feature_exec(WANI_SETTINGS_SCHEMA) &&
            feature_exec(NET_COCK_SCHEMA) && feature_exec(LINK_ARTICLES_SCHEMA) &&
            conference_schema(features_db) && features_import(base) &&
-           catalog_group_repository_recover() && delete_recover();
+           catalog_group_repository_recover() && board_topology_repository_recover();
 }
 int application_repository_load(uint32_t user, ApplicationNotes *out) {
     if (!out)
@@ -240,7 +177,7 @@ static unsigned feature_setting(const char *table, uint32_t id) {
     snprintf(sql, sizeof(sql), "SELECT value FROM %s WHERE id=?", table);
     sqlite3_stmt *s = feature_stmt(sql);
     if (!s) {
-        features_broken = 1;
+        feature_fail();
         return 0;
     }
     sqlite3_bind_int(s, 1, (int)id);
@@ -248,7 +185,7 @@ static unsigned feature_setting(const char *table, uint32_t id) {
     unsigned n = rc == SQLITE_ROW ? (unsigned)sqlite3_column_int(s, 0)
                                   : (!strcmp(table, "menu_preferences") ? 1u : 0u);
     if (rc != SQLITE_ROW && rc != SQLITE_DONE)
-        features_broken = 1;
+        feature_fail();
     sqlite3_finalize(s);
     return n;
 }

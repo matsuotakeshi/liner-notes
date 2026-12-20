@@ -7,6 +7,10 @@
  */
 #include <sqlite3.h>
 
+/** Mark the open settings store unhealthy after an uncertain durable update
+ * or failed lookup. The worker must not accept further dependent requests. */
+void feature_fail(void);
+
 /** Execute trusted, static SQL on the open settings database. Return 1 on success. */
 int feature_exec(const char *sql);
 

@@ -80,7 +80,7 @@ int board_settings_healthy(void) {
 }
 
 void link_repository_fail(void) {
-    features_broken = 1;
+    feature_fail();
 }
 
 int board_policy_storage_healthy(void) {
