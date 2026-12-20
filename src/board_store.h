@@ -36,8 +36,8 @@ int board_store_read_failed(void);
 int board_store_matches(uint32_t id, uint32_t parent, uint64_t created, const char *alias,
                         const char *title, const char *hash);
 
-/** Worker settings hooks implemented by the owner of the settings database.
- * A failed guest lookup returns zero and marks the settings as broken. */
+/** Return zero for an absent guest setting. A failed lookup also returns
+ * zero and marks the worker's settings store as broken. */
 unsigned board_guest_posting(uint32_t board);
 
 /** Return zero after a failed settings lookup, even when no guest check was needed. */

@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_store.h"
+#include "board_feature_store.h"
 #include "board_index.h"
 #include "board_journal.h"
 #include "board_policy_repository.h"
@@ -248,6 +249,38 @@ static int append_article_record(uint32_t board, uint32_t parent, uint32_t user,
     }
     *id = record.id;
     return 1;
+}
+
+unsigned board_guest_posting(uint32_t board) {
+    sqlite3_stmt *s = feature_stmt("SELECT value FROM guest_boards WHERE id=?");
+    if (!s) {
+        feature_fail();
+        return 0;
+    }
+    sqlite3_bind_int(s, 1, (int)board);
+    int rc = sqlite3_step(s);
+    unsigned enabled = rc == SQLITE_ROW ? (unsigned)sqlite3_column_int(s, 0) : 0;
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+        feature_fail();
+    }
+    sqlite3_finalize(s);
+    return enabled;
+}
+
+int article_repository_guest_save(uint32_t board, unsigned enabled) {
+    if (!feature_ready()) {
+        return 0;
+    }
+    sqlite3_stmt *s = feature_stmt(
+        "INSERT INTO guest_boards VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value");
+    if (!s) {
+        return 0;
+    }
+    sqlite3_bind_int(s, 1, (int)board);
+    sqlite3_bind_int(s, 2, (int)enabled);
+    int ok = sqlite3_step(s) == SQLITE_DONE;
+    sqlite3_finalize(s);
+    return ok;
 }
 
 int article_repository_posting_policy(uint32_t board, uint32_t user, ArticlePostingPolicy *out) {

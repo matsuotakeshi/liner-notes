@@ -68,10 +68,6 @@ int mail_repository_buffer_save(uint32_t user, const char *body) {
 #include "link_schema.h"
 #include "features64.inc"
 
-unsigned board_guest_posting(uint32_t board) {
-    return feature_setting("guest_boards", board);
-}
-
 int board_settings_healthy(void) {
     return !features_broken;
 }
