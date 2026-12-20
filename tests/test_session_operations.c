@@ -14,6 +14,9 @@
 #include <time.h>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <poll.h>
 #endif
 static int enqueue(void *unused, const BoardRequest *q) {
     (void)unused;
@@ -814,6 +817,61 @@ static void disconnect_save(const SessionCore *s, BoardRequest *q, unsigned colu
     assert(board_save_disconnect(q));
 }
 
+static void preference_read(const SessionCore *s, BoardRequest *q, int slot) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'V';
+    q->number = 2;
+    q->user = s->user;
+    q->user_epoch = s->user_epoch;
+    q->session = 1000u + slot;
+    q->slot = slot;
+    q->structured = 1;
+}
+
+/* A completed request still occupies its slot until the caller polls it.
+ * Disconnect saves must retain their ticket even when all slots are taken. */
+static void check_worker_capacity(const SessionCore *s, BoardRequest *q, BoardResult *r) {
+    enum { CAPACITY = 32 };
+    int seen[CAPACITY + 1] = {0};
+    stage("queue-capacity");
+    board_completion_drain();
+    disconnect_save(s, q, 95);
+    for (int i = 0; i <= CAPACITY; i++) {
+        preference_read(s, q, i);
+        assert(board_submit(q) == (i < CAPACITY));
+    }
+    disconnect_save(s, q, 117);
+    for (int i = 0; i <= CAPACITY; i++) {
+        wait_for_result(q, r, "queue-capacity", s);
+        int slot = r->slot;
+        assert(slot >= 0 && slot <= CAPACITY && !seen[slot]);
+        seen[slot] = 1;
+        assert(r->session == 1000u + slot);
+        assert(!r->feedback.failed && r->preferences && r->page.kind == OPERATION_PAGE_PREFERENCES);
+        assert(r->columns == (slot == CAPACITY ? 117u : 95u));
+        if (i == 0) {
+            /* Only this read was submitted after the pending disconnect save. */
+            preference_read(s, q, CAPACITY);
+            assert(board_submit(q));
+        }
+    }
+    assert(!board_poll(r));
+    stage("queue-notification");
+#ifdef _WIN32
+    assert(board_completion_fd() == -1);
+#else
+    struct pollfd wake = {.fd = board_completion_fd(), .events = POLLIN};
+    assert(wake.fd >= 0);
+    int status = fcntl(wake.fd, F_GETFL);
+    int flags = fcntl(wake.fd, F_GETFD);
+    assert(status >= 0 && (status & O_NONBLOCK));
+    assert(flags >= 0 && (flags & FD_CLOEXEC));
+    assert(poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN));
+    board_completion_drain();
+    assert(poll(&wake, 1, 0) == 0);
+#endif
+}
+
 static void check_worker_order(const SessionCore *s, BoardRequest *q, BoardResult *r) {
     enum { READS = 4 };
     int seen[READS] = {0};
@@ -1086,10 +1144,12 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     change_scanlists(&s, q, r);
     check_scanlists(&s, q, r, RETAINED_LISTS);
     erika_settings(&s, q, r, 0);
+    check_worker_capacity(&s, q, r);
     check_worker_order(&s, q, r);
     stage("stop");
     board_stop();
     vault_bridge_close();
+    assert(board_completion_fd() == -1);
     assert(!board_submit(q) && !board_poll(r));
     stage("stopped");
     free(q);
