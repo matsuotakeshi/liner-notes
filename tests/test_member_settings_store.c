@@ -62,6 +62,32 @@ static void mmm_names_and_order(void) {
            restored.targets[0].mode == MMM_SCAN_FALLBACK);
     assert(restored.targets[1].board == 9 && restored.targets[1].exclude);
     assert(mmm_notes_scan_rules_load(2, &restored) && !restored.count);
+    /* A late rule failure must undo the new board order and the first rule
+     * without rolling back other writes by the caller. */
+    sql("CREATE TEMP TRIGGER reject_second BEFORE INSERT ON mmm_scan_rules "
+        "WHEN NEW.position=2 BEGIN SELECT RAISE(ABORT,'second rule'); END");
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_WWIV, 2, preferred, 3));
+    rules.targets[0].label[0] = 'b';
+    assert(!mmm_notes_scanlist_replace(1, preferred + 1, 2, &rules));
+    assert(!sqlite3_get_autocommit(features_db));
+    sql("COMMIT");
+    sql("DROP TRIGGER reject_second");
+    assert(mmm_notes_scanlist_load(1, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    assert(mmm_notes_scan_rules_load(1, &restored) && restored.count == 2);
+    assert(!strcmp(restored.targets[0].label, "a*") && restored.targets[1].board == 9);
+    assert(flat_scanlist_load(FLAT_SCAN_WWIV, 2, boards, &count) && count == 3 &&
+           !memcmp(boards, preferred, sizeof(preferred)));
+    sql("BEGIN");
+    assert(flat_scanlist_replace(FLAT_SCAN_ERIKA, 1, preferred + 1, 1));
+    assert(!flat_scanlist_replace(FLAT_SCAN_WWIV, 2, duplicate, 2));
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[1]);
+    sql("ROLLBACK");
+    assert(flat_scanlist_load(FLAT_SCAN_ERIKA, 1, boards, &count) && count == 1 &&
+           boards[0] == preferred[0]);
+    puts("PASS: late MMM rule failure and flat scanlist rollback preserve the caller transaction");
     assert(mmm_notes_scanlist_replace(1, NULL, 0, NULL));
     assert(mmm_notes_scan_rules_load(1, &restored) && !restored.count);
     MmmSignature signature = {.body = "Tester\r\n", .automatic = 1}, loaded;
@@ -123,6 +149,17 @@ int main(void) {
     assert(member_settings_repository_theme_save(1, DISPLAY_THEME_UNSET));
     assert(member_settings_repository_theme_get(1, &theme) && theme == DISPLAY_THEME_UNSET);
     assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
+
+    /* Both values pass SQLite range checks but are not integers. */
+    sql("BEGIN");
+    sql("UPDATE display_themes SET theme=1.5 WHERE user=2");
+    sql("UPDATE terminal_charsets SET encoding=0.5 WHERE user=2");
+    assert(!member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_UNSET);
+    assert(!member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UNSET);
+    sql("ROLLBACK");
+    assert(member_settings_repository_theme_get(2, &theme) && theme == DISPLAY_THEME_DEFAULT);
+    assert(member_settings_repository_charset_get(2, &encoding) && encoding == CHARSET_UTF8);
+    puts("PASS: malformed theme and charset rows are not missing preferences");
 
     char profile[32];
     assert(member_settings_repository_ui_get(1, profile) && !*profile);
