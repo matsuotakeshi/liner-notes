@@ -162,6 +162,59 @@ invalid:
     return 1;
 }
 
+static DisplayScreen topic_failure_screen(ConferenceStatus status) {
+    static const DisplayScreen errors[] = {[CONFERENCE_LOGIN] = DISPLAY_GUIDE_TOPIC_LOGIN,
+                                           [CONFERENCE_EXPIRED] = DISPLAY_GUIDE_TOPIC_EXPIRED,
+                                           [CONFERENCE_DENIED] = DISPLAY_GUIDE_TOPIC_DENIED,
+                                           [CONFERENCE_INVALID] = DISPLAY_GUIDE_TOPIC_INVALID,
+                                           [CONFERENCE_MISSING] = DISPLAY_GUIDE_TOPIC_MISSING,
+                                           [CONFERENCE_EXISTS] = DISPLAY_GUIDE_TOPIC_EXISTS,
+                                           [CONFERENCE_STORAGE] = DISPLAY_GUIDE_TOPIC_STORAGE};
+    return (unsigned)status < sizeof(errors) / sizeof(*errors) ? errors[status]
+                                                               : DISPLAY_GUIDE_TOPIC_STORAGE;
+}
+
+static int topic_rows(Session *s, const ConferenceReply *page, int display) {
+    char line[CONFERENCE_TEXT + 100];
+    for (unsigned i = 0; i < page->count; i++) {
+        const ConferenceLine *row = &page->rows.lines[i];
+        if (!display) {
+            snprintf(line, sizeof(line), "#%u %s | %s\r\n", row->id, row->name, row->text);
+            session_impl_queue_text(s, line);
+            continue;
+        }
+        const DisplayListRow entry = {
+            .id = row->id, .author = row->name, .description = row->text};
+        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY,
+                                       &(DisplayMenuView){.row = &entry})) {
+            session_display_unavailable(s);
+            return 0;
+        }
+    }
+    if (!page->next)
+        return 1;
+    int history = page->action == TOPIC_HISTORY;
+    if (display) {
+        session_display_menu_or_notice(s, history ? DISPLAY_TOPIC_NEXT_ALL : DISPLAY_TOPIC_NEXT,
+                                       &(DisplayMenuView){.list = {.next = page->next}});
+    } else {
+        snprintf(line, sizeof(line), "TOPIC%s %u\r\n", history ? " ALL" : "", page->next);
+        session_impl_queue_text(s, line);
+    }
+    return 1;
+}
+
+/* Only an accepted follow-up owns the next prompt. */
+static int topic_mark_displayed(Session *s, const ConferenceReply *page) {
+    if (page->action != TOPIC_UNREAD || !page->count || !s->core.active || s->core.closing)
+        return 0;
+    ConferenceRequest mark = {.action = TOPIC_SEEN, .cursor = page->position};
+    if (topic_submit(s, &mark))
+        return 1;
+    topic_error(s, DISPLAY_GUIDE_UI_STORAGE, MSG_ERR_SETTINGS_STORAGE);
+    return 0;
+}
+
 int session_topic_result(Session *s, const OperationResult *r) {
     if (r->page.kind != OPERATION_PAGE_CONFERENCE)
         return 0;
@@ -171,19 +224,8 @@ int session_topic_result(Session *s, const OperationResult *r) {
     int display = topic_uses_display(s);
     int ja = session_ui_snapshot(s).language == LANGUAGE_JA;
     if (p->status != CONFERENCE_OK) {
-        static const DisplayScreen errors[] = {[CONFERENCE_LOGIN] = DISPLAY_GUIDE_TOPIC_LOGIN,
-                                               [CONFERENCE_EXPIRED] = DISPLAY_GUIDE_TOPIC_EXPIRED,
-                                               [CONFERENCE_DENIED] = DISPLAY_GUIDE_TOPIC_DENIED,
-                                               [CONFERENCE_INVALID] = DISPLAY_GUIDE_TOPIC_INVALID,
-                                               [CONFERENCE_MISSING] = DISPLAY_GUIDE_TOPIC_MISSING,
-                                               [CONFERENCE_EXISTS] = DISPLAY_GUIDE_TOPIC_EXISTS,
-                                               [CONFERENCE_STORAGE] = DISPLAY_GUIDE_TOPIC_STORAGE};
         if (display)
-            session_display_menu_or_notice(s,
-                                           (unsigned)p->status < sizeof(errors) / sizeof(*errors)
-                                               ? errors[p->status]
-                                               : DISPLAY_GUIDE_TOPIC_STORAGE,
-                                           NULL);
+            session_display_menu_or_notice(s, topic_failure_screen(p->status), NULL);
         else
             session_impl_queue_text(s, session_impl_conference_error(p->status));
     } else if (display && (p->action == TOPIC_POST || p->action == TOPIC_DELETE))
@@ -194,40 +236,8 @@ int session_topic_result(Session *s, const OperationResult *r) {
         session_impl_queue_text(s, ja ? "伝言を書き込みました。\r\n" : "Topic posted.\r\n");
     else if (p->action == TOPIC_DELETE)
         session_impl_queue_text(s, ja ? "伝言を削除しました。\r\n" : "Topic deleted.\r\n");
-    else if (p->action != TOPIC_SEEN) {
-        char line[CONFERENCE_TEXT + 100];
-        for (unsigned i = 0; i < p->count; i++) {
-            const ConferenceLine *row = &p->rows.lines[i];
-            if (display) {
-                const DisplayListRow entry = {
-                    .id = row->id, .author = row->name, .description = row->text};
-                if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY,
-                                               &(DisplayMenuView){.row = &entry})) {
-                    session_display_unavailable(s);
-                    session_impl_prompt(s);
-                    return 1;
-                }
-                continue;
-            }
-            snprintf(line, sizeof(line), "#%u %s | %s\r\n", row->id, row->name, row->text);
-            session_impl_queue_text(s, line);
-        }
-        if (display && p->next)
-            session_display_menu_or_notice(
-                s, p->action == TOPIC_HISTORY ? DISPLAY_TOPIC_NEXT_ALL : DISPLAY_TOPIC_NEXT,
-                &(DisplayMenuView){.list = {.next = p->next}});
-        else if (p->next) {
-            snprintf(line, sizeof(line), "TOPIC%s %u\r\n", p->action == TOPIC_HISTORY ? " ALL" : "",
-                     p->next);
-            session_impl_queue_text(s, line);
-        }
-        if (p->action == TOPIC_UNREAD && p->count && s->core.active && !s->core.closing) {
-            ConferenceRequest mark = {.action = TOPIC_SEEN, .cursor = p->position};
-            if (topic_submit(s, &mark))
-                return 1;
-            topic_error(s, DISPLAY_GUIDE_UI_STORAGE, MSG_ERR_SETTINGS_STORAGE);
-        }
-    }
+    else if (p->action != TOPIC_SEEN && topic_rows(s, p, display) && topic_mark_displayed(s, p))
+        return 1;
     session_impl_prompt(s);
     return 1;
 }
@@ -245,49 +255,54 @@ const char *session_impl_conference_error(ConferenceStatus status) {
                                                              : error[CONFERENCE_STORAGE];
 }
 
+static void conference_rows(Session *s, const ConferenceReply *page) {
+    char text[CONFERENCE_TEXT + 180];
+    for (unsigned i = 0; i < page->count; i++) {
+        if (page->action == CONFERENCE_LIST) {
+            const ConferenceRoom *room = &page->rows.rooms[i];
+            snprintf(text, sizeof(text), "ROOM %u %s\r\n", room->id, room->title);
+        } else {
+            const ConferenceLine *line = &page->rows.lines[i];
+            snprintf(text, sizeof(text), "LINE %u %u %u %llu %s | %s\r\n", line->id,
+                     line->room, line->user, (unsigned long long)line->time, line->name,
+                     line->text);
+        }
+        session_impl_emit(s, text);
+    }
+}
+
+static void conference_reply(Session *s, const ConferenceReply *page) {
+    char text[CONFERENCE_TEXT + 180];
+    switch (page->action) {
+    case CONFERENCE_POST:
+        snprintf(text, sizeof(text), "CONFERENCE SAVED %u\r\n", page->position);
+        break;
+    case CONFERENCE_SEEN:
+    case CONFERENCE_POSITION:
+        snprintf(text, sizeof(text), "CONFERENCE POSITION %u %u\r\n", page->room, page->position);
+        break;
+    case CONFERENCE_CREATE:
+        snprintf(text, sizeof(text), "CONFERENCE CREATED %u\r\n", page->room);
+        break;
+    default:
+        conference_rows(s, page);
+        snprintf(text, sizeof(text), "CONFERENCE END NEXT %u THROUGH %u\r\n", page->next,
+                 page->position);
+        break;
+    }
+    session_impl_emit(s, text);
+}
+
 int session_impl_conference_result(Session *s, const OperationResult *r) {
     if (session_topic_result(s, r))
         return 1;
     if (r->page.kind != OPERATION_PAGE_CONFERENCE)
         return 0;
     const ConferenceReply *page = &r->page.data.conference;
-    char text[CONFERENCE_TEXT + 180];
     if (page->status != CONFERENCE_OK)
         session_impl_emit(s, session_impl_conference_error(page->status));
     else
-        switch (page->action) {
-        case CONFERENCE_POST:
-            snprintf(text, sizeof(text), "CONFERENCE SAVED %u\r\n", page->position);
-            session_impl_emit(s, text);
-            break;
-        case CONFERENCE_SEEN:
-        case CONFERENCE_POSITION:
-            snprintf(text, sizeof(text), "CONFERENCE POSITION %u %u\r\n", page->room,
-                     page->position);
-            session_impl_emit(s, text);
-            break;
-        case CONFERENCE_CREATE:
-            snprintf(text, sizeof(text), "CONFERENCE CREATED %u\r\n", page->room);
-            session_impl_emit(s, text);
-            break;
-        default:
-            for (unsigned i = 0; i < page->count; i++) {
-                if (page->action == CONFERENCE_LIST) {
-                    const ConferenceRoom *room = &page->rows.rooms[i];
-                    snprintf(text, sizeof(text), "ROOM %u %s\r\n", room->id, room->title);
-                } else {
-                    const ConferenceLine *line = &page->rows.lines[i];
-                    snprintf(text, sizeof(text), "LINE %u %u %u %llu %s | %s\r\n", line->id,
-                             line->room, line->user, (unsigned long long)line->time, line->name,
-                             line->text);
-                }
-                session_impl_emit(s, text);
-            }
-            snprintf(text, sizeof(text), "CONFERENCE END NEXT %u THROUGH %u\r\n", page->next,
-                     page->position);
-            session_impl_emit(s, text);
-            break;
-        }
+        conference_reply(s, page);
     session_impl_prompt(s);
     return 1;
 }
