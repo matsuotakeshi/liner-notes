@@ -4,16 +4,13 @@
 /* Single-owner board store. The queue hands off one job at a time. */
 #include "board.h"
 #include "board_worker.h"
-#include "board_dispatch.h"
 #include "board_record.h"
 #include "board_journal.h"
 #include "board_store.h"
 #include "board_index.h"
 #include "board_access.h"
-#include "board_policy_repository.h"
 #include "board_feature_store.h"
 #include "link_repository.h"
-#include "authentication_repository.h"
 #include "mail_repository.h"
 #include "article_repository.h"
 #include "vault_worker.h"
@@ -48,14 +45,6 @@ int mail_repository_enabled(void) {
 
 int mail_repository_buffer_save(uint32_t user, const char *body) {
     return profile_set(user, PROFILE_BUFFER, body) == 1;
-}
-
-int board_policy_storage_healthy(void) {
-    return board_settings_healthy() && !policy_broken() && !board_policy_repository_broken();
-}
-
-int authentication_repository_healthy(void) {
-    return board_policy_storage_healthy();
 }
 
 int board_start(const char *path, const char *members, const char *catalog) {

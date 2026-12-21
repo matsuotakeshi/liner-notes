@@ -37,6 +37,7 @@ PRIVATE_HEADERS = {
     'board_journal.h',
     'board_index.h',
     'board_store.h',
+    'storage_health.h',
     'board_access.h',
     'board_moves.h',
     'board_management.h',
@@ -417,6 +418,17 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
         )
 
+    def test_storage_admission_is_shared(self):
+        if not (SRC / 'storage_health.c').exists():  # The baseline predates the split.
+            return
+        for name in ('board_dispatch.c', 'authentication_core.c', 'board_link.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('storage_health (', body, name)
+            self.assertNotRegex(
+                body, r'\b(?:profile_store_broken|members_broken|extras_broken) \(', name
+            )
+        self.assertIn('src/storage_health.c', compile_recipe('test-authentication-core'))
+
     def test_article_dispatch_delegates_target_checks(self):
         source = SRC / 'board_article.c'
         if not source.exists():  # The quality baseline predates the split.
@@ -475,6 +487,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_worker.c',
             'board_completion.c',
             'board_dispatch.c',
+            'storage_health.c',
             'board_record.c',
             'board_thread.c',
             'board_journal.c',

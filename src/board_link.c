@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board.h"
-#include "board_dispatch.h"
 #include "board_feature_store.h"
 #include "board_index.h"
 #include "board_store.h"
@@ -10,7 +9,7 @@
 #include "link_repository.h"
 #include "link_schema.h"
 #include "members.h"
-#include "profile_store.h"
+#include "storage_health.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -197,16 +196,17 @@ int link_repository_open(void) {
 }
 
 LinkOutcome link_repository_health(void) {
-    if (!board_policy_storage_healthy()) {
+    switch (storage_health()) {
+    case STORAGE_READY:
+        return LINK_OK;
+    case STORAGE_EXTRAS_FAILURE:
+        return LINK_EXTRAS_STORAGE;
+    case STORAGE_MEMBER_FAILURE:
+        return LINK_MEMBER_STORAGE;
+    case STORAGE_BOARD_FAILURE:
+    default:
         return LINK_BOARD_STORAGE;
     }
-    if (extras_broken() || profile_store_broken()) {
-        return LINK_EXTRAS_STORAGE;
-    }
-    if (members_broken()) {
-        return LINK_MEMBER_STORAGE;
-    }
-    return LINK_OK;
 }
 
 int link_repository_enabled(uint32_t board, uint32_t user) {

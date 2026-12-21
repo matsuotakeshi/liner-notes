@@ -7,7 +7,7 @@
 #include "member_core.h"
 #include "mail_core.h"
 #include "moderation.h"
-#include "extras.h"
+#include "storage_health.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -97,12 +97,17 @@ AuthenticationOutcome authentication_core(const AuthenticationRequest *request,
     if (!out)
         return AUTH_REJECTED;
     memset(out, 0, sizeof(*out));
-    if (!authentication_repository_healthy())
-        return AUTH_BOARD_STORAGE;
-    if (extras_broken() || profile_store_broken())
+    switch (storage_health()) {
+    case STORAGE_READY:
+        break;
+    case STORAGE_EXTRAS_FAILURE:
         return AUTH_EXTRAS_STORAGE;
-    if (members_broken())
+    case STORAGE_MEMBER_FAILURE:
         return AUTH_MEMBER_STORAGE;
+    case STORAGE_BOARD_FAILURE:
+    default:
+        return AUTH_BOARD_STORAGE;
+    }
     if (moderation_broken())
         return AUTH_MODERATION_STORAGE;
     if (!request || (request->mode != AUTH_LOGIN && request->mode != AUTH_REGISTER &&

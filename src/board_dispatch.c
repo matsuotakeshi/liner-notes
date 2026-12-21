@@ -19,11 +19,10 @@
 #include "wwiv_core.h"
 #include "erika_k_core.h"
 #include "catalog.h"
-#include "extras.h"
+#include "storage_health.h"
 #include "link_adapter.h"
 #include "members.h"
 #include "moderation.h"
-#include "profile_store.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,16 +73,18 @@ static int request_feature_enabled(const BoardRequest *q) {
 }
 
 static int request_available(const BoardRequest *q, BoardResult *r) {
-    if (!board_policy_storage_healthy()) {
-        board_fail(r, "ERR board policy storage\r\n");
-        return 0;
-    }
-    if (extras_broken() || profile_store_broken()) {
+    switch (storage_health()) {
+    case STORAGE_READY:
+        break;
+    case STORAGE_EXTRAS_FAILURE:
         board_fail(r, "ERR extras storage\r\n");
         return 0;
-    }
-    if (members_broken()) {
+    case STORAGE_MEMBER_FAILURE:
         board_fail(r, "ERR member storage unavailable\r\n");
+        return 0;
+    case STORAGE_BOARD_FAILURE:
+    default:
+        board_fail(r, "ERR board policy storage\r\n");
         return 0;
     }
     if (!request_feature_enabled(q)) {

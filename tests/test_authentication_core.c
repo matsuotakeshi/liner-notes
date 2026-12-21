@@ -1,6 +1,11 @@
 #include "authentication_core.h"
 #include "authentication_form.h"
 #include "authentication_repository.h"
+#include "board_store.h"
+#include "board_policy.h"
+#include "board_policy_repository.h"
+#include "extras.h"
+#include "profile_store.h"
 #include "application_repository.h"
 #include "members.h"
 #include "member_core.h"
@@ -9,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+static int policy_bad, access_bad;
 static int healthy = 1, extra_bad, profile_bad, member_bad, moderation_bad, registration, pending,
            suspended, automatic;
 static int auth_id = 42, auth_calls, create_seen, save_calls, fail_save, notice_ok = 1, menu_ok = 1,
@@ -26,6 +32,7 @@ static void zero(const void *v, size_t n) {
         assert(!p[i]);
 }
 static void reset(void) {
+    policy_bad = access_bad = 0;
     healthy = 1;
     extra_bad = profile_bad = member_bad = moderation_bad = registration = pending = suspended =
         automatic = 0;
@@ -45,28 +52,37 @@ static int tracing;
 
 static void record_probe(unsigned id) {
     if (tracing) {
-        probes = probes * 10 + id;
+        assert(id == probes + 1);
+        probes++;
     }
 }
 
-int authentication_repository_healthy(void) {
+int board_settings_healthy(void) {
     record_probe(1);
     return healthy;
 }
-int extras_broken(void) {
+int policy_broken(void) {
     record_probe(2);
+    return policy_bad;
+}
+int board_policy_repository_broken(void) {
+    record_probe(3);
+    return access_bad;
+}
+int extras_broken(void) {
+    record_probe(4);
     return extra_bad;
 }
 int profile_store_broken(void) {
-    record_probe(3);
+    record_probe(5);
     return profile_bad;
 }
 int members_broken(void) {
-    record_probe(4);
+    record_probe(6);
     return member_bad;
 }
 int moderation_broken(void) {
-    record_probe(5);
+    record_probe(7);
     return moderation_bad;
 }
 int members_registration_mode(void) {
@@ -177,30 +193,31 @@ void authentication_repository_unread(uint32_t id, uint32_t *articles, uint32_t 
     *boards = 2;
 }
 static void admission_order(void) {
-    /* A malformed request must still report the first failed store. */
-    for (unsigned mask = 0; mask < 32; mask++) {
+    /* Each bit represents one probe. The first failure wins, even when the
+     * request itself is malformed. All stores healthy means syntax rejection. */
+    static const AuthenticationOutcome outcomes[] = {
+        AUTH_BOARD_STORAGE,  AUTH_BOARD_STORAGE,  AUTH_BOARD_STORAGE,      AUTH_EXTRAS_STORAGE,
+        AUTH_EXTRAS_STORAGE, AUTH_MEMBER_STORAGE, AUTH_MODERATION_STORAGE, AUTH_REJECTED};
+    for (unsigned mask = 0; mask < 128; mask++) {
         reset();
         healthy = !(mask & 1);
-        extra_bad = mask & 2;
-        profile_bad = mask & 4;
-        member_bad = mask & 8;
-        moderation_bad = mask & 16;
-        AuthenticationOutcome expected = !healthy                   ? AUTH_BOARD_STORAGE
-                                         : extra_bad || profile_bad ? AUTH_EXTRAS_STORAGE
-                                         : member_bad               ? AUTH_MEMBER_STORAGE
-                                         : moderation_bad           ? AUTH_MODERATION_STORAGE
-                                                                    : AUTH_REJECTED;
+        policy_bad = mask & 2;
+        access_bad = mask & 4;
+        extra_bad = mask & 8;
+        profile_bad = mask & 16;
+        member_bad = mask & 32;
+        moderation_bad = mask & 64;
+        unsigned first = 0;
+        while (first < 7 && !(mask & (1u << first))) {
+            first++;
+        }
         AuthenticationResult out;
         memset(&out, 0xff, sizeof(out));
         tracing = 1;
         probes = 0;
-        assert(authentication_core(NULL, &out) == expected);
+        assert(authentication_core(NULL, &out) == outcomes[first]);
         tracing = 0;
-        assert(probes == (!healthy      ? 1u
-                          : extra_bad   ? 12u
-                          : profile_bad ? 123u
-                          : member_bad  ? 1234u
-                                        : 12345u));
+        assert(probes == (first == 7 ? 7 : first + 1));
         assert(!auth_calls && !save_calls);
         zero(&out, sizeof(out));
     }
