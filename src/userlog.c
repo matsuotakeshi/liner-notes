@@ -322,16 +322,20 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
     unsigned retained = 0;
     for (size_t i = count; i > 0; i--) {
         const Event *e = &events[i - 1];
-        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep)
+        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep) {
             keep[e->connection] = 1;
+        }
     }
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (live[i].id)
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        if (live[i].id) {
             keep[live[i].id] = 1;
+        }
+    }
     for (size_t i = 0; i < count; i++) {
         const Event *e = &events[i];
-        if (!keep[e->connection] || !e->user)
+        if (!keep[e->connection] || !e->user) {
             continue;
+        }
         if (e->kind == 'L') {
             base[e->user].logins--;
             previous[e->connection] = 0;
@@ -345,26 +349,29 @@ static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *b
 static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
                                uint32_t *mapping) {
     int ok = 1;
-    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++)
+    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++) {
         if (base[i].logins) {
             char text[100];
             snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
                      base[i].elapsed, base[i].last);
             ok = snapshot_row(next, 'S', i, 0, 0, text);
         }
+    }
     for (size_t i = 0; i < count && ok; i++) {
         const Event *e = &events[i];
-        if (!keep[e->connection])
+        if (!keep[e->connection]) {
             continue;
+        }
         char text[32];
         if (e->kind == 'C') {
             mapping[e->connection] = next->sequence + 1;
             ok = snapshot_row(next, 'C', 0, 0, e->at, e->transport);
         } else {
-            if (e->kind == 'L')
+            if (e->kind == 'L') {
                 text[0] = 0;
-            else
+            } else {
                 snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+            }
             ok = snapshot_row(next, e->kind, e->user, mapping[e->connection], e->at, text);
         }
     }
@@ -392,16 +399,19 @@ static int replace_journal(Durable *next, const char *temporary) {
     strcpy(directory, journal_path);
     char *slash = strrchr(directory, '/');
     if (slash) {
-        if (slash == directory)
+        if (slash == directory) {
             slash[1] = 0;
-        else
+        } else {
             *slash = 0;
-    } else
+        }
+    } else {
         strcpy(directory, ".");
+    }
     int dir = open(directory, O_RDONLY);
     if (dir < 0 || storage_sync(dir)) {
-        if (dir >= 0)
+        if (dir >= 0) {
             storage_close(dir);
+        }
         journal.broken = 1;
         return 0;
     }
@@ -414,8 +424,9 @@ static int open_retention_file(char *temporary, size_t size) {
     unsigned char random[8] = {0};
     char suffix[17];
     int ok = RAND_bytes(random, sizeof(random)) == 1;
-    for (unsigned i = 0; i < 8; i++)
+    for (unsigned i = 0; i < 8; i++) {
         snprintf(suffix + i * 2, 3, "%02x", random[i]);
+    }
     snprintf(temporary, size, "%s.retaining-%s", journal_path, suffix);
     int fd = -1;
     if (ok) {
@@ -429,20 +440,26 @@ static int open_retention_file(char *temporary, size_t size) {
 }
 
 int userlog_maintain(void) {
-    if (!enabled || !userlog_keep)
+    if (!enabled || !userlog_keep) {
         return 1;
-    if (journal.broken)
+    }
+    if (journal.broken) {
         return 0;
-    if (checked == journal.sequence && checked_count == count)
+    }
+    if (checked == journal.sequence && checked_count == count) {
         return 1;
+    }
     checked = journal.sequence;
     checked_count = count;
     size_t closed = 0;
-    for (size_t i = 0; i < count; i++)
-        if (events[i].kind == 'E' || events[i].kind == 'X')
+    for (size_t i = 0; i < count; i++) {
+        if (events[i].kind == 'E' || events[i].kind == 'X') {
             closed++;
-    if (closed <= userlog_keep)
+        }
+    }
+    if (closed <= userlog_keep) {
         return 1;
+    }
     size_t slots = (size_t)journal.sequence + 1;
     unsigned char *keep = calloc(slots, 1);
     uint32_t *mapping = calloc(slots, sizeof(*mapping));
@@ -461,17 +478,22 @@ int userlog_maintain(void) {
     Durable next = {fd, 0, 0};
     int ok = fd >= 0;
     unsigned char magic[] = "LNUSER01";
-    if (ok && dj_io(fd, magic, 8, 1) != 8)
+    if (ok && dj_io(fd, magic, 8, 1) != 8) {
         ok = 0;
-    if (ok)
+    }
+    if (ok) {
         ok = write_retained_rows(&next, base, keep, mapping);
-    if (ok && DJ_SYNC(fd))
+    }
+    if (ok && DJ_SYNC(fd)) {
         ok = 0;
+    }
     Live saved[CONNECTION_MAX];
     memcpy(saved, live, sizeof(saved));
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (saved[i].id)
+    for (unsigned i = 0; i < CONNECTION_MAX; i++) {
+        if (saved[i].id) {
             saved[i].id = mapping[saved[i].id];
+        }
+    }
     free(keep);
     free(mapping);
     free(previous);
@@ -480,8 +502,9 @@ int userlog_maintain(void) {
         dj_close(&next);
         return 0;
     }
-    if (!replace_journal(&next, temporary))
+    if (!replace_journal(&next, temporary)) {
         return 0;
+    }
     count = 0;
     memset(live, 0, sizeof(live));
     memset(totals, 0, sizeof(totals));
