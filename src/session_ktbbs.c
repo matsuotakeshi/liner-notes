@@ -742,14 +742,15 @@ static int question_line(Session *s, char *line) {
 static void mail_next(Session *s) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    if (k->mail_at < k->mail_count)
+    if (k->mail_at < k->mail_count) {
         mmm_simple_operation(s, 'm', 'R', k->mail_rows[k->mail_at++], JOB_MAIL);
-    else if (!k->mail_count || m->service_next) {
+    } else if (!k->mail_count || m->service_next) {
         k->mail_advance = 1;
         mmm_mail_list(s, k->mail_count ? m->mail_mode : MAIL_LIST_ALL,
                       k->mail_count ? m->service_next : 0);
-    } else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_KT_MAIL_END, NULL);
+    }
 }
 
 static int extension(Session *s, char *line, int area) {
@@ -763,8 +764,9 @@ static int extension(Session *s, char *line, int area) {
     char name[32];
     size_t n = strlen(line);
     if (n >= sizeof(name)) {
-        if (split)
+        if (split) {
             *end = ' ';
+        }
         return 0;
     }
     for (size_t i = 0; i <= n; i++) {
@@ -774,55 +776,64 @@ static int extension(Session *s, char *line, int area) {
     MmmUi *m = mmm_state(s);
     int handled = 1;
     if (!strcmp(name, "ui") && (area == MAIN_SCREEN || area == KTBBS_EXT_SCREEN || !s->core.user)) {
-        if (area == KTBBS_EXT_SCREEN)
+        if (area == KTBBS_EXT_SCREEN) {
             m->screen = MAIN_SCREEN;
+        }
         mmm_ui_choose_profile(s, argument);
     } else if ((!strcmp(name, "login") || !strcmp(name, "register")) && !s->core.user) {
-        if (!*argument && name[0] == 'l')
+        if (!*argument && name[0] == 'l') {
             m->input = INPUT_LOGIN;
-        else
+        } else {
             mmm_ui_auth_start(s, argument, name[0] == 'l' ? AUTH_LOGIN : AUTH_REGISTER);
-    } else if (!s->core.user)
+        }
+    } else if (!s->core.user) {
         handled = 0;
-    else if (area == KTBBS_EXT_SCREEN) {
-        if (!strcmp(name, "games") && !*argument)
+    } else if (area == KTBBS_EXT_SCREEN) {
+        if (!strcmp(name, "games") && !*argument) {
             mmm_games(s, 0);
-        else if (!strcmp(name, "talk"))
+        } else if (!strcmp(name, "talk")) {
             mmm_conference_enter(s, argument);
-        else if (!strcmp(name, "draft"))
+        } else if (!strcmp(name, "draft")) {
             mmm_ui_note_draft_command(s, argument);
-        else if (!strcmp(name, "manage") && (s->core.admin || s->core.sigop)) {
+        } else if (!strcmp(name, "manage") && (s->core.admin || s->core.sigop)) {
             m->screen = MANAGE_SCREEN;
             mmm_manage_menu(s);
-        } else
+        } else {
             handled = 0;
+        }
     } else if (area == TERM_SCREEN && !strcmp(name, "pager")) {
-        if (!strcasecmp(argument, "on"))
+        if (!strcasecmp(argument, "on")) {
             m->pager = 1;
-        else if (!strcasecmp(argument, "off"))
+        } else if (!strcasecmp(argument, "off")) {
             m->pager = 0;
-        else if (*argument)
+        } else if (*argument) {
             handled = 0;
-        if (handled)
+        }
+        if (handled) {
             mmm_settings_summary(s);
-    } else if (area == TERM_SCREEN)
+        }
+    } else if (area == TERM_SCREEN) {
         handled = mmm_ui_term_command(s, name, argument);
-    else if (area == MANAGE_SCREEN)
+    } else if (area == MANAGE_SCREEN) {
         handled = mmm_ui_manage_command(s, name, argument);
-    else if (area == MAIL_SCREEN) {
-        if (!strcmp(name, "protocol"))
+    } else if (area == MAIL_SCREEN) {
+        if (!strcmp(name, "protocol")) {
             handled = mmm_ui_transfer_protocol(s, argument);
-        else
+        } else {
             handled = mmm_ui_mail_command(s, name, argument);
+        }
     } else if (area == FILER_SCREEN) {
-        if (!strcmp(name, "protocol"))
+        if (!strcmp(name, "protocol")) {
             handled = mmm_ui_transfer_protocol(s, argument);
-        else
+        } else {
             handled = mmm_ui_filer_command(s, name, argument);
-    } else
+        }
+    } else {
         handled = 0;
-    if (split)
+    }
+    if (split) {
         *end = ' ';
+    }
     return handled;
 }
 
@@ -839,22 +850,25 @@ static void board_line(Session *s, KtbbsInput input) {
     MmmUi *m = &k->shared;
     uint32_t id;
     if (input.key == '0') {
-        if (m->screen == INDEX_SCREEN)
+        if (m->screen == INDEX_SCREEN) {
             m->screen = BOARD_SCREEN;
-        else if (m->depth) {
+        } else if (m->depth) {
             m->parent = m->ancestors[--m->depth];
             k->question = KT_ARTICLE_BOARD;
             mmm_ui_boards(s, 0);
-        } else
+        } else {
             main_menu(s);
+        }
     } else if (input.key == 'L' && m->screen == INDEX_SCREEN) {
         if (m->next) {
-            if (k->find_active)
+            if (k->find_active) {
                 find_page(s, m->next);
-            else
+            } else {
                 browse(s, BROWSE_FLAT_LIST, m->next, k->reverse);
-        } else
+            }
+        } else {
             session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_END, NULL);
+        }
     } else if (input.key == 'L' || input.key == 'R') {
         ask(s, input.key == 'L' ? KT_LIST_START : KT_READ_START, input.argument);
     } else if (input.key == 'I') {
@@ -863,17 +877,19 @@ static void board_line(Session *s, KtbbsInput input) {
         k->question = KT_ARTICLE_BOARD;
         k->board_action = OPEN_BOARD_MENU;
         mmm_ui_subboards(s, s->core.board);
-    } else if (input.key == 'S')
+    } else if (input.key == 'S') {
         k->question = KT_SEARCH_KIND;
-    else if (input.key == '#') {
-        if (ktbbs_id(input.argument, &id))
+    } else if (input.key == '#') {
+        if (ktbbs_id(input.argument, &id)) {
             mmm_ui_read_article(s, id);
-        else if (!*input.argument)
+        } else if (!*input.argument) {
             mmm_simple_operation(s, 'L', 0, 0, JOB_KTBBS_STATUS);
-        else
+        } else {
             mmm_bad_service_command(s);
-    } else
+        }
+    } else {
         mmm_bad_service_command(s);
+    }
 }
 
 static void profile_search(Session *s, const char *argument) {

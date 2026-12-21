@@ -778,8 +778,7 @@ static int navigate(Session *s, const char *path) {
 }
 
 static int reading_pages(const WaniUi *u) {
-    return u->view == WANI_PAGES ||
-           (u->view == WANI_ARTICLE && u->back_from_read == WANI_PAGES);
+    return u->view == WANI_PAGES || (u->view == WANI_ARTICLE && u->back_from_read == WANI_PAGES);
 }
 
 static void select_article(Session *s, uint32_t id) {
@@ -849,11 +848,12 @@ static int reading_command(Session *s, const char *word, const char *arg) {
             session_display_menu_or_notice(s, DISPLAY_WANI_INDEX_END, NULL);
             return 1;
         }
-        if (*u->query && u->mode == WANI_VIEW_FLAT)
+        if (*u->query && u->mode == WANI_VIEW_FLAT) {
             search_articles(s, u->query, m->next);
-        else {
-            if (pages)
+        } else {
+            if (pages) {
                 u->page_ordinal += u->row_count;
+            }
             list_articles(s, pages ? WANI_PAGES : WANI_INDEX, m->next, u->descending, 0);
         }
         return 1;
@@ -907,8 +907,9 @@ static void change_article(Session *s, int remove, const char *arg) {
         q->action = remove ? WANI_WITHDRAW : WANI_RETITLE;
         q->number = id;
         q->cursor = 1;
-        if (!remove)
+        if (!remove) {
             strcpy(q->title, arg);
+        }
         mmm_submit(s, q, JOB_NOTE_CHANGE);
     }
 }
@@ -916,8 +917,9 @@ static void change_article(Session *s, int remove, const char *arg) {
 static void compose_article(Session *s, int new_post) {
     WaniUi *u = wani(s);
     uint32_t parent = 0;
-    if (u->view == WANI_ARTICLE && !new_post)
+    if (u->view == WANI_ARTICLE && !new_post) {
         parent = u->mode == WANI_VIEW_MNOTES ? u->root : u->article;
+    }
     u->returning = parent != 0;
     if (u->returning) {
         const DisplayListRow suggested = {.title = u->reply_title};
@@ -944,9 +946,10 @@ static void board_key(Session *s, const char *word, char *arg) {
         if (body && u->mode == WANI_VIEW_MNOTES && (!strcmp(word, "Q") || !strcmp(word, "q"))) {
             u->unread = 0;
             list_articles(s, WANI_INDEX, 0, 0, 0);
-        } else
+        } else {
             finish_read(s, !strcmp(word, "Q") || !strcmp(word, "z") || !strcmp(word, "!"),
                         word[0] == 'Z' || word[0] == 'z');
+        }
         return;
     }
     if (!strcmp(word, ".") && u->mode == WANI_VIEW_MNOTES && body && !u->parent) {
@@ -1179,11 +1182,11 @@ static int mail_service(Session *s, const WaniCommand *c) {
         }
         return 1;
     }
-    if (!strcmp(word, "R") && u->article && !*arg)
+    if (!strcmp(word, "R") && u->article && !*arg) {
         mmm_simple_operation(s, 'm', 'Q', u->article, JOB_MAIL);
-    else if (wani_equal(word, "r") && !*arg)
+    } else if (wani_equal(word, "r") && !*arg) {
         mmm_ui_mail_command(s, "next", arg);
-    else
+    } else {
         return mmm_ui_mail_command(s,
                                    wani_equal(word, "l")   ? "inbox"
                                    : wani_equal(word, "m") ? "send"
@@ -1192,6 +1195,7 @@ static int mail_service(Session *s, const WaniCommand *c) {
                                    : !strcmp(word, "K")    ? "killmail"
                                                            : word,
                                    arg);
+    }
     return 1;
 }
 
@@ -1199,16 +1203,18 @@ static int file_service(Session *s, const WaniCommand *c) {
     MmmUi *m = &wani(s)->common;
     const char *word = c->word;
     char *arg = c->argument;
-    if (wani_equal(word, "cd") && *arg == '/')
+    if (wani_equal(word, "cd") && *arg == '/') {
         return navigate(s, arg);
+    }
     if (wani_equal(word, "cd") && !strcmp(arg, "..")) {
         char parent[sizeof(m->file_path)];
         strcpy(parent, m->file_path);
         char *slash = strrchr(parent, '/');
-        if (slash)
+        if (slash) {
             *slash = 0;
-        else
+        } else {
             *parent = 0;
+        }
         mmm_file_enter(s, parent);
         return 1;
     }
@@ -1244,22 +1250,25 @@ static int service(Session *s, const WaniCommand *c) {
     if (m->screen == FILER_SCREEN) {
         return file_service(s, c);
     }
-    if (m->screen == TERM_SCREEN)
+    if (m->screen == TERM_SCREEN) {
         return mmm_ui_term_command(s, c->word, arg);
+    }
     if (m->screen == MANAGE_SCREEN) {
-        if (!s->core.admin && !s->core.sigop)
+        if (!s->core.admin && !s->core.sigop) {
             session_display_menu_or_notice(s, DISPLAY_WANI_MANAGE_DENIED, NULL);
-        else if (!mmm_ui_manage_command(s, word, arg))
+        } else if (!mmm_ui_manage_command(s, word, arg)) {
             session_display_menu_or_notice(s, DISPLAY_WANI_MANAGE_FAILED, NULL);
+        }
         return 1;
     }
     if (m->screen == GAMES_SCREEN) {
-        if (!*arg && mmm_number(word, &id))
+        if (!*arg && mmm_number(word, &id)) {
             mmm_games(s, id);
-        else if (!*word || wani_equal(word, "l"))
+        } else if (!*word || wani_equal(word, "l")) {
             mmm_games(s, 0);
-        else
+        } else {
             return 0;
+        }
         return 1;
     }
     return 0;
@@ -1277,12 +1286,13 @@ static int raw_input(Session *s, char *line) {
         int step = u->topic_step;
         uint32_t id;
         u->topic_step = 0;
-        if (step == 1)
+        if (step == 1) {
             topic_request(s, TOPIC_POST, 0, line);
-        else if (mmm_number(line, &id))
+        } else if (mmm_number(line, &id)) {
             topic_request(s, TOPIC_DELETE, id, NULL);
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (m->screen == CHAT_SCREEN) {
@@ -1290,10 +1300,11 @@ static int raw_input(Session *s, char *line) {
         return 1;
     }
     if (m->screen == TALK_SCREEN) {
-        if (!strcmp(line, "/") || !strcmp(line, "q"))
+        if (!strcmp(line, "/") || !strcmp(line, "q")) {
             home(s);
-        else
+        } else {
             mmm_conference_line(s, line);
+        }
         return 1;
     }
     return 0;
@@ -1376,8 +1387,9 @@ static int communication_command(Session *s, const WaniCommand *c) {
                                  wani_equal(word, "check") ? "sent"
                                  : *arg                    ? "read"
                                                            : "next",
-                                 arg))
+                                 arg)) {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "talk")) {
@@ -1405,10 +1417,11 @@ static int profile_command(Session *s, const WaniCommand *c) {
     const char *word = c->word;
     char *arg = c->argument;
     if (wani_equal(word, "passwd")) {
-        if (!*arg)
+        if (!*arg) {
             u->password_step = 1;
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "prof")) {
@@ -1416,16 +1429,18 @@ static int profile_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "regprof")) {
-        if (!mmm_ui_term_command(s, "set", arg))
+        if (!mmm_ui_term_command(s, "set", arg)) {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "name") || wani_equal(word, "handle")) {
         char field[90];
         if (mmm_ui_text_valid(arg, 80)) {
             snprintf(field, sizeof(field), "HANDLE %s", arg);
-            if (mmm_ui_term_command(s, "set", field))
+            if (mmm_ui_term_command(s, "set", field)) {
                 return 1;
+            }
         }
         mmm_bad_service_command(s);
         return 1;
@@ -1438,13 +1453,15 @@ static int profile_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "protocol")) {
-        if (!mmm_ui_transfer_protocol(s, arg))
+        if (!mmm_ui_transfer_protocol(s, arg)) {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "manage")) {
-        if (s->core.admin || s->core.sigop)
+        if (s->core.admin || s->core.sigop) {
             m->screen = MANAGE_SCREEN;
+        }
         wani_manage_menu(s);
         return 1;
     }
@@ -1480,10 +1497,11 @@ static int personal_command(Session *s, const WaniCommand *c) {
     }
     if (wani_equal(word, "pfile")) {
         WaniCommand option = wani_command(arg);
-        if (!strcmp(option.word, "-b"))
+        if (!strcmp(option.word, "-b")) {
             mmm_pfile_receive(s, option.argument);
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     return 0;
@@ -1494,8 +1512,9 @@ static int navigation_command(Session *s, const WaniCommand *c) {
     const char *word = c->word;
     char *arg = c->argument;
     if (wani_equal(word, "cd") && m->screen != FILER_SCREEN) {
-        if (navigate(s, arg))
+        if (navigate(s, arg)) {
             return 1;
+        }
         if (m->screen == NOTES_SCREEN && *arg) {
             board_name(s, arg, m->parent);
             return 1;
@@ -1505,16 +1524,18 @@ static int navigation_command(Session *s, const WaniCommand *c) {
     }
     if (wani_equal(word, "open") || wani_equal(word, "read") || wani_equal(word, "fastread") ||
         wani_equal(word, "fast") || wani_equal(word, "cont")) {
-        if (!start_scan(s, arg, wani_equal(word, "open")))
+        if (!start_scan(s, arg, wani_equal(word, "open"))) {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "g") || wani_equal(word, "game")) {
         uint32_t id = 0;
-        if (!*arg || mmm_number(arg, &id))
+        if (!*arg || mmm_number(arg, &id)) {
             mmm_games(s, id);
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
         return 1;
     }
     if (wani_equal(word, "system") || (wani_equal(word, "s") && m->screen == MAIN_SCREEN)) {
@@ -1527,9 +1548,9 @@ static int navigation_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "board") || (wani_equal(word, "b") && m->screen == MAIN_SCREEN)) {
-        if (*arg)
+        if (*arg) {
             board_name(s, arg, 0);
-        else {
+        } else {
             m->parent = m->depth = 0;
             mmm_ui_boards(s, 0);
         }
@@ -1553,24 +1574,27 @@ static void directory_command(Session *s, const WaniCommand *c) {
         return;
     }
     if (m->screen == NOTES_SCREEN) {
-        if (wani_equal(word, "more") && m->next)
+        if (wani_equal(word, "more") && m->next) {
             mmm_ui_boards(s, m->next);
-        else if (list)
+        } else if (list) {
             mmm_ui_boards(s, 0);
-        else if (!*arg) {
+        } else if (!*arg) {
             uint32_t row;
-            if (mmm_number(word, &row) && row <= m->row_count)
+            if (mmm_number(word, &row) && row <= m->row_count) {
                 board_id(s, m->rows[row - 1]);
-            else
+            } else {
                 board_name(s, word, m->parent);
-        } else
+            }
+        } else {
             mmm_bad_service_command(s);
+        }
         return;
     }
-    if (m->screen == MAIN_SCREEN && list)
+    if (m->screen == MAIN_SCREEN && list) {
         wani_menu(s, 1);
-    else if (!service(s, c))
+    } else if (!service(s, c)) {
         mmm_bad_service_command(s);
+    }
 }
 
 void wani_line(Session *s, char *line) {
