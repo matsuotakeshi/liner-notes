@@ -1479,6 +1479,45 @@ static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r)
 
 /* Resolve the reply first, then account for the signature. A failed send
  * must not announce delivery. An empty reply subject inherits the original. */
+/* A single read uses the message number. A scan has its own inclusive cursor,
+ * and only a scan with a message completes as a regular read. */
+static void mail_scan_pair(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t parent,
+                           uint32_t reply) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->number = parent;
+    q->cursor = UINT32_MAX;
+    q->action = 'T';
+    exchange(s, q, r, "mail-latest-reply");
+    assert(!r->feedback.failed && r->mail_action == 'T' && r->mail_id == reply);
+    assert(!r->sequence && !r->sequence_next && r->content.parent == parent);
+
+    q->action = 'f';
+    q->descending = 1;
+    exchange(s, q, r, "mail-scan-descending-clamp");
+    assert(!r->feedback.failed && r->mail_action == 'R' && r->sequence);
+    assert(r->mail_id == reply && r->sequence_next == reply - 1);
+    q->number = reply;
+    q->cursor = r->sequence_next;
+    exchange(s, q, r, "mail-scan-descending-parent");
+    assert(!r->feedback.failed && r->mail_action == 'R' && r->sequence);
+    assert(r->mail_id == parent && r->sequence_next == parent - 1);
+    assert(strstr(r->draft_body, "private body"));
+
+    q->descending = 0;
+    q->cursor = parent;
+    exchange(s, q, r, "mail-scan-ascending-parent");
+    assert(!r->feedback.failed && r->mail_id == parent && r->sequence_next == parent + 1);
+    q->cursor = r->sequence_next;
+    exchange(s, q, r, "mail-scan-ascending-reply");
+    assert(!r->feedback.failed && r->mail_id == reply && r->sequence && !r->sequence_next);
+
+    q->action = 'N';
+    exchange(s, q, r, "mail-no-unread-after-scan");
+    assert(r->feedback.failed && r->mail_action == 'N' && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->mail_id && !r->sequence && !r->content.kind && !r->draft_body[0]);
+}
+
 static void signed_mail(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t parent) {
     memset(q, 0, sizeof(*q));
     q->op = 'm';
@@ -1507,6 +1546,7 @@ static void signed_mail(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_
     assert(!r->feedback.failed && r->content.id == id && r->content.parent == parent);
     assert(!strcmp(r->content.title, "API mail") &&
            !strcmp(r->draft_body, "signed mail\r\n-- apiuser\r\n"));
+    mail_scan_pair(s, q, r, parent, id);
 }
 
 static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
