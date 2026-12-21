@@ -62,29 +62,47 @@ static unsigned profile_mode(uint32_t u, unsigned f) {
     return mode;
 }
 static Durable journal = {-1, 0, 0};
-static uint32_t pending_user, pending_field, pending_size, pending_actor;
-static char pending[CONTENT_BODY + 1];
+/* I declares the complete field size, J carries bytes and E commits it.
+ * A zero user marks an idle journal. Keep large drafts off the worker stack. */
+static struct {
+    uint32_t user;
+    uint32_t actor;
+    unsigned field;
+    size_t expected;
+    size_t used;
+    char text[CONTENT_BODY + 1];
+} pending;
 static uint32_t edit_actor;
+
+static int apply_fragment(const DurableRow *row) {
+    if (row->target != pending.user || row->actor != pending.actor) {
+        return 0;
+    }
+    size_t add = strlen(row->text);
+    if (row->kind == 'J') {
+        if (!add || add > pending.expected - pending.used) {
+            return 0;
+        }
+        memcpy(pending.text + pending.used, row->text, add + 1);
+        pending.used += add;
+        return 1;
+    }
+    if (row->kind != 'E' || add || pending.used != pending.expected ||
+        !profile_text_valid(pending.field, pending.text)) {
+        return 0;
+    }
+    profile_db_set(pending.user, pending.field, pending.text, 0);
+    pending.user = 0;
+    return 1;
+}
 
 static int apply(void *unused, const DurableRow *r) {
     (void)unused;
-    if (!members_name(r->target) || !members_name(r->actor))
+    if (!members_name(r->target) || !members_name(r->actor)) {
         return 0;
-    if (pending_user) {
-        if (r->target != pending_user || r->actor != pending_actor)
-            return 0;
-        size_t n = strlen(pending), add = strlen(r->text);
-        if (r->kind == 'J' && add && n + add <= pending_size) {
-            memcpy(pending + n, r->text, add + 1);
-            return 1;
-        }
-        if (r->kind != 'E' || add || n != pending_size ||
-            !profile_text_valid(pending_field, pending)) {
-            return 0;
-        }
-        profile_db_set(pending_user, pending_field, pending, 0);
-        pending_user = 0;
-        return 1;
+    }
+    if (pending.user) {
+        return apply_fragment(r);
     }
     unsigned f, x;
     int n = 0;
@@ -104,11 +122,12 @@ static int apply(void *unused, const DurableRow *r) {
     if (r->kind != 'I' || f > PROFILE_BUFFER || x > CONTENT_BODY) {
         return 0;
     }
-    pending_user = r->target;
-    pending_actor = r->actor;
-    pending_field = f;
-    pending_size = x;
-    pending[0] = 0;
+    pending.user = r->target;
+    pending.actor = r->actor;
+    pending.field = f;
+    pending.expected = x;
+    pending.used = 0;
+    pending.text[0] = 0;
     return 1;
 }
 void profile_store_close(void) {
@@ -118,7 +137,7 @@ void profile_store_close(void) {
         sqlite3_free(profile_texts[i]);
         profile_texts[i] = NULL;
     }
-    pending_user = 0;
+    pending.user = 0;
 }
 
 int profile_store_open(const char *base) {
@@ -138,7 +157,7 @@ int profile_store_open(const char *base) {
     db_exec(
         &profiles_db,
         "DROP TABLE IF EXISTS fields;CREATE TABLE fields(u INTEGER,f INTEGER,value TEXT,mode INTEGER,PRIMARY KEY(u,f)) WITHOUT ROWID;");
-    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending_user &&
+    return dj_open(&journal, path, "LNPROF01", apply, NULL) && !pending.user &&
            (!members_profile_marker(0) || journal.sequence);
 }
 int profile_store_broken(void) {
@@ -159,9 +178,11 @@ const char *profile_visible(uint32_t u, uint32_t viewer, unsigned f, char scratc
     const char *text = profile_value(u, f);
     if (u == viewer || moderation_admin(viewer))
         return text;
-    if (!profile_mode(u, f))
+    unsigned mode = profile_mode(u, f);
+    if (!mode) {
         return "";
-    if (f == PROFILE_FIELD_BIRTHDAY && profile_mode(u, f) == 2 && strlen(text) == 10) {
+    }
+    if (f == PROFILE_FIELD_BIRTHDAY && mode == 2 && strlen(text) == 10) {
         memcpy(scratch, text + 5, 6);
         return scratch;
     }
