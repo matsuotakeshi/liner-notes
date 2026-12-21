@@ -259,66 +259,73 @@ static void receive_setting(Session *s, char *arg) {
     mmm_submit(s, q, JOB_CHAT);
 }
 
-static void call_input(Session *s, ErikaCommand c, char *line) {
-    ErikaUi *u = erika_state(s);
-    if (u->prompt == ERIKA_TELEGRAM) {
-        if (*line && !chat_text_valid(line)) {
-            mmm_bad_service_command(s);
-            return;
+/* Use the generation from the displayed list, even if the line has since been reused. */
+static const ChatPresenceRow *telegram_peer(const Session *s, ErikaCommand command) {
+    const char *digits = command.key[0] == '#' ? command.key + 1 : command.key;
+    if (!*digits || *command.argument || digits[strspn(digits, "0123456789")]) {
+        return NULL;
+    }
+    errno = 0;
+    unsigned long id = strtoul(digits, NULL, 10);
+    if (errno || id == s->core.id) {
+        return NULL;
+    }
+    const ChatPresence *list = &erika_view(s)->connections;
+    for (unsigned i = 0; i < list->count; i++) {
+        const ChatPresenceRow *row = &list->rows[i];
+        if (row->connection == id && row->accepts_telegram) {
+            return row;
         }
-        u->prompt = ERIKA_CALL_SCREEN;
-        if (*line)
-            mmm_chat_submit(s, 'D', u->peer, u->peer_generation, line);
-        u->peer = 0;
-        u->peer_generation = 0;
-    } else if (u->prompt == ERIKA_CHAT_PICK) {
-        if (!*c.key)
-            u->prompt = ERIKA_CALL_SCREEN;
-        else if (key(c, "0") && !*c.argument) {
-            u->prompt = ERIKA_IDLE;
-            mmm_chat_request(s, 'J', 0, "");
-        } else
-            mmm_bad_service_command(s);
-    } else if ((key(c, ".") || key(c, "/")) && !*c.argument) {
+    }
+    return NULL;
+}
+
+static void telegram_input(Session *s, const char *line) {
+    ErikaUi *u = erika_state(s);
+    if (*line && !chat_text_valid(line)) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    u->prompt = ERIKA_CALL_SCREEN;
+    if (*line) {
+        mmm_chat_submit(s, 'D', u->peer, u->peer_generation, line);
+    }
+    u->peer = 0;
+    u->peer_generation = 0;
+}
+
+static void call_input(Session *s, ErikaCommand c) {
+    ErikaUi *u = erika_state(s);
+    if ((key(c, ".") || key(c, "/")) && !*c.argument) {
         u->prompt = ERIKA_IDLE;
         u->shared.screen = key(c, ".") ? u->call_return : MAIN_SCREEN;
         erika_menu(s, 0);
-    } else if (!*c.key || key(c, "WHO"))
+    } else if (!*c.key || key(c, "WHO") || (key(c, "P") && !*c.argument)) {
         connections(s);
-    else if (key(c, "H") || key(c, "?") || key(c, "HELP"))
+    } else if (key(c, "H") || key(c, "?") || key(c, "HELP")) {
         erika_help(s, NULL);
-    else if (key(c, "X") && !*c.argument) {
+    } else if (key(c, "X") && !*c.argument) {
         u->prompt = ERIKA_CHAT_PICK;
         erika_menu(s, 1);
     } else if (key(c, "P")) {
-        if (*c.argument) {
-            if (chat_memo(s->core.id, c.argument))
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_PROFILE_CHANGED, NULL);
-            else
-                mmm_bad_service_command(s);
-        } else
-            connections(s);
-    } else if (key(c, "S"))
-        receive_setting(s, c.argument);
-    else if ((key(c, "A") || key(c, "B")) && !*c.argument)
-        save_flags(s, ERIKA_BELL, key(c, "B"));
-    else {
-        const char *digits = c.key[0] == '#' ? c.key + 1 : c.key;
-        if (*digits && !*c.argument && digits[strspn(digits, "0123456789")] == 0) {
-            errno = 0;
-            unsigned long id = strtoul(digits, NULL, 10);
-            if (!errno && id != s->core.id)
-                for (unsigned i = 0; i < u->connections.count; i++) {
-                    const ChatPresenceRow *row = &u->connections.rows[i];
-                    if (row->connection == id && row->accepts_telegram) {
-                        u->peer = id;
-                        u->peer_generation = row->generation;
-                        u->prompt = ERIKA_TELEGRAM;
-                        return;
-                    }
-                }
+        if (chat_memo(s->core.id, c.argument)) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_PROFILE_CHANGED, NULL);
+        } else {
+            mmm_bad_service_command(s);
         }
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_CALL_REFRESH, NULL);
+    } else if (key(c, "S")) {
+        receive_setting(s, c.argument);
+    } else if ((key(c, "A") || key(c, "B")) && !*c.argument) {
+        save_flags(s, ERIKA_BELL, key(c, "B"));
+    } else {
+        const ChatPresenceRow *peer = telegram_peer(s, c);
+        if (!peer) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_CALL_REFRESH, NULL);
+            return;
+        }
+        u->peer = peer->connection;
+        u->peer_generation = peer->generation;
+        u->prompt = ERIKA_TELEGRAM;
     }
 }
 
@@ -465,34 +472,61 @@ static int settings(Session *s, ErikaCommand c) {
     return 1;
 }
 
-static int confirm(Session *s, ErikaCommand c, char *line) {
+static void submit_deletion(Session *s, ErikaPrompt prompt, uint32_t target) {
+    if (prompt == ERIKA_DELETE_MAIL) {
+        mmm_simple_operation(s, 'm', 'D', target, JOB_MAIL);
+    } else if (prompt == ERIKA_DELETE_FILE) {
+        mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, target, JOB_FILES);
+    } else if (prompt == ERIKA_DELETE_ARTICLE) {
+        OperationRequest *q = mmm_request(s, 'Z');
+        if (q) {
+            q->action = 1;
+            q->number = target;
+            q->cursor = 1;
+            mmm_submit(s, q, JOB_NOTE_CHANGE);
+        }
+    }
+}
+
+/* A prompt consumes the whole line, including cancellation and invalid replies. */
+static int prompt_input(Session *s, ErikaCommand c, char *line) {
     ErikaUi *u = erika_state(s);
     ErikaPrompt prompt = u->prompt;
-    if (prompt == ERIKA_MAIL_TO) {
+    switch (prompt) {
+    case ERIKA_MAIL_TO:
         u->prompt = ERIKA_IDLE;
-        if (*c.key && !key(c, "/CANCEL") && !send_mail(s, line))
+        if (*c.key && !key(c, "/CANCEL") && !send_mail(s, line)) {
             mmm_bad_service_command(s);
-    } else if (prompt == ERIKA_DELETE_ARTICLE || prompt == ERIKA_DELETE_MAIL ||
-               prompt == ERIKA_DELETE_FILE) {
+        }
+        break;
+    case ERIKA_DELETE_ARTICLE:
+    case ERIKA_DELETE_MAIL:
+    case ERIKA_DELETE_FILE:
         u->prompt = ERIKA_IDLE;
         if (key(c, "Y") && !*c.argument) {
-            if (prompt == ERIKA_DELETE_MAIL)
-                mmm_simple_operation(s, 'm', 'D', u->target, JOB_MAIL);
-            else if (prompt == ERIKA_DELETE_FILE)
-                mmm_simple_operation(s, 'Y', VAULT_CMD_DELETE, u->target, JOB_FILES);
-            else {
-                OperationRequest *q = mmm_request(s, 'Z');
-                if (q) {
-                    q->action = 1;
-                    q->number = u->target;
-                    q->cursor = 1;
-                    mmm_submit(s, q, JOB_NOTE_CHANGE);
-                }
-            }
+            submit_deletion(s, prompt, u->target);
         }
         u->target = 0;
-    } else
+        break;
+    case ERIKA_TELEGRAM:
+        telegram_input(s, line);
+        break;
+    case ERIKA_CHAT_PICK:
+        if (!*c.key) {
+            u->prompt = ERIKA_CALL_SCREEN;
+        } else if (key(c, "0") && !*c.argument) {
+            u->prompt = ERIKA_IDLE;
+            mmm_chat_request(s, 'J', 0, "");
+        } else {
+            mmm_bad_service_command(s);
+        }
+        break;
+    case ERIKA_CALL_SCREEN:
+        call_input(s, c);
+        break;
+    default:
         return 0;
+    }
     return 1;
 }
 
@@ -573,11 +607,7 @@ void erika_line(Session *s, char *line) {
             mmm_bad_service_command(s);
         return;
     }
-    if (erika_bookmark_line(s, c) || confirm(s, c, line))
-        return;
-    if (u->prompt == ERIKA_CALL_SCREEN || u->prompt == ERIKA_TELEGRAM ||
-        u->prompt == ERIKA_CHAT_PICK) {
-        call_input(s, c, line);
+    if (erika_bookmark_line(s, c) || prompt_input(s, c, line)) {
         return;
     }
     if (m->screen == CHAT_SCREEN) {
