@@ -174,8 +174,8 @@ typedef enum { SCAN_FLAT, SCAN_NOTES, SCAN_RULE } ScanSource;
  * @brief Skip newly inaccessible targets on read. Explicit saves must report denials instead.
  * @note Only rule expansion retains the requested ID and mode. Flat profiles need no labels.
  */
-static ArticleOutcome append_scan_board(const ArticleActor *actor, uint32_t board, ScanSource source,
-                                        MmmScanMode mode, MmmScanList *out) {
+static ArticleOutcome append_scan_board(const ArticleActor *actor, uint32_t board,
+                                        ScanSource source, MmmScanMode mode, MmmScanList *out) {
     ArticleBoardEntry entry;
     ArticleOutcome result = enter_scan_board(actor, board, &entry);
     if (result == ARTICLE_BOARD_DENIED) {
