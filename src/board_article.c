@@ -217,31 +217,51 @@ static void list_article_news(const BoardRequest *q, BoardResult *r) {
     board_reply_articles(r, &page, q, BOARD_PAGE_NEWS);
 }
 
+/* FIND and SCAN borrow the same filter for one synchronous Core call. */
+static ArticleFilter article_filter(const BoardRequest *q) {
+    return (ArticleFilter){.board = q->board,
+                           .scope = (ArticleScope)q->scope,
+                           .author = q->username,
+                           .query = q->title};
+}
+
 static void find_articles(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = article_actor(q);
-    ArticleFilter filter = {q->board, (ArticleScope)q->scope, q->username, q->title};
+    ArticleFilter filter = article_filter(q);
     ArticlePage page;
-    ArticleScan scan;
-    ArticleOutcome result = q->action == EXTRA_SCAN
-                                ? article_scan(&actor, &filter, q->cursor, q->descending, &scan)
-                                : article_find(&actor, &filter, q->cursor, &page);
-    if (result != ARTICLE_OK) {
-        article_query_error(r, result, "ERR find syntax\r\n");
-        return;
-    }
-    if (q->action == EXTRA_SCAN) {
-        r->sequence = 1;
-        if (scan.article.id) {
-            display_article(q, scan.article.id, r, 0);
-            r->board = scan.article.board;
-            r->direct = 1;
-            r->sequence_next = scan.next;
-            return;
-        }
-        strcpy(r->text, "SCAN END\r\n");
+    ArticleOutcome status = article_find(&actor, &filter, q->cursor, &page);
+    if (status != ARTICLE_OK) {
+        article_query_error(r, status, "ERR find syntax\r\n");
         return;
     }
     board_reply_articles(r, &page, q, BOARD_PAGE_FIND);
+}
+
+/* The destination is known before the body is fetched. Preserve that
+ * routing even if the second Core lookup fails, without selecting an ID. */
+static void display_direct_article(const BoardRequest *q, BoardResult *r, uint32_t board,
+                                   uint32_t id) {
+    display_article(q, id, r, 0);
+    r->board = board;
+    r->direct = 1;
+}
+
+static void scan_article(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = article_actor(q);
+    ArticleFilter filter = article_filter(q);
+    ArticleScan scan;
+    ArticleOutcome status = article_scan(&actor, &filter, q->cursor, q->descending, &scan);
+    if (status != ARTICLE_OK) {
+        article_query_error(r, status, "ERR find syntax\r\n");
+        return;
+    }
+    r->sequence = 1;
+    if (!scan.article.id) {
+        strcpy(r->text, "SCAN END\r\n");
+        return;
+    }
+    display_direct_article(q, r, scan.article.board, scan.article.id);
+    r->sequence_next = scan.next;
 }
 
 static void read_direct_article(const BoardRequest *q, BoardResult *r) {
@@ -251,9 +271,7 @@ static void read_direct_article(const BoardRequest *q, BoardResult *r) {
         board_fail(r, "ERR no article\r\n");
         return;
     }
-    display_article(q, q->number, r, 0);
-    r->board = item.board;
-    r->direct = 1;
+    display_direct_article(q, r, item.board, q->number);
 }
 
 static void show_board_info(const BoardRequest *q, BoardResult *r) {
@@ -277,8 +295,10 @@ int board_article_extra(const BoardRequest *q, BoardResult *r) {
         change_article(q, r);
         return 1;
     case EXTRA_FIND:
-    case EXTRA_SCAN:
         find_articles(q, r);
+        return 1;
+    case EXTRA_SCAN:
+        scan_article(q, r);
         return 1;
     case EXTRA_DIRECT:
         read_direct_article(q, r);
