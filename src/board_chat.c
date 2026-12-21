@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_chat.h"
 #include "board_request.h"
+#include "chat_preference_protocol.h"
 #include "identity_legacy.h"
 #include "member_core.h"
 #include "members.h"
@@ -28,37 +29,20 @@ static void kick_chat_member(const MemberActor *actor, const char *login, BoardR
 
 /* Only P carries slash commands. Ordinary messages query the current
  * preferences even when the message body looks like a command. */
-static int decode_preference(const BoardRequest *q, ChatPreferenceAction *action,
-                             const char **login) {
-    *action = CHAT_PREF_QUERY;
-    *login = NULL;
-    if (q->action == 'p') {
-        if (q->number > CHAT_PREF_UNMUTE) {
-            return 0;
-        }
-        *action = (ChatPreferenceAction)q->number;
-        if (*action == CHAT_PREF_MUTE || *action == CHAT_PREF_UNMUTE) {
-            *login = q->body;
-        }
+static int decode_preference(const BoardRequest *q, ChatPreferenceCommand *command) {
+    if (q->action == 'P') {
+        return chat_preference_parse(q->body, command);
+    }
+    *command = (ChatPreferenceCommand){.action = CHAT_PREF_QUERY};
+    if (q->action != 'p') {
         return 1;
     }
-    if (q->action != 'P' || !strcmp(q->body, "/MUTES")) {
-        return 1;
-    }
-    static const char mute[] = "/MUTE ";
-    static const char unmute[] = "/UNMUTE ";
-    if (!strcmp(q->body, "/TALK ON")) {
-        *action = CHAT_PREF_RECEIVE_ON;
-    } else if (!strcmp(q->body, "/TALK OFF")) {
-        *action = CHAT_PREF_RECEIVE_OFF;
-    } else if (!strncmp(q->body, mute, sizeof(mute) - 1)) {
-        *action = CHAT_PREF_MUTE;
-        *login = q->body + sizeof(mute) - 1;
-    } else if (!strncmp(q->body, unmute, sizeof(unmute) - 1)) {
-        *action = CHAT_PREF_UNMUTE;
-        *login = q->body + sizeof(unmute) - 1;
-    } else {
+    if (q->number > CHAT_PREF_UNMUTE) {
         return 0;
+    }
+    command->action = (ChatPreferenceAction)q->number;
+    if (command->action == CHAT_PREF_MUTE || command->action == CHAT_PREF_UNMUTE) {
+        command->login = q->body;
     }
     return 1;
 }
@@ -88,9 +72,8 @@ void board_chat_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
 
-    ChatPreferenceAction action;
-    const char *login;
-    if (!decode_preference(q, &action, &login)) {
+    ChatPreferenceCommand command;
+    if (!decode_preference(q, &command)) {
         if (q->action == 'p') {
             board_fail(r, "ERR command\r\n");
         } else {
@@ -100,7 +83,7 @@ void board_chat_execute(const BoardRequest *q, BoardResult *r) {
     }
 
     MemberOutcome result =
-        member_core_chat_preferences(&actor, action, login, &r->chat_preferences);
+        member_core_chat_preferences(&actor, command.action, command.login, &r->chat_preferences);
     if (result == MEMBER_CORE_OK) {
         fill_chat_result(q, r);
     } else if (result == MEMBER_CORE_INVALID && q->action != 'p') {

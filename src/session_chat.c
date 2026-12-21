@@ -14,6 +14,7 @@
 #include "session_display.h"
 #include "menu.h"
 #include "chat.h"
+#include "chat_preference_protocol.h"
 #include "date_filter.h"
 #include <stdio.h>
 #include <string.h>
@@ -705,8 +706,7 @@ void session_impl_chat_input(Session *s, char *line) {
         chat_control(s, 'C', "SYSOP", CHAT_NO_REPROMPT);
     } else if (!strncmp(line, "/KICK ", 6)) {
         chat_control(s, 'K', line + 6, CHAT_REPROMPT);
-    } else if (!strcmp(line, "/TALK ON") || !strcmp(line, "/TALK OFF") || !strcmp(line, "/MUTES") ||
-               !strncmp(line, "/MUTE ", 6) || !strncmp(line, "/UNMUTE ", 8)) {
+    } else if (chat_preference_parse(line, NULL)) {
         chat_control(s, 'P', line, CHAT_REPROMPT);
     } else if (chat_exit_command(s, line) || talk_command(s, line)) {
         return;

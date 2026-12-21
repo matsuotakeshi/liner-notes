@@ -242,6 +242,7 @@ clean:
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-board-management test-board-management.exe
+	rm -f test-chat-preference-protocol test-chat-preference-protocol.exe
 	rm -f test-board-vault test-board-vault.exe
 	rm -f test-vault-queue test-vault-queue.exe
 	rm -f test-link-adapter test-link-adapter.exe
@@ -628,6 +629,13 @@ test-door-core: tests/test_door_core.c src/door_core.c src/door_config.c src/doo
 check: test-door-core
 
 # Explicit chat contexts and injectable public-log persistence.
+runtime test-adapters: src/chat_preference_protocol.h src/chat_preferences.h
+.PHONY: test-chat-preference-protocol
+test-chat-preference-protocol: tests/test_chat_preference_protocol.c src/chat_preference_protocol.h src/chat_preferences.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_chat_preference_protocol.c -o test-chat-preference-protocol
+	./test-chat-preference-protocol
+check: test-chat-preference-protocol
+
 runtime test-adapters test-chat: src/chat_core.h src/chat_types.h
 .PHONY: test-chat-core
 test-chat-core: tests/test_chat_core.c src/chat_core.c src/chat_core.h src/chat_types.h src/chat_preferences.h src/app_limits.h
