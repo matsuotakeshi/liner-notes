@@ -193,6 +193,41 @@ static void password_cancellation(void) {
     free(e);
 }
 
+static void adapter_switch_readiness(void) {
+    static Session s;
+    WwivUi *w = calloc(1, sizeof(*w));
+    assert(w);
+    s.ui_binding.active = session_ui_wwiv();
+    s.ui_binding.state = w;
+    w->common.screen = MAIN_SCREEN;
+    assert(s.ui_binding.active->can_leave(&s));
+    w->question = WWIV_FILE_ID;
+    assert(!s.ui_binding.active->can_leave(&s));
+    w->question = WWIV_NO_QUESTION;
+    w->common.screen = MAIL_SCREEN;
+    assert(!s.ui_binding.active->can_leave(&s));
+    w->common.screen = MAIN_SCREEN;
+    w->common.application.step = 1;
+    assert(!s.ui_binding.active->can_leave(&s));
+    s.ui_binding.state = NULL;
+    free(w);
+
+    ErikaUi *e = calloc(1, sizeof(*e));
+    assert(e);
+    s.ui_binding.active = session_ui_erika_k();
+    s.ui_binding.state = e;
+    e->shared.screen = MAIN_SCREEN;
+    e->restore_settings = 1;
+    assert(!s.ui_binding.active->can_leave(&s));
+    e->restore_settings = 0;
+    e->advance = 1;
+    assert(!s.ui_binding.active->can_leave(&s));
+    e->advance = 0;
+    assert(s.ui_binding.active->can_leave(&s));
+    s.ui_binding.state = NULL;
+    free(e);
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -210,6 +245,7 @@ int main(int argc, char **argv) {
     assert(argc == 1);
     numeric_arguments();
     password_cancellation();
+    adapter_switch_readiness();
     service_prompts();
     native_menu_panels();
     hourly_templates();
