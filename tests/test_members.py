@@ -15,6 +15,22 @@ from test_notes import page, navigate
 PASSWORD = 'test-only-secret-8721'
 
 
+def assert_password_record(row, subject, *, actor=None):
+    """Check the member journal metadata without printing credential material."""
+    assert len(row) == 128
+    assert row[:1] == (b'P' if actor is None else b'Q')
+    assert not any(row[1:4])
+    assert int.from_bytes(row[4:8], 'little') == subject
+    if actor is None:
+        assert not any(row[8:40])
+    else:
+        assert int.from_bytes(row[8:12], 'little') == actor
+        assert int.from_bytes(row[12:20], 'little') > 0
+        assert not any(row[20:40])
+    assert int.from_bytes(row[88:92], 'little') == 600000
+    assert not any(row[92:124])
+
+
 def auth(c, name, create=False, password=PASSWORD):
     c.sock.settimeout(test_wait_timeout('LINER_TEST_AUTH_TIMEOUT', 10))
     command = f'{"REGISTER" if create else "LOGIN"} {name}\n'.encode()

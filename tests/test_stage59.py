@@ -3,7 +3,7 @@
 import hashlib, importlib.util, json, os, pathlib, shutil, subprocess, sys, tempfile, time
 from test_board import Server, post, read
 from test_runtime import Client
-from test_members import auth, PASSWORD
+from test_members import assert_password_record, auth, PASSWORD
 from test_stage58 import cmd, rows, stats, counts, receive
 from test_telnet import Client as Telnet
 
@@ -133,6 +133,7 @@ def run(binary, ctl):
             time.sleep(1.05)
             assert cmd(a, 'RESETPASS 3') == b'NEW PASSWORD'
             assert cmd(a, NEW) == b'CONFIRM PASSWORD'
+            reset_offset = members.stat().st_size
             assert cmd(a, NEW) == b'PASSWORD RESET 3'
             closed(c)
             c.close()
@@ -150,7 +151,9 @@ def run(binary, ctl):
             for x in (a, b, c, d):
                 x.close()
             s.close()
-        assert NEW.encode() not in members.read_bytes()
+        journal = members.read_bytes()
+        assert NEW.encode() not in journal
+        assert_password_record(journal[reset_offset : reset_offset + 128], 3, actor=1)
         s = Server(binary, board, **options)
         b, c = Client(s.port), Client(s.port)
         try:
