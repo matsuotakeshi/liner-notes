@@ -6,6 +6,7 @@
 #include "record_bytes.h"
 #include "vault_policy.h"
 #include <openssl/evp.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { PAYLOAD_BYTES = 608, CHECKSUM_BYTES = 32 };
@@ -109,4 +110,87 @@ int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEv
     }
     vault_record_event(canonical, event);
     return !memcmp(canonical, row, PAYLOAD_BYTES);
+}
+
+_Static_assert(VAULT_GUIDE_LIVE_BYTES + 1 <= sizeof(((VaultEvent *)0)->after), "guide payload");
+_Static_assert(VAULT_GUIDE_COPY_BYTES <= VAULT_GUIDE_LIVE_BYTES, "guide copy buffer");
+
+int vault_guide_valid(const char *s) {
+    size_t n = strlen(s);
+    if (n > VAULT_GUIDE_BYTES)
+        return 0;
+    char copy[VAULT_GUIDE_BYTES + 1];
+    memcpy(copy, s, n + 1);
+    for (size_t i = 0; i < n; i++)
+        if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t')
+            copy[i] = ' ';
+    return vault_text_valid(copy, VAULT_GUIDE_BYTES, 1);
+}
+
+static int guide_begin(VaultGuideReader *reader, const VaultEvent *event) {
+    char *end;
+    unsigned long size = strtoul(event->after, &end, 10);
+    if (reader->board || !event->file || !*event->after || *end || size > VAULT_GUIDE_BYTES) {
+        return 0;
+    }
+    reader->board = event->file;
+    reader->expected = (size_t)size;
+    reader->used = 0;
+    reader->body[0] = 0;
+    strcpy(reader->actor, event->actor);
+    return 1;
+}
+
+static int guide_append(VaultGuideReader *reader, const char *value) {
+    size_t n = strlen(value);
+    if (!n || n > reader->expected - reader->used) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)value[i];
+        if ((c < 32 && !strchr("\r\n\t", c)) || c == 127) {
+            return 0;
+        }
+    }
+    memcpy(reader->body + reader->used, value, n + 1);
+    reader->used += n;
+    return 1;
+}
+
+int vault_guide_read(VaultGuideReader *reader, const VaultEvent *event,
+                     char output[VAULT_GUIDE_BYTES + 1]) {
+    if (event->action == 'i') {
+        return guide_begin(reader, event);
+    }
+    if (!reader->board || event->file != reader->board || strcmp(reader->actor, event->actor)) {
+        return 0;
+    }
+    if (event->action == 'j') {
+        return guide_append(reader, event->after);
+    }
+    if (event->action != 'k' || *event->after || reader->used != reader->expected ||
+        !vault_guide_valid(reader->body)) {
+        return 0;
+    }
+    memcpy(output, reader->body, reader->used + 1);
+    reader->board = 0;
+    return 1;
+}
+
+/** Preserve the two historical fragment boundaries. Live edits avoid splitting
+ * a UTF-8 character. Offline copies use fixed 236-byte fragments, validated
+ * together on replay. The input is a previously validated complete guide.
+ */
+size_t vault_guide_fragment(const char *value, size_t remaining, VaultGuideFormat format) {
+    if (format == VAULT_GUIDE_SNAPSHOT) {
+        return remaining > VAULT_GUIDE_COPY_BYTES ? VAULT_GUIDE_COPY_BYTES : remaining;
+    }
+    if (remaining <= VAULT_GUIDE_LIVE_BYTES) {
+        return remaining;
+    }
+    size_t size = VAULT_GUIDE_LIVE_BYTES;
+    while (size && ((unsigned char)value[size] & 0xc0) == 0x80) {
+        size--;
+    }
+    return size;
 }

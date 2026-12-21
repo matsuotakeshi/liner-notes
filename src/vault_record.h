@@ -33,4 +33,28 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
  */
 int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                             uint32_t limit);
+/** Multipart i/j/k records. Only the joined text must be valid UTF-8. */
+enum {
+    VAULT_GUIDE_BYTES = 8192,
+    VAULT_GUIDE_LIVE_BYTES = 240,
+    VAULT_GUIDE_COPY_BYTES = 236
+};
+typedef enum { VAULT_GUIDE_LIVE, VAULT_GUIDE_SNAPSHOT } VaultGuideFormat;
+
+/** Initially zeroed. A nonzero board requires continuation or commit before EOF. */
+typedef struct {
+    uint32_t board;
+    size_t expected, used;
+    char body[VAULT_GUIDE_BYTES + 1], actor[80];
+} VaultGuideReader;
+
+/** Validate a complete NUL-terminated guide, including embedded tabs and line breaks. */
+int vault_guide_valid(const char *text);
+
+/** Consume a decoded guide event for a checked board. Update output only at commit. */
+int vault_guide_read(VaultGuideReader *reader, const VaultEvent *event,
+                     char output[VAULT_GUIDE_BYTES + 1]);
+
+/** Next record size for a nonempty suffix of an already validated guide. */
+size_t vault_guide_fragment(const char *value, size_t remaining, VaultGuideFormat format);
 #endif

@@ -50,12 +50,13 @@
 typedef struct {
     VaultPolicy policy;
     char display[81];
-    char info[8193];
+    char info[VAULT_GUIDE_BYTES + 1];
     char sigop[80];
     char password[98];
     uint32_t revision;
     unsigned menu, order, keep;
 } FileBoard;
+_Static_assert(sizeof(((VaultBoard *)0)->info) == VAULT_GUIDE_BYTES + 1, "board guide size");
 typedef struct {
     VaultEntry entry, upload;
     unsigned char state, hidden, deleted;
@@ -66,8 +67,7 @@ struct Vault {
     uint32_t last;
     FileBoard boards[FILE_BOARDS];
     unsigned board_count;
-    unsigned info_pending, info_length;
-    char info_body[8193], info_actor[80];
+    VaultGuideReader guide;
     int (*guard)(void *);
     void *guard_context;
     int64_t loaded;
@@ -163,17 +163,6 @@ static int root_ok(const char *p) {
     struct stat st;
     return !lstat(p, &st) && S_ISDIR(st.st_mode);
 #endif
-}
-static int guide_ok(const char *s) {
-    size_t n = strlen(s);
-    if (n > 8192)
-        return 0;
-    char copy[8193];
-    memcpy(copy, s, n + 1);
-    for (size_t i = 0; i < n; i++)
-        if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t')
-            copy[i] = ' ';
-    return vault_text_valid(copy, 8192, 1);
 }
 static int allowed(const Principal *p, unsigned cap) {
     return p && vault_text_valid(p->subject, 79, 0) && (p->capabilities & cap) == cap;
@@ -383,46 +372,6 @@ static int apply_board_policy(Vault *v, const char *text) {
     return 1;
 }
 
-/** A guide becomes visible only on k after matching the board, actor and byte count. */
-static int apply_guide(Vault *v, const VaultEvent *event) {
-    if (event->action == 'i') {
-        char *end;
-        unsigned long size = strtoul(event->after, &end, 10);
-        if (!*event->after || *end || size > 8192) {
-            return 0;
-        }
-        v->info_pending = event->file;
-        v->info_length = (unsigned)size;
-        v->info_body[0] = 0;
-        strcpy(v->info_actor, event->actor);
-        return 1;
-    }
-    if (event->file != v->info_pending || strcmp(v->info_actor, event->actor)) {
-        return 0;
-    }
-    size_t length = strlen(v->info_body);
-    size_t n = strlen(event->after);
-    if (event->action == 'k') {
-        if (n || length != v->info_length || !guide_ok(v->info_body)) {
-            return 0;
-        }
-        strcpy(v->boards[event->file - 1].info, v->info_body);
-        v->info_pending = 0;
-        return 1;
-    }
-    if (!n || length + n > v->info_length) {
-        return 0;
-    }
-    for (size_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)event->after[i];
-        if ((c < 32 && !strchr("\r\n\t", c)) || c == 127) {
-            return 0;
-        }
-    }
-    memcpy(v->info_body + length, event->after, n + 1);
-    return 1;
-}
-
 static int apply_board_event(Vault *v, const VaultEvent *event) {
     FileBoard *board = &v->boards[event->file - 1];
     const char *value = event->after;
@@ -451,7 +400,7 @@ static int apply_board_event(Vault *v, const VaultEvent *event) {
     case 'i':
     case 'j':
     case 'k':
-        return apply_guide(v, event);
+        return vault_guide_read(&v->guide, event, board->info);
     default:
         return 0;
     }
@@ -588,7 +537,7 @@ static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES
  */
 static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     unsigned char tag = row[0];
-    if (!tag || v->event_count >= VAULT_ID_MAX || (v->info_pending && tag != 'j' && tag != 'k')) {
+    if (!tag || v->event_count >= VAULT_ID_MAX || (v->guide.board && tag != 'j' && tag != 'k')) {
         return 0;
     }
     VaultEvent event = {0};
@@ -665,7 +614,7 @@ static VaultResult begin(Vault *v, int *out) {
         }
         v->loaded += VAULT_RECORD_BYTES;
     }
-    if (v->info_pending) {
+    if (v->guide.board) {
         goto fail;
     }
     *out = fd;
@@ -1963,7 +1912,7 @@ static int vault_board_has_files(Vault *v, const char *name) {
 static int metadata_valid(char kind, const char *value) {
     switch (kind) {
     case 'i':
-        return guide_ok(value);
+        return vault_guide_valid(value);
     case 'n':
         return vault_text_valid(value, 80, 1);
     case 'o':
@@ -1977,37 +1926,17 @@ static int metadata_valid(char kind, const char *value) {
     }
 }
 
-typedef enum { GUIDE_LIVE, GUIDE_SNAPSHOT } GuideFormat;
-
-/** Preserve the two historical fragment boundaries. Live edits avoid splitting
- * a UTF-8 character. Offline copies use fixed 236-byte fragments, validated
- * together on replay. The input is a previously validated complete guide.
- */
-static size_t guide_fragment(const char *value, size_t remaining, GuideFormat format) {
-    if (format == GUIDE_SNAPSHOT) {
-        return remaining > 236 ? 236 : remaining;
-    }
-    if (remaining <= 240) {
-        return remaining;
-    }
-    size_t size = 240;
-    while (size && ((unsigned char)value[size] & 0xc0) == 0x80) {
-        size--;
-    }
-    return size;
-}
-
 /** Write the length, fragments and commit in order under one lock and timestamp.
  * The caller handles a failed partial write. No further events may follow it.
  */
 static VaultResult write_guide(Vault *v, int fd, uint32_t id, const char *actor, const char *value,
-                               uint64_t at, GuideFormat format) {
+                               uint64_t at, VaultGuideFormat format) {
     size_t length = strlen(value);
-    char text[241];
+    char text[VAULT_GUIDE_LIVE_BYTES + 1];
     snprintf(text, sizeof(text), "%zu", length);
     VaultResult r = write_event(v, fd, 'i', id, actor, text, at);
     for (size_t pos = 0; r == VAULT_OK && pos < length;) {
-        size_t size = guide_fragment(value + pos, length - pos, format);
+        size_t size = vault_guide_fragment(value + pos, length - pos, format);
         if (!size) {
             return VAULT_STORAGE;
         }
@@ -2041,15 +1970,20 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
     if (kind == 'v' && !strncmp(value, "MENU ", 5) && vault_board_has_files(v, name)) {
         return VAULT_INVALID;
     }
-    /* Conservatively reserve space for complete fragments plus length and commit. */
-    size_t needed = kind == 'i' ? 2 + (strlen(value) + 235) / 236 : 1;
+    /* Legacy quota accounting uses 236 bytes per fragment, independent of
+     * how live or snapshot records are actually split. */
+    enum { RESERVED_GUIDE_BYTES = 236 };
+    size_t needed = 1;
+    if (kind == 'i') {
+        needed = 2 + (strlen(value) + RESERVED_GUIDE_BYTES - 1) / RESERVED_GUIDE_BYTES;
+    }
     if ((uint64_t)v->event_count + v->active_uploads + needed > v->event_limit) {
         return VAULT_LIMIT;
     }
     if (kind != 'i') {
         return write_event(v, fd, kind, id, p->subject, value, timestamp());
     }
-    VaultResult r = write_guide(v, fd, id, p->subject, value, timestamp(), GUIDE_LIVE);
+    VaultResult r = write_guide(v, fd, id, p->subject, value, timestamp(), VAULT_GUIDE_LIVE);
     if (r != VAULT_OK) {
         v->broken = 1;
     }
@@ -2094,7 +2028,7 @@ static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileB
         r = write_event(copy, out, 'v', id, "snapshot", text, 0);
     }
     if (r == VAULT_OK && *board->info) {
-        r = write_guide(copy, out, id, "snapshot", board->info, 0, GUIDE_SNAPSHOT);
+        r = write_guide(copy, out, id, "snapshot", board->info, 0, VAULT_GUIDE_SNAPSHOT);
     }
     return r;
 }
