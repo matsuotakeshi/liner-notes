@@ -148,6 +148,11 @@ static void stop(int sig) {
     (void)sig;
     stopping = 1;
 }
+static void stop_transfer_helper(Connection *c) {
+    zhost_stop(c->zhost);
+    c->zhost = NULL;
+}
+
 static void drop(Connection *c) {
     if (c->fd == INVALID)
         return; /* Unused slots contain no live secrets/resources. */
@@ -176,8 +181,7 @@ static void drop(Connection *c) {
     }
     door_stop(c->door);
     c->door = NULL;
-    zhost_stop(c->zhost);
-    c->zhost = NULL;
+    stop_transfer_helper(c);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
     c->ssh = NULL;
@@ -469,6 +473,100 @@ static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
 }
+/* Discard trailing wire bytes before returning control to the terminal. */
+static void zfinish_pending(Connection *c, uint64_t now) {
+    Session *s = &c->app;
+    if (c->used) {
+        OPENSSL_cleanse(c->input, c->used);
+        c->used = 0;
+        c->zquiet = now;
+    }
+    if (now - c->zend > 2000 && now - c->zquiet < 500) {
+        drop(c);
+        return;
+    }
+    if (now - c->zquiet >= 500) {
+        c->zend = 0;
+        terminal_set_binary(&c->terminal, 0);
+        if (c->zhost) {
+            size_t size;
+            const char *payload = zhost_personal_payload(c->zhost, &size);
+            c->zresult = payload && session_personal_received(s, c->zsession, c->zuser,
+                                                              c->zepoch, payload, size);
+            stop_transfer_helper(c);
+        }
+        session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
+    }
+}
+
+static int zstart_transfer(Connection *c, uint64_t now) {
+    Session *s = &c->app;
+    if (next_zgeneration == INT_MAX) {
+        drop(c);
+        return 0;
+    }
+    c->zgeneration = next_zgeneration++;
+    c->zstarted = now;
+    c->zsession = s->core.id;
+    c->zuser = s->core.user;
+    c->zepoch = s->core.user_epoch;
+    unsigned ident = s->connection.zmodem_id;
+    const char *argument = s->connection.zmodem_text;
+    char personal[64];
+    if (zhost_personal_receive(s->connection.zmodem_receive) ||
+        s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
+        ident = (unsigned)c->zgeneration;
+        snprintf(personal, sizeof(personal), "%lu:%.5s", c->zsession, argument);
+        argument = personal;
+    }
+    c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username,
+                           argument, service_port, now, s->connection.zmodem_protocol);
+    if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
+        size_t size;
+        const char *data = session_personal_source(s, c->zsession, c->zuser, c->zepoch, &size);
+        if (!zhost_personal_source(c->zhost, data, size)) {
+            stop_transfer_helper(c);
+        }
+    }
+    if (!c->zhost) {
+        c->zresult = 0;
+        c->zid = c->zsize = 0;
+        c->zrecovery = 0;
+        c->zend = c->zquiet = now;
+        return 0;
+    }
+    return 1;
+}
+
+/* A completed personal receive keeps its helper until the quiet interval ends. */
+static int zpump_transfer(Connection *c, uint64_t now) {
+    Session *s = &c->app;
+    int done = zhost_pump(c->zhost, zbytes, c, now);
+    uint64_t bytes, total;
+    if (zhost_progress(c->zhost, &bytes, &total)) {
+        char text[192];
+        unsigned percent = total ? (unsigned)(bytes * 100 / total) : 100;
+        if (!session_notice(s, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
+                            sizeof(text)) ||
+            !zbytes(c, (const unsigned char *)text, strlen(text))) {
+            drop(c);
+            return 0;
+        }
+    }
+    if (done) {
+        zhost_receipt(c->zhost, &c->zid, &c->zsize, &c->zrecovery);
+        c->zresult = done > 0;
+        c->zend = c->zquiet = now;
+        if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
+            stop_transfer_helper(c);
+        }
+        OPENSSL_cleanse(c->input, c->used);
+        c->used = 0;
+        return 0;
+    }
+    return 1;
+}
+
 static void zadvance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!s->core.active || s->core.closing) {
@@ -482,96 +580,13 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
         return;
     }
     if (c->zend) {
-        if (c->used) {
-            OPENSSL_cleanse(c->input, c->used);
-            c->used = 0;
-            c->zquiet = now;
-        }
-        if (now - c->zend > 2000 && now - c->zquiet < 500) {
-            drop(c);
-            return;
-        }
-        if (now - c->zquiet >= 500) {
-            c->zend = 0;
-            terminal_set_binary(&c->terminal, 0);
-            if (c->zhost) {
-                size_t size;
-                const char *payload = zhost_personal_payload(c->zhost, &size);
-                c->zresult = payload && session_personal_received(s, c->zsession, c->zuser,
-                                                                  c->zepoch, payload, size);
-                zhost_stop(c->zhost);
-                c->zhost = NULL;
-            }
-            session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
-        }
+        zfinish_pending(c, now);
         return;
     }
-    if (!c->zhost) {
-        if (next_zgeneration == INT_MAX) {
-            drop(c);
-            return;
-        }
-        c->zgeneration = next_zgeneration++;
-        c->zstarted = now;
-        c->zsession = s->core.id;
-        c->zuser = s->core.user;
-        c->zepoch = s->core.user_epoch;
-        unsigned ident = s->connection.zmodem_id;
-        const char *argument = s->connection.zmodem_text;
-        char personal[64];
-        if (zhost_personal_receive(s->connection.zmodem_receive) ||
-            s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
-            ident = (unsigned)c->zgeneration;
-            snprintf(personal, sizeof(personal), "%lu:%.5s", c->zsession, argument);
-            argument = personal;
-        }
-        c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username,
-                               argument, service_port, now, s->connection.zmodem_protocol);
-        if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
-            size_t size;
-            const char *data = session_personal_source(s, c->zsession, c->zuser, c->zepoch, &size);
-            if (!zhost_personal_source(c->zhost, data, size)) {
-                zhost_stop(c->zhost);
-                c->zhost = NULL;
-            }
-        }
-        if (!c->zhost) {
-            c->zresult = 0;
-            c->zid = c->zsize = 0;
-            c->zrecovery = 0;
-            c->zend = c->zquiet = now;
-            return;
-        }
-    }
-    if (c->queued <= OUT_CAP / 2) {
-        int done = zhost_pump(c->zhost, zbytes, c, now);
-        uint64_t bytes, total;
-        if (zhost_progress(c->zhost, &bytes, &total)) {
-            char text[192];
-            unsigned percent = total ? (unsigned)(bytes * 100 / total) : 100;
-            if (!session_notice(s, SESSION_NOTICE_PROGRESS, percent, bytes, total, text,
-                                sizeof(text))) {
-                drop(c);
-                return;
-            }
-            if (!zbytes(c, (const unsigned char *)text, strlen(text))) {
-                drop(c);
-                return;
-            }
-        }
-        if (done) {
-            zhost_receipt(c->zhost, &c->zid, &c->zsize, &c->zrecovery);
-            c->zresult = done > 0;
-            c->zend = c->zquiet = now;
-            if (done < 0 || !zhost_personal_receive(s->connection.zmodem_receive)) {
-                zhost_stop(c->zhost);
-                c->zhost = NULL;
-            }
-            OPENSSL_cleanse(c->input, c->used);
-            c->used = 0;
-            return;
-        }
-    }
+    if (!c->zhost && !zstart_transfer(c, now))
+        return;
+    if (c->queued <= OUT_CAP / 2 && !zpump_transfer(c, now))
+        return;
     const char *line = zhost_request(c->zhost);
     if (line) {
         BoardRequest q = {0};
