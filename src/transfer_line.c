@@ -85,16 +85,19 @@ static int decode(const char *s, unsigned char *out, size_t max, size_t *count) 
 static size_t split_request(char *cur, char **tokens, size_t capacity) {
     size_t n = 0;
     while (*cur) {
-        if (n == capacity || *cur == ' ')
+        if (n == capacity || *cur == ' ') {
             return 0;
+        }
         tokens[n++] = cur;
         char *space = strchr(cur, ' ');
-        if (!space)
+        if (!space) {
             break;
+        }
         *space = 0;
         cur = space + 1;
-        if (!*cur)
+        if (!*cur) {
             return 0;
+        }
     }
     return n;
 }
@@ -111,59 +114,68 @@ static int parse_start(char *const *tokens, size_t n, TransferRequest *q) {
     if (n != (category ? 6u : 5u) || !number(tokens[1], VAULT_MAX_BYTES, &q->size) ||
         !hash(tokens[2], q->sha256) || !text_field(tokens[3], q->name, 100, 1) ||
         !text_field(tokens[4], q->description, 240, 0) ||
-        (category && !text_field(tokens[5], q->category, 48, 0)))
+        (category && !text_field(tokens[5], q->category, 48, 0))) {
         return 0;
+    }
     q->operation = TRANSFER_START;
     return 1;
 }
 
 static int parse_file_request(char *const *tokens, size_t n, TransferRequest *q) {
     const char *command = tokens[0];
-    if (!number(tokens[1], VAULT_ID_MAX, &q->id) || !q->id)
+    if (!number(tokens[1], VAULT_ID_MAX, &q->id) || !q->id) {
         return 0;
+    }
     if (!strcmp(command, "FILEGET") || !strcmp(command, "FILEGETBLOCK")) {
-        if (n != 3 || !number(tokens[2], VAULT_MAX_BYTES, &q->offset))
+        if (n != 3 || !number(tokens[2], VAULT_MAX_BYTES, &q->offset)) {
             return 0;
+        }
         q->operation = TRANSFER_READ;
         q->count = !strcmp(command, "FILEGETBLOCK") ? VAULT_BLOCK : VAULT_CHUNK;
     } else if (!strcmp(command, "FILEPUT") || !strcmp(command, "FILEPUTBLOCK")) {
         size_t limit = !strcmp(command, "FILEPUTBLOCK") ? VAULT_BLOCK : TRANSFER_LINE_CHUNK;
         if (n != 4 || !number(tokens[2], VAULT_MAX_BYTES, &q->offset) ||
-            !decode(tokens[3], q->bytes, limit, &q->count) || !q->count)
+            !decode(tokens[3], q->bytes, limit, &q->count) || !q->count) {
             return 0;
+        }
         q->operation = TRANSFER_WRITE;
-    } else if (n != 2)
+    } else if (n != 2) {
         return 0;
-    else if (!strcmp(command, "FILEMETA"))
+    } else if (!strcmp(command, "FILEMETA")) {
         q->operation = TRANSFER_INFO;
-    else if (!strcmp(command, "FILESTATUS"))
+    } else if (!strcmp(command, "FILESTATUS")) {
         q->operation = TRANSFER_STATUS;
-    else if (!strcmp(command, "FILEFINISH"))
+    } else if (!strcmp(command, "FILEFINISH")) {
         q->operation = TRANSFER_FINISH;
-    else if (!strcmp(command, "FILECANCEL"))
+    } else if (!strcmp(command, "FILECANCEL")) {
         q->operation = TRANSFER_CANCEL;
-    else
+    } else {
         return 0;
+    }
     return 1;
 }
 
 static int parse_request(const char *line, TransferRequest *q) {
     char copy[90001];
     char *tokens[6];
-    if (strlen(line) >= sizeof(copy))
+    if (strlen(line) >= sizeof(copy)) {
         return 0;
+    }
     strcpy(copy, line);
     size_t n = split_request(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
-    if (n < 2)
+    if (n < 2) {
         return 0;
+    }
     if (!strcmp(tokens[0], "FILECHECK")) {
-        if (n != 2 || !text_field(tokens[1], q->category, 48, 0))
+        if (n != 2 || !text_field(tokens[1], q->category, 48, 0)) {
             return 0;
+        }
         q->operation = TRANSFER_CHECK;
         return 1;
     }
-    if (!strcmp(tokens[0], "FILESTART") || !strcmp(tokens[0], "FILESTARTIN"))
+    if (!strcmp(tokens[0], "FILESTART") || !strcmp(tokens[0], "FILESTARTIN")) {
         return parse_start(tokens, n, q);
+    }
     return parse_file_request(tokens, n, q);
 }
 
@@ -174,7 +186,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
         hex(reply->entry.sha256, digest);
         snprintf(out, capacity,
                  q->operation == TRANSFER_INFO ? "FILE %u %u %s\r\nEND FILE\r\n"
-                                              : "UPLOADED %u %u %s\r\n",
+                                               : "UPLOADED %u %u %s\r\n",
                  reply->entry.id, reply->entry.size, digest);
     } else if (q->operation == TRANSFER_READ) {
         unsigned char encoded[(VAULT_BLOCK + 2) / 3 * 4 + 1];
@@ -184,41 +196,46 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
         EVP_EncodeBlock(encoded, reply->bytes, (int)reply->count);
         snprintf(out, capacity, "FILEDATA %u %u %zu %s\r\n", q->id, q->offset, reply->count,
                  reply->count ? (char *)encoded : "-");
-    } else if (q->operation == TRANSFER_START)
+    } else if (q->operation == TRANSFER_START) {
         snprintf(out, capacity, "UPLOAD %u\r\n", reply->id);
-    else if (q->operation == TRANSFER_WRITE)
+    } else if (q->operation == TRANSFER_WRITE) {
         snprintf(out, capacity, "RECEIVED %u %u\r\n", q->id, reply->received);
-    else if (q->operation == TRANSFER_STATUS) {
+    } else if (q->operation == TRANSFER_STATUS) {
         hex(reply->upload.sha256, digest);
         snprintf(out, capacity, "UPLOADSTATUS %u %s %u %u %s\r\n", q->id,
                  reply->upload.state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
                  : reply->upload.state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"
-                                                                : "CANCELLED",
+                                                                 : "CANCELLED",
                  reply->upload.received, reply->upload.size, digest);
-    } else if (q->operation == TRANSFER_CHECK)
+    } else if (q->operation == TRANSFER_CHECK) {
         snprintf(out, capacity, "FILEBOARD READY\r\n");
-    else
+    } else {
         snprintf(out, capacity, "UPLOAD CANCELLED %u\r\n", q->id);
+    }
     return VAULT_OK;
 }
 
 VaultResult transfer_line_result(TransferBackend backend, const Principal *p, const char *line,
                                  char *out, size_t capacity, uint32_t *started) {
-    if (started)
+    if (started) {
         *started = 0;
+    }
     TransferRequest q = {0};
     TransferReply reply = {0};
     VaultResult r = VAULT_INVALID;
-    if (parse_request(line, &q) && backend.execute)
+    if (parse_request(line, &q) && backend.execute) {
         r = backend.execute(backend.context, p, &q, &reply);
-    if (r == VAULT_OK)
+    }
+    if (r == VAULT_OK) {
         r = format_reply(&q, &reply, out, capacity);
+    }
     if (r != VAULT_OK) {
         snprintf(out, capacity, "%s", vault_error_line(r, VAULT_REPLY_TRANSFER));
         return r;
     }
-    if (started && q.operation == TRANSFER_START)
+    if (started && q.operation == TRANSFER_START) {
         *started = reply.id;
+    }
     return VAULT_OK;
 }
 

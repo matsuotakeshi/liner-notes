@@ -94,8 +94,9 @@ static void check_frames(const Principal *actor) {
     TransferBackend backend = {&calls, check_request};
     char out[128];
     uint32_t started = 99;
-    const char *start = "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 "
-                        "eA== aW5mbw== Y2F0";
+    const char *start =
+        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 "
+        "eA== aW5mbw== Y2F0";
     assert(transfer_line_result(backend, actor, start, out, sizeof(out), &started) == VAULT_OK);
     assert(started == 12 && !strcmp(out, "UPLOAD 12\r\n"));
     assert(transfer_line_result(backend, actor, "FILECHECK Y2F0", out, sizeof(out), &started) ==
