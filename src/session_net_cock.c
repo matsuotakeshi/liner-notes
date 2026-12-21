@@ -1234,6 +1234,25 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
     }
 }
 
+static void confirm_delete(Session *s, const char *answer) {
+    NetCockUi *u = nc(s);
+    u->input = NC_IDLE;
+    if (!same(answer, "Y")) {
+        return;
+    }
+    if (u->common.screen == MAIL_SCREEN) {
+        mmm_simple_operation(s, 'm', 'D', u->selected, JOB_MAIL);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
+    if (q) {
+        q->action = NET_WITHDRAW;
+        q->number = u->selected;
+        q->cursor = 1;
+        mmm_submit(s, q, JOB_NET_OPERATION);
+    }
+}
+
 static int finish_input(Session *s, char *line) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
@@ -1262,20 +1281,7 @@ static int finish_input(Session *s, char *line) {
         return 1;
     }
     if (u->input == NC_DELETE) {
-        u->input = NC_IDLE;
-        if (same(line, "Y")) {
-            if (m->screen == MAIL_SCREEN)
-                mmm_simple_operation(s, 'm', 'D', u->selected, JOB_MAIL);
-            else {
-                OperationRequest *q = mmm_request(s, BOARD_NET_COCK);
-                if (q) {
-                    q->action = NET_WITHDRAW;
-                    q->number = u->selected;
-                    q->cursor = 1;
-                    mmm_submit(s, q, JOB_NET_OPERATION);
-                }
-            }
-        }
+        confirm_delete(s, line);
         return 1;
     }
     if (u->input == NC_MAIL_TO) {
@@ -1298,6 +1304,137 @@ static int finish_input(Session *s, char *line) {
     return 0;
 }
 
+static void sign_in_line(Session *s, NetInput c) {
+    if (!*c.word || !strcmp(c.word, "?"))
+        net_cock_menu(s, 1);
+    else if (same(c.word, "JOIN") || same(c.word, "REGISTER"))
+        mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
+    else if (same(c.word, "LOGIN"))
+        mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
+    else if (same(c.word, "UI"))
+        mmm_ui_choose_profile(s, c.argument);
+    else if (!*c.argument)
+        mmm_ui_auth_start(s, c.word, AUTH_LOGIN);
+    else
+        invalid(s);
+}
+
+static int category_command(NetCockUi *u, NetCommand cmd) {
+    switch (cmd) {
+    case NC_UREAD:
+        u->menu = NC_USER_MENU;
+        break;
+    case NC_BREAD:
+        u->menu = NC_BOARD_MENU;
+        break;
+    case NC_MREAD:
+        u->menu = NC_MAIL_MENU;
+        break;
+    case NC_CHAT:
+        u->menu = NC_CHAT_MENU;
+        break;
+    case NC_JOIN:
+        u->menu = NC_REGISTER_MENU;
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static void menu_line(Session *s, NetInput c) {
+    NetCockUi *u = nc(s);
+    if (!strcmp(c.word, "0")) {
+        home(s);
+        return;
+    }
+    uint32_t number;
+    NetCommand cmd;
+    if (!u->mode && mmm_number(c.word, &number) && !*c.argument) {
+        cmd = net_cock_menu_command(u->menu, number, 1, s->core.admin);
+        if (u->menu == NC_MAIN_MENU && category_command(u, cmd)) {
+            net_cock_menu(s, 1);
+            return;
+        }
+    } else {
+        cmd = net_cock_command(c.word);
+    }
+    if (!*c.word) {
+        net_cock_menu(s, 1);
+    } else {
+        dispatch(s, cmd, c.argument);
+    }
+}
+
+static void filer_line(Session *s, NetInput c) {
+    if (same(c.word, "BATCH")) {
+        dispatch(s, NC_BATCH, c.argument);
+        return;
+    }
+    if (!same(c.word, "PROTOCOL")) {
+        vault_line(s, c);
+        return;
+    }
+    for (char *p = c.argument; *p; p++) {
+        if (*p >= 'A' && *p <= 'Z') {
+            *p = (char)(*p - 'A' + 'a');
+        }
+    }
+    if (!mmm_ui_transfer_protocol(s, c.argument)) {
+        invalid(s);
+    }
+}
+
+static void service_line(Session *s, NetInput c) {
+    const NetCockUi *u = nc_view(s);
+    if (u->input == NC_BOARD_SELECT || u->common.screen == NOTES_SCREEN) {
+        select_line(s, c);
+        return;
+    }
+    uint32_t number;
+    switch (u->common.screen) {
+    case OPEN_SCREEN:
+    case INDEX_SCREEN:
+        if (same(c.word, "FIND"))
+            dispatch(s, NC_FIND, c.argument);
+        else if (same(c.word, "DRAFT"))
+            dispatch(s, NC_DRAFT, c.argument);
+        else
+            read_line(s, c);
+        break;
+    case MAIL_SCREEN:
+        mail_line(s, c);
+        break;
+    case FILER_SCREEN:
+        filer_line(s, c);
+        break;
+    case MANAGE_SCREEN: {
+        if (same(c.word, "Q") || !strcmp(c.word, "0")) {
+            home(s);
+            break;
+        }
+        NetCommand cmd = net_cock_command(c.word);
+        if (cmd >= NC_BMAKE) {
+            dispatch(s, cmd, c.argument);
+        } else if (!mmm_ui_manage_command(s, c.word, c.argument)) {
+            invalid(s);
+        }
+        break;
+    }
+    case GAMES_SCREEN:
+        if (same(c.word, "Q") || !strcmp(c.word, "0"))
+            home(s);
+        else if (mmm_number(c.word, &number) && !*c.argument)
+            mmm_games(s, number);
+        else
+            invalid(s);
+        break;
+    default:
+        menu_line(s, c);
+        break;
+    }
+}
+
 void net_cock_line(Session *s, char *line) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
@@ -1316,18 +1453,7 @@ void net_cock_line(Session *s, char *line) {
     }
     NetInput c = net_cock_split(line);
     if (!s->core.user) {
-        if (!*c.word || !strcmp(c.word, "?"))
-            net_cock_menu(s, 1);
-        else if (same(c.word, "JOIN") || same(c.word, "REGISTER"))
-            mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
-        else if (same(c.word, "LOGIN"))
-            mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
-        else if (same(c.word, "UI"))
-            mmm_ui_choose_profile(s, c.argument);
-        else if (!*c.argument)
-            mmm_ui_auth_start(s, c.word, AUTH_LOGIN);
-        else
-            invalid(s);
+        sign_in_line(s, c);
         return;
     }
     if (u->in_batch) {
@@ -1353,86 +1479,7 @@ void net_cock_line(Session *s, char *line) {
         choose_board(s, c.word + 1, 0);
         return;
     }
-    if (u->input == NC_BOARD_SELECT || m->screen == NOTES_SCREEN) {
-        select_line(s, c);
-        return;
-    }
-    if (m->screen == OPEN_SCREEN || m->screen == INDEX_SCREEN) {
-        if (same(c.word, "FIND"))
-            dispatch(s, NC_FIND, c.argument);
-        else if (same(c.word, "DRAFT"))
-            dispatch(s, NC_DRAFT, c.argument);
-        else
-            read_line(s, c);
-        return;
-    }
-    if (m->screen == MAIL_SCREEN) {
-        mail_line(s, c);
-        return;
-    }
-    if (m->screen == FILER_SCREEN) {
-        if (same(c.word, "BATCH"))
-            dispatch(s, NC_BATCH, c.argument);
-        else if (same(c.word, "PROTOCOL")) {
-            for (char *p = c.argument; *p; p++)
-                if (*p >= 'A' && *p <= 'Z')
-                    *p = (char)(*p - 'A' + 'a');
-            if (!mmm_ui_transfer_protocol(s, c.argument))
-                invalid(s);
-        } else
-            vault_line(s, c);
-        return;
-    }
-    if (m->screen == MANAGE_SCREEN) {
-        if (same(c.word, "Q") || !strcmp(c.word, "0"))
-            home(s);
-        else if (net_cock_command(c.word) >= NC_BMAKE)
-            dispatch(s, net_cock_command(c.word), c.argument);
-        else if (!mmm_ui_manage_command(s, c.word, c.argument))
-            invalid(s);
-        return;
-    }
-    uint32_t number;
-    if (m->screen == GAMES_SCREEN) {
-        if (same(c.word, "Q") || !strcmp(c.word, "0"))
-            home(s);
-        else if (mmm_number(c.word, &number) && !*c.argument)
-            mmm_games(s, number);
-        else
-            invalid(s);
-        return;
-    }
-    if (!strcmp(c.word, "0")) {
-        home(s);
-        return;
-    }
-    NetCommand cmd;
-    if (!u->mode && mmm_number(c.word, &number) && !*c.argument) {
-        cmd = net_cock_menu_command(u->menu, number, 1, s->core.admin);
-        if (u->menu == NC_MAIN_MENU) {
-            if (cmd == NC_UREAD)
-                u->menu = NC_USER_MENU;
-            else if (cmd == NC_BREAD)
-                u->menu = NC_BOARD_MENU;
-            else if (cmd == NC_MREAD)
-                u->menu = NC_MAIL_MENU;
-            else if (cmd == NC_CHAT)
-                u->menu = NC_CHAT_MENU;
-            else if (cmd == NC_JOIN)
-                u->menu = NC_REGISTER_MENU;
-            else {
-                dispatch(s, cmd, c.argument);
-                return;
-            }
-            net_cock_menu(s, 1);
-            return;
-        }
-    } else
-        cmd = net_cock_command(c.word);
-    if (!*c.word)
-        net_cock_menu(s, 1);
-    else
-        dispatch(s, cmd, c.argument);
+    service_line(s, c);
 }
 
 static void setting_result(Session *s, const OperationResult *r, const OperationPage *page) {
