@@ -193,6 +193,30 @@ static void password_cancellation(void) {
     free(e);
 }
 
+static void adapter_logout_reset(void) {
+    static Session s;
+    const SessionUiAdapter *adapters[] = {session_ui_wani_bbs(), session_ui_net_cock(),
+                                          session_ui_vs()};
+    for (size_t i = 0; i < sizeof(adapters) / sizeof(adapters[0]); i++) {
+        const SessionUiAdapter *adapter = adapters[i];
+        size_t size = adapter->state_size;
+        assert(size > sizeof(MmmUi));
+        unsigned char *state = malloc(size);
+        assert(state);
+        memset(state, 0x55, size);
+        s.ui_binding.active = adapter;
+        s.ui_binding.state = state;
+        mmm_state(&s)->language = LANGUAGE_EN;
+        adapter->cleanup(&s, SESSION_UI_LOGOUT, 0);
+        assert(mmm_view(&s)->language == LANGUAGE_EN);
+        mmm_state(&s)->language = (Language)0;
+        for (size_t j = 0; j < size; j++)
+            assert(!state[j]);
+        s.ui_binding.state = NULL;
+        free(state);
+    }
+}
+
 static void adapter_switch_readiness(void) {
     static Session s;
     WwivUi *w = calloc(1, sizeof(*w));
@@ -246,6 +270,7 @@ int main(int argc, char **argv) {
     numeric_arguments();
     password_cancellation();
     adapter_switch_readiness();
+    adapter_logout_reset();
     service_prompts();
     native_menu_panels();
     hourly_templates();
