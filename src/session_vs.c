@@ -1032,57 +1032,126 @@ static void pointer_open(Session *s, uint32_t board, char *arg) {
         vs_menu(s, 1);
 }
 
+static void direct_menu(Session *s, VsCommand c) {
+    VsUi *u = vs(s);
+    if (key(c, "Q")) {
+        u->input = VS_IDLE;
+    } else if (key(c, "J") || key(c, "DJ")) {
+        jump(s);
+    } else if (key(c, "W") || key(c, "R")) {
+        u->direct = (VsDirect){.kind = key(c, "R") ? VS_DIRECT_REPLY : VS_DIRECT_BASE};
+        u->input = VS_POST_BOARD;
+    } else if (key(c, "M") && *c.argument) {
+        u->input = VS_IDLE;
+        u->common.screen = MAIL_SCREEN;
+        if (!mmm_ui_mail_command(s, "send", c.argument)) {
+            bad(s);
+        }
+    } else if (key(c, "P") && *c.argument && mmm_ui_term_command(s, "set", c.argument)) {
+        u->input = VS_IDLE;
+    } else {
+        bad(s);
+    }
+}
+
+static void direct_destination(Session *s, VsCommand c, const char *line) {
+    VsUi *u = vs(s);
+    if (key(c, "Q")) {
+        u->input = VS_DIRECT_MENU;
+        u->direct = (VsDirect){0};
+        return;
+    }
+    if (u->input == VS_POST_BOARD) {
+        if (!*line || !mmm_ui_text_valid(line, 80)) {
+            bad(s);
+            return;
+        }
+        strcpy(u->direct.board, line);
+        if (u->direct.kind == VS_DIRECT_REPLY) {
+            u->input = VS_POST_PARENT;
+            return;
+        }
+    } else {
+        uint32_t id;
+        if (!mmm_number(c.key, &id) || *c.argument) {
+            bad(s);
+            return;
+        }
+        u->direct.parent = id;
+    }
+    open_post_board(s);
+}
+
+static void telegram_preference(Session *s, VsCommand choice) {
+    int on = key(choice, "ON");
+    if (*choice.argument || (!on && !key(choice, "OFF"))) {
+        bad(s);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, '&');
+    if (q) {
+        q->action = 'p';
+        q->number = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
+        mmm_submit(s, q, JOB_CHAT);
+    }
+}
+
+static void mode_input(Session *s, VsCommand c) {
+    VsUi *u = vs(s);
+    if (key(c, "Q")) {
+        u->input = u->input == VS_MODE_NEWS ? VS_MODE_MENU : VS_IDLE;
+    } else if (key(c, "B")) {
+        u->input = VS_MODE_NEWS;
+        vs_menu(s, 1);
+    } else if (key(c, "N") && u->input == VS_MODE_NEWS) {
+        VsCommand order = vs_command(c.argument);
+        if (key(order, "NUMBER")) {
+            setting(s, VS_MODE_SET, 0, 0, 0, 0);
+        } else if (key(order, "RELATED")) {
+            setting(s, VS_MODE_SET, 1, 0, 0, 0);
+        } else if (!*order.key) {
+            setting(s, VS_MODE_SET, !u->related, 0, 0, 0);
+        } else {
+            bad(s);
+        }
+    } else if (key(c, "P")) {
+        mmm_profile(s, c.argument);
+    } else if (key(c, "T")) {
+        telegram_preference(s, vs_command(c.argument));
+    } else if (!key(c, "PROTOCOL") || !mmm_ui_transfer_protocol(s, c.argument)) {
+        bad(s);
+    }
+}
+
+static void withdraw_answer(Session *s, VsCommand c) {
+    VsUi *u = vs(s);
+    u->input = VS_IDLE;
+    if (!key(c, "Y") || !u->current) {
+        return;
+    }
+    if (u->common.screen == MAIL_SCREEN) {
+        mmm_simple_operation(s, 'm', 'D', u->current, JOB_MAIL);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, 'Z');
+    if (q) {
+        q->action = 1;
+        q->number = u->current;
+        q->cursor = 1;
+        mmm_submit(s, q, JOB_NOTE_CHANGE);
+    }
+}
+
 static int pending_input(Session *s, VsCommand c, char *line) {
     VsUi *u = vs(s);
-    MmmUi *m = &u->common;
     uint32_t id;
     switch (u->input) {
-    case VS_IDLE:
-        return 0;
     case VS_DIRECT_MENU:
-        if (key(c, "Q"))
-            u->input = VS_IDLE;
-        else if (key(c, "J") || key(c, "DJ"))
-            jump(s);
-        else if (key(c, "W") || key(c, "R")) {
-            u->direct = (VsDirect){.kind = key(c, "R") ? VS_DIRECT_REPLY : VS_DIRECT_BASE};
-            u->input = VS_POST_BOARD;
-        } else if (key(c, "M") && *c.argument) {
-            u->input = VS_IDLE;
-            m->screen = MAIL_SCREEN;
-            if (!mmm_ui_mail_command(s, "send", c.argument))
-                bad(s);
-        } else if (key(c, "P") && *c.argument) {
-            if (!mmm_ui_term_command(s, "set", c.argument))
-                bad(s);
-            else
-                u->input = VS_IDLE;
-        } else
-            bad(s);
+        direct_menu(s, c);
         return 1;
     case VS_POST_BOARD:
-        if (key(c, "Q")) {
-            u->input = VS_DIRECT_MENU;
-            u->direct = (VsDirect){0};
-        } else if (!*line || !mmm_ui_text_valid(line, 80))
-            bad(s);
-        else {
-            strcpy(u->direct.board, line);
-            if (u->direct.kind == VS_DIRECT_REPLY)
-                u->input = VS_POST_PARENT;
-            else
-                open_post_board(s);
-        }
-        return 1;
     case VS_POST_PARENT:
-        if (key(c, "Q")) {
-            u->input = VS_DIRECT_MENU;
-            u->direct = (VsDirect){0};
-        } else if (mmm_number(c.key, &id) && !*c.argument) {
-            u->direct.parent = id;
-            open_post_board(s);
-        } else
-            bad(s);
+        direct_destination(s, c, line);
         return 1;
     case VS_READ_START:
         u->input = VS_IDLE;
@@ -1092,8 +1161,9 @@ static int pending_input(Session *s, VsCommand c, char *line) {
         } else if (mmm_number(line, &id)) {
             u->descending = 0;
             read_body(s, id);
-        } else if (!key(c, "Q"))
+        } else if (!key(c, "Q")) {
             bad(s);
+        }
         return 1;
     case VS_POINTER_MENU:
     case VS_POINTER_DATE:
@@ -1101,62 +1171,17 @@ static int pending_input(Session *s, VsCommand c, char *line) {
         return 1;
     case VS_MODE_MENU:
     case VS_MODE_NEWS:
-        if (key(c, "Q"))
-            u->input = u->input == VS_MODE_NEWS ? VS_MODE_MENU : VS_IDLE;
-        else if (key(c, "B")) {
-            u->input = VS_MODE_NEWS;
-            vs_menu(s, 1);
-        } else if (key(c, "N") && u->input == VS_MODE_NEWS) {
-            VsCommand order = vs_command(c.argument);
-            if (key(order, "NUMBER"))
-                setting(s, VS_MODE_SET, 0, 0, 0, 0);
-            else if (key(order, "RELATED"))
-                setting(s, VS_MODE_SET, 1, 0, 0, 0);
-            else if (!*order.key)
-                setting(s, VS_MODE_SET, !u->related, 0, 0, 0);
-            else
-                bad(s);
-        } else if (key(c, "P"))
-            mmm_profile(s, c.argument);
-        else if (key(c, "T")) {
-            VsCommand choice = vs_command(c.argument);
-            int on = key(choice, "ON");
-            if (*choice.argument || (!on && !key(choice, "OFF")))
-                bad(s);
-            else {
-                OperationRequest *q = mmm_request(s, '&');
-                if (q) {
-                    q->action = 'p';
-                    q->number = on ? CHAT_PREF_RECEIVE_ON : CHAT_PREF_RECEIVE_OFF;
-                    mmm_submit(s, q, JOB_CHAT);
-                }
-            }
-        } else if (key(c, "PROTOCOL") && mmm_ui_transfer_protocol(s, c.argument)) {
-        } else
-            bad(s);
+        mode_input(s, c);
         return 1;
     case VS_WITHDRAW_CONFIRM:
-        u->input = VS_IDLE;
-        if (key(c, "Y") && u->current) {
-            if (m->screen == MAIL_SCREEN)
-                mmm_simple_operation(s, 'm', 'D', u->current, JOB_MAIL);
-            else {
-                OperationRequest *q = mmm_request(s, 'Z');
-                if (q) {
-                    q->action = 1;
-                    q->number = u->current;
-                    q->cursor = 1;
-                    mmm_submit(s, q, JOB_NOTE_CHANGE);
-                }
-            }
-        }
+        withdraw_answer(s, c);
         return 1;
     case VS_FINDER:
-        if (key(c, "Q"))
+        if (key(c, "Q")) {
             u->input = VS_IDLE;
-        else if (key(c, "S") && mmm_ui_filer_command(s, "find", c.argument)) {
-        } else
+        } else if (!key(c, "S") || !mmm_ui_filer_command(s, "find", c.argument)) {
             bad(s);
+        }
         return 1;
     case VS_BATCH:
         batch(s, c);
