@@ -603,39 +603,50 @@ int board_member_execute(const BoardRequest *q, BoardResult *r) {
     return 1;
 }
 
+/* Extended settings use the command error for an invalid mode, scope or stamp. */
+static int settings_failed(MemberOutcome status, BoardResult *r) {
+    if (status == MEMBER_CORE_INVALID) {
+        board_fail(r, "ERR command\r\n");
+        return 1;
+    }
+    return member_request_failed(status, r);
+}
+
 void board_member_settings(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
-    MemberCheckWindow window;
-    MemberOutcome result;
     switch (q->action) {
-    case 'v':
-        result = member_core_menu_save(&actor, (MemberMenuMode)q->number);
-        break;
-    case 'N':
-        result = member_core_check_begin(&actor, (MemberCheckKind)q->number, q->title, &window);
-        break;
-    case 'n':
-        result = member_core_check_commit(&actor, (MemberCheckKind)q->number, q->title, q->until);
-        break;
+    case 'v': {
+        MemberOutcome status = member_core_menu_save(&actor, (MemberMenuMode)q->number);
+        if (!settings_failed(status, r)) {
+            r->service_number = q->number;
+            strcpy(r->text, "MENU MODE SAVED\r\n");
+        }
+        return;
+    }
+    case 'N': {
+        MemberCheckWindow window;
+        MemberOutcome status =
+            member_core_check_begin(&actor, (MemberCheckKind)q->number, q->title, &window);
+        if (!settings_failed(status, r)) {
+            r->service_action = 'n';
+            r->service_number = q->number;
+            r->since = window.since;
+            r->until = window.until;
+        }
+        return;
+    }
+    case 'n': {
+        MemberOutcome status =
+            member_core_check_commit(&actor, (MemberCheckKind)q->number, q->title, q->until);
+        if (!settings_failed(status, r)) {
+            r->feedback.checkpoint_saved = 1;
+            strcpy(r->text, "CHECKPOINT SAVED\r\n");
+        }
+        return;
+    }
     default:
         board_fail(r, "ERR command\r\n");
         return;
-    }
-    if (result == MEMBER_CORE_INVALID) {
-        board_fail(r, "ERR command\r\n");
-    } else if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
-    } else if (q->action == 'v') {
-        r->service_number = q->number;
-        strcpy(r->text, "MENU MODE SAVED\r\n");
-    } else if (q->action == 'N') {
-        r->service_action = 'n';
-        r->service_number = q->number;
-        r->since = window.since;
-        r->until = window.until;
-    } else {
-        r->feedback.checkpoint_saved = 1;
-        strcpy(r->text, "CHECKPOINT SAVED\r\n");
     }
 }
 
