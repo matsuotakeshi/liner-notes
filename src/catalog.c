@@ -45,36 +45,58 @@ static int integer(const char *p, uint32_t max, uint32_t *out) {
     *out = n;
     return 1;
 }
+
+/* Split mutable catalog fields in place. An empty trailing field is not end-of-input. */
+static char *take_field(char **cursor, char delimiter) {
+    char *field = *cursor;
+    char *end = strchr(field, delimiter);
+    if (end) {
+        *end++ = 0;
+    }
+    *cursor = end;
+    return field;
+}
+
+static int add_group(Acl *acl, const char *number) {
+    uint32_t group;
+    if (!integer(number, 100, &group) || !group) {
+        return 0;
+    }
+    uint32_t *word = &acl->groups[(group - 1) / 32];
+    uint32_t bit = 1u << ((group - 1) % 32);
+    if (*word & bit) {
+        return 0;
+    }
+    *word |= bit;
+    return 1;
+}
+
+static int parse_requirements(char *cursor, Acl *acl) {
+    if (!members_enabled()) {
+        return 0;
+    }
+    acl->kind = 3;
+    acl->level = 0;
+    int level_set = 0;
+    while (cursor) {
+        const char *field = take_field(&cursor, '+');
+        if (*field == 'l') {
+            uint32_t level;
+            if (level_set || !integer(field + 1, 5, &level)) {
+                return 0;
+            }
+            acl->level = (int)level;
+            level_set = 1;
+        } else if (*field != 'g' || !add_group(acl, field + 1)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int parse_acl(char *p, Acl *a) {
     if (*p == 'l' || *p == 'g') {
-        if (!members_enabled())
-            return 0;
-        a->kind = 3;
-        a->level = 0;
-        int level_set = 0;
-        while (*p) {
-            char *next = strchr(p, '+');
-            if (next)
-                *next = 0;
-            uint32_t value;
-            if (*p == 'l') {
-                if (level_set++ || !integer(p + 1, 5, &value))
-                    return 0;
-                a->level = (int)value;
-            } else if (*p == 'g') {
-                if (!integer(p + 1, 100, &value) || !value ||
-                    (a->groups[(value - 1) / 32] & (1u << ((value - 1) % 32))))
-                    return 0;
-                a->groups[(value - 1) / 32] |= 1u << ((value - 1) % 32);
-            } else
-                return 0;
-            if (!next)
-                break;
-            p = next + 1;
-            if (!*p)
-                return 0;
-        }
-        return 1;
+        return parse_requirements(p, a);
     }
     if (!strcmp(p, "all")) {
         a->kind = 1;
@@ -86,22 +108,18 @@ static int parse_acl(char *p, Acl *a) {
     }
     if (!strcmp(p, "none"))
         return 1;
-    while (*p) {
-        char *comma = strchr(p, ',');
-        if (comma)
-            *comma = 0;
+    while (p) {
+        const char *field = take_field(&p, ',');
         uint32_t id;
-        if (*p != 'u' || !integer(p + 1, MEMBER_MAX, &id) || !members_name(id) || a->count == 32)
+        if (*field != 'u' || !integer(field + 1, MEMBER_MAX, &id) || !members_name(id) ||
+            a->count == sizeof(a->users) / sizeof(a->users[0])) {
             return 0;
+        }
         a->users[a->count++] = id;
-        if (!comma)
-            break;
-        p = comma + 1;
-        if (!*p)
-            return 0;
     }
     return a->count > 0;
 }
+
 int catalog_load(const char *path) {
     memset(boards, 0, sizeof(boards));
     if (!path) {
