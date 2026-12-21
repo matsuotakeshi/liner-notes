@@ -339,6 +339,92 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     assert(!strcmp(r->text, "PROFILES No matching handle\r\nEND NEXT 0\r\n"));
 }
 
+/* A stored page is not a request to apply it to the live connection.
+ * Use different language and pager values to catch swapped request fields. */
+static void terminal_preferences(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'V';
+    exchange(s, q, r, "preferences-empty");
+    assert(!r->feedback.failed && !strcmp(r->text, "PREFS NONE\r\n"));
+    assert(r->page.kind == OPERATION_PAGE_PREFERENCES && !r->page.data.preferences.present);
+    assert(!r->preferences && !r->feedback.preferences_saved);
+
+    q->number = 1;
+    q->cursor = 1;
+    q->scope = 1;
+    q->audit_article = 97;
+    q->audit_actor = 30;
+    q->ui_aux = 5;
+    strcpy(q->title, "0");
+    exchange(s, q, r, "preferences-save");
+    assert(!r->feedback.failed && r->feedback.preferences_saved && !r->preferences);
+    assert(!strcmp(r->text, "PREFS SAVED en OFF\r\n"));
+    assert(r->page.kind == OPERATION_PAGE_PREFERENCES && r->page.data.preferences.present);
+    assert(r->page.data.preferences.language == 1 && !r->page.data.preferences.pager);
+    assert(r->page.data.preferences.columns == 97 && !r->columns);
+
+    q->audit_article = 90;
+    strcpy(q->title, "01");
+    exchange(s, q, r, "preferences-invalid-pager");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR preferences\r\n"));
+    assert(!r->feedback.preferences_saved && !r->preferences &&
+           r->page.kind == OPERATION_PAGE_NONE);
+    strcpy(q->title, "1");
+    q->cursor = UINT32_MAX;
+    exchange(s, q, r, "preferences-invalid-language");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR preferences\r\n"));
+    assert(!r->feedback.preferences_saved && !r->preferences &&
+           r->page.kind == OPERATION_PAGE_NONE);
+
+    q->number = 0;
+    exchange(s, q, r, "preferences-query");
+    assert(!r->feedback.failed && !r->feedback.preferences_saved && !r->preferences);
+    assert(!strcmp(r->text, "PREFS STORED en OFF\r\n"));
+    assert(r->page.kind == OPERATION_PAGE_PREFERENCES && r->page.data.preferences.columns == 97);
+    assert(!r->columns && !r->rows && !r->ui_aux);
+
+    q->number = 2;
+    exchange(s, q, r, "preferences-load");
+    assert(!r->feedback.failed && !r->feedback.preferences_saved && r->preferences);
+    assert(!strcmp(r->text, "PREFS LOADED en OFF\r\n"));
+    assert(r->language == 1 && !r->pager && r->editor_preference == 1);
+    assert(r->columns == 97 && r->rows == 30 && r->ui_aux == 5);
+}
+
+static void display_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'V';
+    q->number = 5;
+    strcpy(q->title, "en");
+    exchange(s, q, r, "language-save");
+    assert(!r->feedback.failed && r->feedback.display_language_reply);
+    assert(!strcmp(r->display_language, "en") && !strcmp(r->text, "LANG SAVED en\r\n"));
+    strcpy(q->title, "invalid language");
+    exchange(s, q, r, "language-denied");
+    assert(r->feedback.failed && r->feedback.display_language_reply && !r->display_language[0]);
+
+    q->number = BOARD_PREF_SAVE_THEME;
+    q->display_theme = DISPLAY_THEME_CONTRAST;
+    exchange(s, q, r, "theme-save");
+    assert(!r->feedback.failed && r->feedback.display_theme_reply &&
+           !r->feedback.display_language_reply);
+    assert(r->saved_theme == DISPLAY_THEME_CONTRAST && !strcmp(r->text, "THEME SAVED\r\n"));
+    q->display_theme = DISPLAY_THEME_COUNT;
+    exchange(s, q, r, "theme-denied");
+    assert(r->feedback.failed && r->feedback.display_theme_reply &&
+           r->saved_theme == DISPLAY_THEME_UNSET);
+
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_SAVE_CHARSET;
+    q->charset = CHARSET_EUC_JP;
+    exchange(s, q, r, "charset-save");
+    assert(!r->feedback.failed && r->feedback.charset_reply && !r->feedback.display_theme_reply);
+    assert(r->saved_charset == CHARSET_EUC_JP && !strcmp(r->text, "CHARSET SAVED\r\n"));
+    q->charset = CHARSET_COUNT;
+    exchange(s, q, r, "charset-denied");
+    assert(r->feedback.failed && r->feedback.charset_reply && r->saved_charset == CHARSET_UNSET);
+}
+
 static void member_preferences(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
     memset(q, 0, sizeof(*q));
     q->op = '%';
@@ -1331,6 +1417,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         assert(s.user == r->chat_user && s.user == r->mail_notify_user);
         assert(r->registration.status == REG_NONE && !r->registration.login[0]);
         assert(!strcmp(s.username, "apiuser") && s.user_epoch == r->user_epoch);
+        assert(!strcmp(r->display_language, "en") && r->saved_theme == DISPLAY_THEME_CONTRAST);
+        assert(r->saved_charset == CHARSET_EUC_JP);
         assert(r->preferences && r->language == 1 && r->pager == 1);
         assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
         stage("disconnect-preferences-restored");
@@ -1460,6 +1548,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     rejected_article_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     profile_requests(&s, q, r, article);
+    terminal_preferences(&s, q, r);
+    display_settings(&s, q, r);
     member_preferences(&s, q, r, 0);
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
