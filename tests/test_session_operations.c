@@ -593,11 +593,24 @@ static void chat_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
     strcpy(q->body, "/TALK OFF extra");
     exchange(s, q, r, "chat-invalid-command");
     assert(!r->feedback.failed && r->chat_action == 'E' && !r->chat_user);
+    const char *invalid[] = {"/TALK 42", "/MUTES extra", "/MUTE",
+                             "/MUTE ",   "/UNMUTE ",     "/mute name"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        strcpy(q->body, invalid[i]);
+        exchange(s, q, r, "chat-reject-preference");
+        assert(!r->feedback.failed && r->chat_action == 'E' && !r->chat_user);
+    }
     strcpy(q->body, "/MUTE apiuser");
     exchange(s, q, r, "chat-reject-self-mute");
     assert(!r->feedback.failed && r->chat_action == 'E' && !r->chat_user);
 
+    /* A typed query cannot execute a legacy command in its unused body. */
     q->action = 'p';
+    q->number = CHAT_PREF_QUERY;
+    strcpy(q->body, "/TALK ON");
+    exchange(s, q, r, "chat-typed-query-ignores-slash");
+    assert(!r->feedback.failed && r->chat_action == 'p' && r->chat_user == s->user);
+    assert(r->chat_preferences.deny && r->chat_preferences.revision == revision);
     q->number = CHAT_PREF_UNMUTE + 1;
     exchange(s, q, r, "chat-invalid-setting");
     assert(r->feedback.failed && !strcmp(r->text, "ERR command\r\n"));
