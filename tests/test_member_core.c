@@ -263,6 +263,7 @@ uint32_t members_find(const char *name) {
     return 0;
 }
 static uint32_t count, epoch;
+static unsigned suspension_reads, epoch_reads;
 static char names[15][34];
 static unsigned char present[15], pending[15], suspended[15], retired[15];
 static int member_error, moderation_error, admin, read_failure;
@@ -607,9 +608,11 @@ int members_pending(uint32_t id) {
     return members_active(id) ? pending[id] : 0;
 }
 int moderation_suspended(uint32_t id) {
+    suspension_reads++;
     return id < 15 ? (suspended[id] || pending[id] || retired[id]) : 0;
 }
 uint32_t moderation_epoch(uint32_t id) {
+    epoch_reads++;
     return epoch + (id < 15 ? epoch_changes[id] : 0);
 }
 int moderation_admin(uint32_t id) {
@@ -702,6 +705,39 @@ static void cleared(const void *data, size_t size) {
     for (size_t i = 0; i < size; i++)
         assert(!p[i]);
 }
+/** Check both ends of the epoch range and which lookups each denial skips. */
+static void role_revocation_order(void) {
+    static const uint32_t epochs[] = {0, 1, UINT32_MAX};
+    enum { GUEST, MISSING, PENDING, SUSPENDED, RETIRED, CURRENT };
+    for (unsigned state = GUEST; state <= CURRENT; state++) {
+        for (unsigned saved = 0; saved < 3; saved++) {
+            for (unsigned supplied = 0; supplied < 3; supplied++) {
+                MemberActor actor = reset();
+                epoch = epochs[saved];
+                actor.epoch = epochs[supplied];
+                actor.user = state == GUEST ? 0 : 1;
+                present[1] = state != MISSING;
+                pending[1] = state == PENDING;
+                suspended[1] = state == SUSPENDED;
+                retired[1] = state == RETIRED;
+                suspension_reads = epoch_reads = 0;
+                MemberRole role = MEMBER_ROLE_MEMBER;
+                MemberOutcome result = member_core_role(&actor, &role);
+                if (state == GUEST) {
+                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_GUEST);
+                } else if (state == CURRENT && saved == supplied) {
+                    assert(result == MEMBER_CORE_OK && role == MEMBER_ROLE_ADMIN);
+                } else {
+                    assert(result == MEMBER_CORE_REVOKED && role == MEMBER_ROLE_NONE);
+                }
+                assert(suspension_reads == (state >= PENDING ? 1u : 0u));
+                assert(epoch_reads == (state == CURRENT ? 1u : 0u));
+            }
+        }
+    }
+    puts("PASS: role revocation order and full-width epoch comparisons");
+}
+
 static void role_tests(void) {
     MemberActor actor = reset();
     MemberRole role;
@@ -3456,6 +3492,7 @@ int main(void) {
     profile_owned_updates();
     profile_authority();
     profile_failures();
+    role_revocation_order();
     role_tests();
     directory_tests();
     denial_tests();

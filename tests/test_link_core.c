@@ -15,6 +15,7 @@ static LinkOutcome health, post_failure;
 static int enabled, readable, writable, suspended, menu, version, done, removed, on_board, match;
 static int lookup_ok, intent_ok, recover_ok, commit_ok, next_fail, body_ok, failures;
 static unsigned lookups, intents, posts, recovers, body_reads, next_reads;
+static unsigned epoch_reads, enabled_reads;
 static LinkReference stored;
 static LinkItem items[40];
 static unsigned item_count;
@@ -40,6 +41,7 @@ static void reset(void) {
     version = 4;
     suspended = menu = removed = next_fail = failures = 0;
     lookups = intents = posts = recovers = body_reads = next_reads = item_count = 0;
+    epoch_reads = enabled_reads = 0;
     stored = (LinkReference){0};
     memset(items, 0, sizeof(items));
     saved_body[0] = saved_title[0] = saved_alias[0] = 0;
@@ -49,6 +51,7 @@ LinkOutcome link_repository_health(void) {
     return health;
 }
 int link_repository_enabled(uint32_t board, uint32_t user) {
+    enabled_reads++;
     return enabled && board == 1 && user == 7;
 }
 int link_repository_version(void) {
@@ -66,6 +69,7 @@ int moderation_suspended(uint32_t user) {
 }
 uint32_t moderation_epoch(uint32_t user) {
     (void)user;
+    epoch_reads++;
     return 3;
 }
 const char *members_name(uint32_t user) {
@@ -160,15 +164,19 @@ static void admission(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_BOARD_STORAGE);
     zero(&out, sizeof(out));
     assert(!lookups);
+    assert(!epoch_reads && !enabled_reads);
     health = LINK_OK;
     suspended = 1;
     assert(link_core_apply(&actor, &event, &out) == LINK_REVOKED);
+    assert(!epoch_reads && !enabled_reads);
     suspended = 0;
     actor.epoch = 2;
     assert(link_core_apply(&actor, &event, &out) == LINK_REVOKED);
+    assert(epoch_reads == 1 && !enabled_reads);
     actor.epoch = 3;
     enabled = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
+    assert(epoch_reads == 2 && enabled_reads == 1);
     enabled = 1;
     readable = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
@@ -185,8 +193,11 @@ static void admission(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_POSTING_DENIED);
     menu = 0;
     actor.user = 0;
+    epoch_reads = enabled_reads = 0;
     assert(link_core_apply(&actor, &event, &out) == LINK_DENIED);
     assert(link_core_apply(NULL, &event, &out) == LINK_DENIED);
+    assert(!epoch_reads && enabled_reads == 1);
+    puts("PASS: link health and revocation precede board checks without changing guest denial");
     zero(&out, sizeof(out));
 }
 static void lookup_and_failure(void) {
