@@ -15,12 +15,38 @@ const char *menu_text(Language language) {
     return language >= 0 && language < LANGUAGE_COUNT && menus[language][0] ? menus[language]
                                                                             : NULL;
 }
+/* Return the width in bytes of one allowed UTF-8 scalar, or zero on error.
+ * The caller handles CR and LF separately. */
+static unsigned character_bytes(const unsigned char *input, size_t remaining) {
+    unsigned c = input[0];
+    if (c < 128)
+        return (c == '\t' || (c >= 32 && c < 127)) ? 1 : 0;
+    unsigned length = c >= 0xc2 && c <= 0xdf   ? 2
+                      : c >= 0xe0 && c <= 0xef ? 3
+                      : c >= 0xf0 && c <= 0xf4 ? 4
+                                               : 0;
+    if (!length || length > remaining)
+        return 0;
+    unsigned cp = c & ((1u << (7 - length)) - 1);
+    for (unsigned j = 1; j < length; j++) {
+        if ((input[j] & 0xc0) != 0x80)
+            return 0;
+        cp = (cp << 6) | (input[j] & 63);
+    }
+    if ((length == 2 && cp < 128) || (length == 3 && cp < 2048) ||
+        (length == 4 && cp < 65536) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ||
+        (cp >= 127 && cp <= 159))
+        return 0;
+    return length;
+}
+
 static int normalize(const unsigned char *input, size_t size, char *out, size_t maximum) {
-    size_t i = 0, n = 0;
+    size_t i = 0;
+    size_t n = 0;
     if (size >= 3 && !memcmp(input, "\xef\xbb\xbf", 3))
         i = 3;
     while (i < size) {
-        unsigned c = input[i], length = 1, cp = c;
+        unsigned c = input[i];
         if (c == '\r' || c == '\n') {
             if (n + 2 >= maximum)
                 return 0;
@@ -31,24 +57,8 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
                 i++;
             continue;
         }
-        if (c >= 128) {
-            length = c >= 0xc2 && c <= 0xdf   ? 2
-                     : c >= 0xe0 && c <= 0xef ? 3
-                     : c >= 0xf0 && c <= 0xf4 ? 4
-                                              : 0;
-            if (!length || i + length > size)
-                return 0;
-            cp = c & ((1u << (7 - length)) - 1);
-            for (unsigned j = 1; j < length; j++) {
-                if ((input[i + j] & 0xc0) != 0x80)
-                    return 0;
-                cp = (cp << 6) | (input[i + j] & 63);
-            }
-            if ((length == 2 && cp < 128) || (length == 3 && cp < 2048) ||
-                (length == 4 && cp < 65536) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-                return 0;
-        }
-        if ((cp < 32 && cp != '\t') || (cp >= 127 && cp <= 159) || n + length >= maximum)
+        unsigned length = character_bytes(input + i, size - i);
+        if (!length || n + length >= maximum)
             return 0;
         memcpy(out + n, input + i, length);
         n += length;
