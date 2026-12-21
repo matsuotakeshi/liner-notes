@@ -116,6 +116,8 @@ static void protocol(void) {
                  {" 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17", 16}};
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
         assert(batch_response_ids(cases[i].input).count == cases[i].count);
+    BatchIds partial = batch_response_ids(" 000001 2147483647 2147483648 5");
+    assert(partial.count == 2 && partial.ids[0] == 1 && partial.ids[1] == 2147483647u);
     BatchIds ids = batch_response_ids(" 7 8 9");
     char out[192];
     assert(batch_format_ids(&ids, out, sizeof(out)) && !strcmp(out, "7,8,9"));

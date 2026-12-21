@@ -13,6 +13,9 @@ int main(void) {
     char empty[] = " \t";
     assert(!*erika_k_command(empty).key);
     uint32_t value;
+    value = 99;
+    assert(!erika_k_number("", &value) && value == 99);
+    assert(!erika_k_number("12x", &value) && value == 99);
     assert(erika_k_number("00", &value) && value == 0);
     assert(erika_k_number("4294967295", &value) && value == UINT32_MAX);
     assert(!erika_k_number("4294967296", &value) && value == UINT32_MAX);

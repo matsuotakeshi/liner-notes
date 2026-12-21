@@ -15,6 +15,12 @@ int main(void) {
     assert(wani_range("100,", 8, 120, &first, &last) && first == 100 && last == 120);
     assert(wani_range(",30", 8, 120, &first, &last) && first == 1 && last == 30);
     assert(wani_range("5", 8, 120, &first, &last) && first == 5 && last == 5);
+    assert(wani_range("0001,4294967295", 8, 120, &first, &last));
+    assert(first == 1 && last == UINT32_MAX);
+    assert(!wani_range("9,0", 8, 120, &first, &last));
+    assert(!wani_range("9,4294967296", 8, 120, &first, &last));
+    assert(!wani_range("9,20 ", 8, 120, &first, &last));
+    assert(first == 1 && last == UINT32_MAX);
     assert(!wani_range("0", 8, 120, &first, &last));
     assert(!wani_range("4294967296,", 8, 120, &first, &last));
     assert(!wani_range("1,foo", 8, 120, &first, &last));

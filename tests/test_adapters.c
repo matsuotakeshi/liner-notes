@@ -78,6 +78,27 @@ void session_reading_test(void);
 void session_chat_test(void);
 void session_services_test(void);
 void session_vault_test(void);
+/** @brief Distinguish a cursor prefix from a complete audit number, including failure outputs. */
+static void numeric_arguments(void) {
+    const char input[] = "0002147483647 next";
+    const char *rest = input;
+    uint32_t number = 99;
+    assert(session_impl_number_arg(input, &number, &rest));
+    assert(number == 2147483647u && rest == input + 13);
+    const char *invalid[] = {"", "0", " 1", "+1", "-1", "2147483648", "4294967296", "12345678901"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        number = 99;
+        rest = input;
+        assert(!session_impl_number_arg(invalid[i], &number, &rest));
+        assert(number == 99 && rest == input);
+    }
+
+    assert(session_impl_audit_number("0004294967295", &number) && number == UINT32_MAX);
+    assert(!session_impl_audit_number("0", &number) && number == UINT32_MAX);
+    assert(!session_impl_audit_number("12x", &number) && number == UINT32_MAX);
+    assert(!session_impl_audit_number("4294967296", &number) && number == UINT32_MAX);
+}
+
 void session_results_test(void);
 int session_operations_test(const char *directory, int verify, uint32_t article, uint32_t mail);
 int session_disabled_test(const char *directory, const char *feature);
@@ -96,6 +117,7 @@ int main(int argc, char **argv) {
         return session_operations_test(argv[2], 1, (uint32_t)article, (uint32_t)mail);
     }
     assert(argc == 1);
+    numeric_arguments();
     hourly_templates();
     session_ui_adapter_test();
     web_view_test();

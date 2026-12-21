@@ -67,6 +67,8 @@ static void links(void) {
         assert(parse(commands[i], &q, body, sizeof(body)));
         assert(q.action == actions[i] && !*body);
     }
+    assert(parse("LINKSCAN 0002147483647", &q, body, sizeof(body)) && q.cursor == 2147483647u);
+    assert(!parse("LINKSCAN 12x", &q, body, sizeof(body)) && !q.cursor && !q.action);
     const char *bad[] = {"LINKSNAP 0",  "LINKSCAN 2147483648", "LINKPAGE -1", "LINKPAGE 1 ",
                          "LINKSNAP +1", "LINKLOOKUP a b c",    "LINKAPPLY x", "LINK"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
