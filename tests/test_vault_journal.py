@@ -76,6 +76,47 @@ def policies(binary, folder):
         audit(binary, folder, records)
 
 
+def guide_replay(binary, folder):
+    root = event('B', b'-|all|none', number=0)
+    child = event('B', b'Docs|all|none', number=0)
+    start = event('i', b'3')
+    end = event('k')
+    # A snapshot may split UTF-8 across rows. Validate the complete text at commit.
+    split = [event('j', b'\xe3'), event('j', b'\x81'), event('j', b'\x82')]
+    clear = [event('i', b'0', number=2), event('k', number=2)]
+    path = folder / 'index.dat'
+    data = b'LNVLT001' + b''.join([root, child, start, *split, end, *clear])
+    path.write_bytes(data)
+    result = subprocess.run([binary, 'audit', folder], capture_output=True, timeout=30, check=True)
+    assert path.read_bytes() == data
+    # Each audit line carries its own raw fragment. Only the concatenation is UTF-8.
+    lines = [line for line in result.stdout.splitlines() if b' action=' in line]
+    assert [line.split(b' action=')[1][0] for line in lines] == list(b'BBijjjkik')
+    assert b''.join(line.split(b' -> ')[1] for line in lines[3:6]).decode() == 'あ'
+    audit(binary, folder, [root, start, event('j', b'\r\n\t'), end], 'Bijk')
+    full = [event('j', b'x' * 240)] * 34
+    audit(
+        binary,
+        folder,
+        [root, event('i', b'8192'), *full, event('j', b'x' * 32), end],
+        'Bi' + 'j' * 35 + 'k',
+    )
+    for records in (
+        [event('i', b'8193'), *full, event('j', b'x' * 33), end],
+        [event('i', b'3x'), event('j', b'abc'), end],
+        [start, start, *split, end],
+        [start, event('j', b''), *split, end],
+        [start, event('j', b'abc', number=2), end],
+        [start, *split, event('k', number=2)],
+        [start, *split, event('k', actor=b'other')],
+        [start, *split, event('k', b'x')],
+        [start, event('j', b'\xe3\x81x'), end],
+        [start, event('j', b'a\x7fb'), end],
+        [start, *split, end, end],
+    ):
+        audit(binary, folder, [root, child, *records])
+
+
 def files(binary, folder):
     add = entry('A')
     reserve = entry('R')
@@ -222,6 +263,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as root:
         tool = Path(sys.argv[1]).resolve()
         policies(tool, Path(root))
+        guide_replay(tool, Path(root))
         files(tool, Path(root))
         record_fields(tool, Path(root))
         snapshot(tool, Path(root))
