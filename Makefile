@@ -485,7 +485,7 @@ test-board-vs: tests/test_board_vs.c tests/board_feature_fixture.inc src/board_v
 check: test-board-vs
 
 .PHONY: test-board-subscriptions
-test-board-subscriptions: tests/test_board_subscriptions.c tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
+test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_subscriptions.c src/board_subscriptions.c $(SQLITE_LIBS) -o test-board-subscriptions
 	./test-board-subscriptions
 check: test-board-subscriptions

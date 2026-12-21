@@ -1,6 +1,7 @@
 /* Keep both historical INSERT forms. The worker serializes access to this connection. */
 #include "board_subscriptions.h"
 #include "board_feature_store.h"
+#include "wani_core.h"
 #include <string.h>
 
 typedef struct {
@@ -35,6 +36,65 @@ static const SubscriptionSql *statements(BoardSubscriptionProfile profile) {
         return &net_cock;
     }
     return NULL;
+}
+
+/* Both lookups distinguish a missing row from failure, but their defaults differ.
+ * The caller always finalizes the statement, including a failed bind or step. */
+static int read_mode(sqlite3_stmt *s, uint32_t key, uint32_t *mode) {
+    if (!s || sqlite3_bind_int64(s, 1, key) != SQLITE_OK) {
+        return SQLITE_ERROR;
+    }
+    int rc = sqlite3_step(s);
+    if (rc == SQLITE_ROW) {
+        *mode = (uint32_t)sqlite3_column_int(s, 0);
+    }
+    return rc;
+}
+
+int board_wani_view_get(uint32_t board, uint32_t *mode) {
+    sqlite3_stmt *s = feature_stmt(
+        "SELECT mode FROM wani_board_views WHERE board=? OR board=0 ORDER BY board DESC LIMIT 1");
+    int rc = read_mode(s, board, mode);
+    if (rc == SQLITE_DONE) {
+        *mode = WANI_VIEW_MNOTES;
+    }
+    int ok = rc == SQLITE_DONE ||
+             (rc == SQLITE_ROW && (*mode == WANI_VIEW_FLAT || *mode == WANI_VIEW_MNOTES));
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
+}
+
+int board_wani_view_save(uint32_t board, int mode) {
+    if (mode < WANI_VIEW_DEFAULT || mode > WANI_VIEW_MNOTES) {
+        return 0;
+    }
+    const char *sql =
+        mode
+            ? "INSERT INTO wani_board_views VALUES(?1,?2) ON CONFLICT(board) DO UPDATE SET mode=excluded.mode"
+            : "DELETE FROM wani_board_views WHERE board=?1";
+    sqlite3_stmt *s = feature_stmt(sql);
+    int ok = s && sqlite3_bind_int64(s, 1, board) == SQLITE_OK &&
+             (!mode || sqlite3_bind_int(s, 2, mode) == SQLITE_OK) && sqlite3_step(s) == SQLITE_DONE;
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
+}
+
+int board_net_mode_get(uint32_t user, uint32_t *mode) {
+    sqlite3_stmt *s = feature_stmt("SELECT mode FROM net_cock_mode WHERE user=?");
+    int rc = read_mode(s, user, mode);
+    return sqlite3_finalize(s) == SQLITE_OK && (rc == SQLITE_ROW || rc == SQLITE_DONE);
+}
+
+int board_net_mode_save(uint32_t user, uint32_t mode, uint32_t *saved) {
+    if (mode > 1) {
+        return 0;
+    }
+    sqlite3_stmt *s = feature_stmt(
+        "INSERT INTO net_cock_mode VALUES(?,?) ON CONFLICT(user) DO UPDATE SET mode=excluded.mode");
+    int ok = s && sqlite3_bind_int64(s, 1, user) == SQLITE_OK &&
+             sqlite3_bind_int64(s, 2, mode) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
+    if (ok) {
+        *saved = mode;
+    }
+    return sqlite3_finalize(s) == SQLITE_OK && ok;
 }
 
 static int bind_subscription(sqlite3_stmt *s, uint32_t user, uint32_t board) {

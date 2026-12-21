@@ -363,6 +363,18 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
 
+    def test_traversal_requests_do_not_own_settings_sql(self):
+        if not (SRC / 'board_subscriptions.c').exists():  # Before the worker split.
+            return
+        for name in ('board_traversal.c', 'board_wani.c', 'board_net_cock.c'):
+            with self.subTest(source=name):
+                source = SRC / name
+                self.assertNotIn('board_feature_store.h', reachable(source))
+                code = tokens(source.read_text(encoding='utf-8'))
+                self.assertNotRegex(
+                    code, r'\b(?:sqlite3_\w+|feature_(?:ready_)?stmt|feature_exec) \('
+                )
+
     def test_mail_pages_only_format_authorized_results(self):
         source = SRC / 'board_mail_pages.c'
         if not source.exists():  # The quality baseline predates the split.

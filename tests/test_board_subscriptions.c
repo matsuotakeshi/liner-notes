@@ -1,5 +1,6 @@
 /* Use the worker's SQLite implementation with a changing Article Core view. */
 #include "board_subscriptions.h"
+#include "wani_core.h"
 #include "board_feature_fixture.inc"
 #include <assert.h>
 #include <stdio.h>
@@ -75,6 +76,38 @@ static void verify_profile(BoardSubscriptionProfile profile) {
     assert(!sqlite3_next_stmt(features_db, NULL));
 }
 
+static void verify_modes(void) {
+    uint32_t mode = 0;
+    assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_MNOTES);
+    assert(board_wani_view_save(0, WANI_VIEW_FLAT));
+    assert(board_wani_view_save(1, WANI_VIEW_MNOTES));
+    assert(!board_wani_view_save(1, -1));
+    assert(!board_wani_view_save(1, WANI_VIEW_MNOTES + 1));
+    assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_MNOTES);
+    assert(board_wani_view_get(2, &mode) && mode == WANI_VIEW_FLAT);
+    assert(board_wani_view_save(1, WANI_VIEW_DEFAULT));
+    assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_FLAT);
+
+    mode = 0;
+    assert(board_net_mode_save(1, 1, &mode) && mode == 1);
+    mode = 0;
+    assert(board_net_mode_get(2, &mode) && mode == 0);
+    assert(!board_net_mode_save(1, 2, &mode) && mode == 0);
+    assert(feature_exec("PRAGMA query_only=ON"));
+    assert(!board_net_mode_save(1, 0, &mode));
+    assert(!board_wani_view_save(0, WANI_VIEW_DEFAULT));
+    assert(feature_exec("PRAGMA query_only=OFF"));
+    assert(board_net_mode_get(1, &mode) && mode == 1);
+    assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_FLAT);
+    assert(board_wani_view_save(0, WANI_VIEW_DEFAULT));
+    assert(board_wani_view_get(1, &mode) && mode == WANI_VIEW_MNOTES);
+
+    assert(feature_exec("DROP TABLE net_cock_mode; DROP TABLE wani_board_views"));
+    assert(!board_net_mode_get(1, &mode));
+    assert(!board_wani_view_get(1, &mode));
+    assert(!sqlite3_next_stmt(features_db, NULL));
+}
+
 int main(void) {
     assert(sqlite3_open(":memory:", &features_db) == SQLITE_OK);
     assert(feature_exec(WANI_SETTINGS_SCHEMA NET_COCK_SCHEMA));
@@ -93,6 +126,8 @@ int main(void) {
     assert(!board_subscription_status(1, 65, &entry, &result) && !result.service_number);
     assert(!board_subscription_save(SUBSCRIPTIONS_NET_COCK, 1, 1, 1));
     assert(!sqlite3_next_stmt(features_db, NULL));
+    verify_modes();
+    puts("PASS: WANI layout inheritance, per-user NET-COCK mode and failed settings reads/writes");
     assert(sqlite3_close(features_db) == SQLITE_OK);
     puts("PASS: NET-COCK subscription status and missing table failures");
     return 0;

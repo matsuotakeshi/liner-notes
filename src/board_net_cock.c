@@ -2,32 +2,18 @@
 #include "board_traversal.h"
 #include "board_subscriptions.h"
 #include "board_request.h"
-#include "board_feature_store.h"
 #include "catalog.h"
 #include <string.h>
 #include "net_cock_core.h"
 
 static void configure_mode(const BoardRequest *q, BoardResult *r) {
-    sqlite3_stmt *s = NULL;
     int ok = 0;
     if (q->action == NET_MODE) {
-        s = feature_stmt("SELECT mode FROM net_cock_mode WHERE user=?");
-        int rc =
-            s && sqlite3_bind_int64(s, 1, q->user) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
-        if (rc == SQLITE_ROW) {
-            r->service_number = (uint32_t)sqlite3_column_int(s, 0);
-        }
-        ok = rc == SQLITE_ROW || rc == SQLITE_DONE;
-    } else if (q->action == NET_SET_MODE && q->number <= 1) {
-        s = feature_stmt(
-            "INSERT INTO net_cock_mode VALUES(?,?) ON CONFLICT(user) DO UPDATE SET mode=excluded.mode");
-        ok = s && sqlite3_bind_int64(s, 1, q->user) == SQLITE_OK &&
-             sqlite3_bind_int64(s, 2, q->number) == SQLITE_OK && sqlite3_step(s) == SQLITE_DONE;
-        if (ok) {
-            r->service_number = q->number;
-        }
+        ok = board_net_mode_get(q->user, &r->service_number);
+    } else if (q->action == NET_SET_MODE) {
+        ok = board_net_mode_save(q->user, q->number, &r->service_number);
     }
-    if (sqlite3_finalize(s) != SQLITE_OK || !ok) {
+    if (!ok) {
         r->feedback.failed = 1;
     }
 }

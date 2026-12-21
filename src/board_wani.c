@@ -2,7 +2,6 @@
 #include "board_traversal.h"
 #include "board_subscriptions.h"
 #include "board_request.h"
-#include "board_feature_store.h"
 #include "catalog.h"
 #include <string.h>
 #include "members.h"
@@ -126,45 +125,27 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
 }
 
 static void configure_view(const BoardRequest *q, BoardResult *r) {
-    CatalogActor manager = {q->user, q->user_epoch};
-    uint32_t board = q->number;
-    sqlite3_stmt *s = NULL;
-    int ok = 0;
-    if (q->action == WANI_VIEW_SET) {
-        CatalogOutcome permission =
-            board ? catalog_core_manage(&manager, board) : catalog_core_admin(&manager);
-        if (permission != CATALOG_CORE_OK) {
-            if (permission == CATALOG_CORE_REVOKED) {
-                r->revoked = 1;
-            }
+    if (q->action == WANI_VIEW_GET) {
+        if (!board_wani_view_get(q->number, &r->service_number)) {
             r->feedback.failed = 1;
-            return;
         }
-        if (q->scope < WANI_VIEW_DEFAULT || q->scope > WANI_VIEW_MNOTES) {
-            r->feedback.failed = 1;
-            return;
-        }
-        const char *sql =
-            q->scope
-                ? "INSERT INTO wani_board_views VALUES(?1,?2) ON CONFLICT(board) DO UPDATE SET mode=excluded.mode"
-                : "DELETE FROM wani_board_views WHERE board=?1";
-        s = feature_stmt(sql);
-        ok = s && sqlite3_bind_int64(s, 1, board) == SQLITE_OK &&
-             (!q->scope || sqlite3_bind_int(s, 2, q->scope) == SQLITE_OK) &&
-             sqlite3_step(s) == SQLITE_DONE;
-    } else if (q->action == WANI_VIEW_GET) {
-        s = feature_stmt(
-            "SELECT mode FROM wani_board_views WHERE board=? OR board=0 ORDER BY board DESC LIMIT 1");
-        int rc = s && sqlite3_bind_int64(s, 1, board) == SQLITE_OK ? sqlite3_step(s) : SQLITE_ERROR;
-        if (rc == SQLITE_ROW) {
-            r->service_number = (uint32_t)sqlite3_column_int(s, 0);
-            ok = r->service_number == WANI_VIEW_FLAT || r->service_number == WANI_VIEW_MNOTES;
-        } else if (rc == SQLITE_DONE) {
-            r->service_number = WANI_VIEW_MNOTES;
-            ok = 1;
-        }
+        return;
     }
-    if (sqlite3_finalize(s) != SQLITE_OK || !ok) {
+    if (q->action != WANI_VIEW_SET) {
+        r->feedback.failed = 1;
+        return;
+    }
+    CatalogActor manager = {q->user, q->user_epoch};
+    CatalogOutcome permission =
+        q->number ? catalog_core_manage(&manager, q->number) : catalog_core_admin(&manager);
+    if (permission != CATALOG_CORE_OK) {
+        if (permission == CATALOG_CORE_REVOKED) {
+            r->revoked = 1;
+        }
+        r->feedback.failed = 1;
+        return;
+    }
+    if (!board_wani_view_save(q->number, q->scope)) {
         r->feedback.failed = 1;
     }
 }

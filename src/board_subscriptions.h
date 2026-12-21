@@ -2,7 +2,7 @@
 #define LINER_BOARD_SUBSCRIPTIONS_H
 
 /** @file
- * @brief Worker-only WANI and NET-COCK subscription tables on the settings connection.
+ * @brief Worker-only WANI and NET-COCK subscription and mode tables on the settings connection.
  */
 #include "operation.h"
 
@@ -19,6 +19,19 @@
     "board INTEGER NOT NULL CHECK(board BETWEEN 1 AND 1024),PRIMARY KEY(user,board));"
 
 typedef enum { SUBSCRIPTIONS_WANI, SUBSCRIPTIONS_NET_COCK } BoardSubscriptionProfile;
+
+/** Resolve a readable board's WANI layout, falling back to the site then MultiNotes.
+ * The output is usable only on success. */
+int board_wani_view_get(uint32_t board, uint32_t *mode);
+
+/** Store an authorized WANI layout. Board zero is the site; default removes an override. */
+int board_wani_view_save(uint32_t board, int mode);
+
+/** Load an authenticated user's NET-COCK mode. A missing row preserves the caller's default. */
+int board_net_mode_get(uint32_t user, uint32_t *mode);
+
+/** Save an authenticated user's input mode. Ignore the returned value on failure. */
+int board_net_mode_save(uint32_t user, uint32_t mode, uint32_t *saved);
 
 /** Apply one already authorized change. Duplicate subscriptions succeed even at capacity.
  * A zero result means a full list or a storage failure. */
