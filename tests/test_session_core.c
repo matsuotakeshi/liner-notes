@@ -76,7 +76,28 @@ static void preference_payload_bounds(BoardRequest *q) {
     puts("PASS: preference selectors and exact language/pager payload bounds");
 }
 
+/* Only the connection that changed its password may adopt the new epoch.
+ * A reused slot may belong to the same member but a different session. */
+static void password_owner(void) {
+    SessionCore owner = {.active = 1, .id = 91, .slot = 2, .user = 7, .user_epoch = 11};
+    assert(!session_core_password_epoch(&owner, 90, 7, 12));
+    assert(!session_core_password_epoch(&owner, 91, 8, 12));
+    assert(!session_core_password_epoch(&owner, 91, 7, 10));
+    owner.closing = 1;
+    assert(!session_core_password_epoch(&owner, 91, 7, 12));
+    owner.closing = 0;
+    owner.active = 0;
+    assert(!session_core_password_epoch(&owner, 91, 7, 12));
+    assert(owner.user_epoch == 11);
+    owner.active = 1;
+    assert(session_core_password_epoch(&owner, 91, 7, 12));
+    assert(session_core_password_epoch(&owner, 91, 7, 12));
+    assert(owner.user_epoch == 12);
+    puts("PASS: password epoch belongs to the live initiating session, even after slot reuse");
+}
+
 int main(void) {
+    password_owner();
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
