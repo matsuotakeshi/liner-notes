@@ -1,73 +1,12 @@
 #include "chat_core.h"
+#include "utf8_plain.h"
 #include <string.h>
 
 enum { CHAT_SEND_INTERVAL_MS = 500, CHAT_CALL_INTERVAL_MS = 30000 };
 
-/**
- * @brief Decode the next non-ASCII scalar without reading past the input.
- * @param[in] bytes Borrowed prefix starting with a non-ASCII byte.
- * @param[in] remaining Available bytes, at least one.
- * @param[out] scalar Set only for a complete, shortest-form UTF-8 sequence.
- * @return Bytes consumed, or zero for malformed input.
- */
-static size_t decode_multibyte(const unsigned char *bytes, size_t remaining, uint32_t *scalar) {
-    const unsigned lead = bytes[0];
-    size_t width;
-    uint32_t value;
-    uint32_t minimum;
-    if (lead >= 0xc2 && lead <= 0xdf) {
-        width = 2;
-        value = lead & 0x1f;
-        minimum = 0x80;
-    } else if (lead >= 0xe0 && lead <= 0xef) {
-        width = 3;
-        value = lead & 0x0f;
-        minimum = 0x800;
-    } else if (lead >= 0xf0 && lead <= 0xf4) {
-        width = 4;
-        value = lead & 0x07;
-        minimum = 0x10000;
-    } else {
-        return 0;
-    }
-    if (width > remaining) {
-        return 0;
-    }
-    for (size_t i = 1; i < width; i++) {
-        if ((bytes[i] & 0xc0) != 0x80) {
-            return 0;
-        }
-        value = (value << 6) | (bytes[i] & 0x3f);
-    }
-    if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
-        return 0;
-    }
-    *scalar = value;
-    return width;
-}
-
 int chat_core_text_valid(const char *text) {
-    const size_t size = strlen(text);
-    if (!size || size > CHAT_TEXT) {
-        return 0;
-    }
-    const unsigned char *bytes = (const unsigned char *)text;
-    size_t offset = 0;
-    while (offset < size) {
-        uint32_t scalar = bytes[offset];
-        size_t width = 1;
-        if (scalar >= 0x80) {
-            width = decode_multibyte(bytes + offset, size - offset, &scalar);
-            if (!width) {
-                return 0;
-            }
-        }
-        if (scalar < 0x20 || (scalar >= 0x7f && scalar <= 0x9f)) {
-            return 0;
-        }
-        offset += width;
-    }
-    return 1;
+    size_t size = strlen(text);
+    return size && size <= CHAT_TEXT && utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
 }
 
 static ChatPeer *find_peer(ChatCore *core, unsigned long id) {

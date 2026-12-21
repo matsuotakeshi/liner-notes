@@ -4,26 +4,13 @@
  */
 #include "vault_policy.h"
 #include "group_bits.h"
-#include "utf8_scalar.h"
+#include "utf8_plain.h"
 #include <stdio.h>
 #include <string.h>
 
 int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
-    size_t remaining = strlen(text);
-    if (remaining > maximum || (!allow_empty && !remaining)) {
-        return 0;
-    }
-    const unsigned char *cursor = (const unsigned char *)text;
-    while (remaining) {
-        unsigned cp;
-        size_t length = utf8_scalar(cursor, remaining, &cp);
-        if (!length || cp < 32 || (cp >= 127 && cp <= 159)) {
-            return 0;
-        }
-        cursor += length;
-        remaining -= length;
-    }
-    return 1;
+    size_t size = strlen(text);
+    return size <= maximum && (allow_empty || size) && utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
 }
 
 int vault_board_path_valid(const char *name) {

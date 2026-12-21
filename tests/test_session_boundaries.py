@@ -421,6 +421,19 @@ class SessionBoundaries(unittest.TestCase):
         )
         self.assertIn('vault_filter.h', reachable(SRC / 'vault.c'))
 
+    def test_member_field_rules_do_not_depend_on_profile_storage(self):
+        source = SRC / 'member_fields.c'
+        if not source.exists():  # Before the split, these validators lived in the store.
+            store = tokens((SRC / 'profile_store.c').read_text(encoding='utf-8'))
+            self.assertIn('int profile_text_valid (', store)
+            return
+        for target in ('runtime', 'test-adapters', 'test-member-core', 'test-member-fields'):
+            self.assertEqual(compile_recipe(target).count('src/member_fields.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS | {'session_internal.h'}))
+        for module in ('member_fields.c', 'chat_core.c', 'vault_policy.c'):
+            self.assertIn('utf8_plain.h', reachable(SRC / module))
+
     def test_vault_policy_only_reads_values(self):
         source = SRC / 'vault_policy.c'
         if not source.exists():  # The baseline parses ACLs inside the journal.
