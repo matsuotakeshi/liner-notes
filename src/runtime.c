@@ -1412,344 +1412,301 @@ static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiCo
     return result;
 }
 
-int main(int argc, char **argv) {
-    const char *program = argv[0];
-    const char *doors_path = NULL, *ssh_keys = NULL;
-    LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
-    LnSshServer *ssh_server = NULL;
-    const char *help_directory = "help";
-    int help_required = 0;
-    const char *user_log = NULL;
-    const char *chat_log = NULL;
-    char chat_default[4096];
-    int structured_database = 0;
-    const char *limits_path = NULL, *database_path = NULL;
-    const char *timezone = "UTC", *site_info = "sysinfo.txt", *site_bye = "goodbye.txt";
-    const char *ui_policy = "FIXED", *ui_default = "rtbbs", *ui_allowed = "rtbbs";
-    SessionUiConfig ui_config = session_ui_default();
-    const char *login_directory = ".";
-    const char *display_standard = NULL, *display_local = NULL, *language_tag = "ja";
-    int display_ansi = 0, check_display = 0;
-    const char *id_prefix = "u", *id_first = "";
-    unsigned id_digits = 6;
-    const char *banner_path = "banner.txt", *menu_directory = "menus", *bind_address = "127.0.0.1",
-               *vault_directory = NULL;
-    int menu_required = 0;
-    while (argc > 1 && !strncmp(argv[1], "--", 2)) {
-        if ((!strcmp(argv[1], "--max-articles") || !strcmp(argv[1], "--max-mail") ||
-             !strcmp(argv[1], "--max-user-posts")) &&
-            argc > 2) {
-            char *tail;
-            unsigned long n = strtoul(argv[2], &tail, 10);
-            if (!*argv[2] || *argv[2] < '0' || *argv[2] > '9' || *tail || n > CONTENT_ID_MAX) {
-                fprintf(stderr, "invalid count limit\n");
-                return 2;
-            }
-            if (!strcmp(argv[1], "--max-articles"))
-                limit_articles = (uint32_t)n;
-            else if (!strcmp(argv[1], "--max-mail"))
-                limit_mail = (uint32_t)n;
-            else
-                limit_user_posts = (uint32_t)n;
-            argc -= 2;
-            argv += 2;
-        } else if ((!strcmp(argv[1], "--ssh-port") || !strcmp(argv[1], "--ssh-attempts") ||
-                    !strcmp(argv[1], "--ssh-timeout")) &&
-                   argc > 2) {
-            char *tail;
-            unsigned long n = strtoul(argv[2], &tail, 10);
-            if (argv[2][0] < '0' || argv[2][0] > '9' || *tail || n > 65535)
-                return 2;
-            if (!strcmp(argv[1], "--ssh-port"))
-                ssh_config.port = (unsigned)n;
-            else if (!strcmp(argv[1], "--ssh-attempts"))
-                ssh_config.attempts = (unsigned)n;
-            else
-                ssh_config.timeout = (unsigned)n;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--ssh-bind") && argc > 2) {
-            ssh_config.bind = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--ssh-host-key") && argc > 2) {
-            ssh_config.host_key = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--ssh-member-keys") && argc > 2) {
-            ssh_keys = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--database-structured") && argc > 2) {
-            structured_database = 1;
-            database_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--database") && argc > 2) {
-            database_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--limits") && argc > 2) {
-            limits_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--sysinfo") && argc > 2) {
-            site_info = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--goodbye") && argc > 2) {
-            site_bye = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--timezone") && argc > 2) {
-            timezone = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--areapc88-isolation-socket") && argc > 2) {
-            if (!doors_areapc88_config(argv[2])) {
-                fprintf(stderr, "AREA-PC88 requires FreeBSD and a valid, distinct socket path\n");
-                return 2;
-            }
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--door-isolation-socket") && argc > 2) {
-            if (!doors_isolation_config(argv[2])) {
-                fprintf(stderr, "Door isolation unsupported or invalid socket\n");
-                return 2;
-            }
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--doors") && argc > 2) {
-            doors_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--gather-count") && argc > 2) {
-            char *end;
-            unsigned long n = strtoul(argv[2], &end, 10);
-            if (*argv[2] < '0' || *argv[2] > '9' || *end || n > 1000) {
-                fprintf(stderr, "gather-count: 0..1000 required\n");
-                return 2;
-            }
-            gather_limit = (unsigned)n;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--rtbbs-member-policy")) {
-            members_rtbbs_policy = 1;
-            argc--;
-            argv++;
-        } else if (!strcmp(argv[1], "--userlog-public")) {
-            userlog_public = 1;
-            argc--;
-            argv++;
-        } else if ((!strcmp(argv[1], "--userlog-keep") || !strcmp(argv[1], "--time-warning") ||
-                    !strcmp(argv[1], "--time-grace")) &&
-                   argc > 2) {
-            char *end;
-            unsigned long n = strtoul(argv[2], &end, 10);
-            if (*argv[2] < '0' || *argv[2] > '9' || *end || n > 1000000)
-                return 2;
-            if (!strcmp(argv[1], "--userlog-keep"))
-                userlog_keep = (unsigned)n;
-            else if (!strcmp(argv[1], "--time-warning"))
-                policy.warning_seconds = (unsigned)n;
-            else
-                policy.grace_seconds = (unsigned)n;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--level-seconds") && argc > 2) {
-            unsigned level, seconds;
-            int n = 0;
-            if (sscanf(argv[2], "%u:%u%n", &level, &seconds, &n) != 2 || argv[2][n] || level > 5 ||
-                seconds > 86400)
-                return 2;
-            policy.level_seconds[level] = seconds;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--user-log") && argc > 2) {
-            user_log = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--chat-log") && argc > 2) {
-            chat_log = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--disable") && argc > 2) {
-            if (!board_disable_feature(argv[2])) {
-                fprintf(stderr, "disable: chat|mail|vault required\n");
-                return 2;
-            }
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--registration-form") && argc > 2) {
-            if (strcmp(argv[2], "simple") && strcmp(argv[2], "detailed")) {
-                fprintf(stderr, "registration-form: simple|detailed required\n");
-                return 2;
-            }
-            members_registration_form(!strcmp(argv[2], "detailed"));
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--id-first") && argc > 2) {
-            id_first = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--id-prefix") && argc > 2) {
-            id_prefix = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--id-digits") && argc > 2) {
-            if (argv[2][0] < '1' || argv[2][0] > '8' || argv[2][1])
-                return 2;
-            id_digits = (unsigned)(argv[2][0] - '0');
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--id-mode") && argc > 2) {
-            if (strcmp(argv[2], "free") && strcmp(argv[2], "auto")) {
-                fprintf(stderr, "id-mode: free|auto required\n");
-                return 2;
-            }
-            members_id_mode(!strcmp(argv[2], "auto"));
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--registration") && argc > 2) {
-            int mode = !strcmp(argv[2], "open")       ? 0
-                       : !strcmp(argv[2], "approval") ? 1
-                       : !strcmp(argv[2], "closed")   ? 2
-                                                      : -1;
-            if (mode < 0) {
-                fprintf(stderr, "registration: open|approval|closed required\n");
-                return 2;
-            }
-            members_registration(mode);
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--idle-seconds") && argc > 2) {
-            char *tail;
-            unsigned long n = strtoul(argv[2], &tail, 10);
-            if (!*argv[2] || *tail || argv[2][0] == '-' || argv[2][0] == '+' || n > 86400) {
-                fprintf(stderr, "idle-seconds: use 0..86400\n");
-                return 2;
-            }
-            policy.idle_seconds = (uint32_t)n;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--zmodem-helper") && argc > 2) {
-            zhelper = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--admins") && argc > 2) {
-            admins_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--link-accounts") && argc > 2) {
-            link_accounts_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--vault-dir") && argc > 2) {
-            vault_directory = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--bind") && argc > 2) {
-            bind_address = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--login-text-dir") && argc > 2) {
-            login_directory = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--banner") && argc > 2) {
-            banner_path = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--help-dir") && argc > 2) {
-            help_directory = argv[2];
-            help_required = 1;
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--menu-dir") && argc > 2) {
-            menu_directory = argv[2];
-            menu_required = 1;
-            argc -= 2;
-            argv += 2;
-        } else if ((!strcmp(argv[1], "--ui-policy") || !strcmp(argv[1], "--ui-default") ||
-                    !strcmp(argv[1], "--ui-allow")) &&
-                   argc > 2) {
-            if (!strcmp(argv[1], "--ui-policy"))
-                ui_policy = argv[2];
-            else if (!strcmp(argv[1], "--ui-default"))
-                ui_default = argv[2];
-            else
-                ui_allowed = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--display-dir") && argc > 2) {
-            display_standard = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--display-local-dir") && argc > 2) {
-            display_local = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--display-ansi")) {
-            display_ansi = 1;
-            argc--;
-            argv++;
-        } else if (!strcmp(argv[1], "--display-theme") && argc > 2) {
-            if (!session_display_default_theme(argv[2])) {
-                fprintf(stderr, "invalid --display-theme\n");
-                return 2;
-            }
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--check-display-resources")) {
-            check_display = 1;
-            argc--;
-            argv++;
-        } else if (!strcmp(argv[1], "--menu")) {
-            menu_mode = 1;
-            argc--;
-            argv++;
-        } else if (!strcmp(argv[1], "--telnet")) {
-            terminal_mode = TERMINAL_TELNET;
-            argc--;
-            argv++;
-        } else if (!strcmp(argv[1], "--lang") && argc > 2) {
-            language_tag = argv[2];
-            argc -= 2;
-            argv += 2;
-        } else if (!strcmp(argv[1], "--charset") && argc > 2) {
-            TerminalCharset probe = {0};
-            if (!terminal_encoding_parse(argv[2], &default_encoding) ||
-                !terminal_charset_set(&probe, default_encoding)) {
-                fprintf(
-                    stderr,
-                    "invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n");
-                return 2;
-            }
-            terminal_charset_close(&probe);
-            argc -= 2;
-            argv += 2;
+/* Startup options borrow their strings from argv for the life of the server.
+ * The defaults for menu and help files remain optional until explicitly set. */
+typedef struct {
+    const char *doors_path, *ssh_keys, *help_directory, *user_log, *chat_log;
+    const char *limits_path, *database_path, *zone, *site_info, *site_bye;
+    const char *ui_policy, *ui_default, *ui_allowed, *login_directory;
+    const char *display_standard, *display_local, *language_tag;
+    const char *id_prefix, *id_first, *banner_path, *menu_directory;
+    const char *bind_address, *vault_directory;
+    unsigned id_digits;
+    int help_required, menu_required, structured_database, display_ansi, check_display;
+} RuntimeOptions;
+
+static int apply_flag(RuntimeOptions *options, const char *name) {
+    if (!strcmp(name, "--rtbbs-member-policy")) {
+        members_rtbbs_policy = 1;
+    } else if (!strcmp(name, "--userlog-public")) {
+        userlog_public = 1;
+    } else if (!strcmp(name, "--display-ansi")) {
+        options->display_ansi = 1;
+    } else if (!strcmp(name, "--check-display-resources")) {
+        options->check_display = 1;
+    } else if (!strcmp(name, "--menu")) {
+        menu_mode = 1;
+    } else if (!strcmp(name, "--telnet")) {
+        terminal_mode = TERMINAL_TELNET;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Repeated options replace the path, but --database does not clear a
+ * previously selected --database-structured mode. */
+static int store_argument(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
+                          const char *value) {
+    struct {
+        const char *name;
+        const char **target;
+        int *selected;
+    } const arguments[] = {
+        {"--ssh-bind", &ssh->bind, NULL},
+        {"--ssh-host-key", &ssh->host_key, NULL},
+        {"--ssh-member-keys", &options->ssh_keys, NULL},
+        {"--database-structured", &options->database_path, &options->structured_database},
+        {"--database", &options->database_path, NULL},
+        {"--limits", &options->limits_path, NULL},
+        {"--sysinfo", &options->site_info, NULL},
+        {"--goodbye", &options->site_bye, NULL},
+        {"--timezone", &options->zone, NULL},
+        {"--doors", &options->doors_path, NULL},
+        {"--user-log", &options->user_log, NULL},
+        {"--chat-log", &options->chat_log, NULL},
+        {"--id-first", &options->id_first, NULL},
+        {"--id-prefix", &options->id_prefix, NULL},
+        {"--zmodem-helper", &zhelper, NULL},
+        {"--admins", &admins_path, NULL},
+        {"--link-accounts", &link_accounts_path, NULL},
+        {"--vault-dir", &options->vault_directory, NULL},
+        {"--bind", &options->bind_address, NULL},
+        {"--login-text-dir", &options->login_directory, NULL},
+        {"--banner", &options->banner_path, NULL},
+        {"--help-dir", &options->help_directory, &options->help_required},
+        {"--menu-dir", &options->menu_directory, &options->menu_required},
+        {"--ui-policy", &options->ui_policy, NULL},
+        {"--ui-default", &options->ui_default, NULL},
+        {"--ui-allow", &options->ui_allowed, NULL},
+        {"--display-dir", &options->display_standard, NULL},
+        {"--display-local-dir", &options->display_local, NULL},
+        {"--lang", &options->language_tag, NULL},
+    };
+    for (size_t i = 0; i < sizeof(arguments) / sizeof(arguments[0]); i++) {
+        if (strcmp(name, arguments[i].name)) {
+            continue;
+        }
+        *arguments[i].target = value;
+        if (arguments[i].selected) {
+            *arguments[i].selected = 1;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int invalid_option(void) {
+    fprintf(
+        stderr,
+        "invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n");
+    return 0;
+}
+
+static int parse_limit(const char *value, unsigned long maximum, unsigned *number) {
+    char *end;
+    unsigned long n = strtoul(value, &end, 10);
+    if (*value < '0' || *value > '9' || *end || n > maximum) {
+        return 0;
+    }
+    *number = (unsigned)n;
+    return 1;
+}
+
+static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
+    unsigned number;
+    if (!strcmp(name, "--max-articles") || !strcmp(name, "--max-mail") ||
+        !strcmp(name, "--max-user-posts")) {
+        if (!parse_limit(value, CONTENT_ID_MAX, &number)) {
+            fprintf(stderr, "invalid count limit\n");
+            return 0;
+        }
+        if (!strcmp(name, "--max-articles")) {
+            limit_articles = number;
+        } else if (!strcmp(name, "--max-mail")) {
+            limit_mail = number;
         } else {
+            limit_user_posts = number;
+        }
+    } else if (!strcmp(name, "--ssh-port")) {
+        return parse_limit(value, 65535, &ssh->port);
+    } else if (!strcmp(name, "--ssh-attempts")) {
+        return parse_limit(value, 65535, &ssh->attempts);
+    } else if (!strcmp(name, "--ssh-timeout")) {
+        return parse_limit(value, 65535, &ssh->timeout);
+    } else if (!strcmp(name, "--gather-count")) {
+        if (!parse_limit(value, 1000, &gather_limit)) {
+            fprintf(stderr, "gather-count: 0..1000 required\n");
+            return 0;
+        }
+    } else if (!strcmp(name, "--userlog-keep")) {
+        return parse_limit(value, 1000000, &userlog_keep);
+    } else if (!strcmp(name, "--time-warning") || !strcmp(name, "--time-grace")) {
+        if (!parse_limit(value, 1000000, &number)) {
+            return 0;
+        }
+        if (!strcmp(name, "--time-warning")) {
+            policy.warning_seconds = number;
+        } else {
+            policy.grace_seconds = number;
+        }
+    } else if (!strcmp(name, "--level-seconds")) {
+        unsigned level, seconds;
+        int n = 0;
+        if (sscanf(value, "%u:%u%n", &level, &seconds, &n) != 2 || value[n] || level > 5 ||
+            seconds > 86400) {
+            return 0;
+        }
+        policy.level_seconds[level] = seconds;
+    } else if (!strcmp(name, "--idle-seconds")) {
+        /* Preserve the legacy whitespace and sign handling for this option. */
+        char *tail;
+        unsigned long n = strtoul(value, &tail, 10);
+        if (!*value || *tail || *value == '-' || *value == '+' || n > 86400) {
+            fprintf(stderr, "idle-seconds: use 0..86400\n");
+            return 0;
+        }
+        policy.idle_seconds = (uint32_t)n;
+    } else {
+        return invalid_option();
+    }
+    return 1;
+}
+
+static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
+                       const char *value) {
+    if (store_argument(options, ssh, name, value)) {
+        return 1;
+    }
+    if (!strcmp(name, "--areapc88-isolation-socket")) {
+        if (!doors_areapc88_config(value)) {
+            fprintf(stderr, "AREA-PC88 requires FreeBSD and a valid, distinct socket path\n");
+            return 0;
+        }
+    } else if (!strcmp(name, "--door-isolation-socket")) {
+        if (!doors_isolation_config(value)) {
+            fprintf(stderr, "Door isolation unsupported or invalid socket\n");
+            return 0;
+        }
+    } else if (!strcmp(name, "--disable")) {
+        if (!board_disable_feature(value)) {
+            fprintf(stderr, "disable: chat|mail|vault required\n");
+            return 0;
+        }
+    } else if (!strcmp(name, "--registration-form")) {
+        if (strcmp(value, "simple") && strcmp(value, "detailed")) {
+            fprintf(stderr, "registration-form: simple|detailed required\n");
+            return 0;
+        }
+        members_registration_form(!strcmp(value, "detailed"));
+    } else if (!strcmp(name, "--id-digits")) {
+        if (value[0] < '1' || value[0] > '8' || value[1]) {
+            return 0;
+        }
+        options->id_digits = (unsigned)(value[0] - '0');
+    } else if (!strcmp(name, "--id-mode")) {
+        if (strcmp(value, "free") && strcmp(value, "auto")) {
+            fprintf(stderr, "id-mode: free|auto required\n");
+            return 0;
+        }
+        members_id_mode(!strcmp(value, "auto"));
+    } else if (!strcmp(name, "--registration")) {
+        int mode = !strcmp(value, "open")       ? 0
+                   : !strcmp(value, "approval") ? 1
+                   : !strcmp(value, "closed")   ? 2
+                                                : -1;
+        if (mode < 0) {
+            fprintf(stderr, "registration: open|approval|closed required\n");
+            return 0;
+        }
+        members_registration(mode);
+    } else if (!strcmp(name, "--display-theme")) {
+        if (!session_display_default_theme(value)) {
+            fprintf(stderr, "invalid --display-theme\n");
+            return 0;
+        }
+    } else if (!strcmp(name, "--charset")) {
+        TerminalCharset probe = {0};
+        if (!terminal_encoding_parse(value, &default_encoding) ||
+            !terminal_charset_set(&probe, default_encoding)) {
             fprintf(
                 stderr,
-                "invalid option; use --zmodem-helper FILE, --vault-dir DIR, --bind IPv4, --menu-dir DIR, --menu, --telnet, --lang TAG and/or --admins FILE\n");
-            return 2;
+                "invalid --charset: use an available UTF-8, CP932, Shift_JIS or EUC-JP converter\n");
+            return 0;
+        }
+        terminal_charset_close(&probe);
+    } else {
+        return apply_limit(ssh, name, value);
+    }
+    return 1;
+}
+
+/* Consume only the leading options. A value can itself start with "--".
+ * Return the number consumed, or -1 after the first rejected argument. */
+static int parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, char **argv) {
+    int i = 1;
+    while (i < argc && !strncmp(argv[i], "--", 2)) {
+        const char *name = argv[i++];
+        if (apply_flag(options, name)) {
+            continue;
+        }
+        if (i == argc) {
+            invalid_option();
+            return -1;
+        }
+        if (!apply_value(options, ssh, name, argv[i++])) {
+            return -1;
         }
     }
-    if (!session_ui_configure(&ui_config, ui_policy, ui_default, ui_allowed)) {
+    return i - 1;
+}
+
+int main(int argc, char **argv) {
+    const char *program = argv[0];
+    LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
+    LnSshServer *ssh_server = NULL;
+    char chat_default[4096];
+    SessionUiConfig ui_config = session_ui_default();
+    RuntimeOptions options = {
+        .help_directory = "help",
+        .zone = "UTC",
+        .site_info = "sysinfo.txt",
+        .site_bye = "goodbye.txt",
+        .ui_policy = "FIXED",
+        .ui_default = "rtbbs",
+        .ui_allowed = "rtbbs",
+        .login_directory = ".",
+        .language_tag = "ja",
+        .id_prefix = "u",
+        .id_first = "",
+        .id_digits = 6,
+        .banner_path = "banner.txt",
+        .menu_directory = "menus",
+        .bind_address = "127.0.0.1",
+    };
+    int consumed = parse_options(&options, &ssh_config, argc, argv);
+    if (consumed < 0) {
+        return 2;
+    }
+    argc -= consumed;
+    argv += consumed;
+    if (!session_ui_configure(&ui_config, options.ui_policy, options.ui_default,
+                              options.ui_allowed)) {
         fprintf(stderr, "invalid UI policy/default/allowlist\n");
         return 2;
     }
     char canonical_tag[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_tag(language_tag, canonical_tag)) {
+    if (!display_language_tag(options.language_tag, canonical_tag)) {
         fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
         return 2;
     }
-    language_tag = canonical_tag;
+    options.language_tag = canonical_tag;
     int display_ready = 1, display_degraded = 0;
-    if (check_display || display_standard || display_local) {
-        display_ready = session_display_configure(&ui_config, display_standard, display_local);
-        if (check_display) {
-            if (argc != 1 || (!display_standard && !display_local)) {
+    if (options.check_display || options.display_standard || options.display_local) {
+        display_ready =
+            session_display_configure(&ui_config, options.display_standard, options.display_local);
+        if (options.check_display) {
+            if (argc != 1 || (!options.display_standard && !options.display_local)) {
                 fprintf(
                     stderr,
                     "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
@@ -1757,7 +1714,7 @@ int main(int argc, char **argv) {
             }
             if (!display_ready)
                 return 2;
-            if (!session_display_default_language(language_tag, &default_language, 0)) {
+            if (!session_display_default_language(options.language_tag, &default_language, 0)) {
                 fprintf(
                     stderr,
                     "invalid option: invalid --lang (language is unsupported or not registered)\n");
@@ -1766,8 +1723,8 @@ int main(int argc, char **argv) {
             puts("display resources: OK");
             return 0;
         }
-        if (!display_ready && display_standard && display_local) {
-            display_ready = session_display_configure(&ui_config, display_standard, NULL);
+        if (!display_ready && options.display_standard && options.display_local) {
+            display_ready = session_display_configure(&ui_config, options.display_standard, NULL);
             if (display_ready) {
                 display_degraded = 1;
                 fprintf(stderr,
@@ -1777,8 +1734,8 @@ int main(int argc, char **argv) {
         if (!display_ready)
             fprintf(stderr, "display resources: using existing display and legacy text files\n");
     }
-    session_display_configure_stock(program, display_ansi);
-    int lang_ready = session_display_default_language(language_tag, &default_language,
+    session_display_configure_stock(program, options.display_ansi);
+    int lang_ready = session_display_default_language(options.language_tag, &default_language,
                                                       !display_ready || display_degraded);
     if (!lang_ready) {
         fprintf(stderr,
@@ -1789,11 +1746,11 @@ int main(int argc, char **argv) {
         fprintf(stderr,
                 "display resources: using an available language until the catalog is fixed\n");
     char *end = NULL;
-    if (doors_path && !door_lock_init(program)) {
+    if (options.doors_path && !door_lock_init(program)) {
         fprintf(stderr, "Door lock helper missing or unsafe\n");
         return 2;
     }
-    if (!doors_config(doors_path)) {
+    if (!doors_config(options.doors_path)) {
         fprintf(stderr, "invalid doors configuration\n");
         return 2;
     }
@@ -1814,7 +1771,7 @@ int main(int argc, char **argv) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    if (inet_pton(AF_INET, bind_address, &addr.sin_addr) != 1) {
+    if (inet_pton(AF_INET, options.bind_address, &addr.sin_addr) != 1) {
         fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
         return 2;
     }
@@ -1823,21 +1780,23 @@ int main(int argc, char **argv) {
         fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
         return 2;
     }
-    if (!menu_load(menu_directory, menu_required) || !help_load(help_directory, help_required))
+    if (!menu_load(options.menu_directory, options.menu_required) ||
+        !help_load(options.help_directory, options.help_required))
         return 2;
-    if (!members_id_format(id_prefix, id_digits) || !members_first_id(id_first)) {
+    if (!members_id_format(options.id_prefix, options.id_digits) ||
+        !members_first_id(options.id_first)) {
         fprintf(stderr, "invalid ID format\n");
         return 2;
     }
-    if (database_path) {
-        if (!(structured_database ? storage_init_structured(database_path)
-                                  : storage_init(database_path))) {
+    if (options.database_path) {
+        if (!(options.structured_database ? storage_init_structured(options.database_path)
+                                          : storage_init(options.database_path))) {
             fprintf(stderr, "database: cannot open/lock/validate\n");
             return 2;
         }
         atexit(storage_shutdown);
     }
-    if (limits_path && !ln_limits_load(limits_path)) {
+    if (options.limits_path && !ln_limits_load(options.limits_path)) {
         fprintf(stderr, "limits: invalid configuration\n");
         return 2;
     }
@@ -1847,13 +1806,13 @@ int main(int argc, char **argv) {
         fprintf(stderr, "cannot allocate connection slots\n");
         return 1;
     }
-    if (strcmp(timezone, "UTC")) {
+    if (strcmp(options.zone, "UTC")) {
         char zonefile[512];
-        if (!*timezone || *timezone == '/' || strstr(timezone, "..") ||
-            strspn(timezone,
+        if (!*options.zone || *options.zone == '/' || strstr(options.zone, "..") ||
+            strspn(options.zone,
                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") !=
-                strlen(timezone) ||
-            snprintf(zonefile, sizeof(zonefile), "/usr/share/zoneinfo/%s", timezone) >=
+                strlen(options.zone) ||
+            snprintf(zonefile, sizeof(zonefile), "/usr/share/zoneinfo/%s", options.zone) >=
                 (int)sizeof(zonefile))
             return 2;
         FILE *zf = fopen(zonefile, "rb");
@@ -1868,27 +1827,27 @@ int main(int argc, char **argv) {
             return 2;
     }
 #ifdef _WIN32
-    if (_putenv_s("TZ", timezone))
+    if (_putenv_s("TZ", options.zone))
         return 2;
     _tzset();
 #else
-    if (setenv("TZ", timezone, 1))
+    if (setenv("TZ", options.zone, 1))
         return 2;
     tzset();
 #endif
-    if (!site_load(site_info, site_bye)) {
+    if (!site_load(options.site_info, options.site_bye)) {
         fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
         return 2;
     }
-    if (!login_text_load(login_directory)) {
+    if (!login_text_load(options.login_directory)) {
         fprintf(stderr, "invalid login text files\n");
         return 2;
     }
-    if (!banner_load(banner_path)) {
+    if (!banner_load(options.banner_path)) {
         fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
         return 2;
     }
-    if (vault_directory && (argc < 4 || !vault_bridge_open(vault_directory))) {
+    if (options.vault_directory && (argc < 4 || !vault_bridge_open(options.vault_directory))) {
         fprintf(stderr, "vault: requires initialized directory and board/member files\n");
         return 2;
     }
@@ -1909,8 +1868,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
             return 2;
         }
-        ssh_config.public_keys = ssh_keys != NULL;
-        members_keys_path(ssh_keys);
+        ssh_config.public_keys = options.ssh_keys != NULL;
+        members_keys_path(options.ssh_keys);
         ssh_server = ln_ssh_server(&ssh_config);
         if (!ssh_server) {
             fprintf(
@@ -1926,20 +1885,21 @@ int main(int argc, char **argv) {
         board_enabled = 1;
         member_mode = argc >= 4;
     }
-    if (board_enabled && (!user_log || strcmp(user_log, "-")) &&
-        !(user_log ? userlog_open_file(user_log) : userlog_open(argc >= 4 ? argv[3] : argv[2]))) {
+    if (board_enabled && (!options.user_log || strcmp(options.user_log, "-")) &&
+        !(options.user_log ? userlog_open_file(options.user_log)
+                           : userlog_open(argc >= 4 ? argv[3] : argv[2]))) {
         fprintf(stderr, "userlog: cannot open/lock/validate\n");
         board_stop();
         return 1;
     }
-    if (!chat_log && argc >= 4) {
+    if (!options.chat_log && argc >= 4) {
         int n = snprintf(chat_default, sizeof(chat_default), "%s.chatlog", argv[3]);
         if (n < 0 || (size_t)n >= sizeof(chat_default))
             return 2;
-        chat_log = chat_default;
+        options.chat_log = chat_default;
     }
-    if (chat_log && strcmp(chat_log, "-") && board_feature_enabled("chat") &&
-        !chat_log_open(chat_log)) {
+    if (options.chat_log && strcmp(options.chat_log, "-") && board_feature_enabled("chat") &&
+        !chat_log_open(options.chat_log)) {
         fprintf(stderr, "chat log: cannot open/lock/validate\n");
         board_stop();
         return 1;
@@ -1949,30 +1909,31 @@ int main(int argc, char **argv) {
     socket_t listener = socket(AF_INET, SOCK_STREAM, 0);
     unsigned requested_port = (unsigned)ntohs(addr.sin_port);
     if (listener == INVALID)
-        return listener_error(listener, "socket", bind_address, requested_port);
+        return listener_error(listener, "socket", options.bind_address, requested_port);
 #ifndef _WIN32
     /* Rebind after our closed connections enter TIME_WAIT. Do not use
      * SO_REUSEPORT: a second live server must still fail to bind. Winsock's
      * SO_REUSEADDR has different exclusivity semantics, so leave it unchanged. */
     int reuse_address = 1;
     if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse_address, sizeof(reuse_address)))
-        return listener_error(listener, "setsockopt(SO_REUSEADDR)", bind_address, requested_port);
+        return listener_error(listener, "setsockopt(SO_REUSEADDR)", options.bind_address,
+                              requested_port);
 #endif
     if (nonblock(listener))
-        return listener_error(listener, "nonblock", bind_address, requested_port);
+        return listener_error(listener, "nonblock", options.bind_address, requested_port);
     if (bind(listener, (struct sockaddr *)&addr, sizeof(addr)))
-        return listener_error(listener, "bind", bind_address, requested_port);
+        return listener_error(listener, "bind", options.bind_address, requested_port);
     if (listen(listener, SLOTS))
-        return listener_error(listener, "listen", bind_address, requested_port);
+        return listener_error(listener, "listen", options.bind_address, requested_port);
 #ifdef _WIN32
     int addrlen = sizeof(addr);
 #else
     socklen_t addrlen = sizeof(addr);
 #endif
     if (getsockname(listener, (struct sockaddr *)&addr, &addrlen))
-        return listener_error(listener, "getsockname", bind_address, requested_port);
+        return listener_error(listener, "getsockname", options.bind_address, requested_port);
     service_port = (unsigned)ntohs(addr.sin_port);
-    printf("LISTEN %s %u\n", bind_address, service_port);
+    printf("LISTEN %s %u\n", options.bind_address, service_port);
     fflush(stdout);
     if (ssh_server) {
         printf("SSH LISTEN %s %u\n", ssh_config.bind, ssh_config.port);
