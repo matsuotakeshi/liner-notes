@@ -80,124 +80,156 @@ int session_impl_application_input(Session *s, char *line) {
     return 0;
 }
 
-int session_impl_password_input(Session *s, char *line) {
-    PasswordAction action = password_flow_action(
-        rtbbs(s)->auth.password_mode, rtbbs(s)->presentation.ui.enabled, !strcmp(line, "/CANCEL"),
-        strlen(line), !strcmp(line, rtbbs(s)->auth.old_password),
-        !strcmp(line, rtbbs(s)->auth.new_password));
-    if (rtbbs(s)->auth.password_mode == 'f' || rtbbs(s)->auth.password_mode == 'v' ||
-        rtbbs(s)->auth.password_mode == 'w') {
-        int mode = rtbbs(s)->auth.password_mode;
-        rtbbs(s)->auth.password_mode = 0;
-        session_core_throttle(&s->core, s->core.now);
-        if (action == PASSWORD_CANCEL)
-            session_impl_emit(s, "CANCELLED\r\n");
-        else if (action == PASSWORD_LENGTH)
-            session_impl_emit(s, "ERR password 8..128 bytes\r\n");
-        else if (action == PASSWORD_FILE_CONFIRM) {
-            strcpy(rtbbs(s)->auth.new_password, line);
-            rtbbs(s)->auth.password_mode = 'w';
-            session_impl_emit(s, "CONFIRM PASSWORD\r\n");
-        } else if (action == PASSWORD_MISMATCH)
-            session_impl_emit(s, "ERR password mismatch\r\n");
-        else {
-            BoardRequest q = {0};
-            q.op = 'Y';
-            q.action = mode == 'f' ? VAULT_CMD_UNLOCK : VAULT_CMD_PASSWORD;
-            snprintf(q.body, sizeof(q.body), "%s|%s", rtbbs(s)->auth.filepass_path, line);
-            session_impl_submit(s, &q);
-            OPENSSL_cleanse(&q, sizeof(q));
-        }
-        if (mode != 'v')
-            OPENSSL_cleanse(rtbbs(s)->auth.new_password, sizeof(rtbbs(s)->auth.new_password));
-        OPENSSL_cleanse(line, strlen(line));
+static int password_input_rejected(Session *s, PasswordAction action) {
+    if (action == PASSWORD_CANCEL) {
+        session_impl_emit(s, "CANCELLED\r\n");
         return 1;
     }
-    if (rtbbs(s)->auth.password_mode == 'b') {
-        rtbbs(s)->auth.password_mode = 0;
-        session_core_throttle(&s->core, s->core.now);
-        if (action == PASSWORD_CANCEL)
-            session_impl_emit(s, "CANCELLED\r\n");
-        else if (action == PASSWORD_LENGTH)
-            session_impl_emit(s, "ERR password 8..128 bytes\r\n");
-        else {
-            BoardRequest q = {0};
-            q.op = '(';
-            q.action = 'U';
-            q.number = rtbbs(s)->auth.board_enter;
-            q.cursor = rtbbs(s)->auth.board_lock;
-            strcpy(q.password, line);
-            session_impl_submit(s, &q);
-            OPENSSL_cleanse(&q, sizeof(q));
-        }
-        OPENSSL_cleanse(line, strlen(line));
+    if (action == PASSWORD_LENGTH) {
+        session_impl_emit(s, "ERR password 8..128 bytes\r\n");
         return 1;
     }
-    if (rtbbs(s)->auth.password_mode == 'o' || rtbbs(s)->auth.password_mode == 'p' ||
-        rtbbs(s)->auth.password_mode == 'c') {
-        int mode = rtbbs(s)->auth.password_mode;
-        if (action == PASSWORD_CANCEL) {
-            session_impl_emit(s, "CANCELLED\r\n");
-        } else if (action == PASSWORD_LENGTH) {
-            session_impl_emit(s, "ERR password 8..128 bytes\r\n");
-        } else if (action == PASSWORD_STORE_OLD) {
-            strcpy(rtbbs(s)->auth.old_password, line);
-            rtbbs(s)->auth.password_mode = 'p';
-            session_impl_emit(s, "NEW PASSWORD\r\n");
-            return 1;
-        } else if (action == PASSWORD_STORE_NEW) {
-            strcpy(rtbbs(s)->auth.new_password, line);
-            rtbbs(s)->auth.password_mode = 'c';
-            session_impl_emit(s, "CONFIRM PASSWORD\r\n");
-            return 1;
-        } else if (action == PASSWORD_CHANGE) {
-            BoardRequest q = {0};
-            q.op = rtbbs(s)->auth.boardpass_target ? '(' : rtbbs(s)->auth.reset_target ? '~' : 'k';
-            q.number = rtbbs(s)->auth.boardpass_target ? rtbbs(s)->auth.boardpass_target
-                                                       : rtbbs(s)->auth.reset_target;
-            q.action = rtbbs(s)->auth.boardpass_target ? 'S' : 1;
-            strcpy(q.password, rtbbs(s)->auth.old_password);
-            strcpy(q.new_password, rtbbs(s)->auth.new_password);
-            session_impl_submit(s, &q);
-            OPENSSL_cleanse(&q, sizeof(q));
-        } else
-            session_impl_emit(s, mode == 'c' ? "ERR password mismatch\r\n"
-                                             : "ERR password unchanged\r\n");
-        rtbbs(s)->auth.password_mode = 0;
-        rtbbs(s)->auth.reset_target = 0;
-        rtbbs(s)->auth.boardpass_target = 0;
-        session_core_throttle(&s->core, s->core.now);
-        OPENSSL_cleanse(rtbbs(s)->auth.old_password, sizeof(rtbbs(s)->auth.old_password));
-        OPENSSL_cleanse(rtbbs(s)->auth.new_password, sizeof(rtbbs(s)->auth.new_password));
-        return 1;
-    }
-    if (rtbbs(s)->auth.password_mode) {
-        if (rtbbs(s)->presentation.ui.enabled && action == PASSWORD_CANCEL) {
-            rtbbs(s)->auth.password_mode = 0;
-            session_impl_emit(s, "CANCELLED\r\n");
-            return 1;
-        }
-        BoardRequest q = {0};
-        q.op = (char)rtbbs(s)->auth.password_mode;
-        strcpy(q.username, rtbbs(s)->auth.login);
-        if (q.op == 'g') {
-            strcpy(q.body, rtbbs(s)->auth.application.body);
-            application_form_clear(&rtbbs(s)->auth.application);
-        }
-        rtbbs(s)->auth.password_mode = 0;
-        if (action == PASSWORD_LENGTH)
-            session_impl_emit(s, "ERR password 8..128 bytes\r\n");
-        else {
-            strcpy(q.password, line);
-            session_impl_submit(s, &q);
-        }
-        session_core_throttle(&s->core, s->core.now);
-        OPENSSL_cleanse(q.password, sizeof(q.password));
-        OPENSSL_cleanse(line, strlen(line));
-        return 1;
-    }
-
     return 0;
+}
+
+static void submit_area_password(Session *s, int mode, const char *line) {
+    const SessionAuth *auth = &rtbbs(s)->auth;
+    BoardRequest q = {0};
+    if (mode == 'b') {
+        q.op = '(';
+        q.action = 'U';
+        q.number = auth->board_enter;
+        q.cursor = auth->board_lock;
+        strcpy(q.password, line);
+    } else {
+        q.op = 'Y';
+        q.action = mode == 'f' ? VAULT_CMD_UNLOCK : VAULT_CMD_PASSWORD;
+        snprintf(q.body, sizeof(q.body), "%s|%s", auth->filepass_path, line);
+    }
+    session_impl_submit(s, &q);
+    OPENSSL_cleanse(&q, sizeof(q));
+}
+
+/* A board or vault prompt consumes one attempt before reporting its result.
+ * Only the initial vault setting step can request another line. */
+static void protected_area_input(Session *s, char *line, PasswordAction action) {
+    SessionAuth *auth = &rtbbs(s)->auth;
+    int mode = auth->password_mode;
+    auth->password_mode = 0;
+    session_core_throttle(&s->core, s->core.now);
+    if (!password_input_rejected(s, action)) {
+        if (action == PASSWORD_FILE_CONFIRM) {
+            strcpy(auth->new_password, line);
+            auth->password_mode = 'w';
+            session_impl_emit(s, "CONFIRM PASSWORD\r\n");
+        } else if (action == PASSWORD_MISMATCH) {
+            session_impl_emit(s, "ERR password mismatch\r\n");
+        } else {
+            submit_area_password(s, mode, line);
+        }
+    }
+    if (mode == 'f' || mode == 'w') {
+        OPENSSL_cleanse(auth->new_password, sizeof(auth->new_password));
+    }
+    OPENSSL_cleanse(line, strlen(line));
+}
+
+static void submit_password_change(Session *s) {
+    const SessionAuth *auth = &rtbbs(s)->auth;
+    BoardRequest q = {0};
+    if (auth->boardpass_target) {
+        q.op = '(';
+        q.number = auth->boardpass_target;
+        q.action = 'S';
+    } else {
+        q.op = auth->reset_target ? '~' : 'k';
+        q.number = auth->reset_target;
+        q.action = 1;
+    }
+    strcpy(q.password, auth->old_password);
+    strcpy(q.new_password, auth->new_password);
+    session_impl_submit(s, &q);
+    OPENSSL_cleanse(&q, sizeof(q));
+}
+
+static void password_change_input(Session *s, const char *line, PasswordAction action) {
+    SessionAuth *auth = &rtbbs(s)->auth;
+    if (action == PASSWORD_STORE_OLD) {
+        strcpy(auth->old_password, line);
+        auth->password_mode = 'p';
+        session_impl_emit(s, "NEW PASSWORD\r\n");
+        return;
+    }
+    if (action == PASSWORD_STORE_NEW) {
+        strcpy(auth->new_password, line);
+        auth->password_mode = 'c';
+        session_impl_emit(s, "CONFIRM PASSWORD\r\n");
+        return;
+    }
+    if (action == PASSWORD_CHANGE) {
+        submit_password_change(s);
+    } else if (!password_input_rejected(s, action)) {
+        session_impl_emit(s, action == PASSWORD_MISMATCH ? "ERR password mismatch\r\n"
+                                                        : "ERR password unchanged\r\n");
+    }
+    auth->password_mode = 0;
+    auth->reset_target = 0;
+    auth->boardpass_target = 0;
+    session_core_throttle(&s->core, s->core.now);
+    OPENSSL_cleanse(auth->old_password, sizeof(auth->old_password));
+    OPENSSL_cleanse(auth->new_password, sizeof(auth->new_password));
+}
+
+static void account_password_input(Session *s, char *line, PasswordAction action) {
+    SessionAuth *auth = &rtbbs(s)->auth;
+    if (rtbbs(s)->presentation.ui.enabled && action == PASSWORD_CANCEL) {
+        auth->password_mode = 0;
+        session_impl_emit(s, "CANCELLED\r\n");
+        return;
+    }
+    BoardRequest q = {0};
+    q.op = (char)auth->password_mode;
+    strcpy(q.username, auth->login);
+    if (q.op == 'g') {
+        strcpy(q.body, auth->application.body);
+        application_form_clear(&auth->application);
+    }
+    auth->password_mode = 0;
+    if (action == PASSWORD_LENGTH) {
+        session_impl_emit(s, "ERR password 8..128 bytes\r\n");
+    } else {
+        strcpy(q.password, line);
+        session_impl_submit(s, &q);
+    }
+    session_core_throttle(&s->core, s->core.now);
+    OPENSSL_cleanse(q.password, sizeof(q.password));
+    OPENSSL_cleanse(line, strlen(line));
+}
+
+int session_impl_password_input(Session *s, char *line) {
+    const SessionAuth *auth = &rtbbs(s)->auth;
+    PasswordAction action = password_flow_action(
+        auth->password_mode, rtbbs(s)->presentation.ui.enabled, !strcmp(line, "/CANCEL"),
+        strlen(line), !strcmp(line, auth->old_password), !strcmp(line, auth->new_password));
+    switch (auth->password_mode) {
+    case 0:
+        return 0;
+    case 'f':
+    case 'v':
+    case 'w':
+    case 'b':
+        protected_area_input(s, line, action);
+        break;
+    case 'o':
+    case 'p':
+    case 'c':
+        password_change_input(s, line, action);
+        break;
+    default:
+        account_password_input(s, line, action);
+        break;
+    }
+    return 1;
 }
 
 int session_impl_password_reset_command(Session *s, char *line) {
