@@ -139,12 +139,16 @@ static void render_conference(ViewOutput *out, const ConferenceReply *page) {
     append(out, "]}");
 }
 
-/** Table cells stay strings, including large counters. Both next fields are on the wire. */
+/* Snapshot and paged reports have identical table objects. Only paged
+ * reports also carry a cursor outside that object. */
+static void table_header(ViewOutput *out, const char *title, const char *columns) {
+    append(out, "\"report\":{\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
+           title, columns);
+}
+
 static void begin_table(ViewOutput *out, uint32_t next, const char *title, const char *columns) {
-    append(
-        out,
-        "\"next\":%u,\"report\":{\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
-        next, title, columns);
+    append(out, "\"next\":%u,", next);
+    table_header(out, title, columns);
 }
 
 static void end_table(ViewOutput *out, uint32_t next) {
@@ -431,12 +435,11 @@ static void render_usertable(ViewOutput *out, const UserlogSessionPage *page_dat
 }
 
 static void render_userstats(ViewOutput *out, const UserlogReport *r) {
-    append(out,
-           "\"report\":{\"kind\":\"table\",\"title\":\"USERSTATS\",\"columns\":["
-           "\"user\",\"logins\",\"seconds\",\"timestamp\"],"
-           "\"rows\":[[\"%u\",\"%llu\",\"%llu\",\"%llu\"]],\"next\":0}",
-           r->user, (unsigned long long)r->logins, (unsigned long long)r->seconds,
+    table_header(out, "USERSTATS", "\"user\",\"logins\",\"seconds\",\"timestamp\"");
+    append(out, "[\"%u\",\"%llu\",\"%llu\",\"%llu\"]", r->user,
+           (unsigned long long)r->logins, (unsigned long long)r->seconds,
            (unsigned long long)r->last);
+    end_table(out, 0);
 }
 
 static void render_userlog(ViewOutput *out, const UserlogReport *r) {
@@ -573,8 +576,8 @@ static void render_profile(ViewOutput *out, const MemberProfile *p) {
     append(out, "}}");
 }
 
-/** Only explicitly supported page kinds contribute fields to the data object. */
-static void render_page(ViewOutput *out, const OperationPage *page) {
+/* Keep the table-shaped reports together. Unknown pages expose no union fields. */
+static void render_report_page(ViewOutput *out, const OperationPage *page) {
     switch (page->kind) {
     case OPERATION_PAGE_MEMBERS:
         render_members(out, &page->data.members);
@@ -594,6 +597,23 @@ static void render_page(ViewOutput *out, const OperationPage *page) {
     case OPERATION_PAGE_MAIL_FILES:
         render_mail_files(out, &page->data.mail_files);
         return;
+    case OPERATION_PAGE_USERTABLE:
+        render_usertable(out, &page->data.usertable);
+        return;
+    case OPERATION_PAGE_USERLOG:
+        render_userlog(out, &page->data.userlog);
+        return;
+    case OPERATION_PAGE_USERSTATS:
+        render_userstats(out, &page->data.userlog);
+        return;
+    default:
+        return;
+    }
+}
+
+/** Only explicitly supported page kinds contribute fields to the data object. */
+static void render_page(ViewOutput *out, const OperationPage *page) {
+    switch (page->kind) {
     case OPERATION_PAGE_BOARDS:
         render_boards(out, &page->data.boards);
         return;
@@ -627,15 +647,6 @@ static void render_page(ViewOutput *out, const OperationPage *page) {
     case OPERATION_PAGE_FILES:
         render_files(out, &page->data.files);
         return;
-    case OPERATION_PAGE_USERTABLE:
-        render_usertable(out, &page->data.usertable);
-        return;
-    case OPERATION_PAGE_USERLOG:
-        render_userlog(out, &page->data.userlog);
-        return;
-    case OPERATION_PAGE_USERSTATS:
-        render_userstats(out, &page->data.userlog);
-        return;
     case OPERATION_PAGE_UPLOAD:
         render_upload(out, &page->data.upload);
         return;
@@ -661,6 +672,7 @@ static void render_page(ViewOutput *out, const OperationPage *page) {
         render_conference(out, &page->data.conference);
         return;
     default:
+        render_report_page(out, page);
         return;
     }
 }
@@ -726,6 +738,8 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         session_abort(s);
         return;
     }
+    /* A page may have no Web representation. Only emitted fields need a separator. */
+    size_t data_start = out.used;
     if (content) {
         render_content(&out, view.content, view.body);
         if (view.sequence_next) {
@@ -735,7 +749,7 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         render_page(&out, view.page);
     }
     if (check) {
-        append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}", content || view.page ? "," : "",
+        append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}", out.used != data_start ? "," : "",
                check->active ? "true" : "false", check->finished ? "true" : "false");
     }
     finish_frame(s, &out);
@@ -747,8 +761,7 @@ static int report_start(ViewOutput *out, const char *nonce, const char *title,
     if (!start_frame(out, VIEW_REPORT_BYTES, nonce, "")) {
         return 0;
     }
-    append(out, "\"report\":{\"kind\":\"table\",\"title\":\"%s\",\"columns\":[%s],\"rows\":[",
-           title, columns);
+    table_header(out, title, columns);
     return 1;
 }
 
