@@ -166,7 +166,10 @@ def run(binary, sqlite):
                 expect(a, f'BOARDGROUP {board} 9 100 CONFIRM', b'ERR command')
                 assert cmd(a, f'BOARDINFO {board}').startswith(('BOARDSETTING ' + spec).encode())
             with sqlite3.connect(features.as_uri() + '?mode=ro', uri=True) as db:
-                assert db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall() == []
+                assert (
+                    db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall()
+                    == []
+                )
             # An existing destination on one side must not suppress it on the other.
             expect(a, 'BOARDSET 8|1|g09+l1+g0100|g9+l2|Merge|both', b'BOARD UPDATED 8')
             expect(a, 'BOARDGROUP 8 9 100 CONFIRM', b'BOARD GROUP MOVED')

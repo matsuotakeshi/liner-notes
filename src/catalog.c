@@ -530,8 +530,8 @@ int catalog_change_get(uint32_t sequence, CatalogChange *out) {
 
 /* Keep spelling and order for all other requirements. The destination may
  * already occur in one ACL but be absent from the other. */
-static int rewrite_group(const Acl *acl, const char *text, unsigned from, unsigned to,
-                         char *out, size_t capacity) {
+static int rewrite_group(const Acl *acl, const char *text, unsigned from, unsigned to, char *out,
+                         size_t capacity) {
     char copy[sizeof(boards[0].read_text)];
     if (strlen(text) >= sizeof(copy)) {
         return 0;
@@ -566,8 +566,8 @@ static int group_specification(uint32_t b, unsigned from, unsigned to, char *lin
         !rewrite_group(&board->write, board->write_text, from, to, write, sizeof(write))) {
         return 0;
     }
-    int n = snprintf(line, size, "%u|%u|%s|%s|%s|%s", b, board->parent, read, write,
-                     board->title, board->description);
+    int n = snprintf(line, size, "%u|%u|%s|%s|%s|%s", b, board->parent, read, write, board->title,
+                     board->description);
     return n >= 0 && (size_t)n < size;
 }
 
