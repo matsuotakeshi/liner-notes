@@ -11,49 +11,63 @@
 #include <stdio.h>
 #include <string.h>
 
-static void board_policy_result(CatalogOutcome result, BoardResult *r) {
-    const char *error = "ERR board policy storage\r\n";
+/* Shared wire replies. Keep each Core's outcome type and fallback separate. */
+static const char admin_required[] = "ERR admin required\r\n";
+static const char invalid_command[] = "ERR command\r\n";
+static const char member_storage[] = "ERR member storage unavailable\r\n";
+static const char moderation_storage[] = "ERR moderation storage unavailable\r\n";
+static const char catalog_storage[] = "ERR catalog storage\r\n";
+static const char policy_storage[] = "ERR board policy storage\r\n";
+static const char settings_storage[] = "ERR settings storage\r\n";
+static const char board_not_empty[] = "ERR board not empty\r\n";
+
+/** Each failure guard records the rejection and returns one. On success the
+ * caller publishes grants, refreshes and notices. The information editor
+ * also needs to know whether a rejected write reached storage.
+ * A buffer failure historically reports policy storage, even on a read. */
+static int policy_failed(CatalogOutcome result, BoardResult *r) {
+    const char *error = policy_storage;
     switch (result) {
     case CATALOG_CORE_OK:
-        return;
+        return 0;
     case CATALOG_CORE_LOGIN_REQUIRED:
     case CATALOG_CORE_DENIED:
-        error = "ERR admin required\r\n";
+        error = admin_required;
         break;
     case CATALOG_CORE_REVOKED:
         board_fail_revoked(r);
-        return;
+        return 1;
     case CATALOG_CORE_INVALID:
     case CATALOG_CORE_CURSOR:
-        error = "ERR command\r\n";
+        error = invalid_command;
         break;
     case CATALOG_CORE_NOT_EMPTY:
-        error = "ERR board not empty\r\n";
+        error = board_not_empty;
         break;
     case CATALOG_CORE_INFO_LIMIT:
         error = "ERR board info limit\r\n";
         break;
     case CATALOG_CORE_MEMBER_STORAGE:
-        error = "ERR member storage unavailable\r\n";
+        error = member_storage;
         break;
     case CATALOG_CORE_MODERATION_STORAGE:
-        error = "ERR moderation storage unavailable\r\n";
+        error = moderation_storage;
         break;
     case CATALOG_CORE_STORAGE:
-        error = "ERR catalog storage\r\n";
+        error = catalog_storage;
         break;
     case CATALOG_CORE_POLICY_STORAGE:
     case CATALOG_CORE_BUFFER:
         break;
     }
     board_fail(r, error);
+    return 1;
 }
 
 static void access_page(const CatalogActor *actor, uint32_t b, uint32_t cursor, BoardResult *r) {
     BoardAccessPage page;
     CatalogOutcome result = catalog_access_page(actor, b, cursor, &page);
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     OPERATION_PAGE(r, BOARD_ACCESS, board_access, page);
@@ -70,8 +84,7 @@ static void access_page(const CatalogActor *actor, uint32_t b, uint32_t cursor, 
 static void report_policy_settings(const CatalogActor *actor, uint32_t b, BoardResult *r) {
     BoardPolicySettings settings;
     CatalogOutcome result = catalog_policy_get(actor, b, &settings);
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     if (r->structured) {
@@ -87,8 +100,7 @@ static void report_policy_settings(const CatalogActor *actor, uint32_t b, BoardR
 }
 
 static void finish_policy_save(CatalogOutcome result, const char *confirmation, BoardResult *r) {
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     r->board_refresh = 1;
@@ -97,8 +109,7 @@ static void finish_policy_save(CatalogOutcome result, const char *confirmation, 
 
 static void prepare_password(const CatalogActor *actor, uint32_t board, BoardResult *r) {
     CatalogOutcome result = catalog_password_prepare(actor, board);
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     r->service_action = '3';
@@ -110,8 +121,7 @@ static void prepare_password(const CatalogActor *actor, uint32_t board, BoardRes
 static void edit_information(const CatalogActor *actor, uint32_t board, BoardResult *r) {
     CatalogOutcome result =
         catalog_information_get(actor, board, r->draft_body, sizeof(r->draft_body));
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     r->service_action = '4';
@@ -123,49 +133,49 @@ static void save_information(const CatalogActor *actor, uint32_t board, const ch
                              BoardResult *r) {
     int attempted = 0;
     CatalogOutcome result = catalog_information_set(actor, board, body, &attempted);
-    /* After an attempted write, zero keeps the draft open for correction. */
+    /* After an attempted write, zero keeps the draft open for correction.
+     * Preparation failures must not start or finish an editing session. */
     if (attempted) {
         r->service_action = '5';
         r->service_number = result == CATALOG_CORE_OK ? board : 0;
     }
-    if (result != CATALOG_CORE_OK) {
-        board_policy_result(result, r);
+    if (policy_failed(result, r)) {
         return;
     }
     strcpy(r->text, "BOARD INFO SAVED\r\n");
 }
 
-static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
-    const char *error = "ERR command\r\n";
+static int topology_failed(BoardTopologyOutcome result, BoardResult *r) {
+    const char *error = invalid_command;
     switch (result) {
     case TOPOLOGY_OK:
-        return;
+        return 0;
     case TOPOLOGY_DENIED:
-        error = "ERR admin required\r\n";
+        error = admin_required;
         break;
     case TOPOLOGY_REVOKED:
         board_fail_revoked(r);
-        return;
+        return 1;
     case TOPOLOGY_MEMBER_STORAGE:
-        error = "ERR member storage unavailable\r\n";
+        error = member_storage;
         break;
     case TOPOLOGY_MODERATION_STORAGE:
-        error = "ERR moderation storage unavailable\r\n";
+        error = moderation_storage;
         break;
     case TOPOLOGY_POLICY_STORAGE:
-        error = "ERR board policy storage\r\n";
+        error = policy_storage;
         break;
     case TOPOLOGY_CATALOG_STORAGE:
-        error = "ERR catalog storage\r\n";
+        error = catalog_storage;
         break;
     case TOPOLOGY_EXTRAS_STORAGE:
         error = "ERR extras storage\r\n";
         break;
     case TOPOLOGY_SETTINGS_STORAGE:
-        error = "ERR settings storage\r\n";
+        error = settings_storage;
         break;
     case TOPOLOGY_NOT_EMPTY:
-        error = "ERR board not empty\r\n";
+        error = board_not_empty;
         break;
     case TOPOLOGY_MOVE_TARGET:
         error = "ERR move target\r\n";
@@ -177,12 +187,12 @@ static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
         break;
     }
     board_fail(r, error);
+    return 1;
 }
 
 static void delete_board(const CatalogActor *actor, uint32_t board, int cascade, BoardResult *r) {
     BoardTopologyOutcome result = board_topology_delete(actor, board, cascade);
-    if (result != TOPOLOGY_OK) {
-        board_topology_result(result, r);
+    if (topology_failed(result, r)) {
         return;
     }
     r->board_refresh = 1;
@@ -194,8 +204,7 @@ static void move_thread(const CatalogActor *actor, uint32_t board, const BoardRe
                         BoardResult *r) {
     BoardTopologyOutcome result =
         board_topology_move(actor, board, q->cursor, q->audit_article, q->action == 'B');
-    if (result != TOPOLOGY_OK) {
-        board_topology_result(result, r);
+    if (topology_failed(result, r)) {
         return;
     }
     r->board_refresh = 1;
@@ -281,50 +290,50 @@ void board_management_execute(const BoardRequest *q, BoardResult *r) {
         break;
     default:
         if (!catalog_manage(board, q->user) || !moderation_admin(q->user)) {
-            board_fail(r, "ERR admin required\r\n");
+            board_fail(r, admin_required);
         } else {
-            board_fail(r, "ERR command\r\n");
+            board_fail(r, invalid_command);
         }
         break;
     }
 }
 
-static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
-    const char *error = "ERR command\r\n";
+static int group_failed(CatalogGroupOutcome result, BoardResult *r) {
+    const char *error = invalid_command;
     switch (result) {
     case GROUP_CORE_OK:
-        return;
+        return 0;
     case GROUP_CORE_ADMIN_REQUIRED:
-        error = "ERR admin required\r\n";
+        error = admin_required;
         break;
     case GROUP_CORE_REVOKED:
         board_fail_revoked(r);
-        return;
+        return 1;
     case GROUP_CORE_MEMBER_STORAGE:
-        error = "ERR member storage unavailable\r\n";
+        error = member_storage;
         break;
     case GROUP_CORE_MODERATION_STORAGE:
-        error = "ERR moderation storage unavailable\r\n";
+        error = moderation_storage;
         break;
     case GROUP_CORE_POLICY_STORAGE:
-        error = "ERR board policy storage\r\n";
+        error = policy_storage;
         break;
     case GROUP_CORE_CATALOG_STORAGE:
-        error = "ERR catalog storage\r\n";
+        error = catalog_storage;
         break;
     case GROUP_CORE_SETTINGS_STORAGE:
-        error = "ERR settings storage\r\n";
+        error = settings_storage;
         break;
     case GROUP_CORE_INVALID:
         break;
     }
     board_fail(r, error);
+    return 1;
 }
 
 static void delegate_group(const CatalogActor *actor, const BoardRequest *q, BoardResult *r) {
     CatalogGroupOutcome result = catalog_group_delegate(actor, q->number, q->cursor);
-    if (result != GROUP_CORE_OK) {
-        catalog_group_result(result, r);
+    if (group_failed(result, r)) {
         return;
     }
     r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP, q->number, q->cursor};
@@ -335,8 +344,7 @@ static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardRe
     CatalogGroupChange change;
     CatalogGroupOutcome result =
         catalog_group_move(actor, q->number, q->cursor, q->audit_actor, &change);
-    if (result != GROUP_CORE_OK) {
-        catalog_group_result(result, r);
+    if (group_failed(result, r)) {
         return;
     }
     board_vault_publish_group_move(r, BOARD_GROUP_ALL_SLOTS, change.through, change.actor_epoch);
@@ -346,8 +354,10 @@ static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardRe
     strcpy(r->text, "BOARD GROUP MOVED\r\n");
 }
 
-static void article_management_result(ArticleOutcome result, BoardResult *r) {
+static int article_change_failed(ArticleOutcome result, BoardResult *r) {
     switch (result) {
+    case ARTICLE_OK:
+        return 0;
     case ARTICLE_REVOKED:
     case ARTICLE_LOGIN_REQUIRED:
     case ARTICLE_ADMIN_REQUIRED:
@@ -359,12 +369,13 @@ static void article_management_result(ArticleOutcome result, BoardResult *r) {
         board_post_result(result, r);
         break;
     case ARTICLE_MANAGEMENT_INVALID:
-        board_fail(r, "ERR command\r\n");
+        board_fail(r, invalid_command);
         break;
     default:
         board_fail(r, "ERR article storage\r\n");
         break;
     }
+    return 1;
 }
 
 void board_management_change(const BoardRequest *q, BoardResult *r) {
@@ -383,8 +394,7 @@ void board_management_change(const BoardRequest *q, BoardResult *r) {
         break;
     case 'p':
         result = article_guest_set(&article_actor, q->number, q->cursor);
-        if (result != ARTICLE_OK) {
-            article_management_result(result, r);
+        if (article_change_failed(result, r)) {
             return;
         }
         r->board_refresh = 1;
@@ -392,14 +402,13 @@ void board_management_change(const BoardRequest *q, BoardResult *r) {
         break;
     case 'o':
         result = article_author_set(&article_actor, q->number, q->cursor);
-        if (result != ARTICLE_OK) {
-            article_management_result(result, r);
+        if (article_change_failed(result, r)) {
             return;
         }
         snprintf(r->text, sizeof(r->text), "AUTHOR CHANGED %u %u\r\n", q->number, q->cursor);
         break;
     default:
-        board_fail(r, "ERR command\r\n");
+        board_fail(r, invalid_command);
         break;
     }
 }
