@@ -1104,14 +1104,19 @@ void mmm_ui_shared_command(Session *s, char *text) {
     command(s, text);
 }
 
+/* LN commands and UI switching share private input guards, not screen eligibility. */
+static int adapter_input_ready(const Session *s) {
+    return (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question == KT_READY) &&
+           (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
+           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
+           (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
+}
+
 static int extensions_available(const Session *s) {
     const MmmUi *m = mmm_view(s);
     return s->core.user && m->input == INPUT_NONE && !m->application.step &&
            (m->screen == MAIN_SCREEN || m->screen == MAIL_SCREEN || m->screen == FILER_SCREEN) &&
-           (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question == KT_READY) &&
-           (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
-           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
-           (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
+           adapter_input_ready(s);
 }
 
 void mmm_extensions_hint(Session *s) {
@@ -1495,10 +1500,7 @@ static void enter(Session *s, int initial, int interactive, Language language) {
 static int can_leave(const Session *s) {
     const MmmUi *m = mmm_view(s);
     return m->screen == MAIN_SCREEN && m->input == INPUT_NONE && !m->application.step &&
-           (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question == KT_READY) &&
-           (!big_model_active(s) || big_model_ready(s)) && (!wani_active(s) || wani_ready(s)) &&
-           (!net_cock_active(s) || net_cock_ready(s)) && (!vs_active(s) || vs_ready(s)) &&
-           (!wwiv_active(s) || wwiv_ready(s)) && (!erika_active(s) || erika_ready(s));
+           adapter_input_ready(s);
 }
 
 static void cleanup(Session *s, int reason, int notify_revocation) {
