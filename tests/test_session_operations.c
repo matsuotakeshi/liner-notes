@@ -235,6 +235,8 @@ static void extended_requests(const SessionCore *member, BoardRequest *q, BoardR
         const char *error = strchr("vNn", *action) ? "ERR command\r\n" : "ERR admin required\r\n";
         assert(r->feedback.failed && !r->revoked && !strcmp(r->text, error));
         assert(!r->service_action && !r->since && !r->until && !r->feedback.checkpoint_saved);
+        assert(!r->board && !r->board_grant && !r->board_revision);
+        assert(r->setting_display.kind == SETTING_DISPLAY_NONE);
         assert(!r->board_refresh && !r->all_accounts_changed &&
                r->page.kind == OPERATION_PAGE_NONE);
     }
