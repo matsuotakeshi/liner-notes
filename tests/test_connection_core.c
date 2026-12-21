@@ -107,6 +107,27 @@ static void idle_limits(void) {
     connection_input(&c, 555);
     assert(other.last_input == 8);
 }
+/* A transfer can finish in the middle of a runtime pass. Busy activity delays
+ * idle expiry, but never extends the member's total session allowance. */
+static void transfer_to_menu(void) {
+    ConnectionPolicy p = {.idle_seconds = 10, .level_seconds = {0, 20}, .grace_seconds = 1};
+    for (unsigned mode = 0; mode < 3; mode++) {
+        ConnectionState state = {
+            .user = 1, .level = 1, .pending = mode == 0, .binary = mode == 1, .zmodem = mode == 2};
+        ConnectionClock clock = {.started = 1000, .last_input = 1000};
+        assert(connection_time_check(&p, &clock, &state, 16000) == CONNECTION_NONE);
+        connection_busy_activity(&clock, &state, 16000);
+        state = (ConnectionState){.user = 1, .level = 1, .menu = 1};
+        assert(connection_idle_check(&p, &clock, &state, 16000) == CONNECTION_NONE);
+        assert(connection_idle_check(&p, &clock, &state, 20999) == CONNECTION_NONE);
+        assert(connection_time_check(&p, &clock, &state, 21000) == CONNECTION_GRACE);
+        assert(connection_idle_check(&p, &clock, &state, 21000) == CONNECTION_WARNING);
+        connection_input(&clock, 21500);
+        assert(connection_time_check(&p, &clock, &state, 22000) == CONNECTION_DROP);
+    }
+    puts("PASS: worker and transfer completion refresh idle time without extending the session");
+}
+
 static void shutdowns(void) {
     ConnectionShutdown state = {0};
     assert(connection_shutdown_step(&state, 1000) == SHUTDOWN_WAIT);
@@ -182,6 +203,7 @@ static void reports(void) {
 int main(void) {
     time_limits();
     idle_limits();
+    transfer_to_menu();
     shutdowns();
     reports();
     puts(
