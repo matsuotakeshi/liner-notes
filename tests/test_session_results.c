@@ -1,6 +1,7 @@
 /* Verify result priority without a live connection or worker. */
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_net_cock.h"
 #include "session_vs.h"
 #include "session_wani_bbs.h"
 #include <assert.h>
@@ -304,6 +305,56 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+static void net_cock_input_test(Session *s, OperationResult *r) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    const SessionUiAdapter *ui = session_ui_net_cock();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.user = 3;
+    NetCockUi *u = s->ui_binding.state;
+    net_cock_line(s, (char[]){"4"});
+    assert(u->menu == NC_CHAT_MENU);
+    net_cock_line(s, (char[]){"0"});
+    assert(u->menu == NC_MAIN_MENU);
+    s->core.admin = 1;
+    net_cock_line(s, (char[]){"6"});
+    assert(u->menu == NC_CHAT_MENU);
+    net_cock_line(s, (char[]){"0"});
+    net_cock_line(s, (char[]){"3"});
+    assert(u->menu == NC_MAIL_MENU);
+    net_cock_line(s, (char[]){"2"});
+    assert(u->common.screen == MAIL_SCREEN && u->input == NC_MAIL_TO);
+    net_cock_line(s, (char[]){"/cancel"});
+    assert(u->input == NC_IDLE && u->common.screen == MAIL_SCREEN);
+    net_cock_line(s, (char[]){"Q"});
+    assert(u->common.screen == MAIN_SCREEN && u->menu == NC_MAIN_MENU);
+
+    u->input = NC_SUBSCRIPTION;
+    net_cock_line(s, (char[]){"0"});
+    assert(u->input == NC_SUBSCRIPTION);
+    net_cock_line(s, (char[]){"Q"});
+    assert(u->input == NC_IDLE);
+    u->common.screen = OPEN_SCREEN;
+    u->selected = 9;
+    net_cock_line(s, (char[]){"D"});
+    assert(u->input == NC_DELETE);
+    net_cock_line(s, (char[]){"Q"});
+    assert(u->input == NC_IDLE && u->common.screen == OPEN_SCREEN && u->selected == 9);
+
+    u->continuous = u->scanning = u->restore_mode = u->close_after_batch = 1;
+    u->back_action = 1;
+    u->pending_history = 9;
+    SessionResultView failed = {.status = SESSION_RESULT_FAILED};
+    net_cock_result(s, JOB_NET_HEADER, r, failed);
+    assert(!u->continuous && !u->scanning && !u->restore_mode && !u->back_action);
+    assert(u->close_after_batch && !u->history_count && u->selected == 9);
+    net_cock_result(s, JOB_TRANSFER, r, failed);
+    assert(!u->close_after_batch);
+    free(s->ui_binding.state);
+}
+
 static void vs_reading_test(Session *s, OperationResult *r) {
     VsUi *u = s->ui_binding.state;
     u->common.screen = OPEN_SCREEN;
@@ -424,6 +475,7 @@ void session_results_test(void) {
     mmm_input_test(s, session_ui_mash());
     ktbbs_route_test(s);
     wani_route_test(s);
+    net_cock_input_test(s, r);
     vs_route_test(s, r);
     free(r);
     free(s);
