@@ -4,9 +4,11 @@
 #include <errno.h>
 
 static char menus[LANGUAGE_COUNT][8192];
-static char sections[LANGUAGE_COUNT][6][8192];
+static const char *section_names[] = {"board", "reader", "settings", "profile", "admin", "sigop"};
+enum { SECTION_COUNT = sizeof(section_names) / sizeof(*section_names) };
+static char sections[LANGUAGE_COUNT][SECTION_COUNT][8192];
 const char *menu_section_text(Language language, unsigned section) {
-    return language >= 0 && language < LANGUAGE_COUNT && section < 6 &&
+    return language >= 0 && language < LANGUAGE_COUNT && section < SECTION_COUNT &&
                    sections[language][section][0]
                ? sections[language][section]
                : NULL;
@@ -75,6 +77,40 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
     out[n] = 0;
     return 1;
 }
+
+/* The final byte of the scratch space detects a file over its limit. The
+ * caller has already cleared the output and supplies the empty-file policy. */
+static int read_document(FILE *file, unsigned char *input, size_t capacity, char *out,
+                         size_t maximum, int allow_empty) {
+    size_t size = fread(input, 1, capacity, file);
+    int bad = ferror(file);
+    if (fclose(file) || bad || size == capacity)
+        return 0;
+    if (allow_empty && (!size || (size == 3 && !memcmp(input, "\xef\xbb\xbf", 3))))
+        return 1;
+    return normalize(input, size, out, maximum);
+}
+
+static int load_section(const char *directory, Language language, unsigned part) {
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/%s-%s.txt", directory, section_names[part],
+                     language_code(language));
+    if (n < 0 || (size_t)n >= sizeof(path))
+        return 0;
+    FILE *file = fopen(path, "rb");
+    if (!file && errno == ENOENT && strcmp(directory, "menus")) {
+        n = snprintf(path, sizeof(path), "menus/%s-%s.txt", section_names[part], language_code(language));
+        if (n < 0 || (size_t)n >= sizeof(path))
+            return 0;
+        file = fopen(path, "rb");
+    }
+    if (!file)
+        return errno == ENOENT;
+    unsigned char input[4097];
+    return read_document(file, input, sizeof(input), sections[language][part],
+                         sizeof(sections[language][part]), 0);
+}
+
 int menu_load(const char *directory, int required) {
     memset(menus, 0, sizeof(menus));
     memset(sections, 0, sizeof(sections));
@@ -92,47 +128,16 @@ int menu_load(const char *directory, int required) {
             return 0;
         }
         unsigned char input[4097];
-        size_t size = fread(input, 1, sizeof(input), f);
-        int bad = ferror(f);
-        if (fclose(f))
-            bad = 1;
-        if (bad || size > 4096 ||
-            !normalize(input, size, menus[language], sizeof(menus[language]))) {
+        if (!read_document(f, input, sizeof(input), menus[language], sizeof(menus[language]), 0)) {
             fprintf(stderr,
                     "menus: invalid UTF-8, control character, empty or oversized file: %s\n", path);
             return 0;
         }
     }
-    const char *names[] = {"board", "reader", "settings", "profile", "admin", "sigop"};
     for (int language = 0; language < LANGUAGE_COUNT; language++)
-        for (unsigned part = 0; part < 6; part++) {
-            char path[4096];
-            int n = snprintf(path, sizeof(path), "%s/%s-%s.txt", directory, names[part],
-                             language_code((Language)language));
-            if (n < 0 || (size_t)n >= sizeof(path))
+        for (unsigned part = 0; part < SECTION_COUNT; part++)
+            if (!load_section(directory, (Language)language, part))
                 return 0;
-            FILE *f = fopen(path, "rb");
-            if (!f && errno == ENOENT && strcmp(directory, "menus")) {
-                n = snprintf(path, sizeof(path), "menus/%s-%s.txt", names[part],
-                             language_code((Language)language));
-                if (n < 0 || (size_t)n >= sizeof(path))
-                    return 0;
-                f = fopen(path, "rb");
-            }
-            if (!f) {
-                if (errno == ENOENT)
-                    continue;
-                return 0;
-            }
-            unsigned char input[4097];
-            size_t size = fread(input, 1, sizeof(input), f);
-            int bad = ferror(f);
-            if (fclose(f))
-                bad = 1;
-            if (bad || size > 4096 ||
-                !normalize(input, size, sections[language][part], sizeof(sections[language][part])))
-                return 0;
-        }
     return 1;
 }
 
@@ -181,38 +186,39 @@ const char *help_text(Language language, const char *topic) {
             return helps[language][i][0] ? helps[language][i] : NULL;
     return NULL;
 }
+static int load_topic(const char *directory, int required, Language language, unsigned i) {
+    char path[4096];
+    char topic[24];
+    snprintf(topic, sizeof(topic), "%s", help_topics[i]);
+    for (char *p = topic; *p; p++)
+        if (*p >= 'A' && *p <= 'Z')
+            *p += 32;
+    int n = snprintf(path, sizeof(path), "%s/%s/%s.txt", directory,
+                     language_code(language), topic);
+    if (n <= 0 || (size_t)n >= sizeof(path))
+        return 0;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        if (errno == ENOENT && (!required || !strcmp(help_topics[i], "LINECONF")))
+            return 1;
+        fprintf(stderr, "help: cannot read %s\n", path);
+        return 0;
+    }
+    unsigned char input[16385];
+    if (!read_document(file, input, sizeof(input), helps[language][i], sizeof(helps[language][i]), 0)) {
+        fprintf(stderr, "help: invalid UTF-8, empty or oversized topic: %s\n", path);
+        return 0;
+    }
+    return 1;
+}
+
 int help_load(const char *directory, int required) {
     explicit_help = required;
     memset(helps, 0, sizeof(helps));
     for (int l = 0; l < LANGUAGE_COUNT; l++)
-        for (unsigned i = 0; i < HELP_TOPICS; i++) {
-            char path[4096], topic[24];
-            snprintf(topic, sizeof(topic), "%s", help_topics[i]);
-            for (char *p = topic; *p; p++)
-                if (*p >= 'A' && *p <= 'Z')
-                    *p += 32;
-            int n = snprintf(path, sizeof(path), "%s/%s/%s.txt", directory,
-                             language_code((Language)l), topic);
-            if (n <= 0 || (size_t)n >= sizeof(path))
+        for (unsigned i = 0; i < HELP_TOPICS; i++)
+            if (!load_topic(directory, required, (Language)l, i))
                 return 0;
-            FILE *file = fopen(path, "rb");
-            if (!file) {
-                if (errno == ENOENT && (!required || !strcmp(help_topics[i], "LINECONF")))
-                    continue;
-                fprintf(stderr, "help: cannot read %s\n", path);
-                return 0;
-            }
-            unsigned char input[16385];
-            size_t bytes = fread(input, 1, sizeof(input), file);
-            int bad = ferror(file);
-            if (fclose(file))
-                bad = 1;
-            if (bad || bytes > 16384 ||
-                !normalize(input, bytes, helps[l][i], sizeof(helps[l][i]))) {
-                fprintf(stderr, "help: invalid UTF-8, empty or oversized topic: %s\n", path);
-                return 0;
-            }
-        }
     return 1;
 }
 
@@ -236,15 +242,7 @@ int site_load(const char *info, const char *bye) {
         if (i == 1)
             have_goodbye = 1;
         unsigned char input[4097];
-        size_t n = fread(input, 1, sizeof(input), f);
-        int bad = ferror(f);
-        if (fclose(f))
-            bad = 1;
-        if (bad || n > 4096)
-            return 0;
-        if (!n || (n == 3 && !memcmp(input, "\xef\xbb\xbf", 3)))
-            continue;
-        if (!normalize(input, n, site_messages[i], sizeof(site_messages[i])))
+        if (!read_document(f, input, sizeof(input), site_messages[i], sizeof(site_messages[i]), 1))
             return 0;
     }
     return 1;
@@ -281,15 +279,7 @@ int login_text_load(const char *directory) {
             return 0;
         }
         unsigned char input[4097];
-        size_t n = fread(input, 1, sizeof(input), f);
-        int bad = ferror(f);
-        if (fclose(f))
-            bad = 1;
-        if (bad || n > 4096)
-            return 0;
-        if (n == 3 && !memcmp(input, "\xef\xbb\xbf", 3))
-            n = 0;
-        if (n && !normalize(input, n, hourly_messages[h], sizeof(hourly_messages[h])))
+        if (!read_document(f, input, sizeof(input), hourly_messages[h], sizeof(hourly_messages[h]), 1))
             return 0;
     }
     const char *names[] = {"welcome.txt", "systemnews.txt", "birthday.txt"};
