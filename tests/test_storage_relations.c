@@ -205,6 +205,15 @@ static void exercise(int version) {
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,999999,0,1)"));
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,16,1)"));
         assert(!sql(db, "INSERT INTO mail_attachments VALUES(1,8,0,0)"));
+        /* A valid file with a gap in its ordinal cannot fill the next slot. */
+        assert(sql(db, "SAVEPOINT bad_order"));
+        assert(sql(db, "UPDATE mail_attachments SET ordinal=3 WHERE offset=141"));
+        assert(sqlite3_changes(db) == 1);
+        store.row_bytes = 0;
+        assert(!row_load(&store, 141) && !store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_order;RELEASE bad_order"));
+        assert(row_load(&store, 141) && rget(store.row_cache + 129) == 200);
         /* An interrupted transaction must not leave a parent or attachment. */
         unsigned char r[132] = {0};
         r[0] = 't';

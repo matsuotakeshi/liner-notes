@@ -220,6 +220,36 @@ static void vault_fixtures(void) {
         fclose(raw);
     free(s.row_cache);
 }
+/* Corrupt one column at a time. Roll back each change, then reconstruct the
+ * same record again without resetting the cache left by the failed read. */
+static void reject_record_columns(void) {
+    static const struct {
+        int kind;
+        const char *change;
+    } cases[] = {
+        {1, "UPDATE article_records SET record_id=4294967297 WHERE offset=8"},
+        {1, "UPDATE article_records SET created_at=-1 WHERE offset=8"},
+        {1, "UPDATE article_records SET event_type=1 WHERE offset=8"},
+        {1, "UPDATE article_records SET title=zeroblob(81) WHERE offset=8"},
+        {1, "UPDATE article_records SET length=128 WHERE offset=8"},
+        {3, "UPDATE member_records SET login=zeroblob(33) WHERE offset=8"},
+        {3, "UPDATE member_records SET salt=zeroblob(15) WHERE offset=8"},
+        {3, "UPDATE member_records SET password_hash=zeroblob(31) WHERE offset=8"},
+        {3, "UPDATE member_records SET attributes=zeroblob(1) WHERE offset=8"},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        Store store = {.db = db, .id = cases[i].kind, .kind = cases[i].kind};
+        assert(sql(db, "SAVEPOINT bad_column"));
+        assert(sql(db, cases[i].change) && sqlite3_changes(db) == 1);
+        assert(!row_load(&store, 8) && !store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        assert(sql(db, "ROLLBACK TO bad_column;RELEASE bad_column"));
+        assert(row_load(&store, 8) && store.row_at == 8 && store.row_bytes);
+        assert(!sqlite3_next_stmt(db, NULL));
+        free(store.row_cache);
+    }
+}
+
 static void fault_tests(void) {
     Store s = {.db = db, .id = 3, .kind = 3, .length = 99999};
     unsigned char r[128] = {0};
@@ -284,6 +314,7 @@ int main(int argc, char **argv) {
     member_fixtures();
     article_fixtures();
     vault_fixtures();
+    reject_record_columns();
     fault_tests();
     if (prefix) {
         char path[4096];
