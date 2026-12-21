@@ -333,15 +333,12 @@ static void list_mail_messages(const BoardRequest *q, BoardResult *r, const Mail
     board_reply_mail_list(q, r, &page);
 }
 
-static void read_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    MailReadMode mode = q->action == 'R'   ? MAIL_READ_ID
-                        : q->action == 'N' ? MAIL_READ_UNREAD
-                        : q->action == 'T' ? MAIL_READ_LATEST
-                                           : MAIL_READ_SEQUENCE;
+static void read_mail_message(const BoardRequest *q, BoardResult *r, const MailActor *actor,
+                              MailReadMode mode) {
+    uint32_t start = mode == MAIL_READ_SEQUENCE ? q->cursor : q->number;
     MailRead item;
-    MailOutcome result =
-        mail_core_read(actor, mode, q->action == 'f' ? q->cursor : q->number, !!q->descending,
-                       &item, r->draft_body, sizeof(r->draft_body));
+    MailOutcome result = mail_core_read(actor, mode, start, !!q->descending, &item, r->draft_body,
+                                        sizeof(r->draft_body));
     if (result != MAIL_CORE_OK) {
         board_mail_failure(q, result, r);
         return;
@@ -352,7 +349,7 @@ static void read_mail_message(const BoardRequest *q, BoardResult *r, const MailA
         strcpy(r->text, "MAIL SCAN END\r\n");
         return;
     }
-    if (q->action == 'f') {
+    if (mode == MAIL_READ_SEQUENCE) {
         r->mail_action = 'R';
     }
     r->mail_id = item.message.id;
@@ -423,10 +420,16 @@ void board_mail_execute(const BoardRequest *q, BoardResult *r) {
         list_mail_messages(q, r, &actor);
         return;
     case 'R':
+        read_mail_message(q, r, &actor, MAIL_READ_ID);
+        return;
     case 'N':
+        read_mail_message(q, r, &actor, MAIL_READ_UNREAD);
+        return;
     case 'T':
+        read_mail_message(q, r, &actor, MAIL_READ_LATEST);
+        return;
     case 'f':
-        read_mail_message(q, r, &actor);
+        read_mail_message(q, r, &actor, MAIL_READ_SEQUENCE);
         return;
     case 'D':
     case 'K':
