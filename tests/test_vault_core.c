@@ -68,6 +68,94 @@ static void partial_operations(const char *root, Vault *v, const Principal *mana
     puts("PASS: copy publication boundary, delete cleanup failure, restart and authorized retry");
 }
 
+static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, "absent", 'n', "No") == VAULT_NOT_FOUND);
+    assert(vault_board_metadata(v, reader, "absent", 'v', "MENU 07 1") == VAULT_INVALID);
+    assert(vault_board_metadata(v, manager, "Docs", 'o', reader->subject) == VAULT_OK);
+    assert(vault_board_metadata(v, reader, "Docs", 'o', "other") == VAULT_DENIED);
+    assert(vault_board_metadata(v, reader, "Docs/sub", 'o', "other") == VAULT_OK);
+    assert(vault_board_metadata(v, reader, "Docs", 'n', "Manuals") == VAULT_OK);
+    /* File 1 survived the interrupted operations. Only the empty child may become a menu. */
+    assert(vault_board_metadata(v, reader, "Docs", 'v', "MENU 7 1") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "Docs/sub", 'v', "MENU 7 1") == VAULT_OK);
+
+    char guide[8194];
+    memset(guide, 'x', sizeof(guide));
+    memcpy(guide + 239, "\xe3\x81\x82", 3);
+    guide[8193] = 0;
+    assert(vault_board_metadata(v, reader, "Docs", 'i', guide) == VAULT_INVALID);
+    guide[8192] = 0;
+    assert(vault_board_metadata(v, reader, "Docs", 'i', guide) == VAULT_OK);
+    vault_close(v);
+
+    VaultBoard board;
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_board_get(v, manager, "Docs", &board) == VAULT_OK);
+    assert(!strcmp(board.display, "Manuals") && !strcmp(board.info, guide));
+    assert(!strcmp(board.sigop, reader->subject) && !board.menu);
+    assert(vault_board_get(v, manager, "Docs/sub", &board) == VAULT_OK);
+    assert(!strcmp(board.sigop, "other") && board.menu && board.order == 7 && board.keep == 1);
+    assert(vault_board_metadata(v, reader, "Docs", 'i', "") == VAULT_OK);
+    assert(vault_board_get(v, reader, "Docs", &board) == VAULT_OK && !board.info[0]);
+    assert(vault_board_metadata(v, manager, "Docs", 'o', "") == VAULT_OK);
+    assert(vault_board_metadata(v, reader, "Docs/sub", 'o', "") == VAULT_DENIED);
+    vault_close(v);
+    puts("PASS: vault delegation, metadata validation, UTF-8 guide limit, restart and clearing");
+}
+
+static void category_pages(const char *root, const char *source, const Principal *manager,
+                           const Principal *reader) {
+    Vault *v = NULL;
+    VaultEntry file;
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_import_in(v, manager, source, "more", "", "Docs", &file) == VAULT_OK);
+    for (unsigned i = 0; i < 10; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "folder%u", i);
+        assert(vault_board_set(v, manager, name, i == 1 ? "none" : "all", "none") == VAULT_OK);
+        assert(vault_import_in(v, manager, source, name, "", name, &file) == VAULT_OK);
+        if (i == 2) {
+            assert(vault_hide(v, manager, file.id) == VAULT_OK);
+        }
+    }
+    VaultCategory page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_categories(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == file.id && !strcmp(page[0].name, "Docs") && page[0].count == 2);
+    assert(!strcmp(page[1].name, "folder0") && !strcmp(page[2].name, "folder3"));
+    assert(!strcmp(page[7].name, "folder8"));
+    assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !next && !strcmp(page[0].name, "folder9") && page[0].count == 1);
+    assert(vault_hide(v, manager, 1) == VAULT_OK);
+    assert(vault_categories(v, manager, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next && !strcmp(page[0].name, "Docs") && page[0].count == 1);
+    assert(!strcmp(page[2].name, "folder1"));
+    vault_close(v);
+    puts("PASS: vault category counts, first visible file, board permissions and page cursor");
+}
+
+static void interrupted_guide(const char *root, const Principal *manager) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    /* Authorize the length and the fragment, but not the commit record. */
+    unsigned remaining = 2;
+    vault_set_guard(v, budget, &remaining);
+    assert(vault_board_metadata(v, manager, "Docs", 'i', "pending") == VAULT_DENIED);
+    assert(remaining == 0);
+    VaultBoard board;
+    assert(vault_board_get(v, manager, "Docs", &board) == VAULT_STORAGE);
+    vault_close(v);
+    assert(vault_open(root, &v) == VAULT_STORAGE && !v);
+    puts("PASS: interrupted vault guide stays unavailable on reopen");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     Principal foreign = {
@@ -98,6 +186,9 @@ int main(int argc, char **argv) {
     assert(vault_info(v, &reader, e.id, &e) == VAULT_NOT_FOUND);
     assert(vault_restore(v, &foreign, 1) == VAULT_OK);
     partial_operations(argv[1], v, &foreign, &reader);
+    board_metadata(argv[1], &foreign, &reader);
+    category_pages(argv[1], argv[2], &foreign, &reader);
+    interrupted_guide(argv[1], &foreign);
     puts(
         "PASS: standalone vault uses namespaced principals and capabilities without BBS/account/UI linkage");
     return 0;

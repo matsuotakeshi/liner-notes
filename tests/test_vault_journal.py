@@ -13,9 +13,9 @@ def seal(data):
     return bytes(data) + hashlib.sha256(data).digest()
 
 
-def event(tag, value=b'', *, number=1, actor=b'owner'):
+def event(tag, value=b'', *, number=1, actor=b'owner', at=2**32 + 7):
     data = bytearray(608)
-    struct.pack_into('<c3xIQII', data, 0, tag.encode(), number, 2**32 + 7, len(actor), len(value))
+    struct.pack_into('<c3xIQII', data, 0, tag.encode(), number, at, len(actor), len(value))
     data[24 : 24 + len(actor)] = actor
     data[104 : 104 + len(value)] = value
     return seal(data)
@@ -125,9 +125,77 @@ def files(binary, folder):
         audit(binary, folder, records)
 
 
+def snapshot(binary, folder):
+    def saved(tag, value=b'', number=1):
+        return event(tag, value, number=number, actor=b'snapshot', at=0)
+
+    # A three-byte character spans two 236-byte snapshot fragments.
+    guide = b'x' * 235 + b'\xe3\x81\x82' + b'yz'
+    policy = b'-|all|none'
+    password = b'a' * 32 + b' ' + b'b' * 64
+    records = [
+        event('B', policy, number=0),
+        event('n', b'old'),
+        event('n', b'Manuals'),
+        event('v', b'BOARD 8 23'),
+        event('p', password),
+        event('o', b'moderator'),
+        event('i', b'240'),
+        event('j', guide),
+        event('k'),
+        entry('A'),
+        event('H'),
+        event('F'),
+        entry('r', 3),
+        event('Q', b'YMODEM', number=3),
+        event('P', number=3),
+        event('O', b'new', number=3),
+        event('T', b'1', number=3),
+        event('H', number=3),
+        entry('R', 4),
+        event('X', number=4),
+        entry('R', 5),
+    ]
+    expected = [
+        saved('B', policy, 0),
+        saved('n', b'Manuals'),
+        saved('o', b'moderator'),
+        saved('p', password),
+        saved('v', b'BOARD 8 23'),
+        saved('i', b'240'),
+        saved('j', guide[:236]),
+        saved('j', guide[236:]),
+        saved('k'),
+        entry('A'),
+        saved('F'),
+        entry('r', 3),
+        saved('Q', b'YMODEM', 3),
+        event('P', number=3),
+        saved('O', b'new', 3),
+        saved('T', b'1', 3),
+        saved('H', number=3),
+        entry('R', 4),
+        event('X', number=4, at=0),
+        entry('R', 5),
+    ]
+    path = folder / 'index.dat'
+    output = folder / 'copy.dat'
+    for source in (records, expected):
+        data = b'LNVLT001' + b''.join(source)
+        path.write_bytes(data)
+        args = [binary, 'compact-index', folder, output]
+        subprocess.run(args, check=True, capture_output=True, timeout=30)
+        assert path.read_bytes() == data
+        assert output.read_bytes() == b'LNVLT001' + b''.join(expected)
+        assert subprocess.run(args, capture_output=True, timeout=30).returncode == 1
+        assert output.read_bytes() == b'LNVLT001' + b''.join(expected)
+        output.unlink()
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as root:
         tool = Path(sys.argv[1]).resolve()
         policies(tool, Path(root))
         files(tool, Path(root))
+        snapshot(tool, Path(root))
     print('PASS: vault journal metadata, multipart guides, legacy files, uploads and audit history')
