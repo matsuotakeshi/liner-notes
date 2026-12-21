@@ -31,45 +31,61 @@ static int wani_pattern(const char *patterns, const char *name, uint32_t id) {
     return 0;
 }
 
-static void wani_queries(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    if (!q->user) {
-        board_post_result(ARTICLE_LOGIN_REQUIRED, r);
-        return;
+/* WANI consumes article rows even when the unread index returns note roots.
+ * The root author's name and creation time belong to the note, not its latest reply. */
+static ArticleOutcome unread_roots(const BoardRequest *q, const ArticleActor *actor,
+                                   ArticlePage *page) {
+    ArticleNotesPage notes;
+    ArticleOutcome outcome =
+        article_notes_window(actor, q->board, q->cursor, q->since, q->until, &notes);
+    if (outcome != ARTICLE_OK) {
+        return outcome;
     }
-    if (q->action == WANI_BROWSE) {
-        ArticlePage page;
-        ArticleOutcome outcome;
-        if (q->scope == 0) {
-            outcome = article_browse_board(&actor, q->board, q->cursor, q->descending, &page);
-        } else if (q->scope == 3) {
-            outcome = article_news_filtered(&actor, q->board, ARTICLE_HERE, q->cursor, q->since,
-                                            q->until, q->notes_unread, &page);
-        } else if (q->scope == 1 && q->notes_unread) {
-            ArticleNotesPage notes;
-            outcome = article_notes_window(&actor, q->board, q->cursor, q->since, q->until, &notes);
-            if (outcome == ARTICLE_OK) {
-                memset(&page, 0, sizeof(page));
-                page.next = notes.next;
-                for (unsigned i = 0; i < notes.count; i++) {
-                    page.rows[page.count] = notes.rows[i].summary;
-                    page.rows[page.count].created = notes.rows[i].created;
-                    memcpy(page.rows[page.count++].author, notes.rows[i].author,
-                           sizeof(notes.rows[i].author));
-                }
-            }
-        } else {
-            outcome = article_browse_notes(&actor, q->board, q->scope == 2 ? q->number : 0,
-                                           q->cursor, q->descending, q->notes_unread,
-                                           *q->title ? q->title : NULL, &page);
-        }
-        if (outcome != ARTICLE_OK) {
-            board_post_result(outcome, r);
-        } else {
-            OPERATION_PAGE(r, ARTICLES, articles, page);
-        }
-        return;
+    memset(page, 0, sizeof(*page));
+    page->next = notes.next;
+    for (unsigned i = 0; i < notes.count; i++) {
+        const ArticleNoteRow *note = &notes.rows[i];
+        ArticleSummary *row = &page->rows[i];
+        *row = note->summary;
+        row->created = note->created;
+        memcpy(row->author, note->author, sizeof(note->author));
     }
+    page->count = notes.count;
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome browse_page(const BoardRequest *q, const ArticleActor *actor,
+                                  ArticlePage *page) {
+    if (q->scope == 0) {
+        return article_browse_board(actor, q->board, q->cursor, q->descending, page);
+    }
+    if (q->scope == 3) {
+        return article_news_filtered(actor, q->board, ARTICLE_HERE, q->cursor, q->since, q->until,
+                                     q->notes_unread, page);
+    }
+    if (q->scope == 1 && q->notes_unread) {
+        return unread_roots(q, actor, page);
+    }
+    return article_browse_notes(actor, q->board, q->scope == 2 ? q->number : 0, q->cursor,
+                                q->descending, q->notes_unread, *q->title ? q->title : NULL, page);
+}
+
+/* The existing minimum for a shortened name is two bytes, not two characters. */
+static int title_prefix(const ArticleBoardEntry *entry, const char *query) {
+    size_t n = strlen(query);
+    if (n < 2 || n > strlen(entry->title)) {
+        return 0;
+    }
+    char candidate[sizeof(entry->title)];
+    memcpy(candidate, entry->title, n);
+    candidate[n] = 0;
+    return wani_equal(candidate, query);
+}
+
+/* A prefix remains provisional until the entire authorized search succeeds.
+ * Scans use the same access checks but omit menus and password boards. */
+static ArticleOutcome query_boards(const BoardRequest *q, const ArticleActor *actor,
+                                   BoardResult *r) {
     MmmScanList list = {0};
     uint32_t prefix = 0;
     for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
@@ -77,13 +93,12 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
             continue;
         }
         ArticleBoardEntry entry;
-        ArticleOutcome outcome = article_enter_board(&actor, id, &entry);
+        ArticleOutcome outcome = article_enter_board(actor, id, &entry);
         if (outcome == ARTICLE_BOARD_DENIED) {
             continue;
         }
         if (outcome != ARTICLE_OK) {
-            board_post_result(outcome, r);
-            return;
+            return outcome;
         }
         if (q->action == WANI_RESOLVE) {
             if (q->number && catalog_parent(id) != q->number) {
@@ -91,36 +106,53 @@ static void wani_queries(const BoardRequest *q, BoardResult *r) {
             }
             if (wani_equal(entry.title, q->title)) {
                 r->service_number = id;
-                return;
+                return ARTICLE_OK;
             }
-            const size_t n = strlen(q->title);
-            if (!prefix && n >= 2 && n <= strlen(entry.title)) {
-                char candidate[81];
-                memcpy(candidate, entry.title, n);
-                candidate[n] = 0;
-                if (wani_equal(candidate, q->title)) {
-                    prefix = id;
-                }
+            if (!prefix && title_prefix(&entry, q->title)) {
+                prefix = id;
             }
-        } else if (!entry.menu && !entry.password_board &&
-                   (!*q->title || wani_pattern(q->title, entry.title, id))) {
-            if (list.count == MMM_SCAN_MAX) {
-                board_post_result(ARTICLE_INVALID_QUERY, r);
-                return;
-            }
-            MmmScanBoard *row = &list.rows[list.count++];
-            row->board = id;
-            memcpy(row->title, entry.title, sizeof(row->title));
+            continue;
         }
+        if (entry.menu || entry.password_board ||
+            (*q->title && !wani_pattern(q->title, entry.title, id))) {
+            continue;
+        }
+        if (list.count == MMM_SCAN_MAX) {
+            return ARTICLE_INVALID_QUERY;
+        }
+        MmmScanBoard *row = &list.rows[list.count++];
+        row->board = id;
+        memcpy(row->title, entry.title, sizeof(row->title));
     }
     if (q->action == WANI_RESOLVE) {
-        if (prefix) {
-            r->service_number = prefix;
-        } else {
-            board_post_result(ARTICLE_BOARD_DENIED, r);
+        if (!prefix) {
+            return ARTICLE_BOARD_DENIED;
         }
+        r->service_number = prefix;
     } else {
         OPERATION_PAGE(r, MMM_SCANLIST, mmm_scanlist, list);
+    }
+    return ARTICLE_OK;
+}
+
+static void wani_queries(const BoardRequest *q, BoardResult *r) {
+    if (!q->user) {
+        board_post_result(ARTICLE_LOGIN_REQUIRED, r);
+        return;
+    }
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome outcome;
+    if (q->action == WANI_BROWSE) {
+        ArticlePage page;
+        outcome = browse_page(q, &actor, &page);
+        if (outcome == ARTICLE_OK) {
+            OPERATION_PAGE(r, ARTICLES, articles, page);
+        }
+    } else {
+        outcome = query_boards(q, &actor, r);
+    }
+    if (outcome != ARTICLE_OK) {
+        board_post_result(outcome, r);
     }
 }
 
