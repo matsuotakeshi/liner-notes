@@ -373,6 +373,44 @@ static void category_pages(const char *root, const char *source, const Principal
     puts("PASS: vault category counts, first visible file, board permissions and page cursor");
 }
 
+/* Unindexed payloads count toward capacity. Lookalike names do not reserve IDs. */
+static void payload_names(const char *root, const char *source, const Principal *manager) {
+    char dir[3600], path[4096];
+    snprintf(dir, sizeof(dir), "%s/names", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    const struct {
+        const char *name;
+        VaultResult expected;
+    } boundaries[] = {
+        {"00000000.bin", VAULT_STORAGE},
+        {"2147483647.part", VAULT_STORAGE},
+        {"4294967295.bin", VAULT_STORAGE},
+        {"2147483646.part", VAULT_LIMIT},
+    };
+    for (size_t i = 0; i < sizeof(boundaries) / sizeof(boundaries[0]); i++) {
+        snprintf(path, sizeof(path), "%s/%s", dir, boundaries[i].name);
+        FILE *file = fopen(path, "wb");
+        assert(file && !fclose(file));
+        assert(vault_import(v, manager, source, "test", "", &entry) == boundaries[i].expected);
+        assert(!vault_last_id(v) && !remove(path));
+    }
+    const char *ignored[] = {"9999999.bin", "000000090.part", "00000091.BIN", "00000092.bin.old",
+                             "+0000093.part", "00000094. bin", "00000095.part2"};
+    for (size_t i = 0; i < sizeof(ignored) / sizeof(ignored[0]); i++) {
+        snprintf(path, sizeof(path), "%s/%s", dir, ignored[i]);
+        FILE *file = fopen(path, "wb");
+        assert(file && !fclose(file));
+    }
+    snprintf(path, sizeof(path), "%s/00000015.bin", dir);
+    FILE *file = fopen(path, "wb");
+    assert(file && !fclose(file));
+    assert(vault_import(v, manager, source, "test", "", &entry) == VAULT_OK && entry.id == 16);
+    vault_close(v);
+}
+
 static void unpublished_entry(Vault *v, const Principal *manager) {
     Principal uploader = *manager;
     uploader.capabilities |= CAP_VAULT_UPLOAD;
@@ -534,6 +572,7 @@ int main(int argc, char **argv) {
     assert(vault_info(v, &reader, e.id, &e) == VAULT_NOT_FOUND);
     assert(vault_restore(v, &foreign, 1) == VAULT_OK);
     partial_operations(argv[1], v, &foreign, &reader);
+    payload_names(argv[1], argv[2], &foreign);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
