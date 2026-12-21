@@ -560,25 +560,6 @@ void erika_password(Session *s, char *line) {
     OPENSSL_cleanse(line, size);
 }
 
-int erika_sysop_editor_send(Session *s) {
-    ErikaUi *u = erika_state(s);
-    MmmUi *m = &u->shared;
-    if (!u->sysop_mail)
-        return 0;
-    if (!*m->body)
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_REQUIRED, NULL);
-    else {
-        OperationRequest *q = mmm_request(s, '?');
-        if (q) {
-            q->action = 'M';
-            strcpy(q->title, m->title);
-            strcpy(q->body, m->body);
-            mmm_submit(s, q, JOB_ERIKA_SYSOP_MAIL);
-        }
-    }
-    return 1;
-}
-
 static void sign_in_input(Session *s, ErikaCommand c, char *line) {
     ErikaUi *u = erika_state(s);
     int noarg = !*c.argument;

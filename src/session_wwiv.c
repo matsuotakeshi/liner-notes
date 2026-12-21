@@ -798,25 +798,6 @@ void wwiv_line(Session *s, char *line) {
     }
 }
 
-int wwiv_sysop_editor_send(Session *s) {
-    WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    if (!u->sysop_mail)
-        return 0;
-    if (!*m->body)
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_REQUIRED, NULL);
-    else {
-        OperationRequest *q = mmm_request(s, '?');
-        if (q) {
-            q->action = 'M';
-            strcpy(q->title, m->title);
-            strcpy(q->body, m->body);
-            mmm_submit(s, q, JOB_WWIV_SYSOP_MAIL);
-        }
-    }
-    return 1;
-}
-
 int wwiv_editor(Session *s, char *text) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;

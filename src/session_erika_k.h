@@ -69,7 +69,6 @@ void erika_line(Session *, char *);
 int erika_secret(const Session *);
 int erika_ready(const Session *);
 void erika_password(Session *, char *);
-int erika_sysop_editor_send(Session *);
 int erika_automatic(const Session *);
 void erika_stop(Session *);
 void erika_tick(Session *);

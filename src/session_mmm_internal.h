@@ -231,6 +231,10 @@ void mmm_continue_browse(Session *s, uint32_t cursor);
  */
 void mmm_result(Session *s, const OperationResult *r, SessionResultView projection, uint64_t now,
                 int cancelled);
+static inline int mmm_original_profile(const Session *s) {
+    return s->ui_binding.active == session_ui_mmm();
+}
+
 MmmUi *mmm_state(Session *s);
 const MmmUi *mmm_view(const Session *s);
 const char *mmm_local(const Session *s, const char *en, const char *ja);
@@ -294,7 +298,10 @@ void mmm_render_news(Session *s, const ArticlePage *page);
 /* Shared typed terminal actions. Each profile owns its input grammar. */
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
-void mmm_ui_editor(Session *, char *);
+/** Let the active dialect handle or translate a borrowed writable input line first. */
+void mmm_editor_line(Session *s, char *text);
+/** Handle a borrowed writable editor command after any dialect translation. */
+void mmm_ui_editor(Session *s, char *text);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
 void mmm_ui_read_article(Session *, uint32_t);
 void mmm_ui_browse(Session *, MmmBrowse, uint32_t, uint32_t, int, int);

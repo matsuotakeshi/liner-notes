@@ -69,7 +69,6 @@ void wwiv_menu(Session *s, int requested);
 void wwiv_help(Session *s, const char *topic);
 void wwiv_line(Session *s, char *text);
 int wwiv_editor(Session *s, char *text);
-int wwiv_sysop_editor_send(Session *s);
 void wwiv_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wwiv_board(Session *);
 void wwiv_refresh(Session *);
