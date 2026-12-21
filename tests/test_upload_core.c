@@ -7,6 +7,57 @@ static void sha(const char *s, unsigned char out[32]) {
     unsigned n = 0;
     assert(EVP_Digest(s, strlen(s), out, &n, EVP_sha256(), NULL) == 1 && n == 32);
 }
+
+static int allow_first_block(void *context) {
+    unsigned *calls = context;
+    return ++*calls == 1;
+}
+
+static void payload_checks(Vault *v, const Principal *owner) {
+    unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
+    memset(bytes, 0xa5, sizeof(bytes));
+    bytes[0] = 0;
+    bytes[8192] = 0x5a;
+    unsigned length;
+    assert(EVP_Digest(bytes, sizeof(bytes), sum, &length, EVP_sha256(), NULL) == 1 && length == 32);
+    VaultEntry file, copy;
+    uint32_t id, next;
+    assert(vault_upload_start(v, owner, sizeof(bytes), sum, "large", "", &id) == VAULT_OK);
+    assert(vault_upload_write_block(v, owner, id, 0, bytes, 8192, &next) == VAULT_OK &&
+           next == 8192);
+    assert(vault_upload_finish(v, owner, id, &file) == VAULT_INVALID);
+    assert(vault_upload_write_block(v, owner, id, next, bytes + 8192, 1, &next) == VAULT_OK);
+    assert(vault_upload_finish(v, owner, id, &file) == VAULT_OK);
+    assert(file.size == sizeof(bytes) && !memcmp(file.sha256, sum, 32));
+
+    Principal manager = *owner;
+    manager.capabilities |= CAP_VAULT_MANAGE;
+    unsigned calls = 0;
+    vault_set_guard(v, allow_first_block, &calls);
+    assert(vault_copy(v, &manager, id, "", &copy) == VAULT_STORAGE && calls == 2);
+    assert(vault_last_id(v) == id);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_copy(v, &manager, id, "", &copy) == VAULT_OK && copy.id == id + 1);
+    assert(vault_hide(v, &manager, copy.id) == VAULT_OK);
+    calls = 0;
+    vault_set_guard(v, allow_first_block, &calls);
+    assert(vault_restore(v, &manager, copy.id) == VAULT_STORAGE && calls == 2);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_info(v, owner, copy.id, &file) == VAULT_NOT_FOUND);
+    assert(vault_restore(v, &manager, copy.id) == VAULT_OK);
+    size_t n;
+    assert(vault_read_block(v, owner, copy.id, 0, readback, sizeof(readback), &n) == VAULT_OK);
+    assert(n == sizeof(bytes) && !memcmp(readback, bytes, n));
+
+    assert(vault_upload_start(v, owner, sizeof(bytes), sum, "bad", "", &id) == VAULT_OK);
+    bytes[8192] ^= 1;
+    assert(vault_upload_write_block(v, owner, id, 0, bytes, sizeof(bytes), &next) == VAULT_OK);
+    assert(vault_upload_finish(v, owner, id, &file) == VAULT_INVALID);
+    assert(vault_info(v, owner, id, &file) == VAULT_NOT_FOUND);
+    assert(vault_upload_cancel(v, owner, id) == VAULT_OK);
+    puts("PASS: two-block vault digest, short upload, corrupt tail and per-block guard checks");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     Vault *v = NULL;
@@ -77,6 +128,7 @@ int main(int argc, char **argv) {
     assert(vault_upload_cancel(v, &admin, ids[0]) == VAULT_OK);
     assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_CANCELLED);
+    payload_checks(v, &owner);
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
     vault_close(v);
     puts(
