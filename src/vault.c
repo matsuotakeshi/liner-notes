@@ -1030,8 +1030,9 @@ VaultResult vault_board_check(Vault *v, const Principal *p, const char *category
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (!upload_destination(v, p, category))
+    if (!upload_destination(v, p, category)) {
         r = VAULT_DENIED;
+    }
     CLOSE(fd);
     return r;
 }
