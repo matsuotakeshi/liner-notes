@@ -357,6 +357,48 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     free(s->ui_binding.state);
 }
 
+static void mmm_service_test(Session *s, OperationResult *r) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    const SessionUiAdapter *ui = session_ui_mmm();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    MmmUi *m = mmm_state(s);
+    assert(!mmm_ui_term_command(s, (char[]){"size"}, (char[]){"19 24"}));
+    assert(!mmm_ui_term_command(s, (char[]){"privacy"}, (char[]){"handle invalid"}));
+    assert(!mmm_ui_term_command(s, (char[]){"findfield"}, (char[]){"handle"}));
+    assert(!s->core.pending && !m->profile_scope);
+    OperationPage *page = calloc(1, sizeof(*page));
+    assert(page);
+    page->kind = OPERATION_PAGE_MAIL;
+    page->data.mail.next = 29;
+    SessionResultView result = {.status = SESSION_RESULT_OK, .page = page};
+    r->mail_action = 'O';
+    r->mail_to = 3;
+    r->mail_parent = 42;
+    r->mail_revision = 7;
+    r->mail_attachments.count = 1;
+    r->mail_attachments.ids[0] = 13;
+    strcpy(r->draft_title, "Title");
+    strcpy(r->draft_body, "Text");
+    mmm_mail_result(s, r, result);
+    assert(m->input == INPUT_EDITOR && m->mail_to == 3 && m->mail_parent == 42);
+    assert(m->mail_revision == 7 && !strcmp(m->title, "Title") && !strcmp(m->body, "Text"));
+    assert(m->attachments.count == 1 && m->attachments.ids[0] == 13 && !m->service_next);
+    r->mail_action = 'S';
+    mmm_mail_result(s, r, (SessionResultView){0});
+    assert(m->input == INPUT_NONE && !m->mail_revision && !m->attachments.count);
+    page->kind = OPERATION_PAGE_FILE_TEXT;
+    page->data.file_text.next = 44;
+    page->data.file_text.size = sizeof(page->data.file_text.text) + 1;
+    m->service_next = 17;
+    mmm_file_result(s, r, page, 0);
+    assert(m->service_next == 17);
+    free(page);
+    free(s->ui_binding.state);
+}
+
 static void big_model_input_test(Session *s) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_big_model();
@@ -564,6 +606,7 @@ void session_results_test(void) {
     ktbbs_route_test(s);
     wani_route_test(s);
     net_cock_input_test(s, r);
+    mmm_service_test(s, r);
     big_model_input_test(s);
     wwiv_input_test(s, r);
     vs_route_test(s, r);
