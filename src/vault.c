@@ -337,8 +337,9 @@ static int decode(unsigned char row[ROW], VaultEntry *e) {
         if (c > 48)
             return 0;
         memcpy(e->category, row + 532, c);
-        if (!vault_board_path_valid(e->category))
+        if (!vault_board_path_valid(e->category)) {
             return 0;
+        }
     }
     if (!e->id || e->id > VAULT_ID_MAX || e->size > VAULT_MAX_BYTES ||
         !entry_text_ok(e->name, e->description, e->publisher)) {
@@ -924,8 +925,9 @@ static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, const c
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
     if (!allowed(p, CAP_VAULT_UPLOAD) || !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!vault_board_path_valid(category))
+    if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
@@ -953,8 +955,9 @@ static void board_summary(const FileBoard *board, VaultBoard *out) {
 VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!vault_board_path_valid(name))
+    if (!vault_board_path_valid(name)) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
@@ -986,8 +989,9 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
                             const char *upload) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!vault_board_path_valid(name) || strlen(read) > 64 || strlen(upload) > 64)
+    if (!vault_board_path_valid(name) || strlen(read) > 64 || strlen(upload) > 64) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
@@ -2336,8 +2340,9 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
 
 VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                        VaultEntry *out) {
-    if (!vault_board_path_valid(category))
+    if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
