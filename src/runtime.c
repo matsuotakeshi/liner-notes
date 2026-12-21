@@ -854,6 +854,152 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
     if (!s->core.active)
         drop(c);
 }
+static void discard_pending_input(Connection *c) {
+    c->used = 0;
+    c->queued = 0;
+    OPENSSL_cleanse(c->input, sizeof(c->input));
+    terminal_clear(&c->terminal);
+}
+
+static void revoke_connection(Connection *c) {
+    discard_pending_input(c);
+    session_revoke(&c->app);
+}
+
+/* A delayed completion cannot lower the epoch or revive an earlier login.
+ * Also check the live connections when the watermark is already current. */
+static void apply_account_epoch(uint32_t user, uint32_t epoch) {
+    if (!user || user > MEMBER_MAX) {
+        return;
+    }
+    if (account_epochs[user] < epoch) {
+        account_epochs[user] = epoch;
+    }
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        if (c->fd != INVALID && c->app.core.user == user &&
+            c->app.core.user_epoch < account_epochs[user]) {
+            revoke_connection(c);
+        }
+    }
+}
+
+/* Apply the secondary account first. A password change can retain only the
+ * initiating session, validated by Session Core before we revoke its peers. */
+static void apply_account_changes(const BoardResult *r) {
+    apply_account_epoch(r->account_user2, r->account_epoch2);
+    if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX && r->slot >= 0 &&
+        r->slot < SLOTS) {
+        Session *owner = &connections[r->slot].app;
+        (void)session_core_password_epoch(&owner->core, r->session, r->account_user,
+                                          r->account_epoch);
+    }
+    apply_account_epoch(r->account_user, r->account_epoch);
+}
+
+/* Update notification settings on all connections before announcing delivery. */
+static void apply_mail_changes(const BoardResult *r) {
+    if (r->mail_notify_user) {
+        for (int i = 0; i < SLOTS; i++) {
+            if (connections[i].fd != INVALID) {
+                session_mail_notify(&connections[i].app, r->mail_notify_user, r->mail_notify_deny,
+                                    r->mail_notify_revision);
+            }
+        }
+    }
+    if (r->mail_delivery) {
+        for (int i = 0; i < SLOTS; i++) {
+            if (connections[i].fd != INVALID) {
+                session_mail_arrived(&connections[i].app, r->mail_delivery);
+            }
+        }
+    }
+}
+
+static void kick_chat_sessions(BoardResult *r) {
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        Session *s = &c->app;
+        if (c->fd != INVALID && s->core.active && !s->core.closing &&
+            s->core.user == r->chat_kick_user &&
+            (session_ui_snapshot(s).chatting || session_ui_snapshot(s).chat_pending)) {
+            discard_pending_input(c);
+            session_chat_kick(s);
+            r->chat_kick_count++;
+        }
+    }
+}
+
+/* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
+static void complete_transfer(const BoardResult *r) {
+    if (r->slot < 0 || r->slot >= SLOTS) {
+        return;
+    }
+    Connection *c = &connections[r->slot];
+    if (c->fd == INVALID || c->app.core.id != r->session || !c->zhost ||
+        c->zgeneration != r->zcontrol) {
+        return;
+    }
+    if (!r->revoked && !r->feedback.failed) {
+        session_transfer_receipt(&c->app, r->feedback.downloaded_file);
+    }
+    if (r->revoked || !zhost_answer(c->zhost, r->text)) {
+        drop(c);
+    }
+}
+
+static void complete_session(BoardResult *r) {
+    if (r->slot < 0 || r->slot >= SLOTS) {
+        return;
+    }
+    Connection *c = &connections[r->slot];
+    int ssh_reply =
+        c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
+    if (ssh_reply) {
+        OPENSSL_cleanse(c->output, c->queued);
+        c->queued = 0;
+    }
+    if (c->app.core.id == r->session && r->auth > 0 && r->auth <= MEMBER_MAX &&
+        r->user_epoch < account_epochs[r->auth]) {
+        revoke_connection(c);
+    } else {
+        if (r->auth > 0 && session_core_matches(&c->app.core, r)) {
+            r->previous_login = userlog_last_login((uint32_t)r->auth);
+        }
+        session_result(&c->app, r, now_ms());
+    }
+    if (ssh_reply) {
+        int accepted = r->auth > 0 && c->app.core.user == (uint32_t)r->auth && !c->app.core.closing;
+        fprintf(stderr, "SSH auth %s slot=%d\n", accepted ? "accepted" : "rejected", r->slot);
+        if (!ln_ssh_auth_result(c->ssh, accepted)) {
+            drop(c);
+        }
+    }
+}
+
+/* Reuse one worker result. Committed effects survive requester disconnect and
+ * must reach their recipients before the originating session sees the reply. */
+static void drain_board_results(void) {
+    BoardResult completion;
+    board_completion_drain();
+    while (board_poll(&completion)) {
+        service_result(&completion);
+        if (completion.zcontrol) {
+            complete_transfer(&completion);
+            continue;
+        }
+        apply_mail_changes(&completion);
+        if (completion.chat_kick_user) {
+            kick_chat_sessions(&completion);
+        }
+        if (completion.chat_user) {
+            chat_apply_preferences(completion.chat_user, &completion.chat_preferences);
+        }
+        apply_account_changes(&completion);
+        complete_session(&completion);
+    }
+}
+
 int main(int argc, char **argv) {
     const char *program = argv[0];
     const char *doors_path = NULL, *ssh_keys = NULL;
@@ -1442,124 +1588,7 @@ int main(int argc, char **argv) {
             break;
         }
         zhost_reap(now_ms());
-        BoardResult completion;
-        board_completion_drain();
-        while (board_poll(&completion)) {
-            service_result(&completion);
-            if (completion.zcontrol) {
-                if (completion.slot >= 0 && completion.slot < SLOTS) {
-                    Connection *c = &connections[completion.slot];
-                    if (c->fd != INVALID && c->app.core.id == completion.session && c->zhost &&
-                        c->zgeneration == completion.zcontrol) {
-                        if (!completion.revoked && !completion.feedback.failed)
-                            session_transfer_receipt(&c->app, completion.feedback.downloaded_file);
-                        if (completion.revoked || !zhost_answer(c->zhost, completion.text))
-                            drop(c);
-                    }
-                }
-                continue;
-            }
-            if (completion.mail_notify_user)
-                for (int i = 0; i < SLOTS; i++)
-                    if (connections[i].fd != INVALID)
-                        session_mail_notify(&connections[i].app, completion.mail_notify_user,
-                                            completion.mail_notify_deny,
-                                            completion.mail_notify_revision);
-            /* A durable send notifies all recipient sessions, even if its sender disconnected. */
-            if (completion.mail_delivery)
-                for (int i = 0; i < SLOTS; i++)
-                    if (connections[i].fd != INVALID)
-                        session_mail_arrived(&connections[i].app, completion.mail_delivery);
-            /* Committed moderation commands apply even after requester disconnect. */
-            if (completion.chat_kick_user)
-                for (int i = 0; i < SLOTS; i++) {
-                    Connection *c = &connections[i];
-                    Session *s = &c->app;
-                    if (c->fd != INVALID && s->core.active && !s->core.closing &&
-                        s->core.user == completion.chat_kick_user &&
-                        (session_ui_snapshot(s).chatting || session_ui_snapshot(s).chat_pending)) {
-                        c->used = 0;
-                        c->queued = 0;
-                        OPENSSL_cleanse(c->input, sizeof(c->input));
-                        terminal_clear(&c->terminal);
-                        session_chat_kick(s);
-                        completion.chat_kick_count++;
-                    }
-                }
-            if (completion.chat_user)
-                chat_apply_preferences(completion.chat_user, &completion.chat_preferences);
-            /* Apply account events even if the administrator has disconnected.
-             * Epochs also reject delayed pre-suspension authentication results. */
-            if (completion.account_user2 && completion.account_user2 <= MEMBER_MAX) {
-                uint32_t user = completion.account_user2;
-                if (account_epochs[user] < completion.account_epoch2)
-                    account_epochs[user] = completion.account_epoch2;
-                for (int i = 0; i < SLOTS; i++) {
-                    Connection *c = &connections[i];
-                    if (c->fd != INVALID && c->app.core.user == user &&
-                        c->app.core.user_epoch < account_epochs[user]) {
-                        c->used = 0;
-                        c->queued = 0;
-                        OPENSSL_cleanse(c->input, sizeof(c->input));
-                        terminal_clear(&c->terminal);
-                        session_revoke(&c->app);
-                    }
-                }
-            }
-            if (completion.account_user && completion.account_user <= MEMBER_MAX) {
-                uint32_t user = completion.account_user;
-                if (completion.password_changed && completion.slot >= 0 &&
-                    completion.slot < SLOTS) {
-                    Session *owner = &connections[completion.slot].app;
-                    (void)session_core_password_epoch(&owner->core, completion.session, user,
-                                                      completion.account_epoch);
-                }
-                if (account_epochs[user] < completion.account_epoch)
-                    account_epochs[user] = completion.account_epoch;
-                for (int i = 0; i < SLOTS; i++) {
-                    Connection *c = &connections[i];
-                    if (c->fd != INVALID && c->app.core.user == user &&
-                        c->app.core.user_epoch < account_epochs[user]) {
-                        c->used = 0;
-                        c->queued = 0;
-                        OPENSSL_cleanse(c->input, sizeof(c->input));
-                        terminal_clear(&c->terminal);
-                        session_revoke(&c->app);
-                    }
-                }
-            }
-            if (completion.slot >= 0 && completion.slot < SLOTS) {
-                Connection *c = &connections[completion.slot];
-                int ssh_reply = c->ssh && ln_ssh_auth_pending(c->ssh) &&
-                                session_core_matches_ssh_auth(&c->app.core, &completion);
-                if (ssh_reply) {
-                    OPENSSL_cleanse(c->output, c->queued);
-                    c->queued = 0;
-                }
-                if (c->app.core.id == completion.session && completion.auth > 0 &&
-                    completion.auth <= MEMBER_MAX &&
-                    completion.user_epoch < account_epochs[completion.auth]) {
-                    c->used = 0;
-                    c->queued = 0;
-                    OPENSSL_cleanse(c->input, sizeof(c->input));
-                    terminal_clear(&c->terminal);
-                    session_revoke(&c->app);
-                } else {
-                    if (completion.auth > 0 && session_core_matches(&c->app.core, &completion))
-                        completion.previous_login = userlog_last_login((uint32_t)completion.auth);
-                    session_result(&c->app, &completion, now_ms());
-                }
-                if (ssh_reply) {
-                    int accepted = completion.auth > 0 &&
-                                   c->app.core.user == (uint32_t)completion.auth &&
-                                   !c->app.core.closing;
-                    fprintf(stderr, "SSH auth %s slot=%d\n", accepted ? "accepted" : "rejected",
-                            completion.slot);
-                    if (!ln_ssh_auth_result(c->ssh, accepted))
-                        drop(c);
-                }
-            }
-        }
+        drain_board_results();
         doors_reap();
         enum { POLL_CAP = CONNECTION_MAX + 3 + ZMODEM_MAX };
         pollfd_t fds[POLL_CAP];
