@@ -4,6 +4,28 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+static void selected_sizes(void) {
+    BatchSelection b = {0};
+    assert(batch_add_sized(&b, 3, 2, 15));
+    assert(batch_add_sized(&b, 7, 2, 19));
+    batch_downloaded(&b, 7);
+    assert(batch_add_sized(&b, 7, 1, UINT32_MAX));
+    assert(b.count == 2 && b.sizes[1] == UINT32_MAX && b.done[1]);
+    BatchSelection before = b;
+    assert(!batch_add_sized(&b, 8, 2, 23));
+    batch_remove(&b, 9);
+    assert(!memcmp(&before, &b, sizeof(b)));
+    batch_remove(&b, 3);
+    assert(b.ids[0] == 7 && b.sizes[0] == UINT32_MAX && b.done[0] && !b.sizes[1]);
+    assert(batch_add(&b, 7, 2) && b.sizes[0] == UINT32_MAX);
+    assert(batch_add(&b, 3, 2) && !b.sizes[1]);
+    batch_replace(&b, &(BatchIds){{3, 7}, 2});
+    assert(!b.sizes[0] && !b.sizes[1]);
+    assert(batch_add_sized(&b, 3, 2, 17));
+    batch_reset(&b);
+    assert(!b.sizes[0] && !b.count);
+}
+
 static void selection(void) {
     BatchSelection b = {0};
     assert(!batch_add(&b, 0, 16));
@@ -137,6 +159,7 @@ static void completion_orders(void) {
     }
 }
 int main(void) {
+    selected_sizes();
     selection();
     transfer_and_copy();
     protocol();
