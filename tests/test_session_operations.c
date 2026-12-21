@@ -85,6 +85,15 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
         {'R', 0, 1, "ERR board unavailable\r\n"},
         {'R', 1, 0, "ERR no article\r\n"},
         {'N', 1, 0, "ERR no current article\r\n"},
+        {'U', 1, 0, "ERR no current article\r\n"},
+        {'C', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'B', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'T', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'s', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'u', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'v', 1, UINT32_MAX, "ERR no article\r\n"},
+        {'N', 0, UINT32_MAX, "ERR board unavailable\r\n"},
+        {'u', 0, UINT32_MAX, "ERR board unavailable\r\n"},
         {'m', 0, 1, "ERR login required\r\n"},
         {BOARD_MAIL_TRANSFER, 0, 1, "ERR login required\r\n"},
         {'Z', 0, 0, "ERR login required\r\n"},
@@ -1239,6 +1248,27 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     exchange(s, q, r, "reply-in-root");
     assert(!r->feedback.failed && r->direct && r->board == 1 && r->content.id == reply);
     assert(r->content.parent == root && strstr(r->draft_body, "reply body"));
+    assert(!r->sequence && !r->feedback.seen && r->feedback.article_access_id == reply);
+
+    /* Board-only requests ignore a mismatched thread. Unscoped requests
+     * ignore both restrictions and return the actual destination. */
+    q->scope = 1;
+    q->cursor = reply;
+    exchange(s, q, r, "direct-board-ignore-root");
+    assert(!r->feedback.failed && r->direct && r->board == 1 && r->selected == reply);
+    assert(r->feedback.article_access_id == reply && !r->feedback.seen);
+    q->board = 0;
+    exchange(s, q, r, "direct-board-mismatch");
+    check_article_rejection(r, "ERR no article\r\n");
+    assert(!r->direct && !r->board && !r->selected);
+    q->scope = 0;
+    exchange(s, q, r, "direct-global-reply");
+    assert(!r->feedback.failed && r->direct && r->board == 1 && r->selected == reply);
+    assert(r->content.parent == root && r->feedback.article_access_id == reply);
+    q->number = 0;
+    exchange(s, q, r, "direct-global-zero");
+    check_article_rejection(r, "ERR no article\r\n");
+    assert(!r->direct && !r->board && !r->selected);
 
     memset(q, 0, sizeof(*q));
     q->op = 'T';
