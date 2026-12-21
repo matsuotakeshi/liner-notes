@@ -87,37 +87,55 @@ int ktbbs_prompt(Session *s) {
     return 1;
 }
 
-/* A row with the display key "-" starts a column group. Rows remain in
- * resource order as the shared renderer reduces columns on narrow screens. */
+enum { KT_PANEL_ROWS = 48 };
+
+typedef struct {
+    SessionMenuGroup groups[16];
+    SessionMenuItem items[KT_PANEL_ROWS * 2];
+    size_t count;
+    size_t used;
+} KtbbsPanel;
+
+/* Keys and labels borrow the rendered text until session_menu_groups returns. */
+static int panel_item(KtbbsPanel *panel, const SessionMenuItem *item) {
+    if (!item->key) {
+        return 1;
+    }
+    if (!strcmp(item->key, "-")) {
+        if (panel->count == sizeof(panel->groups) / sizeof(panel->groups[0])) {
+            return 0;
+        }
+        panel->groups[panel->count++] =
+            (SessionMenuGroup){item->en, item->ja, panel->items + panel->used, 0};
+        return 1;
+    }
+    if (!panel->count || panel->used == sizeof(panel->items) / sizeof(panel->items[0])) {
+        return 0;
+    }
+    panel->items[panel->used++] = *item;
+    panel->groups[panel->count - 1].count++;
+    return 1;
+}
+
 static void ktbbs_layout(Session *s, DisplayScreen screen) {
-    char text[8192], *title = NULL;
-    SessionPanelRow rows[48] = {0};
-    SessionMenuGroup groups[16] = {0};
-    SessionMenuItem items[96];
-    size_t count = 0, total = 0, used = 0;
+    char text[8192];
+    char *title = NULL;
+    SessionPanelRow rows[KT_PANEL_ROWS] = {0};
+    KtbbsPanel panel = {0};
+    size_t count = 0;
     const DisplayMenuView view = {.reading = {.children = mmm_view(s)->board_has_children}};
     if (!session_display_render_menu(s, screen, &view, 0, text, sizeof(text)) ||
-        !session_menu_panel_rows(text, rows, &count, 48, &title))
+        !session_menu_panel_rows(text, rows, &count, KT_PANEL_ROWS, &title)) {
         goto invalid;
+    }
+    /* Keep resource order even when the renderer reduces the column count. */
     for (size_t i = 0; i < count; i++) {
-        for (size_t j = 0; j < 2; j++) {
-            const SessionMenuItem *item = &rows[i].items[j];
-            if (!item->key)
-                continue;
-            if (!strcmp(item->key, "-")) {
-                if (total == sizeof(groups) / sizeof(groups[0]))
-                    goto invalid;
-                groups[total++] = (SessionMenuGroup){item->en, item->ja, items + used, 0};
-            } else {
-                if (!total)
-                    goto invalid;
-                items[used++] = *item;
-                groups[total - 1].count++;
-            }
+        if (!panel_item(&panel, &rows[i].items[0]) || !panel_item(&panel, &rows[i].items[1])) {
+            goto invalid;
         }
     }
-    if (total) {
-        session_menu_groups(s, title, title, groups, total);
+    if (panel.count) {
+        session_menu_groups(s, title, title, panel.groups, panel.count);
         return;
     }
 invalid:
