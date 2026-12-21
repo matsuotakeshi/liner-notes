@@ -1,4 +1,5 @@
 #include "vault.h"
+#include "vault_policy.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,6 +87,31 @@ static void board_group_access(Vault *v, const Principal *manager, const Princip
         assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_DENIED);
     }
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
+}
+
+/* Both rules belong to one value. A bad second rule cannot replace the first. */
+static void policy_value(void) {
+    VaultPolicy policy;
+    char text[241];
+    Principal member = {0};
+    member.level = 2;
+    member.group_high[0] = 1;
+    assert(vault_policy_parse("-|g033+l02|l3", &policy));
+    assert(!policy.name[0]);
+    assert(!vault_policy_parse("new|none|g33+g033", &policy));
+    vault_policy_format(text, policy.name, policy.read, policy.upload);
+    assert(!strcmp(text, "-|g033+l02|l3"));
+    assert(vault_acl_allows(&policy.read_acl, &member));
+    assert(!vault_acl_allows(&policy.upload_acl, &member));
+    member.level = 3;
+    member.group_high[0] = 0;
+    assert(!vault_acl_allows(&policy.read_acl, &member));
+    assert(vault_acl_allows(&policy.upload_acl, &member));
+    member.level = 6;
+    assert(!vault_acl_allows(&policy.upload_acl, &member));
+    assert(vault_policy_parse("|all|none", &policy));
+    vault_policy_format(text, policy.name, policy.read, policy.upload);
+    assert(!strcmp(text, "-|all|none"));
 }
 
 /* Check syntax before opening the catalog, but only interpret ACLs for a manager. */
@@ -432,6 +458,7 @@ static void scan_limit(const char *root, const Principal *reader) {
 }
 
 int main(int argc, char **argv) {
+    policy_value();
     assert(argc == 3);
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};

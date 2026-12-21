@@ -47,6 +47,7 @@ PRIVATE_HEADERS = {
     'catalog.h',
     'vault.h',
     'vault_filter.h',
+    'vault_policy.h',
     'userlog.h',
     'activity.h',
     'db_index.h',
@@ -419,6 +420,20 @@ class SessionBoundaries(unittest.TestCase):
             )
         )
         self.assertIn('vault_filter.h', reachable(SRC / 'vault.c'))
+
+    def test_vault_policy_only_reads_values(self):
+        source = SRC / 'vault_policy.c'
+        if not source.exists():  # The baseline parses ACLs inside the journal.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int acl_parse (', vault)
+            return
+        targets = ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core')
+        for target in targets:
+            self.assertEqual(compile_recipe(target).count('src/vault_policy.c'), 1, target)
+        forbidden = PRIVATE_HEADERS - {'vault_policy.h'}
+        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h'}))
+        self.assertIn('vault_policy.h', reachable(SRC / 'vault.c'))
+        self.assertIn('utf8_scalar.h', reachable(source))
 
     def test_mail_pages_only_format_authorized_results(self):
         source = SRC / 'board_mail_pages.c'
