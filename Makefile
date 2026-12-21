@@ -723,9 +723,10 @@ test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/class
 	./test-terminal-policy
 check: test-terminal-policy
 
-# Shared decimal input for command arguments and cursor fields.
+# Shared command words and decimal input for arguments, cursors and vault filenames.
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
+vaultctl test-vault-core test-upload-core: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
 # Connector wire parsing and typed state snapshot (no Session/store dependency).

@@ -5,6 +5,7 @@
 #include "runtime_limits.h"
 #include "vault.h"
 #include "vault_filter.h"
+#include "decimal_input.h"
 #include "store_limits.h"
 #include "db_index.h"
 #include <dirent.h>
@@ -1320,6 +1321,23 @@ static VaultResult count_reserved_bytes(Vault *v, uint64_t *total) {
     return VAULT_OK;
 }
 
+/* Match the minimum eight-digit width produced by path() and part_path().
+ * Keep zero and out-of-policy uint32_t IDs distinct from unrelated files:
+ * those names must still stop the allocation. */
+static int payload_number(const char *name, uint32_t *number) {
+    uint32_t value;
+    const char *suffix = decimal_prefix(name, 0, UINT32_MAX, &value);
+    if (!suffix || (strcmp(suffix, ".bin") && strcmp(suffix, ".part"))) {
+        return 0;
+    }
+    size_t digits = (size_t)(suffix - name);
+    if (digits < 8 || (digits > 8 && name[0] == '0')) {
+        return 0;
+    }
+    *number = value;
+    return 1;
+}
+
 static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     uint64_t total = 0;
     uint32_t highest = v->last;
@@ -1329,18 +1347,13 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     struct dirent *de;
     VaultResult result = VAULT_OK;
     while ((de = readdir(dir)) != NULL) {
-        unsigned number = 0;
-        char ext[8], canonical[40];
-        int used = 0;
-        if (sscanf(de->d_name, "%u.%7s%n", &number, ext, &used) != 2 || de->d_name[used] ||
-            (strcmp(ext, "bin") && strcmp(ext, "part")))
+        uint32_t number;
+        if (!payload_number(de->d_name, &number)) {
             continue;
-        snprintf(canonical, sizeof(canonical), "%08u.%s", number, ext);
-        if (strcmp(canonical, de->d_name))
-            continue;
+        }
         char file[4096];
         uint64_t bytes = 0;
-        snprintf(file, sizeof(file), "%s/%s", v->root, canonical);
+        snprintf(file, sizeof(file), "%s/%s", v->root, de->d_name);
         if (!number || number > VAULT_ID_MAX || file_size(file, &bytes) != 1 ||
             total > UINT64_MAX - bytes) {
             result = VAULT_STORAGE;
