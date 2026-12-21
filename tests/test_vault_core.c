@@ -373,6 +373,29 @@ static void category_pages(const char *root, const char *source, const Principal
     puts("PASS: vault category counts, first visible file, board permissions and page cursor");
 }
 
+static void unpublished_entry(Vault *v, const Principal *manager) {
+    Principal uploader = *manager;
+    uploader.capabilities |= CAP_VAULT_UPLOAD;
+    unsigned char digest[32] = {0};
+    uint32_t id = 0;
+    VaultEntry out;
+    assert(vault_upload_start_in(v, &uploader, 1, digest, "pending", "", "Props", &id) ==
+           VAULT_OK);
+    assert(id && id == vault_last_id(v));
+    unsigned board = 1, keep = 1;
+    assert(vault_log_policy(v, id, &board, &keep) && !board && !keep);
+    assert(vault_info(v, manager, id, &out) == VAULT_NOT_FOUND);
+    assert(vault_hide(v, manager, id) == VAULT_NOT_FOUND);
+    assert(vault_restore(v, manager, id) == VAULT_NOT_FOUND);
+    assert(vault_reclaim(v, manager, id) == VAULT_NOT_FOUND);
+    assert(vault_copy(v, manager, id, "Props", &out) == VAULT_NOT_FOUND);
+    assert(vault_rename(v, manager, id, "pending2") == VAULT_NOT_FOUND);
+    assert(vault_category(v, manager, id, "Props") == VAULT_NOT_FOUND);
+    assert(vault_category(v, manager, id, "Missing") == VAULT_INVALID);
+    assert(vault_upload_cancel(v, &uploader, id) == VAULT_OK);
+    assert(vault_info(v, manager, id, &out) == VAULT_NOT_FOUND);
+}
+
 static void file_attributes(const char *root, const char *source, const Principal *manager,
                             const Principal *reader) {
     Vault *v = NULL;
@@ -398,6 +421,18 @@ static void file_attributes(const char *root, const char *source, const Principa
     assert(vault_description(v, &owner, id, "changed") == VAULT_DENIED);
     assert(vault_ascii(v, reader, id, 0) == VAULT_DENIED);
     assert(vault_hide(v, manager, id) == VAULT_OK);
+    /* Hiding twice has no effect. Hidden entries retain their board, but cannot move. */
+    unsigned board = 0, keep = 0;
+    assert(vault_log_policy(v, id, &board, &keep) && board);
+    assert(vault_hide(v, manager, id) == VAULT_OK);
+    assert(vault_category(v, manager, id, "Props") == VAULT_NOT_FOUND);
+    assert(vault_copy(v, manager, id, "Props", &file) == VAULT_NOT_FOUND);
+    assert(vault_restore(v, reader, id) == VAULT_DENIED);
+    unsigned revoked = 0;
+    vault_set_guard(v, budget, &revoked);
+    assert(vault_restore(v, manager, id) == VAULT_STORAGE);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_info(v, manager, id, &file) == VAULT_NOT_FOUND);
     assert(vault_description(v, &admin, id, "") == VAULT_OK);
     assert(vault_rename(v, manager, id, "new") == VAULT_OK);
     assert(vault_restore(v, manager, id) == VAULT_OK);
@@ -414,11 +449,17 @@ static void file_attributes(const char *root, const char *source, const Principa
     assert(!strcmp(file.publisher, owner.subject));
     assert(vault_description(v, manager, 2, "deleted") == VAULT_NOT_FOUND);
     assert(vault_rename(v, manager, 2, "deleted") == VAULT_NOT_FOUND);
+    assert(vault_restore(v, manager, 2) == VAULT_NOT_FOUND);
+    assert(vault_restore(v, manager, id + 1) == VAULT_NOT_FOUND);
+    assert(vault_hide(v, manager, 2) == VAULT_OK);
+    assert(vault_category(v, manager, 2, "Props") == VAULT_NOT_FOUND);
+    assert(vault_category(v, manager, id + 1, "Missing") == VAULT_INVALID);
     assert(vault_rename(v, manager, id + 1, "unknown") == VAULT_NOT_FOUND);
     assert(vault_rename(v, manager, id, "a/b") == VAULT_INVALID);
     assert(vault_description(v, manager, id, NULL) == VAULT_INVALID);
     assert(vault_description(v, reader, 0, NULL) == VAULT_DENIED);
     assert(vault_ascii(v, NULL, 0, 2) == VAULT_INVALID);
+    unpublished_entry(v, manager);
     vault_close(v);
     puts("PASS: vault file attributes, owner and manager rights, no-op and failed write on reopen");
 }
