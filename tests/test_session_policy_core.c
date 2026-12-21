@@ -26,6 +26,12 @@ int main(void) {
     assert(password_flow_action('p', 1, 0, 8, 0, 1) == PASSWORD_STORE_NEW);
     assert(password_flow_action('c', 1, 0, 8, 0, 1) == PASSWORD_CHANGE);
     assert(password_flow_action('w', 0, 0, 8, 0, 1) == PASSWORD_FILE_CHANGE);
+    for (int menu = 0; menu <= 1; menu++) {
+        assert(password_flow_action('w', menu, 1, 7, 1, 1) == PASSWORD_CANCEL);
+        assert(password_flow_action('w', menu, 0, 129, 1, 1) == PASSWORD_LENGTH);
+        assert(password_flow_action('w', menu, 0, 128, 1, 0) == PASSWORD_MISMATCH);
+        assert(password_flow_action('c', menu, 0, 128, 1, 0) == PASSWORD_MISMATCH);
+    }
     /* Cancellation and size errors must precede even a matching confirmation. */
     assert(password_flow_action('c', 1, 1, 8, 1, 1) == PASSWORD_CANCEL);
     assert(password_flow_action('c', 1, 0, 129, 1, 1) == PASSWORD_LENGTH);
