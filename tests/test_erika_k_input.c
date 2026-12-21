@@ -12,6 +12,12 @@ int main(void) {
     assert(erika_k_command(long_word).key[0] == '\x01');
     char empty[] = " \t";
     assert(!*erika_k_command(empty).key);
+    char edge[] = " \tabcdefghijklmno\t  MiXeD ";
+    c = erika_k_command(edge);
+    assert(!strcmp(c.key, "ABCDEFGHIJKLMNO") && c.argument == edge + 20);
+    assert(!strcmp(edge, " \tabcdefghijklmno\t  MiXeD "));
+    c = erika_k_command(long_word);
+    assert(!c.key[1] && c.argument == long_word + 17 && !strcmp(c.argument, "Delete"));
     uint32_t value;
     value = 99;
     assert(!erika_k_number("", &value) && value == 99);

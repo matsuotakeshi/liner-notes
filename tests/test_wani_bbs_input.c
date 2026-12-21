@@ -7,6 +7,13 @@ int main(void) {
     char input[] = " \tW   Keep mixed case and spaces";
     WaniCommand cmd = wani_command(input);
     assert(!strcmp(cmd.word, "W") && !strcmp(cmd.argument, "Keep mixed case and spaces"));
+    char tabs[] = "\tOpEn\t \t-i Work ";
+    cmd = wani_command(tabs);
+    assert(cmd.word == tabs + 1 && cmd.argument == tabs + 8);
+    assert(!memcmp(tabs, "\tOpEn\0 \t-i Work ", sizeof(tabs)));
+    char blank[] = " \t ";
+    cmd = wani_command(blank);
+    assert(cmd.word == blank + 3 && cmd.argument == cmd.word && !*cmd.argument);
     assert(wani_equal("Read", "rEaD") && !wani_equal("read", "reader"));
     assert(wani_match("comp.*", "COMP.FreeBSD") && !wani_match("comp.*", "Compatible"));
     assert(wani_match("F?ee*", "FreeBSD") && !wani_match("F?ee?", "FreeBSD"));

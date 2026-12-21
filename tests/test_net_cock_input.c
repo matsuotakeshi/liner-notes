@@ -7,6 +7,12 @@ int main(void) {
     char text[] = " \tBW  Free Board";
     NetInput input = net_cock_split(text);
     assert(!strcmp(input.word, "BW") && !strcmp(input.argument, "Free Board"));
+    assert(input.word == text + 2 && input.argument == text + 6);
+    assert(!memcmp(text, " \tBW\0 Free Board", sizeof(text)));
+    char single[] = "bReAd";
+    input = net_cock_split(single);
+    assert(input.word == single && input.argument == single + 5 && !*input.argument);
+    assert(!strcmp(single, "bReAd"));
     assert(net_cock_command("b") == NC_BREAD && net_cock_command("Bw") == NC_BWRITE);
     assert(net_cock_command("BA") == NC_BATCH && net_cock_command("bs") == NC_BSET);
     assert(net_cock_command("ra") == NC_RALL && net_cock_command("rn") == NC_RNALL);
