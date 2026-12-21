@@ -167,11 +167,31 @@ def run(binary):
             b.close()
             s.close()
         print('PASS: board membership and per-user read state survive restart')
+        # A file may list children before their parents. A description remains optional.
+        forward = CONFIG.replace(
+            '2|1|member|member|Members\n3|2|u1|u1|Private\n',
+            '3|2|u1|u1|Private|Private notes\n2|1|member|member|Members\n',
+        )
+        assert forward != CONFIG
+        config.write_text(forward, encoding='utf-8')
+        s = Server(binary, data, members=users, catalog=config)
+        a = Client(s.port)
+        try:
+            auth(a, 'alice')
+            assert [int(x.strip().split()[0][1:]) for x in boards(a)] == [1, 2, 3, 4, 5, 6, 7]
+            switch(a, 4)
+        finally:
+            a.close()
+            s.close()
         before = data.read_bytes()
         user_before = users.read_bytes()
         invalid = [
             CONFIG + '2|0|all|all|Duplicate\n',
             CONFIG.replace('3|2|', '3|4|'),
+            CONFIG.replace('3|2|u1|u1|', '3|2|u1,|u1|'),
+            CONFIG.replace('2|1|member|member|', '2|1|l1+g1+g01|member|'),
+            CONFIG.replace('Read only', 'Read only|extra|field'),
+            CONFIG.replace('Read only', 'Read only|bad\ttext'),
             CONFIG.replace('u1', 'u999'),
             CONFIG.replace('2|1|', '2|64|'),
             CONFIG.replace('7|0|all|member|Other\n', ''),
