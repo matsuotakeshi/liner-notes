@@ -128,34 +128,50 @@ static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, 
     }
 }
 
-static void article_read_state(const BoardRequest *q, BoardResult *r) {
-    ArticleActor actor = article_actor(q);
-    ArticleUnreadPage page;
-    int mark = q->op == 's' || q->op == 'u';
-    ArticleOutcome result = mark ? article_mark_seen(&actor, q->board, q->number, q->op == 's')
-                                 : article_unread(&actor, q->board, q->number, q->cursor, &page);
-    if (result != ARTICLE_OK) {
-        if (result == ARTICLE_HIDDEN) {
-            board_post_result(result, r);
-        } else if (result == ARTICLE_NOT_FOUND) {
-            board_fail(r, "ERR no article\r\n");
-        } else {
-            read_state_error(result, r, article_storage_error);
-        }
+static void unread_error(ArticleOutcome status, BoardResult *r) {
+    if (status == ARTICLE_HIDDEN) {
+        board_post_result(status, r);
+    } else if (status == ARTICLE_NOT_FOUND) {
+        board_fail(r, "ERR no article\r\n");
+    } else {
+        read_state_error(status, r, article_storage_error);
+    }
+}
+
+/* Only explicit SEEN and UNSEEN requests change the member's read state.
+ * Keep the legacy visibility rejection before Core checks the actor. */
+static void mark_article(const BoardRequest *q, BoardResult *r) {
+    if (q->number && article_repository_unavailable(q->number)) {
+        board_fail(r, "ERR article hidden\r\n");
         return;
     }
-    if (mark) {
-        r->feedback.seen = q->op == 's';
-        snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 's' ? "SEEN" : "UNSEEN",
-                 q->number);
-    } else if (q->op == 'n') {
-        if (page.first) {
-            display_article(q, page.first, r, 0);
-        } else {
-            strcpy(r->text, "NO UNREAD\r\n");
-        }
-    } else {
+    ArticleActor actor = article_actor(q);
+    int seen = q->op == 's';
+    ArticleOutcome status = article_mark_seen(&actor, q->board, q->number, seen);
+    if (status != ARTICLE_OK) {
+        unread_error(status, r);
+        return;
+    }
+    r->feedback.seen = seen;
+    snprintf(r->text, sizeof(r->text), "%s %u\r\n", seen ? "SEEN" : "UNSEEN", q->number);
+}
+
+static void read_unread_articles(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = article_actor(q);
+    ArticleUnreadPage page;
+    ArticleOutcome status = article_unread(&actor, q->board, q->number, q->cursor, &page);
+    if (status != ARTICLE_OK) {
+        unread_error(status, r);
+        return;
+    }
+    /* The list cursor affects rows only. NEW uses the first unread ID
+     * across the full scope, even when the requested page is empty. */
+    if (q->op == 'v') {
         board_reply_unread(r, &page);
+    } else if (page.first) {
+        display_article(q, page.first, r, 0);
+    } else {
+        strcpy(r->text, "NO UNREAD\r\n");
     }
 }
 
@@ -519,12 +535,12 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
         moderate_article(q, r);
         return;
     }
-    if (q->number && strchr("su", q->op) && article_repository_unavailable(q->number)) {
-        board_fail(r, "ERR article hidden\r\n");
+    if (q->op == 's' || q->op == 'u') {
+        mark_article(q, r);
         return;
     }
-    if (q->op == 's' || q->op == 'u' || q->op == 'v' || q->op == 'n') {
-        article_read_state(q, r);
+    if (q->op == 'v' || q->op == 'n') {
+        read_unread_articles(q, r);
         return;
     }
     if (q->op == 'R') {
