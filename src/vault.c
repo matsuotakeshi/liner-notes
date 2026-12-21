@@ -274,6 +274,16 @@ static int board_index(Vault *v, const char *name) {
             return (int)i;
     return -1;
 }
+/* Trim one validated component, including the transition to the root "". */
+static void board_parent(char *name) {
+    char *slash = strrchr(name, '/');
+    if (slash) {
+        *slash = 0;
+    } else {
+        *name = 0;
+    }
+}
+
 static int policy_parse(Vault *v, const char *text, FileBoard *out, int *index) {
     char copy[241];
     if (strlen(text) > 240)
@@ -294,11 +304,7 @@ static int policy_parse(Vault *v, const char *text, FileBoard *out, int *index) 
     if (*name) {
         char parent[49];
         strcpy(parent, name);
-        char *slash = strrchr(parent, '/');
-        if (slash)
-            *slash = 0;
-        else
-            *parent = 0;
+        board_parent(parent);
         if (board_index(v, parent) < 0)
             return 0;
     }
@@ -320,34 +326,6 @@ static int acl_allows(const FileAcl *a, const Principal *p) {
     }
     return 1;
 }
-static int board_manage(Vault *, const Principal *, const char *);
-static int board_allows(Vault *v, const Principal *p, const char *name, int upload) {
-    if (!v->board_count)
-        return 1;
-    int i = board_index(v, name);
-    if (upload && i >= 0 && v->boards[i].menu)
-        return 0;
-    if (board_manage(v, p, name))
-        return 1;
-    if (i < 0 || (upload && (v->boards[i].menu || !acl_allows(&v->boards[i].w, p))))
-        return 0;
-    char parent[49];
-    strcpy(parent, name);
-    for (;;) {
-        i = board_index(v, parent);
-        if (i < 0 || !acl_allows(&v->boards[i].r, p) ||
-            (v->boards[i].revision && p->vault_grants[i + 1] != v->boards[i].revision))
-            return 0;
-        if (!*parent)
-            break;
-        char *slash = strrchr(parent, '/');
-        if (slash)
-            *slash = 0;
-        else
-            *parent = 0;
-    }
-    return 1;
-}
 /** Delegating a SIGOP requires authority on a strict ancestor. Other board
  * management operations also accept a grant on the named board itself.
  */
@@ -366,6 +344,56 @@ static int sigop_grant(const Vault *v, const Principal *p, const char *name, int
 static int board_manage(Vault *v, const Principal *p, const char *name) {
     return allowed(p, CAP_VAULT_MANAGE) ||
            (allowed(p, CAP_VAULT_READ) && sigop_grant(v, p, name, 0));
+}
+
+/* Use the catalog index, never the sorted page position, for password grants. */
+static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upload) {
+    const FileBoard *board = &v->boards[index];
+    if (upload && board->menu) {
+        return 0;
+    }
+    if (board_manage(v, p, board->name)) {
+        return 1;
+    }
+    if (upload && !acl_allows(&board->w, p)) {
+        return 0;
+    }
+    char parent[49];
+    strcpy(parent, board->name);
+    for (;;) {
+        if (!acl_allows(&board->r, p) ||
+            (board->revision && p->vault_grants[index + 1] != board->revision)) {
+            return 0;
+        }
+        if (!*parent) {
+            return 1;
+        }
+        board_parent(parent);
+        int ancestor = board_index(v, parent);
+        if (ancestor < 0) {
+            return 0;
+        }
+        index = (unsigned)ancestor;
+        board = &v->boards[index];
+    }
+}
+
+/* A manager may inspect a missing name. Upload destinations in a configured
+ * catalog must exist even for managers. Unconfigured vaults allow flat names. */
+static int board_allows(Vault *v, const Principal *p, const char *name, int upload) {
+    if (!v->board_count) {
+        return 1;
+    }
+    int index = board_index(v, name);
+    return index < 0 ? board_manage(v, p, name) : board_allows_at(v, p, (unsigned)index, upload);
+}
+
+static int upload_destination(Vault *v, const Principal *p, const char *name) {
+    if (!v->board_count) {
+        return 1;
+    }
+    int index = board_index(v, name);
+    return index >= 0 && board_allows_at(v, p, (unsigned)index, 1);
 }
 
 static int file_name_ok(const char *name) {
@@ -1002,11 +1030,25 @@ VaultResult vault_board_check(Vault *v, const Principal *p, const char *category
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if ((v->board_count && board_index(v, category) < 0) || !board_allows(v, p, category, 1))
+    if (!upload_destination(v, p, category))
         r = VAULT_DENIED;
     CLOSE(fd);
     return r;
 }
+/* The list and the detail view share only these fields. The unnamed board
+ * exists before the first board policy is stored. Both callers clear out first. */
+static void board_summary(const FileBoard *board, VaultBoard *out) {
+    if (!board) {
+        strcpy(out->read, "member");
+        strcpy(out->upload, "member");
+        return;
+    }
+    strcpy(out->name, board->name);
+    strcpy(out->read, board->read);
+    strcpy(out->upload, board->upload);
+    strcpy(out->display, board->display);
+}
+
 VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
@@ -1018,21 +1060,16 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
         return r;
     int i = board_index(v, name);
     memset(out, 0, sizeof(*out));
-    if (!board_allows(v, p, name, 0)) {
-        CLOSE(fd);
-        return VAULT_DENIED;
-    }
     if (i < 0) {
         if (!v->board_count && !*name) {
-            strcpy(out->read, "member");
-            strcpy(out->upload, "member");
-        } else
-            r = VAULT_NOT_FOUND;
+            board_summary(NULL, out);
+        } else {
+            r = !v->board_count || board_manage(v, p, name) ? VAULT_NOT_FOUND : VAULT_DENIED;
+        }
+    } else if (!board_allows_at(v, p, (unsigned)i, 0)) {
+        r = VAULT_DENIED;
     } else {
-        strcpy(out->name, v->boards[i].name);
-        strcpy(out->read, v->boards[i].read);
-        strcpy(out->upload, v->boards[i].upload);
-        strcpy(out->display, v->boards[i].display);
+        board_summary(&v->boards[i], out);
         strcpy(out->info, v->boards[i].info);
         strcpy(out->sigop, v->boards[i].sigop);
         out->can_manage = board_manage(v, p, name);
@@ -1074,6 +1111,18 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     CLOSE(fd);
     return r;
 }
+/* Stable insertion in catalog order keeps equal priorities in registration order. */
+static void board_order(const Vault *v, unsigned order[FILE_BOARDS]) {
+    for (unsigned i = 0; i < v->board_count; i++) {
+        unsigned j = i;
+        while (j && v->boards[order[j - 1]].order > v->boards[i].order) {
+            order[j] = order[j - 1];
+            j--;
+        }
+        order[j] = i;
+    }
+}
+
 VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[8],
                          size_t *count, uint32_t *next) {
     *count = 0;
@@ -1089,36 +1138,24 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoa
     if (!v->board_count) {
         if (!cursor) {
             memset(out, 0, sizeof(*out));
-            strcpy(out->read, "member");
-            strcpy(out->upload, "member");
+            board_summary(NULL, out);
             out->can_upload = allowed(p, CAP_VAULT_UPLOAD);
             *count = 1;
         }
     } else {
         unsigned order[FILE_BOARDS];
-        for (unsigned i = 0; i < v->board_count; i++)
-            order[i] = i;
-        for (unsigned i = 1; i < v->board_count; i++) {
-            unsigned key = order[i], j = i;
-            while (j && (v->boards[order[j - 1]].order > v->boards[key].order ||
-                         (v->boards[order[j - 1]].order == v->boards[key].order &&
-                          order[j - 1] > key))) {
-                order[j] = order[j - 1];
-                j--;
-            }
-            order[j] = key;
-        }
+        board_order(v, order);
         unsigned i = cursor ? cursor - 1 : 0;
-        for (; i < v->board_count && *count < 8; i++)
-            if (board_allows(v, p, v->boards[order[i]].name, 0)) {
-                VaultBoard *b = &out[(*count)++];
-                memset(b, 0, sizeof(*b));
-                strcpy(b->name, v->boards[order[i]].name);
-                strcpy(b->read, v->boards[order[i]].read);
-                strcpy(b->upload, v->boards[order[i]].upload);
-                strcpy(b->display, v->boards[order[i]].display);
-                b->can_upload = allowed(p, CAP_VAULT_UPLOAD) && board_allows(v, p, b->name, 1);
+        for (; i < v->board_count && *count < 8; i++) {
+            unsigned index = order[i];
+            if (!board_allows_at(v, p, index, 0)) {
+                continue;
             }
+            VaultBoard *b = &out[(*count)++];
+            memset(b, 0, sizeof(*b));
+            board_summary(&v->boards[index], b);
+            b->can_upload = allowed(p, CAP_VAULT_UPLOAD) && board_allows_at(v, p, index, 1);
+        }
         *next = i < v->board_count ? i + 1 : 0;
     }
     CLOSE(fd);
@@ -1626,7 +1663,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if ((v->board_count && board_index(v, category) < 0) || !board_allows(v, p, category, 1)) {
+    if (!upload_destination(v, p, category)) {
         CLOSE(fd);
         return VAULT_DENIED;
     }
