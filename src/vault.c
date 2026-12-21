@@ -1290,6 +1290,38 @@ VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const c
     CLOSE(fd);
     return r;
 }
+typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY, PAYLOAD_RESTORE, PAYLOAD_UPLOAD } PayloadOperation;
+
+/** Stream the expected bytes through SHA-256 under the vault lock. Only a copy
+ * or restore rechecks the operation guard per block. Import and copy write to
+ * a newly opened target. Upload completion relies on its prior file size check.
+ * Descriptors are borrowed. The caller checks the result before syncing or
+ * publishing anything and closes the descriptors on every exit.
+ */
+static int payload_digest(Vault *v, PayloadOperation operation, int source, int target,
+                          uint32_t remaining, unsigned char sum[32]) {
+    int guarded = operation == PAYLOAD_COPY || operation == PAYLOAD_RESTORE;
+    int writing = operation == PAYLOAD_IMPORT || operation == PAYLOAD_COPY;
+    EVP_MD_CTX *hash = EVP_MD_CTX_new();
+    int ok = hash && EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
+    unsigned char bytes[8192];
+    while (ok && remaining) {
+        size_t n = remaining > sizeof(bytes) ? sizeof(bytes) : remaining;
+        ok = (!guarded || authorized(v)) && io_all(source, bytes, n, 0) &&
+             (!writing || io_all(target, bytes, n, 1)) && EVP_DigestUpdate(hash, bytes, n) == 1;
+        remaining -= (uint32_t)n;
+    }
+    if (ok && operation != PAYLOAD_UPLOAD) {
+        ok = READ(source, bytes, 1) == 0;
+    }
+    if (ok) {
+        unsigned length = 0;
+        ok = EVP_DigestFinal_ex(hash, sum, &length) == 1 && length == 32;
+    }
+    EVP_MD_CTX_free(hash);
+    return ok;
+}
+
 VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
@@ -1308,23 +1340,11 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         path(v, file, id);
         int blob = regular_open(file, O_RDONLY);
         struct STAT st;
-        EVP_MD_CTX *hash = EVP_MD_CTX_new();
-        unsigned char bytes[8192], value[32];
-        unsigned len = 0;
-        int okay = blob >= 0 && !FSTAT(blob, &st) &&
-                   st.st_size == (*vault_file(v, id)).entry.size && hash &&
-                   EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
-        uint32_t left = (*vault_file(v, id)).entry.size;
-        while (okay && left) {
-            size_t n = left > sizeof(bytes) ? sizeof(bytes) : left;
-            okay = (!v->guard || v->guard(v->guard_context)) && io_all(blob, bytes, n, 0) &&
-                   EVP_DigestUpdate(hash, bytes, n) == 1;
-            left -= (uint32_t)n;
-        }
-        if (okay)
-            okay = READ(blob, bytes, 1) == 0 && EVP_DigestFinal_ex(hash, value, &len) == 1 &&
-                   len == 32 && !memcmp(value, (*vault_file(v, id)).entry.sha256, 32);
-        EVP_MD_CTX_free(hash);
+        unsigned char value[32];
+        uint32_t size = vault_file(v, id)->entry.size;
+        int okay = blob >= 0 && !FSTAT(blob, &st) && st.st_size == size &&
+                   payload_digest(v, PAYLOAD_RESTORE, blob, -1, size, value) &&
+                   !memcmp(value, vault_file(v, id)->entry.sha256, sizeof(value));
         if (blob >= 0)
             CLOSE(blob);
         if (!okay)
@@ -1636,22 +1656,7 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         r = VAULT_STORAGE;
         goto done;
     }
-    EVP_MD_CTX *hash = EVP_MD_CTX_new();
-    int ok = hash && EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
-    uint32_t remaining = e.size;
-    unsigned char buf[8192];
-    while (ok && remaining) {
-        size_t n = remaining > sizeof(buf) ? sizeof(buf) : remaining;
-        ok = io_all(source_fd, buf, n, 0) && io_all(blob, buf, n, 1) &&
-             EVP_DigestUpdate(hash, buf, n) == 1;
-        remaining -= (uint32_t)n;
-    }
-    unsigned char extra;
-    unsigned len = 0;
-    if (ok)
-        ok = READ(source_fd, &extra, 1) == 0 && EVP_DigestFinal_ex(hash, e.sha256, &len) == 1 &&
-             len == 32 && !SYNC(blob);
-    EVP_MD_CTX_free(hash);
+    int ok = payload_digest(v, PAYLOAD_IMPORT, source_fd, blob, e.size, e.sha256) && !SYNC(blob);
     CLOSE(blob);
     if (!ok || !dir_sync(v)) {
         r = VAULT_STORAGE;
@@ -1954,24 +1959,12 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
         r = VAULT_INVALID;
         goto finish_done;
     }
-    EVP_MD_CTX *hash = EVP_MD_CTX_new();
-    unsigned char bytes[8192], sum[32];
-    unsigned len = 0;
-    int ok = hash && EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
-    uint32_t left = (*vault_file(v, id)).upload.size;
-    while (ok && left) {
-        size_t n = left > sizeof(bytes) ? sizeof(bytes) : left;
-        ok = io_all(blob, bytes, n, 0) && EVP_DigestUpdate(hash, bytes, n) == 1;
-        left -= (uint32_t)n;
-    }
-    if (ok)
-        ok = EVP_DigestFinal_ex(hash, sum, &len) == 1 && len == 32;
-    EVP_MD_CTX_free(hash);
-    if (!ok) {
+    unsigned char sum[32];
+    if (!payload_digest(v, PAYLOAD_UPLOAD, blob, -1, vault_file(v, id)->upload.size, sum)) {
         r = VAULT_STORAGE;
         goto finish_done;
     }
-    if (memcmp(sum, (*vault_file(v, id)).upload.sha256, 32)) {
+    if (memcmp(sum, vault_file(v, id)->upload.sha256, sizeof(sum))) {
         r = VAULT_INVALID;
         goto finish_done;
     }
@@ -2397,21 +2390,9 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         r = VAULT_STORAGE;
         goto done_copy;
     }
-    EVP_MD_CTX *hash = EVP_MD_CTX_new();
-    int ok = hash && EVP_DigestInit_ex(hash, EVP_sha256(), NULL) == 1;
-    unsigned char bytes[8192], digest_[32];
-    unsigned length = 0;
-    uint32_t remaining = e.size;
-    while (ok && remaining) {
-        size_t n = remaining > sizeof(bytes) ? sizeof(bytes) : remaining;
-        ok = authorized(v) && io_all(source, bytes, n, 0) && io_all(target, bytes, n, 1) &&
-             EVP_DigestUpdate(hash, bytes, n) == 1;
-        remaining -= (uint32_t)n;
-    }
-    if (ok)
-        ok = READ(source, bytes, 1) == 0 && EVP_DigestFinal_ex(hash, digest_, &length) == 1 &&
-             length == 32 && !memcmp(digest_, e.sha256, 32) && !SYNC(target);
-    EVP_MD_CTX_free(hash);
+    unsigned char sum[32];
+    int ok = payload_digest(v, PAYLOAD_COPY, source, target, e.size, sum) &&
+             !memcmp(sum, e.sha256, sizeof(sum)) && !SYNC(target);
     CLOSE(target);
     target = -1;
     if (!ok || !dir_sync(v)) {
