@@ -339,6 +339,41 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     assert(!strcmp(r->text, "PROFILES No matching handle\r\nEND NEXT 0\r\n"));
 }
 
+/* Rejected changes cannot publish an epoch, prompt or refreshed rights. */
+static void member_change_denials(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    static const struct {
+        char op;
+        int action;
+    } denied[] = {
+        {'%', 'A'},
+        {'%', 'L'},
+        {'%', 'G'},
+        {'%', 'D'},
+        {'%', '?'},
+        {'%', 'P'},
+        {'x', 0},
+        {'y', 0},
+        {'~', 0},
+        {'~', 1},
+        {BOARD_MEMBER_LIFECYCLE, MEMBER_DELETE},
+    };
+    uint32_t epoch = s->user_epoch;
+    for (size_t i = 0; i < sizeof(denied) / sizeof(*denied); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = denied[i].op;
+        q->action = denied[i].action;
+        q->number = 999;
+        q->board = 1;
+        q->cursor = 1;
+        exchange(s, q, r, "member-change-denied");
+        assert(r->feedback.failed && !strcmp(r->text, "ERR admin required\r\n"));
+        assert(!r->revoked && !r->account_user && !r->account_epoch && !r->password_changed);
+        assert(!r->service_action && !r->service_number && !r->member_removal);
+        assert(!r->member_rights.user && r->member_display == MEMBER_DISPLAY_NONE);
+        assert(r->page.kind == OPERATION_PAGE_NONE && s->user_epoch == epoch);
+    }
+}
+
 /* A stored page is not a request to apply it to the live connection.
  * Use different language and pager values to catch swapped request fields. */
 static void terminal_preferences(SessionCore *s, BoardRequest *q, BoardResult *r) {
@@ -435,6 +470,9 @@ static void member_preferences(SessionCore *s, BoardRequest *q, BoardResult *r, 
     q->op = 'V';
     if (!verify) {
         q->number = 4;
+        exchange(s, q, r, "ui-preference-clear");
+        assert(!r->feedback.failed && r->feedback.ui_profile_saved && !r->ui_profile[0]);
+        assert(!strcmp(r->text, "UI PREF SAVED DEFAULT\r\n"));
         strcpy(q->title, "wwiv");
         exchange(s, q, r, "ui-preference-save");
         assert(!r->feedback.failed && r->feedback.ui_profile_saved);
@@ -1548,6 +1586,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     rejected_article_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     profile_requests(&s, q, r, article);
+    member_change_denials(&s, q, r);
     terminal_preferences(&s, q, r);
     display_settings(&s, q, r);
     member_preferences(&s, q, r, 0);
