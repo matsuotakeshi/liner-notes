@@ -351,7 +351,37 @@ static void profile_documents(SessionCore *s, BoardRequest *q, BoardResult *r) {
 }
 
 /* Both Z profile paths must report the saved handle without changing the login. */
+/* Legacy single-line BIO and the document editor have different contracts.
+ * Keep transport syntax errors distinct from a rejection by the profile store. */
+static void profile_line_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
+    q->action = 9;
+    memset(q->body, 'x', 320);
+    exchange(s, q, r, "profile-line-limit");
+    assert(!r->feedback.failed && !strcmp(r->text, "PROFILE SAVED\r\n"));
+    q->body[320] = 'x';
+    exchange(s, q, r, "profile-line-overflow");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR profile text\r\n"));
+    strcpy(q->body, "not\ta line");
+    exchange(s, q, r, "profile-line-control");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR profile text\r\n"));
+    strcpy(q->body, "\xc2\x85");
+    exchange(s, q, r, "profile-line-store-rejected");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR extras storage\r\n"));
+    q->action = 7;
+    exchange(s, q, r, "profile-line-preserved");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
+    const char *bio = r->page.data.profile.bio;
+    assert(strlen(bio) == 320 && strspn(bio, "x") == 320);
+    q->action = 9;
+    q->body[0] = 0;
+    exchange(s, q, r, "profile-line-clear");
+    assert(!r->feedback.failed && !r->service_action && !r->board_refresh);
+}
+
 static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
+    profile_line_requests(s, q, r);
     memset(q, 0, sizeof(*q));
     q->op = 'Z';
     q->action = 8;
@@ -378,7 +408,12 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     q->op = 'Z';
     q->action = 17;
     q->number = article;
+    /* Neither the supplied login nor the selected board selects the author. */
+    strcpy(q->username, "ignored");
+    q->board = 999;
     exchange(s, q, r, "profile-by-article");
+    assert(!r->selected && !r->board && !r->content.kind);
+    assert(!r->feedback.article_access_id && !r->feedback.seen);
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
     const MemberProfile *profile = &r->page.data.profile;
     assert(profile->user == s->user && !strcmp(profile->handle, "Test Handle"));
@@ -387,13 +422,19 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     assert(strstr(r->text, "HANDLE Test Handle\r\nBIO \r\n"));
     assert(strstr(r->text, "PROFILEBODY 10\r\nAlpha\nBetaEND PROFILE\r\n"));
     assert(!r->feedback.page_found);
+    q->number = 0;
+    exchange(s, q, r, "profile-zero-article");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
+    assert(r->page.kind == OPERATION_PAGE_NONE && !r->content.kind &&
+           !r->feedback.article_access_id);
     q->number = article + 1;
     exchange(s, q, r, "profile-missing-article");
     assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
     assert(r->page.kind == OPERATION_PAGE_NONE && !r->selected && !r->draft_body[0]);
 
+    memset(q, 0, sizeof(*q));
+    q->op = 'Z';
     q->action = 10;
-    q->number = 0;
     strcpy(q->title, "Test Handle");
     exchange(s, q, r, "profile-search-list");
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILES);
