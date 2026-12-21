@@ -66,7 +66,7 @@
   "src/telnet.c": "cd8900fce4a4cdf67bf41cd52492a779b171be46b38d7de74308116823ccc8a4",
   "src/transfer_line.c": "516b55ebe270393e2f200e2089f7788e1524cc648cd0edba95155efc93de5381",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
-  "src/userlog.c": "92529d51a6e9649c4538e3af4ad4b991979c1cc9c030dfaa15073a4e32cceb97",
+  "src/userlog.c": "1eafb82ff38135f1f0c2a45a29bded4ca6b334a943490ba8107d2d3d0390d588",
   "src/vault.c": "a1aa26b6ba674e75995c5f12dc7acf6d76dee7ab24b622c70ff020110ce5be71",
   "src/vault.h": "718ec36f8de1c1100260cff79b88a3169eaab959d35fc942d75728050c2edd6f",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
@@ -595,5 +595,6 @@
   "src/session_wwiv.c": "41991f60a3a76ca07a5bc36e7987476e9a9c0c30fa44e6a757658babb8e4a361",
   "tests/test_terminal_charset.c": "0918453aa2630f8b70bede26124dff86939e3278a250a9d3e9125e0d433332bc",
   "tests/test_activity_core.c": "01d73d70f9eafb9373c5c60315e386fee4a260ba8b85a7411a7d774eb8782eb0",
-  "tests/test_stage61_userlog.c": "9fceb0bdc4d75bf0eaeb55616f2f226507c8ea7cf748fd110950a0b0f541ba18"
+  "tests/test_stage61_userlog.c": "7c3ab3d73785f3671408e62c452947c43d11275a1feb82b88a32e31575626d6d",
+  "tests/test_userlog.c": "812040a163854a363a8fb7f8ec6ddb6920127549eda082d919071186c1658f34"
 }
