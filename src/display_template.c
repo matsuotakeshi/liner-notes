@@ -116,17 +116,20 @@ typedef struct {
 
 /* Parse the format even for hidden fields. Do not read their values. */
 static int field_format(DisplayParser *parser, const char *format, size_t size,
-                         DisplayValueType type, FieldFormat *out) {
-    if (size < 2 || size > 4 || !memchr("LRC0", format[0], 4))
+                        DisplayValueType type, FieldFormat *out) {
+    if (size < 2 || size > 4 || !memchr("LRC0", format[0], 4)) {
         return fail(parser, "invalid field format");
+    }
     unsigned width = 0;
     for (size_t i = 1; i < size; i++) {
-        if (format[i] < '0' || format[i] > '9')
+        if (format[i] < '0' || format[i] > '9') {
             return fail(parser, "invalid field width");
+        }
         width = width * 10 + (unsigned)(format[i] - '0');
     }
-    if (!width || width > 240 || (format[0] == '0' && type != DISPLAY_NUMBER))
+    if (!width || width > 240 || (format[0] == '0' && type != DISPLAY_NUMBER)) {
         return fail(parser, "field width or padding is invalid");
+    }
     *out = (FieldFormat){width, format[0]};
     return 1;
 }
@@ -140,8 +143,9 @@ static size_t copy_field_text(char *safe, const char *text, size_t bytes) {
         size_t n = scalar((const unsigned char *)text, bytes, &cp);
         if (!n || unsafe(cp)) {
             safe[used++] = '?';
-            if (!n)
+            if (!n) {
                 n = 1;
+            }
         } else {
             memcpy(safe + used, text, n);
             used += n;
@@ -157,17 +161,20 @@ static int render_field(DisplayParser *parser, const DisplayValue *value, FieldF
     size_t used = 0;
     if (value->type == DISPLAY_NUMBER) {
         int n = snprintf(safe, sizeof(safe), "%" PRIu64, value->value.number);
-        if (n < 0 || (size_t)n >= sizeof(safe))
+        if (n < 0 || (size_t)n >= sizeof(safe)) {
             return fail(parser, "could not format number");
+        }
         used = (size_t)n;
     } else if (value->value.text) {
         size_t bytes = strlen(value->value.text);
-        if (bytes > DISPLAY_SOURCE_MAX)
+        if (bytes > DISPLAY_SOURCE_MAX) {
             return fail(parser, "field value limit exceeded");
+        }
         used = copy_field_text(safe, value->value.text, bytes);
     }
-    if (format.width && value->type == DISPLAY_TEXT)
+    if (format.width && value->type == DISPLAY_TEXT) {
         used = terminal_cells_prefix(safe, used, format.width);
+    }
     safe[used] = 0;
     unsigned cells = format.width ? terminal_text_width(safe) : 0;
     unsigned padding = format.width > cells ? format.width - cells : 0;
@@ -180,15 +187,19 @@ static int field_value(DisplayParser *parser, const char *text, size_t size) {
     const char *sep = memchr(text, ':', size);
     size_t namesize = sep ? (size_t)(sep - text) : size;
     const DisplayValue *value = field(parser, text, namesize);
-    if (!value || value->type == DISPLAY_FLAG)
+    if (!value || value->type == DISPLAY_FLAG) {
         return fail(parser, "unknown text or number field");
-    if (parser->required && !parser->depth && !sep && !strcmp(value->name, parser->required))
+    }
+    if (parser->required && !parser->depth && !sep && !strcmp(value->name, parser->required)) {
         parser->required = NULL;
+    }
     FieldFormat format = {0, 'L'};
-    if (sep && !field_format(parser, sep + 1, size - namesize - 1, value->type, &format))
+    if (sep && !field_format(parser, sep + 1, size - namesize - 1, value->type, &format)) {
         return 0;
-    if (!parser->output || !parser->visible)
+    }
+    if (!parser->output || !parser->visible) {
         return 1;
+    }
     return render_field(parser, value, format);
 }
 
