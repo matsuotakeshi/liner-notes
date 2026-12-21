@@ -1604,6 +1604,16 @@ static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint3
     assert(!r->mail_id && !r->content.kind && !r->draft_body[0]);
     assert(!strcmp(r->text, "MAIL SCAN END\r\n"));
 
+    q->op = '}';
+    q->action = 'B';
+    q->number = mail;
+    exchange(s, q, r, "mail-batch-no-attachments");
+    assert(r->feedback.failed && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->feedback.mail_batch && !r->feedback.count && !r->content.kind);
+    assert(!strcmp(r->text, "MAIL ERROR unavailable\r\n"));
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
     q->action = 'S';
     q->mail_attachments.count = MAIL_ATTACH_MAX + 1;
     exchange(s, q, r, "send-too-many-attachments");
