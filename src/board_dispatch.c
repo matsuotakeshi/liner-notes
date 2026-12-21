@@ -238,7 +238,7 @@ void board_dispatch_request(const BoardRequest *q, BoardResult *r) {
     if (board_authentication_execute(q, r)) {
         return;
     }
-    if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
+    if (q->user && moderation_session_revoked(q->user, q->user_epoch)) {
         board_fail_revoked(r);
         return;
     }

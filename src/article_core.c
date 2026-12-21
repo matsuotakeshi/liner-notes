@@ -25,9 +25,7 @@ ArticleOutcome article_identity_status(const ArticleActor *actor) {
     if (!actor || !actor->user) {
         return ARTICLE_OK;
     }
-    const char *name = members_name(actor->user);
-    if (!name || moderation_suspended(actor->user) ||
-        moderation_epoch(actor->user) != actor->epoch) {
+    if (!members_name(actor->user) || moderation_session_revoked(actor->user, actor->epoch)) {
         return ARTICLE_REVOKED;
     }
     return ARTICLE_OK;

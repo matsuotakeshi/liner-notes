@@ -200,8 +200,8 @@ void board_wani_execute(const BoardRequest *q, BoardResult *r) {
     if (q->action == WANI_VIEW_GET || q->action == WANI_VIEW_SET) {
         configure_view(q, r);
     } else if (q->action == WANI_SUBSCRIPTIONS) {
-        if (!q->user || members_pending(q->user) || moderation_suspended(q->user) ||
-            moderation_epoch(q->user) != q->user_epoch) {
+        if (!q->user || members_pending(q->user) ||
+            moderation_session_revoked(q->user, q->user_epoch)) {
             r->feedback.failed = 1;
             return;
         }

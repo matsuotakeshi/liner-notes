@@ -469,6 +469,27 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertNotRegex(body, r'\b(?:members_name|profile_value) \(', name)
         self.assertIn('src/member_display_name.c', compile_recipe('test-authentication-core'))
 
+    def test_worker_and_cores_share_member_revocation(self):
+        if not (SRC / 'board_dispatch.c').exists():  # The baseline predates the split.
+            return
+        for name in (
+            'board_dispatch.c',
+            'board_wani.c',
+            'activity_core.c',
+            'article_core.c',
+            'catalog_core.c',
+            'identity_legacy.c',
+            'link_core.c',
+            'mail_core.c',
+            'member_core.c',
+        ):
+            source = SRC / name
+            self.assertIn('moderation.h', reachable(source), name)
+            body = tokens(source.read_text(encoding='utf-8'))
+            self.assertIn('moderation_session_revoked (', body, name)
+            self.assertNotRegex(body, r'moderation_epoch \([^()]*\) (?:==|!=)', name)
+            self.assertNotRegex(body, r'(?:==|!=) moderation_epoch \(', name)
+
     def test_storage_admission_is_shared(self):
         if not (SRC / 'storage_health.c').exists():  # The baseline predates the split.
             return

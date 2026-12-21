@@ -7,8 +7,9 @@ static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *out)
     (void)context;
     memset(out, 0, sizeof(*out));
     if (members_broken() || moderation_broken() || !members_name(user) ||
-        moderation_suspended(user) || moderation_epoch(user) != epoch)
+        moderation_session_revoked(user, epoch)) {
         return 0;
+    }
     snprintf(out->subject, sizeof(out->subject), "legacy-member:%u", user);
     out->capabilities = CAP_VAULT_READ | CAP_VAULT_UPLOAD;
     out->level = (unsigned)members_level(user);

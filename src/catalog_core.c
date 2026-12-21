@@ -15,9 +15,9 @@ static CatalogOutcome authorize(const CatalogActor *actor) {
         return CATALOG_CORE_STORAGE;
     if (!actor || !actor->user)
         return CATALOG_CORE_LOGIN_REQUIRED;
-    if (!members_name(actor->user) || moderation_suspended(actor->user) ||
-        moderation_epoch(actor->user) != actor->epoch)
+    if (!members_name(actor->user) || moderation_session_revoked(actor->user, actor->epoch)) {
         return CATALOG_CORE_REVOKED;
+    }
     return CATALOG_CORE_OK;
 }
 CatalogOutcome catalog_core_admin(const CatalogActor *actor) {

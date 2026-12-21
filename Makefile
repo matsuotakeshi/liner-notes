@@ -553,7 +553,7 @@ check: test-catalog-group-core test-catalog-group-store
 
 .PHONY: test-activity-core test-activity-store
 runtime test-adapters: src/activity_core.h src/activity_repository.h
-test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h
+test-activity-core: tests/test_activity_core.c src/activity_core.c src/activity_core.h src/activity_repository.h src/moderation.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_activity_core.c src/activity_core.c -o test-activity-core
 	./test-activity-core
 test-activity-store: tests/test_activity_store.c src/activity_store.c src/activity_core.h src/activity_repository.h src/durable.h
@@ -606,7 +606,7 @@ check: test-authentication-core
 
 runtime test-adapters: src/link_core.h src/link_repository.h src/link_adapter.h
 .PHONY: test-link-core
-test-link-core: tests/test_link_core.c src/link_core.c src/link_core.h src/link_repository.h
+test-link-core: tests/test_link_core.c src/link_core.c src/link_core.h src/link_repository.h src/moderation.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_link_core.c src/link_core.c -lcrypto -o test-link-core
 	./test-link-core
 check: test-link-core

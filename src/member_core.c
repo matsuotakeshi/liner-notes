@@ -20,11 +20,6 @@ MemberOutcome member_account_health(void) {
     return MEMBER_CORE_OK;
 }
 
-/* Call only for a named member. */
-static int actor_revoked(const MemberActor *actor) {
-    return moderation_suspended(actor->user) || moderation_epoch(actor->user) != actor->epoch;
-}
-
 /** Check the supplied session, allowing a guest only when admin is not required. */
 static MemberOutcome authorize(const MemberActor *actor, int admin) {
     MemberOutcome result = member_account_health();
@@ -32,7 +27,7 @@ static MemberOutcome authorize(const MemberActor *actor, int admin) {
         return result;
     }
     uint32_t user = actor ? actor->user : 0;
-    if (user && (!members_name(user) || actor_revoked(actor))) {
+    if (user && (!members_name(user) || moderation_session_revoked(user, actor->epoch))) {
         return MEMBER_CORE_REVOKED;
     }
     if (admin && (!user || !moderation_admin(user))) {
@@ -331,7 +326,7 @@ static MemberOutcome admin_rights_lookup(const MemberActor *actor, uint32_t targ
     if (!actor || !members_name(actor->user)) {
         return MEMBER_CORE_LOGIN_REQUIRED;
     }
-    if (actor_revoked(actor)) {
+    if (moderation_session_revoked(actor->user, actor->epoch)) {
         return MEMBER_CORE_REVOKED;
     }
     if (!moderation_admin(actor->user)) {

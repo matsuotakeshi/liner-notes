@@ -49,9 +49,9 @@ static LinkOutcome admit(const LinkActor *actor, uint32_t board) {
     if (!actor)
         return LINK_DENIED;
     policy_context(actor->grants);
-    if (actor->user &&
-        (moderation_suspended(actor->user) || actor->epoch != moderation_epoch(actor->user)))
+    if (actor->user && moderation_session_revoked(actor->user, actor->epoch)) {
         return LINK_REVOKED;
+    }
     if (!link_repository_enabled(board, actor->user) || !members_name(actor->user) ||
         !catalog_read(board, actor->user))
         return LINK_DENIED;

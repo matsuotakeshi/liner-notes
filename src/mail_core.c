@@ -16,7 +16,7 @@ static int actor_is_current(const MailActor *actor) {
         return actor->epoch == 0;
     }
     return actor->user <= MEMBER_MAX && members_name(actor->user) &&
-           !moderation_suspended(actor->user) && moderation_epoch(actor->user) == actor->epoch;
+           !moderation_session_revoked(actor->user, actor->epoch);
 }
 
 /** Preserve the order of repository health, identity, feature and mailbox failures. */
