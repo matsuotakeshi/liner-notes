@@ -899,11 +899,18 @@ static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r)
     assert(!r->feedback.failed && r->mail_revision == revised && !r->draft_body[0]);
     assert(r->page.kind == OPERATION_PAGE_MAIL_DRAFT);
     assert(r->page.data.mail_draft.draft.to == s->user);
+    assert(!r->mail_to && !r->draft_title[0]);
+    char metadata[180];
+    snprintf(metadata, sizeof(metadata), "MAIL DRAFT %u TO apiuser REPLY 0 TITLE draft title\r\n",
+             revised);
+    assert(!strcmp(r->text, metadata));
 
     q->action = 'O';
     exchange(s, q, r, "mail-draft-resume");
     assert(!r->feedback.failed && r->mail_revision == revised && r->mail_to == s->user);
     assert(!strcmp(r->draft_title, "draft title") && !strcmp(r->draft_body, "revised draft\r\n"));
+    assert(!strcmp(r->text, metadata) && r->page.kind == OPERATION_PAGE_MAIL_DRAFT);
+    assert(r->page.data.mail_draft.draft.revision == revised);
 
     q->action = 'C';
     q->mail_revision = revised;
@@ -937,6 +944,29 @@ static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint3
     assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
     assert(r->page.kind == OPERATION_PAGE_MAIL && r->page.data.mail.count == 1);
     assert(r->page.data.mail.rows[0].id == mail);
+    unsigned unread = r->page.data.mail.unread;
+
+    q->number = MAIL_LIST_SEARCH;
+    q->until = q->since = 0;
+    strcpy(q->title, "private");
+    exchange(s, q, r, "mail-search-body");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_MAIL);
+    assert(r->page.data.mail.count == 1 && r->page.data.mail.rows[0].id == mail);
+    char expected[192];
+    snprintf(
+        expected, sizeof(expected),
+        "MAIL SEARCH private UNREAD %u\r\nMAIL ROW %u apiuser apiuser %u API mail\r\nMAIL END NEXT 0\r\n",
+        unread, mail, (unsigned)r->page.data.mail.rows[0].read);
+    assert(!strcmp(r->text, expected) && !r->draft_body[0] && !r->content.kind);
+
+    strcpy(q->title, "MissingSubject");
+    exchange(s, q, r, "mail-search-empty");
+    assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
+    assert(r->page.kind == OPERATION_PAGE_MAIL && !r->page.data.mail.count);
+    assert(!r->mail_next && r->page.data.mail.unread == unread);
+    snprintf(expected, sizeof(expected),
+             "MAIL SEARCH MissingSubject UNREAD %u\r\nMAIL END NEXT 0\r\n", unread);
+    assert(!strcmp(r->text, expected));
 
     memset(q, 0, sizeof(*q));
     q->op = 'm';
@@ -945,6 +975,9 @@ static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint3
     exchange(s, q, r, "mail-sequence-read");
     assert(!r->feedback.failed && r->sequence && r->mail_action == 'R');
     assert(r->mail_id == mail && r->content.id == mail && strstr(r->draft_body, "private body"));
+    assert(r->content.sender == s->user && r->content.recipient == s->user);
+    assert(!strcmp(r->content.title, "API mail") && r->content.size == strlen(r->draft_body));
+    assert(strstr(r->text, "TITLE API mail\r\nBODY\r\nprivate body\r\nMAIL END\r\n"));
     q->cursor = mail + 1;
     exchange(s, q, r, "mail-sequence-end");
     assert(!r->feedback.failed && r->sequence && r->mail_action == 'f');
