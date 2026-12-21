@@ -166,6 +166,49 @@ static void extended_requests(const SessionCore *member, BoardRequest *q, BoardR
     }
 }
 
+/* NEXTBOARD excludes the current board, even when it has unread articles. */
+static void board_selection(const SessionCore *member, BoardRequest *q, BoardResult *r) {
+    SessionCore actor = {
+        .active = 1, .id = 906, .slot = 3, .structured = 1, .now = 1000, .board = 1, .current = 17};
+    actor.user = member->user;
+    actor.user_epoch = member->user_epoch;
+    memset(q, 0, sizeof(*q));
+    q->op = 'b';
+    exchange(&actor, q, r, "boards-page");
+    assert(r->page.kind == OPERATION_PAGE_BOARDS && r->page.data.boards.count > 0);
+    assert(r->page.data.boards.rows[0].id == 1 && !r->board);
+
+    q->action = 'T';
+    exchange(&actor, q, r, "boards-flat");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_BOARDS);
+    assert(r->page.data.boards.count == 1 && !r->page.data.boards.rows[0].parent);
+    assert(!r->page.data.boards.rows[0].depth && strstr(r->text, "#1 parent=0 depth=0 "));
+
+    memset(q, 0, sizeof(*q));
+    q->op = 'J';
+    q->board = 1;
+    exchange(&actor, q, r, "next-board-none");
+    assert(!r->feedback.failed && !strcmp(r->text, "NEXTBOARD NONE\r\n"));
+    assert(!r->board && actor.board == 1 && actor.current == 17 &&
+           r->page.kind == OPERATION_PAGE_NONE);
+    assert(!r->feedback.page_found && !r->service_action && !r->service_text[0]);
+
+    q->op = 'j';
+    q->number = 999;
+    exchange(&actor, q, r, "enter-board-denied");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR board unavailable\r\n"));
+    assert(!r->board && actor.board == 1 && actor.current == 17 && !r->service_action &&
+           !r->board_grant);
+    assert(!r->service_text[0] && !r->board_has_children);
+
+    q->number = 1;
+    exchange(&actor, q, r, "enter-board-general");
+    assert(!r->feedback.failed && !strcmp(r->text, "BOARD 1 General\r\n"));
+    assert(r->board == 1 && actor.board == 1 && !actor.current && !r->service_action &&
+           !r->board_grant);
+    assert(!strcmp(r->service_text, "General") && !r->board_has_children);
+}
+
 /* A rejected request must not start an editor, finish a save or grant access.
  * Use a bad cursor to distinguish authorization from argument validation. */
 static void management_denials(const SessionCore *member, BoardRequest *q, BoardResult *r) {
@@ -1395,10 +1438,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     check_article_listing(r, "FIND HERE * API", article, 1);
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES &&
            r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
-    memset(q, 0, sizeof(*q));
-    q->op = 'b';
-    exchange(&s, q, r, "boards-page");
-    assert(r->page.kind == OPERATION_PAGE_BOARDS && r->page.data.boards.count > 0);
+    board_selection(&s, q, r);
     memset(q, 0, sizeof(*q));
     q->op = 'Z';
     q->action = 7;
