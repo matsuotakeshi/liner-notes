@@ -189,6 +189,40 @@ void wwiv_help(Session *s, const char *topic) {
     wwiv_menu(s, 1);
 }
 
+static DisplayScreen question_prompt(const WwivUi *u) {
+    switch (u->question) {
+    case WWIV_SEARCH:
+        return DISPLAY_READ_START_PROMPT;
+    case WWIV_RECIPIENT:
+        return DISPLAY_DIALOG_MAIL_TO;
+    case WWIV_WITHDRAW:
+    case WWIV_DELETE_MAIL:
+    case WWIV_RETRACT_MAIL:
+    case WWIV_FILE_DELETE:
+        return DISPLAY_DELETE_CONFIRM;
+    case WWIV_PROTOCOL:
+        return DISPLAY_PROTOCOL_PROMPT;
+    case WWIV_FILE_ID:
+        return DISPLAY_FILE_ID_PROMPT;
+    case WWIV_PAGE_MORE:
+        return DISPLAY_READER_MORE;
+    case WWIV_FILE_DATE:
+        return DISPLAY_DIALOG_NEWS_DATE;
+    case WWIV_NO_QUESTION:
+        if (u->password == 'o') {
+            return DISPLAY_AUTH_PASSWORD_CURRENT;
+        }
+        if (u->password == 'p') {
+            return DISPLAY_AUTH_PASSWORD_NEW;
+        }
+        if (u->password) {
+            return DISPLAY_AUTH_PASSWORD_CONFIRM;
+        }
+        break;
+    }
+    return DISPLAY_SCREEN_COUNT;
+}
+
 int wwiv_prompt(Session *s) {
     const WwivUi *u = wwiv_view(s);
     const MmmUi *m = &u->common;
@@ -202,40 +236,7 @@ int wwiv_prompt(Session *s) {
     else if (m->input != INPUT_NONE)
         return 0;
     else
-        switch (u->question) {
-        case WWIV_SEARCH:
-            prompt = DISPLAY_READ_START_PROMPT;
-            break;
-        case WWIV_RECIPIENT:
-            prompt = DISPLAY_DIALOG_MAIL_TO;
-            break;
-        case WWIV_WITHDRAW:
-        case WWIV_DELETE_MAIL:
-        case WWIV_RETRACT_MAIL:
-        case WWIV_FILE_DELETE:
-            prompt = DISPLAY_DELETE_CONFIRM;
-            break;
-        case WWIV_PROTOCOL:
-            prompt = DISPLAY_PROTOCOL_PROMPT;
-            break;
-        case WWIV_FILE_ID:
-            prompt = DISPLAY_FILE_ID_PROMPT;
-            break;
-        case WWIV_PAGE_MORE:
-            prompt = DISPLAY_READER_MORE;
-            break;
-        case WWIV_FILE_DATE:
-            prompt = DISPLAY_DIALOG_NEWS_DATE;
-            break;
-        case WWIV_NO_QUESTION:
-            if (u->password == 'o')
-                prompt = DISPLAY_AUTH_PASSWORD_CURRENT;
-            else if (u->password == 'p')
-                prompt = DISPLAY_AUTH_PASSWORD_NEW;
-            else if (u->password)
-                prompt = DISPLAY_AUTH_PASSWORD_CONFIRM;
-            break;
-        }
+        prompt = question_prompt(u);
     if (prompt != DISPLAY_SCREEN_COUNT) {
         session_display_menu_or_notice(s, prompt, NULL);
         return 1;
@@ -545,7 +546,7 @@ void wwiv_password(Session *s, char *line) {
     OPENSSL_cleanse(line, n);
 }
 
-static void main_line(Session *s, WwivCommand c, char *line) {
+static int board_command(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
     uint32_t id;
@@ -581,7 +582,39 @@ static void main_line(Session *s, WwivCommand c, char *line) {
     else if (wwiv_key(c, "R") && mmm_number(c.argument, &id)) {
         u->target_id = id;
         u->question = WWIV_WITHDRAW;
-    } else if (wwiv_key(c, "X") && !*c.argument)
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void open_mail(Session *s, WwivCommand c) {
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    uint32_t id;
+    m->screen = MAIL_SCREEN;
+    u->mail_sent = wwiv_key(c, "K");
+    u->mail_id = 0;
+    m->service_next = 0;
+    if (wwiv_key(c, "E"))
+        mail_send(s, c.argument);
+    else if (wwiv_key(c, "F") && !*c.argument) {
+        mmm_clear_composition(m);
+        u->sysop_mail = 1;
+        m->input = INPUT_TITLE;
+    } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id))
+        mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
+    else
+        mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+}
+
+static void main_line(Session *s, WwivCommand c, char *line) {
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    if (board_command(s, c)) {
+        return;
+    }
+    if (wwiv_key(c, "X") && !*c.argument)
         wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(!u->quiet + 2 * u->ansi));
     else if ((wwiv_key(c, "D") || wwiv_key(c, "Y")) && !*c.argument)
         mmm_ui_open_setup(s);
@@ -628,22 +661,77 @@ static void main_line(Session *s, WwivCommand c, char *line) {
         return;
     else if (board_feature_enabled("mail") &&
              (wwiv_key(c, "M") || wwiv_key(c, "K") || wwiv_key(c, "E") || wwiv_key(c, "F"))) {
-        m->screen = MAIL_SCREEN;
-        u->mail_sent = wwiv_key(c, "K");
-        u->mail_id = 0;
-        m->service_next = 0;
-        if (wwiv_key(c, "E"))
-            mail_send(s, c.argument);
-        else if (wwiv_key(c, "F") && !*c.argument) {
-            mmm_clear_composition(m);
-            u->sysop_mail = 1;
-            m->input = INPUT_TITLE;
-        } else if (wwiv_key(c, "M") && mmm_number(c.argument, &id))
-            mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
-        else
-            mmm_mail_list(s, u->mail_sent ? MAIL_LIST_SENT : MAIL_LIST_INBOX, 0);
+        open_mail(s, c);
     } else
         mmm_bad_service_command(s);
+}
+
+static void answer_question(Session *s, WwivCommand c, char *line) {
+    WwivUi *u = wwiv_state(s);
+    if (u->question == WWIV_PAGE_MORE) {
+        if (wwiv_key(c, "")) {
+            page_body(s);
+        } else if (wwiv_key(c, "Q")) {
+            wwiv_refresh(s);
+            wwiv_home(s);
+        }
+        return;
+    }
+    if (wwiv_pds_question(s, c, line)) {
+        return;
+    }
+    WwivQuestion question = u->question;
+    u->question = WWIV_NO_QUESTION;
+    if (question == WWIV_SEARCH) {
+        if (wwiv_key(c, "Q") && !*c.argument) {
+            wwiv_home(s);
+        } else {
+            search(s, line);
+        }
+        return;
+    }
+    if (question == WWIV_RECIPIENT) {
+        if (!wwiv_key(c, "/CANCEL") && !wwiv_key(c, "")) {
+            mail_send(s, line);
+        }
+        return;
+    }
+    if (!wwiv_key(c, "Y") || *c.argument) {
+        return;
+    }
+    if (question == WWIV_WITHDRAW) {
+        OperationRequest *q = mmm_request(s, 'Z');
+        if (q) {
+            q->action = 1;
+            q->number = u->target_id;
+            q->cursor = 1;
+            mmm_submit(s, q, JOB_NOTE_CHANGE);
+        }
+    } else {
+        mmm_simple_operation(s, 'm', question == WWIV_DELETE_MAIL ? 'D' : 'K', u->target_id,
+                             JOB_MAIL);
+    }
+}
+
+static int terminal_command(Session *s, WwivCommand c) {
+    if (wwiv_key(c, "SCANSET")) {
+        scan_settings(s, c.argument);
+        return 1;
+    }
+    if (!wwiv_key(c, "PAGER") && !wwiv_key(c, "ANSI")) {
+        return 0;
+    }
+    WwivCommand toggle = wwiv_command(c.argument);
+    WwivUi *u = wwiv_state(s);
+    if (*toggle.argument || (!wwiv_key(toggle, "ON") && !wwiv_key(toggle, "OFF"))) {
+        mmm_bad_service_command(s);
+    } else if (wwiv_key(c, "PAGER")) {
+        u->common.pager = wwiv_key(toggle, "ON");
+        mmm_settings_summary(s);
+    } else {
+        wwiv_setting(s, WWIV_MENU_SET, NULL, (unsigned)(u->quiet + 2 * wwiv_key(toggle, "ON")));
+    }
+    return 1;
 }
 
 void wwiv_line(Session *s, char *line) {
@@ -658,40 +746,7 @@ void wwiv_line(Session *s, char *line) {
         return;
     }
     if (u->question != WWIV_NO_QUESTION) {
-        if (u->question == WWIV_PAGE_MORE) {
-            if (wwiv_key(c, ""))
-                page_body(s);
-            else if (wwiv_key(c, "Q")) {
-                wwiv_refresh(s);
-                wwiv_home(s);
-            }
-            return;
-        }
-        if (wwiv_pds_question(s, c, line))
-            return;
-        WwivQuestion question = u->question;
-        u->question = WWIV_NO_QUESTION;
-        if (question == WWIV_SEARCH) {
-            if (wwiv_key(c, "Q") && !*c.argument)
-                wwiv_home(s);
-            else
-                search(s, line);
-        } else if (question == WWIV_RECIPIENT) {
-            if (!wwiv_key(c, "/CANCEL") && !wwiv_key(c, ""))
-                mail_send(s, line);
-        } else if (wwiv_key(c, "Y") && !*c.argument) {
-            if (question == WWIV_WITHDRAW) {
-                OperationRequest *q = mmm_request(s, 'Z');
-                if (q) {
-                    q->action = 1;
-                    q->number = u->target_id;
-                    q->cursor = 1;
-                    mmm_submit(s, q, JOB_NOTE_CHANGE);
-                }
-            } else
-                mmm_simple_operation(s, 'm', question == WWIV_DELETE_MAIL ? 'D' : 'K', u->target_id,
-                                     JOB_MAIL);
-        }
+        answer_question(s, c, line);
         return;
     }
     switch (m->screen) {
@@ -712,20 +767,7 @@ void wwiv_line(Session *s, char *line) {
         wwiv_pds_line(s, c);
         break;
     case TERM_SCREEN:
-        if (wwiv_key(c, "SCANSET")) {
-            scan_settings(s, c.argument);
-            break;
-        }
-        if (wwiv_key(c, "PAGER") || wwiv_key(c, "ANSI")) {
-            WwivCommand toggle = wwiv_command(c.argument);
-            if (*toggle.argument || (!wwiv_key(toggle, "ON") && !wwiv_key(toggle, "OFF")))
-                mmm_bad_service_command(s);
-            else if (wwiv_key(c, "PAGER")) {
-                m->pager = wwiv_key(toggle, "ON");
-                mmm_settings_summary(s);
-            } else
-                wwiv_setting(s, WWIV_MENU_SET, NULL,
-                             (unsigned)(u->quiet + 2 * wwiv_key(toggle, "ON")));
+        if (terminal_command(s, c)) {
             break;
         }
         /* fall through */
