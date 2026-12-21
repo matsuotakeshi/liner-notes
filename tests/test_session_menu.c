@@ -1,12 +1,13 @@
 /* Observe command routing before a busy session can enqueue an operation. */
 #include "session_internal.h"
+#include "session_display.h"
 #include "vault_commands.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct {
-    unsigned prompts, menus;
+    unsigned prompts, menus, writes;
     int op, action, structured;
     uint32_t number, cursor;
     char reply[256], title[81], body[81];
@@ -129,6 +130,59 @@ static void test_vault_menu(Session *s) {
     assert(trace.op == '@' && !strcmp(s->connection.zmodem_text, "main/sub|"));
 }
 
+static int capture_output(void *context, const char *text, size_t size) {
+    MenuTrace *trace = context;
+    size_t used = strlen(trace->reply);
+    assert(size < sizeof(trace->reply) - used);
+    memcpy(trace->reply + used, text, size);
+    trace->reply[used + size] = 0;
+    trace->writes++;
+    return 1;
+}
+
+static void test_output_routes(Session *s) {
+    MenuTrace trace = {0};
+    SessionRtbbsState *state = rtbbs(s);
+    s->connection.io = (SessionIO){.context = &trace, .write = capture_output};
+    s->ui_binding.active = session_ui_rtbbs();
+    state->presentation.ui.language = LANGUAGE_EN;
+    session_rtbbs_help(s, "aDmInFiles");
+    assert(!strcmp(trace.reply, "ERR admin required\r\nEND HELP\r\n"));
+    trace = (MenuTrace){0};
+    session_rtbbs_help_inline(s, "SiGoP", 0);
+    assert(!strcmp(trace.reply, "ERR admin required\r\n"));
+    trace = (MenuTrace){0};
+    session_rtbbs_emit(s, "NEXTBOARD NONE\r\n");
+    assert(!strcmp(trace.reply, "NEXTBOARD NONE\r\n"));
+
+    trace = (MenuTrace){0};
+    state->presentation.ui.enabled = 1;
+    state->presentation.ui.view = UI_ARTICLE;
+    state->presentation.classic_area = CM_BOARD;
+    s->connection.legacy_connector = 1;
+    s->connection.binary = 1;
+    session_rtbbs_prompt(s);
+    assert(!trace.writes);
+    s->connection.binary = 0;
+    session_rtbbs_prompt(s);
+    assert(trace.writes == 1 && !strncmp(trace.reply, "READ ", 5));
+
+    trace = (MenuTrace){0};
+    s->connection.legacy_connector = 0;
+    OperationPage *page = calloc(1, sizeof(*page));
+    assert(page);
+    page->kind = OPERATION_PAGE_TREE;
+    page->data.tree.count = DISPLAY_LIST_MAX + 1;
+    assert(!session_rtbbs_catalog_display(s, page) && !trace.writes);
+    page->kind = OPERATION_PAGE_MEMBERS;
+    page->data.members.count = DISPLAY_LIST_MAX + 1;
+    assert(session_rtbbs_catalog_display(s, page) && trace.writes == 1);
+    assert(state->presentation.ui.view == UI_ARTICLE);
+    free(page);
+    s->connection.io = (SessionIO){0};
+    memset(state, 0, sizeof(*state));
+}
+
 void session_menu_test(void) {
     static const SessionUiAdapter observer = {.prepare_request = capture_menu_request,
                                               .emit = emit_menu,
@@ -140,8 +194,9 @@ void session_menu_test(void) {
         abort();
     }
     s->ui_binding.state = ui;
-    s->ui_binding.active = &observer;
     s->core.active = s->core.board_enabled = 1;
+    test_output_routes(s);
+    s->ui_binding.active = &observer;
     s->core.user = 1;
     s->core.wake = 1;
     s->connection.binary_allowed = s->connection.zmodem_available = 1;
