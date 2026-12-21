@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "e8012a1a888aac2bc6d3cfde6dac6547d43f3b1ea9072c2b1d77adfa8cbe8cbe",
+  "Makefile": "982aacc7d590ff2d251d7b1525006bedf7bb7690f13e325b8f77b6bc6a3b2cc8",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -538,7 +538,7 @@
   "src/board_net_cock.c": "9ca431c2d31ddd5b4172f4e39a75b5d9ca1f9f596974a04fbcfd19a9efc826d3",
   "src/board_subscriptions.c": "4be09be8149df192cf50821e077642eb74f771f1db06d18307465fdab02d7bd6",
   "src/board_subscriptions.h": "b1bdb04d5259429003d7994a7a43f9070f1aa565449799462bccd56c5487ff49",
-  "src/board_wani.c": "dd2d2b1b0f8199c7e0b4b301296eb62d4506c498efb37c96eef38df8c29212b3",
+  "src/board_wani.c": "fe89a2904acda3e937ddf18ec560d10ec73ee0b84b2685f1b67fbe7286dcaa63",
   "tests/test_board_subscriptions.c": "5b76a1f5447c1164df0c04ccac58200fda41817502d5a30698bc4c583d9dcca0",
   "tests/test_net_cock_ui.py": "7618ae7276c6315e187e1fbcb29d1e289188b5b6e54178fa2772bd08045bf87f",
   "src/board_vs.c": "41db4c1c0cb4770ee62020df853acf7e0f344c4f3f4a9f9137634d8ff22b1fe0",
@@ -581,6 +581,7 @@
   "src/moderation.h": "d02af2d476b09e9a7bae3efae0a8eb735f7eb2fe670dc1c1ba5289efcb603c6f",
   "tests/test_link_core.c": "c40d8616e1f21daa8da15fdb3ccd0810e9b5bd43303fb1f81d35d1dc39850b5a",
   "src/vault_reply.h": "469819a6ef3fe63eb32f2f6f136c231aa63c6206e7353c0cb894f07998451e3b",
-  "tests/test_transfer_connector.c": "9576aad8a68c4c18c6724646243bccfa50e44ad203a90fa6c942fbee36dbe498",
-  "tests/test_vault_bridge.c": "8fd3b255d0951306b5636ca883c0d9cb80b25340fae5435488fec1792693e24e"
+  "tests/test_transfer_connector.c": "da6968543c35737834384620a851cd967a86df812113b82e24353db12f137660",
+  "tests/test_vault_bridge.c": "8fd3b255d0951306b5636ca883c0d9cb80b25340fae5435488fec1792693e24e",
+  "tests/test_board_wani.c": "3826b522f4e8714379f369accd1f75975ffc5673f45623bccbe719c4ab953b84"
 }
