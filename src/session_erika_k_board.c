@@ -271,6 +271,28 @@ static void scan_continue(Session *s) {
     }
 }
 
+/* A nonzero cursor stays on this board. A zero cursor consumes it. */
+static void resume_scan(Session *s, uint32_t cursor) {
+    ErikaUi *u = erika_state(s);
+    u->scan_index_next = cursor;
+    if (!cursor)
+        u->scan_at++;
+    scan_continue(s);
+}
+
+static void resume_reading(Session *s) {
+    ErikaUi *u = erika_state(s);
+    if (u->prompt == ERIKA_BODY_MORE) {
+        render_body_page(s);
+        return;
+    }
+    u->prompt = ERIKA_IDLE;
+    if (u->thread_next)
+        append_page(s, u->thread_next);
+    else
+        resume_scan(s, u->scan_index_next);
+}
+
 int erika_bookmark_line(Session *s, ErikaCommand c) {
     ErikaUi *u = erika_state(s);
     if (u->prompt != ERIKA_BODY_MORE && u->prompt != ERIKA_THREAD_MORE)
@@ -280,18 +302,7 @@ int erika_bookmark_line(Session *s, ErikaCommand c) {
         u->shared.screen = key(c, "/") ? MAIN_SCREEN : BOARD_SCREEN;
         erika_menu(s, 1);
     } else if (!*c.key || (key(c, "MORE") && !*c.argument)) {
-        if (u->prompt == ERIKA_BODY_MORE)
-            render_body_page(s);
-        else {
-            u->prompt = ERIKA_IDLE;
-            if (u->thread_next)
-                append_page(s, u->thread_next);
-            else {
-                if (!u->scan_index_next)
-                    u->scan_at++;
-                scan_continue(s);
-            }
-        }
+        resume_reading(s);
     } else
         mmm_bad_service_command(s);
     return 1;
@@ -371,95 +382,105 @@ int erika_board_line(Session *s, ErikaCommand c) {
     return 1;
 }
 
+static void scan_settings(Session *s, const MmmScanList *list) {
+    ErikaUi *u = erika_state(s);
+    if (u->scan_setting) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ORDER, NULL);
+        if (!list->custom)
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ALL, NULL);
+        for (unsigned i = 0; i < list->count; i++) {
+            const DisplayListRow row = {.id = list->rows[i].board,
+                                        .title = list->rows[i].title};
+            session_display_wrapped_menu(s, DISPLAY_ERIKA_SCAN_ROW,
+                                         &(DisplayMenuView){.row = &row});
+        }
+    } else {
+        u->scan_at = u->scan_index_next = 0;
+        u->scan_count = list->count;
+        u->scan_catalog_next = list->custom ? 0 : UINT32_MAX;
+        for (unsigned i = 0; i < list->count; i++)
+            u->scan_boards[i] = list->rows[i].board;
+        scan_continue(s);
+    }
+}
+
+static void scan_catalog(Session *s, const ArticleBoardsPage *boards) {
+    ErikaUi *u = erika_state(s);
+    u->scan_count = u->scan_at = u->scan_index_next = 0;
+    u->scan_catalog_next = boards->next;
+    for (unsigned i = 0; i < boards->count; i++)
+        if (boards->rows[i].unread_known && boards->rows[i].unread)
+            u->scan_boards[u->scan_count++] = boards->rows[i].id;
+    scan_continue(s);
+}
+
+static void scan_notes(Session *s, const ArticleNotesPage *notes) {
+    if (!notes->count) {
+        resume_scan(s, notes->next);
+        return;
+    }
+    ErikaUi *u = erika_state(s);
+    uint32_t id = notes->rows[0].summary.id;
+    u->scan_index_next = (notes->count > 1 || notes->next) ? id + 1 : 0;
+    read_thread(s, u->scan_boards[u->scan_at], id, 0, ERIKA_READING_SCAN);
+}
+
+static void receive_append_page(Session *s, const ArticlePage *articles) {
+    ErikaUi *u = erika_state(s);
+    u->thread_at = 0;
+    u->thread_count = articles->count;
+    u->thread_next = articles->next;
+    for (unsigned i = 0; i < u->thread_count; i++)
+        u->thread_rows[i] = articles->rows[i].id;
+    if (u->thread_count)
+        u->advance = ERIKA_ADVANCE_BODY;
+    else if (u->thread_next)
+        append_page(s, u->thread_next);
+    else
+        finished_thread(s);
+}
+
 int erika_board_result(Session *s, MmmJob job, const OperationResult *result,
                        SessionResultView view) {
     ErikaUi *u = erika_state(s);
     const OperationPage *page = view.page;
-    if (u->reading == ERIKA_READING_NONE &&
-        (job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN))
+    int reading_result = job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN;
+    if (u->reading == ERIKA_READING_NONE && reading_result)
         return 1;
     if (job == JOB_ERIKA_SCAN_INDEX && view.status != SESSION_RESULT_OK) {
-        u->scan_at++;
-        u->scan_index_next = 0;
-        scan_continue(s);
+        resume_scan(s, 0);
         return 1;
     }
     if (view.status != SESSION_RESULT_OK) {
-        if (job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN ||
-            job == JOB_ERIKA_SCAN_BOARDS)
+        if (reading_result || job == JOB_ERIKA_SCAN_BOARDS)
             erika_stop(s);
         return 0;
     }
     switch (job) {
     case JOB_ERIKA_SETTINGS:
         if (result->service_action == ERIKA_SCAN_LOAD && page &&
-            page->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            const MmmScanList *list = &page->data.mmm_scanlist;
-            if (u->scan_setting) {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ORDER, NULL);
-                if (!list->custom)
-                    session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ALL, NULL);
-                for (unsigned i = 0; i < list->count; i++) {
-                    const DisplayListRow row = {.id = list->rows[i].board,
-                                                .title = list->rows[i].title};
-                    session_display_wrapped_menu(s, DISPLAY_ERIKA_SCAN_ROW,
-                                                 &(DisplayMenuView){.row = &row});
-                }
-            } else {
-                u->scan_at = u->scan_index_next = 0;
-                u->scan_count = list->count;
-                u->scan_catalog_next = list->custom ? 0 : UINT32_MAX;
-                for (unsigned i = 0; i < list->count; i++)
-                    u->scan_boards[i] = list->rows[i].board;
-                scan_continue(s);
-            }
-        } else if (result->service_action == ERIKA_SCAN_SAVE)
+            page->kind == OPERATION_PAGE_MMM_SCANLIST)
+            scan_settings(s, &page->data.mmm_scanlist);
+        else if (result->service_action == ERIKA_SCAN_SAVE)
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_SAVED, NULL);
         else
             return 0;
         break;
     case JOB_ERIKA_SCAN_BOARDS:
-        if (!page || page->kind != OPERATION_PAGE_BOARDS)
-            break;
-        u->scan_count = u->scan_at = u->scan_index_next = 0;
-        u->scan_catalog_next = page->data.boards.next;
-        for (unsigned i = 0; i < page->data.boards.count; i++)
-            if (page->data.boards.rows[i].unread_known && page->data.boards.rows[i].unread)
-                u->scan_boards[u->scan_count++] = page->data.boards.rows[i].id;
-        scan_continue(s);
+        if (page && page->kind == OPERATION_PAGE_BOARDS)
+            scan_catalog(s, &page->data.boards);
         break;
     case JOB_ERIKA_SCAN_INDEX:
-        if (!page || page->kind != OPERATION_PAGE_NOTES)
-            break;
-        if (page->data.notes.count) {
-            uint32_t id = page->data.notes.rows[0].summary.id;
-            u->scan_index_next = (page->data.notes.count > 1 || page->data.notes.next) ? id + 1 : 0;
-            read_thread(s, u->scan_boards[u->scan_at], id, 0, ERIKA_READING_SCAN);
-        } else {
-            u->scan_index_next = page->data.notes.next;
-            if (!u->scan_index_next)
-                u->scan_at++;
-            scan_continue(s);
-        }
+        if (page && page->kind == OPERATION_PAGE_NOTES)
+            scan_notes(s, &page->data.notes);
         break;
     case JOB_ERIKA_INDEX:
         if (page && page->kind == OPERATION_PAGE_NOTES)
             render_index(s, &page->data.notes);
         break;
     case JOB_ERIKA_APPEND_PAGE:
-        if (!page || page->kind != OPERATION_PAGE_ARTICLES)
-            break;
-        u->thread_at = 0;
-        u->thread_count = page->data.articles.count;
-        u->thread_next = page->data.articles.next;
-        for (unsigned i = 0; i < u->thread_count; i++)
-            u->thread_rows[i] = page->data.articles.rows[i].id;
-        if (u->thread_count)
-            u->advance = ERIKA_ADVANCE_BODY;
-        else if (u->thread_next)
-            append_page(s, u->thread_next);
-        else
-            finished_thread(s);
+        if (page && page->kind == OPERATION_PAGE_ARTICLES)
+            receive_append_page(s, &page->data.articles);
         break;
     case JOB_ERIKA_BODY:
         if (view.content && view.content->state == ARTICLE_VISIBLE &&
