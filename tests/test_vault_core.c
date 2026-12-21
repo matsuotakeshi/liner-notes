@@ -224,6 +224,56 @@ static void category_pages(const char *root, const char *source, const Principal
     puts("PASS: vault category counts, first visible file, board permissions and page cursor");
 }
 
+static void file_attributes(const char *root, const char *source, const Principal *manager,
+                            const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    Principal owner = *reader;
+    owner.capabilities |= CAP_VAULT_UPLOAD;
+    Principal admin = *manager;
+    admin.capabilities = CAP_VAULT_MANAGE;
+    assert(vault_board_set(v, manager, "Props", "all", "all") == VAULT_OK);
+    VaultEntry file;
+    assert(vault_import_in(v, manager, source, "old", "start", "Props", &file) == VAULT_OK);
+    uint32_t id = file.id;
+    assert(vault_description(v, &owner, id, "other") == VAULT_DENIED);
+    assert(vault_ascii(v, &owner, id, 1) == VAULT_DENIED);
+    assert(vault_owner(v, &admin, id, owner.subject) == VAULT_DENIED);
+    assert(vault_owner(v, manager, id, owner.subject) == VAULT_OK);
+    assert(vault_rename(v, &owner, id, "other") == VAULT_DENIED);
+    assert(vault_owner(v, &owner, id, manager->subject) == VAULT_DENIED);
+    assert(vault_description(v, reader, id, "start") == VAULT_DENIED);
+    assert(vault_description(v, &owner, id, "changed") == VAULT_OK);
+    assert(vault_ascii(v, reader, id, 1) == VAULT_OK);
+    assert(vault_board_set(v, manager, "Props", "all", "none") == VAULT_OK);
+    assert(vault_description(v, &owner, id, "changed") == VAULT_DENIED);
+    assert(vault_ascii(v, reader, id, 0) == VAULT_DENIED);
+    assert(vault_hide(v, manager, id) == VAULT_OK);
+    assert(vault_description(v, &admin, id, "") == VAULT_OK);
+    assert(vault_rename(v, manager, id, "new") == VAULT_OK);
+    assert(vault_restore(v, manager, id) == VAULT_OK);
+    unsigned remaining = 0;
+    vault_set_guard(v, budget, &remaining);
+    /* Repeating a description needs no write. Repeating ASCII still records an event. */
+    assert(vault_description(v, manager, id, "") == VAULT_OK);
+    assert(vault_description(v, manager, id, "later") == VAULT_DENIED);
+    assert(vault_ascii(v, manager, id, 1) == VAULT_DENIED);
+    vault_close(v);
+    assert(vault_open(root, &v) == VAULT_OK);
+    assert(vault_info(v, reader, id, &file) == VAULT_OK);
+    assert(!strcmp(file.name, "new") && file.ascii && !*file.description);
+    assert(!strcmp(file.publisher, owner.subject));
+    assert(vault_description(v, manager, 2, "deleted") == VAULT_NOT_FOUND);
+    assert(vault_rename(v, manager, 2, "deleted") == VAULT_NOT_FOUND);
+    assert(vault_rename(v, manager, id + 1, "unknown") == VAULT_NOT_FOUND);
+    assert(vault_rename(v, manager, id, "a/b") == VAULT_INVALID);
+    assert(vault_description(v, manager, id, NULL) == VAULT_INVALID);
+    assert(vault_description(v, reader, 0, NULL) == VAULT_DENIED);
+    assert(vault_ascii(v, NULL, 0, 2) == VAULT_INVALID);
+    vault_close(v);
+    puts("PASS: vault file attributes, owner and manager rights, no-op and failed write on reopen");
+}
+
 static void interrupted_guide(const char *root, const Principal *manager) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
@@ -295,6 +345,7 @@ int main(int argc, char **argv) {
     partial_operations(argv[1], v, &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
+    file_attributes(argv[1], argv[2], &foreign, &reader);
     interrupted_guide(argv[1], &foreign);
     puts(
         "PASS: standalone vault uses namespaced principals and capabilities without BBS/account/UI linkage");
