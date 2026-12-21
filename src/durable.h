@@ -69,6 +69,27 @@ static inline void dj_close(Durable *j) {
         DJ_CLOSE(j->fd);
     j->fd = -1;
 }
+#ifndef _WIN32
+static inline int dj_sync_parent(const char *path) {
+    char directory[4096];
+    if (strlen(path) >= sizeof(directory))
+        return 0;
+    strcpy(directory, path);
+    char *slash = strrchr(directory, '/');
+    if (!slash)
+        strcpy(directory, ".");
+    else if (slash == directory)
+        slash[1] = 0;
+    else
+        *slash = 0;
+    int dir = open(directory, O_RDONLY);
+    if (dir < 0)
+        return 0;
+    int error = storage_sync(dir);
+    storage_close(dir);
+    return !error;
+}
+#endif
 static inline int dj_open(Durable *j, const char *path, const char magic[8],
                           int (*apply)(void *, const DurableRow *), void *ctx) {
     j->fd = DJ_OPEN(path);
@@ -90,24 +111,7 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
     lock.l_whence = SEEK_SET;
     if (storage_lock(j->fd, &lock))
         goto fail;
-    char dir[4096];
-    if (strlen(path) >= sizeof(dir))
-        goto fail;
-    strcpy(dir, path);
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else
-        strcpy(dir, ".");
-    int d = open(dir, O_RDONLY);
-    if (d < 0)
-        goto fail;
-    int e = storage_sync(d);
-    storage_close(d);
-    if (e)
+    if (!dj_sync_parent(path))
         goto fail;
 #endif
     unsigned char row[DJ_ROW] = {0};
@@ -168,27 +172,6 @@ static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t act
     return dj_encode(row, kind, sequence, actor, target, at, text, n) &&
            dj_io(fd, row, DJ_ROW, 1) == DJ_ROW;
 }
-#ifndef _WIN32
-static inline int dj_sync_parent(const char *path) {
-    char directory[4096];
-    if (strlen(path) >= sizeof(directory))
-        return 0;
-    strcpy(directory, path);
-    char *slash = strrchr(directory, '/');
-    if (!slash)
-        strcpy(directory, ".");
-    else if (slash == directory)
-        slash[1] = 0;
-    else
-        *slash = 0;
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0)
-        return 0;
-    int error = storage_sync(dir);
-    storage_close(dir);
-    return !error;
-}
-#endif
 static inline int dj_append(Durable *j, DurableRow *item) {
     size_t n = strlen(item->text);
     if (j->fd < 0 || j->broken || j->sequence == UINT32_MAX || n > DJ_TEXT)
