@@ -17,7 +17,18 @@ enum { BOARD_BINARY_VAULT, BOARD_BINARY_MAIL, BOARD_BINARY_PERSONAL };
 #define BOARD_NOTE_VIEW '\x1c'
 #define BOARD_CONFERENCE '\x1b'
 #define BOARD_SAVE_CHARSET '\x15'
-#define BOARD_PREF_SAVE_THEME 6
+#define BOARD_PREFERENCES 'V'
+/* Legacy preference selectors in OperationRequest.number. The action field
+ * remains independent, including for Web updates. */
+enum {
+    BOARD_PREF_QUERY = 0,
+    BOARD_PREF_SAVE = 1,
+    BOARD_PREF_LOAD = 2,
+    BOARD_PREF_UI_QUERY = 3,
+    BOARD_PREF_UI_SAVE = 4,
+    BOARD_PREF_LANGUAGE_SAVE = 5,
+    BOARD_PREF_SAVE_THEME = 6
+};
 #define BOARD_TITLE 80
 #include "content_limits.h"
 #include "mail_attachments.h"

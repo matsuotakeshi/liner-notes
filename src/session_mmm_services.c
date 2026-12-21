@@ -11,6 +11,7 @@
 #include "member_fields.h"
 #include "chat.h"
 #include "batch_protocol.h"
+#include "preference_protocol.h"
 #include "runtime_limits.h"
 #include "zmodem_host.h"
 #include "date_filter.h"
@@ -361,9 +362,9 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
             return 0;
         session_dimensions(s, cols, rows);
     } else if (!strcmp(name, "load"))
-        mmm_simple_operation(s, 'V', 0, 2, JOB_PREF);
+        mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
     else if (!strcmp(name, "save")) {
-        OperationRequest *q = mmm_request(s, 'V');
+        OperationRequest *q = mmm_request(s, BOARD_PREFERENCES);
         if (q) {
             const PreferenceRecord record = {.language = m->language == LANGUAGE_EN,
                                              .pager = m->pager,
@@ -371,8 +372,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
                                              .columns = s->connection.columns,
                                              .rows = s->connection.rows,
                                              .aux = m->ui_aux};
-            q->number = 1;
-            session_core_encode_preferences(q, &record);
+            q->number = BOARD_PREF_SAVE;
+            preference_encode_fields(q, &record);
             mmm_submit(s, q, JOB_PREF);
         }
     } else if (!strcmp(name, "profile"))

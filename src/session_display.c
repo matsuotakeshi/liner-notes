@@ -106,7 +106,7 @@ int session_display_theme_command(Session *s, const char *value) {
             return 1;
         }
         BoardRequest request = {0};
-        request.op = 'V';
+        request.op = BOARD_PREFERENCES;
         request.number = BOARD_PREF_SAVE_THEME;
         request.display_theme = reset ? DISPLAY_THEME_UNSET : s->connection.display_theme;
         if (session_submit(s, &request) != SESSION_OPERATION_ACCEPTED)
@@ -172,8 +172,8 @@ int session_display_language_save(Session *s, const char *arg, Language legacy) 
         return 1;
     }
     BoardRequest request = {0};
-    request.op = 'V';
-    request.number = 5;
+    request.op = BOARD_PREFERENCES;
+    request.number = BOARD_PREF_LANGUAGE_SAVE;
     snprintf(request.title, sizeof(request.title), "%s", session_display_language(s, legacy));
     if (session_submit(s, &request) != SESSION_OPERATION_ACCEPTED)
         session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);

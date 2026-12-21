@@ -228,7 +228,8 @@ void board_dispatch_request(const BoardRequest *q, BoardResult *r) {
     r->zcontrol = q->zcontrol;
     r->saved_charset = CHARSET_UNSET;
     r->feedback.charset_reply = q->op == BOARD_SAVE_CHARSET;
-    r->feedback.display_theme_reply = q->op == 'V' && q->number == BOARD_PREF_SAVE_THEME;
+    r->feedback.display_theme_reply =
+        q->op == BOARD_PREFERENCES && q->number == BOARD_PREF_SAVE_THEME;
     policy_context(q->board_grants);
     /* Reply routing is required even when storage or session validation fails. */
     if (!request_available(q, r)) {

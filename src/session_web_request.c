@@ -354,7 +354,7 @@ static int fixed_request(OperationRequest *q, const char *kind, uint32_t id) {
         {"mail_draft", 0, 'm', 'O'},
         {"mail_next", 0, 'm', 'N'},
         {"connections", 0, '!', 'L'},
-        {"preferences", 0, 'V', 0},
+        {"preferences", 0, BOARD_PREFERENCES, 0},
         {"upload_status", 1, '^', 'S'},
         {"mail_upload", 1, BOARD_MAIL_TRANSFER, 'S'},
         {"file_detail", 1, 'Y', VAULT_CMD_INFO},

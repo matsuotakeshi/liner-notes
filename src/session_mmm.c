@@ -867,7 +867,7 @@ static void open_mail(Session *s) {
 void mmm_ui_open_setup(Session *s) {
     mmm_state(s)->screen = TERM_SCREEN;
     mmm_menu(s, 1);
-    mmm_simple_operation(s, 'V', 0, 2, JOB_PREF);
+    mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
 }
 
 static void command(Session *s, char *text);

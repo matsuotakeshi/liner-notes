@@ -341,8 +341,9 @@ void session_impl_selection_reset(Session *s) {
 }
 
 void session_rtbbs_prepare_request(Session *s, OperationRequest *q) {
-    if (q->op == 'V')
+    if (q->op == BOARD_PREFERENCES) {
         session_impl_preferences_request(s, q);
+    }
     if (q != &rtbbs(s)->reading.scan)
         q->board = s->core.board;
     if (q->op == 'Z' && q->until && rtbbs(s)->reading.check.active == 1)

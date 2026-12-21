@@ -1,4 +1,5 @@
 #include "session_core.h"
+#include "preference_protocol.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,15 +30,50 @@ static void preference_fields(BoardRequest *q) {
                                        .columns = 107,
                                        .rows = 33,
                                        .aux = 5};
-            session_core_encode_preferences(q, &record);
+            preference_encode_fields(q, &record);
             assert(q->op == 'V' && q->number == 1 && q->user == 7 && q->user_epoch == 11);
             assert(q->cursor == (uint32_t)language && !strcmp(q->title, pager ? "1" : "0"));
             assert(q->scope == 1 && q->audit_article == 107 && q->audit_actor == 33);
             assert(q->ui_aux == 5);
+            MemberPreferences out = {.present = 1, .language = -1, .pager = -1};
+            assert(preference_decode_fields(q, &out));
+            assert(!out.present && out.language == language && out.pager == pager);
+            assert(out.editor == 1 && out.columns == 107 && out.rows == 33 && out.aux == 5);
         }
     }
     memset(q, 0, sizeof(*q));
     puts("PASS: all four language and pager combinations retain independent request fields");
+}
+
+static void preference_payload_bounds(BoardRequest *q) {
+    assert(BOARD_PREFERENCES == 'V' && BOARD_PREF_QUERY == 0 && BOARD_PREF_SAVE == 1);
+    assert(BOARD_PREF_LOAD == 2 && BOARD_PREF_UI_QUERY == 3 && BOARD_PREF_UI_SAVE == 4);
+    assert(BOARD_PREF_LANGUAGE_SAVE == 5 && BOARD_PREF_SAVE_THEME == 6);
+    const uint32_t cursors[] = {0, 1, 2, UINT32_C(2147483648), UINT32_MAX};
+    q->op = BOARD_PREFERENCES;
+    q->number = BOARD_PREF_SAVE;
+    unsigned accepted = 0;
+    for (size_t i = 0; i < sizeof(cursors) / sizeof(*cursors); i++) {
+        q->cursor = cursors[i];
+        for (unsigned byte = 0; byte <= 255; byte++) {
+            for (int extra = 0; extra < 2; extra++) {
+                q->title[0] = (char)byte;
+                q->title[1] = extra ? '0' : 0;
+                MemberPreferences out = {.present = 1, .language = 2, .pager = 3};
+                if (i < 2 && (byte == '0' || byte == '1') && !extra) {
+                    assert(preference_decode_fields(q, &out));
+                    assert(!out.present && out.language == (int)i && out.pager == (int)byte - '0');
+                    accepted++;
+                } else {
+                    assert(!preference_decode_fields(q, &out));
+                    assert(out.present && out.language == 2 && out.pager == 3);
+                }
+            }
+        }
+    }
+    assert(accepted == 4);
+    memset(q, 0, sizeof(*q));
+    puts("PASS: preference selectors and exact language/pager payload bounds");
 }
 
 int main(void) {
@@ -45,6 +81,7 @@ int main(void) {
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
     preference_fields(q);
+    preference_payload_bounds(q);
     SessionCore s = {
         .id = 91, .slot = 2, .active = 1, .user = 7, .user_epoch = 11, .board = 3, .now = 1000};
     s.board_grants[3] = 5;

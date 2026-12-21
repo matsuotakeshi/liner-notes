@@ -6,6 +6,7 @@
 #include "article_core.h"
 #include "member_core.h"
 #include "member_fields.h"
+#include "preference_protocol.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -287,17 +288,6 @@ int board_member_service(const BoardRequest *q, BoardResult *r) {
     return 1;
 }
 
-/* Legacy V request numbers. Theme replies also need the routing flag set
- * before dispatch, including when storage or session checks fail. */
-enum {
-    PREF_QUERY = 0,
-    PREF_SAVE = 1,
-    PREF_LOAD = 2,
-    PREF_UI_QUERY = 3,
-    PREF_UI_SAVE = 4,
-    PREF_LANGUAGE_SAVE = 5
-};
-
 static void save_charset(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
@@ -352,23 +342,18 @@ static MemberOutcome terminal_preferences(const MemberActor *actor, const BoardR
         return MEMBER_CORE_LOGIN_REQUIRED;
     }
     switch (q->number) {
-    case PREF_QUERY:
-    case PREF_LOAD:
+    case BOARD_PREF_QUERY:
+    case BOARD_PREF_LOAD:
         return member_core_preferences(actor, out);
-    case PREF_SAVE:
+    case BOARD_PREF_SAVE:
         break;
     default:
         return MEMBER_CORE_PREFERENCES;
     }
-    if (q->cursor > 1 || (q->title[0] != '0' && q->title[0] != '1') || q->title[1]) {
+    MemberPreferences input;
+    if (!preference_decode_fields(q, &input)) {
         return MEMBER_CORE_PREFERENCES;
     }
-    MemberPreferences input = {.language = (int)q->cursor,
-                               .pager = q->title[0] - '0',
-                               .editor = q->scope,
-                               .columns = q->audit_article,
-                               .rows = q->audit_actor,
-                               .aux = q->ui_aux};
     return member_core_save_preferences(actor, &input, out);
 }
 
@@ -398,7 +383,7 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
         return;
     }
     const char *status = "STORED";
-    if (q->number == PREF_LOAD) {
+    if (q->number == BOARD_PREF_LOAD) {
         MemberMenuMode mode;
         result = member_core_menu_get(actor, &mode);
         if (board_member_failed(result, r)) {
@@ -406,10 +391,10 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
         }
         apply_preferences(&preferences, mode, r);
         status = "LOADED";
-    } else if (q->number == PREF_SAVE) {
+    } else if (q->number == BOARD_PREF_SAVE) {
         status = "SAVED";
     }
-    r->feedback.preferences_saved = q->number == PREF_SAVE;
+    r->feedback.preferences_saved = q->number == BOARD_PREF_SAVE;
     snprintf(r->text, sizeof(r->text), "PREFS %s %s %s\r\n", status,
              preferences.language ? "en" : "ja", preferences.pager ? "ON" : "OFF");
 }
@@ -421,13 +406,13 @@ static void execute_preferences(const BoardRequest *q, BoardResult *r) {
         return;
     }
     switch (q->number) {
-    case PREF_UI_QUERY:
+    case BOARD_PREF_UI_QUERY:
         ui_preference(&actor, NULL, r);
         break;
-    case PREF_UI_SAVE:
+    case BOARD_PREF_UI_SAVE:
         ui_preference(&actor, q->title, r);
         break;
-    case PREF_LANGUAGE_SAVE:
+    case BOARD_PREF_LANGUAGE_SAVE:
         save_language(&actor, q->title, r);
         break;
     default:
@@ -507,7 +492,7 @@ int board_member_execute(const BoardRequest *q, BoardResult *r) {
     case BOARD_SAVE_CHARSET:
         save_charset(q, r);
         break;
-    case 'V':
+    case BOARD_PREFERENCES:
         execute_preferences(q, r);
         break;
     case '~':

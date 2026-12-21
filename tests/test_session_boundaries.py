@@ -419,6 +419,21 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
         )
 
+    def test_preference_mapping_is_shared(self):
+        if not (SRC / 'preference_protocol.h').exists():  # The baseline predates the split.
+            return
+        for name in ('session_settings.c', 'session_mmm_services.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('preference_encode_fields (', body, name)
+        worker = tokens((SRC / 'board_member.c').read_text(encoding='utf-8'))
+        self.assertIn('preference_decode_fields (', worker)
+        protocol = SRC / 'preference_protocol.h'
+        self.assertTrue(
+            set(reachable(protocol)).isdisjoint(
+                {'members.h', 'member_settings_repository.h', 'session_internal.h', 'ui.h'}
+            )
+        )
+
     def test_login_display_policy_stays_in_member_core(self):
         source = SRC / 'board_authentication.c'
         if not source.exists():  # The baseline predates the split.

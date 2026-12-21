@@ -229,7 +229,7 @@ static const WebAction actions[] = {
     {"profile.handle", 'Z', 8, 0, 0, BOARD_TITLE},
     {"admin.application_set", '}', 'a', 0, 0, 320},
     {"settings.buffer_clear", ')', 'C', 1, 0, 0},
-    {"settings.save", 'V', 1, 0, 0, 0},
+    {"settings.save", BOARD_PREFERENCES, 1, 0, 0, 0},
 };
 
 /** Pack a previously bounded path and value using the worker's path|value format. */
@@ -291,8 +291,8 @@ static int profile_action(OperationRequest *q, uint32_t id) {
 
 /** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
 static int action_target_valid(const OperationRequest *q, uint32_t id, uint32_t arg) {
-    if (q->op == 'V' || (q->op == ')' && q->action == 'C') || (q->op == 'Z' && q->action == 8) ||
-        (q->op == 'm' && q->action == 'U')) {
+    if (q->op == BOARD_PREFERENCES || (q->op == ')' && q->action == 'C') ||
+        (q->op == 'Z' && q->action == 8) || (q->op == 'm' && q->action == 'U')) {
         return !id;
     }
     int revision = q->op == 'X' || (q->op == 'm' && q->action == 'C');
@@ -747,8 +747,8 @@ static UpdateResult settings_update(OperationRequest *q, WebUpdate *u) {
         if (*q->body) {
             return UPDATE_INVALID;
         }
-        q->op = 'V';
-        q->number = 2;
+        q->op = BOARD_PREFERENCES;
+        q->number = BOARD_PREF_LOAD;
         return UPDATE_SUBMIT;
     }
     int mode = !strcmp(q->body, "BEGINNER")   ? 0
@@ -832,7 +832,7 @@ static const char *submit_update(Session *s, OperationRequest *q, const WebUpdat
         return "ERR no board\r\n";
     }
     if (!strcmp(u->kind, "settings.save")) {
-        q->number = 1;
+        q->number = BOARD_PREF_SAVE;
         session_impl_preferences_request(s, q);
     }
     SessionOperationStatus status = session_submit(s, q);

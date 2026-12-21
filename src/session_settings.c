@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "editor_core.h"
 #include "batch_protocol.h"
+#include "preference_protocol.h"
 #include "list_navigation_protocol.h"
 #include "traversal_protocol.h"
 #include "editor_commands.h"
@@ -27,8 +28,10 @@ int session_impl_preference_command(Session *s, char *line) {
             return 1;
         }
         BoardRequest q = {0};
-        q.op = 'V';
-        q.number = !strcmp(line, "PREFS SAVE") ? 1 : !strcmp(line, "PREFS LOAD") ? 2 : 0;
+        q.op = BOARD_PREFERENCES;
+        q.number = !strcmp(line, "PREFS SAVE")   ? BOARD_PREF_SAVE
+                   : !strcmp(line, "PREFS LOAD") ? BOARD_PREF_LOAD
+                                                 : BOARD_PREF_QUERY;
         session_impl_submit(s, &q);
         return 1;
     }
@@ -112,7 +115,7 @@ PreferenceValues session_impl_session_preferences(const Session *s) {
 void session_impl_preferences_request(const Session *s, BoardRequest *q) {
     PreferenceValues values = session_impl_session_preferences(s);
     PreferenceRecord record = preference_pack(&values);
-    session_core_encode_preferences(q, &record);
+    preference_encode_fields(q, &record);
 }
 
 int session_rtbbs_disconnect_preferences(const Session *s, BoardRequest *out) {
@@ -123,8 +126,8 @@ int session_rtbbs_disconnect_preferences(const Session *s, BoardRequest *out) {
                                       &values))
         return 0;
     if (out) {
-        out->op = 'V';
-        out->number = 1;
+        out->op = BOARD_PREFERENCES;
+        out->number = BOARD_PREF_SAVE;
         out->user = s->core.user;
         out->user_epoch = s->core.user_epoch;
         session_impl_preferences_request(s, out);

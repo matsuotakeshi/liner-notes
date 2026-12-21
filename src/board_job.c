@@ -50,7 +50,7 @@ static void record_job_access(const BoardRequest *q, BoardResult *r) {
 static void complete_job_identity(const BoardRequest *q, BoardResult *r) {
     uint32_t who = r->auth > 0 ? (uint32_t)r->auth : q->user;
     r->member_level = members_level(who);
-    if (r->preferences && q->op != 'V') {
+    if (r->preferences && q->op != BOARD_PREFERENCES) {
         members_ui_preferences(who, &r->editor_preference, &r->columns, &r->rows, &r->ui_aux);
     }
     uint32_t board = q->role_board;

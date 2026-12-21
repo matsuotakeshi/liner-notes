@@ -762,7 +762,7 @@ test-session-core: tests/test_session_core.c src/session_core.c src/session_core
 check: test-session-core
 
 # Shared data contracts are independent of the worker lifecycle.
-runtime test-adapters test-session-core: src/operation.h src/operation_pages.h
+runtime test-adapters test-session-core: src/operation.h src/operation_pages.h src/preference_core.h src/preference_protocol.h
 runtime test-adapters: src/session_wwiv.h src/wwiv_input.h src/wwiv_core.h src/vs_core.h src/session_vs.h src/vs_input.h src/net_cock_core.h src/board_subscriptions.h src/session_net_cock.h src/net_cock_input.h src/wani_core.h src/session_wani_bbs.h src/wani_bbs_input.h src/session_big_model.h src/big_model_input.h src/session_mmm_internal.h src/mmm_notes.h src/mmm_notes_repository.h src/conference_core.h
 
 runtime test-adapters: src/session_ui.h src/session_state.h src/session_io.h

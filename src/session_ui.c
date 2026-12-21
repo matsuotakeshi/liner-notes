@@ -644,8 +644,8 @@ int session_ui_save_choice(Session *s, const char *name) {
     OperationRequest *q = calloc(1, sizeof(*q));
     if (!q)
         return 0;
-    q->op = 'V';
-    q->number = 4;
+    q->op = BOARD_PREFERENCES;
+    q->number = BOARD_PREF_UI_SAVE;
     strcpy(q->title, name);
     SessionOperationStatus status = session_submit(s, q);
     free(q);
