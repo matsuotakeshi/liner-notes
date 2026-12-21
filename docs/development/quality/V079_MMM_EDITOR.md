@@ -49,3 +49,12 @@ Gitleaks 8.30.1で再現した。`ab8bcece` の `tests/test_wwiv_input.c` 25行�
 前の2行でローカルに定義した入力から導ける値で、認証情報を含まない。
 当該コミット・ファイル・規則・行の組だけを `ci/history-scan-reviewed.txt` に記録した。
 後続コミットで同じファイルに追加される行は引き続き検査する。
+
+## 表示資源の参照元
+
+`69d57ce8` の [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/50888511400/job/157078564212)
+と [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/50888511492/job/157078484643)
+は共に `display_menu_inventory.py --check` で停止した。編集画面を独立させた後の参照元が
+一覧に反映されていなかった。手元でも同じ差分を確認し、標準の生成手順で一覧を更新した。
+変更は12行の参照元欄のみで、画面ID、リソース名、日英の各UIの適用範囲に差はない。
+更新後に同じ検査を通過した。履歴検査も検出試験を通過し、手元の履歴で未分類0件を確認した。
