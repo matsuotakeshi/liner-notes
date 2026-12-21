@@ -386,80 +386,65 @@ static int render_plain_notice(const Session *s, Language language, DisplayScree
     return render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity);
 }
 
+static DisplayScreen rtbbs_reply_screen(MessageId message, const UiReplyData *data) {
+    switch (message) {
+    case MSG_SELECT_BOARD:
+        return DISPLAY_RT_SELECT_BOARD_TEXT;
+    case MSG_MEMBER_SELECT:
+        return DISPLAY_RT_MEMBER_SELECT_TEXT;
+    case MSG_AUDIT_SELECT:
+        return DISPLAY_RT_AUDIT_SELECT_TEXT;
+    case MSG_FILE_SELECT:
+        return DISPLAY_RT_FILE_SELECT_TEXT;
+    case MSG_READ_ARTICLE:
+        return DISPLAY_RT_READ_ARTICLE_TEXT;
+    case MSG_EDIT:
+        return DISPLAY_RT_EDIT_TEXT;
+    case MSG_DRAFT_HINT:
+        return DISPLAY_RT_DRAFT_HINT_TEXT;
+    case MSG_ROLE_ADMIN:
+        return DISPLAY_RT_ROLE_ADMIN_TEXT;
+    case MSG_AUDIT_NAV:
+        return DISPLAY_RT_AUDIT_NAV_TEXT;
+    case MSG_DRAFT_TITLE:
+        return DISPLAY_RT_DRAFT_TITLE_TEXT;
+    case MSG_LOGGED_IN:
+        return DISPLAY_RT_LOGGED_IN_TEXT;
+    case MSG_BOARD_SELECTED:
+        return DISPLAY_RT_BOARD_SELECTED_TEXT;
+    case MSG_REPORT_NEXT:
+        return DISPLAY_RT_REPORT_NEXT_TEXT;
+    case MSG_NEXT_PAGE:
+        return DISPLAY_RT_NEXT_PAGE_TEXT;
+    case MSG_WITHDRAW_CONFIRM:
+        return DISPLAY_RT_WITHDRAW_CONFIRM_TEXT;
+    case MSG_ARTICLE:
+        return data->footer ? DISPLAY_RT_ARTICLE_END_TEXT : DISPLAY_RT_ARTICLE_TEXT;
+    case MSG_NOTE_ROW:
+        return DISPLAY_RT_NOTE_ROW_TEXT;
+    case MSG_PREVIEW:
+        return data->footer ? DISPLAY_RT_PREVIEW_END_TEXT : DISPLAY_RT_PREVIEW_TEXT;
+#define DISPLAY_GUIDE(name)
+#define RT_ERROR(id)                                                                               \
+    case MSG_##id:                                                                                 \
+        return DISPLAY_GUIDE_RT_##id;
+#define RT_RESULT(id)                                                                              \
+    case MSG_##id:                                                                                 \
+        return DISPLAY_GUIDE_RT_RESULT_##id;
+#include "display_guides.def"
+#undef DISPLAY_GUIDE
+    default:
+        return DISPLAY_SCREEN_COUNT;
+    }
+}
+
 /* These complete replies can arrive during an editor or login exchange. Give
  * templates only the formatted result fields and the selected locale. */
 int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyData *data,
                                 char *text, size_t capacity) {
-    DisplayScreen screen;
-    switch (message) {
-    case MSG_SELECT_BOARD:
-        screen = DISPLAY_RT_SELECT_BOARD_TEXT;
-        break;
-    case MSG_MEMBER_SELECT:
-        screen = DISPLAY_RT_MEMBER_SELECT_TEXT;
-        break;
-    case MSG_AUDIT_SELECT:
-        screen = DISPLAY_RT_AUDIT_SELECT_TEXT;
-        break;
-    case MSG_FILE_SELECT:
-        screen = DISPLAY_RT_FILE_SELECT_TEXT;
-        break;
-    case MSG_READ_ARTICLE:
-        screen = DISPLAY_RT_READ_ARTICLE_TEXT;
-        break;
-    case MSG_EDIT:
-        screen = DISPLAY_RT_EDIT_TEXT;
-        break;
-    case MSG_DRAFT_HINT:
-        screen = DISPLAY_RT_DRAFT_HINT_TEXT;
-        break;
-    case MSG_ROLE_ADMIN:
-        screen = DISPLAY_RT_ROLE_ADMIN_TEXT;
-        break;
-    case MSG_AUDIT_NAV:
-        screen = DISPLAY_RT_AUDIT_NAV_TEXT;
-        break;
-    case MSG_DRAFT_TITLE:
-        screen = DISPLAY_RT_DRAFT_TITLE_TEXT;
-        break;
-    case MSG_LOGGED_IN:
-        screen = DISPLAY_RT_LOGGED_IN_TEXT;
-        break;
-    case MSG_BOARD_SELECTED:
-        screen = DISPLAY_RT_BOARD_SELECTED_TEXT;
-        break;
-    case MSG_REPORT_NEXT:
-        screen = DISPLAY_RT_REPORT_NEXT_TEXT;
-        break;
-    case MSG_NEXT_PAGE:
-        screen = DISPLAY_RT_NEXT_PAGE_TEXT;
-        break;
-    case MSG_WITHDRAW_CONFIRM:
-        screen = DISPLAY_RT_WITHDRAW_CONFIRM_TEXT;
-        break;
-    case MSG_ARTICLE:
-        screen = data->footer ? DISPLAY_RT_ARTICLE_END_TEXT : DISPLAY_RT_ARTICLE_TEXT;
-        break;
-    case MSG_NOTE_ROW:
-        screen = DISPLAY_RT_NOTE_ROW_TEXT;
-        break;
-    case MSG_PREVIEW:
-        screen = data->footer ? DISPLAY_RT_PREVIEW_END_TEXT : DISPLAY_RT_PREVIEW_TEXT;
-        break;
-#define DISPLAY_GUIDE(name)
-#define RT_ERROR(id)                                                                               \
-    case MSG_##id:                                                                                 \
-        screen = DISPLAY_GUIDE_RT_##id;                                                            \
-        break;
-#define RT_RESULT(id)                                                                              \
-    case MSG_##id:                                                                                 \
-        screen = DISPLAY_GUIDE_RT_RESULT_##id;                                                     \
-        break;
-#include "display_guides.def"
-#undef DISPLAY_GUIDE
-    default:
+    DisplayScreen screen = rtbbs_reply_screen(message, data);
+    if (screen == DISPLAY_SCREEN_COUNT)
         return 0;
-    }
     const Session *s = context;
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     const DisplayListRow row = {.id = data->item,
