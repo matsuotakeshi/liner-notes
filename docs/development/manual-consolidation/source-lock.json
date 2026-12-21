@@ -394,7 +394,7 @@
   "tests/test_conference_core.c": "a36773fae50e0b5efcf59ae641224149a73685fcd42bf98d4f87d09dcddfd1fd",
   "scripts/zmodem_connector.py": "36a2beb6caba64426dbaa6fe03c65593f1a2fb01d2ba6daf5b2a1458e86c3605",
   "scripts/zmodem_host.py": "b73320918c84d459c9d7c850fb35f7ddad73f29274ac2b3ade828d9b667de0c1",
-  "src/zmodem_host.c": "69e9dc5d2d5baa00586c56c3dce0d32bbfc59d5bb8cf175ba26a4c9e464fd515",
+  "src/zmodem_host.c": "44b82ff8014e338a4a54ca576a6c9896e7bdbdb5f36896b2dab8823b6aaebc7f",
   "src/zmodem_host.h": "c8c14d96fec370a304290e24fa59de730589b7f833d7ab921a6b9cefbc5faed3",
   "src/session_web_update.c": "1836b6888d746001340a279f282e8dd28ec8200f980aaff14602dae01308b709",
   "src/session_web_view.c": "9b423441b0d62b21937c787d72ba7a4a90853ceee2e49de0fcda927a320e9532",
