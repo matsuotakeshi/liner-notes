@@ -13,6 +13,45 @@ static int allow_first_block(void *context) {
     return ++*calls == 1;
 }
 
+/* Metadata errors must precede opening the source or reserving an ID. */
+static void entry_metadata(Vault *v, const Principal *owner, const Principal *admin) {
+    unsigned char hash[32];
+    sha("", hash);
+    VaultEntry entry = {.id = 77};
+    uint32_t id = 77;
+    assert(vault_upload_start(v, admin, UINT32_MAX, NULL, "", "", &id) == VAULT_LIMIT);
+    assert(id == 77);
+    assert(vault_upload_start(v, admin, 0, NULL, "", "", &id) == VAULT_DENIED && !id);
+    assert(vault_import(v, owner, "", "", "", &entry) == VAULT_DENIED);
+    assert(vault_upload_start(v, owner, 0, NULL, "file", "", &id) == VAULT_INVALID && !id);
+
+    char name[102], description[242], category[50];
+    memset(name, 'n', sizeof(name) - 1);
+    memset(description, 'd', sizeof(description) - 1);
+    memset(category, 'c', sizeof(category) - 1);
+    name[101] = description[241] = category[49] = 0;
+    const char *invalid[][3] = {
+        {"", "", ""},           {".", "", ""},       {"..", "", ""},      {"a/b", "", ""},
+        {"a:b", "", ""},        {"a", "\n", ""},     {"a", "", "a/../b"}, {name, "", ""},
+        {"a", description, ""}, {"a", "", category},
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        const char **fields = invalid[i];
+        id = 77;
+        assert(vault_upload_start_in(v, owner, 0, hash, fields[0], fields[1], fields[2], &id) ==
+               VAULT_INVALID);
+        assert(vault_import_in(v, admin, "", fields[0], fields[1], fields[2], &entry) ==
+               VAULT_INVALID);
+        assert(!id && entry.id == 77 && !vault_last_id(v));
+    }
+    name[100] = description[240] = category[48] = 0;
+    assert(vault_upload_start_in(v, owner, 0, hash, name, description, category, &id) == VAULT_OK);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK);
+    assert(!strcmp(entry.name, name) && !strcmp(entry.description, description));
+    assert(!strcmp(entry.category, category) && !strcmp(entry.publisher, owner->subject));
+    assert(vault_hide(v, admin, id) == VAULT_OK);
+}
+
 static void payload_checks(Vault *v, const Principal *owner) {
     unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
     memset(bytes, 0xa5, sizeof(bytes));
@@ -74,6 +113,7 @@ int main(int argc, char **argv) {
     VaultEntry e, rows[8];
     size_t count;
     VaultUpload state;
+    entry_metadata(v, &owner, &admin);
     assert(vault_upload_start(v, &admin, 3, abc, "x", "", &id) == VAULT_DENIED);
     assert(vault_upload_start(v, &owner, 3, abc, "x", "description", &first) == VAULT_OK);
     assert(vault_upload_start(v, &owner, 0, empty, "zero", "", &second) == VAULT_OK);
