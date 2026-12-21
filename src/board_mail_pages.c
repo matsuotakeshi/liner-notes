@@ -111,3 +111,18 @@ void board_reply_mail_item(const BoardRequest *q, BoardResult *r, const MailRead
             "MAIL ITEM %u FROM %s TO %s READ %u REPLY %u\r\nTITLE %s\r\nBODY\r\n%sMAIL END\r\n"),
         m->id, m->from, m->to, (unsigned)m->read, m->parent, m->title, r->draft_body);
 }
+
+void board_reply_mail_batch(BoardResult *r, const MailAttachments *attachments) {
+    _Static_assert(sizeof(r->feedback.ids) >= sizeof(attachments->ids),
+                   "mail batch must fit the transfer queue");
+    _Static_assert(sizeof(r->text) >= sizeof("MAILBATCH\r\n") + MAIL_ATTACH_MAX * 11,
+                   "allow a space and ten digits per attachment ID");
+    r->feedback.mail_batch = 1;
+    r->feedback.count = attachments->count;
+    memcpy(r->feedback.ids, attachments->ids, attachments->count * sizeof(*attachments->ids));
+    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "MAILBATCH");
+    for (unsigned i = 0; i < attachments->count; i++) {
+        n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, " %u", attachments->ids[i]);
+    }
+    snprintf(r->text + n, sizeof(r->text) - n, "\r\n");
+}

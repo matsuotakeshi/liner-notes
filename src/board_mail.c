@@ -487,12 +487,5 @@ void board_mail_resources(const BoardRequest *q, BoardResult *r) {
         board_mail_failure(q, result, r);
         return;
     }
-    r->feedback.mail_batch = 1;
-    r->feedback.count = attachments.count;
-    memcpy(r->feedback.ids, attachments.ids, attachments.count * sizeof(*attachments.ids));
-    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "MAILBATCH");
-    for (unsigned i = 0; i < attachments.count; i++) {
-        n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, " %u", attachments.ids[i]);
-    }
-    snprintf(r->text + n, sizeof(r->text) - n, "\r\n");
+    board_reply_mail_batch(r, &attachments);
 }

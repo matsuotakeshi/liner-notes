@@ -22,4 +22,9 @@ void board_reply_mail_draft(const BoardRequest *q, BoardResult *r,
 void board_reply_mail_item(const BoardRequest *q, BoardResult *r, const MailRead *item,
                            const MailFileInfo files[MAIL_ATTACH_MAX]);
 
+/** Copy Core-approved attachment IDs in delivery order for both text and typed consumers.
+ * @pre The count has been checked by mail_core_attachment_batch.
+ */
+void board_reply_mail_batch(BoardResult *r, const MailAttachments *attachments);
+
 #endif

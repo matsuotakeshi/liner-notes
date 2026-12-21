@@ -105,10 +105,37 @@ static void check_attachments(void) {
     }
 }
 
+static void check_batch(void) {
+    for (int typed = 0; typed <= 1; typed++) {
+        reset_result(typed, 0);
+        MailAttachments attachments = {.count = 3, .ids = {29, 7, 42}};
+        board_reply_mail_batch(&result, &attachments);
+        attachments.ids[0] = 0;
+        assert(result.feedback.mail_batch && result.feedback.count == 3);
+        assert(result.feedback.ids[0] == 29 && result.feedback.ids[1] == 7 &&
+               result.feedback.ids[2] == 42 && !result.feedback.ids[3]);
+        assert(!strcmp(result.text, "MAILBATCH 29 7 42\r\n"));
+        assert(!result.content.kind && result.page.kind == OPERATION_PAGE_NONE);
+    }
+
+    reset_result(1, 0);
+    MailAttachments full = {.count = MAIL_ATTACH_MAX};
+    for (unsigned i = 0; i < full.count; i++) {
+        full.ids[i] = UINT32_MAX - i;
+    }
+    board_reply_mail_batch(&result, &full);
+    assert(result.feedback.count == MAIL_ATTACH_MAX);
+    assert(!memcmp(result.feedback.ids, full.ids, sizeof(full.ids)));
+    const char prefix[] = "MAILBATCH 4294967295 ";
+    assert(!strncmp(result.text, prefix, sizeof(prefix) - 1));
+    assert(!strcmp(result.text + strlen("MAILBATCH") + 11 * MAIL_ATTACH_MAX, "\r\n"));
+}
+
 int main(void) {
     check_listing();
     check_files();
     check_attachments();
+    check_batch();
     puts("PASS: mail pages, attachment positions and localized missing files");
     return 0;
 }
