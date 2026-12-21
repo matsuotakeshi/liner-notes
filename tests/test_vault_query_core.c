@@ -191,6 +191,11 @@ static void date_window(void) {
     assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && out.count == 3 && out.next == 9);
     assert(last_since == 99 && !strcmp(last_scope, "pub"));
     zero(out.rows + 3, 5 * sizeof(out.rows[0]));
+    files[1].created = 200;
+    files[6].created = 102;
+    assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && out.count == 3 && out.next == 9);
+    assert(out.rows[0].id == 1 && out.rows[1].id == 3 && out.rows[2].id == 7);
+    zero(out.rows + 3, 5 * sizeof(out.rows[0]));
     q.until = 1;
     assert(vault_query_files(v, &member, &q, &out) == VAULT_OK && !out.count && out.next == 9);
     zero(out.rows, sizeof(out.rows));

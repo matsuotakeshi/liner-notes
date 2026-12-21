@@ -63,6 +63,17 @@ def run(binary, ctl):
         empty = p / 'empty'
         empty.write_bytes(b'')
         cli('import', vault, empty, 'empty', 'zero bytes')
+        cli('export', vault, 2, p / 'empty-copy')
+        assert (p / 'empty-copy').read_bytes() == b''
+        assert cli('list', vault).stdout == cli('in', vault, '-').stdout
+        assert cli('search', vault, 'empty').stdout == cli('list', vault).stdout.splitlines(True)[1]
+        for bad_id in ('0', '-1', '1x', '4294967296'):
+            assert cli('export', vault, bad_id, p / 'bad', ok=False).returncode == 2
+        assert not (p / 'bad').exists()
+        assert cli('delete', vault, 1, 'confirm', ok=False).returncode == 2
+        assert cli('info', vault, 1).stdout.startswith(first)
+        assert cli('upload-write', vault, 1, 'bad', source, ok=False).returncode == 1
+        assert cli('upload-write', vault, 'bad', 0, source, ok=False).returncode == 2
         s = Server(binary, data, members=users)
         a, b = Client(s.port), Client(s.port)
         try:
