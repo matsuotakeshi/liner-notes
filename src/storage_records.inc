@@ -288,6 +288,14 @@ typedef struct {
     size_t attribute_bytes;
 } RecordColumns;
 
+static int member_row_has_credentials(const unsigned char *r) {
+    return strchr("AJPQ", r[0]) != NULL;
+}
+
+static int record_text_fits(const RecordColumns *fields) {
+    return fields->title_bytes <= 80 && fields->body_bytes <= 262144 && fields->login_bytes <= 32;
+}
+
 static int valid_record_numbers(sqlite3_stmt *q, int kind) {
     const int columns[] = {2, 3, 4, 5, 14};
     for (unsigned i = 0; i < sizeof(columns) / sizeof(*columns); i++) {
@@ -429,7 +437,7 @@ static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q, const Rec
     if ((r[0] == 'A' || r[0] == 'J') && fields->login_bytes) {
         memcpy(r + 8, fields->login, fields->login_bytes);
     }
-    if (strchr("AJPQ", r[0])) {
+    if (member_row_has_credentials(r)) {
         if (sqlite3_column_bytes(q, 10) != 16 || sqlite3_column_bytes(q, 11) != 32) {
             return 0;
         }
@@ -454,7 +462,7 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
         .login_bytes = (size_t)sqlite3_column_bytes(q, 9),
     };
     if (length < 128 || length > ROW_MAX || offset < 8 || offset > at || at - offset >= length ||
-        fields.title_bytes > 80 || fields.body_bytes > 262144 || fields.login_bytes > 32 ||
+        !record_text_fits(&fields) ||
         fields.attribute_bytes > sizeof(fields.attributes)) {
         return 0;
     }
@@ -503,8 +511,12 @@ static int row_load(Store *s, sqlite3_int64 at) {
         return 1;
     /* Rebuilding a different row overwrites the buffer before all checks finish. */
     s->row_bytes = 0;
-    if (!s->row_cache && !(s->row_cache = malloc(ROW_MAX)))
-        return 0;
+    if (!s->row_cache) {
+        s->row_cache = malloc(ROW_MAX);
+        if (!s->row_cache) {
+            return 0;
+        }
+    }
     if (s->kind == 17)
         return vault_row_load(s, at);
     if (s->kind >= 4) {
@@ -559,6 +571,136 @@ static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
     }
     return 1;
 }
+
+static void collect_text(RecordColumns *fields, const unsigned char *sizes,
+                         const unsigned char *title) {
+    fields->title_bytes = rget(sizes);
+    fields->body_bytes = rget(sizes + 4);
+    fields->title = title;
+    fields->body = title + 80;
+}
+
+static void collect_article(RecordColumns *fields, const unsigned char *r, size_t n) {
+    const size_t base = n - 44;
+    fields->id = rget(r) & 0x7fffffffu;
+    fields->parent = rget(r + 4);
+    collect_text(fields, r + 8, r + 16);
+    fields->login = r + base + 4;
+    fields->login_bytes = strnlen((const char *)fields->login, 32);
+    fields->created = rget(r + base - 4) | ((uint64_t)rget(r + base) << 32);
+    fields->recipient = rget(r + base + 36);
+    /* Only the variable-size marker and checksum remain in the zeroed attributes. */
+    rput(fields->attributes, rget(r) & 0x80000000u);
+    memcpy(fields->attributes + 60, r + n - 4, 4);
+    fields->attribute_bytes = 64;
+}
+
+static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n) {
+    fields->id = rget(r + 8);
+    fields->parent = rget(r + 24);
+    fields->sender = rget(r + 16);
+    fields->actor = rget(r + 12);
+    fields->recipient = rget(r + 20);
+    collect_text(fields, r + 28, r + 44);
+    fields->created = rget(r + 36) | ((uint64_t)rget(r + 40) << 32);
+    memcpy(fields->attributes, r, 8);
+    const size_t tail = storage_version >= 4 ? 4 : 4 + 4 * row_attachment_count(r);
+    memcpy(fields->attributes + 44, r + n - tail, tail);
+    fields->attribute_bytes = 44 + tail;
+}
+
+static void collect_member(RecordColumns *fields, const unsigned char *r, size_t n) {
+    fields->id = rget(r + 4);
+    unsigned char *a = fields->attributes;
+    if (r[0] == 'D' || r[0] == 'd') {
+        collect_text(fields, r + 20, r + 32);
+        memcpy(a, r, 32);
+        memcpy(a + 32, r + n - 4, 4);
+        fields->attribute_bytes = 36;
+        memset(a + 20, 0, 8);
+    } else {
+        memcpy(a, r, 128);
+        fields->attribute_bytes = 128;
+    }
+    memset(a + 4, 0, 4);
+    if (r[0] == 'A' || r[0] == 'J') {
+        fields->login = r + 8;
+        fields->login_bytes = strnlen((const char *)fields->login, 32);
+        memset(a + 8, 0, 32);
+    }
+    if (member_row_has_credentials(r)) {
+        memset(a + 40, 0, 48);
+    }
+}
+
+/* All SQLITE_STATIC arguments are borrowed until this statement is finalized.
+ * An absent value is a non-NULL, zero-length field in the existing schema. */
+static int insert_record_columns(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n,
+                                 const RecordColumns *fields) {
+    char query[300];
+    snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             row_tables[s->kind]);
+    sqlite3_stmt *q = NULL;
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    const int auth = s->kind == 3 && member_row_has_credentials(r);
+    sqlite3_bind_int64(q, 1, s->id);
+    sqlite3_bind_int64(q, 2, offset);
+    sqlite3_bind_int64(q, 3, (sqlite3_int64)n);
+    sqlite3_bind_int64(q, 4, fields->id);
+    sqlite3_bind_int64(q, 5, fields->parent);
+    sqlite3_bind_int64(q, 6, fields->actor);
+    sqlite3_bind_int64(q, 7, fields->recipient);
+    sqlite3_bind_int64(q, 8, (sqlite3_int64)fields->created);
+    sqlite3_bind_text(q, 9, (const char *)fields->title, (int)fields->title_bytes, SQLITE_STATIC);
+    sqlite3_bind_text(q, 10, (const char *)fields->body, (int)fields->body_bytes, SQLITE_STATIC);
+    sqlite3_bind_text(q, 11, (const char *)fields->login, (int)fields->login_bytes, SQLITE_STATIC);
+    sqlite3_bind_blob(q, 12, r + 40, auth ? 16 : 0, SQLITE_STATIC);
+    sqlite3_bind_blob(q, 13, r + 56, auth ? 32 : 0, SQLITE_STATIC);
+    sqlite3_bind_blob(q, 14, fields->attributes,
+                      storage_version >= 5 ? 0 : (int)fields->attribute_bytes, SQLITE_STATIC);
+    sqlite3_bind_int(q, 15, s->kind == 1 ? 0 : r[0]);
+    sqlite3_bind_int64(q, 16, fields->sender);
+    int ok = sqlite3_step(q) == SQLITE_DONE;
+    sqlite3_finalize(q);
+    return ok;
+}
+
+static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigned char *r,
+                                   size_t n) {
+    const unsigned count = row_attachment_count(r);
+    sqlite3_stmt *q = NULL;
+    if (count > 16 || sqlite3_prepare_v2(s->db, "INSERT INTO mail_attachments VALUES(?,?,?,?)",
+                                         -1, &q, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    const unsigned char *ids = r + n - 4 - 4 * count;
+    int ok = 1;
+    for (unsigned i = 0; ok && i < count; i++) {
+        sqlite3_bind_int64(q, 1, s->id);
+        sqlite3_bind_int64(q, 2, offset);
+        sqlite3_bind_int(q, 3, (int)i);
+        sqlite3_bind_int64(q, 4, rget(ids + 4 * i));
+        ok = sqlite3_step(q) == SQLITE_DONE;
+        sqlite3_reset(q);
+        sqlite3_clear_bindings(q);
+    }
+    sqlite3_finalize(q);
+    return ok;
+}
+
+/* Replay inside the caller's transaction with an independent, initially empty cache. */
+static int verify_inserted_record(const Store *s, sqlite3_int64 offset, const unsigned char *r,
+                                  size_t n) {
+    Store check = *s;
+    check.row_cache = NULL;
+    check.row_bytes = 0;
+    int ok = row_load(&check, offset) && check.row_bytes == n && !memcmp(check.row_cache, r, n);
+    free(check.row_cache);
+    return ok;
+}
+
 static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
     if (s->kind == 17)
         return vault_row_insert(s, offset, r, n);
@@ -567,131 +709,27 @@ static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, si
     if (s->kind >= 4) {
         return insert_event_row(s, offset, r, n);
     }
-    unsigned char attr[256], salt[16] = {0}, hash[32] = {0};
-    size_t an = 0, tl = 0, bl = 0, nl = 0;
-    const unsigned char *title = r, *body = r, *login = r;
-    uint32_t id = 0, parent = 0, actor = 0, to = 0, sender = 0;
-    uint64_t created = 0;
-    int auth = 0;
+    RecordColumns fields = {.title = r, .body = r, .login = r};
     if (s->kind == 1) {
-        size_t base = n - 44;
-        id = rget(r) & 0x7fffffffu;
-        parent = rget(r + 4);
-        tl = rget(r + 8);
-        bl = rget(r + 12);
-        title = r + 16;
-        body = r + 96;
-        login = r + base + 4;
-        nl = strnlen((const char *)login, 32);
-        created = rget(r + base - 4) | ((uint64_t)rget(r + base) << 32);
-        to = rget(r + base + 36);
-        memcpy(attr, r, 16);
-        memcpy(attr + 16, r + base - 4, 48);
-        an = 64;
-        memset(attr, 0, 16);
-        rput(attr, rget(r) & 0x80000000u);
-        memset(attr + 16, 0, 44);
+        collect_article(&fields, r, n);
     } else if (s->kind == 2) {
-        unsigned count = row_attachment_count(r);
-        an = 48 + 4 * count;
-        id = rget(r + 8);
-        parent = rget(r + 24);
-        sender = rget(r + 16);
-        actor = rget(r + 12);
-        to = rget(r + 20);
-        tl = rget(r + 28);
-        bl = rget(r + 32);
-        title = r + 44;
-        body = r + 124;
-        created = rget(r + 36) | ((uint64_t)rget(r + 40) << 32);
-        memcpy(attr, r, 44);
-        memcpy(attr + 44, r + n - (an - 44), an - 44);
-        memset(attr + 8, 0, 36);
-        if (storage_version >= 4) {
-            memcpy(attr + 44, r + n - 4, 4);
-            an = 48;
-        }
+        collect_mail(&fields, r, n);
     } else {
-        id = rget(r + 4);
-        int draft = r[0] == 'D' || r[0] == 'd';
-        if (draft) {
-            tl = rget(r + 20);
-            bl = rget(r + 24);
-            title = r + 32;
-            body = r + 112;
-            memcpy(attr, r, 32);
-            memcpy(attr + 32, r + n - 4, 4);
-            an = 36;
-            memset(attr + 20, 0, 8);
-        } else {
-            memcpy(attr, r, 128);
-            an = 128;
-        }
-        memset(attr + 4, 0, 4);
-        if (r[0] == 'A' || r[0] == 'J') {
-            login = r + 8;
-            nl = strnlen((const char *)login, 32);
-            memset(attr + 8, 0, 32);
-        }
-        auth = strchr("AJPQ", r[0]) != NULL;
-        if (auth) {
-            memcpy(salt, r + 40, 16);
-            memcpy(hash, r + 56, 32);
-            memset(attr + 40, 0, 48);
-        }
+        collect_member(&fields, r, n);
     }
-    if (tl > 80 || bl > 262144 || nl > 32)
+    if (!record_text_fits(&fields)) {
         return 0;
-    char query[300];
-    snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-             row_tables[s->kind]);
-    sqlite3_stmt *q = NULL;
-    int ok = sqlite3_prepare_v2(s->db, query, -1, &q, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
-        sqlite3_bind_int64(q, 3, (sqlite3_int64)n);
-        sqlite3_bind_int64(q, 4, id);
-        sqlite3_bind_int64(q, 5, parent);
-        sqlite3_bind_int64(q, 6, actor);
-        sqlite3_bind_int64(q, 7, to);
-        sqlite3_bind_int64(q, 8, (sqlite3_int64)created);
-        sqlite3_bind_text(q, 9, (const char *)title, (int)tl, SQLITE_STATIC);
-        sqlite3_bind_text(q, 10, (const char *)body, (int)bl, SQLITE_STATIC);
-        sqlite3_bind_text(q, 11, (const char *)login, (int)nl, SQLITE_STATIC);
-        sqlite3_bind_blob(q, 12, salt, auth ? 16 : 0, SQLITE_STATIC);
-        sqlite3_bind_blob(q, 13, hash, auth ? 32 : 0, SQLITE_STATIC);
-        sqlite3_bind_blob(q, 14, attr, storage_version >= 5 ? 0 : (int)an, SQLITE_STATIC);
-        sqlite3_bind_int(q, 15, s->kind == 1 ? 0 : r[0]);
-        sqlite3_bind_int64(q, 16, sender);
-        ok = sqlite3_step(q) == SQLITE_DONE;
     }
-    sqlite3_finalize(q);
-    if (ok && storage_version >= 5)
-        ok = normal_fields(s, offset, s->kind == 1 ? 0 : r[0], attr, &an, 1);
-    if (ok && storage_version >= 4 && s->kind == 2) {
-        unsigned count = row_attachment_count(r);
-        q = NULL;
-        ok =
-            count <= 16 && sqlite3_prepare_v2(s->db, "INSERT INTO mail_attachments VALUES(?,?,?,?)",
-                                              -1, &q, NULL) == SQLITE_OK;
-        for (unsigned i = 0; ok && i < count; i++) {
-            sqlite3_bind_int64(q, 1, s->id);
-            sqlite3_bind_int64(q, 2, offset);
-            sqlite3_bind_int(q, 3, (int)i);
-            sqlite3_bind_int64(q, 4, rget(r + n - 4 - 4 * count + 4 * i));
-            ok = sqlite3_step(q) == SQLITE_DONE;
-            sqlite3_reset(q);
-            sqlite3_clear_bindings(q);
-        }
-        sqlite3_finalize(q);
+    if (!insert_record_columns(s, offset, r, n, &fields)) {
+        return 0;
     }
-    if (ok && storage_version >= 5) {
-        Store check = *s;
-        check.row_cache = NULL;
-        check.row_bytes = 0;
-        ok = row_load(&check, offset) && check.row_bytes == n && !memcmp(check.row_cache, r, n);
-        free(check.row_cache);
+    if (storage_version >= 5 &&
+        !normal_fields(s, offset, s->kind == 1 ? 0 : r[0], fields.attributes,
+                       &fields.attribute_bytes, 1)) {
+        return 0;
     }
-    return ok;
+    if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(s, offset, r, n)) {
+        return 0;
+    }
+    return storage_version < 5 || verify_inserted_record(s, offset, r, n);
 }
