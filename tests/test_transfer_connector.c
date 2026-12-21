@@ -64,11 +64,57 @@ static void rejected_transfers(const Principal *actor) {
     puts("PASS: transfer errors retain backend result, CRLF and cleared upload ID");
 }
 
+static VaultResult check_request(void *context, const Principal *actor, const TransferRequest *q,
+                                 TransferReply *reply) {
+    int *calls = context;
+    assert(!strcmp(actor->subject, "other-provider:42"));
+    (*calls)++;
+    if (q->operation == TRANSFER_READ) {
+        assert(q->id == 7 && q->offset == 5);
+        if (q->count == VAULT_BLOCK) {
+            reply->count = VAULT_BLOCK + 1;
+        } else {
+            assert(q->count == VAULT_CHUNK);
+            reply->count = 0;
+        }
+        return VAULT_OK;
+    }
+    assert(!strcmp(q->category, "cat"));
+    if (q->operation == TRANSFER_START) {
+        assert(q->size == 2 && !strcmp(q->name, "x") && !strcmp(q->description, "info"));
+        reply->id = 12;
+    } else {
+        assert(q->operation == TRANSFER_CHECK);
+    }
+    return VAULT_OK;
+}
+
+static void check_frames(const Principal *actor) {
+    int calls = 0;
+    TransferBackend backend = {&calls, check_request};
+    char out[128];
+    uint32_t started = 99;
+    const char *start = "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 "
+                        "eA== aW5mbw== Y2F0";
+    assert(transfer_line_result(backend, actor, start, out, sizeof(out), &started) == VAULT_OK);
+    assert(started == 12 && !strcmp(out, "UPLOAD 12\r\n"));
+    assert(transfer_line_result(backend, actor, "FILECHECK Y2F0", out, sizeof(out), &started) ==
+           VAULT_OK);
+    assert(!started && !strcmp(out, "FILEBOARD READY\r\n"));
+    transfer_line_execute(backend, actor, "FILEGET 7 5", out, sizeof(out));
+    assert(!strcmp(out, "FILEDATA 7 5 0 -\r\n"));
+    assert(transfer_line_result(backend, actor, "FILEGETBLOCK 7 5", out, sizeof(out), &started) ==
+           VAULT_STORAGE);
+    assert(!started && !strcmp(out, "ERR vault storage\r\n"));
+    assert(calls == 4);
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
     rejected_transfers(&p);
+    check_frames(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     /* The runtime routes metadata, mail and administration separately. */
@@ -105,6 +151,11 @@ int main(void) {
         "FILEGET 0 0",
         "FILEGET 1 999999999999999999999",
         "FILEMETA 7 ",
+        "FILECHECK YQBi",
+        "FILECHECK  Y2F0",
+        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 eA== -",
+        "FILESTARTIN 2 0000000000000000000000000000000000000000000000000000000000000000 eA== - AA==",
+        "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 eA== AA==",
         "FILESTART 2 bad eA== -",
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 AA== -"};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
