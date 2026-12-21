@@ -297,7 +297,8 @@ static int file_name_ok(const char *name) {
 /* New entries do not have a file ID yet. Journal replay checks the stored
  * ID and size separately before accepting these same text fields. */
 static int entry_text_ok(const char *name, const char *description, const char *publisher) {
-    return file_name_ok(name) && vault_text_valid(description, 240, 1) && vault_text_valid(publisher, 79, 0);
+    return file_name_ok(name) && vault_text_valid(description, 240, 1) &&
+           vault_text_valid(publisher, 79, 0);
 }
 
 static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
@@ -1572,7 +1573,8 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
     VaultEntry e = {0};
-    if (!vault_board_path_valid(category) || !hash || !prepare_entry(&e, p, name, description, category)) {
+    if (!vault_board_path_valid(category) || !hash ||
+        !prepare_entry(&e, p, name, description, category)) {
         return VAULT_INVALID;
     }
     e.size = size;

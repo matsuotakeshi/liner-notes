@@ -37,8 +37,7 @@ int vault_board_path_valid(const char *name) {
     const char *part = name;
     for (;;) {
         size_t length = strcspn(part, "/");
-        if (!length || (length == 1 && *part == '.') ||
-            (length == 2 && !memcmp(part, "..", 2))) {
+        if (!length || (length == 1 && *part == '.') || (length == 2 && !memcmp(part, "..", 2))) {
             return 0;
         }
         if (!part[length]) {

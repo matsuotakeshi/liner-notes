@@ -116,10 +116,10 @@ static void policy_value(void) {
 
 /* Check syntax before opening the catalog, but only interpret ACLs for a manager. */
 static void board_policy_inputs(Vault *v, const Principal *manager, const Principal *reader) {
-    const char *invalid[] = {"-",         "/Docs",    "Docs/",       "Docs//sub",
-                             "Docs/.",    "Docs/..",  "Docs\\sub",   "Docs|sub",
-                             "Docs:sub",  "a\x7f",    "a\xc2\x9f",   "\xe0\x80\x80",
-                             "\xed\xa0\x80", "\xf0\x90\x80", "\xf4\x90\x80\x80"};
+    const char *invalid[] = {
+        "-",         "/Docs",        "Docs/",        "Docs//sub",    "Docs/.",
+        "Docs/..",   "Docs\\sub",    "Docs|sub",     "Docs:sub",     "a\x7f",
+        "a\xc2\x9f", "\xe0\x80\x80", "\xed\xa0\x80", "\xf0\x90\x80", "\xf4\x90\x80\x80"};
     VaultBoard board;
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         assert(vault_board_get(v, reader, invalid[i], &board) == VAULT_INVALID);
