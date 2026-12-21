@@ -429,8 +429,13 @@ static int filter_match(const ArticleActor *actor, const ArticleFilter *filter, 
     return article_repository_body_contains(id, filter->query);
 }
 
-static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilter *filter,
-                                    uint32_t start, ArticlePage *out) {
+typedef struct {
+    uint32_t first;
+    uint32_t count;
+} FilterRange;
+
+static ArticleOutcome prepare_filter_range(const ArticleActor *actor, const ArticleFilter *filter,
+                                           uint32_t start, int descending, FilterRange *range) {
     ArticleOutcome result = validate_filter(actor, filter);
     if (result != ARTICLE_OK) {
         return result;
@@ -440,9 +445,26 @@ static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilt
     if (count > CONTENT_ID_MAX) {
         return ARTICLE_STORAGE;
     }
+    if (descending && id > count) {
+        id = count;
+    }
     if (id > CONTENT_ID_MAX + 1) {
         return ARTICLE_INVALID_CURSOR;
     }
+    range->first = id;
+    range->count = count;
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome find_articles(const ArticleActor *actor, const ArticleFilter *filter,
+                                    uint32_t start, ArticlePage *out) {
+    FilterRange range;
+    ArticleOutcome result = prepare_filter_range(actor, filter, start, 0, &range);
+    if (result != ARTICLE_OK) {
+        return result;
+    }
+    uint32_t id = range.first;
+    const uint32_t count = range.count;
     unsigned scanned = 0;
     for (; id <= count && out->count < sizeof(out->rows) / sizeof(out->rows[0]) &&
            scanned < ARTICLE_SCAN_LIMIT;
@@ -503,21 +525,13 @@ ArticleOutcome article_board_titles(const ArticleActor *actor, uint32_t board, u
 
 static ArticleOutcome scan_articles(const ArticleActor *actor, const ArticleFilter *filter,
                                     uint32_t start, int descending, ArticleScan *out) {
-    ArticleOutcome result = validate_filter(actor, filter);
+    FilterRange range;
+    ArticleOutcome result = prepare_filter_range(actor, filter, start, descending, &range);
     if (result != ARTICLE_OK) {
         return result;
     }
-    uint32_t count = article_repository_count();
-    uint32_t id = start ? start : 1;
-    if (count > CONTENT_ID_MAX) {
-        return ARTICLE_STORAGE;
-    }
-    if (descending && id > count) {
-        id = count;
-    }
-    if (id > CONTENT_ID_MAX + 1) {
-        return ARTICLE_INVALID_CURSOR;
-    }
+    uint32_t id = range.first;
+    const uint32_t count = range.count;
     for (; id && id <= count; id = descending ? id - 1 : id + 1) {
         uint32_t candidate = article_repository_search_ordered(id, filter->query, descending != 0);
         if (!candidate) {
