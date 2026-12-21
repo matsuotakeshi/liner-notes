@@ -160,7 +160,9 @@
         "tests/test_session_operations.c",
         "src/storage_health.h",
         "src/storage_health.c",
-        "tests/test_authentication_core.c"
+        "tests/test_authentication_core.c",
+        "src/member_display_name.c",
+        "src/member_display_name.h"
       ]
     },
     {
@@ -408,7 +410,10 @@
         "src/session_core.c",
         "src/session_state.h",
         "tests/test_session_core.c",
-        "tests/test_session_operations.c"
+        "tests/test_session_operations.c",
+        "src/member_display_name.c",
+        "src/member_display_name.h",
+        "src/board_conference.c"
       ]
     },
     {
