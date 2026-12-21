@@ -177,6 +177,98 @@ static int append_size(unsigned char *row, size_t size) {
 static int append(unsigned char *row) {
     return append_size(row, 128);
 }
+
+/** Check reserved bytes and field padding over a half-open range. */
+static int zero_range(const unsigned char *row, size_t first, size_t end) {
+    for (size_t i = first; i < end; i++) {
+        if (row[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Both the writer and journal replay require a nonempty title and complete CRLF lines.
+ * Lengths exclude terminators. Replay supplies byte spans without any terminator.
+ */
+static int valid_draft(uint32_t board, uint32_t parent, const unsigned char *title,
+                       size_t title_len, const unsigned char *body, size_t body_len) {
+    if (!board || board > 10000 || parent > CONTENT_ID_MAX || !title_len || title_len > 80 ||
+        body_len > CONTENT_BODY) {
+        return 0;
+    }
+    for (size_t i = 0; i < title_len; i++) {
+        if (title[i] < 32 || title[i] == 127) {
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < body_len; i++) {
+        if (body[i] == '\r') {
+            if (i + 1 >= body_len || body[i + 1] != '\n') {
+                return 0;
+            }
+            i++;
+        } else if (body[i] < 32 || body[i] == 127) {
+            return 0;
+        }
+    }
+    return !body_len || (body_len >= 2 && body[body_len - 2] == '\r' && body[body_len - 1] == '\n');
+}
+
+/** Compact rows include a 112-byte header and a 4-byte checksum, with a 128-byte minimum. */
+static size_t compact_draft_size(size_t body_len) {
+    return body_len < 12 ? 128 : 116 + body_len;
+}
+
+/** The first 128 bytes are already in row. Bound the continuation before reading it.
+ * D is fixed-width. A compacted d may also contain a short body.
+ */
+static int replay_draft(unsigned char *row) {
+    uint32_t length = get32(row + 24);
+    if (length > (row[0] == 'D' ? 1024u : CONTENT_BODY)) {
+        return 0;
+    }
+    size_t size = row[0] == 'D' ? 1152 : compact_draft_size(length);
+    size_t have = 128;
+    while (have < size) {
+        int received = (int)READ(fd, row + have, (unsigned)(size - have));
+        if (received <= 0) {
+            return 0;
+        }
+        have += (size_t)received;
+    }
+    uint32_t id = get32(row + 4);
+    if (sum(row, size - 4) != get32(row + size - 4) || !id || id > count || row[1] > 1 || row[2] ||
+        row[3]) {
+        return 0;
+    }
+    DraftIndex *draft = &user_at(id - 1)->draft;
+    uint32_t revision = get32(row + 16);
+    uint32_t title_len = get32(row + 20);
+    if (draft->revision == UINT32_MAX || revision != draft->revision + 1 || title_len > 80 ||
+        length > CONTENT_BODY || !zero_range(row, 28, 32) ||
+        !zero_range(row, 32 + title_len, 112) || !zero_range(row, 112 + length, size - 4)) {
+        return 0;
+    }
+    uint32_t board = get32(row + 8);
+    uint32_t parent = get32(row + 12);
+    if (row[1]) {
+        if (!valid_draft(board, parent, row + 32, title_len, row + 112, length)) {
+            return 0;
+        }
+    } else if (board || parent || title_len || length) {
+        return 0;
+    }
+    memset(draft, 0, sizeof(*draft));
+    draft->revision = revision;
+    draft->board = board;
+    draft->parent = parent;
+    memcpy(draft->title, row + 32, title_len);
+    draft->length = length;
+    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + 112;
+    return 1;
+}
+
 int members_open(const char *path) {
     fd = OPEN(path);
     if (fd < 0)
@@ -239,60 +331,9 @@ int members_open(const char *path) {
         if (n != 128)
             goto fail;
         if (row[0] == 'D' || row[0] == 'd') {
-            uint32_t length = get32(row + 24);
-            if (length > (row[0] == 'D' ? 1024u : CONTENT_BODY))
+            if (!replay_draft(row)) {
                 goto fail;
-            size_t row_size = row[0] == 'D' ? 1152 : (116 + length < 128 ? 128 : 116 + length);
-            size_t have = 128;
-            while (have < row_size) {
-                int k = (int)READ(fd, row + have, (unsigned)(row_size - have));
-                if (k <= 0)
-                    goto fail;
-                have += (size_t)k;
             }
-            uint32_t id = get32(row + 4), tl = get32(row + 20), bl = get32(row + 24),
-                     rev = get32(row + 16);
-            if (sum(row, row_size - 4) != get32(row + row_size - 4) || !id || id > count ||
-                row[1] > 1 || row[2] || row[3] || (*user_at(id - 1)).draft.revision == UINT32_MAX ||
-                rev != (*user_at(id - 1)).draft.revision + 1 || tl > 80 || bl > CONTENT_BODY)
-                goto fail;
-            for (int i = 28; i < 32; i++)
-                if (row[i])
-                    goto fail;
-            for (size_t i = 32 + tl; i < 112; i++)
-                if (row[i])
-                    goto fail;
-            for (size_t i = 112 + bl; i < row_size - 4; i++)
-                if (row[i])
-                    goto fail;
-            if (row[1]) {
-                if (!get32(row + 8) || get32(row + 8) > 10000 || get32(row + 12) > CONTENT_ID_MAX ||
-                    !tl || memchr(row + 32, 0, tl) || memchr(row + 112, 0, bl))
-                    goto fail;
-                for (size_t i = 0; i < tl; i++)
-                    if (row[32 + i] < 32 || row[32 + i] == 127)
-                        goto fail;
-                for (size_t i = 0; i < bl; i++) {
-                    unsigned c = row[112 + i];
-                    if (c == '\r') {
-                        if (i + 1 >= bl || row[112 + i + 1] != '\n')
-                            goto fail;
-                        i++;
-                    } else if (c < 32 || c == 127)
-                        goto fail;
-                }
-                if (bl && (bl < 2 || row[112 + bl - 2] != '\r' || row[112 + bl - 1] != '\n'))
-                    goto fail;
-            } else if (get32(row + 8) || get32(row + 12) || tl || bl)
-                goto fail;
-            DraftIndex *d = &(*user_at(id - 1)).draft;
-            memset(d, 0, sizeof(*d));
-            d->revision = rev;
-            d->board = get32(row + 8);
-            d->parent = get32(row + 12);
-            memcpy(d->title, row + 32, tl);
-            d->length = bl;
-            d->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - row_size + 112;
             continue;
         }
         if (crc(row) != get32(row + 124))
@@ -750,29 +791,14 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
         return 0;
     if (current->revision == UINT32_MAX)
         return -1;
-    size_t tl = remove ? 0 : strlen(draft->title), bl = remove ? 0 : strlen(draft->body);
-    if (!remove && (!draft->board || !tl || tl > 80 || bl > CONTENT_BODY))
+    size_t tl = remove ? 0 : strlen(draft->title);
+    size_t bl = remove ? 0 : strlen(draft->body);
+    if (!remove && !valid_draft(draft->board, draft->parent, (const unsigned char *)draft->title,
+                                tl, (const unsigned char *)draft->body, bl)) {
         return -1;
-    if (!remove) {
-        if (draft->board > 10000 || draft->parent > CONTENT_ID_MAX)
-            return -1;
-        for (size_t i = 0; i < tl; i++)
-            if ((unsigned char)draft->title[i] < 32 || (unsigned char)draft->title[i] == 127)
-                return -1;
-        for (size_t i = 0; i < bl; i++) {
-            unsigned char c = (unsigned char)draft->body[i];
-            if (c == '\r') {
-                if (i + 1 >= bl || draft->body[i + 1] != '\n')
-                    return -1;
-                i++;
-            } else if (c < 32 || c == 127)
-                return -1;
-        }
-        if (bl && (bl < 2 || draft->body[bl - 2] != '\r' || draft->body[bl - 1] != '\n'))
-            return -1;
     }
     unsigned char row[CONTENT_BODY + 128] = {0};
-    size_t row_size = bl > 1024 ? 116 + bl : 1152;
+    size_t row_size = bl > 1024 ? compact_draft_size(bl) : 1152;
     row[0] = bl > 1024 ? 'd' : 'D';
     row[1] = (unsigned char)!remove;
     put32(row + 4, user);
@@ -1179,9 +1205,9 @@ int members_compact(const char *output) {
                 ok = 0;
                 break;
             }
-            size_t tl = strlen(draft.title), bl = strlen(draft.body), size = 116 + bl;
-            if (size < 128)
-                size = 128;
+            size_t tl = strlen(draft.title);
+            size_t bl = strlen(draft.body);
+            size_t size = compact_draft_size(bl);
             memset(row, 0, size);
             row[0] = 'd';
             row[1] = 1;
