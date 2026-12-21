@@ -436,9 +436,8 @@ static void render_usertable(ViewOutput *out, const UserlogSessionPage *page_dat
 
 static void render_userstats(ViewOutput *out, const UserlogReport *r) {
     table_header(out, "USERSTATS", "\"user\",\"logins\",\"seconds\",\"timestamp\"");
-    append(out, "[\"%u\",\"%llu\",\"%llu\",\"%llu\"]", r->user,
-           (unsigned long long)r->logins, (unsigned long long)r->seconds,
-           (unsigned long long)r->last);
+    append(out, "[\"%u\",\"%llu\",\"%llu\",\"%llu\"]", r->user, (unsigned long long)r->logins,
+           (unsigned long long)r->seconds, (unsigned long long)r->last);
     end_table(out, 0);
 }
 
@@ -749,8 +748,9 @@ void session_web_view_reply(Session *s, const char *nonce, const char *text, Ses
         render_page(&out, view.page);
     }
     if (check) {
-        append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}", out.used != data_start ? "," : "",
-               check->active ? "true" : "false", check->finished ? "true" : "false");
+        append(&out, "%s\"check\":{\"active\":%s,\"finished\":%s}",
+               out.used != data_start ? "," : "", check->active ? "true" : "false",
+               check->finished ? "true" : "false");
     }
     finish_frame(s, &out);
 }
