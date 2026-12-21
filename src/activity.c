@@ -216,85 +216,70 @@ static void gather_post(const ActivityActor *actor, const char *body, int lang, 
                   : "GATHER SAVED\r\n");
 }
 
-void activity_execute(const BoardRequest *q, BoardResult *r) {
-    const char *error = "ERR command\r\n";
-    ActivityActor actor = {q->user, q->user_epoch};
-    ActivityOutcome outcome;
-    if (q->action == 'G') {
-        if (r->structured)
-            gather_page(&actor, q->cursor, r);
-        else
-            gather_text(&actor, q->cursor, r);
+static void userlog_request(const ActivityActor *actor, const BoardRequest *q, BoardResult *r) {
+    ActivityLogRequest request;
+    ActivityOutcome outcome = activity_userlog(actor,
+                               q->action == 'U'   ? ACTIVITY_HISTORY
+                               : q->action == 'V' ? ACTIVITY_STATS
+                                                  : ACTIVITY_TABLE,
+                               q->number, q->cursor, q->notes_unread, &request);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
         return;
     }
-    if (q->action == 'g') {
-        gather_post(&actor, q->body, q->scope, r);
-        return;
-    }
-    if (q->action == 'U' || q->action == 'V' || q->action == 'u') {
-        ActivityLogRequest request;
-        outcome = activity_userlog(&actor,
-                                   q->action == 'U'   ? ACTIVITY_HISTORY
-                                   : q->action == 'V' ? ACTIVITY_STATS
-                                                      : ACTIVITY_TABLE,
-                                   q->number, q->cursor, q->notes_unread, &request);
-        if (outcome != ACTIVITY_OK) {
-            activity_result(outcome, 0, r);
-            return;
+    r->service_action = q->action;
+    r->service_number = request.target;
+    r->service_next = request.cursor;
+    if (request.all)
+        strcpy(r->service_text, "ALL");
+}
+
+/* Keep the legacy SIGOP error and revocation fields distinct from post failures. */
+static void sigop_change(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleRoleChange change;
+    ArticleOutcome result = article_sigop_set(&actor, q->number, q->cursor, &change);
+    if (result != ARTICLE_OK) {
+        const char *error;
+        switch (result) {
+        case ARTICLE_REVOKED:
+            r->revoked = 1;
+            error = "ERR session revoked\r\n";
+            break;
+        case ARTICLE_LOGIN_REQUIRED:
+            error = "ERR login required\r\n";
+            break;
+        case ARTICLE_MEMBER_STORAGE:
+            error = "ERR member storage unavailable\r\n";
+            break;
+        case ARTICLE_MODERATION_STORAGE:
+            error = "ERR moderation storage unavailable\r\n";
+            break;
+        case ARTICLE_POLICY_STORAGE:
+            error = "ERR board policy storage\r\n";
+            break;
+        case ARTICLE_EXTRAS_STORAGE:
+            error = "ERR extras storage\r\n";
+            break;
+        case ARTICLE_CATALOG_STORAGE:
+            error = "ERR catalog storage\r\n";
+            break;
+        default:
+            error = "ERR catalog syntax\r\n";
+            break;
         }
-        r->service_action = q->action;
-        r->service_number = request.target;
-        r->service_next = request.cursor;
-        if (request.all)
-            strcpy(r->service_text, "ALL");
+        snprintf(r->text, sizeof(r->text), "%s", error);
         return;
     }
-    if (q->action == 'i' || q->action == 'j' || q->action == 'v' || q->action == 'b') {
-        catalog_execute(q, r);
-        return;
-    }
-    if (q->action == 's') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleRoleChange change;
-        ArticleOutcome result = article_sigop_set(&actor, q->number, q->cursor, &change);
-        if (result != ARTICLE_OK) {
-            switch (result) {
-            case ARTICLE_REVOKED:
-                r->revoked = 1;
-                error = "ERR session revoked\r\n";
-                break;
-            case ARTICLE_LOGIN_REQUIRED:
-                error = "ERR login required\r\n";
-                break;
-            case ARTICLE_MEMBER_STORAGE:
-                error = "ERR member storage unavailable\r\n";
-                break;
-            case ARTICLE_MODERATION_STORAGE:
-                error = "ERR moderation storage unavailable\r\n";
-                break;
-            case ARTICLE_POLICY_STORAGE:
-                error = "ERR board policy storage\r\n";
-                break;
-            case ARTICLE_EXTRAS_STORAGE:
-                error = "ERR extras storage\r\n";
-                break;
-            case ARTICLE_CATALOG_STORAGE:
-                error = "ERR catalog storage\r\n";
-                break;
-            default:
-                error = "ERR catalog syntax\r\n";
-                break;
-            }
-            goto fail;
-        }
-        r->account_user2 = change.previous;
-        r->account_epoch2 = change.previous_epoch;
-        r->account_user = change.current;
-        r->account_epoch = change.current_epoch;
-        r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP, q->number, q->cursor};
-        snprintf(r->text, sizeof(r->text), "SIGOP SET %u %u\r\n", q->number, q->cursor);
-        return;
-    }
+    r->account_user2 = change.previous;
+    r->account_epoch2 = change.previous_epoch;
+    r->account_user = change.current;
+    r->account_epoch = change.current_epoch;
+    r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP, q->number, q->cursor};
+    snprintf(r->text, sizeof(r->text), "SIGOP SET %u %u\r\n", q->number, q->cursor);
+}
+
+static void control_request(const ActivityActor *actor, const BoardRequest *q, BoardResult *r) {
     ActivityControlKind kind;
     switch (q->action) {
     case 'L':
@@ -317,7 +302,7 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
         break;
     }
     ActivityControl control;
-    outcome = activity_control(&actor, kind, q->number, q->body, &control);
+    ActivityOutcome outcome = activity_control(actor, kind, q->number, q->body, &control);
     if (outcome != ACTIVITY_OK) {
         activity_result(outcome, 1, r);
         return;
@@ -325,7 +310,37 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
     r->service_action = q->action;
     r->service_number = control.number;
     strcpy(r->service_text, control.text);
-    return;
-fail:
-    snprintf(r->text, sizeof(r->text), "%s", error);
+}
+
+void activity_execute(const BoardRequest *q, BoardResult *r) {
+    ActivityActor actor = {q->user, q->user_epoch};
+    switch (q->action) {
+    case 'G':
+        if (r->structured)
+            gather_page(&actor, q->cursor, r);
+        else
+            gather_text(&actor, q->cursor, r);
+        break;
+    case 'g':
+        gather_post(&actor, q->body, q->scope, r);
+        break;
+    case 'U':
+    case 'V':
+    case 'u':
+        userlog_request(&actor, q, r);
+        break;
+    case 'i':
+    case 'j':
+    case 'v':
+    case 'b':
+        catalog_execute(q, r);
+        break;
+    case 's':
+        sigop_change(q, r);
+        break;
+    default:
+        /* Even unknown actions go through the Core's control checks. */
+        control_request(&actor, q, r);
+        break;
+    }
 }
