@@ -2172,13 +2172,83 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     return r;
 }
 
+/** Emit a board before any child so replay can resolve its parent. */
+static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileBoard *board) {
+    char text[241];
+    snprintf(text, sizeof(text), "%s|%s|%s", *board->name ? board->name : "-", board->read,
+             board->upload);
+    VaultResult r = write_event(copy, out, 'B', 0, "snapshot", text, 0);
+    if (r == VAULT_OK && *board->display) {
+        r = write_event(copy, out, 'n', id, "snapshot", board->display, 0);
+    }
+    if (r == VAULT_OK && *board->sigop) {
+        r = write_event(copy, out, 'o', id, "snapshot", board->sigop, 0);
+    }
+    if (r == VAULT_OK && *board->password) {
+        r = write_event(copy, out, 'p', id, "snapshot", board->password, 0);
+    }
+    if (r == VAULT_OK) {
+        snprintf(text, sizeof(text), "%s %u %u", board->menu ? "MENU" : "BOARD", board->order,
+                 board->keep);
+        r = write_event(copy, out, 'v', id, "snapshot", text, 0);
+    }
+    if (r == VAULT_OK && *board->info) {
+        r = write_guide(copy, out, id, "snapshot", board->info, 0, GUIDE_SNAPSHOT);
+    }
+    return r;
+}
+
+/** Recreate the original reservation before its outcome. The commit belongs
+ * to the uploader, even if the file now has a different owner. Only the
+ * separate destination index may be updated while file is borrowed.
+ */
+static VaultResult snapshot_file(Vault *copy, int out, uint32_t id, const FileState *file) {
+    if (!file->entry.id && !file->upload.id) {
+        return VAULT_OK;
+    }
+    VaultEntry entry = file->entry;
+    char tag = *entry.category ? 'a' : 'A';
+    if (file->upload.id) {
+        if (file->state != VAULT_UPLOAD_COMMITTED) {
+            entry = file->upload;
+        }
+        strcpy(entry.publisher, file->upload.publisher);
+        entry.created = file->upload.created;
+        tag = *entry.category ? 'r' : 'R';
+    }
+    VaultResult r = append(copy, out, &entry, tag);
+    if (r == VAULT_OK && *file->protocol) {
+        r = write_event(copy, out, 'Q', id, "snapshot", file->protocol, 0);
+    }
+    if (r == VAULT_OK && file->state == VAULT_UPLOAD_COMMITTED) {
+        r = write_event(copy, out, 'P', id, file->upload.publisher, "", file->entry.created);
+    }
+    if (r == VAULT_OK && file->state == VAULT_UPLOAD_CANCELLED) {
+        r = write_event(copy, out, 'X', id, file->upload.publisher, "", 0);
+    }
+    if (r != VAULT_OK || !file->entry.id) {
+        return r;
+    }
+    if (strcmp(entry.publisher, file->entry.publisher)) {
+        r = write_event(copy, out, 'O', id, "snapshot", file->entry.publisher, 0);
+    }
+    if (r == VAULT_OK && file->entry.ascii) {
+        r = write_event(copy, out, 'T', id, "snapshot", "1", 0);
+    }
+    if (r == VAULT_OK && (file->deleted || file->hidden)) {
+        r = write_event(copy, out, file->deleted ? 'F' : 'H', id, "snapshot", "", 0);
+    }
+    return r;
+}
+
 /* Copy-only offline snapshot. The caller keeps the complete backup as audit
  * history; file IDs, active reservations, ACLs and the latest state survive. */
 VaultResult vault_compact_index(Vault *v, const char *output) {
     int input;
     VaultResult r = begin(v, &input);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     int out = regular_open(output, O_RDWR | O_CREAT | O_EXCL);
     if (out < 0) {
         CLOSE(input);
@@ -2192,59 +2262,19 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
     }
     copy->event_limit = copy->file_limit = VAULT_ID_MAX;
     copy->byte_limit = UINT64_MAX;
-    if (!io_all(out, (unsigned char *)"LNVLT001", 8, 1))
+    if (!io_all(out, (unsigned char *)"LNVLT001", 8, 1)) {
         r = VAULT_STORAGE;
+    }
     for (unsigned i = 0; r == VAULT_OK && i < v->board_count; i++) {
-        FileBoard *b = &v->boards[i];
-        char text[241];
-        snprintf(text, sizeof(text), "%s|%s|%s", *b->name ? b->name : "-", b->read, b->upload);
-        r = write_event(copy, out, 'B', 0, "snapshot", text, 0);
-        if (r == VAULT_OK && *b->display)
-            r = write_event(copy, out, 'n', i + 1, "snapshot", b->display, 0);
-        if (r == VAULT_OK && *b->sigop)
-            r = write_event(copy, out, 'o', i + 1, "snapshot", b->sigop, 0);
-        if (r == VAULT_OK && *b->password)
-            r = write_event(copy, out, 'p', i + 1, "snapshot", b->password, 0);
-        if (r == VAULT_OK) {
-            snprintf(text, sizeof(text), "%s %u %u", b->menu ? "MENU" : "BOARD", b->order, b->keep);
-            r = write_event(copy, out, 'v', i + 1, "snapshot", text, 0);
-        }
-        if (r == VAULT_OK && *b->info) {
-            r = write_guide(copy, out, i + 1, "snapshot", b->info, 0, GUIDE_SNAPSHOT);
-        }
+        r = snapshot_board(copy, out, i + 1, &v->boards[i]);
     }
     for (uint32_t id = 1; r == VAULT_OK && id <= v->last; id++) {
-        FileState *f = &(*vault_file(v, id));
-        if (!f->entry.id && !f->upload.id)
-            continue;
-        VaultEntry e = f->state == VAULT_UPLOAD_COMMITTED ? f->entry
-                       : f->upload.id                     ? f->upload
-                                                          : f->entry;
-        if (f->upload.id) {
-            strcpy(e.publisher, f->upload.publisher);
-            e.created = f->upload.created;
-        }
-        unsigned char row[ROW];
-        encode(row, &e, f->upload.id ? (*e.category ? 'r' : 'R') : (*e.category ? 'a' : 'A'));
-        r = write_record(copy, out, row);
-        if (r == VAULT_OK && *f->protocol)
-            r = write_event(copy, out, 'Q', id, "snapshot", f->protocol, 0);
-        if (r == VAULT_OK && f->state == VAULT_UPLOAD_COMMITTED)
-            r = write_event(copy, out, 'P', id, f->upload.publisher, "", f->entry.created);
-        if (r == VAULT_OK && f->state == VAULT_UPLOAD_CANCELLED)
-            r = write_event(copy, out, 'X', id, f->upload.publisher, "", 0);
-        if (r == VAULT_OK && f->entry.id) {
-            if (strcmp(e.publisher, f->entry.publisher))
-                r = write_event(copy, out, 'O', id, "snapshot", f->entry.publisher, 0);
-            if (r == VAULT_OK && f->entry.ascii)
-                r = write_event(copy, out, 'T', id, "snapshot", "1", 0);
-            if (r == VAULT_OK && (f->deleted || f->hidden))
-                r = write_event(copy, out, f->deleted ? 'F' : 'H', id, "snapshot", "", 0);
-        }
+        r = snapshot_file(copy, out, id, vault_file(v, id));
     }
     if (r == VAULT_OK &&
-        (copy->last != v->last || copy->active_uploads != v->active_uploads || SYNC(out)))
+        (copy->last != v->last || copy->active_uploads != v->active_uploads || SYNC(out))) {
         r = VAULT_STORAGE;
+    }
     vault_close(copy);
     CLOSE(out);
     CLOSE(input);
