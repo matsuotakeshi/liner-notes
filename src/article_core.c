@@ -33,6 +33,37 @@ ArticleOutcome article_identity_status(const ArticleActor *actor) {
     return ARTICLE_OK;
 }
 
+ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
+                                      ArticleProfileAuthor *out) {
+    if (!out) {
+        return ARTICLE_INVALID_READ;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!actor || !actor->user) {
+        return ARTICLE_LOGIN_REQUIRED;
+    }
+
+    /* Z17 masks unavailable targets before profile lookup, even for moderators. */
+    ArticleMetadata article;
+    policy_context(actor->board_grants);
+    int visible = id && id <= article_repository_count() && !article_repository_unavailable(id) &&
+                  article_repository_find(id, &article) && catalog_read(article.board, actor->user);
+    policy_context(NULL);
+    if (!visible) {
+        return ARTICLE_NOT_FOUND;
+    }
+    ArticleOutcome status = article_check_actor(actor, ARTICLE_MEMBER_ONLY);
+    if (status != ARTICLE_OK) {
+        return status;
+    }
+    size_t length = article_text_length(article.author, ARTICLE_NAME_BYTES);
+    if (length > ARTICLE_NAME_BYTES) {
+        return ARTICLE_NOT_FOUND;
+    }
+    memcpy(out->login, article.author, length);
+    return ARTICLE_OK;
+}
+
 static ArticleOutcome read_article(const ArticleActor *actor, uint32_t id, int inspect,
                                    uint32_t header_board, ArticleView *out, char *body,
                                    size_t capacity) {

@@ -756,6 +756,46 @@ static ArticleActor page_reset(uint32_t count) {
     }
     return actor;
 }
+static void profile_author_tests(void) {
+    ArticleActor actor = page_reset(2);
+    ArticleProfileAuthor author;
+    const char *name = "0123456789abcdef0123456789abcdef";
+    strcpy(page_items[1].author, name);
+    assert(article_profile_author(&actor, 1, NULL) == ARTICLE_INVALID_READ);
+    denied(article_profile_author(NULL, 1, &author), ARTICLE_LOGIN_REQUIRED);
+    denied(article_profile_author(&actor, 0, &author), ARTICLE_NOT_FOUND);
+    denied(article_profile_author(&actor, UINT32_MAX, &author), ARTICLE_NOT_FOUND);
+
+    locked = 1;
+    grants[2] = grant_revision - 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    grants[2] = grant_revision;
+    assert(article_profile_author(&actor, 1, &author) == ARTICLE_OK && !context);
+    strcpy(page_items[1].author, "changed");
+    assert(!strcmp(author.login, name));
+    manager = 1;
+    page_hidden[1] = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    assert(!author.login[0]);
+    page_hidden[1] = 0;
+    visibility_error = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    visibility_error = 0;
+    missing_id = 1;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    missing_id = 0;
+    page_items[1].board = 3;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_NOT_FOUND);
+    other_readable = 1;
+    assert(article_profile_author(&actor, 1, &author) == ARTICLE_OK && !context);
+    assert(!strcmp(author.login, "changed"));
+    actor.epoch--;
+    denied(article_profile_author(&actor, 1, &author), ARTICLE_REVOKED);
+    assert(!author.login[0] && !body_reads && !body_probes[1] && !seen_calls && !mark_calls);
+    puts(
+        "PASS: profile author visibility, current board grants and owned login without read effects");
+}
+
 static ArticleActor tree_reset(uint32_t count) {
     ArticleActor actor = page_reset(count);
     memset(tree_next_ids, 0, sizeof(tree_next_ids));
@@ -3122,6 +3162,7 @@ static void audit_filter_order_tests(void) {
 }
 
 int main(void) {
+    profile_author_tests();
     thread_access_tests();
     sparse_thread_tests();
     page_cursor_tests();

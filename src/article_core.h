@@ -191,6 +191,22 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
 ArticleOutcome article_hide(const ArticleActor *actor, uint32_t board, uint32_t id);
 /** Recheck management and read access before reversing a hide. */
 ArticleOutcome article_restore(const ArticleActor *actor, uint32_t board, uint32_t id);
+/** Owned author login for profile lookup, never a grant to view profile fields. */
+typedef struct {
+    char login[33];
+} ArticleProfileAuthor;
+
+/**
+ * @brief Resolve the visible article's stored author for a signed-in member.
+ * @param actor Borrowed session identity and grants for the article's own board.
+ * @param id Global article number, independent of the selected board.
+ * @param out Separate caller-owned copy, cleared on failure.
+ * @return ARTICLE_OK on success, ARTICLE_NOT_FOUND for an unavailable or
+ * unreadable target, or a request/identity error. No body, seen or access effects.
+ */
+ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
+                                      ArticleProfileAuthor *out);
+
 /** A structured read result owns its metadata; body storage belongs to the
  * caller. Hidden/withdrawn results contain only IDs and state, never title,
  * author or body. On any error the result and supplied body buffer are cleared.

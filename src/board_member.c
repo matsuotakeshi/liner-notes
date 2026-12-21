@@ -3,8 +3,7 @@
 #include "board_member_pages.h"
 #include "board_request.h"
 #include "board_vault.h"
-#include "article_repository.h"
-#include "catalog.h"
+#include "article_core.h"
 #include "member_core.h"
 #include "member_fields.h"
 #include <stdio.h>
@@ -36,20 +35,18 @@ static int profile_line_valid(const char *text, size_t max) {
 }
 
 static void show_profile(const BoardRequest *q, BoardResult *r) {
-    ArticleMetadata article;
+    ArticleProfileAuthor author;
     uint32_t target = q->number;
     const char *login = *q->username ? q->username : NULL;
     if (q->action == EXTRA_AUTHOR_PROFILE) {
-        /* Keep a job-local copy of the author while the profile store is queried. */
-        if (!q->number || q->number > article_repository_count() ||
-            article_repository_unavailable(q->number) ||
-            !article_repository_find(q->number, &article) ||
-            !catalog_read(article.board, q->user)) {
-            board_fail(r, "ERR no article\r\n");
+        ArticleActor reader = {q->user, q->user_epoch, q->board_grants};
+        ArticleOutcome status = article_profile_author(&reader, q->number, &author);
+        if (status != ARTICLE_OK) {
+            board_article_failure(r, BOARD_TARGET_READ, status);
             return;
         }
         target = 0;
-        login = article.author;
+        login = author.login;
     }
     MemberActor actor = {q->user, q->user_epoch};
     MemberProfile profile;

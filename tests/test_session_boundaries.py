@@ -386,6 +386,21 @@ class SessionBoundaries(unittest.TestCase):
         code = tokens(source.read_text(encoding='utf-8'))
         self.assertNotRegex(code, r'\b(?:mail_core_\w+|mailbox_\w+|mail_files_\w+) \(')
 
+    def test_member_requests_delegate_article_and_profile_storage(self):
+        source = SRC / 'board_member.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                {'article_repository.h', 'board_store.h', 'profile_store.h', 'members.h'}
+            )
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(
+            code, r'\b(?:article_repository_\w+|catalog_read|article_mark_seen|profile_set) \('
+        )
+        self.assertIn('article_profile_author (', code)
+
     def test_member_pages_only_format_authorized_results(self):
         source = SRC / 'board_member_pages.c'
         if not source.exists():  # The quality baseline predates the split.
