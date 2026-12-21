@@ -472,6 +472,52 @@ static void check_article_listing(const BoardResult *r, const char *header, uint
     assert(!r->feedback.article_access && !r->feedback.seen);
 }
 
+static void check_article_rejection(const BoardResult *r, const char *message) {
+    assert(r->feedback.failed && !strcmp(r->text, message));
+    assert(!r->feedback.page_found && !r->feedback.article_access && !r->feedback.seen);
+    assert(!r->revoked && !r->content.kind && r->page.kind == OPERATION_PAGE_NONE);
+    assert(!r->draft_body[0]);
+}
+
+/* The same out-of-range cursor has different wire errors. A rejected update
+ * or unconfirmed withdrawal must leave the original readable. */
+static void rejected_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                      uint32_t article) {
+    memset(q, 0, sizeof(*q));
+    q->board = 1;
+    q->op = 'f';
+    q->cursor = UINT32_MAX;
+    exchange(s, q, r, "search-empty-query");
+    check_article_rejection(r, "ERR search query\r\n");
+    strcpy(q->title, "API");
+    exchange(s, q, r, "search-invalid-cursor");
+    check_article_rejection(r, "ERR search cursor\r\n");
+
+    q->op = 'T';
+    q->number = article;
+    exchange(s, q, r, "tree-invalid-cursor");
+    check_article_rejection(r, "ERR tree cursor\r\n");
+
+    memset(q, 0, sizeof(*q));
+    q->board = 1;
+    q->number = article;
+    q->op = 'Z';
+    q->action = 2;
+    exchange(s, q, r, "retitle-empty");
+    check_article_rejection(r, "ERR title 1..80 bytes, no controls\r\n");
+    q->action = 1;
+    exchange(s, q, r, "withdraw-unconfirmed");
+    char expected[64];
+    snprintf(expected, sizeof(expected), "WITHDRAW CONFIRM %u\r\n", article);
+    assert(!r->feedback.failed && !strcmp(r->text, expected));
+
+    q->op = 'R';
+    q->action = 0;
+    exchange(s, q, r, "read-after-rejected-changes");
+    assert(!r->feedback.failed && r->content.id == article);
+    assert(!strcmp(r->content.title, "API article") && strstr(r->draft_body, "END NEXT 999"));
+}
+
 static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
                                       uint32_t article) {
     memset(q, 0, sizeof(*q));
@@ -1237,6 +1283,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     s.structured = 1;
     wwiv_settings(&s, q, r);
     note_requests(&s, q, r, article);
+    rejected_article_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     profile_requests(&s, q, r, article);
     member_preferences(&s, q, r, 0);
