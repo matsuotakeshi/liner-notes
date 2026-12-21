@@ -117,12 +117,16 @@ int download_repository_get(size_t index, DownloadReceipt *out) {
     *out = receipts[index];
     return 1;
 }
+static void encode_receipt(DurableRow *row, const Receipt *r) {
+    row->kind = 'd';
+    row->target = r->file;
+    snprintf(row->text, sizeof(row->text), "%s %s %u %s", r->subject, r->token, r->size,
+             r->protocol);
+}
 int download_repository_append(const DownloadReceipt *r) {
     Receipt staged;
     DurableRow row = {0};
-    row.kind = 'd';
-    row.target = r->file;
-    snprintf(row.text, sizeof(row.text), "%s %s %u %s", r->subject, r->token, r->size, r->protocol);
+    encode_receipt(&row, r);
     if (!prepare_receipt(&row, &staged) || !dj_append(&journal, &row))
         return 0;
     publish_receipt(staged, row.time);
@@ -134,123 +138,131 @@ static int download_snapshot(Durable *d, const DurableRow *r) {
         return 0;
     return dj_snapshot(d->fd, r->kind, ++d->sequence, r->actor, r->target, r->time, r->text, n);
 }
-int downloads_prune(Vault *v) {
-    if (!count)
-        return 1;
+typedef struct {
+    unsigned char *keep;
+    uint64_t *per_file;
+    size_t kept;
+} Retention;
+
+/* Select newest receipts per board. Do not touch the live journal if
+ * selection fails, even after a full board has already been encountered. */
+static int select_receipts(Vault *v, Retention *plan) {
     unsigned counts[1025] = {0};
-    unsigned char *keep = calloc(count, 1);
-    uint64_t *retained = calloc(total_capacity, sizeof(*retained));
-    if (!keep || !retained) {
-        free(keep);
-        free(retained);
+    for (size_t i = count; i > 0; i--) {
+        uint32_t file = receipts[i - 1].file;
+        unsigned board, limit;
+        if (!vault_log_policy(v, file, &board, &limit))
+            return 0;
+        if (limit && counts[board] >= limit)
+            continue;
+        plan->keep[i - 1] = 1;
+        counts[board]++;
+        plan->kept++;
+        plan->per_file[file]++;
+    }
+    return 1;
+}
+
+/* Replay adds retained rows to the summaries, so emit only the difference.
+ * Write the selected receipts in their original order with original times. */
+static int write_retention(Durable *next, const Retention *plan) {
+    for (uint32_t id = 1; id < total_capacity; id++) {
+        if (totals[id] <= plan->per_file[id])
+            continue;
+        DurableRow row = {0};
+        row.kind = 'S';
+        row.target = id;
+        snprintf(row.text, sizeof(row.text), "%" PRIu64, totals[id] - plan->per_file[id]);
+        if (!download_snapshot(next, &row))
+            return 0;
+    }
+    for (size_t i = 0; i < count; i++) {
+        if (!plan->keep[i])
+            continue;
+        DurableRow row = {0};
+        encode_receipt(&row, &receipts[i]);
+        row.time = receipts[i].at;
+        if (!download_snapshot(next, &row))
+            return 0;
+    }
+    return DJ_SYNC(next->fd) == 0;
+}
+
+/* Consumes the synced snapshot. Windows replays it after closing both
+ * handles. POSIX keeps the replacement open and compacts the live rows
+ * only after the directory entry is durable. */
+static int publish_retention(Durable next, const char *temp, const Retention *plan) {
+#ifdef _WIN32
+    (void)plan;
+    dj_close(&journal);
+    dj_close(&next);
+    if (!MoveFileExA(temp, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        journal.broken = 1;
         return 0;
     }
-    size_t total = 0;
-    int ok = 1;
-    for (size_t i = count; i > 0; i--) {
-        unsigned board, limit;
-        if (!vault_log_policy(v, receipts[i - 1].file, &board, &limit)) {
-            ok = 0;
-            break;
-        }
-        if (!limit || counts[board] < limit) {
-            keep[i - 1] = 1;
-            counts[board]++;
-            total++;
-            retained[receipts[i - 1].file]++;
+    count = 0;
+    memset(totals, 0, total_capacity * sizeof(*totals));
+    return dj_open(&journal, journal_path, "LNDOWN01", apply, NULL);
+#else
+    if (storage_rename(temp, journal_path)) {
+        dj_close(&next);
+        journal.broken = 1;
+        return 0;
+    }
+    dj_close(&journal);
+    if (storage_database()) {
+        uint32_t sequence = next.sequence;
+        dj_close(&next);
+        next.fd = storage_open(journal_path, O_RDWR, 0600);
+        next.sequence = sequence;
+        if (next.fd < 0) {
+            journal.broken = 1;
+            return 0;
         }
     }
-    if (!ok || total == count) {
-        free(keep);
-        free(retained);
-        return ok;
+    journal = next;
+    if (!dj_sync_parent(journal_path)) {
+        journal.broken = 1;
+        return 0;
     }
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (plan->keep[i])
+            receipts[n++] = receipts[i];
+    }
+    count = n;
+    return 1;
+#endif
+}
+
+static int replace_receipts(const Retention *plan) {
     unsigned char random[8];
     char suffix[17], temp[4160];
-    if (RAND_bytes(random, 8) != 1) {
-        free(keep);
-        free(retained);
+    if (RAND_bytes(random, 8) != 1)
         return 0;
-    }
     for (unsigned i = 0; i < 8; i++)
         snprintf(suffix + i * 2, 3, "%02x", random[i]);
     snprintf(temp, sizeof(temp), "%s.retaining-%s", journal_path, suffix);
     Durable next = {-1, 0, 0};
-    if (!dj_open(&next, temp, "LNDOWN01", NULL, NULL))
-        ok = 0;
-    for (uint32_t id = 1; ok && id < total_capacity; id++)
-        if (totals[id] > retained[id]) {
-            DurableRow row = {0};
-            row.kind = 'S';
-            row.target = id;
-            snprintf(row.text, sizeof(row.text), "%" PRIu64, totals[id] - retained[id]);
-            ok = download_snapshot(&next, &row);
-        }
-    for (size_t i = 0; ok && i < count; i++)
-        if (keep[i]) {
-            Receipt *r = &receipts[i];
-            DurableRow row = {0};
-            row.kind = 'd';
-            row.target = r->file;
-            row.time = r->at;
-            snprintf(row.text, sizeof(row.text), "%s %s %u %s", r->subject, r->token, r->size,
-                     r->protocol);
-            ok = download_snapshot(&next, &row);
-        }
-    if (ok && DJ_SYNC(next.fd))
-        ok = 0;
-#ifdef _WIN32
-    if (ok) {
-        dj_close(&journal);
-        dj_close(&next);
-        ok = MoveFileExA(temp, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
-             0;
-    }
-#else
-    if (ok)
-        ok = storage_rename(temp, journal_path) == 0;
-#endif
-    if (ok) {
-#ifdef _WIN32
-        count = 0;
-        memset(totals, 0, total_capacity * sizeof(*totals));
-        ok = dj_open(&journal, journal_path, "LNDOWN01", apply, NULL);
-        free(keep);
-        free(retained);
-        return ok;
-#else
-        dj_close(&journal);
-        if (storage_database()) {
-            uint32_t sequence = next.sequence;
-            dj_close(&next);
-            next.fd = storage_open(journal_path, O_RDWR, 0600);
-            next.sequence = sequence;
-            if (next.fd < 0) {
-                journal.broken = 1;
-                free(keep);
-                free(retained);
-                return 0;
-            }
-        }
-        journal = next;
-        if (!dj_sync_parent(journal_path)) {
-            journal.broken = 1;
-            free(keep);
-            free(retained);
-            return 0;
-        }
-#endif
-        size_t n = 0;
-        for (size_t i = 0; i < count; i++)
-            if (keep[i])
-                receipts[n++] = receipts[i];
-        count = n;
-    } else {
+    if (!dj_open(&next, temp, "LNDOWN01", NULL, NULL) || !write_retention(&next, plan)) {
         dj_close(&next);
         journal.broken = 1;
+        return 0;
     }
-    free(keep);
-    free(retained);
+    return publish_retention(next, temp, plan);
+}
+
+int downloads_prune(Vault *v) {
+    if (!count)
+        return 1;
+    Retention plan = {0};
+    plan.keep = calloc(count, 1);
+    plan.per_file = calloc(total_capacity, sizeof(*plan.per_file));
+    int ok = plan.keep && plan.per_file && select_receipts(v, &plan);
+    if (ok && plan.kept != count)
+        ok = replace_receipts(&plan);
+    free(plan.keep);
+    free(plan.per_file);
     return ok;
 }
 
