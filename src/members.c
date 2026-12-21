@@ -1184,138 +1184,179 @@ static int snapshot_row(int out, unsigned char *row, size_t size) {
     }
     return 1;
 }
-int members_compact(const char *output) {
-    if (fd < 0 || broken)
+
+/** Fixed snapshot rows use zero padding and an allocated account ID. */
+static void snapshot_event(unsigned char *row, unsigned char tag, uint32_t id) {
+    memset(row, 0, 128);
+    row[0] = tag;
+    put32(row + 4, id);
+}
+
+static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
+    snapshot_event(row, user->pending ? 'J' : 'A', id);
+    row[1] = (unsigned char)user->pending;
+    memcpy(row + 8, user->name, strlen(user->name));
+    memcpy(row + 40, user->salt, sizeof(user->salt));
+    memcpy(row + 56, user->hash, sizeof(user->hash));
+    put32(row + 88, ITERATIONS);
+    return snapshot_row(out, row, 128);
+}
+
+static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
+    snapshot_event(row, 'L', id);
+    row[8] = (unsigned char)user->level;
+    put32(row + 12, user->groups);
+    put32(row + 16, id);
+    if (!snapshot_row(out, row, 128)) {
         return 0;
+    }
+    if (!user->group_high[0] && !user->group_high[1] && !user->group_high[2]) {
+        return 1;
+    }
+    snapshot_event(row, 'G', id);
+    for (unsigned i = 0; i < 4; i++) {
+        put32(row + 8 + 4 * i, members_group_word(id, i));
+    }
+    put32(row + 24, id);
+    return snapshot_row(out, row, 128);
+}
+
+static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const User *user) {
+    if (!user->preferences) {
+        return 1;
+    }
+    snapshot_event(row, user->columns ? 'f' : 'F', id);
+    row[8] = (unsigned char)user->language;
+    row[9] = (unsigned char)user->pager;
+    if (row[0] == 'f') {
+        row[11] = (unsigned char)user->aux;
+        row[10] = (unsigned char)user->editor;
+        put32(row + 12, user->columns);
+        put32(row + 16, user->rows);
+    }
+    return snapshot_row(out, row, 128);
+}
+
+static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsigned char tag,
+                                 uint32_t target) {
+    snapshot_event(row, tag, id);
+    row[8] = 1;
+    put32(row + 12, target);
+    return snapshot_row(out, row, 128);
+}
+
+static int snapshot_notifications(int out, unsigned char *row, uint32_t id, const User *user) {
+    if (user->chat_deny && !snapshot_notification(out, row, id, 'C', 0)) {
+        return 0;
+    }
+    for (unsigned i = 0; i < 32; i++) {
+        if (user->muted[i] && !snapshot_notification(out, row, id, 'M', user->muted[i])) {
+            return 0;
+        }
+    }
+    return !user->mail_notify_deny || snapshot_notification(out, row, id, 'N', 0);
+}
+
+static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t start,
+                              unsigned char bits) {
+    for (unsigned bit = 0; bit < 8; bit++) {
+        if (bits & (1u << bit)) {
+            snapshot_event(row, 'R', id);
+            put32(row + 8, start + bit);
+            row[12] = 1;
+            if (!snapshot_row(out, row, 128)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+/** Visit each 4096-article bitmap once and emit set bits in article order.
+ * The borrowed page is used only until the next seen_page lookup.
+ */
+static int snapshot_seen(int out, unsigned char *row, uint32_t id, uint32_t last_seen) {
+    size_t bytes = (size_t)last_seen / 8 + 1;
+    for (size_t offset = 0; offset < bytes; offset += 512) {
+        const unsigned char *page = seen_page(id, (uint32_t)(offset * 8));
+        for (size_t i = 0; i < 512 && offset + i < bytes; i++) {
+            if (page[i] &&
+                !snapshot_seen_byte(out, row, id, (uint32_t)((offset + i) * 8), page[i])) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
+    MemberDraft draft;
+    int ok = members_draft(id, &draft);
+    if (ok) {
+        size_t tl = strlen(draft.title);
+        size_t bl = strlen(draft.body);
+        size_t size = compact_draft_size(bl);
+        memset(row, 0, size);
+        row[0] = 'd';
+        row[1] = 1;
+        put32(row + 4, id);
+        put32(row + 8, draft.board);
+        put32(row + 12, draft.parent);
+        put32(row + 16, 1);
+        put32(row + 20, (uint32_t)tl);
+        put32(row + 24, (uint32_t)bl);
+        memcpy(row + 32, draft.title, tl);
+        memcpy(row + 112, draft.body, bl);
+        ok = snapshot_row(out, row, size);
+    }
+    OPENSSL_cleanse(&draft, sizeof(draft));
+    return ok;
+}
+
+static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
+    const User *user = user_at(id - 1);
+    if (user->deleted) {
+        snapshot_event(row, 'X', id);
+        row[8] = (unsigned char)user->deleted;
+        put32(row + 12, user->removed_actor);
+        put32(row + 16, (uint32_t)user->removed_time);
+        put32(row + 20, (uint32_t)(user->removed_time >> 32));
+        return snapshot_row(out, row, 128);
+    }
+    return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&
+           snapshot_notifications(out, row, id, user) &&
+           snapshot_seen(out, row, id, user->last_seen) &&
+           (!user->draft.board || snapshot_draft(out, row, id));
+}
+
+int members_compact(const char *output) {
+    if (fd < 0 || broken) {
+        return 0;
+    }
 #ifdef _WIN32
     int out = _open(output, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
     int out = open(output, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
 #endif
-    if (out < 0)
+    if (out < 0) {
         return 0;
+    }
     int ok = WRITE(out, "RTMEMB01", 8) == 8;
     unsigned char row[CONTENT_BODY + 128];
+    /* Actors and muted targets may have larger IDs than the member referring to them. */
     for (uint32_t id = 1; ok && id <= count; id++) {
-        memset(row, 0, 128);
-        row[0] = (*user_at(id - 1)).pending ? 'J' : 'A';
-        row[1] = (unsigned char)(*user_at(id - 1)).pending;
-        put32(row + 4, id);
-        memcpy(row + 8, (*user_at(id - 1)).name, strlen((*user_at(id - 1)).name));
-        memcpy(row + 40, (*user_at(id - 1)).salt, 16);
-        memcpy(row + 56, (*user_at(id - 1)).hash, 32);
-        put32(row + 88, ITERATIONS);
-        ok = snapshot_row(out, row, 128);
+        ok = snapshot_account(out, row, id, user_at(id - 1));
     }
     for (uint32_t id = 1; ok && id <= count; id++) {
-        if ((*user_at(id - 1)).deleted) {
-            memset(row, 0, 128);
-            row[0] = 'X';
-            row[8] = (unsigned char)(*user_at(id - 1)).deleted;
-            put32(row + 4, id);
-            put32(row + 12, (*user_at(id - 1)).removed_actor);
-            put32(row + 16, (uint32_t)(*user_at(id - 1)).removed_time);
-            put32(row + 20, (uint32_t)((*user_at(id - 1)).removed_time >> 32));
-            ok = snapshot_row(out, row, 128);
-            continue;
-        }
-        memset(row, 0, 128);
-        row[0] = 'L';
-        row[8] = (unsigned char)(*user_at(id - 1)).level;
-        put32(row + 4, id);
-        put32(row + 12, (*user_at(id - 1)).groups);
-        put32(row + 16, id);
-        ok = snapshot_row(out, row, 128);
-        if (ok && ((*user_at(id - 1)).group_high[0] || (*user_at(id - 1)).group_high[1] ||
-                   (*user_at(id - 1)).group_high[2])) {
-            memset(row, 0, 128);
-            row[0] = 'G';
-            put32(row + 4, id);
-            for (unsigned i = 0; i < 4; i++)
-                put32(row + 8 + 4 * i, members_group_word(id, i));
-            put32(row + 24, id);
-            ok = snapshot_row(out, row, 128);
-        }
-        if (ok && (*user_at(id - 1)).preferences) {
-            memset(row, 0, 128);
-            row[0] = (*user_at(id - 1)).columns ? 'f' : 'F';
-            put32(row + 4, id);
-            row[8] = (unsigned char)(*user_at(id - 1)).language;
-            row[9] = (unsigned char)(*user_at(id - 1)).pager;
-            if (row[0] == 'f') {
-                row[11] = (unsigned char)(*user_at(id - 1)).aux;
-                row[10] = (unsigned char)(*user_at(id - 1)).editor;
-                put32(row + 12, (*user_at(id - 1)).columns);
-                put32(row + 16, (*user_at(id - 1)).rows);
-            }
-            ok = snapshot_row(out, row, 128);
-        }
-        if (ok && (*user_at(id - 1)).chat_deny) {
-            memset(row, 0, 128);
-            row[0] = 'C';
-            put32(row + 4, id);
-            row[8] = 1;
-            ok = snapshot_row(out, row, 128);
-        }
-        for (unsigned j = 0; ok && j < 32; j++)
-            if ((*user_at(id - 1)).muted[j]) {
-                memset(row, 0, 128);
-                row[0] = 'M';
-                put32(row + 4, id);
-                row[8] = 1;
-                put32(row + 12, (*user_at(id - 1)).muted[j]);
-                ok = snapshot_row(out, row, 128);
-            }
-        if (ok && (*user_at(id - 1)).mail_notify_deny) {
-            memset(row, 0, 128);
-            row[0] = 'N';
-            put32(row + 4, id);
-            row[8] = 1;
-            ok = snapshot_row(out, row, 128);
-        }
-        for (size_t j = 0; ok && j <= (size_t)(*user_at(id - 1)).last_seen / 8; j++)
-            if (seen_page(id, (uint32_t)(j * 8))[j % 512])
-                for (unsigned bit = 0; ok && bit < 8; bit++)
-                    if (seen_page(id, (uint32_t)(j * 8))[j % 512] & (1u << bit)) {
-                        memset(row, 0, 128);
-                        row[0] = 'R';
-                        put32(row + 4, id);
-                        put32(row + 8, (uint32_t)(j * 8 + bit));
-                        row[12] = 1;
-                        ok = snapshot_row(out, row, 128);
-                    }
-        if (ok && (*user_at(id - 1)).draft.board) {
-            MemberDraft draft;
-            if (!members_draft(id, &draft)) {
-                ok = 0;
-                break;
-            }
-            size_t tl = strlen(draft.title);
-            size_t bl = strlen(draft.body);
-            size_t size = compact_draft_size(bl);
-            memset(row, 0, size);
-            row[0] = 'd';
-            row[1] = 1;
-            put32(row + 4, id);
-            put32(row + 8, draft.board);
-            put32(row + 12, draft.parent);
-            put32(row + 16, 1);
-            put32(row + 20, (uint32_t)tl);
-            put32(row + 24, (uint32_t)bl);
-            memcpy(row + 32, draft.title, tl);
-            memcpy(row + 112, draft.body, bl);
-            ok = snapshot_row(out, row, size);
-            OPENSSL_cleanse(&draft, sizeof(draft));
-        }
+        ok = snapshot_member_state(out, row, id);
     }
     if (ok && profile_required) {
-        memset(row, 0, 128);
-        row[0] = 'p';
-        put32(row + 4, 1);
+        snapshot_event(row, 'p', 1);
         ok = snapshot_row(out, row, 128);
     }
-    if (ok)
+    if (ok) {
         ok = SYNC(out) == 0;
+    }
     CLOSE(out);
     OPENSSL_cleanse(row, sizeof(row));
     return ok;
