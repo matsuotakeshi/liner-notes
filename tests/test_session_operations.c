@@ -841,6 +841,31 @@ static void check_article_rejection(const BoardResult *r, const char *message) {
     assert(!r->draft_body[0]);
 }
 
+/* The worker checks manager authority before target lookup. An ordinary
+ * member can edit their own article, but cannot inspect or hide it. */
+static void article_target_denials(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t id) {
+    uint32_t current = s->current;
+    memset(q, 0, sizeof(*q));
+    q->board = 1;
+    for (const char *operation = "hri"; *operation; operation++) {
+        q->op = *operation;
+        q->number = id;
+        exchange(s, q, r, "moderation-denied-owner");
+        check_article_rejection(r, "ERR admin required\r\n");
+        q->number = UINT32_MAX;
+        exchange(s, q, r, "moderation-denied-missing");
+        check_article_rejection(r, "ERR admin required\r\n");
+    }
+    q->op = 'Z';
+    q->action = 2;
+    exchange(s, q, r, "retitle-missing-before-title");
+    check_article_rejection(r, "ERR no article\r\n");
+    q->action = 1;
+    exchange(s, q, r, "withdraw-missing-before-confirm");
+    check_article_rejection(r, "ERR no article\r\n");
+    assert(!r->selected && s->current == current);
+}
+
 /* The same out-of-range cursor has different wire errors. A rejected update
  * or unconfirmed withdrawal must leave the original readable. */
 static void rejected_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
@@ -1803,6 +1828,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     wwiv_settings(&s, q, r);
     shared_and_personal_modes(&s, q, r, 0);
     note_requests(&s, q, r, article);
+    article_target_denials(&s, q, r, article);
     rejected_article_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
     profile_requests(&s, q, r, article);

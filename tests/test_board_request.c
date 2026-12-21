@@ -20,6 +20,27 @@ ArticleOutcome mmm_signature_get(const ArticleActor *actor, MmmSignature *out) {
     return outcome;
 }
 
+/* Posting looks up a parent, not the target of a read or moderation request. */
+static void post_rejections(void) {
+    static const struct {
+        ArticleOutcome status;
+        const char *message;
+    } cases[] = {
+        {ARTICLE_NOT_FOUND, "ERR no parent\r\n"},
+        {ARTICLE_INVALID_QUERY, "ERR command\r\n"},
+        {ARTICLE_REVOKED, "ERR session revoked\r\n"},
+        {ARTICLE_POST_UNCERTAIN, "ERR storage uncertain; restart inspection required\r\n"},
+        {ARTICLE_MODERATION_WRITE, "ERR article storage\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        memset(&result, 0, sizeof(result));
+        board_post_result(cases[i].status, &result);
+        assert(result.feedback.failed && !strcmp(result.text, cases[i].message));
+        assert(result.revoked == (cases[i].status == ARTICLE_REVOKED));
+    }
+    memset(&result, 0, sizeof(result));
+}
+
 static void signature_selection(void) {
     request.user = 71;
     request.user_epoch = 43;
@@ -75,6 +96,7 @@ static void signature_boundary(void) {
 }
 
 int main(void) {
+    post_rejections();
     signature_selection();
     signature_boundary();
     puts("PASS: signature opt-in, actor, lookup failures, exact limit and one byte over");
