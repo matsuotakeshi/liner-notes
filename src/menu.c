@@ -21,56 +21,65 @@ const char *menu_text(Language language) {
  * The caller handles CR and LF separately. */
 static unsigned character_bytes(const unsigned char *input, size_t remaining) {
     unsigned c = input[0];
-    if (c < 128)
+    if (c < 128) {
         return (c == '\t' || (c >= 32 && c < 127)) ? 1 : 0;
+    }
     unsigned length = c >= 0xc2 && c <= 0xdf   ? 2
                       : c >= 0xe0 && c <= 0xef ? 3
                       : c >= 0xf0 && c <= 0xf4 ? 4
                                                : 0;
-    if (!length || length > remaining)
+    if (!length || length > remaining) {
         return 0;
+    }
     unsigned cp = c & ((1u << (7 - length)) - 1);
     for (unsigned j = 1; j < length; j++) {
-        if ((input[j] & 0xc0) != 0x80)
+        if ((input[j] & 0xc0) != 0x80) {
             return 0;
+        }
         cp = (cp << 6) | (input[j] & 63);
     }
-    if ((length == 2 && cp < 128) || (length == 3 && cp < 2048) ||
-        (length == 4 && cp < 65536) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ||
-        (cp >= 127 && cp <= 159))
+    if ((length == 2 && cp < 128) || (length == 3 && cp < 2048) || (length == 4 && cp < 65536) ||
+        cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || (cp >= 127 && cp <= 159)) {
         return 0;
+    }
     return length;
 }
 
 static int normalize(const unsigned char *input, size_t size, char *out, size_t maximum) {
     size_t i = 0;
     size_t n = 0;
-    if (size >= 3 && !memcmp(input, "\xef\xbb\xbf", 3))
+    if (size >= 3 && !memcmp(input, "\xef\xbb\xbf", 3)) {
         i = 3;
+    }
     while (i < size) {
         unsigned c = input[i];
         if (c == '\r' || c == '\n') {
-            if (n + 2 >= maximum)
+            if (n + 2 >= maximum) {
                 return 0;
+            }
             out[n++] = '\r';
             out[n++] = '\n';
             i++;
-            if (c == '\r' && i < size && input[i] == '\n')
+            if (c == '\r' && i < size && input[i] == '\n') {
                 i++;
+            }
             continue;
         }
         unsigned length = character_bytes(input + i, size - i);
-        if (!length || n + length >= maximum)
+        if (!length || n + length >= maximum) {
             return 0;
+        }
         memcpy(out + n, input + i, length);
         n += length;
         i += length;
     }
-    if (!n)
+    if (!n) {
         return 0;
+    }
     if (out[n - 1] != '\n') {
-        if (n + 2 >= maximum)
+        if (n + 2 >= maximum) {
             return 0;
+        }
         out[n++] = '\r';
         out[n++] = '\n';
     }
@@ -84,10 +93,12 @@ static int read_document(FILE *file, unsigned char *input, size_t capacity, char
                          size_t maximum, int allow_empty) {
     size_t size = fread(input, 1, capacity, file);
     int bad = ferror(file);
-    if (fclose(file) || bad || size == capacity)
+    if (fclose(file) || bad || size == capacity) {
         return 0;
-    if (allow_empty && (!size || (size == 3 && !memcmp(input, "\xef\xbb\xbf", 3))))
+    }
+    if (allow_empty && (!size || (size == 3 && !memcmp(input, "\xef\xbb\xbf", 3)))) {
         return 1;
+    }
     return normalize(input, size, out, maximum);
 }
 
@@ -95,17 +106,21 @@ static int load_section(const char *directory, Language language, unsigned part)
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s/%s-%s.txt", directory, section_names[part],
                      language_code(language));
-    if (n < 0 || (size_t)n >= sizeof(path))
+    if (n < 0 || (size_t)n >= sizeof(path)) {
         return 0;
+    }
     FILE *file = fopen(path, "rb");
     if (!file && errno == ENOENT && strcmp(directory, "menus")) {
-        n = snprintf(path, sizeof(path), "menus/%s-%s.txt", section_names[part], language_code(language));
-        if (n < 0 || (size_t)n >= sizeof(path))
+        n = snprintf(path, sizeof(path), "menus/%s-%s.txt", section_names[part],
+                     language_code(language));
+        if (n < 0 || (size_t)n >= sizeof(path)) {
             return 0;
+        }
         file = fopen(path, "rb");
     }
-    if (!file)
+    if (!file) {
         return errno == ENOENT;
+    }
     unsigned char input[4097];
     return read_document(file, input, sizeof(input), sections[language][part],
                          sizeof(sections[language][part]), 0);
@@ -118,12 +133,14 @@ int menu_load(const char *directory, int required) {
         char path[4096];
         int n =
             snprintf(path, sizeof(path), "%s/%s.txt", directory, language_code((Language)language));
-        if (n < 0 || (size_t)n >= sizeof(path))
+        if (n < 0 || (size_t)n >= sizeof(path)) {
             return 0;
+        }
         FILE *f = fopen(path, "rb");
         if (!f) {
-            if (!required && errno == ENOENT)
+            if (!required && errno == ENOENT) {
                 continue;
+            }
             fprintf(stderr, "menus: cannot read %s\n", path);
             return 0;
         }
@@ -134,10 +151,13 @@ int menu_load(const char *directory, int required) {
             return 0;
         }
     }
-    for (int language = 0; language < LANGUAGE_COUNT; language++)
-        for (unsigned part = 0; part < SECTION_COUNT; part++)
-            if (!load_section(directory, (Language)language, part))
+    for (int language = 0; language < LANGUAGE_COUNT; language++) {
+        for (unsigned part = 0; part < SECTION_COUNT; part++) {
+            if (!load_section(directory, (Language)language, part)) {
                 return 0;
+            }
+        }
+    }
     return 1;
 }
 
@@ -190,22 +210,26 @@ static int load_topic(const char *directory, int required, Language language, un
     char path[4096];
     char topic[24];
     snprintf(topic, sizeof(topic), "%s", help_topics[i]);
-    for (char *p = topic; *p; p++)
-        if (*p >= 'A' && *p <= 'Z')
+    for (char *p = topic; *p; p++) {
+        if (*p >= 'A' && *p <= 'Z') {
             *p += 32;
-    int n = snprintf(path, sizeof(path), "%s/%s/%s.txt", directory,
-                     language_code(language), topic);
-    if (n <= 0 || (size_t)n >= sizeof(path))
+        }
+    }
+    int n = snprintf(path, sizeof(path), "%s/%s/%s.txt", directory, language_code(language), topic);
+    if (n <= 0 || (size_t)n >= sizeof(path)) {
         return 0;
+    }
     FILE *file = fopen(path, "rb");
     if (!file) {
-        if (errno == ENOENT && (!required || !strcmp(help_topics[i], "LINECONF")))
+        if (errno == ENOENT && (!required || !strcmp(help_topics[i], "LINECONF"))) {
             return 1;
+        }
         fprintf(stderr, "help: cannot read %s\n", path);
         return 0;
     }
     unsigned char input[16385];
-    if (!read_document(file, input, sizeof(input), helps[language][i], sizeof(helps[language][i]), 0)) {
+    if (!read_document(file, input, sizeof(input), helps[language][i], sizeof(helps[language][i]),
+                       0)) {
         fprintf(stderr, "help: invalid UTF-8, empty or oversized topic: %s\n", path);
         return 0;
     }
@@ -215,10 +239,13 @@ static int load_topic(const char *directory, int required, Language language, un
 int help_load(const char *directory, int required) {
     explicit_help = required;
     memset(helps, 0, sizeof(helps));
-    for (int l = 0; l < LANGUAGE_COUNT; l++)
-        for (unsigned i = 0; i < HELP_TOPICS; i++)
-            if (!load_topic(directory, required, (Language)l, i))
+    for (int l = 0; l < LANGUAGE_COUNT; l++) {
+        for (unsigned i = 0; i < HELP_TOPICS; i++) {
+            if (!load_topic(directory, required, (Language)l, i)) {
                 return 0;
+            }
+        }
+    }
     return 1;
 }
 
@@ -235,15 +262,19 @@ int site_load(const char *info, const char *bye) {
     for (unsigned i = 0; i < 2; i++) {
         FILE *f = fopen(paths[i], "rb");
         if (!f) {
-            if (errno == ENOENT)
+            if (errno == ENOENT) {
                 continue;
+            }
             return 0;
         }
-        if (i == 1)
+        if (i == 1) {
             have_goodbye = 1;
+        }
         unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), site_messages[i], sizeof(site_messages[i]), 1))
+        if (!read_document(f, input, sizeof(input), site_messages[i], sizeof(site_messages[i]),
+                           1)) {
             return 0;
+        }
     }
     return 1;
 }
@@ -270,17 +301,22 @@ int login_text_load(const char *directory) {
     memset(hourly_messages, 0, sizeof(hourly_messages));
     for (unsigned h = 0; h < 24; h++) {
         char path[4096];
-        if (snprintf(path, sizeof(path), "%s/greeting-%02u.txt", directory, h) >= (int)sizeof(path))
+        if (snprintf(path, sizeof(path), "%s/greeting-%02u.txt", directory, h) >=
+            (int)sizeof(path)) {
             return 0;
+        }
         FILE *f = fopen(path, "rb");
         if (!f) {
-            if (errno == ENOENT)
+            if (errno == ENOENT) {
                 continue;
+            }
             return 0;
         }
         unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), hourly_messages[h], sizeof(hourly_messages[h]), 1))
+        if (!read_document(f, input, sizeof(input), hourly_messages[h], sizeof(hourly_messages[h]),
+                           1)) {
             return 0;
+        }
     }
     const char *names[] = {"welcome.txt", "systemnews.txt", "birthday.txt"};
     for (unsigned i = 0; i < 3; i++) {
