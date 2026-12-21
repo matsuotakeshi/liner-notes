@@ -233,6 +233,7 @@ test-legacy-transfers: runtime vaultctl
 
 clean:
 	rm -f test-board-mail-pages test-board-mail-pages.exe
+	rm -f test-board-request test-board-request.exe
 	rm -f test-board-member-pages test-board-member-pages.exe
 	rm -f test-board-article-pages test-board-article-pages.exe
 	rm -f test-board-feature-store test-board-feature-store.exe
@@ -459,6 +460,12 @@ test-board-mail-pages: tests/test_board_mail_pages.c src/board_mail_pages.c src/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_mail_pages.c src/board_mail_pages.c src/messages.c -o test-board-mail-pages
 	./test-board-mail-pages
 check: test-board-mail-pages
+
+.PHONY: test-board-request
+test-board-request: tests/test_board_request.c src/board_request.c src/board_request.h src/operation.h src/article_core.h src/runtime_limits.h src/content_limits.h src/mmm_notes.h src/date_filter.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_request.c src/board_request.c -o test-board-request
+	./test-board-request
+check: test-board-request
 
 .PHONY: test-board-member-pages
 test-board-member-pages: tests/test_board_member_pages.c src/board_member_pages.c src/board_member_pages.h src/board_request.c src/board_request.h src/operation.h src/operation_pages.h src/member_core.h src/member_fields.h src/mmm_notes.h

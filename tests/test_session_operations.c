@@ -6,6 +6,7 @@
 #include "vault_bridge.h"
 #include "vault_worker.h"
 #include "date_filter.h"
+#include "runtime_limits.h"
 #include "member_core.h"
 #include "net_cock_core.h"
 #include "wani_core.h"
@@ -923,21 +924,64 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     assert(!r->direct && !r->content.kind && !r->draft_body[0]);
 }
 
+static void enable_signature(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_NOTE_VIEW;
+    q->action = 'G';
+    q->scope = 'g';
+    strcpy(q->body, "-- apiuser\r\n");
+    exchange(s, q, r, "signature-save");
+    assert(!r->feedback.failed && !r->service_number && !strcmp(r->draft_body, q->body));
+    q->scope = 'a';
+    q->body[0] = 0;
+    exchange(s, q, r, "signature-enable");
+    assert(!r->feedback.failed && r->service_number && !strcmp(r->draft_body, "-- apiuser\r\n"));
+}
+
+/* Preparation must not sign or publish even if the request includes text.
+ * Check the parent before opening an editor or returning the compose kind. */
+static void article_preparation(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t root) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'e';
+    q->board = 1;
+    q->append_signature = 1;
+    strcpy(q->body, "unused\r\n");
+    q->action = '?';
+    exchange(s, q, r, "prepare-article");
+    assert(!r->feedback.failed && r->service_action == 'E' && r->service_number == 1);
+    assert(!r->editing && !r->selected && !r->draft_body[0] && !r->feedback.article_access);
+    q->number = root;
+    exchange(s, q, r, "prepare-reply");
+    assert(!r->feedback.failed && r->service_action == 'E' && r->service_number == 2);
+    assert(!r->editing && !r->selected && !r->draft_body[0] && !r->feedback.article_access);
+    q->action = 0;
+    exchange(s, q, r, "open-reply-editor");
+    assert(!r->feedback.failed && r->editing && !r->service_action && !r->draft_body[0]);
+    assert(!strcmp(r->text, "EDIT end with . or /CANCEL\r\n"));
+    q->number = UINT32_MAX;
+    exchange(s, q, r, "prepare-missing-parent");
+    assert(r->feedback.failed && !r->editing && !r->service_action && !r->selected);
+    assert(!strcmp(r->text, "ERR no parent\r\n") && !r->feedback.article_access);
+}
+
 /* A reply is reachable through its thread and must not leak through another root. */
 static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t root) {
     memset(q, 0, sizeof(*q));
     q->op = 'P';
     q->board = 1;
     q->number = root;
+    q->append_signature = 1;
     strcpy(q->title, "API reply");
     strcpy(q->body, "reply body\r\n");
     exchange(s, q, r, "post-reply");
     assert(!r->feedback.failed && r->selected && r->selected != root);
     uint32_t reply = r->selected;
+    assert(r->feedback.article_access == 'P' && r->feedback.article_access_id == reply);
 
     q->op = 'C';
     exchange(s, q, r, "read-child");
     assert(!r->feedback.failed && r->content.id == reply && r->content.parent == root);
+    assert(!strcmp(r->draft_body, "reply body\r\n-- apiuser\r\n"));
     assert(r->feedback.article_access == 'R' && r->feedback.article_access_id == reply);
     q->op = 'U';
     q->number = reply;
@@ -1128,6 +1172,7 @@ static void article_draft_requests(SessionCore *s, BoardRequest *q, BoardResult 
     q->board = r->board;
     q->number = r->draft_parent;
     q->cursor = first;
+    q->append_signature = 1;
     strcpy(q->title, "updated reply");
     strcpy(q->body, "saved reply\r\n");
     exchange(&other, q, r, "article-draft-revise");
@@ -1179,6 +1224,7 @@ static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r)
     q->op = 'm';
     q->action = 'w';
     strcpy(q->username, "apiuser");
+    q->append_signature = 1;
     strcpy(q->title, "draft title");
     strcpy(q->body, "first draft\r\n");
     exchange(s, q, r, "mail-draft-by-login");
@@ -1250,6 +1296,38 @@ static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r)
     exchange(s, q, r, "mail-file-invalid-suffix");
     assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
     assert(!r->mail_action && !r->binary_enter && r->page.kind == OPERATION_PAGE_NONE);
+}
+
+/* Resolve the reply first, then account for the signature. A failed send
+ * must not announce delivery. An empty reply subject inherits the original. */
+static void signed_mail(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t parent) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 's';
+    q->append_signature = 1;
+    q->number = UINT32_MAX;
+    memset(q->body, 'x', (size_t)ln_limit("BODY", BOARD_BODY));
+    exchange(s, q, r, "mail-invalid-reply-first");
+    assert(r->feedback.failed && r->mail_action == 's' && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->mail_delivery && !r->mail_id && !r->draft_body[0]);
+    q->number = parent;
+    exchange(s, q, r, "mail-signature-too-long");
+    assert(r->feedback.failed && r->mail_action == 's' && !strcmp(r->text, "ERR body limit\r\n"));
+    assert(!r->mail_delivery && !r->mail_id && !r->draft_body[0]);
+
+    strcpy(q->body, "signed mail\r\n");
+    exchange(s, q, r, "mail-signed-reply");
+    assert(!r->feedback.failed && r->mail_delivery == s->user && r->mail_id &&
+           r->mail_id != parent);
+    uint32_t id = r->mail_id;
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'R';
+    q->number = id;
+    exchange(s, q, r, "mail-read-signed-reply");
+    assert(!r->feedback.failed && r->content.id == id && r->content.parent == parent);
+    assert(!strcmp(r->content.title, "API mail") &&
+           !strcmp(r->draft_body, "signed mail\r\n-- apiuser\r\n"));
 }
 
 static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
@@ -1755,7 +1833,10 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
            !strstr(r->draft_body, "private body"));
     mail_requests(&s, q, r, mail);
+    enable_signature(&s, q, r);
     mail_draft_requests(&s, q, r);
+    signed_mail(&s, q, r, mail);
+    article_preparation(&s, q, r, article);
     reply_requests(&s, q, r, article);
     article_draft_requests(&s, q, r, article);
     change_scanlists(&s, q, r);
