@@ -348,9 +348,9 @@ static const struct {
     const char *name;
     int (*accepts)(DisplayScreen screen);
 } profiles[] = {
-    {"rtbbs", stock_rtbbs}, {"mash", stock_mash}, {"mmm", stock_mmm},
-    {"net-cock", stock_net_cock}, {"vs", stock_vs}, {"wani-bbs", stock_wani_bbs},
-    {"wwiv", stock_wwiv}, {"ktbbs", stock_ktbbs}, {"big-model", stock_big_model},
+    {"rtbbs", stock_rtbbs},       {"mash", stock_mash},   {"mmm", stock_mmm},
+    {"net-cock", stock_net_cock}, {"vs", stock_vs},       {"wani-bbs", stock_wani_bbs},
+    {"wwiv", stock_wwiv},         {"ktbbs", stock_ktbbs}, {"big-model", stock_big_model},
     {"erika-k", stock_erika_k},
 };
 

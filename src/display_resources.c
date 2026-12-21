@@ -548,8 +548,8 @@ static int load_screen(DisplayResources *catalog, const ResourceSource *source,
     size_t ui = source->ui;
     int common = ui == catalog->ui_count;
     const char *name = common ? "common" : catalog->uis[ui];
-    DisplayStock policy = source->stock_only ? display_stock(name, common, screen)
-                                            : DISPLAY_STOCK_DIRECT;
+    DisplayStock policy =
+        source->stock_only ? display_stock(name, common, screen) : DISPLAY_STOCK_DIRECT;
     if (policy == DISPLAY_STOCK_SKIP) {
         return 1;
     }
