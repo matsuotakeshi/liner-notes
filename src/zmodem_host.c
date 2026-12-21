@@ -141,110 +141,147 @@ int zhost_supported(const char *path) {
 }
 void zhost_reap(uint64_t now) {
     clock_now = now;
-    for (int i = 0; i < ZMODEM_MAX; i++)
-        if (retired[i].pid) {
-            int status;
-            pid_t p = waitpid(retired[i].pid, &status, WNOHANG);
-            if (p == retired[i].pid || (p < 0 && errno == ECHILD)) {
-                retired[i].pid = 0;
-                if (active)
-                    active--;
-            } else if (now - retired[i].at > 2000)
-                kill(-retired[i].pid, SIGKILL);
+    for (int i = 0; i < ZMODEM_MAX; i++) {
+        pid_t child = retired[i].pid;
+        if (!child) {
+            continue;
         }
+        int status;
+        pid_t result = waitpid(child, &status, WNOHANG);
+        if (result == child || (result < 0 && errno == ECHILD)) {
+            retired[i].pid = 0;
+            if (active) {
+                active--;
+            }
+        } else if (now - retired[i].at > 2000) {
+            kill(-child, SIGKILL);
+        }
+    }
 }
-ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *user, const char *text,
-                   unsigned port, uint64_t now, unsigned protocol) {
-    zhost_reap(now);
-    if (active >= ln_limit("TRANSFERS", ZMODEM_MAX) || !zhost_supported(helper))
-        return NULL;
-    int personal = zhost_personal_receive(receive) || receive == ZHOST_SEND_BINARY;
-    if (personal && receive != ZHOST_RECEIVE_PERSONAL && protocol != 0)
-        return NULL;
-    ZHost *h = calloc(1, sizeof(*h) + (personal ? ZHOST_PERSONAL_MAX + 1u : 0));
-    if (!h)
-        return NULL;
-    h->personal = personal ? receive : 0;
-    if (personal)
-        h->payload = (char *)(h + 1);
+
+typedef struct {
+    int wire;
+    int control;
+} HelperChannels;
+
+/* Keep both child endpoints above stdio and descriptor 3, even with closed standard streams.
+ * On failure neither the host nor the caller owns an open descriptor. */
+static int open_channels(ZHost *h, HelperChannels *child) {
     int wire[2], control[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, wire)) {
-        free(h);
-        return NULL;
+        return 0;
     }
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, control)) {
         close(wire[0]);
         close(wire[1]);
-        free(h);
-        return NULL;
+        return 0;
     }
-    /* Duplicate child endpoints above stdio/control before fork. */
-    int wi = fcntl(wire[1], F_DUPFD, 4), ct = fcntl(control[1], F_DUPFD, 4);
+    child->wire = fcntl(wire[1], F_DUPFD, 4);
+    child->control = fcntl(control[1], F_DUPFD, 4);
     close(wire[1]);
     close(control[1]);
-    if (wi < 0 || ct < 0) {
-        if (wi >= 0)
-            close(wi);
-        if (ct >= 0)
-            close(ct);
+    if (child->wire < 0 || child->control < 0) {
+        if (child->wire >= 0) {
+            close(child->wire);
+        }
+        if (child->control >= 0) {
+            close(child->control);
+        }
         close(wire[0]);
         close(control[0]);
+        return 0;
+    }
+    h->wire = wire[0];
+    h->control = control[0];
+    return 1;
+}
+
+/* Match the action argument of scripts/zmodem_host.py. Protocol zero has no prefix. */
+static const char *helper_action(int mode, unsigned protocol, char *buffer, size_t capacity) {
+    static const char *const actions[] = {
+        "send", "receive", "batch", "receive-in", "receive-mail", "send-mail",
+        "receive-many", "receive-resume", "receive-mail-resume", "receive-many-resume",
+        "batch-mail", "receive-mail-many", "receive-mail-many-resume",
+        [ZHOST_RECEIVE_PERSONAL] = "receive-pfile",
+        [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
+        [ZHOST_SEND_BINARY] = "send-pfile-bin",
+    };
+    static const char codes[] = "zxygmtsk";
+    const char *action = "receive";
+    if (mode >= 0 && (size_t)mode < sizeof(actions) / sizeof(actions[0])) {
+        action = actions[mode];
+    }
+    if (!protocol) {
+        return action;
+    }
+    if (protocol >= sizeof(codes) - 1) {
+        return NULL;
+    }
+    int length = snprintf(buffer, capacity, "%c-%s", codes[protocol], action);
+    return length >= 0 && (size_t)length < capacity ? buffer : NULL;
+}
+
+static void child_descriptors(HelperChannels child, long maxfd) {
+    if (setpgid(0, 0) < 0 || dup2(child.wire, STDIN_FILENO) < 0 ||
+        dup2(child.wire, STDOUT_FILENO) < 0 || dup2(child.control, 3) < 0) {
+        _exit(126);
+    }
+    int nullfd = open("/dev/null", O_WRONLY);
+    if (nullfd < 0 || dup2(nullfd, STDERR_FILENO) < 0) {
+        _exit(126);
+    }
+    for (int fd = 4; fd < maxfd; fd++) {
+        close(fd);
+    }
+}
+
+ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *user, const char *text,
+                   unsigned port, uint64_t now, unsigned protocol) {
+    zhost_reap(now);
+    if (active >= ln_limit("TRANSFERS", ZMODEM_MAX) || !zhost_supported(helper)) {
+        return NULL;
+    }
+    int personal = zhost_personal_receive(receive) || receive == ZHOST_SEND_BINARY;
+    if (personal && receive != ZHOST_RECEIVE_PERSONAL && protocol != 0) {
+        return NULL;
+    }
+    ZHost *h = calloc(1, sizeof(*h) + (personal ? ZHOST_PERSONAL_MAX + 1u : 0));
+    if (!h) {
+        return NULL;
+    }
+    if (personal) {
+        h->personal = receive;
+        h->payload = (char *)(h + 1);
+    }
+    HelperChannels child;
+    if (!open_channels(h, &child)) {
         free(h);
         return NULL;
     }
-    char number[24], service[24];
+    /* Prepare strings in the parent. Keep invalid protocol failure after descriptor setup. */
+    char number[24], service[24], selected[48];
     snprintf(number, sizeof(number), "%u", id);
     snprintf(service, sizeof(service), "%u", port);
+    const char *action = helper_action(receive, protocol, selected, sizeof(selected));
     long maxfd = sysconf(_SC_OPEN_MAX);
-    if (maxfd < 0)
-        maxfd = 65536;
     pid_t pid = fork();
     if (!pid) {
-        if (setpgid(0, 0) < 0 || dup2(wi, STDIN_FILENO) < 0 || dup2(wi, STDOUT_FILENO) < 0 ||
-            dup2(ct, 3) < 0)
-            _exit(126);
-        int nullfd = open("/dev/null", O_WRONLY);
-        if (nullfd < 0 || dup2(nullfd, STDERR_FILENO) < 0)
-            _exit(126);
-        for (int fd = 4; fd < maxfd; fd++)
-            close(fd);
-        const char *action = receive == ZHOST_SEND_BINARY      ? "send-pfile-bin"
-                             : receive == ZHOST_RECEIVE_BINARY ? "receive-pfile-bin"
-                             : personal                        ? "receive-pfile"
-                             : receive == 12                   ? "receive-mail-many-resume"
-                             : receive == 11                   ? "receive-mail-many"
-                             : receive == 10                   ? "batch-mail"
-                             : receive == 9                    ? "receive-many-resume"
-                             : receive == 8                    ? "receive-mail-resume"
-                             : receive == 7                    ? "receive-resume"
-                             : receive == 6                    ? "receive-many"
-                             : receive == 5                    ? "send-mail"
-                             : receive == 4                    ? "receive-mail"
-                             : receive == 3                    ? "receive-in"
-                             : receive == 2                    ? "batch"
-                             : receive                         ? "receive"
-                                                               : "send";
-        const char *codes[] = {"z", "x", "y", "g", "m", "t", "s", "k"};
-        char selected[48];
-        if (protocol > 7)
-            _exit(127);
-        snprintf(selected, sizeof(selected), "%s-%s", codes[protocol], action);
-        execl(helper, helper, protocol ? selected : action, number, user, text, service,
-              (char *)NULL);
+        child_descriptors(child, maxfd < 0 ? 65536 : maxfd);
+        if (action) {
+            execl(helper, helper, action, number, user, text, service, (char *)NULL);
+        }
         _exit(127);
     }
-    close(wi);
-    close(ct);
+    close(child.wire);
+    close(child.control);
     if (pid < 0) {
-        close(wire[0]);
-        close(control[0]);
+        close(h->wire);
+        close(h->control);
         free(h);
         return NULL;
     }
     setpgid(pid, pid);
     h->pid = pid;
-    h->wire = wire[0];
-    h->control = control[0];
     h->started = now;
     active++;
     if (nonblock(h->wire) || nonblock(h->control)) {
@@ -253,6 +290,7 @@ ZHost *zhost_start(const char *helper, int receive, unsigned id, const char *use
     }
     return h;
 }
+
 int zhost_room(ZHost *h) {
     return h->input_size < sizeof(h->input);
 }
