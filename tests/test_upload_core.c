@@ -105,6 +105,17 @@ int main(int argc, char **argv) {
                VAULT_OK &&
            next == 3);
     assert(vault_upload_finish(v, &owner, second, &e) == VAULT_OK && e.id == second && e.size == 0);
+    /* Denial at publication leaves a staged payload. A fresh authorized finish
+     * must verify those same bytes before committing the reservation once. */
+    unsigned calls = 1;
+    vault_set_guard(v, allow_first_block, &calls);
+    assert(vault_upload_finish(v, &owner, first, &e) == VAULT_DENIED && calls == 2);
+    vault_close(v);
+    assert(vault_open(argv[1], &v) == VAULT_OK);
+    assert(vault_upload_status(v, &owner, first, &state) == VAULT_OK &&
+           state.state == VAULT_UPLOAD_ACTIVE && state.received == 3);
+    assert(vault_info(v, &owner, first, &e) == VAULT_NOT_FOUND);
+    assert(vault_upload_finish(v, &other, first, &e) == VAULT_DENIED);
     assert(vault_upload_finish(v, &owner, first, &e) == VAULT_OK && e.id == first &&
            !strcmp(e.publisher, owner.subject));
     assert(vault_upload_finish(v, &owner, first, &e) == VAULT_OK && e.id == first);
