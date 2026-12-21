@@ -1208,158 +1208,122 @@ static int direct_chain(Session *s, char *line) {
     return 1;
 }
 
-void vs_line(Session *s, char *line) {
+static void login_command(Session *s, VsCommand c, char *line) {
+    if (key(c, "LOGIN"))
+        mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
+    else if (key(c, "REGISTER"))
+        mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
+    else if (key(c, "UI"))
+        mmm_ui_choose_profile(s, c.argument);
+    else if (!*line || key(c, "?") || key(c, "H"))
+        vs_help(s, "");
+    else if (mmm_ui_text_valid(line, 32))
+        mmm_ui_auth_start(s, line, AUTH_LOGIN);
+    else
+        bad(s);
+}
+
+static void manage_command(Session *s, VsCommand c) {
+    if (key(c, "Q")) {
+        home(s);
+        return;
+    }
+    for (char *p = c.key; *p; p++) {
+        if (*p >= 'A' && *p <= 'Z') {
+            *p = (char)(*p - 'A' + 'a');
+        }
+    }
+    if (!mmm_ui_manage_command(s, c.key, c.argument)) {
+        bad(s);
+    }
+}
+
+/* Use the directory parent, current board or global scope supplied by the screen. */
+static int traversal_command(Session *s, VsCommand c, uint32_t scope) {
+    if (key(c, "P")) {
+        pointer_open(s, scope, c.argument);
+    } else if (key(c, "N") || key(c, "NA")) {
+        start_targets(s, scope, key(c, "NA"), 0);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static void directory_command(Session *s, VsCommand c, char *line) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
-    if (m->screen == CHAT_SCREEN) {
-        chat_line(s, line);
-        return;
-    }
-    if (m->screen == TALK_SCREEN) {
-        if (!strcmp(line, "Q") || !strcmp(line, "q"))
-            home(s);
-        else
-            mmm_conference_line(s, line);
-        return;
-    }
-    VsCommand c = vs_command(line);
     uint32_t id;
-    if (!s->core.user) {
-        if (key(c, "LOGIN"))
-            mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
-        else if (key(c, "REGISTER"))
-            mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
-        else if (key(c, "UI"))
-            mmm_ui_choose_profile(s, c.argument);
-        else if (!*line || key(c, "?") || key(c, "H"))
-            vs_help(s, "");
-        else if (mmm_ui_text_valid(line, 32))
-            mmm_ui_auth_start(s, line, AUTH_LOGIN);
+    if (traversal_command(s, c, m->parent)) {
+        return;
+    }
+    if (key(c, "Q"))
+        home(s);
+    else if (key(c, ".")) {
+        if (m->depth)
+            m->parent = m->ancestors[--m->depth];
         else
-            bad(s);
+            m->parent = 0;
+        mmm_ui_boards(s, 0);
+    } else if (key(c, "+") || !*line)
+        mmm_ui_boards(s, 0);
+    else if (key(c, "MORE") && m->next)
+        mmm_ui_boards(s, m->next);
+    else if (key(c, "*"))
+        start_targets(s, m->parent, 0, 1);
+    else if (key(c, "A"))
+        set_mask(s, c.argument, 0);
+    else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
+        char target[16];
+        snprintf(target, sizeof(target), "#%u", m->rows[id - 1]);
+        select_board(s, target);
+    } else
+        select_board(s, line);
+}
+
+static void board_command(Session *s, VsCommand c) {
+    VsUi *u = vs(s);
+    MmmUi *m = &u->common;
+    uint32_t id;
+    if (traversal_command(s, c, s->core.board)) {
         return;
     }
-    if (u->input == VS_IDLE || u->input == VS_DIRECT_MENU) {
-        if ((m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && direct_chain(s, line))
-            return;
-        if (vs_direct(line).kind == VS_DIRECT_JUMP) {
-            jump(s);
-            return;
-        }
-    }
-    if (key(c, "H") || key(c, "?")) {
-        vs_help(s, c.argument);
-        return;
-    }
-    if (pending_input(s, c, line))
-        return;
-    if (key(c, "/W")) {
-        peers(s);
-        return;
-    }
-    if (key(c, "/T")) {
-        telegram(s, c.argument);
-        return;
-    }
-    if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c))
-        return;
-    if (m->screen == OPEN_SCREEN || m->screen == NEW_SCREEN) {
-        read_command(s, c);
-        return;
-    }
-    if (m->screen == FILER_SCREEN) {
-        files(s, c);
-        return;
-    }
-    if (m->screen == MAIL_SCREEN) {
-        mailbox(s, c);
-        return;
-    }
-    if (m->screen == MANAGE_SCREEN) {
-        if (key(c, "Q"))
-            home(s);
-        else {
-            for (char *p = c.key; *p; p++)
-                if (*p >= 'A' && *p <= 'Z')
-                    *p = (char)(*p - 'A' + 'a');
-            if (!mmm_ui_manage_command(s, c.key, c.argument))
-                bad(s);
-        }
-        return;
-    }
-    if (m->screen == GAMES_SCREEN) {
-        if (key(c, "Q") || key(c, "0"))
-            home(s);
-        else if (mmm_number(c.key, &id))
-            mmm_games(s, id);
-        else
-            bad(s);
-        return;
-    }
-    if (m->screen == NOTES_SCREEN) {
-        if (key(c, "Q"))
-            home(s);
-        else if (key(c, ".")) {
-            if (m->depth)
-                m->parent = m->ancestors[--m->depth];
-            else
-                m->parent = 0;
-            mmm_ui_boards(s, 0);
-        } else if (key(c, "+") || !*line)
-            mmm_ui_boards(s, 0);
-        else if (key(c, "MORE") && m->next)
-            mmm_ui_boards(s, m->next);
-        else if (key(c, "*"))
-            start_targets(s, m->parent, 0, 1);
-        else if (key(c, "A"))
-            set_mask(s, c.argument, 0);
-        else if (key(c, "P"))
-            pointer_open(s, m->parent, c.argument);
-        else if (key(c, "N") || key(c, "NA"))
-            start_targets(s, m->parent, key(c, "NA"), 0);
-        else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
-            char target[16];
-            snprintf(target, sizeof(target), "#%u", m->rows[id - 1]);
-            select_board(s, target);
+    if (key(c, "Q"))
+        home(s);
+    else if (key(c, "."))
+        mmm_ui_boards(s, 0);
+    else if (key(c, "*") && !*c.argument)
+        mmm_ui_subboards(s, s->core.board);
+    else if (key(c, "R")) {
+        u->selector_root = 0;
+        u->read_related = 0;
+        if (!*c.argument)
+            u->input = VS_READ_START;
+        else if (mmm_number(c.argument, &id)) {
+            u->descending = 0;
+            read_body(s, id);
         } else
-            select_board(s, line);
-        return;
-    }
-    if (m->screen == BOARD_SCREEN) {
-        if (key(c, "Q"))
-            home(s);
-        else if (key(c, "."))
-            mmm_ui_boards(s, 0);
-        else if (key(c, "*") && !*c.argument)
-            mmm_ui_subboards(s, s->core.board);
-        else if (key(c, "R")) {
-            u->selector_root = 0;
-            u->read_related = 0;
-            if (!*c.argument)
-                u->input = VS_READ_START;
-            else if (mmm_number(c.argument, &id)) {
-                u->descending = 0;
-                read_body(s, id);
-            } else
-                bad(s);
-        } else if (key(c, "L"))
-            titles(s, c.argument);
-        else if (key(c, "MORE") && m->next)
-            page(s, VS_LIST, 0, m->next, u->page_backwards, 0);
-        else if (key(c, "W"))
-            start_post(s, 0);
-        else if (key(c, "A"))
-            set_mask(s, c.argument, s->core.board);
-        else if (key(c, "P"))
-            pointer_open(s, s->core.board, c.argument);
-        else if (key(c, "N") || key(c, "NA"))
-            start_targets(s, s->core.board, key(c, "NA"), 0);
-        else if (key(c, "#"))
-            mmm_simple_operation(s, '!', 'i', s->core.board, JOB_MANAGE);
-        else if (key(c, "J") || key(c, "DJ"))
-            jump(s);
-        else
             bad(s);
+    } else if (key(c, "L"))
+        titles(s, c.argument);
+    else if (key(c, "MORE") && m->next)
+        page(s, VS_LIST, 0, m->next, u->page_backwards, 0);
+    else if (key(c, "W"))
+        start_post(s, 0);
+    else if (key(c, "A"))
+        set_mask(s, c.argument, s->core.board);
+    else if (key(c, "#"))
+        mmm_simple_operation(s, '!', 'i', s->core.board, JOB_MANAGE);
+    else if (key(c, "J") || key(c, "DJ"))
+        jump(s);
+    else
+        bad(s);
+}
+
+static void main_command(Session *s, VsCommand c, const char *line) {
+    VsUi *u = vs(s);
+    MmmUi *m = &u->common;
+    if (traversal_command(s, c, 0)) {
         return;
     }
     if (key(c, "B")) {
@@ -1368,9 +1332,7 @@ void vs_line(Session *s, char *line) {
             select_board(s, c.argument);
         else
             mmm_ui_boards(s, 0);
-    } else if (key(c, "N") || key(c, "NA"))
-        start_targets(s, 0, key(c, "NA"), 0);
-    else if (key(c, "NF")) {
+    } else if (key(c, "NF")) {
         uint64_t ignored;
         if (!parse_date(c.argument, &ignored)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_FILE_DATE, NULL);
@@ -1402,9 +1364,7 @@ void vs_line(Session *s, char *line) {
     else if (key(c, "U")) {
         u->input = VS_MODE_MENU;
         vs_menu(s, 1);
-    } else if (key(c, "P"))
-        pointer_open(s, 0, c.argument);
-    else if (key(c, "A"))
+    } else if (key(c, "A"))
         mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
     else if (key(c, "#"))
         mmm_simple_operation(s, '!', 'V', 0, JOB_MANAGE);
@@ -1421,6 +1381,89 @@ void vs_line(Session *s, char *line) {
         vs_menu(s, 0);
     else
         bad(s);
+}
+
+static void screen_command(Session *s, VsCommand c, char *line) {
+    uint32_t id;
+    switch (vs(s)->common.screen) {
+    case OPEN_SCREEN:
+    case NEW_SCREEN:
+        read_command(s, c);
+        break;
+    case FILER_SCREEN:
+        files(s, c);
+        break;
+    case MAIL_SCREEN:
+        mailbox(s, c);
+        break;
+    case MANAGE_SCREEN:
+        manage_command(s, c);
+        break;
+    case GAMES_SCREEN:
+        if (key(c, "Q") || key(c, "0")) {
+            home(s);
+        } else if (mmm_number(c.key, &id)) {
+            mmm_games(s, id);
+        } else {
+            bad(s);
+        }
+        break;
+    case NOTES_SCREEN:
+        directory_command(s, c, line);
+        break;
+    case BOARD_SCREEN:
+        board_command(s, c);
+        break;
+    default:
+        main_command(s, c, line);
+        break;
+    }
+}
+
+void vs_line(Session *s, char *line) {
+    VsUi *u = vs(s);
+    MmmUi *m = &u->common;
+    if (m->screen == CHAT_SCREEN) {
+        chat_line(s, line);
+        return;
+    }
+    if (m->screen == TALK_SCREEN) {
+        if (!strcmp(line, "Q") || !strcmp(line, "q"))
+            home(s);
+        else
+            mmm_conference_line(s, line);
+        return;
+    }
+    VsCommand c = vs_command(line);
+    if (!s->core.user) {
+        login_command(s, c, line);
+        return;
+    }
+    if (u->input == VS_IDLE || u->input == VS_DIRECT_MENU) {
+        if ((m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && direct_chain(s, line))
+            return;
+        if (vs_direct(line).kind == VS_DIRECT_JUMP) {
+            jump(s);
+            return;
+        }
+    }
+    if (key(c, "H") || key(c, "?")) {
+        vs_help(s, c.argument);
+        return;
+    }
+    if (pending_input(s, c, line))
+        return;
+    if (key(c, "/W")) {
+        peers(s);
+        return;
+    }
+    if (key(c, "/T")) {
+        telegram(s, c.argument);
+        return;
+    }
+    if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c))
+        return;
+    screen_command(s, c, line);
 }
 
 static void settings_result(Session *s, const OperationResult *r, const OperationPage *p) {
