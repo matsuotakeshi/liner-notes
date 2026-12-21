@@ -141,6 +141,12 @@ def run(binary, menu_dir, output=None, *, baseline=False):
                             and cell_count(line) == frame
                             for line in lines[top + 1 : bottom]
                         ), (name, width, screen)
+                        if name == "mmm" and width == 40:
+                            commands = ("mail", "notes", "filer", "chat", "term", "games", "off")
+                            for i, command in enumerate(commands, 1):
+                                row = lines[top + i]
+                                assert f"[{i}]" in row and f"({command})" in row, (row, screen)
+                            assert not lines[top + 8].strip("| "), screen
                         if name == "mmm" and width >= 80:
                             cells = lines[top + 1 : top + 5]
                             assert all(
