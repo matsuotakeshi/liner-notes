@@ -39,6 +39,13 @@ void board_fail(BoardResult *result, const char *message);
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
 void board_member_result(MemberOutcome outcome, BoardResult *result);
 
+/* These operations target an existing article. Posting uses a parent instead. */
+typedef enum { BOARD_TARGET_READ, BOARD_TARGET_MODERATION, BOARD_TARGET_EDIT } BoardArticleTarget;
+
+/** Report a rejected read, HIDE/RESTORE or WITHDRAW/RETITLE. The caller handles
+ * success and confirmation. This does not select, authorize or log an article. */
+void board_article_failure(BoardResult *result, BoardArticleTarget target, ArticleOutcome status);
+
 /** Decode the lower bound. Use it only if this function succeeds. */
 int board_request_since(const BoardRequest *request, uint64_t *since);
 

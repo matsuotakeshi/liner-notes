@@ -114,22 +114,7 @@ static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, 
         article_read(&actor, id, inspect, &view, r->draft_body, sizeof(r->draft_body));
     if (result != ARTICLE_OK) {
         r->selected = 0;
-        switch (result) {
-        case ARTICLE_NOT_FOUND:
-            board_fail(r, "ERR no article\r\n");
-            break;
-        case ARTICLE_REVOKED:
-        case ARTICLE_ADMIN_REQUIRED:
-        case ARTICLE_MEMBER_STORAGE:
-        case ARTICLE_MODERATION_STORAGE:
-        case ARTICLE_POLICY_STORAGE:
-        case ARTICLE_EXTRAS_STORAGE:
-            board_post_result(result, r);
-            break;
-        default:
-            board_fail(r, article_storage_error);
-            break;
-        }
+        board_article_failure(r, BOARD_TARGET_READ, result);
     } else {
         r->selected = view.id;
         if (view.state == ARTICLE_VISIBLE) {
@@ -174,78 +159,6 @@ static void article_read_state(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-/* Keep the legacy error vocabulary for WITHDRAW and RETITLE. */
-static void article_change_error(ArticleOutcome result, BoardResult *r) {
-    switch (result) {
-    case ARTICLE_OK:
-    case ARTICLE_CONFIRM:
-        break;
-    case ARTICLE_LOGIN_REQUIRED:
-    case ARTICLE_REVOKED:
-    case ARTICLE_MEMBER_STORAGE:
-    case ARTICLE_MODERATION_STORAGE:
-    case ARTICLE_POLICY_STORAGE:
-    case ARTICLE_EXTRAS_STORAGE:
-    case ARTICLE_HIDDEN:
-    case ARTICLE_POSTING_DENIED:
-    case ARTICLE_ADMIN_REQUIRED:
-    case ARTICLE_BOARD_DENIED:
-    case ARTICLE_SETTINGS_STORAGE:
-        board_post_result(result, r);
-        break;
-    case ARTICLE_NOT_FOUND:
-        board_fail(r, "ERR no article\r\n");
-        break;
-    case ARTICLE_OWNER_REQUIRED:
-        board_fail(r, "ERR article owner\r\n");
-        break;
-    case ARTICLE_IMPORTED:
-        board_fail(r, "ERR imported article; use HIDE for local moderation\r\n");
-        break;
-    case ARTICLE_LINK_STORAGE:
-        board_fail(r, "ERR link storage; restart inspection required\r\n");
-        break;
-    case ARTICLE_INVALID_TITLE:
-        board_fail(r, "ERR title 1..80 bytes, no controls\r\n");
-        break;
-    case ARTICLE_STORAGE:
-    case ARTICLE_BUFFER_TOO_SMALL:
-    case ARTICLE_INVALID_READ:
-    case ARTICLE_LEGACY_BOARDS:
-    case ARTICLE_LEGACY_MEMBERS:
-    case ARTICLE_BODY_LIMIT:
-    case ARTICLE_FULL:
-    case ARTICLE_INVALID_DRAFT:
-    case ARTICLE_LEGACY_BODY:
-    case ARTICLE_POST_UNAVAILABLE:
-    case ARTICLE_POST_UNCERTAIN:
-    case ARTICLE_DRAFT_CONFLICT:
-        board_fail(r, article_storage_error);
-        break;
-    case ARTICLE_WITHDRAWN_TARGET:
-        board_fail(r, "ERR article withdrawn\r\n");
-        break;
-    case ARTICLE_MODERATION_WRITE:
-        board_fail(r, "ERR moderation storage uncertain\r\n");
-        break;
-    case ARTICLE_INVALID_QUERY:
-        board_fail(r, "ERR search query\r\n");
-        break;
-    case ARTICLE_INVALID_CURSOR:
-        board_fail(r, "ERR search cursor\r\n");
-        break;
-    case ARTICLE_READ_STATE_STORAGE:
-        board_fail(r, "ERR read-state storage\r\n");
-        break;
-    case ARTICLE_MANAGEMENT_INVALID:
-        board_fail(r, "ERR command\r\n");
-        break;
-    case ARTICLE_CATALOG_STORAGE:
-        board_fail(r, "ERR catalog storage\r\n");
-        break;
-    }
-}
-
 static void change_article(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = article_actor(q);
     ArticleOutcome result = q->action == EXTRA_WITHDRAW
@@ -258,7 +171,7 @@ static void change_article(const BoardRequest *q, BoardResult *r) {
     } else if (result == ARTICLE_CONFIRM) {
         snprintf(r->text, sizeof(r->text), "WITHDRAW CONFIRM %u\r\n", q->number);
     } else {
-        article_change_error(result, r);
+        board_article_failure(r, BOARD_TARGET_EDIT, result);
     }
 }
 
@@ -375,8 +288,6 @@ static void list_article_audit(const BoardRequest *q, BoardResult *r) {
             board_fail(r, "ERR audit filter\r\n");
         } else if (result == ARTICLE_INVALID_CURSOR) {
             board_fail(r, "ERR audit cursor\r\n");
-        } else if (result == ARTICLE_ADMIN_REQUIRED) {
-            board_fail(r, "ERR admin required\r\n");
         } else {
             board_post_result(result, r);
         }
@@ -549,30 +460,12 @@ static void moderate_article(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = article_actor(q);
     ArticleOutcome result = q->op == 'h' ? article_hide(&actor, q->board, q->number)
                                          : article_restore(&actor, q->board, q->number);
-    switch (result) {
-    case ARTICLE_OK:
-        snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'h' ? "HIDDEN SAVED" : "RESTORED",
-                 q->number);
-        break;
-    case ARTICLE_NOT_FOUND:
-        board_fail(r, "ERR no article\r\n");
-        break;
-    case ARTICLE_WITHDRAWN_TARGET:
-        board_fail(r, "ERR article withdrawn\r\n");
-        break;
-    case ARTICLE_LOGIN_REQUIRED:
-    case ARTICLE_REVOKED:
-    case ARTICLE_ADMIN_REQUIRED:
-    case ARTICLE_MEMBER_STORAGE:
-    case ARTICLE_MODERATION_STORAGE:
-    case ARTICLE_POLICY_STORAGE:
-    case ARTICLE_EXTRAS_STORAGE:
-        board_post_result(result, r);
-        break;
-    default:
-        board_fail(r, "ERR moderation storage uncertain\r\n");
-        break;
+    if (result != ARTICLE_OK) {
+        board_article_failure(r, BOARD_TARGET_MODERATION, result);
+        return;
     }
+    snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'h' ? "HIDDEN SAVED" : "RESTORED",
+             q->number);
 }
 
 static void navigate_article(const BoardRequest *q, BoardResult *r) {

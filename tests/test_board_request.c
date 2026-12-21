@@ -41,6 +41,43 @@ static void post_rejections(void) {
     memset(&result, 0, sizeof(result));
 }
 
+static void check_target(BoardArticleTarget target, ArticleOutcome status, const char *message) {
+    memset(&result, 0, sizeof(result));
+    result.service_number = 19;
+    board_article_failure(&result, target, status);
+    assert(result.feedback.failed && !strcmp(result.text, message));
+    assert(result.revoked == (status == ARTICLE_REVOKED));
+    assert(result.service_number == 19 && !result.selected && !result.feedback.article_access);
+}
+
+static void target_rejections(void) {
+    static const BoardArticleTarget targets[] = {BOARD_TARGET_READ, BOARD_TARGET_MODERATION,
+                                                 BOARD_TARGET_EDIT};
+    for (size_t i = 0; i < sizeof(targets) / sizeof(*targets); i++) {
+        check_target(targets[i], ARTICLE_NOT_FOUND, "ERR no article\r\n");
+        check_target(targets[i], ARTICLE_REVOKED, "ERR session revoked\r\n");
+        check_target(targets[i], ARTICLE_ADMIN_REQUIRED, "ERR admin required\r\n");
+        check_target(targets[i], ARTICLE_MODERATION_STORAGE,
+                     "ERR moderation storage unavailable\r\n");
+        check_target(targets[i], ARTICLE_POLICY_STORAGE, "ERR board policy storage\r\n");
+    }
+    check_target(BOARD_TARGET_READ, ARTICLE_LOGIN_REQUIRED, "ERR article storage\r\n");
+    check_target(BOARD_TARGET_READ, ARTICLE_WITHDRAWN_TARGET, "ERR article storage\r\n");
+    check_target(BOARD_TARGET_MODERATION, ARTICLE_LOGIN_REQUIRED, "ERR login required\r\n");
+    check_target(BOARD_TARGET_MODERATION, ARTICLE_WITHDRAWN_TARGET, "ERR article withdrawn\r\n");
+    check_target(BOARD_TARGET_MODERATION, ARTICLE_STORAGE, "ERR moderation storage uncertain\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_STORAGE, "ERR article storage\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_WITHDRAWN_TARGET, "ERR article withdrawn\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_IMPORTED,
+                 "ERR imported article; use HIDE for local moderation\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_LINK_STORAGE,
+                 "ERR link storage; restart inspection required\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_INVALID_QUERY, "ERR search query\r\n");
+    check_target(BOARD_TARGET_EDIT, ARTICLE_OWNER_REQUIRED, "ERR article owner\r\n");
+    memset(&result, 0, sizeof(result));
+    puts("PASS: distinct read, moderation, edit and post errors preserve revocation and effects");
+}
+
 static void signature_selection(void) {
     request.user = 71;
     request.user_epoch = 43;
@@ -97,6 +134,7 @@ static void signature_boundary(void) {
 
 int main(void) {
     post_rejections();
+    target_rejections();
     signature_selection();
     signature_boundary();
     puts("PASS: signature opt-in, actor, lookup failures, exact limit and one byte over");

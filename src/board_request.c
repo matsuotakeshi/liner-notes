@@ -91,6 +91,83 @@ void board_post_result(ArticleOutcome result, BoardResult *r) {
     }
 }
 
+/* Only WITHDRAW and RETITLE expose edit-specific failures to the client. */
+static void article_edit_failure(BoardResult *result, ArticleOutcome status) {
+    switch (status) {
+    case ARTICLE_HIDDEN:
+    case ARTICLE_POSTING_DENIED:
+    case ARTICLE_BOARD_DENIED:
+    case ARTICLE_SETTINGS_STORAGE:
+        board_post_result(status, result);
+        return;
+    case ARTICLE_OWNER_REQUIRED:
+        board_fail(result, "ERR article owner\r\n");
+        return;
+    case ARTICLE_IMPORTED:
+        board_fail(result, "ERR imported article; use HIDE for local moderation\r\n");
+        return;
+    case ARTICLE_LINK_STORAGE:
+        board_fail(result, "ERR link storage; restart inspection required\r\n");
+        return;
+    case ARTICLE_INVALID_TITLE:
+        board_fail(result, "ERR title 1..80 bytes, no controls\r\n");
+        return;
+    case ARTICLE_MODERATION_WRITE:
+        board_fail(result, "ERR moderation storage uncertain\r\n");
+        return;
+    case ARTICLE_INVALID_QUERY:
+        board_fail(result, "ERR search query\r\n");
+        return;
+    case ARTICLE_INVALID_CURSOR:
+        board_fail(result, "ERR search cursor\r\n");
+        return;
+    case ARTICLE_READ_STATE_STORAGE:
+        board_fail(result, "ERR read-state storage\r\n");
+        return;
+    case ARTICLE_MANAGEMENT_INVALID:
+        board_fail(result, "ERR command\r\n");
+        return;
+    case ARTICLE_CATALOG_STORAGE:
+        board_fail(result, "ERR catalog storage\r\n");
+        return;
+    default:
+        board_fail(result, "ERR article storage\r\n");
+        return;
+    }
+}
+
+void board_article_failure(BoardResult *result, BoardArticleTarget target, ArticleOutcome status) {
+    switch (status) {
+    case ARTICLE_NOT_FOUND:
+        board_fail(result, "ERR no article\r\n");
+        return;
+    case ARTICLE_REVOKED:
+    case ARTICLE_ADMIN_REQUIRED:
+    case ARTICLE_MEMBER_STORAGE:
+    case ARTICLE_MODERATION_STORAGE:
+    case ARTICLE_POLICY_STORAGE:
+    case ARTICLE_EXTRAS_STORAGE:
+        board_post_result(status, result);
+        return;
+    default:
+        break;
+    }
+
+    /* Reads can return withdrawn placeholders. Only changes reject a
+     * withdrawn target or require a member login in this reply family. */
+    if (target == BOARD_TARGET_READ) {
+        board_fail(result, "ERR article storage\r\n");
+    } else if (status == ARTICLE_LOGIN_REQUIRED) {
+        board_post_result(status, result);
+    } else if (status == ARTICLE_WITHDRAWN_TARGET) {
+        board_fail(result, "ERR article withdrawn\r\n");
+    } else if (target == BOARD_TARGET_MODERATION) {
+        board_fail(result, "ERR moderation storage uncertain\r\n");
+    } else {
+        article_edit_failure(result, status);
+    }
+}
+
 void board_member_result(MemberOutcome result, BoardResult *r) {
     switch (result) {
     case MEMBER_CORE_REVOKED:
