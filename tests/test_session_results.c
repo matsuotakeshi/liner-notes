@@ -381,10 +381,10 @@ static void wani_route_test(Session *s) {
     assert(wani_secret(s) && !wani_ready(s));
     char answer[] = "topic -w";
     wani_line(s, answer);
-    assert(!answer[0] && !strcmp(u->old_password, "topic -w"));
+    assert(!answer[0] && !strcmp(u->change.old_password, "topic -w"));
     assert(u->password_step == 2 && !u->topic_step);
     wani_line(s, (char[]){"/CANCEL"});
-    assert(wani_ready(s) && !u->old_password[0] && u->common.screen == MAIL_SCREEN);
+    assert(wani_ready(s) && !u->change.old_password[0] && u->common.screen == MAIL_SCREEN);
     wani_line(s, (char[]){"topic -w"});
     assert(!wani_ready(s) && !wani_secret(s) && u->topic_step == 1);
     u->topic_step = 0;
