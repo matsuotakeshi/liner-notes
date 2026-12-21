@@ -543,6 +543,18 @@ static void terminal_preferences(SessionCore *s, BoardRequest *q, BoardResult *r
     assert(!r->feedback.preferences_saved && !r->preferences &&
            r->page.kind == OPERATION_PAGE_NONE);
 
+    q->cursor = 0;
+    q->title[0] = 0;
+    exchange(s, q, r, "preferences-empty-pager");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR preferences\r\n"));
+    assert(!r->feedback.preferences_saved && r->page.kind == OPERATION_PAGE_NONE);
+    q->number = UINT32_MAX;
+    exchange(s, q, r, "preferences-unknown-selector");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR preferences\r\n"));
+    assert(!r->feedback.preferences_saved && r->page.kind == OPERATION_PAGE_NONE);
+
+    q->cursor = UINT32_MAX;
+    strcpy(q->title, "1");
     q->number = 0;
     exchange(s, q, r, "preferences-query");
     assert(!r->feedback.failed && !r->feedback.preferences_saved && !r->preferences);

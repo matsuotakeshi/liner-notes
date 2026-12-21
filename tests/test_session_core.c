@@ -14,10 +14,37 @@ static int enqueue(void *context, const BoardRequest *q) {
     *v->copy = *q;
     return v->accept;
 }
+/* These are the legacy request fields, independent of the worker decoder. */
+static void preference_fields(BoardRequest *q) {
+    for (int language = 0; language <= 1; language++) {
+        for (int pager = 0; pager <= 1; pager++) {
+            memset(q, 0, sizeof(*q));
+            q->op = 'V';
+            q->number = 1;
+            q->user = 7;
+            q->user_epoch = 11;
+            PreferenceRecord record = {.language = language,
+                                       .pager = pager,
+                                       .editor = 1,
+                                       .columns = 107,
+                                       .rows = 33,
+                                       .aux = 5};
+            session_core_encode_preferences(q, &record);
+            assert(q->op == 'V' && q->number == 1 && q->user == 7 && q->user_epoch == 11);
+            assert(q->cursor == (uint32_t)language && !strcmp(q->title, pager ? "1" : "0"));
+            assert(q->scope == 1 && q->audit_article == 107 && q->audit_actor == 33);
+            assert(q->ui_aux == 5);
+        }
+    }
+    memset(q, 0, sizeof(*q));
+    puts("PASS: all four language and pager combinations retain independent request fields");
+}
+
 int main(void) {
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
+    preference_fields(q);
     SessionCore s = {
         .id = 91, .slot = 2, .active = 1, .user = 7, .user_epoch = 11, .board = 3, .now = 1000};
     s.board_grants[3] = 5;
