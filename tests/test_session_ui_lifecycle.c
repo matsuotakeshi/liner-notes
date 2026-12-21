@@ -319,6 +319,65 @@ static int capture(void *context, const char *text, size_t size) {
     return 1;
 }
 
+static void panel_rows(void) {
+    char text[] = "Heading\r\nA~One~B~Two\r\n-\n\n~~C~Three\n";
+    SessionPanelRow rows[3] = {0};
+    size_t count = 0;
+    char *title = NULL;
+    assert(session_menu_panel_rows(text, rows, &count, 3, &title));
+    assert(title == text && !strcmp(title, "Heading") && count == 3);
+    assert(!strcmp(rows[0].items[0].key, "A") && !strcmp(rows[0].items[1].en, "Two"));
+    assert(!rows[1].items[0].key && !rows[1].items[1].key);
+    assert(!rows[2].items[0].key && !strcmp(rows[2].items[1].ja, "Three"));
+    char invalid[][40] = {"\nA~One", "H\nA", "H\n~One", "H\nA~", "H\nA~a~B~b~C~c", "H\n-\n-"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        title = NULL;
+        count = 0;
+        assert(!session_menu_panel_rows(invalid[i], rows, &count, 1, &title));
+        assert(count <= 1);
+    }
+}
+
+static void settings_replies(Session *s, Captured *output) {
+    OperationResult *reply = calloc(1, sizeof(*reply));
+    assert(reply);
+    reply->slot = s->core.slot;
+    reply->session = s->core.id + 1;
+    reply->feedback.display_language_reply = 1;
+    strcpy(reply->text, "SAVED\r\n");
+    state(s)->view.menu = 1;
+    s->connection.legacy_connector = 1;
+    unsigned prompts = state(s)->events;
+    unsigned results = delivered;
+    session_result(s, reply, 10);
+    assert(!output->length && state(s)->events == prompts);
+
+    reply->session = s->core.id;
+    session_result(s, reply, 11);
+    assert(!strcmp(output->text, reply->text) && state(s)->events == prompts + 1);
+    prompts++;
+    *output = (Captured){0};
+    reply->feedback.display_theme_reply = 1;
+    reply->feedback.failed = 1;
+    session_result(s, reply, 12);
+    assert(!strcmp(output->text, reply->text) && state(s)->events == prompts + 1);
+
+    /* Charset errors have their own wire reply and take precedence. */
+    prompts++;
+    *output = (Captured){0};
+    reply->feedback.charset_reply = 1;
+    session_result(s, reply, 13);
+    assert(strstr(output->text, message_text(LANGUAGE_EN, MSG_ERR_SETTINGS_STORAGE)));
+    assert(!strstr(output->text, reply->text) && state(s)->events == prompts + 1);
+    s->connection.legacy_connector = 0;
+    prompts++;
+    *output = (Captured){0};
+    session_result(s, reply, 14);
+    assert(output->length && !strstr(output->text, reply->text));
+    assert(state(s)->events == prompts + 1 && delivered == results);
+    free(reply);
+}
+
 static void menu_layout(void) {
     Captured output = {0};
     SessionIO io = {.context = &output, .write = capture};
@@ -356,6 +415,23 @@ static void menu_layout(void) {
     session_dimensions(&s, 20, 24);
     session_menu_wrap(&s, "LOGIN / LOGOUT / ACCOUNT\r\n");
     assert(!strcmp(output.text, "LOGIN / LOGOUT /\r\nACCOUNT\r\n"));
+    static const SessionMenuGroup groups[] = {
+        {"Mail", "メール", items, 1}, {"Back", "戻る", items + 3, 1}, {"Other", "他", NULL, 0}};
+    for (unsigned lang = 0; lang < 2; lang++) {
+        state(&s)->view.language = lang ? LANGUAGE_JA : LANGUAGE_EN;
+        output = (Captured){0};
+        session_dimensions(&s, 80, 24);
+        session_menu_groups(&s, "All", "一覧", groups, 3);
+        assert(strstr(output.text, lang ? "受信一覧" : "Inbox"));
+        assert(strstr(output.text, " | ") && strstr(output.text, lang ? "戻る" : "Back"));
+        output = (Captured){0};
+        session_dimensions(&s, 20, 24);
+        session_menu_groups(&s, "All", "一覧", groups, 2);
+        assert(!strstr(output.text, " | ") && strstr(output.text, "\r\n\r\n"));
+    }
+    state(&s)->view.language = LANGUAGE_EN;
+    output = (Captured){0};
+    settings_replies(&s, &output);
     session_dispose(&s);
 }
 
@@ -617,6 +693,7 @@ int main(int argc, char **argv) {
         session_dispose(&s);
     }
     registration_limits(io);
+    panel_rows();
     menu_layout();
     free(q);
     free(r);
