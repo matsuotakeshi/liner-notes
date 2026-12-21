@@ -1,4 +1,5 @@
 /* The same worker helper supplies article posts and outgoing mail. */
+#define _POSIX_C_SOURCE 200809L
 #include "board_request.h"
 #include "mmm_notes.h"
 #include "runtime_limits.h"
