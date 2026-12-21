@@ -272,62 +272,51 @@ static void notify_all(MessageId id, uint32_t number, const char *body) {
             session_notify(&connections[i].app, id, number, body);
         }
 }
-static void service_result(BoardResult *r) {
-    if (r->service_action == 'J') {
-        if (!r->service_number) {
-            if (r->structured) {
-                DoorListing listing = {0};
-                doors_listing(r->service_next, &listing);
-                OPERATION_PAGE(r, DOORS, doors, listing);
-            }
-            doors_list(r->service_next, r->text, sizeof(r->text));
-            return;
+static void door_result(BoardResult *r) {
+    if (!r->service_number) {
+        if (r->structured) {
+            DoorListing listing = {0};
+            doors_listing(r->service_next, &listing);
+            OPERATION_PAGE(r, DOORS, doors, listing);
         }
-        if (r->slot < 0 || r->slot >= SLOTS)
-            return;
-        Connection *c = &connections[r->slot];
-        Session *s = &c->app;
-        if (c->fd == INVALID || s->core.id != r->session || !s->core.user || s->core.closing ||
-            !s->connection.binary_allowed || c->door) {
-            door_launch_diagnostic("session-admission", 0);
-            r->feedback.door_error = DOOR_REQUEST_DENIED;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR game unavailable\r\n"));
-            return;
-        }
-        int terminal_select = c->terminal.mode == TERMINAL_TELNET && !c->ssh &&
-                              !s->connection.legacy_connector && !*s->connection.connector_token;
-        c->door = door_start(r->service_number, r->service_next, s->core.user, s->core.username,
-                             s->connection.columns, s->connection.rows, now_ms(), s->core.id,
-                             s->core.user_epoch, terminal_select, &r->feedback.door_error);
-        if (!c->door) {
-            r->feedback.failed = 1;
-            strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL
-                                ? "ERR game busy\r\n"
-                                : "ERR game unavailable\r\n");
-            return;
-        }
-        s->connection.door = 1;
-        c->used = 0;
-        terminal_clear(&c->terminal);
-        session_scan_pause(s);
-        if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text)))
-            session_abort(s);
+        doors_list(r->service_next, r->text, sizeof(r->text));
         return;
     }
-    if (r->all_accounts_changed)
-        for (int i = 0; i < SLOTS; i++)
-            if (connections[i].fd != INVALID && connections[i].app.core.id != r->session)
-                session_revoke(&connections[i].app);
-    if (r->access_refresh)
-        for (int i = 0; i < SLOTS; i++)
-            if (connections[i].fd != INVALID) {
-                Session *s = &connections[i].app;
-                session_access_refresh(s);
-            }
-    if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh)
+    if (r->slot < 0 || r->slot >= SLOTS)
         return;
+    Connection *c = &connections[r->slot];
+    Session *s = &c->app;
+    if (c->fd == INVALID || s->core.id != r->session || !s->core.user || s->core.closing ||
+        !s->connection.binary_allowed || c->door) {
+        door_launch_diagnostic("session-admission", 0);
+        r->feedback.door_error = DOOR_REQUEST_DENIED;
+        r->feedback.failed = 1;
+        strcpy(r->text, "ERR game unavailable\r\n");
+        return;
+    }
+    int terminal_select = c->terminal.mode == TERMINAL_TELNET && !c->ssh &&
+                          !s->connection.legacy_connector && !*s->connection.connector_token;
+    c->door = door_start(r->service_number, r->service_next, s->core.user, s->core.username,
+                         s->connection.columns, s->connection.rows, now_ms(), s->core.id,
+                         s->core.user_epoch, terminal_select, &r->feedback.door_error);
+    if (!c->door) {
+        r->feedback.failed = 1;
+        strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL
+                            ? "ERR game busy\r\n"
+                            : "ERR game unavailable\r\n");
+        return;
+    }
+    s->connection.door = 1;
+    c->used = 0;
+    terminal_clear(&c->terminal);
+    session_scan_pause(s);
+    if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text)))
+        session_abort(s);
+}
+
+static void userlog_result(BoardResult *r) {
+    int all = !strcmp(r->service_text, "ALL");
     if (r->service_action == 'u') {
-        int all = !strcmp(r->service_text, "ALL");
         if (r->structured) {
             UserlogSessionPage page;
             const char *error =
@@ -345,65 +334,62 @@ static void service_result(BoardResult *r) {
                           sizeof(r->text));
         return;
     }
-    if (r->service_action == 'U' || r->service_action == 'V') {
-        int all = !strcmp(r->service_text, "ALL"), stats = r->service_action == 'V';
-        if (r->structured) {
-            UserlogReport page;
-            const char *error =
-                userlog_snapshot(r->service_number, r->service_next, all, stats, now_ms(), &page);
-            if (error) {
-                r->feedback.failed = 1;
-                snprintf(r->text, sizeof(r->text), "%s", error);
-            } else if (stats) {
-                OPERATION_PAGE(r, USERSTATS, userlog, page);
-            } else {
-                OPERATION_PAGE(r, USERLOG, userlog, page);
-                r->feedback.page_found = 1;
-                r->feedback.page_next = page.next;
-            }
-        } else
-            userlog_report(r->service_number, r->service_next, all, stats, now_ms(), r->text,
-                           sizeof(r->text));
-        return;
-    }
-    if (r->service_action == 'b' || r->board_refresh) {
-        for (int i = 0; i < SLOTS; i++)
-            if (connections[i].fd != INVALID) {
-                session_board_refresh(&connections[i].app);
-            }
-        return;
-    }
-    if (r->service_action == 'L') {
-        ConnectionSummary rows[CONNECTION_MAX];
-        size_t count = 0;
-        for (int i = 0; i < SLOTS; i++) {
-            Connection *c = &connections[i];
-            if (c->fd == INVALID)
-                continue;
-            ConnectionState state = connection_state(c);
-            ConnectionSummary *row = &rows[count++];
-            memset(row, 0, sizeof(*row));
-            row->id = c->app.core.id;
-            row->mode = connection_mode(&state);
-            row->telnet = c->ssh ? 2 : c->terminal.mode == TERMINAL_TELNET;
-            snprintf(row->login, sizeof(row->login), "%s",
-                     c->app.core.user ? c->app.core.username : "guest");
-            snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
-            row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
-            row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
-            row->rx = c->rx_bytes;
-            row->tx = c->tx_bytes;
-            row->queued = c->queued;
-            row->columns = c->app.connection.columns;
-            row->rows = c->app.connection.rows;
+    int stats = r->service_action == 'V';
+    if (r->structured) {
+        UserlogReport page;
+        const char *error =
+            userlog_snapshot(r->service_number, r->service_next, all, stats, now_ms(), &page);
+        if (error) {
+            r->feedback.failed = 1;
+            snprintf(r->text, sizeof(r->text), "%s", error);
+        } else if (stats) {
+            OPERATION_PAGE(r, USERSTATS, userlog, page);
+        } else {
+            OPERATION_PAGE(r, USERLOG, userlog, page);
+            r->feedback.page_found = 1;
+            r->feedback.page_next = page.next;
         }
-        if (r->structured) {
-            r->page.kind = OPERATION_PAGE_CONNECTIONS;
-            r->page.data.connections.count = count;
-            memcpy(r->page.data.connections.rows, rows, count * sizeof(*rows));
-        } else if (!connection_protocol_list(rows, count, r->text, sizeof(r->text)))
-            (r->feedback.failed = 1, strcpy(r->text, "ERR connection report\r\n"));
-    } else if (r->service_action == 'A') {
+    } else
+        userlog_report(r->service_number, r->service_next, all, stats, now_ms(), r->text,
+                       sizeof(r->text));
+}
+
+static void connection_list_result(BoardResult *r) {
+    ConnectionSummary rows[CONNECTION_MAX];
+    size_t count = 0;
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        if (c->fd == INVALID)
+            continue;
+        ConnectionState state = connection_state(c);
+        ConnectionSummary *row = &rows[count++];
+        memset(row, 0, sizeof(*row));
+        row->id = c->app.core.id;
+        row->mode = connection_mode(&state);
+        row->telnet = c->ssh ? 2 : c->terminal.mode == TERMINAL_TELNET;
+        snprintf(row->login, sizeof(row->login), "%s",
+                 c->app.core.user ? c->app.core.username : "guest");
+        snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
+        row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
+        row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
+        row->rx = c->rx_bytes;
+        row->tx = c->tx_bytes;
+        row->queued = c->queued;
+        row->columns = c->app.connection.columns;
+        row->rows = c->app.connection.rows;
+    }
+    if (r->structured) {
+        r->page.kind = OPERATION_PAGE_CONNECTIONS;
+        r->page.data.connections.count = count;
+        memcpy(r->page.data.connections.rows, rows, count * sizeof(*rows));
+    } else if (!connection_protocol_list(rows, count, r->text, sizeof(r->text))) {
+        r->feedback.failed = 1;
+        strcpy(r->text, "ERR connection report\r\n");
+    }
+}
+
+static void control_result(BoardResult *r) {
+    if (r->service_action == 'A') {
         notify_all(MSG_ADMIN_NOTICE, 0, r->service_text);
         strcpy(r->text, "ANNOUNCE SENT\r\n");
     } else if (r->service_action == 'K') {
@@ -430,6 +416,42 @@ static void service_result(BoardResult *r) {
         (r->service_action == 'K' || r->service_action == 'S' || r->service_action == 'C'))
         r->feedback.connection_control = 1;
 }
+
+static void service_result(BoardResult *r) {
+    if (r->service_action == 'J') {
+        door_result(r);
+        return;
+    }
+    if (r->all_accounts_changed)
+        for (int i = 0; i < SLOTS; i++)
+            if (connections[i].fd != INVALID && connections[i].app.core.id != r->session)
+                session_revoke(&connections[i].app);
+    if (r->access_refresh)
+        for (int i = 0; i < SLOTS; i++)
+            if (connections[i].fd != INVALID) {
+                Session *s = &connections[i].app;
+                session_access_refresh(s);
+            }
+    if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh)
+        return;
+    if (r->service_action == 'u' || r->service_action == 'U' || r->service_action == 'V') {
+        userlog_result(r);
+        return;
+    }
+    if (r->service_action == 'b' || r->board_refresh) {
+        for (int i = 0; i < SLOTS; i++)
+            if (connections[i].fd != INVALID) {
+                session_board_refresh(&connections[i].app);
+            }
+        return;
+    }
+    if (r->service_action == 'L') {
+        connection_list_result(r);
+    } else {
+        control_result(r);
+    }
+}
+
 static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
