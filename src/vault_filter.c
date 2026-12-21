@@ -41,7 +41,8 @@ static int contains(const char *text, const char *query) {
     }
     for (; *text; text++) {
         size_t i = 0;
-        while (query[i] && text[i] && fold((unsigned char)text[i]) == fold((unsigned char)query[i])) {
+        while (query[i] && text[i] &&
+               fold((unsigned char)text[i]) == fold((unsigned char)query[i])) {
             i++;
         }
         if (!query[i]) {

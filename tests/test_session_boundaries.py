@@ -398,14 +398,26 @@ class SessionBoundaries(unittest.TestCase):
     def test_vault_filters_are_independent_of_storage_and_sessions(self):
         source = SRC / 'vault_filter.c'
         if not source.exists():  # The quality baseline keeps matching inside vault.c.
-            self.assertIn('static int wildcard_part (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
+            self.assertIn(
+                'static int wildcard_part (', tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            )
             return
-        for target in ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core'):
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
             recipe = compile_recipe(target)
             self.assertEqual(recipe.count('src/vault.c'), 1, target)
             self.assertEqual(recipe.count('src/vault_filter.c'), 1, target)
         forbidden = PRIVATE_HEADERS - {'vault_filter.h'}
-        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h', 'db_index.h', 'storage_sqlite.h'}))
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                forbidden | {'session_internal.h', 'db_index.h', 'storage_sqlite.h'}
+            )
+        )
         self.assertIn('vault_filter.h', reachable(SRC / 'vault.c'))
 
     def test_mail_pages_only_format_authorized_results(self):

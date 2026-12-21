@@ -361,8 +361,9 @@ static int board_allows(Vault *v, const Principal *p, const char *name, int uplo
 static int sigop_grant(const Vault *v, const Principal *p, const char *name, int ancestor_only) {
     for (unsigned i = 0; i < v->board_count; i++) {
         const FileBoard *board = &v->boards[i];
-        if ((!ancestor_only || strcmp(name, board->name)) && vault_category_under(name, board->name) &&
-            *board->sigop && !strcmp(board->sigop, p->subject)) {
+        if ((!ancestor_only || strcmp(name, board->name)) &&
+            vault_category_under(name, board->name) && *board->sigop &&
+            !strcmp(board->sigop, p->subject)) {
             return 1;
         }
     }
@@ -1157,8 +1158,9 @@ enum { VAULT_PAGE_ENTRIES = 8, VAULT_SCAN_IDS = 256 };
 /* A page can be empty and still have a continuation. Count every ID
  * against the scan budget, but only copy visible matches under the lock.
  */
-static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor, const VaultFilter *filter,
-                             VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
+static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
+                             const VaultFilter *filter, VaultEntry out[VAULT_PAGE_ENTRIES],
+                             size_t *count, uint32_t *next) {
     *count = 0;
     *next = 0;
     if (!allowed(p, CAP_VAULT_READ)) {
@@ -1179,7 +1181,8 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor, cons
     }
     uint32_t id = cursor ? cursor : 1;
     unsigned scanned = 0;
-    for (; id <= v->last && *count < VAULT_PAGE_ENTRIES && scanned < VAULT_SCAN_IDS; id++, scanned++) {
+    for (; id <= v->last && *count < VAULT_PAGE_ENTRIES && scanned < VAULT_SCAN_IDS;
+         id++, scanned++) {
         const VaultEntry *entry = visible_entry(v, p, id);
         if (entry && vault_filter_matches(filter, entry, v->board_count != 0)) {
             out[(*count)++] = *entry;
@@ -1208,8 +1211,7 @@ VaultResult vault_news(Vault *v, const Principal *p, uint32_t cursor, uint64_t s
 }
 VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
                           const char *category, VaultEntry out[8], size_t *count, uint32_t *next) {
-    const VaultFilter filter = {
-        .kind = VAULT_FILTER_NEWS, .category = category, .since = since};
+    const VaultFilter filter = {.kind = VAULT_FILTER_NEWS, .category = category, .since = since};
     return file_page(v, p, cursor, &filter, out, count, next);
 }
 

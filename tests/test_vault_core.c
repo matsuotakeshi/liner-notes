@@ -150,7 +150,8 @@ static void nested_filters(Vault *v, const Principal *manager, const Principal *
                            const char *source) {
     VaultEntry file;
     assert(vault_board_set(v, manager, "Docs/text", "all", "none") == VAULT_OK);
-    assert(vault_import_in(v, manager, source, "a.b.Txt", "Case*?", "Docs/text", &file) == VAULT_OK);
+    assert(vault_import_in(v, manager, source, "a.b.Txt", "Case*?", "Docs/text", &file) ==
+           VAULT_OK);
     VaultEntry page[8];
     size_t count;
     uint32_t next;
@@ -158,8 +159,8 @@ static void nested_filters(Vault *v, const Principal *manager, const Principal *
     assert(count == 1 && page[0].id == file.id && !next);
     assert(vault_search(v, reader, 0, "A.B?.TXT", "", page, &count, &next) == VAULT_OK);
     assert(count == 1 && page[0].id == file.id && !next);
-    assert(vault_search_field(v, reader, 0, "CASE*?", NULL, VAULT_SEARCH_DESCRIPTION, page,
-                              &count, &next) == VAULT_OK);
+    assert(vault_search_field(v, reader, 0, "CASE*?", NULL, VAULT_SEARCH_DESCRIPTION, page, &count,
+                              &next) == VAULT_OK);
     assert(count == 1 && page[0].id == file.id);
     assert(vault_search(v, reader, 0, "CASE*?", NULL, page, &count, &next) == VAULT_OK);
     assert(!count && !next);

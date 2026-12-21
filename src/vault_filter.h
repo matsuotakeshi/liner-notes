@@ -11,7 +11,7 @@ typedef struct {
     const char *category; /* NULL includes every visible category. */
     const char *query;    /* Required only for search. */
     VaultSearchField field;
-    uint64_t since;       /* Inclusive for news. */
+    uint64_t since; /* Inclusive for news. */
 } VaultFilter;
 
 int vault_category_under(const char *name, const char *parent);
