@@ -87,71 +87,53 @@ static void report_policy_settings(const CatalogActor *actor, uint32_t b, BoardR
              settings.password_set ? "ON" : "OFF");
 }
 
-static void board_policy_execute(const BoardRequest *q, uint32_t b, BoardResult *r) {
-    CatalogActor actor = {q->user, q->user_epoch};
-    CatalogOutcome result;
-    if (q->action == 'A') {
-        access_page(&actor, b, q->cursor, r);
+static void finish_policy_save(CatalogOutcome result, const char *confirmation, BoardResult *r) {
+    if (result != CATALOG_CORE_OK) {
+        board_policy_result(result, r);
         return;
     }
-    if (q->action == 'O') {
-        if (!*q->body) {
-            report_policy_settings(&actor, b, r);
-            return;
-        }
-        result = catalog_policy_set(&actor, b, q->body);
-        if (result == CATALOG_CORE_OK) {
-            r->board_refresh = 1;
-            strcpy(r->text, "BOARD OPTIONS SAVED\r\n");
-        } else {
-            board_policy_result(result, r);
-        }
+    r->board_refresh = 1;
+    snprintf(r->text, sizeof(r->text), "%s", confirmation);
+}
+
+static void prepare_password(const CatalogActor *actor, uint32_t board, BoardResult *r) {
+    CatalogOutcome result = catalog_password_prepare(actor, board);
+    if (result != CATALOG_CORE_OK) {
+        board_policy_result(result, r);
         return;
     }
-    if (q->action == 'P') {
-        result = catalog_password_prepare(&actor, b);
-        if (result != CATALOG_CORE_OK) {
-            board_policy_result(result, r);
-            return;
-        }
-        r->service_action = '3';
-        r->service_number = b;
-        r->board_grant = b;
-        strcpy(r->text, "NEW PASSWORD\r\n");
+    r->service_action = '3';
+    r->service_number = board;
+    r->board_grant = board;
+    strcpy(r->text, "NEW PASSWORD\r\n");
+}
+
+static void edit_information(const CatalogActor *actor, uint32_t board, BoardResult *r) {
+    CatalogOutcome result =
+        catalog_information_get(actor, board, r->draft_body, sizeof(r->draft_body));
+    if (result != CATALOG_CORE_OK) {
+        board_policy_result(result, r);
         return;
     }
-    if (q->action == 'S' || q->action == 'C') {
-        result = catalog_password_set(&actor, b, q->action == 'C' ? "" : q->new_password);
-        if (result == CATALOG_CORE_OK) {
-            r->board_refresh = 1;
-            strcpy(r->text, "BOARD PASSWORD SAVED\r\n");
-        } else {
-            board_policy_result(result, r);
-        }
-        return;
-    }
-    if (q->action == 'I') {
-        result = catalog_information_get(&actor, b, r->draft_body, sizeof(r->draft_body));
-        if (result != CATALOG_CORE_OK) {
-            board_policy_result(result, r);
-            return;
-        }
-        r->service_action = '4';
-        r->service_number = b;
-        strcpy(r->text, "BOARD INFO EDIT\r\n");
-        return;
-    }
+    r->service_action = '4';
+    r->service_number = board;
+    strcpy(r->text, "BOARD INFO EDIT\r\n");
+}
+
+static void save_information(const CatalogActor *actor, uint32_t board, const char *body,
+                             BoardResult *r) {
     int attempted = 0;
-    result = catalog_information_set(&actor, b, q->body, &attempted);
+    CatalogOutcome result = catalog_information_set(actor, board, body, &attempted);
+    /* After an attempted write, zero keeps the draft open for correction. */
     if (attempted) {
         r->service_action = '5';
-        r->service_number = result == CATALOG_CORE_OK ? b : 0;
+        r->service_number = result == CATALOG_CORE_OK ? board : 0;
     }
-    if (result == CATALOG_CORE_OK) {
-        strcpy(r->text, "BOARD INFO SAVED\r\n");
-    } else {
+    if (result != CATALOG_CORE_OK) {
         board_policy_result(result, r);
+        return;
     }
+    strcpy(r->text, "BOARD INFO SAVED\r\n");
 }
 
 static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
@@ -199,75 +181,115 @@ static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
     board_fail(r, error);
 }
 
-static void board_management_topology(const BoardRequest *q, uint32_t board, int cascade,
-                                      BoardResult *r) {
-    CatalogActor actor = {q->user, q->user_epoch};
-    BoardTopologyOutcome result =
-        q->action == 'D'
-            ? board_topology_delete(&actor, board, cascade)
-            : board_topology_move(&actor, board, q->cursor, q->audit_article, q->action == 'B');
+static void delete_board(const CatalogActor *actor, uint32_t board, int cascade, BoardResult *r) {
+    BoardTopologyOutcome result = board_topology_delete(actor, board, cascade);
     if (result != TOPOLOGY_OK) {
         board_topology_result(result, r);
         return;
     }
     r->board_refresh = 1;
-    if (q->action == 'D') {
-        r->board = 1;
-        strcpy(r->text, cascade ? "BOARD TREE DELETED\r\n" : "BOARD DELETED\r\n");
+    r->board = 1;
+    strcpy(r->text, cascade ? "BOARD TREE DELETED\r\n" : "BOARD DELETED\r\n");
+}
+
+static void move_thread(const CatalogActor *actor, uint32_t board, const BoardRequest *q,
+                        BoardResult *r) {
+    BoardTopologyOutcome result =
+        board_topology_move(actor, board, q->cursor, q->audit_article, q->action == 'B');
+    if (result != TOPOLOGY_OK) {
+        board_topology_result(result, r);
+        return;
+    }
+    r->board_refresh = 1;
+    snprintf(r->text, sizeof(r->text), "THREAD MOVED %u %u\r\n", q->cursor, q->audit_article);
+}
+
+static void unlock_board(const BoardRequest *q, uint32_t b, BoardResult *r) {
+    if (!catalog_visible(b, q->user) || policy_locked(b, q->user) != (int)q->cursor) {
+        board_fail(r, "ERR board unavailable\r\n");
+        return;
+    }
+    uint32_t revision = policy_unlock(q->cursor, q->password);
+    if (!revision) {
+        board_fail(r, "ERR authentication\r\n");
+        return;
+    }
+    r->board_grant = q->cursor;
+    r->board_revision = revision;
+    r->service_action = '2';
+    r->service_number = b;
+}
+
+static void import_article(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome result =
+        article_import_buffer(&actor, q->board, q->number, r->draft_body, sizeof(r->draft_body));
+    if (result == ARTICLE_OK) {
+        strcpy(r->text, "ARTICLE IMPORTED TO BUFFER\r\n");
+    } else if (result == ARTICLE_NOT_FOUND) {
+        board_fail(r, "ERR no article\r\n");
+    } else if (result == ARTICLE_LOGIN_REQUIRED) {
+        board_fail(r, "ERR login required\r\n");
+    } else if (result == ARTICLE_REVOKED) {
+        r->revoked = 1;
+        board_fail(r, "ERR session revoked\r\n");
     } else {
-        snprintf(r->text, sizeof(r->text), "THREAD MOVED %u %u\r\n", q->cursor, q->audit_article);
+        board_fail(r, "ERR article storage\r\n");
     }
 }
 
 void board_management_execute(const BoardRequest *q, BoardResult *r) {
-    uint32_t b = q->number ? q->number : q->board;
-    if (q->action == 'U') {
-        if (!catalog_visible(b, q->user) || policy_locked(b, q->user) != (int)q->cursor) {
-            board_fail(r, "ERR board unavailable\r\n");
-            return;
-        }
-        uint32_t revision = policy_unlock(q->cursor, q->password);
-        if (!revision) {
-            board_fail(r, "ERR authentication\r\n");
-            return;
-        }
-        r->board_grant = q->cursor;
-        r->board_revision = revision;
-        r->service_action = '2';
-        r->service_number = b;
-        return;
-    }
-    if (q->action == 'G') {
-        ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-        ArticleOutcome result = article_import_buffer(&actor, q->board, q->number, r->draft_body,
-                                                      sizeof(r->draft_body));
-        if (result == ARTICLE_OK) {
-            strcpy(r->text, "ARTICLE IMPORTED TO BUFFER\r\n");
-        } else if (result == ARTICLE_NOT_FOUND) {
-            board_fail(r, "ERR no article\r\n");
-        } else if (result == ARTICLE_LOGIN_REQUIRED) {
-            board_fail(r, "ERR login required\r\n");
-        } else if (result == ARTICLE_REVOKED) {
-            r->revoked = 1;
-            board_fail(r, "ERR session revoked\r\n");
+    CatalogActor actor = {q->user, q->user_epoch};
+    uint32_t board = q->number ? q->number : q->board;
+    switch (q->action) {
+    case 'U':
+        unlock_board(q, board, r);
+        break;
+    case 'G':
+        /* Here number identifies the article on the current board. */
+        import_article(q, r);
+        break;
+    case 'A':
+        access_page(&actor, board, q->cursor, r);
+        break;
+    case 'O':
+        if (*q->body) {
+            finish_policy_save(catalog_policy_set(&actor, board, q->body),
+                               "BOARD OPTIONS SAVED\r\n", r);
         } else {
-            board_fail(r, "ERR article storage\r\n");
+            report_policy_settings(&actor, board, r);
         }
-        return;
+        break;
+    case 'P':
+        prepare_password(&actor, board, r);
+        break;
+    case 'S':
+    case 'C':
+        finish_policy_save(
+            catalog_password_set(&actor, board, q->action == 'C' ? "" : q->new_password),
+            "BOARD PASSWORD SAVED\r\n", r);
+        break;
+    case 'I':
+        edit_information(&actor, board, r);
+        break;
+    case 'W':
+        save_information(&actor, board, q->body, r);
+        break;
+    case 'D':
+        delete_board(&actor, board, 0, r);
+        break;
+    case 'M':
+    case 'B':
+        move_thread(&actor, board, q, r);
+        break;
+    default:
+        if (!catalog_manage(board, q->user) || !moderation_admin(q->user)) {
+            board_fail(r, "ERR admin required\r\n");
+        } else {
+            board_fail(r, "ERR command\r\n");
+        }
+        break;
     }
-    if (q->action && strchr("AOPSCIW", q->action)) {
-        board_policy_execute(q, b, r);
-        return;
-    }
-    if (q->action && strchr("DMB", q->action)) {
-        board_management_topology(q, b, 0, r);
-        return;
-    }
-    if (!catalog_manage(b, q->user) || !moderation_admin(q->user)) {
-        board_fail(r, "ERR admin required\r\n");
-        return;
-    }
-    board_fail(r, "ERR command\r\n");
 }
 
 static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
@@ -303,21 +325,22 @@ static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
     board_fail(r, error);
 }
 
-static void catalog_group_execute(const BoardRequest *q, BoardResult *r) {
-    CatalogActor actor = {q->user, q->user_epoch};
-    CatalogGroupChange change;
-    CatalogGroupOutcome result =
-        q->action == 'G'
-            ? catalog_group_delegate(&actor, q->number, q->cursor)
-            : catalog_group_move(&actor, q->number, q->cursor, q->audit_actor, &change);
+static void delegate_group(const CatalogActor *actor, const BoardRequest *q, BoardResult *r) {
+    CatalogGroupOutcome result = catalog_group_delegate(actor, q->number, q->cursor);
     if (result != GROUP_CORE_OK) {
         catalog_group_result(result, r);
         return;
     }
-    if (q->action == 'G') {
-        r->setting_display =
-            (SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP, q->number, q->cursor};
-        strcpy(r->text, "SIGOP GROUP SAVED\r\n");
+    r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_SIGOP_GROUP, q->number, q->cursor};
+    strcpy(r->text, "SIGOP GROUP SAVED\r\n");
+}
+
+static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardResult *r) {
+    CatalogGroupChange change;
+    CatalogGroupOutcome result =
+        catalog_group_move(actor, q->number, q->cursor, q->audit_actor, &change);
+    if (result != GROUP_CORE_OK) {
+        catalog_group_result(result, r);
         return;
     }
     for (uint32_t u = 1; u <= change.through; u++) {
@@ -331,6 +354,7 @@ static void catalog_group_execute(const BoardRequest *q, BoardResult *r) {
         (SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP, q->number, q->audit_actor};
     strcpy(r->text, "BOARD GROUP MOVED\r\n");
 }
+
 static void article_management_result(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_REVOKED:
@@ -353,27 +377,38 @@ static void article_management_result(ArticleOutcome result, BoardResult *r) {
 }
 
 void board_management_change(const BoardRequest *q, BoardResult *r) {
-    if (q->action == 'D') {
-        board_management_topology(q, q->number, 1, r);
-        return;
-    }
-    if (q->action == 'G' || q->action == 'g') {
-        catalog_group_execute(q, r);
-        return;
-    }
-    if (q->action != 'p' && q->action != 'o') {
-        board_fail(r, "ERR command\r\n");
-        return;
-    }
-    ArticleActor actor = {q->user, q->user_epoch, q->board_grants};
-    ArticleOutcome result = q->action == 'p' ? article_guest_set(&actor, q->number, q->cursor)
-                                             : article_author_set(&actor, q->number, q->cursor);
-    if (result != ARTICLE_OK) {
-        article_management_result(result, r);
-    } else if (q->action == 'p') {
+    CatalogActor actor = {q->user, q->user_epoch};
+    ArticleActor article_actor = {q->user, q->user_epoch, q->board_grants};
+    ArticleOutcome result;
+    switch (q->action) {
+    case 'D':
+        delete_board(&actor, q->number, 1, r);
+        break;
+    case 'G':
+        delegate_group(&actor, q, r);
+        break;
+    case 'g':
+        move_group(&actor, q, r);
+        break;
+    case 'p':
+        result = article_guest_set(&article_actor, q->number, q->cursor);
+        if (result != ARTICLE_OK) {
+            article_management_result(result, r);
+            return;
+        }
         r->board_refresh = 1;
         strcpy(r->text, "BOARD GUEST SAVED\r\n");
-    } else {
+        break;
+    case 'o':
+        result = article_author_set(&article_actor, q->number, q->cursor);
+        if (result != ARTICLE_OK) {
+            article_management_result(result, r);
+            return;
+        }
         snprintf(r->text, sizeof(r->text), "AUTHOR CHANGED %u %u\r\n", q->number, q->cursor);
+        break;
+    default:
+        board_fail(r, "ERR command\r\n");
+        break;
     }
 }
