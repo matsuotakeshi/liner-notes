@@ -16,6 +16,7 @@ static int busy, submissions;
 static unsigned target_epochs;
 static uint32_t published[4];
 static unsigned publications, name_reads;
+static unsigned named_slots = 13; /* IDs 1, 3 and 4. */
 
 int members_broken(void) {
     return 0;
@@ -27,7 +28,7 @@ int moderation_broken(void) {
 
 const char *members_name(uint32_t user) {
     name_reads++;
-    return user == 1 || user == 3 || user == 4 ? "member" : NULL;
+    return user && user <= 4 && (named_slots & (1u << (user - 1))) ? "member" : NULL;
 }
 
 int moderation_suspended(uint32_t user) {
@@ -179,8 +180,34 @@ static void group_publication(void) {
     puts("PASS: vault notification order for named accounts, all slots and empty ranges");
 }
 
+static void sparse_group_ranges(void) {
+    for (unsigned mask = 0; mask < 16; mask++) {
+        named_slots = mask;
+        for (uint32_t last = 0; last <= 4; last++) {
+            for (int all = 0; all <= 1; all++) {
+                prepare(0, 0);
+                BoardGroupScope scope = all ? BOARD_GROUP_ALL_SLOTS : BOARD_GROUP_NAMED_ACCOUNTS;
+                board_vault_publish_group_move(&result, scope, last, 103);
+                unsigned expected = 0;
+                for (uint32_t user = 1; user <= last; user++) {
+                    if (all || (mask & (1u << (user - 1)))) {
+                        assert(expected < publications && published[expected] == user);
+                        expected++;
+                    }
+                }
+                assert(publications == expected && name_reads == (all ? 0 : last));
+                assert(result.all_accounts_changed && result.password_changed);
+                assert(result.account_epoch == 103 && !result.board_refresh);
+            }
+        }
+    }
+    named_slots = 13;
+    puts("PASS: group publication over all sparse four-slot layouts and inclusive bounds");
+}
+
 int main(void) {
     group_publication();
+    sparse_group_ranges();
     target_selection();
     rejection_and_entry();
     puts(
