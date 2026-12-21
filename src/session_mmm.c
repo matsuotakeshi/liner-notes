@@ -1018,31 +1018,35 @@ static int mash_shortcut(Session *s, MashCommand shortcut) {
     return 1;
 }
 
+static void mash_usage(Session *s, MashCommand cmd) {
+    static const DisplayScreen usage[] = {
+        [MASH_BBS] = DISPLAY_GUIDE_USAGE_MASH_BBS,
+        [MASH_SETUP] = DISPLAY_GUIDE_USAGE_MASH_SETUP,
+        [MASH_PROFILES] = DISPLAY_GUIDE_USAGE_MASH_PROFILES,
+        [MASH_MY_PROFILE] = DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE,
+        [MASH_WHO] = DISPLAY_GUIDE_USAGE_MASH_WHO,
+        [MASH_MAP] = DISPLAY_GUIDE_USAGE_MASH_MAP,
+        [MASH_MANUAL] = DISPLAY_GUIDE_USAGE_MASH_MANUAL,
+        [MASH_COMMANDS] = DISPLAY_GUIDE_USAGE_MASH_COMMANDS,
+        [MASH_OTHERS] = DISPLAY_GUIDE_USAGE_MASH_OTHERS,
+        [MASH_NEWS] = DISPLAY_GUIDE_USAGE_MASH_NEWS,
+        [MASH_SEQUENCER] = DISPLAY_GUIDE_USAGE_MASH_SEQUENCER,
+        [MASH_BYE] = DISPLAY_GUIDE_USAGE_MASH_BYE,
+        [MASH_WIRE] = DISPLAY_GUIDE_USAGE_MASH_WIRE,
+        [MASH_SYSOP] = DISPLAY_GUIDE_USAGE_MASH_SYSOP,
+        [MASH_VERSION] = DISPLAY_GUIDE_USAGE_MASH_VERSION,
+        [MASH_CHAT] = DISPLAY_GUIDE_USAGE_MASH_CHAT,
+    };
+    session_display_menu_or_notice(s, usage[cmd], NULL);
+}
+
 static int mash_command(Session *s, const char *text) {
     MashInput input = mash_parse(text);
     if (input.command == MASH_UNKNOWN)
         return 0;
     const char *arg = input.argument;
     if (!strcmp(arg, "-?")) {
-        static const DisplayScreen usage[] = {
-            [MASH_BBS] = DISPLAY_GUIDE_USAGE_MASH_BBS,
-            [MASH_SETUP] = DISPLAY_GUIDE_USAGE_MASH_SETUP,
-            [MASH_PROFILES] = DISPLAY_GUIDE_USAGE_MASH_PROFILES,
-            [MASH_MY_PROFILE] = DISPLAY_GUIDE_USAGE_MASH_MY_PROFILE,
-            [MASH_WHO] = DISPLAY_GUIDE_USAGE_MASH_WHO,
-            [MASH_MAP] = DISPLAY_GUIDE_USAGE_MASH_MAP,
-            [MASH_MANUAL] = DISPLAY_GUIDE_USAGE_MASH_MANUAL,
-            [MASH_COMMANDS] = DISPLAY_GUIDE_USAGE_MASH_COMMANDS,
-            [MASH_OTHERS] = DISPLAY_GUIDE_USAGE_MASH_OTHERS,
-            [MASH_NEWS] = DISPLAY_GUIDE_USAGE_MASH_NEWS,
-            [MASH_SEQUENCER] = DISPLAY_GUIDE_USAGE_MASH_SEQUENCER,
-            [MASH_BYE] = DISPLAY_GUIDE_USAGE_MASH_BYE,
-            [MASH_WIRE] = DISPLAY_GUIDE_USAGE_MASH_WIRE,
-            [MASH_SYSOP] = DISPLAY_GUIDE_USAGE_MASH_SYSOP,
-            [MASH_VERSION] = DISPLAY_GUIDE_USAGE_MASH_VERSION,
-            [MASH_CHAT] = DISPLAY_GUIDE_USAGE_MASH_CHAT,
-        };
-        session_display_menu_or_notice(s, usage[input.command], NULL);
+        mash_usage(s, input.command);
         return 1;
     }
     MmmUi *m = mmm_state(s);
