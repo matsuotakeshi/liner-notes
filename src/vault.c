@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "record_bytes.h"
+#include "group_bits.h"
 #include "runtime_limits.h"
 #include "vault.h"
 #include "vault_filter.h"
@@ -257,10 +258,8 @@ static int acl_parse(const char *text, FileAcl *out) {
             if (level++ || n > 5)
                 return 0;
             out->level = n;
-        } else {
-            if (!n || (out->groups[(n - 1) / 32] & (1u << ((n - 1) % 32))))
-                return 0;
-            out->groups[(n - 1) / 32] |= 1u << ((n - 1) % 32);
+        } else if (!group_bits_insert(out->groups, n)) {
+            return 0;
         }
         if (!*p)
             break;

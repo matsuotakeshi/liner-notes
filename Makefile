@@ -872,6 +872,9 @@ test-door-broker:
 
 # Native journals and their SQLite projections share the byte order and checksum.
 test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h
+runtime dbconvert test-adapters vaultctl memberctl test-storage-normalized test-storage-relations: src/group_bits.h
+test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog: src/group_bits.h
+test-activity-store test-download-store generate-structured generate-scale generate-members: src/group_bits.h
 # Generated schema descriptors and every storage consumer use the same codec.
 runtime dbconvert test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-structured generate-scale generate-members test-storage-relations: src/record_bytes.h src/storage_normalized.inc src/storage_normalized_fields.inc src/storage_vault.inc
 .PHONY: test-storage-normalized

@@ -1,5 +1,6 @@
 /* Schema 5 field relations. Parent and child inserts share storage_sync's
  * transaction. Bounds and exact reconstruction reject unsupported encodings. */
+#include "group_bits.h"
 #include <stdarg.h>
 typedef struct {
     const char *name;
@@ -89,6 +90,7 @@ static int normal_schema(sqlite3 *db) {
 static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned char *a, int writing) {
     sqlite3_stmt *q = NULL;
     int maximum = event == 'L' ? 32 : event == 'G' ? 100 : 0;
+    unsigned base = event == 'L' ? 12 : 8;
     const char *query =
         writing
             ? "INSERT INTO member_event_groups VALUES(?,?,?)"
@@ -96,8 +98,9 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
     int ok = sqlite3_prepare_v2(s->db, query, -1, &q, NULL) == SQLITE_OK;
     if (ok && writing) {
         for (int group = 1; ok && group <= maximum; group++) {
-            unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
-            if (!(record_get32(a + at) & (1u << ((group - 1) % 32)))) {
+            GroupBit bit = group_bit((unsigned)group);
+            unsigned at = base + 4 * bit.word;
+            if (!(record_get32(a + at) & bit.mask)) {
                 continue;
             }
             sqlite3_bind_int64(q, 1, s->id);
@@ -117,8 +120,9 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
                 ok = 0;
                 break;
             }
-            unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
-            record_put32(a + at, record_get32(a + at) | (1u << ((group - 1) % 32)));
+            GroupBit bit = group_bit((unsigned)group);
+            unsigned at = base + 4 * bit.word;
+            record_put32(a + at, record_get32(a + at) | bit.mask);
         }
         if (rc != SQLITE_DONE) {
             ok = 0;

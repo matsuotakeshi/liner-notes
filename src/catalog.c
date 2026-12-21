@@ -8,6 +8,7 @@
 #include "moderation.h"
 #include "durable.h"
 #include "record_bytes.h"
+#include "group_bits.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,16 +61,7 @@ static char *take_field(char **cursor, char delimiter) {
 
 static int add_group(Acl *acl, const char *number) {
     uint32_t group;
-    if (!integer(number, 100, &group) || !group) {
-        return 0;
-    }
-    uint32_t *word = &acl->groups[(group - 1) / 32];
-    uint32_t bit = 1u << ((group - 1) % 32);
-    if (*word & bit) {
-        return 0;
-    }
-    *word |= bit;
-    return 1;
+    return integer(number, 100, &group) && group_bits_insert(acl->groups, group);
 }
 
 static int parse_requirements(char *cursor, Acl *acl) {
@@ -295,9 +287,8 @@ int catalog_sigop(uint32_t id, uint32_t user) {
 }
 /* Group numbers in parsed requirements and validated moves are 1..100. */
 static int acl_has_group(const Acl *acl, unsigned group) {
-    unsigned word = (group - 1) / 32;
-    uint32_t bit = 1u << ((group - 1) % 32);
-    return (acl->groups[word] & bit) != 0;
+    GroupBit bit = group_bit(group);
+    return (acl->groups[bit.word] & bit.mask) != 0;
 }
 
 int catalog_group(uint32_t id, unsigned group) {

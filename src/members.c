@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "record_bytes.h"
+#include "group_bits.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
@@ -320,15 +321,15 @@ static void apply_groups(User *user, const unsigned char *row) {
  * Resolve both words from the same cache cell, including moves within one word.
  */
 static void move_groups(unsigned from, unsigned to) {
-    uint32_t from_mask = 1u << ((from - 1) % 32);
-    uint32_t to_mask = 1u << ((to - 1) % 32);
+    GroupBit old = group_bit(from);
+    GroupBit next = group_bit(to);
     for (uint32_t i = 0; i < count; i++) {
         User *user = user_at(i);
-        uint32_t *source = from <= 32 ? &user->groups : &user->group_high[(from - 1) / 32 - 1];
-        uint32_t *target = to <= 32 ? &user->groups : &user->group_high[(to - 1) / 32 - 1];
-        if (*source & from_mask) {
-            *source &= ~from_mask;
-            *target |= to_mask;
+        uint32_t *source = old.word ? &user->group_high[old.word - 1] : &user->groups;
+        uint32_t *target = next.word ? &user->group_high[next.word - 1] : &user->groups;
+        if (*source & old.mask) {
+            *source &= ~old.mask;
+            *target |= next.mask;
         }
     }
 }
@@ -1058,8 +1059,11 @@ uint32_t members_group_word(uint32_t user, unsigned word) {
                                            : (*user_at(user - 1)).groups;
 }
 int members_in_group(uint32_t user, unsigned group) {
-    return group && group <= 100 &&
-           (members_group_word(user, (group - 1) / 32) & (1u << ((group - 1) % 32))) != 0;
+    if (!group || group > 100) {
+        return 0;
+    }
+    GroupBit bit = group_bit(group);
+    return (members_group_word(user, bit.word) & bit.mask) != 0;
 }
 int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add) {
     if (!members_name(user) || !members_name(actor) || !group || group > 100)
@@ -1071,9 +1075,10 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     record_put32(row + 4, user);
     for (unsigned i = 0; i < 4; i++)
         record_put32(row + 8 + i * 4, members_group_word(user, i));
-    unsigned at = 8 + 4 * ((group - 1) / 32);
-    uint32_t word = record_get32(row + at), mask = 1u << ((group - 1) % 32);
-    record_put32(row + at, add ? word | mask : word & ~mask);
+    GroupBit bit = group_bit(group);
+    unsigned at = 8 + 4 * bit.word;
+    uint32_t word = record_get32(row + at);
+    record_put32(row + at, add ? word | bit.mask : word & ~bit.mask);
     record_put32(row + 24, actor);
     uint64_t now = (uint64_t)time(NULL);
     record_put64(row + 28, now);
