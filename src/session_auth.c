@@ -170,7 +170,7 @@ static void password_change_input(Session *s, const char *line, PasswordAction a
         submit_password_change(s);
     } else if (!password_input_rejected(s, action)) {
         session_impl_emit(s, action == PASSWORD_MISMATCH ? "ERR password mismatch\r\n"
-                                                        : "ERR password unchanged\r\n");
+                                                         : "ERR password unchanged\r\n");
     }
     auth->password_mode = 0;
     auth->reset_target = 0;
