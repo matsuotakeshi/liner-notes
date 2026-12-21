@@ -6,6 +6,8 @@
 #include "catalog_types.h"
 int catalog_under(uint32_t, uint32_t);
 int catalog_group(uint32_t, unsigned);
+/* Check both ACLs without writing a move intent or changing membership. */
+int catalog_group_move_fits(uint32_t board, unsigned from, unsigned to);
 int catalog_replace_group(uint32_t, uint32_t, unsigned, unsigned);
 int catalog_sigop(uint32_t board, uint32_t user);
 int catalog_manage(uint32_t board, uint32_t user);

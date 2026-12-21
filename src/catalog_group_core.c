@@ -55,6 +55,10 @@ CatalogGroupOutcome catalog_group_move(const CatalogActor *actor, uint32_t board
     uint32_t total = members_count();
     if (total > MEMBER_MAX)
         return GROUP_CORE_MEMBER_STORAGE;
+    /* Recovery must never inherit an intent that requires truncating an ACL. */
+    if (!catalog_group_move_fits(board, from, to)) {
+        return GROUP_CORE_INVALID;
+    }
     if (!catalog_group_repository_move(actor->user, board, from, to))
         return GROUP_CORE_SETTINGS_STORAGE;
     *out = group_epoch_advance(GROUP_EPOCH_ALL, total, actor->user);

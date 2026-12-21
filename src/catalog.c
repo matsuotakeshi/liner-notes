@@ -292,12 +292,17 @@ int catalog_sigop(uint32_t id, uint32_t user) {
             return 1;
     return 0;
 }
+/* Group numbers in parsed requirements and validated moves are 1..100. */
+static int acl_has_group(const Acl *acl, unsigned group) {
+    unsigned word = (group - 1) / 32;
+    uint32_t bit = 1u << ((group - 1) % 32);
+    return (acl->groups[word] & bit) != 0;
+}
+
 int catalog_group(uint32_t id, unsigned group) {
     if (!catalog_exists(id) || !group || group > 100)
         return 0;
-    unsigned word = (group - 1) / 32;
-    uint32_t bit = 1u << ((group - 1) % 32);
-    return !!((boards[id].read.groups[word] | boards[id].write.groups[word]) & bit);
+    return acl_has_group(&boards[id].read, group) || acl_has_group(&boards[id].write, group);
 }
 int catalog_manage(uint32_t id, uint32_t user) {
     return catalog_exists(id) && (moderation_admin(user) || catalog_sigop(id, user));
@@ -523,37 +528,66 @@ int catalog_change_get(uint32_t sequence, CatalogChange *out) {
     return 1;
 }
 
-int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to) {
-    if (!catalog_exists(b) || !from || from > 100 || !to || to > 100)
+/* Keep spelling and order for all other requirements. The destination may
+ * already occur in one ACL but be absent from the other. */
+static int rewrite_group(const Acl *acl, const char *text, unsigned from, unsigned to,
+                         char *out, size_t capacity) {
+    char copy[sizeof(boards[0].read_text)];
+    if (strlen(text) >= sizeof(copy)) {
         return 0;
-    if (!catalog_group(b, from))
-        return catalog_group(b, to) ? 2 : 0;
-    char read[256] = "", write[256] = "", line[1024];
-    char *outputs[] = {read, write};
-    const char *inputs[] = {boards[b].read_text, boards[b].write_text};
-    for (unsigned i = 0; i < 2; i++) {
-        char copy[256];
-        strcpy(copy, inputs[i]);
-        char *p = copy;
-        size_t n = 0;
-        int exists = 0;
-        for (const char *v = inputs[i]; *v; v++)
-            if ((v == inputs[i] || v[-1] == '+') && *v == 'g' && strtoul(v + 1, NULL, 10) == to)
-                exists = 1;
-        while (p) {
-            char *next = strchr(p, '+');
-            if (next)
-                *next++ = 0;
-            if (*p == 'g' && strtoul(p + 1, NULL, 10) == from) {
-                if (!exists)
-                    n += (size_t)snprintf(outputs[i] + n, 256 - n, "%sg%u", n ? "+" : "", to);
-            } else
-                n += (size_t)snprintf(outputs[i] + n, 256 - n, "%s%s", n ? "+" : "", p);
-            p = next;
-        }
     }
-    snprintf(line, sizeof(line), "%u|%u|%s|%s|%s|%s", b, boards[b].parent, read, write,
-             boards[b].title, boards[b].description);
+    strcpy(copy, text);
+    char *cursor = copy;
+    size_t used = 0;
+    while (cursor) {
+        const char *field = take_field(&cursor, '+');
+        const char *separator = used ? "+" : "";
+        int n;
+        if (*field == 'g' && strtoul(field + 1, NULL, 10) == from) {
+            if (acl_has_group(acl, to)) {
+                continue;
+            }
+            n = snprintf(out + used, capacity - used, "%sg%u", separator, to);
+        } else {
+            n = snprintf(out + used, capacity - used, "%s%s", separator, field);
+        }
+        if (n < 0 || (size_t)n >= capacity - used) {
+            return 0;
+        }
+        used += (size_t)n;
+    }
+    return used != 0;
+}
+
+static int group_specification(uint32_t b, unsigned from, unsigned to, char *line, size_t size) {
+    const Board *board = &boards[b];
+    char read[sizeof(board->read_text)], write[sizeof(board->write_text)];
+    if (!rewrite_group(&board->read, board->read_text, from, to, read, sizeof(read)) ||
+        !rewrite_group(&board->write, board->write_text, from, to, write, sizeof(write))) {
+        return 0;
+    }
+    int n = snprintf(line, size, "%u|%u|%s|%s|%s|%s", b, board->parent, read, write,
+                     board->title, board->description);
+    return n >= 0 && (size_t)n < size;
+}
+
+int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
+    char line[1024];
+    return to && to <= 100 && from != to && catalog_group(b, from) &&
+           group_specification(b, from, to, line, sizeof(line));
+}
+
+int catalog_replace_group(uint32_t b, uint32_t actor, unsigned from, unsigned to) {
+    if (!catalog_exists(b) || !from || from > 100 || !to || to > 100 || from == to) {
+        return 0;
+    }
+    if (!catalog_group(b, from)) {
+        return catalog_group(b, to) ? 2 : 0;
+    }
+    char line[1024];
+    if (!group_specification(b, from, to, line, sizeof(line))) {
+        return 0;
+    }
     uint32_t id;
     return catalog_set(actor, line, &id);
 }
