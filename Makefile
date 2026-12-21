@@ -518,6 +518,7 @@ check: test-board-subscriptions
 
 .PHONY: test-record-bytes
 runtime test-adapters test-record-bytes memberctl vaultctl test-vault-core test-upload-core: src/record_bytes.h
+test-userlog test-stage61-userlog test-chat test-download-store test-activity-store: src/record_bytes.h
 test-record-bytes: tests/test_record_bytes.c src/board_record.c src/board_record.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c -o test-record-bytes
 	./test-record-bytes

@@ -1,6 +1,7 @@
 #include "storage_sqlite.h"
 #ifndef DURABLE_H
 #define DURABLE_H
+#include "record_bytes.h"
 /* Independent append journals. Sync before acknowledgement; refuse damaged tails. */
 #include <stdio.h>
 #include <string.h>
@@ -38,23 +39,8 @@ typedef struct {
     uint64_t time;
     char text[DJ_TEXT + 1];
 } DurableRow;
-static inline uint32_t dj_get(const unsigned char *p) {
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static inline void dj_put(unsigned char *p, uint32_t v) {
-    for (int i = 0; i < 4; i++) {
-        p[i] = (unsigned char)(v >> (8 * i));
-    }
-}
-static inline uint32_t dj_checksum(const unsigned char *p, size_t bytes) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < bytes; i++) {
-        h = (h ^ p[i]) * 16777619u;
-    }
-    return h;
-}
 static inline uint32_t dj_sum(const unsigned char *p) {
-    return dj_checksum(p, DJ_ROW - 4);
+    return record_fnv1a(p, DJ_ROW - 4);
 }
 static inline int dj_io(int fd, unsigned char *p, size_t n, int writing) {
     size_t done = 0;
@@ -152,10 +138,10 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
     unsigned char row[DJ_ROW] = {0};
     int n;
     while ((n = dj_io(j->fd, row, sizeof(row), 0)) != 0) {
-        uint32_t len = dj_get(row + 24);
+        uint32_t len = record_get32(row + 24);
         if (n != DJ_ROW || row[1] || row[2] || row[3] || len > DJ_TEXT ||
-            memchr(row + 28, 0, len) || dj_sum(row) != dj_get(row + DJ_ROW - 4) ||
-            j->sequence == UINT32_MAX || dj_get(row + 4) != j->sequence + 1) {
+            memchr(row + 28, 0, len) || dj_sum(row) != record_get32(row + DJ_ROW - 4) ||
+            j->sequence == UINT32_MAX || record_get32(row + 4) != j->sequence + 1) {
             goto fail;
         }
         for (size_t i = 28 + len; i < DJ_ROW - 4; i++) {
@@ -165,10 +151,10 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
         }
         DurableRow item = {0};
         item.kind = (char)row[0];
-        item.sequence = dj_get(row + 4);
-        item.actor = dj_get(row + 8);
-        item.target = dj_get(row + 12);
-        item.time = dj_get(row + 16) | ((uint64_t)dj_get(row + 20) << 32);
+        item.sequence = record_get32(row + 4);
+        item.actor = record_get32(row + 8);
+        item.target = record_get32(row + 12);
+        item.time = record_get64(row + 16);
         memcpy(item.text, row + 28, len);
         if (!apply(ctx, &item)) {
             goto fail;
@@ -189,14 +175,13 @@ static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t seque
     }
     memset(row, 0, DJ_ROW);
     row[0] = (unsigned char)kind;
-    dj_put(row + 4, sequence);
-    dj_put(row + 8, actor);
-    dj_put(row + 12, target);
-    dj_put(row + 16, (uint32_t)at);
-    dj_put(row + 20, (uint32_t)(at >> 32));
-    dj_put(row + 24, (uint32_t)n);
+    record_put32(row + 4, sequence);
+    record_put32(row + 8, actor);
+    record_put32(row + 12, target);
+    record_put64(row + 16, at);
+    record_put32(row + 24, (uint32_t)n);
     memcpy(row + 28, text, n);
-    dj_put(row + DJ_ROW - 4, dj_sum(row));
+    record_put32(row + DJ_ROW - 4, dj_sum(row));
     return 1;
 }
 static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t actor, uint32_t target,

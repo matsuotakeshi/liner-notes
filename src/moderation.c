@@ -6,6 +6,7 @@
 #include "members.h"
 #include "catalog.h"
 #include "durable.h"
+#include "record_bytes.h"
 #include <stdlib.h>
 
 static unsigned char admins[(MEMBER_MAX + 1)], *hidden, suspended[(MEMBER_MAX + 1)];
@@ -129,24 +130,24 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
         if (n != 32) {
             goto fail;
         }
-        uint32_t id = dj_get(row + 8), actor = dj_get(row + 16);
-        uint64_t stamp = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
-        if (dj_checksum(row, 28) != dj_get(row + 28) || sequence == UINT32_MAX ||
-            dj_get(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
+        uint32_t id = record_get32(row + 8), actor = record_get32(row + 16);
+        uint64_t stamp = record_get64(row + 20);
+        if (record_fnv1a(row, 28) != record_get32(row + 28) || sequence == UINT32_MAX ||
+            record_get32(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
             !members_name(actor) || stamp > 253402300799ULL) {
             goto fail;
         }
         if (row[0] == 'M') {
-            if (!id || id > count || !article_history(id, dj_get(row + 12))) {
+            if (!id || id > count || !article_history(id, record_get32(row + 12))) {
                 goto fail;
             }
             hidden[id] = row[1];
         } else if (row[0] == 'K') {
-            if (!members_name(id) || dj_get(row + 12) || id == actor || row[1] != 1) {
+            if (!members_name(id) || record_get32(row + 12) || id == actor || row[1] != 1) {
                 goto fail;
             }
         } else if (row[0] == 'S') {
-            if (!members_name(id) || dj_get(row + 12) != 0 || id == actor) {
+            if (!members_name(id) || record_get32(row + 12) != 0 || id == actor) {
                 goto fail;
             }
             suspended[id] = row[1];
@@ -175,15 +176,14 @@ static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor,
     unsigned char row[32] = {0};
     row[0] = (unsigned char)kind;
     row[1] = (unsigned char)!!enabled;
-    dj_put(row + 4, sequence + 1);
-    dj_put(row + 8, id);
-    dj_put(row + 12, board);
-    dj_put(row + 16, actor);
+    record_put32(row + 4, sequence + 1);
+    record_put32(row + 8, id);
+    record_put32(row + 12, board);
+    record_put32(row + 16, actor);
     time_t clock_now = time(NULL);
     uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
-    dj_put(row + 20, (uint32_t)stamp);
-    dj_put(row + 24, (uint32_t)(stamp >> 32));
-    dj_put(row + 28, dj_checksum(row, 28));
+    record_put64(row + 20, stamp);
+    record_put32(row + 28, record_fnv1a(row, 28));
     if (!dj_append_bytes(fd, row, sizeof(row))) {
         broken = 1;
         return 0;
@@ -235,17 +235,17 @@ int moderation_entry(uint32_t number, ModerationEntry *entry) {
     unsigned char row[32];
     int64_t offset = 8 + ((int64_t)number - 1) * 32;
     if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != 32 ||
-        dj_checksum(row, 28) != dj_get(row + 28) || dj_get(row + 4) != number || row[1] > 1 ||
+        record_fnv1a(row, 28) != record_get32(row + 28) || record_get32(row + 4) != number || row[1] > 1 ||
         row[2] || row[3]) {
         goto fail;
     }
     entry->sequence = number;
     entry->kind = (char)row[0];
     entry->enabled = row[1];
-    entry->target = dj_get(row + 8);
-    entry->board = dj_get(row + 12);
-    entry->actor = dj_get(row + 16);
-    entry->time = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
+    entry->target = record_get32(row + 8);
+    entry->board = record_get32(row + 12);
+    entry->actor = record_get32(row + 16);
+    entry->time = record_get64(row + 20);
     if (!members_name(entry->actor) || entry->time > 253402300799ULL) {
         goto fail;
     }

@@ -5,6 +5,7 @@
 #include "store_limits.h"
 #include "members.h"
 #include "durable.h"
+#include "record_bytes.h"
 #include <stdlib.h>
 
 static int fd = -1, broken;
@@ -158,12 +159,12 @@ int extras_open(const char *board_path, uint32_t count) {
     unsigned char row[512];
     int n;
     while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
-        if (n != 512 || dj_checksum(row, 508) != dj_get(row + 508) || row[1] > 1 || row[2] ||
+        if (n != 512 || record_fnv1a(row, 508) != record_get32(row + 508) || row[1] > 1 || row[2] ||
             row[3] || (row[1] && row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
             goto fail;
         }
-        uint32_t seq = dj_get(row + 4), id = dj_get(row + 8), actor = dj_get(row + 12),
-                 len = dj_get(row + 16);
+        uint32_t seq = record_get32(row + 4), id = record_get32(row + 8), actor = record_get32(row + 12),
+                 len = record_get32(row + 16);
         if (sequence == UINT32_MAX || seq != sequence + 1 || len > 320 ||
             memchr(row + 20, 0, len)) {
             goto fail;
@@ -174,7 +175,7 @@ int extras_open(const char *board_path, uint32_t count) {
             }
         }
         if (row[0] == 'D' || row[0] == 'T' || row[0] == 'A') {
-            uint32_t anchor = row[1] ? dj_get(row + 348) : 0;
+            uint32_t anchor = row[1] ? record_get32(row + 348) : 0;
             if (anchor > moderation_count() || audit_count >= UINT32_MAX - moderation_count() ||
                 (audit_count && anchor < (*audit_at(audit_count - 1)).global - audit_count)) {
                 goto fail;
@@ -221,16 +222,15 @@ int extras_set(char kind, uint32_t id, uint32_t actor, const char *text) {
         time_t now = time(NULL);
         uint64_t stamp = now > 0 ? (uint64_t)now : 0;
         row[1] = 1;
-        dj_put(row + 340, (uint32_t)stamp);
-        dj_put(row + 344, (uint32_t)(stamp >> 32));
-        dj_put(row + 348, moderation_count());
+        record_put64(row + 340, stamp);
+        record_put32(row + 348, moderation_count());
     }
-    dj_put(row + 4, sequence + 1);
-    dj_put(row + 8, id);
-    dj_put(row + 12, actor);
-    dj_put(row + 16, (uint32_t)strlen(text));
+    record_put32(row + 4, sequence + 1);
+    record_put32(row + 8, id);
+    record_put32(row + 12, actor);
+    record_put32(row + 16, (uint32_t)strlen(text));
     memcpy(row + 20, text, strlen(text));
-    dj_put(row + 508, dj_checksum(row, 508));
+    record_put32(row + 508, record_fnv1a(row, 508));
     if (!dj_append_bytes(fd, row, sizeof(row))) {
         broken = 1;
         return 0;
@@ -261,8 +261,8 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     unsigned char row[512];
     if (fd < 0 || broken ||
         DJ_SEEK(fd, 8 + (int64_t)((*audit_at(lo)).record - 1) * 512, SEEK_SET) < 0 ||
-        dj_io(fd, row, sizeof(row), 0) != 512 || dj_checksum(row, 508) != dj_get(row + 508) ||
-        dj_get(row + 4) != (*audit_at(lo)).record ||
+        dj_io(fd, row, sizeof(row), 0) != 512 || record_fnv1a(row, 508) != record_get32(row + 508) ||
+        record_get32(row + 4) != (*audit_at(lo)).record ||
         (row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
         broken = 1;
         return 0;
@@ -270,9 +270,9 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     memset(entry, 0, sizeof(*entry));
     entry->sequence = global;
     entry->kind = (char)row[0];
-    entry->target = dj_get(row + 8);
-    entry->actor = dj_get(row + 12);
-    entry->time = row[1] ? ((uint64_t)dj_get(row + 344) << 32) | dj_get(row + 340) : 0;
+    entry->target = record_get32(row + 8);
+    entry->actor = record_get32(row + 12);
+    entry->time = row[1] ? record_get64(row + 340) : 0;
     *moderation_sequence = 0;
     return 1;
 }

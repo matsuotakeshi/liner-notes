@@ -7,6 +7,7 @@
 #include "members.h"
 #include "moderation.h"
 #include "durable.h"
+#include "record_bytes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -513,16 +514,16 @@ int catalog_change_get(uint32_t sequence, CatalogChange *out) {
     unsigned char bytes[DJ_ROW];
     if (DJ_SEEK(changes.fd, 8 + (int64_t)(sequence - 1) * DJ_ROW, SEEK_SET) < 0 ||
         dj_io(changes.fd, bytes, DJ_ROW, 0) != DJ_ROW ||
-        dj_sum(bytes) != dj_get(bytes + DJ_ROW - 4) || dj_get(bytes + 4) != sequence ||
-        dj_get(bytes + 24) > 1023 || bytes[0] != 'B') {
+        dj_sum(bytes) != record_get32(bytes + DJ_ROW - 4) || record_get32(bytes + 4) != sequence ||
+        record_get32(bytes + 24) > 1023 || bytes[0] != 'B') {
         changes.broken = 1;
         return 0;
     }
     out->sequence = sequence;
-    out->actor = dj_get(bytes + 8);
-    out->board = dj_get(bytes + 12);
-    out->time = dj_get(bytes + 16) | ((uint64_t)dj_get(bytes + 20) << 32);
-    uint32_t len = dj_get(bytes + 24);
+    out->actor = record_get32(bytes + 8);
+    out->board = record_get32(bytes + 12);
+    out->time = record_get64(bytes + 16);
+    uint32_t len = record_get32(bytes + 24);
     memcpy(out->specification, bytes + 28, len);
     out->specification[len] = 0;
     return 1;
