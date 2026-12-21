@@ -567,6 +567,45 @@ static int zpump_transfer(Connection *c, uint64_t now) {
     return 1;
 }
 
+static int zroute_request(Connection *c, const char *line) {
+    const Session *s = &c->app;
+    BoardRequest q = {0};
+    q.slot = s->core.slot;
+    q.session = s->core.id;
+    q.user = s->core.user;
+    q.user_epoch = s->core.user_epoch;
+    q.zcontrol = c->zgeneration;
+    memcpy(q.vault_grants, s->core.vault_grants, sizeof(q.vault_grants));
+    q.scope = (int)s->connection.zmodem_protocol + 1;
+    if (!strcmp(line, "ADMIN"))
+        q.op = 'z';
+    else if (!strncmp(line, "MFILE", 5)) {
+        q.op = BOARD_MAIL_TRANSFER;
+        snprintf(q.body, sizeof(q.body), "%s", line + 1);
+    } else if (transfer_line_command(line)) {
+        if (strlen(line) >= sizeof(q.body)) {
+            return 0;
+        }
+        q.op = '$';
+        snprintf(q.body, sizeof(q.body), "%s", line);
+    } else if (!strncmp(line, "FILE ", 5)) {
+        char *end;
+        unsigned long id = strtoul(line + 5, &end, 10);
+        if (end == line + 5 || *end || !id || id > VAULT_ID_MAX) {
+            return 0;
+        }
+        q.op = 'Y';
+        q.action = VAULT_CMD_INFO;
+        q.number = (uint32_t)id;
+    } else {
+        return 0;
+    }
+    /* A busy worker leaves this request pending without blocking wire input. */
+    if (board_submit(&q))
+        zhost_submitted(c->zhost);
+    return 1;
+}
+
 static void zadvance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!s->core.active || s->core.closing) {
@@ -588,43 +627,9 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
     if (c->queued <= OUT_CAP / 2 && !zpump_transfer(c, now))
         return;
     const char *line = zhost_request(c->zhost);
-    if (line) {
-        BoardRequest q = {0};
-        q.slot = s->core.slot;
-        q.session = s->core.id;
-        q.user = s->core.user;
-        q.user_epoch = s->core.user_epoch;
-        q.zcontrol = c->zgeneration;
-        memcpy(q.vault_grants, s->core.vault_grants, sizeof(q.vault_grants));
-        q.scope = (int)s->connection.zmodem_protocol + 1;
-        if (!strcmp(line, "ADMIN"))
-            q.op = 'z';
-        else if (!strncmp(line, "MFILE", 5)) {
-            q.op = BOARD_MAIL_TRANSFER;
-            snprintf(q.body, sizeof(q.body), "%s", line + 1);
-        } else if (transfer_line_command(line)) {
-            if (strlen(line) >= sizeof(q.body)) {
-                drop(c);
-                return;
-            }
-            q.op = '$';
-            snprintf(q.body, sizeof(q.body), "%s", line);
-        } else if (!strncmp(line, "FILE ", 5)) {
-            char *end;
-            unsigned long id = strtoul(line + 5, &end, 10);
-            if (end == line + 5 || *end || !id || id > VAULT_ID_MAX) {
-                drop(c);
-                return;
-            }
-            q.op = 'Y';
-            q.action = VAULT_CMD_INFO;
-            q.number = (uint32_t)id;
-        } else {
-            drop(c);
-            return;
-        }
-        if (board_submit(&q))
-            zhost_submitted(c->zhost);
+    if (line && !zroute_request(c, line)) {
+        drop(c);
+        return;
     }
     size_t consumed = 0;
     while (allow_input && consumed < c->used && zhost_room(c->zhost)) {
