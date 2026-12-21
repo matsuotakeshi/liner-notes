@@ -1456,14 +1456,17 @@ VaultResult vault_category(Vault *v, const Principal *p, uint32_t id, const char
     return category ? change(v, p, id, category) : VAULT_INVALID;
 }
 VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX)
+    }
+    if (!id || id > VAULT_ID_MAX) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
+    }
     const VaultEntry *entry = visible_entry(v, p, id);
     if (!entry) {
         r = VAULT_NOT_FOUND;
@@ -1472,12 +1475,15 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *ou
         path(v, file, id);
         int blob = regular_open(file, O_RDONLY);
         struct STAT st;
-        if (blob < 0 || FSTAT(blob, &st) || st.st_size != entry->size)
+        if (blob < 0 || FSTAT(blob, &st) || st.st_size != entry->size) {
             r = VAULT_STORAGE;
-        if (blob >= 0)
+        }
+        if (blob >= 0) {
             CLOSE(blob);
-        if (r == VAULT_OK)
+        }
+        if (r == VAULT_OK) {
             *out = *entry;
+        }
     }
     CLOSE(fd);
     return r;
