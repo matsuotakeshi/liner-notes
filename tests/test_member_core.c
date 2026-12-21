@@ -3251,6 +3251,47 @@ static void display_preference_reads(void) {
     puts("PASS: empty display settings, invalid UI and independent reads after locale failure");
 }
 
+static void login_display_choices(void) {
+    MemberActor actor = reset();
+    MemberLoginDisplay out;
+    assert(member_core_login_display(&actor, NULL) == MEMBER_CORE_INVALID);
+    assert(member_core_login_display(NULL, &out) == MEMBER_CORE_LOGIN_REQUIRED);
+    MemberActor stale = {actor.user, actor.epoch + 1};
+    assert(member_core_login_display(&stale, &out) == MEMBER_CORE_REVOKED);
+    assert(!settings_reads && !display_order);
+    assert(member_core_login_display(&actor, &out) == MEMBER_CORE_OK);
+    assert(!out.ui[0] && !out.language[0] && out.theme == DISPLAY_THEME_UNSET);
+    assert(out.charset == CHARSET_UNSET && display_order == 0x1248);
+    strcpy(saved_ui, "bad name");
+    display_order = 0;
+    assert(member_core_login_display(&actor, &out) == MEMBER_CORE_SETTINGS_STORAGE);
+    assert(display_order == FAIL_UI && !out.ui[0]);
+
+    for (unsigned mask = 0; mask < 16; mask++) {
+        actor = reset();
+        display_failures = mask;
+        strcpy(saved_ui, "wwiv");
+        strcpy(saved_tag, "en");
+        saved_theme = DISPLAY_THEME_CONTRAST;
+        saved_charset = CHARSET_EUC_JP;
+        MemberOutcome result = member_core_login_display(&actor, &out);
+        assert(settings_user == actor.user && !settings_writes);
+        if (mask & FAIL_UI) {
+            assert(result == MEMBER_CORE_SETTINGS_STORAGE && display_order == FAIL_UI);
+            assert(!out.ui[0] && !out.language[0] && out.theme == DISPLAY_THEME_UNSET);
+            assert(out.charset == CHARSET_UNSET && settings_reads == 1);
+            continue;
+        }
+        assert(result == MEMBER_CORE_OK && display_order == 0x1248 && settings_reads == 4);
+        saved_ui[0] = saved_tag[0] = 0;
+        assert(!strcmp(out.ui, "wwiv"));
+        assert(!strcmp(out.language, mask & FAIL_LANGUAGE ? "" : "en"));
+        assert(out.theme == (mask & FAIL_THEME ? DISPLAY_THEME_UNSET : saved_theme));
+        assert(out.charset == (mask & FAIL_CHARSET ? CHARSET_UNSET : saved_charset));
+    }
+    puts("PASS: login display requires UI before independent locale, theme and charset reads");
+}
+
 static void charset_preferences(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3390,6 +3431,7 @@ int main(void) {
     rights_change_during_traversal();
     checkpoint_scope_matrix();
     display_preference_reads();
+    login_display_choices();
     charset_preferences();
     theme_preferences();
     checkpoint_windows();

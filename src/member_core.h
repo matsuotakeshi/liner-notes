@@ -212,6 +212,24 @@ MemberOutcome member_core_theme_save(const MemberActor *actor, DisplayTheme them
 MemberOutcome member_core_charset_get(const MemberActor *actor, TerminalEncoding *out);
 /** Store a valid encoding or CHARSET_UNSET. No bytes are transcoded here. */
 MemberOutcome member_core_charset_save(const MemberActor *actor, TerminalEncoding encoding);
+/** Owned display choices for a new session, before station policy is applied. */
+typedef struct {
+    char ui[32];                    /**< Preferred UI or empty for station selection. */
+    char language[LOCALE_TAG_SIZE]; /**< Empty if no usable language was read. */
+    DisplayTheme theme;             /**< DISPLAY_THEME_UNSET selects the station theme. */
+    TerminalEncoding charset;       /**< CHARSET_UNSET leaves the transport choice open. */
+} MemberLoginDisplay;
+
+/**
+ * @brief Read the required UI preference, then independent optional settings in login order.
+ * @param[in] actor Borrowed, authenticated account and epoch.
+ * @param[out] out Caller-owned choices. No usable choices on failure.
+ * @return UI lookup outcome, or MEMBER_CORE_INVALID for a missing destination.
+ * @note An absent UI preference is valid. A failed UI lookup stops the reads.
+ *       A failed optional lookup resets only that field. Nothing is saved or applied.
+ */
+MemberOutcome member_core_login_display(const MemberActor *actor, MemberLoginDisplay *out);
+
 /** Own-account mail arrival setting. Query is read-only; ON/OFF retain store
  * duplicate suppression and revision-overflow handling. Only success returns
  * a user/revision snapshot for the caller to publish to live sessions. Core

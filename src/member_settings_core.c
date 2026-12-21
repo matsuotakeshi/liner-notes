@@ -121,6 +121,27 @@ MemberOutcome member_core_charset_save(const MemberActor *actor, TerminalEncodin
                : MEMBER_CORE_SETTINGS_STORAGE;
 }
 
+MemberOutcome member_core_login_display(const MemberActor *actor, MemberLoginDisplay *out) {
+    if (!out) {
+        return MEMBER_CORE_INVALID;
+    }
+    *out = (MemberLoginDisplay){.theme = DISPLAY_THEME_UNSET, .charset = CHARSET_UNSET};
+    MemberOutcome result = member_core_ui_get(actor, out->ui);
+    if (result != MEMBER_CORE_OK) {
+        return result;
+    }
+    if (member_core_language_get(actor, out->language) != MEMBER_CORE_OK) {
+        out->language[0] = 0;
+    }
+    if (member_core_theme_get(actor, &out->theme) != MEMBER_CORE_OK) {
+        out->theme = DISPLAY_THEME_UNSET;
+    }
+    if (member_core_charset_get(actor, &out->charset) != MEMBER_CORE_OK) {
+        out->charset = CHARSET_UNSET;
+    }
+    return MEMBER_CORE_OK;
+}
+
 MemberOutcome member_core_menu_get(const MemberActor *actor, MemberMenuMode *out) {
     if (!out) {
         return MEMBER_CORE_INVALID;

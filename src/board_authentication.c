@@ -28,30 +28,17 @@ static void initial_registration_receipt(RegistrationReceipt *receipt,
     }
 }
 
-/* UI lookup is required. The other preferences have independent defaults. */
-static int load_login_preferences(const MemberActor *actor, BoardResult *r) {
-    MemberOutcome preference = member_core_ui_get(actor, r->ui_profile);
-    if (board_member_failed(preference, r)) {
-        return 0;
-    }
-    if (member_core_language_get(actor, r->display_language) != MEMBER_CORE_OK) {
-        r->display_language[0] = 0;
-    }
-    if (member_core_theme_get(actor, &r->saved_theme) != MEMBER_CORE_OK) {
-        r->saved_theme = DISPLAY_THEME_UNSET;
-    }
-    if (member_core_charset_get(actor, &r->saved_charset) != MEMBER_CORE_OK) {
-        r->saved_charset = CHARSET_UNSET;
-    }
-    return 1;
-}
-
 static void authenticated_session_result(const AuthenticationSession *a, AuthenticationMode mode,
                                          BoardResult *r) {
     MemberActor actor = {a->user, a->epoch};
-    if (!load_login_preferences(&actor, r)) {
+    MemberLoginDisplay display;
+    if (board_member_failed(member_core_login_display(&actor, &display), r)) {
         return;
     }
+    strcpy(r->ui_profile, display.ui);
+    strcpy(r->display_language, display.language);
+    r->saved_theme = display.theme;
+    r->saved_charset = display.charset;
     if (mode == AUTH_REGISTER) {
         r->registration.status = REG_ACTIVE;
     }
