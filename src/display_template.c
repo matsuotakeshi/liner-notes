@@ -1,5 +1,6 @@
 #include "display_template.h"
 #include "terminal_pager.h"
+#include "utf8_scalar.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -71,33 +72,6 @@ static const DisplayValue *field(DisplayParser *parser, const char *p, size_t si
     return NULL;
 }
 
-/* Decode one scalar. Reject overlong forms, surrogates and non-UTF-8, including
- * C1 bytes that would otherwise become active terminal controls. */
-static size_t scalar(const unsigned char *text, size_t size, unsigned *cp) {
-    unsigned first = text[0];
-    if (first < 128) {
-        *cp = first;
-        return 1;
-    }
-    unsigned length = first >= 0xc2 && first <= 0xdf   ? 2
-                      : first >= 0xe0 && first <= 0xef ? 3
-                      : first >= 0xf0 && first <= 0xf4 ? 4
-                                                       : 0;
-    if (!length || length > size)
-        return 0;
-    unsigned value = first & ((1u << (7 - length)) - 1);
-    for (unsigned i = 1; i < length; i++) {
-        if ((text[i] & 0xc0) != 0x80)
-            return 0;
-        value = (value << 6) | (text[i] & 63);
-    }
-    if ((length == 3 && value < 0x800) || (length == 4 && value < 0x10000) ||
-        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)
-        return 0;
-    *cp = value;
-    return length;
-}
-
 static int unsafe(unsigned cp) {
     return cp < 32 || (cp >= 127 && cp <= 159) || (cp >= 0x202a && cp <= 0x202e) ||
            (cp >= 0x2066 && cp <= 0x2069) || cp == 0x2028 || cp == 0x2029;
@@ -140,7 +114,7 @@ static size_t copy_field_text(char *safe, const char *text, size_t bytes) {
     size_t used = 0;
     while (bytes) {
         unsigned cp;
-        size_t n = scalar((const unsigned char *)text, bytes, &cp);
+        size_t n = utf8_scalar((const unsigned char *)text, bytes, &cp);
         if (!n || unsafe(cp)) {
             safe[used++] = '?';
             if (!n) {
@@ -367,7 +341,7 @@ static int parse(DisplayParser *parser, const char *p, size_t length) {
             parser->line++;
         } else {
             unsigned cp;
-            size_t n = scalar((const unsigned char *)p, remaining, &cp);
+            size_t n = utf8_scalar((const unsigned char *)p, remaining, &cp);
             if (!n)
                 return fail(parser, "invalid UTF-8");
             if (unsafe(cp))

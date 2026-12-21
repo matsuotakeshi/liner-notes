@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
+#include "utf8_scalar.h"
 #include "chat.h"
 #include "member_fields.h"
 #include "runtime_limits.h"
@@ -61,33 +62,23 @@ static int decode(const char *hex, char *out, size_t capacity) {
 static int text_valid(const char *text, int multiline) {
     const unsigned char *p = (const unsigned char *)text;
     size_t line = 0, maximum = (size_t)ln_limit("INPUT", INPUT_LINE_MAX);
-    while (*p) {
-        if (multiline && p[0] == '\r' && p[1] == '\n') {
+    size_t remaining = strlen(text);
+    while (remaining) {
+        if (multiline && remaining >= 2 && p[0] == '\r' && p[1] == '\n') {
             line = 0;
             p += 2;
+            remaining -= 2;
             continue;
         }
-        unsigned point = *p++, width = 1;
-        if (point >= 128) {
-            width = point >= 0xc2 && point <= 0xdf   ? 2
-                    : point >= 0xe0 && point <= 0xef ? 3
-                    : point >= 0xf0 && point <= 0xf4 ? 4
-                                                     : 0;
-            if (!width)
-                return 0;
-            point &= (1u << (7 - width)) - 1;
-            for (unsigned i = 1; i < width; i++, p++) {
-                if ((*p & 0xc0) != 0x80)
-                    return 0;
-                point = (point << 6) | (*p & 63);
-            }
-            if ((width == 2 && point < 128) || (width == 3 && point < 2048) ||
-                (width == 4 && point < 65536) || point > 0x10ffff ||
-                (point >= 0xd800 && point <= 0xdfff))
-                return 0;
-        }
-        if (point < 32 || (point >= 127 && point <= 159) || (line += width) > maximum)
+        unsigned point;
+        size_t width = utf8_scalar(p, remaining, &point);
+        if (!width || point < 32 || (point >= 127 && point <= 159))
             return 0;
+        line += width;
+        if (line > maximum)
+            return 0;
+        p += width;
+        remaining -= width;
     }
     return !multiline || !line;
 }
