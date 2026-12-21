@@ -64,7 +64,62 @@ def pipelined_reconnect(port):
     print('PASS: multi-read input, ordered replies and fresh identity after pipelined quit')
 
 
+def startup_options(binary):
+    """Reject the first invalid argument, before opening any listeners or stores."""
+    limits = [
+        '--max-articles',
+        '2147483646',
+        '--max-mail',
+        '0',
+        '--max-user-posts',
+        '1',
+        '--gather-count',
+        '1000',
+        '--level-seconds',
+        '5:86400',
+        '--idle-seconds',
+        '86400',
+        '--ssh-attempts',
+        '65535',
+        '--userlog-keep',
+        '1000000',
+        '--time-warning',
+        '0',
+        '--time-grace',
+        '1000000',
+        '--id-digits',
+        '8',
+    ]
+    cases = [
+        (['--max-articles', '2147483647', '--id-mode', 'bad'], b'invalid count limit'),
+        (['--menu', '--max-mail', '+1'], b'invalid count limit'),
+        (['--time-warning', '0', '--gather-count', '1001'], b'gather-count:'),
+        (['--level-seconds', '6:0'], b''),
+        (['--level-seconds', '5:86401'], b''),
+        (['--time-grace', '1000001'], b''),
+        (['--ssh-port', '65536'], b''),
+        (['--ssh-timeout', '1x'], b''),
+        (['--id-digits', '01'], b''),
+        (['--id-mode', 'bad'], b'id-mode:'),
+        (['--telnet', '--idle-seconds', '+1'], b'idle-seconds:'),
+        (['--display-dir'], b'invalid option;'),
+        (['--banner', '--menu', '--unknown'], b'invalid option;'),
+        (
+            [*limits, '--id-mode', 'auto', '--id-mode', 'free', '--registration', 'bad'],
+            b'registration:',
+        ),
+    ]
+    for args, reason in cases:
+        result = subprocess.run(
+            [str(pathlib.Path(binary).resolve()), *args], capture_output=True, timeout=10
+        )
+        assert result.returncode == 2 and not result.stdout, (args, result)
+        assert result.stderr.startswith(reason) if reason else not result.stderr, (args, result)
+    print('PASS: startup option bounds, flag consumption and first rejection')
+
+
 def run(binary):
+    startup_options(binary)
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
         stdout=subprocess.PIPE,
