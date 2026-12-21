@@ -206,6 +206,12 @@ def run(binary, vaultctl, output=None, door=True):
             display = alice.cmd("BR 1 9", APPEND)
             assert b"--- APPEND #9" in display and b"--- APPEND #13" in display
             assert b"Base from Erika" not in display
+            # Page continuation and an explicit start at #9 must reach the same tail.
+            for advance in ("MORE", ""):
+                assert b"--- APPEND #8" in alice.cmd("BR 1", MORE)
+                tail = alice.cmd(advance, APPEND)
+                assert b"--- APPEND #9" in tail and b"--- APPEND #13" in tail, tail
+                assert b"--- APPEND #8" not in tail and b"Base from Erika" not in tail
             assert b"Saved #14" in compose(
                 alice, "APPEND", "Erika response", "Reply from Erika", APPEND
             )
@@ -245,6 +251,7 @@ def run(binary, vaultctl, output=None, door=True):
 
             alice.cmd("/", MAIN)
             assert b"Scan order saved" in alice.cmd("ASET 2", MAIN)
+            assert b"#2  Shared" in alice.cmd("ASET", MAIN)
             bob.cmd("ASET 2", MAIN)
             output_scan = bob.cmd("A", MORE)
             assert b"Base from Erika" in output_scan
