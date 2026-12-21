@@ -358,17 +358,25 @@ static int under(const char *name, const char *parent) {
     size_t n = strlen(parent);
     return !n || !strcmp(name, parent) || (!strncmp(name, parent, n) && name[n] == '/');
 }
-static int board_manage(Vault *v, const Principal *p, const char *name) {
-    if (allowed(p, CAP_VAULT_MANAGE))
-        return 1;
-    if (!allowed(p, CAP_VAULT_READ))
-        return 0;
-    for (unsigned i = 0; i < v->board_count; i++)
-        if (under(name, v->boards[i].name) && *v->boards[i].sigop &&
-            !strcmp(v->boards[i].sigop, p->subject))
+/** Delegating a SIGOP requires authority on a strict ancestor. Other board
+ * management operations also accept a grant on the named board itself.
+ */
+static int sigop_grant(const Vault *v, const Principal *p, const char *name, int ancestor_only) {
+    for (unsigned i = 0; i < v->board_count; i++) {
+        const FileBoard *board = &v->boards[i];
+        if ((!ancestor_only || strcmp(name, board->name)) && under(name, board->name) &&
+            *board->sigop && !strcmp(board->sigop, p->subject)) {
             return 1;
+        }
+    }
     return 0;
 }
+
+static int board_manage(Vault *v, const Principal *p, const char *name) {
+    return allowed(p, CAP_VAULT_MANAGE) ||
+           (allowed(p, CAP_VAULT_READ) && sigop_grant(v, p, name, 0));
+}
+
 static int file_name_ok(const char *name) {
     return text_ok(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
            !strpbrk(name, "/\\:");
@@ -2039,112 +2047,128 @@ VaultResult vault_ascii(Vault *v, const Principal *p, uint32_t id, int ascii) {
                                     : VAULT_INVALID;
 }
 static int vault_board_has_files(Vault *v, const char *name) {
-    for (uint32_t i = 1; i <= v->last; i++)
-        if (!(*vault_file(v, i)).deleted &&
-            (((*vault_file(v, i)).entry.id && !strcmp((*vault_file(v, i)).entry.category, name)) ||
-             ((*vault_file(v, i)).state == VAULT_UPLOAD_ACTIVE &&
-              !strcmp((*vault_file(v, i)).upload.category, name))))
+    for (uint32_t i = 1; i <= v->last; i++) {
+        const FileState *file = vault_file(v, i);
+        if (!file->deleted &&
+            ((file->entry.id && !strcmp(file->entry.category, name)) ||
+             (file->state == VAULT_UPLOAD_ACTIVE && !strcmp(file->upload.category, name)))) {
             return 1;
+        }
+    }
     return 0;
 }
+
+/** Check request syntax before opening the index, including the canonical MENU/BOARD form. */
+static int metadata_valid(char kind, const char *value) {
+    switch (kind) {
+    case 'i':
+        return guide_ok(value);
+    case 'n':
+        return text_ok(value, 80, 1);
+    case 'o':
+        return text_ok(value, 79, 1);
+    case 'p':
+        return text_ok(value, 97, 1);
+    case 'v':
+        return parse_board_layout(value, NULL) && text_ok(value, 100, 1);
+    default:
+        return 0;
+    }
+}
+
+typedef enum { GUIDE_LIVE, GUIDE_SNAPSHOT } GuideFormat;
+
+/** Preserve the two historical fragment boundaries. Live edits avoid splitting
+ * a UTF-8 character. Offline copies use fixed 236-byte fragments, validated
+ * together on replay. The input is a previously validated complete guide.
+ */
+static size_t guide_fragment(const char *value, size_t remaining, GuideFormat format) {
+    if (format == GUIDE_SNAPSHOT) {
+        return remaining > 236 ? 236 : remaining;
+    }
+    if (remaining <= 240) {
+        return remaining;
+    }
+    size_t size = 240;
+    while (size && ((unsigned char)value[size] & 0xc0) == 0x80) {
+        size--;
+    }
+    return size;
+}
+
+/** Write the length, fragments and commit in order under one lock and timestamp.
+ * The caller handles a failed partial write. No further events may follow it.
+ */
+static VaultResult write_guide(Vault *v, int fd, uint32_t id, const char *actor, const char *value,
+                               uint64_t at, GuideFormat format) {
+    size_t length = strlen(value);
+    char text[241];
+    snprintf(text, sizeof(text), "%zu", length);
+    VaultResult r = write_event(v, fd, 'i', id, actor, text, at);
+    for (size_t pos = 0; r == VAULT_OK && pos < length;) {
+        size_t size = guide_fragment(value + pos, length - pos, format);
+        if (!size) {
+            return VAULT_STORAGE;
+        }
+        memcpy(text, value + pos, size);
+        text[size] = 0;
+        r = write_event(v, fd, 'j', id, actor, text, at);
+        pos += size;
+    }
+    return r == VAULT_OK ? write_event(v, fd, 'k', id, actor, "", at) : r;
+}
+
+/** Recheck delegation against the loaded index. A delegated SIGOP change
+ * goes through the per-record quota and authorization checks directly.
+ */
+static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, const char *name,
+                                       char kind, const char *value) {
+    int index = board_index(v, name);
+    if (index < 0) {
+        return VAULT_NOT_FOUND;
+    }
+    if (!board_manage(v, p, name)) {
+        return VAULT_DENIED;
+    }
+    uint32_t id = (uint32_t)index + 1;
+    if (kind == 'o' && !allowed(p, CAP_VAULT_MANAGE)) {
+        if (!sigop_grant(v, p, name, 1)) {
+            return VAULT_DENIED;
+        }
+        return write_event(v, fd, kind, id, p->subject, value, timestamp());
+    }
+    if (kind == 'v' && !strncmp(value, "MENU ", 5) && vault_board_has_files(v, name)) {
+        return VAULT_INVALID;
+    }
+    /* Conservatively reserve space for complete fragments plus length and commit. */
+    size_t needed = kind == 'i' ? 2 + (strlen(value) + 235) / 236 : 1;
+    if ((uint64_t)v->event_count + v->active_uploads + needed > v->event_limit) {
+        return VAULT_LIMIT;
+    }
+    if (kind != 'i') {
+        return write_event(v, fd, kind, id, p->subject, value, timestamp());
+    }
+    VaultResult r = write_guide(v, fd, id, p->subject, value, timestamp(), GUIDE_LIVE);
+    if (r != VAULT_OK) {
+        v->broken = 1;
+    }
+    return r;
+}
+
 VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name, char kind,
                                  const char *value) {
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (!board_path(name) || !strchr("noipv", kind) || !kind)
-        return VAULT_INVALID;
-    if (kind == 'v' && !parse_board_layout(value, NULL)) {
+    }
+    if (!board_path(name) || !metadata_valid(kind, value)) {
         return VAULT_INVALID;
     }
-    size_t n = strlen(value);
-    if (n > (kind == 'i'   ? 8192u
-             : kind == 'n' ? 80u
-             : kind == 'p' ? 97u
-             : kind == 'v' ? 100u
-                           : 79u))
-        return VAULT_INVALID;
-    if (kind != 'i' && !text_ok(value,
-                                kind == 'n'   ? 80
-                                : kind == 'p' ? 97
-                                : kind == 'v' ? 100
-                                              : 79,
-                                1))
-        return VAULT_INVALID;
-    if (kind == 'i' && !guide_ok(value))
-        return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    int index = board_index(v, name);
-    if (index < 0)
-        r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, name))
-        r = VAULT_DENIED;
-    else if (kind == 'o' && !allowed(p, CAP_VAULT_MANAGE)) {
-        int inherited = 0;
-        for (unsigned i = 0; i < v->board_count; i++)
-            if (strcmp(name, v->boards[i].name) && under(name, v->boards[i].name) &&
-                !strcmp(v->boards[i].sigop, p->subject))
-                inherited = 1;
-        if (!inherited)
-            r = VAULT_DENIED;
-        else {
-            VaultEvent event = {0};
-            unsigned char row[ROW];
-            event.file = (unsigned)index + 1;
-            event.at = timestamp();
-            event.action = kind;
-            strcpy(event.actor, p->subject);
-            strcpy(event.after, value);
-            encode_event(row, &event);
-            r = write_record(v, fd, row);
-        }
-    } else if (kind == 'v' && !strncmp(value, "MENU ", 5) && vault_board_has_files(v, name))
-        r = VAULT_INVALID;
-    else if ((uint64_t)v->event_count + v->active_uploads +
-                 (kind == 'i' ? 2 + (n + 235) / 236 : 1) >
-             v->event_limit)
-        r = VAULT_LIMIT;
-    else {
-        VaultEvent event = {0};
-        unsigned char row[ROW];
-        event.file = (unsigned)index + 1;
-        event.at = timestamp();
-        event.action = kind;
-        strcpy(event.actor, p->subject);
-        if (kind == 'i')
-            snprintf(event.after, sizeof(event.after), "%zu", n);
-        else
-            strcpy(event.after, value);
-        encode_event(row, &event);
-        r = write_record(v, fd, row);
-        if (kind == 'i') {
-            for (size_t pos = 0; r == VAULT_OK && pos < n;) {
-                size_t len = n - pos;
-                if (len > 240) {
-                    len = 240;
-                    while (len && ((unsigned char)value[pos + len] & 0xc0) == 0x80)
-                        len--;
-                }
-                event.action = 'j';
-                memcpy(event.after, value + pos, len);
-                event.after[len] = 0;
-                encode_event(row, &event);
-                r = write_record(v, fd, row);
-                pos += len;
-            }
-            if (r == VAULT_OK) {
-                event.action = 'k';
-                event.after[0] = 0;
-                encode_event(row, &event);
-                r = write_record(v, fd, row);
-            }
-            if (r != VAULT_OK)
-                v->broken = 1;
-        }
+    if (r == VAULT_OK) {
+        r = set_metadata_locked(v, fd, p, name, kind, value);
+        CLOSE(fd);
     }
-    CLOSE(fd);
     return r;
 }
 
@@ -2186,20 +2210,7 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
             r = write_event(copy, out, 'v', i + 1, "snapshot", text, 0);
         }
         if (r == VAULT_OK && *b->info) {
-            size_t length = strlen(b->info);
-            snprintf(text, sizeof(text), "%zu", length);
-            r = write_event(copy, out, 'i', i + 1, "snapshot", text, 0);
-            for (size_t at = 0; r == VAULT_OK && at < length;) {
-                size_t n = length - at;
-                if (n > 236)
-                    n = 236;
-                memcpy(text, b->info + at, n);
-                text[n] = 0;
-                r = write_event(copy, out, 'j', i + 1, "snapshot", text, 0);
-                at += n;
-            }
-            if (r == VAULT_OK)
-                r = write_event(copy, out, 'k', i + 1, "snapshot", "", 0);
+            r = write_guide(copy, out, i + 1, "snapshot", b->info, 0, GUIDE_SNAPSHOT);
         }
     }
     for (uint32_t id = 1; r == VAULT_OK && id <= v->last; id++) {
