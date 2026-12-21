@@ -30,6 +30,9 @@ v0.76.2の端末メニューは、主な操作、設定、案内を目的別に�
 
 メニューの命令は大文字・小文字を区別しません。`LANG JA` / `LANG EN`、編集中の `/CANCEL` / `/cancel` は同じ命令です。本文・検索語・パスワードを自動的に大文字化するわけではありません。
 
+たとえばRTBBS風の `find desc all MiXeD` では、検索順と対象を指定する
+`desc all` は小文字で入力できます。検索語の `MiXeD` は入力したまま渡されます。
+
 `HELP READ`、`HELP POST`、`HELP EDITOR`、`HELP MAIL`、`HELP FILES`、`HELP CHAT`、`HELP PROFILE`、`HELP SETTINGS`、権限に応じた管理HELPを利用できます。全体の入口は案内・終了にまとめています。[コマンド索引](command-reference.md)ではWebの対応フォームも確認できます。
 
 `RAW` は専用クライアント向けの応答へ切り替える操作です。通常の端末操作では `MENU` を使います。名前付きコマンドと対話型メニューを併用できます。
