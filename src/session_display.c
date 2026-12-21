@@ -201,40 +201,30 @@ static int credential_screen(DisplayScreen screen) {
 
 typedef enum { MENU_ALL_RESOURCES, MENU_CONFIGURED, MENU_LOCAL_ONLY } MenuSources;
 
-static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
-                       int ansi, int progress, MenuSources sources, char *text, size_t capacity) {
-    if ((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
-        s->connection.binary || s->connection.legacy_connector)
-        return 0;
-    SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu)
-        return 0;
-    if (ui.secret) {
-        /* Only credential notices and cancellation may render while echo is
-         * disabled. These templates do not receive session or request data. */
-        if (*s->connection.connector_token || menu || !credential_screen(screen))
-            return 0;
-        const DisplayContext prompt = {
-            .ui = session_ui_name(s),
-            .language = session_display_language(s, ui.language),
-            .caps = {.width = s->connection.columns ? s->connection.columns - 1 : 0}};
-        return display_resources_render(resources, screen, &prompt, text, capacity) ||
-               (sources == MENU_ALL_RESOURCES &&
-                display_resources_render(stock_menus, screen, &prompt, text, capacity));
-    }
-    if (ui.editing && ((screen > DISPLAY_ERROR_FEATURE && screen < DISPLAY_SCREEN_COUNT) ||
-                       (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED &&
-                        screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE))) {
-        if (menu || *s->connection.connector_token)
-            return 0;
-        const DisplayContext notice = {
-            .ui = session_ui_name(s),
-            .language = session_display_language(s, ui.language),
-            .caps = {.width = s->connection.columns ? s->connection.columns - 1 : 0}};
-        return display_resources_render(resources, screen, &notice, text, capacity) ||
-               (sources == MENU_ALL_RESOURCES &&
-                display_resources_render(stock_menus, screen, &notice, text, capacity));
-    }
+static int render_context(MenuSources sources, DisplayScreen screen, const DisplayContext *view,
+                          char *text, size_t capacity) {
+    if (display_resources_render(resources, screen, view, text, capacity))
+        return 1;
+    return sources == MENU_ALL_RESOURCES &&
+           display_resources_render(stock_menus, screen, view, text, capacity);
+}
+
+/* A credential prompt or editing notice must never receive user, list or request fields. */
+static int render_restricted(const Session *s, Language language, DisplayScreen screen,
+                             MenuSources sources, char *text, size_t capacity) {
+    const DisplayContext notice = {
+        .ui = session_ui_name(s),
+        .language = session_display_language(s, language),
+        .caps = {.width = s->connection.columns ? s->connection.columns - 1 : 0}};
+    return render_context(sources, screen, &notice, text, capacity);
+}
+
+static int editing_notice(DisplayScreen screen) {
+    return (screen > DISPLAY_ERROR_FEATURE && screen < DISPLAY_SCREEN_COUNT) ||
+           (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED && screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE);
+}
+
+static int editor_allows_menu(const Session *s, SessionUiSnapshot ui, DisplayScreen screen) {
     const int editor_screen =
         screen == DISPLAY_PANEL_EDITOR || screen == DISPLAY_SHARED_TITLE ||
         screen == DISPLAY_SHARED_BODY || screen == DISPLAY_SHARED_EDITOR ||
@@ -274,6 +264,10 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
         return 0;
     if ((editor_screen || editor_talk) && *s->connection.connector_token)
         return 0;
+    return 1;
+}
+
+static int role_allows_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu) {
     if ((screen == DISPLAY_ADMIN_MENU || screen == DISPLAY_RT_LOGIN_ADMIN ||
          screen == DISPLAY_ADMIN_CONNECTIONS_HEADING || screen == DISPLAY_ADMIN_CONNECTION_ROW ||
          screen == DISPLAY_ADMIN_CONNECTIONS_FOOTER || screen == DISPLAY_HELP_ADMIN ||
@@ -300,11 +294,19 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
          (screen == DISPLAY_MANAGE_RESULT && !strcmp(session_ui_name(s), "wani-bbs"))) &&
         (!s->core.user || (!s->core.admin && !s->core.sigop)))
         return 0;
+    return 1;
+}
+
+static int menu_ansi(const Session *s, DisplayScreen screen, const DisplayMenuView *menu, int ansi) {
     if (s->connection.suppress_ansi)
         ansi = 0;
     int ansi_mode = ansi && use_ansi ? DISPLAY_ANSI_FULL : DISPLAY_ANSI_OFF;
     if (ansi && !use_ansi && screen == DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
         ansi_mode = DISPLAY_ANSI_BOLD_ONLY;
+    return ansi_mode;
+}
+
+static unsigned menu_width(const Session *s, DisplayScreen screen) {
     unsigned width = s->connection.columns ? s->connection.columns - 1 : 0;
     /* The classic pager prompt is a single input marker, even on narrow
      * terminals. Let the terminal wrap it without inserting a hard break. */
@@ -321,6 +323,26 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
      * wraps the line visually without inserting CRLF into e.g. MAIL DRAFT. */
     if (screen >= DISPLAY_GUIDE_RT_LOGIN_UNREAD && screen <= DISPLAY_GUIDE_RT_MAIL_ARRIVED)
         width = 0;
+    return width;
+}
+
+static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
+                       int ansi, int progress, MenuSources sources, char *text, size_t capacity) {
+    if ((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
+        s->connection.binary || s->connection.legacy_connector)
+        return 0;
+    SessionUiSnapshot ui = session_ui_snapshot(s);
+    if (!ui.menu)
+        return 0;
+    if (ui.secret || (ui.editing && editing_notice(screen))) {
+        if (*s->connection.connector_token || menu || (ui.secret && !credential_screen(screen)))
+            return 0;
+        return render_restricted(s, ui.language, screen, sources, text, capacity);
+    }
+    if (!editor_allows_menu(s, ui, screen) || !role_allows_menu(s, screen, menu))
+        return 0;
+    int ansi_mode = menu_ansi(s, screen, menu, ansi);
+    unsigned width = menu_width(s, screen);
     DisplayContext view = {
         .ui = session_ui_name(s),
         .language = session_display_language(s, ui.language),
@@ -341,10 +363,7 @@ static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenu
         .caps = {.ansi = ansi_mode,
                  .width = width,
                  .bell = screen == DISPLAY_ERIKA_INCOMING_TELEGRAM && menu && menu->telegram_bell}};
-    if (display_resources_render(resources, screen, &view, text, capacity))
-        return 1;
-    return sources == MENU_ALL_RESOURCES &&
-           display_resources_render(stock_menus, screen, &view, text, capacity);
+    return render_context(sources, screen, &view, text, capacity);
 }
 
 int session_display_prefer_panel(const Session *s, DisplayScreen menu, DisplayScreen panel) {
@@ -364,8 +383,7 @@ static int render_plain_notice(const Session *s, Language language, DisplayScree
     const DisplayContext view = {.ui = session_ui_name(s),
                                  .language = session_display_language(s, language),
                                  .menu = {.charset_name = codec}};
-    return display_resources_render(resources, screen, &view, text, capacity) ||
-           display_resources_render(stock_menus, screen, &view, text, capacity);
+    return render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity);
 }
 
 /* These complete replies can arrive during an editor or login exchange. Give
@@ -457,8 +475,7 @@ int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyD
         .ui = "rtbbs",
         .language = session_display_language(s, ui.language),
         .menu = {.row = &row, .list = {.next = data->next, .query = data->query}}};
-    if (display_resources_render(resources, screen, &view, text, capacity) ||
-        display_resources_render(stock_menus, screen, &view, text, capacity))
+    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity))
         return 1;
     int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
     return n >= 0 && (size_t)n < capacity;
@@ -506,8 +523,7 @@ int session_display_announcement(const Session *s, MessageId id, uint32_t second
     const DisplayContext view = {.ui = session_ui_name(s),
                                  .language = session_display_language(s, ui.language),
                                  .menu = {.notice_text = body, .notice_seconds = seconds}};
-    if (display_resources_render(resources, screen, &view, text, capacity) ||
-        display_resources_render(stock_menus, screen, &view, text, capacity))
+    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity))
         return 1;
     int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
     return n >= 0 && (size_t)n < capacity;
