@@ -1,6 +1,7 @@
 """Private mail boundaries, durable read/delete/reply and interactive entry."""
 
-import pathlib, sys, tempfile, subprocess, struct, os, signal
+import pathlib, sys, tempfile, subprocess, struct, os, signal, sqlite3
+from contextlib import closing
 from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
@@ -99,13 +100,37 @@ def run(binary):
             s.close()
         journal = p / 'members.mail'
         raw = journal.read_bytes()
+        # A stale draft checkpoint invalidates the entire group of indexes.
+        # Damage the derived unread flags only, leaving the journal untouched.
+        with closing(sqlite3.connect(p / 'members.mail.draft-index.sqlite')) as db:
+            with db:
+                db.execute('UPDATE checkpoint SET metadata=zeroblob(length(metadata))')
+                assert db.total_changes == 1
+        with closing(sqlite3.connect(p / 'members.mail.mail-index.sqlite')) as db:
+            with db:
+                db.execute('DELETE FROM mail_flags')
+                assert db.total_changes > 0
+        s = Server(binary, data, members=members)
+        b = Client(s.port)
+        try:
+            auth(b, 'bob')
+            assert b'UNREAD 10' in listing(b)[0]
+            assert b'READ 1' in read(b, 1)
+            assert b'ERROR unavailable' in read(b, 2)
+        finally:
+            b.close()
+            s.close()
+        assert journal.read_bytes() == raw
         bad = bytearray(raw)
         bad[8 + 20 : 8 + 24] = struct.pack('<I', 999)
         h = 2166136261
         for v in bad[8 : 8 + 1148]:
             h = ((h ^ v) * 16777619) & 0xFFFFFFFF
         struct.pack_into('<I', bad, 8 + 1148, h)
-        for damaged in [bad, raw[:-1]]:
+        checksum_error = bytearray(raw)
+        checksum_error[-1] ^= 1
+        excessive = raw[:8] + b'u\0\xff' + raw[11:]
+        for damaged in [bad, raw[:-1], raw[:11], checksum_error, excessive]:
             journal.write_bytes(damaged)
             r = subprocess.run(
                 [binary, '0', str(data), str(members)], capture_output=True, timeout=10
@@ -154,7 +179,7 @@ def run(binary):
             a.close()
             s.close()
     print(
-        'PASS: private mail send/read/recipient-only read flag/reply/delete confirmation, no third-party or admin access, paging, restart, malformed storage and bilingual interactive mail'
+        'PASS: private mail send/read/recipient-only read flag/reply/delete confirmation, no third-party or admin access, paging, restart, mismatched mail checkpoints, malformed storage and bilingual interactive mail'
     )
 
 
