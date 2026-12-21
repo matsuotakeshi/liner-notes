@@ -220,14 +220,16 @@ static const MmmLayout layouts[] = {
                       DISPLAY_PANEL_BOARDS},
     [BOARD_SCREEN] = {DISPLAY_SHARED_BOARDS, DISPLAY_BOARD_AREA_PROMPT, DISPLAY_BOARD_MENU,
                       DISPLAY_PANEL_BOARD},
-    [INDEX_SCREEN] = {DISPLAY_SHARED_INDEX, DISPLAY_ARTICLE_INDEX_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
-                      DISPLAY_SCREEN_COUNT},
+    [INDEX_SCREEN] = {DISPLAY_SHARED_INDEX, DISPLAY_ARTICLE_INDEX_PROMPT,
+                      DISPLAY_ARTICLE_INDEX_MENU, DISPLAY_SCREEN_COUNT},
     [OPEN_SCREEN] = {DISPLAY_SHARED_READ, DISPLAY_READER_PROMPT, DISPLAY_READER_MENU,
                      DISPLAY_SCREEN_COUNT},
-    [MAIL_SCREEN] = {DISPLAY_SHARED_MAIL, DISPLAY_MAIL_PROMPT, DISPLAY_MAIL_MENU, DISPLAY_PANEL_MAIL},
+    [MAIL_SCREEN] = {DISPLAY_SHARED_MAIL, DISPLAY_MAIL_PROMPT, DISPLAY_MAIL_MENU,
+                     DISPLAY_PANEL_MAIL},
     [FILER_SCREEN] = {DISPLAY_SHARED_FILES, DISPLAY_VAULT_PROMPT, DISPLAY_FILES_MENU,
                       DISPLAY_PANEL_FILES},
-    [CHAT_SCREEN] = {DISPLAY_SHARED_CHAT, DISPLAY_CHAT_PROMPT, DISPLAY_CHAT_MENU, DISPLAY_PANEL_CHAT},
+    [CHAT_SCREEN] = {DISPLAY_SHARED_CHAT, DISPLAY_CHAT_PROMPT, DISPLAY_CHAT_MENU,
+                     DISPLAY_PANEL_CHAT},
     [TERM_SCREEN] = {DISPLAY_SHARED_SETTINGS, DISPLAY_SETTINGS_PROMPT, DISPLAY_SETTINGS_MENU,
                      DISPLAY_PANEL_SETTINGS},
     [GAMES_SCREEN] = {DISPLAY_SHARED_GAMES, DISPLAY_GAME_PROMPT, DISPLAY_GAMES_MENU,
@@ -238,8 +240,8 @@ static const MmmLayout layouts[] = {
                        DISPLAY_SCREEN_COUNT},
     [TALK_SCREEN] = {DISPLAY_CONFERENCE_PROMPT, DISPLAY_CONFERENCE_PROMPT, DISPLAY_TALK_MENU,
                      DISPLAY_SCREEN_COUNT},
-    [MASH_OTHERS_SCREEN] = {DISPLAY_MASH_ONLINE_PROMPT, DISPLAY_SCREEN_COUNT, DISPLAY_MASH_ONLINE_MENU,
-                            DISPLAY_SCREEN_COUNT},
+    [MASH_OTHERS_SCREEN] = {DISPLAY_MASH_ONLINE_PROMPT, DISPLAY_SCREEN_COUNT,
+                            DISPLAY_MASH_ONLINE_MENU, DISPLAY_SCREEN_COUNT},
     [KTBBS_ENTER_SCREEN] = {DISPLAY_SCREEN_COUNT, DISPLAY_KT_ENTER_PROMPT, DISPLAY_SCREEN_COUNT,
                             DISPLAY_SCREEN_COUNT},
     [KTBBS_EXT_SCREEN] = {DISPLAY_SCREEN_COUNT, DISPLAY_EXTENSIONS_PROMPT, DISPLAY_SCREEN_COUNT,
@@ -332,8 +334,8 @@ int mmm_custom_submenu(Session *s, MmmScreen screen) {
     if (!layout || layout->submenu == DISPLAY_SCREEN_COUNT) {
         return 0;
     }
-    DisplayScreen resource = screen == MANAGE_SCREEN && s->core.admin ? DISPLAY_ADMIN_MENU
-                                                                     : layout->submenu;
+    DisplayScreen resource =
+        screen == MANAGE_SCREEN && s->core.admin ? DISPLAY_ADMIN_MENU : layout->submenu;
     /* A caller may request a temporary submenu. Native panel priority
      * still depends on the active screen rather than the requested one. */
     if (session_display_prefer_panel(s, resource, mmm_native_panel(s))) {
