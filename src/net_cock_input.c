@@ -1,4 +1,5 @@
 #include "net_cock_input.h"
+#include "command_word.h"
 #include <string.h>
 
 typedef struct {
@@ -44,11 +45,8 @@ int net_cock_equal(const char *a, const char *b) {
     return strlen(a) == strlen(b) && prefix(a, b);
 }
 NetInput net_cock_split(char *line) {
-    line += strspn(line, " \t");
-    char *end = line + strcspn(line, " \t");
-    if (*end)
-        *end++ = 0;
-    return (NetInput){line, end + strspn(end, " \t")};
+    CommandWord token = command_word_split(line);
+    return (NetInput){token.word, token.argument};
 }
 NetCommand net_cock_command(const char *word) {
     if (!*word)

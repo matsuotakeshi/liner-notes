@@ -1,17 +1,14 @@
 #include "wani_bbs_input.h"
 #include "decimal_input.h"
-#include <string.h>
+#include "command_word.h"
 
 static unsigned char fold(unsigned char c) {
     return c >= 'A' && c <= 'Z' ? (unsigned char)(c - 'A' + 'a') : c;
 }
 
 WaniCommand wani_command(char *line) {
-    line += strspn(line, " \t");
-    char *end = line + strcspn(line, " \t");
-    if (*end)
-        *end++ = 0;
-    return (WaniCommand){line, end + strspn(end, " \t")};
+    CommandWord token = command_word_split(line);
+    return (WaniCommand){token.word, token.argument};
 }
 
 int wani_equal(const char *a, const char *b) {
