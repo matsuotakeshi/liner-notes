@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 from audit import BASE, OUTPUT, ROOT, reference
 from scope import inventory
@@ -38,8 +39,15 @@ def materialize(directory, files):
         path.write_bytes(data)
 
 
-def run(root, args):
-    subprocess.run(args, cwd=root, check=True, timeout=300)
+def observation_timezone(start):
+    """Start inside the 12:00..18:00 greeting period, including across UTC midnight."""
+    # POSIX TZ expresses the hours added to local time to obtain UTC.
+    return f"UTC{time.gmtime(start).tm_hour - 13:+d}"
+
+
+def run(root, args, *, zone=None):
+    env = {**os.environ, "TZ": zone} if zone else None
+    subprocess.run(args, cwd=root, check=True, timeout=300, env=env)
 
 
 def digest(data):
@@ -96,10 +104,11 @@ def reject_numeric_mutation(root):
     print("PASS altered numeric output rejected")
 
 
-def observe(root, seed, output):
+def observe(root, seed, output, *, zone):
     run(
         root,
         [sys.executable, "-B", DRIVER, "capture", seed, root.parent / f"{root.name}-work", output],
+        zone=zone,
     )
     result = manifest(output)
     expected = {".txt": 40, ".bin": 180, ".json": 3}
@@ -152,11 +161,14 @@ def check_pair(tmp, report):
     build(previous, reference())
     reject_numeric_mutation(previous)
     build(current, inventory(ROOT))
-    run(previous, [sys.executable, "-B", DRIVER, "seed", seed])
+    # Choose once, after both builds. Keep the actual greeting in each byte comparison.
+    zone = observation_timezone(time.time())
+    report["observation_timezone"] = zone
+    run(previous, [sys.executable, "-B", DRIVER, "seed", seed], zone=zone)
     initial = manifest(seed)
     for root in (previous, current):
         print(f"Comparing {root.name}", flush=True)
-        observed = observe(root, seed, tmp / f"{root.name}-output")
+        observed = observe(root, seed, tmp / f"{root.name}-output", zone=zone)
         compare(initial, manifest(seed))
         report[root.name] = observed
     compare(report["previous"], report["current"])
