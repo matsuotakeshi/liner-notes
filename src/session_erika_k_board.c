@@ -10,8 +10,9 @@ static int key(ErikaCommand c, const char *word) {
 
 void erika_stop(Session *s) {
     ErikaUi *u = erika_state(s);
-    if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE)
+    if (u->prompt == ERIKA_BODY_MORE || u->prompt == ERIKA_THREAD_MORE) {
         u->prompt = ERIKA_IDLE;
+    }
     u->advance = ERIKA_ADVANCE_NONE;
     u->reading = ERIKA_READING_NONE;
     u->delivered_id = u->thread_id = 0;
@@ -31,8 +32,9 @@ static void location(Session *s, uint32_t parent, int map) {
     ErikaUi *u = erika_state(s);
     erika_stop(s);
     u->map = map;
-    if (!parent)
+    if (!parent) {
         u->shared.depth = 0;
+    }
     u->shared.parent = parent;
     mmm_ui_boards(s, 0);
 }
@@ -42,10 +44,12 @@ void erika_boards(Session *s, const ArticleBoardsPage *page) {
     MmmUi *m = &u->shared;
     m->row_count = page->count;
     m->next = page->next;
-    for (unsigned i = 0; i < page->count; i++)
+    for (unsigned i = 0; i < page->count; i++) {
         m->rows[i] = page->rows[i].id;
-    if (!session_display_emit_boards(s, page, m->parent, u->map))
+    }
+    if (!session_display_emit_boards(s, page, m->parent, u->map)) {
         session_display_unavailable(s);
+    }
     erika_menu(s, 1);
 }
 
@@ -91,8 +95,10 @@ static void render_index(Session *s, const ArticleNotesPage *page) {
                                    .unread = page->unread_known && row->unread};
     }
     if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS,
-                                   (DisplayListView){.unread_only = u->unread}, rows, page->count))
+                                   (DisplayListView){.unread_only = u->unread}, rows,
+                                   page->count)) {
         session_display_unavailable(s);
+    }
     erika_menu(s, 1);
 }
 
@@ -105,8 +111,9 @@ static void append_page(Session *s, uint32_t cursor) {
         q->role_board = s->core.board;
         q->number = u->thread_id;
         q->cursor = cursor;
-        if (mmm_submit(s, q, JOB_ERIKA_APPEND_PAGE))
+        if (mmm_submit(s, q, JOB_ERIKA_APPEND_PAGE)) {
             return;
+        }
     }
     erika_stop(s);
 }
@@ -146,10 +153,11 @@ static void finished_thread(Session *s) {
 static void next_body(Session *s) {
     ErikaUi *u = erika_state(s);
     if (u->thread_at == u->thread_count) {
-        if (u->thread_next)
+        if (u->thread_next) {
             u->prompt = ERIKA_THREAD_MORE;
-        else
+        } else {
             finished_thread(s);
+        }
         return;
     }
     OperationRequest *q = mmm_request(s, 'Z');
@@ -159,8 +167,9 @@ static void next_body(Session *s) {
         q->board = u->thread_board;
         q->role_board = s->core.board;
         q->number = u->thread_rows[u->thread_at++];
-        if (mmm_submit(s, q, JOB_ERIKA_BODY))
+        if (mmm_submit(s, q, JOB_ERIKA_BODY)) {
             return;
+        }
     }
     erika_stop(s);
 }
@@ -172,9 +181,9 @@ static void render_body_page(Session *s) {
                                      s->connection.rows, text, sizeof(text));
     session_impl_queue_text(s, text);
     OPENSSL_cleanse(text, sizeof(text));
-    if (more > 0)
+    if (more > 0) {
         u->prompt = ERIKA_BODY_MORE;
-    else {
+    } else {
         OPENSSL_cleanse(u->body, sizeof(u->body));
         u->body_offset = 0;
         u->prompt = ERIKA_IDLE;
@@ -207,11 +216,13 @@ static void render_body(Session *s, const OperationContent *item, const char *bo
 
 void erika_tick(Session *s) {
     ErikaUi *u = erika_state(s);
-    if (u->restore_settings)
+    if (u->restore_settings) {
         erika_restore_settings(s);
+    }
     if (!u->advance || s->core.pending || s->core.closing || !s->core.active ||
-        (s->connection.io.drained && !s->connection.io.drained(s->connection.io.context)))
+        (s->connection.io.drained && !s->connection.io.drained(s->connection.io.context))) {
         return;
+    }
     ErikaAdvance advance = u->advance;
     u->advance = ERIKA_ADVANCE_NONE;
     if (advance == ERIKA_ADVANCE_SEEN && s->core.user) {
@@ -220,32 +231,37 @@ void erika_tick(Session *s) {
             q->board = u->thread_board;
             q->role_board = s->core.board;
             q->number = u->delivered_id;
-            if (mmm_submit(s, q, JOB_ERIKA_SEEN))
+            if (mmm_submit(s, q, JOB_ERIKA_SEEN)) {
                 return;
+            }
         }
         erika_stop(s);
-    } else
+    } else {
         next_body(s);
+    }
     mmm_prompt(s);
 }
 
 static int scan_option(Session *s, ErikaCoreAction action, char *arg) {
     OperationRequest *q = mmm_request(s, BOARD_ERIKA);
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->action = action;
     if (action == ERIKA_SCAN_SAVE && strcmp(arg, "ALL") && strcmp(arg, "all")) {
         ErikaCommand part = erika_k_command(arg);
         while (*part.key) {
             MmmScanTargets *list = &q->mmm_scanlist;
             uint32_t board;
-            if (list->count == MMM_SCAN_MAX || !erika_k_number(part.key, &board) || !board)
+            if (list->count == MMM_SCAN_MAX || !erika_k_number(part.key, &board) || !board) {
                 return 0;
+            }
             list->targets[list->count++] = (MmmBoardTarget){.board = board};
             part = erika_k_command(part.argument);
         }
-        if (!q->mmm_scanlist.count)
+        if (!q->mmm_scanlist.count) {
             return 0;
+        }
     }
     return mmm_submit(s, q, JOB_ERIKA_SETTINGS);
 }
@@ -260,8 +276,9 @@ static void scan_continue(Session *s) {
             q->action = 'B';
             q->scope = 1;
             q->cursor = u->scan_catalog_next == UINT32_MAX ? 0 : u->scan_catalog_next;
-            if (mmm_submit(s, q, JOB_ERIKA_SCAN_BOARDS))
+            if (mmm_submit(s, q, JOB_ERIKA_SCAN_BOARDS)) {
                 return;
+            }
         }
         erika_stop(s);
     } else {
@@ -275,8 +292,9 @@ static void scan_continue(Session *s) {
 static void resume_scan(Session *s, uint32_t cursor) {
     ErikaUi *u = erika_state(s);
     u->scan_index_next = cursor;
-    if (!cursor)
+    if (!cursor) {
         u->scan_at++;
+    }
     scan_continue(s);
 }
 
@@ -287,24 +305,27 @@ static void resume_reading(Session *s) {
         return;
     }
     u->prompt = ERIKA_IDLE;
-    if (u->thread_next)
+    if (u->thread_next) {
         append_page(s, u->thread_next);
-    else
+    } else {
         resume_scan(s, u->scan_index_next);
+    }
 }
 
 int erika_bookmark_line(Session *s, ErikaCommand c) {
     ErikaUi *u = erika_state(s);
-    if (u->prompt != ERIKA_BODY_MORE && u->prompt != ERIKA_THREAD_MORE)
+    if (u->prompt != ERIKA_BODY_MORE && u->prompt != ERIKA_THREAD_MORE) {
         return 0;
+    }
     if ((key(c, "Q") || key(c, "Z") || key(c, "/")) && !*c.argument) {
         erika_stop(s);
         u->shared.screen = key(c, "/") ? MAIN_SCREEN : BOARD_SCREEN;
         erika_menu(s, 1);
     } else if (!*c.key || (key(c, "MORE") && !*c.argument)) {
         resume_reading(s);
-    } else
+    } else {
         mmm_bad_service_command(s);
+    }
     return 1;
 }
 
@@ -313,23 +334,23 @@ int erika_board_line(Session *s, ErikaCommand c) {
     MmmUi *m = &u->shared;
     uint32_t id = 0;
     int noarg = !*c.argument, number = erika_k_number(c.key, &id);
-    if (key(c, "BM") && noarg)
+    if (key(c, "BM") && noarg) {
         location(s, 0, 0);
-    else if (key(c, "MA") && noarg)
+    } else if (key(c, "MA") && noarg) {
         location(s, 0, 1);
-    else if (key(c, "BJ") && !noarg)
+    } else if (key(c, "BJ") && !noarg) {
         mmm_ui_enter_board(s, c.argument, OPEN_BOARD_MENU);
-    else if (key(c, "SUB") && noarg && m->board_has_children && m->screen != NOTES_SCREEN)
+    } else if (key(c, "SUB") && noarg && m->board_has_children && m->screen != NOTES_SCREEN) {
         mmm_ui_subboards(s, s->core.board);
-    else if (m->screen == NOTES_SCREEN && key(c, "MORE") && noarg && m->next)
+    } else if (m->screen == NOTES_SCREEN && key(c, "MORE") && noarg && m->next) {
         mmm_ui_boards(s, m->next);
-    else if (m->screen == NOTES_SCREEN && !*c.key) {
+    } else if (m->screen == NOTES_SCREEN && !*c.key) {
         if (m->depth) {
             m->parent = m->ancestors[--m->depth];
             mmm_ui_boards(s, 0);
-        } else if (m->parent)
+        } else if (m->parent) {
             location(s, 0, u->map);
-        else {
+        } else {
             m->screen = MAIN_SCREEN;
             erika_menu(s, 1);
         }
@@ -343,15 +364,16 @@ int erika_board_line(Session *s, ErikaCommand c) {
     } else if ((key(c, "T") ||
                 ((m->screen == NOTES_SCREEN || m->screen == BOARD_SCREEN) && number && !id)) &&
                noarg) {
-        if (!s->core.user)
+        if (!s->core.user) {
             mmm_bad_service_command(s);
-        else
+        } else {
             show_index(s, 1, 0);
-    } else if (key(c, "BX") && (noarg || erika_k_number(c.argument, &id)))
+        }
+    } else if (key(c, "BX") && (noarg || erika_k_number(c.argument, &id))) {
         show_index(s, 0, id);
-    else if (key(c, "MORE") && noarg && m->screen == INDEX_SCREEN && u->index_next)
+    } else if (key(c, "MORE") && noarg && m->screen == INDEX_SCREEN && u->index_next) {
         show_index(s, u->unread, u->index_next);
-    else if ((key(c, "BR") && !noarg) || (number && id && noarg && m->screen == INDEX_SCREEN)) {
+    } else if ((key(c, "BR") && !noarg) || (number && id && noarg && m->screen == INDEX_SCREEN)) {
         uint32_t cursor = 0;
         if (key(c, "BR")) {
             ErikaCommand part = erika_k_command(c.argument);
@@ -363,22 +385,25 @@ int erika_board_line(Session *s, ErikaCommand c) {
         }
         erika_stop(s);
         read_thread(s, s->core.board, id, cursor, ERIKA_READING_ONE);
-    } else if (key(c, "BR") && noarg)
+    } else if (key(c, "BR") && noarg) {
         show_index(s, 0, 0);
-    else if (key(c, "BW") && noarg)
+    } else if (key(c, "BW") && noarg) {
         mmm_ui_prepare_post(s, 0);
-    else if ((key(c, "APPEND") || key(c, "REPLY")) && noarg && m->screen == OPEN_SCREEN &&
-             u->thread_id && u->thread_board == s->core.board)
+    } else if ((key(c, "APPEND") || key(c, "REPLY")) && noarg && m->screen == OPEN_SCREEN &&
+               u->thread_id && u->thread_board == s->core.board) {
         mmm_ui_prepare_post(s, u->thread_id);
-    else if (key(c, "BKILL") && erika_k_number(c.argument, &id) && id) {
+    } else if (key(c, "BKILL") && erika_k_number(c.argument, &id) && id) {
         u->target = id;
         u->prompt = ERIKA_DELETE_ARTICLE;
     } else if ((key(c, "A") && noarg && m->screen == MAIN_SCREEN) || key(c, "ASET")) {
         u->scan_setting = key(c, "ASET");
-        if (!s->core.user || !scan_option(s, noarg ? ERIKA_SCAN_LOAD : ERIKA_SCAN_SAVE, c.argument))
+        if (!s->core.user ||
+            !scan_option(s, noarg ? ERIKA_SCAN_LOAD : ERIKA_SCAN_SAVE, c.argument)) {
             mmm_bad_service_command(s);
-    } else
+        }
+    } else {
         return 0;
+    }
     return 1;
 }
 
@@ -386,11 +411,11 @@ static void scan_settings(Session *s, const MmmScanList *list) {
     ErikaUi *u = erika_state(s);
     if (u->scan_setting) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ORDER, NULL);
-        if (!list->custom)
+        if (!list->custom) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ALL, NULL);
+        }
         for (unsigned i = 0; i < list->count; i++) {
-            const DisplayListRow row = {.id = list->rows[i].board,
-                                        .title = list->rows[i].title};
+            const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
             session_display_wrapped_menu(s, DISPLAY_ERIKA_SCAN_ROW,
                                          &(DisplayMenuView){.row = &row});
         }
@@ -398,8 +423,9 @@ static void scan_settings(Session *s, const MmmScanList *list) {
         u->scan_at = u->scan_index_next = 0;
         u->scan_count = list->count;
         u->scan_catalog_next = list->custom ? 0 : UINT32_MAX;
-        for (unsigned i = 0; i < list->count; i++)
+        for (unsigned i = 0; i < list->count; i++) {
             u->scan_boards[i] = list->rows[i].board;
+        }
         scan_continue(s);
     }
 }
@@ -408,9 +434,11 @@ static void scan_catalog(Session *s, const ArticleBoardsPage *boards) {
     ErikaUi *u = erika_state(s);
     u->scan_count = u->scan_at = u->scan_index_next = 0;
     u->scan_catalog_next = boards->next;
-    for (unsigned i = 0; i < boards->count; i++)
-        if (boards->rows[i].unread_known && boards->rows[i].unread)
+    for (unsigned i = 0; i < boards->count; i++) {
+        if (boards->rows[i].unread_known && boards->rows[i].unread) {
             u->scan_boards[u->scan_count++] = boards->rows[i].id;
+        }
+    }
     scan_continue(s);
 }
 
@@ -430,65 +458,76 @@ static void receive_append_page(Session *s, const ArticlePage *articles) {
     u->thread_at = 0;
     u->thread_count = articles->count;
     u->thread_next = articles->next;
-    for (unsigned i = 0; i < u->thread_count; i++)
+    for (unsigned i = 0; i < u->thread_count; i++) {
         u->thread_rows[i] = articles->rows[i].id;
-    if (u->thread_count)
+    }
+    if (u->thread_count) {
         u->advance = ERIKA_ADVANCE_BODY;
-    else if (u->thread_next)
+    } else if (u->thread_next) {
         append_page(s, u->thread_next);
-    else
+    } else {
         finished_thread(s);
+    }
 }
 
 int erika_board_result(Session *s, MmmJob job, const OperationResult *result,
                        SessionResultView view) {
     ErikaUi *u = erika_state(s);
     const OperationPage *page = view.page;
-    int reading_result = job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN;
-    if (u->reading == ERIKA_READING_NONE && reading_result)
+    int reading_result =
+        job == JOB_ERIKA_APPEND_PAGE || job == JOB_ERIKA_BODY || job == JOB_ERIKA_SEEN;
+    if (u->reading == ERIKA_READING_NONE && reading_result) {
         return 1;
+    }
     if (job == JOB_ERIKA_SCAN_INDEX && view.status != SESSION_RESULT_OK) {
         resume_scan(s, 0);
         return 1;
     }
     if (view.status != SESSION_RESULT_OK) {
-        if (reading_result || job == JOB_ERIKA_SCAN_BOARDS)
+        if (reading_result || job == JOB_ERIKA_SCAN_BOARDS) {
             erika_stop(s);
+        }
         return 0;
     }
     switch (job) {
     case JOB_ERIKA_SETTINGS:
         if (result->service_action == ERIKA_SCAN_LOAD && page &&
-            page->kind == OPERATION_PAGE_MMM_SCANLIST)
+            page->kind == OPERATION_PAGE_MMM_SCANLIST) {
             scan_settings(s, &page->data.mmm_scanlist);
-        else if (result->service_action == ERIKA_SCAN_SAVE)
+        } else if (result->service_action == ERIKA_SCAN_SAVE) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_SAVED, NULL);
-        else
+        } else {
             return 0;
+        }
         break;
     case JOB_ERIKA_SCAN_BOARDS:
-        if (page && page->kind == OPERATION_PAGE_BOARDS)
+        if (page && page->kind == OPERATION_PAGE_BOARDS) {
             scan_catalog(s, &page->data.boards);
+        }
         break;
     case JOB_ERIKA_SCAN_INDEX:
-        if (page && page->kind == OPERATION_PAGE_NOTES)
+        if (page && page->kind == OPERATION_PAGE_NOTES) {
             scan_notes(s, &page->data.notes);
+        }
         break;
     case JOB_ERIKA_INDEX:
-        if (page && page->kind == OPERATION_PAGE_NOTES)
+        if (page && page->kind == OPERATION_PAGE_NOTES) {
             render_index(s, &page->data.notes);
+        }
         break;
     case JOB_ERIKA_APPEND_PAGE:
-        if (page && page->kind == OPERATION_PAGE_ARTICLES)
+        if (page && page->kind == OPERATION_PAGE_ARTICLES) {
             receive_append_page(s, &page->data.articles);
+        }
         break;
     case JOB_ERIKA_BODY:
         if (view.content && view.content->state == ARTICLE_VISIBLE &&
             view.content->board == u->thread_board && view.content->root == u->thread_id &&
-            view.body)
+            view.body) {
             render_body(s, view.content, view.body);
-        else
+        } else {
             erika_stop(s);
+        }
         break;
     case JOB_ERIKA_SEEN:
         u->advance = ERIKA_ADVANCE_NEXT;
