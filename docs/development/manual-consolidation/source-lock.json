@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "59bf897e1cdf6be0ee9ba4fc3b921ee70183c83fa74f79eebf4c2790221eb40a",
+  "Makefile": "e8012a1a888aac2bc6d3cfde6dac6547d43f3b1ea9072c2b1d77adfa8cbe8cbe",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -64,7 +64,7 @@
   "src/session.c": "87b09de308167826b9052f973349c857e0e29b4f5fe26e0edc2c96b6e830fdba",
   "src/storage_sqlite.c": "769880e7ab36d06c88bc46241c8e70b12f4987873194565e7d378b1c3cb8cfd9",
   "src/telnet.c": "cd8900fce4a4cdf67bf41cd52492a779b171be46b38d7de74308116823ccc8a4",
-  "src/transfer_line.c": "7bdd8a6d3e29761e5bc682a720eb73a0cc64c02ea0c2198d450203a7ef20db56",
+  "src/transfer_line.c": "516b55ebe270393e2f200e2089f7788e1524cc648cd0edba95155efc93de5381",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "ea26e4c7b8b74fc7fd6762ba2a879471f9129c786738cd050aa482145ca2fffa",
   "src/vault.c": "3bbb9309e7c07ac6a56e9ee5189c44614610ada1ace0295141e712c8fa7dc2ed",
@@ -190,7 +190,7 @@
   "help/en/adminfiles.txt": "15ec1a0cb3112a67e140f5e726639bcf8626868a9d1d102a54fcd23d5fc3122a",
   "src/vault_query_core.h": "c2f976bc9616c2af5b643e5f0221904ca32ef82051c82c27b86f538f32e6a7c6",
   "src/vault_query_core.c": "ee8c8baa0be1dd43118bafb609f573e6d0f8ea617e039a55196d016771dd5f56",
-  "src/vault_bridge.c": "dcf64c507785ecc9fcf8fb8e6139531ce1c4eb620424488bca9c3350ffdcdd15",
+  "src/vault_bridge.c": "2a75db74cb3d1f949f292628ff9ffe03ab7dddd31d9556773beec21f14131444",
   "help/en/files.txt": "51a3c7d5fda16bf5ed2544d93321fa8f2c97772706c988afe9cb2249ebe53883",
   "src/vault_management_core.h": "b21a4e5d151c515082d1a925da92eba5e7b88867911dfd5afe7ac45254d844c2",
   "src/vault_management_core.c": "b5cf29bf29a05e9bbf1d31ee089e9201253b23d7226ab11be155223906142afd",
@@ -283,7 +283,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "4366b8f71f355f4b4e0c5586ee20e161fa1c97d724f721a5e4ba5db97f7c0dfb",
-  "tests/test_session_boundaries.py": "8773179b78f88dd97264d98e6c481db6ce80b51cb0ae1a8e00ac2c01695142c9",
+  "tests/test_session_boundaries.py": "24b108078a71587feab62e46cc352bd4243104fd7f6e87c71c8759b165c77c4d",
   "src/session_auth.c": "f41bd1fb0c60c470b76674adb6045fdae98eae951a304db59276d56e16d9ca05",
   "src/session_board.c": "69154fc5b94c35620748a9f69a2a08a0c3c16fafcc7b1d32a4e40d7737e16154",
   "src/session_chat.c": "e7cee16115a5ab43eb187d8dd6113d0e444ad44ca9f706dfa3187cf8b8070718",
@@ -475,7 +475,7 @@
   "tests/test_session_results.c": "d2eddf38ef8c6c2b3f166ff8cb72d4950c5cd5168e933acaa39ba86cd2a588dc",
   "src/board_request.c": "deec8ed5cc8fb264c97eb65ea499a63d67bc871c59bea8b1bf7746d92c84ffce",
   "src/board_request.h": "a04e9c4d6b2c8cf880b9231d3cc09535e644d855dfb3c06e87576cd68d314c88",
-  "src/board_mail.c": "b7859c856a212bb7f54b4fe1f23d9b014e0c86fe5f792da7b32650db66a4eca8",
+  "src/board_mail.c": "0db9e952a6269b30f1c8c94ada60b2056531f972d26603bc98a07979aad76286",
   "src/board_mail.h": "ad14d1832eb618d89bba7400acf6e909024406622b24e539d0829bd5cb15580e",
   "tests/test_i18n.py": "679cae0306dc00569649d15c152b42fb656158e5f144a2f24df44cca7b76fd3c",
   "src/board_article.c": "41e195f4200b779004e16b55bbd933eaaf323683efbc8d96cad86751d8ebe947",
@@ -579,5 +579,8 @@
   "tests/test_catalog_group_core.c": "b31baafd5b43cc86ab7fccedf434f78c7827dc7bb546c9a39757f0c00bf363aa",
   "src/identity_legacy.c": "1e9b93a23986c3df0a91d8799436d6385cfddbdc43e39c33d7f6b548097d79bb",
   "src/moderation.h": "d02af2d476b09e9a7bae3efae0a8eb735f7eb2fe670dc1c1ba5289efcb603c6f",
-  "tests/test_link_core.c": "c40d8616e1f21daa8da15fdb3ccd0810e9b5bd43303fb1f81d35d1dc39850b5a"
+  "tests/test_link_core.c": "c40d8616e1f21daa8da15fdb3ccd0810e9b5bd43303fb1f81d35d1dc39850b5a",
+  "src/vault_reply.h": "469819a6ef3fe63eb32f2f6f136c231aa63c6206e7353c0cb894f07998451e3b",
+  "tests/test_transfer_connector.c": "9576aad8a68c4c18c6724646243bccfa50e44ad203a90fa6c942fbee36dbe498",
+  "tests/test_vault_bridge.c": "8fd3b255d0951306b5636ca883c0d9cb80b25340fae5435488fec1792693e24e"
 }
