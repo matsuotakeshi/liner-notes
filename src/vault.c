@@ -941,16 +941,21 @@ static VaultResult append(Vault *v, int fd, VaultEntry *e, char kind) {
     vault_record_entry(row, e, kind);
     return write_record(v, fd, row);
 }
-/** Under the index lock, resolve one entry for a reader with CAP_VAULT_READ.
- * Returns NULL for missing and inaccessible files alike. The borrowed entry
- * must not outlive the next file cache lookup or the lock.
- */
-static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
+/* Under the index lock, a reserved ID need not have a published entry.
+ * Keep hidden and reclaimed entries for callers that need them. The borrowed
+ * cell expires on another file lookup, guard callback, write or unlock. */
+static const FileState *indexed_file(Vault *v, uint32_t id) {
     if (!id || id > v->last) {
         return NULL;
     }
     const FileState *file = vault_file(v, id);
-    if (!file->entry.id || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
+    return file->entry.id ? file : NULL;
+}
+
+/* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
+static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
+    const FileState *file = indexed_file(v, id);
+    if (!file || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
         return NULL;
     }
     return &file->entry;
@@ -1059,25 +1064,29 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).deleted)
+    const FileState *file = indexed_file(v, id);
+    if (!file || file->deleted) {
         r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, (*vault_file(v, id)).entry.category))
+    } else if (!board_manage(v, p, file->entry.category)) {
         r = VAULT_DENIED;
-    else if ((*vault_file(v, id)).hidden) {
-        char file[4096];
-        path(v, file, id);
-        int blob = regular_open(file, O_RDONLY);
+    } else if (file->hidden) {
+        /* The payload guard can run between blocks. Do not borrow across it. */
+        uint32_t size = file->entry.size;
+        unsigned char expected[32], value[32];
+        memcpy(expected, file->entry.sha256, sizeof(expected));
+        char name[4096];
+        path(v, name, id);
+        int blob = regular_open(name, O_RDONLY);
         struct STAT st;
-        unsigned char value[32];
-        uint32_t size = vault_file(v, id)->entry.size;
         int okay = blob >= 0 && !FSTAT(blob, &st) && st.st_size == size &&
                    payload_digest(v, PAYLOAD_RESTORE, blob, -1, size, value) &&
-                   !memcmp(value, vault_file(v, id)->entry.sha256, sizeof(value));
-        if (blob >= 0)
+                   !memcmp(value, expected, sizeof(value));
+        if (blob >= 0) {
             CLOSE(blob);
-        if (!okay)
+        }
+        if (!okay) {
             r = VAULT_STORAGE;
-        else {
+        } else {
             r = write_event(v, fd, 'S', id, p->subject, "", timestamp());
         }
     }
@@ -1164,16 +1173,17 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (category && v->board_count && board_index(v, category) < 0)
-        r = VAULT_INVALID;
-    else if (id > v->last || !(*vault_file(v, id)).entry.id ||
-             (category && (*vault_file(v, id)).hidden))
+    if (category && v->board_count && board_index(v, category) < 0) {
+        CLOSE(fd);
+        return VAULT_INVALID;
+    }
+    const FileState *file = indexed_file(v, id);
+    if (!file || (category && file->hidden)) {
         r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, (*vault_file(v, id)).entry.category) ||
-             (category && !board_manage(v, p, category)))
+    } else if (!board_manage(v, p, file->entry.category) ||
+               (category && !board_manage(v, p, category))) {
         r = VAULT_DENIED;
-    else if (category ? strcmp(category, (*vault_file(v, id)).entry.category) != 0
-                      : !(*vault_file(v, id)).hidden) {
+    } else if (category ? strcmp(category, file->entry.category) != 0 : !file->hidden) {
         r = write_event(v, fd, category ? 'C' : 'H', id, p->subject, category ? category : "",
                         timestamp());
     }
@@ -1663,25 +1673,24 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (id > v->last) {
+    const FileState *file = indexed_file(v, id);
+    if (!file) {
         CLOSE(fd);
         return VAULT_NOT_FOUND;
     }
-    VaultEntry *e = &(*vault_file(v, id)).entry;
-    if (!e->id)
-        r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, e->category) &&
-             (!allowed(p, CAP_VAULT_READ) || strcmp(e->publisher, p->subject) ||
-              !board_allows(v, p, e->category, 0) || !board_allows(v, p, e->category, 1)))
+    const VaultEntry *e = &file->entry;
+    if (!board_manage(v, p, e->category) &&
+        (!allowed(p, CAP_VAULT_READ) || strcmp(e->publisher, p->subject) ||
+         !board_allows(v, p, e->category, 0) || !board_allows(v, p, e->category, 1))) {
         r = VAULT_DENIED;
-    else {
-        if (!(*vault_file(v, id)).deleted) {
+    } else {
+        if (!file->deleted) {
             r = write_event(v, fd, 'F', id, p->subject, "", timestamp());
         }
         if (r == VAULT_OK) {
-            char file[4096];
-            path(v, file, id);
-            if (!remove_staged(file) || !dir_sync(v))
+            char name[4096];
+            path(v, name, id);
+            if (!remove_staged(name) || !dir_sync(v))
                 r = VAULT_STORAGE;
         }
     }
@@ -1865,8 +1874,8 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, File
     /* Hidden entries remain editable. Only an unchanged description skips
      * the event, and only after the caller has passed the same checks.
      */
-    const FileState *file = id <= v->last ? vault_file(v, id) : NULL;
-    if (!file || !file->entry.id || file->deleted) {
+    const FileState *file = indexed_file(v, id);
+    if (!file || file->deleted) {
         result = VAULT_NOT_FOUND;
     } else if (!can_edit_property(v, p, &file->entry, kind)) {
         result = VAULT_DENIED;
@@ -2184,9 +2193,8 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return 0;
-    int i = file <= v->last && (*vault_file(v, file)).entry.id
-                ? board_index(v, (*vault_file(v, file)).entry.category)
-                : -1;
+    const FileState *state = indexed_file(v, file);
+    int i = state ? board_index(v, state->entry.category) : -1;
     *board = i >= 0 ? (unsigned)i + 1 : 0;
     *keep = i >= 0 ? v->boards[i].keep : 0;
     CLOSE(fd);
@@ -2205,11 +2213,12 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     int source = -1, target = -1;
     char src[4096], dst[4096];
     VaultEntry e = {0};
-    if (!id || id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).hidden) {
+    const FileState *file = indexed_file(v, id);
+    if (!file || file->hidden) {
         r = VAULT_NOT_FOUND;
         goto done_copy;
     }
-    e = (*vault_file(v, id)).entry;
+    e = file->entry;
     if ((v->board_count && board_index(v, category) < 0) || !board_manage(v, p, e.category) ||
         !board_manage(v, p, category) || !board_allows(v, p, category, 1)) {
         r = VAULT_DENIED;
