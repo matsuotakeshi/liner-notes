@@ -529,8 +529,9 @@ int session_display_announcement(const Session *s, MessageId id, uint32_t second
     const DisplayContext view = {.ui = session_ui_name(s),
                                  .language = session_display_language(s, ui.language),
                                  .menu = {.notice_text = body, .notice_seconds = seconds}};
-    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity))
+    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity)) {
         return 1;
+    }
     int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
     return n >= 0 && (size_t)n < capacity;
 }
