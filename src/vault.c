@@ -304,7 +304,8 @@ static unsigned active_by_subject(Vault *v, const char *subject) {
 }
 
 /** Legacy D stores the original entry without its current category. */
-static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event) {
+static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
+                              VaultEvent *event) {
     VaultEntry entry;
     if (!vault_record_read_entry(row, &entry)) {
         return 0;
@@ -542,7 +543,8 @@ static int apply_entry_change(FileState *file, VaultEvent *event) {
     }
 }
 
-static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event) {
+static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
+                            VaultEvent *event) {
     uint32_t limit = VAULT_CATEGORY_BYTES;
     switch (event->action) {
     case 'E':
@@ -642,9 +644,10 @@ static VaultResult begin(Vault *v, int *out) {
 #endif
     struct STAT st;
     unsigned char header[8], row[VAULT_RECORD_BYTES];
-    if (FSTAT(fd, &st) || st.st_size < 8 || st.st_size > 8 + (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES ||
-        (st.st_size - 8) % VAULT_RECORD_BYTES || st.st_size < v->loaded || !io_all(fd, header, 8, 0) ||
-        memcmp(header, "LNVLT001", 8))
+    if (FSTAT(fd, &st) || st.st_size < 8 ||
+        st.st_size > 8 + (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES ||
+        (st.st_size - 8) % VAULT_RECORD_BYTES || st.st_size < v->loaded ||
+        !io_all(fd, header, 8, 0) || memcmp(header, "LNVLT001", 8))
         goto fail;
     if (!v->loaded)
         v->loaded = 8;
@@ -802,8 +805,8 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
         reserved++;
     if ((uint64_t)v->event_count + 1 + reserved > v->event_limit)
         return VAULT_LIMIT;
-    if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 || !io_all(fd, row, VAULT_RECORD_BYTES, 1) ||
-        SYNC(fd) || !apply_record(v, row)) {
+    if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
+        !io_all(fd, row, VAULT_RECORD_BYTES, 1) || SYNC(fd) || !apply_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;
     }

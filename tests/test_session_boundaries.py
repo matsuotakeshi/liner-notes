@@ -441,7 +441,13 @@ class SessionBoundaries(unittest.TestCase):
             vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
             self.assertIn('static int decode (', vault)
             return
-        for target in ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core'):
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
             self.assertEqual(compile_recipe(target).count('src/vault_record.c'), 1, target)
         headers = set(reachable(source))
         self.assertIn('record_bytes.h', headers)

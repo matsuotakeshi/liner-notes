@@ -93,7 +93,8 @@ void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent 
 }
 
 /** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
-int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event, uint32_t limit) {
+int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                            uint32_t limit) {
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
     if (actor > 79 || value > limit || value >= sizeof(event->after) || !valid_checksum(row)) {
