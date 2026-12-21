@@ -1000,6 +1000,117 @@ static void drain_board_results(void) {
     }
 }
 
+static int queue_time_notice(Connection *c, SessionNotice notice) {
+    char message[900];
+    return session_notice(&c->app, notice, 0, 0, 0, message, sizeof(message)) &&
+           app_write(c, message, strlen(message));
+}
+
+/* Check the total budget before accepting input, even during a transfer. */
+static int check_session_time(Connection *c, uint64_t now) {
+    ConnectionState state = connection_state(c);
+    uint32_t duration = connection_session_limit(&policy, &state);
+    c->app.connection.session_limit_at =
+        duration ? c->clock.started + (uint64_t)duration * 1000 : 0;
+    ConnectionDecision decision = connection_time_check(&policy, &c->clock, &state, now);
+    if (decision == CONNECTION_DROP) {
+        return 0;
+    }
+    if (decision == CONNECTION_WARNING || decision == CONNECTION_GRACE) {
+        SessionNotice notice =
+            decision == CONNECTION_GRACE ? SESSION_NOTICE_TIME_GRACE : SESSION_NOTICE_TIME_WARNING;
+        if (!queue_time_notice(c, notice)) {
+            return 0;
+        }
+    }
+    if (connection_idle_drained(&c->clock, now)) {
+        return 0;
+    }
+    connection_busy_activity(&c->clock, &state, now);
+    return 1;
+}
+
+static int exchange_ssh_bytes(Connection *c) {
+    if (c->queued) {
+        int n = ln_ssh_write(c->ssh, c->output, c->queued);
+        if (n < 0) {
+            return 0;
+        }
+        c->tx_bytes += (unsigned)n;
+        c->queued -= (size_t)n;
+        memmove(c->output, c->output + n, c->queued);
+    }
+    if (!c->ssh_input_held && c->used < CAP && c->queued <= OUT_CAP / 2) {
+        size_t room = CAP - c->used;
+        if (room > 512) {
+            room = 512;
+        }
+        int n = ln_ssh_read(c->ssh, c->input + c->used, room);
+        if (n < 0) {
+            return 0;
+        }
+        c->used += (size_t)n;
+        c->rx_bytes += (unsigned)n;
+    }
+    return 1;
+}
+
+/* Channel I/O can enqueue window changes. Apply them to both the session and
+ * the current Door before consuming input. A backlog requests an immediate poll. */
+static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
+    if (ln_ssh_ready(c->ssh) && !exchange_ssh_bytes(c)) {
+        return 0;
+    }
+    LnSshPumpResult control = ln_ssh_pump(c->ssh, now);
+    if (control == LN_SSH_CLOSED) {
+        return 0;
+    }
+    unsigned columns, rows;
+    if (ln_ssh_dimensions(c->ssh, &columns, &rows)) {
+        session_dimensions(&c->app, columns, rows);
+        if (c->door) {
+            (void)door_resize(c->door, c->app.connection.columns, c->app.connection.rows);
+        }
+    }
+    c->ssh_input_held = control == LN_SSH_MORE_MESSAGES;
+    if (c->ssh_input_held) {
+        *timeout = 0;
+    }
+    if (ln_ssh_ready(c->ssh)) {
+        advance(c, now, !c->ssh_input_held);
+    }
+    return 1;
+}
+
+/* Zero asks the caller to drop the connection. Input dispatch can already
+ * have closed it, so never reuse the state snapshot taken before dispatch. */
+static int advance_connection(Connection *c, uint64_t now, int *timeout) {
+    if (!check_session_time(c, now)) {
+        return 0;
+    }
+    if (c->ssh) {
+        if (!advance_ssh(c, now, timeout)) {
+            return 0;
+        }
+    } else {
+        advance(c, now, 1);
+    }
+    if (c->fd == INVALID) {
+        return 1;
+    }
+    ConnectionState state = connection_state(c);
+    ConnectionDecision decision = connection_idle_check(&policy, &c->clock, &state, now);
+    if (decision == CONNECTION_CLOSE) {
+        if (!queue_time_notice(c, SESSION_NOTICE_IDLE_CLOSED)) {
+            return 0;
+        }
+        c->app.core.closing = 1;
+    } else if (decision == CONNECTION_WARNING) {
+        return queue_time_notice(c, SESSION_NOTICE_IDLE_WARNING);
+    }
+    return 1;
+}
+
 int main(int argc, char **argv) {
     const char *program = argv[0];
     const char *doors_path = NULL, *ssh_keys = NULL;
@@ -1620,107 +1731,9 @@ int main(int argc, char **argv) {
                 stopping = 1;
                 break;
             }
-            ConnectionState state = connection_state(c);
-            uint32_t duration = connection_session_limit(&policy, &state);
-            c->app.connection.session_limit_at =
-                duration ? c->clock.started + (uint64_t)duration * 1000 : 0;
-            ConnectionDecision decision = connection_time_check(&policy, &c->clock, &state, now);
-            if (decision == CONNECTION_DROP) {
+            if (!advance_connection(c, now, &timeout)) {
                 drop(c);
                 continue;
-            }
-            if (decision == CONNECTION_WARNING || decision == CONNECTION_GRACE) {
-                char message[900];
-                if (!session_notice(&c->app,
-                                    decision == CONNECTION_GRACE ? SESSION_NOTICE_TIME_GRACE
-                                                                 : SESSION_NOTICE_TIME_WARNING,
-                                    0, 0, 0, message, sizeof(message))) {
-                    drop(c);
-                    continue;
-                }
-                if (!app_write(c, message, strlen(message))) {
-                    drop(c);
-                    continue;
-                }
-            }
-            if (connection_idle_drained(&c->clock, now)) {
-                drop(c);
-                continue;
-            }
-            connection_busy_activity(&c->clock, &state, now);
-            if (c->ssh) {
-                /* libssh channel I/O can consume packets and enqueue preceding
-                 * window-change requests. Drain those before dispatching input. */
-                if (ln_ssh_ready(c->ssh)) {
-                    if (c->queued) {
-                        int n = ln_ssh_write(c->ssh, c->output, c->queued);
-                        if (n < 0) {
-                            drop(c);
-                            continue;
-                        }
-                        c->tx_bytes += (unsigned)n;
-                        c->queued -= (size_t)n;
-                        memmove(c->output, c->output + n, c->queued);
-                    }
-                    if (!c->ssh_input_held && c->used < CAP && c->queued <= OUT_CAP / 2) {
-                        size_t room = CAP - c->used;
-                        if (room > 512)
-                            room = 512;
-                        int n = ln_ssh_read(c->ssh, c->input + c->used, room);
-                        if (n < 0) {
-                            drop(c);
-                            continue;
-                        }
-                        c->used += (size_t)n;
-                        c->rx_bytes += (unsigned)n;
-                    }
-                }
-                LnSshPumpResult control = ln_ssh_pump(c->ssh, now);
-                if (control == LN_SSH_CLOSED) {
-                    drop(c);
-                    continue;
-                }
-                unsigned columns, rows;
-                if (ln_ssh_dimensions(c->ssh, &columns, &rows)) {
-                    session_dimensions(&c->app, columns, rows);
-                    if (c->door)
-                        (void)door_resize(c->door, c->app.connection.columns,
-                                          c->app.connection.rows);
-                }
-                c->ssh_input_held = control == LN_SSH_MORE_MESSAGES;
-                if (c->ssh_input_held)
-                    timeout = 0;
-                if (ln_ssh_ready(c->ssh))
-                    advance(c, now, !c->ssh_input_held);
-            } else
-                advance(c, now, 1);
-            if (c->fd != INVALID) {
-                state = connection_state(c);
-                decision = connection_idle_check(&policy, &c->clock, &state, now);
-                if (decision == CONNECTION_CLOSE) {
-                    char msg[900];
-                    if (!session_notice(&c->app, SESSION_NOTICE_IDLE_CLOSED, 0, 0, 0, msg,
-                                        sizeof(msg))) {
-                        drop(c);
-                        continue;
-                    }
-                    if (!app_write(c, msg, strlen(msg))) {
-                        drop(c);
-                        continue;
-                    }
-                    c->app.core.closing = 1;
-                } else if (decision == CONNECTION_WARNING) {
-                    char msg[900];
-                    if (!session_notice(&c->app, SESSION_NOTICE_IDLE_WARNING, 0, 0, 0, msg,
-                                        sizeof(msg))) {
-                        drop(c);
-                        continue;
-                    }
-                    if (!app_write(c, msg, strlen(msg))) {
-                        drop(c);
-                        continue;
-                    }
-                }
             }
             if (c->fd != INVALID && !userlog_update(i, c->app.core.user, now)) {
                 result = 1;
