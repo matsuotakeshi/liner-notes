@@ -57,8 +57,9 @@ static char *upper_word(char *p) {
 }
 static void upper_text(char *text) {
     for (; *text; text++) {
-        if (*text >= 'a' && *text <= 'z')
+        if (*text >= 'a' && *text <= 'z') {
             *text -= 32;
+        }
     }
 }
 
@@ -69,17 +70,19 @@ static void normalize_field(char *line) {
         const char *prefix;
         char separator;
     } fields[] = {
-        {"FINDFROM ", ' '}, {"MEMBERPROFILE ", ' '}, {"APPLICATIONSET ", ' '},
+        {"FINDFROM ", ' '},         {"MEMBERPROFILE ", ' '}, {"APPLICATIONSET ", ' '},
         {"FILEBOARDOPTIONS ", '|'}, {"FILEBOARDPASS ", ' '}, {"BOARDGUEST ", ' '},
         {"BOARDDELETEALL ", ' '},
     };
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
         size_t n = strlen(fields[i].prefix);
-        if (strncmp(line, fields[i].prefix, n))
+        if (strncmp(line, fields[i].prefix, n)) {
             continue;
+        }
         char *p = strchr(line + n, fields[i].separator);
-        if (p)
+        if (p) {
             upper_word(p + 1);
+        }
         return;
     }
 }
@@ -90,56 +93,67 @@ static char *last_argument(char *line) {
 }
 
 static void normalize_mail(const ClassicInput *c, char *line) {
-    if (!strncmp(line, "MAIL DRAFT ", 11) && strlen(line) >= 18 && word_is(line + 11, 6, "DELETE"))
+    if (!strncmp(line, "MAIL DRAFT ", 11) && strlen(line) >= 18 &&
+        word_is(line + 11, 6, "DELETE")) {
         memcpy(line + 11, "DELETE", 6);
+    }
     if (strncmp(line, "MAIL NOTIFY ", 12) && strncmp(line, "MAIL DROP ", 10) &&
-        !(c->mail_mode && !strncmp(line, "DROP ", 5)))
+        !(c->mail_mode && !strncmp(line, "DROP ", 5))) {
         return;
+    }
     char *last = last_argument(line);
-    if (!last)
+    if (!last) {
         return;
+    }
     size_t n = strlen(last);
-    if (word_is(last, n, "ON") || word_is(last, n, "OFF") || word_is(last, n, "CONFIRM"))
+    if (word_is(last, n, "ON") || word_is(last, n, "OFF") || word_is(last, n, "CONFIRM")) {
         upper_word(last);
+    }
 }
 
 static void normalize_arguments(const ClassicInput *c, char *line) {
-    if (!strncmp(line, "MAIL SCAN ", 10))
+    if (!strncmp(line, "MAIL SCAN ", 10)) {
         upper_word(line + 10);
+    }
     if (!strncmp(line, "LINECONF ", 9)) {
         char *verb = line + 9;
-        while (*verb == ' ')
+        while (*verb == ' ') {
             verb++;
+        }
         upper_word(verb);
     }
     if (!strncmp(line, "FIND ", 5) || !strncmp(line, "SCAN ", 5)) {
         char *scope = upper_word(line + 5);
-        if (!strncmp(line + 5, "ASC ", 4) || !strncmp(line + 5, "DESC ", 5))
+        if (!strncmp(line + 5, "ASC ", 4) || !strncmp(line + 5, "DESC ", 5)) {
             upper_word(scope);
+        }
     }
     normalize_field(line);
     normalize_mail(c, line);
     if (!strncmp(line, "BOARDPASS ", 10)) {
         char *p = strchr(line + 10, ' ');
-        if (p && strlen(p) >= 5 && word_is(p + 1, 4, "NONE"))
+        if (p && strlen(p) >= 5 && word_is(p + 1, 4, "NONE")) {
             memcpy(p + 1, "NONE", 4);
+        }
     }
     if (!strncmp(line, "PROFILEVIS ", 11)) {
         char *last = last_argument(line);
-        if (last)
+        if (last) {
             upper_word(last);
+        }
     }
 }
 
 /* Confirmation tokens are syntax only on operations that accept them. */
 static void normalize_confirmation(char *line) {
-    static const char *const confirm[] = {"AUTHOR ",      "MOVEBRANCH ",   "BOARDDELETEALL ", "FILEDELETE ",
-                             "FILEHIDE ",    "FILERESTORE ",  "WITHDRAW ",       "DISCONNECT ",
-                             "BOARDDELETE ", "MOVE ",         "BOARDPASS ",      "GROUPMOVE ",
-                             "BOARDGROUP ",  "FILEBOARDPASS "};
+    static const char *const confirm[] = {
+        "AUTHOR ",      "MOVEBRANCH ", "BOARDDELETEALL ", "FILEDELETE ",   "FILEHIDE ",
+        "FILERESTORE ", "WITHDRAW ",   "DISCONNECT ",     "BOARDDELETE ",  "MOVE ",
+        "BOARDPASS ",   "GROUPMOVE ",  "BOARDGROUP ",     "FILEBOARDPASS "};
     char *last = last_argument(line);
-    if (!last || !word_is(last, strlen(last), "CONFIRM"))
+    if (!last || !word_is(last, strlen(last), "CONFIRM")) {
         return;
+    }
     for (size_t i = 0; i < sizeof(confirm) / sizeof(confirm[0]); i++) {
         if (!strncmp(line, confirm[i], strlen(confirm[i]))) {
             memcpy(last, "CONFIRM", 7);
@@ -154,23 +168,30 @@ void classic_input_normalize(const ClassicInput *c, char *line, size_t n) {
         memcpy(line, "/CANCEL", 7);
         return;
     }
-    if (c->memo)
+    if (c->memo) {
         return;
+    }
     if (c->selection) {
         upper_text(line);
         return;
     }
-    if (c->application || c->classic)
+    if (c->application || c->classic) {
         return;
-    if (c->secret)
+    }
+    if (c->secret) {
         return;
-    if (!strncmp(line, "//", 2))
+    }
+    if (!strncmp(line, "//", 2)) {
         return;
-    for (size_t i = 0; i < n; i++)
-        if (classic_input_uppercase(c, line, i) && line[i] >= 'a' && line[i] <= 'z')
+    }
+    for (size_t i = 0; i < n; i++) {
+        if (classic_input_uppercase(c, line, i) && line[i] >= 'a' && line[i] <= 'z') {
             line[i] = (char)(line[i] - 32);
-    if (c->editing || c->chatting || c->gather || c->talk || c->input || c->mail_input)
+        }
+    }
+    if (c->editing || c->chatting || c->gather || c->talk || c->input || c->mail_input) {
         return;
+    }
     normalize_arguments(c, line);
     normalize_confirmation(line);
 }
