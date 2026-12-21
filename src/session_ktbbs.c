@@ -470,16 +470,16 @@ static void telegram(Session *s, const char *argument) {
     k->question = KT_TELEGRAM_TEXT;
 }
 
-static void file_mode(Session *s, int protocol, const char *argument) {
-    static const char *const names[] = {"xmodem", "ymodem", "zmodem", "mlink"};
-    KtbbsUi *k = kt(s);
-    if (!mmm_ui_transfer_protocol(s, names[protocol]))
+static void file_mode(Session *s, const char *protocol, const char *argument) {
+    if (!mmm_ui_transfer_protocol(s, protocol)) {
         return;
-    k->upload_protocol = 1;
-    if (*argument)
+    }
+    kt(s)->upload_protocol = 1;
+    if (*argument) {
         ktbbs_line(s, (char *)argument);
-    else
+    } else {
         session_display_menu_or_notice(s, DISPLAY_KT_TRANSFER_DIRECTION, NULL);
+    }
 }
 
 static void cancel_question(Session *s, KtbbsQuestion question) {
@@ -808,6 +808,14 @@ static int extension(Session *s, char *line, int area) {
     return handled;
 }
 
+/* Inline arguments and replies on the following line share the same validation. */
+static void ask(Session *s, KtbbsQuestion question, const char *argument) {
+    kt(s)->question = question;
+    if (*argument) {
+        question_line(s, (char *)argument);
+    }
+}
+
 static void board_line(Session *s, KtbbsInput input) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
@@ -830,13 +838,9 @@ static void board_line(Session *s, KtbbsInput input) {
         } else
             session_display_menu_or_notice(s, DISPLAY_KT_ARTICLE_END, NULL);
     } else if (input.key == 'L' || input.key == 'R') {
-        k->question = input.key == 'L' ? KT_LIST_START : KT_READ_START;
-        if (*input.argument)
-            question_line(s, (char *)input.argument);
+        ask(s, input.key == 'L' ? KT_LIST_START : KT_READ_START, input.argument);
     } else if (input.key == 'I') {
-        k->question = KT_READ_ID;
-        if (*input.argument)
-            question_line(s, (char *)input.argument);
+        ask(s, KT_READ_ID, input.argument);
     } else if (input.key == 'B') {
         k->question = KT_ARTICLE_BOARD;
         k->board_action = OPEN_BOARD_MENU;
@@ -854,306 +858,323 @@ static void board_line(Session *s, KtbbsInput input) {
         mmm_bad_service_command(s);
 }
 
-void ktbbs_line(Session *s, char *line) {
+static void profile_search(Session *s, const char *argument) {
+    MmmUi *m = mmm_state(s);
+    if (strlen(argument) > 80) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    strcpy(m->profile_filter, argument);
+    m->profile_scope = m->profile_group = 0;
+    mmm_ui_profile_search(s, 0);
+}
+
+static void main_key(Session *s, KtbbsInput input) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    if (m->screen != CHAT_SCREEN && k->question != KT_TELEGRAM_TEXT)
-        line += strspn(line, " \t");
-    KtbbsInput input = ktbbs_input(line);
-    if (m->screen == CHAT_SCREEN && (*line == ' ' || *line == '\t'))
-        input.key = 0;
+    const char *arg = input.argument;
+    switch (input.key) {
+    case '\r':
+    case 'H':
+        ktbbs_help(s, "");
+        break;
+    case 'R':
+        choose_board(s, OPEN_BOARD_MENU, arg);
+        break;
+    case 'E':
+        m->screen = KTBBS_ENTER_SCREEN;
+        ktbbs_menu(s, 1);
+        break;
+    case 'N':
+        k->question = KT_NEWS_DATE;
+        if (*arg) {
+            news(s, arg);
+        }
+        break;
+    case 'M':
+        m->screen = MAIL_SCREEN;
+        m->service_next = 0;
+        k->mail_at = k->mail_count = k->mail_id = 0;
+        ktbbs_menu(s, 1);
+        break;
+    case 'F':
+        k->file_board_count = 0;
+        ask(s, KT_FILE_BOARD, arg);
+        break;
+    case 'C':
+        mmm_chat_request(s, 'J', 0, "");
+        break;
+    case 'I':
+        mmm_ui_open_setup(s);
+        break;
+    case 'O':
+        mmm_profile(s, arg);
+        break;
+    case 'U':
+        profile_search(s, arg);
+        break;
+    case 'W':
+        mmm_chat_request(s, 'O', 0, "");
+        break;
+    case 'L':
+        mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
+        break;
+    case 'Y':
+        session_display_menu_or_notice(
+            s, DISPLAY_RUNTIME_VERSION,
+            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        break;
+    case 'K':
+        ask(s, KT_DELETE_ID, arg);
+        break;
+    case 'G':
+        mmm_off(s, 0);
+        break;
+    case 'X':
+        k->expert = !k->expert;
+        ktbbs_menu(s, 0);
+        break;
+    case 'A':
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_KT_REGISTRATION, NULL);
+        break;
+    case '#':
+        mmm_settings_summary(s);
+        break;
+    default:
+        mmm_bad_service_command(s);
+        break;
+    }
+}
+
+static void enter_command(Session *s, KtbbsInput input) {
+    KtbbsUi *k = kt(s);
+    if (input.key == '0') {
+        main_menu(s);
+    } else if (input.key == 'W' || input.key == 'R') {
+        k->reply_after_board = input.key == 'R';
+        choose_board(s, k->reply_after_board ? OPEN_BOARD_MENU : OPEN_POST, input.argument);
+    } else if (input.key == 'M') {
+        k->shared.screen = MAIL_SCREEN;
+        ask(s, KT_MAIL_TO, input.argument);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void article_command(Session *s, const char *line, KtbbsInput input) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    uint32_t id;
+    if (m->screen == INDEX_SCREEN && *line != '#' && ktbbs_id(line, &id) && id <= m->row_count) {
+        id = m->rows[id - 1];
+    } else if (*line != '#' || !ktbbs_id(line, &id)) {
+        board_line(s, input);
+        return;
+    }
+    k->title_mode = k->selected_title = 0;
+    mmm_ui_read_article(s, id);
+}
+
+static void new_command(Session *s, const char *line, int key) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    uint32_t id;
+    if (key == '0') {
+        main_menu(s);
+    } else if (ktbbs_id(line, &id) && id <= m->row_count) {
+        mmm_simple_operation(s, 'Z', 5, m->rows[id - 1], JOB_NEW_READ);
+    } else if (key == '\r' && k->news_at < m->row_count) {
+        mmm_simple_operation(s, 'Z', 5, m->rows[k->news_at++], JOB_NEW_READ);
+    } else if ((key == 'L' || key == '\r') && m->service_next) {
+        mmm_new_page(s, m->service_next);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+/* A zero result lets a named mail or file command try the same input. */
+static int mail_command(Session *s, KtbbsInput input) {
+    KtbbsUi *k = kt(s);
     char *arg = (char *)input.argument;
     uint32_t id;
-    if (!s->core.user) {
-        if (extension(s, line, MAIN_SCREEN))
-            return;
-        if (input.key == '?' || input.key == 'H' || !*line)
-            ktbbs_menu(s, 1);
-        else if (input.key == 'G' && !*arg)
-            mmm_off(s, 1);
-        else
-            mmm_ui_auth_start(s, line, AUTH_LOGIN);
-        return;
+    switch (input.key) {
+    case '\r':
+        mail_next(s);
+        return 1;
+    case '0':
+        main_menu(s);
+        return 1;
+    case 'L':
+        ask(s, KT_MAIL_LIST, arg);
+        return 1;
+    case 'I':
+    case 'R':
+    case 'K':
+        id = k->mail_id;
+        if ((*arg && !ktbbs_id(arg, &id)) || !id) {
+            return 0;
+        }
+        if (input.key == 'K') {
+            k->delete_id = id;
+            k->question = KT_MAIL_DELETE_CONFIRM;
+            return 1;
+        }
+        mmm_simple_operation(s, 'm', input.key == 'R' ? 'Q' : 'R', id, JOB_MAIL);
+        return 1;
+    case 'S':
+        return mmm_ui_mail_command(s, "find", arg);
+    case '#':
+        session_display_menu_or_notice(s, DISPLAY_KT_MAIL_SCOPE_HELP, NULL);
+        return 1;
+    default:
+        return 0;
     }
-    if (question_line(s, line))
-        return;
-    if (m->screen != CHAT_SCREEN && !strcmp(line, "?")) {
-        ktbbs_help(s, "");
-        return;
+}
+
+static int file_command(Session *s, KtbbsInput input) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    char *arg = (char *)input.argument;
+    switch (input.key) {
+    case '0':
+        if (k->upload_protocol) {
+            k->upload_protocol = 0;
+        } else {
+            main_menu(s);
+        }
+        break;
+    case 'L':
+        mmm_ui_filer_command(s, "list", arg);
+        break;
+    case 'S':
+        ask(s, KT_FILE_TEXT, arg);
+        break;
+    case 'X':
+        file_mode(s, "xmodem", arg);
+        break;
+    case 'Y':
+        file_mode(s, "ymodem", arg);
+        break;
+    case 'Z':
+        file_mode(s, "zmodem", arg);
+        break;
+    case 'M':
+        file_mode(s, "mlink", arg);
+        break;
+    case 'D':
+        ask(s, KT_FILE_ID, arg);
+        break;
+    case 'U':
+        ask(s, KT_FILE_UPLOAD, arg);
+        break;
+    case 'H': {
+        OperationRequest *q = mmm_request(s, 'Y');
+        if (q) {
+            q->action = VAULT_CMD_BOARDINFO;
+            strcpy(q->title, *m->file_path ? m->file_path : "-");
+            mmm_submit(s, q, JOB_FILES);
+        }
+        break;
     }
-    if (m->screen != CHAT_SCREEN && input.key == 'T') {
+    case 'N':
+        ask(s, KT_FILE_NEWS, arg);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static void chat_command(Session *s, const char *line, KtbbsInput input) {
+    const char *arg = input.argument;
+    if (!strcmp(line, "//")) {
+        kt(s)->shared.chatting = 0;
+        chat_leave(s->core.id);
+        main_menu(s);
+    } else if (input.key == 'W' && !*arg) {
+        mmm_chat_request(s, 'O', 0, "");
+    } else if (input.key == 'T') {
         telegram(s, arg);
-        return;
+    } else if (input.key == 'S' && !*arg) {
+        mmm_chat_request(s, 'C', 0, "");
+    } else if (input.key == 'O' && *arg) {
+        mmm_profile(s, arg);
+    } else if (input.key == '?') {
+        ktbbs_menu(s, 1);
+    } else if (chat_text_valid(line)) {
+        mmm_chat_request(s, 'S', 0, line);
+    } else {
+        mmm_bad_service_command(s);
     }
-    if (m->screen == MAIN_SCREEN) {
-        if (extension(s, line, MAIN_SCREEN))
+}
+
+static void extension_service(Session *s, char *line, int key) {
+    MmmUi *m = mmm_state(s);
+    uint32_t id;
+    if (key == '0') {
+        m->screen = KTBBS_EXT_SCREEN;
+        ktbbs_menu(s, 1);
+    } else if (m->screen == TALK_SCREEN) {
+        mmm_conference_line(s, line);
+    } else if (ktbbs_id(line, &id)) {
+        mmm_games(s, id);
+    } else if (!*line) {
+        mmm_games(s, 0);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void screen_command(Session *s, char *line, KtbbsInput input) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    switch (m->screen) {
+    case MAIN_SCREEN:
+        if (extension(s, line, MAIN_SCREEN)) {
             return;
+        }
         if (!strcmp(line, "!")) {
             m->screen = KTBBS_EXT_SCREEN;
             ktbbs_menu(s, 1);
-            return;
-        }
-        switch (input.key) {
-        case '\r':
-        case 'H':
-            ktbbs_help(s, "");
-            break;
-        case 'R':
-            choose_board(s, OPEN_BOARD_MENU, arg);
-            break;
-        case 'E':
-            m->screen = KTBBS_ENTER_SCREEN;
-            ktbbs_menu(s, 1);
-            break;
-        case 'N':
-            k->question = KT_NEWS_DATE;
-            if (*arg)
-                news(s, arg);
-            break;
-        case 'M':
-            m->screen = MAIL_SCREEN;
-            m->service_next = 0;
-            k->mail_at = k->mail_count = k->mail_id = 0;
-            ktbbs_menu(s, 1);
-            break;
-        case 'F':
-            k->question = KT_FILE_BOARD;
-            k->file_board_count = 0;
-            if (*arg)
-                question_line(s, arg);
-            break;
-        case 'C':
-            mmm_chat_request(s, 'J', 0, "");
-            break;
-        case 'I':
-            mmm_ui_open_setup(s);
-            break;
-        case 'O':
-            mmm_profile(s, arg);
-            break;
-        case 'U':
-            if (*arg) {
-                if (strlen(arg) > 80) {
-                    mmm_bad_service_command(s);
-                    break;
-                }
-                strcpy(m->profile_filter, arg);
-            } else
-                m->profile_filter[0] = 0;
-            m->profile_scope = m->profile_group = 0;
-            mmm_ui_profile_search(s, 0);
-            break;
-        case 'W':
-            mmm_chat_request(s, 'O', 0, "");
-            break;
-        case 'L':
-            mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
-            break;
-        case 'Y':
-            session_display_menu_or_notice(
-                s, DISPLAY_RUNTIME_VERSION,
-                &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
-            break;
-        case 'K':
-            k->question = KT_DELETE_ID;
-            if (*arg)
-                question_line(s, arg);
-            break;
-        case 'G':
-            mmm_off(s, 0);
-            break;
-        case 'X':
-            k->expert = !k->expert;
-            ktbbs_menu(s, 0);
-            break;
-        case 'A':
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_KT_REGISTRATION, NULL);
-            break;
-        case '#':
-            mmm_settings_summary(s);
-            break;
-        default:
-            mmm_bad_service_command(s);
-            break;
+        } else {
+            main_key(s, input);
         }
         return;
-    }
-    switch (m->screen) {
     case KTBBS_ENTER_SCREEN:
-        if (input.key == '0')
-            main_menu(s);
-        else if (input.key == 'W' || input.key == 'R') {
-            k->reply_after_board = input.key == 'R';
-            choose_board(s, k->reply_after_board ? OPEN_BOARD_MENU : OPEN_POST, arg);
-        } else if (input.key == 'M') {
-            m->screen = MAIL_SCREEN;
-            k->question = KT_MAIL_TO;
-            if (*arg)
-                question_line(s, arg);
-        } else
-            mmm_bad_service_command(s);
+        enter_command(s, input);
         return;
     case NOTES_SCREEN:
-        if (input.key == 'L' && m->next)
+        if (input.key == 'L' && m->next) {
             mmm_ui_boards(s, m->next);
-        else if (input.key == '0')
+        } else if (input.key == '0') {
             main_menu(s);
-        else
+        } else {
             mmm_ui_enter_board(s, line, k->board_action);
+        }
         return;
     case BOARD_SCREEN:
     case INDEX_SCREEN:
-        if (m->screen == INDEX_SCREEN && *line != '#' && ktbbs_id(line, &id) &&
-            id <= m->row_count) {
-            k->title_mode = k->selected_title = 0;
-            mmm_ui_read_article(s, m->rows[id - 1]);
-        } else if (*line == '#' && ktbbs_id(line, &id)) {
-            k->title_mode = k->selected_title = 0;
-            mmm_ui_read_article(s, id);
-        } else
-            board_line(s, input);
+        article_command(s, line, input);
         return;
     case NEW_SCREEN:
-        if (input.key == '0')
-            main_menu(s);
-        else if (ktbbs_id(line, &id) && id <= m->row_count)
-            mmm_simple_operation(s, 'Z', 5, m->rows[id - 1], JOB_NEW_READ);
-        else if (input.key == '\r' && k->news_at < m->row_count)
-            mmm_simple_operation(s, 'Z', 5, m->rows[k->news_at++], JOB_NEW_READ);
-        else if ((input.key == 'L' || input.key == '\r') && m->service_next)
-            mmm_new_page(s, m->service_next);
-        else
-            mmm_bad_service_command(s);
+        new_command(s, line, input.key);
         return;
     case MAIL_SCREEN:
-        switch (input.key) {
-        case '\r':
-            mail_next(s);
+        if (mail_command(s, input)) {
             return;
-        case '0':
-            main_menu(s);
-            return;
-        case 'L':
-            k->question = KT_MAIL_LIST;
-            if (*arg)
-                question_line(s, arg);
-            return;
-        case 'I':
-        case 'R':
-        case 'K':
-            id = k->mail_id;
-            if ((*arg && !ktbbs_id(arg, &id)) || !id)
-                break;
-            if (input.key == 'K') {
-                k->delete_id = id;
-                k->question = KT_MAIL_DELETE_CONFIRM;
-                return;
-            }
-            mmm_simple_operation(s, 'm', input.key == 'R' ? 'Q' : 'R', id, JOB_MAIL);
-            return;
-        case 'S':
-            if (mmm_ui_mail_command(s, "find", arg))
-                return;
-            break;
-        case '#':
-            session_display_menu_or_notice(s, DISPLAY_KT_MAIL_SCOPE_HELP, NULL);
-            return;
-        default:
-            break;
         }
         break;
     case FILER_SCREEN:
-        switch (input.key) {
-        case '0':
-            if (k->upload_protocol)
-                k->upload_protocol = 0;
-            else
-                main_menu(s);
+        if (file_command(s, input)) {
             return;
-        case 'L':
-            mmm_ui_filer_command(s, "list", arg);
-            return;
-        case 'S':
-            k->question = KT_FILE_TEXT;
-            if (*arg)
-                question_line(s, arg);
-            return;
-        case 'X':
-        case 'Y':
-        case 'Z':
-        case 'M':
-            file_mode(s,
-                      input.key == 'X'   ? 0
-                      : input.key == 'Y' ? 1
-                      : input.key == 'Z' ? 2
-                                         : 3,
-                      arg);
-            return;
-        case 'D':
-            k->question = KT_FILE_ID;
-            if (*arg)
-                question_line(s, arg);
-            return;
-        case 'U':
-            k->question = KT_FILE_UPLOAD;
-            if (*arg)
-                question_line(s, arg);
-            return;
-        case 'H': {
-            OperationRequest *q = mmm_request(s, 'Y');
-            if (q) {
-                q->action = VAULT_CMD_BOARDINFO;
-                strcpy(q->title, *m->file_path ? m->file_path : "-");
-                mmm_submit(s, q, JOB_FILES);
-            }
-            return;
-        }
-        case 'N':
-            k->question = KT_FILE_NEWS;
-            if (*arg)
-                question_line(s, arg);
-            return;
-        default:
-            break;
         }
         break;
     case CHAT_SCREEN:
-        if (!strcmp(line, "//")) {
-            m->chatting = 0;
-            chat_leave(s->core.id);
-            main_menu(s);
-        } else if (input.key == 'W' && !*arg)
-            mmm_chat_request(s, 'O', 0, "");
-        else if (input.key == 'T')
-            telegram(s, arg);
-        else if (input.key == 'S' && !*arg)
-            mmm_chat_request(s, 'C', 0, "");
-        else if (input.key == 'O' && *arg)
-            mmm_profile(s, arg);
-        else if (input.key == '?')
-            ktbbs_menu(s, 1);
-        else if (chat_text_valid(line))
-            mmm_chat_request(s, 'S', 0, line);
-        else
-            mmm_bad_service_command(s);
+        chat_command(s, line, input);
         return;
     case GAMES_SCREEN:
-        if (input.key == '0') {
-            m->screen = KTBBS_EXT_SCREEN;
-            ktbbs_menu(s, 1);
-        } else if (ktbbs_id(line, &id))
-            mmm_games(s, id);
-        else if (!*line)
-            mmm_games(s, 0);
-        else
-            mmm_bad_service_command(s);
-        return;
     case TALK_SCREEN:
-        if (input.key == '0') {
-            m->screen = KTBBS_EXT_SCREEN;
-            ktbbs_menu(s, 1);
-        } else
-            mmm_conference_line(s, line);
+        extension_service(s, line, input.key);
         return;
     case KTBBS_EXT_SCREEN:
     case MANAGE_SCREEN:
@@ -1170,6 +1191,46 @@ void ktbbs_line(Session *s, char *line) {
     default:
         break;
     }
-    if (!extension(s, line, m->screen))
+    if (!extension(s, line, m->screen)) {
         mmm_bad_service_command(s);
+    }
+}
+
+static void login_command(Session *s, char *line, KtbbsInput input) {
+    if (extension(s, line, MAIN_SCREEN)) {
+        return;
+    }
+    if (input.key == '?' || input.key == 'H' || !*line) {
+        ktbbs_menu(s, 1);
+    } else if (input.key == 'G' && !*input.argument) {
+        mmm_off(s, 1);
+    } else {
+        mmm_ui_auth_start(s, line, AUTH_LOGIN);
+    }
+}
+
+void ktbbs_line(Session *s, char *line) {
+    KtbbsUi *k = kt(s);
+    int chat = k->shared.screen == CHAT_SCREEN;
+    if (!chat && k->question != KT_TELEGRAM_TEXT) {
+        line += strspn(line, " \t");
+    }
+    KtbbsInput input = ktbbs_input(line);
+    if (chat && (*line == ' ' || *line == '\t')) {
+        input.key = 0;
+    }
+    if (!s->core.user) {
+        login_command(s, line, input);
+        return;
+    }
+    if (question_line(s, line)) {
+        return;
+    }
+    if (!chat && !strcmp(line, "?")) {
+        ktbbs_help(s, "");
+    } else if (!chat && input.key == 'T') {
+        telegram(s, input.argument);
+    } else {
+        screen_command(s, line, input);
+    }
 }
