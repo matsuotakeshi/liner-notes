@@ -93,6 +93,17 @@ def startup_options(binary):
     cases = [
         (['--max-articles', '2147483647', '--id-mode', 'bad'], b'invalid count limit'),
         (['--menu', '--max-mail', '+1'], b'invalid count limit'),
+        (['--max-user-posts', '2147483647'], b'invalid count limit'),
+        (['--max-articles', '0', '--max-articles', ' 1'], b'invalid count limit'),
+        (['--level-seconds', '1:20x'], b''),
+        (['--idle-seconds', '86401'], b'idle-seconds:'),
+        (['--ssh-attempts', '65536', '--gather-count', 'bad'], b''),
+        (['--userlog-keep', '1000001'], b''),
+        (['--time-warning', '+1'], b''),
+        (
+            ['--idle-seconds', ' 30', '--level-seconds', '1: 20', '--max-mail', 'bad'],
+            b'invalid count limit',
+        ),
         (['--time-warning', '0', '--gather-count', '1001'], b'gather-count:'),
         (['--level-seconds', '6:0'], b''),
         (['--level-seconds', '5:86401'], b''),
