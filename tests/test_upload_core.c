@@ -90,6 +90,35 @@ static void reservation_access(Vault *v, const Principal *owner, const Principal
     assert(vault_upload_cancel(v, owner, id) == VAULT_OK);
 }
 
+/* Check the stored prefix before the final guard. A failed or partial
+ * retransmission must not advance or rewind the acknowledged length. */
+static void resume_offsets(Vault *v, const Principal *owner) {
+    const unsigned char data[] = "abcdef";
+    const unsigned char wrong[] = "xyz";
+    unsigned char hash[32];
+    sha("abcdef", hash);
+    uint32_t id, next = 99;
+    VaultUpload state;
+    VaultEntry entry;
+    assert(vault_upload_start(v, owner, 6, hash, "resume", "", &id) == VAULT_OK);
+    assert(vault_upload_write_block(v, owner, id, UINT32_MAX, data, 1, &next) == VAULT_INVALID);
+    assert(!next);
+    assert(vault_upload_write_block(v, owner, id, 0, data, 4, &next) == VAULT_OK && next == 4);
+    unsigned calls = 1;
+    vault_set_guard(v, allow_first_block, &calls);
+    assert(vault_upload_write_block(v, owner, id, 5, data, 1, &next) == VAULT_INVALID);
+    assert(vault_upload_write_block(v, owner, id, 4, data, 3, &next) == VAULT_INVALID);
+    assert(vault_upload_write_block(v, owner, id, 3, wrong, 3, &next) == VAULT_INVALID);
+    assert(calls == 1 && !next);
+    assert(vault_upload_write_block(v, owner, id, 3, data + 3, 3, &next) == VAULT_DENIED);
+    assert(calls == 2 && !next);
+    vault_set_guard(v, NULL, NULL);
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_OK && state.received == 4);
+    assert(vault_upload_write_block(v, owner, id, 1, data + 1, 2, &next) == VAULT_OK && next == 4);
+    assert(vault_upload_write_block(v, owner, id, 3, data + 3, 3, &next) == VAULT_OK && next == 6);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.size == 6);
+}
+
 static void payload_checks(Vault *v, const Principal *owner) {
     unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
     memset(bytes, 0xa5, sizeof(bytes));
@@ -193,6 +222,9 @@ int main(int argc, char **argv) {
     assert(vault_upload_status(v, &owner, first, &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_ACTIVE && state.received == 3);
     assert(vault_info(v, &owner, first, &e) == VAULT_NOT_FOUND);
+    assert(vault_upload_write(v, &owner, first, 0, (const unsigned char *)"abc", 3, &next) ==
+           VAULT_INVALID);
+    assert(!next);
     assert(vault_upload_finish(v, &other, first, &e) == VAULT_DENIED);
     assert(vault_upload_finish(v, &owner, first, &e) == VAULT_OK && e.id == first &&
            !strcmp(e.publisher, owner.subject));
@@ -218,6 +250,7 @@ int main(int argc, char **argv) {
     assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_CANCELLED);
     reservation_access(v, &owner, &admin);
+    resume_offsets(v, &owner);
     payload_checks(v, &owner);
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
     vault_close(v);
