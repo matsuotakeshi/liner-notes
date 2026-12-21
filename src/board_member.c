@@ -2,13 +2,11 @@
 #include "board_member.h"
 #include "board_member_pages.h"
 #include "board_request.h"
+#include "board_vault.h"
 #include "article_repository.h"
 #include "catalog.h"
 #include "member_core.h"
 #include "member_fields.h"
-#include "members.h"
-#include "moderation.h"
-#include "vault_worker.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -145,14 +143,8 @@ static void move_member_group(const BoardRequest *q, BoardResult *r) {
     if (board_member_failed(outcome, r)) {
         return;
     }
-    for (uint32_t u = 1; u <= change.through; u++) {
-        if (members_name(u)) {
-            vault_worker_account(u, moderation_epoch(u));
-        }
-    }
-    r->all_accounts_changed = 1;
-    r->password_changed = 1;
-    r->account_epoch = change.actor_epoch;
+    board_vault_publish_group_move(r, BOARD_GROUP_NAMED_ACCOUNTS, change.through,
+                                   change.actor_epoch);
     strcpy(r->text, "GROUP MOVED\r\n");
 }
 

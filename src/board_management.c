@@ -1,11 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_management.h"
 #include "board_request.h"
+#include "board_vault.h"
 #include "board_policy.h"
 #include "board_topology_core.h"
 #include "catalog.h"
 #include "catalog_group_core.h"
-#include "vault_worker.h"
 #include "catalog_policy_core.h"
 #include "moderation.h"
 #include <stdio.h>
@@ -339,13 +339,8 @@ static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardRe
         catalog_group_result(result, r);
         return;
     }
-    for (uint32_t u = 1; u <= change.through; u++) {
-        vault_worker_account(u, moderation_epoch(u));
-    }
-    r->all_accounts_changed = 1;
+    board_vault_publish_group_move(r, BOARD_GROUP_ALL_SLOTS, change.through, change.actor_epoch);
     r->board_refresh = 1;
-    r->password_changed = 1;
-    r->account_epoch = change.actor_epoch;
     r->setting_display =
         (SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP, q->number, q->audit_actor};
     strcpy(r->text, "BOARD GROUP MOVED\r\n");

@@ -14,6 +14,8 @@ static BoardResult result;
 static Principal principal;
 static int busy, submissions;
 static unsigned target_epochs;
+static uint32_t published[4];
+static unsigned publications, name_reads;
 
 int members_broken(void) {
     return 0;
@@ -24,6 +26,7 @@ int moderation_broken(void) {
 }
 
 const char *members_name(uint32_t user) {
+    name_reads++;
     return user == 1 || user == 3 || user == 4 ? "member" : NULL;
 }
 
@@ -80,6 +83,7 @@ static void prepare(int action, uint32_t target) {
     strcpy(request.body, "supplied");
     busy = submissions = 0;
     target_epochs = 0;
+    publications = name_reads = 0;
 }
 
 static void expect_submission(const char *body) {
@@ -133,7 +137,39 @@ static void rejection_and_entry(void) {
     assert(result.binary_enter && !result.feedback.failed && !result.deferred && !submissions);
 }
 
+void vault_worker_account(uint32_t user, uint32_t epoch) {
+    assert(publications < sizeof(published) / sizeof(published[0]));
+    assert(epoch == 100 + user);
+    assert(!result.all_accounts_changed && !result.password_changed);
+    published[publications++] = user;
+}
+
+static void group_publication(void) {
+    prepare(0, 0);
+    board_vault_publish_group_move(&result, BOARD_GROUP_NAMED_ACCOUNTS, 4, 103);
+    assert(name_reads == 4 && publications == 3 && target_epochs == 2);
+    assert(published[0] == 1 && published[1] == 3 && published[2] == 4);
+    assert(result.all_accounts_changed && result.password_changed && result.account_epoch == 103);
+    assert(!result.account_user && !result.board_refresh && !result.deferred);
+
+    prepare(0, 0);
+    board_vault_publish_group_move(&result, BOARD_GROUP_ALL_SLOTS, 4, 101);
+    assert(!name_reads && publications == 4 && target_epochs == 3);
+    for (unsigned i = 0; i < publications; i++) {
+        assert(published[i] == i + 1);
+    }
+    assert(result.all_accounts_changed && result.password_changed && result.account_epoch == 101);
+    assert(!result.account_user && !result.board_refresh && !result.deferred);
+
+    prepare(0, 0);
+    board_vault_publish_group_move(&result, BOARD_GROUP_NAMED_ACCOUNTS, 0, 17);
+    assert(!name_reads && !publications && !target_epochs);
+    assert(result.all_accounts_changed && result.password_changed && result.account_epoch == 17);
+    puts("PASS: vault notification order for named accounts, all slots and empty ranges");
+}
+
 int main(void) {
+    group_publication();
     target_selection();
     rejection_and_entry();
     puts(

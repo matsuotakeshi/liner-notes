@@ -2,6 +2,7 @@
 #include "board_vault.h"
 #include "board_request.h"
 #include "identity_legacy.h"
+#include "members.h"
 #include "moderation.h"
 #include "vault_commands.h"
 #include "vault_worker.h"
@@ -57,4 +58,18 @@ void board_vault_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     submit_request(q, &actor, r);
+}
+
+void board_vault_publish_group_move(BoardResult *r, BoardGroupScope scope, uint32_t through,
+                                    uint32_t actor_epoch) {
+    /* GROUPMOVE skips holes. BOARDGROUP also advances vacant slot epochs.
+     * Publish before the dispatcher returns, in the same order as Core. */
+    for (uint32_t user = 1; user <= through; user++) {
+        if (scope == BOARD_GROUP_ALL_SLOTS || members_name(user)) {
+            vault_worker_account(user, moderation_epoch(user));
+        }
+    }
+    r->all_accounts_changed = 1;
+    r->password_changed = 1;
+    r->account_epoch = actor_epoch;
 }
