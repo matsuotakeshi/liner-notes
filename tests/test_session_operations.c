@@ -980,6 +980,58 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     assert(!r->direct && !r->content.kind && !r->draft_body[0]);
 }
 
+/* The list cursor limits the returned rows, not the unread total or the
+ * first unread article. Viewing either result must not acknowledge it. */
+static void unread_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t id) {
+    memset(q, 0, sizeof(*q));
+    q->board = 1;
+    q->op = 'n';
+    exchange(s, q, r, "next-unread-empty");
+    assert(!r->feedback.failed && !strcmp(r->text, "NO UNREAD\r\n"));
+    assert(!r->selected && !r->content.kind && !r->feedback.article_access);
+
+    q->number = id;
+    q->op = 'u';
+    exchange(s, q, r, "mark-unseen");
+    char expected[64];
+    snprintf(expected, sizeof(expected), "UNSEEN %u\r\n", id);
+    assert(!r->feedback.failed && !r->feedback.seen && !strcmp(r->text, expected));
+    assert(!r->feedback.article_access && r->page.kind == OPERATION_PAGE_NONE);
+
+    q->op = 'v';
+    q->cursor = id + 1;
+    exchange(s, q, r, "unread-past-end");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_UNREAD);
+    const ArticleUnreadPage *page = &r->page.data.unread;
+    assert(page->total == 1 && page->first == id && !page->count && !page->next);
+    assert(!strcmp(r->text, "UNREAD 1\r\nEND NEXT 0\r\n"));
+
+    q->op = 'n';
+    exchange(s, q, r, "next-unread-first");
+    assert(!r->feedback.failed && r->selected == id && r->content.id == id);
+    assert(r->feedback.article_access == 'R' && r->feedback.article_access_id == id);
+    assert(!r->feedback.seen && !r->feedback.page_found && strstr(r->draft_body, "END NEXT 999"));
+
+    q->op = 'v';
+    q->cursor = 0;
+    exchange(s, q, r, "unread-after-body");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_UNREAD);
+    page = &r->page.data.unread;
+    assert(page->total == 1 && page->count == 1 && page->rows[0].summary.id == id);
+    assert(page->rows[0].root == id && !r->feedback.article_access && !r->feedback.seen);
+    assert(!r->selected && !r->content.kind && !r->draft_body[0]);
+
+    q->op = 's';
+    exchange(s, q, r, "acknowledge-unread");
+    assert(r->feedback.seen && !r->feedback.failed);
+    q->op = 'n';
+    exchange(s, q, r, "next-unread-after-seen");
+    assert(!r->feedback.failed && !strcmp(r->text, "NO UNREAD\r\n"));
+    q->number = UINT32_MAX;
+    exchange(s, q, r, "next-unread-unknown-thread");
+    check_article_rejection(r, "ERR no article\r\n");
+}
+
 /* NET-COCK requests metadata even on a text connection. Reading the
  * header must neither select the article nor count as reading its body. */
 static void article_header_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t id) {
@@ -1049,6 +1101,47 @@ static void article_preparation(SessionCore *s, BoardRequest *q, BoardResult *r,
     assert(!strcmp(r->text, "ERR no parent\r\n") && !r->feedback.article_access);
 }
 
+/* FIND returns a page. SCAN uses the same filter but opens one article,
+ * with an inclusive cursor in the chosen direction. */
+static void scan_pair(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t root,
+                      uint32_t reply) {
+    memset(q, 0, sizeof(*q));
+    q->board = 1;
+    q->op = 'Z';
+    q->action = 3;
+    strcpy(q->username, "*");
+    strcpy(q->title, "API");
+    exchange(s, q, r, "find-pair");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES);
+    assert(r->page.data.articles.count == 2 && !r->sequence && !r->direct && !r->selected);
+    assert(!r->feedback.article_access && !r->content.kind && !r->draft_body[0]);
+
+    q->action = 4;
+    q->cursor = UINT32_MAX;
+    exchange(s, q, r, "scan-invalid-ascending");
+    check_article_rejection(r, "ERR find syntax\r\n");
+    assert(!r->sequence && !r->direct && !r->sequence_next);
+
+    q->descending = 1;
+    exchange(s, q, r, "scan-newest");
+    assert(!r->feedback.failed && r->sequence && r->direct && r->board == 1);
+    assert(r->content.id == reply && r->content.parent == root && r->sequence_next == reply - 1);
+    assert(r->feedback.article_access_id == reply && !r->feedback.page_found);
+    q->cursor = r->sequence_next;
+    exchange(s, q, r, "scan-older");
+    assert(!r->feedback.failed && r->sequence && r->direct && r->content.id == root);
+    assert(r->sequence_next == root - 1 && !r->feedback.seen);
+
+    q->descending = 0;
+    q->cursor = root;
+    exchange(s, q, r, "scan-forward");
+    assert(!r->feedback.failed && r->content.id == root && r->sequence_next == root + 1);
+    q->cursor = r->sequence_next;
+    exchange(s, q, r, "scan-newer");
+    assert(!r->feedback.failed && r->content.id == reply && !r->sequence_next);
+    assert(!r->feedback.seen && r->feedback.article_access == 'R');
+}
+
 /* A reply is reachable through its thread and must not leak through another root. */
 static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t root) {
     memset(q, 0, sizeof(*q));
@@ -1107,6 +1200,7 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     assert(notes->count == 1 && notes->rows[0].summary.id == root);
     assert(notes->rows[0].replies == 1 && notes->rows[0].latest == reply);
     assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
+    scan_pair(s, q, r, root, reply);
 }
 
 /* Exercise the real board queue. Never reuse the previous request's room,
@@ -1805,6 +1899,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->page.kind == OPERATION_PAGE_UNREAD && !r->page.data.unread.count);
     assert(!strcmp(r->text, "UNREAD 0\r\nEND NEXT 0\r\n"));
     assert(r->feedback.page_found && !r->feedback.page_next && !r->feedback.seen);
+    unread_requests(&s, q, r, article);
     memset(q, 0, sizeof(*q));
     q->op = 'L';
     q->board = 1;
