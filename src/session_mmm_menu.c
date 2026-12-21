@@ -270,7 +270,8 @@ DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback) {
     case GAMES_SCREEN:
     case MANAGE_SCREEN: {
         const MmmLayout *layout = layout_for(screen);
-        return layout && layout->area_prompt != DISPLAY_SCREEN_COUNT ? layout->area_prompt : fallback;
+        return layout && layout->area_prompt != DISPLAY_SCREEN_COUNT ? layout->area_prompt
+                                                                     : fallback;
     }
     default:
         return fallback;
