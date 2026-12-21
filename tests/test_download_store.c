@@ -8,11 +8,13 @@
 #include <string.h>
 static unsigned keep_limit;
 static int policy_ok = 1;
+static unsigned policy_calls, fail_policy_call;
 int vault_log_policy(Vault *v, uint32_t id, unsigned *board, unsigned *limit) {
     (void)v;
     *board = id == 1 ? 0 : 1;
     *limit = keep_limit;
-    return policy_ok;
+    policy_calls++;
+    return policy_ok && policy_calls != fail_policy_call;
 }
 /* Real Core and journal. Only the public vault metadata and retention policy
  * are fixtures. A zero-length file needs no fetch before completion. */
@@ -101,6 +103,54 @@ static DownloadReceipt receipt(unsigned number, uint32_t file, const char *proto
     strcpy(r.protocol, protocol);
     return r;
 }
+/* Check the stored bytes independently of the replay decoder. */
+static void check_legacy_record(const char *path, const DurableRow *item) {
+    int fd = DJ_OPEN(path);
+    assert(fd >= 0);
+    unsigned char actual[DJ_ROW];
+    assert(DJ_SEEK(fd, 8, SEEK_SET) == 8);
+    assert(dj_io(fd, actual, sizeof(actual), 0) == DJ_ROW);
+    assert(!DJ_CLOSE(fd));
+    unsigned char expected[DJ_ROW] = {'D', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1};
+    for (unsigned i = 0; i < 8; i++) {
+        expected[16 + i] = (unsigned char)(item->time >> (8 * i));
+    }
+    expected[24] = (unsigned char)strlen(item->text);
+    memcpy(expected + 28, item->text, strlen(item->text));
+    uint32_t sum = 2166136261u;
+    for (size_t i = 0; i < DJ_ROW - 4; i++) {
+        sum = (sum ^ expected[i]) * 16777619u;
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        expected[DJ_ROW - 4 + i] = (unsigned char)(sum >> (8 * i));
+    }
+    assert(!memcmp(actual, expected, sizeof(actual)));
+}
+
+static void interrupted_selection(const char *directory) {
+    DownloadReceipt before[11], row;
+    for (size_t i = 0; i < 11; i++) {
+        assert(download_repository_get(i, &before[i]));
+    }
+    policy_calls = 0;
+    fail_policy_call = 6;
+    assert(!downloads_prune(NULL));
+    assert(policy_calls == 6 && download_repository_ready());
+    fail_policy_call = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) {
+            download_repository_close();
+            assert(download_repository_open(directory));
+        }
+        assert(download_repository_count() == 11 && downloads_count(1) == 10);
+        for (size_t i = 0; i < 11; i++) {
+            assert(download_repository_get(i, &row));
+            assert(row.at == before[i].at && row.file == before[i].file);
+            assert(!strcmp(row.token, before[i].token));
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2 || argc == 3);
 #ifndef _WIN32
@@ -118,6 +168,7 @@ int main(int argc, char **argv) {
     strcpy(legacy.text, "member:1 00000000000000000000000000000001 123");
     assert(dj_append(&old, &legacy));
     dj_close(&old);
+    check_legacy_record(path, &legacy);
     assert(download_repository_open(argv[1]) && download_repository_ready());
     DownloadReceipt row;
     assert(download_repository_get(0, &row));
@@ -143,6 +194,8 @@ int main(int argc, char **argv) {
     puts("PASS: legacy D/new d journal replay, all protocols, cumulative totals and restart");
 
     keep_limit = 2;
+    interrupted_selection(argv[1]);
+    puts("PASS: legacy journal bytes and interrupted retention selection before replacement");
     assert(downloads_prune(NULL));
     assert(download_repository_count() == 3 && downloads_count(1) == 10 && downloads_count(2) == 1);
     assert(download_repository_get(0, &row) && !strcmp(row.protocol, "XMODEM-SUM"));
