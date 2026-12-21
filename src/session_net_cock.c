@@ -422,6 +422,31 @@ static void next_article(Session *s) {
     flat_page(s, u->selected ? u->selected + 1 : 0, 0, u->continuous ? NC_HEADER_BODY : NC_HEADERS);
 }
 
+static int navigate_history(Session *s, const char *word) {
+    NetCockUi *u = nc(s);
+    if (same(word, "U")) {
+        if (!u->parent || u->history_count == 10) {
+            invalid(s);
+            return 1;
+        }
+        if (operation(s, NET_HEADER, u->parent, 0)) {
+            u->back_action = 1;
+            u->pending_history = u->selected;
+        }
+        return 1;
+    }
+    if (same(word, "I")) {
+        if (!u->history_count) {
+            invalid(s);
+            return 1;
+        }
+        if (operation(s, NET_HEADER, u->history[u->history_count - 1], 0))
+            u->back_action = -1;
+        return 1;
+    }
+    return 0;
+}
+
 static void read_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
     uint32_t id;
@@ -444,15 +469,16 @@ static void read_line(Session *s, NetInput c) {
         home(s);
         return;
     }
-    if (same(c.word, "A") || same(c.word, "L") || same(c.word, "MORE")) {
-        if (same(c.word, "MORE") && !u->list_cursor) {
+    if (same(c.word, "MORE")) {
+        if (!u->list_cursor) {
             invalid(s);
-            return;
+        } else {
+            flat_page(s, u->list_cursor, 0, u->page);
         }
-        NetCockPage page = same(c.word, "MORE") ? u->page
-                           : same(c.word, "A")  ? NC_LIST_NAMES
-                                                : NC_LIST_IDS;
-        flat_page(s, same(c.word, "MORE") ? u->list_cursor : 0, 0, page);
+        return;
+    }
+    if (same(c.word, "A") || same(c.word, "L")) {
+        flat_page(s, 0, 0, same(c.word, "A") ? NC_LIST_NAMES : NC_LIST_IDS);
         return;
     }
     if (same(c.word, "N")) {
@@ -470,32 +496,19 @@ static void read_line(Session *s, NetInput c) {
         flat_page(s, 0, same(c.word, "E"), NC_HEADERS);
         return;
     }
-    if (same(c.word, "P") || same(c.word, "F") || same(c.word, "W")) {
-        id = same(c.word, "P") ? u->selected : same(c.word, "F") ? u->last_read : 0;
-        if (id || same(c.word, "W"))
+    if (same(c.word, "W")) {
+        mmm_ui_prepare_post(s, 0);
+        return;
+    }
+    if (same(c.word, "P") || same(c.word, "F")) {
+        id = same(c.word, "P") ? u->selected : u->last_read;
+        if (id)
             mmm_ui_prepare_post(s, id);
         else
             invalid(s);
         return;
     }
-    if (same(c.word, "U")) {
-        if (!u->parent || u->history_count == 10) {
-            invalid(s);
-            return;
-        }
-        if (operation(s, NET_HEADER, u->parent, 0)) {
-            u->back_action = 1;
-            u->pending_history = u->selected;
-        }
-        return;
-    }
-    if (same(c.word, "I")) {
-        if (!u->history_count) {
-            invalid(s);
-            return;
-        }
-        if (operation(s, NET_HEADER, u->history[u->history_count - 1], 0))
-            u->back_action = -1;
+    if (navigate_history(s, c.word)) {
         return;
     }
     if (same(c.word, "D") && u->selected) {
@@ -1558,6 +1571,47 @@ static void topic_result(Session *s, const ConferenceReply *r) {
     }
 }
 
+static void header_result(Session *s, const OperationContent *content) {
+    NetCockUi *u = nc(s);
+    if (!content || content->state != ARTICLE_VISIBLE) {
+        return;
+    }
+    if (u->back_action == 1 && u->history_count < 10)
+        u->history[u->history_count++] = u->pending_history;
+    if (u->back_action == -1 && u->history_count)
+        u->history_count--;
+    u->back_action = 0;
+    u->selected = content->id;
+    u->parent = content->parent;
+    read_header(s, content);
+    if (u->page == NC_HEADER_BODY)
+        body(s);
+}
+
+static void body_result(Session *s, SessionResultView result) {
+    NetCockUi *u = nc(s);
+    const OperationContent *content = result.content;
+    if (!content || content->state != ARTICLE_VISIBLE || !result.body) {
+        u->continuous = u->scanning = 0;
+        session_display_menu_or_notice(s, DISPLAY_NET_READ_UNAVAILABLE, NULL);
+        return;
+    }
+    session_impl_queue_text(s, result.body);
+    session_impl_queue_text(s, "\r\n");
+    u->last_read = content->id;
+    if (!s->core.active || s->core.closing) {
+        return;
+    }
+    OperationRequest *q = mmm_request(s, 's');
+    if (q) {
+        q->number = content->id;
+        if (mmm_submit(s, q, JOB_NET_SEEN)) {
+            return;
+        }
+    }
+    u->continuous = u->scanning = 0;
+}
+
 void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
@@ -1584,37 +1638,10 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         }
         break;
     case JOB_NET_HEADER:
-        if (content && content->state == ARTICLE_VISIBLE) {
-            if (u->back_action == 1 && u->history_count < 10)
-                u->history[u->history_count++] = u->pending_history;
-            if (u->back_action == -1 && u->history_count)
-                u->history_count--;
-            u->back_action = 0;
-            u->selected = content->id;
-            u->parent = content->parent;
-            read_header(s, content);
-            if (u->page == NC_HEADER_BODY)
-                body(s);
-        }
+        header_result(s, content);
         break;
     case JOB_NET_BODY:
-        if (content && content->state == ARTICLE_VISIBLE && result.body) {
-            session_impl_queue_text(s, result.body);
-            session_impl_queue_text(s, "\r\n");
-            u->last_read = content->id;
-            if (!s->core.active || s->core.closing)
-                break;
-            OperationRequest *q = mmm_request(s, 's');
-            if (q) {
-                q->number = content->id;
-                if (mmm_submit(s, q, JOB_NET_SEEN))
-                    break;
-            }
-            u->continuous = u->scanning = 0;
-        } else {
-            u->continuous = u->scanning = 0;
-            session_display_menu_or_notice(s, DISPLAY_NET_READ_UNAVAILABLE, NULL);
-        }
+        body_result(s, result);
         break;
     case JOB_NET_SEEN:
         if (!u->continuous)
