@@ -1,4 +1,5 @@
 #include "mmm_input.h"
+#include "decimal_input.h"
 #include <string.h>
 
 static const struct {
@@ -82,24 +83,8 @@ const char *mash_menu_command(int others, uint32_t n) {
     return n < sizeof(main) / sizeof(*main) ? main[n] : NULL;
 }
 
-static const char *number(const char *p, uint32_t *out) {
-    uint32_t n = 0;
-    if (*p < '0' || *p > '9')
-        return NULL;
-    for (; *p >= '0' && *p <= '9'; p++) {
-        unsigned digit = (unsigned)(*p - '0');
-        if (n > (UINT32_MAX - digit) / 10)
-            return NULL;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return NULL;
-    *out = n;
-    return p;
-}
-
 int mmm_number(const char *text, uint32_t *out) {
-    const char *end = number(text, out);
+    const char *end = decimal_prefix(text, 1, UINT32_MAX, out);
     return end && !*end;
 }
 
@@ -243,7 +228,7 @@ static const char *endpoint(const char *p, uint32_t lines, uint32_t *value) {
         *value = lines;
         return p + 1;
     }
-    return number(p, value);
+    return decimal_prefix(p, 1, UINT32_MAX, value);
 }
 
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,

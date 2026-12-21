@@ -1,22 +1,6 @@
 #include "editor_commands.h"
-#include "store_limits.h"
+#include "decimal_input.h"
 #include <string.h>
-static int editor_number(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
-}
 
 int editor_command_word(const char *line, const char *word) {
     size_t n = strlen(word);
@@ -48,7 +32,7 @@ DraftCommand editor_draft_command(const char *line) {
     uint32_t number;
     const char *tail;
     q.kind = DRAFT_INVALID;
-    if (!line[prefix] || !editor_number(line + prefix + 1, &number, &tail) || (remove && *tail) ||
+    if (!line[prefix] || !decimal_content_prefix(line + prefix + 1, &number, &tail) || (remove && *tail) ||
         (!remove && *tail && *tail != ' '))
         return q;
     q.kind = DRAFT_MUTATION;
@@ -76,7 +60,7 @@ static const char *line_range(LineCommand *q, const char *p, uint32_t count, int
         return p;
     }
     if (*p != '-' || search) {
-        if (!editor_number(p, &q->first, &p)) {
+        if (!decimal_content_prefix(p, &q->first, &p)) {
             return NULL;
         }
         q->last = q->first;
@@ -84,7 +68,7 @@ static const char *line_range(LineCommand *q, const char *p, uint32_t count, int
     if (*p == '-') {
         p++;
         q->last = count;
-        if (*p && !(search && *p == ' ') && !editor_number(p, &q->last, &p)) {
+        if (*p && !(search && *p == ' ') && !decimal_content_prefix(p, &q->last, &p)) {
             return NULL;
         }
     }
@@ -101,7 +85,7 @@ LineCommand editor_line_command(const char *line, uint32_t count, uint32_t curre
         current = 1;
     }
     if (*line >= '0' && *line <= '9') {
-        if (editor_number(line, &q.first, &tail) && !*tail && q.first <= count) {
+        if (decimal_content_prefix(line, &q.first, &tail) && !*tail && q.first <= count) {
             q.kind = LINE_SELECT;
         }
         return q;

@@ -1,4 +1,5 @@
 #include "erika_k_input.h"
+#include "decimal_input.h"
 #include <string.h>
 
 ErikaCommand erika_k_command(char *line) {
@@ -19,17 +20,5 @@ ErikaCommand erika_k_command(char *line) {
 }
 
 int erika_k_number(const char *text, uint32_t *value) {
-    if (!*text)
-        return 0;
-    uint32_t number = 0;
-    for (; *text; text++) {
-        if (*text < '0' || *text > '9')
-            return 0;
-        uint32_t digit = (uint32_t)(*text - '0');
-        if (number > (UINT32_MAX - digit) / 10)
-            return 0;
-        number = number * 10 + digit;
-    }
-    *value = number;
-    return 1;
+    return decimal_field(text, 0, value);
 }

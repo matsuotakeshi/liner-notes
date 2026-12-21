@@ -72,6 +72,12 @@ typedef struct {
 MashInput mash_parse(const char *);
 const char *mash_menu_command(int others, uint32_t number);
 MmmInput mmm_parse(char *line, int authenticated);
+/**
+ * @brief Check whether the entire input is a positive 32-bit decimal.
+ * @param text Borrowed NUL-terminated input.
+ * @param[out] out Receives any valid positive prefix even if trailing text is rejected.
+ * @return 1 for a complete number, 0 otherwise.
+ */
 int mmm_number(const char *text, uint32_t *out);
 /* range defaults to every line. An empty left/right endpoint also means
  * the beginning/end. The caller decides whether complement is permitted. */

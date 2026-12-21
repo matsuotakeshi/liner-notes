@@ -1,29 +1,13 @@
 #include "batch_protocol.h"
-#include "store_limits.h"
+#include "decimal_input.h"
 #include <stdio.h>
-static int id_number(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
-}
 
 BatchIds batch_response_ids(const char *p) {
     BatchIds ids = {0};
     while (*p == ' ' && ids.count < BATCH_CAPACITY) {
         const char *tail;
         uint32_t id;
-        if (!id_number(++p, &id, &tail))
+        if (!decimal_content_prefix(++p, &id, &tail))
             break;
         ids.ids[ids.count++] = id;
         p = tail;

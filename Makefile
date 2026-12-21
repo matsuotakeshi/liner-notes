@@ -697,10 +697,14 @@ test-terminal-policy: tests/test_terminal_policy.c src/classic_input.c src/class
 	./test-terminal-policy
 check: test-terminal-policy
 
+# Shared decimal input for command arguments and cursor fields.
+runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
+test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
+
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
 runtime test-adapters: src/connector_protocol.h
 .PHONY: test-connector-protocol
-test-connector-protocol: tests/test_connector_protocol.c src/connector_protocol.c src/connector_protocol.h src/store_limits.h
+test-connector-protocol: tests/test_connector_protocol.c src/connector_protocol.c src/connector_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_protocol.c src/connector_protocol.c $(LDLIBS) -lcrypto -o test-connector-protocol
 	./test-connector-protocol
 check: test-connector-protocol
@@ -708,7 +712,7 @@ check: test-connector-protocol
 # Editor command/presentation boundaries share the existing document Core.
 runtime test-adapters: src/editor_commands.h src/editor_view.h
 .PHONY: test-editor-interface
-test-editor-interface: tests/test_editor_interface.c src/editor_commands.c src/editor_commands.h src/editor_view.c src/editor_view.h src/editor_core.c src/editor_core.h src/store_limits.h src/content_limits.h
+test-editor-interface: tests/test_editor_interface.c src/editor_commands.c src/editor_commands.h src/editor_view.c src/editor_view.h src/editor_core.c src/editor_core.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_editor_interface.c src/editor_commands.c src/editor_view.c src/editor_core.c $(LDLIBS) -lcrypto -o test-editor-interface
 	./test-editor-interface
 check: test-editor-interface
@@ -716,7 +720,7 @@ check: test-editor-interface
 # Per-session file selection and individual completion receipts.
 runtime test-adapters: src/batch_core.h src/batch_protocol.h
 .PHONY: test-batch-core
-test-batch-core: tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h src/store_limits.h
+test-batch-core: tests/test_batch_core.c src/batch_core.c src/batch_core.h src/batch_protocol.c src/batch_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_batch_core.c src/batch_core.c src/batch_protocol.c -o test-batch-core
 	./test-batch-core
 check: test-batch-core

@@ -12,6 +12,7 @@
 #include "app_limits.h"
 #include "session_internal.h"
 #include "content_limits.h"
+#include "decimal_input.h"
 #include "menu.h"
 #include "chat.h"
 #include "date_filter.h"
@@ -22,38 +23,11 @@
 #include <openssl/crypto.h>
 
 int session_impl_number_arg(const char *p, uint32_t *number, const char **rest) {
-    if (*p < '0' || *p > '9')
-        return 0;
-    uint32_t n = 0;
-    while (*p >= '0' && *p <= '9') {
-        unsigned digit = (unsigned)(*p++ - '0');
-        if (n > (CONTENT_ID_MAX + 1 - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *number = n;
-    *rest = p;
-    return 1;
+    return decimal_content_prefix(p, number, rest);
 }
 
 int session_impl_audit_number(const char *p, uint32_t *out) {
-    if (!*p)
-        return 0;
-    uint32_t n = 0;
-    for (; *p; p++) {
-        if (*p < '0' || *p > '9')
-            return 0;
-        unsigned digit = (unsigned)(*p - '0');
-        if (n > (UINT32_MAX - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-    }
-    if (!n)
-        return 0;
-    *out = n;
-    return 1;
+    return decimal_field(p, 1, out);
 }
 
 /* Keep the original strict single-space grammar, including the final

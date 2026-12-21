@@ -1,4 +1,5 @@
 #include "wani_bbs_input.h"
+#include "decimal_input.h"
 #include <string.h>
 
 static unsigned char fold(unsigned char c) {
@@ -48,19 +49,12 @@ static int endpoint(const char **text, uint32_t current, uint32_t last, uint32_t
         *text = s + 1;
         return *value != 0;
     }
-    uint32_t n = 0;
-    if (*s < '0' || *s > '9')
+    const char *end = decimal_prefix(s, 0, UINT32_MAX, value);
+    if (!end) {
         return 0;
-    do {
-        unsigned digit = (unsigned)(*s - '0');
-        if (n > (UINT32_MAX - digit) / 10)
-            return 0;
-        n = n * 10 + digit;
-        s++;
-    } while (*s >= '0' && *s <= '9');
-    *text = s;
-    *value = n;
-    return n != 0;
+    }
+    *text = end;
+    return *value != 0;
 }
 
 int wani_range(const char *text, uint32_t current, uint32_t last, uint32_t *first, uint32_t *end) {
