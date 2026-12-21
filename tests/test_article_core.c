@@ -1611,6 +1611,26 @@ static void filter_denied(const ArticleActor *actor, const ArticleFilter *filter
     assert(article_scan(actor, filter, 0, 0, &scan) == wanted);
     scan_cleared(&scan);
 }
+static void filter_error_order(void) {
+    ArticleActor actor = page_reset(3);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "*"};
+    ArticlePage page;
+    ArticleScan scan;
+    page_count = CONTENT_ID_MAX + 1;
+
+    assert(article_find(&actor, NULL, UINT32_MAX, &page) == ARTICLE_INVALID_QUERY);
+    page_cleared(&page);
+    assert(article_scan(&actor, NULL, UINT32_MAX, 1, &scan) == ARTICLE_INVALID_QUERY);
+    scan_cleared(&scan);
+    assert(article_find(&actor, &filter, UINT32_MAX, &page) == ARTICLE_STORAGE);
+    page_cleared(&page);
+    assert(article_scan(&actor, &filter, UINT32_MAX, 0, &scan) == ARTICLE_STORAGE);
+    scan_cleared(&scan);
+    assert(article_scan(&actor, &filter, UINT32_MAX, 1, &scan) == ARTICLE_STORAGE);
+    scan_cleared(&scan);
+    assert(!candidate_calls && !body_reads);
+    puts("PASS: FIND/SCAN validate the filter and storage before the cursor or any search");
+}
 static void find_scan_tests(void) {
     ArticlePage page;
     ArticleScan scan;
@@ -3391,6 +3411,7 @@ int main(void) {
     assert(article_append_page(&vs_reader, 2, 1, 0, &vs_page) == ARTICLE_BOARD_DENIED &&
            !vs_page.count);
     news_tests();
+    filter_error_order();
     find_scan_tests();
     navigation_tests();
     discovery_tests();
