@@ -1186,6 +1186,9 @@ static void level_updates(void) {
     assert(moderation_epoch(1) == actor.epoch);
     /* Existing policy permits an admin to update self and protected accounts. */
     assert(member_core_level(&actor, 1, 4, &change) == MEMBER_CORE_OK && change.user == 1);
+    MemberRights own;
+    assert(member_core_rights(&actor, 1, &own) == MEMBER_CORE_REVOKED);
+    cleared(&own, sizeof(own));
     assert(member_core_level(&actor, 2, 0, &change) == MEMBER_CORE_REVOKED);
     cleared(&change, sizeof(change));
     actor.epoch = moderation_epoch(1);
@@ -1294,6 +1297,9 @@ static void delegated_groups(void) {
     assert(member_core_group(&actor, 3, 4, 10, 1, &change) == MEMBER_CORE_OK);
     cleared(&change, sizeof(change));
     assert(group_writes == 1 && credential_changes == 1);
+    MemberRights other;
+    assert(member_core_rights(&actor, 4, &other) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&other, sizeof(other));
     assert(member_core_group(&actor, 3, 4, 10, 0, &change) == MEMBER_CORE_OK && change.epoch == 11);
     for (int add = 0; add <= 1; add++) {
         assert(member_core_group(&actor, 4, 4, 10, add, &change) == MEMBER_CORE_ADMIN_REQUIRED);

@@ -1,5 +1,11 @@
-import pathlib, tempfile, sys, time, subprocess, os, signal, struct
-from test_board import Server, post, read
+import pathlib
+import tempfile
+import sys
+import subprocess
+import os
+import signal
+import struct
+from test_board import Server, post
 from test_runtime import Client
 from test_members import auth, PASSWORD
 
@@ -9,6 +15,11 @@ def cmd(c, text, prefix):
     row = c.line()
     assert row.startswith(prefix), (text, row, prefix)
     return row
+
+
+def check_rights(client, command, expected):
+    reply = cmd(client, command, b'RIGHTS ')
+    assert reply == expected, (command, reply, expected)
 
 
 def run(binary):
@@ -77,12 +88,19 @@ def run(binary):
             b = Client(s.port)
             auth(b, 'bob')
             cmd(b, 'BOARD 4', b'BOARD 4')
-            for group in [33, 100]:
-                cmd(a, f'GROUP 2 {group}', b'RIGHTS 2 LEVEL 4')
+            for group, groups in [(33, '1,32,33'), (100, '1,32,33,100')]:
+                expected = f'RIGHTS 2 LEVEL 4 GROUPS {groups} STATUS active'.encode()
+                check_rights(a, f'GROUP 2 {group}', expected)
+                stored_size = users.stat().st_size
+                check_rights(a, f'GROUP 2 {group}', expected)
+                assert users.stat().st_size == stored_size
+                check_rights(a, 'RIGHTS 2', expected)
             cmd(a, 'LEVEL 2 3', b'RIGHTS 2 LEVEL 3 GROUPS 1,32,33,100')
             cmd(a, 'LEVEL 2 4', b'RIGHTS 2 LEVEL 4 GROUPS 1,32,33,100')
-            for group in [33, 100]:
-                cmd(a, f'UNGROUP 2 {group}', b'RIGHTS 2 LEVEL 4')
+            for group, groups in [(33, '1,32,100'), (100, '1,32')]:
+                expected = f'RIGHTS 2 LEVEL 4 GROUPS {groups} STATUS active'.encode()
+                check_rights(a, f'UNGROUP 2 {group}', expected)
+                check_rights(a, 'RIGHTS 2', expected)
             b.close()
             b = Client(s.port)
             auth(b, 'bob')
@@ -143,7 +161,9 @@ def run(binary):
                 cmd(member, 'APPROVE 3', b'ERR admin required')
             finally:
                 member.close()
-            cmd(a, 'APPROVE 3', b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active')
+            expected = b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active'
+            check_rights(a, 'APPROVE 3', expected)
+            check_rights(a, 'RIGHTS 3', expected)
             c.close()
             c = Client(s.port)
             auth(c, 'charlie')
@@ -291,7 +311,7 @@ def run(binary):
             )
             assert result.returncode != 0, invalid
         print(
-            'PASS: levels 0..5, groups 1..32, combined and ancestor ACLs, read/write distinction, revocation, persistence, approval and closed registration, disabled features and malformed storage/config rejection'
+            'PASS: levels 0..5, groups 1/32/33/100, rights readback and no-op, combined and ancestor ACLs, read/write distinction, revocation, persistence, approval and closed registration, disabled features and malformed storage/config rejection'
         )
 
 
