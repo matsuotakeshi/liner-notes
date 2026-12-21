@@ -28,4 +28,7 @@ Windows UCRT GCCのC11警告エラー指定で会員Coreの66項目が成功。
 関連37翻訳単位のコンパイル・部分リンク、境界17件、日英カタログと関連Coreの試験を実施。
 WindowsにないPOSIX宣言はツリー外で補った。品質検査で新規指摘なし。
 `tests/test_rights.py` はグループ33・100を含む変更直後の応答と再照会の一致、
-重複指定時のファイルサイズ、承認直後の応答を検証する。実行結果は #355 のCIで確認する。
+重複指定時のファイルサイズ、承認直後の応答を検証する。`5c394f8e` のHosted CI全11件が成功した。
+[FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/50744134532/job/156586021085)
+と [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/50744134122/job/156585981800)
+で実際に接続した権限試験、委任範囲の検査、再起動前後の本人照会が成功した。

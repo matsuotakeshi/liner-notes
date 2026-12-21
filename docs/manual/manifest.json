@@ -758,6 +758,9 @@
         "src/board_policy_repository.h",
         "src/board_management.c",
         "src/board_management.h",
+        "src/board_member.c",
+        "src/board_vault.c",
+        "tests/test_board_vault.c",
         "src/board_moves.c",
         "src/board_moves.h",
         "src/board_access.c",
@@ -793,6 +796,12 @@
         "src/vault_query_core.h",
         "src/vault_query_core.c",
         "src/vault_bridge.c",
+        "src/board_vault.c",
+        "src/board_vault.h",
+        "src/vault_worker.c",
+        "src/vault_worker.h",
+        "tests/test_board_vault.c",
+        "tests/test_vault_queue.c",
         "src/vault_management_core.h",
         "src/vault_management_core.c"
       ]
