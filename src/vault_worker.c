@@ -14,8 +14,9 @@ static WorkerThread worker = WORKER_THREAD_INITIALIZER;
  * ticket ordering, revocation checks and the same worker. */
 #define ORDINARY_JOBS 16
 #define JOBS (ORDINARY_JOBS + ZMODEM_MAX)
+typedef enum { JOB_FREE, JOB_PENDING, JOB_RUNNING, JOB_READY } JobState;
 typedef struct {
-    int state;
+    JobState state;
     uint64_t ticket;
     BoardRequest request;
     BoardResult result;
@@ -29,18 +30,21 @@ static struct {
 static uint32_t epochs[(MEMBER_MAX + 1)];
 static uint64_t next_ticket;
 static int running, ending, healthy;
+
 static int valid_locked(const Job *j) {
     const BoardRequest *q = &j->request;
     return !ending && healthy && q->slot >= 0 && q->slot < CONNECTION_MAX &&
            sessions[q->slot].active && sessions[q->slot].id == q->session && q->user > 0 &&
            q->user <= MEMBER_MAX && epochs[q->user] == q->user_epoch;
 }
+
 static int guard(void *context) {
     worker_lock(&worker);
     int ok = valid_locked(context);
     worker_unlock(&worker);
     return ok;
 }
+
 static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *p) {
     Job *j = context;
     if (user != j->request.user || epoch != j->request.user_epoch || !guard(j))
@@ -48,65 +52,100 @@ static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *p) {
     *p = j->principal;
     return 1;
 }
+
+/* Both capacity pools share a single ticket order under the queue lock. */
+static Job *oldest_pending_locked(void) {
+    Job *oldest = NULL;
+    for (int i = 0; i < JOBS; i++) {
+        Job *candidate = &jobs[i];
+        if (candidate->state == JOB_PENDING && (!oldest || candidate->ticket < oldest->ticket)) {
+            oldest = candidate;
+        }
+    }
+    return oldest;
+}
+
+/* An empty body is meaningful for settings and resolved account commands. */
+static const char *command_argument(const BoardRequest *q) {
+    if (*q->body || q->action == VAULT_CMD_DESCRIPTION || q->action == VAULT_CMD_BOARDSET ||
+        q->action >= VAULT_CMD_OWNER) {
+        return q->body;
+    }
+    return q->title;
+}
+
+static void dispatch_request(IdentityProvider identity, const BoardRequest *q, BoardResult *r) {
+    if (q->op == 'Y') {
+        vault_bridge_execute(identity, q->user, q->user_epoch, q->action, q->number,
+                             command_argument(q), r);
+    } else if (q->op == '^') {
+        vault_bridge_binary(identity, q, r);
+    } else {
+        vault_bridge_transfer(identity, q->user, q->user_epoch, q->body,
+                              q->zcontrol ? (unsigned)q->scope : 0, r);
+    }
+}
+
+static void mark_revoked(BoardResult *r) {
+    r->revoked = 1;
+    r->feedback.failed = 1;
+    strcpy(r->text, "ERR session revoked\r\n");
+}
+
+/* The running slot belongs to this consumer until publication. Do not hold
+ * the queue lock across bridge calls, including the identity checks. */
+static void process_job(Job *j) {
+    BoardRequest *q = &j->request;
+    BoardResult *r = &j->result;
+    memset(r, 0, sizeof(*r));
+    r->structured = q->structured;
+    r->sigop = -1;
+    r->session = q->session;
+    r->slot = q->slot;
+    r->zcontrol = q->zcontrol;
+
+    IdentityProvider identity = {j, resolve};
+    vault_bridge_guard(guard, j);
+    if (!guard(j)) {
+        mark_revoked(r);
+    } else {
+        dispatch_request(identity, q, r);
+    }
+    vault_bridge_guard(NULL, NULL);
+    if (q->op == 'Y' && (q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_UNLOCK)) {
+        OPENSSL_cleanse(q->body, sizeof(q->body));
+    }
+    if (!guard(j)) {
+        memset(&r->feedback, 0, sizeof(r->feedback));
+        memset(&r->content, 0, sizeof(r->content));
+        memset(&r->page, 0, sizeof(r->page));
+        OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));
+        r->binary_size = 0;
+        mark_revoked(r);
+    }
+}
+
 static void run_queue(void) {
     worker_lock(&worker);
     for (;;) {
-        int index = -1;
-        for (int i = 0; i < JOBS; i++)
-            if (jobs[i].state == 1 && (index < 0 || jobs[i].ticket < jobs[index].ticket))
-                index = i;
-        if (index < 0) {
-            if (ending)
+        Job *j = oldest_pending_locked();
+        if (!j) {
+            if (ending) {
                 break;
+            }
             worker_wait(&worker);
             continue;
         }
-        Job *j = &jobs[index];
-        j->state = 2;
+        j->state = JOB_RUNNING;
         worker_unlock(&worker);
-        BoardRequest *q = &j->request;
-        BoardResult *r = &j->result;
-        memset(r, 0, sizeof(*r));
-        r->structured = q->structured;
-        r->sigop = -1;
-        r->session = q->session;
-        r->slot = q->slot;
-        r->zcontrol = q->zcontrol;
-        IdentityProvider identity = {j, resolve};
-        vault_bridge_guard(guard, j);
-        if (!guard(j)) {
-            r->revoked = 1;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-        } else if (q->op == 'Y')
-            vault_bridge_execute(identity, q->user, q->user_epoch, q->action, q->number,
-                                 (*q->body || q->action == VAULT_CMD_DESCRIPTION ||
-                                  q->action == VAULT_CMD_BOARDSET || q->action >= VAULT_CMD_OWNER)
-                                     ? q->body
-                                     : q->title,
-                                 r);
-        else if (q->op == '^')
-            vault_bridge_binary(identity, q, r);
-        else
-            vault_bridge_transfer(identity, q->user, q->user_epoch, q->body,
-                                  q->zcontrol ? (unsigned)q->scope : 0, r);
-        vault_bridge_guard(NULL, NULL);
-        if (q->op == 'Y' && (q->action == VAULT_CMD_PASSWORD || q->action == VAULT_CMD_UNLOCK))
-            OPENSSL_cleanse(q->body, sizeof(q->body));
-        if (!guard(j)) {
-            memset(&r->feedback, 0, sizeof(r->feedback));
-            memset(&r->content, 0, sizeof(r->content));
-            memset(&r->page, 0, sizeof(r->page));
-            OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));
-            r->binary_size = 0;
-            r->revoked = 1;
-            (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
-        }
+        process_job(j);
         worker_lock(&worker);
-        j->state = 3;
+        j->state = JOB_READY;
         board_completion_notify();
     }
     worker_unlock(&worker);
 }
+
 int vault_worker_start(void) {
     memset(jobs, 0, sizeof(jobs));
     memset(sessions, 0, sizeof(sessions));
@@ -120,6 +159,7 @@ int vault_worker_start(void) {
     running = 1;
     return 1;
 }
+
 void vault_worker_session(int slot, unsigned long id, int active) {
     if (!running || slot < 0 || slot >= CONNECTION_MAX)
         return;
@@ -130,6 +170,7 @@ void vault_worker_session(int slot, unsigned long id, int active) {
     }
     worker_unlock(&worker);
 }
+
 void vault_worker_account(uint32_t user, uint32_t epoch) {
     if (!running || !user || user > MEMBER_MAX)
         return;
@@ -138,6 +179,7 @@ void vault_worker_account(uint32_t user, uint32_t epoch) {
         epochs[user] = epoch;
     worker_unlock(&worker);
 }
+
 void vault_worker_health(int ok) {
     if (running) {
         worker_lock(&worker);
@@ -145,6 +187,7 @@ void vault_worker_health(int ok) {
         worker_unlock(&worker);
     }
 }
+
 int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body) {
     if (!running || !q->user || q->user > MEMBER_MAX)
         return 0;
@@ -161,7 +204,7 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
     const int first = q->zcontrol ? ORDINARY_JOBS : 0;
     const int limit = q->zcontrol ? JOBS : ORDINARY_JOBS;
     for (int i = first; i < limit; i++)
-        if (!jobs[i].state) {
+        if (jobs[i].state == JOB_FREE) {
             Job *j = &jobs[i];
             j->request = *q;
             if (target_body) {
@@ -173,7 +216,7 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
                 return 0;
             }
             j->ticket = next_ticket++;
-            j->state = 1;
+            j->state = JOB_PENDING;
             worker_wake(&worker);
             worker_unlock(&worker);
             return 1;
@@ -181,12 +224,13 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
     worker_unlock(&worker);
     return 0;
 }
+
 int vault_worker_poll(BoardResult *r) {
     if (!running)
         return 0;
     worker_lock(&worker);
     for (int i = 0; i < JOBS; i++)
-        if (jobs[i].state == 3) {
+        if (jobs[i].state == JOB_READY) {
             *r = jobs[i].result;
             OPENSSL_cleanse(&jobs[i], sizeof(jobs[i]));
             worker_unlock(&worker);
@@ -195,6 +239,7 @@ int vault_worker_poll(BoardResult *r) {
     worker_unlock(&worker);
     return 0;
 }
+
 void vault_worker_stop(void) {
     if (!running)
         return;
