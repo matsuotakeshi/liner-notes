@@ -1,6 +1,7 @@
 /* Verify result priority without a live connection or worker. */
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_wani_bbs.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +223,32 @@ static void ktbbs_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+static void wani_route_test(Session *s) {
+    memset(s, 0, sizeof(*s));
+    const SessionUiAdapter *ui = session_ui_wani_bbs();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.active = 1;
+    s->core.user = 3;
+    WaniUi *u = s->ui_binding.state;
+    u->common.screen = MAIL_SCREEN;
+    wani_line(s, (char[]){"passwd"});
+    assert(wani_secret(s) && !wani_ready(s));
+    char answer[] = "topic -w";
+    wani_line(s, answer);
+    assert(!answer[0] && !strcmp(u->old_password, "topic -w"));
+    assert(u->password_step == 2 && !u->topic_step);
+    wani_line(s, (char[]){"/CANCEL"});
+    assert(wani_ready(s) && !u->old_password[0] && u->common.screen == MAIL_SCREEN);
+    wani_line(s, (char[]){"topic -w"});
+    assert(!wani_ready(s) && !wani_secret(s) && u->topic_step == 1);
+    u->topic_step = 0;
+    wani_line(s, (char[]){"topic -d"});
+    assert(!wani_ready(s) && !wani_secret(s) && u->topic_step == 2);
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -243,6 +270,7 @@ void session_results_test(void) {
     mmm_results_test(s, r, session_ui_mmm());
     mmm_results_test(s, r, session_ui_mash());
     ktbbs_route_test(s);
+    wani_route_test(s);
     free(r);
     free(s);
 }
