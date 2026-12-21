@@ -4,6 +4,7 @@
 #include "session_net_cock.h"
 #include "session_vs.h"
 #include "session_wani_bbs.h"
+#include "session_wwiv.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -355,6 +356,50 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     free(s->ui_binding.state);
 }
 
+static void wwiv_input_test(Session *s, OperationResult *r) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    const SessionUiAdapter *ui = session_ui_wwiv();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.user = 3;
+    WwivUi *u = s->ui_binding.state;
+    u->quiet = 1;
+    wwiv_line(s, (char[]){"S"});
+    assert(u->question == WWIV_SEARCH && u->common.screen == INDEX_SCREEN);
+    wwiv_line(s, (char[]){"Q"});
+    assert(u->question == WWIV_NO_QUESTION && u->common.screen == MAIN_SCREEN);
+
+    u->common.screen = TERM_SCREEN;
+    wwiv_line(s, (char[]){"PAGER ON"});
+    assert(u->common.pager && u->quiet);
+    wwiv_line(s, (char[]){"PAGER OFF extra"});
+    assert(u->common.pager);
+    wwiv_line(s, (char[]){"PAGER OFF"});
+    assert(!u->common.pager && u->quiet);
+    u->common.screen = MAIL_SCREEN;
+    u->question = WWIV_RECIPIENT;
+    wwiv_line(s, (char[]){"/CANCEL"});
+    assert(u->question == WWIV_NO_QUESTION && u->common.screen == MAIL_SCREEN);
+    u->question = WWIV_DELETE_MAIL;
+    wwiv_line(s, (char[]){"Y extra"});
+    assert(u->question == WWIV_NO_QUESTION && u->common.screen == MAIL_SCREEN);
+    assert(!s->core.pending);
+
+    u->scan = WWIV_SCAN_BOARD;
+    u->common.screen = NEW_SCREEN;
+    u->scan_selected = u->disconnect_after = u->all_pending = 1;
+    SessionResultView failed = {.status = SESSION_RESULT_FAILED};
+    wwiv_result(s, JOB_TRANSFER, r, failed);
+    assert(!u->disconnect_after && u->all_pending && u->scan == WWIV_SCAN_BOARD);
+    wwiv_result(s, JOB_BOARD, r, failed);
+    assert(!u->all_pending && u->scan_selected && u->scan == WWIV_SCAN_BOARD);
+    wwiv_result(s, JOB_WWIV_SETTING, r, failed);
+    assert(!u->scan_selected && u->scan == WWIV_IDLE && u->common.screen == MAIN_SCREEN);
+    free(s->ui_binding.state);
+}
+
 static void vs_reading_test(Session *s, OperationResult *r) {
     VsUi *u = s->ui_binding.state;
     u->common.screen = OPEN_SCREEN;
@@ -476,6 +521,7 @@ void session_results_test(void) {
     ktbbs_route_test(s);
     wani_route_test(s);
     net_cock_input_test(s, r);
+    wwiv_input_test(s, r);
     vs_route_test(s, r);
     free(r);
     free(s);
