@@ -237,7 +237,10 @@ static MemberOutcome finish_rights_change(int saved, uint32_t target, MemberChan
     return MEMBER_CORE_OK;
 }
 
-MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, MemberChange *out) {
+/* Only approval and level changes require this sequence. Group changes also
+ * support scoped delegation, and legacy queries have their own error order. */
+static MemberOutcome prepare_admin_rights_change(const MemberActor *actor, uint32_t target,
+                                                 MemberChange *out) {
     if (!out) {
         return MEMBER_CORE_INVALID;
     }
@@ -246,8 +249,13 @@ MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, Mem
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (!members_active(target)) {
-        return MEMBER_CORE_NOT_FOUND;
+    return members_active(target) ? MEMBER_CORE_OK : MEMBER_CORE_NOT_FOUND;
+}
+
+MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, MemberChange *out) {
+    MemberOutcome result = prepare_admin_rights_change(actor, target, out);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     int saved = members_approve(target, actor->user);
     return finish_rights_change(saved, target, out);
@@ -292,16 +300,9 @@ MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, Memb
 
 MemberOutcome member_core_level(const MemberActor *actor, uint32_t target, unsigned level,
                                 MemberChange *out) {
-    if (!out) {
-        return MEMBER_CORE_INVALID;
-    }
-    memset(out, 0, sizeof(*out));
-    MemberOutcome result = member_require_admin(actor);
+    MemberOutcome result = prepare_admin_rights_change(actor, target, out);
     if (result != MEMBER_CORE_OK) {
         return result;
-    }
-    if (!members_active(target)) {
-        return MEMBER_CORE_NOT_FOUND;
     }
     if (level > LEVEL_LIMIT) {
         return MEMBER_CORE_RIGHTS_INVALID;
