@@ -512,7 +512,7 @@ static int append(unsigned char *row) {
     sequence++;
     return 1;
 }
-static int encode_attachments(unsigned char *row, const MailAttachments *a, const char *body,
+static int encode_attachments(unsigned char *row, const MailAttachments *a, size_t body_size,
                               char kind) {
     row[0] = (unsigned char)kind;
     if (!a || !a->count)
@@ -526,10 +526,47 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, cons
     for (unsigned i = 0; i < a->count; i++) {
         if (!valid_attachment(a, i, a->ids[i]))
             return 0;
-        put32(row + 124 + strlen(body) + 4 * i, a->ids[i]);
+        put32(row + 124 + body_size + 4 * i, a->ids[i]);
     }
     return 1;
 }
+static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent,
+                          const char *title, const char *body, const MailAttachments *attachments,
+                          int consume_draft) {
+    const MailMessage *old = parent ? mailbox_get(parent, from) : NULL;
+    if (parent && (!old || old->recipient != from || old->sender != to))
+        return 0;
+    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
+    size_t title_size = strlen(title), body_size = strlen(body);
+    if (!encode_attachments(row, attachments, body_size, kind))
+        return 0;
+    row[1] = consume_draft ? 1 : 0;
+    put32(row + 8, kind == 'W' ? sequence + 1 : count + 1);
+    put32(row + 12, from);
+    put32(row + 16, from);
+    put32(row + 20, to);
+    put32(row + 24, parent);
+    put32(row + 28, (uint32_t)title_size);
+    put32(row + 32, (uint32_t)body_size);
+    if (kind != 'W') {
+        time_t now = time(NULL);
+        uint64_t stamp = now > 0 ? (uint64_t)now : 0;
+        put32(row + 36, (uint32_t)stamp);
+        put32(row + 40, (uint32_t)(stamp >> 32));
+    }
+    memcpy(row + 44, title, title_size);
+    memcpy(row + 124, body, body_size);
+    return append(row);
+}
+
+static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
+    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
+    row[0] = kind;
+    put32(row + 8, id);
+    put32(row + 12, user);
+    return append(row);
+}
+
 int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title, const char *body,
                  const MailAttachments *attachments, uint32_t revision, uint32_t *id) {
     if (revision && (!mailbox_draft(from) || (*draft_at(from)).id != revision))
@@ -539,27 +576,7 @@ int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title,
         (!from && (parent || (attachments && attachments->count) || revision)) ||
         !members_name(to) || !text_ok(title, 0) || !text_ok(body, 1))
         return 0;
-    const MailMessage *old = parent ? mailbox_get(parent, from) : NULL;
-    if (parent && (!old || old->recipient != from || old->sender != to))
-        return 0;
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    if (!encode_attachments(row, attachments, body, from ? 'S' : 'G'))
-        return 0;
-    row[1] = revision ? 1 : 0;
-    put32(row + 8, count + 1);
-    put32(row + 12, from);
-    put32(row + 16, from);
-    put32(row + 20, to);
-    put32(row + 24, parent);
-    put32(row + 28, (uint32_t)strlen(title));
-    put32(row + 32, (uint32_t)strlen(body));
-    time_t now = time(NULL);
-    uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-    put32(row + 36, (uint32_t)stamp);
-    put32(row + 40, (uint32_t)(stamp >> 32));
-    memcpy(row + 44, title, strlen(title));
-    memcpy(row + 124, body, strlen(body));
-    if (!append(row))
+    if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments, revision != 0))
         return 0;
     *id = count;
     return 1;
@@ -570,20 +587,12 @@ int mailbox_mark(uint32_t id, uint32_t user) {
         return 0;
     if (m->recipient != user || m->read)
         return 1;
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    row[0] = 'R';
-    put32(row + 8, id);
-    put32(row + 12, user);
-    return append(row);
+    return append_change('R', id, user);
 }
 int mailbox_remove(uint32_t id, uint32_t user) {
     if (!mailbox_get(id, user))
         return 0;
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    row[0] = 'D';
-    put32(row + 8, id);
-    put32(row + 12, user);
-    return append(row);
+    return append_change('D', id, user);
 }
 
 int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *title,
@@ -592,22 +601,7 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
     if (!user || user > MEMBER_MAX || !members_name(user) || !members_name(to) ||
         (*draft_at(user)).id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1)))
         return 0;
-    const MailMessage *old = parent ? mailbox_get(parent, user) : NULL;
-    if (parent && (!old || old->recipient != user || old->sender != to))
-        return 0;
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    if (!encode_attachments(row, attachments, body, 'W'))
-        return 0;
-    put32(row + 8, sequence + 1);
-    put32(row + 12, user);
-    put32(row + 16, user);
-    put32(row + 20, to);
-    put32(row + 24, parent);
-    put32(row + 28, (uint32_t)strlen(title));
-    put32(row + 32, (uint32_t)strlen(body));
-    memcpy(row + 44, title, strlen(title));
-    memcpy(row + 124, body, strlen(body));
-    if (!append(row))
+    if (!append_message('W', user, to, parent, title, body, attachments, 0))
         return 0;
     *revision = (*draft_at(user)).id;
     return 1;
@@ -616,9 +610,5 @@ int mailbox_delete_draft(uint32_t user, uint32_t expected) {
     const MailMessage *d = mailbox_draft(user);
     if (!d || d->id != expected)
         return 0;
-    unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
-    row[0] = 'C';
-    put32(row + 8, expected);
-    put32(row + 12, user);
-    return append(row);
+    return append_change('C', expected, user);
 }
