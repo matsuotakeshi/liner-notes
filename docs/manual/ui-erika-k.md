@@ -39,7 +39,7 @@
 
 ## 回線・電報
 
-`C` を開き、表示された接続番号を入力して宛先を選びます。電文入力で空行を入れると中止できます。`S ON` / `S OFF` は受信設定、`A` / `B` はベル設定です。`P ひとこと` はその接続の一行プロフィール、Enterは回線一覧の再表示です。`X` → `0` で共通チャットに入り、`..` で電報画面へ戻ります。宛先が操作中・受信拒否・切断の場合はその旨を表示します。
+`C` を開き、表示された接続番号を入力して宛先を選びます。電報画面では `9` も宛先の番号です。電文入力で空行を入れると宛先の選択を取り消し、電報画面に戻ります。`S ON` / `S OFF` は受信設定、`A` / `B` はベル設定です。`P ひとこと` はその接続の一行プロフィール、Enterは回線一覧の再表示です。`X` → `0` で共通チャットに入り、`..` で電報画面へ戻ります。宛先が操作中・受信拒否・切断の場合はその旨を表示します。
 
 ![CALLの電報メニューと回線一覧の端末出力（日本語）](../assets/ui-erika-k-call-ja.png)
 
@@ -56,7 +56,7 @@ JUNK、全員宛電報、追加チャットルーム、旧ASETマクロ、BXS・
 
 ## English quick guide
 
-Choose `UI erika-k` if the site allows it. Use `BM` to select a board, `SUB` for its children, `BX` for a thread index, and `BR ID [FROM]` to read the base and appendices. Use `APPEND` to reply. `T` lists unread threads in the current board, while `A` runs the personal tour. At a stop prompt, press Enter to continue or `Q` to stop. Your bell, menu and ANSI settings here are independent of the WWIV menu settings. In `CALL`, choose a listed line to send a telegram, `S ON|OFF` to change receipt settings, and `X` then `0` for chat. Enter `..` to leave chat. `MAIL`, `FM`, `MODE`, and `LN` open the other services.
+Choose `UI erika-k` if the site allows it. Use `BM` to select a board, `SUB` for its children, `BX` for a thread index, and `BR ID [FROM]` to read the base and appendices. Use `APPEND` to reply. `T` lists unread threads in the current board, while `A` runs the personal tour. At a stop prompt, press Enter to continue or `Q` to stop. Your bell, menu and ANSI settings here are independent of the WWIV menu settings. In `CALL`, choose a listed line to send a telegram, `S ON|OFF` to change receipt settings, and `X` then `0` for chat. In the telegram menu, `9` selects line 9. Leave the message blank to cancel. Enter `..` to leave chat. `MAIL`, `FM`, `MODE`, and `LN` open the other services.
 
 ![Erika-K style main menu in English](../assets/ui-erika-k-main-en.png)
 
