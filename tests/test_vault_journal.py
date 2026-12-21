@@ -125,6 +125,32 @@ def files(binary, folder):
         audit(binary, folder, records)
 
 
+def record_fields(binary, folder):
+    # Recompute the checksum so malformed fields exercise canonical replay.
+    def changed(row, offset, data):
+        payload = bytearray(row[:608])
+        payload[offset : offset + len(data)] = data
+        return seal(payload)
+
+    add = entry('a')
+    for offset, length in ((52, 101), (56, 241), (524, 80), (528, 49)):
+        audit(binary, folder, [changed(add, offset, struct.pack('<I', length))])
+    for offset in (61, 189, 445, 533):
+        audit(binary, folder, [changed(add, offset, b'\0')])
+    audit(binary, folder, [changed(add, 607, b'x')])
+    audit(binary, folder, [changed(entry('A'), 532, b'x')])
+    edit = event('E', b'x' * 240, actor=b'a' * 79)
+    audit(binary, folder, [add, edit], 'AE')
+    for invalid in (
+        changed(edit, 16, struct.pack('<I', 80)),
+        changed(edit, 20, struct.pack('<I', 241)),
+        changed(edit, 25, b'\0'),
+        changed(edit, 105, b'\0'),
+        edit[:-1] + bytes([edit[-1] ^ 1]),
+    ):
+        audit(binary, folder, [add, invalid])
+
+
 def snapshot(binary, folder):
     def saved(tag, value=b'', number=1):
         return event(tag, value, number=number, actor=b'snapshot', at=0)
@@ -197,5 +223,6 @@ if __name__ == '__main__':
         tool = Path(sys.argv[1]).resolve()
         policies(tool, Path(root))
         files(tool, Path(root))
+        record_fields(tool, Path(root))
         snapshot(tool, Path(root))
     print('PASS: vault journal metadata, multipart guides, legacy files, uploads and audit history')
