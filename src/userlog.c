@@ -353,8 +353,9 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
 static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t target, uint64_t at,
                         const char *text) {
     size_t n = strlen(text);
-    if (n > DJ_TEXT || next->sequence == UINT32_MAX)
+    if (n > DJ_TEXT || next->sequence == UINT32_MAX) {
         return 0;
+    }
     return dj_snapshot(next->fd, kind, ++next->sequence, actor, target, at, text, n);
 }
 /* Keep complete connections, including every live one. Remove the kept

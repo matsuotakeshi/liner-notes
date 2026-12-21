@@ -127,15 +127,17 @@ int download_repository_append(const DownloadReceipt *r) {
     Receipt staged;
     DurableRow row = {0};
     encode_receipt(&row, r);
-    if (!prepare_receipt(&row, &staged) || !dj_append(&journal, &row))
+    if (!prepare_receipt(&row, &staged) || !dj_append(&journal, &row)) {
         return 0;
+    }
     publish_receipt(staged, row.time);
     return 1;
 }
 static int download_snapshot(Durable *d, const DurableRow *r) {
     size_t n = strlen(r->text);
-    if (n > DJ_TEXT)
+    if (n > DJ_TEXT) {
         return 0;
+    }
     return dj_snapshot(d->fd, r->kind, ++d->sequence, r->actor, r->target, r->time, r->text, n);
 }
 typedef struct {
@@ -151,10 +153,12 @@ static int select_receipts(Vault *v, Retention *plan) {
     for (size_t i = count; i > 0; i--) {
         uint32_t file = receipts[i - 1].file;
         unsigned board, limit;
-        if (!vault_log_policy(v, file, &board, &limit))
+        if (!vault_log_policy(v, file, &board, &limit)) {
             return 0;
-        if (limit && counts[board] >= limit)
+        }
+        if (limit && counts[board] >= limit) {
             continue;
+        }
         plan->keep[i - 1] = 1;
         counts[board]++;
         plan->kept++;
@@ -167,23 +171,27 @@ static int select_receipts(Vault *v, Retention *plan) {
  * Write the selected receipts in their original order with original times. */
 static int write_retention(Durable *next, const Retention *plan) {
     for (uint32_t id = 1; id < total_capacity; id++) {
-        if (totals[id] <= plan->per_file[id])
+        if (totals[id] <= plan->per_file[id]) {
             continue;
+        }
         DurableRow row = {0};
         row.kind = 'S';
         row.target = id;
         snprintf(row.text, sizeof(row.text), "%" PRIu64, totals[id] - plan->per_file[id]);
-        if (!download_snapshot(next, &row))
+        if (!download_snapshot(next, &row)) {
             return 0;
+        }
     }
     for (size_t i = 0; i < count; i++) {
-        if (!plan->keep[i])
+        if (!plan->keep[i]) {
             continue;
+        }
         DurableRow row = {0};
         encode_receipt(&row, &receipts[i]);
         row.time = receipts[i].at;
-        if (!download_snapshot(next, &row))
+        if (!download_snapshot(next, &row)) {
             return 0;
+        }
     }
     return DJ_SYNC(next->fd) == 0;
 }
@@ -227,8 +235,9 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
     }
     size_t n = 0;
     for (size_t i = 0; i < count; i++) {
-        if (plan->keep[i])
+        if (plan->keep[i]) {
             receipts[n++] = receipts[i];
+        }
     }
     count = n;
     return 1;
@@ -238,10 +247,12 @@ static int publish_retention(Durable next, const char *temp, const Retention *pl
 static int replace_receipts(const Retention *plan) {
     unsigned char random[8];
     char suffix[17], temp[4160];
-    if (RAND_bytes(random, 8) != 1)
+    if (RAND_bytes(random, 8) != 1) {
         return 0;
-    for (unsigned i = 0; i < 8; i++)
+    }
+    for (unsigned i = 0; i < 8; i++) {
         snprintf(suffix + i * 2, 3, "%02x", random[i]);
+    }
     snprintf(temp, sizeof(temp), "%s.retaining-%s", journal_path, suffix);
     Durable next = {-1, 0, 0};
     if (!dj_open(&next, temp, "LNDOWN01", NULL, NULL) || !write_retention(&next, plan)) {
@@ -253,14 +264,16 @@ static int replace_receipts(const Retention *plan) {
 }
 
 int downloads_prune(Vault *v) {
-    if (!count)
+    if (!count) {
         return 1;
+    }
     Retention plan = {0};
     plan.keep = calloc(count, 1);
     plan.per_file = calloc(total_capacity, sizeof(*plan.per_file));
     int ok = plan.keep && plan.per_file && select_receipts(v, &plan);
-    if (ok && plan.kept != count)
+    if (ok && plan.kept != count) {
         ok = replace_receipts(&plan);
+    }
     free(plan.keep);
     free(plan.per_file);
     return ok;

@@ -72,19 +72,22 @@ static inline void dj_close(Durable *j) {
 #ifndef _WIN32
 static inline int dj_sync_parent(const char *path) {
     char directory[4096];
-    if (strlen(path) >= sizeof(directory))
+    if (strlen(path) >= sizeof(directory)) {
         return 0;
+    }
     strcpy(directory, path);
     char *slash = strrchr(directory, '/');
-    if (!slash)
+    if (!slash) {
         strcpy(directory, ".");
-    else if (slash == directory)
+    } else if (slash == directory) {
         slash[1] = 0;
-    else
+    } else {
         *slash = 0;
+    }
     int dir = open(directory, O_RDONLY);
-    if (dir < 0)
+    if (dir < 0) {
         return 0;
+    }
     int error = storage_sync(dir);
     storage_close(dir);
     return !error;
@@ -95,24 +98,29 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
     j->fd = DJ_OPEN(path);
     j->sequence = 0;
     j->broken = 0;
-    if (j->fd < 0)
+    if (j->fd < 0) {
         return 0;
+    }
 #ifdef _WIN32
     OVERLAPPED ov = {0};
     if (!LockFileEx((HANDLE)_get_osfhandle(j->fd),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov))
+                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
         goto fail;
+    }
 #else
     struct stat st;
-    if (storage_fstat(j->fd, &st) || !S_ISREG(st.st_mode))
+    if (storage_fstat(j->fd, &st) || !S_ISREG(st.st_mode)) {
         goto fail;
+    }
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
-    if (storage_lock(j->fd, &lock))
+    if (storage_lock(j->fd, &lock)) {
         goto fail;
-    if (!dj_sync_parent(path))
+    }
+    if (!dj_sync_parent(path)) {
         goto fail;
+    }
 #endif
     unsigned char row[DJ_ROW] = {0};
     int n = dj_io(j->fd, row, 8, 0);
@@ -149,11 +157,11 @@ fail:
 }
 /* Appends and retained records have the same on-disk layout. Only the caller
  * chooses the sequence and whether to preserve or generate the timestamp. */
-static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t sequence,
-                            uint32_t actor, uint32_t target, uint64_t at, const char *text,
-                            size_t n) {
-    if (n > DJ_TEXT)
+static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t sequence, uint32_t actor,
+                            uint32_t target, uint64_t at, const char *text, size_t n) {
+    if (n > DJ_TEXT) {
         return 0;
+    }
     memset(row, 0, DJ_ROW);
     row[0] = (unsigned char)kind;
     dj_put(row + 4, sequence);
@@ -166,23 +174,25 @@ static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t seque
     dj_put(row + DJ_ROW - 4, dj_sum(row));
     return 1;
 }
-static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t actor,
-                              uint32_t target, uint64_t at, const char *text, size_t n) {
+static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t actor, uint32_t target,
+                              uint64_t at, const char *text, size_t n) {
     unsigned char row[DJ_ROW];
     return dj_encode(row, kind, sequence, actor, target, at, text, n) &&
            dj_io(fd, row, DJ_ROW, 1) == DJ_ROW;
 }
 static inline int dj_append(Durable *j, DurableRow *item) {
     size_t n = strlen(item->text);
-    if (j->fd < 0 || j->broken || j->sequence == UINT32_MAX || n > DJ_TEXT)
+    if (j->fd < 0 || j->broken || j->sequence == UINT32_MAX || n > DJ_TEXT) {
         return 0;
+    }
     unsigned char row[DJ_ROW];
     item->sequence = j->sequence + 1;
     time_t now = time(NULL);
     item->time = now > 0 ? (uint64_t)now : 0;
     if (!dj_encode(row, item->kind, item->sequence, item->actor, item->target, item->time,
-                   item->text, n))
+                   item->text, n)) {
         return 0;
+    }
     if (DJ_SEEK(j->fd, 0, SEEK_END) < 0 || dj_io(j->fd, row, sizeof(row), 1) != DJ_ROW ||
         DJ_SYNC(j->fd)) {
         j->broken = 1;
