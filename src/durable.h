@@ -45,11 +45,14 @@ static inline void dj_put(unsigned char *p, uint32_t v) {
     for (int i = 0; i < 4; i++)
         p[i] = (unsigned char)(v >> (8 * i));
 }
-static inline uint32_t dj_sum(const unsigned char *p) {
+static inline uint32_t dj_checksum(const unsigned char *p, size_t bytes) {
     uint32_t h = 2166136261u;
-    for (int i = 0; i < DJ_ROW - 4; i++)
+    for (size_t i = 0; i < bytes; i++)
         h = (h ^ p[i]) * 16777619u;
     return h;
+}
+static inline uint32_t dj_sum(const unsigned char *p) {
+    return dj_checksum(p, DJ_ROW - 4);
 }
 static inline int dj_io(int fd, unsigned char *p, size_t n, int writing) {
     size_t done = 0;
@@ -93,6 +96,37 @@ static inline int dj_sync_parent(const char *path) {
     return !error;
 }
 #endif
+/* Caller owns the newly opened descriptor, including on failure. Preserve each
+ * store's open policy. Successful preparation leaves the cursor at row one. */
+static inline int dj_prepare(int fd, const char *path, const char magic[8]) {
+#ifdef _WIN32
+    (void)path;
+    OVERLAPPED ov = {0};
+    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                    0, 1, 0, &ov)) {
+        return 0;
+    }
+#else
+    struct flock lock = {0};
+    lock.l_type = F_WRLCK;
+    lock.l_whence = SEEK_SET;
+    if (storage_lock(fd, &lock) || !dj_sync_parent(path)) {
+        return 0;
+    }
+#endif
+    unsigned char header[8];
+    int n = dj_io(fd, header, sizeof(header), 0);
+    if (n != 0) {
+        return n == 8 && !memcmp(header, magic, 8);
+    }
+    memcpy(header, magic, 8);
+    return dj_io(fd, header, sizeof(header), 1) == 8 && !DJ_SYNC(fd);
+}
+/* A short write or failed sync must poison the owning journal before another append. */
+static inline int dj_append_bytes(int fd, unsigned char *row, size_t bytes) {
+    return bytes <= DJ_ROW && DJ_SEEK(fd, 0, SEEK_END) >= 0 &&
+           dj_io(fd, row, bytes, 1) == (int)bytes && !DJ_SYNC(fd);
+}
 static inline int dj_open(Durable *j, const char *path, const char magic[8],
                           int (*apply)(void *, const DurableRow *), void *ctx) {
     j->fd = DJ_OPEN(path);
@@ -101,35 +135,17 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
     if (j->fd < 0) {
         return 0;
     }
-#ifdef _WIN32
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(j->fd),
-                    LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) {
-        goto fail;
-    }
-#else
+#ifndef _WIN32
     struct stat st;
     if (storage_fstat(j->fd, &st) || !S_ISREG(st.st_mode)) {
         goto fail;
     }
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(j->fd, &lock)) {
-        goto fail;
-    }
-    if (!dj_sync_parent(path)) {
-        goto fail;
-    }
 #endif
-    unsigned char row[DJ_ROW] = {0};
-    int n = dj_io(j->fd, row, 8, 0);
-    if (!n) {
-        memcpy(row, magic, 8);
-        if (dj_io(j->fd, row, 8, 1) != 8 || DJ_SYNC(j->fd))
-            goto fail;
-    } else if (n != 8 || memcmp(row, magic, 8))
+    if (!dj_prepare(j->fd, path, magic)) {
         goto fail;
+    }
+    unsigned char row[DJ_ROW] = {0};
+    int n;
     while ((n = dj_io(j->fd, row, sizeof(row), 0)) != 0) {
         uint32_t len = dj_get(row + 24);
         if (n != DJ_ROW || row[1] || row[2] || row[3] || len > DJ_TEXT ||
@@ -193,8 +209,7 @@ static inline int dj_append(Durable *j, DurableRow *item) {
                    item->text, n)) {
         return 0;
     }
-    if (DJ_SEEK(j->fd, 0, SEEK_END) < 0 || dj_io(j->fd, row, sizeof(row), 1) != DJ_ROW ||
-        DJ_SYNC(j->fd)) {
+    if (!dj_append_bytes(j->fd, row, sizeof(row))) {
         j->broken = 1;
         return 0;
     }

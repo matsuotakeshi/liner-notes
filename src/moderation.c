@@ -5,30 +5,9 @@
 #include "store_limits.h"
 #include "members.h"
 #include "catalog.h"
-#include <stdio.h>
-#include <string.h>
-#include <stdint.h>
-#include <time.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <io.h>
-#define OPEN(p) _open(p, _O_RDWR | _O_CREAT | _O_BINARY, _S_IREAD | _S_IWRITE)
-#define READ _read
-#define WRITE _write
-#define CLOSE _close
-#define SYNC _commit
-#define SEEK _lseeki64
-#else
-#include <unistd.h>
-#define OPEN(p) storage_open(p, O_RDWR | O_CREAT, 0600)
-#define READ storage_read
-#define WRITE storage_write
-#define CLOSE storage_close
-#define SYNC storage_sync
-#define SEEK storage_seek
-#endif
+#include "durable.h"
+#include <stdlib.h>
+
 static unsigned char admins[(MEMBER_MAX + 1)], *hidden, suspended[(MEMBER_MAX + 1)];
 static size_t hidden_capacity;
 static uint32_t epochs[(MEMBER_MAX + 1)];
@@ -36,19 +15,6 @@ static int fd = -1, broken;
 static uint32_t sequence;
 static uint32_t (*article_board)(uint32_t);
 static int (*article_history)(uint32_t, uint32_t);
-static uint32_t get32(const unsigned char *p) {
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++)
-        p[i] = (unsigned char)(n >> (8 * i));
-}
-static uint32_t sum(const unsigned char *p) {
-    uint32_t h = 2166136261u;
-    for (int i = 0; i < 28; i++)
-        h = (h ^ p[i]) * 16777619u;
-    return h;
-}
 int moderation_admins(const char *path) {
     memset(admins, 0, sizeof(admins));
     if (!path)
@@ -114,33 +80,11 @@ int moderation_broken(void) {
 }
 void moderation_close(void) {
     if (fd >= 0)
-        CLOSE(fd);
+        DJ_CLOSE(fd);
     fd = -1;
     free(hidden);
     hidden = NULL;
     hidden_capacity = 0;
-}
-static int write_all(const unsigned char *p, size_t n) {
-    while (n) {
-        int k = (int)WRITE(fd, p, (unsigned)n);
-        if (k <= 0)
-            return 0;
-        p += k;
-        n -= (size_t)k;
-    }
-    return 1;
-}
-static int read_all(unsigned char *p, size_t n) {
-    size_t done = 0;
-    while (done < n) {
-        int k = (int)READ(fd, p + done, (unsigned)(n - done));
-        if (k < 0)
-            return -1;
-        if (!k)
-            break;
-        done += (size_t)k;
-    }
-    return (int)done;
 }
 int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)(uint32_t),
                     int (*was_on)(uint32_t, uint32_t)) {
@@ -159,63 +103,35 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
     memset(epochs, 0, sizeof(epochs));
     broken = 0;
     sequence = 0;
-    fd = OPEN(path);
+#ifdef _WIN32
+    fd = DJ_OPEN(path);
+#else
+    fd = storage_open(path, O_RDWR | O_CREAT, 0600);
+#endif
     if (fd < 0)
         return 0;
-#ifdef _WIN32
-    OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov))
+    if (!dj_prepare(fd, path, "RTMOD001"))
         goto fail;
-#else
-    struct flock lock = {0};
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock))
-        goto fail;
-    char dir[4096];
-    strcpy(dir, path);
-    char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else
-        strcpy(dir, ".");
-    int d = open(dir, O_RDONLY);
-    if (d < 0)
-        goto fail;
-    int e = storage_sync(d);
-    storage_close(d);
-    if (e)
-        goto fail;
-#endif
     unsigned char row[32];
-    int n = read_all(row, 8);
-    if (!n) {
-        if (!write_all((const unsigned char *)"RTMOD001", 8) || SYNC(fd))
-            goto fail;
-    } else if (n != 8 || memcmp(row, "RTMOD001", 8))
-        goto fail;
-    while ((n = read_all(row, sizeof(row))) != 0) {
+    int n;
+    while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
         if (n != 32)
             goto fail;
-        uint32_t id = get32(row + 8), actor = get32(row + 16);
-        uint64_t stamp = get32(row + 20) | ((uint64_t)get32(row + 24) << 32);
-        if (sum(row) != get32(row + 28) || sequence == UINT32_MAX ||
-            get32(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
+        uint32_t id = dj_get(row + 8), actor = dj_get(row + 16);
+        uint64_t stamp = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
+        if (dj_checksum(row, 28) != dj_get(row + 28) || sequence == UINT32_MAX ||
+            dj_get(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
             !members_name(actor) || stamp > 253402300799ULL)
             goto fail;
         if (row[0] == 'M') {
-            if (!id || id > count || !article_history(id, get32(row + 12)))
+            if (!id || id > count || !article_history(id, dj_get(row + 12)))
                 goto fail;
             hidden[id] = row[1];
         } else if (row[0] == 'K') {
-            if (!members_name(id) || get32(row + 12) || id == actor || row[1] != 1)
+            if (!members_name(id) || dj_get(row + 12) || id == actor || row[1] != 1)
                 goto fail;
         } else if (row[0] == 'S') {
-            if (!members_name(id) || get32(row + 12) != 0 || id == actor)
+            if (!members_name(id) || dj_get(row + 12) != 0 || id == actor)
                 goto fail;
             suspended[id] = row[1];
             epochs[id]++;
@@ -231,6 +147,32 @@ fail:
     moderation_close();
     return 0;
 }
+/* Validate permissions and no-ops in the caller. Publish changes only after sync. */
+static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor, int enabled) {
+    if (sequence == UINT32_MAX) {
+        broken = 1;
+        return 0;
+    }
+    unsigned char row[32] = {0};
+    row[0] = (unsigned char)kind;
+    row[1] = (unsigned char)!!enabled;
+    dj_put(row + 4, sequence + 1);
+    dj_put(row + 8, id);
+    dj_put(row + 12, board);
+    dj_put(row + 16, actor);
+    time_t clock_now = time(NULL);
+    uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
+    dj_put(row + 20, (uint32_t)stamp);
+    dj_put(row + 24, (uint32_t)(stamp >> 32));
+    dj_put(row + 28, dj_checksum(row, 28));
+    if (!dj_append_bytes(fd, row, sizeof(row))) {
+        broken = 1;
+        return 0;
+    }
+    sequence++;
+    return 1;
+}
+
 int moderation_set(uint32_t id, uint32_t board, uint32_t actor, int hide) {
     if (fd < 0 || broken || !id || id > CONTENT_ID_MAX || !catalog_manage(board, actor))
         return 0;
@@ -238,27 +180,8 @@ int moderation_set(uint32_t id, uint32_t board, uint32_t actor, int hide) {
         return 0;
     if (hidden[id] == !!hide)
         return 1;
-    if (sequence == UINT32_MAX) {
-        broken = 1;
+    if (!append_action('M', id, board, actor, hide))
         return 0;
-    }
-    unsigned char row[32] = {0};
-    row[0] = 'M';
-    row[1] = (unsigned char)!!hide;
-    put32(row + 4, sequence + 1);
-    put32(row + 8, id);
-    put32(row + 12, board);
-    put32(row + 16, actor);
-    time_t clock_now = time(NULL);
-    uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
-    put32(row + 20, (uint32_t)stamp);
-    put32(row + 24, (uint32_t)(stamp >> 32));
-    put32(row + 28, sum(row));
-    if (SEEK(fd, 0, SEEK_END) < 0 || !write_all(row, sizeof(row)) || SYNC(fd)) {
-        broken = 1;
-        return 0;
-    }
-    sequence++;
     hidden[id] = (unsigned char)!!hide;
     return 1;
 }
@@ -269,26 +192,8 @@ int moderation_suspend(uint32_t user, uint32_t actor, int suspend) {
         return 0;
     if (suspended[user] == !!suspend)
         return 1;
-    if (sequence == UINT32_MAX) {
-        broken = 1;
+    if (!append_action('S', user, 0, actor, suspend))
         return 0;
-    }
-    unsigned char row[32] = {0};
-    row[0] = 'S';
-    row[1] = (unsigned char)!!suspend;
-    put32(row + 4, sequence + 1);
-    put32(row + 8, user);
-    put32(row + 16, actor);
-    time_t clock_now = time(NULL);
-    uint64_t stamp = clock_now > 0 ? (uint64_t)clock_now : 0;
-    put32(row + 20, (uint32_t)stamp);
-    put32(row + 24, (uint32_t)(stamp >> 32));
-    put32(row + 28, sum(row));
-    if (SEEK(fd, 0, SEEK_END) < 0 || !write_all(row, sizeof(row)) || SYNC(fd)) {
-        broken = 1;
-        return 0;
-    }
-    sequence++;
     suspended[user] = (unsigned char)!!suspend;
     epochs[user]++;
     return 1;
@@ -302,16 +207,16 @@ int moderation_entry(uint32_t number, ModerationEntry *entry) {
         return 0;
     unsigned char row[32];
     int64_t offset = 8 + ((int64_t)number - 1) * 32;
-    if (SEEK(fd, offset, SEEK_SET) < 0 || read_all(row, sizeof(row)) != 32 ||
-        sum(row) != get32(row + 28) || get32(row + 4) != number || row[1] > 1 || row[2] || row[3])
+    if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != 32 ||
+        dj_checksum(row, 28) != dj_get(row + 28) || dj_get(row + 4) != number || row[1] > 1 || row[2] || row[3])
         goto fail;
     entry->sequence = number;
     entry->kind = (char)row[0];
     entry->enabled = row[1];
-    entry->target = get32(row + 8);
-    entry->board = get32(row + 12);
-    entry->actor = get32(row + 16);
-    entry->time = get32(row + 20) | ((uint64_t)get32(row + 24) << 32);
+    entry->target = dj_get(row + 8);
+    entry->board = dj_get(row + 12);
+    entry->actor = dj_get(row + 16);
+    entry->time = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
     if (!members_name(entry->actor) || entry->time > 253402300799ULL)
         goto fail;
     if (entry->kind == 'M') {
@@ -343,25 +248,5 @@ int moderation_chat_kick(uint32_t user, uint32_t actor) {
     if (fd < 0 || broken || !members_name(user) || !moderation_admin(actor) ||
         moderation_suspended(actor) || user == actor || moderation_protected(user))
         return 0;
-    if (sequence == UINT32_MAX) {
-        broken = 1;
-        return 0;
-    }
-    unsigned char row[32] = {0};
-    row[0] = 'K';
-    row[1] = 1;
-    put32(row + 4, sequence + 1);
-    put32(row + 8, user);
-    put32(row + 16, actor);
-    time_t now = time(NULL);
-    uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-    put32(row + 20, (uint32_t)stamp);
-    put32(row + 24, (uint32_t)(stamp >> 32));
-    put32(row + 28, sum(row));
-    if (SEEK(fd, 0, SEEK_END) < 0 || !write_all(row, sizeof(row)) || SYNC(fd)) {
-        broken = 1;
-        return 0;
-    }
-    sequence++;
-    return 1;
+    return append_action('K', user, 0, actor, 1);
 }
