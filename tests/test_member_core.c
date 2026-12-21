@@ -20,16 +20,28 @@ static char settings_scope[81];
 static char saved_ui[32];
 static TerminalEncoding saved_charset;
 static DisplayTheme saved_theme;
-int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+static char saved_tag[LOCALE_TAG_SIZE];
+static unsigned display_failures, display_order;
+
+enum { FAIL_UI = 1, FAIL_LANGUAGE = 2, FAIL_THEME = 4, FAIL_CHARSET = 8 };
+
+static int read_display_setting(uint32_t user, unsigned field) {
     settings_reads++;
     settings_user = user;
+    display_order = (display_order << 4) | field;
+    return settings_get_ok && !(display_failures & field);
+}
+
+int member_settings_repository_ui_get(uint32_t user, char out[32]) {
+    if (!read_display_setting(user, FAIL_UI)) {
+        return 0;
+    }
     strcpy(out, saved_ui);
-    return settings_get_ok;
+    return 1;
 }
 int member_settings_repository_language_get(uint32_t user, char out[LOCALE_TAG_SIZE]) {
-    (void)user;
-    *out = 0;
-    return 1;
+    strcpy(out, saved_tag);
+    return read_display_setting(user, FAIL_LANGUAGE);
 }
 int member_settings_repository_language_save(uint32_t user, const char *tag) {
     (void)user;
@@ -37,10 +49,9 @@ int member_settings_repository_language_save(uint32_t user, const char *tag) {
     return 1;
 }
 int member_settings_repository_charset_get(uint32_t user, TerminalEncoding *out) {
-    settings_reads++;
-    settings_user = user;
-    if (!settings_get_ok)
+    if (!read_display_setting(user, FAIL_CHARSET)) {
         return 0;
+    }
     *out = saved_charset;
     return 1;
 }
@@ -53,10 +64,9 @@ int member_settings_repository_charset_save(uint32_t user, TerminalEncoding enco
     return 1;
 }
 int member_settings_repository_theme_get(uint32_t user, DisplayTheme *out) {
-    settings_reads++;
-    settings_user = user;
-    if (!settings_get_ok)
+    if (!read_display_setting(user, FAIL_THEME)) {
         return 0;
+    }
     *out = saved_theme;
     return 1;
 }
@@ -610,6 +620,8 @@ static MemberActor reset(void) {
     settings_mode = 1;
     saved_charset = CHARSET_UNSET;
     saved_theme = DISPLAY_THEME_UNSET;
+    saved_ui[0] = saved_tag[0] = 0;
+    display_failures = display_order = 0;
     settings_reads = settings_writes = settings_kind = settings_user = 0;
     settings_stamp = 0;
     settings_now = 1000;
@@ -3215,6 +3227,30 @@ static void reading_settings_failures(void) {
     puts(
         "PASS: menu modes, dirty-output clearing, clock/store failures and no failed-save acknowledgement");
 }
+static void display_preference_reads(void) {
+    MemberActor actor = reset();
+    char ui[32], language[LOCALE_TAG_SIZE];
+    DisplayTheme theme;
+    TerminalEncoding charset;
+    assert(member_core_ui_get(&actor, ui) == MEMBER_CORE_OK && !*ui);
+    assert(member_core_language_get(&actor, language) == MEMBER_CORE_OK && !*language);
+    assert(member_core_theme_get(&actor, &theme) == MEMBER_CORE_OK && theme == DISPLAY_THEME_UNSET);
+    assert(member_core_charset_get(&actor, &charset) == MEMBER_CORE_OK && charset == CHARSET_UNSET);
+    display_order = 0;
+    strcpy(saved_ui, "bad name");
+    assert(member_core_ui_get(&actor, ui) == MEMBER_CORE_SETTINGS_STORAGE && !*ui);
+    assert(display_order == FAIL_UI);
+    display_failures = FAIL_LANGUAGE;
+    strcpy(saved_tag, "en");
+    assert(member_core_language_get(&actor, language) == MEMBER_CORE_SETTINGS_STORAGE);
+    saved_theme = DISPLAY_THEME_CONTRAST;
+    saved_charset = CHARSET_EUC_JP;
+    assert(member_core_theme_get(&actor, &theme) == MEMBER_CORE_OK && theme == saved_theme);
+    assert(member_core_charset_get(&actor, &charset) == MEMBER_CORE_OK && charset == saved_charset);
+    assert(settings_user == actor.user && !settings_writes);
+    puts("PASS: empty display settings, invalid UI and independent reads after locale failure");
+}
+
 static void charset_preferences(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3353,6 +3389,7 @@ int main(void) {
     profile_query_precedence();
     rights_change_during_traversal();
     checkpoint_scope_matrix();
+    display_preference_reads();
     charset_preferences();
     theme_preferences();
     checkpoint_windows();

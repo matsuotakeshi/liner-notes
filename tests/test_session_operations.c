@@ -2055,6 +2055,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->registration.status == REG_ACTIVE && !strcmp(r->registration.login, "apiuser"));
     assert(r->user_epoch == s.user_epoch && !strcmp(r->chat_login, s.username));
     assert(!strcmp(r->chat_name, s.username));
+    assert(!r->ui_profile[0] && !r->display_language[0]);
+    assert(r->saved_theme == DISPLAY_THEME_UNSET && r->saved_charset == CHARSET_UNSET);
     memset(q, 0, sizeof(*q));
     q->op = '&';
     q->action = 'p';
