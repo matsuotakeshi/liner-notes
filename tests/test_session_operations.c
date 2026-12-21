@@ -460,6 +460,18 @@ static void note_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint3
     }
 }
 
+/* Check the text protocol independently of the structured page. Only FIND
+ * and NEWS include a board number between the article and its parent. */
+static void check_article_listing(const BoardResult *r, const char *header, uint32_t article,
+                                  int include_board) {
+    char expected[160];
+    snprintf(expected, sizeof(expected), "%s\r\n%u %s0 API article\r\nEND NEXT 0\r\n", header,
+             article, include_board ? "1 " : "");
+    assert(!strcmp(r->text, expected));
+    assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
+    assert(!r->feedback.article_access && !r->feedback.seen);
+}
+
 static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
                                       uint32_t article) {
     memset(q, 0, sizeof(*q));
@@ -475,6 +487,7 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     q->since = 1;
     q->until = UINT64_MAX;
     exchange(s, q, r, "news-explicit-range");
+    check_article_listing(r, "NEWS HERE invalid-date", article, 1);
     assert(!r->feedback.failed && r->feedback.page_found && !r->feedback.page_next);
     assert(r->page.kind == OPERATION_PAGE_ARTICLES && r->page.data.articles.count == 1);
     assert(r->page.data.articles.rows[0].id == article && strstr(r->text, "END NEXT 0\r\n"));
@@ -545,6 +558,9 @@ static void reply_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint
     const ArticleTreePage *tree = &r->page.data.tree;
     assert(tree->root == root && tree->count == 2);
     assert(tree->rows[0].summary.id == root && tree->rows[1].summary.id == reply);
+    char child[128];
+    snprintf(child, sizeof(child), "\r\n  #%u parent=%u depth=1 API reply\r\n", reply, root);
+    assert(strstr(r->text, child));
     assert(r->feedback.page_found && !r->feedback.page_next && strstr(r->text, "END NEXT 0\r\n"));
 
     q->op = 'O';
@@ -1159,10 +1175,18 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "mark-seen");
     assert(r->feedback.seen && !r->feedback.failed);
     memset(q, 0, sizeof(*q));
+    q->op = 'v';
+    q->board = 1;
+    exchange(&s, q, r, "unread-after-mark");
+    assert(r->page.kind == OPERATION_PAGE_UNREAD && !r->page.data.unread.count);
+    assert(!strcmp(r->text, "UNREAD 0\r\nEND NEXT 0\r\n"));
+    assert(r->feedback.page_found && !r->feedback.page_next && !r->feedback.seen);
+    memset(q, 0, sizeof(*q));
     q->op = 'L';
     q->board = 1;
     q->number = 1;
     exchange(&s, q, r, "list");
+    check_article_listing(r, "LIST 1", article, 0);
     assert(r->feedback.page_found && !r->feedback.page_next);
     SessionResultView listed = session_core_result(r);
     assert(listed.page && listed.page->kind == OPERATION_PAGE_ARTICLES &&
@@ -1173,6 +1197,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     q->board = 1;
     strcpy(q->title, "API");
     exchange(&s, q, r, "search-page");
+    check_article_listing(r, "SEARCH API", article, 0);
     assert(r->page.kind == OPERATION_PAGE_ARTICLES && r->page.data.articles.count == 1);
     memset(q, 0, sizeof(*q));
     q->op = 'Z';
@@ -1187,6 +1212,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     /* FIND requires an explicit author or the all-authors wildcard, unlike SEARCH. */
     strcpy(q->username, "*");
     exchange(&s, q, r, "find-page");
+    check_article_listing(r, "FIND HERE * API", article, 1);
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_ARTICLES &&
            r->page.data.articles.count == 1 && r->page.data.articles.rows[0].id == article);
     memset(q, 0, sizeof(*q));
@@ -1206,6 +1232,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     q->board = 1;
     q->number = 1;
     exchange(&s, q, r, "legacy-list");
+    check_article_listing(r, "LIST 1", article, 0);
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
     wwiv_settings(&s, q, r);
