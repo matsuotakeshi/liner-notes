@@ -69,4 +69,9 @@
   先頭2対象を `make check` に追加。実ワーカーでの移行拒否も `test_session_operations` に追加した。
 - 関連37翻訳単位をC11でコンパイル・部分リンクし、境界17件と既存の関連Core試験に合格。
   WindowsにないPOSIX宣言はツリー外で補った。品質検査で新規指摘なし。
-  実ワーカー試験の結果は #355 のCIで確認する。
+  `70402d23` ではHosted CIの11ワークフローが成功した。
+  [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/50747682412/job/156597225641) と
+  [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/50747683098/job/156597207183) で
+  グループ通知順、登録者と担当者の解決、キューによる引数の保持と転送枠の試験に合格した。
+  実ワーカーでの `groupmove-denied` と `boardgroup-denied` は期待どおり拒否された。
+  ZMODEMの長時間試験2件は今回の実行対象外。

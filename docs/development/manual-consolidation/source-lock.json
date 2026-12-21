@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "51b7a25bcdcd372528aafa48f3b603bd291391d9e1deb01caacf76a72c5aae9b",
+  "Makefile": "d1097fc31b23b788db95b387a799dfd3161cc71dea5a2314d2520a68b8bfcbab",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -286,7 +286,7 @@
   "tests/test_session_boundaries.py": "a6bd23bf4376e31cb69addac97a7e08375578d27a4022fdda5c19774e7fbdfd5",
   "src/session_auth.c": "f41bd1fb0c60c470b76674adb6045fdae98eae951a304db59276d56e16d9ca05",
   "src/session_board.c": "69154fc5b94c35620748a9f69a2a08a0c3c16fafcc7b1d32a4e40d7737e16154",
-  "src/session_chat.c": "8cd4486b107934b3bab992cbb7d4e65bb259a2cf861fe2ef70f0110ed48b2237",
+  "src/session_chat.c": "e7cee16115a5ab43eb187d8dd6113d0e444ad44ca9f706dfa3187cf8b8070718",
   "src/session_classic.c": "0c0ff1d5cda0fc6d2f2053489daa4d0a96b356cf10fe5eda0d8106b7007808a0",
   "src/session_commands.c": "1fd40188e7bb33ce382d6eee422fbef8fbf9e7ff3f858d7cfcb3f7c49369f75a",
   "src/session_connector.c": "c00c0b01556b1315b88470519984707f5eb6b0e1e0a628a401bc93f5ea24d24a",
@@ -315,7 +315,7 @@
   "src/session_core.h": "4ddafbaab3252b11940dba47b0c47b008fc259d582b98f8781b590c9e02ee128",
   "src/session_state.h": "18787fc3d05c87d5945582917154f5fdd89b60b348217ecb81b67f343cfaa97d",
   "tests/test_session_core.c": "8d18e397ba854fcb2b55ccb613acc59e564ca970bc15f1c5d2465cee5b99f711",
-  "tests/test_session_operations.c": "b807d06c2a62f5dd37620086841c7ee52cd38df9e7b697a3197b8cd3210646f4",
+  "tests/test_session_operations.c": "9ebde43f81aff518bf18924c3db8805f7e694a81888f2ca382041a3d181d91ea",
   "tests/test_session_operations.py": "f6887691b1949e08086a1bb20b8525d5600f8811355e8f684c70aaf4ebaa7ada",
   "tests/test_session_operations_harness.py": "b51979c6689281961e195293cb3133f0754e65b560d5056313a29ef7b658e3cb",
   "src/operation.h": "7249570d83fbaddd0466b297a5fdb4b8e5db37c15f63e9032c1c231a275e519e",
@@ -486,7 +486,7 @@
   "src/board_member.h": "d4f3a7532e36c9247ce6f56505bd21125ff3b30022744b576ad2097364fc278c",
   "src/board_authentication.c": "e22cbd3c48274248f9f7841531f21bb60164797d3f29eccce4620468da9bdec6",
   "src/board_authentication.h": "0d0fde322077d37cea514bd039d9204dc681c1c3cfa0a2f3569c75f62f80edf6",
-  "src/board_chat.c": "76944467cbbce62a20c327ae8da9e1c7588faf29fe88244867582cd78a403cd7",
+  "src/board_chat.c": "3f11c4a6150d0944f9fc1218a0ca111d06e617b8b4f793056eff10ee380f1ea3",
   "src/board_chat.h": "1cfdcbe2227cead3d3447917bed4a1f39f59c150e2eb56e906a6813d1d8f0f50",
   "src/board_vault.c": "de61a2bd6fac6e4c1a9be80017e8332a5128a55736871b970f958951ab687797",
   "src/board_vault.h": "2457bde882f8c8897e1a0af2285d070f589fe725971e67c6c037ca210032594a",
@@ -520,7 +520,7 @@
   "tests/test_board_policy_core.py": "5907e34683e91d6db1838abe025429029d8f16a9f6c1e992fb22fe03486dac48",
   "src/board_moves.c": "65ce0d86258575f969d4bc0b2f65acb9c16c1a3c778b7c3fcebc423f57bb1882",
   "src/board_moves.h": "08a1cb75214879ccacefa1466a4d3b6d06fee8d94dae23f84373a7d907c8c6b5",
-  "src/board_management.c": "410cbd9db7d2305a52cff5721947844a57fb92e0373068e5b4cb418af84d67b7",
+  "src/board_management.c": "7632d03ad27f38668fd0eb798af6a690b54c5a446650a790bf721401f5de0a18",
   "src/board_management.h": "8769632837ac05a2b939ace23380a6b1d8ad45283c00c9ad1e4f2a26a49c2a63",
   "src/link_adapter.c": "fa84f192d443ffdca750a270a3557dedabecc24dc014d81baecb8d47fec4fffa",
   "src/link_adapter.h": "77aaccd71252d3a51a932f2fdddbcddcdcd884799afb03e4fae226fb497a753e",
@@ -558,5 +558,8 @@
   "tests/test_member_core.c": "701e61a43c8bc1f22302843c80e5816868029bf671bdac0054185cebc6b5b6c1",
   "tests/test_rights.py": "6957e21c7846a566cf6be1306cf67fac1133e3b20a8ad78f89d1aaa7ecf40020",
   "tests/test_board_vault.c": "5e1b223643e61615e47c21ce276462c1c3cb71cf9e9cc583719de1b53a2954d2",
-  "tests/test_vault_queue.c": "ed3bb6fa5e555629cd696cbbdd30231624e7667c23079167168fc661aad1ecb1"
+  "tests/test_vault_queue.c": "ed3bb6fa5e555629cd696cbbdd30231624e7667c23079167168fc661aad1ecb1",
+  "src/chat_preference_protocol.h": "641b31f22559052e0222330e9d426642738cd034839ec4a90d77f0b6fa60c95d",
+  "tests/test_board_management.c": "759ac9a7f7d6b67bc5d5fb7236c86b2f1acb2d474cf3917b7b32a3ba86f47bc0",
+  "tests/test_chat_preference_protocol.c": "5abaf400f1c080a0aec3f7d62ffb95ff08a200e4e0dd3ce17c8a7af148cda78f"
 }
