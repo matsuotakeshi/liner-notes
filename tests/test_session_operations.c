@@ -7,6 +7,8 @@
 #include "vault_worker.h"
 #include "date_filter.h"
 #include "member_core.h"
+#include "net_cock_core.h"
+#include "wani_core.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
 #include <assert.h>
@@ -598,6 +600,46 @@ static void chat_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r) 
     exchange(s, q, r, "chat-legacy-query");
     assert(!r->feedback.failed && r->chat_action == 'P' && !r->chat_preferences.deny);
     assert(r->chat_preferences.revision == revision + 1);
+}
+
+/* The same non-manager can choose a personal input mode but cannot change
+ * the shared layout of a board or the site-wide default. */
+static void shared_and_personal_modes(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_NET_COCK;
+    if (!verify) {
+        q->action = NET_MODE;
+        exchange(s, q, r, "net-mode-empty");
+        assert(!r->feedback.failed && r->service_action == NET_MODE && !r->service_number);
+        q->action = NET_SET_MODE;
+        q->number = 1;
+        exchange(s, q, r, "net-mode-command");
+        assert(!r->feedback.failed && r->service_action == NET_SET_MODE && r->service_number == 1);
+        q->number = 2;
+        exchange(s, q, r, "net-mode-invalid");
+        assert(r->feedback.failed && !r->service_number && !r->revoked);
+
+        q->op = BOARD_WANI;
+        q->action = WANI_VIEW_SET;
+        q->scope = WANI_VIEW_FLAT;
+        for (uint32_t board = 0; board <= 1; board++) {
+            q->number = board;
+            exchange(s, q, r, q->number ? "wani-board-denied" : "wani-site-denied");
+            assert(r->feedback.failed && r->service_action == WANI_VIEW_SET && !r->revoked);
+        }
+    }
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_WANI;
+    q->action = WANI_VIEW_GET;
+    q->number = 1;
+    exchange(s, q, r, "wani-default-view");
+    assert(!r->feedback.failed && r->service_action == WANI_VIEW_GET);
+    assert(r->service_number == WANI_VIEW_MNOTES);
+    q->op = BOARD_NET_COCK;
+    q->action = NET_MODE;
+    q->number = 0;
+    exchange(s, q, r, "net-mode-preserved");
+    assert(!r->feedback.failed && r->service_action == NET_MODE && r->service_number == 1);
 }
 
 /* The PDS date can move backwards, unlike a completed news scan. */
@@ -1531,6 +1573,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         check_scanlists(&s, q, r, RETAINED_LISTS);
         erika_settings(&s, q, r, 1);
         wwiv_file_date(&s, q, r, 1);
+        shared_and_personal_modes(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
         chat_after_restart(&s, q, r);
         vault_requests(&s, q, r);
@@ -1650,6 +1693,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->page.kind == OPERATION_PAGE_NONE && strstr(r->text, "API article"));
     s.structured = 1;
     wwiv_settings(&s, q, r);
+    shared_and_personal_modes(&s, q, r, 0);
     note_requests(&s, q, r, article);
     rejected_article_requests(&s, q, r, article);
     extended_article_requests(&s, q, r, article);
