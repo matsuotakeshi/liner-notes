@@ -182,45 +182,46 @@ void board_note_execute(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-/* Menu flags and the PDS date use separate sequencer keys.
- * Echo the new value only after the member service has saved it. */
-static void wwiv_setting_result(const BoardRequest *q, BoardResult *r) {
+/* Menu flags and the PDS date have independent keys. WWIV returns the full
+ * value in since; ERIKA exposes only the known mode bits in service_number. */
+static void setting_value(BoardResult *r, MemberCheckKind kind, uint64_t value) {
+    if (kind == MEMBER_CHECK_ERIKA_MODE) {
+        r->service_number = (uint32_t)(value & ERIKA_MODE_MASK);
+    } else {
+        r->since = value;
+    }
+}
+
+static void load_setting(const BoardRequest *q, MemberCheckKind kind, BoardResult *r) {
     MemberActor member = {q->user, q->user_epoch};
     MemberCheckWindow window;
-    MemberOutcome status = MEMBER_CORE_INVALID;
-    uint64_t value;
-    switch (q->action) {
-    case WWIV_MENU_GET:
-    case WWIV_FILE_DATE_GET:
-        status = member_core_check_begin(
-            &member, q->action == WWIV_MENU_GET ? MEMBER_CHECK_WWIV_MENU : MEMBER_CHECK_WWIV_FILES,
-            "", &window);
-        if (status == MEMBER_CORE_OK) {
-            r->since = window.since;
-        }
-        break;
-    case WWIV_MENU_SET:
-        if (q->number <= 3) {
-            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_MENU, q->number);
-            if (status == MEMBER_CORE_OK) {
-                r->since = q->number;
-            }
-        }
-        break;
-    case WWIV_FILE_DATE_SET:
-        if (date_filter(q->title, &value)) {
-            status = member_core_sequencer_set(&member, MEMBER_CHECK_WWIV_FILES, value);
-            if (status == MEMBER_CORE_OK) {
-                r->since = value;
-            }
-        }
-        break;
-    default:
-        break;
-    }
+    MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
     if (status != MEMBER_CORE_OK) {
         board_member_result(status, r);
+        return;
     }
+    setting_value(r, kind, window.since);
+}
+
+/* These settings may decrease. A scan commit would keep the higher value. */
+static void save_setting(const BoardRequest *q, MemberCheckKind kind, uint64_t value,
+                         BoardResult *r) {
+    MemberActor member = {q->user, q->user_epoch};
+    MemberOutcome status = member_core_sequencer_set(&member, kind, value);
+    if (status != MEMBER_CORE_OK) {
+        board_member_result(status, r);
+        return;
+    }
+    setting_value(r, kind, value);
+}
+
+static void save_menu_flags(const BoardRequest *q, MemberCheckKind kind, uint32_t mask,
+                            BoardResult *r) {
+    if (q->number > mask) {
+        board_member_result(MEMBER_CORE_INVALID, r);
+        return;
+    }
+    save_setting(q, kind, q->number, r);
 }
 
 void board_wwiv_execute(const BoardRequest *q, BoardResult *r) {
@@ -243,31 +244,29 @@ void board_wwiv_execute(const BoardRequest *q, BoardResult *r) {
     case WWIV_SCANLIST_SAVE:
         flat_list_request(&actor, FLAT_SCAN_WWIV, &q->mmm_scanlist, r);
         break;
+    case WWIV_MENU_GET:
+        load_setting(q, MEMBER_CHECK_WWIV_MENU, r);
+        break;
+    case WWIV_FILE_DATE_GET:
+        load_setting(q, MEMBER_CHECK_WWIV_FILES, r);
+        break;
+    case WWIV_MENU_SET:
+        save_menu_flags(q, MEMBER_CHECK_WWIV_MENU, 3, r);
+        break;
+    case WWIV_FILE_DATE_SET: {
+        uint64_t value;
+        if (date_filter(q->title, &value)) {
+            save_setting(q, MEMBER_CHECK_WWIV_FILES, value, r);
+        } else {
+            board_member_result(MEMBER_CORE_INVALID, r);
+        }
+        break;
+    }
     default:
-        wwiv_setting_result(q, r);
+        board_member_result(MEMBER_CORE_INVALID, r);
         break;
     }
     r->service_action = q->action;
-}
-
-static void erika_mode(const BoardRequest *q, BoardResult *r) {
-    MemberActor member = {q->user, q->user_epoch};
-    MemberOutcome outcome = MEMBER_CORE_INVALID;
-    if (q->action == ERIKA_MODE_LOAD) {
-        MemberCheckWindow window;
-        outcome = member_core_check_begin(&member, MEMBER_CHECK_ERIKA_MODE, "", &window);
-        if (outcome == MEMBER_CORE_OK) {
-            r->service_number = (uint32_t)(window.since & ERIKA_MODE_MASK);
-        }
-    } else if (q->action == ERIKA_MODE_SAVE && q->number <= ERIKA_MODE_MASK) {
-        outcome = member_core_sequencer_set(&member, MEMBER_CHECK_ERIKA_MODE, q->number);
-        if (outcome == MEMBER_CORE_OK) {
-            r->service_number = q->number;
-        }
-    }
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
-    }
 }
 
 void board_erika_execute(const BoardRequest *q, BoardResult *r) {
@@ -290,8 +289,14 @@ void board_erika_execute(const BoardRequest *q, BoardResult *r) {
     case ERIKA_SCAN_SAVE:
         flat_list_request(&actor, FLAT_SCAN_ERIKA, &q->mmm_scanlist, r);
         break;
+    case ERIKA_MODE_LOAD:
+        load_setting(q, MEMBER_CHECK_ERIKA_MODE, r);
+        break;
+    case ERIKA_MODE_SAVE:
+        save_menu_flags(q, MEMBER_CHECK_ERIKA_MODE, ERIKA_MODE_MASK, r);
+        break;
     default:
-        erika_mode(q, r);
+        board_member_result(MEMBER_CORE_INVALID, r);
         break;
     }
 }
