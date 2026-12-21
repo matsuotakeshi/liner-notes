@@ -8,7 +8,7 @@ SESSION_SOURCES= src/session_display.c src/session.c src/session_ui.c src/sessio
 
 CONNECTION_PROTOCOL_SOURCE= src/connection_protocol.c
 UI_FORMAT_SOURCES= src/ui.c src/ui_lists.c src/ui_reports.c
-DISPLAY_SOURCES= src/display_resources.c src/display_fields.c src/display_template.c
+DISPLAY_SOURCES= src/display_resources.c src/display_stock.c src/display_fields.c src/display_template.c
 CC?=cc
 PYTHON?=python3
 PREFIX?=/usr/local
@@ -29,7 +29,7 @@ all: runtime vaultctl memberctl dbconvert liner-notes-door-lock
 
 runtime test-adapters test-member-core test-member-settings-store: src/locale_tag.h src/display_theme.h
 runtime test-adapters test-ui-format: src/ui_format_internal.h
-runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/display_fields.h src/display_registry.inc src/display_guides.def
+runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/display_stock.h src/display_fields.h src/display_registry.inc src/display_guides.def
 runtime test-adapters test-session-ui-lifecycle test-display-catalog test-display-template: src/utf8_scalar.h
 runtime test-adapters: src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
 
