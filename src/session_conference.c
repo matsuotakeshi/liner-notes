@@ -17,8 +17,9 @@ static int number(const char **args, uint32_t *value, int zero) {
 
 static int parse(const char *args, ConferenceRequest *q) {
     memset(q, 0, sizeof(*q));
-    if (!*args)
+    if (!*args) {
         return 1;
+    }
     struct {
         const char *name;
         ConferenceAction action;
@@ -29,43 +30,55 @@ static int parse(const char *args, ConferenceRequest *q) {
     size_t word = strcspn(args, " ");
     unsigned selected = 0;
     while (selected < sizeof(verbs) / sizeof(*verbs) &&
-           (strlen(verbs[selected].name) != word || strncmp(args, verbs[selected].name, word)))
+           (strlen(verbs[selected].name) != word || strncmp(args, verbs[selected].name, word))) {
         selected++;
-    if (selected == sizeof(verbs) / sizeof(*verbs))
+    }
+    if (selected == sizeof(verbs) / sizeof(*verbs)) {
         return 0;
+    }
     q->action = verbs[selected].action;
     args += word;
-    while (*args == ' ')
+    while (*args == ' ') {
         args++;
-    if (q->action == CONFERENCE_LIST)
+    }
+    if (q->action == CONFERENCE_LIST) {
         return !*args || (number(&args, &q->cursor, 1) && !*args);
-    if (!*args)
+    }
+    if (!*args) {
         return q->action == CONFERENCE_UNREAD;
-    if (!number(&args, &q->room, q->action == CONFERENCE_UNREAD || q->action == CONFERENCE_SEEN))
+    }
+    if (!number(&args, &q->room, q->action == CONFERENCE_UNREAD || q->action == CONFERENCE_SEEN)) {
         return 0;
-    while (*args == ' ')
+    }
+    while (*args == ' ') {
         args++;
+    }
     if (q->action == CONFERENCE_POST || q->action == CONFERENCE_CREATE) {
         size_t size = strlen(args);
-        if (!size || size > CONFERENCE_TEXT)
+        if (!size || size > CONFERENCE_TEXT) {
             return 0;
+        }
         memcpy(q->text, args, size + 1);
         return 1;
     }
-    if (q->action == CONFERENCE_POSITION)
+    if (q->action == CONFERENCE_POSITION) {
         return !*args;
-    if (!*args)
+    }
+    if (!*args) {
         return q->action != CONFERENCE_SEEN;
+    }
     return number(&args, &q->cursor, q->action != CONFERENCE_SEEN) && !*args;
 }
 
 int session_impl_conference_command(Session *s, char *line) {
-    if (strncmp(line, "LINECONF", 8) || (line[8] && line[8] != ' '))
+    if (strncmp(line, "LINECONF", 8) || (line[8] && line[8] != ' ')) {
         return 0;
+    }
     ConferenceRequest request;
     const char *args = line + 8;
-    while (*args == ' ')
+    while (*args == ' ') {
         args++;
+    }
     if (!parse(args, &request)) {
         session_impl_emit(s, "ERR LINECONF syntax; HELP LINECONF\r\n");
         return 1;
@@ -84,8 +97,9 @@ int session_impl_conference_command(Session *s, char *line) {
 
 static int topic_submit(Session *s, const ConferenceRequest *request) {
     OperationRequest *q = calloc(1, sizeof(*q));
-    if (!q)
+    if (!q) {
         return 0;
+    }
     q->op = BOARD_CONFERENCE;
     q->conference = *request;
     int accepted = session_submit(s, q) == SESSION_OPERATION_ACCEPTED;
@@ -99,9 +113,9 @@ static int topic_uses_display(const Session *s) {
 }
 
 static void topic_error(Session *s, DisplayScreen screen, MessageId id) {
-    if (topic_uses_display(s))
+    if (topic_uses_display(s)) {
         session_display_menu_or_notice(s, screen, NULL);
-    else {
+    } else {
         session_impl_queue_text(s, message_text(session_ui_snapshot(s).language, id));
         session_impl_queue_text(s, "\r\n");
     }
@@ -110,55 +124,69 @@ static void topic_error(Session *s, DisplayScreen screen, MessageId id) {
 int session_topic_command(Session *s, char *line) {
     char command[6];
     size_t n = strcspn(line, " ");
-    if (n != 5)
+    if (n != 5) {
         return 0;
-    for (size_t i = 0; i < n; i++)
+    }
+    for (size_t i = 0; i < n; i++) {
         command[i] = line[i] >= 'a' && line[i] <= 'z' ? (char)(line[i] - 'a' + 'A') : line[i];
+    }
     command[n] = 0;
-    if (strcmp(command, "TOPIC"))
+    if (strcmp(command, "TOPIC")) {
         return 0;
+    }
     const char *args = line + n + strspn(line + n, " ");
     ConferenceRequest q = {.action = TOPIC_UNREAD};
     if (*args >= '0' && *args <= '9') {
-        if (!number(&args, &q.cursor, 1) || *args)
+        if (!number(&args, &q.cursor, 1) || *args) {
             goto invalid;
-        if (!topic_submit(s, &q))
+        }
+        if (!topic_submit(s, &q)) {
             topic_error(s, DISPLAY_GUIDE_TOPIC_UNAVAILABLE, MSG_ERR_CONFERENCE_UNAVAILABLE);
+        }
         return 1;
     }
     char verb[4];
     n = strcspn(args, " ");
-    if (n >= sizeof(verb))
+    if (n >= sizeof(verb)) {
         goto invalid;
-    for (size_t i = 0; i < n; i++)
+    }
+    for (size_t i = 0; i < n; i++) {
         verb[i] = args[i] >= 'a' && args[i] <= 'z' ? (char)(args[i] - 'a' + 'A') : args[i];
+    }
     verb[n] = 0;
     args += n;
     args += strspn(args, " ");
     if (!*verb || !strcmp(verb, "ALL")) {
-        if (*verb)
+        if (*verb) {
             q.action = TOPIC_HISTORY;
-        if (*args && (!number(&args, &q.cursor, 1) || *args))
+        }
+        if (*args && (!number(&args, &q.cursor, 1) || *args)) {
             goto invalid;
+        }
     } else if (!strcmp(verb, "-W")) {
-        if (!*args || strlen(args) > CONFERENCE_TEXT)
+        if (!*args || strlen(args) > CONFERENCE_TEXT) {
             goto invalid;
+        }
         q.action = TOPIC_POST;
         strcpy(q.text, args);
     } else if (!strcmp(verb, "-D")) {
-        if (!number(&args, &q.cursor, 0) || *args)
+        if (!number(&args, &q.cursor, 0) || *args) {
             goto invalid;
+        }
         q.action = TOPIC_DELETE;
-    } else
+    } else {
         goto invalid;
-    if (!topic_submit(s, &q))
+    }
+    if (!topic_submit(s, &q)) {
         topic_error(s, DISPLAY_GUIDE_TOPIC_UNAVAILABLE, MSG_ERR_CONFERENCE_UNAVAILABLE);
+    }
     return 1;
 invalid:
-    if (topic_uses_display(s))
+    if (topic_uses_display(s)) {
         session_display_menu_or_notice(s, DISPLAY_TOPIC_ACTIONS, NULL);
-    else
+    } else {
         session_impl_queue_text(s, "TOPIC [cursor | ALL [cursor] | -W text | -D id]\r\n");
+    }
     return 1;
 }
 
@@ -183,16 +211,15 @@ static int topic_rows(Session *s, const ConferenceReply *page, int display) {
             session_impl_queue_text(s, line);
             continue;
         }
-        const DisplayListRow entry = {
-            .id = row->id, .author = row->name, .description = row->text};
-        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY,
-                                       &(DisplayMenuView){.row = &entry})) {
+        const DisplayListRow entry = {.id = row->id, .author = row->name, .description = row->text};
+        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY, &(DisplayMenuView){.row = &entry})) {
             session_display_unavailable(s);
             return 0;
         }
     }
-    if (!page->next)
+    if (!page->next) {
         return 1;
+    }
     int history = page->action == TOPIC_HISTORY;
     if (display) {
         session_display_menu_or_notice(s, history ? DISPLAY_TOPIC_NEXT_ALL : DISPLAY_TOPIC_NEXT,
@@ -206,38 +233,44 @@ static int topic_rows(Session *s, const ConferenceReply *page, int display) {
 
 /* Only an accepted follow-up owns the next prompt. */
 static int topic_mark_displayed(Session *s, const ConferenceReply *page) {
-    if (page->action != TOPIC_UNREAD || !page->count || !s->core.active || s->core.closing)
+    if (page->action != TOPIC_UNREAD || !page->count || !s->core.active || s->core.closing) {
         return 0;
+    }
     ConferenceRequest mark = {.action = TOPIC_SEEN, .cursor = page->position};
-    if (topic_submit(s, &mark))
+    if (topic_submit(s, &mark)) {
         return 1;
+    }
     topic_error(s, DISPLAY_GUIDE_UI_STORAGE, MSG_ERR_SETTINGS_STORAGE);
     return 0;
 }
 
 int session_topic_result(Session *s, const OperationResult *r) {
-    if (r->page.kind != OPERATION_PAGE_CONFERENCE)
+    if (r->page.kind != OPERATION_PAGE_CONFERENCE) {
         return 0;
+    }
     const ConferenceReply *p = &r->page.data.conference;
-    if (p->action < TOPIC_HISTORY || p->action > TOPIC_SEEN)
+    if (p->action < TOPIC_HISTORY || p->action > TOPIC_SEEN) {
         return 0;
+    }
     int display = topic_uses_display(s);
     int ja = session_ui_snapshot(s).language == LANGUAGE_JA;
     if (p->status != CONFERENCE_OK) {
-        if (display)
+        if (display) {
             session_display_menu_or_notice(s, topic_failure_screen(p->status), NULL);
-        else
+        } else {
             session_impl_queue_text(s, session_impl_conference_error(p->status));
-    } else if (display && (p->action == TOPIC_POST || p->action == TOPIC_DELETE))
+        }
+    } else if (display && (p->action == TOPIC_POST || p->action == TOPIC_DELETE)) {
         session_display_menu_or_notice(
             s, p->action == TOPIC_POST ? DISPLAY_TOPIC_POST_NOTICE : DISPLAY_TOPIC_DELETE_NOTICE,
             NULL);
-    else if (p->action == TOPIC_POST)
+    } else if (p->action == TOPIC_POST) {
         session_impl_queue_text(s, ja ? "伝言を書き込みました。\r\n" : "Topic posted.\r\n");
-    else if (p->action == TOPIC_DELETE)
+    } else if (p->action == TOPIC_DELETE) {
         session_impl_queue_text(s, ja ? "伝言を削除しました。\r\n" : "Topic deleted.\r\n");
-    else if (p->action != TOPIC_SEEN && topic_rows(s, p, display) && topic_mark_displayed(s, p))
+    } else if (p->action != TOPIC_SEEN && topic_rows(s, p, display) && topic_mark_displayed(s, p)) {
         return 1;
+    }
     session_impl_prompt(s);
     return 1;
 }
@@ -263,9 +296,8 @@ static void conference_rows(Session *s, const ConferenceReply *page) {
             snprintf(text, sizeof(text), "ROOM %u %s\r\n", room->id, room->title);
         } else {
             const ConferenceLine *line = &page->rows.lines[i];
-            snprintf(text, sizeof(text), "LINE %u %u %u %llu %s | %s\r\n", line->id,
-                     line->room, line->user, (unsigned long long)line->time, line->name,
-                     line->text);
+            snprintf(text, sizeof(text), "LINE %u %u %u %llu %s | %s\r\n", line->id, line->room,
+                     line->user, (unsigned long long)line->time, line->name, line->text);
         }
         session_impl_emit(s, text);
     }
@@ -294,15 +326,18 @@ static void conference_reply(Session *s, const ConferenceReply *page) {
 }
 
 int session_impl_conference_result(Session *s, const OperationResult *r) {
-    if (session_topic_result(s, r))
+    if (session_topic_result(s, r)) {
         return 1;
-    if (r->page.kind != OPERATION_PAGE_CONFERENCE)
+    }
+    if (r->page.kind != OPERATION_PAGE_CONFERENCE) {
         return 0;
+    }
     const ConferenceReply *page = &r->page.data.conference;
-    if (page->status != CONFERENCE_OK)
+    if (page->status != CONFERENCE_OK) {
         session_impl_emit(s, session_impl_conference_error(page->status));
-    else
+    } else {
         conference_reply(s, page);
+    }
     session_impl_prompt(s);
     return 1;
 }
