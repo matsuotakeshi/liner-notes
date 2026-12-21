@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "544f4f39cdafd5134fb2778a4d6507a4d334cd59a753bbce4bada9e9eea32c9b",
+  "src/vault.c": "a899113f11ec42b7aecdf4b1f05e2657b2c587545bae853fe768ce67dec25aa3",
   "src/vault.h": "718ec36f8de1c1100260cff79b88a3169eaab959d35fc942d75728050c2edd6f",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -587,7 +587,7 @@
   "tests/test_runtime.py": "7f2209ce93b87e8683b2ac40af291e175a94bcb1ff66178512617371ac163bcd",
   "src/session_mmm_results.c": "f149f2c05ffed30cd2b33255897cc3a1cf51c1d9f04e1e2d5ed85bb568d0ec71",
   "tests/test_member_journal.py": "b4227db7fd5af98f693303fe4fc4b6dc906721be5dabf3a72c14b30101eb6532",
-  "tests/test_vault_journal.py": "2cf8e5f3c4546388c55e527a53cc93c364c86d6df577a33dfac35c60306c0190",
+  "tests/test_vault_journal.py": "ca86b43f00266f7d65e1568d3c7cc7fda72dc58d408a06e0e82f366fc8a5aead",
   "tests/test_upload_core.c": "c568ed4c42d46c0e6d08b547e05339144ad2247709deb72c0b6ea52cb3b1a53a",
   "tests/test_vault_core.c": "bd9ad554f76fd4370eb82ff0cf09c28dc0a7cfa0fa93d9ece03037682f381480",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
@@ -629,6 +629,6 @@
   "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45",
   "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
   "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa",
-  "src/vault_record.c": "30ca956df80c300a8771fd3c02622c4983c5658f9ede8cbaf48968ac34b63d90",
-  "src/vault_record.h": "44c6ec8d306e978a5d86c61ce4124fddf14f7aa1b2187bb2687398c862744bbd"
+  "src/vault_record.c": "316f2c29b39a82ec7cc537ac1eeb6d1b434ddd004e3399dc467d33016e31f5a7",
+  "src/vault_record.h": "952c972a9bcf8d734581c5bc59b750527c8be1ce86d1b68485e28fefed94f846"
 }
