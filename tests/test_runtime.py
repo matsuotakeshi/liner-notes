@@ -45,6 +45,25 @@ class Client:
         self.sock.close()
 
 
+def pipelined_reconnect(port):
+    """A quit must drain prior replies before its slot can serve a new client."""
+    previous = None
+    for sequence in range(3):
+        c = Client(port)
+        try:
+            assert c.greeting != previous
+            previous = c.greeting
+            payload = str(sequence).encode() + b'x' * 1018
+            c.send(b'ECHO ' + payload + b'\r\nPING\r\nQUIT\r\n')
+            c.expect(payload)
+            c.expect(b'PONG')
+            c.expect(b'BYE')
+            assert not c.buf and c.sock.recv(1) == b''
+        finally:
+            c.close()
+    print('PASS: multi-read input, ordered replies and fresh identity after pipelined quit')
+
+
 def run(binary):
     process = subprocess.Popen(
         [str(pathlib.Path(binary).resolve()), '0'],
@@ -139,6 +158,7 @@ def run(binary):
         b.expect(b'BYE')
         assert b.sock.recv(1) == b''
         print('PASS: graceful quit drains output')
+        pipelined_reconnect(port)
     finally:
         for c in clients:
             c.close()
