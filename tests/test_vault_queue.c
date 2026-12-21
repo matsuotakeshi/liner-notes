@@ -52,8 +52,8 @@ int main(void) {
     static Principal principal;
     static BoardResult result;
 #ifdef _WIN32
-    InitializeCriticalSection(&mutex);
-    InitializeConditionVariable(&condition);
+    InitializeCriticalSection(&worker.mutex);
+    InitializeConditionVariable(&worker.condition);
 #endif
     running = healthy = 1;
     request.user = request.user_epoch = 1;
@@ -111,7 +111,7 @@ int main(void) {
     request.zcontrol = request.session;
     assert(vault_worker_submit(&request, &principal, NULL));
 #ifdef _WIN32
-    DeleteCriticalSection(&mutex);
+    DeleteCriticalSection(&worker.mutex);
 #endif
     puts("PASS: vault queue owns resolved arguments and preserves transfer capacity");
     return 0;

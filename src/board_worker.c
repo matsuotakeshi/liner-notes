@@ -6,26 +6,9 @@
 #include "vault_worker.h"
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <process.h>
-static CRITICAL_SECTION mutex;
-static CONDITION_VARIABLE condition;
-static HANDLE worker;
-#define LOCK() EnterCriticalSection(&mutex)
-#define UNLOCK() LeaveCriticalSection(&mutex)
-#define WAKE() WakeConditionVariable(&condition)
-#define WAIT() SleepConditionVariableCS(&condition, &mutex, INFINITE)
-#else
-#include <pthread.h>
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-static pthread_t worker;
-#define LOCK() pthread_mutex_lock(&mutex)
-#define UNLOCK() pthread_mutex_unlock(&mutex)
-#define WAKE() pthread_cond_signal(&condition)
-#define WAIT() pthread_cond_wait(&condition, &mutex)
-#endif
+#include "worker_thread.h"
+
+static WorkerThread worker = WORKER_THREAD_INITIALIZER;
 
 #define QUEUE 32
 static int ending;
@@ -52,18 +35,18 @@ void board_conference_session(int slot, unsigned long session, uint32_t user, ui
     if (!board_worker_running() || slot < 0 || slot >= CONNECTION_MAX) {
         return;
     }
-    LOCK();
+    worker_lock(&worker);
     conference_sessions[slot] = (ConferenceActor){session, slot, user, epoch};
-    UNLOCK();
+    worker_unlock(&worker);
 }
 
 int board_conference_current(const ConferenceActor *actor) {
     if (actor->slot < 0 || actor->slot >= CONNECTION_MAX) {
         return 0;
     }
-    LOCK();
+    worker_lock(&worker);
     ConferenceActor live = conference_sessions[actor->slot];
-    UNLOCK();
+    worker_unlock(&worker);
     return live.session == actor->session && live.user == actor->user && live.epoch == actor->epoch;
 }
 
@@ -90,88 +73,49 @@ static UiSave *take_disconnect_save(int job) {
 }
 
 static void run_queue(void) {
-    LOCK();
+    worker_lock(&worker);
     for (;;) {
         /* Select under the lock and drain both queues before stopping. */
         int job = oldest_pending_job();
         UiSave *save = take_disconnect_save(job);
         if (save) {
-            UNLOCK();
+            worker_unlock(&worker);
             board_process_disconnect(&save->request);
             free(save);
-            LOCK();
+            worker_lock(&worker);
             continue;
         }
         if (job < 0) {
             if (ending) {
                 break;
             }
-            WAIT();
+            worker_wait(&worker);
             continue;
         }
         jobs[job].state = JOB_RUNNING;
-        UNLOCK();
+        worker_unlock(&worker);
         board_process_job(&jobs[job].request, &jobs[job].result);
-        LOCK();
+        worker_lock(&worker);
         /* A deferred request completes through the vault worker. */
         jobs[job].state = jobs[job].result.deferred ? JOB_FREE : JOB_READY;
         if (jobs[job].state == JOB_READY) {
             board_completion_notify();
         }
     }
-    UNLOCK();
+    worker_unlock(&worker);
 }
-
-/* Each platform requires its own thread entry signature. */
-#ifdef _WIN32
-static unsigned __stdcall work(void *unused) {
-    (void)unused;
-    run_queue();
-    return 0;
-}
-#else
-static void *work(void *unused) {
-    (void)unused;
-    run_queue();
-    return NULL;
-}
-#endif
 
 int board_worker_start(void) {
     memset(conference_sessions, 0, sizeof(conference_sessions));
-#ifdef _WIN32
-    InitializeCriticalSection(&mutex);
-    InitializeConditionVariable(&condition);
-    worker = (HANDLE)_beginthreadex(NULL, 32 * 1024 * 1024, work, NULL, 0, NULL);
-    if (!worker) {
-        DeleteCriticalSection(&mutex);
-        return 0;
-    }
-#else
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 32 * 1024 * 1024);
-    int created = pthread_create(&worker, &attr, work, NULL);
-    pthread_attr_destroy(&attr);
-    if (created) {
-        return 0;
-    }
-#endif
-    return 1;
+    return worker_start(&worker, run_queue);
 }
 
 void board_worker_join(void) {
-    LOCK();
+    worker_lock(&worker);
     ending = 1;
-    WAKE();
-    UNLOCK();
-#ifdef _WIN32
-    WaitForSingleObject(worker, INFINITE);
-    CloseHandle(worker);
-    DeleteCriticalSection(&mutex);
-#else
-    pthread_join(worker, NULL);
-#endif
+    worker_wake(&worker);
+    worker_unlock(&worker);
+    worker_join(&worker);
 }
 
 int board_save_disconnect(const BoardRequest *q) {
@@ -183,7 +127,7 @@ int board_save_disconnect(const BoardRequest *q) {
         return 0;
     }
     save->request = *q;
-    LOCK();
+    worker_lock(&worker);
     save->ticket = next_ticket++;
     if (ui_tail) {
         ui_tail->next = save;
@@ -191,8 +135,8 @@ int board_save_disconnect(const BoardRequest *q) {
         ui_head = save;
     }
     ui_tail = save;
-    WAKE();
-    UNLOCK();
+    worker_wake(&worker);
+    worker_unlock(&worker);
     return 1;
 }
 
@@ -200,18 +144,18 @@ int board_submit(const BoardRequest *q) {
     if (!board_worker_running()) {
         return 0;
     }
-    LOCK();
+    worker_lock(&worker);
     for (int i = 0; i < QUEUE; i++) {
         if (jobs[i].state == JOB_FREE) {
             jobs[i].request = *q;
             jobs[i].state = JOB_PENDING;
             jobs[i].ticket = next_ticket++;
-            WAKE();
-            UNLOCK();
+            worker_wake(&worker);
+            worker_unlock(&worker);
             return 1;
         }
     }
-    UNLOCK();
+    worker_unlock(&worker);
     return 0;
 }
 
@@ -220,15 +164,15 @@ int board_poll(BoardResult *r) {
     if (!board_worker_running()) {
         return 0;
     }
-    LOCK();
+    worker_lock(&worker);
     for (int i = 0; i < QUEUE; i++) {
         if (jobs[i].state == JOB_READY) {
             *r = jobs[i].result;
             jobs[i].state = JOB_FREE;
-            UNLOCK();
+            worker_unlock(&worker);
             return 1;
         }
     }
-    UNLOCK();
+    worker_unlock(&worker);
     return vault_worker_poll(r);
 }

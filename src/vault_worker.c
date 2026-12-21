@@ -4,26 +4,10 @@
 #include <string.h>
 #include <stdio.h>
 #include <openssl/crypto.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <process.h>
-static CRITICAL_SECTION mutex;
-static CONDITION_VARIABLE condition;
-static HANDLE worker;
-#define LOCK() EnterCriticalSection(&mutex)
-#define UNLOCK() LeaveCriticalSection(&mutex)
-#define WAKE() WakeConditionVariable(&condition)
-#define WAIT() SleepConditionVariableCS(&condition, &mutex, INFINITE)
-#else
-#include <pthread.h>
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t condition = PTHREAD_COND_INITIALIZER;
-static pthread_t worker;
-#define LOCK() pthread_mutex_lock(&mutex)
-#define UNLOCK() pthread_mutex_unlock(&mutex)
-#define WAKE() pthread_cond_signal(&condition)
-#define WAIT() pthread_cond_wait(&condition, &mutex)
-#endif
+#include "worker_thread.h"
+
+static WorkerThread worker = WORKER_THREAD_INITIALIZER;
+
 /* A helper has at most one outstanding authenticated request. Keep its
  * capacity separate: a full transfer fleet must neither starve its own
  * publishers nor exhaust the ordinary vault queue. All jobs still share
@@ -52,9 +36,9 @@ static int valid_locked(const Job *j) {
            q->user <= MEMBER_MAX && epochs[q->user] == q->user_epoch;
 }
 static int guard(void *context) {
-    LOCK();
+    worker_lock(&worker);
     int ok = valid_locked(context);
-    UNLOCK();
+    worker_unlock(&worker);
     return ok;
 }
 static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *p) {
@@ -64,14 +48,8 @@ static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *p) {
     *p = j->principal;
     return 1;
 }
-#ifdef _WIN32
-static unsigned __stdcall work(void *unused)
-#else
-static void *work(void *unused)
-#endif
-{
-    (void)unused;
-    LOCK();
+static void run_queue(void) {
+    worker_lock(&worker);
     for (;;) {
         int index = -1;
         for (int i = 0; i < JOBS; i++)
@@ -80,12 +58,12 @@ static void *work(void *unused)
         if (index < 0) {
             if (ending)
                 break;
-            WAIT();
+            worker_wait(&worker);
             continue;
         }
         Job *j = &jobs[index];
         j->state = 2;
-        UNLOCK();
+        worker_unlock(&worker);
         BoardRequest *q = &j->request;
         BoardResult *r = &j->result;
         memset(r, 0, sizeof(*r));
@@ -123,16 +101,11 @@ static void *work(void *unused)
             r->revoked = 1;
             (r->feedback.failed = 1, strcpy(r->text, "ERR session revoked\r\n"));
         }
-        LOCK();
+        worker_lock(&worker);
         j->state = 3;
         board_completion_notify();
     }
-    UNLOCK();
-#ifdef _WIN32
-    return 0;
-#else
-    return NULL;
-#endif
+    worker_unlock(&worker);
 }
 int vault_worker_start(void) {
     memset(jobs, 0, sizeof(jobs));
@@ -141,49 +114,35 @@ int vault_worker_start(void) {
     ending = 0;
     healthy = 1;
     next_ticket = 1;
-#ifdef _WIN32
-    InitializeCriticalSection(&mutex);
-    InitializeConditionVariable(&condition);
-    worker = (HANDLE)_beginthreadex(NULL, 32 * 1024 * 1024, work, NULL, 0, NULL);
-    if (!worker) {
-        DeleteCriticalSection(&mutex);
+    if (!worker_start(&worker, run_queue)) {
         return 0;
     }
-#else
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 32 * 1024 * 1024);
-    int created = pthread_create(&worker, &attr, work, NULL);
-    pthread_attr_destroy(&attr);
-    if (created)
-        return 0;
-#endif
     running = 1;
     return 1;
 }
 void vault_worker_session(int slot, unsigned long id, int active) {
     if (!running || slot < 0 || slot >= CONNECTION_MAX)
         return;
-    LOCK();
+    worker_lock(&worker);
     if (active || sessions[slot].id == id) {
         sessions[slot].id = id;
         sessions[slot].active = active;
     }
-    UNLOCK();
+    worker_unlock(&worker);
 }
 void vault_worker_account(uint32_t user, uint32_t epoch) {
     if (!running || !user || user > MEMBER_MAX)
         return;
-    LOCK();
+    worker_lock(&worker);
     if (epoch > epochs[user])
         epochs[user] = epoch;
-    UNLOCK();
+    worker_unlock(&worker);
 }
 void vault_worker_health(int ok) {
     if (running) {
-        LOCK();
+        worker_lock(&worker);
         healthy = ok;
-        UNLOCK();
+        worker_unlock(&worker);
     }
 }
 int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body) {
@@ -196,7 +155,7 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
     if (length >= sizeof(q->body)) {
         return 0;
     }
-    LOCK();
+    worker_lock(&worker);
     if (epochs[q->user] < q->user_epoch)
         epochs[q->user] = q->user_epoch;
     const int first = q->zcontrol ? ORDINARY_JOBS : 0;
@@ -210,46 +169,40 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
             }
             j->principal = *p;
             if (!valid_locked(j)) {
-                UNLOCK();
+                worker_unlock(&worker);
                 return 0;
             }
             j->ticket = next_ticket++;
             j->state = 1;
-            WAKE();
-            UNLOCK();
+            worker_wake(&worker);
+            worker_unlock(&worker);
             return 1;
         }
-    UNLOCK();
+    worker_unlock(&worker);
     return 0;
 }
 int vault_worker_poll(BoardResult *r) {
     if (!running)
         return 0;
-    LOCK();
+    worker_lock(&worker);
     for (int i = 0; i < JOBS; i++)
         if (jobs[i].state == 3) {
             *r = jobs[i].result;
             OPENSSL_cleanse(&jobs[i], sizeof(jobs[i]));
-            UNLOCK();
+            worker_unlock(&worker);
             return 1;
         }
-    UNLOCK();
+    worker_unlock(&worker);
     return 0;
 }
 void vault_worker_stop(void) {
     if (!running)
         return;
-    LOCK();
+    worker_lock(&worker);
     ending = 1;
-    WAKE();
-    UNLOCK();
-#ifdef _WIN32
-    WaitForSingleObject(worker, INFINITE);
-    CloseHandle(worker);
-    DeleteCriticalSection(&mutex);
-#else
-    pthread_join(worker, NULL);
-#endif
+    worker_wake(&worker);
+    worker_unlock(&worker);
+    worker_join(&worker);
     running = 0;
     OPENSSL_cleanse(jobs, sizeof(jobs));
 }
