@@ -126,7 +126,7 @@ static int catalog_header(const OperationPage *page, DisplayListKind *kind, Disp
 
 /* Rows borrow both the operation page and the caller's audit date buffers until rendering. */
 static int catalog_rows(const OperationPage *page, unsigned count, DisplayListRow *rows,
-                         char dates[][40]) {
+                        char dates[][40]) {
     if (count > DISPLAY_LIST_MAX) {
         return 0;
     }
@@ -657,8 +657,8 @@ static int editor_prompt(Session *s, const SessionRtbbsState *state) {
     if (!state->editor.editor_numbers) {
         return 0;
     }
-    unsigned next = state->editor.editor_line ? state->editor.editor_at
-                                              : session_impl_editor_count(s) + 1;
+    unsigned next =
+        state->editor.editor_line ? state->editor.editor_at : session_impl_editor_count(s) + 1;
     if (session_rtbbs_display_available(s)) {
         const DisplayListRow row = {.number = next};
         session_display_menu_or_notice(s, DISPLAY_EDITOR_NEXT_LINE,
@@ -673,7 +673,8 @@ static int editor_prompt(Session *s, const SessionRtbbsState *state) {
 
 void session_rtbbs_prompt(Session *s) {
     const SessionRtbbsState *state = rtbbs_const(s);
-    if (!prompt_ready(s, state) || selection_prompt(s, state) || state->presentation.classic_input) {
+    if (!prompt_ready(s, state) || selection_prompt(s, state) ||
+        state->presentation.classic_input) {
         return;
     }
     if (state->editor.editing && editor_prompt(s, state)) {
@@ -782,8 +783,8 @@ static int help_index(Session *s, const char *text, int paginate, char *out, siz
     }
     size_t have = strlen(out);
     if (session_rtbbs_display_available(s)) {
-        return session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate,
-                                      out + have, capacity - have);
+        return session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate, out + have,
+                                      capacity - have);
     }
     snprintf(out + have, capacity - have, "%s",
              ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_SIGOP_LINK));
