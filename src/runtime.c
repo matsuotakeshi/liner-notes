@@ -282,8 +282,9 @@ static void door_result(BoardResult *r) {
         doors_list(r->service_next, r->text, sizeof(r->text));
         return;
     }
-    if (r->slot < 0 || r->slot >= SLOTS)
+    if (r->slot < 0 || r->slot >= SLOTS) {
         return;
+    }
     Connection *c = &connections[r->slot];
     Session *s = &c->app;
     if (c->fd == INVALID || s->core.id != r->session || !s->core.user || s->core.closing ||
@@ -301,17 +302,17 @@ static void door_result(BoardResult *r) {
                          s->core.user_epoch, terminal_select, &r->feedback.door_error);
     if (!c->door) {
         r->feedback.failed = 1;
-        strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL
-                            ? "ERR game busy\r\n"
-                            : "ERR game unavailable\r\n");
+        strcpy(r->text, r->feedback.door_error == DOOR_REQUEST_FULL ? "ERR game busy\r\n"
+                                                                    : "ERR game unavailable\r\n");
         return;
     }
     s->connection.door = 1;
     c->used = 0;
     terminal_clear(&c->terminal);
     session_scan_pause(s);
-    if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text)))
+    if (!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, r->text, sizeof(r->text))) {
         session_abort(s);
+    }
 }
 
 static void userlog_result(BoardResult *r) {
@@ -329,9 +330,10 @@ static void userlog_result(BoardResult *r) {
                 r->feedback.page_found = 1;
                 r->feedback.page_next = page.next;
             }
-        } else
+        } else {
             userlog_table(r->service_number, r->service_next, all, now_ms(), r->text,
                           sizeof(r->text));
+        }
         return;
     }
     int stats = r->service_action == 'V';
@@ -349,9 +351,10 @@ static void userlog_result(BoardResult *r) {
             r->feedback.page_found = 1;
             r->feedback.page_next = page.next;
         }
-    } else
+    } else {
         userlog_report(r->service_number, r->service_next, all, stats, now_ms(), r->text,
                        sizeof(r->text));
+    }
 }
 
 static void connection_list_result(BoardResult *r) {
@@ -359,8 +362,9 @@ static void connection_list_result(BoardResult *r) {
     size_t count = 0;
     for (int i = 0; i < SLOTS; i++) {
         Connection *c = &connections[i];
-        if (c->fd == INVALID)
+        if (c->fd == INVALID) {
             continue;
+        }
         ConnectionState state = connection_state(c);
         ConnectionSummary *row = &rows[count++];
         memset(row, 0, sizeof(*row));
@@ -394,12 +398,13 @@ static void control_result(BoardResult *r) {
         strcpy(r->text, "ANNOUNCE SENT\r\n");
     } else if (r->service_action == 'K') {
         int found = 0;
-        for (int i = 0; i < SLOTS; i++)
+        for (int i = 0; i < SLOTS; i++) {
             if (connections[i].fd != INVALID && connections[i].app.core.id == r->service_number) {
                 drop(&connections[i]);
                 found = 1;
                 break;
             }
+        }
         r->feedback.failed = !found;
         snprintf(r->text, sizeof(r->text), found ? "DISCONNECTED %u\r\n" : "ERR no connection\r\n",
                  r->service_number);
@@ -413,8 +418,9 @@ static void control_result(BoardResult *r) {
         snprintf(r->text, sizeof(r->text), "SHUTDOWN SCHEDULED %u\r\n", r->service_number);
     }
     if (!r->feedback.failed &&
-        (r->service_action == 'K' || r->service_action == 'S' || r->service_action == 'C'))
+        (r->service_action == 'K' || r->service_action == 'S' || r->service_action == 'C')) {
         r->feedback.connection_control = 1;
+    }
 }
 
 static void service_result(BoardResult *r) {
@@ -422,27 +428,34 @@ static void service_result(BoardResult *r) {
         door_result(r);
         return;
     }
-    if (r->all_accounts_changed)
-        for (int i = 0; i < SLOTS; i++)
-            if (connections[i].fd != INVALID && connections[i].app.core.id != r->session)
+    if (r->all_accounts_changed) {
+        for (int i = 0; i < SLOTS; i++) {
+            if (connections[i].fd != INVALID && connections[i].app.core.id != r->session) {
                 session_revoke(&connections[i].app);
-    if (r->access_refresh)
-        for (int i = 0; i < SLOTS; i++)
+            }
+        }
+    }
+    if (r->access_refresh) {
+        for (int i = 0; i < SLOTS; i++) {
             if (connections[i].fd != INVALID) {
                 Session *s = &connections[i].app;
                 session_access_refresh(s);
             }
-    if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh)
+        }
+    }
+    if ((!r->service_action || strchr("GgM", r->service_action)) && !r->board_refresh) {
         return;
+    }
     if (r->service_action == 'u' || r->service_action == 'U' || r->service_action == 'V') {
         userlog_result(r);
         return;
     }
     if (r->service_action == 'b' || r->board_refresh) {
-        for (int i = 0; i < SLOTS; i++)
+        for (int i = 0; i < SLOTS; i++) {
             if (connections[i].fd != INVALID) {
                 session_board_refresh(&connections[i].app);
             }
+        }
         return;
     }
     if (r->service_action == 'L') {
