@@ -643,8 +643,7 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
     memmove(c->input, c->input + consumed, c->used - consumed);
     c->used -= consumed;
 }
-/* Decode only up to one completed line, then let the application change input
- * policy before decoding any following bytes (including a pipelined password). */
+
 static void door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!s->core.active || s->core.closing) {
@@ -800,6 +799,81 @@ static int encoding_command(Connection *c) {
     session_impl_prompt(s);
     return 1;
 }
+
+static int handle_scan_input(Connection *c, uint64_t now) {
+    Session *s = &c->app;
+    size_t consumed = 0;
+    int stop = 0;
+    while (consumed < c->used) {
+        int rc = terminal_receive(&c->terminal, c->input[consumed++], 0);
+        if (rc < 0) {
+            return 0;
+        }
+        if (rc > 0 || c->terminal.size) {
+            stop = 1;
+            break;
+        }
+    }
+    memmove(c->input, c->input + consumed, c->used - consumed);
+    c->used -= consumed;
+    if (stop) {
+        connection_input(&c->clock, now);
+        terminal_clear(&c->terminal);
+        c->used = 0;
+        session_scan_stop(s);
+    }
+    return 1;
+}
+
+static int receive_frame_byte(Connection *c, unsigned char input, uint64_t now) {
+    Session *s = &c->app;
+    unsigned char byte;
+    int decoded = terminal_binary_receive(&c->terminal, input, &byte);
+    if (decoded < 0)
+        return -1;
+    int complete = decoded ? session_binary_byte(s, byte, now) : 0;
+    return s->core.active ? complete : -1;
+}
+
+static int secret_echo_refused(const Connection *c) {
+    return session_secret(&c->app) && c->terminal.mode == TERMINAL_TELNET &&
+           !telnet_echo(&c->terminal.telnet);
+}
+
+static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
+    Session *s = &c->app;
+    Terminal *t = &c->terminal;
+    unsigned old_width = t->telnet.width, old_height = t->telnet.height;
+    size_t old_size = t->size;
+    t->uppercase = session_uppercase(s, t->line, t->size);
+    t->keys = session_keys(s);
+    int result = terminal_receive(t, input, session_secret(s));
+    if (result > 0 || t->size != old_size)
+        connection_input(&c->clock, now);
+    if (t->mode == TERMINAL_TELNET &&
+        (old_width != t->telnet.width || old_height != t->telnet.height))
+        session_dimensions(s, t->telnet.width, t->telnet.height);
+    if (result < 0 || secret_echo_refused(c))
+        return -1;
+    if (!result)
+        return 0;
+
+    s->connection.binary_allowed = terminal_binary_ready(t);
+    if (result == TERMINAL_KEY)
+        session_key(s, t->key, now);
+    else if (result == TERMINAL_ENCODING_ERROR) {
+        charset_notice(c, DISPLAY_GUIDE_CHARSET_RETRY, t->charset.encoding);
+        if (s->core.active)
+            session_impl_prompt(s);
+    } else if (!appearance_command(c) && !encoding_command(c))
+        session_line(s, t->line, t->size, now);
+    terminal_clear(t);
+    /* A completed command may have just switched to secret input. */
+    if (secret_echo_refused(c))
+        session_abort(s);
+    return 1;
+}
+
 static void advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (s->connection.door) {
@@ -812,28 +886,9 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         return;
     }
     terminal_set_text_encoding(&c->terminal, interactive_text(c));
-    if (allow_input && session_auto_read(s) && c->used) {
-        size_t consumed = 0;
-        int stop = 0;
-        while (consumed < c->used) {
-            int rc = terminal_receive(&c->terminal, c->input[consumed++], 0);
-            if (rc < 0) {
-                drop(c);
-                return;
-            }
-            if (rc > 0 || c->terminal.size) {
-                stop = 1;
-                break;
-            }
-        }
-        memmove(c->input, c->input + consumed, c->used - consumed);
-        c->used -= consumed;
-        if (stop) {
-            connection_input(&c->clock, now);
-            terminal_clear(&c->terminal);
-            c->used = 0;
-            session_scan_stop(s);
-        }
+    if (allow_input && session_auto_read(s) && c->used && !handle_scan_input(c, now)) {
+        drop(c);
+        return;
     }
     /* A buffered stop key takes priority over starting the next article. */
     if (session_auto_read(s) && ((!allow_input && c->used) || c->queued > OUT_CAP / 2))
@@ -846,62 +901,20 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
     }
     if (!allow_input || !session_ready(s) || c->queued > OUT_CAP / 2)
         return;
+    /* Decode only up to one completed line, then let the application change input
+     * policy before decoding any following bytes (including a pipelined password). */
     size_t consumed = 0;
     terminal_set_binary(&c->terminal, s->connection.binary);
     while (consumed < c->used) {
-        if (s->connection.binary) {
-            unsigned char byte;
-            int decoded = terminal_binary_receive(&c->terminal, c->input[consumed++], &byte);
-            if (decoded < 0) {
-                drop(c);
-                return;
-            }
-            int complete = decoded ? session_binary_byte(s, byte, now) : 0;
-            if (complete < 0 || !s->core.active) {
-                drop(c);
-                return;
-            }
-            if (complete)
-                break;
-            continue;
-        }
-        unsigned old_width = c->terminal.telnet.width, old_height = c->terminal.telnet.height;
-        size_t old_size = c->terminal.size;
-        c->terminal.uppercase = session_uppercase(s, c->terminal.line, c->terminal.size);
-        c->terminal.keys = session_keys(s);
-        int result = terminal_receive(&c->terminal, c->input[consumed++], session_secret(s));
-        if (result > 0 || c->terminal.size != old_size) {
-            connection_input(&c->clock, now);
-        }
-        if (c->terminal.mode == TERMINAL_TELNET &&
-            (old_width != c->terminal.telnet.width || old_height != c->terminal.telnet.height))
-            session_dimensions(s, c->terminal.telnet.width, c->terminal.telnet.height);
+        unsigned char input = c->input[consumed++];
+        int result = s->connection.binary ? receive_frame_byte(c, input, now)
+                                          : receive_text_byte(c, input, now);
         if (result < 0) {
             drop(c);
             return;
         }
-        if (session_secret(s) && c->terminal.mode == TERMINAL_TELNET &&
-            !telnet_echo(&c->terminal.telnet)) {
-            drop(c);
-            return;
-        }
-        if (result > 0) {
-            s->connection.binary_allowed = terminal_binary_ready(&c->terminal);
-            if (result == TERMINAL_KEY)
-                session_key(s, c->terminal.key, now);
-            else if (result == TERMINAL_ENCODING_ERROR) {
-                charset_notice(c, DISPLAY_GUIDE_CHARSET_RETRY, c->terminal.charset.encoding);
-                if (s->core.active)
-                    session_impl_prompt(s);
-            } else if (!appearance_command(c) && !encoding_command(c))
-                session_line(s, c->terminal.line, c->terminal.size, now);
-            terminal_clear(&c->terminal);
-            /* Do not accept passwords from Telnet clients declining remote echo. */
-            if (session_secret(s) && c->terminal.mode == TERMINAL_TELNET &&
-                !telnet_echo(&c->terminal.telnet))
-                session_abort(s);
+        if (result > 0)
             break;
-        }
     }
     memmove(c->input, c->input + consumed, c->used - consumed);
     c->used -= consumed;
