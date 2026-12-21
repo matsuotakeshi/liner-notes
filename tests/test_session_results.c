@@ -178,6 +178,57 @@ static void mmm_composition_results(Session *s, OperationResult *r) {
     assert(s->core.closing);
 }
 
+static void composition_line_test(Session *s, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    MmmUi *m = mmm_state(s);
+    m->input = INPUT_TITLE;
+    ui->line(s, (char[]){"Title"}, 5);
+    if (ui == session_ui_ktbbs()) {
+        assert(m->input == INPUT_KTBBS_CONFIRM);
+        ui->line(s, (char[]){"Y"}, 1);
+    }
+    assert(m->input == INPUT_BODY && m->insert_at == 1 && !strcmp(m->title, "Title"));
+    ui->line(s, (char[]){"MiXeD"}, 5);
+    assert(m->insert_at == 2 && !strcmp(m->body, "MiXeD\r\n"));
+    if (ui == session_ui_ktbbs()) {
+        ui->line(s, (char[]){"//"}, 2);
+    } else {
+        ui->line(s, (char[]){"."}, 1);
+    }
+    assert(m->input == INPUT_EDITOR);
+    mmm_ui_editor(s, (char[]){"i 1"});
+    assert(m->input == INPUT_BODY && m->insert_at == 1);
+    ui->line(s, (char[]){"first"}, 5);
+    assert(!strcmp(m->body, "first\r\nMiXeD\r\n"));
+    m->input = INPUT_EDITOR;
+    mmm_ui_editor(s, (char[]){"q"});
+    assert(m->input == INPUT_NONE && !m->title[0] && !m->body[0] && !m->undo);
+    free(s->ui_binding.state);
+}
+
+static void sysop_composition_test(Session *s, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    int *sysop = ui == session_ui_wwiv() ? &wwiv_state(s)->sysop_mail : &erika_state(s)->sysop_mail;
+    *sysop = 1;
+    MmmUi *m = mmm_state(s);
+    m->input = INPUT_EDITOR;
+    strcpy(m->title, "question");
+    mmm_ui_editor(s, (char[]){"w"});
+    assert(*sysop && !s->core.pending && !m->job && m->input == INPUT_EDITOR);
+    strcpy(m->body, "message");
+    /* The inactive session rejects submission. Keep the text and recipient mode. */
+    mmm_ui_editor(s, (char[]){"w"});
+    assert(*sysop && !s->core.pending && !m->job && m->input == INPUT_EDITOR);
+    assert(!strcmp(m->title, "question") && !strcmp(m->body, "message"));
+    free(s->ui_binding.state);
+}
+
 static void draft_restore_test(Session *s, OperationResult *r, const SessionUiAdapter *ui,
                                MmmJob job) {
     memset(s, 0, sizeof(*s));
@@ -695,6 +746,11 @@ void session_results_test(void) {
     free(state);
     mmm_results_test(s, r, session_ui_mmm());
     mmm_results_test(s, r, session_ui_mash());
+    composition_line_test(s, session_ui_mmm());
+    composition_line_test(s, session_ui_mash());
+    composition_line_test(s, session_ui_ktbbs());
+    sysop_composition_test(s, session_ui_wwiv());
+    sysop_composition_test(s, session_ui_erika_k());
     draft_restore_test(s, r, session_ui_mmm(), JOB_NOTE_DRAFT);
     draft_restore_test(s, r, session_ui_mash(), JOB_NOTE_DRAFT);
     draft_restore_test(s, r, session_ui_net_cock(), JOB_NET_DRAFT);
