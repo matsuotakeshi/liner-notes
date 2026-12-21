@@ -753,26 +753,7 @@ static void mail_next(Session *s) {
     }
 }
 
-static int extension(Session *s, char *line, int area) {
-    char *end = line + strcspn(line, " \t");
-    int split = *end != 0;
-    char *argument = end;
-    if (split) {
-        *end = 0;
-        argument = end + 1 + strspn(end + 1, " \t");
-    }
-    char name[32];
-    size_t n = strlen(line);
-    if (n >= sizeof(name)) {
-        if (split) {
-            *end = ' ';
-        }
-        return 0;
-    }
-    for (size_t i = 0; i <= n; i++) {
-        char c = line[i];
-        name[i] = (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
-    }
+static int named_command(Session *s, int area, char *name, char *argument) {
     MmmUi *m = mmm_state(s);
     int handled = 1;
     if (!strcmp(name, "ui") && (area == MAIN_SCREEN || area == KTBBS_EXT_SCREEN || !s->core.user)) {
@@ -816,21 +797,37 @@ static int extension(Session *s, char *line, int area) {
         handled = mmm_ui_term_command(s, name, argument);
     } else if (area == MANAGE_SCREEN) {
         handled = mmm_ui_manage_command(s, name, argument);
+    } else if ((area == MAIL_SCREEN || area == FILER_SCREEN) && !strcmp(name, "protocol")) {
+        handled = mmm_ui_transfer_protocol(s, argument);
     } else if (area == MAIL_SCREEN) {
-        if (!strcmp(name, "protocol")) {
-            handled = mmm_ui_transfer_protocol(s, argument);
-        } else {
-            handled = mmm_ui_mail_command(s, name, argument);
-        }
+        handled = mmm_ui_mail_command(s, name, argument);
     } else if (area == FILER_SCREEN) {
-        if (!strcmp(name, "protocol")) {
-            handled = mmm_ui_transfer_protocol(s, argument);
-        } else {
-            handled = mmm_ui_filer_command(s, name, argument);
-        }
+        handled = mmm_ui_filer_command(s, name, argument);
     } else {
         handled = 0;
     }
+    return handled;
+}
+
+static int extension(Session *s, char *line, int area) {
+    char name[32];
+    size_t n = strcspn(line, " \t");
+    char *end = line + n;
+    int split = *end != 0;
+    char *argument = end;
+    if (split) {
+        *end = 0;
+        argument = end + 1 + strspn(end + 1, " \t");
+    }
+    int handled = 0;
+    if (n < sizeof(name)) {
+        for (size_t i = 0; i <= n; i++) {
+            char c = line[i];
+            name[i] = (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+        }
+        handled = named_command(s, area, name, argument);
+    }
+    /* Unclaimed input, including overlong words, keeps the legacy space separator. */
     if (split) {
         *end = ' ';
     }
