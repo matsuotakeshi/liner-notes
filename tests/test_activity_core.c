@@ -150,6 +150,23 @@ int main(void) {
     epoch++;
     assert(activity_gather_read(&member, 0, &row) == ACTIVITY_REVOKED && zero(&row, sizeof(row)));
     epoch--;
+    /* A full page still needs an authorized lookahead to decide whether to continue. */
+    count = limit = 5;
+    unsigned cursor = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_OK);
+        assert(!row.end && row.next == cursor + 1);
+        cursor = row.next;
+    }
+    epoch++;
+    assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_REVOKED);
+    assert(zero(&row, sizeof(row)));
+    epoch--;
+    assert(activity_gather_read(&member, cursor, &row) == ACTIVITY_OK && !row.end);
+    assert(row.next == 5);
+    assert(activity_gather_read(&member, row.next, &row) == ACTIVITY_OK && row.end);
+    count = 1;
+    limit = 2;
     puts(
         "PASS: copied bounded Gather snapshot, end/cursor, storage failure and page reauthorization");
 
