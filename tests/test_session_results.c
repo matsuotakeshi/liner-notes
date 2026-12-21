@@ -246,6 +246,18 @@ static void wani_route_test(Session *s) {
     u->topic_step = 0;
     wani_line(s, (char[]){"topic -d"});
     assert(!wani_ready(s) && !wani_secret(s) && u->topic_step == 2);
+    u->topic_step = 0;
+    u->common.screen = OPEN_SCREEN;
+    u->mode = WANI_VIEW_FLAT;
+    u->view = WANI_ARTICLE;
+    u->traversal = 1;
+    u->opening = 1;
+    u->unread = 1;
+    u->range_active = 1;
+    strcpy(u->query, "term");
+    wani_line(s, (char[]){"Z"});
+    assert(u->view == WANI_HOME_BOARD && u->common.screen == BOARD_SCREEN);
+    assert(!u->traversal && !u->opening && !u->unread && !u->range_active && !u->query[0]);
     free(s->ui_binding.state);
 }
 
