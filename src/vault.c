@@ -1919,84 +1919,93 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
     CLOSE(fd);
     return r;
 }
-VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
-    if (!allowed(p, CAP_VAULT_UPLOAD))
-        return VAULT_DENIED;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    r = upload_access(v, p, id, 0);
-    int blob = -1;
-    if (r != VAULT_OK)
-        goto finish_done;
-    if ((*vault_file(v, id)).state == VAULT_UPLOAD_COMMITTED) {
-        *out = (*vault_file(v, id)).entry;
-        goto finish_done;
+/** Verify an already open payload against the reservation. The descriptor
+ * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
+ */
+static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
+    struct STAT st;
+    if (FSTAT(blob, &st)) {
+        return VAULT_STORAGE;
     }
-    if ((*vault_file(v, id)).state != VAULT_UPLOAD_ACTIVE) {
-        r = VAULT_INVALID;
-        goto finish_done;
+    if (st.st_size != upload->size) {
+        return VAULT_INVALID;
     }
+    unsigned char sum[32];
+    if (!payload_digest(v, PAYLOAD_UPLOAD, blob, -1, upload->size, sum)) {
+        return VAULT_STORAGE;
+    }
+    if (memcmp(sum, upload->sha256, sizeof(sum))) {
+        return VAULT_INVALID;
+    }
+    return SYNC(blob) ? VAULT_STORAGE : VAULT_OK;
+}
+
+/** Under the index lock, stage verified data without publishing it in the index.
+ * A retry may find the numbered file already linked. Verify it again and never
+ * replace it. Keep the two directory syncs on either side of part removal.
+ */
+static VaultResult stage_upload(Vault *v, uint32_t id, const VaultEntry *upload) {
     char file[4096], part[4096];
     path(v, file, id);
     part_path(v, id, part);
     uint64_t size = 0;
     int staged = file_size(file, &size);
     if (staged < 0) {
-        r = VAULT_STORAGE;
-        goto finish_done;
+        return VAULT_STORAGE;
     }
-    blob = regular_open(staged ? file : part, O_RDWR);
-    if (blob < 0 && errno == ENOENT && !staged && !(*vault_file(v, id)).upload.size)
+    int blob = regular_open(staged ? file : part, O_RDWR);
+    if (blob < 0 && errno == ENOENT && !staged && !upload->size) {
         blob = regular_open(part, O_RDWR | O_CREAT | O_EXCL);
-    struct STAT st;
-    if (blob < 0 || FSTAT(blob, &st)) {
-        r = VAULT_STORAGE;
-        goto finish_done;
     }
-    if (st.st_size != (*vault_file(v, id)).upload.size) {
-        r = VAULT_INVALID;
-        goto finish_done;
+    if (blob < 0) {
+        return VAULT_STORAGE;
     }
-    unsigned char sum[32];
-    if (!payload_digest(v, PAYLOAD_UPLOAD, blob, -1, vault_file(v, id)->upload.size, sum)) {
-        r = VAULT_STORAGE;
-        goto finish_done;
-    }
-    if (memcmp(sum, vault_file(v, id)->upload.sha256, sizeof(sum))) {
-        r = VAULT_INVALID;
-        goto finish_done;
-    }
-    if (SYNC(blob)) {
-        r = VAULT_STORAGE;
-        goto finish_done;
-    }
+    VaultResult r = verify_upload(v, blob, upload);
     CLOSE(blob);
-    blob = -1;
+    if (r != VAULT_OK) {
+        return r;
+    }
     if (!staged) {
 #ifdef _WIN32
         if (!CreateHardLinkA(file, part, NULL)) {
-            r = VAULT_STORAGE;
-            goto finish_done;
+            return VAULT_STORAGE;
         }
 #else
         if (link(part, file)) {
-            r = VAULT_STORAGE;
-            goto finish_done;
+            return VAULT_STORAGE;
         }
 #endif
     }
     if (!dir_sync(v) || !remove_staged(part) || !dir_sync(v)) {
-        r = VAULT_STORAGE;
-        goto finish_done;
+        return VAULT_STORAGE;
     }
-    r = write_event(v, fd, 'P', id, p->subject, "", timestamp());
-    if (r == VAULT_OK)
-        *out = (*vault_file(v, id)).entry;
-finish_done:
-    if (blob >= 0)
-        CLOSE(blob);
+    return VAULT_OK;
+}
+
+VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, VaultEntry *out) {
+    if (!allowed(p, CAP_VAULT_UPLOAD)) {
+        return VAULT_DENIED;
+    }
+    int fd;
+    VaultResult r = begin(v, &fd);
+    if (r != VAULT_OK) {
+        return r;
+    }
+    r = upload_access(v, p, id, 0);
+    if (r == VAULT_OK) {
+        const FileState *file = vault_file(v, id);
+        if (file->state == VAULT_UPLOAD_ACTIVE) {
+            r = stage_upload(v, id, &file->upload);
+            if (r == VAULT_OK) {
+                r = write_event(v, fd, 'P', id, p->subject, "", timestamp());
+            }
+        } else if (file->state != VAULT_UPLOAD_COMMITTED) {
+            r = VAULT_INVALID;
+        }
+    }
+    if (r == VAULT_OK) {
+        *out = vault_file(v, id)->entry;
+    }
     CLOSE(fd);
     return r;
 }
