@@ -1111,6 +1111,307 @@ static int advance_connection(Connection *c, uint64_t now, int *timeout) {
     return 1;
 }
 
+/* Accepted sockets belong to the caller until the slot takes ownership.
+ * Keep the raw descriptor open only if it can be attached immediately. */
+static int prepare_accepted_socket(socket_t fd) {
+    int slot = -1;
+    for (int i = 0; i < SLOTS; i++) {
+        if (connections[i].fd == INVALID) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX || nonblock(fd)) {
+        return -1;
+    }
+    /* Interactive commands and connector receipts must not wait for a delayed ACK. */
+    int no_delay = 1;
+    if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&no_delay, sizeof(no_delay))) {
+        return -1;
+    }
+    return slot;
+}
+
+static int start_terminal(Connection *c, LnSshServer *ssh) {
+    if (ssh) {
+        c->ssh = ln_ssh_accept(ssh, (int)c->fd, now_ms(), ssh_authenticate, c);
+        if (!c->ssh) {
+            return 0;
+        }
+    }
+    if (!terminal_init(&c->terminal, ssh ? TERMINAL_PLAIN : terminal_mode, queue_bytes, c)) {
+        return 0;
+    }
+    if (c->terminal.mode != TERMINAL_RAW &&
+        !terminal_charset_set(&c->terminal.charset, default_encoding)) {
+        fprintf(stderr, "terminal charset unavailable for new connection\n");
+        return 0;
+    }
+    return 1;
+}
+
+/* Rejecting one peer is local. Only a failed connection log write stops the server.
+ * Keep the historical RAW log label for SSH. */
+static int accept_connection(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+    struct sockaddr_in peer;
+    socklen_t peer_size = sizeof(peer);
+    socket_t fd = accept(listener, (struct sockaddr *)&peer, &peer_size);
+    if (fd == INVALID) {
+        return 1;
+    }
+    int slot = prepare_accepted_socket(fd);
+    if (slot < 0) {
+        close_socket(fd);
+        return 1;
+    }
+    Connection *c = &connections[slot];
+    c->fd = fd;
+    char address[48];
+    if (inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address))) {
+        snprintf(c->peer, sizeof(c->peer), "%s:%u", address, (unsigned)ntohs(peer.sin_port));
+    }
+    if (!start_terminal(c, ssh)) {
+        drop(c);
+        return 1;
+    }
+
+    SessionIO io = {c, app_write, online, app_drained};
+    (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled, member_mode, menu_mode,
+                          default_language, ui);
+    if (!c->app.core.active) {
+        drop(c);
+        return 1;
+    }
+    const char *transport = !ssh && terminal_mode == TERMINAL_TELNET ? "TELNET" : "RAW";
+    if (!userlog_connect(slot, transport, now_ms())) {
+        fprintf(stderr, "userlog: connection write failed\n");
+        drop(c);
+        return 0;
+    }
+    c->userlog_registered = 1;
+    c->clock.started = c->clock.last_input = now_ms();
+    c->app.connection.zmodem_available = zhelper != NULL;
+    c->app.connection.restore_charset = restore_charset;
+    if (shutdown_state.at) {
+        unsigned remaining = connection_shutdown_remaining(&shutdown_state, now_ms());
+        session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining, shutdown_state.reason);
+    }
+    vault_worker_session(slot, c->app.core.id, 1);
+    return 1;
+}
+
+/* The first entries are the main and optional SSH listeners. Negative slots
+ * wake the loop but never dispatch ordinary socket I/O. */
+enum {
+    POLL_CAP = CONNECTION_MAX + 3 + ZMODEM_MAX,
+    WAKE_BOARD = -1,
+    WAKE_SSH = -2,
+    WAKE_TRANSFER = -3
+};
+typedef struct {
+    pollfd_t fds[POLL_CAP];
+    int slots[POLL_CAP];
+    unsigned count;
+    int timeout;
+} RuntimePoll;
+
+static void watch_socket(RuntimePoll *poll, socket_t fd, short events, int slot) {
+    unsigned index = poll->count++;
+    poll->fds[index].fd = fd;
+    poll->fds[index].events = events;
+    poll->slots[index] = slot;
+}
+
+static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
+    Connection *c = &connections[slot];
+    Session *s = &c->app;
+    if (s->core.closing && !c->queued) {
+        drop(c);
+        return;
+    }
+    /* A paused SSH reader cannot consume the buffer until controls drain. */
+    if (c->used == CAP && !c->ssh_input_held && !s->connection.zmodem) {
+        drop(c);
+        return;
+    }
+    if (s->connection.zmodem) {
+        if (poll->timeout > 1) {
+            poll->timeout = 1;
+        }
+        /* Only the next transfer pump may consume a request between chunks. */
+        int control = zhost_control_fd(c->zhost);
+        if (control >= 0) {
+            watch_socket(poll, control, POLLIN, WAKE_TRANSFER);
+        }
+    }
+    if (session_ready(s) && c->queued <= OUT_CAP / 2 && c->used) {
+        poll->timeout = 0;
+    }
+    if (s->core.wake > now && s->core.wake - now < (uint64_t)poll->timeout) {
+        poll->timeout = (int)(s->core.wake - now);
+    }
+
+    short events = 0;
+    if (c->ssh) {
+        events = POLLIN;
+        if (ln_ssh_wants_write(c->ssh)) {
+            events |= POLLOUT;
+        }
+    } else {
+        if (!s->core.closing && c->used < CAP && c->queued <= OUT_CAP / 2) {
+            events = POLLIN;
+        }
+        if (c->queued) {
+            events |= POLLOUT;
+        }
+    }
+    watch_socket(poll, c->fd, events, slot);
+}
+
+static int prepare_poll(RuntimePoll *poll, socket_t listener, LnSshServer *ssh) {
+    memset(poll->fds, 0, sizeof(poll->fds));
+    poll->count = 0;
+    watch_socket(poll, listener, POLLIN, -1);
+    if (ssh) {
+        watch_socket(poll, ln_ssh_listener(ssh), POLLIN, WAKE_SSH);
+    }
+    int notification = board_completion_fd();
+    if (notification >= 0) {
+        watch_socket(poll, notification, POLLIN, WAKE_BOARD);
+    }
+    uint64_t now = now_ms();
+    poll->timeout = 50;
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        if (c->fd == INVALID) {
+            continue;
+        }
+        if (!userlog_update(i, c->app.core.user, now) || !userlog_maintain()) {
+            fprintf(stderr, "userlog: write failed\n");
+            return 0;
+        }
+        if (!advance_connection(c, now, &poll->timeout)) {
+            drop(c);
+            continue;
+        }
+        if (c->fd == INVALID) {
+            continue;
+        }
+        if (!userlog_update(i, c->app.core.user, now)) {
+            return 0;
+        }
+        watch_session(poll, i, now);
+    }
+    return 1;
+}
+
+/* SSH channel I/O runs in advance_ssh. Plain sockets flush before reading,
+ * including when the peer hangs up in the same poll cycle. */
+static void handle_socket(Connection *c, short events) {
+    if (events & (POLLERR | POLLNVAL)) {
+        drop(c);
+        return;
+    }
+    if (c->ssh) {
+        if (events & POLLHUP) {
+            drop(c);
+        }
+        return;
+    }
+    if (events & POLLOUT) {
+        int n = (int)send(c->fd, (const char *)c->output, (int)c->queued, 0);
+        if (n > 0) {
+            c->tx_bytes += (uint64_t)n;
+            memmove(c->output, c->output + n, c->queued - (size_t)n);
+            c->queued -= (size_t)n;
+        } else if (n == 0 || !retryable()) {
+            drop(c);
+            return;
+        }
+    }
+    if (events & POLLIN) {
+        size_t room = CAP - c->used;
+        if (room > 512) {
+            room = 512;
+        }
+        int n = (int)recv(c->fd, (char *)c->input + c->used, (int)room, 0);
+        if (n > 0) {
+            c->rx_bytes += (uint64_t)n;
+            c->used += (size_t)n;
+        } else if (n == 0 || !retryable()) {
+            drop(c);
+            return;
+        }
+    }
+    if (events & POLLHUP) {
+        drop(c);
+    }
+}
+
+static void drain_sessions(uint64_t clock) {
+    notify_all(MSG_SHUTDOWN_STOPPING, 0, "");
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        if (c->fd == INVALID) {
+            continue;
+        }
+        if (c->app.connection.zmodem || c->app.connection.binary) {
+            drop(c);
+        } else {
+            session_tick(&c->app, clock);
+            c->app.core.closing = 1;
+        }
+    }
+}
+
+/* Finish the prepared part of the poll cycle on a log failure. Existing
+ * sockets are serviced before accepting either listener into a free slot. */
+static int run_event_loop(socket_t listener, LnSshServer *ssh, const SessionUiConfig *ui) {
+    int result = 0;
+    while (!stopping) {
+        uint64_t clock = now_ms();
+        ShutdownDecision shutdown = connection_shutdown_step(&shutdown_state, clock);
+        if (shutdown == SHUTDOWN_DRAIN) {
+            drain_sessions(clock);
+        }
+        if (shutdown == SHUTDOWN_STOP) {
+            stopping = 1;
+            break;
+        }
+        zhost_reap(now_ms());
+        drain_board_results();
+        doors_reap();
+        RuntimePoll events;
+        if (!prepare_poll(&events, listener, ssh)) {
+            result = 1;
+            stopping = 1;
+        }
+        if (poll_sockets(events.fds, events.count, events.timeout) < 0) {
+            if (retryable()) {
+                continue;
+            }
+            return 1;
+        }
+        for (unsigned j = 1; j < events.count; j++) {
+            if (events.slots[j] >= 0) {
+                handle_socket(&connections[events.slots[j]], events.fds[j].revents);
+            }
+        }
+        if ((events.fds[0].revents & POLLIN) && !accept_connection(listener, NULL, ui)) {
+            result = 1;
+            stopping = 1;
+            break;
+        }
+        if (ssh && (events.fds[1].revents & POLLIN) &&
+            !accept_connection((socket_t)ln_ssh_listener(ssh), ssh, ui)) {
+            result = 1;
+            stopping = 1;
+            break;
+        }
+    }
+    return result;
+}
+
 int main(int argc, char **argv) {
     const char *program = argv[0];
     const char *doors_path = NULL, *ssh_keys = NULL;
@@ -1677,244 +1978,7 @@ int main(int argc, char **argv) {
         printf("SSH LISTEN %s %u\n", ssh_config.bind, ssh_config.port);
         fflush(stdout);
     }
-    int result = 0;
-    while (!stopping) {
-        uint64_t clock = now_ms();
-        ShutdownDecision shutdown = connection_shutdown_step(&shutdown_state, clock);
-        if (shutdown == SHUTDOWN_DRAIN) {
-            notify_all(MSG_SHUTDOWN_STOPPING, 0, "");
-            for (int i = 0; i < SLOTS; i++)
-                if (connections[i].fd != INVALID) {
-                    Connection *c = &connections[i];
-                    if (c->app.connection.zmodem || c->app.connection.binary)
-                        drop(c);
-                    else {
-                        session_tick(&c->app, clock);
-                        c->app.core.closing = 1;
-                    }
-                }
-        }
-        if (shutdown == SHUTDOWN_STOP) {
-            stopping = 1;
-            break;
-        }
-        zhost_reap(now_ms());
-        drain_board_results();
-        doors_reap();
-        enum { POLL_CAP = CONNECTION_MAX + 3 + ZMODEM_MAX };
-        pollfd_t fds[POLL_CAP];
-        int map[POLL_CAP];
-        unsigned count = 1;
-        memset(fds, 0, sizeof(fds));
-        fds[0].fd = listener;
-        fds[0].events = POLLIN;
-        if (ssh_server) {
-            fds[count].fd = ln_ssh_listener(ssh_server);
-            fds[count].events = POLLIN;
-            map[count++] = -2;
-        }
-        int notification = board_completion_fd();
-        if (notification >= 0) {
-            fds[count].fd = notification;
-            fds[count].events = POLLIN;
-            map[count++] = -1;
-        }
-        uint64_t now = now_ms();
-        int timeout = 50;
-        for (int i = 0; i < SLOTS; i++) {
-            Connection *c = &connections[i];
-            if (c->fd == INVALID)
-                continue;
-            if (!userlog_update(i, c->app.core.user, now) || !userlog_maintain()) {
-                fprintf(stderr, "userlog: write failed\n");
-                result = 1;
-                stopping = 1;
-                break;
-            }
-            if (!advance_connection(c, now, &timeout)) {
-                drop(c);
-                continue;
-            }
-            if (c->fd != INVALID && !userlog_update(i, c->app.core.user, now)) {
-                result = 1;
-                stopping = 1;
-                break;
-            }
-            if (c->fd == INVALID)
-                continue;
-            Session *s = &c->app;
-            if (s->core.closing && !c->queued) {
-                drop(c);
-                continue;
-            }
-            /* A paused SSH reader has had no opportunity to consume its buffer.
-             * Apply the usual limit after control processing resumes dispatch. */
-            if (c->used == CAP && !c->ssh_input_held && !s->connection.zmodem) {
-                drop(c);
-                continue;
-            }
-            if (s->connection.zmodem) {
-                if (timeout > 1)
-                    timeout = 1;
-                /* Wake for requests between chunks. Only the next pump may
-                 * consume them, and only one helper per transfer is active. */
-                int control = zhost_control_fd(c->zhost);
-                if (control >= 0) {
-                    fds[count].fd = control;
-                    fds[count].events = POLLIN;
-                    map[count++] = -3;
-                }
-            }
-            if (session_ready(s) && c->queued <= OUT_CAP / 2 && c->used)
-                timeout = 0;
-            if (s->core.wake && s->core.wake > now && s->core.wake - now < (uint64_t)timeout)
-                timeout = (int)(s->core.wake - now);
-            fds[count].fd = c->fd;
-            if (!s->core.closing && c->used < CAP && c->queued <= OUT_CAP / 2)
-                fds[count].events = POLLIN;
-            if (c->ssh) {
-                fds[count].events = POLLIN;
-                if (ln_ssh_wants_write(c->ssh))
-                    fds[count].events |= POLLOUT;
-            } else if (c->queued)
-                fds[count].events |= POLLOUT;
-            map[count] = i;
-            count++;
-        }
-        int ready = poll_sockets(fds, count, timeout);
-        if (ready < 0) {
-            if (retryable())
-                continue;
-            result = 1;
-            break;
-        }
-        for (unsigned j = 1; j < count; j++) {
-            if (map[j] < 0)
-                continue;
-            Connection *c = &connections[map[j]];
-            short ev = fds[j].revents;
-            if (ev & (POLLERR | POLLNVAL)) {
-                drop(c);
-                continue;
-            }
-            if (c->ssh) {
-                if (ev & POLLHUP)
-                    drop(c);
-                continue;
-            }
-            if (ev & POLLOUT) {
-                int n = (int)send(c->fd, (const char *)c->output, (int)c->queued, 0);
-                if (n > 0) {
-                    c->tx_bytes += (uint64_t)n;
-                    memmove(c->output, c->output + n, c->queued - (size_t)n);
-                    c->queued -= (size_t)n;
-                } else if (n == 0 || !retryable()) {
-                    drop(c);
-                    continue;
-                }
-            }
-            if (ev & POLLIN) {
-                size_t room = CAP - c->used;
-                if (room > 512)
-                    room = 512;
-                int n = (int)recv(c->fd, (char *)c->input + c->used, (int)room, 0);
-                if (n > 0) {
-                    c->rx_bytes += (uint64_t)n;
-                    c->used += (size_t)n;
-                } else if (n == 0 || !retryable()) {
-                    drop(c);
-                    continue;
-                }
-            }
-            if (ev & POLLHUP)
-                drop(c);
-        }
-        for (int incoming = 0; incoming < (ssh_server ? 2 : 1); incoming++) {
-            if (fds[incoming].revents & POLLIN) {
-                struct sockaddr_in peer;
-                socklen_t peer_size = sizeof(peer);
-                socket_t fd = accept(incoming ? (socket_t)ln_ssh_listener(ssh_server) : listener,
-                                     (struct sockaddr *)&peer, &peer_size);
-                if (fd != INVALID) {
-                    int slot = -1;
-                    for (int i = 0; i < SLOTS; i++)
-                        if (connections[i].fd == INVALID) {
-                            slot = i;
-                            break;
-                        }
-                    if (slot < 0 || shutdown_state.drain || next_id > CONTENT_ID_MAX ||
-                        nonblock(fd))
-                        close_socket(fd);
-                    else {
-                        /* Interactive commands and connector receipts must not wait
-                     * for a delayed ACK on a preceding short response. */
-                        int no_delay = 1;
-                        if (setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char *)&no_delay,
-                                       sizeof(no_delay))) {
-                            close_socket(fd);
-                            continue;
-                        }
-                        Connection *c = &connections[slot];
-                        c->fd = fd;
-                        char address[48];
-                        if (inet_ntop(AF_INET, &peer.sin_addr, address, sizeof(address)))
-                            snprintf(c->peer, sizeof(c->peer), "%s:%u", address,
-                                     (unsigned)ntohs(peer.sin_port));
-                        if (incoming) {
-                            c->ssh =
-                                ln_ssh_accept(ssh_server, (int)fd, now_ms(), ssh_authenticate, c);
-                            if (!c->ssh) {
-                                drop(c);
-                                continue;
-                            }
-                        }
-                        if (!terminal_init(&c->terminal, incoming ? TERMINAL_PLAIN : terminal_mode,
-                                           queue_bytes, c)) {
-                            drop(c);
-                            continue;
-                        }
-                        if (c->terminal.mode != TERMINAL_RAW &&
-                            !terminal_charset_set(&c->terminal.charset, default_encoding)) {
-                            fprintf(stderr, "terminal charset unavailable for new connection\n");
-                            drop(c);
-                            continue;
-                        }
-                        SessionIO io = {c, app_write, online, app_drained};
-                        (void)session_init_ui(&c->app, io, next_id++, slot, board_enabled,
-                                              member_mode, menu_mode, default_language, &ui_config);
-                        if (!c->app.core.active) {
-                            drop(c);
-                            continue;
-                        }
-                        if (!userlog_connect(slot,
-                                             incoming                           ? "RAW"
-                                             : terminal_mode == TERMINAL_TELNET ? "TELNET"
-                                                                                : "RAW",
-                                             now_ms())) {
-                            fprintf(stderr, "userlog: connection write failed\n");
-                            drop(c);
-                            result = 1;
-                            stopping = 1;
-                            break;
-                        }
-                        c->userlog_registered = 1;
-                        c->clock.started = c->clock.last_input = now_ms();
-                        c->app.connection.zmodem_available = zhelper != NULL;
-                        c->app.connection.restore_charset = restore_charset;
-                        if (shutdown_state.at) {
-                            uint64_t clock = now_ms();
-                            unsigned remaining =
-                                connection_shutdown_remaining(&shutdown_state, clock);
-                            session_notify(&c->app, MSG_SHUTDOWN_NOTICE, remaining,
-                                           shutdown_state.reason);
-                        }
-
-                        vault_worker_session(slot, c->app.core.id, 1);
-                    }
-                }
-            }
-        } /* both listeners */
-    }
+    int result = run_event_loop(listener, ssh_server, &ui_config);
     for (int i = 0; i < SLOTS; i++)
         drop(&connections[i]);
     free(connections);
