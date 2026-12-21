@@ -769,32 +769,51 @@ int members_mark(uint32_t user, uint32_t article, int seen) {
 int members_broken(void) {
     return broken;
 }
+
+/**
+ * @brief Persist one authorized password replacement before publishing it to the live index.
+ * @param user Existing member whose credential changes.
+ * @param reset_actor Validated reset operator, or zero for a self-change.
+ * @param replacement Borrowed replacement valid for this call.
+ * @param length Validated length in bytes (8 to 128).
+ * @return 1 on commit, -1 if generation or persistence fails.
+ */
+static int store_password_change(uint32_t user, uint32_t reset_actor, const char *replacement,
+                                 size_t length) {
+    unsigned char row[128] = {0};
+    row[0] = reset_actor ? 'Q' : 'P';
+    record_put32(row + 4, user);
+    if (reset_actor) {
+        record_put32(row + 8, reset_actor);
+        record_put64(row + 12, (uint64_t)time(NULL));
+    }
+    record_put32(row + 88, ITERATIONS);
+    int result = -1;
+    if (RAND_bytes(row + 40, 16) != 1) {
+        goto cleanup;
+    }
+    if (PKCS5_PBKDF2_HMAC(replacement, (int)length, row + 40, 16, ITERATIONS, EVP_sha256(), 32,
+                          row + 56) != 1) {
+        goto cleanup;
+    }
+    if (append(row)) {
+        copy_credentials(user_at(user - 1), row);
+        result = 1;
+    }
+cleanup:
+    OPENSSL_cleanse(row, sizeof(row));
+    return result;
+}
+
 int members_reset_password(uint32_t user, uint32_t actor, const char *replacement) {
     if (fd < 0 || broken || !members_active(user) || !members_active(actor))
         return -1;
     size_t n = strlen(replacement);
     if (n < 8 || n > 128)
         return 0;
-    unsigned char row[128] = {0};
-    row[0] = 'Q';
-    record_put32(row + 4, user);
-    record_put32(row + 8, actor);
-    uint64_t now = (uint64_t)time(NULL);
-    record_put64(row + 12, now);
-    record_put32(row + 88, ITERATIONS);
-    if (RAND_bytes(row + 40, 16) != 1 ||
-        PKCS5_PBKDF2_HMAC(replacement, (int)n, row + 40, 16, ITERATIONS, EVP_sha256(), 32,
-                          row + 56) != 1) {
-        OPENSSL_cleanse(row, sizeof(row));
-        return -1;
-    }
-    int ok = append(row);
-    if (ok) {
-        copy_credentials(user_at(user - 1), row);
-    }
-    OPENSSL_cleanse(row, sizeof(row));
-    return ok ? 1 : -1;
+    return store_password_change(user, actor, replacement, n);
 }
+
 int members_password(uint32_t user, const char *current, const char *replacement) {
     if (fd < 0 || broken || !members_name(user))
         return -1;
@@ -803,22 +822,7 @@ int members_password(uint32_t user, const char *current, const char *replacement
         return 0;
     if (members_auth(members_name(user), current, 0) != (int)user)
         return 0;
-    unsigned char row[128] = {0};
-    row[0] = 'P';
-    record_put32(row + 4, user);
-    record_put32(row + 88, ITERATIONS);
-    if (RAND_bytes(row + 40, 16) != 1 ||
-        PKCS5_PBKDF2_HMAC(replacement, (int)n, row + 40, 16, ITERATIONS, EVP_sha256(), 32,
-                          row + 56) != 1) {
-        OPENSSL_cleanse(row, sizeof(row));
-        return -1;
-    }
-    int ok = append(row);
-    if (ok) {
-        copy_credentials(user_at(user - 1), row);
-    }
-    OPENSSL_cleanse(row, sizeof(row));
-    return ok ? 1 : -1;
+    return store_password_change(user, 0, replacement, n);
 }
 
 int members_preferences(uint32_t user, int *language, int *pager) {
