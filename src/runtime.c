@@ -473,6 +473,12 @@ static int zbytes(void *context, const unsigned char *bytes, size_t size) {
     Connection *c = context;
     return terminal_write(&c->terminal, bytes, size);
 }
+/* Retain bytes for the next dispatch. Each mode owns its cleanup policy. */
+static void consume_input(Connection *c, size_t consumed) {
+    memmove(c->input, c->input + consumed, c->used - consumed);
+    c->used -= consumed;
+}
+
 /* Discard trailing wire bytes before returning control to the terminal. */
 static void zfinish_pending(Connection *c, uint64_t now) {
     Session *s = &c->app;
@@ -640,8 +646,7 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
             return;
         }
     }
-    memmove(c->input, c->input + consumed, c->used - consumed);
-    c->used -= consumed;
+    consume_input(c, consumed);
 }
 
 static void door_advance(Connection *c, uint64_t now, int allow_input) {
@@ -673,8 +678,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
             break;
         }
     }
-    memmove(c->input, c->input + used, c->used - used);
-    c->used -= used;
+    consume_input(c, used);
     if (c->terminal.mode == TERMINAL_TELNET &&
         (old_width != c->terminal.telnet.width || old_height != c->terminal.telnet.height)) {
         session_dimensions(s, c->terminal.telnet.width, c->terminal.telnet.height);
@@ -814,8 +818,7 @@ static int handle_scan_input(Connection *c, uint64_t now) {
             break;
         }
     }
-    memmove(c->input, c->input + consumed, c->used - consumed);
-    c->used -= consumed;
+    consume_input(c, consumed);
     if (stop) {
         connection_input(&c->clock, now);
         terminal_clear(&c->terminal);
@@ -916,8 +919,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         if (result > 0)
             break;
     }
-    memmove(c->input, c->input + consumed, c->used - consumed);
-    c->used -= consumed;
+    consume_input(c, consumed);
     OPENSSL_cleanse(c->input + c->used, CAP - c->used);
     if (!s->core.active)
         drop(c);
