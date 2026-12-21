@@ -243,6 +243,9 @@ static void text_boundaries(void) {
                                         "\xf4\x8f\xbf\xbf",
                                         "a日本語"};
     static const char *const invalid[] = {"",
+                                          "a\tb",
+                                          "a\rb",
+                                          "a\nb",
                                           "\x1f",
                                           "\x7f",
                                           "\xc2\x80",
