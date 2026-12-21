@@ -28,6 +28,14 @@ static void inputs(void) {
     normalized(normal, "profilevis address private", "PROFILEVIS address PRIVATE");
     normalized(normal, "withdraw 1 confirm", "WITHDRAW 1 CONFIRM");
     normalized(normal, "post confirm", "POST confirm");
+    normalized(normal, "boarddeleteall Board keep confirm", "BOARDDELETEALL Board KEEP CONFIRM");
+    normalized(normal, "fileboardpass Mixed none confirm", "FILEBOARDPASS Mixed NONE CONFIRM");
+    normalized(normal, "fileboardoptions Mixed|method Lower",
+               "FILEBOARDOPTIONS Mixed|METHOD Lower");
+    normalized(normal, "findfrom Alice all MiXeD", "FINDFROM Alice ALL MiXeD");
+    normalized(normal, "lineconf   say MiXeD", "LINECONF   SAY MiXeD");
+    normalized(normal, "mail drop 3 confirmed", "MAIL DROP 3 confirmed");
+    normalized(normal, "mail draft delete MiXeD", "MAIL DRAFT DELETE MiXeD");
     normalized(normal, "//cancel", "//cancel");
     ClassicInput secret = {.secret = 1};
     normalized(secret, "PaSs日本語", "PaSs日本語");

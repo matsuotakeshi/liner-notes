@@ -47,7 +47,59 @@ static void binary_handoff(void) {
     terminal_dispose(&t);
 }
 
+static void input_boundaries(void) {
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_RAW, capture, &out));
+    const unsigned char raw[] = {3, 8, 21, 27, '[', 'A', 255};
+    for (size_t i = 0; i < sizeof(raw); i++) {
+        assert(!terminal_receive(&t, raw[i], 0));
+    }
+    assert(!terminal_receive(&t, '\r', 0));
+    assert(terminal_receive(&t, '\n', 0) == TERMINAL_LINE);
+    assert(t.size == sizeof(raw) && !memcmp(t.line, raw, t.size) && !out.size);
+    terminal_clear(&t);
+    assert(terminal_receive(&t, 0, 0) < 0);
+    terminal_dispose(&t);
+
+    assert(terminal_init(&t, TERMINAL_PLAIN, capture, &out));
+    t.uppercase = 1;
+    assert(!terminal_receive(&t, 'x', 0));
+    assert(!terminal_receive(&t, 'y', 1));
+    assert(t.size == 2 && !memcmp(t.line, "Xy", 2));
+    assert(!terminal_receive(&t, 21, 1) && !t.size && !t.line[0] && !t.line[1]);
+    assert(terminal_receive(&t, '\r', 1) == TERMINAL_LINE);
+    assert(out.size == 3 && !memcmp(out.data, "X\r\n", 3));
+    terminal_clear(&t);
+    t.keys = 1;
+    assert(!terminal_receive(&t, '\n', 0));
+    assert(!terminal_receive(&t, 27, 0));
+    assert(!terminal_receive(&t, '[', 0));
+    for (unsigned i = 0; i < 30; i++) {
+        assert(!terminal_receive(&t, '0', 0));
+    }
+    assert(!terminal_receive(&t, 'A', 0));
+    assert(terminal_receive(&t, 'q', 0) == TERMINAL_KEY && t.key == 'q');
+    assert(!terminal_receive(&t, 27, 0));
+    assert(!terminal_receive(&t, '[', 0));
+    for (unsigned i = 0; i < 31; i++) {
+        assert(!terminal_receive(&t, '0', 0));
+    }
+    assert(terminal_receive(&t, 'A', 0) < 0);
+    terminal_dispose(&t);
+
+    assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
+    assert(!terminal_receive(&t, 'a', 1));
+    assert(!terminal_receive(&t, 255, 1));
+    assert(!terminal_receive(&t, 247, 1) && !t.size);
+    t.keys = 1;
+    assert(!terminal_receive(&t, 255, 0));
+    assert(terminal_receive(&t, 247, 0) == TERMINAL_KEY && t.key == 8);
+    terminal_dispose(&t);
+}
+
 int main(void) {
+    input_boundaries();
     binary_handoff();
     TerminalEncoding encoding;
     assert(terminal_encoding_parse("shift_jis", &encoding) && encoding == CHARSET_SHIFT_JIS);
