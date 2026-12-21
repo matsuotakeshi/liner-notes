@@ -434,11 +434,22 @@ static void signature_command(Session *s, const char *arg) {
     }
 }
 
-static void editorial(Session *s, char *text) {
+static void editing_help(Session *s) {
+    if (mmm_original_profile(s)) {
+        mmm_editor_panel(s);
+        return;
+    }
+    if (erika_active(s)) {
+        erika_editor_help(s);
+        return;
+    }
+    session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_COMMANDS, NULL);
+}
+
+static void compose_line(Session *s, EditorDocument *d, const char *text) {
     MmmUi *m = mmm_state(s);
-    EditorDocument d = document(m);
     if (m->input == INPUT_TITLE) {
-        if (editor_apply(&d, EDITOR_SET_TITLE, 0, 0, text) == EDITOR_OK) {
+        if (editor_apply(d, EDITOR_SET_TITLE, 0, 0, text) == EDITOR_OK) {
             m->input = INPUT_BODY;
             m->insert_at = 1;
             m->numbered = 0;
@@ -449,7 +460,7 @@ static void editorial(Session *s, char *text) {
     if (m->input == INPUT_BODY) {
         if (!strcmp(text, ktbbs_active(s) ? "//" : "."))
             m->input = INPUT_EDITOR;
-        else if (editor_apply(&d, EDITOR_INSERT, m->insert_at, 0, text) == EDITOR_OK)
+        else if (editor_apply(d, EDITOR_INSERT, m->insert_at, 0, text) == EDITOR_OK)
             m->insert_at++;
         else
             session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_LIMIT, NULL);
@@ -460,118 +471,159 @@ static void editorial(Session *s, char *text) {
         }
         return;
     }
-    if (!strcmp(text, "w")) {
-        if (wwiv_active(s) && wwiv_sysop_editor_send(s))
-            return;
-        if (erika_active(s) && erika_sysop_editor_send(s))
-            return;
-        if (m->signature_editing) {
-            if (strlen(m->body) > MMM_SIGNATURE_MAX) {
-                if (wani_active(s))
-                    session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_LIMIT, NULL);
-                else
-                    session_display_menu_or_notice(s, DISPLAY_GUIDE_SIGNATURE_LIMIT, NULL);
-                return;
-            }
-            OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-            if (q) {
-                q->action = 'G';
-                q->scope = 'g';
-                strcpy(q->body, m->body);
-                mmm_submit(s, q, JOB_SIGNATURE_SAVE);
-            }
-            return;
-        }
-        if (m->pfile_editing) {
-            if (strlen(m->body) > MMM_PFILE_MAX) {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_FULL, NULL);
-                return;
-            }
-            OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
-            mmm_pfile_append(s, m->body, strlen(m->body));
-            mmm_clear_composition(m);
-            m->input = INPUT_NONE;
-            return;
-        }
-        if (!*m->body) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_REQUIRED, NULL);
-            return;
-        }
-        OperationRequest *q = mmm_request(s, m->mail_to ? 'm' : 'P');
-        if (q) {
-            q->number = m->mail_to ? m->mail_to : m->post_parent;
-            q->append_signature = (m->mail_to || m->post_parent) != 0;
-            if (!m->mail_to) {
-                q->board = m->note_board;
-                if (wwiv_active(s))
-                    q->role_board = s->core.board;
-            }
-            if (m->mail_to) {
-                q->action = 'S';
-                q->cursor = m->mail_parent;
-                q->mail_revision = m->mail_revision;
-                q->mail_attachments = m->attachments;
-            }
-            strcpy(q->title, m->title);
-            strcpy(q->body, m->body);
-            mmm_submit(s, q, m->mail_to ? JOB_MAIL : JOB_POST);
-        }
-        return;
-    }
-    if (!strcmp(text, "q")) {
-        mmm_clear_composition(m);
-        m->input = INPUT_NONE;
-        return;
-    }
-    if (!strcmp(text, "g") && !m->pfile_editing) {
-        if (m->binary_size_plus_one) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
-            return;
-        }
-        if (!*m->pfile || editor_apply(&d, EDITOR_APPEND_BLOCK, 0, 0, m->pfile) != EDITOR_OK)
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED, NULL);
+}
+
+static void write_signature(Session *s) {
+    MmmUi *m = mmm_state(s);
+    if (strlen(m->body) > MMM_SIGNATURE_MAX) {
+        if (wani_active(s))
+            session_display_menu_or_notice(s, DISPLAY_WANI_SIGNATURE_LIMIT, NULL);
         else
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_IMPORTED, NULL);
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_SIGNATURE_LIMIT, NULL);
         return;
     }
-    if (!m->pfile_editing && !m->signature_editing && !m->mail_to && !strcmp(text, "s")) {
-        OperationRequest *q = mmm_request(s, 'w');
-        if (q) {
-            q->board = m->note_board;
-            q->number = m->post_parent;
-            q->cursor = m->note_draft_revision;
-            strcpy(q->title, m->title);
-            strcpy(q->body, m->body);
-            mmm_submit(s, q, JOB_NOTE_DRAFT_SAVE);
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (q) {
+        q->action = 'G';
+        q->scope = 'g';
+        strcpy(q->body, m->body);
+        mmm_submit(s, q, JOB_SIGNATURE_SAVE);
+    }
+}
+
+static void write_personal(Session *s) {
+    MmmUi *m = mmm_state(s);
+    if (strlen(m->body) > MMM_PFILE_MAX) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_FULL, NULL);
+        return;
+    }
+    OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
+    mmm_pfile_append(s, m->body, strlen(m->body));
+    mmm_clear_composition(m);
+    m->input = INPUT_NONE;
+}
+
+/* Apply attachment changes to the selected mail draft without resending its text. */
+static void mail_edit(Session *s, char action, uint32_t attachment, int detach) {
+    MmmUi *m = mmm_state(s);
+    OperationRequest *q = mmm_request(s, 'm');
+    if (!q) {
+        return;
+    }
+    q->action = action;
+    q->mail_attachments = m->attachments;
+    if (action == 'A') {
+        q->number = attachment;
+        q->cursor = detach;
+    } else {
+        q->number = m->mail_to;
+        q->cursor = m->mail_parent;
+        q->mail_revision = m->mail_revision;
+        q->append_signature = action == 'S';
+        strcpy(q->title, m->title);
+        strcpy(q->body, m->body);
+    }
+    mmm_submit(s, q, JOB_MAIL);
+}
+
+static void write_note(Session *s, int draft) {
+    MmmUi *m = mmm_state(s);
+    OperationRequest *q = mmm_request(s, draft ? 'w' : 'P');
+    if (!q) {
+        return;
+    }
+    q->board = m->note_board;
+    q->number = m->post_parent;
+    if (draft) {
+        q->cursor = m->note_draft_revision;
+    } else {
+        q->append_signature = m->post_parent != 0;
+        if (wwiv_active(s)) {
+            q->role_board = s->core.board;
         }
+    }
+    strcpy(q->title, m->title);
+    strcpy(q->body, m->body);
+    mmm_submit(s, q, draft ? JOB_NOTE_DRAFT_SAVE : JOB_POST);
+}
+
+static void write_composition(Session *s) {
+    MmmUi *m = mmm_state(s);
+    if ((wwiv_active(s) && wwiv_sysop_editor_send(s)) ||
+        (erika_active(s) && erika_sysop_editor_send(s))) {
         return;
     }
-    if (m->mail_to &&
-        (!strcmp(text, "s") || !strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))) {
-        uint32_t id = 0;
-        if (text[1] && !mmm_number(text + 7, &id))
-            goto syntax;
-        OperationRequest *q = mmm_request(s, 'm');
-        if (q) {
-            q->mail_attachments = m->attachments;
-            if (id) {
-                q->action = 'A';
-                q->number = id;
-                q->cursor = text[0] == 'd';
-            } else {
-                q->action = 'W';
-                q->number = m->mail_to;
-                q->cursor = m->mail_parent;
-                q->mail_revision = m->mail_revision;
-                strcpy(q->title, m->title);
-                strcpy(q->body, m->body);
+    if (m->signature_editing) {
+        write_signature(s);
+    } else if (m->pfile_editing) {
+        write_personal(s);
+    } else if (!*m->body) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_BODY_REQUIRED, NULL);
+    } else if (m->mail_to) {
+        mail_edit(s, 'S', 0, 0);
+    } else {
+        write_note(s, 0);
+    }
+}
+
+static void import_personal(Session *s, EditorDocument *d) {
+    MmmUi *m = mmm_state(s);
+    if (m->binary_size_plus_one) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
+        return;
+    }
+    if (!*m->pfile || editor_apply(d, EDITOR_APPEND_BLOCK, 0, 0, m->pfile) != EDITOR_OK)
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED, NULL);
+    else
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_IMPORTED, NULL);
+}
+
+static void edit_range(Session *s, EditorDocument *d, char *text, uint32_t lines) {
+    uint32_t first;
+    uint32_t last;
+    int except;
+    const char *tail;
+    if (!mmm_range(text + 1, lines, &first, &last, &except, &tail) ||
+        (text[0] != 'r' && *tail)) {
+        editing_help(s);
+        return;
+    }
+    if (text[0] == 'd' || text[0] == 'r') {
+        char *needle = NULL;
+        char *replacement = NULL;
+        if (text[0] == 'r') {
+            needle = (char *)tail;
+            replacement = strchr(needle, ' ');
+            if (!replacement || !*needle) {
+                editing_help(s);
+                return;
             }
-            mmm_submit(s, q, JOB_MAIL);
+            *replacement++ = 0;
+        }
+        if (editor_transform(d, first, last, except, needle, replacement) != EDITOR_OK) {
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_FAILED, NULL);
         }
         return;
     }
+    if (except) {
+        editing_help(s);
+        return;
+    }
+    char *out = malloc(CONTENT_DISPLAY);
+    if (!out) {
+        return;
+    }
+    if (editor_view_lines(d, first, last, text[0] == 'l', out, CONTENT_DISPLAY) == EDITOR_VIEW_OK) {
+        session_impl_queue_text(s, out);
+    }
+    OPENSSL_cleanse(out, CONTENT_DISPLAY);
+    free(out);
+}
+
+static void edit_lines(Session *s, EditorDocument *d, char *text) {
+    MmmUi *m = mmm_state(s);
     EditorInfo info;
-    if (editor_inspect(&d, &info) != EDITOR_OK)
+    if (editor_inspect(d, &info) != EDITOR_OK)
         return;
     if (!strcmp(text, "a") || !strcmp(text, "u")) {
         m->numbered = text[0] == 'a';
@@ -591,48 +643,38 @@ static void editorial(Session *s, char *text) {
             return;
         }
     } else if (*text && strchr("lpdr", text[0])) {
-        uint32_t first, last;
-        int except;
-        const char *tail;
-        if (mmm_range(text + 1, info.lines, &first, &last, &except, &tail) &&
-            (text[0] == 'r' || !*tail)) {
-            if (text[0] == 'd' || text[0] == 'r') {
-                char *needle = (char *)tail, *replacement = NULL;
-                if (text[0] == 'r') {
-                    replacement = strchr(needle, ' ');
-                    if (replacement && *needle)
-                        *replacement++ = 0;
-                    else
-                        goto syntax;
-                }
-                if (editor_transform(&d, first, last, except, text[0] == 'r' ? needle : NULL,
-                                     replacement) != EDITOR_OK)
-                    session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_FAILED, NULL);
-                return;
-            }
-            if (except)
-                goto syntax;
-            char *out = malloc(CONTENT_DISPLAY);
-            if (out && editor_view_lines(&d, first, last, text[0] == 'l', out, CONTENT_DISPLAY) ==
-                           EDITOR_VIEW_OK)
-                session_impl_queue_text(s, out);
-            if (out) {
-                OPENSSL_cleanse(out, CONTENT_DISPLAY);
-                free(out);
-            }
+        edit_range(s, d, text, info.lines);
+        return;
+    }
+    editing_help(s);
+}
+
+static void editorial(Session *s, char *text) {
+    MmmUi *m = mmm_state(s);
+    EditorDocument d = document(m);
+    if (m->input == INPUT_TITLE || m->input == INPUT_BODY) {
+        compose_line(s, &d, text);
+    } else if (!strcmp(text, "w")) {
+        write_composition(s);
+    } else if (!strcmp(text, "q")) {
+        mmm_clear_composition(m);
+        m->input = INPUT_NONE;
+    } else if (!strcmp(text, "g") && !m->pfile_editing) {
+        import_personal(s, &d);
+    } else if (!m->pfile_editing && !m->signature_editing && !m->mail_to && !strcmp(text, "s")) {
+        write_note(s, 1);
+    } else if (m->mail_to && !strcmp(text, "s")) {
+        mail_edit(s, 'W', 0, 0);
+    } else if (m->mail_to && (!strncmp(text, "attach ", 7) || !strncmp(text, "detach ", 7))) {
+        uint32_t id;
+        if (!mmm_number(text + 7, &id)) {
+            editing_help(s);
             return;
         }
+        mail_edit(s, 'A', id, text[0] == 'd');
+    } else {
+        edit_lines(s, &d, text);
     }
-syntax:
-    if (mmm_original_profile(s)) {
-        mmm_editor_panel(s);
-        return;
-    }
-    if (erika_active(s)) {
-        erika_editor_help(s);
-        return;
-    }
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_EDIT_COMMANDS, NULL);
 }
 
 static void send_password(Session *s, const char *text) {
