@@ -435,6 +435,61 @@ static void menu_layout(void) {
     session_dispose(&s);
 }
 
+static int has_menu(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
+    char text[8192];
+    return session_display_render_menu(s, screen, view, 1, text, sizeof(text));
+}
+
+static void display_permissions(SessionIO io) {
+    SessionUiAdapter terminal = adapter;
+    terminal.name = "rtbbs";
+    SessionUiConfig config = session_ui_default();
+    config.adapters[0] = &terminal;
+    assert(session_display_configure(&config, "resources/default", NULL));
+    Session s;
+    assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+    state(&s)->view.menu = 1;
+    for (unsigned mask = 0; mask < 8; mask++) {
+        s.core.user = mask & 1;
+        s.core.admin = !!(mask & 2);
+        s.core.sigop = !!(mask & 4);
+        assert(has_menu(&s, DISPLAY_ADMIN_MENU, NULL) == (s.core.user && s.core.admin));
+        assert(has_menu(&s, DISPLAY_SIGOP_MENU, NULL) == (s.core.user && s.core.sigop));
+        assert(has_menu(&s, DISPLAY_HELP_SIGOP, NULL) ==
+               (s.core.user && (s.core.admin || s.core.sigop)));
+    }
+    state(&s)->view.secret = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    assert(has_menu(&s, DISPLAY_OPERATION_CANCELLED, NULL));
+    assert(!has_menu(&s, DISPLAY_OPERATION_CANCELLED, &(DisplayMenuView){0}));
+    strcpy(s.connection.connector_token, "test");
+    assert(!has_menu(&s, DISPLAY_OPERATION_CANCELLED, NULL));
+    *s.connection.connector_token = 0;
+    state(&s)->view.secret = 0;
+    state(&s)->view.editing = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    state(&s)->view.editing = 0;
+    s.connection.door = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    s.connection.door = 0;
+    s.connection.zmodem = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    s.connection.zmodem = 0;
+    s.connection.binary = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    s.connection.binary = 0;
+    s.connection.legacy_connector = 1;
+    assert(!has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    s.connection.legacy_connector = 0;
+    assert(has_menu(&s, DISPLAY_ADMIN_MENU, NULL));
+    char text[512];
+    const UiReplyData data = {.next = 10};
+    assert(session_display_rtbbs_reply(&s, MSG_SELECT_BOARD, &data, text, sizeof(text)));
+    assert(strstr(text, "Select board") && strstr(text, "Next page"));
+    assert(!session_display_rtbbs_reply(&s, MSG_COUNT, &data, text, sizeof(text)));
+    session_dispose(&s);
+}
+
 static void registration_limits(SessionIO io) {
     Session s;
     SessionUiConfig config = session_ui_default();
@@ -695,6 +750,7 @@ int main(int argc, char **argv) {
     registration_limits(io);
     panel_rows();
     menu_layout();
+    display_permissions(io);
     free(q);
     free(r);
     puts(
