@@ -143,23 +143,63 @@ fail:
     dj_close(j);
     return 0;
 }
+/* Appends and retained records have the same on-disk layout. Only the caller
+ * chooses the sequence and whether to preserve or generate the timestamp. */
+static inline int dj_encode(unsigned char row[DJ_ROW], char kind, uint32_t sequence,
+                            uint32_t actor, uint32_t target, uint64_t at, const char *text,
+                            size_t n) {
+    if (n > DJ_TEXT)
+        return 0;
+    memset(row, 0, DJ_ROW);
+    row[0] = (unsigned char)kind;
+    dj_put(row + 4, sequence);
+    dj_put(row + 8, actor);
+    dj_put(row + 12, target);
+    dj_put(row + 16, (uint32_t)at);
+    dj_put(row + 20, (uint32_t)(at >> 32));
+    dj_put(row + 24, (uint32_t)n);
+    memcpy(row + 28, text, n);
+    dj_put(row + DJ_ROW - 4, dj_sum(row));
+    return 1;
+}
+static inline int dj_snapshot(int fd, char kind, uint32_t sequence, uint32_t actor,
+                              uint32_t target, uint64_t at, const char *text, size_t n) {
+    unsigned char row[DJ_ROW];
+    return dj_encode(row, kind, sequence, actor, target, at, text, n) &&
+           dj_io(fd, row, DJ_ROW, 1) == DJ_ROW;
+}
+#ifndef _WIN32
+static inline int dj_sync_parent(const char *path) {
+    char directory[4096];
+    if (strlen(path) >= sizeof(directory))
+        return 0;
+    strcpy(directory, path);
+    char *slash = strrchr(directory, '/');
+    if (!slash)
+        strcpy(directory, ".");
+    else if (slash == directory)
+        slash[1] = 0;
+    else
+        *slash = 0;
+    int dir = open(directory, O_RDONLY);
+    if (dir < 0)
+        return 0;
+    int error = storage_sync(dir);
+    storage_close(dir);
+    return !error;
+}
+#endif
 static inline int dj_append(Durable *j, DurableRow *item) {
     size_t n = strlen(item->text);
     if (j->fd < 0 || j->broken || j->sequence == UINT32_MAX || n > DJ_TEXT)
         return 0;
-    unsigned char row[DJ_ROW] = {0};
-    row[0] = (unsigned char)item->kind;
+    unsigned char row[DJ_ROW];
     item->sequence = j->sequence + 1;
     time_t now = time(NULL);
     item->time = now > 0 ? (uint64_t)now : 0;
-    dj_put(row + 4, item->sequence);
-    dj_put(row + 8, item->actor);
-    dj_put(row + 12, item->target);
-    dj_put(row + 16, (uint32_t)item->time);
-    dj_put(row + 20, (uint32_t)(item->time >> 32));
-    dj_put(row + 24, (uint32_t)n);
-    memcpy(row + 28, item->text, n);
-    dj_put(row + DJ_ROW - 4, dj_sum(row));
+    if (!dj_encode(row, item->kind, item->sequence, item->actor, item->target, item->time,
+                   item->text, n))
+        return 0;
     if (DJ_SEEK(j->fd, 0, SEEK_END) < 0 || dj_io(j->fd, row, sizeof(row), 1) != DJ_ROW ||
         DJ_SYNC(j->fd)) {
         j->broken = 1;

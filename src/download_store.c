@@ -128,21 +128,11 @@ int download_repository_append(const DownloadReceipt *r) {
     publish_receipt(staged, row.time);
     return 1;
 }
-static int download_snapshot(Durable *d, DurableRow *r) {
-    unsigned char raw[DJ_ROW] = {0};
+static int download_snapshot(Durable *d, const DurableRow *r) {
     size_t n = strlen(r->text);
     if (n > DJ_TEXT)
         return 0;
-    raw[0] = (unsigned char)r->kind;
-    dj_put(raw + 4, ++d->sequence);
-    dj_put(raw + 8, r->actor);
-    dj_put(raw + 12, r->target);
-    dj_put(raw + 16, (uint32_t)r->time);
-    dj_put(raw + 20, (uint32_t)(r->time >> 32));
-    dj_put(raw + 24, (uint32_t)n);
-    memcpy(raw + 28, r->text, n);
-    dj_put(raw + DJ_ROW - 4, dj_sum(raw));
-    return dj_io(d->fd, raw, DJ_ROW, 1) == DJ_ROW;
+    return dj_snapshot(d->fd, r->kind, ++d->sequence, r->actor, r->target, r->time, r->text, n);
 }
 int downloads_prune(Vault *v) {
     if (!count)
@@ -243,26 +233,12 @@ int downloads_prune(Vault *v) {
             }
         }
         journal = next;
-        char directory[4096];
-        strcpy(directory, journal_path);
-        char *slash = strrchr(directory, '/');
-        if (slash) {
-            if (slash == directory)
-                slash[1] = 0;
-            else
-                *slash = 0;
-        } else
-            strcpy(directory, ".");
-        int dir = open(directory, O_RDONLY);
-        if (dir < 0 || storage_sync(dir)) {
-            if (dir >= 0)
-                storage_close(dir);
+        if (!dj_sync_parent(journal_path)) {
             journal.broken = 1;
             free(keep);
             free(retained);
             return 0;
         }
-        storage_close(dir);
 #endif
         size_t n = 0;
         for (size_t i = 0; i < count; i++)

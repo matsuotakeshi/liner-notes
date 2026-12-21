@@ -127,19 +127,10 @@ static int lock_snapshot(int fd) {
 
 /* Preserve the timestamp, unlike a new event passed to dj_append. */
 static int write_record(int fd, uint32_t sequence, const BoardAccessRecord *a) {
-    unsigned char row[DJ_ROW] = {0};
     char board[20];
     int n = snprintf(board, sizeof(board), "%u", a->board);
-    row[0] = (unsigned char)a->kind;
-    dj_put(row + 4, sequence);
-    dj_put(row + 8, a->user);
-    dj_put(row + 12, a->article);
-    dj_put(row + 16, (uint32_t)a->time);
-    dj_put(row + 20, (uint32_t)(a->time >> 32));
-    dj_put(row + 24, (uint32_t)n);
-    memcpy(row + 28, board, (size_t)n);
-    dj_put(row + DJ_ROW - 4, dj_sum(row));
-    return dj_io(fd, row, DJ_ROW, 1) == DJ_ROW;
+    return n > 0 && (size_t)n < sizeof(board) &&
+           dj_snapshot(fd, a->kind, sequence, a->user, a->article, a->time, board, (size_t)n);
 }
 
 static int write_snapshot(Durable *next, const unsigned char *retain) {
@@ -155,30 +146,6 @@ static int write_snapshot(Durable *next, const unsigned char *retain) {
     }
     return DJ_SYNC(next->fd) == 0;
 }
-
-#ifndef _WIN32
-static int sync_parent(void) {
-    char directory[4096];
-    strcpy(directory, access_path);
-    char *slash = strrchr(directory, '/');
-    if (slash) {
-        if (slash == directory) {
-            slash[1] = 0;
-        } else {
-            *slash = 0;
-        }
-    } else {
-        strcpy(directory, ".");
-    }
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0) {
-        return 0;
-    }
-    int error = storage_sync(dir);
-    storage_close(dir);
-    return !error;
-}
-#endif
 
 /* Takes ownership of the synced snapshot, including on replacement failure. */
 static int publish_snapshot(Durable next, const char *temporary, const unsigned char *retain) {
@@ -221,7 +188,7 @@ static int publish_snapshot(Durable next, const char *temporary, const unsigned 
     }
     access_count = n;
     access_changed = 1;
-    return sync_parent();
+    return dj_sync_parent(access_path);
 #endif
 }
 

@@ -353,19 +353,9 @@ void userlog_report(uint32_t user, uint32_t cursor, int all, int stats, uint64_t
 static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t target, uint64_t at,
                         const char *text) {
     size_t n = strlen(text);
-    unsigned char row[DJ_ROW] = {0};
     if (n > DJ_TEXT || next->sequence == UINT32_MAX)
         return 0;
-    row[0] = (unsigned char)kind;
-    dj_put(row + 4, ++next->sequence);
-    dj_put(row + 8, actor);
-    dj_put(row + 12, target);
-    dj_put(row + 16, (uint32_t)at);
-    dj_put(row + 20, (uint32_t)(at >> 32));
-    dj_put(row + 24, (uint32_t)n);
-    memcpy(row + 28, text, n);
-    dj_put(row + DJ_ROW - 4, dj_sum(row));
-    return dj_io(next->fd, row, DJ_ROW, 1) == DJ_ROW;
+    return dj_snapshot(next->fd, kind, ++next->sequence, actor, target, at, text, n);
 }
 /* Keep complete connections, including every live one. Remove the kept
  * events from the lifetime baseline before replaying them in the new log. */
@@ -447,27 +437,10 @@ static int replace_journal(Durable *next, const char *temporary) {
     }
     dj_close(&journal);
     dj_close(next);
-    char directory[4096];
-    strcpy(directory, journal_path);
-    char *slash = strrchr(directory, '/');
-    if (slash) {
-        if (slash == directory) {
-            slash[1] = 0;
-        } else {
-            *slash = 0;
-        }
-    } else {
-        strcpy(directory, ".");
-    }
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0 || storage_sync(dir)) {
-        if (dir >= 0) {
-            storage_close(dir);
-        }
+    if (!dj_sync_parent(journal_path)) {
         journal.broken = 1;
         return 0;
     }
-    storage_close(dir);
 #endif
     return 1;
 }
