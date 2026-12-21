@@ -1,5 +1,6 @@
 /* Golden bytes are independent of the production encoder and its checksums. */
 #include "board_record.h"
+#include "record_bytes.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,7 +48,23 @@ static void board_bytes(int version, size_t body_size, size_t length, const unsi
     assert(decoded.id == 0);
 }
 
+static void primitive_bytes(void) {
+    unsigned char row[10];
+    memset(row, 0x5a, sizeof(row));
+    record_put32(row + 1, UINT32_MAX);
+    assert(!memcmp(row, "\x5a\xff\xff\xff\xff\x5a", 6));
+    assert(record_get32(row + 1) == UINT32_MAX);
+    record_put64(row + 1, UINT64_C(0xfedcba9876543210));
+    assert(!memcmp(row, "\x5a\x10\x32\x54\x76\x98\xba\xdc\xfe\x5a", 10));
+    assert(record_get64(row + 1) == UINT64_C(0xfedcba9876543210));
+    record_put64(row + 1, 0);
+    assert(record_get64(row + 1) == 0);
+    assert(record_fnv1a(row, 0) == 0x811c9dc5u);
+    assert(record_fnv1a((const unsigned char *)"foobar", 6) == 0xbf9cf968u);
+}
+
 int main(void) {
+    primitive_bytes();
     board_bytes(1, 1, 1124, (const unsigned char[]){0x69, 0x80, 0xf1, 0x24});
     board_bytes(2, 1, 1132, (const unsigned char[]){0xca, 0xe7, 0xff, 0x59});
     board_bytes(3, 1, 1164, (const unsigned char[]){0x05, 0x1d, 0x88, 0xdb});
