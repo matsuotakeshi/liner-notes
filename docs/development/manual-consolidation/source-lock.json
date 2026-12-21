@@ -176,7 +176,7 @@
   "src/catalog_group_core.h": "431f9da22f8ce56670f783b63522af9028376530a224a6a48caedadc3d00b5aa",
   "src/catalog_group_repository.h": "2ff3a0ffc60b904f569200d619923c967a92eddde8814a3dc5bc40bee94259ee",
   "src/catalog_group_store.c": "66304942a0b6c6eec12d26e3fe580f8ef51b36b78401dfc97549c5f8f3aead90",
-  "src/activity.c": "c001b5396dfce328d9c3e303ab803433525b1df5c2a720217ead09c1f926d1f8",
+  "src/activity.c": "d14363029842490623428bd9cb2df9ac013a8b838de59149a4dfbb9761ea44d1",
   "src/activity_core.c": "46078439f2eadc3ed22fd02138fed7c8527e12893e557c82b76aa5ebd694594c",
   "src/activity_core.h": "2c0a52a06cd12c673131ac688ad0e5a30365cfdfadedbb76829718c07664d4a5",
   "src/activity_repository.h": "5256df8afec0c5f133c475c06ae5557d8ebf4f0dc70b4b62896ad852c608abd3",
@@ -593,5 +593,6 @@
   "tests/test_storage_normalized.c": "42c163f806f845cb96fb3fba16fc6e03247a0274c1ea9ac671e4682a834882ea",
   "tests/test_storage_relations.c": "5667b0543845d5567c24cd9c0410df3abe692f4f4258eb55eea9469a62b3e95f",
   "src/session_wwiv.c": "41991f60a3a76ca07a5bc36e7987476e9a9c0c30fa44e6a757658babb8e4a361",
-  "tests/test_terminal_charset.c": "0918453aa2630f8b70bede26124dff86939e3278a250a9d3e9125e0d433332bc"
+  "tests/test_terminal_charset.c": "0918453aa2630f8b70bede26124dff86939e3278a250a9d3e9125e0d433332bc",
+  "tests/test_activity_core.c": "01d73d70f9eafb9373c5c60315e386fee4a260ba8b85a7411a7d774eb8782eb0"
 }
