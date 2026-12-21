@@ -144,47 +144,66 @@ static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
     }
 }
 
+/* Editor requests and lowercase writes both resolve a login or a reply.
+ * Core owns recipient eligibility and the inherited subject. */
+static int resolve_mail_target(const BoardRequest *q, BoardResult *r, const MailActor *actor,
+                               uint32_t reply, MailCompose *target) {
+    MailOutcome status = mail_core_prepare(actor, q->username, reply, q->title, target);
+    if (status != MAIL_CORE_OK) {
+        board_mail_failure(q, status, r);
+        return 0;
+    }
+    return 1;
+}
+
+static void deliver_mail(const BoardRequest *q, BoardResult *r, const MailActor *actor,
+                         MailWrite *input) {
+    input->body = board_signed_body(q, r);
+    if (!input->body) {
+        return;
+    }
+    uint32_t id = 0;
+    MailOutcome status = mail_core_send(actor, input, &id);
+    if (status != MAIL_CORE_OK) {
+        board_mail_failure(q, status, r);
+        return;
+    }
+    r->mail_delivery = input->to;
+    r->mail_id = id;
+    snprintf(r->text, sizeof(r->text), board_mail_text(q, MSG_MAIL_SENT, "MAIL SENT %u\r\n"), id);
+}
+
 static void write_mail(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
-    uint32_t id = q->number;
-    /* Lowercase requests resolve the recipient before sending or saving. */
-    int prepare = q->action == 's' || q->action == 'w';
-    int send = q->action == 'S' || q->action == 's';
     if (strlen(q->body) > ln_limit("BODY", BOARD_BODY)) {
         board_fail(r, "ERR body limit\r\n");
         return;
     }
-    MailCompose target = {.to = q->number, .parent = q->cursor};
-    if (prepare) {
-        MailOutcome result = mail_core_prepare(actor, q->username, q->number, q->title, &target);
-        if (result != MAIL_CORE_OK) {
-            board_mail_failure(q, result, r);
+    MailWrite input = {.to = q->number,
+                       .parent = q->cursor,
+                       .revision = q->mail_revision,
+                       .title = q->title,
+                       .body = q->body,
+                       .attachments = q->mail_attachments};
+    /* Keep the resolved title alive until the synchronous write completes. */
+    MailCompose target;
+    if (q->action == 's' || q->action == 'w') {
+        if (!resolve_mail_target(q, r, actor, q->number, &target)) {
             return;
         }
+        input.to = target.to;
+        input.parent = target.parent;
+        input.title = target.title;
     }
-    const char *body = send ? board_signed_body(q, r) : q->body;
-    if (!body) {
+    if (q->action == 'S' || q->action == 's') {
+        deliver_mail(q, r, actor, &input);
         return;
     }
-    MailWrite input = {.to = target.to,
-                       .parent = target.parent,
-                       .revision = q->mail_revision,
-                       .title = prepare ? target.title : q->title,
-                       .body = body,
-                       .attachments = q->mail_attachments};
-    MailOutcome result = send ? mail_core_send(actor, &input, &id)
-                              : mail_core_draft_save(actor, &input, &r->mail_revision);
-    if (result != MAIL_CORE_OK) {
-        board_mail_failure(q, result, r);
+    MailOutcome status = mail_core_draft_save(actor, &input, &r->mail_revision);
+    if (status != MAIL_CORE_OK) {
+        board_mail_failure(q, status, r);
         return;
     }
-    if (send) {
-        r->mail_delivery = target.to;
-        r->mail_id = id;
-        snprintf(r->text, sizeof(r->text), board_mail_text(q, MSG_MAIL_SENT, "MAIL SENT %u\r\n"),
-                 id);
-    } else {
-        strcpy(r->text, board_mail_text(q, MSG_MAIL_DRAFT_SAVED, "MAIL DRAFT SAVED\r\n"));
-    }
+    strcpy(r->text, board_mail_text(q, MSG_MAIL_DRAFT_SAVED, "MAIL DRAFT SAVED\r\n"));
 }
 
 static void select_mail_attachment(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
@@ -288,10 +307,8 @@ static void delete_mail_draft(const BoardRequest *q, BoardResult *r, const MailA
 
 static void prepare_mail_editor(const BoardRequest *q, BoardResult *r, const MailActor *actor) {
     MailCompose compose;
-    MailOutcome result =
-        mail_core_prepare(actor, q->username, q->action == 'Q' ? q->number : 0, q->title, &compose);
-    if (result != MAIL_CORE_OK) {
-        board_mail_failure(q, result, r);
+    uint32_t reply = q->action == 'Q' ? q->number : 0;
+    if (!resolve_mail_target(q, r, actor, reply, &compose)) {
         return;
     }
     r->mail_to = compose.to;
