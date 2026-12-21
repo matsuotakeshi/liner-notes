@@ -242,6 +242,7 @@ clean:
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-board-vault test-board-vault.exe
+	rm -f test-vault-queue test-vault-queue.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
@@ -515,6 +516,12 @@ test-board-vault: tests/test_board_vault.c src/board_vault.c src/board_vault.h s
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_vault.c src/board_vault.c src/identity_legacy.c -o test-board-vault
 	./test-board-vault
 check: test-board-vault
+
+.PHONY: test-vault-queue
+test-vault-queue: tests/test_vault_queue.c src/vault_worker.c src/vault_worker.h src/vault_bridge.h src/vault_commands.h src/principal.h src/board.h src/operation.h src/app_limits.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -pthread -Isrc tests/test_vault_queue.c -lcrypto -o test-vault-queue
+	./test-vault-queue
+check: test-vault-queue
 
 .PHONY: test-board-topology-core
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h

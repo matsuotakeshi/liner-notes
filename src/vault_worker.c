@@ -186,9 +186,16 @@ void vault_worker_health(int ok) {
         UNLOCK();
     }
 }
-int vault_worker_submit(const BoardRequest *q, const Principal *p) {
+int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body) {
     if (!running || !q->user || q->user > MEMBER_MAX)
         return 0;
+    if (vault_worker_needs_target(q) != (target_body != NULL)) {
+        return 0;
+    }
+    size_t length = target_body ? strlen(target_body) : 0;
+    if (length >= sizeof(q->body)) {
+        return 0;
+    }
     LOCK();
     if (epochs[q->user] < q->user_epoch)
         epochs[q->user] = q->user_epoch;
@@ -198,6 +205,9 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p) {
         if (!jobs[i].state) {
             Job *j = &jobs[i];
             j->request = *q;
+            if (target_body) {
+                memcpy(j->request.body, target_body, length + 1);
+            }
             j->principal = *p;
             if (!valid_locked(j)) {
                 UNLOCK();

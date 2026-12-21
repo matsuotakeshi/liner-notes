@@ -62,9 +62,13 @@ void board_fail(BoardResult *r, const char *message) {
     snprintf(r->text, sizeof(r->text), "%s", message);
 }
 
-int vault_worker_submit(const BoardRequest *q, const Principal *actor) {
+int vault_worker_submit(const BoardRequest *q, const Principal *actor, const char *target_body) {
+    assert(q == &request && vault_worker_needs_target(q) == (target_body != NULL));
     submissions++;
     submitted = *q;
+    if (target_body) {
+        snprintf(submitted.body, sizeof(submitted.body), "%s", target_body);
+    }
     principal = *actor;
     return !busy;
 }

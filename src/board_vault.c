@@ -9,8 +9,9 @@
 #include <stdio.h>
 #include <string.h>
 
-static void submit_request(const BoardRequest *q, const Principal *actor, BoardResult *r) {
-    if (!vault_worker_submit(q, actor)) {
+static void submit_request(const BoardRequest *q, const Principal *actor, const char *target_body,
+                           BoardResult *r) {
+    if (!vault_worker_submit(q, actor, target_body)) {
         board_fail(r, "ERR vault busy\r\n");
         return;
     }
@@ -31,14 +32,15 @@ static void submit_target_change(const BoardRequest *q, IdentityProvider identit
         return;
     }
 
-    /* Only these two operations replace the supplied body with a resolved subject. */
-    BoardRequest copy = *q;
+    /* The queue owns the only request copy. Both terminators provide room
+     * for one separator and the final NUL, even at maximum field lengths. */
     if (q->action == VAULT_CMD_OWNER) {
-        strcpy(copy.body, target.subject);
-    } else {
-        snprintf(copy.body, sizeof(copy.body), "%s|%s", q->title, target.subject);
+        submit_request(q, actor, target.subject, r);
+        return;
     }
-    submit_request(&copy, actor, r);
+    char body[sizeof(q->title) + sizeof(target.subject)];
+    snprintf(body, sizeof(body), "%s|%s", q->title, target.subject);
+    submit_request(q, actor, body, r);
 }
 
 void board_vault_execute(const BoardRequest *q, BoardResult *r) {
@@ -53,11 +55,11 @@ void board_vault_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     memcpy(actor.vault_grants, q->vault_grants, sizeof(actor.vault_grants));
-    if (q->op == 'Y' && (q->action == VAULT_CMD_OWNER || q->action == VAULT_CMD_BOARDSIGOP)) {
+    if (vault_worker_needs_target(q)) {
         submit_target_change(q, identity, &actor, r);
         return;
     }
-    submit_request(q, &actor, r);
+    submit_request(q, &actor, NULL, r);
 }
 
 void board_vault_publish_group_move(BoardResult *r, BoardGroupScope scope, uint32_t through,
