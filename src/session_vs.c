@@ -111,23 +111,27 @@ static int prompt_menu(Session *s, VsInput input) {
 void vs_menu(Session *s, int requested) {
     const VsUi *u = vs_view(s);
     const MmmUi *m = &u->common;
-    if (m->input != INPUT_NONE || u->automatic)
+    if (m->input != INPUT_NONE || u->automatic) {
         return;
+    }
     if (!s->core.user) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_VS_SIGN_IN, NULL);
         return;
     }
-    if (u->quiet && !requested)
+    if (u->quiet && !requested) {
         return;
+    }
     if (prompt_menu(s, u->input)) {
         return;
     }
-    if (m->screen != MAIL_SCREEN && m->screen != OPEN_SCREEN && mmm_custom_submenu(s, m->screen))
+    if (m->screen != MAIL_SCREEN && m->screen != OPEN_SCREEN && mmm_custom_submenu(s, m->screen)) {
         return;
+    }
     switch (m->screen) {
     case MAIN_SCREEN:
-        if (!mmm_custom_main(s))
+        if (!mmm_custom_main(s)) {
             session_display_menu_or_notice(s, DISPLAY_MAIN_MENU, NULL);
+        }
         news_order(s);
         break;
     case NOTES_SCREEN:
@@ -139,8 +143,9 @@ void vs_menu(Session *s, int requested) {
     case OPEN_SCREEN: {
         const DisplayMenuView view = {
             .reading = {.body = 1, .related = u->read_related, .title = m->board_title}};
-        if (!mmm_display_submenu(s, DISPLAY_READER_MENU, &view))
+        if (!mmm_display_submenu(s, DISPLAY_READER_MENU, &view)) {
             session_display_menu_or_notice(s, DISPLAY_READER_MENU, &view);
+        }
         break;
     }
     case NEW_SCREEN:
@@ -148,8 +153,9 @@ void vs_menu(Session *s, int requested) {
         break;
     case MAIL_SCREEN: {
         const DisplayMenuView view = {.mail_reading = u->mail_reading};
-        if (!mmm_display_submenu(s, DISPLAY_MAIL_MENU, &view))
+        if (!mmm_display_submenu(s, DISPLAY_MAIL_MENU, &view)) {
             session_display_menu_or_notice(s, DISPLAY_MAIL_MENU, &view);
+        }
         break;
     }
     case FILER_SCREEN:
@@ -482,9 +488,9 @@ static void edit_list(Session *s, int numbered) {
 
 static void editor_answer(Session *s, const char *line, VsCommand c) {
     VsUi *u = vs(s);
-    if (key(c, "L"))
+    if (key(c, "L")) {
         edit_list(s, 0);
-    else if (key(c, "A")) {
+    } else if (key(c, "A")) {
         u->input = VS_IDLE;
         mmm_ui_editor(s, "u");
     } else if (key(c, "Y") || !*line) {
@@ -494,8 +500,9 @@ static void editor_answer(Session *s, const char *line, VsCommand c) {
         u->input = VS_IDLE;
         u->posting = 0;
         mmm_ui_editor(s, "q");
-    } else
+    } else {
         bad(s);
+    }
 }
 
 static void edit_row(Session *s, EditorDocument *document, VsCommand c, const char *parameter) {
@@ -504,9 +511,9 @@ static void edit_row(Session *s, EditorDocument *document, VsCommand c, const ch
     EditorInfo bounds;
     uint32_t row = m->insert_at ? m->insert_at : 1;
     if (editor_inspect(document, &bounds) != EDITOR_OK ||
-        (*parameter && !mmm_number(parameter, &row)))
+        (*parameter && !mmm_number(parameter, &row))) {
         bad(s);
-    else if (key(c, "/I") && row <= bounds.lines + 1) {
+    } else if (key(c, "/I") && row <= bounds.lines + 1) {
         m->insert_at = row;
         m->input = INPUT_BODY;
     } else if (key(c, "/O") && row <= bounds.lines) {
@@ -514,23 +521,26 @@ static void edit_row(Session *s, EditorDocument *document, VsCommand c, const ch
         u->input = VS_EDITOR_REPLACE;
     } else if (key(c, "/D") && editor_apply(document, EDITOR_DELETE, row, row, NULL) == EDITOR_OK) {
         m->insert_at = row;
-    } else
+    } else {
         bad(s);
+    }
 }
 
 int vs_editor(Session *s, char *line) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
     EditorDocument d = {m->title, m->body, m->undo_title, m->undo_body, &m->undo};
-    if (m->input == INPUT_TITLE)
+    if (m->input == INPUT_TITLE) {
         return 0;
+    }
     if (m->input == INPUT_EDITOR && u->input == VS_IDLE && !strcmp(line, "q")) {
         u->posting = 0;
         return 0;
     }
     if (u->input == VS_EDITOR_REPLACE) {
-        if (editor_apply(&d, EDITOR_REPLACE, (uint32_t)u->edit_line, 0, line) != EDITOR_OK)
+        if (editor_apply(&d, EDITOR_REPLACE, (uint32_t)u->edit_line, 0, line) != EDITOR_OK) {
             bad(s);
+        }
         u->input = VS_IDLE;
         return 1;
     }
@@ -538,14 +548,17 @@ int vs_editor(Session *s, char *line) {
         editor_answer(s, line, vs_command(line));
         return 1;
     }
-    if (*line != '/')
+    if (*line != '/') {
         return 0;
+    }
     char *parameter = strchr(line, ':');
-    if (parameter)
+    if (parameter) {
         *parameter++ = 0;
+    }
     VsCommand c = vs_command(line);
-    if (!parameter)
+    if (!parameter) {
         parameter = c.argument;
+    }
     MmmPrompt previous = m->input;
     m->input = INPUT_EDITOR;
     if (key(c, "//")) {
@@ -554,21 +567,23 @@ int vs_editor(Session *s, char *line) {
     } else if (key(c, "/H") || key(c, "/?")) {
         m->input = previous;
         editor_menu(s, 0);
-    } else if (key(c, "/ES") || key(c, "/POST"))
+    } else if (key(c, "/ES") || key(c, "/POST")) {
         mmm_ui_editor(s, "w");
-    else if (key(c, "/ABT") || key(c, "/CAN")) {
+    } else if (key(c, "/ABT") || key(c, "/CAN")) {
         u->posting = 0;
         mmm_ui_editor(s, "q");
-    } else if (key(c, "/A"))
+    } else if (key(c, "/A")) {
         mmm_ui_editor(s, "u");
-    else if (key(c, "/TITLE")) {
-        if (editor_apply(&d, EDITOR_SET_TITLE, 0, 0, parameter) != EDITOR_OK)
+    } else if (key(c, "/TITLE")) {
+        if (editor_apply(&d, EDITOR_SET_TITLE, 0, 0, parameter) != EDITOR_OK) {
             bad(s);
+        }
     } else if (key(c, "/CLR") || key(c, "/NEW")) {
-        if (editor_apply(&d, EDITOR_CLEAR, 0, 0, NULL) == EDITOR_OK)
+        if (editor_apply(&d, EDITOR_CLEAR, 0, 0, NULL) == EDITOR_OK) {
             m->insert_at = 1;
-        else
+        } else {
             bad(s);
+        }
     } else if (key(c, "/L") || key(c, "/LN")) {
         edit_list(s, key(c, "/LN"));
         m->input = previous;
@@ -640,9 +655,9 @@ static void advance_scan(Session *s, VsCommand c) {
         next_board(s);
         return;
     }
-    if (key(c, "A"))
+    if (key(c, "A")) {
         u->automatic = 1;
-    else if (*c.key) {
+    } else if (*c.key) {
         bad(s);
         return;
     }
@@ -687,13 +702,14 @@ static void read_position(Session *s, VsCommand c) {
 static void read_command(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     if (key(c, "Q")) {
-        if (u->scan)
+        if (u->scan) {
             home(s);
-        else if (u->read_related) {
+        } else if (u->read_related) {
             u->read_related = 0;
             u->selector_root = 0;
-        } else
+        } else {
             u->common.screen = BOARD_SCREEN;
+        }
         return;
     }
     if (key(c, "J") || key(c, "DJ")) {
@@ -717,12 +733,13 @@ static void read_command(Session *s, VsCommand c) {
         return;
     }
     if (u->scan) {
-        if (key(c, "T") && u->related && u->root)
+        if (key(c, "T") && u->related && u->root) {
             read_body(s, u->root);
-        else if (key(c, "B") && u->news_previous)
+        } else if (key(c, "B") && u->news_previous) {
             read_body(s, u->news_previous);
-        else
+        } else {
             bad(s);
+        }
         return;
     }
     read_position(s, c);
@@ -1236,18 +1253,19 @@ static int direct_chain(Session *s, char *line) {
 }
 
 static void login_command(Session *s, VsCommand c, char *line) {
-    if (key(c, "LOGIN"))
+    if (key(c, "LOGIN")) {
         mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
-    else if (key(c, "REGISTER"))
+    } else if (key(c, "REGISTER")) {
         mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
-    else if (key(c, "UI"))
+    } else if (key(c, "UI")) {
         mmm_ui_choose_profile(s, c.argument);
-    else if (!*line || key(c, "?") || key(c, "H"))
+    } else if (!*line || key(c, "?") || key(c, "H")) {
         vs_help(s, "");
-    else if (mmm_ui_text_valid(line, 32))
+    } else if (mmm_ui_text_valid(line, 32)) {
         mmm_ui_auth_start(s, line, AUTH_LOGIN);
-    else
+    } else {
         bad(s);
+    }
 }
 
 static void manage_command(Session *s, VsCommand c) {
@@ -1284,28 +1302,30 @@ static void directory_command(Session *s, VsCommand c, char *line) {
     if (traversal_command(s, c, m->parent)) {
         return;
     }
-    if (key(c, "Q"))
+    if (key(c, "Q")) {
         home(s);
-    else if (key(c, ".")) {
-        if (m->depth)
+    } else if (key(c, ".")) {
+        if (m->depth) {
             m->parent = m->ancestors[--m->depth];
-        else
+        } else {
             m->parent = 0;
+        }
         mmm_ui_boards(s, 0);
-    } else if (key(c, "+") || !*line)
+    } else if (key(c, "+") || !*line) {
         mmm_ui_boards(s, 0);
-    else if (key(c, "MORE") && m->next)
+    } else if (key(c, "MORE") && m->next) {
         mmm_ui_boards(s, m->next);
-    else if (key(c, "*"))
+    } else if (key(c, "*")) {
         start_targets(s, m->parent, 0, 1);
-    else if (key(c, "A"))
+    } else if (key(c, "A")) {
         set_mask(s, c.argument, 0);
-    else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
+    } else if (mmm_number(c.key, &id) && id <= m->row_count && !*c.argument) {
         char target[16];
         snprintf(target, sizeof(target), "#%u", m->rows[id - 1]);
         select_board(s, target);
-    } else
+    } else {
         select_board(s, line);
+    }
 }
 
 static void board_command(Session *s, VsCommand c) {
@@ -1315,36 +1335,38 @@ static void board_command(Session *s, VsCommand c) {
     if (traversal_command(s, c, s->core.board)) {
         return;
     }
-    if (key(c, "Q"))
+    if (key(c, "Q")) {
         home(s);
-    else if (key(c, "."))
+    } else if (key(c, ".")) {
         mmm_ui_boards(s, 0);
-    else if (key(c, "*") && !*c.argument)
+    } else if (key(c, "*") && !*c.argument) {
         mmm_ui_subboards(s, s->core.board);
-    else if (key(c, "R")) {
+    } else if (key(c, "R")) {
         u->selector_root = 0;
         u->read_related = 0;
-        if (!*c.argument)
+        if (!*c.argument) {
             u->input = VS_READ_START;
-        else if (mmm_number(c.argument, &id)) {
+        } else if (mmm_number(c.argument, &id)) {
             u->descending = 0;
             read_body(s, id);
-        } else
+        } else {
             bad(s);
-    } else if (key(c, "L"))
+        }
+    } else if (key(c, "L")) {
         titles(s, c.argument);
-    else if (key(c, "MORE") && m->next)
+    } else if (key(c, "MORE") && m->next) {
         page(s, VS_LIST, 0, m->next, u->page_backwards, 0);
-    else if (key(c, "W"))
+    } else if (key(c, "W")) {
         start_post(s, 0);
-    else if (key(c, "A"))
+    } else if (key(c, "A")) {
         set_mask(s, c.argument, s->core.board);
-    else if (key(c, "#"))
+    } else if (key(c, "#")) {
         mmm_simple_operation(s, '!', 'i', s->core.board, JOB_MANAGE);
-    else if (key(c, "J") || key(c, "DJ"))
+    } else if (key(c, "J") || key(c, "DJ")) {
         jump(s);
-    else
+    } else {
         bad(s);
+    }
 }
 
 static void main_command(Session *s, VsCommand c, const char *line) {
@@ -1355,10 +1377,11 @@ static void main_command(Session *s, VsCommand c, const char *line) {
     }
     if (key(c, "B")) {
         m->parent = m->depth = 0;
-        if (*c.argument)
+        if (*c.argument) {
             select_board(s, c.argument);
-        else
+        } else {
             mmm_ui_boards(s, 0);
+        }
     } else if (key(c, "NF")) {
         uint64_t ignored;
         if (!parse_date(c.argument, &ignored)) {
@@ -1368,8 +1391,9 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         m->screen = FILER_SCREEN;
         m->file_path[0] = 0;
         m->file_action = VAULT_CMD_NEWS;
-        for (unsigned i = 0; i < 10; i++)
+        for (unsigned i = 0; i < 10; i++) {
             m->file_filter[i] = c.argument[i] == '/' ? '-' : c.argument[i];
+        }
         m->file_filter[10] = 0;
         mmm_ui_file_page(s, 0);
     } else if (key(c, "F")) {
@@ -1381,33 +1405,34 @@ static void main_command(Session *s, VsCommand c, const char *line) {
         u->current = 0;
         u->mail_reading = 0;
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
-    } else if (key(c, "C") && (!*c.argument || !strcmp(c.argument, "1")))
+    } else if (key(c, "C") && (!*c.argument || !strcmp(c.argument, "1"))) {
         mmm_chat_request(s, 'J', 0, "");
-    else if (key(c, "D")) {
+    } else if (key(c, "D")) {
         u->input = VS_DIRECT_MENU;
         vs_menu(s, 1);
-    } else if (key(c, "J") || key(c, "DJ"))
+    } else if (key(c, "J") || key(c, "DJ")) {
         jump(s);
-    else if (key(c, "U")) {
+    } else if (key(c, "U")) {
         u->input = VS_MODE_MENU;
         vs_menu(s, 1);
-    } else if (key(c, "A"))
+    } else if (key(c, "A")) {
         mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
-    else if (key(c, "#"))
+    } else if (key(c, "#")) {
         mmm_simple_operation(s, '!', 'V', 0, JOB_MANAGE);
-    else if (key(c, "I") || key(c, "_"))
+    } else if (key(c, "I") || key(c, "_")) {
         session_display_menu_or_notice(
             s, DISPLAY_RUNTIME_VERSION,
             &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
-    else if (key(c, "X")) {
+    } else if (key(c, "X")) {
         u->quiet = !u->quiet;
         vs_menu(s, 0);
-    } else if (key(c, "O"))
+    } else if (key(c, "O")) {
         mmm_off(s, 1);
-    else if (!*line)
+    } else if (!*line) {
         vs_menu(s, 0);
-    else
+    } else {
         bad(s);
+    }
 }
 
 static void screen_command(Session *s, VsCommand c, char *line) {
@@ -1455,10 +1480,11 @@ void vs_line(Session *s, char *line) {
         return;
     }
     if (m->screen == TALK_SCREEN) {
-        if (!strcmp(line, "Q") || !strcmp(line, "q"))
+        if (!strcmp(line, "Q") || !strcmp(line, "q")) {
             home(s);
-        else
+        } else {
             mmm_conference_line(s, line);
+        }
         return;
     }
     VsCommand c = vs_command(line);
@@ -1467,8 +1493,9 @@ void vs_line(Session *s, char *line) {
         return;
     }
     if (u->input == VS_IDLE || u->input == VS_DIRECT_MENU) {
-        if ((m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && direct_chain(s, line))
+        if ((m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && direct_chain(s, line)) {
             return;
+        }
         if (vs_direct(line).kind == VS_DIRECT_JUMP) {
             jump(s);
             return;
@@ -1478,8 +1505,9 @@ void vs_line(Session *s, char *line) {
         vs_help(s, c.argument);
         return;
     }
-    if (pending_input(s, c, line))
+    if (pending_input(s, c, line)) {
         return;
+    }
     if (key(c, "/W")) {
         peers(s);
         return;
@@ -1488,8 +1516,9 @@ void vs_line(Session *s, char *line) {
         telegram(s, c.argument);
         return;
     }
-    if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c))
+    if (!u->scan && (m->screen == MAIN_SCREEN || m->screen == BOARD_SCREEN) && extensions(s, c)) {
         return;
+    }
     screen_command(s, c, line);
 }
 
@@ -1614,8 +1643,7 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
         const ConferenceLine *entry = &reply->rows.lines[i];
         const DisplayListRow row = {
             .id = entry->id, .author = entry->name, .description = entry->text};
-        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY,
-                                       &(DisplayMenuView){.row = &row})) {
+        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY, &(DisplayMenuView){.row = &row})) {
             session_display_unavailable(s);
             return;
         }
@@ -1645,33 +1673,39 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
         settings_result(s, r, p);
         break;
     case JOB_VS_PAGE:
-        if (p && p->kind == OPERATION_PAGE_ARTICLES)
+        if (p && p->kind == OPERATION_PAGE_ARTICLES) {
             page_result(s, &p->data.articles);
+        }
         break;
     case JOB_VS_BODY:
         article_result(s, c, result.body);
         break;
     case JOB_VS_MARK:
-        if (u->automatic)
+        if (u->automatic) {
             u->next_display = 1;
+        }
         break;
     case JOB_MAIL:
         if (c && c->kind == 2) {
             u->current = c->id;
             u->mail_reading = 1;
-        } else if (r->mail_action == 'D' || (p && p->kind == OPERATION_PAGE_MAIL))
+        } else if (r->mail_action == 'D' || (p && p->kind == OPERATION_PAGE_MAIL)) {
             u->mail_reading = 0;
-        if (r->mail_action == 'D')
+        }
+        if (r->mail_action == 'D') {
             u->current = 0;
+        }
         break;
     case JOB_FILES:
     case JOB_FILE_ADD:
-        if (p && p->kind == OPERATION_PAGE_FILE_DETAIL)
+        if (p && p->kind == OPERATION_PAGE_FILE_DETAIL) {
             u->vault_id = p->data.file_detail.entry.id;
+        }
         break;
     case JOB_PREPARE:
-        if (*u->direct.title)
+        if (*u->direct.title) {
             mmm_ui_editor(s, u->direct.title);
+        }
         u->direct = (VsDirect){0};
         break;
     case JOB_POST:
