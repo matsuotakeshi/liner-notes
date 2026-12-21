@@ -64,6 +64,12 @@ def run(binary, sqlite):
                 '4|1|all|member|Outside|outside-secret',
             ):
                 expect(a, 'BOARDSET ' + spec, ('BOARD UPDATED ' + spec.split('|')[0]).encode())
+            # Keep the original ACL spelling when decoding and replaying an online change.
+            spec = '6|1|g100+l2+g1|u1,u2|Restricted|'
+            expect(a, 'BOARDSET ' + spec, b'BOARD UPDATED 6')
+            for invalid in ('g0', 'g101', 'g1+g01', 'g1+', 'l1+l2', 'g1+u2', 'u1,'):
+                expect(a, f'BOARDSET 6|1|all|{invalid}|Rejected|acl', b'ERR catalog syntax')
+            expect(a, 'BOARDINFO 6', ('BOARDSETTING ' + spec).encode())
             expect(a, 'SIGOP 2 2', b'SIGOP SET 2 2')
             s = login('sigop')
             m = login('member')
@@ -117,6 +123,7 @@ def run(binary, sqlite):
             assert response.startswith(b'BOARD 2'), response
             expect(s, 'BOARDINFO 3', b'BOARDSETTING 3|2|all|member|Child 17|kept')
             expect(s, 'BOARDINFO 5', b'BOARDSETTING 5|2|all|member|Moved|within scope')
+            expect(a, 'BOARDINFO 6', ('BOARDSETTING ' + spec).encode())
             assert history(s) == saved
             role_rows = rows(s, 'SIGOPS', b'END SIGOPS')
             assert b'SIGOP 5 0' in role_rows, role_rows
