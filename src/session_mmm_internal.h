@@ -216,6 +216,21 @@ typedef struct {
     int conference_automatic;
 } MmmUi;
 
+/** Return whether the MASH adapter owns this session. */
+int mmm_is_mash(const Session *s);
+/** Test whether the board action first requests a new-article window. */
+int mmm_open_new_only(const MmmUi *m);
+/** Request a note index and remember the cursor only if accepted. */
+void mmm_index_page(Session *s, uint32_t cursor);
+/** Request a board by persistent ID, recording the target on submission. */
+void mmm_ui_board(Session *s, uint32_t id);
+/** Resume the active search with its original filters and a new cursor. */
+void mmm_continue_browse(Session *s, uint32_t cursor);
+/** Consume one completion for the active adapter. The result and view are borrowed.
+ * Clear the previous job before any callback can submit its successor.
+ */
+void mmm_result(Session *s, const OperationResult *r, SessionResultView projection, uint64_t now,
+                int cancelled);
 MmmUi *mmm_state(Session *s);
 const MmmUi *mmm_view(const Session *s);
 const char *mmm_local(const Session *s, const char *en, const char *ja);
