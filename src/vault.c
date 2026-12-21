@@ -1690,8 +1690,9 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
         if (r == VAULT_OK) {
             char name[4096];
             path(v, name, id);
-            if (!remove_staged(name) || !dir_sync(v))
+            if (!remove_staged(name) || !dir_sync(v)) {
                 r = VAULT_STORAGE;
+            }
         }
     }
     CLOSE(fd);
