@@ -1,6 +1,7 @@
 #ifndef SESSION_CORE_H
 #define SESSION_CORE_H
 #include "operation.h"
+#include "preference_core.h"
 #include <stdint.h>
 typedef struct {
     unsigned long id;
@@ -43,6 +44,9 @@ typedef enum {
     SESSION_OPERATION_UNAVAILABLE,
     SESSION_OPERATION_LOGIN_REQUIRED
 } SessionOperationStatus;
+/** Encode the legacy terminal fields of an initialized request.
+ * The caller owns the operation and selector. No preference is persisted here. */
+void session_core_encode_preferences(OperationRequest *, const PreferenceRecord *);
 SessionOperationStatus session_core_submit(SessionCore *, OperationRequest *, SessionOperationPort);
 /* Event-loop owner only. Init starts a fresh identity, not an authenticated user. */
 void session_core_init(SessionCore *, unsigned long id, int slot, int boards, int members);

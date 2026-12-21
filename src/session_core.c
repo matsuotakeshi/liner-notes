@@ -1,6 +1,16 @@
 #include "session_core.h"
 #include <string.h>
 #include <stdio.h>
+
+void session_core_encode_preferences(OperationRequest *q, const PreferenceRecord *record) {
+    q->ui_aux = record->aux;
+    q->scope = record->editor;
+    q->audit_article = record->columns;
+    q->audit_actor = record->rows;
+    q->cursor = (uint32_t)record->language;
+    q->title[0] = record->pager ? '1' : '0';
+}
+
 SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
                                            SessionOperationPort port) {
     if (!s->active || s->closing)

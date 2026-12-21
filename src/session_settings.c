@@ -112,12 +112,7 @@ PreferenceValues session_impl_session_preferences(const Session *s) {
 void session_impl_preferences_request(const Session *s, BoardRequest *q) {
     PreferenceValues values = session_impl_session_preferences(s);
     PreferenceRecord record = preference_pack(&values);
-    q->ui_aux = record.aux;
-    q->scope = record.editor;
-    q->audit_article = record.columns;
-    q->audit_actor = record.rows;
-    q->cursor = (uint32_t)record.language;
-    q->title[0] = record.pager ? '1' : '0';
+    session_core_encode_preferences(q, &record);
 }
 
 int session_rtbbs_disconnect_preferences(const Session *s, BoardRequest *out) {

@@ -365,13 +365,14 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     else if (!strcmp(name, "save")) {
         OperationRequest *q = mmm_request(s, 'V');
         if (q) {
+            const PreferenceRecord record = {.language = m->language == LANGUAGE_EN,
+                                             .pager = m->pager,
+                                             .editor = m->editor,
+                                             .columns = s->connection.columns,
+                                             .rows = s->connection.rows,
+                                             .aux = m->ui_aux};
             q->number = 1;
-            q->cursor = (uint32_t)m->pager;
-            q->scope = m->editor;
-            q->ui_aux = m->ui_aux;
-            q->title[0] = m->language == LANGUAGE_EN ? '1' : '0';
-            q->audit_article = s->connection.columns;
-            q->audit_actor = s->connection.rows;
+            session_core_encode_preferences(q, &record);
             mmm_submit(s, q, JOB_PREF);
         }
     } else if (!strcmp(name, "profile"))
