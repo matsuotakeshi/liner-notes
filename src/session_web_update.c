@@ -72,11 +72,13 @@ static int text_valid(const char *text, int multiline) {
         }
         unsigned point;
         size_t width = utf8_scalar(p, remaining, &point);
-        if (!width || point < 32 || (point >= 127 && point <= 159))
+        if (!width || point < 32 || (point >= 127 && point <= 159)) {
             return 0;
+        }
         line += width;
-        if (line > maximum)
+        if (line > maximum) {
             return 0;
+        }
         p += width;
         remaining -= width;
     }

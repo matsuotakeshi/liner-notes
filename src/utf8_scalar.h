@@ -14,8 +14,9 @@
  * @return Consumed bytes, or zero for an empty, incomplete or invalid sequence.
  */
 static inline size_t utf8_scalar(const unsigned char *text, size_t size, unsigned *cp) {
-    if (!size)
+    if (!size) {
         return 0;
+    }
     unsigned first = text[0];
     if (first < 128) {
         *cp = first;
@@ -25,17 +26,20 @@ static inline size_t utf8_scalar(const unsigned char *text, size_t size, unsigne
                       : first >= 0xe0 && first <= 0xef ? 3
                       : first >= 0xf0 && first <= 0xf4 ? 4
                                                        : 0;
-    if (!length || length > size)
+    if (!length || length > size) {
         return 0;
+    }
     unsigned value = first & ((1u << (7 - length)) - 1);
     for (unsigned i = 1; i < length; i++) {
-        if ((text[i] & 0xc0) != 0x80)
+        if ((text[i] & 0xc0) != 0x80) {
             return 0;
+        }
         value = (value << 6) | (text[i] & 63);
     }
     if ((length == 3 && value < 0x800) || (length == 4 && value < 0x10000) ||
-        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff)
+        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff) {
         return 0;
+    }
     *cp = value;
     return length;
 }
