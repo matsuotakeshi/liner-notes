@@ -1123,6 +1123,50 @@ static void approval_tests(void) {
     puts(
         "PASS: durable approval, attribution, single epoch update, repeat rejection and suspension preservation");
 }
+/* An invalid level must not bypass the actor check or change the missing-target error. */
+static void admin_change_precedence(void) {
+    MemberActor actor = reset();
+    retired[2] = 1;
+    const struct {
+        int admin;
+        uint32_t revoked;
+        int broken;
+        MemberOutcome expected;
+    } cases[] = {
+        {1, 0, 0, MEMBER_CORE_NOT_FOUND},
+        {0, 0, 0, MEMBER_CORE_ADMIN_REQUIRED},
+        {0, 1, 0, MEMBER_CORE_REVOKED},
+        {0, 1, 1, MEMBER_CORE_STORAGE},
+    };
+    const uint32_t epoch = actor.epoch;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        admin = cases[i].admin;
+        actor.epoch = epoch - cases[i].revoked;
+        member_error = cases[i].broken;
+        MemberChange change;
+        memset(&change, 0x7f, sizeof(change));
+        assert(member_core_approve(&actor, 2, &change) == cases[i].expected);
+        cleared(&change, sizeof(change));
+        memset(&change, 0x7f, sizeof(change));
+        assert(member_core_level(&actor, 2, UINT32_MAX, &change) == cases[i].expected);
+        cleared(&change, sizeof(change));
+        MemberRightsRequest request = {.action = MEMBER_RIGHTS_APPROVE, .target = 2};
+        MemberRightsResult result;
+        memset(&result, 0x7f, sizeof(result));
+        assert(member_core_manage_rights(&actor, &request, &result) == cases[i].expected);
+        cleared(&result, sizeof(result));
+        request.action = MEMBER_RIGHTS_LEVEL;
+        request.value = UINT32_MAX;
+        memset(&result, 0x7f, sizeof(result));
+        assert(member_core_manage_rights(&actor, &request, &result) == cases[i].expected);
+        cleared(&result, sizeof(result));
+    }
+    assert(member_core_approve(&actor, 2, NULL) == MEMBER_CORE_INVALID);
+    assert(member_core_level(&actor, 2, UINT32_MAX, NULL) == MEMBER_CORE_INVALID);
+    assert(!approval_calls && !level_calls && !credential_changes);
+    puts("PASS: approval and level error order through direct and typed requests");
+}
+
 static void application_denials(void) {
     MemberPage page;
     MemberChange change;
@@ -3537,6 +3581,7 @@ int main(void) {
     suspension_failures();
     application_pages();
     approval_tests();
+    admin_change_precedence();
     application_denials();
     rights_queries();
     rights_results();
