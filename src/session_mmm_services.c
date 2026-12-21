@@ -766,32 +766,55 @@ int mmm_service_line(Session *s, char *text) {
     return 1;
 }
 
+static void compose_mail(Session *s, const OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    int resume = r->mail_action == 'O';
+    if (!r->mail_to) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_DRAFT_MISSING, NULL);
+        return;
+    }
+    mmm_clear_composition(m);
+    m->mail_to = r->mail_to;
+    m->mail_parent = r->mail_parent;
+    if (resume) {
+        m->mail_revision = r->mail_revision;
+        m->attachments = r->mail_attachments;
+        strcpy(m->title, r->draft_title);
+        strcpy(m->body, r->draft_body);
+        m->input = INPUT_EDITOR;
+    } else {
+        m->input = INPUT_TITLE;
+        if (*r->draft_title) {
+            const DisplayListRow suggestion = {.title = r->draft_title};
+            session_display_menu_or_notice(s, DISPLAY_MMM_MAIL_SUGGESTED_TITLE,
+                                           &(DisplayMenuView){.row = &suggestion});
+        }
+    }
+}
+
+static void show_mail(Session *s, const OperationResult *r, SessionResultView projection) {
+    const OperationContent *item = projection.content;
+    if (ktbbs_active(s))
+        ktbbs_mail_read(s, item->id);
+    DisplayListRow row = {.id = item->id,
+                          .title = item->title,
+                          .author = item->author,
+                          .recipient = item->recipient_name};
+    session_display_menu_or_notice(s, DISPLAY_MAIL_MESSAGE_HEADING,
+                                   &(DisplayMenuView){.row = &row});
+    session_impl_queue_text(s, projection.body);
+    for (unsigned i = 0; i < r->mail_attachments.count; i++) {
+        const DisplayListRow attachment = {.id = r->mail_attachments.ids[i]};
+        session_display_menu_or_notice(s, DISPLAY_MAIL_MESSAGE_ATTACHMENT,
+                                       &(DisplayMenuView){.row = &attachment});
+    }
+}
+
 void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView projection) {
     MmmUi *m = mmm_state(s);
     const OperationPage *page = projection.page;
     if (r->mail_action == 'B' || r->mail_action == 'Q' || r->mail_action == 'O') {
-        int resume = r->mail_action == 'O';
-        if (!r->mail_to) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_DRAFT_MISSING, NULL);
-            return;
-        }
-        mmm_clear_composition(m);
-        m->mail_to = r->mail_to;
-        m->mail_parent = r->mail_parent;
-        if (resume) {
-            m->mail_revision = r->mail_revision;
-            m->attachments = r->mail_attachments;
-            strcpy(m->title, r->draft_title);
-            strcpy(m->body, r->draft_body);
-            m->input = INPUT_EDITOR;
-        } else {
-            m->input = INPUT_TITLE;
-            if (*r->draft_title) {
-                const DisplayListRow suggestion = {.title = r->draft_title};
-                session_display_menu_or_notice(s, DISPLAY_MMM_MAIL_SUGGESTED_TITLE,
-                                               &(DisplayMenuView){.row = &suggestion});
-            }
-        }
+        compose_mail(s, r);
     } else if (page && page->kind == OPERATION_PAGE_MAIL) {
         const MailPage *mail = &page->data.mail;
         m->service_next = mail->next;
@@ -803,21 +826,7 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
         if (!session_display_emit_list(s, DISPLAY_MAIL_ROWS, view, rows, mail->count))
             session_display_unavailable(s);
     } else if (projection.content && projection.content->kind == 2) {
-        const OperationContent *item = projection.content;
-        if (ktbbs_active(s))
-            ktbbs_mail_read(s, item->id);
-        DisplayListRow row = {.id = item->id,
-                              .title = item->title,
-                              .author = item->author,
-                              .recipient = item->recipient_name};
-        session_display_menu_or_notice(s, DISPLAY_MAIL_MESSAGE_HEADING,
-                                       &(DisplayMenuView){.row = &row});
-        session_impl_queue_text(s, projection.body);
-        for (unsigned i = 0; i < r->mail_attachments.count; i++) {
-            const DisplayListRow attachment = {.id = r->mail_attachments.ids[i]};
-            session_display_menu_or_notice(s, DISPLAY_MAIL_MESSAGE_ATTACHMENT,
-                                           &(DisplayMenuView){.row = &attachment});
-        }
+        show_mail(s, r, projection);
     } else if (r->mail_action == 'S') {
         mmm_clear_composition(m);
         m->input = INPUT_NONE;
@@ -885,6 +894,38 @@ static void file_directories(Session *s, const VaultQueryChildren *children, con
         session_display_unavailable(s);
 }
 
+static void show_file_board(Session *s, const VaultBoard *board, int extended) {
+    DisplayMenuView view = {.vault_board = board, .vault_board_extended = extended};
+    session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_BOARD_SETTINGS, &view);
+    if (!view.vault_board_extended) {
+        return;
+    }
+    size_t length = strlen(board->info);
+    if (length) {
+        session_impl_queue_text(s, board->info);
+        if (board->info[length - 1] != '\n') {
+            session_impl_queue_text(s, "\r\n");
+        }
+    }
+    session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_BOARD_OPTIONS, &view);
+}
+
+static void file_detail_result(Session *s, const VaultQueryDetail *file, int add) {
+    if (add) {
+        MmmUi *m = mmm_state(s);
+        int selected = batch_add(&m->files, file->entry.id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
+        session_display_menu_or_notice(
+            s, selected ? DISPLAY_GUIDE_FILE_SELECTED : DISPLAY_GUIDE_FILE_QUEUE_FULL, NULL);
+        return;
+    }
+    char detail[DISPLAY_OUTPUT_MAX];
+    if (session_display_vault_detail(s, file, 1, detail, sizeof(detail))) {
+        session_impl_queue_text(s, detail);
+    } else {
+        session_display_unavailable(s);
+    }
+}
+
 void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *page, int add) {
     MmmUi *m = mmm_state(s);
     if (!page) {
@@ -899,19 +940,7 @@ void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *
         return;
     }
     if (page->kind == OPERATION_PAGE_FILE_BOARD_INFO) {
-        const VaultBoard *board = &page->data.file_board_info.board;
-        DisplayMenuView view = {.vault_board = board,
-                                .vault_board_extended = page->data.file_board_info.extended};
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_BOARD_SETTINGS, &view);
-        if (view.vault_board_extended) {
-            size_t length = strlen(board->info);
-            if (length) {
-                session_impl_queue_text(s, board->info);
-                if (board->info[length - 1] != '\n')
-                    session_impl_queue_text(s, "\r\n");
-            }
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_BOARD_OPTIONS, &view);
-        }
+        show_file_board(s, &page->data.file_board_info.board, page->data.file_board_info.extended);
     } else if (page->kind == OPERATION_PAGE_FILE_TEXT) {
         const OperationFileText *file = &page->data.file_text;
         if (file->size <= sizeof(file->text)) {
@@ -938,21 +967,7 @@ void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *
                  s->ui_binding.active == session_ui_mash() || erika_active(s))
             mmm_menu(s, 1);
     } else if (page->kind == OPERATION_PAGE_FILE_DETAIL) {
-        const VaultEntry *file = &page->data.file_detail.entry;
-        if (add) {
-            if (batch_add(&m->files, file->id, ln_limit("BATCH_FILES", BATCH_CAPACITY)))
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_SELECTED, NULL);
-            else
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_QUEUE_FULL, NULL);
-        } else {
-            char detail[DISPLAY_OUTPUT_MAX];
-            if (session_display_vault_detail(s, &page->data.file_detail, 1, detail,
-                                             sizeof(detail))) {
-                session_impl_queue_text(s, detail);
-                return;
-            }
-            session_display_unavailable(s);
-        }
+        file_detail_result(s, &page->data.file_detail, add);
     } else
         session_display_unavailable(s);
 }
