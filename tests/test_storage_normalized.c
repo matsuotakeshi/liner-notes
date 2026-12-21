@@ -252,6 +252,18 @@ static void reject_record_columns(void) {
 
 /* Exercise the normalized attributes independently of the enclosing record checksum. */
 static void field_limits(void) {
+    const NormalSpec *spec = normal_spec(3, 'Q');
+    assert(spec);
+    for (int writing = 0; writing <= 1; writing++) {
+        char query[1024], exact[1024];
+        assert(normal_query(spec, writing, query, sizeof(query)));
+        size_t needed = strlen(query) + 1;
+        assert(normal_query(spec, writing, exact, needed) && !strcmp(query, exact));
+        for (size_t cap = 0; cap < needed; cap++) {
+            exact[cap] = '#';
+            assert(!normal_query(spec, writing, exact, cap) && exact[cap] == '#');
+        }
+    }
     Store s = {.db = db, .id = 3, .kind = 3};
     unsigned char attrs[128] = {'Q'}, copy[128] = {0};
     size_t bytes = sizeof(attrs);
