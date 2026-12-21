@@ -164,10 +164,12 @@ static void gather_page(const ActivityActor *actor, unsigned cursor, BoardResult
     /* Read one more authorized row before publishing a continuation cursor. */
     for (;;) {
         ActivityGather row;
-        if (!gather_row(actor, cursor, &row, r))
+        if (!gather_row(actor, cursor, &row, r)) {
             return;
-        if (row.end)
+        }
+        if (row.end) {
             break;
+        }
         if (page.count == capacity) {
             page.next = cursor;
             break;
@@ -180,8 +182,9 @@ static void gather_page(const ActivityActor *actor, unsigned cursor, BoardResult
 
 static void gather_text(const ActivityActor *actor, unsigned cursor, BoardResult *r) {
     ActivityGather row;
-    if (!gather_row(actor, cursor, &row, r))
+    if (!gather_row(actor, cursor, &row, r)) {
         return;
+    }
     size_t used = (size_t)snprintf(r->text, sizeof(r->text), "Gather world\r\n");
     while (!row.end) {
         size_t need = strlen(row.body) + 180;
@@ -192,13 +195,15 @@ static void gather_text(const ActivityActor *actor, unsigned cursor, BoardResult
         time_t at = (time_t)row.time;
         struct tm *local = localtime(&at);
         char date[32] = "unknown";
-        if (local)
+        if (local) {
             strftime(date, sizeof(date), date_pattern(), local);
+        }
         used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s %s\r\n%s", date,
                                  row.name, row.handle, row.body);
         cursor = row.next;
-        if (!gather_row(actor, cursor, &row, r))
+        if (!gather_row(actor, cursor, &row, r)) {
             return;
+        }
     }
     snprintf(r->text + used, sizeof(r->text) - used, "GATHER END NEXT %u\r\n", r->service_next);
     r->service_action = 'G';
@@ -219,10 +224,10 @@ static void gather_post(const ActivityActor *actor, const char *body, int lang, 
 static void userlog_request(const ActivityActor *actor, const BoardRequest *q, BoardResult *r) {
     ActivityLogRequest request;
     ActivityOutcome outcome = activity_userlog(actor,
-                               q->action == 'U'   ? ACTIVITY_HISTORY
-                               : q->action == 'V' ? ACTIVITY_STATS
-                                                  : ACTIVITY_TABLE,
-                               q->number, q->cursor, q->notes_unread, &request);
+                                               q->action == 'U'   ? ACTIVITY_HISTORY
+                                               : q->action == 'V' ? ACTIVITY_STATS
+                                                                  : ACTIVITY_TABLE,
+                                               q->number, q->cursor, q->notes_unread, &request);
     if (outcome != ACTIVITY_OK) {
         activity_result(outcome, 0, r);
         return;
@@ -230,8 +235,9 @@ static void userlog_request(const ActivityActor *actor, const BoardRequest *q, B
     r->service_action = q->action;
     r->service_number = request.target;
     r->service_next = request.cursor;
-    if (request.all)
+    if (request.all) {
         strcpy(r->service_text, "ALL");
+    }
 }
 
 /* Keep the legacy SIGOP error and revocation fields distinct from post failures. */
@@ -316,10 +322,11 @@ void activity_execute(const BoardRequest *q, BoardResult *r) {
     ActivityActor actor = {q->user, q->user_epoch};
     switch (q->action) {
     case 'G':
-        if (r->structured)
+        if (r->structured) {
             gather_page(&actor, q->cursor, r);
-        else
+        } else {
             gather_text(&actor, q->cursor, r);
+        }
         break;
     case 'g':
         gather_post(&actor, q->body, q->scope, r);
