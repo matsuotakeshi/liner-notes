@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "vault_reply.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -58,6 +59,10 @@ static void rejected_transfers(const Principal *actor) {
         assert(transfer_line_result(backend, actor, "FILESTATUS 7", line, sizeof(line), &started) ==
                cases[i].status);
         assert(!started && !strcmp(line, cases[i].line));
+        const char *command = status == (VaultResult)99 ? "ERR vault storage\r\n" : cases[i].line;
+        const char *control = status == VAULT_LIMIT ? "ERR vault storage\r\n" : command;
+        assert(!strcmp(vault_error_line(status, VAULT_REPLY_COMMAND), command));
+        assert(!strcmp(vault_error_line(status, VAULT_REPLY_MAIL_CONTROL), control));
     }
     puts("PASS: transfer errors retain backend result, CRLF and cleared upload ID");
 }

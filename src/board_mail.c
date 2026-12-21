@@ -8,6 +8,7 @@
 #include "messages.h"
 #include "runtime_limits.h"
 #include "transfer_line.h"
+#include "vault_reply.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,11 +105,7 @@ static void mail_transfer_control(const BoardRequest *q, BoardResult *r,
         return;
     }
     if (status != VAULT_OK) {
-        board_fail(r, status == VAULT_DENIED      ? "ERR vault denied\r\n"
-                      : status == VAULT_BUSY      ? "ERR vault busy\r\n"
-                      : status == VAULT_NOT_FOUND ? "ERR no file\r\n"
-                      : status == VAULT_INVALID   ? "ERR vault syntax\r\n"
-                                                  : "ERR vault storage\r\n");
+        board_fail(r, vault_error_line(status, VAULT_REPLY_MAIL_CONTROL));
     } else if (operation == TRANSFER_STATUS) {
         OPERATION_PAGE(r, UPLOAD, upload, reply.upload);
     } else {

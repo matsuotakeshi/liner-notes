@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "vault_reply.h"
 #include <stdio.h>
 #include <string.h>
 #include <openssl/evp.h>
@@ -198,13 +199,7 @@ VaultResult transfer_line_result(TransferBackend backend, const Principal *p, co
         *started = reply.id;
     return VAULT_OK;
 error:
-    snprintf(out, capacity, "%s\r\n",
-             r == VAULT_DENIED      ? "ERR vault denied"
-             : r == VAULT_NOT_FOUND ? "ERR no file"
-             : r == VAULT_BUSY      ? "ERR vault busy"
-             : r == VAULT_LIMIT     ? "ERR vault limit"
-             : r == VAULT_STORAGE   ? "ERR vault storage"
-                                    : "ERR vault syntax");
+    snprintf(out, capacity, "%s", vault_error_line(r, VAULT_REPLY_TRANSFER));
     return r;
 }
 

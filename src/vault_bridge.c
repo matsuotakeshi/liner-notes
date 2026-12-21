@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include "date_display.h"
 #include "transfer_line.h"
+#include "vault_reply.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -60,26 +61,9 @@ static int resolve_principal(IdentityProvider identity, uint32_t user, uint32_t 
 }
 
 static void vault_error(BoardResult *response, VaultResult result) {
-    switch (result) {
-    case VAULT_DENIED:
-        fail(response, "ERR vault denied");
-        return;
-    case VAULT_NOT_FOUND:
-        fail(response, "ERR no file");
-        return;
-    case VAULT_BUSY:
-        fail(response, "ERR vault busy");
-        return;
-    case VAULT_INVALID:
-        fail(response, "ERR vault syntax");
-        return;
-    case VAULT_LIMIT:
-        fail(response, "ERR vault limit");
-        return;
-    default:
-        fail(response, "ERR vault storage");
-        return;
-    }
+    response->feedback.failed = 1;
+    snprintf(response->text, sizeof(response->text), "%s",
+             vault_error_line(result, VAULT_REPLY_COMMAND));
 }
 
 static const char *board_path(const char *name) {

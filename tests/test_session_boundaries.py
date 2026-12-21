@@ -52,6 +52,7 @@ PRIVATE_HEADERS = {
     'storage_sqlite.h',
     'sqlite3.h',
     'vault_bridge.h',
+    'vault_reply.h',
     'store_limits.h',
 } | {p.name for pattern in ('*_repository.h', '*_store.h') for p in SRC.glob(pattern)}
 LIFECYCLE = {'session.c', 'session_ui.c'}
@@ -377,6 +378,21 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertNotRegex(
                     code, r'\b(?:sqlite3_\w+|feature_(?:ready_)?stmt|feature_exec) \('
                 )
+
+    def test_vault_failure_lines_stay_in_worker_adapters(self):
+        if not (SRC / 'board_mail.c').exists():  # The baseline predates the split.
+            return
+        for name, path in (
+            ('vault_bridge.c', 'VAULT_REPLY_COMMAND'),
+            ('board_mail.c', 'VAULT_REPLY_MAIL_CONTROL'),
+            ('transfer_line.c', 'VAULT_REPLY_TRANSFER'),
+        ):
+            source = SRC / name
+            self.assertIn('vault_reply.h', reachable(source), name)
+            body = tokens(source.read_text(encoding='utf-8'))
+            self.assertRegex(body, rf'vault_error_line \( \w+ , {path} \)', name)
+        for name in ('mail_core.c', 'vault.c', 'vault_management_core.c'):
+            self.assertNotIn('vault_reply.h', reachable(SRC / name), name)
 
     def test_mail_pages_only_format_authorized_results(self):
         source = SRC / 'board_mail_pages.c'
