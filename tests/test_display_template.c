@@ -93,6 +93,12 @@ int main(void) {
             "31m",
             1);
     rejects("\xed\xa0\x80", 1);
+    rejects("\xc0\x80", 1);
+    rejects("\xe0\x80\x80", 1);
+    rejects("\xf0\x80\x80\x80", 1);
+    rejects("\xf4\x90\x80\x80", 1);
+    rejects("\xf0\x9f\x92", 1);
+    renders("\xf4\x8f\xbf\xbf", plain, "\xf4\x8f\xbf\xbf");
     rejects("${USER_NAME:024}", 1);
     rejects("${USER_NAME:R241}", 1);
     rejects("${USER_NAME:}", 1);
