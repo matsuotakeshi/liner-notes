@@ -10,7 +10,10 @@ import sys
 import tempfile
 
 from test_board import Server
+from test_members import auth
 from test_mmm_ui import GATE, MAIN, NOTES, PASSWORD, post
+from test_moderation import expect
+from test_runtime import Client as RawClient
 from test_telnet import Client, disconnected
 
 MAIL = b"MAIL>> "
@@ -28,8 +31,68 @@ def login(client, name, register=False):
     assert ("Logged in: " + name).encode() in client.cmd(SECRET, MAIN)
 
 
+def check_terminal_preferences(binary, profile):
+    """Cross-check TERM against the stored RTBBS values, including unequal flag pairs."""
+    cases = (
+        ("alice", "ja", "ON"),
+        ("bob", "en", "OFF"),
+        ("carol", "ja", "OFF"),
+        ("dan", "en", "ON"),
+    )
+    with tempfile.TemporaryDirectory(prefix="ln-mmm-term-") as tmp:
+        root = Path(tmp)
+
+        def start(terminal=False):
+            options = ["--database", str(root / "bbs.sqlite")]
+            if terminal:
+                options.extend(["--ui-default", profile, "--ui-allow", "rtbbs," + profile])
+            return Server(
+                binary,
+                root / "notes",
+                members=root / "members",
+                language="en",
+                telnet=terminal,
+                menu=terminal,
+                options=options,
+            )
+
+        # TERM preserves the pager inherited from another UI.
+        with closing(start()) as server:
+            for name, _, pager in cases:
+                with closing(RawClient(server.port)) as client:
+                    auth(client, name, create=True, password=SECRET)
+                    expect(client, "PAGER " + pager, "PAGER " + pager)
+                    expect(client, "PREFS SAVE", "PREFS SAVED en " + pager)
+
+        with closing(start(terminal=True)) as server:
+            for name, language, _ in cases:
+                with closing(Client(server.port)) as client:
+                    login(client, name)
+                    client.cmd("term", TERM)
+                    client.cmd("lang " + language, TERM)
+                    client.cmd("size 100 30", TERM)
+                    expected = f"LANG {language}  SIZE 100 30".encode()
+                    assert expected in client.cmd("save", TERM)
+                    client.cmd("lang en" if language == "ja" else "lang ja", TERM)
+                    client.cmd("size 80 24", TERM)
+                    assert expected in client.cmd("load", TERM), (profile, name, language)
+                    client.cmd(".", MAIN)
+                    client.send(b"off\r\n")
+                    disconnected(client)
+
+        # SAVE echoes the current connection. Only a fresh reader proves persistence.
+        with closing(start()) as server:
+            for name, language, pager in cases:
+                with closing(RawClient(server.port)) as client:
+                    auth(client, name, password=SECRET)
+                    expect(client, "PREFS", f"PREFS STORED {language} {pager}")
+                    expect(client, "PAGER", "PAGER " + pager)
+        print(f"PASS: {profile} TERM save/load and restart, ja/en x pager ON/OFF")
+
+
 def run(binary, vaultctl, profile="mmm"):
     binary, vaultctl = (str(Path(path).resolve()) for path in (binary, vaultctl))
+    check_terminal_preferences(binary, profile)
     with tempfile.TemporaryDirectory(prefix="ln-mmm-services-") as tmp:
         root = Path(tmp)
         vault = root / "vault"
