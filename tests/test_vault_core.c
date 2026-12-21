@@ -379,8 +379,7 @@ static void unpublished_entry(Vault *v, const Principal *manager) {
     unsigned char digest[32] = {0};
     uint32_t id = 0;
     VaultEntry out;
-    assert(vault_upload_start_in(v, &uploader, 1, digest, "pending", "", "Props", &id) ==
-           VAULT_OK);
+    assert(vault_upload_start_in(v, &uploader, 1, digest, "pending", "", "Props", &id) == VAULT_OK);
     assert(id && id == vault_last_id(v));
     unsigned board = 1, keep = 1;
     assert(vault_log_policy(v, id, &board, &keep) && !board && !keep);
