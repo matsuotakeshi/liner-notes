@@ -159,7 +159,32 @@ static void role_hints(void) {
     assert(!ui_menu(&ui, 1, too_large));
 }
 
+static void resource_loading(void) {
+    assert(menu_load("menus", 1));
+    const char *board = menu_section_text(LANGUAGE_EN, 0);
+    assert(board && *board);
+    char expected[8192];
+    strcpy(expected, board);
+    /* A custom main menu may omit the optional section files. */
+    assert(menu_load("tests/fixtures/ui-format", 1));
+    board = menu_section_text(LANGUAGE_EN, 0);
+    assert(board && !strcmp(board, expected));
+    assert(!menu_section_text(LANGUAGE_EN, 6));
+    assert(banner_load("tests/fixtures/ui-format/en.txt"));
+    assert(banner_text() && !strcmp(banner_text(), menu_text(LANGUAGE_EN)));
+    assert(help_load("help", 1) && help_explicit());
+    for (int language = 0; language < LANGUAGE_COUNT; language++) {
+        const char *index = help_text(language, "");
+        const char *talk = help_text(language, "TALK");
+        assert(index && !strcmp(index, help_text(language, "INDEX")));
+        assert(talk && !strcmp(talk, help_text(language, "CHAT")));
+    }
+    assert(help_load("tests/fixtures/ui-format", 0) && !help_explicit());
+    assert(!help_text(LANGUAGE_EN, "CHAT") && !help_text(LANGUAGE_JA, "INDEX"));
+}
+
 int main(void) {
+    resource_loading();
     role_hints();
     for (int language = 0; language < LANGUAGE_COUNT; language++) {
         article_and_preview(language);
