@@ -1,5 +1,6 @@
 /* Verify result priority without a live connection or worker. */
 #include "session_internal.h"
+#include "session_mmm_internal.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,98 @@ static void connections(Session *s, OperationResult *r) {
     assert(trace->prompts == 4 && !strcmp(trace->text, "ERR connection report\r\n"));
 }
 
+static void mmm_board_results(Session *s, OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &r->page};
+    m->job = JOB_BOARD;
+    m->article = 17;
+    r->service_action = '1';
+    r->board_grant = 19;
+    r->board_has_children = 1;
+    ui->result(s, r, view, 10, 0);
+    assert(m->job == JOB_NONE && m->board_has_children && m->article == 17);
+    assert(m->input == INPUT_BOARD_PASSWORD && m->lock == 19);
+
+    m->job = JOB_NEW_PAGE;
+    m->continuous = 1;
+    m->stream_at = 4;
+    m->stream_seen = 31;
+    r->page.data.articles.count = 2;
+    r->page.data.articles.rows[0].id = 42;
+    r->page.data.articles.rows[1].id = 89;
+    r->page.data.articles.next = 98;
+    ui->result(s, r, view, 11, 0);
+    assert(m->job == JOB_NONE && !m->row_count && m->stream_at == 4);
+    m->job = JOB_NEW_PAGE;
+    r->page.kind = OPERATION_PAGE_ARTICLES;
+    ui->result(s, r, view, 12, 0);
+    assert(m->row_count == 2 && m->rows[0] == 42 && m->rows[1] == 89);
+    assert(!m->stream_at && m->stream_next == 98 && m->stream_seen == 31);
+
+    view.status = SESSION_RESULT_FAILED;
+    m->job = JOB_STREAM_SEEN;
+    ui->result(s, r, view, 13, 0);
+    assert(!m->stream_seen && !m->continuous && m->stream_paused);
+    m->stream_is_board = m->topics = 1;
+    m->job = JOB_UNLOCK;
+    ui->result(s, r, view, 14, 0);
+    assert(!m->stream_paused && !m->stream_is_board && !m->topics);
+}
+
+static void mmm_composition_results(Session *s, OperationResult *r) {
+    MmmUi *m = mmm_state(s);
+    const SessionUiAdapter *ui = s->ui_binding.active;
+    SessionResultView view = {.status = SESSION_RESULT_OK};
+    m->job = JOB_PREPARE;
+    m->post_parent = 13;
+    m->note_board = 7;
+    m->mail_to = 12;
+    strcpy(m->body, "previous text");
+    s->core.board = 5;
+    ui->result(s, r, view, 15, 0);
+    assert(m->input == INPUT_TITLE && !m->mail_to && !m->body[0]);
+    assert(m->post_parent == 13 && m->note_board == 5);
+
+    m->job = JOB_NOTE_DRAFT;
+    r->draft_loaded = 1;
+    r->board = 8;
+    r->draft_parent = 11;
+    r->draft_revision = 15;
+    strcpy(r->draft_title, "title");
+    strcpy(r->draft_body, "body");
+    ui->result(s, r, view, 16, 0);
+    assert(m->input == INPUT_EDITOR && m->note_draft_revision == 15);
+    assert(m->note_board == 8 && m->post_parent == 11);
+    assert(!strcmp(m->title, "title") && !strcmp(m->body, "body"));
+
+    m->job = JOB_TRANSFER;
+    s->connection.zmodem_start = 1;
+    r->binary_enter = 1;
+    view.status = SESSION_RESULT_FAILED;
+    ui->result(s, r, view, 17, 0);
+    assert(!s->connection.zmodem_start && !s->connection.zmodem);
+    r->feedback.checkpoint_saved = 1;
+    m->job = JOB_OFF;
+    ui->result(s, r, view, 18, 0);
+    assert(!s->core.closing);
+    view.status = SESSION_RESULT_OK;
+    m->job = JOB_OFF;
+    ui->result(s, r, view, 19, 0);
+    assert(s->core.closing);
+}
+
+static void mmm_results_test(Session *s, OperationResult *r, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    mmm_board_results(s, r);
+    mmm_composition_results(s, r);
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -107,7 +200,9 @@ void session_results_test(void) {
     s->core.user = 3;
     early_results(s, r);
     connections(s, r);
-    free(r);
     free(state);
+    mmm_results_test(s, r, session_ui_mmm());
+    mmm_results_test(s, r, session_ui_mash());
+    free(r);
     free(s);
 }
