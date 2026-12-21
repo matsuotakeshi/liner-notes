@@ -45,11 +45,13 @@ static AttachmentState *attachment_at(uint32_t id) {
 static uint32_t attachment_last;
 static uint64_t record_offset;
 static int remember(uint32_t id) {
-    if (!id || id > VAULT_ID_MAX)
+    if (!id || id > VAULT_ID_MAX) {
         return 0;
+    }
     (*attachment_at(id)).used = 1;
-    if (id > attachment_last)
+    if (id > attachment_last) {
         attachment_last = id;
+    }
     return 1;
 }
 static DbIndex message_db, draft_db;
@@ -63,27 +65,31 @@ static uint32_t get32(const unsigned char *p) {
     return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
         p[i] = (unsigned char)(n >> (8 * i));
+    }
 }
 static uint32_t checksum(const unsigned char *p, size_t size) {
     uint32_t h = 2166136261u;
-    for (size_t i = 0; i < size - 4; i++)
+    for (size_t i = 0; i < size - 4; i++) {
         h = (h ^ p[i]) * 16777619u;
+    }
     return h;
 }
 static int text_ok(const char *s, int body) {
     size_t n = strlen(s);
-    if (!n || n > (body ? CONTENT_BODY : 80))
+    if (!n || n > (body ? CONTENT_BODY : 80)) {
         return 0;
+    }
     for (size_t i = 0; i < n; i++) {
         unsigned c = (unsigned char)s[i];
         if (body && c == '\r' && i + 1 < n && s[i + 1] == '\n') {
             i++;
             continue;
         }
-        if (c < 32 || c == 127)
+        if (c < 32 || c == 127) {
             return 0;
+        }
     }
     return !body || (n >= 2 && s[n - 2] == '\r' && s[n - 1] == '\n');
 }
@@ -91,10 +97,12 @@ static int read_all(unsigned char *p, size_t n) {
     size_t done = 0;
     while (done < n) {
         int k = (int)READ(fd, p + done, (unsigned)(n - done));
-        if (k < 0)
+        if (k < 0) {
             return -1;
-        if (!k)
+        }
+        if (!k) {
             break;
+        }
         done += (size_t)k;
     }
     return (int)done;
@@ -102,8 +110,9 @@ static int read_all(unsigned char *p, size_t n) {
 static int write_all(const unsigned char *p, size_t n) {
     while (n) {
         int k = (int)WRITE(fd, p, (unsigned)n);
-        if (k <= 0)
+        if (k <= 0) {
             return 0;
+        }
         p += k;
         n -= (size_t)k;
     }
@@ -118,8 +127,9 @@ void mailbox_close(void) {
     }
     db_close(&message_db);
     db_close(&draft_db);
-    if (fd >= 0)
+    if (fd >= 0) {
         CLOSE(fd);
+    }
     fd = -1;
     count = sequence = 0;
     db_close(&attachment_db);
@@ -135,23 +145,27 @@ uint32_t mailbox_count(void) {
     return count;
 }
 const MailMessage *mailbox_get(uint32_t id, uint32_t user) {
-    if (broken || !id || id > count || !user)
+    if (broken || !id || id > count || !user) {
         return NULL;
+    }
     MailMessage *m = &(*message_at(id - 1));
     return !m->deleted && (m->sender == user || m->recipient == user) ? m : NULL;
 }
 unsigned mailbox_unread(uint32_t user) {
-    if (!message_db.sql || !user)
+    if (!message_db.sql || !user) {
         return 0;
+    }
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(
             message_db.sql,
             "SELECT count(*) FROM mail_flags WHERE recipient=? AND unread=1 AND deleted=0", -1, &q,
-            NULL) != SQLITE_OK)
+            NULL) != SQLITE_OK) {
         db_die(&message_db);
+    }
     sqlite3_bind_int64(q, 1, user);
-    if (sqlite3_step(q) != SQLITE_ROW)
+    if (sqlite3_step(q) != SQLITE_ROW) {
         db_die(&message_db);
+    }
     unsigned n = (unsigned)sqlite3_column_int64(q, 0);
     sqlite3_finalize(q);
     return n;
@@ -180,27 +194,31 @@ int mailbox_attachment_referenced(uint32_t id) {
 static void reference(const MailMessage *m, int add) {
     for (unsigned i = 0; i < m->attachments.count; i++) {
         uint32_t id = m->attachments.ids[i];
-        if (add)
+        if (add) {
             (*attachment_at(id)).references++;
-        else if ((*attachment_at(id)).references)
+        } else if ((*attachment_at(id)).references) {
             (*attachment_at(id)).references--;
+        }
     }
 }
 int mailbox_attachment_readable(uint32_t id, uint32_t user) {
-    if (broken || !user || !id)
+    if (broken || !user || !id) {
         return 0;
+    }
     sqlite3_stmt *q = NULL;
     if (sqlite3_prepare_v2(
             message_db.sql,
             "SELECT 1 FROM mail_links a JOIN mail_flags m ON a.message=m.id WHERE a.file=? AND m.deleted=0 AND (m.sender=? OR m.recipient=?) LIMIT 1",
-            -1, &q, NULL) != SQLITE_OK)
+            -1, &q, NULL) != SQLITE_OK) {
         db_die(&message_db);
+    }
     sqlite3_bind_int64(q, 1, id);
     sqlite3_bind_int64(q, 2, user);
     sqlite3_bind_int64(q, 3, user);
     int rc = sqlite3_step(q);
-    if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
         db_die(&message_db);
+    }
     sqlite3_finalize(q);
     return rc == SQLITE_ROW;
 }
@@ -208,16 +226,20 @@ static int multiple_attachments(unsigned char type) {
     return type == 'u' || type == 'x';
 }
 static unsigned row_attachment_count(const unsigned char *row) {
-    if (multiple_attachments(row[0]))
+    if (multiple_attachments(row[0])) {
         return row[2];
+    }
     return row[0] == 't' || row[0] == 'v';
 }
 static int valid_attachment(const MailAttachments *attachments, unsigned index, uint32_t file) {
-    if (!file || file > VAULT_ID_MAX)
+    if (!file || file > VAULT_ID_MAX) {
         return 0;
-    for (unsigned i = 0; i < index; i++)
-        if (attachments->ids[i] == file)
+    }
+    for (unsigned i = 0; i < index; i++) {
+        if (attachments->ids[i] == file) {
             return 0;
+        }
+    }
     return 1;
 }
 static void clear_draft(uint32_t actor) {
@@ -231,15 +253,17 @@ static void index_flags(uint32_t id) {
     if (sqlite3_prepare_v2(
             message_db.sql,
             "INSERT INTO mail_flags VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET unread=excluded.unread,deleted=excluded.deleted",
-            -1, &q, NULL) != SQLITE_OK)
+            -1, &q, NULL) != SQLITE_OK) {
         db_die(&message_db);
+    }
     sqlite3_bind_int64(q, 1, id);
     sqlite3_bind_int64(q, 2, m->sender);
     sqlite3_bind_int64(q, 3, m->recipient);
     sqlite3_bind_int(q, 4, !m->read);
     sqlite3_bind_int(q, 5, m->deleted);
-    if (sqlite3_step(q) != SQLITE_DONE)
+    if (sqlite3_step(q) != SQLITE_DONE) {
         db_die(&message_db);
+    }
     sqlite3_finalize(q);
 }
 
@@ -248,12 +272,14 @@ static void index_links(uint32_t id) {
     sqlite3_stmt *q = NULL;
     for (unsigned i = 0; i < m->attachments.count; i++) {
         if (sqlite3_prepare_v2(message_db.sql, "INSERT INTO mail_links VALUES(?,?)", -1, &q,
-                               NULL) != SQLITE_OK)
+                               NULL) != SQLITE_OK) {
             db_die(&message_db);
+        }
         sqlite3_bind_int64(q, 1, m->attachments.ids[i]);
         sqlite3_bind_int64(q, 2, id);
-        if (sqlite3_step(q) != SQLITE_DONE)
+        if (sqlite3_step(q) != SQLITE_DONE) {
             db_die(&message_db);
+        }
         sqlite3_finalize(q);
     }
 }
@@ -266,29 +292,38 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
         (kind == 'W' && id != get32(r + 4)) || actor != from ||
         (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
-        tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL)
+        tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL) {
         return 0;
+    }
     if (parent && ((*message_at(parent - 1)).recipient != from ||
-                   (*message_at(parent - 1)).sender != to || (*message_at(parent - 1)).deleted))
+                   (*message_at(parent - 1)).sender != to || (*message_at(parent - 1)).deleted)) {
         return 0;
-    for (size_t i = 44 + tl; i < 124; i++)
-        if (r[i])
+    }
+    for (size_t i = 44 + tl; i < 124; i++) {
+        if (r[i]) {
             return 0;
+        }
+    }
     MailAttachments attachments = {0};
     attachments.count = attach_count;
-    if (attach_count && row_size != 128 + bl + 4 * attach_count)
+    if (attach_count && row_size != 128 + bl + 4 * attach_count) {
         return 0;
+    }
     for (unsigned i = 0; i < attach_count; i++) {
         uint32_t file = get32(r + 124 + bl + 4 * i);
-        if (!valid_attachment(&attachments, i, file))
+        if (!valid_attachment(&attachments, i, file)) {
             return 0;
+        }
         attachments.ids[i] = file;
     }
-    for (size_t i = 124 + bl + (4 * attach_count); i < row_size - 4; i++)
-        if (r[i])
+    for (size_t i = 124 + bl + (4 * attach_count); i < row_size - 4; i++) {
+        if (r[i]) {
             return 0;
-    if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl))
+        }
+    }
+    if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl)) {
         return 0;
+    }
     MailMessage m = {0};
     m.id = id;
     m.sender = from;
@@ -298,18 +333,22 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     m.attachments = attachments;
     m.body_size = bl;
     m.body_offset = record_offset + 124;
-    for (unsigned i = 0; i < attach_count; i++)
-        if (!remember(attachments.ids[i]))
+    for (unsigned i = 0; i < attach_count; i++) {
+        if (!remember(attachments.ids[i])) {
             return 0;
+        }
+    }
     char body[CONTENT_BODY + 1] = {0};
     memcpy(m.title, r + 44, tl);
     memcpy(body, r + 124, bl);
-    if (!text_ok(m.title, 0) || (!text_ok(body, 1) && !(kind == 'W' && !bl)))
+    if (!text_ok(m.title, 0) || (!text_ok(body, 1) && !(kind == 'W' && !bl))) {
         return 0;
+    }
     if (kind == 'W') {
         MailMessage *draft = draft_at(actor);
-        if (draft->id)
+        if (draft->id) {
             reference(draft, 0);
+        }
         *draft = m;
         reference(&m, 1);
         return 1;
@@ -317,8 +356,9 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
     db_search_set(&message_db, id, m.title, body, bl);
     *message_at(count++) = m;
     reference(&m, 1);
-    if (r[1])
+    if (r[1]) {
         clear_draft(actor);
+    }
     index_flags(id);
     index_links(id);
     return 1;
@@ -326,27 +366,33 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
 
 static int apply_change(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                         uint32_t actor) {
-    for (size_t i = 16; i < row_size - 4; i++)
-        if (r[i])
+    for (size_t i = 16; i < row_size - 4; i++) {
+        if (r[i]) {
             return 0;
-    if (kind == 'A')
+        }
+    }
+    if (kind == 'A') {
         return remember(id);
+    }
     if (kind == 'C') {
-        if (!(*draft_at(actor)).id || (*draft_at(actor)).id != id)
+        if (!(*draft_at(actor)).id || (*draft_at(actor)).id != id) {
             return 0;
+        }
         clear_draft(actor);
         return 1;
     }
     const MailMessage *m = mailbox_get(id, actor);
-    if (!m)
+    if (!m) {
         return 0;
-    if (kind == 'R' && m->recipient == actor)
+    }
+    if (kind == 'R' && m->recipient == actor) {
         message_at(id - 1)->read = 1;
-    else if (kind == 'D') {
+    } else if (kind == 'D') {
         reference(m, 0);
         message_at(id - 1)->deleted = 1;
-    } else
+    } else {
         return 0;
+    }
     index_flags(id);
     return 1;
 }
@@ -354,19 +400,23 @@ static int apply_change(const unsigned char *r, size_t row_size, char kind, uint
 static int apply(const unsigned char *r, size_t row_size) {
     int multiple = multiple_attachments(r[0]);
     unsigned attach_count = row_attachment_count(r);
-    if (attach_count > MAIL_ATTACH_MAX || (multiple && attach_count < 2))
+    if (attach_count > MAIL_ATTACH_MAX || (multiple && attach_count < 2)) {
         return 0;
+    }
     char kind = (r[0] == 't' || r[0] == 'u')   ? 'S'
                 : (r[0] == 'v' || r[0] == 'x') ? 'W'
                                                : (char)r[0];
-    if (kind >= 'a' && kind <= 'z')
+    if (kind >= 'a' && kind <= 'z') {
         kind -= ('a' - 'A');
+    }
     uint32_t id = get32(r + 8), actor = get32(r + 12);
     if ((r[2] && !multiple) || r[3] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
-        actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !(*draft_at(actor)).id)))
+        actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !(*draft_at(actor)).id))) {
         return 0;
-    if (kind == 'S' || kind == 'G' || kind == 'W')
+    }
+    if (kind == 'S' || kind == 'G' || kind == 'W') {
         return apply_message(r, row_size, kind, id, actor, attach_count);
+    }
     return apply_change(r, row_size, kind, id, actor);
 }
 static int lock_journal(const char *path) {
@@ -374,31 +424,37 @@ static int lock_journal(const char *path) {
     (void)path;
     OVERLAPPED ov = {0};
     if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov))
+                    0, 1, 0, &ov)) {
         return 0;
+    }
 #else
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock))
+    if (storage_lock(fd, &lock)) {
         return 0;
+    }
     char dir[4096];
     strcpy(dir, path);
     char *slash = strrchr(dir, '/');
     if (slash) {
-        if (slash == dir)
+        if (slash == dir) {
             slash[1] = 0;
-        else
+        } else {
             *slash = 0;
-    } else
+        }
+    } else {
         strcpy(dir, ".");
+    }
     int d = open(dir, O_RDONLY);
-    if (d < 0)
+    if (d < 0) {
         return 0;
+    }
     int e = storage_sync(d);
     storage_close(d);
-    if (e)
+    if (e) {
         return 0;
+    }
 #endif
     return 1;
 }
@@ -433,12 +489,14 @@ static void reset_indexes(void) {
 
 /* Legacy rows occupy 1152 bytes. Lowercase tags encode compact rows. */
 static size_t journal_row_size(const unsigned char *row) {
-    if (!row[0] || !strchr("swrdctvagux", row[0]))
+    if (!row[0] || !strchr("swrdctvagux", row[0])) {
         return 1152;
+    }
     uint32_t body_size = get32(row + 32);
     unsigned attachments = row_attachment_count(row);
-    if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX)
+    if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX) {
         return 0;
+    }
     return 128 + body_size + 4 * attachments;
 }
 
@@ -446,21 +504,26 @@ static int replay_journal(void) {
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX];
     int n = read_all(row, 8);
     if (!n) {
-        if (!write_all((const unsigned char *)"LNMAIL01", 8) || SYNC(fd))
+        if (!write_all((const unsigned char *)"LNMAIL01", 8) || SYNC(fd)) {
             return 0;
-    } else if (n != 8 || memcmp(row, "LNMAIL01", 8))
+        }
+    } else if (n != 8 || memcmp(row, "LNMAIL01", 8)) {
         return 0;
+    }
     while ((n = read_all(row, 128)) != 0) {
-        if (n != 128)
+        if (n != 128) {
             return 0;
+        }
         size_t row_size = journal_row_size(row);
-        if (!row_size)
+        if (!row_size) {
             return 0;
+        }
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
         if (read_all(row + 128, row_size - 128) != (int)(row_size - 128) ||
             checksum(row, row_size) != get32(row + row_size - 4) || sequence == UINT32_MAX ||
-            get32(row + 4) != sequence + 1 || !apply(row, row_size))
+            get32(row + 4) != sequence + 1 || !apply(row, row_size)) {
             return 0;
+        }
         sequence++;
     }
     return 1;
@@ -469,34 +532,42 @@ static int replay_journal(void) {
 int mailbox_open(const char *base) {
     mailbox_close();
     broken = 0;
-    if (!base)
+    if (!base) {
         return 1;
+    }
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s.mail", base);
-    if (n < 0 || (size_t)n >= sizeof(path))
+    if (n < 0 || (size_t)n >= sizeof(path)) {
         return 0;
+    }
     fd = OPEN(path);
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
+    }
     if (lock_journal(path)) {
-        if (restore_indexes(path))
+        if (restore_indexes(path)) {
             return 1;
+        }
         reset_indexes();
-        if (replay_journal())
+        if (replay_journal()) {
             return 1;
+        }
     }
     broken = 1;
     mailbox_close();
     return 0;
 }
 static int append(unsigned char *row) {
-    if (fd < 0 || broken || sequence == UINT32_MAX)
+    if (fd < 0 || broken || sequence == UINT32_MAX) {
         return 0;
-    if (get32(row + 32) > 1024 && !row_attachment_count(row))
+    }
+    if (get32(row + 32) > 1024 && !row_attachment_count(row)) {
         row[0] = (unsigned char)(row[0] + ('a' - 'A'));
+    }
     size_t row_size = journal_row_size(row);
-    if (!row_size)
+    if (!row_size) {
         return 0;
+    }
     put32(row + 4, sequence + 1);
     put32(row + row_size - 4, checksum(row, row_size));
     int64_t start = SEEK(fd, 0, SEEK_END);
@@ -515,17 +586,21 @@ static int append(unsigned char *row) {
 static int encode_attachments(unsigned char *row, const MailAttachments *a, size_t body_size,
                               char kind) {
     row[0] = (unsigned char)kind;
-    if (!a || !a->count)
+    if (!a || !a->count) {
         return 1;
-    if (a->count > MAIL_ATTACH_MAX || kind == 'G')
+    }
+    if (a->count > MAIL_ATTACH_MAX || kind == 'G') {
         return 0;
+    }
     row[0] =
         (unsigned char)(kind == 'W' ? (a->count == 1 ? 'v' : 'x') : (a->count == 1 ? 't' : 'u'));
-    if (a->count > 1)
+    if (a->count > 1) {
         row[2] = (unsigned char)a->count;
+    }
     for (unsigned i = 0; i < a->count; i++) {
-        if (!valid_attachment(a, i, a->ids[i]))
+        if (!valid_attachment(a, i, a->ids[i])) {
             return 0;
+        }
         put32(row + 124 + body_size + 4 * i, a->ids[i]);
     }
     return 1;
@@ -533,12 +608,14 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, size
 static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent, const char *title,
                           const char *body, const MailAttachments *attachments, int consume_draft) {
     const MailMessage *old = parent ? mailbox_get(parent, from) : NULL;
-    if (parent && (!old || old->recipient != from || old->sender != to))
+    if (parent && (!old || old->recipient != from || old->sender != to)) {
         return 0;
+    }
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
     size_t title_size = strlen(title), body_size = strlen(body);
-    if (!encode_attachments(row, attachments, body_size, kind))
+    if (!encode_attachments(row, attachments, body_size, kind)) {
         return 0;
+    }
     row[1] = consume_draft ? 1 : 0;
     put32(row + 8, kind == 'W' ? sequence + 1 : count + 1);
     put32(row + 12, from);
@@ -568,30 +645,36 @@ static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
 
 int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title, const char *body,
                  const MailAttachments *attachments, uint32_t revision, uint32_t *id) {
-    if (revision && (!mailbox_draft(from) || (*draft_at(from)).id != revision))
+    if (revision && (!mailbox_draft(from) || (*draft_at(from)).id != revision)) {
         return 0;
+    }
     if (count >= CONTENT_ID_MAX || (limit_mail && count >= limit_mail) ||
         (from && !members_name(from)) ||
         (!from && (parent || (attachments && attachments->count) || revision)) ||
-        !members_name(to) || !text_ok(title, 0) || !text_ok(body, 1))
+        !members_name(to) || !text_ok(title, 0) || !text_ok(body, 1)) {
         return 0;
+    }
     if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments,
-                        revision != 0))
+                        revision != 0)) {
         return 0;
+    }
     *id = count;
     return 1;
 }
 int mailbox_mark(uint32_t id, uint32_t user) {
     const MailMessage *m = mailbox_get(id, user);
-    if (!m)
+    if (!m) {
         return 0;
-    if (m->recipient != user || m->read)
+    }
+    if (m->recipient != user || m->read) {
         return 1;
+    }
     return append_change('R', id, user);
 }
 int mailbox_remove(uint32_t id, uint32_t user) {
-    if (!mailbox_get(id, user))
+    if (!mailbox_get(id, user)) {
         return 0;
+    }
     return append_change('D', id, user);
 }
 
@@ -599,16 +682,19 @@ int mailbox_save_draft(uint32_t user, uint32_t to, uint32_t parent, const char *
                        const char *body, const MailAttachments *attachments, uint32_t expected,
                        uint32_t *revision) {
     if (!user || user > MEMBER_MAX || !members_name(user) || !members_name(to) ||
-        (*draft_at(user)).id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1)))
+        (*draft_at(user)).id != expected || !text_ok(title, 0) || (*body && !text_ok(body, 1))) {
         return 0;
-    if (!append_message('W', user, to, parent, title, body, attachments, 0))
+    }
+    if (!append_message('W', user, to, parent, title, body, attachments, 0)) {
         return 0;
+    }
     *revision = (*draft_at(user)).id;
     return 1;
 }
 int mailbox_delete_draft(uint32_t user, uint32_t expected) {
     const MailMessage *d = mailbox_draft(user);
-    if (!d || d->id != expected)
+    if (!d || d->id != expected) {
         return 0;
+    }
     return append_change('C', expected, user);
 }
