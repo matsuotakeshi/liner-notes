@@ -9,6 +9,26 @@ void mmm_conference_menu(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_TALK_MENU, &view);
 }
 
+/* TOPIC rejects invalid input before request allocation. TALK has a different
+ * length diagnostic and allocation order, so it keeps its own submission path. */
+void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t cursor,
+                       const char *text) {
+    if (text && !mmm_ui_text_valid(text, CONFERENCE_TEXT)) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
+    if (!q) {
+        return;
+    }
+    q->conference.action = action;
+    q->conference.cursor = cursor;
+    if (text) {
+        strcpy(q->conference.text, text);
+    }
+    mmm_submit(s, q, job);
+}
+
 static int submit(Session *s, ConferenceAction action, uint32_t room, uint32_t cursor,
                   const char *text) {
     OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);

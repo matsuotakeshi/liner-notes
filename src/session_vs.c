@@ -983,21 +983,6 @@ static void mailbox(Session *s, VsCommand c) {
         bad(s);
 }
 
-static void topic(Session *s, ConferenceAction action, uint32_t id, const char *text) {
-    if (text && !mmm_ui_text_valid(text, CONFERENCE_TEXT)) {
-        bad(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
-    if (q) {
-        q->conference.action = action;
-        q->conference.cursor = id;
-        if (text)
-            strcpy(q->conference.text, text);
-        mmm_submit(s, q, JOB_VS_TOPIC);
-    }
-}
-
 static int extensions(Session *s, VsCommand c) {
     VsUi *u = vs(s);
     MmmUi *m = &u->common;
@@ -1011,15 +996,15 @@ static int extensions(Session *s, VsCommand c) {
     else if (key(c, "TOPIC")) {
         VsCommand sub = vs_command(c.argument);
         if (key(sub, "-W") && *sub.argument)
-            topic(s, TOPIC_POST, 0, sub.argument);
+            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_POST, 0, sub.argument);
         else if (key(sub, "-D") && mmm_number(sub.argument, &id))
-            topic(s, TOPIC_DELETE, id, NULL);
+            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_DELETE, id, NULL);
         else if (key(sub, "ALL"))
-            topic(s, TOPIC_HISTORY, 0, NULL);
+            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_HISTORY, 0, NULL);
         else if (key(sub, "MORE") && u->topic_next)
-            topic(s, u->topic_action, u->topic_next, NULL);
+            mmm_topic_request(s, JOB_VS_TOPIC, u->topic_action, u->topic_next, NULL);
         else if (!*sub.key)
-            topic(s, TOPIC_UNREAD, 0, NULL);
+            mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_UNREAD, 0, NULL);
         else
             bad(s);
     } else if (key(c, "DRAFT"))
@@ -1633,7 +1618,7 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
         }
     }
     if (reply->action == TOPIC_UNREAD && reply->count && s->core.active && !s->core.closing) {
-        topic(s, TOPIC_SEEN, reply->position, NULL);
+        mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, reply->position, NULL);
     }
 }
 

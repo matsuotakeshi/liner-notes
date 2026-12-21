@@ -991,21 +991,6 @@ static void board_key(Session *s, const char *word, char *arg) {
     mmm_bad_service_command(s);
 }
 
-static void topic_request(Session *s, ConferenceAction action, uint32_t id, const char *text) {
-    if (text && !mmm_ui_text_valid(text, CONFERENCE_TEXT)) {
-        mmm_bad_service_command(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
-    if (!q)
-        return;
-    q->conference.action = action;
-    q->conference.cursor = id;
-    if (text)
-        strcpy(q->conference.text, text);
-    mmm_submit(s, q, JOB_WANI_TOPIC);
-}
-
 static void topic_result(Session *s, const ConferenceReply *reply) {
     WaniUi *u = wani(s);
     switch (reply->action) {
@@ -1045,9 +1030,9 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
         u->topic_latest = 0;
         u->topic_next = 0;
         if (reply->count)
-            topic_request(s, TOPIC_SEEN, reply->rows.lines[0].id, NULL);
+            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_SEEN, reply->rows.lines[0].id, NULL);
     } else if (reply->action == TOPIC_UNREAD && reply->position)
-        topic_request(s, TOPIC_SEEN, reply->position, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_SEEN, reply->position, NULL);
 }
 
 static void topic_command(Session *s, char *arg) {
@@ -1056,35 +1041,35 @@ static void topic_command(Session *s, char *arg) {
     uint32_t id;
     u->topic_latest = 0;
     if (!*c.word)
-        topic_request(s, TOPIC_UNREAD, 0, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (wani_equal(c.word, "all") && !*c.argument)
-        topic_request(s, TOPIC_HISTORY, 0, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, 0, NULL);
     else if (wani_equal(c.word, "more") && !*c.argument && u->topic_next)
-        topic_request(s, u->topic_mode, u->topic_next, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, u->topic_mode, u->topic_next, NULL);
     else if ((!strcmp(c.word, "-n") || !strcmp(c.word, "-m")) && !*c.argument)
-        topic_request(s, TOPIC_UNREAD, 0, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (!strcmp(c.word, "-w")) {
         if (*c.argument)
-            topic_request(s, TOPIC_POST, 0, c.argument);
+            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_POST, 0, c.argument);
         else
             u->topic_step = 1;
     } else if (!strcmp(c.word, "-d")) {
         if (mmm_number(c.argument, &id))
-            topic_request(s, TOPIC_DELETE, id, NULL);
+            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_DELETE, id, NULL);
         else if (!*c.argument)
             u->topic_step = 2;
         else
             mmm_bad_service_command(s);
     } else if (!strcmp(c.word, "$") && !*c.argument) {
         u->topic_latest = 1;
-        topic_request(s, TOPIC_REVERSE, 0, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_REVERSE, 0, NULL);
     } else if (!strcmp(c.word, "$,1") && !*c.argument)
-        topic_request(s, TOPIC_REVERSE, 0, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_REVERSE, 0, NULL);
     else if (!*c.argument && strlen(c.word) > 1 &&
              strchr(c.word, ',') == c.word + strlen(c.word) - 1 &&
              wani_range(c.word, 0, CONFERENCE_LAST_ID, &id, &(uint32_t){0}) &&
              id <= CONFERENCE_LAST_ID)
-        topic_request(s, TOPIC_HISTORY, id - 1, NULL);
+        mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, id - 1, NULL);
     else
         wani_topic_help(s);
 }
@@ -1287,9 +1272,9 @@ static int raw_input(Session *s, char *line) {
         uint32_t id;
         u->topic_step = 0;
         if (step == 1) {
-            topic_request(s, TOPIC_POST, 0, line);
+            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_POST, 0, line);
         } else if (mmm_number(line, &id)) {
-            topic_request(s, TOPIC_DELETE, id, NULL);
+            mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_DELETE, id, NULL);
         } else {
             mmm_bad_service_command(s);
         }

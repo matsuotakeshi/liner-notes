@@ -284,6 +284,9 @@ int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
 void mmm_ui_choice_panel(Session *, const char *const *, unsigned);
+/** Submit a TOPIC command. The job selects the originating UI's result handler. */
+void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t cursor,
+                       const char *text);
 void mmm_conference_enter(Session *, const char *);
 int mmm_conference_line(Session *, char *);
 void mmm_conference_result(Session *, const ConferenceReply *);

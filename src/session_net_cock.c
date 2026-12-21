@@ -957,35 +957,20 @@ static void chat_line(Session *s, char *line) {
     }
 }
 
-static void topic_request(Session *s, ConferenceAction action, uint32_t id, const char *text) {
-    if (text && !mmm_ui_text_valid(text, CONFERENCE_TEXT)) {
-        invalid(s);
-        return;
-    }
-    OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);
-    if (q) {
-        q->conference.action = action;
-        q->conference.cursor = id;
-        if (text)
-            strcpy(q->conference.text, text);
-        mmm_submit(s, q, JOB_NET_TOPIC);
-    }
-}
-
 static void topic(Session *s, char *arg) {
     NetInput c = net_cock_split(arg);
     NetCockUi *u = nc(s);
     uint32_t id;
     if (!*c.word)
-        topic_request(s, TOPIC_UNREAD, 0, NULL);
+        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (same(c.word, "ALL"))
-        topic_request(s, TOPIC_HISTORY, 0, NULL);
+        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_HISTORY, 0, NULL);
     else if (same(c.word, "MORE") && u->topic_next)
-        topic_request(s, u->topic_mode, u->topic_next, NULL);
+        mmm_topic_request(s, JOB_NET_TOPIC, u->topic_mode, u->topic_next, NULL);
     else if (same(c.word, "-W") && *c.argument)
-        topic_request(s, TOPIC_POST, 0, c.argument);
+        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_POST, 0, c.argument);
     else if (same(c.word, "-D") && mmm_number(c.argument, &id))
-        topic_request(s, TOPIC_DELETE, id, NULL);
+        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_DELETE, id, NULL);
     else
         session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_USAGE, NULL);
 }
@@ -1596,7 +1581,7 @@ static void topic_result(Session *s, const ConferenceReply *r) {
         if (!r->count)
             session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
         if (r->action == TOPIC_UNREAD && r->count && s->core.active && !s->core.closing)
-            topic_request(s, TOPIC_SEEN, r->position, NULL);
+            mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, r->position, NULL);
     }
 }
 
