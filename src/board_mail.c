@@ -75,52 +75,23 @@ static VaultResult mail_transfer_request(void *context, const Principal *unused,
     return status;
 }
 
-static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
-    MailTransferContext context = {{q->user, q->user_epoch}, MAIL_CORE_OK};
-    if (q->action == 'S' || q->action == 'C') {
-        TransferRequest request = {
-            .operation = q->action == 'S' ? TRANSFER_STATUS : TRANSFER_CANCEL, .id = q->number};
-        TransferReply reply;
-        VaultResult status;
-        MailOutcome result = mail_core_transfer(&context.actor, &request, &reply, &status);
-        if (result != MAIL_CORE_OK) {
-            board_mail_failure(q, result, r);
-            return;
-        }
-        if (status != VAULT_OK) {
-            board_fail(r, status == VAULT_DENIED      ? "ERR vault denied\r\n"
-                          : status == VAULT_BUSY      ? "ERR vault busy\r\n"
-                          : status == VAULT_NOT_FOUND ? "ERR no file\r\n"
-                          : status == VAULT_INVALID   ? "ERR vault syntax\r\n"
-                                                      : "ERR vault storage\r\n");
-            return;
-        }
-        if (q->action == 'S') {
-            OPERATION_PAGE(r, UPLOAD, upload, reply.upload);
+/* A private FILE lookup conceals both missing and inaccessible files.
+ * Upload controls preserve their detailed vault errors. */
+static void mail_transfer_control(const BoardRequest *q, BoardResult *r,
+                                  MailTransferContext *context, TransferOperation operation,
+                                  uint32_t id) {
+    TransferRequest request = {.operation = operation, .id = id};
+    TransferReply reply;
+    VaultResult status = mail_transfer_request(context, NULL, &request, &reply);
+    if (context->outcome != MAIL_CORE_OK) {
+        if (operation == TRANSFER_INFO && context->outcome == MAIL_CORE_STORAGE) {
+            board_fail(r, "ERR no file\r\n");
         } else {
-            snprintf(r->text, sizeof(r->text), "UPLOAD CANCELLED %u\r\n", q->number);
+            board_mail_failure(q, context->outcome, r);
         }
         return;
     }
-    if (!strncmp(q->body, "FILE ", 5)) {
-        char *end;
-        unsigned long id = strtoul(q->body + 5, &end, 10);
-        if (end == q->body + 5 || *end || !id || id > VAULT_ID_MAX) {
-            board_fail(r, "ERR no file\r\n");
-            return;
-        }
-        TransferRequest request = {.operation = TRANSFER_INFO, .id = (uint32_t)id};
-        TransferReply reply;
-        VaultResult status;
-        MailOutcome result = mail_core_transfer(&context.actor, &request, &reply, &status);
-        if (result != MAIL_CORE_OK) {
-            if (result == MAIL_CORE_STORAGE) {
-                board_fail(r, "ERR no file\r\n");
-            } else {
-                board_mail_failure(q, result, r);
-            }
-            return;
-        }
+    if (operation == TRANSFER_INFO) {
         if (status != VAULT_OK) {
             board_fail(r, "ERR no file\r\n");
             return;
@@ -131,6 +102,36 @@ static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
         snprintf(r->text, sizeof(r->text),
                  "FILE %u %u %s\r\nNAME %s\r\nDESCRIPTION %s\r\nEND FILE\r\n", e->id, e->size, hash,
                  e->name, e->description);
+        return;
+    }
+    if (status != VAULT_OK) {
+        board_fail(r, status == VAULT_DENIED      ? "ERR vault denied\r\n"
+                      : status == VAULT_BUSY      ? "ERR vault busy\r\n"
+                      : status == VAULT_NOT_FOUND ? "ERR no file\r\n"
+                      : status == VAULT_INVALID   ? "ERR vault syntax\r\n"
+                                                  : "ERR vault storage\r\n");
+    } else if (operation == TRANSFER_STATUS) {
+        OPERATION_PAGE(r, UPLOAD, upload, reply.upload);
+    } else {
+        snprintf(r->text, sizeof(r->text), "UPLOAD CANCELLED %u\r\n", id);
+    }
+}
+
+static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
+    MailTransferContext context = {{q->user, q->user_epoch}, MAIL_CORE_OK};
+    if (q->action == 'S' || q->action == 'C') {
+        TransferOperation operation = q->action == 'S' ? TRANSFER_STATUS : TRANSFER_CANCEL;
+        mail_transfer_control(q, r, &context, operation, q->number);
+        return;
+    }
+    if (!strncmp(q->body, "FILE ", 5)) {
+        char *end;
+        unsigned long id = strtoul(q->body + 5, &end, 10);
+        if (end == q->body + 5 || *end || !id || id > VAULT_ID_MAX) {
+            board_fail(r, "ERR no file\r\n");
+            return;
+        }
+        mail_transfer_control(q, r, &context, TRANSFER_INFO, (uint32_t)id);
         return;
     }
     TransferBackend backend = {&context, mail_transfer_request};
