@@ -10,6 +10,11 @@ void board_fail(BoardResult *r, const char *message) {
     snprintf(r->text, sizeof(r->text), "%s", message);
 }
 
+void board_fail_revoked(BoardResult *result) {
+    result->revoked = 1;
+    board_fail(result, "ERR session revoked\r\n");
+}
+
 void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
     r->feedback.page_found = 1;
     r->feedback.page_next = next;
@@ -19,8 +24,7 @@ void board_end_listing(BoardResult *r, size_t used, uint32_t next) {
 void board_post_result(ArticleOutcome result, BoardResult *r) {
     switch (result) {
     case ARTICLE_REVOKED:
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         break;
     case ARTICLE_LOGIN_REQUIRED:
         board_fail(r, "ERR login required\r\n");
@@ -171,8 +175,7 @@ void board_article_failure(BoardResult *result, BoardArticleTarget target, Artic
 void board_member_result(MemberOutcome result, BoardResult *r) {
     switch (result) {
     case MEMBER_CORE_REVOKED:
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         break;
     case MEMBER_CORE_ADMIN_REQUIRED:
         board_fail(r, "ERR admin required\r\n");

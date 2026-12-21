@@ -237,8 +237,7 @@ void board_dispatch_request(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (q->user && (moderation_suspended(q->user) || q->user_epoch != moderation_epoch(q->user))) {
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         return;
     }
     if (dispatch_service(q, r)) {

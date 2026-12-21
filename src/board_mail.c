@@ -30,8 +30,7 @@ static void board_mail_failure(const BoardRequest *q, MailOutcome result, BoardR
         board_fail(r, "ERR login required\r\n");
         break;
     case MAIL_CORE_REVOKED:
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
         break;
     case MAIL_CORE_MEMBER_STORAGE:
         board_fail(r, "ERR member storage unavailable\r\n");

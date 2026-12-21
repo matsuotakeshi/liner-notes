@@ -35,6 +35,9 @@ void board_end_listing(BoardResult *result, size_t used, uint32_t next);
 
 /** Mark the job failed without discarding its other typed effects. */
 void board_fail(BoardResult *result, const char *message);
+/** Pair the legacy revocation error with the typed session effect.
+ * Use only for requests that return both, after the caller checks the epoch. */
+void board_fail_revoked(BoardResult *result);
 /** Map rejected operations, including revocations, to legacy replies. */
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
 void board_member_result(MemberOutcome outcome, BoardResult *result);

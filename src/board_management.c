@@ -21,9 +21,8 @@ static void board_policy_result(CatalogOutcome result, BoardResult *r) {
         error = "ERR admin required\r\n";
         break;
     case CATALOG_CORE_REVOKED:
-        r->revoked = 1;
-        error = "ERR session revoked\r\n";
-        break;
+        board_fail_revoked(r);
+        return;
     case CATALOG_CORE_INVALID:
     case CATALOG_CORE_CURSOR:
         error = "ERR command\r\n";
@@ -145,9 +144,8 @@ static void board_topology_result(BoardTopologyOutcome result, BoardResult *r) {
         error = "ERR admin required\r\n";
         break;
     case TOPOLOGY_REVOKED:
-        r->revoked = 1;
-        error = "ERR session revoked\r\n";
-        break;
+        board_fail_revoked(r);
+        return;
     case TOPOLOGY_MEMBER_STORAGE:
         error = "ERR member storage unavailable\r\n";
         break;
@@ -231,8 +229,7 @@ static void import_article(const BoardRequest *q, BoardResult *r) {
     } else if (result == ARTICLE_LOGIN_REQUIRED) {
         board_fail(r, "ERR login required\r\n");
     } else if (result == ARTICLE_REVOKED) {
-        r->revoked = 1;
-        board_fail(r, "ERR session revoked\r\n");
+        board_fail_revoked(r);
     } else {
         board_fail(r, "ERR article storage\r\n");
     }
@@ -301,9 +298,8 @@ static void catalog_group_result(CatalogGroupOutcome result, BoardResult *r) {
         error = "ERR admin required\r\n";
         break;
     case GROUP_CORE_REVOKED:
-        r->revoked = 1;
-        error = "ERR session revoked\r\n";
-        break;
+        board_fail_revoked(r);
+        return;
     case GROUP_CORE_MEMBER_STORAGE:
         error = "ERR member storage unavailable\r\n";
         break;
