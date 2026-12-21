@@ -326,7 +326,7 @@
   "tests/test_session_ui.c": "6046896c9a9582055c4b338982716957bcaa4dd38f28d0b2e4891e7997c56658",
   "src/session_io.h": "75ddb650bd788c879c98924af3d73148dbf38d4f4f29d67e2a7e5ef22864a2c7",
   "tests/test_session_ui_lifecycle.c": "f7342b8b7652afc0b1c1f8b5db356945390413e386375e6e458aafaba4308186",
-  "src/ssh_transport.c": "eaa212d34c039adc20deca921020474e24cf0fe69ac4c1ffe2d9210f60f3ad2b",
+  "src/ssh_transport.c": "486799edea7efd7559b43ff1bfbdb931bfa54d9a7e9d8bf598523ae037eb955c",
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
   "src/member_keys.h": "65358d7f5e503cd501e9a956c1ccf339ad83b9e7b98d598a6d5d33da4037f70b",
   "src/storage_records.inc": "2330fa6ac547961ad97e9af5d65b768ccad5b0e70cb8a6a6419fe6edb960634e",

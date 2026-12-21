@@ -114,6 +114,11 @@ TTYが必要です。ラッパーはシェルエスケープと.telnetrcを無�
 
 0.75の内蔵SSHは、libssh対応で構築したBBSを明示的に設定すると利用できます。既定では無効です。
 BBS会員のパスワード・公開鍵で認証します。既存のOS sshdは独立して運用できます。
+
+内蔵SSHでは、接続ごとに1つのセッションで端末（PTY）を要求してから対話を開始します。
+画面サイズの変更には既存の端末のサイズ変更通知を使います。2つ目のセッションや
+端末の再割り当て、OSコマンドの実行、SFTP、ポート転送は利用できません。
+
 FreeBSD portsでは `SSH` オプションで有効にします。同梱のFreeBSD pkgの構成は
 [FreeBSDへの導入](install-freebsd.md#install-package)を参照してください。RPMとDEBはlibsshを使って構築します。
 詳細な構築・設定・OS別の検証はリポジトリ内の `docs/development/ssh/SSH_TRANSPORT.md` を参照してください。
