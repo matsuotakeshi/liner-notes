@@ -922,6 +922,13 @@ void mmm_ui_open_setup(Session *s) {
 
 static void command(Session *s, char *text);
 
+static void open_root_boards(Session *s) {
+    MmmUi *m = mmm_state(s);
+    m->parent = 0;
+    m->depth = 0;
+    mmm_ui_boards(s, 0);
+}
+
 static void number_menu(Session *s, uint32_t n) {
     MmmUi *m = mmm_state(s);
     if (!s->core.user)
@@ -941,9 +948,7 @@ static void number_menu(Session *s, uint32_t n) {
     if (m->screen == MAIN_SCREEN && n == 1)
         open_mail(s);
     else if (m->screen == MAIN_SCREEN && n == 2) {
-        m->parent = 0;
-        m->depth = 0;
-        mmm_ui_boards(s, 0);
+        open_root_boards(s);
     } else if (m->screen == MAIN_SCREEN && n == 3) {
         m->screen = FILER_SCREEN;
         m->service_next = 0;
@@ -967,6 +972,50 @@ static void number_menu(Session *s, uint32_t n) {
         mmm_ui_subboards(s, s->core.board);
     else
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MASH_NUMBER, NULL);
+}
+
+static int mash_shortcut(Session *s, MashCommand shortcut) {
+    MmmUi *m = mmm_state(s);
+    switch (shortcut) {
+    case MASH_BBS:
+    case MASH_MAP:
+        open_root_boards(s);
+        break;
+    case MASH_SETUP:
+        mmm_ui_open_setup(s);
+        break;
+    case MASH_MY_PROFILE:
+        mmm_profile(s, "");
+        break;
+    case MASH_WHO:
+    case MASH_CHAT:
+        if (board_feature_enabled("chat"))
+            mmm_chat_request(s, shortcut == MASH_WHO ? 'O' : 'J', 0, "");
+        else
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_DISABLED, NULL);
+        break;
+    case MASH_OTHERS:
+        m->screen = MASH_OTHERS_SCREEN;
+        mmm_menu(s, 1);
+        break;
+    case MASH_BYE:
+        mmm_off(s, 0);
+        break;
+    case MASH_VERSION:
+        session_display_menu_or_notice(
+            s, DISPLAY_RUNTIME_VERSION,
+            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        break;
+    case MASH_MANUAL:
+        session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_NAVIGATION, NULL);
+        break;
+    case MASH_COMMANDS:
+        session_display_menu_or_notice(s, DISPLAY_MASH_COMMAND_LIST, NULL);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
 }
 
 static int mash_command(Session *s, const char *text) {
@@ -1048,104 +1097,211 @@ static int mash_command(Session *s, const char *text) {
         break;
     }
     default:
-        if (*arg)
-            break;
-        switch (input.command) {
-        case MASH_BBS:
-        case MASH_MAP:
-            m->parent = 0;
-            m->depth = 0;
-            mmm_ui_boards(s, 0);
-            break;
-        case MASH_SETUP:
-            mmm_ui_open_setup(s);
-            break;
-        case MASH_MY_PROFILE:
-            mmm_profile(s, "");
-            break;
-        case MASH_WHO:
-        case MASH_CHAT:
-            if (board_feature_enabled("chat"))
-                mmm_chat_request(s, input.command == MASH_WHO ? 'O' : 'J', 0, "");
-            else
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_DISABLED, NULL);
-            break;
-        case MASH_OTHERS:
-            m->screen = MASH_OTHERS_SCREEN;
-            mmm_menu(s, 1);
-            break;
-        case MASH_BYE:
-            mmm_off(s, 0);
-            break;
-        case MASH_VERSION:
-            session_display_menu_or_notice(
-                s, DISPLAY_RUNTIME_VERSION,
-                &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
-            break;
-        case MASH_MANUAL:
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_NAVIGATION, NULL);
-            break;
-        case MASH_COMMANDS:
-            session_display_menu_or_notice(s, DISPLAY_MASH_COMMAND_LIST, NULL);
-            break;
-        default:
-            return 0;
+        if (!*arg) {
+            return mash_shortcut(s, input.command);
         }
-        return 1;
+        break;
     }
     mmm_bad_service_command(s);
     return 1;
 }
 
+/* MASH shortcuts in chat and services take precedence over the shared grammar. */
+static int active_service_line(Session *s, char *text) {
+    MmmUi *m = mmm_state(s);
+    if (mmm_is_mash(s)) {
+        switch (m->screen) {
+        case CHAT_SCREEN:
+            if (!strcmp(text, "/w")) {
+                mmm_chat_request(s, 'O', 0, "");
+                return 1;
+            }
+            if ((*text == '!' || *text == '$') && mash_command(s, text)) {
+                return 1;
+            }
+            break;
+        case MAIN_SCREEN:
+        case MASH_OTHERS_SCREEN:
+        case NOTES_SCREEN:
+        case BOARD_SCREEN:
+            if (mash_command(s, text)) {
+                return 1;
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    return m->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text);
+}
+
+static void command_usage(Session *s, MmmCommand cmd) {
+    static const DisplayScreen usage[] = {
+        [MMM_LOGIN] = DISPLAY_GUIDE_USAGE_MMM_LOGIN,
+        [MMM_REGISTER] = DISPLAY_GUIDE_USAGE_MMM_REGISTER,
+        [MMM_OFF] = DISPLAY_GUIDE_USAGE_MMM_OFF,
+        [MMM_UI] = DISPLAY_GUIDE_USAGE_MMM_UI,
+        [MMM_LOGOUT] = DISPLAY_GUIDE_USAGE_MMM_LOGOUT,
+        [MMM_NOTES] = DISPLAY_GUIDE_USAGE_MMM_NOTES,
+        [MMM_GO] = DISPLAY_GUIDE_USAGE_MMM_GO,
+        [MMM_OPEN] = DISPLAY_GUIDE_USAGE_MMM_OPEN,
+        [MMM_POST] = DISPLAY_GUIDE_USAGE_MMM_POST,
+        [MMM_MAIL] = DISPLAY_GUIDE_USAGE_MMM_MAIL,
+        [MMM_FILER] = DISPLAY_GUIDE_USAGE_MMM_FILER,
+        [MMM_CHAT] = DISPLAY_GUIDE_USAGE_MMM_CHAT,
+        [MMM_TERM] = DISPLAY_GUIDE_USAGE_MMM_TERM,
+        [MMM_PROFILE] = DISPLAY_GUIDE_USAGE_MMM_PROFILE,
+        [MMM_GAMES] = DISPLAY_GUIDE_USAGE_MMM_GAMES,
+        [MMM_NEW] = DISPLAY_GUIDE_USAGE_MMM_NEW,
+        [MMM_SEQUENCER] = DISPLAY_GUIDE_USAGE_MMM_SEQUENCER,
+        [MMM_SCANLIST] = DISPLAY_GUIDE_USAGE_MMM_SCANLIST,
+        [MMM_BOARDLABEL] = DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL,
+        [MMM_DRAFT] = DISPLAY_GUIDE_USAGE_MMM_DRAFT,
+        [MMM_RETITLE] = DISPLAY_GUIDE_USAGE_MMM_RETITLE,
+        [MMM_WITHDRAW] = DISPLAY_GUIDE_USAGE_MMM_WITHDRAW,
+        [MMM_MANAGE] = DISPLAY_GUIDE_USAGE_MMM_MANAGE,
+        [MMM_PFILE] = DISPLAY_GUIDE_USAGE_MMM_PFILE,
+        [MMM_SIGNATURE] = DISPLAY_GUIDE_USAGE_MMM_SIGNATURE,
+        [MMM_TALK] = DISPLAY_GUIDE_USAGE_MMM_TALK,
+    };
+    session_display_menu_or_notice(s, usage[cmd], NULL);
+}
+
+static void begin_new_scan(Session *s, const char *arg) {
+    if (*arg && strcmp(arg, "-n")) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    MmmUi *m = mmm_state(s);
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (!q) {
+        return;
+    }
+    q->action = 'C';
+    q->scope = 1;
+    if (mmm_submit(s, q, JOB_NEW_BEGIN)) {
+        m->continuous = *arg != 0;
+        m->stream_paused = m->stream_is_board = 0;
+    }
+}
+
+static void sequencer_command(Session *s, const char *arg) {
+    MmmUi *m = mmm_state(s);
+    if (!*arg) {
+        mmm_simple_operation(s, BOARD_NOTE_VIEW, 'C', 0, JOB_SEQUENCE);
+        return;
+    }
+    uint64_t stamp = 0;
+    if (strcmp(arg, "reset") && !date_filter(arg, &stamp)) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    m->session_since = stamp;
+    m->sequence_override = 1;
+    const DisplayMenuView view = {.reading = {.sequence_at = stamp, .session_sequence = 1}};
+    session_display_menu_or_notice(s, DISPLAY_SCAN_SEQUENCE_NOTICE, &view);
+}
+
+static int notes_command(Session *s, MmmInput input) {
+    MmmUi *m = mmm_state(s);
+    switch (input.command) {
+    case MMM_NOTES:
+        open_root_boards(s);
+        break;
+    case MMM_GO:
+        if (*input.argument)
+            mmm_ui_enter_board(s, input.argument, OPEN_BOARD_MENU);
+        else
+            help(s, "go");
+        break;
+    case MMM_OPEN:
+        m->topics = 0;
+        open_command(s, input.argument);
+        break;
+    case MMM_POST:
+        mmm_ui_enter_board(s, input.argument, OPEN_POST);
+        break;
+    case MMM_DRAFT:
+        mmm_ui_note_draft_command(s, input.argument);
+        break;
+    case MMM_RETITLE:
+    case MMM_WITHDRAW:
+        note_change(s, input.argument, input.command == MMM_WITHDRAW);
+        break;
+    case MMM_SCANLIST:
+        scanlist_command(s, input.argument);
+        break;
+    case MMM_BOARDLABEL:
+        boardlabel_command(s, input.argument);
+        break;
+    case MMM_NEW:
+        begin_new_scan(s, input.argument);
+        break;
+    case MMM_SEQUENCER:
+        sequencer_command(s, input.argument);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static int open_service(Session *s, MmmInput input) {
+    MmmUi *m = mmm_state(s);
+    switch (input.command) {
+    case MMM_UI:
+        mmm_ui_choose_profile(s, input.argument);
+        break;
+    case MMM_MAIL:
+        open_mail(s);
+        break;
+    case MMM_FILER:
+        m->screen = FILER_SCREEN;
+        m->service_next = 0;
+        mmm_file_enter(s, *input.argument ? input.argument : m->file_path);
+        break;
+    case MMM_CHAT:
+        mmm_chat_request(s, 'J', 0, "");
+        break;
+    case MMM_TERM:
+        mmm_ui_open_setup(s);
+        break;
+    case MMM_PROFILE:
+        mmm_profile(s, input.argument);
+        break;
+    case MMM_GAMES:
+        mmm_games(s, 0);
+        break;
+    case MMM_MANAGE:
+        if (s->core.admin || s->core.sigop) {
+            m->screen = MANAGE_SCREEN;
+            mmm_menu(s, 1);
+        } else
+            session_display_menu_or_notice(s, DISPLAY_GUIDE_MANAGE_DENIED, NULL);
+        break;
+    case MMM_TALK:
+        mmm_conference_enter(s, input.argument);
+        break;
+    case MMM_PFILE:
+        personal_file(s, input.argument);
+        break;
+    case MMM_SIGNATURE:
+        signature_command(s, input.argument);
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
 static void command(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
-    if (s->core.user && mmm_is_mash(s) && m->screen == CHAT_SCREEN) {
-        if (!strcmp(text, "/w")) {
-            mmm_chat_request(s, 'O', 0, "");
-            return;
-        }
-        if ((*text == '!' || *text == '$') && mash_command(s, text))
-            return;
-    }
-    if (s->core.user && mmm_is_mash(s) &&
-        (m->screen == MAIN_SCREEN || m->screen == MASH_OTHERS_SCREEN || m->screen == NOTES_SCREEN ||
-         m->screen == BOARD_SCREEN) &&
-        mash_command(s, text)) {
+    if (s->core.user && active_service_line(s, text)) {
         return;
     }
-    if (s->core.user && m->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text))
-        return;
     MmmInput input = mmm_parse(text, s->core.user != 0);
     if (input.usage && input.command > MMM_AMBIGUOUS) {
-        static const DisplayScreen usage[] = {
-            [MMM_LOGIN] = DISPLAY_GUIDE_USAGE_MMM_LOGIN,
-            [MMM_REGISTER] = DISPLAY_GUIDE_USAGE_MMM_REGISTER,
-            [MMM_OFF] = DISPLAY_GUIDE_USAGE_MMM_OFF,
-            [MMM_UI] = DISPLAY_GUIDE_USAGE_MMM_UI,
-            [MMM_LOGOUT] = DISPLAY_GUIDE_USAGE_MMM_LOGOUT,
-            [MMM_NOTES] = DISPLAY_GUIDE_USAGE_MMM_NOTES,
-            [MMM_GO] = DISPLAY_GUIDE_USAGE_MMM_GO,
-            [MMM_OPEN] = DISPLAY_GUIDE_USAGE_MMM_OPEN,
-            [MMM_POST] = DISPLAY_GUIDE_USAGE_MMM_POST,
-            [MMM_MAIL] = DISPLAY_GUIDE_USAGE_MMM_MAIL,
-            [MMM_FILER] = DISPLAY_GUIDE_USAGE_MMM_FILER,
-            [MMM_CHAT] = DISPLAY_GUIDE_USAGE_MMM_CHAT,
-            [MMM_TERM] = DISPLAY_GUIDE_USAGE_MMM_TERM,
-            [MMM_PROFILE] = DISPLAY_GUIDE_USAGE_MMM_PROFILE,
-            [MMM_GAMES] = DISPLAY_GUIDE_USAGE_MMM_GAMES,
-            [MMM_NEW] = DISPLAY_GUIDE_USAGE_MMM_NEW,
-            [MMM_SEQUENCER] = DISPLAY_GUIDE_USAGE_MMM_SEQUENCER,
-            [MMM_SCANLIST] = DISPLAY_GUIDE_USAGE_MMM_SCANLIST,
-            [MMM_BOARDLABEL] = DISPLAY_GUIDE_USAGE_MMM_BOARDLABEL,
-            [MMM_DRAFT] = DISPLAY_GUIDE_USAGE_MMM_DRAFT,
-            [MMM_RETITLE] = DISPLAY_GUIDE_USAGE_MMM_RETITLE,
-            [MMM_WITHDRAW] = DISPLAY_GUIDE_USAGE_MMM_WITHDRAW,
-            [MMM_MANAGE] = DISPLAY_GUIDE_USAGE_MMM_MANAGE,
-            [MMM_PFILE] = DISPLAY_GUIDE_USAGE_MMM_PFILE,
-            [MMM_SIGNATURE] = DISPLAY_GUIDE_USAGE_MMM_SIGNATURE,
-            [MMM_TALK] = DISPLAY_GUIDE_USAGE_MMM_TALK,
-        };
-        session_display_menu_or_notice(s, usage[input.command], NULL);
+        command_usage(s, input.command);
         return;
     }
     if (s->core.user && (m->screen == NOTES_SCREEN) && (!strcmp(text, "L") || !strcmp(text, "l"))) {
@@ -1200,110 +1356,13 @@ static void command(Session *s, char *text) {
             mmm_menu(s, 1);
         }
         break;
-    case MMM_NOTES:
-        m->parent = 0;
-        m->depth = 0;
-        mmm_ui_boards(s, 0);
-        break;
-    case MMM_GO:
-        if (*input.argument)
-            mmm_ui_enter_board(s, input.argument, OPEN_BOARD_MENU);
-        else
-            help(s, "go");
-        break;
-    case MMM_OPEN:
-        m->topics = 0;
-        open_command(s, input.argument);
-        break;
-    case MMM_POST:
-        mmm_ui_enter_board(s, input.argument, OPEN_POST);
-        break;
-    case MMM_UI:
-        mmm_ui_choose_profile(s, input.argument);
-        break;
-    case MMM_MAIL:
-        open_mail(s);
-        break;
-    case MMM_FILER:
-        m->screen = FILER_SCREEN;
-        m->service_next = 0;
-        mmm_file_enter(s, *input.argument ? input.argument : m->file_path);
-        break;
-    case MMM_CHAT:
-        mmm_chat_request(s, 'J', 0, "");
-        break;
-    case MMM_TERM:
-        mmm_ui_open_setup(s);
-        break;
-    case MMM_PROFILE:
-        mmm_profile(s, input.argument);
-        break;
-    case MMM_GAMES:
-        mmm_games(s, 0);
-        break;
-    case MMM_NEW:
-        if (!*input.argument || !strcmp(input.argument, "-n")) {
-            OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-            if (q) {
-                q->action = 'C';
-                q->scope = 1;
-                if (mmm_submit(s, q, JOB_NEW_BEGIN)) {
-                    m->continuous = *input.argument != 0;
-                    m->stream_paused = m->stream_is_board = 0;
-                }
-            }
-        } else
-            mmm_bad_service_command(s);
-        break;
-    case MMM_MANAGE:
-        if (s->core.admin || s->core.sigop) {
-            m->screen = MANAGE_SCREEN;
-            mmm_menu(s, 1);
-        } else
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_MANAGE_DENIED, NULL);
-        break;
-    case MMM_TALK:
-        mmm_conference_enter(s, input.argument);
-        break;
-    case MMM_PFILE:
-        personal_file(s, input.argument);
-        break;
-    case MMM_SIGNATURE:
-        signature_command(s, input.argument);
-        break;
-    case MMM_DRAFT:
-        mmm_ui_note_draft_command(s, input.argument);
-        break;
-    case MMM_RETITLE:
-    case MMM_WITHDRAW:
-        note_change(s, input.argument, input.command == MMM_WITHDRAW);
-        break;
-    case MMM_SCANLIST:
-        scanlist_command(s, input.argument);
-        break;
-    case MMM_BOARDLABEL:
-        boardlabel_command(s, input.argument);
-        break;
-    case MMM_SEQUENCER: {
-        if (!*input.argument) {
-            mmm_simple_operation(s, BOARD_NOTE_VIEW, 'C', 0, JOB_SEQUENCE);
-            break;
-        }
-        uint64_t stamp = 0;
-        if (strcmp(input.argument, "reset") && !date_filter(input.argument, &stamp)) {
-            mmm_bad_service_command(s);
-            break;
-        }
-        m->session_since = stamp;
-        m->sequence_override = 1;
-        const DisplayMenuView view = {.reading = {.sequence_at = stamp, .session_sequence = 1}};
-        session_display_menu_or_notice(s, DISPLAY_SCAN_SEQUENCE_NOTICE, &view);
-        break;
-    }
     case MMM_AMBIGUOUS:
         session_display_menu_or_notice(s, DISPLAY_GUIDE_COMMAND_AMBIGUOUS, NULL);
         break;
     default:
+        if (open_service(s, input) || notes_command(s, input)) {
+            return;
+        }
         if (!s->core.user)
             mmm_menu(s, 1);
         else
