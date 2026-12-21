@@ -343,6 +343,28 @@ static int stock_vs(DisplayScreen screen) {
            screen == DISPLAY_FILE_BATCH_MENU;
 }
 
+/* Keep stock loading order independent of the public UI selection order. */
+static const struct {
+    const char *name;
+    int (*accepts)(DisplayScreen screen);
+} profiles[] = {
+    {"rtbbs", stock_rtbbs}, {"mash", stock_mash}, {"mmm", stock_mmm},
+    {"net-cock", stock_net_cock}, {"vs", stock_vs}, {"wani-bbs", stock_wani_bbs},
+    {"wwiv", stock_wwiv}, {"ktbbs", stock_ktbbs}, {"big-model", stock_big_model},
+    {"erika-k", stock_erika_k},
+};
+
+size_t display_stock_uis(const char **names, size_t capacity) {
+    size_t count = sizeof(profiles) / sizeof(profiles[0]);
+    if (!names || capacity < count) {
+        return 0;
+    }
+    for (size_t i = 0; i < count; i++) {
+        names[i] = profiles[i].name;
+    }
+    return count;
+}
+
 /* These rules restrict the automatic stock catalog only. Configured
  * directories can supply any known screen, including a UI-specific override. */
 static int stock_menu(const char *ui, DisplayScreen screen) {
@@ -367,35 +389,10 @@ static int stock_menu(const char *ui, DisplayScreen screen) {
                (screen >= DISPLAY_UI_HINT && screen <= DISPLAY_LN_VAULT) ||
                screen == DISPLAY_TALK_MENU || screen == DISPLAY_BOARD_LIST_FOOTER;
     }
-    if (!strcmp(ui, "ktbbs")) {
-        return stock_ktbbs(screen);
-    }
-    if (!strcmp(ui, "big-model")) {
-        return stock_big_model(screen);
-    }
-    if (!strcmp(ui, "mmm")) {
-        return stock_mmm(screen);
-    }
-    if (!strcmp(ui, "mash")) {
-        return stock_mash(screen);
-    }
-    if (!strcmp(ui, "rtbbs")) {
-        return stock_rtbbs(screen);
-    }
-    if (!strcmp(ui, "erika-k")) {
-        return stock_erika_k(screen);
-    }
-    if (!strcmp(ui, "wwiv")) {
-        return stock_wwiv(screen);
-    }
-    if (!strcmp(ui, "wani-bbs")) {
-        return stock_wani_bbs(screen);
-    }
-    if (!strcmp(ui, "net-cock")) {
-        return stock_net_cock(screen);
-    }
-    if (!strcmp(ui, "vs")) {
-        return stock_vs(screen);
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        if (!strcmp(ui, profiles[i].name)) {
+            return profiles[i].accepts(screen);
+        }
     }
     return 0;
 }

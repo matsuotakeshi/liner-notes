@@ -663,8 +663,11 @@ int display_resources_load(DisplayResources **out, const char *standard, const c
 }
 
 int display_resources_load_stock(DisplayResources **out, const char *program) {
-    static const char *const uis[] = {"rtbbs",    "mash", "mmm",   "net-cock",  "vs",
-                                      "wani-bbs", "wwiv", "ktbbs", "big-model", "erika-k"};
+    const char *uis[MAX_UIS];
+    size_t count = display_stock_uis(uis, MAX_UIS);
+    if (!count) {
+        return 0;
+    }
     static const char *const installed[] = {
         "/usr/local/share/liner-notes/display", "/usr/share/liner-notes/display",
         "/opt/liner-notes/share/liner-notes/display", "/usr/pkg/share/liner-notes/display"};
@@ -682,13 +685,13 @@ int display_resources_load_stock(DisplayResources **out, const char *program) {
             int len = snprintf(root, sizeof(root), "%.*s/%s", (int)(slash - program), program,
                                adjacent[i]);
             if (len >= 0 && (size_t)len < sizeof(root) && valid_root(root)) {
-                return load_catalog(out, root, NULL, uis, sizeof(uis) / sizeof(*uis), 1);
+                return load_catalog(out, root, NULL, uis, count, 1);
             }
         }
     }
     for (size_t i = 0; i < sizeof(installed) / sizeof(*installed); i++) {
         if (valid_root(installed[i])) {
-            return load_catalog(out, installed[i], NULL, uis, sizeof(uis) / sizeof(*uis), 1);
+            return load_catalog(out, installed[i], NULL, uis, count, 1);
         }
     }
     return 0;
