@@ -1684,25 +1684,37 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     CLOSE(fd);
     return r;
 }
-static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, int admin) {
-    if (!id || id > VAULT_ID_MAX)
+
+typedef enum { UPLOAD_OWNER, UPLOAD_OWNER_OR_MANAGER } UploadScope;
+
+/* Called under the vault lock. Only success returns a borrowed cell. Consume it
+ * before another file lookup, a guard callback or a journal write can evict it.
+ * Management access applies to status and cancellation only. */
+static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, UploadScope scope,
+                                 const FileState **out) {
+    if (!id || id > VAULT_ID_MAX) {
         return VAULT_INVALID;
-    if (id > v->last || !(*vault_file(v, id)).state)
+    }
+    const FileState *file = id <= v->last ? vault_file(v, id) : NULL;
+    if (!file || !file->state) {
         return VAULT_NOT_FOUND;
-    if (admin && allowed(p, CAP_VAULT_MANAGE))
-        return VAULT_OK;
-    const char *category = (*vault_file(v, id)).state == VAULT_UPLOAD_COMMITTED
-                               ? (*vault_file(v, id)).entry.category
-                               : (*vault_file(v, id)).upload.category;
-    if ((*vault_file(v, id)).state == VAULT_UPLOAD_COMMITTED && (*vault_file(v, id)).hidden)
-        return VAULT_NOT_FOUND;
-    return allowed(p, CAP_VAULT_UPLOAD) &&
-                   !strcmp((*vault_file(v, id)).upload.publisher, p->subject) &&
-                   board_allows(v, p, category, 1)
-               ? VAULT_OK
-               : VAULT_DENIED;
+    }
+    if (scope != UPLOAD_OWNER_OR_MANAGER || !allowed(p, CAP_VAULT_MANAGE)) {
+        int committed = file->state == VAULT_UPLOAD_COMMITTED;
+        if (committed && file->hidden) {
+            return VAULT_NOT_FOUND;
+        }
+        const char *category = committed ? file->entry.category : file->upload.category;
+        if (!allowed(p, CAP_VAULT_UPLOAD) || strcmp(file->upload.publisher, p->subject) ||
+            !board_allows(v, p, category, 1)) {
+            return VAULT_DENIED;
+        }
+    }
+    *out = file;
+    return VAULT_OK;
 }
-static VaultResult received(Vault *v, uint32_t id, uint32_t *size) {
+
+static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *size) {
     char file[4096];
     uint64_t n = 0;
     path(v, file, id);
@@ -1711,8 +1723,9 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t *size) {
         part_path(v, id, file);
         exists = file_size(file, &n);
     }
-    if (exists < 0 || n > (*vault_file(v, id)).upload.size)
+    if (exists < 0 || n > reserved) {
         return VAULT_STORAGE;
+    }
     *size = (uint32_t)n;
     return VAULT_OK;
 }
@@ -1723,17 +1736,19 @@ VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, Vault
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    r = upload_access(v, p, id, 1);
+    const FileState *reservation;
+    r = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
     if (r == VAULT_OK) {
         memset(out, 0, sizeof(*out));
         out->id = id;
-        out->size = (*vault_file(v, id)).upload.size;
-        out->state = (*vault_file(v, id)).state;
-        memcpy(out->sha256, (*vault_file(v, id)).upload.sha256, 32);
-        if (out->state == VAULT_UPLOAD_ACTIVE)
-            r = received(v, id, &out->received);
-        else if (out->state == VAULT_UPLOAD_COMMITTED)
+        out->size = reservation->upload.size;
+        out->state = reservation->state;
+        memcpy(out->sha256, reservation->upload.sha256, sizeof(out->sha256));
+        if (out->state == VAULT_UPLOAD_ACTIVE) {
+            r = received(v, id, out->size, &out->received);
+        } else if (out->state == VAULT_UPLOAD_COMMITTED) {
             out->received = out->size;
+        }
     }
     CLOSE(fd);
     return r;
@@ -1757,13 +1772,14 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    r = upload_access(v, p, id, 0);
+    const FileState *reservation;
+    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
     int blob = -1;
     if (r != VAULT_OK)
         goto done_upload;
-    if ((*vault_file(v, id)).state != VAULT_UPLOAD_ACTIVE ||
-        offset > (*vault_file(v, id)).upload.size ||
-        count > (*vault_file(v, id)).upload.size - offset) {
+    uint32_t reserved = reservation->upload.size;
+    if (reservation->state != VAULT_UPLOAD_ACTIVE || offset > reserved ||
+        count > reserved - offset) {
         r = VAULT_INVALID;
         goto done_upload;
     }
@@ -1780,8 +1796,7 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     if (blob < 0 && errno == ENOENT)
         blob = regular_open(file, O_RDWR | O_CREAT | O_EXCL);
     struct STAT st;
-    if (blob < 0 || FSTAT(blob, &st) || st.st_size < 0 ||
-        st.st_size > (*vault_file(v, id)).upload.size) {
+    if (blob < 0 || FSTAT(blob, &st) || st.st_size < 0 || st.st_size > reserved) {
         r = VAULT_STORAGE;
         goto done_upload;
     }
@@ -1866,10 +1881,11 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    r = upload_access(v, p, id, 1);
-    if (r == VAULT_OK && (*vault_file(v, id)).state == VAULT_UPLOAD_COMMITTED)
+    const FileState *reservation;
+    r = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
+    if (r == VAULT_OK && reservation->state == VAULT_UPLOAD_COMMITTED) {
         r = VAULT_INVALID;
-    else if (r == VAULT_OK && (*vault_file(v, id)).state == VAULT_UPLOAD_ACTIVE) {
+    } else if (r == VAULT_OK && reservation->state == VAULT_UPLOAD_ACTIVE) {
         char file[4096];
         part_path(v, id, file);
         int ok = remove_staged(file);
@@ -1954,15 +1970,16 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     if (r != VAULT_OK) {
         return r;
     }
-    r = upload_access(v, p, id, 0);
+    const FileState *reservation;
+    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
     if (r == VAULT_OK) {
-        const FileState *file = vault_file(v, id);
-        if (file->state == VAULT_UPLOAD_ACTIVE) {
-            r = stage_upload(v, id, &file->upload);
+        if (reservation->state == VAULT_UPLOAD_ACTIVE) {
+            VaultEntry upload = reservation->upload;
+            r = stage_upload(v, id, &upload);
             if (r == VAULT_OK) {
                 r = write_event(v, fd, 'P', id, p->subject, "", timestamp());
             }
-        } else if (file->state != VAULT_UPLOAD_COMMITTED) {
+        } else if (reservation->state != VAULT_UPLOAD_COMMITTED) {
             r = VAULT_INVALID;
         }
     }
