@@ -1,5 +1,6 @@
 /* Verify result priority without a live connection or worker. */
 #include "session_big_model.h"
+#include "session_erika_k.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
 #include "session_net_cock.h"
@@ -581,6 +582,53 @@ static void vs_route_test(Session *s, OperationResult *r) {
     free(s->ui_binding.state);
 }
 
+static void erika_input_test(Session *s) {
+    memset(s, 0, sizeof(*s));
+    const SessionUiAdapter *ui = session_ui_erika_k();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.active = 1;
+    s->core.id = 12;
+    s->core.user = 3;
+    ErikaUi *u = erika_state(s);
+    u->shared.screen = MAIN_SCREEN;
+    u->prompt = ERIKA_CALL_SCREEN;
+    u->connections.count = 2;
+    u->connections.rows[1].connection = 9;
+    u->connections.rows[1].accepts_telegram = 1;
+    u->connections.rows[1].generation = UINT64_C(0x100000002);
+
+    /* CALL takes precedence over the main menu's disconnect key. */
+    erika_line(s, (char[]){"9"});
+    assert(u->prompt == ERIKA_TELEGRAM && u->peer == 9);
+    assert(u->peer_generation == UINT64_C(0x100000002));
+    erika_line(s, (char[]){""});
+    assert(u->prompt == ERIKA_CALL_SCREEN && !u->peer && !u->peer_generation);
+    erika_line(s, (char[]){"#009"});
+    assert(u->prompt == ERIKA_TELEGRAM && u->peer == 9);
+    erika_line(s, (char[]){""});
+    u->prompt = ERIKA_CHAT_PICK;
+    erika_line(s, (char[]){""});
+    assert(u->prompt == ERIKA_CALL_SCREEN);
+
+    /* Never reinterpret a cancelled confirmation as a fresh service command. */
+    const ErikaPrompt prompts[] = {ERIKA_DELETE_ARTICLE, ERIKA_DELETE_MAIL, ERIKA_DELETE_FILE};
+    for (size_t i = 0; i < sizeof(prompts) / sizeof(prompts[0]); i++) {
+        u->target = 24;
+        u->prompt = prompts[i];
+        erika_line(s, (char[]){"Y extra"});
+        assert(u->prompt == ERIKA_IDLE && !u->target && !s->core.pending);
+        u->target = 24;
+        u->prompt = prompts[i];
+        erika_line(s, (char[]){"PASS"});
+        assert(u->prompt == ERIKA_IDLE && !u->target);
+    }
+    erika_line(s, (char[]){"pass"});
+    assert(u->prompt == ERIKA_PASS_OLD);
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -610,6 +658,7 @@ void session_results_test(void) {
     big_model_input_test(s);
     wwiv_input_test(s, r);
     vs_route_test(s, r);
+    erika_input_test(s);
     free(r);
     free(s);
 }
