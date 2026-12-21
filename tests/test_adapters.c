@@ -210,8 +210,9 @@ static void adapter_logout_reset(void) {
         adapter->cleanup(&s, SESSION_UI_LOGOUT, 0);
         assert(mmm_view(&s)->language == LANGUAGE_EN);
         mmm_state(&s)->language = (Language)0;
-        for (size_t j = 0; j < size; j++)
+        for (size_t j = 0; j < size; j++) {
             assert(!state[j]);
+        }
         s.ui_binding.state = NULL;
         free(state);
     }
