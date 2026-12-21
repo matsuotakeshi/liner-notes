@@ -95,6 +95,12 @@ def run(binary):
                 check_rights(a, f'GROUP 2 {group}', expected)
                 assert users.stat().st_size == stored_size
                 check_rights(a, 'RIGHTS 2', expected)
+            for invalid in ('LEVEL 2 00', 'GROUP 2 0', 'UNGROUP 2 101', 'RIGHTS 2 3'):
+                cmd(a, invalid, b'ERR rights syntax')
+            for invalid in ('DELETEUSER 2 CONFIRM EXTRA', 'RETIRE CONFIRM EXTRA'):
+                cmd(a, invalid, b'ERR command')
+            assert users.stat().st_size == stored_size
+            check_rights(a, 'RIGHTS 2', expected)
             cmd(a, 'LEVEL 2 3', b'RIGHTS 2 LEVEL 3 GROUPS 1,32,33,100')
             cmd(a, 'LEVEL 2 4', b'RIGHTS 2 LEVEL 4 GROUPS 1,32,33,100')
             for group, groups in [(33, '1,32,100'), (100, '1,32')]:
@@ -161,6 +167,10 @@ def run(binary):
                 cmd(member, 'APPROVE 3', b'ERR admin required')
             finally:
                 member.close()
+            for invalid in ('APPROVE 3 1', 'APPLICATIONS 0', 'APPLICATIONS 3 4'):
+                cmd(a, invalid, b'ERR rights syntax')
+            cmd(a, 'REJECT 3 EXTRA', b'ERR command')
+            cmd(a, 'DELETEAPPLICATION 3 EXTRA', b'ERR command')
             expected = b'RIGHTS 3 LEVEL 2 GROUPS - STATUS active'
             check_rights(a, 'APPROVE 3', expected)
             check_rights(a, 'RIGHTS 3', expected)

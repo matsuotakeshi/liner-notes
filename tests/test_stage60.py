@@ -53,6 +53,14 @@ def run(binary):
             assert cmd(a, 'BOARD 5').startswith(b'BOARD 5')
             assert cmd(a, 'POST forbidden') == b'ERR posting denied'
             assert cmd(a, 'BOARDSET 6|5|all|member|Child|child') == b'BOARD UPDATED 6'
+            for invalid in (
+                'BOARDACCESS 5 1 2',
+                'BOARDPASS 5 NONE',
+                'BOARDDELETE 6 CONFIRM EXTRA',
+                'MOVE 1 3',
+                'INFOEDIT 5 EXTRA',
+            ):
+                assert cmd(a, invalid) == b'ERR command'
             assert cmd(a, 'BOARDDELETE 5 CONFIRM') == b'ERR board not empty'
             assert cmd(a, 'BOARDDELETE 6 CONFIRM') == b'BOARD DELETED'
             assert cmd(a, 'BOARDDELETE 5 CONFIRM') == b'BOARD DELETED'
