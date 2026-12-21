@@ -532,6 +532,23 @@ void session_rtbbs_file_prompt(Session *s, int input) {
     session_display_menu_or_notice(s, prompts[input], NULL);
 }
 
+static const char *prompt_area(const SessionRtbbsState *state) {
+    switch (state->presentation.classic_area) {
+    case CM_BOARD:
+        return state->presentation.ui.view == UI_ARTICLE ? "READ" : "BOARD";
+    case CM_SETTINGS:
+        return "INSTALL";
+    case CM_PROFILE:
+        return "PROFILE";
+    default:
+        return "MAIN";
+    }
+}
+
+static int at_command_prompt(const SessionRtbbsState *state) {
+    return !state->editor.editing && !state->auth.password_mode && !state->presentation.ui.input;
+}
+
 static void rtbbs_terminal_input_prompt(Session *s) {
     const SessionRtbbsState *state = rtbbs_const(s);
     const Ui *ui = &state->presentation.ui;
@@ -547,14 +564,7 @@ static void rtbbs_terminal_input_prompt(Session *s) {
     else if (ui->input == UI_POST || ui->input == UI_REPLY)
         screen = ui->input == UI_REPLY ? DISPLAY_RT_INPUT_REPLY : DISPLAY_RT_INPUT_POST;
     else {
-        const char *area = "MAIN";
-        if (state->presentation.classic_area == CM_BOARD)
-            area = ui->view == UI_ARTICLE ? "READ" : "BOARD";
-        else if (state->presentation.classic_area == CM_SETTINGS)
-            area = "INSTALL";
-        else if (state->presentation.classic_area == CM_PROFILE)
-            area = "PROFILE";
-        const DisplayMenuView view = {.prompt_area = ui->input ? NULL : area,
+        const DisplayMenuView view = {.prompt_area = ui->input ? NULL : prompt_area(state),
                                       .prompt_user =
                                           s->core.user ? s->core.username : s->core.guest_handle,
                                       .prompt_board = ui->board_title,
@@ -573,104 +583,122 @@ static void rtbbs_terminal_input_prompt(Session *s) {
     }
 }
 
-void session_rtbbs_prompt(Session *s) {
-    if (rtbbs(s)->reading.reader.automatic || s->connection.door ||
-        rtbbs(s)->conversation.memo_input || rtbbs(s)->auth.application.step ||
-        (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_input == RT_EDITOR_QUERY))
+static void legacy_input_prompt(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    const Ui *ui = &state->presentation.ui;
+    char text[512];
+    size_t prefix = 0;
+    if (at_command_prompt(state)) {
+        const char *area = prompt_area(state);
+        int written = snprintf(text, sizeof(text), "%s ", area);
+        if (written < 0 || (size_t)written >= sizeof(text)) {
+            session_display_unavailable(s);
+            return;
+        }
+        prefix = (size_t)written;
+    }
+    if (state->auth.password_mode && session_display_emit(s, DISPLAY_AUTH_PASSWORD_PROMPT)) {
         return;
-    if (!s->connection.zmodem && !rtbbs(s)->conversation.chatting && !s->connection.binary &&
-        rtbbs(s)->presentation.ui.enabled && s->core.active && !s->core.pending &&
-        !s->core.closing && !s->core.wake && !rtbbs(s)->presentation.page[0]) {
-        if (rtbbs(s)->presentation.game_menu && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode) {
-            session_display_menu_or_notice(s, DISPLAY_GAME_PROMPT, NULL);
-            return;
-        }
-        if (rtbbs(s)->conversation.gather.mode) {
-            session_display_menu_or_notice(
-                s,
-                rtbbs(s)->conversation.gather.cursor ? DISPLAY_GATHER_MORE : DISPLAY_GATHER_PROMPT,
-                NULL);
-            return;
-        }
-        if (rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input &&
-            (!rtbbs(s)->presentation.classic_input ||
-             rtbbs(s)->presentation.classic_input == CI_FILE_ACTION ||
-             rtbbs(s)->presentation.classic_input == CI_BATCH)) {
-            if (rtbbs(s)->files.batch_screen) {
-                session_rtbbs_file_prompt(s, CI_BATCH);
-                return;
-            }
-            if (rtbbs(s)->files.file_selected) {
-                session_rtbbs_file_prompt(s, CI_FILE_ACTION);
-                return;
-            }
-        }
-        if (rtbbs(s)->presentation.classic_input ||
-            (rtbbs(s)->editor.editing &&
-             (rtbbs(s)->editor.editor_confirm || rtbbs(s)->editor.editor_upload_question)))
-            return;
-        if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_line &&
-            !rtbbs(s)->editor.editor_input) {
-            session_rtbbs_simple_notice(s, DISPLAY_EDITOR_PROMPT, MSG_EDITOR_PROMPT);
-            return;
-        }
-        if (rtbbs(s)->editor.editing && rtbbs(s)->editor.editor_numbers) {
-            unsigned next = rtbbs(s)->editor.editor_line ? rtbbs(s)->editor.editor_at
-                                                         : session_impl_editor_count(s) + 1;
-            if (session_rtbbs_display_available(s)) {
-                const DisplayListRow row = {.number = next};
-                session_display_menu_or_notice(s, DISPLAY_EDITOR_NEXT_LINE,
-                                               &(DisplayMenuView){.row = &row});
-            } else {
-                char number[40];
-                snprintf(number, sizeof(number), "%u ", next);
-                session_impl_queue_text(s, number);
-            }
-        }
-        if (rtbbs(s)->files.vault_mode && !rtbbs(s)->editor.editing &&
-            !rtbbs(s)->auth.password_mode && !rtbbs(s)->presentation.ui.input) {
-            session_display_menu_or_notice(s, DISPLAY_VAULT_PROMPT, NULL);
-            return;
-        }
-        if (rtbbs(s)->mail_state.mail_input || rtbbs(s)->mail_state.mail.delete_id ||
-            (rtbbs(s)->mail_state.mail_mode && !rtbbs(s)->editor.editing &&
-             !rtbbs(s)->auth.password_mode)) {
-            session_rtbbs_mail_prompt(s);
-            return;
-        }
-        if (rtbbs(s)->reading.reader.active && !rtbbs(s)->reading.reader.automatic)
-            session_rtbbs_simple_notice(s, DISPLAY_SCAN_CONTINUE, MSG_SCAN_HINT);
-        if (!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode &&
-            !rtbbs(s)->presentation.ui.input && !rtbbs(s)->reading.reader.active &&
-            rtbbs(s)->presentation.ui.view == UI_HOME)
-            session_impl_show_menu(s, 0);
-        if (session_rtbbs_display_available(s)) {
-            rtbbs_terminal_input_prompt(s);
-            return;
-        }
-        char text[512];
-        size_t prefix = 0;
-        if (!rtbbs(s)->editor.editing && !rtbbs(s)->auth.password_mode &&
-            !rtbbs(s)->presentation.ui.input)
-            prefix = (size_t)snprintf(
-                text, sizeof(text), "%s",
-                rtbbs(s)->presentation.classic_area == CM_BOARD
-                    ? (rtbbs(s)->presentation.ui.view == UI_ARTICLE ? "READ " : "BOARD ")
-                : rtbbs(s)->presentation.classic_area == CM_SETTINGS ? "INSTALL "
-                : rtbbs(s)->presentation.classic_area == CM_PROFILE  ? "PROFILE "
-                                                                     : "MAIN ");
-        if (rtbbs(s)->auth.password_mode && session_display_emit(s, DISPLAY_AUTH_PASSWORD_PROMPT))
-            return;
-        /* One write: asynchronous notices redraw pending terminal input once. */
-        ui_prompt(&rtbbs(s)->presentation.ui, s->core.board, s->core.current,
-                  s->core.user            ? s->core.username
-                  : *s->core.guest_handle ? s->core.guest_handle
-                                          : ui_text(&rtbbs(s)->presentation.ui, MSG_GUEST),
-                  rtbbs(s)->editor.editing, rtbbs(s)->auth.password_mode, text + prefix,
-                  sizeof(text) - prefix);
-        session_impl_queue_text(s, text);
+    }
+    const char *name = s->core.user ? s->core.username : s->core.guest_handle;
+    if (!s->core.user && !*name) {
+        name = ui_text(ui, MSG_GUEST);
+    }
+    /* One write: asynchronous notices redraw pending terminal input once. */
+    ui_prompt(ui, s->core.board, s->core.current, name, state->editor.editing,
+              state->auth.password_mode, text + prefix, sizeof(text) - prefix);
+    session_impl_queue_text(s, text);
+}
+
+static int prompt_ready(const Session *s, const SessionRtbbsState *state) {
+    if (state->reading.reader.automatic || s->connection.door || state->conversation.memo_input ||
+        state->auth.application.step ||
+        (state->editor.editing && state->editor.editor_input == RT_EDITOR_QUERY)) {
+        return 0;
+    }
+    return !s->connection.zmodem && !state->conversation.chatting && !s->connection.binary &&
+           state->presentation.ui.enabled && s->core.active && !s->core.pending &&
+           !s->core.closing && !s->core.wake && !state->presentation.page[0];
+}
+
+/* These screens can redraw an outstanding selection even while classic input is active. */
+static int selection_prompt(Session *s, const SessionRtbbsState *state) {
+    if (state->presentation.game_menu && !state->editor.editing && !state->auth.password_mode) {
+        session_display_menu_or_notice(s, DISPLAY_GAME_PROMPT, NULL);
+        return 1;
+    }
+    if (state->conversation.gather.mode) {
+        session_display_menu_or_notice(
+            s, state->conversation.gather.cursor ? DISPLAY_GATHER_MORE : DISPLAY_GATHER_PROMPT,
+            NULL);
+        return 1;
+    }
+    int input = state->presentation.classic_input;
+    if (!state->files.vault_mode || !at_command_prompt(state) ||
+        (input && input != CI_FILE_ACTION && input != CI_BATCH)) {
+        return 0;
+    }
+    if (!state->files.batch_screen && !state->files.file_selected) {
+        return 0;
+    }
+    session_rtbbs_file_prompt(s, state->files.batch_screen ? CI_BATCH : CI_FILE_ACTION);
+    return 1;
+}
+
+/* A line number prefixes the normal body prompt, unlike a complete editor question. */
+static int editor_prompt(Session *s, const SessionRtbbsState *state) {
+    if (state->editor.editor_confirm || state->editor.editor_upload_question) {
+        return 1;
+    }
+    if (state->editor.editor_line && !state->editor.editor_input) {
+        session_rtbbs_simple_notice(s, DISPLAY_EDITOR_PROMPT, MSG_EDITOR_PROMPT);
+        return 1;
+    }
+    if (!state->editor.editor_numbers) {
+        return 0;
+    }
+    unsigned next = state->editor.editor_line ? state->editor.editor_at
+                                              : session_impl_editor_count(s) + 1;
+    if (session_rtbbs_display_available(s)) {
+        const DisplayListRow row = {.number = next};
+        session_display_menu_or_notice(s, DISPLAY_EDITOR_NEXT_LINE,
+                                       &(DisplayMenuView){.row = &row});
+    } else {
+        char number[40];
+        snprintf(number, sizeof(number), "%u ", next);
+        session_impl_queue_text(s, number);
+    }
+    return 0;
+}
+
+void session_rtbbs_prompt(Session *s) {
+    const SessionRtbbsState *state = rtbbs_const(s);
+    if (!prompt_ready(s, state) || selection_prompt(s, state) || state->presentation.classic_input) {
+        return;
+    }
+    if (state->editor.editing && editor_prompt(s, state)) {
+        return;
+    }
+    if (state->files.vault_mode && at_command_prompt(state)) {
+        session_display_menu_or_notice(s, DISPLAY_VAULT_PROMPT, NULL);
+        return;
+    }
+    if (state->mail_state.mail_input || state->mail_state.mail.delete_id ||
+        (state->mail_state.mail_mode && !state->editor.editing && !state->auth.password_mode)) {
+        session_rtbbs_mail_prompt(s);
+        return;
+    }
+    if (state->reading.reader.active && !state->reading.reader.automatic) {
+        session_rtbbs_simple_notice(s, DISPLAY_SCAN_CONTINUE, MSG_SCAN_HINT);
+    }
+    if (at_command_prompt(state) && !state->reading.reader.active &&
+        state->presentation.ui.view == UI_HOME) {
+        session_impl_show_menu(s, 0);
+    }
+    if (session_rtbbs_display_available(s)) {
+        rtbbs_terminal_input_prompt(s);
+    } else {
+        legacy_input_prompt(s);
     }
 }
 
