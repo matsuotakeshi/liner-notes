@@ -47,8 +47,9 @@ static int guard(void *context) {
 
 static int resolve(void *context, uint32_t user, uint32_t epoch, Principal *p) {
     Job *j = context;
-    if (user != j->request.user || epoch != j->request.user_epoch || !guard(j))
+    if (user != j->request.user || epoch != j->request.user_epoch || !guard(j)) {
         return 0;
+    }
     *p = j->principal;
     return 1;
 }
@@ -161,8 +162,9 @@ int vault_worker_start(void) {
 }
 
 void vault_worker_session(int slot, unsigned long id, int active) {
-    if (!running || slot < 0 || slot >= CONNECTION_MAX)
+    if (!running || slot < 0 || slot >= CONNECTION_MAX) {
         return;
+    }
     worker_lock(&worker);
     if (active || sessions[slot].id == id) {
         sessions[slot].id = id;
@@ -172,11 +174,13 @@ void vault_worker_session(int slot, unsigned long id, int active) {
 }
 
 void vault_worker_account(uint32_t user, uint32_t epoch) {
-    if (!running || !user || user > MEMBER_MAX)
+    if (!running || !user || user > MEMBER_MAX) {
         return;
+    }
     worker_lock(&worker);
-    if (epoch > epochs[user])
+    if (epoch > epochs[user]) {
         epochs[user] = epoch;
+    }
     worker_unlock(&worker);
 }
 
@@ -189,8 +193,9 @@ void vault_worker_health(int ok) {
 }
 
 int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *target_body) {
-    if (!running || !q->user || q->user > MEMBER_MAX)
+    if (!running || !q->user || q->user > MEMBER_MAX) {
         return 0;
+    }
     if (vault_worker_needs_target(q) != (target_body != NULL)) {
         return 0;
     }
@@ -199,11 +204,12 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
         return 0;
     }
     worker_lock(&worker);
-    if (epochs[q->user] < q->user_epoch)
+    if (epochs[q->user] < q->user_epoch) {
         epochs[q->user] = q->user_epoch;
+    }
     const int first = q->zcontrol ? ORDINARY_JOBS : 0;
     const int limit = q->zcontrol ? JOBS : ORDINARY_JOBS;
-    for (int i = first; i < limit; i++)
+    for (int i = first; i < limit; i++) {
         if (jobs[i].state == JOB_FREE) {
             Job *j = &jobs[i];
             j->request = *q;
@@ -221,28 +227,32 @@ int vault_worker_submit(const BoardRequest *q, const Principal *p, const char *t
             worker_unlock(&worker);
             return 1;
         }
+    }
     worker_unlock(&worker);
     return 0;
 }
 
 int vault_worker_poll(BoardResult *r) {
-    if (!running)
+    if (!running) {
         return 0;
+    }
     worker_lock(&worker);
-    for (int i = 0; i < JOBS; i++)
+    for (int i = 0; i < JOBS; i++) {
         if (jobs[i].state == JOB_READY) {
             *r = jobs[i].result;
             OPENSSL_cleanse(&jobs[i], sizeof(jobs[i]));
             worker_unlock(&worker);
             return 1;
         }
+    }
     worker_unlock(&worker);
     return 0;
 }
 
 void vault_worker_stop(void) {
-    if (!running)
+    if (!running) {
         return;
+    }
     worker_lock(&worker);
     ending = 1;
     worker_wake(&worker);
