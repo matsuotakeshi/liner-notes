@@ -342,6 +342,17 @@ int board_member_service(const BoardRequest *q, BoardResult *r) {
     return 1;
 }
 
+/* Legacy V request numbers. Theme replies also need the routing flag set
+ * before dispatch, including when storage or session checks fail. */
+enum {
+    PREF_QUERY = 0,
+    PREF_SAVE = 1,
+    PREF_LOAD = 2,
+    PREF_UI_QUERY = 3,
+    PREF_UI_SAVE = 4,
+    PREF_LANGUAGE_SAVE = 5
+};
+
 static void save_charset(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
@@ -354,109 +365,135 @@ static void save_charset(const BoardRequest *q, BoardResult *r) {
            q->charset == CHARSET_UNSET ? "CHARSET SAVED DEFAULT\r\n" : "CHARSET SAVED\r\n");
 }
 
-static void save_theme(const BoardRequest *q, BoardResult *r) {
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberOutcome outcome = member_core_theme_save(&actor, q->display_theme);
+static void save_theme(const MemberActor *actor, DisplayTheme theme, BoardResult *r) {
+    MemberOutcome outcome = member_core_theme_save(actor, theme);
     if (outcome != MEMBER_CORE_OK) {
         board_member_result(outcome, r);
         return;
     }
-    r->saved_theme = q->display_theme;
-    strcpy(r->text, r->saved_theme == DISPLAY_THEME_UNSET ? "THEME RESET\r\n" : "THEME SAVED\r\n");
+    r->saved_theme = theme;
+    strcpy(r->text, theme == DISPLAY_THEME_UNSET ? "THEME RESET\r\n" : "THEME SAVED\r\n");
 }
 
-static void save_language(const BoardRequest *q, BoardResult *r) {
-    MemberActor actor = {q->user, q->user_epoch};
+static void save_language(const MemberActor *actor, const char *tag, BoardResult *r) {
     r->feedback.display_language_reply = 1;
-    MemberOutcome outcome = member_core_language_save(&actor, q->title);
+    MemberOutcome outcome = member_core_language_save(actor, tag);
     if (outcome != MEMBER_CORE_OK) {
         board_member_result(outcome, r);
         return;
     }
     snprintf(r->display_language, sizeof(r->display_language), "%.*s",
-             (int)sizeof(r->display_language) - 1, q->title);
-    snprintf(r->text, sizeof(r->text), "LANG SAVED %s\r\n", q->title);
+             (int)sizeof(r->display_language) - 1, tag);
+    snprintf(r->text, sizeof(r->text), "LANG SAVED %s\r\n", tag);
 }
 
-static void execute_ui_preference(const BoardRequest *q, BoardResult *r) {
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberOutcome outcome = q->number == 4 ? member_core_ui_save(&actor, q->title)
-                                           : member_core_ui_get(&actor, r->ui_profile);
+/* NULL queries the profile. An empty string explicitly clears the choice. */
+static void ui_preference(const MemberActor *actor, const char *choice, BoardResult *r) {
+    MemberOutcome outcome =
+        choice ? member_core_ui_save(actor, choice) : member_core_ui_get(actor, r->ui_profile);
     if (outcome != MEMBER_CORE_OK) {
         board_member_result(outcome, r);
         return;
     }
-    if (q->number == 4) {
-        strcpy(r->ui_profile, q->title);
+    if (choice) {
+        strcpy(r->ui_profile, choice);
         r->feedback.ui_profile_saved = 1;
     }
-    snprintf(r->text, sizeof(r->text), "UI PREF %s %s\r\n", q->number == 4 ? "SAVED" : "STORED",
+    snprintf(r->text, sizeof(r->text), "UI PREF %s %s\r\n", choice ? "SAVED" : "STORED",
              *r->ui_profile ? r->ui_profile : "DEFAULT");
 }
 
-static void execute_member_preferences(const BoardRequest *q, BoardResult *r) {
-    if (!q->user) {
-        board_fail(r, "ERR login required\r\n");
-        return;
+/* Only a save decodes the overloaded fields. Reject an out-of-range cursor
+ * before converting to int and keep the single-character pager grammar. */
+static MemberOutcome terminal_preferences(const MemberActor *actor, const BoardRequest *q,
+                                          MemberPreferences *out) {
+    if (!actor->user) {
+        return MEMBER_CORE_LOGIN_REQUIRED;
     }
-    if (q->number > 2 || (q->number == 1 && (q->cursor > 1 || q->title[0] < '0' ||
-                                             q->title[0] > '1' || q->title[1]))) {
-        board_fail(r, "ERR preferences\r\n");
-        return;
+    switch (q->number) {
+    case PREF_QUERY:
+    case PREF_LOAD:
+        return member_core_preferences(actor, out);
+    case PREF_SAVE:
+        break;
+    default:
+        return MEMBER_CORE_PREFERENCES;
     }
-    MemberActor actor = {q->user, q->user_epoch};
+    if (q->cursor > 1 || (q->title[0] != '0' && q->title[0] != '1') || q->title[1]) {
+        return MEMBER_CORE_PREFERENCES;
+    }
+    MemberPreferences input = {.language = (int)q->cursor,
+                               .pager = q->title[0] - '0',
+                               .editor = q->scope,
+                               .columns = q->audit_article,
+                               .rows = q->audit_actor,
+                               .aux = q->ui_aux};
+    return member_core_save_preferences(actor, &input, out);
+}
+
+static void apply_preferences(const MemberPreferences *p, MemberMenuMode mode, BoardResult *r) {
+    r->preferences = 1;
+    r->menu_mode = (int)mode;
+    r->language = p->language;
+    r->pager = p->pager;
+    r->editor_preference = p->editor;
+    r->columns = p->columns;
+    r->rows = p->rows;
+    r->ui_aux = p->aux;
+}
+
+static void execute_member_preferences(const MemberActor *actor, const BoardRequest *q,
+                                       BoardResult *r) {
     MemberPreferences preferences;
-    MemberOutcome result;
-    if (q->number == 1) {
-        MemberPreferences input = {0,        (int)q->cursor,   q->title[0] - '0',
-                                   q->scope, q->audit_article, q->audit_actor,
-                                   q->ui_aux};
-        result = member_core_save_preferences(&actor, &input, &preferences);
-    } else {
-        result = member_core_preferences(&actor, &preferences);
-    }
+    MemberOutcome result = terminal_preferences(actor, q, &preferences);
     if (result != MEMBER_CORE_OK) {
         board_member_result(result, r);
         return;
     }
+    /* Preserve the stored snapshot if a subsequent menu lookup fails.
+     * Only a complete load requests a change to the current connection. */
     OPERATION_PAGE(r, PREFERENCES, preferences, preferences);
     if (!preferences.present) {
         strcpy(r->text, "PREFS NONE\r\n");
         return;
     }
-    if (q->number == 2) {
-        MemberMenuMode menu_mode;
-        result = member_core_menu_get(&actor, &menu_mode);
+    const char *status = "STORED";
+    if (q->number == PREF_LOAD) {
+        MemberMenuMode mode;
+        result = member_core_menu_get(actor, &mode);
         if (result != MEMBER_CORE_OK) {
             board_member_result(result, r);
             return;
         }
-        r->preferences = 1;
-        r->menu_mode = (int)menu_mode;
-        r->language = preferences.language;
-        r->pager = preferences.pager;
-        r->editor_preference = preferences.editor;
-        r->columns = preferences.columns;
-        r->rows = preferences.rows;
-        r->ui_aux = preferences.aux;
+        apply_preferences(&preferences, mode, r);
+        status = "LOADED";
+    } else if (q->number == PREF_SAVE) {
+        status = "SAVED";
     }
-    r->feedback.preferences_saved = q->number == 1;
-    snprintf(r->text, sizeof(r->text), "PREFS %s %s %s\r\n",
-             q->number == 1   ? "SAVED"
-             : q->number == 2 ? "LOADED"
-                              : "STORED",
+    r->feedback.preferences_saved = q->number == PREF_SAVE;
+    snprintf(r->text, sizeof(r->text), "PREFS %s %s %s\r\n", status,
              preferences.language ? "en" : "ja", preferences.pager ? "ON" : "OFF");
 }
 
 static void execute_preferences(const BoardRequest *q, BoardResult *r) {
+    MemberActor actor = {q->user, q->user_epoch};
     if (r->feedback.display_theme_reply) {
-        save_theme(q, r);
-    } else if (q->number == 5) {
-        save_language(q, r);
-    } else if (q->number == 3 || q->number == 4) {
-        execute_ui_preference(q, r);
-    } else {
-        execute_member_preferences(q, r);
+        save_theme(&actor, q->display_theme, r);
+        return;
+    }
+    switch (q->number) {
+    case PREF_UI_QUERY:
+        ui_preference(&actor, NULL, r);
+        break;
+    case PREF_UI_SAVE:
+        ui_preference(&actor, q->title, r);
+        break;
+    case PREF_LANGUAGE_SAVE:
+        save_language(&actor, q->title, r);
+        break;
+    default:
+        execute_member_preferences(&actor, q, r);
+        break;
     }
 }
 
