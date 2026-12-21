@@ -1421,6 +1421,7 @@ typedef struct {
     const char *display_standard, *display_local, *language_tag;
     const char *id_prefix, *id_first, *banner_path, *menu_directory;
     const char *bind_address, *vault_directory;
+    char chat_default[4096];
     unsigned id_digits;
     int help_required, menu_required, structured_database, display_ansi, check_display;
 } RuntimeOptions;
@@ -1661,11 +1662,332 @@ static int parse_options(RuntimeOptions *options, LnSshConfig *ssh, int argc, ch
     return i - 1;
 }
 
+/* A successful display check exits before Door, storage or network setup.
+ * Normal startup may fall back to the standard catalog if local overrides fail. */
+static int configure_presentation(const RuntimeOptions *options, SessionUiConfig *ui,
+                                  const char *program, int argc) {
+    if (!session_ui_configure(ui, options->ui_policy, options->ui_default, options->ui_allowed)) {
+        fprintf(stderr, "invalid UI policy/default/allowlist\n");
+        return 2;
+    }
+    char canonical_tag[DISPLAY_LANGUAGE_SIZE];
+    if (!display_language_tag(options->language_tag, canonical_tag)) {
+        fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
+        return 2;
+    }
+    int display_ready = 1, display_degraded = 0;
+    if (options->check_display || options->display_standard || options->display_local) {
+        display_ready =
+            session_display_configure(ui, options->display_standard, options->display_local);
+        if (options->check_display) {
+            if (argc != 1 || (!options->display_standard && !options->display_local)) {
+                fprintf(
+                    stderr,
+                    "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
+                return 2;
+            }
+            if (!display_ready) {
+                return 2;
+            }
+            if (!session_display_default_language(canonical_tag, &default_language, 0)) {
+                fprintf(
+                    stderr,
+                    "invalid option: invalid --lang (language is unsupported or not registered)\n");
+                return 2;
+            }
+            puts("display resources: OK");
+            return 0;
+        }
+        if (!display_ready && options->display_standard && options->display_local) {
+            display_ready = session_display_configure(ui, options->display_standard, NULL);
+            if (display_ready) {
+                display_degraded = 1;
+                fprintf(stderr,
+                        "display resources: using standard display without local overrides\n");
+            }
+        }
+        if (!display_ready) {
+            fprintf(stderr, "display resources: using existing display and legacy text files\n");
+        }
+    }
+    session_display_configure_stock(program, options->display_ansi);
+    int lang_ready = session_display_default_language(canonical_tag, &default_language,
+                                                      !display_ready || display_degraded);
+    if (!lang_ready) {
+        fprintf(stderr,
+                "invalid option: invalid --lang (language is unsupported or not registered)\n");
+        return 2;
+    }
+    if (lang_ready == 2) {
+        fprintf(stderr,
+                "display resources: using an available language until the catalog is fixed\n");
+    }
+    return 0;
+}
+
+static int prepare_endpoint(const RuntimeOptions *options, const char *program, int argc,
+                            char **argv, struct sockaddr_in *addr) {
+    char *end = NULL;
+    if (options->doors_path && !door_lock_init(program)) {
+        fprintf(stderr, "Door lock helper missing or unsafe\n");
+        return 2;
+    }
+    if (!doors_config(options->doors_path)) {
+        fprintf(stderr, "invalid doors configuration\n");
+        return 2;
+    }
+    long port = (argc >= 2 && argc <= 5) ? strtol(argv[1], &end, 10) : -1;
+    if (port < 0 || port > 65535 || !end || end == argv[1] || *end) {
+        fprintf(
+            stderr,
+            "usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n");
+        return 2;
+    }
+#ifdef _WIN32
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data)) {
+        return 1;
+    }
+#else
+    signal(SIGPIPE, SIG_IGN);
+#endif
+    memset(addr, 0, sizeof(*addr));
+    addr->sin_family = AF_INET;
+    if (inet_pton(AF_INET, options->bind_address, &addr->sin_addr) != 1) {
+        fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
+        return 2;
+    }
+    addr->sin_port = htons((unsigned short)port);
+    return 0;
+}
+
+static int prepare_services(const RuntimeOptions *options) {
+    if (zhelper && !zhost_supported(zhelper)) {
+        fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
+        return 2;
+    }
+    if (!menu_load(options->menu_directory, options->menu_required) ||
+        !help_load(options->help_directory, options->help_required)) {
+        return 2;
+    }
+    if (!members_id_format(options->id_prefix, options->id_digits) ||
+        !members_first_id(options->id_first)) {
+        fprintf(stderr, "invalid ID format\n");
+        return 2;
+    }
+    if (options->database_path) {
+        if (!(options->structured_database ? storage_init_structured(options->database_path)
+                                           : storage_init(options->database_path))) {
+            fprintf(stderr, "database: cannot open/lock/validate\n");
+            return 2;
+        }
+        atexit(storage_shutdown);
+    }
+    if (options->limits_path && !ln_limits_load(options->limits_path)) {
+        fprintf(stderr, "limits: invalid configuration\n");
+        return 2;
+    }
+    slot_capacity = (int)ln_limit_default("CONNECTIONS", CONNECTION_MAX, CONNECTION_DEFAULT);
+    connections = calloc((size_t)slot_capacity, sizeof(*connections));
+    if (!connections) {
+        fprintf(stderr, "cannot allocate connection slots\n");
+        return 1;
+    }
+    return 0;
+}
+
+static int configure_timezone(const char *zone) {
+    if (strcmp(zone, "UTC")) {
+        char zonefile[512];
+        if (!*zone || *zone == '/' || strstr(zone, "..") ||
+            strspn(zone, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") !=
+                strlen(zone) ||
+            snprintf(zonefile, sizeof(zonefile), "/usr/share/zoneinfo/%s", zone) >=
+                (int)sizeof(zonefile)) {
+            return 2;
+        }
+        FILE *zf = fopen(zonefile, "rb");
+        if (!zf) {
+            fprintf(stderr, "timezone: unknown IANA zone\n");
+            return 2;
+        }
+        char magic[4];
+        int valid = fread(magic, 1, 4, zf) == 4 && !memcmp(magic, "TZif", 4);
+        fclose(zf);
+        if (!valid) {
+            return 2;
+        }
+    }
+#ifdef _WIN32
+    if (_putenv_s("TZ", zone)) {
+        return 2;
+    }
+    _tzset();
+#else
+    if (setenv("TZ", zone, 1)) {
+        return 2;
+    }
+    tzset();
+#endif
+    return 0;
+}
+
+static int load_site_services(const RuntimeOptions *options, int argc) {
+    if (!site_load(options->site_info, options->site_bye)) {
+        fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
+        return 2;
+    }
+    if (!login_text_load(options->login_directory)) {
+        fprintf(stderr, "invalid login text files\n");
+        return 2;
+    }
+    if (!banner_load(options->banner_path)) {
+        fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
+        return 2;
+    }
+    if (options->vault_directory && (argc < 4 || !vault_bridge_open(options->vault_directory))) {
+        fprintf(stderr, "vault: requires initialized directory and board/member files\n");
+        return 2;
+    }
+    signal(SIGINT, stop);
+    signal(SIGTERM, stop);
+    if (admins_path && argc < 4) {
+        fprintf(stderr, "admins: requires board and member files\n");
+        return 2;
+    }
+    if (link_accounts_path && (argc < 4 || !board_link_config(link_accounts_path))) {
+        fprintf(stderr, "link: invalid board/account allowlist\n");
+        return 2;
+    }
+    return 0;
+}
+
+static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, int argc,
+                     LnSshServer **server) {
+    if (ssh->port) {
+        struct in_addr ssh_addr;
+        if (argc < 4 || !ssh->host_key || inet_pton(AF_INET, ssh->bind, &ssh_addr) != 1) {
+            fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
+            return 2;
+        }
+        ssh->public_keys = options->ssh_keys != NULL;
+        members_keys_path(options->ssh_keys);
+        *server = ln_ssh_server(ssh);
+        if (!*server) {
+            fprintf(
+                stderr,
+                "SSH setup failed: check SSH-enabled build, host key permissions and listener settings\n");
+            return 2;
+        }
+    }
+    return 0;
+}
+
+static int start_board_services(RuntimeOptions *options, int argc, char **argv) {
+    if (argc >= 3) {
+        if (!board_start_config(argv[2], argc >= 4 ? argv[3] : NULL, argc == 5 ? argv[4] : NULL,
+                                admins_path)) {
+            return 1;
+        }
+        board_enabled = 1;
+        member_mode = argc >= 4;
+    }
+    if (board_enabled && (!options->user_log || strcmp(options->user_log, "-")) &&
+        !(options->user_log ? userlog_open_file(options->user_log)
+                            : userlog_open(argc >= 4 ? argv[3] : argv[2]))) {
+        fprintf(stderr, "userlog: cannot open/lock/validate\n");
+        board_stop();
+        return 1;
+    }
+    if (!options->chat_log && argc >= 4) {
+        int n =
+            snprintf(options->chat_default, sizeof(options->chat_default), "%s.chatlog", argv[3]);
+        if (n < 0 || (size_t)n >= sizeof(options->chat_default)) {
+            return 2;
+        }
+        options->chat_log = options->chat_default;
+    }
+    if (options->chat_log && strcmp(options->chat_log, "-") && board_feature_enabled("chat") &&
+        !chat_log_open(options->chat_log)) {
+        fprintf(stderr, "chat log: cannot open/lock/validate\n");
+        board_stop();
+        return 1;
+    }
+    return 0;
+}
+
+/* Publish the descriptor only after all setup steps succeed. listener_error
+ * captures the OS error before closing a partially configured socket. */
+static int open_listener(struct sockaddr_in addr, const char *bind_address, socket_t *out) {
+    for (int i = 0; i < SLOTS; i++) {
+        connections[i].fd = INVALID;
+    }
+    socket_t listener = socket(AF_INET, SOCK_STREAM, 0);
+    unsigned requested_port = (unsigned)ntohs(addr.sin_port);
+    if (listener == INVALID) {
+        return listener_error(listener, "socket", bind_address, requested_port);
+    }
+#ifndef _WIN32
+    /* Rebind after our closed connections enter TIME_WAIT. Do not use
+     * SO_REUSEPORT: a second live server must still fail to bind. Winsock's
+     * SO_REUSEADDR has different exclusivity semantics, so leave it unchanged. */
+    int reuse_address = 1;
+    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse_address, sizeof(reuse_address))) {
+        return listener_error(listener, "setsockopt(SO_REUSEADDR)", bind_address, requested_port);
+    }
+#endif
+    if (nonblock(listener)) {
+        return listener_error(listener, "nonblock", bind_address, requested_port);
+    }
+    if (bind(listener, (struct sockaddr *)&addr, sizeof(addr))) {
+        return listener_error(listener, "bind", bind_address, requested_port);
+    }
+    if (listen(listener, SLOTS)) {
+        return listener_error(listener, "listen", bind_address, requested_port);
+    }
+#ifdef _WIN32
+    int addrlen = sizeof(addr);
+#else
+    socklen_t addrlen = sizeof(addr);
+#endif
+    if (getsockname(listener, (struct sockaddr *)&addr, &addrlen)) {
+        return listener_error(listener, "getsockname", bind_address, requested_port);
+    }
+    service_port = (unsigned)ntohs(addr.sin_port);
+    printf("LISTEN %s %u\n", bind_address, service_port);
+    fflush(stdout);
+    *out = listener;
+    return 0;
+}
+
+static void stop_services(socket_t listener, LnSshServer *ssh_server) {
+    for (int i = 0; i < SLOTS; i++) {
+        drop(&connections[i]);
+    }
+    free(connections);
+#ifndef _WIN32
+    for (int i = 0; i < 25 && (zhost_pending() || doors_pending()); i++) {
+        zhost_reap(now_ms());
+        doors_reap();
+        struct timespec pause = {0, 100000000};
+        nanosleep(&pause, NULL);
+    }
+#endif
+    ln_ssh_server_free(ssh_server);
+    close_socket(listener);
+    userlog_close();
+    board_stop();
+    vault_bridge_close();
+    chat_log_close();
+#ifdef _WIN32
+    WSACleanup();
+#endif
+}
+
 int main(int argc, char **argv) {
     const char *program = argv[0];
     LnSshConfig ssh_config = {.bind = "127.0.0.1", .attempts = 6, .timeout = 60};
     LnSshServer *ssh_server = NULL;
-    char chat_default[4096];
     SessionUiConfig ui_config = session_ui_default();
     RuntimeOptions options = {
         .help_directory = "help",
@@ -1690,275 +2012,45 @@ int main(int argc, char **argv) {
     }
     argc -= consumed;
     argv += consumed;
-    if (!session_ui_configure(&ui_config, options.ui_policy, options.ui_default,
-                              options.ui_allowed)) {
-        fprintf(stderr, "invalid UI policy/default/allowlist\n");
-        return 2;
+    int result = configure_presentation(&options, &ui_config, program, argc);
+    if (result || options.check_display) {
+        return result;
     }
-    char canonical_tag[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_tag(options.language_tag, canonical_tag)) {
-        fprintf(stderr, "invalid option: invalid --lang (malformed language tag)\n");
-        return 2;
-    }
-    options.language_tag = canonical_tag;
-    int display_ready = 1, display_degraded = 0;
-    if (options.check_display || options.display_standard || options.display_local) {
-        display_ready =
-            session_display_configure(&ui_config, options.display_standard, options.display_local);
-        if (options.check_display) {
-            if (argc != 1 || (!options.display_standard && !options.display_local)) {
-                fprintf(
-                    stderr,
-                    "usage: runtime --check-display-resources [--display-dir DIR] [--display-local-dir DIR]\n");
-                return 2;
-            }
-            if (!display_ready)
-                return 2;
-            if (!session_display_default_language(options.language_tag, &default_language, 0)) {
-                fprintf(
-                    stderr,
-                    "invalid option: invalid --lang (language is unsupported or not registered)\n");
-                return 2;
-            }
-            puts("display resources: OK");
-            return 0;
-        }
-        if (!display_ready && options.display_standard && options.display_local) {
-            display_ready = session_display_configure(&ui_config, options.display_standard, NULL);
-            if (display_ready) {
-                display_degraded = 1;
-                fprintf(stderr,
-                        "display resources: using standard display without local overrides\n");
-            }
-        }
-        if (!display_ready)
-            fprintf(stderr, "display resources: using existing display and legacy text files\n");
-    }
-    session_display_configure_stock(program, options.display_ansi);
-    int lang_ready = session_display_default_language(options.language_tag, &default_language,
-                                                      !display_ready || display_degraded);
-    if (!lang_ready) {
-        fprintf(stderr,
-                "invalid option: invalid --lang (language is unsupported or not registered)\n");
-        return 2;
-    }
-    if (lang_ready == 2)
-        fprintf(stderr,
-                "display resources: using an available language until the catalog is fixed\n");
-    char *end = NULL;
-    if (options.doors_path && !door_lock_init(program)) {
-        fprintf(stderr, "Door lock helper missing or unsafe\n");
-        return 2;
-    }
-    if (!doors_config(options.doors_path)) {
-        fprintf(stderr, "invalid doors configuration\n");
-        return 2;
-    }
-    long port = (argc >= 2 && argc <= 5) ? strtol(argv[1], &end, 10) : -1;
-    if (port < 0 || port > 65535 || !end || end == argv[1] || *end) {
-        fprintf(
-            stderr,
-            "usage: runtime [--ui-policy FIXED|MEMBERS|ALL] [--ui-default NAME] [--ui-allow NAME,...] [--ssh-port PORT --ssh-host-key FILE] [--ssh-bind IPv4] [--ssh-member-keys FILE] [--ssh-attempts N] [--ssh-timeout SECONDS] [--database FILE | --database-structured FILE] [--level-seconds LEVEL:SECONDS] [--time-warning N] [--time-grace N] [--userlog-public] [--userlog-keep N] [--idle-seconds N] [--user-log FILE|-] [--gather-count N] [--chat-log FILE|-] [--max-articles N] [--max-mail N] [--max-user-posts N] [--banner FILE] [--disable chat|mail|vault] [--registration open|approval|closed] [--id-mode free|auto] [--id-prefix PREFIX] [--id-digits 1..8] [--id-first NAME] [--rtbbs-member-policy] [--login-text-dir DIR] [--registration-form simple|detailed] [--door-isolation-socket FILE] [--areapc88-isolation-socket FILE] [--doors FILE] [--link-accounts FILE] [--zmodem-helper FILE] [--vault-dir DIR] [--bind IPv4] [--menu] [--menu-dir DIR] [--help-dir DIR] [--display-dir DIR] [--display-local-dir DIR] [--display-ansi] [--display-theme default|contrast|monochrome] [--telnet] [--charset NAME] [--lang TAG] [--admins FILE] PORT [BOARD_FILE [MEMBERS_FILE [CATALOG_FILE]]] (default bind: 127.0.0.1)\n");
-        return 2;
-    }
-#ifdef _WIN32
-    WSADATA data;
-    if (WSAStartup(MAKEWORD(2, 2), &data))
-        return 1;
-#else
-    signal(SIGPIPE, SIG_IGN);
-#endif
     struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    if (inet_pton(AF_INET, options.bind_address, &addr.sin_addr) != 1) {
-        fprintf(stderr, "invalid --bind address: use a numeric IPv4 address\n");
-        return 2;
+    socket_t listener = INVALID;
+    result = prepare_endpoint(&options, program, argc, argv, &addr);
+    if (result) {
+        return result;
     }
-    addr.sin_port = htons((unsigned short)port);
-    if (zhelper && !zhost_supported(zhelper)) {
-        fprintf(stderr, "zmodem: requires an executable absolute helper path on POSIX\n");
-        return 2;
+    result = prepare_services(&options);
+    if (result) {
+        return result;
     }
-    if (!menu_load(options.menu_directory, options.menu_required) ||
-        !help_load(options.help_directory, options.help_required))
-        return 2;
-    if (!members_id_format(options.id_prefix, options.id_digits) ||
-        !members_first_id(options.id_first)) {
-        fprintf(stderr, "invalid ID format\n");
-        return 2;
+    result = configure_timezone(options.zone);
+    if (result) {
+        return result;
     }
-    if (options.database_path) {
-        if (!(options.structured_database ? storage_init_structured(options.database_path)
-                                          : storage_init(options.database_path))) {
-            fprintf(stderr, "database: cannot open/lock/validate\n");
-            return 2;
-        }
-        atexit(storage_shutdown);
+    result = load_site_services(&options, argc);
+    if (result) {
+        return result;
     }
-    if (options.limits_path && !ln_limits_load(options.limits_path)) {
-        fprintf(stderr, "limits: invalid configuration\n");
-        return 2;
+    result = start_ssh(&options, &ssh_config, argc, &ssh_server);
+    if (result) {
+        return result;
     }
-    slot_capacity = (int)ln_limit_default("CONNECTIONS", CONNECTION_MAX, CONNECTION_DEFAULT);
-    connections = calloc((size_t)slot_capacity, sizeof(*connections));
-    if (!connections) {
-        fprintf(stderr, "cannot allocate connection slots\n");
-        return 1;
+    result = start_board_services(&options, argc, argv);
+    if (result) {
+        return result;
     }
-    if (strcmp(options.zone, "UTC")) {
-        char zonefile[512];
-        if (!*options.zone || *options.zone == '/' || strstr(options.zone, "..") ||
-            strspn(options.zone,
-                   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_+-") !=
-                strlen(options.zone) ||
-            snprintf(zonefile, sizeof(zonefile), "/usr/share/zoneinfo/%s", options.zone) >=
-                (int)sizeof(zonefile))
-            return 2;
-        FILE *zf = fopen(zonefile, "rb");
-        if (!zf) {
-            fprintf(stderr, "timezone: unknown IANA zone\n");
-            return 2;
-        }
-        char magic[4];
-        int valid = fread(magic, 1, 4, zf) == 4 && !memcmp(magic, "TZif", 4);
-        fclose(zf);
-        if (!valid)
-            return 2;
+    result = open_listener(addr, options.bind_address, &listener);
+    if (result) {
+        return result;
     }
-#ifdef _WIN32
-    if (_putenv_s("TZ", options.zone))
-        return 2;
-    _tzset();
-#else
-    if (setenv("TZ", options.zone, 1))
-        return 2;
-    tzset();
-#endif
-    if (!site_load(options.site_info, options.site_bye)) {
-        fprintf(stderr, "site messages: invalid UTF-8 or unreadable file\n");
-        return 2;
-    }
-    if (!login_text_load(options.login_directory)) {
-        fprintf(stderr, "invalid login text files\n");
-        return 2;
-    }
-    if (!banner_load(options.banner_path)) {
-        fprintf(stderr, "banner: invalid UTF-8 or unreadable file\n");
-        return 2;
-    }
-    if (options.vault_directory && (argc < 4 || !vault_bridge_open(options.vault_directory))) {
-        fprintf(stderr, "vault: requires initialized directory and board/member files\n");
-        return 2;
-    }
-    signal(SIGINT, stop);
-    signal(SIGTERM, stop);
-    if (admins_path && argc < 4) {
-        fprintf(stderr, "admins: requires board and member files\n");
-        return 2;
-    }
-    if (link_accounts_path && (argc < 4 || !board_link_config(link_accounts_path))) {
-        fprintf(stderr, "link: invalid board/account allowlist\n");
-        return 2;
-    }
-    if (ssh_config.port) {
-        struct in_addr ssh_addr;
-        if (argc < 4 || !ssh_config.host_key ||
-            inet_pton(AF_INET, ssh_config.bind, &ssh_addr) != 1) {
-            fprintf(stderr, "SSH requires members, a host key and numeric IPv4 bind\n");
-            return 2;
-        }
-        ssh_config.public_keys = options.ssh_keys != NULL;
-        members_keys_path(options.ssh_keys);
-        ssh_server = ln_ssh_server(&ssh_config);
-        if (!ssh_server) {
-            fprintf(
-                stderr,
-                "SSH setup failed: check SSH-enabled build, host key permissions and listener settings\n");
-            return 2;
-        }
-    }
-    if (argc >= 3) {
-        if (!board_start_config(argv[2], argc >= 4 ? argv[3] : NULL, argc == 5 ? argv[4] : NULL,
-                                admins_path))
-            return 1;
-        board_enabled = 1;
-        member_mode = argc >= 4;
-    }
-    if (board_enabled && (!options.user_log || strcmp(options.user_log, "-")) &&
-        !(options.user_log ? userlog_open_file(options.user_log)
-                           : userlog_open(argc >= 4 ? argv[3] : argv[2]))) {
-        fprintf(stderr, "userlog: cannot open/lock/validate\n");
-        board_stop();
-        return 1;
-    }
-    if (!options.chat_log && argc >= 4) {
-        int n = snprintf(chat_default, sizeof(chat_default), "%s.chatlog", argv[3]);
-        if (n < 0 || (size_t)n >= sizeof(chat_default))
-            return 2;
-        options.chat_log = chat_default;
-    }
-    if (options.chat_log && strcmp(options.chat_log, "-") && board_feature_enabled("chat") &&
-        !chat_log_open(options.chat_log)) {
-        fprintf(stderr, "chat log: cannot open/lock/validate\n");
-        board_stop();
-        return 1;
-    }
-    for (int i = 0; i < SLOTS; i++)
-        connections[i].fd = INVALID;
-    socket_t listener = socket(AF_INET, SOCK_STREAM, 0);
-    unsigned requested_port = (unsigned)ntohs(addr.sin_port);
-    if (listener == INVALID)
-        return listener_error(listener, "socket", options.bind_address, requested_port);
-#ifndef _WIN32
-    /* Rebind after our closed connections enter TIME_WAIT. Do not use
-     * SO_REUSEPORT: a second live server must still fail to bind. Winsock's
-     * SO_REUSEADDR has different exclusivity semantics, so leave it unchanged. */
-    int reuse_address = 1;
-    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse_address, sizeof(reuse_address)))
-        return listener_error(listener, "setsockopt(SO_REUSEADDR)", options.bind_address,
-                              requested_port);
-#endif
-    if (nonblock(listener))
-        return listener_error(listener, "nonblock", options.bind_address, requested_port);
-    if (bind(listener, (struct sockaddr *)&addr, sizeof(addr)))
-        return listener_error(listener, "bind", options.bind_address, requested_port);
-    if (listen(listener, SLOTS))
-        return listener_error(listener, "listen", options.bind_address, requested_port);
-#ifdef _WIN32
-    int addrlen = sizeof(addr);
-#else
-    socklen_t addrlen = sizeof(addr);
-#endif
-    if (getsockname(listener, (struct sockaddr *)&addr, &addrlen))
-        return listener_error(listener, "getsockname", options.bind_address, requested_port);
-    service_port = (unsigned)ntohs(addr.sin_port);
-    printf("LISTEN %s %u\n", options.bind_address, service_port);
-    fflush(stdout);
     if (ssh_server) {
         printf("SSH LISTEN %s %u\n", ssh_config.bind, ssh_config.port);
         fflush(stdout);
     }
-    int result = run_event_loop(listener, ssh_server, &ui_config);
-    for (int i = 0; i < SLOTS; i++)
-        drop(&connections[i]);
-    free(connections);
-#ifndef _WIN32
-    for (int i = 0; i < 25 && (zhost_pending() || doors_pending()); i++) {
-        zhost_reap(now_ms());
-        doors_reap();
-        struct timespec pause = {0, 100000000};
-        nanosleep(&pause, NULL);
-    }
-#endif
-    ln_ssh_server_free(ssh_server);
-    close_socket(listener);
-    userlog_close();
-    board_stop();
-    vault_bridge_close();
-    chat_log_close();
-#ifdef _WIN32
-    WSACleanup();
-#endif
+    result = run_event_loop(listener, ssh_server, &ui_config);
+    stop_services(listener, ssh_server);
     return result || log_failed;
 }
