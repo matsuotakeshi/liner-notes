@@ -369,11 +369,14 @@ static int board_manage(Vault *v, const Principal *p, const char *name) {
             return 1;
     return 0;
 }
-static int entry_ok(VaultEntry *e) {
-    return e->id && e->id <= VAULT_ID_MAX && e->size <= VAULT_MAX_BYTES &&
-           text_ok(e->name, 100, 0) && strcmp(e->name, ".") && strcmp(e->name, "..") &&
-           !strpbrk(e->name, "/\\:") && text_ok(e->description, 240, 1) &&
-           text_ok(e->publisher, 79, 0);
+static int file_name_ok(const char *name) {
+    return text_ok(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
+           !strpbrk(name, "/\\:");
+}
+
+static int entry_ok(const VaultEntry *e) {
+    return e->id && e->id <= VAULT_ID_MAX && e->size <= VAULT_MAX_BYTES && file_name_ok(e->name) &&
+           text_ok(e->description, 240, 1) && text_ok(e->publisher, 79, 0);
 }
 static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
     memset(row, 0, ROW);
@@ -438,245 +441,344 @@ static void encode_event(unsigned char row[ROW], const VaultEvent *e) {
     memcpy(row + 24, e->actor, strlen(e->actor));
     memcpy(row + 104, e->after, strlen(e->after));
 }
-/* Both state and audit derive from the same durable record, avoiding a second
- * journal and a crash window between changing a file and recording its actor. */
+
+/** Count before borrowing the destination cell. File lookups can evict previous cells. */
+static unsigned active_by_subject(Vault *v, const char *subject) {
+    unsigned count = 0;
+    for (uint32_t i = 1; i <= v->last; i++) {
+        const FileState *file = vault_file(v, i);
+        if (file->state == VAULT_UPLOAD_ACTIVE && !strcmp(file->upload.publisher, subject)) {
+            count++;
+        }
+    }
+    return count;
+}
+
+/** Legacy D stores the original entry without its current category. */
+static int apply_entry_record(Vault *v, unsigned char row[ROW], VaultEvent *event) {
+    VaultEntry entry;
+    if (!decode(row, &entry)) {
+        return 0;
+    }
+    event->file = entry.id;
+    if (row[0] == 'D') {
+        FileState *file = vault_file(v, entry.id);
+        if (!file->entry.id || file->hidden) {
+            return 0;
+        }
+        strcpy(entry.category, file->entry.category);
+        if (memcmp(&entry, &file->entry, sizeof(entry))) {
+            return 0;
+        }
+        file->hidden = 1;
+        strcpy(event->actor, "unknown");
+        return 1;
+    }
+    if (entry.id <= v->last) {
+        return 0;
+    }
+    if (row[0] == 'R' || row[0] == 'r') {
+        if (v->active_uploads >= VAULT_UPLOADS ||
+            v->event_count + v->active_uploads + 2 > VAULT_ID_MAX ||
+            active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT) {
+            return 0;
+        }
+        FileState *file = vault_file(v, entry.id);
+        file->upload = entry;
+        file->state = VAULT_UPLOAD_ACTIVE;
+        v->active_uploads++;
+        event->action = 'R';
+    } else {
+        vault_file(v, entry.id)->entry = entry;
+        event->action = 'A';
+    }
+    v->last = entry.id;
+    event->at = entry.created;
+    strcpy(event->actor, entry.publisher);
+    return 1;
+}
+
+/** The same canonical layout is required on input and during journal replay. */
+static int parse_board_layout(const char *value, FileBoard *board) {
+    unsigned order, keep;
+    int used = 0;
+    char type[8], canonical[100];
+    if (sscanf(value, "%7s %u %u%n", type, &order, &keep, &used) != 3 || value[used] ||
+        (strcmp(type, "MENU") && strcmp(type, "BOARD")) || keep > 1000000) {
+        return 0;
+    }
+    snprintf(canonical, sizeof(canonical), "%s %u %u", type, order, keep);
+    if (strcmp(canonical, value)) {
+        return 0;
+    }
+    if (board) {
+        board->menu = !strcmp(type, "MENU");
+        board->order = order;
+        board->keep = keep;
+    }
+    return 1;
+}
+
+static int apply_board_policy(Vault *v, const char *policy) {
+    FileBoard board = {0};
+    int index;
+    if (!policy_parse(v, policy, &board, &index)) {
+        return 0;
+    }
+    if (index < 0) {
+        index = (int)v->board_count++;
+    }
+    FileBoard *current = &v->boards[index];
+    strcpy(board.display, current->display);
+    strcpy(board.info, current->info);
+    strcpy(board.sigop, current->sigop);
+    strcpy(board.password, current->password);
+    board.revision = current->revision;
+    board.menu = current->menu;
+    board.order = current->order;
+    board.keep = current->keep;
+    *current = board;
+    return 1;
+}
+
+/** A guide becomes visible only on k after matching the board, actor and byte count. */
+static int apply_guide(Vault *v, const VaultEvent *event) {
+    if (event->action == 'i') {
+        char *end;
+        unsigned long size = strtoul(event->after, &end, 10);
+        if (!*event->after || *end || size > 8192) {
+            return 0;
+        }
+        v->info_pending = event->file;
+        v->info_length = (unsigned)size;
+        v->info_body[0] = 0;
+        strcpy(v->info_actor, event->actor);
+        return 1;
+    }
+    if (event->file != v->info_pending || strcmp(v->info_actor, event->actor)) {
+        return 0;
+    }
+    size_t length = strlen(v->info_body);
+    size_t n = strlen(event->after);
+    if (event->action == 'k') {
+        if (n || length != v->info_length || !guide_ok(v->info_body)) {
+            return 0;
+        }
+        strcpy(v->boards[event->file - 1].info, v->info_body);
+        v->info_pending = 0;
+        return 1;
+    }
+    if (!n || length + n > v->info_length) {
+        return 0;
+    }
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)event->after[i];
+        if ((c < 32 && !strchr("\r\n\t", c)) || c == 127) {
+            return 0;
+        }
+    }
+    memcpy(v->info_body + length, event->after, n + 1);
+    return 1;
+}
+
+static int apply_board_event(Vault *v, const VaultEvent *event) {
+    FileBoard *board = &v->boards[event->file - 1];
+    const char *value = event->after;
+    switch (event->action) {
+    case 'n':
+        if (!text_ok(value, 80, 1)) {
+            return 0;
+        }
+        strcpy(board->display, value);
+        return 1;
+    case 'o':
+        if (!text_ok(value, 79, 1)) {
+            return 0;
+        }
+        strcpy(board->sigop, value);
+        return 1;
+    case 'p':
+        if (*value && (strlen(value) != 97 || value[32] != ' ')) {
+            return 0;
+        }
+        strcpy(board->password, value);
+        board->revision = *value ? event->sequence : 0;
+        return 1;
+    case 'v':
+        return parse_board_layout(value, board);
+    case 'i':
+    case 'j':
+    case 'k':
+        return apply_guide(v, event);
+    default:
+        return 0;
+    }
+}
+
+/** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
+static int decode_event(const unsigned char row[ROW], VaultEvent *event, uint32_t limit) {
+    unsigned char sum[32], canonical[ROW];
+    uint32_t actor = get32(row + 16), value = get32(row + 20);
+    if (actor > 79 || value > limit || value >= sizeof(event->after) || !digest(row, 608, sum) ||
+        memcmp(sum, row + 608, 32)) {
+        return 0;
+    }
+    event->file = get32(row + 4);
+    event->at = ((uint64_t)get32(row + 12) << 32) | get32(row + 8);
+    memcpy(event->actor, row + 24, actor);
+    memcpy(event->after, row + 104, value);
+    if (!text_ok(event->actor, 79, 0)) {
+        return 0;
+    }
+    encode_event(canonical, event);
+    return !memcmp(canonical, row, 608);
+}
+
+static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event) {
+    if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {
+        return 0;
+    }
+    if (event->action == 'P') {
+        if (strcmp(event->actor, file->upload.publisher)) {
+            return 0;
+        }
+        file->entry = file->upload;
+        file->entry.created = event->at;
+        file->state = VAULT_UPLOAD_COMMITTED;
+    } else {
+        file->state = VAULT_UPLOAD_CANCELLED;
+    }
+    v->active_uploads--;
+    return 1;
+}
+
+static int apply_entry_change(FileState *file, VaultEvent *event) {
+    VaultEntry *entry = &file->entry;
+    const char *value = event->after;
+    if (!entry->id || file->deleted) {
+        return 0;
+    }
+    switch (event->action) {
+    case 'F':
+        if (*value) {
+            return 0;
+        }
+        file->deleted = file->hidden = 1;
+        return 1;
+    case 'S':
+        if (!file->hidden || *value) {
+            return 0;
+        }
+        file->hidden = 0;
+        return 1;
+    case 'O':
+        strcpy(event->before, entry->publisher);
+        strcpy(entry->publisher, value);
+        return 1;
+    case 'N':
+        strcpy(event->before, entry->name);
+        strcpy(entry->name, value);
+        return 1;
+    case 'T':
+        if (strcmp(value, "0") && strcmp(value, "1")) {
+            return 0;
+        }
+        entry->ascii = *value == '1';
+        return 1;
+    case 'E':
+        if (!strcmp(entry->description, value)) {
+            return 0;
+        }
+        strcpy(event->before, entry->description);
+        strcpy(entry->description, value);
+        return 1;
+    case 'H':
+        if (file->hidden || *value) {
+            return 0;
+        }
+        file->hidden = 1;
+        return 1;
+    case 'C':
+        if (file->hidden || !strcmp(entry->category, value)) {
+            return 0;
+        }
+        strcpy(event->before, entry->category);
+        strcpy(entry->category, value);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int apply_file_event(Vault *v, unsigned char row[ROW], VaultEvent *event) {
+    uint32_t limit = VAULT_CATEGORY_BYTES;
+    switch (event->action) {
+    case 'E':
+        limit = 240;
+        break;
+    case 'O':
+        limit = 79;
+        break;
+    case 'N':
+        limit = 100;
+        break;
+    }
+    if (!decode_event(row, event, limit) || !event->file || event->file > v->last) {
+        return 0;
+    }
+    const char *value = event->after;
+    if (!(event->action == 'E'   ? text_ok(value, 240, 1)
+          : event->action == 'O' ? text_ok(value, 79, 0)
+          : event->action == 'N' ? file_name_ok(value)
+                                 : category_ok(value))) {
+        return 0;
+    }
+    FileState *file = vault_file(v, event->file);
+    if (event->action == 'Q') {
+        if ((!file->entry.id && !file->upload.id) || !*value ||
+            strlen(value) >= sizeof(file->protocol)) {
+            return 0;
+        }
+        strcpy(event->before, file->protocol);
+        strcpy(file->protocol, value);
+        return 1;
+    }
+    if (event->action == 'P' || event->action == 'X') {
+        return apply_upload_event(v, file, event);
+    }
+    return apply_entry_change(file, event);
+}
+
+/** Both state and audit derive from the same durable record. Reject unknown tags
+ * before using them as selectors, including the NUL terminator of a tag list.
+ */
 static int apply_record(Vault *v, unsigned char row[ROW]) {
-    if (0 || v->event_count >= VAULT_ID_MAX || (v->info_pending && row[0] != 'j' && row[0] != 'k'))
+    unsigned char tag = row[0];
+    if (!tag || v->event_count >= VAULT_ID_MAX || (v->info_pending && tag != 'j' && tag != 'k')) {
         return 0;
+    }
     VaultEvent event = {0};
-    event.action = (char)row[0];
+    event.action = (char)tag;
     event.sequence = v->event_count + 1;
-    if (row[0] == 'A' || row[0] == 'D' || row[0] == 'R' || row[0] == 'a' || row[0] == 'r') {
-        VaultEntry e;
-        if (!decode(row, &e) || 0)
-            return 0;
-        event.file = e.id;
-        if (row[0] == 'a')
-            event.action = 'A';
-        if (row[0] == 'r')
-            event.action = 'R';
-        if (row[0] == 'A' || row[0] == 'R' || row[0] == 'a' || row[0] == 'r') {
-            if (e.id <= v->last)
-                return 0;
-            if (row[0] == 'R' || row[0] == 'r') {
-                if (v->active_uploads >= VAULT_UPLOADS ||
-                    v->event_count + v->active_uploads + 2 > VAULT_ID_MAX)
-                    return 0;
-                unsigned own = 0;
-                for (uint32_t i = 1; i <= v->last; i++)
-                    if ((*vault_file(v, i)).state == VAULT_UPLOAD_ACTIVE &&
-                        !strcmp((*vault_file(v, i)).upload.publisher, e.publisher))
-                        own++;
-                if (own >= VAULT_UPLOADS_PER_SUBJECT)
-                    return 0;
-                (*vault_file(v, e.id)).upload = e;
-                (*vault_file(v, e.id)).state = VAULT_UPLOAD_ACTIVE;
-                v->active_uploads++;
-            } else
-                (*vault_file(v, e.id)).entry = e;
-            v->last = e.id;
-            event.at = e.created;
-            strcpy(event.actor, e.publisher);
-        } else {
-            if (!(*vault_file(v, e.id)).entry.id || (*vault_file(v, e.id)).hidden)
-                return 0;
-            strcpy(e.category, (*vault_file(v, e.id)).entry.category);
-            if (memcmp(&e, &(*vault_file(v, e.id)).entry, sizeof(e)))
-                return 0;
-            (*vault_file(v, e.id)).hidden = 1;
-            strcpy(event.actor, "unknown");
-        }
-    } else if (row[0] == 'B') {
-        unsigned char sum[32], canonical[ROW];
-        uint32_t a = get32(row + 16), n = get32(row + 20);
-        if (get32(row + 4) || a > 79 || n > 240 || !digest(row, 608, sum) ||
-            memcmp(sum, row + 608, 32))
-            return 0;
-        event.at = ((uint64_t)get32(row + 12) << 32) | get32(row + 8);
-        memcpy(event.actor, row + 24, a);
-        memcpy(event.after, row + 104, n);
-        if (!text_ok(event.actor, 79, 0))
-            return 0;
-        encode_event(canonical, &event);
-        if (memcmp(canonical, row, 608))
-            return 0;
-        FileBoard b = {0};
-        int index;
-        if (!policy_parse(v, event.after, &b, &index))
-            return 0;
-        if (index < 0)
-            index = (int)v->board_count++;
-        strcpy(b.display, v->boards[index].display);
-        strcpy(b.info, v->boards[index].info);
-        strcpy(b.sigop, v->boards[index].sigop);
-        strcpy(b.password, v->boards[index].password);
-        b.revision = v->boards[index].revision;
-        b.menu = v->boards[index].menu;
-        b.order = v->boards[index].order;
-        b.keep = v->boards[index].keep;
-        v->boards[index] = b;
-    } else if (strchr("noijkpv", row[0]) && row[0]) {
-        unsigned char sum[32], canonical[ROW];
-        uint32_t a = get32(row + 16), n = get32(row + 20), id = get32(row + 4);
-        if (!id || id > v->board_count || a > 79 || n > 240 || !digest(row, 608, sum) ||
-            memcmp(sum, row + 608, 32))
-            return 0;
-        event.file = id;
-        event.at = ((uint64_t)get32(row + 12) << 32) | get32(row + 8);
-        memcpy(event.actor, row + 24, a);
-        memcpy(event.after, row + 104, n);
-        if (!text_ok(event.actor, 79, 0))
-            return 0;
-        encode_event(canonical, &event);
-        if (memcmp(canonical, row, 608))
-            return 0;
-        FileBoard *b = &v->boards[id - 1];
-        if (row[0] == 'n') {
-            if (!text_ok(event.after, 80, 1))
-                return 0;
-            strcpy(b->display, event.after);
-        } else if (row[0] == 'o') {
-            if (!text_ok(event.after, 79, 1))
-                return 0;
-            strcpy(b->sigop, event.after);
-        } else if (row[0] == 'p') {
-            if (*event.after && (strlen(event.after) != 97 || event.after[32] != ' '))
-                return 0;
-            strcpy(b->password, event.after);
-            b->revision = *event.after ? v->event_count + 1 : 0;
-        } else if (row[0] == 'v') {
-            char type[8], canonical[100];
-            unsigned order, keep;
-            int n = 0;
-            if (sscanf(event.after, "%7s %u %u%n", type, &order, &keep, &n) != 3 ||
-                event.after[n] || (strcmp(type, "MENU") && strcmp(type, "BOARD")) || keep > 1000000)
-                return 0;
-            snprintf(canonical, sizeof(canonical), "%s %u %u", type, order, keep);
-            if (strcmp(canonical, event.after))
-                return 0;
-            b->menu = !strcmp(type, "MENU");
-            b->order = order;
-            b->keep = keep;
-        } else if (row[0] == 'i') {
-            char *end;
-            unsigned long size = strtoul(event.after, &end, 10);
-            if (!*event.after || *end || size > 8192)
-                return 0;
-            v->info_pending = id;
-            v->info_length = (unsigned)size;
-            v->info_body[0] = 0;
-            strcpy(v->info_actor, event.actor);
-        } else {
-            if (id != v->info_pending || strcmp(v->info_actor, event.actor))
-                return 0;
-            size_t length = strlen(v->info_body);
-            if (row[0] == 'j') {
-                if (!n || length + n > v->info_length)
-                    return 0;
-                for (unsigned i = 0; i < n; i++)
-                    if (((unsigned char)event.after[i] < 32 && !strchr("\r\n\t", event.after[i])) ||
-                        (unsigned char)event.after[i] == 127)
-                        return 0;
-                memcpy(v->info_body + length, event.after, n + 1);
-            } else {
-                if (n || length != v->info_length || !guide_ok(v->info_body))
-                    return 0;
-                strcpy(b->info, v->info_body);
-                v->info_pending = 0;
-            }
-        }
-    } else if (row[0] == 'C' || row[0] == 'H' || row[0] == 'P' || row[0] == 'X' || row[0] == 'E' ||
-               row[0] == 'S' || row[0] == 'F' || row[0] == 'O' || row[0] == 'T' || row[0] == 'N' ||
-               row[0] == 'Q') {
-        unsigned char hash[32], canonical[ROW];
-        uint32_t a = get32(row + 16), c = get32(row + 20);
-        if (a > 79 ||
-            c > (row[0] == 'E'   ? 240u
-                 : row[0] == 'O' ? 79u
-                 : row[0] == 'N' ? 100u
-                                 : VAULT_CATEGORY_BYTES) ||
-            !digest(row, 608, hash) || memcmp(hash, row + 608, 32))
-            return 0;
-        event.file = get32(row + 4);
-        event.at = ((uint64_t)get32(row + 12) << 32) | get32(row + 8);
-        memcpy(event.actor, row + 24, a);
-        memcpy(event.after, row + 104, c);
-        if (!event.file || event.file > v->last || !text_ok(event.actor, 79, 0) ||
-            !(row[0] == 'E'   ? text_ok(event.after, 240, 1)
-              : row[0] == 'O' ? text_ok(event.after, 79, 0)
-              : row[0] == 'N' ? (text_ok(event.after, 100, 0) && !strpbrk(event.after, "/\\:") &&
-                                 strcmp(event.after, ".") && strcmp(event.after, ".."))
-                              : category_ok(event.after)))
-            return 0;
-        encode_event(canonical, &event);
-        if (memcmp(canonical, row, 608))
-            return 0;
-        VaultEntry *e = &(*vault_file(v, event.file)).entry;
-        if (row[0] == 'Q') {
-            FileState *f = vault_file(v, event.file);
-            if ((!f->entry.id && !f->upload.id) || !*event.after ||
-                strlen(event.after) >= sizeof(f->protocol))
-                return 0;
-            strcpy(event.before, f->protocol);
-            strcpy(f->protocol, event.after);
-        } else if (row[0] == 'P' || row[0] == 'X') {
-            if ((*vault_file(v, event.file)).state != VAULT_UPLOAD_ACTIVE || *event.after)
-                return 0;
-            if (row[0] == 'P') {
-                if (strcmp(event.actor, (*vault_file(v, event.file)).upload.publisher))
-                    return 0;
-                *e = (*vault_file(v, event.file)).upload;
-                e->created = event.at;
-                (*vault_file(v, event.file)).state = VAULT_UPLOAD_COMMITTED;
-            } else
-                (*vault_file(v, event.file)).state = VAULT_UPLOAD_CANCELLED;
-            v->active_uploads--;
-        } else {
-            if (!e->id)
-                return 0;
-            if (row[0] == 'F') {
-                if (*event.after || (*vault_file(v, event.file)).deleted)
-                    return 0;
-                (*vault_file(v, event.file)).deleted = (*vault_file(v, event.file)).hidden = 1;
-            } else if ((*vault_file(v, event.file)).deleted)
-                return 0;
-            else if (row[0] == 'S') {
-                if (!(*vault_file(v, event.file)).hidden || *event.after)
-                    return 0;
-                (*vault_file(v, event.file)).hidden = 0;
-            } else if (row[0] == 'O') {
-                strcpy(event.before, e->publisher);
-                strcpy(e->publisher, event.after);
-            } else if (row[0] == 'N') {
-                strcpy(event.before, e->name);
-                strcpy(e->name, event.after);
-            } else if (row[0] == 'T') {
-                if (strcmp(event.after, "0") && strcmp(event.after, "1"))
-                    return 0;
-                e->ascii = *event.after == '1';
-            } else if (row[0] == 'E') {
-                if (!strcmp(e->description, event.after))
-                    return 0;
-                strcpy(event.before, e->description);
-                strcpy(e->description, event.after);
-            } else if ((*vault_file(v, event.file)).hidden)
-                return 0;
-            else if (row[0] == 'H') {
-                if (*event.after)
-                    return 0;
-                (*vault_file(v, event.file)).hidden = 1;
-            } else {
-                if (!strcmp(e->category, event.after))
-                    return 0;
-                strcpy(event.before, e->category);
-                strcpy(e->category, event.after);
-            }
-        }
-    } else
+    int ok;
+    if (strchr("ADRar", tag)) {
+        ok = apply_entry_record(v, row, &event);
+    } else if (tag == 'B') {
+        ok =
+            !get32(row + 4) && decode_event(row, &event, 240) && apply_board_policy(v, event.after);
+    } else if (strchr("noijkpv", tag)) {
+        uint32_t id = get32(row + 4);
+        ok = id && id <= v->board_count && decode_event(row, &event, 240) &&
+             apply_board_event(v, &event);
+    } else if (strchr("CHPXESFOTNQ", tag)) {
+        ok = apply_file_event(v, row, &event);
+    } else {
         return 0;
-    if (v->event_count + 1 + v->active_uploads > VAULT_ID_MAX)
+    }
+    if (!ok || v->event_count + 1 + v->active_uploads > VAULT_ID_MAX) {
         return 0;
-    (*vault_event(v, v->event_count++)) = event;
+    }
+    *vault_event(v, v->event_count++) = event;
     return 1;
 }
 /* Reload only committed additions under the same cross-process lock used by
@@ -868,10 +970,6 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[ROW]) {
         reserved++;
     if ((uint64_t)v->event_count + 1 + reserved > v->event_limit)
         return VAULT_LIMIT;
-    if (0)
-        return VAULT_STORAGE;
-    if (strchr("AaRr", row[0]) && 0)
-        return VAULT_STORAGE;
     if (!digest(row, 608, row + 608) || SEEK(fd, 0, SEEK_END) < 0 || !io_all(fd, row, ROW, 1) ||
         SYNC(fd) || !apply_record(v, row)) {
         v->broken = 1;
@@ -1576,11 +1674,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
         CLOSE(fd);
         return VAULT_DENIED;
     }
-    unsigned own = 0;
-    for (uint32_t i = 1; i <= v->last; i++)
-        if ((*vault_file(v, i)).state == VAULT_UPLOAD_ACTIVE &&
-            !strcmp((*vault_file(v, i)).upload.publisher, p->subject))
-            own++;
+    unsigned own = active_by_subject(v, p->subject);
     if (v->active_uploads >= VAULT_UPLOADS || own >= VAULT_UPLOADS_PER_SUBJECT ||
         (uint64_t)v->event_count + v->active_uploads + 2 > v->event_limit)
         r = VAULT_LIMIT;
@@ -1906,9 +2000,9 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, char
                                  const char *value) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX || !text_ok(value, kind == 'N' ? 100 : 79, 0) ||
-        (kind == 'N' && (strpbrk(value, "/\\:") || !strcmp(value, ".") || !strcmp(value, ".."))))
+    if (!id || id > VAULT_ID_MAX || !(kind == 'N' ? file_name_ok(value) : text_ok(value, 79, 0))) {
         return VAULT_INVALID;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
@@ -1963,16 +2057,8 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
         return VAULT_DENIED;
     if (!board_path(name) || !strchr("noipv", kind) || !kind)
         return VAULT_INVALID;
-    if (kind == 'v') {
-        unsigned order, keep;
-        int used = 0;
-        char type[8], canonical[100];
-        if (sscanf(value, "%7s %u %u%n", type, &order, &keep, &used) != 3 || value[used] ||
-            (strcmp(type, "MENU") && strcmp(type, "BOARD")) || keep > 1000000)
-            return VAULT_INVALID;
-        snprintf(canonical, sizeof(canonical), "%s %u %u", type, order, keep);
-        if (strcmp(canonical, value))
-            return VAULT_INVALID;
+    if (kind == 'v' && !parse_board_layout(value, NULL)) {
+        return VAULT_INVALID;
     }
     size_t n = strlen(value);
     if (n > (kind == 'i'   ? 8192u
