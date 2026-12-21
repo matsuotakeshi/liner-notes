@@ -235,10 +235,34 @@ static void board_pages(Vault *v, const Principal *manager, const Principal *rea
     assert(vault_board_get(v, manager, "missing", &detail) == VAULT_NOT_FOUND);
     Principal admin = *manager;
     admin.capabilities |= CAP_VAULT_UPLOAD;
+    assert(vault_board_check(v, &admin, "folder1") == VAULT_OK);
+    assert(vault_board_check(v, &admin, "Docs/sub") == VAULT_DENIED);
+    assert(vault_board_check(v, &admin, "missing") == VAULT_DENIED);
     assert(vault_boards(v, &admin, 0, page, &count, &next) == VAULT_OK);
     assert(count == 8 && next == 9 && !strcmp(page[3].name, "folder1") && page[3].can_upload);
     assert(vault_boards(v, &admin, next, page, &count, &next) == VAULT_OK);
     assert(count == 5 && !next && !strcmp(page[4].name, "Docs/sub") && !page[4].can_upload);
+}
+
+/* Docs/sub was registered third but its menu order puts it last, at position 13. */
+static void board_page_grants(Vault *v, const Principal *manager, const Principal *reader) {
+    Principal member = *reader;
+    uint32_t id, revision, next;
+    VaultBoard page[8], detail;
+    size_t count;
+    assert(vault_password(v, manager, "Docs/sub", "sample entry") == VAULT_OK);
+    assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_OK);
+    assert(id == 3 && revision);
+    member.vault_grants[13] = revision;
+    assert(vault_boards(v, &member, 10, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next && !strcmp(page[2].name, "folder9"));
+    assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_DENIED);
+    member.vault_grants[13] = 0;
+    member.vault_grants[id] = revision;
+    assert(vault_boards(v, &member, 10, page, &count, &next) == VAULT_OK);
+    assert(count == 4 && !next && !strcmp(page[3].name, "Docs/sub"));
+    assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_OK && detail.locked);
+    assert(vault_password(v, manager, "Docs/sub", "") == VAULT_OK);
 }
 
 static void category_pages(const char *root, const char *source, const Principal *manager,
@@ -257,6 +281,7 @@ static void category_pages(const char *root, const char *source, const Principal
         }
     }
     board_pages(v, manager, reader);
+    board_page_grants(v, manager, reader);
     VaultCategory page[8];
     size_t count;
     uint32_t next;
