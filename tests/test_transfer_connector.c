@@ -43,12 +43,9 @@ static void rejected_transfers(const Principal *actor) {
         VaultResult status;
         const char *line;
     } cases[] = {
-        {VAULT_DENIED, "ERR vault denied\r\n"},
-        {VAULT_NOT_FOUND, "ERR no file\r\n"},
-        {VAULT_INVALID, "ERR vault syntax\r\n"},
-        {VAULT_BUSY, "ERR vault busy\r\n"},
-        {VAULT_STORAGE, "ERR vault storage\r\n"},
-        {VAULT_LIMIT, "ERR vault limit\r\n"},
+        {VAULT_DENIED, "ERR vault denied\r\n"},    {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},   {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},  {VAULT_LIMIT, "ERR vault limit\r\n"},
         {(VaultResult)99, "ERR vault syntax\r\n"},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
