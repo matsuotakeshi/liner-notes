@@ -518,28 +518,18 @@ static void password_line(Session *s, char *line) {
                : ui->input == BIG_MODEL_NEW_PASSWORD ? 'p'
                                                      : 'c';
     size_t length = strlen(line);
-    PasswordAction action =
-        password_flow_action(mode, 1, !strcmp(line, "/CANCEL"), length,
-                             !strcmp(line, ui->old_password), !strcmp(line, ui->new_password));
+    const MmmPasswordStep step = {.mode = mode,
+                                  .cancel = !strcmp(line, "/CANCEL"),
+                                  .job = JOB_BIG_MODEL_PASSWORD,
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
+    PasswordAction action = mmm_password_step(s, &ui->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
-        memcpy(ui->old_password, line, length + 1);
         ui->input = BIG_MODEL_NEW_PASSWORD;
     } else if (action == PASSWORD_STORE_NEW) {
-        memcpy(ui->new_password, line, length + 1);
         ui->input = BIG_MODEL_CONFIRM_PASSWORD;
     } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, ui->old_password);
-                strcpy(q->new_password, ui->new_password);
-                mmm_submit(s, q, JOB_BIG_MODEL_PASSWORD);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGE_FAILED, NULL);
         ui->input = BIG_MODEL_READY;
-        OPENSSL_cleanse(ui->old_password, sizeof(ui->old_password));
-        OPENSSL_cleanse(ui->new_password, sizeof(ui->new_password));
+        OPENSSL_cleanse(&ui->change, sizeof(ui->change));
     }
     OPENSSL_cleanse(line, length);
 }

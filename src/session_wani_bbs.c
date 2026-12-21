@@ -593,31 +593,21 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
 static void password_input(Session *s, char *line) {
     WaniUi *u = wani(s);
     const int mode = u->password_step == 1 ? 'o' : u->password_step == 2 ? 'p' : 'c';
-    size_t size = strlen(line);
-    PasswordAction action =
-        password_flow_action(mode, 1, !strcmp(line, "/CANCEL"), size,
-                             !strcmp(line, u->old_password), !strcmp(line, u->new_password));
+    size_t length = strlen(line);
+    const MmmPasswordStep step = {.mode = mode,
+                                  .cancel = !strcmp(line, "/CANCEL"),
+                                  .job = JOB_WANI_PASSWORD,
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
+    PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
-        strcpy(u->old_password, line);
         u->password_step = 2;
     } else if (action == PASSWORD_STORE_NEW) {
-        strcpy(u->new_password, line);
         u->password_step = 3;
     } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, u->old_password);
-                strcpy(q->new_password, u->new_password);
-                mmm_submit(s, q, JOB_WANI_PASSWORD);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGE_FAILED, NULL);
-        OPENSSL_cleanse(u->old_password, sizeof(u->old_password));
-        OPENSSL_cleanse(u->new_password, sizeof(u->new_password));
+        OPENSSL_cleanse(&u->change, sizeof(u->change));
         u->password_step = 0;
     }
-    OPENSSL_cleanse(line, size);
+    OPENSSL_cleanse(line, length);
 }
 
 static int insert_personal(EditorDocument *d, const char *personal, int quote) {

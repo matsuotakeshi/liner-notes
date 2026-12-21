@@ -18,7 +18,7 @@ typedef struct {
     uint32_t scan[MMM_SCAN_MAX];
     unsigned scan_count, scan_at;
     char author[33], reply_title[81], query[81];
-    char old_password[129], new_password[129];
+    MmmPasswordChange change;
 } WaniUi;
 
 static inline int wani_active(const Session *s) {

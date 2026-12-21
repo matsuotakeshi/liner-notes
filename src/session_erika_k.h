@@ -43,7 +43,7 @@ typedef struct {
     char body[CONTENT_BODY + 3];
     unsigned scan_at, scan_count;
     uint32_t scan_boards[MMM_SCAN_MAX], scan_catalog_next, scan_index_next;
-    char old_password[129], new_password[129];
+    MmmPasswordChange change;
     ChatPresence connections;
     unsigned long peer;
     uint64_t peer_generation;

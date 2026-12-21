@@ -27,7 +27,8 @@ typedef struct {
     uint32_t reading_board, cursor, title_next, board_next, scan_page_next;
     uint32_t mail_id, target_id, log_next;
     uint32_t seen_article, seen_board; /* Last body awaiting transport drain. */
-    char password, old_password[129], new_password[129];
+    char password;
+    MmmPasswordChange change;
     int restore, quiet, ansi, title_list, mail_sent, sysop_mail, reading, all_pending;
     char article_page[CONTENT_BODY + 3];
     size_t page_offset;

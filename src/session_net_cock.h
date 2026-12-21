@@ -34,7 +34,7 @@ typedef struct {
     int back_action, direction;
     uint32_t transfer_file, pending_history, topic_next, subscription_board;
     ConferenceAction topic_mode;
-    char old_password[129], new_password[129];
+    MmmPasswordChange change;
     char upload_description[241];
     ChatPresenceRow peers[CONNECTION_MAX];
     unsigned peer_count;

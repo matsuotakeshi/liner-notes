@@ -526,31 +526,21 @@ int wwiv_secret(const Session *s) {
 
 void wwiv_password(Session *s, char *line) {
     WwivUi *u = wwiv_state(s);
-    size_t n = strlen(line);
-    PasswordAction action =
-        password_flow_action(u->password, 1, !strcmp(line, "/CANCEL"), n,
-                             !strcmp(line, u->old_password), !strcmp(line, u->new_password));
+    size_t length = strlen(line);
+    const MmmPasswordStep step = {.mode = u->password,
+                                  .cancel = !strcmp(line, "/CANCEL"),
+                                  .job = JOB_WWIV_ACTIVITY,
+                                  .failure = DISPLAY_DIALOG_INVALID_ARGUMENT};
+    PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
-        memcpy(u->old_password, line, n + 1);
         u->password = 'p';
     } else if (action == PASSWORD_STORE_NEW) {
-        memcpy(u->new_password, line, n + 1);
         u->password = 'c';
     } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, u->old_password);
-                strcpy(q->new_password, u->new_password);
-                mmm_submit(s, q, JOB_WWIV_ACTIVITY);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            mmm_bad_service_command(s);
         u->password = 0;
-        OPENSSL_cleanse(u->old_password, sizeof(u->old_password));
-        OPENSSL_cleanse(u->new_password, sizeof(u->new_password));
+        OPENSSL_cleanse(&u->change, sizeof(u->change));
     }
-    OPENSSL_cleanse(line, n);
+    OPENSSL_cleanse(line, length);
 }
 
 static int board_command(Session *s, WwivCommand c) {

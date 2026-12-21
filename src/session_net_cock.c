@@ -629,31 +629,21 @@ int net_cock_editor(Session *s, char *text) {
 static void password(Session *s, char *line) {
     NetCockUi *u = nc(s);
     char mode = u->input == NC_PASSWORD_OLD ? 'o' : u->input == NC_PASSWORD_NEW ? 'p' : 'c';
-    size_t n = strlen(line);
-    PasswordAction action =
-        password_flow_action(mode, 1, same(line, "/CANCEL"), n, !strcmp(line, u->old_password),
-                             !strcmp(line, u->new_password));
+    size_t length = strlen(line);
+    const MmmPasswordStep step = {.mode = mode,
+                                  .cancel = same(line, "/CANCEL"),
+                                  .job = JOB_NET_OPERATION,
+                                  .failure = DISPLAY_AUTH_PASSWORD_CHANGE_FAILED};
+    PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
-        memcpy(u->old_password, line, n + 1);
         u->input = NC_PASSWORD_NEW;
     } else if (action == PASSWORD_STORE_NEW) {
-        memcpy(u->new_password, line, n + 1);
         u->input = NC_PASSWORD_CONFIRM;
     } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, u->old_password);
-                strcpy(q->new_password, u->new_password);
-                mmm_submit(s, q, JOB_NET_OPERATION);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            session_display_menu_or_notice(s, DISPLAY_AUTH_PASSWORD_CHANGE_FAILED, NULL);
         u->input = NC_IDLE;
-        OPENSSL_cleanse(u->old_password, sizeof(u->old_password));
-        OPENSSL_cleanse(u->new_password, sizeof(u->new_password));
+        OPENSSL_cleanse(&u->change, sizeof(u->change));
     }
-    OPENSSL_cleanse(line, n);
+    OPENSSL_cleanse(line, length);
 }
 
 static void move_pointer(Session *s, char *arg) {

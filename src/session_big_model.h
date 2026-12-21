@@ -25,7 +25,7 @@ typedef struct {
     uint64_t since, until, override_since;
     uint32_t news_board, news_cursor;
     int override_date, unread, quiet, news_suspended;
-    char old_password[129], new_password[129];
+    MmmPasswordChange change;
     char query[81];
     char *page_body;
     size_t page_offset;

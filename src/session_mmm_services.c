@@ -42,6 +42,29 @@ int mmm_ui_text_valid(const char *text, size_t limit) {
     return 1;
 }
 
+PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
+                                 MmmPasswordStep step) {
+    size_t length = strlen(line);
+    PasswordAction action = password_flow_action(
+        step.mode, 1, step.cancel, length, !strcmp(line, change->old_password),
+        !strcmp(line, change->new_password));
+    if (action == PASSWORD_STORE_OLD) {
+        memcpy(change->old_password, line, length + 1);
+    } else if (action == PASSWORD_STORE_NEW) {
+        memcpy(change->new_password, line, length + 1);
+    } else if (action == PASSWORD_CHANGE) {
+        OperationRequest *q = mmm_request(s, 'k');
+        if (q) {
+            strcpy(q->password, change->old_password);
+            strcpy(q->new_password, change->new_password);
+            mmm_submit(s, q, step.job);
+        }
+    } else if (action != PASSWORD_CANCEL) {
+        session_display_menu_or_notice(s, step.failure, NULL);
+    }
+    return action;
+}
+
 void mmm_bad_service_command(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_DIALOG_INVALID_ARGUMENT, NULL);
 }

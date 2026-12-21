@@ -2,6 +2,7 @@
 #define LINER_SESSION_MMM_INTERNAL_H
 #include "session_io.h"
 #include "session_display.h"
+#include "session_policy_core.h"
 #include "form_flow_core.h"
 #include "authentication_core.h"
 #include "batch_core.h"
@@ -142,6 +143,17 @@ typedef enum {
     JOB_ERIKA_ACTIVITY,
     JOB_ERIKA_SYSOP_MAIL
 } MmmJob;
+
+/** Only the active adapter owns these fields. Wipe both on every terminal step. */
+typedef struct {
+    char old_password[129], new_password[129];
+} MmmPasswordChange;
+
+typedef struct {
+    int mode, cancel;
+    MmmJob job;
+    DisplayScreen failure;
+} MmmPasswordStep;
 typedef enum {
     OPEN_BOARD_MENU,
     OPEN_INDEX,
@@ -249,6 +261,10 @@ void mmm_clear_composition(MmmUi *m);
 int mmm_restore_note_draft(MmmUi *m, const OperationResult *r);
 void mmm_pfile_receive(Session *s, const char *bytes);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
+/** Process one password-change line. The adapter owns prompt transitions and
+ * clears the input and temporary fields. Only the worker may change the account. */
+PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
+                                 MmmPasswordStep step);
 int mmm_ui_text_valid(const char *text, size_t limit);
 void mmm_bad_service_command(Session *s);
 void mmm_simple_operation(Session *s, char op, int action, uint32_t number, MmmJob job);

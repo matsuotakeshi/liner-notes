@@ -962,7 +962,7 @@ DISPLAY_SESSION_IDLE_WARNING	notices/idle-warning.txt	session_display.c	共通	�
 DISPLAY_ERIKA_INCOMING_TELEGRAM	notices/incoming-telegram.txt	session_display.c, session_erika_k.c	―	―	―	―	―	―	―	―	―	UI
 DISPLAY_OPERATION_CANCELLED	notices/input-cancelled.txt	session_display.c, session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_DIALOG_INVALID_APPLICATION_FIELD	notices/invalid-application-field.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_DIALOG_INVALID_ARGUMENT	notices/invalid-argument.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_DIALOG_INVALID_ARGUMENT	notices/invalid-argument.txt	session_mmm_services.c, session_wwiv.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_INVALID_BOARD	notices/invalid-board.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_BIG_READ_LAST	notices/last-visible-article.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_BIG_LIST_END	notices/list-end.txt	session_big_model.c	―	―	―	―	UI	―	―	―	―	―

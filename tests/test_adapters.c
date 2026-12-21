@@ -178,7 +178,7 @@ static void password_cancellation(void) {
     assert(w);
     s.ui_binding.state = w;
     w->password = 'o';
-    password_cancel(&s, wwiv_password, w->old_password, w->new_password);
+    password_cancel(&s, wwiv_password, w->change.old_password, w->change.new_password);
     assert(!w->password);
     s.ui_binding.state = NULL;
     free(w);
@@ -187,7 +187,7 @@ static void password_cancellation(void) {
     assert(e);
     s.ui_binding.state = e;
     e->prompt = ERIKA_PASS_OLD;
-    password_cancel(&s, erika_password, e->old_password, e->new_password);
+    password_cancel(&s, erika_password, e->change.old_password, e->change.new_password);
     assert(e->prompt == ERIKA_IDLE);
     s.ui_binding.state = NULL;
     free(e);

@@ -533,31 +533,21 @@ static int prompt_input(Session *s, ErikaCommand c, char *line) {
 void erika_password(Session *s, char *line) {
     ErikaUi *u = erika_state(s);
     int mode = u->prompt == ERIKA_PASS_OLD ? 'o' : u->prompt == ERIKA_PASS_NEW ? 'p' : 'c';
-    size_t size = strlen(line);
-    PasswordAction action =
-        password_flow_action(mode, 1, !strcmp(line, "/CANCEL"), size,
-                             !strcmp(line, u->old_password), !strcmp(line, u->new_password));
+    size_t length = strlen(line);
+    const MmmPasswordStep step = {.mode = mode,
+                                  .cancel = !strcmp(line, "/CANCEL"),
+                                  .job = JOB_ERIKA_ACTIVITY,
+                                  .failure = DISPLAY_DIALOG_PASSWORD_NOT_CHANGED};
+    PasswordAction action = mmm_password_step(s, &u->change, line, step);
     if (action == PASSWORD_STORE_OLD) {
-        memcpy(u->old_password, line, size + 1);
         u->prompt = ERIKA_PASS_NEW;
     } else if (action == PASSWORD_STORE_NEW) {
-        memcpy(u->new_password, line, size + 1);
         u->prompt = ERIKA_PASS_REPEAT;
     } else {
-        if (action == PASSWORD_CHANGE) {
-            OperationRequest *q = mmm_request(s, 'k');
-            if (q) {
-                strcpy(q->password, u->old_password);
-                strcpy(q->new_password, u->new_password);
-                mmm_submit(s, q, JOB_ERIKA_ACTIVITY);
-            }
-        } else if (action != PASSWORD_CANCEL)
-            session_display_menu_or_notice(s, DISPLAY_DIALOG_PASSWORD_NOT_CHANGED, NULL);
-        OPENSSL_cleanse(u->old_password, sizeof(u->old_password));
-        OPENSSL_cleanse(u->new_password, sizeof(u->new_password));
+        OPENSSL_cleanse(&u->change, sizeof(u->change));
         u->prompt = ERIKA_IDLE;
     }
-    OPENSSL_cleanse(line, size);
+    OPENSSL_cleanse(line, length);
 }
 
 static void sign_in_input(Session *s, ErikaCommand c, char *line) {
