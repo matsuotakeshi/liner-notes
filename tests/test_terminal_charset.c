@@ -22,8 +22,9 @@ static void binary_handoff(void) {
     Capture out = {0};
     assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
     const unsigned char negotiate[] = {255, 253, 0, 255, 251, 0};
-    for (size_t i = 0; i < sizeof(negotiate); i++)
+    for (size_t i = 0; i < sizeof(negotiate); i++) {
         assert(terminal_receive(&t, negotiate[i], 0) == 0);
+    }
     assert(terminal_binary_ready(&t));
     for (int i = 0; i < 2; i++) {
         assert(terminal_receive(&t, 'x', 0) == 0);
