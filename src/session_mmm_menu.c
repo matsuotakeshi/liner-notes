@@ -55,8 +55,9 @@ static PanelSection measure_section(const SessionPanelRow *rows, size_t availabl
         for (unsigned col = 0; col < 2; col++) {
             const char *key = rows[section.count].items[col].key;
             unsigned cells = key ? terminal_text_width(key) : 0;
-            if (cells > section.keys[col])
+            if (cells > section.keys[col]) {
                 section.keys[col] = cells;
+            }
         }
         section.count++;
     }
@@ -71,32 +72,37 @@ static void panel_entries(Session *s, const PanelSection *section, size_t i, cha
 }
 
 static int section_fits(Session *s, const PanelSection *section, unsigned left, unsigned right) {
-    if (!section->keys[0] || !section->keys[1])
+    if (!section->keys[0] || !section->keys[1]) {
         return 0;
+    }
     for (size_t i = 0; i < section->count; i++) {
         char entry[2][256];
         panel_entries(s, section, i, entry);
-        if (terminal_text_width(entry[0]) > left || terminal_text_width(entry[1]) > right)
+        if (terminal_text_width(entry[0]) > left || terminal_text_width(entry[1]) > right) {
             return 0;
+        }
     }
     return 1;
 }
 
 static void panel_single_entry(Session *s, const SessionMenuItem *item, unsigned key_width,
                                unsigned width) {
-    if (!item->key)
+    if (!item->key) {
         return;
+    }
     char entry[256];
     mmm_menu_entry(s, item, key_width, entry, sizeof(entry));
-    if (terminal_text_width(entry) > width)
+    if (terminal_text_width(entry) > width) {
         mmm_menu_entry(s, item, terminal_text_width(item->key), entry, sizeof(entry));
+    }
     const char *text = entry;
     while (*text) {
         size_t bytes = terminal_wrap_prefix(text, strlen(text), width);
         mmm_panel_row(s, text, bytes, width, NULL, width);
         text += bytes;
-        while (*text == ' ')
+        while (*text == ' ') {
             text++;
+        }
     }
 }
 
@@ -112,8 +118,9 @@ static void render_section(Session *s, const PanelSection *section, unsigned wid
     }
     /* A narrow section is read down its left column, then down its right. */
     for (unsigned col = 0; col < 2; col++) {
-        for (size_t i = 0; i < section->count; i++)
+        for (size_t i = 0; i < section->count; i++) {
             panel_single_entry(s, &section->rows[i].items[col], section->keys[col], width);
+        }
     }
 }
 
@@ -128,10 +135,12 @@ static void mmm_panel(Session *s, const char *title, const SessionPanelRow *rows
         PanelSection section = measure_section(rows + start, count - start);
         render_section(s, &section, width, size.columns >= 60);
         start += section.count;
-        while (start < count && panel_separator(&rows[start]))
+        while (start < count && panel_separator(&rows[start])) {
             start++;
-        if (start < count)
+        }
+        if (start < count) {
             mmm_panel_row(s, "", 0, width, NULL, width);
+        }
     }
     session_impl_queue_text(s, "+");
     mmm_padding(s, width + 2, '-');
