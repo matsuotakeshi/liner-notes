@@ -97,7 +97,7 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
     if (ok && writing) {
         for (int group = 1; ok && group <= maximum; group++) {
             unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
-            if (!(rget(a + at) & (1u << ((group - 1) % 32)))) {
+            if (!(record_get32(a + at) & (1u << ((group - 1) % 32)))) {
                 continue;
             }
             sqlite3_bind_int64(q, 1, s->id);
@@ -118,7 +118,7 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
                 break;
             }
             unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
-            rput(a + at, rget(a + at) | (1u << ((group - 1) % 32)));
+            record_put32(a + at, record_get32(a + at) | (1u << ((group - 1) % 32)));
         }
         if (rc != SQLITE_DONE) {
             ok = 0;
@@ -175,7 +175,7 @@ static int normal_insert(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
     if (kind == 3 && event == 'L') {
         memcpy(canonical + 12, attributes + 12, 4);
     } else if (kind == 3 && event == 'G') {
-        if (rget(attributes + 20) > 15) {
+        if (record_get32(attributes + 20) > 15) {
             return 0;
         }
         memcpy(canonical + 8, attributes + 8, 16);

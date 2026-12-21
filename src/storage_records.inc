@@ -1,6 +1,7 @@
 /* Schema 2: authoritative domain rows. Encoded record headers retain ancillary
  * event attributes; title/body/identity/credentials live only in named columns.
  * This adapter keeps the established validators and offline compaction format. */
+#include "record_bytes.h"
 #define ROW_MAX (262144 + 256)
 static int structured_requested, storage_version;
 static const char *row_tables[] = {"",
@@ -24,20 +25,11 @@ static const char *row_tables[] = {"",
 static const char *event_magics[] = {"LNPROF01", "LNBACC01", "LNDOWN01", "LNUSER01", "LNCHAT01",
                                      "LNACTV01", "LNBDP001", "LNCAT001", "LNSIG001", "LNBMOV01",
                                      "LNULOCK1", "RTMOD001", "RTEXTRA1"};
+/* The stored size includes the trailing four-byte checksum. */
 static uint32_t event_sum(const unsigned char *r, size_t n) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < n - 4; i++)
-        h = (h ^ r[i]) * 16777619u;
-    return h;
+    return record_fnv1a(r, n - 4);
 }
 
-static uint32_t rget(const unsigned char *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void rput(unsigned char *p, uint32_t n) {
-    for (unsigned i = 0; i < 4; i++)
-        p[i] = (unsigned char)(n >> (8 * i));
-}
 #include "storage_normalized.inc"
 #include "storage_vault.inc"
 static int row_schema(sqlite3 *db) {
@@ -125,14 +117,14 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
         return kind == 15 ? 32 : kind == 16 ? 512 : 4096;
     }
     if (kind == 1) {
-        unsigned body = rget(r + 12);
-        if (!(rget(r) & 0x80000000u)) {
+        unsigned body = record_get32(r + 12);
+        if (!(record_get32(r) & 0x80000000u)) {
             return body <= 1024 ? 1168 : 0;
         }
         return body <= 262144 ? 144 + body : 0;
     }
     if (kind == 2) {
-        unsigned body = rget(r + 32);
+        unsigned body = record_get32(r + 32);
         if (!r[0] || !strchr("swrdctvagux", r[0])) {
             return body <= 1024 ? 1152 : 0;
         }
@@ -140,7 +132,7 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
         return body <= 262144 && count <= 16 ? 128 + body + 4 * count : 0;
     }
     if (r[0] == 'D' || r[0] == 'd') {
-        unsigned body = rget(r + 24);
+        unsigned body = record_get32(r + 24);
         if (r[0] == 'D') {
             return body <= 1024 ? 1152 : 0;
         }
@@ -189,17 +181,16 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     memset(r, 0, bytes);
     r[0] = (unsigned char)event;
     r[1] = (unsigned char)flags;
-    rput(r + 4, (uint32_t)sqlite3_column_int64(q, 2));
-    rput(r + layout.target, (uint32_t)sqlite3_column_int64(q, 4));
-    rput(r + layout.actor, (uint32_t)sqlite3_column_int64(q, 3));
+    record_put32(r + 4, (uint32_t)sqlite3_column_int64(q, 2));
+    record_put32(r + layout.target, (uint32_t)sqlite3_column_int64(q, 4));
+    record_put32(r + layout.actor, (uint32_t)sqlite3_column_int64(q, 3));
     const uint64_t stamp = (uint64_t)sqlite3_column_int64(q, 5);
-    rput(r + layout.stamp, (uint32_t)stamp);
-    rput(r + layout.stamp + 4, (uint32_t)(stamp >> 32));
+    record_put64(r + layout.stamp, stamp);
     if (layout.context) {
-        rput(r + layout.context, (uint32_t)sqlite3_column_int64(q, 9));
+        record_put32(r + layout.context, (uint32_t)sqlite3_column_int64(q, 9));
     }
     if (layout.text) {
-        rput(r + layout.text - 4, (uint32_t)n);
+        record_put32(r + layout.text - 4, (uint32_t)n);
         if (n) {
             const void *text = sqlite3_column_blob(q, 6);
             if (!text) {
@@ -208,8 +199,8 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
             memcpy(r + layout.text, text, (size_t)n);
         }
     }
-    rput(r + bytes - 4, (uint32_t)sqlite3_column_int64(q, 7));
-    if (event_sum(r, bytes) != rget(r + bytes - 4) ||
+    record_put32(r + bytes - 4, (uint32_t)sqlite3_column_int64(q, 7));
+    if (event_sum(r, bytes) != record_get32(r + bytes - 4) ||
         (layout.text && memchr(r + layout.text, 0, (size_t)n))) {
         return 0;
     }
@@ -237,10 +228,10 @@ static int load_event_row(Store *s, sqlite3_int64 at) {
 
 static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
     const EventRowLayout layout = event_row_layout(s->kind);
-    const unsigned text_size = layout.text ? rget(r + layout.text - 4) : 0;
+    const unsigned text_size = layout.text ? record_get32(r + layout.text - 4) : 0;
     if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
         r[2] || r[3] || text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
-        event_sum(r, n) != rget(r + n - 4)) {
+        event_sum(r, n) != record_get32(r + n - 4)) {
         return 0;
     }
     if (layout.text) {
@@ -261,15 +252,15 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     sqlite3_bind_int64(q, 1, s->id);
     sqlite3_bind_int64(q, 2, offset);
     sqlite3_bind_int(q, 3, r[0]);
-    sqlite3_bind_int64(q, 4, rget(r + 4));
-    sqlite3_bind_int64(q, 5, rget(r + layout.actor));
-    sqlite3_bind_int64(q, 6, rget(r + layout.target));
-    uint64_t stamp = rget(r + layout.stamp) | ((uint64_t)rget(r + layout.stamp + 4) << 32);
+    sqlite3_bind_int64(q, 4, record_get32(r + 4));
+    sqlite3_bind_int64(q, 5, record_get32(r + layout.actor));
+    sqlite3_bind_int64(q, 6, record_get32(r + layout.target));
+    uint64_t stamp = record_get64(r + layout.stamp);
     sqlite3_bind_int64(q, 7, (sqlite3_int64)stamp);
     sqlite3_bind_text(q, 8, (const char *)r + layout.text, (int)text_size, SQLITE_STATIC);
-    sqlite3_bind_int64(q, 9, rget(r + n - 4));
+    sqlite3_bind_int64(q, 9, record_get32(r + n - 4));
     sqlite3_bind_int(q, 10, r[1]);
-    sqlite3_bind_int64(q, 11, layout.context ? rget(r + layout.context) : 0);
+    sqlite3_bind_int64(q, 11, layout.context ? record_get32(r + layout.context) : 0);
     int ok = sqlite3_step(q) == SQLITE_DONE;
     sqlite3_finalize(q);
     return ok;
@@ -338,7 +329,7 @@ static int read_mail_attachments(Store *s, sqlite3_int64 offset, unsigned char *
             file > 2147483647) {
             break;
         }
-        rput(ids + 4 * seen, (uint32_t)file);
+        record_put32(ids + 4 * seen, (uint32_t)file);
         seen++;
     }
     sqlite3_finalize(q);
@@ -363,8 +354,8 @@ static int read_record_attributes(Store *s, sqlite3_stmt *q, sqlite3_int64 offse
 }
 
 static void restore_text(unsigned char *sizes, unsigned char *title, const RecordColumns *fields) {
-    rput(sizes, (uint32_t)fields->title_bytes);
-    rput(sizes + 4, (uint32_t)fields->body_bytes);
+    record_put32(sizes, (uint32_t)fields->title_bytes);
+    record_put32(sizes + 4, (uint32_t)fields->body_bytes);
     if (fields->title_bytes) {
         memcpy(title, fields->title, fields->title_bytes);
     }
@@ -380,15 +371,14 @@ static int restore_article(unsigned char *r, size_t n, const RecordColumns *fiel
     const size_t base = n - 44;
     memcpy(r, fields->attributes, 16);
     memcpy(r + base - 4, fields->attributes + 16, 48);
-    rput(r, fields->id | (rget(r) & 0x80000000u));
-    rput(r + 4, fields->parent);
+    record_put32(r, fields->id | (record_get32(r) & 0x80000000u));
+    record_put32(r + 4, fields->parent);
     restore_text(r + 8, r + 16, fields);
-    rput(r + base - 4, (uint32_t)fields->created);
-    rput(r + base, (uint32_t)(fields->created >> 32));
+    record_put64(r + base - 4, fields->created);
     if (fields->login_bytes) {
         memcpy(r + base + 4, fields->login, fields->login_bytes);
     }
-    rput(r + base + 36, fields->recipient);
+    record_put32(r + base + 36, fields->recipient);
     return 1;
 }
 
@@ -414,13 +404,12 @@ static int restore_mail(Store *s, sqlite3_int64 offset, size_t n, const RecordCo
         memcpy(tail, fields->attributes + 44, 4 + 4 * count);
     }
     memcpy(r, fields->attributes, 44);
-    rput(r + 8, fields->id);
-    rput(r + 12, fields->actor);
-    rput(r + 16, fields->sender);
-    rput(r + 20, fields->recipient);
-    rput(r + 24, fields->parent);
-    rput(r + 36, (uint32_t)fields->created);
-    rput(r + 40, (uint32_t)(fields->created >> 32));
+    record_put32(r + 8, fields->id);
+    record_put32(r + 12, fields->actor);
+    record_put32(r + 16, fields->sender);
+    record_put32(r + 20, fields->recipient);
+    record_put32(r + 24, fields->parent);
+    record_put64(r + 36, fields->created);
     restore_text(r + 28, r + 44, fields);
     return 1;
 }
@@ -441,7 +430,7 @@ static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q,
         }
         memcpy(r, fields->attributes, 128);
     }
-    rput(r + 4, fields->id);
+    record_put32(r + 4, fields->id);
     if ((r[0] == 'A' || r[0] == 'J') && fields->login_bytes) {
         memcpy(r + 8, fields->login, fields->login_bytes);
     }
@@ -504,7 +493,7 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
         ok = restore_member(r, n, q, &fields);
     }
     if (!ok || row_size((unsigned)s->kind, r) != n ||
-        (storage_version >= 5 && event_sum(r, n) != rget(r + n - 4))) {
+        (storage_version >= 5 && event_sum(r, n) != record_get32(r + n - 4))) {
         return 0;
     }
     s->row_at = offset;
@@ -584,35 +573,35 @@ static int row_block(Store *s, sqlite3_int64 number, unsigned char *out) {
 
 static void collect_text(RecordColumns *fields, const unsigned char *sizes,
                          const unsigned char *title) {
-    fields->title_bytes = rget(sizes);
-    fields->body_bytes = rget(sizes + 4);
+    fields->title_bytes = record_get32(sizes);
+    fields->body_bytes = record_get32(sizes + 4);
     fields->title = title;
     fields->body = title + 80;
 }
 
 static void collect_article(RecordColumns *fields, const unsigned char *r, size_t n) {
     const size_t base = n - 44;
-    fields->id = rget(r) & 0x7fffffffu;
-    fields->parent = rget(r + 4);
+    fields->id = record_get32(r) & 0x7fffffffu;
+    fields->parent = record_get32(r + 4);
     collect_text(fields, r + 8, r + 16);
     fields->login = r + base + 4;
     fields->login_bytes = strnlen((const char *)fields->login, 32);
-    fields->created = rget(r + base - 4) | ((uint64_t)rget(r + base) << 32);
-    fields->recipient = rget(r + base + 36);
+    fields->created = record_get64(r + base - 4);
+    fields->recipient = record_get32(r + base + 36);
     /* Only the variable-size marker and checksum remain in the zeroed attributes. */
-    rput(fields->attributes, rget(r) & 0x80000000u);
+    record_put32(fields->attributes, record_get32(r) & 0x80000000u);
     memcpy(fields->attributes + 60, r + n - 4, 4);
     fields->attribute_bytes = 64;
 }
 
 static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n) {
-    fields->id = rget(r + 8);
-    fields->parent = rget(r + 24);
-    fields->sender = rget(r + 16);
-    fields->actor = rget(r + 12);
-    fields->recipient = rget(r + 20);
+    fields->id = record_get32(r + 8);
+    fields->parent = record_get32(r + 24);
+    fields->sender = record_get32(r + 16);
+    fields->actor = record_get32(r + 12);
+    fields->recipient = record_get32(r + 20);
     collect_text(fields, r + 28, r + 44);
-    fields->created = rget(r + 36) | ((uint64_t)rget(r + 40) << 32);
+    fields->created = record_get64(r + 36);
     memcpy(fields->attributes, r, 8);
     const size_t tail = storage_version >= 4 ? 4 : 4 + 4 * row_attachment_count(r);
     memcpy(fields->attributes + 44, r + n - tail, tail);
@@ -620,7 +609,7 @@ static void collect_mail(RecordColumns *fields, const unsigned char *r, size_t n
 }
 
 static void collect_member(RecordColumns *fields, const unsigned char *r, size_t n) {
-    fields->id = rget(r + 4);
+    fields->id = record_get32(r + 4);
     unsigned char *a = fields->attributes;
     if (r[0] == 'D' || r[0] == 'd') {
         collect_text(fields, r + 20, r + 32);
@@ -691,7 +680,7 @@ static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigne
         sqlite3_bind_int64(q, 1, s->id);
         sqlite3_bind_int64(q, 2, offset);
         sqlite3_bind_int(q, 3, (int)i);
-        sqlite3_bind_int64(q, 4, rget(ids + 4 * i));
+        sqlite3_bind_int64(q, 4, record_get32(ids + 4 * i));
         ok = sqlite3_step(q) == SQLITE_DONE;
         sqlite3_reset(q);
         sqlite3_clear_bindings(q);

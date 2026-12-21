@@ -27,19 +27,18 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
     if (event < 1 || event > 255 || id > 2147483647 || size > UINT32_MAX)
         return 0;
     r[0] = (unsigned char)event;
-    rput(r + 4, (uint32_t)id);
+    record_put32(r + 4, (uint32_t)id);
     int entry = vault_entry_event((int)event);
     if (!entry && !strchr("BnoijkpvCHPXESFOTNQ", (int)event))
         return 0;
     unsigned at = entry ? 12 : 8;
-    rput(r + at, (uint32_t)stamp);
-    rput(r + at + 4, (uint32_t)((uint64_t)stamp >> 32));
+    record_put64(r + at, stamp);
     if (sqlite3_column_type(q, 4) != SQLITE_BLOB ||
         sqlite3_column_bytes(q, 4) != (entry ? 32 : 0) ||
         sqlite3_column_type(q, 11) != SQLITE_BLOB || sqlite3_column_bytes(q, 11) != 32)
         return 0;
     if (entry) {
-        rput(r + 8, (uint32_t)size);
+        record_put32(r + 8, (uint32_t)size);
         memcpy(r + 20, sqlite3_column_blob(q, 4), 32);
     } else if (size)
         return 0;
@@ -59,7 +58,7 @@ static int vault_row_encode(sqlite3_stmt *q, unsigned char r[640]) {
                 return 0;
             continue;
         }
-        rput(r + lengths[i], (uint32_t)bytes);
+        record_put32(r + lengths[i], (uint32_t)bytes);
         if (bytes)
             memcpy(r + positions[i], value, (size_t)bytes);
     }
@@ -98,7 +97,7 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
         return 0;
     int entry = vault_entry_event(r[0]);
     unsigned stamp_at = entry ? 12 : 8;
-    uint64_t stamp = rget(r + stamp_at) | ((uint64_t)rget(r + stamp_at + 4) << 32);
+    uint64_t stamp = record_get64(r + stamp_at);
     if (stamp > INT64_MAX)
         return 0;
     sqlite3_stmt *q = NULL;
@@ -109,8 +108,8 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
         sqlite3_bind_int64(q, 1, s->id);
         sqlite3_bind_int64(q, 2, offset);
         sqlite3_bind_int(q, 3, r[0]);
-        sqlite3_bind_int64(q, 4, rget(r + 4));
-        sqlite3_bind_int64(q, 5, entry ? rget(r + 8) : 0);
+        sqlite3_bind_int64(q, 4, record_get32(r + 4));
+        sqlite3_bind_int64(q, 5, entry ? record_get32(r + 8) : 0);
         sqlite3_bind_int64(q, 6, (sqlite3_int64)stamp);
         sqlite3_bind_blob(q, 7, r + 20, entry ? 32 : 0, SQLITE_STATIC);
         const unsigned positions[] = {60, 188, 444, 532, 24, 104},
@@ -120,7 +119,7 @@ static int vault_row_insert(Store *s, sqlite3_int64 offset, const unsigned char 
             int used = entry ? i < 4 : i >= 4;
             if (i == 3 && r[0] != 'a' && r[0] != 'r')
                 used = 0;
-            unsigned n = used ? rget(r + lengths[i]) : 0;
+            unsigned n = used ? record_get32(r + lengths[i]) : 0;
             if (n > maxima[i]) {
                 ok = 0;
                 break;

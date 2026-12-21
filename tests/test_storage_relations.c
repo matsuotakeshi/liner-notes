@@ -29,23 +29,23 @@ static int scalar(sqlite3 *db, const char *text) {
 }
 static void record_boundaries(void) {
     unsigned char header[128] = {0};
-    rput(header + 12, 1024);
+    record_put32(header + 12, 1024);
     assert(row_size(1, header) == 1168);
-    rput(header + 12, 1025);
+    record_put32(header + 12, 1025);
     assert(!row_size(1, header));
-    rput(header, 0x80000001u);
+    record_put32(header, 0x80000001u);
     assert(row_size(1, header) == 1169);
     header[0] = 'S';
-    rput(header + 32, 1024);
+    record_put32(header + 32, 1024);
     assert(row_size(2, header) == 1152);
-    rput(header + 32, 1025);
+    record_put32(header + 32, 1025);
     assert(!row_size(2, header));
     header[0] = 's';
     assert(row_size(2, header) == 1153);
     header[0] = 'D';
-    rput(header + 24, 1024);
+    record_put32(header + 24, 1024);
     assert(row_size(3, header) == 1152);
-    rput(header + 24, 1025);
+    record_put32(header + 24, 1025);
     assert(!row_size(3, header));
     header[0] = 'd';
     assert(row_size(3, header) == 1141);
@@ -83,20 +83,20 @@ static void event_layouts(sqlite3 *db) {
         Store store = {.db = db, .id = 2, .kind = layouts[i].kind};
         unsigned char r[4096] = {'X'};
         const size_t n = layouts[i].size;
-        rput(r + 4, 1);
-        rput(r + layouts[i].actor, 21);
-        rput(r + layouts[i].target, 42);
+        record_put32(r + 4, 1);
+        record_put32(r + layouts[i].actor, 21);
+        record_put32(r + layouts[i].target, 42);
         if (layouts[i].context) {
             r[1] = 1;
-            rput(r + layouts[i].context, 73);
+            record_put32(r + layouts[i].context, 73);
         }
-        rput(r + layouts[i].stamp, 1);
-        rput(r + layouts[i].stamp + 4, 2);
+        record_put32(r + layouts[i].stamp, 1);
+        record_put32(r + layouts[i].stamp + 4, 2);
         if (layouts[i].text) {
-            rput(r + layouts[i].text - 4, layouts[i].limit);
+            record_put32(r + layouts[i].text - 4, layouts[i].limit);
             memset(r + layouts[i].text, 'x', layouts[i].limit);
         }
-        rput(r + n - 4, event_sum(r, n));
+        record_put32(r + n - 4, event_sum(r, n));
         assert(row_insert(&store, 8, r, n));
         char query[256];
         snprintf(query, sizeof(query),
@@ -113,7 +113,7 @@ static void event_layouts(sqlite3 *db) {
         assert(!row_load(&store, 8) && !store.row_bytes);
         if (layouts[i].text) {
             r[layouts[i].text] = 0;
-            rput(r + n - 4, event_sum(r, n));
+            record_put32(r + n - 4, event_sum(r, n));
             assert(!row_insert(&store, 8 + (sqlite3_int64)n, r, n));
         }
         free(store.row_cache);
@@ -143,19 +143,19 @@ static void exercise(int version) {
         size_t n = 128 + 5 + 4 * count;
         r[0] = count > 1 ? 'u' : count ? 't' : 's';
         r[2] = count > 1 ? (unsigned char)count : 0;
-        rput(r + 8, 100 + count);
-        rput(r + 12, 1);
-        rput(r + 16, 2);
-        rput(r + 20, 1);
-        rput(r + 24, 7);
-        rput(r + 28, 5);
-        rput(r + 32, 5);
-        rput(r + 36, 1720000000);
+        record_put32(r + 8, 100 + count);
+        record_put32(r + 12, 1);
+        record_put32(r + 16, 2);
+        record_put32(r + 20, 1);
+        record_put32(r + 24, 7);
+        record_put32(r + 28, 5);
+        record_put32(r + 32, 5);
+        record_put32(r + 36, 1720000000);
         memcpy(r + 44, "title", 5);
         memcpy(r + 124, "hello", 5);
         for (unsigned i = 0; i < count; i++)
-            rput(r + 129 + 4 * i, 200 + i);
-        rput(r + n - 4, event_sum(r, n));
+            record_put32(r + 129 + 4 * i, 200 + i);
+        record_put32(r + n - 4, event_sum(r, n));
         assert(row_size(2, r) == n);
         assert(sql(db, "BEGIN IMMEDIATE"));
         assert(row_insert(&store, at, r, n));
@@ -193,7 +193,7 @@ static void exercise(int version) {
         store.row_bytes = 0;
         assert(row_load(&store, 8));
         assert(!row_load(&store, 141) && !store.row_bytes);
-        assert(row_load(&store, 8) && rget(store.row_cache + 8) == 100);
+        assert(row_load(&store, 8) && record_get32(store.row_cache + 8) == 100);
         assert(sql(db, "ROLLBACK"));
     }
     if (version >= 4) {
@@ -213,12 +213,12 @@ static void exercise(int version) {
         assert(!row_load(&store, 141) && !store.row_bytes);
         assert(!sqlite3_next_stmt(db, NULL));
         assert(sql(db, "ROLLBACK TO bad_order;RELEASE bad_order"));
-        assert(row_load(&store, 141) && rget(store.row_cache + 129) == 200);
+        assert(row_load(&store, 141) && record_get32(store.row_cache + 129) == 200);
         /* An interrupted transaction must not leave a parent or attachment. */
         unsigned char r[132] = {0};
         r[0] = 't';
-        rput(r + 8, 999);
-        rput(r + 124, 5);
+        record_put32(r + 8, 999);
+        record_put32(r + 124, 5);
         assert(sql(
             db,
             "CREATE TRIGGER disk_full BEFORE INSERT ON mail_attachments BEGIN SELECT RAISE(ABORT,'disk full fixture'); END;BEGIN IMMEDIATE"));

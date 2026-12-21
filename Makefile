@@ -517,8 +517,6 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 check: test-board-subscriptions
 
 .PHONY: test-record-bytes
-runtime test-adapters test-record-bytes memberctl vaultctl test-vault-core test-upload-core: src/record_bytes.h
-test-userlog test-stage61-userlog test-chat test-download-store test-activity-store: src/record_bytes.h
 test-record-bytes: tests/test_record_bytes.c src/board_record.c src/board_record.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c -o test-record-bytes
 	./test-record-bytes
@@ -851,8 +849,10 @@ test-door-broker:
 	$(PYTHON) tests/test_door_isolation_admission.py
 	$(PYTHON) tests/test_door_services.py
 
+# Native journals and their SQLite projections share the byte order and checksum.
+test-record-bytes test-activity-store test-download-store test-storage-normalized: src/record_bytes.h
 # Generated schema descriptors and every storage consumer use the same codec.
-runtime dbconvert test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-structured generate-scale generate-members test-storage-relations: src/storage_normalized.inc src/storage_normalized_fields.inc src/storage_vault.inc
+runtime dbconvert test-adapters vaultctl test-vault-core test-upload-core test-transfer-connector test-chat test-zhost test-userlog test-stage61-userlog memberctl generate-structured generate-scale generate-members test-storage-relations: src/record_bytes.h src/storage_normalized.inc src/storage_normalized_fields.inc src/storage_vault.inc
 .PHONY: test-storage-normalized
 test-storage-normalized: tests/test_storage_normalized.c src/storage_records.inc src/storage_normalized.inc src/storage_normalized_fields.inc src/storage_vault.inc
 	$(PYTHON) scripts/normalized_fields.py --check
