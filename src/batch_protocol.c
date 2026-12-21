@@ -7,8 +7,9 @@ BatchIds batch_response_ids(const char *p) {
     while (*p == ' ' && ids.count < BATCH_CAPACITY) {
         const char *tail;
         uint32_t id;
-        if (!decimal_content_prefix(++p, &id, &tail))
+        if (!decimal_content_prefix(++p, &id, &tail)) {
             break;
+        }
         ids.ids[ids.count++] = id;
         p = tail;
     }

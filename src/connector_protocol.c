@@ -100,8 +100,9 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
     if (!strncmp(line, "LINKSNAP ", 9) || !strncmp(line, "LINKSCAN ", 9) ||
         !strncmp(line, "LINKPAGE ", 9)) {
         const char *end;
-        if (!decimal_content_prefix(line + 9, &q->cursor, &end) || *end)
+        if (!decimal_content_prefix(line + 9, &q->cursor, &end) || *end) {
             goto bad;
+        }
         q->action = line[4] == 'P' ? 'B' : line[5] == 'N' ? 'S' : 'M';
     } else if (!strncmp(line, "LINKLOOKUP ", 11)) {
         char extra;
@@ -124,10 +125,13 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
         strcpy(q->origin, fields[0]);
         strcpy(q->article, fields[1]);
         const char *end;
-        if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end)
+        if (!decimal_content_prefix(fields[2], &q->cursor, &end) || *end) {
             goto bad;
-        if (strcmp(fields[3], "0") && (!decimal_content_prefix(fields[3], &q->parent, &end) || *end))
+        }
+        if (strcmp(fields[3], "0") &&
+            (!decimal_content_prefix(fields[3], &q->parent, &end) || *end)) {
             goto bad;
+        }
         if (!*fields[4] || strlen(fields[4]) > 12)
             goto bad;
         for (const char *p = fields[4]; *p; p++)

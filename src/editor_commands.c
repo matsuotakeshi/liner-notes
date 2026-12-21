@@ -32,9 +32,10 @@ DraftCommand editor_draft_command(const char *line) {
     uint32_t number;
     const char *tail;
     q.kind = DRAFT_INVALID;
-    if (!line[prefix] || !decimal_content_prefix(line + prefix + 1, &number, &tail) || (remove && *tail) ||
-        (!remove && *tail && *tail != ' '))
+    if (!line[prefix] || !decimal_content_prefix(line + prefix + 1, &number, &tail) ||
+        (remove && *tail) || (!remove && *tail && *tail != ' ')) {
         return q;
+    }
     q.kind = DRAFT_MUTATION;
     q.operation = insert ? EDITOR_INSERT : replace ? EDITOR_REPLACE : EDITOR_DELETE;
     q.line = number;
