@@ -253,6 +253,10 @@ max_bytes=17179869184
 
 オンライン変更は元のcatalog設定より優先されます。元ファイルの編集だけでオンライン設定を戻さず、BOARDINFO / FILEBOARDINFOとオンライン変更命令で確認・修正します。
 
+例えば、親の保管庫の閲覧条件が `g32+g33`、子が `g100` の場合、一般会員が子を開くにはグループ32・33・100のすべてに所属している必要があります。親にパスワードを設定したときは親の解錠も必要です。メニューの表示順を変更しても、その位置に移った別の保管庫に解錠状態が引き継がれることはありません。
+
+For example, if a parent vault requires `g32+g33` and its child requires `g100`, an ordinary member needs all three groups to read the child. A password on the parent also requires unlocking it. Changing the menu order does not transfer access to a different vault.
+
 
 ```text
 # UTF-8 without BOM. id|parent|read|write|title
