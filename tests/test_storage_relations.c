@@ -62,6 +62,65 @@ static void final_partial_block(void) {
     assert(!memcmp(out, cached, sizeof(cached)) && out[BLOCK - 1] == 0);
 }
 
+/* Independent wire offsets. A symmetric load/insert mistake can still round-trip. */
+static void event_layouts(sqlite3 *db) {
+    static const struct {
+        int kind;
+        size_t size;
+        unsigned actor;
+        unsigned target;
+        unsigned context;
+        unsigned stamp;
+        unsigned text;
+        unsigned limit;
+    } layouts[] = {
+        {4, 4096, 8, 12, 0, 16, 28, 3000},
+        {15, 32, 16, 8, 12, 20, 0, 0},
+        {16, 512, 12, 8, 348, 340, 20, 320},
+    };
+    assert(sql(db, "SAVEPOINT event_test;INSERT INTO streams VALUES(2)"));
+    for (unsigned i = 0; i < sizeof(layouts) / sizeof(*layouts); i++) {
+        Store store = {.db = db, .id = 2, .kind = layouts[i].kind};
+        unsigned char r[4096] = {'X'};
+        const size_t n = layouts[i].size;
+        rput(r + 4, 1);
+        rput(r + layouts[i].actor, 21);
+        rput(r + layouts[i].target, 42);
+        if (layouts[i].context) {
+            r[1] = 1;
+            rput(r + layouts[i].context, 73);
+        }
+        rput(r + layouts[i].stamp, 1);
+        rput(r + layouts[i].stamp + 4, 2);
+        if (layouts[i].text) {
+            rput(r + layouts[i].text - 4, layouts[i].limit);
+            memset(r + layouts[i].text, 'x', layouts[i].limit);
+        }
+        rput(r + n - 4, event_sum(r, n));
+        assert(row_insert(&store, 8, r, n));
+        char query[256];
+        snprintf(query, sizeof(query),
+                 "SELECT count(*) FROM %s WHERE stream=2 AND actor_id=21 AND target_id=42 "
+                 "AND context_id=%d AND created_at=8589934593 AND length(text)=%u",
+                 row_tables[store.kind], layouts[i].context ? 73 : 0, layouts[i].limit);
+        assert(scalar(db, query) == 1);
+        assert(row_load(&store, 8 + (sqlite3_int64)n - 1));
+        assert(store.row_bytes == n && !memcmp(store.row_cache, r, n));
+        assert(!row_load(&store, 8 + (sqlite3_int64)n) && !store.row_bytes);
+        snprintf(query, sizeof(query), "UPDATE %s SET checksum=checksum+1 WHERE stream=2",
+                 row_tables[store.kind]);
+        assert(sql(db, query));
+        assert(!row_load(&store, 8) && !store.row_bytes);
+        if (layouts[i].text) {
+            r[layouts[i].text] = 0;
+            rput(r + n - 4, event_sum(r, n));
+            assert(!row_insert(&store, 8 + (sqlite3_int64)n, r, n));
+        }
+        free(store.row_cache);
+    }
+    assert(sql(db, "ROLLBACK TO event_test;RELEASE event_test"));
+}
+
 static const char *output_prefix;
 static void exercise(int version) {
     sqlite3 *db = NULL;
@@ -72,6 +131,9 @@ static void exercise(int version) {
         db,
         "PRAGMA foreign_keys=ON;CREATE TABLE streams(id INTEGER PRIMARY KEY);INSERT INTO streams VALUES(1);"));
     assert(row_schema(db));
+    if (version >= 3) {
+        event_layouts(db);
+    }
     assert(sql(db, "INSERT INTO record_streams VALUES(1,2,x'4c4e4d41494c3031');"));
     Store store = {.db = db, .id = 1, .kind = 2};
     assert(row_kind(&store) == 2);
