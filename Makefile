@@ -241,6 +241,7 @@ clean:
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
+	rm -f test-board-vault test-board-vault.exe
 	rm -f test-link-adapter test-link-adapter.exe
 	rm -f test-vault-bridge test-vault-bridge.exe
 	rm -f test-terminal-codec
@@ -508,6 +509,12 @@ test-board-job: tests/test_board_job.c src/board_job.c src/board_worker.h src/bo
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_job.c src/board_job.c -lcrypto -o test-board-job
 	./test-board-job
 check: test-board-job
+
+.PHONY: test-board-vault
+test-board-vault: tests/test_board_vault.c src/board_vault.c src/board_vault.h src/board_request.h src/identity_legacy.c src/identity_legacy.h src/principal.h src/operation.h src/members.h src/moderation.h src/vault_worker.h src/vault_commands.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_vault.c src/board_vault.c src/identity_legacy.c -o test-board-vault
+	./test-board-vault
+check: test-board-vault
 
 .PHONY: test-board-topology-core
 runtime test-adapters: src/board_topology_core.h src/board_topology_repository.h

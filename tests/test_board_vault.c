@@ -1,0 +1,142 @@
+/* Exercise the real identity adapter with a sparse member store and a recording queue. */
+#include "board_vault.h"
+#include "board_request.h"
+#include "members.h"
+#include "moderation.h"
+#include "vault_commands.h"
+#include "vault_worker.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static BoardRequest request, submitted;
+static BoardResult result;
+static Principal principal;
+static int busy, submissions;
+static unsigned target_epochs;
+
+int members_broken(void) {
+    return 0;
+}
+
+int moderation_broken(void) {
+    return 0;
+}
+
+const char *members_name(uint32_t user) {
+    return user == 1 || user == 3 || user == 4 ? "member" : NULL;
+}
+
+int moderation_suspended(uint32_t user) {
+    return user == 4;
+}
+
+uint32_t moderation_epoch(uint32_t user) {
+    if (user != 1) {
+        target_epochs++;
+    }
+    return 100 + user;
+}
+
+int members_level(uint32_t user) {
+    return (int)user;
+}
+
+uint32_t members_groups(uint32_t user) {
+    return user + 1;
+}
+
+uint32_t members_group_word(uint32_t user, unsigned word) {
+    return user + word;
+}
+
+int moderation_admin(uint32_t user) {
+    return user == 1;
+}
+
+void board_fail(BoardResult *r, const char *message) {
+    r->feedback.failed = 1;
+    snprintf(r->text, sizeof(r->text), "%s", message);
+}
+
+int vault_worker_submit(const BoardRequest *q, const Principal *actor) {
+    submissions++;
+    submitted = *q;
+    principal = *actor;
+    return !busy;
+}
+
+static void prepare(int action, uint32_t target) {
+    memset(&request, 0, sizeof(request));
+    memset(&result, 0, sizeof(result));
+    request.op = 'Y';
+    request.action = action;
+    request.user = 1;
+    request.user_epoch = 101;
+    request.cursor = target;
+    request.board_grants[1] = 14;
+    request.vault_grants[1024] = 37;
+    strcpy(request.title, "archive");
+    strcpy(request.body, "supplied");
+    busy = submissions = 0;
+    target_epochs = 0;
+}
+
+static void expect_submission(const char *body) {
+    board_vault_execute(&request, &result);
+    assert(submissions == 1 && result.deferred && !result.feedback.failed && !result.binary_enter);
+    assert(!strcmp(request.body, "supplied") && !strcmp(submitted.body, body));
+    assert(submitted.cursor == request.cursor && submitted.action == request.action);
+    assert(!strcmp(principal.subject, "legacy-member:1") && principal.level == 1);
+    assert(principal.groups == 2 && principal.group_high[2] == 4);
+    assert(principal.capabilities & CAP_VAULT_MANAGE);
+    assert(!memcmp(principal.vault_grants, request.vault_grants, sizeof(request.vault_grants)));
+}
+
+static void target_selection(void) {
+    prepare(VAULT_CMD_OWNER, 3);
+    expect_submission("legacy-member:3");
+    prepare(VAULT_CMD_BOARDSIGOP, 3);
+    expect_submission("archive|legacy-member:3");
+    prepare(VAULT_CMD_BOARDSIGOP, 0);
+    expect_submission("archive|");
+    assert(!target_epochs);
+    prepare(VAULT_CMD_INFO, 3);
+    expect_submission("supplied");
+    assert(!target_epochs);
+    prepare(VAULT_CMD_OWNER, 3);
+    request.op = '$';
+    expect_submission("supplied");
+    assert(!target_epochs);
+}
+
+static void rejection_and_entry(void) {
+    prepare(VAULT_CMD_OWNER, 2);
+    request.user_epoch--;
+    board_vault_execute(&request, &result);
+    assert(result.feedback.failed && !strcmp(result.text, "ERR login required\r\n"));
+    assert(!target_epochs && !submissions && !result.deferred);
+    for (uint32_t user = 0; user <= 4; user += 2) {
+        prepare(VAULT_CMD_OWNER, user);
+        board_vault_execute(&request, &result);
+        assert(result.feedback.failed && !strcmp(result.text, "ERR no member\r\n"));
+        assert(!submissions && !result.deferred);
+    }
+    prepare(VAULT_CMD_BOARDSIGOP, 3);
+    busy = 1;
+    board_vault_execute(&request, &result);
+    assert(submissions == 1 && !result.deferred && result.feedback.failed);
+    assert(!strcmp(result.text, "ERR vault busy\r\n") && !strcmp(request.body, "supplied"));
+    prepare(0, 0);
+    request.op = '@';
+    board_vault_execute(&request, &result);
+    assert(result.binary_enter && !result.feedback.failed && !result.deferred && !submissions);
+}
+
+int main(void) {
+    target_selection();
+    rejection_and_entry();
+    puts(
+        "PASS: vault actor and target resolution, grant isolation, queue refusal and binary entry");
+    return 0;
+}

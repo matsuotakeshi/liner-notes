@@ -425,6 +425,8 @@ static void member_change_denials(SessionCore *s, BoardRequest *q, BoardResult *
         {'%', 'D'},
         {'%', '?'},
         {'%', 'P'},
+        {')', 'G'},
+        {'}', 'g'},
         {'x', 0},
         {'y', 0},
         {'~', 0},
@@ -439,11 +441,15 @@ static void member_change_denials(SessionCore *s, BoardRequest *q, BoardResult *
         q->number = 999;
         q->board = 1;
         q->cursor = 1;
-        exchange(s, q, r, "member-change-denied");
+        const char *step = q->op == ')'   ? "groupmove-denied"
+                           : q->op == '}' ? "boardgroup-denied"
+                                          : "member-change-denied";
+        exchange(s, q, r, step);
         assert(r->feedback.failed && !strcmp(r->text, "ERR admin required\r\n"));
         assert(!r->revoked && !r->account_user && !r->account_epoch && !r->password_changed);
         assert(!r->service_action && !r->service_number && !r->member_removal);
         assert(!r->member_rights.user && r->member_display == MEMBER_DISPLAY_NONE);
+        assert(!r->all_accounts_changed && !r->board_refresh);
         assert(r->page.kind == OPERATION_PAGE_NONE && s->user_epoch == epoch);
     }
 }
