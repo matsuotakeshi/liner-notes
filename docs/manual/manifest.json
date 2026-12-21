@@ -855,6 +855,7 @@
         "help/ja/adminfiles.txt",
         "help/ja/files.txt",
         "src/vault.c",
+        "tests/test_vault_journal.py",
         "src/download.c",
         "src/download_core.c",
         "src/download_core.h",
