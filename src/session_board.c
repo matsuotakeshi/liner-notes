@@ -57,22 +57,27 @@ static char board_option_action(const char *line, const char **arg) {
 
 static int board_option_tail(BoardRequest *q, const char *tail, uint32_t board) {
     if (q->action == 'O' && *tail == ' ') {
-        if (strlen(tail + 1) > 120)
+        if (strlen(tail + 1) > 120) {
             return 0;
+        }
         strcpy(q->body, tail + 1);
-        for (char *p = q->body; *p && *p != ' '; p++)
-            if (*p >= 'a' && *p <= 'z')
+        for (char *p = q->body; *p && *p != ' '; p++) {
+            if (*p >= 'a' && *p <= 'z') {
                 *p -= 32;
+            }
+        }
         return 1;
     }
-    if (q->action == 'A' && *tail == ' ')
+    if (q->action == 'A' && *tail == ' ') {
         return session_impl_number_arg(tail + 1, &q->cursor, &tail) && !*tail;
+    }
     if (q->action == 'P' && !strcmp(tail, " NONE CONFIRM")) {
         q->action = 'C';
         return 1;
     }
-    if (q->action == 'D')
+    if (q->action == 'D') {
         return !strcmp(tail, " CONFIRM");
+    }
     if (q->action == 'M') {
         q->cursor = q->number;
         q->number = board;
@@ -85,29 +90,34 @@ static int board_option_tail(BoardRequest *q, const char *tail, uint32_t board) 
 int session_impl_board_options(Session *s, char *line) {
     const char *arg;
     char action = board_option_action(line, &arg);
-    if (!action)
+    if (!action) {
         return 0;
+    }
     BoardRequest q = {0};
     q.op = '(';
     q.action = action;
     q.number = action == 'G' ? s->core.current : s->core.board;
     const char *tail = arg;
-    if (*arg && (*arg != ' ' || !session_impl_number_arg(arg + 1, &q.number, &tail)))
+    if (*arg && (*arg != ' ' || !session_impl_number_arg(arg + 1, &q.number, &tail))) {
         goto board_syntax;
+    }
     if (action == 'D' && !*tail && session_rtbbs_display_available(s) &&
         session_display_emit_menu(s, DISPLAY_ADMIN_BOARD_DELETE,
-                                  &(DisplayMenuView){.admin_target = q.number}))
+                                  &(DisplayMenuView){.admin_target = q.number})) {
         return 1;
-    if (!board_option_tail(&q, tail, s->core.board))
+    }
+    if (!board_option_tail(&q, tail, s->core.board)) {
         goto board_syntax;
+    }
     if (q.action == 'P' && s->core.now < s->core.auth_after) {
         session_impl_emit(s, "ERR try later\r\n");
         return 1;
     }
-    if (q.action == 'A' || (q.action == 'O' && !*q.body))
+    if (q.action == 'A' || (q.action == 'O' && !*q.body)) {
         session_rtbbs_submit_display(s, &q);
-    else
+    } else {
         session_impl_submit(s, &q);
+    }
     if (q.action == 'A' && s->core.pending) {
         report_navigation_begin(&rtbbs(s)->reading.report, REPORT_BOARDACCESS, q.number, 0);
     }

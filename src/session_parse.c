@@ -61,65 +61,79 @@ int session_impl_audit_number(const char *p, uint32_t *out) {
 static unsigned audit_tokens(char *text, char **tokens, unsigned capacity) {
     unsigned count = 0;
     for (;;) {
-        if (count == capacity || !*text || *text == ' ')
+        if (count == capacity || !*text || *text == ' ') {
             return 0;
+        }
         tokens[count++] = text;
         char *separator = strchr(text, ' ');
-        if (!separator)
+        if (!separator) {
             return count;
+        }
         *separator = 0;
         text = separator + 1;
     }
 }
 
 static int audit_actor_name(const char *name) {
-    if (strlen(name) > 32)
+    if (strlen(name) > 32) {
         return 0;
-    for (const unsigned char *v = (const unsigned char *)name; *v; v++)
-        if (*v < 33 || *v > 126)
+    }
+    for (const unsigned char *v = (const unsigned char *)name; *v; v++) {
+        if (*v < 33 || *v > 126) {
             return 0;
+        }
+    }
     return 1;
 }
 
 int session_impl_audit_arguments(const char *args, BoardRequest *q) {
-    if (!strcmp(args, "ALL"))
+    if (!strcmp(args, "ALL")) {
         return 1;
+    }
     char copy[256];
-    if (strlen(args) >= sizeof(copy))
+    if (strlen(args) >= sizeof(copy)) {
         return 0;
+    }
     strcpy(copy, args);
     char *tokens[8];
     unsigned count = audit_tokens(copy, tokens, sizeof(tokens) / sizeof(tokens[0]));
-    if (!count)
+    if (!count) {
         return 0;
+    }
     unsigned i = 0;
     if (strcmp(tokens[0], "ARTICLE") && strcmp(tokens[0], "ACTOR") &&
         strcmp(tokens[0], "ACTORID")) {
-        if (!session_impl_audit_number(tokens[0], &q->number))
+        if (!session_impl_audit_number(tokens[0], &q->number)) {
             return 0;
+        }
         i++;
     }
     int actor_set = 0;
     for (; i < count; i += 2) {
-        if (i + 1 == count)
+        if (i + 1 == count) {
             return 0;
+        }
         const char *key = tokens[i], *value = tokens[i + 1];
         if (!strcmp(key, "ARTICLE")) {
             if (q->audit_article || !session_impl_audit_number(value, &q->audit_article) ||
-                q->audit_article > CONTENT_ID_MAX)
+                q->audit_article > CONTENT_ID_MAX) {
                 return 0;
+            }
         } else if (!strcmp(key, "ACTORID")) {
             if (actor_set || !session_impl_audit_number(value, &q->audit_actor) ||
-                q->audit_actor > MEMBER_MAX)
+                q->audit_actor > MEMBER_MAX) {
                 return 0;
+            }
             actor_set = 1;
         } else if (!strcmp(key, "ACTOR")) {
-            if (actor_set || !audit_actor_name(value))
+            if (actor_set || !audit_actor_name(value)) {
                 return 0;
+            }
             strcpy(q->title, value);
             actor_set = 1;
-        } else
+        } else {
             return 0;
+        }
     }
     return 1;
 }
