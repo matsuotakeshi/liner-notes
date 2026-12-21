@@ -50,31 +50,66 @@ static Live *connection(uint32_t id) {
             return &live[i];
     return NULL;
 }
+/* Summary rows precede connection events and must be in canonical form. */
+static int apply_summary(const DurableRow *r) {
+    uint64_t logins;
+    uint64_t elapsed;
+    uint64_t last;
+    int n = 0;
+    char canonical[80];
+    if (count || !r->actor || r->target || totals[r->actor].logins ||
+        sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last,
+               &n) != 3 ||
+        r->text[n] || !logins || last > 253402300799ULL)
+        return 0;
+    snprintf(canonical, sizeof(canonical), "%" PRIu64 " %" PRIu64 " %" PRIu64, logins, elapsed,
+             last);
+    if (strcmp(canonical, r->text))
+        return 0;
+    totals[r->actor] = (Stats){logins, elapsed, last};
+    return 1;
+}
+
+static int apply_login(Live *l, const DurableRow *r) {
+    if (!r->actor || l->user || *r->text)
+        return 0;
+    if (totals[r->actor].logins == UINT64_MAX)
+        return 0;
+    l->user = r->actor;
+    l->elapsed = 0;
+    totals[l->user].logins++;
+    if (r->time > totals[l->user].last)
+        totals[l->user].last = r->time;
+    return 1;
+}
+
+static int apply_duration(Live *l, const DurableRow *r) {
+    uint64_t elapsed;
+    int n = 0;
+    if (!strchr("TOEX", r->kind) || !r->kind || r->actor != l->user ||
+        sscanf(r->text, "%" SCNu64 "%n", &elapsed, &n) != 1 || r->text[n] ||
+        elapsed < l->elapsed || (!l->user && elapsed))
+        return 0;
+    if (l->user) {
+        uint64_t delta = elapsed - l->elapsed;
+        if (UINT64_MAX - totals[l->user].elapsed < delta)
+            return 0;
+        totals[l->user].elapsed += delta;
+    }
+    l->elapsed = elapsed;
+    return 1;
+}
+
 static int apply(void *unused, const DurableRow *r) {
     (void)unused;
     if (r->actor > MEMBER_MAX)
         return 0;
-    if (r->kind == 'S') {
-        uint64_t logins, elapsed, last;
-        int n = 0;
-        char canonical[80];
-        if (count || !r->actor || r->target || totals[r->actor].logins ||
-            sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last,
-                   &n) != 3 ||
-            r->text[n] || !logins || last > 253402300799ULL)
-            return 0;
-        snprintf(canonical, sizeof(canonical), "%" PRIu64 " %" PRIu64 " %" PRIu64, logins, elapsed,
-                 last);
-        if (strcmp(canonical, r->text))
-            return 0;
-        totals[r->actor] = (Stats){logins, elapsed, last};
-        return 1;
-    }
+    if (r->kind == 'S')
+        return apply_summary(r);
     if (!reserve())
         return 0;
     Live *l = NULL;
     uint64_t elapsed = 0;
-    int n = 0;
     if (r->kind == 'C') {
         if (r->actor || r->target || (strcmp(r->text, "TELNET") && strcmp(r->text, "RAW")))
             return 0;
@@ -91,26 +126,12 @@ static int apply(void *unused, const DurableRow *r) {
         if (!l)
             return 0;
         if (r->kind == 'L') {
-            if (!r->actor || l->user || *r->text)
+            if (!apply_login(l, r))
                 return 0;
-            if (totals[r->actor].logins == UINT64_MAX)
-                return 0;
-            l->user = r->actor;
-            l->elapsed = 0;
-            totals[l->user].logins++;
-            if (r->time > totals[l->user].last)
-                totals[l->user].last = r->time;
         } else {
-            if (!strchr("TOEX", r->kind) || !r->kind || r->actor != l->user ||
-                sscanf(r->text, "%" SCNu64 "%n", &elapsed, &n) != 1 || r->text[n] ||
-                elapsed < l->elapsed || (!l->user && elapsed))
+            if (!apply_duration(l, r))
                 return 0;
-            if (l->user) {
-                if (UINT64_MAX - totals[l->user].elapsed < elapsed - l->elapsed)
-                    return 0;
-                totals[l->user].elapsed += elapsed - l->elapsed;
-            }
-            l->elapsed = elapsed;
+            elapsed = l->elapsed;
         }
     }
     Event e = {r->sequence, r->actor, r->kind == 'C' ? r->sequence : r->target, r->kind, r->time,
