@@ -568,42 +568,46 @@ static int replay_fixed(const unsigned char *row) {
     }
 }
 
-int members_open(const char *path) {
-    fd = OPEN(path);
-    if (fd < 0)
-        return 0;
+/** Keep the journal locked through index recovery and subsequent writes. */
+static int lock_member_journal(const char *path) {
 #ifdef _WIN32
+    (void)path;
     OVERLAPPED ov = {0};
-    if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                    0, 1, 0, &ov))
-        goto fail;
+    return LockFileEx((HANDLE)_get_osfhandle(fd),
+                      LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov) != 0;
 #else
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
-    if (storage_lock(fd, &lock))
-        goto fail;
+    if (storage_lock(fd, &lock)) {
+        return 0;
+    }
     /* Persist the newly created directory entry as well as journal contents. */
     char dir[4096];
-    if (strlen(path) >= sizeof(dir))
-        goto fail;
+    if (strlen(path) >= sizeof(dir)) {
+        return 0;
+    }
     strcpy(dir, path);
     char *slash = strrchr(dir, '/');
-    if (slash) {
-        if (slash == dir)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else
+    if (!slash) {
         strcpy(dir, ".");
-    int d = open(dir, O_RDONLY);
-    if (d < 0)
-        goto fail;
-    int e = storage_sync(d);
-    storage_close(d);
-    if (e)
-        goto fail;
+    } else if (slash == dir) {
+        slash[1] = 0;
+    } else {
+        *slash = 0;
+    }
+    int parent = open(dir, O_RDONLY);
+    if (parent < 0) {
+        return 0;
+    }
+    int result = storage_sync(parent);
+    storage_close(parent);
+    return result == 0;
 #endif
+}
+
+/** Both checkpoints must describe this journal and agree on member metadata. */
+static int load_member_indexes(const char *path) {
     db_open_cached(&account_db, path, "accounts-index", sizeof(User));
     db_open_cached(&seen_db, path, "read-index", 512);
     uint32_t meta[2], other[2];
@@ -614,6 +618,10 @@ int members_open(const char *path) {
         profile_required = (int)meta[1];
         return 1;
     }
+    return 0;
+}
+
+static int replay_member_journal(void) {
     db_reset(&account_db);
     db_reset(&seen_db);
     db_exec(
@@ -622,29 +630,37 @@ int members_open(const char *path) {
     unsigned char row[CONTENT_BODY + 128];
     int n = (int)READ(fd, row, 8);
     if (n == 0) {
-        if (WRITE(fd, "RTMEMB01", 8) != 8 || SYNC(fd))
-            goto fail;
-    } else if (n != 8 || memcmp(row, "RTMEMB01", 8))
-        goto fail;
-    while ((n = (int)READ(fd, row, 128)) != 0) {
-        if (n != 128)
-            goto fail;
-        if (row[0] == 'D' || row[0] == 'd') {
-            if (!replay_draft(row)) {
-                goto fail;
-            }
-            continue;
+        if (WRITE(fd, "RTMEMB01", 8) != 8 || SYNC(fd)) {
+            return 0;
         }
-        if (!replay_fixed(row)) {
-            goto fail;
+    } else if (n != 8 || memcmp(row, "RTMEMB01", 8)) {
+        return 0;
+    }
+    while ((n = (int)READ(fd, row, 128)) != 0) {
+        if (n != 128) {
+            return 0;
+        }
+        int draft = row[0] == 'D' || row[0] == 'd';
+        if (!(draft ? replay_draft(row) : replay_fixed(row))) {
+            return 0;
         }
     }
     return 1;
-fail:
+}
+
+int members_open(const char *path) {
+    fd = OPEN(path);
+    if (fd < 0) {
+        return 0;
+    }
+    if (lock_member_journal(path) && (load_member_indexes(path) || replay_member_journal())) {
+        return 1;
+    }
     CLOSE(fd);
     fd = -1;
     return 0;
 }
+
 uint32_t members_count(void) {
     return count;
 }
