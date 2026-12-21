@@ -217,6 +217,7 @@ test-posix-locks:
 .PHONY: test-maintenance
 test-maintenance: runtime vaultctl memberctl
 	$(PYTHON) tests/test_maintenance.py ./runtime ./vaultctl ./memberctl
+	$(PYTHON) tests/test_member_journal.py ./memberctl
 
 test-stage61-userlog: tests/test_stage61_userlog.c src/userlog.c src/userlog.h src/durable.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_stage61_userlog.c src/userlog.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-stage61-userlog

@@ -1,0 +1,185 @@
+"""Replay legacy member events and verify the compacted journal byte for byte."""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from notes_compact import put, sealed
+
+HEADER = b'RTMEMB01'
+
+
+def row(kind, member=1, *, flags=b'', values=(), size=128):
+    data = bytearray(size - 4)
+    data[0] = ord(kind)
+    put(data, 4, member)
+    data[8 : 8 + len(flags)] = flags
+    for offset, value in values:
+        put(data, offset, value)
+    return data
+
+
+def account(member, name, pending=False):
+    data = row('J' if pending else 'A', member, flags=name, values=[(88, 600000)])
+    data[1] = int(pending)
+    return data
+
+
+def draft(kind, revision, body):
+    size = 1152 if kind == 'D' else max(128, 116 + len(body))
+    data = row(kind, size=size, values=[(8, 7), (16, revision), (20, 1), (24, len(body))])
+    data[1] = 1
+    data[32] = ord('T')
+    data[112 : 112 + len(body)] = body
+    return data
+
+
+def journal(events):
+    return HEADER + b''.join(sealed(event) for event in events)
+
+
+def compact(binary, source, raw, want=None):
+    target = source.with_name('snapshot')
+    assert not target.exists()
+    if not source.exists() or source.read_bytes() != raw:
+        source.write_bytes(raw)
+    result = subprocess.run([binary, 'compact', source, target], capture_output=True, timeout=30)
+    assert source.read_bytes() == raw
+    if want is None:
+        assert result.returncode == 1 and b'validate source' in result.stderr, result
+        assert not target.exists()
+    else:
+        assert result.returncode == 0 and b'MEMBERS COMPACTED' in result.stdout, result
+        assert target.read_bytes() == want
+        target.unlink()
+
+
+def history():
+    owner = account(1, b'owner')
+    pending = account(2, b'pending', True)
+    removed = account(3, b'removed')
+    approval = row('V', 2, values=[(16, 1)])
+    level = row('L', values=[(8, 3), (12, 1), (16, 1)])
+    groups = row('G', values=[(8, 1), (24, 1)])
+    move = row('g', values=[(8, 100), (12, 1)])
+    reset = row('Q', values=[(8, 2), (12, 123), (88, 600000)])
+    reset[40:88] = bytes(range(48))
+    change = row('P', values=[(88, 600000)])
+    change[40:88] = bytes(range(48, 96))
+    active = owner.copy()
+    active[40:88] = change[40:88]
+    preference = row('f', flags=bytes([1, 0, 1, 15]), values=[(12, 240), (16, 100)])
+    chat = row('C', flags=b'\1')
+    mute = row('M', flags=b'\1', values=[(12, 2)])
+    notify = row('N', flags=b'\1')
+    read = row('R', values=[(8, 4096), (12, 1)])
+    body = b'current draft text\r\n'
+    delete = row('X', 3, values=[(8, 3), (12, 1), (20, 1)])
+    events = [
+        owner,
+        pending,
+        removed,
+        approval,
+        level,
+        groups,
+        move,
+        reset,
+        change,
+        row('F', flags=bytes([0, 1])),
+        preference,
+        chat,
+        mute,
+        notify,
+        row('R', values=[(8, 4095), (12, 1)]),
+        read,
+        row('R', values=[(8, 4095)]),
+        draft('D', 1, b'legacy\r\n'),
+        draft('d', 2, body),
+        delete,
+        row('p', 2),
+    ]
+    expected = [
+        active,
+        account(2, b'pending'),
+        removed,
+        row('L', values=[(8, 3), (16, 1)]),
+        row('G', values=[(20, 8), (24, 1)]),
+        preference,
+        chat,
+        mute,
+        notify,
+        read,
+        draft('d', 1, body),
+        row('L', 2, values=[(8, 2), (16, 2)]),
+        delete,
+        row('p'),
+    ]
+    return journal(events), journal(expected)
+
+
+def draft_lengths(binary, source):
+    owner = account(1, b'owner')
+    level = row('L', values=[(8, 2), (16, 1)])
+    for length in (0, 2, 12, 13, 1024, 1025):
+        body = b'b' * (length - 2) + b'\r\n' if length else b''
+        record = draft('D' if length <= 1024 else 'd', 1, body)
+        expected = journal([owner, level, draft('d', 1, body)])
+        compact(binary, source, journal([owner, record]), expected)
+        compact(binary, source, expected, expected)
+    drop = row('D', values=[(16, 2)], size=1152)
+    compact(binary, source, journal([owner, record, drop]), journal([owner, level]))
+
+
+def rejected(binary, source):
+    owner = account(1, b'owner')
+    for bad in (
+        account(2, b'owner'),
+        account(3, b'gap'),
+        row('V', values=[(16, 1)]),
+        row('L', values=[(16, 2)]),
+        row('G', values=[(20, 16), (24, 1)]),
+        row('g', values=[(8, 1), (12, 1)]),
+        row('f', values=[(12, 241), (16, 24)]),
+        row('F', flags=bytes([0, 2])),
+        row('C', values=[(12, 1)]),
+        row('M', values=[(12, 1)]),
+        row('N', flags=b'\2'),
+        row('R', values=[(8, 1), (12, 2)]),
+        row('X', flags=b'\1', values=[(12, 1)]),
+        row('P', values=[(88, 1)]),
+        row('Q', values=[(8, 1), (88, 600000)]),
+        row('p', values=[(8, 1)]),
+        draft('D', 1, b'bad\n'),
+        draft('d', 1, b'bad\r'),
+        draft('d', 1, b'bad\0\r\n'),
+        draft('d', 1, b'bad\x7f\r\n'),
+        draft('d', 1, b'no final line break'),
+        row('d', values=[(16, 1), (24, 0xFFFFFFFF)]),
+        row('D', values=[(16, 1), (24, 1025)]),
+        row('d', values=[(16, 1), (8, 1)]),
+        draft('d', 2, b'gap\r\n'),
+        row('?'),
+    ):
+        compact(binary, source, journal([owner, bad]))
+    valid = journal([owner, draft('d', 1, b'long enough for continuation\r\n')])
+    compact(binary, source, valid[:-1])
+    compact(binary, source, valid[:-1] + bytes([valid[-1] ^ 1]))
+    compact(binary, source, valid[:100])
+
+
+def run(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / 'members'
+        raw, expected = history()
+        compact(binary, source, raw, expected)
+        compact(binary, source, raw, expected)
+        compact(binary, source, expected, expected)
+        draft_lengths(binary, source)
+        rejected(binary, source)
+    print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
+
+
+if __name__ == '__main__':
+    run(Path(sys.argv[1]).resolve())
