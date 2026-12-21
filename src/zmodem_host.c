@@ -380,6 +380,146 @@ static int personal_chunk(ZHost *h) {
     }
     return 1;
 }
+
+static void failed_receipt(ZHost *h) {
+    h->done = -1;
+    h->recovery = 0;
+    if (!strncmp(h->command, "DONE RECOVER ", 13)) {
+        h->recovery = 1;
+        fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
+        return;
+    }
+    if (strncmp(h->command, "DONE FAIL ", 10)) {
+        return;
+    }
+    /* The session maps these stable receipt codes to transfer messages. */
+    static const char *const reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
+    for (size_t i = 0; i < sizeof(reasons) / sizeof(reasons[0]); i++) {
+        if (!strcmp(h->command + 10, reasons[i])) {
+            h->recovery = (int)i + 2;
+            fprintf(stderr, "ZMODEM failure: %s\n", reasons[i]);
+            return;
+        }
+    }
+}
+
+static int accept_receipt(ZHost *h) {
+    if (h->personal && strncmp(h->command, "DONE FAIL ", 10)) {
+        if (h->personal == ZHOST_SEND_BINARY && (!h->source_end || h->answer_size)) {
+            return 0;
+        }
+        h->size = h->personal_size;
+        char expected[64];
+        snprintf(expected, sizeof(expected), "DONE OK 0 %zu", h->personal_size);
+        if (strcmp(h->command, expected)) {
+            return 0;
+        }
+        h->command_size = 0;
+        h->done = 1;
+    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->id, &h->size) == 2) {
+        h->done = 1;
+    } else {
+        failed_receipt(h);
+    }
+    return 1;
+}
+
+typedef enum { CONTROL_ERROR, CONTROL_YIELD, CONTROL_CONTINUE } ControlStep;
+
+static ControlStep control_record(ZHost *h, uint64_t now) {
+    h->command[h->command_size] = 0;
+    if (!strcmp(h->command, "NEXT")) {
+        if (!personal_next(h)) {
+            return CONTROL_ERROR;
+        }
+        h->started = now;
+    } else if (!strncmp(h->command, "PFILE ", 6)) {
+        if (!personal_chunk(h)) {
+            return CONTROL_ERROR;
+        }
+        h->command_size = 0;
+        h->started = now;
+        return CONTROL_CONTINUE;
+    } else if (!strncmp(h->command, "PROGRESS ", 9)) {
+        char extra;
+        if (sscanf(h->command, "PROGRESS %" SCNu64 " %" SCNu64 " %c", &h->progress_bytes,
+                   &h->progress_total, &extra) != 2 ||
+            h->progress_bytes > h->progress_total || h->progress_total > 17179869184ULL) {
+            return CONTROL_ERROR;
+        }
+        h->progress = 1;
+        h->started = now;
+        h->command_size = 0;
+    } else if (!strncmp(h->command, "IDLE ", 5)) {
+        unsigned seconds;
+        char extra;
+        if (sscanf(h->command, "IDLE %u %c", &seconds, &extra) != 1 || seconds < 1 ||
+            seconds > 3600) {
+            return CONTROL_ERROR;
+        }
+        h->idle = (uint64_t)(seconds + 5) * 1000;
+        h->command_size = 0;
+    } else if (!strncmp(h->command, "DONE ", 5)) {
+        if (!accept_receipt(h)) {
+            return CONTROL_ERROR;
+        }
+    } else {
+        int admin = !strcmp(h->command, "ADMIN");
+        if (h->personal && !admin) {
+            return CONTROL_ERROR;
+        }
+        h->waiting = 1;
+        if (!admin) {
+            h->started = now;
+        }
+    }
+    return CONTROL_YIELD;
+}
+
+static ControlStep refill_control(ZHost *h) {
+    ssize_t n = read(h->control, h->buffered, sizeof(h->buffered));
+    if (n < 0) {
+        return again() ? CONTROL_YIELD : CONTROL_ERROR;
+    }
+    if (!n) {
+        h->control_eof = 1;
+        return CONTROL_YIELD;
+    }
+    h->cursor = 0;
+    h->available = (size_t)n;
+    return CONTROL_CONTINUE;
+}
+
+/* Process at most one command per turn, except consecutive personal chunks.
+ * Bound both by the same byte budget and retain partial lines across turns. */
+static int pump_control(ZHost *h, uint64_t now) {
+    for (size_t budget = 0; budget < sizeof(h->command); budget++) {
+        if (h->cursor == h->available) {
+            ControlStep step = refill_control(h);
+            if (step != CONTROL_CONTINUE) {
+                return step == CONTROL_YIELD;
+            }
+        }
+        char ch = h->buffered[h->cursor++];
+        if (h->done) {
+            return 0;
+        }
+        if (ch == '\n') {
+            ControlStep step = control_record(h, now);
+            if (step != CONTROL_CONTINUE) {
+                return step == CONTROL_YIELD;
+            }
+            continue;
+        }
+        if ((unsigned char)ch < 32 || (unsigned char)ch == 127 ||
+            h->command_size >= sizeof(h->command) - 1) {
+            return 0;
+        }
+        h->command[h->command_size++] = ch;
+    }
+    return 1;
+}
+
 int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_t), void *context,
                uint64_t now) {
     if (!h->exited) {
@@ -407,100 +547,8 @@ int zhost_pump(ZHost *h, int (*write_bytes)(void *, const unsigned char *, size_
     else if (!again())
         return -1;
     h->wire_drained = n <= 0;
-    if (zhost_control_fd(h) >= 0) {
-        /* Keep one record per pump and preserve any following records. A
-         * split line still passes through the same size and byte checks. */
-        for (size_t budget = 0; budget < sizeof(h->command); budget++) {
-            if (h->cursor == h->available) {
-                ssize_t k = read(h->control, h->buffered, sizeof(h->buffered));
-                if (k < 0) {
-                    if (!again())
-                        return -1;
-                    break;
-                }
-                if (!k) {
-                    h->control_eof = 1;
-                    break;
-                }
-                h->cursor = 0;
-                h->available = (size_t)k;
-            }
-            char ch = h->buffered[h->cursor++];
-            if (h->done)
-                return -1;
-            if (ch == '\n') {
-                h->command[h->command_size] = 0;
-                if (!strcmp(h->command, "NEXT")) {
-                    if (!personal_next(h))
-                        return -1;
-                    h->started = now;
-                    break;
-                }
-                if (!strncmp(h->command, "PFILE ", 6)) {
-                    if (!personal_chunk(h))
-                        return -1;
-                    h->command_size = 0;
-                    h->started = now;
-                    continue;
-                }
-                if (!strncmp(h->command, "PROGRESS ", 9)) {
-                    char extra;
-                    if (sscanf(h->command, "PROGRESS %" SCNu64 " %" SCNu64 " %c",
-                               &h->progress_bytes, &h->progress_total, &extra) != 2 ||
-                        h->progress_bytes > h->progress_total || h->progress_total > 17179869184ULL)
-                        return -1;
-                    h->progress = 1;
-                    h->started = now;
-                    h->command_size = 0;
-                } else if (!strncmp(h->command, "IDLE ", 5)) {
-                    unsigned seconds;
-                    char extra;
-                    if (sscanf(h->command, "IDLE %u %c", &seconds, &extra) != 1 || seconds < 1 ||
-                        seconds > 3600)
-                        return -1;
-                    h->idle = (uint64_t)(seconds + 5) * 1000;
-                    h->command_size = 0;
-                } else if (!strncmp(h->command, "DONE ", 5)) {
-                    if (h->personal && strncmp(h->command, "DONE FAIL ", 10)) {
-                        if (h->personal == ZHOST_SEND_BINARY && (!h->source_end || h->answer_size))
-                            return -1;
-                        h->size = h->personal_size;
-                        char expected[64];
-                        snprintf(expected, sizeof(expected), "DONE OK 0 %zu", h->personal_size);
-                        if (strcmp(h->command, expected))
-                            return -1;
-                        h->done = 1;
-                        h->command_size = 0;
-                    } else if (sscanf(h->command, "DONE OK %u %" SCNu64, &h->id, &h->size) == 2)
-                        h->done = 1;
-                    else {
-                        h->done = -1;
-                        h->recovery = !strncmp(h->command, "DONE RECOVER ", 13);
-                        if (h->recovery)
-                            fprintf(stderr, "ZMODEM recovery: %s\n", h->command + 13);
-                        const char *reasons[] = {"NO_PENDING", "MISMATCH", "RECEIVER", "TIMEOUT"};
-                        for (int reason = 0; reason < 4; reason++)
-                            if (!strncmp(h->command, "DONE FAIL ", 10) &&
-                                !strcmp(h->command + 10, reasons[reason])) {
-                                h->recovery = reason + 2;
-                                fprintf(stderr, "ZMODEM failure: %s\n", reasons[reason]);
-                                break;
-                            }
-                    }
-                } else {
-                    if (h->personal && strcmp(h->command, "ADMIN"))
-                        return -1;
-                    h->waiting = 1;
-                    if (strcmp(h->command, "ADMIN"))
-                        h->started = now;
-                }
-                break;
-            }
-            if ((unsigned char)ch < 32 || (unsigned char)ch == 127 ||
-                h->command_size >= sizeof(h->command) - 1)
-                return -1;
-            h->command[h->command_size++] = ch;
-        }
+    if (zhost_control_fd(h) >= 0 && !pump_control(h, now)) {
+        return -1;
     }
     if (now - h->started > (h->idle > 600000 ? h->idle : 600000)) {
         h->recovery = 5;
