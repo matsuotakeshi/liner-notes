@@ -469,6 +469,23 @@ static char *take_column(char **fields) {
     return value;
 }
 
+static int parse_panel_row(char *line, SessionPanelRow *row) {
+    if (!strcmp(line, "-")) {
+        return 1;
+    }
+    for (size_t col = 0; col < 2 && line; col++) {
+        char *key = take_column(&line);
+        char *label = take_column(&line);
+        if (!label || strlen(key) > 48 || strlen(label) > 144 || (!*key != !*label)) {
+            return 0;
+        }
+        if (*key) {
+            row->items[col] = (SessionMenuItem){key, label, label};
+        }
+    }
+    return line == NULL;
+}
+
 int session_menu_panel_rows(char *text, SessionPanelRow *rows, size_t *count, size_t limit,
                             char **title) {
     char *line = text;
@@ -484,24 +501,78 @@ int session_menu_panel_rows(char *text, SessionPanelRow *rows, size_t *count, si
                 return 0;
             *title = line;
         } else if (n) {
-            if (*count == limit)
+            if (*count == limit) {
                 return 0;
+            }
             SessionPanelRow *row = &rows[(*count)++];
-            if (strcmp(line, "-")) {
-                for (unsigned col = 0; col < 2 && line; col++) {
-                    char *key = take_column(&line), *label = take_column(&line);
-                    if (!label || strlen(key) > 48 || strlen(label) > 144 || (!*key != !*label))
-                        return 0;
-                    if (*key)
-                        row->items[col] = (SessionMenuItem){key, label, label};
-                }
-                if (line)
-                    return 0;
+            if (!parse_panel_row(line, row)) {
+                return 0;
             }
         }
         line = next;
     }
     return *title != NULL;
+}
+
+typedef struct {
+    size_t columns;
+    unsigned width, keys[3];
+} GroupLayout;
+
+/* Keep the widest layout that fits. A single column may still need wrapping. */
+static GroupLayout group_layout(const SessionMenuGroup *groups, size_t remaining, unsigned usable,
+                                int japanese) {
+    GroupLayout layout = {.columns = remaining < 3 ? remaining : 3};
+    for (;;) {
+        layout.width = (usable - 3 * (layout.columns - 1)) / layout.columns;
+        size_t i = 0;
+        while (i < layout.columns &&
+               group_width(&groups[i], japanese, &layout.keys[i]) <= layout.width) {
+            i++;
+        }
+        if (i == layout.columns || layout.columns == 1) {
+            return layout;
+        }
+        layout.columns--;
+    }
+}
+
+static void group_heading(Session *s, const char *heading, unsigned width, int last) {
+    unsigned cells = terminal_text_width(heading);
+    if (cells >= width) {
+        session_menu_wrap(s, heading);
+        return;
+    }
+    session_impl_queue_text(s, heading);
+    menu_repeat(s, ' ', 1);
+    menu_repeat(s, '-', width - cells - 1);
+    session_impl_queue_text(s, last ? "\r\n" : "   ");
+}
+
+static void group_row(Session *s, const SessionMenuGroup *groups, const GroupLayout *layout,
+                      size_t row, int japanese) {
+    for (size_t i = 0; i < layout->columns; i++) {
+        unsigned cells = 0;
+        if (row < groups[i].count) {
+            const SessionMenuItem *item = &groups[i].items[row];
+            const char *label = japanese ? item->ja : item->en;
+            char entry[256];
+            int gap = (int)(layout->keys[i] + 2 - terminal_text_width(item->key));
+            snprintf(entry, sizeof(entry), "%s%*s%s", item->key, gap, "", label);
+            cells = terminal_text_width(entry);
+            if (cells > layout->width) {
+                session_menu_wrap(s, entry);
+                continue;
+            }
+            session_impl_queue_text(s, entry);
+        }
+        if (i + 1 < layout->columns) {
+            menu_repeat(s, ' ', layout->width - cells);
+            session_impl_queue_text(s, " | ");
+        } else {
+            session_impl_queue_text(s, "\r\n");
+        }
+    }
 }
 
 void session_menu_groups(Session *s, const char *en, const char *ja, const SessionMenuGroup *groups,
@@ -511,64 +582,29 @@ void session_menu_groups(Session *s, const char *en, const char *ja, const Sessi
     const unsigned usable = size.columns > 79 ? 78 : size.columns - 1;
     const char *title = japanese ? ja : en;
     unsigned title_width = terminal_text_width(title);
-    if (title_width < usable)
+    if (title_width < usable) {
         menu_repeat(s, ' ', usable - title_width);
+    }
     session_menu_wrap(s, title);
 
     for (size_t first = 0; first < count;) {
-        size_t columns = count - first < 3 ? count - first : 3;
-        unsigned keys[3], width;
-        for (;; columns--) {
-            width = (usable - 3 * (columns - 1)) / columns;
-            size_t i = 0;
-            while (i < columns && group_width(&groups[first + i], japanese, &keys[i]) <= width)
-                i++;
-            if (i == columns || columns == 1)
-                break;
-        }
+        const SessionMenuGroup *block = &groups[first];
+        GroupLayout layout = group_layout(block, count - first, usable, japanese);
         size_t rows = 0;
-        for (size_t i = 0; i < columns; i++) {
-            const SessionMenuGroup *group = &groups[first + i];
-            const char *heading = japanese ? group->ja : group->en;
-            unsigned cells = terminal_text_width(heading);
-            if (cells >= width)
-                session_menu_wrap(s, heading);
-            else {
-                session_impl_queue_text(s, heading);
-                menu_repeat(s, ' ', 1);
-                menu_repeat(s, '-', width - cells - 1);
-                session_impl_queue_text(s, i + 1 < columns ? "   " : "\r\n");
+        for (size_t i = 0; i < layout.columns; i++) {
+            const char *heading = japanese ? block[i].ja : block[i].en;
+            group_heading(s, heading, layout.width, i + 1 == layout.columns);
+            if (block[i].count > rows) {
+                rows = block[i].count;
             }
-            if (group->count > rows)
-                rows = group->count;
         }
         for (size_t row = 0; row < rows; row++) {
-            for (size_t i = 0; i < columns; i++) {
-                const SessionMenuGroup *group = &groups[first + i];
-                unsigned cells = 0;
-                if (row < group->count) {
-                    const SessionMenuItem *item = &group->items[row];
-                    const char *label = japanese ? item->ja : item->en;
-                    char entry[256];
-                    snprintf(entry, sizeof(entry), "%s%*s%s", item->key,
-                             (int)(keys[i] + 2 - terminal_text_width(item->key)), "", label);
-                    cells = terminal_text_width(entry);
-                    if (cells > width) {
-                        session_menu_wrap(s, entry);
-                        continue;
-                    }
-                    session_impl_queue_text(s, entry);
-                }
-                if (i + 1 < columns) {
-                    menu_repeat(s, ' ', width - cells);
-                    session_impl_queue_text(s, " | ");
-                } else
-                    session_impl_queue_text(s, "\r\n");
-            }
+            group_row(s, block, &layout, row, japanese);
         }
-        first += columns;
-        if (first < count)
+        first += layout.columns;
+        if (first < count) {
             session_impl_queue_text(s, "\r\n");
+        }
     }
 }
 
