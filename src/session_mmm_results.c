@@ -682,7 +682,7 @@ static int handle_personal_result(Session *s, MmmJob job, const OperationResult 
 }
 
 /* Personal transfers precede protocol-specific prompts, then the legacy batch modes. */
-static DisplayScreen transfer_notice(int mode, int protocol) {
+static DisplayScreen transfer_screen(int mode, int protocol) {
     if (mode == ZHOST_RECEIVE_BINARY) {
         return DISPLAY_GUIDE_PERSONAL_BINARY_READY;
     }
@@ -714,7 +714,7 @@ static void transfer_result(Session *s, const OperationResult *r) {
     s->connection.zmodem_start = 0;
     if (r->binary_enter) {
         DisplayScreen ready =
-            transfer_notice(s->connection.zmodem_receive, s->connection.zmodem_protocol);
+            transfer_screen(s->connection.zmodem_receive, s->connection.zmodem_protocol);
         char text[1024];
         int rendered = session_display_render_transfer(s, ready, NULL, text, sizeof(text));
         s->connection.zmodem = 1;
