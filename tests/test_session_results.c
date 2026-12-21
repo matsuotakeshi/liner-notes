@@ -178,6 +178,52 @@ static void mmm_composition_results(Session *s, OperationResult *r) {
     assert(s->core.closing);
 }
 
+static void draft_restore_test(Session *s, OperationResult *r, const SessionUiAdapter *ui,
+                               MmmJob job) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.user = 3;
+    MmmUi *m = mmm_state(s);
+    m->mail_to = m->mail_revision = m->mail_parent = 4;
+    m->attachments = (MailAttachments){.count = 1, .ids = {27}};
+    m->undo = 1;
+    strcpy(m->undo_body, "undo");
+    strcpy(m->title, "previous");
+    strcpy(m->body, "old text");
+    r->board = 13;
+    r->draft_parent = 18;
+    r->draft_revision = 28;
+    strcpy(r->draft_title, "subject");
+    strcpy(r->draft_body, "first\nsecond");
+
+    SessionResultView view = {.status = SESSION_RESULT_OK};
+    m->job = job;
+    ui->result(s, r, view, 1, 0);
+    assert(m->input == INPUT_NONE && !strcmp(m->body, "old text"));
+    assert(m->undo && m->mail_to == 4 && m->attachments.count == 1);
+
+    r->draft_loaded = 1;
+    m->job = job;
+    view.status = SESSION_RESULT_FAILED;
+    ui->result(s, r, view, 2, 0);
+    assert(m->input == INPUT_NONE && !strcmp(m->title, "previous"));
+    assert(m->undo && m->mail_revision == 4 && m->attachments.ids[0] == 27);
+
+    m->job = job;
+    view.status = SESSION_RESULT_OK;
+    ui->result(s, r, view, 3, 0);
+    memset(r, 0, sizeof(*r));
+    assert(m->job == JOB_NONE && m->input == INPUT_EDITOR);
+    assert(!m->undo && !m->undo_body[0] && !m->attachments.count && !m->attachments.ids[0]);
+    assert(!m->mail_to && !m->mail_revision && !m->mail_parent);
+    assert(m->note_board == 13 && m->post_parent == 18 && m->note_draft_revision == 28);
+    assert(!strcmp(m->title, "subject") && !strcmp(m->body, "first\nsecond"));
+    free(s->ui_binding.state);
+}
+
 static void mmm_results_test(Session *s, OperationResult *r, const SessionUiAdapter *ui) {
     memset(s, 0, sizeof(*s));
     memset(r, 0, sizeof(*r));
@@ -649,6 +695,9 @@ void session_results_test(void) {
     free(state);
     mmm_results_test(s, r, session_ui_mmm());
     mmm_results_test(s, r, session_ui_mash());
+    draft_restore_test(s, r, session_ui_mmm(), JOB_NOTE_DRAFT);
+    draft_restore_test(s, r, session_ui_mash(), JOB_NOTE_DRAFT);
+    draft_restore_test(s, r, session_ui_net_cock(), JOB_NET_DRAFT);
     mmm_input_test(s, session_ui_mmm());
     mmm_input_test(s, session_ui_mash());
     ktbbs_route_test(s);
