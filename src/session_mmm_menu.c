@@ -39,66 +39,96 @@ static void mmm_menu_entry(Session *s, const SessionMenuItem *item, unsigned key
              mmm_local(s, item->en, item->ja));
 }
 
+typedef struct {
+    const SessionPanelRow *rows;
+    size_t count;
+    unsigned keys[2];
+} PanelSection;
+
+static int panel_separator(const SessionPanelRow *row) {
+    return !row->items[0].key && !row->items[1].key;
+}
+
+static PanelSection measure_section(const SessionPanelRow *rows, size_t available) {
+    PanelSection section = {.rows = rows};
+    while (section.count < available && !panel_separator(&rows[section.count])) {
+        for (unsigned col = 0; col < 2; col++) {
+            const char *key = rows[section.count].items[col].key;
+            unsigned cells = key ? terminal_text_width(key) : 0;
+            if (cells > section.keys[col])
+                section.keys[col] = cells;
+        }
+        section.count++;
+    }
+    return section;
+}
+
+static void panel_entries(Session *s, const PanelSection *section, size_t i, char entry[2][256]) {
+    for (unsigned col = 0; col < 2; col++) {
+        mmm_menu_entry(s, &section->rows[i].items[col], section->keys[col], entry[col],
+                       sizeof(entry[col]));
+    }
+}
+
+static int section_fits(Session *s, const PanelSection *section, unsigned left, unsigned right) {
+    if (!section->keys[0] || !section->keys[1])
+        return 0;
+    for (size_t i = 0; i < section->count; i++) {
+        char entry[2][256];
+        panel_entries(s, section, i, entry);
+        if (terminal_text_width(entry[0]) > left || terminal_text_width(entry[1]) > right)
+            return 0;
+    }
+    return 1;
+}
+
+static void panel_single_entry(Session *s, const SessionMenuItem *item, unsigned key_width,
+                               unsigned width) {
+    if (!item->key)
+        return;
+    char entry[256];
+    mmm_menu_entry(s, item, key_width, entry, sizeof(entry));
+    if (terminal_text_width(entry) > width)
+        mmm_menu_entry(s, item, terminal_text_width(item->key), entry, sizeof(entry));
+    const char *text = entry;
+    while (*text) {
+        size_t bytes = terminal_wrap_prefix(text, strlen(text), width);
+        mmm_panel_row(s, text, bytes, width, NULL, width);
+        text += bytes;
+        while (*text == ' ')
+            text++;
+    }
+}
+
+static void render_section(Session *s, const PanelSection *section, unsigned width, int columns) {
+    unsigned left = (width - 3) / 2;
+    if (columns && section_fits(s, section, left, width - 3 - left)) {
+        for (size_t i = 0; i < section->count; i++) {
+            char entry[2][256];
+            panel_entries(s, section, i, entry);
+            mmm_panel_row(s, entry[0], strlen(entry[0]), width, entry[1], left);
+        }
+        return;
+    }
+    /* A narrow section is read down its left column, then down its right. */
+    for (unsigned col = 0; col < 2; col++) {
+        for (size_t i = 0; i < section->count; i++)
+            panel_single_entry(s, &section->rows[i].items[col], section->keys[col], width);
+    }
+}
+
 static void mmm_panel(Session *s, const char *title, const SessionPanelRow *rows, size_t count) {
     TerminalDimensions size = terminal_dimensions(s->connection.columns, s->connection.rows);
     unsigned width = (size.columns >= 77 ? 76 : size.columns - 1) - 4;
-    unsigned left = (width - 3) / 2, right = width - 3 - left;
-    int columns = size.columns >= 60;
-    char entry[2][256];
     session_menu_wrap(s, title);
     session_impl_queue_text(s, "+");
     mmm_padding(s, width + 2, '-');
     session_impl_queue_text(s, "+\r\n");
     for (size_t start = 0; start < count;) {
-        size_t end = start;
-        unsigned keys[2] = {0};
-        while (end < count && (rows[end].items[0].key || rows[end].items[1].key)) {
-            for (unsigned col = 0; col < 2; col++) {
-                const char *key = rows[end].items[col].key;
-                unsigned cells = key ? terminal_text_width(key) : 0;
-                if (cells > keys[col])
-                    keys[col] = cells;
-            }
-            end++;
-        }
-        int paired = columns && keys[0] && keys[1];
-        for (size_t i = start; i < end && paired; i++) {
-            for (unsigned col = 0; col < 2; col++) {
-                mmm_menu_entry(s, &rows[i].items[col], keys[col], entry[col], sizeof(entry[col]));
-                if (terminal_text_width(entry[col]) > (col ? right : left))
-                    paired = 0;
-            }
-        }
-        if (paired) {
-            for (size_t i = start; i < end; i++) {
-                for (unsigned col = 0; col < 2; col++)
-                    mmm_menu_entry(s, &rows[i].items[col], keys[col], entry[col],
-                                   sizeof(entry[col]));
-                mmm_panel_row(s, entry[0], strlen(entry[0]), width, entry[1], left);
-            }
-        } else {
-            for (unsigned col = 0; col < 2; col++) {
-                for (size_t i = start; i < end; i++) {
-                    const SessionMenuItem *item = &rows[i].items[col];
-                    if (!item->key)
-                        continue;
-                    mmm_menu_entry(s, item, keys[col], entry[0], sizeof(entry[0]));
-                    if (terminal_text_width(entry[0]) > width)
-                        mmm_menu_entry(s, item, terminal_text_width(item->key), entry[0],
-                                       sizeof(entry[0]));
-                    const char *text = entry[0];
-                    while (*text) {
-                        size_t bytes = terminal_wrap_prefix(text, strlen(text), width);
-                        mmm_panel_row(s, text, bytes, width, NULL, width);
-                        text += bytes;
-                        while (*text == ' ')
-                            text++;
-                    }
-                }
-            }
-        }
-        start = end;
-        while (start < count && !rows[start].items[0].key && !rows[start].items[1].key)
+        PanelSection section = measure_section(rows + start, count - start);
+        render_section(s, &section, width, size.columns >= 60);
+        start += section.count;
+        while (start < count && panel_separator(&rows[start]))
             start++;
         if (start < count)
             mmm_panel_row(s, "", 0, width, NULL, width);
