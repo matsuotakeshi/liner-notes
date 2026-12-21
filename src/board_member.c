@@ -12,6 +12,28 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Map standard member failures once. Operation-specific translations stay
+ * at the call site, including errors after a successful first lookup. */
+static int member_request_failed(MemberOutcome outcome, BoardResult *r) {
+    if (outcome == MEMBER_CORE_OK) {
+        return 0;
+    }
+    board_member_result(outcome, r);
+    return 1;
+}
+
+/* An unchanged account can succeed with an empty notification. Never infer
+ * its identity from the request or forward a failed mutation to the vault. */
+static int publish_member_change(MemberOutcome outcome, const MemberChange *change,
+                                 BoardResult *r) {
+    if (member_request_failed(outcome, r)) {
+        return 0;
+    }
+    r->account_user = change->user;
+    r->account_epoch = change->epoch;
+    return 1;
+}
+
 /* Legacy single-line fields allow an empty value to clear the field. */
 static int profile_line_valid(const char *text, size_t max) {
     if (strlen(text) > max) {
@@ -44,8 +66,7 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberProfile profile;
     MemberOutcome result = member_core_profile_get(&actor, target, login, &profile);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     board_reply_profile(r, &profile);
@@ -79,8 +100,7 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
                                 q->notes_unread ? 1u : 8u,
                                 q->title};
     MemberOutcome result = member_core_profile_search(&actor, &query, &page);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     if (!q->notes_unread || !page.count) {
@@ -132,8 +152,7 @@ static void move_member_group(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberGroupMove change;
     MemberOutcome outcome = member_core_group_move(&actor, q->number, q->cursor, &change);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     for (uint32_t u = 1; u <= change.through; u++) {
@@ -166,8 +185,7 @@ static void read_document(const BoardRequest *q, BoardResult *r, const MemberAct
     MemberDocument kind = edit && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
     MemberOutcome result =
         member_core_document_get(actor, kind, r->draft_body, sizeof(r->draft_body));
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     r->service_action = edit ? '8' : '9';
@@ -215,8 +233,7 @@ static void execute_profile(const BoardRequest *q, BoardResult *r) {
         result = member_core_profile_set(&actor, q->number, q->body);
         break;
     }
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     strcpy(r->text, "PROFILE SAVED\r\n");
@@ -226,12 +243,9 @@ static void remove_member(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberChange change;
     MemberOutcome result = member_core_remove(&actor, q->number, (unsigned)q->action, &change);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (!publish_member_change(result, &change, r)) {
         return;
     }
-    r->account_user = change.user;
-    r->account_epoch = change.epoch;
     r->member_display = MEMBER_DISPLAY_REMOVED;
     r->member_removal = (unsigned)q->action;
     snprintf(r->text, sizeof(r->text), "MEMBER REMOVED %u KIND %d\r\n", change.user, q->action);
@@ -241,62 +255,13 @@ static void list_applications(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberPage page;
     MemberOutcome outcome = member_core_applications(&actor, q->cursor, &page);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     board_reply_applications(r, &page);
 }
 
-static void execute_rights(const BoardRequest *q, BoardResult *r) {
-    uint32_t target = q->number ? q->number : q->user;
-    if (!q->action) {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberRights rights;
-        MemberOutcome outcome = member_core_rights(&actor, target, &rights);
-        if (outcome != MEMBER_CORE_OK) {
-            board_member_result(outcome, r);
-            return;
-        }
-        board_reply_rights(r, &rights);
-        return;
-    }
-    if (q->action == 'P') {
-        list_applications(q, r);
-        return;
-    }
-    if (q->action == 'A' || q->action == 'L' || q->action == 'G' || q->action == 'D') {
-        MemberActor actor = {q->user, q->user_epoch};
-        MemberChange change;
-        MemberOutcome outcome;
-        if (q->action == 'A') {
-            outcome = member_core_approve(&actor, target, &change);
-        } else if (q->action == 'L') {
-            outcome = member_core_level(&actor, target, q->cursor, &change);
-        } else {
-            outcome =
-                member_core_group(&actor, q->board, target, q->cursor, q->action == 'G', &change);
-        }
-        if (outcome != MEMBER_CORE_OK) {
-            board_member_result(outcome, r);
-            return;
-        }
-        r->account_user = change.user;
-        r->account_epoch = change.epoch;
-    } else {
-        if (!members_name(q->user)) {
-            board_fail(r, "ERR login required\r\n");
-            return;
-        }
-        if (!moderation_admin(q->user)) {
-            board_fail(r, "ERR admin required\r\n");
-            return;
-        }
-        if (!members_active(target)) {
-            board_fail(r, "ERR no member\r\n");
-            return;
-        }
-    }
+static void reply_current_rights(uint32_t target, BoardResult *r) {
     /* The mutation can change the epoch. Read back the committed rights without
      * resubmitting the request under the caller's previous epoch. */
     MemberRights rights = {.user = target,
@@ -310,12 +275,65 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
     board_reply_rights(r, &rights);
 }
 
+/* Legacy nonzero actions outside the mutation set are admin-only lookups. */
+static void admin_rights_lookup(const BoardRequest *q, uint32_t target, BoardResult *r) {
+    if (!members_name(q->user)) {
+        board_fail(r, "ERR login required\r\n");
+        return;
+    }
+    if (!moderation_admin(q->user)) {
+        board_fail(r, "ERR admin required\r\n");
+        return;
+    }
+    if (!members_active(target)) {
+        board_fail(r, "ERR no member\r\n");
+        return;
+    }
+    reply_current_rights(target, r);
+}
+
+static void execute_rights(const BoardRequest *q, BoardResult *r) {
+    uint32_t target = q->number ? q->number : q->user;
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberChange change;
+    MemberOutcome outcome;
+    switch (q->action) {
+    case 0: {
+        MemberRights rights;
+        outcome = member_core_rights(&actor, target, &rights);
+        if (member_request_failed(outcome, r)) {
+            return;
+        }
+        board_reply_rights(r, &rights);
+        return;
+    }
+    case 'P':
+        list_applications(q, r);
+        return;
+    case 'A':
+        outcome = member_core_approve(&actor, target, &change);
+        break;
+    case 'L':
+        outcome = member_core_level(&actor, target, q->cursor, &change);
+        break;
+    case 'G':
+    case 'D':
+        outcome = member_core_group(&actor, q->board, target, q->cursor, q->action == 'G', &change);
+        break;
+    default:
+        admin_rights_lookup(q, target, r);
+        return;
+    }
+    if (publish_member_change(outcome, &change, r)) {
+        reply_current_rights(target, r);
+    }
+}
+
 static void report_role(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberRole role;
     MemberOutcome result = member_core_role(&actor, &role);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     r->feedback.reported_role = role;
@@ -356,8 +374,7 @@ enum {
 static void save_charset(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     r->saved_charset = q->charset;
@@ -367,8 +384,7 @@ static void save_charset(const BoardRequest *q, BoardResult *r) {
 
 static void save_theme(const MemberActor *actor, DisplayTheme theme, BoardResult *r) {
     MemberOutcome outcome = member_core_theme_save(actor, theme);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     r->saved_theme = theme;
@@ -378,8 +394,7 @@ static void save_theme(const MemberActor *actor, DisplayTheme theme, BoardResult
 static void save_language(const MemberActor *actor, const char *tag, BoardResult *r) {
     r->feedback.display_language_reply = 1;
     MemberOutcome outcome = member_core_language_save(actor, tag);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     snprintf(r->display_language, sizeof(r->display_language), "%.*s",
@@ -391,8 +406,7 @@ static void save_language(const MemberActor *actor, const char *tag, BoardResult
 static void ui_preference(const MemberActor *actor, const char *choice, BoardResult *r) {
     MemberOutcome outcome =
         choice ? member_core_ui_save(actor, choice) : member_core_ui_get(actor, r->ui_profile);
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
+    if (member_request_failed(outcome, r)) {
         return;
     }
     if (choice) {
@@ -446,8 +460,7 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
                                        BoardResult *r) {
     MemberPreferences preferences;
     MemberOutcome result = terminal_preferences(actor, q, &preferences);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     /* Preserve the stored snapshot if a subsequent menu lookup fails.
@@ -461,8 +474,7 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
     if (q->number == PREF_LOAD) {
         MemberMenuMode mode;
         result = member_core_menu_get(actor, &mode);
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
+        if (member_request_failed(result, r)) {
             return;
         }
         apply_preferences(&preferences, mode, r);
@@ -502,8 +514,7 @@ static void reset_member_password(const BoardRequest *q, BoardResult *r) {
     MemberChange change;
     if (!q->action) {
         MemberOutcome result = member_core_reset_check(&actor, q->number);
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
+        if (member_request_failed(result, r)) {
             return;
         }
         r->service_action = 'p';
@@ -512,12 +523,9 @@ static void reset_member_password(const BoardRequest *q, BoardResult *r) {
         return;
     }
     MemberOutcome result = member_core_reset_password(&actor, q->number, q->new_password, &change);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (!publish_member_change(result, &change, r)) {
         return;
     }
-    r->account_user = change.user;
-    r->account_epoch = change.epoch;
     snprintf(r->text, sizeof(r->text), "PASSWORD RESET %u\r\n", change.user);
 }
 
@@ -525,13 +533,10 @@ static void change_member_password(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberChange change;
     MemberOutcome result = member_core_password(&actor, q->password, q->new_password, &change);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (!publish_member_change(result, &change, r)) {
         return;
     }
     r->password_changed = 1;
-    r->account_user = change.user;
-    r->account_epoch = change.epoch;
     strcpy(r->text, "PASSWORD CHANGED\r\n");
 }
 
@@ -541,8 +546,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
     if (q->op == 't') {
         MemberSummary member;
         result = member_core_get(&actor, q->number, &member);
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
+        if (member_request_failed(result, r)) {
             return;
         }
         board_reply_member(r, &member);
@@ -550,8 +554,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
     }
     MemberPage page;
     result = member_core_list(&actor, q->number, &page);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     board_reply_members(r, &page);
@@ -561,12 +564,9 @@ static void set_member_suspension(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberChange change;
     MemberOutcome result = member_core_suspend(&actor, q->number, q->op == 'x', &change);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (!publish_member_change(result, &change, r)) {
         return;
     }
-    r->account_user = change.user;
-    r->account_epoch = change.epoch;
     r->member_display = q->op == 'x' ? MEMBER_DISPLAY_SUSPENDED : MEMBER_DISPLAY_RESUMED;
     snprintf(r->text, sizeof(r->text), "%s %u\r\n", q->op == 'x' ? "SUSPENDED" : "RESUMED",
              change.user);
@@ -644,8 +644,7 @@ void board_member_application(const BoardRequest *q, BoardResult *r) {
     if (q->action == 'A') {
         MemberApplication application;
         MemberOutcome result = member_core_application_get(&actor, q->number, &application);
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
+        if (member_request_failed(result, r)) {
             return;
         }
         board_reply_application(r, &application);
@@ -659,8 +658,7 @@ void board_member_application(const BoardRequest *q, BoardResult *r) {
                                  : !strcmp(q->title, "SYSOPNOTE") ? APPLICATION_SYSOP_NOTE
                                                                   : (ApplicationNoteField)-1;
     MemberOutcome result = member_core_application_set(&actor, q->number, field, q->body);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (member_request_failed(result, r)) {
         return;
     }
     r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_APPLICATION, q->number, 0};
