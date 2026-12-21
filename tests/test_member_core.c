@@ -960,6 +960,40 @@ static void suspension_denials(void) {
     assert(!suspend_calls && !durable_writes);
     puts("PASS: suspend/resume direct authorization, self/protected targets and invalid requests");
 }
+/* Both operations check the operator before lookup, then the target before audit capacity. */
+static void moderation_precedence(void) {
+    MemberActor actor = reset();
+    mod_count = UINT32_MAX;
+    extra_count = 1;
+    MemberChange change;
+    MemberChatKick kick;
+    const struct {
+        uint32_t id;
+        const char *name;
+        MemberOutcome expected;
+    } targets[] = {
+        {1, "user1", MEMBER_CORE_PROTECTED},
+        {7, "user7", MEMBER_CORE_PROTECTED},
+        {3, "user3", MEMBER_CORE_NOT_FOUND},
+        {2, "user2", MEMBER_CORE_MODERATION_UNCERTAIN},
+    };
+    for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
+        memset(&change, 0x7f, sizeof(change));
+        memset(&kick, 0x7f, sizeof(kick));
+        assert(member_core_suspend(&actor, targets[i].id, 1, &change) == targets[i].expected);
+        assert(member_core_chat_kick(&actor, targets[i].name, &kick) == targets[i].expected);
+        cleared(&change, sizeof(change));
+        cleared(&kick, sizeof(kick));
+    }
+    extras_error = 1;
+    assert(member_core_suspend(&actor, 1, 2, &change) == MEMBER_CORE_EXTRAS_STORAGE);
+    assert(member_core_chat_kick(&actor, NULL, &kick) == MEMBER_CORE_EXTRAS_STORAGE);
+    actor.epoch--;
+    assert(member_core_suspend(&actor, 1, 2, &change) == MEMBER_CORE_REVOKED);
+    assert(member_core_chat_kick(&actor, NULL, &kick) == MEMBER_CORE_REVOKED);
+    assert(!suspend_calls && !kick_calls && !durable_writes && !kick_writes);
+}
+
 static void suspension_failures(void) {
     MemberChange change;
     int *errors[] = {&member_error, &moderation_error, &extras_error};
@@ -3499,6 +3533,7 @@ int main(void) {
     failure_tests();
     suspension_tests();
     suspension_denials();
+    moderation_precedence();
     suspension_failures();
     application_pages();
     approval_tests();
