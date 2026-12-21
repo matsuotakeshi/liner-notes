@@ -226,11 +226,10 @@ int vs_prompt(Session *s) {
         session_display_menu_or_notice(s, input[u->input], NULL);
         return 1;
     }
-    DisplayScreen screen = DISPLAY_MAIN_PROMPT;
+    DisplayScreen screen = mmm_service_prompt(m->screen, DISPLAY_MAIN_PROMPT);
     DisplayMenuView view = {0};
     switch (m->screen) {
     case OPEN_SCREEN:
-        screen = DISPLAY_READER_PROMPT;
         view.reading.related = u->read_related;
         break;
     case NEW_SCREEN:
@@ -242,21 +241,6 @@ int vs_prompt(Session *s) {
         break;
     case BOARD_SCREEN:
         screen = DISPLAY_BOARD_AREA_PROMPT;
-        break;
-    case MAIL_SCREEN:
-        screen = DISPLAY_MAIL_PROMPT;
-        break;
-    case FILER_SCREEN:
-        screen = DISPLAY_VAULT_PROMPT;
-        break;
-    case CHAT_SCREEN:
-        screen = DISPLAY_CHAT_PROMPT;
-        break;
-    case GAMES_SCREEN:
-        screen = DISPLAY_GAME_PROMPT;
-        break;
-    case MANAGE_SCREEN:
-        screen = DISPLAY_MANAGE_PROMPT;
         break;
     default:
         break;

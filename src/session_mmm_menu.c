@@ -261,6 +261,22 @@ static const MmmLayout *layout_for(MmmScreen screen) {
     return &layouts[screen];
 }
 
+DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback) {
+    switch (screen) {
+    case OPEN_SCREEN:
+    case MAIL_SCREEN:
+    case FILER_SCREEN:
+    case CHAT_SCREEN:
+    case GAMES_SCREEN:
+    case MANAGE_SCREEN: {
+        const MmmLayout *layout = layout_for(screen);
+        return layout && layout->area_prompt != DISPLAY_SCREEN_COUNT ? layout->area_prompt : fallback;
+    }
+    default:
+        return fallback;
+    }
+}
+
 void mmm_screen_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
     const MmmLayout *layout = layout_for(m->screen);

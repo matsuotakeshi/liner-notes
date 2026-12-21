@@ -259,6 +259,8 @@ void mmm_extensions_hint(Session *);
 int mmm_custom_main(Session *s);
 /** Emit the shared signed-in prompt after input and UI-specific prompts decline. */
 void mmm_screen_prompt(Session *s);
+/** Resolve only the services with matching area prompts in VS and NET-COCK. */
+DisplayScreen mmm_service_prompt(MmmScreen screen, DisplayScreen fallback);
 void mmm_area_prompt(Session *s, MmmScreen screen);
 int mmm_custom_submenu(Session *s, MmmScreen screen);
 int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view);

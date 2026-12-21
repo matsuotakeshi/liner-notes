@@ -134,6 +134,21 @@ static void native_menu_panels(void) {
     assert(mmm_native_panel(&session) == DISPLAY_SCREEN_COUNT);
 }
 
+static void service_prompts(void) {
+    const DisplayScreen fallback = DISPLAY_COMMAND_PROMPT;
+    assert(mmm_service_prompt(OPEN_SCREEN, fallback) == DISPLAY_READER_PROMPT);
+    assert(mmm_service_prompt(MAIL_SCREEN, fallback) == DISPLAY_MAIL_PROMPT);
+    assert(mmm_service_prompt(FILER_SCREEN, fallback) == DISPLAY_VAULT_PROMPT);
+    assert(mmm_service_prompt(CHAT_SCREEN, fallback) == DISPLAY_CHAT_PROMPT);
+    assert(mmm_service_prompt(GAMES_SCREEN, fallback) == DISPLAY_GAME_PROMPT);
+    assert(mmm_service_prompt(MANAGE_SCREEN, fallback) == DISPLAY_MANAGE_PROMPT);
+    /* These routes differ between VS and NET-COCK. */
+    assert(mmm_service_prompt(BOARD_SCREEN, fallback) == fallback);
+    assert(mmm_service_prompt(INDEX_SCREEN, DISPLAY_MAIN_PROMPT) == DISPLAY_MAIN_PROMPT);
+    assert(mmm_service_prompt(NEW_SCREEN, fallback) == fallback);
+    assert(mmm_service_prompt((MmmScreen)-1, fallback) == fallback);
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -150,6 +165,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    service_prompts();
     native_menu_panels();
     hourly_templates();
     session_ui_adapter_test();

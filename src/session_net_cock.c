@@ -118,20 +118,12 @@ int net_cock_prompt(Session *s) {
             prompt = DISPLAY_FILE_BATCH_PROMPT;
         else if (u->input == NC_BOARD_SELECT)
             prompt = DISPLAY_BOARD_SELECT_PROMPT;
-        else if (m->screen == OPEN_SCREEN || m->screen == INDEX_SCREEN)
-            prompt = DISPLAY_READER_PROMPT;
-        else if (m->screen == MAIL_SCREEN)
-            prompt = DISPLAY_MAIL_PROMPT;
-        else if (m->screen == FILER_SCREEN)
-            prompt = DISPLAY_VAULT_PROMPT;
-        else if (m->screen == CHAT_SCREEN)
-            prompt = DISPLAY_CHAT_PROMPT;
-        else if (m->screen == GAMES_SCREEN)
-            prompt = DISPLAY_GAME_PROMPT;
-        else if (m->screen == MANAGE_SCREEN)
-            prompt = DISPLAY_MANAGE_PROMPT;
-        else
-            prompt = u->mode ? DISPLAY_COMMAND_PROMPT : DISPLAY_MAIN_PROMPT;
+        else {
+            /* The index uses the reader prompt in NET-COCK only. */
+            MmmScreen area = m->screen == INDEX_SCREEN ? OPEN_SCREEN : m->screen;
+            DisplayScreen fallback = u->mode ? DISPLAY_COMMAND_PROMPT : DISPLAY_MAIN_PROMPT;
+            prompt = mmm_service_prompt(area, fallback);
+        }
         break;
     }
     session_display_menu_or_notice(s, prompt, NULL);
