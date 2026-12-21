@@ -256,6 +256,7 @@ for line in sys.stdin:
                 'no-pty-shell',
                 'zero-pty',
                 'oversize-pty',
+                'duplicate-pty',
             ):
                 t = connect()
                 ch = t.open_session(timeout=10)
@@ -267,6 +268,9 @@ for line in sys.stdin:
                     reject(lambda: ch.exec_command('scp -t /tmp/ln-forbidden'))
                 elif request == 'x11':
                     reject(lambda: ch.request_x11(auth_cookie='00' * 16))
+                elif request == 'duplicate-pty':
+                    ch.get_pty(term='xterm', width=80, height=24)
+                    reject(lambda: ch.get_pty(term='xterm', width=61, height=30))
                 elif request == 'zero-pty':
                     reject(lambda: ch.get_pty(width=0, height=24))
                 elif request == 'oversize-pty':
@@ -282,6 +286,7 @@ for line in sys.stdin:
             )
             reject(lambda: t.request_port_forward('127.0.0.1', 0))
             s = screen(t)
+            assert s.channel.active and not s.channel.closed
             reject(lambda: t.open_session(timeout=5))
             assert t.global_request('tcpip-forward', ('127.0.0.1', 0), wait=True) is None
             print('PASS exec, subsystem, forwarding, extra channel and shell-without-PTY denied')
