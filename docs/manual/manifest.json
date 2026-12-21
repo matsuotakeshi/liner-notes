@@ -760,7 +760,13 @@
         "src/application_repository.h",
         "src/application_store.c",
         "tests/test_application_review.py",
-        "src/members.c"
+        "src/members.c",
+        "src/group_epoch.c",
+        "src/group_epoch.h",
+        "src/group_epoch_internal.h",
+        "src/board_vault.c",
+        "tests/test_board_vault.c",
+        "tests/test_catalog_group_core.c"
       ]
     },
     {
@@ -809,7 +815,12 @@
         "src/catalog_group_core.h",
         "src/catalog_group_repository.h",
         "src/catalog_group_store.c",
-        "tests/test_catalog_group_store.c"
+        "tests/test_catalog_group_store.c",
+        "src/group_epoch.c",
+        "src/group_epoch.h",
+        "src/group_epoch_internal.h",
+        "tests/test_catalog_group_core.c",
+        "tests/test_member_core.c"
       ]
     },
     {
