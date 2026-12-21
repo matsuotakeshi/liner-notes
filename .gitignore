@@ -41,6 +41,8 @@
 
 /test-mail-core
 
+/test-record-bytes
+/test-record-bytes.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized
