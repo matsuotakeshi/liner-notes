@@ -38,7 +38,7 @@ typedef struct {
     int pds_batch, disconnect_after, file_upload, file_next_is_dirs;
     uint32_t dir_base, dir_selected, dir_next, file_next;
     unsigned dir_count;
-    uint32_t file_delete, file_sizes[BATCH_CAPACITY];
+    uint32_t file_delete;
     char dirs[8][49], labels[8][81], dir_label[81], pending_label[81];
     uint64_t file_since;
     uint32_t dir_pending;

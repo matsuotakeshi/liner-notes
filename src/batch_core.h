@@ -6,7 +6,7 @@ enum { BATCH_CAPACITY = 16, BATCH_PATH_MAX = 48 };
 /* Session-owned selection; completion flags travel with their IDs on removal.
  * No file/DB I/O, authentication or transfer engine access. Zero-init/reset. */
 typedef struct {
-    uint32_t ids[BATCH_CAPACITY];
+    uint32_t ids[BATCH_CAPACITY], sizes[BATCH_CAPACITY];
     unsigned char done[BATCH_CAPACITY], copied[BATCH_CAPACITY];
     unsigned count, copy_at;
     char copy_path[BATCH_PATH_MAX + 1];
@@ -19,6 +19,9 @@ void batch_reset(BatchSelection *);
 /* Existing duplicate add/missing remove are successful no-ops. limit may only
  * reduce the fixed capacity. A full-list rejection leaves selection unchanged. */
 int batch_add(BatchSelection *, uint32_t, unsigned limit);
+/* Refresh the selected size from an authorized detail result, preserving
+ * existing receipts. Sizes are session metadata, never transfer authority. */
+int batch_add_sized(BatchSelection *, uint32_t id, unsigned limit, uint32_t bytes);
 void batch_remove(BatchSelection *, uint32_t);
 void batch_replace(BatchSelection *, const BatchIds *);
 void batch_downloaded(BatchSelection *, uint32_t);

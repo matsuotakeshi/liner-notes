@@ -139,9 +139,9 @@ static void batch_list(Session *s) {
     uint64_t bytes = 0;
     for (unsigned i = 0; i < b->count; i++) {
         const DisplayListRow row = {
-            .id = b->ids[i], .size = u->file_sizes[i], .transfer_done = b->done[i]};
+            .id = b->ids[i], .size = b->sizes[i], .transfer_done = b->done[i]};
         session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_ROW, &(DisplayMenuView){.row = &row});
-        bytes += u->file_sizes[i];
+        bytes += b->sizes[i];
     }
     const DisplayTransferView summary = {.number = b->count, .bytes = bytes};
     session_display_menu_or_notice(s, DISPLAY_WWIV_BATCH_TOTAL,
@@ -158,12 +158,6 @@ static void batch_command(Session *s, WwivCommand c) {
     } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
         mmm_ui_filer_command(s, "add", c.argument);
     else if (wwiv_key(c, "D") && mmm_number(c.argument, &id)) {
-        for (unsigned i = 0; i < b->count; i++)
-            if (b->ids[i] == id) {
-                memmove(u->file_sizes + i, u->file_sizes + i + 1,
-                        (b->count - i - 1) * sizeof(u->file_sizes[0]));
-                break;
-            }
         batch_remove(b, id);
     } else if (wwiv_key(c, "C"))
         batch_reset(b);
@@ -328,18 +322,11 @@ void wwiv_pds_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         u->file_next = 0;
         u->file_next_is_dirs = 0;
         wwiv_pds_menu(s);
-    } else if (p && p->kind == OPERATION_PAGE_FILE_DETAIL) {
-        const VaultEntry *file = &p->data.file_detail.entry;
-        if (job == JOB_FILE_ADD) {
-            mmm_file_result(s, r, p, 1);
-            for (unsigned i = 0; i < m->files.count; i++)
-                if (m->files.ids[i] == file->id)
-                    u->file_sizes[i] = file->size;
-        } else {
-            mmm_file_result(s, r, p, 0);
-            if (u->question == WWIV_PROTOCOL)
-                protocol_menu(s, 0);
+    } else {
+        int detail = p && p->kind == OPERATION_PAGE_FILE_DETAIL;
+        mmm_file_result(s, r, p, detail && job == JOB_FILE_ADD);
+        if (detail && job != JOB_FILE_ADD && u->question == WWIV_PROTOCOL) {
+            protocol_menu(s, 0);
         }
-    } else
-        mmm_file_result(s, r, p, 0);
+    }
 }

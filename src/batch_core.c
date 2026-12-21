@@ -3,18 +3,33 @@
 void batch_reset(BatchSelection *b) {
     memset(b, 0, sizeof(*b));
 }
-int batch_add(BatchSelection *b, uint32_t id, unsigned limit) {
-    if (!id)
+static int select_file(BatchSelection *b, uint32_t id, unsigned limit, const uint32_t *bytes) {
+    if (!id) {
         return 0;
-    for (unsigned i = 0; i < b->count; i++)
-        if (b->ids[i] == id)
-            return 1;
-    if (b->count >= BATCH_CAPACITY || b->count >= limit)
-        return 0;
-    b->ids[b->count] = id;
-    b->done[b->count] = b->copied[b->count] = 0;
-    b->count++;
+    }
+    unsigned i = 0;
+    while (i < b->count && b->ids[i] != id) {
+        i++;
+    }
+    if (i == b->count) {
+        if (i >= BATCH_CAPACITY || i >= limit) {
+            return 0;
+        }
+        b->ids[i] = id;
+        b->sizes[i] = 0;
+        b->done[i] = b->copied[i] = 0;
+        b->count++;
+    }
+    if (bytes) {
+        b->sizes[i] = *bytes;
+    }
     return 1;
+}
+int batch_add(BatchSelection *b, uint32_t id, unsigned limit) {
+    return select_file(b, id, limit, NULL);
+}
+int batch_add_sized(BatchSelection *b, uint32_t id, unsigned limit, uint32_t bytes) {
+    return select_file(b, id, limit, &bytes);
 }
 void batch_remove(BatchSelection *b, uint32_t id) {
     unsigned i = 0;
@@ -23,10 +38,12 @@ void batch_remove(BatchSelection *b, uint32_t id) {
     if (i == b->count)
         return;
     memmove(b->ids + i, b->ids + i + 1, (b->count - i - 1) * sizeof(b->ids[0]));
+    memmove(b->sizes + i, b->sizes + i + 1, (b->count - i - 1) * sizeof(b->sizes[0]));
     memmove(b->done + i, b->done + i + 1, b->count - i - 1);
     memmove(b->copied + i, b->copied + i + 1, b->count - i - 1);
     b->count--;
     b->ids[b->count] = 0;
+    b->sizes[b->count] = 0;
     b->done[b->count] = b->copied[b->count] = 0;
     if (i < b->copy_at)
         b->copy_at--;
@@ -34,6 +51,7 @@ void batch_remove(BatchSelection *b, uint32_t id) {
 void batch_replace(BatchSelection *b, const BatchIds *ids) {
     /* MATCH replaces selection/receipts; remembered destination remains local. */
     memset(b->ids, 0, sizeof(b->ids));
+    memset(b->sizes, 0, sizeof(b->sizes));
     memset(b->done, 0, sizeof(b->done));
     memset(b->copied, 0, sizeof(b->copied));
     b->count = ids->count > BATCH_CAPACITY ? BATCH_CAPACITY : ids->count;
