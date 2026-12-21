@@ -60,7 +60,8 @@ static int profile_line_valid(const char *text, size_t limit) {
 
 MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
                                            const char *text) {
-    if (field > PROFILE_FIELD_CONTACT || !profile_line_valid(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
+    if (field > PROFILE_FIELD_CONTACT ||
+        !profile_line_valid(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     MemberOutcome result = member_core_profile_set(actor, field, text);

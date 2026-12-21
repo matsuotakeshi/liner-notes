@@ -6,7 +6,7 @@
 
 static void field_names(void) {
     static const char *const names[] = {
-        "HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE", "CONTACT",
+        "HANDLE",  "BIO",      "LOCATION", "OCCUPATION", "INTERESTS", "WEBSITE", "CONTACT",
         "MACHINE", "BIRTHDAY", "REALNAME", "KANA",       "ADDRESS",   "PHONE",
     };
     assert(sizeof(names) / sizeof(names[0]) == PROFILE_FIELDS);
