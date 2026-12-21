@@ -189,7 +189,7 @@
   "src/download_store.c": "534feffaa3fda3ce6ac8a896c5c22eb572b2d9f07fbaedcb6179ecee402089eb",
   "help/en/adminfiles.txt": "15ec1a0cb3112a67e140f5e726639bcf8626868a9d1d102a54fcd23d5fc3122a",
   "src/vault_query_core.h": "c2f976bc9616c2af5b643e5f0221904ca32ef82051c82c27b86f538f32e6a7c6",
-  "src/vault_query_core.c": "ee8c8baa0be1dd43118bafb609f573e6d0f8ea617e039a55196d016771dd5f56",
+  "src/vault_query_core.c": "2c67b57b4b9a49ca94339c51853d820a1dd58c13d445313ed294a8c8671c1b41",
   "src/vault_bridge.c": "2a75db74cb3d1f949f292628ff9ffe03ab7dddd31d9556773beec21f14131444",
   "help/en/files.txt": "51a3c7d5fda16bf5ed2544d93321fa8f2c97772706c988afe9cb2249ebe53883",
   "src/vault_management_core.h": "b21a4e5d151c515082d1a925da92eba5e7b88867911dfd5afe7ac45254d844c2",
