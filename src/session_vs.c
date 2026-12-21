@@ -1013,13 +1013,7 @@ static int extensions(Session *s, VsCommand c) {
         m->screen = MANAGE_SCREEN;
         mmm_manage_menu(s);
     } else if (key(c, "LOGOUT") && m->screen == MAIN_SCREEN) {
-        char cmd[] = "logout";
-        Language language = m->language;
-        mmm_ui_shared_command(s, cmd);
-        if (!s->core.user) {
-            OPENSSL_cleanse(u, sizeof(*u));
-            u->common.language = language;
-        }
+        mmm_ui_shared_logout(s);
     } else
         return 0;
     return 1;

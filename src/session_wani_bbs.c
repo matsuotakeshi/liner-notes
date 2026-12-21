@@ -1300,8 +1300,6 @@ static void login_command(Session *s, const WaniCommand *c) {
 }
 
 static int session_command(Session *s, const WaniCommand *c) {
-    WaniUi *u = wani(s);
-    MmmUi *m = &u->common;
     const char *word = c->word;
     char *arg = c->argument;
     if (!strcmp(word, "?") || wani_equal(word, "help") || wani_equal(word, "h")) {
@@ -1313,13 +1311,7 @@ static int session_command(Session *s, const WaniCommand *c) {
         return 1;
     }
     if (wani_equal(word, "logout")) {
-        char logout[] = "logout";
-        Language language = m->language;
-        mmm_ui_shared_command(s, logout);
-        if (!s->core.user) {
-            OPENSSL_cleanse(u, sizeof(*u));
-            u->common.language = language;
-        }
+        mmm_ui_shared_logout(s);
         return 1;
     }
     if (wani_equal(word, "topic")) {

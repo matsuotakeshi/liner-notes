@@ -1482,13 +1482,7 @@ void net_cock_line(Session *s, char *line) {
         return;
     }
     if (same(c.word, "LOGOUT") && m->screen == MAIN_SCREEN && !*c.argument) {
-        char logout[] = "logout";
-        Language language = m->language;
-        mmm_ui_shared_command(s, logout);
-        if (!s->core.user) {
-            OPENSSL_cleanse(u, sizeof(*u));
-            u->common.language = language;
-        }
+        mmm_ui_shared_logout(s);
         return;
     }
     if (*c.word == '\\' && !*c.argument) {

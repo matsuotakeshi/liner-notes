@@ -321,6 +321,7 @@ void mmm_render_news(Session *s, const ArticlePage *page);
 /* Shared typed terminal actions. Each profile owns its input grammar. */
 void mmm_ui_boards(Session *, uint32_t);
 void mmm_ui_shared_command(Session *, char *);
+void mmm_ui_shared_logout(Session *);
 /** Let the active dialect handle or translate a borrowed writable input line first. */
 void mmm_editor_line(Session *s, char *text);
 /** Handle a borrowed writable editor command after any dialect translation. */

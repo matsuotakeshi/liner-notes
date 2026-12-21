@@ -1104,6 +1104,20 @@ void mmm_ui_shared_command(Session *s, char *text) {
     command(s, text);
 }
 
+static void reset_adapter_state(Session *s, Language language) {
+    OPENSSL_cleanse(mmm_state(s), s->ui_binding.active->state_size);
+    mmm_state(s)->language = language;
+}
+
+void mmm_ui_shared_logout(Session *s) {
+    char cmd[] = "logout";
+    Language language = mmm_view(s)->language;
+    mmm_ui_shared_command(s, cmd);
+    /* These adapters also discard state populated by the signed-out menu. */
+    if (!s->core.user)
+        reset_adapter_state(s, language);
+}
+
 /* LN commands and UI switching share private input guards, not screen eligibility. */
 static int adapter_input_ready(const Session *s) {
     return (!ktbbs_active(s) || ((const KtbbsUi *)s->ui_binding.state)->question == KT_READY) &&
@@ -1509,8 +1523,7 @@ static void cleanup(Session *s, int reason, int notify_revocation) {
         ktbbs_clear_page(s);
     if (big_model_active(s))
         big_model_clear_page(s);
-    OPENSSL_cleanse(mmm_state(s), s->ui_binding.active->state_size);
-    mmm_state(s)->language = language;
+    reset_adapter_state(s, language);
     if (reason == 1 && notify_revocation)
         session_display_menu_or_notice(s, DISPLAY_DIALOG_SESSION_REVOKED, NULL);
 }
