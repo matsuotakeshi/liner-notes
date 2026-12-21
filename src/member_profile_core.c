@@ -9,7 +9,7 @@
 #include "app_limits.h"
 #include <string.h>
 
-/* Indices in the persistent profile field table (profile_store.c). */
+/* Indices in the persistent profile field table (member_fields.c). */
 enum {
     FIELD_HANDLE = 0,
     FIELD_BIO = 1,
@@ -54,7 +54,7 @@ MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, 
 }
 
 /* The line commands and search share byte limits and control-byte rules.
- * Stored field UTF-8 and multiline document rules remain in profile_store. */
+ * Stored field UTF-8 and multiline document rules are defined in member_fields.c. */
 static int profile_line_valid(const char *text, size_t limit) {
     if (!text) {
         return 0;

@@ -6,9 +6,9 @@
 #include "members.h"
 #include "extras.h"
 #include "moderation.h"
-#include "date_filter.h"
+#include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
-#define FIELDS 14
 #include "db_index.h"
 static DbIndex profiles_db;
 static char *profile_texts[32];
@@ -65,72 +65,7 @@ static Durable journal = {-1, 0, 0};
 static uint32_t pending_user, pending_field, pending_size, pending_actor;
 static char pending[CONTENT_BODY + 1];
 static uint32_t edit_actor;
-static const char *keys[] = {"HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "INTERESTS",
-                             "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
-                             "KANA",    "ADDRESS", "PHONE"};
-const char *profile_key(unsigned field) {
-    return field < PROFILE_FIELDS ? keys[field] : "BUFFER";
-}
-int profile_field(const char *key) {
-    for (unsigned i = 0; i < PROFILE_FIELDS; i++)
-        if (!strcmp(key, keys[i]))
-            return (int)i;
-    return -1;
-}
-static int valid(unsigned f, const char *text) {
-    size_t n = strlen(text);
-    if (f >= FIELDS || n > (f == PROFILE_BUFFER ? CONTENT_BODY : f == 1 ? 8192 : f == 0 ? 80 : 320))
-        return 0;
-    for (size_t i = 0; i < n;) {
-        const unsigned char *p = (const unsigned char *)text + i;
-        unsigned c = *p,
-                 len = c < 128                  ? 1
-                       : c >= 0xc2 && c <= 0xdf ? 2
-                       : c >= 0xe0 && c <= 0xef ? 3
-                       : c >= 0xf0 && c <= 0xf4 ? 4
-                                                : 0,
-                 cp = len == 1 ? c
-                      : len    ? c & ((1u << (7 - len)) - 1)
-                               : 0;
-        if (!len || i + len > n)
-            return 0;
-        for (unsigned j = 1; j < len; j++) {
-            if ((p[j] & 0xc0) != 0x80)
-                return 0;
-            cp = (cp << 6) | (p[j] & 63);
-        }
-        if ((cp < 32 &&
-             !((f == 1 || f == PROFILE_BUFFER) && (cp == '\r' || cp == '\n' || cp == '\t'))) ||
-            (cp >= 127 && cp <= 159) || (len == 3 && cp < 2048) || (len == 4 && cp < 65536) ||
-            cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-            return 0;
-        i += len;
-    }
-    if (f == 8 && n) {
-        char shifted[11];
-        if (n != 10 || text[4] != '-')
-            return 0;
-        memcpy(shifted, text, 11);
-        unsigned year = 0;
-        for (unsigned i = 0; i < 4; i++) {
-            if (text[i] < '0' || text[i] > '9')
-                return 0;
-            year = year * 10 + (unsigned)(text[i] - '0');
-        }
-        if (year < 1900 || year > 9999)
-            return 0;
-        unsigned leapyear = 2000 + year % 400;
-        snprintf(shifted, 5, "%04u", leapyear);
-        shifted[4] = '-';
-        uint64_t stamp;
-        if (!date_filter_utc(shifted, &stamp))
-            return 0;
-    }
-    return 1;
-}
-int profile_text_valid(unsigned f, const char *s) {
-    return valid(f, s);
-}
+
 static int apply(void *unused, const DurableRow *r) {
     (void)unused;
     if (!members_name(r->target) || !members_name(r->actor))
@@ -143,8 +78,10 @@ static int apply(void *unused, const DurableRow *r) {
             memcpy(pending + n, r->text, add + 1);
             return 1;
         }
-        if (r->kind != 'E' || add || n != pending_size || !valid(pending_field, pending))
+        if (r->kind != 'E' || add || n != pending_size ||
+            !profile_text_valid(pending_field, pending)) {
             return 0;
+        }
         profile_db_set(pending_user, pending_field, pending, 0);
         pending_user = 0;
         return 1;
@@ -163,8 +100,9 @@ static int apply(void *unused, const DurableRow *r) {
         profile_db_set(r->target, f, NULL, (int)x);
         return 1;
     }
-    if (r->kind != 'I' || f >= FIELDS || x > CONTENT_BODY)
+    if (r->kind != 'I' || f > PROFILE_BUFFER || x > CONTENT_BODY) {
         return 0;
+    }
     pending_user = r->target;
     pending_actor = r->actor;
     pending_field = f;
@@ -206,8 +144,9 @@ int profile_store_broken(void) {
     return journal.broken;
 }
 const char *profile_value(uint32_t u, unsigned f) {
-    if (!members_active(u) || f >= FIELDS)
+    if (!members_active(u) || f > PROFILE_BUFFER) {
         return "";
+    }
     const char *saved = profile_db_get(u, f);
     if (saved)
         return saved;
@@ -242,8 +181,9 @@ static int append(uint32_t u, char kind, const char *text) {
     return 1;
 }
 int profile_set(uint32_t u, unsigned f, const char *text) {
-    if (!members_name(u) || !valid(f, text))
+    if (!members_name(u) || !profile_text_valid(f, text)) {
         return -1;
+    }
     char head[40];
     size_t n = strlen(text);
     snprintf(head, sizeof(head), "%u %zu", f, n);
