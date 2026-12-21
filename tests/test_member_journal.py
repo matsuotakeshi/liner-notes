@@ -132,6 +132,34 @@ def draft_lengths(binary, source):
     compact(binary, source, journal([owner, record, drop]), journal([owner, level]))
 
 
+def group_and_mute_limits(binary, source):
+    accounts = [account(i, f'm{i}'.encode()) for i in range(1, 35)]
+    levels = [row('L', i, values=[(8, 2), (16, i)]) for i in range(1, 35)]
+    mutes = [row('M', flags=b'\1', values=[(12, i)]) for i in range(2, 35)]
+    compact(binary, source, journal(accounts + mutes))
+    # Repeating a mute consumes no slot. A removal frees its position for the next target.
+    events = accounts + mutes[:-1] + [mutes[0], row('M', values=[(12, 2)]), mutes[-1]]
+    expected = accounts + levels[:1] + mutes[-2:0:-1] + [mutes[-1]] + levels[1:]
+    compact(binary, source, journal(events), journal(expected))
+
+    # Move through words 0..3 and back. A migration names groups, not member IDs.
+    events = accounts[:2] + [row('G', i, values=[(8, 1 << 31), (24, 1)]) for i in (1, 2)]
+    for start, end in ((32, 33), (33, 96), (96, 100), (100, 1)):
+        events.append(row('g', start, values=[(8, end), (12, 1)]))
+    expected = accounts[:2] + [row('L', i, values=[(8, 2), (12, 1), (16, i)]) for i in (1, 2)]
+    compact(binary, source, journal(events), journal(expected))
+
+
+def legacy_preferences(binary, source):
+    owner = account(1, b'owner')
+    level = row('L', values=[(8, 2), (16, 1)])
+    first = row('f', flags=bytes([1, 0, 1, 3]), values=[(12, 20), (16, 5)])
+    last = row('F', flags=bytes([0, 1]))
+    expected = first.copy()
+    expected[8:10] = last[8:10]
+    compact(binary, source, journal([owner, first, last]), journal([owner, level, expected]))
+
+
 def rejected(binary, source):
     owner = account(1, b'owner')
     for bad in (
@@ -176,6 +204,8 @@ def run(binary):
         compact(binary, source, raw, expected)
         compact(binary, source, raw, expected)
         compact(binary, source, expected, expected)
+        group_and_mute_limits(binary, source)
+        legacy_preferences(binary, source)
         draft_lengths(binary, source)
         rejected(binary, source)
     print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
