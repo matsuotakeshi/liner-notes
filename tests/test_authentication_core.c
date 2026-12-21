@@ -39,19 +39,34 @@ static void reset(void) {
     assert(today);
     strftime(birthday, sizeof(birthday), "2000-%m-%d", today);
 }
+/* Observe probe order only while checking admission. */
+static unsigned probes;
+static int tracing;
+
+static void record_probe(unsigned id) {
+    if (tracing) {
+        probes = probes * 10 + id;
+    }
+}
+
 int authentication_repository_healthy(void) {
+    record_probe(1);
     return healthy;
 }
 int extras_broken(void) {
+    record_probe(2);
     return extra_bad;
 }
 int profile_store_broken(void) {
+    record_probe(3);
     return profile_bad;
 }
 int members_broken(void) {
+    record_probe(4);
     return member_bad;
 }
 int moderation_broken(void) {
+    record_probe(5);
     return moderation_bad;
 }
 int members_registration_mode(void) {
@@ -161,6 +176,37 @@ void authentication_repository_unread(uint32_t id, uint32_t *articles, uint32_t 
     *articles = 10;
     *boards = 2;
 }
+static void admission_order(void) {
+    /* A malformed request must still report the first failed store. */
+    for (unsigned mask = 0; mask < 32; mask++) {
+        reset();
+        healthy = !(mask & 1);
+        extra_bad = mask & 2;
+        profile_bad = mask & 4;
+        member_bad = mask & 8;
+        moderation_bad = mask & 16;
+        AuthenticationOutcome expected = !healthy                   ? AUTH_BOARD_STORAGE
+                                         : extra_bad || profile_bad ? AUTH_EXTRAS_STORAGE
+                                         : member_bad               ? AUTH_MEMBER_STORAGE
+                                         : moderation_bad           ? AUTH_MODERATION_STORAGE
+                                                                    : AUTH_REJECTED;
+        AuthenticationResult out;
+        memset(&out, 0xff, sizeof(out));
+        tracing = 1;
+        probes = 0;
+        assert(authentication_core(NULL, &out) == expected);
+        tracing = 0;
+        assert(probes == (!healthy      ? 1u
+                          : extra_bad   ? 12u
+                          : profile_bad ? 123u
+                          : member_bad  ? 1234u
+                                        : 12345u));
+        assert(!auth_calls && !save_calls);
+        zero(&out, sizeof(out));
+    }
+    puts("PASS: first storage failure before authentication syntax, no later probes");
+}
+
 static void health_order(void) {
     reset();
     AuthenticationResult out;
@@ -338,6 +384,7 @@ static void bootstrap_and_cleanup(void) {
     assert(authentication_core(&request, NULL) == AUTH_REJECTED);
 }
 int main(void) {
+    admission_order();
     health_order();
     rejection_and_policy();
     decoding_and_validation();
