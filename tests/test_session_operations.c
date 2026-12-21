@@ -184,6 +184,11 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     exchange(s, q, r, "profile-reject-private-handle");
     assert(r->feedback.failed && !r->board_refresh);
 
+    q->action = 'B';
+    strcpy(q->body, "Alpha\nBeta");
+    exchange(s, q, r, "profile-bio-save");
+    assert(!r->feedback.failed && r->service_action == '0');
+
     memset(q, 0, sizeof(*q));
     q->op = 'Z';
     q->action = 17;
@@ -193,6 +198,10 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     const MemberProfile *profile = &r->page.data.profile;
     assert(profile->user == s->user && !strcmp(profile->handle, "Test Handle"));
     assert(!strcmp(profile->name, "apiuser") && !strcmp(s->username, "apiuser"));
+    assert(!strcmp(profile->bio, "Alpha\nBeta"));
+    assert(strstr(r->text, "HANDLE Test Handle\r\nBIO \r\n"));
+    assert(strstr(r->text, "PROFILEBODY 10\r\nAlpha\nBetaEND PROFILE\r\n"));
+    assert(!r->feedback.page_found);
     q->number = article + 1;
     exchange(s, q, r, "profile-missing-article");
     assert(r->feedback.failed && !strcmp(r->text, "ERR no article\r\n"));
@@ -204,11 +213,21 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     exchange(s, q, r, "profile-search-list");
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILES);
     assert(r->page.data.profiles.count == 1 && r->page.data.profiles.rows[0].user == s->user);
+    assert(strstr(r->text, " apiuser Test Handle\r\nEND NEXT 0\r\n"));
+    assert(!strstr(r->text, "Alpha"));
     assert(r->feedback.page_found && !r->feedback.page_next);
     q->notes_unread = 1;
     exchange(s, q, r, "profile-search-detail");
     assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILE);
     assert(r->page.data.profile.user == s->user && strstr(r->text, "END NEXT 0\r\n"));
+    assert(strstr(r->text, "HANDLE Test Handle\r\nBIO Alpha\nBeta\r\n"));
+    assert(!strstr(r->text, "PROFILEBODY") && r->feedback.page_found);
+
+    strcpy(q->title, "No matching handle");
+    exchange(s, q, r, "profile-search-empty");
+    assert(!r->feedback.failed && r->page.kind == OPERATION_PAGE_PROFILES);
+    assert(!r->page.data.profiles.count && r->feedback.page_found);
+    assert(!strcmp(r->text, "PROFILES No matching handle\r\nEND NEXT 0\r\n"));
 }
 
 static void member_preferences(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
