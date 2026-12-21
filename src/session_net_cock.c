@@ -422,6 +422,39 @@ static void next_article(Session *s) {
     flat_page(s, u->selected ? u->selected + 1 : 0, 0, u->continuous ? NC_HEADER_BODY : NC_HEADERS);
 }
 
+static int navigate_list(Session *s, const char *word) {
+    NetCockUi *u = nc(s);
+    if (same(word, "MORE")) {
+        if (!u->list_cursor) {
+            invalid(s);
+        } else {
+            flat_page(s, u->list_cursor, 0, u->page);
+        }
+        return 1;
+    }
+    if (same(word, "A") || same(word, "L")) {
+        flat_page(s, 0, 0, same(word, "A") ? NC_LIST_NAMES : NC_LIST_IDS);
+        return 1;
+    }
+    if (same(word, "N")) {
+        next_article(s);
+        return 1;
+    }
+    if (same(word, "B")) {
+        if (u->selected > 1) {
+            flat_page(s, u->selected - 1, 1, NC_HEADERS);
+        } else {
+            invalid(s);
+        }
+        return 1;
+    }
+    if (same(word, "T") || same(word, "E")) {
+        flat_page(s, 0, same(word, "E"), NC_HEADERS);
+        return 1;
+    }
+    return 0;
+}
+
 static int navigate_history(Session *s, const char *word) {
     NetCockUi *u = nc(s);
     if (same(word, "U")) {
@@ -471,32 +504,7 @@ static void read_line(Session *s, NetInput c) {
         home(s);
         return;
     }
-    if (same(c.word, "MORE")) {
-        if (!u->list_cursor) {
-            invalid(s);
-        } else {
-            flat_page(s, u->list_cursor, 0, u->page);
-        }
-        return;
-    }
-    if (same(c.word, "A") || same(c.word, "L")) {
-        flat_page(s, 0, 0, same(c.word, "A") ? NC_LIST_NAMES : NC_LIST_IDS);
-        return;
-    }
-    if (same(c.word, "N")) {
-        next_article(s);
-        return;
-    }
-    if (same(c.word, "B")) {
-        if (u->selected > 1) {
-            flat_page(s, u->selected - 1, 1, NC_HEADERS);
-        } else {
-            invalid(s);
-        }
-        return;
-    }
-    if (same(c.word, "T") || same(c.word, "E")) {
-        flat_page(s, 0, same(c.word, "E"), NC_HEADERS);
+    if (navigate_list(s, c.word)) {
         return;
     }
     if (same(c.word, "W")) {
@@ -1644,21 +1652,33 @@ static void body_result(Session *s, SessionResultView result) {
     u->continuous = u->scanning = 0;
 }
 
+static void failed_job(NetCockUi *u, MmmJob job) {
+    switch (job) {
+    case JOB_NET_PAGE:
+    case JOB_NET_BODY:
+    case JOB_NET_HEADER:
+    case JOB_NET_SEEN:
+    case JOB_BOARD:
+    case JOB_NET_OPERATION:
+        u->continuous = u->scanning = 0;
+        u->back_action = 0;
+        u->restore_mode = 0;
+        break;
+    case JOB_TRANSFER:
+        u->close_after_batch = 0;
+        break;
+    default:
+        break;
+    }
+}
+
 void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
     const OperationPage *page = result.page;
     const OperationContent *content = result.content;
     if (result.status != SESSION_RESULT_OK) {
-        if (job == JOB_NET_PAGE || job == JOB_NET_BODY || job == JOB_NET_HEADER ||
-            job == JOB_NET_SEEN || job == JOB_BOARD || job == JOB_NET_OPERATION) {
-            u->continuous = u->scanning = 0;
-            u->back_action = 0;
-            u->restore_mode = 0;
-        }
-        if (job == JOB_TRANSFER) {
-            u->close_after_batch = 0;
-        }
+        failed_job(u, job);
         return;
     }
     switch (job) {
