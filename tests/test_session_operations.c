@@ -166,6 +166,37 @@ static void extended_requests(const SessionCore *member, BoardRequest *q, BoardR
     }
 }
 
+/* A rejected request must not start an editor, finish a save or grant access.
+ * Use a bad cursor to distinguish authorization from argument validation. */
+static void management_denials(const SessionCore *member, BoardRequest *q, BoardResult *r) {
+    SessionCore actor = {.active = 1, .id = 904, .slot = 3, .structured = 1, .now = 1000};
+    actor.user = member->user;
+    actor.user_epoch = member->user_epoch;
+    static const struct {
+        char action;
+        const char *body;
+    } cases[] = {
+        {'A', ""}, {'O', ""},      {'O', "MENU 1"}, {'P', ""}, {'S', ""},
+        {'C', ""}, {'I', ""},      {'W', "guide"},  {'D', ""}, {'M', ""},
+        {'B', ""}, {'?', "guide"}, {0, "guide"},    {'U', ""},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        memset(q, 0, sizeof(*q));
+        q->op = '(';
+        q->action = cases[i].action;
+        q->board = 1;
+        q->cursor = 999;
+        strcpy(q->body, cases[i].body);
+        exchange(&actor, q, r, "board-management-denied");
+        const char *error =
+            cases[i].action == 'U' ? "ERR board unavailable\r\n" : "ERR admin required\r\n";
+        assert(r->feedback.failed && !r->revoked && !strcmp(r->text, error));
+        assert(!r->service_action && !r->service_number && !r->board_refresh);
+        assert(!r->board_grant && !r->board_revision && !r->draft_body[0]);
+        assert(r->page.kind == OPERATION_PAGE_NONE && !r->feedback.page_found);
+    }
+}
+
 /* The editor and import paths share storage but different completion actions.
  * Import always reads the buffer, including when number is the biography slot. */
 static void profile_documents(SessionCore *s, BoardRequest *q, BoardResult *r) {
@@ -1393,6 +1424,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
     extended_requests(&s, q, r);
+    management_denials(&s, q, r);
     vault_requests(&s, q, r);
     conference_requests(&s, q, r, verify);
     SessionCore guest = {
