@@ -62,4 +62,7 @@
   `test-vault-queue`、`test-board-job` が成功。関連37翻訳単位の部分リンク、
   セッションのチャット処理と実ワーカー試験のコンパイル、境界17件、日英カタログを確認。
   WindowsにないPOSIX宣言はツリー外で補った。品質検査の新規指摘は0件。
-  管理要求とチャットの実ワーカー試験は #355 のHosted CIで確認する。
+- `244c3ab2` のHosted CI 11件が成功しました。
+  [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/50750436152/job/156605954719) と
+  [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/50750436299/job/156605954952) で
+  ボード管理の失敗応答、チャットの受信・ミュート構文と実ワーカーの拒否・照会を確認しました。長時間のZMODEM試験2件は対象外です。
