@@ -1549,6 +1549,45 @@ static void signed_mail(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_
     mail_scan_pair(s, q, r, parent, id);
 }
 
+static void mail_notification_requests(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'U';
+    exchange(s, q, r, "mail-notify-query");
+    assert(!r->feedback.failed && r->mail_action == 'U' && !r->mail_revision);
+    assert(r->mail_notify_user == s->user && !r->mail_notify_deny);
+    assert(!strcmp(r->text, "MAIL NOTIFY ON\r\n"));
+    uint32_t revision = r->mail_notify_revision;
+
+    q->number = 2;
+    exchange(s, q, r, "mail-notify-off");
+    assert(!r->feedback.failed && r->mail_action == 'U' && !r->mail_revision);
+    assert(r->mail_notify_user == s->user && r->mail_notify_deny);
+    assert(r->mail_notify_revision == revision + 1 && !strcmp(r->text, "MAIL NOTIFY OFF\r\n"));
+    exchange(s, q, r, "mail-notify-repeat-off");
+    assert(!r->feedback.failed && r->mail_notify_deny && r->mail_notify_revision == revision + 1);
+
+    q->number = UINT32_MAX;
+    exchange(s, q, r, "mail-notify-invalid");
+    assert(r->feedback.failed && r->mail_action == 'U' && r->mail_outcome == MAIL_CORE_UNAVAILABLE);
+    assert(!r->mail_notify_user && !r->mail_notify_deny && !r->mail_notify_revision);
+    assert(!strcmp(r->text, "MAIL ERROR unavailable\r\n"));
+}
+
+static void mail_notification_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r,
+                                            uint32_t revision) {
+    memset(q, 0, sizeof(*q));
+    q->op = 'm';
+    q->action = 'U';
+    exchange(s, q, r, "mail-notify-restored");
+    assert(!r->feedback.failed && r->mail_notify_user == s->user && r->mail_notify_deny);
+    assert(r->mail_notify_revision == revision && !strcmp(r->text, "MAIL NOTIFY OFF\r\n"));
+    q->number = 1;
+    exchange(s, q, r, "mail-notify-on");
+    assert(!r->feedback.failed && r->mail_notify_user == s->user && !r->mail_notify_deny);
+    assert(r->mail_notify_revision == revision + 1 && !strcmp(r->text, "MAIL NOTIFY ON\r\n"));
+}
+
 static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
     memset(q, 0, sizeof(*q));
     q->op = 'm';
@@ -1875,6 +1914,8 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         assert(r->saved_charset == CHARSET_EUC_JP);
         assert(r->preferences && r->language == 1 && r->pager == 1);
         assert(r->columns == 119 && r->rows == 31 && r->editor_preference == 1 && r->ui_aux == 3);
+        assert(r->mail_notify_deny && r->mail_notify_revision);
+        uint32_t notification_revision = r->mail_notify_revision;
         stage("disconnect-preferences-restored");
         article_draft_after_restart(&s, q, r, expected_article, r->saved_draft_notice);
         check_scanlists(&s, q, r, RETAINED_LISTS);
@@ -1882,6 +1923,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         wwiv_file_date(&s, q, r, 1);
         shared_and_personal_modes(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
+        mail_notification_after_restart(&s, q, r, notification_revision);
         chat_after_restart(&s, q, r);
         vault_requests(&s, q, r);
         conference_requests(&s, q, r, verify);
@@ -2066,6 +2108,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->feedback.failed && !r->content.kind && !r->mail_id &&
            !strstr(r->draft_body, "private body"));
     mail_requests(&s, q, r, mail);
+    mail_notification_requests(&s, q, r);
     enable_signature(&s, q, r);
     mail_draft_requests(&s, q, r);
     signed_mail(&s, q, r, mail);
