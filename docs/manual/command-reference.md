@@ -17,6 +17,8 @@
 
 一覧の続きを表示する `SEARCHFROM`、`FINDFROM`、`NEWSFROM`、`PROFILESFROM`、`FILESEARCHFROM`、`FILESINFROM`、`FILENEWSFROM` は、開始位置と元の条件を指定するコネクタ向け操作です。通常のメニューでは `+` が条件を保持して次ページを取得します。メール内の `SEARCHFROM` / `NEWSFROM` はメールを対象にするため、主画面の記事検索と混同しません。
 
+RTBBSの `HELP TALK` は `HELP CHAT` と同じ案内を表示します。`HELP SIGOP` はSIGOPまたは全体管理者向けです。
+
 管理者の案内は `HELP ADMINMEMBERS`、`HELP ADMINBOARDS`、`HELP ADMINFILES`、`HELP ADMINCONNECTIONS`、`HELP ADMINSTORAGE` から用途別に読めます。記事管理は `HELP CONTENT`。案内の閲覧と実行のどちらにも権限確認があります。
 
 以下はWebのフォームから送る名前付き操作の索引です。
