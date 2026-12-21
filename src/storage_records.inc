@@ -118,29 +118,35 @@ static unsigned row_attachment_count(const unsigned char *r) {
 }
 
 static size_t row_size(unsigned kind, const unsigned char *r) {
-    if (kind == 17)
+    if (kind == 17) {
         return 640;
-    if (kind >= 4)
+    }
+    if (kind >= 4) {
         return kind == 15 ? 32 : kind == 16 ? 512 : 4096;
+    }
     if (kind == 1) {
         unsigned body = rget(r + 12);
-        if (!(rget(r) & 0x80000000u))
+        if (!(rget(r) & 0x80000000u)) {
             return body <= 1024 ? 1168 : 0;
+        }
         return body <= 262144 ? 144 + body : 0;
     }
     if (kind == 2) {
         unsigned body = rget(r + 32);
-        if (!r[0] || !strchr("swrdctvagux", r[0]))
+        if (!r[0] || !strchr("swrdctvagux", r[0])) {
             return body <= 1024 ? 1152 : 0;
+        }
         unsigned count = row_attachment_count(r);
         return body <= 262144 && count <= 16 ? 128 + body + 4 * count : 0;
     }
     if (r[0] == 'D' || r[0] == 'd') {
         unsigned body = rget(r + 24);
-        if (r[0] == 'D')
+        if (r[0] == 'D') {
             return body <= 1024 ? 1152 : 0;
-        if (body > 262144)
+        }
+        if (body > 262144) {
             return 0;
+        }
         return 116 + body < 128 ? 128 : 116 + body;
     }
     return 128;
@@ -161,11 +167,10 @@ static EventRowLayout event_row_layout(int kind) {
         return (EventRowLayout){.actor = 16, .target = 8, .context = 12, .stamp = 20};
     }
     if (kind == 16) {
-        return (EventRowLayout){.actor = 12, .target = 8, .context = 348,
-                                .stamp = 340, .text = 20, .limit = 320};
+        return (EventRowLayout){
+            .actor = 12, .target = 8, .context = 348, .stamp = 340, .text = 20, .limit = 320};
     }
-    return (EventRowLayout){.actor = 8, .target = 12, .stamp = 16,
-                            .text = 28, .limit = 3000};
+    return (EventRowLayout){.actor = 8, .target = 12, .stamp = 16, .text = 28, .limit = 3000};
 }
 
 static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
@@ -176,8 +181,8 @@ static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
     const int event = sqlite3_column_int(q, 1);
     const int flags = sqlite3_column_int(q, 8);
     if (offset < 8 || (offset - 8) % (sqlite3_int64)bytes != 0 || at < offset ||
-        at - offset >= (sqlite3_int64)bytes || n < 0 || (unsigned)n > layout.limit ||
-        event < 1 || event > 255 || flags < 0 || flags > (layout.context ? 1 : 0)) {
+        at - offset >= (sqlite3_int64)bytes || n < 0 || (unsigned)n > layout.limit || event < 1 ||
+        event > 255 || flags < 0 || flags > (layout.context ? 1 : 0)) {
         return 0;
     }
     unsigned char *r = s->row_cache;
@@ -220,8 +225,9 @@ static int load_event_row(Store *s, sqlite3_int64 at) {
         "SELECT offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,context_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
         row_tables[s->kind]);
     sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
         return 0;
+    }
     sqlite3_bind_int64(q, 1, s->id);
     sqlite3_bind_int64(q, 2, at);
     int ok = sqlite3_step(q) == SQLITE_ROW && decode_event_row(s, at, q);
@@ -233,8 +239,8 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     const EventRowLayout layout = event_row_layout(s->kind);
     const unsigned text_size = layout.text ? rget(r + layout.text - 4) : 0;
     if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
-        r[2] || r[3] || text_size > layout.limit ||
-        memchr(r + layout.text, 0, text_size) || event_sum(r, n) != rget(r + n - 4)) {
+        r[2] || r[3] || text_size > layout.limit || memchr(r + layout.text, 0, text_size) ||
+        event_sum(r, n) != rget(r + n - 4)) {
         return 0;
     }
     if (layout.text) {
@@ -249,8 +255,9 @@ static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char 
     snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
              row_tables[s->kind]);
     sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK) {
         return 0;
+    }
     sqlite3_bind_int64(q, 1, s->id);
     sqlite3_bind_int64(q, 2, offset);
     sqlite3_bind_int(q, 3, r[0]);
@@ -418,7 +425,8 @@ static int restore_mail(Store *s, sqlite3_int64 offset, size_t n, const RecordCo
     return 1;
 }
 
-static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q, const RecordColumns *fields) {
+static int restore_member(unsigned char *r, size_t n, sqlite3_stmt *q,
+                          const RecordColumns *fields) {
     const int event = sqlite3_column_int(q, 13);
     if (event == 'D' || event == 'd') {
         if (fields->attribute_bytes != 36 || n < 116 + fields->body_bytes) {
@@ -462,8 +470,7 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
         .login_bytes = (size_t)sqlite3_column_bytes(q, 9),
     };
     if (length < 128 || length > ROW_MAX || offset < 8 || offset > at || at - offset >= length ||
-        !record_text_fits(&fields) ||
-        fields.attribute_bytes > sizeof(fields.attributes)) {
+        !record_text_fits(&fields) || fields.attribute_bytes > sizeof(fields.attributes)) {
         return 0;
     }
     if (storage_version >= 5 && !valid_record_numbers(q, s->kind)) {
@@ -507,8 +514,9 @@ static int decode_record_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
 
 /* Reconstruction uses one bounded row cache per open stream, not all bodies. */
 static int row_load(Store *s, sqlite3_int64 at) {
-    if (s->row_cache && at >= s->row_at && at - s->row_at < (sqlite3_int64)s->row_bytes)
+    if (s->row_cache && at >= s->row_at && at - s->row_at < (sqlite3_int64)s->row_bytes) {
         return 1;
+    }
     /* Rebuilding a different row overwrites the buffer before all checks finish. */
     s->row_bytes = 0;
     if (!s->row_cache) {
@@ -517,8 +525,9 @@ static int row_load(Store *s, sqlite3_int64 at) {
             return 0;
         }
     }
-    if (s->kind == 17)
+    if (s->kind == 17) {
         return vault_row_load(s, at);
+    }
     if (s->kind >= 4) {
         return load_event_row(s, at);
     }
@@ -528,8 +537,9 @@ static int row_load(Store *s, sqlite3_int64 at) {
         "SELECT offset,length,record_id,parent_id,actor_id,recipient_id,created_at,title,body,login,salt,password_hash,attributes,event_type,sender_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
         row_tables[s->kind]);
     sqlite3_stmt *q = NULL;
-    if (sqlite3_prepare_v2(s->db, sqltext, -1, &q, NULL) != SQLITE_OK)
+    if (sqlite3_prepare_v2(s->db, sqltext, -1, &q, NULL) != SQLITE_OK) {
         return 0;
+    }
     sqlite3_bind_int64(q, 1, s->id);
     sqlite3_bind_int64(q, 2, at);
     int ok = sqlite3_step(q) == SQLITE_ROW && decode_record_row(s, at, q);
@@ -671,8 +681,8 @@ static int insert_mail_attachments(Store *s, sqlite3_int64 offset, const unsigne
                                    size_t n) {
     const unsigned count = row_attachment_count(r);
     sqlite3_stmt *q = NULL;
-    if (count > 16 || sqlite3_prepare_v2(s->db, "INSERT INTO mail_attachments VALUES(?,?,?,?)",
-                                         -1, &q, NULL) != SQLITE_OK) {
+    if (count > 16 || sqlite3_prepare_v2(s->db, "INSERT INTO mail_attachments VALUES(?,?,?,?)", -1,
+                                         &q, NULL) != SQLITE_OK) {
         return 0;
     }
     const unsigned char *ids = r + n - 4 - 4 * count;
@@ -702,10 +712,13 @@ static int verify_inserted_record(const Store *s, sqlite3_int64 offset, const un
 }
 
 static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
-    if (s->kind == 17)
+    if (s->kind == 17) {
         return vault_row_insert(s, offset, r, n);
-    if (n < 32 || n > ROW_MAX || (s->kind <= 3 && (n < 128 || row_size((unsigned)s->kind, r) != n)))
+    }
+    if (n < 32 || n > ROW_MAX ||
+        (s->kind <= 3 && (n < 128 || row_size((unsigned)s->kind, r) != n))) {
         return 0;
+    }
     if (s->kind >= 4) {
         return insert_event_row(s, offset, r, n);
     }
@@ -723,9 +736,8 @@ static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, si
     if (!insert_record_columns(s, offset, r, n, &fields)) {
         return 0;
     }
-    if (storage_version >= 5 &&
-        !normal_fields(s, offset, s->kind == 1 ? 0 : r[0], fields.attributes,
-                       &fields.attribute_bytes, 1)) {
+    if (storage_version >= 5 && !normal_fields(s, offset, s->kind == 1 ? 0 : r[0],
+                                               fields.attributes, &fields.attribute_bytes, 1)) {
         return 0;
     }
     if (storage_version >= 4 && s->kind == 2 && !insert_mail_attachments(s, offset, r, n)) {
