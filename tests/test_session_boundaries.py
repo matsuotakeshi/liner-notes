@@ -20,6 +20,7 @@ PRIVATE_HEADERS = {
     'board_request.h',
     'board_mail.h',
     'board_article.h',
+    'board_article_pages.h',
     'board_traversal.h',
     'board_subscriptions.h',
     'board_member.h',
@@ -183,6 +184,7 @@ class SessionBoundaries(unittest.TestCase):
                     'board_request.h',
                     'board_mail.h',
                     'board_article.h',
+                    'board_article_pages.h',
                     'board_traversal.h',
                     'board_subscriptions.h',
                     'board_member.h',
@@ -357,6 +359,19 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
 
+    def test_article_pages_only_format_authorized_results(self):
+        source = SRC / 'board_article_pages.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        recipe = compile_recipe('test-board-article-pages')
+        for name in ('src/board_article_pages.c', 'src/board_request.c'):
+            self.assertEqual(recipe.count(name), 1)
+        self.assertTrue(
+            set(reachable(source)).isdisjoint({'article_repository.h', 'board_store.h'})
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:article_repository_\w+|article_mark_seen|catalog_read) \(')
+
     def test_worker_audit_does_not_infer_events_from_display(self):
         # The quality baseline predates the split. Policy journal records also
         # have a text field, but are storage inputs, not worker completions.
@@ -371,6 +386,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_request.c',
             'board_mail.c',
             'board_article.c',
+            'board_article_pages.c',
             'board_traversal.c',
             'board_feature_store.c',
             'board_vs.c',

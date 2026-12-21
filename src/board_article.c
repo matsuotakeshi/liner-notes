@@ -1,17 +1,15 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_article.h"
+#include "board_article_pages.h"
 #include "board_request.h"
 #include "article_core.h"
 #include "article_repository.h"
 #include "board_policy.h"
 #include "catalog.h"
 #include "content_limits.h"
-#include "date_filter.h"
-#include "runtime_limits.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 /* The grants belong to this job. Core rechecks the actor and the target board. */
 static ArticleActor article_actor(const BoardRequest *q) {
@@ -51,15 +49,7 @@ static void display_article_page(const BoardRequest *q, BoardResult *r, int sear
         }
         return;
     }
-    OPERATION_PAGE(r, ARTICLES, articles, page);
-    size_t pos = search ? (size_t)snprintf(r->text, sizeof(r->text), "SEARCH %s\r\n", q->title)
-                        : (size_t)snprintf(r->text, sizeof(r->text), "LIST %u\r\n", page.total);
-    for (unsigned i = 0; i < page.count; i++) {
-        const ArticleSummary *row = &page.rows[i];
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %u %s\r\n", row->id,
-                                row->parent, row->title);
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_articles(r, &page, q, search ? BOARD_PAGE_SEARCH : BOARD_PAGE_LIST);
 }
 
 static void display_article_tree(const BoardRequest *q, BoardResult *r) {
@@ -88,16 +78,7 @@ static void display_article_tree(const BoardRequest *q, BoardResult *r) {
         }
         return;
     }
-    OPERATION_PAGE(r, TREE, tree, page);
-    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "TREE %u\r\n", page.root);
-    for (unsigned i = 0; i < page.count; i++) {
-        const ArticleTreeRow *row = &page.rows[i];
-        unsigned indent = row->depth > 12 ? 24 : row->depth * 2;
-        pos += (size_t)snprintf(
-            r->text + pos, sizeof(r->text) - pos, "%*s#%u parent=%u depth=%u %.80s\r\n",
-            (int)indent, "", row->summary.id, row->summary.parent, row->depth, row->summary.title);
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_tree(r, &page);
 }
 
 static void display_article_notes(const BoardRequest *q, BoardResult *r) {
@@ -124,29 +105,7 @@ static void display_article_notes(const BoardRequest *q, BoardResult *r) {
         }
         return;
     }
-    OPERATION_PAGE(r, NOTES, notes, page);
-    size_t pos =
-        (size_t)snprintf(r->text, sizeof(r->text),
-                         q->notes_unread ? "NOTES UNREAD %u\r\n" : "NOTES %u\r\n", page.total);
-    for (unsigned i = 0; i < page.count; i++) {
-        const ArticleNoteRow *row = &page.rows[i];
-        char date[32] = "unknown", unread_text[16];
-        time_t t = (time_t)row->updated;
-        struct tm *tm = row->updated ? localtime(&t) : NULL;
-        if (tm) {
-            strftime(date, sizeof(date), date_pattern(), tm);
-        }
-        if (page.unread_known) {
-            snprintf(unread_text, sizeof(unread_text), "%u", row->unread);
-        } else {
-            strcpy(unread_text, "-");
-        }
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                "#%u replies=%u latest=%u updated=%s unread=%s %.80s\r\n",
-                                row->summary.id, row->replies, row->latest, date, unread_text,
-                                row->summary.title);
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_notes(r, &page, q->notes_unread);
 }
 
 static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, int inspect) {
@@ -250,14 +209,7 @@ static void article_read_state(const BoardRequest *q, BoardResult *r) {
             strcpy(r->text, "NO UNREAD\r\n");
         }
     } else {
-        OPERATION_PAGE(r, UNREAD, unread, page);
-        size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "UNREAD %u\r\n", page.total);
-        for (unsigned i = 0; i < page.count; i++) {
-            const ArticleUnreadRow *row = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "#%u root=%u %.80s\r\n",
-                                    row->summary.id, row->root, row->summary.title);
-        }
-        board_end_listing(r, pos, page.next);
+        board_reply_unread(r, &page);
     }
 }
 
@@ -372,24 +324,6 @@ static void article_query_error(BoardResult *r, ArticleOutcome result, const cha
     }
 }
 
-static void finish_article_query(const BoardRequest *q, BoardResult *r, const ArticlePage *page) {
-    OPERATION_PAGE(r, ARTICLES, articles, *page);
-    const char *scope = q->scope == ARTICLE_SUBTREE ? "SUBTREE" : q->scope ? "ALL" : "HERE";
-    size_t pos;
-    if (q->action == EXTRA_NEWS) {
-        pos = (size_t)snprintf(r->text, sizeof(r->text), "NEWS %s %s\r\n", scope, q->title);
-    } else {
-        pos = (size_t)snprintf(r->text, sizeof(r->text), "FIND %s %s %s\r\n", scope, q->username,
-                               q->title);
-    }
-    for (unsigned i = 0; i < page->count; i++) {
-        const ArticleSummary *row = &page->rows[i];
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %u %u %s\r\n", row->id,
-                                row->board, row->parent, row->title);
-    }
-    board_end_listing(r, pos, page->next);
-}
-
 static void list_article_news(const BoardRequest *q, BoardResult *r) {
     uint64_t since;
     if (!board_request_since(q, &since) || q->cursor > CONTENT_ID_MAX + 1 ||
@@ -405,7 +339,7 @@ static void list_article_news(const BoardRequest *q, BoardResult *r) {
         article_query_error(r, result, "ERR extended syntax\r\n");
         return;
     }
-    finish_article_query(q, r, &page);
+    board_reply_articles(r, &page, q, BOARD_PAGE_NEWS);
 }
 
 static void find_articles(const BoardRequest *q, BoardResult *r) {
@@ -432,7 +366,7 @@ static void find_articles(const BoardRequest *q, BoardResult *r) {
         strcpy(r->text, "SCAN END\r\n");
         return;
     }
-    finish_article_query(q, r, &page);
+    board_reply_articles(r, &page, q, BOARD_PAGE_FIND);
 }
 
 static void read_direct_article(const BoardRequest *q, BoardResult *r) {
@@ -502,27 +436,7 @@ static void list_article_audit(const BoardRequest *q, BoardResult *r) {
         }
         return;
     }
-    OPERATION_PAGE(r, ARTICLE_AUDIT, article_audit, page);
-    size_t pos =
-        (size_t)(page.article || page.actor
-                     ? snprintf(r->text, sizeof(r->text), "AUDIT %u ARTICLE %u ACTORID %u\r\n",
-                                page.start, page.article, page.actor)
-                     : snprintf(r->text, sizeof(r->text), "AUDIT %u\r\n", page.start));
-    for (unsigned i = 0; i < page.count; i++) {
-        const ArticleAuditRow *row = &page.rows[i];
-        char date[32] = "unknown";
-        time_t stamp = (time_t)row->time;
-        struct tm *tm = row->time ? localtime(&stamp) : NULL;
-        if (tm) {
-            strftime(date, sizeof(date), date_pattern(), tm);
-        }
-        const char *actions[] = {"HIDE",   "RESTORE",   "WITHDRAW", "RETITLE",
-                                 "AUTHOR", "CHAT_KICK", "SUSPEND",  "RESUME"};
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                "EVENT %u %s %u %s %s %u %u\r\n", row->sequence, date, row->actor,
-                                row->actor_name, actions[row->action], row->target, row->board);
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_article_audit(r, &page);
 }
 
 static void board_list_error(ArticleOutcome result, BoardResult *r) {
@@ -571,24 +485,7 @@ static void list_boards(const BoardRequest *q, BoardResult *r) {
             page.rows[i].depth = 0;
         }
     }
-    OPERATION_PAGE(r, BOARDS, boards, page);
-    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "BOARDS\r\n");
-    for (unsigned i = 0; i < page.count; i++) {
-        const ArticleBoardRow *row = &page.rows[i];
-        unsigned depth = row->depth;
-        unsigned indent = depth > 12 ? 24 : depth * 2;
-        char count[16];
-        if (row->unread_known) {
-            snprintf(count, sizeof(count), "%u", row->unread);
-        } else {
-            strcpy(count, "-");
-        }
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
-                                "%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                                (int)indent, "", row->id, row->parent, depth,
-                                row->writable ? "yes" : "no", count, row->title);
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_boards(r, &page);
 }
 
 static void enter_board(const BoardRequest *q, BoardResult *r) {

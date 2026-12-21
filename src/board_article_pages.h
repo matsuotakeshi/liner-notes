@@ -1,0 +1,37 @@
+#ifndef LINER_BOARD_ARTICLE_PAGES_H
+#define LINER_BOARD_ARTICLE_PAGES_H
+
+/** @file
+ * @brief Worker reply formats for bounded pages already authorized by Article Core.
+ * Borrow inputs for this call only. Each reply carries the legacy text and cursor.
+ * Structured jobs also receive an owned copy of the same page.
+ */
+#include "operation.h"
+
+typedef enum {
+    BOARD_PAGE_LIST,
+    BOARD_PAGE_SEARCH,
+    BOARD_PAGE_NEWS,
+    BOARD_PAGE_FIND
+} BoardArticlePageFormat;
+
+/** Use the query fields for the header only. NEWS and FIND include board IDs. */
+void board_reply_articles(BoardResult *r, const ArticlePage *page, const BoardRequest *q,
+                          BoardArticlePageFormat format);
+
+/** Cap indentation without changing the actual depth or parent. */
+void board_reply_tree(BoardResult *r, const ArticleTreePage *page);
+
+/** Preserve the distinction between an unavailable unread count and zero. */
+void board_reply_notes(BoardResult *r, const ArticleNotesPage *page, int unread_only);
+
+/** Report unread rows without marking any as seen. */
+void board_reply_unread(BoardResult *r, const ArticleUnreadPage *page);
+
+/** Preserve the audit scope and the history action names. */
+void board_reply_article_audit(BoardResult *r, const ArticleAuditPage *page);
+
+/** Use the caller's board projection for both result formats. */
+void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page);
+
+#endif
