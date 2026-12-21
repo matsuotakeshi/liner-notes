@@ -147,6 +147,22 @@ static void dedicated_route(void) {
     assert(door_core_find(&catalog, 26)->slots == 256);
     door_core_clear(&catalog);
 }
+static void validation_order(void) {
+    checks = 0;
+    assert(add("26|0|30|/game|/work|Legacy number|none:32"));
+    assert(catalog.games[0].route == DOOR_ROUTE_LEGACY);
+    assert(!add("026|0|30|-|-|Duplicate|none:2|route=areapc88"));
+    assert(checks == 1 && !catalog.count);
+    assert(!add("26|0|30|-|-|Lobby|none:2|route=areapc88|extra"));
+    assert(!add("26|0|30|-|-|Lobby|none:2"));
+    assert(!add("26|0|30|/game|/work|Legacy|none:33"));
+    assert(!add("26|0|30|-|-|Lobby|none:01|route=areapc88"));
+    assert(checks == 1 && !catalog.count);
+    assert(add("26|0|30|-|-|Lobby|none:256|route=areapc88"));
+    assert(!add("7|0|30|/missing|/work|Rejected by platform"));
+    assert(checks == 3 && !catalog.count);
+}
+
 static void loading(void) {
     FILE *file = tmpfile();
     assert(file);
@@ -202,6 +218,7 @@ int main(void) {
     configuration();
     selection();
     dedicated_route();
+    validation_order();
     loading();
     area_selector();
     puts(
