@@ -1599,64 +1599,78 @@ static int parse_limit(const char *value, unsigned long maximum, unsigned *numbe
     return 1;
 }
 
-static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
-    unsigned number;
-    if (!strcmp(name, "--max-articles") || !strcmp(name, "--max-mail") ||
-        !strcmp(name, "--max-user-posts")) {
-        if (!parse_limit(value, CONTENT_ID_MAX, &number)) {
-            fprintf(stderr, "invalid count limit\n");
-            return 0;
-        }
-        if (!strcmp(name, "--max-articles")) {
-            limit_articles = number;
-        } else if (!strcmp(name, "--max-mail")) {
-            limit_mail = number;
-        } else {
-            limit_user_posts = number;
-        }
-    } else if (!strcmp(name, "--ssh-port")) {
-        return parse_limit(value, 65535, &ssh->port);
-    } else if (!strcmp(name, "--ssh-attempts")) {
-        return parse_limit(value, 65535, &ssh->attempts);
-    } else if (!strcmp(name, "--ssh-timeout")) {
-        return parse_limit(value, 65535, &ssh->timeout);
-    } else if (!strcmp(name, "--gather-count")) {
-        if (!parse_limit(value, 1000, &gather_limit)) {
-            fprintf(stderr, "gather-count: 0..1000 required\n");
-            return 0;
-        }
-    } else if (!strcmp(name, "--userlog-keep")) {
-        return parse_limit(value, 1000000, &userlog_keep);
-    } else if (!strcmp(name, "--time-warning") || !strcmp(name, "--time-grace")) {
-        if (!parse_limit(value, 1000000, &number)) {
-            return 0;
-        }
-        if (!strcmp(name, "--time-warning")) {
-            policy.warning_seconds = number;
-        } else {
-            policy.grace_seconds = number;
-        }
-    } else if (!strcmp(name, "--level-seconds")) {
-        unsigned level, seconds;
-        int n = 0;
-        if (sscanf(value, "%u:%u%n", &level, &seconds, &n) != 2 || value[n] || level > 5 ||
-            seconds > 86400) {
-            return 0;
-        }
-        policy.level_seconds[level] = seconds;
-    } else if (!strcmp(name, "--idle-seconds")) {
-        /* Preserve the legacy whitespace and sign handling for this option. */
-        char *tail;
-        unsigned long n = strtoul(value, &tail, 10);
-        if (!*value || *tail || *value == '-' || *value == '+' || n > 86400) {
-            fprintf(stderr, "idle-seconds: use 0..86400\n");
-            return 0;
-        }
-        policy.idle_seconds = (uint32_t)n;
-    } else {
-        return invalid_option();
+/* These two historical options have distinct syntax. In particular, leading
+ * whitespace is accepted for idle seconds, but an initial sign is rejected. */
+static int set_idle_seconds(ConnectionPolicy *target, const char *value) {
+    char *tail;
+    unsigned long n = strtoul(value, &tail, 10);
+    if (!*value || *tail || *value == '-' || *value == '+' || n > 86400) {
+        fprintf(stderr, "idle-seconds: use 0..86400\n");
+        return 0;
     }
+    target->idle_seconds = (uint32_t)n;
     return 1;
+}
+
+static int set_level_seconds(ConnectionPolicy *target, const char *value) {
+    unsigned level, seconds;
+    int n = 0;
+    if (sscanf(value, "%u:%u%n", &level, &seconds, &n) != 2 || value[n] || level > 5 ||
+        seconds > 86400) {
+        return 0;
+    }
+    target->level_seconds[level] = seconds;
+    return 1;
+}
+
+static int apply_limit(LnSshConfig *ssh, const char *name, const char *value) {
+    if (!strcmp(name, "--level-seconds")) {
+        return set_level_seconds(&policy, value);
+    }
+    if (!strcmp(name, "--idle-seconds")) {
+        return set_idle_seconds(&policy, value);
+    }
+
+    /* Update just the selected destination after validation. The two pointer
+     * types need not be compatible, even on systems where both are 32 bits. */
+    static const char count_error[] = "invalid count limit\n";
+    const struct {
+        const char *name;
+        unsigned long maximum;
+        const char *error;
+        uint32_t *fixed;
+        unsigned *native;
+    } limits[] = {
+        {"--max-articles", CONTENT_ID_MAX, count_error, .fixed = &limit_articles},
+        {"--max-mail", CONTENT_ID_MAX, count_error, .fixed = &limit_mail},
+        {"--max-user-posts", CONTENT_ID_MAX, count_error, .fixed = &limit_user_posts},
+        {"--ssh-port", 65535, NULL, .native = &ssh->port},
+        {"--ssh-attempts", 65535, NULL, .native = &ssh->attempts},
+        {"--ssh-timeout", 65535, NULL, .native = &ssh->timeout},
+        {"--gather-count", 1000, "gather-count: 0..1000 required\n", .native = &gather_limit},
+        {"--userlog-keep", 1000000, NULL, .native = &userlog_keep},
+        {"--time-warning", 1000000, NULL, .fixed = &policy.warning_seconds},
+        {"--time-grace", 1000000, NULL, .fixed = &policy.grace_seconds},
+    };
+    for (size_t i = 0; i < sizeof(limits) / sizeof(*limits); i++) {
+        if (strcmp(name, limits[i].name)) {
+            continue;
+        }
+        unsigned number;
+        if (!parse_limit(value, limits[i].maximum, &number)) {
+            if (limits[i].error) {
+                fputs(limits[i].error, stderr);
+            }
+            return 0;
+        }
+        if (limits[i].fixed) {
+            *limits[i].fixed = number;
+        } else {
+            *limits[i].native = number;
+        }
+        return 1;
+    }
+    return invalid_option();
 }
 
 static int apply_value(RuntimeOptions *options, LnSshConfig *ssh, const char *name,
