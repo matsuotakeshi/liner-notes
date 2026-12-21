@@ -14,6 +14,16 @@ static VaultResult finish(VaultResult r, void *out, size_t size) {
 static VaultResult access_check(Vault *v, const Principal *p) {
     return !v ? VAULT_STORAGE : !p ? VAULT_DENIED : VAULT_OK;
 }
+/* Keep the repository cursor even if the entire page is newer than the cutoff. */
+static void apply_news_cutoff(VaultQueryFiles *out, uint64_t until) {
+    size_t kept = 0;
+    for (size_t i = 0; i < out->count; i++) {
+        if (out->rows[i].created <= until)
+            out->rows[kept++] = out->rows[i];
+    }
+    memset(out->rows + kept, 0, sizeof(out->rows) - kept * sizeof(out->rows[0]));
+    out->count = kept;
+}
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
     if (!out)
@@ -35,14 +45,8 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
         if (!q->date_valid)
             return VAULT_INVALID;
         r = vault_news_in(v, p, q->cursor, q->since, q->scope, out->rows, &out->count, &out->next);
-        if (r == VAULT_OK && q->has_until) {
-            size_t kept = 0;
-            for (size_t i = 0; i < out->count; i++)
-                if (out->rows[i].created <= q->until)
-                    out->rows[kept++] = out->rows[i];
-            memset(out->rows + kept, 0, (8 - kept) * sizeof(out->rows[0]));
-            out->count = kept;
-        }
+        if (r == VAULT_OK && q->has_until)
+            apply_news_cutoff(out, q->until);
     } else {
         if (!q->pattern)
             return VAULT_INVALID;
