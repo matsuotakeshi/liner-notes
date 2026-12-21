@@ -5,6 +5,8 @@
 #include "vault.h"
 #include "vault_bridge.h"
 #include "vault_worker.h"
+#include "date_filter.h"
+#include "member_core.h"
 #include "wwiv_core.h"
 #include "erika_k_core.h"
 #include <assert.h>
@@ -124,6 +126,42 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(!r->account_user && !r->mail_id && !r->selected);
 }
 
+/* A scoped checkpoint only advances. Opening a window neither commits it
+ * nor picks up another scope's position. */
+static void scoped_checkpoint(SessionCore *actor, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = '}';
+    q->action = 'v';
+    q->number = MEMBER_MENU_STANDARD;
+    exchange(actor, q, r, "extended-menu-save");
+    assert(!r->feedback.failed && r->service_number == MEMBER_MENU_STANDARD);
+    assert(!r->feedback.checkpoint_saved && !strcmp(r->text, "MENU MODE SAVED\r\n"));
+
+    q->action = 'n';
+    q->number = MEMBER_CHECK_ARTICLES;
+    strcpy(q->title, "1:0");
+    q->until = 24;
+    exchange(actor, q, r, "scoped-commit");
+    assert(!r->feedback.failed && r->feedback.checkpoint_saved && !r->service_action);
+    assert(!strcmp(r->text, "CHECKPOINT SAVED\r\n"));
+    q->until = 12;
+    exchange(actor, q, r, "scoped-older-commit");
+    assert(!r->feedback.failed && r->feedback.checkpoint_saved);
+    q->until = UINT64_MAX;
+    exchange(actor, q, r, "scoped-bad-commit");
+    assert(r->feedback.failed && !r->feedback.checkpoint_saved &&
+           !strcmp(r->text, "ERR command\r\n"));
+
+    q->action = 'N';
+    q->until = 0;
+    exchange(actor, q, r, "scoped-preserved");
+    assert(!r->feedback.failed && r->service_action == 'n' && !r->feedback.checkpoint_saved);
+    assert(r->since == 24 && r->until >= r->since);
+    strcpy(q->title, "1:2");
+    exchange(actor, q, r, "scoped-independent");
+    assert(!r->feedback.failed && !r->since && r->until && !r->feedback.checkpoint_saved);
+}
+
 /* The extended service has a single login gate, then action-specific checks.
  * Keep invalid input distinct from a denied administrative operation. */
 static void extended_requests(const SessionCore *member, BoardRequest *q, BoardResult *r) {
@@ -151,6 +189,8 @@ static void extended_requests(const SessionCore *member, BoardRequest *q, BoardR
     exchange(&actor, q, r, "extended-window");
     assert(!r->feedback.failed && r->service_action == 'n' && r->until);
     assert(!r->feedback.checkpoint_saved && r->since <= r->until);
+
+    scoped_checkpoint(&actor, q, r);
 
     for (const char *action = "vNnpoDGgAa?"; *action; action++) {
         memset(q, 0, sizeof(*q));
@@ -560,6 +600,30 @@ static void chat_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r) 
     assert(r->chat_preferences.revision == revision + 1);
 }
 
+/* The PDS date can move backwards, unlike a completed news scan. */
+static void wwiv_file_date(SessionCore *s, BoardRequest *q, BoardResult *r, int verify) {
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_WWIV;
+    uint64_t earlier;
+    assert(date_filter("1999-01-01", &earlier));
+    if (!verify) {
+        q->action = WWIV_FILE_DATE_SET;
+        strcpy(q->title, "2000-02-29");
+        exchange(s, q, r, "wwiv-date-save");
+        assert(!r->feedback.failed && r->since > earlier && !r->service_number);
+        strcpy(q->title, "1999-01-01");
+        exchange(s, q, r, "wwiv-date-rewind");
+        assert(!r->feedback.failed && r->since == earlier && !r->feedback.checkpoint_saved);
+        strcpy(q->title, "1999-02-29");
+        exchange(s, q, r, "wwiv-date-reject");
+        assert(r->feedback.failed && !r->since && r->service_action == WWIV_FILE_DATE_SET);
+    }
+    q->action = WWIV_FILE_DATE_GET;
+    exchange(s, q, r, "wwiv-date-preserved");
+    assert(!r->feedback.failed && r->service_action == WWIV_FILE_DATE_GET);
+    assert(r->since == earlier && !r->until && !r->service_number);
+}
+
 static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
     memset(q, 0, sizeof(*q));
     q->op = BOARD_WWIV;
@@ -571,11 +635,13 @@ static void wwiv_settings(SessionCore *s, BoardRequest *q, BoardResult *r) {
     q->number = 4;
     exchange(s, q, r, "wwiv-menu-out-of-range");
     assert(r->feedback.failed && r->service_action == WWIV_MENU_SET);
+    assert(!r->since && !strcmp(r->text, "ERR member storage unavailable\r\n"));
 
     q->action = WWIV_FILE_DATE_SET;
     strcpy(q->title, "invalid-date");
     exchange(s, q, r, "wwiv-invalid-file-date");
     assert(r->feedback.failed && r->service_action == WWIV_FILE_DATE_SET);
+    wwiv_file_date(s, q, r, 0);
 
     memset(q, 0, sizeof(*q));
     q->op = BOARD_WWIV;
@@ -659,6 +725,7 @@ static void erika_settings(SessionCore *s, BoardRequest *q, BoardResult *r, int 
         q->number = ERIKA_MODE_MASK + 1;
         exchange(s, q, r, "erika-mode-invalid");
         assert(r->feedback.failed && !r->service_number && r->service_action == ERIKA_MODE_SAVE);
+        assert(!r->since && !strcmp(r->text, "ERR member storage unavailable\r\n"));
     }
     q->action = ERIKA_MODE_LOAD;
     q->number = 0;
@@ -1463,6 +1530,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         article_draft_after_restart(&s, q, r, expected_article, r->saved_draft_notice);
         check_scanlists(&s, q, r, RETAINED_LISTS);
         erika_settings(&s, q, r, 1);
+        wwiv_file_date(&s, q, r, 1);
         member_preferences(&s, q, r, 1);
         chat_after_restart(&s, q, r);
         vault_requests(&s, q, r);
