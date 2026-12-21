@@ -362,15 +362,19 @@ static void save_preferences(Session *s) {
 static int profile_field_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     char *value = verb(arg);
-    for (char *p = arg; *p; p++)
-        if (*p >= 'a' && *p <= 'z')
+    for (char *p = arg; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') {
             *p = (char)(*p - 'a' + 'A');
+        }
+    }
     int field = profile_field(arg);
-    if (field < 0 || !mmm_ui_text_valid(value, 320))
+    if (field < 0 || !mmm_ui_text_valid(value, 320)) {
         return 0;
+    }
     if (!strcmp(name, "findfield")) {
-        if (!*value || strlen(value) > 80)
+        if (!*value || strlen(value) > 80) {
             return 0;
+        }
         m->profile_scope = (unsigned)field + 1;
         strcpy(m->profile_filter, value);
         mmm_ui_profile_search(s, 0);
@@ -378,14 +382,15 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
     }
     int visibility = -1;
     if (!strcmp(name, "privacy")) {
-        if (!strcmp(value, "private"))
+        if (!strcmp(value, "private")) {
             visibility = 0;
-        else if (!strcmp(value, "members"))
+        } else if (!strcmp(value, "members")) {
             visibility = 1;
-        else if (!strcmp(value, "monthday"))
+        } else if (!strcmp(value, "monthday")) {
             visibility = 2;
-        else
+        } else {
             return 0;
+        }
     }
     OperationRequest *q = mmm_request(s, ')');
     if (q) {
@@ -393,8 +398,9 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
         if (visibility >= 0) {
             q->action = 'V';
             q->cursor = (uint32_t)visibility;
-        } else
+        } else {
             strcpy(q->body, value);
+        }
         mmm_submit(s, q, JOB_PROFILE);
     }
     return 1;
@@ -404,8 +410,9 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!strcmp(name, "lang")) {
         if (session_display_language_list(s, arg) ||
-            session_display_language_save(s, arg, m->language))
+            session_display_language_save(s, arg, m->language)) {
             return 1;
+        }
         if (!session_display_choose_language(s, arg, &m->language)) {
             session_display_menu_or_notice(s, DISPLAY_LANGUAGE_ERROR, NULL);
             return 1;
@@ -416,33 +423,36 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         uint32_t rows;
         char *height = verb(arg);
         if (!mmm_number(arg, &cols) || !mmm_number(height, &rows) || cols < 20 || cols > 240 ||
-            rows < 5 || rows > 100)
+            rows < 5 || rows > 100) {
             return 0;
+        }
         session_dimensions(s, cols, rows);
-    } else if (!strcmp(name, "load"))
+    } else if (!strcmp(name, "load")) {
         mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
-    else if (!strcmp(name, "save")) {
+    } else if (!strcmp(name, "save")) {
         save_preferences(s);
-    } else if (!strcmp(name, "profile"))
+    } else if (!strcmp(name, "profile")) {
         mmm_profile(s, arg);
-    else if (!strcmp(name, "more") && !*arg && m->profile_next)
+    } else if (!strcmp(name, "more") && !*arg && m->profile_next) {
         mmm_ui_profile_search(s, m->profile_next);
-    else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
+    } else if (!strcmp(name, "find") && *arg && mmm_ui_text_valid(arg, 80)) {
         strcpy(m->profile_filter, arg);
         m->profile_scope = 0;
         mmm_ui_profile_search(s, 0);
     } else if (!strcmp(name, "ingroup")) {
         uint32_t group;
-        if (!mmm_number(arg, &group))
+        if (!mmm_number(arg, &group)) {
             return 0;
+        }
         m->profile_scope = 100;
         m->profile_group = group;
         m->profile_filter[0] = 0;
         mmm_ui_profile_search(s, 0);
     } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
         return profile_field_command(s, name, arg);
-    } else
+    } else {
         return 0;
+    }
     return 1;
 }
 
@@ -794,8 +804,9 @@ static void compose_mail(Session *s, const OperationResult *r) {
 
 static void show_mail(Session *s, const OperationResult *r, SessionResultView projection) {
     const OperationContent *item = projection.content;
-    if (ktbbs_active(s))
+    if (ktbbs_active(s)) {
         ktbbs_mail_read(s, item->id);
+    }
     DisplayListRow row = {.id = item->id,
                           .title = item->title,
                           .author = item->author,
@@ -818,13 +829,15 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
     } else if (page && page->kind == OPERATION_PAGE_MAIL) {
         const MailPage *mail = &page->data.mail;
         m->service_next = mail->next;
-        if (ktbbs_active(s))
+        if (ktbbs_active(s)) {
             ktbbs_mail_page(s, mail);
+        }
         DisplayListRow rows[DISPLAY_LIST_MAX];
         session_display_mail_rows(mail, rows);
         DisplayListView view = {.next = mail->next, .mail_sent = m->mail_mode == MAIL_LIST_SENT};
-        if (!session_display_emit_list(s, DISPLAY_MAIL_ROWS, view, rows, mail->count))
+        if (!session_display_emit_list(s, DISPLAY_MAIL_ROWS, view, rows, mail->count)) {
             session_display_unavailable(s);
+        }
     } else if (projection.content && projection.content->kind == 2) {
         show_mail(s, r, projection);
     } else if (r->mail_action == 'S') {
@@ -838,23 +851,27 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
         m->attachments = r->mail_attachments;
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_ATTACHMENTS_UPDATED, NULL);
     } else if (r->mail_action == 'U') {
-        if (r->mail_notify_deny)
+        if (r->mail_notify_deny) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NOTIFY_OFF, NULL);
-        else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NOTIFY_ON, NULL);
-    } else if (r->mail_action == 'K')
+        }
+    } else if (r->mail_action == 'K') {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_RETRACTED, NULL);
-    else if (r->mail_action == 'D')
+    } else if (r->mail_action == 'D') {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_DELETED, NULL);
-    else if (page && page->kind == OPERATION_PAGE_MAIL_FILES) {
+    } else if (page && page->kind == OPERATION_PAGE_MAIL_FILES) {
         const MailFilePage *files = &page->data.mail_files;
         DisplayListRow rows[DISPLAY_LIST_MAX];
         session_display_attachment_rows(files, rows);
         if (!session_display_emit_list(s, DISPLAY_ATTACHMENT_ROWS,
-                                       (DisplayListView){.next = files->next}, rows, files->count))
+                                       (DisplayListView){.next = files->next}, rows,
+                                       files->count)) {
             session_display_unavailable(s);
-    } else
+        }
+    } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NO_UNREAD, NULL);
+    }
 }
 
 void mmm_mail_batch_result(Session *s, const OperationFeedback *feedback) {
@@ -913,7 +930,8 @@ static void show_file_board(Session *s, const VaultBoard *board, int extended) {
 static void file_detail_result(Session *s, const VaultQueryDetail *file, int add) {
     if (add) {
         MmmUi *m = mmm_state(s);
-        int selected = batch_add(&m->files, file->entry.id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
+        int selected =
+            batch_add(&m->files, file->entry.id, ln_limit("BATCH_FILES", BATCH_CAPACITY));
         session_display_menu_or_notice(
             s, selected ? DISPLAY_GUIDE_FILE_SELECTED : DISPLAY_GUIDE_FILE_QUEUE_FULL, NULL);
         return;
@@ -929,14 +947,16 @@ static void file_detail_result(Session *s, const VaultQueryDetail *file, int add
 void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *page, int add) {
     MmmUi *m = mmm_state(s);
     if (!page) {
-        if (r->feedback.page_found)
+        if (r->feedback.page_found) {
             m->service_next = r->feedback.page_next;
+        }
         if (r->feedback.changed_file_action == VAULT_CMD_DELETE && r->feedback.changed_file_id) {
             const DisplayListRow row = {.id = r->feedback.changed_file_id};
             session_display_menu_or_notice(s, DISPLAY_GUIDE_FILE_REMOVED,
                                            &(DisplayMenuView){.row = &row});
-        } else
+        } else {
             session_display_unavailable(s);
+        }
         return;
     }
     if (page->kind == OPERATION_PAGE_FILE_BOARD_INFO) {
@@ -954,22 +974,25 @@ void mmm_file_result(Session *s, const OperationResult *r, const OperationPage *
     } else if (page->kind == OPERATION_PAGE_FILES) {
         const VaultQueryFiles *files = &page->data.files;
         m->service_next = files->next;
-        if (!mmm_render_vault_files(s, files))
+        if (!mmm_render_vault_files(s, files)) {
             session_display_unavailable(s);
+        }
     } else if (page->kind == OPERATION_PAGE_FILE_CHILDREN) {
         const VaultQueryChildren *children = &page->data.file_children;
         strcpy(m->file_path, m->requested_path);
         m->service_next = children->next;
         file_directories(s, children, m->file_path);
-        if (big_model_active(s))
+        if (big_model_active(s)) {
             big_model_menu(s, 0);
-        else if (s->ui_binding.active == session_ui_mmm() ||
-                 s->ui_binding.active == session_ui_mash() || erika_active(s))
+        } else if (s->ui_binding.active == session_ui_mmm() ||
+                   s->ui_binding.active == session_ui_mash() || erika_active(s)) {
             mmm_menu(s, 1);
+        }
     } else if (page->kind == OPERATION_PAGE_FILE_DETAIL) {
         file_detail_result(s, &page->data.file_detail, add);
-    } else
+    } else {
         session_display_unavailable(s);
+    }
 }
 
 int mmm_chat_event(Session *s, const ChatEvent *e) {
