@@ -329,7 +329,7 @@
   "src/ssh_transport.c": "eaa212d34c039adc20deca921020474e24cf0fe69ac4c1ffe2d9210f60f3ad2b",
   "src/ssh_transport.h": "edbaf690384689c8c1a62769c09c414bf3c1a36bea10ffa35ce6020742402959",
   "src/member_keys.h": "65358d7f5e503cd501e9a956c1ccf339ad83b9e7b98d598a6d5d33da4037f70b",
-  "src/storage_records.inc": "96edc414eb82234862f8cd260b8832e091c30e2c8e4bdff7d0061824f14340d2",
+  "src/storage_records.inc": "2330fa6ac547961ad97e9af5d65b768ccad5b0e70cb8a6a6419fe6edb960634e",
   "scripts/door_broker.py": "fdd69fe4ddb0d3841c0ba239882f2748b7e591afce6bfd55b6bb6c10bf98defe",
   "scripts/door_broker_core.py": "918663bfdcfe3cb20d1df8fb187b4e7a6eff12d3f83ecf8cedb2b6b38372d802",
   "scripts/door_auth_client.py": "9122ad5b7dc79fc7e54bd69558141925dede09d0dff718398232b0a1f51950d3",
@@ -589,5 +589,7 @@
   "tests/test_member_journal.py": "b4227db7fd5af98f693303fe4fc4b6dc906721be5dabf3a72c14b30101eb6532",
   "tests/test_vault_journal.py": "b7eeb232261fe8d418a7623d833ec2c4e66981cbd366dd91741984cff1f86fe2",
   "tests/test_upload_core.c": "9af81d34eb1505d89314fdea4c3b0cf07a466d9eca22873d635b9db8c54ef3bb",
-  "tests/test_vault_core.c": "5f2c555522a38d1c831aca22df221508aede1639c70ee26ff1d34e9f163be857"
+  "tests/test_vault_core.c": "5f2c555522a38d1c831aca22df221508aede1639c70ee26ff1d34e9f163be857",
+  "tests/test_storage_normalized.c": "42c163f806f845cb96fb3fba16fc6e03247a0274c1ea9ac671e4682a834882ea",
+  "tests/test_storage_relations.c": "5667b0543845d5567c24cd9c0410df3abe692f4f4258eb55eea9469a62b3e95f"
 }
