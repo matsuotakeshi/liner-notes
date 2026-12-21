@@ -45,9 +45,9 @@ int mmm_ui_text_valid(const char *text, size_t limit) {
 PasswordAction mmm_password_step(Session *s, MmmPasswordChange *change, const char *line,
                                  MmmPasswordStep step) {
     size_t length = strlen(line);
-    PasswordAction action = password_flow_action(
-        step.mode, 1, step.cancel, length, !strcmp(line, change->old_password),
-        !strcmp(line, change->new_password));
+    PasswordAction action =
+        password_flow_action(step.mode, 1, step.cancel, length, !strcmp(line, change->old_password),
+                             !strcmp(line, change->new_password));
     if (action == PASSWORD_STORE_OLD) {
         memcpy(change->old_password, line, length + 1);
     } else if (action == PASSWORD_STORE_NEW) {
