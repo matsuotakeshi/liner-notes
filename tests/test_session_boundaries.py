@@ -417,6 +417,20 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
         )
 
+    def test_article_dispatch_delegates_target_checks(self):
+        source = SRC / 'board_article.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(
+                {'article_repository.h', 'board_store.h', 'board_policy.h', 'catalog.h'}
+            )
+        )
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:article_repository_\w+|catalog_read|policy_context) \(')
+        for operation in ('article_check_selection', 'article_direct_board', 'article_read'):
+            self.assertIn(operation + ' (', code)
+
     def test_article_pages_only_format_authorized_results(self):
         source = SRC / 'board_article_pages.c'
         if not source.exists():  # The quality baseline predates the split.

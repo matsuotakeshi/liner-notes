@@ -42,6 +42,28 @@ static int target_board_readable(const ArticleActor *actor, uint32_t board) {
     return readable;
 }
 
+ArticleOutcome article_check_selection(const ArticleActor *actor, uint32_t board, uint32_t id,
+                                       ArticleSelection selection) {
+    if (!target_board_readable(actor, board)) {
+        return ARTICLE_BOARD_DENIED;
+    }
+    if (selection < ARTICLE_SELECT_BOARD || selection > ARTICLE_SELECT_MARK) {
+        return ARTICLE_INVALID_READ;
+    }
+    if (selection == ARTICLE_SELECT_REQUIRED || (selection != ARTICLE_SELECT_BOARD && id)) {
+        ArticleMetadata item;
+        if (!article_repository_find(id, &item) || item.board != board) {
+            return ARTICLE_NOT_FOUND;
+        }
+        /* Explicit marks historically reject hidden targets before the login
+         * check. A failed store still overrides the reply at job completion. */
+        if (selection == ARTICLE_SELECT_MARK && article_repository_unavailable(id)) {
+            return ARTICLE_HIDDEN;
+        }
+    }
+    return article_check_actor(actor, ARTICLE_ALLOW_GUEST);
+}
+
 ArticleOutcome article_direct_board(const ArticleActor *actor, uint32_t id,
                                     ArticleDirectScope scope, uint32_t board, uint32_t root,
                                     uint32_t *destination) {

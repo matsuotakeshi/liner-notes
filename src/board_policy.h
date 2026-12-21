@@ -3,7 +3,6 @@
 #include "catalog_types.h"
 #include <stdint.h>
 #include <stddef.h>
-#define BOARD_INFO_MAX 8192
 int policy_open(const char *base);
 void policy_close(void);
 int policy_broken(void);

@@ -3,9 +3,7 @@
 #include "board_article_pages.h"
 #include "board_request.h"
 #include "article_core.h"
-#include "article_repository.h"
-#include "board_policy.h"
-#include "catalog.h"
+#include "catalog_types.h"
 #include "content_limits.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
@@ -14,12 +12,6 @@
 /* The grants belong to this job. Core rechecks the actor and the target board. */
 static ArticleActor article_actor(const BoardRequest *q) {
     return (ArticleActor){.user = q->user, .epoch = q->user_epoch, .board_grants = q->board_grants};
-}
-
-/* Membership alone never authorizes a read. The worker owns the snapshot. */
-static int article_on_board(uint32_t id, uint32_t board) {
-    ArticleMetadata item;
-    return article_repository_find(id, &item) && item.board == board;
 }
 
 static const char article_storage_error[] = "ERR article storage\r\n";
@@ -128,7 +120,7 @@ static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, 
     }
 }
 
-static void unread_error(ArticleOutcome status, BoardResult *r) {
+static void article_target_error(ArticleOutcome status, BoardResult *r) {
     if (status == ARTICLE_HIDDEN) {
         board_post_result(status, r);
     } else if (status == ARTICLE_NOT_FOUND) {
@@ -138,18 +130,13 @@ static void unread_error(ArticleOutcome status, BoardResult *r) {
     }
 }
 
-/* Only explicit SEEN and UNSEEN requests change the member's read state.
- * Keep the legacy visibility rejection before Core checks the actor. */
+/* Only explicit SEEN and UNSEEN requests change the member's read state. */
 static void mark_article(const BoardRequest *q, BoardResult *r) {
-    if (q->number && article_repository_unavailable(q->number)) {
-        board_fail(r, "ERR article hidden\r\n");
-        return;
-    }
     ArticleActor actor = article_actor(q);
     int seen = q->op == 's';
     ArticleOutcome status = article_mark_seen(&actor, q->board, q->number, seen);
     if (status != ARTICLE_OK) {
-        unread_error(status, r);
+        article_target_error(status, r);
         return;
     }
     r->feedback.seen = seen;
@@ -161,7 +148,7 @@ static void read_unread_articles(const BoardRequest *q, BoardResult *r) {
     ArticleUnreadPage page;
     ArticleOutcome status = article_unread(&actor, q->board, q->number, q->cursor, &page);
     if (status != ARTICLE_OK) {
-        unread_error(status, r);
+        article_target_error(status, r);
         return;
     }
     /* The list cursor affects rows only. NEW uses the first unread ID
@@ -490,10 +477,6 @@ static void post_article(const BoardRequest *q, BoardResult *r) {
 }
 
 static void moderate_article(const BoardRequest *q, BoardResult *r) {
-    if (!article_on_board(q->number, q->board)) {
-        board_fail(r, "ERR no article\r\n");
-        return;
-    }
     if (q->op == 'i') {
         display_article(q, q->number, r, 1);
         return;
@@ -510,7 +493,7 @@ static void moderate_article(const BoardRequest *q, BoardResult *r) {
 }
 
 static void navigate_article(const BoardRequest *q, BoardResult *r) {
-    if (!q->number || q->number > article_repository_count()) {
+    if (!q->number) {
         board_fail(r, "ERR no current article\r\n");
         return;
     }
@@ -535,9 +518,24 @@ static void navigate_article(const BoardRequest *q, BoardResult *r) {
     display_article(q, target.id, r, 0);
 }
 
+/* List cursors, new-post parents and search offsets have their own validation.
+ * Keep navigation's "no current article" distinct from a missing nonzero ID. */
+static ArticleSelection article_selection(int op) {
+    if (strchr("Rhri", op)) {
+        return ARTICLE_SELECT_REQUIRED;
+    }
+    if (op == 's' || op == 'u') {
+        return ARTICLE_SELECT_MARK;
+    }
+    return strchr("UCNBTnv", op) ? ARTICLE_SELECT_OPTIONAL : ARTICLE_SELECT_BOARD;
+}
+
 static void dispatch_article(const BoardRequest *q, BoardResult *r) {
-    if (!catalog_read(q->board, q->user)) {
-        board_fail(r, "ERR board unavailable\r\n");
+    ArticleActor actor = article_actor(q);
+    ArticleOutcome status =
+        article_check_selection(&actor, q->board, q->number, article_selection(q->op));
+    if (status != ARTICLE_OK) {
+        article_target_error(status, r);
         return;
     }
     if (q->op == 'f') {
@@ -550,10 +548,6 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
     }
     if (q->op == 'P') {
         post_article(q, r);
-        return;
-    }
-    if (q->number && strchr("RUCNBTsunv", q->op) && !article_on_board(q->number, q->board)) {
-        board_fail(r, "ERR no article\r\n");
         return;
     }
     if (strchr("hri", q->op)) {
@@ -569,10 +563,6 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (q->op == 'R') {
-        if (q->number == 0 || q->number > article_repository_count()) {
-            board_fail(r, "ERR no article\r\n");
-            return;
-        }
         display_article(q, q->number, r, 0);
     } else if (q->op == 'U' || q->op == 'C' || q->op == 'N' || q->op == 'B') {
         navigate_article(q, r);

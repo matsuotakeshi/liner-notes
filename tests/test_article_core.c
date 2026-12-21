@@ -756,6 +756,38 @@ static ArticleActor page_reset(uint32_t count) {
     }
     return actor;
 }
+static void selection_tests(void) {
+    ArticleActor actor = page_reset(2);
+    page_items[2].board = 3;
+    locked = 1;
+    denied(article_check_selection(&actor, 2, UINT32_MAX, ARTICLE_SELECT_REQUIRED),
+           ARTICLE_BOARD_DENIED);
+    grants[2] = grant_revision;
+    denied(article_check_selection(&actor, 2, 1, (ArticleSelection)99), ARTICLE_INVALID_READ);
+    denied(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_REQUIRED), ARTICLE_NOT_FOUND);
+    denied(article_check_selection(&actor, 2, 2, ARTICLE_SELECT_OPTIONAL), ARTICLE_NOT_FOUND);
+    denied(article_check_selection(&actor, 2, 2, ARTICLE_SELECT_MARK), ARTICLE_NOT_FOUND);
+    assert(article_check_selection(&actor, 2, UINT32_MAX, ARTICLE_SELECT_BOARD) == ARTICLE_OK);
+    assert(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_OPTIONAL) == ARTICLE_OK);
+    assert(article_check_selection(&actor, 2, 0, ARTICLE_SELECT_MARK) == ARTICLE_OK);
+
+    page_hidden[1] = 1;
+    assert(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_REQUIRED) == ARTICLE_OK);
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    locked = 0;
+    denied(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    page_hidden[1] = 0;
+    visibility_error = 1;
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_HIDDEN);
+    visibility_error = 0;
+    assert(article_check_selection(NULL, 2, 1, ARTICLE_SELECT_MARK) == ARTICLE_OK);
+    denied(article_mark_seen(NULL, 2, 1, 1), ARTICLE_LOGIN_REQUIRED);
+    actor.epoch--;
+    denied(article_check_selection(&actor, 2, 1, ARTICLE_SELECT_MARK), ARTICLE_REVOKED);
+    assert(!seen_calls && !mark_calls && !body_reads && !commits && !context);
+    puts("PASS: board admission, optional selectors and hidden-before-login mark checks");
+}
+
 static void direct_board_tests(void) {
     ArticleActor actor = page_reset(2);
     uint32_t board = 99;
@@ -3202,6 +3234,7 @@ static void audit_filter_order_tests(void) {
 }
 
 int main(void) {
+    selection_tests();
     direct_board_tests();
     profile_author_tests();
     thread_access_tests();
