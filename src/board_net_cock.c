@@ -2,6 +2,7 @@
 #include "board_traversal.h"
 #include "board_subscriptions.h"
 #include "board_request.h"
+#include "board_article_pages.h"
 #include "catalog.h"
 #include <string.h>
 #include "net_cock_core.h"
@@ -57,17 +58,7 @@ void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
         ArticleView view;
         outcome = article_header(&actor, q->board, q->number, &view);
         if (outcome == ARTICLE_OK && view.state == ARTICLE_VISIBLE) {
-            OperationContent *content = &r->content;
-            content->kind = 1;
-            content->state = view.state;
-            content->id = view.id;
-            content->parent = view.parent;
-            content->board = view.board;
-            content->root = view.root;
-            content->at = view.created;
-            content->size = view.body_size;
-            strcpy(content->author, view.author);
-            strcpy(content->title, view.title);
+            board_reply_article_header(&r->content, &view);
         } else if (outcome == ARTICLE_OK) {
             outcome = ARTICLE_NOT_FOUND;
         }

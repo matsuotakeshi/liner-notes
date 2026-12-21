@@ -2,8 +2,8 @@
 #define LINER_BOARD_ARTICLE_PAGES_H
 
 /** @file
- * @brief Worker reply formats for bounded pages already authorized by Article Core.
- * Borrow inputs for this call only. Each reply carries the legacy text and cursor.
+ * @brief Worker reply formats for views and pages already authorized by Article Core.
+ * Borrow inputs for this call only. Page replies carry legacy text and a cursor.
  * Structured jobs also receive an owned copy of the same page.
  */
 #include "operation.h"
@@ -14,6 +14,13 @@ typedef enum {
     BOARD_PAGE_NEWS,
     BOARD_PAGE_FIND
 } BoardArticlePageFormat;
+
+/** Copy metadata only. The caller decides whether to publish this view. */
+void board_reply_article_header(OperationContent *content, const ArticleView *view);
+
+/** Format a completed read using the worker's draft_body buffer.
+ * Only structured reads publish metadata. The caller owns body cleanup and access logging. */
+void board_reply_article_body(BoardResult *r, const ArticleView *view);
 
 /** Use the query fields for the header only. NEWS and FIND include board IDs. */
 void board_reply_articles(BoardResult *r, const ArticlePage *page, const BoardRequest *q,

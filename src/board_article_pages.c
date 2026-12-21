@@ -6,6 +6,36 @@
 #include <string.h>
 #include <time.h>
 
+void board_reply_article_header(OperationContent *content, const ArticleView *view) {
+    content->kind = 1;
+    content->state = view->state;
+    content->id = view->id;
+    content->parent = view->parent;
+    content->board = view->board;
+    content->size = view->body_size;
+    content->root = view->root;
+    content->at = view->created;
+    snprintf(content->author, sizeof(content->author), "%s", view->author);
+    snprintf(content->title, sizeof(content->title), "%s", view->title);
+}
+
+void board_reply_article_body(BoardResult *r, const ArticleView *view) {
+    if (r->structured) {
+        board_reply_article_header(&r->content, view);
+    }
+    if (view->state == ARTICLE_WITHDRAWN) {
+        snprintf(r->text, sizeof(r->text), "WITHDRAWN %u PARENT %u\r\n", view->id, view->parent);
+    } else if (view->state == ARTICLE_CONCEALED) {
+        snprintf(r->text, sizeof(r->text), "HIDDEN %u PARENT %u\r\n", view->id, view->parent);
+    } else {
+        snprintf(r->text, sizeof(r->text),
+                 "ARTICLE %u PARENT %u AUTHOR %.32s%s\r\nTITLE %.80s\r\nBODY %zu\r\n%sEND\r\n",
+                 view->id, view->parent, *view->author ? view->author : "guest",
+                 view->inspected_hidden ? " HIDDEN 1" : "", view->title, view->body_size,
+                 r->draft_body);
+    }
+}
+
 static int page_indent(uint32_t depth) {
     return depth > 12 ? 24 : (int)depth * 2;
 }

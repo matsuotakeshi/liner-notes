@@ -105,32 +105,6 @@ static void display_article_notes(const BoardRequest *q, BoardResult *r) {
     board_reply_notes(r, &page, q->notes_unread);
 }
 
-static void reply_article_body(BoardResult *r, const ArticleView *view, int structured) {
-    if (structured) {
-        r->content.kind = 1;
-        r->content.state = view->state;
-        r->content.id = view->id;
-        r->content.parent = view->parent;
-        r->content.board = view->board;
-        r->content.size = view->body_size;
-        r->content.root = view->root;
-        r->content.at = view->created;
-        snprintf(r->content.author, sizeof(r->content.author), "%s", view->author);
-        snprintf(r->content.title, sizeof(r->content.title), "%s", view->title);
-    }
-    if (view->state == ARTICLE_WITHDRAWN) {
-        snprintf(r->text, sizeof(r->text), "WITHDRAWN %u PARENT %u\r\n", view->id, view->parent);
-    } else if (view->state == ARTICLE_CONCEALED) {
-        snprintf(r->text, sizeof(r->text), "HIDDEN %u PARENT %u\r\n", view->id, view->parent);
-    } else {
-        snprintf(r->text, sizeof(r->text),
-                 "ARTICLE %u PARENT %u AUTHOR %.32s%s\r\nTITLE %.80s\r\nBODY %zu\r\n%sEND\r\n",
-                 view->id, view->parent, *view->author ? view->author : "guest",
-                 view->inspected_hidden ? " HIDDEN 1" : "", view->title, view->body_size,
-                 r->draft_body);
-    }
-}
-
 static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, int inspect) {
     ArticleActor actor = article_actor(q);
     ArticleView view;
@@ -162,7 +136,7 @@ static void display_article(const BoardRequest *q, uint32_t id, BoardResult *r, 
             r->feedback.article_access = 'R';
             r->feedback.article_access_id = view.id;
         }
-        reply_article_body(r, &view, q->structured);
+        board_reply_article_body(r, &view);
     }
     if (!q->structured || result != ARTICLE_OK) {
         OPENSSL_cleanse(r->draft_body, sizeof(r->draft_body));

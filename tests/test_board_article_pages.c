@@ -26,6 +26,52 @@ static void check_cursor(uint32_t next) {
     assert(!result.feedback.failed && !result.feedback.seen && !result.feedback.article_access);
 }
 
+static void check_article_view(void) {
+    ArticleView view = {.id = 12,
+                        .parent = 9,
+                        .root = 7,
+                        .board = 3,
+                        .created = 400,
+                        .body_size = 6,
+                        .state = ARTICLE_VISIBLE,
+                        .title = "sample"};
+    reset_result(0);
+    board_reply_article_header(&result.content, &view);
+    assert(result.content.kind == 1 && result.content.id == 12 && result.content.parent == 9);
+    assert(result.content.root == 7 && result.content.board == 3 && result.content.at == 400);
+    assert(result.content.size == 6 && !strcmp(result.content.title, "sample"));
+    assert(!result.content.author[0] && !result.text[0] && !result.draft_body[0]);
+
+    reset_result(0);
+    strcpy(result.draft_body, "text\r\n");
+    board_reply_article_body(&result, &view);
+    assert(
+        !result.content.kind &&
+        !strcmp(result.text,
+                "ARTICLE 12 PARENT 9 AUTHOR guest\r\nTITLE sample\r\nBODY 6\r\ntext\r\nEND\r\n"));
+
+    reset_result(1);
+    view.inspected_hidden = 1;
+    strcpy(view.author, "writer");
+    strcpy(result.draft_body, "text\r\n");
+    board_reply_article_body(&result, &view);
+    assert(result.content.id == 12 && !strcmp(result.content.author, "writer"));
+    assert(!strcmp(
+        result.text,
+        "ARTICLE 12 PARENT 9 AUTHOR writer HIDDEN 1\r\nTITLE sample\r\nBODY 6\r\ntext\r\nEND\r\n"));
+
+    reset_result(1);
+    view = (ArticleView){.id = 12, .parent = 9, .board = 3, .state = ARTICLE_CONCEALED};
+    board_reply_article_body(&result, &view);
+    assert(result.content.state == ARTICLE_CONCEALED && !result.content.size);
+    assert(!strcmp(result.text, "HIDDEN 12 PARENT 9\r\n"));
+    reset_result(1);
+    view.state = ARTICLE_WITHDRAWN;
+    board_reply_article_body(&result, &view);
+    assert(result.content.state == ARTICLE_WITHDRAWN && !result.content.title[0]);
+    assert(!strcmp(result.text, "WITHDRAWN 12 PARENT 9\r\n"));
+}
+
 static void check_search(void) {
     ArticlePage page = {.next = 257};
     strcpy(request.title, "sample");
@@ -146,6 +192,7 @@ static void check_audit(void) {
 }
 
 int main(void) {
+    check_article_view();
     check_search();
     check_board_depth();
     check_thread();
