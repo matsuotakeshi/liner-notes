@@ -133,6 +133,22 @@ static void category_pages(const char *root, const char *source, const Principal
     assert(!strcmp(page[7].name, "folder8"));
     assert(vault_categories(v, reader, next, page, &count, &next) == VAULT_OK);
     assert(count == 1 && !next && !strcmp(page[0].name, "folder9") && page[0].count == 1);
+    VaultEntry found[8];
+    unsigned char bytes[VAULT_CHUNK];
+    /* File 2 was deleted; 5 is in a denied board and 6 was hidden by its manager. */
+    for (uint32_t id = 5; id <= 6; id++) {
+        assert(vault_info(v, reader, id, &file) == VAULT_NOT_FOUND);
+        assert(vault_read(v, reader, id, 0, bytes, &count) == VAULT_NOT_FOUND && !count);
+    }
+    assert(vault_read(v, reader, 4, 0, bytes, &count) == VAULT_OK && count > 0);
+    assert(vault_info(v, manager, 5, &file) == VAULT_OK);
+    assert(vault_info(v, manager, 6, &file) == VAULT_NOT_FOUND);
+    assert(vault_news(v, reader, 4, 0, found, &count, &next) == VAULT_OK);
+    assert(count == 8 && !next && found[0].id == 4 && found[1].id == 7);
+    assert(vault_search(v, reader, 0, "folder", NULL, found, &count, &next) == VAULT_OK);
+    assert(count == 8 && !next && found[0].id == 4 && found[1].id == 7);
+    assert(vault_search(v, manager, 0, "folder", NULL, found, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == 13 && found[1].id == 5 && found[2].id == 7);
     assert(vault_hide(v, manager, 1) == VAULT_OK);
     assert(vault_categories(v, manager, 0, page, &count, &next) == VAULT_OK);
     assert(count == 8 && next && !strcmp(page[0].name, "Docs") && page[0].count == 1);
