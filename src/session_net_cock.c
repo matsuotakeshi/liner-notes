@@ -440,8 +440,9 @@ static int navigate_history(Session *s, const char *word) {
             invalid(s);
             return 1;
         }
-        if (operation(s, NET_HEADER, u->history[u->history_count - 1], 0))
+        if (operation(s, NET_HEADER, u->history[u->history_count - 1], 0)) {
             u->back_action = -1;
+        }
         return 1;
     }
     return 0;
@@ -452,8 +453,9 @@ static void read_line(Session *s, NetInput c) {
     uint32_t id;
     if (same(c.word, "GROUP") && !*c.argument) {
         mmm_ui_subboards(s, s->core.board);
-        if (u->common.screen == NOTES_SCREEN)
+        if (u->common.screen == NOTES_SCREEN) {
             u->input = NC_BOARD_SELECT;
+        }
         return;
     }
     if (!*c.word || same(c.word, "R")) {
@@ -486,10 +488,11 @@ static void read_line(Session *s, NetInput c) {
         return;
     }
     if (same(c.word, "B")) {
-        if (u->selected > 1)
+        if (u->selected > 1) {
             flat_page(s, u->selected - 1, 1, NC_HEADERS);
-        else
+        } else {
             invalid(s);
+        }
         return;
     }
     if (same(c.word, "T") || same(c.word, "E")) {
@@ -502,10 +505,11 @@ static void read_line(Session *s, NetInput c) {
     }
     if (same(c.word, "P") || same(c.word, "F")) {
         id = same(c.word, "P") ? u->selected : u->last_read;
-        if (id)
+        if (id) {
             mmm_ui_prepare_post(s, id);
-        else
+        } else {
             invalid(s);
+        }
         return;
     }
     if (navigate_history(s, c.word)) {
@@ -919,35 +923,38 @@ static void preference(Session *s, uint32_t setting, const char *peer_login) {
 
 static void chat_line(Session *s, char *line) {
     if (*line != '.') {
-        if (chat_text_valid(line))
+        if (chat_text_valid(line)) {
             mmm_chat_request(s, 'S', 0, line);
-        else
+        } else {
             invalid(s);
+        }
         return;
     }
     NetInput c = net_cock_split(line);
     if (same(c.word, ".Q") || same(c.word, ".OFF")) {
         leave_chat(s);
-    } else if (same(c.word, ".L"))
+    } else if (same(c.word, ".L")) {
         list_peers(s);
-    else if (same(c.word, ".P"))
+    } else if (same(c.word, ".P")) {
         private_line(s, c.argument);
-    else if (same(c.word, ".S") || same(c.word, ".O")) {
+    } else if (same(c.word, ".S") || same(c.word, ".O")) {
         uint32_t id;
-        const ChatPresenceRow *peer = mmm_number(c.argument, &id) ? peer_on_line(nc(s), id, 0) : NULL;
+        const ChatPresenceRow *peer =
+            mmm_number(c.argument, &id) ? peer_on_line(nc(s), id, 0) : NULL;
         if (!peer) {
             invalid(s);
             return;
         }
         preference(s, same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE, peer->login);
-    } else if (same(c.word, ".C") && chat_text_valid(c.argument))
+    } else if (same(c.word, ".C") && chat_text_valid(c.argument)) {
         mmm_chat_request(s, 'C', 0, c.argument);
-    else if ((same(c.word, ".T") || same(c.word, ".B")) && chat_text_valid(c.argument))
+    } else if ((same(c.word, ".T") || same(c.word, ".B")) && chat_text_valid(c.argument)) {
         mmm_chat_request(s, 'S', 0, c.argument);
-    else if (!strcmp(c.word, ".?"))
+    } else if (!strcmp(c.word, ".?")) {
         net_cock_menu(s, 1);
-    else
+    } else {
         invalid(s);
+    }
 }
 
 static void topic_request(Session *s, ConferenceAction action, uint32_t id, const char *text) {
@@ -1042,10 +1049,11 @@ static int board_command(Session *s, NetCommand cmd, char *arg) {
         if (same(arg, "MAIL")) {
             m->screen = MAIL_SCREEN;
             mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
-        } else if (!*arg || same(arg, "ARTICLE"))
+        } else if (!*arg || same(arg, "ARTICLE")) {
             mmm_simple_operation(s, 'o', 0, 0, JOB_NET_DRAFT);
-        else
+        } else {
             invalid(s);
+        }
         break;
     case NC_FIND:
         find_article(s, arg);
@@ -1066,15 +1074,17 @@ static int mail_command(Session *s, NetCommand cmd, char *arg) {
         if (!*arg) {
             session_display_menu_or_notice(s, DISPLAY_HEADING_NET_COCK_INBOX, NULL);
             mmm_mail_list(s, MAIL_LIST_INBOX, 0);
-        } else if (!mmm_ui_mail_command(s, "read", arg))
+        } else if (!mmm_ui_mail_command(s, "read", arg)) {
             invalid(s);
+        }
         break;
     case NC_MWRITE:
         m->screen = MAIL_SCREEN;
-        if (!*arg)
+        if (!*arg) {
             u->input = NC_MAIL_TO;
-        else if (!mmm_ui_mail_command(s, "send", arg))
+        } else if (!mmm_ui_mail_command(s, "send", arg)) {
             invalid(s);
+        }
         break;
     case NC_MCHECK:
         m->screen = MAIL_SCREEN;
@@ -1086,8 +1096,9 @@ static int mail_command(Session *s, NetCommand cmd, char *arg) {
             char on[] = "on";
             char off[] = "off";
             mmm_ui_mail_command(s, "notify", same(arg, "NOTIFY ON") ? on : off);
-        } else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_NET_NOTIFY_USAGE, NULL);
+        }
         break;
     default:
         return 0;
@@ -1101,28 +1112,31 @@ static int member_command(Session *s, NetCommand cmd, char *arg) {
     uint32_t id;
     switch (cmd) {
     case NC_MODE:
-        if (same(arg, "MENU") || same(arg, "COMMAND"))
+        if (same(arg, "MENU") || same(arg, "COMMAND")) {
             operation(s, NET_SET_MODE, same(arg, "COMMAND"), 0);
-        else if (!*arg)
+        } else if (!*arg) {
             session_display_menu_or_notice(s, DISPLAY_NET_MODE_USAGE, NULL);
-        else
+        } else {
             invalid(s);
+        }
         break;
     case NC_UREAD:
         mmm_profile(s, arg);
         break;
     case NC_UWRITE:
-        if (!mmm_ui_term_command(s, "set", arg))
+        if (!mmm_ui_term_command(s, "set", arg)) {
             invalid(s);
+        }
         break;
     case NC_USTAT:
         mmm_simple_operation(s, '!', 'V', 0, JOB_MANAGE);
         break;
     case NC_LOG: {
-        if (!*arg || mmm_number(arg, &id))
+        if (!*arg || mmm_number(arg, &id)) {
             mmm_simple_operation(s, '!', 'U', *arg ? id : 0, JOB_MANAGE);
-        else
+        } else {
             invalid(s);
+        }
         break;
     }
     case NC_IDLIST:
@@ -1131,10 +1145,11 @@ static int member_command(Session *s, NetCommand cmd, char *arg) {
         mmm_ui_profile_search(s, 0);
         break;
     case NC_PASS:
-        if (!*arg)
+        if (!*arg) {
             u->input = NC_PASSWORD_OLD;
-        else
+        } else {
             invalid(s);
+        }
         break;
     default:
         return 0;
@@ -1172,8 +1187,8 @@ static int chat_command(Session *s, NetCommand cmd, char *arg) {
 }
 
 static void dispatch(Session *s, NetCommand cmd, char *arg) {
-    if (board_command(s, cmd, arg) || mail_command(s, cmd, arg) ||
-        member_command(s, cmd, arg) || chat_command(s, cmd, arg)) {
+    if (board_command(s, cmd, arg) || mail_command(s, cmd, arg) || member_command(s, cmd, arg) ||
+        chat_command(s, cmd, arg)) {
         return;
     }
     NetCockUi *u = nc(s);
@@ -1200,17 +1215,19 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
             &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
         break;
     case NC_CLS:
-        if (!s->connection.suppress_ansi)
+        if (!s->connection.suppress_ansi) {
             session_impl_queue_text(s, "\033[2J\033[H");
+        }
         break;
     case NC_JOIN:
         session_display_menu_or_notice(s, DISPLAY_NET_JOIN_HINT, NULL);
         break;
     case NC_GAMES:
-        if (!*arg || mmm_number(arg, &id))
+        if (!*arg || mmm_number(arg, &id)) {
             mmm_games(s, *arg ? id : 0);
-        else
+        } else {
             invalid(s);
+        }
         break;
     case NC_TALK:
         mmm_conference_enter(s, arg);
@@ -1223,16 +1240,19 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         mmm_manage_menu(s);
         break;
     case NC_BCHANGE:
-        if (!mmm_ui_manage_command(s, "boardset", arg))
+        if (!mmm_ui_manage_command(s, "boardset", arg)) {
             invalid(s);
+        }
         break;
     case NC_MAKEID:
-        if (!mmm_ui_manage_command(s, "approve", arg))
+        if (!mmm_ui_manage_command(s, "approve", arg)) {
             invalid(s);
+        }
         break;
     case NC_UDLIST:
-        if (!mmm_ui_manage_command(s, "members", arg))
+        if (!mmm_ui_manage_command(s, "members", arg)) {
             invalid(s);
+        }
         break;
     case NC_EXCOM:
         session_display_menu_or_notice(s, DISPLAY_NET_EXTENSIONS, NULL);
@@ -1278,19 +1298,21 @@ static int finish_input(Session *s, char *line) {
         if (same(line, "/CANCEL") || editor_apply(&d, EDITOR_SET_TITLE, 0, 0, line) == EDITOR_OK) {
             u->input = NC_IDLE;
             m->input = INPUT_EDITOR;
-        } else
+        } else {
             invalid(s);
+        }
         return 1;
     }
     if (u->input == NC_SUBSCRIPTION) {
-        if (same(line, "Q") || same(line, "/CANCEL"))
+        if (same(line, "Q") || same(line, "/CANCEL")) {
             u->input = NC_IDLE;
-        else if (!*line)
+        } else if (!*line) {
             operation(s, NET_SUBSCRIPTION_NEXT, u->subscription_board, 0);
-        else if (same(line, "Y") || same(line, "N"))
+        } else if (same(line, "Y") || same(line, "N")) {
             operation(s, NET_SUBSCRIBE, u->subscription_board, same(line, "Y"));
-        else
+        } else {
             invalid(s);
+        }
         return 1;
     }
     if (u->input == NC_DELETE) {
@@ -1299,37 +1321,40 @@ static int finish_input(Session *s, char *line) {
     }
     if (u->input == NC_MAIL_TO) {
         u->input = NC_IDLE;
-        if (!same(line, "/CANCEL") && !mmm_ui_mail_command(s, "send", line))
+        if (!same(line, "/CANCEL") && !mmm_ui_mail_command(s, "send", line)) {
             invalid(s);
+        }
         return 1;
     }
     if (u->input == NC_VAULT_UPLOAD) {
-        if (same(line, "/CANCEL"))
+        if (same(line, "/CANCEL")) {
             u->input = NC_IDLE;
-        else if (*line && mmm_ui_text_valid(line, 240) && !strchr(line, '|')) {
+        } else if (*line && mmm_ui_text_valid(line, 240) && !strchr(line, '|')) {
             strcpy(u->upload_description, line);
             u->input = NC_IDLE;
             mmm_ui_filer_command(s, "put", u->upload_description);
-        } else
+        } else {
             invalid(s);
+        }
         return 1;
     }
     return 0;
 }
 
 static void sign_in_line(Session *s, NetInput c) {
-    if (!*c.word || !strcmp(c.word, "?"))
+    if (!*c.word || !strcmp(c.word, "?")) {
         net_cock_menu(s, 1);
-    else if (same(c.word, "JOIN") || same(c.word, "REGISTER"))
+    } else if (same(c.word, "JOIN") || same(c.word, "REGISTER")) {
         mmm_ui_auth_start(s, c.argument, AUTH_REGISTER);
-    else if (same(c.word, "LOGIN"))
+    } else if (same(c.word, "LOGIN")) {
         mmm_ui_auth_start(s, c.argument, AUTH_LOGIN);
-    else if (same(c.word, "UI"))
+    } else if (same(c.word, "UI")) {
         mmm_ui_choose_profile(s, c.argument);
-    else if (!*c.argument)
+    } else if (!*c.argument) {
         mmm_ui_auth_start(s, c.word, AUTH_LOGIN);
-    else
+    } else {
         invalid(s);
+    }
 }
 
 static int category_command(NetCockUi *u, NetCommand cmd) {
@@ -1408,12 +1433,13 @@ static void service_line(Session *s, NetInput c) {
     switch (u->common.screen) {
     case OPEN_SCREEN:
     case INDEX_SCREEN:
-        if (same(c.word, "FIND"))
+        if (same(c.word, "FIND")) {
             dispatch(s, NC_FIND, c.argument);
-        else if (same(c.word, "DRAFT"))
+        } else if (same(c.word, "DRAFT")) {
             dispatch(s, NC_DRAFT, c.argument);
-        else
+        } else {
             read_line(s, c);
+        }
         break;
     case MAIL_SCREEN:
         mail_line(s, c);
@@ -1435,12 +1461,13 @@ static void service_line(Session *s, NetInput c) {
         break;
     }
     case GAMES_SCREEN:
-        if (same(c.word, "Q") || !strcmp(c.word, "0"))
+        if (same(c.word, "Q") || !strcmp(c.word, "0")) {
             home(s);
-        else if (mmm_number(c.word, &number) && !*c.argument)
+        } else if (mmm_number(c.word, &number) && !*c.argument) {
             mmm_games(s, number);
-        else
+        } else {
             invalid(s);
+        }
         break;
     default:
         menu_line(s, c);
@@ -1451,17 +1478,19 @@ static void service_line(Session *s, NetInput c) {
 void net_cock_line(Session *s, char *line) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
-    if (finish_input(s, line))
+    if (finish_input(s, line)) {
         return;
+    }
     if (m->screen == CHAT_SCREEN) {
         chat_line(s, line);
         return;
     }
     if (m->screen == TALK_SCREEN) {
-        if (same(line, "Q") || !strcmp(line, "0"))
+        if (same(line, "Q") || !strcmp(line, "0")) {
             home(s);
-        else
+        } else {
             mmm_conference_line(s, line);
+        }
         return;
     }
     NetInput c = net_cock_split(line);
@@ -1576,16 +1605,19 @@ static void header_result(Session *s, const OperationContent *content) {
     if (!content || content->state != ARTICLE_VISIBLE) {
         return;
     }
-    if (u->back_action == 1 && u->history_count < 10)
+    if (u->back_action == 1 && u->history_count < 10) {
         u->history[u->history_count++] = u->pending_history;
-    if (u->back_action == -1 && u->history_count)
+    }
+    if (u->back_action == -1 && u->history_count) {
         u->history_count--;
+    }
     u->back_action = 0;
     u->selected = content->id;
     u->parent = content->parent;
     read_header(s, content);
-    if (u->page == NC_HEADER_BODY)
+    if (u->page == NC_HEADER_BODY) {
         body(s);
+    }
 }
 
 static void body_result(Session *s, SessionResultView result) {
@@ -1624,16 +1656,18 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             u->back_action = 0;
             u->restore_mode = 0;
         }
-        if (job == JOB_TRANSFER)
+        if (job == JOB_TRANSFER) {
             u->close_after_batch = 0;
+        }
         return;
     }
     switch (job) {
     case JOB_NET_PAGE:
     case JOB_NET_FIND:
         if (page && page->kind == OPERATION_PAGE_ARTICLES) {
-            if (job == JOB_NET_FIND)
+            if (job == JOB_NET_FIND) {
                 u->page = NC_LIST_NAMES;
+            }
             show_page(s, &page->data.articles);
         }
         break;
@@ -1644,15 +1678,17 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         body_result(s, result);
         break;
     case JOB_NET_SEEN:
-        if (!u->continuous)
+        if (!u->continuous) {
             next_article(s);
+        }
         break;
     case JOB_NET_OPERATION:
         setting_result(s, r, page);
         break;
     case JOB_NET_TOPIC:
-        if (page && page->kind == OPERATION_PAGE_CONFERENCE)
+        if (page && page->kind == OPERATION_PAGE_CONFERENCE) {
             topic_result(s, &page->data.conference);
+        }
         break;
     case JOB_NET_DRAFT:
         if (r->draft_loaded) {
@@ -1663,8 +1699,9 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
             strcpy(m->title, r->draft_title);
             strcpy(m->body, r->draft_body);
             m->input = INPUT_EDITOR;
-        } else
+        } else {
             session_display_menu_or_notice(s, DISPLAY_NET_DRAFT_EMPTY, NULL);
+        }
         break;
     case JOB_NET_DRAFT_SAVE:
         mmm_clear_composition(m);
@@ -1675,13 +1712,15 @@ void net_cock_result(Session *s, MmmJob job, const OperationResult *r, SessionRe
         if (content && content->kind == 2) {
             u->selected = u->last_read = content->id;
             u->parent = content->parent;
-        } else if (r->mail_action == 'D')
+        } else if (r->mail_action == 'D') {
             u->selected = 0;
+        }
         break;
     case JOB_FILES:
     case JOB_FILE_ADD:
-        if (page && page->kind == OPERATION_PAGE_FILE_DETAIL)
+        if (page && page->kind == OPERATION_PAGE_FILE_DETAIL) {
             u->transfer_file = page->data.file_detail.entry.id;
+        }
         break;
     default:
         break;
