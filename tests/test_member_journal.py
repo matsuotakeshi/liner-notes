@@ -160,6 +160,19 @@ def legacy_preferences(binary, source):
     compact(binary, source, journal([owner, first, last]), journal([owner, level, expected]))
 
 
+def read_pages(binary, source):
+    accounts = [account(1, b'owner'), account(2, b'applicant', True)]
+    articles = [1, 3, 7, 8, 4095, 4096, 4103, 4104, 12288, 12289]
+    seen = [row('R', values=[(8, article), (12, 1)]) for article in articles]
+    other = row('R', 2, values=[(8, 4095), (12, 1)])
+    clear = row('R', values=[(8, 12289)])
+    events = accounts + [other] + seen[::-1] + [seen[0], clear]
+    expected = accounts + [row('L', values=[(8, 2), (16, 1)])] + seen[:-1]
+    expected += [row('L', 2, values=[(8, 2), (16, 2)]), other]
+    compact(binary, source, journal(events), journal(expected))
+    compact(binary, source, journal(expected), journal(expected))
+
+
 def rejected(binary, source):
     owner = account(1, b'owner')
     for bad in (
@@ -215,6 +228,7 @@ def run(binary):
         group_and_mute_limits(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
+        read_pages(binary, source)
         rejected(binary, source)
     print('PASS: member journal replay, repeat compaction, legacy drafts and invalid events')
 
