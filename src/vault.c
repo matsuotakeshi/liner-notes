@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
-#include "record_bytes.h"
+#include "vault_record.h"
 #include "vault_policy.h"
 #include "runtime_limits.h"
 #include "vault.h"
@@ -46,7 +46,6 @@
 #define REGULAR(m) S_ISREG(m)
 #define DIRECTORY(m) S_ISDIR(m)
 #endif
-#define ROW 640
 #define FILE_BOARDS 1024
 typedef struct {
     VaultPolicy policy;
@@ -91,10 +90,6 @@ static VaultEvent *vault_event(Vault *v, uint32_t id) {
     if (!v->events_db.sql)
         db_open(&v->events_db, NULL, "", sizeof(VaultEvent));
     return db_at(&v->events_db, id);
-}
-static int digest(const void *p, size_t n, unsigned char out[32]) {
-    unsigned len = 0;
-    return EVP_Digest(p, n, out, &len, EVP_sha256(), NULL) == 1 && len == 32;
 }
 void vault_hex(const unsigned char hash[32], char text[65]) {
     static const char hex[] = "0123456789abcdef";
@@ -289,65 +284,6 @@ static int upload_destination(Vault *v, const Principal *p, const char *name) {
     return index >= 0 && board_allows_at(v, p, (unsigned)index, 1);
 }
 
-static int file_name_ok(const char *name) {
-    return vault_text_valid(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
-           !strpbrk(name, "/\\:");
-}
-
-/* New entries do not have a file ID yet. Journal replay checks the stored
- * ID and size separately before accepting these same text fields. */
-static int entry_text_ok(const char *name, const char *description, const char *publisher) {
-    return file_name_ok(name) && vault_text_valid(description, 240, 1) &&
-           vault_text_valid(publisher, 79, 0);
-}
-
-static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
-    memset(row, 0, ROW);
-    row[0] = (unsigned char)kind;
-    record_put32(row + 4, e->id);
-    record_put32(row + 8, e->size);
-    record_put64(row + 12, e->created);
-    memcpy(row + 20, e->sha256, 32);
-    record_put32(row + 52, (uint32_t)strlen(e->name));
-    record_put32(row + 56, (uint32_t)strlen(e->description));
-    memcpy(row + 60, e->name, strlen(e->name));
-    memcpy(row + 188, e->description, strlen(e->description));
-    memcpy(row + 444, e->publisher, strlen(e->publisher));
-    record_put32(row + 524, (uint32_t)strlen(e->publisher));
-    if (kind == 'a' || kind == 'r') {
-        record_put32(row + 528, (uint32_t)strlen(e->category));
-        memcpy(row + 532, e->category, strlen(e->category));
-    }
-}
-static int decode(unsigned char row[ROW], VaultEntry *e) {
-    unsigned char hash[32], canonical[ROW];
-    uint32_t n = record_get32(row + 52), d = record_get32(row + 56), p = record_get32(row + 524);
-    if (n > 100 || d > 240 || p > 79 || !digest(row, 608, hash) || memcmp(hash, row + 608, 32))
-        return 0;
-    memset(e, 0, sizeof(*e));
-    e->id = record_get32(row + 4);
-    e->size = record_get32(row + 8);
-    e->created = record_get64(row + 12);
-    memcpy(e->sha256, row + 20, 32);
-    memcpy(e->name, row + 60, n);
-    memcpy(e->description, row + 188, d);
-    memcpy(e->publisher, row + 444, p);
-    if (row[0] == 'a' || row[0] == 'r') {
-        uint32_t c = record_get32(row + 528);
-        if (c > 48)
-            return 0;
-        memcpy(e->category, row + 532, c);
-        if (!vault_board_path_valid(e->category)) {
-            return 0;
-        }
-    }
-    if (!e->id || e->id > VAULT_ID_MAX || e->size > VAULT_MAX_BYTES ||
-        !entry_text_ok(e->name, e->description, e->publisher)) {
-        return 0;
-    }
-    encode(canonical, e, (char)row[0]);
-    return !memcmp(row, canonical, 608);
-}
 static uint64_t timestamp(void) {
     time_t now = time(NULL);
     return now > 0 ? (uint64_t)now : 0;
@@ -355,17 +291,6 @@ static uint64_t timestamp(void) {
 static int category_ok(const char *s) {
     return vault_text_valid(s, VAULT_CATEGORY_BYTES, 1) && strcmp(s, "-");
 }
-static void encode_event(unsigned char row[ROW], const VaultEvent *e) {
-    memset(row, 0, ROW);
-    row[0] = (unsigned char)e->action;
-    record_put32(row + 4, e->file);
-    record_put64(row + 8, e->at);
-    record_put32(row + 16, (uint32_t)strlen(e->actor));
-    record_put32(row + 20, (uint32_t)strlen(e->after));
-    memcpy(row + 24, e->actor, strlen(e->actor));
-    memcpy(row + 104, e->after, strlen(e->after));
-}
-
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
@@ -379,9 +304,9 @@ static unsigned active_by_subject(Vault *v, const char *subject) {
 }
 
 /** Legacy D stores the original entry without its current category. */
-static int apply_entry_record(Vault *v, unsigned char row[ROW], VaultEvent *event) {
+static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event) {
     VaultEntry entry;
-    if (!decode(row, &entry)) {
+    if (!vault_record_read_entry(row, &entry)) {
         return 0;
     }
     event->file = entry.id;
@@ -531,25 +456,6 @@ static int apply_board_event(Vault *v, const VaultEvent *event) {
     }
 }
 
-/** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
-static int decode_event(const unsigned char row[ROW], VaultEvent *event, uint32_t limit) {
-    unsigned char sum[32], canonical[ROW];
-    uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
-    if (actor > 79 || value > limit || value >= sizeof(event->after) || !digest(row, 608, sum) ||
-        memcmp(sum, row + 608, 32)) {
-        return 0;
-    }
-    event->file = record_get32(row + 4);
-    event->at = record_get64(row + 8);
-    memcpy(event->actor, row + 24, actor);
-    memcpy(event->after, row + 104, value);
-    if (!vault_text_valid(event->actor, 79, 0)) {
-        return 0;
-    }
-    encode_event(canonical, event);
-    return !memcmp(canonical, row, 608);
-}
-
 static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event) {
     if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {
         return 0;
@@ -636,7 +542,7 @@ static int apply_entry_change(FileState *file, VaultEvent *event) {
     }
 }
 
-static int apply_file_event(Vault *v, unsigned char row[ROW], VaultEvent *event) {
+static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event) {
     uint32_t limit = VAULT_CATEGORY_BYTES;
     switch (event->action) {
     case 'E':
@@ -649,13 +555,13 @@ static int apply_file_event(Vault *v, unsigned char row[ROW], VaultEvent *event)
         limit = 100;
         break;
     }
-    if (!decode_event(row, event, limit) || !event->file || event->file > v->last) {
+    if (!vault_record_read_event(row, event, limit) || !event->file || event->file > v->last) {
         return 0;
     }
     const char *value = event->after;
     if (!(event->action == 'E'   ? vault_text_valid(value, 240, 1)
           : event->action == 'O' ? vault_text_valid(value, 79, 0)
-          : event->action == 'N' ? file_name_ok(value)
+          : event->action == 'N' ? vault_file_name_valid(value)
                                  : category_ok(value))) {
         return 0;
     }
@@ -678,7 +584,7 @@ static int apply_file_event(Vault *v, unsigned char row[ROW], VaultEvent *event)
 /** Both state and audit derive from the same durable record. Reject unknown tags
  * before using them as selectors, including the NUL terminator of a tag list.
  */
-static int apply_record(Vault *v, unsigned char row[ROW]) {
+static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     unsigned char tag = row[0];
     if (!tag || v->event_count >= VAULT_ID_MAX || (v->info_pending && tag != 'j' && tag != 'k')) {
         return 0;
@@ -690,11 +596,11 @@ static int apply_record(Vault *v, unsigned char row[ROW]) {
     if (strchr("ADRar", tag)) {
         ok = apply_entry_record(v, row, &event);
     } else if (tag == 'B') {
-        ok = !record_get32(row + 4) && decode_event(row, &event, 240) &&
+        ok = !vault_record_id(row) && vault_record_read_event(row, &event, 240) &&
              apply_board_policy(v, event.after);
     } else if (strchr("noijkpv", tag)) {
-        uint32_t id = record_get32(row + 4);
-        ok = id && id <= v->board_count && decode_event(row, &event, 240) &&
+        uint32_t id = vault_record_id(row);
+        ok = id && id <= v->board_count && vault_record_read_event(row, &event, 240) &&
              apply_board_event(v, &event);
     } else if (strchr("CHPXESFOTNQ", tag)) {
         ok = apply_file_event(v, row, &event);
@@ -735,9 +641,9 @@ static VaultResult begin(Vault *v, int *out) {
     }
 #endif
     struct STAT st;
-    unsigned char header[8], row[ROW];
-    if (FSTAT(fd, &st) || st.st_size < 8 || st.st_size > 8 + (int64_t)VAULT_ID_MAX * ROW ||
-        (st.st_size - 8) % ROW || st.st_size < v->loaded || !io_all(fd, header, 8, 0) ||
+    unsigned char header[8], row[VAULT_RECORD_BYTES];
+    if (FSTAT(fd, &st) || st.st_size < 8 || st.st_size > 8 + (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES ||
+        (st.st_size - 8) % VAULT_RECORD_BYTES || st.st_size < v->loaded || !io_all(fd, header, 8, 0) ||
         memcmp(header, "LNVLT001", 8))
         goto fail;
     if (!v->loaded)
@@ -745,9 +651,9 @@ static VaultResult begin(Vault *v, int *out) {
     if (SEEK(fd, v->loaded, SEEK_SET) < 0)
         goto fail;
     while (v->loaded < st.st_size) {
-        if (!io_all(fd, row, ROW, 0) || !apply_record(v, row))
+        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row))
             goto fail;
-        v->loaded += ROW;
+        v->loaded += VAULT_RECORD_BYTES;
     }
     if (v->info_pending)
         goto fail;
@@ -885,7 +791,7 @@ void vault_close(Vault *v) {
 uint32_t vault_last_id(Vault *v) {
     return v ? v->last : 0;
 }
-static VaultResult write_record(Vault *v, int fd, unsigned char row[ROW]) {
+static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
     if (!authorized(v))
         return VAULT_DENIED;
     unsigned reserved = v->active_uploads;
@@ -896,12 +802,12 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[ROW]) {
         reserved++;
     if ((uint64_t)v->event_count + 1 + reserved > v->event_limit)
         return VAULT_LIMIT;
-    if (!digest(row, 608, row + 608) || SEEK(fd, 0, SEEK_END) < 0 || !io_all(fd, row, ROW, 1) ||
+    if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 || !io_all(fd, row, VAULT_RECORD_BYTES, 1) ||
         SYNC(fd) || !apply_record(v, row)) {
         v->broken = 1;
         return VAULT_STORAGE;
     }
-    v->loaded += ROW;
+    v->loaded += VAULT_RECORD_BYTES;
     return VAULT_OK;
 }
 
@@ -917,8 +823,8 @@ static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, const c
     e.at = at;
     snprintf(e.actor, sizeof(e.actor), "%s", actor);
     snprintf(e.after, sizeof(e.after), "%s", text);
-    unsigned char row[ROW];
-    encode_event(row, &e);
+    unsigned char row[VAULT_RECORD_BYTES];
+    vault_record_event(row, &e);
     return write_record(v, fd, row);
 }
 
@@ -1009,8 +915,8 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
         r = VAULT_INVALID;
     } else if (index < 0 || strcmp(v->boards[index].policy.read, read) ||
                strcmp(v->boards[index].policy.upload, upload)) {
-        unsigned char row[ROW];
-        encode_event(row, &e);
+        unsigned char row[VAULT_RECORD_BYTES];
+        vault_record_event(row, &e);
         r = write_record(v, fd, row);
     }
     CLOSE(fd);
@@ -1067,8 +973,8 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoa
     return VAULT_OK;
 }
 static VaultResult append(Vault *v, int fd, VaultEntry *e, char kind) {
-    unsigned char row[ROW];
-    encode(row, e, kind);
+    unsigned char row[VAULT_RECORD_BYTES];
+    vault_record_entry(row, e, kind);
     return write_record(v, fd, row);
 }
 /** Under the index lock, resolve one entry for a reader with CAP_VAULT_READ.
@@ -1487,7 +1393,7 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
  * Only capacity() assigns the ID, under the vault lock. */
 static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name,
                          const char *description, const char *category) {
-    if (!entry_text_ok(name, description, p->subject)) {
+    if (!vault_entry_text_valid(name, description, p->subject)) {
         return 0;
     }
     strcpy(entry->category, category);
@@ -1950,7 +1856,7 @@ static int property_value_valid(FileProperty kind, const char *value) {
     case VAULT_EDIT_DESCRIPTION:
         return vault_text_valid(value, 240, 1);
     case VAULT_EDIT_NAME:
-        return file_name_ok(value);
+        return vault_file_name_valid(value);
     case VAULT_EDIT_OWNER:
         return vault_text_valid(value, 79, 0);
     case VAULT_EDIT_ASCII:

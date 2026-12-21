@@ -25,6 +25,12 @@ typedef struct {
 /** Check a NUL-terminated vault field for valid UTF-8, byte length and controls. */
 int vault_text_valid(const char *text, size_t maximum, int allow_empty);
 
+/** Check a single vault filename, excluding directory components. */
+int vault_file_name_valid(const char *name);
+
+/** Apply the same text rules to new entries and journal replay. */
+int vault_entry_text_valid(const char *name, const char *description, const char *publisher);
+
 /** A board name is a relative path. Only the root is empty. */
 int vault_board_path_valid(const char *name);
 

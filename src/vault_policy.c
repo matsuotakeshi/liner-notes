@@ -14,6 +14,18 @@ int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
            utf8_plain_valid(text, size, UTF8_SINGLE_LINE);
 }
 
+int vault_file_name_valid(const char *name) {
+    return vault_text_valid(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
+           !strpbrk(name, "/\\:");
+}
+
+/* New entries do not have a file ID yet. Journal replay checks the stored
+ * ID and size separately before accepting these same text fields. */
+int vault_entry_text_valid(const char *name, const char *description, const char *publisher) {
+    return vault_file_name_valid(name) && vault_text_valid(description, 240, 1) &&
+           vault_text_valid(publisher, 79, 0);
+}
+
 int vault_board_path_valid(const char *name) {
     if (!vault_text_valid(name, VAULT_CATEGORY_BYTES, 1) || !strcmp(name, "-") ||
         strpbrk(name, "|\\:\t")) {

@@ -48,6 +48,7 @@ PRIVATE_HEADERS = {
     'vault.h',
     'vault_filter.h',
     'vault_policy.h',
+    'vault_record.h',
     'userlog.h',
     'activity.h',
     'db_index.h',
@@ -433,6 +434,20 @@ class SessionBoundaries(unittest.TestCase):
         self.assertTrue(headers.isdisjoint(PRIVATE_HEADERS | {'session_internal.h'}))
         for module in ('member_fields.c', 'chat_core.c', 'vault_policy.c'):
             self.assertIn('utf8_plain.h', reachable(SRC / module))
+
+    def test_vault_record_codec_is_independent_of_repository_and_sessions(self):
+        source = SRC / 'vault_record.c'
+        if not source.exists():  # The baseline decodes inside vault.c.
+            vault = tokens((SRC / 'vault.c').read_text(encoding='utf-8'))
+            self.assertIn('static int decode (', vault)
+            return
+        for target in ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core'):
+            self.assertEqual(compile_recipe(target).count('src/vault_record.c'), 1, target)
+        headers = set(reachable(source))
+        self.assertIn('record_bytes.h', headers)
+        forbidden = PRIVATE_HEADERS - {'vault_record.h', 'vault_policy.h'}
+        self.assertTrue(headers.isdisjoint(forbidden | {'session_internal.h'}))
+        self.assertIn('vault_record.h', reachable(SRC / 'vault.c'))
 
     def test_vault_policy_only_reads_values(self):
         source = SRC / 'vault_policy.c'
