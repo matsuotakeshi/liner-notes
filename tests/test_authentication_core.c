@@ -24,7 +24,7 @@ static char saved_values[2048][321];
 static const char *keys[] = {"HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "INTERESTS",
                              "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
                              "KANA",    "ADDRESS", "PHONE"};
-static char birthday[16], handle[81] = "Display";
+static char birthday[16], handle[82] = "Display";
 static AuthenticationRequest request = {AUTH_LOGIN, "alice", "test-password", NULL};
 static void zero(const void *v, size_t n) {
     const unsigned char *p = v;
@@ -376,6 +376,22 @@ static void pending_and_partial_save(void) {
     assert(authentication_core(&request, &out) == AUTHENTICATED && out.automatic_id);
     assert(!strcmp(out.account_name, out.session.login));
 }
+static void bootstrap_display_limits(void) {
+    reset();
+    AuthenticationResult out;
+    for (size_t size = 79; size <= 81; size++) {
+        memset(handle, 'H', size);
+        handle[size] = 0;
+        assert(authentication_core(&request, &out) == AUTHENTICATED);
+        assert(!strcmp(out.session.login, "alice"));
+        size_t kept = size < 80 ? size : 80;
+        handle[0] = 'X';
+        assert(strlen(out.session.handle) == kept);
+        assert(strspn(out.session.handle, "H") == kept);
+    }
+    puts("PASS: authentication owns the bounded display name separately from the login");
+}
+
 static void bootstrap_and_cleanup(void) {
     reset();
     AuthenticationResult out;
@@ -407,6 +423,7 @@ int main(void) {
     decoding_and_validation();
     form_boundary();
     pending_and_partial_save();
+    bootstrap_display_limits();
     bootstrap_and_cleanup();
     puts(
         "PASS: 6 authentication groups (health/admission, policy, forms/bounds, pending/partial save, bootstrap/cleanup)");

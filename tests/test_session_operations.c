@@ -692,6 +692,7 @@ static void chat_after_restart(SessionCore *s, BoardRequest *q, BoardResult *r) 
     q->action = 'p';
     q->number = CHAT_PREF_QUERY;
     exchange(s, q, r, "chat-query-after-restart");
+    assert(!strcmp(r->chat_login, "apiuser") && !strcmp(r->chat_name, "Test Handle"));
     assert(!r->feedback.failed && r->chat_preferences.deny);
     uint32_t revision = r->chat_preferences.revision;
     q->number = CHAT_PREF_RECEIVE_ON;
@@ -1350,6 +1351,7 @@ static void conference_requests(SessionCore *s, BoardRequest *q, BoardResult *r,
     reply = conference_exchange(s, q, r, topic_unread, CONFERENCE_OK, "conference-topic-unread");
     assert(reply->count == 1 && reply->rows.lines[0].id == 1);
     assert(!strcmp(reply->rows.lines[0].text, "Topic line"));
+    assert(!strcmp(reply->rows.lines[0].name, "Test Handle"));
     board_conference_session(s->slot, 0, 0, 0);
     conference_exchange(s, q, r, topic_unread, CONFERENCE_EXPIRED, "conference-disconnected");
 }
@@ -1997,6 +1999,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
         strcpy(q->username, "apiuser");
         strcpy(q->password, "api-test-password");
         exchange(&s, q, r, "login-after-restart");
+        assert(!strcmp(r->chat_login, "apiuser") && !strcmp(r->chat_name, "Test Handle"));
         assert(!r->feedback.failed && r->auth > 0);
         assert(!r->ssh_auth_request && !strcmp(r->ui_profile, "wwiv"));
         assert(s.user == r->chat_user && s.user == r->mail_notify_user);
@@ -2051,6 +2054,14 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     assert(r->auth > 0 && s.user > 0);
     assert(r->registration.status == REG_ACTIVE && !strcmp(r->registration.login, "apiuser"));
     assert(r->user_epoch == s.user_epoch && !strcmp(r->chat_login, s.username));
+    assert(!strcmp(r->chat_name, s.username));
+    memset(q, 0, sizeof(*q));
+    q->op = '&';
+    q->action = 'p';
+    q->number = CHAT_PREF_QUERY;
+    exchange(&s, q, r, "chat-login-before-handle");
+    assert(!r->feedback.failed && r->chat_user == s.user);
+    assert(!strcmp(r->chat_login, s.username) && !strcmp(r->chat_name, s.username));
     memset(q, 0, sizeof(*q));
     q->op = 'P';
     q->board = 1;
