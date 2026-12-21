@@ -315,6 +315,119 @@ static int snapshot_row(Durable *next, char kind, uint32_t actor, uint32_t targe
     dj_put(row + DJ_ROW - 4, dj_sum(row));
     return dj_io(next->fd, row, DJ_ROW, 1) == DJ_ROW;
 }
+/* Keep complete connections, including every live one. Remove the kept
+ * events from the lifetime baseline before replaying them in the new log. */
+static void retention_baseline(unsigned char *keep, uint64_t *previous, Stats *base) {
+    memcpy(base, totals, sizeof(totals));
+    unsigned retained = 0;
+    for (size_t i = count; i > 0; i--) {
+        const Event *e = &events[i - 1];
+        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep)
+            keep[e->connection] = 1;
+    }
+    for (unsigned i = 0; i < CONNECTION_MAX; i++)
+        if (live[i].id)
+            keep[live[i].id] = 1;
+    for (size_t i = 0; i < count; i++) {
+        const Event *e = &events[i];
+        if (!keep[e->connection] || !e->user)
+            continue;
+        if (e->kind == 'L') {
+            base[e->user].logins--;
+            previous[e->connection] = 0;
+        } else if (strchr("TOEX", e->kind)) {
+            base[e->user].elapsed -= e->elapsed - previous[e->connection];
+            previous[e->connection] = e->kind == 'O' ? 0 : e->elapsed;
+        }
+    }
+}
+
+static int write_retained_rows(Durable *next, const Stats *base, const unsigned char *keep,
+                               uint32_t *mapping) {
+    int ok = 1;
+    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++)
+        if (base[i].logins) {
+            char text[100];
+            snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
+                     base[i].elapsed, base[i].last);
+            ok = snapshot_row(next, 'S', i, 0, 0, text);
+        }
+    for (size_t i = 0; i < count && ok; i++) {
+        const Event *e = &events[i];
+        if (!keep[e->connection])
+            continue;
+        char text[32];
+        if (e->kind == 'C') {
+            mapping[e->connection] = next->sequence + 1;
+            ok = snapshot_row(next, 'C', 0, 0, e->at, e->transport);
+        } else {
+            if (e->kind == 'L')
+                text[0] = 0;
+            else
+                snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
+            ok = snapshot_row(next, e->kind, e->user, mapping[e->connection], e->at, text);
+        }
+    }
+    return ok;
+}
+
+/* Windows closes both handles before replacement. POSIX retains the old
+ * journal on rename failure and syncs the directory after success. */
+static int replace_journal(Durable *next, const char *temporary) {
+#ifdef _WIN32
+    dj_close(&journal);
+    dj_close(next);
+    if (!MoveFileExA(temporary, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        journal.broken = 1;
+        return 0;
+    }
+#else
+    if (storage_rename(temporary, journal_path)) {
+        dj_close(next);
+        return 0;
+    }
+    dj_close(&journal);
+    dj_close(next);
+    char directory[4096];
+    strcpy(directory, journal_path);
+    char *slash = strrchr(directory, '/');
+    if (slash) {
+        if (slash == directory)
+            slash[1] = 0;
+        else
+            *slash = 0;
+    } else
+        strcpy(directory, ".");
+    int dir = open(directory, O_RDONLY);
+    if (dir < 0 || storage_sync(dir)) {
+        if (dir >= 0)
+            storage_close(dir);
+        journal.broken = 1;
+        return 0;
+    }
+    storage_close(dir);
+#endif
+    return 1;
+}
+
+static int open_retention_file(char *temporary, size_t size) {
+    unsigned char random[8] = {0};
+    char suffix[17];
+    int ok = RAND_bytes(random, sizeof(random)) == 1;
+    for (unsigned i = 0; i < 8; i++)
+        snprintf(suffix + i * 2, 3, "%02x", random[i]);
+    snprintf(temporary, size, "%s.retaining-%s", journal_path, suffix);
+    int fd = -1;
+    if (ok) {
+#ifdef _WIN32
+        fd = _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+        fd = open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+#endif
+    }
+    return fd;
+}
+
 int userlog_maintain(void) {
     if (!enabled || !userlog_keep)
         return 1;
@@ -342,71 +455,16 @@ int userlog_maintain(void) {
         free(base);
         return 0;
     }
-    memcpy(base, totals, sizeof(totals));
-    unsigned retained = 0;
-    for (size_t i = count; i > 0; i--) {
-        Event *e = &events[i - 1];
-        if ((e->kind == 'E' || e->kind == 'X') && retained++ < userlog_keep)
-            keep[e->connection] = 1;
-    }
-    for (unsigned i = 0; i < CONNECTION_MAX; i++)
-        if (live[i].id)
-            keep[live[i].id] = 1;
-    for (size_t i = 0; i < count; i++) {
-        Event *e = &events[i];
-        if (!keep[e->connection] || !e->user)
-            continue;
-        if (e->kind == 'L') {
-            base[e->user].logins--;
-            previous[e->connection] = 0;
-        } else if (strchr("TOEX", e->kind)) {
-            base[e->user].elapsed -= e->elapsed - previous[e->connection];
-            previous[e->connection] = e->kind == 'O' ? 0 : e->elapsed;
-        }
-    }
-    unsigned char random[8] = {0};
-    char temporary[4160], suffix[17];
-    int ok = RAND_bytes(random, sizeof(random)) == 1;
-    for (unsigned i = 0; i < 8; i++)
-        snprintf(suffix + i * 2, 3, "%02x", random[i]);
-    snprintf(temporary, sizeof(temporary), "%s.retaining-%s", journal_path, suffix);
-    int fd = -1;
-    if (ok) {
-#ifdef _WIN32
-        fd = _open(temporary, _O_RDWR | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        fd = open(temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-#endif
-    }
+    retention_baseline(keep, previous, base);
+    char temporary[4160];
+    int fd = open_retention_file(temporary, sizeof(temporary));
     Durable next = {fd, 0, 0};
-    if (fd < 0)
-        ok = 0;
+    int ok = fd >= 0;
     unsigned char magic[] = "LNUSER01";
     if (ok && dj_io(fd, magic, 8, 1) != 8)
         ok = 0;
-    for (unsigned i = 1; i <= MEMBER_MAX && ok; i++)
-        if (base[i].logins) {
-            char text[100];
-            snprintf(text, sizeof(text), "%" PRIu64 " %" PRIu64 " %" PRIu64, base[i].logins,
-                     base[i].elapsed, base[i].last);
-            ok = snapshot_row(&next, 'S', i, 0, 0, text);
-        }
-    for (size_t i = 0; i < count && ok; i++) {
-        Event *e = &events[i];
-        if (!keep[e->connection])
-            continue;
-        char text[32];
-        if (e->kind == 'C') {
-            mapping[e->connection] = next.sequence + 1;
-            ok = snapshot_row(&next, 'C', 0, 0, e->at, e->transport);
-        } else {
-            if (e->kind == 'L')
-                text[0] = 0;
-            else
-                snprintf(text, sizeof(text), "%" PRIu64, e->elapsed);
-            ok = snapshot_row(&next, e->kind, e->user, mapping[e->connection], e->at, text);
-        }
-    }
+    if (ok)
+        ok = write_retained_rows(&next, base, keep, mapping);
     if (ok && DJ_SYNC(fd))
         ok = 0;
     Live saved[CONNECTION_MAX];
@@ -422,39 +480,8 @@ int userlog_maintain(void) {
         dj_close(&next);
         return 0;
     }
-#ifdef _WIN32
-    dj_close(&journal);
-    dj_close(&next);
-    if (!MoveFileExA(temporary, journal_path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-        journal.broken = 1;
+    if (!replace_journal(&next, temporary))
         return 0;
-    }
-#else
-    if (storage_rename(temporary, journal_path)) {
-        dj_close(&next);
-        return 0;
-    }
-    dj_close(&journal);
-    dj_close(&next);
-    char directory[4096];
-    strcpy(directory, journal_path);
-    char *slash = strrchr(directory, '/');
-    if (slash) {
-        if (slash == directory)
-            slash[1] = 0;
-        else
-            *slash = 0;
-    } else
-        strcpy(directory, ".");
-    int dir = open(directory, O_RDONLY);
-    if (dir < 0 || storage_sync(dir)) {
-        if (dir >= 0)
-            storage_close(dir);
-        journal.broken = 1;
-        return 0;
-    }
-    storage_close(dir);
-#endif
     count = 0;
     memset(live, 0, sizeof(live));
     memset(totals, 0, sizeof(totals));
