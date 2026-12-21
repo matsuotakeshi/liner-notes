@@ -854,27 +854,54 @@ static void list_peers(Session *s) {
         session_display_unavailable(s);
 }
 
-static void private_line(Session *s, char *arg) {
-    NetInput c = net_cock_split(arg);
-    NetCockUi *u = nc(s);
-    uint32_t connection;
-    if (mmm_number(c.word, &connection) && chat_text_valid(c.argument)) {
-        for (unsigned i = 0; i < u->peer_count; i++) {
-            ChatPresenceRow *peer = &u->peers[i];
-            if (peer->connection != connection || !peer->accepts_telegram)
-                continue;
-            OperationRequest *q = mmm_request(s, '&');
-            if (q) {
-                q->action = 'D';
-                q->chat_target = peer->connection;
-                q->chat_generation = peer->generation;
-                strcpy(q->body, c.argument);
-                mmm_submit(s, q, JOB_CHAT);
-            }
-            return;
+/* Use the last displayed line list. Delivery still checks the saved generation. */
+static const ChatPresenceRow *peer_on_line(const NetCockUi *u, uint32_t id, int telegram) {
+    for (unsigned i = 0; i < u->peer_count; i++) {
+        const ChatPresenceRow *peer = &u->peers[i];
+        if (peer->connection == id && (!telegram || peer->accepts_telegram)) {
+            return peer;
         }
     }
-    session_display_menu_or_notice(s, DISPLAY_NET_LINE_HELP, NULL);
+    return NULL;
+}
+
+static void private_line(Session *s, char *arg) {
+    NetInput c = net_cock_split(arg);
+    uint32_t connection;
+    const ChatPresenceRow *peer = NULL;
+    if (mmm_number(c.word, &connection) && chat_text_valid(c.argument)) {
+        peer = peer_on_line(nc(s), connection, 1);
+    }
+    if (!peer) {
+        session_display_menu_or_notice(s, DISPLAY_NET_LINE_HELP, NULL);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, '&');
+    if (q) {
+        q->action = 'D';
+        q->chat_target = peer->connection;
+        q->chat_generation = peer->generation;
+        strcpy(q->body, c.argument);
+        mmm_submit(s, q, JOB_CHAT);
+    }
+}
+
+static void leave_chat(Session *s) {
+    chat_leave(s->core.id);
+    nc(s)->common.chatting = 0;
+    home(s);
+}
+
+static void preference(Session *s, uint32_t setting, const char *peer_login) {
+    OperationRequest *q = mmm_request(s, '&');
+    if (q) {
+        q->action = 'p';
+        q->number = setting;
+        if (peer_login) {
+            strcpy(q->body, peer_login);
+        }
+        mmm_submit(s, q, JOB_CHAT);
+    }
 }
 
 static void chat_line(Session *s, char *line) {
@@ -887,30 +914,19 @@ static void chat_line(Session *s, char *line) {
     }
     NetInput c = net_cock_split(line);
     if (same(c.word, ".Q") || same(c.word, ".OFF")) {
-        chat_leave(s->core.id);
-        nc(s)->common.chatting = 0;
-        home(s);
+        leave_chat(s);
     } else if (same(c.word, ".L"))
         list_peers(s);
     else if (same(c.word, ".P"))
         private_line(s, c.argument);
     else if (same(c.word, ".S") || same(c.word, ".O")) {
-        NetCockUi *u = nc(s);
         uint32_t id;
-        if (mmm_number(c.argument, &id))
-            for (unsigned i = 0; i < u->peer_count; i++) {
-                if (u->peers[i].connection != id)
-                    continue;
-                OperationRequest *q = mmm_request(s, '&');
-                if (q) {
-                    q->action = 'p';
-                    q->number = same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE;
-                    strcpy(q->body, u->peers[i].login);
-                    mmm_submit(s, q, JOB_CHAT);
-                }
-                return;
-            }
-        invalid(s);
+        const ChatPresenceRow *peer = mmm_number(c.argument, &id) ? peer_on_line(nc(s), id, 0) : NULL;
+        if (!peer) {
+            invalid(s);
+            return;
+        }
+        preference(s, same(c.word, ".O") ? CHAT_PREF_MUTE : CHAT_PREF_UNMUTE, peer->login);
     } else if (same(c.word, ".C") && chat_text_valid(c.argument))
         mmm_chat_request(s, 'C', 0, c.argument);
     else if ((same(c.word, ".T") || same(c.word, ".B")) && chat_text_valid(c.argument))
@@ -969,27 +985,27 @@ static void find_article(Session *s, char *arg) {
     }
 }
 
-static void dispatch(Session *s, NetCommand cmd, char *arg) {
+static void open_pds(Session *s, const char *path, int heading) {
+    NetCockUi *u = nc(s);
+    u->common.screen = FILER_SCREEN;
+    u->transfer_file = 0;
+    if (heading) {
+        session_display_menu_or_notice(s, DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD, NULL);
+    }
+    mmm_file_enter(s, path);
+}
+
+static int board_command(Session *s, NetCommand cmd, char *arg) {
     NetCockUi *u = nc(s);
     MmmUi *m = &u->common;
-    uint32_t id;
     switch (cmd) {
     case NC_BREAD:
     case NC_BWRITE:
         if (same(arg, "PDS")) {
-            m->screen = FILER_SCREEN;
-            u->transfer_file = 0;
-            mmm_file_enter(s, "");
-        } else
+            open_pds(s, "", 0);
+        } else {
             choose_board(s, arg, cmd == NC_BWRITE);
-        break;
-    case NC_MODE:
-        if (same(arg, "MENU") || same(arg, "COMMAND"))
-            operation(s, NET_SET_MODE, same(arg, "COMMAND"), 0);
-        else if (!*arg)
-            session_display_menu_or_notice(s, DISPLAY_NET_MODE_USAGE, NULL);
-        else
-            invalid(s);
+        }
         break;
     case NC_BSET:
         subscribe(s, arg);
@@ -1009,24 +1025,28 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
     case NC_PMOVE:
         move_pointer(s, arg);
         break;
-    case NC_BATCH: {
-        u->in_batch = 1;
-        NetInput c = net_cock_split(arg);
-        batch_line(s, c);
+    case NC_DRAFT:
+        if (same(arg, "MAIL")) {
+            m->screen = MAIL_SCREEN;
+            mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
+        } else if (!*arg || same(arg, "ARTICLE"))
+            mmm_simple_operation(s, 'o', 0, 0, JOB_NET_DRAFT);
+        else
+            invalid(s);
         break;
+    case NC_FIND:
+        find_article(s, arg);
+        break;
+    default:
+        return 0;
     }
-    case NC_OFF:
-        mmm_off(s, 1);
-        break;
-    case NC_UI:
-        mmm_ui_choose_profile(s, arg);
-        break;
-    case NC_PDS:
-        m->screen = FILER_SCREEN;
-        u->transfer_file = 0;
-        session_display_menu_or_notice(s, DISPLAY_HEADING_NET_COCK_NET_COCK_PROGRAM_BOARD, NULL);
-        mmm_file_enter(s, arg);
-        break;
+    return 1;
+}
+
+static int mail_command(Session *s, NetCommand cmd, char *arg) {
+    NetCockUi *u = nc(s);
+    MmmUi *m = &u->common;
+    switch (cmd) {
     case NC_MREAD:
         m->screen = MAIL_SCREEN;
         u->selected = u->last_read = u->parent = 0;
@@ -1050,37 +1070,31 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         break;
     case NC_MBSET:
         if (same(arg, "NOTIFY ON") || same(arg, "NOTIFY OFF")) {
-            char on[] = "on", off[] = "off";
+            char on[] = "on";
+            char off[] = "off";
             mmm_ui_mail_command(s, "notify", same(arg, "NOTIFY ON") ? on : off);
         } else
             session_display_menu_or_notice(s, DISPLAY_NET_NOTIFY_USAGE, NULL);
         break;
-    case NC_CHAT:
-    case NC_CON:
-        mmm_chat_request(s, 'J', 0, "");
-        break;
-    case NC_COFF:
-        chat_leave(s->core.id);
-        m->chatting = 0;
-        home(s);
-        break;
-    case NC_LLIST:
-        list_peers(s);
-        break;
-    case NC_TSET: {
-        int mode = same(arg, "ON") ? 0 : same(arg, "OFF") ? 1 : -1;
-        if (mode < 0) {
-            invalid(s);
-            break;
-        }
-        OperationRequest *q = mmm_request(s, '&');
-        if (q) {
-            q->action = 'p';
-            q->number = mode ? CHAT_PREF_RECEIVE_OFF : CHAT_PREF_RECEIVE_ON;
-            mmm_submit(s, q, JOB_CHAT);
-        }
-        break;
+    default:
+        return 0;
     }
+    return 1;
+}
+
+static int member_command(Session *s, NetCommand cmd, char *arg) {
+    NetCockUi *u = nc(s);
+    MmmUi *m = &u->common;
+    uint32_t id;
+    switch (cmd) {
+    case NC_MODE:
+        if (same(arg, "MENU") || same(arg, "COMMAND"))
+            operation(s, NET_SET_MODE, same(arg, "COMMAND"), 0);
+        else if (!*arg)
+            session_display_menu_or_notice(s, DISPLAY_NET_MODE_USAGE, NULL);
+        else
+            invalid(s);
+        break;
     case NC_UREAD:
         mmm_profile(s, arg);
         break;
@@ -1109,6 +1123,64 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         else
             invalid(s);
         break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static int chat_command(Session *s, NetCommand cmd, char *arg) {
+    switch (cmd) {
+    case NC_CHAT:
+    case NC_CON:
+        mmm_chat_request(s, 'J', 0, "");
+        break;
+    case NC_COFF:
+        leave_chat(s);
+        break;
+    case NC_LLIST:
+    case NC_REPORT:
+    case NC_ACCESS:
+        list_peers(s);
+        break;
+    case NC_TSET:
+        if (same(arg, "ON")) {
+            preference(s, CHAT_PREF_RECEIVE_ON, NULL);
+        } else if (same(arg, "OFF")) {
+            preference(s, CHAT_PREF_RECEIVE_OFF, NULL);
+        } else {
+            invalid(s);
+        }
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}
+
+static void dispatch(Session *s, NetCommand cmd, char *arg) {
+    if (board_command(s, cmd, arg) || mail_command(s, cmd, arg) ||
+        member_command(s, cmd, arg) || chat_command(s, cmd, arg)) {
+        return;
+    }
+    NetCockUi *u = nc(s);
+    uint32_t id;
+    switch (cmd) {
+    case NC_BATCH: {
+        u->in_batch = 1;
+        NetInput c = net_cock_split(arg);
+        batch_line(s, c);
+        break;
+    }
+    case NC_OFF:
+        mmm_off(s, 1);
+        break;
+    case NC_UI:
+        mmm_ui_choose_profile(s, arg);
+        break;
+    case NC_PDS:
+        open_pds(s, arg, 1);
+        break;
     case NC_VERSION:
         session_display_menu_or_notice(
             s, DISPLAY_RUNTIME_VERSION,
@@ -1133,20 +1205,8 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
     case NC_TOPIC:
         topic(s, arg);
         break;
-    case NC_DRAFT:
-        if (same(arg, "MAIL")) {
-            m->screen = MAIL_SCREEN;
-            mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
-        } else if (!*arg || same(arg, "ARTICLE"))
-            mmm_simple_operation(s, 'o', 0, 0, JOB_NET_DRAFT);
-        else
-            invalid(s);
-        break;
-    case NC_FIND:
-        find_article(s, arg);
-        break;
     case NC_ADMIN:
-        m->screen = MANAGE_SCREEN;
+        u->common.screen = MANAGE_SCREEN;
         mmm_manage_menu(s);
         break;
     case NC_BCHANGE:
@@ -1160,10 +1220,6 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
     case NC_UDLIST:
         if (!mmm_ui_manage_command(s, "members", arg))
             invalid(s);
-        break;
-    case NC_REPORT:
-    case NC_ACCESS:
-        list_peers(s);
         break;
     case NC_EXCOM:
         session_display_menu_or_notice(s, DISPLAY_NET_EXTENSIONS, NULL);
