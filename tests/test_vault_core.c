@@ -397,8 +397,8 @@ static void payload_names(const char *root, const char *source, const Principal 
         assert(vault_import(v, manager, source, "test", "", &entry) == boundaries[i].expected);
         assert(!vault_last_id(v) && !remove(path));
     }
-    const char *ignored[] = {"9999999.bin", "000000090.part", "00000091.BIN", "00000092.bin.old",
-                             "+0000093.part", "00000094. bin", "00000095.part2"};
+    const char *ignored[] = {"9999999.bin",   "000000090.part", "00000091.BIN",  "00000092.bin.old",
+                             "+0000093.part", "00000094. bin",  "00000095.part2"};
     for (size_t i = 0; i < sizeof(ignored) / sizeof(ignored[0]); i++) {
         snprintf(path, sizeof(path), "%s/%s", dir, ignored[i]);
         FILE *file = fopen(path, "wb");
