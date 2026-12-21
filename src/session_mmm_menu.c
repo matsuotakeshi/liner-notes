@@ -203,10 +203,89 @@ void mmm_ui_choice_panel(Session *s, const char *const *names, unsigned count) {
     show_panel(s, DISPLAY_PANEL_SELECTOR, NULL, names, count);
 }
 
-DisplayScreen mmm_native_panel(const Session *s) {
+/* Each row separates the shared prompt, area prompt, custom submenu and MMM
+ * frame. DISPLAY_SCREEN_COUNT deliberately leaves a slot empty. Main menus
+ * have their own UI-choice hint and never pass through the submenu path. */
+typedef struct {
+    DisplayScreen shared_prompt;
+    DisplayScreen area_prompt;
+    DisplayScreen submenu;
+    DisplayScreen panel;
+} MmmLayout;
+
+static const MmmLayout layouts[] = {
+    [MAIN_SCREEN] = {DISPLAY_SHARED_MAIN, DISPLAY_MAIN_PROMPT, DISPLAY_SCREEN_COUNT,
+                     DISPLAY_PANEL_MAIN},
+    [NOTES_SCREEN] = {DISPLAY_SHARED_BOARDS, DISPLAY_BOARD_SELECT_PROMPT, DISPLAY_BOARD_LIST,
+                      DISPLAY_PANEL_BOARDS},
+    [BOARD_SCREEN] = {DISPLAY_SHARED_BOARDS, DISPLAY_BOARD_AREA_PROMPT, DISPLAY_BOARD_MENU,
+                      DISPLAY_PANEL_BOARD},
+    [INDEX_SCREEN] = {DISPLAY_SHARED_INDEX, DISPLAY_ARTICLE_INDEX_PROMPT, DISPLAY_ARTICLE_INDEX_MENU,
+                      DISPLAY_SCREEN_COUNT},
+    [OPEN_SCREEN] = {DISPLAY_SHARED_READ, DISPLAY_READER_PROMPT, DISPLAY_READER_MENU,
+                     DISPLAY_SCREEN_COUNT},
+    [MAIL_SCREEN] = {DISPLAY_SHARED_MAIL, DISPLAY_MAIL_PROMPT, DISPLAY_MAIL_MENU, DISPLAY_PANEL_MAIL},
+    [FILER_SCREEN] = {DISPLAY_SHARED_FILES, DISPLAY_VAULT_PROMPT, DISPLAY_FILES_MENU,
+                      DISPLAY_PANEL_FILES},
+    [CHAT_SCREEN] = {DISPLAY_SHARED_CHAT, DISPLAY_CHAT_PROMPT, DISPLAY_CHAT_MENU, DISPLAY_PANEL_CHAT},
+    [TERM_SCREEN] = {DISPLAY_SHARED_SETTINGS, DISPLAY_SETTINGS_PROMPT, DISPLAY_SETTINGS_MENU,
+                     DISPLAY_PANEL_SETTINGS},
+    [GAMES_SCREEN] = {DISPLAY_SHARED_GAMES, DISPLAY_GAME_PROMPT, DISPLAY_GAMES_MENU,
+                      DISPLAY_PANEL_GAMES},
+    [NEW_SCREEN] = {DISPLAY_SHARED_NEWS, DISPLAY_TRAVERSAL_PROMPT, DISPLAY_NEWS_MENU,
+                    DISPLAY_SCREEN_COUNT},
+    [MANAGE_SCREEN] = {DISPLAY_SHARED_MANAGE, DISPLAY_MANAGE_PROMPT, DISPLAY_SIGOP_MENU,
+                       DISPLAY_SCREEN_COUNT},
+    [TALK_SCREEN] = {DISPLAY_CONFERENCE_PROMPT, DISPLAY_CONFERENCE_PROMPT, DISPLAY_TALK_MENU,
+                     DISPLAY_SCREEN_COUNT},
+    [MASH_OTHERS_SCREEN] = {DISPLAY_MASH_ONLINE_PROMPT, DISPLAY_SCREEN_COUNT, DISPLAY_MASH_ONLINE_MENU,
+                            DISPLAY_SCREEN_COUNT},
+    [KTBBS_ENTER_SCREEN] = {DISPLAY_SCREEN_COUNT, DISPLAY_KT_ENTER_PROMPT, DISPLAY_SCREEN_COUNT,
+                            DISPLAY_SCREEN_COUNT},
+    [KTBBS_EXT_SCREEN] = {DISPLAY_SCREEN_COUNT, DISPLAY_EXTENSIONS_PROMPT, DISPLAY_SCREEN_COUNT,
+                          DISPLAY_SCREEN_COUNT},
+    [BIG_MODEL_EXT_SCREEN] = {DISPLAY_SCREEN_COUNT, DISPLAY_EXTENSIONS_PROMPT, DISPLAY_SCREEN_COUNT,
+                              DISPLAY_SCREEN_COUNT},
+};
+
+static const MmmLayout *layout_for(MmmScreen screen) {
+    if ((unsigned)screen >= sizeof(layouts) / sizeof(layouts[0])) {
+        return NULL;
+    }
+    /* A gap in the designated initializers would otherwise select the banner. */
+    if (layouts[screen].shared_prompt == DISPLAY_BANNER) {
+        return NULL;
+    }
+    return &layouts[screen];
+}
+
+void mmm_screen_prompt(Session *s) {
     const MmmUi *m = mmm_view(s);
+    const MmmLayout *layout = layout_for(m->screen);
+    if (!layout || layout->shared_prompt == DISPLAY_SCREEN_COUNT) {
+        return;
+    }
+    if (m->topics && (m->screen == INDEX_SCREEN || m->screen == OPEN_SCREEN)) {
+        session_display_menu_or_notice(s, DISPLAY_SHARED_TOPICS, NULL);
+    } else if (m->screen == TALK_SCREEN) {
+        const DisplayMenuView view = {.conference_room = m->conference_room};
+        session_display_menu_or_notice(s, layout->shared_prompt, &view);
+    } else {
+        session_display_menu_or_notice(s, layout->shared_prompt, NULL);
+    }
+}
+
+void mmm_area_prompt(Session *s, MmmScreen screen) {
+    const MmmLayout *layout = layout_for(screen);
+    if (layout && layout->area_prompt != DISPLAY_SCREEN_COUNT) {
+        session_display_menu_or_notice(s, layout->area_prompt, NULL);
+    }
+}
+
+DisplayScreen mmm_native_panel(const Session *s) {
+    MmmScreen screen = mmm_view(s)->screen;
     if (ktbbs_active(s)) {
-        switch (m->screen) {
+        switch (screen) {
         case MAIN_SCREEN:
             return DISPLAY_PANEL_KT_MAIN;
         case BOARD_SCREEN:
@@ -220,35 +299,70 @@ DisplayScreen mmm_native_panel(const Session *s) {
         }
     }
     if (s->ui_binding.active == session_ui_big_model()) {
-        if (m->screen == MAIN_SCREEN)
+        if (screen == MAIN_SCREEN) {
             return DISPLAY_PANEL_BIG_MAIN;
-        if (m->screen == TERM_SCREEN)
-            return DISPLAY_PANEL_BIG_SETTINGS;
+        }
+        return screen == TERM_SCREEN ? DISPLAY_PANEL_BIG_SETTINGS : DISPLAY_SCREEN_COUNT;
+    }
+    const MmmLayout *layout = layout_for(screen);
+    if (!layout || s->ui_binding.active != session_ui_mmm()) {
         return DISPLAY_SCREEN_COUNT;
     }
-    if (s->ui_binding.active != session_ui_mmm())
-        return DISPLAY_SCREEN_COUNT;
-    int compact = terminal_dimensions(s->connection.columns, s->connection.rows).columns < 60;
-    switch (m->screen) {
-    case MAIN_SCREEN:
-        return DISPLAY_PANEL_MAIN;
-    case NOTES_SCREEN:
-        return DISPLAY_PANEL_BOARDS;
-    case BOARD_SCREEN:
-        return DISPLAY_PANEL_BOARD;
-    case MAIL_SCREEN:
-        return compact ? DISPLAY_PANEL_MAIL_COMPACT : DISPLAY_PANEL_MAIL;
-    case FILER_SCREEN:
-        return compact ? DISPLAY_PANEL_FILES_COMPACT : DISPLAY_PANEL_FILES;
-    case TERM_SCREEN:
-        return DISPLAY_PANEL_SETTINGS;
-    case CHAT_SCREEN:
-        return DISPLAY_PANEL_CHAT;
-    case GAMES_SCREEN:
-        return DISPLAY_PANEL_GAMES;
-    default:
-        return DISPLAY_SCREEN_COUNT;
+    if (terminal_dimensions(s->connection.columns, s->connection.rows).columns < 60) {
+        if (screen == MAIL_SCREEN) {
+            return DISPLAY_PANEL_MAIL_COMPACT;
+        }
+        if (screen == FILER_SCREEN) {
+            return DISPLAY_PANEL_FILES_COMPACT;
+        }
     }
+    return layout->panel;
+}
+
+int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view) {
+    if (!session_display_emit_menu(s, screen, view)) {
+        return 0;
+    }
+    mmm_extensions_hint(s);
+    return 1;
+}
+
+int mmm_custom_submenu(Session *s, MmmScreen screen) {
+    const MmmLayout *layout = layout_for(screen);
+    if (!layout || layout->submenu == DISPLAY_SCREEN_COUNT) {
+        return 0;
+    }
+    DisplayScreen resource = screen == MANAGE_SCREEN && s->core.admin ? DISPLAY_ADMIN_MENU
+                                                                     : layout->submenu;
+    /* A caller may request a temporary submenu. Native panel priority
+     * still depends on the active screen rather than the requested one. */
+    if (session_display_prefer_panel(s, resource, mmm_native_panel(s))) {
+        return 0;
+    }
+    const MmmUi *m = mmm_view(s);
+    const DisplayMenuView view = {
+        .reading = {.title = m->board_title,
+                    .children = m->board_has_children,
+                    .more = m->next != 0,
+                    .parent = screen == NOTES_SCREEN ? m->parent != 0 : m->note_parent != 0,
+                    .body = screen == OPEN_SCREEN},
+        .conference_room = screen == TALK_SCREEN ? m->conference_room : 0};
+    if (mmm_display_submenu(s, resource, &view)) {
+        return 1;
+    }
+    return screen == INDEX_SCREEN && mmm_display_submenu(s, DISPLAY_BOARD_MENU, &view);
+}
+
+int mmm_custom_main(Session *s) {
+    if (session_display_prefer_panel(s, DISPLAY_MAIN_MENU, mmm_native_panel(s))) {
+        return 0;
+    }
+    if (!session_display_emit(s, DISPLAY_MAIN_MENU)) {
+        return 0;
+    }
+    mmm_extensions_hint(s);
+    session_ui_menu_hint(s);
+    return 1;
 }
 
 int mmm_framed_menu(Session *s) {

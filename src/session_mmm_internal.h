@@ -256,10 +256,12 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor);
 void mmm_file_enter(Session *s, const char *path);
 void mmm_profile(Session *s, const char *arg);
 void mmm_extensions_hint(Session *);
-int mmm_custom_main(Session *);
-void mmm_area_prompt(Session *, MmmScreen);
-int mmm_custom_submenu(Session *, MmmScreen);
-int mmm_display_submenu(Session *, DisplayScreen, const DisplayMenuView *);
+int mmm_custom_main(Session *s);
+/** Emit the shared signed-in prompt after input and UI-specific prompts decline. */
+void mmm_screen_prompt(Session *s);
+void mmm_area_prompt(Session *s, MmmScreen screen);
+int mmm_custom_submenu(Session *s, MmmScreen screen);
+int mmm_display_submenu(Session *s, DisplayScreen screen, const DisplayMenuView *view);
 void mmm_chat_submit(Session *, int action, unsigned long target, uint64_t generation,
                      const char *text);
 void mmm_sysop_call(Session *, const char *);
@@ -275,7 +277,7 @@ int mmm_service_line(Session *s, char *text);
 void mmm_manage_result(Session *, const char *);
 void mmm_manage_menu(Session *s);
 void mmm_manage_panel(Session *);
-DisplayScreen mmm_native_panel(const Session *);
+DisplayScreen mmm_native_panel(const Session *s);
 int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
