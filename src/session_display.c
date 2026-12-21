@@ -203,8 +203,9 @@ typedef enum { MENU_ALL_RESOURCES, MENU_CONFIGURED, MENU_LOCAL_ONLY } MenuSource
 
 static int render_context(MenuSources sources, DisplayScreen screen, const DisplayContext *view,
                           char *text, size_t capacity) {
-    if (display_resources_render(resources, screen, view, text, capacity))
+    if (display_resources_render(resources, screen, view, text, capacity)) {
         return 1;
+    }
     return sources == MENU_ALL_RESOURCES &&
            display_resources_render(stock_menus, screen, view, text, capacity);
 }
@@ -221,7 +222,8 @@ static int render_restricted(const Session *s, Language language, DisplayScreen 
 
 static int editing_notice(DisplayScreen screen) {
     return (screen > DISPLAY_ERROR_FEATURE && screen < DISPLAY_SCREEN_COUNT) ||
-           (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED && screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE);
+           (screen >= DISPLAY_DIALOG_PASSWORD_CHANGED &&
+            screen <= DISPLAY_DIALOG_WWIV_NEWS_COMPLETE);
 }
 
 static int editor_allows_menu(const Session *s, SessionUiSnapshot ui, DisplayScreen screen) {
@@ -260,10 +262,12 @@ static int editor_allows_menu(const Session *s, SessionUiSnapshot ui, DisplayScr
           (ui.chatting &&
            ((screen >= DISPLAY_WIRE_IN && screen <= DISPLAY_CHAT_LEFT) ||
             (screen >= DISPLAY_RT_CHAT_RECEIVE && screen <= DISPLAY_RT_CHAT_SETTINGS_END)))));
-    if (ui.editing && !editor_screen && !editor_talk)
+    if (ui.editing && !editor_screen && !editor_talk) {
         return 0;
-    if ((editor_screen || editor_talk) && *s->connection.connector_token)
+    }
+    if ((editor_screen || editor_talk) && *s->connection.connector_token) {
         return 0;
+    }
     return 1;
 }
 
@@ -284,25 +288,31 @@ static int role_allows_menu(const Session *s, DisplayScreen screen, const Displa
          screen == DISPLAY_RTBBS_ADMIN_PROFILE_SAVED || screen == DISPLAY_RTBBS_MEMBER_SUSPENDED ||
          screen == DISPLAY_RTBBS_MEMBER_RESUMED ||
          (screen == DISPLAY_RTBBS_MEMBER_REMOVED && (!menu || menu->member_removal != 3))) &&
-        (!s->core.user || !s->core.admin))
+        (!s->core.user || !s->core.admin)) {
         return 0;
+    }
     if ((screen == DISPLAY_SIGOP_MENU || screen == DISPLAY_RT_MENU_SIGOP_HINT) &&
-        (!s->core.user || !s->core.sigop))
+        (!s->core.user || !s->core.sigop)) {
         return 0;
+    }
     if ((screen == DISPLAY_HELP_SIGOP || screen == DISPLAY_GUIDE_RT_SIGOP_HELP_LINK ||
          screen == DISPLAY_MANAGEMENT_MENU ||
          (screen == DISPLAY_MANAGE_RESULT && !strcmp(session_ui_name(s), "wani-bbs"))) &&
-        (!s->core.user || (!s->core.admin && !s->core.sigop)))
+        (!s->core.user || (!s->core.admin && !s->core.sigop))) {
         return 0;
+    }
     return 1;
 }
 
-static int menu_ansi(const Session *s, DisplayScreen screen, const DisplayMenuView *menu, int ansi) {
-    if (s->connection.suppress_ansi)
+static int menu_ansi(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
+                     int ansi) {
+    if (s->connection.suppress_ansi) {
         ansi = 0;
+    }
     int ansi_mode = ansi && use_ansi ? DISPLAY_ANSI_FULL : DISPLAY_ANSI_OFF;
-    if (ansi && !use_ansi && screen == DISPLAY_MAIN_MENU && menu && menu->title_emphasis)
+    if (ansi && !use_ansi && screen == DISPLAY_MAIN_MENU && menu && menu->title_emphasis) {
         ansi_mode = DISPLAY_ANSI_BOLD_ONLY;
+    }
     return ansi_mode;
 }
 
@@ -310,37 +320,44 @@ static unsigned menu_width(const Session *s, DisplayScreen screen) {
     unsigned width = s->connection.columns ? s->connection.columns - 1 : 0;
     /* The classic pager prompt is a single input marker, even on narrow
      * terminals. Let the terminal wrap it without inserting a hard break. */
-    if (screen == DISPLAY_READER_MORE && s->ui_binding.active == session_ui_rtbbs())
+    if (screen == DISPLAY_READER_MORE && s->ui_binding.active == session_ui_rtbbs()) {
         width = 0;
+    }
     /* Keep group lists and delimited settings reusable as command arguments.
      * Let the terminal wrap these records visually. */
     if (screen == DISPLAY_RTBBS_MEMBER_RIGHTS || screen == DISPLAY_RTBBS_BOARD_INFO ||
         screen == DISPLAY_RTBBS_BOARD_OPTIONS || screen == DISPLAY_VAULT_SETTINGS ||
         screen == DISPLAY_GUIDE_REG_ACTIVE || screen == DISPLAY_GUIDE_REG_PENDING ||
-        screen == DISPLAY_GUIDE_REG_RESERVED)
+        screen == DISPLAY_GUIDE_REG_RESERVED) {
         width = 0;
+    }
     /* Keep the commands in single-line account reminders intact. The terminal
      * wraps the line visually without inserting CRLF into e.g. MAIL DRAFT. */
-    if (screen >= DISPLAY_GUIDE_RT_LOGIN_UNREAD && screen <= DISPLAY_GUIDE_RT_MAIL_ARRIVED)
+    if (screen >= DISPLAY_GUIDE_RT_LOGIN_UNREAD && screen <= DISPLAY_GUIDE_RT_MAIL_ARRIVED) {
         width = 0;
+    }
     return width;
 }
 
 static int render_menu(const Session *s, DisplayScreen screen, const DisplayMenuView *menu,
                        int ansi, int progress, MenuSources sources, char *text, size_t capacity) {
     if ((!resources && !stock_menus) || s->connection.door || (!progress && s->connection.zmodem) ||
-        s->connection.binary || s->connection.legacy_connector)
+        s->connection.binary || s->connection.legacy_connector) {
         return 0;
+    }
     SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu)
+    if (!ui.menu) {
         return 0;
+    }
     if (ui.secret || (ui.editing && editing_notice(screen))) {
-        if (*s->connection.connector_token || menu || (ui.secret && !credential_screen(screen)))
+        if (*s->connection.connector_token || menu || (ui.secret && !credential_screen(screen))) {
             return 0;
+        }
         return render_restricted(s, ui.language, screen, sources, text, capacity);
     }
-    if (!editor_allows_menu(s, ui, screen) || !role_allows_menu(s, screen, menu))
+    if (!editor_allows_menu(s, ui, screen) || !role_allows_menu(s, screen, menu)) {
         return 0;
+    }
     int ansi_mode = menu_ansi(s, screen, menu, ansi);
     unsigned width = menu_width(s, screen);
     DisplayContext view = {
@@ -443,8 +460,9 @@ static DisplayScreen rtbbs_reply_screen(MessageId message, const UiReplyData *da
 int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyData *data,
                                 char *text, size_t capacity) {
     DisplayScreen screen = rtbbs_reply_screen(message, data);
-    if (screen == DISPLAY_SCREEN_COUNT)
+    if (screen == DISPLAY_SCREEN_COUNT) {
         return 0;
+    }
     const Session *s = context;
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     const DisplayListRow row = {.id = data->item,
@@ -460,8 +478,9 @@ int session_display_rtbbs_reply(void *context, MessageId message, const UiReplyD
         .ui = "rtbbs",
         .language = session_display_language(s, ui.language),
         .menu = {.row = &row, .list = {.next = data->next, .query = data->query}}};
-    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity))
+    if (render_context(MENU_ALL_RESOURCES, screen, &view, text, capacity)) {
         return 1;
+    }
     int n = snprintf(text, capacity, "%s", message_text(ui.language, MSG_MENU_UNAVAILABLE));
     return n >= 0 && (size_t)n < capacity;
 }
@@ -472,11 +491,13 @@ int session_display_label(const Session *s, DisplayScreen screen, char *text, si
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || ui.secret || s->connection.binary || s->connection.zmodem ||
         s->connection.door || s->connection.legacy_connector || *s->connection.connector_token ||
-        !render_plain_notice(s, ui.language, screen, NULL, text, capacity))
+        !render_plain_notice(s, ui.language, screen, NULL, text, capacity)) {
         return 0;
+    }
     size_t length = strlen(text);
-    if (length < 3 || strcmp(text + length - 2, "\r\n"))
+    if (length < 3 || strcmp(text + length - 2, "\r\n")) {
         return 0;
+    }
     text[length - 2] = 0;
     return !strpbrk(text, "\r\n\t");
 }
