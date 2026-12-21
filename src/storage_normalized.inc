@@ -15,8 +15,9 @@ static const NormalSpec *normal_spec(int kind, int event) {
     for (size_t i = 0; i < sizeof(normal_specs) / sizeof(*normal_specs); i++) {
         const NormalSpec *s = &normal_specs[i];
         if (!strcmp(s->parent, row_tables[kind]) &&
-            (!*s->events || (event && strchr(s->events, event))))
+            (!*s->events || (event && strchr(s->events, event)))) {
             return s;
+        }
     }
     return NULL;
 }
@@ -48,7 +49,7 @@ static int normal_table(sqlite3 *db, const NormalSpec *spec) {
     }
     for (unsigned i = 0; i < spec->count; i++) {
         const NormalField *field = &spec->fields[i];
-        const char *limit = field->width == 1 ? "255"
+        const char *limit = field->width == 1   ? "255"
                             : field->width == 4 ? "4294967295"
                                                 : "9223372036854775807";
         if (!normal_sql(query, sizeof(query), &used,
@@ -57,18 +58,22 @@ static int normal_table(sqlite3 *db, const NormalSpec *spec) {
             return 0;
         }
     }
-    if (!normal_sql(query, sizeof(query), &used,
-                   ",PRIMARY KEY(stream,offset),FOREIGN KEY(stream,offset) REFERENCES %s(stream,offset) ON DELETE CASCADE) WITHOUT ROWID;",
-                   spec->parent) || !sql(db, query)) {
+    if (!normal_sql(
+            query, sizeof(query), &used,
+            ",PRIMARY KEY(stream,offset),FOREIGN KEY(stream,offset) REFERENCES %s(stream,offset) ON DELETE CASCADE) WITHOUT ROWID;",
+            spec->parent) ||
+        !sql(db, query)) {
         return 0;
     }
     if (!*spec->events) {
         return 1;
     }
     used = 0;
-    return normal_sql(query, sizeof(query), &used,
-                      "CREATE TRIGGER IF NOT EXISTS %s_event BEFORE INSERT ON %s WHEN NOT EXISTS(SELECT 1 FROM %s WHERE stream=NEW.stream AND offset=NEW.offset AND instr('%s',char(event_type))>0) BEGIN SELECT RAISE(ABORT,'Wrong normalized event type');END;",
-                      spec->table, spec->table, spec->parent, spec->events) && sql(db, query);
+    return normal_sql(
+               query, sizeof(query), &used,
+               "CREATE TRIGGER IF NOT EXISTS %s_event BEFORE INSERT ON %s WHEN NOT EXISTS(SELECT 1 FROM %s WHERE stream=NEW.stream AND offset=NEW.offset AND instr('%s',char(event_type))>0) BEGIN SELECT RAISE(ABORT,'Wrong normalized event type');END;",
+               spec->table, spec->table, spec->parent, spec->events) &&
+           sql(db, query);
 }
 
 static int normal_schema(sqlite3 *db) {
@@ -92,8 +97,9 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
     if (ok && writing) {
         for (int group = 1; ok && group <= maximum; group++) {
             unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
-            if (!(rget(a + at) & (1u << ((group - 1) % 32))))
+            if (!(rget(a + at) & (1u << ((group - 1) % 32)))) {
                 continue;
+            }
             sqlite3_bind_int64(q, 1, s->id);
             sqlite3_bind_int64(q, 2, offset);
             sqlite3_bind_int(q, 3, group);
@@ -114,8 +120,9 @@ static int normal_groups(Store *s, sqlite3_int64 offset, int event, unsigned cha
             unsigned at = event == 'L' ? 12 : 8 + 4 * (unsigned)((group - 1) / 32);
             rput(a + at, rget(a + at) | (1u << ((group - 1) % 32)));
         }
-        if (rc != SQLITE_DONE)
+        if (rc != SQLITE_DONE) {
             ok = 0;
+        }
     }
     sqlite3_finalize(q);
     return ok;
@@ -134,7 +141,8 @@ static int normal_query(const NormalSpec *spec, int writing, char *query, size_t
         return normal_sql(query, capacity, &used, ")");
     }
     for (unsigned i = 0; i < spec->count; i++) {
-        if (!normal_sql(query, capacity, &used, "%s%s", i ? "," : "SELECT ", spec->fields[i].name)) {
+        if (!normal_sql(query, capacity, &used, "%s%s", i ? "," : "SELECT ",
+                        spec->fields[i].name)) {
             return 0;
         }
     }
@@ -158,7 +166,8 @@ static int normal_insert(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
         for (unsigned j = 0; j < field->width; j++) {
             value |= (uint64_t)attributes[field->at + j] << (8 * j);
         }
-        if (value > INT64_MAX || sqlite3_bind_int64(q, (int)i + 3, (sqlite3_int64)value) != SQLITE_OK) {
+        if (value > INT64_MAX ||
+            sqlite3_bind_int64(q, (int)i + 3, (sqlite3_int64)value) != SQLITE_OK) {
             return 0;
         }
         memcpy(canonical + field->at, attributes + field->at, field->width);
@@ -190,7 +199,8 @@ static int normal_select(sqlite3_stmt *q, const NormalSpec *spec, int kind, int 
             return 0;
         }
         sqlite3_int64 value = sqlite3_column_int64(q, (int)i);
-        if (value < 0 || (field->width < 8 && (uint64_t)value >= (UINT64_C(1) << (8 * field->width)))) {
+        if (value < 0 ||
+            (field->width < 8 && (uint64_t)value >= (UINT64_C(1) << (8 * field->width)))) {
             return 0;
         }
         for (unsigned j = 0; j < field->width; j++) {
