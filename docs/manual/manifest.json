@@ -157,7 +157,10 @@
         "src/session_core.c",
         "src/session_state.h",
         "tests/test_session_core.c",
-        "tests/test_session_operations.c"
+        "tests/test_session_operations.c",
+        "src/storage_health.h",
+        "src/storage_health.c",
+        "tests/test_authentication_core.c"
       ]
     },
     {
@@ -1004,7 +1007,9 @@
         "src/board_link.c",
         "src/board_feature_store.h",
         "src/link_adapter.c",
-        "src/link_adapter.h"
+        "src/link_adapter.h",
+        "src/storage_health.h",
+        "src/storage_health.c"
       ]
     },
     {
@@ -1022,7 +1027,9 @@
         "src/board_link.c",
         "src/board_feature_store.h",
         "src/link_adapter.c",
-        "src/link_adapter.h"
+        "src/link_adapter.h",
+        "src/storage_health.h",
+        "src/storage_health.c"
       ]
     },
     {
@@ -1179,7 +1186,12 @@
         "DOOR_OPERATIONS.md",
         "BBS_LINK_OPERATIONS.md",
         "scripts/doctor.py",
-        "tests/test_doctor.py"
+        "tests/test_doctor.py",
+        "src/storage_health.h",
+        "src/storage_health.c",
+        "src/board_dispatch.c",
+        "src/board_link.c",
+        "src/authentication_core.c"
       ]
     }
   ]
