@@ -51,6 +51,10 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 
 1件だけなら終日その挨拶です。RTBBS専用の `ui/rtbbs/ja/` に時間割があれば共通の時間割より優先します。英語は `ja` を `en` に置き換えます。変更後は `--check-display-resources` で検査し、本体を再起動してください。
 
+表示幅を指定するには、たとえば `${USER_NAME:L12}` と書きます。幅は端末上の1〜240桁です。
+`L` は左寄せ、`R` は右寄せ、`C` は中央寄せです。幅を超える文字列は表示可能な部分まで切り詰めます。
+数値は指定幅を超えても桁を落としません。ゼロ埋めは数値専用です。非表示の分岐も書式検査の対象です。
+
 時刻は `00` から `23` の2桁です。空またはBOMだけのファイルは飛ばします。指定先の時間割が言語フォールバックでも見つからない場合は、従来の `--login-text-dir` の挨拶をそのまま使います。表示ディレクトリを指定しない局では、これまでどおり従来の挨拶がなければ何も表示しません。
 
 RTBBSの記事と未保存プレビューは、各言語の `ui/rtbbs/<言語>/reader/` にある `article-heading.txt`・`article-actions.txt`、`preview-heading.txt`・`preview-actions.txt` で本文の前後を編集できます。本文は自動で挿入されます。一覧末尾の `lists/actions-*.txt` では `@IF LIST_HAS_MORE@…@ENDIF@` で次ページがある場合だけ操作を案内できます。権限案内の `guides/role-admin.txt` と下書き操作の `editor/draft-guide.txt` も同じ優先順位で上書きできます。
