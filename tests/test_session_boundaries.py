@@ -38,6 +38,7 @@ PRIVATE_HEADERS = {
     'board_index.h',
     'board_store.h',
     'storage_health.h',
+    'member_display_name.h',
     'board_access.h',
     'board_moves.h',
     'board_management.h',
@@ -418,6 +419,17 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
         )
 
+    def test_worker_display_names_are_owned(self):
+        if not (SRC / 'member_display_name.c').exists():  # The baseline predates the split.
+            return
+        for name in ('authentication_core.c', 'board_chat.c', 'board_conference.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('member_display_name (', body, name)
+            if name != 'authentication_core.c':  # Authentication still reads birthday.
+                self.assertNotIn('profile_store.h', reachable(SRC / name), name)
+                self.assertNotRegex(body, r'\b(?:members_name|profile_value) \(', name)
+        self.assertIn('src/member_display_name.c', compile_recipe('test-authentication-core'))
+
     def test_storage_admission_is_shared(self):
         if not (SRC / 'storage_health.c').exists():  # The baseline predates the split.
             return
@@ -488,6 +500,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_completion.c',
             'board_dispatch.c',
             'storage_health.c',
+            'member_display_name.c',
             'board_record.c',
             'board_thread.c',
             'board_journal.c',

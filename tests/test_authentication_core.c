@@ -25,6 +25,7 @@ static const char *keys[] = {"HANDLE",  "BIO",     "LOCATION", "OCCUPATION", "IN
                              "WEBSITE", "CONTACT", "MACHINE",  "BIRTHDAY",   "REALNAME",
                              "KANA",    "ADDRESS", "PHONE"};
 static char birthday[16], handle[82] = "Display";
+static unsigned handle_reads;
 static AuthenticationRequest request = {AUTH_LOGIN, "alice", "test-password", NULL};
 static void zero(const void *v, size_t n) {
     const unsigned char *p = v;
@@ -149,7 +150,12 @@ int application_repository_save(uint32_t id, ApplicationNoteField field, const c
 }
 const char *profile_value(uint32_t id, unsigned field) {
     assert(id == 42);
-    return field == 8 ? birthday : handle;
+    if (field == 8) {
+        return birthday;
+    }
+    assert(field == 0);
+    handle_reads++;
+    return handle;
 }
 MailOutcome mail_core_notice(const MailActor *actor, MailNotice *out) {
     assert(actor->user == 42 && actor->epoch == 19);
@@ -382,7 +388,9 @@ static void bootstrap_display_limits(void) {
     for (size_t size = 79; size <= 81; size++) {
         memset(handle, 'H', size);
         handle[size] = 0;
+        handle_reads = 0;
         assert(authentication_core(&request, &out) == AUTHENTICATED);
+        assert(handle_reads == 1);
         assert(!strcmp(out.session.login, "alice"));
         size_t kept = size < 80 ? size : 80;
         handle[0] = 'X';

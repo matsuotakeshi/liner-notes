@@ -4,7 +4,7 @@
 #include "identity_legacy.h"
 #include "members.h"
 #include "moderation.h"
-#include "profile_store.h"
+#include "member_display_name.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -39,13 +39,13 @@ static ConferenceStatus conference_identity(void *unused, const ConferenceActor 
         !members_active(actor->user) || members_pending(actor->user)) {
         return CONFERENCE_EXPIRED;
     }
-    const char *login = members_name(actor->user);
-    const char *name = profile_value(actor->user, 0);
-    if (strlen(name) >= sizeof(who->name) || !chat_core_text_valid(name)) {
-        name = login;
+    MemberDisplayName name = member_display_name(actor->user);
+    const char *display = name.handle;
+    if (name.truncated || !chat_core_text_valid(display)) {
+        display = name.login;
     }
-    snprintf(who->name, sizeof(who->name), "%s", name);
-    who->guest = conference_guest(login);
+    snprintf(who->name, sizeof(who->name), "%s", display);
+    who->guest = conference_guest(name.login);
     who->administrator = moderation_admin(actor->user);
     return CONFERENCE_OK;
 }

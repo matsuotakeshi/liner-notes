@@ -4,8 +4,7 @@
 #include "chat_preference_protocol.h"
 #include "identity_legacy.h"
 #include "member_core.h"
-#include "members.h"
-#include "profile_store.h"
+#include "member_display_name.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -53,9 +52,9 @@ static void fill_chat_result(const BoardRequest *q, BoardResult *r) {
     r->chat_action = q->action;
     r->chat_target = q->chat_target;
     r->chat_generation = q->chat_generation;
-    snprintf(r->chat_login, sizeof(r->chat_login), "%s", members_name(q->user));
-    const char *name = profile_value(q->user, 0);
-    snprintf(r->chat_name, sizeof(r->chat_name), "%s", *name ? name : r->chat_login);
+    MemberDisplayName name = member_display_name(q->user);
+    snprintf(r->chat_login, sizeof(r->chat_login), "%s", name.login);
+    snprintf(r->chat_name, sizeof(r->chat_name), "%s", name.handle);
     snprintf(r->text, sizeof(r->text), "%s", q->body);
 }
 

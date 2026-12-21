@@ -5,6 +5,7 @@
 #include "application_repository.h"
 #include "members.h"
 #include "member_core.h"
+#include "member_display_name.h"
 #include "mail_core.h"
 #include "moderation.h"
 #include "storage_health.h"
@@ -66,9 +67,9 @@ static void bootstrap(uint32_t id, AuthenticationSession *out) {
     members_mail_notify(id, &out->mail_deny, &out->mail_revision);
     out->admin = moderation_admin(id);
     members_chat_preferences(id, &out->chat);
-    snprintf(out->login, sizeof(out->login), "%s", members_name(id));
-    snprintf(out->handle, sizeof(out->handle), "%s",
-             *profile_value(id, 0) ? profile_value(id, 0) : members_name(id));
+    MemberDisplayName name = member_display_name(id);
+    snprintf(out->login, sizeof(out->login), "%s", name.login);
+    snprintf(out->handle, sizeof(out->handle), "%s", name.handle);
     MemberActor actor = {id, out->epoch};
     MemberMenuMode mode;
     out->menu_mode =
