@@ -927,6 +927,22 @@ static void mail_draft_requests(SessionCore *s, BoardRequest *q, BoardResult *r)
     exchange(s, q, r, "mail-invalid-file");
     assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
     assert(!r->binary_enter && !r->mail_id && r->page.kind == OPERATION_PAGE_NONE);
+
+    /* The typed action takes precedence over a FILE line. Zero is an
+     * invalid upload ID, while a malformed lookup hides file details. */
+    q->action = 'S';
+    exchange(s, q, r, "mail-invalid-status");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR vault syntax\r\n"));
+    assert(!r->mail_action && !r->binary_enter && r->page.kind == OPERATION_PAGE_NONE);
+    q->action = 'C';
+    exchange(s, q, r, "mail-invalid-cancel");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR vault syntax\r\n"));
+    assert(!r->mail_action && !r->binary_enter && r->page.kind == OPERATION_PAGE_NONE);
+    q->action = 0;
+    strcpy(q->body, "FILE 1suffix");
+    exchange(s, q, r, "mail-file-invalid-suffix");
+    assert(r->feedback.failed && !strcmp(r->text, "ERR no file\r\n"));
+    assert(!r->mail_action && !r->binary_enter && r->page.kind == OPERATION_PAGE_NONE);
 }
 
 static void mail_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t mail) {
