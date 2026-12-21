@@ -235,8 +235,8 @@ int moderation_entry(uint32_t number, ModerationEntry *entry) {
     unsigned char row[32];
     int64_t offset = 8 + ((int64_t)number - 1) * 32;
     if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != 32 ||
-        record_fnv1a(row, 28) != record_get32(row + 28) || record_get32(row + 4) != number || row[1] > 1 ||
-        row[2] || row[3]) {
+        record_fnv1a(row, 28) != record_get32(row + 28) || record_get32(row + 4) != number ||
+        row[1] > 1 || row[2] || row[3]) {
         goto fail;
     }
     entry->sequence = number;

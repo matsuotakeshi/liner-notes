@@ -226,8 +226,8 @@ static int replay_draft(unsigned char *row) {
         have += (size_t)received;
     }
     uint32_t id = record_get32(row + 4);
-    if (record_fnv1a(row, size - 4) != record_get32(row + size - 4) || !id || id > count || row[1] > 1 || row[2] ||
-        row[3]) {
+    if (record_fnv1a(row, size - 4) != record_get32(row + size - 4) || !id || id > count ||
+        row[1] > 1 || row[2] || row[3]) {
         return 0;
     }
     DraftIndex *draft = &user_at(id - 1)->draft;
@@ -335,9 +335,9 @@ static void move_groups(unsigned from, unsigned to) {
 
 static int replay_group_move(const unsigned char *row, unsigned from) {
     unsigned to = record_get32(row + 8);
-    if (!from || from > 100 || !to || to > 100 || from == to || !allocated_id(record_get32(row + 12)) ||
-        !zero_range(row, 1, 4) || !zero_range(row, 24, 124) ||
-        record_get64(row + 16) > MEMBER_TIME_MAX) {
+    if (!from || from > 100 || !to || to > 100 || from == to ||
+        !allocated_id(record_get32(row + 12)) || !zero_range(row, 1, 4) ||
+        !zero_range(row, 24, 124) || record_get64(row + 16) > MEMBER_TIME_MAX) {
         return 0;
     }
     move_groups(from, to);
@@ -527,8 +527,9 @@ static int replay_fixed(const unsigned char *row) {
         profile_required = 1;
         return 1;
     case 'G':
-        if (!allocated_id(record_get32(row + 24)) || !zero_range(row, 1, 4) || record_get32(row + 20) > 15 ||
-            !zero_range(row, 36, 124) || record_get64(row + 28) > MEMBER_TIME_MAX) {
+        if (!allocated_id(record_get32(row + 24)) || !zero_range(row, 1, 4) ||
+            record_get32(row + 20) > 15 || !zero_range(row, 36, 124) ||
+            record_get64(row + 28) > MEMBER_TIME_MAX) {
             return 0;
         }
         apply_groups(user_at(id - 1), row);

@@ -272,8 +272,8 @@ static void index_links(uint32_t id) {
 
 static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                          uint32_t actor, unsigned attach_count) {
-    uint32_t from = record_get32(r + 16), to = record_get32(r + 20), parent = record_get32(r + 24), tl = record_get32(r + 28),
-             bl = record_get32(r + 32);
+    uint32_t from = record_get32(r + 16), to = record_get32(r + 20), parent = record_get32(r + 24),
+             tl = record_get32(r + 28), bl = record_get32(r + 32);
     uint64_t stamp = record_get64(r + 36);
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
         (kind == 'W' && id != record_get32(r + 4)) || actor != from ||
@@ -506,8 +506,9 @@ static int replay_journal(void) {
         }
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
         if (read_all(row + 128, row_size - 128) != (int)(row_size - 128) ||
-            record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) || sequence == UINT32_MAX ||
-            record_get32(row + 4) != sequence + 1 || !apply(row, row_size)) {
+            record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) ||
+            sequence == UINT32_MAX || record_get32(row + 4) != sequence + 1 ||
+            !apply(row, row_size)) {
             return 0;
         }
         sequence++;

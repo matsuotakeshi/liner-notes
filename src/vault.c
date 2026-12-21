@@ -762,8 +762,8 @@ static int apply_record(Vault *v, unsigned char row[ROW]) {
     if (strchr("ADRar", tag)) {
         ok = apply_entry_record(v, row, &event);
     } else if (tag == 'B') {
-        ok =
-            !record_get32(row + 4) && decode_event(row, &event, 240) && apply_board_policy(v, event.after);
+        ok = !record_get32(row + 4) && decode_event(row, &event, 240) &&
+             apply_board_policy(v, event.after);
     } else if (strchr("noijkpv", tag)) {
         uint32_t id = record_get32(row + 4);
         ok = id && id <= v->board_count && decode_event(row, &event, 240) &&

@@ -163,8 +163,8 @@ int extras_open(const char *board_path, uint32_t count) {
             row[3] || (row[1] && row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
             goto fail;
         }
-        uint32_t seq = record_get32(row + 4), id = record_get32(row + 8), actor = record_get32(row + 12),
-                 len = record_get32(row + 16);
+        uint32_t seq = record_get32(row + 4), id = record_get32(row + 8),
+                 actor = record_get32(row + 12), len = record_get32(row + 16);
         if (sequence == UINT32_MAX || seq != sequence + 1 || len > 320 ||
             memchr(row + 20, 0, len)) {
             goto fail;
@@ -261,7 +261,8 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     unsigned char row[512];
     if (fd < 0 || broken ||
         DJ_SEEK(fd, 8 + (int64_t)((*audit_at(lo)).record - 1) * 512, SEEK_SET) < 0 ||
-        dj_io(fd, row, sizeof(row), 0) != 512 || record_fnv1a(row, 508) != record_get32(row + 508) ||
+        dj_io(fd, row, sizeof(row), 0) != 512 ||
+        record_fnv1a(row, 508) != record_get32(row + 508) ||
         record_get32(row + 4) != (*audit_at(lo)).record ||
         (row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
         broken = 1;
