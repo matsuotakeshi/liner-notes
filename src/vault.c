@@ -978,6 +978,24 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[ROW]) {
     v->loaded += ROW;
     return VAULT_OK;
 }
+
+/** Append one validated event under the caller's index lock.
+ * Live and offline callers supply different actors and timestamps. Both paths
+ * use write_record for authorization, space reservation, sync and replay.
+ */
+static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, const char *actor,
+                               const char *text, uint64_t at) {
+    VaultEvent e = {0};
+    e.action = kind;
+    e.file = id;
+    e.at = at;
+    snprintf(e.actor, sizeof(e.actor), "%s", actor);
+    snprintf(e.after, sizeof(e.after), "%s", text);
+    unsigned char row[ROW];
+    encode_event(row, &e);
+    return write_record(v, fd, row);
+}
+
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
     if (!allowed(p, CAP_VAULT_UPLOAD) || !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
@@ -1259,15 +1277,7 @@ VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const c
               !board_allows(v, p, (*vault_file(v, id)).entry.category, 1)))
         r = VAULT_DENIED;
     else if (strcmp((*vault_file(v, id)).entry.description, text)) {
-        VaultEvent event = {0};
-        unsigned char row[ROW];
-        event.file = id;
-        event.at = timestamp();
-        event.action = 'E';
-        strcpy(event.actor, p->subject);
-        strcpy(event.after, text);
-        encode_event(row, &event);
-        r = write_record(v, fd, row);
+        r = write_event(v, fd, 'E', id, p->subject, text, timestamp());
     }
     CLOSE(fd);
     return r;
@@ -1312,14 +1322,7 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         if (!okay)
             r = VAULT_STORAGE;
         else {
-            VaultEvent event = {0};
-            unsigned char row[ROW];
-            event.file = id;
-            event.at = timestamp();
-            event.action = 'S';
-            strcpy(event.actor, p->subject);
-            encode_event(row, &event);
-            r = write_record(v, fd, row);
+            r = write_event(v, fd, 'S', id, p->subject, "", timestamp());
         }
     }
     CLOSE(fd);
@@ -1415,16 +1418,8 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
         r = VAULT_DENIED;
     else if (category ? strcmp(category, (*vault_file(v, id)).entry.category) != 0
                       : !(*vault_file(v, id)).hidden) {
-        VaultEvent event = {0};
-        unsigned char row[ROW];
-        event.file = id;
-        event.at = timestamp();
-        event.action = category ? 'C' : 'H';
-        strcpy(event.actor, p->subject);
-        if (category)
-            strcpy(event.after, category);
-        encode_event(row, &event);
-        r = write_record(v, fd, row);
+        r = write_event(v, fd, category ? 'C' : 'H', id, p->subject, category ? category : "",
+                        timestamp());
     }
     CLOSE(fd);
     return r;
@@ -1848,16 +1843,6 @@ done_upload:
     CLOSE(fd);
     return r;
 }
-static VaultResult upload_event(Vault *v, int fd, const Principal *p, uint32_t id, char action) {
-    VaultEvent e = {0};
-    unsigned char row[ROW];
-    e.file = id;
-    e.action = action;
-    e.at = timestamp();
-    strcpy(e.actor, p->subject);
-    encode_event(row, &e);
-    return write_record(v, fd, row);
-}
 /* Unlink only internally numbered, regular unpublished files under the lock. */
 static int remove_staged(const char *file) {
     uint64_t size;
@@ -1886,14 +1871,7 @@ VaultResult vault_reclaim(Vault *v, const Principal *p, uint32_t id) {
         r = VAULT_DENIED;
     else {
         if (!(*vault_file(v, id)).deleted) {
-            VaultEvent event = {0};
-            unsigned char row[ROW];
-            event.file = id;
-            event.action = 'F';
-            event.at = timestamp();
-            strcpy(event.actor, p->subject);
-            encode_event(row, &event);
-            r = write_record(v, fd, row);
+            r = write_event(v, fd, 'F', id, p->subject, "", timestamp());
         }
         if (r == VAULT_OK) {
             char file[4096];
@@ -1923,7 +1901,7 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
         if (!ok || !remove_staged(file) || !dir_sync(v))
             r = VAULT_STORAGE;
         else
-            r = upload_event(v, fd, p, id, 'X');
+            r = write_event(v, fd, 'X', id, p->subject, "", timestamp());
     }
     CLOSE(fd);
     return r;
@@ -2012,7 +1990,7 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
         r = VAULT_STORAGE;
         goto finish_done;
     }
-    r = upload_event(v, fd, p, id, 'P');
+    r = write_event(v, fd, 'P', id, p->subject, "", timestamp());
     if (r == VAULT_OK)
         *out = (*vault_file(v, id)).entry;
 finish_done:
@@ -2045,15 +2023,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, char
               !board_allows(v, p, e->category, 1)))
         r = VAULT_DENIED;
     else {
-        VaultEvent event = {0};
-        unsigned char row[ROW];
-        event.file = id;
-        event.at = timestamp();
-        event.action = kind;
-        strcpy(event.actor, p->subject);
-        strcpy(event.after, value);
-        encode_event(row, &event);
-        r = write_record(v, fd, row);
+        r = write_event(v, fd, kind, id, p->subject, value, timestamp());
     }
     CLOSE(fd);
     return r;
@@ -2180,18 +2150,6 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
 
 /* Copy-only offline snapshot. The caller keeps the complete backup as audit
  * history; file IDs, active reservations, ACLs and the latest state survive. */
-static VaultResult snapshot_event(Vault *v, int fd, char kind, uint32_t id, const char *actor,
-                                  const char *text, uint64_t at) {
-    VaultEvent e = {0};
-    e.action = kind;
-    e.file = id;
-    e.at = at;
-    snprintf(e.actor, sizeof(e.actor), "%s", actor);
-    snprintf(e.after, sizeof(e.after), "%s", text);
-    unsigned char row[ROW];
-    encode_event(row, &e);
-    return write_record(v, fd, row);
-}
 VaultResult vault_compact_index(Vault *v, const char *output) {
     int input;
     VaultResult r = begin(v, &input);
@@ -2216,32 +2174,32 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         FileBoard *b = &v->boards[i];
         char text[241];
         snprintf(text, sizeof(text), "%s|%s|%s", *b->name ? b->name : "-", b->read, b->upload);
-        r = snapshot_event(copy, out, 'B', 0, "snapshot", text, 0);
+        r = write_event(copy, out, 'B', 0, "snapshot", text, 0);
         if (r == VAULT_OK && *b->display)
-            r = snapshot_event(copy, out, 'n', i + 1, "snapshot", b->display, 0);
+            r = write_event(copy, out, 'n', i + 1, "snapshot", b->display, 0);
         if (r == VAULT_OK && *b->sigop)
-            r = snapshot_event(copy, out, 'o', i + 1, "snapshot", b->sigop, 0);
+            r = write_event(copy, out, 'o', i + 1, "snapshot", b->sigop, 0);
         if (r == VAULT_OK && *b->password)
-            r = snapshot_event(copy, out, 'p', i + 1, "snapshot", b->password, 0);
+            r = write_event(copy, out, 'p', i + 1, "snapshot", b->password, 0);
         if (r == VAULT_OK) {
             snprintf(text, sizeof(text), "%s %u %u", b->menu ? "MENU" : "BOARD", b->order, b->keep);
-            r = snapshot_event(copy, out, 'v', i + 1, "snapshot", text, 0);
+            r = write_event(copy, out, 'v', i + 1, "snapshot", text, 0);
         }
         if (r == VAULT_OK && *b->info) {
             size_t length = strlen(b->info);
             snprintf(text, sizeof(text), "%zu", length);
-            r = snapshot_event(copy, out, 'i', i + 1, "snapshot", text, 0);
+            r = write_event(copy, out, 'i', i + 1, "snapshot", text, 0);
             for (size_t at = 0; r == VAULT_OK && at < length;) {
                 size_t n = length - at;
                 if (n > 236)
                     n = 236;
                 memcpy(text, b->info + at, n);
                 text[n] = 0;
-                r = snapshot_event(copy, out, 'j', i + 1, "snapshot", text, 0);
+                r = write_event(copy, out, 'j', i + 1, "snapshot", text, 0);
                 at += n;
             }
             if (r == VAULT_OK)
-                r = snapshot_event(copy, out, 'k', i + 1, "snapshot", "", 0);
+                r = write_event(copy, out, 'k', i + 1, "snapshot", "", 0);
         }
     }
     for (uint32_t id = 1; r == VAULT_OK && id <= v->last; id++) {
@@ -2259,18 +2217,18 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         encode(row, &e, f->upload.id ? (*e.category ? 'r' : 'R') : (*e.category ? 'a' : 'A'));
         r = write_record(copy, out, row);
         if (r == VAULT_OK && *f->protocol)
-            r = snapshot_event(copy, out, 'Q', id, "snapshot", f->protocol, 0);
+            r = write_event(copy, out, 'Q', id, "snapshot", f->protocol, 0);
         if (r == VAULT_OK && f->state == VAULT_UPLOAD_COMMITTED)
-            r = snapshot_event(copy, out, 'P', id, f->upload.publisher, "", f->entry.created);
+            r = write_event(copy, out, 'P', id, f->upload.publisher, "", f->entry.created);
         if (r == VAULT_OK && f->state == VAULT_UPLOAD_CANCELLED)
-            r = snapshot_event(copy, out, 'X', id, f->upload.publisher, "", 0);
+            r = write_event(copy, out, 'X', id, f->upload.publisher, "", 0);
         if (r == VAULT_OK && f->entry.id) {
             if (strcmp(e.publisher, f->entry.publisher))
-                r = snapshot_event(copy, out, 'O', id, "snapshot", f->entry.publisher, 0);
+                r = write_event(copy, out, 'O', id, "snapshot", f->entry.publisher, 0);
             if (r == VAULT_OK && f->entry.ascii)
-                r = snapshot_event(copy, out, 'T', id, "snapshot", "1", 0);
+                r = write_event(copy, out, 'T', id, "snapshot", "1", 0);
             if (r == VAULT_OK && (f->deleted || f->hidden))
-                r = snapshot_event(copy, out, f->deleted ? 'F' : 'H', id, "snapshot", "", 0);
+                r = write_event(copy, out, f->deleted ? 'F' : 'H', id, "snapshot", "", 0);
         }
     }
     if (r == VAULT_OK &&
@@ -2431,9 +2389,9 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
         goto done_copy;
     }
     if (r == VAULT_OK)
-        r = snapshot_event(v, fd, 'Q', e.id, p->subject, "COPY", timestamp());
+        r = write_event(v, fd, 'Q', e.id, p->subject, "COPY", timestamp());
     if (r == VAULT_OK && e.ascii)
-        r = snapshot_event(v, fd, 'T', e.id, p->subject, "1", timestamp());
+        r = write_event(v, fd, 'T', e.id, p->subject, "1", timestamp());
     if (r == VAULT_OK)
         *out = e;
 done_copy:
@@ -2462,7 +2420,7 @@ VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, con
             if ((uint64_t)v->event_count + v->active_uploads + 1 > v->event_limit)
                 r = VAULT_LIMIT;
             else
-                r = snapshot_event(v, fd, 'Q', id, p->subject, protocol, timestamp());
+                r = write_event(v, fd, 'Q', id, p->subject, protocol, timestamp());
         }
     }
     CLOSE(fd);
