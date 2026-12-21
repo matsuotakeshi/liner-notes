@@ -369,29 +369,19 @@ static int apply(const unsigned char *r, size_t row_size) {
         return apply_message(r, row_size, kind, id, actor, attach_count);
     return apply_change(r, row_size, kind, id, actor);
 }
-int mailbox_open(const char *base) {
-    mailbox_close();
-    broken = 0;
-    if (!base)
-        return 1;
-    char path[4096];
-    int n = snprintf(path, sizeof(path), "%s.mail", base);
-    if (n < 0 || (size_t)n >= sizeof(path))
-        return 0;
-    fd = OPEN(path);
-    if (fd < 0)
-        return 0;
+static int lock_journal(const char *path) {
 #ifdef _WIN32
+    (void)path;
     OVERLAPPED ov = {0};
     if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
                     0, 1, 0, &ov))
-        goto fail;
+        return 0;
 #else
     struct flock lock = {0};
     lock.l_type = F_WRLCK;
     lock.l_whence = SEEK_SET;
     if (storage_lock(fd, &lock))
-        goto fail;
+        return 0;
     char dir[4096];
     strcpy(dir, path);
     char *slash = strrchr(dir, '/');
@@ -404,12 +394,17 @@ int mailbox_open(const char *base) {
         strcpy(dir, ".");
     int d = open(dir, O_RDONLY);
     if (d < 0)
-        goto fail;
+        return 0;
     int e = storage_sync(d);
     storage_close(d);
     if (e)
-        goto fail;
+        return 0;
 #endif
+    return 1;
+}
+
+/* The three indexes share one journal position. Never mix checkpoints. */
+static int restore_indexes(const char *path) {
     db_open_cached(&message_db, path, "mail-index", sizeof(MailMessage));
     db_open_cached(&draft_db, path, "draft-index", sizeof(MailMessage));
     db_open_cached(&attachment_db, path, "attachment-index", sizeof(AttachmentState));
@@ -423,6 +418,10 @@ int mailbox_open(const char *base) {
         attachment_last = meta[2];
         return 1;
     }
+    return 0;
+}
+
+static void reset_indexes(void) {
     db_reset(&message_db);
     db_reset(&draft_db);
     db_reset(&attachment_db);
@@ -430,35 +429,62 @@ int mailbox_open(const char *base) {
     db_exec(
         &message_db,
         "DROP TABLE IF EXISTS mail_flags;DROP TABLE IF EXISTS mail_links;CREATE TABLE mail_flags(id INTEGER PRIMARY KEY,sender INTEGER NOT NULL,recipient INTEGER NOT NULL,unread INTEGER NOT NULL,deleted INTEGER NOT NULL);CREATE INDEX mail_unread ON mail_flags(recipient,unread,deleted);CREATE TABLE mail_links(file INTEGER,message INTEGER,PRIMARY KEY(file,message)) WITHOUT ROWID;");
+}
+
+/* Legacy rows occupy 1152 bytes. Lowercase tags encode compact rows. */
+static size_t journal_row_size(const unsigned char *row) {
+    if (!row[0] || !strchr("swrdctvagux", row[0]))
+        return 1152;
+    uint32_t body_size = get32(row + 32);
+    unsigned attachments = row_attachment_count(row);
+    if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX)
+        return 0;
+    return 128 + body_size + 4 * attachments;
+}
+
+static int replay_journal(void) {
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX];
-    n = read_all(row, 8);
+    int n = read_all(row, 8);
     if (!n) {
         if (!write_all((const unsigned char *)"LNMAIL01", 8) || SYNC(fd))
-            goto fail;
+            return 0;
     } else if (n != 8 || memcmp(row, "LNMAIL01", 8))
-        goto fail;
+        return 0;
     while ((n = read_all(row, 128)) != 0) {
         if (n != 128)
-            goto fail;
-        int compact = row[0] && strchr("swrdctvagux", row[0]) != NULL;
-        uint32_t bl = get32(row + 32);
-        if (compact &&
-            (bl > CONTENT_BODY || ((row[0] == 'u' || row[0] == 'x') && row[2] > MAIL_ATTACH_MAX)))
-            goto fail;
-        size_t row_size = compact ? 128 + bl +
-                                        ((row[0] == 't' || row[0] == 'v')   ? 4
-                                         : (row[0] == 'u' || row[0] == 'x') ? 4 * row[2]
-                                                                            : 0)
-                                  : 1152;
+            return 0;
+        size_t row_size = journal_row_size(row);
+        if (!row_size)
+            return 0;
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
         if (read_all(row + 128, row_size - 128) != (int)(row_size - 128) ||
             checksum(row, row_size) != get32(row + row_size - 4) || sequence == UINT32_MAX ||
             get32(row + 4) != sequence + 1 || !apply(row, row_size))
-            goto fail;
+            return 0;
         sequence++;
     }
     return 1;
-fail:
+}
+
+int mailbox_open(const char *base) {
+    mailbox_close();
+    broken = 0;
+    if (!base)
+        return 1;
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s.mail", base);
+    if (n < 0 || (size_t)n >= sizeof(path))
+        return 0;
+    fd = OPEN(path);
+    if (fd < 0)
+        return 0;
+    if (lock_journal(path)) {
+        if (restore_indexes(path))
+            return 1;
+        reset_indexes();
+        if (replay_journal())
+            return 1;
+    }
     broken = 1;
     mailbox_close();
     return 0;
@@ -466,13 +492,11 @@ fail:
 static int append(unsigned char *row) {
     if (fd < 0 || broken || sequence == UINT32_MAX)
         return 0;
-    uint32_t bl = get32(row + 32);
-    int attached_row = row[0] == 't' || row[0] == 'v' || row[0] == 'u' || row[0] == 'x';
-    size_t row_size = attached_row ? 128 + bl + 4 * ((row[0] == 'u' || row[0] == 'x') ? row[2] : 1)
-                      : bl > 1024  ? 128 + bl
-                                   : 1152;
-    if (bl > 1024 && !attached_row)
+    if (get32(row + 32) > 1024 && !row_attachment_count(row))
         row[0] = (unsigned char)(row[0] + ('a' - 'A'));
+    size_t row_size = journal_row_size(row);
+    if (!row_size)
+        return 0;
     put32(row + 4, sequence + 1);
     put32(row + row_size - 4, checksum(row, row_size));
     int64_t start = SEEK(fd, 0, SEEK_END);
