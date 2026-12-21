@@ -52,6 +52,44 @@ static void entry_metadata(Vault *v, const Principal *owner, const Principal *ad
     assert(vault_hide(v, admin, id) == VAULT_OK);
 }
 
+/* A manager may inspect and cancel another subject's reservation, but cannot
+ * use upload permission to write or publish that subject's bytes. */
+static void reservation_access(Vault *v, const Principal *owner, const Principal *admin) {
+    Principal manager = *admin;
+    manager.capabilities |= CAP_VAULT_UPLOAD;
+    VaultUpload state = {.id = 99};
+    VaultEntry entry = {.id = 99};
+    uint32_t id, next = 99;
+    unsigned char hash[32];
+    const unsigned char bytes[] = "abc";
+    sha("abc", hash);
+    assert(vault_upload_status(v, owner, 0, &state) == VAULT_INVALID);
+    assert(vault_upload_status(v, admin, VAULT_ID_MAX + 1, &state) == VAULT_INVALID);
+    assert(vault_upload_status(v, admin, vault_last_id(v) + 1, &state) == VAULT_NOT_FOUND);
+    assert(state.id == 99);
+    assert(vault_upload_start(v, owner, 3, hash, "access", "", &id) == VAULT_OK);
+    assert(vault_upload_status(v, admin, id, &state) == VAULT_OK);
+    assert(state.id == id && !state.received && state.size == 3 && !memcmp(state.sha256, hash, 32));
+    assert(vault_upload_write(v, &manager, id, 0, bytes, 3, &next) == VAULT_DENIED && !next);
+    assert(vault_upload_finish(v, &manager, id, &entry) == VAULT_DENIED && entry.id == 99);
+    assert(vault_upload_write(v, owner, id, 0, bytes, 3, &next) == VAULT_OK && next == 3);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.id == id);
+    assert(vault_hide(v, admin, id) == VAULT_OK);
+    state.id = 99;
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_NOT_FOUND && state.id == 99);
+    assert(vault_upload_cancel(v, owner, id) == VAULT_NOT_FOUND);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_NOT_FOUND);
+    assert(vault_upload_status(v, admin, id, &state) == VAULT_OK);
+    assert(state.state == VAULT_UPLOAD_COMMITTED && state.received == 3);
+    assert(vault_upload_cancel(v, admin, id) == VAULT_INVALID);
+    assert(vault_upload_start(v, owner, 3, hash, "cancel", "", &id) == VAULT_OK);
+    assert(vault_upload_cancel(v, admin, id) == VAULT_OK);
+    assert(vault_upload_status(v, owner, id, &state) == VAULT_OK);
+    assert(state.state == VAULT_UPLOAD_CANCELLED && !state.received);
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_INVALID);
+    assert(vault_upload_cancel(v, owner, id) == VAULT_OK);
+}
+
 static void payload_checks(Vault *v, const Principal *owner) {
     unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
     memset(bytes, 0xa5, sizeof(bytes));
@@ -179,6 +217,7 @@ int main(int argc, char **argv) {
     assert(vault_upload_cancel(v, &admin, ids[0]) == VAULT_OK);
     assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_CANCELLED);
+    reservation_access(v, &owner, &admin);
     payload_checks(v, &owner);
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
     vault_close(v);
