@@ -688,6 +688,7 @@
         "src/board_member_pages.c",
         "src/board_member_pages.h",
         "tests/test_board_member_pages.c",
+        "tests/test_session_operations.c",
         "src/application_repository.h",
         "src/application_store.c",
         "tests/test_application_review.py",
