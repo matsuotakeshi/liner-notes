@@ -31,7 +31,7 @@ void board_reply_unread(BoardResult *r, const ArticleUnreadPage *page);
 /** Preserve the audit scope and the history action names. */
 void board_reply_article_audit(BoardResult *r, const ArticleAuditPage *page);
 
-/** Use the caller's board projection for both result formats. */
-void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page);
+/** A flat list omits hierarchy in both formats without changing the source page. */
+void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page, int flat);
 
 #endif

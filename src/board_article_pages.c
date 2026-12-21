@@ -127,16 +127,22 @@ void board_reply_article_audit(BoardResult *r, const ArticleAuditPage *page) {
     board_end_listing(r, pos, page->next);
 }
 
-void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page) {
+void board_reply_boards(BoardResult *r, const ArticleBoardsPage *page, int flat) {
     OPERATION_PAGE(r, BOARDS, boards, *page);
     size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "BOARDS\r\n");
     for (unsigned i = 0; i < page->count; i++) {
         const ArticleBoardRow *row = &page->rows[i];
+        uint32_t parent = flat ? 0 : row->parent;
+        uint32_t depth = flat ? 0 : row->depth;
+        if (flat && r->structured) {
+            r->page.data.boards.rows[i].parent = parent;
+            r->page.data.boards.rows[i].depth = depth;
+        }
         char count[16];
         page_unread(row->unread_known, row->unread, count);
         pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos,
                                 "%*s#%u parent=%u depth=%u write=%s unread=%s %.80s\r\n",
-                                page_indent(row->depth), "", row->id, row->parent, row->depth,
+                                page_indent(depth), "", row->id, parent, depth,
                                 row->writable ? "yes" : "no", count, row->title);
     }
     board_end_listing(r, pos, page->next);

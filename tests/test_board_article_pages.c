@@ -54,7 +54,7 @@ static void check_board_depth(void) {
     boards.rows[0] = (ArticleBoardRow){.id = 9, .parent = 8, .depth = 13, .title = "locked"};
     boards.rows[1] = (ArticleBoardRow){.id = 11, .writable = 1, .unread_known = 1, .title = "free"};
     reset_result(1);
-    board_reply_boards(&result, &boards);
+    board_reply_boards(&result, &boards, 0);
     assert(!strcmp(result.text,
                    "BOARDS\r\n"
                    "                        #9 parent=8 depth=13 write=no unread=- locked\r\n"
@@ -64,6 +64,25 @@ static void check_board_depth(void) {
     assert(!result.page.data.boards.rows[0].unread_known);
     assert(result.page.data.boards.rows[1].unread_known);
     check_cursor(12);
+
+    for (int structured = 0; structured <= 1; structured++) {
+        reset_result(structured);
+        board_reply_boards(&result, &boards, 1);
+        assert(!strcmp(result.text,
+                       "BOARDS\r\n"
+                       "#9 parent=0 depth=0 write=no unread=- locked\r\n"
+                       "#11 parent=0 depth=0 write=yes unread=0 free\r\nEND NEXT 12\r\n"));
+        assert(boards.rows[0].parent == 8 && boards.rows[0].depth == 13);
+        if (structured) {
+            const ArticleBoardsPage *flat = &result.page.data.boards;
+            assert(result.page.kind == OPERATION_PAGE_BOARDS && flat->count == 2);
+            assert(flat->rows[0].id == 9 && !flat->rows[0].parent && !flat->rows[0].depth);
+            assert(!flat->rows[0].unread_known && flat->rows[1].writable && flat->next == 12);
+        } else {
+            assert(result.page.kind == OPERATION_PAGE_NONE);
+        }
+        check_cursor(12);
+    }
 }
 
 static void check_thread(void) {

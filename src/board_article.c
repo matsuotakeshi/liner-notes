@@ -414,30 +414,33 @@ static void list_article_audit(const BoardRequest *q, BoardResult *r) {
 static void list_boards(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = article_actor(q);
     ArticleBoardsPage page;
-    ArticleBoardRow next;
-    ArticleOutcome result = q->op == 'J'
-                                ? article_next_board(&actor, q->board, &next)
-                                : article_boards(&actor, q->number, q->action == 'C', &page);
+    ArticleOutcome result = article_boards(&actor, q->number, q->action == 'C', &page);
     if (result != ARTICLE_OK) {
         read_state_error(result, r, article_storage_error);
         return;
     }
-    if (q->op == 'J') {
-        if (!next.id) {
-            strcpy(r->text, "NEXTBOARD NONE\r\n");
-            return;
-        }
-        r->board = next.id;
-        snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", next.id, next.title);
+    board_reply_boards(r, &page, q->action == 'T');
+}
+
+static void select_board(BoardResult *r, uint32_t id, const char *title) {
+    r->board = id;
+    snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", id, title);
+}
+
+/* NEXTBOARD selects a readable board without opening its entry menu. */
+static void next_board(const BoardRequest *q, BoardResult *r) {
+    ArticleActor actor = article_actor(q);
+    ArticleBoardRow next;
+    ArticleOutcome result = article_next_board(&actor, q->board, &next);
+    if (result != ARTICLE_OK) {
+        read_state_error(result, r, article_storage_error);
         return;
     }
-    if (q->action == 'T') {
-        for (unsigned i = 0; i < page.count; i++) {
-            page.rows[i].parent = 0;
-            page.rows[i].depth = 0;
-        }
+    if (!next.id) {
+        strcpy(r->text, "NEXTBOARD NONE\r\n");
+        return;
     }
-    board_reply_boards(r, &page);
+    select_board(r, next.id, next.title);
 }
 
 static void enter_board(const BoardRequest *q, BoardResult *r) {
@@ -448,23 +451,24 @@ static void enter_board(const BoardRequest *q, BoardResult *r) {
         board_post_result(result, r);
         return;
     }
-    if (entry.password_board && q->action == 't') {
-        board_fail(r, "ERR try later\r\n");
-    } else if (entry.password_board) {
+    if (entry.password_board) {
+        if (q->action == 't') {
+            board_fail(r, "ERR try later\r\n");
+            return;
+        }
         r->service_action = '1';
         r->service_number = entry.id;
         r->board_grant = entry.password_board;
         strcpy(r->text, "BOARD PASSWORD\r\n");
-    } else {
-        r->board = entry.id;
-        r->board_has_children = entry.has_children;
-        if (entry.menu) {
-            r->service_action = '7';
-        }
-        if (q->structured) {
-            snprintf(r->service_text, sizeof(r->service_text), "%s", entry.title);
-        }
-        snprintf(r->text, sizeof(r->text), "BOARD %u %.80s\r\n", entry.id, entry.title);
+        return;
+    }
+    select_board(r, entry.id, entry.title);
+    r->board_has_children = entry.has_children;
+    if (entry.menu) {
+        r->service_action = '7';
+    }
+    if (q->structured) {
+        snprintf(r->service_text, sizeof(r->service_text), "%s", entry.title);
     }
 }
 
@@ -666,8 +670,10 @@ void board_article_execute(const BoardRequest *q, BoardResult *r) {
         list_article_audit(q, r);
         return;
     case 'b':
-    case 'J':
         list_boards(q, r);
+        return;
+    case 'J':
+        next_board(q, r);
         return;
     case 'j':
         enter_board(q, r);
