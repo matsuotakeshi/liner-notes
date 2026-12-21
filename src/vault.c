@@ -1761,76 +1761,100 @@ VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32
     }
     return vault_upload_write_block(v, p, id, offset, bytes, count, out);
 }
-VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
-                                     const unsigned char *bytes, size_t count, uint32_t *out) {
-    *out = 0;
-    if (!allowed(p, CAP_VAULT_UPLOAD))
-        return VAULT_DENIED;
-    if (!bytes || !count || count > VAULT_BLOCK)
-        return VAULT_INVALID;
+
+typedef struct {
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    const FileState *reservation;
-    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
-    int blob = -1;
-    if (r != VAULT_OK)
-        goto done_upload;
-    uint32_t reserved = reservation->upload.size;
-    if (reservation->state != VAULT_UPLOAD_ACTIVE || offset > reserved ||
-        count > reserved - offset) {
-        r = VAULT_INVALID;
-        goto done_upload;
-    }
+    uint32_t size;
+} UploadPart;
+
+/* Once staged for publication, a payload may only be verified again or
+ * cancelled. Only success transfers an open descriptor to the caller. */
+static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, UploadPart *part) {
     char file[4096];
     uint64_t n = 0;
     path(v, file, id);
     int staged = file_size(file, &n);
     if (staged) {
-        r = staged < 0 ? VAULT_STORAGE : VAULT_INVALID;
-        goto done_upload;
+        return staged < 0 ? VAULT_STORAGE : VAULT_INVALID;
     }
     part_path(v, id, file);
-    blob = regular_open(file, O_RDWR);
-    if (blob < 0 && errno == ENOENT)
+    int blob = regular_open(file, O_RDWR);
+    if (blob < 0 && errno == ENOENT) {
         blob = regular_open(file, O_RDWR | O_CREAT | O_EXCL);
+    }
+    if (blob < 0) {
+        return VAULT_STORAGE;
+    }
     struct STAT st;
-    if (blob < 0 || FSTAT(blob, &st) || st.st_size < 0 || st.st_size > reserved) {
-        r = VAULT_STORAGE;
-        goto done_upload;
+    if (FSTAT(blob, &st) || st.st_size < 0 || st.st_size > reserved) {
+        CLOSE(blob);
+        return VAULT_STORAGE;
     }
-    if (offset > (uint32_t)st.st_size) {
-        r = VAULT_INVALID;
-        goto done_upload;
+    part->fd = blob;
+    part->size = (uint32_t)st.st_size;
+    return VAULT_OK;
+}
+
+/* The requested range fits the reservation. Compare overlap in place before
+ * rechecking the guard, even on a complete retry with no new bytes to write. */
+static VaultResult write_upload_suffix(Vault *v, UploadPart part, uint32_t offset,
+                                       const unsigned char *bytes, size_t count, uint32_t *out) {
+    if (offset > part.size) {
+        return VAULT_INVALID;
     }
-    size_t prefix = (size_t)st.st_size - offset;
-    if (prefix > count)
+    size_t prefix = part.size - offset;
+    if (prefix > count) {
         prefix = count;
+    }
     unsigned char previous[VAULT_BLOCK];
-    if (SEEK(blob, offset, SEEK_SET) < 0 || !io_all(blob, previous, prefix, 0)) {
-        r = VAULT_STORAGE;
-        goto done_upload;
+    if (SEEK(part.fd, offset, SEEK_SET) < 0 || !io_all(part.fd, previous, prefix, 0)) {
+        return VAULT_STORAGE;
     }
     if (memcmp(previous, bytes, prefix)) {
-        r = VAULT_INVALID;
-        goto done_upload;
+        return VAULT_INVALID;
     }
     if (!authorized(v)) {
-        r = VAULT_DENIED;
-        goto done_upload;
+        return VAULT_DENIED;
     }
-    if (!io_all(blob, (unsigned char *)bytes + prefix, count - prefix, 1) || SYNC(blob) ||
+    if (!io_all(part.fd, (unsigned char *)bytes + prefix, count - prefix, 1) || SYNC(part.fd) ||
         !dir_sync(v)) {
-        r = VAULT_STORAGE;
-        goto done_upload;
+        return VAULT_STORAGE;
     }
-    *out = (uint32_t)st.st_size;
-    if (offset + count > *out)
-        *out = offset + (uint32_t)count;
-done_upload:
-    if (blob >= 0)
-        CLOSE(blob);
+    uint32_t end = offset + (uint32_t)count;
+    *out = end > part.size ? end : part.size;
+    return VAULT_OK;
+}
+
+VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
+                                     const unsigned char *bytes, size_t count, uint32_t *out) {
+    *out = 0;
+    if (!allowed(p, CAP_VAULT_UPLOAD)) {
+        return VAULT_DENIED;
+    }
+    if (!bytes || !count || count > VAULT_BLOCK) {
+        return VAULT_INVALID;
+    }
+    int fd;
+    VaultResult r = begin(v, &fd);
+    if (r != VAULT_OK) {
+        return r;
+    }
+    const FileState *reservation;
+    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
+    UploadPart part;
+    if (r == VAULT_OK) {
+        uint32_t reserved = reservation->upload.size;
+        if (reservation->state != VAULT_UPLOAD_ACTIVE || offset > reserved ||
+            count > reserved - offset) {
+            r = VAULT_INVALID;
+        } else {
+            r = open_upload_part(v, id, reserved, &part);
+        }
+    }
+    if (r == VAULT_OK) {
+        r = write_upload_suffix(v, part, offset, bytes, count, out);
+        CLOSE(part.fd);
+    }
     CLOSE(fd);
     return r;
 }
