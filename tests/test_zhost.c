@@ -121,8 +121,95 @@ static void control_chunks(void) {
     close(wire[1]);
 }
 
+/* The control channel can be ahead of the wire. Reading progress does not prove success. */
+static void control_order(void) {
+    int wire[2], control[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, wire));
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, control));
+    assert(!nonblock(wire[0]) && !nonblock(control[0]));
+    ZHost h = {.wire = wire[0], .control = control[0], .exited = 1, .started = 50};
+    const char records[] = "IDLE 3600\nPROGRESS 1 1\nDONE OK 7 1\n";
+    assert(write(control[1], records, sizeof(records) - 1) == (ssize_t)sizeof(records) - 1);
+    assert(!zhost_pump(&h, sink, NULL, 100));
+    assert(h.idle == 3605000 && h.started == 50 && !h.progress && !h.done);
+    assert(write(wire[1], "a", 1) == 1);
+    assert(!zhost_pump(&h, sink, NULL, 200));
+    uint64_t bytes, total;
+    assert(h.progress && !h.done && !zhost_progress(&h, &bytes, &total));
+    assert(!zhost_pump(&h, sink, NULL, 300));
+    assert(h.done == 1 && h.id == 7 && h.size == 1 && h.started == 200);
+    assert(zhost_progress(&h, &bytes, &total) && bytes == 1 && total == 1);
+    assert(!zhost_progress(&h, &bytes, &total));
+    assert(!close(wire[1]));
+    assert(zhost_pump(&h, sink, NULL, 400) == 1);
+    close(wire[0]);
+    close(control[0]);
+    close(control[1]);
+}
+
+static void control_limits(void) {
+    static const char *const rejected[] = {"IDLE 0\n",
+                                           "IDLE 3601\n",
+                                           "IDLE 1 extra\n",
+                                           "PROGRESS 2 1\n",
+                                           "PROGRESS 0 17179869185\n",
+                                           "PROGRESS 0 1 extra\n",
+                                           "PFILE 61\n",
+                                           "NEXT\n"};
+    int wire[2], control[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, wire));
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, control));
+    assert(!nonblock(wire[0]) && !nonblock(control[0]));
+    for (size_t i = 0; i < sizeof(rejected) / sizeof(rejected[0]); i++) {
+        ZHost h = {.wire = wire[0], .control = control[0], .exited = 1};
+        size_t size = strlen(rejected[i]);
+        assert(write(control[1], rejected[i], size) == (ssize_t)size);
+        assert(zhost_pump(&h, sink, NULL, 1) == -1);
+        assert(!h.done && !h.waiting && !h.progress);
+    }
+    close(wire[0]);
+    close(wire[1]);
+    close(control[0]);
+    close(control[1]);
+}
+
+/* Verify the executable's arguments at the process boundary, including protocol prefixes. */
+static void helper_arguments(const char *path) {
+    static const struct {
+        int mode;
+        unsigned protocol;
+        const char *action;
+    } cases[] = {{0, 0, "send"},
+                 {10, 0, "batch-mail"},
+                 {12, 0, "receive-mail-many-resume"},
+                 {3, 1, "x-receive-in"},
+                 {0, 7, "k-send"}};
+    FILE *file = fopen(path, "w");
+    assert(file);
+    assert(fputs("#!/bin/sh\n"
+                 "[ \"$#\" = 5 ] && [ \"$1\" = \"$4\" ] && [ \"$2\" = 42 ] && "
+                 "[ \"$3\" = alice ] && [ \"$5\" = 1234 ] || exit 1\n",
+                 file) >= 0);
+    assert(!fclose(file));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        ZHost *h = zhost_start(path, cases[i].mode, 42, "alice", cases[i].action, 1234, now(),
+                               cases[i].protocol);
+        assert(h);
+        pid_t child;
+        do {
+            child = waitpid(h->pid, &h->status, 0);
+        } while (child < 0 && errno == EINTR);
+        assert(child == h->pid && WIFEXITED(h->status) && !WEXITSTATUS(h->status));
+        h->exited = 1;
+        zhost_stop(h);
+        assert(!zhost_pending());
+    }
+}
+
 int main(void) {
     control_chunks();
+    control_order();
+    control_limits();
     char path[] = "/tmp/liner-zhost-XXXXXX";
     int fd = mkstemp(path);
     assert(fd >= 0);
@@ -147,6 +234,8 @@ int main(void) {
         }
         assert(!zhost_pending());
     }
+    helper_arguments(path);
+    puts("PASS: helper arguments, control limits and delayed progress until wire drain");
     queued_receipt(path, "DONE OK 41 4294967296\\n", 0, 1, 0);
     queued_receipt(path, "DONE FAIL TIMEOUT\\n", 0, -1, 5);
     queued_receipt(path, "ADMIN\\n", 0, -1, 0);
