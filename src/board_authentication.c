@@ -31,8 +31,7 @@ static void initial_registration_receipt(RegistrationReceipt *receipt,
 /* UI lookup is required. The other preferences have independent defaults. */
 static int load_login_preferences(const MemberActor *actor, BoardResult *r) {
     MemberOutcome preference = member_core_ui_get(actor, r->ui_profile);
-    if (preference != MEMBER_CORE_OK) {
-        board_member_result(preference, r);
+    if (board_member_failed(preference, r)) {
         return 0;
     }
     if (member_core_language_get(actor, r->display_language) != MEMBER_CORE_OK) {

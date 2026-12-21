@@ -257,8 +257,7 @@ static void execute_mail_notification(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberMailNotify notification;
     MemberOutcome result = member_core_mail_notify(&actor, actions[q->number], &notification);
-    if (result != MEMBER_CORE_OK) {
-        board_member_result(result, r);
+    if (board_member_failed(result, r)) {
         r->mail_action = 0;
         return;
     }

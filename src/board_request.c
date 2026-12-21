@@ -178,8 +178,10 @@ void board_publish_mail_notify(BoardResult *r, MemberMailNotify notification) {
     r->mail_notify_revision = notification.revision;
 }
 
-void board_member_result(MemberOutcome result, BoardResult *r) {
+int board_member_failed(MemberOutcome result, BoardResult *r) {
     switch (result) {
+    case MEMBER_CORE_OK:
+        return 0;
     case MEMBER_CORE_REVOKED:
         board_fail_revoked(r);
         break;
@@ -241,6 +243,7 @@ void board_member_result(MemberOutcome result, BoardResult *r) {
         board_fail(r, "ERR member storage unavailable\r\n");
         break;
     }
+    return 1;
 }
 
 /* Explicit ranges are already timestamps. Only legacy requests supply a date to parse. */

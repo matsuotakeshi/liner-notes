@@ -86,8 +86,7 @@ void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
     MemberOutcome member = q->action == NET_MOVE
                                ? member_core_sequencer_set(&own, MEMBER_CHECK_NET_COCK, q->until)
                                : member_core_check_begin(&own, MEMBER_CHECK_NET_COCK, "", &window);
-    if (member != MEMBER_CORE_OK) {
-        board_member_result(member, r);
+    if (board_member_failed(member, r)) {
         return;
     }
     if (q->action == NET_MOVE) {
@@ -95,9 +94,7 @@ void board_net_cock_execute(const BoardRequest *q, BoardResult *r) {
     }
     if (q->action == NET_SCAN_COMMIT) {
         member = member_core_check_commit(&own, MEMBER_CHECK_NET_COCK, "", q->until);
-        if (member != MEMBER_CORE_OK) {
-            board_member_result(member, r);
-        }
+        board_member_failed(member, r);
         return;
     }
     if (q->action == NET_SCAN_WINDOW) {

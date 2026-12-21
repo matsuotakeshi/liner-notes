@@ -38,10 +38,14 @@ MemberOutcome member_core_sequencer_set(const MemberActor *actor, MemberCheckKin
                : MEMBER_CORE_SETTINGS_STORAGE;
 }
 
-void board_member_result(MemberOutcome outcome, BoardResult *r) {
+int board_member_failed(MemberOutcome outcome, BoardResult *r) {
+    if (outcome == MEMBER_CORE_OK) {
+        return 0;
+    }
     assert(outcome == MEMBER_CORE_REVOKED);
     r->revoked = 1;
     r->feedback.failed = 1;
+    return 1;
 }
 
 void board_post_result(ArticleOutcome outcome, BoardResult *r) {

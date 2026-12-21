@@ -165,9 +165,7 @@ static void configure_sequence(const BoardRequest *q, BoardResult *r) {
     } else {
         outcome = member_core_check_commit(&member, MEMBER_CHECK_WANI, "", q->until);
     }
-    if (outcome != MEMBER_CORE_OK) {
-        board_member_result(outcome, r);
-    }
+    board_member_failed(outcome, r);
 }
 
 void board_wani_execute(const BoardRequest *q, BoardResult *r) {

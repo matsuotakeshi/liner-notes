@@ -82,11 +82,15 @@ static void target_rejections(void) {
 static void rejected_member(void) {
     memset(&result, 0, sizeof(result));
     result.feedback.charset_reply = 1;
-    board_member_result(MEMBER_CORE_REVOKED, &result);
+    strcpy(result.text, "unchanged");
+    assert(!board_member_failed(MEMBER_CORE_OK, &result));
+    assert(!result.feedback.failed && !result.revoked && result.feedback.charset_reply);
+    assert(!strcmp(result.text, "unchanged"));
+    assert(board_member_failed(MEMBER_CORE_REVOKED, &result));
     assert(result.revoked && result.feedback.failed && result.feedback.charset_reply);
     assert(!strcmp(result.text, "ERR session revoked\r\n"));
     memset(&result, 0, sizeof(result));
-    board_member_result(MEMBER_CORE_LOGIN_REQUIRED, &result);
+    assert(board_member_failed(MEMBER_CORE_LOGIN_REQUIRED, &result));
     assert(!result.revoked && result.feedback.failed);
     assert(!strcmp(result.text, "ERR login required\r\n"));
     memset(&result, 0, sizeof(result));

@@ -57,8 +57,7 @@ static void begin_note_check(const BoardRequest *q, BoardResult *r, const Articl
     MemberCheckWindow window;
     MemberCheckKind kind = q->action == 'C' ? MEMBER_CHECK_MMM : MEMBER_CHECK_ARTICLES;
     MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
+    if (board_member_failed(status, r)) {
         return;
     }
     r->since = window.since;
@@ -73,8 +72,7 @@ static void save_note_checkpoint(const BoardRequest *q, BoardResult *r) {
     MemberOutcome status = q->action == 'T'
                                ? member_core_mmm_set(&member, q->until)
                                : member_core_check_commit(&member, MEMBER_CHECK_MMM, "", q->until);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
+    if (board_member_failed(status, r)) {
         return;
     }
     r->feedback.checkpoint_saved = 1;
@@ -196,8 +194,7 @@ static void load_setting(const BoardRequest *q, MemberCheckKind kind, BoardResul
     MemberActor member = {q->user, q->user_epoch};
     MemberCheckWindow window;
     MemberOutcome status = member_core_check_begin(&member, kind, "", &window);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
+    if (board_member_failed(status, r)) {
         return;
     }
     setting_value(r, kind, window.since);
@@ -208,8 +205,7 @@ static void save_setting(const BoardRequest *q, MemberCheckKind kind, uint64_t v
                          BoardResult *r) {
     MemberActor member = {q->user, q->user_epoch};
     MemberOutcome status = member_core_sequencer_set(&member, kind, value);
-    if (status != MEMBER_CORE_OK) {
-        board_member_result(status, r);
+    if (board_member_failed(status, r)) {
         return;
     }
     setting_value(r, kind, value);
@@ -218,7 +214,7 @@ static void save_setting(const BoardRequest *q, MemberCheckKind kind, uint64_t v
 static void save_menu_flags(const BoardRequest *q, MemberCheckKind kind, uint32_t mask,
                             BoardResult *r) {
     if (q->number > mask) {
-        board_member_result(MEMBER_CORE_INVALID, r);
+        board_member_failed(MEMBER_CORE_INVALID, r);
         return;
     }
     save_setting(q, kind, q->number, r);
@@ -258,12 +254,12 @@ void board_wwiv_execute(const BoardRequest *q, BoardResult *r) {
         if (date_filter(q->title, &value)) {
             save_setting(q, MEMBER_CHECK_WWIV_FILES, value, r);
         } else {
-            board_member_result(MEMBER_CORE_INVALID, r);
+            board_member_failed(MEMBER_CORE_INVALID, r);
         }
         break;
     }
     default:
-        board_member_result(MEMBER_CORE_INVALID, r);
+        board_member_failed(MEMBER_CORE_INVALID, r);
         break;
     }
     r->service_action = q->action;
@@ -296,7 +292,7 @@ void board_erika_execute(const BoardRequest *q, BoardResult *r) {
         save_menu_flags(q, MEMBER_CHECK_ERIKA_MODE, ERIKA_MODE_MASK, r);
         break;
     default:
-        board_member_result(MEMBER_CORE_INVALID, r);
+        board_member_failed(MEMBER_CORE_INVALID, r);
         break;
     }
 }

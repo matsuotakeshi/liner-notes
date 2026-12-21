@@ -40,7 +40,9 @@ void board_fail(BoardResult *result, const char *message);
 void board_fail_revoked(BoardResult *result);
 /** Map rejected operations, including revocations, to legacy replies. */
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
-void board_member_result(MemberOutcome outcome, BoardResult *result);
+/** Return zero without touching the result on success. On failure, set the
+ * standard member error and return one. Callers handle operation-specific overrides. */
+int board_member_failed(MemberOutcome outcome, BoardResult *result);
 /** Publish only a confirmed setting. Draft revisions and unread counts are independent. */
 void board_publish_mail_notify(BoardResult *result, MemberMailNotify notification);
 

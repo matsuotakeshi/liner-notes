@@ -16,7 +16,7 @@ static void kick_chat_member(const MemberActor *actor, const char *login, BoardR
         if (result == MEMBER_CORE_NOT_FOUND) {
             board_fail(r, "ERR member not found\r\n");
         } else {
-            board_member_result(result, r);
+            board_member_failed(result, r);
         }
         return;
     }
@@ -107,6 +107,6 @@ void board_chat_execute(const BoardRequest *q, BoardResult *r) {
         /* The legacy chat loop consumes E without treating it as a failed job. */
         r->chat_action = 'E';
     } else {
-        board_member_result(result, r);
+        board_member_failed(result, r);
     }
 }

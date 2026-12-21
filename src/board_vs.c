@@ -183,8 +183,7 @@ void board_vs_execute(const BoardRequest *q, BoardResult *r) {
     MemberActor own = {q->user, q->user_epoch};
     MemberCheckWindow window;
     MemberOutcome valid = member_core_check_begin(&own, MEMBER_CHECK_VS, "", &window);
-    if (valid != MEMBER_CORE_OK) {
-        board_member_result(valid, r);
+    if (board_member_failed(valid, r)) {
         return;
     }
     if (q->action == VS_MODE_GET) {

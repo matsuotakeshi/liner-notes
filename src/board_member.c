@@ -12,21 +12,11 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Map standard member failures once. Operation-specific translations stay
- * at the call site, including errors after a successful first lookup. */
-static int member_request_failed(MemberOutcome outcome, BoardResult *r) {
-    if (outcome == MEMBER_CORE_OK) {
-        return 0;
-    }
-    board_member_result(outcome, r);
-    return 1;
-}
-
 /* An unchanged account can succeed with an empty notification. Never infer
  * its identity from the request or forward a failed mutation to the vault. */
 static int publish_member_change(MemberOutcome outcome, const MemberChange *change,
                                  BoardResult *r) {
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return 0;
     }
     r->account_user = change->user;
@@ -66,7 +56,7 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberProfile profile;
     MemberOutcome result = member_core_profile_get(&actor, target, login, &profile);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     board_reply_profile(r, &profile);
@@ -81,7 +71,7 @@ static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned f
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome result = member_core_profile_set(&actor, field, text);
     if (result != MEMBER_CORE_OK) {
-        board_member_result(
+        board_member_failed(
             result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result, r);
         return;
     }
@@ -100,7 +90,7 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
                                 q->notes_unread ? 1u : 8u,
                                 q->title};
     MemberOutcome result = member_core_profile_search(&actor, &query, &page);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     if (!q->notes_unread || !page.count) {
@@ -112,7 +102,7 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
     if (result != MEMBER_CORE_OK) {
         /* Keep the successful search page if the second lookup was rejected. */
         OPERATION_PAGE(r, PROFILES, profiles, page);
-        board_member_result(result, r);
+        board_member_failed(result, r);
         return;
     }
     board_reply_profile_match(r, &profile, page.next);
@@ -152,7 +142,7 @@ static void move_member_group(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberGroupMove change;
     MemberOutcome outcome = member_core_group_move(&actor, q->number, q->cursor, &change);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     for (uint32_t u = 1; u <= change.through; u++) {
@@ -173,7 +163,7 @@ static void edit_member_profile(const BoardRequest *q, BoardResult *r) {
         r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_MEMBER_PROFILE, q->cursor, 0};
         strcpy(r->text, "PROFILE SAVED\r\n");
     } else {
-        board_member_result(
+        board_member_failed(
             result == MEMBER_CORE_EXTRAS_STORAGE ? MEMBER_CORE_PROFILE_EDIT : result, r);
     }
 }
@@ -185,7 +175,7 @@ static void read_document(const BoardRequest *q, BoardResult *r, const MemberAct
     MemberDocument kind = edit && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
     MemberOutcome result =
         member_core_document_get(actor, kind, r->draft_body, sizeof(r->draft_body));
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     r->service_action = edit ? '8' : '9';
@@ -233,7 +223,7 @@ static void execute_profile(const BoardRequest *q, BoardResult *r) {
         result = member_core_profile_set(&actor, q->number, q->body);
         break;
     }
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     strcpy(r->text, "PROFILE SAVED\r\n");
@@ -255,7 +245,7 @@ static void list_applications(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberPage page;
     MemberOutcome outcome = member_core_applications(&actor, q->cursor, &page);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     board_reply_applications(r, &page);
@@ -301,7 +291,7 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
     case 0: {
         MemberRights rights;
         outcome = member_core_rights(&actor, target, &rights);
-        if (member_request_failed(outcome, r)) {
+        if (board_member_failed(outcome, r)) {
             return;
         }
         board_reply_rights(r, &rights);
@@ -333,7 +323,7 @@ static void report_role(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberRole role;
     MemberOutcome result = member_core_role(&actor, &role);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     r->feedback.reported_role = role;
@@ -374,7 +364,7 @@ enum {
 static void save_charset(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberOutcome outcome = member_core_charset_save(&actor, q->charset);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     r->saved_charset = q->charset;
@@ -384,7 +374,7 @@ static void save_charset(const BoardRequest *q, BoardResult *r) {
 
 static void save_theme(const MemberActor *actor, DisplayTheme theme, BoardResult *r) {
     MemberOutcome outcome = member_core_theme_save(actor, theme);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     r->saved_theme = theme;
@@ -394,7 +384,7 @@ static void save_theme(const MemberActor *actor, DisplayTheme theme, BoardResult
 static void save_language(const MemberActor *actor, const char *tag, BoardResult *r) {
     r->feedback.display_language_reply = 1;
     MemberOutcome outcome = member_core_language_save(actor, tag);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     snprintf(r->display_language, sizeof(r->display_language), "%.*s",
@@ -406,7 +396,7 @@ static void save_language(const MemberActor *actor, const char *tag, BoardResult
 static void ui_preference(const MemberActor *actor, const char *choice, BoardResult *r) {
     MemberOutcome outcome =
         choice ? member_core_ui_save(actor, choice) : member_core_ui_get(actor, r->ui_profile);
-    if (member_request_failed(outcome, r)) {
+    if (board_member_failed(outcome, r)) {
         return;
     }
     if (choice) {
@@ -460,7 +450,7 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
                                        BoardResult *r) {
     MemberPreferences preferences;
     MemberOutcome result = terminal_preferences(actor, q, &preferences);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     /* Preserve the stored snapshot if a subsequent menu lookup fails.
@@ -474,7 +464,7 @@ static void execute_member_preferences(const MemberActor *actor, const BoardRequ
     if (q->number == PREF_LOAD) {
         MemberMenuMode mode;
         result = member_core_menu_get(actor, &mode);
-        if (member_request_failed(result, r)) {
+        if (board_member_failed(result, r)) {
             return;
         }
         apply_preferences(&preferences, mode, r);
@@ -514,7 +504,7 @@ static void reset_member_password(const BoardRequest *q, BoardResult *r) {
     MemberChange change;
     if (!q->action) {
         MemberOutcome result = member_core_reset_check(&actor, q->number);
-        if (member_request_failed(result, r)) {
+        if (board_member_failed(result, r)) {
             return;
         }
         r->service_action = 'p';
@@ -546,7 +536,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
     if (q->op == 't') {
         MemberSummary member;
         result = member_core_get(&actor, q->number, &member);
-        if (member_request_failed(result, r)) {
+        if (board_member_failed(result, r)) {
             return;
         }
         board_reply_member(r, &member);
@@ -554,7 +544,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
     }
     MemberPage page;
     result = member_core_list(&actor, q->number, &page);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     board_reply_members(r, &page);
@@ -609,7 +599,7 @@ static int settings_failed(MemberOutcome status, BoardResult *r) {
         board_fail(r, "ERR command\r\n");
         return 1;
     }
-    return member_request_failed(status, r);
+    return board_member_failed(status, r);
 }
 
 void board_member_settings(const BoardRequest *q, BoardResult *r) {
@@ -655,7 +645,7 @@ void board_member_application(const BoardRequest *q, BoardResult *r) {
     if (q->action == 'A') {
         MemberApplication application;
         MemberOutcome result = member_core_application_get(&actor, q->number, &application);
-        if (member_request_failed(result, r)) {
+        if (board_member_failed(result, r)) {
             return;
         }
         board_reply_application(r, &application);
@@ -669,7 +659,7 @@ void board_member_application(const BoardRequest *q, BoardResult *r) {
                                  : !strcmp(q->title, "SYSOPNOTE") ? APPLICATION_SYSOP_NOTE
                                                                   : (ApplicationNoteField)-1;
     MemberOutcome result = member_core_application_set(&actor, q->number, field, q->body);
-    if (member_request_failed(result, r)) {
+    if (board_member_failed(result, r)) {
         return;
     }
     r->setting_display = (SettingDisplayResult){SETTING_DISPLAY_APPLICATION, q->number, 0};
