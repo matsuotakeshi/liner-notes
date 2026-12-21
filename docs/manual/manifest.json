@@ -536,7 +536,9 @@
         "src/big_model_input.c",
         "src/big_model_input.h",
         "tests/test_big_model_input.c",
-        "tests/test_big_model_ui.py"
+        "tests/test_big_model_ui.py",
+        "src/preference_protocol.h",
+        "src/operation.h"
       ]
     },
     {
@@ -572,7 +574,10 @@
         "src/board_request.c",
         "tests/test_board_request.c",
         "tests/test_session_operations.c",
-        "tests/test_ui_selection.py"
+        "tests/test_ui_selection.py",
+        "src/preference_protocol.h",
+        "src/operation.h",
+        "tests/test_session_core.c"
       ]
     },
     {
@@ -590,7 +595,10 @@
         "src/board_request.c",
         "tests/test_board_request.c",
         "tests/test_session_operations.c",
-        "tests/test_ui_selection.py"
+        "tests/test_ui_selection.py",
+        "src/preference_protocol.h",
+        "src/operation.h",
+        "tests/test_session_core.c"
       ]
     },
     {
