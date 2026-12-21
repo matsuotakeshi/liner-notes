@@ -1166,6 +1166,21 @@ static int matches_file(const VaultEntry *entry, const char *query, VaultSearchF
            (field == VAULT_SEARCH_ALL &&
             (contains(entry->description, query) || contains(entry->category, query)));
 }
+/** Under the index lock, resolve one entry for a reader with CAP_VAULT_READ.
+ * Returns NULL for missing and inaccessible files alike. The borrowed entry
+ * must not outlive the next file cache lookup or the lock.
+ */
+static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id) {
+    if (!id || id > v->last) {
+        return NULL;
+    }
+    const FileState *file = vault_file(v, id);
+    if (!file->entry.id || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
+        return NULL;
+    }
+    return &file->entry;
+}
+
 VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, const char *query,
                                const char *category, VaultSearchField field, VaultEntry out[8],
                                size_t *count, uint32_t *next) {
@@ -1182,12 +1197,13 @@ VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, co
     uint32_t id = cursor ? cursor : 1;
     unsigned scanned = 0;
     for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        VaultEntry *e = &(*vault_file(v, id)).entry;
-        if (e->id && !(*vault_file(v, id)).hidden && board_allows(v, p, e->category, 0) &&
+        const VaultEntry *e = visible_entry(v, p, id);
+        if (e &&
             (!category ||
              (v->board_count ? under(e->category, category) : !strcmp(category, e->category))) &&
-            matches_file(e, query, field))
+            matches_file(e, query, field)) {
             out[(*count)++] = *e;
+        }
     }
     *next = id <= v->last ? id : 0;
     CLOSE(fd);
@@ -1217,10 +1233,10 @@ VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_
     uint32_t id = cursor ? cursor : 1;
     unsigned scanned = 0;
     for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        VaultEntry *e = &(*vault_file(v, id)).entry;
-        if (e->id && !(*vault_file(v, id)).hidden && board_allows(v, p, e->category, 0) &&
-            (!category || under(e->category, category)) && e->created >= since)
+        const VaultEntry *e = visible_entry(v, p, id);
+        if (e && (!category || under(e->category, category)) && e->created >= since) {
             out[(*count)++] = *e;
+        }
     }
     *next = id <= v->last ? id : 0;
     CLOSE(fd);
@@ -1313,6 +1329,23 @@ VaultResult vault_list(Vault *v, const Principal *p, uint32_t cursor, VaultEntry
                        size_t *count, uint32_t *next) {
     return vault_search(v, p, cursor, "", NULL, out, count, next);
 }
+/** Only the first visible file represents a category, even on a later page.
+ * The caller owns name so looking up another file cannot invalidate it.
+ */
+static unsigned category_size(Vault *v, const Principal *p, uint32_t id, const char *name) {
+    unsigned count = 0;
+    for (uint32_t i = 1; i <= v->last; i++) {
+        const VaultEntry *entry = visible_entry(v, p, i);
+        if (entry && !strcmp(name, entry->category)) {
+            if (i < id) {
+                return 0;
+            }
+            count++;
+        }
+    }
+    return count;
+}
+
 VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, VaultCategory out[8],
                              size_t *count, uint32_t *next) {
     *count = 0;
@@ -1328,22 +1361,16 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, Vaul
     uint32_t id = cursor ? cursor : 1;
     unsigned scanned = 0;
     for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        if (id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).hidden ||
-            !board_allows(v, p, (*vault_file(v, id)).entry.category, 0))
+        const VaultEntry *entry = visible_entry(v, p, id);
+        if (!entry) {
             continue;
-        unsigned n = 0;
-        uint32_t first = 0;
-        for (uint32_t j = 1; j <= v->last; j++)
-            if ((*vault_file(v, j)).entry.id && !(*vault_file(v, j)).hidden &&
-                board_allows(v, p, (*vault_file(v, j)).entry.category, 0) &&
-                !strcmp((*vault_file(v, id)).entry.category, (*vault_file(v, j)).entry.category)) {
-                n++;
-                if (!first)
-                    first = j;
-            }
-        if (first == id) {
-            strcpy(out[*count].name, (*vault_file(v, id)).entry.category);
-            out[(*count)++].count = n;
+        }
+        char name[VAULT_CATEGORY_BYTES + 1];
+        strcpy(name, entry->category);
+        unsigned size = category_size(v, p, id, name);
+        if (size) {
+            strcpy(out[*count].name, name);
+            out[(*count)++].count = size;
         }
     }
     *next = id <= v->last ? id : 0;
@@ -1414,21 +1441,20 @@ VaultResult vault_info(Vault *v, const Principal *p, uint32_t id, VaultEntry *ou
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    r = id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).hidden ||
-                !board_allows(v, p, (*vault_file(v, id)).entry.category, 0)
-            ? VAULT_NOT_FOUND
-            : VAULT_OK;
-    if (r == VAULT_OK) {
+    const VaultEntry *entry = visible_entry(v, p, id);
+    if (!entry) {
+        r = VAULT_NOT_FOUND;
+    } else {
         char file[4096];
         path(v, file, id);
         int blob = regular_open(file, O_RDONLY);
         struct STAT st;
-        if (blob < 0 || FSTAT(blob, &st) || st.st_size != (*vault_file(v, id)).entry.size)
+        if (blob < 0 || FSTAT(blob, &st) || st.st_size != entry->size)
             r = VAULT_STORAGE;
         if (blob >= 0)
             CLOSE(blob);
         if (r == VAULT_OK)
-            *out = (*vault_file(v, id)).entry;
+            *out = *entry;
     }
     CLOSE(fd);
     return r;
@@ -1450,12 +1476,12 @@ VaultResult vault_read_block(Vault *v, const Principal *p, uint32_t id, uint32_t
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
         return r;
-    if (id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).hidden ||
-        !board_allows(v, p, (*vault_file(v, id)).entry.category, 0)) {
+    const VaultEntry *entry = visible_entry(v, p, id);
+    if (!entry) {
         CLOSE(fd);
         return VAULT_NOT_FOUND;
     }
-    uint32_t size = (*vault_file(v, id)).entry.size;
+    uint32_t size = entry->size;
     if (offset > size) {
         CLOSE(fd);
         return VAULT_INVALID;
