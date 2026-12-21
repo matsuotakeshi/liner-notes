@@ -137,6 +137,125 @@ static size_t row_size(unsigned kind, const unsigned char *r) {
     }
     return 128;
 }
+/* Only the fixed-size event streams (kinds 4..16) share these journal fields.
+ * An offset of zero denotes an absent context or text field. */
+typedef struct {
+    unsigned actor;
+    unsigned target;
+    unsigned context;
+    unsigned stamp;
+    unsigned text;
+    unsigned limit;
+} EventRowLayout;
+
+static EventRowLayout event_row_layout(int kind) {
+    if (kind == 15) {
+        return (EventRowLayout){.actor = 16, .target = 8, .context = 12, .stamp = 20};
+    }
+    if (kind == 16) {
+        return (EventRowLayout){.actor = 12, .target = 8, .context = 348,
+                                .stamp = 340, .text = 20, .limit = 320};
+    }
+    return (EventRowLayout){.actor = 8, .target = 12, .stamp = 16,
+                            .text = 28, .limit = 3000};
+}
+
+static int decode_event_row(Store *s, sqlite3_int64 at, sqlite3_stmt *q) {
+    const EventRowLayout layout = event_row_layout(s->kind);
+    const size_t bytes = row_size((unsigned)s->kind, NULL);
+    const sqlite3_int64 offset = sqlite3_column_int64(q, 0);
+    const int n = sqlite3_column_bytes(q, 6);
+    const int event = sqlite3_column_int(q, 1);
+    const int flags = sqlite3_column_int(q, 8);
+    if (offset < 8 || (offset - 8) % (sqlite3_int64)bytes != 0 || at < offset ||
+        at - offset >= (sqlite3_int64)bytes || n < 0 || (unsigned)n > layout.limit ||
+        event < 1 || event > 255 || flags < 0 || flags > (layout.context ? 1 : 0)) {
+        return 0;
+    }
+    unsigned char *r = s->row_cache;
+    memset(r, 0, bytes);
+    r[0] = (unsigned char)event;
+    r[1] = (unsigned char)flags;
+    rput(r + 4, (uint32_t)sqlite3_column_int64(q, 2));
+    rput(r + layout.target, (uint32_t)sqlite3_column_int64(q, 4));
+    rput(r + layout.actor, (uint32_t)sqlite3_column_int64(q, 3));
+    const uint64_t stamp = (uint64_t)sqlite3_column_int64(q, 5);
+    rput(r + layout.stamp, (uint32_t)stamp);
+    rput(r + layout.stamp + 4, (uint32_t)(stamp >> 32));
+    if (layout.context) {
+        rput(r + layout.context, (uint32_t)sqlite3_column_int64(q, 9));
+    }
+    if (layout.text) {
+        rput(r + layout.text - 4, (uint32_t)n);
+        if (n) {
+            memcpy(r + layout.text, sqlite3_column_blob(q, 6), (size_t)n);
+        }
+    }
+    rput(r + bytes - 4, (uint32_t)sqlite3_column_int64(q, 7));
+    if (event_sum(r, bytes) != rget(r + bytes - 4) ||
+        (layout.text && memchr(r + layout.text, 0, (size_t)n))) {
+        return 0;
+    }
+    s->row_at = offset;
+    s->row_bytes = bytes;
+    return 1;
+}
+
+static int load_event_row(Store *s, sqlite3_int64 at) {
+    char query[350];
+    snprintf(
+        query, sizeof(query),
+        "SELECT offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,context_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
+        row_tables[s->kind]);
+    sqlite3_stmt *q = NULL;
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
+        return 0;
+    sqlite3_bind_int64(q, 1, s->id);
+    sqlite3_bind_int64(q, 2, at);
+    int ok = sqlite3_step(q) == SQLITE_ROW && decode_event_row(s, at, q);
+    sqlite3_finalize(q);
+    return ok;
+}
+
+static int insert_event_row(Store *s, sqlite3_int64 offset, const unsigned char *r, size_t n) {
+    const EventRowLayout layout = event_row_layout(s->kind);
+    const unsigned text_size = layout.text ? rget(r + layout.text - 4) : 0;
+    if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (layout.context ? 1 : 0) ||
+        r[2] || r[3] || text_size > layout.limit ||
+        memchr(r + layout.text, 0, text_size) || event_sum(r, n) != rget(r + n - 4)) {
+        return 0;
+    }
+    if (layout.text) {
+        /* Content events keep their timestamp and context after the text field. */
+        for (size_t i = layout.text + text_size; i < n - 4; i++) {
+            if (!(s->kind == 16 && i >= layout.stamp && i < layout.context + 4) && r[i]) {
+                return 0;
+            }
+        }
+    }
+    char query[240];
+    snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+             row_tables[s->kind]);
+    sqlite3_stmt *q = NULL;
+    if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
+        return 0;
+    sqlite3_bind_int64(q, 1, s->id);
+    sqlite3_bind_int64(q, 2, offset);
+    sqlite3_bind_int(q, 3, r[0]);
+    sqlite3_bind_int64(q, 4, rget(r + 4));
+    sqlite3_bind_int64(q, 5, rget(r + layout.actor));
+    sqlite3_bind_int64(q, 6, rget(r + layout.target));
+    uint64_t stamp = rget(r + layout.stamp) | ((uint64_t)rget(r + layout.stamp + 4) << 32);
+    sqlite3_bind_int64(q, 7, (sqlite3_int64)stamp);
+    sqlite3_bind_text(q, 8, (const char *)r + layout.text, (int)text_size, SQLITE_STATIC);
+    sqlite3_bind_int64(q, 9, rget(r + n - 4));
+    sqlite3_bind_int(q, 10, r[1]);
+    sqlite3_bind_int64(q, 11, layout.context ? rget(r + layout.context) : 0);
+    int ok = sqlite3_step(q) == SQLITE_DONE;
+    sqlite3_finalize(q);
+    return ok;
+}
+
 /* Reconstruction uses one bounded row cache per open stream, not all bodies. */
 static int row_load(Store *s, sqlite3_int64 at) {
     if (s->row_cache && at >= s->row_at && at - s->row_at < (sqlite3_int64)s->row_bytes)
@@ -148,61 +267,7 @@ static int row_load(Store *s, sqlite3_int64 at) {
     if (s->kind == 17)
         return vault_row_load(s, at);
     if (s->kind >= 4) {
-        char query[350];
-        snprintf(
-            query, sizeof(query),
-            "SELECT offset,event_type,sequence,actor_id,target_id,created_at,text,checksum,flags,context_id FROM %s WHERE stream=? AND offset<=? ORDER BY offset DESC LIMIT 1",
-            row_tables[s->kind]);
-        sqlite3_stmt *q = NULL;
-        if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
-            return 0;
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, at);
-        int ok = sqlite3_step(q) == SQLITE_ROW;
-        if (ok) {
-            size_t bytes = row_size((unsigned)s->kind, NULL);
-            sqlite3_int64 offset = sqlite3_column_int64(q, 0);
-            int n = sqlite3_column_bytes(q, 6), event = sqlite3_column_int(q, 1),
-                flags = sqlite3_column_int(q, 8);
-            ok = offset >= 8 && (offset - 8) % (sqlite3_int64)bytes == 0 && at >= offset &&
-                 at - offset < (sqlite3_int64)bytes && n >= 0 &&
-                 n <= (s->kind == 15   ? 0
-                       : s->kind == 16 ? 320
-                                       : 3000) &&
-                 event > 0 && event <= 255 && flags >= 0 && flags <= (s->kind >= 15 ? 1 : 0);
-            if (ok) {
-                unsigned char *r = s->row_cache;
-                memset(r, 0, bytes);
-                r[0] = (unsigned char)event;
-                r[1] = (unsigned char)flags;
-                rput(r + 4, (uint32_t)sqlite3_column_int64(q, 2));
-                rput(r + (s->kind >= 15 ? 8 : 12), (uint32_t)sqlite3_column_int64(q, 4));
-                rput(r + (s->kind == 15   ? 16
-                          : s->kind == 16 ? 12
-                                          : 8),
-                     (uint32_t)sqlite3_column_int64(q, 3));
-                unsigned stamp_at = s->kind == 15 ? 20 : s->kind == 16 ? 340 : 16;
-                uint64_t stamp = (uint64_t)sqlite3_column_int64(q, 5);
-                rput(r + stamp_at, (uint32_t)stamp);
-                rput(r + stamp_at + 4, (uint32_t)(stamp >> 32));
-                if (s->kind >= 15)
-                    rput(r + (s->kind == 15 ? 12 : 348), (uint32_t)sqlite3_column_int64(q, 9));
-                if (s->kind != 15) {
-                    rput(r + (s->kind == 16 ? 16 : 24), (uint32_t)n);
-                    if (n)
-                        memcpy(r + (s->kind == 16 ? 20 : 28), sqlite3_column_blob(q, 6), (size_t)n);
-                }
-                rput(r + bytes - 4, (uint32_t)sqlite3_column_int64(q, 7));
-                ok = event_sum(r, bytes) == rget(r + bytes - 4) &&
-                     (s->kind == 15 || !memchr(r + (s->kind == 16 ? 20 : 28), 0, (size_t)n));
-                if (ok) {
-                    s->row_at = offset;
-                    s->row_bytes = bytes;
-                }
-            }
-        }
-        sqlite3_finalize(q);
-        return ok;
+        return load_event_row(s, at);
     }
     char sqltext[512];
     snprintf(
@@ -425,39 +490,7 @@ static int row_insert(Store *s, sqlite3_int64 offset, const unsigned char *r, si
     if (n < 32 || n > ROW_MAX || (s->kind <= 3 && (n < 128 || row_size((unsigned)s->kind, r) != n)))
         return 0;
     if (s->kind >= 4) {
-        unsigned text_size = s->kind == 15 ? 0 : rget(r + (s->kind == 16 ? 16 : 24));
-        unsigned text_at = s->kind == 16 ? 20 : 28, stamp_at = s->kind == 15   ? 20
-                                                               : s->kind == 16 ? 340
-                                                                               : 16;
-        if (n != row_size((unsigned)s->kind, NULL) || !r[0] || r[1] > (s->kind >= 15 ? 1 : 0) ||
-            r[2] || r[3] || text_size > (s->kind == 16 ? 320 : 3000) ||
-            memchr(r + text_at, 0, text_size) || event_sum(r, n) != rget(r + n - 4))
-            return 0;
-        if (s->kind != 15)
-            for (size_t i = text_at + text_size; i < n - 4; i++)
-                if (!(s->kind == 16 && i >= 340 && i < 352) && r[i])
-                    return 0;
-        char query[240];
-        snprintf(query, sizeof(query), "INSERT INTO %s VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                 row_tables[s->kind]);
-        sqlite3_stmt *q = NULL;
-        if (sqlite3_prepare_v2(s->db, query, -1, &q, NULL) != SQLITE_OK)
-            return 0;
-        sqlite3_bind_int64(q, 1, s->id);
-        sqlite3_bind_int64(q, 2, offset);
-        sqlite3_bind_int(q, 3, r[0]);
-        sqlite3_bind_int64(q, 4, rget(r + 4));
-        sqlite3_bind_int64(q, 5, rget(r + (s->kind == 15 ? 16 : s->kind == 16 ? 12 : 8)));
-        sqlite3_bind_int64(q, 6, rget(r + (s->kind >= 15 ? 8 : 12)));
-        sqlite3_bind_int64(
-            q, 7, (sqlite3_int64)(rget(r + stamp_at) | ((uint64_t)rget(r + stamp_at + 4) << 32)));
-        sqlite3_bind_text(q, 8, (const char *)r + text_at, (int)text_size, SQLITE_STATIC);
-        sqlite3_bind_int64(q, 9, rget(r + n - 4));
-        sqlite3_bind_int(q, 10, r[1]);
-        sqlite3_bind_int64(q, 11, s->kind >= 15 ? rget(r + (s->kind == 15 ? 12 : 348)) : 0);
-        int ok = sqlite3_step(q) == SQLITE_DONE;
-        sqlite3_finalize(q);
-        return ok;
+        return insert_event_row(s, offset, r, n);
     }
     unsigned char attr[256], salt[16] = {0}, hash[32] = {0};
     size_t an = 0, tl = 0, bl = 0, nl = 0;
