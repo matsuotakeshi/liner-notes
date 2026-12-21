@@ -497,9 +497,9 @@ static void render_file_detail(ViewOutput *out, const VaultQueryDetail *r) {
 static void render_connections(ViewOutput *out, const OperationPage *page) {
     static const char *const modes[] = {"BBS",    "EDITOR", "CHAT", "AUTH",
                                         "BINARY", "ZMODEM", "DOOR"};
-    append(out, "\"report\":{\"kind\":\"table\",\"title\":\"CONNECTIONS\",\"columns\":["
-                "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
-                "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"],\"rows\":[");
+    table_header(out, "CONNECTIONS",
+                 "\"connection\",\"login\",\"state\",\"transport\",\"peer\",\"seconds\",\"idle\","
+                 "\"received\",\"sent\",\"queued\",\"columns\",\"rows\"");
     for (size_t i = 0; i < page->data.connections.count; i++) {
         const ConnectionSummary *r = &page->data.connections.rows[i];
         append(out, "%s[\"%lu\",", i ? "," : "", r->id);
@@ -515,7 +515,7 @@ static void render_connections(ViewOutput *out, const OperationPage *page) {
                (unsigned long long)r->rx, (unsigned long long)r->tx, r->queued, r->columns,
                r->rows);
     }
-    append(out, "],\"next\":0}");
+    end_table(out, 0);
 }
 
 static void render_preferences(ViewOutput *out, const MemberPreferences *r) {
@@ -596,6 +596,9 @@ static void render_report_page(ViewOutput *out, const OperationPage *page) {
     case OPERATION_PAGE_MAIL_FILES:
         render_mail_files(out, &page->data.mail_files);
         return;
+    case OPERATION_PAGE_CONNECTIONS:
+        render_connections(out, page);
+        return;
     case OPERATION_PAGE_USERTABLE:
         render_usertable(out, &page->data.usertable);
         return;
@@ -654,9 +657,6 @@ static void render_page(ViewOutput *out, const OperationPage *page) {
         return;
     case OPERATION_PAGE_FILE_DETAIL:
         render_file_detail(out, &page->data.file_detail);
-        return;
-    case OPERATION_PAGE_CONNECTIONS:
-        render_connections(out, page);
         return;
     case OPERATION_PAGE_PREFERENCES:
         render_preferences(out, &page->data.preferences);
