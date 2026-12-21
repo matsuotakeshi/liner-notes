@@ -171,8 +171,9 @@ static void help(Session *s, const char *topic) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MMM_HELPNAV, NULL);
         return;
     }
-    if (s->core.user && mmm_is_mash(s) && mmm_view(s)->screen == MAIN_SCREEN)
+    if (s->core.user && mmm_is_mash(s) && mmm_view(s)->screen == MAIN_SCREEN) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_MANUAL, NULL);
+    }
     if (s->core.user && (mmm_view(s)->screen == MAIN_SCREEN || mmm_view(s)->screen == NOTES_SCREEN))
         session_display_menu_or_notice(s, DISPLAY_DIALOG_SERVICE_COMMANDS, NULL);
     if (s->core.user)
@@ -235,20 +236,24 @@ void mmm_ui_boards(Session *s, uint32_t cursor) {
 
 void mmm_index_page(Session *s, uint32_t cursor) {
     OperationRequest *q = mmm_request(s, 'O');
-    if (!q)
+    if (!q) {
         return;
+    }
     q->number = cursor;
-    if (mmm_submit(s, q, JOB_INDEX))
+    if (mmm_submit(s, q, JOB_INDEX)) {
         mmm_state(s)->page_start = cursor;
+    }
 }
 
 void mmm_ui_board(Session *s, uint32_t id) {
     OperationRequest *q = mmm_request(s, 'j');
-    if (!q)
+    if (!q) {
         return;
+    }
     q->number = id;
-    if (mmm_submit(s, q, JOB_BOARD))
+    if (mmm_submit(s, q, JOB_BOARD)) {
         mmm_state(s)->board_target = id;
+    }
 }
 
 void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
@@ -291,16 +296,19 @@ void mmm_ui_read_article(Session *s, uint32_t id) {
 void mmm_continue_browse(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-    if (!q)
+    if (!q) {
         return;
+    }
     q->number = m->browse_root;
     q->cursor = cursor;
     q->descending = m->descending;
     q->notes_unread = m->unread;
-    if (m->browse >= BROWSE_FLAT_LIST)
+    if (m->browse >= BROWSE_FLAT_LIST) {
         q->action = 'F';
-    if (m->search_responses || m->search_next)
+    }
+    if (m->search_responses || m->search_next) {
         strcpy(q->title, m->search);
+    }
     mmm_submit(s, q, JOB_BROWSE);
 }
 
@@ -1060,8 +1068,9 @@ static void command(Session *s, char *text) {
     if (s->core.user && mmm_is_mash(s) &&
         (m->screen == MAIN_SCREEN || m->screen == MASH_OTHERS_SCREEN || m->screen == NOTES_SCREEN ||
          m->screen == BOARD_SCREEN) &&
-        mash_command(s, text))
+        mash_command(s, text)) {
         return;
+    }
     if (s->core.user && m->screen != MASH_OTHERS_SCREEN && mmm_service_line(s, text))
         return;
     MmmInput input = mmm_parse(text, s->core.user != 0);
