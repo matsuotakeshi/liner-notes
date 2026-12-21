@@ -166,6 +166,40 @@ static void extended_requests(const SessionCore *member, BoardRequest *q, BoardR
     }
 }
 
+/* The editor and import paths share storage but different completion actions.
+ * Import always reads the buffer, including when number is the biography slot. */
+static void profile_documents(SessionCore *s, BoardRequest *q, BoardResult *r) {
+    memset(q, 0, sizeof(*q));
+    q->op = ')';
+    q->action = 'C';
+    q->scope = 1;
+    strcpy(q->body, "buffer");
+    exchange(s, q, r, "profile-buffer-save");
+    assert(!r->feedback.failed && r->service_action == '0' && !r->service_number);
+
+    memset(q, 0, sizeof(*q));
+    q->op = ')';
+    q->action = 'I';
+    q->number = 1;
+    exchange(s, q, r, "profile-edit-bio");
+    assert(!r->feedback.failed && r->service_action == '8' && r->service_number == 1);
+    assert(!strcmp(r->draft_body, "Alpha\nBeta") && !strcmp(r->text, "DOCUMENT EDIT\r\n"));
+    q->action = 'E';
+    exchange(s, q, r, "profile-insert-buffer");
+    assert(!r->feedback.failed && r->service_action == '9' && r->service_number == 1);
+    assert(!strcmp(r->draft_body, "buffer") && !r->text[0]);
+
+    q->action = 'I';
+    q->number = 0;
+    exchange(s, q, r, "profile-edit-buffer");
+    assert(!r->feedback.failed && r->service_action == '8' && !r->service_number);
+    assert(!strcmp(r->draft_body, "buffer") && !strcmp(r->text, "DOCUMENT EDIT\r\n"));
+
+    q->action = 'C';
+    exchange(s, q, r, "profile-clear-buffer");
+    assert(!r->feedback.failed && r->service_action == '0' && r->service_number == 1);
+}
+
 /* Both Z profile paths must report the saved handle without changing the login. */
 static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t article) {
     memset(q, 0, sizeof(*q));
@@ -187,7 +221,8 @@ static void profile_requests(SessionCore *s, BoardRequest *q, BoardResult *r, ui
     q->action = 'B';
     strcpy(q->body, "Alpha\nBeta");
     exchange(s, q, r, "profile-bio-save");
-    assert(!r->feedback.failed && r->service_action == '0');
+    assert(!r->feedback.failed && r->service_action == '0' && r->service_number == 1);
+    profile_documents(s, q, r);
 
     memset(q, 0, sizeof(*q));
     q->op = 'Z';
