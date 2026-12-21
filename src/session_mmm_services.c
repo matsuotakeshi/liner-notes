@@ -343,6 +343,63 @@ void mmm_ui_profile_search(Session *s, uint32_t cursor) {
     }
 }
 
+static void save_preferences(Session *s) {
+    const MmmUi *m = mmm_view(s);
+    OperationRequest *q = mmm_request(s, BOARD_PREFERENCES);
+    if (q) {
+        const PreferenceRecord record = {.language = m->language == LANGUAGE_EN,
+                                         .pager = m->pager,
+                                         .editor = m->editor,
+                                         .columns = s->connection.columns,
+                                         .rows = s->connection.rows,
+                                         .aux = m->ui_aux};
+        q->number = BOARD_PREF_SAVE;
+        preference_encode_fields(q, &record);
+        mmm_submit(s, q, JOB_PREF);
+    }
+}
+
+static int profile_field_command(Session *s, const char *name, char *arg) {
+    MmmUi *m = mmm_state(s);
+    char *value = verb(arg);
+    for (char *p = arg; *p; p++)
+        if (*p >= 'a' && *p <= 'z')
+            *p = (char)(*p - 'a' + 'A');
+    int field = profile_field(arg);
+    if (field < 0 || !mmm_ui_text_valid(value, 320))
+        return 0;
+    if (!strcmp(name, "findfield")) {
+        if (!*value || strlen(value) > 80)
+            return 0;
+        m->profile_scope = (unsigned)field + 1;
+        strcpy(m->profile_filter, value);
+        mmm_ui_profile_search(s, 0);
+        return 1;
+    }
+    int visibility = -1;
+    if (!strcmp(name, "privacy")) {
+        if (!strcmp(value, "private"))
+            visibility = 0;
+        else if (!strcmp(value, "members"))
+            visibility = 1;
+        else if (!strcmp(value, "monthday"))
+            visibility = 2;
+        else
+            return 0;
+    }
+    OperationRequest *q = mmm_request(s, ')');
+    if (q) {
+        q->number = (uint32_t)field;
+        if (visibility >= 0) {
+            q->action = 'V';
+            q->cursor = (uint32_t)visibility;
+        } else
+            strcpy(q->body, value);
+        mmm_submit(s, q, JOB_PROFILE);
+    }
+    return 1;
+}
+
 int mmm_ui_term_command(Session *s, char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     if (!strcmp(name, "lang")) {
@@ -355,7 +412,8 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         }
         session_display_menu_or_notice(s, DISPLAY_LANGUAGE_CHANGED, NULL);
     } else if (!strcmp(name, "size")) {
-        uint32_t cols, rows;
+        uint32_t cols;
+        uint32_t rows;
         char *height = verb(arg);
         if (!mmm_number(arg, &cols) || !mmm_number(height, &rows) || cols < 20 || cols > 240 ||
             rows < 5 || rows > 100)
@@ -364,18 +422,7 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     } else if (!strcmp(name, "load"))
         mmm_simple_operation(s, BOARD_PREFERENCES, 0, BOARD_PREF_LOAD, JOB_PREF);
     else if (!strcmp(name, "save")) {
-        OperationRequest *q = mmm_request(s, BOARD_PREFERENCES);
-        if (q) {
-            const PreferenceRecord record = {.language = m->language == LANGUAGE_EN,
-                                             .pager = m->pager,
-                                             .editor = m->editor,
-                                             .columns = s->connection.columns,
-                                             .rows = s->connection.rows,
-                                             .aux = m->ui_aux};
-            q->number = BOARD_PREF_SAVE;
-            preference_encode_fields(q, &record);
-            mmm_submit(s, q, JOB_PREF);
-        }
+        save_preferences(s);
     } else if (!strcmp(name, "profile"))
         mmm_profile(s, arg);
     else if (!strcmp(name, "more") && !*arg && m->profile_next)
@@ -393,42 +440,7 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
         m->profile_filter[0] = 0;
         mmm_ui_profile_search(s, 0);
     } else if (!strcmp(name, "set") || !strcmp(name, "privacy") || !strcmp(name, "findfield")) {
-        char *value = verb(arg);
-        for (char *p = arg; *p; p++)
-            if (*p >= 'a' && *p <= 'z')
-                *p = (char)(*p - 'a' + 'A');
-        int field = profile_field(arg);
-        if (field < 0 || !mmm_ui_text_valid(value, 320))
-            return 0;
-        if (!strcmp(name, "findfield")) {
-            if (!*value || strlen(value) > 80)
-                return 0;
-            m->profile_scope = (unsigned)field + 1;
-            strcpy(m->profile_filter, value);
-            mmm_ui_profile_search(s, 0);
-            return 1;
-        }
-        int visibility = -1;
-        if (!strcmp(name, "privacy")) {
-            if (!strcmp(value, "private"))
-                visibility = 0;
-            else if (!strcmp(value, "members"))
-                visibility = 1;
-            else if (!strcmp(value, "monthday"))
-                visibility = 2;
-            else
-                return 0;
-        }
-        OperationRequest *q = mmm_request(s, ')');
-        if (q) {
-            q->number = (uint32_t)field;
-            if (visibility >= 0) {
-                q->action = 'V';
-                q->cursor = (uint32_t)visibility;
-            } else
-                strcpy(q->body, value);
-            mmm_submit(s, q, JOB_PROFILE);
-        }
+        return profile_field_command(s, name, arg);
     } else
         return 0;
     return 1;
@@ -548,6 +560,19 @@ void mmm_off(Session *s, int skip) {
     }
 }
 
+/* Do not split a UTF-8 character across render calls. Even a malformed
+ * run of continuation bytes must consume part of the report. */
+static size_t report_chunk(const char *text, size_t remaining, size_t limit) {
+    if (remaining <= limit) {
+        return remaining;
+    }
+    size_t boundary = limit;
+    while (boundary && ((unsigned char)text[boundary] & 0xc0) == 0x80) {
+        boundary--;
+    }
+    return boundary ? boundary : limit;
+}
+
 void mmm_manage_result(Session *s, const char *text) {
     /* Core supplies authorized report records, including multiline article text. */
     size_t budget = BOARD_REPLY + DISPLAY_OUTPUT_MAX;
@@ -556,15 +581,9 @@ void mmm_manage_result(Session *s, const char *text) {
         size_t ending =
             text[remaining] == '\r' && text[remaining + 1] == '\n' ? 2 : (text[remaining] != 0);
         do {
-            char piece[4097], out[DISPLAY_OUTPUT_MAX];
-            size_t n = remaining < sizeof(piece) ? remaining : sizeof(piece) - 1;
-            if (n < remaining) {
-                size_t boundary = n;
-                while (boundary && ((unsigned char)text[boundary] & 0xc0) == 0x80)
-                    boundary--;
-                if (boundary)
-                    n = boundary;
-            }
+            char piece[4097];
+            char out[DISPLAY_OUTPUT_MAX];
+            size_t n = report_chunk(text, remaining, sizeof(piece) - 1);
             memcpy(piece, text, n);
             piece[n] = '\0';
             text += n;
