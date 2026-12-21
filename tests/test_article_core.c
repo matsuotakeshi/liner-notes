@@ -756,6 +756,46 @@ static ArticleActor page_reset(uint32_t count) {
     }
     return actor;
 }
+static void direct_board_tests(void) {
+    ArticleActor actor = page_reset(2);
+    uint32_t board = 99;
+    page_items[2].root = 1;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, NULL), ARTICLE_INVALID_READ);
+    denied(article_direct_board(&actor, 2, (ArticleDirectScope)99, 2, 1, &board),
+           ARTICLE_INVALID_READ);
+    assert(!board);
+    denied(article_direct_board(&actor, 0, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 0, 0, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 3, 1, &board), ARTICLE_NOT_FOUND);
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 2, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    assert(article_direct_board(NULL, 2, ARTICLE_DIRECT_ANY, 3, 2, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+    locked = 1;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 2, 1, &board), ARTICLE_NOT_FOUND);
+    assert(!board);
+    grants[2] = grant_revision;
+    page_hidden[2] = 1;
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_BOARD, 2, 2, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+    assert(article_direct_board(&actor, 2, ARTICLE_DIRECT_THREAD, 2, 1, &board) == ARTICLE_OK);
+    assert(board == 2 && !context);
+
+    /* Routing cannot substitute for authorization on the subsequent body read. */
+    ArticleView view;
+    char body[64];
+    grant_revision++;
+    assert(article_read(&actor, 2, 0, &view, body, sizeof(body)) == ARTICLE_NOT_FOUND);
+    cleared(&view, body, sizeof(body));
+    assert(board == 2);
+    actor.epoch--;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_NOT_FOUND);
+    grants[2] = grant_revision;
+    denied(article_direct_board(&actor, 2, ARTICLE_DIRECT_ANY, 0, 0, &board), ARTICLE_REVOKED);
+    assert(!board && !body_reads && !seen_calls && !mark_calls);
+    puts("PASS: direct read scope, guest access, destination clearing and grant recheck");
+}
+
 static void profile_author_tests(void) {
     ArticleActor actor = page_reset(2);
     ArticleProfileAuthor author;
@@ -3162,6 +3202,7 @@ static void audit_filter_order_tests(void) {
 }
 
 int main(void) {
+    direct_board_tests();
     profile_author_tests();
     thread_access_tests();
     sparse_thread_tests();

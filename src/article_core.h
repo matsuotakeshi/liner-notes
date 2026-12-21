@@ -191,6 +191,26 @@ ArticleOutcome article_retitle(const ArticleActor *actor, uint32_t board, uint32
 ArticleOutcome article_hide(const ArticleActor *actor, uint32_t board, uint32_t id);
 /** Recheck management and read access before reversing a hide. */
 ArticleOutcome article_restore(const ArticleActor *actor, uint32_t board, uint32_t id);
+/** Direct reads may be restricted to a board or to one thread on that board. */
+typedef enum { ARTICLE_DIRECT_ANY, ARTICLE_DIRECT_BOARD, ARTICLE_DIRECT_THREAD } ArticleDirectScope;
+
+/**
+ * @brief Locate a direct read without fetching the body or updating read state.
+ * @param actor Borrowed session identity and board grants, NULL for a guest.
+ * @param id Global article number.
+ * @param scope Restriction to apply before returning the actual board.
+ * @param board Required board for board and thread restrictions.
+ * @param root Required root article for thread restrictions only.
+ * @param destination Separate caller-owned board number, zero on failure.
+ * @return ARTICLE_OK for a readable destination, ARTICLE_NOT_FOUND on scope
+ * mismatch, missing or inaccessible article, or a request/identity error.
+ * @note No permission to read the body is granted. article_read rechecks access
+ * and is responsible for withdrawn and concealed placeholders.
+ */
+ArticleOutcome article_direct_board(const ArticleActor *actor, uint32_t id,
+                                    ArticleDirectScope scope, uint32_t board, uint32_t root,
+                                    uint32_t *destination);
+
 /** Owned author login for profile lookup, never a grant to view profile fields. */
 typedef struct {
     char login[33];

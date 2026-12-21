@@ -33,6 +33,40 @@ ArticleOutcome article_identity_status(const ArticleActor *actor) {
     return ARTICLE_OK;
 }
 
+/* Lookup by global number conceals unreadable boards before returning any
+ * metadata. The borrowed grants apply only to the catalog check. */
+static int target_board_readable(const ArticleActor *actor, uint32_t board) {
+    policy_context(actor ? actor->board_grants : NULL);
+    int readable = catalog_read(board, actor ? actor->user : 0);
+    policy_context(NULL);
+    return readable;
+}
+
+ArticleOutcome article_direct_board(const ArticleActor *actor, uint32_t id,
+                                    ArticleDirectScope scope, uint32_t board, uint32_t root,
+                                    uint32_t *destination) {
+    if (!destination) {
+        return ARTICLE_INVALID_READ;
+    }
+    *destination = 0;
+    if (scope != ARTICLE_DIRECT_ANY && scope != ARTICLE_DIRECT_BOARD &&
+        scope != ARTICLE_DIRECT_THREAD) {
+        return ARTICLE_INVALID_READ;
+    }
+    ArticleMetadata item;
+    if (!article_repository_find(id, &item) ||
+        (scope != ARTICLE_DIRECT_ANY && item.board != board) ||
+        (scope == ARTICLE_DIRECT_THREAD && item.root != root) ||
+        !target_board_readable(actor, item.board)) {
+        return ARTICLE_NOT_FOUND;
+    }
+    ArticleOutcome result = article_check_actor(actor, ARTICLE_ALLOW_GUEST);
+    if (result == ARTICLE_OK) {
+        *destination = item.board;
+    }
+    return result;
+}
+
 ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
                                       ArticleProfileAuthor *out) {
     if (!out) {
@@ -45,11 +79,8 @@ ArticleOutcome article_profile_author(const ArticleActor *actor, uint32_t id,
 
     /* Z17 masks unavailable targets before profile lookup, even for moderators. */
     ArticleMetadata article;
-    policy_context(actor->board_grants);
-    int visible = id && id <= article_repository_count() && !article_repository_unavailable(id) &&
-                  article_repository_find(id, &article) && catalog_read(article.board, actor->user);
-    policy_context(NULL);
-    if (!visible) {
+    if (!id || id > article_repository_count() || article_repository_unavailable(id) ||
+        !article_repository_find(id, &article) || !target_board_readable(actor, article.board)) {
         return ARTICLE_NOT_FOUND;
     }
     ArticleOutcome status = article_check_actor(actor, ARTICLE_MEMBER_ONLY);

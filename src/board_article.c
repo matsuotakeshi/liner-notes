@@ -265,13 +265,18 @@ static void scan_article(const BoardRequest *q, BoardResult *r) {
 }
 
 static void read_direct_article(const BoardRequest *q, BoardResult *r) {
-    ArticleMetadata item;
-    if (!article_repository_find(q->number, &item) || (q->scope && item.board != q->board) ||
-        (q->scope == 2 && item.root != q->cursor) || !catalog_read(item.board, q->user)) {
-        board_fail(r, "ERR no article\r\n");
+    ArticleActor actor = article_actor(q);
+    ArticleDirectScope scope = q->scope == 2 ? ARTICLE_DIRECT_THREAD
+                               : q->scope    ? ARTICLE_DIRECT_BOARD
+                                             : ARTICLE_DIRECT_ANY;
+    uint32_t board;
+    ArticleOutcome status =
+        article_direct_board(&actor, q->number, scope, q->board, q->cursor, &board);
+    if (status != ARTICLE_OK) {
+        board_article_failure(r, BOARD_TARGET_READ, status);
         return;
     }
-    display_direct_article(q, r, item.board, q->number);
+    display_direct_article(q, r, board, q->number);
 }
 
 static void show_board_info(const BoardRequest *q, BoardResult *r) {
