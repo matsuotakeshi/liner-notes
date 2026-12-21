@@ -71,6 +71,15 @@ int main(void) {
     rejected_transfers(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
+    /* The runtime routes metadata, mail and administration separately. */
+    assert(!transfer_line_command("ADMIN"));
+    assert(!transfer_line_command("MFILEGET 7 0"));
+    assert(!transfer_line_command("FILE 7"));
+    assert(!transfer_line_command("FILEFETCHB"));
+    assert(!transfer_line_command("FILEDONE\t7"));
+    assert(transfer_line_command("FILEFETCHBLOCK 7 0"));
+    assert(transfer_line_command("FILEOPEN 7"));
+    assert(transfer_line_command("FILEDONE 7"));
     transfer_line_execute(
         backend, &p,
         "FILESTART 2 0000000000000000000000000000000000000000000000000000000000000000 eA== -", out,
