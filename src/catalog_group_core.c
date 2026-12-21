@@ -2,7 +2,7 @@
 #include "catalog_group_repository.h"
 #include "members.h"
 #include "app_limits.h"
-#include "moderation.h"
+#include "group_epoch_internal.h"
 #include <string.h>
 static CatalogGroupOutcome authorize(const CatalogActor *actor) {
     switch (catalog_core_admin(actor)) {
@@ -57,11 +57,6 @@ CatalogGroupOutcome catalog_group_move(const CatalogActor *actor, uint32_t board
         return GROUP_CORE_MEMBER_STORAGE;
     if (!catalog_group_repository_move(actor->user, board, from, to))
         return GROUP_CORE_SETTINGS_STORAGE;
-    /* Preserve BOARDGROUP's inclusive slot invalidation, including vacant IDs.
-     * Unlike GROUPMOVE's named-account loop this intentionally visits all slots. */
-    for (uint32_t user = 1; user <= total; user++)
-        moderation_credentials_changed(user);
-    out->through = total;
-    out->actor_epoch = moderation_epoch(actor->user);
+    *out = group_epoch_advance(GROUP_EPOCH_ALL, total, actor->user);
     return GROUP_CORE_OK;
 }

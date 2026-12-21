@@ -122,8 +122,7 @@ static void move_member_group(const BoardRequest *q, BoardResult *r) {
     if (board_member_failed(outcome, r)) {
         return;
     }
-    board_vault_publish_group_move(r, BOARD_GROUP_NAMED_ACCOUNTS, change.through,
-                                   change.actor_epoch);
+    board_vault_publish_group_move(r, change);
     strcpy(r->text, "GROUP MOVED\r\n");
 }
 

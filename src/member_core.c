@@ -1,5 +1,6 @@
 #include "member_core.h"
 #include "member_core_internal.h"
+#include "group_epoch_internal.h"
 #include "members.h"
 #include "moderation.h"
 #include "extras.h"
@@ -399,13 +400,7 @@ MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, un
     if (saved != 1) {
         return saved < 0 ? MEMBER_CORE_STORAGE : MEMBER_CORE_RIGHTS_INVALID;
     }
-    for (uint32_t user = 1; user <= total; user++) {
-        if (members_name(user)) {
-            moderation_credentials_changed(user);
-        }
-    }
-    out->through = total;
-    out->actor_epoch = moderation_epoch(actor->user);
+    *out = group_epoch_advance(GROUP_EPOCH_NAMED, total, actor->user);
     return MEMBER_CORE_OK;
 }
 

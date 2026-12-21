@@ -39,6 +39,7 @@ PRIVATE_HEADERS = {
     'board_store.h',
     'storage_health.h',
     'member_display_name.h',
+    'group_epoch_internal.h',
     'board_access.h',
     'board_moves.h',
     'board_management.h',
@@ -419,6 +420,20 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:member_core_\w+|members_\w+|profile_visible|profile_value) \('
         )
 
+    def test_group_publication_uses_the_committed_range(self):
+        if not (SRC / 'group_epoch.c').exists():  # The baseline predates the split.
+            return
+        for name in ('board_member.c', 'board_management.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('board_vault_publish_group_move ( r , change )', body, name)
+            self.assertNotRegex(body, r'\bGROUP_EPOCH_(?:ALL|NAMED)\b', name)
+        for name in ('member_core.c', 'catalog_group_core.c'):
+            body = tokens((SRC / name).read_text(encoding='utf-8'))
+            self.assertIn('group_epoch_advance (', body, name)
+        vault = tokens((SRC / 'board_vault.c').read_text(encoding='utf-8'))
+        self.assertIn('group_epoch_next (', vault)
+        self.assertNotIn('members_name (', vault)
+
     def test_preference_mapping_is_shared(self):
         if not (SRC / 'preference_protocol.h').exists():  # The baseline predates the split.
             return
@@ -525,6 +540,7 @@ class SessionBoundaries(unittest.TestCase):
             'board_dispatch.c',
             'storage_health.c',
             'member_display_name.c',
+            'group_epoch.c',
             'board_record.c',
             'board_thread.c',
             'board_journal.c',

@@ -2244,6 +2244,7 @@ static void group_move_success(void) {
         assert(member_core_group_move(&actor, from, to, &out) == MEMBER_CORE_OK);
         assert(out.through == 14 && out.actor_epoch == 10 && move_writes == 1 &&
                changed_actor == 1);
+        assert(out.scope == GROUP_EPOCH_NAMED);
         assert(credential_changes == 12 && !delegation_checks && !group_checks);
         for (unsigned user = 1; user < 15; user++) {
             assert(!members_in_group(user, from) && members_in_group(user, other));

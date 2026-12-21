@@ -45,6 +45,11 @@ int catalog_group_repository_move(uint32_t actor, uint32_t b, unsigned from, uns
 uint32_t members_count(void) {
     return total;
 }
+const char *members_name(uint32_t user) {
+    (void)user;
+    assert(0 && "BOARDGROUP must not filter vacant slots");
+    return NULL;
+}
 void moderation_credentials_changed(uint32_t user) {
     assert(committed && user == last_slot + 1 && user <= total && user < 8);
     last_slot = user;
@@ -100,7 +105,7 @@ int main(void) {
     assert(catalog_group_move(&actor, 2, 10, 11, &out) == GROUP_CORE_OK);
     assert(saved_from == 10 && saved_to == 11 && writes_move == 1 && changes == 5 &&
            last_slot == 5);
-    assert(out.through == 5 && out.actor_epoch == 9);
+    assert(out.through == 5 && out.actor_epoch == 9 && out.scope == GROUP_EPOCH_ALL);
     for (unsigned i = 1; i <= total; i++)
         assert(epochs[i] == 9);
     puts(

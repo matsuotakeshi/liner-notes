@@ -1,7 +1,7 @@
 TERMINAL_SOURCES=src/terminal.c src/terminal_charset.c
 TERMINAL_HEADERS=src/terminal.h src/terminal_charset.h src/terminal_encoding.h
 ICONV_LIBS?=
-BOARD_WORKER_SOURCES= src/board.c src/board_feature_store.c src/board_request.c src/board_mail.c src/board_mail_pages.c src/board_article.c src/board_article_pages.c src/board_traversal.c src/board_vs.c src/board_wani.c src/board_net_cock.c src/board_subscriptions.c src/board_member.c src/board_member_pages.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/storage_health.c src/member_display_name.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
+BOARD_WORKER_SOURCES= src/board.c src/board_feature_store.c src/board_request.c src/board_mail.c src/board_mail_pages.c src/board_article.c src/board_article_pages.c src/board_traversal.c src/board_vs.c src/board_wani.c src/board_net_cock.c src/board_subscriptions.c src/board_member.c src/board_member_pages.c src/board_authentication.c src/board_chat.c src/board_vault.c src/board_conference.c src/board_worker.c src/board_completion.c src/board_dispatch.c src/storage_health.c src/member_display_name.c src/group_epoch.c src/board_record.c src/board_thread.c src/board_journal.c src/board_index.c src/board_store.c src/board_access.c src/board_moves.c src/board_management.c src/link_adapter.c src/board_link.c src/board_deletions.c src/catalog_group_store.c src/application_store.c src/member_settings_store.c src/mmm_notes_store.c src/board_job.c
 ARTICLE_CORE_SOURCES= src/article_core.c src/article_post_core.c src/article_board_core.c src/article_moderation_core.c src/article_page_core.c
 MEMBER_CORE_SOURCES= src/member_core.c src/member_profile_core.c src/member_settings_core.c
 SESSION_SOURCES= src/session_display.c src/session.c src/session_ui.c src/session_rtbbs.c src/session_mmm.c src/session_mmm_menu.c src/session_mmm_services.c src/session_mmm_conference.c src/session_ktbbs.c src/ktbbs_input.c src/session_big_model.c src/big_model_input.c src/session_wani_bbs.c src/wani_bbs_input.c src/session_net_cock.c src/net_cock_input.c src/session_vs.c src/vs_input.c src/session_wwiv.c src/session_wwiv_pds.c src/wwiv_input.c src/session_erika_k.c src/session_erika_k_board.c src/erika_k_input.c src/session_conference.c src/mmm_input.c src/session_auth.c src/session_board.c src/session_chat.c src/session_classic.c src/session_commands.c src/session_connector.c src/session_web_view.c src/session_web_request.c src/session_web_response.c src/session_web_update.c src/session_editor.c src/session_extended.c src/session_mail.c src/session_members.c src/session_menu.c src/session_output.c src/session_parse.c src/session_reading.c src/session_results.c src/session_services.c src/session_settings.c src/session_transfer.c src/session_vault.c
@@ -423,10 +423,13 @@ check: test-article-core
 
 # Account Core tests: no terminal, credentials or live database.
 .PHONY: test-member-core
+runtime test-adapters test-member-core test-catalog-group-core test-board-vault test-board-management: src/group_epoch.h
+runtime test-adapters test-member-core test-catalog-group-core test-board-vault: src/group_epoch_internal.h
+test-member-core test-catalog-group-core test-board-vault: src/group_epoch.c
 runtime test-adapters test-member-core: src/member_core_internal.h src/ui_profile.h src/member_fields.h src/app_limits.h
 runtime test-adapters: src/member_settings_repository.h src/member_core.h src/application_repository.h
 test-member-core: src/terminal_encoding.h src/member_settings_repository.h tests/test_member_core.c $(MEMBER_CORE_SOURCES) src/member_core.h src/application_repository.h src/profile_store.h src/catalog.h src/members.h src/moderation.h src/extras.h src/app_limits.h src/content_limits.h src/chat_preferences.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_core.c $(MEMBER_CORE_SOURCES) -o test-member-core
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_core.c $(MEMBER_CORE_SOURCES) src/group_epoch.c -o test-member-core
 	./test-member-core
 check: test-member-core
 
@@ -521,7 +524,7 @@ check: test-board-management
 
 .PHONY: test-board-vault
 test-board-vault: tests/test_board_vault.c src/board_vault.c src/board_vault.h src/board_request.h src/identity_legacy.c src/identity_legacy.h src/principal.h src/operation.h src/members.h src/moderation.h src/vault_worker.h src/vault_commands.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_vault.c src/board_vault.c src/identity_legacy.c -o test-board-vault
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_vault.c src/board_vault.c src/identity_legacy.c src/group_epoch.c -o test-board-vault
 	./test-board-vault
 check: test-board-vault
 
@@ -541,7 +544,7 @@ check: test-board-topology-core
 .PHONY: test-catalog-group-core test-catalog-group-store
 runtime test-adapters: src/catalog_group_core.h src/catalog_group_repository.h
 test-catalog-group-core: tests/test_catalog_group_core.c src/catalog_group_core.c src/catalog_group_core.h src/catalog_group_repository.h src/catalog_core.h src/catalog.h src/members.h src/moderation.h src/app_limits.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_catalog_group_core.c src/catalog_group_core.c -o test-catalog-group-core
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_catalog_group_core.c src/catalog_group_core.c src/group_epoch.c -o test-catalog-group-core
 	./test-catalog-group-core
 test-catalog-group-store: tests/board_feature_fixture.inc tests/test_catalog_group_store.c src/catalog_group_store.c src/catalog_group_repository.h src/board_feature_store.h src/catalog.h src/members.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_catalog_group_store.c src/catalog_group_store.c $(SQLITE_LIBS) -o test-catalog-group-store

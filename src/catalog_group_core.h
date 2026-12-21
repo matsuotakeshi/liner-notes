@@ -1,6 +1,7 @@
 #ifndef CATALOG_GROUP_CORE_H
 #define CATALOG_GROUP_CORE_H
 #include "catalog_core.h"
+#include "group_epoch.h"
 /* Worker-owned services. Trusted session supplies identity and epoch; never
  * trust a caller's admin/delegation flag. No terminal or transport dependency. */
 typedef enum {
@@ -23,9 +24,7 @@ CatalogGroupOutcome catalog_group_delegate(const CatalogActor *, uint32_t board,
  * Owns no returned pointers. Output clears on failure, input must not alias it.
  * After success notify vault for every slot 1..through, revoke other sessions,
  * and retain actor_epoch on the initiating session. Do not reuse this result. */
-typedef struct {
-    uint32_t through, actor_epoch;
-} CatalogGroupChange;
+typedef GroupEpochChange CatalogGroupChange;
 CatalogGroupOutcome catalog_group_move(const CatalogActor *, uint32_t board, unsigned from,
                                        unsigned to, CatalogGroupChange *out);
 #endif

@@ -102,14 +102,13 @@ CatalogGroupOutcome catalog_group_move(const CatalogActor *actor, uint32_t board
                                        unsigned to, CatalogGroupChange *change) {
     check_actor(actor, board);
     assert(request.action == 'g' && from == 8 && to == 11);
-    *change = (CatalogGroupChange){31, 18};
+    *change = (CatalogGroupChange){.through = 31, .actor_epoch = 18, .scope = GROUP_EPOCH_ALL};
     return group;
 }
 
-void board_vault_publish_group_move(BoardResult *out, BoardGroupScope scope, uint32_t through,
-                                    uint32_t epoch) {
+void board_vault_publish_group_move(BoardResult *out, GroupEpochChange change) {
     assert(group == GROUP_CORE_OK && request.action == 'g' && out == &result);
-    assert(scope == BOARD_GROUP_ALL_SLOTS && through == 31 && epoch == 18);
+    assert(change.scope == GROUP_EPOCH_ALL && change.through == 31 && change.actor_epoch == 18);
     assert(!out->board_refresh && out->setting_display.kind == SETTING_DISPLAY_NONE);
     publications++;
 }

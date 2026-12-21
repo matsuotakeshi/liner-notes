@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include "chat_preferences.h"
 #include "member_fields.h"
+#include "group_epoch.h"
 
 /** @file
  * @brief Internal, worker-owned account service. Trusted session supplies its
@@ -148,9 +149,7 @@ MemberOutcome member_core_manage_rights(const MemberActor *actor,
  * publishes vault notifications through the inclusive bound and revokes other
  * connections; actor_epoch keeps this administrator's current connection alive.
  * Worker serializes the commit and publication; this result is not reusable. */
-typedef struct {
-    uint32_t through, actor_epoch;
-} MemberGroupMove;
+typedef GroupEpochChange MemberGroupMove;
 /** Move group membership in bulk and return the inclusive publication bound. */
 MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, unsigned to,
                                      MemberGroupMove *out);

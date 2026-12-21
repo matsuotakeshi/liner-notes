@@ -347,7 +347,7 @@ static void move_group(const CatalogActor *actor, const BoardRequest *q, BoardRe
     if (group_failed(result, r)) {
         return;
     }
-    board_vault_publish_group_move(r, BOARD_GROUP_ALL_SLOTS, change.through, change.actor_epoch);
+    board_vault_publish_group_move(r, change);
     r->board_refresh = 1;
     r->setting_display =
         (SettingDisplayResult){SETTING_DISPLAY_BOARD_GROUP, q->number, q->audit_actor};

@@ -1,6 +1,7 @@
 /* Exercise the real identity adapter with a sparse member store and a recording queue. */
 #include "board_vault.h"
 #include "board_request.h"
+#include "group_epoch_internal.h"
 #include "members.h"
 #include "moderation.h"
 #include "vault_commands.h"
@@ -16,6 +17,14 @@ static int busy, submissions;
 static unsigned target_epochs;
 static uint32_t published[4];
 static unsigned publications, name_reads;
+static uint32_t advanced[4];
+static unsigned advances;
+
+void moderation_credentials_changed(uint32_t user) {
+    assert(!publications && advances < sizeof(advanced) / sizeof(advanced[0]));
+    advanced[advances++] = user;
+}
+
 static unsigned named_slots = 13; /* IDs 1, 3 and 4. */
 
 int members_broken(void) {
@@ -88,7 +97,7 @@ static void prepare(int action, uint32_t target) {
     strcpy(request.body, "supplied");
     busy = submissions = 0;
     target_epochs = 0;
-    publications = name_reads = 0;
+    publications = name_reads = advances = 0;
 }
 
 static void expect_submission(const char *body) {
@@ -158,14 +167,16 @@ void vault_worker_account(uint32_t user, uint32_t epoch) {
 
 static void group_publication(void) {
     prepare(0, 0);
-    board_vault_publish_group_move(&result, BOARD_GROUP_NAMED_ACCOUNTS, 4, 103);
+    board_vault_publish_group_move(
+        &result, (GroupEpochChange){.scope = GROUP_EPOCH_NAMED, .through = 4, .actor_epoch = 103});
     assert(name_reads == 4 && publications == 3 && target_epochs == 2);
     assert(published[0] == 1 && published[1] == 3 && published[2] == 4);
     assert(result.all_accounts_changed && result.password_changed && result.account_epoch == 103);
     assert(!result.account_user && !result.board_refresh && !result.deferred);
 
     prepare(0, 0);
-    board_vault_publish_group_move(&result, BOARD_GROUP_ALL_SLOTS, 4, 101);
+    board_vault_publish_group_move(
+        &result, (GroupEpochChange){.scope = GROUP_EPOCH_ALL, .through = 4, .actor_epoch = 101});
     assert(!name_reads && publications == 4 && target_epochs == 3);
     for (unsigned i = 0; i < publications; i++) {
         assert(published[i] == i + 1);
@@ -174,7 +185,8 @@ static void group_publication(void) {
     assert(!result.account_user && !result.board_refresh && !result.deferred);
 
     prepare(0, 0);
-    board_vault_publish_group_move(&result, BOARD_GROUP_NAMED_ACCOUNTS, 0, 17);
+    board_vault_publish_group_move(
+        &result, (GroupEpochChange){.scope = GROUP_EPOCH_NAMED, .through = 0, .actor_epoch = 17});
     assert(!name_reads && !publications && !target_epochs);
     assert(result.all_accounts_changed && result.password_changed && result.account_epoch == 17);
     puts("PASS: vault notification order for named accounts, all slots and empty ranges");
@@ -186,16 +198,22 @@ static void sparse_group_ranges(void) {
         for (uint32_t last = 0; last <= 4; last++) {
             for (int all = 0; all <= 1; all++) {
                 prepare(0, 0);
-                BoardGroupScope scope = all ? BOARD_GROUP_ALL_SLOTS : BOARD_GROUP_NAMED_ACCOUNTS;
-                board_vault_publish_group_move(&result, scope, last, 103);
+                GroupEpochScope scope = all ? GROUP_EPOCH_ALL : GROUP_EPOCH_NAMED;
+                GroupEpochChange change = group_epoch_advance(scope, last, 3);
+                assert(change.scope == scope && change.through == last &&
+                       change.actor_epoch == 103);
+                assert(!publications && name_reads == (all ? 0 : last));
+                board_vault_publish_group_move(&result, change);
                 unsigned expected = 0;
                 for (uint32_t user = 1; user <= last; user++) {
                     if (all || (mask & (1u << (user - 1)))) {
+                        assert(expected < advances && advanced[expected] == user);
                         assert(expected < publications && published[expected] == user);
                         expected++;
                     }
                 }
-                assert(publications == expected && name_reads == (all ? 0 : last));
+                assert(advances == expected && publications == expected);
+                assert(name_reads == (all ? 0 : last * 2));
                 assert(result.all_accounts_changed && result.password_changed);
                 assert(result.account_epoch == 103 && !result.board_refresh);
             }
