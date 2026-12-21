@@ -119,6 +119,53 @@ static void resume_offsets(Vault *v, const Principal *owner) {
     assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.size == 6);
 }
 
+/* The directory contains a payload without a journal row. Leave a gap larger
+ * than the cache, and keep active reservations on both sides of a cancellation. */
+static void reservation_limits(const char *root, const Principal *owner, const Principal *other) {
+    char dir[3600];
+    char path[4096];
+    snprintf(dir, sizeof(dir), "%s/quota", root);
+    assert(vault_init(dir) == VAULT_OK);
+    snprintf(path, sizeof(path), "%s/limits.conf", dir);
+    FILE *file = fopen(path, "wb");
+    assert(file && fputs("max_bytes=13\n", file) >= 0 && !fclose(file));
+    snprintf(path, sizeof(path), "%s/00000200.part", dir);
+    file = fopen(path, "wb");
+    assert(file && fputc('z', file) == 'z' && !fclose(file));
+    unsigned char hash[32];
+    sha("abc", hash);
+    Vault *v = NULL;
+    uint32_t first, middle, last, id, next;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_start(v, owner, 4, hash, "first", "", &first) == VAULT_OK && first == 201);
+    assert(vault_upload_start(v, owner, 3, hash, "second", "", &middle) == VAULT_OK);
+    assert(vault_upload_start(v, other, 5, hash, "last", "", &last) == VAULT_OK);
+    const unsigned char bytes[] = "abc";
+    assert(vault_upload_write(v, owner, first, 0, bytes, 2, &next) == VAULT_OK && next == 2);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_upload_start(v, other, 1, hash, "extra", "", &id) == VAULT_LIMIT && !id);
+    assert(vault_upload_start(v, owner, 0, hash, "third", "", &id) == VAULT_LIMIT && !id);
+    assert(vault_upload_cancel(v, owner, middle) == VAULT_OK);
+    assert(vault_upload_start(v, owner, 4, hash, "excess", "", &id) == VAULT_LIMIT && !id);
+    assert(vault_upload_start(v, owner, 3, hash, "new", "", &id) == VAULT_OK && id == last + 1);
+    assert(vault_upload_write(v, owner, id, 0, bytes, 3, &next) == VAULT_OK && next == 3);
+    VaultEntry entry;
+    assert(vault_upload_finish(v, owner, id, &entry) == VAULT_OK && entry.id == id);
+    snprintf(path, sizeof(path), "%s/snapshot.dat", dir);
+    assert(vault_compact_index(v, path) == VAULT_OK);
+    vault_close(v);
+    assert(vault_open(dir, &v) == VAULT_OK);
+    VaultUpload state;
+    assert(vault_upload_status(v, owner, first, &state) == VAULT_OK && state.received == 2);
+    assert(vault_upload_status(v, other, last, &state) == VAULT_OK && state.size == 5);
+    assert(vault_upload_start(v, owner, 1, hash, "full", "", &id) == VAULT_LIMIT && !id);
+    assert(vault_upload_cancel(v, owner, first) == VAULT_OK);
+    assert(vault_upload_start(v, owner, 4, hash, "freed", "", &id) == VAULT_OK);
+    vault_close(v);
+    puts("PASS: sparse IDs, byte reservations, restart, cancellation and index snapshot");
+}
+
 static void payload_checks(Vault *v, const Principal *owner) {
     unsigned char bytes[8193], sum[32], readback[sizeof(bytes)];
     memset(bytes, 0xa5, sizeof(bytes));
@@ -254,6 +301,7 @@ int main(int argc, char **argv) {
     payload_checks(v, &owner);
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
     vault_close(v);
+    reservation_limits(argv[1], &owner, &other);
     puts(
         "PASS: independent upload API, owner/capability checks, resume/retry, out-of-order commits, empty file, global/per-subject limits and administrative cancellation");
     return 0;
