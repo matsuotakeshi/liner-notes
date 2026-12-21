@@ -172,6 +172,12 @@ void board_article_failure(BoardResult *result, BoardArticleTarget target, Artic
     }
 }
 
+void board_publish_mail_notify(BoardResult *r, MemberMailNotify notification) {
+    r->mail_notify_user = notification.user;
+    r->mail_notify_deny = notification.deny;
+    r->mail_notify_revision = notification.revision;
+}
+
 void board_member_result(MemberOutcome result, BoardResult *r) {
     switch (result) {
     case MEMBER_CORE_REVOKED:

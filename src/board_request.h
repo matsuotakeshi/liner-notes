@@ -41,6 +41,8 @@ void board_fail_revoked(BoardResult *result);
 /** Map rejected operations, including revocations, to legacy replies. */
 void board_post_result(ArticleOutcome outcome, BoardResult *result);
 void board_member_result(MemberOutcome outcome, BoardResult *result);
+/** Publish only a confirmed setting. Draft revisions and unread counts are independent. */
+void board_publish_mail_notify(BoardResult *result, MemberMailNotify notification);
 
 /* These operations target an existing article. Posting uses a parent instead. */
 typedef enum { BOARD_TARGET_READ, BOARD_TARGET_MODERATION, BOARD_TARGET_EDIT } BoardArticleTarget;

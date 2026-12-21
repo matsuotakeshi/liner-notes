@@ -60,9 +60,8 @@ static void authenticated_session_result(const AuthenticationSession *a, Authent
     r->user_epoch = a->epoch;
     r->mail_notice = a->mail_unread;
     r->mail_draft_notice = a->mail_draft;
-    r->mail_notify_user = a->user;
-    r->mail_notify_deny = a->mail_deny;
-    r->mail_notify_revision = a->mail_revision;
+    board_publish_mail_notify(
+        r, (MemberMailNotify){.user = a->user, .revision = a->mail_revision, .deny = a->mail_deny});
     r->chat_admin = a->admin;
     r->chat_user = a->user;
     r->chat_preferences = a->chat;

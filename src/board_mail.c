@@ -247,24 +247,22 @@ static void drop_mail_attachment(const BoardRequest *q, BoardResult *r, const Ma
 }
 
 static void execute_mail_notification(const BoardRequest *q, BoardResult *r) {
-    if (q->number > 2) {
+    /* The request numbers are stable even if MemberNotifyAction changes. */
+    static const MemberNotifyAction actions[] = {MEMBER_NOTIFY_QUERY, MEMBER_NOTIFY_ON,
+                                                 MEMBER_NOTIFY_OFF};
+    if (q->number >= sizeof(actions) / sizeof(actions[0])) {
         board_mail_failure(q, MAIL_CORE_UNAVAILABLE, r);
         return;
     }
     MemberActor actor = {q->user, q->user_epoch};
     MemberMailNotify notification;
-    MemberNotifyAction action = q->number == 0   ? MEMBER_NOTIFY_QUERY
-                                : q->number == 1 ? MEMBER_NOTIFY_ON
-                                                 : MEMBER_NOTIFY_OFF;
-    MemberOutcome result = member_core_mail_notify(&actor, action, &notification);
+    MemberOutcome result = member_core_mail_notify(&actor, actions[q->number], &notification);
     if (result != MEMBER_CORE_OK) {
         board_member_result(result, r);
         r->mail_action = 0;
         return;
     }
-    r->mail_notify_user = notification.user;
-    r->mail_notify_deny = notification.deny;
-    r->mail_notify_revision = notification.revision;
+    board_publish_mail_notify(r, notification);
     snprintf(r->text, sizeof(r->text), board_mail_text(q, MSG_MAIL_NOTIFY, "MAIL NOTIFY %s\r\n"),
              r->mail_notify_deny ? "OFF" : "ON");
 }

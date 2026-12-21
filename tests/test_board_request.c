@@ -92,6 +92,23 @@ static void rejected_member(void) {
     memset(&result, 0, sizeof(result));
 }
 
+static void mail_notification(void) {
+    memset(&result, 0, sizeof(result));
+    result.mail_revision = 37;
+    result.mail_notice = 3;
+    result.mail_draft_notice = 1;
+    board_publish_mail_notify(&result,
+                              (MemberMailNotify){.user = 7, .revision = UINT32_MAX, .deny = 1});
+    assert(result.mail_notify_user == 7 && result.mail_notify_deny);
+    assert(result.mail_notify_revision == UINT32_MAX);
+    board_publish_mail_notify(&result, (MemberMailNotify){.user = 9});
+    assert(result.mail_notify_user == 9 && !result.mail_notify_deny &&
+           !result.mail_notify_revision);
+    assert(result.mail_revision == 37 && result.mail_notice == 3 && result.mail_draft_notice);
+    assert(!result.feedback.failed && !result.auth && !result.text[0]);
+    memset(&result, 0, sizeof(result));
+}
+
 static void signature_selection(void) {
     request.user = 71;
     request.user_epoch = 43;
@@ -150,6 +167,7 @@ int main(void) {
     post_rejections();
     target_rejections();
     rejected_member();
+    mail_notification();
     signature_selection();
     signature_boundary();
     puts("PASS: signature opt-in, actor, lookup failures, exact limit and one byte over");
