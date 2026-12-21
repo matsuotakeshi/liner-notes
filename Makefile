@@ -244,6 +244,7 @@ clean:
 	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-record-bytes test-record-bytes.exe
+	rm -f test-scanlist-core test-scanlist-core.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
 	rm -f test-board-management test-board-management.exe
@@ -446,6 +447,12 @@ test-mail-core: src/transfer.h src/vault.h src/principal.h src/store_limits.h te
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_mail_core.c src/mail_core.c -o test-mail-core
 	./test-mail-core
 check: test-mail-core
+
+.PHONY: test-scanlist-core
+test-scanlist-core: tests/test_scanlist_core.c tests/board_feature_fixture.inc src/mmm_notes_core.c src/mmm_notes_store.c src/mmm_notes_repository.h src/mmm_notes.h src/article_core.h src/board_feature_store.h src/identity_legacy.h src/principal.h src/catalog.h src/moderation.h src/app_limits.h src/catalog_types.h
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_scanlist_core.c src/mmm_notes_core.c src/mmm_notes_store.c $(SQLITE_LIBS) -o test-scanlist-core
+	./test-scanlist-core
+check: test-scanlist-core
 
 .PHONY: test-member-settings-store
 test-member-settings-store: src/member_settings_store.c src/mmm_notes_store.c src/board_feature_store.h src/member_core.h src/ui_profile.h tests/board_feature_fixture.inc src/terminal_encoding.h tests/test_member_settings_store.c src/member_settings_repository.h src/mmm_notes_repository.h src/mmm_notes.h

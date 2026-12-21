@@ -43,6 +43,8 @@
 
 /test-record-bytes
 /test-record-bytes.exe
+/test-scanlist-core
+/test-scanlist-core.exe
 /test-storage-relations
 /test-storage-relations.exe
 /test-storage-normalized
