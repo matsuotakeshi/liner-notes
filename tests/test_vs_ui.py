@@ -129,6 +129,14 @@ def run(binary):
             alice.cmd("Q", MAIN)
 
             bob = login(stack, server, "bob")
+            # History must not advance Bob's unread position. Mark only after display.
+            assert b"Topic posted" in alice.cmd("TOPIC -W CaseSensitiveEntry", MAIN)
+            assert b"CaseSensitiveEntry" in bob.cmd("TOPIC ALL", MAIN)
+            assert b"CaseSensitiveEntry" in bob.cmd("TOPIC", MAIN)
+            assert b"CaseSensitiveEntry" not in bob.cmd("TOPIC", MAIN)
+            assert b"CaseSensitiveEntry" in bob.cmd("TOPIC ALL", MAIN)
+            assert b"Topic deleted" in alice.cmd("TOPIC -D 1", MAIN)
+            assert b"CaseSensitiveEntry" not in bob.cmd("TOPIC ALL", MAIN)
             bob.cmd("UI mash", b"UI preference saved.")
             bob.until(b"MAIN>> ")
             bob.cmd("open -b1 #1", b"OPEN> ")

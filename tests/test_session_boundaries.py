@@ -525,6 +525,26 @@ class SessionBoundaries(unittest.TestCase):
         self.assertIn('group_epoch_next (', vault)
         self.assertNotIn('members_name (', vault)
 
+    def test_topic_requests_keep_their_ui_result_route(self):
+        shared = tokens((SRC / 'session_mmm_conference.c').read_text(encoding='utf-8'))
+        for adapter, job in (
+            ('wani_bbs', 'JOB_WANI_TOPIC'),
+            ('net_cock', 'JOB_NET_TOPIC'),
+            ('vs', 'JOB_VS_TOPIC'),
+        ):
+            body = tokens((SRC / f'session_{adapter}.c').read_text(encoding='utf-8'))
+            self.assertRegex(body, rf'\b(?:case {job} :|job == {job}\b)', adapter)
+            if 'mmm_topic_request (' not in shared:  # Pre-extraction baseline.
+                self.assertIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
+                self.assertIn(f'mmm_submit ( s , q , {job} )', body, adapter)
+                continue
+            jobs = re.findall(r'\bmmm_topic_request \( s , (\w+) ,', body)
+            self.assertEqual(set(jobs), {job}, adapter)
+            self.assertEqual(len(jobs), body.count('mmm_topic_request ('), adapter)
+            self.assertNotIn('mmm_request ( s , BOARD_CONFERENCE )', body, adapter)
+            for action in ('TOPIC_POST', 'TOPIC_DELETE', 'TOPIC_UNREAD', 'TOPIC_SEEN'):
+                self.assertIn(f'mmm_topic_request ( s , {job} , {action} ,', body, adapter)
+
     def test_preference_mapping_is_shared(self):
         if not (SRC / 'preference_protocol.h').exists():  # The baseline predates the split.
             return
