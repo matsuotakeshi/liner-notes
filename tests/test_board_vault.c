@@ -102,6 +102,13 @@ static void target_selection(void) {
     expect_submission("legacy-member:3");
     prepare(VAULT_CMD_BOARDSIGOP, 3);
     expect_submission("archive|legacy-member:3");
+    prepare(VAULT_CMD_BOARDSIGOP, 3);
+    memset(request.title, 'x', BOARD_TITLE);
+    request.title[BOARD_TITLE] = 0;
+    char expected[BOARD_TITLE + sizeof("|legacy-member:3")];
+    memset(expected, 'x', BOARD_TITLE);
+    strcpy(expected + BOARD_TITLE, "|legacy-member:3");
+    expect_submission(expected);
     prepare(VAULT_CMD_BOARDSIGOP, 0);
     expect_submission("archive|");
     assert(!target_epochs);
