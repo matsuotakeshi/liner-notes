@@ -702,12 +702,14 @@ void session_rtbbs_prompt(Session *s) {
     }
 }
 
-static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end) {
-    static const struct {
-        const char *name;
-        MessageId message;
-        DisplayScreen screen;
-    } topics[] = {
+typedef struct {
+    const char *name;
+    MessageId message;
+    DisplayScreen screen;
+} HelpTopic;
+
+static const HelpTopic *help_topic(const char *key) {
+    static const HelpTopic topics[] = {
         {"INDEX", MSG_HELP_INDEX, DISPLAY_HELP_INDEX},
         {"READ", MSG_HELP_READ, DISPLAY_HELP_READ},
         {"UNREAD", MSG_HELP_UNREAD, DISPLAY_HELP_UNREAD},
@@ -731,84 +733,108 @@ static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end
         {"ADMINCONNECTIONS", MSG_HELP_ADMINCONNECTIONS, DISPLAY_HELP_ADMIN_CONNECTIONS},
         {"ADMINSTORAGE", MSG_HELP_ADMINSTORAGE, DISPLAY_HELP_ADMIN_STORAGE},
     };
-    char key[32];
-    size_t n = strlen(topic);
-    MessageId id = MSG_HELP_UNKNOWN;
-    DisplayScreen screen = DISPLAY_RTBBS_HELP_UNKNOWN;
-    const char *legacy = NULL;
-    if (n < sizeof(key)) {
-        for (size_t i = 0; i <= n; i++)
-            key[i] = topic[i] >= 'a' && topic[i] <= 'z' ? topic[i] - 32 : topic[i];
-        if (!*key)
-            strcpy(key, "INDEX");
-        if (!strcmp(key, "TALK"))
-            strcpy(key, "CHAT");
+    static const HelpTopic unknown = {NULL, MSG_HELP_UNKNOWN, DISPLAY_RTBBS_HELP_UNKNOWN};
+    if (key) {
         for (size_t i = 0; i < sizeof(topics) / sizeof(*topics); i++) {
-            if (strcmp(key, topics[i].name))
-                continue;
-            id = topics[i].message;
-            screen = topics[i].screen;
-            break;
+            if (!strcmp(key, topics[i].name)) {
+                return &topics[i];
+            }
         }
-        if ((!strncmp(key, "ADMIN", 5) && !s->core.admin) ||
-            (id == MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) {
-            session_impl_emit(s, "ERR admin required\r\n");
-            if (raw_end && !rtbbs(s)->presentation.ui.enabled)
-                session_impl_queue_text(s, "END HELP\r\n");
-            return;
-        }
-        legacy = help_text(rtbbs(s)->presentation.ui.language, key);
     }
-    const char *text = legacy;
-    char resource[DISPLAY_OUTPUT_MAX];
-    const int paginate = page && n < sizeof(key) && rtbbs(s)->presentation.pager_enabled;
+    return &unknown;
+}
+
+/* An oversized topic still gets the unknown-topic response, without paging or file lookup. */
+static const char *help_key(const char *topic, char *key, size_t capacity) {
+    size_t n = strlen(topic);
+    if (n >= capacity) {
+        return NULL;
+    }
+    if (!n) {
+        return "INDEX";
+    }
+    for (size_t i = 0; i <= n; i++) {
+        key[i] = topic[i] >= 'a' && topic[i] <= 'z' ? topic[i] - 'a' + 'A' : topic[i];
+    }
+    return !strcmp(key, "TALK") ? "CHAT" : key;
+}
+
+static void omit_admin_link(char *index) {
+    char *entry = strstr(index, "HELP ADMIN");
+    if (!entry) {
+        return;
+    }
+    char *end = strstr(entry, "\r\n");
+    if (end) {
+        memmove(entry, end + 2, strlen(end + 2) + 1);
+    } else {
+        *entry = 0;
+    }
+}
+
+static int help_index(Session *s, const char *text, int paginate, char *out, size_t capacity) {
+    snprintf(out, capacity, "%s", text);
+    if (!s->core.admin) {
+        omit_admin_link(out);
+        if (!s->core.sigop) {
+            return 1;
+        }
+    }
+    size_t have = strlen(out);
     if (session_rtbbs_display_available(s)) {
-        if (session_display_render_help(s, screen, legacy != NULL, help_explicit(), !paginate,
-                                        resource, sizeof(resource)))
+        return session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate,
+                                      out + have, capacity - have);
+    }
+    snprintf(out + have, capacity - have, "%s",
+             ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_SIGOP_LINK));
+    return 1;
+}
+
+static void help_end(Session *s, int raw_end) {
+    if (raw_end && !rtbbs(s)->presentation.ui.enabled) {
+        session_impl_queue_text(s, "END HELP\r\n");
+    }
+}
+
+static void show_rtbbs_help(Session *s, const char *topic, int page, int raw_end) {
+    char buffer[32];
+    const char *key = help_key(topic, buffer, sizeof(buffer));
+    const HelpTopic *entry = help_topic(key);
+    if ((key && !strncmp(key, "ADMIN", 5) && !s->core.admin) ||
+        (entry->message == MSG_HELP_SIGOP && !s->core.admin && !s->core.sigop)) {
+        session_impl_emit(s, "ERR admin required\r\n");
+        help_end(s, raw_end);
+        return;
+    }
+    const Ui *ui = &rtbbs(s)->presentation.ui;
+    const char *text = key ? help_text(ui->language, key) : NULL;
+    const int paginate = page && key && rtbbs(s)->presentation.pager_enabled;
+    char resource[DISPLAY_OUTPUT_MAX];
+    if (session_rtbbs_display_available(s)) {
+        if (session_display_render_help(s, entry->screen, text != NULL, help_explicit(), !paginate,
+                                        resource, sizeof(resource))) {
             text = resource;
-        else if (!text) {
+        } else if (!text) {
             session_display_unavailable(s);
             return;
         }
-    } else if (!text)
-        text = ui_text(&rtbbs(s)->presentation.ui, id);
+    } else if (!text) {
+        text = ui_text(ui, entry->message);
+    }
     char filtered[CONTENT_DISPLAY];
-    if (id == MSG_HELP_INDEX && !s->core.admin) {
-        snprintf(filtered, sizeof(filtered), "%s", text);
-        char *entry = strstr(filtered, "HELP ADMIN");
-        if (entry) {
-            char *end = strstr(entry, "\r\n");
-            if (end)
-                memmove(entry, end + 2, strlen(end + 2) + 1);
-            else
-                *entry = 0;
+    if (entry->message == MSG_HELP_INDEX) {
+        if (!help_index(s, text, paginate, filtered, sizeof(filtered))) {
+            session_display_unavailable(s);
+            return;
         }
         text = filtered;
     }
-    if (id == MSG_HELP_INDEX && (s->core.admin || s->core.sigop)) {
-        if (text != filtered)
-            snprintf(filtered, sizeof(filtered), "%s", text);
-        size_t have = strlen(filtered);
-        if (session_rtbbs_display_available(s)) {
-            if (!session_display_render(s, DISPLAY_GUIDE_RT_SIGOP_HELP_LINK, !paginate,
-                                        filtered + have, sizeof(filtered) - have)) {
-                session_display_unavailable(s);
-                return;
-            }
-        } else
-            snprintf(filtered + have, sizeof(filtered) - have, "%s",
-                     ui_text(&rtbbs(s)->presentation.ui, MSG_HELP_SIGOP_LINK));
-        text = filtered;
-    }
-    if (rtbbs(s)->presentation.ui.enabled && paginate) {
-        snprintf(rtbbs(s)->presentation.page, sizeof(rtbbs(s)->presentation.page), "%s", text);
-        rtbbs(s)->presentation.page_offset = 0;
+    if (ui->enabled && paginate) {
         rtbbs(s)->presentation.help_page = 1;
-        session_impl_page_next(s);
+        queue_list_page(s, text);
     } else {
         session_impl_queue_text(s, text);
-        if (raw_end && !rtbbs(s)->presentation.ui.enabled)
-            session_impl_queue_text(s, "END HELP\r\n");
+        help_end(s, raw_end);
     }
 }
 
