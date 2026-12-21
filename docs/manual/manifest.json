@@ -766,7 +766,9 @@
         "src/group_epoch_internal.h",
         "src/board_vault.c",
         "tests/test_board_vault.c",
-        "tests/test_catalog_group_core.c"
+        "tests/test_catalog_group_core.c",
+        "src/moderation.h",
+        "src/moderation.c"
       ]
     },
     {
@@ -1219,7 +1221,11 @@
         "src/storage_health.c",
         "src/board_dispatch.c",
         "src/board_link.c",
-        "src/authentication_core.c"
+        "src/authentication_core.c",
+        "src/moderation.h",
+        "src/moderation.c",
+        "src/member_core.c",
+        "tests/test_member_core.c"
       ]
     }
   ]
