@@ -28,6 +28,10 @@ U / UBは方式→説明→必要なら名前・サイズを尋ねます。`UPLO
 
 転送終了後もBBSが登録を続ける場合があります。100%は書き込み量で、公開成功は最後の登録完了表示で確認します。方式・上限・中断再開は[転送](transfers.md)にまとめています。
 
+保管庫がアップロードの予約を受け付けると、まだ届いていない分も容量に含めます。例えば10 MiBの予約で4 MiBを受信済みなら、受信した4 MiBに残りの6 MiBを加えて計算します。回線を切ったりBBSを再起動したりしても、保管庫の予約が残っている間はこの容量を使います。
+
+A vault upload reservation counts toward the storage limit even before all bytes arrive. For a 10 MiB reservation with 4 MiB received, the vault counts the 4 MiB on disk plus 6 MiB still expected. An active reservation continues to count after a disconnect or restart.
+
 ## 取得完了の再確認
 
 取得履歴の記録後に保管庫の履歴整理でエラーが起きると、取得回数にはすでに反映されている場合があります。同じ取得チケットで `FILEDONE` を再送しても回数は増えません。権限と内容を再確認し、有効なチケットでは整理をやり直します。本体再起動後は、対応する履歴が残り、本人と内容を確認できた場合だけ完了を再確認できます。転送を最初からやり直すと別の取得になります。
