@@ -148,8 +148,8 @@
   "src/article_core.c": "9fe81a30bbec1411b32100d1104f2267d3d3e8754ef062c28f258ef87775f068",
   "src/article_core.h": "868282c4678ad1bbac0f497f47737bbd92da15d032aca23bc2ed9c3ae9a5988c",
   "src/article_repository.h": "2a1d706e50caa20507eb45b89619f05a8422d4479c858bb9cab6b07493c1ec88",
-  "src/member_core.c": "a8cc3c679cf03ae0da5d0203637e2ae068156f31afea4bd3a9884259063b9058",
-  "src/member_core.h": "87e1329ec29e316073059cad0e5cee77e4ede084c0a3bb50ba951ad26c6f8981",
+  "src/member_core.c": "28d190400a26168a130cc903b3265655067b4419a081e7a5e5eb983cc97d18a8",
+  "src/member_core.h": "97f9f47c6344924f36f00301cf7bfc74892d5423b4723fe0e8b7dbe13e3042d0",
   "src/member_core_internal.h": "98bf5f95a555783cfa6ad7f897002c3ae0c378793610a6b389367252fbbf4f58",
   "src/member_profile_core.c": "9dd9829dc53ce1f2da743a43221792d9de1759fbc4ec377a6dca04d05bc32c5c",
   "src/member_settings_core.c": "e58569d76a4a2310f6d0f67ca638d69cf6eb3a89c13c1b45fcac1ef1a0d79bf0",
@@ -482,7 +482,7 @@
   "src/board_article.h": "4b90e977a9b682c161536920c4e3417ac240849bec6dd1c7c778f69b7aecf998",
   "src/board_traversal.c": "b4de9198cab35525c0969b71b1cfc09b42b4d8b6986de7ab77688e3a01628bbf",
   "src/board_traversal.h": "4ec2e87403567e73f9c1f42391009eb2d57491e597f4df18dd68434b21a09c30",
-  "src/board_member.c": "3735b681574b60b5e8ad896db4318afa752d18999a55d7fe9d84922c9dd8991d",
+  "src/board_member.c": "e6aa3736f3a7a3328912a213141b9921f3048cbbf2c0b636e43feeff5675d715",
   "src/board_member.h": "d4f3a7532e36c9247ce6f56505bd21125ff3b30022744b576ad2097364fc278c",
   "src/board_authentication.c": "e22cbd3c48274248f9f7841531f21bb60164797d3f29eccce4620468da9bdec6",
   "src/board_authentication.h": "0d0fde322077d37cea514bd039d9204dc681c1c3cfa0a2f3569c75f62f80edf6",
@@ -554,5 +554,7 @@
   "src/board_mail_pages.c": "c3d2cffda9df7967e50834e8187eccccd5737ebb1cfe656b2aa82778758f5cb4",
   "src/board_mail_pages.h": "ea2edccaf4248a9ae4f31816e7daba685776f15666a40836256a20ac23d3d9e1",
   "tests/test_board_mail_pages.c": "f2eb60f89c9dc264425a4f091c12ac67d791de0ff68f666e6eac8da4fba0f3ab",
-  "tests/test_board_request.c": "bd6133b30b97ba57cf76d62ab780019548d44bb328c9177bf6c81fd10bfda76b"
+  "tests/test_board_request.c": "bd6133b30b97ba57cf76d62ab780019548d44bb328c9177bf6c81fd10bfda76b",
+  "tests/test_member_core.c": "701e61a43c8bc1f22302843c80e5816868029bf671bdac0054185cebc6b5b6c1",
+  "tests/test_rights.py": "6957e21c7846a566cf6be1306cf67fac1133e3b20a8ad78f89d1aaa7ecf40020"
 }

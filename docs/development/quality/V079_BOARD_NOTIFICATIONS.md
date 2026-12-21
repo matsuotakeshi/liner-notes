@@ -31,4 +31,7 @@
   WindowsにないPOSIX宣言は作業ツリー外で補った。
 - `tests/test_session_operations.c` の実ワーカー試験は、初期照会、OFF、重複OFF、
   範囲外の拒否、別プロセスでのログインと照会、ONへの復帰を順に確認する。
-  ローカルではコンパイルまで。実行結果は #355 の同一コミットのCIで確認する。
+  ローカルではコンパイルまで。`ede93074` のHosted CI 11件が成功。
+  [FreeBSD 15](https://github.com/matsuotakeshi/liner-notes/actions/runs/50741176894/job/156576604512)
+  と [Rocky Linux 9](https://github.com/matsuotakeshi/liner-notes/actions/runs/50741176978/job/156576564321)
+  のログで範囲外の拒否、再起動後のOFF復元とONへの切り替えを確認した。
