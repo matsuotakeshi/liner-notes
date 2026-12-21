@@ -2,6 +2,7 @@
 #include "storage_sqlite.h"
 #include "runtime_limits.h"
 #include "vault.h"
+#include "vault_filter.h"
 #include "store_limits.h"
 #include "db_index.h"
 #include <dirent.h>
@@ -354,17 +355,13 @@ static int board_allows(Vault *v, const Principal *p, const char *name, int uplo
     }
     return 1;
 }
-static int under(const char *name, const char *parent) {
-    size_t n = strlen(parent);
-    return !n || !strcmp(name, parent) || (!strncmp(name, parent, n) && name[n] == '/');
-}
 /** Delegating a SIGOP requires authority on a strict ancestor. Other board
  * management operations also accept a grant on the named board itself.
  */
 static int sigop_grant(const Vault *v, const Principal *p, const char *name, int ancestor_only) {
     for (unsigned i = 0; i < v->board_count; i++) {
         const FileBoard *board = &v->boards[i];
-        if ((!ancestor_only || strcmp(name, board->name)) && under(name, board->name) &&
+        if ((!ancestor_only || strcmp(name, board->name)) && vault_category_under(name, board->name) &&
             *board->sigop && !strcmp(board->sigop, p->subject)) {
             return 1;
         }
@@ -1140,58 +1137,6 @@ static VaultResult append(Vault *v, int fd, VaultEntry *e, char kind) {
     encode(row, e, kind);
     return write_record(v, fd, row);
 }
-/* ASCII letters compare case-insensitively; UTF-8 text otherwise matches bytes.
- * No locale-dependent byte folding can damage Japanese text. */
-static unsigned fold(unsigned c) {
-    return c >= 'A' && c <= 'Z' ? c + 32 : c;
-}
-/* Linear wildcard matching with bounded input; wildcards apply to names only. */
-static int wildcard_part(const char *name, size_t n, const char *pattern, size_t m) {
-    size_t i = 0;
-    for (; i < m; i++) {
-        if (pattern[i] == '*')
-            return 1;
-        unsigned value = i < n ? (unsigned char)name[i] : ' ';
-        if (pattern[i] != '?' && fold((unsigned char)pattern[i]) != fold(value))
-            return 0;
-    }
-    return i >= n;
-}
-static int wildcard(const char *name, const char *pattern) {
-    const char *nd = strrchr(name, '.'), *pd = strrchr(pattern, '.');
-    if (!pd)
-        return wildcard_part(name, strlen(name), pattern, strlen(pattern));
-    return wildcard_part(name, nd ? (size_t)(nd - name) : strlen(name), pattern,
-                         (size_t)(pd - pattern)) &&
-           wildcard_part(nd ? nd + 1 : "", nd ? strlen(nd + 1) : 0, pd + 1, strlen(pd + 1));
-}
-static int contains(const char *text, const char *query) {
-    for (; *text; text++) {
-        size_t i = 0;
-        while (query[i] && text[i]) {
-            unsigned a = (unsigned char)text[i], b = (unsigned char)query[i];
-            if (a >= 'A' && a <= 'Z')
-                a += 32;
-            if (b >= 'A' && b <= 'Z')
-                b += 32;
-            if (a != b)
-                break;
-            i++;
-        }
-        if (!query[i])
-            return 1;
-    }
-    return !*query;
-}
-static int matches_file(const VaultEntry *entry, const char *query, VaultSearchField field) {
-    if (field == VAULT_SEARCH_DESCRIPTION)
-        return contains(entry->description, query);
-    if (strpbrk(query, "*?"))
-        return wildcard(entry->name, query);
-    return contains(entry->name, query) ||
-           (field == VAULT_SEARCH_ALL &&
-            (contains(entry->description, query) || contains(entry->category, query)));
-}
 /** Under the index lock, resolve one entry for a reader with CAP_VAULT_READ.
  * Returns NULL for missing and inaccessible files alike. The borrowed entry
  * must not outlive the next file cache lookup or the lock.
@@ -1207,33 +1152,50 @@ static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id
     return &file->entry;
 }
 
-VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, const char *query,
-                               const char *category, VaultSearchField field, VaultEntry out[8],
-                               size_t *count, uint32_t *next) {
+enum { VAULT_PAGE_ENTRIES = 8, VAULT_SCAN_IDS = 256 };
+
+/* A page can be empty and still have a continuation. Count every ID
+ * against the scan budget, but only copy visible matches under the lock.
+ */
+static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor, const VaultFilter *filter,
+                             VaultEntry out[VAULT_PAGE_ENTRIES], size_t *count, uint32_t *next) {
     *count = 0;
     *next = 0;
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (cursor > VAULT_ID_MAX || !text_ok(query, 80, 1) || (category && !category_ok(category)))
+    }
+    if (cursor > VAULT_ID_MAX) {
         return VAULT_INVALID;
+    }
+    if (filter->kind == VAULT_FILTER_SEARCH &&
+        (!filter->query || !text_ok(filter->query, 80, 1) ||
+         (filter->category && !category_ok(filter->category)))) {
+        return VAULT_INVALID;
+    }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
+    }
     uint32_t id = cursor ? cursor : 1;
     unsigned scanned = 0;
-    for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        const VaultEntry *e = visible_entry(v, p, id);
-        if (e &&
-            (!category ||
-             (v->board_count ? under(e->category, category) : !strcmp(category, e->category))) &&
-            matches_file(e, query, field)) {
-            out[(*count)++] = *e;
+    for (; id <= v->last && *count < VAULT_PAGE_ENTRIES && scanned < VAULT_SCAN_IDS; id++, scanned++) {
+        const VaultEntry *entry = visible_entry(v, p, id);
+        if (entry && vault_filter_matches(filter, entry, v->board_count != 0)) {
+            out[(*count)++] = *entry;
         }
     }
     *next = id <= v->last ? id : 0;
     CLOSE(fd);
     return VAULT_OK;
+}
+
+VaultResult vault_search_field(Vault *v, const Principal *p, uint32_t cursor, const char *query,
+                               const char *category, VaultSearchField field, VaultEntry out[8],
+                               size_t *count, uint32_t *next) {
+    const VaultFilter filter = {
+        .kind = VAULT_FILTER_SEARCH, .category = category, .query = query, .field = field};
+    return file_page(v, p, cursor, &filter, out, count, next);
 }
 
 VaultResult vault_search(Vault *v, const Principal *p, uint32_t cursor, const char *query,
@@ -1246,28 +1208,11 @@ VaultResult vault_news(Vault *v, const Principal *p, uint32_t cursor, uint64_t s
 }
 VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_t since,
                           const char *category, VaultEntry out[8], size_t *count, uint32_t *next) {
-    *count = 0;
-    *next = 0;
-    if (!allowed(p, CAP_VAULT_READ))
-        return VAULT_DENIED;
-    if (cursor > VAULT_ID_MAX)
-        return VAULT_INVALID;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    uint32_t id = cursor ? cursor : 1;
-    unsigned scanned = 0;
-    for (; id <= v->last && *count < 8 && scanned < 256; id++, scanned++) {
-        const VaultEntry *e = visible_entry(v, p, id);
-        if (e && (!category || under(e->category, category)) && e->created >= since) {
-            out[(*count)++] = *e;
-        }
-    }
-    *next = id <= v->last ? id : 0;
-    CLOSE(fd);
-    return VAULT_OK;
+    const VaultFilter filter = {
+        .kind = VAULT_FILTER_NEWS, .category = category, .since = since};
+    return file_page(v, p, cursor, &filter, out, count, next);
 }
+
 VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const char *text) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ))
         return VAULT_DENIED;

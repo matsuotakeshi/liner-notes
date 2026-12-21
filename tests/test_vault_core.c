@@ -123,6 +123,8 @@ static void flat_filters(Vault *v, const Principal *reader, const Principal *gue
     assert(vault_news(v, guest, UINT32_MAX, 0, page, &count, &next) == VAULT_DENIED);
     assert(!count && !next);
     assert(vault_news(v, reader, UINT32_MAX, 0, page, &count, &next) == VAULT_INVALID);
+    assert(vault_search(v, reader, 0, NULL, NULL, page, &count, &next) == VAULT_INVALID);
+    assert(!count && !next);
     assert(vault_search(v, reader, 0, "", "-", page, &count, &next) == VAULT_INVALID);
     assert(vault_search(v, reader, 0, "\n", NULL, page, &count, &next) == VAULT_INVALID);
     assert(vault_search(v, reader, 0, "", "", page, &count, &next) == VAULT_OK);
