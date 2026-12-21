@@ -196,6 +196,51 @@ static void nested_filters(Vault *v, const Principal *manager, const Principal *
     puts("PASS: vault search fields, category modes, wildcard names and inclusive news pages");
 }
 
+static void default_board(Vault *v, const Principal *reader) {
+    VaultBoard page[8], detail;
+    Principal member = *reader;
+    member.capabilities |= CAP_VAULT_UPLOAD;
+    size_t count;
+    uint32_t next;
+    assert(vault_boards(v, &member, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !next && !page[0].name[0] && page[0].can_upload);
+    assert(!strcmp(page[0].read, "member") && !strcmp(page[0].upload, "member"));
+    assert(vault_boards(v, &member, 1, page, &count, &next) == VAULT_OK && !count && !next);
+    assert(vault_board_get(v, &member, "", &detail) == VAULT_OK);
+    assert(!strcmp(detail.read, "member") && !strcmp(detail.upload, "member"));
+    assert(vault_board_get(v, &member, "missing", &detail) == VAULT_NOT_FOUND);
+}
+
+/* A board cursor counts positions in the sorted catalog, including denied rows.
+ * Pages expose a summary only. The detail request carries SIGOP and layout data. */
+static void board_pages(Vault *v, const Principal *manager, const Principal *reader) {
+    VaultBoard page[8], detail;
+    size_t count;
+    uint32_t next;
+    memset(page, 0xff, sizeof(page));
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == 10 && !*page[0].name);
+    assert(!strcmp(page[1].name, "Docs") && !strcmp(page[1].display, "Manuals"));
+    assert(!strcmp(page[2].name, "folder0") && !strcmp(page[3].name, "folder2"));
+    assert(!strcmp(page[7].name, "folder6") && !page[7].can_upload);
+    assert(vault_boards(v, reader, next, page, &count, &next) == VAULT_OK);
+    assert(count == 4 && !next && !strcmp(page[0].name, "folder7"));
+    assert(!strcmp(page[3].name, "Docs/sub") && !strcmp(page[3].read, "member"));
+    assert(!strcmp(page[3].upload, "none") && !page[3].can_upload);
+    assert(!page[3].menu && !page[3].order && !page[3].sigop[0] && !page[3].info[0]);
+    assert(vault_board_get(v, reader, page[3].name, &detail) == VAULT_OK);
+    assert(detail.menu && detail.order == 7 && !strcmp(detail.sigop, "other"));
+    assert(vault_board_get(v, reader, "folder1", &detail) == VAULT_DENIED);
+    assert(vault_board_get(v, reader, "missing", &detail) == VAULT_DENIED);
+    assert(vault_board_get(v, manager, "missing", &detail) == VAULT_NOT_FOUND);
+    Principal admin = *manager;
+    admin.capabilities |= CAP_VAULT_UPLOAD;
+    assert(vault_boards(v, &admin, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == 9 && !strcmp(page[3].name, "folder1") && page[3].can_upload);
+    assert(vault_boards(v, &admin, next, page, &count, &next) == VAULT_OK);
+    assert(count == 5 && !next && !strcmp(page[4].name, "Docs/sub") && !page[4].can_upload);
+}
+
 static void category_pages(const char *root, const char *source, const Principal *manager,
                            const Principal *reader) {
     Vault *v = NULL;
@@ -211,6 +256,7 @@ static void category_pages(const char *root, const char *source, const Principal
             assert(vault_hide(v, manager, file.id) == VAULT_OK);
         }
     }
+    board_pages(v, manager, reader);
     VaultCategory page[8];
     size_t count;
     uint32_t next;
@@ -354,6 +400,7 @@ int main(int argc, char **argv) {
     assert(vault_category(v, &foreign, e.id, "Docs") == VAULT_OK);
     assert(vault_search(v, &reader, 0, "STAND", "Docs", rows, &count, &next) == VAULT_OK &&
            count == 1);
+    default_board(v, &reader);
     flat_filters(v, &reader, &guest);
     assert(vault_audit(v, &reader, 0, events, &count, &next) == VAULT_DENIED);
     assert(vault_audit(v, &foreign, 0, events, &count, &next) == VAULT_OK && count == 2);
