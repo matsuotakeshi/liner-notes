@@ -294,6 +294,28 @@ static void revisions_and_immutability(void) {
     assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.reference.revision == 8 &&
            !out.created && !posts);
 }
+static void replay_and_alias(void) {
+    reset();
+    LinkApplied out;
+    event.author = "123456789012345678901あ";
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && out.created);
+    assert(!strcmp(saved_alias, "@aaaaaaaa:123456789012345678901"));
+    writable = 0;
+    assert(link_core_apply(&actor, &event, &out) == LINK_POSTING_DENIED);
+    zero(&out, sizeof(out));
+    writable = 1;
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created);
+    assert(out.reference.id == 42 && out.reference.revision == 1);
+    assert(posts == 2 && intents == 1 && recovers == 1);
+    event.kind = 'T';
+    event.revision++;
+    event.author = "1234567890123456789あい";
+    assert(link_core_apply(&actor, &event, &out) == LINK_OK && !out.created);
+    assert(!strcmp(saved_alias, "@aaaaaaaa:1234567890123456789あ"));
+    assert(posts == 2 && intents == 2 && recovers == 2);
+    puts("PASS: link replay rechecks posting access and author aliases preserve UTF-8 boundaries");
+}
+
 static void create_and_tombstone(void) {
     reset();
     LinkApplied out;
@@ -360,6 +382,7 @@ int main(void) {
     lookup_and_failure();
     visibility_and_pages();
     revisions_and_immutability();
+    replay_and_alias();
     create_and_tombstone();
     durable_failures_and_validation();
     puts(
