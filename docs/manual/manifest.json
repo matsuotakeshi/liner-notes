@@ -162,7 +162,11 @@
         "src/storage_health.c",
         "tests/test_authentication_core.c",
         "src/member_display_name.c",
-        "src/member_display_name.h"
+        "src/member_display_name.h",
+        "src/member_core.h",
+        "src/member_settings_core.c",
+        "src/board_authentication.c",
+        "tests/test_member_core.c"
       ]
     },
     {
