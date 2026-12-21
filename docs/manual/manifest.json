@@ -575,6 +575,7 @@
         "src/board_subscriptions.c",
         "src/board_subscriptions.h",
         "tests/test_board_subscriptions.c",
+        "tests/test_session_operations.c",
         "tests/test_net_cock_ui.py",
         "tests/test_ui_selection.py"
       ]
@@ -589,6 +590,7 @@
         "src/board_subscriptions.c",
         "src/board_subscriptions.h",
         "tests/test_board_subscriptions.c",
+        "tests/test_session_operations.c",
         "tests/test_net_cock_ui.py",
         "tests/test_ui_selection.py"
       ]
@@ -615,6 +617,9 @@
         "docs/development/core/WWIV_REFERENCE.md",
         "src/session_wwiv.c",
         "src/session_wwiv_pds.c",
+        "src/board_traversal.c",
+        "src/board_traversal.h",
+        "tests/test_session_operations.c",
         "tests/test_wwiv_ui.py"
       ]
     },
@@ -626,6 +631,9 @@
         "docs/development/core/ERIKA_K_REFERENCE.md",
         "src/session_erika_k.c",
         "src/session_erika_k_board.c",
+        "src/board_traversal.c",
+        "src/board_traversal.h",
+        "tests/test_session_operations.c",
         "tests/test_erika_k_ui.py"
       ]
     },

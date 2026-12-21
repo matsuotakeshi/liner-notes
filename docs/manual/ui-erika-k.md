@@ -47,7 +47,7 @@
 
 - メールは `MX`、`UNREAD`、`MR ID`、`MW ID`、`REPLY ID`、`SENT`、`MKILL ID`。削除には確認が必要です。
 - ファイルは `FJ PATH`、`FX`、`FR ID`、`TEXT ID`、`FIND 語句`、`FW`、`GET ID`。方式は `PROTOCOL`、一括取得は `ADD ID` と `BAT` です。局の許可と導入済みの転送方式に従います。
-- `MODE` で端末サイズ、日英表示、ページ停止、ANSI、メニュー表示量を設定できます。`PASS` はパスワード変更です。
+- `MODE` で端末サイズ、日英表示、ページ停止、ANSI、メニュー表示量を設定できます。絵理香K版のベル、メニュー表示、ANSIの設定は、同じ会員がWWIVで使うメニュー設定とは別に保存されます。`PASS` はパスワード変更です。
 - `LN` は拡張案内、`LN GAMES` はDoor、`LN TALK` は一行会議、`TOPIC` は短文伝言です。メール添付・転送再開・管理の案内は該当画面の `LN` から開きます。
 
 JUNK、全員宛電報、追加チャットルーム、旧ASETマクロ、BXS・BWX・FXS・FWXの詳細動作、絵理香固有のエディタは保留しています。
@@ -56,7 +56,7 @@ JUNK、全員宛電報、追加チャットルーム、旧ASETマクロ、BXS・
 
 ## English quick guide
 
-Choose `UI erika-k` if the site allows it. Use `BM` to select a board, `SUB` for its children, `BX` for a thread index, and `BR ID [FROM]` to read the base and appendices. Use `APPEND` to reply. `T` lists unread threads in the current board, while `A` runs the personal tour. At a stop prompt, press Enter to continue or `Q` to stop. In `CALL`, choose a listed line to send a telegram, `S ON|OFF` to change receipt settings, and `X` then `0` for chat. Enter `..` to leave chat. `MAIL`, `FM`, `MODE`, and `LN` open the other services.
+Choose `UI erika-k` if the site allows it. Use `BM` to select a board, `SUB` for its children, `BX` for a thread index, and `BR ID [FROM]` to read the base and appendices. Use `APPEND` to reply. `T` lists unread threads in the current board, while `A` runs the personal tour. At a stop prompt, press Enter to continue or `Q` to stop. Your bell, menu and ANSI settings here are independent of the WWIV menu settings. In `CALL`, choose a listed line to send a telegram, `S ON|OFF` to change receipt settings, and `X` then `0` for chat. Enter `..` to leave chat. `MAIL`, `FM`, `MODE`, and `LN` open the other services.
 
 ![Erika-K style main menu in English](../assets/ui-erika-k-main-en.png)
 

@@ -46,7 +46,9 @@ v0.78 の80桁×24行のTelnet出力例です。PDSで転送が有効な場合�
 
 ## PDSとバッチ転送
 
-`B 番号` はファイル情報、`F 語` は説明文検索です。`P 2026-12-04` のように新着ファイルの基準日を設定します。転送対応の接続では `D 番号` で詳細と方式選択、`U 説明` でファイル登録を開始します。転送方式は表示されたものから選びます。`RESUME` はZMODEM登録再開です。
+`B 番号` はファイル情報、`F 語` は説明文検索です。`P 2026-12-04` のように新着ファイルの基準日を設定します。以前の日付に戻してから `N` で探し直すこともできます。存在しない日付を指定しても前の基準日は変わりません。BBSの `X` で切り替えるメニュー表示とは別に会員ごとに保存されます。
+
+転送対応の接続では `D 番号` で詳細と方式選択、`U 説明` でファイル登録を開始します。転送方式は表示されたものから選びます。`RESUME` はZMODEM登録再開です。
 
 `X` の待ち行列では `A 番号` で追加、`L` で対象と合計サイズ、`D 番号` で除外、`C` で消去します。`Y` で転送、`O` で全件の成功後に切断を選択できます。転送時は現在の権限で再検査します。中断した対象は完了扱いになりません。
 
@@ -62,7 +64,7 @@ v0.78 の80桁×24行のTelnet出力例です。PDSで転送が有効な場合�
 
 `UI wwiv` selects the profile. In BBS mode, `*` lists boards, `ST` lists titles, `N` scans subscribed boards, and `Q` scans only the current board. In reading mode `Q` exits, `A` sends personal mail, and `REPLY` posts a board reply. Use `/ES` to send, `/EX` to enter the editor, and `/ABT` to cancel.
 
-`T` enters PDS and `Q` returns to the selected BBS board. In PDS, `L` lists files, `S name` searches filenames, `F text` searches descriptions, `D ID` downloads, and `X` opens the batch queue. The queue uses `A ID` to add a file, `Y` to transfer, and `O` to disconnect after successful completion. Enter `?` for the current menu.
+`T` enters PDS and `Q` returns to the selected BBS board. In PDS, `L` lists files, `S name` searches filenames, `F text` searches descriptions, `D ID` downloads, and `X` opens the batch queue. Use `P YYYY-MM-DD` to move the new-file date back and `N` to scan again. This date is independent of your BBS menu preference. The queue uses `A ID` to add a file, `Y` to transfer, and `O` to disconnect after successful completion. Enter `?` for the current menu.
 
 ![BBS main menu in English](../assets/ui-wwiv-bbs-en.png)
 
