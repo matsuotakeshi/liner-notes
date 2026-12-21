@@ -39,6 +39,16 @@ static void check_stock(void) {
             char out[DISPLAY_OUTPUT_MAX + 1];
             assert(display_resources_render(catalog, menus[i].screen, &view, out, sizeof(out)));
             assert(*out);
+            /* A shared stock file is only a default for participating UIs. */
+            int personal = !strcmp(view.ui, "mmm") || !strcmp(view.ui, "mash");
+            assert(!!display_resources_render(catalog, DISPLAY_PERSONAL_FILE_USAGE, &view, out,
+                                              sizeof(out)) == personal);
+            int batch = !strcmp(view.ui, "net-cock");
+            assert(!!display_resources_render(catalog, DISPLAY_TRANSFER_BATCH_COMPLETE, &view, out,
+                                              sizeof(out)) == batch);
+            int transfer = strcmp(view.ui, "rtbbs") != 0;
+            assert(!!display_resources_render(catalog, DISPLAY_TRANSFER_COMPLETE, &view, out,
+                                              sizeof(out)) == transfer);
             if (strcmp(view.ui, "rtbbs") != 0) {
                 assert(!display_resources_render(catalog, DISPLAY_RTBBS_HELP_UNKNOWN, &view, out,
                                                  sizeof(out)));
