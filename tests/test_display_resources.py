@@ -721,6 +721,17 @@ def check_service_lists(root):
                     b"Utility documentation" in detail
                     and hashlib.sha256(source.read_bytes()).hexdigest().encode() in detail
                 ), detail
+                # Opening a detail must not replace the search or consume its next page.
+                again = client.cmd("FILESEARCH Extra", vault_menu)
+                assert again.count(b"RT file ") == 8, again
+                assert b"Utility documentation" in client.cmd("FILE 1", vault_menu)
+                resumed = client.cmd("+", vault_menu)
+                assert (
+                    b"Vault search: Extra" in resumed
+                    and b"Extra8.txt" in resumed
+                    and b"Hidden-Extra.txt" not in resumed
+                    and resumed.count(b"RT file ") == second.count(b"RT file ")
+                ), resumed
                 dirs = client.cmd("DIR", vault_menu)
                 selection = re.search(rb"(?m)^RT child (\d+): UTILITY", dirs)
                 assert selection and b"PRIVATE" not in dirs, dirs
