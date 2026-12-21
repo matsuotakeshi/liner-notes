@@ -385,6 +385,10 @@ static void changes(void) {
         failed(errors[code]);
         assert(operations == 1);
     }
+    outcome = (VaultResult)99;
+    command(VAULT_CMD_HIDE, "", 1);
+    failed("ERR vault storage\r\n");
+    assert(operations == 1);
     outcome = VAULT_OK;
     command(-1, "", 0);
     failed("ERR vault syntax\r\n");

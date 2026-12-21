@@ -29,10 +29,44 @@ static VaultResult fake(void *context, const Principal *p, const TransferRequest
     }
     return VAULT_OK;
 }
+
+static VaultResult reject_status(void *context, const Principal *p, const TransferRequest *q,
+                                 TransferReply *reply) {
+    (void)reply;
+    assert(p && q->operation == TRANSFER_STATUS && q->id == 7);
+    return *(VaultResult *)context;
+}
+
+static void rejected_transfers(const Principal *actor) {
+    static const struct {
+        VaultResult status;
+        const char *line;
+    } cases[] = {
+        {VAULT_DENIED, "ERR vault denied\r\n"},
+        {VAULT_NOT_FOUND, "ERR no file\r\n"},
+        {VAULT_INVALID, "ERR vault syntax\r\n"},
+        {VAULT_BUSY, "ERR vault busy\r\n"},
+        {VAULT_STORAGE, "ERR vault storage\r\n"},
+        {VAULT_LIMIT, "ERR vault limit\r\n"},
+        {(VaultResult)99, "ERR vault syntax\r\n"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        VaultResult status = cases[i].status;
+        TransferBackend backend = {&status, reject_status};
+        uint32_t started = 42;
+        char line[64];
+        assert(transfer_line_result(backend, actor, "FILESTATUS 7", line, sizeof(line), &started) ==
+               cases[i].status);
+        assert(!started && !strcmp(line, cases[i].line));
+    }
+    puts("PASS: transfer errors retain backend result, CRLF and cleared upload ID");
+}
+
 int main(void) {
     int calls = 0;
     TransferBackend backend = {&calls, fake};
     Principal p = {"other-provider:42", CAP_VAULT_UPLOAD | CAP_VAULT_READ, 0, 0, {0}, {0}};
+    rejected_transfers(&p);
     char out[2048];
     assert(transfer_line_command("FILEGET 7 0") && !transfer_line_command("FILEGETTING"));
     transfer_line_execute(
