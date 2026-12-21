@@ -618,14 +618,17 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
 /* Reload only committed additions under the same cross-process lock used by
  * local administration. No account-store lock is held inside this library. */
 static VaultResult begin(Vault *v, int *out) {
-    if (!v || v->broken)
+    if (!v || v->broken) {
         return VAULT_STORAGE;
+    }
     char p[4096];
-    if (!path(v, p, 0))
+    if (!path(v, p, 0)) {
         return VAULT_STORAGE;
+    }
     int fd = regular_open(p, O_RDWR);
-    if (fd < 0)
+    if (fd < 0) {
         return VAULT_STORAGE;
+    }
 #ifdef _WIN32
     OVERLAPPED ov = {0};
     if (!LockFileEx((HANDLE)_get_osfhandle(fd), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
@@ -647,19 +650,24 @@ static VaultResult begin(Vault *v, int *out) {
     if (FSTAT(fd, &st) || st.st_size < 8 ||
         st.st_size > 8 + (int64_t)VAULT_ID_MAX * VAULT_RECORD_BYTES ||
         (st.st_size - 8) % VAULT_RECORD_BYTES || st.st_size < v->loaded ||
-        !io_all(fd, header, 8, 0) || memcmp(header, "LNVLT001", 8))
+        !io_all(fd, header, 8, 0) || memcmp(header, "LNVLT001", 8)) {
         goto fail;
-    if (!v->loaded)
+    }
+    if (!v->loaded) {
         v->loaded = 8;
-    if (SEEK(fd, v->loaded, SEEK_SET) < 0)
+    }
+    if (SEEK(fd, v->loaded, SEEK_SET) < 0) {
         goto fail;
+    }
     while (v->loaded < st.st_size) {
-        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row))
+        if (!io_all(fd, row, VAULT_RECORD_BYTES, 0) || !apply_record(v, row)) {
             goto fail;
+        }
         v->loaded += VAULT_RECORD_BYTES;
     }
-    if (v->info_pending)
+    if (v->info_pending) {
         goto fail;
+    }
     *out = fd;
     return VAULT_OK;
 fail:
@@ -795,16 +803,20 @@ uint32_t vault_last_id(Vault *v) {
     return v ? v->last : 0;
 }
 static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
-    if (!authorized(v))
+    if (!authorized(v)) {
         return VAULT_DENIED;
+    }
     unsigned reserved = v->active_uploads;
     if (row[0] == 'P' || row[0] == 'X') {
-        if (reserved)
+        if (reserved) {
             reserved--;
-    } else if (row[0] == 'R' || row[0] == 'r')
+        }
+    } else if (row[0] == 'R' || row[0] == 'r') {
         reserved++;
-    if ((uint64_t)v->event_count + 1 + reserved > v->event_limit)
+    }
+    if ((uint64_t)v->event_count + 1 + reserved > v->event_limit) {
         return VAULT_LIMIT;
+    }
     if (!vault_record_seal(row) || SEEK(fd, 0, SEEK_END) < 0 ||
         !io_all(fd, row, VAULT_RECORD_BYTES, 1) || SYNC(fd) || !apply_record(v, row)) {
         v->broken = 1;
