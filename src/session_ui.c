@@ -198,94 +198,114 @@ static void restore_choice(Session *s) {
     if (result != SESSION_UI_BUSY)
         s->ui_binding.restore_pending = 0;
 }
+
+/* Restoring the terminal encoding may close the connection. Do not rebind chat afterwards. */
+static int restore_identity(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    int authenticated = status == SESSION_RESULT_OK && s->core.user;
+    session_display_restore_theme(s, authenticated ? completion->saved_theme : DISPLAY_THEME_UNSET);
+    if (s->connection.restore_charset) {
+        TerminalEncoding saved = authenticated ? completion->saved_charset : CHARSET_UNSET;
+        s->connection.restore_charset(s->connection.io.context, saved);
+        if (!s->core.active) {
+            return 0;
+        }
+    }
+    session_ui_discard_inactive(s);
+    chat_disconnect(s->core.id);
+    if (status == SESSION_RESULT_OK && s->core.user && board_feature_enabled("chat") &&
+        chat_register(s->core.id, s->core.user, s->core.username, completion->chat_name,
+                      session_chat_event, s, &completion->chat_preferences)) {
+        chat_admin(s->core.id, s->core.admin);
+    }
+    return 1;
+}
+
+static int show_setting_menu(const Session *s) {
+    return session_ui_snapshot(s).menu && !*s->connection.connector_token &&
+           !s->connection.legacy_connector;
+}
+
+/* Setting replies own their prompt. Connectors and raw sessions retain their wire responses. */
+static int setting_reply(Session *s, const BoardResult *completion, SessionResultStatus status) {
+    if (completion->feedback.charset_reply) {
+        if (show_setting_menu(s)) {
+            DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
+            if (status == SESSION_RESULT_OK) {
+                screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
+                                                                    : DISPLAY_GUIDE_CHARSET_SAVED;
+            }
+            session_display_menu_or_notice(s, screen, NULL);
+        } else if (status == SESSION_RESULT_OK) {
+            session_impl_queue_text(s, completion->text);
+        } else {
+            session_impl_queue_text(
+                s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
+            session_impl_queue_text(s, "\r\n");
+        }
+    } else if (completion->feedback.display_theme_reply) {
+        DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
+        if (status == SESSION_RESULT_OK) {
+            if (completion->saved_theme == DISPLAY_THEME_UNSET) {
+                session_display_init_theme(s);
+                screen = DISPLAY_THEME_RESET;
+            } else {
+                screen = DISPLAY_THEME_SAVED;
+            }
+        }
+        if (show_setting_menu(s)) {
+            session_display_menu_or_notice(s, screen, NULL);
+        } else {
+            session_impl_queue_text(s, completion->text);
+        }
+    } else if (completion->feedback.display_language_reply) {
+        int menu = show_setting_menu(s);
+        if (menu && status == SESSION_RESULT_OK) {
+            session_display_menu_or_notice(
+                s, DISPLAY_LANGUAGE_SAVED,
+                &(DisplayMenuView){.saved_language = completion->display_language});
+        } else if (menu && status == SESSION_RESULT_FAILED) {
+            session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
+        } else {
+            session_impl_queue_text(s, completion->text);
+        }
+    } else {
+        return 0;
+    }
+    s->ui_binding.active->prompt(s);
+    return 1;
+}
+
 void session_result(Session *s, const BoardResult *completion, uint64_t now) {
-    if (!session_core_matches(&s->core, completion))
+    if (!session_core_matches(&s->core, completion)) {
         return;
+    }
     if (completion->revoked) {
         session_revoke(s);
         return;
     }
     int cancelled = s->ui_binding.active->keep_position(s, completion);
     SessionResultView view = session_core_receive(&s->core, completion, now, cancelled);
-    if (view.status != SESSION_RESULT_IGNORED && completion->auth) {
-        session_display_restore_theme(s, view.status == SESSION_RESULT_OK && s->core.user
-                                             ? completion->saved_theme
-                                             : DISPLAY_THEME_UNSET);
-        if (s->connection.restore_charset) {
-            TerminalEncoding saved = view.status == SESSION_RESULT_OK && s->core.user
-                                         ? completion->saved_charset
-                                         : CHARSET_UNSET;
-            s->connection.restore_charset(s->connection.io.context, saved);
-            if (!s->core.active)
-                return;
-        }
-        session_ui_discard_inactive(s);
-        chat_disconnect(s->core.id);
-        if (view.status == SESSION_RESULT_OK && s->core.user && board_feature_enabled("chat") &&
-            chat_register(s->core.id, s->core.user, s->core.username, completion->chat_name,
-                          session_chat_event, s, &completion->chat_preferences))
-            chat_admin(s->core.id, s->core.admin);
+    if (view.status == SESSION_RESULT_IGNORED) {
+        return;
     }
-    if (view.status != SESSION_RESULT_IGNORED && (completion->auth || completion->password_changed))
+    if (completion->auth && !restore_identity(s, completion, view.status)) {
+        return;
+    }
+    if (completion->auth || completion->password_changed) {
         board_conference_session(s->core.slot, s->core.id, s->core.user, s->core.user_epoch);
-    if (view.status == SESSION_RESULT_OK && completion->mail_notify_user)
+    }
+    if (view.status == SESSION_RESULT_OK && completion->mail_notify_user) {
         session_mail_notify(s, completion->mail_notify_user, completion->mail_notify_deny,
                             completion->mail_notify_revision);
-    if (view.status != SESSION_RESULT_IGNORED && completion->feedback.charset_reply) {
-        if (session_ui_snapshot(s).menu && !*s->connection.connector_token &&
-            !s->connection.legacy_connector) {
-            DisplayScreen screen = DISPLAY_GUIDE_UI_STORAGE;
-            if (view.status == SESSION_RESULT_OK)
-                screen = completion->saved_charset == CHARSET_UNSET ? DISPLAY_GUIDE_CHARSET_RESET
-                                                                    : DISPLAY_GUIDE_CHARSET_SAVED;
-            session_display_menu_or_notice(s, screen, NULL);
-        } else if (view.status == SESSION_RESULT_OK)
-            session_impl_queue_text(s, completion->text);
-        else {
-            session_impl_queue_text(
-                s, message_text(session_ui_snapshot(s).language, MSG_ERR_SETTINGS_STORAGE));
-            session_impl_queue_text(s, "\r\n");
-        }
-        s->ui_binding.active->prompt(s);
+    }
+    if (setting_reply(s, completion, view.status)) {
         return;
     }
-    if (view.status != SESSION_RESULT_IGNORED && completion->feedback.display_theme_reply) {
-        DisplayScreen screen = DISPLAY_THEME_SAVE_ERROR;
-        if (view.status == SESSION_RESULT_OK) {
-            if (completion->saved_theme == DISPLAY_THEME_UNSET)
-                session_display_init_theme(s);
-            screen = completion->saved_theme == DISPLAY_THEME_UNSET ? DISPLAY_THEME_RESET
-                                                                    : DISPLAY_THEME_SAVED;
-        }
-        if (session_ui_snapshot(s).menu && !*s->connection.connector_token &&
-            !s->connection.legacy_connector)
-            session_display_menu_or_notice(s, screen, NULL);
-        else
-            session_impl_queue_text(s, completion->text);
-        s->ui_binding.active->prompt(s);
-        return;
-    }
-    if (view.status != SESSION_RESULT_IGNORED && completion->feedback.display_language_reply) {
-        if (session_ui_snapshot(s).menu && !*s->connection.connector_token &&
-            !s->connection.legacy_connector) {
-            if (view.status == SESSION_RESULT_OK)
-                session_display_menu_or_notice(
-                    s, DISPLAY_LANGUAGE_SAVED,
-                    &(DisplayMenuView){.saved_language = completion->display_language});
-            else if (view.status == SESSION_RESULT_FAILED)
-                session_display_menu_or_notice(s, DISPLAY_LANGUAGE_SAVE_ERROR, NULL);
-            else
-                session_impl_queue_text(s, completion->text);
-        } else
-            session_impl_queue_text(s, completion->text);
-        s->ui_binding.active->prompt(s);
-        return;
-    }
-    if (view.status != SESSION_RESULT_IGNORED && *s->connection.connector_token &&
-        completion->registration.status != REG_NONE)
+    if (*s->connection.connector_token && completion->registration.status != REG_NONE) {
         s->connection.connector_registration = completion->registration;
-    if (view.status != SESSION_RESULT_IGNORED)
-        s->ui_binding.active->result(s, completion, view, now, cancelled);
+    }
+    /* Deliver to the current adapter before restoring a saved choice. */
+    s->ui_binding.active->result(s, completion, view, now, cancelled);
     if (view.status == SESSION_RESULT_OK &&
         (completion->auth > 0 || completion->feedback.ui_profile_saved)) {
         memcpy(s->ui_binding.preferred, completion->ui_profile, sizeof(s->ui_binding.preferred));
