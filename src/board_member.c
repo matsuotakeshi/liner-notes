@@ -159,52 +159,65 @@ static void edit_member_profile(const BoardRequest *q, BoardResult *r) {
     }
 }
 
+/* Insertion always uses the shared editing buffer. Only an edit can
+ * select the biography, even if both requests carry the same number. */
+static void read_document(const BoardRequest *q, BoardResult *r, const MemberActor *actor) {
+    int edit = q->action == 'I';
+    MemberDocument kind = edit && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
+    MemberOutcome result =
+        member_core_document_get(actor, kind, r->draft_body, sizeof(r->draft_body));
+    if (result != MEMBER_CORE_OK) {
+        board_member_result(result, r);
+        return;
+    }
+    r->service_action = edit ? '8' : '9';
+    r->service_number = q->number;
+    if (edit) {
+        strcpy(r->text, "DOCUMENT EDIT\r\n");
+    }
+}
+
 static void execute_profile(const BoardRequest *q, BoardResult *r) {
     if (!q->user) {
         board_fail(r, "ERR login required\r\n");
         return;
     }
-    if (q->action == 'G') {
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberOutcome result;
+    switch (q->action) {
+    case 'G':
         move_member_group(q, r);
         return;
-    }
-    if (q->action == 'A') {
+    case 'A':
         edit_member_profile(q, r);
         return;
-    }
-    MemberActor actor = {q->user, q->user_epoch};
-    if (q->action == 'I' || q->action == 'E') {
-        MemberDocument kind =
-            q->action == 'I' && q->number == 1 ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
-        MemberOutcome result =
-            member_core_document_get(&actor, kind, r->draft_body, sizeof(r->draft_body));
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
-            return;
-        }
-        r->service_action = q->action == 'I' ? '8' : '9';
-        r->service_number = q->number;
-        if (q->action == 'I') {
-            strcpy(r->text, "DOCUMENT EDIT\r\n");
-        }
+    case 'I':
+    case 'E':
+        read_document(q, r, &actor);
         return;
+    case 'V':
+        result = member_core_profile_visibility(&actor, q->number, q->cursor);
+        if (result == MEMBER_CORE_OK) {
+            r->board_refresh = 1;
+        }
+        break;
+    case 'B':
+    case 'C': {
+        MemberDocument kind = q->action == 'B' ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER;
+        result = member_core_document_save(&actor, kind, q->body);
+        if (result == MEMBER_CORE_OK) {
+            r->service_action = '0';
+            r->service_number = q->scope ? 0 : 1;
+        }
+        break;
     }
-    MemberOutcome result =
-        q->action == 'V' ? member_core_profile_visibility(&actor, q->number, q->cursor)
-        : (q->action == 'B' || q->action == 'C')
-            ? member_core_document_save(
-                  &actor, q->action == 'B' ? MEMBER_DOCUMENT_BIO : MEMBER_DOCUMENT_BUFFER, q->body)
-            : member_core_profile_set(&actor, q->number, q->body);
+    default:
+        result = member_core_profile_set(&actor, q->number, q->body);
+        break;
+    }
     if (result != MEMBER_CORE_OK) {
         board_member_result(result, r);
         return;
-    }
-    if (q->action == 'V') {
-        r->board_refresh = 1;
-    }
-    if (q->action == 'B' || q->action == 'C') {
-        r->service_action = '0';
-        r->service_number = q->scope ? 0 : 1;
     }
     strcpy(r->text, "PROFILE SAVED\r\n");
 }
