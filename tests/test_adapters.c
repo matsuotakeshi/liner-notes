@@ -102,6 +102,38 @@ static void numeric_arguments(void) {
 void session_results_test(void);
 int session_operations_test(const char *directory, int verify, uint32_t article, uint32_t mail);
 int session_disabled_test(const char *directory, const char *feature);
+/* Only the common screen is needed to select a frame. Adapter-specific
+ * prompts and menu suppression do not participate in this decision. */
+static void native_menu_panels(void) {
+    static Session session;
+    static MmmUi ui;
+    session.ui_binding.state = &ui;
+    session.ui_binding.active = session_ui_mmm();
+    ui.screen = MAIL_SCREEN;
+    session.connection.columns = 59;
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_MAIL_COMPACT);
+    session.connection.columns = 60;
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_MAIL);
+    ui.screen = FILER_SCREEN;
+    session.connection.columns = 0;
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_FILES);
+    session.connection.columns = 40;
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_FILES_COMPACT);
+    session.ui_binding.active = session_ui_ktbbs();
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_KT_FILE);
+    ui.screen = TERM_SCREEN;
+    assert(mmm_native_panel(&session) == DISPLAY_SCREEN_COUNT);
+    session.ui_binding.active = session_ui_big_model();
+    assert(mmm_native_panel(&session) == DISPLAY_PANEL_BIG_SETTINGS);
+    session.ui_binding.active = session_ui_mash();
+    assert(mmm_native_panel(&session) == DISPLAY_SCREEN_COUNT);
+    session.ui_binding.active = session_ui_mmm();
+    ui.screen = MANAGE_SCREEN;
+    assert(mmm_native_panel(&session) == DISPLAY_SCREEN_COUNT);
+    ui.screen = (MmmScreen)-1;
+    assert(mmm_native_panel(&session) == DISPLAY_SCREEN_COUNT);
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -118,6 +150,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    native_menu_panels();
     hourly_templates();
     session_ui_adapter_test();
     web_view_test();
