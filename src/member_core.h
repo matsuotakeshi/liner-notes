@@ -114,6 +114,34 @@ MemberOutcome member_core_level(const MemberActor *actor, uint32_t target, unsig
  * Only changed durable writes publish a new epoch; no-ops return zero change. */
 MemberOutcome member_core_group(const MemberActor *actor, uint32_t board, uint32_t target,
                                 unsigned group, int add, MemberChange *out);
+typedef enum {
+    MEMBER_RIGHTS_QUERY,
+    MEMBER_RIGHTS_ADMIN_QUERY,
+    MEMBER_RIGHTS_APPROVE,
+    MEMBER_RIGHTS_LEVEL,
+    MEMBER_RIGHTS_ADD_GROUP,
+    MEMBER_RIGHTS_DROP_GROUP
+} MemberRightsAction;
+
+typedef struct {
+    MemberRightsAction action;
+    uint32_t target, board;
+    unsigned value; /* Level or group, depending on the action. */
+} MemberRightsRequest;
+
+typedef struct {
+    MemberRights rights;
+    MemberChange change;
+} MemberRightsResult;
+
+/** Return the current rights with the result of the authorized operation.
+ * A successful no-op has rights but no change. An update may invalidate the
+ * actor's epoch. Never submit a separate query to build its reply. A SIGOP
+ * receiving a group update result does not acquire general query access. */
+MemberOutcome member_core_manage_rights(const MemberActor *actor,
+                                        const MemberRightsRequest *request,
+                                        MemberRightsResult *out);
+
 /** Global-admin bulk group migration, groups 1..100 and distinct. Store commits
  * one record even with no source memberships. Then all named account epochs
  * advance, including pending/suspended/retired/protected accounts. Caller

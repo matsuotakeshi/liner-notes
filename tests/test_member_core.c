@@ -1168,6 +1168,84 @@ static void rights_failures(void) {
     assert(!level_calls && !credential_changes);
     puts("PASS: rights access denial and cleared results after store/metadata failures");
 }
+static void rights_results(void) {
+    MemberActor actor = reset();
+    MemberRightsRequest request = {.action = MEMBER_RIGHTS_LEVEL, .target = 1, .value = 4};
+    MemberRightsResult result;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.change.user == 1 && result.change.epoch == actor.epoch + 1);
+    assert(result.rights.user == 1 && result.rights.level == 4);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_REVOKED);
+    cleared(&result, sizeof(result));
+    actor.epoch = moderation_epoch(1);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 1 && result.rights.level == 4);
+    cleared(&result.change, sizeof(result.change));
+    assert(credential_changes == 1 && level_writes == 1);
+
+    request.target = 5;
+    request.action = MEMBER_RIGHTS_ADMIN_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 5 && result.rights.state == MEMBER_STATE_PENDING);
+    cleared(&result.change, sizeof(result.change));
+    request.action = MEMBER_RIGHTS_APPROVE;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.change.user == 5 && result.rights.state == MEMBER_STATE_ACTIVE);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_RIGHTS_INVALID);
+    cleared(&result, sizeof(result));
+    request.action = MEMBER_RIGHTS_LEVEL;
+    request.target = 6;
+    commit_ok = 0;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_STORAGE);
+    cleared(&result, sizeof(result));
+    assert(credential_changes == 2);
+    puts("PASS: rights replies after self revocation, no-op, approval and failed writes");
+}
+
+static void delegated_rights_results(void) {
+    MemberActor actor = reset();
+    actor.user = 2;
+    MemberRightsRequest request = {
+        .action = MEMBER_RIGHTS_ADD_GROUP, .target = 4, .board = 3, .value = 10};
+    MemberRightsResult result;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && result.rights.groups[9] && result.change.user == 4);
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && result.rights.groups[9]);
+    cleared(&result.change, sizeof(result.change));
+    request.action = MEMBER_RIGHTS_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    request.action = MEMBER_RIGHTS_DROP_GROUP;
+    request.board = 4;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    request.board = 3;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == 4 && !result.rights.groups[9] && result.change.user == 4);
+    assert(group_writes == 2 && credential_changes == 2);
+    request.target = actor.user;
+    request.action = MEMBER_RIGHTS_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_OK);
+    assert(result.rights.user == actor.user && !result.change.user);
+    request.action = MEMBER_RIGHTS_ADMIN_QUERY;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_ADMIN_REQUIRED);
+    cleared(&result, sizeof(result));
+    assert(member_core_manage_rights(NULL, &request, &result) == MEMBER_CORE_LOGIN_REQUIRED);
+    actor = reset();
+    actor.epoch++;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_REVOKED);
+    cleared(&result, sizeof(result));
+    member_error = 1;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_STORAGE);
+    cleared(&result, sizeof(result));
+    request.action = (MemberRightsAction)-1;
+    assert(member_core_manage_rights(&actor, &request, &result) == MEMBER_CORE_INVALID);
+    assert(member_core_manage_rights(&actor, NULL, &result) == MEMBER_CORE_INVALID);
+    assert(member_core_manage_rights(&actor, &request, NULL) == MEMBER_CORE_INVALID);
+    puts("PASS: delegated rights replies do not grant standalone lookup or wider board access");
+}
+
 static void level_updates(void) {
     MemberActor actor = reset();
     MemberChange change;
@@ -3270,6 +3348,8 @@ int main(void) {
     approval_tests();
     application_denials();
     rights_queries();
+    rights_results();
+    delegated_rights_results();
     rights_failures();
     level_updates();
     level_denials();

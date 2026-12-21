@@ -19,6 +19,11 @@ MemberOutcome member_account_health(void) {
     return MEMBER_CORE_OK;
 }
 
+/* Call only for a named member. */
+static int actor_revoked(const MemberActor *actor) {
+    return moderation_suspended(actor->user) || moderation_epoch(actor->user) != actor->epoch;
+}
+
 /** Check the supplied session, allowing a guest only when admin is not required. */
 static MemberOutcome authorize(const MemberActor *actor, int admin) {
     MemberOutcome result = member_account_health();
@@ -26,8 +31,7 @@ static MemberOutcome authorize(const MemberActor *actor, int admin) {
         return result;
     }
     uint32_t user = actor ? actor->user : 0;
-    if (user && (!members_name(user) || moderation_suspended(user) ||
-                 moderation_epoch(user) != actor->epoch)) {
+    if (user && (!members_name(user) || actor_revoked(actor))) {
         return MEMBER_CORE_REVOKED;
     }
     if (admin && (!user || !moderation_admin(user))) {
@@ -235,6 +239,16 @@ MemberOutcome member_core_approve(const MemberActor *actor, uint32_t target, Mem
     return finish_rights_change(saved, target, out);
 }
 
+/* Worker-owned, in-memory snapshot. Only after an authorized query or update. */
+static void read_rights(uint32_t target, MemberRights *out) {
+    out->user = target;
+    out->level = members_level(target);
+    for (unsigned i = 0; i < MEMBER_GROUP_LIMIT; i++) {
+        out->groups[i] = (unsigned char)!!members_in_group(target, i + 1);
+    }
+    out->state = account_state(target);
+}
+
 MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, MemberRights *out) {
     if (!out) {
         return MEMBER_CORE_INVALID;
@@ -250,12 +264,7 @@ MemberOutcome member_core_rights(const MemberActor *actor, uint32_t target, Memb
     if (!members_active(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    out->user = target;
-    out->level = members_level(target);
-    for (unsigned i = 0; i < MEMBER_GROUP_LIMIT; i++) {
-        out->groups[i] = (unsigned char)!!members_in_group(target, i + 1);
-    }
-    out->state = account_state(target);
+    read_rights(target, out);
     if (members_broken() || out->level < 0 || out->level > LEVEL_LIMIT) {
         result = MEMBER_CORE_STORAGE;
     } else if (moderation_broken()) {
@@ -310,6 +319,63 @@ MemberOutcome member_core_group(const MemberActor *actor, uint32_t board, uint32
     }
     int saved = members_group_change(target, actor->user, group, add);
     return finish_rights_change(saved, target, out);
+}
+
+/* Nonstandard legacy lookups require an administrator even for self. Preserve
+ * their login, role and target errors after the worker's availability checks. */
+static MemberOutcome admin_rights_lookup(const MemberActor *actor, uint32_t target) {
+    if (members_broken()) {
+        return MEMBER_CORE_STORAGE;
+    }
+    if (!actor || !members_name(actor->user)) {
+        return MEMBER_CORE_LOGIN_REQUIRED;
+    }
+    if (actor_revoked(actor)) {
+        return MEMBER_CORE_REVOKED;
+    }
+    if (!moderation_admin(actor->user)) {
+        return MEMBER_CORE_ADMIN_REQUIRED;
+    }
+    return members_active(target) ? MEMBER_CORE_OK : MEMBER_CORE_NOT_FOUND;
+}
+
+MemberOutcome member_core_manage_rights(const MemberActor *actor,
+                                        const MemberRightsRequest *request,
+                                        MemberRightsResult *out) {
+    if (!out) {
+        return MEMBER_CORE_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    if (!request) {
+        return MEMBER_CORE_INVALID;
+    }
+    uint32_t target = request->target;
+    MemberOutcome outcome;
+    switch (request->action) {
+    case MEMBER_RIGHTS_QUERY:
+        return member_core_rights(actor, target, &out->rights);
+    case MEMBER_RIGHTS_ADMIN_QUERY:
+        outcome = admin_rights_lookup(actor, target);
+        break;
+    case MEMBER_RIGHTS_APPROVE:
+        outcome = member_core_approve(actor, target, &out->change);
+        break;
+    case MEMBER_RIGHTS_LEVEL:
+        outcome = member_core_level(actor, target, request->value, &out->change);
+        break;
+    case MEMBER_RIGHTS_ADD_GROUP:
+    case MEMBER_RIGHTS_DROP_GROUP:
+        outcome = member_core_group(actor, request->board, target, request->value,
+                                    request->action == MEMBER_RIGHTS_ADD_GROUP, &out->change);
+        break;
+    default:
+        return MEMBER_CORE_INVALID;
+    }
+    if (outcome == MEMBER_CORE_OK) {
+        /* No-ops have no change.user. The authorized target still has rights. */
+        read_rights(target, &out->rights);
+    }
+    return outcome;
 }
 
 MemberOutcome member_core_group_move(const MemberActor *actor, unsigned from, unsigned to,

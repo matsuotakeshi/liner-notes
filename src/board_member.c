@@ -251,71 +251,38 @@ static void list_applications(const BoardRequest *q, BoardResult *r) {
     board_reply_applications(r, &page);
 }
 
-static void reply_current_rights(uint32_t target, BoardResult *r) {
-    /* The mutation can change the epoch. Read back the committed rights without
-     * resubmitting the request under the caller's previous epoch. */
-    MemberRights rights = {.user = target,
-                           .level = members_level(target),
-                           .state = members_pending(target)        ? MEMBER_STATE_PENDING
-                                    : moderation_suspended(target) ? MEMBER_STATE_SUSPENDED
-                                                                   : MEMBER_STATE_ACTIVE};
-    for (unsigned i = 0; i < sizeof(rights.groups); i++) {
-        rights.groups[i] = members_in_group(target, i + 1) != 0;
+/* Unknown nonzero actions keep their administrator-only lookup semantics. */
+static MemberRightsAction rights_action(int action) {
+    switch (action) {
+    case 0:
+        return MEMBER_RIGHTS_QUERY;
+    case 'A':
+        return MEMBER_RIGHTS_APPROVE;
+    case 'L':
+        return MEMBER_RIGHTS_LEVEL;
+    case 'G':
+        return MEMBER_RIGHTS_ADD_GROUP;
+    case 'D':
+        return MEMBER_RIGHTS_DROP_GROUP;
+    default:
+        return MEMBER_RIGHTS_ADMIN_QUERY;
     }
-    board_reply_rights(r, &rights);
-}
-
-/* Legacy nonzero actions outside the mutation set are admin-only lookups. */
-static void admin_rights_lookup(const BoardRequest *q, uint32_t target, BoardResult *r) {
-    if (!members_name(q->user)) {
-        board_fail(r, "ERR login required\r\n");
-        return;
-    }
-    if (!moderation_admin(q->user)) {
-        board_fail(r, "ERR admin required\r\n");
-        return;
-    }
-    if (!members_active(target)) {
-        board_fail(r, "ERR no member\r\n");
-        return;
-    }
-    reply_current_rights(target, r);
 }
 
 static void execute_rights(const BoardRequest *q, BoardResult *r) {
-    uint32_t target = q->number ? q->number : q->user;
-    MemberActor actor = {q->user, q->user_epoch};
-    MemberChange change;
-    MemberOutcome outcome;
-    switch (q->action) {
-    case 0: {
-        MemberRights rights;
-        outcome = member_core_rights(&actor, target, &rights);
-        if (board_member_failed(outcome, r)) {
-            return;
-        }
-        board_reply_rights(r, &rights);
-        return;
-    }
-    case 'P':
+    if (q->action == 'P') {
         list_applications(q, r);
         return;
-    case 'A':
-        outcome = member_core_approve(&actor, target, &change);
-        break;
-    case 'L':
-        outcome = member_core_level(&actor, target, q->cursor, &change);
-        break;
-    case 'G':
-    case 'D':
-        outcome = member_core_group(&actor, q->board, target, q->cursor, q->action == 'G', &change);
-        break;
-    default:
-        admin_rights_lookup(q, target, r);
-        return;
     }
-    if (publish_member_change(outcome, &change, r)) {
-        reply_current_rights(target, r);
+    MemberActor actor = {q->user, q->user_epoch};
+    MemberRightsRequest request = {.action = rights_action(q->action),
+                                   .target = q->number ? q->number : q->user,
+                                   .board = q->board,
+                                   .value = q->cursor};
+    MemberRightsResult result;
+    MemberOutcome outcome = member_core_manage_rights(&actor, &request, &result);
+    if (publish_member_change(outcome, &result.change, r)) {
+        board_reply_rights(r, &result.rights);
     }
 }
 
