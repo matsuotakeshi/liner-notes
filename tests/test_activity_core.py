@@ -104,6 +104,12 @@ def run(binary, sqlite):
                 a, f'DISCONNECT {connection_id} CONFIRM', f'DISCONNECTED {connection_id}'.encode()
             )
             assert not guest.sock.recv(1)
+            # A completed disconnect must not leave a second target or stale report row.
+            expect(a, f'DISCONNECT {connection_id} CONFIRM', b'ERR no connection')
+            current = rows(a, 'CONNECTIONS', b'END CONNECTIONS')
+            assert not any(x.startswith(f'CONNECTION {connection_id} '.encode()) for x in current)
+            other_id = int(b.greeting.split()[1])
+            assert any(x.startswith(f'CONNECTION {other_id} '.encode()) for x in current)
             expect(a, 'DISCONNECT 999999 CONFIRM', b'ERR no connection')
             expect(a, 'SHUTDOWN 30 activity-test', b'SHUTDOWN SCHEDULED 30')
             expect(a, 'SHUTDOWN CANCEL', b'SHUTDOWN CANCELLED')
