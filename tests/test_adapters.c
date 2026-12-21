@@ -3,6 +3,8 @@
 #include "display_resources.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_wwiv.h"
+#include "session_erika_k.h"
 #include "terminal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -149,6 +151,48 @@ static void service_prompts(void) {
     assert(mmm_service_prompt((MmmScreen)-1, fallback) == fallback);
 }
 
+/* Exercise the real adapter input paths without submitting an account change. */
+static void password_cancel(Session *s, void (*input)(Session *, char *), char *old_value,
+                            char *new_value) {
+    char old_line[129], new_line[129], cancel[] = "/CANCEL";
+    const char empty[129] = {0};
+    memset(old_line, 'a', 128);
+    memset(new_line, 'b', 128);
+    old_line[128] = new_line[128] = 0;
+    input(s, old_line);
+    assert(!memcmp(old_line, empty, sizeof(old_line)));
+    assert(strlen(old_value) == 128 && !new_value[0]);
+    input(s, new_line);
+    assert(!memcmp(new_line, empty, sizeof(new_line)));
+    assert(strlen(new_value) == 128 && strcmp(old_value, new_value));
+    input(s, cancel);
+    assert(!memcmp(cancel, empty, sizeof(cancel)));
+    assert(!memcmp(old_value, empty, sizeof(old_line)));
+    assert(!memcmp(new_value, empty, sizeof(new_line)));
+    assert(!s->core.pending);
+}
+
+static void password_cancellation(void) {
+    static Session s;
+    WwivUi *w = calloc(1, sizeof(*w));
+    assert(w);
+    s.ui_binding.state = w;
+    w->password = 'o';
+    password_cancel(&s, wwiv_password, w->old_password, w->new_password);
+    assert(!w->password);
+    s.ui_binding.state = NULL;
+    free(w);
+
+    ErikaUi *e = calloc(1, sizeof(*e));
+    assert(e);
+    s.ui_binding.state = e;
+    e->prompt = ERIKA_PASS_OLD;
+    password_cancel(&s, erika_password, e->old_password, e->new_password);
+    assert(e->prompt == ERIKA_IDLE);
+    s.ui_binding.state = NULL;
+    free(e);
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -165,6 +209,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     numeric_arguments();
+    password_cancellation();
     service_prompts();
     native_menu_panels();
     hourly_templates();
