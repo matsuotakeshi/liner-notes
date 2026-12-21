@@ -24,6 +24,10 @@ int catalog_group(uint32_t b, unsigned g) {
     scope_reads++;
     return b == 2 && (g == 10 || g == 100);
 }
+int catalog_group_move_fits(uint32_t b, unsigned from, unsigned to) {
+    assert(b == 2 && (from == 10 || from == 100));
+    return to != 99;
+}
 int catalog_group_repository_ready(void) {
     return ready;
 }
@@ -112,7 +116,7 @@ int main(void) {
         "PASS: commit precedes inclusive-slot invalidation and initiating-session epoch publication");
 
     const unsigned invalid[][3] = {{0, 10, 11}, {3, 10, 11},  {2, 0, 11},  {2, 101, 11},
-                                   {2, 10, 0},  {2, 10, 101}, {2, 10, 10}, {2, 11, 12}};
+                                   {2, 10, 0},  {2, 10, 101}, {2, 10, 10}, {2, 11, 12}, {2, 10, 99}};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         actor = reset();
         memset(&out, 0xff, sizeof(out));

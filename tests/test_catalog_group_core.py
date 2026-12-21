@@ -154,6 +154,25 @@ def run(binary, sqlite):
                 assert db.execute('SELECT count(*) FROM group_moves WHERE done=0').fetchone() == (
                     0,
                 )
+        # Check the whole replacement before saving a recovery intent. The last
+        # group must never be clipped to a different, syntactically valid one.
+        with closing(start()) as server, closing(Client(server.port)) as a:
+            auth(a, 'admin')
+            full = 'l' + '0' * 250 + '1+g9'
+            assert len(full) == 255
+            for board, read_acl, write_acl in [(6, full, 'g9'), (7, 'g9', full)]:
+                spec = f'{board}|1|{read_acl}|{write_acl}|Full|limit'
+                expect(a, 'BOARDSET ' + spec, f'BOARD UPDATED {board}'.encode())
+                expect(a, f'BOARDGROUP {board} 9 100 CONFIRM', b'ERR command')
+                assert cmd(a, f'BOARDINFO {board}').startswith(('BOARDSETTING ' + spec).encode())
+            with sqlite3.connect(features.as_uri() + '?mode=ro', uri=True) as db:
+                assert db.execute('SELECT board FROM group_moves WHERE board IN (6,7)').fetchall() == []
+            # An existing destination on one side must not suppress it on the other.
+            expect(a, 'BOARDSET 8|1|g09+l1+g0100|g9+l2|Merge|both', b'BOARD UPDATED 8')
+            expect(a, 'BOARDGROUP 8 9 100 CONFIRM', b'BOARD GROUP MOVED')
+        with closing(start()) as server, closing(Client(server.port)) as a:
+            auth(a, 'admin')
+            assert cmd(a, 'BOARDINFO 8').startswith(b'BOARDSETTING 8|1|l1+g0100|g100+l2|')
     print(
         'PASS: scoped delegation, global memberships, session revocation and repeated recovery; SQLite='
         + str(sqlite)
