@@ -68,12 +68,33 @@ static void partial_operations(const char *root, Vault *v, const Principal *mana
     puts("PASS: copy publication boundary, delete cleanup failure, restart and authorized retry");
 }
 
+static void board_group_access(Vault *v, const Principal *manager, const Principal *reader) {
+    Principal member = *reader;
+    VaultBoard board;
+    member.groups = 0x80000000u;
+    member.group_high[0] = 0x80000001u;
+    member.group_high[1] = 0x80000001u;
+    member.group_high[2] = 9;
+    const char *groups = "g32+g33+g64+g65+g96+g97+g100";
+    assert(vault_board_set(v, manager, "Docs", groups, "none") == VAULT_OK);
+    assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_OK);
+    assert(vault_board_get(v, reader, "Docs/sub", &board) == VAULT_DENIED);
+    member.group_high[2] = 1;
+    const char *invalid[] = {"g0", "g101", "g0033", "g33+g033", "g100+g100"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(vault_board_set(v, manager, "Docs", invalid[i], "none") == VAULT_INVALID);
+        assert(vault_board_get(v, &member, "Docs/sub", &board) == VAULT_DENIED);
+    }
+    assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
+}
+
 static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
     assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    board_group_access(v, manager, reader);
     assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "absent", 'n', "No") == VAULT_NOT_FOUND);
     assert(vault_board_metadata(v, reader, "absent", 'v', "MENU 07 1") == VAULT_INVALID);

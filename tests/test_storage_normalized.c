@@ -63,6 +63,23 @@ static FILE *stream(Store *s, int kind, const char *magic) {
     assert(fwrite(magic, 1, 8, f) == 8);
     return f;
 }
+/* A symmetric encoder/decoder error can pass a byte round trip. Also check the
+ * group numbers visible to queries, independently of the bit layout helpers. */
+static void member_group_numbers(void) {
+    static const int expected[] = {1, 32, 1, 32, 33, 96, 100};
+    sqlite3_stmt *q = NULL;
+    const char *query =
+        "SELECT offset,group_id FROM member_event_groups WHERE stream=3 ORDER BY offset,group_id";
+    assert(sqlite3_prepare_v2(db, query, -1, &q, NULL) == SQLITE_OK);
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        assert(sqlite3_step(q) == SQLITE_ROW);
+        assert(sqlite3_column_int64(q, 0) == (i < 2 ? 520 : 776));
+        assert(sqlite3_column_int64(q, 1) == expected[i]);
+    }
+    assert(sqlite3_step(q) == SQLITE_DONE);
+    assert(sqlite3_finalize(q) == SQLITE_OK);
+}
+
 static void member_fixtures(void) {
     Store s;
     FILE *raw = stream(&s, 3, "RTMEMB01");
@@ -150,6 +167,7 @@ static void member_fixtures(void) {
         }
         save(&s, r, n, raw);
     }
+    member_group_numbers();
     assert(sql(db, "INSERT INTO member_event_groups VALUES(3,520,2)")); /* L event */
     s.row_bytes = 0;
     assert(!row_load(&s, 520)); /* checksum detects relation tampering */
