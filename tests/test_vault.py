@@ -13,7 +13,6 @@ from test_runtime import Client
 from test_members import auth, PASSWORD
 from test_moderation import expect
 from test_notes import page
-from test_ui import Menu
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('vault_download', ROOT / 'scripts/vault-download.py')
