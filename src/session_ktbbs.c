@@ -482,52 +482,57 @@ static void file_mode(Session *s, int protocol, const char *argument) {
         session_display_menu_or_notice(s, DISPLAY_KT_TRANSFER_DIRECTION, NULL);
 }
 
-static int question_line(Session *s, char *line) {
+static void cancel_question(Session *s, KtbbsQuestion question) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    KtbbsQuestion question = k->question;
-    if (question == KT_READY)
-        return 0;
-    uint32_t id;
-    if (!strcmp(line, "0") && question != KT_TELEGRAM_TEXT && question != KT_SEARCH_TEXT) {
-        if (question == KT_ARTICLE_BOARD && m->depth) {
-            m->parent = m->ancestors[--m->depth];
-            mmm_ui_boards(s, 0);
-            return 1;
-        }
-        k->question = KT_READY;
-        if (question == KT_ARTICLE_BOARD || question == KT_FILE_BOARD)
-            main_menu(s);
-        return 1;
+    if (question == KT_ARTICLE_BOARD && m->depth) {
+        m->parent = m->ancestors[--m->depth];
+        mmm_ui_boards(s, 0);
+        return;
     }
+    k->question = KT_READY;
+    if (question == KT_ARTICLE_BOARD || question == KT_FILE_BOARD) {
+        main_menu(s);
+    }
+}
+
+static void article_board_answer(Session *s, const char *line) {
+    KtbbsUi *k = kt(s);
+    if (!strcmp(line, "?")) {
+        mmm_ui_boards(s, 0);
+    } else if (!strcasecmp(line, "l") && k->shared.next) {
+        mmm_ui_boards(s, k->shared.next);
+    } else if (!*line || mmm_ui_text_valid(line, 80)) {
+        mmm_ui_enter_board(s, line, k->board_action);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void file_board_answer(Session *s, const char *line) {
+    KtbbsUi *k = kt(s);
+    k->shared.screen = FILER_SCREEN;
+    if (!strcasecmp(line, "n")) {
+        k->question = KT_FILE_NEWS;
+        return;
+    }
+    uint32_t id;
+    int list = !strcmp(line, "?");
+    const char *path =
+        ktbbs_id(line, &id) && id <= k->file_board_count ? k->file_boards[id - 1] : line;
+    mmm_file_enter(s, list || !*line ? "-" : path);
+    k->question = list ? KT_FILE_BOARD : KT_READY;
+}
+
+static void article_answer(Session *s, KtbbsQuestion question, const char *line) {
+    KtbbsUi *k = kt(s);
+    uint32_t id = 0;
     switch (question) {
-    case KT_ARTICLE_BOARD:
-        if (!strcmp(line, "?"))
-            mmm_ui_boards(s, 0);
-        else if (!strcasecmp(line, "l") && m->next)
-            mmm_ui_boards(s, m->next);
-        else if (!*line || mmm_ui_text_valid(line, 80))
-            mmm_ui_enter_board(s, line, k->board_action);
-        else
-            mmm_bad_service_command(s);
-        break;
-    case KT_FILE_BOARD:
-        if (!strcasecmp(line, "n")) {
-            m->screen = FILER_SCREEN;
-            k->question = KT_FILE_NEWS;
-        } else {
-            m->screen = FILER_SCREEN;
-            const char *path =
-                ktbbs_id(line, &id) && id <= k->file_board_count ? k->file_boards[id - 1] : line;
-            mmm_file_enter(s, !strcmp(line, "?") || !*line ? "-" : path);
-            k->question = !strcmp(line, "?") ? KT_FILE_BOARD : KT_READY;
-        }
-        break;
     case KT_LIST_START:
     case KT_READ_START:
-        id = 0;
-        if (*line && !ktbbs_id(line, &id))
-            break;
+        if (*line && !ktbbs_id(line, &id)) {
+            return;
+        }
         k->question = KT_READY;
         k->reverse = !id;
         k->find_active = 0;
@@ -536,115 +541,179 @@ static int question_line(Session *s, char *line) {
         break;
     case KT_READ_ID:
     case KT_REPLY_ID:
-        if (!ktbbs_id(line, &id))
-            break;
+        if (!ktbbs_id(line, &id)) {
+            return;
+        }
         k->question = KT_READY;
         k->selected_title = k->title_mode = 0;
         k->reverse = 0;
-        if (question == KT_READ_ID)
+        if (question == KT_READ_ID) {
             mmm_ui_read_article(s, id);
-        else
+        } else {
             mmm_ui_prepare_post(s, id);
+        }
         break;
     case KT_SEARCH_KIND:
-        if (strcmp(line, "1") && strcmp(line, "2"))
-            break;
+        if (strcmp(line, "1") && strcmp(line, "2")) {
+            return;
+        }
         k->find_author = *line == '1';
         k->question = KT_SEARCH_TEXT;
         break;
     case KT_SEARCH_TEXT:
-        if (!*line || !mmm_ui_text_valid(line, k->find_author ? 32 : 80))
-            break;
+        if (!*line || !mmm_ui_text_valid(line, k->find_author ? 32 : 80)) {
+            return;
+        }
         strcpy(k->find_text, line);
         k->find_active = 1;
         k->question = KT_READY;
         find_page(s, 0);
         break;
-    case KT_NEWS_DATE:
-        news(s, line);
+    default:
         break;
-    case KT_MAIL_LIST:
-        if (*line && strcasecmp(line, "s") && strcasecmp(line, "r"))
-            break;
-        k->question = KT_READY;
-        k->mail_advance = 0;
-        mmm_mail_list(s,
-                      !*line                           ? MAIL_LIST_ALL
-                      : (*line == 's' || *line == 'S') ? MAIL_LIST_SENT
-                                                       : MAIL_LIST_INBOX,
-                      0);
-        break;
-    case KT_MAIL_TO:
-        if (!*line || !mmm_ui_mail_command(s, "send", line))
-            break;
-        k->question = KT_READY;
-        break;
-    case KT_FILE_TEXT:
-        if (!*line || !mmm_ui_filer_command(s, "find", line))
-            break;
-        k->question = KT_READY;
-        break;
-    case KT_FILE_NEWS: {
+    }
+}
+
+static void mail_list_answer(Session *s, const char *line) {
+    if (*line && strcasecmp(line, "s") && strcasecmp(line, "r")) {
+        return;
+    }
+    KtbbsUi *k = kt(s);
+    k->question = KT_READY;
+    k->mail_advance = 0;
+    mmm_mail_list(s,
+                  !*line                           ? MAIL_LIST_ALL
+                  : (*line == 's' || *line == 'S') ? MAIL_LIST_SENT
+                                                   : MAIL_LIST_INBOX,
+                  0);
+}
+
+static void file_answer(Session *s, KtbbsQuestion question, char *line) {
+    KtbbsUi *k = kt(s);
+    MmmUi *m = &k->shared;
+    if (question == KT_FILE_NEWS) {
         char date[11];
         uint64_t stamp;
         if (!*line) {
             session_display_menu_or_notice(s, DISPLAY_KT_FILE_DATE_REQUIRED, NULL);
-            break;
+            return;
         }
-        if (!ktbbs_date(line, date) || !date_filter(date, &stamp))
-            break;
+        if (!ktbbs_date(line, date) || !date_filter(date, &stamp)) {
+            return;
+        }
         strcpy(m->file_filter, date);
         m->file_action = VAULT_CMD_NEWS;
         k->question = KT_READY;
         mmm_ui_file_page(s, 0);
-        break;
-    }
-    case KT_FILE_ID:
-        if (!ktbbs_id(line, &id))
-            break;
+    } else if (question == KT_FILE_ID) {
+        uint32_t id;
+        if (!ktbbs_id(line, &id)) {
+            return;
+        }
         k->question = KT_READY;
         mmm_ui_transfer(s, 0, id, "", 0);
-        break;
-    case KT_FILE_UPLOAD:
-        if (!mmm_ui_filer_command(s, "put", line))
-            break;
+    } else if (question == KT_FILE_TEXT) {
+        if (*line && mmm_ui_filer_command(s, "find", line)) {
+            k->question = KT_READY;
+        }
+    } else if (question == KT_FILE_UPLOAD && mmm_ui_filer_command(s, "put", line)) {
         k->question = KT_READY;
+    }
+}
+
+static void telegram_answer(Session *s, KtbbsQuestion question, const char *line) {
+    KtbbsUi *k = kt(s);
+    if (question == KT_TELEGRAM_TO && *line) {
+        telegram(s, line);
+        return;
+    }
+    k->question = KT_READY;
+    if (!*line) {
+        return;
+    }
+    if (chat_text_valid(line)) {
+        mmm_chat_submit(s, 'D', k->telegram_target, k->telegram_generation, line);
+    } else {
+        mmm_bad_service_command(s);
+    }
+}
+
+static void delete_answer(Session *s, KtbbsQuestion question, const char *line) {
+    KtbbsUi *k = kt(s);
+    if (question == KT_DELETE_ID) {
+        if (ktbbs_id(line, &k->delete_id)) {
+            k->question = KT_DELETE_CONFIRM;
+        }
+        return;
+    }
+    k->question = KT_READY;
+    if (strcasecmp(line, "y")) {
+        return;
+    }
+    if (question == KT_MAIL_DELETE_CONFIRM) {
+        mmm_simple_operation(s, 'm', 'D', k->delete_id, JOB_MAIL);
+        return;
+    }
+    OperationRequest *q = mmm_request(s, 'Z');
+    if (q) {
+        q->action = 1;
+        q->cursor = 1;
+        q->number = k->delete_id;
+        mmm_submit(s, q, JOB_NOTE_CHANGE);
+    }
+}
+
+/* Even an invalid answer belongs to its prompt. Only idle input may become a command. */
+static int question_line(Session *s, char *line) {
+    KtbbsUi *k = kt(s);
+    KtbbsQuestion question = k->question;
+    if (question == KT_READY) {
+        return 0;
+    }
+    if (!strcmp(line, "0") && question != KT_TELEGRAM_TEXT && question != KT_SEARCH_TEXT) {
+        cancel_question(s, question);
+        return 1;
+    }
+    switch (question) {
+    case KT_ARTICLE_BOARD:
+        article_board_answer(s, line);
+        break;
+    case KT_FILE_BOARD:
+        file_board_answer(s, line);
+        break;
+    case KT_LIST_START:
+    case KT_READ_START:
+    case KT_READ_ID:
+    case KT_REPLY_ID:
+    case KT_SEARCH_KIND:
+    case KT_SEARCH_TEXT:
+        article_answer(s, question, line);
+        break;
+    case KT_NEWS_DATE:
+        news(s, line);
+        break;
+    case KT_MAIL_LIST:
+        mail_list_answer(s, line);
+        break;
+    case KT_MAIL_TO:
+        if (*line && mmm_ui_mail_command(s, "send", line)) {
+            k->question = KT_READY;
+        }
+        break;
+    case KT_FILE_TEXT:
+    case KT_FILE_NEWS:
+    case KT_FILE_ID:
+    case KT_FILE_UPLOAD:
+        file_answer(s, question, line);
         break;
     case KT_TELEGRAM_TO:
-        if (!*line)
-            k->question = KT_READY;
-        else
-            telegram(s, line);
-        break;
     case KT_TELEGRAM_TEXT:
-        k->question = KT_READY;
-        if (!*line)
-            break;
-        if (chat_text_valid(line))
-            mmm_chat_submit(s, 'D', k->telegram_target, k->telegram_generation, line);
-        else
-            mmm_bad_service_command(s);
+        telegram_answer(s, question, line);
         break;
     case KT_DELETE_ID:
-        if (ktbbs_id(line, &k->delete_id))
-            k->question = KT_DELETE_CONFIRM;
-        break;
     case KT_MAIL_DELETE_CONFIRM:
-        k->question = KT_READY;
-        if (!strcasecmp(line, "y"))
-            mmm_simple_operation(s, 'm', 'D', k->delete_id, JOB_MAIL);
-        break;
     case KT_DELETE_CONFIRM:
-        k->question = KT_READY;
-        if (!strcasecmp(line, "y")) {
-            OperationRequest *q = mmm_request(s, 'Z');
-            if (q) {
-                q->action = 1;
-                q->cursor = 1;
-                q->number = k->delete_id;
-                mmm_submit(s, q, JOB_NOTE_CHANGE);
-            }
-        }
+        delete_answer(s, question, line);
         break;
     default:
         return 0;
