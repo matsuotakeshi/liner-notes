@@ -262,7 +262,62 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
-static void vs_route_test(Session *s) {
+static void vs_reading_test(Session *s, OperationResult *r) {
+    VsUi *u = s->ui_binding.state;
+    u->common.screen = OPEN_SCREEN;
+    u->read_related = 1;
+    u->selector_root = 31;
+    vs_line(s, (char[]){"Q"});
+    assert(!u->read_related && !u->selector_root && u->common.screen == OPEN_SCREEN);
+    vs_line(s, (char[]){"Q"});
+    assert(u->common.screen == BOARD_SCREEN);
+
+    memset(r, 0, sizeof(*r));
+    SessionResultView ok = {.status = SESSION_RESULT_OK};
+    SessionResultView failed = {.status = SESSION_RESULT_FAILED};
+    u->common.screen = NEW_SCREEN;
+    u->automatic = u->scan = u->restore_mode = 1;
+    vs_result(s, JOB_VS_MARK, r, ok);
+    assert(u->next_display && u->scan);
+    vs_result(s, JOB_VS_MARK, r, failed);
+    assert(!u->next_display && !u->automatic && !u->scan && !u->restore_mode);
+
+    u->posting = 1;
+    u->direct.kind = VS_DIRECT_REPLY;
+    u->direct.parent = 18;
+    u->scan = 1;
+    vs_result(s, JOB_PREPARE, r, failed);
+    assert(!u->posting && u->direct.kind == VS_DIRECT_INVALID && !u->direct.parent);
+    assert(u->scan);
+    vs_result(s, JOB_BOARD, r, failed);
+    assert(!u->scan);
+
+    u->current = 19;
+    u->mail_reading = 1;
+    r->mail_action = 'D';
+    vs_result(s, JOB_MAIL, r, failed);
+    assert(u->current == 19 && u->mail_reading);
+    vs_result(s, JOB_MAIL, r, ok);
+    assert(!u->current && !u->mail_reading);
+}
+
+static void vs_edit_test(Session *s) {
+    VsUi *u = s->ui_binding.state;
+    MmmUi *m = &u->common;
+    m->input = INPUT_BODY;
+    strcpy(m->title, "sample");
+    strcpy(m->body, "One\r\nTwo\r\n");
+    assert(vs_editor(s, (char[]){"/O:2"}));
+    assert(u->input == VS_EDITOR_REPLACE && u->edit_line == 2);
+    assert(vs_editor(s, (char[]){"/ABT"}));
+    assert(u->input == VS_IDLE && !strcmp(m->body, "One\r\n/ABT\r\n"));
+    assert(vs_editor(s, (char[]){"/D:1"}));
+    assert(m->insert_at == 1 && !strcmp(m->body, "/ABT\r\n"));
+    assert(vs_editor(s, (char[]){"/I:2"}));
+    assert(m->insert_at == 2 && m->input == INPUT_BODY);
+}
+
+static void vs_route_test(Session *s, OperationResult *r) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_vs();
     s->ui_binding.active = ui;
@@ -298,6 +353,8 @@ static void vs_route_test(Session *s) {
     u->current = 33;
     vs_line(s, (char[]){"R"});
     assert(u->input == VS_IDLE && u->current == 33);
+    vs_reading_test(s, r);
+    vs_edit_test(s);
     free(s->ui_binding.state);
 }
 
@@ -323,7 +380,7 @@ void session_results_test(void) {
     mmm_results_test(s, r, session_ui_mash());
     ktbbs_route_test(s);
     wani_route_test(s);
-    vs_route_test(s);
+    vs_route_test(s, r);
     free(r);
     free(s);
 }
