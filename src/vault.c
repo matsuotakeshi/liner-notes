@@ -401,10 +401,12 @@ static int file_name_ok(const char *name) {
            !strpbrk(name, "/\\:");
 }
 
-static int entry_ok(const VaultEntry *e) {
-    return e->id && e->id <= VAULT_ID_MAX && e->size <= VAULT_MAX_BYTES && file_name_ok(e->name) &&
-           text_ok(e->description, 240, 1) && text_ok(e->publisher, 79, 0);
+/* New entries do not have a file ID yet. Journal replay checks the stored
+ * ID and size separately before accepting these same text fields. */
+static int entry_text_ok(const char *name, const char *description, const char *publisher) {
+    return file_name_ok(name) && text_ok(description, 240, 1) && text_ok(publisher, 79, 0);
 }
+
 static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
     memset(row, 0, ROW);
     row[0] = (unsigned char)kind;
@@ -444,8 +446,10 @@ static int decode(unsigned char row[ROW], VaultEntry *e) {
         if (!board_path(e->category))
             return 0;
     }
-    if (!entry_ok(e))
+    if (!e->id || e->id > VAULT_ID_MAX || e->size > VAULT_MAX_BYTES ||
+        !entry_text_ok(e->name, e->description, e->publisher)) {
         return 0;
+    }
     encode(canonical, e, (char)row[0]);
     return !memcmp(row, canonical, 608);
 }
@@ -1559,6 +1563,21 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     *id = highest + 1;
     return VAULT_OK;
 }
+
+/* Both callers validate the category path before copying into a fresh entry.
+ * Only capacity() assigns the ID, under the vault lock. */
+static int prepare_entry(VaultEntry *entry, const Principal *p, const char *name,
+                         const char *description, const char *category) {
+    if (!entry_text_ok(name, description, p->subject)) {
+        return 0;
+    }
+    strcpy(entry->category, category);
+    strcpy(entry->name, name);
+    strcpy(entry->description, description);
+    strcpy(entry->publisher, p->subject);
+    return 1;
+}
+
 VaultResult vault_import(Vault *v, const Principal *p, const char *source, const char *name,
                          const char *description, VaultEntry *out) {
     return vault_import_in(v, p, source, name, description, "", out);
@@ -1568,17 +1587,9 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
     if (!allowed(p, CAP_VAULT_MANAGE))
         return VAULT_DENIED;
     VaultEntry e = {0};
-    e.id = 1;
-    if (!board_path(category))
+    if (!board_path(category) || !prepare_entry(&e, p, name, description, category)) {
         return VAULT_INVALID;
-    strcpy(e.category, category);
-    if (!text_ok(name, 100, 0) || !text_ok(description, 240, 1))
-        return VAULT_INVALID;
-    strcpy(e.name, name);
-    strcpy(e.description, description);
-    strcpy(e.publisher, p->subject);
-    if (!entry_ok(&e))
-        return VAULT_INVALID;
+    }
     int source_fd = regular_open(source, O_RDONLY);
     struct STAT source_stat;
     if (source_fd < 0)
@@ -1647,19 +1658,11 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
     VaultEntry e = {0};
-    e.id = 1;
+    if (!board_path(category) || !hash || !prepare_entry(&e, p, name, description, category)) {
+        return VAULT_INVALID;
+    }
     e.size = size;
-    if (!board_path(category))
-        return VAULT_INVALID;
-    strcpy(e.category, category);
-    if (!hash || !text_ok(name, 100, 0) || !text_ok(description, 240, 1))
-        return VAULT_INVALID;
-    strcpy(e.name, name);
-    strcpy(e.description, description);
-    strcpy(e.publisher, p->subject);
-    memcpy(e.sha256, hash, 32);
-    if (!entry_ok(&e))
-        return VAULT_INVALID;
+    memcpy(e.sha256, hash, sizeof(e.sha256));
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)
