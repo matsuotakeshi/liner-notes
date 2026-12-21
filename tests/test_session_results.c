@@ -183,6 +183,45 @@ static void mmm_results_test(Session *s, OperationResult *r, const SessionUiAdap
     free(s->ui_binding.state);
 }
 
+static void ktbbs_route_test(Session *s) {
+    memset(s, 0, sizeof(*s));
+    const SessionUiAdapter *ui = session_ui_ktbbs();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.active = 1;
+    s->core.user = 3;
+    KtbbsUi *k = s->ui_binding.state;
+    k->shared.screen = MAIL_SCREEN;
+    k->mail_id = 38;
+    ktbbs_line(s, (char[]){"  k"});
+    assert(k->question == KT_MAIL_DELETE_CONFIRM && k->delete_id == 38);
+    /* A pending confirmation consumes T, even though it normally opens telegrams. */
+    ktbbs_line(s, (char[]){"T"});
+    assert(k->question == KT_READY && k->shared.screen == MAIL_SCREEN);
+    ktbbs_line(s, (char[]){"K #72"});
+    assert(k->question == KT_MAIL_DELETE_CONFIRM && k->delete_id == 72);
+    ktbbs_line(s, (char[]){"0"});
+    assert(k->question == KT_READY && k->shared.screen == MAIL_SCREEN);
+    ktbbs_line(s, (char[]){"T"});
+    assert(k->question == KT_TELEGRAM_TO);
+    ktbbs_line(s, (char[]){"0"});
+    k->shared.screen = FILER_SCREEN;
+    k->upload_protocol = 1;
+    ktbbs_line(s, (char[]){"0"});
+    assert(!k->upload_protocol && k->shared.screen == FILER_SCREEN);
+    ktbbs_line(s, (char[]){"S"});
+    assert(k->question == KT_FILE_TEXT);
+    ktbbs_line(s, (char[]){"0"});
+    ktbbs_line(s, (char[]){"D"});
+    assert(k->question == KT_FILE_ID);
+    ktbbs_line(s, (char[]){"0"});
+    k->shared.screen = MAIN_SCREEN;
+    ktbbs_line(s, (char[]){"K"});
+    assert(k->question == KT_DELETE_ID);
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -203,6 +242,7 @@ void session_results_test(void) {
     free(state);
     mmm_results_test(s, r, session_ui_mmm());
     mmm_results_test(s, r, session_ui_mash());
+    ktbbs_route_test(s);
     free(r);
     free(s);
 }
