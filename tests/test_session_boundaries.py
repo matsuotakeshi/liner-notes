@@ -19,6 +19,7 @@ PRIVATE_HEADERS = {
     'board.h',
     'board_request.h',
     'board_mail.h',
+    'board_mail_pages.h',
     'board_article.h',
     'board_article_pages.h',
     'board_traversal.h',
@@ -184,6 +185,7 @@ class SessionBoundaries(unittest.TestCase):
                     'messages.h',
                     'board_request.h',
                     'board_mail.h',
+                    'board_mail_pages.h',
                     'board_article.h',
                     'board_article_pages.h',
                     'board_traversal.h',
@@ -361,6 +363,17 @@ class SessionBoundaries(unittest.TestCase):
                 self.assertNotIn(name, worker)
                 self.assertNotIn(name, test)
 
+    def test_mail_pages_only_format_authorized_results(self):
+        source = SRC / 'board_mail_pages.c'
+        if not source.exists():  # The quality baseline predates the split.
+            return
+        recipe = compile_recipe('test-board-mail-pages')
+        for name in ('src/board_mail_pages.c', 'src/messages.c'):
+            self.assertEqual(recipe.count(name), 1)
+        self.assertTrue(set(reachable(source)).isdisjoint({'mailbox.h', 'mail_repository.h'}))
+        code = tokens(source.read_text(encoding='utf-8'))
+        self.assertNotRegex(code, r'\b(?:mail_core_\w+|mailbox_\w+|mail_files_\w+) \(')
+
     def test_member_pages_only_format_authorized_results(self):
         source = SRC / 'board_member_pages.c'
         if not source.exists():  # The quality baseline predates the split.
@@ -402,6 +415,7 @@ class SessionBoundaries(unittest.TestCase):
         for module in (
             'board_request.c',
             'board_mail.c',
+            'board_mail_pages.c',
             'board_article.c',
             'board_article_pages.c',
             'board_traversal.c',
