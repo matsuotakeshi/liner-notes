@@ -250,6 +250,35 @@ static void reject_record_columns(void) {
     }
 }
 
+/* Exercise the normalized attributes independently of the enclosing record checksum. */
+static void field_limits(void) {
+    Store s = {.db = db, .id = 3, .kind = 3};
+    unsigned char attrs[128] = {'Q'}, copy[128] = {0};
+    size_t bytes = sizeof(attrs);
+    /* The fourth member fixture is a password reset. Only its child is replaced. */
+    const sqlite3_int64 at = 8 + 3 * 128;
+    assert(sql(db, "BEGIN IMMEDIATE;DELETE FROM member_password_reset WHERE stream=3"));
+    assert(sqlite3_changes(db) == 1);
+    rput(attrs + 8, UINT32_MAX);
+    rput(attrs + 12, UINT32_MAX);
+    rput(attrs + 16, 0x80000000u);
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    rput(attrs + 16, 0x7fffffffu);
+    attrs[123] = 1;
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    attrs[123] = 0;
+    bytes--;
+    assert(!normal_fields(&s, at, 'Q', attrs, &bytes, 1) && bytes == 127);
+    bytes++;
+    assert(normal_fields(&s, at, 'Q', attrs, &bytes, 1));
+    bytes = 0;
+    assert(normal_fields(&s, at, 'Q', copy, &bytes, 0));
+    assert(bytes == sizeof(attrs) && !memcmp(attrs, copy, bytes));
+    assert(!normal_fields(&s, at + 1, 'Q', copy, &bytes, 0));
+    assert(sql(db, "ROLLBACK"));
+    assert(sqlite3_next_stmt(db, NULL) == NULL);
+}
+
 static void fault_tests(void) {
     Store s = {.db = db, .id = 3, .kind = 3, .length = 99999};
     unsigned char r[128] = {0};
@@ -315,6 +344,7 @@ int main(int argc, char **argv) {
     article_fixtures();
     vault_fixtures();
     reject_record_columns();
+    field_limits();
     fault_tests();
     if (prefix) {
         char path[4096];
