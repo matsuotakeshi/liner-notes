@@ -117,13 +117,16 @@ _Static_assert(VAULT_GUIDE_COPY_BYTES <= VAULT_GUIDE_LIVE_BYTES, "guide copy buf
 
 int vault_guide_valid(const char *s) {
     size_t n = strlen(s);
-    if (n > VAULT_GUIDE_BYTES)
+    if (n > VAULT_GUIDE_BYTES) {
         return 0;
+    }
     char copy[VAULT_GUIDE_BYTES + 1];
     memcpy(copy, s, n + 1);
-    for (size_t i = 0; i < n; i++)
-        if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t')
+    for (size_t i = 0; i < n; i++) {
+        if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t') {
             copy[i] = ' ';
+        }
+    }
     return vault_text_valid(copy, VAULT_GUIDE_BYTES, 1);
 }
 

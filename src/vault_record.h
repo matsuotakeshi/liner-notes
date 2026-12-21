@@ -34,11 +34,7 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
 int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                             uint32_t limit);
 /** Multipart i/j/k records. Only the joined text must be valid UTF-8. */
-enum {
-    VAULT_GUIDE_BYTES = 8192,
-    VAULT_GUIDE_LIVE_BYTES = 240,
-    VAULT_GUIDE_COPY_BYTES = 236
-};
+enum { VAULT_GUIDE_BYTES = 8192, VAULT_GUIDE_LIVE_BYTES = 240, VAULT_GUIDE_COPY_BYTES = 236 };
 typedef enum { VAULT_GUIDE_LIVE, VAULT_GUIDE_SNAPSHOT } VaultGuideFormat;
 
 /** Initially zeroed. A nonzero board requires continuation or commit before EOF. */
