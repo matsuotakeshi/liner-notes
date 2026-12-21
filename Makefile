@@ -254,7 +254,7 @@ clean:
 	rm -f test-ui-format test-ui-format.exe
 	rm -f test-display-catalog test-display-catalog.exe
 	rm -f test-display-template test-display-template.exe
-	rm -f test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
+	rm -f test-session-conference test-erika-k-input test-wwiv-input test-mmm-input test-mmm-numbers test-ktbbs-input test-big-model-input test-conference-core test-wani-bbs-input test-net-cock-input test-vs-input
 	rm -f liner-notes-solaris-door-child
 	rm -f test-session-ui-lifecycle test-session-core test-session-policy-core test-form-flow-core test-message-flow-core test-list-navigation-core test-mail-navigation-core test-preference-core test-traversal-core test-batch-core test-editor-interface test-connector-protocol test-terminal-policy test-connector-core test-notification-core test-connection-core test-chat-core test-door-core test-editor-core test-link-core test-authentication-core test-vault-management-core test-vault-query-core test-download-core test-download-store test-activity-core test-activity-store test-catalog-group-core test-catalog-group-store test-board-topology-core test-catalog-policy-core test-catalog-core test-member-settings-store test-mail-core test-member-core test-article-core test-storage-init liner-notes-door-lock runtime vaultctl memberctl dbconvert generate-structured generate-scale generate-members test-adapters test-chat test-vault-core test-upload-core test-transfer-connector test-userlog test-stage61-userlog test-zhost
 
@@ -853,7 +853,11 @@ check: test-storage-normalized
 # The authoritative codec changed: exercise scale/RSS once in existing check.
 check: test-stage70-scale
 
-.PHONY: test-conference-core test-conference
+.PHONY: test-conference-core test-conference test-session-conference
+test-session-conference: tests/test_session_conference.c src/session_conference.c src/session_internal.h src/session_display.h src/conference_core.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_session_conference.c src/session_conference.c $(LDLIBS) -o test-session-conference
+	./test-session-conference
+
 test-conference-core: tests/test_conference_core.c src/conference_core.c src/conference_core.h src/chat_core.c src/chat_core.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_conference_core.c src/conference_core.c src/chat_core.c $(SQLITE_LIBS) -o test-conference-core
 	./test-conference-core
@@ -861,7 +865,7 @@ test-conference-core: tests/test_conference_core.c src/conference_core.c src/con
 test-conference: runtime dbconvert
 	$(PYTHON) tests/test_conference.py ./runtime
 
-check: test-conference-core test-conference
+check: test-conference-core test-conference test-session-conference
 
 .PHONY: test-mmm-ui
 runtime test-adapters: src/mmm_input.h
