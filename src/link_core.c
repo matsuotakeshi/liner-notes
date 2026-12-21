@@ -113,6 +113,87 @@ LinkOutcome link_core_lookup(const LinkActor *actor, uint32_t board, const char 
     LinkOutcome result = admit(actor, board);
     return result == LINK_OK ? lookup(board, origin, key, out) : result;
 }
+/* Only a new revision reaches these checks. A replay returns the stored
+ * reference after the same access checks as a new event. */
+static LinkOutcome validate_successor(const LinkEvent *input, LinkReference ref) {
+    int checkpoint = input->kind == 'C' || input->kind == 'W';
+    if ((!checkpoint && input->revision != ref.revision + 1) ||
+        (!ref.id && input->kind != 'P' && !checkpoint) || (ref.id && input->kind == 'P'))
+        return LINK_PREDECESSOR;
+    if (!input->kind || !strchr("PTDCW", input->kind))
+        return LINK_ACTION;
+    if (ref.id && ((link_repository_removed(ref.id) && input->kind != 'W') ||
+                   !link_repository_on_board(ref.id, input->board)))
+        return LINK_UNAVAILABLE;
+    if (!input->title || !input->body || !input->author || strlen(input->author) > 32 ||
+        strlen(input->body) > CONTENT_BODY)
+        return LINK_ACTION;
+    if ((input->kind == 'P' || input->kind == 'T' || input->kind == 'C') &&
+        !text_valid(input->title, 80, 0))
+        return LINK_TITLE;
+    if (!text_valid(input->author, 32, 1) || !text_valid(input->title, 80, 1) || !input->created ||
+        input->created > 253402300799ULL)
+        return LINK_ACTION;
+    for (const unsigned char *p = (const unsigned char *)input->body; *p; p++)
+        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
+            return LINK_ACTION;
+    return LINK_OK;
+}
+
+static void format_alias(const LinkEvent *event, char *alias, size_t capacity) {
+    size_t author_size = strlen(event->author);
+    if (author_size > 22) {
+        author_size = 22;
+        while (author_size && ((unsigned char)event->author[author_size] & 0xc0) == 0x80)
+            author_size--;
+    }
+    snprintf(alias, capacity, "@%.8s:%.*s", event->origin, (int)author_size, event->author);
+}
+
+/* Validate creation before recording intent. Publish the reference only
+ * after the actual post (if needed) and recovery have both succeeded. */
+static LinkOutcome apply_successor(const LinkActor *actor, const LinkEvent *input,
+                                   LinkReference ref, LinkApplied *out) {
+    LinkEvent event = *input;
+    int create = !ref.id;
+    if (create && event.kind == 'W') {
+        event.title = "Withdrawn";
+        event.body = "[Article withdrawn at origin]\r\n";
+    }
+    char alias[33], hash[65];
+    if (!link_content_hash(event.body, hash))
+        return storage();
+    format_alias(&event, alias, sizeof(alias));
+    if (!create && event.kind == 'C') {
+        int match = link_repository_matches(ref.id, &event, alias, hash);
+        if (match < 0)
+            return storage();
+        if (!match)
+            return LINK_CONFLICT;
+    }
+    if (create) {
+        if (event.parent && !link_repository_on_board(event.parent, event.board))
+            return LINK_PARENT;
+        LinkOutcome result = link_repository_post(actor, &event, alias, 1, &ref.id);
+        if (result != LINK_OK)
+            return result;
+    }
+    if (!link_repository_intent(actor, &event, ref.id, alias, hash))
+        return storage();
+    if (create) {
+        uint32_t committed = 0;
+        if (link_repository_post(actor, &event, alias, 0, &committed) != LINK_OK ||
+            committed != ref.id)
+            return storage();
+    }
+    if (!link_repository_recover())
+        return storage();
+    out->reference.id = ref.id;
+    out->reference.revision = event.revision;
+    out->created = create;
+    return LINK_OK;
+}
+
 LinkOutcome link_core_apply(const LinkActor *actor, const LinkEvent *input, LinkApplied *out) {
     if (!out)
         return LINK_ACTION;
@@ -135,69 +216,8 @@ LinkOutcome link_core_apply(const LinkActor *actor, const LinkEvent *input, Link
         out->reference = ref;
         return LINK_OK;
     }
-    int checkpoint = input->kind == 'C' || input->kind == 'W';
-    if ((!checkpoint && input->revision != ref.revision + 1) ||
-        (!ref.id && input->kind != 'P' && !checkpoint) || (ref.id && input->kind == 'P'))
-        return LINK_PREDECESSOR;
-    if (!input->kind || !strchr("PTDCW", input->kind))
-        return LINK_ACTION;
-    if (ref.id && ((link_repository_removed(ref.id) && input->kind != 'W') ||
-                   !link_repository_on_board(ref.id, input->board)))
-        return LINK_UNAVAILABLE;
-    if (!input->title || !input->body || !input->author || strlen(input->author) > 32 ||
-        strlen(input->body) > CONTENT_BODY)
-        return LINK_ACTION;
-    if ((input->kind == 'P' || input->kind == 'T' || input->kind == 'C') &&
-        !text_valid(input->title, 80, 0))
-        return LINK_TITLE;
-    if (!text_valid(input->author, 32, 1) || !text_valid(input->title, 80, 1) || !input->created ||
-        input->created > 253402300799ULL)
-        return LINK_ACTION;
-    for (const unsigned char *p = (const unsigned char *)input->body; *p; p++)
-        if ((*p < 32 && *p != '\r' && *p != '\n' && *p != '\t') || *p == 127)
-            return LINK_ACTION;
-    LinkEvent event = *input;
-    int create = !ref.id;
-    if (create && event.kind == 'W') {
-        event.title = "Withdrawn";
-        event.body = "[Article withdrawn at origin]\r\n";
-    }
-    char alias[33], hash[65];
-    if (!link_content_hash(event.body, hash))
-        return storage();
-    size_t author_size = strlen(event.author);
-    if (author_size > 22) {
-        author_size = 22;
-        while (author_size && ((unsigned char)event.author[author_size] & 0xc0) == 0x80)
-            author_size--;
-    }
-    snprintf(alias, sizeof(alias), "@%.8s:%.*s", event.origin, (int)author_size, event.author);
-    if (!create && event.kind == 'C') {
-        int match = link_repository_matches(ref.id, &event, alias, hash);
-        if (match < 0)
-            return storage();
-        if (!match)
-            return LINK_CONFLICT;
-    }
-    if (create) {
-        if (event.parent && !link_repository_on_board(event.parent, event.board))
-            return LINK_PARENT;
-        result = link_repository_post(actor, &event, alias, 1, &ref.id);
-        if (result != LINK_OK)
-            return result;
-    }
-    if (!link_repository_intent(actor, &event, ref.id, alias, hash))
-        return storage();
-    if (create) {
-        uint32_t committed = 0;
-        if (link_repository_post(actor, &event, alias, 0, &committed) != LINK_OK ||
-            committed != ref.id)
-            return storage();
-    }
-    if (!link_repository_recover())
-        return storage();
-    out->reference.id = ref.id;
-    out->reference.revision = event.revision;
-    out->created = create;
-    return LINK_OK;
+    result = validate_successor(input, ref);
+    if (result != LINK_OK)
+        return result;
+    return apply_successor(actor, input, ref, out);
 }
