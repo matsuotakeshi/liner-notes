@@ -58,28 +58,33 @@ static int apply_summary(const DurableRow *r) {
     int n = 0;
     char canonical[80];
     if (count || !r->actor || r->target || totals[r->actor].logins ||
-        sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last,
-               &n) != 3 ||
-        r->text[n] || !logins || last > 253402300799ULL)
+        sscanf(r->text, "%" SCNu64 " %" SCNu64 " %" SCNu64 "%n", &logins, &elapsed, &last, &n) !=
+            3 ||
+        r->text[n] || !logins || last > 253402300799ULL) {
         return 0;
+    }
     snprintf(canonical, sizeof(canonical), "%" PRIu64 " %" PRIu64 " %" PRIu64, logins, elapsed,
              last);
-    if (strcmp(canonical, r->text))
+    if (strcmp(canonical, r->text)) {
         return 0;
+    }
     totals[r->actor] = (Stats){logins, elapsed, last};
     return 1;
 }
 
 static int apply_login(Live *l, const DurableRow *r) {
-    if (!r->actor || l->user || *r->text)
+    if (!r->actor || l->user || *r->text) {
         return 0;
-    if (totals[r->actor].logins == UINT64_MAX)
+    }
+    if (totals[r->actor].logins == UINT64_MAX) {
         return 0;
+    }
     l->user = r->actor;
     l->elapsed = 0;
     totals[l->user].logins++;
-    if (r->time > totals[l->user].last)
+    if (r->time > totals[l->user].last) {
         totals[l->user].last = r->time;
+    }
     return 1;
 }
 
@@ -87,13 +92,15 @@ static int apply_duration(Live *l, const DurableRow *r) {
     uint64_t elapsed;
     int n = 0;
     if (!strchr("TOEX", r->kind) || !r->kind || r->actor != l->user ||
-        sscanf(r->text, "%" SCNu64 "%n", &elapsed, &n) != 1 || r->text[n] ||
-        elapsed < l->elapsed || (!l->user && elapsed))
+        sscanf(r->text, "%" SCNu64 "%n", &elapsed, &n) != 1 || r->text[n] || elapsed < l->elapsed ||
+        (!l->user && elapsed)) {
         return 0;
+    }
     if (l->user) {
         uint64_t delta = elapsed - l->elapsed;
-        if (UINT64_MAX - totals[l->user].elapsed < delta)
+        if (UINT64_MAX - totals[l->user].elapsed < delta) {
             return 0;
+        }
         totals[l->user].elapsed += delta;
     }
     l->elapsed = elapsed;
@@ -102,46 +109,56 @@ static int apply_duration(Live *l, const DurableRow *r) {
 
 static int apply(void *unused, const DurableRow *r) {
     (void)unused;
-    if (r->actor > MEMBER_MAX)
+    if (r->actor > MEMBER_MAX) {
         return 0;
-    if (r->kind == 'S')
+    }
+    if (r->kind == 'S') {
         return apply_summary(r);
-    if (!reserve())
+    }
+    if (!reserve()) {
         return 0;
+    }
     Live *l = NULL;
     uint64_t elapsed = 0;
     if (r->kind == 'C') {
-        if (r->actor || r->target || (strcmp(r->text, "TELNET") && strcmp(r->text, "RAW")))
+        if (r->actor || r->target || (strcmp(r->text, "TELNET") && strcmp(r->text, "RAW"))) {
             return 0;
-        for (unsigned i = 0; i < CONNECTION_MAX; i++)
+        }
+        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
             if (!live[i].id) {
                 l = &live[i];
                 break;
             }
-        if (!l)
+        }
+        if (!l) {
             return 0;
+        }
         l->id = r->sequence;
     } else {
         l = connection(r->target);
-        if (!l)
+        if (!l) {
             return 0;
+        }
         if (r->kind == 'L') {
-            if (!apply_login(l, r))
+            if (!apply_login(l, r)) {
                 return 0;
+            }
         } else {
-            if (!apply_duration(l, r))
+            if (!apply_duration(l, r)) {
                 return 0;
+            }
             elapsed = l->elapsed;
         }
     }
     Event e = {r->sequence, r->actor, r->kind == 'C' ? r->sequence : r->target, r->kind, r->time,
                elapsed,     {0}};
-    if (r->kind == 'C')
+    if (r->kind == 'C') {
         snprintf(e.transport, sizeof(e.transport), "%.7s", r->text);
+    }
     events[count++] = e;
-    if (r->kind == 'E' || r->kind == 'X')
+    if (r->kind == 'E' || r->kind == 'X') {
         memset(l, 0, sizeof(*l));
-    else if (r->kind == 'O') {
+    } else if (r->kind == 'O') {
         l->user = 0;
         l->elapsed = l->start = l->checkpoint = 0;
     }
@@ -259,10 +276,12 @@ uint64_t userlog_last_login(uint32_t user) {
     return enabled && user && user <= MEMBER_MAX ? totals[user].last : 0;
 }
 static const char *page_error(uint32_t user, uint32_t cursor) {
-    if (!enabled || journal.broken)
+    if (!enabled || journal.broken) {
         return !enabled ? "ERR userlog disabled\r\n" : "ERR userlog storage\r\n";
-    if (user > MEMBER_MAX || cursor > count + 1)
+    }
+    if (user > MEMBER_MAX || cursor > count + 1) {
         return "ERR command\r\n";
+    }
     return NULL;
 }
 
@@ -270,21 +289,25 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
                              UserlogReport *page) {
     memset(page, 0, sizeof(*page));
     const char *error = page_error(user, cursor);
-    if (error)
+    if (error) {
         return error;
+    }
     page->user = all ? 0 : user;
     if (stats) {
         uint64_t elapsed = 0;
         for (uint32_t i = all ? 1 : user; i <= (all ? MEMBER_MAX : user); i++) {
             page->logins += totals[i].logins;
             elapsed += totals[i].elapsed;
-            if (totals[i].last > page->last)
+            if (totals[i].last > page->last) {
                 page->last = totals[i].last;
+            }
         }
-        for (unsigned i = 0; i < CONNECTION_MAX; i++)
+        for (unsigned i = 0; i < CONNECTION_MAX; i++) {
             if (live[i].user && (all || live[i].user == user) && now >= live[i].start &&
-                now - live[i].start >= live[i].elapsed)
+                now - live[i].start >= live[i].elapsed) {
                 elapsed += now - live[i].start - live[i].elapsed;
+            }
+        }
         page->seconds = elapsed / 1000;
         return NULL;
     }
@@ -292,8 +315,9 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     unsigned scanned = 0;
     while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
         const Event *e = &events[--index];
-        if (e->kind == 'T' || (!all && e->user != user))
+        if (e->kind == 'T' || (!all && e->user != user)) {
             continue;
+        }
         page->rows[page->count++] =
             (UserlogRow){e->id, e->connection, e->user, e->kind, e->at, e->elapsed / 1000};
     }
@@ -553,12 +577,13 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
     uint64_t end = 0;
     uint64_t elapsed = 0;
     const char *transport = "UNKNOWN";
-    for (size_t i = index; i > 0; i--)
+    for (size_t i = index; i > 0; i--) {
         if (events[i - 1].kind == 'C' && events[i - 1].connection == e->connection) {
             transport = events[i - 1].transport;
             break;
         }
-    for (size_t i = index + 1; i < count; i++)
+    }
+    for (size_t i = index + 1; i < count; i++) {
         if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
             elapsed = events[i].elapsed;
             if (events[i].kind != 'T') {
@@ -566,10 +591,12 @@ static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSess
                 break;
             }
         }
+    }
     if (!end) {
         Live *l = connection(e->connection);
-        if (l && l->user == e->user && now >= l->start)
+        if (l && l->user == e->user && now >= l->start) {
             elapsed = now - l->start;
+        }
     }
     *row = (UserlogSessionRow){.connection = e->connection,
                                .user = e->user,
@@ -584,25 +611,31 @@ const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64
                                  UserlogSessionPage *page) {
     memset(page, 0, sizeof(*page));
     const char *error = page_error(user, cursor);
-    if (error)
+    if (error) {
         return error;
+    }
     /* A login's ordinal is its member's lifetime count minus newer logins. */
     uint64_t *newer = calloc(MEMBER_MAX + 1, sizeof(*newer));
-    if (!newer)
+    if (!newer) {
         return "ERR userlog allocation\r\n";
+    }
     size_t index = cursor ? cursor - 1 : count;
     unsigned scanned = 0;
-    for (size_t i = count; i > index; i--)
-        if (events[i - 1].kind == 'L')
+    for (size_t i = count; i > index; i--) {
+        if (events[i - 1].kind == 'L') {
             newer[events[i - 1].user]++;
+        }
+    }
     while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
         const Event *e = &events[--index];
-        if (e->kind != 'L')
+        if (e->kind != 'L') {
             continue;
+        }
         uint64_t number = totals[e->user].logins - newer[e->user];
         newer[e->user]++;
-        if (!all && e->user != user)
+        if (!all && e->user != user) {
             continue;
+        }
         session_row(index, number, now, &page->rows[page->count++]);
     }
     page->next = index ? (uint32_t)(index + 1) : 0;
