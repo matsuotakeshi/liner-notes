@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "dddca01545a27d6b2572615fbe55fa50bea0df429e716d5f8ddb6d7a7cf99c7a",
+  "Makefile": "75700a4f6e973bfa246a89c30f8e86a731884a47aa66e4e4327f4b96e3ef8aa0",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -444,7 +444,7 @@
   "src/article_moderation_core.c": "87b01f9d2b69f6c1243981e74bce7859fe6344ab6f30753457c6dc90b2f96b2d",
   "src/article_page_core.c": "8baddad90f5cfdc74af7c7f3a8b3427423b7e5f20dcd67f0b668334874afecf5",
   "src/article_core_internal.h": "102952605b8528f06523c61f02cf650c308bbaafb1fb19162d21392da41185f1",
-  "src/display_resources.c": "c8b5ce3c78cc1a48b4f3a54b88ea43b576cf4c21e701a2382bfb98b98161e0ac",
+  "src/display_resources.c": "39e6363f0200e51e3581b4606ae00733834ab523ccdc91ca3d97d74d9d87cb62",
   "src/display_fields.c": "63b19432b118a4b16704c0a669e0d4628b9839e1938ab7d280aefd6a3f4342bf",
   "src/display_fields.h": "27c64aca0a404244e1b91e637613c411f92dc31f501c87baa58209f91bcc5dbb",
   "src/display_registry.inc": "bfa8a9c330a6190fc3bbb552642c0e9d531bc96d6ede073582eebcbc4032a475",
@@ -626,5 +626,7 @@
   "src/member_fields.c": "ba8ef50d66f3a82397140943517e4e3bc94e0d6f536d7869dcf6e65150cf15be",
   "src/utf8_plain.h": "e9ea1e59b3a54984c8fc42f5226c7dfc55b4f0834767816be0b031553c80483c",
   "tests/test_member_fields.c": "6b9d73acbe3409f4f8ec53b28a04ae20aa13897d95fc081abe3fc27550d1dd33",
-  "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45"
+  "tests/test_profile_service.py": "b7d427fb381e0cf7a467233ac0215ec1d187f449e9875ef826106db1e1abce45",
+  "src/display_stock.c": "4024cb6ec48852d5c3564b3547945693dc5f5656ac82438e089d3cffe3a3c6af",
+  "src/display_stock.h": "bdc82e4faf9a22aa589025b5232e74c389cb66332cc8036b8c5ab0fe868739aa"
 }
