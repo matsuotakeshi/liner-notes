@@ -185,6 +185,48 @@ static void mmm_results_test(Session *s, OperationResult *r, const SessionUiAdap
     free(s->ui_binding.state);
 }
 
+static void mmm_input_test(Session *s, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    MmmUi *m = s->ui_binding.state;
+    m->input = INPUT_TITLE;
+    ui->line(s, (char[]){"Mixed Case"}, 10);
+    assert(!strcmp(m->title, "Mixed Case") && m->input == INPUT_BODY && m->insert_at == 1);
+    ui->line(s, (char[]){"w"}, 1);
+    ui->line(s, (char[]){"Line Two"}, 8);
+    ui->line(s, (char[]){"."}, 1);
+    assert(m->input == INPUT_EDITOR && !strcmp(m->body, "w\r\nLine Two\r\n"));
+    ui->line(s, (char[]){"r 2 Two II"}, 10);
+    assert(!strcmp(m->body, "w\r\nLine II\r\n"));
+    ui->line(s, (char[]){"d !2"}, 4);
+    assert(!strcmp(m->body, "Line II\r\n"));
+    ui->line(s, (char[]){"i 1"}, 3);
+    assert(m->input == INPUT_BODY && m->insert_at == 1 && !m->numbered);
+    ui->line(s, (char[]){"Start"}, 5);
+    ui->line(s, (char[]){"."}, 1);
+    assert(!strcmp(m->body, "Start\r\nLine II\r\n"));
+    ui->line(s, (char[]){"a"}, 1);
+    assert(m->input == INPUT_BODY && m->insert_at == 3 && m->numbered);
+    ui->line(s, (char[]){"."}, 1);
+    ui->line(s, (char[]){"q"}, 1);
+    assert(m->input == INPUT_NONE && !m->body[0] && !m->title[0]);
+
+    m->screen = OPEN_SCREEN;
+    ui->key(s, '\'');
+    assert(m->input == INPUT_FIND && m->search_responses);
+    m->input = INPUT_NONE;
+    ui->key(s, 'b');
+    assert(m->input == INPUT_NOTE && !m->search_responses);
+    m->input = INPUT_NONE;
+    m->screen = NEW_SCREEN;
+    m->stream_paused = 1;
+    ui->key(s, 'C');
+    assert(m->continuous && !m->stream_paused);
+    free(s->ui_binding.state);
+}
+
 static void ktbbs_route_test(Session *s) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_ktbbs();
@@ -378,6 +420,8 @@ void session_results_test(void) {
     free(state);
     mmm_results_test(s, r, session_ui_mmm());
     mmm_results_test(s, r, session_ui_mash());
+    mmm_input_test(s, session_ui_mmm());
+    mmm_input_test(s, session_ui_mash());
     ktbbs_route_test(s);
     wani_route_test(s);
     vs_route_test(s, r);
