@@ -688,6 +688,8 @@
       "sources": [
         "help/ja/adminboards.txt",
         "boards.example.conf",
+        "src/board_article.c",
+        "tests/test_session_operations.c",
         "src/board.c",
         "src/board_policy.c",
         "src/article_core.c",
