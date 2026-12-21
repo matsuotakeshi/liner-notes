@@ -1,4 +1,5 @@
 /* Verify result priority without a live connection or worker. */
+#include "session_big_model.h"
 #include "session_internal.h"
 #include "session_mmm_internal.h"
 #include "session_net_cock.h"
@@ -356,6 +357,48 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     free(s->ui_binding.state);
 }
 
+static void big_model_input_test(Session *s) {
+    memset(s, 0, sizeof(*s));
+    const SessionUiAdapter *ui = session_ui_big_model();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.user = 3;
+    BigModelUi *u = s->ui_binding.state;
+    u->quiet = 1;
+    u->shared.screen = NEW_SCREEN;
+    u->news_cursor = 17;
+    big_model_line(s, (char[]){"  q"});
+    assert(u->news_suspended && u->news_cursor == 17 && u->shared.screen == MAIN_SCREEN);
+
+    u->shared.screen = TERM_SCREEN;
+    big_model_line(s, (char[]){"5"});
+    assert(u->input == BIG_MODEL_TERM_DATE);
+    big_model_line(s, (char[]){"0"});
+    assert(u->input == BIG_MODEL_TERM_DATE && u->shared.screen == TERM_SCREEN);
+    big_model_line(s, (char[]){"reset"});
+    assert(u->input == BIG_MODEL_READY && !u->override_date);
+    big_model_line(s, (char[]){"0"});
+    assert(u->shared.screen == MAIN_SCREEN);
+    big_model_line(s, (char[]){"M"});
+    assert(u->shared.screen == MAIL_SCREEN);
+    big_model_line(s, (char[]){"/"});
+    assert(u->shared.screen == MAIN_SCREEN);
+
+    u->shared.screen = TALK_SCREEN;
+    big_model_line(s, (char[]){"0"});
+    assert(u->shared.screen == BIG_MODEL_EXT_SCREEN);
+    u->input = BIG_MODEL_DESTINATION;
+    u->recipient_count = 1;
+    u->destination.generation = 91;
+    big_model_line(s, (char[]){"0"});
+    assert(big_model_ready(s) && !u->recipient_count && !u->destination.generation);
+    assert(u->shared.screen == BIG_MODEL_EXT_SCREEN);
+    big_model_line(s, (char[]){"0"});
+    assert(u->shared.screen == MAIN_SCREEN);
+    free(s->ui_binding.state);
+}
+
 static void wwiv_input_test(Session *s, OperationResult *r) {
     memset(s, 0, sizeof(*s));
     memset(r, 0, sizeof(*r));
@@ -521,6 +564,7 @@ void session_results_test(void) {
     ktbbs_route_test(s);
     wani_route_test(s);
     net_cock_input_test(s, r);
+    big_model_input_test(s);
     wwiv_input_test(s, r);
     vs_route_test(s, r);
     free(r);
