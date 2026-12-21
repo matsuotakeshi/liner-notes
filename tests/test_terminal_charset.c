@@ -16,7 +16,38 @@ static int capture(void *context, const unsigned char *data, size_t size) {
     return 1;
 }
 
+/* A command, its line ending and the first frame may share one input buffer. */
+static void binary_handoff(void) {
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
+    const unsigned char negotiate[] = {255, 253, 0, 255, 251, 0};
+    for (size_t i = 0; i < sizeof(negotiate); i++)
+        assert(terminal_receive(&t, negotiate[i], 0) == 0);
+    assert(terminal_binary_ready(&t));
+    for (int i = 0; i < 2; i++) {
+        assert(terminal_receive(&t, 'x', 0) == 0);
+        assert(terminal_receive(&t, '\r', 0) == TERMINAL_LINE);
+        terminal_clear(&t);
+        terminal_set_binary(&t, 1);
+        unsigned char byte = 0;
+        assert(!terminal_binary_receive(&t, i ? '\n' : 0, &byte));
+        assert(terminal_binary_receive(&t, '~', &byte) == 1 && byte == '~');
+        assert(terminal_binary_receive(&t, 0, &byte) == 1 && byte == 0);
+        assert(!terminal_binary_receive(&t, 255, &byte));
+        assert(terminal_binary_receive(&t, 255, &byte) == 1 && byte == 255);
+        terminal_set_binary(&t, 0);
+    }
+    terminal_set_binary(&t, 1);
+    unsigned char byte;
+    assert(!terminal_binary_receive(&t, 255, &byte));
+    assert(!terminal_binary_receive(&t, 252, &byte));
+    assert(terminal_binary_receive(&t, 0, &byte) < 0);
+    terminal_dispose(&t);
+}
+
 int main(void) {
+    binary_handoff();
     TerminalEncoding encoding;
     assert(terminal_encoding_parse("shift_jis", &encoding) && encoding == CHARSET_SHIFT_JIS);
     assert(!terminal_encoding_parse("CP932//IGNORE", &encoding));
