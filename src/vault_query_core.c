@@ -18,38 +18,47 @@ static VaultResult access_check(Vault *v, const Principal *p) {
 static void apply_news_cutoff(VaultQueryFiles *out, uint64_t until) {
     size_t kept = 0;
     for (size_t i = 0; i < out->count; i++) {
-        if (out->rows[i].created <= until)
+        if (out->rows[i].created <= until) {
             out->rows[kept++] = out->rows[i];
+        }
     }
     memset(out->rows + kept, 0, sizeof(out->rows) - kept * sizeof(out->rows[0]));
     out->count = kept;
 }
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
-    if (!out)
+    if (!out) {
         return VAULT_INVALID;
+    }
     memset(out, 0, sizeof(*out));
     VaultResult r = access_check(v, p);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    if (!q)
+    }
+    if (!q) {
         return VAULT_INVALID;
+    }
     if (q->check_scope) {
-        if (!q->scope)
+        if (!q->scope) {
             return VAULT_INVALID;
+        }
         VaultBoard board;
-        if (vault_board_get(v, p, q->scope, &board) != VAULT_OK)
+        if (vault_board_get(v, p, q->scope, &board) != VAULT_OK) {
             return VAULT_DENIED;
+        }
     }
     if (q->news) {
-        if (!q->date_valid)
+        if (!q->date_valid) {
             return VAULT_INVALID;
+        }
         r = vault_news_in(v, p, q->cursor, q->since, q->scope, out->rows, &out->count, &out->next);
-        if (r == VAULT_OK && q->has_until)
+        if (r == VAULT_OK && q->has_until) {
             apply_news_cutoff(out, q->until);
+        }
     } else {
-        if (!q->pattern)
+        if (!q->pattern) {
             return VAULT_INVALID;
+        }
         r = vault_search_field(v, p, q->cursor, q->pattern, q->scope, q->field, out->rows,
                                &out->count, &out->next);
     }
