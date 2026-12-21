@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "board_member.h"
+#include "board_member_pages.h"
 #include "board_request.h"
 #include "article_repository.h"
 #include "catalog.h"
@@ -47,26 +48,7 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
         board_member_result(result, r);
         return;
     }
-    OPERATION_PAGE(r, PROFILE, profile, profile);
-    size_t used =
-        (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user, profile.name);
-    for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
-        const char *value = member_profile_value(&profile, field);
-        if (field >= 7 && !*value) {
-            continue;
-        }
-        if (field == 1 && strchr(value, '\n')) {
-            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "BIO \r\n");
-        } else {
-            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s\r\n",
-                                     profile_key(field), value);
-        }
-    }
-    if (strchr(profile.bio, '\n')) {
-        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "PROFILEBODY %zu\r\n%s",
-                                 strlen(profile.bio), profile.bio);
-    }
-    snprintf(r->text + used, sizeof(r->text) - used, "END PROFILE\r\n");
+    board_reply_profile(r, &profile);
 }
 
 static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned field) {
@@ -101,33 +83,19 @@ static void find_profiles(const BoardRequest *q, BoardResult *r) {
         board_member_result(result, r);
         return;
     }
-    OPERATION_PAGE(r, PROFILES, profiles, page);
-    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILES %s\r\n", q->title);
-    if (q->notes_unread && page.count) {
-        MemberProfile profile;
-        result = member_core_profile_get(&actor, page.rows[0].user, NULL, &profile);
-        if (result != MEMBER_CORE_OK) {
-            board_member_result(result, r);
-            return;
-        }
-        OPERATION_PAGE(r, PROFILE, profile, profile);
-        pos = (size_t)snprintf(r->text, sizeof(r->text), "PROFILE %u %s\r\n", profile.user,
-                               profile.name);
-        for (unsigned field = 0; field < PROFILE_FIELDS; field++) {
-            const char *value = member_profile_value(&profile, field);
-            if (*value) {
-                pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%s %s\r\n",
-                                        profile_key(field), value);
-            }
-        }
-    } else {
-        for (unsigned i = 0; i < page.count; i++) {
-            const MemberProfileRow *row = &page.rows[i];
-            pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "%u %s %s\r\n", row->user,
-                                    row->name, row->handle);
-        }
+    if (!q->notes_unread || !page.count) {
+        board_reply_profiles(r, &page, q->title);
+        return;
     }
-    board_end_listing(r, pos, page.next);
+    MemberProfile profile;
+    result = member_core_profile_get(&actor, page.rows[0].user, NULL, &profile);
+    if (result != MEMBER_CORE_OK) {
+        /* Keep the successful search page if the second lookup was rejected. */
+        OPERATION_PAGE(r, PROFILES, profiles, page);
+        board_member_result(result, r);
+        return;
+    }
+    board_reply_profile_match(r, &profile, page.next);
 }
 
 void board_member_extra(const BoardRequest *q, BoardResult *r) {
@@ -241,27 +209,6 @@ static void execute_profile(const BoardRequest *q, BoardResult *r) {
     strcpy(r->text, "PROFILE SAVED\r\n");
 }
 
-static const char *member_state_text(MemberState state) {
-    return state == MEMBER_STATE_PENDING     ? "pending"
-           : state == MEMBER_STATE_SUSPENDED ? "suspended"
-                                             : "active";
-}
-
-static void member_rights_result(BoardResult *r, const MemberRights *rights) {
-    r->member_display = MEMBER_DISPLAY_RIGHTS;
-    r->member_rights = *rights;
-    char groups[401] = "";
-    size_t used = 0;
-    for (unsigned i = 0; i < sizeof(rights->groups); i++) {
-        if (rights->groups[i]) {
-            used += (size_t)snprintf(groups + used, sizeof(groups) - used, "%s%u", used ? "," : "",
-                                     i + 1);
-        }
-    }
-    snprintf(r->text, sizeof(r->text), "RIGHTS %u LEVEL %d GROUPS %s STATUS %s\r\n", rights->user,
-             rights->level, *groups ? groups : "-", member_state_text(rights->state));
-}
-
 static void remove_member(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     MemberChange change;
@@ -285,14 +232,7 @@ static void list_applications(const BoardRequest *q, BoardResult *r) {
         board_member_result(outcome, r);
         return;
     }
-    OPERATION_PAGE(r, MEMBERS, members, page);
-    r->member_display = MEMBER_DISPLAY_APPLICATIONS;
-    size_t used = (size_t)snprintf(r->text, sizeof(r->text), "APPLICATIONS\r\n");
-    for (unsigned i = 0; i < page.count; i++) {
-        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "APPLICATION %u %s\r\n",
-                                 page.rows[i].id, page.rows[i].name);
-    }
-    board_end_listing(r, used, page.next);
+    board_reply_applications(r, &page);
 }
 
 static void execute_rights(const BoardRequest *q, BoardResult *r) {
@@ -305,7 +245,7 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
             board_member_result(outcome, r);
             return;
         }
-        member_rights_result(r, &rights);
+        board_reply_rights(r, &rights);
         return;
     }
     if (q->action == 'P') {
@@ -354,7 +294,7 @@ static void execute_rights(const BoardRequest *q, BoardResult *r) {
     for (unsigned i = 0; i < sizeof(rights.groups); i++) {
         rights.groups[i] = members_in_group(target, i + 1) != 0;
     }
-    member_rights_result(r, &rights);
+    board_reply_rights(r, &rights);
 }
 
 static void report_role(const BoardRequest *q, BoardResult *r) {
@@ -555,9 +495,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
             board_member_result(result, r);
             return;
         }
-        OPERATION_PAGE(r, MEMBER_DETAIL, member, member);
-        snprintf(r->text, sizeof(r->text), "MEMBER %u %s %s\r\n", member.id, member.name,
-                 member_state_text(member.state));
+        board_reply_member(r, &member);
         return;
     }
     MemberPage page;
@@ -566,14 +504,7 @@ static void list_members(const BoardRequest *q, BoardResult *r) {
         board_member_result(result, r);
         return;
     }
-    OPERATION_PAGE(r, MEMBERS, members, page);
-    size_t pos = (size_t)snprintf(r->text, sizeof(r->text), "MEMBERS\r\n");
-    for (unsigned i = 0; i < page.count; i++) {
-        const MemberSummary *member = &page.rows[i];
-        pos += (size_t)snprintf(r->text + pos, sizeof(r->text) - pos, "MEMBER %u %s %s\r\n",
-                                member->id, member->name, member_state_text(member->state));
-    }
-    board_end_listing(r, pos, page.next);
+    board_reply_members(r, &page);
 }
 
 static void set_member_suspension(const BoardRequest *q, BoardResult *r) {
@@ -658,24 +589,6 @@ void board_member_settings(const BoardRequest *q, BoardResult *r) {
     }
 }
 
-static void application_reply(const MemberApplication *data, BoardResult *r) {
-    OPERATION_PAGE(r, APPLICATION, application, *data);
-    size_t n = (size_t)snprintf(r->text, sizeof(r->text), "APPLICATION %u %s\r\n",
-                                data->profile.user, data->profile.name);
-    for (unsigned f = 0; f < PROFILE_FIELDS; f++) {
-        n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, "%s %s\r\n", profile_key(f),
-                              member_profile_value(&data->profile, f));
-    }
-    const char *keys[] = {"FROMBBS", "SYSOPNOTE"};
-    for (unsigned f = 0; f < 2; f++) {
-        if (data->notes.present[f]) {
-            n += (size_t)snprintf(r->text + n, sizeof(r->text) - n, "%s %s\r\n", keys[f],
-                                  data->notes.values[f]);
-        }
-    }
-    snprintf(r->text + n, sizeof(r->text) - n, "END APPLICATION\r\n");
-}
-
 void board_member_application(const BoardRequest *q, BoardResult *r) {
     MemberActor actor = {q->user, q->user_epoch};
     if (q->action == 'A') {
@@ -685,7 +598,7 @@ void board_member_application(const BoardRequest *q, BoardResult *r) {
             board_member_result(result, r);
             return;
         }
-        application_reply(&application, r);
+        board_reply_application(r, &application);
         return;
     }
     if (q->action != 'a') {
