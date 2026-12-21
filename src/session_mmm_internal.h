@@ -239,6 +239,10 @@ void mmm_menu(Session *s, int requested);
 OperationRequest *mmm_request(Session *s, char op);
 int mmm_submit(Session *s, OperationRequest *q, MmmJob job);
 void mmm_clear_composition(MmmUi *m);
+/** Copy a borrowed successful article draft result into the editor.
+ * Return 1 after replacing the composition, or 0 with no changes if no draft exists.
+ */
+int mmm_restore_note_draft(MmmUi *m, const OperationResult *r);
 void mmm_pfile_receive(Session *s, const char *bytes);
 void mmm_pfile_append(Session *s, const char *text, size_t size);
 int mmm_ui_text_valid(const char *text, size_t limit);

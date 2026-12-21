@@ -603,15 +603,7 @@ static int handle_composition_result(Session *s, MmmJob job, const OperationResu
         session_display_menu_or_notice(s, DISPLAY_GUIDE_DRAFT_REMOVED, NULL);
         break;
     case JOB_NOTE_DRAFT:
-        if (r->draft_loaded) {
-            mmm_clear_composition(m);
-            m->note_board = r->board;
-            m->note_draft_revision = r->draft_revision;
-            m->post_parent = r->draft_parent;
-            strcpy(m->title, r->draft_title);
-            strcpy(m->body, r->draft_body);
-            m->input = INPUT_EDITOR;
-        } else {
+        if (!mmm_restore_note_draft(m, r)) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_DRAFT_EMPTY, NULL);
         }
         break;

@@ -358,6 +358,20 @@ void mmm_clear_composition(MmmUi *m) {
     memset(&m->attachments, 0, sizeof(m->attachments));
 }
 
+int mmm_restore_note_draft(MmmUi *m, const OperationResult *r) {
+    if (!r->draft_loaded) {
+        return 0;
+    }
+    mmm_clear_composition(m);
+    m->note_board = r->board;
+    m->note_draft_revision = r->draft_revision;
+    m->post_parent = r->draft_parent;
+    strcpy(m->title, r->draft_title);
+    strcpy(m->body, r->draft_body);
+    m->input = INPUT_EDITOR;
+    return 1;
+}
+
 void mmm_pfile_append(Session *s, const char *text, size_t size) {
     MmmUi *m = mmm_state(s);
     if (m->binary_size_plus_one) {
