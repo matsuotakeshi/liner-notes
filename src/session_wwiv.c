@@ -321,6 +321,16 @@ static void next_message(Session *s, uint32_t cursor) {
         wwiv_home(s);
 }
 
+static void request_scan_boards(Session *s, uint32_t cursor) {
+    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
+    if (q) {
+        q->action = 'B';
+        q->scope = 1;
+        q->cursor = cursor;
+        mmm_submit(s, q, JOB_WWIV_SCAN_BOARDS);
+    }
+}
+
 static void scan_next_board(Session *s) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
@@ -331,13 +341,7 @@ static void scan_next_board(Session *s) {
         u->reading_board = u->scan_boards[u->scan_index++];
         next_message(s, 0);
     } else if (!u->scan_custom && u->scan_page_next) {
-        OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-        if (q) {
-            q->action = 'B';
-            q->scope = 1;
-            q->cursor = u->scan_page_next;
-            mmm_submit(s, q, JOB_WWIV_SCAN_BOARDS);
-        }
+        request_scan_boards(s, u->scan_page_next);
     } else {
         if (!session_display_emit(s, DISPLAY_NEWS_COMPLETE))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_WWIV_NEWS_COMPLETE, NULL);
@@ -943,63 +947,67 @@ static void today_history(Session *s, const UserlogSessionPage *p) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_HISTORY_MORE, NULL);
 }
 
-static void setting_result(Session *s, const OperationResult *r, const OperationPage *p) {
+static void scan_targets(Session *s, const MmmScanList *list) {
     WwivUi *u = wwiv_state(s);
-    switch (r->service_action) {
-    case WWIV_MENU_GET:
-        u->quiet = (r->since & 1) != 0;
-        u->ansi = (r->since & 2) != 0;
+    if (u->scan_selected) {
+        u->scan_selected = 0;
+        u->scan_custom = list->custom;
+        for (unsigned i = 0; i < list->count; i++) {
+            u->scan_boards[u->scan_count++] = list->rows[i].board;
+        }
+        if (u->scan_custom) {
+            scan_next_board(s);
+        } else {
+            request_scan_boards(s, 0);
+        }
+        return;
+    }
+    if (!list->custom) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_SCAN_ALL, NULL);
+        return;
+    }
+    for (unsigned i = 0; i < list->count; i++) {
+        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
+        char text[DISPLAY_OUTPUT_MAX];
+        if (session_display_render_menu(s, DISPLAY_SCAN_BOARD_TARGET,
+                                        &(DisplayMenuView){.row = &row}, 1, text, sizeof(text))) {
+            session_menu_wrap(s, text);
+        } else {
+            session_display_unavailable(s);
+        }
+    }
+}
+
+static void menu_result(Session *s, const OperationResult *r) {
+    WwivUi *u = wwiv_state(s);
+    u->quiet = (r->since & 1) != 0;
+    u->ansi = (r->since & 2) != 0;
+    if (r->service_action == WWIV_MENU_GET) {
         u->all_pending = 1;
         mmm_ui_enter_board(s, "", OPEN_BOARD_MENU);
         if (!s->core.pending) {
             u->all_pending = 0;
             wwiv_menu(s, 0);
         }
-        break;
+    } else if (u->common.screen == TERM_SCREEN) {
+        session_display_menu_or_notice(
+            s, u->ansi ? DISPLAY_GUIDE_WWIV_ANSI_ON : DISPLAY_GUIDE_WWIV_ANSI_OFF, NULL);
+    } else if (u->quiet) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_MENUS_HIDDEN, NULL);
+    } else {
+        wwiv_menu(s, 1);
+    }
+}
+
+static void setting_result(Session *s, const OperationResult *r, const OperationPage *p) {
+    switch (r->service_action) {
+    case WWIV_MENU_GET:
     case WWIV_MENU_SET:
-        u->quiet = (r->since & 1) != 0;
-        u->ansi = (r->since & 2) != 0;
-        if (u->common.screen == TERM_SCREEN) {
-            session_display_menu_or_notice(
-                s, u->ansi ? DISPLAY_GUIDE_WWIV_ANSI_ON : DISPLAY_GUIDE_WWIV_ANSI_OFF, NULL);
-            break;
-        }
-        if (u->quiet)
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_MENUS_HIDDEN, NULL);
-        else
-            wwiv_menu(s, 1);
+        menu_result(s, r);
         break;
     case WWIV_SCANLIST_GET:
         if (p && p->kind == OPERATION_PAGE_MMM_SCANLIST) {
-            const MmmScanList *list = &p->data.mmm_scanlist;
-            if (u->scan_selected) {
-                u->scan_selected = 0;
-                u->scan_custom = list->custom;
-                for (unsigned i = 0; i < list->count; i++)
-                    u->scan_boards[u->scan_count++] = list->rows[i].board;
-                if (!u->scan_custom) {
-                    OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
-                    if (q) {
-                        q->action = 'B';
-                        q->scope = 1;
-                        mmm_submit(s, q, JOB_WWIV_SCAN_BOARDS);
-                    }
-                } else
-                    scan_next_board(s);
-            } else if (!list->custom)
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_SCAN_ALL, NULL);
-            else
-                for (unsigned i = 0; i < list->count; i++) {
-                    const DisplayListRow row = {.id = list->rows[i].board,
-                                                .title = list->rows[i].title};
-                    char text[DISPLAY_OUTPUT_MAX];
-                    if (session_display_render_menu(s, DISPLAY_SCAN_BOARD_TARGET,
-                                                    &(DisplayMenuView){.row = &row}, 1, text,
-                                                    sizeof(text)))
-                        session_menu_wrap(s, text);
-                    else
-                        session_display_unavailable(s);
-                }
+            scan_targets(s, &p->data.mmm_scanlist);
         }
         break;
     case WWIV_SCANLIST_SAVE:
@@ -1012,29 +1020,95 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
     }
 }
 
+static void failed_job(Session *s, MmmJob job) {
+    WwivUi *u = wwiv_state(s);
+    switch (job) {
+    case JOB_TRANSFER:
+        u->disconnect_after = 0;
+        break;
+    case JOB_BOARD:
+        u->all_pending = 0;
+        break;
+    case JOB_FILES:
+    case JOB_FILE_ADD:
+        u->question = WWIV_NO_QUESTION;
+        break;
+    case JOB_WWIV_SETTING:
+        u->scan_selected = 0;
+        if (u->scan) {
+            wwiv_home(s);
+        }
+        break;
+    case JOB_WWIV_SCAN_BOARDS:
+        wwiv_home(s);
+        break;
+    case JOB_WWIV_BODY:
+    case JOB_WWIV_NEXT:
+    case JOB_WWIV_SEEN:
+        if (u->scan == WWIV_SCAN_ALL) {
+            scan_next_board(s);
+        } else if (u->scan) {
+            wwiv_home(s);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void next_result(Session *s, const ArticlePage *page) {
+    const WwivUi *u = wwiv_view(s);
+    if (page->count) {
+        read_id(s, page->rows[0].id);
+    } else if (page->next) {
+        next_message(s, page->next);
+    } else if (u->scan == WWIV_SCAN_ALL) {
+        scan_next_board(s);
+    } else {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_READ_END, NULL);
+        if (u->scan) {
+            wwiv_home(s);
+        }
+    }
+}
+
+static void body_result(Session *s, SessionResultView result) {
+    WwivUi *u = wwiv_state(s);
+    MmmUi *m = &u->common;
+    const OperationContent *c = result.content;
+    if (!c || c->state != ARTICLE_VISIBLE || !result.body) {
+        session_display_menu_or_notice(s, DISPLAY_GUIDE_MESSAGE_UNAVAILABLE, NULL);
+        return;
+    }
+    const DisplayListRow row = {.id = c->id, .author = c->author, .title = c->title};
+    session_display_wrapped_menu(
+        s, DISPLAY_ARTICLE_BODY_HEADER,
+        &(DisplayMenuView){.row = &row, .reading = {.scope_board = read_board(s)}});
+    m->article = c->id;
+    u->cursor = c->id + 1;
+    u->reading = 1;
+    u->title_list = 0;
+    strcpy(u->author, c->author);
+    if (!u->scan)
+        m->screen = OPEN_SCREEN;
+    if (m->pager && c->size <= CONTENT_BODY) {
+        snprintf(u->article_page, sizeof(u->article_page), "%s\r\n", result.body);
+        u->page_offset = 0;
+        page_body(s);
+    } else {
+        session_impl_queue_text(s, result.body);
+        session_impl_queue_text(s, "\r\n");
+        await_body_output(s);
+    }
+}
+
 void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResultView result) {
     WwivUi *u = wwiv_state(s);
     MmmUi *m = &u->common;
     const OperationPage *p = result.page;
     const OperationContent *c = result.content;
     if (result.status != SESSION_RESULT_OK) {
-        if (job == JOB_TRANSFER)
-            u->disconnect_after = 0;
-        if (job == JOB_BOARD)
-            u->all_pending = 0;
-        if (job == JOB_FILES || job == JOB_FILE_ADD)
-            u->question = WWIV_NO_QUESTION;
-        if (job == JOB_WWIV_SETTING)
-            u->scan_selected = 0;
-        if (job != JOB_WWIV_BODY && job != JOB_WWIV_NEXT && job != JOB_WWIV_SEEN) {
-            if (job == JOB_WWIV_SCAN_BOARDS || (job == JOB_WWIV_SETTING && u->scan))
-                wwiv_home(s);
-            return;
-        }
-        if (u->scan == WWIV_SCAN_ALL)
-            scan_next_board(s);
-        else if (u->scan)
-            wwiv_home(s);
+        failed_job(s, job);
         return;
     }
     switch (job) {
@@ -1061,44 +1135,11 @@ void wwiv_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         break;
     case JOB_WWIV_NEXT:
         if (p && p->kind == OPERATION_PAGE_ARTICLES) {
-            const ArticlePage *page = &p->data.articles;
-            if (page->count)
-                read_id(s, page->rows[0].id);
-            else if (page->next)
-                next_message(s, page->next);
-            else if (u->scan == WWIV_SCAN_ALL)
-                scan_next_board(s);
-            else {
-                session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_READ_END, NULL);
-                if (u->scan)
-                    wwiv_home(s);
-            }
+            next_result(s, &p->data.articles);
         }
         break;
     case JOB_WWIV_BODY:
-        if (c && c->state == ARTICLE_VISIBLE && result.body) {
-            const DisplayListRow row = {.id = c->id, .author = c->author, .title = c->title};
-            session_display_wrapped_menu(
-                s, DISPLAY_ARTICLE_BODY_HEADER,
-                &(DisplayMenuView){.row = &row, .reading = {.scope_board = read_board(s)}});
-            m->article = c->id;
-            u->cursor = c->id + 1;
-            u->reading = 1;
-            u->title_list = 0;
-            strcpy(u->author, c->author);
-            if (!u->scan)
-                m->screen = OPEN_SCREEN;
-            if (m->pager && c->size <= CONTENT_BODY) {
-                snprintf(u->article_page, sizeof(u->article_page), "%s\r\n", result.body);
-                u->page_offset = 0;
-                page_body(s);
-            } else {
-                session_impl_queue_text(s, result.body);
-                session_impl_queue_text(s, "\r\n");
-                await_body_output(s);
-            }
-        } else
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_MESSAGE_UNAVAILABLE, NULL);
+        body_result(s, result);
         break;
     case JOB_MAIL:
         if (c && c->kind == 2)
