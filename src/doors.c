@@ -200,33 +200,41 @@ void doors_list(unsigned level, char *out, size_t size) {
 static pid_t spawn_local_door(const DoorSpec *g, int slave, int lock, char **env) {
     char *argv[] = {(char *)g->exe, NULL};
     long maxfd = sysconf(_SC_OPEN_MAX);
-    if (maxfd < 0)
+    if (maxfd < 0) {
         maxfd = 65536;
+    }
     pid_t pid = fork();
-    if (pid != 0)
+    if (pid != 0) {
         return pid;
+    }
 #ifdef __sun
     /* login_tty establishes the controlling STREAMS terminal and stdio. */
-    if (login_tty(slave))
+    if (login_tty(slave)) {
         _exit(126);
+    }
 #else
     if (setsid() < 0 || ioctl(slave, TIOCSCTTY, 0) < 0 || dup2(slave, STDIN_FILENO) < 0 ||
-        dup2(slave, STDOUT_FILENO) < 0 || dup2(slave, STDERR_FILENO) < 0)
+        dup2(slave, STDOUT_FILENO) < 0 || dup2(slave, STDERR_FILENO) < 0) {
         _exit(126);
+    }
 #endif
     /* Inherit only the slot lock, so a surviving child still owns its slot. */
-    for (int fd = 3; fd < maxfd; fd++)
-        if (fd != lock)
+    for (int fd = 3; fd < maxfd; fd++) {
+        if (fd != lock) {
             close(fd);
+        }
+    }
     signal(SIGTERM, SIG_DFL);
     signal(SIGINT, SIG_DFL);
     signal(SIGHUP, SIG_DFL);
     signal(SIGPIPE, SIG_DFL);
-    if (!door_limit(RLIMIT_CPU, g->seconds, g->seconds + 1) ||
-        !door_limit(RLIMIT_NOFILE, 64, 64) || !door_limit(RLIMIT_CORE, 0, 0))
+    if (!door_limit(RLIMIT_CPU, g->seconds, g->seconds + 1) || !door_limit(RLIMIT_NOFILE, 64, 64) ||
+        !door_limit(RLIMIT_CORE, 0, 0)) {
         _exit(126);
-    if (chdir(g->dir))
+    }
+    if (chdir(g->dir)) {
         _exit(126);
+    }
     execve(g->exe, argv, env);
     _exit(127);
 }
@@ -235,16 +243,18 @@ static Door *start_local_door(const DoorSpec *g, unsigned level, uint32_t user, 
                               unsigned columns, unsigned rows, uint64_t now, int select_terminal,
                               DoorRequestError *error) {
     Door *d = calloc(1, sizeof(*d));
-    if (!d)
+    if (!d) {
         return NULL;
+    }
     d->terminal_select = select_terminal;
     d->lock = -1;
     d->fd = -1;
     d->remote = -1;
     unsigned node = 0;
     if (g->slots && !door_slot(d, g, &node)) {
-        if (errno == EBUSY)
+        if (errno == EBUSY) {
             *error = DOOR_REQUEST_FULL;
+        }
         door_clean(d);
         return NULL;
     }
@@ -323,8 +333,9 @@ Door *door_start(unsigned id, unsigned level, uint32_t user, const char *name, u
     int select_terminal = terminal_select && id == DOOR_AREAPC88_ID;
     if (g->route == DOOR_ROUTE_AREAPC88 || isolation_enabled()) {
         Door *door = isolated_start(g, level, user, name, columns, rows, now, session, epoch);
-        if (!door && errno == EBUSY)
+        if (!door && errno == EBUSY) {
             *error = DOOR_REQUEST_FULL;
+        }
         if (door) {
             door->terminal_select = select_terminal;
         }
