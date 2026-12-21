@@ -207,8 +207,8 @@ def run(binary):
             assert result.returncode and b'admins:' in result.stderr
             assert journal.read_bytes() == raw and data.read_bytes() == before
         admins.write_text('1\n')
-        badrows = [raw[:-1], raw[:-1] + bytes([raw[-1] ^ 1])]
-        for pos, value in [(8, 9999), (12, 99), (16, 999), (4, 999)]:
+        badrows = [raw[:7], b'RTEXTRA1' + raw[8:], raw[:-1], raw[:-1] + bytes([raw[-1] ^ 1])]
+        for pos, value in [(8, 9999), (12, 99), (16, 999), (4, 999), (24, 60)]:
             broken = bytearray(raw)
             row = bytearray(broken[-32:])
             struct.pack_into('<I', row, pos, value)
