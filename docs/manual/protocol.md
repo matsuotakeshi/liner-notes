@@ -43,7 +43,7 @@ RAW表示で使用します。RAWでもTelnet制御は維持します。
 | FILECANCEL id | UPLOAD CANCELLED id |
 | FILECHECK category64 | FILEBOARD READY |
 
-名前（100バイトまで）・説明（240バイトまで）・分類（48バイトまで）はUTF-8のBase64、空は `-`。ハッシュは小文字16進64桁です。通常FILEPUTは672バイト、FILEGETは最大768バイト。現在の通常入力行上限4096バイトへ拡大しても、この互換チャンク値は変更しません。FILEPUTBLOCK/FILEGETBLOCKは最大65536バイトで、長い要求はコネクタのBLOCK/DATA経路を使います。
+名前（100バイトまで）・説明（240バイトまで）・分類（48バイトまで）はUTF-8のBase64です。名前は必須です。空の説明や分類は `-` で表し、項目の区切りには半角空白を1つ使います。ハッシュは小文字16進64桁です。通常FILEPUTは672バイト、FILEGETは最大768バイト。現在の通常入力行上限4096バイトへ拡大しても、この互換チャンク値は変更しません。FILEPUTBLOCK/FILEGETBLOCKは最大65536バイトで、長い要求はコネクタのBLOCK/DATA経路を使います。
 
 主な拒否応答は `ERR vault denied` / `ERR no file` / `ERR vault busy` / `ERR vault limit` / `ERR vault storage` / `ERR vault syntax`。予約操作ではその時点の認証と所有者を確認します。一般会員は自分の予約だけを扱い、管理者の状態照会・取消権限と本人の書込・確定権限を区別します。
 
