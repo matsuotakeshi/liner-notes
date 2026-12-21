@@ -472,7 +472,7 @@
   "tests/test_session_chat.c": "2feb6f9e7f0d961e764ea43ba258b468832b8348775246bf6e4386f79e1b7fa7",
   "tests/test_session_services.c": "e35159f28f1c5c09ebfa07aaf1c81d1d5d96a3fbaf0e47be511d0072b32a50d2",
   "tests/test_session_vault.c": "f7ed05b99760596d9c4ccc32a5cbdfb329c35726068c45adf4aebcbd60937e08",
-  "tests/test_session_results.c": "662519696d3aa2b48a53c21d320a1ca95328fa4714aef337099749b3ec5899c9",
+  "tests/test_session_results.c": "8bc9c73793aa9eaaf2217eff06eb9274caf1f04f991747400ade8955311d3b40",
   "src/board_request.c": "deec8ed5cc8fb264c97eb65ea499a63d67bc871c59bea8b1bf7746d92c84ffce",
   "src/board_request.h": "a04e9c4d6b2c8cf880b9231d3cc09535e644d855dfb3c06e87576cd68d314c88",
   "src/board_mail.c": "0db9e952a6269b30f1c8c94ada60b2056531f972d26603bc98a07979aad76286",
@@ -591,5 +591,6 @@
   "tests/test_upload_core.c": "9af81d34eb1505d89314fdea4c3b0cf07a466d9eca22873d635b9db8c54ef3bb",
   "tests/test_vault_core.c": "5f2c555522a38d1c831aca22df221508aede1639c70ee26ff1d34e9f163be857",
   "tests/test_storage_normalized.c": "42c163f806f845cb96fb3fba16fc6e03247a0274c1ea9ac671e4682a834882ea",
-  "tests/test_storage_relations.c": "5667b0543845d5567c24cd9c0410df3abe692f4f4258eb55eea9469a62b3e95f"
+  "tests/test_storage_relations.c": "5667b0543845d5567c24cd9c0410df3abe692f4f4258eb55eea9469a62b3e95f",
+  "src/session_wwiv.c": "41991f60a3a76ca07a5bc36e7987476e9a9c0c30fa44e6a757658babb8e4a361"
 }
