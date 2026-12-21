@@ -497,8 +497,8 @@ static void zfinish_pending(Connection *c, uint64_t now) {
         if (c->zhost) {
             size_t size;
             const char *payload = zhost_personal_payload(c->zhost, &size);
-            c->zresult = payload && session_personal_received(s, c->zsession, c->zuser,
-                                                              c->zepoch, payload, size);
+            c->zresult = payload && session_personal_received(s, c->zsession, c->zuser, c->zepoch,
+                                                              payload, size);
             stop_transfer_helper(c);
         }
         session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
@@ -525,8 +525,8 @@ static int zstart_transfer(Connection *c, uint64_t now) {
         snprintf(personal, sizeof(personal), "%lu:%.5s", c->zsession, argument);
         argument = personal;
     }
-    c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username,
-                           argument, service_port, now, s->connection.zmodem_protocol);
+    c->zhost = zhost_start(zhelper, s->connection.zmodem_receive, ident, s->core.username, argument,
+                           service_port, now, s->connection.zmodem_protocol);
     if (c->zhost && s->connection.zmodem_receive == ZHOST_SEND_BINARY) {
         size_t size;
         const char *data = session_personal_source(s, c->zsession, c->zuser, c->zepoch, &size);
@@ -583,9 +583,9 @@ static int zroute_request(Connection *c, const char *line) {
     q.zcontrol = c->zgeneration;
     memcpy(q.vault_grants, s->core.vault_grants, sizeof(q.vault_grants));
     q.scope = (int)s->connection.zmodem_protocol + 1;
-    if (!strcmp(line, "ADMIN"))
+    if (!strcmp(line, "ADMIN")) {
         q.op = 'z';
-    else if (!strncmp(line, "MFILE", 5)) {
+    } else if (!strncmp(line, "MFILE", 5)) {
         q.op = BOARD_MAIL_TRANSFER;
         snprintf(q.body, sizeof(q.body), "%s", line + 1);
     } else if (transfer_line_command(line)) {
@@ -607,8 +607,9 @@ static int zroute_request(Connection *c, const char *line) {
         return 0;
     }
     /* A busy worker leaves this request pending without blocking wire input. */
-    if (board_submit(&q))
+    if (board_submit(&q)) {
         zhost_submitted(c->zhost);
+    }
     return 1;
 }
 
@@ -628,10 +629,12 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
         zfinish_pending(c, now);
         return;
     }
-    if (!c->zhost && !zstart_transfer(c, now))
+    if (!c->zhost && !zstart_transfer(c, now)) {
         return;
-    if (c->queued <= OUT_CAP / 2 && !zpump_transfer(c, now))
+    }
+    if (c->queued <= OUT_CAP / 2 && !zpump_transfer(c, now)) {
         return;
+    }
     const char *line = zhost_request(c->zhost);
     if (line && !zroute_request(c, line)) {
         drop(c);
@@ -832,8 +835,9 @@ static int receive_frame_byte(Connection *c, unsigned char input, uint64_t now) 
     Session *s = &c->app;
     unsigned char byte;
     int decoded = terminal_binary_receive(&c->terminal, input, &byte);
-    if (decoded < 0)
+    if (decoded < 0) {
         return -1;
+    }
     int complete = decoded ? session_binary_byte(s, byte, now) : 0;
     return s->core.active ? complete : -1;
 }
@@ -851,29 +855,36 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     t->uppercase = session_uppercase(s, t->line, t->size);
     t->keys = session_keys(s);
     int result = terminal_receive(t, input, session_secret(s));
-    if (result > 0 || t->size != old_size)
+    if (result > 0 || t->size != old_size) {
         connection_input(&c->clock, now);
+    }
     if (t->mode == TERMINAL_TELNET &&
-        (old_width != t->telnet.width || old_height != t->telnet.height))
+        (old_width != t->telnet.width || old_height != t->telnet.height)) {
         session_dimensions(s, t->telnet.width, t->telnet.height);
-    if (result < 0 || secret_echo_refused(c))
+    }
+    if (result < 0 || secret_echo_refused(c)) {
         return -1;
-    if (!result)
+    }
+    if (!result) {
         return 0;
+    }
 
     s->connection.binary_allowed = terminal_binary_ready(t);
-    if (result == TERMINAL_KEY)
+    if (result == TERMINAL_KEY) {
         session_key(s, t->key, now);
-    else if (result == TERMINAL_ENCODING_ERROR) {
+    } else if (result == TERMINAL_ENCODING_ERROR) {
         charset_notice(c, DISPLAY_GUIDE_CHARSET_RETRY, t->charset.encoding);
-        if (s->core.active)
+        if (s->core.active) {
             session_impl_prompt(s);
-    } else if (!appearance_command(c) && !encoding_command(c))
+        }
+    } else if (!appearance_command(c) && !encoding_command(c)) {
         session_line(s, t->line, t->size, now);
+    }
     terminal_clear(t);
     /* A completed command may have just switched to secret input. */
-    if (secret_echo_refused(c))
+    if (secret_echo_refused(c)) {
         session_abort(s);
+    }
     return 1;
 }
 
@@ -894,16 +905,18 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         return;
     }
     /* A buffered stop key takes priority over starting the next article. */
-    if (session_auto_read(s) && ((!allow_input && c->used) || c->queued > OUT_CAP / 2))
+    if (session_auto_read(s) && ((!allow_input && c->used) || c->queued > OUT_CAP / 2)) {
         session_tick_deadlines(s, now);
-    else
+    } else {
         session_tick(s, now);
+    }
     if (!s->core.active) {
         drop(c);
         return;
     }
-    if (!allow_input || !session_ready(s) || c->queued > OUT_CAP / 2)
+    if (!allow_input || !session_ready(s) || c->queued > OUT_CAP / 2) {
         return;
+    }
     /* Decode only up to one completed line, then let the application change input
      * policy before decoding any following bytes (including a pipelined password). */
     size_t consumed = 0;
@@ -916,13 +929,15 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
             drop(c);
             return;
         }
-        if (result > 0)
+        if (result > 0) {
             break;
+        }
     }
     consume_input(c, consumed);
     OPENSSL_cleanse(c->input + c->used, CAP - c->used);
-    if (!s->core.active)
+    if (!s->core.active) {
         drop(c);
+    }
 }
 static void discard_pending_input(Connection *c) {
     c->used = 0;
