@@ -7,7 +7,6 @@
 #include "durable.h"
 #include <stdlib.h>
 
-
 static int fd = -1, broken;
 static uint32_t sequence, article_limit;
 typedef struct {
@@ -16,8 +15,9 @@ typedef struct {
 #include "db_index.h"
 static DbIndex audit_db, extra_db;
 static AuditIndex *audit_at(uint32_t id) {
-    if (!audit_db.sql)
+    if (!audit_db.sql) {
         db_open(&audit_db, NULL, "", sizeof(AuditIndex));
+    }
     return db_at(&audit_db, id);
 }
 static uint32_t audit_count;
@@ -30,8 +30,9 @@ typedef struct Extra {
     char title[81], author[33];
 } Extra;
 static Extra *extra_at(uint32_t id) {
-    if (!extra_db.sql)
+    if (!extra_db.sql) {
         db_open(&extra_db, NULL, "", sizeof(Extra));
+    }
     return db_at(&extra_db, id);
 }
 static size_t extra_capacity;
@@ -48,15 +49,18 @@ const char *extras_field(uint32_t user, unsigned field) {
     return user && user <= MEMBER_MAX && field < 5 ? legacy(user)->fields[field] : "";
 }
 int extras_profile_match(uint32_t user, const char *query) {
-    for (unsigned i = 0; i < 5; i++)
-        if (strstr(extras_field(user, i), query))
+    for (unsigned i = 0; i < 5; i++) {
+        if (strstr(extras_field(user, i), query)) {
             return 1;
+        }
+    }
     return 0;
 }
 void extras_close(void) {
     db_close(&legacy_db);
-    if (fd >= 0)
+    if (fd >= 0) {
         DJ_CLOSE(fd);
+    }
     fd = -1;
     db_close(&audit_db);
     db_close(&extra_db);
@@ -85,45 +89,54 @@ const char *extras_bio(uint32_t id) {
     return id && id <= MEMBER_MAX ? legacy(id)->bio : "";
 }
 static int valid(char kind, uint32_t id, uint32_t actor, const char *text, uint32_t limit) {
-    if (!members_name(actor))
+    if (!members_name(actor)) {
         return 0;
+    }
     size_t n = strlen(text);
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++)
-        if (*p < 32 || *p == 127)
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p < 32 || *p == 127) {
             return 0;
-    if (kind == 'A')
+        }
+    }
+    if (kind == 'A') {
         return id && id <= limit && n > 0 && n <= 32 && members_find(text);
-    if (kind == 'D' || kind == 'T')
+    }
+    if (kind == 'D' || kind == 'T') {
         return id && id <= limit &&
                (kind == 'D' ? n == 0 : (n > 0 && n <= 80 && !extras_removed(id)));
-    if (kind && strchr(field_keys, kind) && id == actor && members_name(id))
+    }
+    if (kind && strchr(field_keys, kind) && id == actor && members_name(id)) {
         return n <= 320;
-    if ((kind == 'H' || kind == 'B') && id == actor && members_name(id))
+    }
+    if ((kind == 'H' || kind == 'B') && id == actor && members_name(id)) {
         return n <= (kind == 'H' ? 80 : 320);
+    }
     return 0;
 }
 static void apply(char kind, uint32_t id, const char *text) {
-    if (kind == 'D')
+    if (kind == 'D') {
         (*extra_at(id)).removed = 1;
-    else if (kind == 'A')
+    } else if (kind == 'A') {
         strcpy((*extra_at(id)).author, text);
-    else if (kind == 'T')
+    } else if (kind == 'T') {
         strcpy((*extra_at(id)).title, text);
-    else if (kind == 'H')
+    } else if (kind == 'H') {
         strcpy(legacy(id)->handle, text);
-    else if (kind == 'B')
+    } else if (kind == 'B') {
         strcpy(legacy(id)->bio, text);
-    else {
+    } else {
         const char *key = strchr(field_keys, kind);
-        if (key)
+        if (key) {
             strcpy(legacy(id)->fields[key - field_keys], text);
+        }
     }
 }
 int extras_open(const char *board_path, uint32_t count) {
     char path[4096];
     int size = snprintf(path, sizeof(path), "%s.extras", board_path);
-    if (size < 0 || (size_t)size >= sizeof(path))
+    if (size < 0 || (size_t)size >= sizeof(path)) {
         return 0;
+    }
     db_close(&extra_db);
     extra_capacity = (size_t)count + 1;
     db_close(&legacy_db);
@@ -136,36 +149,45 @@ int extras_open(const char *board_path, uint32_t count) {
 #else
     fd = storage_open(path, O_RDWR | O_CREAT, 0600);
 #endif
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
-    if (!dj_prepare(fd, path, "RTEXTRA1"))
+    }
+    if (!dj_prepare(fd, path, "RTEXTRA1")) {
         goto fail;
+    }
     unsigned char row[512];
     int n;
     while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
-        if (n != 512 || dj_checksum(row, 508) != dj_get(row + 508) || row[1] > 1 || row[2] || row[3] ||
-            (row[1] && row[0] != 'D' && row[0] != 'T' && row[0] != 'A'))
+        if (n != 512 || dj_checksum(row, 508) != dj_get(row + 508) || row[1] > 1 || row[2] ||
+            row[3] || (row[1] && row[0] != 'D' && row[0] != 'T' && row[0] != 'A')) {
             goto fail;
+        }
         uint32_t seq = dj_get(row + 4), id = dj_get(row + 8), actor = dj_get(row + 12),
                  len = dj_get(row + 16);
-        if (sequence == UINT32_MAX || seq != sequence + 1 || len > 320 || memchr(row + 20, 0, len))
+        if (sequence == UINT32_MAX || seq != sequence + 1 || len > 320 ||
+            memchr(row + 20, 0, len)) {
             goto fail;
-        for (size_t i = 20 + len; i < 508; i++)
-            if ((!row[1] || i < 340 || i >= 352) && row[i])
+        }
+        for (size_t i = 20 + len; i < 508; i++) {
+            if ((!row[1] || i < 340 || i >= 352) && row[i]) {
                 goto fail;
+            }
+        }
         if (row[0] == 'D' || row[0] == 'T' || row[0] == 'A') {
             uint32_t anchor = row[1] ? dj_get(row + 348) : 0;
             if (anchor > moderation_count() || audit_count >= UINT32_MAX - moderation_count() ||
-                (audit_count && anchor < (*audit_at(audit_count - 1)).global - audit_count))
+                (audit_count && anchor < (*audit_at(audit_count - 1)).global - audit_count)) {
                 goto fail;
+            }
             (*audit_at(audit_count)) = (AuditIndex){anchor + audit_count + 1, seq};
             audit_count++;
         }
         char text[321];
         memcpy(text, row + 20, len);
         text[len] = 0;
-        if (!valid((char)row[0], id, actor, text, article_limit))
+        if (!valid((char)row[0], id, actor, text, article_limit)) {
             goto fail;
+        }
         apply((char)row[0], id, text);
         sequence++;
     }
@@ -175,12 +197,15 @@ fail:
     return 0;
 }
 int extras_set(char kind, uint32_t id, uint32_t actor, const char *text) {
-    if (fd < 0 || broken || !valid(kind, id, actor, text, CONTENT_ID_MAX))
+    if (fd < 0 || broken || !valid(kind, id, actor, text, CONTENT_ID_MAX)) {
         return 0;
-    if ((kind == 'D' || kind == 'T' || kind == 'A') && extra_capacity <= (size_t)id)
+    }
+    if ((kind == 'D' || kind == 'T' || kind == 'A') && extra_capacity <= (size_t)id) {
         extra_capacity = (size_t)id + 1;
-    if (kind == 'D' && (*extra_at(id)).removed)
+    }
+    if (kind == 'D' && (*extra_at(id)).removed) {
         return 1;
+    }
     if (sequence == UINT32_MAX) {
         broken = 1;
         return 0;
@@ -223,14 +248,16 @@ int extras_audit_entry(uint32_t global, ModerationEntry *entry, uint32_t *modera
     uint32_t lo = 0, hi = audit_count;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        if ((*audit_at(mid)).global < global)
+        if ((*audit_at(mid)).global < global) {
             lo = mid + 1;
-        else
+        } else {
             hi = mid;
+        }
     }
     *moderation_sequence = global - lo;
-    if (lo == audit_count || (*audit_at(lo)).global != global)
+    if (lo == audit_count || (*audit_at(lo)).global != global) {
         return 1;
+    }
     unsigned char row[512];
     if (fd < 0 || broken ||
         DJ_SEEK(fd, 8 + (int64_t)((*audit_at(lo)).record - 1) * 512, SEEK_SET) < 0 ||

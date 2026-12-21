@@ -301,9 +301,7 @@ def run(binary):
                 [binary, '0', str(data), str(users), str(cfg)], capture_output=True, timeout=10
             )
             assert (
-                result.returncode
-                and b'extras:' in result.stderr
-                and extra.read_bytes() == damaged
+                result.returncode and b'extras:' in result.stderr and extra.read_bytes() == damaged
             )
         for offset, val in [(1, 1), (4, 9999), (8, 9999), (12, 9999), (16, 321), (504, 1)]:
             bad = bytearray(original)

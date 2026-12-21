@@ -42,13 +42,15 @@ static inline uint32_t dj_get(const unsigned char *p) {
     return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 static inline void dj_put(unsigned char *p, uint32_t v) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
         p[i] = (unsigned char)(v >> (8 * i));
+    }
 }
 static inline uint32_t dj_checksum(const unsigned char *p, size_t bytes) {
     uint32_t h = 2166136261u;
-    for (size_t i = 0; i < bytes; i++)
+    for (size_t i = 0; i < bytes; i++) {
         h = (h ^ p[i]) * 16777619u;
+    }
     return h;
 }
 static inline uint32_t dj_sum(const unsigned char *p) {
@@ -59,17 +61,20 @@ static inline int dj_io(int fd, unsigned char *p, size_t n, int writing) {
     while (done < n) {
         int k = writing ? (int)DJ_WRITE(fd, p + done, (unsigned)(n - done))
                         : (int)DJ_READ(fd, p + done, (unsigned)(n - done));
-        if (k < 0)
+        if (k < 0) {
             return -1;
-        if (!k)
+        }
+        if (!k) {
             break;
+        }
         done += (size_t)k;
     }
     return (int)done;
 }
 static inline void dj_close(Durable *j) {
-    if (j->fd >= 0)
+    if (j->fd >= 0) {
         DJ_CLOSE(j->fd);
+    }
     j->fd = -1;
 }
 #ifndef _WIN32
@@ -150,11 +155,14 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
         uint32_t len = dj_get(row + 24);
         if (n != DJ_ROW || row[1] || row[2] || row[3] || len > DJ_TEXT ||
             memchr(row + 28, 0, len) || dj_sum(row) != dj_get(row + DJ_ROW - 4) ||
-            j->sequence == UINT32_MAX || dj_get(row + 4) != j->sequence + 1)
+            j->sequence == UINT32_MAX || dj_get(row + 4) != j->sequence + 1) {
             goto fail;
-        for (size_t i = 28 + len; i < DJ_ROW - 4; i++)
-            if (row[i])
+        }
+        for (size_t i = 28 + len; i < DJ_ROW - 4; i++) {
+            if (row[i]) {
                 goto fail;
+            }
+        }
         DurableRow item = {0};
         item.kind = (char)row[0];
         item.sequence = dj_get(row + 4);
@@ -162,8 +170,9 @@ static inline int dj_open(Durable *j, const char *path, const char magic[8],
         item.target = dj_get(row + 12);
         item.time = dj_get(row + 16) | ((uint64_t)dj_get(row + 20) << 32);
         memcpy(item.text, row + 28, len);
-        if (!apply(ctx, &item))
+        if (!apply(ctx, &item)) {
             goto fail;
+        }
         j->sequence++;
     }
     return 1;

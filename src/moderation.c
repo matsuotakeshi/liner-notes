@@ -17,13 +17,16 @@ static uint32_t (*article_board)(uint32_t);
 static int (*article_history)(uint32_t, uint32_t);
 int moderation_admins(const char *path) {
     memset(admins, 0, sizeof(admins));
-    if (!path)
+    if (!path) {
         return 1;
-    if (!members_enabled())
+    }
+    if (!members_enabled()) {
         return 0;
+    }
     FILE *f = fopen(path, "rb");
-    if (!f)
+    if (!f) {
         return 0;
+    }
     char line[128];
     int ok = 1;
     while (fgets(line, sizeof(line), f)) {
@@ -32,8 +35,9 @@ int moderation_admins(const char *path) {
             break;
         }
         line[strcspn(line, "\r\n")] = 0;
-        if (!*line || *line == '#')
+        if (!*line || *line == '#') {
             continue;
+        }
         uint32_t user = 0;
         for (const char *p = line; *p; p++) {
             if (*p < '0' || *p > '9') {
@@ -52,11 +56,13 @@ int moderation_admins(const char *path) {
         }
         admins[user] = 1;
     }
-    if (ferror(f))
+    if (ferror(f)) {
         ok = 0;
+    }
     fclose(f);
-    if (!ok)
+    if (!ok) {
         memset(admins, 0, sizeof(admins));
+    }
     return ok;
 }
 int moderation_admin(uint32_t user) {
@@ -79,8 +85,9 @@ int moderation_broken(void) {
     return broken;
 }
 void moderation_close(void) {
-    if (fd >= 0)
+    if (fd >= 0) {
         DJ_CLOSE(fd);
+    }
     fd = -1;
     free(hidden);
     hidden = NULL;
@@ -90,15 +97,17 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
                     int (*was_on)(uint32_t, uint32_t)) {
     char path[4096];
     int size = snprintf(path, sizeof(path), "%s.moderation", board_path);
-    if (size < 0 || (size_t)size >= sizeof(path))
+    if (size < 0 || (size_t)size >= sizeof(path)) {
         return 0;
+    }
     article_board = board_of;
     article_history = was_on;
     free(hidden);
     hidden = NULL;
     hidden_capacity = 0;
-    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)count + 1, 1))
+    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)count + 1, 1)) {
         return 0;
+    }
     memset(suspended, 0, sizeof(suspended));
     memset(epochs, 0, sizeof(epochs));
     broken = 0;
@@ -108,40 +117,50 @@ int moderation_open(const char *board_path, uint32_t count, uint32_t (*board_of)
 #else
     fd = storage_open(path, O_RDWR | O_CREAT, 0600);
 #endif
-    if (fd < 0)
+    if (fd < 0) {
         return 0;
-    if (!dj_prepare(fd, path, "RTMOD001"))
+    }
+    if (!dj_prepare(fd, path, "RTMOD001")) {
         goto fail;
+    }
     unsigned char row[32];
     int n;
     while ((n = dj_io(fd, row, sizeof(row), 0)) != 0) {
-        if (n != 32)
+        if (n != 32) {
             goto fail;
+        }
         uint32_t id = dj_get(row + 8), actor = dj_get(row + 16);
         uint64_t stamp = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
         if (dj_checksum(row, 28) != dj_get(row + 28) || sequence == UINT32_MAX ||
             dj_get(row + 4) != sequence + 1 || row[1] > 1 || row[2] || row[3] ||
-            !members_name(actor) || stamp > 253402300799ULL)
+            !members_name(actor) || stamp > 253402300799ULL) {
             goto fail;
+        }
         if (row[0] == 'M') {
-            if (!id || id > count || !article_history(id, dj_get(row + 12)))
+            if (!id || id > count || !article_history(id, dj_get(row + 12))) {
                 goto fail;
+            }
             hidden[id] = row[1];
         } else if (row[0] == 'K') {
-            if (!members_name(id) || dj_get(row + 12) || id == actor || row[1] != 1)
+            if (!members_name(id) || dj_get(row + 12) || id == actor || row[1] != 1) {
                 goto fail;
+            }
         } else if (row[0] == 'S') {
-            if (!members_name(id) || dj_get(row + 12) != 0 || id == actor)
+            if (!members_name(id) || dj_get(row + 12) != 0 || id == actor) {
                 goto fail;
+            }
             suspended[id] = row[1];
             epochs[id]++;
-        } else
+        } else {
             goto fail;
+        }
         sequence++;
     }
-    for (uint32_t user = 1; user <= MEMBER_MAX; user++)
-        if (admins[user] && suspended[user])
+    for (uint32_t user = 1; user <= MEMBER_MAX; user++) {
+        if (admins[user] && suspended[user]) {
             goto fail;
+        }
+    }
     return 1;
 fail:
     moderation_close();
@@ -174,26 +193,33 @@ static int append_action(char kind, uint32_t id, uint32_t board, uint32_t actor,
 }
 
 int moderation_set(uint32_t id, uint32_t board, uint32_t actor, int hide) {
-    if (fd < 0 || broken || !id || id > CONTENT_ID_MAX || !catalog_manage(board, actor))
+    if (fd < 0 || broken || !id || id > CONTENT_ID_MAX || !catalog_manage(board, actor)) {
         return 0;
-    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)id + 1, 1))
+    }
+    if (!store_reserve((void **)&hidden, &hidden_capacity, (size_t)id + 1, 1)) {
         return 0;
-    if (hidden[id] == !!hide)
+    }
+    if (hidden[id] == !!hide) {
         return 1;
-    if (!append_action('M', id, board, actor, hide))
+    }
+    if (!append_action('M', id, board, actor, hide)) {
         return 0;
+    }
     hidden[id] = (unsigned char)!!hide;
     return 1;
 }
 
 int moderation_suspend(uint32_t user, uint32_t actor, int suspend) {
     if (fd < 0 || broken || !members_name(user) || !moderation_admin(actor) ||
-        moderation_suspended(actor) || user == actor || moderation_protected(user))
+        moderation_suspended(actor) || user == actor || moderation_protected(user)) {
         return 0;
-    if (suspended[user] == !!suspend)
+    }
+    if (suspended[user] == !!suspend) {
         return 1;
-    if (!append_action('S', user, 0, actor, suspend))
+    }
+    if (!append_action('S', user, 0, actor, suspend)) {
         return 0;
+    }
     suspended[user] = (unsigned char)!!suspend;
     epochs[user]++;
     return 1;
@@ -203,13 +229,16 @@ uint32_t moderation_count(void) {
     return sequence;
 }
 int moderation_entry(uint32_t number, ModerationEntry *entry) {
-    if (fd < 0 || broken || !number || number > sequence)
+    if (fd < 0 || broken || !number || number > sequence) {
         return 0;
+    }
     unsigned char row[32];
     int64_t offset = 8 + ((int64_t)number - 1) * 32;
     if (DJ_SEEK(fd, offset, SEEK_SET) < 0 || dj_io(fd, row, sizeof(row), 0) != 32 ||
-        dj_checksum(row, 28) != dj_get(row + 28) || dj_get(row + 4) != number || row[1] > 1 || row[2] || row[3])
+        dj_checksum(row, 28) != dj_get(row + 28) || dj_get(row + 4) != number || row[1] > 1 ||
+        row[2] || row[3]) {
         goto fail;
+    }
     entry->sequence = number;
     entry->kind = (char)row[0];
     entry->enabled = row[1];
@@ -217,22 +246,27 @@ int moderation_entry(uint32_t number, ModerationEntry *entry) {
     entry->board = dj_get(row + 12);
     entry->actor = dj_get(row + 16);
     entry->time = dj_get(row + 20) | ((uint64_t)dj_get(row + 24) << 32);
-    if (!members_name(entry->actor) || entry->time > 253402300799ULL)
+    if (!members_name(entry->actor) || entry->time > 253402300799ULL) {
         goto fail;
+    }
     if (entry->kind == 'M') {
         if (!entry->target || entry->target > CONTENT_ID_MAX || !entry->board ||
-            !article_history(entry->target, entry->board))
+            !article_history(entry->target, entry->board)) {
             goto fail;
+        }
         entry->board = article_board(entry->target);
     } else if (entry->kind == 'K') {
         if (!members_name(entry->target) || entry->board || entry->target == entry->actor ||
-            entry->enabled != 1)
+            entry->enabled != 1) {
             goto fail;
+        }
     } else if (entry->kind == 'S') {
-        if (!members_name(entry->target) || entry->board || entry->target == entry->actor)
+        if (!members_name(entry->target) || entry->board || entry->target == entry->actor) {
             goto fail;
-    } else
+        }
+    } else {
         goto fail;
+    }
     return 1;
 fail:
     broken = 1;
@@ -240,13 +274,15 @@ fail:
 }
 
 void moderation_credentials_changed(uint32_t user) {
-    if (user && user <= MEMBER_MAX)
+    if (user && user <= MEMBER_MAX) {
         epochs[user]++;
+    }
 }
 
 int moderation_chat_kick(uint32_t user, uint32_t actor) {
     if (fd < 0 || broken || !members_name(user) || !moderation_admin(actor) ||
-        moderation_suspended(actor) || user == actor || moderation_protected(user))
+        moderation_suspended(actor) || user == actor || moderation_protected(user)) {
         return 0;
+    }
     return append_action('K', user, 0, actor, 1);
 }
