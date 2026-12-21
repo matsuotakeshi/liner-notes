@@ -129,6 +129,37 @@ static void dispatch_denials(const SessionCore *member, BoardRequest *q, BoardRe
     assert(!r->account_user && !r->mail_id && !r->selected);
 }
 
+/* Submit with an old epoch. Neither a manager-only action nor an invalid
+ * ID should disclose any target information or mask the revoked session. */
+static void revoked_requests(const SessionCore *member, BoardRequest *q, BoardResult *r) {
+    static const struct {
+        char op;
+        int action;
+        const char *name;
+    } cases[] = {
+        {'h', 0, "revoked-before-manager"},
+        {'R', 0, "revoked-before-read"},
+        {'m', 'R', "revoked-before-mail"},
+        {'Z', 2, "revoked-before-retitle"},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        SessionCore actor;
+        session_core_init(&actor, 902, 2, 1, 1);
+        actor.user = member->user;
+        actor.user_epoch = member->user_epoch ^ 1u;
+        actor.structured = 1;
+        memset(q, 0, sizeof(*q));
+        q->op = cases[i].op;
+        q->action = cases[i].action;
+        q->number = UINT32_MAX;
+        q->board = 1;
+        exchange(&actor, q, r, cases[i].name);
+        assert(r->feedback.failed && r->revoked && !strcmp(r->text, "ERR session revoked\r\n"));
+        assert(!r->content.kind && !r->selected && !r->draft_body[0] && !r->feedback.seen);
+        assert(!r->mail_id && !r->mail_delivery && !r->feedback.article_access);
+    }
+}
+
 /* A scoped checkpoint only advances. Opening a window neither commits it
  * nor picks up another scope's position. */
 static void scoped_checkpoint(SessionCore *actor, BoardRequest *q, BoardResult *r) {
@@ -1838,6 +1869,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     member_preferences(&s, q, r, 0);
     chat_requests(&s, q, r);
     dispatch_denials(&s, q, r);
+    revoked_requests(&s, q, r);
     extended_requests(&s, q, r);
     management_denials(&s, q, r);
     vault_requests(&s, q, r);

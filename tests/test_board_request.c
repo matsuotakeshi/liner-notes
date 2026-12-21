@@ -78,6 +78,19 @@ static void target_rejections(void) {
     puts("PASS: distinct read, moderation, edit and post errors preserve revocation and effects");
 }
 
+static void rejected_member(void) {
+    memset(&result, 0, sizeof(result));
+    result.feedback.charset_reply = 1;
+    board_member_result(MEMBER_CORE_REVOKED, &result);
+    assert(result.revoked && result.feedback.failed && result.feedback.charset_reply);
+    assert(!strcmp(result.text, "ERR session revoked\r\n"));
+    memset(&result, 0, sizeof(result));
+    board_member_result(MEMBER_CORE_LOGIN_REQUIRED, &result);
+    assert(!result.revoked && result.feedback.failed);
+    assert(!strcmp(result.text, "ERR login required\r\n"));
+    memset(&result, 0, sizeof(result));
+}
+
 static void signature_selection(void) {
     request.user = 71;
     request.user_epoch = 43;
@@ -135,6 +148,7 @@ static void signature_boundary(void) {
 int main(void) {
     post_rejections();
     target_rejections();
+    rejected_member();
     signature_selection();
     signature_boundary();
     puts("PASS: signature opt-in, actor, lookup failures, exact limit and one byte over");
