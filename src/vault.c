@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "record_bytes.h"
-#include "group_bits.h"
+#include "vault_policy.h"
 #include "runtime_limits.h"
 #include "vault.h"
 #include "vault_filter.h"
@@ -49,13 +49,10 @@
 #define ROW 640
 #define FILE_BOARDS 1024
 typedef struct {
-    int deny;
-    unsigned level;
-    uint32_t groups[4];
-} FileAcl;
-typedef struct {
-    char name[49], read[65], upload[65], display[81], info[8193], sigop[80];
-    FileAcl r, w;
+    VaultPolicy policy;
+    char display[81];
+    char info[8193];
+    char sigop[80];
     char password[98];
     uint32_t revision;
     unsigned menu, order, keep;
@@ -172,32 +169,6 @@ static int root_ok(const char *p) {
     return !lstat(p, &st) && S_ISDIR(st.st_mode);
 #endif
 }
-static int text_ok(const char *s, size_t maximum, int empty) {
-    size_t n = strlen(s);
-    if (n > maximum || (!empty && !n))
-        return 0;
-    const unsigned char *p = (const unsigned char *)s;
-    for (size_t i = 0; i < n;) {
-        unsigned c = p[i], len = c < 128                  ? 1
-                                 : c >= 0xc2 && c <= 0xdf ? 2
-                                 : c >= 0xe0 && c <= 0xef ? 3
-                                 : c >= 0xf0 && c <= 0xf4 ? 4
-                                                          : 0;
-        if (!len || i + len > n)
-            return 0;
-        unsigned cp = len == 1 ? c : c & ((1u << (7 - len)) - 1);
-        for (unsigned j = 1; j < len; j++) {
-            if ((p[i + j] & 0xc0) != 0x80)
-                return 0;
-            cp = (cp << 6) | (p[i + j] & 63);
-        }
-        if (cp < 32 || (cp >= 127 && cp <= 159) || (len == 3 && cp < 2048) ||
-            (len == 4 && cp < 65536) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
-            return 0;
-        i += len;
-    }
-    return 1;
-}
 static int guide_ok(const char *s) {
     size_t n = strlen(s);
     if (n > 8192)
@@ -207,73 +178,17 @@ static int guide_ok(const char *s) {
     for (size_t i = 0; i < n; i++)
         if (copy[i] == '\r' || copy[i] == '\n' || copy[i] == '\t')
             copy[i] = ' ';
-    return text_ok(copy, 8192, 1);
+    return vault_text_valid(copy, 8192, 1);
 }
 static int allowed(const Principal *p, unsigned cap) {
-    return p && text_ok(p->subject, 79, 0) && (p->capabilities & cap) == cap;
+    return p && vault_text_valid(p->subject, 79, 0) && (p->capabilities & cap) == cap;
 }
-/* Policies receive provider claims only; this module never opens members.dat. */
-static int board_path(const char *s) {
-    if (!text_ok(s, 48, 1) || !strcmp(s, "-") || strpbrk(s, "|\\:\t"))
-        return 0;
-    if (!*s)
-        return 1;
-    const char *p = s;
-    while (*p) {
-        const char *end = strchr(p, '/');
-        size_t n = end ? (size_t)(end - p) : strlen(p);
-        if (!n || (n == 1 && *p == '.') || (n == 2 && !memcmp(p, "..", 2)))
-            return 0;
-        if (!end)
-            break;
-        p = end + 1;
-        if (!*p)
-            return 0;
-    }
-    return 1;
-}
-static int acl_parse(const char *text, FileAcl *out) {
-    memset(out, 0, sizeof(*out));
-    if (!strcmp(text, "all") || !strcmp(text, "member"))
-        return 1;
-    if (!strcmp(text, "none")) {
-        out->deny = 1;
-        return 1;
-    }
-    if (!*text || strlen(text) > 64)
-        return 0;
-    int level = 0;
-    const char *p = text;
-    while (*p) {
-        char kind = *p++;
-        unsigned n = 0, digits = 0;
-        if (kind != 'l' && kind != 'g')
-            return 0;
-        while (*p >= '0' && *p <= '9') {
-            n = n * 10 + (unsigned)(*p++ - '0');
-            if (++digits > 3 || n > 100)
-                return 0;
-        }
-        if (!digits)
-            return 0;
-        if (kind == 'l') {
-            if (level++ || n > 5)
-                return 0;
-            out->level = n;
-        } else if (!group_bits_insert(out->groups, n)) {
-            return 0;
-        }
-        if (!*p)
-            break;
-        if (*p++ != '+' || !*p)
-            return 0;
-    }
-    return 1;
-}
-static int board_index(Vault *v, const char *name) {
-    for (unsigned i = 0; i < v->board_count; i++)
-        if (!strcmp(v->boards[i].name, name))
+static int board_index(const Vault *v, const char *name) {
+    for (unsigned i = 0; i < v->board_count; i++) {
+        if (!strcmp(v->boards[i].policy.name, name)) {
             return (int)i;
+        }
+    }
     return -1;
 }
 /* Trim one validated component, including the transition to the root "". */
@@ -286,56 +201,32 @@ static void board_parent(char *name) {
     }
 }
 
-static int policy_parse(Vault *v, const char *text, FileBoard *out, int *index) {
-    char copy[241];
-    if (strlen(text) > 240)
+/* Resolve a syntactically valid rule against the current catalog. A negative
+ * index on success denotes insertion, including the first root definition. */
+static int policy_target(const Vault *v, const char *text, VaultPolicy *policy, int *index) {
+    if (!vault_policy_parse(text, policy)) {
         return 0;
-    strcpy(copy, text);
-    char *read = strchr(copy, '|');
-    if (!read)
-        return 0;
-    *read++ = 0;
-    char *upload = strchr(read, '|');
-    if (!upload)
-        return 0;
-    *upload++ = 0;
-    const char *name = !strcmp(copy, "-") ? "" : copy;
-    if (!board_path(name) || strlen(read) > 64 || strlen(upload) > 64 ||
-        !acl_parse(read, &out->r) || !acl_parse(upload, &out->w))
-        return 0;
-    if (*name) {
-        char parent[49];
-        strcpy(parent, name);
+    }
+    if (*policy->name) {
+        char parent[VAULT_CATEGORY_BYTES + 1];
+        strcpy(parent, policy->name);
         board_parent(parent);
-        if (board_index(v, parent) < 0)
+        if (board_index(v, parent) < 0) {
             return 0;
+        }
     }
-    *index = board_index(v, name);
-    if (*index < 0 && v->board_count == FILE_BOARDS)
-        return 0;
-    strcpy(out->name, name);
-    strcpy(out->read, read);
-    strcpy(out->upload, upload);
-    return 1;
+    *index = board_index(v, policy->name);
+    return *index >= 0 || v->board_count < FILE_BOARDS;
 }
-static int acl_allows(const FileAcl *a, const Principal *p) {
-    if (a->deny || p->level > 5 || p->level < a->level)
-        return 0;
-    for (unsigned i = 0; i < 4; i++) {
-        uint32_t word = i ? p->group_high[i - 1] : p->groups;
-        if ((word & a->groups[i]) != a->groups[i])
-            return 0;
-    }
-    return 1;
-}
+
 /** Delegating a SIGOP requires authority on a strict ancestor. Other board
  * management operations also accept a grant on the named board itself.
  */
 static int sigop_grant(const Vault *v, const Principal *p, const char *name, int ancestor_only) {
     for (unsigned i = 0; i < v->board_count; i++) {
         const FileBoard *board = &v->boards[i];
-        if ((!ancestor_only || strcmp(name, board->name)) &&
-            vault_category_under(name, board->name) && *board->sigop &&
+        if ((!ancestor_only || strcmp(name, board->policy.name)) &&
+            vault_category_under(name, board->policy.name) && *board->sigop &&
             !strcmp(board->sigop, p->subject)) {
             return 1;
         }
@@ -354,16 +245,16 @@ static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upl
     if (upload && board->menu) {
         return 0;
     }
-    if (board_manage(v, p, board->name)) {
+    if (board_manage(v, p, board->policy.name)) {
         return 1;
     }
-    if (upload && !acl_allows(&board->w, p)) {
+    if (upload && !vault_acl_allows(&board->policy.upload_acl, p)) {
         return 0;
     }
     char parent[49];
-    strcpy(parent, board->name);
+    strcpy(parent, board->policy.name);
     for (;;) {
-        if (!acl_allows(&board->r, p) ||
+        if (!vault_acl_allows(&board->policy.read_acl, p) ||
             (board->revision && p->vault_grants[index + 1] != board->revision)) {
             return 0;
         }
@@ -399,14 +290,14 @@ static int upload_destination(Vault *v, const Principal *p, const char *name) {
 }
 
 static int file_name_ok(const char *name) {
-    return text_ok(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
+    return vault_text_valid(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
            !strpbrk(name, "/\\:");
 }
 
 /* New entries do not have a file ID yet. Journal replay checks the stored
  * ID and size separately before accepting these same text fields. */
 static int entry_text_ok(const char *name, const char *description, const char *publisher) {
-    return file_name_ok(name) && text_ok(description, 240, 1) && text_ok(publisher, 79, 0);
+    return file_name_ok(name) && vault_text_valid(description, 240, 1) && vault_text_valid(publisher, 79, 0);
 }
 
 static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
@@ -445,7 +336,7 @@ static int decode(unsigned char row[ROW], VaultEntry *e) {
         if (c > 48)
             return 0;
         memcpy(e->category, row + 532, c);
-        if (!board_path(e->category))
+        if (!vault_board_path_valid(e->category))
             return 0;
     }
     if (!e->id || e->id > VAULT_ID_MAX || e->size > VAULT_MAX_BYTES ||
@@ -460,7 +351,7 @@ static uint64_t timestamp(void) {
     return now > 0 ? (uint64_t)now : 0;
 }
 static int category_ok(const char *s) {
-    return text_ok(s, VAULT_CATEGORY_BYTES, 1) && strcmp(s, "-");
+    return vault_text_valid(s, VAULT_CATEGORY_BYTES, 1) && strcmp(s, "-");
 }
 static void encode_event(unsigned char row[ROW], const VaultEvent *e) {
     memset(row, 0, ROW);
@@ -550,25 +441,17 @@ static int parse_board_layout(const char *value, FileBoard *board) {
     return 1;
 }
 
-static int apply_board_policy(Vault *v, const char *policy) {
-    FileBoard board = {0};
+static int apply_board_policy(Vault *v, const char *text) {
+    VaultPolicy policy;
     int index;
-    if (!policy_parse(v, policy, &board, &index)) {
+    if (!policy_target(v, text, &policy, &index)) {
         return 0;
     }
     if (index < 0) {
         index = (int)v->board_count++;
     }
-    FileBoard *current = &v->boards[index];
-    strcpy(board.display, current->display);
-    strcpy(board.info, current->info);
-    strcpy(board.sigop, current->sigop);
-    strcpy(board.password, current->password);
-    board.revision = current->revision;
-    board.menu = current->menu;
-    board.order = current->order;
-    board.keep = current->keep;
-    *current = board;
+    /* B events change rules only. Metadata and password revisions have their own events. */
+    v->boards[index].policy = policy;
     return 1;
 }
 
@@ -617,13 +500,13 @@ static int apply_board_event(Vault *v, const VaultEvent *event) {
     const char *value = event->after;
     switch (event->action) {
     case 'n':
-        if (!text_ok(value, 80, 1)) {
+        if (!vault_text_valid(value, 80, 1)) {
             return 0;
         }
         strcpy(board->display, value);
         return 1;
     case 'o':
-        if (!text_ok(value, 79, 1)) {
+        if (!vault_text_valid(value, 79, 1)) {
             return 0;
         }
         strcpy(board->sigop, value);
@@ -658,7 +541,7 @@ static int decode_event(const unsigned char row[ROW], VaultEvent *event, uint32_
     event->at = record_get64(row + 8);
     memcpy(event->actor, row + 24, actor);
     memcpy(event->after, row + 104, value);
-    if (!text_ok(event->actor, 79, 0)) {
+    if (!vault_text_valid(event->actor, 79, 0)) {
         return 0;
     }
     encode_event(canonical, event);
@@ -768,8 +651,8 @@ static int apply_file_event(Vault *v, unsigned char row[ROW], VaultEvent *event)
         return 0;
     }
     const char *value = event->after;
-    if (!(event->action == 'E'   ? text_ok(value, 240, 1)
-          : event->action == 'O' ? text_ok(value, 79, 0)
+    if (!(event->action == 'E'   ? vault_text_valid(value, 240, 1)
+          : event->action == 'O' ? vault_text_valid(value, 79, 0)
           : event->action == 'N' ? file_name_ok(value)
                                  : category_ok(value))) {
         return 0;
@@ -1040,7 +923,7 @@ static VaultResult write_event(Vault *v, int fd, char kind, uint32_t id, const c
 VaultResult vault_board_check(Vault *v, const Principal *p, const char *category) {
     if (!allowed(p, CAP_VAULT_UPLOAD) || !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!board_path(category))
+    if (!vault_board_path_valid(category))
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);
@@ -1060,16 +943,16 @@ static void board_summary(const FileBoard *board, VaultBoard *out) {
         strcpy(out->upload, "member");
         return;
     }
-    strcpy(out->name, board->name);
-    strcpy(out->read, board->read);
-    strcpy(out->upload, board->upload);
+    strcpy(out->name, board->policy.name);
+    strcpy(out->read, board->policy.read);
+    strcpy(out->upload, board->policy.upload);
     strcpy(out->display, board->display);
 }
 
 VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, VaultBoard *out) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!board_path(name))
+    if (!vault_board_path_valid(name))
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);
@@ -1102,7 +985,7 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
                             const char *upload) {
     if (!allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!board_path(name) || strlen(read) > 64 || strlen(upload) > 64)
+    if (!vault_board_path_valid(name) || strlen(read) > 64 || strlen(upload) > 64)
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);
@@ -1112,15 +995,15 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     e.action = 'B';
     e.at = timestamp();
     strcpy(e.actor, p->subject);
-    snprintf(e.after, sizeof(e.after), "%s|%s|%s", *name ? name : "-", read, upload);
-    FileBoard b = {0};
+    vault_policy_format(e.after, name, read, upload);
+    VaultPolicy policy;
     int index;
-    if (!board_manage(v, p, name))
+    if (!board_manage(v, p, name)) {
         r = VAULT_DENIED;
-    else if (!policy_parse(v, e.after, &b, &index))
+    } else if (!policy_target(v, e.after, &policy, &index)) {
         r = VAULT_INVALID;
-    else if (index < 0 || strcmp(v->boards[index].read, read) ||
-             strcmp(v->boards[index].upload, upload)) {
+    } else if (index < 0 || strcmp(v->boards[index].policy.read, read) ||
+               strcmp(v->boards[index].policy.upload, upload)) {
         unsigned char row[ROW];
         encode_event(row, &e);
         r = write_record(v, fd, row);
@@ -1215,7 +1098,7 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
         return VAULT_INVALID;
     }
     if (filter->kind == VAULT_FILTER_SEARCH &&
-        (!filter->query || !text_ok(filter->query, 80, 1) ||
+        (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
          (filter->category && !category_ok(filter->category)))) {
         return VAULT_INVALID;
     }
@@ -1618,7 +1501,7 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
     if (!allowed(p, CAP_VAULT_MANAGE))
         return VAULT_DENIED;
     VaultEntry e = {0};
-    if (!board_path(category) || !prepare_entry(&e, p, name, description, category)) {
+    if (!vault_board_path_valid(category) || !prepare_entry(&e, p, name, description, category)) {
         return VAULT_INVALID;
     }
     int source_fd = regular_open(source, O_RDONLY);
@@ -1689,7 +1572,7 @@ VaultResult vault_upload_start_in(Vault *v, const Principal *p, uint32_t size,
     if (size > VAULT_MAX_BYTES)
         return VAULT_LIMIT;
     VaultEntry e = {0};
-    if (!board_path(category) || !hash || !prepare_entry(&e, p, name, description, category)) {
+    if (!vault_board_path_valid(category) || !hash || !prepare_entry(&e, p, name, description, category)) {
         return VAULT_INVALID;
     }
     e.size = size;
@@ -2059,11 +1942,11 @@ static int property_value_valid(FileProperty kind, const char *value) {
     }
     switch (kind) {
     case VAULT_EDIT_DESCRIPTION:
-        return text_ok(value, 240, 1);
+        return vault_text_valid(value, 240, 1);
     case VAULT_EDIT_NAME:
         return file_name_ok(value);
     case VAULT_EDIT_OWNER:
-        return text_ok(value, 79, 0);
+        return vault_text_valid(value, 79, 0);
     case VAULT_EDIT_ASCII:
         return !strcmp(value, "0") || !strcmp(value, "1");
     }
@@ -2155,13 +2038,13 @@ static int metadata_valid(char kind, const char *value) {
     case 'i':
         return guide_ok(value);
     case 'n':
-        return text_ok(value, 80, 1);
+        return vault_text_valid(value, 80, 1);
     case 'o':
-        return text_ok(value, 79, 1);
+        return vault_text_valid(value, 79, 1);
     case 'p':
-        return text_ok(value, 97, 1);
+        return vault_text_valid(value, 97, 1);
     case 'v':
-        return parse_board_layout(value, NULL) && text_ok(value, 100, 1);
+        return parse_board_layout(value, NULL) && vault_text_valid(value, 100, 1);
     default:
         return 0;
     }
@@ -2251,7 +2134,7 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
     if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!board_path(name) || !metadata_valid(kind, value)) {
+    if (!vault_board_path_valid(name) || !metadata_valid(kind, value)) {
         return VAULT_INVALID;
     }
     int fd;
@@ -2266,8 +2149,8 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
 /** Emit a board before any child so replay can resolve its parent. */
 static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const FileBoard *board) {
     char text[241];
-    snprintf(text, sizeof(text), "%s|%s|%s", *board->name ? board->name : "-", board->read,
-             board->upload);
+    const VaultPolicy *policy = &board->policy;
+    vault_policy_format(text, policy->name, policy->read, policy->upload);
     VaultResult r = write_event(copy, out, 'B', 0, "snapshot", text, 0);
     if (r == VAULT_OK && *board->display) {
         r = write_event(copy, out, 'n', id, "snapshot", board->display, 0);
@@ -2451,7 +2334,7 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
 
 VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                        VaultEntry *out) {
-    if (!board_path(category))
+    if (!vault_board_path_valid(category))
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);

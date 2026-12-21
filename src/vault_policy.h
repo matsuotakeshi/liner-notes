@@ -1,0 +1,45 @@
+/**
+ * @file vault_policy.h
+ * @brief Vault board rules without journal, catalog or authentication dependencies.
+ */
+#ifndef LINER_VAULT_POLICY_H
+#define LINER_VAULT_POLICY_H
+
+#include "vault_types.h"
+
+typedef struct {
+    int deny;
+    unsigned level;
+    uint32_t groups[4];
+} VaultAcl;
+
+/* Retain the spelling used for audit, display and idempotent updates. */
+typedef struct {
+    char name[VAULT_CATEGORY_BYTES + 1];
+    char read[65];
+    char upload[65];
+    VaultAcl read_acl;
+    VaultAcl upload_acl;
+} VaultPolicy;
+
+/** Check a NUL-terminated vault field for valid UTF-8, byte length and controls. */
+int vault_text_valid(const char *text, size_t maximum, int allow_empty);
+
+/** A board name is a relative path. Only the root is empty. */
+int vault_board_path_valid(const char *name);
+
+/**
+ * @brief Decode a B event without looking up its parent or granting access.
+ * @param text Borrowed, NUL-terminated event payload.
+ * @param out Caller-owned value, unchanged on rejection.
+ * @return One if the name and both independent rules are valid.
+ */
+int vault_policy_parse(const char *text, VaultPolicy *out);
+
+/** Encode bounded fields (48/64/64 bytes) into a caller-owned event payload. */
+void vault_policy_format(char text[241], const char *name, const char *read, const char *upload);
+
+/** Match a single rule against provider claims. The caller checks ancestor rules and grants. */
+int vault_acl_allows(const VaultAcl *acl, const Principal *principal);
+
+#endif

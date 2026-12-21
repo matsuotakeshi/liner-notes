@@ -1,0 +1,154 @@
+/**
+ * @file vault_policy.c
+ * @brief Vault text constraints, board policy grammar and per-rule decisions.
+ */
+#include "vault_policy.h"
+#include "group_bits.h"
+#include "utf8_scalar.h"
+#include <stdio.h>
+#include <string.h>
+
+int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
+    size_t remaining = strlen(text);
+    if (remaining > maximum || (!allow_empty && !remaining)) {
+        return 0;
+    }
+    const unsigned char *cursor = (const unsigned char *)text;
+    while (remaining) {
+        unsigned cp;
+        size_t length = utf8_scalar(cursor, remaining, &cp);
+        if (!length || cp < 32 || (cp >= 127 && cp <= 159)) {
+            return 0;
+        }
+        cursor += length;
+        remaining -= length;
+    }
+    return 1;
+}
+
+int vault_board_path_valid(const char *name) {
+    if (!vault_text_valid(name, VAULT_CATEGORY_BYTES, 1) || !strcmp(name, "-") ||
+        strpbrk(name, "|\\:\t")) {
+        return 0;
+    }
+    if (!*name) {
+        return 1;
+    }
+    const char *part = name;
+    for (;;) {
+        size_t length = strcspn(part, "/");
+        if (!length || (length == 1 && *part == '.') ||
+            (length == 2 && !memcmp(part, "..", 2))) {
+            return 0;
+        }
+        if (!part[length]) {
+            return 1;
+        }
+        part += length + 1;
+    }
+}
+
+/* A rule may contain padded numbers, but never more than three digits. */
+static int parse_number(const char **cursor, unsigned *value) {
+    const char *start = *cursor;
+    const char *end = start;
+    unsigned number = 0;
+    while (*end >= '0' && *end <= '9') {
+        if (end - start == 3) {
+            return 0;
+        }
+        number = number * 10 + (unsigned)(*end++ - '0');
+    }
+    if (end == start || number > 100) {
+        return 0;
+    }
+    *cursor = end;
+    *value = number;
+    return 1;
+}
+
+static int parse_acl(const char *text, VaultAcl *acl) {
+    *acl = (VaultAcl){0};
+    if (!strcmp(text, "all") || !strcmp(text, "member")) {
+        return 1;
+    }
+    if (!strcmp(text, "none")) {
+        acl->deny = 1;
+        return 1;
+    }
+    int has_level = 0;
+    const char *cursor = text;
+    for (;;) {
+        char kind = *cursor;
+        if (kind != 'l' && kind != 'g') {
+            return 0;
+        }
+        cursor++;
+        unsigned number;
+        if (!parse_number(&cursor, &number)) {
+            return 0;
+        }
+        if (kind == 'l') {
+            if (has_level || number > 5) {
+                return 0;
+            }
+            has_level = 1;
+            acl->level = number;
+        } else if (!group_bits_insert(acl->groups, number)) {
+            return 0;
+        }
+        if (!*cursor) {
+            return 1;
+        }
+        if (*cursor++ != '+') {
+            return 0;
+        }
+    }
+}
+
+int vault_policy_parse(const char *text, VaultPolicy *out) {
+    char copy[241];
+    if (strlen(text) >= sizeof(copy)) {
+        return 0;
+    }
+    strcpy(copy, text);
+    char *read = strchr(copy, '|');
+    if (!read) {
+        return 0;
+    }
+    *read++ = 0;
+    char *upload = strchr(read, '|');
+    if (!upload) {
+        return 0;
+    }
+    *upload++ = 0;
+    const char *name = !strcmp(copy, "-") ? "" : copy;
+    VaultPolicy policy = {0};
+    if (!vault_board_path_valid(name) || strlen(read) >= sizeof(policy.read) ||
+        strlen(upload) >= sizeof(policy.upload) || !parse_acl(read, &policy.read_acl) ||
+        !parse_acl(upload, &policy.upload_acl)) {
+        return 0;
+    }
+    strcpy(policy.name, name);
+    strcpy(policy.read, read);
+    strcpy(policy.upload, upload);
+    *out = policy;
+    return 1;
+}
+
+void vault_policy_format(char text[241], const char *name, const char *read, const char *upload) {
+    snprintf(text, 241, "%s|%s|%s", *name ? name : "-", read, upload);
+}
+
+int vault_acl_allows(const VaultAcl *acl, const Principal *principal) {
+    if (acl->deny || principal->level > 5 || principal->level < acl->level) {
+        return 0;
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t word = i ? principal->group_high[i - 1] : principal->groups;
+        if ((word & acl->groups[i]) != acl->groups[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
