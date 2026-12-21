@@ -258,13 +258,20 @@ int userlog_disconnect(int slot, uint64_t now) {
 uint64_t userlog_last_login(uint32_t user) {
     return enabled && user && user <= MEMBER_MAX ? totals[user].last : 0;
 }
-const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now,
-                             UserlogReport *page) {
-    memset(page, 0, sizeof(*page));
+static const char *page_error(uint32_t user, uint32_t cursor) {
     if (!enabled || journal.broken)
         return !enabled ? "ERR userlog disabled\r\n" : "ERR userlog storage\r\n";
     if (user > MEMBER_MAX || cursor > count + 1)
         return "ERR command\r\n";
+    return NULL;
+}
+
+const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats, uint64_t now,
+                             UserlogReport *page) {
+    memset(page, 0, sizeof(*page));
+    const char *error = page_error(user, cursor);
+    if (error)
+        return error;
     page->user = all ? 0 : user;
     if (stats) {
         uint64_t elapsed = 0;
@@ -283,7 +290,7 @@ const char *userlog_snapshot(uint32_t user, uint32_t cursor, int all, int stats,
     }
     size_t index = cursor ? cursor - 1 : count;
     unsigned scanned = 0;
-    while (index && page->count < 8 && scanned++ < 256) {
+    while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
         const Event *e = &events[--index];
         if (e->kind == 'T' || (!all && e->user != user))
             continue;
@@ -538,61 +545,68 @@ int userlog_maintain(void) {
     checked_count = count;
     return 1;
 }
+
+/* One connection can have multiple logins. Stop at the first logout or
+ * disconnect after this login, including the last checkpoint on a crash. */
+static void session_row(size_t index, uint64_t number, uint64_t now, UserlogSessionRow *row) {
+    const Event *e = &events[index];
+    uint64_t end = 0;
+    uint64_t elapsed = 0;
+    const char *transport = "UNKNOWN";
+    for (size_t i = index; i > 0; i--)
+        if (events[i - 1].kind == 'C' && events[i - 1].connection == e->connection) {
+            transport = events[i - 1].transport;
+            break;
+        }
+    for (size_t i = index + 1; i < count; i++)
+        if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
+            elapsed = events[i].elapsed;
+            if (events[i].kind != 'T') {
+                end = events[i].at;
+                break;
+            }
+        }
+    if (!end) {
+        Live *l = connection(e->connection);
+        if (l && l->user == e->user && now >= l->start)
+            elapsed = now - l->start;
+    }
+    *row = (UserlogSessionRow){.connection = e->connection,
+                               .user = e->user,
+                               .login_at = e->at,
+                               .logout_at = end,
+                               .seconds = elapsed / 1000,
+                               .ordinal = number};
+    strcpy(row->transport, transport);
+}
+
 const char *userlog_session_page(uint32_t user, uint32_t cursor, int all, uint64_t now,
                                  UserlogSessionPage *page) {
     memset(page, 0, sizeof(*page));
-    if (!enabled || journal.broken)
-        return !enabled ? "ERR userlog disabled\r\n" : "ERR userlog storage\r\n";
-    if (user > MEMBER_MAX || cursor > count + 1)
-        return "ERR command\r\n";
-    uint64_t *ordinal = calloc(MEMBER_MAX + 1, sizeof(*ordinal));
-    if (!ordinal)
+    const char *error = page_error(user, cursor);
+    if (error)
+        return error;
+    /* A login's ordinal is its member's lifetime count minus newer logins. */
+    uint64_t *newer = calloc(MEMBER_MAX + 1, sizeof(*newer));
+    if (!newer)
         return "ERR userlog allocation\r\n";
-    for (unsigned i = 0; i <= MEMBER_MAX; i++)
-        ordinal[i] = totals[i].logins;
     size_t index = cursor ? cursor - 1 : count;
     unsigned scanned = 0;
     for (size_t i = count; i > index; i--)
         if (events[i - 1].kind == 'L')
-            ordinal[events[i - 1].user]--;
-    while (index && page->count < 8 && scanned++ < 256) {
-        Event *e = &events[--index];
+            newer[events[i - 1].user]++;
+    while (index && page->count < sizeof(page->rows) / sizeof(page->rows[0]) && scanned++ < 256) {
+        const Event *e = &events[--index];
         if (e->kind != 'L')
             continue;
-        uint64_t number = ordinal[e->user]--;
+        uint64_t number = totals[e->user].logins - newer[e->user];
+        newer[e->user]++;
         if (!all && e->user != user)
             continue;
-        uint64_t end = 0, elapsed = 0;
-        const char *transport = "UNKNOWN";
-        for (size_t i = index; i > 0; i--)
-            if (events[i - 1].kind == 'C' && events[i - 1].connection == e->connection) {
-                transport = events[i - 1].transport;
-                break;
-            }
-        for (size_t i = index + 1; i < count; i++)
-            if (events[i].connection == e->connection && strchr("TOEX", events[i].kind)) {
-                elapsed = events[i].elapsed;
-                if (events[i].kind != 'T') {
-                    end = events[i].at;
-                    break;
-                }
-            }
-        if (!end) {
-            Live *l = connection(e->connection);
-            if (l && l->user == e->user && now >= l->start)
-                elapsed = now - l->start;
-        }
-        UserlogSessionRow *row = &page->rows[page->count++];
-        *row = (UserlogSessionRow){.connection = e->connection,
-                                   .user = e->user,
-                                   .login_at = e->at,
-                                   .logout_at = end,
-                                   .seconds = elapsed / 1000,
-                                   .ordinal = number};
-        strcpy(row->transport, transport);
+        session_row(index, number, now, &page->rows[page->count++]);
     }
     page->next = index ? (uint32_t)(index + 1) : 0;
-    free(ordinal);
+    free(newer);
     return NULL;
 }
 
