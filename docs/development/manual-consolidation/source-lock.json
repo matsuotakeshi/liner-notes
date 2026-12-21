@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "a87e5f1cf7cd4d23e8a36619f41b6d5b956acd0a49a47833c829ee68342831a4",
+  "Makefile": "8bb0b6057b75dcd343e72305a3d625fcbd138137ac4e0885db654bb94d70c562",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "39c8caa1b4a30acecd9282c4c5e5a4da005e6b4773b5ffa578d28da5a0bd49c8",
+  "src/vault.c": "d3a39c5aaac268b2c71db22c865b576c3dda6f2ac775365d8aaca6b381356672",
   "src/vault.h": "718ec36f8de1c1100260cff79b88a3169eaab959d35fc942d75728050c2edd6f",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -283,7 +283,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "ffaedf781a10ef8df1b02981f72751ee2f8bc4b0666309f45d95ec0e8a692db7",
-  "tests/test_session_boundaries.py": "41d8e3fe52d19022467278f75090a1b0f29eef9d87a91c9379ad143c06308b1d",
+  "tests/test_session_boundaries.py": "7213ac5baa9c81d1aade65a47ed35144895f2d63bd339754e95bd5aa79395e26",
   "src/session_auth.c": "2b163db09a41aefcd27ddfe1e95e001dea8f16bfc29e4e379ca4add6076ed162",
   "src/session_board.c": "811c3f7e7bf95dbe3d2e188d3cb8a924a69f80b3a368fb478f963b8730ba564c",
   "src/session_chat.c": "e7cee16115a5ab43eb187d8dd6113d0e444ad44ca9f706dfa3187cf8b8070718",
@@ -589,7 +589,7 @@
   "tests/test_member_journal.py": "b4227db7fd5af98f693303fe4fc4b6dc906721be5dabf3a72c14b30101eb6532",
   "tests/test_vault_journal.py": "b7eeb232261fe8d418a7623d833ec2c4e66981cbd366dd91741984cff1f86fe2",
   "tests/test_upload_core.c": "c568ed4c42d46c0e6d08b547e05339144ad2247709deb72c0b6ea52cb3b1a53a",
-  "tests/test_vault_core.c": "7d8e4886e12179b8541bf8110786af74e45a1508436bc85f23c6a74ff6f5844e",
+  "tests/test_vault_core.c": "bd9ad554f76fd4370eb82ff0cf09c28dc0a7cfa0fa93d9ece03037682f381480",
   "tests/test_storage_normalized.c": "7e32ca62caf941fc83d1c4b2b01af093d89fc0b08ec351e9ab52204f2a19c2c5",
   "tests/test_storage_relations.c": "0d08fdcc6c783fbe86cff7c102f1d8b009cfd888e2b887b2ca183f1accd8c475",
   "src/session_wwiv.c": "c6d25ecca77fa7afe4b275dc5d85a00135633da5b2b239ed17d879a5c507613d",
@@ -619,5 +619,7 @@
   "tests/test_net_cock_input.c": "97fe5d868b36778e34f05b7cf071379461b906bf267c631205d6f6fb8606c44b",
   "tests/test_wani_bbs_input.c": "e7e3a26441eb45cbe4d0677e9eaeb74b8de11271bbe63493b08461aab320d744",
   "tests/test_wwiv_input.c": "c21d49611621a87c70e97cb8c7f2d49371cbe56fd63c4957a122918725b3b41a",
-  "src/group_bits.h": "575c9aa2e222efbceafb353cb2aede20c6563a91f4a25a1064ed876c84a9768f"
+  "src/group_bits.h": "575c9aa2e222efbceafb353cb2aede20c6563a91f4a25a1064ed876c84a9768f",
+  "src/vault_policy.h": "dd6dd70d3059951945298b9d6338cf88853e29ed50fdea90c76a966e53052afd",
+  "src/vault_policy.c": "bb500df02220c32b6f03ff9902006d232ac4411de49222f7fda6162c2453a2ba"
 }

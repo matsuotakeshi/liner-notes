@@ -15,6 +15,10 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 ルートのパスは `-`。階層の親から閲覧条件・パスワード・SIGOP権限を適用します。MENUは振り分け専用で登録できません。取得履歴保持0は無制限です。履歴を削っても累計取得回数は保持します。
 
+既存ボードの `FILEBOARDSET` で変わるのは閲覧と登録の条件です。表示名、案内文、担当者、パスワード、表示順、取得履歴の保持件数は維持されます。子ボードを新設する場合は、先に親ボードを作成してください。
+
+On an existing board, `FILEBOARDSET` updates the read and upload rules together. It preserves the display name, guide, SIGOP, password, display order and download history limit. Create the parent before adding a child.
+
 `FILEBOARDINFO パス` は閲覧可能なボードの設定・案内表示です。`FILEINFOEDIT パス` による編集には管理権限が必要で、閲覧できるだけでは編集できません。担当解除やパスワード変更は後続の操作にも適用されます。
 
 案内文の保存後は `FILEBOARDINFO パス` で末尾まで確認してください。保管庫の索引には、長い案内文が複数の記録に分かれて保存されます。途中で切れた記録が残ると、保管庫を開けません。元の索引とファイルを保全し、別の場所で同一時点のバックアップから復元を確認してください。
