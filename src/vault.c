@@ -1215,28 +1215,6 @@ VaultResult vault_news_in(Vault *v, const Principal *p, uint32_t cursor, uint64_
     return file_page(v, p, cursor, &filter, out, count, next);
 }
 
-VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const char *text) {
-    if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ))
-        return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX || !text || !text_ok(text, 240, 1))
-        return VAULT_INVALID;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    if (id > v->last || !(*vault_file(v, id)).entry.id || (*vault_file(v, id)).deleted)
-        r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, (*vault_file(v, id)).entry.category) &&
-             (strcmp((*vault_file(v, id)).entry.publisher, p->subject) ||
-              !board_allows(v, p, (*vault_file(v, id)).entry.category, 0) ||
-              !board_allows(v, p, (*vault_file(v, id)).entry.category, 1)))
-        r = VAULT_DENIED;
-    else if (strcmp((*vault_file(v, id)).entry.description, text)) {
-        r = write_event(v, fd, 'E', id, p->subject, text, timestamp());
-    }
-    CLOSE(fd);
-    return r;
-}
 typedef enum { PAYLOAD_IMPORT, PAYLOAD_COPY, PAYLOAD_RESTORE, PAYLOAD_UPLOAD } PayloadOperation;
 
 /** Stream the expected bytes through SHA-256 under the vault lock. Only a copy
@@ -1963,44 +1941,98 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     return r;
 }
 
-static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, char kind,
+/* Values are the existing single-byte journal actions. */
+typedef enum {
+    VAULT_EDIT_DESCRIPTION = 'E',
+    VAULT_EDIT_NAME = 'N',
+    VAULT_EDIT_OWNER = 'O',
+    VAULT_EDIT_ASCII = 'T'
+} FileProperty;
+
+static int property_value_valid(FileProperty kind, const char *value) {
+    if (!value) {
+        return 0;
+    }
+    switch (kind) {
+    case VAULT_EDIT_DESCRIPTION:
+        return text_ok(value, 240, 1);
+    case VAULT_EDIT_NAME:
+        return file_name_ok(value);
+    case VAULT_EDIT_OWNER:
+        return text_ok(value, 79, 0);
+    case VAULT_EDIT_ASCII:
+        return !strcmp(value, "0") || !strcmp(value, "1");
+    }
+    return 0;
+}
+
+/* File ownership never authorizes a rename or ownership transfer. The
+ * description checks both board permissions; the ASCII flag checks upload.
+ */
+static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *entry,
+                             FileProperty kind) {
+    if (board_manage(v, p, entry->category)) {
+        return 1;
+    }
+    if (kind != VAULT_EDIT_DESCRIPTION && kind != VAULT_EDIT_ASCII) {
+        return 0;
+    }
+    return !strcmp(entry->publisher, p->subject) &&
+           (kind != VAULT_EDIT_DESCRIPTION || board_allows(v, p, entry->category, 0)) &&
+           board_allows(v, p, entry->category, 1);
+}
+
+static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, FileProperty kind,
                                  const char *value) {
-    if (!allowed(p, CAP_VAULT_READ))
+    if (kind == VAULT_EDIT_DESCRIPTION) {
+        if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
+            return VAULT_DENIED;
+        }
+    } else if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX || !(kind == 'N' ? file_name_ok(value) : text_ok(value, 79, 0))) {
+    }
+    if (!id || id > VAULT_ID_MAX || !property_value_valid(kind, value)) {
         return VAULT_INVALID;
     }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    if (id > v->last) {
-        CLOSE(fd);
-        return VAULT_NOT_FOUND;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
     }
-    VaultEntry *e = &(*vault_file(v, id)).entry;
-    if (!e->id || (*vault_file(v, id)).deleted)
-        r = VAULT_NOT_FOUND;
-    else if (!board_manage(v, p, e->category) &&
-             ((kind == 'O' || kind == 'N') || strcmp(e->publisher, p->subject) ||
-              !board_allows(v, p, e->category, 1)))
-        r = VAULT_DENIED;
-    else {
-        r = write_event(v, fd, kind, id, p->subject, value, timestamp());
+    /* Hidden entries remain editable. Only an unchanged description skips
+     * the event, and only after the caller has passed the same checks.
+     */
+    const FileState *file = id <= v->last ? vault_file(v, id) : NULL;
+    if (!file || !file->entry.id || file->deleted) {
+        result = VAULT_NOT_FOUND;
+    } else if (!can_edit_property(v, p, &file->entry, kind)) {
+        result = VAULT_DENIED;
+    } else if (kind != VAULT_EDIT_DESCRIPTION || strcmp(file->entry.description, value)) {
+        result = write_event(v, fd, (char)kind, id, p->subject, value, timestamp());
     }
     CLOSE(fd);
-    return r;
+    return result;
 }
+
+VaultResult vault_description(Vault *v, const Principal *p, uint32_t id, const char *text) {
+    return file_property(v, p, id, VAULT_EDIT_DESCRIPTION, text);
+}
+
 VaultResult vault_rename(Vault *v, const Principal *p, uint32_t id, const char *name) {
-    return file_property(v, p, id, 'N', name);
+    return file_property(v, p, id, VAULT_EDIT_NAME, name);
 }
+
 VaultResult vault_owner(Vault *v, const Principal *p, uint32_t id, const char *subject) {
-    return file_property(v, p, id, 'O', subject);
+    return file_property(v, p, id, VAULT_EDIT_OWNER, subject);
 }
+
 VaultResult vault_ascii(Vault *v, const Principal *p, uint32_t id, int ascii) {
-    return ascii == 0 || ascii == 1 ? file_property(v, p, id, 'T', ascii ? "1" : "0")
-                                    : VAULT_INVALID;
+    if (ascii != 0 && ascii != 1) {
+        return VAULT_INVALID;
+    }
+    return file_property(v, p, id, VAULT_EDIT_ASCII, ascii ? "1" : "0");
 }
+
 static int vault_board_has_files(Vault *v, const char *name) {
     for (uint32_t i = 1; i <= v->last; i++) {
         const FileState *file = vault_file(v, i);
