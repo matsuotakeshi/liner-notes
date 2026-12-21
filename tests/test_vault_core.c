@@ -88,12 +88,33 @@ static void board_group_access(Vault *v, const Principal *manager, const Princip
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
 }
 
+/* Check syntax before opening the catalog, but only interpret ACLs for a manager. */
+static void board_policy_inputs(Vault *v, const Principal *manager, const Principal *reader) {
+    const char *invalid[] = {"-",         "/Docs",    "Docs/",       "Docs//sub",
+                             "Docs/.",    "Docs/..",  "Docs\\sub",   "Docs|sub",
+                             "Docs:sub",  "a\x7f",    "a\xc2\x9f",   "\xe0\x80\x80",
+                             "\xed\xa0\x80", "\xf0\x90\x80", "\xf4\x90\x80\x80"};
+    VaultBoard board;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        assert(vault_board_get(v, reader, invalid[i], &board) == VAULT_INVALID);
+    }
+    assert(vault_board_get(v, manager, "\xf4\x8f\xbf\xbf", &board) == VAULT_NOT_FOUND);
+    assert(vault_board_set(v, manager, "absent/sub", "all", "all") == VAULT_INVALID);
+    assert(vault_board_set(v, reader, "Docs", "l6", "g0") == VAULT_DENIED);
+    assert(vault_board_set(v, manager, "Docs", "l6", "all") == VAULT_INVALID);
+    assert(vault_board_set(v, manager, "Docs", "none", "l1+l1") == VAULT_INVALID);
+    assert(vault_board_set(v, manager, "Docs", "none", "all|all") == VAULT_INVALID);
+    assert(vault_board_get(v, reader, "Docs", &board) == VAULT_OK);
+    assert(!strcmp(board.read, "member") && !strcmp(board.upload, "none"));
+}
+
 static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
     assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
+    board_policy_inputs(v, manager, reader);
     board_group_access(v, manager, reader);
     assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "absent", 'n', "No") == VAULT_NOT_FOUND);
@@ -113,15 +134,22 @@ static void board_metadata(const char *root, const Principal *manager, const Pri
     assert(vault_board_metadata(v, reader, "Docs", 'i', guide) == VAULT_INVALID);
     guide[8192] = 0;
     assert(vault_board_metadata(v, reader, "Docs", 'i', guide) == VAULT_OK);
+    /* Updating an ACL must not replace the guide, delegated owner or menu layout. */
+    assert(vault_board_set(v, manager, "Docs", "l000", "g033+l2") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Docs/sub", "all", "none") == VAULT_OK);
     vault_close(v);
 
     VaultBoard board;
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_board_get(v, manager, "Docs", &board) == VAULT_OK);
+    assert(!strcmp(board.read, "l000") && !strcmp(board.upload, "g033+l2"));
     assert(!strcmp(board.display, "Manuals") && !strcmp(board.info, guide));
     assert(!strcmp(board.sigop, reader->subject) && !board.menu);
     assert(vault_board_get(v, manager, "Docs/sub", &board) == VAULT_OK);
+    assert(!strcmp(board.read, "all") && !strcmp(board.upload, "none"));
     assert(!strcmp(board.sigop, "other") && board.menu && board.order == 7 && board.keep == 1);
+    assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
     assert(vault_board_metadata(v, reader, "Docs", 'i', "") == VAULT_OK);
     assert(vault_board_get(v, reader, "Docs", &board) == VAULT_OK && !board.info[0]);
     assert(vault_board_metadata(v, manager, "Docs", 'o', "") == VAULT_OK);
@@ -253,6 +281,8 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(vault_password(v, manager, "Docs/sub", "sample entry") == VAULT_OK);
     assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_OK);
     assert(id == 3 && revision);
+    /* Replacing the rules neither invalidates nor bypasses an existing password. */
+    assert(vault_board_set(v, manager, "Docs/sub", "all", "none") == VAULT_OK);
     member.vault_grants[13] = revision;
     assert(vault_boards(v, &member, 10, page, &count, &next) == VAULT_OK);
     assert(count == 3 && !next && !strcmp(page[2].name, "folder9"));
@@ -262,6 +292,7 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(vault_boards(v, &member, 10, page, &count, &next) == VAULT_OK);
     assert(count == 4 && !next && !strcmp(page[3].name, "Docs/sub"));
     assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_OK && detail.locked);
+    assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
     assert(vault_password(v, manager, "Docs/sub", "") == VAULT_OK);
 }
 
