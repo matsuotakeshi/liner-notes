@@ -148,77 +148,87 @@ static void activity_result(ActivityOutcome result, int admin, BoardResult *r) {
     r->service_text[0] = 0;
     snprintf(r->text, sizeof(r->text), "%s", error);
 }
+static int gather_row(const ActivityActor *actor, unsigned cursor, ActivityGather *row,
+                      BoardResult *r) {
+    ActivityOutcome outcome = activity_gather_read(actor, cursor, row);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
+        return 0;
+    }
+    return 1;
+}
+
+static void gather_page(const ActivityActor *actor, unsigned cursor, BoardResult *r) {
+    OperationGatherPage page = {0};
+    const size_t capacity = sizeof(page.rows) / sizeof(page.rows[0]);
+    /* Read one more authorized row before publishing a continuation cursor. */
+    for (;;) {
+        ActivityGather row;
+        if (!gather_row(actor, cursor, &row, r))
+            return;
+        if (row.end)
+            break;
+        if (page.count == capacity) {
+            page.next = cursor;
+            break;
+        }
+        page.rows[page.count++] = row;
+        cursor = row.next;
+    }
+    OPERATION_PAGE(r, GATHER, gather, page);
+}
+
+static void gather_text(const ActivityActor *actor, unsigned cursor, BoardResult *r) {
+    ActivityGather row;
+    if (!gather_row(actor, cursor, &row, r))
+        return;
+    size_t used = (size_t)snprintf(r->text, sizeof(r->text), "Gather world\r\n");
+    while (!row.end) {
+        size_t need = strlen(row.body) + 180;
+        if (used + need + 100 >= sizeof(r->text)) {
+            r->service_next = cursor;
+            break;
+        }
+        time_t at = (time_t)row.time;
+        struct tm *local = localtime(&at);
+        char date[32] = "unknown";
+        if (local)
+            strftime(date, sizeof(date), date_pattern(), local);
+        used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s %s\r\n%s", date,
+                                 row.name, row.handle, row.body);
+        cursor = row.next;
+        if (!gather_row(actor, cursor, &row, r))
+            return;
+    }
+    snprintf(r->text + used, sizeof(r->text) - used, "GATHER END NEXT %u\r\n", r->service_next);
+    r->service_action = 'G';
+}
+
+static void gather_post(const ActivityActor *actor, const char *body, int lang, BoardResult *r) {
+    ActivityOutcome outcome = activity_gather_post(actor, body);
+    if (outcome != ACTIVITY_OK) {
+        activity_result(outcome, 0, r);
+        return;
+    }
+    r->service_action = 'g';
+    snprintf(r->text, sizeof(r->text), "%s",
+             lang ? message_text(lang == 2 ? LANGUAGE_EN : LANGUAGE_JA, MSG_GATHER_SAVED)
+                  : "GATHER SAVED\r\n");
+}
+
 void activity_execute(const BoardRequest *q, BoardResult *r) {
-    int lang = q->scope;
     const char *error = "ERR command\r\n";
     ActivityActor actor = {q->user, q->user_epoch};
     ActivityOutcome outcome;
-    if (q->action == 'G' && r->structured) {
-        OperationGatherPage page = {0};
-        unsigned cursor = q->cursor;
-        for (unsigned i = 0; i <= 4; i++) {
-            ActivityGather row;
-            outcome = activity_gather_read(&actor, cursor, &row);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
-            if (row.end)
-                break;
-            if (i == 4) {
-                page.next = cursor;
-                break;
-            }
-            page.rows[page.count++] = row;
-            cursor = row.next;
-        }
-        OPERATION_PAGE(r, GATHER, gather, page);
+    if (q->action == 'G') {
+        if (r->structured)
+            gather_page(&actor, q->cursor, r);
+        else
+            gather_text(&actor, q->cursor, r);
         return;
     }
-    if (q->action == 'G' || q->action == 'g') {
-        if (q->action == 'g') {
-            outcome = activity_gather_post(&actor, q->body);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
-            r->service_action = 'g';
-            snprintf(r->text, sizeof(r->text), "%s",
-                     lang ? message_text(lang == 2 ? LANGUAGE_EN : LANGUAGE_JA, MSG_GATHER_SAVED)
-                          : "GATHER SAVED\r\n");
-            return;
-        }
-        unsigned cursor = q->cursor;
-        size_t used = 0;
-        ActivityGather row;
-        outcome = activity_gather_read(&actor, cursor, &row);
-        if (outcome != ACTIVITY_OK) {
-            activity_result(outcome, 0, r);
-            return;
-        }
-        used = (size_t)snprintf(r->text, sizeof(r->text), "Gather world\r\n");
-        while (!row.end) {
-            size_t need = strlen(row.body) + 180;
-            if (used + need + 100 >= sizeof(r->text)) {
-                r->service_next = cursor;
-                break;
-            }
-            time_t at = (time_t)row.time;
-            struct tm *utc = localtime(&at);
-            char date[32] = "unknown";
-            if (utc)
-                strftime(date, sizeof(date), date_pattern(), utc);
-            used += (size_t)snprintf(r->text + used, sizeof(r->text) - used, "%s %s %s\r\n%s", date,
-                                     row.name, row.handle, row.body);
-            cursor = row.next;
-            outcome = activity_gather_read(&actor, cursor, &row);
-            if (outcome != ACTIVITY_OK) {
-                activity_result(outcome, 0, r);
-                return;
-            }
-        }
-        snprintf(r->text + used, sizeof(r->text) - used, "GATHER END NEXT %u\r\n", r->service_next);
-        r->service_action = 'G';
+    if (q->action == 'g') {
+        gather_post(&actor, q->body, q->scope, r);
         return;
     }
     if (q->action == 'U' || q->action == 'V' || q->action == 'u') {
