@@ -72,6 +72,7 @@ test: test-userlog test-chat runtime vaultctl test-adapters test-vault-core test
 	$(PYTHON) tests/test_session_operations.py ./test-adapters
 	./test-transfer-connector
 	$(PYTHON) tests/test_vault_core.py ./test-vault-core
+	$(PYTHON) tests/test_vault_journal.py ./vaultctl
 	$(PYTHON) tests/test_vault.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_vault_catalog.py ./runtime ./vaultctl
 	$(PYTHON) tests/test_vault_manage.py ./runtime ./vaultctl

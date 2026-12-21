@@ -1,0 +1,133 @@
+"""Offline LNVLT001 replay, with independently sealed policy and file records."""
+
+import hashlib
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+
+def seal(data):
+    assert len(data) == 608
+    return bytes(data) + hashlib.sha256(data).digest()
+
+
+def event(tag, value=b'', *, number=1, actor=b'owner'):
+    data = bytearray(608)
+    struct.pack_into('<c3xIQII', data, 0, tag.encode(), number, 2**32 + 7, len(actor), len(value))
+    data[24 : 24 + len(actor)] = actor
+    data[104 : 104 + len(value)] = value
+    return seal(data)
+
+
+def entry(tag, number=1):
+    data = bytearray(608)
+    struct.pack_into('<c3xIIQ', data, 0, tag.encode(), number, 0, 2**32 + 3)
+    data[20:52] = hashlib.sha256(b'').digest()
+    struct.pack_into('<II', data, 52, 3, 4)
+    data[60:63] = b'one'
+    data[188:192] = b'file'
+    data[444:449] = b'owner'
+    struct.pack_into('<I', data, 524, 5)
+    if tag in ('a', 'r'):
+        struct.pack_into('<I', data, 528, 4)
+        data[532:536] = b'Docs'
+    return seal(data)
+
+
+def audit(binary, folder, records, actions=None):
+    path = folder / 'index.dat'
+    data = b'LNVLT001' + b''.join(records)
+    path.write_bytes(data)
+    result = subprocess.run([binary, 'audit', folder], capture_output=True, timeout=30)
+    assert path.read_bytes() == data
+    if actions is None:
+        assert result.returncode == 1 and result.stderr.strip() == b'STORAGE', result
+        assert not result.stdout
+        return
+    assert result.returncode == 0, result
+    lines = [line for line in result.stdout.decode().splitlines() if ' action=' in line]
+    assert ''.join(line.split(' action=')[1][0] for line in lines) == actions, lines
+    assert [int(line.split()[0]) for line in lines] == list(range(1, len(records) + 1))
+    return lines
+
+
+def policies(binary, folder):
+    base = event('B', b'-|all|none', number=0)
+    guide = [event('i', b'5'), event('j', b'ab'), event('j', b'cde'), event('k')]
+    meta = [event('n', b'Library'), event('o', b'operator'), event('v', b'MENU 7 32'), event('p')]
+    audit(binary, folder, [base] + meta + guide + [base], 'BnovpijjkB')
+    for records in (
+        [event('B', b'-|all|none')],
+        [event('B', b'child|all|none', number=0)],
+        [base, event('n', number=2)],
+        [base, event('v', b'MENU 07 32')],
+        [base, event('p', b'short')],
+        [base, event('j', b'a')],
+        [base, event('k')],
+        [base, guide[0]],
+        [base, guide[0], event('n')],
+        [base, guide[0], event('j', b'abcde', actor=b'other'), guide[-1]],
+        [base, guide[0], event('j', b'abcdef'), guide[-1]],
+        [base, guide[0], event('j', b'ab\x1bcd'), guide[-1]],
+        [base, guide[0], guide[1], guide[-1]],
+    ):
+        audit(binary, folder, records)
+
+
+def files(binary, folder):
+    add = entry('A')
+    reserve = entry('R')
+    protocol = event('Q', b'ZMODEM')
+    changes = [
+        event('C', b'New'),
+        event('H'),
+        event('E', b'text'),
+        event('S'),
+        event('O', b'next'),
+        event('N', b'two'),
+        event('T', b'1'),
+        event('F'),
+    ]
+    lines = audit(binary, folder, [entry('a')] + changes, 'ACHESONTF')
+    assert 'time=4294967299 action=A actor=owner' in lines[0]
+    assert 'time=4294967303 action=C actor=owner category=Docs -> New' in lines[1]
+    for i, change in ((3, 'file -> text'), (5, 'owner -> next'), (6, 'one -> two')):
+        assert lines[i].endswith(change)
+    audit(binary, folder, [add, entry('D')], 'AD')
+    audit(
+        binary,
+        folder,
+        [reserve, protocol, event('P'), entry('r', 2), event('X', number=2)],
+        'RQPRX',
+    )
+    padded = bytearray(event('H')[:608])
+    padded[-1] = 1
+    for records in (
+        [add[:-1]],
+        [add[:-1] + bytes([add[-1] ^ 1])],
+        [add, seal(padded)],
+        [add, add],
+        [add, event('Z')],
+        [add, event('C', b'New', actor=b'')],
+        [add, event('E', b'file')],
+        [add, event('N', b'a/b')],
+        [add, event('T', b'2')],
+        [add, event('S')],
+        [add, event('H'), event('C', b'New')],
+        [add, event('F'), event('S')],
+        [add, event('P')],
+        [reserve, event('P', actor=b'other')],
+        [reserve, event('X'), event('P')],
+        [reserve, event('Q', b'a' * 12)],
+    ):
+        audit(binary, folder, records)
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as root:
+        tool = Path(sys.argv[1]).resolve()
+        policies(tool, Path(root))
+        files(tool, Path(root))
+    print('PASS: vault journal metadata, multipart guides, legacy files, uploads and audit history')
