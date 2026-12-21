@@ -48,6 +48,12 @@ int main(void) {
     renders("${COMBINING:C3}|${COMBINING:L1}|${USER_NO:R4}|${USER_NO:01}", plain,
             "e\xcc\x81x |e\xcc\x81|  27|27");
     renders("${USER_NAME}", plain, "山田@${USER_NO}?[31m?");
+    renders("${USER_NAME:C5}|${USER_NAME:R3}|${USER_NO:C5}", plain, "山田@| 山| 27  ");
+    renders("@IF OTHER@${USER_NAME:L240}@ENDIF@${USER_NO:0003}", plain, "027");
+    rejects("@IF OTHER@${USER_NAME:04}@ENDIF@", 1);
+    rejects("test\n@IF OTHER@${USER_NO:R1x}@ENDIF@", 2);
+    rejects("${USER_NO:L000}", 1);
+    rejects("${USER_NO:L0240}", 1);
     renders("@CLEAR@@FG:+CYAN@@BG:RED@@BOLD@@UNDERLINE@@BLINK@@REVERSE@abc@ERASE_LINE@@BELL@",
             color, "\033[2J\033[H\033[96m\033[41m\033[1m\033[4m\033[5m\033[7mabc\033[2K\a\033[0m");
     renders("@FG:+CYAN@abc@RESET@@BELL@", plain, "abc");
