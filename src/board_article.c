@@ -525,33 +525,42 @@ static void resume_draft(const BoardRequest *q, BoardResult *r) {
     strcpy(r->text, "DRAFT RESUMED\r\n");
 }
 
-static void execute_post(const BoardRequest *q, BoardResult *r) {
+/* Preparation grants no permission to post. It never needs a signature,
+ * an article ID or an access record. */
+static void prepare_article_editor(const BoardRequest *q, BoardResult *r) {
     ArticleActor actor = article_actor(q);
-    const char *body = q->op == 'P' ? board_signed_body(q, r) : q->body;
-    if (!body) {
-        return;
-    }
-    ArticleOutcome result = q->op == 'e' ? article_prepare_post(&actor, q->board, q->number)
-                                         : article_post(&actor, q->board, q->number, q->username,
-                                                        q->title, body, &r->selected);
+    ArticleOutcome result = article_prepare_post(&actor, q->board, q->number);
     if (result != ARTICLE_OK) {
         board_post_result(result, r);
         return;
     }
-    if (q->op == 'P') {
-        if (q->action == 'b') {
-            r->board = q->board;
-        }
-        r->feedback.article_access = 'P';
-        r->feedback.article_access_id = r->selected;
-        snprintf(r->text, sizeof(r->text), "SAVED %u\r\n", r->selected);
-    } else if (q->action == '?') {
+    if (q->action == '?') {
         r->service_action = 'E';
         r->service_number = q->number ? 2 : 1;
     } else {
         r->editing = 1;
         strcpy(r->text, "EDIT end with . or /CANCEL\r\n");
     }
+}
+
+static void post_article(const BoardRequest *q, BoardResult *r) {
+    const char *body = board_signed_body(q, r);
+    if (!body) {
+        return;
+    }
+    ArticleActor actor = article_actor(q);
+    ArticleOutcome result =
+        article_post(&actor, q->board, q->number, q->username, q->title, body, &r->selected);
+    if (result != ARTICLE_OK) {
+        board_post_result(result, r);
+        return;
+    }
+    if (q->action == 'b') {
+        r->board = q->board;
+    }
+    r->feedback.article_access = 'P';
+    r->feedback.article_access_id = r->selected;
+    snprintf(r->text, sizeof(r->text), "SAVED %u\r\n", r->selected);
 }
 
 static void moderate_article(const BoardRequest *q, BoardResult *r) {
@@ -627,8 +636,12 @@ static void dispatch_article(const BoardRequest *q, BoardResult *r) {
         display_article_page(q, r, 1);
         return;
     }
-    if (q->op == 'P' || q->op == 'e') {
-        execute_post(q, r);
+    if (q->op == 'e') {
+        prepare_article_editor(q, r);
+        return;
+    }
+    if (q->op == 'P') {
+        post_article(q, r);
         return;
     }
     if (q->number && strchr("RUCNBTsunv", q->op) && !article_on_board(q->number, q->board)) {
