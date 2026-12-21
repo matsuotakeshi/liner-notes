@@ -199,9 +199,19 @@ static int open_channels(ZHost *h, HelperChannels *child) {
 /* Match the action argument of scripts/zmodem_host.py. Protocol zero has no prefix. */
 static const char *helper_action(int mode, unsigned protocol, char *buffer, size_t capacity) {
     static const char *const actions[] = {
-        "send", "receive", "batch", "receive-in", "receive-mail", "send-mail",
-        "receive-many", "receive-resume", "receive-mail-resume", "receive-many-resume",
-        "batch-mail", "receive-mail-many", "receive-mail-many-resume",
+        "send",
+        "receive",
+        "batch",
+        "receive-in",
+        "receive-mail",
+        "send-mail",
+        "receive-many",
+        "receive-resume",
+        "receive-mail-resume",
+        "receive-many-resume",
+        "batch-mail",
+        "receive-mail-many",
+        "receive-mail-many-resume",
         [ZHOST_RECEIVE_PERSONAL] = "receive-pfile",
         [ZHOST_RECEIVE_BINARY] = "receive-pfile-bin",
         [ZHOST_SEND_BINARY] = "send-pfile-bin",
