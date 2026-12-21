@@ -806,22 +806,27 @@ cleanup:
 }
 
 int members_reset_password(uint32_t user, uint32_t actor, const char *replacement) {
-    if (fd < 0 || broken || !members_active(user) || !members_active(actor))
+    if (fd < 0 || broken || !members_active(user) || !members_active(actor)) {
         return -1;
+    }
     size_t n = strlen(replacement);
-    if (n < 8 || n > 128)
+    if (n < 8 || n > 128) {
         return 0;
+    }
     return store_password_change(user, actor, replacement, n);
 }
 
 int members_password(uint32_t user, const char *current, const char *replacement) {
-    if (fd < 0 || broken || !members_name(user))
+    if (fd < 0 || broken || !members_name(user)) {
         return -1;
+    }
     size_t n = strlen(replacement);
-    if (n < 8 || n > 128 || !strcmp(current, replacement))
+    if (n < 8 || n > 128 || !strcmp(current, replacement)) {
         return 0;
-    if (members_auth(members_name(user), current, 0) != (int)user)
+    }
+    if (members_auth(members_name(user), current, 0) != (int)user) {
         return 0;
+    }
     return store_password_change(user, 0, replacement, n);
 }
 
