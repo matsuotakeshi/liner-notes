@@ -95,8 +95,9 @@ static int apply(void *unused, const DurableRow *r) {
     if (strcmp(canonical, r->text))
         return 0;
     if (r->kind == 'V') {
-        if (f >= PROFILE_FIELDS || x > 2 || (f == 0 && x != 1) || (x == 2 && f != 8))
+        if (!profile_visibility_valid(f, x)) {
             return 0;
+        }
         profile_db_set(r->target, f, NULL, (int)x);
         return 1;
     }
@@ -160,7 +161,7 @@ const char *profile_visible(uint32_t u, uint32_t viewer, unsigned f, char scratc
         return text;
     if (!profile_mode(u, f))
         return "";
-    if (f == 8 && profile_mode(u, f) == 2 && strlen(text) == 10) {
+    if (f == PROFILE_FIELD_BIRTHDAY && profile_mode(u, f) == 2 && strlen(text) == 10) {
         memcpy(scratch, text + 5, 6);
         return scratch;
     }
@@ -208,9 +209,9 @@ int profile_set(uint32_t u, unsigned f, const char *text) {
     return append(u, 'E', "");
 }
 int profile_visibility(uint32_t u, unsigned f, unsigned mode) {
-    if (!members_name(u) || f >= PROFILE_FIELDS || mode > 2 || (f == 0 && mode != 1) ||
-        (mode == 2 && f != 8))
+    if (!members_name(u) || !profile_visibility_valid(f, mode)) {
         return -1;
+    }
     char value[40];
     snprintf(value, sizeof(value), "%u %u", f, mode);
     return append(u, 'V', value);

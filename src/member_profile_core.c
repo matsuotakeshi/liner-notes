@@ -9,16 +9,6 @@
 #include "app_limits.h"
 #include <string.h>
 
-/* Indices in the persistent profile field table (member_fields.c). */
-enum {
-    FIELD_HANDLE = 0,
-    FIELD_BIO = 1,
-    FIELD_CONTACT = 6,
-    FIELD_BIRTHDAY = 8,
-    FIELD_REAL_NAME = 9,
-    FIELD_ADDRESS = 11
-};
-
 static MemberOutcome authorize_profile(const MemberActor *actor) {
     MemberOutcome result = member_require_login(actor);
     if (result != MEMBER_CORE_OK) {
@@ -46,7 +36,7 @@ MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, 
         return MEMBER_CORE_PROFILE_TEXT;
     }
     if (members_rtbbs_policy && !moderation_admin(actor->user) &&
-        (field == FIELD_BIRTHDAY || field == FIELD_ADDRESS)) {
+        (field == PROFILE_FIELD_BIRTHDAY || field == PROFILE_FIELD_ADDRESS)) {
         return MEMBER_CORE_PROFILE_ADMINISTRATOR;
     }
     int saved = profile_set(actor->user, field, text);
@@ -70,7 +60,7 @@ static int profile_line_valid(const char *text, size_t limit) {
 
 MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
                                            const char *text) {
-    if (field > FIELD_CONTACT || !profile_line_valid(text, field == FIELD_HANDLE ? 80 : 320)) {
+    if (field > PROFILE_FIELD_CONTACT || !profile_line_valid(text, field == PROFILE_FIELD_HANDLE ? 80 : 320)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     MemberOutcome result = member_core_profile_set(actor, field, text);
@@ -83,8 +73,7 @@ MemberOutcome member_core_profile_visibility(const MemberActor *actor, unsigned 
     if (result != MEMBER_CORE_OK) {
         return result;
     }
-    if (field >= PROFILE_FIELDS || mode > 2 || (field == FIELD_HANDLE && mode != 1) ||
-        (mode == 2 && field != FIELD_BIRTHDAY)) {
+    if (!profile_visibility_valid(field, mode)) {
         return MEMBER_CORE_PROFILE_TEXT;
     }
     int saved = profile_visibility(actor->user, field, mode);
@@ -121,17 +110,17 @@ const char *member_profile_value(const MemberProfile *profile, unsigned field) {
     if (!profile || field >= PROFILE_FIELDS) {
         return "";
     }
-    if (field == FIELD_HANDLE) {
+    if (field == PROFILE_FIELD_HANDLE) {
         return profile->handle;
     }
-    return field == FIELD_BIO ? profile->bio : profile->fields[field - 2];
+    return field == PROFILE_FIELD_BIO ? profile->bio : profile->fields[field - 2];
 }
 
 static int copy_profile_field(MemberProfile *out, unsigned field, const char *value) {
-    if (field == FIELD_HANDLE) {
+    if (field == PROFILE_FIELD_HANDLE) {
         return profile_copy(out->handle, sizeof(out->handle), value);
     }
-    if (field == FIELD_BIO) {
+    if (field == PROFILE_FIELD_BIO) {
         return profile_copy(out->bio, sizeof(out->bio), value);
     }
     return profile_copy(out->fields[field - 2], sizeof(out->fields[0]), value);
@@ -208,7 +197,7 @@ static MemberOutcome validate_profile_query(uint32_t viewer, const MemberProfile
         return MEMBER_CORE_PROFILE_TEXT;
     }
     if (members_rtbbs_policy && !moderation_admin(viewer)) {
-        if (query->scope == MEMBER_PROFILE_FIELD && query->field >= FIELD_REAL_NAME) {
+        if (query->scope == MEMBER_PROFILE_FIELD && query->field >= PROFILE_FIELD_REAL_NAME) {
             return MEMBER_CORE_PROFILE_SEARCH_DENIED;
         }
         if (query->scope == MEMBER_PROFILE_GROUP && !has_sigop_assignment(viewer)) {
@@ -243,7 +232,7 @@ static int copy_profile_row(MemberProfileRow *row, uint32_t id, const char *name
         return 0;
     }
     char scratch[16];
-    const char *handle = profile_visible(id, viewer, FIELD_HANDLE, scratch);
+    const char *handle = profile_visible(id, viewer, PROFILE_FIELD_HANDLE, scratch);
     if (!profile_copy(row->handle, sizeof(row->handle), handle)) {
         return 0;
     }
@@ -362,7 +351,7 @@ MemberOutcome member_core_application_set(const MemberActor *actor, uint32_t tar
 
 static int document_field(MemberDocument kind, unsigned *field, size_t *limit) {
     if (kind == MEMBER_DOCUMENT_BIO) {
-        *field = FIELD_BIO;
+        *field = PROFILE_FIELD_BIO;
         *limit = 8192;
         return 1;
     }

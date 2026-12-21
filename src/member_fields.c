@@ -81,5 +81,16 @@ int profile_text_valid(unsigned field, const char *text) {
     if (size > rule->maximum || !utf8_plain_valid(text, size, rule->mode)) {
         return 0;
     }
-    return field != 8 || !size || birthday_valid(text, size);
+    return field != PROFILE_FIELD_BIRTHDAY || !size || birthday_valid(text, size);
+}
+
+int profile_visibility_valid(unsigned field, unsigned mode) {
+    if (field >= PROFILE_FIELDS || mode > 2) {
+        return 0;
+    }
+    if (field == PROFILE_FIELD_HANDLE) {
+        return mode == 1;
+    }
+    /* Month and day without the year is meaningful only for birthdays. */
+    return mode != 2 || field == PROFILE_FIELD_BIRTHDAY;
 }

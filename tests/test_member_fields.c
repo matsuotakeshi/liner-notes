@@ -76,7 +76,19 @@ static void birthdays(void) {
     assert(!profile_text_valid(field, "2000-04-31"));
 }
 
+static void visibility_modes(void) {
+    for (unsigned field = 0; field <= PROFILE_BUFFER; field++) {
+        assert(profile_visibility_valid(field, 0) == (field > 0 && field < PROFILE_FIELDS));
+        assert(profile_visibility_valid(field, 1) == (field < PROFILE_FIELDS));
+        assert(profile_visibility_valid(field, 2) == (field == 8));
+        assert(!profile_visibility_valid(field, 3));
+    }
+    assert(!profile_visibility_valid(UINT32_MAX, 1));
+    assert(!profile_visibility_valid(8, UINT32_MAX));
+}
+
 int main(void) {
+    visibility_modes();
     field_names();
     field_limits();
     field_characters();
