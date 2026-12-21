@@ -167,12 +167,9 @@ MemberOutcome member_core_applications(const MemberActor *actor, uint32_t start,
     return directory_page(actor, DIRECTORY_PENDING, start, out);
 }
 
-MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int suspend,
-                                  MemberChange *out) {
-    if (!out) {
-        return MEMBER_CORE_INVALID;
-    }
-    memset(out, 0, sizeof(*out));
+/* Suspension and chat removal share audit capacity. Check both stores before
+ * interpreting the request, but resolve the target using each operation's rules. */
+static MemberOutcome moderation_operator(const MemberActor *actor) {
     MemberOutcome result = authorize(actor, 1);
     if (result != MEMBER_CORE_OK) {
         return result;
@@ -180,17 +177,38 @@ MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int
     if (extras_broken()) {
         return MEMBER_CORE_EXTRAS_STORAGE;
     }
+    return MEMBER_CORE_OK;
+}
+
+static MemberOutcome moderation_target(const MemberActor *actor, uint32_t target) {
+    if (target == actor->user || moderation_protected(target)) {
+        return MEMBER_CORE_PROTECTED;
+    }
+    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
+        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    }
+    return MEMBER_CORE_OK;
+}
+
+MemberOutcome member_core_suspend(const MemberActor *actor, uint32_t target, int suspend,
+                                  MemberChange *out) {
+    if (!out) {
+        return MEMBER_CORE_INVALID;
+    }
+    memset(out, 0, sizeof(*out));
+    MemberOutcome result = moderation_operator(actor);
+    if (result != MEMBER_CORE_OK) {
+        return result;
+    }
     if (suspend != 0 && suspend != 1) {
         return MEMBER_CORE_INVALID;
     }
     if (!members_name(target)) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (target == actor->user || moderation_protected(target)) {
-        return MEMBER_CORE_PROTECTED;
-    }
-    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
-        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    result = moderation_target(actor, target);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!moderation_suspend(target, actor->user, suspend)) {
         return MEMBER_CORE_MODERATION_UNCERTAIN;
@@ -580,12 +598,9 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
         return MEMBER_CORE_INVALID;
     }
     memset(out, 0, sizeof(*out));
-    MemberOutcome result = authorize(actor, 1);
+    MemberOutcome result = moderation_operator(actor);
     if (result != MEMBER_CORE_OK) {
         return result;
-    }
-    if (extras_broken()) {
-        return MEMBER_CORE_EXTRAS_STORAGE;
     }
     if (!login) {
         return MEMBER_CORE_INVALID;
@@ -613,11 +628,9 @@ MemberOutcome member_core_chat_kick(const MemberActor *actor, const char *login,
     if (!target) {
         return MEMBER_CORE_NOT_FOUND;
     }
-    if (target == actor->user || moderation_protected(target)) {
-        return MEMBER_CORE_PROTECTED;
-    }
-    if ((uint64_t)moderation_count() + extras_audit_count() >= UINT32_MAX) {
-        return MEMBER_CORE_MODERATION_UNCERTAIN;
+    result = moderation_target(actor, target);
+    if (result != MEMBER_CORE_OK) {
+        return result;
     }
     if (!moderation_chat_kick(target, actor->user)) {
         return MEMBER_CORE_MODERATION_UNCERTAIN;
