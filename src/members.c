@@ -269,6 +269,305 @@ static int replay_draft(unsigned char *row) {
     return 1;
 }
 
+/* Journal timestamps are stored as low and high little-endian words, even on i386. */
+#define MEMBER_TIME_MAX UINT64_C(253402300799)
+
+static uint64_t journal_time(const unsigned char *bytes) {
+    return get32(bytes) | ((uint64_t)get32(bytes + 4) << 32);
+}
+
+/** Replay refers to previously allocated IDs, including retired accounts. */
+static int allocated_id(uint32_t id) {
+    return id && id <= count;
+}
+
+static void copy_credentials(User *user, const unsigned char *row) {
+    memcpy(user->salt, row + 40, sizeof(user->salt));
+    memcpy(user->hash, row + 56, sizeof(user->hash));
+}
+
+static int replay_account(const unsigned char *row, uint32_t id) {
+    if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
+        get32(row + 88) != ITERATIONS) {
+        return 0;
+    }
+    char name[33] = {0};
+    memcpy(name, row + 8, 32);
+    if (!valid_name(name) || members_find(name)) {
+        return 0;
+    }
+    remember_name(name, id);
+    User *user = user_at(count);
+    user->level = 2;
+    user->pending = row[1];
+    strcpy(user->name, name);
+    copy_credentials(user, row);
+    count++;
+    return 1;
+}
+
+static int replay_rights(const unsigned char *row, uint32_t id) {
+    if (!allocated_id(get32(row + 16)) || row[8] > 5 || !zero_range(row, 1, 4) ||
+        !zero_range(row, 9, 12) || !zero_range(row, 28, 124) ||
+        journal_time(row + 20) > MEMBER_TIME_MAX) {
+        return 0;
+    }
+    if (row[0] == 'V') {
+        if (row[8] || get32(row + 12) || !user_at(id - 1)->pending) {
+            return 0;
+        }
+        user_at(id - 1)->pending = 0;
+    } else {
+        User *user = user_at(id - 1);
+        user->level = row[8];
+        user->groups = get32(row + 12);
+    }
+    return 1;
+}
+
+static void apply_groups(User *user, const unsigned char *row) {
+    user->groups = get32(row + 8);
+    for (unsigned i = 0; i < 3; i++) {
+        user->group_high[i] = get32(row + 12 + i * 4);
+    }
+}
+
+/** Both group numbers have already been checked against the 1..100 range.
+ * Resolve both words from the same cache cell, including moves within one word.
+ */
+static void move_groups(unsigned from, unsigned to) {
+    uint32_t from_mask = 1u << ((from - 1) % 32);
+    uint32_t to_mask = 1u << ((to - 1) % 32);
+    for (uint32_t i = 0; i < count; i++) {
+        User *user = user_at(i);
+        uint32_t *source = from <= 32 ? &user->groups : &user->group_high[(from - 1) / 32 - 1];
+        uint32_t *target = to <= 32 ? &user->groups : &user->group_high[(to - 1) / 32 - 1];
+        if (*source & from_mask) {
+            *source &= ~from_mask;
+            *target |= to_mask;
+        }
+    }
+}
+
+static int replay_group_move(const unsigned char *row, unsigned from) {
+    unsigned to = get32(row + 8);
+    if (!from || from > 100 || !to || to > 100 || from == to || !allocated_id(get32(row + 12)) ||
+        !zero_range(row, 1, 4) || !zero_range(row, 24, 124) ||
+        journal_time(row + 16) > MEMBER_TIME_MAX) {
+        return 0;
+    }
+    move_groups(from, to);
+    return 1;
+}
+
+static void apply_removal(User *user, unsigned kind, uint32_t actor, uint64_t when) {
+    user->deleted = (int)kind;
+    user->removed_actor = actor;
+    user->removed_time = when;
+    OPENSSL_cleanse(user->hash, sizeof(user->hash));
+    OPENSSL_cleanse(user->salt, sizeof(user->salt));
+}
+
+static int replay_removal(const unsigned char *row, uint32_t id) {
+    User *user = user_at(id - 1);
+    uint32_t actor = get32(row + 12);
+    uint64_t when = journal_time(row + 16);
+    if (user->deleted || row[8] < 1 || row[8] > 4 || !allocated_id(actor) ||
+        !zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
+        (row[8] >= 3 && user->pending) || !zero_range(row, 9, 12) || !zero_range(row, 24, 124) ||
+        when > MEMBER_TIME_MAX) {
+        return 0;
+    }
+    apply_removal(user, row[8], actor, when);
+    return 1;
+}
+
+static int replay_password(const unsigned char *row, uint32_t id) {
+    if (get32(row + 88) != ITERATIONS || !zero_range(row, 1, 4)) {
+        return 0;
+    }
+    /* A reset records its actor and a nonzero time. A self-change has no such fields. */
+    if (row[0] == 'Q') {
+        uint64_t when = journal_time(row + 12);
+        if (!allocated_id(get32(row + 8)) || !when || when > MEMBER_TIME_MAX ||
+            !zero_range(row, 20, 40)) {
+            return 0;
+        }
+    } else if (!zero_range(row, 8, 40)) {
+        return 0;
+    }
+    if (!zero_range(row, 92, 124)) {
+        return 0;
+    }
+    copy_credentials(user_at(id - 1), row);
+    return 1;
+}
+
+/** An F record changes only language and paging, even after a newer f record. */
+static int replay_preferences(const unsigned char *row, uint32_t id) {
+    if (!zero_range(row, 1, 4) || row[8] > 1 || row[9] > 1) {
+        return 0;
+    }
+    if (row[0] == 'f') {
+        unsigned columns = get32(row + 12);
+        unsigned rows = get32(row + 16);
+        if (row[10] > 1 || row[11] > 15 || columns < 20 || columns > 240 || rows < 5 ||
+            rows > 100 || !zero_range(row, 20, 124)) {
+            return 0;
+        }
+        User *user = user_at(id - 1);
+        user->aux = row[11];
+        user->editor = row[10];
+        user->columns = columns;
+        user->rows = rows;
+    } else if (!zero_range(row, 10, 124)) {
+        return 0;
+    }
+    User *user = user_at(id - 1);
+    user->preferences = 1;
+    user->language = row[8];
+    user->pager = row[9];
+    return 1;
+}
+
+/** Retain the last matching and last free slot to preserve mute ordering on replay. */
+static int mute_slot(const User *user, uint32_t target, int *empty) {
+    int slot = -1;
+    *empty = -1;
+    for (int i = 0; i < 32; i++) {
+        if (user->muted[i] == target) {
+            slot = i;
+        }
+        if (!user->muted[i]) {
+            *empty = i;
+        }
+    }
+    return slot;
+}
+
+static int replay_mute(User *user, uint32_t id, const unsigned char *row) {
+    if (!zero_range(row, 9, 12) || !zero_range(row, 16, 124)) {
+        return 0;
+    }
+    uint32_t target = get32(row + 12);
+    if (!allocated_id(target) || target == id) {
+        return 0;
+    }
+    int empty;
+    int slot = mute_slot(user, target, &empty);
+    if (row[8]) {
+        if (slot < 0) {
+            slot = empty;
+        }
+        if (slot < 0) {
+            return 0;
+        }
+        user->muted[slot] = target;
+    } else if (slot >= 0) {
+        user->muted[slot] = 0;
+    }
+    return 1;
+}
+
+/** Accepted notification records advance their revision even for repeated settings. */
+static int replay_notification(const unsigned char *row, uint32_t id) {
+    if (row[8] > 1) {
+        return 0;
+    }
+    User *user = user_at(id - 1);
+    uint32_t *revision = row[0] == 'N' ? &user->mail_notify_revision : &user->chat_revision;
+    if (*revision == UINT32_MAX || !zero_range(row, 1, 4)) {
+        return 0;
+    }
+    if (row[0] == 'M') {
+        if (!replay_mute(user, id, row)) {
+            return 0;
+        }
+    } else if (!zero_range(row, 9, 124)) {
+        return 0;
+    } else if (row[0] == 'C') {
+        user->chat_deny = row[8];
+    } else {
+        user->mail_notify_deny = row[8];
+    }
+    (*revision)++;
+    return 1;
+}
+
+static void apply_seen(unsigned char *page, uint32_t article, int seen) {
+    unsigned char mask = (unsigned char)(1u << (article % 8));
+    if (seen) {
+        page[(article % 4096) / 8] |= mask;
+    } else {
+        page[(article % 4096) / 8] &= (unsigned char)~mask;
+    }
+}
+
+static int replay_seen(const unsigned char *row, uint32_t id) {
+    uint32_t article = get32(row + 8);
+    if (!article || article > CONTENT_ID_MAX || row[12] > 1) {
+        return 0;
+    }
+    unsigned char *page = seen_page(id, article);
+    User *user = user_at(id - 1);
+    if (article > user->last_seen) {
+        user->last_seen = article;
+    }
+    apply_seen(page, article, row[12]);
+    return 1;
+}
+
+/** Fixed-size events share a checksum but not a common meaning for bytes 4..7. */
+static int replay_fixed(const unsigned char *row) {
+    if (crc(row) != get32(row + 124)) {
+        return 0;
+    }
+    uint32_t id = get32(row + 4);
+    if (row[0] == 'A' || row[0] == 'J') {
+        return replay_account(row, id);
+    }
+    if (row[0] == 'g') {
+        return replay_group_move(row, id);
+    }
+    if (!allocated_id(id)) {
+        return 0;
+    }
+    switch (row[0]) {
+    case 'L':
+    case 'V':
+        return replay_rights(row, id);
+    case 'p':
+        if (!zero_range(row, 1, 4) || !zero_range(row, 8, 124)) {
+            return 0;
+        }
+        profile_required = 1;
+        return 1;
+    case 'G':
+        if (!allocated_id(get32(row + 24)) || !zero_range(row, 1, 4) || get32(row + 20) > 15 ||
+            !zero_range(row, 36, 124) || journal_time(row + 28) > MEMBER_TIME_MAX) {
+            return 0;
+        }
+        apply_groups(user_at(id - 1), row);
+        return 1;
+    case 'f':
+    case 'F':
+        return replay_preferences(row, id);
+    case 'X':
+        return replay_removal(row, id);
+    case 'P':
+    case 'Q':
+        return replay_password(row, id);
+    case 'N':
+    case 'C':
+    case 'M':
+        return replay_notification(row, id);
+    case 'R':
+        return replay_seen(row, id);
+    default:
+        return 0;
+    }
+}
+
 int members_open(const char *path) {
     fd = OPEN(path);
     if (fd < 0)
@@ -336,213 +635,9 @@ int members_open(const char *path) {
             }
             continue;
         }
-        if (crc(row) != get32(row + 124))
+        if (!replay_fixed(row)) {
             goto fail;
-        uint32_t id = get32(row + 4);
-        if (row[0] == 'A' || row[0] == 'J') {
-            if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
-                get32(row + 88) != ITERATIONS)
-                goto fail;
-            char name[33] = {0};
-            memcpy(name, row + 8, 32);
-            if (!valid_name(name))
-                goto fail;
-            if (members_find(name))
-                goto fail;
-            remember_name(name, id);
-            (*user_at(count)).level = 2;
-            (*user_at(count)).pending = row[1];
-            strcpy((*user_at(count)).name, name);
-            memcpy((*user_at(count)).salt, row + 40, 16);
-            memcpy((*user_at(count)).hash, row + 56, 32);
-            count++;
-        } else if (row[0] == 'L' || row[0] == 'V') {
-            if (!id || id > count || !get32(row + 16) || get32(row + 16) > count || row[8] > 5 ||
-                row[1] || row[2] || row[3])
-                goto fail;
-            for (int i = 9; i < 12; i++)
-                if (row[i])
-                    goto fail;
-            for (int i = 28; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            if ((get32(row + 20) | ((uint64_t)get32(row + 24) << 32)) > 253402300799ULL)
-                goto fail;
-            if (row[0] == 'V') {
-                if (row[8] || get32(row + 12) || !(*user_at(id - 1)).pending)
-                    goto fail;
-                (*user_at(id - 1)).pending = 0;
-            } else {
-                (*user_at(id - 1)).level = row[8];
-                (*user_at(id - 1)).groups = get32(row + 12);
-            }
-        } else if (row[0] == 'p') {
-            if (!id || id > count)
-                goto fail;
-            for (unsigned i = 1; i < 124; i++)
-                if ((i < 4 || i >= 8) && row[i])
-                    goto fail;
-            profile_required = 1;
-        } else if (row[0] == 'G') {
-            if (!id || id > count || !get32(row + 24) || get32(row + 24) > count || row[1] ||
-                row[2] || row[3] || get32(row + 20) > 15)
-                goto fail;
-            for (int i = 36; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            if ((get32(row + 28) | ((uint64_t)get32(row + 32) << 32)) > 253402300799ULL)
-                goto fail;
-            (*user_at(id - 1)).groups = get32(row + 8);
-            for (unsigned i = 0; i < 3; i++)
-                (*user_at(id - 1)).group_high[i] = get32(row + 12 + i * 4);
-        } else if (row[0] == 'g') {
-            unsigned to = get32(row + 8);
-            if (!id || id > 100 || !to || to > 100 || id == to || !get32(row + 12) ||
-                get32(row + 12) > count || row[1] || row[2] || row[3])
-                goto fail;
-            for (int i = 24; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            if ((get32(row + 16) | ((uint64_t)get32(row + 20) << 32)) > 253402300799ULL)
-                goto fail;
-            for (uint32_t u = 0; u < count; u++) {
-                uint32_t *fromword = id <= 32 ? &(*user_at(u)).groups
-                                              : &(*user_at(u)).group_high[(id - 1) / 32 - 1],
-                         *toword = to <= 32 ? &(*user_at(u)).groups
-                                            : &(*user_at(u)).group_high[(to - 1) / 32 - 1];
-                if (*fromword & (1u << ((id - 1) % 32))) {
-                    *fromword &= ~(1u << ((id - 1) % 32));
-                    *toword |= 1u << ((to - 1) % 32);
-                }
-            }
-        } else if (row[0] == 'f') {
-            unsigned columns = get32(row + 12), rows = get32(row + 16);
-            if (!id || id > count || row[1] || row[2] || row[3] || row[8] > 1 || row[9] > 1 ||
-                row[10] > 1 || row[11] > 15 || columns < 20 || columns > 240 || rows < 5 ||
-                rows > 100)
-                goto fail;
-            for (int i = 20; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            (*user_at(id - 1)).preferences = 1;
-            (*user_at(id - 1)).language = row[8];
-            (*user_at(id - 1)).pager = row[9];
-            (*user_at(id - 1)).aux = row[11];
-            (*user_at(id - 1)).editor = row[10];
-            (*user_at(id - 1)).columns = columns;
-            (*user_at(id - 1)).rows = rows;
-        } else if (row[0] == 'X') {
-            if (!id || id > count || (*user_at(id - 1)).deleted || row[8] < 1 || row[8] > 4 ||
-                !get32(row + 12) || get32(row + 12) > count || row[1] || row[2] || row[3])
-                goto fail;
-            if ((row[8] <= 2 && !(*user_at(id - 1)).pending) ||
-                (row[8] >= 3 && (*user_at(id - 1)).pending))
-                goto fail;
-            for (unsigned i = 9; i < 12; i++)
-                if (row[i])
-                    goto fail;
-            for (unsigned i = 24; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            if ((get32(row + 16) | ((uint64_t)get32(row + 20) << 32)) > 253402300799ULL)
-                goto fail;
-            (*user_at(id - 1)).deleted = row[8];
-            (*user_at(id - 1)).removed_actor = get32(row + 12);
-            (*user_at(id - 1)).removed_time = get32(row + 16) | ((uint64_t)get32(row + 20) << 32);
-            OPENSSL_cleanse((*user_at(id - 1)).hash, 32);
-            OPENSSL_cleanse((*user_at(id - 1)).salt, 16);
-        } else if (row[0] == 'P' || row[0] == 'Q') {
-            if (!id || id > count || get32(row + 88) != ITERATIONS)
-                goto fail;
-            for (int i = 1; i < 4; i++)
-                if (row[i])
-                    goto fail;
-            if (row[0] == 'Q') {
-                uint64_t at = get32(row + 12) | ((uint64_t)get32(row + 16) << 32);
-                if (!get32(row + 8) || get32(row + 8) > count || !at || at > 253402300799ULL)
-                    goto fail;
-                for (int i = 20; i < 40; i++)
-                    if (row[i])
-                        goto fail;
-            } else
-                for (int i = 8; i < 40; i++)
-                    if (row[i])
-                        goto fail;
-            for (int i = 92; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            memcpy((*user_at(id - 1)).salt, row + 40, 16);
-            memcpy((*user_at(id - 1)).hash, row + 56, 32);
-        } else if (row[0] == 'F') {
-            if (!id || id > count || row[8] > 1 || row[9] > 1)
-                goto fail;
-            for (int i = 1; i < 4; i++)
-                if (row[i])
-                    goto fail;
-            for (int i = 10; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            (*user_at(id - 1)).preferences = 1;
-            (*user_at(id - 1)).language = row[8];
-            (*user_at(id - 1)).pager = row[9];
-        } else if (row[0] == 'N') {
-            if (!id || id > count || row[8] > 1 ||
-                (*user_at(id - 1)).mail_notify_revision == UINT32_MAX)
-                goto fail;
-            for (int i = 1; i < 4; i++)
-                if (row[i])
-                    goto fail;
-            for (int i = 9; i < 124; i++)
-                if (row[i])
-                    goto fail;
-            (*user_at(id - 1)).mail_notify_deny = row[8];
-            (*user_at(id - 1)).mail_notify_revision++;
-        } else if (row[0] == 'C' || row[0] == 'M') {
-            if (!id || id > count || row[8] > 1 || (*user_at(id - 1)).chat_revision == UINT32_MAX)
-                goto fail;
-            for (int i = 1; i < 4; i++)
-                if (row[i])
-                    goto fail;
-            for (int i = 9; i < 124; i++)
-                if ((row[0] == 'C' || i < 12 || i >= 16) && row[i])
-                    goto fail;
-            if (row[0] == 'C')
-                (*user_at(id - 1)).chat_deny = row[8];
-            else {
-                uint32_t target = get32(row + 12);
-                if (!target || target > count || target == id)
-                    goto fail;
-                int slot = -1, empty = -1;
-                for (int i = 0; i < 32; i++) {
-                    if ((*user_at(id - 1)).muted[i] == target)
-                        slot = i;
-                    if (!(*user_at(id - 1)).muted[i])
-                        empty = i;
-                }
-                if (row[8]) {
-                    if (slot < 0)
-                        slot = empty;
-                    if (slot < 0)
-                        goto fail;
-                    (*user_at(id - 1)).muted[slot] = target;
-                } else if (slot >= 0)
-                    (*user_at(id - 1)).muted[slot] = 0;
-            }
-            (*user_at(id - 1)).chat_revision++;
-        } else if (row[0] == 'R') {
-            uint32_t article = get32(row + 8);
-            if (!id || id > count || !article || article > CONTENT_ID_MAX || row[12] > 1)
-                goto fail;
-            unsigned char *page = seen_page(id, article);
-            if (article > (*user_at(id - 1)).last_seen)
-                (*user_at(id - 1)).last_seen = article;
-            unsigned char mask = (unsigned char)(1u << (article % 8));
-            if (row[12])
-                page[(article % 4096) / 8] |= mask;
-            else
-                page[(article % 4096) / 8] &= (unsigned char)~mask;
-        } else
-            goto fail;
+        }
     }
     return 1;
 fail:
@@ -591,11 +686,7 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     put32(row + 20, (uint32_t)(now >> 32));
     if (!append(row))
         return -1;
-    (*user_at(id - 1)).deleted = (int)kind;
-    (*user_at(id - 1)).removed_actor = actor;
-    (*user_at(id - 1)).removed_time = now;
-    OPENSSL_cleanse((*user_at(id - 1)).hash, 32);
-    OPENSSL_cleanse((*user_at(id - 1)).salt, 16);
+    apply_removal(user_at(id - 1), kind, actor, now);
     return 1;
 }
 const char *members_name(uint32_t id) {
@@ -671,11 +762,7 @@ int members_mark(uint32_t user, uint32_t article, int seen) {
     row[12] = (unsigned char)seen;
     if (!append(row))
         return 0;
-    unsigned char mask = (unsigned char)(1u << (article % 8));
-    if (seen)
-        page[(article % 4096) / 8] |= mask;
-    else
-        page[(article % 4096) / 8] &= (unsigned char)~mask;
+    apply_seen(page, article, seen);
     return 1;
 }
 
@@ -704,8 +791,7 @@ int members_reset_password(uint32_t user, uint32_t actor, const char *replacemen
     }
     int ok = append(row);
     if (ok) {
-        memcpy((*user_at(user - 1)).salt, row + 40, 16);
-        memcpy((*user_at(user - 1)).hash, row + 56, 32);
+        copy_credentials(user_at(user - 1), row);
     }
     OPENSSL_cleanse(row, sizeof(row));
     return ok ? 1 : -1;
@@ -730,8 +816,7 @@ int members_password(uint32_t user, const char *current, const char *replacement
     }
     int ok = append(row);
     if (ok) {
-        memcpy((*user_at(user - 1)).salt, row + 40, 16);
-        memcpy((*user_at(user - 1)).hash, row + 56, 32);
+        copy_credentials(user_at(user - 1), row);
     }
     OPENSSL_cleanse(row, sizeof(row));
     return ok ? 1 : -1;
@@ -866,13 +951,8 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
                 target = i + 1;
         if (!target || target == user)
             return 0;
-        int empty = -1;
-        for (int i = 0; i < 32; i++) {
-            if ((*user_at(user - 1)).muted[i] == target)
-                slot = i;
-            if (!(*user_at(user - 1)).muted[i])
-                empty = i;
-        }
+        int empty;
+        slot = mute_slot(user_at(user - 1), target, &empty);
         if ((enabled && slot >= 0) || (!enabled && slot < 0))
             return 1;
         if (enabled) {
@@ -993,9 +1073,7 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
     put32(row + 32, (uint32_t)(now >> 32));
     if (!append(row))
         return -1;
-    (*user_at(user - 1)).groups = get32(row + 8);
-    for (unsigned i = 0; i < 3; i++)
-        (*user_at(user - 1)).group_high[i] = get32(row + 12 + i * 4);
+    apply_groups(user_at(user - 1), row);
     return 1;
 }
 int members_group_move(uint32_t actor, unsigned from, unsigned to) {
@@ -1011,16 +1089,7 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
     put32(row + 20, (uint32_t)(now >> 32));
     if (!append(row))
         return -1;
-    for (uint32_t u = 0; u < count; u++) {
-        uint32_t *a = from <= 32 ? &(*user_at(u)).groups
-                                 : &(*user_at(u)).group_high[(from - 1) / 32 - 1],
-                 *b = to <= 32 ? &(*user_at(u)).groups
-                               : &(*user_at(u)).group_high[(to - 1) / 32 - 1];
-        if (*a & (1u << ((from - 1) % 32))) {
-            *a &= ~(1u << ((from - 1) % 32));
-            *b |= 1u << ((to - 1) % 32);
-        }
-    }
+    move_groups(from, to);
     return 1;
 }
 void members_ui_preferences(uint32_t user, int *editor, unsigned *columns, unsigned *rows,
