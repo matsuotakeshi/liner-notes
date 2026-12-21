@@ -39,7 +39,7 @@ static unsigned __stdcall worker_entry(void *context) {
     return 0;
 }
 #else
-#define WORKER_THREAD_INITIALIZER \
+#define WORKER_THREAD_INITIALIZER                                                                  \
     {.mutex = PTHREAD_MUTEX_INITIALIZER, .condition = PTHREAD_COND_INITIALIZER}
 
 static void *worker_entry(void *context) {
@@ -93,7 +93,8 @@ static inline int worker_start(WorkerThread *thread, void (*consume)(void)) {
 #ifdef _WIN32
     InitializeCriticalSection(&thread->mutex);
     InitializeConditionVariable(&thread->condition);
-    thread->handle = (HANDLE)_beginthreadex(NULL, WORKER_STACK_BYTES, worker_entry, thread, 0, NULL);
+    thread->handle =
+        (HANDLE)_beginthreadex(NULL, WORKER_STACK_BYTES, worker_entry, thread, 0, NULL);
     if (!thread->handle) {
         DeleteCriticalSection(&thread->mutex);
         return 0;
