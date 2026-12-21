@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "record_bytes.h"
 #include "runtime_limits.h"
 #include "app_limits.h"
 /* Single board-worker ownership. Append-only account/read-state journal. */
@@ -123,21 +124,8 @@ int members_registration_mode(void) {
 void members_registration(int mode) {
     registration = mode;
 }
-static uint32_t get32(const unsigned char *p) {
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++)
-        p[i] = (unsigned char)(n >> (i * 8));
-}
-static uint32_t sum(const unsigned char *p, size_t size) {
-    uint32_t n = 2166136261u;
-    for (size_t i = 0; i < size; i++)
-        n = (n ^ p[i]) * 16777619u;
-    return n;
-}
 static uint32_t crc(const unsigned char *p) {
-    return sum(p, 124);
+    return record_fnv1a(p, 124);
 }
 static int valid_name(const char *s) {
     size_t n = strlen(s);
@@ -158,7 +146,7 @@ int members_first_id(const char *name) {
 static int append_size(unsigned char *row, size_t size) {
     if (broken || SEEK(fd, 0, SEEK_END) < 0)
         return 0;
-    put32(row + size - 4, sum(row, size - 4));
+    record_put32(row + size - 4, record_fnv1a(row, size - 4));
     size_t offset = 0;
     while (offset < size) {
         int n = (int)WRITE(fd, row + offset, (unsigned)(size - offset));
@@ -224,7 +212,7 @@ static size_t compact_draft_size(size_t body_len) {
  * D is fixed-width. A compacted d may also contain a short body.
  */
 static int replay_draft(unsigned char *row) {
-    uint32_t length = get32(row + 24);
+    uint32_t length = record_get32(row + 24);
     if (length > (row[0] == 'D' ? 1024u : CONTENT_BODY)) {
         return 0;
     }
@@ -237,21 +225,21 @@ static int replay_draft(unsigned char *row) {
         }
         have += (size_t)received;
     }
-    uint32_t id = get32(row + 4);
-    if (sum(row, size - 4) != get32(row + size - 4) || !id || id > count || row[1] > 1 || row[2] ||
+    uint32_t id = record_get32(row + 4);
+    if (record_fnv1a(row, size - 4) != record_get32(row + size - 4) || !id || id > count || row[1] > 1 || row[2] ||
         row[3]) {
         return 0;
     }
     DraftIndex *draft = &user_at(id - 1)->draft;
-    uint32_t revision = get32(row + 16);
-    uint32_t title_len = get32(row + 20);
+    uint32_t revision = record_get32(row + 16);
+    uint32_t title_len = record_get32(row + 20);
     if (draft->revision == UINT32_MAX || revision != draft->revision + 1 || title_len > 80 ||
         length > CONTENT_BODY || !zero_range(row, 28, 32) ||
         !zero_range(row, 32 + title_len, 112) || !zero_range(row, 112 + length, size - 4)) {
         return 0;
     }
-    uint32_t board = get32(row + 8);
-    uint32_t parent = get32(row + 12);
+    uint32_t board = record_get32(row + 8);
+    uint32_t parent = record_get32(row + 12);
     if (row[1]) {
         if (!valid_draft(board, parent, row + 32, title_len, row + 112, length)) {
             return 0;
@@ -272,10 +260,6 @@ static int replay_draft(unsigned char *row) {
 /* Journal timestamps are stored as low and high little-endian words, even on i386. */
 #define MEMBER_TIME_MAX UINT64_C(253402300799)
 
-static uint64_t journal_time(const unsigned char *bytes) {
-    return get32(bytes) | ((uint64_t)get32(bytes + 4) << 32);
-}
-
 /** Replay refers to previously allocated IDs, including retired accounts. */
 static int allocated_id(uint32_t id) {
     return id && id <= count;
@@ -288,7 +272,7 @@ static void copy_credentials(User *user, const unsigned char *row) {
 
 static int replay_account(const unsigned char *row, uint32_t id) {
     if (id != count + 1 || count == USERS || row[1] != (row[0] == 'J') ||
-        get32(row + 88) != ITERATIONS) {
+        record_get32(row + 88) != ITERATIONS) {
         return 0;
     }
     char name[33] = {0};
@@ -307,28 +291,28 @@ static int replay_account(const unsigned char *row, uint32_t id) {
 }
 
 static int replay_rights(const unsigned char *row, uint32_t id) {
-    if (!allocated_id(get32(row + 16)) || row[8] > 5 || !zero_range(row, 1, 4) ||
+    if (!allocated_id(record_get32(row + 16)) || row[8] > 5 || !zero_range(row, 1, 4) ||
         !zero_range(row, 9, 12) || !zero_range(row, 28, 124) ||
-        journal_time(row + 20) > MEMBER_TIME_MAX) {
+        record_get64(row + 20) > MEMBER_TIME_MAX) {
         return 0;
     }
     if (row[0] == 'V') {
-        if (row[8] || get32(row + 12) || !user_at(id - 1)->pending) {
+        if (row[8] || record_get32(row + 12) || !user_at(id - 1)->pending) {
             return 0;
         }
         user_at(id - 1)->pending = 0;
     } else {
         User *user = user_at(id - 1);
         user->level = row[8];
-        user->groups = get32(row + 12);
+        user->groups = record_get32(row + 12);
     }
     return 1;
 }
 
 static void apply_groups(User *user, const unsigned char *row) {
-    user->groups = get32(row + 8);
+    user->groups = record_get32(row + 8);
     for (unsigned i = 0; i < 3; i++) {
-        user->group_high[i] = get32(row + 12 + i * 4);
+        user->group_high[i] = record_get32(row + 12 + i * 4);
     }
 }
 
@@ -350,10 +334,10 @@ static void move_groups(unsigned from, unsigned to) {
 }
 
 static int replay_group_move(const unsigned char *row, unsigned from) {
-    unsigned to = get32(row + 8);
-    if (!from || from > 100 || !to || to > 100 || from == to || !allocated_id(get32(row + 12)) ||
+    unsigned to = record_get32(row + 8);
+    if (!from || from > 100 || !to || to > 100 || from == to || !allocated_id(record_get32(row + 12)) ||
         !zero_range(row, 1, 4) || !zero_range(row, 24, 124) ||
-        journal_time(row + 16) > MEMBER_TIME_MAX) {
+        record_get64(row + 16) > MEMBER_TIME_MAX) {
         return 0;
     }
     move_groups(from, to);
@@ -370,8 +354,8 @@ static void apply_removal(User *user, unsigned kind, uint32_t actor, uint64_t wh
 
 static int replay_removal(const unsigned char *row, uint32_t id) {
     User *user = user_at(id - 1);
-    uint32_t actor = get32(row + 12);
-    uint64_t when = journal_time(row + 16);
+    uint32_t actor = record_get32(row + 12);
+    uint64_t when = record_get64(row + 16);
     if (user->deleted || row[8] < 1 || row[8] > 4 || !allocated_id(actor) ||
         !zero_range(row, 1, 4) || (row[8] <= 2 && !user->pending) ||
         (row[8] >= 3 && user->pending) || !zero_range(row, 9, 12) || !zero_range(row, 24, 124) ||
@@ -383,13 +367,13 @@ static int replay_removal(const unsigned char *row, uint32_t id) {
 }
 
 static int replay_password(const unsigned char *row, uint32_t id) {
-    if (get32(row + 88) != ITERATIONS || !zero_range(row, 1, 4)) {
+    if (record_get32(row + 88) != ITERATIONS || !zero_range(row, 1, 4)) {
         return 0;
     }
     /* A reset records its actor and a nonzero time. A self-change has no such fields. */
     if (row[0] == 'Q') {
-        uint64_t when = journal_time(row + 12);
-        if (!allocated_id(get32(row + 8)) || !when || when > MEMBER_TIME_MAX ||
+        uint64_t when = record_get64(row + 12);
+        if (!allocated_id(record_get32(row + 8)) || !when || when > MEMBER_TIME_MAX ||
             !zero_range(row, 20, 40)) {
             return 0;
         }
@@ -409,8 +393,8 @@ static int replay_preferences(const unsigned char *row, uint32_t id) {
         return 0;
     }
     if (row[0] == 'f') {
-        unsigned columns = get32(row + 12);
-        unsigned rows = get32(row + 16);
+        unsigned columns = record_get32(row + 12);
+        unsigned rows = record_get32(row + 16);
         if (row[10] > 1 || row[11] > 15 || columns < 20 || columns > 240 || rows < 5 ||
             rows > 100 || !zero_range(row, 20, 124)) {
             return 0;
@@ -449,7 +433,7 @@ static int replay_mute(User *user, uint32_t id, const unsigned char *row) {
     if (!zero_range(row, 9, 12) || !zero_range(row, 16, 124)) {
         return 0;
     }
-    uint32_t target = get32(row + 12);
+    uint32_t target = record_get32(row + 12);
     if (!allocated_id(target) || target == id) {
         return 0;
     }
@@ -504,7 +488,7 @@ static void apply_seen(unsigned char *page, uint32_t article, int seen) {
 }
 
 static int replay_seen(const unsigned char *row, uint32_t id) {
-    uint32_t article = get32(row + 8);
+    uint32_t article = record_get32(row + 8);
     if (!article || article > CONTENT_ID_MAX || row[12] > 1) {
         return 0;
     }
@@ -519,10 +503,10 @@ static int replay_seen(const unsigned char *row, uint32_t id) {
 
 /** Fixed-size events share a checksum but not a common meaning for bytes 4..7. */
 static int replay_fixed(const unsigned char *row) {
-    if (crc(row) != get32(row + 124)) {
+    if (crc(row) != record_get32(row + 124)) {
         return 0;
     }
-    uint32_t id = get32(row + 4);
+    uint32_t id = record_get32(row + 4);
     if (row[0] == 'A' || row[0] == 'J') {
         return replay_account(row, id);
     }
@@ -543,8 +527,8 @@ static int replay_fixed(const unsigned char *row) {
         profile_required = 1;
         return 1;
     case 'G':
-        if (!allocated_id(get32(row + 24)) || !zero_range(row, 1, 4) || get32(row + 20) > 15 ||
-            !zero_range(row, 36, 124) || journal_time(row + 28) > MEMBER_TIME_MAX) {
+        if (!allocated_id(record_get32(row + 24)) || !zero_range(row, 1, 4) || record_get32(row + 20) > 15 ||
+            !zero_range(row, 36, 124) || record_get64(row + 28) > MEMBER_TIME_MAX) {
             return 0;
         }
         apply_groups(user_at(id - 1), row);
@@ -695,11 +679,10 @@ int members_remove(uint32_t id, uint32_t actor, unsigned kind) {
     unsigned char row[128] = {0};
     row[0] = 'X';
     row[8] = (unsigned char)kind;
-    put32(row + 4, id);
-    put32(row + 12, actor);
+    record_put32(row + 4, id);
+    record_put32(row + 12, actor);
     uint64_t now = (uint64_t)time(NULL);
-    put32(row + 16, (uint32_t)now);
-    put32(row + 20, (uint32_t)(now >> 32));
+    record_put64(row + 16, now);
     if (!append(row))
         return -1;
     apply_removal(user_at(id - 1), kind, actor, now);
@@ -741,11 +724,11 @@ int members_auth(const char *name, const char *password, int create) {
     }
     row[0] = registration == 1 ? 'J' : 'A';
     row[1] = (unsigned char)(registration == 1);
-    put32(row + 4, count + 1);
+    record_put32(row + 4, count + 1);
     memcpy(row + 8, name, strlen(name));
     memcpy(row + 40, salt, 16);
     memcpy(row + 56, hash, 32);
-    put32(row + 88, ITERATIONS);
+    record_put32(row + 88, ITERATIONS);
     if (!append(row)) {
         OPENSSL_cleanse(hash, sizeof(hash));
         return 0;
@@ -773,8 +756,8 @@ int members_mark(uint32_t user, uint32_t article, int seen) {
         (*user_at(user - 1)).last_seen = article;
     unsigned char row[128] = {0};
     row[0] = 'R';
-    put32(row + 4, user);
-    put32(row + 8, article);
+    record_put32(row + 4, user);
+    record_put32(row + 8, article);
     row[12] = (unsigned char)seen;
     if (!append(row))
         return 0;
@@ -793,12 +776,11 @@ int members_reset_password(uint32_t user, uint32_t actor, const char *replacemen
         return 0;
     unsigned char row[128] = {0};
     row[0] = 'Q';
-    put32(row + 4, user);
-    put32(row + 8, actor);
+    record_put32(row + 4, user);
+    record_put32(row + 8, actor);
     uint64_t now = (uint64_t)time(NULL);
-    put32(row + 12, (uint32_t)now);
-    put32(row + 16, (uint32_t)(now >> 32));
-    put32(row + 88, ITERATIONS);
+    record_put64(row + 12, now);
+    record_put32(row + 88, ITERATIONS);
     if (RAND_bytes(row + 40, 16) != 1 ||
         PKCS5_PBKDF2_HMAC(replacement, (int)n, row + 40, 16, ITERATIONS, EVP_sha256(), 32,
                           row + 56) != 1) {
@@ -822,8 +804,8 @@ int members_password(uint32_t user, const char *current, const char *replacement
         return 0;
     unsigned char row[128] = {0};
     row[0] = 'P';
-    put32(row + 4, user);
-    put32(row + 88, ITERATIONS);
+    record_put32(row + 4, user);
+    record_put32(row + 88, ITERATIONS);
     if (RAND_bytes(row + 40, 16) != 1 ||
         PKCS5_PBKDF2_HMAC(replacement, (int)n, row + 40, 16, ITERATIONS, EVP_sha256(), 32,
                           row + 56) != 1) {
@@ -854,7 +836,7 @@ int members_save_preferences(uint32_t user, int language, int pager) {
         return 1;
     unsigned char row[128] = {0};
     row[0] = 'F';
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     row[8] = (unsigned char)language;
     row[9] = (unsigned char)pager;
     if (!append(row))
@@ -902,13 +884,13 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
     size_t row_size = bl > 1024 ? compact_draft_size(bl) : 1152;
     row[0] = bl > 1024 ? 'd' : 'D';
     row[1] = (unsigned char)!remove;
-    put32(row + 4, user);
-    put32(row + 16, current->revision + 1);
-    put32(row + 20, (uint32_t)tl);
-    put32(row + 24, (uint32_t)bl);
+    record_put32(row + 4, user);
+    record_put32(row + 16, current->revision + 1);
+    record_put32(row + 20, (uint32_t)tl);
+    record_put32(row + 24, (uint32_t)bl);
     if (!remove) {
-        put32(row + 8, draft->board);
-        put32(row + 12, draft->parent);
+        record_put32(row + 8, draft->board);
+        record_put32(row + 12, draft->parent);
         memcpy(row + 32, draft->title, tl);
         memcpy(row + 112, draft->body, bl);
     }
@@ -951,7 +933,7 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
     if (action == CHAT_PREF_QUERY)
         return 1;
     unsigned char row[128] = {0};
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     int slot = -1, enabled = 0;
     if (action == CHAT_PREF_RECEIVE_ON || action == CHAT_PREF_RECEIVE_OFF) {
         int deny = action == CHAT_PREF_RECEIVE_OFF;
@@ -978,14 +960,14 @@ int members_chat_update(uint32_t user, ChatPreferenceAction action, const char *
         }
         row[0] = 'M';
         row[8] = (unsigned char)enabled;
-        put32(row + 12, target);
+        record_put32(row + 12, target);
     }
     if ((*user_at(user - 1)).chat_revision == UINT32_MAX || !append(row))
         return -1;
     if (row[0] == 'C')
         (*user_at(user - 1)).chat_deny = row[8];
     else
-        (*user_at(user - 1)).muted[slot] = enabled ? get32(row + 12) : 0;
+        (*user_at(user - 1)).muted[slot] = enabled ? record_get32(row + 12) : 0;
     (*user_at(user - 1)).chat_revision++;
     return 1;
 }
@@ -1007,7 +989,7 @@ int members_set_mail_notify(uint32_t user, int deny) {
         return 0;
     unsigned char row[128] = {0};
     row[0] = 'N';
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     row[8] = (unsigned char)deny;
     if (!append(row))
         return 0;
@@ -1026,12 +1008,11 @@ int members_pending(uint32_t user) {
     return members_active(user) && (*user_at(user - 1)).pending;
 }
 static void rights_record(unsigned char *row, uint32_t user, uint32_t actor) {
-    put32(row + 4, user);
-    put32(row + 16, actor);
+    record_put32(row + 4, user);
+    record_put32(row + 16, actor);
     time_t now = time(NULL);
     uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-    put32(row + 20, (uint32_t)stamp);
-    put32(row + 24, (uint32_t)(stamp >> 32));
+    record_put64(row + 20, stamp);
 }
 int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     if (!members_name(user) || !members_name(actor) || level < 0 || level > 5)
@@ -1041,7 +1022,7 @@ int members_rights(uint32_t user, uint32_t actor, int level, uint32_t groups) {
     unsigned char row[128] = {0};
     row[0] = 'L';
     row[8] = (unsigned char)level;
-    put32(row + 12, groups);
+    record_put32(row + 12, groups);
     rights_record(row, user, actor);
     if (!append(row))
         return -1;
@@ -1077,16 +1058,15 @@ int members_group_change(uint32_t user, uint32_t actor, unsigned group, int add)
         return 2;
     unsigned char row[128] = {0};
     row[0] = 'G';
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     for (unsigned i = 0; i < 4; i++)
-        put32(row + 8 + i * 4, members_group_word(user, i));
+        record_put32(row + 8 + i * 4, members_group_word(user, i));
     unsigned at = 8 + 4 * ((group - 1) / 32);
-    uint32_t word = get32(row + at), mask = 1u << ((group - 1) % 32);
-    put32(row + at, add ? word | mask : word & ~mask);
-    put32(row + 24, actor);
+    uint32_t word = record_get32(row + at), mask = 1u << ((group - 1) % 32);
+    record_put32(row + at, add ? word | mask : word & ~mask);
+    record_put32(row + 24, actor);
     uint64_t now = (uint64_t)time(NULL);
-    put32(row + 28, (uint32_t)now);
-    put32(row + 32, (uint32_t)(now >> 32));
+    record_put64(row + 28, now);
     if (!append(row))
         return -1;
     apply_groups(user_at(user - 1), row);
@@ -1097,12 +1077,11 @@ int members_group_move(uint32_t actor, unsigned from, unsigned to) {
         return 0;
     unsigned char row[128] = {0};
     row[0] = 'g';
-    put32(row + 4, from);
-    put32(row + 8, to);
-    put32(row + 12, actor);
+    record_put32(row + 4, from);
+    record_put32(row + 8, to);
+    record_put32(row + 12, actor);
     uint64_t now = (uint64_t)time(NULL);
-    put32(row + 16, (uint32_t)now);
-    put32(row + 20, (uint32_t)(now >> 32));
+    record_put64(row + 16, now);
     if (!append(row))
         return -1;
     move_groups(from, to);
@@ -1136,13 +1115,13 @@ int members_save_ui_preferences(uint32_t user, int language, int pager, int edit
         return 1;
     unsigned char row[128] = {0};
     row[0] = 'f';
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     row[8] = (unsigned char)language;
     row[9] = (unsigned char)pager;
     row[11] = (unsigned char)aux;
     row[10] = (unsigned char)editor;
-    put32(row + 12, columns);
-    put32(row + 16, rows);
+    record_put32(row + 12, columns);
+    record_put32(row + 16, rows);
     if (!append(row))
         return 0;
     (*user_at(user - 1)).preferences = 1;
@@ -1164,7 +1143,7 @@ int members_profile_marker(uint32_t user) {
         return 0;
     unsigned char row[128] = {0};
     row[0] = 'p';
-    put32(row + 4, user);
+    record_put32(row + 4, user);
     if (!append(row))
         return 0;
     profile_required = 1;
@@ -1174,7 +1153,7 @@ int members_profile_marker(uint32_t user) {
 /* Offline snapshot; source stays locked and untouched. Internal setting/draft
  * revisions restart because no live sessions may retain them across this copy. */
 static int snapshot_row(int out, unsigned char *row, size_t size) {
-    put32(row + size - 4, sum(row, size - 4));
+    record_put32(row + size - 4, record_fnv1a(row, size - 4));
     size_t done = 0;
     while (done < size) {
         int n = (int)WRITE(out, row + done, (unsigned)(size - done));
@@ -1189,7 +1168,7 @@ static int snapshot_row(int out, unsigned char *row, size_t size) {
 static void snapshot_event(unsigned char *row, unsigned char tag, uint32_t id) {
     memset(row, 0, 128);
     row[0] = tag;
-    put32(row + 4, id);
+    record_put32(row + 4, id);
 }
 
 static int snapshot_account(int out, unsigned char *row, uint32_t id, const User *user) {
@@ -1198,15 +1177,15 @@ static int snapshot_account(int out, unsigned char *row, uint32_t id, const User
     memcpy(row + 8, user->name, strlen(user->name));
     memcpy(row + 40, user->salt, sizeof(user->salt));
     memcpy(row + 56, user->hash, sizeof(user->hash));
-    put32(row + 88, ITERATIONS);
+    record_put32(row + 88, ITERATIONS);
     return snapshot_row(out, row, 128);
 }
 
 static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User *user) {
     snapshot_event(row, 'L', id);
     row[8] = (unsigned char)user->level;
-    put32(row + 12, user->groups);
-    put32(row + 16, id);
+    record_put32(row + 12, user->groups);
+    record_put32(row + 16, id);
     if (!snapshot_row(out, row, 128)) {
         return 0;
     }
@@ -1215,9 +1194,9 @@ static int snapshot_rights(int out, unsigned char *row, uint32_t id, const User 
     }
     snapshot_event(row, 'G', id);
     for (unsigned i = 0; i < 4; i++) {
-        put32(row + 8 + 4 * i, members_group_word(id, i));
+        record_put32(row + 8 + 4 * i, members_group_word(id, i));
     }
-    put32(row + 24, id);
+    record_put32(row + 24, id);
     return snapshot_row(out, row, 128);
 }
 
@@ -1231,8 +1210,8 @@ static int snapshot_preferences(int out, unsigned char *row, uint32_t id, const 
     if (row[0] == 'f') {
         row[11] = (unsigned char)user->aux;
         row[10] = (unsigned char)user->editor;
-        put32(row + 12, user->columns);
-        put32(row + 16, user->rows);
+        record_put32(row + 12, user->columns);
+        record_put32(row + 16, user->rows);
     }
     return snapshot_row(out, row, 128);
 }
@@ -1241,7 +1220,7 @@ static int snapshot_notification(int out, unsigned char *row, uint32_t id, unsig
                                  uint32_t target) {
     snapshot_event(row, tag, id);
     row[8] = 1;
-    put32(row + 12, target);
+    record_put32(row + 12, target);
     return snapshot_row(out, row, 128);
 }
 
@@ -1262,7 +1241,7 @@ static int snapshot_seen_byte(int out, unsigned char *row, uint32_t id, uint32_t
     for (unsigned bit = 0; bit < 8; bit++) {
         if (bits & (1u << bit)) {
             snapshot_event(row, 'R', id);
-            put32(row + 8, start + bit);
+            record_put32(row + 8, start + bit);
             row[12] = 1;
             if (!snapshot_row(out, row, 128)) {
                 return 0;
@@ -1299,12 +1278,12 @@ static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
         memset(row, 0, size);
         row[0] = 'd';
         row[1] = 1;
-        put32(row + 4, id);
-        put32(row + 8, draft.board);
-        put32(row + 12, draft.parent);
-        put32(row + 16, 1);
-        put32(row + 20, (uint32_t)tl);
-        put32(row + 24, (uint32_t)bl);
+        record_put32(row + 4, id);
+        record_put32(row + 8, draft.board);
+        record_put32(row + 12, draft.parent);
+        record_put32(row + 16, 1);
+        record_put32(row + 20, (uint32_t)tl);
+        record_put32(row + 24, (uint32_t)bl);
         memcpy(row + 32, draft.title, tl);
         memcpy(row + 112, draft.body, bl);
         ok = snapshot_row(out, row, size);
@@ -1318,9 +1297,8 @@ static int snapshot_member_state(int out, unsigned char *row, uint32_t id) {
     if (user->deleted) {
         snapshot_event(row, 'X', id);
         row[8] = (unsigned char)user->deleted;
-        put32(row + 12, user->removed_actor);
-        put32(row + 16, (uint32_t)user->removed_time);
-        put32(row + 20, (uint32_t)(user->removed_time >> 32));
+        record_put32(row + 12, user->removed_actor);
+        record_put64(row + 16, user->removed_time);
         return snapshot_row(out, row, 128);
     }
     return snapshot_rights(out, row, id, user) && snapshot_preferences(out, row, id, user) &&

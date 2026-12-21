@@ -517,7 +517,7 @@ test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests
 check: test-board-subscriptions
 
 .PHONY: test-record-bytes
-runtime test-adapters test-record-bytes: src/record_bytes.h
+runtime test-adapters test-record-bytes memberctl vaultctl test-vault-core test-upload-core: src/record_bytes.h
 test-record-bytes: tests/test_record_bytes.c src/board_record.c src/board_record.h src/content_limits.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_record_bytes.c src/board_record.c -o test-record-bytes
 	./test-record-bytes

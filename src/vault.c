@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "record_bytes.h"
 #include "runtime_limits.h"
 #include "vault.h"
 #include "vault_filter.h"
@@ -90,13 +91,6 @@ static VaultEvent *vault_event(Vault *v, uint32_t id) {
     if (!v->events_db.sql)
         db_open(&v->events_db, NULL, "", sizeof(VaultEvent));
     return db_at(&v->events_db, id);
-}
-static uint32_t get32(const unsigned char *p) {
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++)
-        p[i] = (unsigned char)(n >> (8 * i));
 }
 static int digest(const void *p, size_t n, unsigned char out[32]) {
     unsigned len = 0;
@@ -387,37 +381,36 @@ static int entry_ok(const VaultEntry *e) {
 static void encode(unsigned char row[ROW], VaultEntry *e, char kind) {
     memset(row, 0, ROW);
     row[0] = (unsigned char)kind;
-    put32(row + 4, e->id);
-    put32(row + 8, e->size);
-    put32(row + 12, (uint32_t)e->created);
-    put32(row + 16, (uint32_t)(e->created >> 32));
+    record_put32(row + 4, e->id);
+    record_put32(row + 8, e->size);
+    record_put64(row + 12, e->created);
     memcpy(row + 20, e->sha256, 32);
-    put32(row + 52, (uint32_t)strlen(e->name));
-    put32(row + 56, (uint32_t)strlen(e->description));
+    record_put32(row + 52, (uint32_t)strlen(e->name));
+    record_put32(row + 56, (uint32_t)strlen(e->description));
     memcpy(row + 60, e->name, strlen(e->name));
     memcpy(row + 188, e->description, strlen(e->description));
     memcpy(row + 444, e->publisher, strlen(e->publisher));
-    put32(row + 524, (uint32_t)strlen(e->publisher));
+    record_put32(row + 524, (uint32_t)strlen(e->publisher));
     if (kind == 'a' || kind == 'r') {
-        put32(row + 528, (uint32_t)strlen(e->category));
+        record_put32(row + 528, (uint32_t)strlen(e->category));
         memcpy(row + 532, e->category, strlen(e->category));
     }
 }
 static int decode(unsigned char row[ROW], VaultEntry *e) {
     unsigned char hash[32], canonical[ROW];
-    uint32_t n = get32(row + 52), d = get32(row + 56), p = get32(row + 524);
+    uint32_t n = record_get32(row + 52), d = record_get32(row + 56), p = record_get32(row + 524);
     if (n > 100 || d > 240 || p > 79 || !digest(row, 608, hash) || memcmp(hash, row + 608, 32))
         return 0;
     memset(e, 0, sizeof(*e));
-    e->id = get32(row + 4);
-    e->size = get32(row + 8);
-    e->created = ((uint64_t)get32(row + 16) << 32) | get32(row + 12);
+    e->id = record_get32(row + 4);
+    e->size = record_get32(row + 8);
+    e->created = record_get64(row + 12);
     memcpy(e->sha256, row + 20, 32);
     memcpy(e->name, row + 60, n);
     memcpy(e->description, row + 188, d);
     memcpy(e->publisher, row + 444, p);
     if (row[0] == 'a' || row[0] == 'r') {
-        uint32_t c = get32(row + 528);
+        uint32_t c = record_get32(row + 528);
         if (c > 48)
             return 0;
         memcpy(e->category, row + 532, c);
@@ -439,11 +432,10 @@ static int category_ok(const char *s) {
 static void encode_event(unsigned char row[ROW], const VaultEvent *e) {
     memset(row, 0, ROW);
     row[0] = (unsigned char)e->action;
-    put32(row + 4, e->file);
-    put32(row + 8, (uint32_t)e->at);
-    put32(row + 12, (uint32_t)(e->at >> 32));
-    put32(row + 16, (uint32_t)strlen(e->actor));
-    put32(row + 20, (uint32_t)strlen(e->after));
+    record_put32(row + 4, e->file);
+    record_put64(row + 8, e->at);
+    record_put32(row + 16, (uint32_t)strlen(e->actor));
+    record_put32(row + 20, (uint32_t)strlen(e->after));
     memcpy(row + 24, e->actor, strlen(e->actor));
     memcpy(row + 104, e->after, strlen(e->after));
 }
@@ -624,13 +616,13 @@ static int apply_board_event(Vault *v, const VaultEvent *event) {
 /** Decode into a zero-initialized event. Re-encoding rejects embedded NULs and stray padding. */
 static int decode_event(const unsigned char row[ROW], VaultEvent *event, uint32_t limit) {
     unsigned char sum[32], canonical[ROW];
-    uint32_t actor = get32(row + 16), value = get32(row + 20);
+    uint32_t actor = record_get32(row + 16), value = record_get32(row + 20);
     if (actor > 79 || value > limit || value >= sizeof(event->after) || !digest(row, 608, sum) ||
         memcmp(sum, row + 608, 32)) {
         return 0;
     }
-    event->file = get32(row + 4);
-    event->at = ((uint64_t)get32(row + 12) << 32) | get32(row + 8);
+    event->file = record_get32(row + 4);
+    event->at = record_get64(row + 8);
     memcpy(event->actor, row + 24, actor);
     memcpy(event->after, row + 104, value);
     if (!text_ok(event->actor, 79, 0)) {
@@ -771,9 +763,9 @@ static int apply_record(Vault *v, unsigned char row[ROW]) {
         ok = apply_entry_record(v, row, &event);
     } else if (tag == 'B') {
         ok =
-            !get32(row + 4) && decode_event(row, &event, 240) && apply_board_policy(v, event.after);
+            !record_get32(row + 4) && decode_event(row, &event, 240) && apply_board_policy(v, event.after);
     } else if (strchr("noijkpv", tag)) {
-        uint32_t id = get32(row + 4);
+        uint32_t id = record_get32(row + 4);
         ok = id && id <= v->board_count && decode_event(row, &event, 240) &&
              apply_board_event(v, &event);
     } else if (strchr("CHPXESFOTNQ", tag)) {

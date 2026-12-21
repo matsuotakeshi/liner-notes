@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
+#include "record_bytes.h"
 /* Single worker owns this private journal; callers supply authenticated IDs. */
 #include "mailbox.h"
 #include "members.h"
@@ -60,21 +61,6 @@ static MailMessage *message_at(uint64_t i) {
 }
 static MailMessage *draft_at(uint64_t i) {
     return db_at(&draft_db, i);
-}
-static uint32_t get32(const unsigned char *p) {
-    return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-static void put32(unsigned char *p, uint32_t n) {
-    for (int i = 0; i < 4; i++) {
-        p[i] = (unsigned char)(n >> (8 * i));
-    }
-}
-static uint32_t checksum(const unsigned char *p, size_t size) {
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < size - 4; i++) {
-        h = (h ^ p[i]) * 16777619u;
-    }
-    return h;
 }
 static int text_ok(const char *s, int body) {
     size_t n = strlen(s);
@@ -286,11 +272,11 @@ static void index_links(uint32_t id) {
 
 static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                          uint32_t actor, unsigned attach_count) {
-    uint32_t from = get32(r + 16), to = get32(r + 20), parent = get32(r + 24), tl = get32(r + 28),
-             bl = get32(r + 32);
-    uint64_t stamp = get32(r + 36) | ((uint64_t)get32(r + 40) << 32);
+    uint32_t from = record_get32(r + 16), to = record_get32(r + 20), parent = record_get32(r + 24), tl = record_get32(r + 28),
+             bl = record_get32(r + 32);
+    uint64_t stamp = record_get64(r + 36);
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
-        (kind == 'W' && id != get32(r + 4)) || actor != from ||
+        (kind == 'W' && id != record_get32(r + 4)) || actor != from ||
         (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
         tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL) {
         return 0;
@@ -310,7 +296,7 @@ static int apply_message(const unsigned char *r, size_t row_size, char kind, uin
         return 0;
     }
     for (unsigned i = 0; i < attach_count; i++) {
-        uint32_t file = get32(r + 124 + bl + 4 * i);
+        uint32_t file = record_get32(r + 124 + bl + 4 * i);
         if (!valid_attachment(&attachments, i, file)) {
             return 0;
         }
@@ -409,7 +395,7 @@ static int apply(const unsigned char *r, size_t row_size) {
     if (kind >= 'a' && kind <= 'z') {
         kind -= ('a' - 'A');
     }
-    uint32_t id = get32(r + 8), actor = get32(r + 12);
+    uint32_t id = record_get32(r + 8), actor = record_get32(r + 12);
     if ((r[2] && !multiple) || r[3] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
         actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !(*draft_at(actor)).id))) {
         return 0;
@@ -492,7 +478,7 @@ static size_t journal_row_size(const unsigned char *row) {
     if (!row[0] || !strchr("swrdctvagux", row[0])) {
         return 1152;
     }
-    uint32_t body_size = get32(row + 32);
+    uint32_t body_size = record_get32(row + 32);
     unsigned attachments = row_attachment_count(row);
     if (body_size > CONTENT_BODY || attachments > MAIL_ATTACH_MAX) {
         return 0;
@@ -520,8 +506,8 @@ static int replay_journal(void) {
         }
         record_offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - 128;
         if (read_all(row + 128, row_size - 128) != (int)(row_size - 128) ||
-            checksum(row, row_size) != get32(row + row_size - 4) || sequence == UINT32_MAX ||
-            get32(row + 4) != sequence + 1 || !apply(row, row_size)) {
+            record_fnv1a(row, row_size - 4) != record_get32(row + row_size - 4) || sequence == UINT32_MAX ||
+            record_get32(row + 4) != sequence + 1 || !apply(row, row_size)) {
             return 0;
         }
         sequence++;
@@ -561,15 +547,15 @@ static int append(unsigned char *row) {
     if (fd < 0 || broken || sequence == UINT32_MAX) {
         return 0;
     }
-    if (get32(row + 32) > 1024 && !row_attachment_count(row)) {
+    if (record_get32(row + 32) > 1024 && !row_attachment_count(row)) {
         row[0] = (unsigned char)(row[0] + ('a' - 'A'));
     }
     size_t row_size = journal_row_size(row);
     if (!row_size) {
         return 0;
     }
-    put32(row + 4, sequence + 1);
-    put32(row + row_size - 4, checksum(row, row_size));
+    record_put32(row + 4, sequence + 1);
+    record_put32(row + row_size - 4, record_fnv1a(row, row_size - 4));
     int64_t start = SEEK(fd, 0, SEEK_END);
     record_offset = (uint64_t)start;
     if (start < 0 || !write_all(row, row_size) || SYNC(fd)) {
@@ -601,7 +587,7 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, size
         if (!valid_attachment(a, i, a->ids[i])) {
             return 0;
         }
-        put32(row + 124 + body_size + 4 * i, a->ids[i]);
+        record_put32(row + 124 + body_size + 4 * i, a->ids[i]);
     }
     return 1;
 }
@@ -617,18 +603,17 @@ static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent
         return 0;
     }
     row[1] = consume_draft ? 1 : 0;
-    put32(row + 8, kind == 'W' ? sequence + 1 : count + 1);
-    put32(row + 12, from);
-    put32(row + 16, from);
-    put32(row + 20, to);
-    put32(row + 24, parent);
-    put32(row + 28, (uint32_t)title_size);
-    put32(row + 32, (uint32_t)body_size);
+    record_put32(row + 8, kind == 'W' ? sequence + 1 : count + 1);
+    record_put32(row + 12, from);
+    record_put32(row + 16, from);
+    record_put32(row + 20, to);
+    record_put32(row + 24, parent);
+    record_put32(row + 28, (uint32_t)title_size);
+    record_put32(row + 32, (uint32_t)body_size);
     if (kind != 'W') {
         time_t now = time(NULL);
         uint64_t stamp = now > 0 ? (uint64_t)now : 0;
-        put32(row + 36, (uint32_t)stamp);
-        put32(row + 40, (uint32_t)(stamp >> 32));
+        record_put64(row + 36, stamp);
     }
     memcpy(row + 44, title, title_size);
     memcpy(row + 124, body, body_size);
@@ -638,8 +623,8 @@ static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent
 static int append_change(unsigned char kind, uint32_t id, uint32_t user) {
     unsigned char row[CONTENT_BODY + 128 + 4 * MAIL_ATTACH_MAX] = {0};
     row[0] = kind;
-    put32(row + 8, id);
-    put32(row + 12, user);
+    record_put32(row + 8, id);
+    record_put32(row + 12, user);
     return append(row);
 }
 
