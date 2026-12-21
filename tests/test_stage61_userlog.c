@@ -2,6 +2,20 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static void check_member_switch(uint64_t now, uint64_t seconds, int closed) {
+    UserlogSessionPage page;
+    assert(!userlog_session_page(3, 0, 0, now, &page));
+    assert(page.count == 1 && !page.next);
+    const UserlogSessionRow first = page.rows[0];
+    assert(first.user == 3 && first.seconds == 63 && first.ordinal == 1 && first.logout_at);
+    assert(!strcmp(first.transport, "TELNET"));
+    assert(!userlog_session_page(4, 0, 0, now, &page));
+    assert(page.count == 1 && !page.next);
+    assert(page.rows[0].user == 4 && page.rows[0].ordinal == 1);
+    assert(page.rows[0].connection == first.connection && page.rows[0].seconds == seconds);
+    assert(!!page.rows[0].logout_at == closed);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char before[8192], after[8192], table[8192];
@@ -38,6 +52,7 @@ int main(int argc, char **argv) {
     assert(userlog_disconnect(6, 149000));
     assert(userlog_maintain());
     assert(userlog_maintain());
+    check_member_switch(151000, 4, 0);
     assert(userlog_disconnect(5, 159000));
     assert(userlog_maintain());
     userlog_close();
@@ -46,6 +61,7 @@ int main(int argc, char **argv) {
     assert(!strcmp(before, after));
     userlog_report(2, 0, 0, 1, 70000, after, sizeof(after));
     assert(strstr(after, "LOGINS 30 SECONDS 30"));
+    check_member_switch(160000, 12, 1);
     userlog_report(3, 0, 0, 1, 160000, after, sizeof(after));
     assert(strstr(after, "LOGINS 1 SECONDS 63 "));
     userlog_report(4, 0, 0, 1, 160000, after, sizeof(after));

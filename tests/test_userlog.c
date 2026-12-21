@@ -30,6 +30,22 @@ int main(int argc, char **argv) {
     assert(userlog_open(argv[1]));
     userlog_report(2, 0, 0, 1, 3000000, text, sizeof(text));
     assert(strstr(text, "LOGINS 3 SECONDS 88"));
+    /* Ordinals on the next page include earlier logins, even after a restart. */
+    for (int i = 0; i < 9; i++) {
+        assert(userlog_connect(3, "RAW", 3000000));
+        assert(userlog_update(3, 2, 3000000));
+        assert(userlog_disconnect(3, 3001000));
+    }
+    UserlogSessionPage page;
+    assert(!userlog_session_page(2, 0, 0, 3002000, &page));
+    assert(page.count == 8 && page.next);
+    assert(page.rows[0].ordinal == 12 && page.rows[7].ordinal == 5);
+    assert(!userlog_session_page(2, page.next, 0, 3002000, &page));
+    assert(page.count == 4 && !page.next);
+    assert(page.rows[0].ordinal == 4 && page.rows[3].ordinal == 1);
+    assert(page.rows[3].seconds == 65 && !strcmp(page.rows[3].transport, "TELNET"));
+    assert(userlog_session_page(2, UINT32_MAX, 0, 3002000, &page));
+    assert(!page.count && !page.next);
     userlog_close();
     puts(
         "PASS: monotonic duration, checkpointed crash recovery, concurrent sessions and logout exclusion");
