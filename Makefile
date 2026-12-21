@@ -238,6 +238,7 @@ clean:
 	rm -f test-board-article-pages test-board-article-pages.exe
 	rm -f test-board-feature-store test-board-feature-store.exe
 	rm -f test-board-vs test-board-vs.exe
+	rm -f test-board-wani test-board-wani.exe
 	rm -f test-board-subscriptions test-board-subscriptions.exe
 	rm -f test-board-thread test-board-thread.exe
 	rm -f test-board-job test-board-job.exe
@@ -497,6 +498,12 @@ test-board-vs: tests/test_board_vs.c tests/board_feature_fixture.inc src/board_v
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_vs.c src/board_vs.c src/member_settings_store.c $(SQLITE_LIBS) -o test-board-vs
 	./test-board-vs
 check: test-board-vs
+
+.PHONY: test-board-wani
+test-board-wani: tests/test_board_wani.c src/board_wani.c src/wani_bbs_input.c src/wani_bbs_input.h src/wani_core.h src/board_traversal.h src/board_subscriptions.h src/board_request.h src/catalog.h src/catalog_core.h src/members.h src/moderation.h src/article_core.h src/operation.h src/operation_pages.h src/mmm_notes.h src/member_core.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_board_wani.c src/board_wani.c src/wani_bbs_input.c -o test-board-wani
+	./test-board-wani
+check: test-board-wani
 
 .PHONY: test-board-subscriptions
 test-board-subscriptions: tests/test_board_subscriptions.c src/wani_core.h tests/board_feature_fixture.inc src/board_subscriptions.c src/board_subscriptions.h src/board_feature_store.h src/operation.h src/operation_pages.h src/mmm_notes.h src/article_core.h
