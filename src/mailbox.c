@@ -260,8 +260,8 @@ static void index_links(uint32_t id) {
 
 static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
                          uint32_t actor, unsigned attach_count) {
-    uint32_t from = get32(r + 16), to = get32(r + 20), parent = get32(r + 24),
-             tl = get32(r + 28), bl = get32(r + 32);
+    uint32_t from = get32(r + 16), to = get32(r + 20), parent = get32(r + 24), tl = get32(r + 28),
+             bl = get32(r + 32);
     uint64_t stamp = get32(r + 36) | ((uint64_t)get32(r + 40) << 32);
     if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
         (kind == 'W' && id != get32(r + 4)) || actor != from ||
@@ -530,9 +530,8 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, size
     }
     return 1;
 }
-static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent,
-                          const char *title, const char *body, const MailAttachments *attachments,
-                          int consume_draft) {
+static int append_message(char kind, uint32_t from, uint32_t to, uint32_t parent, const char *title,
+                          const char *body, const MailAttachments *attachments, int consume_draft) {
     const MailMessage *old = parent ? mailbox_get(parent, from) : NULL;
     if (parent && (!old || old->recipient != from || old->sender != to))
         return 0;
@@ -576,7 +575,8 @@ int mailbox_send(uint32_t from, uint32_t to, uint32_t parent, const char *title,
         (!from && (parent || (attachments && attachments->count) || revision)) ||
         !members_name(to) || !text_ok(title, 0) || !text_ok(body, 1))
         return 0;
-    if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments, revision != 0))
+    if (!append_message(from ? 'S' : 'G', from, to, parent, title, body, attachments,
+                        revision != 0))
         return 0;
     *id = count;
     return 1;

@@ -1,6 +1,13 @@
 """Private mail boundaries, durable read/delete/reply and interactive entry."""
 
-import pathlib, sys, tempfile, subprocess, struct, os, signal, sqlite3
+import pathlib
+import sys
+import tempfile
+import subprocess
+import struct
+import os
+import signal
+import sqlite3
 from contextlib import closing
 from test_board import Server, post
 from test_runtime import Client
