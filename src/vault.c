@@ -79,6 +79,8 @@ struct Vault {
     uint32_t event_count;
     DbIndex events_db;
     DbIndex files_db;
+    /* Rebuilt in increasing ID order by replay. Keep IDs, never cache pointers. */
+    uint32_t active_ids[VAULT_UPLOADS];
     unsigned active_uploads;
     uint32_t file_limit, event_limit;
     uint64_t byte_limit;
@@ -474,9 +476,9 @@ static void encode_event(unsigned char row[ROW], const VaultEvent *e) {
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
-    for (uint32_t i = 1; i <= v->last; i++) {
-        const FileState *file = vault_file(v, i);
-        if (file->state == VAULT_UPLOAD_ACTIVE && !strcmp(file->upload.publisher, subject)) {
+    for (unsigned i = 0; i < v->active_uploads; i++) {
+        const FileState *file = vault_file(v, v->active_ids[i]);
+        if (!strcmp(file->upload.publisher, subject)) {
             count++;
         }
     }
@@ -515,7 +517,7 @@ static int apply_entry_record(Vault *v, unsigned char row[ROW], VaultEvent *even
         FileState *file = vault_file(v, entry.id);
         file->upload = entry;
         file->state = VAULT_UPLOAD_ACTIVE;
-        v->active_uploads++;
+        v->active_ids[v->active_uploads++] = entry.id;
         event->action = 'R';
     } else {
         vault_file(v, entry.id)->entry = entry;
@@ -667,6 +669,13 @@ static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event
     if (file->state != VAULT_UPLOAD_ACTIVE || *event->after) {
         return 0;
     }
+    unsigned slot = 0;
+    while (slot < v->active_uploads && v->active_ids[slot] != event->file) {
+        slot++;
+    }
+    if (slot == v->active_uploads) {
+        return 0;
+    }
     if (event->action == 'P') {
         if (strcmp(event->actor, file->upload.publisher)) {
             return 0;
@@ -678,6 +687,9 @@ static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event
         file->state = VAULT_UPLOAD_CANCELLED;
     }
     v->active_uploads--;
+    for (; slot < v->active_uploads; slot++) {
+        v->active_ids[slot] = v->active_ids[slot + 1];
+    }
     return 1;
 }
 
@@ -1511,6 +1523,35 @@ static int file_size(const char *name, uint64_t *size) {
     *size = (uint64_t)st.st_size;
     return 1;
 }
+
+/* The directory scan already includes every numbered file, even orphaned
+ * parts. Only add the unreceived portion of each live reservation. */
+static VaultResult count_reserved_bytes(Vault *v, uint64_t *total) {
+    for (unsigned i = 0; i < v->active_uploads; i++) {
+        uint32_t id = v->active_ids[i];
+        uint32_t reserved = vault_file(v, id)->upload.size;
+        char file[4096];
+        uint64_t bin = 0;
+        uint64_t part = 0;
+        path(v, file, id);
+        int b = file_size(file, &bin);
+        part_path(v, id, file);
+        int t = file_size(file, &part);
+        if (b < 0 || t < 0) {
+            return VAULT_STORAGE;
+        }
+        uint64_t used = bin + part;
+        if (used < reserved) {
+            uint64_t remaining = reserved - used;
+            if (*total > UINT64_MAX - remaining) {
+                return VAULT_STORAGE;
+            }
+            *total += remaining;
+        }
+    }
+    return VAULT_OK;
+}
+
 static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
     uint64_t total = 0;
     uint32_t highest = v->last;
@@ -1542,22 +1583,12 @@ static VaultResult capacity(Vault *v, uint32_t size, uint32_t *id) {
             highest = number;
     }
     closedir(dir);
-    if (result != VAULT_OK)
+    if (result == VAULT_OK) {
+        result = count_reserved_bytes(v, &total);
+    }
+    if (result != VAULT_OK) {
         return result;
-    for (uint32_t i = 1; i <= v->last; i++)
-        if ((*vault_file(v, i)).state == VAULT_UPLOAD_ACTIVE) {
-            char file[4096];
-            uint64_t bin = 0, part = 0;
-            path(v, file, i);
-            int b = file_size(file, &bin);
-            part_path(v, i, file);
-            int t = file_size(file, &part);
-            if (b < 0 || t < 0)
-                return VAULT_STORAGE;
-            uint64_t used = bin + part;
-            if (used < (*vault_file(v, i)).upload.size)
-                total += (*vault_file(v, i)).upload.size - used;
-        }
+    }
     if (highest >= v->file_limit || total > v->byte_limit || size > v->byte_limit - total)
         return VAULT_LIMIT;
     *id = highest + 1;
@@ -2332,7 +2363,9 @@ VaultResult vault_compact_index(Vault *v, const char *output) {
         r = snapshot_file(copy, out, id, vault_file(v, id));
     }
     if (r == VAULT_OK &&
-        (copy->last != v->last || copy->active_uploads != v->active_uploads || SYNC(out))) {
+        (copy->last != v->last || copy->active_uploads != v->active_uploads ||
+         memcmp(copy->active_ids, v->active_ids, v->active_uploads * sizeof(v->active_ids[0])) ||
+         SYNC(out))) {
         r = VAULT_STORAGE;
     }
     vault_close(copy);
