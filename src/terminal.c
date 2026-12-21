@@ -84,6 +84,108 @@ static int erase(Terminal *t, int echo) {
     const unsigned char rubout[] = "\b \b\b \b";
     return !echo || terminal_write(t, rubout, width * 3);
 }
+/* RAW commands use LF framing and permit an extra CR at the size limit.
+ * No local editing, echo, translation or escape processing applies here. */
+static int receive_raw(Terminal *t, unsigned char byte) {
+    if (byte == '\n') {
+        if (t->size && t->line[t->size - 1] == '\r')
+            t->line[--t->size] = 0;
+        return TERMINAL_LINE;
+    }
+    if (!byte || t->size >= INPUT_LINE_MAX + 1 || (t->size == INPUT_LINE_MAX && byte != '\r'))
+        return -1;
+    t->line[t->size++] = (char)byte;
+    return 0;
+}
+
+/* The byte following CR can arrive after a switch to binary transfer. */
+static int cr_suffix(Terminal *t, unsigned char byte) {
+    if (!t->after_cr)
+        return 0;
+    t->after_cr = 0;
+    return byte == '\n' || byte == 0;
+}
+
+static int receive_escape(Terminal *t, unsigned char byte) {
+    /* Ignore bounded ANSI cursor-key sequences, never turn them into commands. */
+    if (t->escape) {
+        if (++t->escape_size > 32)
+            return -1;
+        if (t->escape == 1)
+            t->escape = (byte == '[' || byte == 'O') ? 2 : 0;
+        else if (byte >= 0x40 && byte <= 0x7e)
+            t->escape = 0;
+        return 0;
+    }
+    t->escape = 1;
+    t->escape_size = 0;
+    return 0;
+}
+
+static int finish_line(Terminal *t, unsigned char byte) {
+    t->after_cr = byte == '\r';
+    /* A newline is not secret data; keep the next prompt on a new line. */
+    if ((t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet)) &&
+        !terminal_write(t, (const unsigned char *)"\r\n", 2))
+        return -1;
+    if (legacy_text(t) && (t->charset.used || t->charset.rejected)) {
+        terminal_clear(t);
+        return TERMINAL_ENCODING_ERROR;
+    }
+    return TERMINAL_LINE;
+}
+
+static void reject_line(Terminal *t) {
+    terminal_clear(t);
+    t->charset.rejected = 1;
+}
+
+static int receive_encoded(Terminal *t, unsigned char byte, int echo) {
+    if (t->charset.rejected)
+        return 0;
+    unsigned char utf8[8];
+    int length = terminal_charset_byte(&t->charset, byte, utf8);
+    if (length < 0 || (length > 0 && (size_t)length > INPUT_LINE_MAX - t->size)) {
+        reject_line(t);
+        OPENSSL_cleanse(utf8, sizeof(utf8));
+        return 0;
+    }
+    if (length == 0)
+        return 0;
+    memcpy(t->line + t->size, utf8, (size_t)length);
+    t->size += (size_t)length;
+    int ok = !echo || terminal_write_text(t, utf8, (size_t)length);
+    OPENSSL_cleanse(utf8, sizeof(utf8));
+    return ok ? 0 : -1;
+}
+
+static int receive_line_byte(Terminal *t, unsigned char byte, int echo, int secret) {
+    if (byte == 8 || byte == 127)
+        return erase(t, echo) ? 0 : -1;
+    if (byte == '\r' || byte == '\n')
+        return finish_line(t, byte);
+    if (byte == 3) {
+        terminal_clear(t);
+        memcpy(t->line, "STOP", 4);
+        t->size = 4;
+        return TERMINAL_LINE;
+    }
+    if (byte < 32) {
+        if (legacy_text(t) && t->charset.used) {
+            reject_line(t);
+        }
+        return 0;
+    }
+    if (t->uppercase && !secret && !t->charset.used && byte >= 'a' && byte <= 'z')
+        byte = (unsigned char)(byte - 'a' + 'A');
+    if (legacy_text(t))
+        return receive_encoded(t, byte, echo);
+    if (t->size >= INPUT_LINE_MAX)
+        return -1;
+    t->line[t->size++] = (char)byte;
+    return !echo || terminal_write(t, &byte, 1) ? 0 : -1;
+}
+
 int terminal_receive(Terminal *t, unsigned char byte, int secret) {
     int event = TN_DATA;
     if (t->mode == TERMINAL_TELNET) {
@@ -91,23 +193,11 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
         if (event <= 0)
             return event;
     }
-    if (t->mode == TERMINAL_RAW && !t->keys) {
-        if (byte == '\n') {
-            if (t->size && t->line[t->size - 1] == '\r')
-                t->line[--t->size] = 0;
-            return 1;
-        }
-        if (!byte || t->size >= INPUT_LINE_MAX + 1 || (t->size == INPUT_LINE_MAX && byte != '\r'))
-            return -1;
-        t->line[t->size++] = (char)byte;
-        return 0;
-    }
+    if (t->mode == TERMINAL_RAW && !t->keys)
+        return receive_raw(t, byte);
     int echo = !secret && (t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet));
-    if (t->after_cr) {
-        t->after_cr = 0;
-        if (byte == '\n' || byte == 0)
-            return 0;
-    }
+    if (cr_suffix(t, byte))
+        return 0;
     if (t->keys && event == TN_ERASE)
         byte = 8;
     else if (event == TN_ERASE)
@@ -119,80 +209,15 @@ int terminal_receive(Terminal *t, unsigned char byte, int secret) {
                 return -1;
         return 0;
     }
-    /* Ignore bounded ANSI cursor-key sequences, never turn them into commands. */
-    if (t->escape) {
-        if (++t->escape_size > 32)
-            return -1;
-        if (t->escape == 1)
-            t->escape = (byte == '[' || byte == 'O') ? 2 : 0;
-        else if (byte >= 0x40 && byte <= 0x7e)
-            t->escape = 0;
+    if (t->escape || byte == 27)
+        return receive_escape(t, byte);
+    if (!t->keys)
+        return receive_line_byte(t, byte, echo, secret);
+    if (!byte || byte >= 128)
         return 0;
-    }
-    if (byte == 27) {
-        t->escape = 1;
-        t->escape_size = 0;
-        return 0;
-    }
-    if (t->keys) {
-        if (!byte || byte >= 128)
-            return 0;
-        t->key = byte;
-        t->after_cr = byte == '\r';
-        return TERMINAL_KEY;
-    }
-    if (byte == 8 || byte == 127)
-        return erase(t, echo) ? 0 : -1;
-    if (byte == '\r' || byte == '\n') {
-        t->after_cr = byte == '\r';
-        /* A newline is not secret data; keep the next prompt on a new line. */
-        if ((t->mode == TERMINAL_PLAIN || telnet_echo(&t->telnet)) &&
-            !terminal_write(t, (const unsigned char *)"\r\n", 2))
-            return -1;
-        if (legacy_text(t) && (t->charset.used || t->charset.rejected)) {
-            terminal_clear(t);
-            return TERMINAL_ENCODING_ERROR;
-        }
-        return TERMINAL_LINE;
-    }
-    if (byte == 3) {
-        terminal_clear(t);
-        memcpy(t->line, "STOP", 4);
-        t->size = 4;
-        return 1;
-    }
-    if (byte < 32) {
-        if (legacy_text(t) && t->charset.used) {
-            terminal_clear(t);
-            t->charset.rejected = 1;
-        }
-        return 0;
-    }
-    if (t->uppercase && !secret && !t->charset.used && byte >= 'a' && byte <= 'z')
-        byte = (unsigned char)(byte - 'a' + 'A');
-    if (legacy_text(t)) {
-        if (t->charset.rejected)
-            return 0;
-        unsigned char utf8[8];
-        int length = terminal_charset_byte(&t->charset, byte, utf8);
-        if (length < 0 || (length > 0 && (size_t)length > INPUT_LINE_MAX - t->size)) {
-            terminal_clear(t);
-            t->charset.rejected = 1;
-            OPENSSL_cleanse(utf8, sizeof(utf8));
-            return 0;
-        }
-        if (length == 0)
-            return 0;
-        memcpy(t->line + t->size, utf8, (size_t)length);
-        t->size += (size_t)length;
-        int ok = !echo || terminal_write_text(t, utf8, (size_t)length);
-        OPENSSL_cleanse(utf8, sizeof(utf8));
-        return ok ? 0 : -1;
-    }
-    if (t->size >= INPUT_LINE_MAX)
-        return -1;
-    t->line[t->size++] = (char)byte;
-    return !echo || terminal_write(t, &byte, 1) ? 0 : -1;
+    t->key = byte;
+    t->after_cr = byte == '\r';
+    return TERMINAL_KEY;
 }
 
 int terminal_binary_ready(const Terminal *t) {
@@ -218,11 +243,8 @@ int terminal_binary_receive(Terminal *t, unsigned char byte, unsigned char *out)
         return 0;
     /* Entry's CRLF/CRNUL may have been buffered while authorization ran.
      * Frames always start with nonzero '~', so this cannot eat a header byte. */
-    if (t->after_cr) {
-        t->after_cr = 0;
-        if (byte == '\n' || !byte)
-            return 0;
-    }
+    if (cr_suffix(t, byte))
+        return 0;
     *out = byte;
     return 1;
 }
