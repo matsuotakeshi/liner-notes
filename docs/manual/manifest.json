@@ -944,7 +944,9 @@
         "INSTALL.md",
         "MAINTENANCE.md",
         "DATABASE_STRUCTURED.md",
-        "scripts/maintenance.py"
+        "scripts/maintenance.py",
+        "src/members.c",
+        "tests/test_member_journal.py"
       ]
     },
     {
