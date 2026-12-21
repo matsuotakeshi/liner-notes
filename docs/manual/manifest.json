@@ -535,6 +535,9 @@
       "chapter": 3,
       "sources": [
         "src/session_mmm.c",
+        "src/board_request.c",
+        "tests/test_board_request.c",
+        "tests/test_session_operations.c",
         "tests/test_ui_selection.py"
       ]
     },
@@ -544,6 +547,9 @@
       "chapter": 3,
       "sources": [
         "src/session_mmm.c",
+        "src/board_request.c",
+        "tests/test_board_request.c",
+        "tests/test_session_operations.c",
         "tests/test_ui_selection.py"
       ]
     },
@@ -587,6 +593,8 @@
       "sources": [
         "src/session_net_cock.c",
         "src/board_net_cock.c",
+        "src/board_article_pages.c",
+        "tests/test_board_article_pages.c",
         "src/board_subscriptions.c",
         "src/board_subscriptions.h",
         "tests/test_board_subscriptions.c",
