@@ -52,7 +52,6 @@ static int remember(uint32_t id) {
         attachment_last = id;
     return 1;
 }
-#include "db_index.h"
 static DbIndex message_db, draft_db;
 static MailMessage *message_at(uint64_t i) {
     return db_at(&message_db, i);
@@ -205,9 +204,156 @@ int mailbox_attachment_readable(uint32_t id, uint32_t user) {
     sqlite3_finalize(q);
     return rc == SQLITE_ROW;
 }
+static int multiple_attachments(unsigned char type) {
+    return type == 'u' || type == 'x';
+}
+static unsigned row_attachment_count(const unsigned char *row) {
+    if (multiple_attachments(row[0]))
+        return row[2];
+    return row[0] == 't' || row[0] == 'v';
+}
+static int valid_attachment(const MailAttachments *attachments, unsigned index, uint32_t file) {
+    if (!file || file > VAULT_ID_MAX)
+        return 0;
+    for (unsigned i = 0; i < index; i++)
+        if (attachments->ids[i] == file)
+            return 0;
+    return 1;
+}
+static void clear_draft(uint32_t actor) {
+    MailMessage *draft = draft_at(actor);
+    reference(draft, 0);
+    memset(draft, 0, sizeof(*draft));
+}
+static void index_flags(uint32_t id) {
+    const MailMessage *m = message_at(id - 1);
+    sqlite3_stmt *q = NULL;
+    if (sqlite3_prepare_v2(
+            message_db.sql,
+            "INSERT INTO mail_flags VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET unread=excluded.unread,deleted=excluded.deleted",
+            -1, &q, NULL) != SQLITE_OK)
+        db_die(&message_db);
+    sqlite3_bind_int64(q, 1, id);
+    sqlite3_bind_int64(q, 2, m->sender);
+    sqlite3_bind_int64(q, 3, m->recipient);
+    sqlite3_bind_int(q, 4, !m->read);
+    sqlite3_bind_int(q, 5, m->deleted);
+    if (sqlite3_step(q) != SQLITE_DONE)
+        db_die(&message_db);
+    sqlite3_finalize(q);
+}
+
+static void index_links(uint32_t id) {
+    const MailMessage *m = message_at(id - 1);
+    sqlite3_stmt *q = NULL;
+    for (unsigned i = 0; i < m->attachments.count; i++) {
+        if (sqlite3_prepare_v2(message_db.sql, "INSERT INTO mail_links VALUES(?,?)", -1, &q,
+                               NULL) != SQLITE_OK)
+            db_die(&message_db);
+        sqlite3_bind_int64(q, 1, m->attachments.ids[i]);
+        sqlite3_bind_int64(q, 2, id);
+        if (sqlite3_step(q) != SQLITE_DONE)
+            db_die(&message_db);
+        sqlite3_finalize(q);
+    }
+}
+
+static int apply_message(const unsigned char *r, size_t row_size, char kind, uint32_t id,
+                         uint32_t actor, unsigned attach_count) {
+    uint32_t from = get32(r + 16), to = get32(r + 20), parent = get32(r + 24),
+             tl = get32(r + 28), bl = get32(r + 32);
+    uint64_t stamp = get32(r + 36) | ((uint64_t)get32(r + 40) << 32);
+    if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
+        (kind == 'W' && id != get32(r + 4)) || actor != from ||
+        (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
+        tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL)
+        return 0;
+    if (parent && ((*message_at(parent - 1)).recipient != from ||
+                   (*message_at(parent - 1)).sender != to || (*message_at(parent - 1)).deleted))
+        return 0;
+    for (size_t i = 44 + tl; i < 124; i++)
+        if (r[i])
+            return 0;
+    MailAttachments attachments = {0};
+    attachments.count = attach_count;
+    if (attach_count && row_size != 128 + bl + 4 * attach_count)
+        return 0;
+    for (unsigned i = 0; i < attach_count; i++) {
+        uint32_t file = get32(r + 124 + bl + 4 * i);
+        if (!valid_attachment(&attachments, i, file))
+            return 0;
+        attachments.ids[i] = file;
+    }
+    for (size_t i = 124 + bl + (4 * attach_count); i < row_size - 4; i++)
+        if (r[i])
+            return 0;
+    if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl))
+        return 0;
+    MailMessage m = {0};
+    m.id = id;
+    m.sender = from;
+    m.recipient = to;
+    m.parent = parent;
+    m.time = stamp;
+    m.attachments = attachments;
+    m.body_size = bl;
+    m.body_offset = record_offset + 124;
+    for (unsigned i = 0; i < attach_count; i++)
+        if (!remember(attachments.ids[i]))
+            return 0;
+    char body[CONTENT_BODY + 1] = {0};
+    memcpy(m.title, r + 44, tl);
+    memcpy(body, r + 124, bl);
+    if (!text_ok(m.title, 0) || (!text_ok(body, 1) && !(kind == 'W' && !bl)))
+        return 0;
+    if (kind == 'W') {
+        MailMessage *draft = draft_at(actor);
+        if (draft->id)
+            reference(draft, 0);
+        *draft = m;
+        reference(&m, 1);
+        return 1;
+    }
+    db_search_set(&message_db, id, m.title, body, bl);
+    *message_at(count++) = m;
+    reference(&m, 1);
+    if (r[1])
+        clear_draft(actor);
+    index_flags(id);
+    index_links(id);
+    return 1;
+}
+
+static int apply_change(const unsigned char *r, size_t row_size, char kind, uint32_t id,
+                        uint32_t actor) {
+    for (size_t i = 16; i < row_size - 4; i++)
+        if (r[i])
+            return 0;
+    if (kind == 'A')
+        return remember(id);
+    if (kind == 'C') {
+        if (!(*draft_at(actor)).id || (*draft_at(actor)).id != id)
+            return 0;
+        clear_draft(actor);
+        return 1;
+    }
+    const MailMessage *m = mailbox_get(id, actor);
+    if (!m)
+        return 0;
+    if (kind == 'R' && m->recipient == actor)
+        message_at(id - 1)->read = 1;
+    else if (kind == 'D') {
+        reference(m, 0);
+        message_at(id - 1)->deleted = 1;
+    } else
+        return 0;
+    index_flags(id);
+    return 1;
+}
+
 static int apply(const unsigned char *r, size_t row_size) {
-    int multiple = r[0] == 'u' || r[0] == 'x';
-    unsigned attach_count = multiple ? r[2] : (r[0] == 't' || r[0] == 'v');
+    int multiple = multiple_attachments(r[0]);
+    unsigned attach_count = row_attachment_count(r);
     if (attach_count > MAIL_ATTACH_MAX || (multiple && attach_count < 2))
         return 0;
     char kind = (r[0] == 't' || r[0] == 'u')   ? 'S'
@@ -219,123 +365,9 @@ static int apply(const unsigned char *r, size_t row_size) {
     if ((r[2] && !multiple) || r[3] || (!(kind == 'G' && actor == 0) && !members_name(actor)) ||
         actor > MEMBER_MAX || (r[1] && (kind != 'S' || r[1] != 1 || !(*draft_at(actor)).id)))
         return 0;
-    if (kind == 'S' || kind == 'G' || kind == 'W') {
-        uint32_t from = get32(r + 16), to = get32(r + 20), parent = get32(r + 24),
-                 tl = get32(r + 28), bl = get32(r + 32);
-        uint64_t stamp = get32(r + 36) | ((uint64_t)get32(r + 40) << 32);
-        if (((kind == 'S' || kind == 'G') && (count >= CONTENT_ID_MAX || id != count + 1)) ||
-            (kind == 'W' && id != get32(r + 4)) || actor != from ||
-            (kind == 'G' && (from || parent || r[1])) || !members_name(to) || parent > count ||
-            tl > 80 || bl > CONTENT_BODY || bl > row_size - 128 || stamp > 253402300799ULL)
-            return 0;
-        if (parent && ((*message_at(parent - 1)).recipient != from ||
-                       (*message_at(parent - 1)).sender != to || (*message_at(parent - 1)).deleted))
-            return 0;
-        for (size_t i = 44 + tl; i < 124; i++)
-            if (r[i])
-                return 0;
-        MailAttachments attachments = {0};
-        attachments.count = attach_count;
-        if (attach_count && row_size != 128 + bl + 4 * attach_count)
-            return 0;
-        for (unsigned i = 0; i < attach_count; i++) {
-            uint32_t id = get32(r + 124 + bl + 4 * i);
-            if (!id || id > VAULT_ID_MAX)
-                return 0;
-            for (unsigned j = 0; j < i; j++)
-                if (attachments.ids[j] == id)
-                    return 0;
-            attachments.ids[i] = id;
-        }
-        for (size_t i = 124 + bl + (4 * attach_count); i < row_size - 4; i++)
-            if (r[i])
-                return 0;
-        if (memchr(r + 44, 0, tl) || memchr(r + 124, 0, bl))
-            return 0;
-        MailMessage m = {0};
-        m.id = id;
-        m.sender = from;
-        m.recipient = to;
-        m.parent = parent;
-        m.time = stamp;
-        m.attachments = attachments;
-        m.body_size = bl;
-        m.body_offset = record_offset + 124;
-        for (unsigned i = 0; i < attach_count; i++)
-            if (!remember(attachments.ids[i]))
-                return 0;
-        char body[CONTENT_BODY + 1] = {0};
-        memcpy(m.title, r + 44, tl);
-        memcpy(body, r + 124, bl);
-        if (!text_ok(m.title, 0) || (!text_ok(body, 1) && !(kind == 'W' && !bl)))
-            return 0;
-        if (kind == 'W') {
-            if ((*draft_at(actor)).id)
-                reference(&(*draft_at(actor)), 0);
-            (*draft_at(actor)) = m;
-            reference(&m, 1);
-        } else {
-            db_search_set(&message_db, id, m.title, body, bl);
-            (*message_at(count++)) = m;
-            reference(&m, 1);
-            if (r[1]) {
-                reference(&(*draft_at(actor)), 0);
-                memset(&(*draft_at(actor)), 0, sizeof((*draft_at(actor))));
-            }
-        }
-    } else {
-        for (size_t i = 16; i < row_size - 4; i++)
-            if (r[i])
-                return 0;
-        if (kind == 'A')
-            return remember(id);
-        if (kind == 'C') {
-            if (!(*draft_at(actor)).id || (*draft_at(actor)).id != id)
-                return 0;
-            reference(&(*draft_at(actor)), 0);
-            memset(&(*draft_at(actor)), 0, sizeof((*draft_at(actor))));
-            return 1;
-        }
-        const MailMessage *m = mailbox_get(id, actor);
-        if (!m)
-            return 0;
-        if (kind == 'R' && m->recipient == actor)
-            (*message_at(id - 1)).read = 1;
-        else if (kind == 'D') {
-            reference(m, 0);
-            (*message_at(id - 1)).deleted = 1;
-        } else
-            return 0;
-    }
-    if (kind == 'S' || kind == 'G' || kind == 'R' || kind == 'D') {
-        const MailMessage *m = &(*message_at(id - 1));
-        sqlite3_stmt *q = NULL;
-        if (sqlite3_prepare_v2(
-                message_db.sql,
-                "INSERT INTO mail_flags VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET unread=excluded.unread,deleted=excluded.deleted",
-                -1, &q, NULL) != SQLITE_OK)
-            db_die(&message_db);
-        sqlite3_bind_int64(q, 1, id);
-        sqlite3_bind_int64(q, 2, m->sender);
-        sqlite3_bind_int64(q, 3, m->recipient);
-        sqlite3_bind_int(q, 4, !m->read);
-        sqlite3_bind_int(q, 5, m->deleted);
-        if (sqlite3_step(q) != SQLITE_DONE)
-            db_die(&message_db);
-        sqlite3_finalize(q);
-        if (kind == 'S' || kind == 'G')
-            for (unsigned i = 0; i < m->attachments.count; i++) {
-                if (sqlite3_prepare_v2(message_db.sql, "INSERT INTO mail_links VALUES(?,?)", -1, &q,
-                                       NULL) != SQLITE_OK)
-                    db_die(&message_db);
-                sqlite3_bind_int64(q, 1, m->attachments.ids[i]);
-                sqlite3_bind_int64(q, 2, id);
-                if (sqlite3_step(q) != SQLITE_DONE)
-                    db_die(&message_db);
-                sqlite3_finalize(q);
-            }
-    }
-    return 1;
+    if (kind == 'S' || kind == 'G' || kind == 'W')
+        return apply_message(r, row_size, kind, id, actor, attach_count);
+    return apply_change(r, row_size, kind, id, actor);
 }
 int mailbox_open(const char *base) {
     mailbox_close();
@@ -468,11 +500,8 @@ static int encode_attachments(unsigned char *row, const MailAttachments *a, cons
     if (a->count > 1)
         row[2] = (unsigned char)a->count;
     for (unsigned i = 0; i < a->count; i++) {
-        if (!a->ids[i] || a->ids[i] > VAULT_ID_MAX)
+        if (!valid_attachment(a, i, a->ids[i]))
             return 0;
-        for (unsigned j = 0; j < i; j++)
-            if (a->ids[i] == a->ids[j])
-                return 0;
         put32(row + 124 + strlen(body) + 4 * i, a->ids[i]);
     }
     return 1;
