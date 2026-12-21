@@ -924,6 +924,35 @@ static void extended_article_requests(SessionCore *s, BoardRequest *q, BoardResu
     assert(!r->direct && !r->content.kind && !r->draft_body[0]);
 }
 
+/* NET-COCK requests metadata even on a text connection. Reading the
+ * header must neither select the article nor count as reading its body. */
+static void article_header_requests(SessionCore *s, BoardRequest *q, BoardResult *r, uint32_t id) {
+    uint32_t current = s->current;
+    int structured = s->structured;
+    memset(q, 0, sizeof(*q));
+    q->op = BOARD_NET_COCK;
+    q->action = NET_HEADER;
+    q->board = 1;
+    q->number = id;
+    for (int mode = 0; mode <= 1; mode++) {
+        s->structured = mode;
+        exchange(s, q, r, mode ? "article-header-structured" : "article-header-text");
+        assert(!r->feedback.failed && r->service_action == NET_HEADER);
+        assert(r->content.kind == 1 && r->content.state == ARTICLE_VISIBLE);
+        assert(r->content.id == id && r->content.root == id && !r->content.parent);
+        assert(r->content.board == 1 && !strcmp(r->content.title, "API article"));
+        assert(r->content.size && !r->text[0] && !r->draft_body[0]);
+        assert(!r->selected && s->current == current && !r->feedback.seen &&
+               !r->feedback.article_access);
+    }
+    s->structured = structured;
+    q->number = UINT32_MAX;
+    exchange(s, q, r, "article-header-absent");
+    assert(r->feedback.failed && r->service_action == NET_HEADER && !r->content.kind);
+    assert(!r->draft_body[0] && !r->selected && s->current == current &&
+           !r->feedback.article_access);
+}
+
 static void enable_signature(SessionCore *s, BoardRequest *q, BoardResult *r) {
     memset(q, 0, sizeof(*q));
     q->op = BOARD_NOTE_VIEW;
@@ -1696,6 +1725,7 @@ int session_operations_test(const char *directory, int verify, uint32_t expected
     exchange(&s, q, r, "post");
     assert(!r->feedback.failed && r->selected);
     uint32_t article = r->selected;
+    article_header_requests(&s, q, r, article);
     memset(q, 0, sizeof(*q));
     q->op = 'R';
     q->board = 1;
