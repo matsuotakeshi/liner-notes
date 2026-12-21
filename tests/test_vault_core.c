@@ -109,6 +109,69 @@ static void board_metadata(const char *root, const Principal *manager, const Pri
     puts("PASS: vault delegation, metadata validation, UTF-8 guide limit, restart and clearing");
 }
 
+/* Before the first board is defined, search treats "" as an exact category;
+ * news treats the same empty path as the entire tree. NULL is unrestricted.
+ */
+static void flat_filters(Vault *v, const Principal *reader, const Principal *guest) {
+    VaultEntry page[8];
+    size_t count = 1;
+    uint32_t next = 1;
+    assert(vault_search(v, guest, UINT32_MAX, "", "-", page, &count, &next) == VAULT_DENIED);
+    assert(!count && !next);
+    count = 1;
+    next = 1;
+    assert(vault_news(v, guest, UINT32_MAX, 0, page, &count, &next) == VAULT_DENIED);
+    assert(!count && !next);
+    assert(vault_news(v, reader, UINT32_MAX, 0, page, &count, &next) == VAULT_INVALID);
+    assert(vault_search(v, reader, 0, "", "-", page, &count, &next) == VAULT_INVALID);
+    assert(vault_search(v, reader, 0, "\n", NULL, page, &count, &next) == VAULT_INVALID);
+    assert(vault_search(v, reader, 0, "", "", page, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_news_in(v, reader, 0, 0, "", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == 1 && !next);
+    uint64_t created = page[0].created;
+    assert(vault_news_in(v, reader, 1, created, "Docs", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && !next);
+    assert(vault_news_in(v, reader, 1, created + 1, "Docs", page, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_search_field(v, reader, 0, "STAND", NULL, VAULT_SEARCH_NAME, page, &count,
+                              &next) == VAULT_OK);
+    assert(!count);
+    assert(vault_search_field(v, reader, 0, "STAND", NULL, VAULT_SEARCH_DESCRIPTION, page, &count,
+                              &next) == VAULT_OK);
+    assert(count == 1);
+    assert(vault_search(v, reader, 0, "docS", NULL, page, &count, &next) == VAULT_OK);
+    assert(count == 1);
+}
+
+static void nested_filters(Vault *v, const Principal *manager, const Principal *reader,
+                           const char *source) {
+    VaultEntry file;
+    assert(vault_board_set(v, manager, "Docs/text", "all", "none") == VAULT_OK);
+    assert(vault_import_in(v, manager, source, "a.b.Txt", "Case*?", "Docs/text", &file) == VAULT_OK);
+    VaultEntry page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_search(v, reader, 0, "A*.t?T", "Docs", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == file.id && !next);
+    assert(vault_search(v, reader, 0, "A.B?.TXT", "", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == file.id && !next);
+    assert(vault_search_field(v, reader, 0, "CASE*?", NULL, VAULT_SEARCH_DESCRIPTION, page,
+                              &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == file.id);
+    assert(vault_search(v, reader, 0, "CASE*?", NULL, page, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_news_in(v, reader, file.id, 0, "Doc", page, &count, &next) == VAULT_OK);
+    assert(!count && !next);
+    assert(vault_news_in(v, reader, file.id, 0, "Docs", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == file.id && !next);
+    assert(vault_news(v, manager, 0, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 8 && next == 12);
+    assert(vault_news(v, manager, next, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next && page[0].id == 12 && page[2].id == file.id);
+    puts("PASS: vault search fields, category modes, wildcard names and inclusive news pages");
+}
+
 static void category_pages(const char *root, const char *source, const Principal *manager,
                            const Principal *reader) {
     Vault *v = NULL;
@@ -153,6 +216,7 @@ static void category_pages(const char *root, const char *source, const Principal
     assert(vault_categories(v, manager, 0, page, &count, &next) == VAULT_OK);
     assert(count == 8 && next && !strcmp(page[0].name, "Docs") && page[0].count == 1);
     assert(!strcmp(page[2].name, "folder1"));
+    nested_filters(v, manager, reader, source);
     vault_close(v);
     puts("PASS: vault category counts, first visible file, board permissions and page cursor");
 }
@@ -172,11 +236,34 @@ static void interrupted_guide(const char *root, const Principal *manager) {
     puts("PASS: interrupted vault guide stays unavailable on reopen");
 }
 
+static void scan_limit(const char *root, const Principal *reader) {
+    Vault *v = NULL;
+    assert(vault_open(root, &v) == VAULT_OK);
+    VaultEntry page[8];
+    size_t count;
+    uint32_t next;
+    uint64_t created = (UINT64_C(1) << 32) + 3;
+    assert(vault_search(v, reader, 0, "", "Docs", page, &count, &next) == VAULT_OK);
+    assert(!count && next == 257);
+    assert(vault_search(v, reader, next, "", "Docs", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == 257 && !next);
+    assert(vault_news_in(v, reader, 0, created, "Docs", page, &count, &next) == VAULT_OK);
+    assert(!count && next == 257);
+    assert(vault_news_in(v, reader, next, created, "Docs", page, &count, &next) == VAULT_OK);
+    assert(count == 1 && page[0].id == 257 && !next);
+    vault_close(v);
+    puts("PASS: empty vault pages retain the next ID after 256 scanned files");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     Principal reader = {"another-provider:9", CAP_VAULT_READ, 0, 0, {0}, {0}}, guest = {0};
+    if (!strcmp(argv[1], "--scan-limit")) {
+        scan_limit(argv[2], &reader);
+        return 0;
+    }
     assert(vault_init(argv[1]) == VAULT_OK);
     Vault *v = NULL;
     assert(vault_open(argv[1], &v) == VAULT_OK);
@@ -193,6 +280,7 @@ int main(int argc, char **argv) {
     assert(vault_category(v, &foreign, e.id, "Docs") == VAULT_OK);
     assert(vault_search(v, &reader, 0, "STAND", "Docs", rows, &count, &next) == VAULT_OK &&
            count == 1);
+    flat_filters(v, &reader, &guest);
     assert(vault_audit(v, &reader, 0, events, &count, &next) == VAULT_DENIED);
     assert(vault_audit(v, &foreign, 0, events, &count, &next) == VAULT_OK && count == 2);
     assert(events[1].action == 'C' && !strcmp(events[1].actor, foreign.subject) &&
