@@ -1,6 +1,7 @@
 /* Verify result priority without a live connection or worker. */
 #include "session_internal.h"
 #include "session_mmm_internal.h"
+#include "session_vs.h"
 #include "session_wani_bbs.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -261,6 +262,45 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+static void vs_route_test(Session *s) {
+    memset(s, 0, sizeof(*s));
+    const SessionUiAdapter *ui = session_ui_vs();
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.active = 1;
+    s->core.user = 3;
+    VsUi *u = s->ui_binding.state;
+    u->common.screen = BOARD_SCREEN;
+    u->input = VS_DIRECT_MENU;
+    vs_line(s, (char[]){"r"});
+    assert(u->input == VS_POST_BOARD && u->direct.kind == VS_DIRECT_REPLY);
+    vs_line(s, (char[]){"Mixed Case"});
+    assert(u->input == VS_POST_PARENT && !strcmp(u->direct.board, "Mixed Case"));
+    vs_line(s, (char[]){"q"});
+    assert(u->input == VS_DIRECT_MENU && !u->direct.board[0] && !u->direct.parent);
+    vs_line(s, (char[]){"W"});
+    assert(u->input == VS_POST_BOARD && u->direct.kind == VS_DIRECT_BASE);
+    vs_line(s, (char[]){"Q"});
+    assert(u->input == VS_DIRECT_MENU && u->direct.kind == VS_DIRECT_INVALID);
+    vs_line(s, (char[]){"Q"});
+    assert(u->input == VS_IDLE && u->common.screen == BOARD_SCREEN);
+    vs_line(s, (char[]){"R"});
+    assert(u->input == VS_READ_START);
+    vs_line(s, (char[]){"Q"});
+    assert(u->input == VS_IDLE && u->common.screen == BOARD_SCREEN);
+    u->input = VS_MODE_NEWS;
+    vs_line(s, (char[]){"q"});
+    assert(u->input == VS_MODE_MENU);
+    vs_line(s, (char[]){"q"});
+    assert(u->input == VS_IDLE);
+    u->input = VS_WITHDRAW_CONFIRM;
+    u->current = 33;
+    vs_line(s, (char[]){"R"});
+    assert(u->input == VS_IDLE && u->current == 33);
+    free(s->ui_binding.state);
+}
+
 void session_results_test(void) {
     static const SessionUiAdapter observer = {.name = "rtbbs", .emit = emit, .prompt = prompt};
     Session *s = calloc(1, sizeof(*s));
@@ -283,6 +323,7 @@ void session_results_test(void) {
     mmm_results_test(s, r, session_ui_mash());
     ktbbs_route_test(s);
     wani_route_test(s);
+    vs_route_test(s);
     free(r);
     free(s);
 }
