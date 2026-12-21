@@ -13,6 +13,7 @@
 enum {
     FIELD_HANDLE = 0,
     FIELD_BIO = 1,
+    FIELD_CONTACT = 6,
     FIELD_BIRTHDAY = 8,
     FIELD_REAL_NAME = 9,
     FIELD_ADDRESS = 11
@@ -50,6 +51,30 @@ MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, 
     }
     int saved = profile_set(actor->user, field, text);
     return profile_write_result(saved, MEMBER_CORE_PROFILE_TEXT);
+}
+
+/* The line commands and search share byte limits and control-byte rules.
+ * Stored field UTF-8 and multiline document rules remain in profile_store. */
+static int profile_line_valid(const char *text, size_t limit) {
+    if (!text) {
+        return 0;
+    }
+    for (size_t i = 0; text[i]; i++) {
+        unsigned char byte = (unsigned char)text[i];
+        if (i == limit || byte < 32 || byte == 127) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
+                                           const char *text) {
+    if (field > FIELD_CONTACT || !profile_line_valid(text, field == FIELD_HANDLE ? 80 : 320)) {
+        return MEMBER_CORE_PROFILE_TEXT;
+    }
+    MemberOutcome result = member_core_profile_set(actor, field, text);
+    return result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result;
 }
 
 MemberOutcome member_core_profile_visibility(const MemberActor *actor, unsigned field,
@@ -190,15 +215,9 @@ static MemberOutcome validate_profile_query(uint32_t viewer, const MemberProfile
             return MEMBER_CORE_PROFILE_SEARCH_DENIED;
         }
     }
-    if (!query->text || !*query->text) {
-        return MEMBER_CORE_PROFILE_TEXT;
-    }
     enum { QUERY_MAX_BYTES = 80 };
-    for (size_t i = 0; query->text[i]; i++) {
-        unsigned char byte = (unsigned char)query->text[i];
-        if (i == QUERY_MAX_BYTES || byte < 32 || byte == 127) {
-            return MEMBER_CORE_PROFILE_TEXT;
-        }
+    if (!profile_line_valid(query->text, QUERY_MAX_BYTES) || !*query->text) {
+        return MEMBER_CORE_PROFILE_TEXT;
     }
     return MEMBER_CORE_OK;
 }

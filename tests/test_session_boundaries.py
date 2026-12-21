@@ -400,6 +400,7 @@ class SessionBoundaries(unittest.TestCase):
             code, r'\b(?:article_repository_\w+|catalog_read|article_mark_seen|profile_set) \('
         )
         self.assertIn('article_profile_author (', code)
+        self.assertIn('member_core_profile_line_set (', code)
 
     def test_member_pages_only_format_authorized_results(self):
         source = SRC / 'board_member_pages.c'

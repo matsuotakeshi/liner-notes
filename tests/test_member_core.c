@@ -2320,6 +2320,44 @@ static void group_move_failures(void) {
     }
     puts("PASS: failed bulk writes/storage bounds publish no epoch or notification result");
 }
+static void profile_line_updates(void) {
+    MemberActor actor = reset();
+    for (unsigned field = 0; field <= 6; field++) {
+        char line[322];
+        size_t limit = field == 0 ? 80 : 320;
+        memset(line, 'x', sizeof(line));
+        line[limit + 1] = 0;
+        assert(member_core_profile_line_set(&actor, field, line) == MEMBER_CORE_PROFILE_TEXT);
+        line[limit] = 0;
+        assert(member_core_profile_line_set(&actor, field, line) == MEMBER_CORE_OK);
+        assert(profile_owner == actor.user && profile_field_seen == field &&
+               profile_borrowed == line);
+        assert(member_core_profile_line_set(&actor, field, "") == MEMBER_CORE_OK);
+    }
+    assert(profile_sets == 14 && profile_writes == 14);
+    actor = reset();
+    assert(member_core_profile_line_set(&actor, 7, "x") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, UINT32_MAX, "") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 0, NULL) == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "a\nb") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "x\177") == MEMBER_CORE_PROFILE_TEXT);
+    actor.epoch--;
+    assert(member_core_profile_line_set(&actor, 1, "\t") == MEMBER_CORE_PROFILE_TEXT);
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_REVOKED);
+    assert(!profile_sets && !profile_writes);
+
+    actor = reset();
+    assert(member_core_profile_line_set(&actor, 0, "\xc3\xa9") == MEMBER_CORE_OK);
+    assert(member_core_profile_set(&actor, 1, "a\nb") == MEMBER_CORE_OK);
+    profile_result = 0;
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_EXTRAS_STORAGE);
+    profile_result = -1;
+    assert(member_core_profile_line_set(&actor, 1, "x") == MEMBER_CORE_EXTRAS_STORAGE);
+    assert(member_core_profile_set(&actor, 1, "x") == MEMBER_CORE_PROFILE_TEXT);
+    assert(profile_sets == 5 && profile_writes == 2 && !credential_changes);
+    puts("PASS: one-line profile limits, clear, identity and legacy store rejection");
+}
+
 static void profile_owned_updates(void) {
     MemberActor actor = reset();
     actor.user = 2;
@@ -3334,6 +3372,7 @@ int main(void) {
     profile_service_failures();
     profile_admin_edits();
     profile_admin_denials();
+    profile_line_updates();
     profile_owned_updates();
     profile_authority();
     profile_failures();

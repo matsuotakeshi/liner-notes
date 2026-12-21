@@ -249,6 +249,16 @@ MemberOutcome member_core_chat_preferences(const MemberActor *actor, ChatPrefere
  * Visibility excludes the buffer; mode 0=private, 1=members, 2=birthday month/day.
  * Only successful visibility updates require the adapter's board refresh. */
 MemberOutcome member_core_profile_set(const MemberActor *actor, unsigned field, const char *text);
+/**
+ * @brief Update one of the signed-in member's legacy single-line fields.
+ * @param actor Borrowed session identity, rechecked before writing.
+ * @param field Handle (0, 80 bytes) or bio through contact (1..6, 320 bytes).
+ * @param text Borrowed NUL-terminated string. Empty clears the field.
+ * @return PROFILE_TEXT for invalid line syntax, then the normal identity or
+ * storage result. A store rejection maps to EXTRAS_STORAGE for these commands.
+ */
+MemberOutcome member_core_profile_line_set(const MemberActor *actor, unsigned field,
+                                           const char *text);
 /** Update visibility on an owned field. The editing buffer is excluded. */
 MemberOutcome member_core_profile_visibility(const MemberActor *actor, unsigned field,
                                              unsigned mode);

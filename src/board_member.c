@@ -21,19 +21,6 @@ static int publish_member_change(MemberOutcome outcome, const MemberChange *chan
     return 1;
 }
 
-/* Legacy single-line fields allow an empty value to clear the field. */
-static int profile_line_valid(const char *text, size_t max) {
-    if (strlen(text) > max) {
-        return 0;
-    }
-    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p < 32 || *p == 127) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static void show_profile(const BoardRequest *q, BoardResult *r) {
     ArticleProfileAuthor author;
     uint32_t target = q->number;
@@ -59,15 +46,9 @@ static void show_profile(const BoardRequest *q, BoardResult *r) {
 
 static void save_profile_field(const BoardRequest *q, BoardResult *r, unsigned field) {
     const char *text = q->action == EXTRA_HANDLE ? q->title : q->body;
-    if (!profile_line_valid(text, q->action == EXTRA_HANDLE ? 80 : 320)) {
-        board_fail(r, "ERR profile text\r\n");
-        return;
-    }
     MemberActor actor = {q->user, q->user_epoch};
-    MemberOutcome result = member_core_profile_set(&actor, field, text);
-    if (result != MEMBER_CORE_OK) {
-        board_member_failed(
-            result == MEMBER_CORE_PROFILE_TEXT ? MEMBER_CORE_EXTRAS_STORAGE : result, r);
+    MemberOutcome result = member_core_profile_line_set(&actor, field, text);
+    if (board_member_failed(result, r)) {
         return;
     }
     strcpy(r->text, "PROFILE SAVED\r\n");
