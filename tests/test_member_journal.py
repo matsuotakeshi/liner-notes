@@ -165,6 +165,28 @@ def draft_replacement(binary, source):
         compact(binary, source, journal(accounts + [invalid]))
 
 
+def notification_changes(binary, source):
+    accounts = [account(1, b'owner'), account(2, b'other')]
+    levels = [row('L', i, values=[(8, 2), (16, i)]) for i in (1, 2)]
+    chat = row('C', flags=b'\1')
+    mail = row('N', flags=b'\1')
+    mute = row('M', flags=b'\1', values=[(12, 2)])
+    unmute = row('M', values=[(12, 2)])
+    # Repeated events are valid in older journals. C and M must not change N.
+    events = [mail, chat, mute, row('C'), unmute, unmute, mail]
+    compact(
+        binary, source, journal(accounts + events), journal(accounts + [levels[0], mail, levels[1]])
+    )
+    events.extend([chat, row('N'), mute, mute])
+    want = journal(accounts + [levels[0], chat, mute, levels[1]])
+    compact(binary, source, journal(accounts + events), want)
+    compact(binary, source, want, want)
+    for event in (chat, mail):
+        invalid = event.copy()
+        put(invalid, 12, 2)
+        compact(binary, source, journal(accounts + [invalid]))
+
+
 def group_and_mute_limits(binary, source):
     accounts = [account(i, f'm{i}'.encode()) for i in range(1, 35)]
     levels = [row('L', i, values=[(8, 2), (16, i)]) for i in range(1, 35)]
@@ -281,6 +303,7 @@ def run(binary):
         compact(binary, source, raw[:135])
         compact(binary, source, raw[:135] + bytes([raw[135] ^ 1]))
         group_and_mute_limits(binary, source)
+        notification_changes(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
         draft_replacement(binary, source)
