@@ -22,6 +22,10 @@
 | `P` | 新規投稿 | 新着ファイルの基準日 |
 | `?` | 現在の操作案内 | 現在の操作案内 |
 
+BBSの主画面で `$` を入力すると、パスワードを変更できます。現在のパスワード、新しいパスワード、確認の順に入力します。途中で取り消すときは `/CANCEL` を大文字で入力してください。
+
+Enter `$` on the main BBS screen to change your password. Enter the current password, then the new one twice. Type `/CANCEL` in uppercase at any of these prompts to cancel.
+
 ## 掲示板の読み書き
 
 巡回中に記事番号を入力したときや `R` で再読するときは、その時点で巡回しているボードの記事を開きます。
