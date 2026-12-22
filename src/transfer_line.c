@@ -74,9 +74,10 @@ static int text_field(const char *token, char *out, size_t limit, int required) 
 
 static int parse_start(char *const *tokens, size_t n, TransferRequest *q) {
     int category = !strcmp(tokens[0], "FILESTARTIN");
-    if (n != (category ? 6u : 5u) || !decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) ||
-        !hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) || !text_field(tokens[3], q->name, 100, 1) ||
-        !text_field(tokens[4], q->description, 240, 0) ||
+    if (n != (category ? 6u : 5u) ||
+        !decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) ||
+        !hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) ||
+        !text_field(tokens[3], q->name, 100, 1) || !text_field(tokens[4], q->description, 240, 0) ||
         (category && !text_field(tokens[5], q->category, 48, 0))) {
         return 0;
     }
