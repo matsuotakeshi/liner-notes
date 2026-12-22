@@ -349,6 +349,7 @@ test-stage66: runtime vaultctl
 	$(PYTHON) tests/test_stage66_commands.py ./runtime ./vaultctl
 check: test-stage66
 
+runtime test-adapters test-vault-management-core test-vault-query-core: src/vault_core_result.h
 runtime test-adapters vaultctl test-vault-core test-upload-core: src/config_entry.h
 runtime test-adapters vaultctl memberctl test-vault-core test-upload-core: src/journal_lock.h
 test-chat test-userlog test-stage61-userlog test-activity-store test-download-store: src/journal_lock.h
