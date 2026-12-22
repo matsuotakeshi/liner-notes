@@ -1487,6 +1487,17 @@ static VaultResult lock_upload(Vault *v, const Principal *p, uint32_t id, Upload
     return VAULT_OK;
 }
 
+/* Status and cancellation share the management exception. Reject a missing
+ * grant before opening the index, then check the reservation under lock.
+ * Writing and finishing remain owner-only, even for a manager. */
+static VaultResult lock_reviewable_upload(Vault *v, const Principal *p, uint32_t id,
+                                          LockedUpload *locked) {
+    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
+        return VAULT_DENIED;
+    }
+    return lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, locked);
+}
+
 typedef struct {
     char name[4096];
     uint64_t size;
@@ -1530,11 +1541,8 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *
 }
 
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
-    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
-        return VAULT_DENIED;
-    }
     LockedUpload locked;
-    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, &locked);
+    VaultResult result = lock_reviewable_upload(v, p, id, &locked);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1707,11 +1715,8 @@ static VaultResult cancel_active_upload(Vault *v, int fd, const Principal *p, ui
 }
 
 VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
-    if (!allowed_or_manager(p, CAP_VAULT_UPLOAD)) {
-        return VAULT_DENIED;
-    }
     LockedUpload locked;
-    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, &locked);
+    VaultResult result = lock_reviewable_upload(v, p, id, &locked);
     if (result != VAULT_OK) {
         return result;
     }
