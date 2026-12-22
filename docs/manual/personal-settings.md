@@ -114,6 +114,13 @@ In MMM and MASH, `pfile -e` opens the current text for editing. Use `q` to disca
 
 `pfile -b` でPC上のテキストを取り込めます。端末でログインし、MMMの保管庫またはメール画面で `protocol zmodem` か `protocol ymodem` を選びます。主メニューへ戻って `pfile -b` を入力し、端末のファイル送信を開始します。既定はZMODEMです。XMODEM系を選んだ場合は、ファイルの正確なバイト数を調べて `pfile -b バイト数` を使います。
 
+MMM・MASHでは、XMODEM、XMODEM-SUM、XMODEM-1Kで `pfile -b 120` のように0～10,240バイトの範囲で指定します。
+ZMODEMとYMODEMではサイズを省略してください。YMODEM-G、MLINK、TEXTではこの操作を利用できません。
+
+In MMM and MASH, use `pfile -b` without a size for ZMODEM and YMODEM.
+For XMODEM, XMODEM-SUM and XMODEM-1K, supply the exact byte count from 0 to 10,240, for example `pfile -b 120`.
+YMODEM-G, MLINK and TEXT do not support this operation.
+
 UTF-8のテキスト1件を、受信時と改行変換後の両方で10,240バイトまで受け付けます。先頭のUTF-8 BOMを取り除き、改行をCRLFに揃えます。不正な文字コードや改行以外の制御文字を含むファイルは拒否します。成功すると現在の内容を置き換え、空ファイルなら消去します。中断や失敗時は元の内容を保持します。受信したファイルは保管庫・メール添付へ登録されず、ログアウト・切断で消去されます。
 
 `regsign -e` で署名を編集し、エディタの `w` で保存します。`regsign -t` は確認、`regsign -d confirm` は消去です。`regsign -a` で有効にすると記事の返信とメールの送信時に自動で付けます。`regsign -n` で停止できます。自動署名は下書きに含まれません。送信時に本文と署名の合計が局の本文上限を超えたときは、本文か署名を短くしてから送信してください。
