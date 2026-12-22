@@ -850,8 +850,9 @@ void session_mail_notify(Session *s, uint32_t user, int deny, uint32_t revision)
     s->ui_binding.active->mail_notify(s, user, deny, revision);
 }
 void session_transfer_receipt(Session *s, uint32_t file) {
-    if (file && s->connection.zmodem_receive == VAULT_SEND_BATCH)
+    if (file && s->connection.zmodem_receive == VAULT_SEND_BATCH) {
         s->ui_binding.active->transfer_receipt(s, file);
+    }
 }
 static int personal_owner(const Session *s, unsigned long session, uint32_t user, uint32_t epoch) {
     return s->core.active && !s->core.closing && user && s->core.id == session &&
