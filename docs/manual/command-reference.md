@@ -15,6 +15,13 @@
 | `WHO` | 接続人数。接続者の詳細一覧は `ONLINE` |
 | `PING` | 疎通確認。`PONG` 応答 |
 
+`FILECATEGORIES` の件数は、現在の権限で閲覧できるファイルだけを対象にします。
+カテゴリは最初に閲覧できるファイルの登録番号順に、1ページ最大8件表示します。
+同じカテゴリの続きや非公開のファイルが多いと、一覧が空でも続きがある場合があります。
+RTBBSの保管庫では `+` で次に進みます。
+
+`FILECATEGORIES` counts only files you can view. It lists up to eight categories per page in the order of their first visible file IDs. A page may contain no new categories and still have a continuation. In the RTBBS vault, use `+` to continue.
+
 一覧の続きを表示する `SEARCHFROM`、`FINDFROM`、`NEWSFROM`、`PROFILESFROM`、`FILESEARCHFROM`、`FILESINFROM`、`FILENEWSFROM` は、開始位置と元の条件を指定するコネクタ向け操作です。通常のメニューでは `+` が条件を保持して次ページを取得します。メール内の `SEARCHFROM` / `NEWSFROM` はメールを対象にするため、主画面の記事検索と混同しません。
 
 RTBBSの `HELP TALK` は `HELP CHAT` と同じ案内を表示します。`HELP SIGOP` はSIGOPまたは全体管理者向けです。
