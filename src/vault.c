@@ -2179,6 +2179,35 @@ static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const
     return allocate_file_id(v, COPY_EVENTS, copy->size, &copy->id);
 }
 
+/* The caller holds the index lock. Open the original number, not the newly
+ * allocated copy ID. Only publish_payload may discard an unpublished target.
+ * A later failure leaves the publication and any earlier metadata intact. */
+static VaultResult copy_locked(Vault *v, int index_fd, const Principal *p, uint32_t original,
+                               const char *category, VaultEntry *out) {
+    VaultEntry copy;
+    VaultResult result = prepare_copy(v, p, original, category, &copy);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    int source = open_payload(v, original, NULL);
+    if (source < 0) {
+        return VAULT_STORAGE;
+    }
+    strcpy(copy.category, category);
+    result = publish_payload(v, PAYLOAD_COPY, source, index_fd, &copy);
+    if (result == VAULT_OK) {
+        result = write_event(v, index_fd, 'Q', copy.id, live_origin(p), "COPY");
+    }
+    if (result == VAULT_OK && copy.ascii) {
+        result = write_event(v, index_fd, 'T', copy.id, live_origin(p), "1");
+    }
+    if (result == VAULT_OK) {
+        *out = copy;
+    }
+    CLOSE(source);
+    return result;
+}
+
 VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                        VaultEntry *out) {
     if (!vault_board_path_valid(category)) {
@@ -2189,30 +2218,7 @@ VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *ca
     if (result != VAULT_OK) {
         return result;
     }
-    VaultEntry copy;
-    result = prepare_copy(v, p, id, category, &copy);
-    if (result != VAULT_OK) {
-        CLOSE(fd);
-        return result;
-    }
-    int source = open_payload(v, id, NULL);
-    if (source < 0) {
-        CLOSE(fd);
-        return VAULT_STORAGE;
-    }
-    strcpy(copy.category, category);
-    result = publish_payload(v, PAYLOAD_COPY, source, fd, &copy);
-    /* Once published, a later metadata failure must never remove the payload. */
-    if (result == VAULT_OK) {
-        result = write_event(v, fd, 'Q', copy.id, live_origin(p), "COPY");
-    }
-    if (result == VAULT_OK && copy.ascii) {
-        result = write_event(v, fd, 'T', copy.id, live_origin(p), "1");
-    }
-    if (result == VAULT_OK) {
-        *out = copy;
-    }
-    CLOSE(source);
+    result = copy_locked(v, fd, p, id, category, out);
     CLOSE(fd);
     return result;
 }
