@@ -35,7 +35,9 @@ A search page can be empty when the candidates examined so far do not match. If 
 
 `NEXTBOARD` follows catalog order, which can differ from numeric order. The search stops when it reaches the current board again.
 
-未読一覧のページを送っても既読にはなりません。`NEW` は表示中のページにかかわらず、対象の先頭の未読記事を開きます。
+未読一覧のページを送っても既読にはなりません。親記事を既に読んでいても、閲覧可能な未読の返信があれば `NOTES UNREAD` にそのスレッドが出ます。`NEW` は表示中のページにかかわらず、対象の先頭の未読記事を開きます。
+
+`NOTES UNREAD` includes a thread with a visible unread reply even if you have read the original post.
 
 RTBBSで一覧に続きがあるときは `+` で次のページへ進みます。`NOTES UNREAD` では未読のあるスレッドへの絞り込みを、`UNREAD` や `TREE` では表示中の対象を引き継ぎます。
 
