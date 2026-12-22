@@ -67,7 +67,25 @@ static void test_extended_vault(Session *s) {
     expect_reply(s, "FILETYPE 5 3 extra", "ERR vault syntax\r\n");
 }
 
+static void protocol_names_test(Session *s) {
+    static const char *const names[] = {"ZMODEM", "XMODEM", "YMODEM",     "YMODEM-G",
+                                        "MLINK",  "TEXT",   "XMODEM-SUM", "XMODEM-1K"};
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char command[40] = "PROTOCOL ";
+        strcat(command, names[i]);
+        char response[48];
+        strcpy(response, command);
+        strcat(response, "\r\n");
+        expect_reply(s, command, response);
+        assert(s->connection.transfer_protocol == i);
+        expect_reply(s, "PROTOCOL M-LINK", "ERR command\r\n");
+        expect_reply(s, "PROTOCOL ", "ERR command\r\n");
+        expect_reply(s, "PROTOCOL", response);
+    }
+}
+
 static void test_extended_transfer(Session *s) {
+    protocol_names_test(s);
     expect_reply(s, "PROTOCOL XMODEM", "PROTOCOL XMODEM\r\n");
     expect_reply(s, "PROTOCOL X", "ERR command\r\n");
     expect_reply(s, "PROTOCOL", "PROTOCOL XMODEM\r\n");
