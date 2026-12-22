@@ -19,6 +19,8 @@ and cannot be continued after reconnecting.
 
 一般端末はTelnet交渉を扱うクライアントで `--telnet --menu` の待受へ接続します。RAWは行単位の機械向け応答です。各コネクタも通常のBBS会員認証・権限確認を通り、OS側のサービスユーザーとBBS会員を混同しません。
 
+従来のコネクタモードでも、マーカーを設定したコネクタでも、端末向けのDoor開始案内や接続期限の警告は表示しません。コネクタは画面用の通知の有無で処理の成否を判断せず、対応する応答を確認してください。
+
 Webは `CONNECTOR OPEN`、ランダム要求番号付き `CONNECTOR SYNC` で応答終端・画面状態を同期します。`CONNECTOR LITERAL` で本文の `.` や `/CANCEL` を命令として誤認させず、`CONNECTOR BLOCK/DATA` で大きいブロックを分割します。同期トークン自体は認証情報ではありません。
 
 0.75の同期応答に `core_views: 1` がある場合、Webの閲覧要求は `CONNECTOR VIEW トークン 要求番号 操作 番号 カーソル [保管庫パス]` を使用できます。対象は `boards`、`notes`、`read`、`readglobal`、`tree`、`mail`、`mail_read`、`files`、`profile` です。応答は同じ要求番号付きの `CONNECTOR VIEW` と、`text`・`data` を持つ1行のJSONです。会員・閲覧範囲は通常の接続状態とCoreの権限判定で決まります。
