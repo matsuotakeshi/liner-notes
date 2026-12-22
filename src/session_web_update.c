@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "session_internal.h"
+#include "hex_lower.h"
 #include "session_policy_core.h"
 #include "utf8_scalar.h"
 #include "chat.h"
@@ -25,12 +26,7 @@ static void update_reply(Session *s, const char *nonce, const char *text, int ok
     }
     size_t used = (size_t)sprintf(record, "CONNECTOR UPDATE %s %d %u %u %d ", nonce, ok, id,
                                   revision, !!audit_failed);
-    const char hex[] = "0123456789abcdef";
-    for (size_t i = 0; i < size; i++) {
-        unsigned char b = (unsigned char)text[i];
-        record[used++] = hex[b >> 4];
-        record[used++] = hex[b & 15];
-    }
+    used += hex_lower_encode(record + used, (const unsigned char *)text, size);
     memcpy(record + used, "\r\n", 3);
     session_impl_queue_text(s, record);
     free(record);

@@ -1,16 +1,10 @@
 #include "transfer_line.h"
+#include "hex_lower.h"
 #include "vault_reply.h"
 #include <stdio.h>
 #include <string.h>
 #include <openssl/evp.h>
-static void hex(const unsigned char hash[32], char out[65]) {
-    static const char digits[] = "0123456789abcdef";
-    for (int i = 0; i < 32; i++) {
-        out[i * 2] = digits[hash[i] >> 4];
-        out[i * 2 + 1] = digits[hash[i] & 15];
-    }
-    out[64] = 0;
-}
+
 int transfer_line_command(const char *s) {
     static const char *names[] = {"FILEOPEN",     "FILEFETCH",  "FILEFETCHBLOCK", "FILEPUTBLOCK",
                                   "FILEGETBLOCK", "FILEDONE",   "FILEABORT",      "FILECHECK",
@@ -183,7 +177,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
                                 size_t capacity) {
     char digest[65];
     if (q->operation == TRANSFER_INFO || q->operation == TRANSFER_FINISH) {
-        hex(reply->entry.sha256, digest);
+        hex_lower_encode(digest, reply->entry.sha256, sizeof(reply->entry.sha256));
         snprintf(out, capacity,
                  q->operation == TRANSFER_INFO ? "FILE %u %u %s\r\nEND FILE\r\n"
                                                : "UPLOADED %u %u %s\r\n",
@@ -201,7 +195,7 @@ static VaultResult format_reply(const TransferRequest *q, const TransferReply *r
     } else if (q->operation == TRANSFER_WRITE) {
         snprintf(out, capacity, "RECEIVED %u %u\r\n", q->id, reply->received);
     } else if (q->operation == TRANSFER_STATUS) {
-        hex(reply->upload.sha256, digest);
+        hex_lower_encode(digest, reply->upload.sha256, sizeof(reply->upload.sha256));
         snprintf(out, capacity, "UPLOADSTATUS %u %s %u %u %s\r\n", q->id,
                  reply->upload.state == VAULT_UPLOAD_ACTIVE      ? "ACTIVE"
                  : reply->upload.state == VAULT_UPLOAD_COMMITTED ? "COMMITTED"

@@ -1,9 +1,9 @@
 #include "board_password.h"
+#include "hex_lower.h"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <stdio.h>
 #include <string.h>
 
 enum { MIN_PASSWORD_BYTES = 8 };
@@ -13,12 +13,6 @@ static int derive(const char *password, size_t length, const unsigned char *salt
     enum { ITERATIONS = 600000 };
     return PKCS5_PBKDF2_HMAC(password, (int)length, salt, BOARD_PASSWORD_SALT, ITERATIONS,
                              EVP_sha256(), BOARD_PASSWORD_HASH, hash) == 1;
-}
-
-static void encode_hex(char *out, const unsigned char *bytes, size_t count) {
-    for (size_t i = 0; i < count; i++) {
-        snprintf(out + 2 * i, 3, "%02x", (unsigned)bytes[i]);
-    }
 }
 
 BoardPasswordResult board_password_create(const char *password,
@@ -32,10 +26,9 @@ BoardPasswordResult board_password_create(const char *password,
         OPENSSL_cleanse(hash, sizeof(hash));
         return BOARD_PASSWORD_ERROR;
     }
-    encode_hex(text, salt, sizeof(salt));
+    hex_lower_encode(text, salt, sizeof(salt));
     text[2 * sizeof(salt)] = ' ';
-    encode_hex(text + 2 * sizeof(salt) + 1, hash, sizeof(hash));
-    text[BOARD_PASSWORD_TEXT] = '\0';
+    hex_lower_encode(text + 2 * sizeof(salt) + 1, hash, sizeof(hash));
     OPENSSL_cleanse(hash, sizeof(hash));
     return BOARD_PASSWORD_OK;
 }

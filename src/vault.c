@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "storage_sqlite.h"
 #include "config_entry.h"
+#include "hex_lower.h"
 #include "vault_record.h"
 #include "vault_catalog.h"
 #include "vault_file_state.h"
@@ -79,12 +80,7 @@ static VaultEvent *vault_event(Vault *v, uint32_t id) {
     return db_at(&v->events_db, id);
 }
 void vault_hex(const unsigned char hash[32], char text[65]) {
-    static const char hex[] = "0123456789abcdef";
-    for (int i = 0; i < 32; i++) {
-        text[i * 2] = hex[hash[i] >> 4];
-        text[i * 2 + 1] = hex[hash[i] & 15];
-    }
-    text[64] = 0;
+    hex_lower_encode(text, hash, 32);
 }
 const char *vault_result_name(VaultResult r) {
     static const char *names[] = {"OK",   "DENIED",  "NOT_FOUND", "INVALID",
