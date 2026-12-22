@@ -1,4 +1,5 @@
 #include "terminal_charset.h"
+#include "utf8_scalar.h"
 #include <string.h>
 #include <openssl/crypto.h>
 
@@ -199,13 +200,9 @@ int terminal_charset_byte(TerminalCharset *charset, unsigned char byte, unsigned
 size_t terminal_charset_print(TerminalCharset *charset, const unsigned char **data, size_t *size,
                               unsigned char out[8]) {
     const unsigned char *p = *data;
-    unsigned expected = 1;
-    if (p[0] >= 0xc2 && p[0] <= 0xdf)
-        expected = 2;
-    else if (p[0] >= 0xe0 && p[0] <= 0xef)
-        expected = 3;
-    else if (p[0] >= 0xf0 && p[0] <= 0xf4)
-        expected = 4;
+    /* A broken sequence consumes its continuation bytes as one replacement.
+     * Never consume the first byte of the next character. */
+    unsigned expected = utf8_sequence_length(p[0]);
     unsigned length = 1;
     while (length < expected && length < *size && (p[length] & 0xc0) == 0x80)
         length++;

@@ -1,4 +1,5 @@
 #include "terminal_pager.h"
+#include "utf8_scalar.h"
 #include "terminal_cells.h"
 #include "terminal_limits.h"
 #include <string.h>
@@ -8,24 +9,15 @@ TerminalDimensions terminal_dimensions(unsigned columns, unsigned rows) {
 }
 /* Count common UTF-8 terminal cells without relying on the process locale. */
 unsigned terminal_cell_width(const unsigned char *p, size_t available, size_t *bytes) {
-    unsigned cp = p[0];
-    *bytes = 1;
-    unsigned n = cp >= 0xf0 && cp <= 0xf4   ? 4
-                 : cp >= 0xe0 && cp <= 0xef ? 3
-                 : cp >= 0xc2 && cp <= 0xdf ? 2
-                                            : 1;
-    if (n > available)
+    /* Layout measures a structurally complete sequence. Input validation
+     * happens separately and a broken sequence advances by just one byte. */
+    Utf8Sequence sequence = utf8_read_sequence(p, available);
+    if (!sequence.length) {
+        *bytes = 1;
         return 1;
-    if (n > 1) {
-        cp &= (1u << (7 - n)) - 1;
-        for (unsigned i = 1; i < n; i++) {
-            if (!p[i] || (p[i] & 0xc0) != 0x80)
-                return 1;
-            cp = (cp << 6) | (p[i] & 63);
-        }
-        *bytes = n;
     }
-    return terminal_layout_width(cp);
+    *bytes = sequence.length;
+    return terminal_layout_width(sequence.value);
 }
 unsigned terminal_text_width(const char *text) {
     const unsigned char *p = (const unsigned char *)text;

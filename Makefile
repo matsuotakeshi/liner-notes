@@ -448,6 +448,7 @@ check: test-article-core
 # Account Core tests: no terminal, credentials or live database.
 runtime test-adapters: src/utf8_plain.h
 test-ui-format test-vault-bridge: src/utf8_plain.h src/utf8_scalar.h
+test-terminal-policy test-terminal-codec test-mmm-input: src/utf8_scalar.h
 .PHONY: test-member-fields
 test-member-fields: tests/test_member_fields.c src/member_fields.c src/member_fields.h src/content_limits.h src/date_filter.h src/utf8_scalar.h src/utf8_plain.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_member_fields.c src/member_fields.c -o test-member-fields
