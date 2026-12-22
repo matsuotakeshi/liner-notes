@@ -22,6 +22,7 @@ The preview replaces malformed UTF-8 and unsupported controls with `?`. Continua
 SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
 `A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
 管理者もメニュー専用ボードには複製やアップロードができません。配下の登録可能なボードを選んでください。
+事前確認では登録先を確保しません。予約前にボードの設定が変わって登録を拒否された場合は、一覧を開き直して登録先を確認してください。
 
 保管庫のファイル番号には欠番があるため、最大の番号から登録件数は分かりません。
 索引を整理して別ファイルに複製しても、ファイル番号は振り直されません。
@@ -36,6 +37,7 @@ Use the exact path shown in the list when copying or uploading a file.
 A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside that delegation.
 When vault boards are configured, select an existing destination board for a copy.
 Even managers cannot copy or upload files to a menu-only board. Choose a writable board under it.
+A preliminary check does not reserve the destination. If the board settings change and the server denies your upload, refresh the list and check the destination.
 
 File IDs may have gaps. The highest ID does not indicate the file count.
 Compacting the vault index into a separate file preserves the original IDs.
