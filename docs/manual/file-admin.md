@@ -103,6 +103,15 @@ owner. The person who completed the upload may differ from its current owner.
 
 `FILEAUDIT [位置]` は全体管理者向けの変更履歴、`FILEHISTORY` は取得履歴、`FILESTATS` は完了確認済み取得回数です。履歴の転送方式は実際の登録・転送記録に基づき、古い未記録分を推測して補完しません。
 
+複数の受信が同時に進むと、予約した順と確定する順が異なることがあります。
+`FILEAUDIT` では、予約と確定・取消を同じ登録番号で照合してください。
+履歴の通し番号は変更ごとに進みます。コピーの登録方式やASCII属性は、コピー先の登録番号でファイル詳細を開いて確認します。
+
+Concurrent uploads can finish in a different order from their reservations.
+In `FILEAUDIT`, match a reservation to its completion or cancellation by file ID.
+Each event has its own sequence number. For a copy, open the file details for the
+destination ID to check the registration method and ASCII flag.
+
 取得履歴の `LINE` は行単位の転送、`UNKNOWN` は方式の記録がない履歴です。転送方式を変更しても過去の記録は変わりません。保管庫での管理コピーを示す `COPY` はファイルの登録方式で、取得方式の名前には使いません。
 
 受信予約を作った本人が同じ登録方式を再指定した場合は、再起動後でも履歴は増えません。方式を変えるには履歴の空きが必要です。受信の確定または取消用に確保した枠は、方式の変更には使えません。

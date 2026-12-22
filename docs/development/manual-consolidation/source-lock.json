@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "6f21ad9269af99aa14560ac71c4be05425d54e92c5225a530f2a646b442ee756",
+  "Makefile": "2b65ff906244bc20eb177f7d8d99396b906efa1c2d72f174fd83f24430e9e3e8",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "c3ded44509e00e86baeef866ea3fff84120407b123a0fd3948c32d165919fa34",
+  "src/vault.c": "47fdb5007f4341db3c93fb45abf133f591712a065dd94f6c4be0f328de2e6d7a",
   "src/vault.h": "fcc08cfd56501d76125544f586b651bab8a8c81ec41338c3ca27c31374d4d66a",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -284,7 +284,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "ccded47482028e40fd8ee01abca185b878de68ba399c8529cbc7c68570306e3a",
-  "tests/test_session_boundaries.py": "23494b5396b8fdaa36e86b6cddc6511b373d0ad2bdfdaf504248e74239646c5c",
+  "tests/test_session_boundaries.py": "9fa7503519f4dbad6a02f795941b88f4670742e2c202ee8924ae82340b020726",
   "src/session_auth.c": "2b163db09a41aefcd27ddfe1e95e001dea8f16bfc29e4e379ca4add6076ed162",
   "src/session_board.c": "811c3f7e7bf95dbe3d2e188d3cb8a924a69f80b3a368fb478f963b8730ba564c",
   "src/session_chat.c": "62ea456afa8a311e4a4fd15e4295526a9320588486c26fb24318cfb53531a4c9",
@@ -647,5 +647,7 @@
   "src/terminal_charset.c": "a0b3589608a975e1d6877aba846468149e007ca8b9392c26f9368a0025a74b3f",
   "src/terminal_charset.h": "7dc7552784b6ae8dd7a5dd1dff1d59c814b63723b3358792231c7beaa7c3a11f",
   "src/mmm_scan_cursor.c": "2d2b41893bbc299a05a87a08003b950bbcfe63e44375c0bf068c7e9b3d70a4af",
-  "src/mmm_scan_cursor.h": "6e8ba4c336662fc43935ac4131f17664e81bc316ab87d71d0351fc59a0c42bee"
+  "src/mmm_scan_cursor.h": "6e8ba4c336662fc43935ac4131f17664e81bc316ab87d71d0351fc59a0c42bee",
+  "src/vault_file_state.c": "adde51f7985478f6e0665ab54408cdd3e3d1909ef4a31436301b71047a0fe90f",
+  "src/vault_file_state.h": "c22cc481a44bb099a5b877b2db51c76d71c77c1304cc6310b215c25f14adbab1"
 }
