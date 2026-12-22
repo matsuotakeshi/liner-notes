@@ -11,12 +11,16 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 閲覧・登録できるかどうかは、各ページの表示時に確認します。
 保管庫ではボードのパスの大文字と小文字を区別します。`Docs` と `docs` は別のボードです。
 複製先や登録先は一覧に表示されたパスと同じ表記で指定してください。
+SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
+`A/BB` はその範囲に含まれません。ボードを設定した保管庫では、複製先に既存のボードを指定します。
 
 `FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
 If a board is added or reordered while you are paging, reopen the list from the start.
 The server checks read and upload permissions for each page.
 Vault board paths are case-sensitive. For example, `Docs` and `docs` are separate boards.
 Use the exact path shown in the list when copying or uploading a file.
+A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside that delegation.
+When vault boards are configured, select an existing destination board for a copy.
 
 Lは一覧、Iは案内、Uは登録、D番号は取得、Bはバッチ、Sは検索、Nは日付新着です。現在位置を維持して操作します。親ボードの閲覧権限・共通パスワードも適用され、`FILEUNLOCK パス` で非表示入力します。パスワード解除は接続中だけで、変更・ログアウトで無効です。
 
