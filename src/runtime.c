@@ -306,6 +306,20 @@ static void notify_all(MessageId id, uint32_t number, const char *body) {
     }
 }
 
+/* Slot lookup only. A reused slot does not establish ownership of a reply.
+ * Session Core checks ordinary completions and password changes. Door and
+ * transfer completions also require the original transport to be live. */
+static Connection *completion_slot(const BoardResult *r) {
+    if (r->slot < 0 || r->slot >= SLOTS) {
+        return NULL;
+    }
+    return &connections[r->slot];
+}
+
+static int live_transport_matches(const Connection *c, const BoardResult *r) {
+    return c->fd != INVALID && c->app.core.id == r->session;
+}
+
 static void door_result(BoardResult *r) {
     if (!r->service_number) {
         if (r->structured) {
@@ -316,12 +330,12 @@ static void door_result(BoardResult *r) {
         doors_list(r->service_next, r->text, sizeof(r->text));
         return;
     }
-    if (r->slot < 0 || r->slot >= SLOTS) {
+    Connection *c = completion_slot(r);
+    if (!c) {
         return;
     }
-    Connection *c = &connections[r->slot];
     Session *s = &c->app;
-    if (c->fd == INVALID || s->core.id != r->session || !s->core.user || s->core.closing ||
+    if (!live_transport_matches(c, r) || !s->core.user || s->core.closing ||
         !s->connection.binary_allowed || c->door) {
         door_launch_diagnostic("session-admission", 0);
         r->feedback.door_error = DOOR_REQUEST_DENIED;
@@ -1045,11 +1059,12 @@ static void apply_account_epoch(uint32_t user, uint32_t epoch) {
  * initiating session, validated by Session Core before we revoke its peers. */
 static void apply_account_changes(const BoardResult *r) {
     apply_account_epoch(r->account_user2, r->account_epoch2);
-    if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX && r->slot >= 0 &&
-        r->slot < SLOTS) {
-        Session *owner = &connections[r->slot].app;
-        (void)session_core_password_epoch(&owner->core, r->session, r->account_user,
-                                          r->account_epoch);
+    if (r->password_changed && r->account_user && r->account_user <= MEMBER_MAX) {
+        Connection *owner = completion_slot(r);
+        if (owner) {
+            (void)session_core_password_epoch(&owner->app.core, r->session, r->account_user,
+                                              r->account_epoch);
+        }
     }
     apply_account_epoch(r->account_user, r->account_epoch);
 }
@@ -1087,11 +1102,11 @@ static void kick_chat_sessions(BoardResult *r) {
 
 /* A transfer reply belongs to both a specific connection and a ZMODEM generation. */
 static void complete_transfer(const BoardResult *r) {
-    if (r->slot < 0 || r->slot >= SLOTS) {
+    Connection *c = completion_slot(r);
+    if (!c) {
         return;
     }
-    Connection *c = &connections[r->slot];
-    if (c->fd == INVALID || c->app.core.id != r->session || !c->zhost ||
+    if (!live_transport_matches(c, r) || !c->zhost ||
         c->zgeneration != r->zcontrol) {
         return;
     }
@@ -1104,10 +1119,10 @@ static void complete_transfer(const BoardResult *r) {
 }
 
 static void complete_session(BoardResult *r) {
-    if (r->slot < 0 || r->slot >= SLOTS) {
+    Connection *c = completion_slot(r);
+    if (!c) {
         return;
     }
-    Connection *c = &connections[r->slot];
     int ssh_reply =
         c->ssh && ln_ssh_auth_pending(c->ssh) && session_core_matches_ssh_auth(&c->app.core, r);
     if (ssh_reply) {
