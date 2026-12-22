@@ -192,12 +192,12 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
         const char *verb;
         MmmFileAction action;
     } verbs[] = {
-        {"", MMM_FILE_LIST}, {"list", MMM_FILE_LIST}, {"cd", MMM_FILE_CD},
-        {"dirs", MMM_FILE_DIRS}, {"more", MMM_FILE_MORE}, {"find", MMM_FILE_FIND},
-        {"text", MMM_FILE_TEXT}, {"info", MMM_FILE_INFO}, {"add", MMM_FILE_ADD},
-        {"get", MMM_FILE_GET}, {"unlock", MMM_FILE_UNLOCK}, {"put", MMM_FILE_PUT},
-        {"resume", MMM_FILE_RESUME}, {"putbatch", MMM_FILE_PUT_BATCH},
-        {"batch", MMM_FILE_BATCH}, {"clear", MMM_FILE_CLEAR},
+        {"", MMM_FILE_LIST},         {"list", MMM_FILE_LIST},          {"cd", MMM_FILE_CD},
+        {"dirs", MMM_FILE_DIRS},     {"more", MMM_FILE_MORE},          {"find", MMM_FILE_FIND},
+        {"text", MMM_FILE_TEXT},     {"info", MMM_FILE_INFO},          {"add", MMM_FILE_ADD},
+        {"get", MMM_FILE_GET},       {"unlock", MMM_FILE_UNLOCK},      {"put", MMM_FILE_PUT},
+        {"resume", MMM_FILE_RESUME}, {"putbatch", MMM_FILE_PUT_BATCH}, {"batch", MMM_FILE_BATCH},
+        {"clear", MMM_FILE_CLEAR},
     };
     MmmFileAction action = MMM_FILE_UNMATCHED;
     for (size_t i = 0; i < sizeof(verbs) / sizeof(*verbs); i++) {
@@ -216,7 +216,8 @@ MmmFileInput mmm_filer_parse(const char *verb, const char *argument, int single_
         valid = mmm_number(argument, &id);
         break;
     case MMM_FILE_FIND:
-        valid = *argument && mmm_ui_text_valid(argument, MMM_FILE_FILTER_MAX) && !strchr(argument, '|');
+        valid =
+            *argument && mmm_ui_text_valid(argument, MMM_FILE_FILTER_MAX) && !strchr(argument, '|');
         break;
     case MMM_FILE_UNLOCK:
         valid = mmm_ui_text_valid(argument, MMM_FILE_PATH_MAX) && !strchr(argument, '|');
