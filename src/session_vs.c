@@ -1451,7 +1451,7 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
         const MmmScanList *list = &p->data.mmm_scanlist;
         u->targets_next = r->service_next;
         if (u->manual_list) {
-            session_display_scan_rows(s, DISPLAY_VS_SCAN_TARGET_ROW, list);
+            session_display_scan_rows(s, DISPLAY_VS_SCAN_TARGET_ROW, list, SCAN_ROWS_MENU);
             if (u->targets_next) {
                 setting(s, VS_TARGETS, u->scope, 1, u->targets_next, 0);
             } else {

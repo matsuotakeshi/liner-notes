@@ -738,10 +738,16 @@ void session_display_version(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_RUNTIME_VERSION, &(DisplayMenuView){.row = &version});
 }
 
-void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list) {
+void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list,
+                               ScanRowPolicy policy) {
     for (unsigned i = 0; i < list->count; i++) {
         const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-        session_display_menu_or_notice(s, screen, &(DisplayMenuView){.row = &row});
+        const DisplayMenuView view = {.row = &row};
+        if (policy == SCAN_ROWS_WRAPPED) {
+            session_display_wrapped_menu(s, screen, &view);
+        } else {
+            session_display_menu_or_notice(s, screen, &view);
+        }
     }
 }
 

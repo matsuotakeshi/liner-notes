@@ -545,7 +545,7 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
             }
             request(s, WANI_SEQUENCE_GET, 0, 0, JOB_WANI_WINDOW);
         } else {
-            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
+            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
         }
     } else if (job == JOB_WANI_CONFIG) {
         session_display_menu_or_notice(s, DISPLAY_WANI_SETTING_SAVED, NULL);

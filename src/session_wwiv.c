@@ -934,16 +934,7 @@ static void scan_targets(Session *s, const MmmScanList *list) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_WWIV_SCAN_ALL, NULL);
         return;
     }
-    for (unsigned i = 0; i < list->count; i++) {
-        const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-        char text[DISPLAY_OUTPUT_MAX];
-        if (session_display_render_menu(s, DISPLAY_SCAN_BOARD_TARGET,
-                                        &(DisplayMenuView){.row = &row}, 1, text, sizeof(text))) {
-            session_menu_wrap(s, text);
-        } else {
-            session_display_unavailable(s);
-        }
-    }
+    session_display_scan_rows(s, DISPLAY_SCAN_BOARD_TARGET, list, SCAN_ROWS_WRAPPED);
 }
 
 static void menu_result(Session *s, const OperationResult *r) {

@@ -396,11 +396,7 @@ static void scan_settings(Session *s, const MmmScanList *list) {
         if (!list->custom) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_ERIKA_SCAN_ALL, NULL);
         }
-        for (unsigned i = 0; i < list->count; i++) {
-            const DisplayListRow row = {.id = list->rows[i].board, .title = list->rows[i].title};
-            session_display_wrapped_menu(s, DISPLAY_ERIKA_SCAN_ROW,
-                                         &(DisplayMenuView){.row = &row});
-        }
+        session_display_scan_rows(s, DISPLAY_ERIKA_SCAN_ROW, list, SCAN_ROWS_WRAPPED);
     } else {
         u->scan_at = u->scan_index_next = 0;
         u->scan_count = list->count;

@@ -23,14 +23,17 @@ void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuV
  * @param[in,out] s Active terminal session. The caller retains control of the prompt.
  */
 void session_display_version(Session *s);
+typedef enum { SCAN_ROWS_MENU, SCAN_ROWS_WRAPPED } ScanRowPolicy;
 /**
  * @brief Render board IDs and titles in the supplied order, without moving the scan cursor.
- * @param[in,out] s Active session. Each row observes normal display suppression and fallback.
- * @param[in] screen Subscription or VS target row template selected by the adapter.
+ * @param[in,out] s Active terminal session.
+ * @param[in] screen Row template selected by the adapter.
  * @param[in] list Borrowed, authorized scan list with at most MMM_SCAN_MAX entries.
+ * @param[in] policy Use ordinary menu suppression or wrap each row to terminal width.
  * An empty list emits nothing. The caller owns headings, empty notices and continuation.
  */
-void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list);
+void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list,
+                               ScanRowPolicy policy);
 typedef enum { TOPIC_REQUIRE_ROWS, TOPIC_NOTICE_PER_ROW } TopicRowPolicy;
 /** Display copied TOPIC entries in order. Required rows stop at the first
  * render failure and return zero. Per-row notices follow normal menu suppression

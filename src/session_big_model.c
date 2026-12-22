@@ -386,7 +386,7 @@ static void big_model_scanlist(Session *s, const MmmScanList *list) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_DEFAULT, NULL);
         return;
     }
-    session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
+    session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
     if (!list->count) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_EMPTY, NULL);
     }

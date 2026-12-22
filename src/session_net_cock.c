@@ -329,7 +329,7 @@ void net_cock_board(Session *s) {
 }
 
 static void read_header(Session *s, const OperationContent *c) {
-    char date[32], text[DISPLAY_OUTPUT_MAX];
+    char date[32];
     date_text(c->at, date);
     const DisplayListRow row = {.id = c->id,
                                 .parent = c->parent,
@@ -340,11 +340,7 @@ static void read_header(Session *s, const OperationContent *c) {
     const DisplayMenuView heading = {
         .row = &row,
         .reading = {.title = nc_view(s)->common.board_title, .parent = c->parent != 0}};
-    if (session_display_render_menu(s, DISPLAY_READER_HEADING, &heading, 1, text, sizeof(text)))
-        session_menu_wrap(s, text);
-    else
-        session_impl_queue_text(
-            s, message_text(session_ui_snapshot(s).language, MSG_MENU_UNAVAILABLE));
+    session_display_wrapped_menu(s, DISPLAY_READER_HEADING, &heading);
 }
 
 static void show_page(Session *s, const ArticlePage *page) {
@@ -377,11 +373,11 @@ static void show_page(Session *s, const ArticlePage *page) {
     }
     char text[DISPLAY_OUTPUT_MAX];
     if (session_display_render_list(s, DISPLAY_ARTICLE_ROWS, (DisplayListView){.next = page->next},
-                                    rows, page->count, 1, text, sizeof(text)))
+                                    rows, page->count, 1, text, sizeof(text))) {
         session_menu_wrap(s, text);
-    else
-        session_impl_queue_text(
-            s, message_text(session_ui_snapshot(s).language, MSG_MENU_UNAVAILABLE));
+    } else {
+        session_display_unavailable(s);
+    }
 }
 
 static void next_article(Session *s) {
@@ -1432,7 +1428,7 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             scan_board(s);
         } else {
             session_display_menu_or_notice(s, DISPLAY_NET_SUBSCRIBE_HEADING, NULL);
-            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
+            session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list, SCAN_ROWS_MENU);
         }
     } else if (r->service_action == NET_SUBSCRIPTION_NEXT) {
         if (!r->service_number) {
