@@ -90,8 +90,9 @@ failure:
     return storage();
 }
 static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, LinkReference *out) {
-    if (!hex_lower_valid_field(origin, 64) || !hex_lower_valid_field(key, 64))
+    if (!hex_lower_valid_field(origin, 64) || !hex_lower_valid_field(key, 64)) {
         return LINK_IDENTITY;
+    }
     int done = 1;
     if (!link_repository_lookup(board, origin, key, out, &done) || !done) {
         memset(out, 0, sizeof(*out));
