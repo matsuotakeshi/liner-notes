@@ -36,9 +36,9 @@ def entry(tag, number=1):
     return seal(data)
 
 
-def audit(binary, folder, records, actions=None):
+def audit(binary, folder, records, actions=None, *, header=b'LNVLT001'):
     path = folder / 'index.dat'
-    data = b'LNVLT001' + b''.join(records)
+    data = header + b''.join(records)
     path.write_bytes(data)
     result = subprocess.run([binary, 'audit', folder], capture_output=True, timeout=30)
     assert path.read_bytes() == data
@@ -51,6 +51,16 @@ def audit(binary, folder, records, actions=None):
     assert ''.join(line.split(' action=')[1][0] for line in lines) == actions, lines
     assert [int(line.split()[0]) for line in lines] == list(range(1, len(records) + 1))
     return lines
+
+
+def index_framing(binary, folder):
+    audit(binary, folder, [], '')
+    for header in (b'', b'LNVLT00', b'LNVLT002', b'LNVLT00\0', b'LNVLT001\0'):
+        audit(binary, folder, [], header=header)
+    record = entry('A')
+    audit(binary, folder, [record], 'A')
+    audit(binary, folder, [record[:-1]])
+    audit(binary, folder, [record + b'\0'])
 
 
 def policies(binary, folder):
@@ -330,6 +340,7 @@ def snapshot(binary, folder):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as root:
         tool = Path(sys.argv[1]).resolve()
+        index_framing(tool, Path(root))
         policies(tool, Path(root))
         board_fields(tool, Path(root))
         layouts(tool, Path(root))

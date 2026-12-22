@@ -545,6 +545,20 @@ static void quota_policy(void) {
            quota.bytes == UINT64_MAX);
 }
 
+static void index_lengths(void) {
+    const int64_t maximum = 8 + (int64_t)VAULT_ID_MAX * 640;
+    assert(!vault_index_size_valid(INT64_MIN));
+    assert(!vault_index_size_valid(7));
+    assert(vault_index_size_valid(8));
+    assert(!vault_index_size_valid(9));
+    assert(vault_index_size_valid(648));
+    assert(vault_index_size_valid(8 + INT64_C(7000000) * 640));
+    assert(!vault_index_size_valid(maximum - 1));
+    assert(vault_index_size_valid(maximum));
+    assert(!vault_index_size_valid(maximum + 640));
+    assert(!vault_index_size_valid(INT64_MAX));
+}
+
 static void quota_usage(void) {
     VaultQuota quota = {10, 12, 20};
     VaultUsage usage = {.highest = 7};
@@ -866,6 +880,7 @@ int main(int argc, char **argv) {
     policy_value();
     board_layout();
     quota_policy();
+    index_lengths();
     quota_usage();
     assert(argc == 3);
     Principal foreign = {
