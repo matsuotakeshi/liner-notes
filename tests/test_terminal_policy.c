@@ -113,6 +113,17 @@ static void dimension_boundaries(void) {
     }
 }
 
+/* Layout counts combining marks and wide punctuation differently from erasure. */
+static void layout_widths(void) {
+    assert(terminal_text_width("Zあ") == 3);
+    assert(terminal_text_width("a\xcc\x81") == 1);
+    assert(terminal_text_width("\xe2\x8c\xa9\xe2\x8c\xaa") == 4);
+    assert(terminal_text_width("\xef\xbf\xa5") == 2);
+    assert(terminal_text_width("\xf0\x9f\x98\x80") == 2);
+    assert(terminal_text_width("\xf0\x9f\xac\x80") == 2);
+    assert(terminal_text_width("\xf0\xa0\x80\x80") == 2);
+}
+
 static void pages(void) {
     const char sequence[] = "\xe3\x81\x82";
     for (size_t span = 0; span < sizeof(sequence); span++)
@@ -187,6 +198,7 @@ int main(void) {
     inputs();
     dimensions();
     dimension_boundaries();
+    layout_widths();
     pages();
     selection();
     puts(

@@ -98,7 +98,42 @@ static void input_boundaries(void) {
     terminal_dispose(&t);
 }
 
+/* Backspace edits a single code point, even for combining marks. */
+static void check_erase(const char *text, size_t cells) {
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_PLAIN, capture, &out));
+    for (int secret = 0; secret < 2; secret++) {
+        out.size = 0;
+        assert(!terminal_receive(&t, 'a', secret));
+        for (size_t i = 0; text[i]; i++) {
+            assert(!terminal_receive(&t, (unsigned char)text[i], secret));
+        }
+        assert(t.size == 1 + strlen(text));
+        assert(out.size == (secret ? 0 : t.size));
+        out.size = 0;
+        assert(!terminal_receive(&t, 8, secret));
+        assert(t.size == 1 && t.line[0] == 'a' && !t.line[1]);
+        assert(out.size == (secret ? 0 : cells * 3));
+        assert(!memcmp(out.data, "\b \b\b \b", out.size));
+        terminal_clear(&t);
+    }
+    terminal_dispose(&t);
+}
+
+static void erase_widths(void) {
+    check_erase("Z", 1);
+    check_erase("あ", 2);
+    check_erase("\xcc\x81", 1);         /* U+0301 */
+    check_erase("\xe2\x8c\xa9", 1);     /* U+2329 */
+    check_erase("\xef\xbf\xa5", 1);     /* U+FFE5 */
+    check_erase("\xf0\x9f\x98\x80", 2); /* U+1F600 */
+    check_erase("\xf0\x9f\xac\x80", 1); /* U+1FB00 */
+    check_erase("\xf0\xa0\x80\x80", 2); /* U+20000 */
+}
+
 int main(void) {
+    erase_widths();
     input_boundaries();
     binary_handoff();
     TerminalEncoding encoding;
