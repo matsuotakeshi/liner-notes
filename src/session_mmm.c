@@ -1639,10 +1639,12 @@ static void transfer_finish(Session *s, int ok, unsigned id, uint64_t size, int 
     if (!session_display_emit_transfer(s, screen,
                                        &(DisplayTransferView){.number = id, .bytes = size}))
         session_display_unavailable(s);
-    if (net_cock_active(s))
-        net_cock_transfer_finished(s, ok);
-    else if (wwiv_active(s))
-        wwiv_transfer_finished(s, ok);
+    MmmUi *m = mmm_state(s);
+    int close = m->close_after_batch;
+    m->close_after_batch = 0;
+    if (close && batch_download_complete(&m->files, ok)) {
+        session_core_close(&s->core);
+    }
     mmm_prompt(s);
 }
 static void transfer_receipt(Session *s, uint32_t file) {

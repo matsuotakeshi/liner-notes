@@ -226,7 +226,7 @@ static void home(Session *s) {
     u->common.screen = MAIN_SCREEN;
     u->menu = NC_MAIN_MENU;
     u->input = NC_IDLE;
-    u->scanning = u->continuous = u->in_batch = u->close_after_batch = 0;
+    u->scanning = u->continuous = u->in_batch = u->common.close_after_batch = 0;
     net_cock_menu(s, 0);
 }
 
@@ -700,9 +700,7 @@ static void batch_line(Session *s, NetInput c) {
     else if (same(c.word, "D") && mmm_number(c.argument, &id))
         batch_remove(selection, id);
     else if (same(c.word, "Y") || same(c.word, "O")) {
-        char empty[] = "";
-        mmm_ui_filer_command(s, "batch", empty);
-        u->close_after_batch = same(c.word, "O") && s->connection.zmodem_start;
+        mmm_ui_batch_choice(s, same(c.word, "O"));
     } else if (!*c.word || same(c.word, "L") || !strcmp(c.word, "?")) {
         DisplayMenuView view = {.row_count = selection->count};
         session_display_menu_or_notice(s, DISPLAY_BATCH_STATUS, &view);
@@ -715,15 +713,6 @@ static void batch_line(Session *s, NetInput c) {
         net_cock_menu(s, 1);
     } else
         invalid(s);
-}
-
-void net_cock_transfer_finished(Session *s, int ok) {
-    NetCockUi *u = nc(s);
-    int close = u->close_after_batch;
-    u->close_after_batch = 0;
-    if (close && batch_download_complete(&u->common.files, ok)) {
-        session_core_close(&s->core);
-    }
 }
 
 static void vault_line(Session *s, NetInput c) {
@@ -1578,7 +1567,7 @@ static void failed_job(NetCockUi *u, MmmJob job) {
         u->restore_mode = 0;
         break;
     case JOB_TRANSFER:
-        u->close_after_batch = 0;
+        u->common.close_after_batch = 0;
         break;
     default:
         break;

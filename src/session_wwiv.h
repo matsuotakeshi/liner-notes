@@ -36,7 +36,7 @@ typedef struct {
     char author[33], filter[81];
     uint32_t scan_boards[MMM_SCAN_MAX];
     unsigned scan_count, scan_index;
-    int pds_batch, disconnect_after, file_upload, file_next_is_dirs;
+    int pds_batch, file_upload, file_next_is_dirs;
     uint32_t dir_base, dir_selected, dir_next, file_next;
     unsigned dir_count;
     uint32_t file_delete;
@@ -75,7 +75,6 @@ void wwiv_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void wwiv_board(Session *);
 void wwiv_refresh(Session *);
 int wwiv_keep_board(const Session *);
-void wwiv_transfer_finished(Session *, int ok);
 void wwiv_pds_line(Session *, WwivCommand);
 void wwiv_pds_menu(Session *);
 void wwiv_pds_result(Session *, MmmJob, const OperationResult *, SessionResultView);

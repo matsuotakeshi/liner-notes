@@ -30,7 +30,7 @@ typedef struct {
     uint32_t scan_boards[MMM_SCAN_MAX], scan_cursor;
     unsigned scan_count, scan_index;
     uint64_t since, until;
-    int mode, write_board, scanning, continuous, close_after_batch, in_batch, restore_mode;
+    int mode, write_board, scanning, continuous, in_batch, restore_mode;
     int back_action, direction;
     uint32_t transfer_file, pending_history, topic_next, subscription_board;
     ConferenceAction topic_mode;
@@ -57,5 +57,4 @@ void net_cock_login(Session *, const OperationResult *);
 void net_cock_tick(Session *);
 int net_cock_keys(const Session *);
 void net_cock_key(Session *, unsigned char);
-void net_cock_transfer_finished(Session *, int);
 #endif

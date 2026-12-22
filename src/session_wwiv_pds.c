@@ -165,18 +165,9 @@ static void batch_command(Session *s, WwivCommand c) {
         return;
     } else if ((wwiv_key(c, "Y") || wwiv_key(c, "O")) && !*c.argument &&
                session_helper_transfer_available(s)) {
-        mmm_ui_filer_command(s, "batch", c.argument);
-        u->disconnect_after = wwiv_key(c, "O") && s->connection.zmodem_start;
+        mmm_ui_batch_choice(s, wwiv_key(c, "O"));
     } else
         mmm_bad_service_command(s);
-}
-
-void wwiv_transfer_finished(Session *s, int ok) {
-    WwivUi *u = wwiv_state(s);
-    if (u->disconnect_after && batch_download_complete(&u->common.files, ok)) {
-        session_core_close(&s->core);
-    }
-    u->disconnect_after = 0;
 }
 
 int wwiv_pds_question(Session *s, WwivCommand c, char *raw) {

@@ -1000,7 +1000,7 @@ static void failed_job(Session *s, MmmJob job) {
     WwivUi *u = wwiv_state(s);
     switch (job) {
     case JOB_TRANSFER:
-        u->disconnect_after = 0;
+        u->common.close_after_batch = 0;
         break;
     case JOB_BOARD:
         u->all_pending = 0;

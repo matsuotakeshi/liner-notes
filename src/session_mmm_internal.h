@@ -213,6 +213,7 @@ typedef struct {
     char requested_path[MMM_FILE_PATH_MAX + 1];
     char file_filter[MMM_FILE_FILTER_MAX + 1];
     BatchSelection files;
+    int close_after_batch;
     int pager, editor;
     unsigned ui_aux;
     uint64_t login_at, new_since, new_until;
@@ -379,6 +380,8 @@ void mmm_ui_open_setup(Session *);
 void mmm_ui_subboards(Session *, uint32_t);
 int mmm_ui_mail_command(Session *, const char *, char *);
 int mmm_ui_filer_command(Session *s, const char *name, char *arg);
+/** Start a batch from a parsed Y/O choice. Only a started transfer can request logout. */
+void mmm_ui_batch_choice(Session *s, int close_after);
 int mmm_ui_term_command(Session *, char *, char *);
 int mmm_ui_manage_command(Session *, const char *, char *);
 /* Select a known protocol index from a shortcut, or parse a full command name. */

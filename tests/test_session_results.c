@@ -540,7 +540,9 @@ static void wani_route_test(Session *s) {
     free(s->ui_binding.state);
 }
 
-static void batch_disconnect_test(Session *s, BatchSelection *files, int *requested) {
+static void batch_disconnect_test(Session *s) {
+    MmmUi *m = mmm_state(s);
+    BatchSelection *files = &m->files;
     ResultTrace trace = {0};
     s->connection.io.context = &trace;
     s->connection.io.write = write_text;
@@ -562,12 +564,12 @@ static void batch_disconnect_test(Session *s, BatchSelection *files, int *reques
         if (flags & 2) {
             session_transfer_receipt(s, 31);
         }
-        *requested = (flags & 4) != 0;
+        m->close_after_batch = (flags & 4) != 0;
         s->core.closing = 0;
         session_zmodem_finish(s, (flags & 8) != 0, 99, 123, 0);
         assert(!s->connection.zmodem && !s->connection.zmodem_start);
         assert(s->core.closing == (flags == 15));
-        assert(!*requested);
+        assert(!m->close_after_batch);
         assert(files->count == 2 && files->done[0] == ((flags & 2) != 0));
         assert(files->done[1] == (flags & 1));
         s->core.closing = 0;
@@ -590,7 +592,7 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     NetCockUi *u = s->ui_binding.state;
-    batch_disconnect_test(s, &u->common.files, &u->close_after_batch);
+    batch_disconnect_test(s);
     net_cock_line(s, (char[]){"4"});
     assert(u->menu == NC_CHAT_MENU);
     net_cock_line(s, (char[]){"0"});
@@ -620,15 +622,15 @@ static void net_cock_input_test(Session *s, OperationResult *r) {
     net_cock_line(s, (char[]){"Q"});
     assert(u->input == NC_IDLE && u->common.screen == OPEN_SCREEN && u->selected == 9);
 
-    u->continuous = u->scanning = u->restore_mode = u->close_after_batch = 1;
+    u->continuous = u->scanning = u->restore_mode = u->common.close_after_batch = 1;
     u->back_action = 1;
     u->pending_history = 9;
     SessionResultView failed = {.status = SESSION_RESULT_FAILED};
     net_cock_result(s, JOB_NET_HEADER, r, failed);
     assert(!u->continuous && !u->scanning && !u->restore_mode && !u->back_action);
-    assert(u->close_after_batch && !u->history_count && u->selected == 9);
+    assert(u->common.close_after_batch && !u->history_count && u->selected == 9);
     net_cock_result(s, JOB_TRANSFER, r, failed);
-    assert(!u->close_after_batch);
+    assert(!u->common.close_after_batch);
     free(s->ui_binding.state);
 }
 
@@ -837,7 +839,7 @@ static void wwiv_input_test(Session *s, OperationResult *r) {
     assert(s->ui_binding.state);
     s->core.user = 3;
     WwivUi *u = s->ui_binding.state;
-    batch_disconnect_test(s, &u->common.files, &u->disconnect_after);
+    batch_disconnect_test(s);
     u->quiet = 1;
     wwiv_line(s, (char[]){"S"});
     assert(u->question == WWIV_SEARCH && u->common.screen == INDEX_SCREEN);
@@ -862,10 +864,10 @@ static void wwiv_input_test(Session *s, OperationResult *r) {
 
     u->scan = WWIV_SCAN_BOARD;
     u->common.screen = NEW_SCREEN;
-    u->scan_selected = u->disconnect_after = u->all_pending = 1;
+    u->scan_selected = u->common.close_after_batch = u->all_pending = 1;
     SessionResultView failed = {.status = SESSION_RESULT_FAILED};
     wwiv_result(s, JOB_TRANSFER, r, failed);
-    assert(!u->disconnect_after && u->all_pending && u->scan == WWIV_SCAN_BOARD);
+    assert(!u->common.close_after_batch && u->all_pending && u->scan == WWIV_SCAN_BOARD);
     wwiv_result(s, JOB_BOARD, r, failed);
     assert(!u->all_pending && u->scan_selected && u->scan == WWIV_SCAN_BOARD);
     wwiv_result(s, JOB_WWIV_SETTING, r, failed);

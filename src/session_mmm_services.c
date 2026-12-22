@@ -303,6 +303,12 @@ static void filer_send_batch(Session *s) {
     mmm_ui_transfer(s, VAULT_SEND_BATCH, 0, text);
 }
 
+void mmm_ui_batch_choice(Session *s, int close_after) {
+    MmmUi *m = mmm_state(s);
+    filer_send_batch(s);
+    m->close_after_batch = close_after && s->connection.zmodem_start;
+}
+
 int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     int single_file = transfer_single_file_only(s->connection.transfer_protocol);
