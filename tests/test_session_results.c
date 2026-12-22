@@ -1094,6 +1094,29 @@ static void erika_input_test(Session *s) {
     free(s->ui_binding.state);
 }
 
+/* The editor accepts a valid text block only after a text transfer. */
+static void personal_editor_import(Session *s, const SessionUiAdapter *ui) {
+    MmmUi *m = mmm_state(s);
+    size_t size = 0;
+    m->input = INPUT_EDITOR;
+    strcpy(m->body, "draft\r\n");
+    s->connection.zmodem_receive = ZHOST_RECEIVE_BINARY;
+    assert(ui->personal_receive(s, "more\r\n", 6));
+    mmm_editor_line(s, (char[]){"g"});
+    assert(!strcmp(m->body, "draft\r\n") && !m->undo);
+    assert(ui->personal_source(s, &size) == m->pfile && size == 6);
+    s->connection.zmodem_receive = ZHOST_RECEIVE_PERSONAL;
+    assert(ui->personal_receive(s, "more\n", 5));
+    mmm_editor_line(s, (char[]){"g"});
+    assert(!strcmp(m->body, "draft\r\n") && !m->undo);
+    assert(ui->personal_receive(s, "more\r\n", 6));
+    mmm_editor_line(s, (char[]){"g"});
+    assert(!strcmp(m->body, "draft\r\nmore\r\n") && m->undo);
+    assert(!strcmp(m->undo_body, "draft\r\n") && !strcmp(m->pfile, "more\r\n"));
+    mmm_editor_line(s, (char[]){"q"});
+    assert(m->input == INPUT_NONE && !m->undo && !*m->body);
+}
+
 static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
     memset(s, 0, sizeof(*s));
     s->ui_binding.active = ui;
@@ -1140,6 +1163,7 @@ static void personal_file_test(Session *s, const SessionUiAdapter *ui) {
         assert(ui->personal_source(s, &size) == m->pfile && !size);
         ui->line(s, (char[]){"pfile -d confirm"}, 16);
         assert(!ui->personal_source(s, &size));
+        personal_editor_import(s, ui);
     }
     free(s->ui_binding.state);
 }
