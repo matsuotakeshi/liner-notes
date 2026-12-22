@@ -206,9 +206,20 @@ static int valid_draft(uint32_t board, uint32_t parent, const unsigned char *tit
     return !body_len || (body_len >= 2 && body[body_len - 2] == '\r' && body[body_len - 1] == '\n');
 }
 
-/** Compact rows include a 112-byte header and a 4-byte checksum, with a 128-byte minimum. */
-static size_t compact_draft_size(size_t body_len) {
-    return body_len < 12 ? 128 : 116 + body_len;
+enum {
+    DRAFT_FIXED_LIMIT = 1024,
+    DRAFT_FIXED_SIZE = 1152,
+    DRAFT_TITLE_OFFSET = 32,
+    DRAFT_BODY_OFFSET = 112
+};
+
+/** The checksum follows the payload, with zero padding up to the minimum record size. */
+static size_t draft_row_size(unsigned char tag, size_t body_len) {
+    if (tag == 'D') {
+        return DRAFT_FIXED_SIZE;
+    }
+    size_t size = DRAFT_BODY_OFFSET + body_len + 4;
+    return size < 128 ? 128 : size;
 }
 
 /** The first 128 bytes are already in row. Bound the continuation before reading it.
@@ -216,10 +227,10 @@ static size_t compact_draft_size(size_t body_len) {
  */
 static int replay_draft(unsigned char *row) {
     uint32_t length = record_get32(row + 24);
-    if (length > (row[0] == 'D' ? 1024u : CONTENT_BODY)) {
+    if (length > (row[0] == 'D' ? DRAFT_FIXED_LIMIT : CONTENT_BODY)) {
         return 0;
     }
-    size_t size = row[0] == 'D' ? 1152 : compact_draft_size(length);
+    size_t size = draft_row_size(row[0], length);
     size_t have = 128;
     while (have < size) {
         int received = (int)READ(fd, row + have, (unsigned)(size - have));
@@ -237,14 +248,14 @@ static int replay_draft(unsigned char *row) {
     uint32_t revision = record_get32(row + 16);
     uint32_t title_len = record_get32(row + 20);
     if (draft->revision == UINT32_MAX || revision != draft->revision + 1 || title_len > 80 ||
-        length > CONTENT_BODY || !zero_range(row, 28, 32) ||
-        !zero_range(row, 32 + title_len, 112) || !zero_range(row, 112 + length, size - 4)) {
+        length > CONTENT_BODY || !zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
+        !zero_range(row, DRAFT_TITLE_OFFSET + title_len, DRAFT_BODY_OFFSET) || !zero_range(row, DRAFT_BODY_OFFSET + length, size - 4)) {
         return 0;
     }
     uint32_t board = record_get32(row + 8);
     uint32_t parent = record_get32(row + 12);
     if (row[1]) {
-        if (!valid_draft(board, parent, row + 32, title_len, row + 112, length)) {
+        if (!valid_draft(board, parent, row + DRAFT_TITLE_OFFSET, title_len, row + DRAFT_BODY_OFFSET, length)) {
             return 0;
         }
     } else if (board || parent || title_len || length) {
@@ -254,9 +265,9 @@ static int replay_draft(unsigned char *row) {
     draft->revision = revision;
     draft->board = board;
     draft->parent = parent;
-    memcpy(draft->title, row + 32, title_len);
+    memcpy(draft->title, row + DRAFT_TITLE_OFFSET, title_len);
     draft->length = length;
-    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + 112;
+    draft->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - size + DRAFT_BODY_OFFSET;
     return 1;
 }
 
@@ -927,6 +938,27 @@ int members_draft(uint32_t user, MemberDraft *draft) {
     strcpy(draft->title, d->title);
     return draft->board != 0;
 }
+/* A NULL draft records removal. The destination writer seals the row. */
+static size_t draft_event(unsigned char *row, unsigned char tag, uint32_t id, uint32_t revision,
+                          const MemberDraft *draft, size_t body_len) {
+    size_t size = draft_row_size(tag, body_len);
+    memset(row, 0, size);
+    row[0] = tag;
+    record_put32(row + 4, id);
+    record_put32(row + 16, revision);
+    if (draft) {
+        size_t title_len = strlen(draft->title);
+        row[1] = 1;
+        record_put32(row + 8, draft->board);
+        record_put32(row + 12, draft->parent);
+        record_put32(row + 20, (uint32_t)title_len);
+        record_put32(row + 24, (uint32_t)body_len);
+        memcpy(row + DRAFT_TITLE_OFFSET, draft->title, title_len);
+        memcpy(row + DRAFT_BODY_OFFSET, draft->body, body_len);
+    }
+    return size;
+}
+
 int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expected, int remove,
                         uint32_t *revision) {
     if (fd < 0 || broken || !members_name(user))
@@ -944,20 +976,9 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
                                 tl, (const unsigned char *)draft->body, bl)) {
         return -1;
     }
-    unsigned char row[CONTENT_BODY + 128] = {0};
-    size_t row_size = bl > 1024 ? compact_draft_size(bl) : 1152;
-    row[0] = bl > 1024 ? 'd' : 'D';
-    row[1] = (unsigned char)!remove;
-    record_put32(row + 4, user);
-    record_put32(row + 16, current->revision + 1);
-    record_put32(row + 20, (uint32_t)tl);
-    record_put32(row + 24, (uint32_t)bl);
-    if (!remove) {
-        record_put32(row + 8, draft->board);
-        record_put32(row + 12, draft->parent);
-        memcpy(row + 32, draft->title, tl);
-        memcpy(row + 112, draft->body, bl);
-    }
+    unsigned char row[CONTENT_BODY + 128];
+    unsigned char tag = bl > DRAFT_FIXED_LIMIT ? 'd' : 'D';
+    size_t row_size = draft_event(row, tag, user, current->revision + 1, remove ? NULL : draft, bl);
     if (!append_size(row, row_size)) {
         OPENSSL_cleanse(row, sizeof(row));
         return -1;
@@ -969,7 +990,7 @@ int members_store_draft(uint32_t user, const MemberDraft *draft, uint32_t expect
         current->parent = draft->parent;
         strcpy(current->title, draft->title);
         current->length = (uint32_t)bl;
-        current->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - row_size + 112;
+        current->offset = (uint64_t)SEEK(fd, 0, SEEK_CUR) - row_size + DRAFT_BODY_OFFSET;
     }
     current->revision = *revision;
     OPENSSL_cleanse(row, sizeof(row));
@@ -1315,20 +1336,8 @@ static int snapshot_draft(int out, unsigned char *row, uint32_t id) {
     MemberDraft draft;
     int ok = members_draft(id, &draft);
     if (ok) {
-        size_t tl = strlen(draft.title);
-        size_t bl = strlen(draft.body);
-        size_t size = compact_draft_size(bl);
-        memset(row, 0, size);
-        row[0] = 'd';
-        row[1] = 1;
-        record_put32(row + 4, id);
-        record_put32(row + 8, draft.board);
-        record_put32(row + 12, draft.parent);
-        record_put32(row + 16, 1);
-        record_put32(row + 20, (uint32_t)tl);
-        record_put32(row + 24, (uint32_t)bl);
-        memcpy(row + 32, draft.title, tl);
-        memcpy(row + 112, draft.body, bl);
+        /* Snapshots always restart at revision one, even for short drafts. */
+        size_t size = draft_event(row, 'd', id, 1, &draft, strlen(draft.body));
         ok = snapshot_row(out, row, size);
     }
     OPENSSL_cleanse(&draft, sizeof(draft));
