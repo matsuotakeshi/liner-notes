@@ -679,7 +679,25 @@ static void mail_preference_events(Session *s) {
     assert(!s->core.mail_notify_deny && s->core.mail_notify_revision == 18);
 }
 
+static void chat_removal_targets(void) {
+    static Session s;
+    State ui = {0};
+    s.ui_binding.active = &adapter;
+    s.ui_binding.state = &ui;
+    s.core.user = 12;
+    for (unsigned mask = 0; mask < 16; ++mask) {
+        s.core.active = !!(mask & 1);
+        s.core.closing = !!(mask & 2);
+        ui.view.chatting = !!(mask & 4);
+        ui.view.chat_pending = !!(mask & 8);
+        assert(session_chat_kick_target(&s, 12) == ((mask & 3) == 1 && (mask & 12) != 0));
+        assert(!session_chat_kick_target(&s, 13));
+        assert(!session_chat_kick_target(&s, 0));
+    }
+}
+
 int main(int argc, char **argv) {
+    chat_removal_targets();
     assert(argc > 0);
     session_display_configure_stock(argv[0], 0);
     Session s;
