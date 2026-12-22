@@ -9,6 +9,7 @@
 #include "date_display.h"
 #include "transfer_line.h"
 #include "vault_reply.h"
+#include "reply_text.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -67,6 +68,24 @@ static void vault_error(BoardResult *response, VaultResult result) {
              vault_error_line(result, VAULT_REPLY_COMMAND));
 }
 
+/** Command failures have a different wire contract from binary transfers. */
+static int command_ok(BoardResult *response, VaultResult result) {
+    if (result != VAULT_OK) {
+        vault_error(response, result);
+        return 0;
+    }
+    return 1;
+}
+
+static ReplyText command_text(BoardResult *response) {
+    return (ReplyText){.text = response->text, .capacity = sizeof(response->text)};
+}
+
+/** Do not publish a typed page or a cursor for an incomplete legacy reply. */
+static int complete_reply(BoardResult *response, const ReplyText *out) {
+    return command_ok(response, out->failed ? VAULT_STORAGE : VAULT_OK);
+}
+
 static const char *board_path(const char *name) {
     return !strcmp(name, "-") ? "" : name;
 }
@@ -115,8 +134,7 @@ static void change_file(const VaultCommand *cmd, BoardResult *response) {
             change.ascii = ascii_option(cmd->argument);
         }
         VaultResult result = vault_manage_file(store, cmd->principal, cmd->id, &change);
-        if (result != VAULT_OK) {
-            vault_error(response, result);
+        if (!command_ok(response, result)) {
             return;
         }
         response->feedback.changed_file_action = cmd->operation;
@@ -132,8 +150,7 @@ static void copy_file(const VaultCommand *cmd, BoardResult *response) {
     VaultEntry copy;
     VaultResult result =
         vault_manage_copy(store, cmd->principal, cmd->id, board_path(cmd->argument), &copy);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
     response->feedback.file_copied = 1;
@@ -159,8 +176,7 @@ static VaultResult set_policy(const VaultCommand *cmd) {
 }
 
 static void board_result(BoardResult *response, VaultResult result) {
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
     response->feedback.file_board_updated = 1;
@@ -172,8 +188,7 @@ static void unlock_board(const Principal *principal, const char *path, const cha
                          BoardResult *response) {
     VaultBoardGrant grant;
     VaultResult result = vault_manage_unlock(store, principal, path, value, &grant);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
     response->feedback.file_unlocked = 1;
@@ -229,36 +244,40 @@ static void inspect_board(const VaultCommand *cmd, BoardResult *response) {
     VaultBoard board;
     VaultResult result =
         vault_manage_inspect(store, cmd->principal, board_path(cmd->argument), edit, &board);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
+    ReplyText out = command_text(response);
     if (edit) {
+        reply_append(&out, "FILEBOARD EDIT %s\r\n%s", cmd->argument, board.info);
+        if (!complete_reply(response, &out)) {
+            return;
+        }
         response->feedback.file_guide = 1;
         snprintf(response->draft_title, sizeof(response->draft_title), "%s", cmd->argument);
         snprintf(response->draft_body, sizeof(response->draft_body), "%s", board.info);
-        snprintf(out, size, "FILEBOARD EDIT %s\r\n%s", cmd->argument, board.info);
         return;
     }
     int extended = *board.display || *board.info || *board.sigop || board.menu || board.order ||
                    board.keep || board.locked;
+    reply_append(&out, "FILEBOARDSETTING %s|%s|%s\r\n",
+                 *board.name ? board.name : "-", board.read, board.upload);
+    if (extended) {
+        reply_append(&out,
+                 "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
+                 board.display, *board.sigop ? board.sigop : "-", board.info,
+                 board.menu ? "MENU" : "BOARD", board.order, board.keep,
+                 board.locked ? "ON" : "OFF");
+    }
+    if (!complete_reply(response, &out)) {
+        return;
+    }
     response->feedback.file_board_info = 1;
     response->feedback.file_menu = board.menu;
     if (response->structured) {
         response->page.kind = OPERATION_PAGE_FILE_BOARD_INFO;
         response->page.data.file_board_info.board = board;
         response->page.data.file_board_info.extended = extended;
-    }
-    size_t used = (size_t)snprintf(out, size, "FILEBOARDSETTING %s|%s|%s\r\n",
-                                   *board.name ? board.name : "-", board.read, board.upload);
-    if (extended) {
-        snprintf(out + used, size - used,
-                 "DISPLAY %s\r\nSIGOP %s\r\n%sOPTIONS %s %u %u PASSWORD %s\r\nEND FILEBOARD\r\n",
-                 board.display, *board.sigop ? board.sigop : "-", board.info,
-                 board.menu ? "MENU" : "BOARD", board.order, board.keep,
-                 board.locked ? "ON" : "OFF");
     }
 }
 
@@ -293,21 +312,22 @@ static void match_files(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryMatch match;
     VaultResult result =
         vault_query_match(store, cmd->principal, parsed.value, parsed.scope, &match);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
+        return;
+    }
+    ReplyText out = command_text(response);
+    reply_append(&out, "BATCHMATCH");
+    for (size_t i = 0; i < match.count; i++) {
+        reply_append(&out, " %u", match.ids[i]);
+    }
+    reply_append(&out, "\r\n");
+    if (!complete_reply(response, &out)) {
         return;
     }
     BoardFeedback *feedback = &response->feedback;
     feedback->batch_match = 1;
     feedback->count = (unsigned)match.count;
     memcpy(feedback->ids, match.ids, match.count * sizeof(*match.ids));
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    size_t used = (size_t)snprintf(out, size, "BATCHMATCH");
-    for (size_t i = 0; i < match.count; i++) {
-        used += (size_t)snprintf(out + used, size - used, " %u", match.ids[i]);
-    }
-    snprintf(out + used, size - used, "\r\n");
 }
 
 static void set_news_window(VaultQuery *query, const char *value) {
@@ -325,19 +345,21 @@ static void set_news_window(VaultQuery *query, const char *value) {
     }
 }
 
-static void finish_listing(BoardResult *response, size_t used, uint32_t next) {
+static int finish_listing(BoardResult *response, ReplyText *out, uint32_t next) {
+    reply_append(out, "END NEXT %u\r\n", next);
+    if (!complete_reply(response, out)) {
+        return 0;
+    }
     response->feedback.page_found = 1;
     response->feedback.page_next = next;
-    snprintf(response->text + used, sizeof(response->text) - used, "END NEXT %u\r\n", next);
+    return 1;
 }
 
 static void render_files(BoardResult *response, VaultQueryFiles *page, VaultListingKind kind,
                          const char *label) {
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    size_t pos;
+    ReplyText out = command_text(response);
     if (kind == VAULT_LIST_ALL) {
-        pos = (size_t)snprintf(out, size, "FILES\r\n");
+        reply_append(&out, "FILES\r\n");
     } else {
         const char *header = "FILESIN";
         if (kind == VAULT_LIST_NEWS) {
@@ -345,23 +367,25 @@ static void render_files(BoardResult *response, VaultQueryFiles *page, VaultList
         } else if (kind == VAULT_LIST_SEARCH) {
             header = "FILESEARCH";
         }
-        pos = (size_t)snprintf(out, size, "%s %s\r\n", header, label);
+        reply_append(&out, "%s %s\r\n", header, label);
     }
     for (size_t i = 0; i < page->count; i++) {
-        pos += (size_t)snprintf(out + pos, size - pos, "FILEITEM %u %u %s\r\n", page->rows[i].id,
+        reply_append(&out, "FILEITEM %u %u %s\r\n", page->rows[i].id,
                                 page->rows[i].size, page->rows[i].name);
         page->downloads[i] = downloads_count(page->rows[i].id);
-        pos += (size_t)snprintf(out + pos, size - pos, "FILEDETAIL %u %s %llu %s\r\n",
+        reply_append(&out, "FILEDETAIL %u %s %llu %s\r\n",
                                 page->rows[i].id, page->rows[i].ascii ? "ASCII" : "BINARY",
                                 (unsigned long long)page->downloads[i], page->rows[i].description);
     }
 
+    if (!finish_listing(response, &out, page->next)) {
+        return;
+    }
     OPERATION_PAGE(response, FILES, files, *page);
     if (response->structured) {
         response->page.vault.kind = kind;
         snprintf(response->page.vault.argument, sizeof(response->page.vault.argument), "%s", label);
     }
-    finish_listing(response, pos, page->next);
 }
 
 static void list_files(const VaultCommand *cmd, BoardResult *response) {
@@ -397,8 +421,7 @@ static void list_files(const VaultCommand *cmd, BoardResult *response) {
     }
     VaultQueryFiles page;
     VaultResult result = vault_query_files(store, cmd->principal, &query, &page);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
     render_files(response, &page, kind, label);
@@ -408,12 +431,19 @@ static void list_children(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryChildren page;
     VaultResult result =
         vault_query_children(store, cmd->principal, board_path(cmd->argument), cmd->id, &page);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILECHILDREN %s\r\n", cmd->argument);
+    for (size_t i = 0; i < page.count; i++) {
+        reply_append(&out, "CHILD %u %s|%s\r\n", (unsigned)i + 1,
+                     page.rows[i].name, page.rows[i].display);
+    }
+    reply_append(&out, "END CHILDREN NEXT %u\r\n", page.next);
+    if (!complete_reply(response, &out)) {
+        return;
+    }
     OPERATION_PAGE(response, FILE_CHILDREN, file_children, page);
     if (response->structured) {
         snprintf(response->page.vault.argument, sizeof(response->page.vault.argument), "%s",
@@ -426,95 +456,84 @@ static void list_children(const VaultCommand *cmd, BoardResult *response) {
         snprintf(response->feedback.children[i], sizeof(response->feedback.children[i]), "%s",
                  page.rows[i].name);
     }
-    size_t used = (size_t)snprintf(out, size, "FILECHILDREN %s\r\n", cmd->argument);
-    for (size_t i = 0; i < page.count; i++) {
-        used += (size_t)snprintf(out + used, size - used, "CHILD %u %s|%s\r\n", (unsigned)i + 1,
-                                 page.rows[i].name, page.rows[i].display);
-    }
-    snprintf(out + used, size - used, "END CHILDREN NEXT %u\r\n", page.next);
 }
 
 static void file_detail(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryDetail detail;
     VaultResult result = vault_query_detail(store, cmd->principal, cmd->id, &detail);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    OPERATION_PAGE(response, FILE_DETAIL, file_detail, detail);
-    response->feedback.file_detail = 1;
+    ReplyText out = command_text(response);
     char hash[65];
     const VaultEntry *entry = &detail.entry;
     vault_hex(entry->sha256, hash);
-    snprintf(
-        out, size,
+    reply_append(&out,
         "FILE %u %u %s\r\nNAME %s\r\nDESCRIPTION %s\r\nPUBLISHER %s\r\nCATEGORY %s\r\nASCII %s\r\nPROTOCOL %s\r\nEND FILE\r\n",
         entry->id, entry->size, hash, entry->name, entry->description, entry->publisher,
         *entry->category ? entry->category : "-", entry->ascii ? "ON" : "OFF", detail.protocol);
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    OPERATION_PAGE(response, FILE_DETAIL, file_detail, detail);
+    response->feedback.file_detail = 1;
 }
 
 static void list_boards(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryBoards page;
     VaultResult result = vault_query_boards(store, cmd->principal, cmd->id, &page);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    OPERATION_PAGE(response, FILE_BOARDS, file_boards, page);
-    size_t pos = (size_t)snprintf(out, size, "FILEBOARDS\r\n");
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILEBOARDS\r\n");
     for (size_t i = 0; i < page.count; i++) {
-        pos +=
-            (size_t)snprintf(out + pos, size - pos, "VBOARD %d %s%s%s\r\n", page.rows[i].can_upload,
+        reply_append(&out, "VBOARD %d %s%s%s\r\n", page.rows[i].can_upload,
                              *page.rows[i].name ? page.rows[i].name : "-",
                              *page.rows[i].display ? " | " : "", page.rows[i].display);
     }
-    finish_listing(response, pos, page.next);
+    if (finish_listing(response, &out, page.next)) {
+        OPERATION_PAGE(response, FILE_BOARDS, file_boards, page);
+    }
 }
 
 static void list_categories(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryCategories page;
     VaultResult result = vault_query_categories(store, cmd->principal, cmd->id, &page);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    OPERATION_PAGE(response, FILE_CATEGORIES, file_categories, page);
-    size_t pos = (size_t)snprintf(out, size, "FILECATEGORIES\r\n");
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILECATEGORIES\r\n");
     for (size_t i = 0; i < page.count; i++) {
-        pos += (size_t)snprintf(out + pos, size - pos, "VCATEGORY %u %s\r\n", page.rows[i].count,
+        reply_append(&out, "VCATEGORY %u %s\r\n", page.rows[i].count,
                                 *page.rows[i].name ? page.rows[i].name : "-");
     }
-    finish_listing(response, pos, page.next);
+    if (finish_listing(response, &out, page.next)) {
+        OPERATION_PAGE(response, FILE_CATEGORIES, file_categories, page);
+    }
 }
 
 static void list_audit(const VaultCommand *cmd, BoardResult *response) {
     VaultQueryAudit page;
     VaultResult result = vault_query_audit(store, cmd->principal, cmd->id, &page);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    OPERATION_PAGE(response, FILE_AUDIT, file_audit, page);
-    size_t pos = (size_t)snprintf(out, size, "FILEAUDIT\r\n");
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILEAUDIT\r\n");
     for (size_t i = 0; i < page.count; i++) {
         char stamp[40];
         const char *date =
             date_display_local(page.rows[i].at, stamp, sizeof(stamp)) ? stamp : "unknown";
-        pos += (size_t)snprintf(
-            out + pos, size - pos, "VEVENT %u %u %s %c\t%s\t%s\t%s\r\n", page.rows[i].sequence,
+        reply_append(&out, "VEVENT %u %u %s %c\t%s\t%s\t%s\r\n", page.rows[i].sequence,
             page.rows[i].file, date, page.rows[i].action, page.rows[i].actor,
             page.rows[i].action != 'E' && *page.rows[i].before ? page.rows[i].before : "-",
             page.rows[i].action != 'E' && *page.rows[i].after ? page.rows[i].after : "-");
     }
-    finish_listing(response, pos, page.next);
+    if (finish_listing(response, &out, page.next)) {
+        OPERATION_PAGE(response, FILE_AUDIT, file_audit, page);
+    }
 }
 
 /** Structured callers receive typed pages and no report text on success. */
@@ -605,11 +624,11 @@ static int displayable(unsigned point, unsigned length) {
 
 /** Return consumed source bytes, not output bytes. Leave a split character
  * for the next read unless this is the final chunk. */
-static size_t append_text(char *out, size_t *used, const unsigned char *data, size_t count,
+static size_t append_text(ReplyText *out, const unsigned char *data, size_t count,
                           int more) {
     size_t consumed = 0;
     enum { TEXT_TRAILER_RESERVE = 100 };
-    while (consumed < count && *used + TEXT_TRAILER_RESERVE < BOARD_REPLY) {
+    while (consumed < count && out->used + TEXT_TRAILER_RESERVE < out->capacity) {
         unsigned length = sequence_length(data[consumed]);
         if (length > 1 && consumed + length > count && more) {
             break;
@@ -617,15 +636,15 @@ static size_t append_text(char *out, size_t *used, const unsigned char *data, si
         unsigned point;
         if (!length || consumed + length > count ||
             !decode_sequence(data + consumed, length, &point)) {
-            out[(*used)++] = '?';
+            out->text[out->used++] = '?';
             consumed++;
             continue;
         }
         if (displayable(point, length)) {
-            memcpy(out + *used, data + consumed, length);
-            *used += length;
+            memcpy(out->text + out->used, data + consumed, length);
+            out->used += length;
         } else {
-            out[(*used)++] = '?';
+            out->text[out->used++] = '?';
         }
         consumed += length;
     }
@@ -637,45 +656,49 @@ static void file_text(const VaultCommand *cmd, BoardResult *response) {
     unsigned long offset = strtoul(cmd->argument, &end, 10);
     VaultEntry entry;
     VaultResult result = vault_info(store, cmd->principal, cmd->id, &entry);
-    if (result != VAULT_OK) {
-        vault_error(response, result);
+    if (!command_ok(response, result)) {
         return;
     }
     if (*end || offset > entry.size || !entry.ascii) {
         vault_error(response, VAULT_INVALID);
         return;
     }
-    char *out = response->text;
-    size_t size = sizeof(response->text);
-    size_t used = (size_t)snprintf(out, size, "FILETEXT %u %lu\r\n", cmd->id, offset);
-    size_t body_start = used;
+    ReplyText out = command_text(response);
+    reply_append(&out, "FILETEXT %u %lu\r\n", cmd->id, offset);
+    if (!complete_reply(response, &out)) {
+        return;
+    }
+    size_t body_start = out.used;
     uint32_t start_offset = (uint32_t)offset;
     for (unsigned i = 0; offset < entry.size && i < OPERATION_FILE_TEXT_BYTES / VAULT_CHUNK; i++) {
         unsigned char data[VAULT_CHUNK];
         size_t count;
         result = vault_read(store, cmd->principal, cmd->id, (uint32_t)offset, data, &count);
-        if (result != VAULT_OK) {
-            vault_error(response, result);
+        if (!command_ok(response, result)) {
             return;
         }
         if (!count) {
             break;
         }
-        offset += (unsigned long)append_text(out, &used, data, count, offset + count < entry.size);
+        offset += (unsigned long)append_text(&out, data, count, offset + count < entry.size);
+    }
+    size_t body_size = out.used - body_start;
+    uint32_t next = offset < entry.size ? (uint32_t)offset : 0;
+    reply_append(&out, "\r\nEND TEXT NEXT %lu\r\n", (unsigned long)next);
+    if (!complete_reply(response, &out)) {
+        return;
     }
     response->feedback.page_found = 1;
-    response->feedback.page_next = offset < entry.size ? (uint32_t)offset : 0;
+    response->feedback.page_next = next;
     if (response->structured) {
         response->page.kind = OPERATION_PAGE_FILE_TEXT;
         OperationFileText *page = &response->page.data.file_text;
         page->id = cmd->id;
         page->offset = start_offset;
-        page->next = response->feedback.page_next;
-        page->size = used - body_start;
-        memcpy(page->text, out + body_start, page->size);
+        page->next = next;
+        page->size = body_size;
+        memcpy(page->text, out.text + body_start, body_size);
     }
-    snprintf(out + used, size - used, "\r\nEND TEXT NEXT %lu\r\n",
-             (unsigned long)response->feedback.page_next);
 }
 
 void vault_bridge_execute(IdentityProvider identity, uint32_t user, uint32_t epoch, int operation,
