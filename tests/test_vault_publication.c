@@ -397,6 +397,8 @@ static void replay_entry_tags(void) {
             assert(!apply_record(v, row));
             assert(!v->last && !v->event_count && !v->active.count);
         }
+        unsigned expected = tag == 'a' ? 'A' : tag == 'r' ? 'R' : tag;
+        assert(vault_record_action(row) == expected);
         assert(row[0] == tag);
     }
     vault_close(v);
@@ -446,7 +448,8 @@ static void reservation_budget(void) {
     VaultEntry entry = {.id = 3, .name = "file.txt", .publisher = "test:b"};
     vault_record_entry(row, &entry, VAULT_RESERVATION);
     assert(vault_record_seal(row));
-    VaultEvent event = {0};
+    VaultEvent event = {.action = (char)vault_record_action(row)};
+    assert(event.action == 'R');
     v->event_count = VAULT_ID_MAX - 2;
     assert(!apply_entry_record(v, row, &event));
     assert(v->last == 2 && v->active.count == 1 && !vault_file(v, 3)->upload.id);

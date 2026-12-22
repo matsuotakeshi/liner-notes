@@ -25,8 +25,9 @@ typedef enum { VAULT_PUBLICATION, VAULT_RESERVATION } VaultEntryKind;
 void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry *entry,
                         VaultEntryKind kind);
 
-/** Identify both forms of a reservation for replay and event accounting. */
-int vault_record_is_reservation(const unsigned char row[VAULT_RECORD_BYTES]);
+/** Peek at the audit action for replay and event accounting. Only a/r become
+ * A/R. The stored tag is unchanged and the decoder must still validate the row. */
+unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]);
 
 /** Encode an event with a validated actor and payload, leaving the checksum unset. */
 void vault_record_event(unsigned char row[VAULT_RECORD_BYTES], const VaultEvent *event);

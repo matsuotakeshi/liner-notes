@@ -847,7 +847,7 @@ static void entry_tags(void) {
             char tag = named ? (*kind == 'A' ? 'a' : 'r') : *kind;
             VaultEntryKind type = *kind == 'A' ? VAULT_PUBLICATION : VAULT_RESERVATION;
             vault_record_entry(row, &entry, type);
-            assert(vault_record_is_reservation(row) == (type == VAULT_RESERVATION));
+            assert(vault_record_action(row) == (unsigned char)*kind);
             assert(row[0] == tag && vault_record_seal(row));
             assert(vault_record_read_entry(row, &restored));
             assert(!strcmp(restored.category, entry.category));

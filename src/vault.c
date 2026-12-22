@@ -282,8 +282,9 @@ static unsigned active_by_subject(Vault *v, const char *subject) {
     return count;
 }
 
-/* Resolve all index-wide constraints before borrowing a row. A legacy
- * hide references an existing ID and must not advance the high-water mark. */
+/* The caller supplies the normalized entry action. Resolve index-wide
+ * constraints before borrowing a row. A legacy hide references an existing
+ * ID and must not advance the high-water mark. */
 static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
                               VaultEvent *event) {
     VaultEntry entry;
@@ -291,18 +292,16 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
         return 0;
     }
     event->file = entry.id;
-    int hide = row[0] == 'D';
+    int hide = event->action == 'D';
     if (!hide && entry.id <= v->last) {
         return 0;
     }
-    int reservation = vault_record_is_reservation(row);
-    if (reservation &&
+    if (event->action == 'R' &&
         (v->active.count >= VAULT_UPLOADS ||
          !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
          active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT)) {
         return 0;
     }
-    event->action = hide ? 'D' : reservation ? 'R' : 'A';
     if (!vault_file_apply_entry(vault_file(v, entry.id), &v->active, &entry, event)) {
         return 0;
     }
@@ -325,7 +324,7 @@ static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES
  * before using them as selectors, including the NUL terminator of a tag list.
  */
 static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
-    unsigned char tag = row[0];
+    unsigned char tag = vault_record_action(row);
     if (!tag || v->event_count >= VAULT_ID_MAX ||
         (v->catalog.guide.board && tag != 'j' && tag != 'k')) {
         return 0;
@@ -334,7 +333,7 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     event.action = (char)tag;
     event.sequence = v->event_count + 1;
     int ok;
-    if (strchr("ADRar", tag)) {
+    if (strchr("ADR", tag)) {
         ok = apply_entry_record(v, row, &event);
     } else if (tag == 'B') {
         ok = !vault_record_id(row) && vault_record_read_event(row, &event, 240) &&
@@ -506,11 +505,10 @@ static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD
     if (!authorized(v)) {
         return VAULT_DENIED;
     }
-    size_t needed = 1;
-    if ((row[0] == 'P' || row[0] == 'X') && v->active.count) {
+    unsigned char action = vault_record_action(row);
+    size_t needed = action == 'R' ? UPLOAD_EVENTS : 1;
+    if ((action == 'P' || action == 'X') && v->active.count) {
         needed = 0;
-    } else if (vault_record_is_reservation(row)) {
-        needed = UPLOAD_EVENTS;
     }
     if (!event_room(v, needed)) {
         return VAULT_LIMIT;
@@ -706,8 +704,8 @@ static VaultResult append(Vault *v, int fd, const VaultEntry *e, VaultEntryKind 
 }
 
 /* Iterate [first, end) under the index lock. For sparse ranges the A and R
- * audit records are a sorted index of every assigned ID: apply_entry_record
- * normalizes the tags and accepts each new ID only once, in increasing order.
+ * audit records are a sorted index of every assigned ID. Replay normalizes
+ * entry tags and accepts each new ID only once, in increasing order.
  * Read current state and permissions separately. Never retain a borrowed cell.
  */
 typedef struct {

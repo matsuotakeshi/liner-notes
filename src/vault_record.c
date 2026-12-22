@@ -43,8 +43,14 @@ static int valid_checksum(const unsigned char row[VAULT_RECORD_BYTES]) {
     return checksum(row, sum) && !memcmp(sum, row + PAYLOAD_BYTES, CHECKSUM_BYTES);
 }
 
-int vault_record_is_reservation(const unsigned char row[VAULT_RECORD_BYTES]) {
-    return row[0] == 'R' || row[0] == 'r';
+unsigned char vault_record_action(const unsigned char row[VAULT_RECORD_BYTES]) {
+    if (row[0] == 'r') {
+        return 'R';
+    }
+    if (row[0] == 'a') {
+        return 'A';
+    }
+    return row[0];
 }
 
 static int stores_category(unsigned char tag) {
