@@ -160,12 +160,8 @@ static void next_body(Session *s) {
         }
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
+    OperationRequest *q = mmm_scan_article_request(s, u->thread_board);
     if (q) {
-        q->action = EXTRA_DIRECT;
-        q->scope = 1;
-        q->board = u->thread_board;
-        q->role_board = s->core.board;
         q->number = u->thread_rows[u->thread_at++];
         if (mmm_submit(s, q, JOB_ERIKA_BODY)) {
             return;

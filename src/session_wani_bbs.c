@@ -263,15 +263,9 @@ static void list_articles(Session *s, WaniView target, uint32_t cursor, int desc
 
 static void open_article(Session *s, uint32_t id, uint32_t root, WaniView back) {
     WaniUi *u = wani(s);
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (!q)
-        return;
-    q->action = EXTRA_DIRECT;
-    q->number = id;
-    q->scope = root ? 2 : 1;
-    q->cursor = root;
-    if (mmm_submit(s, q, JOB_READ))
+    if (mmm_read_board_article(s, id, root, JOB_READ)) {
         u->back_from_read = back;
+    }
 }
 
 static void search_articles(Session *s, const char *term, uint32_t cursor) {
@@ -503,12 +497,10 @@ static void save_personal(Session *s, uint32_t id, int mail) {
         mmm_bad_service_command(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, mail ? 'm' : 'Z');
-    if (q) {
-        q->action = mail ? 'R' : EXTRA_DIRECT;
-        q->number = id;
-        q->scope = mail ? 0 : 1;
-        mmm_submit(s, q, JOB_WANI_PERSONAL);
+    if (mail) {
+        mmm_simple_operation(s, 'm', 'R', id, JOB_WANI_PERSONAL);
+    } else {
+        mmm_read_board_article(s, id, 0, JOB_WANI_PERSONAL);
     }
 }
 

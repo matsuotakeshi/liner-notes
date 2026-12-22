@@ -381,7 +381,13 @@ void mmm_editor_line(Session *s, char *text);
 /** Handle a borrowed writable editor command after any dialect translation. */
 void mmm_ui_editor(Session *s, char *text);
 void mmm_ui_enter_board(Session *, const char *, MmmBoardAction);
-void mmm_ui_read_article(Session *, uint32_t);
+void mmm_ui_read_article(Session *s, uint32_t id);
+/** Submit a current-board read, constrained to a thread when root is nonzero.
+ * Only a nonzero return permits the caller to change the accepted read context. */
+int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job);
+/** Allocate a board-scoped read while preserving the selected board for role checks.
+ * On success set number and transfer ownership to mmm_submit. NULL reports allocation failure. */
+OperationRequest *mmm_scan_article_request(Session *s, uint32_t board);
 void mmm_ui_browse(Session *, MmmBrowse, uint32_t, uint32_t, int, int);
 void mmm_ui_prepare_post(Session *, uint32_t);
 /** Submit an article withdrawal after the calling UI has checked its confirmation. */

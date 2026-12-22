@@ -294,13 +294,7 @@ static void open_post_board(Session *s) {
 }
 
 static void read_body(Session *s, uint32_t id) {
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_DIRECT;
-        q->number = id;
-        q->scope = 1;
-        mmm_submit(s, q, JOB_VS_BODY);
-    }
+    mmm_read_board_article(s, id, 0, JOB_VS_BODY);
 }
 
 static void page(Session *s, VsPageMode mode, uint32_t root, uint32_t cursor, int backwards,

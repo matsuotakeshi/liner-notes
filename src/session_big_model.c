@@ -286,15 +286,14 @@ void big_model_header(Session *s, uint32_t id, uint64_t timestamp, const char *a
 
 static void read_article(Session *s, uint32_t id) {
     BigModelUi *ui = big(s);
-    if (ui->shared.screen != OPEN_SCREEN)
+    if (ui->shared.screen != OPEN_SCREEN) {
         ui->article_return = ui->shared.screen;
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (!q)
-        return;
-    q->action = EXTRA_DIRECT;
-    q->number = id;
-    q->scope = ui->article_return == NEW_SCREEN ? 0 : 1;
-    mmm_submit(s, q, JOB_READ);
+    }
+    if (ui->article_return == NEW_SCREEN) {
+        mmm_simple_operation(s, 'Z', EXTRA_DIRECT, id, JOB_READ);
+    } else {
+        mmm_read_board_article(s, id, 0, JOB_READ);
+    }
 }
 
 /* Empty results and explicit paging visit boards in the same order. A

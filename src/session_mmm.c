@@ -232,17 +232,43 @@ void mmm_ui_enter_board(Session *s, const char *name, MmmBoardAction action) {
     mmm_submit(s, q, JOB_NAMED);
 }
 
-void mmm_ui_read_article(Session *s, uint32_t id) {
-    int scoped = ktbbs_active(s);
-    OperationRequest *q = mmm_request(s, scoped ? 'Z' : 'R');
-    if (!q)
-        return;
-    if (scoped) {
+/* A missing thread root still requires the selected board. Only the separate
+ * global read operation may follow an ID to an unrelated board. */
+static OperationRequest *scoped_article_request(Session *s, uint32_t root) {
+    enum { READ_SELECTED_BOARD = 1, READ_SELECTED_THREAD = 2 };
+    OperationRequest *q = mmm_request(s, 'Z');
+    if (q) {
         q->action = EXTRA_DIRECT;
-        q->scope = 1;
+        q->scope = root ? READ_SELECTED_THREAD : READ_SELECTED_BOARD;
+        q->cursor = root;
+    }
+    return q;
+}
+
+int mmm_read_board_article(Session *s, uint32_t id, uint32_t root, MmmJob job) {
+    OperationRequest *q = scoped_article_request(s, root);
+    if (!q) {
+        return 0;
     }
     q->number = id;
-    mmm_submit(s, q, JOB_READ);
+    return mmm_submit(s, q, job);
+}
+
+OperationRequest *mmm_scan_article_request(Session *s, uint32_t board) {
+    OperationRequest *q = scoped_article_request(s, 0);
+    if (q) {
+        q->role_board = s->core.board;
+        q->board = board;
+    }
+    return q;
+}
+
+void mmm_ui_read_article(Session *s, uint32_t id) {
+    if (ktbbs_active(s)) {
+        mmm_read_board_article(s, id, 0, JOB_READ);
+    } else {
+        mmm_simple_operation(s, 'R', 0, id, JOB_READ);
+    }
 }
 
 void mmm_continue_browse(Session *s, uint32_t cursor) {

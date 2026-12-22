@@ -303,12 +303,8 @@ static void title_page(Session *s, uint32_t cursor) {
 }
 
 static void read_id(Session *s, uint32_t id) {
-    OperationRequest *q = mmm_request(s, 'Z');
+    OperationRequest *q = mmm_scan_article_request(s, read_board(s));
     if (q) {
-        q->action = EXTRA_DIRECT;
-        q->scope = 1;
-        q->board = read_board(s);
-        q->role_board = s->core.board;
         q->number = id;
         mmm_submit(s, q, JOB_WWIV_BODY);
     }

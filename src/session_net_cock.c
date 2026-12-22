@@ -263,13 +263,7 @@ static void body(Session *s) {
         invalid(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Z');
-    if (q) {
-        q->action = EXTRA_DIRECT;
-        q->scope = 1;
-        q->number = u->selected;
-        mmm_submit(s, q, JOB_NET_BODY);
-    }
+    mmm_read_board_article(s, u->selected, 0, JOB_NET_BODY);
 }
 
 static void choose_board(Session *s, char *arg, int write) {
