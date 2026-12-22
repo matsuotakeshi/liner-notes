@@ -24,33 +24,48 @@ static inline size_t hex_lower_encode(char *out, const unsigned char *bytes, siz
     return used;
 }
 
-/** Decode exactly two lowercase hexadecimal digits per byte.
- * @param text Borrowed NUL-terminated field without separators.
+/** Decode two available digits, returning 0..255 or -1 on a noncanonical digit. */
+static inline int hex_lower_decode_byte(const char *pair) {
+    int byte = 0;
+    for (size_t i = 0; i < 2; i++) {
+        int digit = (unsigned char)pair[i];
+        if (digit >= '0' && digit <= '9') {
+            digit -= '0';
+        } else if (digit >= 'a' && digit <= 'f') {
+            digit = digit - 'a' + 10;
+        } else {
+            return -1;
+        }
+        byte = byte * 16 + digit;
+    }
+    return byte;
+}
+
+/** Decode a fixed field, which need not end with NUL.
+ * @param text Borrowed span containing length characters.
+ * @param length Number of digits, excluding separators.
  * @param out Caller-owned buffer of size bytes. Ignore its contents on failure.
  * @param size Required decoded length.
  * @return One for a complete field, zero for a bad length or digit.
  */
-static inline int hex_lower_decode(const char *text, unsigned char *out, size_t size) {
-    size_t length = strlen(text);
+static inline int hex_lower_decode_span(const char *text, size_t length, unsigned char *out,
+                                        size_t size) {
     if (length % 2 || length / 2 != size) {
         return 0;
     }
     for (size_t i = 0; i < size; i++) {
-        unsigned byte = 0;
-        for (unsigned j = 0; j < 2; j++) {
-            unsigned digit = (unsigned char)text[2 * i + j];
-            if (digit >= '0' && digit <= '9') {
-                digit -= '0';
-            } else if (digit >= 'a' && digit <= 'f') {
-                digit = digit - 'a' + 10;
-            } else {
-                return 0;
-            }
-            byte = byte * 16 + digit;
+        int byte = hex_lower_decode_byte(text + 2 * i);
+        if (byte < 0) {
+            return 0;
         }
         out[i] = (unsigned char)byte;
     }
     return 1;
+}
+
+/** Decode an entire NUL-terminated field with the same output contract. */
+static inline int hex_lower_decode(const char *text, unsigned char *out, size_t size) {
+    return hex_lower_decode_span(text, strlen(text), out, size);
 }
 
 #endif

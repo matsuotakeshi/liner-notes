@@ -43,15 +43,17 @@ static int number(const char *value, uint32_t *out) {
 }
 
 static int decode(const char *hex, char *out, size_t capacity) {
-    const char digits[] = "0123456789abcdef";
     size_t limit = strlen(hex);
-    if (limit % 2 || limit / 2 >= capacity)
+    if (limit % 2 || limit / 2 >= capacity) {
         return 0;
+    }
     for (size_t i = 0; i < limit; i += 2) {
-        const char *high = strchr(digits, hex[i]), *low = strchr(digits, hex[i + 1]);
-        if (!high || !low || (high == digits && low == digits))
+        int byte = hex_lower_decode_byte(hex + i);
+        /* UPDATE fields are strings. A decoded NUL cannot terminate one early. */
+        if (byte <= 0) {
             return 0;
-        out[i / 2] = (char)(((high - digits) << 4) + (low - digits));
+        }
+        out[i / 2] = (char)byte;
     }
     out[limit / 2] = 0;
     return 1;

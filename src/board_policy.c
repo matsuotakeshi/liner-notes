@@ -6,6 +6,7 @@
 #include "durable.h"
 #include "store_limits.h"
 #include "board_password.h"
+#include "hex_lower.h"
 #include <openssl/crypto.h>
 #include <string.h>
 #include <inttypes.h>
@@ -41,23 +42,6 @@ static int parse_options(const char *text, Policy *p) {
     p->max_articles = articles;
     p->max_bytes = bytes;
     p->keep = keep;
-    return 1;
-}
-static int hex(const char *s, unsigned char *out, size_t size) {
-    for (size_t i = 0; i < size; i++) {
-        unsigned x = 0;
-        for (unsigned j = 0; j < 2; j++) {
-            unsigned c = (unsigned char)s[i * 2 + j];
-            if (c >= '0' && c <= '9')
-                c -= '0';
-            else if (c >= 'a' && c <= 'f')
-                c = c - 'a' + 10;
-            else
-                return 0;
-            x = x * 16 + c;
-        }
-        out[i] = (unsigned char)x;
-    }
     return 1;
 }
 static int information_valid(const char *s) {
@@ -111,12 +95,14 @@ static int apply(void *unused, const DurableRow *r) {
     if (r->kind == 'P') {
         if (!*r->text) {
             p->revision = 0;
-            OPENSSL_cleanse(p->salt, 16);
-            OPENSSL_cleanse(p->hash, 32);
+            OPENSSL_cleanse(p->salt, sizeof(p->salt));
+            OPENSSL_cleanse(p->hash, sizeof(p->hash));
             return 1;
         }
-        if (strlen(r->text) != BOARD_PASSWORD_TEXT || r->text[32] != ' ' ||
-            !hex(r->text, p->salt, 16) || !hex(r->text + 33, p->hash, 32)) {
+        const size_t split = 2 * sizeof(p->salt);
+        if (strlen(r->text) != BOARD_PASSWORD_TEXT || r->text[split] != ' ' ||
+            !hex_lower_decode_span(r->text, split, p->salt, sizeof(p->salt)) ||
+            !hex_lower_decode(r->text + split + 1, p->hash, sizeof(p->hash))) {
             return 0;
         }
         p->revision = r->sequence;
