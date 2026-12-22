@@ -24,6 +24,13 @@
 
 ## 掲示板の読み書き
 
+巡回中に記事番号を入力したときや `R` で再読するときは、その時点で巡回しているボードの記事を開きます。
+別のボードの記事を読むには、`Q` で読書を終了し、目当てのボードを選んでください。
+
+During a scan, entering an article number or pressing `R` to reread a message
+uses the board currently being scanned. To read an article on another board,
+exit the reader with `Q` and select that board.
+
 `*` の一覧には閲覧可能な子・孫ボードとBBS間共有ボードも含まれます。`MORE` で次ページを表示できます。掲示板番号を入力して移動し、`ST` で記事題名一覧を表示します。題名の `*` は未読、`+` は自分の投稿を示します。本文は記事番号で開きます。
 
 読書中のEnterで次の記事、`T` で題名一覧、`R` で再読、`Q` で終了です。`A` は投稿者へのメール、`REPLY` は掲示板で現在の記事に返信します。`P` は新規投稿です。主画面の `R 番号` は確認して自分の記事を取り消す操作です。
