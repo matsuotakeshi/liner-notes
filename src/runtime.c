@@ -734,15 +734,56 @@ static int zroute_request(Connection *c, const char *line) {
     return 1;
 }
 
-static void zadvance(Connection *c, uint64_t now, int allow_input) {
-    Session *s = &c->app;
-    if (!s->core.active || s->core.closing) {
-        drop(c);
-        return;
+typedef enum { STREAM_TRANSFER, STREAM_DOOR } StreamDestination;
+typedef enum { STREAM_CONTINUE, STREAM_RETURN_TO_BBS, STREAM_DISCONNECT } StreamResult;
+
+static int prepare_stream(Connection *c) {
+    if (!c->app.core.active || c->app.core.closing) {
+        return 0;
     }
-    /* The helper and zhost watchdog enforce inactivity, not total receive time. */
     terminal_set_binary(&c->terminal, 1);
-    if (!terminal_binary_ready(&c->terminal)) {
+    return 1;
+}
+
+/* Check room before consuming even a Telnet control byte. On disconnect,
+ * drop owns the entire buffer. Only a Door interprets decoded Ctrl-]. */
+static StreamResult forward_stream_input(Connection *c, StreamDestination destination,
+                                         uint64_t now, int allow_input) {
+    size_t consumed = 0;
+    const int to_door = destination == STREAM_DOOR;
+    StreamResult result = STREAM_CONTINUE;
+    while (allow_input && consumed < c->used) {
+        int room = to_door ? door_room(c->door) : zhost_room(c->zhost);
+        if (!room) {
+            break;
+        }
+        unsigned char byte;
+        int decoded = terminal_binary_receive(&c->terminal, c->input[consumed++], &byte);
+        if (decoded < 0) {
+            return STREAM_DISCONNECT;
+        }
+        if (!decoded) {
+            continue;
+        }
+        if (!to_door) {
+            if (!zhost_input(c->zhost, byte)) {
+                return STREAM_DISCONNECT;
+            }
+            continue;
+        }
+        connection_input(&c->clock, now);
+        if (byte == 29 || !door_input(c->door, byte)) {
+            result = STREAM_RETURN_TO_BBS;
+            break;
+        }
+    }
+    consume_input(c, consumed);
+    return result;
+}
+
+static void zadvance(Connection *c, uint64_t now, int allow_input) {
+    /* The helper and zhost watchdog enforce inactivity, not total receive time. */
+    if (!prepare_stream(c) || !terminal_binary_ready(&c->terminal)) {
         drop(c);
         return;
     }
@@ -761,16 +802,9 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
         drop(c);
         return;
     }
-    size_t consumed = 0;
-    while (allow_input && consumed < c->used && zhost_room(c->zhost)) {
-        unsigned char byte;
-        int result = terminal_binary_receive(&c->terminal, c->input[consumed++], &byte);
-        if (result < 0 || (result && !zhost_input(c->zhost, byte))) {
-            drop(c);
-            return;
-        }
+    if (forward_stream_input(c, STREAM_TRANSFER, now, allow_input) == STREAM_DISCONNECT) {
+        drop(c);
     }
-    consume_input(c, consumed);
 }
 
 /* Use the session's normalized dimensions for both transports. A vanished
@@ -793,34 +827,17 @@ static void apply_naws(Connection *c, Door *door, unsigned old_width, unsigned o
 
 static void door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
-    if (!s->core.active || s->core.closing) {
+    if (!prepare_stream(c)) {
         drop(c);
         return;
     }
-    terminal_set_binary(&c->terminal, 1);
-    int done = 0;
-    size_t used = 0;
     unsigned old_width = c->terminal.telnet.width, old_height = c->terminal.telnet.height;
-    while (allow_input && used < c->used && door_room(c->door)) {
-        unsigned char byte;
-        int rc = terminal_binary_receive(&c->terminal, c->input[used++], &byte);
-        if (rc < 0) {
-            drop(c);
-            return;
-        }
-        if (!rc)
-            continue;
-        connection_input(&c->clock, now);
-        if (byte == 29) {
-            done = 1;
-            break;
-        }
-        if (!door_input(c->door, byte)) {
-            done = -1;
-            break;
-        }
+    StreamResult result = forward_stream_input(c, STREAM_DOOR, now, allow_input);
+    if (result == STREAM_DISCONNECT) {
+        drop(c);
+        return;
     }
-    consume_input(c, used);
+    int done = result == STREAM_RETURN_TO_BBS;
     apply_naws(c, done ? NULL : c->door, old_width, old_height);
     if (!done && output_ready(c)) {
         done = door_pump(c->door, zbytes, c, now);
