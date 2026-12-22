@@ -404,6 +404,44 @@ static void board_pages(Vault *v, const Principal *manager, const Principal *rea
     assert(count == 5 && !next && !strcmp(page[4].name, "Docs/sub") && !page[4].can_upload);
 }
 
+/* Lists share catalog order but never grants. A second handle appends records
+ * between reads so replay must also observe additions and priority changes. */
+static void board_order_changes(const char *root, const Principal *manager,
+                                const Principal *reader) {
+    char dir[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/order", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    Vault *other = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "all", "all") == VAULT_OK);
+    assert(vault_board_set(v, manager, "first", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "second", "all", "none") == VAULT_OK);
+    VaultBoard page[8];
+    size_t count;
+    uint32_t next;
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !next && !strcmp(page[1].name, "first"));
+    assert(vault_open(dir, &other) == VAULT_OK);
+    const char *last = "BOARD 4294967295 0";
+    assert(vault_board_metadata(other, manager, "first", 'v', last) == VAULT_OK);
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !strcmp(page[2].name, "first"));
+    assert(vault_board_set(other, manager, "third", "all", "none") == VAULT_OK);
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 4 && !strcmp(page[2].name, "third") && !strcmp(page[3].name, "first"));
+    assert(vault_board_metadata(v, manager, "second", 'v', last) == VAULT_OK);
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 4 && !strcmp(page[2].name, "first") && !strcmp(page[3].name, "second"));
+    assert(vault_board_set(other, manager, "third", "none", "none") == VAULT_OK);
+    assert(vault_boards(v, reader, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 3 && !strcmp(page[1].name, "first"));
+    assert(vault_boards(v, manager, 0, page, &count, &next) == VAULT_OK);
+    assert(count == 4 && !strcmp(page[1].name, "third"));
+    vault_close(other);
+    vault_close(v);
+}
+
 /* Parent permissions are live, even after interleaved registration and replay. */
 static void board_ancestry(const char *root, const Principal *manager, const Principal *reader) {
     char dir[4096];
@@ -1168,6 +1206,7 @@ int main(int argc, char **argv) {
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
+    board_order_changes(argv[1], &foreign, &reader);
     board_ancestry(argv[1], &foreign, &reader);
     board_delegation(argv[1], &foreign, &reader);
     board_destinations(argv[1], argv[2], &foreign, &reader);
