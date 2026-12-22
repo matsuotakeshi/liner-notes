@@ -3647,6 +3647,7 @@ def check_activity_and_reading(root):
         "erika-k/en/systemnews.txt": "Station bulletin fixture\n",
         "erika-k/en/reports/usertable-row.txt": "Visit #${REPORT_CONNECTION} from ${REPORT_DATE} to ${REPORT_LOGOUT} via ${REPORT_TRANSPORT}\n",
         "net-cock/en/notices/runtime-version.txt": "NET version fixture ${ITEM_TITLE}\n",
+        "vs/en/lists/news-target.txt": "VS target ${ITEM_ID}: ${ITEM_TITLE}\n",
         "vs/en/notices/runtime-version.txt": "VS info fixture ${ITEM_TITLE}\n",
         "mmm/en/notices/personal-file-usage.txt": "Used ${ITEM_SIZE} of ${LIST_SIZE_LIMIT} bytes\n",
         "rtbbs/en/reports/board-access-heading.txt": "Board access fixture ${LIST_PARENT}\n",
@@ -3817,6 +3818,9 @@ def check_activity_and_reading(root):
             assert marker in client.cmd(command, prompt)
             if profile == "vs":
                 assert marker in client.cmd("_", prompt)
+                client.cmd("B", b"Tree> ")
+                targets = client.cmd("*", b"Tree> ")
+                assert targets.count(b"VS target 1: Workshop") == 1, targets
 
     with closing(terminal("net-cock")) as server, closing(Client(server.port)) as client:
         client.until(b"ID> ")
@@ -3840,8 +3844,8 @@ def check_activity_and_reading(root):
         assert b"Message 1 by viewer: Literal ${USER_NAME}" in topic, topic
         client.cmd("BSET 1 Y", b"> ")
         subscriptions = client.cmd("BSET LIST", b"> ")
-        assert (
-            b"NET subscriptions fixture" in subscriptions and b"Target 1: Workshop" in subscriptions
+        assert subscriptions.index(b"NET subscriptions fixture") < subscriptions.index(
+            b"Target 1: Workshop"
         )
         scan = client.cmd("RNALL N", b"> ")
         assert b"Scanning 1/1 #1" in scan and b"A line to save." in scan, scan
