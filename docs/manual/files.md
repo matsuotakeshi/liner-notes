@@ -90,6 +90,10 @@ A vault upload reservation counts toward the storage limit even before all bytes
 
 `BATCH ADD 番号`、`REMOVE 番号`、`LIST`、`CLEAR`、`SEND` を使用します。`BATCH MATCH *.LZH` は**現在ボード内だけ**で選択を置き換えます。配下検索とは範囲が異なります。最大16ファイル・合計16GiBで、XMODEMとTEXTの一括送信はできません。
 
+NET-COCKの `BATCH` とWWIVのPDSの `X` では、`Y` で接続を維持し、`O` で全件の取得成功後に切断します。失敗や中断の後に切断を希望するときは、再試行時にもう一度 `O` を選びます。
+
+In NET-COCK’s `BATCH` and WWIV’s PDS `X` menu, choose `Y` to stay connected or `O` to disconnect after all downloads succeed. Select `O` again when retrying an interrupted or failed transfer.
+
 バッチ画面はDで方式を選んで送信、Lで一覧、Cで確認してクリア、Mで担当先へコピーします。同名ファイルはIDを前置して区別します。
 
 DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを再送し、成功分の取得回数を重複計上しません。失敗前に完了したファイルの履歴は残ります。もう一度取得する場合はREMOVE→ADDなどで選び直します。選択状態は接続中だけで、バッチコピーの完了状態とは別管理です。同じコピー先で再開するとコピー済みを除外し、コピー先を変更するとその選択のコピー完了状態をリセットします。コピー成功だけではダウンロードのDONEにはなりません。
