@@ -81,6 +81,10 @@ SessionOperationStatus session_submit(Session *, OperationRequest *);
 void session_notify(Session *, MessageId, uint32_t, const char *);
 int session_topic_command(Session *, char *);
 int session_topic_result(Session *, const OperationResult *);
+/** Check a completed unread listing before requesting TOPIC_SEEN.
+ * The caller must finish its row and continuation handling first.
+ * Profiles with a separate latest-entry marker use their own position rule. */
+int session_topic_can_mark(const Session *s, const ConferenceReply *page);
 int session_notice(const Session *, SessionNotice, unsigned, uint64_t, uint64_t, char *, size_t);
 void session_door_finish(Session *);
 void session_scan_stop(Session *);

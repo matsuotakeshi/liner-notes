@@ -891,8 +891,8 @@ static void topic(Session *s, char *arg) {
         mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (same(c.word, "ALL"))
         mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_HISTORY, 0, NULL);
-    else if (same(c.word, "MORE") && u->topic_next)
-        mmm_topic_request(s, JOB_NET_TOPIC, u->topic_mode, u->topic_next, NULL);
+    else if (same(c.word, "MORE") && u->topic.next)
+        mmm_topic_request(s, JOB_NET_TOPIC, u->topic.action, u->topic.next, NULL);
     else if (same(c.word, "-W") && *c.argument)
         mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_POST, 0, c.argument);
     else if (same(c.word, "-D") && mmm_number(c.argument, &id))
@@ -1469,27 +1469,17 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
         session_display_menu_or_notice(s, DISPLAY_NET_SETTING_SAVED, NULL);
 }
 
-static void topic_result(Session *s, const ConferenceReply *r) {
-    NetCockUi *u = nc(s);
-    if (r->action == TOPIC_POST)
-        session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_POSTED, NULL);
-    else if (r->action == TOPIC_DELETE)
-        session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_DELETED, NULL);
-    else if (r->action != TOPIC_SEEN) {
-        u->topic_next = r->next;
-        u->topic_mode = r->action;
-        for (unsigned i = 0; i < r->count; i++) {
-            const ConferenceLine *row = &r->rows.lines[i];
-            const DisplayListRow item = {
-                .id = row->id, .author = row->name, .description = row->text};
-            session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_ROW,
-                                           &(DisplayMenuView){.row = &item});
-        }
-        if (!r->count)
-            session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
-        if (r->action == TOPIC_UNREAD && r->count && session_core_live(&s->core)) {
-            mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, r->position, NULL);
-        }
+static void topic_result(Session *s, const ConferenceReply *reply) {
+    if (!mmm_topic_begin_page(s, &nc(s)->topic, reply, DISPLAY_NET_TOPIC_POSTED,
+                              DISPLAY_NET_TOPIC_DELETED)) {
+        return;
+    }
+    session_display_topic_rows(s, reply, DISPLAY_NET_TOPIC_ROW, TOPIC_NOTICE_PER_ROW);
+    if (!reply->count) {
+        session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
+    }
+    if (session_topic_can_mark(s, reply)) {
+        mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, reply->position, NULL);
     }
 }
 

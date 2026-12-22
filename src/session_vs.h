@@ -37,8 +37,7 @@ typedef struct {
     unsigned telegram_count;
     uint32_t telegram_user, telegram_epoch;
     ChatPresence peers;
-    ConferenceAction topic_action;
-    uint32_t topic_next;
+    MmmTopicCursor topic;
 } VsUi;
 static inline int vs_active(const Session *s) {
     return s->ui_binding.active == session_ui_vs();

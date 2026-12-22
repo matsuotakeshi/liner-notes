@@ -197,20 +197,36 @@ static DisplayScreen topic_failure_screen(ConferenceStatus status) {
                                                                : DISPLAY_GUIDE_TOPIC_STORAGE;
 }
 
-static int topic_rows(Session *s, const ConferenceReply *page, int display) {
-    char line[CONFERENCE_TEXT + 100];
+int session_display_topic_rows(Session *s, const ConferenceReply *page, DisplayScreen screen,
+                               TopicRowPolicy policy) {
     for (unsigned i = 0; i < page->count; i++) {
         const ConferenceLine *row = &page->rows.lines[i];
-        if (!display) {
-            snprintf(line, sizeof(line), "#%u %s | %s\r\n", row->id, row->name, row->text);
-            session_impl_queue_text(s, line);
-            continue;
-        }
         const DisplayListRow entry = {.id = row->id, .author = row->name, .description = row->text};
-        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY, &(DisplayMenuView){.row = &entry})) {
+        const DisplayMenuView view = {.row = &entry};
+        if (policy == TOPIC_NOTICE_PER_ROW) {
+            session_display_menu_or_notice(s, screen, &view);
+        } else if (!session_display_emit_menu(s, screen, &view)) {
             session_display_unavailable(s);
             return 0;
         }
+    }
+    return 1;
+}
+
+int session_topic_can_mark(const Session *s, const ConferenceReply *page) {
+    return page->action == TOPIC_UNREAD && page->count && session_core_live(&s->core);
+}
+
+static int topic_rows(Session *s, const ConferenceReply *page, int display) {
+    char line[CONFERENCE_TEXT + 100];
+    if (!display) {
+        for (unsigned i = 0; i < page->count; i++) {
+            const ConferenceLine *row = &page->rows.lines[i];
+            snprintf(line, sizeof(line), "#%u %s | %s\r\n", row->id, row->name, row->text);
+            session_impl_queue_text(s, line);
+        }
+    } else if (!session_display_topic_rows(s, page, DISPLAY_TOPIC_ENTRY, TOPIC_REQUIRE_ROWS)) {
+        return 0;
     }
     if (!page->next) {
         return 1;
@@ -228,7 +244,7 @@ static int topic_rows(Session *s, const ConferenceReply *page, int display) {
 
 /* Only an accepted follow-up owns the next prompt. */
 static int topic_mark_displayed(Session *s, const ConferenceReply *page) {
-    if (page->action != TOPIC_UNREAD || !page->count || !session_core_live(&s->core)) {
+    if (!session_topic_can_mark(s, page)) {
         return 0;
     }
     ConferenceRequest mark = {.action = TOPIC_SEEN, .cursor = page->position};

@@ -12,8 +12,7 @@ typedef struct {
     unsigned row_count;
     int opening, read_first, descending, unread, range_active, returning, password_step, topic_step;
     int traversal, scan_kind, scan_mark, topic_latest, editor_cancel;
-    ConferenceAction topic_mode;
-    uint32_t topic_next;
+    MmmTopicCursor topic;
     uint64_t since, until;
     uint32_t scan[MMM_SCAN_MAX];
     unsigned scan_count, scan_at;

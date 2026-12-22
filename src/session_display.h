@@ -31,6 +31,12 @@ void session_display_version(Session *s);
  * An empty list emits nothing. The caller owns headings, empty notices and continuation.
  */
 void session_display_scan_rows(Session *s, DisplayScreen screen, const MmmScanList *list);
+typedef enum { TOPIC_REQUIRE_ROWS, TOPIC_NOTICE_PER_ROW } TopicRowPolicy;
+/** Display copied TOPIC entries in order. Required rows stop at the first
+ * render failure and return zero. Per-row notices follow normal menu suppression
+ * and continue on failure. Neither policy moves the member's read position. */
+int session_display_topic_rows(Session *s, const ConferenceReply *page, DisplayScreen screen,
+                               TopicRowPolicy policy);
 int session_display_emit_menu(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_doors(Session *, const DoorListing *, int with_heading);
 /* Optional per-row destination numbers. Zero leaves a visible row unnumbered. */

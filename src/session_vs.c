@@ -965,8 +965,8 @@ static int extensions(Session *s, VsCommand c) {
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_DELETE, id, NULL);
         else if (key(sub, "ALL"))
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_HISTORY, 0, NULL);
-        else if (key(sub, "MORE") && u->topic_next)
-            mmm_topic_request(s, JOB_VS_TOPIC, u->topic_action, u->topic_next, NULL);
+        else if (key(sub, "MORE") && u->topic.next)
+            mmm_topic_request(s, JOB_VS_TOPIC, u->topic.action, u->topic.next, NULL);
         else if (!*sub.key)
             mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_UNREAD, 0, NULL);
         else
@@ -1536,30 +1536,14 @@ static void article_result(Session *s, const OperationContent *content, const ch
 }
 
 static void topic_result(Session *s, const ConferenceReply *reply) {
-    if (reply->action == TOPIC_POST) {
-        session_display_menu_or_notice(s, DISPLAY_TOPIC_POST_NOTICE, NULL);
+    if (!mmm_topic_begin_page(s, &vs(s)->topic, reply, DISPLAY_TOPIC_POST_NOTICE,
+                              DISPLAY_TOPIC_DELETE_NOTICE)) {
         return;
     }
-    if (reply->action == TOPIC_DELETE) {
-        session_display_menu_or_notice(s, DISPLAY_TOPIC_DELETE_NOTICE, NULL);
+    if (!session_display_topic_rows(s, reply, DISPLAY_TOPIC_ENTRY, TOPIC_REQUIRE_ROWS)) {
         return;
     }
-    if (reply->action == TOPIC_SEEN) {
-        return;
-    }
-    VsUi *u = vs(s);
-    u->topic_action = reply->action;
-    u->topic_next = reply->next;
-    for (unsigned i = 0; i < reply->count; i++) {
-        const ConferenceLine *entry = &reply->rows.lines[i];
-        const DisplayListRow row = {
-            .id = entry->id, .author = entry->name, .description = entry->text};
-        if (!session_display_emit_menu(s, DISPLAY_TOPIC_ENTRY, &(DisplayMenuView){.row = &row})) {
-            session_display_unavailable(s);
-            return;
-        }
-    }
-    if (reply->action == TOPIC_UNREAD && reply->count && session_core_live(&s->core)) {
+    if (session_topic_can_mark(s, reply)) {
         mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, reply->position, NULL);
     }
 }

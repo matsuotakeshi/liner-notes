@@ -358,6 +358,16 @@ int mmm_framed_menu(Session *);
 void mmm_extensions_panel(Session *);
 void mmm_editor_panel(Session *);
 void mmm_ui_choice_panel(Session *, const char *const *, unsigned);
+/** Per-adapter continuation for TOPIC MORE, independent of the read marker. */
+typedef struct {
+    ConferenceAction action;
+    uint32_t next;
+} MmmTopicCursor;
+
+/** Return one for a listing after saving its continuation, even on an empty page.
+ * Post, delete and seen responses leave the previous listing intact and return zero. */
+int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceReply *reply,
+                         DisplayScreen posted, DisplayScreen deleted);
 /** Submit a TOPIC command. The job selects the originating UI's result handler. */
 void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t cursor,
                        const char *text);

@@ -90,7 +90,7 @@ static void wani_scan_help(Session *s) {
 
 static void wani_topic_help(Session *s) {
     session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_HELP,
-                                   &(DisplayMenuView){.list = {.next = view(s)->topic_next}});
+                                   &(DisplayMenuView){.list = {.next = view(s)->topic.next}});
 }
 
 void wani_menu(Session *s, int requested) {
@@ -966,20 +966,10 @@ static void board_key(Session *s, const char *word, char *arg) {
 
 static void topic_result(Session *s, const ConferenceReply *reply) {
     WaniUi *u = wani(s);
-    switch (reply->action) {
-    case TOPIC_POST:
-        session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_POSTED, NULL);
+    if (!mmm_topic_begin_page(s, &u->topic, reply, DISPLAY_WANI_TOPIC_POSTED,
+                              DISPLAY_WANI_TOPIC_DELETED)) {
         return;
-    case TOPIC_DELETE:
-        session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_DELETED, NULL);
-        return;
-    case TOPIC_SEEN:
-        return;
-    default:
-        break;
     }
-    u->topic_mode = reply->action;
-    u->topic_next = reply->next;
     session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_HEADING, NULL);
     if (!reply->count)
         session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_EMPTY, NULL);
@@ -993,15 +983,15 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
         if (u->topic_latest)
             break;
     }
-    if (u->topic_next && !u->topic_latest)
+    if (u->topic.next && !u->topic_latest)
         session_display_menu_or_notice(s, DISPLAY_WANI_TOPIC_MORE, NULL);
-    if (s->core.closing || !s->core.active) {
+    if (!session_core_live(&s->core)) {
         u->topic_latest = 0;
         return;
     }
     if (u->topic_latest) {
         u->topic_latest = 0;
-        u->topic_next = 0;
+        u->topic.next = 0;
         if (reply->count)
             mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_SEEN, reply->rows.lines[0].id, NULL);
     } else if (reply->action == TOPIC_UNREAD && reply->position)
@@ -1017,8 +1007,8 @@ static void topic_command(Session *s, char *arg) {
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (wani_equal(c.word, "all") && !*c.argument)
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_HISTORY, 0, NULL);
-    else if (wani_equal(c.word, "more") && !*c.argument && u->topic_next)
-        mmm_topic_request(s, JOB_WANI_TOPIC, u->topic_mode, u->topic_next, NULL);
+    else if (wani_equal(c.word, "more") && !*c.argument && u->topic.next)
+        mmm_topic_request(s, JOB_WANI_TOPIC, u->topic.action, u->topic.next, NULL);
     else if ((!strcmp(c.word, "-n") || !strcmp(c.word, "-m")) && !*c.argument)
         mmm_topic_request(s, JOB_WANI_TOPIC, TOPIC_UNREAD, 0, NULL);
     else if (!strcmp(c.word, "-w")) {

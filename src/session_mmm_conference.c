@@ -29,6 +29,24 @@ void mmm_topic_request(Session *s, MmmJob job, ConferenceAction action, uint32_t
     mmm_submit(s, q, job);
 }
 
+int mmm_topic_begin_page(Session *s, MmmTopicCursor *cursor, const ConferenceReply *reply,
+                         DisplayScreen posted, DisplayScreen deleted) {
+    switch (reply->action) {
+    case TOPIC_POST:
+        session_display_menu_or_notice(s, posted, NULL);
+        return 0;
+    case TOPIC_DELETE:
+        session_display_menu_or_notice(s, deleted, NULL);
+        return 0;
+    case TOPIC_SEEN:
+        return 0;
+    default:
+        cursor->action = reply->action;
+        cursor->next = reply->next;
+        return 1;
+    }
+}
+
 static int submit(Session *s, ConferenceAction action, uint32_t room, uint32_t cursor,
                   const char *text) {
     OperationRequest *q = mmm_request(s, BOARD_CONFERENCE);

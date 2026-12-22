@@ -32,8 +32,8 @@ typedef struct {
     uint64_t since, until;
     int mode, write_board, scanning, continuous, in_batch, restore_mode;
     int back_action, direction;
-    uint32_t transfer_file, pending_history, topic_next, subscription_board;
-    ConferenceAction topic_mode;
+    uint32_t transfer_file, pending_history, subscription_board;
+    MmmTopicCursor topic;
     MmmPasswordChange change;
     char upload_description[241];
     ChatPresence peers;
