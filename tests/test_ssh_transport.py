@@ -54,6 +54,14 @@ def check_door_resize(screen):
         screen.channel.resize_pty(width=width, height=height)
         check_size(f'resize-{i}', width, height)
 
+    # Only the invalid axis falls back, including changes to one axis at a time.
+    screen.channel.resize_pty(width=241, height=37)
+    check_size('wide', 80, 37)
+    screen.channel.resize_pty(width=109, height=101)
+    check_size('tall', 109, 24)
+    screen.channel.resize_pty(width=109, height=37)
+    check_size('restore', 109, 37)
+
     # More than one message-pump pass, followed by input on the same channel.
     for width in range(80, 92):
         screen.channel.resize_pty(width=width, height=31)

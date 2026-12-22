@@ -149,6 +149,11 @@ os.write(1, b"INPUT OK\\r\\n")
             for _ in range(3):
                 naws(a, 100, 30)
             assert size(a, (100, 30)) == second
+            # Apply a single changed axis even when the other value is unchanged.
+            naws(a, 103, 30)
+            size(a, (103, 30))
+            naws(a, 103, 32)
+            size(a, (103, 32))
             # Real split SB packet: do not apply until IAC SE is complete.
             a.send(b'\xff\xfa\x1f\x00\x78')
             assert b'PONG' in b.cmd('PING')
