@@ -58,6 +58,10 @@ line-v1・binary-v1とWeb向けCONNECTORはBBS権限・サイズ・SHA-256・完
 
 ## 専用helperの生成
 
+転送ヘルパーは、転送を開始した接続の会員情報と保管庫の許可情報を使います。掲示板用の許可情報は引き継ぎません。ヘルパーの制御行を端末やクライアントから直接送る必要はありません。
+
+The transfer helper uses the session’s member identity and vault grants. Board grants are separate. Clients do not need to send helper control lines.
+
 既定と異なるspool・lrz/lszを使う場合のFreeBSD例です。先に変更先のエンジンで再開検査を行い、その検証記録を指定します。Pythonの実行名は導入済みの版に合わせます。標準構成では既定の `liner-notes-zmodem` をそのまま使用できます。
 
 ```sh
