@@ -154,34 +154,56 @@ static void stop_transfer_helper(Connection *c) {
     c->zhost = NULL;
 }
 
-static void drop(Connection *c) {
-    if (c->fd == INVALID)
-        return; /* Unused slots contain no live secrets/resources. */
-    if (c->app.core.id)
-        board_conference_session(c->app.core.slot, 0, 0, 0);
-    if (session_disconnect_preferences(&c->app, NULL)) {
-        BoardRequest *q = calloc(1, sizeof(*q));
-        if (q) {
-            session_disconnect_preferences(&c->app, q);
-            if (!board_save_disconnect(q)) {
-                fprintf(stderr, "disconnect preferences: queue failed\n");
-                log_failed = 1;
-            }
-            free(q);
-        } else {
-            fprintf(stderr, "disconnect preferences: allocation failed\n");
-            log_failed = 1;
-        }
+static void stop_door(Connection *c) {
+    door_stop(c->door);
+    c->door = NULL;
+}
+
+/* Probe before allocating a full request. The worker copies it on enqueue. */
+static int save_disconnect_preferences(const Session *s) {
+    if (!session_disconnect_preferences(s, NULL)) {
+        return 1;
     }
-    if (c->fd != INVALID && c->userlog_registered &&
-        (!userlog_update(c->app.core.slot, c->app.core.user, now_ms()) ||
-         !userlog_disconnect(c->app.core.slot, now_ms()))) {
+    BoardRequest *q = calloc(1, sizeof(*q));
+    if (!q) {
+        fprintf(stderr, "disconnect preferences: allocation failed\n");
+        return 0;
+    }
+    session_disconnect_preferences(s, q);
+    int queued = board_save_disconnect(q);
+    if (!queued) {
+        fprintf(stderr, "disconnect preferences: queue failed\n");
+    }
+    free(q);
+    return queued;
+}
+
+/* The final account change must precede the end record. A failed update
+ * leaves the journal for recovery rather than appending a misleading end. */
+static int finish_userlog(const Connection *c) {
+    if (c->fd == INVALID || !c->userlog_registered) {
+        return 1;
+    }
+    int slot = c->app.core.slot;
+    return userlog_update(slot, c->app.core.user, now_ms()) && userlog_disconnect(slot, now_ms());
+}
+
+static void drop(Connection *c) {
+    if (c->fd == INVALID) {
+        return; /* Unused slots contain no live secrets/resources. */
+    }
+    if (c->app.core.id) {
+        board_conference_session(c->app.core.slot, 0, 0, 0);
+    }
+    if (!save_disconnect_preferences(&c->app)) {
+        log_failed = 1;
+    }
+    if (!finish_userlog(c)) {
         fprintf(stderr, "userlog: disconnect write failed\n");
         log_failed = 1;
         stopping = 1;
     }
-    door_stop(c->door);
-    c->door = NULL;
+    stop_door(c);
     stop_transfer_helper(c);
     vault_worker_session(c->app.core.slot, c->app.core.id, 0);
     ln_ssh_free(c->ssh);
@@ -778,8 +800,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
         done = door_pump(c->door, zbytes, c, now);
     }
     if (done) {
-        door_stop(c->door);
-        c->door = NULL;
+        stop_door(c);
         s->connection.door = 0;
         c->used = 0;
         terminal_clear(&c->terminal);
