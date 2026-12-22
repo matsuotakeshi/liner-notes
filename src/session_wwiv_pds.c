@@ -44,7 +44,8 @@ static void files_page(Session *s, uint32_t cursor) {
     char window[sizeof(m->file_filter)];
     const char *filter = NULL;
     if (m->file_action == VAULT_CMD_NEWS) {
-        snprintf(window, sizeof(window), "@%llu:18446744073709551615", (unsigned long long)u->file_since);
+        snprintf(window, sizeof(window), "@%llu:18446744073709551615",
+                 (unsigned long long)u->file_since);
         filter = window;
     } else if (m->file_action == VAULT_CMD_SEARCH_NAME ||
                m->file_action == VAULT_CMD_SEARCH_DESCRIPTION) {
