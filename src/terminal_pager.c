@@ -99,33 +99,30 @@ int terminal_pager_render(const char *text, size_t *offset, unsigned columns, un
     unsigned lines = 0, col = 0, limit = size.rows - 3, width = size.columns - 1;
     while (text[*offset] && lines < limit) {
         const unsigned char *p = (const unsigned char *)text + *offset;
+        size_t line_break = 0;
         if (*p == '\r' || *p == '\n') {
-            size_t n = (*p == '\r' && p[1] == '\n') ? 2 : 1;
-            if (used + 2 >= capacity)
+            line_break = (*p == '\r' && p[1] == '\n') ? 2 : 1;
+        }
+        size_t bytes = 0;
+        unsigned cells = line_break ? 0 : terminal_cell_width(p, 4, &bytes);
+        if (line_break || col + cells > width) {
+            if (capacity - used <= 2) {
                 break;
+            }
             out[used++] = '\r';
             out[used++] = '\n';
-            *offset += n;
+            /* A soft wrap leaves the entire character for the next line or page. */
+            *offset += line_break;
             lines++;
             col = 0;
             continue;
         }
-        size_t n;
-        unsigned cells = terminal_cell_width(p, 4, &n);
-        if (col + cells > width) {
-            if (used + 2 >= capacity)
-                break;
-            out[used++] = '\r';
-            out[used++] = '\n';
-            lines++;
-            col = 0;
-            continue;
-        }
-        if (used + n >= capacity)
+        if (capacity - used <= bytes) {
             break;
-        memcpy(out + used, p, n);
-        used += n;
-        *offset += n;
+        }
+        memcpy(out + used, p, bytes);
+        used += bytes;
+        *offset += bytes;
         col += cells;
     }
     out[used] = 0;
@@ -137,10 +134,11 @@ int terminal_pager_response(const char *text) {
         "LIST ",      "SEARCH ",    "AUDIT ",       "FIND ",    "NEWS ",     "INFO ",
         "PROFILE ",   "PROFILES ",  "FILES",        "FILE ",    "FILEAUDIT", "FILECATEGORIES",
         "FILEBOARDS", "FILENEWS",   "FILEHISTORY",  "FILETEXT", "USERTABLE", "USERLOG",
-        "BOARDLOG",   "BOARDACCESS"};
-    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
-        if (!strncmp(text, prefixes[i], strlen(prefixes[i])))
+        "BOARDLOG",   "BOARDACCESS", "BOARDS\r\n", "MEMBERS\r\n"};
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        if (!strncmp(text, prefixes[i], strlen(prefixes[i]))) {
             return 1;
-    return !strcmp(text, "BOARDS\r\n") || !strncmp(text, "BOARDS\r\n", 8) ||
-           !strcmp(text, "MEMBERS\r\n") || !strncmp(text, "MEMBERS\r\n", 9);
+        }
+    }
+    return 0;
 }
