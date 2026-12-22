@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "utf8_plain.h"
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -17,34 +18,6 @@ const char *menu_text(Language language) {
     return language >= 0 && language < LANGUAGE_COUNT && menus[language][0] ? menus[language]
                                                                             : NULL;
 }
-/* Return the width in bytes of one allowed UTF-8 scalar, or zero on error.
- * The caller handles CR and LF separately. */
-static unsigned character_bytes(const unsigned char *input, size_t remaining) {
-    unsigned c = input[0];
-    if (c < 128) {
-        return (c == '\t' || (c >= 32 && c < 127)) ? 1 : 0;
-    }
-    unsigned length = c >= 0xc2 && c <= 0xdf   ? 2
-                      : c >= 0xe0 && c <= 0xef ? 3
-                      : c >= 0xf0 && c <= 0xf4 ? 4
-                                               : 0;
-    if (!length || length > remaining) {
-        return 0;
-    }
-    unsigned cp = c & ((1u << (7 - length)) - 1);
-    for (unsigned j = 1; j < length; j++) {
-        if ((input[j] & 0xc0) != 0x80) {
-            return 0;
-        }
-        cp = (cp << 6) | (input[j] & 63);
-    }
-    if ((length == 2 && cp < 128) || (length == 3 && cp < 2048) || (length == 4 && cp < 65536) ||
-        cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || (cp >= 127 && cp <= 159)) {
-        return 0;
-    }
-    return length;
-}
-
 static int normalize(const unsigned char *input, size_t size, char *out, size_t maximum) {
     size_t i = 0;
     size_t n = 0;
@@ -65,8 +38,9 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
             }
             continue;
         }
-        unsigned length = character_bytes(input + i, size - i);
-        if (!length || n + length >= maximum) {
+        unsigned cp;
+        size_t length = utf8_scalar(input + i, size - i, &cp);
+        if (!length || !utf8_plain_character(cp, UTF8_MULTILINE) || n + length >= maximum) {
             return 0;
         }
         memcpy(out + n, input + i, length);

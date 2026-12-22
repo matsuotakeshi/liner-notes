@@ -9,6 +9,14 @@
 
 typedef enum { UTF8_SINGLE_LINE, UTF8_MULTILINE } Utf8LineMode;
 
+/** Check controls on an already decoded scalar. */
+static inline int utf8_plain_character(unsigned cp, Utf8LineMode mode) {
+    if (cp < 32) {
+        return mode == UTF8_MULTILINE && (cp == '\r' || cp == '\n' || cp == '\t');
+    }
+    return cp < 127 || cp > 159;
+}
+
 /**
  * @brief Check a complete byte span without changing it or accepting ANSI controls.
  * @param text Borrowed input. The caller enforces field size and required values.
@@ -21,10 +29,7 @@ static inline int utf8_plain_valid(const char *text, size_t size, Utf8LineMode m
     while (size) {
         unsigned cp;
         size_t length = utf8_scalar(cursor, size, &cp);
-        if (!length || (cp >= 127 && cp <= 159)) {
-            return 0;
-        }
-        if (cp < 32 && !(mode == UTF8_MULTILINE && (cp == '\r' || cp == '\n' || cp == '\t'))) {
+        if (!length || !utf8_plain_character(cp, mode)) {
             return 0;
         }
         cursor += length;

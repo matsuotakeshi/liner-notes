@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "vault_bridge.h"
+#include "utf8_plain.h"
 #include "vault.h"
 #include "vault_query_core.h"
 #include "vault_management_core.h"
@@ -577,75 +578,31 @@ static void download_report(const VaultCommand *cmd, BoardResult *response) {
     fail(response, "ERR download report unavailable");
 }
 
-static unsigned sequence_length(unsigned char lead) {
-    if (lead < 128) {
-        return 1;
-    }
-    if (lead >= 0xc2 && lead <= 0xdf) {
-        return 2;
-    }
-    if (lead >= 0xe0 && lead <= 0xef) {
-        return 3;
-    }
-    if (lead >= 0xf0 && lead <= 0xf4) {
-        return 4;
-    }
-    return 0;
-}
-
-/** Return zero for malformed continuation bytes. A complete but disallowed
- * code point consumes the entire sequence and emits one replacement. */
-static int decode_sequence(const unsigned char *data, unsigned length, unsigned *point) {
-    unsigned value = data[0];
-    if (length > 1) {
-        value &= (1u << (7 - length)) - 1;
-    }
-    for (unsigned i = 1; i < length; i++) {
-        if ((data[i] & 0xc0) != 0x80) {
-            return 0;
-        }
-        value = (value << 6) | (data[i] & 63);
-    }
-    *point = value;
-    return 1;
-}
-
-static int displayable(unsigned point, unsigned length) {
-    if (point < 32) {
-        return length == 1 && (point == '\r' || point == '\n' || point == '\t');
-    }
-    if ((point >= 127 && point <= 159) || (length == 3 && point < 2048) ||
-        (length == 4 && point < 65536) || point > 0x10ffff ||
-        (point >= 0xd800 && point <= 0xdfff)) {
-        return 0;
-    }
-    return 1;
-}
-
 /** Return consumed source bytes, not output bytes. Leave a split character
  * for the next read unless this is the final chunk. */
 static size_t append_text(ReplyText *out, const unsigned char *data, size_t count, int more) {
     size_t consumed = 0;
     enum { TEXT_TRAILER_RESERVE = 100 };
     while (consumed < count && out->used + TEXT_TRAILER_RESERVE < out->capacity) {
-        unsigned length = sequence_length(data[consumed]);
-        if (length > 1 && consumed + length > count && more) {
-            break;
-        }
-        unsigned point;
-        if (!length || consumed + length > count ||
-            !decode_sequence(data + consumed, length, &point)) {
+        const unsigned char *next = data + consumed;
+        size_t remaining = count - consumed;
+        Utf8Sequence sequence = utf8_read_sequence(next, remaining);
+        if (!sequence.length) {
+            if (more && utf8_sequence_length(*next) > remaining) {
+                break;
+            }
             out->text[out->used++] = '?';
             consumed++;
             continue;
         }
-        if (displayable(point, length)) {
-            memcpy(out->text + out->used, data + consumed, length);
-            out->used += length;
+        /* Replace a complete but disallowed sequence only once. */
+        if (utf8_is_scalar(sequence) && utf8_plain_character(sequence.value, UTF8_MULTILINE)) {
+            memcpy(out->text + out->used, next, sequence.length);
+            out->used += sequence.length;
         } else {
             out->text[out->used++] = '?';
         }
-        consumed += length;
+        consumed += sequence.length;
     }
     return consumed;
 }

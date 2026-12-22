@@ -7,6 +7,56 @@
 #include <stddef.h>
 #include <string.h>
 
+/** Expected byte count, or zero for a byte that cannot start a scalar. */
+static inline unsigned utf8_sequence_length(unsigned char first) {
+    return first < 128                      ? 1
+           : first >= 0xc2 && first <= 0xdf ? 2
+           : first >= 0xe0 && first <= 0xef ? 3
+           : first >= 0xf0 && first <= 0xf4 ? 4
+                                            : 0;
+}
+
+/** A complete byte sequence may still encode a forbidden value. */
+typedef struct {
+    unsigned length;
+    unsigned value;
+} Utf8Sequence;
+
+/**
+ * @brief Read one sequence without deciding how to handle invalid scalars.
+ * @param text Borrowed bytes, no terminator required.
+ * @param size Number of readable bytes.
+ * @return Zero length for an invalid lead, bad continuation or short input.
+ *         Check utf8_is_scalar before treating the value as a character.
+ */
+static inline Utf8Sequence utf8_read_sequence(const unsigned char *text, size_t size) {
+    unsigned length = size ? utf8_sequence_length(text[0]) : 0;
+    if (!length || length > size) {
+        return (Utf8Sequence){0};
+    }
+    unsigned value = text[0];
+    if (length > 1) {
+        value &= (1u << (7 - length)) - 1;
+    }
+    for (unsigned i = 1; i < length; i++) {
+        if ((text[i] & 0xc0) != 0x80) {
+            return (Utf8Sequence){0};
+        }
+        value = (value << 6) | (text[i] & 63);
+    }
+    return (Utf8Sequence){length, value};
+}
+
+/** Reject missing, overlong, surrogate and out-of-range sequences.
+ * The lead-byte check already excludes overlong two-byte encodings.
+ */
+static inline int utf8_is_scalar(Utf8Sequence sequence) {
+    unsigned cp = sequence.value;
+    return sequence.length && !(sequence.length == 3 && cp < 0x800) &&
+           !(sequence.length == 4 && cp < 0x10000) && cp <= 0x10ffff &&
+           !(cp >= 0xd800 && cp <= 0xdfff);
+}
+
 /**
  * @brief Decode one scalar without imposing a control-character policy.
  * @param text Borrowed bytes, no terminator required.
@@ -15,34 +65,12 @@
  * @return Consumed bytes, or zero for an empty, incomplete or invalid sequence.
  */
 static inline size_t utf8_scalar(const unsigned char *text, size_t size, unsigned *cp) {
-    if (!size) {
+    Utf8Sequence sequence = utf8_read_sequence(text, size);
+    if (!utf8_is_scalar(sequence)) {
         return 0;
     }
-    unsigned first = text[0];
-    if (first < 128) {
-        *cp = first;
-        return 1;
-    }
-    unsigned length = first >= 0xc2 && first <= 0xdf   ? 2
-                      : first >= 0xe0 && first <= 0xef ? 3
-                      : first >= 0xf0 && first <= 0xf4 ? 4
-                                                       : 0;
-    if (!length || length > size) {
-        return 0;
-    }
-    unsigned value = first & ((1u << (7 - length)) - 1);
-    for (unsigned i = 1; i < length; i++) {
-        if ((text[i] & 0xc0) != 0x80) {
-            return 0;
-        }
-        value = (value << 6) | (text[i] & 63);
-    }
-    if ((length == 3 && value < 0x800) || (length == 4 && value < 0x10000) ||
-        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff) {
-        return 0;
-    }
-    *cp = value;
-    return length;
+    *cp = sequence.value;
+    return sequence.length;
 }
 
 /**
