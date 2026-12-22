@@ -469,7 +469,9 @@ class SessionBoundaries(unittest.TestCase):
     def test_scan_cursor_uses_projected_boards_only(self):
         source = SRC / 'mmm_scan_cursor.c'
         if not source.exists():  # The baseline advances board positions in the adapter.
-            self.assertIn('scan_custom', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8')))
+            self.assertIn(
+                'scan_custom', tokens((SRC / 'session_mmm.c').read_text(encoding='utf-8'))
+            )
             return
         for target in ('runtime', 'test-adapters', 'test-traversal-core'):
             self.assertEqual(compile_recipe(target).count('src/mmm_scan_cursor.c'), 1, target)

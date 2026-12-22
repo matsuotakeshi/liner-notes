@@ -1685,9 +1685,9 @@ void mmm_stream_step(Session *s) {
             return;
         }
         mmm_stream_pause(s);
-    } else if (m->stream_next)
+    } else if (m->stream_next) {
         mmm_new_page(s, m->stream_next);
-    else if (!m->stream_is_board && mmm_scan_advance(&m->scan)) {
+    } else if (!m->stream_is_board && mmm_scan_advance(&m->scan)) {
         mmm_new_page(s, 0);
     } else {
         m->continuous = m->stream_is_board = m->topics = 0;

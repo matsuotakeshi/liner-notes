@@ -404,8 +404,9 @@ static void big_model_window(Session *s, uint64_t since, uint64_t until, const M
     if (m->scan.custom && !m->scan.count) {
         ArticlePage empty = {0};
         big_model_articles(s, &empty, 0);
-    } else
+    } else {
         list_page(s, 0);
+    }
 }
 
 static void news(Session *s, ArticleScope scope, int unread, int use_list) {

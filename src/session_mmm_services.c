@@ -1292,8 +1292,9 @@ void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *
 void mmm_render_news(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     m->row_count = page->count;
-    if (ktbbs_active(s))
+    if (ktbbs_active(s)) {
         ((KtbbsUi *)s->ui_binding.state)->news_at = 0;
+    }
     m->service_next = mmm_scan_continuation(&m->scan, page->next);
     DisplayListRow rows[DISPLAY_LIST_MAX];
     for (unsigned i = 0; i < page->count; i++) {
