@@ -31,6 +31,10 @@ A search page can be empty when the candidates examined so far do not match. If 
 
 `UNREAD` で未読一覧、`NEW` で次の未読、`SEEN [番号]` で既読、`UNSEEN 番号` で未読へ戻します。`SEEN NEXT` は既読にして次へ進みます。`NOTES UNREAD` は未読のあるスレッドに絞り、`NEXTBOARD` は未読がある次の閲覧可能ボードへ移動します。現在のボードは飛ばし、末尾まで探すと先頭に戻って探します。ほかに該当するボードがなければ、現在のボードと記事の選択を保ちます。
 
+`NEXTBOARD` はボード一覧の並び順に探します。番号順とは限りません。現在のボードに戻った時点で探索を終えます。
+
+`NEXTBOARD` follows catalog order, which can differ from numeric order. The search stops when it reaches the current board again.
+
 未読一覧のページを送っても既読にはなりません。`NEW` は表示中のページにかかわらず、対象の先頭の未読記事を開きます。
 
 RTBBSで一覧に続きがあるときは `+` で次のページへ進みます。`NOTES UNREAD` では未読のあるスレッドへの絞り込みを、`UNREAD` や `TREE` では表示中の対象を引き継ぎます。
