@@ -46,16 +46,19 @@ void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *tex
         break;
     }
     if (!session_helper_transfer_available(s)) {
-        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL))
+        if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_UNAVAILABLE, NULL)) {
             session_display_unavailable(s);
+        }
         return;
     }
     OperationRequest *q = mmm_request(s, '@');
-    if (!q)
+    if (!q) {
         return;
+    }
     q->action = session_transfer_action(mode);
-    if (!mmm_submit(s, q, JOB_TRANSFER))
+    if (!mmm_submit(s, q, JOB_TRANSFER)) {
         return;
+    }
     s->connection.zmodem_protocol = protocol;
     s->connection.zmodem_receive = mode;
     s->connection.zmodem_id = id;
