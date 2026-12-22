@@ -11,6 +11,12 @@
 static KtbbsUi *kt(Session *s) {
     return s->ui_binding.state;
 }
+void ktbbs_reset_news_cursor(Session *s) {
+    if (ktbbs_active(s)) {
+        kt(s)->news_at = 0;
+    }
+}
+
 static const KtbbsUi *view(const Session *s) {
     return s->ui_binding.state;
 }
@@ -424,7 +430,7 @@ static void news(Session *s, const char *text) {
     }
     if (mmm_start_new_scan(s, continuous)) {
         k->question = KT_READY;
-        k->news_at = 0;
+        ktbbs_reset_news_cursor(s);
         m->sequence_override = *text != 0;
         m->session_since = stamp;
     }

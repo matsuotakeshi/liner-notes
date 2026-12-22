@@ -417,3 +417,31 @@ int mmm_framed_menu(Session *s) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_INPUT, NULL);
     return 1;
 }
+
+void mmm_map_article_page(MmmUi *m, const ArticlePage *page, DisplayListRow *rows) {
+    _Static_assert(sizeof(m->rows) / sizeof(m->rows[0]) >=
+                       sizeof(page->rows) / sizeof(page->rows[0]),
+                   "article navigation must fit a full page");
+    _Static_assert(DISPLAY_LIST_MAX >= sizeof(page->rows) / sizeof(page->rows[0]),
+                   "numbered rows must fit a full page");
+    m->row_count = page->count;
+    for (unsigned i = 0; i < page->count; i++) {
+        m->rows[i] = page->rows[i].id;
+        if (rows) {
+            rows[i] = (DisplayListRow){.article = &page->rows[i], .number = i + 1};
+        }
+    }
+}
+
+void mmm_render_news(Session *s, const ArticlePage *page) {
+    MmmUi *m = mmm_state(s);
+    ktbbs_reset_news_cursor(s);
+    m->service_next = mmm_scan_continuation(&m->scan, page->next);
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    mmm_map_article_page(m, page, rows);
+    if (!session_display_emit_list(s, DISPLAY_SCAN_ROWS, (DisplayListView){.next = m->service_next},
+                                   rows, page->count)) {
+        session_display_unavailable(s);
+    }
+    mmm_menu(s, 1);
+}

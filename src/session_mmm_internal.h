@@ -515,6 +515,8 @@ int ktbbs_prompt(Session *);
 void ktbbs_menu(Session *, int);
 int ktbbs_editor_line(Session *, char **);
 int ktbbs_board_ready(Session *);
+/** Reset the Enter selection for a new scan or page. Other dialects have no such cursor. */
+void ktbbs_reset_news_cursor(Session *s);
 void ktbbs_render_articles(Session *, const ArticlePage *, int);
 int ktbbs_catalog_result(Session *s, MmmJob job, const OperationPage *page);
 void ktbbs_mail_page(Session *, const MailPage *);
