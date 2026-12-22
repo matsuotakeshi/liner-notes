@@ -21,6 +21,31 @@ static int budget(void *arg) {
     (*remaining)--;
     return 1;
 }
+static void check_payload_reads(Vault *v, const Principal *reader, const char *payload,
+                                const char *saved) {
+    unsigned char block[4];
+    size_t count;
+    VaultEntry entry = {0};
+    assert(vault_info(v, reader, 2, &entry) == VAULT_OK && entry.size > sizeof(block));
+    uint32_t end = entry.size;
+    assert(vault_read_block(v, reader, 2, end - 1, block, sizeof(block), &count) == VAULT_OK);
+    assert(count == 1);
+    assert(vault_read_block(v, reader, 2, end, block, sizeof(block), &count) == VAULT_OK);
+    assert(count == 0);
+    assert(rename(payload, saved) == 0);
+    FILE *short_file = fopen(payload, "wb");
+    assert(short_file && fclose(short_file) == 0);
+    entry.id = 0;
+    assert(vault_info(v, reader, 2, &entry) == VAULT_STORAGE && entry.id == 0);
+    count = 1;
+    assert(vault_read_block(v, reader, 2, end + 1, block, sizeof(block), &count) == VAULT_INVALID);
+    assert(count == 0);
+    count = 1;
+    assert(vault_read_block(v, reader, 2, end, block, sizeof(block), &count) == VAULT_STORAGE);
+    assert(count == 0);
+    assert(remove(payload) == 0 && rename(saved, payload) == 0);
+}
+
 static void partial_operations(const char *root, Vault *v, const Principal *manager,
                                const Principal *reader) {
     VaultEntry copy;
@@ -42,6 +67,7 @@ static void partial_operations(const char *root, Vault *v, const Principal *mana
     vault_close(v);
     assert(vault_open(root, &v) == VAULT_OK);
     assert(vault_info(v, manager, 2, &copy) == VAULT_OK && copy.id == 2);
+    check_payload_reads(v, reader, payload, saved);
     /* A directory at the expected path must never be removed as payload. */
     assert(rename(payload, saved) == 0 && make_directory(payload) == 0);
     assert(vault_reclaim(v, manager, 2) == VAULT_STORAGE);
