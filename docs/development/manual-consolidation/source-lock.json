@@ -373,7 +373,7 @@
   "src/mmm_input.c": "4a055a4aa7c4e201cc9a58419848bd76a72b4788e211b9b77becd1820d55a102",
   "src/mmm_input.h": "34d954d239e422d25fae5d24d32b488f7ce572a2c9e7f5729bf881862b577ed7",
   "src/session_mmm_menu.c": "9681f01d1786d050fd45eb9591210c4bd2681636cab10bf15d0eb4ae1a477eb3",
-  "src/session_mmm.c": "124d197bda148ad9266df6b755622992fef620ebe90c5590a2a24a30692f113b",
+  "src/session_mmm.c": "1c9336924381dd7b0282c0ef7235bb3032f1c28a4fe5c65ac20473b50a94cc26",
   "tests/test_mmm_input.c": "d2ceb4ee25d5d1e317bd2c3dc31268465a97a0f1a25c3d66c585f742906f69c7",
   "tests/test_mmm_ui.py": "52812c44a56349a946b89fa4f87abcc5617c07daa2608d47d650ce4d0e04da42",
   "src/session_mmm_internal.h": "a5688ca524b5c65777bed4e390c9f3cdcf5e7260459c8dd588f2497f828b0750",
