@@ -104,9 +104,9 @@ static void busy_chat_commands(void) {
         const char *input;
         int valid;
     } cases[] = {
-        {"hello", 1}, {"/who", 1}, {"/wire 4 Hello", 1}, {"/say /who", 1},
-        {full, 1}, {over, 0}, {"", 0}, {"/other", 0}, {"/wire 4", 0},
-        {"/wire 0 hi", 0}, {"bad\033", 0},
+        {"hello", 1},   {"/who", 1}, {"/wire 4 Hello", 1}, {"/say /who", 1}, {full, 1},
+        {over, 0},      {"", 0},     {"/other", 0},        {"/wire 4", 0},   {"/wire 0 hi", 0},
+        {"bad\033", 0},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         char line[sizeof(over)];

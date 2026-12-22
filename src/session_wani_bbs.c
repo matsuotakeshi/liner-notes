@@ -1108,17 +1108,18 @@ static void chat_input(Session *s, char *line) {
         wani(s)->common.chatting = 0;
         home(s);
         wani_menu(s, 1);
-    } else if (!strcmp(line, "?"))
+    } else if (!strcmp(line, "?")) {
         wani_menu(s, 1);
-    else if (!strcmp(line, "/who"))
+    } else if (!strcmp(line, "/who")) {
         mmm_chat_control(s, MMM_CHAT_ONLINE);
-    else if (!strncmp(line, "/wire ", 6)) {
+    } else if (!strncmp(line, "/wire ", 6)) {
         WaniCommand target = wani_command(line + 6);
         uint32_t id;
-        if (mmm_number(target.word, &id) && chat_text_valid(target.argument))
+        if (mmm_number(target.word, &id) && chat_text_valid(target.argument)) {
             mmm_telegram_send(s, mmm_telegram_select(s, id), target.argument);
-        else
+        } else {
             mmm_bad_service_command(s);
+        }
     } else if (*line == '/' || !mmm_chat_message(s, MMM_CHAT_SAY, line)) {
         mmm_bad_service_command(s);
     }

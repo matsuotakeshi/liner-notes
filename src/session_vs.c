@@ -806,13 +806,14 @@ static void chat_line(Session *s, char *line) {
         chat_leave(s->core.id);
         vs(s)->common.chatting = 0;
         home(s);
-    } else if (key(c, "/W"))
+    } else if (key(c, "/W")) {
         mmm_list_peers(s, &vs(s)->peers);
-    else if (key(c, "/T"))
+    } else if (key(c, "/T")) {
         telegram(s, c.argument);
-    else if (key(c, "/M") && chat_text_valid(c.argument)) {
-        if (!chat_memo(s->core.id, c.argument))
+    } else if (key(c, "/M") && chat_text_valid(c.argument)) {
+        if (!chat_memo(s->core.id, c.argument)) {
             bad(s);
+        }
     } else if (key(c, "/S")) {
         if (!mmm_chat_message(s, MMM_CHAT_CALL, c.argument)) {
             bad(s);

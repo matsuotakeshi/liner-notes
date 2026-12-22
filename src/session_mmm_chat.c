@@ -160,8 +160,9 @@ void mmm_chat_line(Session *s, const char *text) {
 
 int mmm_chat_event(Session *s, const ChatEvent *e) {
     const MmmUi *m = mmm_view(s);
-    if (erika_active(s) && e->kind == 'I')
+    if (erika_active(s) && e->kind == 'I') {
         return erika_chat_notice(s, e);
+    }
     if (e->kind == 'I' || e->kind == 'C') {
         if (vs_active(s)) {
             if (s->core.pending || m->screen == NEW_SCREEN || vs_chat_busy(s)) {
@@ -171,22 +172,27 @@ int mmm_chat_event(Session *s, const ChatEvent *e) {
             return 0;
         }
     }
-    if (strchr("LJS", e->kind) && !m->chatting)
+    if (strchr("LJS", e->kind) && !m->chatting) {
         return 1;
+    }
     /* MASH telegrams also have a sender acknowledgement outside the room. */
     if (e->kind == 'O' && !m->chatting && s->ui_binding.active != session_ui_mash() &&
-        !big_model_active(s))
+        !big_model_active(s)) {
         return 1;
-    if (!strchr("WISCJLOE", e->kind) || (e->kind == 'E' && !e->presence_end))
+    }
+    if (!strchr("WISCJLOE", e->kind) || (e->kind == 'E' && !e->presence_end)) {
         return 1;
+    }
     char text[DISPLAY_OUTPUT_MAX];
-    if (session_display_render_chat_event(s, e, text, sizeof(text)))
+    if (session_display_render_chat_event(s, e, text, sizeof(text))) {
         session_impl_queue_text(s, text);
-    else if (e->kind != 'E')
+    } else if (e->kind != 'E') {
         return 0;
+    }
     if (!e->replay && e->connection != s->core.id &&
-        (e->kind == 'I' || e->kind == 'S' || e->kind == 'C'))
+        (e->kind == 'I' || e->kind == 'S' || e->kind == 'C')) {
         mmm_prompt(s);
+    }
     return s->core.active;
 }
 
@@ -216,16 +222,17 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         m->chatting = 1;
         m->screen = CHAT_SCREEN;
         ok = session_chat_join_room(s, r);
-        if (ok)
+        if (ok) {
             mmm_menu(s, 1);
-        else {
+        } else {
             m->chatting = 0;
             m->screen = MAIN_SCREEN;
         }
         break;
     case 'O':
-        if (!session_display_emit(s, DISPLAY_ONLINE_HEADING) && big_model_active(s))
+        if (!session_display_emit(s, DISPLAY_ONLINE_HEADING) && big_model_active(s)) {
             session_display_menu_or_notice(s, DISPLAY_DIALOG_BIG_CONNECTIONS, NULL);
+        }
         chat_online(s->core.id);
         ok = 1;
         break;
@@ -255,14 +262,15 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         break;
     case 'C':
         ok = chat_call(s->core.id, r->text, now);
-        if (ok > 0)
+        if (ok > 0) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_NOTIFIED, NULL);
-        else if (!ok) {
+        } else if (!ok) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_SYSOP_ABSENT, NULL);
             return;
         }
         break;
     }
-    if (ok <= 0)
+    if (ok <= 0) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_CHAT_UNAVAILABLE, NULL);
+    }
 }
