@@ -515,6 +515,64 @@ static void file_news_selection(void) {
     }
 }
 
+/* A list needs one terminator for the whole page, including the footer. */
+static void list_capacity(Session *s) {
+    const DisplayListRow rows[] = {{.id = 9, .title = "first.txt", .description = "First"},
+                                   {.id = 11, .title = "last.txt", .description = "Last"}};
+    const DisplayListView view = {.next = 13};
+    char expected[2048], actual[2048];
+    assert(session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, 2, 0, expected,
+                                       sizeof(expected)));
+    const char *first = strstr(expected, "first.txt");
+    assert(first && strstr(first, "last.txt"));
+    size_t length = strlen(expected);
+    assert(length + 1 < sizeof(actual));
+    memset(actual, '!', sizeof(actual));
+    assert(!session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, 2, 0, actual, length));
+    assert(actual[length] == '!');
+    assert(session_display_render_list(s, DISPLAY_FILE_ROWS, view, rows, 2, 0, actual, length + 1));
+    assert(!strcmp(actual, expected) && actual[length + 1] == '!');
+}
+
+static void list_delivery(void) {
+    static Session s;
+    static Memory output;
+    static const DoorListing games = {
+        .games = {{.id = 2, .title = "First game"}, {.id = 6, .title = "Next game"}}, .count = 2};
+    const ConnectionSummary admin[] = {{.id = 33, .login = "Alpha"}, {.id = 71, .login = "Beta"}};
+    const ChatPresenceRow peers[] = {{.connection = 33, .login = "Alpha"},
+                                     {.connection = 71, .login = "Beta", .accepts_telegram = 1}};
+    SessionIO io = {&output, text, NULL, NULL};
+    const char *body = (const char *)output.data;
+    for (int lang = LANGUAGE_JA; lang < LANGUAGE_COUNT; lang++) {
+        SessionUiConfig cfg = session_ui_default();
+        assert(session_ui_configure(&cfg, "FIXED", "rtbbs", "rtbbs"));
+        assert(session_init_ui(&s, io, 33, 4, 1, 1, 1, (Language)lang, &cfg));
+        s.core.user = 2;
+        list_capacity(&s);
+        reset(&output);
+        assert(!session_display_emit_admin_connections(&s, admin, 2) && !output.size);
+        s.core.admin = 1;
+        assert(!session_display_emit_admin_connections(&s, NULL, CONNECTION_MAX + 1));
+        assert(!output.size && session_display_emit_admin_connections(&s, admin, 2));
+        assert(strstr(body, "Alpha") && strstr(strstr(body, "Alpha"), "Beta"));
+        reset(&output);
+        assert(session_display_emit_doors(&s, &games, 1));
+        assert(strstr(body, "First game") && strstr(strstr(body, "First game"), "Next game"));
+        session_dispose(&s);
+
+        cfg = session_ui_default();
+        assert(session_ui_configure(&cfg, "FIXED", "erika-k", "erika-k"));
+        assert(session_init_ui(&s, io, 33, 4, 1, 1, 1, (Language)lang, &cfg));
+        s.core.user = 2;
+        reset(&output);
+        assert(!session_display_emit_peers(&s, NULL, CONNECTION_MAX + 1, NULL));
+        assert(!output.size && session_display_emit_peers(&s, peers, 2, NULL));
+        assert(strstr(body, "Alpha") && strstr(strstr(body, "Alpha"), "Beta"));
+        session_dispose(&s);
+    }
+}
+
 /* The vault shares file data, not the screen that owns its continuation. */
 static void vault_page_output(void) {
     static Session s;
@@ -1483,6 +1541,7 @@ int main(int argc, char **argv) {
     busy_parent_lookup();
     mail_page_output();
     vault_page_output();
+    list_delivery();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
