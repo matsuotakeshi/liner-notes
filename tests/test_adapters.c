@@ -117,6 +117,18 @@ static void busy_chat_commands(void) {
         assert((strstr((char *)output.data, "Invalid command") != NULL) == !cases[i].valid);
         assert(session.core.pending && ui.job == JOB_MAIL && ui.screen == CHAT_SCREEN);
     }
+    const MmmChatMessage kinds[] = {MMM_CHAT_CALL, MMM_CHAT_SAY};
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        reset(&output);
+        assert(!mmm_chat_message(&session, kinds[i], ""));
+        assert(!mmm_chat_message(&session, kinds[i], "\xc0\xaf"));
+        assert(!mmm_chat_message(&session, kinds[i], "hello\033"));
+        assert(!mmm_chat_message(&session, kinds[i], over));
+        assert(!output.size);
+        assert(mmm_chat_message(&session, kinds[i], full));
+        assert(strstr((char *)output.data, "Request unavailable"));
+        assert(session.core.pending && ui.job == JOB_MAIL && ui.screen == CHAT_SCREEN);
+    }
 }
 
 /** A busy session keeps the last accepted directory and page cursors. */
