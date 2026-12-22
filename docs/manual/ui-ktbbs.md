@@ -35,6 +35,12 @@ KTBBS風の端末モードでは会員認証が必要です。利用できる機
 
 ## 関連する共通機能
 
+本文のページ停止中は Enter または空白で次へ進みます。`0` で途中で打ち切ると、
+その読書操作では既読の更新を要求しません。すでに読んだ記事を未読に戻す操作ではありません。
+
+At an article page break, press Enter or Space to continue. Leaving early with `0`
+skips the read receipt for this view. Previously read articles stay read.
+
 [掲示板](boards.md) · [記事検索と未読](article-search.md) · [メール](mail.md) · [会話](conversation.md) · [保管庫と転送](files.md) · [ゲーム](external-games.md) · [WebUI](web-users.md) · [UI横断表](ui-comparison.md)
 
 ## ログイン後の画面

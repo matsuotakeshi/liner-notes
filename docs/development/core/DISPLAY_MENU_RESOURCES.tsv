@@ -492,7 +492,7 @@ DISPLAY_GUIDE_BIG_EMPTY_PAGE	messages.txt#GUIDE_BIG_EMPTY_PAGE		―	―	―	―	
 DISPLAY_GUIDE_BIG_EXPLORE	messages.txt#GUIDE_BIG_EXPLORE		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_HEADLINES	messages.txt#GUIDE_BIG_HEADLINES		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_NEXT_PAGE	messages.txt#GUIDE_BIG_NEXT_PAGE		―	―	―	―	UI	―	―	―	―	―
-DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE	messages.txt#GUIDE_BIG_PAGE_UNAVAILABLE	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
+DISPLAY_GUIDE_BIG_PAGE_UNAVAILABLE	messages.txt#GUIDE_BIG_PAGE_UNAVAILABLE	session_mmm_results.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_RESERVED	messages.txt#GUIDE_BIG_RESERVED	session_big_model.c	―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_ROOT	messages.txt#GUIDE_BIG_ROOT		―	―	―	―	UI	―	―	―	―	―
 DISPLAY_GUIDE_BIG_SCAN_ALL	messages.txt#GUIDE_BIG_SCAN_ALL		―	―	―	―	UI	―	―	―	―	―
@@ -567,7 +567,7 @@ DISPLAY_GUIDE_KT_EMPTY	messages.txt#GUIDE_KT_EMPTY		―	―	―	UI	―	―	―	�
 DISPLAY_GUIDE_KT_GAMES	messages.txt#GUIDE_KT_GAMES	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_INDEX	messages.txt#GUIDE_KT_INDEX	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_MAIL	messages.txt#GUIDE_KT_MAIL	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
-DISPLAY_GUIDE_KT_PAGE_ERROR	messages.txt#GUIDE_KT_PAGE_ERROR	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
+DISPLAY_GUIDE_KT_PAGE_ERROR	messages.txt#GUIDE_KT_PAGE_ERROR	session_mmm_results.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_READ	messages.txt#GUIDE_KT_READ	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_REGISTRATION	messages.txt#GUIDE_KT_REGISTRATION	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_GUIDE_KT_SETTINGS	messages.txt#GUIDE_KT_SETTINGS	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
