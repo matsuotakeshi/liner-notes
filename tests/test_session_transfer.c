@@ -1,5 +1,6 @@
 /* Inspect the prepared request before the busy Session Core rejects submission. */
 #include "session_internal.h"
+#include "session_display.h"
 #include "vault_commands.h"
 #include "vault_types.h"
 #include <assert.h>
@@ -278,6 +279,33 @@ static void transfer_ready_test(Session *s) {
     free(completion);
 }
 
+static void transfer_prompt_test(void) {
+    static const struct {
+        TransferMode mode;
+        DisplayScreen screen;
+    } personal[] = {
+        {ZHOST_RECEIVE_PERSONAL, DISPLAY_TRANSFER_PERSONAL_READY},
+        {ZHOST_RECEIVE_BINARY, DISPLAY_GUIDE_PERSONAL_BINARY_READY},
+        {ZHOST_SEND_BINARY, DISPLAY_GUIDE_PERSONAL_SEND_READY},
+    };
+    for (size_t i = 0; i < sizeof(personal) / sizeof(*personal); i++) {
+        for (unsigned protocol = 0; protocol < 8; protocol++) {
+            assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, personal[i].mode,
+                                                  protocol) == personal[i].screen);
+        }
+    }
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, VAULT_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_ZMODEM_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_CLASSIC, VAULT_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_RECEIVE_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, MAIL_RESUME_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_RECEIVE_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_MMM, VAULT_SEND_BATCH, 0) ==
+           DISPLAY_TRANSFER_BATCH_SEND_READY);
+    assert(session_display_transfer_ready(TRANSFER_PROMPTS_CLASSIC, MAIL_SEND_BATCH, 2) ==
+           DISPLAY_TRANSFER_READY);
+}
+
 static void mail_batch_start(Session *s) {
     BoardResult *completion = calloc(1, sizeof(*completion));
     assert(completion);
@@ -321,6 +349,7 @@ void session_transfer_test(void) {
     raw_commands(s);
     request_categories();
     transfer_ready_test(s);
+    transfer_prompt_test();
     mail_batch_start(s);
     free(ui);
     free(s);

@@ -643,6 +643,37 @@ int session_display_terminal_notice(const Session *s, SessionNotice kind, unsign
     return n >= 0 && (size_t)n < size;
 }
 
+DisplayScreen session_display_transfer_ready(TransferPromptSet prompts, int mode,
+                                             unsigned protocol) {
+    if (prompts == TRANSFER_PROMPTS_MMM) {
+        switch (mode) {
+        case ZHOST_RECEIVE_BINARY:
+            return DISPLAY_GUIDE_PERSONAL_BINARY_READY;
+        case ZHOST_SEND_BINARY:
+            return DISPLAY_GUIDE_PERSONAL_SEND_READY;
+        case ZHOST_RECEIVE_PERSONAL:
+            return DISPLAY_TRANSFER_PERSONAL_READY;
+        }
+    }
+    if (protocol) {
+        return DISPLAY_TRANSFER_READY;
+    }
+    switch (mode) {
+    case VAULT_SEND_BATCH:
+    case MAIL_SEND_BATCH:
+        return DISPLAY_TRANSFER_BATCH_SEND_READY;
+    case VAULT_UPLOAD_BATCH:
+    case MAIL_UPLOAD_BATCH:
+    case MAIL_RESUME_BATCH:
+        return DISPLAY_TRANSFER_BATCH_RECEIVE_READY;
+    case VAULT_RESUME_BATCH:
+        return prompts == TRANSFER_PROMPTS_CLASSIC ? DISPLAY_TRANSFER_BATCH_RECEIVE_READY
+                                                   : DISPLAY_TRANSFER_ZMODEM_READY;
+    default:
+        return DISPLAY_TRANSFER_ZMODEM_READY;
+    }
+}
+
 DisplayScreen session_display_transfer_error(int recovery) {
     static const DisplayScreen detail[] = {
         DISPLAY_TRANSFER_RESUME_NO_PENDING, DISPLAY_TRANSFER_RESUME_MISMATCH,

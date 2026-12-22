@@ -453,14 +453,14 @@ DISPLAY_TELEGRAM_MENU	menus/telegram.txt	session_erika_k.c	―	―	―	―	―	�
 DISPLAY_MMM_TERMINAL_SIZE	menus/terminal-summary.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_WANI_TOPIC_NUMBER	menus/topic-number.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_TOPIC_TEXT	menus/topic-text.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_TRANSFER_BATCH_RECEIVE_READY	menus/transfer-batch-receive-ready.txt	session_mmm_results.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_BATCH_SEND_READY	menus/transfer-batch-send-ready.txt	session_mmm_results.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_RECEIVE_READY	menus/transfer-batch-receive-ready.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_BATCH_SEND_READY	menus/transfer-batch-send-ready.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_KT_TRANSFER_DIRECTION	menus/transfer-direction.txt	session_ktbbs.c	―	―	―	UI	―	―	―	―	―	―
 DISPLAY_TRANSFER_FILENAME	menus/transfer-filename.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
 DISPLAY_TRANSFER_PROTOCOL	menus/transfer-protocol.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_TRANSFER_READY	menus/transfer-ready.txt	session_mmm_results.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_READY	menus/transfer-ready.txt	session_display.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_SIZE	menus/transfer-size.txt	session_output.c	UI	―	―	―	―	―	―	―	―	―
-DISPLAY_TRANSFER_ZMODEM_READY	menus/transfer-zmodem-ready.txt	session_mmm_results.c, session_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_ZMODEM_READY	menus/transfer-zmodem-ready.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRAVERSAL_PROMPT	menus/traversal-prompt.txt	session_mmm_menu.c	―	―	―	UI	UI	―	―	―	―	―
 DISPLAY_UI_CHOICE_GUIDE	menus/ui-choice-guide.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_UI_HINT	menus/ui-hint.txt	session_ui.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -598,7 +598,7 @@ DISPLAY_GUIDE_NOTE_UNAVAILABLE	messages.txt#GUIDE_NOTE_UNAVAILABLE	session_mmm_r
 DISPLAY_GUIDE_NO_VISIBLE_ARTICLES	messages.txt#GUIDE_NO_VISIBLE_ARTICLES	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm.c, session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_FAILED	messages.txt#GUIDE_PERSONAL_BINARY_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_BINARY_READY	messages.txt#GUIDE_PERSONAL_BINARY_READY	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY_READY	messages.txt#GUIDE_PERSONAL_BINARY_READY	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_USAGE	messages.txt#GUIDE_PERSONAL_BINARY_USAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_CLEARED	messages.txt#GUIDE_PERSONAL_CLEARED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_COMMANDS	messages.txt#GUIDE_PERSONAL_COMMANDS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -609,7 +609,7 @@ DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED	messages.txt#GUIDE_PERSONAL_IMPORT_FAILED	s
 DISPLAY_GUIDE_PERSONAL_RECEIVED	messages.txt#GUIDE_PERSONAL_RECEIVED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_RECEIVE_FAILED	messages.txt#GUIDE_PERSONAL_RECEIVE_FAILED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_SAVED	messages.txt#GUIDE_PERSONAL_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_SEND_READY	messages.txt#GUIDE_PERSONAL_SEND_READY	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_SEND_READY	messages.txt#GUIDE_PERSONAL_SEND_READY	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_SENT	messages.txt#GUIDE_PERSONAL_SENT	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PROFILE_EMPTY	messages.txt#GUIDE_PROFILE_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PROFILE_SAVED	messages.txt#GUIDE_PROFILE_SAVED	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1087,7 +1087,7 @@ DISPLAY_TRANSFER_MAIL_UPLOAD	notices/transfer-mail-upload.txt	session_transfer.c
 DISPLAY_TRANSFER_NO_ATTACHMENTS	notices/transfer-no-attachments.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_PERSONAL_FAILED	notices/transfer-personal-failed.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_PERSONAL_PROTOCOL	notices/transfer-personal-protocol.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_TRANSFER_PERSONAL_READY	notices/transfer-personal-ready.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_TRANSFER_PERSONAL_READY	notices/transfer-personal-ready.txt	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_PERSONAL_RECEIVED	notices/transfer-personal-received.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_PERSONAL_SIZE	notices/transfer-personal-size.txt	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_TRANSFER_PROGRESS	notices/transfer-progress.txt	session_display.c	UI	共通	共通	共通	共通	共通	共通	共通	共通	共通

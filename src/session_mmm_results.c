@@ -7,7 +7,6 @@
 #include "session_vs.h"
 #include "session_wwiv.h"
 #include "session_erika_k.h"
-#include "zmodem_host.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -681,40 +680,13 @@ static int handle_personal_result(Session *s, MmmJob job, const OperationResult 
     return 1;
 }
 
-/* Personal transfers precede protocol-specific prompts, then the legacy batch modes. */
-static DisplayScreen transfer_screen(int mode, int protocol) {
-    if (mode == ZHOST_RECEIVE_BINARY) {
-        return DISPLAY_GUIDE_PERSONAL_BINARY_READY;
-    }
-    if (mode == ZHOST_SEND_BINARY) {
-        return DISPLAY_GUIDE_PERSONAL_SEND_READY;
-    }
-    if (mode == ZHOST_RECEIVE_PERSONAL) {
-        return DISPLAY_TRANSFER_PERSONAL_READY;
-    }
-    if (protocol) {
-        return DISPLAY_TRANSFER_READY;
-    }
-    switch (mode) {
-    case VAULT_SEND_BATCH:
-    case MAIL_SEND_BATCH:
-        return DISPLAY_TRANSFER_BATCH_SEND_READY;
-    case VAULT_UPLOAD_BATCH:
-    case MAIL_UPLOAD_BATCH:
-    case MAIL_RESUME_BATCH:
-        return DISPLAY_TRANSFER_BATCH_RECEIVE_READY;
-    default:
-        return DISPLAY_TRANSFER_ZMODEM_READY;
-    }
-}
-
 /** Render the notice before switching the connection to binary mode. */
 static void transfer_result(Session *s, const OperationResult *r) {
     MmmUi *m = mmm_state(s);
     s->connection.zmodem_start = 0;
     if (r->binary_enter) {
-        DisplayScreen ready =
-            transfer_screen(s->connection.zmodem_receive, s->connection.zmodem_protocol);
+        DisplayScreen ready = session_display_transfer_ready(
+            TRANSFER_PROMPTS_MMM, s->connection.zmodem_receive, s->connection.zmodem_protocol);
         char text[1024];
         int rendered = session_display_render_transfer(s, ready, NULL, text, sizeof(text));
         s->connection.zmodem = 1;

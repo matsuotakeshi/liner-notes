@@ -470,44 +470,44 @@ int session_impl_mail_batch_result(Session *s, const BoardResult *completion, ui
     return 0;
 }
 
+static const char *transfer_ready_fallback(const Ui *ui, DisplayScreen screen) {
+    switch (screen) {
+    case DISPLAY_TRANSFER_READY:
+        return ui->language == LANGUAGE_JA
+                   ? "選択した方式で端末の転送を開始してください。\r\n"
+                   : "Start terminal transfer using the selected protocol.\r\n";
+    case DISPLAY_TRANSFER_BATCH_RECEIVE_READY:
+        return ui_text(ui, MSG_ZMODEM_BATCH_UPLOAD_READY);
+    case DISPLAY_TRANSFER_BATCH_SEND_READY:
+        return ui_text(ui, MSG_ZMODEM_BATCH_READY);
+    default:
+        return ui_text(ui, MSG_ZMODEM_READY);
+    }
+}
+
 int session_impl_transfer_result(Session *s, const BoardResult *completion, uint64_t now) {
     (void)now;
-    if (s->connection.zmodem_start) {
-        s->connection.zmodem_start = 0;
-        if (completion->binary_enter) {
-            int mode = s->connection.zmodem_receive;
-            int uploading = mode == VAULT_UPLOAD_BATCH || mode == VAULT_RESUME_BATCH ||
-                            mode == MAIL_UPLOAD_BATCH || mode == MAIL_RESUME_BATCH;
-            int downloading = mode == VAULT_SEND_BATCH || mode == MAIL_SEND_BATCH;
-            int other = s->connection.zmodem_protocol != 0;
-            DisplayScreen screen = other         ? DISPLAY_TRANSFER_READY
-                                   : uploading   ? DISPLAY_TRANSFER_BATCH_RECEIVE_READY
-                                   : downloading ? DISPLAY_TRANSFER_BATCH_SEND_READY
-                                                 : DISPLAY_TRANSFER_ZMODEM_READY;
-            char notice[1024];
-            int rendered = session_display_render_transfer(s, screen, NULL, notice, sizeof(notice));
-            s->connection.zmodem = 1;
-            session_impl_page_clear(s);
-            rtbbs(s)->reading.reader.active = 0;
-            if (rendered)
-                session_impl_queue_text(s, notice);
-            else if (other)
-                session_impl_queue_text(
-                    s, rtbbs(s)->presentation.ui.language == LANGUAGE_JA
-                           ? "選択した方式で端末の転送を開始してください。\r\n"
-                           : "Start terminal transfer using the selected protocol.\r\n");
-            else
-                session_impl_queue_text(
-                    s, ui_text(&rtbbs(s)->presentation.ui, uploading ? MSG_ZMODEM_BATCH_UPLOAD_READY
-                                                           : downloading ? MSG_ZMODEM_BATCH_READY
-                                                                         : MSG_ZMODEM_READY));
-        } else {
-            session_impl_emit(s, completion->text);
-            session_impl_prompt(s);
-        }
+    if (!s->connection.zmodem_start) {
+        return 0;
+    }
+    s->connection.zmodem_start = 0;
+    if (!completion->binary_enter) {
+        session_impl_emit(s, completion->text);
+        session_impl_prompt(s);
         return 1;
     }
-    return 0;
+
+    /* The renderer needs the terminal state before the transition to binary I/O. */
+    DisplayScreen screen = session_display_transfer_ready(
+        TRANSFER_PROMPTS_CLASSIC, s->connection.zmodem_receive, s->connection.zmodem_protocol);
+    char notice[1024];
+    int rendered = session_display_render_transfer(s, screen, NULL, notice, sizeof(notice));
+    s->connection.zmodem = 1;
+    session_impl_page_clear(s);
+    rtbbs(s)->reading.reader.active = 0;
+    const Ui *ui = &rtbbs(s)->presentation.ui;
+    session_impl_queue_text(s, rendered ? notice : transfer_ready_fallback(ui, screen));
+    return 1;
 }
 
 void session_rtbbs_transfer_receipt(Session *s, uint32_t file) {

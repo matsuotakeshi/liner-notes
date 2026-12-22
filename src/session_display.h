@@ -35,6 +35,12 @@ int session_display_render_transfer(const Session *, DisplayScreen, const Displa
 int session_display_emit_transfer(Session *, DisplayScreen, const DisplayTransferView *);
 int session_display_transfer_progress(const Session *, unsigned percent, uint64_t bytes,
                                       uint64_t total, char *, size_t);
+/** Select a start notice for an accepted request. No transfer state changes.
+ * Classic prompts include vault batch resume. The MMM family has separate
+ * prompts for personal files, even when a non-ZMODEM protocol is selected. */
+typedef enum { TRANSFER_PROMPTS_CLASSIC, TRANSFER_PROMPTS_MMM } TransferPromptSet;
+DisplayScreen session_display_transfer_ready(TransferPromptSet prompts, int mode,
+                                             unsigned protocol);
 DisplayScreen session_display_transfer_error(int recovery);
 
 enum { DISPLAY_LIST_MAX = 8, DISPLAY_DIRECTORY_MAX = 15 };
