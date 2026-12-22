@@ -42,17 +42,30 @@ static inline const char *decimal_prefix(const char *text, uint32_t minimum, uin
  * @brief Require a complete unsigned 32-bit field with no suffix.
  * @param text Borrowed NUL-terminated input.
  * @param minimum Smallest accepted value, inclusive.
+ * @param maximum Largest accepted value, inclusive.
  * @param[out] out Receives the value only after the entire field is validated.
  * @return 1 on success, 0 on invalid input.
  */
-static inline int decimal_field(const char *text, uint32_t minimum, uint32_t *out) {
+static inline int decimal_bounded_field(const char *text, uint32_t minimum, uint32_t maximum,
+                                        uint32_t *out) {
     uint32_t value;
-    const char *end = decimal_prefix(text, minimum, UINT32_MAX, &value);
+    const char *end = decimal_prefix(text, minimum, maximum, &value);
     if (!end || *end) {
         return 0;
     }
     *out = value;
     return 1;
+}
+
+/**
+ * @brief Require a complete unsigned 32-bit field with no suffix.
+ * @param text Borrowed NUL-terminated input.
+ * @param minimum Smallest accepted value, inclusive.
+ * @param[out] out Receives the value only after the entire field is validated.
+ * @return 1 on success, 0 on invalid input.
+ */
+static inline int decimal_field(const char *text, uint32_t minimum, uint32_t *out) {
+    return decimal_bounded_field(text, minimum, UINT32_MAX, out);
 }
 
 /**

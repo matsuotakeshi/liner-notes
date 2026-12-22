@@ -1,49 +1,11 @@
 #include "vault.h"
+#include "decimal_input.h"
+#include "hex_lower.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <openssl/evp.h>
-static int decimal(const char *s, uint32_t maximum, uint32_t *out) {
-    uint32_t n = 0;
-    if (!*s) {
-        return 0;
-    }
-    for (; *s; s++) {
-        if (*s < '0' || *s > '9' || n > (maximum - (unsigned)(*s - '0')) / 10) {
-            return 0;
-        }
-        n = n * 10 + (unsigned)(*s - '0');
-        if (n > maximum) {
-            return 0;
-        }
-    }
-    *out = n;
-    return 1;
-}
-static int number(const char *s, uint32_t *id) {
-    return decimal(s, VAULT_ID_MAX, id) && *id != 0;
-}
-static int hash_arg(const char *s, unsigned char out[32]) {
-    if (strlen(s) != 64) {
-        return 0;
-    }
-    for (int i = 0; i < 32; i++) {
-        unsigned n = 0;
-        for (int j = 0; j < 2; j++) {
-            unsigned c = (unsigned char)s[2 * i + j];
-            if (c >= '0' && c <= '9') {
-                c -= '0';
-            } else if (c >= 'a' && c <= 'f') {
-                c = c - 'a' + 10;
-            } else {
-                return 0;
-            }
-            n = n * 16 + c;
-        }
-        out[i] = (unsigned char)n;
-    }
-    return 1;
-}
+
 static void show(VaultEntry *e) {
     char hash[65];
     vault_hex(e->sha256, hash);
@@ -123,7 +85,8 @@ static VaultResult print_files(Vault *v, const Principal *p, const char *query,
 static VaultResult start_upload(Vault *v, const Principal *p, char **args) {
     uint32_t size, id = 0;
     unsigned char hash[32];
-    if (!decimal(args[0], VAULT_MAX_BYTES, &size) || !hash_arg(args[1], hash)) {
+    if (!decimal_bounded_field(args[0], 0, VAULT_MAX_BYTES, &size) ||
+        !hex_lower_decode(args[1], hash, sizeof(hash))) {
         return VAULT_INVALID;
     }
     VaultResult r = vault_upload_start(v, p, size, hash, args[2], args[3], &id);
@@ -135,7 +98,7 @@ static VaultResult start_upload(Vault *v, const Principal *p, char **args) {
 static VaultResult write_upload(Vault *v, const Principal *p, uint32_t id, const char *position,
                                 const char *path) {
     uint32_t offset, next;
-    if (!decimal(position, VAULT_MAX_BYTES, &offset)) {
+    if (!decimal_bounded_field(position, 0, VAULT_MAX_BYTES, &offset)) {
         return VAULT_INVALID;
     }
     FILE *in = fopen(path, "rb");
@@ -225,7 +188,7 @@ static int dispatch_by_id(Vault *v, const Principal *p, int argc, char **argv,
     const char *cmd = argv[1];
     uint32_t id;
     VaultEntry e;
-    if (argc < 4 || !number(argv[3], &id)) {
+    if (argc < 4 || !decimal_bounded_field(argv[3], 1, VAULT_ID_MAX, &id)) {
         return 0;
     }
     if (!strcmp(cmd, "upload-write") && argc == 6) {

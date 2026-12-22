@@ -744,7 +744,7 @@ check: test-terminal-policy
 # Shared command words and decimal input for arguments, cursors and vault filenames.
 runtime test-adapters test-wwiv-input test-erika-k-input test-wani-bbs-input test-net-cock-input test-board-wani: src/command_word.h
 runtime test-adapters test-connector-protocol test-batch-core test-editor-interface: src/decimal_input.h src/content_limits.h
-vaultctl test-vault-core test-upload-core: src/decimal_input.h src/content_limits.h
+vaultctl test-vault-core test-upload-core test-transfer-connector: src/decimal_input.h src/content_limits.h
 test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-board-wani: src/decimal_input.h src/content_limits.h
 
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
@@ -848,7 +848,7 @@ test-authentication-core test-member-core: src/member_fields.h src/registration_
 memberctl: src/registration_policy.h
 test-transfer-connector: src/vault_commands.h
 runtime test-adapters test-transfer-connector test-vault-bridge: src/vault_reply.h src/vault_types.h
-runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector: src/hex_lower.h
+runtime test-adapters vaultctl test-vault-core test-vault-publication test-upload-core test-transfer-connector test-download-core: src/hex_lower.h
 runtime test-adapters test-vault-bridge test-userlog test-stage61-userlog: src/reply_text.h
 test-article-core test-traversal-core test-userlog test-stage61-userlog: src/member_fields.h src/userlog_types.h
 vaultctl memberctl dbconvert test-download-core test-vault-core test-vault-query-core test-vault-management-core test-mail-core test-upload-core test-transfer-connector: src/vault_types.h

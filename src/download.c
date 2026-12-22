@@ -1,28 +1,10 @@
 #include "download.h"
 #include "download_core.h"
+#include "hex_lower.h"
 #include <string.h>
 #include <stdio.h>
 #include <inttypes.h>
 #include <openssl/evp.h>
-static int parse_hash(const char *text, unsigned char out[32]) {
-    if (strlen(text) != 64)
-        return 0;
-    for (unsigned i = 0; i < 32; i++) {
-        unsigned x = 0;
-        for (unsigned j = 0; j < 2; j++) {
-            unsigned c = (unsigned char)text[i * 2 + j];
-            if (c >= '0' && c <= '9')
-                c -= '0';
-            else if (c >= 'a' && c <= 'f')
-                c = c - 'a' + 10;
-            else
-                return 0;
-            x = x * 16 + c;
-        }
-        out[i] = (unsigned char)x;
-    }
-    return 1;
-}
 
 static const char *download_error(DownloadOutcome r) {
     switch (r) {
@@ -84,7 +66,7 @@ int downloads_command_result(Vault *v, const Principal *p, const char *line, con
         if (sscanf(line + 9, "%32s %64s%n", token, hash, &n) != 2 || line[9 + n])
             goto fail;
         DownloadDigest digest = {0};
-        digest.valid = parse_hash(hash, digest.bytes);
+        digest.valid = hex_lower_decode(hash, digest.bytes, sizeof(digest.bytes));
         DownloadCompleted completed;
         status = download_core_finish(v, p, token, &digest, &completed);
         if (status != DOWNLOAD_OK)

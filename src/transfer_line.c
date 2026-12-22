@@ -1,4 +1,5 @@
 #include "transfer_line.h"
+#include "decimal_input.h"
 #include "hex_lower.h"
 #include "vault_reply.h"
 #include <stdio.h>
@@ -17,39 +18,7 @@ int transfer_line_command(const char *s) {
     }
     return 0;
 }
-static int number(const char *s, uint32_t max, uint32_t *out) {
-    uint64_t n = 0;
-    if (!*s)
-        return 0;
-    for (; *s; s++) {
-        if (*s < '0' || *s > '9')
-            return 0;
-        n = n * 10 + (unsigned)(*s - '0');
-        if (n > max)
-            return 0;
-    }
-    *out = (uint32_t)n;
-    return 1;
-}
-static int hash(const char *s, unsigned char out[32]) {
-    if (strlen(s) != 64)
-        return 0;
-    for (int i = 0; i < 32; i++) {
-        unsigned n = 0;
-        for (int j = 0; j < 2; j++) {
-            unsigned c = (unsigned char)s[2 * i + j];
-            if (c >= '0' && c <= '9')
-                c -= '0';
-            else if (c >= 'a' && c <= 'f')
-                c = c - 'a' + 10;
-            else
-                return 0;
-            n = n * 16 + c;
-        }
-        out[i] = (unsigned char)n;
-    }
-    return 1;
-}
+
 static int decode(const char *s, unsigned char *out, size_t max, size_t *count) {
     if (!strcmp(s, "-")) {
         *count = 0;
@@ -105,8 +74,8 @@ static int text_field(const char *token, char *out, size_t limit, int required) 
 
 static int parse_start(char *const *tokens, size_t n, TransferRequest *q) {
     int category = !strcmp(tokens[0], "FILESTARTIN");
-    if (n != (category ? 6u : 5u) || !number(tokens[1], VAULT_MAX_BYTES, &q->size) ||
-        !hash(tokens[2], q->sha256) || !text_field(tokens[3], q->name, 100, 1) ||
+    if (n != (category ? 6u : 5u) || !decimal_bounded_field(tokens[1], 0, VAULT_MAX_BYTES, &q->size) ||
+        !hex_lower_decode(tokens[2], q->sha256, sizeof(q->sha256)) || !text_field(tokens[3], q->name, 100, 1) ||
         !text_field(tokens[4], q->description, 240, 0) ||
         (category && !text_field(tokens[5], q->category, 48, 0))) {
         return 0;
@@ -117,18 +86,18 @@ static int parse_start(char *const *tokens, size_t n, TransferRequest *q) {
 
 static int parse_file_request(char *const *tokens, size_t n, TransferRequest *q) {
     const char *command = tokens[0];
-    if (!number(tokens[1], VAULT_ID_MAX, &q->id) || !q->id) {
+    if (!decimal_bounded_field(tokens[1], 1, VAULT_ID_MAX, &q->id)) {
         return 0;
     }
     if (!strcmp(command, "FILEGET") || !strcmp(command, "FILEGETBLOCK")) {
-        if (n != 3 || !number(tokens[2], VAULT_MAX_BYTES, &q->offset)) {
+        if (n != 3 || !decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset)) {
             return 0;
         }
         q->operation = TRANSFER_READ;
         q->count = !strcmp(command, "FILEGETBLOCK") ? VAULT_BLOCK : VAULT_CHUNK;
     } else if (!strcmp(command, "FILEPUT") || !strcmp(command, "FILEPUTBLOCK")) {
         size_t limit = !strcmp(command, "FILEPUTBLOCK") ? VAULT_BLOCK : TRANSFER_LINE_CHUNK;
-        if (n != 4 || !number(tokens[2], VAULT_MAX_BYTES, &q->offset) ||
+        if (n != 4 || !decimal_bounded_field(tokens[2], 0, VAULT_MAX_BYTES, &q->offset) ||
             !decode(tokens[3], q->bytes, limit, &q->count) || !q->count) {
             return 0;
         }
