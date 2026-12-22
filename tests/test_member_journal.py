@@ -187,6 +187,31 @@ def notification_changes(binary, source):
         compact(binary, source, journal(accounts + [invalid]))
 
 
+def rights_changes(binary, source):
+    pending = account(1, b'pending', True)
+    actor = account(2, b'actor')
+    approval = row('V', values=[(16, 2), (20, 100)])
+    groups = row('G', values=[(8, 1), (12, 2), (16, 4), (20, 8), (24, 2), (28, 101)])
+    # A later L replaces only groups 1..32. The snapshot names the owner and omits timestamps.
+    level = row('L', values=[(8, 5), (12, 1 << 31), (16, 2), (20, 102)])
+    updated = row('G', values=[(8, 1 << 31), (12, 2), (16, 4), (20, 8), (24, 1)])
+    want = journal(
+        [
+            account(1, b'pending'),
+            actor,
+            row('L', values=[(8, 5), (12, 1 << 31), (16, 1)]),
+            updated,
+            row('L', 2, values=[(8, 2), (16, 2)]),
+        ]
+    )
+    compact(binary, source, journal([pending, actor, approval, groups, level]), want)
+    compact(binary, source, want, want)
+    for event, offset in ((approval, 16), (level, 16), (groups, 24)):
+        invalid = event.copy()
+        put(invalid, offset, 3)
+        compact(binary, source, journal([pending, actor, invalid]))
+
+
 def group_and_mute_limits(binary, source):
     accounts = [account(i, f'm{i}'.encode()) for i in range(1, 35)]
     levels = [row('L', i, values=[(8, 2), (16, i)]) for i in range(1, 35)]
@@ -303,6 +328,7 @@ def run(binary):
         compact(binary, source, raw[:135])
         compact(binary, source, raw[:135] + bytes([raw[135] ^ 1]))
         group_and_mute_limits(binary, source)
+        rights_changes(binary, source)
         notification_changes(binary, source)
         legacy_preferences(binary, source)
         draft_lengths(binary, source)
