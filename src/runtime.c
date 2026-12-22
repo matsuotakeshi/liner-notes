@@ -32,6 +32,7 @@
 #include "zmodem_host.h"
 #include "members.h"
 #include "vault_commands.h"
+#include "transfer_line.h"
 #include <limits.h>
 #include <openssl/crypto.h>
 #ifdef _WIN32
@@ -711,14 +712,13 @@ static int helper_command(BoardRequest *q, const char *line) {
     if (strncmp(line, "FILE ", 5)) {
         return 0;
     }
-    char *end;
-    unsigned long id = strtoul(line + 5, &end, 10);
-    if (end == line + 5 || *end || !id || id > VAULT_ID_MAX) {
+    uint32_t id = transfer_line_file_id(line + 5);
+    if (!id) {
         return 0;
     }
     q->op = 'Y';
     q->action = VAULT_CMD_INFO;
-    q->number = (uint32_t)id;
+    q->number = id;
     return 1;
 }
 

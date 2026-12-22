@@ -121,13 +121,12 @@ static void mail_transfer_execute(const BoardRequest *q, BoardResult *r) {
         return;
     }
     if (!strncmp(q->body, "FILE ", 5)) {
-        char *end;
-        unsigned long id = strtoul(q->body + 5, &end, 10);
-        if (end == q->body + 5 || *end || !id || id > VAULT_ID_MAX) {
+        uint32_t id = transfer_line_file_id(q->body + 5);
+        if (!id) {
             board_fail(r, "ERR no file\r\n");
             return;
         }
-        mail_transfer_control(q, r, &context, TRANSFER_INFO, (uint32_t)id);
+        mail_transfer_control(q, r, &context, TRANSFER_INFO, id);
         return;
     }
     TransferBackend backend = {&context, mail_transfer_request};

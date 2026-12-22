@@ -3,8 +3,18 @@
 #include "hex_lower.h"
 #include "vault_reply.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <openssl/evp.h>
+
+uint32_t transfer_line_file_id(const char *argument) {
+    char *end;
+    unsigned long id = strtoul(argument, &end, 10);
+    if (end == argument || *end || !id || id > VAULT_ID_MAX) {
+        return 0;
+    }
+    return (uint32_t)id;
+}
 
 int transfer_line_command(const char *s) {
     static const char *names[] = {"FILEOPEN",     "FILEFETCH",  "FILEFETCHBLOCK", "FILEPUTBLOCK",

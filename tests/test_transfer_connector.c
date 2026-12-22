@@ -135,6 +135,12 @@ int main(void) {
     assert(!transfer_line_command("ADMIN"));
     assert(!transfer_line_command("MFILEGET 7 0"));
     assert(!transfer_line_command("FILE 7"));
+    assert(transfer_line_file_id("  +007") == 7);
+    assert(transfer_line_file_id("2147483646") == VAULT_ID_MAX);
+    assert(!transfer_line_file_id("2147483647"));
+    assert(!transfer_line_file_id("7 "));
+    assert(!transfer_line_file_id("0"));
+    assert(!transfer_line_file_id(""));
     assert(!transfer_line_command("FILEFETCHB"));
     assert(!transfer_line_command("FILEDONE\t7"));
     assert(transfer_line_command("FILEFETCHBLOCK 7 0"));
