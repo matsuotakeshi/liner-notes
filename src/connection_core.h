@@ -28,6 +28,12 @@ typedef struct {
     uint64_t limit_at; /* Monotonic milliseconds, zero for an unlimited session. */
     ConnectionDecision decision;
 } ConnectionTime;
+/* Allow another producer step while at least half the queue is free.
+ * Each write must still fit the remaining space. */
+static inline int connection_output_ready(size_t queued, size_t capacity) {
+    return queued <= capacity / 2;
+}
+
 void connection_input(ConnectionClock *, uint64_t);
 ConnectionTime connection_time_check(const ConnectionPolicy *policy, ConnectionClock *clock,
                                      const ConnectionState *state, uint64_t now);

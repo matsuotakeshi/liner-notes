@@ -4,6 +4,18 @@
 #include <stdio.h>
 #include <string.h>
 
+static void output_pressure(void) {
+    const size_t capacities[] = {1, 2, 3, 8192, SIZE_MAX};
+    for (size_t i = 0; i < sizeof(capacities) / sizeof(capacities[0]); i++) {
+        size_t capacity = capacities[i];
+        size_t half = capacity / 2;
+        assert(connection_output_ready(0, capacity));
+        assert(!connection_output_ready(capacity, capacity));
+        assert(!connection_output_ready(half + 1, capacity));
+        assert(connection_output_ready(half, capacity));
+    }
+}
+
 static void time_limits(void) {
     ConnectionPolicy p = {
         .level_seconds = {3, 0, 10, 0, 0, 0}, .warning_seconds = 2, .grace_seconds = 1};
@@ -283,6 +295,7 @@ static void control_replies(void) {
 }
 
 int main(void) {
+    output_pressure();
     time_limits();
     session_deadline();
     idle_limits();
