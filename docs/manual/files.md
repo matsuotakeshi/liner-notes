@@ -9,10 +9,14 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 `FILEBOARDS` は表示順の数値が小さい順に並び、同じ値なら登録順です。
 ページをめくる間にボードの追加や並び順の変更があった場合は、先頭から一覧を開き直してください。
 閲覧・登録できるかどうかは、各ページの表示時に確認します。
+保管庫ではボードのパスの大文字と小文字を区別します。`Docs` と `docs` は別のボードです。
+複製先や登録先は一覧に表示されたパスと同じ表記で指定してください。
 
 `FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
 If a board is added or reordered while you are paging, reopen the list from the start.
 The server checks read and upload permissions for each page.
+Vault board paths are case-sensitive. For example, `Docs` and `docs` are separate boards.
+Use the exact path shown in the list when copying or uploading a file.
 
 Lは一覧、Iは案内、Uは登録、D番号は取得、Bはバッチ、Sは検索、Nは日付新着です。現在位置を維持して操作します。親ボードの閲覧権限・共通パスワードも適用され、`FILEUNLOCK パス` で非表示入力します。パスワード解除は接続中だけで、変更・ログアウトで無効です。
 
