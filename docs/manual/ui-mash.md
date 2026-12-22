@@ -39,6 +39,12 @@ In a continuous article scan, press `c` to pause. Press `c` again to resume, or 
 
 ## 関連する共通機能
 
+ニュースの連続表示には小文字の `-n` を指定します。巡回基準日の例は `sets 2000-01-01` です。
+日付の後に空白を加えると引数の上限を超えます。現在の設定は `sets` で確認できます。
+
+Use lowercase `-n` in `readnews -n`. To set the scan date for this session,
+enter `sets 2000-01-01` without trailing spaces. Enter `sets` to check the setting.
+
 局が切り替えを許可している場合、主画面で `UI mmm` を使うと、一覧の番号を覚えずに
 MMM風へ移れます。パスワードを尋ねられている間は、切替コマンドを入力しないでください。
 
