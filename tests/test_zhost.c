@@ -24,6 +24,51 @@ static int fixture_dup2(int oldfd, int newfd) {
 #define dup2 fixture_dup2
 #include "../src/zmodem_host.c"
 #undef dup2
+
+/* A private transfer may span several requests. Do not advance while a
+ * response is pending, and terminate once, even for an empty snapshot. */
+static void personal_frames(void) {
+    char payload[501];
+    char bytes[501] = {0};
+    bytes[499] = (char)0xff;
+    bytes[500] = (char)0x8a;
+    ZHost h = {.payload = payload, .personal = ZHOST_SEND_BINARY};
+    assert(zhost_personal_source(&h, bytes, sizeof(bytes)));
+    assert(personal_next(&h) && h.sent == 500 && h.answer_size == 1006);
+    assert(!memcmp(h.answer, "DATA 00", 7) && !memcmp(h.answer + 1003, "ff\n", 3));
+    assert(!personal_next(&h) && h.sent == 500);
+    h.answer_size = 0;
+    assert(personal_next(&h) && h.sent == 501 && h.answer_size == 8);
+    assert(!memcmp(h.answer, "DATA 8a\n", 8));
+    h.answer_size = 0;
+    assert(personal_next(&h) && h.answer_size == 4 && !memcmp(h.answer, "END\n", 4));
+    h.answer_size = 0;
+    assert(!personal_next(&h));
+
+    h = (ZHost){.payload = payload, .personal = ZHOST_SEND_BINARY};
+    assert(zhost_personal_source(&h, bytes, 0));
+    assert(personal_next(&h) && h.answer_size == 4 && !memcmp(h.answer, "END\n", 4));
+    h.answer_size = 0;
+    assert(!personal_next(&h));
+}
+
+/* Reject malformed digits without losing an already decoded prefix. Only
+ * binary receipts may contain an embedded zero. */
+static void personal_digits(void) {
+    char payload[4];
+    ZHost h = {.payload = payload, .personal = ZHOST_RECEIVE_PERSONAL};
+    memcpy(h.command, "PFILE ff00", 10);
+    h.command_size = 10;
+    assert(!personal_chunk(&h) && h.personal_size == 1 && (unsigned char)payload[0] == 255);
+    h.personal_size = 0;
+    h.personal = ZHOST_RECEIVE_BINARY;
+    assert(personal_chunk(&h) && h.personal_size == 2 && !payload[1]);
+    h.command[9] = 'A';
+    assert(!personal_chunk(&h) && h.personal_size == 3 && (unsigned char)payload[2] == 255);
+    h.command_size--;
+    assert(!personal_chunk(&h) && h.personal_size == 3);
+}
+
 static uint64_t now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -277,6 +322,8 @@ static void watchdog(const char *path) {
 }
 
 int main(void) {
+    personal_frames();
+    personal_digits();
     control_chunks();
     control_order();
     control_limits();
