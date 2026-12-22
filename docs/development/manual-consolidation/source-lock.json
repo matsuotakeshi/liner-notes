@@ -475,7 +475,7 @@
   "tests/test_session_chat.c": "2feb6f9e7f0d961e764ea43ba258b468832b8348775246bf6e4386f79e1b7fa7",
   "tests/test_session_services.c": "e35159f28f1c5c09ebfa07aaf1c81d1d5d96a3fbaf0e47be511d0072b32a50d2",
   "tests/test_session_vault.c": "f7ed05b99760596d9c4ccc32a5cbdfb329c35726068c45adf4aebcbd60937e08",
-  "tests/test_session_results.c": "caf7d8908ffb7aa3e8ea1561b7f6d5d405a1d038406e42d3f02669874b99a31b",
+  "tests/test_session_results.c": "4bf95e6c4b9a12c83cb0274c176cb252f4035c4bb9066bb7d04cc56efd596542",
   "src/board_request.c": "deec8ed5cc8fb264c97eb65ea499a63d67bc871c59bea8b1bf7746d92c84ffce",
   "src/board_request.h": "a04e9c4d6b2c8cf880b9231d3cc09535e644d855dfb3c06e87576cd68d314c88",
   "src/board_mail.c": "0db9e952a6269b30f1c8c94ada60b2056531f972d26603bc98a07979aad76286",
