@@ -2096,6 +2096,35 @@ static int start_ssh(const RuntimeOptions *options, LnSshConfig *ssh, LnSshServe
     return 0;
 }
 
+static int log_disabled(const char *path) {
+    return path && !strcmp(path, "-");
+}
+
+static int open_startup_user_log(const RuntimeOptions *options) {
+    if (!board_enabled || log_disabled(options->user_log)) {
+        return 1;
+    }
+    if (options->user_log) {
+        return userlog_open_file(options->user_log);
+    }
+    return userlog_open(options->members_file ? options->members_file : options->board_file);
+}
+
+/* Build the default before checking the chat switch. An overlong path is
+ * a configuration error even when chat is disabled. */
+static int resolve_chat_log_path(RuntimeOptions *options) {
+    if (options->chat_log || !options->members_file) {
+        return 1;
+    }
+    int length = snprintf(options->chat_default, sizeof(options->chat_default), "%s.chatlog",
+                          options->members_file);
+    if (length < 0 || (size_t)length >= sizeof(options->chat_default)) {
+        return 0;
+    }
+    options->chat_log = options->chat_default;
+    return 1;
+}
+
 static int start_board_services(RuntimeOptions *options) {
     const char *members = options->members_file;
     if (options->board_file) {
@@ -2106,23 +2135,17 @@ static int start_board_services(RuntimeOptions *options) {
         board_enabled = 1;
         member_mode = members != NULL;
     }
-    if (board_enabled && (!options->user_log || strcmp(options->user_log, "-")) &&
-        !(options->user_log ? userlog_open_file(options->user_log)
-                            : userlog_open(members ? members : options->board_file))) {
+    if (!open_startup_user_log(options)) {
         fprintf(stderr, "userlog: cannot open/lock/validate\n");
         board_stop();
         return 1;
     }
-    if (!options->chat_log && members) {
-        int n =
-            snprintf(options->chat_default, sizeof(options->chat_default), "%s.chatlog", members);
-        if (n < 0 || (size_t)n >= sizeof(options->chat_default)) {
-            return 2;
-        }
-        options->chat_log = options->chat_default;
+    if (!resolve_chat_log_path(options)) {
+        return 2;
     }
-    if (options->chat_log && strcmp(options->chat_log, "-") && board_feature_enabled("chat") &&
-        !chat_log_open(options->chat_log)) {
+    const char *chat_path = options->chat_log;
+    if (chat_path && !log_disabled(chat_path) && board_feature_enabled("chat") &&
+        !chat_log_open(chat_path)) {
         fprintf(stderr, "chat log: cannot open/lock/validate\n");
         board_stop();
         return 1;
