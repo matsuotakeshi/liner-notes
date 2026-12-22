@@ -1,4 +1,5 @@
 #include "session_policy_core.h"
+#include "transfer_mode.h"
 #include <string.h>
 
 /* Keep both command grammars exact. Display aliases are not accepted as commands. */
@@ -44,7 +45,7 @@ int transfer_single_file_only(unsigned protocol) {
     return protocol >= PROTOCOL_COUNT || protocols[protocol].single;
 }
 
-TransferSelection transfer_check_selection(TransferMode mode, unsigned protocol) {
+TransferSelection transfer_check_selection(int mode, unsigned protocol) {
     switch (mode) {
     case VAULT_RESUME:
     case MAIL_RESUME_BATCH:

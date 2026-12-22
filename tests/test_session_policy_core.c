@@ -42,7 +42,7 @@ static void selected_transfer_modes(void) {
             } else if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) && single) {
                 expected = TRANSFER_NEEDS_BATCH;
             }
-            assert(transfer_check_selection((TransferMode)mode, protocol) == expected);
+            assert(transfer_check_selection((int)mode, protocol) == expected);
         }
     }
 }
