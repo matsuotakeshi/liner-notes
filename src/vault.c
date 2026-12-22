@@ -138,6 +138,26 @@ static int regular_open(const char *p, int flags) {
     }
     return fd;
 }
+
+/* Open only an authorized numbered payload. The caller owns the descriptor.
+ * Reads and restores check the indexed length immediately. Copies must instead
+ * detect a length mismatch during their guarded stream into the new file. */
+static int open_payload(Vault *v, uint32_t id, const uint32_t *expected_size) {
+    char name[4096];
+    if (!id || !path(v, name, id)) {
+        return -1;
+    }
+    int fd = regular_open(name, O_RDONLY);
+    if (fd >= 0 && expected_size) {
+        struct STAT st;
+        if (FSTAT(fd, &st) || st.st_size != *expected_size) {
+            CLOSE(fd);
+            return -1;
+        }
+    }
+    return fd;
+}
+
 static int io_all(int fd, unsigned char *buf, size_t n, int write_mode) {
     while (n) {
         int k = write_mode ? (int)WRITE(fd, buf, (unsigned)n) : (int)READ(fd, buf, (unsigned)n);
@@ -1064,12 +1084,8 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
         uint32_t size = file->entry.size;
         unsigned char expected[32], value[32];
         memcpy(expected, file->entry.sha256, sizeof(expected));
-        char name[4096];
-        path(v, name, id);
-        int blob = regular_open(name, O_RDONLY);
-        struct STAT st;
-        int okay = blob >= 0 && !FSTAT(blob, &st) && st.st_size == size &&
-                   payload_digest(v, PAYLOAD_RESTORE, blob, -1, size, value) &&
+        int blob = open_payload(v, id, &size);
+        int okay = blob >= 0 && payload_digest(v, PAYLOAD_RESTORE, blob, -1, size, value) &&
                    !memcmp(value, expected, sizeof(value));
         if (blob >= 0) {
             CLOSE(blob);
@@ -1261,12 +1277,8 @@ static VaultResult open_reader(Vault *v, const Principal *p, uint32_t id, uint32
     } else if (offset > reader->file->entry.size) {
         r = VAULT_INVALID;
     } else {
-        char file[4096];
-        path(v, file, id);
-        reader->blob_fd = regular_open(file, O_RDONLY);
-        struct STAT st;
-        if (reader->blob_fd < 0 || FSTAT(reader->blob_fd, &st) ||
-            st.st_size != reader->file->entry.size) {
+        reader->blob_fd = open_payload(v, id, &reader->file->entry.size);
+        if (reader->blob_fd < 0) {
             r = VAULT_STORAGE;
         }
     }
@@ -2270,58 +2282,63 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
     return 1;
 }
 
+/* Under the index lock, copy the source metadata before quota accounting
+ * can evict the borrowed file. Never use the new ID to open the source. */
+static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
+                                VaultEntry *copy) {
+    const FileState *file = indexed_file(v, id);
+    if (!file || file->hidden) {
+        return VAULT_NOT_FOUND;
+    }
+    *copy = file->entry;
+    FileDestination dest;
+    if (!resolve_destination(v, category, &dest) ||
+        !manages_file_boards(v, p, copy->category, &dest) ||
+        (dest.index >= 0 && !board_allows_at(v, p, (unsigned)dest.index, 1))) {
+        return VAULT_DENIED;
+    }
+    if (copy->size > ln_limit("FILE", VAULT_MAX_BYTES)) {
+        return VAULT_LIMIT;
+    }
+    return allocate_file_id(v, COPY_EVENTS, copy->size, &copy->id);
+}
+
 VaultResult vault_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                        VaultEntry *out) {
     if (!vault_board_path_valid(category)) {
         return VAULT_INVALID;
     }
     int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    int source = -1;
-    char src[4096];
-    VaultEntry e = {0};
-    const FileState *file = indexed_file(v, id);
-    if (!file || file->hidden) {
-        r = VAULT_NOT_FOUND;
-        goto done_copy;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
     }
-    e = file->entry;
-    /* Only a copy publishes a new payload and needs an upload destination. */
-    FileDestination dest;
-    if (!resolve_destination(v, category, &dest) || !manages_file_boards(v, p, e.category, &dest) ||
-        (dest.index >= 0 && !board_allows_at(v, p, (unsigned)dest.index, 1))) {
-        r = VAULT_DENIED;
-        goto done_copy;
+    VaultEntry copy;
+    result = prepare_copy(v, p, id, category, &copy);
+    if (result != VAULT_OK) {
+        CLOSE(fd);
+        return result;
     }
-    if (e.size > ln_limit("FILE", VAULT_MAX_BYTES)) {
-        r = VAULT_LIMIT;
-        goto done_copy;
-    }
-    r = allocate_file_id(v, COPY_EVENTS, e.size, &e.id);
-    if (r != VAULT_OK) {
-        goto done_copy;
-    }
-    path(v, src, id);
-    source = regular_open(src, O_RDONLY);
+    int source = open_payload(v, id, NULL);
     if (source < 0) {
-        r = VAULT_STORAGE;
-        goto done_copy;
+        CLOSE(fd);
+        return VAULT_STORAGE;
     }
-    strcpy(e.category, category);
-    r = publish_payload(v, PAYLOAD_COPY, source, fd, &e);
-    if (r == VAULT_OK)
-        r = write_event(v, fd, 'Q', e.id, p->subject, "COPY", timestamp());
-    if (r == VAULT_OK && e.ascii)
-        r = write_event(v, fd, 'T', e.id, p->subject, "1", timestamp());
-    if (r == VAULT_OK)
-        *out = e;
-done_copy:
-    if (source >= 0)
-        CLOSE(source);
+    strcpy(copy.category, category);
+    result = publish_payload(v, PAYLOAD_COPY, source, fd, &copy);
+    /* Once published, a later metadata failure must never remove the payload. */
+    if (result == VAULT_OK) {
+        result = write_event(v, fd, 'Q', copy.id, p->subject, "COPY", timestamp());
+    }
+    if (result == VAULT_OK && copy.ascii) {
+        result = write_event(v, fd, 'T', copy.id, p->subject, "1", timestamp());
+    }
+    if (result == VAULT_OK) {
+        *out = copy;
+    }
+    CLOSE(source);
     CLOSE(fd);
-    return r;
+    return result;
 }
 
 VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, const char *protocol) {
