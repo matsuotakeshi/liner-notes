@@ -1561,10 +1561,12 @@ static void refresh_board_list(Session *s) {
     if (ops && ops->refresh) {
         ops->refresh(s);
     }
-    if (m->screen == NOTES_SCREEN || m->screen == INDEX_SCREEN)
+    if (m->screen == NOTES_SCREEN || m->screen == INDEX_SCREEN) {
         m->row_count = m->next = 0;
-    if (m->screen == NEW_SCREEN)
+    }
+    if (m->screen == NEW_SCREEN) {
         m->row_count = 0;
+    }
 }
 static int unsupported_line(Session *s, char *line, size_t size) {
     (void)s;
@@ -1866,14 +1868,18 @@ static const MmmProfileOps *profile_ops(const Session *s) {
         {&ktbbs_adapter, ktbbs_ready, ktbbs_prompt, ktbbs_menu, ktbbs_line, .secret = NULL},
         {&big_model_adapter, big_model_ready, big_model_prompt, big_model_menu, big_model_line,
          .secret = big_model_secret},
-        {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret, .refresh = wani_refresh},
+        {&wani_adapter, wani_ready, wani_prompt, wani_menu, wani_line, .secret = wani_secret,
+         .refresh = wani_refresh},
         {&net_cock_adapter, net_cock_ready, net_cock_prompt, net_cock_menu, net_cock_line,
          .secret = net_cock_secret, .enter_member = net_cock_enter, .tick = net_cock_tick},
-        {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic, .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
+        {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic,
+         .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
-         .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh, .tick = wwiv_tick},
+         .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh,
+         .tick = wwiv_tick},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
-         .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop, .stop_scan = erika_cancel_scan, .tick = erika_tick},
+         .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop,
+         .stop_scan = erika_cancel_scan, .tick = erika_tick},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
     if (active == session_ui_mmm() || active == session_ui_mash()) {
