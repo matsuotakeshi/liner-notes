@@ -707,6 +707,24 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
     consume_input(c, consumed);
 }
 
+/* Use the session's normalized dimensions for both transports. A vanished
+ * PTY is handled by door_pump and must not end the BBS connection. */
+static void apply_dimensions(Session *s, Door *door, unsigned columns, unsigned rows) {
+    session_dimensions(s, columns, rows);
+    if (door) {
+        (void)door_resize(door, s->connection.columns, s->connection.rows);
+    }
+}
+
+/* Compare the raw reports first: no NAWS means keep the member's settings. */
+static void apply_naws(Connection *c, Door *door, unsigned old_width, unsigned old_height) {
+    const Terminal *t = &c->terminal;
+    if (t->mode == TERMINAL_TELNET &&
+        (old_width != t->telnet.width || old_height != t->telnet.height)) {
+        apply_dimensions(&c->app, door, t->telnet.width, t->telnet.height);
+    }
+}
+
 static void door_advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (!s->core.active || s->core.closing) {
@@ -737,13 +755,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
         }
     }
     consume_input(c, used);
-    if (c->terminal.mode == TERMINAL_TELNET &&
-        (old_width != c->terminal.telnet.width || old_height != c->terminal.telnet.height)) {
-        session_dimensions(s, c->terminal.telnet.width, c->terminal.telnet.height);
-        /* A vanished PTY must not kill the BBS session: door_pump handles exit. */
-        if (!done)
-            (void)door_resize(c->door, s->connection.columns, s->connection.rows);
-    }
+    apply_naws(c, done ? NULL : c->door, old_width, old_height);
     if (!done && c->queued <= OUT_CAP / 2)
         done = door_pump(c->door, zbytes, c, now);
     if (done) {
@@ -916,10 +928,7 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     if (result > 0 || t->size != old_size) {
         connection_input(&c->clock, now);
     }
-    if (t->mode == TERMINAL_TELNET &&
-        (old_width != t->telnet.width || old_height != t->telnet.height)) {
-        session_dimensions(s, t->telnet.width, t->telnet.height);
-    }
+    apply_naws(c, NULL, old_width, old_height);
     if (result < 0 || secret_echo_refused(c)) {
         return -1;
     }
@@ -1222,10 +1231,7 @@ static int advance_ssh(Connection *c, uint64_t now, int *timeout) {
     }
     unsigned columns, rows;
     if (ln_ssh_dimensions(c->ssh, &columns, &rows)) {
-        session_dimensions(&c->app, columns, rows);
-        if (c->door) {
-            (void)door_resize(c->door, c->app.connection.columns, c->app.connection.rows);
-        }
+        apply_dimensions(&c->app, c->door, columns, rows);
     }
     c->ssh_input_held = control == LN_SSH_MORE_MESSAGES;
     if (c->ssh_input_held) {
