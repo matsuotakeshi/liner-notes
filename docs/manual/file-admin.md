@@ -19,6 +19,12 @@ FILEBOARDOPTIONS パス|BOARDまたはMENU 表示順 取得履歴保持件数
 
 既存ボードの `FILEBOARDSET` で変わるのは閲覧と登録の条件です。表示名、案内文、担当者、パスワード、表示順、取得履歴の保持件数は維持されます。子ボードを新設する場合は、先に親ボードを作成してください。
 
+たとえば `A/B/C` を一般会員に公開するときは、ルート、`A`、`A/B`、`A/B/C` の閲覧条件を確認します。
+`A/BB` のように名前の似た別のボードの設定は影響しません。表示順を変えても親子関係は同じです。
+
+For ordinary members to read `A/B/C`, check the read permissions on the root, `A`, `A/B` and `A/B/C`.
+A similarly named board such as `A/BB` is outside that path. Changing menu order does not change the hierarchy.
+
 `FILEBOARDNAME` の表示名はUTF-8で80バイトまでの1行です。例えば漢字やかなを1文字3バイトで入力した場合、26文字で78バイトになります。複数行の説明には `FILEINFOEDIT` を使います。
 
 `FILEBOARDNAME` accepts a single line of up to 80 UTF-8 bytes for the display name. Use `FILEINFOEDIT` for a multiline introduction.
