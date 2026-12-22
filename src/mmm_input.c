@@ -408,6 +408,33 @@ int mmm_scanlist_update(char *argument, MmmScanTargets *out) {
     return 1;
 }
 
+int mash_news_open(const char *argument, MmmOpen *out) {
+    if (*argument && strcmp(argument, "-n")) {
+        return 0;
+    }
+    int continuous = *argument != 0;
+    *out = (MmmOpen){
+        .mode = MMM_OPEN_INDEX, .board = "@mash-news", .continuous = continuous, .all = continuous};
+    return 1;
+}
+
+static size_t trim_end(char *line, size_t length) {
+    while (length && space(line[length - 1])) {
+        line[--length] = 0;
+    }
+    return length;
+}
+
+int mash_sequence_argument(const char *argument, char out[MASH_SEQUENCE_BYTES + 1]) {
+    size_t length = strlen(argument);
+    if (length > MASH_SEQUENCE_BYTES) {
+        return 0;
+    }
+    memcpy(out, argument, length + 1);
+    trim_end(out, length);
+    return 1;
+}
+
 MmmInput mmm_parse(char *line, MmmInputMode mode) {
     static const MmmCommand main_choices[] = {
         MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,
@@ -416,10 +443,7 @@ MmmInput mmm_parse(char *line, MmmInputMode mode) {
     while (space(*line)) {
         line++;
     }
-    size_t n = strlen(line);
-    while (n && space(line[n - 1])) {
-        line[--n] = 0;
-    }
+    size_t n = trim_end(line, strlen(line));
     if (!n) {
         return (MmmInput){.command = MMM_MENU};
     }

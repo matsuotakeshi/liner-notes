@@ -490,23 +490,21 @@ void mmm_ui_choose_profile(Session *s, char *arg) {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_UI_UNAVAILABLE, NULL);
 }
 
-static void open_command(Session *s, char *arg) {
-    MmmOpen command;
-    if (!mmm_open_parse(arg, &command)) {
-        mmm_bad_service_command(s);
-        return;
-    }
+/* Both open and readnews resolve the board through the same authorized request. */
+static void open_board(Session *s, MmmOpen command) {
     static const MmmBoardAction actions[] = {OPEN_INDEX, OPEN_BASE, OPEN_NEW, OPEN_NEW_OR_INDEX};
     MmmUi *m = mmm_state(s);
     m->continuous = command.continuous;
     m->stream_paused = 0;
     m->stream_all = command.all;
     m->stream_is_board = command.continuous;
-    if (command.mode == MMM_OPEN_ARTICLE)
+    if (command.mode == MMM_OPEN_ARTICLE) {
         m->target = command.article;
+    }
     mmm_ui_enter_board(s, command.board, command.continuous ? OPEN_NEW : actions[command.mode]);
-    if (!s->core.pending && m->input != INPUT_BOARD_PASSWORD)
+    if (!s->core.pending && m->input != INPUT_BOARD_PASSWORD) {
         m->continuous = m->stream_is_board = 0;
+    }
 }
 
 int mmm_open_new_only(const MmmUi *m) {
@@ -704,6 +702,8 @@ static void mash_usage(Session *s, MashCommand cmd) {
     session_display_menu_or_notice(s, usage[cmd], NULL);
 }
 
+static void sequencer_command(Session *s, const char *arg);
+
 static int mash_command(Session *s, const char *text) {
     MashInput input = mash_parse(text);
     if (input.command == MASH_UNKNOWN) {
@@ -724,24 +724,23 @@ static int mash_command(Session *s, const char *text) {
             session_display_menu_or_notice(s, DISPLAY_GUIDE_MASH_PROFILE, NULL);
         }
         return 1;
-    case MASH_NEWS:
-        if (!*arg || !strcmp(arg, "-n")) {
-            /* The reserved label resolves through the same ACL as a named board. */
-            char news[32];
-            snprintf(news, sizeof(news), "%s @mash-news", *arg ? "-n -a" : "-i");
+    case MASH_NEWS: {
+        MmmOpen news;
+        if (mash_news_open(arg, &news)) {
             m->topics = 1;
-            open_command(s, news);
+            open_board(s, news);
             return 1;
         }
         break;
-    case MASH_SEQUENCER:
-        if (strlen(arg) <= 10) {
-            char sequence[32];
-            snprintf(sequence, sizeof(sequence), "setsequencer %s", arg);
-            command(s, sequence);
+    }
+    case MASH_SEQUENCER: {
+        char sequence[MASH_SEQUENCE_BYTES + 1];
+        if (mash_sequence_argument(arg, sequence)) {
+            sequencer_command(s, sequence);
             return 1;
         }
         break;
+    }
     case MASH_SYSOP:
         if (board_feature_enabled("chat")) {
             mmm_sysop_call(s, arg);
@@ -847,6 +846,11 @@ static void begin_new_scan(Session *s, const char *arg) {
 }
 
 static void sequencer_command(Session *s, const char *arg) {
+    /* Exact MASH -? already displayed its own help before trimming. */
+    if (!strcmp(arg, "-?")) {
+        command_usage(s, MMM_SEQUENCER);
+        return;
+    }
     MmmUi *m = mmm_state(s);
     if (!*arg) {
         mmm_simple_operation(s, BOARD_NOTE_VIEW, 'C', 0, JOB_SEQUENCE);
@@ -876,10 +880,16 @@ static int notes_command(Session *s, MmmInput input) {
             help(s, "go");
         }
         break;
-    case MMM_OPEN:
+    case MMM_OPEN: {
+        MmmOpen board;
         m->topics = 0;
-        open_command(s, input.argument);
+        if (mmm_open_parse(input.argument, &board)) {
+            open_board(s, board);
+        } else {
+            mmm_bad_service_command(s);
+        }
         break;
+    }
     case MMM_POST:
         mmm_ui_enter_board(s, input.argument, OPEN_POST);
         break;

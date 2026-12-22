@@ -366,6 +366,18 @@ static void check_mash_aliases(void) {
     assert(shared.command == MMM_SEQUENCER && !strcmp(shared.argument, "reset"));
     assert(parse("setsequencer -? ", 1).usage);
     assert(parse("setsequencer reset", 0).command == MMM_UNKNOWN);
+
+    MmmOpen open;
+    assert(mash_news_open("", &open) && !open.continuous && !open.all);
+    assert(open.mode == MMM_OPEN_INDEX && !strcmp(open.board, "@mash-news"));
+    assert(mash_news_open("-n", &open) && open.continuous && open.all);
+    assert(open.mode == MMM_OPEN_INDEX && !strcmp(open.board, "@mash-news"));
+    assert(!mash_news_open("-N", &open) && !mash_news_open("-n ", &open));
+    char value[MASH_SEQUENCE_BYTES + 1];
+    assert(mash_sequence_argument(sequence.argument, value) && !strcmp(value, "reset"));
+    assert(mash_sequence_argument("2000-01-01", value) && !strcmp(value, "2000-01-01"));
+    assert(!mash_sequence_argument("2000-01-01 ", value));
+    assert(mash_sequence_argument("-?\t", value) && !strcmp(value, "-?"));
 }
 
 int main(void) {

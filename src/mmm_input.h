@@ -265,6 +265,12 @@ typedef struct {
     int continuous, all;
 } MmmOpen;
 int mmm_open_parse(char *, MmmOpen *);
+/* Accept only the exact MASH news options. The board label has static lifetime. */
+int mash_news_open(const char *argument, MmmOpen *out);
+
+enum { MASH_SEQUENCE_BYTES = 10 };
+/* Copy the bounded sets argument, trimming trailing spaces only after the size check. */
+int mash_sequence_argument(const char *argument, char out[MASH_SEQUENCE_BYTES + 1]);
 int mmm_scanlist_parse(char *, MmmScanTargets *);
 /** Parse the trimmed MMM scanlist argument in place. A successful empty
  * selection means reset. Ignore output on failure.
