@@ -172,6 +172,13 @@ vaultctl: src/vaultctl.c src/vault.c src/vault_record.c src/vault_filter.c src/v
 test-vault-core: tests/test_vault_core.c src/vault.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/vault.h src/principal.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_core.c src/vault.c src/vault_record.c src/vault_filter.c src/vault_policy.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-core
 
+# Inject write and sync faults in the vault translation unit only.
+.PHONY: test-vault-publication
+check: test-vault-publication
+test-vault-publication:
+	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_vault_publication.c src/vault_record.c src/vault_filter.c src/vault_policy.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-vault-publication
+	$(PYTHON) -c "import subprocess, tempfile; tmp = tempfile.TemporaryDirectory(); subprocess.run(['./test-vault-publication', tmp.name], check=True); tmp.cleanup()"
+
 test-upload-core: tests/test_upload_core.c src/vault.c src/vault_record.c src/vault_filter.c src/vault_policy.c src/vault.h src/principal.h
 	$(CC) $(CPPFLAGS) $(SQLITE_CFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_upload_core.c src/vault.c src/vault_record.c src/vault_filter.c src/vault_policy.c -lcrypto $(SQLITE_LIBS) $(LDLIBS) src/storage_sqlite.c $(SQLITE_CFLAGS) -pthread -lcrypto $(SQLITE_LIBS) -o test-upload-core
 
@@ -235,6 +242,7 @@ test-legacy-transfers: runtime vaultctl
 	$(PYTHON) tests/test_stage61_transfer_menu.py ./runtime ./vaultctl $(LRZ) $(LSZ)
 
 clean:
+	rm -f test-vault-publication test-vault-publication.exe
 	rm -f test-member-fields test-member-fields.exe
 	rm -f test-board-mail-pages test-board-mail-pages.exe
 	rm -f test-board-request test-board-request.exe
