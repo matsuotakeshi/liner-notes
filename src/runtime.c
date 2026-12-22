@@ -1009,6 +1009,29 @@ static int receive_text_byte(Connection *c, unsigned char input, uint64_t now) {
     return 1;
 }
 
+/* Test output space before asking the UI about a pending input hold.
+ * Polling and decoding must agree, even after a tick produces new output. */
+static int can_process_input(const Connection *c) {
+    return output_ready(c) && session_ready(&c->app);
+}
+
+/* A buffered stop key takes priority over starting the next article. */
+static int tick_interactive(Connection *c, uint64_t now, int allow_input) {
+    Session *s = &c->app;
+    if (allow_input && c->used && session_auto_read(s) && !handle_scan_input(c, now)) {
+        return 0;
+    }
+    /* The stop key may have ended the scan. Only a stalled scan needs
+     * the deadline-only path, and it still has to observe that change. */
+    int blocked = (!allow_input && c->used) || !output_ready(c);
+    if (blocked && session_auto_read(s)) {
+        session_tick_deadlines(s, now);
+    } else {
+        session_tick(s, now);
+    }
+    return s->core.active;
+}
+
 static void advance(Connection *c, uint64_t now, int allow_input) {
     Session *s = &c->app;
     if (s->connection.door) {
@@ -1021,21 +1044,11 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         return;
     }
     terminal_set_text_encoding(&c->terminal, interactive_text(c));
-    if (allow_input && session_auto_read(s) && c->used && !handle_scan_input(c, now)) {
+    if (!tick_interactive(c, now, allow_input)) {
         drop(c);
         return;
     }
-    /* A buffered stop key takes priority over starting the next article. */
-    if (session_auto_read(s) && ((!allow_input && c->used) || !output_ready(c))) {
-        session_tick_deadlines(s, now);
-    } else {
-        session_tick(s, now);
-    }
-    if (!s->core.active) {
-        drop(c);
-        return;
-    }
-    if (!allow_input || !session_ready(s) || !output_ready(c)) {
+    if (!allow_input || !can_process_input(c)) {
         return;
     }
     /* Decode only up to one completed line, then let the application change input
@@ -1455,7 +1468,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
             watch_socket(poll, control, POLLIN, WAKE_TRANSFER);
         }
     }
-    int input_ready = session_ready(s) && output_ready(c) && c->used;
+    int input_ready = c->used && can_process_input(c);
     poll->timeout = connection_poll_timeout(poll->timeout, s->connection.zmodem, input_ready,
                                             s->core.wake, now);
 
