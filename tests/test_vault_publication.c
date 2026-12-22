@@ -96,6 +96,60 @@ static void failed_publication(const char *root, const char *source, int copy, F
     vault_close(v);
 }
 
+/* Reclaim must record deletion before unlinking. Cancellation deliberately
+ * removes uncommitted bytes first. Simulate failures on both sides of sync. */
+static void failed_removal(const char *root, const char *source, int cancel, int on_sync) {
+    Principal owner = {"test:owner", CAP_VAULT_READ | CAP_VAULT_UPLOAD | CAP_VAULT_MANAGE,
+                       0, 0, {0}, {0}};
+    char dir[3500];
+    int n = snprintf(dir, sizeof(dir), "%s/remove-%d-%d", root, cancel, on_sync);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    VaultEntry entry;
+    uint32_t id;
+    char file[4096];
+    if (cancel) {
+        unsigned char hash[32] = {0};
+        uint32_t received;
+        assert(vault_upload_start(v, &owner, 2, hash, "a", "", &id) == VAULT_OK);
+        assert(vault_upload_write(v, &owner, id, 0, (const unsigned char *)"A", 1, &received) ==
+               VAULT_OK);
+        assert(received == 1);
+        part_path(v, id, file);
+    } else {
+        assert(vault_import(v, &owner, source, "a", "", &entry) == VAULT_OK);
+        id = entry.id;
+        assert(path(v, file, id));
+    }
+    uint64_t size;
+    assert(file_size(file, &size) == 1 && size == (cancel ? 1u : 7u));
+    unsigned *counter = on_sync ? &syncs_left : &writes_left;
+    *counter = 1;
+    VaultResult result = cancel ? vault_upload_cancel(v, &owner, id) : vault_reclaim(v, &owner, id);
+    assert(!*counter && result == VAULT_STORAGE);
+    vault_close(v);
+
+    assert(file_size(file, &size) == (cancel ? 0 : 1));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    if (cancel) {
+        VaultUpload upload;
+        assert(vault_upload_status(v, &owner, id, &upload) == VAULT_OK);
+        assert(upload.state == (on_sync ? VAULT_UPLOAD_CANCELLED : VAULT_UPLOAD_ACTIVE));
+        assert(upload.received == 0);
+        assert(vault_upload_cancel(v, &owner, id) == VAULT_OK);
+        assert(vault_upload_status(v, &owner, id, &upload) == VAULT_OK);
+        assert(upload.state == VAULT_UPLOAD_CANCELLED);
+    } else {
+        VaultResult expected = on_sync ? VAULT_NOT_FOUND : VAULT_OK;
+        assert(vault_info(v, &owner, id, &entry) == expected);
+        assert(vault_reclaim(v, &owner, id) == VAULT_OK);
+        assert(vault_info(v, &owner, id, &entry) == VAULT_NOT_FOUND);
+    }
+    assert(file_size(file, &size) == 0);
+    vault_close(v);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     char source[4096];
@@ -109,7 +163,10 @@ int main(int argc, char **argv) {
             failed_publication(argv[1], source, copy, FAIL_ENTRY, sync_failure);
         }
         failed_publication(argv[1], source, 1, FAIL_COPY_EVENT, sync_failure);
+        failed_removal(argv[1], source, 0, sync_failure);
+        failed_removal(argv[1], source, 1, sync_failure);
     }
+    puts("PASS: reclaim and cancellation order, reopen and retry after write or sync failure");
     puts("PASS: vault payload, index and copy event write and sync failures");
     return 0;
 }
