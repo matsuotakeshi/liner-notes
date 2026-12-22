@@ -265,6 +265,12 @@ void mmm_clear_composition(MmmUi *m);
  * Return 1 after replacing the composition, or 0 with no changes if no draft exists.
  */
 int mmm_restore_note_draft(MmmUi *m, const OperationResult *r);
+/** Dispatch an MMM or MASH personal-file option. The argument is borrowed. */
+void mmm_pfile_command(Session *s, const char *arg);
+/** Borrow a binary file until the next mutation. NULL means text, not empty binary. */
+const char *mmm_personal_source(const Session *s, size_t *size);
+/** Replace on successful receipt only. The session supplies the transfer mode. */
+int mmm_personal_receive(Session *s, const char *text, size_t size);
 /** Replace the personal buffer from separate borrowed storage. Empty input clears it.
  * Reject oversized or missing nonempty data without modifying the buffer.
  * The transfer adapter owns the binary length tag.

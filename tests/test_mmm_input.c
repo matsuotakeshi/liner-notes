@@ -39,6 +39,28 @@ static void check_command_arguments(void) {
 }
 
 /** @brief Only a complete, in-range size may replace the caller's byte count. */
+static void check_personal_commands(void) {
+    assert(mmm_pfile_parse("").action == MMM_PFILE_USAGE);
+    assert(mmm_pfile_parse("-bin").action == MMM_PFILE_RECEIVE_BINARY);
+    assert(mmm_pfile_parse("-get").action == MMM_PFILE_SEND_BINARY);
+    assert(mmm_pfile_parse("-d confirm").action == MMM_PFILE_CLEAR);
+    assert(mmm_pfile_parse("-e").action == MMM_PFILE_EDIT);
+    assert(mmm_pfile_parse("-t").action == MMM_PFILE_SHOW);
+
+    const char arg[] = "-b  00120";
+    MmmPfileInput input = mmm_pfile_parse(arg);
+    assert(input.action == MMM_PFILE_RECEIVE_TEXT && input.bytes == arg + 3);
+    assert(!strcmp(input.bytes, " 00120"));
+    input = mmm_pfile_parse("-b");
+    assert(input.action == MMM_PFILE_RECEIVE_TEXT && !*input.bytes);
+    const char *invalid[] = {"-b1", "-b\t5",       "-bin 5",       "-get 5",     "-T",
+                             "-d",  "-d  confirm", "-d confirm x", "-d Confirm", "-dconfirm"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        input = mmm_pfile_parse(invalid[i]);
+        assert(input.action == MMM_PFILE_INVALID && !input.bytes);
+    }
+}
+
 static void check_personal_size(void) {
     uint32_t size = UINT32_MAX;
     assert(mmm_pfile_size("00", &size) == MMM_PFILE_SIZE_OK && size == 0);
@@ -408,6 +430,7 @@ int main(void) {
     check_number_fields();
     check_number_modes();
     check_command_arguments();
+    check_personal_commands();
     check_personal_size();
     check_main_choices();
     check_extensions();

@@ -596,19 +596,19 @@ DISPLAY_GUIDE_NOTE_NOT_FOUND	messages.txt#GUIDE_NOTE_NOT_FOUND	session_mmm_resul
 DISPLAY_GUIDE_NOTE_PAGE_EMPTY	messages.txt#GUIDE_NOTE_PAGE_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_NOTE_UNAVAILABLE	messages.txt#GUIDE_NOTE_UNAVAILABLE	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_NO_VISIBLE_ARTICLES	messages.txt#GUIDE_NO_VISIBLE_ARTICLES	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm.c, session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm_personal.c, session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_FAILED	messages.txt#GUIDE_PERSONAL_BINARY_FAILED	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_READY	messages.txt#GUIDE_PERSONAL_BINARY_READY	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_BINARY_USAGE	messages.txt#GUIDE_PERSONAL_BINARY_USAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_CLEARED	messages.txt#GUIDE_PERSONAL_CLEARED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_COMMANDS	messages.txt#GUIDE_PERSONAL_COMMANDS	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_FULL	messages.txt#GUIDE_PERSONAL_FULL	session_mmm.c, session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY_USAGE	messages.txt#GUIDE_PERSONAL_BINARY_USAGE	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_CLEARED	messages.txt#GUIDE_PERSONAL_CLEARED	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_COMMANDS	messages.txt#GUIDE_PERSONAL_COMMANDS	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_FULL	messages.txt#GUIDE_PERSONAL_FULL	session_mmm_editor.c, session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_HELP	messages.txt#GUIDE_PERSONAL_HELP	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_IMPORTED	messages.txt#GUIDE_PERSONAL_IMPORTED	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_IMPORT_FAILED	messages.txt#GUIDE_PERSONAL_IMPORT_FAILED	session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_RECEIVED	messages.txt#GUIDE_PERSONAL_RECEIVED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_RECEIVE_FAILED	messages.txt#GUIDE_PERSONAL_RECEIVE_FAILED		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_SAVED	messages.txt#GUIDE_PERSONAL_SAVED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_SAVED	messages.txt#GUIDE_PERSONAL_SAVED	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_SEND_READY	messages.txt#GUIDE_PERSONAL_SEND_READY	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_SENT	messages.txt#GUIDE_PERSONAL_SENT	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PROFILE_EMPTY	messages.txt#GUIDE_PROFILE_EMPTY	session_mmm_services.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
@@ -1032,7 +1032,7 @@ DISPLAY_WANI_PERSONAL_INSERT_ERROR	notices/personal-file-insert-error.txt	sessio
 DISPLAY_WANI_PERSONAL_LIMIT	notices/personal-file-limit.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_PERSONAL_REPLACED	notices/personal-file-replaced.txt	session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
 DISPLAY_WANI_PERSONAL_SIZE	notices/personal-file-size.txt	session_display.c, session_wani_bbs.c	―	―	―	―	―	UI	―	―	―	―
-DISPLAY_PERSONAL_FILE_USAGE	notices/personal-file-usage.txt	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_PERSONAL_FILE_USAGE	notices/personal-file-usage.txt	session_mmm_personal.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PERSONAL_PROTOCOL	notices/personal-protocol.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_DIALOG_PERSONAL_XMODEM_SIZE	notices/personal-xmodem-size.txt	session_mmm_transfer.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_MMM_POST_SAVED	notices/post-saved.txt	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通

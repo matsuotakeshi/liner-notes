@@ -7,7 +7,6 @@
 #include "session_erika_k.h"
 #include "menu.h"
 #include "mmm_input.h"
-#include "zmodem_host.h"
 #include "form_flow_core.h"
 #include "registration_policy.h"
 #include "member_fields.h"
@@ -340,99 +339,6 @@ static void read_search(Session *s, int response, uint32_t start) {
 void mmm_ui_prepare_post(Session *s, uint32_t parent) {
     if (mmm_simple_operation(s, 'e', 0, parent, JOB_PREPARE)) {
         mmm_state(s)->post_parent = parent;
-    }
-}
-
-_Static_assert((int)MMM_PFILE_MAX == (int)ZHOST_PERSONAL_MAX, "Personal file limits differ");
-
-/* Zero denotes text. The offset keeps an empty binary file available for -get. */
-static size_t personal_size(const MmmUi *m) {
-    return m->binary_size_plus_one ? m->binary_size_plus_one - 1 : strlen(m->pfile);
-}
-
-/* Only a completed replacement changes the transfer format. */
-static int replace_personal_file(MmmUi *m, const char *data, size_t size, int binary) {
-    if (!mmm_pfile_replace(m, data, size)) {
-        return 0;
-    }
-    m->binary_size_plus_one = binary ? size + 1 : 0;
-    return 1;
-}
-
-static const char *personal_source(const Session *s, size_t *size) {
-    const MmmUi *m = mmm_view(s);
-    if (!m->binary_size_plus_one) {
-        return NULL;
-    }
-    *size = personal_size(m);
-    return m->pfile;
-}
-
-static int personal_receive(Session *s, const char *text, size_t size) {
-    int binary = s->connection.zmodem_receive == ZHOST_RECEIVE_BINARY;
-    if (!text || size > MMM_PFILE_MAX || (!binary && memchr(text, 0, size))) {
-        return 0;
-    }
-    return replace_personal_file(mmm_state(s), text, size, binary);
-}
-
-int mmm_pfile_require_text(Session *s) {
-    if (mmm_view(s)->binary_size_plus_one) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY, NULL);
-        return 0;
-    }
-    return 1;
-}
-
-void mmm_pfile_append(Session *s, const char *text, size_t size) {
-    if (!mmm_pfile_require_text(s)) {
-        return;
-    }
-    MmmUi *m = mmm_state(s);
-    size_t used = personal_size(m);
-    if (size > MMM_PFILE_MAX - used) {
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_FULL, NULL);
-        return;
-    }
-    memcpy(m->pfile + used, text, size);
-    m->pfile[used + size] = 0;
-    session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_SAVED, NULL);
-}
-
-static void personal_usage(Session *s, const MmmUi *m) {
-    const DisplayListRow row = {.size = (uint32_t)personal_size(m)};
-    const DisplayMenuView usage = {.row = &row, .list = {.size_limit = MMM_PFILE_MAX}};
-    session_display_menu_or_notice(s, DISPLAY_PERSONAL_FILE_USAGE, &usage);
-    session_display_menu_or_notice(s,
-                                   m->binary_size_plus_one ? DISPLAY_GUIDE_PERSONAL_BINARY
-                                                           : DISPLAY_GUIDE_PERSONAL_COMMANDS,
-                                   NULL);
-}
-
-static void personal_file(Session *s, const char *arg) {
-    MmmUi *m = mmm_state(s);
-    if (!*arg) {
-        personal_usage(s, m);
-    } else if (!strcmp(arg, "-b") || !strncmp(arg, "-b ", 3)) {
-        mmm_pfile_receive(s, arg[2] ? arg + 3 : "");
-    } else if (!strcmp(arg, "-bin") || !strcmp(arg, "-get")) {
-        int sending = !strcmp(arg, "-get");
-        if (s->connection.transfer_protocol || (sending && !m->binary_size_plus_one)) {
-            session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_BINARY_USAGE, NULL);
-            return;
-        }
-        mmm_ui_transfer(s, sending ? ZHOST_SEND_BINARY : ZHOST_RECEIVE_BINARY, 0, "");
-    } else if (!strcmp(arg, "-d confirm")) {
-        replace_personal_file(m, NULL, 0, 0);
-        session_display_menu_or_notice(s, DISPLAY_GUIDE_PERSONAL_CLEARED, NULL);
-    } else if (!mmm_pfile_require_text(s)) {
-        return;
-    } else if (!strcmp(arg, "-t")) {
-        session_impl_queue_text(s, m->pfile);
-    } else if (!strcmp(arg, "-e")) {
-        mmm_pfile_edit(m);
-    } else {
-        mmm_bad_service_command(s);
     }
 }
 
@@ -1063,7 +969,7 @@ static int open_service(Session *s, MmmInput input) {
         mmm_conference_enter(s, input.argument);
         break;
     case MMM_PFILE:
-        personal_file(s, input.argument);
+        mmm_pfile_command(s, input.argument);
         break;
     case MMM_SIGNATURE:
         signature_command(s, input.argument);
@@ -1802,8 +1708,8 @@ static void notify(Session *s, MessageId id, uint32_t number, const char *body) 
         .notify = notify,                                                                          \
         .mail_arrived = mail_arrived,                                                              \
         .mail_notify = mail_preference,                                                            \
-        .personal_source = personal_source,                                                        \
-        .personal_receive = personal_receive,                                                      \
+        .personal_source = mmm_personal_source,                                                    \
+        .personal_receive = mmm_personal_receive,                                                  \
         .transfer_receipt = transfer_receipt,                                                      \
         .transfer_finish = mmm_transfer_finish,                                                    \
         .notice = session_display_terminal_notice,                                                 \

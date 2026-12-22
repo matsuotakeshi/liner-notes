@@ -176,6 +176,26 @@ int mmm_number(const char *text, uint32_t *out);
 enum { MMM_PFILE_MAX = 10240 };
 
 typedef enum {
+    MMM_PFILE_INVALID,
+    MMM_PFILE_USAGE,
+    MMM_PFILE_RECEIVE_TEXT,
+    MMM_PFILE_RECEIVE_BINARY,
+    MMM_PFILE_SEND_BINARY,
+    MMM_PFILE_CLEAR,
+    MMM_PFILE_SHOW,
+    MMM_PFILE_EDIT
+} MmmPfileAction;
+
+typedef struct {
+    MmmPfileAction action;
+    const char *bytes;
+} MmmPfileInput;
+
+/** Parse an MMM or MASH option exactly. Only text receipt borrows a size argument
+ * from arg (empty if omitted). Its validation depends on the selected protocol. */
+MmmPfileInput mmm_pfile_parse(const char *arg);
+
+typedef enum {
     MMM_PFILE_SIZE_OK,
     MMM_PFILE_SIZE_REQUIRED, /**< Missing size or a final digit beyond the limit. */
     MMM_PFILE_SIZE_INVALID   /**< Bad syntax or more digits after an oversized value. */

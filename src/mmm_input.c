@@ -125,6 +125,24 @@ int mmm_number(const char *text, uint32_t *out) {
     return end && !*end;
 }
 
+MmmPfileInput mmm_pfile_parse(const char *arg) {
+    static const struct {
+        const char *option;
+        MmmPfileAction action;
+    } options[] = {{"", MMM_PFILE_USAGE},           {"-bin", MMM_PFILE_RECEIVE_BINARY},
+                   {"-get", MMM_PFILE_SEND_BINARY}, {"-d confirm", MMM_PFILE_CLEAR},
+                   {"-t", MMM_PFILE_SHOW},          {"-e", MMM_PFILE_EDIT}};
+    if (!strcmp(arg, "-b") || !strncmp(arg, "-b ", 3)) {
+        return (MmmPfileInput){MMM_PFILE_RECEIVE_TEXT, arg + (arg[2] ? 3 : 2)};
+    }
+    for (size_t i = 0; i < sizeof(options) / sizeof(options[0]); i++) {
+        if (!strcmp(arg, options[i].option)) {
+            return (MmmPfileInput){.action = options[i].action};
+        }
+    }
+    return (MmmPfileInput){.action = MMM_PFILE_INVALID};
+}
+
 MmmPfileSize mmm_pfile_size(const char *text, uint32_t *out) {
     if (!*text) {
         return MMM_PFILE_SIZE_REQUIRED;

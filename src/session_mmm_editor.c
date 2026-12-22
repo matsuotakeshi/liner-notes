@@ -110,17 +110,6 @@ static void write_signature(Session *s) {
     }
 }
 
-int mmm_pfile_replace(MmmUi *m, const char *data, size_t size) {
-    if (size > MMM_PFILE_MAX || (size && !data)) {
-        return 0;
-    }
-    OPENSSL_cleanse(m->pfile, sizeof(m->pfile));
-    if (size) {
-        memcpy(m->pfile, data, size);
-    }
-    return 1;
-}
-
 void mmm_pfile_edit(MmmUi *m) {
     mmm_clear_composition(m);
     strcpy(m->body, m->pfile);
