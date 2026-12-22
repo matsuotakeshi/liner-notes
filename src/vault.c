@@ -72,6 +72,8 @@ struct Vault {
     uint32_t last;
     FileBoard boards[FILE_BOARDS];
     unsigned board_count;
+    /* Sorted by exact name, independent of display order and password grant IDs. */
+    unsigned boards_by_name[FILE_BOARDS];
     /* Derived under the index lock. Never store visibility or upload decisions here. */
     unsigned sorted_boards[FILE_BOARDS];
     int board_order_valid;
@@ -194,14 +196,34 @@ static int root_ok(const char *p) {
 static int allowed(const Principal *p, unsigned cap) {
     return p && vault_text_valid(p->subject, 79, 0) && (p->capabilities & cap) == cap;
 }
-static int board_index(const Vault *v, const char *name) {
-    for (unsigned i = 0; i < v->board_count; i++) {
-        if (!strcmp(v->boards[i].policy.name, name)) {
-            return (int)i;
+
+/* Return the stable catalog index. Only an insertion needs the position of
+ * a missing name in the secondary index. The caller holds the journal lock. */
+static int board_lookup(const Vault *v, const char *name, unsigned *insert_at) {
+    unsigned first = 0, end = v->board_count;
+    while (first < end) {
+        unsigned mid = first + (end - first) / 2;
+        unsigned index = v->boards_by_name[mid];
+        int order = strcmp(v->boards[index].policy.name, name);
+        if (!order) {
+            return (int)index;
         }
+        if (order < 0) {
+            first = mid + 1;
+        } else {
+            end = mid;
+        }
+    }
+    if (insert_at) {
+        *insert_at = first;
     }
     return -1;
 }
+
+static int board_index(const Vault *v, const char *name) {
+    return board_lookup(v, name, NULL);
+}
+
 /* Trim one validated component, including the transition to the root "". */
 static void board_parent(char *name) {
     char *slash = strrchr(name, '/');
@@ -214,7 +236,8 @@ static void board_parent(char *name) {
 
 typedef struct {
     VaultPolicy policy;
-    int index; /* Negative for insertion. */
+    int index;          /* Negative for insertion. */
+    unsigned insert_at; /* Used only for a new name. */
     int parent;
 } BoardPolicyTarget;
 
@@ -235,7 +258,7 @@ static int policy_target(const Vault *v, const char *text, BoardPolicyTarget *ta
             return 0;
         }
     }
-    target->index = board_index(v, name);
+    target->index = board_lookup(v, name, &target->insert_at);
     return target->index >= 0 || v->board_count < FILE_BOARDS;
 }
 
@@ -400,6 +423,12 @@ static int apply_board_policy(Vault *v, const char *text) {
         return 0;
     }
     if (target.index < 0) {
+        unsigned *names = v->boards_by_name;
+        unsigned pos = target.insert_at;
+        if (pos < v->board_count) {
+            memmove(names + pos + 1, names + pos, (v->board_count - pos) * sizeof(*names));
+        }
+        names[pos] = v->board_count;
         target.index = (int)v->board_count++;
         v->board_order_valid = 0;
     }
