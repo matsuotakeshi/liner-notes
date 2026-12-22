@@ -73,3 +73,11 @@ DONEは完了確認済み、PENDINGは未完了です。SENDはPENDINGだけを�
 説明を変更する際は、元と同じ内容を指定しても権限の確認を行います。変更がなければ説明の更新履歴は増えません。登録者本人でも、ファイル名や登録者の変更には管理権限が必要です。
 
 `FILESTATS [番号|ALL] [位置]` は完了確認済みの取得回数です。旧記録・失敗・スキップ・確認のない転送を成功と数えません。登録方式はFILEのPROTOCOLで確認でき、以前に記録されていないものはUNKNOWN、管理コピーはCOPYです。管理者・SIGOPの名称変更・登録者変更・公開状態・コピーは[保管庫管理](file-admin.md)を参照してください。
+
+管理コピーでは、ファイルを登録した後に登録方式と必要なASCII属性を記録します。
+保存エラーが出てもコピー先にファイルが残る場合があります。再実行する前にコピー先の一覧を確認し、
+新しい番号があれば登録方式と属性も確認してください。再実行すると別の番号で複製されることがあります。
+
+A managed copy registers the file before recording the COPY label and any ASCII flag.
+After a storage error, check the destination listing and the new file's protocol and attributes
+before retrying. A retry may create another copy under a different number.
