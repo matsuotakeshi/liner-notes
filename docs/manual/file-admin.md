@@ -82,3 +82,7 @@ In file details, `UNKNOWN` means the registration method was not recorded. This 
 3. 削除記録がある場合、一覧から消えても実体の回収が済んだとは限りません。容量・権限・ファイル種別を調べ、異常なパスや実体欠損は隔離した復元先で確認します。削除するIDと意図を再確認したうえで、通常ファイルの回収だけが残っていれば権限のある管理者が同じ `FILEDELETE 番号 CONFIRM` を再実行できます。削除記録を重ねずに残った実体を回収します。
 
 中断受信は公開ファイルの削除とは別です。[中断データの管理](transfer-admin.md)を使います。私信添付の取得権限が保管庫SIGOPによって広がることはありません。
+
+受信予約の取消では、受信途中のデータを消してから取消を記録します。エラーの後に予約が残っていても、受信済みのデータが残っているとは限りません。再試行の前に対象番号、予約の状態、受信済みのバイト数を確認してください。
+
+When an upload is cancelled, the server removes the pending data before recording the cancellation. After an error, check the ID, reservation status and received byte count before retrying. An active reservation can have zero bytes left.
