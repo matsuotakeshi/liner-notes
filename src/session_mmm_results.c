@@ -741,6 +741,31 @@ static void transfer_result(Session *s, const OperationResult *r) {
     }
 }
 
+/* WWIV owns PDS rendering but still shares mail rendering. NET-COCK and VS
+ * remember the selected item after the shared handler has consumed the page. */
+static void mail_or_file_result(Session *s, MmmJob job, const OperationResult *r,
+                                SessionResultView projection) {
+    if (job == JOB_MAIL) {
+        mmm_mail_result(s, r, projection);
+        if (wwiv_active(s)) {
+            wwiv_result(s, job, r, projection);
+        }
+        if (wani_active(s)) {
+            wani_result(s, job, r, projection);
+        }
+    } else if (wwiv_active(s)) {
+        wwiv_pds_result(s, job, r, projection);
+    } else {
+        mmm_file_result(s, r, projection.page, job == JOB_FILE_ADD);
+    }
+    if (net_cock_active(s)) {
+        net_cock_result(s, job, r, projection);
+    }
+    if (vs_active(s)) {
+        vs_result(s, job, r, projection);
+    }
+}
+
 static int handle_service_result(Session *s, MmmJob job, const OperationResult *r,
                                  SessionResultView projection, uint64_t now) {
     MmmUi *m = mmm_state(s);
@@ -752,36 +777,12 @@ static int handle_service_result(Session *s, MmmJob job, const OperationResult *
         }
         break;
     case JOB_MAIL:
-        mmm_mail_result(s, r, projection);
-        if (wwiv_active(s)) {
-            wwiv_result(s, job, r, projection);
-        }
-        if (wani_active(s)) {
-            wani_result(s, job, r, projection);
-        }
-        if (net_cock_active(s)) {
-            net_cock_result(s, job, r, projection);
-        }
-        if (vs_active(s)) {
-            vs_result(s, job, r, projection);
-        }
+    case JOB_FILES:
+    case JOB_FILE_ADD:
+        mail_or_file_result(s, job, r, projection);
         break;
     case JOB_MAIL_BATCH:
         mmm_mail_batch_result(s, &r->feedback);
-        break;
-    case JOB_FILES:
-    case JOB_FILE_ADD:
-        if (wwiv_active(s)) {
-            wwiv_pds_result(s, job, r, projection);
-        } else {
-            mmm_file_result(s, r, page, job == JOB_FILE_ADD);
-        }
-        if (net_cock_active(s)) {
-            net_cock_result(s, job, r, projection);
-        }
-        if (vs_active(s)) {
-            vs_result(s, job, r, projection);
-        }
         break;
     case JOB_FILE_UNLOCK:
         mmm_file_enter(s, m->requested_path);
