@@ -431,7 +431,7 @@
   "debian/liner-notes-link.postinst": "1d1619c644b5f0ccc92472416532c432ba1c63c64e7ca6c1308154f84cad62ea",
   "debian/liner-notes-link.prerm": "8816a8fdeb4d6699575a8bbf34b7f48cde2385f7a0cbb52fdf80ca4444dae292",
   "docs/development/core/ERIKA_K_REFERENCE.md": "895ab49dbbfb982583e46e44670818faab9d02d70c83540731469aa8f2b1511a",
-  "src/session_erika_k.c": "7b4a8def9591069f645a28201e3009be012e15709f8c3877fc35b3b8f7a85fae",
+  "src/session_erika_k.c": "2722720c3107648b582a661e40e0f9803b58f92e34f22a2e4dd999355142e7c3",
   "src/session_erika_k_board.c": "265f0b2f356b97bcfdbe0806cd5dbb3155dc116cd6f1e3175b4f10b169eae9ed",
   "tests/test_erika_k_ui.py": "4028849bd564bf47b92ae324337cd591d652891cb7515b6d080a1eaeee4dcf09",
   "ci/freebsd_jail_state.py": "31544a6246cbd012e8b4cf9f6a4b2047477c725f715b0e501be2bfac7612b0f5",
