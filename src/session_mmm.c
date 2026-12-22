@@ -44,6 +44,8 @@ typedef struct {
     void (*line)(Session *, char *);
     /* Optional contributions to the transport snapshot, independent of ready. */
     int (*secret)(const Session *);
+    /* Only dialects that process password changes before shared line input. */
+    void (*password)(Session *, char *);
     int (*automatic)(const Session *);
     int (*hold_input)(const Session *);
     /* Optional lifecycle hooks. Each dialect owns its private cursor state. */
@@ -1266,13 +1268,9 @@ static void command_line(Session *s, char *text) {
 static void line(Session *s, char *text, size_t size) {
     (void)size;
     MmmUi *m = mmm_state(s);
-    if (wwiv_active(s) && wwiv_secret(s)) {
-        wwiv_password(s, text);
-        mmm_prompt(s);
-        return;
-    }
-    if (erika_active(s) && erika_secret(s)) {
-        erika_password(s, text);
+    const MmmProfileOps *ops = profile_ops(s);
+    if (ops && ops->password && ops->secret && ops->secret(s)) {
+        ops->password(s, text);
         mmm_prompt(s);
         return;
     }
@@ -1815,10 +1813,10 @@ static const MmmProfileOps *profile_ops(const Session *s) {
         {&vs_adapter, vs_ready, vs_prompt, vs_menu, vs_line, .automatic = vs_automatic,
          .enter_member = vs_enter, .stop_scan = vs_scan_stop, .tick = vs_tick},
         {&wwiv_adapter, wwiv_ready, wwiv_prompt, wwiv_menu, wwiv_line, .secret = wwiv_secret,
-         .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh,
+         .password = wwiv_password, .hold_input = wwiv_receipt_pending, .enter_member = wwiv_enter, .refresh = wwiv_refresh,
          .tick = wwiv_tick},
         {&erika_adapter, erika_ready, erika_prompt, erika_menu, erika_line, .secret = erika_secret,
-         .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop,
+         .password = erika_password, .automatic = erika_automatic, .enter_member = erika_member_entry, .refresh = erika_stop,
          .stop_scan = erika_cancel_scan, .tick = erika_tick},
     };
     const SessionUiAdapter *active = s->ui_binding.active;
