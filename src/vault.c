@@ -72,6 +72,9 @@ struct Vault {
     uint32_t last;
     FileBoard boards[FILE_BOARDS];
     unsigned board_count;
+    /* Derived under the index lock. Never store visibility or upload decisions here. */
+    unsigned sorted_boards[FILE_BOARDS];
+    int board_order_valid;
     VaultGuideReader guide;
     int (*guard)(void *);
     void *guard_context;
@@ -378,6 +381,7 @@ static int apply_board_policy(Vault *v, const char *text) {
     }
     if (target.index < 0) {
         target.index = (int)v->board_count++;
+        v->board_order_valid = 0;
     }
     /* B events change rules only. Metadata and password revisions have their own events. */
     FileBoard *board = &v->boards[target.index];
@@ -406,6 +410,9 @@ static int apply_board_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTE
         board->revision = *value ? event->sequence : 0;
         return 1;
     case 'v':
+        if (board->layout.order != layout.order) {
+            v->board_order_valid = 0;
+        }
         board->layout = layout;
         return 1;
     case 'i':
@@ -860,8 +867,13 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     CLOSE(fd);
     return r;
 }
-/* Stable insertion in catalog order keeps equal priorities in registration order. */
-static void board_order(const Vault *v, unsigned order[FILE_BOARDS]) {
+/* Borrow while locked. Both live changes and replay invalidate the order on
+ * additions or priority edits. Start from catalog order to keep ties stable. */
+static const unsigned *board_order(Vault *v) {
+    unsigned *order = v->sorted_boards;
+    if (v->board_order_valid) {
+        return order;
+    }
     for (unsigned i = 0; i < v->board_count; i++) {
         unsigned j = i;
         while (j && v->boards[order[j - 1]].layout.order > v->boards[i].layout.order) {
@@ -870,6 +882,8 @@ static void board_order(const Vault *v, unsigned order[FILE_BOARDS]) {
         }
         order[j] = i;
     }
+    v->board_order_valid = 1;
+    return order;
 }
 
 VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[8],
@@ -892,8 +906,7 @@ VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoa
             *count = 1;
         }
     } else {
-        unsigned order[FILE_BOARDS];
-        board_order(v, order);
+        const unsigned *order = board_order(v);
         unsigned i = cursor ? cursor - 1 : 0;
         for (; i < v->board_count && *count < 8; i++) {
             unsigned index = order[i];
