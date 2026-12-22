@@ -885,9 +885,9 @@ void session_transfer_receipt(Session *s, uint32_t file) {
     }
 }
 static int personal_owner(const Session *s, unsigned long session, uint32_t user, uint32_t epoch) {
-    return session_core_live(&s->core) && user && s->core.id == session &&
-           s->core.user == user && s->core.user_epoch == epoch && s->connection.zmodem &&
-           s->ui_binding.active && s->ui_binding.state;
+    return session_core_live(&s->core) && user && s->core.id == session && s->core.user == user &&
+           s->core.user_epoch == epoch && s->connection.zmodem && s->ui_binding.active &&
+           s->ui_binding.state;
 }
 
 const char *session_personal_source(const Session *s, unsigned long session, uint32_t user,
