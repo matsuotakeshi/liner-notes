@@ -16,16 +16,11 @@ void wwiv_pds_menu(Session *s) {
 
 static void list_dirs(Session *s, uint32_t cursor, uint32_t base) {
     WwivUi *u = wwiv_state(s);
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (q) {
-        q->action = VAULT_CMD_BOARDS;
-        q->number = cursor;
-        if (mmm_submit(s, q, JOB_FILES)) {
-            u->dir_base = base;
-            u->dir_count = 0;
-            u->dir_next = 0;
-            u->file_next_is_dirs = 1;
-        }
+    if (mmm_simple_operation(s, 'Y', VAULT_CMD_BOARDS, cursor, JOB_FILES)) {
+        u->dir_base = base;
+        u->dir_count = 0;
+        u->dir_next = 0;
+        u->file_next_is_dirs = 1;
     }
 }
 
@@ -45,27 +40,17 @@ static void enter_dir(Session *s, uint32_t number) {
 
 static void files_page(Session *s, uint32_t cursor) {
     WwivUi *u = wwiv_state(s);
-    MmmUi *m = &u->common;
-    const char *path = *m->file_path ? m->file_path : "-";
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (!q)
-        return;
-    q->action = m->file_action;
-    q->number = cursor;
-    switch (m->file_action) {
-    case VAULT_CMD_NEWS:
-        snprintf(q->body, sizeof(q->body), "%s|@%llu:18446744073709551615", path,
-                 (unsigned long long)u->file_since);
-        break;
-    case VAULT_CMD_SEARCH_NAME:
-    case VAULT_CMD_SEARCH_DESCRIPTION:
-        snprintf(q->body, sizeof(q->body), "%s|%s", path, m->file_filter);
-        break;
-    default:
-        strcpy(q->title, path);
-        break;
+    const MmmUi *m = &u->common;
+    char window[sizeof(m->file_filter)];
+    const char *filter = NULL;
+    if (m->file_action == VAULT_CMD_NEWS) {
+        snprintf(window, sizeof(window), "@%llu:18446744073709551615", (unsigned long long)u->file_since);
+        filter = window;
+    } else if (m->file_action == VAULT_CMD_SEARCH_NAME ||
+               m->file_action == VAULT_CMD_SEARCH_DESCRIPTION) {
+        filter = m->file_filter;
     }
-    if (mmm_submit(s, q, JOB_FILES)) {
+    if (mmm_submit_file_page(s, cursor, filter)) {
         u->file_next = 0;
         u->file_next_is_dirs = 0;
     }

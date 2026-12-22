@@ -247,23 +247,57 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
     return 1;
 }
 
+static const char *vault_path(const char *path) {
+    return *path ? path : "-";
+}
+
+/* The path can be a validated destination not yet committed to the UI. */
+static int submit_listing(Session *s, int action, uint32_t cursor, const char *path,
+                          const char *filter) {
+    OperationRequest *q = mmm_request(s, 'Y');
+    if (!q) {
+        return 0;
+    }
+    q->action = action;
+    q->number = cursor;
+    if (filter) {
+        snprintf(q->body, sizeof(q->body), "%s|%s", vault_path(path), filter);
+    } else {
+        strcpy(q->title, vault_path(path));
+    }
+    return mmm_submit(s, q, JOB_FILES);
+}
+
+int mmm_submit_file_page(Session *s, uint32_t cursor, const char *filter) {
+    const MmmUi *m = mmm_view(s);
+    return submit_listing(s, m->file_action, cursor, m->file_path, filter);
+}
+
 void mmm_ui_file_page(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (!q)
-        return;
-    const char *path = *m->file_path ? m->file_path : "-";
-    q->action = m->file_action;
-    q->number = cursor;
-    if (q->action == VAULT_CMD_SEARCH || q->action == VAULT_CMD_NEWS)
-        snprintf(q->body, sizeof(q->body), "%s|%s", path, m->file_filter);
-    else if (q->action == VAULT_CMD_IN || q->action == VAULT_CMD_CHILDREN)
-        strcpy(q->title, path);
-    else if (q->action == VAULT_CMD_TEXT) {
-        q->number = m->file_text_id;
-        snprintf(q->title, sizeof(q->title), "%u", cursor);
+    switch (m->file_action) {
+    case VAULT_CMD_SEARCH:
+    case VAULT_CMD_NEWS:
+        mmm_submit_file_page(s, cursor, m->file_filter);
+        break;
+    case VAULT_CMD_IN:
+    case VAULT_CMD_CHILDREN:
+        mmm_submit_file_page(s, cursor, NULL);
+        break;
+    case VAULT_CMD_TEXT: {
+        OperationRequest *q = mmm_request(s, 'Y');
+        if (q) {
+            q->action = VAULT_CMD_TEXT;
+            q->number = m->file_text_id;
+            snprintf(q->title, sizeof(q->title), "%u", cursor);
+            mmm_submit(s, q, JOB_FILES);
+        }
+        break;
     }
-    mmm_submit(s, q, JOB_FILES);
+    default:
+        mmm_simple_operation(s, 'Y', m->file_action, cursor, JOB_FILES);
+        break;
+    }
 }
 
 void mmm_file_enter(Session *s, const char *path) {
@@ -273,20 +307,16 @@ void mmm_file_enter(Session *s, const char *path) {
         mmm_bad_service_command(s);
         return;
     }
-    OperationRequest *q = mmm_request(s, 'Y');
-    if (q) {
-        q->action = VAULT_CMD_CHILDREN;
-        strcpy(q->title, *name ? name : "-");
-        if (mmm_submit(s, q, JOB_FILES)) {
-            strcpy(m->requested_path, name);
-            m->file_action = VAULT_CMD_CHILDREN;
-        }
+    if (submit_listing(s, VAULT_CMD_CHILDREN, 0, name, NULL)) {
+        /* After unlock the source is requested_path itself. */
+        memmove(m->requested_path, name, strlen(name) + 1);
+        m->file_action = VAULT_CMD_CHILDREN;
     }
 }
 
 static void filer_upload(Session *s, TransferMode mode, const char *argument) {
     const MmmUi *m = mmm_view(s);
-    const char *path = *m->file_path ? m->file_path : "-";
+    const char *path = vault_path(m->file_path);
     char text[sizeof(m->file_path) + 1 + MMM_FILE_UPLOAD_MAX];
     snprintf(text, sizeof(text), "%.*s%s%.*s", MMM_FILE_PATH_MAX, path, *argument ? "|" : "",
              MMM_FILE_UPLOAD_MAX, argument);

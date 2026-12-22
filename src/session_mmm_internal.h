@@ -385,6 +385,9 @@ int mmm_ui_manage_command(Session *, const char *, char *);
 /* Select a known protocol index from a shortcut, or parse a full command name. */
 int mmm_ui_select_protocol(Session *s, unsigned protocol);
 int mmm_ui_transfer_protocol(Session *s, const char *name);
+/** Submit the current directory page. NULL selects an unfiltered listing.
+ * An empty filter still encodes a query. Return true only after queue acceptance. */
+int mmm_submit_file_page(Session *s, uint32_t cursor, const char *filter);
 void mmm_ui_file_page(Session *, uint32_t);
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text);
 void mmm_ui_profile_search(Session *, uint32_t);
