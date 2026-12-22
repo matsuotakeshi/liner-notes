@@ -427,6 +427,8 @@ MMM系の共通表示には `notices/signed-in.txt`（会員名）、`notices/po
 
 MMM・MASHの pfile が表示する使用量と上限は、共通の notices/personal-file-usage.txt の ITEM_SIZE と LIST_SIZE_LIMIT です。NET-COCKの VERSION とVSの I・_ は、各UIの notices/runtime-version.txt で表示を変更できます。ITEM_TITLE で実行中の本体の版名を表示できます。
 
+MASH の `v` と `version`、WWIV の BBS メニューの `I` でも、各UIの `notices/runtime-version.txt` に `${ITEM_TITLE}` を指定します。WWIV は版名の後に `menus/terminal-summary.txt` で端末設定を表示します。
+
 一行の操作結果は `messages.txt` に `GUIDE_識別子=表示文` の形式で記述します。配布ディレクトリの同じ言語のファイルから必要な行だけをコピーしてください。例えばWWIVの新着巡回対象を保存したときの文言は `ui/wwiv/ja/messages.txt` の `GUIDE_WWIV_SCAN_SAVED` です。変更後は表示リソースを検証し、本体を再起動して実際の画面を確認します。
 
 ## FreeBSD rc.dの省略時既定値
