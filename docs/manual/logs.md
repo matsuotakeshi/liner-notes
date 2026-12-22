@@ -17,6 +17,10 @@
 
 `BOARDLOG`・`BOARDACCESS`・`USERLOG`・`USERTABLE`・`FILEHISTORY`・`FILESTATS` の続きは `+` で表示します。選択した履歴と対象を引き継ぎますが、各要求で権限を確認するため、途中で担当や権限が変わると続きが拒否される場合があります。
 
+`USERLOG` は接続やログインなどの出来事を、`USERTABLE` は接続ごとの利用状況を表示します。両者のページの区切りは異なります。`USERSTATS` は指定した範囲をまとめて集計するため、続きのページはありません。
+
+`USERLOG` lists events and `USERTABLE` groups activity by connection. Their page boundaries can differ. `USERSTATS` returns a single summary for the selected scope.
+
 `FILEAUDIT [位置]` は全体管理者向けの保管庫変更履歴で、ファイルボードのSIGOP担当だけでは閲覧できません。
 
 `FILEHISTORY` は全体管理者向けの取得履歴です。`FILESTATS` は閲覧可能なファイルの回数を表示し、全体管理者には非公開・削除済みでも累計が残るファイルの回数を表示できます。ファイルボードの取得履歴保持件数を減らしても、累計取得回数は維持します。履歴の継続番号は保持中の記録に対する位置であり、整理をまたいで固定される識別子ではありません。
