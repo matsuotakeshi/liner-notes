@@ -475,7 +475,9 @@ class SessionBoundaries(unittest.TestCase):
             self.assertEqual(compile_recipe(target).count('src/member_record.c'), 1, target)
         headers = set(reachable(source))
         self.assertIn('record_bytes.h', headers)
-        self.assertTrue(headers.isdisjoint((PRIVATE_HEADERS - {'member_record.h'}) | {'session_internal.h'}))
+        self.assertTrue(
+            headers.isdisjoint((PRIVATE_HEADERS - {'member_record.h'}) | {'session_internal.h'})
+        )
         self.assertIn('member_record.h', reachable(SRC / 'members.c'))
 
     def test_vault_catalog_has_no_storage_or_session_dependency(self):
@@ -483,10 +485,18 @@ class SessionBoundaries(unittest.TestCase):
         if not source.exists():  # The quality baseline keeps its index inside vault.c.
             self.assertIn('board_index (', tokens((SRC / 'vault.c').read_text(encoding='utf-8')))
             return
-        for target in ('runtime', 'test-adapters', 'vaultctl', 'test-vault-core', 'test-upload-core'):
+        for target in (
+            'runtime',
+            'test-adapters',
+            'vaultctl',
+            'test-vault-core',
+            'test-upload-core',
+        ):
             self.assertEqual(compile_recipe(target).count('src/vault_catalog.c'), 1, target)
         forbidden = PRIVATE_HEADERS - {'vault_catalog.h', 'vault_policy.h', 'vault_record.h'}
-        self.assertTrue(set(reachable(source)).isdisjoint(forbidden | {'session_internal.h', 'db_index.h'}))
+        self.assertTrue(
+            set(reachable(source)).isdisjoint(forbidden | {'session_internal.h', 'db_index.h'})
+        )
         self.assertIn('vault_catalog.h', reachable(SRC / 'vault.c'))
 
     def test_vault_policy_only_reads_values(self):

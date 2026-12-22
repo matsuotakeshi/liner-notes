@@ -254,7 +254,8 @@ static void full_board_catalog(void) {
         vault_policy_format(text, name, "all", "none");
         assert(vault_catalog_apply_policy(&v->catalog, text));
     }
-    assert(v->catalog.board_count == VAULT_CATALOG_CAPACITY && vault_catalog_index(&v->catalog, "") == 0);
+    assert(v->catalog.board_count == VAULT_CATALOG_CAPACITY &&
+           vault_catalog_index(&v->catalog, "") == 0);
     assert(!vault_catalog_apply_policy(&v->catalog, "extra|none|none"));
     assert(vault_catalog_apply_policy(&v->catalog, "Board0001|none|none"));
     assert(!strcmp(v->catalog.boards[VAULT_CATALOG_CAPACITY - 1].policy.read, "none"));
@@ -297,7 +298,8 @@ static void stable_catalog_indices(void) {
     checked_metadata(v, 'v', 4, "BOARD 3 7");
     const unsigned next[] = {0, 2, 3, 1};
     assert(!memcmp(vault_catalog_order(&v->catalog), next, sizeof(next)));
-    assert(vault_catalog_index(&v->catalog, "z") == 1 && vault_catalog_index(&v->catalog, "a") == 3);
+    assert(vault_catalog_index(&v->catalog, "z") == 1 &&
+           vault_catalog_index(&v->catalog, "a") == 3);
     assert(vault_catalog_parent(&v->catalog, 2) == 1 && vault_catalog_parent(&v->catalog, 0) == -1);
     assert(vault_catalog_ancestor(&v->catalog, "z/leaf/missing/item") == 2);
     assert(vault_catalog_ancestor(&v->catalog, "z/leaflet/item") == 1);

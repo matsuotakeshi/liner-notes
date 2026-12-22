@@ -443,7 +443,8 @@ static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES
  */
 static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     unsigned char tag = row[0];
-    if (!tag || v->event_count >= VAULT_ID_MAX || (v->catalog.guide.board && tag != 'j' && tag != 'k')) {
+    if (!tag || v->event_count >= VAULT_ID_MAX ||
+        (v->catalog.guide.board && tag != 'j' && tag != 'k')) {
         return 0;
     }
     VaultEvent event = {0};
@@ -742,7 +743,8 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
         if (!v->catalog.board_count && !*name) {
             board_summary(NULL, out);
         } else {
-            int visible = !v->catalog.board_count || board_manage_at(v, p, vault_catalog_ancestor(&v->catalog, name));
+            int visible = !v->catalog.board_count ||
+                          board_manage_at(v, p, vault_catalog_ancestor(&v->catalog, name));
             r = visible ? VAULT_NOT_FOUND : VAULT_DENIED;
         }
     } else if (!board_allows_at(v, p, (unsigned)i, 0)) {
@@ -1162,7 +1164,7 @@ static int manages_file_boards(const Vault *v, const Principal *p, const char *s
         return 1;
     }
     return v->catalog.board_count ? dest->index >= 0 && board_manage_at(v, p, dest->index)
-                          : board_manage(v, p, dest->name);
+                                  : board_manage(v, p, dest->name);
 }
 
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
@@ -2092,7 +2094,8 @@ VaultResult vault_board_metadata(Vault *v, const Principal *p, const char *name,
 }
 
 /** Emit a board before any child so replay can resolve its parent. */
-static VaultResult snapshot_board(Vault *copy, int out, uint32_t id, const VaultCatalogBoard *board) {
+static VaultResult snapshot_board(Vault *copy, int out, uint32_t id,
+                                  const VaultCatalogBoard *board) {
     char text[241];
     const VaultPolicy *policy = &board->policy;
     vault_policy_format(text, policy->name, policy->read, policy->upload);
@@ -2237,9 +2240,9 @@ VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const c
     if (r != VAULT_OK)
         return r;
     int i = vault_catalog_index(&v->catalog, name);
-    if (i < 0 || !v->catalog.boards[i].revision)
+    if (i < 0 || !v->catalog.boards[i].revision) {
         r = VAULT_NOT_FOUND;
-    else {
+    } else {
         unsigned char salt[BOARD_PASSWORD_SALT], expected[BOARD_PASSWORD_HASH];
         const VaultCatalogBoard *b = &v->catalog.boards[i];
         for (unsigned j = 0; j < 48; j++) {

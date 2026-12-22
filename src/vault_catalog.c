@@ -110,7 +110,7 @@ int vault_catalog_apply_policy(VaultCatalog *v, const char *text) {
 }
 
 int vault_catalog_apply_event(VaultCatalog *v, const unsigned char row[VAULT_RECORD_BYTES],
-                             VaultEvent *event) {
+                              VaultEvent *event) {
     VaultBoardLayout layout = {0};
     if (!vault_record_read_board_event(row, event, v->board_count, &layout)) {
         return 0;
