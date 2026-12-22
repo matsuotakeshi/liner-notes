@@ -161,9 +161,47 @@ void mmm_pfile_receive(Session *s, const char *bytes) {
     mmm_ui_transfer(s, ZHOST_RECEIVE_PERSONAL, 0, "");
 }
 
+static int numbered_mail(Session *s, MmmMailNumber input) {
+    switch (input.action) {
+    case MMM_MAIL_UNMATCHED:
+        return 0;
+    case MMM_MAIL_INVALID:
+        mmm_bad_service_command(s);
+        break;
+    case MMM_MAIL_FILES: {
+        OperationRequest *q = mmm_request(s, 'm');
+        if (q) {
+            q->action = 'I';
+            q->cursor = input.number;
+            mmm_submit(s, q, JOB_MAIL);
+        }
+        break;
+    }
+    case MMM_MAIL_REPLY:
+        mmm_simple_operation(s, 'm', 'Q', input.number, JOB_MAIL);
+        break;
+    case MMM_MAIL_READ:
+    case MMM_MAIL_SAVE:
+        mmm_simple_operation(s, 'm', 'R', input.number,
+                             input.action == MMM_MAIL_SAVE ? JOB_PFILE_MAIL : JOB_MAIL);
+        break;
+    case MMM_MAIL_GET:
+        mmm_ui_transfer(s, MAIL_DOWNLOAD, input.number, "");
+        break;
+    case MMM_MAIL_GET_ALL:
+        mmm_simple_operation(s, '}', 'B', input.number, JOB_MAIL_BATCH);
+        break;
+    case MMM_MAIL_DELETE:
+    case MMM_MAIL_KILL:
+        mmm_simple_operation(s, 'm', input.action == MMM_MAIL_KILL ? 'K' : 'D', input.number,
+                             JOB_MAIL);
+        break;
+    }
+    return 1;
+}
+
 int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
-    uint32_t id;
     if (!*name || !strcmp(name, "inbox"))
         mmm_mail_list(s, MAIL_LIST_INBOX, 0);
     else if (!strcmp(name, "sent"))
@@ -190,18 +228,6 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
         else if (*arg)
             return 0;
         mmm_simple_operation(s, 'm', 'U', mode, JOB_MAIL);
-    } else if (!strcmp(name, "files")) {
-        id = 0;
-        if (*arg && !mmm_number(arg, &id)) {
-            mmm_bad_service_command(s);
-            return 1;
-        }
-        OperationRequest *q = mmm_request(s, 'm');
-        if (q) {
-            q->action = 'I';
-            q->cursor = id;
-            mmm_submit(s, q, JOB_MAIL);
-        }
     } else if (!strcmp(name, "resume"))
         mmm_simple_operation(s, 'm', 'O', 0, JOB_MAIL);
     else if (!strcmp(name, "next"))
@@ -213,30 +239,14 @@ int mmm_ui_mail_command(Session *s, const char *name, char *arg) {
             strcpy(q->username, arg);
             mmm_submit(s, q, JOB_MAIL);
         }
-    } else if (!strcmp(name, "reply") && mmm_number(arg, &id))
-        mmm_simple_operation(s, 'm', 'Q', id, JOB_MAIL);
-    else if ((!strcmp(name, "read") && mmm_number(arg, &id)) || (!*arg && mmm_number(name, &id)))
-        mmm_simple_operation(s, 'm', 'R', id, JOB_MAIL);
-    else if (!strcmp(name, "save") && mmm_number(arg, &id))
-        mmm_simple_operation(s, 'm', 'R', id, JOB_PFILE_MAIL);
-    else if (!strcmp(name, "get") && mmm_number(arg, &id))
-        mmm_ui_transfer(s, MAIL_DOWNLOAD, id, "");
-    else if (!strcmp(name, "getall") && mmm_number(arg, &id))
-        mmm_simple_operation(s, '}', 'B', id, JOB_MAIL_BATCH);
-    else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240))
+    } else if (!strcmp(name, "upload") && mmm_ui_text_valid(arg, 240))
         mmm_ui_transfer(s, MAIL_UPLOAD, 0, arg);
     else if ((!strcmp(name, "uploadbatch") || !strcmp(name, "resumebatch")) &&
              mmm_ui_text_valid(arg, 80))
         mmm_ui_transfer(s, name[0] == 'r' ? MAIL_RESUME_BATCH : MAIL_UPLOAD_BATCH, 0, arg);
-    else if (!strcmp(name, "delete") || !strcmp(name, "killmail")) {
-        const char *confirm = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
-        if (!confirm || strcmp(confirm, "confirm")) {
-            mmm_bad_service_command(s);
-        } else {
-            mmm_simple_operation(s, 'm', name[0] == 'k' ? 'K' : 'D', id, JOB_MAIL);
-        }
-    } else
-        return 0;
+    else {
+        return numbered_mail(s, mmm_mail_number(name, arg));
+    }
     return 1;
 }
 

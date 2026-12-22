@@ -187,6 +187,32 @@ typedef enum {
  */
 const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *number);
 
+typedef enum {
+    MMM_MAIL_UNMATCHED, /**< The calling UI may handle this line. */
+    MMM_MAIL_INVALID,   /**< Recognized command requiring an argument error. */
+    MMM_MAIL_FILES,
+    MMM_MAIL_READ,
+    MMM_MAIL_REPLY,
+    MMM_MAIL_SAVE,
+    MMM_MAIL_GET,
+    MMM_MAIL_GET_ALL,
+    MMM_MAIL_DELETE,
+    MMM_MAIL_KILL
+} MmmMailAction;
+
+typedef struct {
+    MmmMailAction action;
+    uint32_t number; /**< Mail or attachment ID, or optional files cursor. */
+} MmmMailNumber;
+
+/**
+ * @brief Decode the numbered mail commands shared by the MMM family.
+ * @param verb Borrowed command token or decimal shortcut from the active UI.
+ * @param argument Borrowed remainder, including any confirmation, without case folding.
+ * @return A numbered action or an error disposition with no usable number.
+ */
+MmmMailNumber mmm_mail_number(const char *verb, const char *argument);
+
 /* range defaults to every line. An empty left/right endpoint also means
  * the beginning/end. The caller decides whether complement is permitted. */
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,

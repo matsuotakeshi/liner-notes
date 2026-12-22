@@ -141,6 +141,43 @@ const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *nu
     return end;
 }
 
+MmmMailNumber mmm_mail_number(const char *verb, const char *argument) {
+    static const struct {
+        const char *verb;
+        MmmMailAction action;
+    } commands[] = {
+        {"read", MMM_MAIL_READ},
+        {"reply", MMM_MAIL_REPLY},
+        {"save", MMM_MAIL_SAVE},
+        {"get", MMM_MAIL_GET},
+        {"getall", MMM_MAIL_GET_ALL},
+    };
+    uint32_t number = 0;
+    if (!strcmp(verb, "files")) {
+        if (*argument && !mmm_number(argument, &number)) {
+            return (MmmMailNumber){MMM_MAIL_INVALID, 0};
+        }
+        return (MmmMailNumber){MMM_MAIL_FILES, number};
+    }
+    if (!strcmp(verb, "delete") || !strcmp(verb, "killmail")) {
+        const char *confirm = mmm_number_tail(argument, MMM_FIELD_NUMBER, &number);
+        if (!confirm || strcmp(confirm, "confirm")) {
+            return (MmmMailNumber){MMM_MAIL_INVALID, 0};
+        }
+        MmmMailAction action = !strcmp(verb, "delete") ? MMM_MAIL_DELETE : MMM_MAIL_KILL;
+        return (MmmMailNumber){action, number};
+    }
+    if (!*argument && mmm_number(verb, &number)) {
+        return (MmmMailNumber){MMM_MAIL_READ, number};
+    }
+    for (size_t i = 0; i < sizeof(commands) / sizeof(*commands); i++) {
+        if (!strcmp(verb, commands[i].verb) && mmm_number(argument, &number)) {
+            return (MmmMailNumber){commands[i].action, number};
+        }
+    }
+    return (MmmMailNumber){MMM_MAIL_UNMATCHED, 0};
+}
+
 static char *split_word(char *text, const char *separators) {
     char *end = text + strcspn(text, separators);
     if (*end) {
