@@ -110,5 +110,5 @@ VaultResult vault_manage_unlock(Vault *v, const Principal *p, const char *name,
     if (!name || !password)
         return VAULT_INVALID;
     return vault_core_finish(vault_unlock(v, p, name, password, &out->board, &out->revision), out,
-                  sizeof(*out));
+                             sizeof(*out));
 }
