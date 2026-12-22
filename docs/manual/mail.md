@@ -2,6 +2,10 @@
 
 MMM風UIのメール画面では、`find 語句` で本文と題名を検索し、`news YYYY-MM-DD` で指定日以降の受信メールを表示します。`notify on|off` は会員の通知設定を変更します。送信者は相手が未読の間だけ `killmail 番号 confirm` で送信を取り消せます。送受信の両方の一覧から外れ、添付へのアクセスも取り消されます。
 
+MMMのメール画面では `read 12` と番号だけの `12` は同じメールを開きます。`delete 12 confirm` は受信したメールの削除、`killmail 12 confirm` は未読の送信メールの取消です。実行前に対象番号を確認し、確認語は小文字の `confirm` を入力してください。
+
+In the MMM mailbox, `12` is shorthand for `read 12`. Use `delete 12 confirm` to delete received mail or `killmail 12 confirm` to retract an unread message you sent. Check the message number first and enter `confirm` in lowercase.
+
 ## 読む・返信する
 
 `MAIL` でメール画面へ進み、Lで一覧、番号で読書、Eで宛先・題名から作成、R番号で返信、K番号で削除確認、0で戻ります。`MAIL INBOX` / `SENT` / `UNREAD` で絞り、`MAIL NEXT` は次の未読、`MAIL LATEST` は最新1通です。
