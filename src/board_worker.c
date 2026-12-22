@@ -111,11 +111,7 @@ int board_worker_start(void) {
 }
 
 void board_worker_join(void) {
-    worker_lock(&worker);
-    ending = 1;
-    worker_wake(&worker);
-    worker_unlock(&worker);
-    worker_join(&worker);
+    worker_stop_and_join(&worker, &ending);
 }
 
 int board_save_disconnect(const BoardRequest *q) {

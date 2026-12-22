@@ -110,8 +110,17 @@ static inline int worker_start(WorkerThread *thread, void (*consume)(void)) {
 #endif
 }
 
-/** Join outside the lock after signaling shutdown. No further queue access is allowed. */
-static inline void worker_join(WorkerThread *thread) {
+/** Signal stop under the queue lock, then join without holding it.
+ * Call once after producers stop. The consumer decides which jobs to drain or revoke.
+ * @param thread Started worker owned by the calling thread.
+ * @param ending Queue-owned flag, read under this lock until the consumer exits.
+ */
+static inline void worker_stop_and_join(WorkerThread *thread, int *ending) {
+    worker_lock(thread);
+    *ending = 1;
+    worker_wake(thread);
+    worker_unlock(thread);
+
 #ifdef _WIN32
     WaitForSingleObject(thread->handle, INFINITE);
     CloseHandle(thread->handle);

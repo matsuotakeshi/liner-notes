@@ -253,11 +253,7 @@ void vault_worker_stop(void) {
     if (!running) {
         return;
     }
-    worker_lock(&worker);
-    ending = 1;
-    worker_wake(&worker);
-    worker_unlock(&worker);
-    worker_join(&worker);
+    worker_stop_and_join(&worker, &ending);
     running = 0;
     OPENSSL_cleanse(jobs, sizeof(jobs));
 }
