@@ -359,6 +359,61 @@ static void busy_scanlist_updates(void) {
     }
 }
 
+/* A busy queue distinguishes submission from a local prompt. No delete or
+ * retraction may reach it before the dialect-specific confirmation. */
+static void busy_mail_selection(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *adapter;
+        const char *input;
+        const char *answer;
+        int submitted;
+    } cases[] = {
+        {session_ui_net_cock(), "R 4294967295", NULL, 1},
+        {session_ui_net_cock(), "R 4294967296", NULL, 0},
+        {session_ui_net_cock(), "B", NULL, 1},
+        {session_ui_wani_bbs(), "=", NULL, 1},
+        {session_ui_wani_bbs(), "B", NULL, 1},
+        {session_ui_vs(), "7", NULL, 1},
+        {session_ui_ktbbs(), "R 7", NULL, 1},
+        {session_ui_ktbbs(), "K 7", "N", 0},
+        {session_ui_ktbbs(), "K 7", "Y", 1},
+        {session_ui_wwiv(), "D", "N", 0},
+        {session_ui_wwiv(), "D", "Y", 1},
+        {session_ui_erika_k(), "MKILL 7", "N", 0},
+        {session_ui_erika_k(), "MKILL 7", "Y", 1},
+    };
+    s.core.active = s.core.user = s.core.pending = 1;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *ui = cases[i].adapter;
+        s.ui_binding.active = ui;
+        s.ui_binding.state = calloc(1, ui->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = MAIL_SCREEN;
+        m->language = LANGUAGE_EN;
+        m->job = JOB_PREF;
+        if (ui == session_ui_wwiv()) {
+            wwiv_state(&s)->mail_id = 7;
+        }
+        char line[32];
+        reset(&output);
+        strcpy(line, cases[i].input);
+        ui->line(&s, line, strlen(line));
+        if (cases[i].answer) {
+            assert(!strstr((char *)output.data, "Request unavailable"));
+            strcpy(line, cases[i].answer);
+            ui->line(&s, line, strlen(line));
+        }
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].submitted);
+        assert(s.core.pending && m->job == JOB_PREF);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** A new profile request updates its filter even when another job owns the queue.
  * Only KTBBS and BIG-Model clear the saved group on an unfiltered listing. */
 static void busy_profile_searches(void) {
@@ -1610,6 +1665,7 @@ int main(int argc, char **argv) {
     mail_page_output();
     vault_page_output();
     list_delivery();
+    busy_mail_selection();
     busy_profile_searches();
     failed_job_notices();
     accepted_transfer_notices();
