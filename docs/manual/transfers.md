@@ -48,6 +48,12 @@ Webの `[bbs] transfer_timeout` は最終照合待ち（既定120秒、30〜600�
 
 ## 専用クライアント
 
+保管庫とメール添付は転送先が異なります。同じファイル番号でも扱いは別です。
+メール添付を取得するときはメール側の操作を使ってください。
+手順を途中で変更しても、保管庫の閲覧権限でメール添付を取得することはできません。
+
+Vault files and mail attachments have separate access checks. Use the mail transfer commands for attachments, even if a vault file has the same number.
+
 line-v1・binary-v1とWeb向けCONNECTORはBBS権限・サイズ・SHA-256・完了照合を共有します。一般利用者は専用画面または端末転送を使います。独自クライアント実装は[通信仕様](protocol.md)を参照してください。
 
 ## 専用helperの生成
