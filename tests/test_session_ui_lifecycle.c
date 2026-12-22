@@ -719,6 +719,22 @@ static void stale_personal_transfer(Session *s) {
     assert(!strcmp(state(s)->draft, "private to second"));
 }
 
+/* Reject incomplete page contracts before indexing either row array. */
+static void invalid_mail_lists(Session *s) {
+    static OperationPage page;
+    char text[128] = "unchanged";
+    const DisplayListView view = {0};
+    page.kind = OPERATION_PAGE_MAIL;
+    page.data.mail.count = DISPLAY_LIST_MAX + 1;
+    assert(!session_display_render_mail_list(s, &page, view, 0, text, sizeof(text)));
+    page.kind = OPERATION_PAGE_MAIL_FILES;
+    page.data.mail_files.count = DISPLAY_LIST_MAX + 1;
+    assert(!session_display_render_mail_list(s, &page, view, 0, text, sizeof(text)));
+    page.kind = OPERATION_PAGE_MAIL_DRAFT;
+    assert(!session_display_render_mail_list(s, &page, view, 0, text, sizeof(text)));
+    assert(!strcmp(text, "unchanged"));
+}
+
 /* Startup may recover from a failed catalog. Explicit selection stays strict. */
 static void startup_languages(void) {
     SessionUiConfig config = session_ui_default();
@@ -775,6 +791,7 @@ int main(int argc, char **argv) {
     assert(parsed.policy == SESSION_UI_MEMBERS && parsed.default_index == 1);
     assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     assert(sizeof(State) < 128 && s.ui_binding.state && !s.ui_binding.states[1]);
+    invalid_mail_lists(&s);
     State *first = state(&s);
     strcpy(first->draft, "private to first");
     assert(session_ui_choose(&s, "second") == SESSION_UI_SELECTED && state(&s) != first &&

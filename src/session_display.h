@@ -109,8 +109,10 @@ int session_display_emit_list(Session *, DisplayListKind, DisplayListView, const
 int session_display_emit_boards(Session *, const ArticleBoardsPage *, uint32_t parent, int map);
 int session_display_render_menu(Session *, DisplayScreen, const DisplayMenuView *, int ansi, char *,
                                 size_t);
-void session_display_mail_rows(const MailPage *, DisplayListRow[DISPLAY_LIST_MAX]);
-void session_display_attachment_rows(const MailFilePage *, DisplayListRow[DISPLAY_LIST_MAX]);
+/** Render a borrowed mailbox or attachment page, including its continuation.
+ * The caller selects the folder, search context, footer and paging policy. */
+int session_display_render_mail_list(Session *s, const OperationPage *page, DisplayListView view,
+                                     int ansi, char *text, size_t capacity);
 /** Render borrowed child rows now. The page supplies the continuation.
  * Callers choose the path, final footer and one-based numbering. */
 int session_display_emit_vault_children(Session *s, const VaultQueryChildren *page,

@@ -823,7 +823,7 @@ int session_display_emit_list(Session *s, DisplayListKind kind, DisplayListView 
     return 1;
 }
 
-void session_display_mail_rows(const MailPage *page, DisplayListRow rows[DISPLAY_LIST_MAX]) {
+static void mail_rows(const MailPage *page, DisplayListRow rows[DISPLAY_LIST_MAX]) {
     for (unsigned i = 0; i < page->count; i++) {
         const MailSummary *item = &page->rows[i];
         rows[i] = (DisplayListRow){.id = item->id,
@@ -834,13 +834,40 @@ void session_display_mail_rows(const MailPage *page, DisplayListRow rows[DISPLAY
     }
 }
 
-void session_display_attachment_rows(const MailFilePage *page,
-                                     DisplayListRow rows[DISPLAY_LIST_MAX]) {
+static void attachment_rows(const MailFilePage *page, DisplayListRow rows[DISPLAY_LIST_MAX]) {
     for (unsigned i = 0; i < page->count; i++) {
         const MailFileInfo *file = &page->rows[i];
         rows[i] = (DisplayListRow){
             .id = file->id, .size = file->size, .title = file->name, .active = file->active};
     }
+}
+
+int session_display_render_mail_list(Session *s, const OperationPage *page, DisplayListView view,
+                                     int ansi, char *text, size_t capacity) {
+    DisplayListRow rows[DISPLAY_LIST_MAX];
+    if (page->kind == OPERATION_PAGE_MAIL) {
+        const MailPage *mail = &page->data.mail;
+        if (mail->count > sizeof(mail->rows) / sizeof(mail->rows[0]) ||
+            mail->count > DISPLAY_LIST_MAX) {
+            return 0;
+        }
+        mail_rows(mail, rows);
+        view.next = mail->next;
+        return session_display_render_list(s, DISPLAY_MAIL_ROWS, view, rows, mail->count, ansi,
+                                           text, capacity);
+    }
+    if (page->kind == OPERATION_PAGE_MAIL_FILES) {
+        const MailFilePage *files = &page->data.mail_files;
+        if (files->count > sizeof(files->rows) / sizeof(files->rows[0]) ||
+            files->count > DISPLAY_LIST_MAX) {
+            return 0;
+        }
+        attachment_rows(files, rows);
+        view.next = files->next;
+        return session_display_render_list(s, DISPLAY_ATTACHMENT_ROWS, view, rows, files->count,
+                                           ansi, text, capacity);
+    }
+    return 0;
 }
 
 int session_display_emit_vault_children(Session *s, const VaultQueryChildren *page,

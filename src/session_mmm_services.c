@@ -787,6 +787,15 @@ static void show_mail(Session *s, const OperationResult *r, SessionResultView pr
     }
 }
 
+static void emit_mail_list(Session *s, const OperationPage *page, DisplayListView view) {
+    char text[DISPLAY_OUTPUT_MAX];
+    if (session_display_render_mail_list(s, page, view, 1, text, sizeof(text))) {
+        session_impl_queue_text(s, text);
+    } else {
+        session_display_unavailable(s);
+    }
+}
+
 void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView projection) {
     MmmUi *m = mmm_state(s);
     const OperationPage *page = projection.page;
@@ -798,12 +807,7 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
         if (ktbbs_active(s)) {
             ktbbs_mail_page(s, mail);
         }
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_mail_rows(mail, rows);
-        DisplayListView view = {.next = mail->next, .mail_sent = m->mail_mode == MAIL_LIST_SENT};
-        if (!session_display_emit_list(s, DISPLAY_MAIL_ROWS, view, rows, mail->count)) {
-            session_display_unavailable(s);
-        }
+        emit_mail_list(s, page, (DisplayListView){.mail_sent = m->mail_mode == MAIL_LIST_SENT});
     } else if (projection.content && projection.content->kind == 2) {
         show_mail(s, r, projection);
     } else if (r->mail_action == 'S') {
@@ -827,14 +831,7 @@ void mmm_mail_result(Session *s, const OperationResult *r, SessionResultView pro
     } else if (r->mail_action == 'D') {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_DELETED, NULL);
     } else if (page && page->kind == OPERATION_PAGE_MAIL_FILES) {
-        const MailFilePage *files = &page->data.mail_files;
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_attachment_rows(files, rows);
-        if (!session_display_emit_list(s, DISPLAY_ATTACHMENT_ROWS,
-                                       (DisplayListView){.next = files->next}, rows,
-                                       files->count)) {
-            session_display_unavailable(s);
-        }
+        emit_mail_list(s, page, (DisplayListView){0});
     } else {
         session_display_menu_or_notice(s, DISPLAY_GUIDE_MAIL_NO_UNREAD, NULL);
     }

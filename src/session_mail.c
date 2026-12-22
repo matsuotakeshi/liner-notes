@@ -211,33 +211,20 @@ static int render_mail(Session *s, SessionResultView result, int paginate) {
     if (!page) {
         return render_mail_message(s, result, paginate);
     }
-    char text[DISPLAY_OUTPUT_MAX];
-    int rendered;
-    if (page->kind == OPERATION_PAGE_MAIL) {
-        const MailPage *data = &page->data.mail;
-        const MailListing plan = mail_navigation_listing(&rtbbs(s)->mail_state.mail);
-        const DisplayListView view = {.query = plan.query,
-                                      .search = plan.filter == MAIL_LIST_SEARCH,
-                                      .unread_count = data->unread,
-                                      .mail_sent = plan.filter == MAIL_LIST_SENT,
-                                      .next = data->next,
-                                      .show_footer = 1};
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_mail_rows(data, rows);
-        rendered = session_display_render_list(s, DISPLAY_MAIL_ROWS, view, rows, data->count,
-                                               !paginate, text, sizeof(text));
-    } else if (page->kind == OPERATION_PAGE_MAIL_FILES) {
-        const MailFilePage *data = &page->data.mail_files;
-        const DisplayListView view = {.next = data->next, .show_footer = 1};
-        DisplayListRow rows[DISPLAY_LIST_MAX];
-        session_display_attachment_rows(data, rows);
-        rendered = session_display_render_list(s, DISPLAY_ATTACHMENT_ROWS, view, rows, data->count,
-                                               !paginate, text, sizeof(text));
-    } else if (page->kind == OPERATION_PAGE_MAIL_DRAFT) {
+    if (page->kind == OPERATION_PAGE_MAIL_DRAFT) {
         return render_mail_draft(s, &page->data.mail_draft);
-    } else {
-        return 0;
     }
+    MailListing plan;
+    DisplayListView view = {.show_footer = 1};
+    if (page->kind == OPERATION_PAGE_MAIL) {
+        plan = mail_navigation_listing(&rtbbs(s)->mail_state.mail);
+        view.query = plan.query;
+        view.search = plan.filter == MAIL_LIST_SEARCH;
+        view.unread_count = page->data.mail.unread;
+        view.mail_sent = plan.filter == MAIL_LIST_SENT;
+    }
+    char text[DISPLAY_OUTPUT_MAX];
+    int rendered = session_display_render_mail_list(s, page, view, !paginate, text, sizeof(text));
     if (rendered) {
         session_rtbbs_queue_display(s, text, paginate);
     }
