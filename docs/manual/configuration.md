@@ -559,6 +559,10 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 通信文字コードを調べるだけなら、ログイン前でも `CHARSET LIST` を使えます。一覧を見ても接続中の設定は変わりません。`CHARSET SAVE` は今の方式を次回用に保存し、`CHARSET RESET` は次回用の指定を解除します。どちらもログイン後に実行します。
 
+CP932、Shift_JIS、EUC-JPは局が利用できる方式だけを選べます。選んだ方式で表示できない文字は通信時に `?` になる場合があります。元のUTF-8データは変わりません。
+
+Use `CHARSET LIST` to check which Japanese encodings are available. An unrepresentable character may appear as `?` without changing the stored UTF-8 text.
+
 Use `CHARSET LIST` even before login to see available encodings without switching. After login, `CHARSET SAVE` stores the current encoding for future sessions and `CHARSET RESET` clears that saved choice.
 
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
