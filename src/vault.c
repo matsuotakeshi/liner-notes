@@ -1760,6 +1760,29 @@ static VaultResult upload_access(Vault *v, const Principal *p, uint32_t id, Uplo
 }
 
 typedef struct {
+    int index_fd;
+    const FileState *reservation;
+} LockedUpload;
+
+/** Only success transfers the index lock to the caller. The reservation is
+ * borrowed under the same cache restrictions as upload_access. */
+static VaultResult lock_upload(Vault *v, const Principal *p, uint32_t id, UploadScope scope,
+                               LockedUpload *locked) {
+    int fd;
+    VaultResult result = begin(v, &fd);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    result = upload_access(v, p, id, scope, &locked->reservation);
+    if (result != VAULT_OK) {
+        CLOSE(fd);
+        return result;
+    }
+    locked->index_fd = fd;
+    return VAULT_OK;
+}
+
+typedef struct {
     char name[4096];
     uint64_t size;
     int staged;
@@ -1802,28 +1825,27 @@ static VaultResult received(Vault *v, uint32_t id, uint32_t reserved, uint32_t *
 }
 
 VaultResult vault_upload_status(Vault *v, const Principal *p, uint32_t id, VaultUpload *out) {
-    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE))
+    if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
         return VAULT_DENIED;
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
-        return r;
-    const FileState *reservation;
-    r = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
-    if (r == VAULT_OK) {
-        memset(out, 0, sizeof(*out));
-        out->id = id;
-        out->size = reservation->upload.size;
-        out->state = reservation->state;
-        memcpy(out->sha256, reservation->upload.sha256, sizeof(out->sha256));
-        if (out->state == VAULT_UPLOAD_ACTIVE) {
-            r = received(v, id, out->size, &out->received);
-        } else if (out->state == VAULT_UPLOAD_COMMITTED) {
-            out->received = out->size;
-        }
     }
-    CLOSE(fd);
-    return r;
+    LockedUpload locked;
+    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, &locked);
+    if (result != VAULT_OK) {
+        return result;
+    }
+    const FileState *reservation = locked.reservation;
+    memset(out, 0, sizeof(*out));
+    out->id = id;
+    out->size = reservation->upload.size;
+    out->state = reservation->state;
+    memcpy(out->sha256, reservation->upload.sha256, sizeof(out->sha256));
+    if (out->state == VAULT_UPLOAD_ACTIVE) {
+        result = received(v, id, out->size, &out->received);
+    } else if (out->state == VAULT_UPLOAD_COMMITTED) {
+        out->received = out->size;
+    }
+    CLOSE(locked.index_fd);
+    return result;
 }
 VaultResult vault_upload_write(Vault *v, const Principal *p, uint32_t id, uint32_t offset,
                                const unsigned char *bytes, size_t count, uint32_t *out) {
@@ -1902,29 +1924,25 @@ VaultResult vault_upload_write_block(Vault *v, const Principal *p, uint32_t id, 
     if (!bytes || !count || count > VAULT_BLOCK) {
         return VAULT_INVALID;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK) {
-        return r;
+    LockedUpload locked;
+    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER, &locked);
+    if (result != VAULT_OK) {
+        return result;
     }
-    const FileState *reservation;
-    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
-    UploadPart part;
-    if (r == VAULT_OK) {
-        uint32_t reserved = reservation->upload.size;
-        if (reservation->state != VAULT_UPLOAD_ACTIVE || offset > reserved ||
-            count > reserved - offset) {
-            r = VAULT_INVALID;
-        } else {
-            r = open_upload_part(v, id, reserved, &part);
+    uint32_t reserved = locked.reservation->upload.size;
+    if (locked.reservation->state != VAULT_UPLOAD_ACTIVE || offset > reserved ||
+        count > reserved - offset) {
+        result = VAULT_INVALID;
+    } else {
+        UploadPart part;
+        result = open_upload_part(v, id, reserved, &part);
+        if (result == VAULT_OK) {
+            result = write_upload_suffix(v, part, offset, bytes, count, out);
+            CLOSE(part.fd);
         }
     }
-    if (r == VAULT_OK) {
-        r = write_upload_suffix(v, part, offset, bytes, count, out);
-        CLOSE(part.fd);
-    }
-    CLOSE(fd);
-    return r;
+    CLOSE(locked.index_fd);
+    return result;
 }
 
 /* Only the current publisher can use the non-manager path. The calling
@@ -1987,19 +2005,17 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
     if (!allowed(p, CAP_VAULT_UPLOAD) && !allowed(p, CAP_VAULT_MANAGE)) {
         return VAULT_DENIED;
     }
-    int fd;
-    VaultResult result = begin(v, &fd);
+    LockedUpload locked;
+    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER_OR_MANAGER, &locked);
     if (result != VAULT_OK) {
         return result;
     }
-    const FileState *reservation;
-    result = upload_access(v, p, id, UPLOAD_OWNER_OR_MANAGER, &reservation);
-    if (result == VAULT_OK && reservation->state == VAULT_UPLOAD_COMMITTED) {
+    if (locked.reservation->state == VAULT_UPLOAD_COMMITTED) {
         result = VAULT_INVALID;
-    } else if (result == VAULT_OK && reservation->state == VAULT_UPLOAD_ACTIVE) {
-        result = cancel_active_upload(v, fd, p, id);
+    } else if (locked.reservation->state == VAULT_UPLOAD_ACTIVE) {
+        result = cancel_active_upload(v, locked.index_fd, p, id);
     }
-    CLOSE(fd);
+    CLOSE(locked.index_fd);
     return result;
 }
 
@@ -2066,29 +2082,26 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     if (!allowed(p, CAP_VAULT_UPLOAD)) {
         return VAULT_DENIED;
     }
-    int fd;
-    VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK) {
-        return r;
+    LockedUpload locked;
+    VaultResult result = lock_upload(v, p, id, UPLOAD_OWNER, &locked);
+    if (result != VAULT_OK) {
+        return result;
     }
-    const FileState *reservation;
-    r = upload_access(v, p, id, UPLOAD_OWNER, &reservation);
-    if (r == VAULT_OK) {
-        if (reservation->state == VAULT_UPLOAD_ACTIVE) {
-            VaultEntry upload = reservation->upload;
-            r = stage_upload(v, id, &upload);
-            if (r == VAULT_OK) {
-                r = write_event(v, fd, 'P', id, live_origin(p), "");
-            }
-        } else if (reservation->state != VAULT_UPLOAD_COMMITTED) {
-            r = VAULT_INVALID;
+    if (locked.reservation->state == VAULT_UPLOAD_ACTIVE) {
+        /* Verification can call the guard and evict the borrowed reservation. */
+        VaultEntry upload = locked.reservation->upload;
+        result = stage_upload(v, id, &upload);
+        if (result == VAULT_OK) {
+            result = write_event(v, locked.index_fd, 'P', id, live_origin(p), "");
         }
+    } else if (locked.reservation->state != VAULT_UPLOAD_COMMITTED) {
+        result = VAULT_INVALID;
     }
-    if (r == VAULT_OK) {
+    if (result == VAULT_OK) {
         *out = vault_file(v, id)->entry;
     }
-    CLOSE(fd);
-    return r;
+    CLOSE(locked.index_fd);
+    return result;
 }
 
 /* File ownership never authorizes a rename or ownership transfer. The
