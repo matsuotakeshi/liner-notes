@@ -119,6 +119,10 @@ MMMとMASHで本文を入力している間は、`w` だけの行も本文にな
 
 設定メニューの `find 語句`、`findfield 項目 語句`、`ingroup グループ番号` は、会員のプロフィールを検索します。`privacy 項目 private|members|monthday` は公開範囲の設定です。`monthday` は誕生日の月日だけを公開します。例えば `findfield handle Alice` はハンドル名を対象に検索します。項目名は `HANDLE` とも書けます。公開範囲の指定は `members` のように小文字を使います。
 
+MMMとMASHの設定メニューで、検索結果に続きがあるときは `more` で同じ条件の次のページへ進みます。`find` と `findfield` の検索語はUTF-8で80バイトまでです。
+
+In MMM and MASH settings, enter `more` to continue a profile search when another page is available. Search terms for `find` and `findfield` can use up to 80 bytes in UTF-8.
+
 `pfile` は接続中だけの10KiBのパーソナルファイルです。記事読書中の `s`、メールメニューの `save 番号` で本文を追加します。`pfile -t` で表示、`pfile -e` で編集、`pfile -d confirm` で消去できます。記事やメールの編集中は `g` で本文に取り込めます。
 
 MMM・MASHで `pfile -e` を開くと、現在のテキストを編集できます。`q` で編集を取り消すと元の内容が残ります。消去する場合は `pfile -d confirm` と入力してください。`-d` だけでは消去されません。
