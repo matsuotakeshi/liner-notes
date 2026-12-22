@@ -53,6 +53,27 @@ static void time_limits(void) {
     assert(connection_time_check(&p, &c, &s, 500) ==
            CONNECTION_NONE); /* clock rollback clamps elapsed */
 }
+static void session_deadline(void) {
+    ConnectionPolicy p = {.level_seconds = {5, 0, 10}, .warning_seconds = 1, .grace_seconds = 2};
+    ConnectionClock c = {.started = UINT64_C(4294967200)};
+    ConnectionState s = {.level = 2};
+    assert(connection_time_check(&p, &c, &s, c.started + 4000) == CONNECTION_WARNING);
+    s.user = 4;
+    assert(connection_time_check(&p, &c, &s, c.started + 7000) == CONNECTION_NONE);
+    assert(connection_time_check(&p, &c, &s, c.started + 9000) == CONNECTION_NONE);
+    s.admin = 1;
+    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    s.admin = 0;
+    s.level = 1;
+    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    s.level = 2;
+    s.closing = 1;
+    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_NONE);
+    s.closing = 0;
+    assert(connection_time_check(&p, &c, &s, c.started + 12000) == CONNECTION_DROP);
+    assert(c.time_warning && !c.time_grace);
+}
+
 static void idle_limits(void) {
     ConnectionPolicy p = {.idle_seconds = 10};
     ConnectionClock c = {.last_input = 1000};
@@ -202,6 +223,7 @@ static void reports(void) {
 }
 int main(void) {
     time_limits();
+    session_deadline();
     idle_limits();
     transfer_to_menu();
     shutdowns();
