@@ -79,6 +79,12 @@ static inline NotificationAudience session_notification_audience(const Session *
                                   .closing = s->core.closing};
 }
 
+/* Apply already authorized chat results. The join registers the Session as
+ * callback context until disconnect. Both calls borrow the result only for
+ * this call. Sending returns Chat Core's status unchanged (now in ms). */
+int session_chat_join_room(Session *s, const OperationResult *result);
+int session_chat_send(const Session *s, const OperationResult *result, uint64_t now);
+
 /* Authorized adapter output. Queue/write failure invalidates the Session.
  * No RTBBS state, interpretation of text, or permission grant occurs here. */
 void session_impl_binary_frame(Session *, unsigned char, const void *, size_t);

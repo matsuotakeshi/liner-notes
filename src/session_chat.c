@@ -125,15 +125,33 @@ int session_impl_status_result(Session *s, const BoardResult *completion, uint64
     return 0;
 }
 
+int session_chat_join_room(Session *s, const OperationResult *result) {
+    return chat_join_config(s->core.id, s->core.user, result->chat_login, result->chat_name,
+                            session_chat_event, s, &result->chat_preferences);
+}
+
+int session_chat_send(const Session *s, const OperationResult *result, uint64_t now) {
+    /* Never resolve a private recipient again or fall back to public speech. */
+    switch (result->chat_action) {
+    case 'D':
+        return chat_private_scoped(s->core.id, result->chat_target, result->chat_generation,
+                                   result->text, now);
+    case 'S':
+        return chat_say(s->core.id, result->text, now);
+    default:
+        return 0;
+    }
+}
+
 const char *session_impl_chat_delivery(Session *s, const OperationResult *r, uint64_t now,
                                        MessageId *message) {
     if (!rtbbs(s)->conversation.chatting) {
         *message = MSG_TALK_GONE;
         return "CHAT ERROR target\r\n";
     }
-    int status;
-    if (r->chat_action == 'D') {
-        status = chat_private_scoped(s->core.id, r->chat_target, r->chat_generation, r->text, now);
+    const int direct = r->chat_action == 'D';
+    int status = session_chat_send(s, r, now);
+    if (direct) {
         if (status > 0 && rtbbs(s)->conversation.talk_once) {
             rtbbs(s)->conversation.talk_once = 0;
             rtbbs(s)->conversation.talk_target = 0;
@@ -157,12 +175,9 @@ const char *session_impl_chat_delivery(Session *s, const OperationResult *r, uin
             *message = MSG_TALK_GONE;
             return "CHAT ERROR target\r\n";
         }
-    } else {
-        status = chat_say(s->core.id, r->text, now);
-        if (status == -4) {
-            *message = MSG_CHAT_STORAGE;
-            return "CHAT ERROR storage\r\n";
-        }
+    } else if (status == -4) {
+        *message = MSG_CHAT_STORAGE;
+        return "CHAT ERROR storage\r\n";
     }
     if (status > 0)
         return NULL;
@@ -214,8 +229,7 @@ static void chat_join_result(Session *s, const BoardResult *completion) {
                                        ? ui_text(&rtbbs(s)->presentation.ui, MSG_CHAT_ENTER)
                                        : "CHAT OPEN\r\n");
     }
-    if (!chat_join_config(s->core.id, s->core.user, completion->chat_login, completion->chat_name,
-                          session_chat_event, s, &completion->chat_preferences)) {
+    if (!session_chat_join_room(s, completion)) {
         rtbbs(s)->conversation.chatting = 0;
         chat_error(s, MSG_CHAT_FULL, "CHAT ERROR full\r\n");
         session_impl_prompt(s);

@@ -1167,12 +1167,12 @@ static void show_telegram_reception(Session *s, const ChatPreferences *settings)
 void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
     MmmUi *m = mmm_state(s);
     int ok = 0;
-    switch (r->chat_action) {
+    const int action = r->chat_action;
+    switch (action) {
     case 'J':
         m->chatting = 1;
         m->screen = CHAT_SCREEN;
-        ok = chat_join_config(s->core.id, s->core.user, r->chat_login, r->chat_name,
-                              session_chat_event, s, &r->chat_preferences);
+        ok = session_chat_join_room(s, r);
         if (ok)
             mmm_menu(s, 1);
         else {
@@ -1187,11 +1187,9 @@ void mmm_chat_result(Session *s, const OperationResult *r, uint64_t now) {
         ok = 1;
         break;
     case 'S':
-        ok = chat_say(s->core.id, r->text, now);
-        break;
     case 'D':
-        ok = chat_private_scoped(s->core.id, r->chat_target, r->chat_generation, r->text, now);
-        if (erika_active(s)) {
+        ok = session_chat_send(s, r, now);
+        if (action == 'D' && erika_active(s)) {
             erika_telegram_result(s, ok);
             return;
         }
