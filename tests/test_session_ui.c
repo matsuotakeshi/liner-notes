@@ -797,12 +797,24 @@ void session_ui_adapter_test(void) {
         s->connection.zmodem = 0;
         assert(!session_notice(s, SESSION_NOTICE_DOOR, 0, 0, 0, message, 2));
         rtbbs(s)->conversation.chat_notice = 1;
+        assert(!session_ui_snapshot(s).redraw);
         rtbbs(s)->conversation.chat_prompting = 1;
+        assert(session_ui_snapshot(s).redraw);
+        s->connection.binary = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.binary = 0;
+        s->connection.door = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.door = 0;
+        s->connection.zmodem = 1;
+        assert(!session_ui_snapshot(s).redraw);
+        s->connection.zmodem = 0;
         assert(session_ui_snapshot(s).redraw);
         rtbbs(s)->auth.password_mode = 'a';
         assert(!session_ui_snapshot(s).redraw && session_secret(s));
         rtbbs(s)->auth.password_mode = 0;
         rtbbs(s)->presentation.ui.enabled = 0;
+        assert(!session_ui_snapshot(s).redraw);
         assert(session_notice(s, SESSION_NOTICE_IDLE_CLOSED, 0, 0, 0, message, sizeof(message)) &&
                !strcmp(message, "BYE idle timeout\r\n"));
         session_dispose(s);
