@@ -593,6 +593,53 @@ static int count_output(void *context, const char *text, size_t length) {
     return 1;
 }
 
+/* The shared service handles the reply and the active UI remembers the target. */
+static void service_selection_test(Session *s, OperationResult *r, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    size_t bytes = 0;
+    s->connection.io = (SessionIO){.context = &bytes, .write = count_output};
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->core.active = 1;
+    s->core.user = 3;
+    session_dimensions(s, 80, 24);
+    MmmUi *m = mmm_state(s);
+    m->screen = MAIL_SCREEN;
+    m->job = JOB_MAIL;
+    r->content = (OperationContent){.kind = 2, .id = 13, .parent = 8};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .content = &r->content, .body = "mail"};
+    mmm_result(s, r, view, 1, 0);
+    uint32_t *selected;
+    if (ui == session_ui_vs()) {
+        VsUi *vs = s->ui_binding.state;
+        selected = &vs->vault_id;
+        assert(vs->mail_reading && vs->current == 13);
+    } else {
+        NetCockUi *net = s->ui_binding.state;
+        selected = &net->transfer_file;
+        assert(net->selected == 13 && net->last_read == 13 && net->parent == 8);
+    }
+    assert(bytes && m->job == JOB_NONE);
+
+    m->screen = FILER_SCREEN;
+    m->job = JOB_FILES;
+    r->page.kind = OPERATION_PAGE_FILE_DETAIL;
+    r->page.data.file_detail.entry.id = 21;
+    view = (SessionResultView){.status = SESSION_RESULT_OK, .page = &r->page};
+    mmm_result(s, r, view, 2, 0);
+    assert(*selected == 21 && !m->files.count);
+    m->job = JOB_FILE_ADD;
+    r->page.data.file_detail.entry.id = 34;
+    r->page.data.file_detail.entry.size = 89;
+    mmm_result(s, r, view, 3, 0);
+    assert(*selected == 34 && m->files.count == 1);
+    assert(m->files.ids[0] == 34 && m->files.sizes[0] == 89);
+    s->connection.io = (SessionIO){0};
+    free(s->ui_binding.state);
+}
+
 static void big_model_preferences_test(Session *s, OperationResult *r) {
     memset(s, 0, sizeof(*s));
     memset(r, 0, sizeof(*r));
@@ -977,6 +1024,8 @@ void session_results_test(void) {
     wani_route_test(s);
     net_cock_input_test(s, r);
     mmm_service_test(s, r);
+    service_selection_test(s, r, session_ui_net_cock());
+    service_selection_test(s, r, session_ui_vs());
     big_model_preferences_test(s, r);
     big_model_input_test(s);
     wwiv_input_test(s, r);
