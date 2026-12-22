@@ -30,6 +30,10 @@
 管理者が自分自身や保護対象の会員を指定した場合、利用停止・解除やチャットからの強制退室はできません。
 これらの操作には監査記録の空きも必要です。
 
+`RESETPASS` でも、自分自身や保護対象の会員は指定できません。再設定が完了すると対象会員の既存の接続が失効します。操作した管理者はログインし直す必要はありません。
+
+You cannot use `RESETPASS` on your own account or a protected account. A successful reset invalidates the target member’s existing sessions. You stay signed in.
+
 入会承認とレベル変更は全体管理者が行います。ボードのSIGOPにグループ変更を委任しても、この2つの操作は委任されません。
 
 承認やレベル・所属グループの変更後に権限を確認するときは、対象の会員番号を指定して `RIGHTS 番号` を使います。ほかの会員の権限照会には全体管理者の権限が必要です。担当ボードで特定グループの所属変更を許されたSIGOPにも、ほかの会員の権限を自由に照会する権限は付きません。
