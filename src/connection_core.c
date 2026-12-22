@@ -12,7 +12,7 @@ void connection_transfer_end(ConnectionTransferDrain *drain, uint64_t now) {
 }
 
 TransferDrainDecision connection_transfer_step(ConnectionTransferDrain *drain, uint64_t now,
-                                                int discarded) {
+                                               int discarded) {
     enum { QUIET_MS = 500, DRAIN_MS = 2000 };
     if (discarded) {
         drain->quiet_since = now;

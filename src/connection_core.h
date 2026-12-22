@@ -52,7 +52,7 @@ typedef enum {
 void connection_transfer_end(ConnectionTransferDrain *drain, uint64_t now);
 /** After discarding trailing input, decide whether to resume terminal processing. */
 TransferDrainDecision connection_transfer_step(ConnectionTransferDrain *drain, uint64_t now,
-                                                int discarded);
+                                               int discarded);
 
 typedef enum {
     CONNECTION_BBS,

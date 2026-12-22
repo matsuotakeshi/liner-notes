@@ -545,8 +545,8 @@ static void zfinish_pending(Connection *c, uint64_t now) {
     if (c->zhost) {
         size_t size;
         const char *payload = zhost_personal_payload(c->zhost, &size);
-        c->zresult = payload && session_personal_received(s, c->zsession, c->zuser, c->zepoch,
-                                                          payload, size);
+        c->zresult = payload &&
+                     session_personal_received(s, c->zsession, c->zuser, c->zepoch, payload, size);
         stop_transfer_helper(c);
     }
     session_zmodem_finish(s, c->zresult, c->zid, c->zsize, c->zrecovery);
