@@ -578,6 +578,52 @@ static void board_pages(void) {
     puts("PASS: board page slots, NET-COCK groups and independent WWIV continuation");
 }
 
+/** Showing configured boards must not start a scan or change the current board. */
+static void scan_rows(void) {
+    static Session s;
+    static Memory output;
+    static OperationResult result;
+    result.page.kind = OPERATION_PAGE_MMM_SCANLIST;
+    MmmScanList *list = &result.page.data.mmm_scanlist;
+    list->custom = 1;
+    list->count = 2;
+    list->rows[0] = (MmmScanBoard){.board = 91, .title = "First-In-Order-0123456789"};
+    list->rows[1] = (MmmScanBoard){.board = 4, .title = "Second"};
+    SessionResultView view = {.status = SESSION_RESULT_OK, .page = &result.page};
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = 1;
+    s.core.board = 7;
+    const SessionUiAdapter *profiles[] = {session_ui_wwiv(), session_ui_erika_k()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        mmm_state(&s)->language = LANGUAGE_EN;
+        for (unsigned width = 20; width <= 80; width += 60) {
+            s.connection.columns = width;
+            output.size = 0;
+            output.data[0] = 0;
+            if (wwiv_active(&s)) {
+                result.service_action = WWIV_SCANLIST_GET;
+                wwiv_result(&s, JOB_WWIV_SETTING, &result, view);
+            } else {
+                erika_state(&s)->scan_setting = 1;
+                result.service_action = ERIKA_SCAN_LOAD;
+                assert(erika_board_result(&s, JOB_ERIKA_SETTINGS, &result, view));
+            }
+            const char *first = strstr((char *)output.data, "First");
+            const char *second = strstr((char *)output.data, "Second");
+            assert(first && second && first < second);
+            assert((strstr(first, list->rows[0].title) != NULL) == (width == 80));
+            assert(!s.core.pending && !s.core.closing && s.core.board == 7);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -1894,5 +1940,6 @@ int main(int argc, char **argv) {
     service_menu_routes();
     topic_pages();
     board_pages();
+    scan_rows();
     return 0;
 }
