@@ -821,10 +821,23 @@ static const VaultFileState *indexed_file(Vault *v, uint32_t id) {
     return file->entry.id ? file : NULL;
 }
 
+/* Select by index state only. Callers still check board or owner rights.
+ * Hiding keeps an entry available for editing and restoration. Deletion
+ * also hides it, but only the raw index lookup can find it for cleanup. */
+static const VaultFileState *retained_file(Vault *v, uint32_t id) {
+    const VaultFileState *file = indexed_file(v, id);
+    return file && !file->deleted ? file : NULL;
+}
+
+static const VaultFileState *published_file(Vault *v, uint32_t id) {
+    const VaultFileState *file = indexed_file(v, id);
+    return file && !file->hidden ? file : NULL;
+}
+
 /* For a reader with CAP_VAULT_READ, missing and inaccessible files look alike. */
 static const VaultFileState *visible_file(Vault *v, const Principal *p, uint32_t id) {
-    const VaultFileState *file = indexed_file(v, id);
-    if (!file || file->hidden || !board_allows(v, p, file->entry.category, 0)) {
+    const VaultFileState *file = published_file(v, id);
+    if (!file || !board_allows(v, p, file->entry.category, 0)) {
         return NULL;
     }
     return file;
@@ -950,8 +963,8 @@ VaultResult vault_restore(Vault *v, const Principal *p, uint32_t id) {
     if (r != VAULT_OK) {
         return r;
     }
-    const VaultFileState *file = indexed_file(v, id);
-    if (!file || file->deleted) {
+    const VaultFileState *file = retained_file(v, id);
+    if (!file) {
         r = VAULT_NOT_FOUND;
     } else if (!board_manage(v, p, file->entry.category)) {
         r = VAULT_DENIED;
@@ -1073,8 +1086,8 @@ static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char 
     if (r != VAULT_OK) {
         return r;
     }
-    const VaultFileState *file = indexed_file(v, id);
-    if (!file || (category && file->hidden)) {
+    const VaultFileState *file = category ? published_file(v, id) : indexed_file(v, id);
+    if (!file) {
         r = VAULT_NOT_FOUND;
     } else if (!manages_file_boards(v, p, file->entry.category, &locked.target)) {
         r = VAULT_DENIED;
@@ -1848,8 +1861,8 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, Vaul
     /* Hidden entries remain editable. Only an unchanged description skips
      * the event, and only after the caller has passed the same checks.
      */
-    const VaultFileState *file = indexed_file(v, id);
-    if (!file || file->deleted) {
+    const VaultFileState *file = retained_file(v, id);
+    if (!file) {
         result = VAULT_NOT_FOUND;
     } else if (!can_edit_property(v, p, &file->entry, kind)) {
         result = VAULT_DENIED;
@@ -2181,8 +2194,8 @@ int vault_log_policy(Vault *v, uint32_t file, unsigned *board, unsigned *keep) {
  * can evict the borrowed file. Never use the new ID to open the source. */
 static VaultResult prepare_copy(Vault *v, const Principal *p, uint32_t id, const char *category,
                                 VaultEntry *copy) {
-    const VaultFileState *file = indexed_file(v, id);
-    if (!file || file->hidden) {
+    const VaultFileState *file = published_file(v, id);
+    if (!file) {
         return VAULT_NOT_FOUND;
     }
     *copy = file->entry;
