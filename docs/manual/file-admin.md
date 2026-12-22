@@ -79,6 +79,14 @@ File names in the vault can contain up to 100 UTF-8 bytes and descriptions up to
 
 本人の説明変更・削除には閲覧・登録権限が必要です。管理コピーは元と先の両方の管理権限を確認します。登録者・説明・日付・ASCIIを保持し、新IDを発行して取得回数は0から始めます。新しいファイルとして容量・件数を消費します。
 
+`FILECATEGORY` で分類を変える場合も、元と先の両方の管理権限が必要です。
+分類変更では同じ登録番号と実体を使います。`FILECOPY` で複製する場合は、振り分け専用の
+`MENU` を避けて、ファイルを登録できるボードを指定してください。
+
+Both `FILECATEGORY` and `FILECOPY` require management rights on the source and destination boards.
+Changing the category keeps the file and its ID. A copy needs a new ID and a destination that accepts files.
+You cannot copy a file to a `MENU` board.
+
 `FILEAUDIT [位置]` は全体管理者向けの変更履歴、`FILEHISTORY` は取得履歴、`FILESTATS` は完了確認済み取得回数です。履歴の転送方式は実際の登録・転送記録に基づき、古い未記録分を推測して補完しません。
 
 取得履歴の `LINE` は行単位の転送、`UNKNOWN` は方式の記録がない履歴です。転送方式を変更しても過去の記録は変わりません。保管庫での管理コピーを示す `COPY` はファイルの登録方式で、取得方式の名前には使いません。
