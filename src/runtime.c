@@ -404,33 +404,45 @@ static void connection_list_result(BoardResult *r) {
     }
 }
 
-static void control_result(BoardResult *r) {
-    if (r->service_action == 'A') {
-        notify_all(MSG_ADMIN_NOTICE, 0, r->service_text);
-        strcpy(r->text, "ANNOUNCE SENT\r\n");
-    } else if (r->service_action == 'K') {
-        int found = 0;
-        for (int i = 0; i < SLOTS; i++) {
-            if (connections[i].fd != INVALID && connections[i].app.core.id == r->service_number) {
-                drop(&connections[i]);
-                found = 1;
-                break;
-            }
+static int disconnect_target(uint32_t id) {
+    for (int i = 0; i < SLOTS; i++) {
+        Connection *c = &connections[i];
+        if (c->fd != INVALID && c->app.core.id == id) {
+            drop(c);
+            return 1;
         }
-        r->feedback.failed = !found;
-        snprintf(r->text, sizeof(r->text), found ? "DISCONNECTED %u\r\n" : "ERR no connection\r\n",
-                 r->service_number);
-    } else if (r->service_action == 'C') {
+    }
+    return 0;
+}
+
+static void control_result(BoardResult *r) {
+    ConnectionReply reply;
+    switch (r->service_action) {
+    case 'A':
+        notify_all(MSG_ADMIN_NOTICE, 0, r->service_text);
+        reply = CONNECTION_ANNOUNCED;
+        break;
+    case 'K':
+        r->feedback.failed = !disconnect_target(r->service_number);
+        reply = r->feedback.failed ? CONNECTION_MISSING : CONNECTION_DISCONNECTED;
+        break;
+    case 'C':
         connection_shutdown_cancel(&shutdown_state);
         notify_all(MSG_SHUTDOWN_CANCELLED, 0, "");
-        strcpy(r->text, "SHUTDOWN CANCELLED\r\n");
-    } else if (r->service_action == 'S') {
+        reply = CONNECTION_CANCELLED;
+        break;
+    case 'S':
         connection_shutdown_schedule(&shutdown_state, now_ms(), r->service_number, r->service_text);
         notify_all(MSG_SHUTDOWN_NOTICE, r->service_number, shutdown_state.reason);
-        snprintf(r->text, sizeof(r->text), "SHUTDOWN SCHEDULED %u\r\n", r->service_number);
+        reply = CONNECTION_SCHEDULED;
+        break;
+    default:
+        return;
     }
-    if (!r->feedback.failed &&
-        (r->service_action == 'K' || r->service_action == 'S' || r->service_action == 'C')) {
+    if (!connection_protocol_reply(reply, r->service_number, r->text, sizeof(r->text))) {
+        r->feedback.failed = 1;
+    }
+    if (!r->feedback.failed && reply != CONNECTION_ANNOUNCED) {
         r->feedback.connection_control = 1;
     }
 }
