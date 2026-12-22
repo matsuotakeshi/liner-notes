@@ -52,7 +52,6 @@ int net_cock_ready(const Session *);
 int net_cock_editor(Session *, char *);
 void net_cock_write_menu(Session *);
 void net_cock_board(Session *);
-void net_cock_boards(Session *, const ArticleBoardsPage *);
 void net_cock_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 void net_cock_login(Session *, const OperationResult *);
 void net_cock_tick(Session *);

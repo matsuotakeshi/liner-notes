@@ -14,14 +14,24 @@
 #include <string.h>
 #include <time.h>
 
+/** Retain only the visible page's ID mapping. The profile menu uses the new
+ * cursor and group hints even if rendering the list failed. */
 static void render_boards(Session *s, const ArticleBoardsPage *page) {
     MmmUi *m = mmm_state(s);
     m->row_count = page->count;
     m->next = page->next;
+    const int track_groups = net_cock_active(s);
+    if (track_groups) {
+        m->listed_groups = 0;
+    }
     for (unsigned i = 0; i < page->count; i++) {
         m->rows[i] = page->rows[i].id;
+        if (track_groups) {
+            m->listed_groups |= page->rows[i].has_children;
+        }
     }
-    if (!session_display_emit_boards(s, page, m->parent, 0)) {
+    const int map = erika_active(s) ? erika_view(s)->map : 0;
+    if (!session_display_emit_boards(s, page, m->parent, map)) {
         session_display_unavailable(s);
     }
     mmm_menu(s, 1);
@@ -468,10 +478,6 @@ static int handle_board_result(Session *s, MmmJob job, const OperationResult *r,
         if (page && page->kind == OPERATION_PAGE_BOARDS) {
             if (wwiv_active(s)) {
                 wwiv_result(s, job, r, projection);
-            } else if (erika_active(s)) {
-                erika_boards(s, &page->data.boards);
-            } else if (net_cock_active(s)) {
-                net_cock_boards(s, &page->data.boards);
             } else {
                 render_boards(s, &page->data.boards);
             }

@@ -328,21 +328,6 @@ void net_cock_board(Session *s) {
     }
 }
 
-void net_cock_boards(Session *s, const ArticleBoardsPage *page) {
-    MmmUi *m = &nc(s)->common;
-    m->row_count = page->count;
-    m->next = page->next;
-    m->listed_groups = 0;
-    for (unsigned i = 0; i < page->count; i++) {
-        m->rows[i] = page->rows[i].id;
-        m->listed_groups |= page->rows[i].has_children;
-    }
-    if (!session_display_emit_boards(s, page, m->parent, 0))
-        session_impl_queue_text(
-            s, message_text(session_ui_snapshot(s).language, MSG_MENU_UNAVAILABLE));
-    net_cock_menu(s, 1);
-}
-
 static void read_header(Session *s, const OperationContent *c) {
     char date[32], text[DISPLAY_OUTPUT_MAX];
     date_text(c->at, date);

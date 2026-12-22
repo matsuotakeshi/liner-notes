@@ -77,7 +77,6 @@ void erika_telegram_result(Session *, int);
 const char *erika_date(uint64_t, char out[32]);
 
 int erika_board_line(Session *, ErikaCommand);
-void erika_boards(Session *, const ArticleBoardsPage *);
 void erika_board_ready(Session *);
 int erika_board_result(Session *, MmmJob, const OperationResult *, SessionResultView);
 int erika_bookmark_line(Session *, ErikaCommand);

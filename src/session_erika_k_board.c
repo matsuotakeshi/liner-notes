@@ -39,20 +39,6 @@ static void location(Session *s, uint32_t parent, int map) {
     mmm_ui_boards(s, 0);
 }
 
-void erika_boards(Session *s, const ArticleBoardsPage *page) {
-    ErikaUi *u = erika_state(s);
-    MmmUi *m = &u->shared;
-    m->row_count = page->count;
-    m->next = page->next;
-    for (unsigned i = 0; i < page->count; i++) {
-        m->rows[i] = page->rows[i].id;
-    }
-    if (!session_display_emit_boards(s, page, m->parent, u->map)) {
-        session_display_unavailable(s);
-    }
-    erika_menu(s, 1);
-}
-
 void erika_board_ready(Session *s) {
     MmmUi *m = mmm_state(s);
     erika_stop(s);
