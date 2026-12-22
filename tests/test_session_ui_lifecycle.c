@@ -326,9 +326,15 @@ void board_conference_session(int slot, unsigned long session, uint32_t user, ui
     (void)user;
     (void)epoch;
 }
+static TerminalEncoding requested_encoding;
+static int refuse_charset;
 int board_submit(const BoardRequest *q) {
     assert(q->user == 12 && q->user_epoch == 3 && q->session == 77 && q->slot == 2);
     requests++;
+    if (q->op == BOARD_SAVE_CHARSET) {
+        requested_encoding = q->charset;
+        return !refuse_charset;
+    }
     return 1;
 }
 
@@ -625,6 +631,38 @@ static void registration_limits(SessionIO io) {
     session_dispose(&s);
 }
 
+static void charset_preferences(SessionIO io) {
+    assert(session_display_action("list") == SETTING_LIST);
+    assert(session_display_action("SAVE") == SETTING_SAVE);
+    assert(session_display_action("reset") == SETTING_RESET);
+    assert(session_display_action("Save") == SETTING_VALUE);
+    assert(session_display_action("RESET ") == SETTING_VALUE);
+    assert(session_display_action("LISTS") == SETTING_VALUE);
+    assert(session_display_action("") == SETTING_VALUE);
+
+    SessionUiConfig config = session_ui_default();
+    const TerminalEncoding targets[] = {CHARSET_SHIFT_JIS, CHARSET_UNSET};
+    for (unsigned i = 0; i < 2; i++) {
+        Session s;
+        assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
+        DisplayMenuView view = {.charset_name = "Shift_JIS"};
+        unsigned before = requests;
+        assert(!session_display_charset_save(&s, targets[i], &view));
+        assert(!s.core.pending && requests == before);
+        s.core.user = 12;
+        s.core.user_epoch = 3;
+        refuse_charset = 1;
+        requested_encoding = CHARSET_COUNT;
+        assert(!session_display_charset_save(&s, targets[i], &view));
+        assert(!s.core.pending && requests == before + 1 && requested_encoding == targets[i]);
+        refuse_charset = 0;
+        requested_encoding = CHARSET_COUNT;
+        assert(session_display_charset_save(&s, targets[i], &view));
+        assert(s.core.pending && requests == before + 2 && requested_encoding == targets[i]);
+        session_dispose(&s);
+    }
+}
+
 int main(int argc, char **argv) {
     assert(argc > 0);
     session_display_configure_stock(argv[0], 0);
@@ -798,6 +836,7 @@ int main(int argc, char **argv) {
     panel_rows();
     menu_layout();
     display_permissions(io);
+    charset_preferences(io);
     free(q);
     free(r);
     puts(

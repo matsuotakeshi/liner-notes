@@ -142,6 +142,7 @@ static void erase_widths(void) {
 /* A failed selection must leave any in-flight character and the codec intact. */
 static void probe_codecs(void) {
     TerminalCharset live = {0};
+    char expected[128] = "", actual[128];
     const char *names[] = {"UTF-8", "CP932", "Shift_JIS", "EUC-JP"};
     assert(sizeof(names) / sizeof(*names) == CHARSET_COUNT);
     for (unsigned i = 0; i < CHARSET_COUNT; i++) {
@@ -150,10 +151,14 @@ static void probe_codecs(void) {
         if (!terminal_charset_set(&live, encoding)) {
             continue;
         }
+        size_t used = strlen(expected);
+        int length = snprintf(expected + used, sizeof(expected) - used, "%s%s", i ? " " : "", names[i]);
+        assert(length > 0 && (size_t)length < sizeof(expected) - used);
         unsigned char data[8];
         if (i) {
             assert(terminal_charset_byte(&live, i == CHARSET_EUC_JP ? 0xa4 : 0x82, data) == 0);
         }
+        assert(terminal_charset_list(actual, sizeof(actual)));
         assert(!terminal_charset_set(&live, CHARSET_UNSET));
         assert(!terminal_charset_set(&live, CHARSET_COUNT));
         assert(live.encoding == encoding);
@@ -163,6 +168,11 @@ static void probe_codecs(void) {
         }
     }
     terminal_charset_close(&live);
+    size_t size = strlen(expected) + 1;
+    assert(terminal_charset_list(actual, size) && !strcmp(actual, expected));
+    assert(!terminal_charset_list(actual, size - 1) && !*actual);
+    assert(!terminal_charset_list(actual, 1) && !*actual);
+    assert(!terminal_charset_list(NULL, 0));
 }
 
 int main(void) {
