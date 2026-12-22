@@ -91,6 +91,32 @@ static void reservation_errors(Vault *v, const Principal *owner, const Principal
     assert(!vault_last_id(v));
 }
 
+/* Status and cancellation must agree on the caller before touching a reservation.
+ * An upload grant alone never lets another subject inspect or cancel it. */
+static void reservation_review(Vault *v, const Principal *owner, const Principal *admin,
+                               const Principal *other) {
+    Principal invalid = *admin;
+    invalid.subject[0] = 0;
+    VaultUpload status = {.id = 88};
+    assert(vault_upload_status(NULL, &invalid, 0, &status) == VAULT_DENIED);
+    assert(vault_upload_cancel(NULL, &invalid, 0) == VAULT_DENIED);
+    assert(vault_upload_status(NULL, admin, 0, &status) == VAULT_STORAGE);
+    assert(vault_upload_cancel(NULL, admin, 0) == VAULT_STORAGE);
+    assert(vault_upload_status(v, admin, 0, &status) == VAULT_INVALID);
+    assert(vault_upload_cancel(v, admin, 0) == VAULT_INVALID);
+    uint32_t id = 0;
+    unsigned char digest[32] = {0};
+    assert(vault_upload_start(v, owner, 3, digest, "review", "", &id) == VAULT_OK);
+    assert(vault_upload_status(v, other, id, &status) == VAULT_DENIED);
+    assert(vault_upload_cancel(v, other, id) == VAULT_DENIED);
+    assert(status.id == 88);
+    assert(vault_upload_status(v, owner, id, &status) == VAULT_OK);
+    assert(status.id == id && status.state == VAULT_UPLOAD_ACTIVE);
+    assert(vault_upload_cancel(v, admin, id) == VAULT_OK);
+    assert(vault_upload_status(v, admin, id, &status) == VAULT_OK);
+    assert(status.id == id && status.state == VAULT_UPLOAD_CANCELLED);
+}
+
 /* A manager may inspect and cancel another subject's reservation, but cannot
  * use upload permission to write or publish that subject's bytes. */
 static void reservation_access(Vault *v, const Principal *owner, const Principal *admin) {
@@ -380,6 +406,7 @@ int main(int argc, char **argv) {
     assert(vault_upload_status(v, &admin, ids[0], &state) == VAULT_OK &&
            state.state == VAULT_UPLOAD_CANCELLED);
     reservation_access(v, &owner, &admin);
+    reservation_review(v, &owner, &admin, &other);
     resume_offsets(v, &owner);
     payload_checks(v, &owner);
     assert(vault_upload_start(v, &owner, 0, empty, "again", "", &id) == VAULT_OK);
