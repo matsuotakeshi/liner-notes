@@ -72,6 +72,14 @@ MMM・MASH・KTBBS・BIG-Modelでは、メール画面と保管庫で `protocol`
 
 In MMM, MASH, KTBBS and BIG-Model, use `protocol` in mail or file storage to check the current transfer protocol. Enter the protocol name in lowercase to change it, for example `protocol zmodem`.
 
+MMM・MASHでは、メールの `resumebatch` と保管庫の `resume` を使う前に
+`protocol zmodem` を選びます。XMODEM各種とTEXTは単一ファイル用です。
+メールの `uploadbatch` や保管庫の `batch` には一括転送できる方式を選んでください。
+
+In MMM and MASH, select `protocol zmodem` before using `resumebatch` in mail or `resume` in file storage.
+XMODEM variants and TEXT handle one file at a time. Choose a batch protocol for mail
+`uploadbatch` or file storage `batch`.
+
 局のFIXED/MEMBERS/ALLと許可一覧が保存値より優先します。禁止・未導入UIの希望は保持したまま既定へ戻ります。ログイン前にその接続で明示選択したUIは、ログイン時の保存値で上書きしません。保存に失敗すると通知します。
 
 局が許可した場合に `UI mmm` でMMM風インターフェースを試せます。会員ログイン後、主メニューからメール、ノート、保管庫、チャット、設定、ゲームに進みます。案内は `?`、主メニューのコマンドごとの書式は `コマンド -?` です。設定の `lang ja|en` と `size 列 行` は `save` で保存します。機能の提供条件は局の設定・利用権限に従います。
