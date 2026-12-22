@@ -747,8 +747,8 @@ static int prepare_stream(Connection *c) {
 
 /* Check room before consuming even a Telnet control byte. On disconnect,
  * drop owns the entire buffer. Only a Door interprets decoded Ctrl-]. */
-static StreamResult forward_stream_input(Connection *c, StreamDestination destination,
-                                         uint64_t now, int allow_input) {
+static StreamResult forward_stream_input(Connection *c, StreamDestination destination, uint64_t now,
+                                         int allow_input) {
     size_t consumed = 0;
     const int to_door = destination == STREAM_DOOR;
     StreamResult result = STREAM_CONTINUE;
