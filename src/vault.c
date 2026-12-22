@@ -687,26 +687,36 @@ VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, cons
     CLOSE(fd);
     return r;
 }
-/** Discard the previous page before any failure. Check permission before
- * reporting a bad cursor, and leave request-specific validation before begin(). */
-static VaultResult prepare_page(const Principal *p, unsigned capability, uint32_t cursor,
-                                uint32_t limit, size_t *count, uint32_t *next) {
+
+typedef enum { PAGE_BOARDS, PAGE_FILES, PAGE_AUDIT } PageScope;
+
+/** Clear old navigation first. Check capability before cursor and search terms
+ * before touching the index. Only VAULT_OK hands a locked fd to the caller.
+ * Categories use file IDs. News accepts a category without search validation. */
+static VaultResult begin_page(Vault *v, const Principal *p, PageScope scope, uint32_t cursor,
+                              const VaultFilter *filter, size_t *count, uint32_t *next, int *fd) {
     *count = 0;
     *next = 0;
+    unsigned capability = scope == PAGE_AUDIT ? CAP_VAULT_MANAGE : CAP_VAULT_READ;
     if (!allowed(p, capability)) {
         return VAULT_DENIED;
     }
-    return cursor > limit ? VAULT_INVALID : VAULT_OK;
+    uint32_t limit = scope == PAGE_BOARDS ? VAULT_CATALOG_CAPACITY : VAULT_ID_MAX;
+    if (cursor > limit) {
+        return VAULT_INVALID;
+    }
+    if (filter && filter->kind == VAULT_FILTER_SEARCH &&
+        (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
+         (filter->category && !vault_category_valid(filter->category)))) {
+        return VAULT_INVALID;
+    }
+    return begin(v, fd);
 }
 
 VaultResult vault_boards(Vault *v, const Principal *p, uint32_t cursor, VaultBoard out[8],
                          size_t *count, uint32_t *next) {
-    VaultResult r = prepare_page(p, CAP_VAULT_READ, cursor, VAULT_CATALOG_CAPACITY, count, next);
-    if (r != VAULT_OK) {
-        return r;
-    }
     int fd;
-    r = begin(v, &fd);
+    VaultResult r = begin_page(v, p, PAGE_BOARDS, cursor, NULL, count, next, &fd);
     if (r != VAULT_OK) {
         return r;
     }
@@ -817,17 +827,8 @@ static const VaultEntry *visible_entry(Vault *v, const Principal *p, uint32_t id
 static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
                              const VaultFilter *filter, VaultEntry out[VAULT_PAGE_ENTRIES],
                              size_t *count, uint32_t *next) {
-    VaultResult result = prepare_page(p, CAP_VAULT_READ, cursor, VAULT_ID_MAX, count, next);
-    if (result != VAULT_OK) {
-        return result;
-    }
-    if (filter->kind == VAULT_FILTER_SEARCH &&
-        (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
-         (filter->category && !vault_category_valid(filter->category)))) {
-        return VAULT_INVALID;
-    }
     int fd;
-    result = begin(v, &fd);
+    VaultResult result = begin_page(v, p, PAGE_FILES, cursor, filter, count, next, &fd);
     if (result != VAULT_OK) {
         return result;
     }
@@ -1009,12 +1010,8 @@ static size_t category_page(Vault *v, const Principal *p, uint32_t start,
 
 VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, VaultCategory out[8],
                              size_t *count, uint32_t *next) {
-    VaultResult r = prepare_page(p, CAP_VAULT_READ, cursor, VAULT_ID_MAX, count, next);
-    if (r != VAULT_OK) {
-        return r;
-    }
     int fd;
-    r = begin(v, &fd);
+    VaultResult r = begin_page(v, p, PAGE_FILES, cursor, NULL, count, next, &fd);
     if (r == VAULT_OK) {
         *count = category_page(v, p, cursor ? cursor : 1, out, next);
         CLOSE(fd);
@@ -1024,12 +1021,8 @@ VaultResult vault_categories(Vault *v, const Principal *p, uint32_t cursor, Vaul
 
 VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEvent out[4],
                         size_t *count, uint32_t *next) {
-    VaultResult r = prepare_page(p, CAP_VAULT_MANAGE, cursor, VAULT_ID_MAX, count, next);
-    if (r != VAULT_OK) {
-        return r;
-    }
     int fd;
-    r = begin(v, &fd);
+    VaultResult r = begin_page(v, p, PAGE_AUDIT, cursor, NULL, count, next, &fd);
     if (r != VAULT_OK) {
         return r;
     }
