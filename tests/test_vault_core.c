@@ -404,6 +404,44 @@ static void board_pages(Vault *v, const Principal *manager, const Principal *rea
     assert(count == 5 && !next && !strcmp(page[4].name, "Docs/sub") && !page[4].can_upload);
 }
 
+/* Parent permissions are live, even after interleaved registration and replay. */
+static void board_ancestry(const char *root, const Principal *manager, const Principal *reader) {
+    char dir[4096];
+    int n = snprintf(dir, sizeof(dir), "%s/ancestry", root);
+    assert(n > 0 && (size_t)n < sizeof(dir));
+    Vault *v = NULL;
+    assert(vault_init(dir) == VAULT_OK && vault_open(dir, &v) == VAULT_OK);
+    Principal uploader = *reader;
+    uploader.capabilities |= CAP_VAULT_UPLOAD;
+    const char *leaf = "A/B/C";
+    VaultBoard board;
+    assert(vault_board_set(v, manager, "", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "A", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "AB", "none", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "A/B", "all", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, "A/BB", "none", "none") == VAULT_OK);
+    assert(vault_board_set(v, manager, leaf, "all", "all") == VAULT_OK);
+    assert(vault_board_check(v, &uploader, leaf) == VAULT_OK);
+    assert(vault_board_set(v, manager, "A", "none", "none") == VAULT_OK);
+    assert(vault_board_get(v, reader, leaf, &board) == VAULT_DENIED);
+    vault_close(v);
+
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_board_check(v, &uploader, leaf) == VAULT_DENIED);
+    assert(vault_board_get(v, manager, leaf, &board) == VAULT_OK);
+    assert(vault_board_set(v, manager, "A", "all", "none") == VAULT_OK);
+    assert(vault_password(v, manager, "A/B", "fixture key") == VAULT_OK);
+    assert(vault_board_check(v, &uploader, leaf) == VAULT_DENIED);
+    uint32_t id, revision;
+    assert(vault_unlock(v, &uploader, "A/B", "fixture key", &id, &revision) == VAULT_OK);
+    assert(id == 4 && revision);
+    uploader.vault_grants[id] = revision;
+    assert(vault_board_check(v, &uploader, leaf) == VAULT_OK);
+    assert(vault_board_set(v, manager, "", "none", "none") == VAULT_OK);
+    assert(vault_board_check(v, &uploader, leaf) == VAULT_DENIED);
+    vault_close(v);
+}
+
 /* Docs/sub was registered third but its menu order puts it last, at position 13. */
 static void board_page_grants(Vault *v, const Principal *manager, const Principal *reader) {
     Principal member = *reader;
@@ -1055,6 +1093,7 @@ int main(int argc, char **argv) {
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
     payload_names(argv[1], argv[2], &foreign);
+    board_ancestry(argv[1], &foreign, &reader);
     board_metadata(argv[1], &foreign, &reader);
     category_pages(argv[1], argv[2], &foreign, &reader);
     file_attributes(argv[1], argv[2], &foreign, &reader);
