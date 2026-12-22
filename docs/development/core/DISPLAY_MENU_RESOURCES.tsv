@@ -596,7 +596,7 @@ DISPLAY_GUIDE_NOTE_NOT_FOUND	messages.txt#GUIDE_NOTE_NOT_FOUND	session_mmm_resul
 DISPLAY_GUIDE_NOTE_PAGE_EMPTY	messages.txt#GUIDE_NOTE_PAGE_EMPTY		共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_NOTE_UNAVAILABLE	messages.txt#GUIDE_NOTE_UNAVAILABLE	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_NO_VISIBLE_ARTICLES	messages.txt#GUIDE_NO_VISIBLE_ARTICLES	session_mmm_results.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
-DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm.c, session_mmm_editor.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
+DISPLAY_GUIDE_PERSONAL_BINARY	messages.txt#GUIDE_PERSONAL_BINARY	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_FAILED	messages.txt#GUIDE_PERSONAL_BINARY_FAILED	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_READY	messages.txt#GUIDE_PERSONAL_BINARY_READY	session_display.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
 DISPLAY_GUIDE_PERSONAL_BINARY_USAGE	messages.txt#GUIDE_PERSONAL_BINARY_USAGE	session_mmm.c	共通	共通	共通	共通	共通	共通	共通	共通	共通	共通
