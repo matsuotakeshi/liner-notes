@@ -24,21 +24,37 @@ static inline size_t hex_lower_encode(char *out, const unsigned char *bytes, siz
     return used;
 }
 
+/** Return the value of a canonical digit or -1. */
+static inline int hex_lower_digit(unsigned char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return -1;
+}
+
+/** Check exactly length available characters. Do not inspect the next frame. */
+static inline int hex_lower_valid_span(const char *text, size_t length) {
+    for (size_t i = 0; i < length; i++) {
+        if (hex_lower_digit((unsigned char)text[i]) < 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Check a complete NUL-terminated identifier of the required length. */
+static inline int hex_lower_valid_field(const char *text, size_t length) {
+    return text && strlen(text) == length && hex_lower_valid_span(text, length);
+}
+
 /** Decode two available digits, returning 0..255 or -1 on a noncanonical digit. */
 static inline int hex_lower_decode_byte(const char *pair) {
-    int byte = 0;
-    for (size_t i = 0; i < 2; i++) {
-        int digit = (unsigned char)pair[i];
-        if (digit >= '0' && digit <= '9') {
-            digit -= '0';
-        } else if (digit >= 'a' && digit <= 'f') {
-            digit = digit - 'a' + 10;
-        } else {
-            return -1;
-        }
-        byte = byte * 16 + digit;
-    }
-    return byte;
+    int high = hex_lower_digit((unsigned char)pair[0]);
+    int low = hex_lower_digit((unsigned char)pair[1]);
+    return high < 0 || low < 0 ? -1 : high * 16 + low;
 }
 
 /** Decode a fixed field, which need not end with NUL.

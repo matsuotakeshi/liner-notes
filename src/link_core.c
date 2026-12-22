@@ -1,4 +1,5 @@
 #include "link_core.h"
+#include "hex_lower.h"
 #include "utf8_scalar.h"
 #include "link_repository.h"
 #include "members.h"
@@ -22,21 +23,13 @@ static int text_valid(const char *text, size_t maximum, int empty) {
             return 0;
     return 1;
 }
-static int hex_id(const char *text) {
-    if (!text || strlen(text) != 64)
-        return 0;
-    for (unsigned i = 0; i < 64; i++)
-        if (!strchr("0123456789abcdef", text[i]))
-            return 0;
-    return 1;
-}
+
 int link_content_hash(const char *body, char out[65]) {
     unsigned char digest[32];
     unsigned size = 0;
     if (!EVP_Digest(body, strlen(body), digest, &size, EVP_sha256(), NULL) || size != 32)
         return 0;
-    for (unsigned i = 0; i < 32; i++)
-        snprintf(out + i * 2, 3, "%02x", digest[i]);
+    hex_lower_encode(out, digest, size);
     return 1;
 }
 static LinkOutcome storage(void) {
@@ -97,7 +90,7 @@ failure:
     return storage();
 }
 static LinkOutcome lookup(uint32_t board, const char *origin, const char *key, LinkReference *out) {
-    if (!hex_id(origin) || !hex_id(key))
+    if (!hex_lower_valid_field(origin, 64) || !hex_lower_valid_field(key, 64))
         return LINK_IDENTITY;
     int done = 1;
     if (!link_repository_lookup(board, origin, key, out, &done) || !done) {

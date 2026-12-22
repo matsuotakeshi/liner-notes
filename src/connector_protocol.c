@@ -1,15 +1,10 @@
 #include "connector_protocol.h"
 #include "decimal_input.h"
+#include "hex_lower.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <openssl/evp.h>
-static int wire_hex(const char *text, size_t size) {
-    for (size_t i = 0; i < size; i++)
-        if (!((text[i] >= '0' && text[i] <= '9') || (text[i] >= 'a' && text[i] <= 'f')))
-            return 0;
-    return 1;
-}
 
 static int wire_safe_text(const char *p) {
     for (; *p; p++)
@@ -46,14 +41,14 @@ ConnectorEnvelope connector_envelope(const char *line, size_t size, const char *
             return result;
         }
         if (size == 112 && !memcmp(line, "CONNECTOR SYNC ", 15) && !memcmp(line + 15, token, 64) &&
-            line[79] == ' ' && wire_hex(line + 80, 32)) {
+            line[79] == ' ' && hex_lower_valid_span(line + 80, 32)) {
             result.kind = CONNECTOR_SYNC;
             result.payload = line + 80;
             result.size = 32;
             return result;
         }
     }
-    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && wire_hex(line + 15, 64)) {
+    if (size == 79 && !memcmp(line, "CONNECTOR OPEN ", 15) && hex_lower_valid_span(line + 15, 64)) {
         result.kind = CONNECTOR_OPEN;
         result.payload = line + 15;
         result.size = 64;
@@ -120,7 +115,7 @@ int link_wire_parse(char *line, LinkWireRequest *q, char *output, size_t capacit
             at = space;
         }
         if (count != 9 || at || strlen(fields[0]) != 64 || strlen(fields[1]) != 64 ||
-            !wire_hex(fields[0], 64) || !wire_hex(fields[1], 64))
+            !hex_lower_valid_span(fields[0], 64) || !hex_lower_valid_span(fields[1], 64))
             goto bad;
         strcpy(q->origin, fields[0]);
         strcpy(q->article, fields[1]);

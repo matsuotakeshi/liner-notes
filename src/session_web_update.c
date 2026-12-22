@@ -551,7 +551,7 @@ enum {
 static int parse_frame(Session *s, char **value, WebUpdate *update) {
     char *payload = value[WEB_NONCE];
     char *end = strchr(payload, '|');
-    if (!end || end - payload != 32 || strspn(payload, "0123456789abcdef") != 32) {
+    if (!end || end - payload != 32 || !hex_lower_valid_span(payload, 32)) {
         session_abort(s);
         return 0;
     }

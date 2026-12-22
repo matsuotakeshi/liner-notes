@@ -753,6 +753,7 @@ test-erika-k-input test-mmm-input test-mmm-numbers test-wani-bbs-input test-boar
 # Connector wire parsing and typed state snapshot (no Session/store dependency).
 runtime test-adapters: src/connector_protocol.h
 .PHONY: test-connector-protocol
+test-link-core test-connector-protocol: src/hex_lower.h
 test-connector-protocol: tests/test_connector_protocol.c src/connector_protocol.c src/connector_protocol.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror -Isrc tests/test_connector_protocol.c src/connector_protocol.c $(LDLIBS) -lcrypto -o test-connector-protocol
 	./test-connector-protocol
