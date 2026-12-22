@@ -538,6 +538,19 @@ Use lowercase feature names with `--disable`. You can repeat the option. An inva
 
 `--max-articles` / `--max-mail` / `--max-user-posts` は0でquotaなし。各値は0〜2147483646の十進数で指定します。先頭のゼロは使えます。符号や空白は含めません。`--idle-seconds` は0〜86400で0は無入力切断なし。`--level-seconds LEVEL:SECONDS` は0〜5のレベルごと、0秒は時間制限なし。警告と猶予は `--time-warning` / `--time-grace`。`--gather-count` は0〜1000で0は無効です。`--userlog-keep` の0は保持件数無制限。`--user-log -` / `--chat-log -` は該当ログを無効にします。
 
+掲示板ファイルを指定して直接起動する場合、`--user-log` の省略時は会員ファイル名に
+`.userlog` を付けます。会員ファイルがなければ掲示板ファイル名に付けます。
+`--chat-log` の省略時は会員ファイル名に `.chatlog` を付けます。
+会員ファイルの指定がない場合、チャットの保存先は自動では決まりません。
+サービス設定からログ名が渡される場合はそちらが優先されます。
+起動時にログを開けない場合は、元ファイルを保全してからパス、権限、他のプロセスによる使用状況を確認してください。
+
+When starting with a board file, the default user log is the member filename plus
+`.userlog`, or the board filename plus `.userlog` if no member file was specified.
+Only a member filename supplies a default chat log (`.chatlog`). Explicit log paths
+from the service take precedence. If a log fails to open, preserve it and check
+the path, permissions and whether another process holds the file.
+
 サーバーが処理結果を待つ間とバイナリ転送・ZMODEM転送中は、無入力による切断を保留します。会員レベル別の接続時間制限は延長されません。
 
 While a server request is pending or a binary or ZMODEM transfer is active, the idle timeout is suspended. The session time limit for the member’s level still applies.
