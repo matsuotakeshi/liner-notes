@@ -5,7 +5,7 @@
 
 SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
                                            SessionOperationPort port) {
-    if (!s->active || s->closing)
+    if (!session_core_live(s))
         return SESSION_OPERATION_INACTIVE;
     if (s->pending || (s->wake && s->now < s->wake))
         return SESSION_OPERATION_BUSY;
@@ -105,7 +105,7 @@ int session_core_auth_stale(const SessionAccountEpochs *epochs, const SessionCor
 
 int session_core_password_epoch(SessionCore *s, unsigned long session, uint32_t user,
                                 uint32_t epoch) {
-    if (!s->active || s->closing || s->id != session || !user || s->user != user ||
+    if (!session_core_live(s) || s->id != session || !user || s->user != user ||
         epoch < s->user_epoch)
         return 0;
     s->user_epoch = epoch;
@@ -122,7 +122,7 @@ int session_core_mail_notify(SessionCore *s, uint32_t user, int deny, uint32_t r
 }
 
 int session_core_matches(const SessionCore *s, const OperationResult *r) {
-    return s->active && !s->closing && s->id == r->session && s->slot == r->slot;
+    return session_core_live(s) && s->id == r->session && s->slot == r->slot;
 }
 int session_core_matches_ssh_auth(const SessionCore *s, const OperationResult *r) {
     return r->ssh_auth_request && s->pending && session_core_matches(s, r);

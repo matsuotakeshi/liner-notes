@@ -750,7 +750,7 @@ SessionTextInput session_text_input(const Session *s, const char *line, size_t s
 
 void session_door_finish(Session *s) {
     s->connection.door = 0;
-    if (s->core.active && !s->core.closing)
+    if (session_core_live(&s->core))
         s->ui_binding.active->door_finish(s);
 }
 void session_tick_deadlines(Session *s, uint64_t now) {
@@ -771,7 +771,7 @@ void session_tick_deadlines(Session *s, uint64_t now) {
 
 void session_tick(Session *s, uint64_t now) {
     session_tick_deadlines(s, now);
-    if (s->core.active && !s->core.closing) {
+    if (session_core_live(&s->core)) {
         restore_choice(s);
         s->ui_binding.active->tick(s, now);
     }
@@ -845,8 +845,16 @@ void session_board_refresh(Session *s) {
 void session_access_refresh(Session *s) {
     s->ui_binding.active->access_refresh(s);
 }
+int session_chat_kick_target(const Session *s, uint32_t user) {
+    if (!user || !session_core_live(&s->core) || s->core.user != user) {
+        return 0;
+    }
+    SessionUiSnapshot ui = session_ui_snapshot(s);
+    return ui.chatting || ui.chat_pending;
+}
+
 void session_chat_kick(Session *s) {
-    if (!s->core.active || s->core.closing)
+    if (!session_core_live(&s->core))
         return;
     chat_disconnect(s->core.id);
     s->ui_binding.active->chat_kick(s);
@@ -877,7 +885,7 @@ void session_transfer_receipt(Session *s, uint32_t file) {
     }
 }
 static int personal_owner(const Session *s, unsigned long session, uint32_t user, uint32_t epoch) {
-    return s->core.active && !s->core.closing && user && s->core.id == session &&
+    return session_core_live(&s->core) && user && s->core.id == session &&
            s->core.user == user && s->core.user_epoch == epoch && s->connection.zmodem &&
            s->ui_binding.active && s->ui_binding.state;
 }
@@ -913,7 +921,7 @@ int session_notice(const Session *s, SessionNotice kind, unsigned number, uint64
 
 int session_chat_event(void *context, const ChatEvent *event) {
     Session *s = context;
-    if (!s->core.active || s->core.closing || !s->core.user || !s->ui_binding.state)
+    if (!session_core_live(&s->core) || !s->core.user || !s->ui_binding.state)
         return 0;
     if ((s->connection.zmodem || s->connection.door) &&
         (event->kind != 'I' || s->ui_binding.active != session_ui_vs()))

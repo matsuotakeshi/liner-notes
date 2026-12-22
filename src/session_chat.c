@@ -378,7 +378,7 @@ static void chat_prompt(Session *s) {
 
 int session_impl_chat_event(void *context, const ChatEvent *e) {
     Session *s = context;
-    if (!s->core.active || s->core.closing || !s->core.user || s->connection.zmodem ||
+    if (!session_core_live(&s->core) || !s->core.user || s->connection.zmodem ||
         s->connection.door)
         return 0;
     if (e->kind == 'X' && e->connection != rtbbs(s)->conversation.talk_target)

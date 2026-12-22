@@ -67,7 +67,7 @@ void session_dispose(Session *s) {
 }
 
 int session_ready(const Session *s) {
-    return s->core.active && !s->core.wake && !s->core.pending && !s->core.closing &&
+    return session_core_live(&s->core) && !s->core.wake && !s->core.pending &&
            !s->connection.zmodem && !session_ui_snapshot(s).hold_input;
 }
 
@@ -107,7 +107,7 @@ void session_key(Session *s, unsigned char key, uint64_t now) {
 }
 
 void session_revoke(Session *s) {
-    int notify = s->core.active && !s->core.closing;
+    int notify = session_core_live(&s->core);
     int transport = s->connection.door || s->connection.binary || s->connection.zmodem;
     session_core_revoke(&s->core);
     session_display_init_theme(s);

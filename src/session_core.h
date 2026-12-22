@@ -63,6 +63,12 @@ typedef enum {
     SESSION_OPERATION_UNAVAILABLE,
     SESSION_OPERATION_LOGIN_REQUIRED
 } SessionOperationStatus;
+/** True while the session can still handle events. This does not imply that
+ * a user is signed in, the worker is idle or the transport can accept input. */
+static inline int session_core_live(const SessionCore *s) {
+    return s->active && !s->closing;
+}
+
 SessionOperationStatus session_core_submit(SessionCore *, OperationRequest *, SessionOperationPort);
 /* Event-loop owner only. Init starts a fresh identity, not an authenticated user. */
 void session_core_init(SessionCore *, unsigned long id, int slot, int boards, int members);

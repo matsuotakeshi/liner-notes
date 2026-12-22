@@ -208,7 +208,7 @@ void erika_enter(Session *s, const OperationResult *result) {
 
 void erika_restore_settings(Session *s) {
     ErikaUi *u = erika_state(s);
-    if (!u->restore_settings || s->core.pending || !s->core.active || s->core.closing)
+    if (!u->restore_settings || s->core.pending || !session_core_live(&s->core))
         return;
     /* The UI selector may still be saving the member's chosen adapter. */
     u->restore_settings = 0;

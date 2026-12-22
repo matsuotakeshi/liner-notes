@@ -1521,7 +1521,7 @@ static void article_result(Session *s, const OperationContent *content, const ch
     u->root = content->root;
     strcpy(u->author, content->author);
     u->common.screen = u->scan ? NEW_SCREEN : OPEN_SCREEN;
-    if (!s->core.active || s->core.closing) {
+    if (!session_core_live(&s->core)) {
         return;
     }
     OperationRequest *q = mmm_request(s, 's');
@@ -1559,7 +1559,7 @@ static void topic_result(Session *s, const ConferenceReply *reply) {
             return;
         }
     }
-    if (reply->action == TOPIC_UNREAD && reply->count && s->core.active && !s->core.closing) {
+    if (reply->action == TOPIC_UNREAD && reply->count && session_core_live(&s->core)) {
         mmm_topic_request(s, JOB_VS_TOPIC, TOPIC_SEEN, reply->position, NULL);
     }
 }

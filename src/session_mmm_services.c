@@ -612,7 +612,7 @@ static size_t report_chunk(const char *text, size_t remaining, size_t limit) {
 void mmm_manage_result(Session *s, const char *text) {
     /* Core supplies authorized report records, including multiline article text. */
     size_t budget = BOARD_REPLY + DISPLAY_OUTPUT_MAX;
-    while (*text && s->core.active && !s->core.closing) {
+    while (*text && session_core_live(&s->core)) {
         size_t remaining = strcspn(text, "\r\n");
         size_t ending =
             text[remaining] == '\r' && text[remaining + 1] == '\n' ? 2 : (text[remaining] != 0);
@@ -635,7 +635,7 @@ void mmm_manage_result(Session *s, const char *text) {
             }
             budget -= strlen(out);
             session_impl_queue_text(s, out);
-        } while (remaining && s->core.active && !s->core.closing);
+        } while (remaining && session_core_live(&s->core));
         text += ending;
     }
 }

@@ -228,7 +228,7 @@ static int topic_rows(Session *s, const ConferenceReply *page, int display) {
 
 /* Only an accepted follow-up owns the next prompt. */
 static int topic_mark_displayed(Session *s, const ConferenceReply *page) {
-    if (page->action != TOPIC_UNREAD || !page->count || !s->core.active || s->core.closing) {
+    if (page->action != TOPIC_UNREAD || !page->count || !session_core_live(&s->core)) {
         return 0;
     }
     ConferenceRequest mark = {.action = TOPIC_SEEN, .cursor = page->position};

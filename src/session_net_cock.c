@@ -1487,7 +1487,7 @@ static void topic_result(Session *s, const ConferenceReply *r) {
         }
         if (!r->count)
             session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
-        if (r->action == TOPIC_UNREAD && r->count && s->core.active && !s->core.closing)
+        if (r->action == TOPIC_UNREAD && r->count && session_core_live(&s->core))
             mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, r->position, NULL);
     }
 }
@@ -1523,7 +1523,7 @@ static void body_result(Session *s, SessionResultView result) {
     session_impl_queue_text(s, result.body);
     session_impl_queue_text(s, "\r\n");
     u->last_read = content->id;
-    if (!s->core.active || s->core.closing) {
+    if (!session_core_live(&s->core)) {
         return;
     }
     OperationRequest *q = mmm_request(s, 's');

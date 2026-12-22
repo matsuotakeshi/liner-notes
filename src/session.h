@@ -90,6 +90,9 @@ void session_board_refresh(Session *);
 /* Invalidate only access-log paging, keeping outstanding worker state. */
 void session_access_refresh(Session *);
 int session_auto_read(const Session *);
+/** Check a committed removal against a live member and the active or pending
+ * chat. The caller discards transport buffers only when this returns true. */
+int session_chat_kick_target(const Session *s, uint32_t user);
 void session_chat_kick(Session *);
 int session_chat_event(void *, const ChatEvent *);
 void session_revoke(Session *);

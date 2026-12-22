@@ -1150,11 +1150,7 @@ static void kick_chat_sessions(BoardResult *r) {
     while (advance_cursor(&cursor)) {
         Connection *c = cursor.current;
         Session *s = &c->app;
-        if (!s->core.active || s->core.closing || s->core.user != r->chat_kick_user) {
-            continue;
-        }
-        SessionUiSnapshot ui = session_ui_snapshot(s);
-        if (ui.chatting || ui.chat_pending) {
+        if (session_chat_kick_target(s, r->chat_kick_user)) {
             discard_pending_input(c);
             session_chat_kick(s);
             r->chat_kick_count++;
