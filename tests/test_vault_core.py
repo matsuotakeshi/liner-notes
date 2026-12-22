@@ -24,6 +24,25 @@ with tempfile.TemporaryDirectory() as d:
         [str(pathlib.Path(sys.argv[1]).resolve()), str(p / "vault"), str(p / "source")], check=True
     )
 
+    # Preserve the reader's byte limit even for comments. A final LF is optional.
+    limits = p / 'quota' / 'limits.conf'
+    limits.parent.mkdir(mode=0o700)
+    (limits.parent / 'index.dat').write_bytes(b'LNVLT001')
+    for data, valid in (
+        (b'\r\n# limits\r\nmax_files=2000\r\nmax_events=10000', True),
+        (b'#' + b'x' * 157 + b'\nmax_bytes=123\n', True),
+        (b'#' + b'x' * 158 + b'\n', False),
+        (b' # not a comment\n', False),
+        (b'max_bytes=123\n# comment\nmax_bytes=123\n', False),
+    ):
+        limits.write_bytes(data)
+        option = '--limits' if valid else '--bad-limits'
+        subprocess.run(
+            [str(pathlib.Path(sys.argv[1]).resolve()), option, str(limits.parent)],
+            check=True,
+            timeout=30,
+        )
+
     # An independently sealed index keeps this boundary test free of 257 syncs.
     folder = p / 'scan'
     folder.mkdir(mode=0o700)

@@ -1340,6 +1340,14 @@ static void scan_limit(const char *root, const Principal *reader) {
     puts("PASS: empty vault pages retain the next ID after 256 scanned files");
 }
 
+static int check_limits(const char *directory, int valid) {
+    Vault *v = NULL;
+    assert(vault_open(directory, &v) == (valid ? VAULT_OK : VAULT_INVALID));
+    assert((v != NULL) == valid);
+    vault_close(v);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     policy_value();
     board_layout();
@@ -1351,6 +1359,9 @@ int main(int argc, char **argv) {
     Principal foreign = {
         "future-identity:uuid-123", CAP_VAULT_READ | CAP_VAULT_MANAGE, 0, 0, {0}, {0}};
     Principal reader = {"another-provider:9", CAP_VAULT_READ, 0, 0, {0}, {0}}, guest = {0};
+    if (!strcmp(argv[1], "--limits") || !strcmp(argv[1], "--bad-limits")) {
+        return check_limits(argv[2], !strcmp(argv[1], "--limits"));
+    }
     if (!strcmp(argv[1], "--sparse")) {
         sparse_files(argv[2], &foreign, &reader);
         return 0;
