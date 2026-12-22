@@ -143,7 +143,8 @@ const char *session_personal_source(const Session *s, SessionTransferOwner owner
 
 /** Offer the borrowed payload to the adapter after the terminal drain. Return
  * zero if the saved owner no longer matches or the adapter rejects it. */
-int session_personal_received(Session *s, SessionTransferOwner owner, const char *text, size_t size);
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *text,
+                              size_t size);
 
 void session_zmodem_finish(Session *, int success, unsigned id, uint64_t size, int recovery);
 void session_mail_arrived(Session *, uint32_t recipient);

@@ -907,7 +907,8 @@ const char *session_personal_source(const Session *s, SessionTransferOwner owner
     return s->ui_binding.active->personal_source(s, size);
 }
 
-int session_personal_received(Session *s, SessionTransferOwner owner, const char *text, size_t size) {
+int session_personal_received(Session *s, SessionTransferOwner owner, const char *text,
+                              size_t size) {
     if (!personal_owner(s, owner) || !zhost_personal_receive(s->connection.zmodem_receive) ||
         !s->ui_binding.active->personal_receive) {
         return 0;
