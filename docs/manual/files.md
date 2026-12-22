@@ -117,10 +117,12 @@ After a storage error, check the destination listing and the new file's protocol
 before retrying. A retry may create another copy under a different number.
 
 管理コピーと復元では、元ファイルのサイズが合っていても、内容が登録時のSHA-256と一致しないと保存エラーになります。
+転送用の `FILEMETA`・`FILESTATUS`・`FILEFINISH` の成功応答では、SHA-256を先頭のゼロを含む小文字の16進数64桁で表します。
 管理者は元のファイル番号とバックアップを確認してください。アップロード確定時に申告値と内容が異なる場合は入力エラーです。
 送信元のファイルを確認し、必要に応じて予約を取り消してから登録し直してください。
 
 A managed copy or restore reports a storage error if the contents differ from the recorded
 SHA-256 even when the size matches. Check the original file number and backup.
+Successful `FILEMETA`, `FILESTATUS` and `FILEFINISH` responses use 64 lowercase hexadecimal digits for SHA-256, including leading zeros.
 An upload that fails the checksum check at completion reports invalid input. Check the source
 file and cancel the reservation before starting over if needed.
