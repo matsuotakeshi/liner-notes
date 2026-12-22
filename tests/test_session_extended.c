@@ -86,6 +86,15 @@ static void protocol_names_test(Session *s) {
 
 static void test_extended_transfer(Session *s) {
     protocol_names_test(s);
+    for (unsigned flags = 0; flags < 3; flags++) {
+        s->connection.binary_allowed = (flags & 1) != 0;
+        s->connection.zmodem_available = (flags & 2) != 0;
+        expect_reply(s, "ZMAILDOWNLOADALL 17", "ERR command or transfer unavailable\r\n");
+    }
+    s->connection.binary_allowed = s->connection.zmodem_available = 1;
+    assert(expect_request(s, "ZMAILDOWNLOADALL 17", '}', 'B')->number == 17);
+    assert(expect_request(s, "DOWNLOAD 17", '@', 0)->number == 17);
+    assert(!s->connection.zmodem_start && s->connection.zmodem_id == 17);
     expect_reply(s, "PROTOCOL XMODEM", "PROTOCOL XMODEM\r\n");
     expect_reply(s, "PROTOCOL X", "ERR command\r\n");
     expect_reply(s, "PROTOCOL", "PROTOCOL XMODEM\r\n");

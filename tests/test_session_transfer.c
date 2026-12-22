@@ -156,6 +156,26 @@ static void rejection(Session *s) {
     s->connection.binary_allowed = 1;
 }
 
+static void transfer_capabilities(Session *s) {
+    const char *unavailable = ui_text(&rtbbs(s)->presentation.ui, MSG_ZMODEM_UNAVAILABLE);
+    for (unsigned flags = 0; flags < 4; flags++) {
+        s->connection.binary_allowed = (flags & 1) != 0;
+        s->connection.zmodem_available = (flags & 2) != 0;
+        TransferTrace upload = run_command(s, "ZUPLOAD", ROUTE_TRANSFER);
+        if (flags == 3) {
+            assert(upload.op == '@');
+        } else {
+            assert(!upload.op && !strcmp(upload.output, unavailable));
+        }
+        TransferTrace frame = run_command(s, "TRANSFER BINARY", ROUTE_TRANSFER);
+        if (s->connection.binary_allowed) {
+            assert(frame.op == '@');
+        } else {
+            assert(!frame.op && !strcmp(frame.output, "ERR binary negotiation\r\n"));
+        }
+    }
+}
+
 static void batch_commands(Session *s) {
     BatchSelection *batch = &rtbbs(s)->files.batch;
     TransferTrace trace = run_command(s, "BATCH ADD 7", ROUTE_TRANSFER);
@@ -214,6 +234,7 @@ void session_transfer_test(void) {
     start_commands(s);
     argument_limits(s);
     rejection(s);
+    transfer_capabilities(s);
     batch_commands(s);
     raw_commands(s);
     free(ui);
