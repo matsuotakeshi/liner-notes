@@ -54,6 +54,50 @@ static void binary_handoff(void) {
     terminal_dispose(&t);
 }
 
+/* The caller discards the entire batch on interruption. Never echo or
+ * decode bytes following the first character, key, or completed line. */
+static void interrupt_input(void) {
+    Terminal t;
+    Capture out = {0};
+    assert(terminal_init(&t, TERMINAL_PLAIN, capture, &out));
+    const unsigned char cursor[] = {27, '[', 'A'};
+    const unsigned char text[] = {'x', 'y', '\n'};
+    assert(!terminal_receive_interrupt(&t, cursor, sizeof(cursor)));
+    assert(terminal_receive_interrupt(&t, text, sizeof(text)) == 1);
+    assert(t.size == 1 && t.line[0] == 'x' && out.size == 1);
+    terminal_clear(&t);
+    const unsigned char end[] = {'\r', 'z'};
+    assert(terminal_receive_interrupt(&t, end, sizeof(end)) == 1);
+    assert(!t.size && out.size == 3);
+    terminal_clear(&t);
+    t.keys = 1;
+    const unsigned char key[] = {'\n', 'k', 'q'};
+    assert(terminal_receive_interrupt(&t, key, sizeof(key)) == 1 && t.key == 'k');
+    t.keys = 0;
+    terminal_set_text_encoding(&t, 1);
+    if (terminal_charset_set(&t.charset, CHARSET_CP932)) {
+        const unsigned char split[] = {0x82, 0xa0, 'x'};
+        assert(!terminal_receive_interrupt(&t, split, 1));
+        assert(terminal_receive_interrupt(&t, split + 1, 2) == 1);
+        assert(t.size == 3 && !memcmp(t.line, "\xe3\x81\x82", 3));
+        terminal_clear(&t);
+        assert(!terminal_receive_interrupt(&t, split, 1));
+        assert(terminal_receive_interrupt(&t, end, sizeof(end)) == 1 && !t.size);
+    }
+    terminal_dispose(&t);
+
+    assert(terminal_init(&t, TERMINAL_TELNET, capture, &out));
+    const unsigned char naws[] = {255, 251, 31, 255, 250, 31, 0, 80, 0, 24, 255, 240};
+    assert(!terminal_receive_interrupt(&t, naws, sizeof(naws)));
+    assert(t.telnet.width == 80 && t.telnet.height == 24);
+    terminal_dispose(&t);
+
+    assert(terminal_init(&t, TERMINAL_RAW, capture, &out));
+    const unsigned char invalid[] = {0, 'x'};
+    assert(terminal_receive_interrupt(&t, invalid, sizeof(invalid)) < 0 && !t.size);
+    terminal_dispose(&t);
+}
+
 static void input_boundaries(void) {
     Terminal t;
     Capture out = {0};
@@ -180,6 +224,7 @@ int main(void) {
     probe_codecs();
     erase_widths();
     input_boundaries();
+    interrupt_input();
     binary_handoff();
     TerminalEncoding encoding;
     assert(terminal_encoding_parse("shift_jis", &encoding) && encoding == CHARSET_SHIFT_JIS);
