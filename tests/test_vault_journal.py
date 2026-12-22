@@ -194,6 +194,31 @@ def files(binary, folder):
         audit(binary, folder, records)
 
 
+def file_properties(binary, folder):
+    """Check property-specific limits and distinguish the category sentinel from text."""
+    add = entry('A')
+    for tag, size in (('E', 240), ('O', 79), ('N', 100)):
+        value = b'x' * (size - 3) + 'あ'.encode()
+        audit(binary, folder, [add, event(tag, value)], 'A' + tag)
+        audit(binary, folder, [add, event(tag, value + b'x')])
+        audit(binary, folder, [add, event(tag, value[:-1])])
+        audit(binary, folder, [add, event(tag, b'-')], 'A' + tag)
+
+    audit(binary, folder, [add, event('E'), event('T', b'1'), event('T', b'0')], 'AETT')
+    for tag, value in (
+        ('N', b''),
+        ('N', b'..'),
+        ('O', b''),
+        ('O', b'a\nb'),
+        ('T', b''),
+        ('T', b'01'),
+        ('C', b'-'),
+        ('Q', b'-'),
+        ('?', b'1'),
+    ):
+        audit(binary, folder, [add, event(tag, value)])
+
+
 def record_fields(binary, folder):
     # Recompute the checksum so malformed fields exercise canonical replay.
     def changed(row, offset, data):
@@ -294,6 +319,7 @@ if __name__ == '__main__':
         layouts(tool, Path(root))
         guide_replay(tool, Path(root))
         files(tool, Path(root))
+        file_properties(tool, Path(root))
         record_fields(tool, Path(root))
         snapshot(tool, Path(root))
     print('PASS: vault journal metadata, multipart guides, legacy files, uploads and audit history')
