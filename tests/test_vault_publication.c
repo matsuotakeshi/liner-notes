@@ -8,7 +8,7 @@
 #include <io.h>
 #endif
 
-typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT } FailureStage;
+typedef enum { FAIL_PAYLOAD = 1, FAIL_ENTRY, FAIL_COPY_EVENT, FAIL_ASCII } FailureStage;
 static unsigned writes_left, syncs_left;
 
 static int fail_now(unsigned *remaining) {
@@ -68,6 +68,9 @@ static void failed_publication(const char *root, const char *source, int copy, F
     if (copy) {
         VaultEntry original;
         assert(vault_import(v, &manager, source, "a", "", &original) == VAULT_OK);
+        if (stage == FAIL_ASCII) {
+            assert(vault_ascii(v, &manager, original.id, 1) == VAULT_OK);
+        }
     }
     unsigned *counter = on_sync ? &syncs_left : &writes_left;
     *counter = stage;
@@ -81,8 +84,16 @@ static void failed_publication(const char *root, const char *source, int copy, F
     if (copy) {
         assert(vault_info(v, &manager, 1, &out) == VAULT_OK);
     }
-    int recorded = stage == FAIL_COPY_EVENT || (stage == FAIL_ENTRY && on_sync);
+    int recorded = stage >= FAIL_COPY_EVENT || (stage == FAIL_ENTRY && on_sync);
     assert(vault_info(v, &manager, id, &out) == (recorded ? VAULT_OK : VAULT_NOT_FOUND));
+    if (stage == FAIL_ASCII || stage == FAIL_COPY_EVENT) {
+        /* The payload is already published. Replay only the records actually written. */
+        char protocol[12];
+        assert(vault_protocol(v, &manager, id, protocol) == VAULT_OK);
+        int tagged = stage == FAIL_ASCII || on_sync;
+        assert(!strcmp(protocol, tagged ? "COPY" : "UNKNOWN"));
+        assert(out.ascii == (stage == FAIL_ASCII && on_sync));
+    }
     n = snprintf(target, sizeof(target), "%s/%08u.bin", dir, (unsigned)id);
     assert(n > 0 && (size_t)n < sizeof(target));
     FILE *payload = fopen(target, "rb");
@@ -163,6 +174,7 @@ int main(int argc, char **argv) {
             failed_publication(argv[1], source, copy, FAIL_ENTRY, sync_failure);
         }
         failed_publication(argv[1], source, 1, FAIL_COPY_EVENT, sync_failure);
+        failed_publication(argv[1], source, 1, FAIL_ASCII, sync_failure);
         failed_removal(argv[1], source, 0, sync_failure);
         failed_removal(argv[1], source, 1, sync_failure);
     }
