@@ -435,34 +435,45 @@ static void userlog_result(BoardResult *r) {
     }
 }
 
+static void summarize_connection(Connection *c, ConnectionSummary *row) {
+    ConnectionState state = connection_state(c);
+    memset(row, 0, sizeof(*row));
+    row->id = c->app.core.id;
+    row->mode = connection_mode(&state);
+    row->telnet = c->ssh ? 2 : c->terminal.mode == TERMINAL_TELNET;
+    snprintf(row->login, sizeof(row->login), "%s",
+             c->app.core.user ? c->app.core.username : "guest");
+    snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
+    row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
+    row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
+    row->rx = c->rx_bytes;
+    row->tx = c->tx_bytes;
+    row->queued = c->queued;
+    row->columns = c->app.connection.columns;
+    row->rows = c->app.connection.rows;
+}
+
+/** Build the owned page in place. RAW needs just the current row, and must
+ * not modify the result page even when the report exceeds the text buffer. */
 static void connection_list_result(BoardResult *r) {
-    ConnectionSummary rows[CONNECTION_MAX];
-    size_t count = 0;
     ConnectionCursor cursor = {0};
-    while (advance_cursor(&cursor)) {
-        Connection *c = cursor.current;
-        ConnectionState state = connection_state(c);
-        ConnectionSummary *row = &rows[count++];
-        memset(row, 0, sizeof(*row));
-        row->id = c->app.core.id;
-        row->mode = connection_mode(&state);
-        row->telnet = c->ssh ? 2 : c->terminal.mode == TERMINAL_TELNET;
-        snprintf(row->login, sizeof(row->login), "%s",
-                 c->app.core.user ? c->app.core.username : "guest");
-        snprintf(row->peer, sizeof(row->peer), "%s", c->peer);
-        row->elapsed = connection_elapsed(now_ms(), c->clock.started) / 1000;
-        row->idle = connection_elapsed(now_ms(), c->clock.last_input) / 1000;
-        row->rx = c->rx_bytes;
-        row->tx = c->tx_bytes;
-        row->queued = c->queued;
-        row->columns = c->app.connection.columns;
-        row->rows = c->app.connection.rows;
-    }
     if (r->structured) {
+        size_t count = 0;
+        while (advance_cursor(&cursor)) {
+            summarize_connection(cursor.current, &r->page.data.connections.rows[count]);
+            count++;
+        }
         r->page.kind = OPERATION_PAGE_CONNECTIONS;
         r->page.data.connections.count = count;
-        memcpy(r->page.data.connections.rows, rows, count * sizeof(*rows));
-    } else if (!connection_protocol_list(rows, count, r->text, sizeof(r->text))) {
+        return;
+    }
+    ConnectionReport report = connection_protocol_begin(r->text, sizeof(r->text));
+    while (advance_cursor(&cursor)) {
+        ConnectionSummary row;
+        summarize_connection(cursor.current, &row);
+        connection_protocol_append(&report, &row);
+    }
+    if (!connection_protocol_finish(&report)) {
         r->feedback.failed = 1;
         strcpy(r->text, "ERR connection report\r\n");
     }

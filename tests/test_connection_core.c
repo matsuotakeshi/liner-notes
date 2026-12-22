@@ -273,6 +273,30 @@ static void reports(void) {
     assert(!connection_protocol_list(rows, 1, out, sizeof(out)) && !*out);
     assert(connection_elapsed(10, 20) == 0 && connection_elapsed(2000, 1000) == 1000);
 }
+
+static void streaming_report(void) {
+    ConnectionSummary row = {.id = 1, .mode = CONNECTION_CHAT, .login = "guest"};
+    char out[256];
+    ConnectionReport report = connection_protocol_begin(out, sizeof(out));
+    connection_protocol_append(&report, &row);
+    row.mode = (ConnectionMode)99;
+    connection_protocol_append(&report, &row);
+    row.mode = CONNECTION_EDITOR;
+    connection_protocol_append(&report, &row);
+    assert(!connection_protocol_finish(&report));
+    assert(!*out);
+
+    report = connection_protocol_begin(out, sizeof(out));
+    connection_protocol_append(&report, &row);
+    row.id = 2;
+    connection_protocol_append(&report, &row);
+    assert(connection_protocol_finish(&report));
+    assert(!strcmp(out, "CONNECTIONS\r\n"
+                        "CONNECTION 1 guest EDITOR RAW unknown 0 0 0 0 0 0 0\r\n"
+                        "CONNECTION 2 guest EDITOR RAW unknown 0 0 0 0 0 0 0\r\n"
+                        "END CONNECTIONS\r\n"));
+}
+
 static void control_replies(void) {
     static const struct {
         ConnectionReply reply;
@@ -314,6 +338,7 @@ int main(void) {
     transfer_to_menu();
     shutdowns();
     reports();
+    streaming_report();
     control_replies();
     puts(
         "PASS connection core: deadlines, exemptions, notices, input activity, shutdown/cancel, legacy report and bounds");
