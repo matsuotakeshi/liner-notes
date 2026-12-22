@@ -96,11 +96,50 @@ static void password_owner(void) {
     puts("PASS: password epoch belongs to the live initiating session, even after slot reuse");
 }
 
+/* A valid notification always requests a peer scan, even on a repeated or
+ * delayed completion. A stale login cannot revoke a different session. */
+static void account_epochs(OperationResult *r) {
+    SessionAccountEpochs *epochs = calloc(1, sizeof(*epochs));
+    assert(epochs);
+    SessionCore s = {.id = 31, .user = MEMBER_MAX, .user_epoch = 10};
+    assert(!session_core_observe_epoch(epochs, 0, 10));
+    assert(!session_core_observe_epoch(epochs, MEMBER_MAX + 1, 10));
+    assert(!session_core_observe_epoch(epochs, UINT32_MAX, 10));
+    assert(session_core_observe_epoch(epochs, 1, 0));
+    assert(!session_core_account_stale(epochs, &s, MEMBER_MAX));
+    assert(session_core_observe_epoch(epochs, MEMBER_MAX, 11));
+    assert(session_core_observe_epoch(epochs, MEMBER_MAX, 11));
+    assert(session_core_observe_epoch(epochs, MEMBER_MAX, 9));
+    assert(session_core_account_stale(epochs, &s, MEMBER_MAX));
+    assert(!session_core_account_stale(epochs, &s, 1));
+    s.user_epoch = 11;
+    assert(!session_core_account_stale(epochs, &s, MEMBER_MAX));
+
+    r->session = s.id;
+    r->user_epoch = 10;
+    const int unrelated[] = {-1, 0, 1, MEMBER_MAX + 1};
+    for (size_t i = 0; i < sizeof(unrelated) / sizeof(unrelated[0]); ++i) {
+        r->auth = unrelated[i];
+        assert(!session_core_auth_stale(epochs, &s, r));
+    }
+    r->auth = MEMBER_MAX;
+    assert(session_core_auth_stale(epochs, &s, r));
+    r->session++;
+    assert(!session_core_auth_stale(epochs, &s, r));
+    r->session = s.id;
+    r->user_epoch = 11;
+    assert(!session_core_auth_stale(epochs, &s, r));
+    free(epochs);
+    memset(r, 0, sizeof(*r));
+    puts("PASS: account epoch high water, delayed login and connection reuse");
+}
+
 int main(void) {
     password_owner();
     BoardRequest *q = calloc(1, sizeof(*q)), *copy = calloc(1, sizeof(*copy));
     BoardResult *r = calloc(1, sizeof(*r));
     assert(q && copy && r);
+    account_epochs(r);
     preference_fields(q);
     preference_payload_bounds(q);
     SessionCore s = {
