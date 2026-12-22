@@ -638,6 +638,53 @@ static void vs_edit_test(Session *s) {
     assert(m->insert_at == 2 && m->input == INPUT_BODY);
 }
 
+static void assert_telegrams_empty(const VsUi *u) {
+    const unsigned char *bytes = (const unsigned char *)u->telegrams;
+    assert(!u->telegram_count);
+    for (size_t i = 0; i < sizeof(u->telegrams); i++) {
+        assert(!bytes[i]);
+    }
+}
+
+static void vs_telegram_test(Session *s, VsUi *u) {
+    ResultTrace trace = {0};
+    s->connection.io.context = &trace;
+    s->connection.io.write = write_text;
+    ChatEvent event = {.kind = 'I', .connection = 17, .text = "first"};
+    u->scan = 1;
+    for (unsigned i = 0; i < 4; i++) {
+        event.connection = 17 + i;
+        assert(mmm_chat_event(s, &event));
+    }
+    assert(!mmm_chat_event(s, &event));
+    vs_tick(s);
+    assert(u->telegram_count == 4 && u->telegrams[0].connection == 17);
+    u->scan = 0;
+    u->common.input = INPUT_LOGIN;
+    vs_tick(s);
+    assert(u->telegram_count == 4 && u->telegrams[3].connection == 20);
+    u->common.input = INPUT_NONE;
+    s->core.user_epoch++;
+    vs_tick(s);
+    assert_telegrams_empty(u);
+    assert(!trace.text[0]);
+
+    assert(vs_defer_telegram(s, &event));
+    assert(vs_defer_telegram(s, &event));
+    s->core.user++;
+    strcpy(event.text, "next");
+    assert(vs_defer_telegram(s, &event));
+    assert(u->telegram_count == 1 && !strcmp(u->telegrams[0].text, "next"));
+    assert(!u->telegrams[1].text[0]);
+    s->core.user--;
+    vs_tick(s);
+    assert_telegrams_empty(u);
+    assert(!trace.text[0]);
+    s->core.user_epoch--;
+    s->connection.io.context = NULL;
+    s->connection.io.write = NULL;
+}
+
 static void vs_route_test(Session *s, OperationResult *r) {
     memset(s, 0, sizeof(*s));
     const SessionUiAdapter *ui = session_ui_vs();
@@ -648,6 +695,7 @@ static void vs_route_test(Session *s, OperationResult *r) {
     s->core.user = 3;
     VsUi *u = s->ui_binding.state;
     u->common.screen = BOARD_SCREEN;
+    vs_telegram_test(s, u);
     u->input = VS_DIRECT_MENU;
     vs_line(s, (char[]){"r"});
     assert(u->input == VS_POST_BOARD && u->direct.kind == VS_DIRECT_REPLY);
