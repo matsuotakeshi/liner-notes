@@ -1189,6 +1189,33 @@ static VaultResult count_reserved_bytes(Vault *v, VaultUsage *usage) {
     return VAULT_OK;
 }
 
+/* Include unindexed files and count both suffixes when they coexist.
+ * Resolve the size exactly as for live reservations. Close the directory
+ * before consulting the reservation list or returning an error. */
+static VaultResult count_stored_bytes(const Vault *v, VaultUsage *usage) {
+    DIR *dir = opendir(v->root);
+    if (!dir) {
+        return VAULT_STORAGE;
+    }
+    struct dirent *de;
+    VaultResult result = VAULT_OK;
+    while ((de = readdir(dir)) != NULL) {
+        uint32_t number;
+        VaultPayloadKind kind;
+        if (!vault_parse_payload(de->d_name, &number, &kind)) {
+            continue;
+        }
+        uint64_t bytes = 0;
+        if (!valid_file_id(number) || payload_size(v, number, kind, &bytes) != 1 ||
+            !vault_usage_payload(usage, number, bytes)) {
+            result = VAULT_STORAGE;
+            break;
+        }
+    }
+    closedir(dir);
+    return result;
+}
+
 /** Under the index lock, check journal space before examining payloads.
  * The caller has checked destination access and operation-specific limits.
  * Assign an ID only after counting stored and reserved bytes.
@@ -1198,27 +1225,7 @@ static VaultResult allocate_file_id(Vault *v, size_t events, uint32_t size, uint
         return VAULT_LIMIT;
     }
     VaultUsage usage = {.highest = v->last};
-    DIR *dir = opendir(v->root);
-    if (!dir) {
-        return VAULT_STORAGE;
-    }
-    struct dirent *de;
-    VaultResult result = VAULT_OK;
-    while ((de = readdir(dir)) != NULL) {
-        uint32_t number;
-        if (!vault_payload_number(de->d_name, &number)) {
-            continue;
-        }
-        char file[VAULT_PATH_CAPACITY];
-        uint64_t bytes = 0;
-        snprintf(file, sizeof(file), "%s/%s", v->root, de->d_name);
-        if (!valid_file_id(number) || file_size(file, &bytes) != 1 ||
-            !vault_usage_payload(&usage, number, bytes)) {
-            result = VAULT_STORAGE;
-            break;
-        }
-    }
-    closedir(dir);
+    VaultResult result = count_stored_bytes(v, &usage);
     if (result == VAULT_OK) {
         result = count_reserved_bytes(v, &usage);
     }

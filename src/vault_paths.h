@@ -39,16 +39,23 @@ static inline int vault_payload_path(const char *root, uint32_t id, VaultPayload
 
 /** Identify canonical disk names, including zero and IDs outside the vault
  * policy. Allocation must reject these IDs rather than skip the files.
- * Write the number only on a complete match.
+ * Write both outputs only on a complete match.
  */
-static inline int vault_payload_number(const char *name, uint32_t *number) {
+static inline int vault_parse_payload(const char *name, uint32_t *number, VaultPayloadKind *kind) {
     uint32_t value;
     const char *suffix = decimal_prefix(name, 0, UINT32_MAX, &value);
-    if (!suffix || (strcmp(suffix, VAULT_BIN_SUFFIX) && strcmp(suffix, VAULT_PART_SUFFIX))) {
+    if (!suffix) {
         return 0;
     }
     size_t digits = (size_t)(suffix - name);
     if (digits < VAULT_PAYLOAD_DIGITS || (digits > VAULT_PAYLOAD_DIGITS && name[0] == '0')) {
+        return 0;
+    }
+    if (!strcmp(suffix, VAULT_BIN_SUFFIX)) {
+        *kind = VAULT_BIN;
+    } else if (!strcmp(suffix, VAULT_PART_SUFFIX)) {
+        *kind = VAULT_PART;
+    } else {
         return 0;
     }
     *number = value;
