@@ -49,6 +49,14 @@ typedef enum { TRANSFER_UPPER, TRANSFER_LOWER } TransferSpelling;
 const char *transfer_protocol_name(unsigned protocol, TransferSpelling spelling);
 /** Match a complete command token, preserving the selection on failure. */
 int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigned *selection);
+/** Personal text receive has a separate size contract from vault and mail uploads. */
+typedef enum {
+    PERSONAL_TEXT_UNSUPPORTED,
+    PERSONAL_TEXT_NO_SIZE,
+    PERSONAL_TEXT_EXACT_SIZE
+} PersonalTextMode;
+PersonalTextMode transfer_personal_text_mode(unsigned protocol);
+
 /** Single-file protocols need a file name and cannot transfer a batch. */
 int transfer_single_file_only(unsigned protocol);
 

@@ -7,6 +7,11 @@
 static void protocol_selection(void) {
     static const char *const lower[] = {"zmodem", "xmodem", "ymodem",     "ymodem-g",
                                         "mlink",  "text",   "xmodem-sum", "xmodem-1k"};
+    const PersonalTextMode personal[] = {
+        PERSONAL_TEXT_NO_SIZE,     PERSONAL_TEXT_EXACT_SIZE,  PERSONAL_TEXT_NO_SIZE,
+        PERSONAL_TEXT_UNSUPPORTED, PERSONAL_TEXT_UNSUPPORTED, PERSONAL_TEXT_UNSUPPORTED,
+        PERSONAL_TEXT_EXACT_SIZE,  PERSONAL_TEXT_EXACT_SIZE,
+    };
     unsigned selected = 99;
     for (unsigned i = 0; i < sizeof(lower) / sizeof(lower[0]); i++) {
         assert(!strcmp(transfer_protocol_name(i, TRANSFER_LOWER), lower[i]));
@@ -17,11 +22,14 @@ static void protocol_selection(void) {
         assert(!transfer_protocol_parse("M-LINK", TRANSFER_UPPER, &selected));
         assert(!transfer_protocol_parse("", TRANSFER_LOWER, &selected));
         assert(selected == i);
+        assert(transfer_personal_text_mode(i) == personal[i]);
         assert(transfer_single_file_only(i) == (i == 1 || i >= 5));
     }
     assert(!transfer_protocol_name(8, TRANSFER_LOWER));
     assert(!transfer_protocol_name((unsigned)-1, TRANSFER_UPPER));
     assert(transfer_single_file_only(8));
+    assert(transfer_personal_text_mode(8) == PERSONAL_TEXT_UNSUPPORTED);
+    assert(transfer_personal_text_mode((unsigned)-1) == PERSONAL_TEXT_UNSUPPORTED);
 }
 
 int main(void) {

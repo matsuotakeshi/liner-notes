@@ -7,15 +7,16 @@ static const struct {
     const char *upper;
     const char *lower;
     int single;
+    PersonalTextMode personal;
 } protocols[] = {
-    [PROTOCOL_ZMODEM] = {"ZMODEM", "zmodem", 0},
-    [PROTOCOL_XMODEM] = {"XMODEM", "xmodem", 1},
-    [PROTOCOL_YMODEM] = {"YMODEM", "ymodem", 0},
-    [PROTOCOL_YMODEM_G] = {"YMODEM-G", "ymodem-g", 0},
-    [PROTOCOL_MLINK] = {"MLINK", "mlink", 0},
-    [PROTOCOL_TEXT] = {"TEXT", "text", 1},
-    [PROTOCOL_XMODEM_SUM] = {"XMODEM-SUM", "xmodem-sum", 1},
-    [PROTOCOL_XMODEM_1K] = {"XMODEM-1K", "xmodem-1k", 1},
+    [PROTOCOL_ZMODEM] = {"ZMODEM", "zmodem", 0, PERSONAL_TEXT_NO_SIZE},
+    [PROTOCOL_XMODEM] = {"XMODEM", "xmodem", 1, PERSONAL_TEXT_EXACT_SIZE},
+    [PROTOCOL_YMODEM] = {"YMODEM", "ymodem", 0, PERSONAL_TEXT_NO_SIZE},
+    [PROTOCOL_YMODEM_G] = {"YMODEM-G", "ymodem-g", 0, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_MLINK] = {"MLINK", "mlink", 0, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_TEXT] = {"TEXT", "text", 1, PERSONAL_TEXT_UNSUPPORTED},
+    [PROTOCOL_XMODEM_SUM] = {"XMODEM-SUM", "xmodem-sum", 1, PERSONAL_TEXT_EXACT_SIZE},
+    [PROTOCOL_XMODEM_1K] = {"XMODEM-1K", "xmodem-1k", 1, PERSONAL_TEXT_EXACT_SIZE},
 };
 enum { PROTOCOL_COUNT = sizeof(protocols) / sizeof(protocols[0]) };
 
@@ -34,6 +35,10 @@ int transfer_protocol_parse(const char *name, TransferSpelling spelling, unsigne
         }
     }
     return 0;
+}
+
+PersonalTextMode transfer_personal_text_mode(unsigned protocol) {
+    return protocol < PROTOCOL_COUNT ? protocols[protocol].personal : PERSONAL_TEXT_UNSUPPORTED;
 }
 
 int transfer_single_file_only(unsigned protocol) {
