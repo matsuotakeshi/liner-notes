@@ -48,23 +48,12 @@ static Language legacy_language(const char *code) {
 }
 
 int session_display_default_language(const char *tag, Language *legacy, int allow_fallback) {
-    if (display_language_select(resources, tag, default_language)) {
+    DisplayLanguageMatch match =
+        display_language_resolve(resources, tag, allow_fallback, default_language);
+    if (match != DISPLAY_LANGUAGE_UNAVAILABLE) {
         *legacy = legacy_language(default_language);
-        return 1;
     }
-    char code[DISPLAY_LANGUAGE_SIZE];
-    if (!allow_fallback || !display_language_tag(tag, code))
-        return 0;
-    for (char *parent = strrchr(code, '-'); parent; parent = strrchr(code, '-')) {
-        *parent = 0;
-        if (display_language_select(resources, code, default_language)) {
-            *legacy = legacy_language(default_language);
-            return 2;
-        }
-    }
-    *legacy = legacy_language(code);
-    strcpy(default_language, language_code(*legacy));
-    return 2;
+    return match;
 }
 
 int session_display_default_theme(const char *name) {

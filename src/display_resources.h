@@ -833,8 +833,19 @@ int display_resources_load(DisplayResources **, const char *standard, const char
                            const char *const *uis, size_t ui_count);
 int display_resources_load_stock(DisplayResources **, const char *program);
 void display_resources_free(DisplayResources *);
-/* Normalize an explicitly selectable tag. Japanese and English are always supported. */
+/* Syntax alone does not imply that the normalized tag is selectable. */
 int display_language_tag(const char *, char[DISPLAY_LANGUAGE_SIZE]);
+typedef enum {
+    DISPLAY_LANGUAGE_UNAVAILABLE = 0,
+    DISPLAY_LANGUAGE_EXACT = 1,
+    DISPLAY_LANGUAGE_FALLBACK = 2
+} DisplayLanguageMatch;
+
+/** Select a registered language. Only startup recovery may try selectable
+ * parents and then English. On failure the output remains untouched. */
+DisplayLanguageMatch display_language_resolve(const DisplayResources *, const char *tag,
+                                              int allow_fallback, char code[DISPLAY_LANGUAGE_SIZE]);
+/** Strict selection for explicit language changes and resource lookup. */
 int display_language_select(const DisplayResources *, const char *, char[DISPLAY_LANGUAGE_SIZE]);
 size_t display_language_list(const DisplayResources *, const char *[DISPLAY_LANGUAGE_MAX]);
 

@@ -237,23 +237,53 @@ int display_language_tag(const char *tag, char code[DISPLAY_LANGUAGE_SIZE]) {
     return locale_tag_normalize(tag, strlen(tag), code);
 }
 
-int display_language_select(const DisplayResources *catalog, const char *tag,
-                            char code[DISPLAY_LANGUAGE_SIZE]) {
-    char normalized[DISPLAY_LANGUAGE_SIZE];
-    if (!display_language_tag(tag, normalized)) {
+/* Resource lookup can use every ancestor. Language selection can only use
+ * those explicitly registered, in addition to Japanese and English. */
+static int parent_language(char *code) {
+    char *separator = strrchr(code, '-');
+    if (!separator) {
         return 0;
     }
-    if (strcmp(normalized, "ja") && strcmp(normalized, "en")) {
-        if (!catalog) {
-            return 0;
+    *separator = 0;
+    return 1;
+}
+
+static int selectable_language(const DisplayResources *catalog, const char *code) {
+    if (!strcmp(code, "ja") || !strcmp(code, "en")) {
+        return 1;
+    }
+    if (!catalog) {
+        return 0;
+    }
+    size_t index = language_index(catalog, code);
+    return index < catalog->language_count && catalog->languages[index].selectable;
+}
+
+DisplayLanguageMatch display_language_resolve(const DisplayResources *catalog, const char *tag,
+                                              int allow_fallback,
+                                              char code[DISPLAY_LANGUAGE_SIZE]) {
+    char candidate[DISPLAY_LANGUAGE_SIZE];
+    if (!display_language_tag(tag, candidate)) {
+        return DISPLAY_LANGUAGE_UNAVAILABLE;
+    }
+    DisplayLanguageMatch match = DISPLAY_LANGUAGE_EXACT;
+    while (!selectable_language(catalog, candidate)) {
+        if (!allow_fallback) {
+            return DISPLAY_LANGUAGE_UNAVAILABLE;
         }
-        size_t index = language_index(catalog, normalized);
-        if (index == catalog->language_count || !catalog->languages[index].selectable) {
-            return 0;
+        match = DISPLAY_LANGUAGE_FALLBACK;
+        if (!parent_language(candidate)) {
+            strcpy(candidate, "en");
+            break;
         }
     }
-    strcpy(code, normalized);
-    return 1;
+    strcpy(code, candidate);
+    return match;
+}
+
+int display_language_select(const DisplayResources *catalog, const char *tag,
+                            char code[DISPLAY_LANGUAGE_SIZE]) {
+    return display_language_resolve(catalog, tag, 0, code) == DISPLAY_LANGUAGE_EXACT;
 }
 
 size_t display_language_list(const DisplayResources *catalog,
@@ -323,9 +353,7 @@ static int load_languages(DisplayResources *catalog, const char *root) {
         if (!add_language(catalog, code, 1)) {
             return resource_error(root, file, line, "too many languages");
         }
-        char *parent;
-        while ((parent = strrchr(code, '-'))) {
-            *parent = 0;
+        while (parent_language(code)) {
             if (!add_language(catalog, code, 0)) {
                 return resource_error(root, file, line, "too many languages and parents");
             }
@@ -754,14 +782,13 @@ static const DisplayResource *resolve(const DisplayResources *catalog, DisplaySc
         if (item) {
             return item;
         }
-        char *parent = strrchr(code, '-');
-        if (parent) {
-            *parent = 0;
-        } else if (strcmp(code, "en")) {
-            strcpy(code, "en");
-        } else {
+        if (parent_language(code)) {
+            continue;
+        }
+        if (!strcmp(code, "en")) {
             return NULL;
         }
+        strcpy(code, "en");
     }
 }
 

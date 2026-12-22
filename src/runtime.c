@@ -1929,7 +1929,7 @@ static int configure_presentation(const RuntimeOptions *options, SessionUiConfig
     }
     if (options->check_display) {
         puts("display resources: OK");
-    } else if (lang_ready == 2) {
+    } else if (lang_ready == DISPLAY_LANGUAGE_FALLBACK) {
         fprintf(stderr,
                 "display resources: using an available language until the catalog is fixed\n");
     }

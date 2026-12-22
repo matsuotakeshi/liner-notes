@@ -29,9 +29,9 @@ all: runtime vaultctl memberctl dbconvert liner-notes-door-lock
 
 runtime test-adapters test-member-core test-member-settings-store: src/locale_tag.h src/display_theme.h
 runtime test-adapters test-ui-format: src/ui_format_internal.h
-runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/display_stock.h src/display_fields.h src/display_registry.inc src/display_guides.def
+runtime test-adapters test-session-ui-lifecycle test-display-catalog: src/display_resources.h src/display_stock.h src/display_fields.h src/display_registry.inc src/display_guides.def
 runtime test-adapters test-session-ui-lifecycle test-display-catalog test-display-template: src/utf8_scalar.h
-runtime test-adapters: src/session_display.h src/display_resources.h src/display_template.h src/catalog_types.h
+runtime test-adapters: src/session_display.h src/display_template.h src/catalog_types.h
 
 liner-notes-door-lock: src/door_lock_helper.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -std=c11 -Wall -Wextra -Werror src/door_lock_helper.c -o liner-notes-door-lock
