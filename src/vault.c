@@ -111,6 +111,20 @@ static int regular_open(const char *p, int flags) {
     return fd;
 }
 
+/* Borrow an open payload descriptor. Keep the full size until the caller
+ * has checked its own limit. Finalization distinguishes bad data from I/O. */
+static VaultResult measure_payload(int fd, uint64_t *size) {
+    struct STAT st;
+    if (FSTAT(fd, &st)) {
+        return VAULT_STORAGE;
+    }
+    if (st.st_size < 0) {
+        return VAULT_INVALID;
+    }
+    *size = (uint64_t)st.st_size;
+    return VAULT_OK;
+}
+
 /* Open only an authorized numbered payload. The caller owns the descriptor.
  * Reads and restores check the indexed length immediately. Copies must instead
  * detect a length mismatch during their guarded stream into the new file. */
@@ -121,8 +135,8 @@ static int open_payload(Vault *v, uint32_t id, const uint32_t *expected_size) {
     }
     int fd = regular_open(name, O_RDONLY);
     if (fd >= 0 && expected_size) {
-        struct STAT st;
-        if (FSTAT(fd, &st) || st.st_size != *expected_size) {
+        uint64_t size;
+        if (measure_payload(fd, &size) != VAULT_OK || size != *expected_size) {
             CLOSE(fd);
             return -1;
         }
@@ -1158,13 +1172,9 @@ static int file_size(const char *name, uint64_t *size) {
     int fd = regular_open(name, O_RDONLY);
     if (fd < 0)
         return errno == ENOENT ? 0 : -1;
-    struct STAT st;
-    int ok = !FSTAT(fd, &st) && st.st_size >= 0;
+    VaultResult result = measure_payload(fd, size);
     CLOSE(fd);
-    if (!ok)
-        return -1;
-    *size = (uint64_t)st.st_size;
-    return 1;
+    return result == VAULT_OK ? 1 : -1;
 }
 
 static int payload_size(const Vault *v, uint32_t id, VaultPayloadKind kind, uint64_t *size) {
@@ -1337,11 +1347,10 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         return VAULT_INVALID;
     }
     int source_fd = regular_open(source, O_RDONLY);
-    struct STAT source_stat;
     if (source_fd < 0)
         return VAULT_STORAGE;
-    if (FSTAT(source_fd, &source_stat) || source_stat.st_size < 0 ||
-        (uint64_t)source_stat.st_size > ln_limit("FILE", VAULT_MAX_BYTES)) {
+    uint64_t size;
+    if (measure_payload(source_fd, &size) != VAULT_OK || size > ln_limit("FILE", VAULT_MAX_BYTES)) {
         CLOSE(source_fd);
         return VAULT_LIMIT;
     }
@@ -1351,11 +1360,11 @@ VaultResult vault_import_in(Vault *v, const Principal *p, const char *source, co
         CLOSE(source_fd);
         return r;
     }
-    r = allocate_file_id(v, IMPORT_EVENTS, (uint32_t)source_stat.st_size, &e.id);
+    e.size = (uint32_t)size;
+    r = allocate_file_id(v, IMPORT_EVENTS, e.size, &e.id);
     if (r != VAULT_OK) {
         goto done;
     }
-    e.size = (uint32_t)source_stat.st_size;
     e.created = timestamp();
     r = publish_payload(v, PAYLOAD_IMPORT, source_fd, locked.index_fd, &e);
     if (r == VAULT_OK)
@@ -1564,13 +1573,13 @@ static VaultResult open_upload_part(Vault *v, uint32_t id, uint32_t reserved, Up
     if (blob < 0) {
         return VAULT_STORAGE;
     }
-    struct STAT st;
-    if (FSTAT(blob, &st) || st.st_size < 0 || st.st_size > reserved) {
+    uint64_t size;
+    if (measure_payload(blob, &size) != VAULT_OK || size > reserved) {
         CLOSE(blob);
         return VAULT_STORAGE;
     }
     part->fd = blob;
-    part->size = (uint32_t)st.st_size;
+    part->size = (uint32_t)size;
     return VAULT_OK;
 }
 
@@ -1703,14 +1712,15 @@ VaultResult vault_upload_cancel(Vault *v, const Principal *p, uint32_t id) {
  * and metadata remain owned by the caller. A mismatch is distinct from I/O failure.
  */
 static VaultResult verify_upload(Vault *v, int blob, const VaultEntry *upload) {
-    struct STAT st;
-    if (FSTAT(blob, &st)) {
-        return VAULT_STORAGE;
+    uint64_t size;
+    VaultResult r = measure_payload(blob, &size);
+    if (r != VAULT_OK) {
+        return r;
     }
-    if (st.st_size != upload->size) {
+    if (size != upload->size) {
         return VAULT_INVALID;
     }
-    VaultResult r = check_payload(v, PAYLOAD_UPLOAD, blob, -1, upload->size, upload->sha256);
+    r = check_payload(v, PAYLOAD_UPLOAD, blob, -1, upload->size, upload->sha256);
     if (r != VAULT_OK) {
         return r;
     }
