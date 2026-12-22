@@ -524,8 +524,9 @@ int session_display_announcement(const Session *s, MessageId id, uint32_t second
         return 0;
     }
     const SessionUiSnapshot ui = session_ui_snapshot(s);
-    if (!ui.menu || session_uses_connector(s))
+    if (!ui.menu || session_uses_connector(s)) {
         return 0;
+    }
     const DisplayContext view = {.ui = session_ui_name(s),
                                  .language = session_display_language(s, ui.language),
                                  .menu = {.notice_text = body, .notice_seconds = seconds}};
@@ -543,8 +544,9 @@ int session_display_render_charset_notice(const Session *s, DisplayScreen screen
         return 0;
     const SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || s->connection.door || s->connection.binary || s->connection.zmodem ||
-        session_uses_connector(s))
+        session_uses_connector(s)) {
         return 0;
+    }
     return render_plain_notice(s, ui.language, screen, codec, text, capacity);
 }
 
@@ -554,8 +556,9 @@ int session_display_render_charset_notice(const Session *s, DisplayScreen screen
 int session_display_runtime_notice(const Session *s, SessionNotice kind, char *text,
                                    size_t capacity) {
     if (s->connection.binary || s->connection.zmodem || session_uses_connector(s) ||
-        (s->connection.door && kind != SESSION_NOTICE_DOOR))
+        (s->connection.door && kind != SESSION_NOTICE_DOOR)) {
         return 0;
+    }
     SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || ui.secret)
         return 0;
@@ -619,8 +622,9 @@ int session_display_terminal_notice(const Session *s, SessionNotice kind, unsign
     SessionUiSnapshot ui = session_ui_snapshot(s);
     if (s->connection.binary || session_uses_connector(s) || ui.secret ||
         (s->connection.door && kind != SESSION_NOTICE_DOOR) ||
-        (s->connection.zmodem && kind != SESSION_NOTICE_PROGRESS))
+        (s->connection.zmodem && kind != SESSION_NOTICE_PROGRESS)) {
         return 1;
+    }
     switch (kind) {
     case SESSION_NOTICE_PROGRESS:
         if (!s->connection.zmodem)
@@ -755,8 +759,9 @@ void session_display_registration(Session *s, const RegistrationReceipt *receipt
 void session_display_station(Session *s, DisplayScreen screen, const char *legacy) {
     SessionUiSnapshot ui = session_ui_snapshot(s);
     if (!ui.menu || ui.secret || ui.editing || s->connection.door || s->connection.zmodem ||
-        s->connection.binary || session_uses_connector(s))
+        s->connection.binary || session_uses_connector(s)) {
         return;
+    }
     char text[DISPLAY_OUTPUT_MAX];
     if (render_menu(s, screen, NULL, 1, 0, legacy ? MENU_CONFIGURED : MENU_ALL_RESOURCES, text,
                     sizeof(text)))
