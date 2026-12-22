@@ -1794,6 +1794,25 @@ static void reset_authority(void) {
     puts(
         "PASS: reset prompt/commit reauthorization, protected targets, durable attribution and target state preservation");
 }
+static void password_change_epochs(void) {
+    MemberActor manager = reset();
+    MemberActor member = {4, moderation_epoch(4)};
+    MemberChange change;
+    assert(member_core_reset_password(&manager, 4, test_current, &change) == MEMBER_CORE_OK);
+    assert(change.user == member.user && change.epoch == member.epoch + 1);
+    MemberActor fresh = {member.user, change.epoch};
+
+    /* A delayed request from before the reset must not reach the password store. */
+    assert(member_core_password(&member, test_current, test_new, &change) == MEMBER_CORE_REVOKED);
+    cleared(&change, sizeof(change));
+    assert(!password_calls && reset_calls == 1 && credential_changes == 1);
+    assert(member_core_password(&fresh, test_current, test_new, &change) == MEMBER_CORE_OK);
+    assert(change.user == fresh.user && change.epoch == fresh.epoch + 1);
+    assert(password_calls == 1 && password_writes == 2 && credential_changes == 2);
+    assert(moderation_epoch(manager.user) == manager.epoch);
+    assert(member_core_reset_check(&manager, member.user) == MEMBER_CORE_OK);
+}
+
 static void password_failures(void) {
     MemberChange change;
     char too_long[130];
@@ -3600,6 +3619,7 @@ int main(void) {
     lifecycle_failures();
     password_updates();
     reset_authority();
+    password_change_epochs();
     password_failures();
     preference_roundtrip();
     preference_authority();
