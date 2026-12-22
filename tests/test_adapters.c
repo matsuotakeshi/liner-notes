@@ -521,6 +521,55 @@ static void topic_pages(void) {
     puts("PASS: TOPIC row order, unread follow-up and separate WANI position rule");
 }
 
+/** A pending request does not reverse a completed parent navigation. */
+static void board_parent_commands(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *profile;
+        const char *key;
+        KtbbsQuestion question;
+    } cases[] = {
+        {session_ui_mmm(), ".", KT_READY},
+        {session_ui_mash(), ".", KT_READY},
+        {session_ui_ktbbs(), "0", KT_READY},
+        {session_ui_ktbbs(), "0", KT_ARTICLE_BOARD},
+        {session_ui_big_model(), "0", KT_READY},
+        {session_ui_wani_bbs(), "cd ..", KT_READY},
+        {session_ui_net_cock(), "Q", KT_READY},
+        {session_ui_vs(), ".", KT_READY},
+        {session_ui_erika_k(), "", KT_READY},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *profile = cases[i].profile;
+        memset(&s, 0, sizeof(s));
+        reset(&output);
+        s.connection.io = (SessionIO){&output, text, NULL, NULL};
+        s.connection.columns = 80;
+        s.core.active = s.core.user = s.core.pending = 1;
+        s.core.board = 14;
+        s.ui_binding.config = session_ui_default();
+        s.ui_binding.active = profile;
+        s.ui_binding.state = calloc(1, profile->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->screen = ktbbs_active(&s) ? BOARD_SCREEN : NOTES_SCREEN;
+        if (ktbbs_active(&s)) {
+            ((KtbbsUi *)m)->question = cases[i].question;
+        }
+        m->parent = 47;
+        m->depth = 2;
+        m->ancestors[1] = 9;
+        char line[32];
+        strcpy(line, cases[i].key);
+        profile->line(&s, line, strlen(line));
+        assert(m->depth == 1 && m->parent == 9 && s.core.board == 14);
+        assert(s.core.pending && m->job == JOB_NONE);
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+}
+
 /** Changing board pages updates selection slots but never selects a board. */
 static void board_pages(void) {
     static Session s;
@@ -1985,6 +2034,7 @@ int main(int argc, char **argv) {
 
     service_menu_routes();
     topic_pages();
+    board_parent_commands();
     board_pages();
     scan_rows();
     article_page_mapping();
