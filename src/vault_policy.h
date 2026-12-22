@@ -22,6 +22,16 @@ typedef struct {
  */
 int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen);
 
+/**
+ * @brief Check journal capacity including one future outcome per active upload.
+ * @param limit Configured maximum for new writes or VAULT_ID_MAX for replay.
+ * @param recorded Number of rows already counted.
+ * @param active Reservations that still need an outcome.
+ * @param additional New rows not already covered by those reservations.
+ * @return One if the entire operation fits, including an exact fit.
+ */
+int vault_quota_events(uint32_t limit, uint32_t recorded, unsigned active, size_t additional);
+
 /* Initialize highest with the last journal ID and bytes with zero. */
 typedef struct {
     uint32_t highest;

@@ -46,6 +46,11 @@ int vault_quota_apply(const char *line, VaultQuota *quota, unsigned *seen) {
     return 1;
 }
 
+int vault_quota_events(uint32_t limit, uint32_t recorded, unsigned active, size_t additional) {
+    uint64_t used = (uint64_t)recorded + active;
+    return used <= limit && additional <= limit - used;
+}
+
 static int add_bytes(VaultUsage *usage, uint64_t bytes) {
     if (bytes > UINT64_MAX - usage->bytes) {
         return 0;

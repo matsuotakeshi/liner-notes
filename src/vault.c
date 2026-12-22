@@ -264,6 +264,10 @@ static uint64_t timestamp(void) {
     return now > 0 ? (uint64_t)now : 0;
 }
 
+/* A new upload needs its reservation and one terminal record. Copy
+ * preflights the entry, its protocol and a possible ASCII flag. */
+enum { IMPORT_EVENTS = 1, UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
+
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
@@ -302,7 +306,7 @@ static int apply_entry_record(Vault *v, const unsigned char row[VAULT_RECORD_BYT
     }
     if (vault_record_is_reservation(row)) {
         if (v->active.count >= VAULT_UPLOADS ||
-            v->event_count + v->active.count + 2 > VAULT_ID_MAX ||
+            !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, UPLOAD_EVENTS) ||
             active_by_subject(v, entry.publisher) >= VAULT_UPLOADS_PER_SUBJECT) {
             return 0;
         }
@@ -353,7 +357,7 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
     } else {
         ok = apply_file_event(v, row, &event);
     }
-    if (!ok || v->event_count + 1 + v->active.count > VAULT_ID_MAX) {
+    if (!ok || !vault_quota_events(VAULT_ID_MAX, v->event_count, v->active.count, 1)) {
         return 0;
     }
     *vault_event(v, v->event_count++) = event;
@@ -525,15 +529,10 @@ uint32_t vault_last_id(Vault *v) {
     return v ? v->last : 0;
 }
 
-/* A new upload needs its reservation and one terminal record. Copy
- * preflights the entry, its protocol and a possible ASCII flag. */
-enum { IMPORT_EVENTS = 1, UPLOAD_EVENTS = 2, COPY_EVENTS = 3 };
-
 /* Under the index lock each active upload already owns one terminal slot.
  * Replayed records obey the format limit, not this configurable write quota. */
 static int event_room(const Vault *v, size_t additional) {
-    uint64_t used = (uint64_t)v->event_count + v->active.count;
-    return used <= v->quota.events && additional <= v->quota.events - used;
+    return vault_quota_events(v->quota.events, v->event_count, v->active.count, additional);
 }
 
 static VaultResult write_record(Vault *v, int fd, unsigned char row[VAULT_RECORD_BYTES]) {
