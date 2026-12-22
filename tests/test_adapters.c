@@ -624,6 +624,51 @@ static void scan_rows(void) {
     puts("PASS: WWIV and ERIKA-K preserve scan order and wrap long titles without starting a scan");
 }
 
+/** The KTBBS title view prints one title but retains all IDs on the page. */
+static void article_page_mapping(void) {
+    static Session s;
+    static Memory output;
+    static ArticlePage page;
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.ui_binding.config = session_ui_default();
+    s.core.active = s.core.user = 1;
+    s.core.board = 7;
+    page.rows[0] = (ArticleSummary){.id = 91, .title = "FirstTitle", .author = "Alice"};
+    page.rows[1] = (ArticleSummary){.id = 17, .title = "OtherTitle", .author = "Ben"};
+    const SessionUiAdapter *profiles[] = {session_ui_mmm(), session_ui_mash(), session_ui_ktbbs()};
+    for (size_t i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
+        s.ui_binding.active = profiles[i];
+        s.ui_binding.state = calloc(1, profiles[i]->state_size);
+        assert(s.ui_binding.state);
+        MmmUi *m = mmm_state(&s);
+        m->language = LANGUAGE_EN;
+        for (int count = 2; count >= 0; count--) {
+            reset(&output);
+            page.count = (unsigned)count;
+            page.next = count ? 38 : 0;
+            if (ktbbs_active(&s)) {
+                ktbbs_render_articles(&s, &page, 1);
+                assert(m->next == page.next);
+                assert(m->screen == (count ? OPEN_SCREEN : INDEX_SCREEN));
+                assert(((KtbbsUi *)s.ui_binding.state)->selected_title == (count ? 91u : 0u));
+            } else {
+                mmm_render_news(&s, &page);
+                assert(m->service_next == page.next);
+            }
+            assert(m->row_count == page.count);
+            assert(!count || m->rows[0] == 91);
+            assert(count < 2 || m->rows[1] == 17);
+            assert(!!strstr((char *)output.data, "FirstTitle") == !!count);
+            assert(!!strstr((char *)output.data, "OtherTitle") == (count == 2 && !ktbbs_active(&s)));
+            assert(!s.core.pending && !s.core.closing && s.core.board == 7);
+        }
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: article pages keep visible IDs across title previews and shorter news pages");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -1941,5 +1986,6 @@ int main(int argc, char **argv) {
     topic_pages();
     board_pages();
     scan_rows();
+    article_page_mapping();
     return 0;
 }
