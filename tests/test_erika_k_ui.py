@@ -292,8 +292,11 @@ def run(binary, vaultctl, output=None, door=True):
             assert b"Testing bell\a" in bob.until(CALL)
             alice.cmd(dest, b"Telegram> ")
             assert b"Receiving telegrams: OFF" in bob.cmd("S OFF", CALL)
+            for malformed in ("S ON extra", "S other"):
+                assert b"Invalid command or argument" in bob.cmd(malformed, CALL)
+            assert b"Receiving telegrams: OFF" in bob.cmd("S", CALL)
             assert b"Telegram refused" in alice.cmd("Blocked payload", CALL)
-            bob.cmd("S ON", CALL)
+            assert b"Receiving telegrams: ON" in bob.cmd("S ON", CALL)
             with closing(Client(server.port)) as temporary:
                 login(temporary, "guestview")
                 target = peer_id(alice.cmd("", CALL), "guestview")

@@ -820,6 +820,11 @@ static void erika_input_test(Session *s) {
     u->connections.rows[1].accepts_telegram = 1;
     u->connections.rows[1].generation = UINT64_C(0x100000002);
 
+    /* Invalid settings must leave CALL ready for the next line, with no submitted job. */
+    erika_line(s, (char[]){"S ON extra"});
+    erika_line(s, (char[]){"S other"});
+    assert(u->prompt == ERIKA_CALL_SCREEN && !s->core.pending);
+
     /* CALL takes precedence over the main menu's disconnect key. */
     erika_line(s, (char[]){"9"});
     assert(u->prompt == ERIKA_TELEGRAM && u->destination.connection == 9);
