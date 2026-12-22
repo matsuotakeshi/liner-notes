@@ -542,6 +542,10 @@ Doorの追加例は `/usr/share/liner-notes-apparmor/examples/` にあります�
 
 端末のメニューで配色の候補は `THEME LIST`、通信文字コードの候補は `CHARSET LIST` で確認します。コマンド名の英字は大文字・小文字を区別しません。引数との間には半角空白を入れます。
 
+通信文字コードを調べるだけなら、ログイン前でも `CHARSET LIST` を使えます。一覧を見ても接続中の設定は変わりません。`CHARSET SAVE` は今の方式を次回用に保存し、`CHARSET RESET` は次回用の指定を解除します。どちらもログイン後に実行します。
+
+Use `CHARSET LIST` even before login to see available encodings without switching. After login, `CHARSET SAVE` stores the current encoding for future sessions and `CHARSET RESET` clears that saved choice.
+
 `CHARSET` の案内と `CHARSET LIST` の一覧は `common/<言語>/menus/charset-help.txt`、`charset-list.txt` で変更できます。`${CHARSET_NAME}` は現在の通信文字コード、`${CHARSET_LIST}` はその環境で実際に選択できる方式です。切替・保存結果は `messages.txt` の `GUIDE_CHARSET_*` を使います。MMM系のボード選択直後は `menus/board-enter-heading.txt`、NET-COCKの投稿確認の C は `ui/net-cock/<言語>/menus/write-preview-heading.txt` で見出しを変更できます。いずれの見出しにも `${ITEM_TITLE}` が使えます。
 
 RTBBSで待機時間が範囲外のときの案内は `ui/rtbbs/<言語>/errors.txt` の `GUIDE_RT_ERR_WAIT`、画面サイズの設定結果は同じディレクトリの `messages.txt` の `GUIDE_RT_RESULT_PAGER_SIZE` で変更できます。投稿者変更の結果 `GUIDE_RT_RESULT_AUTHOR_CHANGED` では `${ITEM_ID}` が記事番号、`${ROW_PARENT_ID}` が変更先の会員番号です。局独自の文面は局用ディレクトリの同じ相対パスに置きます。既存のエラー項目は同梱ファイルの配置を参照してください。同じ言語・同じ階層の両ファイルに同じ項目を定義すると、検証時に重複となります。
