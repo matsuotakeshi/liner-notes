@@ -3,6 +3,36 @@
 #include <stdio.h>
 #include <string.h>
 
+static void render_page(int table, uint64_t now, char *out, size_t size) {
+    if (table) {
+        userlog_table(2, 0, 0, now, out, size);
+    } else {
+        userlog_report(2, 0, 0, 0, now, out, size);
+    }
+}
+
+/* A complete RAW page fits in exactly its byte count plus the terminator. */
+static void check_page_capacity(int table, uint64_t now, const char *expected) {
+    char buffer[8192];
+    const size_t required = strlen(expected) + 1;
+    assert(required < sizeof(buffer));
+    const char *header = table ? "USERTABLE LOGIN LOGOUT SECONDS COUNT TRANSPORT\r\n"
+                               : "USERLOG\r\n";
+    const char *row = table ? "SESSIONROW " : "USERROW ";
+    assert(!strncmp(expected, header, strlen(header)));
+    const char *line = expected + strlen(header);
+    for (unsigned i = 0; i < 8; i++) {
+        assert(!strncmp(line, row, strlen(row)));
+        const char *end = strstr(line, "\r\n");
+        assert(end);
+        line = end + 2;
+    }
+    assert(!strncmp(line, "END NEXT ", 9));
+    memset(buffer, '!', sizeof(buffer));
+    render_page(table, now, buffer, required);
+    assert(!memcmp(buffer, expected, required) && buffer[required] == '!');
+}
+
 /** Compare the structured and RAW cursors, including errors after a successful page. */
 static void check_reports(uint64_t now) {
     UserlogReport history;
@@ -12,11 +42,13 @@ static void check_reports(uint64_t now) {
     assert(!userlog_snapshot(2, 0, 0, 0, now, &history));
     assert(history.count == 8 && history.next);
     userlog_report(2, 0, 0, 0, now, text, sizeof(text));
+    check_page_capacity(0, now, text);
     snprintf(marker, sizeof(marker), "END NEXT %u\r\n", history.next);
     assert(strstr(text, marker));
     assert(!userlog_session_page(2, 0, 0, now, &sessions));
     assert(sessions.next && sessions.next != history.next);
     userlog_table(2, 0, 0, now, text, sizeof(text));
+    check_page_capacity(1, now, text);
     snprintf(marker, sizeof(marker), "END NEXT %u\r\n", sessions.next);
     assert(strstr(text, marker));
 
