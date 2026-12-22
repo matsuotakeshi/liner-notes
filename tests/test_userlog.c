@@ -31,6 +31,14 @@ static void check_page_capacity(int table, uint64_t now, const char *expected) {
     memset(buffer, '!', sizeof(buffer));
     render_page(table, now, buffer, required);
     assert(!memcmp(buffer, expected, required) && buffer[required] == '!');
+    for (size_t size = 0; size < required; size++) {
+        memset(buffer, '!', required);
+        render_page(table, now, buffer, size);
+        assert(!size || !buffer[0]);
+        for (size_t i = size; i < required; i++) {
+            assert(buffer[i] == '!');
+        }
+    }
 }
 
 /** Compare the structured and RAW cursors, including errors after a successful page. */
