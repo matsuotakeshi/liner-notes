@@ -794,6 +794,11 @@ void session_display_menu_or_notice(Session *s, DisplayScreen screen, const Disp
         session_display_unavailable(s);
 }
 
+void session_display_version(Session *s) {
+    const DisplayListRow version = {.title = LINER_VERSION_TEXT};
+    session_display_menu_or_notice(s, DISPLAY_RUNTIME_VERSION, &(DisplayMenuView){.row = &version});
+}
+
 int session_display_render_list(Session *s, DisplayListKind kind, DisplayListView view,
                                 const DisplayListRow *rows, size_t count, int ansi, char *text,
                                 size_t capacity) {

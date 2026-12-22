@@ -625,9 +625,7 @@ static void main_line(Session *s, WwivCommand c, char *line) {
     } else if (wwiv_key(c, "$") && !*c.argument) {
         u->password = 'o';
     } else if (wwiv_key(c, "I") && !*c.argument) {
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         mmm_settings_summary(s);
     } else if (wwiv_key(c, "U")) {
         if (*c.argument) {

@@ -663,9 +663,7 @@ static int mash_shortcut(Session *s, MashCommand shortcut) {
         mmm_off(s, 0);
         break;
     case MASH_VERSION:
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         break;
     case MASH_MANUAL:
         session_display_menu_or_notice(s, DISPLAY_DIALOG_MASH_NAVIGATION, NULL);

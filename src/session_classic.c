@@ -812,9 +812,7 @@ static int classic_main_shortcut(Session *s, char key) {
         session_impl_prompt(s);
         return 1;
     case 'V':
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         session_impl_prompt(s);
         return 1;
     case 'X':

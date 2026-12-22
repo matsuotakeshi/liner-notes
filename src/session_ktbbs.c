@@ -908,9 +908,7 @@ static void main_key(Session *s, KtbbsInput input) {
         mmm_simple_operation(s, '!', 'U', 0, JOB_MANAGE);
         break;
     case 'Y':
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         break;
     case 'K':
         ask(s, KT_DELETE_ID, arg);

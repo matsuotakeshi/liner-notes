@@ -1143,9 +1143,7 @@ static void dispatch(Session *s, NetCommand cmd, char *arg) {
         open_pds(s, arg, 1);
         break;
     case NC_VERSION:
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
         break;
     case NC_CLS:
         if (!s->connection.suppress_ansi) {

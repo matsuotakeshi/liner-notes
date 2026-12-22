@@ -1350,9 +1350,7 @@ static void main_command(Session *s, VsCommand c, const char *line) {
     } else if (key(c, "#")) {
         mmm_simple_operation(s, '!', 'V', 0, JOB_MANAGE);
     } else if (key(c, "I") || key(c, "_")) {
-        session_display_menu_or_notice(
-            s, DISPLAY_RUNTIME_VERSION,
-            &(DisplayMenuView){.row = &(DisplayListRow){.title = LINER_VERSION_TEXT}});
+        session_display_version(s);
     } else if (key(c, "X")) {
         u->quiet = !u->quiet;
         vs_menu(s, 0);

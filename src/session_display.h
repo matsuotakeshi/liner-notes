@@ -17,6 +17,8 @@ void session_display_unavailable(Session *);
 void session_display_registration(Session *, const RegistrationReceipt *);
 void session_display_wrapped_menu(Session *, DisplayScreen, const DisplayMenuView *);
 void session_display_menu_or_notice(Session *, DisplayScreen, const DisplayMenuView *);
+/* Emit only the active UI's version notice. The caller owns any follow-up and prompt. */
+void session_display_version(Session *);
 int session_display_emit_menu(Session *, DisplayScreen, const DisplayMenuView *);
 int session_display_emit_doors(Session *, const DoorListing *, int with_heading);
 /* Optional per-row destination numbers. Zero leaves a visible row unnumbered. */
