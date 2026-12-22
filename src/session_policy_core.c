@@ -7,9 +7,8 @@ static const struct {
     const char *lower;
     int single;
 } protocols[] = {
-    {"ZMODEM", "zmodem", 0},         {"XMODEM", "xmodem", 1},
-    {"YMODEM", "ymodem", 0},         {"YMODEM-G", "ymodem-g", 0},
-    {"MLINK", "mlink", 0},           {"TEXT", "text", 1},
+    {"ZMODEM", "zmodem", 0},         {"XMODEM", "xmodem", 1},       {"YMODEM", "ymodem", 0},
+    {"YMODEM-G", "ymodem-g", 0},     {"MLINK", "mlink", 0},         {"TEXT", "text", 1},
     {"XMODEM-SUM", "xmodem-sum", 1}, {"XMODEM-1K", "xmodem-1k", 1},
 };
 enum { PROTOCOL_COUNT = sizeof(protocols) / sizeof(protocols[0]) };

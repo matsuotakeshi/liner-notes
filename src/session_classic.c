@@ -644,8 +644,8 @@ static int classic_vault_key(Session *s, const char *line) {
 
 static void classic_settings_summary(Session *s) {
     const unsigned index = s->connection.transfer_protocol;
-    const DisplayTransferView transfer = {
-        .protocol = transfer_protocol_name(index, TRANSFER_UPPER)};
+    const DisplayTransferView transfer = {.protocol =
+                                              transfer_protocol_name(index, TRANSFER_UPPER)};
     const DisplayMenuView view = {.menu_mode = rtbbs(s)->presentation.menu_mode == 0   ? "BEGINNER"
                                                : rtbbs(s)->presentation.menu_mode == 2 ? "EXPERT"
                                                                                        : "STANDARD",

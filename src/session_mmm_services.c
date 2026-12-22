@@ -96,8 +96,8 @@ int mmm_ui_transfer_protocol(Session *s, const char *name) {
     if (*name && !transfer_protocol_parse(name, TRANSFER_LOWER, selected)) {
         return 0;
     }
-    const DisplayTransferView selection = {
-        .protocol = transfer_protocol_name(*selected, TRANSFER_LOWER)};
+    const DisplayTransferView selection = {.protocol =
+                                               transfer_protocol_name(*selected, TRANSFER_LOWER)};
     if (!selection.protocol) {
         return 0;
     }
@@ -113,7 +113,8 @@ void mmm_ui_transfer(Session *s, int mode, uint32_t id, const char *text, int ma
             session_display_menu_or_notice(s, DISPLAY_DIALOG_RESUME_PROTOCOL, NULL);
         return;
     }
-    if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) && transfer_single_file_only(protocol)) {
+    if ((mode == 2 || mode == 6 || mode == 10 || mode == 11) &&
+        transfer_single_file_only(protocol)) {
         if (!session_display_emit_transfer(s, DISPLAY_TRANSFER_SINGLE_ONLY, NULL))
             session_display_menu_or_notice(s, DISPLAY_DIALOG_SINGLE_FILE_PROTOCOL, NULL);
         return;
