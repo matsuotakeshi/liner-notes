@@ -61,17 +61,32 @@ static int normalize(const unsigned char *input, size_t size, char *out, size_t 
     return 1;
 }
 
-/* The final byte of the scratch space detects a file over its limit. The
- * caller has already cleared the output and supplies the empty-file policy. */
+typedef enum {
+    DOCUMENT_NONEMPTY,
+    DOCUMENT_ALLOW_EMPTY,
+    DOCUMENT_LEGACY_BANNER,
+    DOCUMENT_LEGACY_LOGIN
+} DocumentPolicy;
+
+/** Read and close one station file. The caller clears out and reserves one extra input byte.
+ * Only the historical banner and login loaders ignore close errors on a successful read.
+ * A login file with just a BOM is invalid, even though a zero-byte file is allowed. */
 static int read_document(FILE *file, unsigned char *input, size_t capacity, char *out,
-                         size_t maximum, int allow_empty) {
+                         size_t maximum, DocumentPolicy policy) {
     size_t size = fread(input, 1, capacity, file);
     int bad = ferror(file);
-    if (fclose(file) || bad || size == capacity) {
+    int close_failed = fclose(file);
+    if (bad || size == capacity) {
         return 0;
     }
-    if (allow_empty && (!size || (size == 3 && !memcmp(input, "\xef\xbb\xbf", 3)))) {
-        return 1;
+    if (close_failed && policy != DOCUMENT_LEGACY_BANNER && policy != DOCUMENT_LEGACY_LOGIN) {
+        return 0;
+    }
+    if (!size) {
+        return policy != DOCUMENT_NONEMPTY;
+    }
+    if (size == 3 && !memcmp(input, "\xef\xbb\xbf", 3)) {
+        return policy == DOCUMENT_ALLOW_EMPTY || policy == DOCUMENT_LEGACY_BANNER;
     }
     return normalize(input, size, out, maximum);
 }
@@ -97,7 +112,7 @@ static int load_section(const char *directory, Language language, unsigned part)
     }
     unsigned char input[4097];
     return read_document(file, input, sizeof(input), sections[language][part],
-                         sizeof(sections[language][part]), 0);
+                         sizeof(sections[language][part]), DOCUMENT_NONEMPTY);
 }
 
 int menu_load(const char *directory, int required) {
@@ -119,7 +134,7 @@ int menu_load(const char *directory, int required) {
             return 0;
         }
         unsigned char input[4097];
-        if (!read_document(f, input, sizeof(input), menus[language], sizeof(menus[language]), 0)) {
+        if (!read_document(f, input, sizeof(input), menus[language], sizeof(menus[language]), DOCUMENT_NONEMPTY)) {
             fprintf(stderr,
                     "menus: invalid UTF-8, control character, empty or oversized file: %s\n", path);
             return 0;
@@ -147,14 +162,7 @@ int banner_load(const char *path) {
     if (!f)
         return errno == ENOENT;
     unsigned char input[4097];
-    size_t n = fread(input, 1, sizeof(input), f);
-    int bad = ferror(f);
-    fclose(f);
-    if (bad || n > 4096)
-        return 0;
-    if (!n || (n == 3 && !memcmp(input, "\xef\xbb\xbf", 3)))
-        return 1;
-    return normalize(input, n, banner, sizeof(banner));
+    return read_document(f, input, sizeof(input), banner, sizeof(banner), DOCUMENT_LEGACY_BANNER);
 }
 
 static const char *help_topics[] = {
@@ -203,7 +211,7 @@ static int load_topic(const char *directory, int required, Language language, un
     }
     unsigned char input[16385];
     if (!read_document(file, input, sizeof(input), helps[language][i], sizeof(helps[language][i]),
-                       0)) {
+                       DOCUMENT_NONEMPTY)) {
         fprintf(stderr, "help: invalid UTF-8, empty or oversized topic: %s\n", path);
         return 0;
     }
@@ -246,7 +254,7 @@ int site_load(const char *info, const char *bye) {
         }
         unsigned char input[4097];
         if (!read_document(f, input, sizeof(input), site_messages[i], sizeof(site_messages[i]),
-                           1)) {
+                           DOCUMENT_ALLOW_EMPTY)) {
             return 0;
         }
     }
@@ -288,7 +296,7 @@ int login_text_load(const char *directory) {
         }
         unsigned char input[4097];
         if (!read_document(f, input, sizeof(input), hourly_messages[h], sizeof(hourly_messages[h]),
-                           1)) {
+                           DOCUMENT_ALLOW_EMPTY)) {
             return 0;
         }
     }
@@ -304,15 +312,12 @@ int login_text_load(const char *directory) {
             return 0;
         }
         unsigned char input[4097];
-        size_t n = fread(input, 1, sizeof(input), f);
-        int bad = ferror(f);
-        fclose(f);
-        if (bad || n > 4096)
+        if (!read_document(f, input, sizeof(input), login_messages[i], sizeof(login_messages[i]),
+                           DOCUMENT_LEGACY_LOGIN)) {
             return 0;
-        if (n && !normalize(input, n, login_messages[i], sizeof(login_messages[i])))
-            return 0;
+        }
         /* Empty birthday files historically select the default greeting. */
-        have_login_text[i] = i != 2 || n != 0;
+        have_login_text[i] = i != 2 || login_messages[i][0] != 0;
     }
     return 1;
 }
