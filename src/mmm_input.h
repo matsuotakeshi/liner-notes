@@ -71,7 +71,20 @@ typedef struct {
 
 MashInput mash_parse(const char *);
 const char *mash_menu_command(int others, uint32_t number);
-MmmInput mmm_parse(char *line, int authenticated);
+/** @brief Grammar for the current screen, selected by the session adapter. */
+typedef enum {
+    MMM_INPUT_GUEST,  /**< No member commands or numbered shortcuts. */
+    MMM_INPUT_MEMBER, /**< Numbers select rows or use the MASH menu. */
+    MMM_INPUT_MAIN    /**< Member main screen using the MMM numbering. */
+} MmmInputMode;
+
+/**
+ * @brief Parse a shared MMM command without executing it.
+ * @param line Writable NUL-terminated text, trimmed and split in place.
+ * @param mode Current grammar. Only MMM_INPUT_MAIN maps numbers 1 through 7.
+ * @return Command with a borrowed argument, or a selection for the current screen.
+ */
+MmmInput mmm_parse(char *line, MmmInputMode mode);
 /**
  * @brief Check whether the entire input is a positive 32-bit decimal.
  * @param text Borrowed NUL-terminated input.

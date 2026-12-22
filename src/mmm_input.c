@@ -179,7 +179,11 @@ int mmm_scanlist_parse(char *arg, MmmScanTargets *out) {
     return out->count != 0;
 }
 
-MmmInput mmm_parse(char *line, int authenticated) {
+MmmInput mmm_parse(char *line, MmmInputMode mode) {
+    static const MmmCommand main_choices[] = {
+        MMM_MAIL, MMM_NOTES, MMM_FILER, MMM_CHAT, MMM_TERM, MMM_GAMES, MMM_OFF,
+    };
+    int authenticated = mode == MMM_INPUT_MAIN || mode == MMM_INPUT_MEMBER;
     while (space(*line))
         line++;
     size_t n = strlen(line);
@@ -196,8 +200,13 @@ MmmInput mmm_parse(char *line, int authenticated) {
             return (MmmInput){.command = MMM_HELP};
     }
     uint32_t selection;
-    if (mmm_number(line, &selection))
+    if (mmm_number(line, &selection)) {
+        if (mode == MMM_INPUT_MAIN && selection <= sizeof(main_choices) / sizeof(main_choices[0])) {
+            /* A positive menu choice has the same empty argument as the named command. */
+            return (MmmInput){.command = main_choices[selection - 1], .argument = line + n};
+        }
         return (MmmInput){.command = MMM_NUMBER, .number = selection};
+    }
     char *argument = line;
     while (*argument && !space(*argument)) {
         *argument = fold(*argument);

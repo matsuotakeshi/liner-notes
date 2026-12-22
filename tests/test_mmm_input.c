@@ -4,10 +4,14 @@
 #include <assert.h>
 #include <string.h>
 
-static MmmInput parse(const char *text, int member) {
+static MmmInput parse_in(const char *text, MmmInputMode mode) {
     static char copy[128];
     strcpy(copy, text);
-    return mmm_parse(copy, member);
+    return mmm_parse(copy, mode);
+}
+
+static MmmInput parse(const char *text, int member) {
+    return parse_in(text, member ? MMM_INPUT_MEMBER : MMM_INPUT_GUEST);
 }
 
 /** @brief Keep the seven main commands distinct from generic numeric selections. */
@@ -25,11 +29,19 @@ static void check_main_choices(void) {
         MmmInput direct = parse(choices[i].name, 1);
         assert(direct.command == choices[i].command);
         assert(direct.argument && !*direct.argument && !direct.usage);
+        MmmInput shortcut = parse_in(choices[i].selection, MMM_INPUT_MAIN);
+        assert(shortcut.command == direct.command);
+        assert(shortcut.argument && !*shortcut.argument && !shortcut.usage);
         for (int member = 0; member <= 1; member++) {
             MmmInput row = parse(choices[i].selection, member);
             assert(row.command == MMM_NUMBER && row.number == i + 1);
         }
     }
+    assert(parse_in("  0003  ", MMM_INPUT_MAIN).command == MMM_FILER);
+    assert(parse_in("0", MMM_INPUT_MAIN).command == MMM_UNKNOWN);
+    assert(parse_in("8", MMM_INPUT_MAIN).command == MMM_NUMBER);
+    assert(parse_in("4294967295", MMM_INPUT_MAIN).number == UINT32_MAX);
+    assert(parse_in("7 -n", MMM_INPUT_MAIN).command == MMM_UNKNOWN);
     assert(parse("off", 0).command == MMM_OFF);
     assert(parse("7 -n", 1).command == MMM_UNKNOWN);
     assert(parse("  0003  ", 1).number == 3);

@@ -660,23 +660,7 @@ static void number_menu(Session *s, uint32_t n) {
         }
         return;
     }
-    if (m->screen == MAIN_SCREEN && n == 1) {
-        open_mail(s);
-    } else if (m->screen == MAIN_SCREEN && n == 2) {
-        open_root_boards(s);
-    } else if (m->screen == MAIN_SCREEN && n == 3) {
-        m->screen = FILER_SCREEN;
-        m->service_next = 0;
-        mmm_file_enter(s, m->file_path);
-    } else if (m->screen == MAIN_SCREEN && n == 4) {
-        mmm_chat_request(s, 'J', 0, "");
-    } else if (m->screen == MAIN_SCREEN && n == 5) {
-        mmm_ui_open_setup(s);
-    } else if (m->screen == MAIN_SCREEN && n == 6) {
-        mmm_games(s, 0);
-    } else if (m->screen == MAIN_SCREEN && n == 7) {
-        mmm_off(s, 0);
-    } else if (m->screen == NOTES_SCREEN && n <= m->row_count) {
+    if (m->screen == NOTES_SCREEN && n <= m->row_count) {
         m->action = OPEN_BOARD_MENU;
         mmm_ui_board(s, m->rows[n - 1]);
     } else if (m->screen == BOARD_SCREEN && n == 1) {
@@ -1019,12 +1003,22 @@ static int open_service(Session *s, MmmInput input) {
     return 1;
 }
 
+static MmmInputMode command_mode(const Session *s) {
+    if (!s->core.user) {
+        return MMM_INPUT_GUEST;
+    }
+    if (mmm_view(s)->screen == MAIN_SCREEN && !mmm_is_mash(s)) {
+        return MMM_INPUT_MAIN;
+    }
+    return MMM_INPUT_MEMBER;
+}
+
 static void command(Session *s, char *text) {
     MmmUi *m = mmm_state(s);
     if (s->core.user && active_service_line(s, text)) {
         return;
     }
-    MmmInput input = mmm_parse(text, s->core.user != 0);
+    MmmInput input = mmm_parse(text, command_mode(s));
     if (input.usage && input.command > MMM_AMBIGUOUS) {
         command_usage(s, input.command);
         return;
