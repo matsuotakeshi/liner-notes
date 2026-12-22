@@ -215,6 +215,10 @@ static ConnectionState connection_state(Connection *c) {
                              ui.chatting,
                              ui.editing};
 }
+static int output_ready(const Connection *c) {
+    return connection_output_ready(c->queued, sizeof(c->output));
+}
+
 static int app_drained(void *context) {
     return ((Connection *)context)->queued == 0;
 }
@@ -687,7 +691,7 @@ static void zadvance(Connection *c, uint64_t now, int allow_input) {
     if (!c->zhost && !zstart_transfer(c, now)) {
         return;
     }
-    if (c->queued <= OUT_CAP / 2 && !zpump_transfer(c, now)) {
+    if (output_ready(c) && !zpump_transfer(c, now)) {
         return;
     }
     const char *line = zhost_request(c->zhost);
@@ -756,7 +760,7 @@ static void door_advance(Connection *c, uint64_t now, int allow_input) {
     }
     consume_input(c, used);
     apply_naws(c, done ? NULL : c->door, old_width, old_height);
-    if (!done && c->queued <= OUT_CAP / 2)
+    if (!done && output_ready(c))
         done = door_pump(c->door, zbytes, c, now);
     if (done) {
         door_stop(c->door);
@@ -972,7 +976,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         return;
     }
     /* A buffered stop key takes priority over starting the next article. */
-    if (session_auto_read(s) && ((!allow_input && c->used) || c->queued > OUT_CAP / 2)) {
+    if (session_auto_read(s) && ((!allow_input && c->used) || !output_ready(c))) {
         session_tick_deadlines(s, now);
     } else {
         session_tick(s, now);
@@ -981,7 +985,7 @@ static void advance(Connection *c, uint64_t now, int allow_input) {
         drop(c);
         return;
     }
-    if (!allow_input || !session_ready(s) || c->queued > OUT_CAP / 2) {
+    if (!allow_input || !session_ready(s) || !output_ready(c)) {
         return;
     }
     /* Decode only up to one completed line, then let the application change input
@@ -1182,7 +1186,7 @@ static int check_session_time(Connection *c, uint64_t now) {
 /* Plain sockets request POLLIN in watch_session. SSH checks after writing,
  * because a partial flush may already have relieved output backpressure. */
 static int can_buffer_input(const Connection *c) {
-    return c->used < CAP && c->queued <= OUT_CAP / 2;
+    return c->used < CAP && output_ready(c);
 }
 
 static size_t receive_window(const Connection *c) {
@@ -1405,7 +1409,7 @@ static void watch_session(RuntimePoll *poll, int slot, uint64_t now) {
             watch_socket(poll, control, POLLIN, WAKE_TRANSFER);
         }
     }
-    if (session_ready(s) && c->queued <= OUT_CAP / 2 && c->used) {
+    if (session_ready(s) && output_ready(c) && c->used) {
         poll->timeout = 0;
     }
     if (s->core.wake > now && s->core.wake - now < (uint64_t)poll->timeout) {
