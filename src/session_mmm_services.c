@@ -281,6 +281,10 @@ void mmm_ui_batch_choice(Session *s, int close_after) {
     m->close_after_batch = close_after && s->connection.zmodem_start;
 }
 
+void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch) {
+    mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id, add_to_batch ? JOB_FILE_ADD : JOB_FILES);
+}
+
 int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
     MmmUi *m = mmm_state(s);
     int single_file = transfer_single_file_only(s->connection.transfer_protocol);
@@ -314,8 +318,7 @@ int mmm_ui_filer_command(Session *s, const char *name, char *arg) {
         break;
     case MMM_FILE_INFO:
     case MMM_FILE_ADD:
-        mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, input.id,
-                             input.action == MMM_FILE_ADD ? JOB_FILE_ADD : JOB_FILES);
+        mmm_ui_file_info(s, input.id, input.action == MMM_FILE_ADD);
         break;
     case MMM_FILE_GET:
         mmm_ui_transfer(s, VAULT_DOWNLOAD, input.id, "");

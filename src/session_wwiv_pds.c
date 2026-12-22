@@ -109,7 +109,7 @@ static void file_detail(Session *s, uint32_t id, int download) {
     WwivUi *u = wwiv_state(s);
     if (download)
         u->target_id = id;
-    mmm_simple_operation(s, 'Y', VAULT_CMD_INFO, id, JOB_FILES);
+    mmm_ui_file_info(s, id, 0);
     if (download && s->core.pending)
         u->question = WWIV_PROTOCOL;
 }
@@ -137,7 +137,7 @@ static void batch_command(Session *s, WwivCommand c) {
         u->pds_batch = 0;
         wwiv_pds_menu(s);
     } else if (wwiv_key(c, "A") && mmm_number(c.argument, &id))
-        mmm_ui_filer_command(s, "add", c.argument);
+        mmm_ui_file_info(s, id, 1);
     else if (wwiv_key(c, "D") && mmm_number(c.argument, &id)) {
         batch_remove(b, id);
     } else if (wwiv_key(c, "C"))

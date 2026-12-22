@@ -822,21 +822,15 @@ static void file_transfer(Session *s, VsCommand c) {
         return;
     }
     int download = c.key[1] == 'D';
-    int selected = download && !*c.argument && vs(s)->vault_id;
-    char id[16];
-    char *argument = c.argument;
-    if (selected) {
-        snprintf(id, sizeof(id), "%u", vs(s)->vault_id);
-        argument = id;
-    } else if (download) {
-        uint32_t number;
-        if (!mmm_number(argument, &number)) {
-            bad(s);
-            return;
-        }
+    uint32_t id = 0;
+    if (download && (!mmm_number_or(c.argument, vs(s)->vault_id, &id) || !id)) {
+        bad(s);
+        return;
     }
     mmm_ui_select_protocol(s, protocol);
-    if (!mmm_ui_filer_command(s, download ? "get" : "put", argument) && !selected) {
+    if (download) {
+        mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
+    } else if (!mmm_ui_filer_command(s, "put", c.argument)) {
         bad(s);
     }
 }
@@ -899,7 +893,7 @@ static void batch(Session *s, VsCommand c) {
     if (key(c, "Q"))
         u->input = VS_IDLE;
     else if (key(c, "A") && mmm_number(c.argument, &id))
-        mmm_ui_filer_command(s, "add", c.argument);
+        mmm_ui_file_info(s, id, 1);
     else if (key(c, "D") && mmm_number(c.argument, &id))
         batch_remove(b, id);
     else if (key(c, "C"))

@@ -687,8 +687,7 @@ static void batch_line(Session *s, NetInput c) {
 
 static void vault_line(Session *s, NetInput c) {
     NetCockUi *u = nc(s);
-    char id_string[16];
-    uint32_t id = u->transfer_file;
+    uint32_t id;
     if (same(c.word, "Q") || !strcmp(c.word, "0")) {
         home(s);
         return;
@@ -697,36 +696,28 @@ static void vault_line(Session *s, NetInput c) {
         u->input = NC_VAULT_UPLOAD;
         return;
     }
-    const char *action = NULL;
-    const char *protocol = NULL;
-    if (same(c.word, "L") || same(c.word, "A"))
-        action = "list";
-    else if (same(c.word, "R") || !*c.word)
-        action = "info";
-    else if (same(c.word, "S"))
-        action = "add";
-    else if (same(c.word, "X")) {
-        action = "get";
-        protocol = "xmodem";
-    } else if (same(c.word, "Y")) {
-        action = "get";
-        protocol = "ymodem";
-    } else if (same(c.word, "Z")) {
-        action = "get";
-        protocol = "zmodem";
+    if (same(c.word, "L") || same(c.word, "A")) {
+        mmm_ui_filer_command(s, "list", c.argument);
+        return;
     }
-    if (action && (same(action, "list") || (*c.argument ? mmm_number(c.argument, &id) : id != 0))) {
-        snprintf(id_string, sizeof(id_string), "%u", id);
-        if (protocol && !mmm_ui_transfer_protocol(s, protocol)) {
+    int info = same(c.word, "R") || !*c.word;
+    int add = same(c.word, "S");
+    const char *protocol = same(c.word, "X")   ? "xmodem"
+                           : same(c.word, "Y") ? "ymodem"
+                           : same(c.word, "Z") ? "zmodem"
+                                               : NULL;
+    if ((info || add || protocol) && mmm_number_or(c.argument, u->transfer_file, &id) && id) {
+        if (!protocol) {
+            mmm_ui_file_info(s, id, add);
+        } else if (mmm_ui_transfer_protocol(s, protocol)) {
+            mmm_ui_transfer(s, VAULT_DOWNLOAD, id, "");
+        } else {
             invalid(s);
-            return;
         }
-        mmm_ui_filer_command(s, action, id_string);
         return;
     }
     if (mmm_number(c.word, &id) && !*c.argument) {
-        snprintf(id_string, sizeof(id_string), "%u", id);
-        mmm_ui_filer_command(s, "info", id_string);
+        mmm_ui_file_info(s, id, 0);
     } else if (!mmm_ui_filer_command(s, same(c.word, "RETRY") ? "put" : c.word,
                                      same(c.word, "RETRY") ? u->upload_description : c.argument))
         invalid(s);

@@ -462,6 +462,9 @@ void mmm_ui_open_setup(Session *);
 int mmm_pop_board_parent(MmmUi *m);
 void mmm_ui_subboards(Session *, uint32_t);
 int mmm_ui_mail_command(Session *, const char *, char *);
+/** Request details for a validated file ID. A batch addition waits for the
+ * authorized details before modifying the queue. */
+void mmm_ui_file_info(Session *s, uint32_t id, int add_to_batch);
 int mmm_ui_filer_command(Session *s, const char *name, char *arg);
 /** Start a batch from a parsed Y/O choice. Only a started transfer can request logout. */
 void mmm_ui_batch_choice(Session *s, int close_after);
