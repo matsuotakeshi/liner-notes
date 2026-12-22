@@ -79,8 +79,41 @@ static void check_ranges(void) {
     }
 }
 
+/** @brief Preserve the distinction between a numeric field and an entire number. */
+static void check_number_fields(void) {
+    static const struct {
+        const char *text;
+        uint32_t number;
+        const char *tail;
+    } cases[] = {
+        {"1", 1, ""},
+        {"00000000001\t Mixed  Text \t", 1, "Mixed  Text \t"},
+        {"4294967295  confirm", UINT32_MAX, "confirm"},
+        {"42\t \tConfirm", 42, "Confirm"},
+        {"4 \t ", 4, ""},
+        {" 1 text", 0, NULL},
+        {"1x text", 0, NULL},
+        {"1\ntext", 0, NULL},
+        {"#1 text", 0, NULL},
+        {"4294967296 text", 0, NULL},
+        {"0 confirm", 0, NULL},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        char line[64];
+        assert(strlen(cases[i].text) < sizeof(line));
+        strcpy(line, cases[i].text);
+        const char *tail = mmm_split_verb(line);
+        uint32_t number;
+        assert(mmm_number(line, &number) == (cases[i].tail != NULL));
+        if (cases[i].tail) {
+            assert(number == cases[i].number && !strcmp(tail, cases[i].tail));
+        }
+    }
+}
+
 int main(void) {
     check_numbers();
+    check_number_fields();
     check_ranges();
     return 0;
 }
