@@ -158,6 +158,28 @@ def legacy_preferences(binary, source):
     expected = first.copy()
     expected[8:10] = last[8:10]
     compact(binary, source, journal([owner, first, last]), journal([owner, level, expected]))
+    # A legacy-only account stays legacy. A later full record replaces every field.
+    full = row('f', flags=bytes([1, 0, 0, 15]), values=[(12, 240), (16, 100)])
+    for events, result in (
+        ([last], last),
+        ([last, first], first),
+        ([first, last, full], full),
+        ([full, last, last], row('f', flags=bytes([0, 1, 0, 15]), values=[(12, 240), (16, 100)])),
+    ):
+        snapshot = journal([owner, level, result])
+        compact(binary, source, journal([owner, *events]), snapshot)
+        compact(binary, source, snapshot, snapshot)
+
+    # A malformed successor must not produce even a partial snapshot.
+    for bad in (
+        row('F', flags=bytes([0, 1, 1])),
+        row('f', flags=bytes([1, 1, 2, 0]), values=[(12, 80), (16, 24)]),
+        row('f', flags=bytes([1, 1, 1, 16]), values=[(12, 80), (16, 24)]),
+        row('f', values=[(12, 0), (16, 24)]),
+        row('f', values=[(12, 80), (16, 0)]),
+        row('f', values=[(12, 80), (16, 24), (20, 1)]),
+    ):
+        compact(binary, source, journal([owner, first, bad]))
 
 
 def read_pages(binary, source):
