@@ -183,7 +183,32 @@ static void pages(void) {
     assert(!terminal_pager_render("other", &other, 80, 24, out, sizeof(out)) && other == 5 &&
            offset == 4);
 }
+static void page_breaks(void) {
+    const char *inputs[] = {"1234567890123456789\r\nA", "1234567890123456789日"};
+    char out[32];
+    for (unsigned i = 0; i < 2; i++) {
+        size_t offset = 0;
+        assert(terminal_pager_render(inputs[i], &offset, 20, 5, out, 21) == 1);
+        assert(offset == 19 && !strcmp(out, "1234567890123456789"));
+        offset = 0;
+        assert(terminal_pager_render(inputs[i], &offset, 20, 5, out, 22) == 1);
+        assert(offset == (i ? 19u : 21u) && !strcmp(out, "1234567890123456789\r\n"));
+        assert(!terminal_pager_render(inputs[i], &offset, 20, 5, out, sizeof(out)));
+        assert(!strcmp(out, i ? "日" : "A") && offset == strlen(inputs[i]));
+    }
+    size_t offset = 0;
+    const char *last = "x\n1234567890123456789日";
+    assert(terminal_pager_render(last, &offset, 20, 5, out, sizeof(out)) == 1);
+    assert(!strcmp(out, "x\r\n1234567890123456789\r\n") && offset == 21);
+    assert(!terminal_pager_render(last, &offset, 20, 5, out, sizeof(out)));
+    assert(!strcmp(out, "日") && offset == strlen(last));
+}
+
 static void selection(void) {
+    assert(terminal_pager_response("BOARDS\r\n"));
+    assert(terminal_pager_response("MEMBERS\r\n1"));
+    assert(!terminal_pager_response("BOARDS\n"));
+    assert(!terminal_pager_response("MEMBERS\r"));
     const char *yes[] = {"ARTICLE 1",   "PREVIEW body",  "LIST 1",      "NOTES 1",
                          "INFO 1",      "FILES",         "FILEHISTORY", "BOARDS\r\n1",
                          "MEMBERS\r\n", "PROFILE alice", "BOARDACCESS"};
@@ -217,6 +242,7 @@ int main(void) {
     dimension_boundaries();
     layout_widths();
     pages();
+    page_breaks();
     selection();
     puts(
         "PASS terminal policy: syntax/data case boundaries, secret/editor/dialog isolation, dimensions, UTF-8 paging, capacity and response selection");
