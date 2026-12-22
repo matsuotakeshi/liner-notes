@@ -20,6 +20,16 @@ const char *profile_key(unsigned field);
 int profile_field(const char *key);
 /** Check a NUL-terminated profile or buffer value. Empty values clear valid fields. */
 int profile_text_valid(unsigned field, const char *text);
+typedef enum { PROFILE_UPPER, PROFILE_LOWER } ProfileSpelling;
+
+/**
+ * @brief Parse a visibility keyword without deciding who may set or see a field.
+ * @param text Borrowed, NUL-terminated keyword with no surrounding whitespace.
+ * @param spelling Exact ASCII case required by the caller.
+ * @param[out] mode Receives the stored value on success only.
+ * @return 1 for an exact match, 0 otherwise. Field restrictions are checked separately.
+ */
+int profile_visibility_parse(const char *text, ProfileSpelling spelling, uint32_t *mode);
 /** Check the field/mode pair only. The caller must still authorize the change. */
 int profile_visibility_valid(unsigned field, unsigned mode);
 typedef enum { APPLICATION_FROM_BBS, APPLICATION_SYSOP_NOTE } ApplicationNoteField;

@@ -547,15 +547,7 @@ static int parse_profile_fields(const char *line, BoardRequest *q) {
     } else if (!strncmp(line, "PROFILEVIS ", 11)) {
         q->action = 'V';
         q->number = (uint32_t)field;
-        if (!strcmp(value, "PRIVATE")) {
-            q->cursor = 0;
-        } else if (!strcmp(value, "MEMBERS")) {
-            q->cursor = 1;
-        } else if (!strcmp(value, "MONTHDAY")) {
-            q->cursor = 2;
-        } else {
-            return 0;
-        }
+        return profile_visibility_parse(value, PROFILE_UPPER, &q->cursor);
     } else {
         q->action = 'F';
         q->number = (uint32_t)field;

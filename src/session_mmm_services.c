@@ -426,24 +426,17 @@ static int profile_field_command(Session *s, const char *name, char *arg) {
         mmm_ui_profile_search(s, 0);
         return 1;
     }
-    int visibility = -1;
-    if (!strcmp(name, "privacy")) {
-        if (!strcmp(value, "private")) {
-            visibility = 0;
-        } else if (!strcmp(value, "members")) {
-            visibility = 1;
-        } else if (!strcmp(value, "monthday")) {
-            visibility = 2;
-        } else {
-            return 0;
-        }
+    int privacy = !strcmp(name, "privacy");
+    uint32_t visibility = 0;
+    if (privacy && !profile_visibility_parse(value, PROFILE_LOWER, &visibility)) {
+        return 0;
     }
     OperationRequest *q = mmm_request(s, ')');
     if (q) {
         q->number = (uint32_t)field;
-        if (visibility >= 0) {
+        if (privacy) {
             q->action = 'V';
-            q->cursor = (uint32_t)visibility;
+            q->cursor = visibility;
         } else {
             strcpy(q->body, value);
         }

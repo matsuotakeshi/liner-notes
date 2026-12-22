@@ -77,6 +77,26 @@ int profile_text_valid(unsigned field, const char *text) {
     return field != PROFILE_FIELD_BIRTHDAY || !size || birthday_valid(text, size);
 }
 
+int profile_visibility_parse(const char *text, ProfileSpelling spelling, uint32_t *mode) {
+    static const struct {
+        const char *upper;
+        const char *lower;
+        uint32_t mode;
+    } keywords[] = {
+        {"PRIVATE", "private", 0},
+        {"MEMBERS", "members", 1},
+        {"MONTHDAY", "monthday", 2},
+    };
+    for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); i++) {
+        if ((spelling == PROFILE_UPPER && !strcmp(text, keywords[i].upper)) ||
+            (spelling == PROFILE_LOWER && !strcmp(text, keywords[i].lower))) {
+            *mode = keywords[i].mode;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int profile_visibility_valid(unsigned field, unsigned mode) {
     if (field >= PROFILE_FIELDS || mode > 2) {
         return 0;

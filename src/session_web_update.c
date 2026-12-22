@@ -271,16 +271,7 @@ static int profile_action(OperationRequest *q, uint32_t id) {
     if (q->action != 'V') {
         return 1;
     }
-    if (!strcmp(q->body, "PRIVATE")) {
-        q->cursor = 0;
-    } else if (!strcmp(q->body, "MEMBERS")) {
-        q->cursor = 1;
-    } else if (!strcmp(q->body, "MONTHDAY")) {
-        q->cursor = 2;
-    } else {
-        return 0;
-    }
-    return 1;
+    return profile_visibility_parse(q->body, PROFILE_UPPER, &q->cursor);
 }
 
 /** Draft revisions use the full uint32_t range. Content IDs reserve the high bit. */
