@@ -1684,9 +1684,13 @@ void vs_result(Session *s, MmmJob job, const OperationResult *r, SessionResultVi
     }
 }
 
+static int telegram_owner(const Session *s, const VsUi *u) {
+    return u->telegram_user == s->core.user && u->telegram_epoch == s->core.user_epoch;
+}
+
 int vs_defer_telegram(Session *s, const ChatEvent *event) {
     VsUi *u = vs(s);
-    if (u->telegram_user != s->core.user || u->telegram_epoch != s->core.user_epoch) {
+    if (!telegram_owner(s, u)) {
         OPENSSL_cleanse(u->telegrams, sizeof(u->telegrams));
         u->telegram_count = 0;
         u->telegram_user = s->core.user;
@@ -1698,6 +1702,27 @@ int vs_defer_telegram(Session *s, const ChatEvent *event) {
     return 1;
 }
 
+static void flush_telegrams(Session *s, VsUi *u) {
+    if (!u->telegram_count || !vs_ready(s) || u->common.input != INPUT_NONE ||
+        u->common.application.step || session_secret(s) || s->connection.door ||
+        s->connection.zmodem || s->connection.zmodem_start || s->connection.binary) {
+        return;
+    }
+
+    /* Detach the count before replay. Stale recipients get neither output nor a prompt. */
+    unsigned count = u->telegram_count;
+    u->telegram_count = 0;
+    if (telegram_owner(s, u)) {
+        for (unsigned i = 0; i < count; i++) {
+            ChatEvent *event = &u->telegrams[i];
+            event->replay = 1;
+            mmm_chat_event(s, event);
+        }
+        mmm_prompt(s);
+    }
+    OPENSSL_cleanse(u->telegrams, sizeof(u->telegrams));
+}
+
 void vs_tick(Session *s) {
     VsUi *u = vs(s);
     if (u->restore_mode) {
@@ -1707,22 +1732,11 @@ void vs_tick(Session *s) {
     } else if (u->automatic && u->next_display && session_output_drained(s)) {
         u->next_display = 0;
         news_next(s);
-    } else if (u->telegram_count && !u->scan && vs_ready(s) && u->common.input == INPUT_NONE &&
-               !u->common.application.step && !session_secret(s) && !s->connection.door &&
-               !s->connection.zmodem && !s->connection.zmodem_start && !s->connection.binary) {
-        unsigned count = u->telegram_count;
-        u->telegram_count = 0;
-        if (s->core.user == u->telegram_user && s->core.user_epoch == u->telegram_epoch) {
-            for (unsigned i = 0; i < count; i++) {
-                ChatEvent *event = &u->telegrams[i];
-                event->replay = 1;
-                mmm_chat_event(s, event);
-            }
-            mmm_prompt(s);
-        }
-        OPENSSL_cleanse(u->telegrams, sizeof(u->telegrams));
+    } else {
+        flush_telegrams(s, u);
     }
 }
+
 int vs_automatic(const Session *s) {
     return vs_view(s)->automatic;
 }
