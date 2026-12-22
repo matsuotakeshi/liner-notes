@@ -40,6 +40,13 @@ The queued byte count in the connection list tracks data still waiting to be sen
 A partial write reduces it by the number of bytes accepted by the transport.
 The count cannot tell you whether the remote terminal has displayed the data.
 
+通常の行入力では、次の行の途中まで受信していても、先の行の処理が終わるまでその続きを保持します。
+巡回を止めたときやDoorの開始・終了時には、受信済みの先行入力を破棄します。画面が切り替わってから次の操作を入力してください。
+
+During regular line input the server keeps any partial next line while processing the first.
+Stopping a scan or entering or leaving a Door discards buffered input. Wait for the new prompt
+before typing the next command.
+
 一覧の通信量は、通常接続ではソケット、内蔵SSHでは端末用のチャネルで実際に読み書きしたバイト数です。
 送信待ちのデータは書き込めた分から加算します。通信量だけでは、相手の端末での表示やファイルの受信完了は確認できません。
 送信待ちが回線ごとの出力バッファの半分を超えると、その回線では新たな端末入力や次の記事の自動表示などを一時保留します。半分以下になると再び処理できます。
