@@ -62,6 +62,10 @@ Long lines in management reports wrap to the terminal width. Blank lines are pre
 
 番号とラベルだけで巡回先を並べる場合、同じボードは一度だけ指定してください。番号とラベルが同じボードを指す場合も重複となり、以前の設定が残ります。
 
+パターン指定では、除外条件を末尾に置いても先に適用します。複数の選択条件が同じボードに当てはまると、最初の条件で順番と表示方法が決まり、同じボードを二度巡回することはありません。
+
+Exclusions apply first, even at the end of a pattern list. The first matching selection sets the position and mode for each board. Later matches do not add it again.
+
 When listing individual boards by number or label, include each board only once. If a number and a label refer to the same board, the previous list remains in effect.
 
 通常の `new` で `-x` を指定したボードは、最後まで調べて新着が1件もなかった場合にだけ索引に切り替わります。`new -n` の連続表示では索引に切り替わりません。
