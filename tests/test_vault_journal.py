@@ -76,6 +76,21 @@ def policies(binary, folder):
         audit(binary, folder, records)
 
 
+def board_fields(binary, folder):
+    root = event('B', b'-|all|none', number=0)
+    for tag, limit in (('n', 80), ('o', 79)):
+        exact = b'a' * (limit - 3) + '名'.encode()
+        audit(binary, folder, [root, event(tag, exact), event(tag)], 'B' + tag * 2)
+        for invalid in (exact + b'x', exact[:-1], b'x\t', b'x\0y'):
+            audit(binary, folder, [root, event(tag, invalid)])
+        for number in (0, 2):
+            audit(binary, folder, [root, event(tag, exact, number=number)])
+    encoded = b'a' * 32 + b' ' + b'b' * 64
+    audit(binary, folder, [root, event('p', encoded), event('p')], 'Bpp')
+    for invalid in (encoded[:-1], encoded + b'x', encoded.replace(b' ', b'-')):
+        audit(binary, folder, [root, event('p', invalid)])
+
+
 def layouts(binary, folder):
     """Accept canonical v events and preserve their payload in compacted indexes."""
     policy = b'-|all|none'
@@ -316,6 +331,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as root:
         tool = Path(sys.argv[1]).resolve()
         policies(tool, Path(root))
+        board_fields(tool, Path(root))
         layouts(tool, Path(root))
         guide_replay(tool, Path(root))
         files(tool, Path(root))

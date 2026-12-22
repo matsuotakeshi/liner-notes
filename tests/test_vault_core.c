@@ -215,6 +215,24 @@ static void check_policy_events(Vault *v, const Principal *manager) {
     assert(matches == 1);
 }
 
+/* Syntax checks run before index lookup. A valid value still needs an existing board. */
+static void board_field_limits(Vault *v, const Principal *reader) {
+    char text[82];
+    memset(text, 'a', sizeof(text));
+    text[81] = 0;
+    assert(vault_board_metadata(v, reader, "absent", 'n', text) == VAULT_INVALID);
+    text[80] = 0;
+    assert(vault_board_metadata(v, reader, "absent", 'n', text) == VAULT_NOT_FOUND);
+    assert(vault_board_metadata(v, reader, "absent", 'o', text) == VAULT_INVALID);
+    text[79] = 0;
+    assert(vault_board_metadata(v, reader, "absent", 'o', text) == VAULT_NOT_FOUND);
+    assert(vault_board_metadata(v, reader, "absent", 'n', "\xe3\x81") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "absent", 'o', "x\t") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "absent", 'i', "x\t") == VAULT_NOT_FOUND);
+    assert(vault_board_metadata(v, reader, "absent", 'j', "x") == VAULT_INVALID);
+    assert(vault_board_metadata(v, reader, "absent", 'k', "") == VAULT_INVALID);
+}
+
 static void board_metadata(const char *root, const Principal *manager, const Principal *reader) {
     Vault *v = NULL;
     assert(vault_open(root, &v) == VAULT_OK);
@@ -222,6 +240,7 @@ static void board_metadata(const char *root, const Principal *manager, const Pri
     assert(vault_board_set(v, manager, "Docs", "member", "none") == VAULT_OK);
     check_policy_events(v, manager);
     board_policy_inputs(v, manager, reader);
+    board_field_limits(v, reader);
     board_group_access(v, manager, reader);
     assert(vault_board_metadata(v, reader, "Docs", 'n', "No") == VAULT_DENIED);
     assert(vault_board_metadata(v, reader, "absent", 'n', "No") == VAULT_NOT_FOUND);
