@@ -91,6 +91,13 @@ You cannot copy a file to a `MENU` board.
 ファイルの登録者と登録日はコピー元から引き継がれます。索引を整理した後に元の操作履歴を
 調べるには、整理前に保存した索引のバックアップを使ってください。
 
+旧形式の索引に残る `D` は公開停止を表します。この記録から停止した人や日時は特定できません。
+履歴の実行者欄が `unknown` の場合、ファイルの登録者が停止したと推定しないでください。
+
+A legacy `D` record marks a file as hidden. It does not identify who hid it
+or when. An actor of `unknown` gives no grounds for attributing that action to
+the publisher.
+
 To identify who copied a file, check the COPY event for the new file number.
 The file retains the original publisher and registration date. After index
 compaction, use the pre-compaction backup to inspect the original audit trail.

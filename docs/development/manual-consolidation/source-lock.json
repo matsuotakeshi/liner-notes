@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "4abb3869009553497d76c1b14d79c45c141d564ade7bdafad4cb356f80889170",
+  "src/vault.c": "6a52c5c2f7d4ab6b84f35f36b93559c1a6510cafccbe6679cdc6029695d96439",
   "src/vault.h": "fcc08cfd56501d76125544f586b651bab8a8c81ec41338c3ca27c31374d4d66a",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -648,6 +648,6 @@
   "src/terminal_charset.h": "7dc7552784b6ae8dd7a5dd1dff1d59c814b63723b3358792231c7beaa7c3a11f",
   "src/mmm_scan_cursor.c": "2d2b41893bbc299a05a87a08003b950bbcfe63e44375c0bf068c7e9b3d70a4af",
   "src/mmm_scan_cursor.h": "6e8ba4c336662fc43935ac4131f17664e81bc316ab87d71d0351fc59a0c42bee",
-  "src/vault_file_state.c": "adde51f7985478f6e0665ab54408cdd3e3d1909ef4a31436301b71047a0fe90f",
-  "src/vault_file_state.h": "c22cc481a44bb099a5b877b2db51c76d71c77c1304cc6310b215c25f14adbab1"
+  "src/vault_file_state.c": "d92dfffec5c2573021fce1285ac89d92d150cae666cb10fe61336294ea9f4952",
+  "src/vault_file_state.h": "3aa6701ce40015b6909ee2969246abb03e35605e16c0de159a115b278b7b97c7"
 }
