@@ -216,24 +216,50 @@ static int policy_target(const Vault *v, const char *text, BoardPolicyTarget *ta
     return target->index >= 0 || v->board_count < FILE_BOARDS;
 }
 
-/** Delegating a SIGOP requires authority on a strict ancestor. Other board
- * management operations also accept a grant on the named board itself.
- */
-static int sigop_grant(const Vault *v, const Principal *p, const char *name, int ancestor_only) {
+static int board_parent_index(const Vault *v, unsigned index) {
+    const FileBoard *board = &v->boards[index];
+    if (!*board->policy.name || board->parent < 0 || (unsigned)board->parent >= index) {
+        return -1;
+    }
+    return board->parent;
+}
+
+static int is_board_sigop(const FileBoard *board, const Principal *p) {
+    return *board->sigop && !strcmp(board->sigop, p->subject);
+}
+
+/* A new board or an arbitrary file category need not have a catalog entry. */
+static int board_manage(const Vault *v, const Principal *p, const char *name) {
+    if (allowed(p, CAP_VAULT_MANAGE)) {
+        return 1;
+    }
+    if (!allowed(p, CAP_VAULT_READ)) {
+        return 0;
+    }
     for (unsigned i = 0; i < v->board_count; i++) {
         const FileBoard *board = &v->boards[i];
-        if ((!ancestor_only || strcmp(name, board->policy.name)) &&
-            vault_category_under(name, board->policy.name) && *board->sigop &&
-            !strcmp(board->sigop, p->subject)) {
+        if (is_board_sigop(board, p) && vault_category_under(name, board->policy.name)) {
             return 1;
         }
     }
     return 0;
 }
 
-static int board_manage(Vault *v, const Principal *p, const char *name) {
-    return allowed(p, CAP_VAULT_MANAGE) ||
-           (allowed(p, CAP_VAULT_READ) && sigop_grant(v, p, name, 0));
+/* For a resolved board only its own path can grant authority. Delegating a
+ * SIGOP starts at the parent. With no parent (-1), only global managers qualify. */
+static int board_manage_at(const Vault *v, const Principal *p, int index) {
+    if (allowed(p, CAP_VAULT_MANAGE)) {
+        return 1;
+    }
+    if (!allowed(p, CAP_VAULT_READ)) {
+        return 0;
+    }
+    for (; index >= 0; index = board_parent_index(v, (unsigned)index)) {
+        if (is_board_sigop(&v->boards[index], p)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* Use the catalog index, never the sorted page position, for password grants. */
@@ -242,7 +268,7 @@ static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upl
     if (upload && board->layout.menu) {
         return 0;
     }
-    if (board_manage(v, p, board->policy.name)) {
+    if (board_manage_at(v, p, (int)index)) {
         return 1;
     }
     if (upload && !vault_acl_allows(&board->policy.upload_acl, p)) {
@@ -256,10 +282,11 @@ static int board_allows_at(Vault *v, const Principal *p, unsigned index, int upl
         if (!*board->policy.name) {
             return 1;
         }
-        if (board->parent < 0 || (unsigned)board->parent >= index) {
+        int parent = board_parent_index(v, index);
+        if (parent < 0) {
             return 0;
         }
-        index = (unsigned)board->parent;
+        index = (unsigned)parent;
         board = &v->boards[index];
     }
 }
@@ -794,7 +821,7 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
         board_summary(&v->boards[i], out);
         strcpy(out->info, v->boards[i].info);
         strcpy(out->sigop, v->boards[i].sigop);
-        out->can_manage = board_manage(v, p, name);
+        out->can_manage = board_manage_at(v, p, i);
         out->menu = v->boards[i].layout.menu;
         out->order = v->boards[i].layout.order;
         out->keep = v->boards[i].layout.keep;
@@ -1970,14 +1997,12 @@ static VaultResult set_metadata_locked(Vault *v, int fd, const Principal *p, con
     if (index < 0) {
         return VAULT_NOT_FOUND;
     }
-    if (!board_manage(v, p, name)) {
+    int scope = kind == 'o' ? board_parent_index(v, (unsigned)index) : index;
+    if (!board_manage_at(v, p, scope)) {
         return VAULT_DENIED;
     }
     uint32_t id = (uint32_t)index + 1;
     if (kind == 'o' && !allowed(p, CAP_VAULT_MANAGE)) {
-        if (!sigop_grant(v, p, name, 1)) {
-            return VAULT_DENIED;
-        }
         return write_event(v, fd, kind, id, p->subject, value, timestamp());
     }
     if (menu && vault_board_has_files(v, name)) {
