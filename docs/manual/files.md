@@ -12,6 +12,7 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 続きの番号は、その一覧でだけ使ってください。ボードの表示順とファイル番号は別々に管理されます。
 保管庫ではボードのパスの大文字と小文字を区別します。`Docs` と `docs` は別のボードです。
 複製先や登録先は一覧に表示されたパスと同じ表記で指定してください。
+表示名や表示順を変えても、複製先を指定するパスや親子関係は変わりません。
 
 たとえばファイル番号4を `Docs/Old` に複製する場合は `FILECOPY 4 Docs/Old` と入力します。本文表示の `FILETYPE 4` は先頭から読み始めます。続きは `+` で表示できます。
 
@@ -27,6 +28,7 @@ If a board is added or reordered while you are paging, reopen the list from the 
 The server checks read and upload permissions for each page.
 Use each continuation only with the list that returned it. Board positions and file IDs are independent.
 Vault board paths are case-sensitive. For example, `Docs` and `docs` are separate boards.
+Changing a display name or the order of the list leaves the destination path and parent board unchanged.
 Use the exact path shown in the list when copying or uploading a file.
 A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside that delegation.
 When vault boards are configured, select an existing destination board for a copy.

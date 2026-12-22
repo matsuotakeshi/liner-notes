@@ -1,6 +1,6 @@
 {
   "LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
-  "Makefile": "a40e761a16feb42c5f7ffbba54f228c4ceafd1a8289475c27ab98c899f01f7c4",
+  "Makefile": "2af3931c142fc922a993e948d8784388be6f065770fc7e243ea30935013b6813",
   "boards.example.conf": "4bd1a17ecf3966d3829510e8495a1362fb8b922cd754badccc739f5e5ab0bde8",
   "ci/build-freebsd-package.sh": "8359cfd6de15a767ccbd1fc53f02c481e78f512ce1ea858a7101ccd6edc7918e",
   "debian/changelog": "b998d3c68d8a33ef2f42041fe6ad75d489e57324f8f3880b8b28908fac406a73",
@@ -67,7 +67,7 @@
   "src/transfer_line.c": "cc41720117869a36a4cef00ded114e5eaba2e184f7341333b1a60e555122735e",
   "src/ui.c": "60b52d85d61bd1420cee3726572ac12307ef8f7d09ecdf0b994a63583116d44c",
   "src/userlog.c": "55b2c34f22b45cbbd61e841526d16c75096e45afb5e6a3441a1b3a2a13c0cf95",
-  "src/vault.c": "3362511f4623f419da837892553e8abb71ed377bf924ed3ad6726309f4c26d67",
+  "src/vault.c": "c3ded44509e00e86baeef866ea3fff84120407b123a0fd3948c32d165919fa34",
   "src/vault.h": "fcc08cfd56501d76125544f586b651bab8a8c81ec41338c3ca27c31374d4d66a",
   "tests/test_doctor.py": "149c6277d5f7a45094bc6fc6633157e7868e607b11062abc3ea45c83455c8232",
   "tests/test_doctor_runtime.py": "41ed840866c4b81629bb78f5c2626939cccff6ae1569737eaf836a3ce2681145",
@@ -284,7 +284,7 @@
   "src/form_flow_core.h": "b3824b039db507282a5b27e669db4f1b3e149fbfb3e4ecb11628848186d400f6",
   "tests/test_form_flow_core.c": "bee06347352ddf049bbf3aa2f72069b7c8ecda3874b6b440d85687790c2f5aa0",
   "tests/test_session_policy_core.c": "ccded47482028e40fd8ee01abca185b878de68ba399c8529cbc7c68570306e3a",
-  "tests/test_session_boundaries.py": "35aada22e3eb837aac4fb2363f8c58d89885bfffc4f0d6735d839a09d77c922c",
+  "tests/test_session_boundaries.py": "8512b4344161f7a353d1c372e3e95fa306d8d8f2dde39cbf43e21513eda9873d",
   "src/session_auth.c": "2b163db09a41aefcd27ddfe1e95e001dea8f16bfc29e4e379ca4add6076ed162",
   "src/session_board.c": "811c3f7e7bf95dbe3d2e188d3cb8a924a69f80b3a368fb478f963b8730ba564c",
   "src/session_chat.c": "62ea456afa8a311e4a4fd15e4295526a9320588486c26fb24318cfb53531a4c9",
@@ -639,5 +639,7 @@
   "src/preference_record.h": "4957f485841099d3d538850b2ced7e11645ad69d2df1240c2c42690e334c8784",
   "src/reply_text.h": "3ee341981dd30d73c2496312b4aa6b6c5208ace352e9cf66f3821653bfcf41cb",
   "src/member_record.c": "2b8daa729062765880a1508dae97c853231f872586f47c713c8a62ebf57b1dfc",
-  "src/member_record.h": "85394e0abf2d7b5e11e0f99f08c3769451ed205ad27b90394fe21543faf8e887"
+  "src/member_record.h": "85394e0abf2d7b5e11e0f99f08c3769451ed205ad27b90394fe21543faf8e887",
+  "src/vault_catalog.c": "f4e475086e83de6457028c4e60a65ef100fa3c93bfd00e69a6483df9b5d9e681",
+  "src/vault_catalog.h": "4140bbf4095254f290e7d70fb5479f21c01821479916d239c33ea62c658a577a"
 }
