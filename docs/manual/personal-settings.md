@@ -61,7 +61,11 @@ WANI-BBS・NET-COCK・VS風UIでは、ログアウト後のログイン画面で
 
 ## UI選択とMMM風UI
 
-`UI` を主メニューから選ぶと現在の端末UIと局が許可する候補を表示します。`UI 番号` または `UI 識別子` で切り替え、`UI CANCEL` で中止できます。FIXEDの局では切替候補を表示しません。会員の希望は即時保存します。`UI RESET` は局の既定に戻り、保存済み希望を解除します。未ログイン時の選択は接続中のみです。編集・転送・Doorなどの途中では切り替えません。局の既定はRTBBS風の `rtbbs` です。
+`UI` を主メニューから選ぶと現在の端末UIと局が許可する候補を表示します。`UI 番号` または `UI 識別子` で切り替え、`UI CANCEL` で中止できます。FIXEDの局では切替候補を表示しません。会員が選んだUIはすぐに有効になり、保存が完了すると次のログインにも反映されます。`UI RESET` は局の既定に戻り、保存済み希望の解除を依頼します。保存できなかった場合も現在のUIは維持されます。未ログイン時の選択は接続中のみです。編集・転送・Doorなどの途中では切り替えません。局の既定はRTBBS風の `rtbbs` です。
+
+Your choice takes effect immediately. Once saved, it applies on the next login.
+`UI RESET` selects the station default and requests removal of your preference.
+If the save fails, the current UI stays active for this session.
 
 KTBBS風のファイルボード選択中、WANI-BBS風のTOPIC入力中、NET-COCK風の一括転送操作中、
 WWIV風のファイル番号入力中、絵理香K版風の設定復元中などは、UIを切り替えられません。
