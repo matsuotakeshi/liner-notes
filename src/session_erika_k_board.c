@@ -327,8 +327,7 @@ int erika_board_line(Session *s, ErikaCommand c) {
     } else if (m->screen == NOTES_SCREEN && key(c, "MORE") && noarg && m->next) {
         mmm_ui_boards(s, m->next);
     } else if (m->screen == NOTES_SCREEN && !*c.key) {
-        if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else if (m->parent) {
             location(s, 0, u->map);

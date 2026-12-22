@@ -704,8 +704,7 @@ static int navigate(Session *s, const char *path) {
         return 1;
     }
     if (!strcmp(path, "..")) {
-        if (m->screen == NOTES_SCREEN && m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        if (m->screen == NOTES_SCREEN && mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else if (m->screen == BOARD_SCREEN || m->screen == INDEX_SCREEN ||
                    m->screen == OPEN_SCREEN) {

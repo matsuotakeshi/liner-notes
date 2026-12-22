@@ -646,8 +646,7 @@ static void sig_line(Session *s, const char *line, int key) {
     MmmUi *m = mmm_state(s);
     uint32_t index;
     if (!strcmp(line, "0")) {
-        if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else
             main_menu(s);

@@ -1222,9 +1222,7 @@ static void directory_command(Session *s, VsCommand c, char *line) {
     if (key(c, "Q")) {
         home(s);
     } else if (key(c, ".")) {
-        if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
-        } else {
+        if (!mmm_pop_board_parent(m)) {
             m->parent = 0;
         }
         mmm_ui_boards(s, 0);

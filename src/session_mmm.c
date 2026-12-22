@@ -525,11 +525,18 @@ static void return_to_parent(Session *s) {
         m->screen = MAIN_SCREEN;
     else if (m->screen == BOARD_SCREEN)
         mmm_ui_boards(s, 0);
-    else if (m->depth) {
-        m->parent = m->ancestors[--m->depth];
+    else if (mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
     } else
         m->screen = MAIN_SCREEN;
+}
+
+int mmm_pop_board_parent(MmmUi *m) {
+    if (!m->depth) {
+        return 0;
+    }
+    m->parent = m->ancestors[--m->depth];
+    return 1;
 }
 
 void mmm_ui_subboards(Session *s, uint32_t parent) {

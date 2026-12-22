@@ -512,8 +512,7 @@ static void select_line(Session *s, NetInput c) {
     MmmUi *m = &u->common;
     uint32_t id;
     if (same(c.word, "Q") || !strcmp(c.word, "0")) {
-        if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        if (mmm_pop_board_parent(m)) {
             mmm_ui_boards(s, 0);
         } else
             home(s);

@@ -463,8 +463,7 @@ static void file_mode(Session *s, const char *protocol, const char *argument) {
 static void cancel_question(Session *s, KtbbsQuestion question) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    if (question == KT_ARTICLE_BOARD && m->depth) {
-        m->parent = m->ancestors[--m->depth];
+    if (question == KT_ARTICLE_BOARD && mmm_pop_board_parent(m)) {
         mmm_ui_boards(s, 0);
         return;
     }
@@ -793,8 +792,7 @@ static void board_line(Session *s, KtbbsInput input) {
     if (input.key == '0') {
         if (m->screen == INDEX_SCREEN) {
             m->screen = BOARD_SCREEN;
-        } else if (m->depth) {
-            m->parent = m->ancestors[--m->depth];
+        } else if (mmm_pop_board_parent(m)) {
             k->question = KT_ARTICLE_BOARD;
             mmm_ui_boards(s, 0);
         } else {

@@ -417,6 +417,9 @@ void mmm_ui_auth_start(Session *, const char *, AuthenticationMode);
 void mmm_ui_choose_profile(Session *, char *);
 void mmm_ui_note_draft_command(Session *, const char *);
 void mmm_ui_open_setup(Session *);
+/** Restore the previous listing parent (including root) without selecting a board.
+ * Return zero with no changes for empty history. The caller decides what to show next. */
+int mmm_pop_board_parent(MmmUi *m);
 void mmm_ui_subboards(Session *, uint32_t);
 int mmm_ui_mail_command(Session *, const char *, char *);
 int mmm_ui_filer_command(Session *s, const char *name, char *arg);
