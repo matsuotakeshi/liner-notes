@@ -134,6 +134,50 @@ static void busy_chat_commands(void) {
     }
 }
 
+/** A rejected save keeps the pending job. Invalid syntax must not reach submission. */
+static void busy_scanlist_updates(void) {
+    static Session session;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *profile;
+        const char *command;
+        int valid;
+    } cases[] = {
+        {session_ui_mmm(), "scanlist set -x @Case* !#2", 1},
+        {session_ui_mmm(), "scanlist reset #2", 0},
+        {session_ui_mmm(), "scanlist #3", 0},
+        {session_ui_mash(), "scanlist -D", 1},
+        {session_ui_mash(), "scanlist set -i", 0},
+        {session_ui_big_model(), "6 #3", 1},
+        {session_ui_big_model(), "6 ReSeT", 1},
+        {session_ui_big_model(), "6 -D", 0},
+        {session_ui_big_model(), "6 set #3", 0},
+        {session_ui_big_model(), "6 reset #2", 0},
+    };
+    session.core.active = session.core.user = session.core.pending = 1;
+    session.core.board = 7;
+    session.connection.io = (SessionIO){&output, text, NULL, NULL};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const SessionUiAdapter *profile = cases[i].profile;
+        session.ui_binding.active = profile;
+        session.ui_binding.state = calloc(1, profile->state_size);
+        assert(session.ui_binding.state);
+        MmmUi *ui = mmm_state(&session);
+        ui->language = LANGUAGE_EN;
+        ui->screen = profile == session_ui_big_model() ? TERM_SCREEN : NOTES_SCREEN;
+        ui->job = JOB_MAIL;
+        char line[64];
+        strcpy(line, cases[i].command);
+        reset(&output);
+        profile->line(&session, line, strlen(line));
+        assert((strstr((char *)output.data, "Request unavailable") != NULL) == cases[i].valid);
+        assert((strstr((char *)output.data, "Invalid command") != NULL) == !cases[i].valid);
+        assert(session.core.board == 7 && session.core.pending && ui->job == JOB_MAIL);
+        free(session.ui_binding.state);
+        session.ui_binding.state = NULL;
+    }
+}
+
 /** Reading another board during a scan must not change the selected board. */
 static void scoped_article_reads(void) {
     static Session session;
@@ -864,6 +908,7 @@ int main(int argc, char **argv) {
     hourly_templates();
     session_ui_adapter_test();
     busy_chat_commands();
+    busy_scanlist_updates();
     web_view_test();
     web_request_test();
     web_update_test();
