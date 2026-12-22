@@ -439,6 +439,8 @@
         "src/vault_query_core.h",
         "src/vault_query_core.c",
         "src/vault_bridge.c",
+        "src/reply_text.h",
+        "tests/test_vault_bridge.c",
         "src/vault_management_core.h",
         "src/vault_management_core.c",
         "src/batch_core.c",
@@ -724,7 +726,10 @@
         "webui/commands.py",
         "webui/app.py",
         "src/session_web_update.c",
-        "webui/static/reports-ui.js"
+        "webui/static/reports-ui.js",
+        "src/session_web_response.c",
+        "src/reply_text.h",
+        "tests/test_web_view.c"
       ]
     },
     {
