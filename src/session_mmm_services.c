@@ -495,6 +495,37 @@ int mmm_ui_term_command(Session *s, char *name, char *arg) {
     return 1;
 }
 
+void mmm_filter_peers(ChatPresence *list, unsigned long self) {
+    unsigned kept = 0;
+    for (unsigned i = 0; i < list->count; i++) {
+        const ChatPresenceRow *peer = &list->rows[i];
+        if (*peer->login && peer->connection != self) {
+            list->rows[kept++] = *peer;
+        }
+    }
+    list->count = kept;
+}
+
+const ChatPresenceRow *mmm_displayed_peer(const ChatPresence *list, uint32_t id, int telegram) {
+    for (unsigned i = 0; i < list->count; i++) {
+        const ChatPresenceRow *peer = &list->rows[i];
+        if (peer->connection == id && (!telegram || peer->accepts_telegram)) {
+            return peer;
+        }
+    }
+    return NULL;
+}
+
+void mmm_list_peers(Session *s, ChatPresence *list) {
+    if (!chat_presence(s->core.id, s->core.user, 0, list)) {
+        return;
+    }
+    mmm_filter_peers(list, s->core.id);
+    if (!session_display_emit_peers(s, list->rows, list->count, 0)) {
+        session_display_unavailable(s);
+    }
+}
+
 void mmm_chat_submit(Session *s, int action, unsigned long target, uint64_t generation,
                      const char *text) {
     OperationRequest *q = mmm_request(s, '&');

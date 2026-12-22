@@ -36,8 +36,7 @@ typedef struct {
     ChatEvent telegrams[4];
     unsigned telegram_count;
     uint32_t telegram_user, telegram_epoch;
-    ChatPresenceRow peers[CONNECTION_MAX];
-    unsigned peer_count;
+    ChatPresence peers;
     ConferenceAction topic_action;
     uint32_t topic_next;
 } VsUi;

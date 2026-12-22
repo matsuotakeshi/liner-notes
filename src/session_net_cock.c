@@ -847,51 +847,18 @@ static void mail_line(Session *s, NetInput c) {
         invalid(s);
 }
 
-static void list_peers(Session *s) {
-    NetCockUi *u = nc(s);
-    ChatPresence presence;
-    u->peer_count = 0;
-    if (!chat_presence(s->core.id, s->core.user, 0, &presence))
-        return;
-    for (unsigned i = 0; i < presence.count; i++) {
-        const ChatPresenceRow *peer = &presence.rows[i];
-        if (*peer->login && peer->connection != s->core.id)
-            u->peers[u->peer_count++] = *peer;
-    }
-    if (!session_display_emit_peers(s, u->peers, u->peer_count, 0))
-        session_display_unavailable(s);
-}
-
-/* Use the last displayed line list. Delivery still checks the saved generation. */
-static const ChatPresenceRow *peer_on_line(const NetCockUi *u, uint32_t id, int telegram) {
-    for (unsigned i = 0; i < u->peer_count; i++) {
-        const ChatPresenceRow *peer = &u->peers[i];
-        if (peer->connection == id && (!telegram || peer->accepts_telegram)) {
-            return peer;
-        }
-    }
-    return NULL;
-}
-
 static void private_line(Session *s, char *arg) {
     NetInput c = net_cock_split(arg);
     uint32_t connection;
     const ChatPresenceRow *peer = NULL;
     if (mmm_number(c.word, &connection) && chat_text_valid(c.argument)) {
-        peer = peer_on_line(nc(s), connection, 1);
+        peer = mmm_displayed_peer(&nc(s)->peers, connection, 1);
     }
     if (!peer) {
         session_display_menu_or_notice(s, DISPLAY_NET_LINE_HELP, NULL);
         return;
     }
-    OperationRequest *q = mmm_request(s, '&');
-    if (q) {
-        q->action = 'D';
-        q->chat_target = peer->connection;
-        q->chat_generation = peer->generation;
-        strcpy(q->body, c.argument);
-        mmm_submit(s, q, JOB_CHAT);
-    }
+    mmm_chat_submit(s, 'D', peer->connection, peer->generation, c.argument);
 }
 
 static void leave_chat(Session *s) {
@@ -925,13 +892,13 @@ static void chat_line(Session *s, char *line) {
     if (same(c.word, ".Q") || same(c.word, ".OFF")) {
         leave_chat(s);
     } else if (same(c.word, ".L")) {
-        list_peers(s);
+        mmm_list_peers(s, &nc(s)->peers);
     } else if (same(c.word, ".P")) {
         private_line(s, c.argument);
     } else if (same(c.word, ".S") || same(c.word, ".O")) {
         uint32_t id;
         const ChatPresenceRow *peer =
-            mmm_number(c.argument, &id) ? peer_on_line(nc(s), id, 0) : NULL;
+            mmm_number(c.argument, &id) ? mmm_displayed_peer(&nc(s)->peers, id, 0) : NULL;
         if (!peer) {
             invalid(s);
             return;
@@ -1145,7 +1112,7 @@ static int chat_command(Session *s, NetCommand cmd, char *arg) {
     case NC_LLIST:
     case NC_REPORT:
     case NC_ACCESS:
-        list_peers(s);
+        mmm_list_peers(s, &nc(s)->peers);
         break;
     case NC_TSET:
         if (same(arg, "ON")) {

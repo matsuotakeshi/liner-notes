@@ -777,44 +777,20 @@ static void titles(Session *s, char *arg) {
         bad(s);
 }
 
-static void peers(Session *s) {
-    VsUi *u = vs(s);
-    ChatPresence list;
-    u->peer_count = 0;
-    if (!chat_presence(s->core.id, s->core.user, 0, &list))
-        return;
-    for (unsigned i = 0; i < list.count; i++) {
-        const ChatPresenceRow *p = &list.rows[i];
-        if (*p->login && p->connection != s->core.id)
-            u->peers[u->peer_count++] = *p;
-    }
-    if (!session_display_emit_peers(s, u->peers, u->peer_count, 0))
-        session_display_unavailable(s);
-}
-
 static void telegram(Session *s, char *arg) {
     if (!*arg) {
-        peers(s);
+        mmm_list_peers(s, &vs(s)->peers);
         return;
     }
     VsCommand target = vs_command(arg);
     uint32_t id;
-    VsUi *u = vs(s);
-    if (mmm_number(target.key, &id) && chat_text_valid(target.argument))
-        for (unsigned i = 0; i < u->peer_count; i++) {
-            const ChatPresenceRow *p = &u->peers[i];
-            if (p->connection != id || !p->accepts_telegram)
-                continue;
-            OperationRequest *q = mmm_request(s, '&');
-            if (q) {
-                q->action = 'D';
-                q->chat_target = p->connection;
-                q->chat_generation = p->generation;
-                strcpy(q->body, target.argument);
-                mmm_submit(s, q, JOB_CHAT);
-            }
+    if (mmm_number(target.key, &id) && chat_text_valid(target.argument)) {
+        const ChatPresenceRow *peer = mmm_displayed_peer(&vs(s)->peers, id, 1);
+        if (peer) {
+            mmm_chat_submit(s, 'D', peer->connection, peer->generation, target.argument);
             return;
         }
+    }
     session_display_menu_or_notice(s, DISPLAY_GUIDE_VS_SELECT_CONNECTION, NULL);
 }
 
@@ -832,7 +808,7 @@ static void chat_line(Session *s, char *line) {
         vs(s)->common.chatting = 0;
         home(s);
     } else if (key(c, "/W"))
-        peers(s);
+        mmm_list_peers(s, &vs(s)->peers);
     else if (key(c, "/T"))
         telegram(s, c.argument);
     else if (key(c, "/M") && chat_text_valid(c.argument)) {
@@ -1474,7 +1450,7 @@ void vs_line(Session *s, char *line) {
         return;
     }
     if (key(c, "/W")) {
-        peers(s);
+        mmm_list_peers(s, &vs(s)->peers);
         return;
     }
     if (key(c, "/T")) {

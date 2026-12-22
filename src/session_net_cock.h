@@ -36,8 +36,7 @@ typedef struct {
     ConferenceAction topic_mode;
     MmmPasswordChange change;
     char upload_description[241];
-    ChatPresenceRow peers[CONNECTION_MAX];
-    unsigned peer_count;
+    ChatPresence peers;
 } NetCockUi;
 
 static inline int net_cock_active(const Session *s) {
