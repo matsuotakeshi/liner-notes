@@ -386,6 +386,57 @@ static void adapter_switch_readiness(void) {
     free(e);
 }
 
+/** Rendering a service menu must not submit a request or move to another screen. */
+static void expect_service_menu(Session *s, Memory *output, MmmScreen screen, const char *label) {
+    reset(output);
+    mmm_state(s)->screen = screen;
+    mmm_menu(s, 1);
+    assert(strstr((const char *)output->data, label));
+    assert(mmm_view(s)->screen == screen && !s->core.pending);
+}
+
+/* Run last because this installs the stock catalog for the rest of the process. */
+static void service_menu_routes(void) {
+    static Session s;
+    static Memory output;
+    const struct {
+        const SessionUiAdapter *ui;
+        const char *files;
+    } cases[] = {
+        {session_ui_mmm(), "MMM / File library"},
+        {session_ui_mash(), "MASH | File library"},
+        {session_ui_ktbbs(), "KTBBS | Files"},
+        {session_ui_big_model(), "BIG-Model | Program library"},
+        {session_ui_net_cock(), "NET-COCK | Program board"},
+        {session_ui_vs(), "VS | File board"},
+        {session_ui_wwiv(), "[PDS]"},
+    };
+    s.ui_binding.config = session_ui_default();
+    assert(session_display_configure(&s.ui_binding.config, "resources/default", NULL));
+    s.connection.io = (SessionIO){&output, text, NULL, NULL};
+    s.connection.columns = 80;
+    s.core.active = s.core.user = 1;
+    s.core.board = 7;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        s.ui_binding.active = cases[i].ui;
+        s.ui_binding.state = calloc(1, cases[i].ui->state_size);
+        assert(s.ui_binding.state);
+        mmm_state(&s)->language = LANGUAGE_EN;
+        s.core.admin = s.core.sigop = 0;
+        expect_service_menu(&s, &output, FILER_SCREEN, cases[i].files);
+        expect_service_menu(&s, &output, TALK_SCREEN, "Line conference");
+        expect_service_menu(&s, &output, MANAGE_SCREEN, "Invalid command");
+        s.core.sigop = 1;
+        expect_service_menu(&s, &output, MANAGE_SCREEN, "info [BOARD]");
+        s.core.sigop = 0;
+        s.core.admin = 1;
+        expect_service_menu(&s, &output, MANAGE_SCREEN, "info [BOARD]");
+        free(s.ui_binding.state);
+        s.ui_binding.state = NULL;
+    }
+    puts("PASS: service menus retain file dialects and distinguish member and staff access");
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && !strcmp(argv[1], "--session-disabled")) {
         return session_disabled_test(argv[2], argv[3]);
@@ -1699,5 +1750,6 @@ int main(int argc, char **argv) {
     session_dispose(&s);
     puts("PASS: UI routing cannot own identity/epoch/grants; unverified login remains separate");
 
+    service_menu_routes();
     return 0;
 }
