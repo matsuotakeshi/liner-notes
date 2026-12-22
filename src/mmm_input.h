@@ -99,6 +99,22 @@ MmmInput mmm_parse(char *line, MmmInputMode mode);
  * @return 1 for a complete number, 0 otherwise.
  */
 int mmm_number(const char *text, uint32_t *out);
+
+typedef enum {
+    MMM_FIELD_NUMBER,    /**< Plain positive decimal. */
+    MMM_FIELD_BOARD,     /**< Board number with an optional leading #. */
+    MMM_FIELD_MASH_WIRE  /**< MASH destination, at most ten digits including leading zeroes. */
+} MmmNumberField;
+
+/**
+ * @brief Read a numeric command field without modifying the input.
+ * @param text Borrowed NUL-terminated text starting at the field.
+ * @param field Number syntax of this command.
+ * @param[out] number Receives the positive value only after the whole field is accepted.
+ * @return Remaining input after spaces and tabs (possibly empty), or NULL on error.
+ */
+const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *number);
+
 /* range defaults to every line. An empty left/right endpoint also means
  * the beginning/end. The caller decides whether complement is permitted. */
 int mmm_range(const char *text, uint32_t lines, uint32_t *first, uint32_t *last, int *complement,

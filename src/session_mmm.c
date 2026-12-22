@@ -545,16 +545,10 @@ void mmm_ui_note_draft_command(Session *s, const char *arg) {
         mmm_bad_service_command(s);
 }
 
-static void note_change(Session *s, char *arg, int withdraw) {
-    char *value = arg;
-    while (*value && *value != ' ' && *value != '\t')
-        value++;
-    if (*value)
-        *value++ = 0;
-    while (*value == ' ' || *value == '\t')
-        value++;
+static void note_change(Session *s, const char *arg, int withdraw) {
     uint32_t id;
-    if (!mmm_number(arg, &id) || !*value || !mmm_ui_text_valid(value, 80) ||
+    const char *value = mmm_number_tail(arg, MMM_FIELD_NUMBER, &id);
+    if (!value || !*value || !mmm_ui_text_valid(value, 80) ||
         (withdraw && strcmp(value, "confirm"))) {
         mmm_bad_service_command(s);
         return;
@@ -594,18 +588,14 @@ static void scanlist_command(Session *s, char *arg) {
     mmm_submit(s, q, JOB_SCANLIST_SAVE);
 }
 
-static void boardlabel_command(Session *s, char *arg) {
+static void boardlabel_command(Session *s, const char *arg) {
     if (!s->core.admin) {
         session_display_menu_or_notice(s, DISPLAY_DIALOG_ADMIN_REQUIRED, NULL);
         return;
     }
-    char *label = arg + strcspn(arg, " \t");
-    if (*label)
-        *label++ = 0;
-    while (*label == ' ' || *label == '\t')
-        label++;
     uint32_t id;
-    if (!mmm_number(*arg == '#' ? arg + 1 : arg, &id) || strlen(label) > MMM_LABEL_MAX) {
+    const char *label = mmm_number_tail(arg, MMM_FIELD_BOARD, &id);
+    if (!label || strlen(label) > MMM_LABEL_MAX) {
         mmm_bad_service_command(s);
         return;
     }
@@ -786,18 +776,9 @@ static int mash_command(Session *s, const char *text) {
         }
         break;
     case MASH_WIRE: {
-        size_t offset = strcspn(arg, " \t");
-        char destination[11];
-        if (!offset || offset >= sizeof(destination)) {
-            break;
-        }
-        memcpy(destination, arg, offset);
-        destination[offset] = 0;
-        const char *message = arg + offset;
-        message += strspn(message, " \t");
         uint32_t id;
-        if (mmm_number(destination, &id) && chat_text_valid(message) &&
-            board_feature_enabled("chat")) {
+        const char *message = mmm_number_tail(arg, MMM_FIELD_MASH_WIRE, &id);
+        if (message && chat_text_valid(message) && board_feature_enabled("chat")) {
             mmm_chat_request(s, 'D', id, message);
             return 1;
         }

@@ -88,6 +88,22 @@ int mmm_number(const char *text, uint32_t *out) {
     return end && !*end;
 }
 
+const char *mmm_number_tail(const char *text, MmmNumberField field, uint32_t *number) {
+    if (field == MMM_FIELD_BOARD && *text == '#') {
+        text++;
+    }
+    uint32_t value;
+    const char *end = decimal_prefix(text, 1, UINT32_MAX, &value);
+    if (!end || (*end && !space(*end)) || (field == MMM_FIELD_MASH_WIRE && end - text > 10)) {
+        return NULL;
+    }
+    *number = value;
+    while (space(*end)) {
+        end++;
+    }
+    return end;
+}
+
 static char *split_word(char *text) {
     while (*text && !space(*text))
         text++;
