@@ -411,6 +411,15 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     VaultBoard page[8], detail;
     size_t count;
     assert(vault_password(v, manager, "Docs/sub", "sample entry") == VAULT_OK);
+    char too_long[130];
+    memset(too_long, 'x', sizeof(too_long) - 1);
+    too_long[sizeof(too_long) - 1] = 0;
+    assert(vault_password(v, manager, "Docs/sub", "short") == VAULT_INVALID);
+    assert(vault_password(v, manager, "Docs/sub", too_long) == VAULT_INVALID);
+    id = revision = 0;
+    assert(vault_unlock(v, &member, "Docs/sub", too_long, &id, &revision) == VAULT_DENIED);
+    assert(vault_unlock(v, &member, "Docs/sub", "Sample entry", &id, &revision) == VAULT_DENIED);
+    assert(!id && !revision);
     assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_OK);
     assert(id == 3 && revision);
     /* Replacing the rules neither invalidates nor bypasses an existing password. */
@@ -426,6 +435,7 @@ static void board_page_grants(Vault *v, const Principal *manager, const Principa
     assert(vault_board_get(v, &member, "Docs/sub", &detail) == VAULT_OK && detail.locked);
     assert(vault_board_set(v, manager, "Docs/sub", "member", "none") == VAULT_OK);
     assert(vault_password(v, manager, "Docs/sub", "") == VAULT_OK);
+    assert(vault_unlock(v, &member, "Docs/sub", "sample entry", &id, &revision) == VAULT_NOT_FOUND);
 }
 
 static void category_pages(const char *root, const char *source, const Principal *manager,
