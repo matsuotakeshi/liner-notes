@@ -8,6 +8,17 @@
 
 値が必要な起動オプションは、その直後の引数を値として使います。値を省くと次のオプションが値として扱われることがあります。起動時にエラーが出たら、表示された項目とその直前の指定を確認してください。`--check-display-resources` は表示資源の確認が済むと終了します。掲示板データや待受ポートの確認には、別途通常起動時のログを使ってください。
 
+事前検査には `--display-dir` と `--display-local-dir` の少なくとも一方を指定し、ポート番号を付けません。
+通常起動時に標準の表示だけで復旧できる場合でも、事前検査は指定した構成をそのまま検査します。
+局固有の表示資源の読み込みや指定言語の確認に失敗すると終了値は 2 です。
+成功時は `display resources: OK` を表示して終了値 0 で終了します。
+
+For `--check-display-resources`, supply at least one of `--display-dir` and
+`--display-local-dir` and omit the port. The check validates the requested
+configuration even when normal startup could recover using standard resources.
+A catalog load failure or an unregistered language returns 2. Success prints
+`display resources: OK` and returns 0.
+
 以下は0.78リリース候補の設定例です。**設定例の値と、省略時にコードが採用する既定値は別**の場合があります。パス・ホスト名・会員番号・共有IDを実環境へ置き換えます。秘密情報を公開ファイルへ入れないでください。
 
 ## 局共通のログインID
