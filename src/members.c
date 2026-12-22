@@ -249,13 +249,15 @@ static int replay_draft(unsigned char *row) {
     uint32_t title_len = record_get32(row + 20);
     if (draft->revision == UINT32_MAX || revision != draft->revision + 1 || title_len > 80 ||
         length > CONTENT_BODY || !zero_range(row, 28, DRAFT_TITLE_OFFSET) ||
-        !zero_range(row, DRAFT_TITLE_OFFSET + title_len, DRAFT_BODY_OFFSET) || !zero_range(row, DRAFT_BODY_OFFSET + length, size - 4)) {
+        !zero_range(row, DRAFT_TITLE_OFFSET + title_len, DRAFT_BODY_OFFSET) ||
+        !zero_range(row, DRAFT_BODY_OFFSET + length, size - 4)) {
         return 0;
     }
     uint32_t board = record_get32(row + 8);
     uint32_t parent = record_get32(row + 12);
     if (row[1]) {
-        if (!valid_draft(board, parent, row + DRAFT_TITLE_OFFSET, title_len, row + DRAFT_BODY_OFFSET, length)) {
+        if (!valid_draft(board, parent, row + DRAFT_TITLE_OFFSET, title_len,
+                         row + DRAFT_BODY_OFFSET, length)) {
             return 0;
         }
     } else if (board || parent || title_len || length) {
