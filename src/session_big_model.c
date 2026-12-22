@@ -312,8 +312,7 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
             list_page(s, page->next);
             return;
         }
-        if (m->scan_custom && m->scan_at + 1 < m->scan_count) {
-            m->scan_at++;
+        if (mmm_scan_advance(&m->scan)) {
             list_page(s, 0);
             return;
         }
@@ -334,9 +333,9 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
     view.unread_only = ui->unread;
     view.scan_all = ui->scope == ARTICLE_ALL;
     view.scan_subtree = ui->scope == ARTICLE_SUBTREE;
-    view.scan_position = m->scan_at + 1;
-    view.scan_total = m->scan_custom ? m->scan_count : 0;
-    view.next = page->next || (view.scan && m->scan_custom && m->scan_at + 1 < m->scan_count);
+    view.scan_position = m->scan.at + 1;
+    view.scan_total = m->scan.custom ? m->scan.count : 0;
+    view.next = page->next || (view.scan && mmm_scan_has_next(&m->scan));
     view.show_footer = 1;
     DisplayListRow rows[DISPLAY_LIST_MAX];
     BigArticleFields fields[DISPLAY_LIST_MAX];
@@ -372,8 +371,9 @@ static void list_page(Session *s, uint32_t cursor) {
         q->since = ui->since;
         q->until = ui->until;
         q->notes_unread = ui->unread;
-        if (m->scan_custom && m->scan_at < m->scan_count) {
-            q->board = m->scan_boards[m->scan_at];
+        const MmmScanEntry *entry = mmm_scan_current(&m->scan);
+        if (entry) {
+            q->board = entry->board;
             q->scope = ARTICLE_HERE;
             q->number = 1;
         }
@@ -400,12 +400,8 @@ static void big_model_window(Session *s, uint64_t since, uint64_t until, const M
                 : s->core.previous_login ? s->core.previous_login
                                          : since;
     ui->until = until;
-    m->scan_at = 0;
-    m->scan_count = list ? list->count : 0;
-    m->scan_custom = list && list->custom;
-    for (unsigned i = 0; i < m->scan_count; i++)
-        m->scan_boards[i] = list->rows[i].board;
-    if (m->scan_custom && !m->scan_count) {
+    mmm_scan_begin(&m->scan, list);
+    if (m->scan.custom && !m->scan.count) {
         ArticlePage empty = {0};
         big_model_articles(s, &empty, 0);
     } else
@@ -634,7 +630,7 @@ static void board_line(Session *s, const char *line, int key, char *arg) {
         strcpy(ui->query, arg);
         list_page(s, 0);
     } else if (big_model_date(line, &ui->since)) {
-        m->scan_custom = 0;
+        m->scan.custom = 0;
         ui->news_suspended = 0;
         ui->news_return = BOARD_SCREEN;
         ui->news_board = s->core.board;
@@ -926,8 +922,7 @@ static void news_line(Session *s, const char *line, int key, const char *arg) {
             list_page(s, m->next);
             return;
         }
-        if (m->scan_custom && m->scan_at + 1 < m->scan_count) {
-            m->scan_at++;
+        if (mmm_scan_advance(&m->scan)) {
             list_page(s, 0);
             return;
         }

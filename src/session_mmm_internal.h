@@ -7,6 +7,7 @@
 #include "authentication_core.h"
 #include "batch_core.h"
 #include "mmm_input.h"
+#include "mmm_scan_cursor.h"
 #include "notification_core.h"
 
 typedef enum {
@@ -223,10 +224,8 @@ typedef struct {
     uint32_t stream_seen, stream_seen_board;
     unsigned stream_at;
     uint32_t stream_next;
-    int scan_custom, scan_had_match, scan_index;
-    unsigned scan_count, scan_at;
-    uint32_t scan_boards[MMM_SCAN_MAX], open_board;
-    MmmScanMode scan_modes[MMM_SCAN_MAX];
+    MmmScanCursor scan;
+    uint32_t open_board;
     ConferenceAction conference_action;
     uint32_t conference_room, conference_scope, conference_next, conference_mark;
     int conference_automatic;
@@ -324,7 +323,6 @@ void mmm_set_telegram_reception(Session *s, int enabled);
 void mmm_chat_request(Session *s, int action, unsigned long target, const char *text);
 void mmm_games(Session *s, uint32_t id);
 void mmm_new_page(Session *s, uint32_t cursor);
-void mmm_next_scan_board(Session *s);
 void mmm_stream_pause(Session *s);
 void mmm_stream_step(Session *s);
 void mmm_open_page(Session *s, uint32_t cursor);

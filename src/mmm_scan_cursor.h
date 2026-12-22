@@ -1,0 +1,35 @@
+#ifndef LINER_MMM_SCAN_CURSOR_H
+#define LINER_MMM_SCAN_CURSOR_H
+
+/** @file
+ * @brief Session-owned position in an ordered, worker-projected scan list.
+ *
+ * A saved list with no readable boards stays empty. Board IDs here select
+ * requests only. The worker checks access again for each request.
+ */
+#include "mmm_notes.h"
+
+typedef struct {
+    uint32_t board;
+    MmmScanMode mode;
+} MmmScanEntry;
+
+typedef struct {
+    int custom, had_match, fallback;
+    unsigned count, at;
+    MmmScanEntry entries[MMM_SCAN_MAX];
+} MmmScanCursor;
+
+/** Copy only IDs and modes. NULL selects the default traversal. */
+void mmm_scan_begin(MmmScanCursor *scan, const MmmScanList *list);
+/** Returns NULL for a default or exhausted list. */
+const MmmScanEntry *mmm_scan_current(const MmmScanCursor *scan);
+int mmm_scan_has_next(const MmmScanCursor *scan);
+/** Move only if another board exists. Keep the last board on failure. */
+int mmm_scan_advance(MmmScanCursor *scan);
+/** For manual MMM/MASH pages, request another page at next instead of
+ * displaying this one. Zero starts a fallback index or the next board. */
+int mmm_scan_retry(MmmScanCursor *scan, unsigned count, uint32_t next);
+/** Continuation after displaying a page. Retire even the final board. */
+uint32_t mmm_scan_continuation(MmmScanCursor *scan, uint32_t next);
+#endif

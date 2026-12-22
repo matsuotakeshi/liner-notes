@@ -640,35 +640,30 @@ static void news_page(Session *s, uint32_t cursor, uint32_t board, int skip, Mmm
     }
 }
 
-void mmm_next_scan_board(Session *s) {
-    MmmUi *m = mmm_state(s);
-    m->scan_at++;
-    m->scan_had_match = m->scan_index = 0;
-}
-
 void mmm_new_page(Session *s, uint32_t cursor) {
     const MmmUi *m = mmm_view(s);
     if (m->stream_is_board) {
         news_page(s, cursor, m->open_board, 0, JOB_NEW_PAGE);
         return;
     }
-    if (m->scan_custom && m->scan_at >= m->scan_count) {
+    const MmmScanEntry *entry = mmm_scan_current(&m->scan);
+    if (m->scan.custom && !entry) {
         ArticlePage empty = {0};
         mmm_render_news(s, &empty);
         return;
     }
-    if (m->scan_custom && !m->continuous && !m->stream_paused &&
-        (m->scan_index || m->scan_modes[m->scan_at] == MMM_SCAN_INDEX)) {
+    if (entry && !m->continuous && !m->stream_paused &&
+        (m->scan.fallback || entry->mode == MMM_SCAN_INDEX)) {
         OperationRequest *q = mmm_request(s, BOARD_NOTE_VIEW);
         if (q) {
-            q->board = m->scan_boards[m->scan_at];
+            q->board = entry->board;
             q->cursor = cursor;
             q->scope = 1;
             mmm_submit(s, q, JOB_NEW_PAGE);
         }
-    } else
-        news_page(s, cursor, m->scan_custom ? m->scan_boards[m->scan_at] : 0, m->scan_custom,
-                  JOB_NEW_PAGE);
+    } else {
+        news_page(s, cursor, entry ? entry->board : 0, m->scan.custom, JOB_NEW_PAGE);
+    }
 }
 
 void mmm_open_page(Session *s, uint32_t cursor) {
@@ -1297,14 +1292,9 @@ void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *
 void mmm_render_news(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
     m->row_count = page->count;
-    m->service_next = page->next;
     if (ktbbs_active(s))
         ((KtbbsUi *)s->ui_binding.state)->news_at = 0;
-    if (m->scan_custom && !page->next && m->scan_at < m->scan_count) {
-        mmm_next_scan_board(s);
-        if (m->scan_at < m->scan_count)
-            m->service_next = 1; /* First ID in the next board. */
-    }
+    m->service_next = mmm_scan_continuation(&m->scan, page->next);
     DisplayListRow rows[DISPLAY_LIST_MAX];
     for (unsigned i = 0; i < page->count; i++) {
         m->rows[i] = page->rows[i].id;

@@ -243,31 +243,31 @@ static void check_scan_pages(Session *s, const char *profile) {
     list->rows[1].board = 7;
     list->rows[1].mode = MMM_SCAN_FALLBACK;
     scan_reply(s, r, big ? JOB_BIG_MODEL_WINDOW : JOB_NEW_BEGIN);
-    assert(m->scan_custom && m->scan_count == 2 && !m->scan_at);
+    assert(m->scan.custom && m->scan.count == 2 && !m->scan.at);
     memset(&r->page, 0, sizeof(r->page));
-    assert(m->scan_boards[0] == 19 && m->scan_boards[1] == 7);
+    assert(m->scan.entries[0].board == 19 && m->scan.entries[1].board == 7);
     r->page.kind = OPERATION_PAGE_ARTICLES;
     ArticlePage *page = &r->page.data.articles;
     MmmJob job = big ? JOB_BIG_MODEL_PAGE : JOB_NEW_PAGE;
     page->next = 99;
     scan_reply(s, r, job);
-    assert(!m->scan_at && !m->scan_index);
+    assert(!m->scan.at && !m->scan.fallback);
     page->next = 0;
     if (!big) {
         scan_reply(s, r, job);
-        assert(!m->scan_at && m->scan_index);
+        assert(!m->scan.at && m->scan.fallback);
     }
     scan_reply(s, r, job);
-    assert(m->scan_at == 1 && !m->scan_index);
+    assert(m->scan.at == 1 && !m->scan.fallback);
     if (!big) {
         page->count = 1;
         page->rows[0].id = 501;
         page->next = 502;
         scan_reply(s, r, job);
-        assert(m->scan_had_match && m->service_next == 502 && m->rows[0] == 501);
+        assert(m->scan.had_match && m->service_next == 502 && m->rows[0] == 501);
         page->count = page->next = 0;
         scan_reply(s, r, job);
-        assert(m->scan_at == 2 && !m->scan_index && !m->service_next);
+        assert(m->scan.at == 2 && !m->scan.fallback && !m->service_next);
     }
     free(r);
     session_dispose(s);

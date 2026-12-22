@@ -249,14 +249,7 @@ static void begin_new(Session *s, const OperationResult *r, const MmmScanList *l
     m->new_since = m->sequence_override ? m->session_since : r->since;
     m->new_until = r->until;
     m->stream_at = m->stream_next = m->stream_seen = 0;
-    m->scan_custom = !ktbbs_active(s) && list->custom;
-    m->scan_count = list->count;
-    m->scan_at = 0;
-    m->scan_had_match = m->scan_index = 0;
-    for (unsigned i = 0; i < list->count; i++) {
-        m->scan_boards[i] = list->rows[i].board;
-        m->scan_modes[i] = list->rows[i].mode;
-    }
+    mmm_scan_begin(&m->scan, ktbbs_active(s) ? NULL : list);
     m->screen = NEW_SCREEN;
     m->row_count = 0;
     m->service_next = 0;
@@ -821,20 +814,8 @@ static void news_page(Session *s, const ArticlePage *news) {
         }
         return;
     }
-    if (news->count) {
-        m->scan_had_match = 1;
-    } else if (news->next) {
+    if (mmm_scan_retry(&m->scan, news->count, news->next)) {
         mmm_new_page(s, news->next);
-        return;
-    } else if (m->scan_custom && m->scan_at < m->scan_count &&
-               m->scan_modes[m->scan_at] == MMM_SCAN_FALLBACK && !m->scan_had_match &&
-               !m->scan_index) {
-        m->scan_index = 1;
-        mmm_new_page(s, 0);
-        return;
-    } else if (m->scan_custom && m->scan_at + 1 < m->scan_count) {
-        mmm_next_scan_board(s);
-        mmm_new_page(s, 0);
         return;
     }
     mmm_render_news(s, news);
@@ -867,7 +848,7 @@ static int handle_scan_result(Session *s, MmmJob job, const OperationResult *r,
         if (m->stream_is_board) {
             m->screen = NEW_SCREEN;
             m->new_since = 0;
-            m->scan_custom = 0;
+            m->scan.custom = 0;
             m->row_count = m->stream_at = m->stream_next = m->stream_seen = 0;
             mmm_new_page(s, 0);
         } else {
