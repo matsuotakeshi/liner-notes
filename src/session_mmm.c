@@ -772,15 +772,9 @@ static int mash_command(Session *s, const char *text) {
             return 1;
         }
         break;
-    case MASH_WIRE: {
-        uint32_t id;
-        const char *message = mmm_number_tail(arg, MMM_FIELD_MASH_WIRE, &id);
-        if (message && chat_text_valid(message) && board_feature_enabled("chat")) {
-            mmm_telegram_send(s, mmm_telegram_select(s, id), message);
-            return 1;
-        }
-        break;
-    }
+    case MASH_WIRE:
+        mmm_mash_wire(s, arg);
+        return 1;
     default:
         if (!*arg) {
             return mash_shortcut(s, input.command);

@@ -126,6 +126,23 @@ int mmm_chat_message(Session *s, MmmChatMessage kind, const char *text) {
     return 0;
 }
 
+/* Resolve the live connection only after checking both fields. A busy
+ * request is reported by submission and must not cause a second notice. */
+static void send_wire(Session *s, const char *argument, MmmNumberField field) {
+    uint32_t id;
+    const char *body = mmm_number_tail(argument, field, &id);
+    if (!body || !chat_text_valid(body) ||
+        (field == MMM_FIELD_MASH_WIRE && !board_feature_enabled("chat"))) {
+        mmm_bad_service_command(s);
+        return;
+    }
+    mmm_telegram_send(s, mmm_telegram_select(s, id), body);
+}
+
+void mmm_mash_wire(Session *s, const char *argument) {
+    send_wire(s, argument, MMM_FIELD_MASH_WIRE);
+}
+
 void mmm_chat_line(Session *s, const char *text) {
     if (!strcmp(text, "/leave") || !strcmp(text, ".") || !strcmp(text, "/")) {
         mmm_state(s)->chatting = 0;
@@ -143,13 +160,7 @@ void mmm_chat_line(Session *s, const char *text) {
         return;
     }
     if (!strncmp(text, "/wire ", 6)) {
-        uint32_t id;
-        const char *body = mmm_number_tail(text + 6, MMM_FIELD_NUMBER, &id);
-        if (body && chat_text_valid(body)) {
-            mmm_telegram_send(s, mmm_telegram_select(s, id), body);
-        } else {
-            mmm_bad_service_command(s);
-        }
+        send_wire(s, text + 6, MMM_FIELD_NUMBER);
     } else if (!strncmp(text, "/say ", 5) && chat_text_valid(text)) {
         /* The MMM byte limit includes the prefix. Send the suffix literally. */
         submit_chat(s, 'S', text + 5, NULL);

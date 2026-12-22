@@ -331,6 +331,8 @@ void mmm_list_peers(Session *s, ChatPresence *list);
 MmmTelegramTarget mmm_telegram_select(const Session *s, unsigned long connection);
 /** Send to the selected generation, including zero for an unavailable line. */
 void mmm_telegram_send(Session *s, MmmTelegramTarget target, const char *text);
+/* MASH ! is available outside the chat screen and checks feature availability. */
+void mmm_mash_wire(Session *s, const char *argument);
 void mmm_sysop_call(Session *, const char *);
 /* Consumes the request. Only mute changes carry a login from the peer list. */
 void mmm_submit_chat_preference(Session *s, OperationRequest *request, ChatPreferenceAction setting,
