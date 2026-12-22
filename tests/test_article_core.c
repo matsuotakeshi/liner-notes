@@ -1642,6 +1642,37 @@ static void filter_error_order(void) {
     assert(!candidate_calls && !body_reads);
     puts("PASS: FIND/SCAN validate the filter and storage before the cursor or any search");
 }
+/** Single-field FIND uses a wildcard in the other field, including on resume. */
+static void find_current_board(void) {
+    ArticleActor actor = page_reset(6);
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", "needle"};
+    ArticlePage page;
+    probe_user = 1;
+    other_readable = 1;
+    for (unsigned i = 1; i <= 6; i++) {
+        strcpy(page_items[i].author, i == 5 ? "bob" : "alice");
+    }
+    strcpy(page_items[1].title, "needle");
+    page_hidden[2] = 1;
+    page_items[3].board = 3;
+    page_items[5].parent = 1;
+    for (unsigned i = 2; i <= 5; i++) {
+        strcpy(page_bodies[i], "body needle");
+    }
+    assert(article_find(&actor, &filter, 0, &page) == ARTICLE_OK);
+    assert(page.count == 3 && page.rows[0].id == 1 && page.rows[1].id == 4 &&
+           page.rows[2].id == 5);
+    assert(article_find(&actor, &filter, 4, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 4 && page.rows[1].id == 5);
+    unsigned probes = body_probes[6];
+    filter.author = "alice";
+    filter.query = "*";
+    assert(article_find(&actor, &filter, 4, &page) == ARTICLE_OK);
+    assert(page.count == 2 && page.rows[0].id == 4 && page.rows[1].id == 6);
+    assert(!body_probes[2] && !body_probes[3] && body_probes[6] == probes);
+    puts("PASS: current board FIND keeps field, cursor and visibility constraints");
+}
+
 static void find_scan_tests(void) {
     ArticlePage page;
     ArticleScan scan;
@@ -3423,6 +3454,7 @@ int main(void) {
            !vs_page.count);
     news_tests();
     filter_error_order();
+    find_current_board();
     find_scan_tests();
     navigation_tests();
     discovery_tests();
