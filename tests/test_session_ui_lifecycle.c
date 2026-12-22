@@ -467,6 +467,24 @@ static int has_menu(Session *s, DisplayScreen screen, const DisplayMenuView *vie
     return session_display_render_menu(s, screen, view, 1, text, sizeof(text));
 }
 
+/* Either connector mode must suppress terminal-only notices. Reuse the
+ * same session to catch stale decisions when both modes are cleared. */
+static void connector_notices(Session *s) {
+    for (int i = 4; i >= 0; i--) {
+        s->connection.legacy_connector = i & 1;
+        strcpy(s->connection.connector_token, (i & 2) ? "test" : "");
+        int terminal = !(i & 3);
+        char text[512] = "stale";
+        assert(session_display_runtime_notice(s, SESSION_NOTICE_DOOR, text, sizeof(text)) ==
+               terminal);
+        assert(session_display_announcement(s, MSG_ADMIN_NOTICE, 0, "notice", text, sizeof(text)) ==
+               terminal);
+        assert(session_display_terminal_notice(s, SESSION_NOTICE_TIME_WARNING, 0, 0, 0, text,
+                                               sizeof(text)));
+        assert(!!*text == terminal);
+    }
+}
+
 static void display_permissions(SessionIO io) {
     SessionUiAdapter terminal = adapter;
     terminal.name = "rtbbs";
@@ -476,6 +494,7 @@ static void display_permissions(SessionIO io) {
     Session s;
     assert(session_init_ui(&s, io, 77, 2, 1, 1, 1, LANGUAGE_EN, &config));
     state(&s)->view.menu = 1;
+    connector_notices(&s);
     for (unsigned mask = 0; mask < 8; mask++) {
         s.core.user = mask & 1;
         s.core.admin = !!(mask & 2);
