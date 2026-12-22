@@ -28,6 +28,10 @@ Linux はサービスが読む環境ファイルの既存 `LINER_NOTES_OPTIONS` 
 
 承認待ち・退会済みの番号も数え、使用済みの名前を飛ばします。欠番は生じ得ます。会員数の上限は999999件で局の制限が優先します。受付方式（`--registration open|approval|closed`）と詳細申請（`--registration-form detailed`）は採番と独立しています。自由IDに戻すときは `free` に戻し、既存の会員データを維持します。
 
+起動引数の例では `--registration approval --registration-form detailed --id-mode auto` で詳細申請・承認制・自動採番を組み合わせます。値は小文字で正確に指定します。指定順に検査するため、誤った値の後に正しい値を追加しても起動できません。誤った指定を修正してください。
+
+For detailed applications with approval and automatic IDs, use `--registration approval --registration-form detailed --id-mode auto`. Values are case-sensitive. Startup stops at the first invalid value. Correct the original option instead of appending a second one.
+
 ## 日時・外部文書・機能選択
 
 本体のtimezone既定はUTC、設定例でAsia/Tokyoを選択できます。日付検索は設定TZの午前0時、時間帯挨拶と誕生日もそのTZです。Webの時間帯メッセージはweb.timezone（既定Asia/Tokyo）で独立します。保存の時刻値をローカル時刻に書き換える操作ではありません。
