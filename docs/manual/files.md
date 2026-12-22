@@ -9,6 +9,7 @@ F / `VAULT` で専用メニューへ入ります。`FILEBOARDS` は利用可能�
 `FILEBOARDS` は表示順の数値が小さい順に並び、同じ値なら登録順です。
 ページをめくる間にボードの追加や並び順の変更があった場合は、先頭から一覧を開き直してください。
 閲覧・登録できるかどうかは、各ページの表示時に確認します。
+続きの番号は、その一覧でだけ使ってください。ボードの表示順とファイル番号は別々に管理されます。
 保管庫ではボードのパスの大文字と小文字を区別します。`Docs` と `docs` は別のボードです。
 複製先や登録先は一覧に表示されたパスと同じ表記で指定してください。
 SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` の担当者は `A/B/C` も担当しますが、
@@ -20,6 +21,7 @@ SIGOPの担当範囲はパスの区切りで決まります。例えば `A/B` �
 `FILEBOARDS` lists lower order numbers first and breaks ties by registration order.
 If a board is added or reordered while you are paging, reopen the list from the start.
 The server checks read and upload permissions for each page.
+Use each continuation only with the list that returned it. Board positions and file IDs are independent.
 Vault board paths are case-sensitive. For example, `Docs` and `docs` are separate boards.
 Use the exact path shown in the list when copying or uploading a file.
 A SIGOP for `A/B` also manages `A/B/C`. The similarly named `A/BB` is outside that delegation.
