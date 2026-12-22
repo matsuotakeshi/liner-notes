@@ -1487,8 +1487,9 @@ static void topic_result(Session *s, const ConferenceReply *r) {
         }
         if (!r->count)
             session_display_menu_or_notice(s, DISPLAY_NET_TOPIC_EMPTY, NULL);
-        if (r->action == TOPIC_UNREAD && r->count && session_core_live(&s->core))
+        if (r->action == TOPIC_UNREAD && r->count && session_core_live(&s->core)) {
             mmm_topic_request(s, JOB_NET_TOPIC, TOPIC_SEEN, r->position, NULL);
+        }
     }
 }
 

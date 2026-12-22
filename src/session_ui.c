@@ -750,8 +750,9 @@ SessionTextInput session_text_input(const Session *s, const char *line, size_t s
 
 void session_door_finish(Session *s) {
     s->connection.door = 0;
-    if (session_core_live(&s->core))
+    if (session_core_live(&s->core)) {
         s->ui_binding.active->door_finish(s);
+    }
 }
 void session_tick_deadlines(Session *s, uint64_t now) {
     if (!s->core.connected_at)
@@ -854,8 +855,9 @@ int session_chat_kick_target(const Session *s, uint32_t user) {
 }
 
 void session_chat_kick(Session *s) {
-    if (!session_core_live(&s->core))
+    if (!session_core_live(&s->core)) {
         return;
+    }
     chat_disconnect(s->core.id);
     s->ui_binding.active->chat_kick(s);
     session_core_close(&s->core);
@@ -921,8 +923,9 @@ int session_notice(const Session *s, SessionNotice kind, unsigned number, uint64
 
 int session_chat_event(void *context, const ChatEvent *event) {
     Session *s = context;
-    if (!session_core_live(&s->core) || !s->core.user || !s->ui_binding.state)
+    if (!session_core_live(&s->core) || !s->core.user || !s->ui_binding.state) {
         return 0;
+    }
     if ((s->connection.zmodem || s->connection.door) &&
         (event->kind != 'I' || s->ui_binding.active != session_ui_vs()))
         return 0;

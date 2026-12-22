@@ -5,8 +5,9 @@
 
 SessionOperationStatus session_core_submit(SessionCore *s, OperationRequest *q,
                                            SessionOperationPort port) {
-    if (!session_core_live(s))
+    if (!session_core_live(s)) {
         return SESSION_OPERATION_INACTIVE;
+    }
     if (s->pending || (s->wake && s->now < s->wake))
         return SESSION_OPERATION_BUSY;
     if (s->login_required && !s->user && q->op != 'a' && q->op != 'g' && q->op != BOARD_SSH_KEY)
@@ -106,8 +107,9 @@ int session_core_auth_stale(const SessionAccountEpochs *epochs, const SessionCor
 int session_core_password_epoch(SessionCore *s, unsigned long session, uint32_t user,
                                 uint32_t epoch) {
     if (!session_core_live(s) || s->id != session || !user || s->user != user ||
-        epoch < s->user_epoch)
+        epoch < s->user_epoch) {
         return 0;
+    }
     s->user_epoch = epoch;
     return 1;
 }

@@ -32,8 +32,9 @@ int wwiv_receipt_pending(const Session *s) {
 
 void wwiv_tick(Session *s) {
     WwivUi *u = wwiv_state(s);
-    if (!s->core.user || s->core.pending || !session_core_live(&s->core))
+    if (!s->core.user || s->core.pending || !session_core_live(&s->core)) {
         return;
+    }
     if (wwiv_receipt_pending(s)) {
         if (!session_output_drained(s)) {
             return;
@@ -418,8 +419,9 @@ static void reading_line(Session *s, WwivCommand c) {
 }
 
 static void await_body_output(Session *s) {
-    if (!session_core_live(&s->core) || !s->core.user)
+    if (!session_core_live(&s->core) || !s->core.user) {
         return;
+    }
     WwivUi *u = wwiv_state(s);
     u->seen_article = u->common.article;
     u->seen_board = read_board(s);
