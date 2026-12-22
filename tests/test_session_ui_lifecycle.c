@@ -13,7 +13,7 @@
 #include <string.h>
 typedef struct {
     SessionUiSnapshot view;
-    unsigned events;
+    unsigned events, board_changes, access_changes;
     char draft[32];
 } State;
 static unsigned cleaned, discarded, revoked, delivered, requests;
@@ -51,6 +51,14 @@ static void cleanup(Session *s, int reason, int notify) {
 }
 static void simple(Session *s) {
     state(s)->events++;
+}
+static void board_changed(Session *s) {
+    state(s)->board_changes++;
+    simple(s);
+}
+static void access_changed(Session *s) {
+    state(s)->access_changes++;
+    simple(s);
 }
 static int ready(const Session *s) {
     return !snapshot(s).editing;
@@ -215,8 +223,8 @@ static const SessionUiAdapter adapter = {.name = "first",
                                          .signature = signature,
                                          .scan_pause = simple,
                                          .scan_stop = simple,
-                                         .board_refresh = simple,
-                                         .access_refresh = simple,
+                                         .board_refresh = board_changed,
+                                         .access_refresh = access_changed,
                                          .chat_kick = simple,
                                          .chat_event = chat_event,
                                          .announce = text,
@@ -822,8 +830,15 @@ int main(int argc, char **argv) {
     before = state(&s)->events;
     session_scan_pause(&s);
     session_scan_stop(&s);
+    /* A refresh belongs to the active adapter. The saved UI must retain
+     * its draft and receive neither kind of invalidation. */
+    assert(!state(&s)->access_changes && !state(&s)->board_changes);
     session_board_refresh(&s);
+    assert(state(&s)->board_changes == 1 && !state(&s)->access_changes);
     session_access_refresh(&s);
+    assert(state(&s)->board_changes == 1 && state(&s)->access_changes == 1);
+    assert(!first->access_changes && !first->board_changes &&
+           !strcmp(first->draft, "private to first"));
     session_announce(&s, "hello");
     session_notify(&s, MSG_ADMIN_NOTICE, 0, "hello");
     session_mail_arrived(&s, 12);
