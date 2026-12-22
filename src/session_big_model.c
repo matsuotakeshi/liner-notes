@@ -319,7 +319,7 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
         return;
     }
     m->screen = ui->list == BIG_MODEL_NEWS ? NEW_SCREEN : INDEX_SCREEN;
-    m->row_count = page->count;
+    mmm_map_article_page(m, page, NULL);
     m->next = page->next;
     m->stream_at = 0;
     unsigned digits = 5;
@@ -327,7 +327,6 @@ void big_model_articles(Session *s, const ArticlePage *page, int read_first) {
         unsigned needed = big_model_number_width(page->rows[i].id);
         if (needed > digits)
             digits = needed;
-        m->rows[i] = page->rows[i].id;
     }
     DisplayListView view = article_layout(s, digits);
     view.scan = ui->list == BIG_MODEL_NEWS;

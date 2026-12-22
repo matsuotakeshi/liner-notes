@@ -284,7 +284,6 @@ int ktbbs_board_ready(Session *s) {
 void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only) {
     KtbbsUi *k = kt(s);
     MmmUi *m = &k->shared;
-    m->row_count = page->count;
     m->next = page->next;
     m->screen = title_only && page->count ? OPEN_SCREEN : INDEX_SCREEN;
     k->selected_title = title_only && page->count ? page->rows[0].id : 0;
@@ -293,10 +292,7 @@ void ktbbs_render_articles(Session *s, const ArticlePage *page, int title_only) 
         m->note_parent = 0;
     }
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    for (unsigned i = 0; i < page->count; i++) {
-        m->rows[i] = page->rows[i].id;
-        rows[i] = (DisplayListRow){.article = &page->rows[i], .number = i + 1};
-    }
+    mmm_map_article_page(m, page, rows);
     size_t displayed = title_only && page->count ? 1 : page->count;
     if (!session_display_emit_list(s, DISPLAY_ARTICLE_ROWS,
                                    (DisplayListView){.titles_only = title_only, .next = page->next},

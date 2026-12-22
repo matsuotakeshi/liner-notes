@@ -1090,16 +1090,12 @@ void mmm_door_result(Session *s, const OperationResult *r, const OperationPage *
 
 void mmm_render_news(Session *s, const ArticlePage *page) {
     MmmUi *m = mmm_state(s);
-    m->row_count = page->count;
     if (ktbbs_active(s)) {
         ((KtbbsUi *)s->ui_binding.state)->news_at = 0;
     }
     m->service_next = mmm_scan_continuation(&m->scan, page->next);
     DisplayListRow rows[DISPLAY_LIST_MAX];
-    for (unsigned i = 0; i < page->count; i++) {
-        m->rows[i] = page->rows[i].id;
-        rows[i] = (DisplayListRow){.article = &page->rows[i], .number = i + 1};
-    }
+    mmm_map_article_page(m, page, rows);
     if (!session_display_emit_list(s, DISPLAY_SCAN_ROWS, (DisplayListView){.next = m->service_next},
                                    rows, page->count))
         session_display_unavailable(s);
