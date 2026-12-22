@@ -364,6 +364,77 @@ static int ignore_telegram(void *context, const ChatEvent *event) {
     return 1;
 }
 
+typedef struct {
+    unsigned private_count, public_count;
+} DeliveryTrace;
+
+static int receive_chat(void *context, const ChatEvent *event) {
+    DeliveryTrace *trace = context;
+    if (event->kind == 'I') {
+        assert(!strcmp(event->text, "private"));
+        trace->private_count++;
+    } else if (event->kind == 'S' && !event->replay) {
+        assert(!strcmp(event->text, "public"));
+        trace->public_count++;
+    }
+    return 1;
+}
+
+static int accept_chat_output(void *context, const char *text, size_t length) {
+    (void)context;
+    (void)text;
+    (void)length;
+    return 1;
+}
+
+static void chat_completion(Session *s, OperationResult *r, uint64_t now) {
+    if (s->ui_binding.active == session_ui_rtbbs()) {
+        rtbbs(s)->conversation.chat_pending = 1;
+        assert(session_impl_chat_result(s, r, now));
+    } else {
+        mmm_chat_result(s, r, now);
+    }
+}
+
+/* A reused line must not receive an earlier generation's private text,
+ * including as public speech when both participants have joined the room. */
+static void chat_delivery_test(Session *s, OperationResult *r, const SessionUiAdapter *ui) {
+    memset(s, 0, sizeof(*s));
+    memset(r, 0, sizeof(*r));
+    s->ui_binding.active = ui;
+    s->ui_binding.state = calloc(1, ui->state_size);
+    assert(s->ui_binding.state);
+    s->connection.io.write = accept_chat_output;
+    s->core.active = 1;
+    s->core.id = 21;
+    s->core.user = 3;
+    r->chat_action = 'J';
+    strcpy(r->chat_login, "sender");
+    strcpy(r->chat_name, "Sender");
+    chat_completion(s, r, 1000);
+    DeliveryTrace trace = {0};
+    assert(chat_join(23, 4, "first", "First", receive_chat, &trace));
+    r->chat_action = 'D';
+    r->chat_target = 23;
+    r->chat_generation = chat_target_generation(21, 23);
+    assert(r->chat_generation);
+    strcpy(r->text, "private");
+    chat_disconnect(23);
+    assert(chat_join(23, 5, "next", "Next", receive_chat, &trace));
+    chat_completion(s, r, 2000);
+    assert(!trace.private_count && !trace.public_count);
+    r->chat_generation = chat_target_generation(21, 23);
+    chat_completion(s, r, 2000);
+    assert(trace.private_count == 1 && !trace.public_count);
+    r->chat_action = 'S';
+    strcpy(r->text, "public");
+    chat_completion(s, r, 60000);
+    assert(trace.private_count == 1 && trace.public_count == 1);
+    chat_disconnect(23);
+    chat_disconnect(21);
+    free(s->ui_binding.state);
+}
+
 /* KTBBS resolves a typed line at selection, before the message is entered. */
 static void ktbbs_recipient_test(Session *s, KtbbsUi *k) {
     ChatPreferences prefs = {0};
@@ -1031,6 +1102,9 @@ void session_results_test(void) {
     wwiv_input_test(s, r);
     vs_route_test(s, r);
     erika_input_test(s);
+    chat_delivery_test(s, r, session_ui_rtbbs());
+    chat_delivery_test(s, r, session_ui_mmm());
+    chat_delivery_test(s, r, session_ui_mash());
     free(r);
     free(s);
 }
