@@ -51,7 +51,7 @@ BoardPasswordResult board_password_check(const char *password,
     BoardPasswordResult result = BOARD_PASSWORD_ERROR;
     if (derive(password, length, salt, hash)) {
         result = CRYPTO_memcmp(hash, expected, sizeof(hash)) ? BOARD_PASSWORD_INVALID
-                                                            : BOARD_PASSWORD_OK;
+                                                             : BOARD_PASSWORD_OK;
     }
     OPENSSL_cleanse(hash, sizeof(hash));
     return result;

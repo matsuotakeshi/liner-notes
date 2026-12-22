@@ -21,8 +21,7 @@ typedef enum {
  * The caller handles removal, persists only on success and clears the output.
  * Invalid length is distinct from failure of the random source or derivation.
  */
-BoardPasswordResult board_password_create(const char *password,
-                                          char text[BOARD_PASSWORD_TEXT + 1]);
+BoardPasswordResult board_password_create(const char *password, char text[BOARD_PASSWORD_TEXT + 1]);
 
 /** Compare against decoded bytes. A mismatch grants nothing. An internal error
  * is reported separately so each store can preserve its existing error mapping.

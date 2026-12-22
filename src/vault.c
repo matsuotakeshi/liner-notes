@@ -2146,8 +2146,9 @@ VaultResult vault_password(Vault *v, const Principal *p, const char *name, const
 
 VaultResult vault_unlock(Vault *v, const Principal *p, const char *name, const char *password,
                          uint32_t *id, uint32_t *revision) {
-    if (!allowed(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES)
+    if (!allowed(p, CAP_VAULT_READ) || strlen(password) > BOARD_PASSWORD_MAX_BYTES) {
         return VAULT_DENIED;
+    }
     int fd;
     VaultResult r = begin(v, &fd);
     if (r != VAULT_OK)

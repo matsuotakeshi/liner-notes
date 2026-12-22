@@ -114,9 +114,10 @@ static int apply(void *unused, const DurableRow *r) {
             OPENSSL_cleanse(p->hash, 32);
             return 1;
         }
-        if (strlen(r->text) != BOARD_PASSWORD_TEXT || r->text[32] != ' ' || !hex(r->text, p->salt, 16) ||
-            !hex(r->text + 33, p->hash, 32))
+        if (strlen(r->text) != BOARD_PASSWORD_TEXT || r->text[32] != ' ' ||
+            !hex(r->text, p->salt, 16) || !hex(r->text + 33, p->hash, 32)) {
             return 0;
+        }
         p->revision = r->sequence;
         return 1;
     }
