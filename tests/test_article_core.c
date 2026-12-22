@@ -3258,6 +3258,55 @@ static void sparse_thread_tests(void) {
     puts("PASS: sparse nested thread continuation, inclusive VS window and late failure");
 }
 
+static ArticleOutcome query_page(int filtered, const ArticleActor *actor, uint32_t start,
+                                 const char *query, ArticlePage *page) {
+    ArticleFilter filter = {2, ARTICLE_HERE, "*", query};
+    return filtered ? article_find(actor, &filter, start, page)
+                    : article_search(actor, 2, start, query, page);
+}
+
+static void indexed_page_limits(void) {
+    ArticlePage page;
+    for (int filtered = 0; filtered <= 1; filtered++) {
+        ArticleActor actor = page_reset(300);
+        indexed = 1;
+        /* Skip the first 43 IDs without charging the page's candidate budget. */
+        for (uint32_t id = 44; id <= 300; id++) {
+            candidates[id] = 1;
+            page_hidden[id] = id != 300;
+        }
+        assert(query_page(filtered, &actor, 0, "row", &page) == ARTICLE_OK);
+        assert(!page.count && page.next == 300 && candidate_calls == 256);
+        assert(query_page(filtered, &actor, page.next, "row", &page) == ARTICLE_OK);
+        assert(page.count == 1 && page.rows[0].id == 300 && !page.next && candidate_calls == 257);
+        assert(!mark_calls && !seen_calls);
+
+        actor = page_reset(24);
+        indexed = 1;
+        for (uint32_t id = 2; id <= 16; id += 2) {
+            candidates[id] = 1;
+        }
+        assert(query_page(filtered, &actor, 1, "row", &page) == ARTICLE_OK);
+        assert(page.count == 8 && page.next == 17 && candidate_calls == 8);
+        assert(query_page(filtered, &actor, page.next, "row", &page) == ARTICLE_OK);
+        page_cleared(&page);
+        assert(candidate_calls == 9);
+        /* A repeated candidate after a valid hit invalidates the entire page. */
+        bad_candidate = 4;
+        assert(query_page(filtered, &actor, 1, "row", &page) == ARTICLE_STORAGE);
+        page_cleared(&page);
+        assert(candidate_calls == 11 && !mark_calls && !seen_calls);
+
+        actor = page_reset(1);
+        assert(query_page(filtered, &actor, 0, "*", &page) == ARTICLE_OK);
+        assert(page.count == (unsigned)filtered && body_probes[1] == (unsigned)!filtered);
+        assert(query_page(filtered, &actor, 3, "row", &page) ==
+               (filtered ? ARTICLE_OK : ARTICLE_INVALID_CURSOR));
+        page_cleared(&page);
+        assert(candidate_calls == 1);
+    }
+}
+
 static void page_cursor_tests(void) {
     ArticleActor actor = page_reset(11);
     ArticlePage page;
@@ -3300,6 +3349,7 @@ int main(void) {
     profile_author_tests();
     thread_access_tests();
     sparse_thread_tests();
+    indexed_page_limits();
     page_cursor_tests();
     audit_filter_order_tests();
     import_tests();
