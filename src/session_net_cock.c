@@ -1469,8 +1469,9 @@ static void setting_result(Session *s, const OperationResult *r, const Operation
             u->until = r->until;
             u->scan_index = 0;
             u->scan_count = list->count;
-            for (unsigned i = 0; i < list->count; i++)
+            for (unsigned i = 0; i < list->count; i++) {
                 u->scan_boards[i] = list->rows[i].board;
+            }
             scan_board(s);
         } else {
             session_display_menu_or_notice(s, DISPLAY_NET_SUBSCRIBE_HEADING, NULL);

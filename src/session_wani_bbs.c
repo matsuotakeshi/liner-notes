@@ -551,8 +551,9 @@ void wani_result(Session *s, MmmJob job, const OperationResult *r, SessionResult
         if (u->traversal) {
             u->scan_count = list->count;
             u->scan_at = 0;
-            for (unsigned i = 0; i < list->count; i++)
+            for (unsigned i = 0; i < list->count; i++) {
                 u->scan[i] = list->rows[i].board;
+            }
             request(s, WANI_SEQUENCE_GET, 0, 0, JOB_WANI_WINDOW);
         } else {
             session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);

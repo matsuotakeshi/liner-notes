@@ -1465,15 +1465,17 @@ static void settings_result(Session *s, const OperationResult *r, const Operatio
         u->targets_next = r->service_next;
         if (u->manual_list) {
             session_display_scan_rows(s, DISPLAY_VS_SCAN_TARGET_ROW, list);
-            if (u->targets_next)
+            if (u->targets_next) {
                 setting(s, VS_TARGETS, u->scope, 1, u->targets_next, 0);
-            else
+            } else {
                 u->manual_list = 0;
+            }
         } else {
             u->board_count = list->count;
             u->board_at = 0;
-            for (unsigned i = 0; i < list->count; i++)
+            for (unsigned i = 0; i < list->count; i++) {
                 u->boards[i] = list->rows[i].board;
+            }
             next_board(s);
         }
     } else if (r->service_action == VS_WINDOW) {

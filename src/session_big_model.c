@@ -388,8 +388,9 @@ static void big_model_scanlist(Session *s, const MmmScanList *list) {
         return;
     }
     session_display_scan_rows(s, DISPLAY_SUBSCRIPTION_ROW, list);
-    if (!list->count)
+    if (!list->count) {
         session_display_menu_or_notice(s, DISPLAY_BIG_SCAN_EMPTY, NULL);
+    }
 }
 
 static void big_model_window(Session *s, uint64_t since, uint64_t until, const MmmScanList *list) {
