@@ -1219,6 +1219,31 @@ static void discovery_tests(void) {
     puts(
         "PASS: catalog-order board discovery, private/locked unread counts, wrap, revoked grants and fail-closed traversal");
 }
+static void catalog_link_tests(void) {
+    ArticleBoardsPage page;
+    ArticleBoardRow next;
+    uint32_t links[] = {3, 12, CATALOG_MAX + 1};
+    for (unsigned i = 0; i < sizeof(links) / sizeof(*links); i++) {
+        ArticleActor actor = discovery_reset();
+        /* Even an invisible board must not loop or lead outside the catalog. */
+        board_next[3] = links[i];
+        assert(article_boards(&actor, 2, 1, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_board_catalog(&actor, ARTICLE_BOARD_TREE, 0, 0, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_board_catalog(&actor, ARTICLE_BOARD_FLAT, 0, 0, &page) == ARTICLE_STORAGE);
+        discovery_cleared(&page, sizeof(page));
+        assert(article_next_board(&actor, 2, &next) == ARTICLE_STORAGE);
+        discovery_cleared(&next, sizeof(next));
+    }
+    ArticleActor actor = discovery_reset();
+    board_next[3] = 2;
+    assert(article_next_board(&actor, 2, &next) == ARTICLE_OK);
+    discovery_cleared(&next, sizeof(next));
+    assert(article_boards(&actor, 2, 1, &page) == ARTICLE_STORAGE);
+    discovery_cleared(&page, sizeof(page));
+    puts("PASS: board walks check hidden links and only NEXTBOARD stops at the current board");
+}
 static void terminal_catalog_tests(void) {
     ArticleBoardsPage page;
     ArticleBoardEntry entry;
@@ -3535,6 +3560,7 @@ int main(void) {
     find_scan_tests();
     navigation_tests();
     discovery_tests();
+    catalog_link_tests();
     terminal_catalog_tests();
     posting_tests();
     draft_tests();
