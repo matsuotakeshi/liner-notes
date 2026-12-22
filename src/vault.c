@@ -277,9 +277,7 @@ static uint64_t timestamp(void) {
     time_t now = time(NULL);
     return now > 0 ? (uint64_t)now : 0;
 }
-static int category_ok(const char *s) {
-    return vault_text_valid(s, VAULT_CATEGORY_BYTES, 1) && strcmp(s, "-");
-}
+
 /** Count before borrowing the destination cell. File lookups can evict previous cells. */
 static unsigned active_by_subject(Vault *v, const char *subject) {
     unsigned count = 0;
@@ -413,6 +411,7 @@ static int apply_upload_event(Vault *v, FileState *file, const VaultEvent *event
     return 1;
 }
 
+/** Apply a validated file event after checking the current entry state. */
 static int apply_entry_change(FileState *file, VaultEvent *event) {
     VaultEntry *entry = &file->entry;
     const char *value = event->after;
@@ -432,21 +431,18 @@ static int apply_entry_change(FileState *file, VaultEvent *event) {
         }
         file->hidden = 0;
         return 1;
-    case 'O':
+    case VAULT_EDIT_OWNER:
         strcpy(event->before, entry->publisher);
         strcpy(entry->publisher, value);
         return 1;
-    case 'N':
+    case VAULT_EDIT_NAME:
         strcpy(event->before, entry->name);
         strcpy(entry->name, value);
         return 1;
-    case 'T':
-        if (strcmp(value, "0") && strcmp(value, "1")) {
-            return 0;
-        }
+    case VAULT_EDIT_ASCII:
         entry->ascii = *value == '1';
         return 1;
-    case 'E':
+    case VAULT_EDIT_DESCRIPTION:
         if (!strcmp(entry->description, value)) {
             return 0;
         }
@@ -473,28 +469,10 @@ static int apply_entry_change(FileState *file, VaultEvent *event) {
 
 static int apply_file_event(Vault *v, const unsigned char row[VAULT_RECORD_BYTES],
                             VaultEvent *event) {
-    uint32_t limit = VAULT_CATEGORY_BYTES;
-    switch (event->action) {
-    case 'E':
-        limit = 240;
-        break;
-    case 'O':
-        limit = 79;
-        break;
-    case 'N':
-        limit = 100;
-        break;
-    }
-    if (!vault_record_read_event(row, event, limit) || !event->file || event->file > v->last) {
+    if (!vault_record_read_file_event(row, event, v->last)) {
         return 0;
     }
     const char *value = event->after;
-    if (!(event->action == 'E'   ? vault_text_valid(value, 240, 1)
-          : event->action == 'O' ? vault_text_valid(value, 79, 0)
-          : event->action == 'N' ? vault_file_name_valid(value)
-                                 : category_ok(value))) {
-        return 0;
-    }
     FileState *file = vault_file(v, event->file);
     if (event->action == 'Q') {
         if ((!file->entry.id && !file->upload.id) || !*value ||
@@ -532,10 +510,8 @@ static int apply_record(Vault *v, const unsigned char row[VAULT_RECORD_BYTES]) {
         uint32_t id = vault_record_id(row);
         ok = id && id <= v->board_count && vault_record_read_event(row, &event, 240) &&
              apply_board_event(v, &event);
-    } else if (strchr("CHPXESFOTNQ", tag)) {
-        ok = apply_file_event(v, row, &event);
     } else {
-        return 0;
+        ok = apply_file_event(v, row, &event);
     }
     if (!ok || v->event_count + 1 + v->active_uploads > VAULT_ID_MAX) {
         return 0;
@@ -941,7 +917,7 @@ static VaultResult file_page(Vault *v, const Principal *p, uint32_t cursor,
     }
     if (filter->kind == VAULT_FILTER_SEARCH &&
         (!filter->query || !vault_text_valid(filter->query, 80, 1) ||
-         (filter->category && !category_ok(filter->category)))) {
+         (filter->category && !vault_category_valid(filter->category)))) {
         return VAULT_INVALID;
     }
     int fd;
@@ -1129,7 +1105,7 @@ VaultResult vault_audit(Vault *v, const Principal *p, uint32_t cursor, VaultEven
 static VaultResult change(Vault *v, const Principal *p, uint32_t id, const char *category) {
     if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_READ))
         return VAULT_DENIED;
-    if (!id || id > VAULT_ID_MAX || (category && !category_ok(category)))
+    if (!id || id > VAULT_ID_MAX || (category && !vault_category_valid(category)))
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);
@@ -1828,36 +1804,11 @@ VaultResult vault_upload_finish(Vault *v, const Principal *p, uint32_t id, Vault
     return r;
 }
 
-/* Values are the existing single-byte journal actions. */
-typedef enum {
-    VAULT_EDIT_DESCRIPTION = 'E',
-    VAULT_EDIT_NAME = 'N',
-    VAULT_EDIT_OWNER = 'O',
-    VAULT_EDIT_ASCII = 'T'
-} FileProperty;
-
-static int property_value_valid(FileProperty kind, const char *value) {
-    if (!value) {
-        return 0;
-    }
-    switch (kind) {
-    case VAULT_EDIT_DESCRIPTION:
-        return vault_text_valid(value, 240, 1);
-    case VAULT_EDIT_NAME:
-        return vault_file_name_valid(value);
-    case VAULT_EDIT_OWNER:
-        return vault_text_valid(value, 79, 0);
-    case VAULT_EDIT_ASCII:
-        return !strcmp(value, "0") || !strcmp(value, "1");
-    }
-    return 0;
-}
-
 /* File ownership never authorizes a rename or ownership transfer. The
  * description checks both board permissions; the ASCII flag checks upload.
  */
 static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *entry,
-                             FileProperty kind) {
+                             VaultProperty kind) {
     if (board_manage(v, p, entry->category)) {
         return 1;
     }
@@ -1869,7 +1820,7 @@ static int can_edit_property(Vault *v, const Principal *p, const VaultEntry *ent
            board_allows(v, p, entry->category, 1);
 }
 
-static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, FileProperty kind,
+static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, VaultProperty kind,
                                  const char *value) {
     if (kind == VAULT_EDIT_DESCRIPTION) {
         if (!allowed(p, CAP_VAULT_MANAGE) && !allowed(p, CAP_VAULT_UPLOAD | CAP_VAULT_READ)) {
@@ -1878,7 +1829,7 @@ static VaultResult file_property(Vault *v, const Principal *p, uint32_t id, File
     } else if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
     }
-    if (!id || id > VAULT_ID_MAX || !property_value_valid(kind, value)) {
+    if (!id || id > VAULT_ID_MAX || !vault_property_valid(kind, value)) {
         return VAULT_INVALID;
     }
     int fd;
@@ -2270,7 +2221,7 @@ done_copy:
 }
 
 VaultResult vault_upload_protocol(Vault *v, const Principal *p, uint32_t id, const char *protocol) {
-    if (!*protocol || strlen(protocol) > 11 || !category_ok(protocol))
+    if (!*protocol || strlen(protocol) > 11 || !vault_category_valid(protocol))
         return VAULT_INVALID;
     int fd;
     VaultResult r = begin(v, &fd);

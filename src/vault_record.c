@@ -56,7 +56,8 @@ void vault_record_entry(unsigned char row[VAULT_RECORD_BYTES], const VaultEntry 
 int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEntry *e) {
     unsigned char canonical[VAULT_RECORD_BYTES];
     uint32_t n = record_get32(row + 52), d = record_get32(row + 56), p = record_get32(row + 524);
-    if (n > 100 || d > 240 || p > 79 || !valid_checksum(row)) {
+    if (n > VAULT_NAME_BYTES || d > VAULT_DESCRIPTION_BYTES || p > VAULT_PUBLISHER_BYTES ||
+        !valid_checksum(row)) {
         return 0;
     }
     memset(e, 0, sizeof(*e));
@@ -113,6 +114,44 @@ int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEv
     }
     vault_record_event(canonical, event);
     return !memcmp(canonical, row, PAYLOAD_BYTES);
+}
+
+int vault_record_read_file_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                 uint32_t last) {
+    uint32_t limit = VAULT_CATEGORY_BYTES;
+    int property = 1;
+    switch (event->action) {
+    case VAULT_EDIT_DESCRIPTION:
+        limit = VAULT_DESCRIPTION_BYTES;
+        break;
+    case VAULT_EDIT_OWNER:
+        limit = VAULT_PUBLISHER_BYTES;
+        break;
+    case VAULT_EDIT_NAME:
+        limit = VAULT_NAME_BYTES;
+        break;
+    case VAULT_EDIT_ASCII:
+        /* The legacy envelope uses the category limit even for a single flag. */
+        break;
+    case 'C':
+    case 'H':
+    case 'P':
+    case 'X':
+    case 'S':
+    case 'F':
+    case 'Q':
+        property = 0;
+        break;
+    default:
+        return 0;
+    }
+    if (!vault_record_read_event(row, event, limit) || !event->file || event->file > last) {
+        return 0;
+    }
+    if (property) {
+        return vault_property_valid((VaultProperty)event->action, event->after);
+    }
+    return vault_category_valid(event->after);
 }
 
 int vault_layout_format(char text[VAULT_LAYOUT_SIZE], const VaultBoardLayout *layout) {

@@ -40,6 +40,23 @@ typedef struct {
 /** Check a NUL-terminated vault field for valid UTF-8, byte length and controls. */
 int vault_text_valid(const char *text, size_t maximum, int allow_empty);
 
+/** Byte limits on stored text, excluding the terminator. */
+enum { VAULT_NAME_BYTES = 100, VAULT_DESCRIPTION_BYTES = 240, VAULT_PUBLISHER_BYTES = 79 };
+
+/* Values are the existing single-byte journal actions. */
+typedef enum {
+    VAULT_EDIT_DESCRIPTION = 'E',
+    VAULT_EDIT_NAME = 'N',
+    VAULT_EDIT_OWNER = 'O',
+    VAULT_EDIT_ASCII = 'T'
+} VaultProperty;
+
+/** Check a borrowed property value for both live edits and replay. NULL is invalid. */
+int vault_property_valid(VaultProperty kind, const char *value);
+
+/** Accept legacy category text, including the empty root but excluding the "-" sentinel. */
+int vault_category_valid(const char *value);
+
 /** Check a single vault filename, excluding directory components. */
 int vault_file_name_valid(const char *name);
 

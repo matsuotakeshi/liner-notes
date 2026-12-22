@@ -53,15 +53,37 @@ int vault_text_valid(const char *text, size_t maximum, int allow_empty) {
 }
 
 int vault_file_name_valid(const char *name) {
-    return vault_text_valid(name, 100, 0) && strcmp(name, ".") && strcmp(name, "..") &&
+    return vault_text_valid(name, VAULT_NAME_BYTES, 0) && strcmp(name, ".") && strcmp(name, "..") &&
            !strpbrk(name, "/\\:");
+}
+
+int vault_property_valid(VaultProperty kind, const char *value) {
+    if (!value) {
+        return 0;
+    }
+    switch (kind) {
+    case VAULT_EDIT_DESCRIPTION:
+        return vault_text_valid(value, VAULT_DESCRIPTION_BYTES, 1);
+    case VAULT_EDIT_NAME:
+        return vault_file_name_valid(value);
+    case VAULT_EDIT_OWNER:
+        return vault_text_valid(value, VAULT_PUBLISHER_BYTES, 0);
+    case VAULT_EDIT_ASCII:
+        return !strcmp(value, "0") || !strcmp(value, "1");
+    }
+    return 0;
+}
+
+int vault_category_valid(const char *value) {
+    return vault_text_valid(value, VAULT_CATEGORY_BYTES, 1) && strcmp(value, "-");
 }
 
 /* New entries do not have a file ID yet. Journal replay checks the stored
  * ID and size separately before accepting these same text fields. */
 int vault_entry_text_valid(const char *name, const char *description, const char *publisher) {
-    return vault_file_name_valid(name) && vault_text_valid(description, 240, 1) &&
-           vault_text_valid(publisher, 79, 0);
+    return vault_file_name_valid(name) &&
+           vault_property_valid(VAULT_EDIT_DESCRIPTION, description) &&
+           vault_property_valid(VAULT_EDIT_OWNER, publisher);
 }
 
 int vault_board_path_valid(const char *name) {

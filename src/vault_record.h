@@ -34,6 +34,16 @@ int vault_record_read_entry(const unsigned char row[VAULT_RECORD_BYTES], VaultEn
 int vault_record_read_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
                             uint32_t limit);
 
+/**
+ * @brief Decode a file event, rejecting unknown tags before any entry lookup.
+ * @param row Complete LNVLT001 record.
+ * @param event Zeroed except for action and sequence. Ignore output on failure.
+ * @param last Highest file ID in the current index.
+ * @return One for valid fields and ID. The caller checks file state and transitions.
+ */
+int vault_record_read_file_event(const unsigned char row[VAULT_RECORD_BYTES], VaultEvent *event,
+                                 uint32_t last);
+
 /** Board layout carried by a v event. No principal or repository state. */
 typedef struct {
     unsigned menu;
