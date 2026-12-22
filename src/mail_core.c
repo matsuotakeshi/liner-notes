@@ -195,24 +195,43 @@ static MailOutcome validate_write(const MailActor *actor, const MailWrite *input
     return MAIL_CORE_OK;
 }
 
-MailOutcome mail_core_draft_save(const MailActor *actor, const MailWrite *input,
-                                 uint32_t *revision) {
-    if (!revision) {
+typedef enum { SAVE_DRAFT, SEND_MESSAGE } WriteMode;
+
+/** Only delivery requires an eligible recipient. Keep the store's output private
+ * until the write succeeds, then reclaim unused attachments before publishing it. */
+static MailOutcome write_message(const MailActor *actor, const MailWrite *input, WriteMode mode,
+                                 uint32_t *out) {
+    if (!out) {
         return MAIL_CORE_UNAVAILABLE;
     }
-    *revision = 0;
+    *out = 0;
     MailOutcome result = validate_write(actor, input);
     if (result != MAIL_CORE_OK) {
         return result;
     }
     uint32_t saved = 0;
-    if (!mailbox_save_draft(actor->user, input->to, input->parent, input->title, input->body,
-                            &input->attachments, input->revision, &saved)) {
+    int ok;
+    if (mode == SEND_MESSAGE) {
+        if (!eligible_recipient(input->to)) {
+            return MAIL_CORE_UNAVAILABLE;
+        }
+        ok = mailbox_send(actor->user, input->to, input->parent, input->title, input->body,
+                          &input->attachments, input->revision, &saved);
+    } else {
+        ok = mailbox_save_draft(actor->user, input->to, input->parent, input->title, input->body,
+                                &input->attachments, input->revision, &saved);
+    }
+    if (!ok) {
         return store_failure();
     }
     mail_files_cleanup();
-    *revision = saved;
+    *out = saved;
     return MAIL_CORE_OK;
+}
+
+MailOutcome mail_core_draft_save(const MailActor *actor, const MailWrite *input,
+                                 uint32_t *revision) {
+    return write_message(actor, input, SAVE_DRAFT, revision);
 }
 
 MailOutcome mail_core_draft_delete(const MailActor *actor, uint32_t revision) {
@@ -228,25 +247,7 @@ MailOutcome mail_core_draft_delete(const MailActor *actor, uint32_t revision) {
 }
 
 MailOutcome mail_core_send(const MailActor *actor, const MailWrite *input, uint32_t *id) {
-    if (!id) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    *id = 0;
-    MailOutcome result = validate_write(actor, input);
-    if (result != MAIL_CORE_OK) {
-        return result;
-    }
-    if (!eligible_recipient(input->to)) {
-        return MAIL_CORE_UNAVAILABLE;
-    }
-    uint32_t saved = 0;
-    if (!mailbox_send(actor->user, input->to, input->parent, input->title, input->body,
-                      &input->attachments, input->revision, &saved)) {
-        return store_failure();
-    }
-    mail_files_cleanup();
-    *id = saved;
-    return MAIL_CORE_OK;
+    return write_message(actor, input, SEND_MESSAGE, id);
 }
 
 /** The serialized worker checks visibility and removal policy in the same request.
