@@ -8,6 +8,7 @@
 #include "editor_view.h"
 #include "vault_commands.h"
 #include "chat.h"
+#include "session_transfer_keys.h"
 #include <openssl/crypto.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -846,29 +847,30 @@ static void chat_line(Session *s, char *line) {
 }
 
 static void file_transfer(Session *s, VsCommand c) {
-    static const char *const names[] = {"xmodem", "ymodem", "ymodem-g", "zmodem", "mlink"};
-    const char *codes = "XYGZM", *found = strchr(codes, c.key[0]);
-    if (!*c.key || !found || c.key[2] || (c.key[1] != 'U' && c.key[1] != 'D')) {
+    unsigned protocol;
+    if (!session_transfer_key(TRANSFER_KEYS_VS, c.key[0], &protocol) || c.key[2] ||
+        (c.key[1] != 'U' && c.key[1] != 'D')) {
         bad(s);
         return;
     }
-    if (c.key[1] == 'D' && !*c.argument && vs(s)->vault_id) {
-        char id[16];
+    int download = c.key[1] == 'D';
+    int selected = download && !*c.argument && vs(s)->vault_id;
+    char id[16];
+    char *argument = c.argument;
+    if (selected) {
         snprintf(id, sizeof(id), "%u", vs(s)->vault_id);
-        mmm_ui_transfer_protocol(s, names[found - codes]);
-        mmm_ui_filer_command(s, "get", id);
-        return;
-    }
-    if (c.key[1] == 'D') {
-        uint32_t id;
-        if (!mmm_number(c.argument, &id)) {
+        argument = id;
+    } else if (download) {
+        uint32_t number;
+        if (!mmm_number(argument, &number)) {
             bad(s);
             return;
         }
     }
-    mmm_ui_transfer_protocol(s, names[found - codes]);
-    if (!mmm_ui_filer_command(s, c.key[1] == 'U' ? "put" : "get", c.argument))
+    mmm_ui_select_protocol(s, protocol);
+    if (!mmm_ui_filer_command(s, download ? "get" : "put", argument) && !selected) {
         bad(s);
+    }
 }
 
 static void files(Session *s, VsCommand c) {

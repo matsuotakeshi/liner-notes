@@ -2,6 +2,7 @@
 #include "session_display.h"
 #include "mmm_input.h"
 #include "vault_commands.h"
+#include "session_transfer_keys.h"
 #include <stdio.h>
 
 void wwiv_pds_menu(Session *s) {
@@ -85,23 +86,21 @@ static void protocol_menu(Session *s, int upload) {
 
 static void protocol_answer(Session *s, WwivCommand c) {
     WwivUi *u = wwiv_state(s);
-    const char *protocol = wwiv_key(c, "X")   ? "xmodem"
-                           : wwiv_key(c, "Y") ? "ymodem"
-                           : wwiv_key(c, "Z") ? "zmodem"
-                           : wwiv_key(c, "G") ? "ymodem-g"
-                                              : NULL;
-    if (wwiv_key(c, "Q"))
+    if (wwiv_key(c, "Q")) {
         return;
-    if (!protocol || (*c.argument && (!u->file_upload || !wwiv_key(c, "X")))) {
+    }
+    unsigned protocol;
+    if (!*c.key || c.key[1] || !session_transfer_key(TRANSFER_KEYS_WWIV, c.key[0], &protocol) ||
+        (*c.argument && (!u->file_upload || protocol != PROTOCOL_XMODEM))) {
         mmm_bad_service_command(s);
         return;
     }
-    mmm_ui_transfer_protocol(s, protocol);
+    mmm_ui_select_protocol(s, protocol);
     if (!u->file_upload)
         mmm_ui_transfer(s, VAULT_DOWNLOAD, u->target_id, "");
     else {
         char upload[241];
-        if (wwiv_key(c, "X")) {
+        if (protocol == PROTOCOL_XMODEM) {
             const char *split = strchr(c.argument, '|');
             uint32_t bytes;
             if (!split || split == c.argument || !mmm_number(split + 1, &bytes) ||

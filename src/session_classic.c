@@ -7,6 +7,7 @@
 #include "menu.h"
 #include "session_display.h"
 #include "date_filter.h"
+#include "session_transfer_keys.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -190,15 +191,12 @@ static void classic_file_action(Session *s, const char *line) {
     } else if (!strcmp(line, "T")) {
         snprintf(text, sizeof(text), "FILETYPE %u", rtbbs(s)->files.file_selected);
     } else {
-        const char *keys = "SCXYGZM";
-        const char *key = strchr(keys, *line);
-        if (!*line || line[1] || !key) {
+        if (!*line || line[1] ||
+            !session_transfer_key(TRANSFER_KEYS_CLASSIC, *line, &s->connection.transfer_protocol)) {
             rtbbs(s)->presentation.classic_input = CI_FILE_ACTION;
             session_impl_prompt(s);
             return;
         }
-        const unsigned modes[] = {6, 1, 7, 2, 3, 0, 4};
-        s->connection.transfer_protocol = modes[key - keys];
         snprintf(text, sizeof(text), "DOWNLOAD %u", rtbbs(s)->files.file_selected);
     }
     classic_run(s, text);

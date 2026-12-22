@@ -91,19 +91,24 @@ void mmm_mail_list(Session *s, MailListMode mode, uint32_t cursor) {
     }
 }
 
-int mmm_ui_transfer_protocol(Session *s, const char *name) {
-    unsigned *selected = &s->connection.transfer_protocol;
-    if (*name && !transfer_protocol_parse(name, TRANSFER_LOWER, selected)) {
-        return 0;
-    }
+int mmm_ui_select_protocol(Session *s, unsigned protocol) {
     const DisplayTransferView selection = {.protocol =
-                                               transfer_protocol_name(*selected, TRANSFER_LOWER)};
+                                               transfer_protocol_name(protocol, TRANSFER_LOWER)};
     if (!selection.protocol) {
         return 0;
     }
+    s->connection.transfer_protocol = protocol;
     session_display_menu_or_notice(s, DISPLAY_MMM_PROTOCOL_SELECTED,
                                    &(DisplayMenuView){.transfer = &selection});
     return 1;
+}
+
+int mmm_ui_transfer_protocol(Session *s, const char *name) {
+    unsigned selected = s->connection.transfer_protocol;
+    if (*name && !transfer_protocol_parse(name, TRANSFER_LOWER, &selected)) {
+        return 0;
+    }
+    return mmm_ui_select_protocol(s, selected);
 }
 
 void mmm_ui_transfer(Session *s, TransferMode mode, uint32_t id, const char *text) {

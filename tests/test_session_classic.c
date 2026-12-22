@@ -1,5 +1,6 @@
 /* Classic RTBBS dialogues run before the general menu and command handlers. */
 #include "session_internal.h"
+#include "session_transfer_keys.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,27 @@ static ClassicTrace enter(Session *s, const char *line, int expected) {
     assert(handled == expected && !s->core.pending);
     s->connection.io.context = NULL;
     return trace;
+}
+
+static void shortcut_sets(void) {
+    static const struct {
+        TransferKeySet keys;
+        const char *letters;
+        unsigned protocols[7];
+    } cases[] = {
+        {TRANSFER_KEYS_CLASSIC, "SCXYGZM", {6, 1, 7, 2, 3, 0, 4}},
+        {TRANSFER_KEYS_VS, "XYGZM", {1, 2, 3, 0, 4}},
+        {TRANSFER_KEYS_WWIV, "XYZG", {1, 2, 0, 3}},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
+        for (unsigned byte = 0; byte < 256; byte++) {
+            unsigned selected = 99;
+            const char *match = byte ? strchr(cases[i].letters, (int)byte) : NULL;
+            int valid = session_transfer_key(cases[i].keys, (char)byte, &selected);
+            assert(valid == (match != NULL));
+            assert(selected == (match ? cases[i].protocols[match - cases[i].letters] : 99));
+        }
+    }
 }
 
 static void download_keys(Session *s) {
@@ -173,6 +195,7 @@ void session_classic_test(void) {
     reading(s);
     state->mail_state.mail_mode = 0;
     state->mail_state.mail.reading = 0;
+    shortcut_sets();
     download_keys(s);
     free(state);
     free(s);
