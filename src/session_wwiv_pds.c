@@ -177,8 +177,9 @@ static void batch_command(Session *s, WwivCommand c) {
 
 void wwiv_transfer_finished(Session *s, int ok) {
     WwivUi *u = wwiv_state(s);
-    if (u->disconnect_after && batch_download_complete(&u->common.files, ok))
+    if (u->disconnect_after && batch_download_complete(&u->common.files, ok)) {
         session_core_close(&s->core);
+    }
     u->disconnect_after = 0;
 }
 
