@@ -132,6 +132,7 @@ static const char *expected_scope;
 static const char *expected_pattern;
 static VaultSearchField expected_field;
 static int expect_news;
+static int full_page;
 VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
                               VaultQueryFiles *out) {
     check(v, p);
@@ -145,10 +146,27 @@ VaultResult vault_query_files(Vault *v, const Principal *p, const VaultQuery *q,
     *out = (VaultQueryFiles){.count = 1,
                              .next = 9,
                              .rows = {{.id = 5, .name = "a.zip", .size = 42, .description = "A"}}};
+    if (full_page) {
+        out->count = 8;
+        out->next = UINT32_MAX;
+        for (size_t i = 0; i < out->count; i++) {
+            VaultEntry *row = &out->rows[i];
+            row->id = 15 + (uint32_t)i;
+            row->size = 200 + (uint32_t)i;
+            row->ascii = i % 2;
+            snprintf(row->name, sizeof(row->name), "file%u", row->id);
+            snprintf(row->description, sizeof(row->description), "item%u", row->id);
+        }
+    }
     return outcome;
 }
 uint64_t downloads_count(uint32_t id) {
-    assert(id == 5 && outcome == VAULT_OK);
+    assert(outcome == VAULT_OK);
+    if (full_page) {
+        assert(id >= 15 && id <= 22);
+        return UINT64_MAX - id;
+    }
+    assert(id == 5);
     return UINT64_C(4294967297);
 }
 VaultResult vault_query_match(Vault *v, const Principal *p, const char *pattern, const char *scope,
@@ -163,6 +181,13 @@ VaultResult vault_query_children(Vault *v, const Principal *p, const char *path,
     check(v, p);
     assert(!*path && id == 7);
     *out = (VaultQueryChildren){.count = 1, .next = 12, .rows = {{"games", "Games"}}};
+    if (full_page) {
+        out->count = 15;
+        for (unsigned i = 0; i < out->count; i++) {
+            snprintf(out->rows[i].name, sizeof(out->rows[i].name), "path%u", i);
+            snprintf(out->rows[i].display, sizeof(out->rows[i].display), "Board%u", i);
+        }
+    }
     return outcome;
 }
 VaultResult vault_query_detail(Vault *v, const Principal *p, uint32_t id, VaultQueryDetail *out) {
@@ -495,6 +520,64 @@ static void queries(void) {
     assert(!strcmp(reply.text, "FILEAUDIT\r\nVEVENT 0 0 unknown E\tp\t-\t-\r\nEND NEXT 0\r\n"));
     puts("PASS: listing scopes, fields, date windows, counts, batch, child paths and audit output");
 }
+static void listing_boundaries(void) {
+    expected_scope = NULL;
+    expected_pattern = "";
+    expected_field = VAULT_SEARCH_ALL;
+    expect_news = 0;
+    full_page = 1;
+    for (int structured = 0; structured <= 1; structured++) {
+        command(VAULT_CMD_LIST, "", structured);
+        assert(!reply.feedback.failed && reply.feedback.page_found);
+        assert(reply.feedback.page_next == UINT32_MAX);
+        assert(reply.page.kind == (structured ? OPERATION_PAGE_FILES : OPERATION_PAGE_NONE));
+        const char *line = reply.text;
+        assert(!strncmp(line, "FILES\r\n", 7));
+        line += 7;
+        for (unsigned i = 0; i < 8; i++) {
+            char pair[128];
+            unsigned id = 15 + i;
+            uint64_t downloads = UINT64_MAX - id;
+            int n = snprintf(
+                pair, sizeof(pair), "FILEITEM %u %u file%u\r\nFILEDETAIL %u %s %llu item%u\r\n", id,
+                200 + i, id, id, i % 2 ? "ASCII" : "BINARY", (unsigned long long)downloads, id);
+            assert(n > 0 && (size_t)n < sizeof(pair) && !strncmp(line, pair, (size_t)n));
+            line += n;
+            if (structured) {
+                assert(reply.page.data.files.downloads[i] == downloads);
+            }
+        }
+        assert(!strcmp(line, "END NEXT 4294967295\r\n"));
+
+        command(VAULT_CMD_CHILDREN, "-", structured);
+        assert(reply.feedback.file_children && !reply.feedback.page_found);
+        assert(reply.feedback.child_count == 15 && reply.feedback.child_next == 12);
+        assert(!strcmp(reply.feedback.children[14], "path14"));
+        assert(strstr(reply.text, "CHILD 15 path14|Board14\r\nEND CHILDREN NEXT 12\r\n"));
+        assert(reply.page.kind ==
+               (structured ? OPERATION_PAGE_FILE_CHILDREN : OPERATION_PAGE_NONE));
+        if (structured) {
+            assert(!strcmp(reply.page.vault.argument, "-"));
+            assert(reply.page.data.file_children.count == 15);
+        }
+
+        command(VAULT_CMD_MATCH, "-|*.zip", structured);
+        assert(!strcmp(reply.text, "BATCHMATCH 5 8\r\n"));
+        assert(reply.feedback.batch_match && !reply.feedback.page_found);
+    }
+    full_page = 0;
+    outcome = VAULT_DENIED;
+    const int commands[] = {VAULT_CMD_LIST,  VAULT_CMD_BOARDS,   VAULT_CMD_CATEGORIES,
+                            VAULT_CMD_AUDIT, VAULT_CMD_CHILDREN, VAULT_CMD_MATCH};
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        const char *arg = commands[i] == VAULT_CMD_MATCH ? "-|*.zip" : "-";
+        command(commands[i], arg, 1);
+        failed("ERR vault denied\r\n");
+        assert(!reply.feedback.file_children && !reply.feedback.batch_match);
+    }
+    outcome = VAULT_OK;
+    puts("PASS: complete pages, child cursors, batch framing and denied queries");
+}
 static void text_and_reports(void) {
     command(VAULT_CMD_TEXT, "0", 1);
     assert(reads == 2 && reply.page.kind == OPERATION_PAGE_FILE_TEXT);
@@ -586,6 +669,7 @@ int main(void) {
     changes();
     board_changes();
     queries();
+    listing_boundaries();
     text_and_reports();
     transfer_tests();
     vault_bridge_close();
