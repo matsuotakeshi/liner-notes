@@ -650,6 +650,45 @@ static void limit_events(const char *dir, unsigned limit) {
     assert(file && fprintf(file, "max_events=%u\n", limit) > 0 && !fclose(file));
 }
 
+/* Insufficient journal space wins over a bad payload in the directory. */
+static void allocation_order(const char *root, const char *source, const Principal *manager) {
+    char dir[3600], path[4096];
+    snprintf(dir, sizeof(dir), "%s/allocation-order", root);
+    assert(vault_init(dir) == VAULT_OK);
+    Vault *v = NULL;
+    VaultEntry entry;
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, manager, source, "a", "", &entry) == VAULT_OK && entry.id == 1);
+    vault_close(v);
+
+    snprintf(path, sizeof(path), "%s/00000000.bin", dir);
+    FILE *bad = fopen(path, "wb");
+    assert(bad && !fclose(bad));
+    Principal uploader = *manager;
+    uploader.capabilities |= CAP_VAULT_UPLOAD;
+    unsigned char hash[32] = {0};
+    for (unsigned spare = 0; spare <= 3; spare++) {
+        limit_events(dir, 1 + spare);
+        assert(vault_open(dir, &v) == VAULT_OK);
+        uint32_t id = 99;
+        entry.id = 99;
+        assert(vault_import(v, manager, source, "b", "", &entry) ==
+               (spare < 1 ? VAULT_LIMIT : VAULT_STORAGE));
+        assert(entry.id == 99);
+        assert(vault_upload_start(v, &uploader, 1, hash, "c", "", &id) ==
+               (spare < 2 ? VAULT_LIMIT : VAULT_STORAGE));
+        assert(!id);
+        assert(vault_copy(v, manager, 1, "", &entry) ==
+               (spare < 3 ? VAULT_LIMIT : VAULT_STORAGE));
+        assert(entry.id == 99);
+        vault_close(v);
+    }
+    assert(!remove(path));
+    assert(vault_open(dir, &v) == VAULT_OK);
+    assert(vault_import(v, manager, source, "b", "", &entry) == VAULT_OK && entry.id == 2);
+    vault_close(v);
+}
+
 static void reserved_events(const char *root, const char *source, const Principal *manager) {
     char dir[3600];
     snprintf(dir, sizeof(dir), "%s/reserved", root);
@@ -924,6 +963,7 @@ int main(int argc, char **argv) {
     partial_operations(argv[1], v, &foreign, &reader);
     payload_publication(argv[1], argv[2], &foreign);
     quota_settings(argv[1], argv[2], &foreign);
+    allocation_order(argv[1], argv[2], &foreign);
     reserved_events(argv[1], argv[2], &foreign);
     guide_budget(argv[1], &foreign);
     puts("PASS: journal space for upload cancellation, copy metadata and guide fragments");
