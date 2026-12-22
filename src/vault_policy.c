@@ -71,7 +71,8 @@ int vault_usage_reservation(VaultUsage *usage, uint32_t reserved, uint64_t bin, 
     return add_bytes(usage, reserved - bin - part);
 }
 
-int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t size, uint32_t *id) {
+int vault_quota_next(const VaultQuota *quota, const VaultUsage *usage, uint32_t size,
+                     uint32_t *id) {
     if (usage->highest >= quota->files || usage->bytes > quota->bytes ||
         size > quota->bytes - usage->bytes) {
         return 0;
