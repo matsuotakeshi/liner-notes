@@ -206,6 +206,29 @@ static void idle_limits(void) {
     connection_input(&c, 555);
     assert(other.last_input == 8);
 }
+
+/* A request may begin or finish between the two idle checks in one poll pass.
+ * A newly pending request suppresses expiry without resetting the clock yet. */
+static void idle_transitions(void) {
+    ConnectionPolicy policy = {.idle_seconds = 10};
+    for (unsigned mask = 0; mask < 8; mask++) {
+        ConnectionState busy = {.pending = mask & 1, .binary = mask & 2, .zmodem = mask & 4};
+        ConnectionState quiet = {.door = 1, .secret = 1};
+        ConnectionClock clock = {.last_input = 1000, .idle_warned = 1};
+        ConnectionDecision expected = mask ? CONNECTION_NONE : CONNECTION_CLOSE;
+        connection_busy_activity(&clock, &quiet, 11000);
+        assert(clock.last_input == 1000 && clock.idle_warned);
+        assert(connection_idle_check(&policy, &clock, &busy, 11000) == expected);
+        assert(clock.last_input == 1000 && clock.idle_warned);
+
+        clock = (ConnectionClock){.last_input = 1000, .idle_warned = 1};
+        connection_busy_activity(&clock, &busy, 11000);
+        assert(clock.last_input == (mask ? 11000 : 1000));
+        assert(clock.idle_warned == !mask);
+        assert(connection_idle_check(&policy, &clock, &quiet, 11000) == expected);
+    }
+}
+
 /* A transfer can finish in the middle of a runtime pass. Busy activity delays
  * idle expiry, but never extends the member's total session allowance. */
 static void transfer_drain(void) {
@@ -396,6 +419,7 @@ int main(void) {
     time_limits();
     session_deadline();
     idle_limits();
+    idle_transitions();
     transfer_drain();
     transfer_to_menu();
     shutdowns();
