@@ -213,39 +213,64 @@ static ArticleOutcome saved_scan_boards(const ArticleActor *actor, const uint32_
     return ARTICLE_OK;
 }
 
+typedef struct {
+    char labels[CATALOG_MAX + 1][MMM_LABEL_MAX + 1];
+    unsigned char used[CATALOG_MAX + 1];
+} ScanExpansion;
+
+/** Numeric targets and the universal pattern need no label lookup to select boards. */
+static ArticleOutcome load_rule_labels(const MmmScanTargets *rules, ScanExpansion *state) {
+    for (unsigned i = 0; i < rules->count; i++) {
+        const MmmBoardTarget *rule = &rules->targets[i];
+        if (rule->board || !strcmp(rule->label, "*")) {
+            continue;
+        }
+        for (uint32_t id = 1; id <= CATALOG_MAX; id++) {
+            if (catalog_exists(id) && !mmm_notes_label_get(id, state->labels[id])) {
+                return ARTICLE_SETTINGS_STORAGE;
+            }
+        }
+        break;
+    }
+    return ARTICLE_OK;
+}
+
+static ArticleOutcome apply_scan_rule(const ArticleActor *actor, const MmmBoardTarget *rule,
+                                      ScanExpansion *state, MmmScanList *out) {
+    uint32_t first = rule->board ? rule->board : 1;
+    uint32_t last = rule->board ? rule->board : CATALOG_MAX;
+    for (uint32_t id = first; id <= last; id++) {
+        if (state->used[id] || (!rule->board && !match_pattern(rule->label, state->labels[id]))) {
+            continue;
+        }
+        state->used[id] = 1;
+        if (rule->exclude) {
+            continue;
+        }
+        ArticleOutcome result = append_scan_board(actor, id, SCAN_RULE, rule->mode, out);
+        if (result != ARTICLE_OK) {
+            return result;
+        }
+    }
+    return ARTICLE_OK;
+}
+
+/** Exclude first, then let the first matching inclusion set the order and mode. */
 static ArticleOutcome expand_rules(const ArticleActor *actor, const MmmScanTargets *rules,
                                    MmmScanList *out) {
-    char labels[CATALOG_MAX + 1][MMM_LABEL_MAX + 1] = {0};
-    unsigned char used[CATALOG_MAX + 1] = {0};
-    int labelled = 0;
-    for (unsigned i = 0; i < rules->count; i++)
-        if (!rules->targets[i].board && strcmp(rules->targets[i].label, "*"))
-            labelled = 1;
-    if (labelled)
-        for (uint32_t id = 1; id <= CATALOG_MAX; id++)
-            if (catalog_exists(id) && !mmm_notes_label_get(id, labels[id]))
-                return ARTICLE_SETTINGS_STORAGE;
-
-    out->custom = 1;
-    for (unsigned i = 0; i < rules->count; i++) {
-        const MmmBoardTarget *rule = &rules->targets[i];
-        if (!rule->exclude)
-            continue;
-        for (uint32_t id = rule->board ? rule->board : 1;
-             id <= (rule->board ? rule->board : CATALOG_MAX); id++)
-            if (rule->board || match_pattern(rule->label, labels[id]))
-                used[id] = 1;
+    ScanExpansion state = {0};
+    ArticleOutcome result = load_rule_labels(rules, &state);
+    if (result != ARTICLE_OK) {
+        return result;
     }
-    for (unsigned i = 0; i < rules->count; i++) {
-        const MmmBoardTarget *rule = &rules->targets[i];
-        if (rule->exclude)
-            continue;
-        for (uint32_t id = rule->board ? rule->board : 1;
-             id <= (rule->board ? rule->board : CATALOG_MAX); id++) {
-            if (used[id] || (!rule->board && !match_pattern(rule->label, labels[id])))
+    out->custom = 1;
+    for (int exclude = 1; exclude >= 0; exclude--) {
+        for (unsigned i = 0; i < rules->count; i++) {
+            const MmmBoardTarget *rule = &rules->targets[i];
+            if (!!rule->exclude != exclude) {
                 continue;
-            used[id] = 1;
-            ArticleOutcome result = append_scan_board(actor, id, SCAN_RULE, rule->mode, out);
+            }
+            result = apply_scan_rule(actor, rule, &state, out);
             if (result != ARTICLE_OK) {
                 return result;
             }
