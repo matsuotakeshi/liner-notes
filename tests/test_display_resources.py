@@ -3171,9 +3171,12 @@ def check_help_and_conference(root):
         client.cmd("Q", b"Direct> ")
         client.cmd("Q", b"VS> ")
 
-        client.cmd("UI mash", b"MAIN>> ")
+        # MASH can emit a prompt on entry and another after saving the preference.
+        client.cmd("UI mash", b"UI preference saved.")
+        client.until(b"MAIN>> ")
         for alias in ("v", "version"):
-            assert b"MASH build Liner notes " in client.cmd(alias, b"MAIN>> ")
+            reply = client.cmd(alias, b"MAIN>> ")
+            assert b"MASH build Liner notes " in reply, (alias, reply)
         assert b"Local online menu" in client.cmd("6", b"Local online> ")
         client.cmd("3", b"Rooms> ")
         client.cmd("q", b"MAIN>> ")
