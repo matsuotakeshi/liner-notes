@@ -819,31 +819,31 @@ VaultResult vault_board_get(Vault *v, const Principal *p, const char *name, Vaul
 }
 VaultResult vault_board_set(Vault *v, const Principal *p, const char *name, const char *read,
                             const char *upload) {
-    if (!allowed(p, CAP_VAULT_READ))
+    if (!allowed(p, CAP_VAULT_READ)) {
         return VAULT_DENIED;
+    }
     if (!vault_board_path_valid(name) || strlen(read) > 64 || strlen(upload) > 64) {
         return VAULT_INVALID;
     }
     int fd;
     VaultResult r = begin(v, &fd);
-    if (r != VAULT_OK)
+    if (r != VAULT_OK) {
         return r;
-    VaultEvent e = {0};
-    e.action = 'B';
-    e.at = timestamp();
-    strcpy(e.actor, p->subject);
-    vault_policy_format(e.after, name, read, upload);
+    }
+    /* Check the same serialized policy that replay will consume. An unchanged
+     * policy still requires management rights but no write authorization. */
+    uint64_t at = timestamp();
+    char text[241];
+    vault_policy_format(text, name, read, upload);
     VaultPolicy policy;
     int index;
     if (!board_manage(v, p, name)) {
         r = VAULT_DENIED;
-    } else if (!policy_target(v, e.after, &policy, &index)) {
+    } else if (!policy_target(v, text, &policy, &index)) {
         r = VAULT_INVALID;
     } else if (index < 0 || strcmp(v->boards[index].policy.read, read) ||
                strcmp(v->boards[index].policy.upload, upload)) {
-        unsigned char row[VAULT_RECORD_BYTES];
-        vault_record_event(row, &e);
-        r = write_record(v, fd, row);
+        r = write_event(v, fd, 'B', 0, p->subject, text, at);
     }
     CLOSE(fd);
     return r;
