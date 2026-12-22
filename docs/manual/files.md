@@ -44,7 +44,7 @@ NET-COCKとVSではファイルの詳細を表示すると、その番号が操�
 
 In NET-COCK and VS, viewing file details selects that file for further actions. Viewing the details alone does not add the file to a batch.
 
-一覧には属性、取得回数、説明を表示します。`FILE 番号` は詳細、番号だけなら操作画面です。TはASCII属性の本文表示、S/C/X/Y/G/Z/Mは転送方式、Bはバッチ追加、Eは説明編集、Kは削除、0は戻る操作です。
+一覧には属性、取得回数、説明を表示します。`FILE 番号` は詳細、番号だけなら操作画面です。詳細照会だけではファイルの転送は始まりません。TはASCII属性の本文表示、S/C/X/Y/G/Z/Mは転送方式、Bはバッチ追加、Eは説明編集、Kは削除、0は戻る操作です。
 
 `FILESEARCH 語句` は閲覧可能な全ボード、`FILESEARCH パス|語句` は指定ボードと子孫を検索します。保管庫メニューの `S 語句` は現在ボードと子孫が対象です。`FILESIN パス` は配下一覧、`FILENEWS パス|YYYY-MM-DD` は配下の新着です。閲覧権限は各ファイルに適用します。RTBBS風UIでは検索結果から `FILE 番号` で詳細を確認しても、`+` で元の検索結果の続きを表示できます。`FILETYPE 番号 [バイト位置]` の続きは `+` です。
 
