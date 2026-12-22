@@ -1392,7 +1392,9 @@ def check_themes_and_submenus(root):
         admin.cmd("UI mmm", b"UI preference saved.")
         admin.until(b"MAIN>> ")
         rejected = admin.cmd("LN MANAGE extra", b"MAIN>> ")
-        assert b"Local management" not in rejected and b"Local member administration" not in rejected
+        assert (
+            b"Local management" not in rejected and b"Local member administration" not in rejected
+        )
         admin_view = admin.cmd("LN MANAGE", b"MANAGE>> ")
         assert b"Local management" in admin_view and b"Local member administration" in admin_view, (
             admin_view
