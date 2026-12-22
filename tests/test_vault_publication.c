@@ -334,6 +334,36 @@ static void replay_change(Vault *v, uint32_t id, char action, const char *actor,
     }
 }
 
+/* A reservation occupies a journal row now and a second row at completion.
+ * Replay ignores the local write quota but must still leave room for the outcome. */
+static void reservation_budget(void) {
+    Vault *v = calloc(1, sizeof(*v));
+    assert(v);
+    v->quota.events = 4;
+    register_file(v, 1, "test:a", VAULT_RESERVATION);
+    assert(event_room(v, 2) && !event_room(v, 3) && !event_room(v, SIZE_MAX));
+    register_file(v, 2, "test:b", VAULT_RESERVATION);
+    assert(event_room(v, 0) && !event_room(v, 1));
+    v->quota.events = 3;
+    assert(!event_room(v, 0));
+    replay_change(v, 1, 'X', "test:a", "", "");
+    assert(v->event_count == 3 && v->active.count == 1 && !event_room(v, 0));
+
+    /* Call only the entry decoder near the format limit. No huge index is needed. */
+    unsigned char row[VAULT_RECORD_BYTES];
+    VaultEntry entry = {.id = 3, .name = "file.txt", .publisher = "test:b"};
+    vault_record_entry(row, &entry, VAULT_RESERVATION);
+    assert(vault_record_seal(row));
+    VaultEvent event = {0};
+    v->event_count = VAULT_ID_MAX - 2;
+    assert(!apply_entry_record(v, row, &event));
+    assert(v->last == 2 && v->active.count == 1 && !vault_file(v, 3)->upload.id);
+    v->event_count--;
+    assert(apply_entry_record(v, row, &event));
+    assert(v->last == 3 && v->active.count == 2 && event.action == 'R');
+    vault_close(v);
+}
+
 /* No lookup or writes are needed to check an outcome against the live slots. */
 static void check_slot_removal(void) {
     VaultActiveUploads active = {.ids = {2, 5, 7}, .count = 3};
@@ -407,6 +437,7 @@ int main(int argc, char **argv) {
     assert(n > 0 && (size_t)n < sizeof(source));
     FILE *file = fopen(source, "wb");
     assert(file && fputs("payload", file) >= 0 && !fclose(file));
+    reservation_budget();
     check_slot_removal();
     replay_uploads();
     replay_copy();
