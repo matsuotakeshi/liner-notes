@@ -137,6 +137,28 @@ static void idle_limits(void) {
 }
 /* A transfer can finish in the middle of a runtime pass. Busy activity delays
  * idle expiry, but never extends the member's total session allowance. */
+static void transfer_drain(void) {
+    ConnectionTransferDrain drain = {0};
+    connection_transfer_end(&drain, 1000);
+    assert(connection_transfer_step(&drain, 1499, 0) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 1500, 0) == TRANSFER_DRAIN_RESUME);
+    assert(!drain.finished);
+
+    connection_transfer_end(&drain, 2000);
+    assert(connection_transfer_step(&drain, 2500, 1) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 2999, 0) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 3000, 0) == TRANSFER_DRAIN_RESUME);
+
+    connection_transfer_end(&drain, 4000);
+    assert(connection_transfer_step(&drain, 6000, 1) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 6001, 0) == TRANSFER_DRAIN_DROP);
+
+    connection_transfer_end(&drain, 7000);
+    assert(connection_transfer_step(&drain, 8501, 1) == TRANSFER_DRAIN_WAIT);
+    assert(connection_transfer_step(&drain, 9001, 0) == TRANSFER_DRAIN_RESUME);
+    assert(!drain.finished);
+}
+
 static void transfer_to_menu(void) {
     ConnectionPolicy p = {.idle_seconds = 10, .level_seconds = {0, 20}, .grace_seconds = 1};
     for (unsigned mode = 0; mode < 3; mode++) {
@@ -264,6 +286,7 @@ int main(void) {
     time_limits();
     session_deadline();
     idle_limits();
+    transfer_drain();
     transfer_to_menu();
     shutdowns();
     reports();
